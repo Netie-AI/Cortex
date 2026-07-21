@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Netie OpenIDE</title>
+<style>
+:root{
+  --bg:#1a1a1a;--panel:#141414;--chrome:#202020;--line:#2c2c2c;--line2:#3a3a3a;
+  --text:#d6d6d6;--muted:#8b8b8b;--accent:#6f8bff;--ok:#4cc38a;--mono:'Cascadia Code','Consolas',monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--text);font:13px/1.45 'Segoe UI',system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+
+/* Title bar */
+.titlebar{height:36px;background:var(--chrome);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 12px;flex:0 0 auto}
+.dots{display:flex;gap:6px}
+.dot{width:11px;height:11px;border-radius:50%}
+.dot.r{background:#ff5f57}.dot.y{background:#febc2e}.dot.g{background:#28c840}
+.titlebar .wsname{font-size:12px;color:var(--muted);flex:1;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.titlebar .pill{font-size:10px;border:1px solid var(--line2);border-radius:999px;padding:2px 9px;color:var(--muted)}
+.titlebar .pill.engine{color:var(--accent);border-color:rgba(111,139,255,.4)}
+
+/* Main grid: activity bar | explorer | editor | agent */
+.main{flex:1;display:grid;grid-template-columns:44px 220px 1fr 340px;min-height:0}
+.activity{background:var(--chrome);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding-top:8px;gap:2px}
+.act-btn{width:36px;height:36px;border:0;background:transparent;color:var(--muted);font-size:16px;border-radius:8px;cursor:pointer;display:grid;place-items:center}
+.act-btn:hover{color:var(--text);background:rgba(255,255,255,.05)}
+.act-btn.on{color:var(--text);position:relative}
+.act-btn.on::before{content:"";position:absolute;left:-4px;top:8px;bottom:8px;width:2px;background:var(--accent);border-radius:2px}
+
+.explorer{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.explorer h5{font-size:10px;letter-spacing:.08em;color:var(--muted);padding:10px 12px 6px;text-transform:uppercase;display:flex;justify-content:space-between;align-items:center}
+.explorer h5 button{border:0;background:none;color:var(--muted);cursor:pointer;font-size:12px}
+.tree{flex:1;overflow:auto;padding:0 4px 12px}
+.fe{padding:3px 8px;border-radius:6px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}
+.fe:hover{background:rgba(255,255,255,.06)}
+.fe.on{background:rgba(111,139,255,.14);color:#fff}
+.search-pane{padding:8px;display:none}
+.search-pane input{width:100%;background:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);padding:6px 8px;font-size:12px}
+.search-hits{margin-top:8px;overflow:auto;max-height:calc(100vh - 160px);font-size:11.5px}
+
+.editor-col{display:flex;flex-direction:column;min-width:0;min-height:0}
+.tabs{height:34px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;align-items:stretch;overflow-x:auto;flex:0 0 auto}
+.tab{display:flex;align-items:center;gap:8px;padding:0 12px;font-size:12px;color:var(--muted);border-right:1px solid var(--line);cursor:pointer;white-space:nowrap}
+.tab.on{background:var(--bg);color:var(--text);box-shadow:inset 0 2px 0 var(--accent)}
+.tab .x{opacity:.5;font-size:13px}.tab .x:hover{opacity:1}
+.tab .dirty{color:var(--accent)}
+.editor-wrap{flex:1;display:flex;min-height:0;position:relative}
+.gutter{background:var(--bg);color:#5a5a5a;font-family:var(--mono);font-size:12.5px;line-height:1.55;text-align:right;padding:10px 8px 10px 16px;user-select:none;overflow:hidden;flex:0 0 auto;white-space:pre}
+#code{flex:1;background:var(--bg);border:0;outline:0;resize:none;color:var(--text);font-family:var(--mono);font-size:12.5px;line-height:1.55;padding:10px 14px 10px 6px;white-space:pre;overflow:auto;tab-size:4}
+.editor-empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);pointer-events:none}
+.editor-empty .k{border:1px solid var(--line2);border-radius:6px;padding:1px 7px;font-family:var(--mono);font-size:11px}
+
+.agent{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.agent-hdr{padding:10px 12px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
+.agent-hdr b{font-size:12px}
+.agent-hdr select{background:var(--bg);color:var(--muted);border:1px solid var(--line2);border-radius:6px;font-size:11px;padding:3px 6px}
+.agent-log{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.amsg{border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-size:12.5px;max-width:100%}
+.amsg.user{background:rgba(111,139,255,.10);border-color:rgba(111,139,255,.3);align-self:flex-end}
+.amsg.bot{background:var(--bg)}
+.amsg pre{white-space:pre-wrap;font-family:var(--mono);font-size:11.5px;margin:6px 0 0;color:var(--muted)}
+.agent-composer{border-top:1px solid var(--line);padding:10px}
+.agent-composer textarea{width:100%;min-height:64px;background:var(--bg);border:1px solid var(--line2);border-radius:10px;color:var(--text);padding:9px;font-size:12.5px;resize:vertical}
+.agent-composer .row{display:flex;gap:8px;margin-top:8px}
+.btn{border:1px solid var(--line2);background:var(--chrome);color:var(--text);border-radius:8px;padding:7px 12px;font-size:12px;cursor:pointer}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;flex:1}
+.approve-card{border:1px solid rgba(76,195,138,.4);border-radius:10px;padding:10px;font-size:12px;background:rgba(76,195,138,.06)}
+.approve-card pre{max-height:180px;overflow:auto}
+
+.statusbar{height:24px;background:var(--chrome);border-top:1px solid var(--line);display:flex;align-items:center;gap:16px;padding:0 12px;font-size:11px;color:var(--muted);flex:0 0 auto}
+.statusbar .grow{flex:1}
+.statusbar .ok{color:var(--ok)}
+@media (max-width:980px){.main{grid-template-columns:44px 180px 1fr}.agent{display:none}}
+</style>
+</head>
+<body>
+<div class="titlebar">
+  <div class="dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div>
+  <span class="pill engine">Netie Engine</span>
+  <span class="wsname" id="wsName">Netie OpenIDE</span>
+  <span class="pill" id="backendPill">backend: local</span>
+  <button class="btn" style="padding:3px 10px;font-size:11px" onclick="morphBack()">Morph back ↩</button>
+</div>
+
+<div class="main">
+  <div class="activity">
+    <button class="act-btn on" id="actFiles" title="Explorer" onclick="actTab('files')">🗂</button>
+    <button class="act-btn" id="actSearch" title="Search" onclick="actTab('search')">🔍</button>
+    <button class="act-btn" id="actGit" title="Source control" onclick="actTab('git')">⎇</button>
+    <button class="act-btn" title="BugBot CI doctor (soon)" onclick="alert('BugBot CI doctor — arrives with the in-app update channel')">🩺</button>
+  </div>
+
+  <div class="explorer">
+    <h5><span id="explorerTitle">Explorer</span><button title="Open folder" onclick="openFolder()">＋</button></h5>
+    <div class="tree" id="tree"><div class="fe" style="color:var(--muted)">Loading workspace…</div></div>
+    <div class="search-pane" id="searchPane">
+      <input id="searchBox" placeholder="Search in workspace…" onkeydown="if(event.key==='Enter')doSearch()"/>
+      <div class="search-hits" id="searchHits"></div>
+    </div>
+  </div>
+
+  <div class="editor-col">
+    <div class="tabs" id="tabs"></div>
+    <div class="editor-wrap">
+      <div class="gutter" id="gutter">1</div>
+      <textarea id="code" spellcheck="false" oninput="onEdit()" onscroll="syncGutter()" style="display:none"></textarea>
+      <div class="editor-empty" id="editorEmpty"><div>Open a file from the Explorer · save with <span class="k">Ctrl+S</span></div></div>
+    </div>
+  </div>
+
+  <div class="agent">
+    <div class="agent-hdr">
+      <b>Agent</b>
+      <select id="backendSel" onchange="setBackend(this.value)">
+        <option value="local">Netie local</option>
+        <option value="cursor_local">Cursor local</option>
+        <option value="cursor_cloud">Cursor cloud</option>
+      </select>
+    </div>
+    <div class="agent-log" id="agentLog">
+      <div class="amsg bot">Describe a change and I'll work across your workspace — reads, edits and commands are path-jailed, writes need your approval.</div>
+    </div>
+    <div class="agent-composer">
+      <textarea id="prompt" placeholder="Describe the change… (active file is attached automatically)"></textarea>
+      <div class="row">
+        <button class="btn" onclick="checkpoint()">Checkpoint</button>
+        <button class="btn primary" id="runBtn" onclick="runAgent()">Run agent ▸</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="statusbar">
+  <span id="stBranch">⎇ …</span>
+  <span id="stRoot"></span>
+  <span class="grow"></span>
+  <span class="ok">Netie Agentic Engine</span>
+  <span id="stFile"></span>
+</div>
+
+<script>
+const token=localStorage.getItem('airgpt_token')||'';
+const H={'Content-Type':'application/json','X-AirGPT-Token':token};
+const $=id=>document.getElementById(id);
+const esc=s=>(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+let openTabs=[],activeFile='',dirty={};
+
+async function api(p,opt){const r=await fetch(p,{headers:H,...(opt||{})});return r.json()}
+
+async function boot(){
+  try{
+    const ws=await api('/api/workspace');
+    $('wsName').textContent=ws.ok?('Netie OpenIDE — '+ws.root):'Netie OpenIDE — no workspace';
+    $('stRoot').textContent=ws.ok?ws.root:'open a folder to start';
+    if(ws.ok)loadTree('');
+    else $('tree').innerHTML='<div class="fe" style="color:var(--muted)">No workspace — press ＋ to open a folder</div>';
+  }catch(e){$('tree').innerHTML='<div class="fe">API offline</div>'}
+  try{
+    const b=await api('/api/openide/backend');
+    if(b.backend){$('backendSel').value=b.backend;$('backendPill').textContent='backend: '+b.backend}
+  }catch(e){}
+  refreshGitStatusline();
+}
+async function refreshGitStatusline(){
+  try{
+    const st=await api('/api/git/status');
+    const m=(st.stdout||'').match(/On branch (\S+)/);
+    $('stBranch').textContent='⎇ '+(m?m[1]:'no git');
+  }catch(e){$('stBranch').textContent='⎇ —'}
+}
+async function loadTree(rel){
+  const d=await api('/api/fs/tree'+(rel?('?path='+encodeURIComponent(rel)):''));
+  if(!d.ok){$('tree').innerHTML='<div class="fe">'+esc(d.error||'no workspace')+'</div>';return}
+  const box=$('tree');box.innerHTML='';
+  if(rel){const up=document.createElement('div');up.className='fe';up.textContent='‹ ..';
+    up.onclick=()=>loadTree(rel.split('/').slice(0,-1).join('/'));box.appendChild(up)}
+  const add=(e,depth)=>{
+    const row=document.createElement('div');row.className='fe';row.style.paddingLeft=(8+depth*12)+'px';
+    row.textContent=(e.type==='dir'?'▸ ':'')+e.name;row.title=e.path||'';
+    row.onclick=()=>e.type==='dir'?loadTree(e.path):openFile(e.path);
+    box.appendChild(row);(e.children||[]).forEach(c=>add(c,depth+1));
+  };
+  (d.entries||[]).forEach(e=>add(e,0));
+}
+async function openFile(rel){
+  const d=await api('/api/fs/read?path='+encodeURIComponent(rel));
+  if(!d.ok)return alert(d.error||'read failed');
+  if(!openTabs.includes(rel))openTabs.push(rel);
+  activeFile=rel;dirty[rel]=false;
+  $('code').style.display='block';$('editorEmpty').style.display='none';
+  $('code').value=d.content||'';
+  $('stFile').textContent=rel;
+  renderTabs();renderGutter();
+}
+function renderTabs(){
+  $('tabs').innerHTML=openTabs.map(f=>{
+    const name=f.split('/').pop();
+    return `<div class="tab ${f===activeFile?'on':''}" onclick="openFile('${esc(f)}')">${dirty[f]?'<span class=dirty>●</span>':''}${esc(name)}<span class="x" onclick="event.stopPropagation();closeTab('${esc(f)}')">×</span></div>`;
+  }).join('');
+}
+function closeTab(f){
+  openTabs=openTabs.filter(x=>x!==f);
+  if(activeFile===f){activeFile=openTabs[0]||'';if(activeFile)openFile(activeFile);
+    else{$('code').style.display='none';$('editorEmpty').style.display='grid';$('stFile').textContent=''}}
+  renderTabs();
+}
+function onEdit(){if(activeFile){dirty[activeFile]=true;renderTabs()}renderGutter()}
+function renderGutter(){
+  const n=($('code').value.match(/\n/g)||[]).length+1;
+  $('gutter').textContent=Array.from({length:n},(_,i)=>i+1).join('\n');
+}
+function syncGutter(){$('gutter').scrollTop=$('code').scrollTop}
+document.addEventListener('keydown',async e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key==='s'){
+    e.preventDefault();
+    if(!activeFile)return;
+    const r=await api('/api/fs/write',{method:'POST',body:JSON.stringify({path:activeFile,content:$('code').value,apply:true})});
+    if(r.ok){dirty[activeFile]=false;renderTabs();flash('Saved '+activeFile)}else alert(r.error||'save failed');
+  }
+});
+function flash(m){$('stFile').textContent=m;setTimeout(()=>$('stFile').textContent=activeFile,1600)}
+async function openFolder(){
+  const p=prompt('Absolute path to project folder');
+  if(!p)return;
+  const r=await api('/api/workspace/open',{method:'POST',body:JSON.stringify({path:p})});
+  if(r.ok)boot();else alert(r.error||'failed');
+}
+function actTab(which){
+  ['files','search','git'].forEach(t=>{const b=$('act'+t[0].toUpperCase()+t.slice(1));if(b)b.classList.toggle('on',t===which)});
+  $('tree').style.display=which==='files'?'':'none';
+  $('searchPane').style.display=which==='search'?'block':'none';
+  $('explorerTitle').textContent=which==='search'?'Search':which==='git'?'Source Control':'Explorer';
+  if(which==='git')showGit();
+}
+async function showGit(){
+  $('tree').style.display='';
+  const st=await api('/api/git/status').catch(()=>({}));
+  const diff=await api('/api/git/diff').catch(()=>({}));
+  $('tree').innerHTML='<pre style="white-space:pre-wrap;font-size:11px;padding:8px;color:var(--muted)">'
+    +esc((st.stdout||st.error||'git unavailable'))+'\n\n'+esc((diff.stdout||'').slice(0,4000))+'</pre>';
+  refreshGitStatusline();
+}
+async function doSearch(){
+  const q=$('searchBox').value.trim();if(!q)return;
+  const d=await api('/api/fs/find?q='+encodeURIComponent(q)).catch(()=>({}));
+  const hits=d.paths||d.matches||d.results||[];
+  $('searchHits').innerHTML=hits.slice(0,60).map(h=>{
+    const p=typeof h==='string'?h:(h.path||h.file||'');
+    return `<div class="fe" onclick="openFile('${esc(p)}')">${esc(p)}</div>`;
+  }).join('')||'<div class="fe">No hits</div>';
+}
+async function setBackend(v){
+  try{await api('/api/openide/backend',{method:'POST',body:JSON.stringify({backend:v})});$('backendPill').textContent='backend: '+v}catch(e){}
+}
+async function checkpoint(){
+  const r=await api('/api/fs/checkpoint',{method:'POST',body:'{}'}).catch(()=>({}));
+  flash(r.ok?'Checkpoint saved':'Checkpoint failed');
+}
+function log(cls,html){
+  const d=document.createElement('div');d.className='amsg '+cls;d.innerHTML=html;
+  $('agentLog').appendChild(d);$('agentLog').scrollTop=1e9;return d;
+}
+async function runAgent(){
+  const prompt=$('prompt').value.trim();if(!prompt)return;
+  $('prompt').value='';$('runBtn').disabled=true;
+  log('user',esc(prompt));
+  const think=log('bot','<i style="color:var(--muted)">Working…</i>');
+  try{
+    let agents=(await api('/api/agents')).agents||[];
+    let aid=(agents.find(a=>(a.name||'')==='Code Agent')||{}).id;
+    if(!aid){
+      await api('/api/agents',{method:'POST',body:JSON.stringify({name:'Code Agent',tools:['fs_read','fs_patch','fs_write','run_command','git_status','git_diff']})});
+      agents=(await api('/api/agents')).agents||[];
+      aid=(agents.find(a=>(a.name||'')==='Code Agent')||agents[0]||{}).id;
+    }
+    const r=await fetch('/api/agents/'+aid+'/run',{method:'POST',
+      headers:{...H,'Accept':'text/event-stream'},
+      body:JSON.stringify({prompt,session_id:0,thinking_mode:'deep',backend:$('backendSel').value,require_approval:true,file_context:true,active_file:activeFile||''})});
+    let buf='',statusLog='',finalText='',preview=null;
+    const reader=r.body.getReader();const dec=new TextDecoder();
+    while(true){
+      const {done,value}=await reader.read();if(done)break;
+      buf+=dec.decode(value,{stream:true});
+      const parts=buf.split('\n\n');buf=parts.pop()||'';
+      for(const chunk of parts){
+        const line=chunk.split('\n').find(l=>l.startsWith('data:'));if(!line)continue;
+        let j={};try{j=JSON.parse(line.slice(5).trim())}catch(e){continue}
+        if(j.type==='write_preview'){preview=j;continue}
+        if(j.type==='thinking'||j.type==='status')statusLog+=(j.text||'')+'\n';
+        if(j.type==='tool_call')statusLog+='→ '+(j.name||'tool')+'\n';
+        if(j.type==='token')finalText+=(j.text||'');
+        if(j.type==='done')finalText=j.analysis||finalText;
+        if(j.type==='error'){finalText='⚠ '+(j.text||'agent error')}
+        think.innerHTML=esc(finalText||'…')+(statusLog?'<pre>'+esc(statusLog.slice(-1200))+'</pre>':'');
+        $('agentLog').scrollTop=1e9;
+      }
+    }
+    if(preview){
+      window._pendingWrite=preview;
+      const d=log('bot','');
+      d.innerHTML=`<div class="approve-card"><b>Write preview — ${esc(preview.path||'file')}</b>
+        <pre>${esc((preview.diff||preview.new||preview.content||'').slice(0,3000))}</pre>
+        <div class="row" style="display:flex;gap:8px;margin-top:8px">
+          <button class="btn primary" onclick="approveWrite(this)">Approve write</button>
+          <button class="btn" onclick="window._pendingWrite=null;this.closest('.amsg').remove()">Reject</button>
+        </div></div>`;
+    }
+    if(activeFile)openFile(activeFile);
+    showGitIfOpen();
+  }catch(e){think.innerHTML='⚠ Agent failed: '+esc(String(e).slice(0,120))}
+  $('runBtn').disabled=false;
+}
+async function approveWrite(btn){
+  const p=window._pendingWrite;
+  if(!p||!p.path){btn.textContent='Nothing pending';return}
+  try{
+    let r;
+    if(p.mode==='patch')r=await api('/api/fs/patch',{method:'POST',body:JSON.stringify({path:p.path,old:p.old||'',new:p.new||'',apply:true})});
+    else r=await api('/api/fs/write',{method:'POST',body:JSON.stringify({path:p.path,content:p.content||'',apply:true})});
+    btn.closest('.approve-card').innerHTML=r.ok?'✓ Applied to '+esc(p.path):'⚠ '+(r.error||'apply failed');
+    window._pendingWrite=null;
+    if(r.ok)openFile(p.path);
+  }catch(e){btn.textContent='Failed'}
+}
+function showGitIfOpen(){if($('explorerTitle').textContent==='Source Control')showGit()}
+function morphBack(){
+  document.body.style.transition='transform .28s ease,opacity .28s ease';
+  document.body.style.transform='scale(.92)';document.body.style.opacity='0';
+  setTimeout(()=>{window.close();location.href='/'},280);
+}
+boot();
+</script>
+</body>
+</html>

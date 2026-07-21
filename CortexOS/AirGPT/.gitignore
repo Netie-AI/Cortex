@@ -1,0 +1,38 @@
+﻿# Local environment and credentials
+env.local
+.env
+.env.*
+!.env.example
+!env.local.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+
+# Runtime data and user-provided content
+data/
+data-demo-mock/
+drops/
+
+# Local editor and agent state
+.claude/settings.local.json
+.vscode/settings.json
+
+# Python/runtime output
+__pycache__/
+*.py[cod]
+*.log
+
+# Downloaded binaries and heavyweight raw media
+bin/cloudflared.exe
+*.mov
+*.mkv
+*.avi
+*.mxf
+*.zip
+
+# Keep the curated video-assets tree, scripts, docs, and small MP4/WebM samples.
+# Finished masters should be distributed separately or through Git LFS.
+video-assets/07-exports/*
+!video-assets/07-exports/DROP_MASTERS_HERE.txt

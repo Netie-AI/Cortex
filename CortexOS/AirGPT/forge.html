@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Netie OpenForge</title>
+<style>
+:root{--bg:#151517;--panel:#101012;--chrome:#1d1d20;--line:#2b2b30;--line2:#3a3a40;
+  --text:#d6d6d6;--muted:#8b8b8b;--accent:#ffb454;--ok:#4cc38a;--mono:'Cascadia Code','Consolas',monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--text);font:13px/1.45 'Segoe UI',system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+.titlebar{height:36px;background:var(--chrome);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 12px}
+.dots{display:flex;gap:6px}.dot{width:11px;height:11px;border-radius:50%}
+.dot.r{background:#ff5f57}.dot.y{background:#febc2e}.dot.g{background:#28c840}
+.titlebar .name{flex:1;text-align:center;font-size:12px;color:var(--muted)}
+.pill{font-size:10px;border:1px solid var(--line2);border-radius:999px;padding:2px 9px;color:var(--accent)}
+.btn{border:1px solid var(--line2);background:var(--chrome);color:var(--text);border-radius:8px;padding:7px 12px;font-size:12px;cursor:pointer}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#1a1206;font-weight:600}
+.main{flex:1;display:grid;grid-template-columns:340px 1fr;min-height:0}
+.chatcol{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.chatcol h5{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:12px 12px 8px}
+.log{flex:1;overflow:auto;padding:0 12px 12px;display:flex;flex-direction:column;gap:10px}
+.amsg{border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-size:12.5px;background:var(--bg)}
+.amsg.user{background:rgba(255,180,84,.08);border-color:rgba(255,180,84,.3)}
+.amsg pre{white-space:pre-wrap;font-family:var(--mono);font-size:11.5px;color:var(--muted);margin-top:6px}
+.composer{border-top:1px solid var(--line);padding:10px}
+.composer textarea{width:100%;min-height:70px;background:var(--bg);border:1px solid var(--line2);border-radius:10px;color:var(--text);padding:9px;font-size:12.5px;resize:vertical}
+.workarea{display:flex;flex-direction:column;min-width:0;min-height:0}
+.workhdr{height:34px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 12px;font-size:12px;color:var(--muted);background:var(--panel)}
+.netlist{flex:1;overflow:auto;padding:14px;font-family:var(--mono);font-size:12px;white-space:pre;color:#c9d1a8}
+.designs{border-top:1px solid var(--line);max-height:180px;overflow:auto;padding:8px 12px;background:var(--panel)}
+.designs .row{padding:5px 8px;border-radius:6px;cursor:pointer;font-size:12px;display:flex;justify-content:space-between;color:var(--muted)}
+.designs .row:hover{background:rgba(255,255,255,.05);color:var(--text)}
+.statusbar{height:24px;background:var(--chrome);border-top:1px solid var(--line);display:flex;align-items:center;gap:16px;padding:0 12px;font-size:11px;color:var(--muted)}
+.ok{color:var(--ok)}
+</style>
+</head>
+<body>
+<div class="titlebar">
+  <div class="dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div>
+  <span class="pill">chat → chip</span>
+  <span class="name" id="title">Netie OpenForge</span>
+  <button class="btn" style="padding:3px 10px;font-size:11px" onclick="morphBack()">Morph back ↩</button>
+</div>
+<div class="main">
+  <div class="chatcol">
+    <h5>Design chat</h5>
+    <div class="log" id="log">
+      <div class="amsg">Describe a circuit — “5V to 3.3V LDO with status LED”, “555 astable at 2 Hz” — and I’ll produce the netlist. ngspice + vendored pipeline when present.</div>
+    </div>
+    <div class="composer">
+      <textarea id="spec" placeholder="Describe the chip / circuit…"></textarea>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button class="btn primary" style="flex:1" onclick="design()">Forge it ▸</button>
+      </div>
+    </div>
+  </div>
+  <div class="workarea">
+    <div class="workhdr"><b style="color:var(--text)">Netlist</b><span id="dName"></span><span style="flex:1"></span>
+      <button class="btn" style="padding:3px 10px;font-size:11px" onclick="copyNetlist()">Copy</button></div>
+    <div class="netlist" id="netlist">* Netlist preview appears here</div>
+    <div class="designs" id="designs"></div>
+  </div>
+</div>
+<div class="statusbar">
+  <span id="stStatus">ngspice: checking…</span>
+  <span style="flex:1"></span>
+  <span class="ok">Netie Agentic Engine</span>
+</div>
+<script>
+const token=localStorage.getItem('airgpt_token')||'';
+const H={'Content-Type':'application/json','X-AirGPT-Token':token};
+const $=id=>document.getElementById(id);
+const esc=s=>(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+async function api(p,opt){const r=await fetch(p,{headers:H,...(opt||{})});return r.json()}
+async function boot(){
+  try{
+    const st=await api('/api/openforge/status');
+    $('stStatus').textContent='ngspice: '+(st.ngspice?'found':'not installed')+' · vendor: '+(st.vendor_ready?'present':'not vendored');
+  }catch(e){$('stStatus').textContent='status unavailable'}
+  loadDesigns();
+}
+async function loadDesigns(){
+  try{
+    const d=await api('/api/openforge/designs');
+    $('designs').innerHTML=(d.designs||[]).slice(0,20).map(x=>
+      `<div class="row" onclick='showDesign(${JSON.stringify(x).replace(/'/g,"&#39;")})'><span>${esc(x.name||x.id||'design')}</span><span>${esc(x.created||'')}</span></div>`
+    ).join('')||'<div class="row">No saved designs yet</div>';
+  }catch(e){}
+}
+function showDesign(x){
+  $('dName').textContent=' — '+(x.name||x.id||'');
+  $('netlist').textContent=x.netlist||x.spice||JSON.stringify(x,null,2);
+}
+function log(cls,html){const d=document.createElement('div');d.className='amsg '+cls;d.innerHTML=html;$('log').appendChild(d);$('log').scrollTop=1e9;return d}
+async function design(){
+  const spec=$('spec').value.trim();if(!spec)return;
+  $('spec').value='';log('user',esc(spec));
+  const wait=log('','<i style="color:var(--muted)">Forging…</i>');
+  try{
+    const r=await api('/api/openforge/design',{method:'POST',body:JSON.stringify({spec})});
+    if(r.ok===false){wait.innerHTML='⚠ '+esc(r.error||'design failed');return}
+    const net=r.netlist||r.spice||(r.design&&(r.design.netlist||r.design.spice))||'';
+    wait.innerHTML=esc(r.summary||r.message||'Design ready.')+(net?'<pre>'+esc(net.slice(0,600))+'</pre>':'');
+    if(net){$('netlist').textContent=net;$('dName').textContent=' — '+(r.name||r.id||'new design')}
+    loadDesigns();
+  }catch(e){wait.innerHTML='⚠ Forge failed: '+esc(String(e).slice(0,120))}
+}
+function copyNetlist(){navigator.clipboard.writeText($('netlist').textContent||'').then(()=>{$('dName').textContent=' — copied ✓';setTimeout(()=>$('dName').textContent='',1200)})}
+function morphBack(){
+  document.body.style.transition='transform .28s ease,opacity .28s ease';
+  document.body.style.transform='scale(.92)';document.body.style.opacity='0';
+  setTimeout(()=>{window.close();location.href='/'},280);
+}
+boot();
+</script>
+</body>
+</html>

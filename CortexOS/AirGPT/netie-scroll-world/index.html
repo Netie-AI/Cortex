@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AirGPT — Local-first AI, governed by Netie</title>
+<meta name="description" content="AirGPT keeps engineering work on the laptop, syncs safely from your phone, and gives your team one audited path to AI. A Netie product.">
+<style>
+  /* Netie brand theme — unlayered, wins over the engine's @layer sw defaults. */
+  :root, .sw-root{
+    --sw-bg:#050505;
+    --sw-ink:#e5e5e5;
+    --sw-ink-soft:#888888;
+    --sw-accent:#4FE3C1;
+    --sw-font-display:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
+    --sw-font-body:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
+  }
+  /* Dark-chrome adjustments (engine defaults assume a light page). */
+  .sw-nav{background:color-mix(in srgb,#111111 72%,transparent);border-color:#333;}
+  .sw-nav__item.is-active{color:#050505;}
+  .sw-topcta{color:#050505;background:var(--sw-accent);}
+  .sw-btn--primary{color:#050505;background:var(--sw-accent);}
+  .sw-btn--ghost{color:var(--sw-ink);border-color:#333;}
+  .sw-copy__tags li{color:color-mix(in srgb,var(--sw-accent) 80%,#fff);background:color-mix(in srgb,var(--sw-accent) 12%,#0a0a0a);border-color:color-mix(in srgb,var(--sw-accent) 35%,transparent);}
+  .sw-route__label{color:var(--sw-ink);background:color-mix(in srgb,#111111 85%,transparent);border-color:#333;}
+  .sw-brand__name{letter-spacing:.02em;}
+</style>
+</head>
+<body>
+<div id="world"></div>
+<script src="scroll-world.js"></script>
+<script>
+mountScrollWorld(document.getElementById('world'), {
+  brand: { name: 'AirGPT · Netie', href: 'https://netie.ai/' },
+  cta:   { label: 'Download AirGPT', href: 'https://netie.ai/airgpt/download' },
+  hint:  'scroll to fly in',
+  diveScroll: 1.3,
+  connScroll: 0.9,
+  /* Right-side download dock: AirGPT primary, Netie Space below */
+  downloadDock: {
+    airgpt: {
+      label: 'Download AirGPT',
+      href: 'https://netie.ai/airgpt/download',
+      note: 'Installer includes Netie Space · one Netie account'
+    },
+    space: {
+      label: 'Netie Space',
+      sub: 'Mac-style Quick Look for Windows',
+      href: 'https://netie.ai/space/download',
+      downloadLabel: 'Download Space'
+    }
+  },
+  sections: [
+    {
+      id: 'desk', label: 'The Desk',
+      still: 'assets/ph-desk.svg',
+      clip: 'assets/vid/desk.mp4',
+      scroll: 1.5, linger: 0.35,
+      accent: '#4FE3C1',
+      eyebrow: 'Local-first AI',
+      title: 'Your AI. Your machine.',
+      body: 'Chat, clipboard and screenshots live beside the app on the worker’s laptop — nothing leaves the machine by default.',
+      tags: ['Runs from any folder', 'Offline-first', 'Bring your own keys']
+    },
+    {
+      id: 'bridge', label: 'The Bridge',
+      still: 'assets/ph-bridge.svg',
+      clip: 'assets/vid/bridge.mp4',
+      accent: '#4FE3C1',
+      eyebrow: 'Phone → PC',
+      title: 'Scan. Send. It’s on your PC.',
+      body: 'A fresh QR pairs your phone over an encrypted tunnel — photos land in chat and your Windows clipboard, even on company WiFi.',
+      tags: ['Encrypted tunnel', 'QR pairing', 'Auto-clipboard']
+    },
+    {
+      id: 'vault', label: 'The Vault',
+      still: 'assets/ph-vault.svg',
+      clip: 'assets/vid/vault.mp4',
+      linger: 0.3,
+      accent: '#FFB454',
+      eyebrow: 'The Vault',
+      title: 'Knowledge that stays home.',
+      body: 'Screenshots become analyses, analyses become vault notes — engineering, ML, finance, research — exportable markdown on your own disk.',
+      tags: ['Skill rooms', 'Markdown export', 'Audit trail']
+    },
+    {
+      id: 'agents', label: 'The Agents',
+      still: 'assets/ph-agents.svg',
+      clip: 'assets/vid/agents.mp4',
+      accent: '#4FE3C1',
+      eyebrow: "AirGPT's agent loop",
+      title: 'Agents on your side.',
+      body: 'Vault Summarizer, OpenIDE and sandboxed tool loops work the vault while you work the problem — on this one machine, audited locally.',
+      tags: ['Vault Summarizer', 'OpenIDE', 'Sandboxed tools', 'On-device'],
+      cta: {
+        secondary: { label: 'Need this across a team? See Netie Cortex', href: 'https://netie.ai/cortex' }
+      }
+    },
+    {
+      id: 'tower', label: 'The Tower',
+      still: 'assets/ph-tower.svg',
+      clip: 'assets/vid/tower.mp4',
+      accent: '#E5E5E5',
+      eyebrow: 'Netie governance',
+      title: 'Visibility, not spyware.',
+      body: 'Netie’s control plane adds licensing, IP allowlists and evidence-based audit — one governed stack instead of shadow AI.',
+      tags: ['Admin dashboard', 'IP allowlist', 'Audit export']
+    },
+    {
+      id: 'hero', label: 'AirGPT',
+      still: 'assets/ph-hero.svg',
+      clip: 'assets/vid/hero.mp4',
+      scroll: 1.8, linger: 0.45,
+      accent: '#4FE3C1',
+      eyebrow: 'AirGPT by Netie',
+      title: 'One workspace. Zero leaks.',
+      body: 'AirGPT keeps engineering work on the laptop, syncs safely from your phone, and gives your team one audited path to AI. Netie Space ships in the same installer.',
+      tags: ['Free Personal tier', 'Includes Netie Space'],
+      cta: {
+        primary:   { label: 'Download AirGPT', href: 'https://netie.ai/airgpt/download' },
+        secondary: { label: 'Contact Netie', href: 'https://netie.ai/contact/' }
+      }
+    }
+  ],
+  connectors: [
+    'assets/vid/conn1.mp4',
+    'assets/vid/conn2.mp4',
+    'assets/vid/conn3.mp4',
+    'assets/vid/conn4.mp4',
+    'assets/vid/conn5.mp4'
+  ]
+});
+</script>
+</body>
+</html>

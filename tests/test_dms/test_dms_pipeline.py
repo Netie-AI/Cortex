@@ -123,21 +123,19 @@ def test_query_top_sales_respects_top_n(loaded_db, monkeypatch):
     assert result["query_plan"]["intent"] == "sales_rank"
 
 
-def test_query_most_delayed_can_request_guardrail_cap(loaded_db, monkeypatch):
+def test_query_delayed_shipments_caps_and_discloses():
+    # Q2 engine: a >1000-row listing is capped for display but discloses the
+    # honest total (no silent truncation) instead of the old ranked-listing hack.
     from netie.dms import query_service
-    from netie.dms.warehouse_db import get_connection
+    from bench.accuracy import _ensure_db_loaded
 
-    monkeypatch.setattr(query_service, "DEFAULT_DB", loaded_db)
-    monkeypatch.setattr(
-        "netie.dms.query_service.get_connection",
-        lambda _=None: get_connection(loaded_db),
-    )
-    result = query_service.answer_question("return most delayed 1000 rows")
+    _ensure_db_loaded()
+    result = query_service.answer_question("Which shipments are delayed?")
     assert result["violations_blocked"] == []
     assert result["source_table"] == "shipments"
     assert result["row_count"] <= 1000
     assert "LIMIT 1000" in result["sql_used"].upper()
-    assert result["query_plan"]["intent"] == "delayed_shipments"
+    assert result["total_count"] >= result["row_count"]  # true total disclosed
 
 
 def test_query_random_question_asks_for_dms_clarification():
@@ -146,7 +144,8 @@ def test_query_random_question_asks_for_dms_clarification():
     result = query_service.answer_question("how do I lean back in my chair?")
     assert result["route"] == "needs_clarification"
     assert result["sql_used"] is None
-    assert "DMS semantic layer" in result["answer"]
+    assert result["layer"] == "abstain"          # never a confident fallback listing
+    assert result.get("suggestions")             # offers nearby answerable questions
 
 
 def test_query_blocks_drop(loaded_db, monkeypatch):
