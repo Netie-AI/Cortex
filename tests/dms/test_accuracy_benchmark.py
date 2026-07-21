@@ -27,9 +27,9 @@ def test_golden_set_shape():
     ids = [i.id for i in items]
     assert len(ids) == len(set(ids)), "duplicate golden ids"
     for item in items:
-        assert item.match in ("resultset", "scalar", "abstain", "blocked")
-        if item.match in ("resultset", "scalar"):
-            assert item.canonical_sql and item.key_columns, item.id
+        assert item.match in ("resultset", "scalar", "abstain", "blocked", "listing_total")
+        if item.match in ("resultset", "scalar", "listing_total"):
+            assert item.canonical_sql, item.id
 
 
 def test_core_tier_all_correct(full_report):

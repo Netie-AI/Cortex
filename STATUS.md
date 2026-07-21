@@ -7,7 +7,17 @@
 > baseline: core 100%, safety 100%, target 0/14 (`python -m bench.accuracy`). Parking-lot
 > P3/P6/P12 activated, P1 partial.
 > **L0 lakehouse LANDED** (DuckLake, `python -m scripts.lakehouse_migrate`, `/dms/lakehouse/*`).
-> Test baseline now **180 passed, 4 skipped**. Next: Q1 semantic-layer v2 → Q2 answer engine.
+> **Q1 governed semantic layer LANDED** (`packs/dms/semantic/`: 28 metrics, 18 certified,
+> value dicts + guardrail-verified compiler).
+> **Q2 adaptive answer engine LANDED** (`CortexOS/dms/answer_engine.py`): certified →
+> governed metric → (L2 flag-off) → abstain. **Accuracy gate MET: core 18/18, safety 4/4,
+> target 14/14 — 100% answered-precision, zero confident-wrong** (`python -m bench.accuracy`).
+> **L1 + L2 LANDED (P6 SHIPPED)** — `packs/dms/ingest/` + `packs/dms/pipelines/`.
+> **S0 streaming intake LANDED** (`packs/dms/streams/`, `/dms/streams/*`): webhook → bronze,
+> dedup, backpressure, simulator. **Stress-tuned: streaming ingest 25→419 events/s** (fixed a
+> DuckLake `executemany` per-row-commit pathology via `tables.bulk_insert`). Test baseline now
+> **217 passed, 4 skipped**; accuracy 100% all tiers. Next: **S1 watcher agents** (detect →
+> draft → compliance gate → human approve) or U0 Data Studio; F8 tool-call for governed publish.
 
 ---
 

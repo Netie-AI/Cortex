@@ -46,7 +46,10 @@ data/dms_ops.db
 data/dms_photos/
 data/engine/config.json
 data/lakehouse/
+data/ingest_drop/
+packs/dms/pipelines/defs/proposed/
 bench/results/
+outputs/
 
 # Unit test / coverage reports
 htmlcov/

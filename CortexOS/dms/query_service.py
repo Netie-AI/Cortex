@@ -748,6 +748,18 @@ def rag_answer(question: str) -> tuple[str, list[str]]:
 
 
 def answer_question(question: str, *, session_id: str | None = None) -> dict[str, Any]:
+    """Q2 — route through the layered answer engine (certified → governed metric →
+    abstain). Falls back to the legacy heuristic path only if the engine is
+    unavailable, so behavior degrades safely rather than breaking."""
+    try:
+        from CortexOS.dms.answer_engine import answer as _engine_answer
+
+        return _engine_answer(question, session_id=session_id)
+    except Exception:  # noqa: BLE001 — engine failure must not take the API down
+        return _answer_question_legacy(question, session_id=session_id)
+
+
+def _answer_question_legacy(question: str, *, session_id: str | None = None) -> dict[str, Any]:
     del session_id
     audit_id = str(uuid.uuid4())
     route = route_question(question)

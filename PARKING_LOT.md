@@ -25,7 +25,7 @@ WhatsApp/email in, sentiment score, warmed delayed draft (2–5s), human approve
 
 ## P6 — SQL automation / CSV-Excel ingest pipeline
 Folder watch, schema infer, agentic cleaning (AI proposes, deterministic applies), Splink dedup, standard output format.
-**ACTIVATED 2026-07-20** → BUILD_PLAN_V2 Features L1 (Auto-Loader-analog ingest) + L2 (declarative pipelines + expectations). Splink stays a later toggle.
+**SHIPPED 2026-07-20** → BUILD_PLAN_V2 L1 (`packs/dms/ingest/`, exactly-once bronze ingest) + L2 (`packs/dms/pipelines/`, declarative expectations + quarantine + approval-gated proposals). Splink entity-resolution dedup stays a later toggle.
 **Research when building:**
 - great-expectations/great_expectations
 - dbt-labs/dbt-core
