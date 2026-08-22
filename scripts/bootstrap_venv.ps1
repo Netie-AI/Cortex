@@ -38,7 +38,7 @@ if (Test-Path (Join-Path $Root ".venv")) {
 }
 
 $pip = Join-Path $Root ".venv\Scripts\python.exe"
-& uv pip install --python $pip pytest pytest-asyncio pydantic rich typer pyyaml toml cryptography diskcache sqlite-utils rank-bm25 numpy wasmtime
+& uv pip install --python $pip pytest pytest-asyncio pydantic rich typer pyyaml toml cryptography diskcache sqlite-utils rank-bm25 numpy
 
 # Binary-only litellm avoids Rust/MSVC build on Windows.
 & uv pip install --python $pip "litellm==1.57.1" --only-binary=:all:

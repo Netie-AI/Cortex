@@ -7,7 +7,7 @@
 Governed semantic objects, lineage, actions. **Condition:** 1+ paying clients, F1–F7 production-hardened.
 
 ## P2 — WASM / Firecracker production hardening
-**Condition:** First enterprise client conversation. *(Scaffold: `CortexOS/execution/wasm_isolate.py` — fuel sandbox only.)*
+**Condition:** First enterprise client conversation. *(The `wasm_isolate.py` fuel-sandbox scaffold had no production callers and was removed. Do not claim WASM shipped.)*
 
 ## P3 — DAG token optimization + Temporal durable execution
 **Condition:** 100+ DAG runs/day from real clients. *(Partial: Ponytail middleware shipped — see `CortexOS/ponytail/` and `docs/PONYTAIL.md`. S1 watcher agents activate DBOS path per BUILD_PLAN_V2 — governed detect→draft→approve landed; durable resume still open.)*

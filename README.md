@@ -6,7 +6,7 @@ Netie Cortex: governed agentic runtime for warehouse/logistics SMEs.
 
 **Whitepaper (architecture · apps · roadmap · branches):** [`docs/strategy/CORTEX_WHITEPAPER.md`](docs/strategy/CORTEX_WHITEPAPER.md)
 
-Open-source agentic AI runtime: install locally, bring your own API key (OpenAI, Anthropic, Mistral, etc.). The system takes a natural-language task, synthesizes a minimal execution DAG, runs it on your compute, and applies Wasm sandboxing + platform security.
+Open-source agentic AI runtime: install locally, bring your own API key (OpenAI, Anthropic, Mistral, etc.). The system takes a natural-language task, synthesizes a minimal execution DAG, and runs it on your compute. SQL is validated with sqlglot; reads are enforced against a session manifest; the audit trail is a hash-chained ledger; tool calls go through an allowlisted host runner. Process isolation (Wasm / Firecracker) is not shipped -- see [`PARKING_LOT.md`](PARKING_LOT.md) P2.
 
 ## Read first
 
