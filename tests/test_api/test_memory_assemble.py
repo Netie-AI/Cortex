@@ -10,12 +10,19 @@ from fastapi.testclient import TestClient
 def test_memory_assemble_endpoint(monkeypatch):
     monkeypatch.setenv("PACK", "dms")
     monkeypatch.setenv("DMS_AUTH_DISABLED", "1")
-    from netie.memory.store import MemoryRecord
+    from netie.memory.store import InMemoryStore, MemoryRecord
 
+    from CortexOS.api import memory_routes
     from CortexOS.api.app import create_app
-    from CortexOS.api.memory_routes import _STORE
 
-    _STORE.upsert([MemoryRecord(id="m1", text="warehouse aisle 3", vector=[1.0, 0.0])])
+    # Own the store outright. The module-level `memory_routes._STORE` is a global
+    # other suites rebind (tests/dms/test_memory_persist_stress.py swaps in a
+    # 64-dim RawKnnStore and closes it), so reading it here makes this test
+    # order-dependent under pytest-randomly. monkeypatch restores the original.
+    store = InMemoryStore()
+    monkeypatch.setattr(memory_routes, "_STORE", store)
+
+    store.upsert([MemoryRecord(id="m1", text="warehouse aisle 3", vector=[1.0, 0.0])])
     with TestClient(create_app()) as client:
         res = client.post(
             "/api/memory/assemble",
