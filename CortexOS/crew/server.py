@@ -69,6 +69,11 @@ class CrewApp:
         self.runtime = CrewRuntime(
             self.store, self.bus, self.settings, self.mcp, self.bridge, llm_chat=llm_chat
         )
+        from CortexOS.crew.wakes import WakeStore
+
+        self.wakes = WakeStore(self.settings.data_dir / "wakes.json")
+        self.runtime.wakes = self.wakes
+        self._wake_task: asyncio.Task[None] | None = None
 
     async def startup(self) -> None:
         from CortexOS.crew.openvault import (
@@ -87,8 +92,62 @@ class CrewApp:
         # Armed servers do not stay resident. The reaper suspends one once it
         # goes quiet; the next approved tool call starts it again.
         self.mcp.start_reaper()
+        self._wake_task = asyncio.create_task(self._wake_loop())
+
+    async def _wake_loop(self) -> None:
+        """Fire due timer wakes as transcript turns. HITL floors still apply."""
+        while True:
+            await asyncio.sleep(5)
+            try:
+                await self.fire_due_wakes()
+                self.fire_stalls()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                continue
+
+    async def fire_due_wakes(self) -> list[dict[str, Any]]:
+        fired: list[dict[str, Any]] = []
+        for wake in self.wakes.due():
+            row = self.wakes.mark_fired(wake.id)
+            if row is None:
+                continue
+            fired.append(row.as_dict())
+            if self.store.get_space(wake.space_id) is None:
+                continue
+            note = "[wake] " + (wake.note or wake.kind)
+            await self.runtime.on_user_message(wake.space_id, note)
+        return fired
+
+    def fire_stalls(self) -> list[dict[str, Any]]:
+        """Seq-age stalls on teammates only. Idle mail is a wake, not a kill."""
+        from CortexOS.crew.stall import detect_stalls
+
+        cut: list[dict[str, Any]] = []
+        for hit in detect_stalls(self.store, after_s=self.settings.llm_timeout_s):
+            if self.runtime.cut_stalled_teammate(hit):
+                cut.append(hit)
+        for space in self.store.list_spaces():
+            run_id = self.runtime._space_run.get(space["id"])
+            ctx = self.runtime._runs.get(run_id) if run_id else None
+            if ctx is None:
+                continue
+            for agent in self.store.list_agents(space["id"]):
+                if agent.get("name") == "Manager":
+                    continue
+                if agent.get("status") != "idle":
+                    continue
+                if self.runtime.switch.mailbox(agent["id"]).empty():
+                    continue
+                self.runtime._wake_if_idle(ctx, agent)
+        return cut
 
     async def shutdown(self) -> None:
+        if self._wake_task is not None:
+            self._wake_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._wake_task
+            self._wake_task = None
         await self.runtime.shutdown()
         await self.mcp.stop_all()
         self.store.close()
@@ -131,6 +190,22 @@ class KeysIn(BaseModel):
     keys: dict[str, str | None]
 
 
+class WakeIn(BaseModel):
+    space_id: str
+    fire_at: str
+    note: str = ""
+
+
+class EventWakeIn(BaseModel):
+    space_id: str
+    event_key: str
+    note: str = ""
+
+
+class FireEventIn(BaseModel):
+    event_key: str
+
+
 def build_router(crew: CrewApp) -> APIRouter:
     router = APIRouter(prefix="/crew")
 
@@ -151,6 +226,65 @@ def build_router(crew: CrewApp) -> APIRouter:
             "grok_autostart": False,
             "mcp": mcp,
         }
+
+    @router.get("/belt")
+    async def belt() -> dict[str, Any]:
+        """Read-only conveyor snapshot for Control display. No POST converse."""
+        spaces = crew.store.list_spaces()
+        agents = []
+        confirms: list[dict[str, Any]] = []
+        for space in spaces:
+            agents.extend(crew.store.list_agents(space["id"]))
+            confirms.extend(crew.store.pending_confirms(space["id"]))
+        return {
+            "ok": True,
+            "converse": "crew",
+            "spaces": [{"id": s["id"], "title": s["title"]} for s in spaces],
+            "agents": [
+                {"id": a["id"], "name": a["name"], "space_id": a["space_id"], "status": a["status"]}
+                for a in agents
+            ],
+            "wakes": [w.as_dict() for w in crew.wakes.list()],
+            "confirms": confirms,
+        }
+
+    @router.get("/wakes")
+    async def list_wakes() -> dict[str, Any]:
+        return {"ok": True, "wakes": [w.as_dict() for w in crew.wakes.list(include_fired=True)]}
+
+    @router.post("/wakes")
+    async def create_wake(body: WakeIn) -> dict[str, Any]:
+        from datetime import datetime, timezone
+
+        if crew.store.get_space(body.space_id) is None:
+            raise HTTPException(404, "unknown space")
+        try:
+            fire = datetime.fromisoformat(body.fire_at)
+        except ValueError as exc:
+            raise HTTPException(400, "fire_at must be ISO-8601") from exc
+        if fire.tzinfo is None:
+            fire = fire.replace(tzinfo=timezone.utc)
+        wake = crew.wakes.add_timer(body.space_id, fire, note=body.note)
+        return {"ok": True, "wake": wake.as_dict()}
+
+    @router.post("/wakes/event")
+    async def create_event_wake(body: EventWakeIn) -> dict[str, Any]:
+        if crew.store.get_space(body.space_id) is None:
+            raise HTTPException(404, "unknown space")
+        key = body.event_key.strip()
+        if not key:
+            raise HTTPException(400, "event_key required")
+        wake = crew.wakes.add_event(body.space_id, key, note=body.note)
+        return {"ok": True, "wake": wake.as_dict()}
+
+    @router.post("/wakes/fire")
+    async def fire_event_wake(body: FireEventIn) -> dict[str, Any]:
+        key = body.event_key.strip()
+        if not key:
+            raise HTTPException(400, "event_key required")
+        crew.wakes.fire_event(key)
+        fired = await crew.fire_due_wakes()
+        return {"ok": True, "fired": fired}
 
     @router.get("/providers")
     async def providers() -> dict[str, Any]:

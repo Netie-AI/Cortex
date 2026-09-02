@@ -143,6 +143,7 @@ class CrewRuntime:
         self._space_run: dict[str, str] = {}
         self._confirms: dict[str, tuple[asyncio.Event, dict[str, Any]]] = {}
         self._mcp_names: dict[str, tuple[str, str]] = {}
+        self.wakes: Any = None
 
     # -- public entry points ----------------------------------------------
 
@@ -217,6 +218,9 @@ class CrewRuntime:
             event.set()
         if row is not None:
             self.bus.emit(row["space_id"], "confirm", {"confirm": row})
+            if self.wakes is not None:
+                self.wakes.fire_event("hitl")
+                self.wakes.fire_event("hitl:" + str(row["space_id"]))
         return row
 
     def cancel_run(self, run_id: str) -> bool:
@@ -225,6 +229,26 @@ class CrewRuntime:
             return False
         for task in list(ctx.tasks):
             task.cancel()
+        return True
+
+    def cut_stalled_teammate(self, row: dict[str, Any]) -> bool:
+        """Cancel one silent teammate. Never the Manager (Gas Town analog, no kill)."""
+        if row.get("name") == "Manager":
+            return False
+        handle = self._handles.get(row["id"])
+        if handle is not None and handle.task is not None and not handle.task.done():
+            handle.task.cancel()
+        self._set_status(row["id"], "failed")
+        space_id = str(row["space_id"])
+        age = row.get("age_s")
+        note = (
+            f"{row.get('name') or 'teammate'} stalled"
+            + (f" ({age}s without a transcript seq)" if age is not None else "")
+            + ". Cut that teammate; Manager kept running."
+        )
+        msg = self.store.add_message(space_id, "system", note)
+        self.bus.emit(space_id, "message", {"message": msg})
+        self.switch.abandon(row["id"], f"{row.get('name')} stalled")
         return True
 
     async def shutdown(self) -> None:
@@ -291,6 +315,8 @@ class CrewRuntime:
             # Popped last: while the context is still registered, cancel_run and
             # shutdown can reach every task this run created.
             self._runs.pop(ctx.id, None)
+            if self.wakes is not None:
+                self.wakes.complete_job(ctx.id)
             if status == "done" and self.switch.mailbox(manager["id"]).has_kind(a2a.USER):
                 # An operator message that landed while this run was finishing
                 # was acknowledged as queued. Without this, no run would ever
@@ -345,6 +371,9 @@ class CrewRuntime:
         if detected is not None:
             self.bus.emit(ctx.space_id, "detect", {"plan": detected.as_dict()})
 
+        cursor = self.store.get_a2a_cursor(row["id"])
+        until = cursor if cursor > 0 else None
+
         if is_manager:
             # Stable first block so OpenRouter/Anthropic prefix-cache hits.
             # Roster + detect change every turn and stay in the second system message.
@@ -363,7 +392,7 @@ class CrewRuntime:
                     ),
                 },
             ]
-            messages.extend(self._manager_history(ctx.space_id))
+            messages.extend(self._manager_history(ctx.space_id, until_seq=until))
         else:
             system = TEAMMATE_CHARTER.format(name=row["name"], role=row["role_prompt"] or "helper")
             tone = self._tone_block()
@@ -376,12 +405,13 @@ class CrewRuntime:
                     "cache_control": {"type": "ephemeral"},
                 },
             ]
-            messages.extend(self._teammate_history(ctx.space_id, row, brief))
+            messages.extend(self._teammate_history(ctx.space_id, row, brief, until_seq=until))
 
-        # Everything at or below this seq is already inside `messages`. An
-        # envelope queued before the rebuild would otherwise be read twice.
-        floor = self.store.max_seq(ctx.space_id)
+        # Per-agent consume cursor, not space max_seq: a restart must replay
+        # mail that arrived while this process was dead, without rereading
+        # what history already covers (OpenWorker feed-cursor pattern).
         mailbox = self.switch.mailbox(row["id"])
+        floor = self._prime_mailbox(ctx.space_id, row, mailbox, cursor)
 
         final_text: str | None = None
         upstream = model
@@ -398,6 +428,7 @@ class CrewRuntime:
             for env in self._note_questions(row["id"], mailbox.drain(floor)):
                 floor = max(floor, env.seq)
                 messages.append({"role": "user", "content": env.render()})
+            self.store.set_a2a_cursor(row["id"], ctx.space_id, floor)
 
             stream_cb = None
             # litellm cannot parse ollama NDJSON chunks; streaming that path
@@ -452,10 +483,13 @@ class CrewRuntime:
                 for env in pending:
                     floor = max(floor, env.seq)
                     messages.append({"role": "user", "content": env.render()})
+                self.store.set_a2a_cursor(row["id"], ctx.space_id, floor)
                 final_text = text
                 continue
             final_text = text
             break
+
+        self.store.set_a2a_cursor(row["id"], ctx.space_id, floor)
 
         if final_text is None:
             final_text = "(stopped without a final answer - step budget reached)"
@@ -626,6 +660,10 @@ class CrewRuntime:
                         "model": {
                             "type": "string",
                             "description": "optional OpenVault/FreeRoute model for this teammate; grok-fast is rewritten to grok-4.6",
+                        },
+                        "worktree": {
+                            "type": "boolean",
+                            "description": "optional isolated git worktree under data/crew/worktrees; never Beads",
                         },
                     },
                     ["name", "brief"],
@@ -912,10 +950,29 @@ class CrewRuntime:
         ctx.tasks.add(task)
         task.add_done_callback(ctx.tasks.discard)
         extra = ""
+        if bool(args.get("worktree")):
+            from CortexOS.crew.worktree import attach_worktree
+
+            wt = attach_worktree(name, self.settings.data_dir)
+            if wt.get("ok") and wt.get("path"):
+                extra = f"; worktree {wt['path']}"
+                self.store.set_worktree_path(teammate["id"], str(wt["path"]))
+                self.store.add_message(
+                    ctx.space_id,
+                    "system",
+                    f"{name} worktree {wt['path']}",
+                    meta={"worktree": wt["path"]},
+                )
+            else:
+                extra = f"; worktree skipped ({wt.get('error') or 'unknown'})"
         if verify:
-            extra = "; verifier will run after they finish"
+            extra = (extra + "; verifier will run after they finish") if extra else "; verifier will run after they finish"
         elif bool(args.get("verify")) and not criteria:
-            extra = "; verify skipped (no explicit criteria; refusing rubber-stamp)"
+            extra = (
+                extra + "; verify skipped (no explicit criteria; refusing rubber-stamp)"
+                if extra
+                else "; verify skipped (no explicit criteria; refusing rubber-stamp)"
+            )
         return f"spawned {name}; they are working the brief and will report back{extra}"
 
     async def _spawn_verifier(
@@ -1259,11 +1316,36 @@ class CrewRuntime:
             return ""
         return "Tone (from skills/tone.md):\n" + body[:4000]
 
-    def _manager_history(self, space_id: str, limit: int = 40) -> list[dict[str, Any]]:
+    def _prime_mailbox(
+        self,
+        space_id: str,
+        row: dict[str, Any],
+        mailbox: a2a.Mailbox,
+        cursor: int,
+    ) -> int:
+        """Replay transcript mail newer than this agent's consume cursor.
+
+        First run (cursor 0) keeps the old floor: space max_seq, so in-process
+        envelopes already covered by history are still dropped. After a cursor
+        exists, history is clipped to that seq and the mailbox is refilled from
+        the store so a process restart cannot drop undelivered A2A.
+        """
+        if cursor <= 0:
+            return self.store.max_seq(space_id)
+        names = {a["id"]: a["name"] for a in self.store.list_agents(space_id)}
+        for stored in self.store.inbox_since(space_id, row["id"], cursor):
+            mailbox.put(a2a.envelope_from_stored(stored, names))
+        return cursor
+
+    def _manager_history(
+        self, space_id: str, limit: int = 40, until_seq: int | None = None
+    ) -> list[dict[str, Any]]:
         rows = self.store.list_messages(space_id, limit=10_000)
         agents = {a["id"]: a["name"] for a in self.store.list_agents(space_id)}
         out: list[dict[str, Any]] = []
         for m in rows:
+            if until_seq is not None and int(m.get("seq") or 0) > until_seq:
+                continue
             if m["role"] == "user":
                 out.append({"role": "user", "content": m["content"]})
             elif m["role"] == "assistant":
@@ -1275,10 +1357,15 @@ class CrewRuntime:
                 out.append(
                     {"role": "user", "content": f"[a2a {kind}] {frm} -> {to}: {m['content']}"}
                 )
-        return _openable(out[-limit:])
+        return _openable(self.store.compact_chat(out[-limit:]))
 
     def _teammate_history(
-        self, space_id: str, row: dict[str, Any], brief: str | None, limit: int = 40
+        self,
+        space_id: str,
+        row: dict[str, Any],
+        brief: str | None,
+        limit: int = 40,
+        until_seq: int | None = None,
     ) -> list[dict[str, Any]]:
         """Rebuild one teammate's context from the transcript.
 
@@ -1294,6 +1381,8 @@ class CrewRuntime:
         out: list[dict[str, Any]] = []
         owed: dict[str, str] = {}
         for m in self.store.list_messages(space_id, limit=10_000):
+            if until_seq is not None and int(m.get("seq") or 0) > until_seq:
+                continue
             meta = m.get("meta") or {}
             if m["role"] == "agent":
                 if m["to_agent_id"] == me:
@@ -1313,7 +1402,7 @@ class CrewRuntime:
                 out.append({"role": "user", "content": f"[{tool} returned] {body}"})
         if owed:
             self._open_questions.setdefault(me, {}).update(owed)
-        tail = _openable(out[-limit:])
+        tail = _openable(self.store.compact_chat(out[-limit:]))
         if not tail:
             tail = [{"role": "user", "content": brief or "Report in."}]
         return tail

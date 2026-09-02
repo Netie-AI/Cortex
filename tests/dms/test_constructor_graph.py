@@ -5,7 +5,12 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from CortexOS.constructor_graph import ConstructorGraphError, compile_constructor_graph
+from CortexOS.constructor_graph import (
+    ConstructorGraphError,
+    compile_constructor_graph,
+    describe_constructor_node,
+    generate_constructor_graph,
+)
 from packs.dms.security.rate_limit import reset_limiter
 
 SAMPLE = {
@@ -39,6 +44,18 @@ def api_keys_env(monkeypatch):
 def dms_client(api_keys_env, tmp_path, monkeypatch):
     reset_limiter(per_minute=120)
     monkeypatch.setenv("DMS_OPS_DB", str(tmp_path / "ops.db"))
+    wh = tmp_path / "wh.duckdb"
+    monkeypatch.setenv("DMS_WAREHOUSE_DB", str(wh))
+    from CortexOS.dms.warehouse_db import close_cached_connections
+    from CortexOS.execution.warehouse import connect_write
+
+    close_cached_connections()
+    con = connect_write(wh)
+    try:
+        con.execute("CREATE TABLE inventory (sku VARCHAR, sku_name VARCHAR)")
+        con.execute("INSERT INTO inventory VALUES ('SKU-1', 'Solvent')")
+    finally:
+        con.close()
     from CortexOS.api.app import create_app
 
     return TestClient(create_app())
@@ -54,6 +71,34 @@ def test_compile_sample_has_exactly_one_emit():
 
     emits = [n for n in program.nodes if n.type == NodeType.EMIT]
     assert len(emits) == 1
+
+
+def test_generate_inventory_pptx_is_foundry_path():
+    graph = generate_constructor_graph("export inventory and suppliers as pptx")
+    assert graph["ok"] is True
+    assert graph["pattern"] == "orchestrator_subagent"
+    kinds = [n["kind"] for n in graph["nodes"]]
+    assert kinds[:5] == ["connector", "ontology", "insight", "foundry", "app"]
+    assert kinds[-1] == "tool_call"
+    assert graph["nodes"][0]["object_type"] == "inventory"
+    assert graph["nodes"][1]["object_type"] == "suppliers"
+    assert graph["edges"][0] == {"from": "g1", "to": "g2"}
+    compile_constructor_graph(graph)
+
+
+def test_generate_verify_is_generator_verifier():
+    graph = generate_constructor_graph("verify supplier risk")
+    assert graph["pattern"] == "generator_verifier"
+    assert [n["kind"] for n in graph["nodes"]] == ["connector", "hypothesize", "audit"]
+    assert graph["nodes"][0]["object_type"] == "suppliers"
+
+
+def test_describe_decision_layer_marks_emit():
+    graph = generate_constructor_graph("create a foundry app from inventory")
+    layer = describe_constructor_node(graph, "g5")
+    assert layer["is_emit"] is True
+    assert layer["cortex_kind"] == "EMIT"
+    assert layer["constructor_kind"] == "app"
 
 
 def test_compile_rejects_unknown_kind():
@@ -145,6 +190,8 @@ def test_login_open_constructor_redirects_without_key(dms_client):
     assert "OpenVault" in login.text
     assert "DMS_API_KEYS" in login.text
     assert "Generate OpenVault key" in login.text
+    assert "restart the openmw console" in login.text
+    assert "second listener" in login.text
     bare = dms_client.get("/cortex/constructor/", follow_redirects=False)
     assert bare.status_code == 303
     assert "/cortex/login" in bare.headers["location"]
@@ -234,6 +281,33 @@ def test_compile_foundry_path_emits_the_app():
     assert [n.id for n in emits] == ["a1"]
 
 
+def test_generate_route_compiles_chat(dms_client, api_keys_env):
+    res = dms_client.post(
+        "/cortex/constructor/generate",
+        json={"prompt": "export inventory as pptx"},
+        headers={"X-API-Key": api_keys_env["viewer"]},
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["ok"] is True
+    assert len(body["nodes"]) >= 5
+    assert body["edges"]
+
+
+def test_decision_route_exposes_cortex_layer(dms_client, api_keys_env):
+    graph = generate_constructor_graph("export inventory as pptx")
+    res = dms_client.post(
+        "/cortex/constructor/decision",
+        json={"node_id": "g5", "nodes": graph["nodes"], "edges": graph["edges"]},
+        headers={"X-API-Key": api_keys_env["viewer"]},
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["ok"] is True
+    assert body["is_emit"] is True
+    assert body["recommendation"]["pattern"]
+
+
 def test_recommend_foundry_picks_orchestrator(dms_client, api_keys_env):
     res = dms_client.post(
         "/cortex/constructor/recommend",
@@ -267,6 +341,49 @@ def test_ontology_catalog_is_live_yaml(dms_client, api_keys_env):
     assert "sku" in body["objects"]["inventory"]["points"]
     assert "export_pptx" in body["actions"]
     assert "warehouse.inventory" in body["fetch_places"]
+    assert "workspace.cortex" in body["fetch_places"]
+    assert "workspace.openvault" in body["fetch_places"]
+
+
+def test_fetch_reads_workspace_catalog(dms_client, api_keys_env):
+    res = dms_client.post(
+        "/cortex/constructor/fetch",
+        json={
+            "nodes": [
+                {
+                    "id": "w1",
+                    "kind": "connector",
+                    "fetch_from": "workspace.cortex",
+                }
+            ],
+            "edges": [],
+        },
+        headers={"X-API-Key": api_keys_env["viewer"]},
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["ok"] is True
+    slice_ = body["slice"]
+    assert slice_["table"] is None
+    assert slice_["error"] is None
+    assert slice_["row_count"] == 1
+    assert slice_["rows"][0]["id"] == "cortex"
+    assert "root" in slice_["rows"][0]
+
+
+def test_fetch_unknown_workspace_is_honest(dms_client, api_keys_env):
+    res = dms_client.post(
+        "/cortex/constructor/fetch",
+        json={
+            "nodes": [{"id": "w1", "kind": "connector", "fetch_from": "workspace.nope"}],
+            "edges": [],
+        },
+        headers={"X-API-Key": api_keys_env["viewer"]},
+    )
+    assert res.status_code == 200, res.text
+    slice_ = res.json()["slice"]
+    assert slice_["row_count"] == 0
+    assert "unknown workspace" in (slice_["error"] or "")
 
 
 def test_fetch_reads_warehouse_inventory(dms_client, api_keys_env):
@@ -364,8 +481,29 @@ def test_issue_key_503_tells_hyperlift_to_set_keys(dms_client, monkeypatch):
         "CortexOS.integrations.openvault_client.post_json",
         lambda *a, **k: None,
     )
+    monkeypatch.setattr(
+        "CortexOS.integrations.openvault_client.ping",
+        lambda **k: False,
+    )
     res = dms_client.post("/cortex/constructor/issue-key", json={})
     assert res.status_code == 503
+    assert "DMS_API_KEYS" in res.text
+    assert "Restart the openmw console" not in res.text
+
+
+def test_issue_key_503_when_openvault_up_says_restart(dms_client, monkeypatch):
+    monkeypatch.setattr(
+        "CortexOS.integrations.openvault_client.post_json",
+        lambda *a, **k: None,
+    )
+    monkeypatch.setattr(
+        "CortexOS.integrations.openvault_client.ping",
+        lambda **k: True,
+    )
+    res = dms_client.post("/cortex/constructor/issue-key", json={})
+    assert res.status_code == 503
+    assert "Restart the openmw console" in res.text
+    assert "second listener" in res.text
     assert "DMS_API_KEYS" in res.text
 
 

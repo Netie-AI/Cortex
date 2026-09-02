@@ -13,14 +13,20 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_DB = Path(os.environ.get("DMS_WAREHOUSE_DB") or ROOT / "data" / "dms_demo.duckdb")
-
-_RO_LOCK = threading.Lock()
-_RO_CONNECTIONS: dict[str, Any] = {}
+_FALLBACK_DB = ROOT / "data" / "dms_demo.duckdb"
+DEFAULT_DB = _FALLBACK_DB
 
 
 def warehouse_path(db_path: Path | str | None = None) -> Path:
-    return Path(db_path or DEFAULT_DB)
+    if db_path is not None:
+        return Path(db_path)
+    env = os.environ.get("DMS_WAREHOUSE_DB")
+    if env:
+        return Path(env)
+    return _FALLBACK_DB
+
+_RO_LOCK = threading.Lock()
+_RO_CONNECTIONS: dict[str, Any] = {}
 
 
 def read_only_queries_enabled() -> bool:

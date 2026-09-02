@@ -58,6 +58,26 @@ def test_health_and_roles_and_spaces(client) -> None:
     assert imported["space"]["id"] in {s["id"] for s in listed}
 
 
+def test_belt_and_timer_wake(client) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    space = client.http.post("/crew/spaces", json={"title": "Belt"}).json()
+    future = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+    created = client.http.post(
+        "/crew/wakes",
+        json={"space_id": space["id"], "fire_at": future, "note": "morning brief"},
+    )
+    assert created.status_code == 200, created.text
+    belt = client.http.get("/crew/belt").json()
+    assert belt["ok"] is True
+    assert belt["converse"] == "crew"
+    assert space["id"] in {s["id"] for s in belt["spaces"]}
+    assert any(w["note"] == "morning brief" for w in belt["wakes"])
+    listed = client.http.get("/crew/wakes").json()
+    assert listed["ok"] is True
+    assert any(w["space_id"] == space["id"] for w in listed["wakes"])
+
+
 def test_post_message_returns_run_and_writes_assistant(client) -> None:
     client.llm.manager.append(LLMResult(text="Ready."))
     space = client.http.post("/crew/spaces", json={"title": "HQ"}).json()
