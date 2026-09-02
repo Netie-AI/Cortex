@@ -19,6 +19,7 @@ _KINDS = frozenset(
         "agent",
         "hypothesize",
         "improve",
+        "enhance",
         "audit",
         "tool_call",
     }
@@ -34,6 +35,7 @@ _KIND_TO_TYPE = {
     "agent": NodeType.AGENT_TASK,
     "hypothesize": NodeType.DOCUMENT_REF,
     "improve": NodeType.DOCUMENT_REF,
+    "enhance": NodeType.DOCUMENT_REF,
     "audit": NodeType.DOCUMENT_REF,
     "tool_call": NodeType.TOOL_CALL,
 }
@@ -161,6 +163,7 @@ _KIND_NOTE: dict[str, str] = {
     "agent": "AGENT_TASK loop. One bounded worker.",
     "hypothesize": "Surface a testable claim.",
     "improve": "Change a product from the claim.",
+    "enhance": "Owned-image enhance then match owned.watchlist.",
     "audit": "Why this node exists. DETERMINISTIC_RULE, not a second EMIT.",
     "tool_call": "F8 governed write. requires_confirm.",
 }
@@ -194,7 +197,19 @@ def generate_constructor_graph(prompt: str) -> dict[str, Any]:
     verify = any(k in low for k in ("verify", "audit", "hypothes", "claim", "fact-check", "fact check"))
     agentish = any(k in low for k in ("single agent", "one agent", "worker loop"))
     foundryish = any(
-        k in low for k in ("foundry", "create app", "pptx", "export", "ontology", "insight", "app")
+        k in low
+        for k in (
+            "foundry",
+            "create app",
+            "pptx",
+            "export",
+            "ontology",
+            "insight",
+            "app",
+            "enhance",
+            "suspect",
+            "watchlist",
+        )
     )
     if verify and not foundryish:
         pattern = "generator_verifier"

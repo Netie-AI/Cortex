@@ -44,6 +44,18 @@ def api_keys_env(monkeypatch):
 def dms_client(api_keys_env, tmp_path, monkeypatch):
     reset_limiter(per_minute=120)
     monkeypatch.setenv("DMS_OPS_DB", str(tmp_path / "ops.db"))
+    wh = tmp_path / "wh.duckdb"
+    monkeypatch.setenv("DMS_WAREHOUSE_DB", str(wh))
+    from CortexOS.dms.warehouse_db import close_cached_connections
+    from CortexOS.execution.warehouse import connect_write
+
+    close_cached_connections()
+    con = connect_write(wh)
+    try:
+        con.execute("CREATE TABLE inventory (sku VARCHAR, sku_name VARCHAR)")
+        con.execute("INSERT INTO inventory VALUES ('SKU-1', 'Solvent')")
+    finally:
+        con.close()
     from CortexOS.api.app import create_app
 
     return TestClient(create_app())
@@ -92,6 +104,30 @@ def test_describe_decision_layer_marks_emit():
 def test_compile_rejects_unknown_kind():
     with pytest.raises(ConstructorGraphError):
         compile_constructor_graph({"nodes": [{"id": "x", "kind": "n8n"}], "edges": []})
+
+
+def test_compile_enhance_kind_is_document_ref():
+    from netie.fabrication.dsl_parser import NodeType
+
+    program = compile_constructor_graph(
+        {
+            "nodes": [
+                {
+                    "id": "e1",
+                    "kind": "enhance",
+                    "object_type": "images",
+                    "action_type": "image.enhance",
+                    "fetch_from": "local.model",
+                },
+                {"id": "a1", "kind": "app"},
+            ],
+            "edges": [{"from": "e1", "to": "a1"}],
+        }
+    )
+    by_id = {n.id: n for n in program.nodes}
+    assert by_id["e1"].type == NodeType.DOCUMENT_REF
+    assert by_id["e1"].annotations["constructor_kind"] == "enhance"
+    assert by_id["a1"].type == NodeType.EMIT
 
 
 def test_compile_ontology_fields_land_on_the_dag():
@@ -348,6 +384,49 @@ def test_ontology_catalog_is_live_yaml(dms_client, api_keys_env):
     assert "sku" in body["objects"]["inventory"]["points"]
     assert "export_pptx" in body["actions"]
     assert "warehouse.inventory" in body["fetch_places"]
+    assert "workspace.cortex" in body["fetch_places"]
+    assert "workspace.openvault" in body["fetch_places"]
+
+
+def test_fetch_reads_workspace_catalog(dms_client, api_keys_env):
+    res = dms_client.post(
+        "/cortex/constructor/fetch",
+        json={
+            "nodes": [
+                {
+                    "id": "w1",
+                    "kind": "connector",
+                    "fetch_from": "workspace.cortex",
+                }
+            ],
+            "edges": [],
+        },
+        headers={"X-API-Key": api_keys_env["viewer"]},
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["ok"] is True
+    slice_ = body["slice"]
+    assert slice_["table"] is None
+    assert slice_["error"] is None
+    assert slice_["row_count"] == 1
+    assert slice_["rows"][0]["id"] == "cortex"
+    assert "root" in slice_["rows"][0]
+
+
+def test_fetch_unknown_workspace_is_honest(dms_client, api_keys_env):
+    res = dms_client.post(
+        "/cortex/constructor/fetch",
+        json={
+            "nodes": [{"id": "w1", "kind": "connector", "fetch_from": "workspace.nope"}],
+            "edges": [],
+        },
+        headers={"X-API-Key": api_keys_env["viewer"]},
+    )
+    assert res.status_code == 200, res.text
+    slice_ = res.json()["slice"]
+    assert slice_["row_count"] == 0
+    assert "unknown workspace" in (slice_["error"] or "")
 
 
 def test_fetch_reads_warehouse_inventory(dms_client, api_keys_env):
@@ -405,6 +484,25 @@ def test_run_seeds_fetch_onto_document_ref(dms_client, api_keys_env):
     assert out["table"] == "inventory"
     assert isinstance(out["rows"], list)
     assert out["rows"]
+
+
+def test_session_rejects_broken_json_with_400(dms_client):
+    res = dms_client.post(
+        "/cortex/session",
+        content="{key:no-quotes}",
+        headers={"Content-Type": "application/json"},
+    )
+    assert res.status_code == 400
+
+
+def test_session_sets_cookie_for_viewer_key(dms_client, api_keys_env):
+    res = dms_client.post(
+        "/cortex/session",
+        json={"key": api_keys_env["viewer"]},
+        follow_redirects=False,
+    )
+    assert res.status_code == 303
+    assert "cortex_api_key" in res.cookies
 
 
 def test_issue_key_uses_openvault_token(dms_client, monkeypatch):

@@ -442,6 +442,26 @@ class CrewStore:
             out.append(d)
         return out
 
+    def compact_chat(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        keep_tail: int = 12,
+        token_budget: int = 900,
+    ) -> list[dict[str, Any]]:
+        """Deep-Agents-style budget compact. No LangGraph. Does not rewrite SQLite."""
+        if len(messages) <= keep_tail + 2:
+            return messages
+        from CortexOS.context_engineering.compaction import compact_messages
+
+        head = messages[:-keep_tail]
+        tail = messages[-keep_tail:]
+        blocks = [str(m.get("content") or "") for m in head]
+        compacted, was = compact_messages(blocks, token_budget=token_budget, keep_tail=2)
+        if not was:
+            return messages
+        return [{"role": "user", "content": "\n".join(compacted)}] + tail
+
     def max_seq(self, space_id: str) -> int:
         """Highest message seq in a space, or 0 when it is empty.
 

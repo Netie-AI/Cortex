@@ -229,6 +229,8 @@ def _price_one_call(
         metadata={"is_vip": bool(context.get("is_vip", False))},
     )
     routed = router.route(model_req)
+    if routed.tier == Tier.T0:
+        return 0.0
     blob = f"{node.system or ''}\n{prompt}"
     from netie.execution.executor import adapter_token_estimate_family
 
@@ -402,9 +404,9 @@ async def execute_rag_answer_node(node: DSLNode, context: ExecutionContext) -> N
     actor = context.get("actor")
     if actor:
         try:
-            from packs.dms.audit.ledger import append as ledger_append
+            from CortexOS.audit import resolve_ledger
 
-            ledger_append(
+            resolve_ledger().append(
                 str(actor),
                 "rag.answer",
                 {"run_id": context.run_id, "n_hits": out.get("n_hits"), "rounds": out.get("rounds")},
@@ -469,6 +471,8 @@ async def execute_a2a_call_node(node: DSLNode, context: ExecutionContext) -> Nod
 
 async def execute_tool_call_node(node: DSLNode, context: ExecutionContext) -> NodeResult:
     """F8 — sandboxed TOOL_CALL via host tool_runner (allowlist + ledger)."""
+    import asyncio
+
     from netie.execution.tool_runner import ToolCallError, run_tool_call
 
     params: dict[str, Any] = {}
@@ -482,10 +486,16 @@ async def execute_tool_call_node(node: DSLNode, context: ExecutionContext) -> No
     if isinstance(ann_params, dict):
         params.update(ann_params)
 
+    rows = params.pop("rows", None)
+    if isinstance(rows, list) and "title" not in params:
+        params["title"] = str(params.get("table") or "Constructor export")
+    if isinstance(rows, list) and "body" not in params:
+        params["body"] = str(len(rows)) + " preview rows, " + str(params.get("row_count") or len(rows)) + " total"
+
     actor = str(context.get("actor") or "system")
     tool = node.tool_name or ""
     try:
-        result = run_tool_call(tool, params, actor=actor, run_id=context.run_id)
+        result = await asyncio.to_thread(run_tool_call, tool, params, actor=actor, run_id=context.run_id)
     except ToolCallError as exc:
         return NodeResult(
             node_id=node.id,
@@ -569,6 +579,7 @@ async def run_dag(
 
     wf = workflow_cost_ceiling_myr
     wf_val = wf if wf is not None else math.inf
+    await ledger.hydrate_run_total(context.run_id)
     journal_on = _journal_enabled()
     result = DAGResult()
     emit = on_event if callable(on_event) else None
@@ -618,6 +629,13 @@ async def run_dag(
             if emit is not None:
                 emit({"type": "node_error", "node": node.id, "error": str(exc)[:300], **_node_meta(node)})
             raise
+        await ledger.ensure_node_record(
+            context.run_id,
+            node.id,
+            tier=nr.tier,
+            cost_myr=float(nr.cost_myr),
+            ceiling_myr=wf if wf is not None else None,
+        )
         if jkey:
             try:
                 step_journal.put_cached(

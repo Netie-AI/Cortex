@@ -113,7 +113,10 @@ def load_inventory_csv(
     csv_path: Path | str | None = None,
     db_path: Path | str | None = None,
 ) -> Path:
-    db_path = Path(db_path or DEFAULT_DB)
+    db_path = Path(db_path) if db_path is not None else None
+    from CortexOS.execution.warehouse import warehouse_path as _wh
+
+    db_path = _wh(db_path)
     con = connect_write(db_path)
     try:
         for table, fname in TABLE_FILES.items():

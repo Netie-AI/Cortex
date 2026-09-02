@@ -2,6 +2,38 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## Engine capability: cost ledger + DAG parallel + T0 routing — 2026-08-28
+
+General Cortex engine (not DMS-specific):
+
+- **Cost ledger:** `run_dag` hydrates prior spend from Postgres at run start;
+  `records_for_run()` filters in-process records; `GET /api/engine/runs/{run_id}/cost`
+  returns total MYR + node records; `POST /run` response includes `total_myr`.
+- **DAG runner API:** `parallel`, `max_parallel`, and `resume` exposed on `RunDAGRequest`.
+- **T0 routing:** `invoke_routed_completion` short-circuits Tier T0 — zero cost, no adapter call.
+- **Ledger all nodes:** `ensure_node_record` after every DAG node; Postgres fetch on GET cost.
+- **Memory:** `POST /api/memory/assemble` returns prompt-ready `text_blob` + hits.
+- **RAG health:** `/health/features` exposes `rag.dense_available` + `qdrant_configured`.
+
+## CI gate: billing FAIL + python spawn + OpenAPI drift — 2026-08-28
+
+Email CI reds across `main` and open PRs are org Actions billing (jobs never
+start; private repo). `app_runner._render_argv` maps bare `python`/`python3`
+to `sys.executable`. Regenerated `contract/openapi-1.2.0.json` for additive
+`QueryObjectsRequest.session_id` so `export_openapi.py --check` passes.
+Local mirror of all required checks PASS including rls-proof on Postgres 16
+(1474 pytest). GitHub checks still red until Billing & plans is fixed.
+
+## CONTRACT-01 one module identity — 2026-08-26
+
+`cortex_contract` is one package. Consumers pin it; they do not import `CortexOS`.
+Merged as #69.
+
+## DOC-01 stop claiming Wasm sandboxing — 2026-08-26
+
+README / ARCHITECTURE no longer claim an in-process Wasm sandbox the engine
+never ran. Merged as #68.
+
 ## GitHub PAT still cannot see private Netie-AI — 2026-08-25
 
 Used the operator fine-grained PAT as `jian-hong`. It authenticates and still
@@ -9,6 +41,14 @@ Used the operator fine-grained PAT as `jian-hong`. It authenticates and still
 `allows_permissionless_access=true`. Cursor All-repos on Helio.AI is a
 different org than this Cortex checkout. `estate_status` now prints that
 access note. Revoke any PAT pasted in chat.
+## P23 agentic-loop PRD (plan, not built) — 2026-08-25
+
+Mapped the Netie estate (Cortex, OpenVault, AirGPT, DMS, Constructor, Crew,
+Pointer, Control, KB, OpenIDE, Spaces) and scored the engine against a live
+Cursor cloud-agent loop. Verdict: API connect != Cursor-class agency.
+PRD: `docs/strategy/AGENTIC_LOOP_CAPABILITY_PRD_2026-08-25.md`. Parking P23.
+distill: skill_distill/captures/2026-08-25_cursor_cloud-agent-loop.md
+No execution-path change. No LangGraph.
 
 ## DMS handoff — F40 / FF-03 / VQ-01 / EPIC-015 / ledger honesty — 2026-08-25
 

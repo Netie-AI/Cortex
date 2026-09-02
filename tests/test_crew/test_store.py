@@ -86,6 +86,7 @@ def test_a2a_cursor_survives_reopen_and_does_not_rewind(tmp_path: Path) -> None:
 
 
 def test_restart_replays_inbox_newer_than_cursor(tmp_path: Path) -> None:
+    """Process death empties the in-memory mailbox; the transcript + cursor refill it."""
     from CortexOS.crew import a2a
 
     db = tmp_path / "crew.db"
@@ -242,3 +243,12 @@ def test_worktree_attach_and_store_path(tmp_path: Path) -> None:
     scout = store.upsert_agent(space["id"], "Scout")
     store.set_worktree_path(scout["id"], wt["path"])
     assert store.get_agent(scout["id"])["worktree_path"] == wt["path"]
+
+
+def test_compact_chat_keeps_tail(tmp_path: Path) -> None:
+    store = CrewStore(tmp_path / "crew.db")
+    rows = [{"role": "user", "content": f"turn {i} " + ("x" * 80)} for i in range(20)]
+    out = store.compact_chat(rows, keep_tail=4, token_budget=80)
+    assert out[-4:] == rows[-4:]
+    assert out[0]["role"] == "user"
+    assert out[0]["content"] != rows[0]["content"] or len(out) < 20

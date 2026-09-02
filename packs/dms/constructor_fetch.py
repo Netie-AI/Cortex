@@ -62,12 +62,17 @@ def catalog() -> dict[str, Any]:
                 "required_role": action.required_role,
             }
         )
+    places = sorted(_FETCH_ALIAS.keys())
+    from CortexOS.connectors.workspaces import catalog as workspace_catalog
+
+    for row in workspace_catalog():
+        places.append("workspace." + str(row["id"]))
     return {
         "objects": objects,
         "actions": [row["id"] for row in actions],
         "action_meta": actions,
         "tiers": ["T0", "T1"],
-        "fetch_places": sorted(_FETCH_ALIAS.keys()),
+        "fetch_places": places,
     }
 
 
@@ -96,6 +101,43 @@ def fetch_slice(
     stream: bool = False,
     limit: int = 20,
 ) -> dict[str, Any]:
+    src = str(fetch_from or "").strip()
+    if src.startswith("workspace."):
+        from CortexOS.connectors.workspaces import get as workspace_get
+
+        wid = src.split(".", 1)[1].strip().lower()
+        try:
+            row = workspace_get(wid)
+        except KeyError:
+            return {
+                "object_type": object_type,
+                "data_point": data_point,
+                "data_type": data_type,
+                "fetch_from": fetch_from,
+                "table": None,
+                "rows": [],
+                "row_count": 0,
+                "columns": [],
+                "stream": bool(stream),
+                "streams": None,
+                "error": "unknown workspace " + wid,
+            }
+        cols = ["id", "role", "root", "present", "blurb"]
+        slim = {k: row.get(k) for k in cols}
+        return {
+            "object_type": object_type,
+            "data_point": data_point,
+            "data_type": data_type,
+            "fetch_from": fetch_from,
+            "table": None,
+            "rows": [_jsonable(slim)],
+            "row_count": 1,
+            "columns": cols,
+            "stream": bool(stream),
+            "streams": None,
+            "error": None,
+        }
+
     table = resolve_table(object_type, fetch_from)
     by_id = {obj.id: obj for obj in load_object_types(PACK_DIR)}
     cols: list[str] | None = None

@@ -541,6 +541,26 @@ class CrewRuntime:
         self.switch.abandon(row["id"], f"{row.get('name')} stalled")
         return True
 
+    def cut_stalled_teammate(self, row: dict[str, Any]) -> bool:
+        """Cancel one silent teammate. Never the Manager (Gas Town analog, no kill)."""
+        if row.get("name") == "Manager":
+            return False
+        handle = self._handles.get(row["id"])
+        if handle is not None and handle.task is not None and not handle.task.done():
+            handle.task.cancel()
+        self._set_status(row["id"], "failed")
+        space_id = str(row["space_id"])
+        age = row.get("age_s")
+        note = (
+            f"{row.get('name') or 'teammate'} stalled"
+            + (f" ({age}s without a transcript seq)" if age is not None else "")
+            + ". Cut that teammate; Manager kept running."
+        )
+        msg = self.store.add_message(space_id, "system", note)
+        self.bus.emit(space_id, "message", {"message": msg})
+        self.switch.abandon(row["id"], f"{row.get('name')} stalled")
+        return True
+
     async def shutdown(self) -> None:
         for ctx in list(self._runs.values()):
             for task in list(ctx.tasks):
@@ -2256,6 +2276,8 @@ class CrewRuntime:
                 }
             )
         for m in rows:
+            if until_seq is not None and int(m.get("seq") or 0) > until_seq:
+                continue
             if m["role"] == "user":
                 out.append({"role": "user", "content": m["content"]})
             elif m["role"] == "assistant":
@@ -2267,7 +2289,7 @@ class CrewRuntime:
                 out.append(
                     {"role": "user", "content": f"[a2a {kind}] {frm} -> {to}: {m['content']}"}
                 )
-        return _openable(out[-limit:])
+        return _openable(self.store.compact_chat(out[-limit:]))
 
     def _teammate_history(
         self,
@@ -2312,7 +2334,7 @@ class CrewRuntime:
                 out.append({"role": "user", "content": f"[{tool} returned] {body}"})
         if owed:
             self._open_questions.setdefault(me, {}).update(owed)
-        tail = _openable(out[-limit:])
+        tail = _openable(self.store.compact_chat(out[-limit:]))
         if not tail:
             tail = [{"role": "user", "content": brief or "Report in."}]
         return tail
