@@ -1384,6 +1384,7 @@ function setGhost(on) {
 
 function showAudit(obj) {
   inspectEmpty.hidden = true;
+  inspectForm.hidden = true;
   inspectJson.hidden = false;
   inspectJson.textContent = JSON.stringify(obj, null, 2);
 }
