@@ -19,7 +19,6 @@ dependencies = [
     "rank-bm25>=0.2",
     "numpy>=1.26",
     "litellm>=1.84.0",
-    "wasmtime>=24",
     "pydantic>=2",
     "pyyaml>=6",
     "toml>=0.10",
