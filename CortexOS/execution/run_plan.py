@@ -220,7 +220,8 @@ async def _execute_agent_task(plan: Mapping[str, Any], body: Mapping[str, Any]) 
     from CortexOS.execution.dag_runner import ExecutionContext
     from CortexOS.execution.model_router import ModelRouter
     from CortexOS.execution.workflow_openvault import ensure_provider_keys
-    from CortexOS.integrations.openvault_client import openvault_base_url, ping as ov_ping
+    from CortexOS.integrations.openvault_client import openvault_base_url
+    from CortexOS.integrations.openvault_client import ping as ov_ping
     from CortexOS.routing.adapters import default_adapter_registry
     from CortexOS.routing.adapters.openvault import OpenVaultAdapter, resolved_openvault_token
     from CortexOS.routing.tiers import Tier

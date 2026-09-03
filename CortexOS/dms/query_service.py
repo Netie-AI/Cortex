@@ -904,9 +904,11 @@ def answer_question(
         from CortexOS.dms.answer_engine import (
             UngroundedSession,
             _abstain_unbound,
-            answer as _engine_answer,
             mint_local_verified,
             resolve_product_grant,
+        )
+        from CortexOS.dms.answer_engine import (
+            answer as _engine_answer,
         )
         from CortexOS.execution.manifest import ManifestError
 

@@ -11,7 +11,6 @@ import time
 from typing import Any
 
 import httpx
-
 from netie.routing.adapters.base import AdapterRequest, AdapterResponse, LLMAdapter
 
 _DUMMY_KEYS = frozenset(

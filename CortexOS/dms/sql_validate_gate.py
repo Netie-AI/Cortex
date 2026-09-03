@@ -43,11 +43,6 @@ class SqlGateAbstain(Exception):
         super().__init__(message)
 
     def __str__(self) -> str:
-        if not self.violations:
-            return self.base_message
-        return f"{self.base_message}: {'; '.join(self.violations)}"
-
-    def __str__(self) -> str:
         # FF-03 / dms#59 — callers interpolate `{exc}` into the envelope reason.
         # Exception.__str__ is only args[0], which dropped unknown-column /
         # unbound-table / EXPLAIN detail sitting on `.violations`.
