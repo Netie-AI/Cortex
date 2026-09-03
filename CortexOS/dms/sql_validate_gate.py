@@ -38,7 +38,7 @@ class SqlGateAbstain(Exception):
         base = super().__str__()
         if not self.violations:
             return base
-        return f"{base}: {', '.join(self.violations)}"
+        return f"{base} ({'; '.join(self.violations[:5])})"
 
 
 def explain_dry_run(
