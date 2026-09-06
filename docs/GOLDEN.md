@@ -4,8 +4,8 @@ One git repo. Many worktrees. Do not merge them into one folder.
 
 | Job | Golden folder | Do |
 |-----|---------------|----|
-| Crew converse `:8020` | `E:\Cortex\CortexOS\crew` (`python -m CortexOS.crew`) | Write here. `queue.py` / `wakes.py` wired. Do not grow `E:\Cortex-crew`. |
-| Live process today | may still be the `E:\Cortex-crew` fork | Founder rebind (Control YOU step 8). Agents do not kill `:8020` (R-0015). |
+| Crew converse `:8020` | `D:\Cortex\CortexOS\crew` (`python -m CortexOS.crew`) | Write here. `queue.py` / `wakes.py` wired. `D:\Cortex-crew` write-target CLOSED 2026-09-06. |
+| Live process today | Cortex venv `:8020` + extra `:8023` | Agents do not kill `:8020` (R-0015). |
 | Seed conveyor `:8022` | `E:\Netie-Crew` | GitHub belt only. Not a second converse. |
 | Engine / DMS `:8010` | `E:\Cortex` (or `D:\Cortex` ANS) | Cortex decides work shape. Crew talks over HTTP. |
 | Published engine | GitHub `origin/main` | Merge PRs here. |

@@ -151,7 +151,7 @@ def _notes(
         f"Analog of {url}",
         f"Title seen: {title or '(none)'}",
         f"Fetched: {fetched}",
-        f"Source title kept as analog-of, not as our brand.",
+        "Source title kept as analog-of, not as our brand.",
         f"Colors: {', '.join(colors)}",
         f"Type: {font}",
         skill_note or "No impeccable skill on disk.",

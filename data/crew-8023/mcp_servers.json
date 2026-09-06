@@ -16,7 +16,7 @@
       "UACC_SAFE_MODE": "true",
       "UACC_HUMAN_MIMICRY": "false"
     },
-    "armed": false
+    "armed": true
   },
   {
     "name": "windows-mcp",

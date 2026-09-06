@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -29,7 +28,6 @@ from CortexOS.crew import memory as crew_memory
 from CortexOS.crew.approvals import ApprovalPolicy, decide_with_approvals
 from CortexOS.crew.config import CrewSettings, active_provider
 from CortexOS.crew.engine_bridge import EngineBridge
-from CortexOS.crew.queue import LeaseLost, QueueError, UnknownItem, queue_for
 from CortexOS.crew.events import EventBus
 from CortexOS.crew.llm import LLMError, LLMResult, ToolCall
 from CortexOS.crew.mcp_client import MCPManager
