@@ -187,7 +187,8 @@ def _ov_brief(facts: str) -> dict[str, Any]:
             check_openfree_budget,
             ensure_provider_keys,
         )
-        from CortexOS.integrations.openvault_client import openvault_base_url, ping as ov_ping
+        from CortexOS.integrations.openvault_client import openvault_base_url
+        from CortexOS.integrations.openvault_client import ping as ov_ping
         from CortexOS.routing.adapters.openvault import resolved_openvault_token
     except Exception as exc:
         return {"ok": False, "error": type(exc).__name__, "text": ""}

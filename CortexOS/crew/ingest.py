@@ -47,8 +47,8 @@ def classify_labels(blob: str, *, name: str = "") -> list[str]:
 
 def ingest_named_skill(query: str, folder: Path) -> dict[str, Any]:
     """Search GitHub/web, fetch a README, save a labeled Teach skill."""
-    from CortexOS.crew.board import save_skill
     from CortexOS.crew import research
+    from CortexOS.crew.board import save_skill
 
     name = extract_skill_name(query)
     if not name:
