@@ -66,10 +66,10 @@ def test_generate_inventory_pptx_is_foundry_path():
     assert graph["ok"] is True
     assert graph["pattern"] == "orchestrator_subagent"
     kinds = [n["kind"] for n in graph["nodes"]]
-    assert kinds[:5] == ["connector", "ontology", "insight", "foundry", "app"]
-    assert kinds[-1] == "tool_call"
+    assert kinds == ["ingest", "connector", "ontology", "insight", "foundry", "app", "tool_call"]
     assert graph["nodes"][0]["object_type"] == "inventory"
-    assert graph["nodes"][1]["object_type"] == "suppliers"
+    assert graph["nodes"][1]["object_type"] == "inventory"
+    assert graph["nodes"][2]["object_type"] == "suppliers"
     assert graph["edges"][0] == {"from": "g1", "to": "g2"}
     compile_constructor_graph(graph)
 
@@ -159,10 +159,14 @@ def test_generate_verify_is_generator_verifier():
 
 def test_describe_decision_layer_marks_emit():
     graph = generate_constructor_graph("create a foundry app from inventory")
-    layer = describe_constructor_node(graph, "g5")
+    app_id = next(n["id"] for n in graph["nodes"] if n["kind"] == "app")
+    layer = describe_constructor_node(graph, app_id)
     assert layer["is_emit"] is True
     assert layer["cortex_kind"] == "EMIT"
     assert layer["constructor_kind"] == "app"
+    entry = describe_constructor_node(graph, layer["entry_node_id"])
+    assert entry["constructor_kind"] == "ingest"
+    assert entry["is_emit"] is False
 
 
 def test_compile_rejects_unknown_kind():
@@ -418,9 +422,10 @@ def test_catalog_route_returns_semantic_layer(dms_client, api_keys_env):
 
 def test_decision_route_exposes_cortex_layer(dms_client, api_keys_env):
     graph = generate_constructor_graph("export inventory as pptx")
+    app_id = next(n["id"] for n in graph["nodes"] if n["kind"] == "app")
     res = dms_client.post(
         "/cortex/constructor/decision",
-        json={"node_id": "g5", "nodes": graph["nodes"], "edges": graph["edges"]},
+        json={"node_id": app_id, "nodes": graph["nodes"], "edges": graph["edges"]},
         headers={"X-API-Key": api_keys_env["viewer"]},
     )
     assert res.status_code == 200, res.text
