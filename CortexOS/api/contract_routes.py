@@ -245,6 +245,22 @@ async def contract_ask(body: AskRequest) -> Answer:
     else:
         data = dict(result)
     data = _enrich_answer(data, session_id=body.session_id, verified=verified)
+
+    from CortexOS.execution.telemetry import new_run_id, record_run
+
+    # C8 — the ask is keyed by audit_id so a query_run row joins the ledger entry.
+    row_count = data.get("row_count")
+    record_run(
+        run_id=str(data.get("audit_id") or new_run_id()),
+        kind="ask",
+        status=str(data.get("badge") or data.get("layer") or data.get("route") or "ok"),
+        session_id=body.session_id,
+        pool_id=verified.manifest.pool_id,
+        row_count=int(row_count) if isinstance(row_count, int) else None,
+        issuer_kid=verified.issuer_kid,
+        error=_assumptions_str(data) if _is_abstain_signal(data) else None,
+    )
+
     return Answer.model_validate(data)
 
 

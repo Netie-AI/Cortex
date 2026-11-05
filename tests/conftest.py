@@ -16,6 +16,15 @@ def reset_config_cache(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolate_query_run_db(monkeypatch, tmp_path):
+    """Keep test runs out of the runtime ``data/engine/query_run.db`` (C8).
+
+    That history feeds plausibility; test rows in it would skew every baseline.
+    """
+    monkeypatch.setattr("CortexOS.execution.telemetry.DB_PATH", tmp_path / "query_run.db")
+
+
+@pytest.fixture(autouse=True)
 def mock_sentence_transformer(monkeypatch):
     """
     Mocks sentence_transformers before any importer loads the real stack

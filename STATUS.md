@@ -1,5 +1,15 @@
 # STATUS.md
-**Last updated:** 2026-09-05 | **Gate:** G2.3 OSR **SHIPPED** | **Active:** scheduled_work (gh/ship-gate/mail)
+**Last updated:** 2026-11-06 | **Gate:** G2.3 OSR **SHIPPED** | **Active:** C8 durable query_run on trunk; C10 plausibility next
+
+> **2026-11-06 (C8-min on trunk):** `execution/telemetry.py` now persists
+> every submit and ask run to `data/engine/query_run.db` (ported from the
+> side lineage, where it never reached this trunk). `contract_ask` records
+> ask runs keyed by `audit_id`. A broken store cannot fail the run.
+> `tests/conftest.py` points the DB at tmp for every test. Benches with L2
+> off: golden 41/41, adversarial 24/24, paraphrase 73/100 (0 wrong, floor
+> 0.6471). Pre-existing reds, not touched: 4 in `test_constructor_graph.py`;
+> `test_secrets_scan` trips on `myorca/` (18,491 files committed by
+> `bb02331`).
 
 > **2026-09-05 (scheduled operator work):** Routines whose goal is GitHub,
 > review, ship-gate, or email dispatch `execution/scheduled_work.py` (Crew
