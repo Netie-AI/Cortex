@@ -257,6 +257,32 @@ def _enrich_answer(data: dict[str, Any], *, session_id: str, verified: Any) -> d
     return data
 
 
+def _record_ask_run(answer: Answer, *, session_id: str, verified: Any) -> None:
+    """C8: one durable ``query_run`` row per ask answer, keyed by ``audit_id``.
+
+    Called on the scrubbed answer, so a name the scrub withheld from the caller
+    never reaches the run history either. An abstain records why in ``error``.
+    """
+    from CortexOS.execution.telemetry import new_run_id, record_run
+
+    provenance = answer.provenance
+    badge = str(getattr(provenance.badge, "value", provenance.badge))
+    abstained = _is_abstain_signal(
+        {"route": answer.route, "badge": badge, "layer": provenance.layer}
+    )
+    reason = provenance.assumptions or next(iter(answer.assumptions), None)
+    record_run(
+        run_id=answer.audit_id or new_run_id(),
+        kind="ask",
+        status=badge,
+        session_id=session_id,
+        pool_id=getattr(getattr(verified, "manifest", None), "pool_id", None),
+        row_count=answer.row_count,
+        issuer_kid=getattr(verified, "issuer_kid", None),
+        error=reason if abstained else None,
+    )
+
+
 @router.post("/ask", response_model=Answer, operation_id="ask")
 async def contract_ask(body: AskRequest) -> Answer:
     """Answer a governed question (DMS ask plane). Requires a prior submit bind."""
@@ -509,6 +535,8 @@ async def contract_ask(body: AskRequest) -> Answer:
             closest_fallback=lambda: grant_closest_question(body, verified=grant[0]),
             reconfirm_text=reconfirm_answer,
         )
+        # Before the lane line is prepended, so an abstain's reason stays first.
+        _record_ask_run(scrubbed, session_id=body.session_id, verified=grant[0])
         if lane:
             scrubbed = scrubbed.model_copy(
                 update={"assumptions": [lane[0].line, *scrubbed.assumptions]}
