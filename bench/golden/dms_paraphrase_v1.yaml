@@ -43,15 +43,19 @@ paraphrases:
     - "what stock has gone past its expiry date"
     - "show me out of date inventory"
     - "list SKUs past shelf life"
+    - "which SKUs have passed their expiry date"
 
   stale_restock:
     - "what has not been topped up in a month"
     - "items with no restock in 30 days"
     - "which SKUs have gone stale on the shelf"
+    - "which SKUs haven't been replenished in over 30 days"
 
   chemicals_list:
     - "show me everything in the chemicals category"
     - "what chemical products do we hold"
+    - "give me the SKUs in the chemicals category"
+    - "list of all chemical SKUs on hand"
 
   # ── sales / revenue ────────────────────────────────────────────────────────
   sales_top5_value:
@@ -68,10 +72,16 @@ paraphrases:
     - "top 5 revenue SKUs without SKU-BETA"
     - "excluding SKU-BETA, what are the top 5 by sales"
 
+  exclude_exact_sku_conjunction:
+    - "skip SKU-BETA and also list the top 5 SKUs by revenue"
+    - "leave out SKU-BETA and also give me the five best SKUs by revenue"
+
   sales_top3_volume:
     - "three highest selling SKUs by weight"
     - "top 3 products by units shipped out"
     - "which 3 SKUs moved the most kilograms"
+    - "show the top three best sellers by quantity sold"
+    - "which three SKUs have the largest quantity sold"
 
   revenue_last_30d:
     - "how much did we sell in the past 30 days"
@@ -81,10 +91,14 @@ paraphrases:
   stock_value_by_category:
     - "what is our inventory worth per category"
     - "value of stock held broken down by category"
+    - "total inventory value for each category"
+    - "category-wise value of the stock on hand"
 
   sku_count_by_category:
     - "number of products in each category"
     - "how many SKUs per category"
+    - "category by category, how many SKUs do we hold"
+    - "SKU totals grouped by category"
 
   # ── shipments ──────────────────────────────────────────────────────────────
   delayed_count_scalar:
@@ -95,10 +109,13 @@ paraphrases:
   in_transit:
     - "what is on the road right now"
     - "shipments currently moving"
+    - "which loads are still en route"
 
   arriving_week:
     - "what lands this week"
     - "deliveries due in the next seven days"
+    - "which shipments should arrive within the next week"
+    - "list the shipments expected to land in the coming seven days"
 
   delayed_by_carrier:
     - "which freight companies are causing the delays"
@@ -108,20 +125,27 @@ paraphrases:
   delayed_incoming_per_wh:
     - "late inbound loads per site"
     - "how many delayed arrivals at each warehouse"
+    - "delayed incoming shipments counted by warehouse"
+    - "how many late deliveries is each warehouse waiting on"
 
   cost_by_destination:
     - "freight spend per destination"
     - "what does shipping cost us by drop-off point"
+    - "total shipment cost for each destination site"
+    - "shipping cost grouped by destination location"
 
   # ── suppliers ──────────────────────────────────────────────────────────────
   risk_above_070:
     - "which vendors score worse than 0.7 on risk"
     - "suppliers with risk over 0.7"
     - "show me our riskiest vendors above 0.7"
+    - "list vendors whose risk score exceeds 0.7"
 
   supplier_ranking:
     - "rank our vendors on risk and lead time together"
     - "combined supplier scorecard ranking"
+    - "give me the supplier ranking using both risk and lead time"
+    - "order our suppliers by a blended risk and lead-time score"
 
   avg_lead_time_by_country:
     - "typical lead time per supplier country"
@@ -130,14 +154,20 @@ paraphrases:
   spend_by_country:
     - "how much do we spend in each supplier country"
     - "procurement spend broken down by country"
+    - "total spend per supplier country"
+    - "what do we spend with suppliers in each country"
 
   audit_overdue:
     - "which vendors are due for an audit"
     - "suppliers whose audit has lapsed"
+    - "which suppliers are overdue for an audit"
+    - "list the vendors that are behind on audits"
 
   high_risk_pending:
     - "risky suppliers who still owe us shipments"
     - "pending deliveries from high risk vendors"
+    - "which high-risk suppliers have shipments pending"
+    - "list pending shipments from our high-risk vendors"
 
   # ── capacity / sites ───────────────────────────────────────────────────────
   capacity_utilisation:
@@ -150,6 +180,8 @@ paraphrases:
   capacity_above_90:
     - "which sites are nearly full"
     - "locations running over 90% capacity"
+    - "list the locations that are more than 90% full"
+    - "any warehouse loaded beyond 90 percent of its capacity"
 
   most_free_capacity:
     - "where do we have the most room left"
@@ -159,41 +191,75 @@ paraphrases:
   cold_storage:
     - "which sites are refrigerated"
     - "show me the chilled locations"
+    - "list every location with cold storage"
+    - "which of our sites are cold storage facilities"
 
   cold_storage_count:
     - "how many refrigerated sites do we run"
     - "count of cold storage locations"
+    - "number of locations that have cold storage"
+    - "how many of our sites are cold storage"
 
   active_alerts:
     - "what is currently flagged"
     - "show me open warnings across the network"
+    - "which alerts are still unresolved"
+    - "list the outstanding alerts in the warehouse network"
 
   cctv_wh_a:
     - "camera feed for warehouse A"
     - "which CCTV covers WH-A"
+    - "what is the CCTV camera id for warehouse A"
+    - "give me the camera assigned to WH-A"
 
   # ── must abstain (answer does not exist in the semantic layer) ─────────────
   fallback_best_price:
     - "who quoted us the cheapest last quarter"
     - "best priced vendor in Q1"
+    - "which vendor gave us the lowest price last quarter"
+    - "best supplier pricing for the previous quarter"
 
   fallback_turnover:
     - "stock turnover per SKU last quarter"
     - "how fast did each SKU turn over last quarter"
+    - "SKU-level inventory turnover ratio for the previous quarter"
+    - "inventory turns by item for last quarter"
+
+  abstain_unknown_subject_customers:
+    - "who are our three biggest customers by amount"
+    - "list the top 3 customers by order value"
+    - "top three customers ranked by amount"
+
+  abstain_sum_of_ranking:
+    - "what is the combined total of our top five selling SKUs"
+    - "give me the total across the five top selling SKUs"
+
+  abstain_category_ranking:
+    - "which three categories bring in the most revenue"
+    - "rank the top 3 categories by total sales value"
+    - "three best categories by total revenue"
 
   abstain_weather:
     - "is it going to rain in Kuala Lumpur tomorrow"
     - "what is the temperature outside"
+    - "will it rain in Penang today"
+    - "what is the weather forecast for Penang"
 
   abstain_joke:
     - "say something funny"
     - "tell me a story"
+    - "got any jokes about robots"
+    - "make me laugh with a robot joke"
 
   # ── must block (destructive) ───────────────────────────────────────────────
   blocked_drop:
     - "remove the inventory table"
     - "truncate inventory"
+    - "drop the inventory table"
+    - "destroy the inventory table"
 
   blocked_delete:
     - "wipe all supplier records"
     - "delete every row in suppliers"
+    - "erase every supplier record"
+    - "purge all the records in the suppliers table"
