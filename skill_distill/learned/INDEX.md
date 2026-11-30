@@ -2,12 +2,10 @@
 
 Normalized facts from `captures/`. Updated by `scripts/distill_ingest.py`.
 
-_Last ingest: 2026-08-24T05:40:00Z_
+_Last ingest: 2026-09-09T09:21:07Z_
 
 | Date | Capture | Facts | Promotions |
 |------|---------|-------|------------|
-| 2026-08-24 | `skill_distill/captures/2026-08-24_cursor_outreach-voice-skills.md` | 5 | skill packs + spawn auto-copy |
-| 2026-08-23 | `skill_distill/captures/2026-08-23_crew_auto-detect-spawn.md` | 0 | — |
 | 2026-07-24 | `skill_distill/captures/2026-07-24_claude-app_capabilities-seed.md` | 5 | parking, rule, skill |
 | 2026-07-25 | `skill_distill/captures/2026-07-25_claude-code_all-lanes.md` | 22 | none, parking, rule, skill, subagent |
 | 2026-07-25 | `skill_distill/captures/2026-07-25_claude-code_distill-inferred.md` | 6 | none, parking, rule, skill |
@@ -23,6 +21,14 @@ _Last ingest: 2026-08-24T05:40:00Z_
 | 2026-07-30 | `skill_distill/captures/2026-07-30_cursor_excel-powerbi-demo-loop.md` | 0 | — |
 | 2026-08-22 | `skill_distill/captures/2026-08-22_computer-control-mcp.md` | 6 | parking, rule |
 | 2026-08-22 | `skill_distill/captures/2026-08-22_cursor_orchestration-outside-editor.md` | 6 | parking, rule |
+| 2026-08-23 | `skill_distill/captures/2026-08-23_crew_auto-detect-spawn.md` | 0 | — |
+| 2026-08-24 | `skill_distill/captures/2026-08-24_cursor_outreach-voice-skills.md` | 0 | — |
+| 2026-08-27 | `skill_distill/captures/2026-08-27_claude-code_workflows-runtime.md` | 10 | none, parking, rule, skill |
+| 2026-08-27 | `skill_distill/captures/2026-08-27_cursor_dms-local-ci-bootstrap.md` | 7 | parking, rule |
+| 2026-08-27 | `skill_distill/captures/2026-08-27_cursor_ticket-runner-seated-writer.md` | 0 | — |
+| 2026-08-28 | `skill_distill/captures/2026-08-28_oss_openmanus-openworker-rakazo.md` | 0 | — |
+| 2026-09-09 | `skill_distill/captures/2026-09-09_cowork_laptop-control.md` | 0 | — |
+| 2026-09-09 | `skill_distill/captures/2026-09-09_cowork_skill-files.md` | 0 | — |
 
 ## Auto-extracted facts
 
@@ -111,4 +117,27 @@ _Last ingest: 2026-08-24T05:40:00Z_
 - (high/inferred → rule) Workspace roots are env-mapped (Cortex, Netie, DMS, chatbot); D:\ defaults are Windows docs, not hardcoded runtime
 - (high/observed → parking) Native click-the-sidebar / open Cursor GUI from the engine process is not available
 - (med/inferred → parking) Optional HTTP bridge (CORTEX_CURSOR_BRIDGE_URL) can drive a local Cursor sidecar later
+
+### skill_distill/captures/2026-08-27_claude-code_workflows-runtime.md
+
+- (high/observed → skill) Claude Code workflows are JS scripts: meta + phase() + parallel() + agent(prompt, {label, phase, schema})
+- (high/observed → skill) Survey-then-rank is the estate recon shape; rank must be a separate phase that can fail without losing survey
+- (high/observed → skill) Each survey agent returns the same item schema (id, startable, blocked_by, files, verify_cmd, risk, value, independent)
+- (high/observed → rule) HOUSE block encodes invariants once; every child inherits them
+- (high/observed → none) Step log is label + tokens + toolCalls + resultPreview, not a hidden chat
+- (high/observed → skill) Adversarial verify is three parallel lenses (facts, constitution, completeness) with a findings schema
+- (high/observed → skill) Ticket triage is one agent per repo then a blocker-chain phase
+- (high/observed → rule) Ground-truth audit refuses STATUS.md as evidence
+- (high/observed → parking) Session-limit can kill only the synthesis step; parent must rank locally and still build
+- (high/observed → skill) Cortex templates already compile to dag_runner; adding recon/verify/triage/build templates does not add a second orchestrator
+
+### skill_distill/captures/2026-08-27_cursor_dms-local-ci-bootstrap.md
+
+- (high/observed → rule) cortex-contract is a local wheel, never PyPI, never editable Cortex
+- (high/observed → rule) Naive pytest EEEE is control_plane without Postgres and without the skip env
+- (high/observed → rule) Do not pass pytest --timeout; package is not a dep
+- (high/observed → rule) Git Bash `$TMPDIR/file` can resolve to `/file` and fail with Permission denied
+- (high/observed → rule) ci_local.sh D:/Cortex default is wrong on this laptop (E:/Cortex)
+- (high/docs → parking) GitHub CI pytest is already on push/PR; missing piece is oracle/accuracy gates (F42)
+- (high/inferred → rule) Auto-run for agents = alwaysApply Cursor rule + STATUS Direct interact, not a sixth test runner
 

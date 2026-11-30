@@ -9,7 +9,12 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
-from CortexOS.dms.warehouse_db import KNOWN_TABLES, preview_table
+from CortexOS.dms.warehouse_db import (
+    KNOWN_TABLES,
+    close_cached_connections,
+    load_inventory_csv,
+    preview_table,
+)
 from CortexOS.ontology.registry import load_action_types, load_object_types
 from packs.dms.ontology.registry import PACK_DIR
 
@@ -21,6 +26,15 @@ _FETCH_ALIAS = {
     "warehouse.transactions": "transactions",
     "warehouse.alerts": "alerts",
 }
+
+# Place-Venue-Contact-Lead compile places. No DuckDB table. Ghost only.
+_GHOST_PLACES: tuple[str, ...] = (
+    "maps.places",
+    "maps.venues",
+    "crm.contacts",
+    "crm.leads",
+    "db.incidents",
+)
 
 _CHAT_ACTIONS = frozenset({"export_pptx", "item.intake", "agent.checked"})
 
@@ -62,7 +76,7 @@ def catalog() -> dict[str, Any]:
         "actions": [row["id"] for row in actions],
         "action_meta": actions,
         "tiers": ["T0", "T1"],
-        "fetch_places": sorted(_FETCH_ALIAS.keys()),
+        "fetch_places": sorted(set(_FETCH_ALIAS) | set(_GHOST_PLACES)),
     }
 
 
@@ -110,11 +124,26 @@ def fetch_slice(
     total = 0
     all_cols: list[str] = []
     error: str | None = None
+    if table is None and fetch_from:
+        error = f"ghost place {fetch_from}: no warehouse table"
     if table:
         try:
             rows, total, all_cols = preview_table(table, from_row=0, to_row=max(1, min(limit, 100)), cols=cols)
         except Exception as exc:  # noqa: BLE001 — surface warehouse miss to Constructor audit
-            error = str(exc)
+            err = str(exc)
+            seeded = False
+            if table in KNOWN_TABLES and "does not exist" in err.lower():
+                try:
+                    close_cached_connections()
+                    load_inventory_csv()
+                    rows, total, all_cols = preview_table(
+                        table, from_row=0, to_row=max(1, min(limit, 100)), cols=cols
+                    )
+                    seeded = True
+                except Exception as exc2:  # noqa: BLE001
+                    error = str(exc2)
+            if not seeded:
+                error = error or err
     streams = None
     if stream:
         from packs.dms.streams import registry

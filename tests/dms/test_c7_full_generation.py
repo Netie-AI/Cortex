@@ -26,6 +26,35 @@ def test_schema_retrieval_is_reduced():
     assert "shipments" in tables or "carriers" in str(tables).lower() or tables
     # Must not dump the entire catalog
     assert len(tables) < 6
+    # Fragments only: no row dumps, no sample values, no sheet payloads
+    assert set(schema.keys()) <= {"tables", "joins", "catalog_fingerprint", "top_k"}
+    for spec in tables.values():
+        assert set(spec.keys()) <= {"columns"}
+
+
+def test_l2_prompt_never_dumps_rows_or_sheets():
+    """Planted bronze rows must not reach the FreeRoute SQL prompt.
+
+    The catalog-size check above would stay green if someone pasted a sheet
+    into ``_build_prompt``. This one goes red.
+    """
+    schema = schema_retrieval.retrieve("delayed shipments by carrier", top_k=3)
+    planted = "ROWDUMP_SKU_BETA_SALES_SHEET_SENTINEL"
+    poisoned = {
+        **schema,
+        "rows": [{"sku": planted, "sales_value_myr": 999999}],
+        "bronze_sheet": planted,
+        "values": [planted],
+    }
+    block = schema_retrieval.schema_prompt_block(poisoned)
+    prompt = sql_generator._build_prompt(
+        "rank delayed carriers", poisoned, prior_violations=None
+    )
+    assert planted not in block
+    assert planted not in prompt
+    assert "REDUCED SCHEMA" in prompt
+    assert "QUESTION:" in prompt
+    assert "SELECT *" not in prompt
 
 
 def test_schema_cache_invalidates_on_clear():

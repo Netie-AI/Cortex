@@ -48,9 +48,11 @@ class EngineBridge:
 
     async def health(self) -> dict[str, Any]:
         try:
-            async with self._client(5.0) as client:
+            async with self._client(2.0) as client:
                 resp = await client.get(f"{self.base_url}/api/engine/activity")
-            return {"ok": resp.status_code == 200, "url": self.base_url}
+            # 401/403 = engine is up, viewer key missing. 404 is Constructor.
+            ok = resp.status_code in (200, 401, 403)
+            return {"ok": ok, "url": self.base_url, "status": resp.status_code}
         except httpx.HTTPError as exc:
             return {"ok": False, "url": self.base_url, "detail": str(exc)}
 

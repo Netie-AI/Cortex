@@ -61,8 +61,38 @@ INTERNAL_TOOLS = frozenset(
         "estate_status",
         "ship_gate",
         "rename_agent",
+        "write_todos",
+        "ls",
+        "read_file",
+        "write_file",
+        "edit_file",
+        "glob_files",
+        "load_skill",
+        "web_search",
+        "web_fetch",
+        "github_search",
+        "save_skill",
+        "ingest_named_skill",
+        "analog_clone",
+        "compact_conversation",
+        # Durable per-space recall. Reads and writes inside the space jail only,
+        # so ALLOW is the right verdict; none of these is a computer-control tool.
+        "remember",
+        "recall",
+        "forget",
+        # Planning only: orders candidate work into waves and returns text. It
+        # spawns nothing and schedules nothing - Cortex dag_runner still decides
+        # governed work shape.
+        "plan_waves",
+        # Deliberately NOT listed: "run_command". CortexOS/crew/shell.py is a
+        # gate with no executor behind it, and an unknown internal tool is
+        # refused by decide() below. Adding the name here would be the first
+        # half of giving crew agents a shell.
     }
 )
+
+REGISTRY_SERVERS = frozenset({"netie-kb"})
+REGISTRY_TOOLS = frozenset({"kb_search", "kb_show", "kb_list"})
 
 ALLOW = "allow"
 CONFIRM = "confirm"
@@ -116,6 +146,12 @@ def decide(
         return DENY, f"unknown internal tool '{tool}'"
     if allowed and not (names & allowed):
         return DENY, f"agent grant does not allow '{tool}'"
+    if server in REGISTRY_SERVERS:
+        if not armed:
+            return DENY, f"MCP server '{server}' is not armed (arm it in the Computer control panel)"
+        if tool in REGISTRY_TOOLS:
+            return ALLOW, "read-only Netie-KB registry (R-0016)"
+        return DENY, f"registry server '{server}' does not expose '{tool}'"
     if not master_on:
         return DENY, "computer control is off: set CORTEX_COMPUTER_CONTROL=1 and restart"
     if not armed:

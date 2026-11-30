@@ -28,11 +28,14 @@ import asyncio
 import contextlib
 import json
 import os
+import shutil
 import time
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+import httpx
 
 PROTOCOL_VERSION = "2025-06-18"
 STREAM_LIMIT = 8 * 1024 * 1024  # Windows-MCP snapshots can be megabytes
@@ -55,22 +58,67 @@ def idle_stop_seconds() -> int:
     except ValueError:
         return DEFAULT_IDLE_STOP_S
 
+# Last resort only. `uv tool run --from uacc` downloads numpy+torch and
+# blows the 45s handshake on this laptop. Prefer the already-installed
+# uacc-mcp.exe that Cursor uses.
+UV_UACC_FALLBACK: list[str] = [
+    "uv",
+    "tool",
+    "run",
+    "--from",
+    "uacc",
+    "--with",
+    "mcp<2",
+    "uacc-mcp",
+]
+
+
+def uacc_command() -> list[str]:
+    """Installed uacc-mcp first. Never pull torch just to list tools."""
+    override = os.environ.get("UACC_MCP", "").strip()
+    if override:
+        return [override]
+    scripts = (
+        Path(os.environ.get("LOCALAPPDATA", ""))
+        / "Programs"
+        / "Python"
+        / "Python312"
+        / "Scripts"
+        / "uacc-mcp.exe"
+    )
+    if scripts.is_file():
+        return [str(scripts)]
+    found = shutil.which("uacc-mcp")
+    if found:
+        return [found]
+    return list(UV_UACC_FALLBACK)
+
+
+def is_uv_uacc_from_pypi(command: list[str]) -> bool:
+    lowered = [str(c).lower() for c in command]
+    return "uv" in lowered and "--from" in lowered and "uacc" in lowered
+
+
 # Committed default: catalogue Windows-MCP but leave it disarmed. Arming is a
 # runtime decision persisted to data/crew/mcp_servers.json, never to git.
 DEFAULT_SPECS: list[dict[str, Any]] = [
     {
         "name": "uacc",
-        "command": ["uv", "tool", "run", "--from", "uacc", "--with", "mcp", "uacc"],
+        "command": uacc_command(),
         "cwd": None,
         "env": {"UACC_SAFE_MODE": "true", "UACC_HUMAN_MIMICRY": "false"},
         "armed": False,
+        "kind": "computer",
+        "url": None,
     },
     {
         "name": "windows-mcp",
-        "command": ["uv", "tool", "run", "--from", "windows-mcp", "windows-mcp"],
+        "command": ["uv", "tool", "run", "--from", "windows-mcp", "windows-mcp", "serve"],
         "cwd": None,
         "env": {"ANONYMIZED_TELEMETRY": "false"},
         "armed": False,
+        "kind": "computer",
+        "url": None,
     },
     {
         "name": "computer-control-mcp",
@@ -78,6 +126,17 @@ DEFAULT_SPECS: list[dict[str, Any]] = [
         "cwd": None,
         "env": {},
         "armed": False,
+        "kind": "computer",
+        "url": None,
+    },
+    {
+        "name": "netie-kb",
+        "command": [],
+        "cwd": None,
+        "env": {},
+        "armed": False,
+        "kind": "registry",
+        "url": "http://127.0.0.1:8030/mcp",
     },
 ]
 
@@ -89,9 +148,36 @@ class MCPServerSpec:
     cwd: str | None = None
     env: dict[str, str] = field(default_factory=dict)
     armed: bool = False
+    kind: str = "computer"
+    url: str | None = None
 
     def public(self) -> dict[str, Any]:
-        return {"name": self.name, "command": self.command, "armed": self.armed}
+        return {
+            "name": self.name,
+            "command": self.command,
+            "armed": self.armed,
+            "kind": self.kind,
+            "url": self.url,
+        }
+
+    @property
+    def is_registry(self) -> bool:
+        return self.kind == "registry" or bool(self.url)
+
+
+def _spec_from_item(item: dict[str, Any]) -> MCPServerSpec:
+    url_raw = item.get("url")
+    url = str(url_raw).rstrip("/") if url_raw else None
+    kind = str(item.get("kind") or ("registry" if url else "computer"))
+    return MCPServerSpec(
+        name=str(item["name"]),
+        command=[str(c) for c in (item.get("command") or [])],
+        cwd=item.get("cwd"),
+        env={str(k): str(v) for k, v in (item.get("env") or {}).items()},
+        armed=bool(item.get("armed", False)),
+        kind=kind,
+        url=url,
+    )
 
 
 def load_specs(path: Path) -> list[MCPServerSpec]:
@@ -102,31 +188,45 @@ def load_specs(path: Path) -> list[MCPServerSpec]:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raw = DEFAULT_SPECS
-    specs = []
+    specs: list[MCPServerSpec] = []
     for item in raw:
+        if not isinstance(item, dict):
+            continue
         try:
-            specs.append(
-                MCPServerSpec(
-                    name=str(item["name"]),
-                    command=[str(c) for c in item["command"]],
-                    cwd=item.get("cwd"),
-                    env={str(k): str(v) for k, v in (item.get("env") or {}).items()},
-                    armed=bool(item.get("armed", False)),
-                )
-            )
+            specs.append(_spec_from_item(item))
         except (KeyError, TypeError):
             continue
+    have = {s.name for s in specs}
+    for item in DEFAULT_SPECS:
+        if item["name"] not in have:
+            specs.append(_spec_from_item(item))
+    changed = False
     for spec in specs:
         if spec.name == "uacc":
             spec.env.setdefault("UACC_SAFE_MODE", "true")
             spec.env.setdefault("UACC_HUMAN_MIMICRY", "false")
+            if is_uv_uacc_from_pypi(spec.command):
+                resolved = uacc_command()
+                if resolved != spec.command:
+                    spec.command = resolved
+                    changed = True
+    if changed:
+        save_specs(path, specs)
     return specs
 
 
 def save_specs(path: Path, specs: list[MCPServerSpec]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = [
-        {"name": s.name, "command": s.command, "cwd": s.cwd, "env": s.env, "armed": s.armed}
+        {
+            "name": s.name,
+            "command": s.command,
+            "cwd": s.cwd,
+            "env": s.env,
+            "armed": s.armed,
+            "kind": s.kind,
+            "url": s.url,
+        }
         for s in specs
     ]
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -144,6 +244,7 @@ class MCPClient:
         self.last_used: float = 0.0
         self._inflight = 0
         self._proc: asyncio.subprocess.Process | None = None
+        self._http: httpx.AsyncClient | None = None
         self._futures: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._next_id = 0
         self._reader_task: asyncio.Task[None] | None = None
@@ -177,10 +278,16 @@ class MCPClient:
         self._futures.clear()
 
     async def start(self) -> None:
-        if self._proc is not None:
+        if self._proc is not None or self._http is not None:
             return
         self.status = "starting"
+        if self.spec.url:
+            await self._start_http()
+            return
         try:
+            if not self.spec.command:
+                self._fail("spawn: empty command")
+                return
             self._proc = await asyncio.create_subprocess_exec(
                 *self.spec.command,
                 cwd=self.spec.cwd or None,
@@ -195,6 +302,17 @@ class MCPClient:
             return
         self._reader_task = asyncio.create_task(self._read_stdout())
         self._stderr_task = asyncio.create_task(self._read_stderr())
+        await self._handshake()
+
+    async def _start_http(self) -> None:
+        self._http = httpx.AsyncClient(timeout=START_TIMEOUT_S)
+        try:
+            await self._handshake()
+        except Exception:
+            await self._close_http()
+            raise
+
+    async def _handshake(self) -> None:
         try:
             init = await asyncio.wait_for(
                 self._request(
@@ -216,13 +334,14 @@ class MCPClient:
             self.last_used = time.monotonic()
             server_info = init.get("serverInfo") or {}
             self.status = f"ready ({server_info.get('name', 'unknown')}, {len(self.tools)} tools)"
-        except (TimeoutError, RuntimeError, OSError) as exc:
+        except (TimeoutError, RuntimeError, OSError, httpx.HTTPError) as exc:
             tail = " | ".join(list(self._stderr_tail)[-3:])
             self._fail(f"handshake: {exc} {('[' + tail + ']') if tail else ''}".strip())
             await self.stop()
 
     async def call(self, tool: str, args: dict[str, Any], timeout: int = CALL_TIMEOUT_S) -> str:
-        if self._proc is None or not self.status.startswith("ready"):
+        live = self._proc is not None or self._http is not None
+        if not live or not self.status.startswith("ready"):
             raise RuntimeError(f"MCP server '{self.spec.name}' is not ready ({self.status})")
         self.last_used = time.monotonic()
         self._inflight += 1
@@ -245,6 +364,7 @@ class MCPClient:
         return text
 
     async def stop(self) -> None:
+        await self._close_http()
         proc, self._proc = self._proc, None
         for task in (self._reader_task, self._stderr_task):
             if task is not None:
@@ -264,13 +384,21 @@ class MCPClient:
         self.tools = []
 
     async def suspend(self) -> None:
-        """Kill the process but stay armed. The next call brings it back."""
-        if self._proc is None:
+        """Drop the local session but stay armed. HTTP never kills :8030."""
+        if self._proc is None and self._http is None:
             return
         await self.stop()
         self.status = SUSPENDED
 
+    async def _close_http(self) -> None:
+        client, self._http = self._http, None
+        if client is None:
+            return
+        await client.aclose()
+
     async def _request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        if self._http is not None:
+            return await self._http_rpc(method, params, notify=False)
         self._next_id += 1
         req_id = self._next_id
         fut: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
@@ -282,7 +410,36 @@ class MCPClient:
             self._futures.pop(req_id, None)
 
     async def _notify(self, method: str, params: dict[str, Any]) -> None:
+        if self._http is not None:
+            await self._http_rpc(method, params, notify=True)
+            return
         await self._send({"jsonrpc": "2.0", "method": method, "params": params})
+
+    async def _http_rpc(
+        self, method: str, params: dict[str, Any], *, notify: bool
+    ) -> dict[str, Any]:
+        client = self._http
+        url = self.spec.url
+        if client is None or not url:
+            raise RuntimeError("HTTP MCP session is gone")
+        payload: dict[str, Any] = {"jsonrpc": "2.0", "method": method, "params": params}
+        if not notify:
+            self._next_id += 1
+            payload["id"] = self._next_id
+        resp = await client.post(url, json=payload)
+        if notify:
+            return {}
+        try:
+            msg = resp.json()
+        except ValueError as exc:
+            raise RuntimeError(f"http mcp non-json {resp.status_code}") from exc
+        if not isinstance(msg, dict):
+            raise RuntimeError("http mcp invalid reply")
+        if "error" in msg:
+            err = msg["error"] or {}
+            raise RuntimeError(f"rpc {err.get('code')}: {err.get('message', 'error')}")
+        result = msg.get("result")
+        return result if isinstance(result, dict) else {}
 
     async def _send(self, obj: dict[str, Any]) -> None:
         proc = self._proc
@@ -348,10 +505,10 @@ class MCPManager:
             self.clients[spec.name] = MCPClient(spec)
 
     async def start_armed(self) -> None:
-        if not self.master_on:
-            return
         for client in self.clients.values():
-            if client.spec.armed:
+            if not client.spec.armed:
+                continue
+            if self.master_on or getattr(client.spec, "is_registry", False):
                 await client.start()
 
     async def stop_all(self) -> None:
@@ -367,7 +524,9 @@ class MCPManager:
         step budget re-reading the same error.
         """
         client = self.clients.get(name)
-        if client is None or not self.master_on or not client.spec.armed:
+        if client is None or not client.spec.armed:
+            return client
+        if not self.master_on and not getattr(client.spec, "is_registry", False):
             return client
         if client.suspended:
             await client.start()
@@ -411,10 +570,11 @@ class MCPManager:
         client = self.clients.get(name)
         if client is None:
             raise KeyError(name)
-        if armed and not self.master_on:
+        if armed and not self.master_on and not getattr(client.spec, "is_registry", False):
             raise PermissionError(
                 "computer control is off: set CORTEX_COMPUTER_CONTROL=1 and restart the crew server"
             )
+        self._refresh_from_disk(name)
         client.spec.armed = armed
         save_specs(self.config_path, [c.spec for c in self.clients.values()])
         if armed:
@@ -423,11 +583,27 @@ class MCPManager:
             await client.stop()
         return client
 
+    def _refresh_from_disk(self, name: str) -> None:
+        """Pick up a json command fix without killing Crew."""
+        client = self.clients.get(name)
+        if client is None:
+            return
+        for spec in load_specs(self.config_path):
+            if spec.name != name:
+                continue
+            client.spec.command = spec.command
+            client.spec.env = spec.env
+            client.spec.cwd = spec.cwd
+            client.spec.kind = spec.kind
+            client.spec.url = spec.url
+            return
+
     def status(self) -> list[dict[str, Any]]:
         out = []
         for client in self.clients.values():
             status = client.status
-            if not self.master_on and not status.startswith("failed"):
+            computer = not getattr(client.spec, "is_registry", False)
+            if computer and not self.master_on and not status.startswith("failed"):
                 status = "off (CORTEX_COMPUTER_CONTROL not set)"
             out.append(
                 {

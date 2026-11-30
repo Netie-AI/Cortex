@@ -103,7 +103,6 @@ def create_app() -> Any:
         from netie.api.action_routes import register_action_routes
         from netie.api.agent_routes import register_agent_routes
         from netie.api.brain_routes import register_brain_routes
-        from netie.api.chat_routes import register_chat_routes
         from netie.api.dms_query import register_dms_routes
         from netie.api.ingest_routes import register_ingest_routes
         from netie.api.lakehouse_routes import register_lakehouse_routes
@@ -114,7 +113,6 @@ def create_app() -> Any:
         from netie.api.task_routes import register_task_routes
 
         register_dms_routes(app)
-        register_chat_routes(app)
         register_brain_routes(app)
         register_task_routes(app)
         register_skill_routes(app)
@@ -126,8 +124,10 @@ def create_app() -> Any:
         register_agent_routes(app)
         register_action_routes(app)
         from packs.dms.constructor_routes import register_constructor_routes
+        from packs.dms.ontology_routes import register_ontology_routes
 
         register_constructor_routes(app)
+        register_ontology_routes(app)
         try:
             from CortexOS.api.a2a_routes import register_a2a_routes
 

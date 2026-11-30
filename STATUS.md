@@ -1,5 +1,56 @@
 # STATUS.md
-**Last updated:** 2026-08-25 | **Gate:** G2.3 OSR **SHIPPED** | **Active:** DMS handoff (F40 / FF-03 / VQ-01 / EPIC-015)
+**Last updated:** 2026-11-06 | **Gate:** G2.3 OSR **SHIPPED** | **Active:** C8 durable query_run on trunk; C10 plausibility next
+
+> **2026-11-06 (C8-min on trunk):** `execution/telemetry.py` now persists
+> every submit and ask run to `data/engine/query_run.db` (ported from the
+> side lineage, where it never reached this trunk). `contract_ask` records
+> ask runs keyed by `audit_id`. A broken store cannot fail the run.
+> `tests/conftest.py` points the DB at tmp for every test. Benches with L2
+> off: golden 41/41, adversarial 24/24, paraphrase 73/100 (0 wrong, floor
+> 0.6471). Pre-existing reds, not touched: 4 in `test_constructor_graph.py`;
+> `test_secrets_scan` trips on `myorca/` (18,491 files committed by
+> `bb02331`).
+
+> **2026-09-05 (scheduled operator work):** Routines whose goal is GitHub,
+> review, ship-gate, or email dispatch `execution/scheduled_work.py` (Crew
+> `gh` / `ship_gate` / IMAP + optional SMTP). Scheduled `gh pr list` uses
+> a 20s timeout (desk chat stays 1.5s). AirGPT surfaces this; it is not a
+> second orchestrator. Do not auto-merge.
+
+> **2026-09-03 (docs honesty + lakehouse env):** Re-ran LOOP-01/02 + SEC-01
+> (11 passed). Live `:8011` `/health` 200 (not hung); `/api/engine/specs`
+> 401 without viewer key. Recon #9 honesty gated. `warehouse_path` re-reads
+> `DMS_WAREHOUSE_DB` so L0 migrate does not exclusive-lock the live warehouse.
+
+> **2026-08-28 (SEC-01 closed):** Different-run 27 passed including
+> `test_sec01_dms_query_route_governed.py`. POST `/dms/query` envelope
+> PathNotAllowed. LOOP-01/02 + EPIC-016 already closed.
+
+
+> **2026-08-28 (LOOP-02 live):** Dummy OV bearer 401s. AGENT_TASK uses
+> `OpenVaultAdapter` + native tool_calls + DDG lite. Live POST `:8011`
+> `stop_reason=quality` after `web_search`. AirGPT `:8766` SSE same.
+
+> **2026-08-28 (LOOP-02 / #91):** POST `/api/engine/run` `architecture_preset=agent`
+> runs AGENT_TASK + independent verifier. AirGPT consumes it on agent run.
+
+> **2026-08-28 (F13 / AirGPT F53):** Legal OSS distill OpenManus+OpenWorker+rakazo
+> (P19). AGENT_TASK now stops on independent quality (`quality_criteria` +
+> `_quality_verify`) or names `max_steps`. Jailbreaks/leaks not ingested.
+> AirGPT `/api/agents/:id/run` now consumes this HTTP loop.
+
+> **2026-08-27 (recon rank + wave 1):** Claude Code `cortex-recon-decompose`
+> surveyed 70 items (43 startable); rank died on session limit and was filled
+> in `docs/subagents_findings/2026-08-27_recon-decompose-ranked.md`. Wave 1
+> on this tree: unknown contract badges fail closed to ABSTAIN (not SESSION);
+> `lakehouse_migrate` writes through `connect_write`; chat routes registered
+> once; `[project]` CVE floors; four Claude Code workflow templates landed
+> in `workflow_templates.py`. PRs #70/#71 are MERGEABLE but Actions is
+> billing-blocked (UNSTABLE, auto-merge skipped).
+>
+> **2026-08-26 (merged):** ANS-01/02/03 (#67) refuse adjacent governed_metric
+> answers. DOC-01 (#68) stops claiming Wasm sandboxing the engine never ran.
+> CONTRACT-01 (#69) one module identity for `cortex_contract`.
 
 > **2026-08-25 (DMS handoff — Cortex engine half):**
 > **F40 / Cortex#11:** `route|layer|badge=refused` is an abstain signal. Contract
@@ -59,7 +110,8 @@
 > C2: `answer_engine` does not import `packs.dms.generative`; L2 goes through
 > `CortexOS.dms.l2_generation.attempt_l2`. `.importlinter` C2 KEPT.
 
-**Last updated:** 2026-07-29 | **Gate:** G2.3 OSR **SHIPPED** | **Active:** Pointer demo A0–A3 done · DMS Studio + lake→Q2 sync · `NEXT_LANES.md`
+## Historical log (2026-07-29 and earlier -- not current)
+**Then-active:** Pointer demo A0-A3 done · DMS Studio + lake->Q2 sync · `NEXT_LANES.md`
 **Rule:** Update after every gate. Read `CURSOR_HANDOFF.md` first. **Always leave next prompts in `docs/dms/packets/NEXT_LANES.md`.**
 
 > **2026-07-29 (Pointer demo + DMS Excel-swamp week):**
@@ -487,21 +539,21 @@
 
 ## Test baseline
 ```
-pytest -q  (expect ≥330; local RLS skips without DSN)
-python -m scripts.secrets_scan  → 0 findings
-CI: Test + Secrets Scan + RLS Proof → success
+pytest -q  baseline >=330 (count lives in the last gate log; RLS skips without DSN)
+python -m scripts.secrets_scan  -> 0 findings
+CI: Test + Secrets Scan + RLS Proof -> success
 ```
 
 ## Next three moves
-1. **Claude:** G2.3 open-set recognizer — paste from `docs/dms/packets/NEXT_LANES.md` / `CURSOR_TO_CLAUDE_G2_3_OSR_2026-07-27.md`
-2. **Cursor:** optional CDP Seek learning loop; app deep-link from `propose`
-3. After G2.3: G2.4 telemetry (held) or owner re-pick
+1. Other-branch recon (do not land here): p22 SDK `enforce_manifest`, adv-bench negatives, answer-path gates
+2. Other-repo: Netie-KB index date, Pointer #29 HUD, OpenVault #38/#39, DMS OpenAPI pin
+3. Founder-blocked stay parked: #12 #13 #17 #18 #42. PRs #4 #41 #43 #44 #70 #71 held
 
 ## Handoff
+- **Map:** `docs/ACTIVE.md`
 - **Final goal (north-star): `docs/strategy/CORTEX_FINAL_GOAL.md`**
 - **G2 enterprise loop plan: `docs/strategy/ENTERPRISE_GEN_CFSM_LOOP_PLAN.md`** (P21)
 - **Always-continue prompts: `docs/dms/packets/NEXT_LANES.md`**
-- **Claude build-now: `docs/dms/packets/CURSOR_TO_CLAUDE_G2_3_OSR_2026-07-27.md`**
 - Truth map: `docs/dms/TRUTH_GROUND_MAP.md`
 - Research: `docs/research/findings/P0_INDEX.md`
 - Context engineering: `docs/CONTEXT_ENGINEERING.md`

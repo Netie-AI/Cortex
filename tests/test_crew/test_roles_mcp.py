@@ -18,6 +18,7 @@ def test_catalog_names_the_specialists() -> None:
         "Browser",
         "SEO",
         "Skills",
+        "Ontology",
         "Routines",
         "Watchdog",
         "Security",
@@ -58,4 +59,8 @@ def test_catalog_names_the_specialists() -> None:
 def test_default_mcp_catalog_includes_uacc_and_windows() -> None:
     names = [s["name"] for s in DEFAULT_SPECS]
     assert names[:3] == ["uacc", "windows-mcp", "computer-control-mcp"]
+    assert "netie-kb" in names
     assert all(s["armed"] is False for s in DEFAULT_SPECS)
+    kb = next(s for s in DEFAULT_SPECS if s["name"] == "netie-kb")
+    assert kb["kind"] == "registry"
+    assert kb["url"] == "http://127.0.0.1:8030/mcp"

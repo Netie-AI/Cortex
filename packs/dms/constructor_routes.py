@@ -7,6 +7,8 @@ HTML GET needs a valid API key cookie or X-API-Key. Login form is the only open 
 
 from __future__ import annotations
 
+import html
+import os
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +26,9 @@ from packs.dms.security.api_auth import (
 
 COOKIE = "cortex_api_key"
 PREFIX = "/cortex"
-SKIN_NAMES = frozenset({"index.html", "app.js", "styles.css", "engine.js", "README.md"})
+SKIN_NAMES = frozenset(
+    {"index.html", "app.js", "styles.css", "engine.js", "README.md", "favicon.ico", "favicon.svg"}
+)
 
 router = APIRouter(tags=["constructor"])
 
@@ -42,6 +46,14 @@ class ConstructorRunBody(BaseModel):
 class IssueKeyBody(BaseModel):
     label: str = "constructor cortex viewer"
     tier: str = "free"
+
+
+class ConstructorGenerateBody(BaseModel):
+    prompt: str = Field(min_length=1)
+
+
+class ConstructorDecisionBody(ConstructorRunBody):
+    node_id: str | None = None
 
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
@@ -87,7 +99,7 @@ label,input,button{display:block;margin:.5rem 0}input{padding:.5rem;min-width:20
 button{padding:.5rem .8rem;background:#111;color:#e5e5e5;border:1px solid #333}</style>
 </head><body>
 <h1>Cortex</h1>
-<p>Engine path. Paste an ov_ OpenVault key, or an operator key from DMS_API_KEYS. Demo keys are refused. Generate only works when OpenVault is on this machine.</p>
+<p>Engine path. Paste an ov_ OpenVault key, or a viewer key from DMS_API_KEYS. Laptop default is dms-demo-viewer-key (unless DMS_REFUSE_DEMO_KEYS=1). If Issue key returns 503 while OpenVault :5000 health is ok, restart that console -- do not start a second listener -- or paste the demo viewer key to generate.</p>
 <form id="login" method="post" action="/cortex/session">
 <label for="key">OpenVault key</label>
 <input id="key" name="key" type="password" autocomplete="off" required/>
@@ -121,13 +133,39 @@ document.getElementById("issue").onclick = async function () {
   });
   var j = await r.json();
   if (!j.token) {
-    once.textContent = r.status + " " + JSON.stringify(j);
+    once.textContent = (j.detail || j.error || (r.status + " " + JSON.stringify(j)));
     return;
   }
   document.getElementById("key").value = j.token;
   once.textContent = "Shown once. Token is in the box. Continue. Lost keys cannot be recovered.";
 };
 </script>
+</body></html>
+"""
+
+
+def _control_url() -> str:
+    return os.environ.get("NETIE_CONTROL_URL", "http://127.0.0.1:8040").rstrip("/")
+
+
+def _control_embed_html() -> str:
+    url = html.escape(_control_url(), quote=True)
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"/><title>Cortex Control</title>
+<style>
+body{{margin:0;font-family:Segoe UI,sans-serif;background:#121512;color:#e7ebe2}}
+header{{padding:.6rem 1rem;border-bottom:1px solid #30362f;display:flex;gap:1rem;align-items:center}}
+a{{color:#a8c95f}}
+iframe{{width:100%;height:calc(100vh - 3rem);border:0;background:#161916}}
+p{{margin:0;font-size:.85rem;color:#a1aa9f}}
+</style></head><body>
+<header>
+  <strong>Netie Control</strong>
+  <p>Plane 4 feature inside Cortex. Display only. Cortex does not start Control (R-0015).</p>
+  <a href="/cortex/constructor/">Constructor</a>
+  <a href="{url}/" target="_blank" rel="noopener">Open :8040</a>
+</header>
+<iframe id="controlFrame" src="{url}/" title="Netie Control"></iframe>
 </body></html>
 """
 
@@ -141,22 +179,29 @@ def cortex_login() -> HTMLResponse:
 def constructor_issue_key(request: Request, body: IssueKeyBody = IssueKeyBody()) -> dict[str, Any]:
     """Loopback mint. OpenVault holds the secret. Cortex never stores it."""
     _require_loopback(request, "issue OpenVault key")
-    from CortexOS.integrations.openvault_client import post_json
+    from CortexOS.integrations.openvault_client import ping, post_json
 
     payload = {
         "label": body.label.strip() or "constructor cortex viewer",
         "tier": body.tier.strip() or "free",
     }
     out = post_json("/api/apikeys", payload, timeout=5.0)
-    token = str((out or {}).get("token") or (out or {}).get("token") or "").strip()
+    token = str((out or {}).get("token") or "").strip()
     if not out or not token:
-        raise HTTPException(
-            status_code=503,
-            detail=(
+        if ping():
+            detail = (
+                "OpenVault did not issue a key. OpenVault is up but mint returned no "
+                "token (often HTTP 500 after the vault insert). Restart the openmw "
+                "console on http://127.0.0.1:5000 -- do not start a second listener. "
+                "Paste an existing ov_ key to keep generate/run. On Hyperlift, set "
+                "DMS_API_KEYS in the manager and paste that key."
+            )
+        else:
+            detail = (
                 "OpenVault did not issue a key. Generate needs OpenVault on loopback. "
                 "On Hyperlift, set DMS_API_KEYS in the manager and paste that key."
-            ),
-        )
+            )
+        raise HTTPException(status_code=503, detail=detail)
     out = dict(out)
     out["token"] = token
     return out
@@ -166,7 +211,11 @@ def constructor_issue_key(request: Request, body: IssueKeyBody = IssueKeyBody())
 async def cortex_session(request: Request) -> RedirectResponse:
     content_type = request.headers.get("content-type", "")
     if "application/json" in content_type:
-        body = SessionBody.model_validate(await request.json())
+        try:
+            payload = await request.json()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Send JSON {key: ...}") from exc
+        body = SessionBody.model_validate(payload)
         key = body.key.strip()
     else:
         try:
@@ -239,12 +288,36 @@ def constructor_index(
     return FileResponse(_skin_file("index.html"))
 
 
+@router.get("/cortex/control", response_model=None)
+@router.get("/cortex/control/", response_model=None)
+def cortex_control(
+    request: Request,
+    x_api_key: str | None = Header(None, alias="X-API-Key"),
+    authorization: str | None = Header(None),
+) -> HTMLResponse | RedirectResponse:
+    """Netie Control as a Cortex app feature. Display iframe. Does not start :8040."""
+    try:
+        _caller_from_request(request, x_api_key, authorization)
+    except HTTPException:
+        return RedirectResponse(url=PREFIX + "/login", status_code=303)
+    return HTMLResponse(_control_embed_html())
+
+
 @router.get("/cortex/constructor/ontology")
 def constructor_ontology(caller: Caller = Depends(require_constructor_viewer)) -> dict[str, Any]:
     from packs.dms.constructor_fetch import catalog
 
     _ = caller
     return {"ok": True, **catalog()}
+
+
+@router.get("/cortex/constructor/catalog")
+def constructor_catalog(caller: Caller = Depends(require_constructor_viewer)) -> dict[str, Any]:
+    """Governed semantic-layer catalog. Viewer read. No invented rows."""
+    from packs.dms.semantic.catalog_answer import build_catalog_answer
+
+    _ = caller
+    return {"ok": True, **build_catalog_answer()}
 
 
 @router.get("/cortex/constructor/{name}", response_model=None)
@@ -311,6 +384,42 @@ def constructor_ghost(
     }
 
 
+@router.post("/cortex/constructor/generate")
+def constructor_generate(
+    body: ConstructorGenerateBody,
+    caller: Caller = Depends(require_constructor_viewer),
+) -> dict[str, Any]:
+    from CortexOS.constructor_graph import ConstructorGraphError, generate_constructor_graph
+
+    _ = caller
+    try:
+        return generate_constructor_graph(body.prompt)
+    except ConstructorGraphError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/cortex/constructor/decision")
+def constructor_decision(
+    body: ConstructorDecisionBody,
+    caller: Caller = Depends(require_constructor_viewer),
+) -> dict[str, Any]:
+    from CortexOS.constructor_graph import ConstructorGraphError, describe_constructor_node, recommend_extras
+    from CortexOS.execution import coordination_patterns
+
+    _ = caller
+    try:
+        layer = describe_constructor_node({"nodes": body.nodes, "edges": body.edges}, body.node_id)
+    except ConstructorGraphError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    kinds = [str(n.get("kind") or "") for n in body.nodes]
+    rec = coordination_patterns.recommend_from_prompt(
+        " ".join(kinds) or body.node_id or "constructor",
+        extras=recommend_extras(kinds),
+    )
+    layer["recommendation"] = rec.as_dict()
+    return layer
+
+
 @router.post("/cortex/constructor/recommend")
 def constructor_recommend(
     body: ConstructorRunBody,
@@ -356,7 +465,7 @@ async def constructor_run(
 
     from packs.dms.constructor_fetch import fetch_slice
 
-    seed: dict[str, Any] = {"actor": caller.actor}
+    seed: dict[str, Any] = {"actor": caller.actor, "confirmed": True}
     fetches: dict[str, Any] = {}
     for node in program.nodes:
         ann = node.annotations if isinstance(node.annotations, dict) else {}
@@ -385,7 +494,14 @@ async def constructor_run(
 
     ctx = ExecutionContext(body.run_id, seed)
     try:
-        dag_result = await run_dag(program, ctx, router_m, ledger)
+        import asyncio
+
+        dag_result = await asyncio.wait_for(run_dag(program, ctx, router_m, ledger), timeout=45)
+    except TimeoutError as exc:
+        raise HTTPException(
+            status_code=504,
+            detail="run_dag timed out after 45s. Ghost still compiles. Slim the tool_call payload or retry ingest->app.",
+        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     serialized: dict[str, Any] = {}

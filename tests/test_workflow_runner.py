@@ -47,7 +47,10 @@ async def _stub_execute_node(node, context, router, ledger, workflow_cost_ceilin
             "tier": "T1",
             "cost_myr": 0.01,
             "steps": 1,
-            "tools": [{"tool": "web_search", "ok": True, "ms": 5, "summary": "1 hit"}],
+            "tools": [
+                {"tool": "think", "ok": True, "ms": 0, "summary": "step 1"},
+                {"tool": "web_search", "ok": True, "ms": 5, "summary": "1 hit"},
+            ],
             "label": ann.get("label"),
             "purpose": ann.get("purpose"),
         }
@@ -83,6 +86,22 @@ def test_catalog_has_smoothness_and_research():
     ids = {w["id"] for w in workflow_runner.list_workflows()}
     assert "smoothness_audit" in ids
     assert "deep_research" in ids
+    assert "recon_decompose" in ids
+    assert "adversarial_verify" in ids
+    assert "ticket_triage" in ids
+    assert "build_and_verify" in ids
+
+
+def test_recognize_recon_decompose():
+    rec = recognize("recon decompose into buildable tickets for Cortex")
+    assert rec.template_id == "recon_decompose"
+    assert rec.as_dict()["should_run"] is True
+
+
+def test_recognize_adversarial_verify():
+    rec = recognize("adversarially verify this paper against the tree")
+    assert rec.template_id == "adversarial_verify"
+    assert rec.as_dict()["should_run"] is True
 
 
 def test_recognize_explicit_fanout():
@@ -117,14 +136,33 @@ def test_oom_gate_cpu_caps_at_two():
     assert g["max_parallel"] <= 2
 
 
-def _wait_done(run_id: str, timeout: float = 8.0):
+def _wait_done(run_id: str, timeout: float = 30.0):
+    """Wait for a run to leave running/queued, and FAIL if it does not.
+
+    This used to give up quietly and return the still-running task, which made
+    the timeout invisible: the next assertion read the panel, did not find the
+    run under "finished", and reported ``assert False`` with no hint that the
+    cause was a wait that expired. That is how test_panel_snapshot_shape passed
+    alone and failed straight after a slower test file - the run was simply not
+    done yet, and nothing said so.
+
+    The 8s budget was also too tight for this machine, which sits near 96
+    percent RAM under load (KB S-0002), where a first module import inside a
+    run can eat most of it.
+    """
     deadline = time.time() + timeout
+    task = None
     while time.time() < deadline:
         task = workflow_runner.get_task(run_id)
         if task and task["status"] not in ("running", "queued"):
             return task
         time.sleep(0.1)
-    return workflow_runner.get_task(run_id)
+    status = (task or {}).get("status", "no such task")
+    raise AssertionError(
+        f"run {run_id} was still {status!r} after {timeout}s - it never finished. "
+        "Raise the budget only if the run is genuinely slow; do not make the "
+        "wait silent again."
+    )
 
 
 def test_smoothness_audit_runs_all_phases():
@@ -150,6 +188,14 @@ def test_smoothness_audit_runs_all_phases():
     assert task["totals"]["phases_done"] == task["totals"]["phases_total"]
     assert task["totals"]["tokens"] > 0
     assert len(task["phases"][0]["agents"]) >= 4
+    tools = [
+        t.get("tool")
+        for ph in task["phases"]
+        for a in (ph.get("agents") or [])
+        for t in (a.get("tool_detail") or [])
+    ]
+    assert "think" in tools
+    assert "web_search" in tools
 
 
 def test_cancel_mid_run():

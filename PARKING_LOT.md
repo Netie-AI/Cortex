@@ -3,11 +3,11 @@
 
 ---
 
-## P1 — Full Palantir ontology + AIP parity
-Governed semantic objects, lineage, actions. **Condition:** 1+ paying clients, F1–F7 production-hardened.
+## P1 — Cortex ontology + Constructor compile parity
+Governed semantic objects, lineage, actions. **Condition:** 1+ paying clients, F1–F7 production-hardened. Not a second ontology product.
 
 ## P2 — WASM / Firecracker production hardening
-**Condition:** First enterprise client conversation. *(Scaffold: `CortexOS/execution/wasm_isolate.py` — fuel sandbox only.)*
+**Condition:** First enterprise client conversation. *(Not shipped. DOC-01 deleted the unused `wasm_isolate` scaffold; do not cite that path.)*
 
 ## P3 — DAG token optimization + Temporal durable execution
 **Condition:** 100+ DAG runs/day from real clients. *(Partial: Ponytail middleware shipped — see `CortexOS/ponytail/` and `docs/PONYTAIL.md`. S1 watcher agents activate DBOS path per BUILD_PLAN_V2 — governed detect→draft→approve landed; durable resume still open.)*
@@ -95,6 +95,11 @@ measured hotspot (cProfile / py-spy) shows >10% of governed request time in a
 listed path.
 
 ### P19 open distill debts
+- [ ] Crew UI Cursor-style Thought/step list (Click Chat, Paste Hi, Click send) and Pointer HUD showing that list -- PARK after Cortex F40. Unlock: founder amends Cortex PRD-001 section 3 Cowork-ticker-chrome OOS. Skill-text step-log is LIVE in `claude-desktop-ping.md`. Do not expand Pointer#66. -- `distill: skill_distill/captures/2026-09-11_cursor_claude-desktop-uacc-ping.md`
+- [ ] Session-limit can kill only the synthesis step; parent must rank locally and still build — `distill: skill_distill/captures/2026-08-27_claude-code_workflows-runtime.md`
+- [ ] Rank phase must checkpoint survey JSON so a session-limit cannot drop the work-list — `distill: skill_distill/captures/2026-08-27_claude-code_workflows-runtime.md`
+- [ ] GitHub CI pytest is already on push/PR; missing piece is oracle/accuracy gates (F42) — `distill: skill_distill/captures/2026-08-27_cursor_dms-local-ci-bootstrap.md`
+- [ ] GitHub CI pytest is already on push/PR; missing piece is oracle/accuracy CLI (F42) — `distill: skill_distill/captures/2026-08-27_cursor_dms-local-ci-bootstrap.md`
 - [ ] Windows-MCP cannot run on Linux cloud agents — `distill: skill_distill/captures/2026-08-22_computer-control-mcp.md`
 - [ ] In-process UACC/PyAutoGUI execute is not wired; uacc-mcp sidecar is the path — `distill: skill_distill/captures/2026-08-22_computer-control-mcp.md`
 - [ ] Scraping sibling repos / Outlier is out of scope — `distill: skill_distill/captures/2026-08-22_computer-control-mcp.md`
@@ -137,6 +142,9 @@ listed path.
 - [ ] Message-bus production A2A (topics, correlation ids, drop metrics) — **Condition:** event-driven pipeline demand — `distill: skill_distill/captures/2026-07-27_anthropic_multi-agent-coordination.md`
 - [ ] Shared-state multi-writer termination (budget / convergence / adjudicator) — **Condition:** collaborative research surface — `distill: skill_distill/captures/2026-07-27_anthropic_multi-agent-coordination.md`
 - [ ] Wire generator_verifier revise fan-back into workflow_runner (today: verify-once phases) — **Condition:** after GV helper proven on live fires — `distill: skill_distill/captures/2026-07-27_anthropic_multi-agent-coordination.md`
+- [x] AirGPT `agent_runtime.py` still budget-stops; adopt Cortex AGENT_TASK quality stop over HTTP rather than growing a second loop -- **Cortex LOOP-01/02 + EPIC-016 closed 2026-08-28** (`test_f20b_quality_loop.py` + `test_engine_agent_loop_http`). AirGPT consume stays AirGPT-tree. -- `distill: skill_distill/captures/2026-08-28_oss_openmanus-openworker-rakazo.md`
+- [ ] OpenWorker-style approval floors / reviewer model for write tools stay OpenVault+Cortex permission pipeline (P16) — **Condition:** after LOOP-01 — `distill: skill_distill/captures/2026-08-28_oss_openmanus-openworker-rakazo.md`
+- [ ] Rakazo persistent teammates / private computers are PRD-002 + F12 crew, not this engine loop — **Condition:** founder authors PRD-002 or amends Cortex F12 — `distill: skill_distill/captures/2026-08-28_oss_openmanus-openworker-rakazo.md`
 - [ ] GV production path: AGENT_TASK wrappers + `race_router.eval_predicates` fail-closed (predicate > judge); journal attempts; align with gen_cFSM REGENERATE — `distill: skill_distill/captures/2026-07-27_anthropic_multi-agent-when-and-how.md`
 - [ ] Refuse problem-centric planner/coder/tester role-swarm presets (Anthropic anti-pattern) — keep as standing rule — `distill: skill_distill/captures/2026-07-27_anthropic_multi-agent-when-and-how.md`
 - [ ] **Friday DMS P0** — lakehouse migrate+wire Q&A, provenance API/UI, paraphrase close, xlsx→ask smoke — `distill: skill_distill/captures/2026-07-29_cortex-honesty_dms-friday.md`
@@ -184,6 +192,23 @@ Still open before calling C4 "full":
 
 **Next ordered mins (packets only until started):** C5 → C8 → C7 → C11 → C9-full.
 OpenVault trust root (`30a8d9a`) already settled.
+
+---
+
+## P23 -- SPACE-01 unsigned Space grant (Cortex#42)
+
+`space_id` reaches `/dms/query`, `/mcp/call`, `/v1/contract/ask` but mints no grant.
+A turn with only `space_id` stays ungrounded (`grant_kind=none`). Do not close by
+minting an unsigned grant inside the engine (that is P0-DEMO-02 wearing a Space name).
+
+**Unlock (founder, all three):**
+1. What a Space grants -- documents, warehouse tables, or both (also EPIC-015 #34).
+2. Who may open one -- ACL with `Netie-AI/dms#2` ACL-01 / Cortex#11.
+3. Where the grant is signed -- Space-derived grant must be a `VerifiedManifest`
+   bound through the session registry so `resolve_product_grant` stays one authority.
+
+**Condition:** founder writes those three decisions. Then a ticket can mint a
+*signed* Space grant and assert on the POST `/dms/query` envelope.
 
 ---
 
