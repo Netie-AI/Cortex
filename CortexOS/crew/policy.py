@@ -91,6 +91,9 @@ INTERNAL_TOOLS = frozenset(
     }
 )
 
+REGISTRY_SERVERS = frozenset({"netie-kb"})
+REGISTRY_TOOLS = frozenset({"kb_search", "kb_show", "kb_list"})
+
 ALLOW = "allow"
 CONFIRM = "confirm"
 DENY = "deny"
@@ -143,6 +146,12 @@ def decide(
         return DENY, f"unknown internal tool '{tool}'"
     if allowed and not (names & allowed):
         return DENY, f"agent grant does not allow '{tool}'"
+    if server in REGISTRY_SERVERS:
+        if not armed:
+            return DENY, f"MCP server '{server}' is not armed (arm it in the Computer control panel)"
+        if tool in REGISTRY_TOOLS:
+            return ALLOW, "read-only Netie-KB registry (R-0016)"
+        return DENY, f"registry server '{server}' does not expose '{tool}'"
     if not master_on:
         return DENY, "computer control is off: set CORTEX_COMPUTER_CONTROL=1 and restart"
     if not armed:

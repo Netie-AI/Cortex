@@ -18,6 +18,11 @@ Root ``scaffold.py`` is a stale one-time bootstrap and is deliberately NOT reuse
     python -m scripts.new_pack --demo crm
     python -m scripts.new_pack --name crm --from-dir path/with/ontology_yamls
 
+Vertical swap (insurance / banking / finance) is YAML + landed bronze, not a new
+engine. Playbook: D:/DMS/docs/NEXT_COMPANY_ONTOLOGY_SCALE.md. Do not mint
+packs/insurance until EPIC-021 has that customer's bronze. packs/crm/ is a
+scaffold, not production CRM.
+
 See docs/ontology/CORTEX_ONTOLOGY_PLAN.md §5.3 and docs/strategy/CORTEX_FINAL_GOAL.md.
 """
 

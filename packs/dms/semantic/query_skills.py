@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import threading
 import uuid
@@ -16,6 +17,30 @@ from pathlib import Path
 from typing import Any
 
 from packs.dms.skills.capture import cosine_similarity, normalize_trigger, text_embedding
+
+# A captured "What is our total spend?" -> revenue_total is WRONG-SEMANTIC.
+# Spend grain is inventory JOIN suppliers; revenue is outbound txn_type=OUT.
+_SPEND = re.compile(r"\b(spend|spent|spending|procurement|purchasing)\b", re.I)
+_REVENUE_WORD = re.compile(r"\b(revenue|sales)\b", re.I)
+_REVENUE_METRIC = frozenset(
+    {"revenue_total", "revenue_windowed", "revenue_last_month"}
+)
+
+
+def spend_bound_to_revenue(
+    question: str,
+    metric_id: str | None,
+    sql_template: str | None = None,
+) -> bool:
+    """True when a spend ask would compile outbound revenue."""
+    if _REVENUE_WORD.search(question or ""):
+        return False
+    if not _SPEND.search(question or ""):
+        return False
+    if (metric_id or "") in _REVENUE_METRIC:
+        return True
+    sql = (sql_template or "").lower()
+    return "revenue_myr" in sql and "txn_type" in sql
 
 # High bar: avoid false skill hits that would skip a better metric route.
 DEFAULT_THRESHOLD = 0.72
@@ -136,6 +161,12 @@ def find(
             pat = normalize_trigger(row["trigger_text"] or "")
             if not pat:
                 continue
+            if spend_bound_to_revenue(
+                question,
+                row["metric_id"],
+                row["sql_template"],
+            ):
+                continue
             # Exact normalized match only for a perfect score. Substring
             # containment used to replay a longer stored question (with
             # exclusions / windows) onto a shorter unrelated top-N ask.
@@ -188,6 +219,8 @@ def capture(
 ) -> dict[str, Any] | None:
     """Persist a successful answer as a reusable skill (idempotent on trigger)."""
     if not capture_enabled():
+        return None
+    if spend_bound_to_revenue(question, metric_id, sql):
         return None
     text = normalize_trigger(question)
     if not text or (not metric_id and not sql):

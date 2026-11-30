@@ -6,11 +6,37 @@ param([switch]$SkipEstate)
 $ErrorActionPreference = "Continue"
 $Stamp = Get-Date -Format "yyyy-MM-dd HH:mm"
 $CrewRoot = if (Test-Path "D:\Cortex\CortexOS\crew") { "D:\Cortex" } elseif (Test-Path "E:\Cortex\CortexOS\crew") { "E:\Cortex" } else { "D:\Cortex" }
-$CrewPy = Join-Path $CrewRoot ".venv\Scripts\python.exe"
+$CrewPy = Join-Path $CrewRoot ".venv\Scripts\pythonw.exe"
+if (-not (Test-Path $CrewPy)) { $CrewPy = Join-Path $CrewRoot ".venv\Scripts\python.exe" }
 if (-not (Test-Path $CrewPy)) { $CrewPy = "python" }
 $Wake = Join-Path $CrewRoot "data\crew\NIGHT_WAKE.md"
 $OvHome = if (Test-Path "D:\OpenVault\.openvault") { "D:\OpenVault\.openvault" } elseif (Test-Path "E:\OpenVault\.openvault") { "E:\OpenVault\.openvault" } else { "D:\OpenVault\.openvault" }
 $notes = @()
+
+function ConvertTo-ArgString([string[]]$ArgumentList) {
+    ($ArgumentList | ForEach-Object {
+        $s = [string]$_
+        if ($s -match '[ \t"]') { '"' + ($s -replace '"','\"') + '"' } else { $s }
+    }) -join ' '
+}
+
+function Resolve-Exe([string]$File) {
+    if (Test-Path $File) { return $File }
+    $cmd = Get-Command $File -ErrorAction SilentlyContinue
+    if ($cmd -and $cmd.Source) { return $cmd.Source }
+    return $File
+}
+
+function Start-Backstage {
+    param([string]$File, [string[]]$ArgumentList, [string]$WorkingDirectory = "")
+    $si = New-Object System.Diagnostics.ProcessStartInfo
+    $si.FileName = Resolve-Exe $File
+    $si.Arguments = ConvertTo-ArgString $ArgumentList
+    $si.UseShellExecute = $false
+    $si.CreateNoWindow = $true
+    if ($WorkingDirectory) { $si.WorkingDirectory = $WorkingDirectory }
+    [void][Diagnostics.Process]::Start($si)
+}
 
 function HttpOk([string]$Url, [int]$Sec = 12) {
     try {
@@ -47,11 +73,11 @@ if (-not (HttpOk "http://127.0.0.1:8020/crew/health" 2)) {
         $env:CREW_CURSOR_MODEL = "grok-4.6"
         $env:CREW_GH_REPOS = $CrewRepos
         $env:PYTHONPATH = $CrewRoot
-        Start-Process -FilePath $CrewPy -ArgumentList @(
+        Start-Backstage $CrewPy @(
             "-m", "uvicorn", "CortexOS.crew.server:create_app", "--factory",
             "--host", "127.0.0.1", "--port", "8020"
-        ) -WorkingDirectory $CrewRoot -WindowStyle Minimized
-        $notes += "started Crew :8020"
+        ) $CrewRoot
+        $notes += "started Crew :8020 (backstage)"
     }
 } else {
     $notes += "Crew converse :8020 health ok"
@@ -64,12 +90,12 @@ if (-not (HttpOk "http://127.0.0.1:8023/crew/health" 3)) {
         $env:PYTHONPATH = $CrewRoot
         Remove-Item Env:CORTEX_COMPUTER_CONTROL -ErrorAction SilentlyContinue
         $env:CREW_ALLOW_OLLAMA = "0"
-        Start-Process -FilePath $CrewPy -ArgumentList @(
+        Start-Backstage $CrewPy @(
             "-m", "CortexOS.crew",
             "--host", "127.0.0.1",
             "--port", "8023"
-        ) -WorkingDirectory $CrewRoot -WindowStyle Minimized
-        $notes += "started Crew sidecar :8023"
+        ) $CrewRoot
+        $notes += "started Crew sidecar :8023 (backstage)"
     }
 } else {
     $notes += "Crew sidecar :8023 up"
@@ -87,25 +113,32 @@ if (-not (HttpOk "http://127.0.0.1:5000/api/healthz")) {
     $uv = "$env:USERPROFILE\.local\bin\uv.exe"
     if (-not (Test-Path $uv)) { $uv = "uv" }
     New-Item -ItemType Directory -Force -Path "$OvHome\logs" | Out-Null
-    Start-Process -FilePath $uv -ArgumentList @(
+    Start-Backstage $uv @(
         "run", "--no-sync", "openmw", "console",
         "--host", "127.0.0.1", "--port", "5000",
         "--cortex-url", "http://127.0.0.1:8010",
         "--openide-url", "http://127.0.0.1:8765",
         "--no-open-browser"
-    ) -WorkingDirectory "D:\OpenVault\OpenMW" -WindowStyle Minimized
-    $notes += "started OpenVault API :5000"
+    ) "D:\OpenVault\OpenMW"
+    $notes += "started OpenVault API :5000 (backstage)"
 } else {
     $notes += "OpenVault up"
 }
 
 if (-not $SkipEstate -and (Test-Path "D:\Netie\Internal\Agents\estate-watchdog.ps1")) {
-    $wd = Start-Process -FilePath "powershell" -ArgumentList @(
-        "-NoProfile", "-ExecutionPolicy", "Bypass",
+    $si = New-Object System.Diagnostics.ProcessStartInfo
+    $si.FileName = Resolve-Exe "powershell.exe"
+    $si.Arguments = ConvertTo-ArgString @(
+        "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
         "-File", "D:\Netie\Internal\Agents\estate-watchdog.ps1"
-    ) -WindowStyle Minimized -PassThru
+    )
+    $si.UseShellExecute = $false
+    $si.CreateNoWindow = $true
+    $wd = New-Object System.Diagnostics.Process
+    $wd.StartInfo = $si
+    [void]$wd.Start()
     if ($wd.WaitForExit(45000)) {
-        $notes += "estate-watchdog ran"
+        $notes += "estate-watchdog ran (backstage)"
     } else {
         $notes += "estate-watchdog still running (docker/gh)"
     }

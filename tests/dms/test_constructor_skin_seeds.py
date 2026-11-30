@@ -11,6 +11,8 @@ def test_skin_has_constructor_seed_buttons() -> None:
     assert 'data-seed="govern"' in html
     assert 'data-seed="insights"' in html
     assert 'data-seed="understand"' in html
+    assert 'href="/cortex/control/"' in html
+    assert "Control" in html
     assert "Define data" in html
     assert "Govern agents" in html
     assert "Client company" in html

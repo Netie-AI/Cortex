@@ -154,7 +154,17 @@ CUES: dict[str, tuple[str, ...]] = {
         "pointer confirm",
         "openide",
     ),
-    "Browser": ("browser", "click the page", "computer use", "computer-use", "playwright"),
+    "Browser": (
+        "browser",
+        "click the page",
+        "computer use",
+        "computer-use",
+        "playwright",
+        "claude ping",
+        "send hi to claude",
+        "claude desktop",
+        "type into claude",
+    ),
     "Skills": (
         "teach a skill",
         "find-skills",

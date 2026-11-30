@@ -13,7 +13,7 @@ a P1 unpark.
 | O4 | Canonical `CortexOS/agent_sdk`; DMS shim `packs/dms/agents/sdk.py` |
 | O5 | `/dms/sidecar/*` + AirGPT `dms_query`/`dms_action` |
 | O6 | Not shipped. `agent_sdk/evals.py` is the required gate before O6. No `builder.py`. |
-| O7 | `scripts/new_pack.py` + demo `packs/crm/` |
+| O7 | `scripts/new_pack.py` + demo `packs/crm/` (scaffold only). Vertical swap playbook: `D:\DMS\docs\NEXT_COMPANY_ONTOLOGY_SCALE.md`. Do not mint `packs/insurance` without landed bronze. |
 | O8 | Not shipped. Parked with PARKING_LOT P6. |
 
 Later sections below still describe the *original proposal* (paths moved: Agent

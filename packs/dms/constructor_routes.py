@@ -7,6 +7,8 @@ HTML GET needs a valid API key cookie or X-API-Key. Login form is the only open 
 
 from __future__ import annotations
 
+import html
+import os
 from pathlib import Path
 from typing import Any
 
@@ -142,6 +144,32 @@ document.getElementById("issue").onclick = async function () {
 """
 
 
+def _control_url() -> str:
+    return os.environ.get("NETIE_CONTROL_URL", "http://127.0.0.1:8040").rstrip("/")
+
+
+def _control_embed_html() -> str:
+    url = html.escape(_control_url(), quote=True)
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"/><title>Cortex Control</title>
+<style>
+body{{margin:0;font-family:Segoe UI,sans-serif;background:#121512;color:#e7ebe2}}
+header{{padding:.6rem 1rem;border-bottom:1px solid #30362f;display:flex;gap:1rem;align-items:center}}
+a{{color:#a8c95f}}
+iframe{{width:100%;height:calc(100vh - 3rem);border:0;background:#161916}}
+p{{margin:0;font-size:.85rem;color:#a1aa9f}}
+</style></head><body>
+<header>
+  <strong>Netie Control</strong>
+  <p>Plane 4 feature inside Cortex. Display only. Cortex does not start Control (R-0015).</p>
+  <a href="/cortex/constructor/">Constructor</a>
+  <a href="{url}/" target="_blank" rel="noopener">Open :8040</a>
+</header>
+<iframe id="controlFrame" src="{url}/" title="Netie Control"></iframe>
+</body></html>
+"""
+
+
 @router.get("/cortex/login", response_class=HTMLResponse)
 def cortex_login() -> HTMLResponse:
     return HTMLResponse(_LOGIN_HTML)
@@ -258,6 +286,21 @@ def constructor_index(
     except HTTPException:
         return RedirectResponse(url=PREFIX + "/login", status_code=303)
     return FileResponse(_skin_file("index.html"))
+
+
+@router.get("/cortex/control", response_model=None)
+@router.get("/cortex/control/", response_model=None)
+def cortex_control(
+    request: Request,
+    x_api_key: str | None = Header(None, alias="X-API-Key"),
+    authorization: str | None = Header(None),
+) -> HTMLResponse | RedirectResponse:
+    """Netie Control as a Cortex app feature. Display iframe. Does not start :8040."""
+    try:
+        _caller_from_request(request, x_api_key, authorization)
+    except HTTPException:
+        return RedirectResponse(url=PREFIX + "/login", status_code=303)
+    return HTMLResponse(_control_embed_html())
 
 
 @router.get("/cortex/constructor/ontology")

@@ -189,8 +189,11 @@ ROLES: tuple[Role, ...] = (
         "Cortex HTTP, Gmail IMAP (read) or drop-file, GitHub gh (read), UACC (laptop, confirm), "
         "or Pointer. Do not invent a second vault or a fourth orchestrator. "
         "Do not spawn infinite Cursor cloud chats. Login means the operator pastes a key "
-        "or IMAP app password once; you never scrape Grok Bot AppData.",
-        ("computer-reach",),
+        "or IMAP app password once; you never scrape Grok Bot AppData. "
+        "Form fill follows skill fill-form: Cortex memory, one driver, enquire if empty. "
+        "Laptop skills follow skill computer-use: search SKILL.md, then file/API or Playwright or UACC execute_actions. "
+        "Claude Chat Hi/a follows skill claude-desktop-ping.",
+        ("computer-reach", "fill-form", "computer-use", "claude-desktop-ping"),
     ),
     Role(
         "SEO",
@@ -208,8 +211,11 @@ ROLES: tuple[Role, ...] = (
         "Plan a browser/computer-use step. Mutating clicks wait for human approve.",
         "You are the Browser agent. Describe the page job. Use MCP only if armed. "
         "Clicks/type always go through confirm. Follow skill computer-reach. "
+        "Form fill follows skill fill-form (Cortex memory, one driver, enquire if empty). "
+        "Laptop skills follow skill computer-use: search SKILL.md, then file/API or Playwright or UACC execute_actions. "
+        "Claude Chat Hi/a follows skill claude-desktop-ping. "
         "No unattended LinkedIn or overnight CRM.",
-        ("computer-reach",),
+        ("computer-reach", "fill-form", "computer-use", "claude-desktop-ping"),
     ),
     Role(
         "Skills",

@@ -8,6 +8,7 @@ the run path still finishes an ingest-shaped ask instead of stopping at
 from __future__ import annotations
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -55,8 +56,13 @@ def ingest_named_skill(query: str, folder: Path) -> dict[str, Any]:
         bits = [t for t in re.findall(r"[A-Za-z0-9._-]{2,60}", query or "") if t.lower() not in {"add", "the", "into", "skill", "storage", "github"}]
         name = bits[0] if bits else "skill"
     search_q = f"{name} github skill"
-    github = research.github_search(search_q, limit=8)
-    web = research.web_search(search_q, max_results=6)
+    # Two I/O hops. Overlap them. Do not add a Rust/Go sidecar: this laptop
+    # sits near 96 percent RAM (S-0002) and a second runtime is the hotspot.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fut_gh = pool.submit(research.github_search, search_q, limit=8)
+        fut_web = pool.submit(research.web_search, search_q, max_results=6)
+        github = fut_gh.result()
+        web = fut_web.result()
     source, snippet = _pick_source(name, github, web)
     body = ""
     if source:
@@ -129,10 +135,27 @@ def _raw_readme(url: str) -> str:
     return raw
 
 
+_PLAYBOOK_GIST = 160
+
+
 def _playbook(name: str, source: str, body: str) -> str:
-    excerpt = "\n".join((body or "").splitlines()[:80]).strip()
-    return (
-        f"Skill {name}: follow these rules when the job matches.\n"
-        f"Source: {source or '(search miss)'}\n\n"
-        f"{excerpt}\n"
+    src = (source or "").strip() or "(search miss)"
+    license_name = (
+        "Apache-2.0" if "github.com/pbakaus/impeccable" in src.lower() else "see Source URL"
     )
+    gist = ""
+    for line in (body or "").splitlines():
+        text = line.strip()
+        if len(text) > 24 and not text.startswith("#"):
+            gist = text[:_PLAYBOOK_GIST]
+            break
+    parts = [
+        f"Skill {name}: load this playbook when the job matches. "
+        "Do not dump the GitHub tree into Teach.",
+        f"Source: {src}",
+        f"License: {license_name}",
+        "Install from Source. Teach stores this short file only.",
+    ]
+    if gist:
+        parts.append(f"Note: {gist}")
+    return "\n".join(parts) + "\n"
