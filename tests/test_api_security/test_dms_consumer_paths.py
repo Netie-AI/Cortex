@@ -9,6 +9,8 @@ One test per DMS call path. Each sends DMS's real header shape with a body the
 route serves, and asserts 200 plus the body the caller reads. The F5 paths come
 from ``docs/dms/packets/CORTEX_TO_DMS_C4_SUBMIT.md`` section 5: DMS calls
 ``/dms/tasks/gate/check`` on every mutation and fails closed when it is refused.
+DMS's ``compliance_gate`` now posts to ``/dms/tasks/choose`` (it records the event
+and returns the verdict in one call), so that route is served to the same key.
 """
 
 from __future__ import annotations
@@ -63,6 +65,30 @@ def test_f5_gate_check_is_served_to_the_dms_key(client):
     assert res.status_code == 200, res.text
     assert res.json()["event_id"] == event_id
     assert set(res.json()) == {"status", "violations", "executable", "event_id"}
+
+
+def test_f5_choose_is_served_to_the_dms_key(client):
+    """The body DMS's compliance_gate sends (dms cortex_client/gate.py)."""
+    res = client.post(
+        "/dms/tasks/choose",
+        json={
+            "task_id": "restock",
+            "filled_template": {"sku": "SKU-T263", "qty": 3},
+            "actor": "user",
+            "accepted": False,
+        },
+        headers=DMS_HEADERS,
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["ok"] is True and body["event_id"]
+    assert set(body["verdict"]) == {"status", "violations", "executable", "event_id"}
+    assert body["verdict"]["event_id"] == body["event_id"]
+
+
+def test_f5_choose_refuses_an_anonymous_caller(client):
+    res = client.post("/dms/tasks/choose", json={"task_id": "restock", "accepted": False})
+    assert res.status_code == 401
 
 
 def test_gate_acknowledge_is_not_a_dms_call_and_refuses_the_demo_key(client):

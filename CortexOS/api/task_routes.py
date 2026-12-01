@@ -45,13 +45,16 @@ def _verdict_dict(verdict) -> dict[str, Any]:
 def register_task_routes(app: Any, *, gate_auth: Any = None) -> None:
     """Register the F5 task routes. Every route needs a credential (#263).
 
-    ``gate_auth`` gates ``gate/check`` only: DMS calls it on every mutation (its
-    F5 compliance gate, docs/dms/packets/CORTEX_TO_DMS_C4_SUBMIT.md section 5)
-    with the key it is configured with, by default the published demo viewer
-    key. ``create_app`` passes the DMS pack's viewer dependency, as for
-    ``/dms/query``. Without it the route uses the engine port at steward, which
-    refuses that key: the fallback is the stricter gate. ``choose`` and
-    ``gate/acknowledge`` are not DMS calls and stay on the engine port at steward.
+    ``gate_auth`` gates ``choose`` and ``gate/check``: DMS calls them on every
+    mutation (its F5 compliance gate, docs/dms/packets/CORTEX_TO_DMS_C4_SUBMIT.md
+    section 5) with the key it is configured with, by default the published demo
+    viewer key. DMS's ``compliance_gate`` posts to ``choose`` (dms
+    ``packages/cortex_client/cortex_client/gate.py``): it records the event and
+    returns the verdict in one call, because ``gate/check`` alone cannot see an
+    event DMS never created. ``create_app`` passes the DMS pack's viewer
+    dependency, as for ``/dms/query``. Without it both routes use the engine port
+    at steward, which refuses that key: the fallback is the stricter gate.
+    ``gate/acknowledge`` is not a DMS call and stays on the engine port at steward.
     """
     gate = gate_auth if gate_auth is not None else require_role("steward")
     steward = require_role("steward")
@@ -73,7 +76,7 @@ def register_task_routes(app: Any, *, gate_auth: Any = None) -> None:
         return _verdict_dict(verdict)
 
     @router.post("/choose")
-    def choose_task(req: ChooseTaskRequest, caller: Principal = Depends(steward)):
+    def choose_task(req: ChooseTaskRequest, caller: Principal = Depends(gate)):
         from packs.dms.tasks.gate import check_task, create_task_event
         from packs.dms.tasks.suggest import record_choice
 
