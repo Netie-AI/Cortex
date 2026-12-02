@@ -9,7 +9,8 @@ control id and `data-nav` / `data-scope` / `data-open` hook and asserts a real
 effect (modal, tab, class, request path, toast, or download). Offline Crew:
 `tests/ui/start_crew.py` with `CREW_OPENVAULT=0`, closed engine/vault ports,
 scratch data dir. No model call. Pytest `tests/ui/test_crew_control_catalog.py`
-fails if markup gains a button id the spec does not name. Not a required CI job.
+fails if markup gains a button id the spec does not name. lint-type-test runs
+`npx playwright test` in tests/ui after pytest. Offline, no model.
 
 ## PLAN-SQL-CACHE-LAYOUT-NL67 -- 2026-12-02
 
