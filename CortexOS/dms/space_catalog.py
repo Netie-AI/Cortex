@@ -17,8 +17,10 @@ The ask returns ``space_catalog_handoff`` ``generative`` so DMS runs its generat
 
 from __future__ import annotations
 
+import logging
 import os
 import re
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
@@ -27,6 +29,22 @@ from typing import Any
 
 ENABLED_ENV = "CORTEX_SPACE_CATALOG"
 PRODUCER_ENV = "DMS_SPACE_CATALOG"
+
+#: SPACE-CATALOG-UNBOUND-01: why a ``verified`` grant binds no Space catalog.
+#: ``open_space_catalog`` logs it, so a Space ask that fell back to the demo
+#: catalog names its cause. The signature codes come from
+#: ``catalog_signature_status``.
+UNBOUND = "space_catalog_unbound"
+UNBOUND_FLAG_OFF = f"{UNBOUND}:flag_off"
+UNBOUND_NO_CATALOG = f"{UNBOUND}:no_catalog"
+UNBOUND_NO_ISSUER_KEY = f"{UNBOUND}:no_issuer_key"
+UNBOUND_UNREADABLE = f"{UNBOUND}:unreadable"
+_LOG = logging.getLogger(__name__)
+#: (space_id, reason) pairs already logged. Bounded: a long-lived worker logs
+#: each cause once per Space, not once per ask.
+_LOGGED: set[tuple[str, str]] = set()
+_LOGGED_MAX = 1024
+_LOGGED_LOCK = threading.Lock()
 
 # The model named something that is not an object or measure of this catalog.
 # A code, not a rewritten sentence.
@@ -300,40 +318,97 @@ def _clip_to_signed(catalog: BoundCatalog, signed: set[str]) -> BoundCatalog:
     )
 
 
-def _view_from_verified(verified: Any) -> BoundCatalog | None:
-    """Bind a catalog only when its signature just verified.
+def unbound_reason(verified: Any) -> str:
+    """Why ``verified`` binds no Space catalog: ``space_catalog_unbound:<why>``.
 
-    Anything else is the flag-off path: no catalog, so the demo layer stays
-    in force. The signature check uses the issuer key the manifest verifier
-    already resolved. A missing key is not a second chance to trust the JSON.
+    Empty when the catalog binds, and when there is nothing to bind: no grant,
+    or the flag off with no catalog sent. The four named causes:
+
+    * ``flag_off``: a catalog was sent, and neither switch is ``1`` here;
+    * ``no_catalog``: the switch is on, and the signed manifest carries none;
+    * ``no_issuer_key``: the verifier resolved no issuer key to check it with;
+    * ``space_catalog_signature_missing`` or ``_invalid``: the signature did
+      not verify (``catalog_signature_status`` also logs these).
     """
-    if not space_catalog_enabled() or verified is None:
-        return None
+    if verified is None:
+        return ""
     manifest = getattr(verified, "manifest", None)
+    sent = manifest is not None and getattr(manifest, "space_catalog", None) is not None
+    if not space_catalog_enabled():
+        return UNBOUND_FLAG_OFF if sent else ""
+    if manifest is None or not sent:
+        return UNBOUND_NO_CATALOG
     public_key = getattr(verified, "issuer_public_key", None)
-    if manifest is None or getattr(manifest, "space_catalog", None) is None or public_key is None:
-        return None
+    if public_key is None:
+        return UNBOUND_NO_ISSUER_KEY
     from CortexOS.execution.manifest import catalog_signature_status
 
-    trusted, _refusal = catalog_signature_status(manifest, public_key)
+    trusted, refusal = catalog_signature_status(manifest, public_key)
     if not trusted:
-        return None
+        return f"{UNBOUND}:{refusal or 'untrusted'}"
+    return ""
+
+
+def _bind(verified: Any) -> tuple[BoundCatalog | None, str]:
+    """The catalog to bind, and why there is none when there is none.
+
+    Only a catalog whose signature just verified is bound. Anything else is
+    the flag-off path: no catalog, so the demo layer stays in force. The
+    signature check uses the issuer key the manifest verifier already
+    resolved. A missing key is not a second chance to trust the JSON.
+    """
+    reason = unbound_reason(verified)
+    if reason or verified is None or not space_catalog_enabled():
+        return None, reason
+    manifest = getattr(verified, "manifest", None)
+    if manifest is None or getattr(manifest, "space_catalog", None) is None:
+        return None, ""
     view = _view_from_raw(manifest.space_catalog)
     if view is None:
-        return None
+        return None, UNBOUND_UNREADABLE
     from CortexOS.execution.submit import granted_column_names
 
     clipped = _clip_to_signed(view, _signed_tables(manifest))
-    return replace(
-        clipped,
-        schema_columns=tuple(sorted(granted_column_names(verified))),
+    return (
+        replace(clipped, schema_columns=tuple(sorted(granted_column_names(verified)))),
+        "",
+    )
+
+
+def _view_from_verified(verified: Any) -> BoundCatalog | None:
+    """Bind a catalog only when its signature just verified (see ``_bind``)."""
+    return _bind(verified)[0]
+
+
+def _log_unbound(reason: str, verified: Any) -> None:
+    manifest = getattr(verified, "manifest", None)
+    space_id = str(getattr(manifest, "space_id", "") or "")
+    key = (space_id, reason)
+    with _LOGGED_LOCK:
+        if key in _LOGGED:
+            return
+        if len(_LOGGED) >= _LOGGED_MAX:
+            _LOGGED.clear()
+        _LOGGED.add(key)
+    _LOG.warning(
+        "%s space_id=%s session_id=%s",
+        reason,
+        space_id,
+        getattr(manifest, "session_id", ""),
     )
 
 
 @contextmanager
 def open_space_catalog(verified: Any) -> Iterator[None]:
-    """Bind the catalog for one ask. Flag off, or no trusted catalog, binds nothing."""
-    token: Token[BoundCatalog | None] = _BOUND.set(_view_from_verified(verified))
+    """Bind the catalog for one ask. Flag off, or no trusted catalog, binds nothing.
+
+    When nothing binds for a nameable cause, the cause is logged once per
+    Space (``unbound_reason``).
+    """
+    view, reason = _bind(verified)
+    if reason:
+        _log_unbound(reason, verified)
+    token: Token[BoundCatalog | None] = _BOUND.set(view)
     try:
         yield
     finally:
@@ -358,7 +433,9 @@ def chooser_blocks(catalog: BoundCatalog) -> tuple[str, str]:
     metrics: list[str] = []
     for measure in catalog.measures:
         definition = catalog.definition(measure.name)
-        text = definition.text if definition is not None and definition.text else measure.description
+        text = (
+            definition.text if definition is not None and definition.text else measure.description
+        )
         sql = " ".join(measure.expression.split()) if measure.expression else ""
         if len(sql) > 240:
             sql = sql[:240] + "..."
@@ -381,10 +458,7 @@ def gate_semantic() -> dict[str, Any] | None:
     if catalog is None:
         return None
     columns = list(catalog.schema_columns) or ["_space_catalog"]
-    tables = {
-        bare: {"columns": list(columns), "row_key": []}
-        for bare in sorted(catalog.signed)
-    }
+    tables = {bare: {"columns": list(columns), "row_key": []} for bare in sorted(catalog.signed)}
     return {"tables": tables, "glossary": [], "sensitive_columns": []}
 
 
