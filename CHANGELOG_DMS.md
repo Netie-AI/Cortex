@@ -2,6 +2,10 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## SCALE-08 submit -- 2026-12-02
+
+Off unless `CORTEX_SCALE_SUBMIT` is `1`. On, submit streams the page, caches the semantic layer by mtime, and appends the SQLite ledger under WAL with the schema inited once.
+
 ## SPACE-CATALOG-UNBOUND-01 -- 2026-12-02
 
 A Space catalog that does not bind now says why. `space_catalog.unbound_reason(verified)` returns `space_catalog_unbound:<why>`:

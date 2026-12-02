@@ -1,8 +1,16 @@
 # STATUS.md
 
-**Last updated:** 2026-11-28 | **Main:** `f04995bb` (#376 merged, lock-only)
+**Last updated:** 2026-12-02 | **Main:** `f04995bb` (#376 merged, lock-only)
 Rules and merge flow: `AGENTS.md`. Live list: `TASK.md`. AI-first law: `CLAUDE.md` section 9.
 This file records pointers. It does not certify a gate.
+
+## SCALE-08 submit
+
+`CORTEX_SCALE_SUBMIT` is off unless the value is the digit `1`. On, submit
+streams a page instead of counting then fetching, `load_semantic_layer` is
+cached by file mtime, and the SQLite ledger inits its schema once, uses WAL,
+and holds the append lock only around the chain write.
+This line is a pointer, not a CI result.
 
 ## Space catalog
 

@@ -7,6 +7,7 @@ keeps loaders, previews, and semantic helpers without importing ``duckdb``.
 from __future__ import annotations
 
 import logging
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +60,11 @@ TABLE_FILES = {
 
 KNOWN_TABLES = tuple(TABLE_FILES.keys())
 
+_SEMANTIC_LOCK = threading.Lock()
+# Resolved path -> (mtime_ns, size, parsed document). Callers that write the
+# mapping copy it first; the cache hands out the same object.
+_SEMANTIC_CACHE: dict[str, tuple[int, int, dict[str, Any]]] = {}
+
 
 def serving_value_domains() -> tuple[value_domain.ValueDomain, ...]:
     """The value domains the serving warehouse is built to hold (#402).
@@ -73,7 +79,24 @@ def serving_value_domains() -> tuple[value_domain.ValueDomain, ...]:
 
 def load_semantic_layer(path: Path | str | None = None) -> dict[str, Any]:
     path = Path(path or DEFAULT_SEMANTIC)
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    from CortexOS.execution.scale_submit import enabled
+
+    if not enabled():
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+    key = str(path.resolve())
+    st = path.stat()
+    stamp = (st.st_mtime_ns, st.st_size)
+    with _SEMANTIC_LOCK:
+        hit = _SEMANTIC_CACHE.get(key)
+        if hit is not None and (hit[0], hit[1]) == stamp:
+            return hit[2]
+    loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if isinstance(loaded, dict):
+        with _SEMANTIC_LOCK:
+            current = path.stat()
+            if (current.st_mtime_ns, current.st_size) == stamp:
+                _SEMANTIC_CACHE[key] = (stamp[0], stamp[1], loaded)
+    return loaded
 
 
 def _load_table(con, table: str, csv_path: Path) -> None:
