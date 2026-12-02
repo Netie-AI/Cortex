@@ -156,6 +156,109 @@ jobs:
           echo "::error::Protected paths changed without INVARIANT-CHANGE: in the commit body"
           exit 1
 
+  # After the test jobs. Pull requests build and smoke. They do not publish.
+  image-smoke:
+    needs: [lint-type-test, base-install, protected-paths]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build ghcr.io/netie-ai/cortex
+        run: |
+          docker build -f Dockerfile.core \
+            -t "ghcr.io/netie-ai/cortex:${{ github.sha }}" \
+            -t ghcr.io/netie-ai/cortex:main \
+            .
+
+      - name: Smoke HEALTHCHECK and uid 1200
+        run: |
+          set -euo pipefail
+          image="ghcr.io/netie-ai/cortex:${{ github.sha }}"
+          uid="$(docker run --rm "$image" id -u | tr -d '[:space:]')"
+          gid="$(docker run --rm "$image" id -g | tr -d '[:space:]')"
+          echo "uid=${uid} gid=${gid}"
+          if [ "$uid" != "1200" ] || [ "$gid" != "1200" ]; then
+            echo "::error::expected uid/gid 1200, got ${uid}/${gid}"
+            exit 1
+          fi
+          docker run -d --name cortex-smoke -p 18010:8010 "$image"
+          status="none"
+          for _ in $(seq 1 40); do
+            status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' cortex-smoke)"
+            echo "health=${status}"
+            if [ "$status" = "healthy" ]; then
+              break
+            fi
+            if [ "$status" = "unhealthy" ]; then
+              docker logs cortex-smoke || true
+              echo "::error::HEALTHCHECK is unhealthy"
+              exit 1
+            fi
+            sleep 5
+          done
+          if [ "$status" != "healthy" ]; then
+            docker logs cortex-smoke || true
+            echo "::error::HEALTHCHECK did not become healthy (last: ${status})"
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:18010/health
+          echo
+
+      - name: Stop smoke container
+        if: always()
+        run: docker rm -f cortex-smoke || true
+
+      - name: Save smoked image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          sha="${{ github.sha }}"
+          docker save \
+            "ghcr.io/netie-ai/cortex:${sha}" \
+            ghcr.io/netie-ai/cortex:main \
+            | gzip -1 > /tmp/cortex-image.tar.gz
+
+      - name: Upload smoked image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cortex-image
+          path: /tmp/cortex-image.tar.gz
+          retention-days: 1
+
+  publish-image:
+    # This job does not run on pull requests, so a PR token never has
+    # packages: write. It pushes the image the smoke job already ran.
+    needs: [image-smoke]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Download smoked image
+        uses: actions/download-artifact@v4
+        with:
+          name: cortex-image
+          path: /tmp
+
+      - name: Push main and commit SHA
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gzip -dc /tmp/cortex-image.tar.gz | docker load
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          sha="${{ github.sha }}"
+          docker push "ghcr.io/netie-ai/cortex:${sha}"
+          docker push ghcr.io/netie-ai/cortex:main
+
   auto-merge:
     needs: [lint-type-test, base-install, protected-paths]
     if: github.event_name == 'pull_request' && github.event.pull_request.draft == false

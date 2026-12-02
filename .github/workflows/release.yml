@@ -26,6 +26,7 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
+          cache-dependency-path: uv.lock
 
       - name: Resolve version
         id: ver
@@ -33,17 +34,23 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
           OWNER_LC="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
-          REPO_LC="$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "repo_lc=${REPO_LC}" >> "$GITHUB_OUTPUT"
           echo "image_core=${REGISTRY}/${OWNER_LC}/cortex:${VERSION}-core" >> "$GITHUB_OUTPUT"
           echo "image_full=${REGISTRY}/${OWNER_LC}/cortex:${VERSION}-full" >> "$GITHUB_OUTPUT"
 
-      - name: Install build + full extras
+      - name: Install frozen full + dev
+        # v2.5.0 Release run 30599762146 died at 3m8s, before any docker
+        # step. base-install ([dev] only) passed; this job and lint-type-test
+        # both pip-installed unpinned [full] (dbos, sentence-transformers,
+        # qdrant-client, tantivy) and failed. Install the resolution CI
+        # already verified. The job log itself is gone (HTTP 410).
         run: |
-          python -m pip install --upgrade pip wheel build
-          pip install -e ".[full,dev]"
+          set -euo pipefail
+          python -m pip install --upgrade pip wheel build uv
+          uv sync --frozen --python 3.11 --extra full --extra dev
+          uv pip install --python .venv/bin/python build
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Verify versions + OpenAPI
         run: |
@@ -109,7 +116,12 @@ jobs:
           cp contract/openapi-*.json dist_release/
           (
             cd dist_release
-            sha256sum * > SHA256SUMS
+            # Write beside the inputs. `sha256sum * > SHA256SUMS` hashes the
+            # file the redirect just created and the step exits 1.
+            find . -maxdepth 1 -type f ! -name 'SHA256SUMS' -printf '%P\n' | sort > .files
+            test -s .files
+            xargs -r -a .files -d '\n' sha256sum > SHA256SUMS
+            rm -f .files
           )
           cat dist_release/SHA256SUMS
 
@@ -129,9 +141,7 @@ jobs:
           context: .
           file: Dockerfile.core
           push: true
-          tags: |
-            ${{ steps.ver.outputs.image_core }}
-            ghcr.io/${{ steps.ver.outputs.repo_lc }}:${{ steps.ver.outputs.version }}-core
+          tags: ${{ steps.ver.outputs.image_core }}
 
       - name: Build & push full image
         uses: docker/build-push-action@v6
@@ -139,9 +149,7 @@ jobs:
           context: .
           file: Dockerfile.full
           push: true
-          tags: |
-            ${{ steps.ver.outputs.image_full }}
-            ghcr.io/${{ steps.ver.outputs.repo_lc }}:${{ steps.ver.outputs.version }}-full
+          tags: ${{ steps.ver.outputs.image_full }}
 
       - name: Prove -core and -full report different extras
         run: |
@@ -152,17 +160,40 @@ jobs:
           docker run -d --name cortex-core-probe -p 18010:8010 "$CORE_IMG"
           docker run -d --name cortex-full-probe -p 18011:8010 "$FULL_IMG"
           cleanup() {
+            docker logs cortex-core-probe >/dev/null 2>&1 || true
+            docker logs cortex-full-probe >/dev/null 2>&1 || true
             docker rm -f cortex-core-probe cortex-full-probe >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
 
-          for i in $(seq 1 30); do
-            curl -fsS http://127.0.0.1:18010/health >/dev/null 2>&1 && break
-            sleep 2
-          done
-          for i in $(seq 1 30); do
-            curl -fsS http://127.0.0.1:18011/health >/dev/null 2>&1 && break
-            sleep 2
+          wait_healthy() {
+            local name="$1"
+            local status="none"
+            local i
+            for i in $(seq 1 40); do
+              status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$name")"
+              if [ "$status" = "healthy" ]; then
+                return 0
+              fi
+              if [ "$status" = "unhealthy" ]; then
+                docker logs "$name" || true
+                echo "::error::${name} HEALTHCHECK is unhealthy"
+                return 1
+              fi
+              sleep 5
+            done
+            docker logs "$name" || true
+            echo "::error::${name} HEALTHCHECK did not become healthy (last: ${status})"
+            return 1
+          }
+          wait_healthy cortex-core-probe
+          wait_healthy cortex-full-probe
+          for name in cortex-core-probe cortex-full-probe; do
+            uid="$(docker exec "$name" id -u)"
+            if [ "$uid" != "1200" ]; then
+              echo "::error::${name} uid is ${uid}, expected 1200"
+              exit 1
+            fi
           done
 
           CORE_FEAT="$(curl -fsS http://127.0.0.1:18010/health/features)"

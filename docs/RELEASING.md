@@ -25,6 +25,9 @@ Docker:
 
 - `Dockerfile.core` → `cortex:${VERSION}-core` (`CORTEX_PROFILE=core`)
 - `Dockerfile.full` → `cortex:${VERSION}-full` (`CORTEX_PROFILE=full`)
+- Main, after the CI test jobs pass, also pushes `ghcr.io/netie-ai/cortex` tagged `main` and the full commit SHA. The process uid is 1200. HEALTHCHECK is `GET /health`.
+
+Release installs `[full,dev]` from the frozen `uv.lock` (`uv sync --frozen`). A cold `pip install -e ".[full,dev]"` is what failed the `v2.5.0` tag run before any image build.
 
 Images do not set `DMS_AUTH_DISABLED`. If that variable is truthy (`1`, `true`, `yes`) and `CORTEX_DEV_MODE` is not, process startup raises `AUTH_DISABLED_WITHOUT_DEV_MODE` and logs that name. `PACK` and `CORTEX_PROFILE` are not dev mode. Local auth-off is `docker compose -f docker-compose.dev.yml` after `cp dev.env.example dev.env` (gitignored).
 

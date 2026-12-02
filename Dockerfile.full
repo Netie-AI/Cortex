@@ -1,21 +1,19 @@
 # syntax=docker/dockerfile:1
-# cortex:${VERSION}-full — base + [full] (agentic + rag)
+# cortex:${VERSION}-full — base + [full] (agentic + rag).
+# NAS runs this process as UID/GID 1200. Config is env-only.
 ARG PYTHON_VERSION=3.11
-FROM python:${PYTHON_VERSION}-slim AS base
+ARG BASE_IMAGE=python:3.11.14-slim-bookworm@sha256:65a93d69fa75478d554f4ad27c85c1e69fa184956261b4301ebaf6dbb0a3543d
+ARG APP_UID=1200
+ARG APP_GID=1200
+
+FROM ${BASE_IMAGE} AS build
+ARG PYTHON_VERSION
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    CORTEX_PROFILE=full \
-    CORTEX_REQUIRE_AGENTIC_MARKER=1 \
-    PACK=dms \
-    DMS_REFUSE_DEMO_KEYS=1
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 
 WORKDIR /app
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential \
-        curl \
-    && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml README.md ./
 COPY netie ./netie
@@ -33,8 +31,33 @@ RUN pip install --no-cache-dir --only-binary :all: --require-hashes \
         -r requirements/image-full.lock.txt \
     && pip install --no-cache-dir --no-deps --no-build-isolation ".[full]"
 
+FROM ${BASE_IMAGE} AS runtime
+ARG APP_UID=1200
+ARG APP_GID=1200
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app \
+    HOME=/home/cortex \
+    CORTEX_PROFILE=full \
+    CORTEX_REQUIRE_AGENTIC_MARKER=1 \
+    PACK=dms \
+    DMS_REFUSE_DEMO_KEYS=1
+
+WORKDIR /app
+
+COPY --from=build /usr/local /usr/local
+COPY --from=build /app /app
+
+RUN mkdir -p /app/data/engine \
+    && groupadd --gid ${APP_GID} cortex \
+    && useradd --uid ${APP_UID} --gid ${APP_GID} --create-home --shell /usr/sbin/nologin cortex \
+    && chown -R ${APP_UID}:${APP_GID} /app/data/engine /home/cortex
+
+USER ${APP_UID}:${APP_GID}
+
 EXPOSE 8010
-HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:8010/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/health', timeout=4)"
 
 CMD ["python", "-m", "uvicorn", "CortexOS.api.main:app", "--host", "0.0.0.0", "--port", "8010"]
