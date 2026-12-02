@@ -2,6 +2,15 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## CREW-UI-03 plain labels -- 2026-12-02
+
+Fold and send are icon buttons with aria-label Hide spaces / Hide work panel /
+Send. Activity is Agent messages. Belt is Work queue. Liberty nav is Goals.
+Scale is Assign idle teammates to ready tickets. App tiles are Open and Open
+in new tab. Empty send shows Type a message first. No key yet is the unarmed
+line. Goals plane shows only the plain hint; operator jargon is not on that
+page. Predict-goal still names plan language in the Control-plane template.
+
 ## CREW-UI-02 control scale -- 2026-12-02
 
 `tokens.css` (`--crew-*`) holds control heights 24/28/32/36/48 and touch 44.
