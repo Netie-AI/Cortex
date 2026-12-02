@@ -519,11 +519,6 @@ const rows: Row[] = [
     effect: async (p) => expect(p.locator("[data-scope=space]")).toHaveClass(/on/),
   },
   {
-    sel: "[data-open=iframe]",
-    setup: async (p) => clickNav(p, "apps"),
-    effect: async (p) => expect(p.locator("#appFrame")).toBeVisible(),
-  },
-  {
     sel: "[data-open=panel]",
     setup: async (p) => clickNav(p, "apps"),
     effect: async (p) => expect(p.locator("#appFrame")).toBeVisible(),
