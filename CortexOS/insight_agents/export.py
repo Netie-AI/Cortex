@@ -40,7 +40,7 @@ def scorer_report(
         (f"finding_{i}", item) for i, item in enumerate(report.get("findings", []))
     ]
     claims, cited_facts = [], []
-    for claim_id, item in items:
+    for item_id, item in items:
         cited = [claims_by_id[c] for c in item["claim_ids"] if c in claims_by_id]
         departments = list(dict.fromkeys(c["department"] for c in cited))
         kind = "problem" if any(c.get("kind", "problem") == "problem" for c in cited) else (
@@ -48,7 +48,7 @@ def scorer_report(
         )
         claims.append(
             {
-                "claim_id": claim_id,
+                "claim_id": item_id,
                 "department": ", ".join(departments),
                 "kind": kind,
                 "text": item["text"],

@@ -473,3 +473,29 @@ def test_forced_single_mode_survives_resume_and_exports_one_claim(tmp_path: Path
     report = scorer_report(record, company="kestrel", claim_id="kestrel-sales-q1")
     assert [c["claim_id"] for c in report["claims"]] == ["kestrel-sales-q1"]
     assert {f["fact_id"] for f in report["facts"]} == set(report["claims"][0]["fact_ids"])
+
+
+def test_a_fallback_hop_does_not_stand_in_for_the_pin(monkeypatch: pytest.MonkeyPatch) -> None:
+    from CortexOS.integrations import freeroute
+
+    monkeypatch.delenv("CORTEX_FREEROUTE_ROLE", raising=False)
+    served = {"model": "openai/gpt-oss-120b"}
+
+    def fake_complete(task: str, messages: Any, **kw: Any) -> Any:
+        stamp = freeroute.RouteStamp(call_id="c", task=task, requested=kw["pin"],
+                                     served_model=served["model"])
+        return freeroute.Completion(ok=True, text="{}", stamp=stamp, finish_reason="stop")
+
+    monkeypatch.setattr(freeroute, "complete", fake_complete)
+    models = FreeRouteModels(pins={"verifier": "google/gemini-3.1-flash-lite",
+                                   "writer": "groq/openai/gpt-oss-120b"})
+    assert models.call("writer", [], max_tokens=10).ok
+    reply = models.call("verifier", [], max_tokens=10)
+    assert not reply.ok and reply.reason.startswith("served openai/gpt-oss-120b, pinned")
+    served["model"] = "anthropic/claude-sonnet-5-5"
+    with pytest.raises(PaidModelRefused):
+        models.call("writer", [], max_tokens=10)
+
+    monkeypatch.setenv("CORTEX_FREEROUTE_ROLE", "1")
+    with pytest.raises(ValueError, match="CORTEX_FREEROUTE_ROLE"):
+        FreeRouteModels(pins={"writer": "groq/openai/gpt-oss-120b"})

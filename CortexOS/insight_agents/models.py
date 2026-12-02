@@ -43,6 +43,11 @@ def _blocked(model_id: str, provider: str = "") -> bool:
     return provider.strip().lower() == "anthropic" or mid.startswith(_BLOCKED_PREFIXES)
 
 
+def model_name(model_id: str) -> str:
+    """The last path segment, lowercased: ``groq/openai/gpt-oss-120b`` -> ``gpt-oss-120b``."""
+    return (model_id or "").strip().lower().rsplit("/", 1)[-1]
+
+
 def pins_from_env() -> dict[str, str]:
     return {
         role: os.environ.get(f"INSIGHT_PIN_{role.upper()}", "").strip() for role in ROLES
@@ -55,6 +60,10 @@ class FreeRouteModels:
     def __init__(self, pins: dict[str, str] | None = None, *, timeout: float = 120.0) -> None:
         self.pins = {**pins_from_env(), **(pins or {})}
         self.timeout = timeout
+        if os.environ.get("CORTEX_FREEROUTE_ROLE", "").strip() == "1":
+            # On OpenVault a role overrides the model, so a pin would not hold and
+            # the verifier could be served by the writer's model (A2 probe, 2026-12-02).
+            raise ValueError("unset CORTEX_FREEROUTE_ROLE: a role overrides the per-role pins")
         for role, pin in self.pins.items():
             if pin and _blocked(pin):
                 raise PaidModelRefused(
@@ -92,6 +101,12 @@ class FreeRouteModels:
             )
         if not out.ok:
             return Reply(ok=False, requested=pin, served=served, reason=out.reason or "call failed")
+        if model_name(served) != model_name(pin):
+            # A pin is a preference on OpenVault; a fallback hop must not stand in
+            # for the pinned model, or the verifier may be the writer's model.
+            return Reply(
+                ok=False, requested=pin, served=served, reason=f"served {served or '?'}, pinned {pin}"
+            )
         if (out.finish_reason or "").lower() == "length":
             # A reply cut at max_tokens is a failure, not an answer.
             return Reply(ok=False, requested=pin, served=served, reason="reply cut at max_tokens")
