@@ -73,8 +73,8 @@ def probe(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest):
 
     armed = bool(getattr(request, "param", False))
     counts = {"litellm": 0, "freeroute": 0}
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-sentinel-not-a-key")
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-sentinel-not-a-key")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sentinel-anthropic-not-a-key")
+    monkeypatch.setenv("OPENAI_API_KEY", "sentinel-openai-not-a-key")
 
     async def _acompletion(*_a: Any, **_k: Any) -> Any:
         counts["litellm"] += 1
