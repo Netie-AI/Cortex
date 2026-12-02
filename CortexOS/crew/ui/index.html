@@ -236,6 +236,7 @@
             <input id="memName" placeholder="name" />
             <input id="memDesc" placeholder="one-line description" />
           </div>
+          <p class="warn" data-field-error="memName" hidden></p>
           <textarea id="memBody" placeholder="body" rows="3"></textarea>
           <div class="chip-row">
             <button class="ghost" id="memSave" type="button">Save fact</button>
@@ -376,9 +377,30 @@
       plane: "crew", shell: null, appHealth: []
     };
     const $ = (id) => document.getElementById(id);
+    const REASON_SAY = {
+      409: "No tickets are ready to assign",
+      400: "Fill the required fields and try again."
+    };
+    let crewErrSeq = 0;
+    function sayHttpError(status, detail) {
+      const mapped = REASON_SAY[status];
+      if (mapped) return mapped;
+      crewErrSeq += 1;
+      const id = "crew-err-" + crewErrSeq;
+      return "Something went wrong. Copy this id and tell an operator: " + id;
+    }
+    function setFieldError(id, text) {
+      const node = document.querySelector('[data-field-error="' + id + '"]');
+      if (node) {
+        node.hidden = !text;
+        node.textContent = text || "";
+      }
+      const field = $(id);
+      if (text && field && field.focus) field.focus();
+    }
     const api = (path, opts) => fetch(path, Object.assign({ headers: { "Content-Type": "application/json" } }, opts)).then(async (r) => {
       const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data.detail || r.statusText);
+      if (!r.ok) throw new Error(sayHttpError(r.status, data.detail));
       return data;
     });
 
@@ -1258,7 +1280,7 @@
         });
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) {
-          toast((data.detail || ("scale " + resp.status)) + " - no silent retry.", "bad");
+          toast(sayHttpError(resp.status, data.detail), "bad");
           return;
         }
         const seated = (data.seated || []).length;
@@ -2037,7 +2059,11 @@
     $("spawnTeammate").onclick = async () => {
       if (!state.spaceId) return;
       const name = $("spawnName").value.trim();
-      if (!name) { toast("Name the teammate.", "bad"); return; }
+      if (!name) {
+        toast("Name the teammate.", "bad");
+        if ($("spawnName")) $("spawnName").focus();
+        return;
+      }
       try {
         await api("/crew/spaces/" + state.spaceId + "/agents", {
           method: "POST",
@@ -2061,7 +2087,11 @@
       const brief = (($("assignBrief") && $("assignBrief").value) || "").trim();
       const name = (($("assignName") && $("assignName").value) || "Assign").trim() || "Assign";
       const lane = (($("assignLane") && $("assignLane").value) || "").trim();
-      if (!brief) { toast("Assign needs a brief.", "bad"); return; }
+      if (!brief) {
+        toast("Assign needs a brief.", "bad");
+        if ($("assignBrief")) $("assignBrief").focus();
+        return;
+      }
       if (dest === "crew" && !state.spaceId) { toast("Pick a space first.", "bad"); return; }
       try {
         const out = await api("/crew/assign", {
@@ -2145,12 +2175,19 @@
     $("memSearch").oninput = () => { clearTimeout(state._memq); state._memq = setTimeout(renderMemory, 120); };
     $("memSave").onclick = async () => {
       if (!state.spaceId) return;
+      const name = $("memName").value.trim();
+      if (!name) {
+        setFieldError("memName", "Name this fact so it can be saved.");
+        return;
+      }
+      setFieldError("memName", "");
       try {
+        const description = $("memDesc").value.trim() || name;
         await api("/crew/spaces/" + state.spaceId + "/memory", {
           method: "POST",
           body: JSON.stringify({
-            name: $("memName").value.trim(),
-            description: $("memDesc").value.trim(),
+            name: name,
+            description: description,
             body: $("memBody").value,
             scope: state.memScope || "space"
           })
@@ -2159,7 +2196,7 @@
         $("memDesc").value = "";
         $("memBody").value = "";
         await renderMemory();
-        toast("Saved to " + (state.memScope || "space") + " collection.");
+        toast("Saved to space collection.");
       } catch (err) { toast(err.message, "bad"); }
     };
     $("memExport").onclick = async () => {

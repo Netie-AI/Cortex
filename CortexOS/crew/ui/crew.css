@@ -1110,6 +1110,11 @@ textarea:focus-visible {
 .field label {
   font-size: max(12px, var(--crew-type-label));
 }
+[data-field-error] {
+  color: var(--dead);
+  font-size: max(12px, var(--crew-type-label));
+  margin: 0.15rem 0 0.4rem;
+}
 .life-spawn input,
 .life-spawn select {
   min-height: var(--crew-control-h-default);
