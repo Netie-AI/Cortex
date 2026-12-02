@@ -197,6 +197,23 @@ def test_signature_that_is_not_base64url_is_rejected(
         verifier.verify(bad)
 
 
+def test_noncanonical_signature_spelling_is_rejected(
+    verifier: ManifestVerifier, issuer: Ed25519PrivateKey
+) -> None:
+    """Unused bits in the last character are a different string, not a pass."""
+    good = _manifest(issuer)
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    signature = good.signature
+    spelled = signature[:-1] + alphabet[alphabet.index(signature[-1]) ^ 1]
+    decoded = base64.urlsafe_b64decode(spelled + "=" * (-len(spelled) % 4))
+    original = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
+    assert spelled != signature
+    assert decoded == original
+    bad = good.model_copy(update={"signature": spelled})
+    with pytest.raises(ManifestMalformed):
+        verifier.verify(bad)
+
+
 def test_key_outside_its_own_validity_window_is_rejected(
     tmp_path: Path, issuer: Ed25519PrivateKey
 ) -> None:

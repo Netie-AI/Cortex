@@ -2,6 +2,10 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## Catalog signature spelling -- 2026-12-02
+
+A base64url signature is accepted only in the canonical spelling. Changing the last character of `space_catalog_sig` can leave the decoded bytes the same, because that character has unused bits. That string is refused, so `catalog_trusted` does not stay true.
+
 ## SCALE-08 submit -- 2026-12-02
 
 Off unless `CORTEX_SCALE_SUBMIT` is `1`. On, submit streams the page, caches the semantic layer by sha256 of the file bytes (each load returns a copy), and appends the SQLite ledger under WAL with the schema inited once.

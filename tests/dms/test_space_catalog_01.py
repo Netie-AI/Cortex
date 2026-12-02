@@ -1029,6 +1029,52 @@ def test_unsigned_name_on_kept_rows_stays_out_of_the_answer(
         assert gate_semantic() is None
 
 
+_B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+
+def _same_bytes_different_spelling(signature: str) -> str:
+    """Flip an unused bit in the last character. The decoded bytes stay put."""
+    index = _B64_ALPHABET.index(signature[-1])
+    return signature[:-1] + _B64_ALPHABET[index ^ 1]
+
+
+def test_catalog_signature_noncanonical_spelling_rejected(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A spelling that decodes to the same signature bytes is still a refusal.
+
+    The last character of an Ed25519 signature has unused bits. Python's
+    decoder ignores them, so changing that character can leave the bytes
+    identical. Trust must not follow the bytes across a different string.
+    """
+    import logging
+
+    caplog.set_level(logging.WARNING)
+    catalog = _kept_row_catalog("payroll_secret")
+    good = _sign(
+        _manifest(
+            {"clinic_visit": "TRUE"},
+            space_id="space-b",
+            catalog=catalog,
+            session_id="sess-good",
+        )
+    )
+    assert _verify(good).catalog_trusted is True
+    raw = good.space_catalog_sig or ""
+    spelled = _same_bytes_different_spelling(raw)
+
+    def _decode(text: str) -> bytes:
+        return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+    assert spelled != raw
+    assert _decode(spelled) == _decode(raw)
+    one_byte = good.model_copy(update={"space_catalog_sig": spelled})
+    refused = _verify(_resign_manifest(one_byte))
+    assert refused.catalog_trusted is False
+    assert refused.catalog_refusal == CATALOG_SIG_INVALID
+    assert CATALOG_SIG_INVALID in caplog.text
+
+
 def test_catalog_signature_tamper_rejected(caplog: pytest.LogCaptureFixture) -> None:
     """One changed byte, or a catalog signed for another space or session, is refused."""
     import logging
