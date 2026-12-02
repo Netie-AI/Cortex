@@ -47,7 +47,7 @@ answer: it is served only when a second, independent SQL returns the same rows
 (``plan_sql_vote``). A split serves nothing and goes straight to step 7. Vote
 calls count under the rung that ran them, the stronger route's under
 ``stronger-model``. With the plan folded (step 4) neither reading carries a
-plan, so the second reading has its own framing
+plan, so the second reading has its own stage prompt over the same catalog block
 (``payload.SECOND_READING``): a different prompt from the same granted
 catalog and question. It runs only because its prompt differs: a second
 reading whose prompt would hash (``payload.prompt_sha256``) to one the first
@@ -857,7 +857,7 @@ def _sample_values(
             taken += 1
             sql = (
                 f'SELECT DISTINCT "{column.name}" AS v FROM "{table.name}" '
-                f'WHERE "{column.name}" IS NOT NULL LIMIT {_SAMPLE_ROWS}'
+                f'WHERE "{column.name}" IS NOT NULL ORDER BY 1 LIMIT {_SAMPLE_ROWS}'
             )
             try:
                 rows, _, _ = execute_sql(grant, sql)

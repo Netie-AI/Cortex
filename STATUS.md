@@ -19,6 +19,14 @@ SQLite ledger inits its schema once, uses WAL, and holds the append lock
 only around the chain write.
 This line is a pointer, not a CI result.
 
+## SQL-path prompt cache layout
+
+Plan, first reading, second reading and reconfirm share one catalog system
+block marked `cache_control`. Stage instructions and the user turn sit after
+that breakpoint. Sampling SQL is `ORDER BY 1`. Flag-off OpenVault still strips
+the marker until OV_PROMPT_CACHE lands. This line is a pointer, not a CI
+result. PLAN-SQL-CACHE-LAYOUT-NL67.
+
 ## Space catalog
 
 `CORTEX_SPACE_CATALOG` is off by default (`DMS_SPACE_CATALOG` is the same switch).
