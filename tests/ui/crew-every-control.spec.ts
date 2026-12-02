@@ -75,7 +75,7 @@ const rows: Row[] = [
   },
   {
     sel: "#openSearch",
-    effect: async (p) => expect(p.locator("#palette")).toHaveClass(/open/),
+    effect: async (p) => expect(p.locator("#findTray")).toBeVisible(),
   },
   {
     sel: "#openHost",
@@ -183,11 +183,11 @@ const rows: Row[] = [
     selfClick: true,
     effect: async (p) => {
       const before = await p.evaluate(
-        () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1,
+        () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--crew-zoom")) || 1,
       );
       await p.locator("#uiBigger").click();
       const after = await p.evaluate(
-        () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1,
+        () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--crew-zoom")) || 1,
       );
       expect(after).toBeGreaterThan(before);
     },
@@ -198,11 +198,11 @@ const rows: Row[] = [
     effect: async (p) => {
       await p.locator("#uiBigger").click();
       const before = await p.evaluate(
-        () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1,
+        () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--crew-zoom")) || 1,
       );
       await p.locator("#uiSmaller").click();
       const after = await p.evaluate(
-        () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1,
+        () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--crew-zoom")) || 1,
       );
       expect(after).toBeLessThan(before);
     },
