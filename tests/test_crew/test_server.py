@@ -88,7 +88,7 @@ def test_ui_index_is_served(client) -> None:
     assert "/crew.css" in page.text
     assert 'href="/stolen.css"' not in page.text
     assert "Hide spaces" in page.text
-    assert "Hide belt" in page.text
+    assert "Hide work panel" in page.text
     assert "Plugins" in page.text
     assert "Drop chats" in page.text
     assert "drop-veil" in page.text

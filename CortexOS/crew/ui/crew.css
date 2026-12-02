@@ -88,6 +88,7 @@ button { cursor: pointer; }
 }
 .spaces--shut { width: 2.4rem; }
 .spaces--shut .spaces__hide { display: none; }
+.spaces[hidden] { display: none; }
 .spaces__brand {
   display: flex;
   align-items: center;
@@ -1237,6 +1238,7 @@ textarea:focus-visible {
   .belt[data-drawer-open="true"] { transform: none; }
   .drawer-mask:not([hidden]) { display: block; }
   .route-pick { display: none; }
+  #toggleRail { display: none; }
   button, select, input, textarea,
   .ghost, .tool, .new-space, .scope-chip,
   .appshell__link, .appshell__brand, .appshell__menu,

@@ -28,7 +28,7 @@
       <button class="appshell__link" type="button" data-nav="audit">Audit</button>
       <button class="appshell__link" type="button" data-nav="assign">Assign</button>
       <button class="appshell__link" type="button" data-nav="insights">Insights</button>
-      <button class="appshell__link" type="button" data-nav="liberty">Liberty</button>
+      <button class="appshell__link" type="button" data-nav="liberty">Goals</button>
       <button class="appshell__link" type="button" data-nav="memory">Memory</button>
       <button class="appshell__link" type="button" data-nav="settings">Settings</button>
     </nav>
@@ -40,7 +40,7 @@
       </section>
       <section class="shell-plane" id="plane-apps">
         <h1>Apps</h1>
-        <p class="hint">Tiles open via deep-link, iframe, or panel. Control is display only F-0030. Not Crew spawn.</p>
+        <p class="hint">Open an app here, or open it in a new tab. Control is display only. Not Crew spawn.</p>
         <div class="app-tiles" id="appTiles"></div>
         <iframe class="shell-frame" id="appFrame" hidden title="App panel" sandbox="allow-scripts allow-same-origin"></iframe>
       </section>
@@ -83,7 +83,8 @@
         <div id="insightsEnvelope" class="empty">no ask yet</div>
       </section>
       <section class="shell-plane" id="plane-liberty">
-        <h1>Liberty seek</h1>
+        <h1>Goals</h1>
+        <p class="hint">Ask for a goal and see the next predicted step. Display only: this page does not spawn work.</p>
         <p class="hint">G2.1 governed proactive seek. Crew starts seek or predict-goal. Control GET-displays. Propose-only. Fail-closed. Candidates collapse with G1 collapse_score (proxy JEPA, not a trained world model). Predict-goal is plan language + proxy V(s,a,g), not a trained forecast. CoT climb leftover cited, not replaced. Not COMPLETE.</p>
         <div class="life-spawn">
           <input id="libertyStatement" placeholder="goal statement (or blank to use the bound goal)" />
@@ -101,7 +102,6 @@
   <div class="desk">
     <aside class="spaces" id="rail">
       <div class="spaces__brand">
-        <button class="spaces__fold" id="toggleRail" title="Hide spaces" type="button">[</button>
         <div class="spaces__mark spaces__hide">Netie Crew<small>operator desk</small></div>
       </div>
       <div class="spaces__tools spaces__hide">
@@ -122,14 +122,17 @@
     </aside>
     <main class="converse">
       <div class="converse__head">
+        <button class="spaces__fold" id="toggleRail" type="button" aria-label="Hide spaces" title="Hide spaces">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="2" y="3" width="4" height="10" fill="currentColor"/></svg>
+        </button>
         <h1 id="spaceTitle">Select a space</h1>
         <div class="head-actions">
-          <span class="heartbeat" id="conn" title="Live event stream">heartbeat</span>
+          <span class="heartbeat" id="conn" title="Live event stream">stream</span>
           <div class="status" id="runStatus"></div>
-          <span class="vocab" title="Status vocab once">live / stall / HITL / claim</span>
-          <button class="ghost" id="uiSmaller" type="button" title="Smaller text">A-</button>
-          <button class="ghost" id="uiBigger" type="button" title="Bigger text">A+</button>
-          <button class="ghost" id="toggleActivity" title="Show only agent-to-agent traffic">Activity</button>
+          <span class="vocab" title="Run states">live, stall, needs you, claim</span>
+          <button class="ghost" id="uiSmaller" type="button" aria-label="Smaller text" title="Smaller text">A-</button>
+          <button class="ghost" id="uiBigger" type="button" aria-label="Larger text" title="Larger text">A+</button>
+          <button class="ghost" id="toggleActivity" type="button" title="Show only agent-to-agent traffic">Agent messages</button>
           <button class="ghost danger" id="cancelRun" hidden title="Stops this run. Does not kill Manager.">Cancel</button>
           <button class="ghost" id="clearChat" type="button" title="Clears chat. facts.md stays.">Clear chat</button>
         </div>
@@ -153,14 +156,19 @@
         <div class="composer__row">
           <select class="route-pick" id="routePick" title="Provider for this turn"></select>
           <textarea class="composer__input" id="input" rows="1" placeholder="Ask the Manager. Type / for commands, @ for a teammate."></textarea>
-          <button class="composer__send" id="send" title="Send">^</button>
+          <button class="composer__send" id="send" type="button" aria-label="Send" title="Send">
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 2 3 8h3v6h4V8h3z"/></svg>
+          </button>
         </div>
       </div>
+      <p class="hint" id="sendHint" hidden></p>
     </main>
     <aside class="belt" id="insp">
       <div class="belt__head">
-        <h2 class="belt__title">Belt</h2>
-        <button class="belt__fold" id="toggleInsp" title="Hide belt" type="button">]</button>
+        <h2 class="belt__title">Work queue</h2>
+        <button class="belt__fold" id="toggleInsp" type="button" aria-label="Hide work panel" title="Hide work panel">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="10" y="3" width="4" height="10" fill="currentColor"/></svg>
+        </button>
       </div>
       <div class="belt__body">
         <div class="belt__tabs">
@@ -188,7 +196,7 @@
               <select id="assignDest"></select>
               <input id="assignName" placeholder="teammate name" />
               <input id="assignBrief" placeholder="brief" />
-              <input id="assignLane" placeholder="lane (Claude Code)" />
+              <input id="assignLane" placeholder="lane (editor)" />
               <button class="ghost" id="assignGo" type="button">Assign</button>
             </div>
             <div id="assignMap" class="empty">loading destinations...</div>
@@ -196,7 +204,7 @@
           <div class="block">
             <h2>Work - Tickets</h2>
             <p class="hint">Claim is Crew /assign (local). Build = skill build + named verify command. Scale seats idle teammates first, spawns only to cap, never one agent per issue. Ticket Runner seats CLAIMS. Control does not assign.</p>
-            <div class="row-actions"><button class="ghost" id="ticketsScale" type="button" title="/scale 3: seat existing idle teammates across ready tickets">Scale</button></div>
+            <div class="row-actions"><button class="ghost" id="ticketsScale" type="button" title="Seat idle teammates on ready tickets">Assign idle teammates to ready tickets</button></div>
             <div id="tickets" class="empty">unread</div>
           </div>
         </div>
@@ -232,14 +240,14 @@
           <textarea id="memBody" placeholder="body" rows="3"></textarea>
           <div class="chip-row">
             <button class="ghost" id="memSave" type="button">Save fact</button>
-            <button class="ghost" id="memExport" type="button">Export facts.md</button>
+            <button class="ghost" id="memExport" type="button">Download facts.md</button>
           </div>
           <div id="memory" class="empty empty--orb">No facts in this collection.</div>
           <h2>Collections <span class="scope">crew</span></h2>
           <div id="skills" class="empty">loading...</div>
         </div>
         <div class="block">
-          <h2>Activity <span class="scope" id="a2aPending">switchboard</span></h2>
+          <h2>Agent messages <span class="scope" id="a2aPending">switchboard</span></h2>
           <!-- thread--waiting thread--dead thread--timeout ask-card ask-card--waiting -->
           <div id="graph" class="graph"></div>
           <div class="chip-row" id="activityChips"></div>
@@ -812,7 +820,7 @@
     function setProvider(active, chain, chosen) {
       const shown = chosen || active;
       if (!shown) {
-        $("providerChip").textContent = "no provider configured (unarmed)";
+        $("providerChip").textContent = "No key yet. Add one in Providers / API keys";
       } else {
         const via = shown.connector ? (" via " + shown.connector) : "";
         $("providerChip").textContent = shown.label + " / " + shown.model + via;
@@ -822,16 +830,17 @@
       if (pick) {
         const current = state.routeProvider || (active && active.label) || "";
         pick.innerHTML = `<option value="">default</option>` + rows.map((p) =>
-          `<option value="${esc(p.label)}" ${p.label === current ? "selected" : ""} ${p.configured ? "" : "disabled"}>${esc(p.label)}${p.configured ? "" : " (unarmed)"}</option>`
+          `<option value="${esc(p.label)}" ${p.label === current ? "selected" : ""} ${p.configured ? "" : "disabled"}>${esc(p.label)}${p.configured ? "" : " (no key yet)"}</option>`
         ).join("");
         if (current) pick.value = current;
         pick.onchange = () => { state.routeProvider = pick.value || ""; };
       }
       if (chain) {
         $("providerChain").innerHTML = chain.map((p) => {
-          const via = p.armed_via === "openvault" || p.armed_via === "both" ? "vault-armed" : (p.configured ? "ready" : "unarmed");
+          const via = p.armed_via === "openvault" || p.armed_via === "both" ? "vault-armed" : (p.configured ? "ready" : "no key");
+          const why = p.configured ? "" : `<span class="hint">No key yet. Add one in Providers / API keys</span>`;
           return `<button type="button" class="chain-pick${p.active ? " on" : ""}" data-label="${esc(p.label)}" ${p.configured ? "" : "disabled"}>`
-            + `${esc(p.label)} ${via} - ${esc(p.model)}</button>`;
+            + `${esc(p.label)} ${via} - ${esc(p.model)}</button>${why}`;
         }).join("");
         $("providerChain").querySelectorAll(".chain-pick").forEach((el) => {
           el.onclick = () => pinProvider(el.dataset.label);
@@ -1410,9 +1419,8 @@
           <span class="health ${esc(cls)}">${esc(h.detail || cls)}</span>
           <small>${esc(app.note || "")}</small>
           <div class="opens">
-            <button class="ghost" type="button" data-open="deep-link" data-slug="${esc(app.slug)}">deep-link</button>
-            <button class="ghost" type="button" data-open="iframe" data-slug="${esc(app.slug)}">iframe</button>
-            <button class="ghost" type="button" data-open="panel" data-slug="${esc(app.slug)}">panel</button>
+            <button class="ghost" type="button" data-open="panel" data-slug="${esc(app.slug)}">Open</button>
+            <button class="ghost" type="button" data-open="deep-link" data-slug="${esc(app.slug)}">Open in new tab</button>
           </div>
         </div>`;
       }).join("");
@@ -1900,7 +1908,16 @@
     async function send() {
       hideSuggest();
       const text = $("input").value.trim();
-      if (!text || !state.spaceId) return;
+      const hint = $("sendHint");
+      if (!text || !state.spaceId) {
+        if (hint) {
+          hint.hidden = false;
+          hint.textContent = "Type a message first";
+        }
+        if ($("input")) $("input").focus();
+        return;
+      }
+      if (hint) { hint.hidden = true; hint.textContent = ""; }
       $("input").value = ""; growInput();
       state.stick = true;
       try {
@@ -2088,12 +2105,12 @@
     };
     $("toggleRail").onclick = () => {
       const rail = $("rail");
-      const autoHidden = window.matchMedia("(max-width: 900px)").matches
-        && !rail.classList.contains("spaces--pinned")
-        && !rail.classList.contains("spaces--shut");
-      if (autoHidden) { rail.classList.add("spaces--pinned"); return; }
-      rail.classList.toggle("spaces--shut");
+      const hide = !rail.hidden;
+      rail.hidden = hide;
+      rail.classList.toggle("spaces--shut", hide);
       rail.classList.add("spaces--pinned");
+      $("toggleRail").setAttribute("aria-label", hide ? "Show spaces" : "Hide spaces");
+      $("toggleRail").setAttribute("title", hide ? "Show spaces" : "Hide spaces");
     };
     $("toggleInsp").onclick = () => {
       const insp = $("insp");
