@@ -375,22 +375,29 @@ def test_dms_asker_speaks_the_dms_routes() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else None
         seen.append((request.method, request.url.path, body))
-        if request.url.path == "/v1/library/warehouse/tables":
-            return httpx.Response(200, json=[{"table": "orders", "row_count": 3}])
-        if request.url.path == "/v1/library/warehouse/orders/preview":
+        if request.url.path == "/v1/library/data-map":
+            # The Space's uploads, beside the shared demo lake it must not plan on.
+            return httpx.Response(200, json={
+                "bronze_tables": [{"table": "bronze.orders", "row_count": 3}],
+                "warehouse_tables": [{"table": "inventory", "row_count": 7}],
+            })
+        if request.url.path == "/v1/library/bronze/bronze.orders/preview":
             return httpx.Response(200, json={"columns": ["region", "revenue"], "rows": []})
-        return httpx.Response(200, json={"rows": [{"region": "N", "revenue": 1}],
-                                         "audit_id": "a1", "abstained": False})
+        if request.url.path == "/v1/chat/ask":
+            return httpx.Response(200, json={"rows": [{"region": "N", "revenue": 1}],
+                                             "audit_id": "a1", "abstained": False})
+        return httpx.Response(404, json={"detail": "not a route this adapter should call"})
 
     asker = DmsAsker("http://dms.test", api_key="k", transport=httpx.MockTransport(handler))
     assert asker.tables("s1") == [
-        {"name": "orders", "row_count": 3, "columns": ["region", "revenue"]}
+        {"name": "bronze.orders", "row_count": 3, "columns": ["region", "revenue"]}
     ]
-    env = asker.ask("revenue by region", "s1", ["orders"])
+    assert all("warehouse" not in path for _, path, _ in seen)
+    env = asker.ask("revenue by region", "s1", ["bronze.orders"])
     assert env["audit_id"] == "a1"
     assert seen[-1] == (
         "POST", "/v1/chat/ask",
-        {"question": "revenue by region", "space_id": "s1", "grounded_tables": ["orders"]},
+        {"question": "revenue by region", "space_id": "s1", "grounded_tables": ["bronze.orders"]},
     )
 
 

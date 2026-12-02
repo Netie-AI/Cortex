@@ -63,18 +63,25 @@ class DmsAsker:
         )
 
     def tables(self, space_id: str) -> list[dict[str, Any]]:
+        """The Space's own uploaded (bronze) tables, from ``/v1/library/data-map``.
+
+        Not ``/v1/library/warehouse/tables``: for a Space that lists only the shared
+        demo lake (``locations``, ``inventory``), so a run would plan its review on
+        seven demo rows instead of the company's data (F-TBD-106 class).
+        """
         params = {"space_id": space_id}
         with self._client() as client:
-            resp = client.get(f"{self.base_url}/v1/library/warehouse/tables", params=params)
+            resp = client.get(f"{self.base_url}/v1/library/data-map", params=params)
             resp.raise_for_status()
-            listed = resp.json()
+            body = resp.json()
+            listed = body.get("bronze_tables") if isinstance(body, dict) else None
             out: list[dict[str, Any]] = []
             for item in listed if isinstance(listed, list) else []:
                 name = str(item.get("table") or item.get("name") or "").strip()
                 if not name:
                     continue
                 prev = client.get(
-                    f"{self.base_url}/v1/library/warehouse/{quote(name, safe='')}/preview",
+                    f"{self.base_url}/v1/library/bronze/{quote(name, safe='')}/preview",
                     params={"space_id": space_id, "limit": 1},
                 )
                 cols: list[str] = []
