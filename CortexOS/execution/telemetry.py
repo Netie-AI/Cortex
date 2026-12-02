@@ -1,14 +1,19 @@
-"""Submit / ask run telemetry — in-process ring (C4-min) + durable query_run (C8).
+"""Submit / ask run telemetry -- in-process ring (C4-min) + durable query_run (C8).
 
-Every ``record_run`` lands in the ring for fast recent inspection and in
-``data/engine/query_run.db`` (SQLite WAL, same pattern as the scoreboard) so
-plausibility and L0 promotion (C10) have history that survives a restart.
-Fields are never-secret. Telemetry must never break the run it describes.
+Every ``record_run`` lands in the ring for fast recent inspection. When
+``CORTEX_QUERY_RUN_PERSIST`` is 1, true, or yes, the same row is also written
+to ``data/engine/query_run.db`` (SQLite WAL, same pattern as the scoreboard)
+so plausibility and L0 promotion (C10) have history that survives a restart.
+The flag is off by default: no database file is created and nothing is
+persisted. An ask is recorded only while the flag is on, so a flag-off ask
+does not enter the ring (main's behaviour). Fields are never-secret.
+Telemetry must never break the run it describes.
 """
 
 from __future__ import annotations
 
 import logging
+import os
 import sqlite3
 import threading
 import uuid
@@ -23,6 +28,14 @@ from CortexOS.paths import data_path
 _LOG = logging.getLogger("cortex.execution.submit")
 _LOCK = threading.Lock()
 _RECENT: deque[dict[str, Any]] = deque(maxlen=500)
+
+#: Default off. Same truthy set as the other engine switches (1 / true / yes).
+PERSIST_ENV = "CORTEX_QUERY_RUN_PERSIST"
+
+
+def persist_enabled() -> bool:
+    """True only when ``CORTEX_QUERY_RUN_PERSIST`` is 1, true, or yes. Default off."""
+    return (os.environ.get(PERSIST_ENV) or "").strip().lower() in {"1", "true", "yes"}
 
 DB_PATH = data_path("engine", "query_run.db")
 # The path the schema was created at. Tracking the path, not a bool, means a
@@ -55,6 +68,8 @@ def _conn() -> sqlite3.Connection:
 
 def init() -> None:
     global _initialized_path
+    if not persist_enabled():
+        return
     with _LOCK, _conn() as conn:
         conn.executescript(
             """
@@ -86,7 +101,10 @@ def _ensure_init() -> None:
 
 
 def _persist(payload: dict[str, Any]) -> None:
-    # Init sits inside the try: an unwritable data dir must not fail the query.
+    # Flag off: do not create the database. Init sits inside the try: an
+    # unwritable data dir must not fail the query.
+    if not persist_enabled():
+        return
     try:
         _ensure_init()
         with _LOCK, _conn() as conn:
@@ -111,7 +129,7 @@ def _persist(payload: dict[str, Any]) -> None:
                     payload["recorded_at"],
                 ),
             )
-    except Exception as exc:  # noqa: BLE001 — telemetry must never break the run
+    except Exception as exc:  # noqa: BLE001 - telemetry must never break the run
         _LOG.warning("query_run persist failed run_id=%s: %s", payload.get("run_id"), exc)
 
 
@@ -148,7 +166,8 @@ def record_run(
     payload = asdict(rec)
     with _LOCK:
         _RECENT.appendleft(payload)
-    _persist(payload)
+    if persist_enabled():
+        _persist(payload)
     _LOG.info(
         "submit_run run_id=%s kind=%s status=%s session_id=%s pool_id=%s "
         "queue_ms=%s exec_ms=%s row_count=%s issuer_kid=%s error=%s",
@@ -167,7 +186,12 @@ def record_run(
 
 
 def get_run(run_id: str) -> dict[str, Any] | None:
-    """Fetch one durable row by id (survives process restart)."""
+    """Fetch one durable row by id (survives process restart).
+
+    ``None`` when the flag is off, and the database file is not created.
+    """
+    if not persist_enabled():
+        return None
     _ensure_init()
     with _LOCK, _conn() as conn:
         row = conn.execute(
@@ -190,6 +214,8 @@ def clear_runs_for_tests() -> None:
     """
     with _LOCK:
         _RECENT.clear()
+    if not persist_enabled():
+        return
     _ensure_init()
     with _LOCK, _conn() as conn:
         conn.execute("DELETE FROM query_run")
@@ -197,11 +223,13 @@ def clear_runs_for_tests() -> None:
 
 __all__ = [
     "DB_PATH",
+    "PERSIST_ENV",
     "RunRecord",
     "clear_runs_for_tests",
     "get_run",
     "init",
     "new_run_id",
+    "persist_enabled",
     "recent_runs",
     "record_run",
 ]

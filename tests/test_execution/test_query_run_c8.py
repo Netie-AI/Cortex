@@ -1,5 +1,9 @@
 """C8: durable query_run persistence for submit and ask telemetry.
 
+``CORTEX_QUERY_RUN_PERSIST`` is off by default. These tests turn it on, except
+the flag-off cases, which must match main: the same ask bytes, no database
+file, and no ask row on the in-process ring.
+
 Ask assertions are on the envelope DMS receives from ``POST /v1/contract/ask``
 (rendered answer text, rows, badge, audit_id), then on the durable row that
 answer left in ``query_run`` (CLAUDE.md section 8). The suite plugin
@@ -41,6 +45,32 @@ from tests.dms.test_query_skill_gate_340 import (  # noqa: F401
 
 SPACE = "alpha"
 GRANT = {"transactions": "TRUE"}
+
+
+@pytest.fixture(autouse=True)
+def _query_run_persist_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The durable store is opt-in. This module's must-fails run with it on."""
+    monkeypatch.setenv(telemetry.PERSIST_ENV, "1")
+
+
+def _store_files() -> list[Path]:
+    path = Path(telemetry.DB_PATH)
+    return [path, Path(str(path) + "-wal"), Path(str(path) + "-shm")]
+
+
+def _remove_store() -> None:
+    for path in _store_files():
+        if path.is_file():
+            path.unlink()
+    telemetry._initialized_path = None
+
+
+def _flag_off(monkeypatch: pytest.MonkeyPatch, value: str | None) -> None:
+    if value is None:
+        monkeypatch.delenv(telemetry.PERSIST_ENV, raising=False)
+    else:
+        monkeypatch.setenv(telemetry.PERSIST_ENV, value)
+    assert telemetry.persist_enabled() is False
 
 
 def _b64u(raw: bytes) -> str:
@@ -281,3 +311,109 @@ def test_unwritable_store_never_breaks_an_ask(
 
     _assert_served_revenue(body)
     assert telemetry.recent_runs(1)[0]["run_id"] == body["audit_id"]
+
+
+# -- flag off: main's bytes and side effects ----------------------------------
+
+
+def _ask_bytes(client, monkeypatch: pytest.MonkeyPatch) -> bytes:
+    import itertools
+    import uuid
+    from types import SimpleNamespace
+
+    from CortexOS.dms.answer_engine import clear_session
+
+    clear_session(SESSION, space_id=SPACE)
+    counter = itertools.count()
+    monkeypatch.setattr(uuid, "uuid4", lambda: uuid.UUID(int=next(counter)))
+    monkeypatch.setattr(
+        "CortexOS.execution.drillthrough.time",
+        SimpleNamespace(time=lambda: 1_900_000_000.0),
+    )
+    resp = client.post(
+        "/v1/contract/ask",
+        json={"question": "total revenue", "session_id": SESSION, "space_id": SPACE},
+    )
+    assert resp.status_code == 200, resp.text
+    return resp.content
+
+
+@pytest.mark.parametrize("value", [None, "0", ""])
+def test_flag_off_ask_is_byte_identical_to_main(
+    ask_http, monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    """Flag off matches an ask whose query_run hook is absent, which is main.
+
+    Same response bytes. No database file. The ask does not enter the ring.
+    """
+    import json
+
+    _flag_off(monkeypatch, value)
+    _remove_store()
+
+    def tripwire(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("query_run store opened with the flag off")
+
+    monkeypatch.setattr(telemetry, "_persist", tripwire)
+    monkeypatch.setattr(telemetry, "init", tripwire)
+    ask_http.bind_session(SPACE, GRANT)
+    before = telemetry.recent_runs(500)
+
+    with_flag_off = _ask_bytes(ask_http, monkeypatch)
+    body = json.loads(with_flag_off)
+    _assert_served_revenue(body)
+    assert telemetry.recent_runs(500) == before
+    assert not any(path.exists() for path in _store_files())
+    assert get_run(body["audit_id"]) is None
+    assert not any(path.exists() for path in _store_files())
+
+    # Main's contract_ask does not record. A no-op hook must not change bytes.
+    monkeypatch.setattr(
+        "CortexOS.api.contract_routes._record_ask_run",
+        lambda *_args, **_kwargs: None,
+    )
+    assert _ask_bytes(ask_http, monkeypatch) == with_flag_off
+    assert telemetry.recent_runs(500) == before
+    assert not any(path.exists() for path in _store_files())
+
+
+def test_flag_off_submit_stays_on_the_ring_and_writes_no_db(
+    verifier: ManifestVerifier, issuer: Ed25519PrivateKey, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Main records a submit on the ring and has no query_run database."""
+    _flag_off(monkeypatch, None)
+    _remove_store()
+    clear_runs_for_tests()
+
+    result = submit_request(_bind_request(issuer))
+
+    assert result.ok and result.status == "bound" and result.run_id
+    assert result.output == {"session_id": "sess-1"}
+    runs = telemetry.recent_runs(5)
+    assert [row["run_id"] for row in runs] == [result.run_id]
+    assert runs[0]["kind"] == "session_bind" and runs[0]["status"] == "bound"
+    assert get_run(result.run_id) is None
+    assert not any(path.exists() for path in _store_files())
+
+
+def test_record_failure_never_breaks_an_ask(
+    ask_http, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The ask call site swallows a record error. The answer is still served."""
+    real = telemetry.record_run
+
+    def boom(**kwargs: Any) -> Any:
+        if kwargs.get("kind") == "ask":
+            raise RuntimeError("query_run record failed")
+        return real(**kwargs)
+
+    monkeypatch.setattr(telemetry, "record_run", boom)
+    ask_http.bind_session(SPACE, GRANT)
+    import logging
+
+    with caplog.at_level(logging.WARNING, logger="cortex.api.contract"):
+        body = _ask(ask_http, "total revenue")
+
+    _assert_served_revenue(body)
+    assert any("ask query_run record failed" in rec.message for rec in caplog.records)
+    assert "RuntimeError" in caplog.text
