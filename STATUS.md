@@ -57,6 +57,15 @@ timeouts on `/v1/insights` and crew FreeRoute calls, a client disconnect closes
 the upstream httpx call, and `/health/features` reports per-task counts. The
 OpenVault pick task is unchanged.
 
+## Query run persist
+
+`CORTEX_QUERY_RUN_PERSIST` is off by default. On, submit runs and ask answers
+are also written to `data/engine/query_run.db` (SQLite WAL). An ask row is
+keyed by `audit_id` and taken from the scrubbed answer. Flag off, no database
+file is created, nothing is persisted, and an ask does not enter the in-process
+ring. Submit runs still land on that ring, as they do on main.
+This line is a pointer, not a CI result.
+
 ## Founder direction
 
 AI-first, DB-GPT / Genie style. The model writes SQL from ontology, schema, and

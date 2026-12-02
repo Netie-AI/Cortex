@@ -5,6 +5,7 @@ Allowlisted contract operationIds — keep in lockstep with scripts/export_opena
 
 from __future__ import annotations
 
+import logging
 from dataclasses import asdict, is_dataclass
 from typing import Any
 
@@ -262,6 +263,36 @@ def _enrich_answer(data: dict[str, Any], *, session_id: str, verified: Any) -> d
     return data
 
 
+def _record_ask_run(answer: Answer, *, session_id: str, verified: Any) -> None:
+    """C8: one durable ``query_run`` row per ask answer, keyed by ``audit_id``.
+
+    Only when ``CORTEX_QUERY_RUN_PERSIST`` is on. Off, this returns before
+    ``record_run``, so the ask does not enter the in-process ring. Called on
+    the scrubbed answer, so a name the scrub withheld from the caller never
+    reaches the run history either. An abstain records why in ``error``.
+    """
+    from CortexOS.execution.telemetry import new_run_id, persist_enabled, record_run
+
+    if not persist_enabled():
+        return
+    provenance = answer.provenance
+    badge = str(getattr(provenance.badge, "value", provenance.badge))
+    abstained = _is_abstain_signal(
+        {"route": answer.route, "badge": badge, "layer": provenance.layer}
+    )
+    reason = provenance.assumptions or next(iter(answer.assumptions), None)
+    record_run(
+        run_id=answer.audit_id or new_run_id(),
+        kind="ask",
+        status=badge,
+        session_id=session_id,
+        pool_id=getattr(getattr(verified, "manifest", None), "pool_id", None),
+        row_count=answer.row_count,
+        issuer_kid=getattr(verified, "issuer_kid", None),
+        error=reason if abstained else None,
+    )
+
+
 @router.post("/ask", response_model=Answer, operation_id="ask")
 async def contract_ask(body: AskRequest) -> Answer:
     """Answer a governed question (DMS ask plane). Requires a prior submit bind."""
@@ -514,6 +545,16 @@ async def contract_ask(body: AskRequest) -> Answer:
             closest_fallback=lambda: grant_closest_question(body, verified=grant[0]),
             reconfirm_text=reconfirm_answer,
         )
+        # Before the lane line is prepended, so an abstain's reason stays first.
+        # Fail open on the record: a persistence error must not change the answer.
+        try:
+            _record_ask_run(scrubbed, session_id=body.session_id, verified=grant[0])
+        except Exception as exc:  # noqa: BLE001 - telemetry must never break the ask
+            logging.getLogger("cortex.api.contract").warning(
+                "ask query_run record failed audit_id=%s err=%s",
+                scrubbed.audit_id,
+                type(exc).__name__,
+            )
         if lane:
             scrubbed = scrubbed.model_copy(
                 update={"assumptions": [lane[0].line, *scrubbed.assumptions]}
