@@ -20,4 +20,8 @@ test("every control has an accessible name and no bare glyph labels", async ({ p
   await expect(page.locator("#rail")).toBeVisible();
   await page.locator("#send").click();
   await expect(page.getByText("Type a message first")).toBeVisible();
+  await page.locator("[data-nav=liberty]").first().click();
+  await expect(page.getByRole("heading", { name: "Goals" })).toBeVisible();
+  await expect(page.getByText("Ask for a goal and see the next predicted step")).toBeVisible();
+  await expect(page.getByText("G2.1 governed proactive seek")).toHaveCount(0);
 });
