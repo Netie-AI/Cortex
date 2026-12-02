@@ -2,6 +2,10 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## G3.0 prompt compiler -- 2026-12-02
+
+`compile_system_prompt` in `CortexOS/execution/prompt_compiler.py` emits the system prompt for one turn. Modes: answer, agentic, plan, computer_control, abstain. `computer_control` stays refused unless the caller passes `armed=True`. Tests call the function directly. The DMS answer path, `query_service`, `route_to_metric`, and manifest enforcement do not import it. G3.1 through G3.6 stay parked.
+
 ## CREW-AGENT-REGISTRY -- 2026-12-02
 
 Declarative Crew agent registry (`CortexOS/crew/registry/`): one YAML record per capability template and per INSIGHT-AGENTS-01 role (planner, claim checker, verifier, writer). OpenVault is a role name only. Read-only routes `GET /crew/registry/agents`, `/crew/registry/agents/{id}`, `/crew/registry/graph` sit behind `CREW_AGENT_REGISTRY=1`. Flag off, those paths 404 like any unknown Crew path. Offline provider/MCP emulators dry-run a workflow including a spawn. No DMS ask-path change.
