@@ -1510,7 +1510,7 @@
           : `<div class="empty">Control unprobed or down.</div>`;
         const lib = snap.liberty || {};
         $("controlLiberty").innerHTML =
-          `<div class="rsf-stage">display_only ${esc(String(lib.display_only))} spawn ${esc(String(lib.spawn))} complete ${esc(String(lib.complete))} jepa proxy (not trained) collapse ${esc((lib.collapse_sot || (lib.jepa && lib.jepa.source) || "gen_cfsm.collapse_score"))} predict ${esc(lib.predict || "POST /crew/liberty/predict-goal")} V(s,a,g) proxy</div>`
+          `<div class="rsf-stage">display_only ${esc(String(lib.display_only))} spawn ${esc(String(lib.spawn))} complete ${esc(String(lib.complete))} jepa proxy (not trained) collapse ${esc((lib.collapse_sot || (lib.jepa && lib.jepa.source) || "gen_cfsm.collapse_score"))} predict ${esc(lib.predict || "POST /crew/liberty/predict-goal")} plan language V(s,a,g) proxy</div>`
           + `<div class="empty">${esc(lib.law || lib.agents || "GET /crew/liberty")}</div>`;
       } catch (err) { toast(err.message, "bad"); }
     }
