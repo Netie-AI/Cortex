@@ -8,8 +8,9 @@ This file records pointers. It does not certify a gate.
 
 `CORTEX_SCALE_SUBMIT` is off unless the value is the digit `1`. On, submit
 streams a page instead of counting then fetching, `load_semantic_layer` is
-cached by file mtime, and the SQLite ledger inits its schema once, uses WAL,
-and holds the append lock only around the chain write.
+cached by sha256 of the file bytes and each load returns a copy, and the
+SQLite ledger inits its schema once, uses WAL, and holds the append lock
+only around the chain write.
 This line is a pointer, not a CI result.
 
 ## Space catalog

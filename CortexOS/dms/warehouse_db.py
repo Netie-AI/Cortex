@@ -6,6 +6,8 @@ keeps loaders, previews, and semantic helpers without importing ``duckdb``.
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import logging
 import threading
 from pathlib import Path
@@ -61,9 +63,11 @@ TABLE_FILES = {
 KNOWN_TABLES = tuple(TABLE_FILES.keys())
 
 _SEMANTIC_LOCK = threading.Lock()
-# Resolved path -> (mtime_ns, size, parsed document). Callers that write the
-# mapping copy it first; the cache hands out the same object.
-_SEMANTIC_CACHE: dict[str, tuple[int, int, dict[str, Any]]] = {}
+# Resolved path -> (sha256 of the file bytes, parsed document). The stored
+# mapping is never returned. Each load gets a copy, so a caller cannot change
+# sensitive_columns for the next load. The hash is checked on every call, so a
+# same-size rewrite that keeps the old mtime is not served from the cache.
+_SEMANTIC_CACHE: dict[str, tuple[bytes, dict[str, Any]]] = {}
 
 
 def serving_value_domains() -> tuple[value_domain.ValueDomain, ...]:
@@ -83,19 +87,19 @@ def load_semantic_layer(path: Path | str | None = None) -> dict[str, Any]:
 
     if not enabled():
         return yaml.safe_load(path.read_text(encoding="utf-8"))
+    raw = path.read_bytes()
+    digest = hashlib.sha256(raw).digest()
     key = str(path.resolve())
-    st = path.stat()
-    stamp = (st.st_mtime_ns, st.st_size)
     with _SEMANTIC_LOCK:
         hit = _SEMANTIC_CACHE.get(key)
-        if hit is not None and (hit[0], hit[1]) == stamp:
-            return hit[2]
-    loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+        cached = hit[1] if hit is not None and hit[0] == digest else None
+    if cached is not None:
+        return copy.deepcopy(cached)
+    loaded = yaml.safe_load(raw.decode("utf-8"))
     if isinstance(loaded, dict):
         with _SEMANTIC_LOCK:
-            current = path.stat()
-            if (current.st_mtime_ns, current.st_size) == stamp:
-                _SEMANTIC_CACHE[key] = (stamp[0], stamp[1], loaded)
+            _SEMANTIC_CACHE[key] = (digest, loaded)
+        return copy.deepcopy(loaded)
     return loaded
 
 

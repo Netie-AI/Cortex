@@ -115,14 +115,21 @@ def test_semantic_layer_is_reread_unless_the_flag_is_one(tmp_path: Path, monkeyp
         return real_load(text)
 
     real_read = Path.read_text
+    real_bytes = Path.read_bytes
 
     def _read(self, *args, **kwargs):
         if self == path:
             reads["n"] += 1
         return real_read(self, *args, **kwargs)
 
+    def _bytes(self, *args, **kwargs):
+        if self == path:
+            reads["n"] += 1
+        return real_bytes(self, *args, **kwargs)
+
     monkeypatch.setattr(warehouse_db.yaml, "safe_load", _load)
     monkeypatch.setattr(Path, "read_text", _read)
+    monkeypatch.setattr(Path, "read_bytes", _bytes)
 
     monkeypatch.delenv("CORTEX_SCALE_SUBMIT", raising=False)
     assert load_semantic_layer(path) == {"k": 1}
@@ -135,15 +142,16 @@ def test_semantic_layer_is_reread_unless_the_flag_is_one(tmp_path: Path, monkeyp
     reads["n"] = 0
     assert load_semantic_layer(path) == {"k": 1}
     assert load_semantic_layer(path) == {"k": 1}
+    # Bytes are hashed on every call. The YAML parse is skipped when the hash hits.
     assert parses["n"] == 1
-    assert reads["n"] == 1
+    assert reads["n"] == 2
 
     path.write_text("k: 2\n", encoding="utf-8")
     st = path.stat()
     os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
     assert load_semantic_layer(path) == {"k": 2}
     assert parses["n"] == 2
-    assert reads["n"] == 2
+    assert reads["n"] == 3
 
     monkeypatch.setenv("CORTEX_SCALE_SUBMIT", " 1")
     parses["n"] = 0
@@ -152,6 +160,32 @@ def test_semantic_layer_is_reread_unless_the_flag_is_one(tmp_path: Path, monkeyp
     assert load_semantic_layer(path) == {"k": 2}
     assert parses["n"] == 2
     assert reads["n"] == 2
+
+
+def test_must_fail_same_size_same_mtime_rewrite_serves_new_sensitive_columns(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A same-size rewrite that keeps the old mtime must not keep the old columns."""
+    old = b"sensitive_columns: [email]\n"
+    new = b"sensitive_columns: [phone]\n"
+    assert len(old) == len(new)
+    path = tmp_path / "sem.yaml"
+    path.write_bytes(old)
+    monkeypatch.setenv("CORTEX_SCALE_SUBMIT", "1")
+    first = load_semantic_layer(path)
+    assert first["sensitive_columns"] == ["email"]
+
+    stamp = path.stat()
+    path.write_bytes(new)
+    os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    assert path.stat().st_mtime_ns == stamp.st_mtime_ns
+    assert path.stat().st_size == stamp.st_size
+
+    served = load_semantic_layer(path)
+    assert served["sensitive_columns"] == ["phone"]
+    served["sensitive_columns"].append("leak")
+    assert load_semantic_layer(path)["sensitive_columns"] == ["phone"]
+    assert load_semantic_layer(path) is not served
 
 
 def test_same_rows_and_truncation_flag_on_and_off(lake, monkeypatch) -> None:
