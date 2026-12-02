@@ -2,6 +2,13 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## CREW-UI-CLEANROOM -- 2026-12-02
+
+Draft is `crew-draft` (grid tools + `crew-go`). Search is a top tray
+`#findTray` plus dimmer `#findDim`, not an id=palette scrim. Settings uses
+`crew-modal`. Tokens `--crew-zoom`, `--crew-mono`, `--crew-ok`. Written from
+a spec on 2026-12-02 for Cortex #517. No NOTICE file.
+
 ## CREW-UI-04 honest failures -- 2026-12-02
 
 Save fact with no name stays on the page and names the field. Scale 409
