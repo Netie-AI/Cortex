@@ -71,7 +71,7 @@ def test_explain_refusal_over_http_is_not_a_5xx(
     req = _request(issuer, MISSING_COL_SQL)
     res = client.post("/v1/contract/submit", json=req.model_dump(mode="json"))
     assert res.status_code < 500, res.text
-    assert res.status_code == 403
+    assert res.status_code == 422
     detail = res.json()["detail"]
     assert detail["code"] == "sql_gate_abstain"
     assert "last_audit_date" in detail["message"]
@@ -105,7 +105,7 @@ def test_runtime_engine_error_over_http_is_not_a_5xx(
 
     client = TestClient(create_app(), raise_server_exceptions=False, headers={"X-API-Key": "dms-demo-admin-key"})
     res = client.post("/v1/contract/submit", json=_request(issuer, sql).model_dump(mode="json"))
-    assert res.status_code == 403, res.text
+    assert res.status_code == 422, res.text
     assert res.json()["detail"]["code"] == "sql_runtime_error"
 
 
@@ -163,7 +163,7 @@ def test_must_fail_runtime_engine_error_carries_no_raw_engine_text(
 
     client = TestClient(create_app(), raise_server_exceptions=False, headers={"X-API-Key": "dms-demo-admin-key"})
     res = client.post("/v1/contract/submit", json=req.model_dump(mode="json"))
-    assert res.status_code == 403, res.text
+    assert res.status_code == 422, res.text
     detail = res.json()["detail"]
     assert detail["code"] == "sql_runtime_error"
     assert detail["message"].startswith("CONVERSION_ERROR: ")
@@ -212,3 +212,21 @@ def test_must_fail_execute_sql_runtime_error_is_redacted_at_the_seam(
     # Positive control: an ordinary granted query still returns its rows.
     rows, _, _ = submit_mod.execute_sql(verified, "SELECT supplier_id FROM suppliers")
     assert rows == [{"supplier_id": "S1"}]
+
+
+@pytest.mark.parametrize("status", ["sql_gate_abstain", "sql_runtime_error"])
+def test_a_refused_or_failed_query_is_422_not_an_auth_failure(status: str) -> None:
+    """F-TBD-99: the SQL was understood and refused or failed; 403 read as auth."""
+    from CortexOS.api.contract_routes import _http_for_submit_status
+
+    assert _http_for_submit_status(status) == 422
+
+
+@pytest.mark.parametrize(
+    "status",
+    ["manifest_signature_invalid", "manifest_unknown_issuer", "path_not_allowed"],
+)
+def test_auth_and_grant_refusals_stay_403(status: str) -> None:
+    from CortexOS.api.contract_routes import _http_for_submit_status
+
+    assert _http_for_submit_status(status) == 403

@@ -72,6 +72,11 @@ def _http_for_submit_status(status: str) -> int:
         "drillthrough_session_mismatch",
     }:
         return 409
+    # F-TBD-99: the SQL was understood and refused on its content (EXPLAIN gate)
+    # or failed running. Neither is an auth failure; 403 read as one. DMS's
+    # client raises UnexpectedStatus(422, body) for this shape (dms#802).
+    if status in {"sql_gate_abstain", "sql_runtime_error"}:
+        return 422
     if status in {
         "pool_mismatch",
         "pool_required",
