@@ -78,7 +78,7 @@ def test_populated_figure_drill_round_trips() -> None:
     again = Answer.model_validate_json(got.model_dump_json())
     assert again.figure_drill[0].figure_ref == "n"
     assert again.figure_drill[0].filter.value == 42
-    assert "value" not in FigureDrillFilter(column="loc", op="is_null").model_dump()
+    assert again.figure_drill[0].filter.op == "eq"
 
 
 def test_populated_refusal_evidence_round_trips() -> None:
@@ -114,18 +114,28 @@ def test_filter_rejects_a_list() -> None:
         )
 
 
+def test_empty_filter_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        FigureDrillFilter.model_validate({})
+
+
 @pytest.mark.parametrize(
     "payload",
     [
         {"column": "sku", "op": "eq"},
-        {"column": "sku", "op": "eq", "values": ["SKU-ALPHA"]},
+        {"column": "sku", "op": "neq", "value": "SKU-ALPHA"},
+        {"column": "sku", "op": "gt", "value": 1},
+        {"column": "sku", "op": "gte", "value": 1},
+        {"column": "sku", "op": "lt", "value": 1},
+        {"column": "sku", "op": "lte", "value": 1},
         {"column": "sku", "op": "in", "value": "SKU-ALPHA"},
-        {"column": "sku", "op": "in"},
-        {"column": "qty", "op": "between", "values": [1]},
+        {"column": "sku", "op": "not_in", "value": "SKU-ALPHA"},
+        {"column": "qty", "op": "between", "value": 1},
         {"column": "loc", "op": "is_null", "value": "x"},
+        {"column": "loc", "op": "is_not_null", "value": "x"},
     ],
 )
-def test_filter_arity_is_enforced(payload: dict[str, object]) -> None:
+def test_filter_is_eq_with_a_value(payload: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         FigureDrillFilter.model_validate(payload)
 
@@ -152,6 +162,9 @@ def test_published_1_13_spec_declares_the_fields() -> None:
     filt = figure["properties"]["filter"]
     assert filt.get("type") != "array"
     assert filt.get("$ref") == "#/components/schemas/FigureDrillFilter"
+    op = spec["components"]["schemas"]["FigureDrillFilter"]["properties"]["op"]
+    assert op.get("enum") == ["eq"] or op.get("const") == "eq"
+    assert "values" not in spec["components"]["schemas"]["FigureDrillFilter"]["properties"]
     evidence = spec["components"]["schemas"]["RefusalEvidence"]
     assert set(evidence["required"]) == {
         "code",

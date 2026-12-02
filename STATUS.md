@@ -86,7 +86,7 @@ ungranted table or destructive SQL. Keyword cascades and word rules stay out.
 Engine `2.5.0` and contract `1.12.0` are separate lines. Contract 1.13.0
 (PROOF-CONTRACT-DRILL) adds optional `Answer.figure_drill` and
 `Answer.refusal_evidence`, omitted when empty. `filter` is one object
-`{column, op, value}`, aligned with Netie-AI/dms#852. This line is a
+`{column, op: eq, value}`, aligned with Netie-AI/dms#852. This line is a
 pointer, not a CI result.
 
 Engine `2.5.0` and contract `1.4.0` are separate lines. #329 is the PR that

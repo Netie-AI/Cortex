@@ -7,7 +7,8 @@ Agents append one section per shipped feature. Sequential build log.
 Contract 1.13.0, additive. Aligned with Netie-AI/dms#852 (head 55eebb11).
 `Answer.figure_drill` maps a displayed figure to the rows that produced it
 (`figure_ref`, a drill token in the same family as `drillthrough_token`, a
-structured `filter` object `{column, op, value}`, and `row_count`).
+structured `filter` object `{column, op: eq, value}`, and `row_count`).
+`op` is equality only.
 `Answer.refusal_evidence` carries counts that explain a refusal or
 ask-back (`code`, a plain `label` built from the counts, `numerator`,
 `denominator`, `source_table`, `source_column`). A count only, never a

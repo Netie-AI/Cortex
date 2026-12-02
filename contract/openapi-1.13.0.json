@@ -197,7 +197,7 @@
             "title": "Drillthrough Token"
           },
           "figure_drill": {
-            "description": "1.13.0 one entry per displayed figure: figure_ref, a drill token (same family as drillthrough_token), a structured filter object over a declared column (never SQL text), and row_count. Absent when the engine does not produce it. Older clients ignore it.",
+            "description": "1.13.0 one entry per displayed figure: figure_ref, a drill token (same family as drillthrough_token), a structured filter object {column, op: eq, value} (never SQL text), and row_count. Absent when the engine does not produce it. Older clients ignore it.",
             "items": {
               "$ref": "#/components/schemas/FigureDrill"
             },
@@ -1329,7 +1329,7 @@
             "title": "Drillthrough Token"
           },
           "figure_drill": {
-            "description": "1.13.0 one entry per displayed figure: figure_ref, a drill token (same family as drillthrough_token), a structured filter object over a declared column (never SQL text), and row_count. Absent when the engine does not produce it. Older clients ignore it.",
+            "description": "1.13.0 one entry per displayed figure: figure_ref, a drill token (same family as drillthrough_token), a structured filter object {column, op: eq, value} (never SQL text), and row_count. Absent when the engine does not produce it. Older clients ignore it.",
             "items": {
               "$ref": "#/components/schemas/FigureDrill"
             },
@@ -2024,7 +2024,7 @@
           },
           "filter": {
             "$ref": "#/components/schemas/FigureDrillFilter",
-            "description": "1.13.0 one structured predicate over a declared column (column, op, value or values). Never raw SQL text. Same object shape as Netie-AI/dms#852."
+            "description": "1.13.0 one equality predicate over a declared column ({column, op: eq, value}). Never raw SQL text. Same object shape as Netie-AI/dms#852."
           },
           "row_count": {
             "description": "1.13.0 rows this figure produced, after the grant and LIMIT.",
@@ -2049,7 +2049,7 @@
         "type": "object"
       },
       "ContractFigureDrillFilter": {
-        "description": "Structured predicate over a declared column. Never raw SQL text.\n\n1.13.0. One object: column, op, and value or values. Matches the shape\nNetie-AI/dms#852 consumes (``filter: {column, op, value}``). The engine\nemits this from the executed query's group keys. A client does not send\nSQL. ``op`` defaults to ``eq``.",
+        "description": "Structured equality over a declared column. Never raw SQL text.\n\n1.13.0. One object: ``{column, op, value}``. Matches Netie-AI/dms#852.\n``op`` is ``eq`` only. Range, membership, and null probes wait until\npopulate intersects the grant and drops masked columns. The engine\nemits this from the executed query's group keys. A client does not\nsend SQL.",
         "properties": {
           "column": {
             "description": "1.13.0 declared column name from the grant. Not SQL text.",
@@ -2059,21 +2059,9 @@
             "type": "string"
           },
           "op": {
+            "const": "eq",
             "default": "eq",
-            "description": "1.13.0 comparison. eq/neq/gt/gte/lt/lte take value. in/not_in/between take values (between needs exactly two). is_null/is_not_null take neither.",
-            "enum": [
-              "eq",
-              "neq",
-              "in",
-              "not_in",
-              "gt",
-              "gte",
-              "lt",
-              "lte",
-              "between",
-              "is_null",
-              "is_not_null"
-            ],
+            "description": "1.13.0 equality only. Range, membership, and null probes wait until populate intersects the grant and drops masked columns.",
             "title": "Op",
             "type": "string"
           },
@@ -2090,47 +2078,15 @@
               },
               {
                 "type": "boolean"
-              },
-              {
-                "type": "null"
               }
             ],
-            "default": null,
-            "description": "1.13.0 scalar for eq/neq/gt/gte/lt/lte. Omitted otherwise.",
+            "description": "1.13.0 equality value for this group key. Not a row dump.",
             "title": "Value"
-          },
-          "values": {
-            "anyOf": [
-              {
-                "items": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "integer"
-                    },
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "boolean"
-                    }
-                  ]
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "1.13.0 list for in/not_in, or a two-item list for between. Omitted otherwise.",
-            "title": "Values"
           }
         },
         "required": [
-          "column"
+          "column",
+          "value"
         ],
         "title": "FigureDrillFilter",
         "type": "object"
@@ -4018,7 +3974,7 @@
           },
           "filter": {
             "$ref": "#/components/schemas/FigureDrillFilter",
-            "description": "1.13.0 one structured predicate over a declared column (column, op, value or values). Never raw SQL text. Same object shape as Netie-AI/dms#852."
+            "description": "1.13.0 one equality predicate over a declared column ({column, op: eq, value}). Never raw SQL text. Same object shape as Netie-AI/dms#852."
           },
           "row_count": {
             "description": "1.13.0 rows this figure produced, after the grant and LIMIT.",
@@ -4043,7 +3999,7 @@
         "type": "object"
       },
       "FigureDrillFilter": {
-        "description": "Structured predicate over a declared column. Never raw SQL text.\n\n1.13.0. One object: column, op, and value or values. Matches the shape\nNetie-AI/dms#852 consumes (``filter: {column, op, value}``). The engine\nemits this from the executed query's group keys. A client does not send\nSQL. ``op`` defaults to ``eq``.",
+        "description": "Structured equality over a declared column. Never raw SQL text.\n\n1.13.0. One object: ``{column, op, value}``. Matches Netie-AI/dms#852.\n``op`` is ``eq`` only. Range, membership, and null probes wait until\npopulate intersects the grant and drops masked columns. The engine\nemits this from the executed query's group keys. A client does not\nsend SQL.",
         "properties": {
           "column": {
             "description": "1.13.0 declared column name from the grant. Not SQL text.",
@@ -4053,21 +4009,9 @@
             "type": "string"
           },
           "op": {
+            "const": "eq",
             "default": "eq",
-            "description": "1.13.0 comparison. eq/neq/gt/gte/lt/lte take value. in/not_in/between take values (between needs exactly two). is_null/is_not_null take neither.",
-            "enum": [
-              "eq",
-              "neq",
-              "in",
-              "not_in",
-              "gt",
-              "gte",
-              "lt",
-              "lte",
-              "between",
-              "is_null",
-              "is_not_null"
-            ],
+            "description": "1.13.0 equality only. Range, membership, and null probes wait until populate intersects the grant and drops masked columns.",
             "title": "Op",
             "type": "string"
           },
@@ -4084,45 +4028,15 @@
               },
               {
                 "type": "boolean"
-              },
-              {
-                "type": "null"
               }
             ],
-            "description": "1.13.0 scalar for eq/neq/gt/gte/lt/lte. Omitted otherwise.",
+            "description": "1.13.0 equality value for this group key. Not a row dump.",
             "title": "Value"
-          },
-          "values": {
-            "anyOf": [
-              {
-                "items": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "integer"
-                    },
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "boolean"
-                    }
-                  ]
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "1.13.0 list for in/not_in, or a two-item list for between. Omitted otherwise.",
-            "title": "Values"
           }
         },
         "required": [
-          "column"
+          "column",
+          "value"
         ],
         "title": "FigureDrillFilter",
         "type": "object"

@@ -283,10 +283,12 @@ supported:
       answer that does not produce them serializes as on 1.12. figure_ref
       is a stable id for a displayed figure (column plus row key, or an
       aggregate label). token is the same family as drillthrough_token,
-      bound to the Space and the caller. filter is one structured
-      predicate {column, op, value} over a declared column; never raw SQL
-      text. in/not_in/between take values on the same object. The client
-      never sends filter (dms#852 refuses forged_filter).
+      bound to the Space and the caller. filter is one equality
+      {column, op: eq, value} over a declared column; never raw SQL
+      text. Range, membership, and null probes are not on this minor:
+      they wait until populate intersects the grant and drops masked
+      columns. The client never sends filter (dms#852 refuses
+      forged_filter).
       refusal_evidence is a count only, never a row value, and is filled
       only when a gate already computed the counts. 1.12 and older clients
       ignore both fields. canonical_manifest_bytes unchanged.
