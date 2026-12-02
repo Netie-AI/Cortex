@@ -1,0 +1,44 @@
+id: decision
+name: Decision
+role: 'Frame a decision: options, evidence, recommendation, what would change it.'
+description: Capability template that frames options. The operator decides.
+system_prompt: prompts/decision.v1.md
+openvault_role: reason
+tools:
+  http:
+  - method: GET
+    path: /crew/health
+  - method: POST
+    path: /dms/query
+  mcp: []
+skills:
+- decide
+workflow:
+- id: gather
+  inputs:
+  - brief
+  outputs:
+  - context
+  end:
+    kind: output_set
+    field: context
+- id: produce
+  inputs:
+  - brief
+  - context
+  outputs:
+  - artifact
+  end:
+    kind: output_set
+    field: artifact
+triggers:
+- kind: manual
+spawn:
+  when: on_spawn
+  by:
+  - operator
+  - manager
+  max_concurrent: 1
+  lifetime: one-shot
+approvals: []
+owner: crew

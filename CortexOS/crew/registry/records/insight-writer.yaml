@@ -1,0 +1,35 @@
+id: insight-writer
+name: Insight writer
+role: Write the report only after every verifier returns.
+description: Writer for INSIGHT-AGENTS-01. Runs only after every verifier returns.
+  OpenVault role summarize, distinct from the verifier role.
+system_prompt: prompts/insight-writer.v1.md
+openvault_role: summarize
+tools:
+  http:
+  - method: GET
+    path: /crew/health
+  - method: POST
+    path: /dms/query
+  mcp: []
+skills: []
+workflow:
+- id: write_report
+  inputs:
+  - verified_claims
+  outputs:
+  - report
+  end:
+    kind: output_set
+    field: report
+triggers:
+- kind: manual
+spawn:
+  when: on_spawn
+  by:
+  - insight-verifier
+  - operator
+  max_concurrent: 1
+  lifetime: one-shot
+approvals: []
+owner: insight-agents

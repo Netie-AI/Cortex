@@ -1,0 +1,47 @@
+id: routines
+name: Routines
+role: Schedule via NetieEstate24x7 / Plane, not a second cron that implements tickets.
+description: Capability template that proposes a watchdog beat. Does not implement
+  tickets.
+system_prompt: prompts/routines.v1.md
+openvault_role: tool
+tools:
+  http:
+  - method: GET
+    path: /crew/health
+  - method: GET
+    path: /netie/
+  mcp: []
+skills:
+- maintain
+workflow:
+- id: gather
+  inputs:
+  - brief
+  outputs:
+  - context
+  end:
+    kind: output_set
+    field: context
+- id: produce
+  inputs:
+  - brief
+  - context
+  outputs:
+  - artifact
+  end:
+    kind: output_set
+    field: artifact
+triggers:
+- kind: manual
+- kind: schedule
+  interval_minutes: 15
+spawn:
+  when: on_spawn
+  by:
+  - operator
+  - manager
+  max_concurrent: 1
+  lifetime: one-shot
+approvals: []
+owner: crew

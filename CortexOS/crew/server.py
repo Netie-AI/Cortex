@@ -1058,9 +1058,11 @@ def build_router(crew: CrewApp) -> APIRouter:
 
     from CortexOS.crew.liberty_routes import mount_liberty
     from CortexOS.crew.prompt_harness_routes import mount_prompt_harness
+    from CortexOS.crew.registry.routes import include_registry
 
     mount_liberty(router)
     mount_prompt_harness(router)
+    include_registry(router)
 
     @router.get("/identity")
     async def cortex_identity() -> dict[str, Any]:

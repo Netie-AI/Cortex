@@ -1,0 +1,44 @@
+id: observability
+name: Observability
+role: Logs, traces, alerts, vuln scans, cost. Do not invent Sentry from a missing
+  file.
+description: Capability template for logs, traces, alerts, and cost evidence.
+system_prompt: prompts/observability.v1.md
+openvault_role: reason
+tools:
+  http:
+  - method: GET
+    path: /crew/health
+  mcp: []
+skills:
+- ship
+- observability
+workflow:
+- id: gather
+  inputs:
+  - brief
+  outputs:
+  - context
+  end:
+    kind: output_set
+    field: context
+- id: produce
+  inputs:
+  - brief
+  - context
+  outputs:
+  - artifact
+  end:
+    kind: output_set
+    field: artifact
+triggers:
+- kind: manual
+spawn:
+  when: on_spawn
+  by:
+  - operator
+  - manager
+  max_concurrent: 1
+  lifetime: one-shot
+approvals: []
+owner: crew
