@@ -2,6 +2,24 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## SPACE-CATALOG-UNBOUND-01 -- 2026-12-02
+
+A Space catalog that does not bind now says why. `space_catalog.unbound_reason(verified)` returns `space_catalog_unbound:<why>`:
+- `flag_off`: a catalog was sent, and neither switch is `1`;
+- `no_catalog`: the switch is on, and the signed manifest carries none;
+- `no_issuer_key`: the verifier resolved no issuer key;
+- `space_catalog_signature_missing` or `space_catalog_signature_invalid`.
+
+`open_space_catalog` logs that reason at WARNING once per (space, reason). Binding is unchanged: the same catalogs bind, and the same ones fall back to the demo layer.
+
+Why: in A2's FDE arm (c), hr09 on a Space ask got the demo keyword metric `expired_last_month`. That planner runs only when no catalog is bound, and the journal held no signature refusal. Three of the four causes were silent, so the cause could not be named (F-TBD-94).
+
+Tests: `tests/dms/test_space_catalog_unbound_01.py`, 8 tests:
+- each cause's reason and log line;
+- a verified catalog binds and logs nothing;
+- the flag-off demo path names nothing;
+- a cause is logged once per Space.
+
 ## FDE-CORTEX-SPACE-CATALOG-01 -- 2026-11-28
 
 Off unless `CORTEX_SPACE_CATALOG` or `DMS_SPACE_CATALOG` is on. On, the metric
