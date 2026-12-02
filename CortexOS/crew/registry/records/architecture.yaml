@@ -1,0 +1,44 @@
+id: architecture
+name: Architecture
+role: DB, API versioning, queues, webhooks, idempotency. Contract majors are expensive.
+description: Capability template for data, API, and integration shape. Contract majors
+  are expensive.
+system_prompt: prompts/architecture.v1.md
+openvault_role: reason
+tools:
+  http:
+  - method: GET
+    path: /crew/health
+  mcp: []
+skills:
+- ship
+- architecture
+workflow:
+- id: gather
+  inputs:
+  - brief
+  outputs:
+  - context
+  end:
+    kind: output_set
+    field: context
+- id: produce
+  inputs:
+  - brief
+  - context
+  outputs:
+  - artifact
+  end:
+    kind: output_set
+    field: artifact
+triggers:
+- kind: manual
+spawn:
+  when: on_spawn
+  by:
+  - operator
+  - manager
+  max_concurrent: 1
+  lifetime: one-shot
+approvals: []
+owner: crew

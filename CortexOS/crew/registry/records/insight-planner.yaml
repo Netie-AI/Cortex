@@ -1,0 +1,52 @@
+id: insight-planner
+name: Insight planner
+role: Plan a company review and spawn the claim checker.
+description: Slice-1 lead for INSIGHT-AGENTS-01. Plans the review, then spawns the
+  claim checker. Spawn counts live on the run record, cap 10. No SQL executor of its
+  own.
+system_prompt: prompts/insight-planner.v1.md
+openvault_role: reason
+tools:
+  http:
+  - method: GET
+    path: /crew/health
+  - method: POST
+    path: /dms/query
+  mcp: []
+skills:
+- decide
+workflow:
+- id: draft_plan
+  inputs:
+  - question
+  outputs:
+  - plan
+  end:
+    kind: output_set
+    field: plan
+- id: spawn_claim_checker
+  inputs:
+  - plan
+  outputs:
+  - checker_id
+  spawn: insight-claim-checker
+  end:
+    kind: spawn_complete
+    field: checker_id
+triggers:
+- kind: manual
+- kind: condition
+  declared_fields:
+  - question
+  predicate:
+    field: question
+    op: exists
+spawn:
+  when: on_spawn
+  by:
+  - operator
+  - manager
+  max_concurrent: 10
+  lifetime: one-shot
+approvals: []
+owner: insight-agents

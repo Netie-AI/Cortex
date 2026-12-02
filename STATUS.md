@@ -10,6 +10,13 @@ HEALTHCHECK is `GET /health`. This line is a pointer, not a CI result.
 Rules and merge flow: `AGENTS.md`. Live list: `TASK.md`. AI-first law: `CLAUDE.md` section 9.
 This file records pointers. It does not certify a gate.
 
+## Agent registry
+
+`CREW_AGENT_REGISTRY` is off unless the value is the digit `1`. On, Crew serves
+`GET /crew/registry/agents`, `/crew/registry/agents/{id}`, and `/crew/registry/graph`.
+Flag off, those paths 404 like any unknown Crew path. Records name an OpenVault
+role, never a model or provider. This line is a pointer, not a CI result.
+
 ## SCALE-08 submit
 
 `CORTEX_SCALE_SUBMIT` is off unless the value is the digit `1`. On, submit

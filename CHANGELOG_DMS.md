@@ -2,6 +2,10 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## CREW-AGENT-REGISTRY -- 2026-12-02
+
+Declarative Crew agent registry (`CortexOS/crew/registry/`): one YAML record per capability template and per INSIGHT-AGENTS-01 role (planner, claim checker, verifier, writer). OpenVault is a role name only. Read-only routes `GET /crew/registry/agents`, `/crew/registry/agents/{id}`, `/crew/registry/graph` sit behind `CREW_AGENT_REGISTRY=1`. Flag off, those paths 404 like any unknown Crew path. Offline provider/MCP emulators dry-run a workflow including a spawn. No DMS ask-path change.
+
 ## PLAN-SQL-CACHE-LAYOUT-NL67 -- 2026-12-02
 
 SQL-path prompts (plan, first reading, second reading, reconfirm) share one catalog system block (`schema_block` + `values_block`) marked `cache_control: {type: ephemeral}`, then the stage instruction, then the user turn with the question, plan and failures. First and second reading hashes still differ because the stage block differs. Sampled-value probes use `SELECT DISTINCT ... ORDER BY 1 LIMIT n`. `schema_block` lists tables by name; column order stays listed/ordinal. `plan_catalog.narrow` is still grant intersect schema_context once per ask, not the full grant catalog.
