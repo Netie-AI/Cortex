@@ -10,6 +10,9 @@ Route:
 - auth scare / who approved -> chat-human then feedback-learn
 - mock HTML deck video -> proposal-artifact + computer-reach
 - send/click/Gemini/Flow -> computer-reach then decide
+- fill the form / Fill & Sign / AcroForm / "Fill in the form for me" -> fill-form then computer-reach (Pointer confirm). cortex_ask first. Empty memory = enquire, never invent PII.
+- type / capture / scroll / click / Excel file / Word file / already-open app / "use the xlsx skill" / Cowork laptop skills -> computer-use then computer-reach. Search SKILL.md first; UACC execute_actions (not standalone click/type_text); Playwright or file/API; never vendor proprietary docx/xlsx/pptx/pdf bodies.
+- send Hi / a to Claude / Claude ping / Thanks then a -> claude-desktop-ping then computer-use. Already-open window. Do not Continue Code. Do not dump list_windows into a second hop.
 - turn a lesson into a skill -> feedback-learn then distill ingest
 - named skill not on the roster / skill storage / GitHub skill pack -> skill-ingest (search, fetch, label, save_skill)
 - make a website / clone a public page / 3d page -> analog-surface, then skill-ingest for any missing named pack

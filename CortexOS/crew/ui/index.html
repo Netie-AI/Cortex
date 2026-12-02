@@ -4,66 +4,80 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Cortex Crew</title>
-  <link rel="stylesheet" href="/crew.css" />
+  <link rel="stylesheet" href="/crew.css?v=43" />
+  <style>
+    .scrim, .host, .plugins { display: none; }
+    .scrim.open, .host.open, .plugins.open { display: grid; }
+  </style>
 </head>
 <body>
   <div class="app">
     <aside class="rail rail--pinned" id="rail">
-      <div class="rail__brand">
+      <div class="rail__top">
+        <div class="rail__brand rail__hideable">
+          <h1>Cortex Crew</h1>
+          <p class="hint">local chat</p>
+        </div>
         <button class="rail__tab" id="toggleRail" title="Hide rail" type="button">[</button>
-        <div class="rail__wordmark rail__hideable">Cortex Crew<small>local chat</small></div>
       </div>
-      <div class="rail__hideable" style="padding:0 0.75rem">
-        <div class="chip empty" id="providerChip">providers unread</div>
-        <button class="rail__search rail__hideable" id="openSearch" type="button">Search<span class="rail__key">Ctrl K</span></button>
-        <button class="gear" id="openSettings">Providers / API keys</button>
-        <button class="gear" id="openPlugins">Plugins</button>
-        <button class="gear" id="openHost" type="button">This computer</button>
-        <button class="gear" id="openTeach" type="button">Teach</button>
-        <button class="gear" id="openVoice" type="button">Voice</button>
-        <p class="empty" id="importHint" style="margin:0.4rem 0 0">import unread. GET /crew/import not yet.</p>
-      </div>
+      <button class="new-space rail__hideable" id="newSpace" type="button">New chat</button>
+      <button class="rail__search rail__hideable" id="openSearch" type="button">Search chats<span class="rail__key">Ctrl K</span></button>
+      <p class="eyebrow rail__hideable">Chats</p>
       <div class="rail__body rail__hideable empty" id="spaces">spaces unread. GET /crew/spaces not yet.</div>
-      <div class="rail__hideable" style="padding:0 0.55rem 0.7rem">
-        <button class="new-space" id="newSpace">+ New space</button>
-      </div>
-    </aside>
-    <main>
-      <div class="pane__head">
-        <h1 id="spaceTitle">Select a space</h1>
-        <div class="top-actions">
-          <span class="conn off" id="conn" title="Live event stream">unread</span>
-          <span class="conn off" id="engineChip" title="Cortex engine ping. Control does not start Cortex.">engine unread</span>
-          <div class="status" id="runStatus"></div>
+      <details class="more-menu rail__hideable">
+        <summary>Settings</summary>
+        <div class="more-menu-list">
+          <div class="chip empty" id="providerChip">providers unread</div>
+          <button class="gear" id="openSettings">Providers / API keys</button>
+          <button class="gear" id="openPlugins">Plugins</button>
+          <button class="gear" id="openHost" type="button">This computer</button>
+          <button class="gear" id="openTeach" type="button">Teach</button>
+          <button class="gear" id="openVoice" type="button">Voice</button>
           <button class="ghost" id="uiSmaller" type="button" title="Smaller text">A-</button>
           <button class="ghost" id="uiBigger" type="button" title="Bigger text">A+</button>
           <button class="ghost" id="toggleActivity" title="Show only agent-to-agent traffic">Activity</button>
           <button class="ghost danger" id="cancelRun" hidden>Cancel</button>
+          <span class="conn off" id="conn" title="Live event stream">unread</span>
+          <span class="conn off" id="engineChip" title="Cortex engine ping. Control does not start Cortex.">engine unread</span>
+          <div class="status" id="runStatus"></div>
+          <p class="empty" id="importHint">import unread. GET /crew/import not yet.</p>
         </div>
+      </details>
+    </aside>
+    <main>
+      <div class="pane__head">
+        <h1 id="spaceTitle">Chat</h1>
+        <button class="ghost" id="toggleInsp" title="Hide inspector" type="button">Details</button>
       </div>
       <div class="focus-bar" id="focusBar" hidden></div>
       <div class="pane__wrap">
         <div class="pane__scroll empty" id="log"><div class="empty">transcript unread. GET messages not yet.</div></div>
-        <button class="jump" id="jump" type="button" hidden>New below</button>
+        <button class="jump" id="jump" type="button" hidden>Jump to latest</button>
       </div>
       <div class="approvals" id="approvalBar" hidden></div>
       <div class="composer">
-        <div id="roles" class="role-chips empty">roles unread. GET /crew/roles not yet.</div>
+        <details class="quiet specialists">
+          <summary>Specialists</summary>
+          <div id="roles" class="role-chips empty">roles unread. GET /crew/roles not yet.</div>
+        </details>
         <div class="composer__row">
           <textarea class="composer__input" id="input" rows="1" placeholder="Ask the Manager. /skillname invokes a skill. Click a specialist to brief them."></textarea>
           <button class="composer__send" id="send" title="Send">Send</button>
         </div>
       </div>
     </main>
-    <aside class="inspector inspector--pinned" id="insp">
+    <aside class="inspector inspector--pinned inspector--closed" id="insp">
       <div class="inspector__head">
-        <h2 class="inspector__title">Desk</h2>
-        <div class="insp-tabs" id="inspTabs">
-          <button type="button" class="insp-tab is-on" data-tab="crew">Crew</button>
-          <button type="button" class="insp-tab" data-tab="work">Work</button>
-          <button type="button" class="insp-tab" data-tab="ops">Ops</button>
+        <div class="inspector__bar">
+          <h2 class="inspector__title">Details</h2>
+          <button class="inspector__tab" id="closeInsp" title="Hide inspector" type="button">Close</button>
         </div>
-        <button class="inspector__tab" id="toggleInsp" title="Hide inspector" type="button">]</button>
+        <div class="insp-tabs" id="inspTabs">
+          <button type="button" class="insp-tab is-on" data-tab="crew">People</button>
+          <button type="button" class="insp-tab" data-tab="work">Tasks</button>
+          <button type="button" class="insp-tab" data-tab="ops">Inbox</button>
+          <button type="button" class="insp-tab" data-tab="control">Control</button>
+        </div>
       </div>
       <div class="inspector__body">
         <div class="insp-pane" data-tab="crew">
@@ -109,17 +123,28 @@
           <div id="mcpMaster" class="empty">mcp unread. GET /crew/mcp not yet.</div>
           <div id="mcp" class="empty">mcp unread. GET /crew/mcp not yet.</div>
         </div>
-        <div class="insp-block">
-          <h2 class="inspector__title">Engine</h2>
-          <div id="engine" class="empty">engine unread. GET /crew/health not yet.</div>
+        <details class="quiet">
+          <summary>Engine / wakes / queue</summary>
+          <div class="insp-block">
+            <h2 class="inspector__title">Engine</h2>
+            <div id="engine" class="empty">engine unread. GET /crew/health not yet.</div>
+          </div>
+          <div class="insp-block">
+            <h2 class="inspector__title">Wakes</h2>
+            <div id="wakes" class="empty">wakes unread. GET /crew/wakes not yet. Control does not POST wakes.</div>
+          </div>
+          <div class="insp-block">
+            <h2 class="inspector__title">Queue</h2>
+            <div id="queue" class="empty">queue unread. GET /crew/belt not yet. Crew owns leases. Control does not POST.</div>
+          </div>
+        </details>
         </div>
+        <div class="insp-pane" data-tab="control" hidden>
         <div class="insp-block">
-          <h2 class="inspector__title">Wakes</h2>
-          <div id="wakes" class="empty">wakes unread. GET /crew/wakes not yet. Control does not POST wakes.</div>
-        </div>
-        <div class="insp-block">
-          <h2 class="inspector__title">Queue</h2>
-          <div id="queue" class="empty">queue unread. GET /crew/belt not yet. Crew owns leases. Control does not POST.</div>
+          <h2 class="inspector__title">Netie Control</h2>
+          <p class="empty">Plane 4 backstage. Crew does not start Control (R-0015). Backends stay behind the stage unless the founder prompted a window.</p>
+          <iframe id="controlFrame" class="control-frame" src="http://127.0.0.1:8040/" title="Netie Control"></iframe>
+          <p class="empty">GET http://127.0.0.1:8040/v1/stage lists listeners and powershell.exe owners. Display only.</p>
         </div>
         </div>
       </div>
@@ -139,15 +164,15 @@
       </div>
     </div>
   </div>
-  <div class="scrim scrim--palette" id="palette">
+  <div class="scrim scrim--palette" id="palette" hidden>
     <div class="palette">
       <div class="palette__query">
-        <input class="palette__input" id="searchQ" placeholder="Search spaces, agents, messages" />
+        <input class="palette__input" id="searchQ" placeholder="Search chats" />
       </div>
       <div id="searchHits" class="inspector__body empty">Type two characters.</div>
     </div>
   </div>
-  <div class="host" id="teach">
+  <div class="host" id="teach" hidden>
     <div class="skill-card">
       <h2>Draft skill</h2>
       <p class="empty">Write the task as markdown. Saved under data/crew/skills. Not Grok AppData.</p>
@@ -159,14 +184,14 @@
       <button class="ghost" id="closeTeach" type="button">Close</button>
     </div>
   </div>
-  <div class="host" id="voice">
+  <div class="host" id="voice" hidden>
     <div class="host__box">
       <h2>Voice</h2>
       <p id="voiceStatus">voice unread. GET /crew/voice not yet.</p>
       <button class="ghost" id="closeVoice" type="button">Close</button>
     </div>
   </div>
-  <div class="host" id="host">
+  <div class="host" id="host" hidden>
     <div class="host__box">
       <h2>Where should bots run?</h2>
       <p id="hostStatus" class="empty">computer unread. GET /crew/computer not yet.</p>
@@ -175,7 +200,7 @@
       <button class="ghost" id="hostOff" type="button">Keep computer control disarmed</button>
     </div>
   </div>
-  <div class="plugins" id="plugins">
+  <div class="plugins" id="plugins" hidden>
     <div class="plugins__box">
       <div class="plugins__head">
         <h2>Plugins</h2>
@@ -185,7 +210,7 @@
       <div id="pluginList" class="empty">plugins unread. GET /crew/connectors not yet.</div>
     </div>
   </div>
-  <div class="scrim" id="settings">
+  <div class="scrim" id="settings" hidden>
     <div class="dialog">
       <h2>Providers</h2>
       <p class="empty">Paste a live key. Crew writes it to OpenVault. Values are never shown back. Crew does not create NVIDIA/Ollama/OmniRoute accounts for you.</p>
@@ -208,6 +233,11 @@
       stick: true, unread: 0, retry: null, live: false
     };
     const $ = (id) => document.getElementById(id);
+    function setOpen(id, on) {
+      const el = $(id);
+      el.classList.toggle("open", !!on);
+      el.hidden = !on;
+    }
     const api = (path, opts) => fetch(path, Object.assign({ headers: { "Content-Type": "application/json" } }, opts)).then(async (r) => {
       const data = await r.json().catch(() => null);
       if (!r.ok) throw new Error((data && data.detail) || r.statusText || "unread");
@@ -513,8 +543,8 @@
         return;
       }
       node.className = "rail__body rail__hideable";
-      node.innerHTML = state.spaces.map((s, i) =>
-        `<button class="space${s.id === state.spaceId ? " active" : ""}" data-id="${s.id}"><span class="ord">${String(i + 1).padStart(2, "0")}</span>${esc(s.title)}</button>`
+      node.innerHTML = state.spaces.map((s) =>
+        `<button class="space${s.id === state.spaceId ? " active" : ""}" data-id="${s.id}">${esc(s.title)}</button>`
       ).join("");
       node.querySelectorAll(".space").forEach((el) => el.onclick = () => selectSpace(el.dataset.id));
     }
@@ -937,14 +967,13 @@
 
     // -- boot and space switching -------------------------------------------
 
-    async function boot() {
-      const [prov, spaces, mcp, health, roles, keys, plugs, routines, tickets, desk, skills, wakes, belt, imp, detected, computer] = await Promise.all([
+    async function loadRest() {
+      const [prov, mcp, keys, plugs, routines, tickets, desk, skills, wakes, belt, imp, detected, computer] = await Promise.all([
         apiGet("/crew/providers").catch(() => ({ unread: true })),
-        apiGet("/crew/spaces").catch(() => ({ unread: true })),
         apiGet("/crew/mcp").catch(() => ({ unread: true })),
-        apiGet("/crew/health").catch(() => ({ ok: false, unread: true })),
-        apiGet("/crew/roles").catch(() => ({ unread: true })), apiGet("/crew/keys").catch(() => ({ unread: true })),
-        apiGet("/crew/connectors").catch(() => ({ unread: true })), apiGet("/crew/routines").catch(() => ({ unread: true })),
+        apiGet("/crew/keys").catch(() => ({ unread: true })),
+        apiGet("/crew/connectors").catch(() => ({ unread: true })),
+        apiGet("/crew/routines").catch(() => ({ unread: true })),
         apiGet("/crew/tickets").catch(() => ({ unread: true })),
         apiGet("/crew/desk").catch(() => ({ unread: true })),
         apiGet("/crew/skills").catch(() => ({ unread: true })),
@@ -956,11 +985,10 @@
       ]);
       state.planUnread = !detected || detected.unread === true || !detected.pattern;
       state.plan = state.planUnread ? null : detected;
-      renderRoles(roles);
+      if (state.roles.length) renderRoles();
       state.skills = skills || [];
       renderSkills(state.skills);
       setProvider(prov.active, prov.chain, prov);
-      renderEngine(health);
       state.mcp = mcp;
       renderMcp();
       paintHost(computer);
@@ -972,26 +1000,39 @@
       renderDesk(desk);
       renderWakes(wakes);
       renderQueue(belt);
-      state.spacesUnread = !Array.isArray(spaces) || spaces.unread === true;
-      state.spaces = state.spacesUnread ? [] : spaces;
       if (keys && keys.unread === true) {
         renderKeyForm([], { unread: true });
       } else {
         state.keyFields = keys.fields || [];
         renderKeyForm(state.keyFields, keys.status || {});
       }
+    }
+    async function boot() {
+      const healthP = apiGet("/crew/health").catch(() => ({ ok: false, unread: true }));
+      healthP.then(renderEngine);
+      const [health, spaces, roles] = await Promise.all([
+        healthP,
+        apiGet("/crew/spaces", 8000).catch(() => ({ unread: true })),
+        apiGet("/crew/roles", 8000).catch(() => ({ unread: true }))
+      ]);
+      renderEngine(health);
+      renderRoles(roles);
+      state.spacesUnread = !Array.isArray(spaces) || spaces.unread === true;
+      state.spaces = state.spacesUnread ? [] : spaces;
       if (state.spacesUnread) {
         renderSpaces();
         $("log").className = "pane__scroll empty";
         $("log").innerHTML = '<div class="empty">spaces unread. GET /crew/spaces failed. Did not create General.</div>';
+        void loadRest();
         return;
       }
       if (!state.spaces.length) {
-        const created = await apiSend("/crew/spaces", { title: "General" });
+        const created = await apiSend("/crew/spaces", { title: "General" }, 8000);
         state.spaces = [created];
       }
       renderSpaces();
       await selectSpace(state.spaces[0].id);
+      void loadRest();
     }
     async function selectSpace(id) {
       state.spaceId = id;
@@ -1164,7 +1205,7 @@
     });
     $("jump").onclick = toBottom;
     $("newSpace").onclick = async () => {
-      const title = prompt("Space name", "New space");
+      const title = prompt("Chat name", "New chat");
       if (!title) return;
       try {
         const created = await apiSend("/crew/spaces", { title });
@@ -1192,7 +1233,7 @@
       rail.classList.toggle("rail--closed");
       rail.classList.add("rail--pinned");
     };
-    $("toggleInsp").onclick = () => {
+    const toggleInspector = () => {
       const insp = $("insp");
       const autoHidden = window.matchMedia("(max-width: 900px)").matches
         && !insp.classList.contains("inspector--pinned")
@@ -1201,6 +1242,8 @@
       insp.classList.toggle("inspector--closed");
       insp.classList.add("inspector--pinned");
     };
+    $("toggleInsp").onclick = toggleInspector;
+    $("closeInsp").onclick = toggleInspector;
     $("inspTabs").querySelectorAll(".insp-tab").forEach((btn) => {
       btn.onclick = () => {
         const tab = btn.dataset.tab;
@@ -1212,10 +1255,10 @@
     });
     $("uiSmaller").onclick = () => setScale(-0.05);
     $("uiBigger").onclick = () => setScale(0.05);
-    $("openSettings").onclick = () => $("settings").classList.add("open");
-    $("closeSettings").onclick = () => $("settings").classList.remove("open");
-    $("openPlugins").onclick = () => $("plugins").classList.add("open");
-    $("closePlugins").onclick = () => $("plugins").classList.remove("open");
+    $("openSettings").onclick = () => setOpen("settings", true);
+    $("closeSettings").onclick = () => setOpen("settings", false);
+    $("openPlugins").onclick = () => setOpen("plugins", true);
+    $("closePlugins").onclick = () => setOpen("plugins", false);
     $("pluginSearch").oninput = renderPlugins;
     async function runSearch() {
       const q = $("searchQ").value.trim();
@@ -1233,57 +1276,60 @@
           : `<div class="empty" style="padding:1rem">${q.length < 2 ? "Type two characters." : "search none."}</div>`;
       }
       $("searchHits").querySelectorAll(".palette__hit").forEach((el) => el.onclick = () => {
-        $("palette").classList.remove("open");
+        setOpen("palette", false);
         selectSpace(el.dataset.space);
       });
     }
-    function openSearch() { $("palette").classList.add("open"); $("searchQ").focus(); runSearch(); }
+    function openSearch() { setOpen("palette", true); $("searchQ").focus(); runSearch(); }
     $("openSearch").onclick = openSearch;
     $("searchQ").oninput = () => { clearTimeout(state._st); state._st = setTimeout(runSearch, 120); };
     document.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openSearch(); }
       if (e.key === "Escape") {
-        ["palette", "host", "teach", "voice", "settings", "plugins"].forEach((id) => $(id).classList.remove("open"));
+        ["palette", "host", "teach", "voice", "settings", "plugins"].forEach((id) => setOpen(id, false));
       }
     });
-    $("palette").onclick = (e) => { if (e.target.id === "palette") $("palette").classList.remove("open"); };
-    $("settings").onclick = (e) => { if (e.target.id === "settings") $("settings").classList.remove("open"); };
-    $("openHost").onclick = () => $("host").classList.add("open");
-    $("openTeach").onclick = () => $("teach").classList.add("open");
-    $("closeTeach").onclick = () => $("teach").classList.remove("open");
+    $("palette").onclick = (e) => { if (e.target.id === "palette") setOpen("palette", false); };
+    $("settings").onclick = (e) => { if (e.target.id === "settings") setOpen("settings", false); };
+    ["teach", "voice", "host", "plugins"].forEach((id) => {
+      $(id).onclick = (e) => { if (e.target.id === id) setOpen(id, false); };
+    });
+    $("openHost").onclick = () => setOpen("host", true);
+    $("openTeach").onclick = () => setOpen("teach", true);
+    $("closeTeach").onclick = () => setOpen("teach", false);
     $("saveSkill").onclick = async () => {
       try {
         await apiSend("/crew/skills", {
           title: $("skillName").value.trim() || "skill",
           body: $("skillBody").value.trim() || "Goal:\nSteps:\nDo not:\n",
         });
-        $("teach").classList.remove("open");
+        setOpen("teach", false);
         state.skills = await apiGet("/crew/skills").catch(() => state.skills);
         renderSkills(state.skills);
         toast("Skill saved.");
       } catch (err) { toast(err.message, "bad"); }
     };
     $("openVoice").onclick = async () => {
-      $("voice").classList.add("open");
+      setOpen("voice", true);
       try {
         const v = await apiGet("/crew/voice");
         $("voiceStatus").textContent = v.reason || "voice none. Crew will not fake speech.";
       } catch (err) { $("voiceStatus").textContent = "voice unread. GET /crew/voice failed."; }
     };
-    $("closeVoice").onclick = () => $("voice").classList.remove("open");
+    $("closeVoice").onclick = () => setOpen("voice", false);
     $("hostThis").onclick = async () => {
       try {
         await apiSend("/crew/computer", { host: "this-pc" });
         state.mcp = await apiGet("/crew/mcp").catch(() => ({ unread: true }));
         renderMcp();
         await refreshHost();
-        $("host").classList.remove("open");
+        setOpen("host", false);
       } catch (err) { toast(err.message, "bad"); }
     };
     $("hostOff").onclick = async () => {
       try { await apiSend("/crew/computer", { host: "off" }); }
       catch (err) { toast(err.message, "bad"); }
-      $("host").classList.remove("open");
+      setOpen("host", false);
       try { state.mcp = await apiGet("/crew/mcp"); renderMcp(); }
       catch (err) { state.mcp = { unread: true }; renderMcp(); }
       await refreshHost();
@@ -1298,7 +1344,7 @@
         setProvider(saved.active, saved.chain);
         renderKeyForm(state.keyFields, saved.status);
         $("keysForm").querySelectorAll("input").forEach((el) => { el.value = ""; });
-        $("settings").classList.remove("open");
+        setOpen("settings", false);
         toast("Keys saved to OpenVault.");
       } catch (err) { toast(err.message, "bad"); }
     };
@@ -1358,3 +1404,4 @@
   </script>
 </body>
 </html>
+

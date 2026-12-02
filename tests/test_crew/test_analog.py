@@ -85,6 +85,41 @@ def test_analog_clone_writes_tokens_not_their_assets(tmp_path, monkeypatch) -> N
     assert "<script>alert(1)</script>" not in html
 
 
+def test_analog_clone_missing_impeccable_names_install_url(tmp_path, monkeypatch) -> None:
+    from CortexOS.crew import analog as analog_mod
+    from CortexOS.crew import research
+
+    monkeypatch.setattr(
+        research,
+        "web_fetch",
+        lambda url, max_chars=16000: {
+            "ok": True,
+            "url": url,
+            "title": "Igloo",
+            "text": "font-family: Georgia, serif; color: #1a1714;",
+        },
+    )
+    monkeypatch.setattr(research, "github_search", lambda query, limit=5: {"ok": True, "repos": [], "web": []})
+    monkeypatch.setattr(research, "web_search", lambda query, max_results=5: {"ok": True, "results": []})
+    monkeypatch.setattr(analog_mod, "_open_local", lambda _p: False)
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    ws = workspace_for(tmp_path, "space1")
+    out = analog_clone(
+        "clone https://www.igloo.inc/",
+        ws,
+        skills_dir=skills,
+        open_browser=False,
+    )
+    assert out["ok"] is True
+    notes = (tmp_path / "spaces" / "space1" / "ws" / "ANALOG.md").read_text(encoding="utf-8")
+    assert "https://github.com/pbakaus/impeccable" in notes
+    assert "Apache-2.0" in notes
+    assert "do not dump the repo" in notes.lower()
+    assert "https://github.com/MengTo/Skills" in notes
+    assert "anthropics/skills" in notes
+
+
 def test_analog_clone_refuses_loopback_and_does_not_write(tmp_path, monkeypatch) -> None:
     from CortexOS.crew import analog as analog_mod
     from CortexOS.crew import research

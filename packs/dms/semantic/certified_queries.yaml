@@ -63,6 +63,9 @@ certified:
 
   - id: cq_capacity_utilisation
     question: "Show warehouse capacity utilisation"
+    synonyms:
+      - "how full are the warehouses"
+      - "warehouse capacity utilisation"
     sql: >
       SELECT location_code, ROUND(100.0 * current_load_kg / capacity_kg, 1) AS pct_used
       FROM locations
@@ -170,3 +173,63 @@ certified:
     verified_by: seed
     verified_at: "2026-07-20"
     tags: [suppliers, time]
+
+  - id: cq_spend_total
+    question: "What is our total spend?"
+    synonyms:
+      - "total spend"
+      - "what is total spend"
+      - "what is our spend"
+    sql: >
+      SELECT ROUND(SUM(i.quantity_kg * i.unit_cost_myr), 2) AS total_spend_myr
+      FROM inventory i JOIN suppliers s ON i.supplier_id = s.supplier_id
+    verified_by: seed
+    verified_at: "2026-09-13"
+    tags: [suppliers, aggregate]
+
+  # inventory is one row per lot (~14.5 lots/SKU). JOIN inventory ON sku
+  # fans outbound sales ~14.8x and can flip rank (FOOD_DRY vs FOOD_COLD).
+  - id: cq_top3_category_sales
+    question: "show top 3 category sales"
+    synonyms:
+      - "show top 3 categoty sales"
+      - "top 3 categoty sales"
+      - "top 3 category sales"
+      - "top 3 categories by sales value"
+    sql: >
+      SELECT c.category,
+             ROUND(SUM(t.quantity_kg * t.unit_cost_myr), 2) AS sales_value_myr
+      FROM transactions t
+      JOIN (SELECT DISTINCT sku, category FROM inventory) c ON t.sku = c.sku
+      WHERE t.txn_type = 'OUT'
+      GROUP BY c.category
+      ORDER BY sales_value_myr DESC, c.category ASC
+      LIMIT 3
+    verified_by: seed
+    verified_at: "2026-09-04"
+    tags: [sales, rank]
+
+  - id: cq_delayed_count
+    question: "How many delayed shipments are there?"
+    synonyms:
+      - "how many delayed shipments"
+      - "delayed shipment count"
+    sql: >
+      SELECT COUNT(*) AS delayed_count
+      FROM shipments
+      WHERE status = 'DELAYED'
+    verified_by: seed
+    verified_at: "2026-09-13"
+    tags: [shipments, count]
+
+  - id: cq_stock_by_bin
+    question: "What is total stock value by storage bin?"
+    synonyms:
+      - "stock value by storage bin"
+      - "stock by bin"
+    sql: >
+      SELECT storage_bin, SUM(quantity_kg * unit_cost_myr) AS total_value_myr
+      FROM inventory GROUP BY storage_bin
+    verified_by: seed
+    verified_at: "2026-09-13"
+    tags: [inventory, storage]

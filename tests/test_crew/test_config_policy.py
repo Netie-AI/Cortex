@@ -106,6 +106,20 @@ def test_policy_master_switch_and_arming_fail_closed() -> None:
     decision, _ = policy.decide("BrandNewTool", server="windows-mcp", armed=True, master_on=True)
     assert decision == policy.CONFIRM
 
+    decision, why = policy.decide(
+        "kb_search", server="netie-kb", armed=True, master_on=False
+    )
+    assert decision == policy.ALLOW
+    assert "R-0016" in why
+    decision, why = policy.decide(
+        "kb_search", server="netie-kb", armed=False, master_on=False
+    )
+    assert decision == policy.DENY and "not armed" in why
+    decision, why = policy.decide(
+        "click", server="netie-kb", armed=True, master_on=False
+    )
+    assert decision == policy.DENY and "does not expose" in why
+
     # crew-internal tools are allowed; unknown internal names are not
     assert policy.decide("cortex_ask", server=None, armed=False, master_on=False)[0] == policy.ALLOW
     assert policy.decide("netie_board", server=None, armed=False, master_on=False)[0] == policy.ALLOW

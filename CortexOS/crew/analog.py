@@ -114,16 +114,25 @@ def _font(text: str) -> str:
     return fam[:80] if fam else "Georgia, 'Times New Roman', serif"
 
 
+# analog-surface names these; Teach stores a short playbook, never the repo tree.
+_INSTALL_LINKS = (
+    "No impeccable skill on disk. Install links only; do not dump the repo. "
+    "impeccable Apache-2.0: https://github.com/pbakaus/impeccable "
+    "MengTo: https://github.com/MengTo/Skills "
+    "Frontend-Design: https://github.com/anthropics/skills/tree/main/skills/frontend-design"
+)
+
+
 def _skill_note(skills_dir: Any) -> str:
     if skills_dir is None:
-        return ""
+        return _INSTALL_LINKS
     path = skills_dir / "impeccable.md"
     try:
         if path.is_file():
             return "impeccable (design-rules) is on the roster; apply contrast and type hierarchy."
     except OSError:
-        return ""
-    return ""
+        return _INSTALL_LINKS
+    return _INSTALL_LINKS
 
 
 def _tool_lines(blob: dict[str, Any]) -> list[str]:
@@ -154,7 +163,7 @@ def _notes(
         "Source title kept as analog-of, not as our brand.",
         f"Colors: {', '.join(colors)}",
         f"Type: {font}",
-        skill_note or "No impeccable skill on disk.",
+        skill_note or _INSTALL_LINKS,
         "",
         "Clone/design search (free first):",
         *(_tool_lines(tools) or ["- (no github hits)"]),

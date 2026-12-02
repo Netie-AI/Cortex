@@ -1,6 +1,18 @@
 # CHANGELOG.md
 Append-only. Older DMS-era notes: `CHANGELOG_DMS.md`.
 
+## 2026-09-13 -- Warehouse storage + delayed certified queries
+
+- `cq_delayed_count` and `cq_stock_by_bin` are L0. Capacity synonym
+  `how full are the warehouses`. Match tests in `test_spend_not_revenue.py`.
+  Live Chat picks these up only after `:8010` reload. Do not recycle unless asked.
+
+## 2026-09-06 -- Control feature + hidden backends
+
+- `/cortex/control/` embeds Netie Control (display iframe, does not start :8040).
+- Crew inspector Control tab same. night_watch starts Crew/OV with CreateNoWindow,
+  not Minimized consoles. Do not popup Docker/Plane unless the founder prompted.
+
 ## 2026-09-05 -- open PRs is not open a PR
 
 - `scheduled_work` `pr_create` no longer matches "open PRs". Review

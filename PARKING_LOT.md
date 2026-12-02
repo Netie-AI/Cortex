@@ -95,6 +95,8 @@ measured hotspot (cProfile / py-spy) shows >10% of governed request time in a
 listed path.
 
 ### P19 open distill debts
+- [ ] Crew UI Cursor-style Thought/step list (Click Chat, Paste Hi, Click send) and Pointer HUD showing that list -- PARK after Cortex F40. Unlock: founder amends Cortex PRD-001 section 3 Cowork-ticker-chrome OOS. Skill-text step-log is LIVE in `claude-desktop-ping.md`. Do not expand Pointer#66. -- `distill: skill_distill/captures/2026-09-11_cursor_claude-desktop-uacc-ping.md`
+- [ ] Session-limit can kill only the synthesis step; parent must rank locally and still build — `distill: skill_distill/captures/2026-08-27_claude-code_workflows-runtime.md`
 - [ ] Rank phase must checkpoint survey JSON so a session-limit cannot drop the work-list — `distill: skill_distill/captures/2026-08-27_claude-code_workflows-runtime.md`
 - [ ] GitHub CI pytest is already on push/PR; missing piece is oracle/accuracy gates (F42) — `distill: skill_distill/captures/2026-08-27_cursor_dms-local-ci-bootstrap.md`
 - [ ] GitHub CI pytest is already on push/PR; missing piece is oracle/accuracy CLI (F42) — `distill: skill_distill/captures/2026-08-27_cursor_dms-local-ci-bootstrap.md`

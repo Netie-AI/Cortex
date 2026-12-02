@@ -7,7 +7,7 @@
 | Root | `skill_distill/` |
 | Policy | Capture → Normalize → Learn → Promote (rules/skills/subagents) → Parking-lot if deferred |
 | Owners | Netie engine (Cortex) builders |
-| Last process | 2026-08-28T06:51:42Z (1 capture(s) ingested) |
+| Last process | 2026-09-09T09:21:07Z (23 capture(s) ingested) |
 
 ---
 
@@ -89,7 +89,7 @@ Use this when starting a full distill sprint. Check boxes only after a capture e
 - [x] Connector search (directory surfacing)
 - [x] Skills vs Connectors vs Plugins (Customize)
 - [x] Claude Code settings vs chat Capabilities
-- [ ] Cowork / Claude in Chrome differences
+- [x] Cowork / Claude in Chrome differences _(live 2026-09-09 — `captures/2026-09-09_cowork_laptop-control.md`; DISTILL primitives, BAN chrome/cloud-upload)_
 
 ### Claude Code agentic runtime
 - [x] One-shot plan mode (plan → execute all tasks) _(live 2026-07-25 — `captures/2026-07-25_claude-code_all-lanes.md`)_

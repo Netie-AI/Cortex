@@ -12,6 +12,8 @@ $env:PYTHONPATH = $Root
 $env:CREW_PORT = "$Port"
 $env:CREW_ENGINE_URL = $EngineUrl
 $env:CORTEX_COMPUTER_CONTROL = "1"
+# Armed MCP starts on first tool call, then Crew suspends it. Keep the window short on 16 GB laptops.
+$env:CREW_MCP_IDLE_STOP_S = "60"
 
 function HttpOk([string]$Url) {
     try {
@@ -47,10 +49,14 @@ if (PortHeld $Port) {
     exit 1
 }
 
-$py = Get-Command python -ErrorAction SilentlyContinue
-if (-not $py) {
-    Write-Error "python not found on PATH"
-    exit 1
+$py = Join-Path $Root ".venv\Scripts\python.exe"
+if (-not (Test-Path $py)) {
+    $cmd = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $cmd) {
+        Write-Error "python not found. Need D:\Cortex\.venv\Scripts\python.exe"
+        exit 1
+    }
+    $py = $cmd.Source
 }
 
 Write-Host "Cortex Crew -> http://127.0.0.1:$Port" -ForegroundColor Cyan
@@ -58,4 +64,4 @@ Write-Host "Engine bridge: $EngineUrl  (set CREW_ENGINE_URL to change)" -Foregro
 Write-Host "Paste keys in the UI (Providers / API keys) or set ANTHROPIC_API_KEY / OPENROUTER_API_KEY / DEEPSEEK_API_KEY / OPENAI_API_KEY / CREW_MODEL" -ForegroundColor Gray
 Write-Host "Computer control ON (CORTEX_COMPUTER_CONTROL=1). Arm UACC/windows-mcp in the panel. Mutating tools still Confirm." -ForegroundColor Gray
 
-python -m CortexOS.crew --host 127.0.0.1 --port $Port
+& $py -m CortexOS.crew --host 127.0.0.1 --port $Port

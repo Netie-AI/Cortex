@@ -82,7 +82,9 @@ def test_health_pings_openvault_once(client, monkeypatch: pytest.MonkeyPatch) ->
     health = client.http.get("/crew/health").json()
     elapsed = time.perf_counter() - t0
     assert n["n"] == 1
-    assert elapsed < 0.6
+    # Win32 TestClient + first to_thread ~0.4s over the 0.35s mock. Cap is
+    # under GH_WAIT_S 1.5 so a stacked gh/IMAP wait still fails.
+    assert elapsed < 1.2
     assert health["openvault"]["ok"] is False
 
 
@@ -292,6 +294,10 @@ def test_ui_index_is_served(client) -> None:
     assert "rail--pinned" in page.text
     assert "inspector--pinned" in page.text
     assert "Control does not start Cortex." in page.text
+    assert "Crew does not start Control (R-0015)" in page.text
+    assert 'id="controlFrame"' in page.text
+    assert 'src="http://127.0.0.1:8040/"' in page.text
+    assert 'data-tab="control"' in page.text
     assert "Control does not POST wakes" in page.text
     assert "skills unread" in page.text
     assert "tickets unread" in page.text
@@ -340,6 +346,8 @@ def test_ui_index_is_served(client) -> None:
     assert "GET /crew/health not yet." in page.text
     assert "engine unread. GET /crew/health failed." in page.text
     assert 'apiGet("/crew/health").catch(() => ({ ok: false, unread: true }))' in page.text
+    assert "const healthP = apiGet(\"/crew/health\")" in page.text
+    assert "healthP.then(renderEngine)" in page.text
     assert "voice unread" in page.text
     assert "voice unread. GET /crew/voice failed." in page.text
     assert "voice none. Crew will not fake speech." in page.text
@@ -359,6 +367,13 @@ def test_ui_index_is_served(client) -> None:
     assert ">unread</span>" in page.text
     assert page.text.count('<div class="composer">') == 1
     assert page.text.count("composer__input") == 1
+    assert page.text.count('id="conn"') == 1
+    assert page.text.count('id="engineChip"') == 1
+    assert page.text.count('id="openTeach"') == 1
+    assert page.text.count('id="runStatus"') == 1
+    assert 'id="teach" hidden' in page.text
+    assert "function setOpen" in page.text
+    assert 'class="gear" id="openTeach"' in page.text
     assert "Crew owns leases" in page.text
     assert "Voice" in page.text
     assert "matchMedia" in page.text
@@ -381,6 +396,7 @@ def test_ui_index_is_served(client) -> None:
     assert b"#hostStatus.empty" in css.content
     assert b"#log.empty" in css.content
     assert b"--note" in css.content
+    assert b".pane__head > :not(h1):not(#toggleInsp)" in css.content
     gone = client.http.get("/stolen.css")
     assert gone.status_code == 410
     assert client.http.get("/favicon.ico").status_code == 204

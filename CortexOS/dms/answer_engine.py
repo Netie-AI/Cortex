@@ -1404,13 +1404,8 @@ def answer(
         refused = _shape_refusal(question)
         if refused:
             return _abs(refused)
-        unknown = undefined_subject(question)
-        if unknown:
-            named = ", ".join(_answerable_entities())
-            return _abs(
-                f"the question names '{unknown}', which the semantic layer does "
-                f"not define; it can answer about {named}"
-            )
+        # Certified synonyms (F32 `categoty`) must win before unknown-noun.
+        # Unknown-first never reaches the synonym index.
         cq = match_certified(question)
         if cq is not None:
             sql, layer, badge = cq.sql, "certified", "certified"
@@ -1424,7 +1419,14 @@ def answer(
             sql, violations = normalize_certified_sql(cq)
             if violations:
                 return _abs(f"certified query {cq.id} unresolved literal {violations}")
-        else:
+        if sql is None:
+            unknown = undefined_subject(question)
+            if unknown:
+                named = ", ".join(_answerable_entities())
+                return _abs(
+                    f"the question names '{unknown}', which the semantic layer does "
+                    f"not define; it can answer about {named}"
+                )
             plan = route_to_metric(question)
             if plan is not None:
                 from packs.dms.semantic.loader import SemanticError, compile_metric, load_all

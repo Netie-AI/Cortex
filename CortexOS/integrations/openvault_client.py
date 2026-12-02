@@ -1,8 +1,9 @@
 """Shared OpenVault HTTP client — resilient paths, no secrets in logs.
 
 Cortex is a *consumer* of OpenVault (PRODUCT_ROLES): keys, gate, FreeRoute budget,
-and access routing. Memory stays on Cortex ``/api/memory/*``; OpenVault only
-signposts it via ``/api/access/resolve``.
+and access routing. Daily facts and profile fields stay on Cortex
+``/api/memory/*``. OpenVault holds keys plus irreversible identifiers
+(DR-0015) and only signposts memory via ``/api/access/resolve``.
 
 Canonical paths are tried first; legacy aliases are fallbacks so older installs
 and half-upgraded stacks still work.

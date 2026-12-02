@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import pytest
+
 from CortexOS.crew import config, openvault
+from CortexOS.crew.llm import LLMError
 
 
 class _FakeResp:
@@ -243,6 +246,206 @@ def test_register_wizard_skips_vault_when_asked(monkeypatch) -> None:
 # CI failure whether or not the value is fake. The assertions below only need a
 # distinctive string, so there is no reason to write a realistic secret here.
 FAKE_CURSOR_KEY = "cursor-test-value-do-not-leak"
+
+
+@pytest.mark.asyncio
+async def test_openvault_chat_forwards_tools_for_any_model(monkeypatch) -> None:
+    seen: dict[str, object] = {}
+
+    class _Resp:
+        status_code = 200
+
+        def json(self) -> dict:
+            return {
+                "choices": [
+                    {
+                        "message": {"content": "ok", "tool_calls": []},
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {},
+                "model": "grok-4.6",
+            }
+
+    class Client:
+        def __init__(self, *a, **k):  # noqa: ANN002, ANN003
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):  # noqa: ANN002
+            return False
+
+        async def post(self, url: str, json: dict) -> _Resp:
+            seen["url"] = url
+            seen["payload"] = json
+            return _Resp()
+
+    monkeypatch.setattr(openvault.httpx, "AsyncClient", Client)
+    tools = [
+        {
+            "type": "function",
+            "function": {"name": "mcp_uacc_execute_actions", "parameters": {"type": "object"}},
+        }
+    ]
+    result = await openvault.chat(
+        [{"role": "user", "content": "hi"}],
+        tools=tools,
+        model="grok-4.6",
+    )
+    payload = seen["payload"]
+    assert isinstance(payload, dict)
+    assert payload["tools"] == tools
+    assert payload["tool_choice"] == "auto"
+    assert payload["model"] == "grok-4.6"
+    assert result.text == "ok"
+
+
+@pytest.mark.asyncio
+async def test_chat_names_sealed_vault(monkeypatch) -> None:
+    class _Resp:
+        status_code = 403
+        text = '{"error":{"type":"openvault_vault_sealed"}}'
+
+        def json(self) -> dict:
+            return {"error": {"message": "vault sealed", "type": "openvault_vault_sealed"}}
+
+    class Client:
+        def __init__(self, *a, **k):  # noqa: ANN002, ANN003
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):  # noqa: ANN002
+            return False
+
+        async def post(self, url: str, json: dict) -> _Resp:
+            return _Resp()
+
+    monkeypatch.setattr(openvault.httpx, "AsyncClient", Client)
+    with pytest.raises(LLMError, match="sealed"):
+        await openvault.chat([{"role": "user", "content": "hi"}])
+
+
+@pytest.mark.asyncio
+async def test_chat_retries_after_missing_base_url(monkeypatch) -> None:
+    n = {"n": 0, "disabled": 0}
+
+    class _Resp:
+        def __init__(self, status_code: int, payload: dict) -> None:
+            self.status_code = status_code
+            self._payload = payload
+            self.text = str(payload)
+
+        def json(self) -> dict:
+            return self._payload
+
+    class Client:
+        def __init__(self, *a, **k):  # noqa: ANN002, ANN003
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):  # noqa: ANN002
+            return False
+
+        async def post(self, url: str, json: dict) -> _Resp:
+            n["n"] += 1
+            if n["n"] == 1:
+                return _Resp(
+                    400,
+                    {
+                        "error": {
+                            "message": "request rejected by upstream (non-retryable)",
+                            "type": "openvault_non_retryable",
+                            "details": ["SEA_LION_API_KEY: missing base_url"],
+                        }
+                    },
+                )
+            return _Resp(
+                200,
+                {
+                    "choices": [{"message": {"content": "ok", "tool_calls": []}, "finish_reason": "stop"}],
+                    "usage": {},
+                    "model": "openrouter/auto",
+                },
+            )
+
+    monkeypatch.setattr(openvault.httpx, "AsyncClient", Client)
+
+    def disable() -> dict:
+        n["disabled"] += 1
+        return {"ok": True, "disabled": ["SEA_LION_API_KEY"]}
+
+    monkeypatch.setattr(openvault, "disable_unusable_custom_keys", disable)
+    monkeypatch.setattr(openvault, "disable_hops_from_details", lambda details: {"ok": True})
+    result = await openvault.chat([{"role": "user", "content": "hi"}])
+    assert n["n"] == 2
+    assert n["disabled"] == 1
+    assert result.text == "ok"
+
+
+@pytest.mark.asyncio
+async def test_chat_retries_after_google_400(monkeypatch) -> None:
+    n = {"n": 0, "hops": 0}
+
+    class _Resp:
+        def __init__(self, status_code: int, payload: dict) -> None:
+            self.status_code = status_code
+            self._payload = payload
+            self.text = str(payload)
+
+        def json(self) -> dict:
+            return self._payload
+
+    class Client:
+        def __init__(self, *a, **k):  # noqa: ANN002, ANN003
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):  # noqa: ANN002
+            return False
+
+        async def post(self, url: str, json: dict) -> _Resp:
+            n["n"] += 1
+            if n["n"] == 1:
+                return _Resp(
+                    400,
+                    {
+                        "error": {
+                            "message": "request rejected by upstream (non-retryable)",
+                            "type": "openvault_non_retryable",
+                            "details": ["Google AI Studio ····NmgQ: HTTP 400 (non_retryable)"],
+                        }
+                    },
+                )
+            return _Resp(
+                200,
+                {
+                    "choices": [{"message": {"content": "ok", "tool_calls": []}, "finish_reason": "stop"}],
+                    "usage": {},
+                    "model": "openrouter/auto",
+                },
+            )
+
+    monkeypatch.setattr(openvault.httpx, "AsyncClient", Client)
+    monkeypatch.setattr(openvault, "disable_unusable_custom_keys", lambda: {"ok": True})
+
+    def hops(details):  # noqa: ANN001
+        n["hops"] += 1
+        assert "NmgQ" in str(details)
+        return {"ok": True, "disabled": ["Google AI Studio"]}
+
+    monkeypatch.setattr(openvault, "disable_hops_from_details", hops)
+    result = await openvault.chat([{"role": "user", "content": "hi"}])
+    assert n["n"] == 2
+    assert n["hops"] == 1
+    assert result.text == "ok"
 
 
 def test_cursor_key_status_never_returns_secret(monkeypatch) -> None:

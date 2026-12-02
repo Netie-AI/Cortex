@@ -2,21 +2,17 @@
   {
     "name": "uacc",
     "command": [
-      "uv",
-      "tool",
-      "run",
-      "--from",
-      "uacc",
-      "--with",
-      "mcp<2",
-      "uacc-mcp"
+      "C:\\Users\\OoiJianHong\\AppData\\Local\\Programs\\Python\\Python312\\Scripts\\uacc-mcp.exe"
     ],
     "cwd": null,
     "env": {
       "UACC_SAFE_MODE": "true",
-      "UACC_HUMAN_MIMICRY": "false"
+      "UACC_HUMAN_MIMICRY": "false",
+      "UACC_OCR_HEAVY": "false"
     },
-    "armed": true
+    "armed": false,
+    "kind": "computer",
+    "url": null
   },
   {
     "name": "windows-mcp",
@@ -33,7 +29,9 @@
     "env": {
       "ANONYMIZED_TELEMETRY": "false"
     },
-    "armed": false
+    "armed": false,
+    "kind": "computer",
+    "url": null
   },
   {
     "name": "computer-control-mcp",
@@ -47,6 +45,17 @@
     ],
     "cwd": null,
     "env": {},
-    "armed": false
+    "armed": false,
+    "kind": "computer",
+    "url": null
+  },
+  {
+    "name": "netie-kb",
+    "command": [],
+    "cwd": null,
+    "env": {},
+    "armed": false,
+    "kind": "registry",
+    "url": "http://127.0.0.1:8030/mcp"
   }
 ]

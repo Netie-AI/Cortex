@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git -C /d/Cortex log --oneline -15)",
+      "Bash(git -C /d/Cortex branch -a)"
+    ]
+  }
+}

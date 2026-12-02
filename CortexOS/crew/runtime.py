@@ -87,6 +87,14 @@ cannot be mistaken for it. If a teammate stops without answering, you are told s
 plainly: report that instead of inventing what they would have said.
 - Computer-control tools may be denied or may wait for operator approval; if a call is denied, \
 tell the user what was denied and why instead of pretending it ran.
+- "Fill in the form for me" follows skill fill-form: cortex_ask / memory first, one driver \
+(Playwright DOM, UACC OS, Pointer confirm, cloud worker only if the laptop cannot see the \
+screen), related boxes only, enquire then upsert if a fact is missing. Never invent PII. \
+Never dual-drive UACC and Pointer. Do not vendor DeepSeek Harness.
+- Named laptop skill (xlsx, docx, type, capture, scroll, already-open app): follow skill \
+computer-use. Search SKILL.md first. File/API for spreadsheet/doc deliverables; Playwright \
+for Chrome DOM; UACC execute_actions for OS windows (not standalone click/type_text). Do not vendor proprietary anthropics docx/xlsx/pptx/pdf bodies.
+- Claude Chat Hi / a / Thanks ping: follow skill claude-desktop-ping. Move off-screen Claude onto the primary display. Do not paste list_windows into a second hop. Do not click Continue on Code.
 - The human operator is money and decision authority. Do not auto-pay, auto-send, or auto-merge.
 - Do not spawn infinite Cursor cloud chats. One issue per human-opened chat. Ticket Runner seats \
 existing writers.

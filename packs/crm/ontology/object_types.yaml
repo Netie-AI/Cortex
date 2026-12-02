@@ -1,3 +1,6 @@
+# O7 demo scaffold (Account/Contact/Opportunity). Not production CRM.
+# Next vertical: D:\DMS\docs\NEXT_COMPANY_ONTOLOGY_SCALE.md -- author YAML
+# after DESCRIBE of landed bronze. Do not add objects a customer has not copied.
 object_types:
   - id: account
     description: "A company or organization the business sells to."

@@ -211,6 +211,7 @@ async def chat(
     max_tokens: int = 2048,
     timeout: int = 180,
     model: str = "auto",
+    _retried: bool = False,
 ) -> LLMResult:
     payload: dict[str, Any] = {
         "model": resolve_ov_model(model),
@@ -228,6 +229,41 @@ async def chat(
         raise LLMError(f"OpenVault unreachable ({type(exc).__name__})") from exc
     if resp.status_code != 200:
         detail = resp.text[:400]
+        err_type = ""
+        extra = None
+        try:
+            blob = resp.json()
+            err = blob.get("error") if isinstance(blob, dict) else None
+            if isinstance(err, dict):
+                err_type = str(err.get("type") or "")
+                detail = str(err.get("message") or detail)
+                extra = err.get("details")
+                if extra:
+                    detail = f"{detail} {extra}"[:400]
+        except ValueError:
+            pass
+        if resp.status_code == 403 or err_type == "openvault_vault_sealed":
+            raise LLMError(
+                "OpenVault vault is sealed. Unseal at http://127.0.0.1:5000 first."
+            )
+        if (
+            not _retried
+            and resp.status_code == 400
+            and (
+                "missing base_url" in detail.lower()
+                or err_type == "openvault_non_retryable"
+            )
+        ):
+            disable_unusable_custom_keys()
+            disable_hops_from_details(extra)
+            return await chat(
+                messages,
+                tools=tools,
+                max_tokens=max_tokens,
+                timeout=timeout,
+                model=model,
+                _retried=True,
+            )
         raise LLMError(f"OpenVault HTTP {resp.status_code}: {detail}")
     data = resp.json()
     choice = (data.get("choices") or [{}])[0]
@@ -421,6 +457,48 @@ def disable_seeded_cortex_primary() -> dict[str, Any]:
         if resp.status_code >= 400:
             return {"ok": False, "detail": f"HTTP {resp.status_code}: {resp.text[:200]}"}
         return {"ok": True, "id": target.get("id"), "detail": "disabled"}
+    except httpx.HTTPError as exc:
+        return {"ok": False, "detail": f"{type(exc).__name__}"}
+
+
+def disable_hops_from_details(details: Any) -> dict[str, Any]:
+    """Turn off hops named in an OpenVault 400 details list. Live PID still
+    treats hop 400 as job=dead, so Crew must hide that key before retry."""
+    blobs = details if isinstance(details, list) else ([details] if details else [])
+    if not blobs:
+        return {"ok": False, "detail": "no details"}
+    if os.environ.get("CREW_OPENVAULT", "1") == "0":
+        return {"ok": False, "detail": "CREW_OPENVAULT=0"}
+    hay = " ".join(str(b) for b in blobs)
+    disabled: list[str] = []
+    try:
+        with httpx.Client(timeout=8.0) as client:
+            listing = client.get(f"{base_url()}/api/keys")
+            if listing.status_code != 200:
+                return {"ok": False, "detail": f"list HTTP {listing.status_code}"}
+            rows = (listing.json() or {}).get("keys") or []
+            for row in rows:
+                if not isinstance(row, dict) or not row.get("enabled"):
+                    continue
+                lab = str(row.get("label") or "")
+                tail = "".join(ch for ch in lab[-8:] if ch.isalnum())
+                hit = bool(lab) and (lab in hay or (len(tail) >= 4 and tail[-4:] in hay))
+                if not hit:
+                    continue
+                key_id = str(row.get("id") or "")
+                if not key_id:
+                    continue
+                resp = client.patch(
+                    f"{base_url()}/api/keys/{key_id}",
+                    json={"enabled": False},
+                )
+                if resp.status_code < 400:
+                    disabled.append(lab or key_id)
+        return {
+            "ok": True,
+            "disabled": disabled,
+            "detail": "disabled hops from 400 details" if disabled else "none",
+        }
     except httpx.HTTPError as exc:
         return {"ok": False, "detail": f"{type(exc).__name__}"}
 
