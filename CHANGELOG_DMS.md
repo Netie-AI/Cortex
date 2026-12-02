@@ -20,6 +20,7 @@ found: SQL longer than 60 lines followed by prose ("no FROM"), and a
 ```` ```sqlite ```` fence ("fenced SQL does not parse"). Tests:
 `tests/dms/test_insights_no_select_01.py`, including a `/v1/insights` route
 case that returns the SQL intact and runs it; 5 of its 6 fail on main.
+A fenced ```` ```sql ```` block is taken before that ordering heuristic. Lands with dms#783.
 
 ## SPACE-CATALOG-UNBOUND-01 -- 2026-12-02
 

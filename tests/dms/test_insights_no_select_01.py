@@ -7,10 +7,12 @@ WITH query in model output". ``_unfenced`` tried keyword starts in text order
 and stopped after ``_MAX_STARTS``. A preamble that says "with" or "select"
 twenty times used the whole bound, so the SQL after it was never parsed.
 
-Now upper-case keywords and keywords that open a line are tried first. The
-bound is unchanged. A query earlier in the text that this order skips is still
-refused as a second statement. When nothing is found, the reason names the
-output's shape in sizes only, never its text.
+A fenced ```sql block is taken first. Otherwise upper-case keywords and
+keywords that open a line are tried first. The bound is unchanged. A query
+earlier in the text that this order skips is still refused as a second
+statement. When nothing is found, the reason is the one dms#783 copies onto
+the ask-back: ``no SELECT or WITH query in model output``, plus the output's
+shape in sizes only, never its text.
 
 That the live replies had this shape is a claim until the next armed run shows
 the shape note. The route test below proves the drop and the fix on
@@ -57,13 +59,46 @@ def test_a_skipped_lower_case_query_before_the_sql_still_refuses() -> None:
     assert got.reason.startswith("more than one statement in model output ("), got.reason
 
 
+#: dms#783 puts this string on the ask-back and, with this PR, the shape after it.
+NO_SQL = "no SELECT or WITH query in model output"
+
+
 def test_no_sql_names_the_shape_and_never_the_text() -> None:
     secret_word = "Zanzibarquartz"
     got = extract_statement(PREAMBLE + f" {secret_word} has no query.")
     assert got.sql is None
-    assert got.reason.startswith("no SELECT or WITH query in model output ("), got.reason
+    assert got.reason.startswith(NO_SQL + " ("), got.reason
     assert "SELECT/WITH words" in got.reason and "chars" in got.reason
+    assert "fence marks" in got.reason
     assert secret_word not in got.reason and "Alameda" not in got.reason
+
+
+def test_twenty_five_reasoning_lines_then_a_select_is_extracted() -> None:
+    """25 lines, each with mid-sentence keywords, still past the 20-start bound."""
+    lines = [
+        f"Step {i}: start with the grain and select the measure for this pass."
+        for i in range(25)
+    ]
+    prose = "\n".join(lines)
+    assert len(lines) >= 25
+    assert len(sql_extract._START.findall(prose)) > sql_extract._MAX_STARTS
+    sql = "SELECT cdscode FROM bronze.schools"
+    got = extract_statement(prose + "\n" + sql)
+    assert got.sql == sql, got.reason
+
+
+def test_fenced_sql_block_wins_over_prose_sql() -> None:
+    prose_sql = "SELECT decoy FROM decoy_table"
+    notes = "\n".join(
+        f"Note {i}: compare with the prose select above before trusting it." for i in range(25)
+    )
+    fenced = f"```sql\n{LEGIT_WITH}\n```"
+    got = extract_statement(prose_sql + "\n" + notes + "\n" + fenced)
+    assert got.sql == LEGIT_WITH, got.reason
+    # An earlier fence that is not SQL must not hide the ```sql block either.
+    earlier = "```\nI will select a plan and start with the schema.\n```\n"
+    got = extract_statement(earlier + prose_sql + "\n" + fenced)
+    assert got.sql == LEGIT_WITH, got.reason
 
 
 def test_hostile_size_is_still_bounded() -> None:

@@ -28,6 +28,10 @@ import sqlglot
 from sqlglot import exp
 
 _SQL_FENCE = re.compile(r"```(?:sql|duckdb)?\s*(.*?)```", re.I | re.S)
+#: A ```sql fence is structural, so it is tried before any other fence and
+#: before the unfenced ordering heuristic. The word boundary keeps ```sqlite
+#: on the general fence path (that shape still does not parse).
+_SQL_TAG = re.compile(r"```sql\b\s*(.*?)```", re.I | re.S)
 _FENCE_MARK = re.compile(r"```(?:sql|duckdb)?", re.I)
 #: Offsets where a statement may begin. Only a start finder: whether the text
 #: from there is one query, and where it ends, is sqlglot's answer.
@@ -217,17 +221,26 @@ def _unfenced(text: str) -> Extracted:
 def extract_statement(text: str) -> Extracted:
     """One WITH/SELECT statement, or None with a named reason.
 
-    Tried in order: each fenced block, the text with fenced blocks removed, the
-    text with only the fence markers removed, the raw text. Models often fence
-    only the SELECT list and leave ``FROM t i`` outside the fence; a candidate
-    without FROM falls through to the next form. A second statement is final:
-    output that carries one is refused, not rescued from another form.
+    Tried in order: each ```sql fence, each other fenced block, the text with
+    fenced blocks removed, the text with only the fence markers removed, the
+    raw text. A ```sql fence wins over prose SQL. Unfenced text then uses the
+    ordering heuristic (upper case and line-opening keywords first). Models
+    often fence only the SELECT list and leave ``FROM t i`` outside the fence;
+    a candidate without FROM falls through to the next form. A second statement
+    is final: output that carries one is refused, not rescued from another form.
     """
     if not text:
         return Extracted(None, "empty model output")
     if len(text) > _MAX_TEXT:
         return Extracted(None, f"model output longer than {_MAX_TEXT} characters")
     reason = ""
+    for match in _SQL_TAG.finditer(text):
+        got = _fenced(match.group(1))
+        if got.sql or not got.reason.startswith(
+            ("extracted query has no FROM", "no SELECT or WITH")
+        ):
+            return got
+        reason = reason or got.reason
     for match in _SQL_FENCE.finditer(text):
         got = _fenced(match.group(1))
         if got.sql or not got.reason.startswith(
