@@ -6,7 +6,10 @@ keeps loaders, previews, and semantic helpers without importing ``duckdb``.
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import logging
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +62,13 @@ TABLE_FILES = {
 
 KNOWN_TABLES = tuple(TABLE_FILES.keys())
 
+_SEMANTIC_LOCK = threading.Lock()
+# Resolved path -> (sha256 of the file bytes, parsed document). The stored
+# mapping is never returned. Each load gets a copy, so a caller cannot change
+# sensitive_columns for the next load. The hash is checked on every call, so a
+# same-size rewrite that keeps the old mtime is not served from the cache.
+_SEMANTIC_CACHE: dict[str, tuple[bytes, dict[str, Any]]] = {}
+
 
 def serving_value_domains() -> tuple[value_domain.ValueDomain, ...]:
     """The value domains the serving warehouse is built to hold (#402).
@@ -73,7 +83,24 @@ def serving_value_domains() -> tuple[value_domain.ValueDomain, ...]:
 
 def load_semantic_layer(path: Path | str | None = None) -> dict[str, Any]:
     path = Path(path or DEFAULT_SEMANTIC)
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    from CortexOS.execution.scale_submit import enabled
+
+    if not enabled():
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+    raw = path.read_bytes()
+    digest = hashlib.sha256(raw).digest()
+    key = str(path.resolve())
+    with _SEMANTIC_LOCK:
+        hit = _SEMANTIC_CACHE.get(key)
+        cached = hit[1] if hit is not None and hit[0] == digest else None
+    if cached is not None:
+        return copy.deepcopy(cached)
+    loaded = yaml.safe_load(raw.decode("utf-8"))
+    if isinstance(loaded, dict):
+        with _SEMANTIC_LOCK:
+            _SEMANTIC_CACHE[key] = (digest, loaded)
+        return copy.deepcopy(loaded)
+    return loaded
 
 
 def _load_table(con, table: str, csv_path: Path) -> None:

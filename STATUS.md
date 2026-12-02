@@ -1,15 +1,25 @@
 # STATUS.md
 
-**Last updated:** 2026-11-28 | **Main:** `f04995bb` (#376 merged, lock-only)
+**Last updated:** 2026-12-02 | **Main:** `f04995bb` (#376 merged, lock-only)
 Rules and merge flow: `AGENTS.md`. Live list: `TASK.md`. AI-first law: `CLAUDE.md` section 9.
 This file records pointers. It does not certify a gate.
+
+## SCALE-08 submit
+
+`CORTEX_SCALE_SUBMIT` is off unless the value is the digit `1`. On, submit
+streams a page instead of counting then fetching, `load_semantic_layer` is
+cached by sha256 of the file bytes and each load returns a copy, and the
+SQLite ledger inits its schema once, uses WAL, and holds the append lock
+only around the chain write.
+This line is a pointer, not a CI result.
 
 ## Space catalog
 
 `CORTEX_SPACE_CATALOG` is off by default (`DMS_SPACE_CATALOG` is the same switch).
 On, the chooser reads `Manifest.space_catalog` only when `space_catalog_sig`
-verifies under the manifest issuer key. A missing or invalid signature keeps
-the demo catalog. No approved measures returns
+verifies under the manifest issuer key. A missing, invalid, or non-canonical
+signature keeps the demo catalog. A last character that decodes to the same
+bytes is still a refusal. No approved measures returns
 `space_catalog_handoff=generative` so DMS runs generative SQL. Flag off, the
 demo path is unchanged.
 This line is a pointer, not a CI result. FDE-CORTEX-SPACE-CATALOG-01.

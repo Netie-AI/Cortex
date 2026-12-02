@@ -188,21 +188,25 @@ _B64URL = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 def _b64url_decode(raw: str, *, what: str) -> bytes:
-    """Decode unpadded base64url, strictly.
+    """Decode unpadded base64url, and only the canonical spelling.
 
-    Strict on purpose. Python's decoder ignores characters it does not
-    recognise and accepts several spellings of the same bytes, so a lax decoder
-    means one signed manifest has many valid-looking signature strings. Nothing
-    keys on that string today, but anything that later did — a replay cache, a
-    dedupe, an audit match — would be bypassable by re-spelling it.
+    Python's decoder accepts several spellings of the same bytes. The last
+    character of an Ed25519 signature carries unused bits, and a different
+    character there still decodes to the signature that verified. Trust would
+    then survive a changed signature string. The only accepted spelling is the
+    one ``urlsafe_b64encode`` emits, with the padding ``=`` removed.
     """
     text = raw.strip()
     if not text or not _B64URL.match(text) or len(text) % 4 == 1:
         raise ManifestMalformed(f"{what} is not unpadded base64url")
     try:
-        return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+        decoded = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
     except (ValueError, TypeError) as exc:
         raise ManifestMalformed(f"{what} is not base64url") from exc
+    canonical = base64.urlsafe_b64encode(decoded).decode("ascii").rstrip("=")
+    if canonical != text:
+        raise ManifestMalformed(f"{what} is not canonical base64url")
+    return decoded
 
 
 @dataclass(frozen=True, slots=True)

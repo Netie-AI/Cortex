@@ -7,6 +7,7 @@ import json
 import os
 import sqlite3
 import threading
+import time
 import uuid
 from collections.abc import Mapping
 from contextvars import ContextVar
@@ -17,7 +18,13 @@ from typing import Any
 
 GENESIS_HASH = "0" * 64
 _LOCK = threading.Lock()
+_SCHEMA_LOCK = threading.Lock()
+# Resolved path -> (device, inode) once that file's schema exists.
+_SCHEMA_READY: dict[str, tuple[int, int]] = {}
 _SQLITE_BUSY_TIMEOUT_MS = 30_000
+# journal_mode=WAL does not honor busy_timeout, so two processes can collide.
+_SCHEMA_WAIT_S = _SQLITE_BUSY_TIMEOUT_MS / 1000
+_SCHEMA_PAUSE_S = 0.02
 _POSTGRES_MIGRATION = Path(__file__).resolve().parents[1] / "sql" / "002_ledger_postgres.sql"
 _pg_engine = None
 _pg_engine_dsn: str | None = None
@@ -192,6 +199,118 @@ def _init_postgres_schema(engine) -> None:
     _pg_schema_ready = True
 
 
+def _scale_submit_enabled() -> bool:
+    from CortexOS.execution.scale_submit import enabled
+
+    return enabled()
+
+
+def _db_identity(db_path: Path) -> tuple[int, int] | None:
+    try:
+        st = db_path.stat()
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino)
+
+
+def _ensure_sqlite_schema(db_path: Path) -> None:
+    """Create the ledger table once per file and turn WAL on once.
+
+    Holds ``_SCHEMA_LOCK``, not the append lock, so a later append's critical
+    section is only the hash-chain write.
+    """
+    key = str(db_path)
+    identity = _db_identity(db_path)
+    if identity is not None and _SCHEMA_READY.get(key) == identity:
+        return
+    with _SCHEMA_LOCK:
+        identity = _db_identity(db_path)
+        if identity is not None and _SCHEMA_READY.get(key) == identity:
+            return
+        deadline = time.monotonic() + _SCHEMA_WAIT_S
+        while True:
+            try:
+                con = _connect(db_path)
+                try:
+                    # Does not wait on a lock held by another process.
+                    con.execute("PRAGMA journal_mode=WAL").fetchone()
+                    init_ledger_schema(con)
+                finally:
+                    con.close()
+                break
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc).lower() or time.monotonic() >= deadline:
+                    raise
+                time.sleep(_SCHEMA_PAUSE_S)
+        identity = _db_identity(db_path)
+        if identity is not None:
+            _SCHEMA_READY[key] = identity
+
+
+def _sqlite_append_scaled(
+    actor: str,
+    event_type: str,
+    payload: dict[str, Any],
+    *,
+    db_path: Path,
+) -> LedgerEntry:
+    """Append with the schema already in place. The lock covers the chain write."""
+    _ensure_sqlite_schema(db_path)
+    con = _connect(db_path)
+    try:
+        with _LOCK:
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                row = con.execute(
+                    "SELECT seq, entry_hash FROM dms_audit_ledger ORDER BY seq DESC LIMIT 1"
+                ).fetchone()
+                if row is None:
+                    seq = 0
+                    prev_hash = GENESIS_HASH
+                else:
+                    seq = int(row["seq"]) + 1
+                    prev_hash = row["entry_hash"]
+                created_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+                entry_hash = compute_entry_hash(seq, prev_hash, payload, created_at)
+                entry_id = str(uuid.uuid4())
+                con.execute(
+                    """
+                    INSERT INTO dms_audit_ledger
+                    (id, seq, actor, event_type, payload, prev_hash, entry_hash, created_at, signature)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                    """,
+                    (
+                        entry_id,
+                        seq,
+                        actor,
+                        event_type,
+                        canonical_json(payload),
+                        prev_hash,
+                        entry_hash,
+                        created_at,
+                    ),
+                )
+                con.commit()
+            except Exception:
+                try:
+                    con.rollback()
+                except sqlite3.Error:
+                    pass
+                raise
+        return LedgerEntry(
+            id=entry_id,
+            seq=seq,
+            actor=actor,
+            event_type=event_type,
+            payload=payload,
+            prev_hash=prev_hash,
+            entry_hash=entry_hash,
+            created_at=created_at,
+        )
+    finally:
+        con.close()
+
+
 def _sqlite_append(
     actor: str,
     event_type: str,
@@ -199,6 +318,8 @@ def _sqlite_append(
     *,
     db_path: Path,
 ) -> LedgerEntry:
+    if _scale_submit_enabled():
+        return _sqlite_append_scaled(actor, event_type, payload, db_path=db_path)
     with _LOCK:
         con = _connect(db_path)
         try:

@@ -410,6 +410,100 @@ def statement_timeout(timeout_s: float) -> Exception:
     )
 
 
+def _select_limit(sql: str) -> int | None:
+    """Integer LIMIT of the outer SELECT, or None when it has no such limit."""
+    import sqlglot
+    from sqlglot import exp
+
+    try:
+        stmt = sqlglot.parse_one(sql, read="duckdb")
+    except Exception:  # noqa: BLE001 - an unparsed statement has no page limit
+        return None
+    if not isinstance(stmt, exp.Select):
+        return None
+    limit = stmt.args.get("limit")
+    if limit is None:
+        return None
+    try:
+        return int(limit.expression.this)
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def _bump_limit_suffix(sql: str, n: int) -> str | None:
+    """The same SQL text with a trailing ``LIMIT n`` raised by one.
+
+    Only the number changes, so the probe is the page the caller asked for
+    plus one row. A limit that is not that trailing token is left alone.
+    """
+    if n < 0:
+        return None
+    suffix = f"LIMIT {n}"
+    body = sql.rstrip()
+    if not body.endswith(suffix):
+        return None
+    return body[: -len(suffix)] + f"LIMIT {n + 1}" + sql[len(body) :]
+
+
+def _exec_sql(con: Any, sql: str, params: Sequence[Any] | None) -> Any:
+    if params is not None:
+        return con.execute(sql, params)
+    return con.execute(sql)
+
+
+def _stream_fetch(rel: Any, cap: int | None) -> tuple[list[dict[str, Any]], bool]:
+    """Read the cursor. With ``cap``, stop after one extra row and drop it.
+
+    The extra row is how a cut page is told from a page that already fits,
+    without a ``COUNT(*)`` of the unlimited statement.
+    """
+    columns = [d[0] for d in rel.description] if rel.description else []
+    if cap is None:
+        raw = rel.fetchall()
+        return [dict(zip(columns, row, strict=False)) for row in raw], False
+    rows: list[dict[str, Any]] = []
+    while True:
+        row = rel.fetchone()
+        if row is None:
+            return rows, False
+        if len(rows) == cap:
+            return rows, True
+        rows.append(dict(zip(columns, row, strict=False)))
+
+
+def _probe_page(
+    con: Any,
+    original_sql: str,
+    safe_sql: str,
+    params: Sequence[Any] | None,
+) -> tuple[bool, list[dict[str, Any]] | None, int | None]:
+    """Stream the page.
+
+    Returns ``(ok, rows, total)``. ``ok`` is false when the caller should
+    count instead. ``rows`` is the page to serve when tie-break leaves the
+    SQL unchanged. ``total`` is the real row count when the page fits, and
+    ``limit + 1`` when it was cut (enough to know the limit dropped a row).
+    """
+    original_limit = _select_limit(original_sql)
+    safe_limit = _select_limit(safe_sql)
+    if original_limit != safe_limit:
+        return False, None, None
+    if original_limit is None:
+        rel = _exec_sql(con, safe_sql, params)
+        rows, _more = _stream_fetch(rel, None)
+        return True, rows, len(rows)
+    if original_limit >= (1 << 62):
+        return False, None, None
+    probe_sql = _bump_limit_suffix(safe_sql, original_limit)
+    if probe_sql is None:
+        return False, None, None
+    rel = _exec_sql(con, probe_sql, params)
+    rows, more = _stream_fetch(rel, original_limit)
+    if more:
+        return True, rows, original_limit + 1
+    return True, rows, len(rows)
+
+
 def _execute_sql(
     verified: VerifiedManifest,
     sql: str,
@@ -481,30 +575,59 @@ def _execute_sql(
                         )
                 # Refusals above have returned. Tie a cut page, then fetch that
                 # statement. The count stays on this connection: it is not a second
-                # served ``execute_sql``.
+                # served ``execute_sql``. With CORTEX_SCALE_SUBMIT=1 the page is
+                # streamed (one extra row) and the count runs only if that probe
+                # cannot say whether the limit cut a row.
                 from CortexOS.dms.sql_guardrail import (
                     _unlimited,
                     apply_page_tiebreak,
                     remember_served_page,
                 )
                 from CortexOS.dms.warehouse_db import load_semantic_layer
+                from CortexOS.execution.scale_submit import enabled as scale_submit_enabled
 
-                if deadline is not None:
-                    # The optional page count has its own window (#440).
-                    deadline.restart()
-                try:
-                    counted = con.execute(
-                        "SELECT COUNT(*) FROM (" + _unlimited(safe_sql) + ") _page"
-                    ).fetchone()
-                    total = int(counted[0]) if counted else None
-                except Exception:  # noqa: BLE001
-                    total = None
+                page_hit: list[dict[str, Any]] | None = None
+                if scale_submit_enabled():
+                    if deadline is not None:
+                        deadline.restart()
+                    try:
+                        probed, page_hit, total = _probe_page(con, sql, safe_sql, params)
+                    except Exception:  # noqa: BLE001 - a failed probe falls back to the count
+                        if deadline is not None and deadline.fired:
+                            raise
+                        probed, page_hit, total = False, None, None
+                    if probed and deadline is not None and deadline.fired:
+                        raise statement_timeout(timeout_s)
+                    if not probed:
+                        page_hit = None
+                        if deadline is not None:
+                            deadline.restart()
+                        try:
+                            counted = con.execute(
+                                "SELECT COUNT(*) FROM (" + _unlimited(safe_sql) + ") _page"
+                            ).fetchone()
+                            total = int(counted[0]) if counted else None
+                        except Exception:  # noqa: BLE001
+                            total = None
+                else:
+                    if deadline is not None:
+                        # The optional page count has its own window (#440).
+                        deadline.restart()
+                    try:
+                        counted = con.execute(
+                            "SELECT COUNT(*) FROM (" + _unlimited(safe_sql) + ") _page"
+                        ).fetchone()
+                        total = int(counted[0]) if counted else None
+                    except Exception:  # noqa: BLE001
+                        total = None
                 if deadline is not None:
                     # A count that ran out is optional; what follows is not.
                     deadline.restart()
                 tied = apply_page_tiebreak(sql, load_semantic_layer(), total)
                 remember_served_page(sql, tied)
                 if tied != sql:
+                    # The streamed order is not the tie-broken order. Read the page again.
+                    page_hit = None
                     safe_sql = enforce_manifest(tied, verified)
                     if use_explain:
                         ok, detail = explain_dry_run(con, safe_sql, params=params)
@@ -523,19 +646,26 @@ def _execute_sql(
                             raise LakeValueDomainStale(
                                 stale_reason(drift), codes=[item.code for item in drift]
                             )
-                if deadline is not None:
-                    # The served statement has its own window too.
-                    deadline.restart()
-                try:
-                    rel = con.execute(safe_sql, params) if params is not None else con.execute(safe_sql)
-                    rows_raw = rel.fetchall()
-                except duckdb.Error as exc:
-                    # Same class, redacted text: a run-time error quotes post-enforce SQL
-                    # too. The raw text rides on raw_detail (and __cause__) for the
-                    # audit/journal sink only.
-                    raise _redacted_db_error(exc, redact_db_error(exc)) from exc
-                columns = [d[0] for d in rel.description] if rel.description else []
-                rows = [dict(zip(columns, row, strict=False)) for row in rows_raw]
+                if page_hit is not None:
+                    rows = page_hit
+                else:
+                    if deadline is not None:
+                        # The served statement has its own window too.
+                        deadline.restart()
+                    try:
+                        rel = (
+                            con.execute(safe_sql, params)
+                            if params is not None
+                            else con.execute(safe_sql)
+                        )
+                        rows_raw = rel.fetchall()
+                    except duckdb.Error as exc:
+                        # Same class, redacted text: a run-time error quotes post-enforce SQL
+                        # too. The raw text rides on raw_detail (and __cause__) for the
+                        # audit/journal sink only.
+                        raise _redacted_db_error(exc, redact_db_error(exc)) from exc
+                    columns = [d[0] for d in rel.description] if rel.description else []
+                    rows = [dict(zip(columns, row, strict=False)) for row in rows_raw]
             except Exception as exc:
                 if deadline is not None and deadline.fired:
                     raise statement_timeout(timeout_s) from exc
