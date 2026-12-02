@@ -2,6 +2,13 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## CREW-UI-02 control scale -- 2026-12-02
+
+`tokens.css` (`--crew-*`) holds control heights 24/28/32/36/48 and touch 44.
+Desktop interactive targets are 32px; coarse pointer and 720px are 44px.
+Type floor 12px. Body 14px. Unstyled fields share one dark theme. Does not
+rewrite the composer/palette/scrim blocks #517 owns.
+
 ## CREW-UI-01 phone drawers -- 2026-12-02
 
 Below 720px Crew is one column. AppShell nav, spaces, and the work belt sit

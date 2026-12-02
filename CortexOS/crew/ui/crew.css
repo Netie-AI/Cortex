@@ -51,7 +51,7 @@
 
 * { box-sizing: border-box; }
 html, body { height: 100%; height: 100dvh; margin: 0; }
-html { font-size: calc(13px * var(--ui-scale)); }
+html { font-size: calc(var(--crew-type-body, 14px) * var(--ui-scale)); }
 body {
   font-family: var(--font);
   background: var(--desk);
@@ -1054,6 +1054,96 @@ button { cursor: pointer; }
   max-height: 10rem;
 }
 
+/* CREW-UI-02 control scale. Later than class rules so 0.62rem fonts
+   on buttons and chips cannot win. Does not rewrite .composer*, .palette*,
+   or .scrim* blocks. */
+button,
+select,
+.ghost,
+.tool,
+.new-space,
+.scope-chip,
+.appshell__link,
+.appshell__brand,
+.appshell__menu,
+.spaces__fold,
+.belt__fold,
+.spaces__search,
+.ok,
+.jump,
+.chain-pick,
+.route-pick,
+.phone-bar__btn {
+  min-height: var(--crew-control-h-default);
+  font-size: max(12px, var(--crew-type-label));
+}
+button,
+.ghost,
+.tool,
+.new-space,
+.scope-chip,
+.spaces__fold,
+.belt__fold,
+.spaces__search,
+.ok,
+.jump {
+  min-width: var(--crew-control-h-default);
+}
+input,
+select,
+textarea {
+  background: var(--crew-field-bg, var(--well));
+  color: var(--crew-field-ink, var(--ink));
+  border: 1px solid var(--crew-field-line, var(--line));
+  border-radius: var(--crew-radius, 6px);
+  min-height: var(--crew-control-h-default);
+  font-size: max(12px, var(--crew-type-body-sm));
+  padding: 0.35rem 0.5rem;
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--crew-focus, var(--live));
+  outline-offset: 1px;
+}
+.field label {
+  font-size: max(12px, var(--crew-type-label));
+}
+.life-spawn input,
+.life-spawn select {
+  min-height: var(--crew-control-h-default);
+  font-size: max(12px, var(--crew-type-body-sm));
+}
+
+@media (pointer: coarse) {
+  button,
+  select,
+  input,
+  textarea,
+  .ghost,
+  .tool,
+  .new-space,
+  .scope-chip,
+  .appshell__link,
+  .appshell__brand,
+  .appshell__menu,
+  .spaces__fold,
+  .belt__fold,
+  .spaces__search,
+  .ok,
+  .jump,
+  .chain-pick,
+  .route-pick,
+  .phone-bar__btn,
+  .composer__send,
+  .life-spawn input,
+  .life-spawn select {
+    min-height: var(--crew-touch-target);
+    min-width: var(--crew-touch-target);
+    font-size: max(12px, var(--crew-type-label));
+  }
+}
+
 .phone-bar { display: none; }
 .drawer-mask {
   display: none;
@@ -1086,7 +1176,9 @@ button { cursor: pointer; }
     border: 1px solid var(--line);
     background: var(--pane);
     color: var(--ink);
-    font: 0.85rem/1.2 var(--font);
+    font-family: var(--font);
+    font-size: max(12px, 0.85rem);
+    line-height: 1.2;
   }
   .appshell__body { grid-row: 2; }
   .appshell__nav {
@@ -1145,8 +1237,14 @@ button { cursor: pointer; }
   .belt[data-drawer-open="true"] { transform: none; }
   .drawer-mask:not([hidden]) { display: block; }
   .route-pick { display: none; }
-  button, select, .ghost, .tool, .new-space, .scope-chip, .appshell__link, .appshell__brand {
+  button, select, input, textarea,
+  .ghost, .tool, .new-space, .scope-chip,
+  .appshell__link, .appshell__brand, .appshell__menu,
+  .spaces__fold, .belt__fold, .spaces__search, .ok, .jump, .chain-pick,
+  .route-pick, .phone-bar__btn, .composer__send,
+  .life-spawn input, .life-spawn select {
     min-height: 44px;
     min-width: 44px;
+    font-size: max(12px, 0.85rem);
   }
 }

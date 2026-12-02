@@ -40,6 +40,15 @@ def test_spec_covers_every_static_button_id() -> None:
     assert missing == [], "add a row to crew-every-control.spec.ts for " + ", ".join(missing)
 
 
+def test_tokens_css_exists() -> None:
+    css = UI.parent / "tokens.css"
+    text = css.read_text(encoding="utf-8")
+    assert "--crew-control-h-default" in text
+    assert "--crew-touch-target" in text
+    assert "--crew-type-body" in text
+    assert "--crew-field-bg" in text
+
+
 def test_spec_covers_every_data_nav() -> None:
     html = UI.read_text(encoding="utf-8")
     markup, _sep, _script = html.partition("<script>")
