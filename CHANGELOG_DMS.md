@@ -2,6 +2,26 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## INSIGHTS-NO-SELECT-01 -- 2026-12-02 (dms#647 AI-FLOOR-01)
+
+Bug: in the DMS armed run on cortexgrade (dms e0d9df22, cloud hops), hr08 and
+rt04 came back from `/v1/insights` with `climb.final FORCE_AUDIT_END` and
+"no SELECT or WITH query in model output", although the model answered. On
+unfenced output, `sql_extract._unfenced` tried keyword starts in text order and
+stopped after `_MAX_STARTS` (20). A reasoning preamble that says "with" or
+"select" 20 times used the whole bound, so the SQL after it was never parsed.
+Fix: upper-case keywords and keywords that open a line are tried first, then
+the rest, under the same bound. A query earlier in the text that this order
+skips still refuses as a second statement. When nothing is found, the reason
+appends the output's shape in sizes only (characters, fence marks, keyword
+counts), never its text. That the two live replies had this shape is a claim
+until the next armed run shows the shape note. Two other holes are left as
+found: SQL longer than 60 lines followed by prose ("no FROM"), and a
+```` ```sqlite ```` fence ("fenced SQL does not parse"). Tests:
+`tests/dms/test_insights_no_select_01.py`, including a `/v1/insights` route
+case that returns the SQL intact and runs it; 5 of its 6 fail on main.
+A fenced ```` ```sql ```` block is taken before that ordering heuristic. Lands with dms#783.
+
 ## SPACE-CATALOG-UNBOUND-01 -- 2026-12-02
 
 A Space catalog that does not bind now says why. `space_catalog.unbound_reason(verified)` returns `space_catalog_unbound:<why>`:

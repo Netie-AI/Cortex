@@ -28,6 +28,10 @@ import sqlglot
 from sqlglot import exp
 
 _SQL_FENCE = re.compile(r"```(?:sql|duckdb)?\s*(.*?)```", re.I | re.S)
+#: A ```sql fence is structural, so it is tried before any other fence and
+#: before the unfenced ordering heuristic. The word boundary keeps ```sqlite
+#: on the general fence path (that shape still does not parse).
+_SQL_TAG = re.compile(r"```sql\b\s*(.*?)```", re.I | re.S)
 _FENCE_MARK = re.compile(r"```(?:sql|duckdb)?", re.I)
 #: Offsets where a statement may begin. Only a start finder: whether the text
 #: from there is one query, and where it ends, is sqlglot's answer.
@@ -128,11 +132,63 @@ def _fenced(body: str) -> Extracted:
     return Extracted(_trim_tail(body), "")
 
 
+def _likely_start(text: str, match: re.Match[str]) -> bool:
+    """An upper-case keyword, or one that opens its line: where a model's SQL begins.
+
+    Prose says "with" and "select" in lower case mid-sentence. Those starts are
+    still tried, after these.
+    """
+    if match.group(0).isupper():
+        return True
+    line_start = text.rfind("\n", 0, match.start()) + 1
+    return not text[line_start : match.start()].strip()
+
+
+def _starts(text: str) -> list[int]:
+    """Keyword offsets, likely SQL starts first, each group in text order, cut to the bound.
+
+    INSIGHTS-NO-SELECT-01: in text order, a reasoning preamble that says "with"
+    or "select" ``_MAX_STARTS`` times used up the bound before the SQL after it
+    was tried, and a valid query came back as "no SELECT or WITH query".
+    """
+    found = list(_START.finditer(text))
+    first = [m.start() for m in found if _likely_start(text, m)]
+    rest = [m.start() for m in found if not _likely_start(text, m)]
+    return (first + rest)[:_MAX_STARTS]
+
+
+def _shape(text: str) -> str:
+    """Sizes only, never model text: enough to tell which output shape was refused."""
+    words = len(_START.findall(text))
+    likely = sum(1 for m in _START.finditer(text) if _likely_start(text, m))
+    fences = len(_FENCE_MARK.findall(text))
+    return f"{len(text)} chars, {fences} fence marks, {words} SELECT/WITH words, {likely} at a line start or upper case"
+
+
+def _query_between(text: str, start: int, stop: int) -> bool:
+    """True when some prefix of ``text[start:stop]`` (cut at ``;`` or a newline) is a query with FROM."""
+    cuts = [m.start() for m in _CUT.finditer(text, start, stop)][:_MAX_CUTS]
+    for end in sorted({*cuts, stop}, reverse=True):
+        nodes = _statements(text[start:end])
+        if nodes and len(nodes) == 1 and not _query_reason(nodes[0]):
+            return True
+    return False
+
+
+def _skipped_query_before(text: str, start: int) -> bool:
+    """A query earlier in the text that ``_starts`` put after ``start``.
+
+    Text order would have extracted it first and then refused ``start`` as a
+    trailing statement. Trying likely starts first must not lose that refusal.
+    """
+    earlier = [m.start() for m in _START.finditer(text, 0, start) if not _likely_start(text, m)]
+    earlier = earlier[:_MAX_STARTS]
+    return any(_query_between(text, s, start) for s in earlier)
+
+
 def _unfenced(text: str) -> Extracted:
     reason = "no SELECT or WITH query in model output"
-    for count, start in enumerate(m.start() for m in _START.finditer(text)):
-        if count >= _MAX_STARTS:
-            break
+    for start in _starts(text):
         cuts = [m.start() for m in _CUT.finditer(text, start)][:_MAX_CUTS]
         ends = sorted({*cuts, len(text)}, reverse=True)  # longest prefix first
         for end in ends:
@@ -153,6 +209,8 @@ def _unfenced(text: str) -> Extracted:
                 kind = _sql_statement_in(before[: before.rfind(";")].split(";")[-1])
                 if kind:
                     return Extracted(None, f"{_MULTI} in model output (leading {kind} refused)")
+            if _skipped_query_before(text, start):
+                return Extracted(None, f"{_MULTI} in model output (leading SELECT refused)")
             kind = _sql_statement_in(text[end:])
             if kind:
                 return Extracted(None, f"{_MULTI} in model output (trailing {kind} refused)")
@@ -163,17 +221,26 @@ def _unfenced(text: str) -> Extracted:
 def extract_statement(text: str) -> Extracted:
     """One WITH/SELECT statement, or None with a named reason.
 
-    Tried in order: each fenced block, the text with fenced blocks removed, the
-    text with only the fence markers removed, the raw text. Models often fence
-    only the SELECT list and leave ``FROM t i`` outside the fence; a candidate
-    without FROM falls through to the next form. A second statement is final:
-    output that carries one is refused, not rescued from another form.
+    Tried in order: each ```sql fence, each other fenced block, the text with
+    fenced blocks removed, the text with only the fence markers removed, the
+    raw text. A ```sql fence wins over prose SQL. Unfenced text then uses the
+    ordering heuristic (upper case and line-opening keywords first). Models
+    often fence only the SELECT list and leave ``FROM t i`` outside the fence;
+    a candidate without FROM falls through to the next form. A second statement
+    is final: output that carries one is refused, not rescued from another form.
     """
     if not text:
         return Extracted(None, "empty model output")
     if len(text) > _MAX_TEXT:
         return Extracted(None, f"model output longer than {_MAX_TEXT} characters")
     reason = ""
+    for match in _SQL_TAG.finditer(text):
+        got = _fenced(match.group(1))
+        if got.sql or not got.reason.startswith(
+            ("extracted query has no FROM", "no SELECT or WITH")
+        ):
+            return got
+        reason = reason or got.reason
     for match in _SQL_FENCE.finditer(text):
         got = _fenced(match.group(1))
         if got.sql or not got.reason.startswith(
@@ -187,7 +254,10 @@ def extract_statement(text: str) -> Extracted:
             return got
         if not reason or reason.startswith("no SELECT"):
             reason = got.reason
-    return Extracted(None, reason or "no SELECT or WITH query in model output")
+    reason = reason or "no SELECT or WITH query in model output"
+    if reason.startswith("no SELECT"):
+        reason = f"{reason} ({_shape(text)})"
+    return Extracted(None, reason)
 
 
 def extract_select(text: str) -> str | None:
