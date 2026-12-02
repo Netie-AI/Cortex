@@ -298,6 +298,175 @@ class ContributingSource(BaseModel):
     contribution: float | None = None
 
 
+_FIGURE_DRILL_VALUE_OPS = frozenset({"eq", "neq", "gt", "gte", "lt", "lte"})
+_FIGURE_DRILL_VALUES_OPS = frozenset({"in", "not_in", "between"})
+_FIGURE_DRILL_NULL_OPS = frozenset({"is_null", "is_not_null"})
+_FigureDrillScalar = str | int | float | bool
+
+
+class FigureDrillFilter(BaseModel):
+    """Structured predicate over a declared column. Never raw SQL text.
+
+    1.13.0. One object: column, op, and value or values. Matches the shape
+    Netie-AI/dms#852 consumes (``filter: {column, op, value}``). The engine
+    emits this from the executed query's group keys. A client does not send
+    SQL. ``op`` defaults to ``eq``.
+    """
+
+    column: str = Field(
+        min_length=1,
+        max_length=128,
+        description="1.13.0 declared column name from the grant. Not SQL text.",
+    )
+    op: Literal[
+        "eq",
+        "neq",
+        "in",
+        "not_in",
+        "gt",
+        "gte",
+        "lt",
+        "lte",
+        "between",
+        "is_null",
+        "is_not_null",
+    ] = Field(
+        default="eq",
+        description=(
+            "1.13.0 comparison. eq/neq/gt/gte/lt/lte take value. in/not_in/"
+            "between take values (between needs exactly two). is_null/"
+            "is_not_null take neither."
+        ),
+    )
+    value: _FigureDrillScalar | None = Field(
+        default=None,
+        description="1.13.0 scalar for eq/neq/gt/gte/lt/lte. Omitted otherwise.",
+    )
+    values: list[_FigureDrillScalar] | None = Field(
+        default=None,
+        description=(
+            "1.13.0 list for in/not_in, or a two-item list for between. "
+            "Omitted otherwise."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _op_arity(self) -> FigureDrillFilter:
+        if self.op in _FIGURE_DRILL_NULL_OPS:
+            if self.value is not None or self.values is not None:
+                raise PydanticCustomError(
+                    "figure_drill_null_op",
+                    "is_null/is_not_null take no value",
+                )
+            return self
+        if self.op in _FIGURE_DRILL_VALUES_OPS:
+            if self.value is not None or not self.values:
+                raise PydanticCustomError(
+                    "figure_drill_values_op",
+                    "in/not_in/between take values, not value",
+                )
+            if self.op == "between" and len(self.values) != 2:
+                raise PydanticCustomError(
+                    "figure_drill_between",
+                    "between takes exactly two values",
+                )
+            return self
+        if self.op in _FIGURE_DRILL_VALUE_OPS:
+            if self.value is None or self.values is not None:
+                raise PydanticCustomError(
+                    "figure_drill_value_op",
+                    "eq/neq/gt/gte/lt/lte take value, not values",
+                )
+        return self
+
+    @model_serializer(mode="wrap")
+    def _omit_unused_arity(self, handler: SerializerFunctionWrapHandler):  # noqa: ANN202
+        data = handler(self)
+        if isinstance(data, dict):
+            if data.get("value") is None:
+                data.pop("value", None)
+            if not data.get("values"):
+                data.pop("values", None)
+        return data
+
+
+class FigureDrill(BaseModel):
+    """One displayed figure mapped to the rows that produced it. 1.13.0.
+
+    ``token`` is the same family as ``Answer.drillthrough_token``: opaque,
+    bound to the Space and the caller, single-use or short-lived. ``filter``
+    is one structured predicate over a declared column, never SQL text.
+    """
+
+    figure_ref: str = Field(
+        min_length=1,
+        max_length=256,
+        description=(
+            "1.13.0 stable id for a displayed figure: a column plus row key, "
+            "or an aggregate label. Engine-minted. Not SQL text."
+        ),
+    )
+    token: str = Field(
+        min_length=1,
+        description=(
+            "1.13.0 opaque drill token, same family as drillthrough_token. "
+            "Bound to the Space and the caller."
+        ),
+    )
+    filter: FigureDrillFilter = Field(
+        description=(
+            "1.13.0 one structured predicate over a declared column "
+            "(column, op, value or values). Never raw SQL text. Same object "
+            "shape as Netie-AI/dms#852."
+        ),
+    )
+    row_count: int = Field(
+        ge=0,
+        description="1.13.0 rows this figure produced, after the grant and LIMIT.",
+    )
+
+
+class RefusalEvidence(BaseModel):
+    """One count that explains a refusal or ask-back. 1.13.0.
+
+    A count only, never a row value. Present when a gate already computed
+    the numerator and denominator (join verifier, missing-key check). The
+    engine does not add a new gate to fill this.
+    """
+
+    code: str = Field(
+        min_length=1,
+        max_length=64,
+        description="1.13.0 stable code for this evidence item, for example missing_key.",
+    )
+    label: str = Field(
+        min_length=1,
+        max_length=320,
+        description=(
+            "1.13.0 plain sentence built from the counts, for example "
+            "'596 of 7433 rows point at missing locations'. Never a cell value."
+        ),
+    )
+    numerator: int = Field(
+        ge=0,
+        description="1.13.0 matching row count. Never a cell value.",
+    )
+    denominator: int = Field(
+        ge=0,
+        description="1.13.0 population row count. Never a cell value.",
+    )
+    source_table: str = Field(
+        min_length=1,
+        max_length=128,
+        description="1.13.0 declared table the count was taken from.",
+    )
+    source_column: str = Field(
+        min_length=1,
+        max_length=128,
+        description="1.13.0 declared column the count was taken from.",
+    )
+
+
 class Answer(BaseModel):
     answer: str
     sql_used: str | None = None
@@ -396,11 +565,38 @@ class Answer(BaseModel):
         ),
     )
 
+    # 1.13.0 PROOF-CONTRACT-DRILL. A figure maps to the rows that produced
+    # it. A refusal carries the counts a gate already computed. Both are
+    # omitted when empty, so an answer that does not produce them serializes
+    # as on 1.12. Older clients ignore the keys.
+    figure_drill: list[FigureDrill] = Field(
+        default_factory=list,
+        max_length=1000,
+        description=(
+            "1.13.0 one entry per displayed figure: figure_ref, a drill "
+            "token (same family as drillthrough_token), a structured filter "
+            "object over a declared column (never SQL text), and row_count. Absent "
+            "when the engine does not produce it. Older clients ignore it."
+        ),
+    )
+    refusal_evidence: list[RefusalEvidence] = Field(
+        default_factory=list,
+        max_length=32,
+        description=(
+            "1.13.0 counts that explain a refusal or ask-back: code, a "
+            "plain label built from the counts, numerator, denominator, "
+            "source_table, source_column. A count only, never a row value. "
+            "Absent when the engine does not produce it. Older clients "
+            "ignore it."
+        ),
+    )
+
     @model_serializer(mode="wrap")
     def _omit_empty_optional(self, handler: SerializerFunctionWrapHandler):  # noqa: ANN202
         # No return annotation: the JSON schema stays the model's own. A null
-        # reading echo, an empty verified_query_ids, and a null handoff are
-        # omitted, so an answer without them serializes exactly as on 1.11.
+        # reading echo, an empty verified_query_ids, a null handoff, and empty
+        # 1.13.0 figure_drill / refusal_evidence are omitted, so an answer
+        # without them serializes exactly as on 1.12.
         data = handler(self)
         if isinstance(data, dict):
             if data.get("plan_sql_reading_id") is None:
@@ -409,6 +605,10 @@ class Answer(BaseModel):
                 data.pop("verified_query_ids", None)
             if not data.get("space_catalog_handoff"):
                 data.pop("space_catalog_handoff", None)
+            if not data.get("figure_drill"):
+                data.pop("figure_drill", None)
+            if not data.get("refusal_evidence"):
+                data.pop("refusal_evidence", None)
         return data
 
 

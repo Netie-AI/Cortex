@@ -1,6 +1,6 @@
 # STATUS.md
 
-**Last updated:** 2026-12-02 | **Main:** `716dbb0` (pointer, not a CI result)
+**Last updated:** 2026-12-02 | **Main:** `85c1040` (pointer, not a CI result)
 
 ## Serving image
 
@@ -82,6 +82,12 @@ self-correct, a stronger OpenVault tier, reconfirm. Direct abstain only for an
 ungranted table or destructive SQL. Keyword cascades and word rules stay out.
 
 ## Open chain (one merge at a time)
+
+Engine `2.5.0` and contract `1.12.0` are separate lines. Contract 1.13.0
+(PROOF-CONTRACT-DRILL) adds optional `Answer.figure_drill` and
+`Answer.refusal_evidence`, omitted when empty. `filter` is one object
+`{column, op, value}`, aligned with Netie-AI/dms#852. This line is a
+pointer, not a CI result.
 
 Engine `2.5.0` and contract `1.4.0` are separate lines. #329 is the PR that
 introduces contract `1.5.0`. Later PRs in this chain rebase onto it.

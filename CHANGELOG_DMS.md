@@ -2,6 +2,19 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## PROOF-CONTRACT-DRILL -- 2026-12-02
+
+Contract 1.13.0, additive. Aligned with Netie-AI/dms#852 (head 55eebb11).
+`Answer.figure_drill` maps a displayed figure to the rows that produced it
+(`figure_ref`, a drill token in the same family as `drillthrough_token`, a
+structured `filter` object `{column, op, value}`, and `row_count`).
+`Answer.refusal_evidence` carries counts that explain a refusal or
+ask-back (`code`, a plain `label` built from the counts, `numerator`,
+`denominator`, `source_table`, `source_column`). A count only, never a
+row value. Both keys are omitted when empty, so an answer that does not
+produce them serializes as on 1.12. This PR is the contract shape only;
+the engine does not populate the fields yet.
+
 ## PLAN-SQL-CACHE-LAYOUT-NL67 -- 2026-12-02
 
 SQL-path prompts (plan, first reading, second reading, reconfirm) share one catalog system block (`schema_block` + `values_block`) marked `cache_control: {type: ephemeral}`, then the stage instruction, then the user turn with the question, plan and failures. First and second reading hashes still differ because the stage block differs. Sampled-value probes use `SELECT DISTINCT ... ORDER BY 1 LIMIT n`. `schema_block` lists tables by name; column order stays listed/ordinal. `plan_catalog.narrow` is still grant intersect schema_context once per ask, not the full grant catalog.

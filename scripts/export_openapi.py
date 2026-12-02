@@ -79,9 +79,12 @@ def _contract_schemas() -> tuple[str, dict[str, Any]]:
         ContributingSource,
         DrillthroughRequest,
         DrillthroughResponse,
+        FigureDrill,
+        FigureDrillFilter,
         InsightsSchemaContext,
         InsightsUsage,
         Provenance,
+        RefusalEvidence,
     )
     from cortex_contract.execution import (
         Manifest,
@@ -105,6 +108,9 @@ def _contract_schemas() -> tuple[str, dict[str, Any]]:
         ContributingSource,
         DrillthroughRequest,
         DrillthroughResponse,
+        FigureDrill,
+        FigureDrillFilter,
+        RefusalEvidence,
         InsightsSchemaContext,
         InsightsUsage,
         PoolSpec,
