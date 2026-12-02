@@ -17,7 +17,13 @@ The hosted API layer (PARKING_LOT P17) wraps this same surface over the wire;
 """
 
 from CortexOS.agent_sdk.backends import register_query_backend
-from CortexOS.agent_sdk.hooks import clear_agent_hooks, register_agent_hook
+from CortexOS.agent_sdk.hooks import (
+    HookVeto,
+    check_veto,
+    clear_agent_hooks,
+    register_agent_hook,
+    register_veto_hook,
+)
 from CortexOS.agent_sdk.sdk import (
     AgentActor,
     SdkDenied,
@@ -30,8 +36,10 @@ from CortexOS.agent_sdk.sdk import (
 
 __all__ = [
     "AgentActor",
+    "HookVeto",
     "SdkDenied",
     "call_action",
+    "check_veto",
     "clear_agent_hooks",
     "list_action_types",
     "list_functions",
@@ -39,4 +47,5 @@ __all__ = [
     "query_objects",
     "register_agent_hook",
     "register_query_backend",
+    "register_veto_hook",
 ]
