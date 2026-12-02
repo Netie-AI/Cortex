@@ -353,6 +353,23 @@ const rows: Row[] = [
     effect: async (p) => {
       await fire(p, "#shellMenu");
       await expect(p.locator("#appshell")).toHaveClass(/appshell--open/);
+      await expect(p.locator('[data-drawer-open="true"]')).toBeVisible();
+    },
+  },
+  {
+    sel: "#openSpacesDrawer",
+    selfClick: true,
+    effect: async (p) => {
+      await fire(p, "#openSpacesDrawer");
+      await expect(p.locator("#rail")).toHaveAttribute("data-drawer-open", "true");
+    },
+  },
+  {
+    sel: "#openWorkDrawer",
+    selfClick: true,
+    effect: async (p) => {
+      await fire(p, "#openWorkDrawer");
+      await expect(p.locator("#insp")).toHaveAttribute("data-drawer-open", "true");
     },
   },
   {
