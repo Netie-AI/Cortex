@@ -2,24 +2,24 @@
 # Public Constructor on /cortex. Auth stays on. This image does not set
 # DMS_AUTH_DISABLED. Startup refuses that flag unless CORTEX_DEV_MODE is set.
 # Hyperlift default path is Dockerfile (identical copy of this file).
+# NAS runs this process as UID/GID 1200. Config is env-only.
 ARG PYTHON_VERSION=3.11
-FROM python:${PYTHON_VERSION}-slim
+ARG BASE_IMAGE=python:3.11.14-slim-bookworm@sha256:65a93d69fa75478d554f4ad27c85c1e69fa184956261b4301ebaf6dbb0a3543d
+ARG APP_UID=1200
+ARG APP_GID=1200
+
+FROM ${BASE_IMAGE} AS build
+ARG PYTHON_VERSION
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
     CORTEX_PROFILE=core \
     PACK=dms \
     DMS_REFUSE_DEMO_KEYS=1 \
     PORT=8080
-# Hyperlift: set PORT=8080 in the manager if you override it. Pair OpenVault via
-# OPENVAULT_BASE_URL, or set DMS_API_KEYS there. Never bake keys into this image.
 
 WORKDIR /app
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential \
-        curl \
-    && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml README.md ./
 COPY netie ./netie
@@ -39,9 +39,33 @@ RUN pip install --no-cache-dir --only-binary :all: --require-hashes \
     && pip install --no-cache-dir --no-deps --no-build-isolation ".[dms]" \
     && python -c "from CortexOS.dms.warehouse_db import load_inventory_csv; load_inventory_csv()"
 
-# Hyperlift default app port is 8080 (set PORT in Hyperlift Manager, not EXPOSE).
+FROM ${BASE_IMAGE} AS runtime
+ARG APP_UID=1200
+ARG APP_GID=1200
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app \
+    HOME=/home/cortex \
+    CORTEX_PROFILE=core \
+    PACK=dms \
+    DMS_REFUSE_DEMO_KEYS=1 \
+    PORT=8080
+
+WORKDIR /app
+
+COPY --from=build /usr/local /usr/local
+COPY --from=build /app /app
+
+RUN mkdir -p /app/data/engine \
+    && groupadd --gid ${APP_GID} cortex \
+    && useradd --uid ${APP_UID} --gid ${APP_GID} --create-home --shell /usr/sbin/nologin cortex \
+    && chown -R ${APP_UID}:${APP_GID} /app /home/cortex
+
+USER ${APP_UID}:${APP_GID}
+
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:${PORT}/cortex/login || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+    CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/cortex/login' % os.environ.get('PORT', '8080'), timeout=4)"
 
 CMD ["sh", "-c", "python -m uvicorn CortexOS.api.main:app --host 0.0.0.0 --port ${PORT}"]

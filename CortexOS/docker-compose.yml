@@ -1,5 +1,6 @@
-postgres:
-    image: postgres:16-alpine
+services:
+  postgres:
+    image: postgres:18-alpine
     environment:
       POSTGRES_USER: netie
       POSTGRES_PASSWORD: netie
@@ -7,7 +8,10 @@ postgres:
     ports:
       - "5432:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # PG 18 declares its volume at /var/lib/postgresql (PGDATA is
+      # /var/lib/postgresql/18/docker). The old /var/lib/postgresql/data
+      # mount does not persist.
+      - pgdata:/var/lib/postgresql
 
 volumes:
   pgdata:

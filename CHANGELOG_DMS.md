@@ -2,6 +2,15 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## SERVING-IMAGE-01 -- 2026-12-02
+
+Release tags install `[full,dev]` from the frozen `uv.lock`. The `v2.5.0`
+tag run died in the unpinned `[full]` install, before any image step.
+Main publishes `ghcr.io/netie-ai/cortex` (tags `main` and the full SHA)
+after the CI test jobs pass. The process uid is 1200. HEALTHCHECK is
+`GET /health` (Constructor keeps `/cortex/login`). Postgres in the RLS
+job and `CortexOS/docker-compose.yml` is 18.
+
 ## Catalog signature spelling -- 2026-12-02
 
 A base64url signature is accepted only in the canonical spelling. Changing the last character of `space_catalog_sig` can leave the decoded bytes the same, because that character has unused bits. That string is refused, so `catalog_trusted` does not stay true.

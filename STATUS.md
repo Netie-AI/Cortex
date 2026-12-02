@@ -1,6 +1,12 @@
 # STATUS.md
 
-**Last updated:** 2026-12-02 | **Main:** `f04995bb` (#376 merged, lock-only)
+**Last updated:** 2026-12-02 | **Main:** `716dbb0` (pointer, not a CI result)
+
+## Serving image
+
+`ghcr.io/netie-ai/cortex` is built on main after the CI test jobs pass.
+Tags are `main` and the full commit SHA. The process uid is 1200.
+HEALTHCHECK is `GET /health`. This line is a pointer, not a CI result.
 Rules and merge flow: `AGENTS.md`. Live list: `TASK.md`. AI-first law: `CLAUDE.md` section 9.
 This file records pointers. It does not certify a gate.
 
