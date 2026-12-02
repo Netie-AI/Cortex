@@ -30,6 +30,7 @@ from tests.test_plan_sql.test_c_loop_a_plan_sql import (  # noqa: F401
     _plan_sql_on,
     _ran,
     _reply,
+    _user_text,
     execute_spy,
 )
 
@@ -129,7 +130,7 @@ def test_literal_output_is_fed_back_then_the_table_answer_is_served(
     # The literal SQL never ran; only the table answer did.
     assert _ran(execute_spy) == [body["sql_used"]]
     assert all(LITERAL not in sql for sql in execute_spy)
-    retry = armed_openvault.chat_calls[1]["body"]["messages"][1]["content"]
+    retry = _user_text(armed_openvault.chat_calls[1])
     assert NOT_FROM_TABLE in retry
     assert f"OUTPUT_NOT_FROM_TABLE:{column}" in retry
     assert len(armed_openvault.chat_calls) == 2
@@ -274,7 +275,7 @@ def test_row_count_over_a_values_list_is_fed_back_then_the_table_answer_is_serve
     assert _rowset(_oracle(body["sql_used"])) == _rowset(oracle)
     assert _ran(execute_spy) == [body["sql_used"]]
     assert all("VALUES" not in sql.upper() for sql in execute_spy)
-    retry = armed_openvault.chat_calls[1]["body"]["messages"][1]["content"]
+    retry = _user_text(armed_openvault.chat_calls[1])
     assert NOT_FROM_TABLE in retry
     assert "OUTPUT_NOT_FROM_TABLE:n" in retry
     assert len(armed_openvault.chat_calls) == 2

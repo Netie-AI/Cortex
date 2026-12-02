@@ -145,6 +145,25 @@ def _json(resp) -> dict[str, Any]:
     return resp.json()
 
 
+def _prompt_text(call: dict[str, Any]) -> str:
+    """All message contents the model was sent. Catalog is a marked system block."""
+    return "\n\n".join(str(m.get("content") or "") for m in call["body"]["messages"])
+
+
+def _user_text(call: dict[str, Any]) -> str:
+    for message in reversed(call["body"]["messages"]):
+        if message.get("role") == "user":
+            return str(message.get("content") or "")
+    return ""
+
+
+def _stage_text(call: dict[str, Any]) -> str:
+    for message in call["body"]["messages"]:
+        if message.get("role") == "system" and "cache_control" not in message:
+            return str(message.get("content") or "")
+    return ""
+
+
 def _assert_not_answered(body: dict[str, Any], code: str) -> None:
     assert _badge(body).lower() == "abstain", body
     assert body["rows"] in ([], None)
@@ -283,12 +302,12 @@ def test_payload_ask_plans_then_writes_sql_via_freeroute_with_stamped_steps(
     calls = armed_openvault.chat_calls
     assert len(calls) == 1
     assert armed_openvault.non_openvault_calls == []
-    prompt = calls[0]["body"]["messages"][1]["content"]
+    prompt = _prompt_text(calls[0])
     assert "transactions(txn_type VARCHAR -- IN or OUT, sku VARCHAR, quantity_kg DOUBLE)" in prompt
     assert "COLUMN VALUES" in prompt
     assert "transactions.txn_type:" in prompt
     assert any(token in prompt for token in ("'IN'", "'OUT'", "'ADJUST'", "'WRITE_OFF'"))
-    assert "Use ONLY the tables" in calls[0]["body"]["messages"][0]["content"]
+    assert "Use ONLY the tables" in _stage_text(calls[0])
     assert [r[0] for r in _route_rows()] == [TASK_SQL]
     assert [r[2] for r in _route_rows()] == ["gate_pass"]
 
@@ -328,7 +347,7 @@ def test_payload_ask_with_join_replays_recorded_openvault_response(
     assert body["served_model"] == recorded["served_model"] == "openai/gpt-oss-120b"
     sql_line = next(line for line in body["assumptions"] if line.startswith("step sql:"))
     assert "served_provider=groq served_model=openai/gpt-oss-120b" in sql_line
-    prompt = armed_openvault.chat_calls[0]["body"]["messages"][1]["content"]
+    prompt = _prompt_text(armed_openvault.chat_calls[0])
     assert "- transactions.sku = inventory.sku (many_to_one)" in prompt
 
 
@@ -539,9 +558,7 @@ def test_must_fail_sql_outside_payload_is_refused_even_inside_grant(
     assert body["reconfirm"]["closest_question"]
     assert _ran(execute_spy) == []
     assert all("inventory" not in sql.lower() for sql in execute_spy)
-    prompts = [
-        call["body"]["messages"][1]["content"] for call in armed_openvault.chat_calls
-    ]
+    prompts = [_prompt_text(call) for call in armed_openvault.chat_calls]
     assert any(plan_sql_ask.OUTSIDE_PAYLOAD in prompt for prompt in prompts)
     # Both same-model writes ran, one complete() each (the planner is folded
     # into the SQL call). No stronger route is configured here, so no third call.
@@ -714,7 +731,7 @@ def test_must_fail_unknown_column_retries_and_does_not_execute_it(
     assert body["rows"] and body["sql_used"].startswith(GOOD_SQL)
     assert all("no_such_col" not in sql.lower() for sql in execute_spy)
     assert _ran(execute_spy) == [body["sql_used"]]
-    retry = armed_openvault.chat_calls[1]["body"]["messages"][1]["content"]
+    retry = _user_text(armed_openvault.chat_calls[1])
     assert "UNKNOWN_COLUMN:no_such_col" in retry
     assert len(armed_openvault.chat_calls) == 2
     _assert_rung(body, plan_sql_ask.rung_retry(1))
@@ -741,7 +758,7 @@ def test_must_fail_empty_result_retries_where_the_old_head_abstained(
     assert body["rows"] and body["provenance"]["badge"] == "session"
     assert plan_sql_ask.EMPTY_RESULT not in body["answer"]
     assert len(armed_openvault.chat_calls) == 2
-    retry = armed_openvault.chat_calls[1]["body"]["messages"][1]["content"]
+    retry = _user_text(armed_openvault.chat_calls[1])
     assert plan_sql_ask.EMPTY_RESULT in retry
     assert "NOT_A_TYPE" in retry
     assert _ran(execute_spy)[-1] == body["sql_used"]
@@ -770,7 +787,7 @@ def test_implausible_all_null_rows_are_fed_back(
     body = _json(_ask(dms_http))
 
     assert body["rows"] and body["provenance"]["badge"] == "session"
-    retry = armed_openvault.chat_calls[1]["body"]["messages"][1]["content"]
+    retry = _user_text(armed_openvault.chat_calls[1])
     assert plan_sql_ask.IMPLAUSIBLE_RESULT in retry
     _assert_rung(body, plan_sql_ask.rung_retry(1))
 
@@ -796,8 +813,8 @@ def test_exhausted_retries_then_a_stronger_openvault_model(
     assert models[2] == configured
     assert models[2] != models[0]
     assert "qwen/qwen3.6-27b" not in models
-    retry = armed_openvault.chat_calls[1]["body"]["messages"][1]["content"]
-    strong = armed_openvault.chat_calls[2]["body"]["messages"][1]["content"]
+    retry = _user_text(armed_openvault.chat_calls[1])
+    strong = _user_text(armed_openvault.chat_calls[2])
     assert "UNKNOWN_COLUMN:no_such_col" in retry
     assert "UNKNOWN_COLUMN:no_such_col" in strong
     assert any(line.startswith("step escalate:") for line in body["assumptions"])
@@ -1149,7 +1166,7 @@ def test_pii_wording_is_not_an_abstain_and_is_not_masked(
 
     assert body["rows"] and body["provenance"]["badge"] == "session"
     assert "abstain" not in body["answer"].lower()
-    prompt = armed_openvault.chat_calls[0]["body"]["messages"][1]["content"]
+    prompt = _prompt_text(armed_openvault.chat_calls[0])
     assert "emails" in prompt and "phone numbers" in prompt
 
 

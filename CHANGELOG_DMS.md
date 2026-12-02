@@ -2,6 +2,10 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## PLAN-SQL-CACHE-LAYOUT-NL67 -- 2026-12-02
+
+SQL-path prompts (plan, first reading, second reading, reconfirm) share one catalog system block (`schema_block` + `values_block`) marked `cache_control: {type: ephemeral}`, then the stage instruction, then the user turn with the question, plan and failures. First and second reading hashes still differ because the stage block differs. Sampled-value probes use `SELECT DISTINCT ... ORDER BY 1 LIMIT n`. `schema_block` lists tables by name; column order stays listed/ordinal. `plan_catalog.narrow` is still grant intersect schema_context once per ask, not the full grant catalog.
+
 ## SERVING-IMAGE-01 -- 2026-12-02
 
 Release tags install `[full,dev]` from the frozen `uv.lock`. The `v2.5.0`

@@ -28,6 +28,7 @@ from tests.test_plan_sql.test_c_loop_a_plan_sql import (  # noqa: F401
     _plan_sql_on,
     _ran,
     _reply,
+    _user_text,
     execute_spy,
 )
 
@@ -66,7 +67,7 @@ def test_a_substituted_identifier_is_fed_back_and_never_served(
     assert _ran(execute_spy) == [body["sql_used"]]
     # One complete() per attempt (#386 folds the planner into the SQL call), so
     # the error-fed retry is the second call.
-    retry = armed_openvault.chat_calls[1]["body"]["messages"][1]["content"]
+    retry = _user_text(armed_openvault.chat_calls[1])
     assert LITERAL_UNGROUNDED in retry
     assert f"LITERAL_NOT_IN_QUESTION:{other}" in retry
     _assert_rung(body, plan_sql_ask.rung_retry(1))

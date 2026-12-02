@@ -6,9 +6,9 @@ asks for one SELECT (``prior_violations`` lets a caller feed gate errors back).
 ``sql()`` call so one attempt is one FreeRoute ``complete``. Each model step
 returns a ``ModelStep`` stamped from the actual FreeRoute response.
 
-``sql(..., reading=SECOND_READING)`` is the vote's second reading: its own
-framing (``payload.second_reading_messages``), so it is a different prompt from
-the folded first reading. ``sql_prompt()`` returns the exact messages ``sql()``
+``sql(..., reading=SECOND_READING)`` is the vote's second reading: same catalog
+block, own stage prompt (``payload.second_reading_messages``), so it is a
+different prompt from the folded first reading. ``sql_prompt()`` returns the exact messages ``sql()``
 would send, and ``ModelStep.prompt_sha256`` is the hash of the ones it did
 send, so the ask seam can refuse to count two readings of one prompt.
 
