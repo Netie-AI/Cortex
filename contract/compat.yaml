@@ -244,7 +244,7 @@ supported:
 
   - version: "1.12"
     spec: openapi-1.12.0.json
-    status: current
+    status: supported
     contract_surface: true
     notes: >
       Additive FDE-CORTEX-SPACE-CATALOG-01. Manifest gains optional
@@ -268,6 +268,28 @@ supported:
       under the gates) instead of showing a reconfirm. route is
       generative and reconfirm is null. 1.11 and older clients ignore
       both fields. Link wire name is from_object.
+
+  - version: "1.13"
+    spec: openapi-1.13.0.json
+    status: current
+    contract_surface: true
+    notes: >
+      Additive PROOF-CONTRACT-DRILL (lane 10, G3/G4). Aligned with
+      Netie-AI/dms#852 (head 55eebb11). Answer gains optional figure_drill
+      (list of FigureDrill: figure_ref, token, filter as one
+      FigureDrillFilter object, row_count) and optional refusal_evidence
+      (list of RefusalEvidence: code, label, numerator, denominator,
+      source_table, source_column). Both are omitted when empty, so an
+      answer that does not produce them serializes as on 1.12. figure_ref
+      is a stable id for a displayed figure (column plus row key, or an
+      aggregate label). token is the same family as drillthrough_token,
+      bound to the Space and the caller. filter is one structured
+      predicate {column, op, value} over a declared column; never raw SQL
+      text. in/not_in/between take values on the same object. The client
+      never sends filter (dms#852 refuses forged_filter).
+      refusal_evidence is a count only, never a row value, and is filled
+      only when a gate already computed the counts. 1.12 and older clients
+      ignore both fields. canonical_manifest_bytes unchanged.
 
 deprecated:
   # Present on the wire, removed at the next major. Consumers should migrate.
