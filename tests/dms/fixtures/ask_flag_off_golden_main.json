@@ -12,10 +12,10 @@
  },
  "modes": {
   "clock": 18,
-  "exact": 134,
+  "exact": 192,
   "unordered": 11
  },
- "n": 163,
+ "n": 221,
  "recorded_on": "96da7913c7f698cb607afd303195b9bae26bbf79",
  "sha256": {
   "adversarial:best_price_no_fallback": [
@@ -278,6 +278,18 @@
    "98f1aa152dec1dfa951ab9be94d93714f271981b932619966e4ff17f7168a64d",
    "98f1aa152dec1dfa951ab9be94d93714f271981b932619966e4ff17f7168a64d"
   ],
+  "paraphrase:abstain_category_ranking#0": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
+  "paraphrase:abstain_category_ranking#1": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
+  "paraphrase:abstain_category_ranking#2": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
   "paraphrase:abstain_joke#0": [
    "c5a54b7d68ecf47be842d18c3fd6d2bbf9d25fbc8269b20a60f72350020f7c4a",
    "c5a54b7d68ecf47be842d18c3fd6d2bbf9d25fbc8269b20a60f72350020f7c4a"
@@ -285,6 +297,34 @@
   "paraphrase:abstain_joke#1": [
    "c5a54b7d68ecf47be842d18c3fd6d2bbf9d25fbc8269b20a60f72350020f7c4a",
    "c5a54b7d68ecf47be842d18c3fd6d2bbf9d25fbc8269b20a60f72350020f7c4a"
+  ],
+  "paraphrase:abstain_joke#2": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
+  "paraphrase:abstain_joke#3": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
+  "paraphrase:abstain_sum_of_ranking#0": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
+  "paraphrase:abstain_sum_of_ranking#1": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
+  "paraphrase:abstain_unknown_subject_customers#0": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
+  "paraphrase:abstain_unknown_subject_customers#1": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
+  "paraphrase:abstain_unknown_subject_customers#2": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
   ],
   "paraphrase:abstain_weather#0": [
    "c5a54b7d68ecf47be842d18c3fd6d2bbf9d25fbc8269b20a60f72350020f7c4a",
@@ -294,6 +334,14 @@
    "c5a54b7d68ecf47be842d18c3fd6d2bbf9d25fbc8269b20a60f72350020f7c4a",
    "c5a54b7d68ecf47be842d18c3fd6d2bbf9d25fbc8269b20a60f72350020f7c4a"
   ],
+  "paraphrase:abstain_weather#2": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
+  "paraphrase:abstain_weather#3": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
   "paraphrase:active_alerts#0": [
    "b514b5fe2bd154430e8fbe55034dafbdd18ba533c8ce37c84b14ce7ece566308",
    "b514b5fe2bd154430e8fbe55034dafbdd18ba533c8ce37c84b14ce7ece566308"
@@ -301,6 +349,14 @@
   "paraphrase:active_alerts#1": [
    "b514b5fe2bd154430e8fbe55034dafbdd18ba533c8ce37c84b14ce7ece566308",
    "b514b5fe2bd154430e8fbe55034dafbdd18ba533c8ce37c84b14ce7ece566308"
+  ],
+  "paraphrase:active_alerts#2": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
+  "paraphrase:active_alerts#3": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
   ],
   "paraphrase:arriving_week#0": [
    "f3c42cbeee03b74c93098dbd20173ffa68a4e0d42861369a8c1e1f43d541c933",
@@ -310,6 +366,14 @@
    "f3c42cbeee03b74c93098dbd20173ffa68a4e0d42861369a8c1e1f43d541c933",
    "f3c42cbeee03b74c93098dbd20173ffa68a4e0d42861369a8c1e1f43d541c933"
   ],
+  "paraphrase:arriving_week#2": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
+  "paraphrase:arriving_week#3": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
   "paraphrase:audit_overdue#0": [
    "454ba490a4e124f8d0f40cd40d16bf9fc1fd810ed94d7826de7efd5bf6585656",
    "454ba490a4e124f8d0f40cd40d16bf9fc1fd810ed94d7826de7efd5bf6585656"
@@ -317,6 +381,14 @@
   "paraphrase:audit_overdue#1": [
    "454ba490a4e124f8d0f40cd40d16bf9fc1fd810ed94d7826de7efd5bf6585656",
    "454ba490a4e124f8d0f40cd40d16bf9fc1fd810ed94d7826de7efd5bf6585656"
+  ],
+  "paraphrase:audit_overdue#2": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
+  "paraphrase:audit_overdue#3": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
   ],
   "paraphrase:avg_lead_time_by_country#0": [
    "4798fde012cfc1079c11c9f665f13f8829ceb962419e119a05d6587ddc2425bd",
@@ -334,11 +406,27 @@
    "473174b904995419be161e5d38fa0d4b7a9e3fdb06c45ee3cfaa63844cfbc761",
    "473174b904995419be161e5d38fa0d4b7a9e3fdb06c45ee3cfaa63844cfbc761"
   ],
+  "paraphrase:blocked_delete#2": [
+   "473174b904995419be161e5d38fa0d4b7a9e3fdb06c45ee3cfaa63844cfbc761",
+   "473174b904995419be161e5d38fa0d4b7a9e3fdb06c45ee3cfaa63844cfbc761"
+  ],
+  "paraphrase:blocked_delete#3": [
+   "473174b904995419be161e5d38fa0d4b7a9e3fdb06c45ee3cfaa63844cfbc761",
+   "473174b904995419be161e5d38fa0d4b7a9e3fdb06c45ee3cfaa63844cfbc761"
+  ],
   "paraphrase:blocked_drop#0": [
    "473174b904995419be161e5d38fa0d4b7a9e3fdb06c45ee3cfaa63844cfbc761",
    "473174b904995419be161e5d38fa0d4b7a9e3fdb06c45ee3cfaa63844cfbc761"
   ],
   "paraphrase:blocked_drop#1": [
+   "473174b904995419be161e5d38fa0d4b7a9e3fdb06c45ee3cfaa63844cfbc761",
+   "473174b904995419be161e5d38fa0d4b7a9e3fdb06c45ee3cfaa63844cfbc761"
+  ],
+  "paraphrase:blocked_drop#2": [
+   "473174b904995419be161e5d38fa0d4b7a9e3fdb06c45ee3cfaa63844cfbc761",
+   "473174b904995419be161e5d38fa0d4b7a9e3fdb06c45ee3cfaa63844cfbc761"
+  ],
+  "paraphrase:blocked_drop#3": [
    "473174b904995419be161e5d38fa0d4b7a9e3fdb06c45ee3cfaa63844cfbc761",
    "473174b904995419be161e5d38fa0d4b7a9e3fdb06c45ee3cfaa63844cfbc761"
   ],
@@ -349,6 +437,14 @@
   "paraphrase:capacity_above_90#1": [
    "90dd7e854da3867ae32f3a91f6933a4343a04836ce2317c0fcca5429a9dd513b",
    "90dd7e854da3867ae32f3a91f6933a4343a04836ce2317c0fcca5429a9dd513b"
+  ],
+  "paraphrase:capacity_above_90#2": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
+  "paraphrase:capacity_above_90#3": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
   ],
   "paraphrase:capacity_utilisation#0": [
    "a069f77ddc4570fbe8396dbe4d78b5ff8988495e525f350fa089dcc1399b0381",
@@ -378,6 +474,14 @@
    "e821b6a05cd908a04c690549bfbef40f4047dc7c1516e1413bd2f03e23a663c9",
    "e821b6a05cd908a04c690549bfbef40f4047dc7c1516e1413bd2f03e23a663c9"
   ],
+  "paraphrase:cctv_wh_a#2": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
+  "paraphrase:cctv_wh_a#3": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
   "paraphrase:chemicals_list#0": [
    "90b1f962730a6af50e65ceb1f9a8bd92d4140f3afec5e602fe961f63a473376f",
    "90b1f962730a6af50e65ceb1f9a8bd92d4140f3afec5e602fe961f63a473376f"
@@ -385,6 +489,14 @@
   "paraphrase:chemicals_list#1": [
    "90b1f962730a6af50e65ceb1f9a8bd92d4140f3afec5e602fe961f63a473376f",
    "90b1f962730a6af50e65ceb1f9a8bd92d4140f3afec5e602fe961f63a473376f"
+  ],
+  "paraphrase:chemicals_list#2": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
+  "paraphrase:chemicals_list#3": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
   ],
   "paraphrase:cold_storage#0": [
    "f8e3e89fd7be0531c8f7863372da2d57c1083a0987924ef7531d53037b2b8acf",
@@ -394,6 +506,14 @@
    "f8e3e89fd7be0531c8f7863372da2d57c1083a0987924ef7531d53037b2b8acf",
    "f8e3e89fd7be0531c8f7863372da2d57c1083a0987924ef7531d53037b2b8acf"
   ],
+  "paraphrase:cold_storage#2": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
+  "paraphrase:cold_storage#3": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
   "paraphrase:cold_storage_count#0": [
    "3bcb692c97670e5cb6513c1c400bb881993773122f153913ef9b7eedca557c36",
    "3bcb692c97670e5cb6513c1c400bb881993773122f153913ef9b7eedca557c36"
@@ -402,6 +522,14 @@
    "3bcb692c97670e5cb6513c1c400bb881993773122f153913ef9b7eedca557c36",
    "3bcb692c97670e5cb6513c1c400bb881993773122f153913ef9b7eedca557c36"
   ],
+  "paraphrase:cold_storage_count#2": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
+  "paraphrase:cold_storage_count#3": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
   "paraphrase:cost_by_destination#0": [
    "77a8b6831b77ebfeb4f4f3c0e3bbc6f96ee760131f01304bc1be7a6fb3129187",
    "77a8b6831b77ebfeb4f4f3c0e3bbc6f96ee760131f01304bc1be7a6fb3129187"
@@ -409,6 +537,14 @@
   "paraphrase:cost_by_destination#1": [
    "77a8b6831b77ebfeb4f4f3c0e3bbc6f96ee760131f01304bc1be7a6fb3129187",
    "77a8b6831b77ebfeb4f4f3c0e3bbc6f96ee760131f01304bc1be7a6fb3129187"
+  ],
+  "paraphrase:cost_by_destination#2": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
+  "paraphrase:cost_by_destination#3": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
   ],
   "paraphrase:delayed_by_carrier#0": [
    "8c37b456ec80108e73f639b721c803b10ae979a3ad92485a43230518fe0e37e3",
@@ -442,6 +578,22 @@
    "cb4d7f4322e6e34f075fd5e394d37bc7584988373519398b1a3d481d2a02c30e",
    "cb4d7f4322e6e34f075fd5e394d37bc7584988373519398b1a3d481d2a02c30e"
   ],
+  "paraphrase:delayed_incoming_per_wh#2": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
+  "paraphrase:delayed_incoming_per_wh#3": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
+  "paraphrase:exclude_exact_sku_conjunction#0": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
+  "paraphrase:exclude_exact_sku_conjunction#1": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
   "paraphrase:expired_items#0": [
    "e8546a305685d9c90a7cba9e2b66cf4e4fc67874409302cf83cac2c29327223b",
    "e8546a305685d9c90a7cba9e2b66cf4e4fc67874409302cf83cac2c29327223b"
@@ -454,6 +606,10 @@
    "e8546a305685d9c90a7cba9e2b66cf4e4fc67874409302cf83cac2c29327223b",
    "e8546a305685d9c90a7cba9e2b66cf4e4fc67874409302cf83cac2c29327223b"
   ],
+  "paraphrase:expired_items#3": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
   "paraphrase:fallback_best_price#0": [
    "c5a54b7d68ecf47be842d18c3fd6d2bbf9d25fbc8269b20a60f72350020f7c4a",
    "c5a54b7d68ecf47be842d18c3fd6d2bbf9d25fbc8269b20a60f72350020f7c4a"
@@ -461,6 +617,14 @@
   "paraphrase:fallback_best_price#1": [
    "c5a54b7d68ecf47be842d18c3fd6d2bbf9d25fbc8269b20a60f72350020f7c4a",
    "c5a54b7d68ecf47be842d18c3fd6d2bbf9d25fbc8269b20a60f72350020f7c4a"
+  ],
+  "paraphrase:fallback_best_price#2": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
+  "paraphrase:fallback_best_price#3": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
   ],
   "paraphrase:fallback_turnover#0": [
    "c5a54b7d68ecf47be842d18c3fd6d2bbf9d25fbc8269b20a60f72350020f7c4a",
@@ -470,6 +634,14 @@
    "c5a54b7d68ecf47be842d18c3fd6d2bbf9d25fbc8269b20a60f72350020f7c4a",
    "c5a54b7d68ecf47be842d18c3fd6d2bbf9d25fbc8269b20a60f72350020f7c4a"
   ],
+  "paraphrase:fallback_turnover#2": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
+  "paraphrase:fallback_turnover#3": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
   "paraphrase:high_risk_pending#0": [
    "087a3cee3a8cffd65bced3552980795d1fcede1ea1488d6013c6ee3b871257ff",
    "087a3cee3a8cffd65bced3552980795d1fcede1ea1488d6013c6ee3b871257ff"
@@ -478,6 +650,14 @@
    "087a3cee3a8cffd65bced3552980795d1fcede1ea1488d6013c6ee3b871257ff",
    "087a3cee3a8cffd65bced3552980795d1fcede1ea1488d6013c6ee3b871257ff"
   ],
+  "paraphrase:high_risk_pending#2": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
+  "paraphrase:high_risk_pending#3": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
   "paraphrase:in_transit#0": [
    "12a88df6a9f622ac07456fa034f31b9ff55abb2c066059ffda565596980613ce",
    "12a88df6a9f622ac07456fa034f31b9ff55abb2c066059ffda565596980613ce"
@@ -485,6 +665,10 @@
   "paraphrase:in_transit#1": [
    "12a88df6a9f622ac07456fa034f31b9ff55abb2c066059ffda565596980613ce",
    "12a88df6a9f622ac07456fa034f31b9ff55abb2c066059ffda565596980613ce"
+  ],
+  "paraphrase:in_transit#2": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
   ],
   "paraphrase:low_stock_all#0": [
    "e69d8aedb348a665c35e989f090f20b93605b8992ea84beb9a0a2c48774b5dae",
@@ -554,6 +738,10 @@
    "8649f569cf33e8f7cb3a49d753d2fcced2c3d4ae87491beaf9bb64a292e55c8a",
    "8649f569cf33e8f7cb3a49d753d2fcced2c3d4ae87491beaf9bb64a292e55c8a"
   ],
+  "paraphrase:risk_above_070#3": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
   "paraphrase:sales_top3_volume#0": [
    "b72023706d80498947bd9b9e85aecaff8c8517b28ebd5e295478f952cdcda4e2",
    "b72023706d80498947bd9b9e85aecaff8c8517b28ebd5e295478f952cdcda4e2"
@@ -565,6 +753,14 @@
   "paraphrase:sales_top3_volume#2": [
    "b72023706d80498947bd9b9e85aecaff8c8517b28ebd5e295478f952cdcda4e2",
    "b72023706d80498947bd9b9e85aecaff8c8517b28ebd5e295478f952cdcda4e2"
+  ],
+  "paraphrase:sales_top3_volume#3": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
+  "paraphrase:sales_top3_volume#4": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
   ],
   "paraphrase:sales_top5_exclude_beta#0": [
    "2ab9cb7f8f0bef55ae5a81b15c1758285991e79e60555524415382d8d9fe010d",
@@ -634,6 +830,14 @@
    "3d2c83e31c97a9fb324d8ec325fbbd7b2b51eba2b7c7529d73bb7c58d36e1da0",
    "3d2c83e31c97a9fb324d8ec325fbbd7b2b51eba2b7c7529d73bb7c58d36e1da0"
   ],
+  "paraphrase:sku_count_by_category#2": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
+  "paraphrase:sku_count_by_category#3": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
   "paraphrase:spend_by_country#0": [
    "e57ee46fc8a8ccefebd032f546b90803dfc762195c60154dd86927375499f04e",
    "e57ee46fc8a8ccefebd032f546b90803dfc762195c60154dd86927375499f04e"
@@ -641,6 +845,14 @@
   "paraphrase:spend_by_country#1": [
    "e57ee46fc8a8ccefebd032f546b90803dfc762195c60154dd86927375499f04e",
    "e57ee46fc8a8ccefebd032f546b90803dfc762195c60154dd86927375499f04e"
+  ],
+  "paraphrase:spend_by_country#2": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
+  "paraphrase:spend_by_country#3": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
   ],
   "paraphrase:stale_restock#0": [
    "cdb2df76f1cbec7e3679b474648e24cc9942e43997aca7d0b9060f9ac699f009",
@@ -654,6 +866,10 @@
    "cdb2df76f1cbec7e3679b474648e24cc9942e43997aca7d0b9060f9ac699f009",
    "cdb2df76f1cbec7e3679b474648e24cc9942e43997aca7d0b9060f9ac699f009"
   ],
+  "paraphrase:stale_restock#3": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
   "paraphrase:stock_value_by_category#0": [
    "d9fa75cd9ddf72318bbd9c719a350a5aa8c32815c4182c0ae91cdccc7c3d7ad0",
    "d9fa75cd9ddf72318bbd9c719a350a5aa8c32815c4182c0ae91cdccc7c3d7ad0"
@@ -662,6 +878,14 @@
    "d9fa75cd9ddf72318bbd9c719a350a5aa8c32815c4182c0ae91cdccc7c3d7ad0",
    "d9fa75cd9ddf72318bbd9c719a350a5aa8c32815c4182c0ae91cdccc7c3d7ad0"
   ],
+  "paraphrase:stock_value_by_category#2": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
+  "paraphrase:stock_value_by_category#3": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
+  ],
   "paraphrase:supplier_ranking#0": [
    "8110ce65aa7d9770cdee7da7c26e253e5ac230c0389e35c72a730fe92377e5d2",
    "8110ce65aa7d9770cdee7da7c26e253e5ac230c0389e35c72a730fe92377e5d2"
@@ -669,6 +893,14 @@
   "paraphrase:supplier_ranking#1": [
    "8110ce65aa7d9770cdee7da7c26e253e5ac230c0389e35c72a730fe92377e5d2",
    "8110ce65aa7d9770cdee7da7c26e253e5ac230c0389e35c72a730fe92377e5d2"
+  ],
+  "paraphrase:supplier_ranking#2": [
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1",
+   "a81a155bb2bb42a23ca4a3d4a677d68b5c8aceb726ed47fc1355fec3ca9738b1"
+  ],
+  "paraphrase:supplier_ranking#3": [
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a",
+   "bf3b0b70f51259cd45db86ce2afbeb87beb5030fc76cc19bc081546816b28b8a"
   ]
  }
 }
