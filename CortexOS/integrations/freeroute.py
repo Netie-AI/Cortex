@@ -44,7 +44,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from CortexOS.integrations import freeroute_ov_local, openvault_client
+from CortexOS.integrations import ask_budget, freeroute_ov_local, openvault_client
 
 IMPL = "openvault-freeroute"
 TOKEN_ENV = "CORTEX_FREEROUTE_TOKEN"
@@ -1064,6 +1064,22 @@ def complete(
             return Completion(ok=False, stamp=stamp, reason=reason)
 
     chosen = pick(task, arm, pin=pin, pin_source=pin_source)
+    blocked = ask_budget.budget_block(chosen.requested, messages, int(max_tokens))
+    if blocked:
+        stamp = RouteStamp(
+            call_id=uuid.uuid4().hex,
+            task=task,
+            requested=chosen.requested,
+            pick_reason=chosen.reason,
+            source=chosen.source,
+            candidates=chosen.candidates,
+            error=blocked,
+            credential=credential,
+            measured_n=chosen.measured_n,
+            measured_score=chosen.measured_score,
+        )
+        _journal_add(stamp)
+        return Completion(ok=False, stamp=stamp, reason=blocked, text="")
     body: dict[str, Any] = {
         "model": chosen.requested,
         "messages": messages,
@@ -1192,6 +1208,8 @@ def complete(
             message = {}
             stamp.usable = False
     stamp.error = reason
+    if status == 200 and stamp.usable:
+        ask_budget.note_spend(stamp.served or chosen.requested, messages, int(max_tokens))
     _write_row(
         stamp,
         scored=scored,

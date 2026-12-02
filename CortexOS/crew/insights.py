@@ -349,6 +349,64 @@ def _pack_dir(pack_dir: Path | str | None = None) -> Path:
     return pack_dir_for("dms")
 
 
+def _ranking_table_stems(ranking: dict[str, Any]) -> set[str]:
+    stems: set[str] = set()
+    for row in ranking.get("locations") or []:
+        where = row.get("where") or {}
+        table = str(where.get("table") or row.get("id") or "")
+        stem = table.split(".")[-1].strip().lower()
+        if stem:
+            stems.add(stem)
+    return stems
+
+
+def ranking_from_consumer_schema(ontology: dict[str, Any] | None) -> dict[str, Any]:
+    """Locations from the schema DMS retrieved for this Space.
+
+    The built-in pack ranking is the supply-chain demo. A SQL-source Space
+    sends its own tables here. An empty schema is not a path.
+    """
+    locations: list[dict[str, Any]] = []
+    if isinstance(ontology, dict):
+        schema = ontology.get("schema") or []
+        if isinstance(schema, list):
+            for item in schema:
+                if not isinstance(item, dict):
+                    continue
+                table = str(item.get("table") or "").strip()
+                if not table:
+                    continue
+                cols = [
+                    str(c)
+                    for c in (item.get("columns") or [])
+                    if str(c).strip() and not str(c).startswith("_")
+                ]
+                locations.append(
+                    {
+                        "id": table,
+                        "kind": "location",
+                        "where": {"table": table, "columns": cols[:24]},
+                        "importance": {
+                            "score": int(item.get("score") or 1),
+                            "why": "space schema",
+                        },
+                    }
+                )
+    has_path = bool(locations)
+    return {
+        "ok": has_path,
+        "phase": "ontology",
+        "intent": "",
+        "locations": locations,
+        "metrics": [],
+        "certified": [],
+        "joins": [],
+        "law": "Space schema: tables this Space holds.",
+        "refuse_reason": "" if has_path else "no consumer schema",
+        "consumer_schema": has_path,
+    }
+
+
 def retrieve_ontology(intent: str, *, pack_dir: Path | str | None = None) -> dict[str, Any]:
     """Where + importance ranking. No engine ask. No numbers."""
     text = (intent or "").strip()
@@ -1240,6 +1298,7 @@ async def run_insights(
     pack_dir: Path | str | None = None,
     bearer: str | None = None,
     query_plan: dict[str, Any] | None = None,
+    consumer_ontology: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Ontology first. Optional DMS ask and/or FreeRoute generative-ask.
 
@@ -1269,6 +1328,15 @@ async def run_insights(
         )
 
     ranking = retrieve_ontology(text, pack_dir=pack_dir)
+    supplied = ranking_from_consumer_schema(consumer_ontology)
+    if supplied.get("ok"):
+        pack_stems = _ranking_table_stems(ranking)
+        supplied_stems = _ranking_table_stems(supplied)
+        # A Space schema that shares no table with the demo pack is the
+        # question's data. A weak demo-metric hit must not outrank it.
+        if not ranking.get("ok") or supplied_stems.isdisjoint(pack_stems):
+            supplied["intent"] = text
+            ranking = supplied
     gen: dict[str, Any] | None = None
     if generate:
         if not ranking.get("ok"):

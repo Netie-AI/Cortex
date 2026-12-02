@@ -35,6 +35,12 @@ class InsightsAskIn(BaseModel):
     session_id: str = "demo"
     space_id: str | None = None
     consumer: str = Field(default="dms")
+    # DMS sends these. Dropping them made every SQL-source question rank
+    # against the built-in supply-chain pack and refuse before generation.
+    mode: str = ""
+    ontology: dict[str, Any] | None = None
+    model_preference: str = ""
+    intent_slots: dict[str, Any] | None = None
 
 
 def resolved_intent(body: InsightsAskIn) -> str:
@@ -160,6 +166,7 @@ async def execute_insights(
         ask=body.ask,
         generate=body.generate,
         bearer=bearer,
+        consumer_ontology=body.ontology,
     )
     return stamp_api(result, consumer=consumer, alias=alias)
 
