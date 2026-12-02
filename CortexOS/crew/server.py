@@ -1362,6 +1362,7 @@ def create_app(
 
     index = crew.settings.ui_dir / "index.html"
     chrome = crew.settings.ui_dir / "crew.css"
+    tokens = crew.settings.ui_dir / "tokens.css"
     manifest = crew.settings.ui_dir / "appshell.webmanifest"
 
     @app.get("/")
@@ -1377,6 +1378,12 @@ def create_app(
         if chrome.is_file():
             return FileResponse(chrome, media_type="text/css")
         return JSONResponse({"ok": False, "detail": "crew.css missing"}, 503)
+
+    @app.get("/tokens.css")
+    async def tokens_css() -> Any:
+        if tokens.is_file():
+            return FileResponse(tokens, media_type="text/css")
+        return JSONResponse({"ok": False, "detail": "tokens.css missing"}, 503)
 
     @app.get("/appshell.webmanifest")
     async def appshell_manifest() -> Any:

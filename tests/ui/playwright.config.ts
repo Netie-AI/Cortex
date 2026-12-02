@@ -20,6 +20,18 @@ export default defineConfig({
     ...devices["Desktop Chrome"],
     viewport: { width: 1440, height: 900 },
   },
+  projects: [
+    { name: "desktop" },
+    {
+      name: "touch",
+      testMatch: /crew-sizing\.spec\.ts/,
+      use: {
+        ...devices["Pixel 5"],
+        hasTouch: true,
+        viewport: { width: 390, height: 844 },
+      },
+    },
+  ],
   webServer: process.env.CREW_URL
     ? undefined
     : {
