@@ -43,13 +43,37 @@ def test_dockerignore_excludes_env_files() -> None:
         assert needle in text.splitlines(), needle
 
 
+def _job(workflow: str, name: str) -> str:
+    lines = workflow.splitlines()
+    start = next(i for i, line in enumerate(lines) if line == f"  {name}:")
+    end = len(lines)
+    for j in range(start + 1, len(lines)):
+        line = lines[j]
+        if (
+            line.startswith("  ")
+            and not line.startswith("   ")
+            and line.endswith(":")
+            and not line.startswith("  #")
+        ):
+            end = j
+            break
+    return "\n".join(lines[start:end])
+
+
 def test_ci_smoke_asserts_uid_1200_after_the_test_jobs() -> None:
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    smoke = workflow.split("image-smoke:", 1)[1]
+    smoke = _job(workflow, "image-smoke")
+    publish = _job(workflow, "publish-image")
     assert "needs: [lint-type-test, base-install, protected-paths]" in smoke
-    assert 'packages: write' in smoke
+    assert "contents: read" in smoke
+    assert "packages: write" not in smoke
     assert "ghcr.io/netie-ai/cortex" in smoke
-    assert 'uid" != "1200"' in smoke or '!= "1200"' in smoke
+    assert '!= "1200"' in smoke
     assert "Health.Status" in smoke
-    assert "ghcr.io/netie-ai/cortex:main" in smoke
-    assert "github.ref == 'refs/heads/main'" in smoke
+    assert "docker push" not in smoke
+    assert "needs: [image-smoke]" in publish
+    assert "github.event_name == 'push' && github.ref == 'refs/heads/main'" in publish
+    assert "contents: read" in publish
+    assert "packages: write" in publish
+    assert "ghcr.io/netie-ai/cortex:main" in publish
+    assert "docker push" in publish
