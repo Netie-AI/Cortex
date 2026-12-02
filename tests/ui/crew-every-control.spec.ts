@@ -270,8 +270,9 @@ const rows: Row[] = [
     effect: async (p) => {
       const seen = watch(p);
       await p.locator("#memSave").click();
-      await expect.poll(() => seen.some((s) => s.includes("/memory"))).toBeTruthy();
-      await toastHas(p, /./);
+      await p.waitForTimeout(200);
+      expect(seen.some((s) => s.startsWith("POST ") && s.includes("/memory"))).toBeFalsy();
+      await expect(p.locator('[data-field-error="memName"]')).toHaveText(/name/i);
     },
   },
   {

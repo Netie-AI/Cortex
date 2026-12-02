@@ -2,6 +2,13 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## CREW-UI-04 honest failures -- 2026-12-02
+
+Save fact with no name stays on the page and names the field. Scale 409
+shows No tickets are ready to assign (status lookup, not message matching).
+Disabled provider pins show No key yet next to the control. Unknown HTTP
+codes get a generic sentence plus a copyable id.
+
 ## CREW-UI-03 plain labels -- 2026-12-02
 
 Fold and send are icon buttons with aria-label Hide spaces / Hide work panel /
