@@ -100,6 +100,11 @@ data/dbos_agents.sqlite
 # Legal OSS clones for distill (do not commit trees)
 skill_distill/sources/oss/
 
+# Third-party product clones kept beside the engine for reference (study the
+# UX, write original). Not Cortex code and nothing imports them. myorca/ is a
+# copy of stablyai/orca, committed by mistake in bb02331 and untracked since.
+/myorca/
+
 # Crew runtime state (regenerated)
 data/crew-scale-live/
 data/crew-scale-probe/
