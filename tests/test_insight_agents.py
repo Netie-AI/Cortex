@@ -1,0 +1,457 @@
+"""INSIGHT-AGENTS-01 (#526): slice-1 engine, offline.
+
+Fake asker and fake models only. No model API is called (founder ruling
+2026-12-02: no paid Claude API for DMS or Cortex testing). These tests prove
+the plumbing and the code checks (D2-D5). Whether a real verifier catches a
+real wrong claim is measured in D6 (#527), not here.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from CortexOS.insight_agents import MAX_UNITS, InsightRun
+from CortexOS.insight_agents.asker import DmsAsker, fact_from_envelope
+from CortexOS.insight_agents.checks import check_claim, unsupported_figures
+from CortexOS.insight_agents.models import FreeRouteModels, PaidModelRefused, Reply
+from CortexOS.insight_agents.store import RunStore
+from CortexOS.insight_agents.types import Fact
+
+# --- a synthetic company --------------------------------------------------
+
+CATALOG = [
+    {"name": "orders", "row_count": 1200, "columns": ["region", "month", "revenue", "discount"]},
+    {"name": "stock", "row_count": 300, "columns": ["warehouse", "sku", "on_hand"]},
+    {"name": "staff", "row_count": 80, "columns": ["team", "month", "leavers"]},
+    {"name": "payments", "row_count": 500, "columns": ["vendor", "amount", "paid_on"]},
+    {"name": "tickets", "row_count": 0, "columns": ["opened", "status"]},
+]
+
+ROWS = {
+    "sales": (["region", "discount_rate"], [{"region": "North", "discount_rate": 0.183},
+                                            {"region": "South", "discount_rate": 0.052}]),
+    "ops": (["warehouse", "stockout_days"], [{"warehouse": "Shah Alam", "stockout_days": 17},
+                                             {"warehouse": "Penang", "stockout_days": 1}]),
+    "hr": (["team", "quarter", "leavers"], [{"team": "Picking", "quarter": "2026-Q3",
+                                             "leavers": 9}]),
+    "finance": (["vendor", "duplicate_payments"], [{"vendor": "Acme Supply",
+                                                    "duplicate_payments": 1250400.5}]),
+}
+
+UNITS = [
+    {"unit_id": "sales", "department": "Sales", "focus": "discount leakage", "tables": ["orders"]},
+    {"unit_id": "ops", "department": "Operations", "focus": "stockouts", "tables": ["stock"]},
+    {"unit_id": "hr", "department": "HR", "focus": "attrition", "tables": ["staff"]},
+    {"unit_id": "finance", "department": "Finance", "focus": "duplicate payments",
+     "tables": ["payments"]},
+    {"unit_id": "support", "department": "Support", "focus": "ticket backlog",
+     "tables": ["tickets"]},
+]
+
+GOOD_CLAIM = {
+    "sales": "North's discount rate is 18.3%, against 5.2% in South.",
+    "ops": "Shah Alam had 17 stockout days, Penang had 1.",
+    "hr": "Picking lost 9 people in 2026-Q3.",
+    "finance": "Acme Supply has RM1.25M in duplicate payments.",
+}
+
+
+class FakeAsker:
+    def __init__(self) -> None:
+        self.asks: list[str] = []
+
+    def tables(self, space_id: str) -> list[dict[str, Any]]:
+        return CATALOG
+
+    def ask(self, question: str, space_id: str, tables: list[str]) -> dict[str, Any]:
+        self.asks.append(question)
+        unit = question.split(":")[0]
+        if unit not in ROWS:
+            return {"abstained": True, "answer": "no such measure", "rows": []}
+        cols, rows = ROWS[unit]
+        return {
+            "abstained": False,
+            "badge": "verified",
+            "columns": cols,
+            "rows": rows,
+            "audit_id": f"audit-{abs(hash(question)) % 10**8}",
+            "sql_used": f"SELECT * FROM {tables[0]}",
+        }
+
+
+def _payload(messages: list[dict[str, str]]) -> dict[str, Any]:
+    first_user = next(m for m in messages if m["role"] == "user")
+    return json.loads(first_user["content"].split("\n", 1)[1])
+
+
+class FakeModels:
+    """Scripted replies per role. ``served`` names the model that 'answered'."""
+
+    def __init__(
+        self,
+        *,
+        units: list[dict[str, Any]] | None = None,
+        mode: str = "review",
+        verifier_served: str = "free/model-b",
+        extra_claims: dict[str, list[dict[str, Any]]] | None = None,
+        writer_extra: list[dict[str, Any]] | None = None,
+        kill_on: str = "",
+    ) -> None:
+        self.units = units if units is not None else UNITS
+        self.mode = mode
+        self.verifier_served = verifier_served
+        self.extra_claims = extra_claims or {}
+        self.writer_extra = writer_extra or []
+        self.kill_on = kill_on
+        self.calls: list[str] = []
+
+    def call(self, role: str, messages: list[dict[str, str]], *, max_tokens: int) -> Reply:
+        self.calls.append(role)
+        if role == self.kill_on:
+            raise RuntimeError("killed mid-run")
+        data = _payload(messages)
+        system = messages[0]["content"]
+        served = self.verifier_served if role == "verifier" else "free/model-a"
+        if role == "lead":
+            units = self.units[:1] if self.mode == "single" else self.units
+            body: dict[str, Any] = {"mode": self.mode, "units": units}
+        elif role == "analyst" and "Write up to 4 questions" in system:
+            uid = next(u["unit_id"] for u in self.units if u["department"] == data["department"])
+            body = {"questions": [f"{uid}: worst segment", f"{uid}: trend"]}
+        elif role == "analyst":
+            uid = data["facts"][0]["fact_id"].rsplit("_f", 1)[0]
+            claims = [{"claim_id": "c1", "text": GOOD_CLAIM[uid], "fact_ids": [f"{uid}_f0"]}]
+            body = {"claims": claims + self.extra_claims.get(uid, []), "abstain_reason": None}
+        elif role == "verifier":
+            body = {
+                "verdicts": [
+                    {
+                        "claim_id": c["claim_id"],
+                        "verdict": "fail" if "rose" in c["text"] else "pass",
+                        "reason": "direction" if "rose" in c["text"] else "matches rows",
+                    }
+                    for c in data["claims"]
+                ]
+            }
+        else:  # writer
+            claims = [c for u in data["units"] for c in u["claims"]]
+            body = {
+                "headline": {"text": claims[0]["text"], "claim_ids": [claims[0]["claim_id"]]},
+                "findings": [{"text": c["text"], "claim_ids": [c["claim_id"]]} for c in claims]
+                + self.writer_extra,
+                "recommendations": [
+                    {"text": "Cap regional discounts and audit vendor payments.",
+                     "claim_ids": [claims[0]["claim_id"]]}
+                ],
+            }
+        return Reply(ok=True, text=json.dumps(body), requested=served, served=served)
+
+
+def _run(tmp_path: Path, models: FakeModels, asker: FakeAsker | None = None, **kw: Any):
+    runner = InsightRun(asker or FakeAsker(), models, db_path=tmp_path / "ia.db", **kw)
+    return runner, runner.run("Which department has a problem?", "space-1")
+
+
+def _report_text(record: dict[str, Any]) -> str:
+    rep = record["report"] or {}
+    parts = [rep.get("headline") or {}] + rep.get("findings", []) + rep.get("recommendations", [])
+    return " ".join(p.get("text", "") for p in parts)
+
+
+# --- D3: spawn policy ------------------------------------------------------
+
+
+def test_review_spawns_one_agent_per_department_with_data(tmp_path: Path) -> None:
+    runner, record = _run(tmp_path, FakeModels())
+    assert record["spawned_units"] == ["sales", "ops", "hr", "finance"]
+    saved = RunStore(tmp_path / "ia.db").get(record["run_id"])
+    assert saved["spawned_units"] == ["sales", "ops", "hr", "finance"]
+    assert saved["status"] == "done"
+    # The department with no rows got no agent and a stated gap.
+    assert any(g["where"] == "unit:support" and "data missing" in g["why"] for g in record["gaps"])
+    assert "support" not in record["units"]
+
+
+def test_single_question_spawns_one_agent(tmp_path: Path) -> None:
+    _, record = _run(tmp_path, FakeModels(mode="single"))
+    assert record["mode"] == "single"
+    assert record["spawned_units"] == ["sales"]
+
+
+def test_company_review_never_exceeds_the_cap(tmp_path: Path) -> None:
+    catalog = [{"name": f"t{i}", "row_count": 10, "columns": ["x"]} for i in range(12)]
+    units = [
+        {"unit_id": f"d{i}", "department": f"Dept {i}", "focus": "anything", "tables": [f"t{i}"]}
+        for i in range(12)
+    ]
+
+    class WideAsker(FakeAsker):
+        def tables(self, space_id: str) -> list[dict[str, Any]]:
+            return catalog
+
+    class WideModels(FakeModels):
+        def call(self, role: str, messages: list[dict[str, str]], *, max_tokens: int) -> Reply:
+            if role == "lead":
+                self.calls.append(role)
+                body = {"mode": "review", "units": units}
+                return Reply(ok=True, text=json.dumps(body), served="free/model-a")
+            # Every unit abstains past the plan; only the spawn count matters here.
+            self.calls.append(role)
+            return Reply(ok=True, text=json.dumps({"questions": ["nothing: x"]}),
+                         served="free/model-a")
+
+    _, record = _run(tmp_path, WideModels(units=units), asker=WideAsker())
+    assert len(record["spawned_units"]) == MAX_UNITS == 10
+    assert sum("cap of 10" in g["why"] for g in record["gaps"]) == 2
+
+
+# --- D4: claims must cite executed facts, and figures must be in the rows ---
+
+
+def test_uncited_and_wrong_figure_claims_are_dropped(tmp_path: Path) -> None:
+    extra = {
+        "sales": [
+            {"claim_id": "c2", "text": "Discounts cost the company dearly.", "fact_ids": []},
+            {"claim_id": "c3", "text": "North's discount rate is 23.0%.", "fact_ids": ["sales_f0"]},
+            {"claim_id": "c4", "text": "South gave 5.2% off.", "fact_ids": ["sales_f9"]},
+        ]
+    }
+    _, record = _run(tmp_path, FakeModels(extra_claims=extra))
+    dropped = {c["claim_id"]: c["why"] for c in record["units"]["sales"]["claims_dropped"]}
+    assert dropped["c2"].startswith("uncited")
+    assert dropped["c3"] == "figure not in cited rows: 23.0"
+    assert dropped["c4"].startswith("cites a fact that did not execute")
+    text = _report_text(record)
+    assert "23.0" not in text and "dearly" not in text
+    # The good claim still reached the owner.
+    assert "18.3%" in text
+
+
+def test_writer_cannot_add_a_figure(tmp_path: Path) -> None:
+    extra = [{"text": "Fixing this saves RM 400,000 a year.", "claim_ids": ["sales:c1"]},
+             {"text": "Payroll is fine.", "claim_ids": ["hr:c9"]}]
+    _, record = _run(tmp_path, FakeModels(writer_extra=extra))
+    why = {d["text"]: d["why"] for d in record["report"]["dropped"]}
+    assert why["Fixing this saves RM 400,000 a year."].startswith("figure not in cited claims")
+    assert why["Payroll is fine."] == "cites no verified claim"
+    assert "400,000" not in _report_text(record)
+    for item in record["report"]["findings"]:
+        assert item["fact_ids"], "every served finding names the executed facts behind it"
+
+
+# --- D5: different-model verifier, stamped, blocking -----------------------
+
+
+def test_verifier_fail_keeps_a_planted_claim_out(tmp_path: Path) -> None:
+    # Figures are all in the rows, so code passes it; the direction is wrong.
+    planted = {"ops": [{"claim_id": "c2", "text": "Stockout days rose to 17 at Shah Alam.",
+                        "fact_ids": ["ops_f0"]}]}
+    _, record = _run(tmp_path, FakeModels(extra_claims=planted))
+    ops = record["units"]["ops"]
+    assert [c["claim_id"] for c in ops["claims_kept"]] == ["c1", "c2"]
+    assert {v["claim_id"]: v["verdict"] for v in ops["verdicts"]} == {"c1": "pass", "c2": "fail"}
+    assert [c["claim_id"] for c in ops["verified"]] == ["ops:c1"]
+    assert "rose" not in _report_text(record)
+
+
+def test_models_are_stamped_and_the_verifier_differs(tmp_path: Path) -> None:
+    _, record = _run(tmp_path, FakeModels())
+    for unit in record["units"].values():
+        claims, verify = unit["stamps"]["claims"], unit["stamps"]["verify"]
+        assert claims["served"] == "free/model-a" and verify["served"] == "free/model-b"
+        assert claims["prompt_version"].startswith("analyst_claims.v1+")
+        assert verify["prompt_version"].startswith("verifier.v1+")
+    assert record["report"]["stamp"]["prompt_version"].startswith("writer.v1+")
+
+
+def test_same_served_model_verifier_fails_closed(tmp_path: Path) -> None:
+    _, record = _run(tmp_path, FakeModels(verifier_served="free/model-a"))
+    for unit in record["units"].values():
+        assert unit["verified"] == []
+        assert all(v["verdict"] == "unsure" for v in unit["verdicts"])
+    assert record["report"] is None
+    assert any("no verified claims" in g["why"] for g in record["gaps"])
+
+
+# --- D2: kill and resume -----------------------------------------------------
+
+
+def _fact_set(record: dict[str, Any]) -> set[tuple[str, str]]:
+    return {
+        (f["fact_id"], f["rows_hash"]) for u in record["units"].values() for f in u["facts"]
+    }
+
+
+def test_killed_run_resumes_without_redoing_finished_steps(tmp_path: Path) -> None:
+    asker = FakeAsker()
+    killer = FakeModels(kill_on="verifier")
+    runner = InsightRun(asker, killer, db_path=tmp_path / "ia.db")
+    with pytest.raises(RuntimeError, match="killed"):
+        runner.run("Which department has a problem?", "space-1", run_id="r1")
+    assert RunStore(tmp_path / "ia.db").get("r1")["status"] == "stopped"
+    asks_before = len(asker.asks)
+
+    healthy = FakeModels()
+    resumed = InsightRun(asker, healthy, db_path=tmp_path / "ia.db").resume("r1")
+    assert resumed["run_id"] == "r1"
+    # Plan, asks, facts and claims were finished before the kill: none re-ran.
+    assert "lead" not in healthy.calls and "analyst" not in healthy.calls
+    assert len(asker.asks) == asks_before
+    assert healthy.calls.count("verifier") == 4 and healthy.calls.count("writer") == 1
+    assert any(k.startswith("unit:ops:fact:") for k in resumed["steps_replayed"])
+
+    fresh_asker = FakeAsker()
+    fresh = InsightRun(fresh_asker, FakeModels(), db_path=tmp_path / "other.db").run(
+        "Which department has a problem?", "space-1"
+    )
+    assert _fact_set(resumed) == _fact_set(fresh)
+    assert _report_text(resumed) == _report_text(fresh)
+
+
+# --- code checks -----------------------------------------------------------
+
+
+def _fact(rows: list[dict[str, Any]]) -> Fact:
+    return Fact("u_f0", "u", "q", list(rows[0]), rows, len(rows), "audit-1")
+
+
+@pytest.mark.parametrize(
+    ("text", "ok"),
+    [
+        ("Revenue was 1,234,567.", True),
+        ("Revenue was about 1.23M.", True),
+        ("Revenue was 1.3M.", False),
+        ("Margin was 18.3%.", True),  # ratio cell 0.183
+        ("Margin was 18%.", True),
+        ("Margin was 19%.", False),
+        ("Returns fell 4.2%.", True),  # sign is prose; the verifier checks direction
+        ("In 2026-03 there were 3 rows.", True),  # year from a date cell, row count
+        ("There were 7 rows.", False),
+    ],
+)
+def test_figure_support(text: str, ok: bool) -> None:
+    fact = _fact([
+        {"month": "2026-03", "revenue": 1234567, "margin": 0.183, "change": -4.2},
+        {"month": "2026-04", "revenue": "1100000.00", "margin": 0.2, "change": 1.0},
+        {"month": "2026-05", "revenue": 900000, "margin": 0.25, "change": 0.5},
+    ])
+    assert (unsupported_figures(text, [fact]) == []) is ok
+
+
+def test_figure_from_the_question_is_allowed() -> None:
+    fact = _fact([{"region": "North", "revenue": 10}])
+    assert check_claim("Top 5 regions: North leads with 10.", ["u_f0"], {"u_f0": fact},
+                       context="Show the top 5 regions") == ""
+
+
+def test_envelope_without_execution_is_not_a_fact() -> None:
+    fact, why = fact_from_envelope(
+        {"abstained": True, "abstain_reason": "ungranted"}, fact_id="f", unit_id="u", question="q"
+    )
+    assert fact is None and why == "abstained: ungranted"
+    fact, why = fact_from_envelope(
+        {"rows": [{"a": 1}], "columns": ["a"]}, fact_id="f", unit_id="u", question="q"
+    )
+    assert fact is None and why.startswith("no audit id")
+    fact, why = fact_from_envelope(
+        {"rows": [[1, "x"]], "columns": ["n", "s"], "audit_id": "a1", "total_count": 7},
+        fact_id="f", unit_id="u", question="q",
+    )
+    assert fact is not None and fact.rows == [{"n": 1, "s": "x"}] and fact.row_count == 7
+
+
+# --- adapters ---------------------------------------------------------------
+
+
+def test_dms_asker_speaks_the_dms_routes() -> None:
+    seen: list[tuple[str, str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        seen.append((request.method, request.url.path, body))
+        if request.url.path == "/v1/library/warehouse/tables":
+            return httpx.Response(200, json=[{"table": "orders", "row_count": 3}])
+        if request.url.path == "/v1/library/warehouse/orders/preview":
+            return httpx.Response(200, json={"columns": ["region", "revenue"], "rows": []})
+        return httpx.Response(200, json={"rows": [{"region": "N", "revenue": 1}],
+                                         "audit_id": "a1", "abstained": False})
+
+    asker = DmsAsker("http://dms.test", api_key="k", transport=httpx.MockTransport(handler))
+    assert asker.tables("s1") == [
+        {"name": "orders", "row_count": 3, "columns": ["region", "revenue"]}
+    ]
+    env = asker.ask("revenue by region", "s1", ["orders"])
+    assert env["audit_id"] == "a1"
+    assert seen[-1] == (
+        "POST", "/v1/chat/ask",
+        {"question": "revenue by region", "space_id": "s1", "grounded_tables": ["orders"]},
+    )
+
+
+def test_offline_dms_is_a_named_refusal_and_not_journaled(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    env = DmsAsker("http://dms.test", transport=httpx.MockTransport(handler)).ask("q", "s", [])
+    assert env["abstained"] is True and env["badge"] == "engine_offline"
+    fact, why = fact_from_envelope(env, fact_id="f", unit_id="u", question="q")
+    assert fact is None and "unreachable" in why
+
+
+def test_paid_models_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    for role in ("LEAD", "ANALYST", "VERIFIER", "WRITER"):
+        monkeypatch.delenv(f"INSIGHT_PIN_{role}", raising=False)
+    with pytest.raises(PaidModelRefused):
+        FreeRouteModels(pins={"writer": "claude-sonnet-5-5"})
+    with pytest.raises(PaidModelRefused):
+        FreeRouteModels(pins={"verifier": "anthropic/claude-opus-5-5"})
+    reply = FreeRouteModels().call("lead", [], max_tokens=10)
+    assert not reply.ok and "INSIGHT_PIN_LEAD" in reply.reason
+
+
+def test_package_does_not_import_crew_or_execute_sql() -> None:
+    pkg = Path(__file__).resolve().parents[1] / "CortexOS" / "insight_agents"
+    for src in pkg.glob("*.py"):
+        text = src.read_text(encoding="utf-8")
+        assert not re.search(r"^\s*(from|import)\s+CortexOS\.crew", text, re.M), src.name
+        assert not re.search(r"duckdb|warehouse_db|guard_and_execute|sql_guardrail", text), (
+            src.name
+        )
+
+
+# --- A2 scorer export (dms#849) --------------------------------------------
+
+
+def test_export_has_the_scorer_shape_and_only_served_claims(tmp_path: Path) -> None:
+    from CortexOS.insight_agents.__main__ import main
+    from CortexOS.insight_agents.export import scorer_report
+
+    observation = {"hr": [{"claim_id": "c2", "text": "Picking is the only team with leavers.",
+                           "fact_ids": ["hr_f0"], "kind": "observation"}]}
+    runner, record = _run(tmp_path, FakeModels(extra_claims=observation))
+    report = scorer_report(record, company="kestrel", dms_sha="d" * 8)
+    assert set(report) == {"company", "run_id", "cortex_sha", "dms_sha", "models", "claims",
+                           "facts"}
+    assert report["company"] == "kestrel" and report["dms_sha"] == "d" * 8
+    assert report["cortex_sha"] == record["cortex_sha"] != ""
+    assert report["models"]["writer"] == "free/model-a"
+    assert report["models"]["verifier"] == "free/model-b"
+    served = {c["text"]: c for c in report["claims"]}
+    assert "Picking is the only team with leavers." in served
+    assert served["Picking is the only team with leavers."]["kind"] == "observation"
+    assert served["Shah Alam had 17 stockout days, Penang had 1."]["kind"] == "problem"
+    fact_ids = {f["fact_id"] for f in report["facts"]}
+    for claim in report["claims"]:
+        assert claim["fact_ids"] and set(claim["fact_ids"]) <= fact_ids
+    assert all(f["sql"].startswith("SELECT") for f in report["facts"])
+
+    out = tmp_path / "kestrel.json"
+    assert main(["export", "--run-id", record["run_id"], "--company", "kestrel",
+                 "--db", str(tmp_path / "ia.db"), "--out", str(out)]) == 0
+    assert json.loads(out.read_text(encoding="utf-8"))["claims"] == report["claims"]
