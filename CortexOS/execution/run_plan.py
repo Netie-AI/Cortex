@@ -186,10 +186,22 @@ async def execute_run_plan(
     """Execute a resolved runner plan without introducing another orchestrator."""
     require_extra("agentic", feature="execute_run_plan")
     runner = str(plan.get("runner") or "")
-    if runner in {"dag_single", "dag_linear", "dag_runner"}:
-        return await _execute_dag(plan, body)
-    if runner == "rag_compose":
-        return await _rag_compose(plan, body)
+    from CortexOS.routing.adapters import ModelRefusal
+
+    try:
+        if runner in {"dag_single", "dag_linear", "dag_runner"}:
+            return await _execute_dag(plan, body)
+        if runner == "rag_compose":
+            return await _rag_compose(plan, body)
+    except ModelRefusal as exc:
+        # Cortex#357: no OpenVault route (or a provider pin) is named, never a 500.
+        return {
+            "ok": False,
+            "runner": runner,
+            "status": "refused",
+            "status_code": exc.status_code,
+            **exc.body(),
+        }
     if runner == "memory_compose":
         return _memory_compose(plan, body)
     if runner == "ontology_actions":

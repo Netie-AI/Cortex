@@ -130,7 +130,11 @@ async def invoke_routed_completion(
     )
     projected_cost = routed.adapter.cost_myr(est_prompt_tokens, adapter_req.max_tokens)
 
-    if not ledger.enforce_ceiling(run_id, ceiling, projected_additional_myr=projected_cost):
+    # Cortex#357: FreeRoute prices every call at 0 MYR (OpenVault holds the USD
+    # caps), so a 0 ceiling would admit any call. A ceiling <= 0 means no model call.
+    if ceiling <= 0 or not ledger.enforce_ceiling(
+        run_id, ceiling, projected_additional_myr=projected_cost
+    ):
         raise CostCeilingExceeded(
             node_id,
             projected_myr=projected_cost,

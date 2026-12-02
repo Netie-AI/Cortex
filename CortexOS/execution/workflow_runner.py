@@ -19,6 +19,7 @@ from CortexOS.execution import workflow_oom, workflow_openvault, workflow_store,
 from CortexOS.execution.dag_runner import ExecutionContext, run_dag
 from CortexOS.execution.model_router import ModelRouter
 from CortexOS.fabrication.dsl_parser import AgenticDSLProgram, DSLNode, NodeType
+from CortexOS.routing.adapters import ModelRefusal
 from CortexOS.routing.cost_ledger import CostLedger
 
 DEFAULT_COST_CEILING_MYR = 25.0
@@ -294,7 +295,7 @@ def snapshot() -> dict[str, Any]:
     finished_raw = [
         r
         for r in workflow_store.list_runs(limit=40)
-        if r.get("status") in ("completed", "error", "stopped")
+        if r.get("status") in workflow_store.TERMINAL_STATUSES
     ]
     # list_runs(active) lacks nested agents — hydrate via get_run for panel fidelity.
     running = []
@@ -394,12 +395,7 @@ async def _execute_run(
 ) -> None:
     router = router or ModelRouter()
     ledger = ledger or CostLedger()
-    # Cloud spill: force high-effort nodes onto BIG_API path via provider override.
-    if spill_high_effort:
-        # ModelRouter maps None+T3 → cloud; agent_task already bumps high → T2/T3.
-        pass
-
-    workflow_openvault.ensure_provider_keys()
+    # Cortex#357: no provider key is copied into env. FreeRoute holds the keys.
     budget = workflow_openvault.check_openfree_budget(
         workflow_openvault.workflow_identity(run_id),
         prompt_tokens=800 * max(1, template.agent_count),
@@ -445,12 +441,8 @@ async def _execute_run(
                 upstream_ids=upstream_ids,
             )
 
-            # Tag high-effort agents for cloud when local concurrency is tight.
-            if spill_high_effort:
-                for node in dag.nodes:
-                    ann = node.annotations if isinstance(node.annotations, dict) else {}
-                    if str(ann.get("effort") or "").lower() == "high":
-                        node.provider = "anthropic"
+            # Cortex#357: no provider is named here. High-effort agents keep their
+            # tier, and OpenVault FreeRoute picks the model for every node.
 
             await run_dag(
                 dag,
@@ -485,6 +477,12 @@ async def _execute_run(
         if workflow_store.is_cancelled(run_id):
             return
         workflow_store.finish_run(run_id, status="completed", result=result_blob)
+    except ModelRefusal as exc:
+        # Cortex#357: no route is a named refusal, the same as /run and
+        # /api/engine/run, never a completed run with the reason in telemetry.
+        if workflow_store.is_cancelled(run_id):
+            return
+        workflow_store.finish_run(run_id, status="refused", error=str(exc)[:1000])
     except Exception as exc:
         if workflow_store.is_cancelled(run_id):
             return

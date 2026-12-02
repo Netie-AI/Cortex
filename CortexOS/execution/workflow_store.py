@@ -25,7 +25,9 @@ from CortexOS.paths import data_path
 
 DB_PATH = data_path("workflows", "runs.db")
 
-_TERMINAL = ("completed", "error", "stopped")
+_TERMINAL = ("completed", "error", "stopped", "refused")
+#: A finished run. ``refused`` is a named model refusal (Cortex#357).
+TERMINAL_STATUSES = _TERMINAL
 
 _lock = threading.Lock()
 _subscribers: dict[str, list[queue.Queue]] = {}
@@ -568,7 +570,7 @@ def clear_finished(*, keep: int = 0) -> int:
     init()
     with _lock, _conn() as conn:
         rows = conn.execute(
-            "SELECT id FROM wf_runs WHERE status IN ('completed','error','stopped') "
+            "SELECT id FROM wf_runs WHERE status IN ('completed','error','stopped','refused') "
             "ORDER BY created_at DESC LIMIT -1 OFFSET ?",
             (max(0, int(keep)),),
         ).fetchall()
