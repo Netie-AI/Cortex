@@ -23,6 +23,7 @@ from typing import Any
 from CortexOS.execution.executor import invoke_routed_completion
 from CortexOS.execution.model_router import ModelRequest, ModelRouter
 from CortexOS.fabrication.dsl_parser import DSLNode
+from CortexOS.routing.adapters import ModelRefusal
 from CortexOS.routing.adapters.base import AdapterRequest
 from CortexOS.routing.cost_ledger import CostLedger
 from CortexOS.routing.tiers import Tier
@@ -297,7 +298,10 @@ async def run_agent_task(
                 adapter_req=adapter_req,
                 node_cost_ceiling_myr=node.cost_ceiling_myr,
             )
-        except Exception as exc:  # cost ceiling, adapter failure, provider down
+        except ModelRefusal:
+            # Cortex#357: no route is the run's outcome, not an empty answer.
+            raise
+        except Exception as exc:  # cost ceiling, tool or adapter failure
             telemetry.error = str(exc)[:300]
             break
 

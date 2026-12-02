@@ -573,7 +573,9 @@ async def constructor_run(
         ) from exc
     except ModelRefusal as exc:
         # Cortex#357: no OpenVault route is a named refusal, never a 500.
-        raise HTTPException(status_code=exc.status_code, detail=exc.body()) from exc
+        raise HTTPException(
+            status_code=exc.status_code, detail=exc.body(), headers=exc.headers()
+        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     serialized: dict[str, Any] = {}

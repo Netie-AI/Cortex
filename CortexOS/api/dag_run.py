@@ -106,7 +106,9 @@ def register_dag_run_routes(app: Any, spend_auth: Any = None) -> None:
             )
         except ModelRefusal as exc:
             # Cortex#357: a named refusal, never a silent fallback or a 500.
-            raise HTTPException(status_code=exc.status_code, detail=exc.body()) from exc
+            raise HTTPException(
+                status_code=exc.status_code, detail=exc.body(), headers=exc.headers()
+            ) from exc
 
         serialized: dict[str, Any] = {}
         for nid, nr in dag_result.outputs.items():

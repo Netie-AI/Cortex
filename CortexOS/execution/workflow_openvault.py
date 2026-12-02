@@ -1,7 +1,9 @@
-"""OpenVault key + FreeRoute identity helpers for workflow LLM spend.
+"""FreeRoute identity and budget helpers for workflow LLM spend.
 
-Keys: prefer OpenVault snapshot when reachable; otherwise leave process env
-alone (AirGPT/env.local already mirrored). Never log secret values.
+Keys: provider keys stay in OpenVault. Cortex never copies a vault secret into
+``os.environ`` (Cortex#357): an env provider key is a direct-call arm for any
+LiteLLM path in the process. ``ensure_provider_keys`` is kept as an inert,
+named refusal so old callers get a diagnostic, never a key.
 
 Identity: ``wf:{run_id}:{node_id}`` so FreeRoute ratelimit/settle can attribute
 massive multi-agent consumption to the right background run.
@@ -19,26 +21,12 @@ from CortexOS.integrations.openvault_client import (
     freeroute_ratelimit,
     openvault_base_url,
 )
-from CortexOS.integrations.openvault_client import get_json as _get_json
 from CortexOS.integrations.openvault_client import (
     ping as _ping,
 )
 
 # Re-export for callers that read the module constant.
 OPENVAULT_URL = os.environ.get("OPENVAULT_URL", openvault_base_url())
-
-#: Catalog id → env var the LiteLLM / adapters already read.
-_KEY_ENV: dict[str, str] = {
-    "openai": "OPENAI_API_KEY",
-    "anthropic": "ANTHROPIC_API_KEY",
-    "groq": "GROQ_API_KEY",
-    "openrouter": "OPENROUTER_API_KEY",
-    "gemini": "GEMINI_API_KEY",
-    "google": "GEMINI_API_KEY",
-    "deepseek": "DEEPSEEK_API_KEY",
-    "together": "TOGETHER_API_KEY",
-    "mistral": "MISTRAL_API_KEY",
-}
 
 
 def workflow_identity(run_id: str, node_id: str = "") -> str:
@@ -52,42 +40,18 @@ def ping() -> bool:
 
 
 def ensure_provider_keys(*, force: bool = False) -> dict[str, Any]:
-    """Hydrate missing provider env vars from OpenVault when online.
+    """Refuse to hydrate provider env vars. Never reads the vault snapshot (#357).
 
-    Returns a status dict suitable for diagnostics (no secret material).
+    Every routed completion goes through OpenVault FreeRoute, so no Cortex code
+    path needs a provider key in env. Returns a status dict (no secret material).
     """
-    snap = _get_json("/api/keyvault/snapshot")
-    if not snap or not snap.get("ok"):
-        return {"ok": False, "source": "offline", "hydrated": []}
-
-    hydrated: list[str] = []
-    providers = snap.get("providers") or snap.get("secrets") or []
-    if isinstance(providers, dict):
-        iterable = [
-            {"id": k, **(v if isinstance(v, dict) else {"value": v})}
-            for k, v in providers.items()
-        ]
-    else:
-        iterable = list(providers)
-
-    for item in iterable:
-        if not isinstance(item, dict):
-            continue
-        pid = str(item.get("id") or item.get("provider") or "").lower()
-        env_name = _KEY_ENV.get(pid) or str(item.get("env") or "")
-        if not env_name:
-            continue
-        if os.environ.get(env_name) and not force:
-            continue
-        secret = item.get("value") or item.get("secret") or item.get("key")
-        if not secret or not isinstance(secret, str):
-            continue
-        if set(secret) <= {"*", "•", "x", "X"} or secret.startswith("••••"):
-            continue
-        os.environ[env_name] = secret
-        hydrated.append(env_name)
-
-    return {"ok": True, "source": "openvault", "hydrated": hydrated}
+    del force
+    return {
+        "ok": False,
+        "source": "refused",
+        "hydrated": [],
+        "reason": "provider keys stay in OpenVault; Cortex routes through FreeRoute (#357)",
+    }
 
 
 def check_openfree_budget(

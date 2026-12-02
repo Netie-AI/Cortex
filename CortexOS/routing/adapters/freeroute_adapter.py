@@ -32,13 +32,40 @@ class ModelRefusal(RuntimeError):
         """The response detail a route returns: the name first, never model text."""
         return {"refusal": self.refusal, "error": str(self)}
 
+    def headers(self) -> dict[str, str] | None:
+        """``Retry-After`` when OpenVault named a wait; else None."""
+        wait = getattr(self, "retry_after_s", None)
+        return {"Retry-After": str(int(wait))} if wait is not None else None
+
 
 class ModelRouteUnavailable(ModelRefusal):
-    """No OpenVault route served this completion. The message names the refusal."""
+    """No OpenVault route served this completion. The message names the refusal.
 
-    def __init__(self, reason: str) -> None:
+    When OpenVault answered with a refusal, its HTTP status, error type and
+    retry-after are kept so a caller can back off instead of guessing.
+    """
+
+    def __init__(
+        self,
+        reason: str,
+        *,
+        upstream_status: int | None = None,
+        error_type: str | None = None,
+        retry_after_s: int | None = None,
+    ) -> None:
         self.reason = reason
+        self.upstream_status = upstream_status
+        self.error_type = error_type
+        self.retry_after_s = retry_after_s
         super().__init__(f"{MODEL_ROUTE_UNAVAILABLE}: {reason}")
+
+    def body(self) -> dict[str, Any]:
+        out = super().body()
+        for key in ("upstream_status", "error_type", "retry_after_s"):
+            value = getattr(self, key)
+            if value is not None:
+                out[key] = value
+        return out
 
 
 class ModelProviderPinRefused(ModelRefusal):
@@ -71,6 +98,13 @@ class FreeRouteAdapter(LLMAdapter):
             result = await asyncio.to_thread(
                 freeroute.complete, self._task, messages, max_tokens=req.max_tokens
             )
+        except freeroute.FreeRouteStrictError as exc:  # OpenVault refused: keep its terms
+            raise ModelRouteUnavailable(
+                str(exc),
+                upstream_status=exc.status,
+                error_type=exc.error_type,
+                retry_after_s=exc.retry_after_s,
+            ) from exc
         except Exception as exc:  # transport, spend or grant failure: still no route
             raise ModelRouteUnavailable(type(exc).__name__) from exc
         if not result.ok:

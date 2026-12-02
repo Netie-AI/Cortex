@@ -15,7 +15,9 @@ and each response body is read for the refusal name or the served text
 from __future__ import annotations
 
 import ast
+import asyncio
 import json
+import os
 import socket
 import time
 from pathlib import Path
@@ -27,8 +29,11 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
+from CortexOS.execution import workflow_openvault
+from CortexOS.execution.errors import CostCeilingExceeded
+from CortexOS.execution.executor import invoke_routed_completion
 from CortexOS.execution.model_router import BIG_API_PLACEHOLDER, ModelRequest, ModelRouter
-from CortexOS.integrations import freeroute
+from CortexOS.integrations import freeroute, openvault_client
 from CortexOS.routing.adapters import (
     FREEROUTE,
     MODEL_PROVIDER_PIN_REFUSED,
@@ -36,6 +41,8 @@ from CortexOS.routing.adapters import (
     FreeRouteAdapter,
     ModelProviderPinRefused,
 )
+from CortexOS.routing.adapters.base import AdapterRequest
+from CortexOS.routing.cost_ledger import CostLedger
 from CortexOS.routing.tiers import Tier
 from tests.test_api.test_run_spend_auth import _boot, _drain_workflows
 
@@ -236,7 +243,9 @@ def test_default_workflow_spills_nothing_to_a_provider(monkeypatch, probe) -> No
         task = _wait_task(client, res.json()["task_id"])
     assert probe["litellm"] == 0
     assert probe["freeroute"] >= 1
-    assert MODEL_ROUTE_UNAVAILABLE in json.dumps(task), task
+    # Refused, with the name in the run status: never "done" with it buried in telemetry.
+    assert task["status"] == "refused", task
+    assert task["error"].startswith(MODEL_ROUTE_UNAVAILABLE), task
 
 
 # -- M3: a fix, not a switch-off: armed FreeRoute serves every route ---------------
@@ -277,3 +286,142 @@ def test_default_workflow_runs_on_freeroute(monkeypatch, probe) -> None:
     assert probe["litellm"] == 0
     assert probe["freeroute"] >= 1
     assert MODEL_ROUTE_UNAVAILABLE not in json.dumps(task), task
+
+
+# -- M4: no provider key reaches env, so no LiteLLM path in the process can spend one --
+
+#: Every provider env a LiteLLM or Crew row reads. None may appear from a vault snapshot.
+PROVIDER_ENVS = (
+    "ANTHROPIC_API_KEY",
+    "OPENAI_API_KEY",
+    "GROQ_API_KEY",
+    "OPENROUTER_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "TOGETHER_API_KEY",
+    "MISTRAL_API_KEY",
+    "CURSOR_API_KEY",
+    "XAI_API_KEY",
+    "CEREBRAS_API_KEY",
+)
+UNMASKED = "unmasked-vault-value-not-a-key"
+
+
+def _unmasked_snapshot(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
+    """OpenVault answers its key snapshot with live (unmasked) values."""
+    reads = {"snapshot": 0}
+    snap = {
+        "ok": True,
+        "providers": [{"id": p, "value": UNMASKED} for p in ("anthropic", "openai", "groq")],
+    }
+
+    def _get_json(path: str, *_a: Any, **_k: Any) -> Any:
+        if "keyvault/snapshot" in path:
+            reads["snapshot"] += 1
+            return snap
+        return None
+
+    monkeypatch.setattr(openvault_client, "get_json", _get_json)
+    # Older builds bound the helper at import; patch that alias too when present.
+    monkeypatch.setattr(workflow_openvault, "_get_json", _get_json, raising=False)
+    return reads
+
+
+def _clear_provider_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    # set-then-delete so monkeypatch also undoes anything the code under test writes.
+    for name in (*PROVIDER_ENVS, "CREW_MODEL", "CREW_PROVIDER", "CREW_OPENAI_BASE_URL"):
+        monkeypatch.setenv(name, "x")
+        monkeypatch.delenv(name)
+
+
+def test_ensure_provider_keys_never_writes_env(monkeypatch) -> None:
+    reads = _unmasked_snapshot(monkeypatch)
+    _clear_provider_env(monkeypatch)
+    out = workflow_openvault.ensure_provider_keys(force=True)
+    assert out["hydrated"] == [] and out["ok"] is False
+    assert [n for n in PROVIDER_ENVS if os.environ.get(n)] == []
+    assert reads["snapshot"] == 0
+
+
+@pytest.mark.parametrize("probe", [False], indirect=True)
+def test_workflow_run_then_crew_turn_spends_no_vault_key(monkeypatch, probe) -> None:
+    """Grok blocker on 54968011: a workflow run copied an unmasked vault key into env,
+    then a Crew turn with FreeRoute unarmed picked the env row and called LiteLLM."""
+    from CortexOS.crew import freeroute as crew_freeroute
+    from CortexOS.crew import llm as crew_llm
+    from CortexOS.crew import openvault as crew_openvault
+
+    reads = _unmasked_snapshot(monkeypatch)
+    _clear_provider_env(monkeypatch)
+    app = _boot(monkeypatch, "dms", None)
+    with TestClient(app) as client:
+        res = client.post("/api/workflows/run", json={"goal": "x"}, headers=STEWARD)
+        assert res.status_code == 200, res.text
+        task = _wait_task(client, res.json()["task_id"])
+    assert task["status"] == "refused", task
+    assert [n for n in PROVIDER_ENVS if os.environ.get(n)] == []
+    assert reads["snapshot"] == 0
+
+    # The Crew turn in the same process: FreeRoute unarmed, the vault lists Anthropic.
+    monkeypatch.setenv("CREW_ALLOW_OLLAMA", "0")
+    monkeypatch.setenv("CREW_LIVE_PROBES", "0")
+    monkeypatch.setattr(crew_freeroute, "arming", lambda: {"armed": False, "detail": "test"})
+    monkeypatch.setattr(crew_openvault, "vault_sources", lambda: {"anthropic": {"enabled": True}})
+
+    async def _turn() -> Any:
+        route = crew_llm.resolve_route()
+        return await crew_llm.chat(
+            route.model, [{"role": "user", "content": "x"}], api_base=route.api_base
+        )
+
+    with pytest.raises(crew_llm.LLMError, match="no model provider configured"):
+        asyncio.run(_turn())
+    assert probe["litellm"] == 0
+
+
+@pytest.mark.parametrize("probe", [True], indirect=True)
+def test_a_zero_cost_ceiling_makes_no_model_call(probe) -> None:
+    """FreeRoute prices at 0 MYR, so a 0 ceiling must refuse before the call."""
+    req = ModelRequest(request_type="probe", prompt="x", default_tier=Tier.T3, max_tier=Tier.T3)
+    with pytest.raises(CostCeilingExceeded):
+        asyncio.run(
+            invoke_routed_completion(
+                ModelRouter(),
+                CostLedger(),
+                run_id="zero",
+                workflow_cost_ceiling_myr=0.0,
+                node_id="n",
+                model_req=req,
+                adapter_req=AdapterRequest(model="", system="", prompt="x", max_tokens=8),
+            )
+        )
+    assert probe == {"litellm": 0, "freeroute": 0}
+
+
+@pytest.mark.parametrize("probe", [False], indirect=True)
+def test_an_openvault_refusal_keeps_status_type_and_retry_after(monkeypatch, probe) -> None:
+    def _strict(*_a: Any, **_k: Any) -> Any:
+        raise freeroute.FreeRouteStrictError(
+            status=429,
+            error_type="rate_limited",
+            retry_after_s=7,
+            model_requested="auto",
+            model_served=None,
+            stamp=None,
+        )
+
+    monkeypatch.setattr(freeroute, "complete", _strict)
+    app = _boot(monkeypatch, "dms", None)
+    with TestClient(app) as client:
+        res = client.post(
+            "/run", json={"dag": _dag(None), "run_id": "strict", "context": {}}, headers=STEWARD
+        )
+    assert res.status_code == 503, res.text
+    detail = res.json()["detail"]
+    assert detail["refusal"] == MODEL_ROUTE_UNAVAILABLE
+    assert detail["upstream_status"] == 429
+    assert detail["error_type"] == "rate_limited"
+    assert detail["retry_after_s"] == 7
+    assert res.headers.get("retry-after") == "7"
+    assert probe["litellm"] == 0
