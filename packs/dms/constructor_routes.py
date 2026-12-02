@@ -526,6 +526,8 @@ async def constructor_run(
 
         ledger = CostLedger()
 
+    from CortexOS.routing.adapters import ModelRefusal
+
     router_m = getattr(request.app.state, "model_router", None)
     if not isinstance(router_m, ModelRouter):
         router_m = ModelRouter()
@@ -569,6 +571,9 @@ async def constructor_run(
             status_code=504,
             detail="run_dag timed out after 45s. Ghost still compiles. Slim the tool_call payload or retry ingest->app.",
         ) from exc
+    except ModelRefusal as exc:
+        # Cortex#357: no OpenVault route is a named refusal, never a 500.
+        raise HTTPException(status_code=exc.status_code, detail=exc.body()) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     serialized: dict[str, Any] = {}

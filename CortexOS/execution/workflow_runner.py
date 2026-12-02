@@ -394,11 +394,6 @@ async def _execute_run(
 ) -> None:
     router = router or ModelRouter()
     ledger = ledger or CostLedger()
-    # Cloud spill: force high-effort nodes onto BIG_API path via provider override.
-    if spill_high_effort:
-        # ModelRouter maps None+T3 → cloud; agent_task already bumps high → T2/T3.
-        pass
-
     workflow_openvault.ensure_provider_keys()
     budget = workflow_openvault.check_openfree_budget(
         workflow_openvault.workflow_identity(run_id),
@@ -445,12 +440,8 @@ async def _execute_run(
                 upstream_ids=upstream_ids,
             )
 
-            # Tag high-effort agents for cloud when local concurrency is tight.
-            if spill_high_effort:
-                for node in dag.nodes:
-                    ann = node.annotations if isinstance(node.annotations, dict) else {}
-                    if str(ann.get("effort") or "").lower() == "high":
-                        node.provider = "anthropic"
+            # Cortex#357: no provider is named here. High-effort agents keep their
+            # tier, and OpenVault FreeRoute picks the model for every node.
 
             await run_dag(
                 dag,

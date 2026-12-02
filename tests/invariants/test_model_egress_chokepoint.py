@@ -89,9 +89,6 @@ _DEBT_CEILING: frozenset[str] = frozenset(
     {
         "CortexOS/crew/llm.py",
         "CortexOS/fabrication/hls_compiler.py",
-        "CortexOS/routing/adapters/anthropic.py",
-        "CortexOS/routing/adapters/openai.py",
-        "CortexOS/routing/adapters/vllm.py",
     }
 )
 
@@ -286,8 +283,8 @@ def test_every_model_egress_goes_through_freeroute_or_is_listed_debt() -> None:
 
 
 def test_debt_ceiling_size_is_frozen() -> None:
-    """5 after BRAIN-FREEROUTE-01. Lower it when a path leaves; never raise it."""
-    assert len(_DEBT_CEILING) <= 5
+    """2 after ROUTER-ADAPTERS-FREEROUTE-01 (#357). Lower it when a path leaves; never raise it."""
+    assert len(_DEBT_CEILING) <= 2
 
 
 def test_freeroute_client_is_the_chokepoint() -> None:
@@ -308,6 +305,71 @@ def test_scan_actually_saw_the_tree() -> None:
     assert {f.relative_to(ROOT).parts[0] for f in files} == set(SCAN_ROOTS)
     assert set(scan_tree(ROOT)) == _DEBT_CEILING & set(scan_tree(ROOT))
     assert scan_tree(ROOT), "baseline debt vanished; the scanner is probably blind"
+
+
+#: The one model adapter Cortex may define (#357): routing goes to OpenVault.
+ADMITTED_ADAPTERS = frozenset({("CortexOS/routing/adapters/freeroute_adapter.py", "FreeRouteAdapter")})
+#: Provider SDKs and client libraries a routing adapter must not import.
+PROVIDER_SDKS = frozenset({"litellm", "anthropic", "openai", "google", "mistralai", "cohere", "groq"})
+
+
+def adapter_classes(source: str) -> list[str]:
+    """Names of classes in ``source`` that subclass ``LLMAdapter``."""
+    out: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ClassDef):
+            for base in node.bases:
+                name = base.attr if isinstance(base, ast.Attribute) else getattr(base, "id", "")
+                if name == "LLMAdapter":
+                    out.append(node.name)
+    return out
+
+
+def adapter_problems(root: Path = ROOT) -> list[str]:
+    """Any LLMAdapter other than FreeRoute, and any provider SDK import in routing/adapters."""
+    problems: list[str] = []
+    for path in _py_files(root):
+        rel = path.relative_to(root).as_posix()
+        source = path.read_text(encoding="utf-8")
+        for name in adapter_classes(source):
+            if (rel, name) not in ADMITTED_ADAPTERS:
+                problems.append(f"{rel}: {name} is a model adapter; only FreeRouteAdapter may route (#357)")
+        if rel.startswith("CortexOS/routing/adapters/"):
+            for node in ast.walk(ast.parse(source)):
+                mods: list[str] = []
+                if isinstance(node, ast.Import):
+                    mods = [a.name for a in node.names]
+                elif isinstance(node, ast.ImportFrom) and not node.level:
+                    mods = [node.module or ""]
+                for mod in mods:
+                    if mod.split(".")[0] in PROVIDER_SDKS:
+                        problems.append(f"{rel}:{node.lineno}: imports provider SDK {mod}")
+    return problems
+
+
+def test_no_direct_provider_adapter() -> None:
+    """#357: Cortex keeps no provider adapters. Debt cannot readmit one."""
+    problems = adapter_problems(ROOT)
+    assert not problems, "\n  ".join(problems)
+    for rel, _name in ADMITTED_ADAPTERS:
+        assert scan_source((ROOT / rel).read_text(encoding="utf-8"), rel) == []
+
+
+def test_a_planted_provider_adapter_fails(tmp_path: Path) -> None:
+    (tmp_path / "CortexOS" / "routing" / "adapters").mkdir(parents=True)
+    (tmp_path / "packs" / "p").mkdir(parents=True)
+    (tmp_path / "CortexOS" / "routing" / "adapters" / "claude.py").write_text(
+        "import anthropic\nfrom x.base import LLMAdapter\n\nclass ClaudeAdapter(LLMAdapter):\n    pass\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "packs" / "p" / "a.py").write_text(
+        "from netie.routing.adapters import base\n\nclass Local(base.LLMAdapter):\n    pass\n",
+        encoding="utf-8",
+    )
+    problems = adapter_problems(tmp_path)
+    assert any("ClaudeAdapter is a model adapter" in p for p in problems)
+    assert any("Local is a model adapter" in p for p in problems)
+    assert any("imports provider SDK anthropic" in p for p in problems)
 
 
 def test_debt_files_exist_for_every_category() -> None:

@@ -1,11 +1,20 @@
 from dataclasses import dataclass, field
 from typing import Any
 
-from netie.routing.adapters import LLMAdapter, default_adapter_registry
+from netie.routing.adapters import (
+    FREEROUTE,
+    LLMAdapter,
+    ModelProviderPinRefused,
+    default_adapter_registry,
+)
 from netie.routing.judgment_model import JudgmentModel, JudgmentRequest
 from netie.routing.tiers import Tier, bounded_tier
 
+#: Legacy DAG value meaning "route by tier". It names no provider.
 BIG_API_PLACEHOLDER = "BIG_API_PLACEHOLDER"
+#: The model string the ledger records for a routed tier. OpenVault picks the
+#: real model; the adapter's response carries ``served_provider``/``served_model``.
+ROUTED_MODEL = "openvault:auto"
 
 
 @dataclass(slots=True)
@@ -35,23 +44,26 @@ ModelResponse = RoutedModelCall
 
 
 class ModelRouter:
+    """Tier routing. Every routed completion goes to OpenVault FreeRoute (Cortex#357).
+
+    Cortex names no provider and no model. A node that pins a provider is
+    refused by name (``model_provider_pin_refused``); it is never re-routed.
+    """
+
     def __init__(
         self,
-        provider_aliases: dict[str, str] | None = None,
         tier_models: dict[Tier, str] | None = None,
         judgment_model: JudgmentModel | None = None,
         adapter_registry: dict[str, LLMAdapter] | None = None,
-        vllm_base_url: str | None = None,
     ) -> None:
-        self.provider_aliases = provider_aliases or {BIG_API_PLACEHOLDER: "anthropic"}
         self.tier_models = tier_models or {
             Tier.T0: "fasttext+bge-m3",
-            Tier.T1: "qwen2.5-7b-instruct",
-            Tier.T2: "qwen2.5-32b-instruct",
-            Tier.T3: "claude-sonnet",
+            Tier.T1: ROUTED_MODEL,
+            Tier.T2: ROUTED_MODEL,
+            Tier.T3: ROUTED_MODEL,
         }
         self.judgment_model = judgment_model or JudgmentModel()
-        self.adapter_registry = adapter_registry or default_adapter_registry(vllm_base_url=vllm_base_url)
+        self.adapter_registry = adapter_registry or default_adapter_registry()
 
     def route(self, req: ModelRequest) -> RoutedModelCall:
         decision = self.judgment_model.decide(
@@ -77,20 +89,12 @@ class ModelRouter:
         )
 
     def _resolve_provider(self, provider: str | None, tier: Tier) -> str:
-        if provider is None:
-            return (
-                "self_hosted"
-                if tier in {Tier.T0, Tier.T1, Tier.T2}
-                else self.provider_aliases[BIG_API_PLACEHOLDER]
-            )
-        if provider == BIG_API_PLACEHOLDER:
-            return self.provider_aliases.get(provider, "anthropic")
-        return provider
+        if provider is None or provider in (BIG_API_PLACEHOLDER, FREEROUTE):
+            return FREEROUTE
+        raise ModelProviderPinRefused(provider)
 
     def _adapter_for(self, provider: str) -> LLMAdapter:
         adapter = self.adapter_registry.get(provider)
-        if adapter is None:
-            adapter = self.adapter_registry.get("self_hosted")
         if adapter is None:
             raise KeyError(f"No LLM adapter registered for provider {provider!r}")
         return adapter

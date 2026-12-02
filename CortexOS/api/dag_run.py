@@ -77,6 +77,7 @@ def register_dag_run_routes(app: Any, spend_auth: Any = None) -> None:
         from netie.execution.dag_runner import ExecutionContext, run_dag
         from netie.execution.model_router import ModelRouter
         from netie.fabrication.dsl_parser import parse_dsl
+        from netie.routing.adapters import ModelRefusal
 
         dag_json = json.dumps(body.dag)
         parsed = parse_dsl(dag_json, intent_hash="inline")
@@ -92,16 +93,20 @@ def register_dag_run_routes(app: Any, spend_auth: Any = None) -> None:
             router = ModelRouter()
 
         ctx = ExecutionContext(body.run_id, body.context)
-        dag_result = await run_dag(
-            parsed.value,
-            ctx,
-            router,
-            ledger,
-            workflow_cost_ceiling_myr=body.workflow_cost_ceiling_myr,
-            parallel=body.parallel,
-            max_parallel=body.max_parallel,
-            resume=body.resume,
-        )
+        try:
+            dag_result = await run_dag(
+                parsed.value,
+                ctx,
+                router,
+                ledger,
+                workflow_cost_ceiling_myr=body.workflow_cost_ceiling_myr,
+                parallel=body.parallel,
+                max_parallel=body.max_parallel,
+                resume=body.resume,
+            )
+        except ModelRefusal as exc:
+            # Cortex#357: a named refusal, never a silent fallback or a 500.
+            raise HTTPException(status_code=exc.status_code, detail=exc.body()) from exc
 
         serialized: dict[str, Any] = {}
         for nid, nr in dag_result.outputs.items():

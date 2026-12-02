@@ -14,7 +14,7 @@ from tests.test_execution.test_cost_ledger_and_executor import StubAdapter
 
 def _stub_registry(rate: float = 0.0) -> dict[str, LLMAdapter]:
     stub = StubAdapter(projected_rate=rate)
-    return {"anthropic": stub, "openai": stub, "self_hosted": stub}
+    return {"freeroute": stub}
 
 
 def _parse(dag: dict) -> object:
@@ -49,7 +49,6 @@ async def test_llm_judged_node_calls_router_and_writes_ledger():
     )
     router = ModelRouter(
         adapter_registry=_stub_registry(),
-        provider_aliases={BIG_API_PLACEHOLDER: "anthropic"},
     )
     ledger = CostLedger()
     ctx = ExecutionContext("run_judge")
@@ -112,7 +111,6 @@ async def test_workflow_ceiling_halts_before_node_3():
     )
     router = ModelRouter(
         adapter_registry=_stub_registry(rate=per_node),
-        provider_aliases={BIG_API_PLACEHOLDER: "anthropic"},
     )
     ledger = CostLedger()
     ctx = ExecutionContext("run_cap")
@@ -227,7 +225,6 @@ async def test_outbound_node_blocked_when_not_sendable(monkeypatch):
     )
     router = ModelRouter(
         adapter_registry=_stub_registry(),
-        provider_aliases={BIG_API_PLACEHOLDER: "anthropic"},
     )
     ledger = CostLedger()
     ctx = ExecutionContext("run_out", {"user_tz": "Asia/Kuala_Lumpur", "message_urgency": "normal"})
@@ -308,7 +305,6 @@ async def test_parallel_layer_runs_siblings_concurrently(monkeypatch):
     )
     router = ModelRouter(
         adapter_registry=_stub_registry(),
-        provider_aliases={BIG_API_PLACEHOLDER: "anthropic"},
     )
     ledger = CostLedger()
     ctx = ExecutionContext("run_parallel")
@@ -366,7 +362,6 @@ async def test_hydrate_run_total_restores_spent_before_ceiling_gate(monkeypatch)
     )
     router = ModelRouter(
         adapter_registry=_stub_registry(rate=0.02),
-        provider_aliases={BIG_API_PLACEHOLDER: "anthropic"},
     )
     ctx = ExecutionContext("resume_run")
     with pytest.raises(WorkflowCostCeilingExceeded):
