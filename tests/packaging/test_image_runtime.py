@@ -21,7 +21,8 @@ def test_shipped_images_are_multi_stage_uid_1200() -> None:
         assert "@sha256:" in text, name
         assert "USER ${APP_UID}:${APP_GID}" in text, name
         assert "HEALTHCHECK" in text, name
-        assert "chown -R ${APP_UID}:${APP_GID} /app /home/cortex" in text, name
+        assert "chown -R ${APP_UID}:${APP_GID} /app/data/engine /home/cortex" in text, name
+        assert "chown -R ${APP_UID}:${APP_GID} /app /home/cortex" not in text, name
 
 
 def test_healthchecks_keep_existing_routes() -> None:

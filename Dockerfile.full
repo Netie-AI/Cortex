@@ -52,7 +52,7 @@ COPY --from=build /app /app
 RUN mkdir -p /app/data/engine \
     && groupadd --gid ${APP_GID} cortex \
     && useradd --uid ${APP_UID} --gid ${APP_GID} --create-home --shell /usr/sbin/nologin cortex \
-    && chown -R ${APP_UID}:${APP_GID} /app /home/cortex
+    && chown -R ${APP_UID}:${APP_GID} /app/data/engine /home/cortex
 
 USER ${APP_UID}:${APP_GID}
 

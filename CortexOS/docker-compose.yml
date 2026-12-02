@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: netie
       POSTGRES_DB: netie
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       # PG 18 declares its volume at /var/lib/postgresql (PGDATA is
       # /var/lib/postgresql/18/docker). The old /var/lib/postgresql/data
