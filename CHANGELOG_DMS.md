@@ -2,6 +2,13 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## CREW-UI-01 phone drawers -- 2026-12-02
+
+Below 720px Crew is one column. AppShell nav, spaces, and the work belt sit
+behind Menu / Spaces / Work. Escape and the mask close a drawer. Chat input
+is at least 330px at 390px viewport. `100dvh`. Visible phone buttons 44px.
+Does not edit the composer/palette/scrim blocks #517 rewrites.
+
 ## CREW-UI-05 click catalog -- 2026-12-02
 
 Playwright table at `tests/ui/crew-every-control.spec.ts` clicks every Crew
