@@ -1,4 +1,4 @@
-"""Grok Bot plugins -> Netie layers. Stolen catalog shape from rakazo composio-emulator.
+"""Grok Bot plugins -> Netie layers. Connector rows; the idea of a small offline catalog follows Rakazo's Composio emulator (Apache-2.0).
 
 Crew does not invent a second OAuth broker. Each row names the Netie owner and
 whether it is live on this machine (short HTTP probe, no secrets). API hosts
@@ -13,7 +13,7 @@ import os
 import urllib.request
 from typing import Any
 
-# Rakazo emulator slugs plus GROK_SYNC inherit map.
+# Connector slugs; the idea of a small offline catalog follows Rakazo's Composio emulator (Apache-2.0). GROK_SYNC inherit map.
 _ROWS: tuple[dict[str, str], ...] = (
     {"slug": "openvault", "name": "OpenVault", "layer": "keys / FreeRoute", "probe": "http://127.0.0.1:5000/api/healthz"},
     {"slug": "cortex", "name": "Cortex engine", "layer": "governed ask", "probe": "http://127.0.0.1:8010/health"},

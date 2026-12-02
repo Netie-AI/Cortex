@@ -1,0 +1,71 @@
+Netie Cortex
+Copyright 2026 Netie
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+-------------------------------------------------------------------------------
+Design acknowledgements (no third-party code is included for these items)
+-------------------------------------------------------------------------------
+
+Cortex Crew's connector catalog and its idea of a small offline connector
+catalog follow the design of the Composio emulator in Rakazo
+(https://github.com/elie222/rakazo), Copyright 2026 Rakazo contributors,
+licensed under the Apache License, Version 2.0. No Rakazo source code is
+included in this file set.
+
+Cortex Crew's agent-to-agent interface was designed after studying public
+documentation of several open-source agent applications. No code from those
+projects is included. Any future change that includes third-party code must
+add its notice to this file in the same commit.
+
+Guaca (AGPL-3.0) contributes no code to this tree. Ideas taken from its public
+documentation are re-implemented clean-room only.
+
+-------------------------------------------------------------------------------
+Rakazo NOTICE, reproduced verbatim
+-------------------------------------------------------------------------------
+
+The following NOTICE is copied verbatim from Rakazo commit
+903a9e30ebee14cd70731fdf7d8d4a0c70cf8d51
+(https://github.com/elie222/rakazo/blob/903a9e30ebee14cd70731fdf7d8d4a0c70cf8d51/NOTICE).
+No Rakazo source is included in this tree today. This block is kept so the
+upstream notice is present when a Rakazo-derived module is merged.
+
+Rakazo includes third-party code under the notices below.
+
+Importing a Grok Bot (packages/core/src/agent-import/grok-bot.ts) adapts the
+export prompt, reply repairs and export reading of
+OpenMausBot's shared/grok-import.ts, https://github.com/milind-soni/OpenMausBot,
+Copyright 2026 Milind Soni and OpenMausBot contributors, used under the Apache
+License, Version 2.0.
+
+That code in turn adapts the agent-importers plugin in hermes-official-plugins,
+https://github.com/NousResearch/hermes-official-plugins, Copyright (c) 2026
+Nous Research, used under the MIT License:
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+-------------------------------------------------------------------------------
+Third-party code included (add a section per ported component when it lands)
+-------------------------------------------------------------------------------
+
+Reserved for when a Rakazo-derived module is merged, for example CREW-SBX-02,
+CREW-HIST-07, CREW-TEACH-08, PTR-LEASE-09, CREW-IDLE-11, CREW-EMU-12,
+CREW-VOICE-15. Files containing derived code must carry a header naming the
+upstream file and stating that they were modified.
