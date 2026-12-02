@@ -1092,7 +1092,7 @@ def test_http_submit_join_form_abstains_and_must_fail_serves_zero(
     client = serve(lake)
     sql = JOIN_FORMS[form]
     refused = _submit_form(client, issuer, sql)
-    assert refused.status_code == 403, refused.text
+    assert refused.status_code == 422, refused.text
     detail = refused.json()["detail"]
     assert detail["code"] == "sql_gate_abstain"
     assert STALE in detail["message"] and NOT_MAPPED in detail["message"]
