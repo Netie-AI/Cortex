@@ -1,6 +1,6 @@
 """Crew orchestration - a Manager agent that answers, delegates, and merges.
 
-Guaca-shaped: every space has a persistent Manager; it answers simple things
+Every space has a persistent Manager; it answers simple things
 itself, calls the governed engine for data questions, and for bigger work
 spawns teammates that run concurrently and talk over an in-process A2A inbox.
 The user gets ONE final answer; the crew's traffic stays visible in the
