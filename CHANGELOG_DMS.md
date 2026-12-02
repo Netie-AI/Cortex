@@ -2,6 +2,10 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## P16 veto hooks -- 2026-12-02
+
+`register_veto_hook` is separate from fire-and-forget observers. Only `HookVeto` blocks `call_action`, after registry, RBAC, and confirm denies and before the tool. `CORTEX_CONTEXT_PRESSURE_MAX` vetoes an oversized `before_action` context when it is a positive integer; unset, empty, zero, or non-integer leaves the write path unchanged. The observability dashboard stays parked.
+
 ## CREW-AGENT-REGISTRY -- 2026-12-02
 
 Declarative Crew agent registry (`CortexOS/crew/registry/`): one YAML record per capability template and per INSIGHT-AGENTS-01 role (planner, claim checker, verifier, writer). OpenVault is a role name only. Read-only routes `GET /crew/registry/agents`, `/crew/registry/agents/{id}`, `/crew/registry/graph` sit behind `CREW_AGENT_REGISTRY=1`. Flag off, those paths 404 like any unknown Crew path. Offline provider/MCP emulators dry-run a workflow including a spawn. No DMS ask-path change.
