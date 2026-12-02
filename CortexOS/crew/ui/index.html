@@ -11,8 +11,13 @@
 </head>
 <body>
   <div class="appshell" id="appshell">
+    <div class="phone-bar" id="phoneBar">
+      <button class="phone-bar__btn" id="shellMenu" type="button" title="Open menu">Menu</button>
+      <button class="phone-bar__btn" id="openSpacesDrawer" type="button">Spaces</button>
+      <button class="phone-bar__btn" id="openWorkDrawer" type="button">Work</button>
+    </div>
+    <div class="drawer-mask" id="drawerMask" hidden></div>
     <nav class="appshell__nav" id="shellNav" aria-label="AppShell">
-      <button class="appshell__menu" id="shellMenu" type="button" title="Open AppShell nav">Menu</button>
       <button class="appshell__brand" type="button" data-nav="home">Cortex</button>
       <button class="appshell__link" type="button" data-nav="home">Home</button>
       <button class="appshell__link on" type="button" data-nav="crew">Crew</button>
@@ -1468,6 +1473,7 @@
       document.querySelectorAll(".shell-plane").forEach((el) => el.classList.toggle("on", el.id === "plane-" + plane));
       document.querySelectorAll("[data-nav]").forEach((el) => el.classList.toggle("on", el.getAttribute("data-nav") === id));
       $("appshell").classList.remove("appshell--open");
+      closeDrawers();
       if (!fromHash) {
         const next = "#/" + id;
         if (location.hash !== next) history.replaceState(null, "", next);
@@ -2200,10 +2206,42 @@
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openSearch(); }
       if (e.key === "Escape") {
         ["palette", "host", "teach", "voice", "settings", "plugins"].forEach((id) => $(id).classList.remove("open"));
-        $("appshell").classList.remove("appshell--open");
+        closeDrawers();
       }
     });
-    $("shellMenu").onclick = () => $("appshell").classList.toggle("appshell--open");
+    function closeDrawers() {
+      ["rail", "insp", "shellNav"].forEach((id) => {
+        const node = $(id);
+        if (node) node.removeAttribute("data-drawer-open");
+      });
+      $("appshell").classList.remove("appshell--open");
+      if ($("drawerMask")) $("drawerMask").hidden = true;
+    }
+    function openDrawer(id) {
+      const node = $(id);
+      if (!node) return;
+      closeDrawers();
+      node.setAttribute("data-drawer-open", "true");
+      if (id === "shellNav") $("appshell").classList.add("appshell--open");
+      if ($("drawerMask")) $("drawerMask").hidden = false;
+    }
+    $("shellMenu").onclick = () => {
+      if ($("shellNav").getAttribute("data-drawer-open") === "true") closeDrawers();
+      else openDrawer("shellNav");
+    };
+    if ($("openSpacesDrawer")) {
+      $("openSpacesDrawer").onclick = () => {
+        if ($("rail").getAttribute("data-drawer-open") === "true") closeDrawers();
+        else openDrawer("rail");
+      };
+    }
+    if ($("openWorkDrawer")) {
+      $("openWorkDrawer").onclick = () => {
+        if ($("insp").getAttribute("data-drawer-open") === "true") closeDrawers();
+        else openDrawer("insp");
+      };
+    }
+    if ($("drawerMask")) $("drawerMask").onclick = () => closeDrawers();
     document.querySelectorAll("[data-nav]").forEach((el) => {
       el.onclick = () => goNav(el.getAttribute("data-nav"));
     });
