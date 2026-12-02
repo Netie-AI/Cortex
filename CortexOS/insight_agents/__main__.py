@@ -1,6 +1,6 @@
 """CLI: run or resume one insight run.
 
-  python -m CortexOS.insight_agents run --space SPACE --question "..." [--dms-url URL]
+  python -m CortexOS.insight_agents run --space SPACE --question "..." [--mode single|review]
   python -m CortexOS.insight_agents resume --run-id RUN_ID [--dms-url URL]
   python -m CortexOS.insight_agents export --run-id RUN_ID --company NAME --out FILE
 
@@ -31,6 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     run_p.add_argument("--space", required=True)
     run_p.add_argument("--question", required=True)
     run_p.add_argument("--run-id")
+    run_p.add_argument("--mode", choices=("single", "review"), help="force the mode")
     res_p = sub.add_parser("resume", help="resume a stopped run")
     res_p.add_argument("--run-id", required=True)
     for p in (run_p, res_p):
@@ -42,6 +43,7 @@ def main(argv: list[str] | None = None) -> int:
     exp_p.add_argument("--run-id", required=True)
     exp_p.add_argument("--company", required=True)
     exp_p.add_argument("--dms-sha", default="")
+    exp_p.add_argument("--claim-id", default="", help="one-claim report (single-figure id)")
     exp_p.add_argument("--db", type=Path)
     exp_p.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -51,7 +53,9 @@ def main(argv: list[str] | None = None) -> int:
         if row is None or row["status"] != "done" or not row["record"]:
             sys.stderr.write(f"run {args.run_id} is not finished\n")
             return 2
-        report = scorer_report(row["record"], company=args.company, dms_sha=args.dms_sha)
+        report = scorer_report(
+            row["record"], company=args.company, dms_sha=args.dms_sha, claim_id=args.claim_id
+        )
         args.out.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
         return 0
 
@@ -59,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
         DmsAsker(args.dms_url), FreeRouteModels(), db_path=args.db, max_parallel=args.parallel
     )
     if args.cmd == "run":
-        record = runner.run(args.question, args.space, run_id=args.run_id)
+        record = runner.run(args.question, args.space, run_id=args.run_id, mode=args.mode)
     else:
         record = runner.resume(args.run_id)
 

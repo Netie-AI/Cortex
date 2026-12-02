@@ -23,7 +23,10 @@ def _served_models(record: dict[str, Any], step: str) -> str:
     return ",".join(seen)
 
 
-def scorer_report(record: dict[str, Any], *, company: str, dms_sha: str = "") -> dict[str, Any]:
+def scorer_report(
+    record: dict[str, Any], *, company: str, dms_sha: str = "", claim_id: str = ""
+) -> dict[str, Any]:
+    """``claim_id`` set: a one-claim report (the headline) for a single-figure question."""
     claims_by_id: dict[str, dict[str, Any]] = {}
     facts_by_id: dict[str, dict[str, Any]] = {}
     for unit in record.get("units", {}).values():
@@ -64,7 +67,11 @@ def scorer_report(record: dict[str, Any], *, company: str, dms_sha: str = "") ->
         for f in dict.fromkeys(cited_facts)
         if f in facts_by_id
     ]
-    writer = ((report.get("stamp") or {}).get("served")) or ""
+    if claim_id:
+        claims = [{**claims[0], "claim_id": claim_id}] if claims else []
+        keep = set(claims[0]["fact_ids"]) if claims else set()
+        facts = [f for f in facts if f["fact_id"] in keep]
+    writer = ((report.get("stamp") or {}).get("served")) or _served_models(record, "claims")
     return {
         "company": company,
         "run_id": record.get("run_id", ""),

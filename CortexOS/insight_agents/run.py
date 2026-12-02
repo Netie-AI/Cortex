@@ -122,7 +122,15 @@ class InsightRun:
 
     # --- entry points -----------------------------------------------------
 
-    def run(self, question: str, space_id: str, *, run_id: str | None = None) -> dict[str, Any]:
+    def run(
+        self,
+        question: str,
+        space_id: str,
+        *,
+        run_id: str | None = None,
+        mode: str | None = None,
+    ) -> dict[str, Any]:
+        """``mode`` forces ``single`` or ``review``; None lets the lead decide."""
         self.run_id = run_id or uuid.uuid4().hex[:16]
         self.model_calls, self.steps_ran, self.steps_replayed = 0, [], []
         existing = self.store.get(self.run_id)
@@ -133,7 +141,7 @@ class InsightRun:
             question, space_id = existing["question"], existing["space_id"]
             self.store.set_status(self.run_id, "running")
         try:
-            record = self._execute(question, space_id)
+            record = self._execute(question, space_id, mode)
         except BaseException as exc:
             self.store.finish(
                 self.run_id,
@@ -225,8 +233,10 @@ class InsightRun:
 
     # --- the run ----------------------------------------------------------
 
-    def _execute(self, question: str, space_id: str) -> dict[str, Any]:
+    def _execute(self, question: str, space_id: str, mode: str | None) -> dict[str, Any]:
         gaps: list[dict[str, str]] = []
+        # Saved first, so a resume keeps the mode the run was started with.
+        forced = self._step("mode", lambda: {"mode": mode})["mode"]
         catalog = self._step("catalog", lambda: {"tables": self.asker.tables(space_id)})["tables"]
         names = {t["name"]: t for t in catalog}
         if not names:
@@ -234,13 +244,16 @@ class InsightRun:
             return self._record(question, space_id, None, [], {}, None, gaps)
 
         try:
-            plan_step = self._model_step(
-                "plan", "lead", "lead", {"question": question, "tables": catalog}, Plan
-            )
+            lead_in: dict[str, Any] = {"question": question, "tables": catalog}
+            if forced:
+                lead_in["mode"] = forced
+            plan_step = self._model_step("plan", "lead", "lead", lead_in, Plan)
         except StepFailed as exc:
             gaps.append({"where": "plan", "why": str(exc)})
             return self._record(question, space_id, None, [], {}, None, gaps)
         plan = Plan.model_validate(plan_step["out"])
+        if forced and forced != plan.mode:
+            plan = plan.model_copy(update={"mode": forced})
         units = self._validate_plan(plan, names, gaps)
 
         coverage = self._step("coverage", lambda: {"units": self._coverage(units, names)})

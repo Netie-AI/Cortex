@@ -455,3 +455,21 @@ def test_export_has_the_scorer_shape_and_only_served_claims(tmp_path: Path) -> N
     assert main(["export", "--run-id", record["run_id"], "--company", "kestrel",
                  "--db", str(tmp_path / "ia.db"), "--out", str(out)]) == 0
     assert json.loads(out.read_text(encoding="utf-8"))["claims"] == report["claims"]
+
+
+def test_forced_single_mode_survives_resume_and_exports_one_claim(tmp_path: Path) -> None:
+    from CortexOS.insight_agents.export import scorer_report
+
+    models = FakeModels(mode="review")  # the lead would fan out; the caller forces single
+    runner = InsightRun(FakeAsker(), models, db_path=tmp_path / "ia.db")
+    record = runner.run("What is North's discount rate?", "space-1", run_id="s1", mode="single")
+    assert record["mode"] == "single" and record["spawned_units"] == ["sales"]
+    lead_payload = models.calls.count("lead")
+    assert lead_payload == 1
+
+    again = InsightRun(FakeAsker(), FakeModels(), db_path=tmp_path / "ia.db").resume("s1")
+    assert again["mode"] == "single" and again["spawned_units"] == ["sales"]
+
+    report = scorer_report(record, company="kestrel", claim_id="kestrel-sales-q1")
+    assert [c["claim_id"] for c in report["claims"]] == ["kestrel-sales-q1"]
+    assert {f["fact_id"] for f in report["facts"]} == set(report["claims"][0]["fact_ids"])
