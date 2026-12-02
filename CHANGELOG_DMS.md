@@ -2,6 +2,15 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## CREW-UI-05 click catalog -- 2026-12-02
+
+Playwright table at `tests/ui/crew-every-control.spec.ts` clicks every Crew
+control id and `data-nav` / `data-scope` / `data-open` hook and asserts a real
+effect (modal, tab, class, request path, toast, or download). Offline Crew:
+`tests/ui/start_crew.py` with `CREW_OPENVAULT=0`, closed engine/vault ports,
+scratch data dir. No model call. Pytest `tests/ui/test_crew_control_catalog.py`
+fails if markup gains a button id the spec does not name. Not a required CI job.
+
 ## PLAN-SQL-CACHE-LAYOUT-NL67 -- 2026-12-02
 
 SQL-path prompts (plan, first reading, second reading, reconfirm) share one catalog system block (`schema_block` + `values_block`) marked `cache_control: {type: ephemeral}`, then the stage instruction, then the user turn with the question, plan and failures. First and second reading hashes still differ because the stage block differs. Sampled-value probes use `SELECT DISTINCT ... ORDER BY 1 LIMIT n`. `schema_block` lists tables by name; column order stays listed/ordinal. `plan_catalog.narrow` is still grant intersect schema_context once per ask, not the full grant catalog.
