@@ -20,6 +20,7 @@ from __future__ import annotations
 import contextvars
 import logging
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +52,9 @@ LAW = (
 
 STATUSES = ("CERTIFIED", "ABSTAIN", "REFUSE")
 MAX_TRIALS = 3
+# INSIGHTS-CANCEL-01 (F137): the HTTP caller hung up, so the next model call is
+# not sent. The ladder reads it as a refused call and stops where it is.
+CLIENT_GONE = "client_disconnected: the caller closed the request; no further model call sent"
 # Producer stamp for DMS Studio (plan_source_from_payload). Missing -> other.
 PLAN_SOURCE_ONTOLOGY = "ontology_plan"
 PLAN_SOURCE_BIND = "bind_plan"
@@ -1472,8 +1476,13 @@ async def run_insights(
     query_plan: dict[str, Any] | None = None,
     caller: CallerCatalog | None = None,
     schema_context: str | None = None,
+    cancelled: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
-    """Count freeroute.complete() calls, then run the ontology / ask / generate spine."""
+    """Count freeroute.complete() calls, then run the ontology / ask / generate spine.
+
+    ``cancelled`` is checked before every model call. Once it returns true no
+    further call is sent (INSIGHTS-CANCEL-01). ``None`` never cancels.
+    """
     from CortexOS.insights import schema_context as schema_mod
 
     token = _model_calls.set([])
@@ -1490,6 +1499,7 @@ async def run_insights(
             query_plan=query_plan,
             caller=caller,
             schema_context=schema_context,
+            cancelled=cancelled,
         )
         # Row cap is part of the schema_context result only. The pack path
         # does not gain row_cap or truncated, so its envelope stays put.
@@ -1514,6 +1524,7 @@ async def _run_insights(
     query_plan: dict[str, Any] | None = None,
     caller: CallerCatalog | None = None,
     schema_context: str | None = None,
+    cancelled: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     """Ontology first. Optional DMS ask and/or FreeRoute generative-ask.
 
@@ -1575,6 +1586,16 @@ async def _run_insights(
         ) -> Any:
             from CortexOS.crew import freeroute as fr
 
+            if cancelled is not None and cancelled():
+                # The caller is gone: nothing reads this answer, so do not spend
+                # a model call on it. Not counted, because nothing was sent.
+                return {
+                    "ok": False,
+                    "status": "REFUSE",
+                    "purpose": purpose,
+                    "refused": CLIENT_GONE,
+                    "values": [],
+                }
             fn = complete or fr.complete
             out = await fn(messages, purpose=purpose, prompt=prompt, **kwargs)
             bucket = _model_calls.get()

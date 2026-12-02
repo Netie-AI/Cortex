@@ -12,6 +12,7 @@ Lives outside ``CortexOS/api`` so the engine API tree does not import Crew
 No from __future__ import annotations (FastAPI route module rule).
 """
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -108,6 +109,47 @@ async def wire_body(body: InsightsAskIn, request: Request) -> InsightsWireIn:
     if not isinstance(raw, dict):
         raw = body.model_dump()
     return InsightsWireIn.model_validate(raw)
+
+
+class ClientWatch:
+    """INSIGHTS-CANCEL-01 (F137): notice when the HTTP caller hangs up mid-ask.
+
+    ``run_insights`` checks :meth:`gone` before every model call, so a caller
+    that gave up (DMS at its deadline) stops the ladder before its next
+    OpenVault call. A call already in flight is not aborted.
+
+    ``request.is_disconnected()`` is not used: under a ``BaseHTTPMiddleware``
+    (the dms pack's rate limiter) it always answers False, because its
+    zero-wait receive is cancelled inside the middleware's task group. A
+    background task blocked on ``receive()`` does see ``http.disconnect``.
+    The body is already read, so the only message left is the disconnect.
+    """
+
+    def __init__(self, request: Request) -> None:
+        self._receive = request.receive
+        self._gone = False
+        self._task: asyncio.Future[None] | None = None
+
+    def gone(self) -> bool:
+        return self._gone
+
+    async def _watch(self) -> None:
+        try:
+            message = await self._receive()
+        except Exception:  # noqa: BLE001 - no receive channel (in-process): never cancel
+            return
+        # Anything but a disconnect means this is not a finished HTTP body;
+        # stop watching rather than read the channel again.
+        if message.get("type") == "http.disconnect":
+            self._gone = True
+
+    async def __aenter__(self) -> "ClientWatch":
+        self._task = asyncio.ensure_future(self._watch())
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        if self._task is not None and not self._task.done():
+            self._task.cancel()
 
 
 def resolved_intent(body: InsightsAskIn) -> str:
@@ -374,17 +416,21 @@ async def execute_insights(
 
     # NAME-ECHO-INSIGHTS-01: the statements this ask tried are recorded so the
     # response scrub can withhold names outside the caller's grant.
+    # INSIGHTS-CANCEL-01: a caller that hangs up stops the ladder before its
+    # next model call. The response shape is unchanged.
     with recording() as attempts:
-        result = await insights_mod.run_insights(
-            intent,
-            bridge=LocalEngineBridge(session_id=wire.session_id, space_id=wire.space_id),
-            ask=wire.ask,
-            generate=wire.generate,
-            bearer=bearer,
-            query_plan=query_plan,
-            caller=caller,
-            schema_context=schema_text,
-        )
+        async with ClientWatch(request) as watch:
+            result = await insights_mod.run_insights(
+                intent,
+                bridge=LocalEngineBridge(session_id=wire.session_id, space_id=wire.space_id),
+                ask=wire.ask,
+                generate=wire.generate,
+                bearer=bearer,
+                query_plan=query_plan,
+                caller=caller,
+                schema_context=schema_text,
+                cancelled=watch.gone,
+            )
     # A plain demo body (no request-extension field) gets exactly the envelope
     # it got before INSIGHTS-ONTO; #287 pins that digest. The extension echo is
     # only for callers that sent an extension field.
@@ -518,6 +564,7 @@ def register_insights_routes(app: Any) -> None:
 
 
 __all__ = [
+    "ClientWatch",
     "InsightsAskIn",
     "InsightsWireIn",
     "STATUSES",
