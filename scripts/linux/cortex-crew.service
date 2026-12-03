@@ -10,12 +10,21 @@
 #                       cortex-crew). Never root, never a login user.
 #   /opt/cortex         the Cortex checkout, with its venv at /opt/cortex/.venv.
 #                       Keep it outside /home: ProtectHome=true hides /home.
-#   /var/lib/cortex-crew
-#                       the crew data dir (CREW_DATA_DIR), owned by the
-#                       service account. It is the only writable path.
 #   /etc/cortex-crew/crew.env
 #                       the environment file, owned by root, mode 600. Values
 #                       live only there, never in this unit.
+#
+# Data dir: StateDirectory=cortex-crew makes systemd create
+# /var/lib/cortex-crew, owned by User=, mode 0700, and make it writable under
+# ProtectSystem=strict. It is the only writable path; there is no
+# ReadWritePaths= line.
+#
+# CREW_DATA_DIR is pinned on the ExecStart line through /usr/bin/env, not with
+# Environment=. systemd lets EnvironmentFile= override Environment= (and its
+# own STATE_DIRECTORY) whatever the line order, so a CREW_DATA_DIR in crew.env
+# would otherwise move the data dir outside the writable path. The argument to
+# env is applied last, so crew.env cannot move it. Do not set CREW_DATA_DIR in
+# crew.env; it is ignored.
 #
 # Install sketch (run by the operator, not by any agent):
 #   install -m 644 cortex-crew.service /etc/systemd/system/
@@ -35,8 +44,8 @@ User=cortex-crew
 Group=cortex-crew
 WorkingDirectory=/opt/cortex
 EnvironmentFile=/etc/cortex-crew/crew.env
-Environment=CREW_DATA_DIR=/var/lib/cortex-crew PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
-ExecStart=/opt/cortex/.venv/bin/python -m CortexOS.crew --host 127.0.0.1 --port 8020
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/env CREW_DATA_DIR=/var/lib/cortex-crew /opt/cortex/.venv/bin/python -m CortexOS.crew --host 127.0.0.1 --port 8020
 Restart=on-failure
 RestartSec=5
 
@@ -45,7 +54,8 @@ NoNewPrivileges=true
 ProtectHome=true
 ProtectSystem=strict
 PrivateTmp=true
-ReadWritePaths=/var/lib/cortex-crew
+StateDirectory=cortex-crew
+StateDirectoryMode=0700
 
 # Caps (shared 8 GB / 4 vCPU agent VM)
 MemoryMax=3G
