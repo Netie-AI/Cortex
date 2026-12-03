@@ -52,6 +52,57 @@ def _flag(name: str, default: str = "") -> bool:
     return os.environ.get(name, default).strip().lower() in {"1", "true", "yes", "on"}
 
 
+# Service mode (ticket 1.3a): keys and model routing live only in OpenVault.
+# Default off. Only the exact value "1" turns it on, so a typo stays off.
+FLAG_SERVICE_MODE = "CREW_SERVICE_MODE"
+# Provider key names crew would otherwise read from the process env.
+PROVIDER_KEY_ENVS = (
+    "ANTHROPIC_API_KEY",
+    "OPENROUTER_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "OPENAI_API_KEY",
+    "CURSOR_API_KEY",
+    "XAI_API_KEY",
+    "GROQ_API_KEY",
+    "GOOGLE_API_KEY",
+    "CEREBRAS_API_KEY",
+    "MISTRAL_API_KEY",
+)
+
+
+def service_mode() -> bool:
+    """True only when ``CREW_SERVICE_MODE`` is exactly "1"."""
+    return os.environ.get(FLAG_SERVICE_MODE, "").strip() == "1"
+
+
+def crew_data_dir() -> Path:
+    """The crew data dir as :func:`load_settings` resolves it, without mkdir."""
+    return Path(os.environ.get("CREW_DATA_DIR") or data_path("crew"))
+
+
+def refused_key_sources(data_dir: Path | None = None) -> list[str]:
+    """Key sources service mode refuses. Names only, never a value.
+
+    Each provider env key that is set is named ``env <NAME>``. A saved
+    ``keys.json`` is named by path existence only; its content is never read.
+    """
+    out = [f"env {name}" for name in PROVIDER_KEY_ENVS if os.environ.get(name)]
+    path = (data_dir if data_dir is not None else crew_data_dir()) / "keys.json"
+    if path.is_file():
+        out.append("keys.json (not read)")
+    return out
+
+
+def service_mode_refusal(data_dir: Path | None = None) -> str:
+    """Operator-visible reason a non-OpenVault host is refused in service mode."""
+    sources = refused_key_sources(data_dir)
+    named = ", ".join(sources) if sources else "none present"
+    return (
+        f"{FLAG_SERVICE_MODE}=1: litellm direct refused, keys and routing live only"
+        f" in OpenVault; refused key sources: {named}"
+    )
+
+
 # Operator-chosen exec plane. Distinct from CREW_RUNTIME (path to RUNTIME.md).
 BACKEND_LAPTOP = "laptop"
 BACKEND_CF_COMPUTER = "cloudflare-computer"
@@ -193,6 +244,7 @@ def resolve_providers() -> list[Provider]:
     vault is live; crew does not need a local copy of the secret.
     """
     env = os.environ
+    locked = service_mode()
     chain: list[Provider] = []
     ov_ok = False
     ov_detail = "CREW_OPENVAULT=0"
@@ -221,7 +273,14 @@ def resolve_providers() -> list[Provider]:
         via: str | None = None,
         configured: bool | None = None,
     ) -> None:
+        if locked and connector != "openvault":
+            # Service mode: a provider env key or a local probe arms nothing.
+            # A vault row may still arm the label through FreeRoute.
+            env_ok, configured, connector, via = False, None, None, None
         cfg, armed_via, conn = _arm_flags(label, env_ok, ov_ok, vault)
+        if locked and conn != "openvault" and connector != "openvault":
+            cfg, armed_via = False, ""
+            env_source = f"{env_source} refused ({FLAG_SERVICE_MODE}=1, keys only via OpenVault)"
         if configured is not None:
             cfg = configured
         if connector is not None:
@@ -331,7 +390,7 @@ def resolve_providers() -> list[Provider]:
         bool(env.get("MISTRAL_API_KEY")),
     )
     ollama_model: str | None = None
-    if env.get("CREW_ALLOW_OLLAMA", "1") != "0":
+    if env.get("CREW_ALLOW_OLLAMA", "1") != "0" and not locked:
         ollama_model = _ollama_first_model(
             env.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
         )

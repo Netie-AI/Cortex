@@ -8,11 +8,14 @@ next chat uses the new key without a restart. GET never returns secret values.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Any
 
 from CortexOS.integrations.harness import secrets as harness_secrets
+
+_log = logging.getLogger(__name__)
 
 KNOWN = (
     "ANTHROPIC_API_KEY",
@@ -64,7 +67,22 @@ def load_saved(data_dir: Path) -> dict[str, str]:
 
 
 def apply_saved(data_dir: Path) -> None:
-    """Fill empty env slots from the saved file. Does not clobber a live env."""
+    """Fill empty env slots from the saved file. Does not clobber a live env.
+
+    With ``CREW_SERVICE_MODE=1`` the file is never read: keys live only in
+    OpenVault. The refused sources are logged by name, never by value.
+    """
+    from CortexOS.crew.config import FLAG_SERVICE_MODE, refused_key_sources, service_mode
+
+    if service_mode():
+        refused = refused_key_sources(data_dir)
+        if refused:
+            _log.warning(
+                "%s=1: key sources refused, keys come only through OpenVault: %s",
+                FLAG_SERVICE_MODE,
+                ", ".join(refused),
+            )
+        return
     for key, value in load_saved(data_dir).items():
         if not os.environ.get(key):
             os.environ[key] = value
