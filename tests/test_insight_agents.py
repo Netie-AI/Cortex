@@ -279,6 +279,45 @@ def test_same_served_model_verifier_fails_closed(tmp_path: Path) -> None:
     assert any("no verified claims" in g["why"] for g in record["gaps"])
 
 
+def test_the_same_model_from_another_provider_is_not_independent(tmp_path: Path) -> None:
+    # The analyst is served free/model-a; the same model through another hop and a
+    # :free tag is still model-a, so no claim passes and nothing is reported.
+    _, record = _run(tmp_path, FakeModels(verifier_served="openrouter/free/model-a:free"))
+    for unit in record["units"].values():
+        assert unit["verified"] == []
+        assert {v["reason"] for v in unit["verdicts"]} == {
+            "verifier served model is not independent of the analyst's"
+        }
+    assert record["report"] is None and _report_text(record) == ""
+
+
+def test_parallel_one_sends_one_ask_at_a_time(tmp_path: Path) -> None:
+    import threading
+    import time
+
+    class CountingAsker(FakeAsker):
+        def __init__(self) -> None:
+            super().__init__()
+            self._lock = threading.Lock()
+            self.live = self.peak = 0
+
+        def ask(self, question: str, space_id: str, tables: list[str]) -> dict[str, Any]:
+            with self._lock:
+                self.live += 1
+                self.peak = max(self.peak, self.live)
+            try:
+                time.sleep(0.02)
+                return super().ask(question, space_id, tables)
+            finally:
+                with self._lock:
+                    self.live -= 1
+
+    asker = CountingAsker()
+    _, record = _run(tmp_path, FakeModels(), asker=asker, max_parallel=1)
+    assert asker.peak == 1 and len(asker.asks) == 8
+    assert "18.3%" in _report_text(record)
+
+
 # --- D2: kill and resume -----------------------------------------------------
 
 

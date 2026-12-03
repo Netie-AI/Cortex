@@ -33,7 +33,7 @@ from pydantic import BaseModel, ValidationError
 from CortexOS.execution import step_journal
 from CortexOS.insight_agents.asker import Asker, fact_from_envelope
 from CortexOS.insight_agents.checks import check_claim, unsupported_figures
-from CortexOS.insight_agents.models import ModelPort
+from CortexOS.insight_agents.models import ModelPort, model_name
 from CortexOS.insight_agents.store import RunStore
 from CortexOS.insight_agents.types import (
     AskPlan,
@@ -82,8 +82,17 @@ def _json_object(text: str) -> Any:
     return json.loads(body[start : end + 1])
 
 
+def _served_model(stamp: dict[str, Any]) -> str:
+    """The model behind a stamp, whatever provider served it.
+
+    ``groq/openai/gpt-oss-120b`` and ``openrouter/openai/gpt-oss-120b:free`` are the
+    same model, so they must not count as an independent verifier.
+    """
+    return model_name(stamp.get("served") or "").split(":", 1)[0]
+
+
 def _independent(a: dict[str, Any], b: dict[str, Any]) -> bool:
-    sa, sb = (a.get("served") or "").strip().lower(), (b.get("served") or "").strip().lower()
+    sa, sb = _served_model(a), _served_model(b)
     return bool(sa) and bool(sb) and sa != sb
 
 
@@ -371,7 +380,10 @@ class InsightRun:
             out["stamps"]["asks"] = asks["stamp"]
             questions = list(dict.fromkeys(q.strip() for q in asks["out"]["questions"] if q.strip()))
             questions = questions[:MAX_ASKS_PER_UNIT]
-            with ThreadPoolExecutor(max_workers=max(1, len(questions))) as pool:
+            # --parallel bounds the asks too: each DMS ask spends model calls of its own,
+            # so --parallel 1 must mean one ask at a time (quota rule, 2026-12-03).
+            workers = max(1, min(self.max_parallel, len(questions)))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
                 steps = list(
                     pool.map(
                         lambda iq: self._fact_step(uid, iq[0], iq[1], space_id, unit.tables),
