@@ -372,6 +372,11 @@ def _fact(rows: list[dict[str, Any]]) -> Fact:
         ("Returns fell 4.2%.", True),  # sign is prose; the verifier checks direction
         ("In 2026-03 there were 3 rows.", True),  # year from a date cell, row count
         ("There were 7 rows.", False),
+        # Grok review @ d69242bb: digits in a date are not a quantity at another scale,
+        ("In 2026-03 revenue was 2026 million.", False),
+        # and only a ratio cell (at most 1) reads as a percent: change 4.2 is not 420%.
+        ("Returns grew 420%.", False),
+        ("Change was 100%.", True),  # ratio cell 1.0
     ],
 )
 def test_figure_support(text: str, ok: bool) -> None:
@@ -387,6 +392,20 @@ def test_figure_from_the_question_is_allowed() -> None:
     fact = _fact([{"region": "North", "revenue": 10}])
     assert check_claim("Top 5 regions: North leads with 10.", ["u_f0"], {"u_f0": fact},
                        context="Show the top 5 regions") == ""
+    # The question's 5 is a count; it does not allow 5 million.
+    assert check_claim("Losses were 5 million.", ["u_f0"], {"u_f0": fact},
+                       context="Show the top 5 regions") == "figure not in cited rows: 5"
+
+
+def test_writer_cannot_rescale_a_date_into_an_amount(tmp_path: Path) -> None:
+    # hr's verified claim cites a row with quarter "2026-Q3"; the writer turns the year
+    # into money. Code drops it before the owner sees it.
+    extra = [{"text": "Picking lost 2026 million in 2026-Q3.", "claim_ids": ["hr:c1"]}]
+    _, record = _run(tmp_path, FakeModels(writer_extra=extra))
+    why = {d["text"]: d["why"] for d in record["report"]["dropped"]}
+    assert why["Picking lost 2026 million in 2026-Q3."].startswith("figure not in cited claims")
+    assert "2026 million" not in _report_text(record)
+    assert "Picking lost 9 people in 2026-Q3." in _report_text(record)
 
 
 def test_envelope_without_execution_is_not_a_fact() -> None:

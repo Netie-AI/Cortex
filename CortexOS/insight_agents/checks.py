@@ -3,10 +3,12 @@
 A figure in a claim is supported when one of these holds:
 - a numeric cell of a cited fact equals it within half a unit of its last
   shown digit, so the claim may round but not compute. "12.3%" may also match
-  a ratio cell of 0.123;
+  a ratio cell of 0.123, but only a ratio (at most 1): a cell of 12 is not 1200%;
 - it is the row count of a cited fact;
-- it appears as text inside a cited cell, for example the year in "2026-03";
-- it was in the question the user asked.
+- it is written inside a cited text cell at the same scale, for example the
+  year in "2026-03". "2026 million" is not in "2026-03";
+- it was in the question the user asked, at the same scale: "top 5" does not
+  allow "5 million".
 
 The sign is compared by absolute value, because "fell 5%" is prose over -5. The
 verifier checks direction.
@@ -60,9 +62,21 @@ def _numeric(value: Any) -> float | None:
         return None
 
 
-def _cells(facts: Iterable[Fact]) -> tuple[list[float], list[str]]:
+def _scale(suffix: str) -> str:
+    """The scale a suffix puts on a figure: "", "%", "k", "m" or "b"."""
+    if suffix in ("%", "percent"):
+        return "%"
+    return {1e3: "k", 1e6: "m", 1e9: "b"}.get(_MULT.get(suffix, 1.0), "")
+
+
+def _written(text: str) -> set[tuple[str, str]]:
+    """``(raw, scale)`` of every figure written in ``text``."""
+    return {(raw, _scale(suffix)) for raw, _, _, suffix in figures(text)}
+
+
+def _cells(facts: Iterable[Fact]) -> tuple[list[float], set[tuple[str, str]]]:
     nums: list[float] = []
-    texts: list[str] = []
+    written: set[tuple[str, str]] = set()
     for fact in facts:
         nums.append(float(fact.row_count))
         for row in fact.rows:
@@ -71,30 +85,36 @@ def _cells(facts: Iterable[Fact]) -> tuple[list[float], list[str]]:
                 if n is not None:
                     nums.append(abs(n))
                 elif cell is not None:
-                    texts.append(str(cell))
-    return nums, texts
+                    written |= _written(str(cell))
+    return nums, written
 
 
-def _supported(fig: tuple[str, float, int, str], nums: list[float], texts: list[str]) -> bool:
+def _supported(
+    fig: tuple[str, float, int, str], nums: list[float], written: set[tuple[str, str]]
+) -> bool:
     raw, value, decimals, suffix = fig
     half = 0.5 * 10 ** (-decimals)
     mult = _MULT.get(suffix, 1.0)
     target, tol = value * mult, half * mult
+    percent = _scale(suffix) == "%"
     for n in nums:
         if abs(n - target) <= tol + 1e-9 * max(1.0, target):
             return True
-        if suffix in ("%", "percent") and abs(n * 100.0 - value) <= half + 1e-9:
+        # A ratio cell of 0.183 is 18.3%; a cell of 12 is not 1200%.
+        if percent and n <= 1.0 and abs(n * 100.0 - value) <= half + 1e-9:
             return True
-    token = re.compile(rf"(?<!\d){re.escape(raw)}(?!\d)")
-    return any(token.search(t) for t in texts)
+    # Written in a text cell at the same scale: "2026-Q3" holds 2026, not 2026 million.
+    return (raw, _scale(suffix)) in written
 
 
 def unsupported_figures(text: str, facts: list[Fact], context: str = "") -> list[str]:
     """Figures in ``text`` that no cited fact (or the user's question) supports."""
-    nums, texts = _cells(facts)
-    ctx = {raw for raw, *_ in figures(context)}
+    nums, written = _cells(facts)
+    ctx = _written(context)
     return [
-        fig[0] for fig in figures(text) if fig[0] not in ctx and not _supported(fig, nums, texts)
+        fig[0]
+        for fig in figures(text)
+        if (fig[0], _scale(fig[3])) not in ctx and not _supported(fig, nums, written)
     ]
 
 
