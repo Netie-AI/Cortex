@@ -134,6 +134,139 @@ def _run_local(argv: list[str], timeout: float = 20.0, cwd: str | None = None) -
     return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=laptop_env())
 
 
+# ---------------------------------------------------------------------------
+# Fail-closed command gate (ported from the C2 crew-harness-gap-wave shell.py).
+#
+# The gate runs before policy.decide_runtime and before either adapter. It
+# answers one question: can this command line be fully analysed, and does it
+# name a bare allowlisted binary? A command line the gate cannot fully analyse
+# is one it cannot prove safe, so it is refused - the same rule
+# CortexOS/execution/manifest.py states for SQL. The raw line is scanned for
+# shell metacharacters before quoting is stripped (a quoted ``;`` is still
+# refused), non-ASCII is refused outright (a homoglyph or bidi override is not
+# the byte a shell would see), and an unknown executable is never guessed to be
+# harmless. The allowlist is policy.LOCAL_SHELL_ALLOWLIST; the gate never widens
+# it, and per-verb approval stays with policy.decide_runtime.
+# ---------------------------------------------------------------------------
+
+# Characters that chain, background, substitute, or redirect. Scanned on the
+# raw line, so quoting cannot smuggle one past the gate.
+GATE_METACHARACTERS = frozenset(";&|<>$`()\n\r")
+_GATE_MAX_COMMAND_CHARS = 512
+_GATE_MAX_TOKENS = 24
+
+
+def _gate_scan_raw(command: str) -> str | None:
+    """Return a refusal reason for the raw line, or None if it is scannable."""
+    if not command or not command.strip():
+        return "empty command line"
+    if len(command) > _GATE_MAX_COMMAND_CHARS:
+        return (
+            f"command line is {len(command)} chars; "
+            f"the gate analyses at most {_GATE_MAX_COMMAND_CHARS}"
+        )
+    for index, char in enumerate(command):
+        if char in GATE_METACHARACTERS:
+            return f"shell metacharacter {char!r} at index {index} chains or redirects commands"
+        if char == "\\":
+            # A backslash is an escape to the parser and a separator to Windows,
+            # so `..\..\x` reaches shlex as `....x` and the traversal scan would
+            # never see it. Refuse rather than analyse two readings of one line.
+            return (
+                f"backslash at index {index} is both an escape and a path separator; "
+                "the gate cannot settle on one reading - use forward slashes"
+            )
+        if char == "\x00":
+            return f"NUL byte at index {index}"
+        if ord(char) < 0x20 or ord(char) == 0x7F:
+            return f"control character {char!r} at index {index}"
+        if ord(char) > 0x7F:
+            return (
+                f"non-ASCII character U+{ord(char):04X} at index {index}; "
+                "the gate cannot prove it is the byte a shell would see"
+            )
+    return None
+
+
+def _gate_split(command: str) -> tuple[list[str] | None, str | None]:
+    """shlex split, refusing anything that does not parse to a single reading."""
+    try:
+        tokens = shlex.split(command, posix=True)
+    except ValueError as exc:
+        return None, f"unparseable command line ({exc}); refusing what cannot be analysed"
+    if not tokens:
+        return None, "command line parsed to no tokens"
+    if len(tokens) > _GATE_MAX_TOKENS:
+        return None, f"{len(tokens)} arguments exceeds the {_GATE_MAX_TOKENS} the gate will analyse"
+    return tokens, None
+
+
+def _gate_path_candidates(token: str) -> list[str]:
+    """Path-shaped strings inside one token, including a ``--flag=path`` value."""
+    if token.startswith("-"):
+        _head, sep, tail = token.partition("=")
+        return [tail] if sep and tail else []
+    return [token]
+
+
+def _gate_scan_path(candidate: str) -> str | None:
+    """Refuse anything that names, or could resolve to, a path outside the workspace."""
+    if not candidate:
+        return None
+    lowered = candidate.lower()
+    if "%2e" in lowered or "%2f" in lowered or "%5c" in lowered:
+        return f"percent-encoded path in {candidate!r}; the gate cannot resolve it"
+    if candidate.startswith("~"):
+        return f"home-directory expansion in {candidate!r} reaches outside the workspace"
+    if candidate.startswith("/"):
+        return f"absolute path {candidate!r} reaches outside the workspace"
+    if len(candidate) >= 2 and candidate[1] == ":":
+        return f"drive-qualified path {candidate!r} reaches outside the workspace"
+    if any(segment == ".." for segment in candidate.split("/")):
+        return f"path traversal '..' in {candidate!r}"
+    return None
+
+
+def gate_command(command: str | list[str]) -> tuple[list[str] | None, str]:
+    """Fail-closed gate. Returns ``(argv, reason)``; ``argv`` is None on refusal.
+
+    A list is analysed as the line ``shlex.join`` would hand a shell, so the
+    list form and the string form pass through one scanner. Anything the gate
+    does not explicitly allow is refused with a reason naming the tripwire.
+    """
+    if isinstance(command, str):
+        line = command
+    elif isinstance(command, list) and all(isinstance(part, str) for part in command):
+        if not command:
+            return None, "empty command line"
+        line = shlex.join(command)
+    else:
+        return None, "unparseable command: argv must be a string or a list of strings"
+
+    raw_reason = _gate_scan_raw(line)
+    if raw_reason is not None:
+        return None, raw_reason
+    tokens, split_reason = _gate_split(line)
+    if tokens is None:
+        return None, split_reason or "command line could not be analysed"
+
+    executable, args = tokens[0], tokens[1:]
+    if executable.startswith("-"):
+        return None, f"command starts with a flag, not an executable: {executable!r}"
+    if any(sep in executable for sep in ("/", "\\", ":")):
+        return None, f"executable {executable!r} names a path; only bare allowlisted names run"
+    if executable not in policy.LOCAL_SHELL_ALLOWLIST:
+        return None, (
+            f"'{executable}' is not on the shell allowlist; unknown binaries are never assumed safe"
+        )
+    for token in args:
+        for candidate in _gate_path_candidates(token):
+            path_reason = _gate_scan_path(candidate)
+            if path_reason is not None:
+                return None, path_reason
+    return tokens, f"'{executable}' is a bare allowlisted command"
+
+
 def _post_json(url: str, body: dict[str, Any], token: str, timeout: float) -> dict[str, Any]:
     data = json.dumps(body).encode("utf-8")
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
@@ -287,7 +420,7 @@ class CloudflareComputerAdapter:
 
 
 class CrewShell:
-    """Operator-selected dual path. Policy runs before either adapter."""
+    """Operator-selected dual path. The fail-closed gate, then policy, run before either adapter."""
 
     def __init__(
         self,
@@ -341,7 +474,7 @@ class CrewShell:
 
     def exec(
         self,
-        argv: list[str],
+        command: list[str] | str,
         *,
         approved: bool = False,
         cwd: str | None = None,
@@ -350,6 +483,24 @@ class CrewShell:
         backend: str | None = None,
     ) -> ExecResult:
         chosen = parse_runtime_backend(backend or self.settings.runtime_backend)
+        gated, gate_reason = gate_command(command)
+        if gated is None:
+            if isinstance(command, str):
+                shown: tuple[str, ...] = (command,)
+            elif isinstance(command, list):
+                shown = tuple(str(part) for part in command)
+            else:
+                shown = (repr(command),)
+            return ExecResult(
+                ok=False,
+                backend=chosen,
+                argv=shown,
+                denied=True,
+                reason="shell gate: " + gate_reason,
+                preview=chosen == BACKEND_CF_COMPUTER,
+                production=False,
+            )
+        argv = gated
         decision, reason = policy.decide_runtime(
             argv,
             backend=chosen,
