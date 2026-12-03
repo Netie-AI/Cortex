@@ -186,6 +186,9 @@ jobs:
             echo "::error::expected uid/gid 1200, got ${uid}/${gid}"
             exit 1
           fi
+          # The NAS sets NETIE_DATABASE_URL, so the core image must carry the
+          # postgres extra. Without it startup dies on ModuleNotFoundError.
+          docker run --rm "$image" python -c "import sqlalchemy, asyncpg, psycopg"
           docker run -d --name cortex-smoke -p 18010:8010 "$image"
           status="none"
           for _ in $(seq 1 40); do
