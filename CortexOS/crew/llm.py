@@ -256,11 +256,24 @@ def resolve_route(*, provider: str | None = None, model: str | None = None) -> R
     an optional litellm / OpenVault model string. A selected host that is unset
     or whose connector is down raises :class:`LLMError` with the reason.
     """
-    from CortexOS.crew.config import active_provider, resolve_providers
+    from CortexOS.crew.config import (
+        active_provider,
+        resolve_providers,
+        service_mode,
+        service_mode_refusal,
+    )
 
     pick = _norm_provider(provider or "")
     model_s = _rewrite_grok_fast(model or "")
     chain = resolve_providers()
+    if service_mode():
+        # Service mode: only the openvault connector may serve a turn.
+        if model_s and not model_s.startswith("openvault/"):
+            raise LLMError(f"model '{model_s}' refused: {service_mode_refusal()}")
+        if pick:
+            row = next((p for p in chain if p.label.lower() == pick), None)
+            if row is not None and _connector_for(row) != "openvault":
+                raise LLMError(f"provider '{pick}' refused: {service_mode_refusal()}")
 
     if not pick and model_s:
         inferred = _label_for_model(model_s)
@@ -283,6 +296,12 @@ def resolve_route(*, provider: str | None = None, model: str | None = None) -> R
         return _route_from_row(row, model_s)
 
     active = active_provider(chain)
+    if active is not None and service_mode() and _connector_for(active) != "openvault":
+        raise LLMError(f"provider '{active.label}' refused: {service_mode_refusal()}")
+    if active is None and service_mode():
+        raise LLMError(
+            "no OpenVault route armed; " + service_mode_refusal() + "; no silent fallback"
+        )
     if active is None:
         raise LLMError(
             "no model provider configured (set CREW_PROVIDER / CREW_MODEL, an *_API_KEY,"
@@ -345,6 +364,10 @@ async def chat(
             return await ov.chat(
                 messages, tools=tools, max_tokens=max_tokens, timeout=timeout, model=model
             )
+        from CortexOS.crew.config import service_mode, service_mode_refusal
+
+        if service_mode():
+            raise LLMError(f"model call refused ({model}): {service_mode_refusal()}")
         litellm = _litellm()
         kwargs: dict[str, Any] = {
             "model": model,
