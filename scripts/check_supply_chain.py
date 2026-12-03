@@ -124,7 +124,7 @@ _PYTHON_ARG = re.compile(r"^ARG\s+PYTHON_VERSION=(?P<version>\d+\.\d+)\s*(?:#.*)
 #: variant -> extras the image installs. Mirrors ``scripts/lock_images.py``.
 VARIANTS: dict[str, tuple[str, ...]] = {
     "constructor": ("dms",),
-    "core": (),
+    "core": ("postgres",),
     "full": ("full",),
 }
 
