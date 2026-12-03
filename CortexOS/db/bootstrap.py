@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+#: Opening or closing delimiter of a dollar-quoted body: ``$$`` or ``$tag$``.
+_DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_][A-Za-z_0-9]*)?\$")
 
 
 def migration_sql_paths() -> list[Path]:
@@ -16,7 +20,12 @@ def migration_sql_paths() -> list[Path]:
 
 
 def split_sql_migration_script(script: str) -> list[str]:
-    """Split a simple Postgres DDL file into executable statements."""
+    """Split a Postgres DDL file into executable statements.
+
+    A ``;`` ends a statement only outside a single-quoted string and outside a
+    dollar-quoted body (``$$ ... $$`` or ``$tag$ ... $tag$``), so a ``DO`` block
+    stays one statement.
+    """
     lines: list[str] = []
     for line in script.splitlines():
         s = line.strip()
@@ -25,10 +34,53 @@ def split_sql_migration_script(script: str) -> list[str]:
         lines.append(line)
     cleaned = "\n".join(lines)
     statements: list[str] = []
-    for block in cleaned.split(";"):
-        stmt = block.strip()
-        if stmt:
-            statements.append(stmt + ";")
+    buf: list[str] = []
+    in_single = False
+    dollar_tag: str | None = None
+    i = 0
+    n = len(cleaned)
+    while i < n:
+        ch = cleaned[i]
+        if dollar_tag is not None:
+            if cleaned.startswith(dollar_tag, i):
+                buf.append(dollar_tag)
+                i += len(dollar_tag)
+                dollar_tag = None
+            else:
+                buf.append(ch)
+                i += 1
+            continue
+        if in_single:
+            buf.append(ch)
+            if ch == "'":
+                if i + 1 < n and cleaned[i + 1] == "'":
+                    buf.append("'")
+                    i += 2
+                    continue
+                in_single = False
+            i += 1
+            continue
+        if ch == "'":
+            in_single = True
+        elif ch == "$":
+            m = _DOLLAR_TAG.match(cleaned, i)
+            if m:
+                dollar_tag = m.group(0)
+                buf.append(dollar_tag)
+                i = m.end()
+                continue
+        elif ch == ";":
+            stmt = "".join(buf).strip()
+            if stmt:
+                statements.append(stmt + ";")
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    tail = "".join(buf).strip()
+    if tail:
+        statements.append(tail + ";")
     return statements
 
 
