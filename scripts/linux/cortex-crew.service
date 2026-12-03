@@ -1,0 +1,57 @@
+# Cortex Crew (canonical crew A) as a supervised service in the agent VM.
+#
+# PLAN.md 2.2: Crew runs in the agent VM, not as a NAS container. This unit
+# replaces the nohup launch. PLAN.md 3.1: the VM is 8 GB / 4 vCPU, shared with
+# netie-crew and AirGPT, so the caps below are hard limits.
+#
+# Nothing in the repo installs this file. Before installing, replace these
+# placeholders with values for the target VM:
+#   User= / Group=      a dedicated non-root service account (placeholder:
+#                       cortex-crew). Never root, never a login user.
+#   /opt/cortex         the Cortex checkout, with its venv at /opt/cortex/.venv.
+#                       Keep it outside /home: ProtectHome=true hides /home.
+#   /var/lib/cortex-crew
+#                       the crew data dir (CREW_DATA_DIR), owned by the
+#                       service account. It is the only writable path.
+#   /etc/cortex-crew/crew.env
+#                       the environment file, owned by root, mode 600. Values
+#                       live only there, never in this unit.
+#
+# Install sketch (run by the operator, not by any agent):
+#   install -m 644 cortex-crew.service /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now cortex-crew
+#   curl -fsS http://127.0.0.1:8020/health
+
+[Unit]
+Description=Cortex Crew (loopback :8020)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=cortex-crew
+Group=cortex-crew
+WorkingDirectory=/opt/cortex
+EnvironmentFile=/etc/cortex-crew/crew.env
+Environment=CREW_DATA_DIR=/var/lib/cortex-crew PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/cortex/.venv/bin/python -m CortexOS.crew --host 127.0.0.1 --port 8020
+Restart=on-failure
+RestartSec=5
+
+# Confinement
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+PrivateTmp=true
+ReadWritePaths=/var/lib/cortex-crew
+
+# Caps (shared 8 GB / 4 vCPU agent VM)
+MemoryMax=3G
+MemorySwapMax=0
+CPUQuota=300%
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target
