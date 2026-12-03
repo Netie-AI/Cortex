@@ -50,7 +50,9 @@ MAX_UNITS = 10  # hard cap on spawned agents per run (F-TBD-107 amendment 4)
 MAX_ASKS_PER_UNIT = 4
 MAX_MODEL_CALLS = 40  # per run, per process; replayed steps cost nothing
 PROMPT_ROWS = 20
-_MAX_TOKENS = {"lead": 1500, "analyst": 1500, "verifier": 1500, "writer": 2500}
+# The verifier pin can be a reasoning model (nemotron on the VM, 2026-12-03): at 1500 its
+# reasoning used the whole budget and left no answer, so a unit's claims were dropped.
+_MAX_TOKENS = {"lead": 1500, "analyst": 1500, "verifier": 4000, "writer": 2500}
 _TRANSIENT_BADGES = frozenset({"engine_offline", "engine_error"})
 _PROMPTS = Path(__file__).with_name("prompts")
 

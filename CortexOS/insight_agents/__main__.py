@@ -62,10 +62,23 @@ def main(argv: list[str] | None = None) -> int:
     runner = InsightRun(
         DmsAsker(args.dms_url), FreeRouteModels(), db_path=args.db, max_parallel=args.parallel
     )
-    if args.cmd == "run":
-        record = runner.run(args.question, args.space, run_id=args.run_id, mode=args.mode)
-    else:
-        record = runner.resume(args.run_id)
+    from CortexOS.integrations.freeroute import FreeRouteStrictError
+
+    try:
+        if args.cmd == "run":
+            record = runner.run(args.question, args.space, run_id=args.run_id, mode=args.mode)
+        else:
+            record = runner.resume(args.run_id)
+    except FreeRouteStrictError as exc:
+        # A pinned model is parked for longer than a short wait (a daily quota).
+        # Finished steps are journaled; resume replays them and retries the rest.
+        wait = "unknown" if exc.retry_after_s is None else f"{exc.retry_after_s} s"
+        sys.stderr.write(
+            f"stopped: OpenVault cannot serve pin {exc.model_requested} now "
+            f"({exc.error_type}, retry after {wait}). Resume with: resume --run-id "
+            f"{getattr(runner, 'run_id', '') or args.run_id}\n"
+        )
+        return 3
 
     if args.out:
         args.out.write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")

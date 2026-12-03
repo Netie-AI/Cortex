@@ -506,3 +506,108 @@ def test_a_fallback_hop_does_not_stand_in_for_the_pin(monkeypatch: pytest.Monkey
     monkeypatch.setenv("CORTEX_FREEROUTE_ROLE", "1")
     with pytest.raises(ValueError, match="CORTEX_FREEROUTE_ROLE"):
         FreeRouteModels(pins={"writer": "groq/openai/gpt-oss-120b"})
+
+
+def _strict_refusal(pin: str, wait: int | None) -> Exception:
+    from CortexOS.integrations import freeroute
+
+    return freeroute.FreeRouteStrictError(
+        status=503, error_type="pin_unavailable", retry_after_s=wait,
+        model_requested=pin, model_served=None, stamp=None,
+    )
+
+
+def test_a_short_strict_park_waits_and_resends_the_same_pin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """VM 2026-12-03: four parallel verifies parked nemotron for 5 s and killed the run."""
+    from CortexOS.integrations import freeroute
+
+    monkeypatch.delenv("CORTEX_FREEROUTE_ROLE", raising=False)
+    pin = "nvidia/nemotron-3-ultra-550b-a55b"
+    sent: list[str] = []
+
+    def fake_complete(task: str, messages: Any, **kw: Any) -> Any:
+        sent.append(kw["pin"])
+        if len(sent) < 3:
+            raise _strict_refusal(kw["pin"], 5)
+        stamp = freeroute.RouteStamp(call_id="c", task=task, requested=kw["pin"],
+                                     served_model=pin)
+        return freeroute.Completion(ok=True, text='{"verdicts": []}', stamp=stamp,
+                                    finish_reason="stop")
+
+    monkeypatch.setattr(freeroute, "complete", fake_complete)
+    slept: list[float] = []
+    models = FreeRouteModels(pins={"verifier": pin}, sleep=slept.append)
+    reply = models.call("verifier", [], max_tokens=10)
+    assert reply.ok and reply.served == pin and reply.text == '{"verdicts": []}'
+    assert sent == [pin, pin, pin]  # never another model
+    assert slept == [5.0, 5.0]
+
+
+@pytest.mark.parametrize("wait", [23975, None])
+def test_a_long_or_unnamed_strict_park_still_stops_the_run(
+    monkeypatch: pytest.MonkeyPatch, wait: int | None
+) -> None:
+    """A daily quota (gemini parked 6.7 h) or an open circuit raises; resume picks it up."""
+    from CortexOS.integrations import freeroute
+
+    monkeypatch.delenv("CORTEX_FREEROUTE_ROLE", raising=False)
+    sent: list[str] = []
+
+    def fake_complete(task: str, messages: Any, **kw: Any) -> Any:
+        sent.append(kw["pin"])
+        raise _strict_refusal(kw["pin"], wait)
+
+    monkeypatch.setattr(freeroute, "complete", fake_complete)
+    slept: list[float] = []
+    models = FreeRouteModels(pins={"verifier": "gemini-3.1-flash-lite"}, sleep=slept.append)
+    with pytest.raises(freeroute.FreeRouteStrictError):
+        models.call("verifier", [], max_tokens=10)
+    assert sent == ["gemini-3.1-flash-lite"] and slept == []
+
+
+def test_short_parks_are_retried_a_bounded_number_of_times(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from CortexOS.insight_agents import models as models_mod
+    from CortexOS.integrations import freeroute
+
+    monkeypatch.delenv("CORTEX_FREEROUTE_ROLE", raising=False)
+    sent: list[str] = []
+
+    def fake_complete(task: str, messages: Any, **kw: Any) -> Any:
+        sent.append(kw["pin"])
+        raise _strict_refusal(kw["pin"], 2)
+
+    monkeypatch.setattr(freeroute, "complete", fake_complete)
+    slept: list[float] = []
+    models = FreeRouteModels(pins={"writer": "openai/gpt-oss-120b"}, sleep=slept.append)
+    with pytest.raises(freeroute.FreeRouteStrictError):
+        models.call("writer", [], max_tokens=10)
+    assert len(sent) == models_mod.STRICT_RETRIES + 1
+    assert slept == [2.0] * models_mod.STRICT_RETRIES
+
+
+def test_the_cli_names_a_long_park_and_how_to_resume(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from CortexOS.insight_agents import __main__ as cli
+
+    class _Stops:
+        run_id = "r-park"
+
+        def __init__(self, *a: Any, **kw: Any) -> None:
+            pass
+
+        def run(self, *a: Any, **kw: Any) -> Any:
+            raise _strict_refusal("gemini-3.1-flash-lite", 23975)
+
+    monkeypatch.delenv("CORTEX_FREEROUTE_ROLE", raising=False)
+    monkeypatch.setattr(cli, "InsightRun", _Stops)
+    rc = cli.main(["run", "--space", "s", "--question", "q", "--db", str(tmp_path / "r.db"),
+                   "--dms-url", "http://dms.test"])
+    err = capsys.readouterr().err
+    assert rc == 3
+    assert "gemini-3.1-flash-lite" in err and "23975 s" in err
+    assert "resume --run-id r-park" in err and "Traceback" not in err
