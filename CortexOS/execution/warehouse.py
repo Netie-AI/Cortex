@@ -10,6 +10,7 @@ from __future__ import annotations
 import itertools
 import os
 import threading
+import time
 import weakref
 from pathlib import Path
 from typing import Any
@@ -17,10 +18,34 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DB = Path(os.environ.get("DMS_WAREHOUSE_DB") or ROOT / "data" / "dms_demo.duckdb")
 
-_RO_LOCK = threading.Lock()
-# path -> (cached read-only parent, its instance number). A number is never reused.
-_RO_CONNECTIONS: dict[str, tuple[Any, int]] = {}
+# Re-entrant: a cursor can be garbage-collected, and its release callback run,
+# on a thread that already holds the lock.
+_RO_LOCK = threading.RLock()
+
+
+class _RoInstance:
+    """One cached read-only parent, the cursors still alive on it, its number.
+
+    A number is never reused. The parent holds the file's lock for as long as it
+    is open, so it is closed when the last cursor handed out from it is gone.
+    """
+
+    __slots__ = ("key", "parent", "number", "cursors", "closed")
+
+    def __init__(self, key: str, parent: Any, number: int) -> None:
+        self.key = key
+        self.parent = parent
+        self.number = number
+        self.cursors = 0
+        self.closed = False
+
+
+_RO_CONNECTIONS: dict[str, _RoInstance] = {}
 _RO_NUMBERS = itertools.count(1)
+# A writer in another process (DMS ingest) holds the file's lock for a moment.
+# A read waits this long for it, in these steps, before it gives up on the open.
+_LOCK_WAIT_S = 2.0
+_LOCK_STEP_S = 0.05
 # Each cursor handed out from a cached parent -> that parent's (path, number).
 _CURSOR_INSTANCE: weakref.WeakKeyDictionary[Any, tuple[str, int]] = weakref.WeakKeyDictionary()
 
@@ -68,28 +93,75 @@ def get_connection(db_path: Path | str | None = None, *, read_only: bool = False
     return duckdb.connect(str(path))
 
 
+def _is_lock_conflict(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return "could not set lock" in text or "conflicting lock" in text
+
+
+def _open_read_only(key: str) -> Any | None:
+    """Open the read-only parent. A lock another process holds is waited out, bounded."""
+    import duckdb
+
+    deadline = time.monotonic() + _LOCK_WAIT_S
+    while True:
+        try:
+            return duckdb.connect(key, read_only=True)
+        except Exception as exc:  # noqa: BLE001
+            if not _is_lock_conflict(exc) or time.monotonic() >= deadline:
+                return None
+        time.sleep(_LOCK_STEP_S)
+
+
+def _release_cursor(entry: _RoInstance) -> None:
+    """A cursor of ``entry`` is gone. The last one closes the parent, freeing the file."""
+    with _RO_LOCK:
+        entry.cursors -= 1
+        if entry.cursors > 0 or entry.closed:
+            return
+        entry.closed = True
+        if _RO_CONNECTIONS.get(entry.key) is entry:
+            _RO_CONNECTIONS.pop(entry.key, None)
+    try:
+        entry.parent.close()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _read_only_cursor(path: Path) -> Any | None:
     key = str(path)
-    with _RO_LOCK:
-        cached = _RO_CONNECTIONS.get(key)
-        if cached is None:
-            import duckdb
-
-            try:
-                parent = duckdb.connect(key, read_only=True)
-            except Exception:  # noqa: BLE001
+    for _ in range(2):
+        with _RO_LOCK:
+            entry = _RO_CONNECTIONS.get(key)
+            if entry is not None:
+                # Counted before the cursor exists, so a release on this thread
+                # cannot close the parent between here and ``parent.cursor()``.
+                entry.cursors += 1
+        if entry is None:
+            parent = _open_read_only(key)  # waits on a foreign lock outside _RO_LOCK
+            if parent is None:
                 return None
-            cached = (parent, next(_RO_NUMBERS))
-            _RO_CONNECTIONS[key] = cached
-        parent, number = cached
+            with _RO_LOCK:
+                entry = _RO_CONNECTIONS.get(key)
+                if entry is None:
+                    entry = _RoInstance(key, parent, next(_RO_NUMBERS))
+                    _RO_CONNECTIONS[key] = entry
+                    parent = None
+                entry.cursors += 1
+            if parent is not None:  # another thread opened it first
+                parent.close()
         try:
-            cursor = parent.cursor()
+            cursor = entry.parent.cursor()
         except Exception:  # noqa: BLE001
-            if _RO_CONNECTIONS.get(key) is cached:
-                _RO_CONNECTIONS.pop(key, None)
-            return None
-        _CURSOR_INSTANCE[cursor] = (key, number)
-    return cursor
+            with _RO_LOCK:
+                if _RO_CONNECTIONS.get(key) is entry:
+                    _RO_CONNECTIONS.pop(key, None)
+            _release_cursor(entry)
+            continue  # a parent closed under us (evicted): open a fresh one once
+        with _RO_LOCK:
+            _CURSOR_INSTANCE[cursor] = (key, entry.number)
+        weakref.finalize(cursor, _release_cursor, entry)
+        return cursor
+    return None
 
 
 def connection_instance(con: Any) -> tuple[str, int] | None:
@@ -99,7 +171,9 @@ def connection_instance(con: Any) -> tuple[str, int] | None:
     instance. That instance reads the file it opened for as long as it lives:
     no writer can take the file while it is open, a rebuild in this process
     (``connect_write``, a read-write ``get_connection``) evicts it first, and a
-    file renamed over the path is read only by a later instance. So what a
+    file renamed over the path is read only by a later instance. The instance
+    lives until its last cursor is gone, then closes so a writer in another
+    process (DMS ingest) can take the file; the next read opens a new one. So what a
     check finds on that instance stays true for every cursor of it. The number
     is never reused; a later instance on the same path is a different name even
     though the path, and the file's stamp, may say nothing changed.
@@ -119,9 +193,11 @@ def _evict_read_only(path: Path) -> None:
     key = str(path)
     with _RO_LOCK:
         cached = _RO_CONNECTIONS.pop(key, None)
+        if cached is not None:
+            cached.closed = True
     if cached is not None:
         try:
-            cached[0].close()
+            cached.parent.close()
         except Exception:  # noqa: BLE001
             pass
 
@@ -129,9 +205,10 @@ def _evict_read_only(path: Path) -> None:
 def close_cached_connections() -> None:
     """Release cached read-only instances (tests, and before a reload)."""
     with _RO_LOCK:
-        for parent, _number in _RO_CONNECTIONS.values():
+        for cached in _RO_CONNECTIONS.values():
+            cached.closed = True
             try:
-                parent.close()
+                cached.parent.close()
             except Exception:  # noqa: BLE001
                 pass
         _RO_CONNECTIONS.clear()
