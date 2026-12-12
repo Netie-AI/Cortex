@@ -9,13 +9,27 @@ from __future__ import annotations
 
 import itertools
 import os
+import re
 import threading
 import weakref
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DB = Path(os.environ.get("DMS_WAREHOUSE_DB") or ROOT / "data" / "dms_demo.duckdb")
+
+# Pin CURRENT_DATE / NOW() at execute time so tests do not depend on the wall
+# clock. sql_used stays the original text; only the statement DuckDB runs is
+# rewritten. None means the engine's own date.
+_AS_OF: ContextVar[date | None] = ContextVar("warehouse_as_of", default=None)
+_CLOCK_TOKEN = re.compile(
+    r"\bCURRENT_DATE\b|\bCURRENT_TIMESTAMP\b|\bNOW\s*\(\s*\)|\bTODAY\s*\(\s*\)",
+    re.IGNORECASE,
+)
 
 _RO_LOCK = threading.Lock()
 # path -> (cached read-only parent, its instance number). A number is never reused.
@@ -23,6 +37,44 @@ _RO_CONNECTIONS: dict[str, tuple[Any, int]] = {}
 _RO_NUMBERS = itertools.count(1)
 # Each cursor handed out from a cached parent -> that parent's (path, number).
 _CURSOR_INSTANCE: weakref.WeakKeyDictionary[Any, tuple[str, int]] = weakref.WeakKeyDictionary()
+
+
+@contextmanager
+def pinned_date(day: date | None) -> Iterator[None]:
+    """Pin warehouse CURRENT_DATE / NOW() to ``day``. ``None`` is the wall clock."""
+    if day is None:
+        yield
+        return
+    token = _AS_OF.set(day)
+    try:
+        yield
+    finally:
+        _AS_OF.reset(token)
+
+
+def as_of_date() -> date | None:
+    return _AS_OF.get()
+
+
+def bind_clock(sql: str) -> str:
+    """Rewrite clock calls in ``sql`` when a date is pinned. Identity otherwise."""
+    day = _AS_OF.get()
+    if day is None or not sql or _CLOCK_TOKEN.search(sql) is None:
+        return sql
+    return _rewrite_clock(sql, day)
+
+
+def _rewrite_clock(sql: str, day: date) -> str:
+    date_lit = f"DATE '{day.isoformat()}'"
+    ts_lit = f"TIMESTAMP '{day.isoformat()} 12:00:00'"
+
+    def repl(match: re.Match[str]) -> str:
+        token = re.sub(r"\s+", "", match.group(0)).upper()
+        if token in {"CURRENT_DATE", "TODAY()"}:
+            return date_lit
+        return ts_lit
+
+    return _CLOCK_TOKEN.sub(repl, sql)
 
 
 def warehouse_path(db_path: Path | str | None = None) -> Path:
@@ -149,10 +201,13 @@ def connect_write(db_path: Path | str | None = None) -> Any:
 
 __all__ = [
     "DEFAULT_DB",
+    "as_of_date",
+    "bind_clock",
     "close_cached_connections",
     "connect_write",
     "connection_instance",
     "get_connection",
+    "pinned_date",
     "read_only_queries_enabled",
     "warehouse_path",
 ]
