@@ -184,6 +184,14 @@ VIEWER_WRITES: dict[tuple[str, str], str] = {
     ("POST", "/cortex/constructor/recommend"): "local pattern catalog",
     ("POST", "/cortex/constructor/generate"): "deterministic template match, no model, no write",
     ("POST", "/a2a/messages"): "in-process delivery to canned echo and seller handlers",
+    ("POST", "/apps/{app_id}"): "reverse-proxy to a running localhost app; Cortex store is unchanged",
+    ("PUT", "/apps/{app_id}"): "reverse-proxy to a running localhost app; Cortex store is unchanged",
+    ("PATCH", "/apps/{app_id}"): "reverse-proxy to a running localhost app; Cortex store is unchanged",
+    ("DELETE", "/apps/{app_id}"): "reverse-proxy to a running localhost app; Cortex store is unchanged",
+    ("POST", "/apps/{app_id}/{path:path}"): "reverse-proxy to a running localhost app; Cortex store is unchanged",
+    ("PUT", "/apps/{app_id}/{path:path}"): "reverse-proxy to a running localhost app; Cortex store is unchanged",
+    ("PATCH", "/apps/{app_id}/{path:path}"): "reverse-proxy to a running localhost app; Cortex store is unchanged",
+    ("DELETE", "/apps/{app_id}/{path:path}"): "reverse-proxy to a running localhost app; Cortex store is unchanged",
 }
 
 # Write-method routes already on the viewer floor before #263 that spend a model

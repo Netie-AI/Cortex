@@ -200,10 +200,18 @@ def test_every_registered_app_and_connector_route_is_gated(env):
     client = env["client"]
     seen = 0
     for path, ops in client.app.openapi()["paths"].items():
-        if not (path.startswith("/api/apps") or path.startswith("/api/connectors")):
+        if not (
+            path.startswith("/api/apps")
+            or path.startswith("/api/connectors")
+            or path.startswith("/apps/")
+        ):
             continue
-        concrete = path.replace("{app_id}", "x").replace("{agent_id}", "constructor").replace(
-            "{chat_id}", "c1"
+        concrete = (
+            path.replace("{app_id}", "x")
+            .replace("{path:path}", "x")
+            .replace("{path}", "x")
+            .replace("{agent_id}", "constructor")
+            .replace("{chat_id}", "c1")
         )
         for method in sorted(m.upper() for m in ops):
             seen += 1

@@ -124,7 +124,10 @@ def _commands(stack: str, base: Path, name: str) -> tuple[dict[str, list[str]], 
         start = ["python", entry] if entry else []
         return {"build": build, "start": start}, entry
     if stack == "static":
-        return {"build": [], "start": ["python", "-m", "http.server", "{port}"]}, "index.html"
+        return {
+            "build": [],
+            "start": ["python", "-m", "http.server", "--bind", "127.0.0.1", "{port}"],
+        }, "index.html"
     return {"build": [], "start": []}, None
 
 
@@ -142,11 +145,12 @@ def generate_manifest(
     """Generative detection, deterministic output — no timestamps, no randomness."""
     base = Path(root)
     stack = detect_stack(base)
-    app_name = re.sub(r"[^a-z0-9\-]+", "-", (name or base.name).lower()).strip("-") or "app"
-    commands, entry = _commands(stack, base, app_name)
+    given = (name or "").strip()
+    slug = re.sub(r"[^a-z0-9\-]+", "-", (given or base.name).lower()).strip("-") or "app"
+    commands, entry = _commands(stack, base, slug)
     return {
         "schema": MANIFEST_SCHEMA,
-        "name": app_name,
+        "name": given or slug,
         "version": "0.1.0",
         "stack": stack,
         "entry": entry,
@@ -236,10 +240,11 @@ def ship_gate(
     root: str | Path,
     *,
     stress: Callable[[Path, dict[str, Any]], bool] | None = None,
+    name: str | None = None,
 ) -> dict[str, Any]:
     """pack → secrets scan → stress → draft|blocked. Draft still needs a human."""
     base = Path(root)
-    manifest = generate_manifest(base)
+    manifest = generate_manifest(base, name=name)
     reasons: list[str] = []
 
     if manifest["stack"] == "unknown":

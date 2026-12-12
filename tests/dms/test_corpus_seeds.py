@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import os
 import re
+from datetime import date
 from pathlib import Path
 
 import pytest
 import yaml
+
+from CortexOS.execution.warehouse import pinned_date
 
 ROOT = Path(__file__).resolve().parents[2]
 SEEDS_PATH = ROOT / "bench" / "corpus" / "seeds_v1.yaml"
@@ -67,11 +70,15 @@ def test_every_seed_has_engineer_intent():
             assert e.get("engineer_intent"), f"{cat}/{e['id']} missing engineer_intent"
 
 
+_PINNED_CLOCK = date(2026, 12, 1)
+
+
 @pytest.fixture(scope="module")
 def corpus_report():
     from bench.corpus import run_offline
 
-    return run_offline(include_expanded=False)
+    with pinned_date(_PINNED_CLOCK):
+        return run_offline(include_expanded=False)
 
 
 def test_corpus_confidently_wrong_zero(corpus_report):
@@ -228,7 +235,8 @@ def test_wrong_is_zero_across_the_whole_expansion():
     """Unverified items are still scored — a confident wrong is a defect anywhere."""
     from bench.corpus import run_offline
 
-    report = run_offline(include_expanded=True)
+    with pinned_date(_PINNED_CLOCK):
+        report = run_offline(include_expanded=True)
     assert report["corpus"]["expanded_totals"]["wrong"] == 0
     assert report["corpus"]["claim_totals"]["wrong"] == 0
 
