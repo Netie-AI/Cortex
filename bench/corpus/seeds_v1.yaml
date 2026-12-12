@@ -74,7 +74,7 @@ categories:
       question: "Which items are expired?"
       persona: warehouse_clerk
       engineer_intent: "listing expired SKUs — NULL expiry excluded"
-      match: listing_total
+      match: resultset
       canonical_sql: >
         SELECT sku FROM inventory
         WHERE expiry_date IS NOT NULL AND CAST(expiry_date AS DATE) < CURRENT_DATE

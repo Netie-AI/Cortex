@@ -13,10 +13,10 @@ The name given at import is stored and shown on the app list (no longer the
 generated `app-xxxxxxxx` folder id). Tests:
 `tests/dms/test_app_proxy.py`.
 
-CI unblock on the same branch: `expired_items` / `ns_expired_list` gold is
-`listing_total`. CURRENT_DATE listings now exceed the 1000-row cap; the
-engine already discloses `total_count`, so the gate checks that instead of
-the truncated SKU set.
+Accuracy and corpus tests pin warehouse CURRENT_DATE to 2026-12-01 so
+`expired_items` stays under the 1000-row gate (971 SKUs). Scoring stays
+resultset. A disclosed 1000-of-1019 page is a cutoff and is scored wrong.
+The complete-listing seam is PR #563.
 
 ## INSIGHTS-NO-SELECT-01 -- 2026-12-02 (dms#647 AI-FLOOR-01)
 
