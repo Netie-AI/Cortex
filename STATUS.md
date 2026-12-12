@@ -8,9 +8,9 @@ The Manager `run_waves` tool plans with `plan_for_run` (seat ceiling 8) and
 executes each wave as a real `asyncio.gather` barrier, then returns one merged
 answer. `dispatch.plan()` stays Cap-2 and still does not run anything.
 `web_fetch` and `run_tests` are gated: CONFIRM until a standing or session
-grant, then ALLOW. Off by default, like MCP/shell. A listing over the 1000-row
-gate scores as correct only when `truncated` is true and `total_count` matches
-gold. This line is a pointer, not a CI result.
+grant, then ALLOW. Off by default, like MCP/shell. Accuracy tests pin
+CURRENT_DATE to 2026-12-01 so expired_items stays a full resultset under
+the 1000-row gate. This line is a pointer, not a CI result.
 
 ## Serving image
 

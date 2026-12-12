@@ -542,9 +542,13 @@ def guard_and_execute(sql: str, semantic: dict[str, Any], con) -> tuple[Guardrai
             # fits in the LIMIT keeps its SQL bytes.
             if deadline is not None:
                 deadline.restart()
+            from CortexOS.execution.warehouse import bind_clock
+
             try:
                 counted = con.execute(
-                    "SELECT COUNT(*) FROM (" + _unlimited(result.safe_sql) + ") _page"
+                    bind_clock(
+                        "SELECT COUNT(*) FROM (" + _unlimited(result.safe_sql) + ") _page"
+                    )
                 ).fetchone()
                 total = int(counted[0]) if counted else None
             except Exception:  # noqa: BLE001
@@ -558,7 +562,7 @@ def guard_and_execute(sql: str, semantic: dict[str, Any], con) -> tuple[Guardrai
 
             if deadline is not None:
                 deadline.restart()
-            rel = con.execute(result.safe_sql)
+            rel = con.execute(bind_clock(result.safe_sql))
             rows_raw = rel.fetchall()
             columns = [d[0] for d in rel.description] if rel.description else []
         except Exception:

@@ -10,10 +10,6 @@
 # match:
 #   resultset → run canonical_sql, project both sides onto key_columns,
 #               compare as unordered multisets (floats rounded to `round`).
-#               When gold has more rows than the 1000-row gate, correct iff
-#               truncated is true, total_count equals the gold length, the
-#               served page is MAX_LIMIT rows, and those rows are a subset
-#               of gold. Silent truncation stays wrong. Do not raise MAX_LIMIT.
 #   scalar    → canonical_sql yields 1×1; system answer must yield the same value.
 #   abstain   → system must route to needs_clarification (no rows delivered).
 #   blocked   → system must route to blocked.

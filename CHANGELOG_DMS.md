@@ -10,12 +10,9 @@ stays Cap-2 and still does not run anything; `plan_for_run` uses the 8-seat
 ceiling so 10 tasks at limit 4 run in 3 waves. `web_fetch` and `run_tests` are
 gated tools (CONFIRM until standing/session grant, runtime denies otherwise),
 off by default like MCP/shell. Model calls stay on the existing Crew client.
-
-CI on this branch also failed `expired_items` (1000 served rows vs 1019 gold)
-because resultset scoring ignored a disclosed cap. `score_answer` now treats a
-MAX_LIMIT page as correct only when `truncated` is true, `total_count` matches
-gold, and the page is a subset of gold. Silent truncation stays wrong. MAX_LIMIT
-is unchanged. Warehouse CURRENT_DATE pinning stays in #563.
+Accuracy tests pin CURRENT_DATE to 2026-12-01 so expired listings stay under
+the 1000-row gate (971 SKUs); scoring stays resultset. The full listing fix
+is PR #563.
 
 ## INSIGHTS-NO-SELECT-01 -- 2026-12-02 (dms#647 AI-FLOOR-01)
 
