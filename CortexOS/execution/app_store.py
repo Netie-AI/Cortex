@@ -88,6 +88,19 @@ def init() -> None:
         _ensure_runtime_columns(conn)
 
 
+def public_app_path(record: dict[str, Any]) -> str:
+    """Where a caller opens this app: ``/apps/{id}/``, or the builtin launch path."""
+    manifest = record.get("manifest") or {}
+    if isinstance(manifest, str):
+        try:
+            manifest = json.loads(manifest)
+        except Exception:
+            manifest = {}
+    if (manifest or {}).get("builtin"):
+        return str((manifest or {}).get("launch_path") or "/cortex/constructor/")
+    return f"/apps/{record['id']}/"
+
+
 def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
     out = dict(row)
     for field in _JSON_FIELDS:
@@ -95,6 +108,7 @@ def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
             out[field] = json.loads(out.get(field) or "null") or ([] if field != "manifest" else {})
         except Exception:
             out[field] = [] if field != "manifest" else {}
+    out["url"] = public_app_path(out)
     return out
 
 
@@ -191,9 +205,10 @@ def import_zip_bytes(data: bytes, *, name: str | None = None) -> dict[str, Any]:
         return {"ok": False, "error": f"invalid_zip:{exc}"}
     zip_path.unlink(missing_ok=True)
 
-    report = app_package.ship_gate(incoming)
+    report = app_package.ship_gate(incoming, name=name)
     manifest = report["manifest"]
     now = time.time()
+    stored_name = (name or "").strip() or str(manifest.get("name") or app_id)
     with _lock, _conn() as conn:
         conn.execute(
             """
@@ -204,7 +219,7 @@ def import_zip_bytes(data: bytes, *, name: str | None = None) -> dict[str, Any]:
             """,
             (
                 app_id,
-                name or manifest["name"],
+                stored_name,
                 manifest["stack"],
                 report["status"],
                 str(incoming),
@@ -351,7 +366,7 @@ def rescan(app_id: str) -> dict[str, Any]:
     if record["status"] not in (STATUS_DRAFT, STATUS_BLOCKED):
         return {"ok": False, "error": f"not_rescannable:{record['status']}"}
 
-    report = app_package.ship_gate(Path(record["dir"]))
+    report = app_package.ship_gate(Path(record["dir"]), name=record.get("name"))
     with _lock, _conn() as conn:
         conn.execute(
             """
@@ -435,7 +450,8 @@ def start_app(app_id: str) -> dict[str, Any]:
             """,
             (int(result["pid"]), now, now, app_id),
         )
-    return {"ok": True, "app": get_app(app_id)}
+    record = get_app(app_id)
+    return {"ok": True, "url": public_app_path(record or {"id": app_id}), "app": record}
 
 
 def stop_app(app_id: str) -> dict[str, Any]:

@@ -10,10 +10,11 @@ import base64
 import binascii
 from typing import Any
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from starlette.responses import Response
 
-from CortexOS.execution import app_package, app_store, humanize
+from CortexOS.execution import app_package, app_proxy, app_store, humanize
 from CortexOS.security.auth_port import require_role
 
 
@@ -161,3 +162,34 @@ def register_app_routes(app: Any) -> None:
         app_store.init()
         _found(app_store.get_app(app_id))
         return {"ok": app_store.delete_app(app_id)}
+
+    # Reverse proxy: HTTP at /apps/{id}/ (auth via the engine authorizer).
+    # Websockets are intercepted by AppProxyWebSocketMiddleware so the route
+    # table walker does not see a WS entry.
+    _PROXY_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
+
+    async def proxy_app_root(app_id: str, request: Request) -> Response:
+        app_store.init()
+        return await app_proxy.proxy_http(request, app_id, "")
+
+    async def proxy_app_path(app_id: str, request: Request, path: str) -> Response:
+        app_store.init()
+        return await app_proxy.proxy_http(request, app_id, path)
+
+    app.add_api_route(
+        "/apps/{app_id}",
+        proxy_app_root,
+        methods=_PROXY_METHODS,
+        dependencies=_VIEWER,
+        name="proxy_app_root",
+        include_in_schema=False,
+    )
+    app.add_api_route(
+        "/apps/{app_id}/{path:path}",
+        proxy_app_path,
+        methods=_PROXY_METHODS,
+        dependencies=_VIEWER,
+        name="proxy_app_path",
+        include_in_schema=False,
+    )
+    app.add_middleware(app_proxy.AppProxyWebSocketMiddleware)

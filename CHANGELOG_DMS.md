@@ -2,6 +2,17 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## APP-PROXY-01 -- 2026-12-12
+
+Running apps are reachable at `/apps/{id}/` through a Cortex reverse proxy
+(HTTP plus websockets, path prefix stripped). The existing API-key authorizer
+gates every call (200 with a valid key, 401 without). Upstream is always
+`127.0.0.1` on the assigned 88xx port; API keys are stripped before the app
+sees the request. Static `http.server` is started with `--bind 127.0.0.1`.
+The name given at import is stored and shown on the app list (no longer the
+generated `app-xxxxxxxx` folder id). Tests:
+`tests/dms/test_app_proxy.py`.
+
 ## INSIGHTS-NO-SELECT-01 -- 2026-12-02 (dms#647 AI-FLOOR-01)
 
 Bug: in the DMS armed run on cortexgrade (dms e0d9df22, cloud hops), hr08 and

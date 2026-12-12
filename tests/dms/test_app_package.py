@@ -49,6 +49,13 @@ def test_detect_stacks(tmp_path):
     assert ap.detect_stack(empty) == "unknown"
 
 
+def test_manifest_keeps_the_given_name(tmp_path):
+    root = _python_app(tmp_path)
+    manifest = ap.generate_manifest(root, name="Hello World")
+    assert manifest["name"] == "Hello World"
+    assert manifest["commands"]["start"] == ["python", "main.py"]
+
+
 def test_manifest_is_deterministic_and_pinned(tmp_path):
     root = _python_app(tmp_path)
 

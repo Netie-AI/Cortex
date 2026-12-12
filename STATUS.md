@@ -10,6 +10,12 @@ HEALTHCHECK is `GET /health`. This line is a pointer, not a CI result.
 Rules and merge flow: `AGENTS.md`. Live list: `TASK.md`. AI-first law: `CLAUDE.md` section 9.
 This file records pointers. It does not certify a gate.
 
+## App proxy
+
+A running approved app is opened at `/apps/{id}/` (HTTP and websockets) through
+the engine API-key authorizer. Upstream is `127.0.0.1` in the 88xx range. The
+import name is the list name. This line is a pointer, not a CI result.
+
 ## Agent registry
 
 `CREW_AGENT_REGISTRY` is off unless the value is the digit `1`. On, Crew serves

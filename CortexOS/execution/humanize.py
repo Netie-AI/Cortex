@@ -194,6 +194,16 @@ _MESSAGES: dict[str, tuple[str, str, str]] = {
         "It may have been deleted.",
         "Refresh the page.",
     ),
+    "app_not_running": (
+        "This app isn't running",
+        "The app exists but is not started, so there is nothing to open at this address yet.",
+        "Start the app, then open this address again.",
+    ),
+    "app_unreachable": (
+        "The app didn't answer",
+        "It is marked as running but nothing on its local port responded.",
+        "Stop it and start it again.",
+    ),
     "not_approved": (
         "This app needs approving first",
         "Apps only run after you've looked at them and approved them.",
