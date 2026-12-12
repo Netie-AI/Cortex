@@ -2,6 +2,15 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## CREW-RUN-WAVES -- 2026-12-12
+
+Crew Manager now executes planned waves (`CortexOS/crew/harness.py`): a
+concurrency cap, a real per-wave barrier, one merged answer. `dispatch.plan()`
+stays Cap-2 and still does not run anything; `plan_for_run` uses the 8-seat
+ceiling so 10 tasks at limit 4 run in 3 waves. `web_fetch` and `run_tests` are
+gated tools (CONFIRM until standing/session grant, runtime denies otherwise),
+off by default like MCP/shell. Model calls stay on the existing Crew client.
+
 ## INSIGHTS-NO-SELECT-01 -- 2026-12-02 (dms#647 AI-FLOOR-01)
 
 Bug: in the DMS armed run on cortexgrade (dms e0d9df22, cloud hops), hr08 and

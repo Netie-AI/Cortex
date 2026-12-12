@@ -23,7 +23,10 @@ for a wider wave, by ``max_parallel`` or by ``max_in_flight``, is refused with
 the value and the ceiling named. It is never clamped down silently, because a
 caller that asked for 8 and quietly got 2 would plan its own work around 8.
 
-Not wired: nothing in ``server.py`` or the run path imports this module yet.
+Execution lives in ``harness.py``. ``plan_for_run`` is still a plan: it uses
+the teammate seat ceiling (``MAX_RUN_IN_FLIGHT``, 8) so a Manager can run a
+fan-out that Cap-2 would refuse to preview. This module still has no spawn,
+no scheduler, and no clock.
 """
 
 from __future__ import annotations
@@ -39,6 +42,11 @@ MAX_IN_FLIGHT = 2
 
 #: Default width when the caller names none: the ceiling itself.
 DEFAULT_MAX_PARALLEL = MAX_IN_FLIGHT
+
+#: Seat ceiling for an executed fan-out. Matches ``CrewSettings.max_agents_per_space``.
+#: ``plan()`` stays Cap-2; ``plan_for_run()`` uses this so a run of 10 at limit 4
+#: can exist without silently rewriting the preview cap.
+MAX_RUN_IN_FLIGHT = 8
 
 _WHITE, _GREY, _BLACK = 0, 1, 2
 
@@ -201,17 +209,31 @@ def parse_items(raw: Sequence[Any]) -> tuple[WorkItem, ...]:
     return tuple(items)
 
 
+def plan_for_run(
+    items: Sequence[WorkItem],
+    *,
+    max_parallel: int,
+) -> DispatchPlan:
+    """Plan waves for execution, up to ``MAX_RUN_IN_FLIGHT``.
+
+    Still a plan: nothing is spawned. Cap-2 continues to bind :func:`plan`.
+    """
+    return plan(items, max_parallel=max_parallel, ceiling=MAX_RUN_IN_FLIGHT)
+
+
 def plan(
     items: Sequence[WorkItem],
     *,
     max_parallel: int | None = None,
     max_in_flight: int | None = None,
+    ceiling: int | None = None,
 ) -> DispatchPlan:
     """Rank ``items`` into waves no wider than ``max_parallel``.
 
     ``max_in_flight`` is the PRD-002 name for the same width and may be passed
     instead. Passing both with different values is refused rather than one
-    silently winning. Either above ``MAX_IN_FLIGHT`` is refused.
+    silently winning. Either above ``MAX_IN_FLIGHT`` is refused unless
+    ``ceiling`` names a higher bound (execution via :func:`plan_for_run`).
 
     Ranking inside one wave is deterministic and has no clock in it: an item
     that unblocks more downstream work is seated first (the critical path is
@@ -222,7 +244,7 @@ def plan(
     Raises DispatchRefused - with the cycle path, or with the unknown id and
     the item that named it - rather than returning a partial plan.
     """
-    max_parallel = _width(max_parallel, max_in_flight)
+    max_parallel = _width(max_parallel, max_in_flight, ceiling=ceiling)
 
     order = _validate(items)
     deps = {item.id: item.depends_on for item in items}
@@ -298,8 +320,16 @@ def plan(
     return built
 
 
-def _width(max_parallel: int | None, max_in_flight: int | None) -> int:
-    """Resolve the requested wave width, refusing anything outside 1..MAX_IN_FLIGHT."""
+def _width(
+    max_parallel: int | None,
+    max_in_flight: int | None,
+    *,
+    ceiling: int | None = None,
+) -> int:
+    """Resolve the requested wave width, refusing anything outside 1..ceiling."""
+    cap = MAX_IN_FLIGHT if ceiling is None else ceiling
+    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
+        raise DispatchRefused(f"internal: bad execution ceiling {cap!r}")
     if (
         max_parallel is not None
         and max_in_flight is not None
@@ -318,10 +348,15 @@ def _width(max_parallel: int | None, max_in_flight: int | None) -> int:
         )
     if requested < 1:
         raise DispatchRefused(f"concurrency cap must be at least 1, got {requested}")
-    if requested > MAX_IN_FLIGHT:
+    if requested > cap:
+        if cap == MAX_IN_FLIGHT:
+            raise DispatchRefused(
+                f"requested wave width {requested} is over the Cap-2 ceiling of"
+                f" {MAX_IN_FLIGHT} (PRD-002 s4); refused, not clamped"
+            )
         raise DispatchRefused(
-            f"requested wave width {requested} is over the Cap-2 ceiling of"
-            f" {MAX_IN_FLIGHT} (PRD-002 s4); refused, not clamped"
+            f"requested wave width {requested} is over the run ceiling of {cap};"
+            " refused, not clamped"
         )
     return requested
 

@@ -1,6 +1,15 @@
 # STATUS.md
 
-**Last updated:** 2026-12-02 | **Main:** `716dbb0` (pointer, not a CI result)
+**Last updated:** 2026-12-12 | **Main:** `c37fef87` (pointer, not a CI result)
+
+## Crew run-waves
+
+The Manager `run_waves` tool plans with `plan_for_run` (seat ceiling 8) and
+executes each wave as a real `asyncio.gather` barrier, then returns one merged
+answer. `dispatch.plan()` stays Cap-2 and still does not run anything.
+`web_fetch` and `run_tests` are gated: CONFIRM until a standing or session
+grant, then ALLOW. Off by default, like MCP/shell. This line is a pointer, not
+a CI result.
 
 ## Serving image
 
