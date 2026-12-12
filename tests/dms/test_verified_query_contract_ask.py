@@ -1177,7 +1177,7 @@ def test_must_fail_copy_with_a_new_row_cap_for_another_question_never_served(
     query = _confirm("alpha", HIGHEST_Q, HIGHEST_SQL)
     body = _ask(ask_http, "alpha", LOWEST_10_Q)
     _assert_echo_abstain(body, query.id, COPY_REASON)
-    assert "500" not in body["answer"]
+    assert "500" not in body["answer"].replace(query.id, "")
 
 
 @pytest.mark.parametrize("rewrite", sorted(WINDOW_REWRITES))
@@ -1198,7 +1198,7 @@ def test_must_fail_equivalent_copy_with_a_new_row_window_never_served(
     query = _confirm("alpha", HIGHEST_Q, HIGHEST_SQL)
     body = _ask(ask_http, "alpha", asked)
     _assert_echo_abstain(body, query.id, ROWS_REASON)
-    assert "500" not in body["answer"]
+    assert "500" not in body["answer"].replace(query.id, "")
 
 
 def test_must_fail_added_order_with_a_new_row_cap_never_served(
@@ -1250,7 +1250,7 @@ def test_must_fail_copy_cut_below_the_top_level_never_served(
     query = _confirm("alpha", HIGHEST_Q, HIGHEST_SQL)
     body = _ask(ask_http, "alpha", asked)
     _assert_echo_abstain(body, query.id, ROWS_REASON)
-    assert "500" not in body["answer"]
+    assert "500" not in body["answer"].replace(query.id, "")
     assert "Found" not in body["answer"]
 
 
@@ -1301,7 +1301,7 @@ def test_new_sql_cut_below_the_top_level_is_served(
     for row in body["rows"][:5]:
         assert f"sku={row['sku']}, quantity_kg={row['quantity_kg']}" in body["answer"]
     assert "and 5 more rows" in body["answer"]
-    assert "500" not in body["answer"]
+    assert "500" not in body["answer"].replace(query.id, "")
     assert body["verified_query_ids"] == [query.id]
 
 
