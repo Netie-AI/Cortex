@@ -1,6 +1,9 @@
 # STATUS.md
 
-**Last updated:** 2026-12-02 | **Main:** `716dbb0` (pointer, not a CI result)
+**Last updated:** 2026-12-12 | **Main:** pointer, not a CI result
+
+`expired_items` listings past the 1000-row gate score on `total_count` plus
+`truncated=true`. Warehouse tests can pin CURRENT_DATE. MAX_LIMIT is unchanged.
 
 ## Serving image
 

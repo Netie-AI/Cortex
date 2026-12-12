@@ -1310,7 +1310,10 @@ def _true_count(
         tree.set("limit", None)
         tree.set("order", None)
         inner = tree.sql(dialect="duckdb")
-        return int(con.execute(f"SELECT COUNT(*) AS n FROM ({inner}) _t").fetchone()[0])
+        from CortexOS.execution.warehouse import bind_clock
+
+        count_sql = bind_clock(f"SELECT COUNT(*) AS n FROM ({inner}) _t")
+        return int(con.execute(count_sql).fetchone()[0])
     except Exception:  # noqa: BLE001
         return None
 

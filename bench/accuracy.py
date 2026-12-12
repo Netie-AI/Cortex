@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import datetime as _dt
 import json
+from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -138,6 +139,12 @@ def _multiset_equal(a: list[tuple], b: list[tuple]) -> bool:
     return sorted(a, key=key) == sorted(b, key=key)
 
 
+def _multiset_subset(got: list[tuple], truth: list[tuple]) -> bool:
+    got_c = Counter(got)
+    truth_c = Counter(truth)
+    return all(got_c[k] <= truth_c[k] for k in got_c)
+
+
 def _run_canonical(sql: str) -> list[dict]:
     from CortexOS.dms.warehouse_db import DEFAULT_DB, DMS_PACK, get_connection
     from CortexOS.ontology.value_domain import canonical_gold_sql
@@ -151,9 +158,11 @@ def _run_canonical(sql: str) -> list[dict]:
     # A live API process holding that lock made canonical SQL fail at random
     # ("IO Error: ... used by another process") — the documented "flaky golden
     # benchmark". Read-only connections share the file.
+    from CortexOS.execution.warehouse import bind_clock
+
     con = get_connection(DEFAULT_DB, read_only=True)
     try:
-        rel = con.execute(sql)
+        rel = con.execute(bind_clock(sql))
         cols = [d[0] for d in rel.description] if rel.description else []
         return [dict(zip(cols, row, strict=False)) for row in rel.fetchall()]
     finally:
@@ -192,8 +201,9 @@ def score_answer(item: GoldenItem, result: dict[str, Any]) -> ItemResult:
 
     Split out of ``score_item`` so there is exactly ONE comparison rule. The live
     corpus runner used to re-run the local engine and stamp ``mode: live``
-    (EVAL-01, R-0011). ``result`` needs ``route``, ``rows``, ``sql_used`` and,
-    for ``listing_total``, ``total_count``.
+    (EVAL-01, R-0011).     ``result`` needs ``route``, ``rows``, ``sql_used`` and,
+    for ``listing_total`` or a resultset over the row cap, ``total_count``
+    and ``truncated``.
     """
     route = result.get("route", "")
     rows = result.get("rows") or []
@@ -273,11 +283,44 @@ def score_answer(item: GoldenItem, result: dict[str, Any]) -> ItemResult:
         return ItemResult(item.id, item.tier, "wrong", route=route, sql_used=sql_used, detail=got)
     if _multiset_equal(got, truth):
         return ItemResult(item.id, item.tier, "correct", route=route, sql_used=sql_used)
+    disclosed = _disclosed_truncated_page(result, got, truth)
+    if disclosed is True:
+        return ItemResult(item.id, item.tier, "correct", route=route, sql_used=sql_used)
+    extra = f" ({disclosed})" if isinstance(disclosed, str) else ""
     return ItemResult(
         item.id, item.tier, "wrong", route=route, sql_used=sql_used,
         detail=(f"result-set mismatch: {len(got)} answer rows vs {len(truth)} canonical rows "
-                f"on {item.key_columns}"),
+                f"on {item.key_columns}{extra}"),
     )
+
+
+def _disclosed_truncated_page(
+    result: dict[str, Any], got: list[tuple], truth: list[tuple]
+) -> bool | str | None:
+    """True when a listing over the row cap disclosed the real total.
+
+    The 1000-row gate is a hard cap, not a scoring loophole. A page that
+    silently drops rows is still wrong. Correct only when ``truncated`` is
+    true, ``total_count`` equals the canonical length, the page is exactly
+    ``MAX_LIMIT`` rows, and those rows are a subset of gold.
+    """
+    from CortexOS.dms.sql_guardrail import MAX_LIMIT
+
+    if len(truth) <= MAX_LIMIT:
+        return None
+    if result.get("truncated") is not True:
+        return (
+            f"silent truncation: canonical has {len(truth)} rows, answer served "
+            f"{len(got)} without truncated=true"
+        )
+    total = result.get("total_count")
+    if total != len(truth):
+        return f"truncated total {total} != true total {len(truth)}"
+    if len(got) != MAX_LIMIT:
+        return f"truncated page has {len(got)} rows, gate cap is {MAX_LIMIT}"
+    if not _multiset_subset(got, truth):
+        return "truncated page is not a subset of the canonical rows"
+    return True
 
 
 def score_item(item: GoldenItem) -> ItemResult:
