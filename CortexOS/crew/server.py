@@ -208,6 +208,9 @@ class CrewApp:
         self._fetch_warm = asyncio.create_task(
             asyncio.to_thread(github_mod.warm_fetched, self.settings.data_dir)
         )
+        # Last, once tools and MCP are up: a run a kill left in 'running'
+        # continues from its last finished tool step (HARNESS-02).
+        self.runtime.resume_interrupted()
 
     async def shutdown(self) -> None:
         if self._fetch_warm is not None:
