@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import pytest
 
-from bench.accuracy import load_golden, run_benchmark
+from bench.accuracy import GoldenItem, load_golden, run_benchmark, score_answer
+from CortexOS.dms.sql_guardrail import MAX_LIMIT
 
 
 @pytest.fixture(scope="module")
@@ -83,3 +84,60 @@ def test_target_tier_runs_and_reports(full_report):
         if r["tier"] == "target" and r["outcome"] == "error"
     ]
     assert target["total"] >= 5
+
+
+def _listing_item() -> GoldenItem:
+    return GoldenItem(
+        id="expired_items",
+        tier="core",
+        question="Which items are expired?",
+        match="resultset",
+        canonical_sql="SELECT sku FROM inventory WHERE 1=0",
+        key_columns=["sku"],
+    )
+
+
+def test_truncated_listing_with_count_and_flag_is_correct(monkeypatch):
+    """A page at MAX_LIMIT that discloses the true total is a correct listing."""
+    truth = [{"sku": f"SKU-{i:04d}"} for i in range(MAX_LIMIT + 19)]
+    monkeypatch.setattr("bench.accuracy._run_canonical", lambda _sql: truth)
+    result = {
+        "route": "sql",
+        "rows": truth[:MAX_LIMIT],
+        "truncated": True,
+        "total_count": len(truth),
+        "sql_used": "SELECT sku FROM inventory LIMIT 1000",
+    }
+    scored = score_answer(_listing_item(), result)
+    assert scored.outcome == "correct", scored.detail
+
+
+def test_silent_truncation_of_a_listing_is_wrong(monkeypatch):
+    """The 1000-row gate must not score a dropped tail as a matching resultset."""
+    truth = [{"sku": f"SKU-{i:04d}"} for i in range(MAX_LIMIT + 19)]
+    monkeypatch.setattr("bench.accuracy._run_canonical", lambda _sql: truth)
+    result = {
+        "route": "sql",
+        "rows": truth[:MAX_LIMIT],
+        "truncated": False,
+        "total_count": MAX_LIMIT,
+        "sql_used": "SELECT sku FROM inventory LIMIT 1000",
+    }
+    scored = score_answer(_listing_item(), result)
+    assert scored.outcome == "wrong"
+    assert "silent truncation" in scored.detail
+
+
+def test_truncated_listing_with_wrong_total_is_wrong(monkeypatch):
+    truth = [{"sku": f"SKU-{i:04d}"} for i in range(MAX_LIMIT + 19)]
+    monkeypatch.setattr("bench.accuracy._run_canonical", lambda _sql: truth)
+    result = {
+        "route": "sql",
+        "rows": truth[:MAX_LIMIT],
+        "truncated": True,
+        "total_count": MAX_LIMIT,
+        "sql_used": "SELECT sku FROM inventory LIMIT 1000",
+    }
+    scored = score_answer(_listing_item(), result)
+    assert scored.outcome == "wrong"
+    assert "truncated total" in scored.detail

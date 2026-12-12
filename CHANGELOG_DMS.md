@@ -11,6 +11,12 @@ ceiling so 10 tasks at limit 4 run in 3 waves. `web_fetch` and `run_tests` are
 gated tools (CONFIRM until standing/session grant, runtime denies otherwise),
 off by default like MCP/shell. Model calls stay on the existing Crew client.
 
+CI on this branch also failed `expired_items` (1000 served rows vs 1019 gold)
+because resultset scoring ignored a disclosed cap. `score_answer` now treats a
+MAX_LIMIT page as correct only when `truncated` is true, `total_count` matches
+gold, and the page is a subset of gold. Silent truncation stays wrong. MAX_LIMIT
+is unchanged. Warehouse CURRENT_DATE pinning stays in #563.
+
 ## INSIGHTS-NO-SELECT-01 -- 2026-12-02 (dms#647 AI-FLOOR-01)
 
 Bug: in the DMS armed run on cortexgrade (dms e0d9df22, cloud hops), hr08 and
