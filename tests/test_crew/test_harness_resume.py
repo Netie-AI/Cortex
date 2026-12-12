@@ -296,6 +296,22 @@ async def test_resume_can_be_switched_off(rig, monkeypatch: pytest.MonkeyPatch) 
     assert rig.llm.calls == []
 
 
+async def test_a_stale_run_is_not_revived(rig) -> None:
+    space = rig.store.create_space("Old")
+    run = rig.store.create_run(space["id"])
+    with rig.store._lock:
+        rig.store._db.execute(
+            "UPDATE runs SET started_at = ? WHERE id = ?",
+            ("2026-01-01T00:00:00+00:00", run["id"]),
+        )
+        rig.store._db.commit()
+    out = rig.runtime.resume_interrupted()
+    assert out[0]["resumed"] is False
+    assert rig.store.get_run(run["id"])["status"] == "failed"
+    assert "started more than 24 h ago" in _painted(rig.store, space["id"])
+    assert rig.llm.calls == []
+
+
 async def test_finished_runs_are_left_alone(rig) -> None:
     space = rig.store.create_space("Done")
     rig.llm.manager.append(LLMResult(text="hi"))

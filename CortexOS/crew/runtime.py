@@ -155,6 +155,22 @@ class RunContext:
 #: A run that keeps dying on restart is failed after this many resumes, so a
 #: tool that crashes the process cannot turn a restart policy into a loop.
 MAX_RUN_RESUMES = 2
+#: Runs older than this are not resumed. Stops a first start on this code from
+#: reviving every run an earlier crash ever left in 'running'.
+MAX_RESUME_AGE_S = 24 * 3600
+
+
+def _age_s(started_at: object) -> float:
+    """Seconds since an ISO timestamp; unparseable counts as infinitely old."""
+    from datetime import datetime, timezone
+
+    try:
+        when = datetime.fromisoformat(str(started_at))
+    except (TypeError, ValueError):
+        return float("inf")
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - when).total_seconds()
 
 
 def _resume_enabled() -> bool:
@@ -1681,6 +1697,11 @@ class CrewRuntime:
                 reason = "resume is off (CREW_RESUME_RUNS=0)"
             elif resumes >= MAX_RUN_RESUMES:
                 reason = f"it was already resumed {resumes} time(s) and died again"
+            elif _age_s(run.get("started_at")) > MAX_RESUME_AGE_S:
+                reason = (
+                    f"it started more than {MAX_RESUME_AGE_S // 3600} h ago; the operator"
+                    " should re-ask rather than have stale work restart on its own"
+                )
             elif self._space_run.get(space_id):
                 reason = "a newer run in this space was resumed instead"
             if reason:
