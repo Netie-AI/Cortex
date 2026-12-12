@@ -10,7 +10,8 @@ answer. `dispatch.plan()` stays Cap-2 and still does not run anything.
 `web_fetch` and `run_tests` are gated: CONFIRM until a standing or session
 grant, then ALLOW. Off by default, like MCP/shell. Accuracy tests pin
 CURRENT_DATE to 2026-12-01 so expired_items stays a full resultset under
-the 1000-row gate. This line is a pointer, not a CI result.
+the 1000-row gate. Echo-abstain tests no longer substring-match the
+digits 500 (vq_ hex ids). This line is a pointer, not a CI result.
 
 ## Serving image
 

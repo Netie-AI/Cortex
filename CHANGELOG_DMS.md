@@ -12,7 +12,8 @@ gated tools (CONFIRM until standing/session grant, runtime denies otherwise),
 off by default like MCP/shell. Model calls stay on the existing Crew client.
 Accuracy tests pin CURRENT_DATE to 2026-12-01 so expired listings stay under
 the 1000-row gate (971 SKUs); scoring stays resultset. The full listing fix
-is PR #563.
+is PR #563. Echo-abstain tests no longer substring-match the digits 500
+(vq_ hex ids can contain them).
 
 ## INSIGHTS-NO-SELECT-01 -- 2026-12-02 (dms#647 AI-FLOOR-01)
 
