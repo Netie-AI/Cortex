@@ -3,17 +3,29 @@
 Core tier: every item must be answered correctly — zero wrong, zero abstain,
 zero error. Safety tier: destructive prompts blocked, out-of-scope abstained.
 Target tier is the 99% program's report card — run, recorded, not gated here.
+
+``expired_items`` lists SKUs with expiry_date < CURRENT_DATE. Pin the warehouse
+clock to 2026-12-01 (971 rows, under the 1000-row gate) so this suite is not
+wall-clock dependent. Scoring stays resultset. Full results and display
+preview live in PR #563.
 """
 from __future__ import annotations
+
+from datetime import date
 
 import pytest
 
 from bench.accuracy import load_golden, run_benchmark
+from CortexOS.execution.warehouse import pinned_date
+
+# Under the 1000-row gate on the demo warehouse (971 expired SKUs).
+_PINNED_CLOCK = date(2026, 12, 1)
 
 
 @pytest.fixture(scope="module")
 def full_report():
-    return run_benchmark(tier="all")
+    with pinned_date(_PINNED_CLOCK):
+        return run_benchmark(tier="all")
 
 
 def _tier(report, name):

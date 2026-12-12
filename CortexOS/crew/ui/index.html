@@ -7,12 +7,18 @@
   <meta name="theme-color" content="#16181e" />
   <meta name="mobile-web-app-capable" content="yes" />
   <link rel="manifest" href="/appshell.webmanifest" />
+  <link rel="stylesheet" href="/tokens.css" />
   <link rel="stylesheet" href="/crew.css" />
 </head>
 <body>
   <div class="appshell" id="appshell">
+    <div class="phone-bar" id="phoneBar">
+      <button class="phone-bar__btn" id="shellMenu" type="button" title="Open menu">Menu</button>
+      <button class="phone-bar__btn" id="openSpacesDrawer" type="button">Spaces</button>
+      <button class="phone-bar__btn" id="openWorkDrawer" type="button">Work</button>
+    </div>
+    <div class="drawer-mask" id="drawerMask" hidden></div>
     <nav class="appshell__nav" id="shellNav" aria-label="AppShell">
-      <button class="appshell__menu" id="shellMenu" type="button" title="Open AppShell nav">Menu</button>
       <button class="appshell__brand" type="button" data-nav="home">Cortex</button>
       <button class="appshell__link" type="button" data-nav="home">Home</button>
       <button class="appshell__link on" type="button" data-nav="crew">Crew</button>
@@ -22,7 +28,7 @@
       <button class="appshell__link" type="button" data-nav="audit">Audit</button>
       <button class="appshell__link" type="button" data-nav="assign">Assign</button>
       <button class="appshell__link" type="button" data-nav="insights">Insights</button>
-      <button class="appshell__link" type="button" data-nav="liberty">Liberty</button>
+      <button class="appshell__link" type="button" data-nav="liberty">Goals</button>
       <button class="appshell__link" type="button" data-nav="memory">Memory</button>
       <button class="appshell__link" type="button" data-nav="settings">Settings</button>
     </nav>
@@ -34,7 +40,7 @@
       </section>
       <section class="shell-plane" id="plane-apps">
         <h1>Apps</h1>
-        <p class="hint">Tiles open via deep-link, iframe, or panel. Control is display only F-0030. Not Crew spawn.</p>
+        <p class="hint">Open an app here, or open it in a new tab. Control is display only. Not Crew spawn.</p>
         <div class="app-tiles" id="appTiles"></div>
         <iframe class="shell-frame" id="appFrame" hidden title="App panel" sandbox="allow-scripts allow-same-origin"></iframe>
       </section>
@@ -77,8 +83,8 @@
         <div id="insightsEnvelope" class="empty">no ask yet</div>
       </section>
       <section class="shell-plane" id="plane-liberty">
-        <h1>Liberty seek</h1>
-        <p class="hint">G2.1 governed proactive seek. Crew starts seek or predict-goal. Control GET-displays. Propose-only. Fail-closed. Candidates collapse with G1 collapse_score (proxy JEPA, not a trained world model). Predict-goal is plan language + proxy V(s,a,g), not a trained forecast. CoT climb leftover cited, not replaced. Not COMPLETE.</p>
+        <h1>Goals</h1>
+        <p class="hint">Ask for a goal and see the next predicted step. Display only: this page does not spawn work.</p>
         <div class="life-spawn">
           <input id="libertyStatement" placeholder="goal statement (or blank to use the bound goal)" />
           <button class="ghost" id="libertySeek" type="button">Start seek</button>
@@ -95,7 +101,6 @@
   <div class="desk">
     <aside class="spaces" id="rail">
       <div class="spaces__brand">
-        <button class="spaces__fold" id="toggleRail" title="Hide spaces" type="button">[</button>
         <div class="spaces__mark spaces__hide">Netie Crew<small>operator desk</small></div>
       </div>
       <div class="spaces__tools spaces__hide">
@@ -116,14 +121,17 @@
     </aside>
     <main class="converse">
       <div class="converse__head">
+        <button class="spaces__fold" id="toggleRail" type="button" aria-label="Hide spaces" title="Hide spaces">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="2" y="3" width="4" height="10" fill="currentColor"/></svg>
+        </button>
         <h1 id="spaceTitle">Select a space</h1>
         <div class="head-actions">
-          <span class="heartbeat" id="conn" title="Live event stream">heartbeat</span>
+          <span class="heartbeat" id="conn" title="Live event stream">connected</span>
           <div class="status" id="runStatus"></div>
-          <span class="vocab" title="Status vocab once">live / stall / HITL / claim</span>
-          <button class="ghost" id="uiSmaller" type="button" title="Smaller text">A-</button>
-          <button class="ghost" id="uiBigger" type="button" title="Bigger text">A+</button>
-          <button class="ghost" id="toggleActivity" title="Show only agent-to-agent traffic">Activity</button>
+          <span class="vocab" title="Run states">live, stall, needs you, claim</span>
+          <button class="ghost" id="uiSmaller" type="button" aria-label="Smaller text" title="Smaller text">A-</button>
+          <button class="ghost" id="uiBigger" type="button" aria-label="Larger text" title="Larger text">A+</button>
+          <button class="ghost" id="toggleActivity" type="button" title="Show only agent-to-agent traffic">Agent messages</button>
           <button class="ghost danger" id="cancelRun" hidden title="Stops this run. Does not kill Manager.">Cancel</button>
           <button class="ghost" id="clearChat" type="button" title="Clears chat. facts.md stays.">Clear chat</button>
         </div>
@@ -131,6 +139,10 @@
       <div class="focus-bar" id="focusBar" hidden></div>
       <div class="converse__body">
         <div class="log" id="log"></div>
+        <div class="agent-progress" id="agentProgress" hidden>
+          <span class="agent-progress__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span id="agentProgressText">Working...</span>
+        </div>
         <button class="jump" id="jump" type="button" hidden>New below</button>
       </div>
       <div class="needs-you" id="approvalBar" hidden>
@@ -141,20 +153,32 @@
         </div>
         <div id="approvalCards"></div>
       </div>
-      <div class="composer">
+      <section class="crew-draft" aria-label="Message">
         <div id="roles" class="role-chips"></div>
-        <div class="composer__suggest" id="suggest" hidden role="listbox" aria-label="Command and mention autocomplete"></div>
-        <div class="composer__row">
+        <div id="suggest" class="crew-draft-menu" hidden role="listbox" aria-label="Command and mention autocomplete"></div>
+        <div class="crew-draft-tools">
           <select class="route-pick" id="routePick" title="Provider for this turn"></select>
-          <textarea class="composer__input" id="input" rows="1" placeholder="Ask the Manager. Type / for commands, @ for a teammate."></textarea>
-          <button class="composer__send" id="send" title="Send">^</button>
+          <textarea id="input" class="crew-draft-box" rows="1" placeholder="Ask the Manager. Type / for commands, @ for a teammate."></textarea>
+          <button class="crew-go" id="send" type="button" aria-label="Send" title="Send">
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 2 3 8h3v6h4V8h3z"/></svg>
+          </button>
+        </div>
+      </section>
+      <p class="hint" id="sendHint" hidden></p>
+      <div class="crew-notice" id="crewNotice" hidden role="status">
+        <p id="crewNoticeText"></p>
+        <div class="crew-notice__actions">
+          <button type="button" id="crewNoticeRetry">Retry</button>
+          <button type="button" id="crewNoticeDismiss">Dismiss</button>
         </div>
       </div>
     </main>
     <aside class="belt" id="insp">
       <div class="belt__head">
-        <h2 class="belt__title">Belt</h2>
-        <button class="belt__fold" id="toggleInsp" title="Hide belt" type="button">]</button>
+        <h2 class="belt__title">Work queue</h2>
+        <button class="belt__fold" id="toggleInsp" type="button" aria-label="Hide work panel" title="Hide work panel">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="10" y="3" width="4" height="10" fill="currentColor"/></svg>
+        </button>
       </div>
       <div class="belt__body">
         <div class="belt__tabs">
@@ -182,7 +206,7 @@
               <select id="assignDest"></select>
               <input id="assignName" placeholder="teammate name" />
               <input id="assignBrief" placeholder="brief" />
-              <input id="assignLane" placeholder="lane (Claude Code)" />
+              <input id="assignLane" placeholder="lane (editor)" />
               <button class="ghost" id="assignGo" type="button">Assign</button>
             </div>
             <div id="assignMap" class="empty">loading destinations...</div>
@@ -190,7 +214,7 @@
           <div class="block">
             <h2>Work - Tickets</h2>
             <p class="hint">Claim is Crew /assign (local). Build = skill build + named verify command. Scale seats idle teammates first, spawns only to cap, never one agent per issue. Ticket Runner seats CLAIMS. Control does not assign.</p>
-            <div class="row-actions"><button class="ghost" id="ticketsScale" type="button" title="/scale 3: seat existing idle teammates across ready tickets">Scale</button></div>
+            <div class="row-actions"><button class="ghost" id="ticketsScale" type="button" title="Seat idle teammates on ready tickets">Assign idle teammates to ready tickets</button></div>
             <div id="tickets" class="empty">unread</div>
           </div>
         </div>
@@ -223,17 +247,18 @@
             <input id="memName" placeholder="name" />
             <input id="memDesc" placeholder="one-line description" />
           </div>
+          <p class="warn" data-field-error="memName" hidden></p>
           <textarea id="memBody" placeholder="body" rows="3"></textarea>
           <div class="chip-row">
             <button class="ghost" id="memSave" type="button">Save fact</button>
-            <button class="ghost" id="memExport" type="button">Export facts.md</button>
+            <button class="ghost" id="memExport" type="button">Download facts.md</button>
           </div>
           <div id="memory" class="empty empty--orb">No facts in this collection.</div>
           <h2>Collections <span class="scope">crew</span></h2>
           <div id="skills" class="empty">loading...</div>
         </div>
         <div class="block">
-          <h2>Activity <span class="scope" id="a2aPending">switchboard</span></h2>
+          <h2>Agent messages <span class="scope" id="a2aPending">switchboard</span></h2>
           <!-- thread--waiting thread--dead thread--timeout ask-card ask-card--waiting -->
           <div id="graph" class="graph"></div>
           <div class="chip-row" id="activityChips"></div>
@@ -280,14 +305,11 @@
       </div>
     </div>
   </div>
-  <div class="scrim scrim--palette" id="palette">
-    <div class="palette">
-      <div class="palette__query">
-        <input class="palette__input" id="searchQ" placeholder="Pages, spaces, agents, messages" />
-      </div>
-      <div id="searchHits" class="belt__body"></div>
-    </div>
-  </div>
+  <div id="findDim" class="crew-dim" hidden></div>
+  <aside id="findTray" class="crew-tray" hidden aria-label="Search">
+    <input id="searchQ" class="crew-tray-box" placeholder="Pages, spaces, agents, messages" />
+    <div id="searchHits" class="crew-tray-list"></div>
+  </aside>
   <div class="host" id="teach">
     <div class="skill-card">
       <h2>Draft skill</h2>
@@ -325,7 +347,7 @@
       <div id="pluginList" class="belt__body"></div>
     </div>
   </div>
-  <div class="scrim" id="settings">
+  <div class="crew-modal" id="settings">
     <div class="dialog">
       <h2>Providers</h2>
       <p class="hint">Paste a live key. Crew writes it to OpenVault forever and does not keep a crew copy. FreeRoute is preferred when the vault is live. Values are never shown back. Unarmed sources refuse; no silent fallback.</p>
@@ -358,14 +380,72 @@
       stick: true, unread: 0, retry: null, live: false,
       belt: null, memScope: "space", claimBusy: null,
       approvals: { mode: "one-off", allow: {}, session: {}, circuit: {} },
-      runStarted: 0,
+      runStarted: 0, retryFn: null,
       routeProvider: "", usage: null, asks: [], threads: null,
       plane: "crew", shell: null, appHealth: []
     };
     const $ = (id) => document.getElementById(id);
+    const REASON_SAY = {
+      "409:/crew/tickets/scale": "No tickets are ready to assign",
+      "400": "Fill the required fields and try again."
+    };
+    const STATUS_SAY = {
+      running: "Working...",
+      streaming: "Writing a reply...",
+      idle: "",
+      done: "",
+      cancelled: "Stopped."
+    };
+    let crewErrSeq = 0;
+    function sayHttpError(status, data, path) {
+      const mapped = REASON_SAY[status + ":" + (path || "")] || REASON_SAY[String(status)];
+      if (mapped) return mapped;
+      crewErrSeq += 1;
+      const id = "crew-err-" + crewErrSeq;
+      return "Something went wrong. Copy this id and tell an operator: " + id;
+    }
+    function setFieldError(id, text) {
+      const node = document.querySelector('[data-field-error="' + id + '"]');
+      if (node) {
+        node.hidden = !text;
+        node.textContent = text || "";
+      }
+      const field = $(id);
+      if (text && field && field.focus) field.focus();
+    }
+    function setProgress(on, text) {
+      const bar = $("agentProgress");
+      if (bar) {
+        bar.hidden = !on;
+        if (text && $("agentProgressText")) $("agentProgressText").textContent = text;
+      }
+    }
+    function paintRunStatus(status, calls) {
+      const say = Object.prototype.hasOwnProperty.call(STATUS_SAY, status) ? STATUS_SAY[status] : (status || "");
+      const extra = calls && say ? " (" + calls + " calls)" : "";
+      if ($("runStatus")) $("runStatus").textContent = say + extra;
+      const busy = status === "running" || status === "streaming";
+      setProgress(busy, say || "Working...");
+      if ($("cancelRun")) $("cancelRun").hidden = status !== "running";
+    }
+    function hideNotice() {
+      if ($("crewNotice")) $("crewNotice").hidden = true;
+      state.retryFn = null;
+    }
+    function showNotice(text, retry) {
+      const box = $("crewNotice");
+      if (!box) {
+        toast(text, "bad", retry);
+        return;
+      }
+      if ($("crewNoticeText")) $("crewNoticeText").textContent = text;
+      box.hidden = false;
+      state.retryFn = retry || null;
+      if ($("crewNoticeRetry")) $("crewNoticeRetry").hidden = !retry;
+    }
     const api = (path, opts) => fetch(path, Object.assign({ headers: { "Content-Type": "application/json" } }, opts)).then(async (r) => {
       const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data.detail || r.statusText);
+      if (!r.ok) throw new Error(sayHttpError(r.status, data, path));
       return data;
     });
 
@@ -501,13 +581,23 @@
       }
       return out;
     }
-    function toast(text, kind) {
+    function toast(text, kind, retry) {
       const el = document.createElement("div");
       el.className = "toast" + (kind ? " toast--" + kind : "");
-      el.textContent = text;
+      const msg = document.createElement("span");
+      msg.textContent = text;
+      el.appendChild(msg);
+      if (retry) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "toast__retry";
+        btn.textContent = "Retry";
+        btn.onclick = () => { el.remove(); retry(); };
+        el.appendChild(btn);
+      }
       $("toasts").appendChild(el);
-      setTimeout(() => el.classList.add("out"), 4200);
-      setTimeout(() => el.remove(), 4800);
+      setTimeout(() => el.classList.add("out"), retry ? 8000 : 4200);
+      setTimeout(() => el.remove(), retry ? 8600 : 4800);
     }
     function clock(iso) {
       if (!iso) return "";
@@ -806,7 +896,7 @@
     function setProvider(active, chain, chosen) {
       const shown = chosen || active;
       if (!shown) {
-        $("providerChip").textContent = "no provider configured (unarmed)";
+        $("providerChip").textContent = "No key yet. Add one in Providers / API keys";
       } else {
         const via = shown.connector ? (" via " + shown.connector) : "";
         $("providerChip").textContent = shown.label + " / " + shown.model + via;
@@ -816,16 +906,17 @@
       if (pick) {
         const current = state.routeProvider || (active && active.label) || "";
         pick.innerHTML = `<option value="">default</option>` + rows.map((p) =>
-          `<option value="${esc(p.label)}" ${p.label === current ? "selected" : ""} ${p.configured ? "" : "disabled"}>${esc(p.label)}${p.configured ? "" : " (unarmed)"}</option>`
+          `<option value="${esc(p.label)}" ${p.label === current ? "selected" : ""} ${p.configured ? "" : "disabled"}>${esc(p.label)}${p.configured ? "" : " (no key yet)"}</option>`
         ).join("");
         if (current) pick.value = current;
         pick.onchange = () => { state.routeProvider = pick.value || ""; };
       }
       if (chain) {
         $("providerChain").innerHTML = chain.map((p) => {
-          const via = p.armed_via === "openvault" || p.armed_via === "both" ? "vault-armed" : (p.configured ? "ready" : "unarmed");
+          const via = p.armed_via === "openvault" || p.armed_via === "both" ? "vault-armed" : (p.configured ? "ready" : "no key");
+          const why = p.configured ? "" : `<span class="hint">No key yet. Add one in Providers / API keys</span>`;
           return `<button type="button" class="chain-pick${p.active ? " on" : ""}" data-label="${esc(p.label)}" ${p.configured ? "" : "disabled"}>`
-            + `${esc(p.label)} ${via} - ${esc(p.model)}</button>`;
+            + `${esc(p.label)} ${via} - ${esc(p.model)}</button>${why}`;
         }).join("");
         $("providerChain").querySelectorAll(".chain-pick").forEach((el) => {
           el.onclick = () => pinProvider(el.dataset.label);
@@ -1244,7 +1335,7 @@
         });
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) {
-          toast((data.detail || ("scale " + resp.status)) + " - no silent retry.", "bad");
+          toast(sayHttpError(resp.status, data, "/crew/tickets/scale"), "bad", () => scaleTickets());
           return;
         }
         const seated = (data.seated || []).length;
@@ -1333,7 +1424,7 @@
       });
       if (!state.live) stalls.push("heartbeat stall");
       if ((q.dead || 0) > 0) stalls.push("dead lease");
-      if (state.runStarted && Date.now() - state.runStarted > 120000 && $("runStatus").textContent === "streaming") {
+      if (state.runStarted && Date.now() - state.runStarted > 120000 && ($("runStatus").textContent || "").indexOf("Writing") === 0) {
         stalls.push("stream stall");
       }
       if ((state.asks || []).length) stalls.push(state.asks.length + " a2a waiting");
@@ -1367,7 +1458,7 @@
     }
     function setConn(live) {
       state.live = live;
-      $("conn").textContent = live ? "heartbeat" : "stranded";
+      $("conn").textContent = live ? "connected" : "reconnecting";
       $("conn").classList.toggle("off", !live);
       if (state.belt) renderBelt(state.belt);
     }
@@ -1404,9 +1495,8 @@
           <span class="health ${esc(cls)}">${esc(h.detail || cls)}</span>
           <small>${esc(app.note || "")}</small>
           <div class="opens">
-            <button class="ghost" type="button" data-open="deep-link" data-slug="${esc(app.slug)}">deep-link</button>
-            <button class="ghost" type="button" data-open="iframe" data-slug="${esc(app.slug)}">iframe</button>
-            <button class="ghost" type="button" data-open="panel" data-slug="${esc(app.slug)}">panel</button>
+            <button class="ghost" type="button" data-open="panel" data-slug="${esc(app.slug)}">Open</button>
+            <button class="ghost" type="button" data-open="deep-link" data-slug="${esc(app.slug)}">Open in new tab</button>
           </div>
         </div>`;
       }).join("");
@@ -1468,6 +1558,7 @@
       document.querySelectorAll(".shell-plane").forEach((el) => el.classList.toggle("on", el.id === "plane-" + plane));
       document.querySelectorAll("[data-nav]").forEach((el) => el.classList.toggle("on", el.getAttribute("data-nav") === id));
       $("appshell").classList.remove("appshell--open");
+      closeDrawers();
       if (!fromHash) {
         const next = "#/" + id;
         if (location.hash !== next) history.replaceState(null, "", next);
@@ -1496,7 +1587,7 @@
           : `<div class="empty">Control unprobed or down.</div>`;
         const lib = snap.liberty || {};
         $("controlLiberty").innerHTML =
-          `<div class="rsf-stage">display_only ${esc(String(lib.display_only))} spawn ${esc(String(lib.spawn))} complete ${esc(String(lib.complete))} jepa proxy (not trained) collapse ${esc((lib.collapse_sot || (lib.jepa && lib.jepa.source) || "gen_cfsm.collapse_score"))} predict ${esc(lib.predict || "POST /crew/liberty/predict-goal")} V(s,a,g) proxy</div>`
+          `<div class="rsf-stage">display_only ${esc(String(lib.display_only))} spawn ${esc(String(lib.spawn))} complete ${esc(String(lib.complete))} jepa proxy (not trained) collapse ${esc((lib.collapse_sot || (lib.jepa && lib.jepa.source) || "gen_cfsm.collapse_score"))} predict ${esc(lib.predict || "POST /crew/liberty/predict-goal")} plan language V(s,a,g) proxy</div>`
           + `<div class="empty">${esc(lib.law || lib.agents || "GET /crew/liberty")}</div>`;
       } catch (err) { toast(err.message, "bad"); }
     }
@@ -1788,8 +1879,7 @@
           if (data.plan) { state.plan = data.plan; renderRoles(); }
           if (data.status) {
             const calls = data.stats && data.stats.llm_calls ? data.stats.llm_calls : 0;
-            $("runStatus").textContent = data.status + (calls ? " " + calls + " calls" : "");
-            $("cancelRun").hidden = data.status !== "running";
+            paintRunStatus(data.status, calls);
             if (data.status === "running") state.runStarted = Date.now();
             if (data.status !== "running") { state.draft = ""; paintDraft(); }
             if (data.stats) paintUsage(data.stats);
@@ -1799,7 +1889,7 @@
         src.addEventListener("delta", (ev) => {
           const data = JSON.parse(ev.data);
           if (data.text) { state.draft += data.text; paintDraft(); }
-          $("runStatus").textContent = "streaming";
+          paintRunStatus("streaming");
         });
         src.addEventListener("resync", (ev) => {
           let dropped = 0;
@@ -1856,9 +1946,9 @@
       box.innerHTML = state.suggest.map((row, i) => {
         const on = i === state.suggestAt ? " on" : "";
         if (state.suggestKind === "slash") {
-          return `<button class="palette__hit${on}" type="button" role="option" data-i="${i}"><b>/${esc(row.slash)}</b> ${esc(row.title)}<small>${esc(row.kind)} - ${esc(row.hint || "")}</small></button>`;
+          return `<button class="crew-pick${on}" type="button" role="option" data-i="${i}"><b>/${esc(row.slash)}</b> ${esc(row.title)}<small>${esc(row.kind)} - ${esc(row.hint || "")}</small></button>`;
         }
-        return `<button class="palette__hit${on}" type="button" role="option" data-i="${i}"><b>@${esc(row.name)}</b> ${esc(row.kind)}<small>${esc(row.hint || "")}</small></button>`;
+        return `<button class="crew-pick${on}" type="button" role="option" data-i="${i}"><b>@${esc(row.name)}</b> ${esc(row.kind)}<small>${esc(row.hint || "")}</small></button>`;
       }).join("");
       box.querySelectorAll("[data-i]").forEach((el) => {
         el.onmousedown = (e) => { e.preventDefault(); applySuggest(Number(el.dataset.i)); };
@@ -1893,9 +1983,20 @@
     async function send() {
       hideSuggest();
       const text = $("input").value.trim();
-      if (!text || !state.spaceId) return;
+      const hint = $("sendHint");
+      if (!text || !state.spaceId) {
+        if (hint) {
+          hint.hidden = false;
+          hint.textContent = "Type a message first";
+        }
+        if ($("input")) $("input").focus();
+        return;
+      }
+      if (hint) { hint.hidden = true; hint.textContent = ""; }
+      hideNotice();
       $("input").value = ""; growInput();
       state.stick = true;
+      paintRunStatus("running");
       try {
         const pick = $("routePick");
         const provider = pick && pick.value ? pick.value : "";
@@ -1907,8 +2008,9 @@
         state.runId = posted.run_id || state.runId;
         $("cancelRun").hidden = !state.runId;
       } catch (err) {
-        toast(err.message, "bad");
+        paintRunStatus("idle");
         $("input").value = text; growInput();
+        showNotice(err.message, () => { $("input").value = text; growInput(); send(); });
       }
     }
     async function decide(id, approved, takeover) {
@@ -1933,9 +2035,9 @@
     }
     function setScale(delta) {
       const root = document.documentElement;
-      const cur = parseFloat(getComputedStyle(root).getPropertyValue("--ui-scale")) || 1;
+      const cur = parseFloat(getComputedStyle(root).getPropertyValue("--crew-zoom")) || 1;
       const next = Math.min(1.4, Math.max(0.85, +(cur + delta).toFixed(2)));
-      root.style.setProperty("--ui-scale", String(next));
+      root.style.setProperty("--crew-zoom", String(next));
       try { localStorage.setItem("crew.scale", String(next)); } catch (e) { /* private mode */ }
     }
 
@@ -2014,7 +2116,11 @@
     $("spawnTeammate").onclick = async () => {
       if (!state.spaceId) return;
       const name = $("spawnName").value.trim();
-      if (!name) { toast("Name the teammate.", "bad"); return; }
+      if (!name) {
+        toast("Name the teammate.", "bad");
+        if ($("spawnName")) $("spawnName").focus();
+        return;
+      }
       try {
         await api("/crew/spaces/" + state.spaceId + "/agents", {
           method: "POST",
@@ -2038,7 +2144,11 @@
       const brief = (($("assignBrief") && $("assignBrief").value) || "").trim();
       const name = (($("assignName") && $("assignName").value) || "Assign").trim() || "Assign";
       const lane = (($("assignLane") && $("assignLane").value) || "").trim();
-      if (!brief) { toast("Assign needs a brief.", "bad"); return; }
+      if (!brief) {
+        toast("Assign needs a brief.", "bad");
+        if ($("assignBrief")) $("assignBrief").focus();
+        return;
+      }
       if (dest === "crew" && !state.spaceId) { toast("Pick a space first.", "bad"); return; }
       try {
         const out = await api("/crew/assign", {
@@ -2081,15 +2191,20 @@
     };
     $("toggleRail").onclick = () => {
       const rail = $("rail");
-      const autoHidden = window.matchMedia("(max-width: 900px)").matches
-        && !rail.classList.contains("spaces--pinned")
-        && !rail.classList.contains("spaces--shut");
-      if (autoHidden) { rail.classList.add("spaces--pinned"); return; }
-      rail.classList.toggle("spaces--shut");
+      const hide = !rail.hidden;
+      rail.hidden = hide;
+      rail.classList.toggle("spaces--shut", hide);
       rail.classList.add("spaces--pinned");
+      $("toggleRail").setAttribute("aria-label", hide ? "Show spaces" : "Hide spaces");
+      $("toggleRail").setAttribute("title", hide ? "Show spaces" : "Hide spaces");
     };
     $("toggleInsp").onclick = () => {
       const insp = $("insp");
+      if (window.matchMedia("(max-width: 720px)").matches) {
+        if (insp.getAttribute("data-drawer-open") === "true") closeDrawers();
+        else openDrawer("insp");
+        return;
+      }
       const autoHidden = window.matchMedia("(max-width: 900px)").matches
         && !insp.classList.contains("belt--pinned")
         && !insp.classList.contains("belt--shut");
@@ -2122,12 +2237,19 @@
     $("memSearch").oninput = () => { clearTimeout(state._memq); state._memq = setTimeout(renderMemory, 120); };
     $("memSave").onclick = async () => {
       if (!state.spaceId) return;
+      const name = $("memName").value.trim();
+      if (!name) {
+        setFieldError("memName", "Name this fact so it can be saved.");
+        return;
+      }
+      setFieldError("memName", "");
       try {
+        const description = $("memDesc").value.trim() || name;
         await api("/crew/spaces/" + state.spaceId + "/memory", {
           method: "POST",
           body: JSON.stringify({
-            name: $("memName").value.trim(),
-            description: $("memDesc").value.trim(),
+            name: name,
+            description: description,
             body: $("memBody").value,
             scope: state.memScope || "space"
           })
@@ -2136,7 +2258,7 @@
         $("memDesc").value = "";
         $("memBody").value = "";
         await renderMemory();
-        toast("Saved to " + (state.memScope || "space") + " collection.");
+        toast("Saved to space collection.");
       } catch (err) { toast(err.message, "bad"); }
     };
     $("memExport").onclick = async () => {
@@ -2176,15 +2298,15 @@
       try { hits = q.length < 2 ? [] : await api("/crew/search?q=" + encodeURIComponent(q)); }
       catch (err) { toast(err.message, "bad"); }
       const pageHtml = pages.map((p) =>
-        `<button class="palette__hit" data-hash="${esc(p.hash)}"><b>${esc(p.label)}</b> page<small>${esc(p.hint || "")}</small></button>`
+        `<button class="crew-pick" data-hash="${esc(p.hash)}"><b>${esc(p.label)}</b> page<small>${esc(p.hint || "")}</small></button>`
       ).join("");
       const hitHtml = hits.map((h) =>
-        `<button class="palette__hit" data-space="${esc(h.space_id)}"><b>${esc(h.kind)}</b> ${esc(h.title)}<small>${esc(h.snippet)}</small></button>`
+        `<button class="crew-pick" data-space="${esc(h.space_id)}"><b>${esc(h.kind)}</b> ${esc(h.title)}<small>${esc(h.snippet)}</small></button>`
       ).join("");
       $("searchHits").innerHTML = (pageHtml + hitHtml) || `<div class="empty" style="padding:1rem">No results</div>`;
-      $("searchHits").querySelectorAll(".palette__hit").forEach((el) => {
+      $("searchHits").querySelectorAll(".crew-pick").forEach((el) => {
         el.onclick = () => {
-          $("palette").classList.remove("open");
+          closeSearch();
           if (el.dataset.hash) {
             goNav(el.dataset.hash.replace(/^#\//, ""));
             return;
@@ -2193,17 +2315,67 @@
         };
       });
     }
-    function openSearch() { $("palette").classList.add("open"); $("searchQ").focus(); runSearch(); }
+    function closeSearch() {
+      if ($("findDim")) $("findDim").hidden = true;
+      if ($("findTray")) $("findTray").hidden = true;
+    }
+    function openSearch() {
+      if ($("findDim")) $("findDim").hidden = false;
+      if ($("findTray")) $("findTray").hidden = false;
+      $("searchQ").focus();
+      runSearch();
+    }
     $("openSearch").onclick = openSearch;
     $("searchQ").oninput = () => { clearTimeout(state._st); state._st = setTimeout(runSearch, 120); };
     document.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openSearch(); }
       if (e.key === "Escape") {
-        ["palette", "host", "teach", "voice", "settings", "plugins"].forEach((id) => $(id).classList.remove("open"));
-        $("appshell").classList.remove("appshell--open");
+        ["host", "teach", "voice", "settings", "plugins"].forEach((id) => $(id).classList.remove("open"));
+        closeSearch();
+        closeDrawers();
       }
     });
-    $("shellMenu").onclick = () => $("appshell").classList.toggle("appshell--open");
+    function closeDrawers() {
+      ["rail", "insp", "shellNav"].forEach((id) => {
+        const node = $(id);
+        if (node) node.removeAttribute("data-drawer-open");
+      });
+      $("appshell").classList.remove("appshell--open");
+      if ($("drawerMask")) $("drawerMask").hidden = true;
+    }
+    function openDrawer(id) {
+      const node = $(id);
+      if (!node) return;
+      closeDrawers();
+      node.setAttribute("data-drawer-open", "true");
+      if (id === "shellNav") $("appshell").classList.add("appshell--open");
+      if ($("drawerMask")) $("drawerMask").hidden = false;
+    }
+    $("shellMenu").onclick = () => {
+      if ($("shellNav").getAttribute("data-drawer-open") === "true") closeDrawers();
+      else openDrawer("shellNav");
+    };
+    if ($("openSpacesDrawer")) {
+      $("openSpacesDrawer").onclick = () => {
+        if ($("rail").getAttribute("data-drawer-open") === "true") closeDrawers();
+        else openDrawer("rail");
+      };
+    }
+    if ($("openWorkDrawer")) {
+      $("openWorkDrawer").onclick = () => {
+        if ($("insp").getAttribute("data-drawer-open") === "true") closeDrawers();
+        else openDrawer("insp");
+      };
+    }
+    if ($("drawerMask")) $("drawerMask").onclick = () => closeDrawers();
+    if ($("crewNoticeRetry")) {
+      $("crewNoticeRetry").onclick = () => {
+        const fn = state.retryFn;
+        hideNotice();
+        if (fn) fn();
+      };
+    }
+    if ($("crewNoticeDismiss")) $("crewNoticeDismiss").onclick = () => hideNotice();
     document.querySelectorAll("[data-nav]").forEach((el) => {
       el.onclick = () => goNav(el.getAttribute("data-nav"));
     });
@@ -2211,7 +2383,7 @@
       const id = (location.hash || "#/crew").replace(/^#\/?/, "") || "crew";
       goNav(id, true);
     });
-    $("palette").onclick = (e) => { if (e.target.id === "palette") $("palette").classList.remove("open"); };
+    if ($("findDim")) $("findDim").onclick = () => closeSearch();
     $("settings").onclick = (e) => { if (e.target.id === "settings") $("settings").classList.remove("open"); };
     $("openHost").onclick = () => $("host").classList.add("open");
     $("openTeach").onclick = () => $("teach").classList.add("open");
@@ -2314,7 +2486,7 @@
     });
     try {
       const saved = parseFloat(localStorage.getItem("crew.scale"));
-      if (saved) document.documentElement.style.setProperty("--ui-scale", String(saved));
+      if (saved) document.documentElement.style.setProperty("--crew-zoom", String(saved));
     } catch (e) { /* private mode */ }
     window.addEventListener("online", () => { if (state.spaceId) catchUp(state.spaceId); });
     boot().catch((err) => { $("log").innerHTML = `<div class="empty">${esc(err.message)}</div>`; toast(err.message, "bad"); });

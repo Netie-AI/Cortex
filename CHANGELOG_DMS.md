@@ -2,6 +2,19 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## CREW-UI polish -- 2026-12-12
+
+One Crew UI pass for #519-#523. Phone at 390px is one column with Menu /
+Spaces / Work drawers. Desktop controls sit on a 32px scale (44px on
+touch). Labels are plain words. Server errors map from status and path to
+a sentence plus Retry, never raw HTTP text. A live Working... / Writing a
+reply... strip shows while agents run. Playwright in `tests/ui` clicks
+every control at 390px and 1280px. lint-type-test runs that suite after
+pytest. Supersedes draft PRs #529, #531, #534, #535, #536, #537 (does not
+close them). Accuracy tests pin CURRENT_DATE to 2026-12-01 so expired
+listings stay under the 1000-row gate; scoring stays resultset. The full
+listing fix is PR #563.
+
 ## INSIGHTS-NO-SELECT-01 -- 2026-12-02 (dms#647 AI-FLOOR-01)
 
 Bug: in the DMS armed run on cortexgrade (dms e0d9df22, cloud hops), hr08 and
