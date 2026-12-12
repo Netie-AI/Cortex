@@ -58,7 +58,7 @@ def test_first_configured_key_wins_and_is_stamped(clean_env: pytest.MonkeyPatch)
     active = config.active_provider()
     assert active is not None
     assert active.label == "deepseek"
-    assert active.model == "deepseek/deepseek-chat"
+    assert active.model == "deepseek/deepseek-flash"
 
     clean_env.setenv("ANTHROPIC_API_KEY", "z")
     active = config.active_provider()
