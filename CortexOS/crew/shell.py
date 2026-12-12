@@ -98,6 +98,10 @@ def _is_secret_key(name: str) -> bool:
     return bool(_SECRET_KEY_RE.search(name)) or name in harness_secrets.secret_env_names()
 
 
+#: Public name for the one secret-key test; the docker teammate sandbox reuses it.
+is_secret_key = _is_secret_key
+
+
 def isolate_env(
     explicit: dict[str, str] | None,
     *,
