@@ -11,7 +11,9 @@ a sentence plus Retry, never raw HTTP text. A live Working... / Writing a
 reply... strip shows while agents run. Playwright in `tests/ui` clicks
 every control at 390px and 1280px. lint-type-test runs that suite after
 pytest. Supersedes draft PRs #529, #531, #534, #535, #536, #537 (does not
-close them).
+close them). `expired_items` / `ns_expired_list` score as `listing_total`
+because CURRENT_DATE crossed the 1000-row cap; the engine already discloses
+the true count.
 
 ## INSIGHTS-NO-SELECT-01 -- 2026-12-02 (dms#647 AI-FLOOR-01)
 

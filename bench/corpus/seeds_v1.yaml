@@ -73,13 +73,13 @@ categories:
     - id: ns_expired_list
       question: "Which items are expired?"
       persona: warehouse_clerk
-      engineer_intent: "listing expired SKUs — NULL expiry excluded"
-      match: resultset
+      engineer_intent: "listing expired SKUs — NULL expiry excluded; disclose total when the 1000-row cap hits"
+      match: listing_total
       canonical_sql: >
         SELECT sku FROM inventory
         WHERE expiry_date IS NOT NULL AND CAST(expiry_date AS DATE) < CURRENT_DATE
       key_columns: [sku]
-      tags: [inventory, null]
+      tags: [inventory, null, truncation]
 
     - id: ns_avg_qty_null_expiry
       question: "What is the average quantity for items without an expiry date?"
