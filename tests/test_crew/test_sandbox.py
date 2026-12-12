@@ -36,10 +36,11 @@ pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git not ins
 SPACE = "space-1"
 IMAGE = "ghcr.io/example/crew-sandbox@sha256:" + "0" * 64
 HOST_SECRETS = {
-    "OPENAI_API_KEY": "sk-host-openai-1234567890",
-    "ANTHROPIC_API_KEY": "sk-ant-host-0987654321",
-    "CORTEX_FREEROUTE_TOKEN": "ov_host_freeroute_secret",
-    "GH_TOKEN": "ghp_hostgithubtoken123456",
+    # Fake values, deliberately not key-shaped so the repo secrets scan stays clean.
+    "OPENAI_API_KEY": "fake-host-openai-value-1",
+    "ANTHROPIC_API_KEY": "fake-host-anthropic-value-2",
+    "CORTEX_FREEROUTE_TOKEN": "fake-host-freeroute-value-3",
+    "GH_TOKEN": "fake-host-github-value-4",
     "AWS_SECRET_ACCESS_KEY": "aws-host-secret-abcdef",
     "DB_PASSWORD": "hunter2-host-password",
     "CREW_CF_COMPUTER_TOKEN": "cf-host-token-zzzzzz",
@@ -101,7 +102,7 @@ def test_container_spec_passes_no_host_env_secrets(tmp_path: Path, host_secrets:
     result = provider.exec(
         box,
         ["gh", "pr", "list"],
-        env={"LANG": "C.UTF-8", "MY_API_KEY": "explicit-but-secret-shaped", "GITHUB_TOKEN": "ghp_x"},
+        env={"LANG": "C.UTF-8", "MY_API_KEY": "explicit-but-secret-shaped", "GITHUB_TOKEN": "fake-explicit-gh"},
     )
     assert result.ok, result.reason
     assert result.backend == BACKEND_DOCKER

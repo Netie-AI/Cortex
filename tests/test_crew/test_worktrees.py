@@ -195,8 +195,8 @@ def test_unsafe_teammate_ids_are_refused(tmp_path: Path, agent: str) -> None:
 
 
 def test_git_child_env_has_no_provider_keys(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-host-secret-0000")
-    monkeypatch.setenv("CORTEX_FREEROUTE_TOKEN", "ov_host_secret")
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-host-openai-value")
+    monkeypatch.setenv("CORTEX_FREEROUTE_TOKEN", "fake-host-freeroute-value")
     monkeypatch.setenv("GIT_DIR", str(tmp_path / "elsewhere"))
     seen: list[dict[str, str]] = []
 
