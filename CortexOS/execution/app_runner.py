@@ -33,11 +33,34 @@ BUILD_TIMEOUT_SEC = 120.0
 _PYTHON_TOKENS = frozenset({"python", "python3"})
 
 
+def _force_http_server_loopback(argv: list[str]) -> list[str]:
+    """``python -m http.server`` binds every interface unless ``--bind`` is set."""
+    if "http.server" not in argv:
+        return argv
+    out: list[str] = []
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--bind" and i + 1 < len(argv):
+            out.extend(["--bind", "127.0.0.1"])
+            i += 2
+            continue
+        out.append(argv[i])
+        i += 1
+    if "--bind" in out:
+        return out
+    inserted: list[str] = []
+    for part in out:
+        inserted.append(part)
+        if part == "http.server":
+            inserted.extend(["--bind", "127.0.0.1"])
+    return inserted
+
+
 def _render_argv(argv: list[str], port: int) -> list[str]:
     rendered = [part.replace("{port}", str(port)) for part in argv]
     if rendered and rendered[0] in _PYTHON_TOKENS:
         rendered = [sys.executable, *rendered[1:]]
-    return rendered
+    return _force_http_server_loopback(rendered)
 
 
 def _port_listening(port: int, host: str = "127.0.0.1") -> bool:
@@ -127,6 +150,8 @@ def start(
 
     env = harness_secrets.scrub()
     env["PORT"] = str(port)
+    env["HOST"] = "127.0.0.1"
+    env["BIND"] = "127.0.0.1"
     env["API_BASE"] = DEFAULT_API_BASE
     env.setdefault("PYTHONUNBUFFERED", "1")
 

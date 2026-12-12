@@ -95,7 +95,11 @@ def test_render_argv_rewrites_bare_python_to_sys_executable():
     from CortexOS.execution import app_runner
 
     rendered = app_runner._render_argv(["python", "-m", "http.server", "{port}"], 8899)
-    assert rendered == [sys.executable, "-m", "http.server", "8899"]
+    assert rendered == [sys.executable, "-m", "http.server", "--bind", "127.0.0.1", "8899"]
+    forced = app_runner._render_argv(
+        ["python", "-m", "http.server", "--bind", "0.0.0.0", "{port}"], 8898
+    )
+    assert forced == [sys.executable, "-m", "http.server", "--bind", "127.0.0.1", "8898"]
     rendered3 = app_runner._render_argv(["python3", "main.py"], 8801)
     assert rendered3 == [sys.executable, "main.py"]
     # Non-python argv is left alone (only {port} expands).
