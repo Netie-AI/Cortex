@@ -29,6 +29,8 @@ KNOWN = (
     "CREW_PROVIDER",
     "CREW_OPENAI_BASE_URL",
     "CREW_CURSOR_BASE_URL",
+    "CREW_ANTHROPIC_BASE_URL",
+    "CREW_DEEPSEEK_BASE_URL",
     "CREW_ANTHROPIC_MODEL",
     "CREW_OPENROUTER_MODEL",
     "CREW_DEEPSEEK_MODEL",
@@ -132,6 +134,7 @@ def public_fields() -> list[dict[str, str]]:
         {"key": "DEEPSEEK_API_KEY", "label": "DeepSeek", "hint": "cheap default"},
         {"key": "OPENAI_API_KEY", "label": "OpenAI / compatible", "hint": "sk-..."},
         {"key": "CREW_OPENAI_BASE_URL", "label": "OpenAI-compatible base URL", "hint": "http://host/v1"},
+        {"key": "CREW_ANTHROPIC_BASE_URL", "label": "Anthropic-compatible base URL", "hint": "https://host/anthropic"},
         {"key": "CURSOR_API_KEY", "label": "Cursor", "hint": "cursor api key (routes grok-4.6 high, not fast)"},
         {"key": "CREW_CURSOR_MODEL", "label": "Cursor model", "hint": "grok-4.6"},
         {"key": "GMAIL_IMAP_USER", "label": "Gmail IMAP user", "hint": "you@gmail.com"},
@@ -142,7 +145,7 @@ def public_fields() -> list[dict[str, str]]:
         {"key": "MISTRAL_API_KEY", "label": "Mistral", "hint": "vaulted via OpenVault"},
         {"key": "XAI_API_KEY", "label": "xAI / Grok", "hint": "xai-..."},
         {"key": "CREW_PROVIDER", "label": "Pinned provider", "hint": "openvault | anthropic | groq | openrouter | ..."},
-        {"key": "CREW_MODEL", "label": "Explicit model override", "hint": "openrouter/deepseek/deepseek-chat"},
+        {"key": "CREW_MODEL", "label": "Explicit model override", "hint": "deepseek/deepseek-flash"},
     ]
 
 
