@@ -60,35 +60,6 @@ RUNTIME_BACKENDS = frozenset({BACKEND_LAPTOP, BACKEND_CF_COMPUTER})
 FLAG_CF_COMPUTER = "CREW_CF_COMPUTER"
 
 
-#: Per-teammate sandbox exec plane (#504). Not an operator shell backend:
-#: CrewShell never selects it, so CREW_RUNTIME_BACKEND=docker stays laptop.
-BACKEND_DOCKER = "docker"
-SANDBOX_LAPTOP = BACKEND_LAPTOP
-SANDBOX_DOCKER = BACKEND_DOCKER
-SANDBOX_PROVIDERS = frozenset({SANDBOX_LAPTOP, SANDBOX_DOCKER})
-#: Docker teammate sandboxes run nothing unless this is 1. Off by default.
-FLAG_DOCKER_SANDBOX = "CREW_DOCKER_SANDBOX"
-#: Where a teammate's ws_* tools write (#507). ``shared`` is the space
-#: workspace every agent shares (the old behaviour, still the default);
-#: ``worktree`` gives each teammate its own git worktree and the Manager
-#: compares and picks.
-TEAMMATE_WS_SHARED = "shared"
-TEAMMATE_WS_WORKTREE = "worktree"
-TEAMMATE_WS_MODES = frozenset({TEAMMATE_WS_SHARED, TEAMMATE_WS_WORKTREE})
-
-
-def parse_sandbox_provider(raw: str | None) -> str:
-    value = (raw or "").strip().lower()
-    return value if value in SANDBOX_PROVIDERS else SANDBOX_LAPTOP
-
-
-def parse_teammate_workspace(raw: str | None) -> str:
-    value = (raw or "").strip().lower()
-    if value in {"worktrees", "git", "git-worktree", "isolated"}:
-        value = TEAMMATE_WS_WORKTREE
-    return value if value in TEAMMATE_WS_MODES else TEAMMATE_WS_SHARED
-
-
 def parse_runtime_backend(raw: str | None) -> str:
     value = (raw or "").strip().lower().replace("_", "-")
     if value in {"cf", "cf-computer", "cloudflare", "isolate", "computer"}:
@@ -116,10 +87,6 @@ class CrewSettings:
     cf_computer_url: str = ""
     cf_computer_token: str = ""
     cf_computer_forward_host_env: bool = False
-    teammate_workspace: str = TEAMMATE_WS_SHARED
-    sandbox_provider: str = SANDBOX_LAPTOP
-    docker_sandbox_enabled: bool = False
-    sandbox_image: str = ""
 
     @property
     def db_path(self) -> Path:
@@ -149,10 +116,6 @@ def load_settings() -> CrewSettings:
         cf_computer_url=os.environ.get("CREW_CF_COMPUTER_URL", "").strip(),
         cf_computer_token=os.environ.get("CREW_CF_COMPUTER_TOKEN", "").strip(),
         cf_computer_forward_host_env=_flag("CREW_CF_COMPUTER_FORWARD_HOST_ENV"),
-        teammate_workspace=parse_teammate_workspace(os.environ.get("CREW_TEAMMATE_WORKSPACE")),
-        sandbox_provider=parse_sandbox_provider(os.environ.get("CREW_SANDBOX_PROVIDER")),
-        docker_sandbox_enabled=_flag(FLAG_DOCKER_SANDBOX),
-        sandbox_image=os.environ.get("CREW_SANDBOX_IMAGE", "").strip(),
     )
 
 

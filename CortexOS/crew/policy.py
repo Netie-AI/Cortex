@@ -14,13 +14,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from CortexOS.crew.config import (
-    BACKEND_CF_COMPUTER,
-    BACKEND_DOCKER,
-    BACKEND_LAPTOP,
-    FLAG_CF_COMPUTER,
-    FLAG_DOCKER_SANDBOX,
-)
+from CortexOS.crew.config import BACKEND_CF_COMPUTER, BACKEND_LAPTOP, FLAG_CF_COMPUTER
+from CortexOS.crew.sandbox_settings import BACKEND_DOCKER, FLAG_DOCKER_SANDBOX
 
 # Windows-MCP capture/timing tools that observe but do not act. Everything not
 # listed here is treated as mutating - fail closed on unknown tools.
@@ -84,6 +79,11 @@ INTERNAL_TOOLS = frozenset(
         "ws_write",
         "ws_edit",
         "ws_glob",
+        # #507 teammate worktrees: the Manager compares candidates and picks one
+        # into the space workspace. Local files only; the runtime refuses both
+        # to teammates and outside CREW_TEAMMATE_WORKSPACE=worktree.
+        "ws_compare",
+        "ws_pick",
     }
 )
 

@@ -10,16 +10,7 @@ from typing import Any
 import pytest
 
 from CortexOS.crew import config, policy
-from CortexOS.crew.config import (
-    BACKEND_DOCKER,
-    BACKEND_LAPTOP,
-    FLAG_DOCKER_SANDBOX,
-    SANDBOX_DOCKER,
-    SANDBOX_LAPTOP,
-    TEAMMATE_WS_SHARED,
-    TEAMMATE_WS_WORKTREE,
-    CrewSettings,
-)
+from CortexOS.crew.config import BACKEND_LAPTOP, CrewSettings
 from CortexOS.crew.sandbox import (
     CONTAINER_WORKDIR,
     ContainerSpec,
@@ -28,6 +19,16 @@ from CortexOS.crew.sandbox import (
     Mount,
     docker_cli_env,
     provider_for,
+)
+from CortexOS.crew.sandbox_settings import (
+    BACKEND_DOCKER,
+    FLAG_DOCKER_SANDBOX,
+    SANDBOX_DOCKER,
+    SANDBOX_LAPTOP,
+    TEAMMATE_WS_SHARED,
+    TEAMMATE_WS_WORKTREE,
+    SandboxSettings,
+    load_sandbox_settings,
 )
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
@@ -54,12 +55,15 @@ def _settings(tmp_path: Path, **kwargs: Any) -> CrewSettings:
         "engine_session": "demo",
         "data_dir": data,
         "master_computer_control": False,
-        "sandbox_provider": SANDBOX_DOCKER,
-        "docker_sandbox_enabled": True,
-        "sandbox_image": IMAGE,
     }
     values.update(kwargs)
     return CrewSettings(**values)
+
+
+def _opts(**kwargs: Any) -> SandboxSettings:
+    values: dict[str, Any] = {"provider": SANDBOX_DOCKER, "docker_enabled": True, "image": IMAGE}
+    values.update(kwargs)
+    return SandboxSettings(**values)
 
 
 class FakeDocker:
@@ -92,7 +96,7 @@ def _flag_values(argv: list[str], flag: str) -> list[str]:
 
 def test_container_spec_passes_no_host_env_secrets(tmp_path: Path, host_secrets: dict[str, str]) -> None:
     fake = FakeDocker()
-    provider = DockerProvider(_settings(tmp_path), runner=fake)
+    provider = DockerProvider(_settings(tmp_path), runner=fake, options=_opts())
     box = provider.provision(SPACE, "alice")
     result = provider.exec(
         box,
@@ -121,7 +125,7 @@ def test_container_spec_passes_no_host_env_secrets(tmp_path: Path, host_secrets:
 
 def test_secret_value_under_a_harmless_name_is_refused(tmp_path: Path, host_secrets: dict[str, str]) -> None:
     fake = FakeDocker()
-    provider = DockerProvider(_settings(tmp_path), runner=fake)
+    provider = DockerProvider(_settings(tmp_path), runner=fake, options=_opts())
     box = provider.provision(SPACE, "alice")
     result = provider.exec(box, ["gh", "pr", "list"], env={"NOTES": host_secrets["OPENAI_API_KEY"]})
     assert not result.ok and result.denied
@@ -142,7 +146,7 @@ def test_docker_cli_process_env_is_scrubbed(host_secrets: dict[str, str]) -> Non
 
 def test_container_spec_isolation_flags_and_single_mount(tmp_path: Path) -> None:
     fake = FakeDocker()
-    provider = DockerProvider(_settings(tmp_path), runner=fake)
+    provider = DockerProvider(_settings(tmp_path), runner=fake, options=_opts())
     box = provider.provision(SPACE, "alice")
     assert provider.exec(box, ["gh", "pr", "list"]).ok
     run = fake.calls[-1]
@@ -166,7 +170,7 @@ def test_container_spec_isolation_flags_and_single_mount(tmp_path: Path) -> None
 
 def test_two_docker_teammates_mount_different_worktrees(tmp_path: Path) -> None:
     fake = FakeDocker()
-    provider = DockerProvider(_settings(tmp_path), runner=fake)
+    provider = DockerProvider(_settings(tmp_path), runner=fake, options=_opts())
     alice, bob = provider.provision(SPACE, "alice"), provider.provision(SPACE, "bob")
     alice.workspace().write("same.txt", "alice\n")
     bob.workspace().write("same.txt", "bob\n")
@@ -213,7 +217,7 @@ def test_spec_violations_fail_closed(tmp_path: Path, change: dict[str, Any], nee
 
 def test_docker_is_off_without_the_flag(tmp_path: Path) -> None:
     fake = FakeDocker()
-    provider = DockerProvider(_settings(tmp_path, docker_sandbox_enabled=False), runner=fake)
+    provider = DockerProvider(_settings(tmp_path), runner=fake, options=_opts(docker_enabled=False))
     result = provider.exec(provider.provision(SPACE, "alice"), ["gh", "pr", "list"])
     assert result.denied and FLAG_DOCKER_SANDBOX in result.reason
     assert fake.calls == []
@@ -221,7 +225,7 @@ def test_docker_is_off_without_the_flag(tmp_path: Path) -> None:
 
 def test_docker_without_an_image_is_refused(tmp_path: Path) -> None:
     fake = FakeDocker()
-    provider = DockerProvider(_settings(tmp_path, sandbox_image=""), runner=fake)
+    provider = DockerProvider(_settings(tmp_path), runner=fake, options=_opts(image=""))
     result = provider.exec(provider.provision(SPACE, "alice"), ["gh", "pr", "list"])
     assert result.denied and "CREW_SANDBOX_IMAGE" in result.reason
     assert fake.calls == []
@@ -233,7 +237,7 @@ def test_docker_without_an_image_is_refused(tmp_path: Path) -> None:
 )
 def test_docker_never_widens_the_shell_gate(tmp_path: Path, command: Any) -> None:
     fake = FakeDocker()
-    provider = DockerProvider(_settings(tmp_path), runner=fake)
+    provider = DockerProvider(_settings(tmp_path), runner=fake, options=_opts())
     result = provider.exec(provider.provision(SPACE, "alice"), command)
     assert result.denied and not result.ok
     assert fake.calls == []
@@ -241,7 +245,7 @@ def test_docker_never_widens_the_shell_gate(tmp_path: Path, command: Any) -> Non
 
 def test_mutating_command_needs_approval_in_docker_too(tmp_path: Path) -> None:
     fake = FakeDocker()
-    provider = DockerProvider(_settings(tmp_path), runner=fake)
+    provider = DockerProvider(_settings(tmp_path), runner=fake, options=_opts())
     box = provider.provision(SPACE, "alice")
     held = provider.exec(box, ["gh", "issue", "create", "--title", "x"])
     assert held.confirm and not held.ok and fake.calls == []
@@ -253,14 +257,14 @@ def test_laptop_sandbox_cannot_be_run_by_docker_provider(tmp_path: Path) -> None
     fake = FakeDocker()
     settings = _settings(tmp_path)
     laptop_box = LaptopProvider(settings).provision(SPACE, "alice")
-    result = DockerProvider(settings, runner=fake).exec(laptop_box, ["gh", "pr", "list"])
+    result = DockerProvider(settings, runner=fake, options=_opts()).exec(laptop_box, ["gh", "pr", "list"])
     assert result.denied and "not provisioned by the docker provider" in result.reason
     assert fake.calls == []
 
 
 def test_release_removes_leftover_containers_by_label(tmp_path: Path) -> None:
     fake = FakeDocker(stdout="abc123\ndef456\n")
-    provider = DockerProvider(_settings(tmp_path), runner=fake)
+    provider = DockerProvider(_settings(tmp_path), runner=fake, options=_opts())
     box = provider.provision(SPACE, "alice")
     provider.release(box)
     assert fake.calls[0][:3] == ["docker", "ps", "--all"]
@@ -277,7 +281,7 @@ def test_timeout_force_removes_the_container(tmp_path: Path) -> None:
             raise subprocess.TimeoutExpired(argv, timeout)
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
-    provider = DockerProvider(_settings(tmp_path), runner=slow)
+    provider = DockerProvider(_settings(tmp_path), runner=slow, options=_opts())
     result = provider.exec(provider.provision(SPACE, "alice"), ["gh", "pr", "list"], timeout=1)
     assert not result.ok and "timed out" in result.reason
     name = _flag_values(calls[0], "--name")[0]
@@ -294,8 +298,8 @@ def test_laptop_provider_runs_in_the_teammate_worktree(tmp_path: Path) -> None:
         seen.append({"argv": argv, "cwd": cwd})
         return subprocess.CompletedProcess(argv, 0, stdout="ok", stderr="")
 
-    settings = _settings(tmp_path, sandbox_provider=SANDBOX_LAPTOP)
-    provider = provider_for(settings, runner=run)
+    settings = _settings(tmp_path)
+    provider = provider_for(settings, _opts(provider=SANDBOX_LAPTOP), runner=run)
     assert isinstance(provider, LaptopProvider)
     alice, bob = provider.provision(SPACE, "alice"), provider.provision(SPACE, "bob")
     assert provider.exec(alice, ["gh", "pr", "list"]).backend == BACKEND_LAPTOP
@@ -306,33 +310,34 @@ def test_laptop_provider_runs_in_the_teammate_worktree(tmp_path: Path) -> None:
 
 
 def test_provider_for_selects_docker_only_when_configured(tmp_path: Path) -> None:
-    assert isinstance(provider_for(_settings(tmp_path)), DockerProvider)
-    assert isinstance(provider_for(_settings(tmp_path, sandbox_provider=SANDBOX_LAPTOP)), LaptopProvider)
+    assert isinstance(provider_for(_settings(tmp_path), _opts()), DockerProvider)
+    assert isinstance(provider_for(_settings(tmp_path), _opts(provider=SANDBOX_LAPTOP)), LaptopProvider)
+    assert isinstance(provider_for(_settings(tmp_path), SandboxSettings()), LaptopProvider)
 
 
 # -- settings and policy -------------------------------------------------------------
 
 
-def test_settings_default_to_shared_laptop_and_docker_off(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setenv("CREW_DATA_DIR", str(tmp_path / "crew"))
+def test_settings_default_to_shared_laptop_and_docker_off(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("CREW_TEAMMATE_WORKSPACE", "CREW_SANDBOX_PROVIDER", FLAG_DOCKER_SANDBOX, "CREW_SANDBOX_IMAGE"):
         monkeypatch.delenv(name, raising=False)
-    settings = config.load_settings()
-    assert settings.teammate_workspace == TEAMMATE_WS_SHARED
-    assert settings.sandbox_provider == SANDBOX_LAPTOP
-    assert settings.docker_sandbox_enabled is False
-    assert settings.sandbox_image == ""
+    off = load_sandbox_settings()
+    assert (off.teammate_workspace, off.provider, off.docker_enabled, off.image) == (
+        TEAMMATE_WS_SHARED, SANDBOX_LAPTOP, False, "",
+    )
 
     monkeypatch.setenv("CREW_TEAMMATE_WORKSPACE", "worktree")
     monkeypatch.setenv("CREW_SANDBOX_PROVIDER", "docker")
     monkeypatch.setenv(FLAG_DOCKER_SANDBOX, "1")
     monkeypatch.setenv("CREW_SANDBOX_IMAGE", IMAGE)
-    on = config.load_settings()
-    assert (on.teammate_workspace, on.sandbox_provider, on.docker_sandbox_enabled, on.sandbox_image) == (
+    on = load_sandbox_settings()
+    assert (on.teammate_workspace, on.provider, on.docker_enabled, on.image) == (
         TEAMMATE_WS_WORKTREE, SANDBOX_DOCKER, True, IMAGE,
     )
+    assert on.worktrees is True
+    # Unknown values fall back to the safe defaults, never to docker.
+    assert load_sandbox_settings({"CREW_SANDBOX_PROVIDER": "podman-host"}).provider == SANDBOX_LAPTOP
+    assert load_sandbox_settings({"CREW_TEAMMATE_WORKSPACE": "yolo"}).teammate_workspace == TEAMMATE_WS_SHARED
 
 
 def test_docker_is_never_an_operator_shell_backend(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

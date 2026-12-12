@@ -34,13 +34,14 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from CortexOS.crew import policy
-from CortexOS.crew.config import (
+from CortexOS.crew.config import BACKEND_LAPTOP, CrewSettings
+from CortexOS.crew.sandbox_settings import (
     BACKEND_DOCKER,
-    BACKEND_LAPTOP,
     FLAG_DOCKER_SANDBOX,
     SANDBOX_DOCKER,
     SANDBOX_LAPTOP,
-    CrewSettings,
+    SandboxSettings,
+    load_sandbox_settings,
 )
 from CortexOS.crew.shell import (
     CrewShell,
@@ -278,6 +279,7 @@ class LaptopProvider:
 
     settings: CrewSettings
     runner: RunFn | None = None
+    options: SandboxSettings = field(default_factory=load_sandbox_settings)
     name: str = SANDBOX_LAPTOP
 
     def provision(self, space_id: str, agent: str) -> TeammateSandbox:
@@ -316,11 +318,12 @@ class DockerProvider:
 
     settings: CrewSettings
     runner: DockerRun = field(default=_run_docker)
+    options: SandboxSettings = field(default_factory=load_sandbox_settings)
     name: str = SANDBOX_DOCKER
 
     def _spec(self, space_id: str, agent: str, workdir: Path) -> ContainerSpec:
         return ContainerSpec(
-            image=self.settings.sandbox_image,
+            image=self.options.image,
             workdir_source=str(workdir),
             labels=((LABEL_AGENT, agent), (LABEL_SPACE, space_id)),
         )
@@ -357,7 +360,7 @@ class DockerProvider:
             backend=BACKEND_DOCKER,
             isolate_enabled=self.settings.cf_computer_enabled,
             approved=approved,
-            docker_enabled=self.settings.docker_sandbox_enabled,
+            docker_enabled=self.options.docker_enabled,
         )
         if decision == policy.DENY:
             return self._refuse(tuple(argv), reason)
@@ -426,23 +429,26 @@ class DockerProvider:
 
 def provider_for(
     settings: CrewSettings,
+    options: SandboxSettings | None = None,
     *,
     runner: RunFn | None = None,
     docker_runner: DockerRun | None = None,
 ) -> SandboxProvider:
-    if settings.sandbox_provider == SANDBOX_DOCKER:
-        return DockerProvider(settings, runner=docker_runner or _run_docker)
-    return LaptopProvider(settings, runner=runner)
+    opts = options or load_sandbox_settings()
+    if opts.provider == SANDBOX_DOCKER:
+        return DockerProvider(settings, runner=docker_runner or _run_docker, options=opts)
+    return LaptopProvider(settings, runner=runner, options=opts)
 
 
-def public_status(settings: CrewSettings) -> dict[str, Any]:
+def public_status(options: SandboxSettings | None = None) -> dict[str, Any]:
+    opts = options or load_sandbox_settings()
     return {
-        "provider": settings.sandbox_provider,
+        "provider": opts.provider,
         "providers": sorted({SANDBOX_LAPTOP, SANDBOX_DOCKER}),
-        "teammate_workspace": settings.teammate_workspace,
+        "teammate_workspace": opts.teammate_workspace,
         "docker_flag": FLAG_DOCKER_SANDBOX,
-        "docker_enabled": settings.docker_sandbox_enabled,
-        "image_configured": bool(settings.sandbox_image),
+        "docker_enabled": opts.docker_enabled,
+        "image_configured": bool(opts.image),
         "network": "none",
     }
 
