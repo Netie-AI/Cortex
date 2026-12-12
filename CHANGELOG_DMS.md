@@ -11,7 +11,9 @@ a sentence plus Retry, never raw HTTP text. A live Working... / Writing a
 reply... strip shows while agents run. Playwright in `tests/ui` clicks
 every control at 390px and 1280px. lint-type-test runs that suite after
 pytest. Supersedes draft PRs #529, #531, #534, #535, #536, #537 (does not
-close them).
+close them). Accuracy tests pin CURRENT_DATE to 2026-12-01 so expired
+listings stay under the 1000-row gate; scoring stays resultset. The full
+listing fix is PR #563.
 
 ## INSIGHTS-NO-SELECT-01 -- 2026-12-02 (dms#647 AI-FLOOR-01)
 

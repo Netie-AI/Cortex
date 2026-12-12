@@ -151,9 +151,11 @@ def _run_canonical(sql: str) -> list[dict]:
     # A live API process holding that lock made canonical SQL fail at random
     # ("IO Error: ... used by another process") — the documented "flaky golden
     # benchmark". Read-only connections share the file.
+    from CortexOS.execution.warehouse import bind_clock
+
     con = get_connection(DEFAULT_DB, read_only=True)
     try:
-        rel = con.execute(sql)
+        rel = con.execute(bind_clock(sql))
         cols = [d[0] for d in rel.description] if rel.description else []
         return [dict(zip(cols, row, strict=False)) for row in rel.fetchall()]
     finally:
