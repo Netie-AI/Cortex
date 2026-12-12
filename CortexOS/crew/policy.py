@@ -78,8 +78,14 @@ INTERNAL_TOOLS = frozenset(
         "ws_write",
         "ws_edit",
         "ws_glob",
+        "run_waves",
     }
 )
+
+# Network / process tools. Off by default, same shape as MCP with the master
+# switch off: CONFIRM until a standing or session grant turns it into ALLOW.
+# The runtime treats leftover CONFIRM as DENY, so they never run unapproved.
+GATED_TOOLS = frozenset({"web_fetch", "run_tests"})
 
 ALLOW = "allow"
 CONFIRM = "confirm"
@@ -158,6 +164,11 @@ def decide(
     if server is None:
         if tool in INTERNAL_TOOLS:
             return ALLOW, "crew-internal tool"
+        if tool in GATED_TOOLS:
+            decision, reason = CONFIRM, "gated tool needs operator approval"
+            if approvals is None:
+                return decision, reason
+            return _apply_approvals(tool, server, decision, reason, approvals, args)
         return DENY, f"unknown internal tool '{tool}'"
     if allowed and not (names & allowed):
         return DENY, f"agent grant does not allow '{tool}'"

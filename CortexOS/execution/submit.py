@@ -25,6 +25,7 @@ from CortexOS.execution.session_manifests import get_session_registry
 from CortexOS.execution.telemetry import new_run_id, record_run
 from CortexOS.execution.warehouse import (
     DEFAULT_DB,
+    bind_clock,
     connection_instance,
     get_connection,
     read_only_queries_enabled,
@@ -446,6 +447,7 @@ def _bump_limit_suffix(sql: str, n: int) -> str | None:
 
 
 def _exec_sql(con: Any, sql: str, params: Sequence[Any] | None) -> Any:
+    sql = bind_clock(sql)
     if params is not None:
         return con.execute(sql, params)
     return con.execute(sql)
@@ -603,8 +605,10 @@ def _execute_sql(
                         if deadline is not None:
                             deadline.restart()
                         try:
-                            counted = con.execute(
-                                "SELECT COUNT(*) FROM (" + _unlimited(safe_sql) + ") _page"
+                            counted = _exec_sql(
+                                con,
+                                "SELECT COUNT(*) FROM (" + _unlimited(safe_sql) + ") _page",
+                                None,
                             ).fetchone()
                             total = int(counted[0]) if counted else None
                         except Exception:  # noqa: BLE001
@@ -614,8 +618,10 @@ def _execute_sql(
                         # The optional page count has its own window (#440).
                         deadline.restart()
                     try:
-                        counted = con.execute(
-                            "SELECT COUNT(*) FROM (" + _unlimited(safe_sql) + ") _page"
+                        counted = _exec_sql(
+                            con,
+                            "SELECT COUNT(*) FROM (" + _unlimited(safe_sql) + ") _page",
+                            None,
                         ).fetchone()
                         total = int(counted[0]) if counted else None
                     except Exception:  # noqa: BLE001
@@ -653,11 +659,7 @@ def _execute_sql(
                         # The served statement has its own window too.
                         deadline.restart()
                     try:
-                        rel = (
-                            con.execute(safe_sql, params)
-                            if params is not None
-                            else con.execute(safe_sql)
-                        )
+                        rel = _exec_sql(con, safe_sql, params)
                         rows_raw = rel.fetchall()
                     except duckdb.Error as exc:
                         # Same class, redacted text: a run-time error quotes post-enforce SQL

@@ -74,6 +74,10 @@ cannot be mistaken for it. Asking back a teammate who is already waiting on you 
 refused (deadlock). wait_for_replies while someone is waiting on you is refused; answer \
 them instead. If a teammate stops without answering, you are told so plainly: report \
 that instead of inventing what they would have said.
+- For a fan-out, call run_waves with items and max_parallel. It runs waves under that \
+cap and returns one merged answer. Do not spawn one teammate per item when a wave will do.
+- web_fetch and run_tests are off until the operator puts them on the standing or \
+session allowlist. If a call is denied, say so. Do not pretend they ran.
 - Computer-control tools may be denied or may wait for operator approval; if a call is denied, \
 tell the user what was denied and why instead of pretending it ran.
 - The human operator is money and decision authority. Do not auto-pay, auto-send, or auto-merge.
@@ -173,6 +177,8 @@ class CrewRuntime:
         self.bridge = bridge
         self.approvals = approvals or ApprovalBook()
         self._llm = llm_chat or llm_mod.chat
+        #: Tests inject a worker; production uses a one-shot model call.
+        self.wave_worker: Any = None
         self._handles: dict[str, AgentHandle] = {}
         self.switch = a2a.Switchboard()
         # agent_id -> {asker_id: question message id}. Lets the runtime stamp
@@ -1704,6 +1710,24 @@ class CrewRuntime:
                 ["question"],
             ),
             spec(
+                "web_fetch",
+                "Fetch one public http(s) URL and return readable text. Off until the"
+                " operator approves it (standing or session allowlist). Loopback and"
+                " private targets are refused.",
+                {
+                    "url": {"type": "string"},
+                    "max_chars": {"type": "integer", "minimum": 100, "maximum": 20000},
+                },
+                ["url"],
+            ),
+            spec(
+                "run_tests",
+                "Run pytest on a relative path under tests/. Off until the operator"
+                " approves it (standing or session allowlist). Not a general shell.",
+                {"path": {"type": "string", "description": "relative path under tests/"}},
+                ["path"],
+            ),
+            spec(
                 "remember",
                 "Store one durable fact for this space as markdown. Survives Clear chat."
                 " name is a slug; description is the one line it will be found by.",
@@ -1824,6 +1848,40 @@ class CrewRuntime:
                         },
                     },
                     ["name", "brief"],
+                )
+            )
+            specs.append(
+                spec(
+                    "run_waves",
+                    "Plan and RUN a fan-out: order items into waves no wider than"
+                    " max_parallel (at most 8), run each wave concurrently, then return"
+                    " one merged answer. Use this instead of spawning one teammate per"
+                    " item. A cycle or unknown dependency is refused.",
+                    {
+                        "items": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "id": {"type": "string"},
+                                    "description": {"type": "string"},
+                                    "depends_on": {
+                                        "type": "array",
+                                        "items": {"type": "string"},
+                                    },
+                                    "cost": {"type": "integer", "minimum": 0},
+                                },
+                                "required": ["id"],
+                            },
+                        },
+                        "max_parallel": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 8,
+                            "description": "wave width; default 4, never above 8",
+                        },
+                    },
+                    ["items"],
                 )
             )
             specs.append(
@@ -1960,6 +2018,8 @@ class CrewRuntime:
             args=args,
         )
         if decision != policy.ALLOW:
+            if name in policy.GATED_TOOLS:
+                self._persist_tool(ctx, row, name, args, f"DENIED: {reason}")
             return f"DENIED: {reason}"
 
         if name == "netie_board":
@@ -2219,6 +2279,28 @@ class CrewRuntime:
             self._persist_tool(ctx, row, name, args, text)
             return text
 
+        if name == "run_waves":
+            if not is_manager:
+                return "DENIED: only the Manager may run waves"
+            text = await self._run_waves(ctx, row, args)
+            self._persist_tool(ctx, row, name, args, text)
+            return text
+
+        if name == "web_fetch":
+            from CortexOS.crew import harness as harness_mod
+
+            max_chars = int(args.get("max_chars") or 12000)
+            text = harness_mod.web_fetch(str(args.get("url") or ""), max_chars=max_chars)
+            self._persist_tool(ctx, row, name, args, text)
+            return text
+
+        if name == "run_tests":
+            from CortexOS.crew import harness as harness_mod
+
+            text = harness_mod.run_tests(str(args.get("path") or ""))
+            self._persist_tool(ctx, row, name, args, text)
+            return text
+
         if name == "spawn_agent":
             return await self._spawn(ctx, row, args)
 
@@ -2335,6 +2417,56 @@ class CrewRuntime:
             raise _AgentFinished(str(args.get("summary", "")))
 
         return f"DENIED: unknown tool '{name}'"
+
+    async def _run_waves(
+        self, ctx: RunContext, row: dict[str, Any], args: dict[str, Any]
+    ) -> str:
+        from CortexOS.crew import dispatch
+        from CortexOS.crew import harness as harness_mod
+
+        raw_items = args.get("items") or []
+        try:
+            cap = int(args.get("max_parallel") or 4)
+            items = dispatch.parse_items(raw_items)
+            worker = self.wave_worker or (
+                lambda item, _ctx=ctx, _row=row: self._default_wave_item(_ctx, _row, item)
+            )
+
+            async def _worker(item: Any) -> str:
+                return await worker(item)
+
+            ran = await harness_mod.run_waves(items, max_parallel=cap, worker=_worker)
+        except (dispatch.DispatchRefused, TypeError, ValueError) as exc:
+            return dispatch.as_error(exc)
+        return ran.render()
+
+    async def _default_wave_item(
+        self, ctx: RunContext, row: dict[str, Any], item: Any
+    ) -> str:
+        """One-shot completion through the existing model client. No new provider path."""
+        space = self.store.get_space(ctx.space_id) or {}
+        route = self._provider(ctx, space, row)
+        model = route.model
+        result = await self._llm(
+            model,
+            [
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a crew teammate. Complete this task. "
+                        "Reply with findings only. Plain ASCII."
+                    ),
+                },
+                {"role": "user", "content": item.description or item.id},
+            ],
+            tools=None,
+            api_base=route.api_base,
+            timeout=self.settings.llm_timeout_s,
+        )
+        if result.model:
+            self._bump_stats(ctx, result)
+        text = (result.text or "").strip()
+        return text or f"(empty result for {item.id})"
 
     async def _spawn(self, ctx: RunContext, row: dict[str, Any], args: dict[str, Any]) -> str:
         live = [
