@@ -222,15 +222,12 @@ items:
   - id: expired_items
     tier: core
     question: "Which items are expired?"
-    match: listing_total
+    match: resultset
     canonical_sql: >
       SELECT sku FROM inventory
       WHERE expiry_date IS NOT NULL AND CAST(expiry_date AS DATE) < CURRENT_DATE
     key_columns: [sku]
-    known_gap: >
-      CURRENT_DATE crossed the 1000-row page cap (1019 SKUs on 2026-12-12).
-      Correctness is the disclosed total_count, not the truncated SKU list.
-    tags: [inventory, time, truncation]
+    tags: [inventory, time]
 
   - id: stale_restock
     tier: target
