@@ -2,8 +2,9 @@
 
 **Last updated:** 2026-12-12 | **Main:** pointer, not a CI result
 
-`expired_items` listings past the 1000-row gate score on `total_count` plus
-`truncated=true`. Warehouse tests can pin CURRENT_DATE. MAX_LIMIT is unchanged.
+`expired_items` listings return the complete result set (full rows equal
+gold). MAX_LIMIT is a display/preview cap. Warehouse tests can pin
+CURRENT_DATE. A truncated page is not a correct listing.
 
 ## Serving image
 

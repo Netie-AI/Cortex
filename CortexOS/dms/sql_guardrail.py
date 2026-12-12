@@ -21,7 +21,10 @@ FORBIDDEN = (
     exp.Alter,
     exp.TruncateTable,
 )
+# Display/preview page only. Listings compute and return the complete set;
+# the chat UI slices this many rows. Do not use this as a compute cap.
 MAX_LIMIT = 1000
+PREVIEW_LIMIT = MAX_LIMIT
 
 # The pre-enforce statement a caller passed, and the total-order page actually
 # fetched. ``ValidateGateResult.safe_sql`` reads this so a seat-locked caller
@@ -43,11 +46,22 @@ def served_page_sql(sql: str | None) -> str | None:
     return (_SERVED_PAGE.get() or {}).get(sql, sql)
 
 
+def executable_sql(result: Any) -> str | None:
+    """SQL that computes the complete listing (not the preview page)."""
+    compute = getattr(result, "compute_sql", None)
+    if compute:
+        return compute
+    return getattr(result, "safe_sql", None)
+
+
 @dataclass(slots=True)
 class GuardrailResult:
     passed: bool
     violations: list[str] = field(default_factory=list)
     safe_sql: str | None = None
+    # Complete listing SQL: no injected MAX_LIMIT. A caller LIMIT is kept.
+    # safe_sql is the preview statement (LIMIT <= MAX_LIMIT).
+    compute_sql: str | None = None
 
 
 def _allowed_tables(semantic: dict[str, Any]) -> set[str]:
@@ -448,22 +462,31 @@ def validate_sql(sql: str, semantic: dict[str, Any]) -> GuardrailResult:
     if violations:
         return GuardrailResult(False, violations, None)
 
-    # Enforce LIMIT
-    limit_node = stmt.args.get("limit")
-    if limit_node is None:
-        stmt.set("limit", exp.Limit(expression=exp.Literal.number(MAX_LIMIT)))
-    else:
-        try:
-            val = int(limit_node.expression.this)
-            if val > MAX_LIMIT:
-                stmt.set("limit", exp.Limit(expression=exp.Literal.number(MAX_LIMIT)))
-        except (TypeError, ValueError, AttributeError):
-            stmt.set("limit", exp.Limit(expression=exp.Literal.number(MAX_LIMIT)))
+    # Preview SQL keeps LIMIT <= MAX_LIMIT (display / DoS). Compute SQL is the
+    # complete listing: no injected cap. A caller LIMIT is the complete answer
+    # for that question and is kept, even when it exceeds the preview page.
+    had_limit = stmt.args.get("limit") is not None
+    user_limit = _limit_value(stmt)
+    compute_stmt = stmt.copy()
+    if not had_limit or user_limit is None:
+        compute_stmt.set("limit", None)
+    elif user_limit > MAX_LIMIT:
+        compute_stmt.set(
+            "limit", exp.Limit(expression=exp.Literal.number(user_limit))
+        )
+
+    preview_stmt = stmt.copy()
+    if (
+        preview_stmt.args.get("limit") is None
+        or user_limit is None
+        or user_limit > MAX_LIMIT
+    ):
+        preview_stmt.set("limit", exp.Limit(expression=exp.Literal.number(MAX_LIMIT)))
 
     # No comments in served SQL: see execution.manifest._served (JOIN-GRANT-ZW part 2).
-    safe = stmt.sql(dialect="duckdb", comments=False)
-
-    return GuardrailResult(True, [], safe)
+    safe = preview_stmt.sql(dialect="duckdb", comments=False)
+    compute = compute_stmt.sql(dialect="duckdb", comments=False)
+    return GuardrailResult(True, [], safe, compute)
 
 
 @dataclass(slots=True)
@@ -538,16 +561,16 @@ def guard_and_execute(sql: str, semantic: dict[str, Any], con) -> tuple[Guardrai
                 log_audit(entry)
                 return stale, [], entry
 
-            # The statement is about to run. Count first so a result that already
-            # fits in the LIMIT keeps its SQL bytes.
+            # Fetch the complete compute statement. Preview LIMIT is display-only.
             if deadline is not None:
                 deadline.restart()
             from CortexOS.execution.warehouse import bind_clock
 
+            exec_sql = executable_sql(result) or result.safe_sql
             try:
                 counted = con.execute(
                     bind_clock(
-                        "SELECT COUNT(*) FROM (" + _unlimited(result.safe_sql) + ") _page"
+                        "SELECT COUNT(*) FROM (" + _unlimited(exec_sql) + ") _page"
                     )
                 ).fetchone()
                 total = int(counted[0]) if counted else None
@@ -555,14 +578,15 @@ def guard_and_execute(sql: str, semantic: dict[str, Any], con) -> tuple[Guardrai
                 total = None
             if deadline is not None:
                 deadline.restart()
-            tied = apply_page_tiebreak(result.safe_sql, semantic, total)
-            if tied != result.safe_sql:
-                result = GuardrailResult(True, [], tied)
+            tied = apply_page_tiebreak(exec_sql, semantic, total)
+            if tied != exec_sql:
+                result = GuardrailResult(True, [], result.safe_sql, tied)
                 entry.safe_sql = tied
+                exec_sql = tied
 
             if deadline is not None:
                 deadline.restart()
-            rel = con.execute(bind_clock(result.safe_sql))
+            rel = con.execute(bind_clock(exec_sql))
             rows_raw = rel.fetchall()
             columns = [d[0] for d in rel.description] if rel.description else []
         except Exception:

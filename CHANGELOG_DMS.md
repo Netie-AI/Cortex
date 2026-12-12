@@ -6,21 +6,24 @@ Agents append one section per shipped feature. Sequential build log.
 
 Bug: `expired_items` (and corpus `ns_expired_list`) lists SKUs with
 `expiry_date < CURRENT_DATE`. The demo warehouse has a growing set of past
-dates, so by 2026-12 the canonical answer is past the 1000-row gate
-(`sql_guardrail.MAX_LIMIT`, `l2_plan_gates` stored SQL + LIMIT 1000). CI
-scored a 1000-row page against 1016+ gold rows as wrong
-(`test_core_tier_all_correct`, `test_corpus_confidently_wrong_zero`). Dependabot
-PRs #558-#561 showed it on main.
+dates, so by 2026-12 the canonical answer is past 1000 rows
+(`sql_guardrail.MAX_LIMIT`). CI scored a 1000-row page against 1016+ gold
+rows as wrong (`test_core_tier_all_correct`,
+`test_corpus_confidently_wrong_zero`). Dependabot PRs #558-#561 showed it
+on main. Scoring that truncated page as correct is not acceptable
+(founder ruling 20:08 SGT).
 
-Fix: score a resultset over the cap as correct only when `truncated` is true,
-`total_count` equals the gold length, the page is exactly MAX_LIMIT rows, and
-those rows are a subset of gold. Silent truncation stays wrong. Warehouse SQL
-can pin CURRENT_DATE / NOW() at execute (`pinned_date`); `sql_used` is
-unchanged. The two gates run on the wall clock and with CURRENT_DATE forced
-to 2027-06-01. MAX_LIMIT is not raised.
+Fix: keep the warehouse CURRENT_DATE pin (`pinned_date`). Listings compute
+the complete set (`compute_sql`, no injected LIMIT). The full rows are
+materialized to CSV/Parquet under `data/engine/results/` with
+`total_count`. The answer references the complete set. Chat UI previews
+the first 1000 and downloads the full CSV. The scorer compares the full
+set to gold. MAX_LIMIT stays a display/preview cap only. A caller LIMIT
+(e.g. LIMIT 5) is still the complete answer for that question. Gates run
+today and with CURRENT_DATE forced to 2027-06-01.
 
 Tests: `tests/dms/test_accuracy_benchmark.py`, `tests/dms/test_corpus_seeds.py`,
-`tests/dms/test_warehouse_clock.py`.
+`tests/dms/test_warehouse_clock.py`, `tests/dms/test_complete_listing.py`.
 
 ## INSIGHTS-NO-SELECT-01 -- 2026-12-02 (dms#647 AI-FLOOR-01)
 
