@@ -1,6 +1,10 @@
 # STATUS.md
 
-**Last updated:** 2026-12-02 | **Main:** `716dbb0` (pointer, not a CI result)
+**Last updated:** 2026-12-12 | **Main:** pointer, not a CI result
+
+`expired_items` listings return the complete result set (full rows equal
+gold). MAX_LIMIT is a display/preview cap. Warehouse tests can pin
+CURRENT_DATE. A truncated page is not a correct listing.
 
 ## Serving image
 

@@ -1151,7 +1151,11 @@ def _session_runner(verified: Any) -> RunSql:
         gate = run_gate(statement, load_semantic_layer())
         if not gate.passed or not gate.safe_sql:
             raise RuntimeError(f"SQL gate refused the statement: {gate.violations}")
-        rows, _queue_ms, _exec_ms = submit.execute_sql(verified, gate.safe_sql)
+        from CortexOS.dms.sql_guardrail import executable_sql
+
+        rows, _queue_ms, _exec_ms = submit.execute_sql(
+            verified, executable_sql(gate) or gate.safe_sql
+        )
         return list(rows)
 
     return run

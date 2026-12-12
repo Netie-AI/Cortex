@@ -28,7 +28,9 @@ import sqlglot
 
 from CortexOS.dms.sql_guardrail import (
     MAX_LIMIT,
+    PREVIEW_LIMIT,
     AuditEntry,
+    executable_sql,
     guard_and_execute,
     log_audit,
 )
@@ -1310,7 +1312,10 @@ def _true_count(
         tree.set("limit", None)
         tree.set("order", None)
         inner = tree.sql(dialect="duckdb")
-        return int(con.execute(f"SELECT COUNT(*) AS n FROM ({inner}) _t").fetchone()[0])
+        from CortexOS.execution.warehouse import bind_clock
+
+        count_sql = bind_clock(f"SELECT COUNT(*) AS n FROM ({inner}) _t")
+        return int(con.execute(count_sql).fetchone()[0])
     except Exception:  # noqa: BLE001
         return None
 
@@ -2355,7 +2360,9 @@ def _answer_bound(
             log_audit(entry)
         else:
             try:
-                rows, _, _ = execute_sql(verified, gate.safe_sql)
+                rows, _, _ = execute_sql(
+                    verified, executable_sql(gate) or gate.safe_sql
+                )
             except SqlGateAbstain as exc:
                 entry.passed = False
                 entry.violations = list(exc.violations)
@@ -2372,7 +2379,7 @@ def _answer_bound(
                         reason=f"{type(exc).__name__}: {exc}",
                     )
                 )
-            total_count = _true_count(gate.safe_sql, verified=verified)
+            total_count = len(rows)
             entry.row_count = len(rows)
             log_audit(entry)
     else:
@@ -2390,9 +2397,7 @@ def _answer_bound(
                 total_count = len(rows) if guard_result.passed else None
             else:
                 guard_result, rows, entry = guard_and_execute(sql, semantic, con)
-                total_count = (
-                    _true_count(guard_result.safe_sql, con) if guard_result.passed else None
-                )
+                total_count = len(rows) if guard_result.passed else None
         finally:
             con.close()
 
@@ -2444,17 +2449,30 @@ def _answer_bound(
     if layer == "generated" and badge != "L2_VALIDATED":
         return _abs("L2 serve blocked: plausibility did not pass")
 
-    truncated = total_count is not None and len(rows) >= MAX_LIMIT and total_count > len(rows)
+    served_sql = executable_sql(guard_result) or guard_result.safe_sql
+    n_rows = len(rows)
+    total_count = n_rows if total_count is None else total_count
+    # Complete listing: truncated is never a scoring/answer cap. Preview is UI.
+    truncated = False
+    preview_truncated = n_rows > PREVIEW_LIMIT
+    from CortexOS.execution.result_store import write_listing
+
+    result_artifact = write_listing(audit_id, rows) if n_rows > PREVIEW_LIMIT else None
     answer_text = synthesize_answer(rows, question)
-    if truncated:
-        answer_text = f"{total_count} rows match; showing the first {len(rows)}.\n" + answer_text
+    if preview_truncated:
+        answer_text = (
+            f"{total_count} rows match (complete set). "
+            f"Chat shows a preview of the first {PREVIEW_LIMIT}; "
+            "download the full listing.\n"
+            + answer_text
+        )
 
     # Remember last successful turn for follow-ups (scoped to Space)
     _remember(
         session_id,
         {
             "question": question,
-            "sql": guard_result.safe_sql,
+            "sql": served_sql,
             "metric_id": metric_id,
             "layer": layer,
             "rows": rows[:50],
@@ -2472,21 +2490,23 @@ def _answer_bound(
             question,
             metric_id=metric_id if layer != "certified" else None,
             params=metric_slots,
-            sql=guard_result.safe_sql,
+            sql=served_sql,
             layer=layer,
         )
 
     result = {
         "answer": answer_text,
-        "sql_used": guard_result.safe_sql,
+        "sql_used": served_sql,
         "chart_spec": build_chart_spec(rows, question),
         "audit_id": audit_id,
         "violations_blocked": [],
         "route": "sql",
-        "row_count": len(rows),
+        "row_count": n_rows,
         "rows": rows,
-        "total_count": total_count if total_count is not None else len(rows),
+        "total_count": total_count if total_count is not None else n_rows,
         "truncated": truncated,
+        "preview_truncated": preview_truncated,
+        "result_artifact": result_artifact,
         "source_table": _source_table_for_answer(sql),
         "layer": layer,
         "badge": badge,
@@ -2494,7 +2514,7 @@ def _answer_bound(
         "metric_id": metric_id,
         "query_plan": ask_plan(
             question,
-            guard_result.safe_sql,
+            served_sql,
             layer=layer,
             metric_id=metric_id,
             skill_score=skill_score,

@@ -1279,7 +1279,9 @@ def plan_sql_answer(
             failures.append(detail)
             return None
 
-        served_sql = gate.source_sql or gate.safe_sql
+        from CortexOS.dms.sql_guardrail import executable_sql
+
+        served_sql = executable_sql(gate) or gate.source_sql or gate.safe_sql
         try:
             tables = _sql_tables(served_sql)
         except Exception as exc:  # noqa: BLE001

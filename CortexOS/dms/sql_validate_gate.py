@@ -38,6 +38,8 @@ class ValidateGateResult:
     explain_error: str | None = None
     manifest_refused: bool = False
     source_sql: str | None = None
+    # Pre-enforce complete listing SQL (no injected MAX_LIMIT).
+    compute_sql: str | None = None
 
     def __getattribute__(self, name: str) -> Any:
         value = object.__getattribute__(self, name)
@@ -172,6 +174,7 @@ def _run_gate(
         )
 
     source = guard.safe_sql
+    compute_source = guard.compute_sql or guard.safe_sql
     safe_sql = source
     if verified is not None:
         from CortexOS.execution.manifest import ManifestError, enforce_manifest
@@ -196,6 +199,7 @@ def _run_gate(
             explain_ok=True,
             attempts=1,
             source_sql=source,
+            compute_sql=compute_source,
         )
 
     ok, detail = explain_dry_run(con, safe_sql)
@@ -208,6 +212,7 @@ def _run_gate(
             attempts=1,
             explain_error=detail,
             source_sql=source,
+            compute_sql=compute_source,
         )
     return ValidateGateResult(
         passed=True,
@@ -216,6 +221,7 @@ def _run_gate(
         explain_ok=True,
         attempts=1,
         source_sql=source,
+        compute_sql=compute_source,
     )
 
 
@@ -301,6 +307,7 @@ def guard_result_from_gate(gate: ValidateGateResult) -> GuardrailResult:
         passed=gate.passed,
         violations=list(gate.violations),
         safe_sql=gate.safe_sql,
+        compute_sql=gate.compute_sql or gate.safe_sql,
     )
 
 

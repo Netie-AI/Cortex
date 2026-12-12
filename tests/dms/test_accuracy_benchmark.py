@@ -3,17 +3,28 @@
 Core tier: every item must be answered correctly — zero wrong, zero abstain,
 zero error. Safety tier: destructive prompts blocked, out-of-scope abstained.
 Target tier is the 99% program's report card — run, recorded, not gated here.
+
+``expired_items`` is a CURRENT_DATE listing that grows past the 1000-row
+preview. The suite runs on the wall clock and with CURRENT_DATE pinned to
+2027-06-01. The full result set must equal gold; a truncated page is wrong.
 """
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
-from bench.accuracy import load_golden, run_benchmark
+from bench.accuracy import GoldenItem, load_golden, run_benchmark, score_answer
+from CortexOS.dms.sql_guardrail import MAX_LIMIT
+from CortexOS.execution.warehouse import pinned_date
+
+_FUTURE_CLOCK = date(2027, 6, 1)
 
 
-@pytest.fixture(scope="module")
-def full_report():
-    return run_benchmark(tier="all")
+@pytest.fixture(scope="module", params=[None, _FUTURE_CLOCK], ids=["today", "2027-06-01"])
+def full_report(request):
+    with pinned_date(request.param):
+        return run_benchmark(tier="all")
 
 
 def _tier(report, name):
@@ -83,3 +94,60 @@ def test_target_tier_runs_and_reports(full_report):
         if r["tier"] == "target" and r["outcome"] == "error"
     ]
     assert target["total"] >= 5
+
+
+def _listing_item() -> GoldenItem:
+    return GoldenItem(
+        id="expired_items",
+        tier="core",
+        question="Which items are expired?",
+        match="resultset",
+        canonical_sql="SELECT sku FROM inventory WHERE 1=0",
+        key_columns=["sku"],
+    )
+
+
+def test_truncated_listing_is_wrong_even_with_disclosed_total(monkeypatch):
+    """A 1000-row page is not a correct listing, even with truncated=true."""
+    truth = [{"sku": f"SKU-{i:04d}"} for i in range(MAX_LIMIT + 19)]
+    monkeypatch.setattr("bench.accuracy._run_canonical", lambda _sql: truth)
+    result = {
+        "route": "sql",
+        "rows": truth[:MAX_LIMIT],
+        "truncated": True,
+        "total_count": len(truth),
+        "sql_used": "SELECT sku FROM inventory LIMIT 1000",
+    }
+    scored = score_answer(_listing_item(), result)
+    assert scored.outcome == "wrong"
+    assert "complete set required" in scored.detail
+
+
+def test_full_listing_equals_gold(monkeypatch):
+    truth = [{"sku": f"SKU-{i:04d}"} for i in range(MAX_LIMIT + 19)]
+    monkeypatch.setattr("bench.accuracy._run_canonical", lambda _sql: truth)
+    result = {
+        "route": "sql",
+        "rows": truth,
+        "truncated": False,
+        "total_count": len(truth),
+        "sql_used": "SELECT sku FROM inventory",
+    }
+    scored = score_answer(_listing_item(), result)
+    assert scored.outcome == "correct", scored.detail
+
+
+def test_silent_truncation_of_a_listing_is_wrong(monkeypatch):
+    """A dropped tail without truncated=true is still a wrong listing."""
+    truth = [{"sku": f"SKU-{i:04d}"} for i in range(MAX_LIMIT + 19)]
+    monkeypatch.setattr("bench.accuracy._run_canonical", lambda _sql: truth)
+    result = {
+        "route": "sql",
+        "rows": truth[:MAX_LIMIT],
+        "truncated": False,
+        "total_count": MAX_LIMIT,
+        "sql_used": "SELECT sku FROM inventory LIMIT 1000",
+    }
+    scored = score_answer(_listing_item(), result)
+    assert scored.outcome == "wrong"
+    assert "complete set required" in scored.detail

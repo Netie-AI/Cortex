@@ -107,6 +107,32 @@ _METRIC_EXACT_412_EXACT_DIFF = {
         ),
     ),
 }
+# Founder ruling 2026-12-12: complete listings, 1000 is preview only.
+_COMPLETE_LISTING_563_BASE = "c37fef87440b86231c6065d16aec6f934387a72e"
+_COMPLETE_LISTING_563_BRANCH_EXCEPTIONS = {
+    "cursor/freeze-expired-items-clock-48ce": frozenset(
+        {
+            "CortexOS/dms/answer_engine.py",
+            "CortexOS/dms/l2_generation.py",
+        }
+    )
+}
+_COMPLETE_LISTING_563_EXACT_DIFF = {
+    "CortexOS/dms/answer_engine.py": (
+        "c2cbb1a081fe0a58c8f73b874170b365b5f38148c9bf9e370dc192b45d98d3a5",
+        (
+            "PREVIEW_LIMIT",
+            "executable_sql",
+            "write_listing",
+            "preview_truncated",
+            "result_artifact",
+        ),
+    ),
+    "CortexOS/dms/l2_generation.py": (
+        "da91da2c9fad7d1d8aa9cbec0670a152f859f14553b9c8cdc8c56dd4e8fba002",
+        ("executable_sql",),
+    ),
+}
 
 
 def _ranking() -> dict[str, Any]:
@@ -441,6 +467,55 @@ def _is_exact_metric_exact_412_seam(path: str) -> bool:
     return True
 
 
+def _is_exact_complete_listing_563_seam(path: str) -> bool:
+    """Allow only this branch's complete-listing seam (preview cap, full set)."""
+    allowed = _COMPLETE_LISTING_563_BRANCH_EXCEPTIONS.get(_branch_name(), frozenset())
+    if path not in allowed:
+        return False
+    expected = _COMPLETE_LISTING_563_EXACT_DIFF.get(path)
+    if expected is None:
+        return False
+    if _git("cat-file", "-e", f"{_COMPLETE_LISTING_563_BASE}^{{commit}}").returncode != 0:
+        _git("fetch", "--depth=1", "origin", _COMPLETE_LISTING_563_BASE)
+    diff = _git(
+        "diff",
+        "--no-ext-diff",
+        "--unified=0",
+        f"{_COMPLETE_LISTING_563_BASE}..HEAD",
+        "--",
+        path,
+    )
+    assert diff.returncode == 0, diff.stderr
+    expected_digest, seam_symbols = expected
+    for symbol in seam_symbols:
+        assert symbol in diff.stdout, (
+            f"complete-listing seam missing {symbol!r} in {path}"
+        )
+    stable_diff = "\n".join(
+        line for line in diff.stdout.splitlines() if not line.startswith("index ")
+    )
+    digest = hashlib.sha256(f"{stable_diff}\n".encode()).hexdigest()
+    assert digest == expected_digest, (
+        f"complete-listing exception covers only its exact seam in {path}; "
+        "any other edit needs its own license"
+    )
+    license_diff = _git(
+        "diff",
+        "--no-ext-diff",
+        "--unified=0",
+        f"{_COMPLETE_LISTING_563_BASE}..HEAD",
+        "--",
+        "tests/test_crew/test_prompt_harness_climb.py",
+    )
+    assert license_diff.returncode == 0, license_diff.stderr
+    assert "_is_exact_complete_listing_563_seam" in license_diff.stdout
+    assert (
+        "test_other_branch_editing_complete_listing_563_still_trips_guard"
+        in license_diff.stdout
+    )
+    return True
+
+
 # FDE-CORTEX-SPACE-CATALOG-01: same license as test_cot_climb. The contract
 # file and the ask path move together, and only on this branch's exact diff.
 _SPACE_CATALOG_01_BASE = "6e1b42821ec6aeecc0dcaea6c980945223413f8a"
@@ -514,6 +589,7 @@ def test_branch_does_not_dual_write_freeze_or_liberty_or_freeroute() -> None:
             or _is_exact_c7_04_288_seam(path)
             or _is_exact_c7_05_104p2_seam(path)
             or _is_exact_metric_exact_412_seam(path)
+            or _is_exact_complete_listing_563_seam(path)
             or _is_exact_space_catalog_01_seam(path)
         )
     ]
@@ -549,6 +625,14 @@ def test_other_branch_editing_metric_exact_412_still_trips_guard(
     monkeypatch.setenv("GITHUB_HEAD_REF", "cursor/not-delayed-exact-metric-unlicensed")
     path = "CortexOS/dms/answer_engine.py"
     assert _is_exact_metric_exact_412_seam(path) is False
+
+
+def test_other_branch_editing_complete_listing_563_still_trips_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GITHUB_HEAD_REF", "cursor/not-complete-listing-unlicensed")
+    path = "CortexOS/dms/answer_engine.py"
+    assert _is_exact_complete_listing_563_seam(path) is False
 
 
 @pytest.mark.asyncio

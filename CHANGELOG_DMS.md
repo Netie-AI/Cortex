@@ -2,6 +2,29 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## EXPIRED-ITEMS-CLOCK -- 2026-12-12
+
+Bug: `expired_items` (and corpus `ns_expired_list`) lists SKUs with
+`expiry_date < CURRENT_DATE`. The demo warehouse has a growing set of past
+dates, so by 2026-12 the canonical answer is past 1000 rows
+(`sql_guardrail.MAX_LIMIT`). CI scored a 1000-row page against 1016+ gold
+rows as wrong (`test_core_tier_all_correct`,
+`test_corpus_confidently_wrong_zero`). Dependabot PRs #558-#561 showed it
+on main. Scoring that truncated page as correct is not acceptable
+(founder ruling 20:08 SGT).
+
+Fix: keep the warehouse CURRENT_DATE pin (`pinned_date`). Listings compute
+the complete set (`compute_sql`, no injected LIMIT). The full rows are
+materialized to CSV/Parquet under `data/engine/results/` with
+`total_count`. The answer references the complete set. Chat UI previews
+the first 1000 and downloads the full CSV. The scorer compares the full
+set to gold. MAX_LIMIT stays a display/preview cap only. A caller LIMIT
+(e.g. LIMIT 5) is still the complete answer for that question. Gates run
+today and with CURRENT_DATE forced to 2027-06-01.
+
+Tests: `tests/dms/test_accuracy_benchmark.py`, `tests/dms/test_corpus_seeds.py`,
+`tests/dms/test_warehouse_clock.py`, `tests/dms/test_complete_listing.py`.
+
 ## INSIGHTS-NO-SELECT-01 -- 2026-12-02 (dms#647 AI-FLOOR-01)
 
 Bug: in the DMS armed run on cortexgrade (dms e0d9df22, cloud hops), hr08 and
