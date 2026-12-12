@@ -1,6 +1,14 @@
 # STATUS.md
 
-**Last updated:** 2026-12-02 | **Main:** `716dbb0` (pointer, not a CI result)
+**Last updated:** 2026-12-12 | **Main:** `716dbb0` (pointer, not a CI result)
+
+## Crew UI
+
+Crew at `/` is one chat column below 720px (Menu / Spaces / Work drawers).
+Controls use `--crew-*` sizes in `tokens.css`. Errors show a sentence and
+Retry. `#agentProgress` is live while a run is working. Playwright
+`tests/ui` clicks every control at 390px and 1280px. This line is a
+pointer, not a CI result. Refs #519 #520 #521 #522 #523.
 
 ## Serving image
 
