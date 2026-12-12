@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 from CortexOS.crew.config import BACKEND_CF_COMPUTER, BACKEND_LAPTOP, FLAG_CF_COMPUTER
+from CortexOS.crew.sandbox_settings import BACKEND_DOCKER, FLAG_DOCKER_SANDBOX
 
 # Windows-MCP capture/timing tools that observe but do not act. Everything not
 # listed here is treated as mutating - fail closed on unknown tools.
@@ -78,6 +79,11 @@ INTERNAL_TOOLS = frozenset(
         "ws_write",
         "ws_edit",
         "ws_glob",
+        # #507 teammate worktrees: the Manager compares candidates and picks one
+        # into the space workspace. Local files only; the runtime refuses both
+        # to teammates and outside CREW_TEAMMATE_WORKSPACE=worktree.
+        "ws_compare",
+        "ws_pick",
     }
 )
 
@@ -233,19 +239,24 @@ def decide_runtime(
     backend: str,
     isolate_enabled: bool,
     approved: bool = False,
+    docker_enabled: bool = False,
 ) -> tuple[str, str]:
-    """Gate one dual-path exec. Laptop uses the existing gh allowlist; isolate
-    additionally requires CREW_CF_COMPUTER=1. Unknown binaries never run."""
+    """Gate one exec. Laptop uses the existing gh allowlist; isolate
+    additionally requires CREW_CF_COMPUTER=1 and a docker teammate sandbox
+    CREW_DOCKER_SANDBOX=1. The allowlist and the confirm rule are the same on
+    every backend: isolation never widens what may run. Unknown binaries never run."""
     if not argv or not str(argv[0]).strip():
         return DENY, "empty argv"
     backend = (backend or "").strip().lower().replace("_", "-")
-    if backend not in {BACKEND_LAPTOP, BACKEND_CF_COMPUTER}:
+    if backend not in {BACKEND_LAPTOP, BACKEND_CF_COMPUTER, BACKEND_DOCKER}:
         return DENY, f"unknown runtime backend '{backend}'"
     if backend == BACKEND_CF_COMPUTER and not isolate_enabled:
         return DENY, (
             f"cloudflare-computer isolate is off: set {FLAG_CF_COMPUTER}=1 "
             "(PREVIEW only, not production)"
         )
+    if backend == BACKEND_DOCKER and not docker_enabled:
+        return DENY, f"docker teammate sandbox is off: set {FLAG_DOCKER_SANDBOX}=1"
     binary = _argv0(argv)
     if binary not in LOCAL_SHELL_ALLOWLIST:
         return DENY, f"local tool '{binary or argv[0]}' is not on the approved allowlist"
