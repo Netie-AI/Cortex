@@ -222,11 +222,12 @@ items:
   - id: expired_items
     tier: core
     question: "Which items are expired?"
-    match: resultset
+    match: listing_total
     canonical_sql: >
       SELECT sku FROM inventory
       WHERE expiry_date IS NOT NULL AND CAST(expiry_date AS DATE) < CURRENT_DATE
     key_columns: [sku]
+    known_gap: "CURRENT_DATE listing now exceeds max_limit_1000; gold is the disclosed total"
     tags: [inventory, time]
 
   - id: stale_restock
