@@ -39,7 +39,8 @@ def scorer_report(
     items = ([("headline", report["headline"])] if report.get("headline") else []) + [
         (f"finding_{i}", item) for i, item in enumerate(report.get("findings", []))
     ]
-    claims, cited_facts = [], []
+    claims: list[dict[str, Any]] = []
+    cited_facts: list[str] = []
     for item_id, item in items:
         cited = [claims_by_id[c] for c in item["claim_ids"] if c in claims_by_id]
         departments = list(dict.fromkeys(c["department"] for c in cited))
