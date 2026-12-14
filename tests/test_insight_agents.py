@@ -669,3 +669,32 @@ def test_the_cli_names_a_long_park_and_how_to_resume(
     assert rc == 3
     assert "gemini-3.1-flash-lite" in err and "23975 s" in err
     assert "resume --run-id r-park" in err and "Traceback" not in err
+
+
+# --- D1: one command runs a company review ---------------------------------
+
+
+def test_the_run_command_does_a_company_review_offline(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``python -m CortexOS.insight_agents run`` end to end, fake asker and models."""
+    from CortexOS.insight_agents import __main__ as cli
+
+    monkeypatch.setattr(cli, "DmsAsker", lambda url=None: FakeAsker())
+    monkeypatch.setattr(cli, "FreeRouteModels", FakeModels)
+    out = tmp_path / "record.json"
+    rc = cli.main(["run", "--space", "kestrel", "--question", "Which department has a problem?",
+                   "--mode", "review", "--db", str(tmp_path / "r.db"), "--out", str(out)])
+    assert rc == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["mode"] == "review"
+    assert summary["spawned_units"] == ["sales", "ops", "hr", "finance"]
+    saved = RunStore(tmp_path / "r.db").get(summary["run_id"])
+    assert saved["status"] == "done"
+    assert saved["spawned_units"] == summary["spawned_units"]
+    record = json.loads(out.read_text(encoding="utf-8"))
+    text = _report_text(record)
+    for figure in ("18.3%", "17 stockout", "lost 9", "RM1.25M"):
+        assert figure in text
+    for item in record["report"]["findings"]:
+        assert item["fact_ids"]
