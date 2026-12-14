@@ -46,6 +46,8 @@ export default function ResultGrid({
     return Object.keys(rows[0]);
   }, [rows]);
 
+  const PREVIEW_LIMIT = 1000;
+
   const displayRows = useMemo(() => {
     let data = rows.map((r, i) => ({ ...r, __row_id: i }));
     if (sortCol) {
@@ -59,18 +61,21 @@ export default function ResultGrid({
     return data;
   }, [rows, sortCol, sortDir]);
 
+  const previewTruncated = !pivot && displayRows.length > PREVIEW_LIMIT;
+  const visibleRows = previewTruncated ? displayRows.slice(0, PREVIEW_LIMIT) : displayRows;
+
   const gridCols = pivot
-    ? displayRows.map((_, i) => `ROW_${i}`)
+    ? visibleRows.map((_, i) => `ROW_${i}`)
     : columns;
   const gridRows = pivot
     ? columns.map((col) => {
         const row = { __label: col };
-        displayRows.forEach((r, i) => {
+        visibleRows.forEach((r, i) => {
           row[`ROW_${i}`] = r[col];
         });
         return row;
       })
-    : displayRows;
+    : visibleRows;
 
   function toggleSort(col) {
     if (sortCol === col) {
@@ -162,6 +167,11 @@ export default function ResultGrid({
           </button>
         </div>
       </div>
+      {previewTruncated && (
+        <div className="cx-grid-preview-note">
+          Showing {PREVIEW_LIMIT} of {displayRows.length} rows. Download CSV for the complete set.
+        </div>
+      )}
 
       <div className="cx-grid-scroll">
         <table className="cx-grid-table">
