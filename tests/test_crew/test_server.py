@@ -86,9 +86,10 @@ def test_ui_index_is_served(client) -> None:
     assert "Cortex Crew" in page.text
     assert "Providers / API keys" in page.text
     assert "/crew.css" in page.text
+    assert "/tokens.css" in page.text
     assert 'href="/stolen.css"' not in page.text
     assert "Hide spaces" in page.text
-    assert "Hide belt" in page.text
+    assert "Hide work panel" in page.text
     assert "Plugins" in page.text
     assert "Drop chats" in page.text
     assert "drop-veil" in page.text
@@ -99,7 +100,8 @@ def test_ui_index_is_served(client) -> None:
     assert "This computer" in page.text
     assert "Teach" in page.text
     assert "Collections" in page.text
-    assert "HITL lease" in page.text
+    assert "Waiting on you" in page.text
+    assert "HITL" not in page.text
     assert "Heartbeat / wakes" in page.text
     assert "Needs you" in page.text
     assert "Crew owns leases" in page.text
@@ -129,7 +131,9 @@ def test_ui_index_is_served(client) -> None:
     assert "Claim" in page.text
     assert "Release" in page.text
     assert 'encodeURI(ticket)' in page.text
-    assert "resp.status === 409" in page.text
+    # A claim/release conflict maps through the reason table and offers no retry.
+    assert '"409:/crew/tickets/{id}/claim"' in page.text
+    assert 'toast(sayHttpError(resp.status, data, "/crew/tickets/{id}/" + act), "bad");' in page.text
     assert "No silent retry." in page.text
     assert '/crew/tickets/" + encodeURI(ticket) + "/" + act' in page.text
     assert "Control does not assign" in page.text
@@ -154,7 +158,7 @@ def test_ui_index_is_served(client) -> None:
     assert "Ask the Manager. Type / for commands, @ for a teammate." in page.text
     assert 'id="suggest"' in page.text
     assert "/crew/commands" in page.text
-    assert "composer__suggest" in page.text
+    assert "crew-draft-menu" in page.text
     assert "Login or 2FA. Take over this computer." in page.text
     assert "Done, I logged in" in page.text
     assert "class=\"takeover\"" in page.text or 'class="takeover"' in page.text
@@ -182,9 +186,13 @@ def test_ui_index_is_served(client) -> None:
     assert "Cancel never kills Manager" in page.text
     stolen = client.http.get("/stolen.css")
     assert stolen.status_code == 410
+    tokens = client.http.get("/tokens.css")
+    assert tokens.status_code == 200
+    assert b"--crew-control-h-default" in tokens.content
     css = client.http.get("/crew.css")
     assert css.status_code == 200
     assert b"--spaces-w" in css.content
+    assert b"agent-progress" in css.content
     assert b"belt--shut" in css.content
     assert b"needs-you" in css.content
     assert b"role-chip--hit" in css.content
@@ -192,7 +200,7 @@ def test_ui_index_is_served(client) -> None:
     assert b"drop-veil" in css.content
     assert b".orb" in css.content
     assert b"scope-chip" in css.content
-    assert b"composer__suggest" in css.content
+    assert b"crew-draft-menu" in css.content
     assert b".thread" in css.content
     assert b"thread--dead" in css.content
     assert b"thread--waiting" in css.content
