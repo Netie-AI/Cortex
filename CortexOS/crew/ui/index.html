@@ -35,7 +35,7 @@
     <div class="appshell__body">
       <section class="shell-plane" id="plane-home">
         <h1>Cortex</h1>
-        <p class="hint">Brains=Cortex. Keys=OpenVault. Launch=Control. Chat-spawn=Crew. Canvas=Constructor. Planes stay separate.</p>
+        <p class="hint">Start here. Open Crew to chat with your agents, or pick another app below.</p>
         <div class="app-tiles" id="homeTiles"></div>
       </section>
       <section class="shell-plane" id="plane-apps">
@@ -47,18 +47,18 @@
       <section class="shell-plane" id="plane-control">
         <h1>Control</h1>
         <div class="shell-banner" id="controlBanner">Display only F-0030</div>
-        <p class="hint">GET display surfaces on :8040. No converse copy. No POST run/goal/route/secrets.</p>
+        <p class="hint">A read-only view of the Control app. Nothing on this page starts or changes work.</p>
         <div class="chip-row">
           <a class="ghost" id="controlOpen" href="http://127.0.0.1:8040/" target="_blank" rel="noopener">Open Control</a>
         </div>
         <iframe class="shell-frame" id="controlFrame" title="Control display" sandbox="allow-scripts allow-same-origin"></iframe>
         <div id="controlSurfaces"></div>
-        <div class="eyebrow">LIBERTY SEEK (Crew GET, display only)</div>
-        <div id="controlLiberty" class="empty">GET /crew/liberty - Control does not POST seek</div>
+        <div class="eyebrow">Goals (read only)</div>
+        <div id="controlLiberty" class="empty">Goals appear here. Control only shows them.</div>
       </section>
       <section class="shell-plane" id="plane-audit">
         <h1>Audit</h1>
-        <p class="hint">Constructor RSF Audit/Operate. Status is CERTIFIED, ABSTAIN, or REFUSE. No invent-green.</p>
+        <p class="hint">See whether each answer was proven, held back or refused. Nothing is marked as proven without a real check.</p>
         <div class="chip-row">
           <a class="ghost" id="auditOpen" href="/cortex/constructor/" target="_blank" rel="noopener">Open Constructor</a>
         </div>
@@ -70,7 +70,7 @@
       </section>
       <section class="shell-plane" id="plane-insights">
         <h1>Insights</h1>
-        <p class="hint">Intent then ontology (where + importance) then constrained DMS ask. Generate uses OpenVault FreeRoute (fail-closed if unarmed). CERTIFIED, ABSTAIN, or REFUSE. Never invent numbers. Excel/PPT deferred.</p>
+        <p class="hint">Ask a business question and get an answer backed by a real database query. With no model key set, nothing is generated.</p>
         <div class="life-spawn">
           <input id="insightsIntent" placeholder="metric or path intent" />
           <button class="ghost" id="insightsOntology" type="button">Ontology</button>
@@ -209,6 +209,7 @@
               <input id="assignLane" placeholder="lane (editor)" />
               <button class="ghost" id="assignGo" type="button">Assign</button>
             </div>
+            <p class="warn" data-field-error="assignBrief" hidden></p>
             <div id="assignMap" class="empty">loading destinations...</div>
           </div>
           <div class="block">
@@ -231,6 +232,7 @@
             </select>
             <button class="ghost" id="spawnTeammate" type="button">Spawn teammate</button>
           </div>
+          <p class="warn" data-field-error="spawnName" hidden></p>
           <div id="agents" class="empty empty--orb">No agents yet.</div>
         </div>
         <div class="block" id="memoryPanel">
@@ -265,7 +267,7 @@
           <div id="activity" class="empty empty--orb">Agent-to-agent traffic lands here.</div>
         </div>
         <div class="block">
-          <h2>HITL lease</h2>
+          <h2>Waiting on you</h2>
           <div id="confirms" class="empty">None pending. Human is money and decision authority.</div>
         </div>
         <div class="block">
@@ -294,7 +296,7 @@
   <div class="toasts" id="toasts"></div>
   <div class="takeover" id="takeover" hidden>
     <div class="takeover__box" role="dialog" aria-modal="true" aria-labelledby="takeoverTitle">
-      <p class="takeover__kicker">HITL lease</p>
+      <p class="takeover__kicker">Waiting on you</p>
       <h2 id="takeoverTitle">Login or 2FA. Take over this computer.</h2>
       <p class="empty" id="takeoverBody">The agent stopped before typing secrets. Finish Chrome yourself. This stays up until you click Done, Let the agent click, or Deny.</p>
       <pre class="takeover__args" id="takeoverArgs"></pre>
@@ -387,6 +389,10 @@
     const $ = (id) => document.getElementById(id);
     const REASON_SAY = {
       "409:/crew/tickets/scale": "No tickets are ready to assign",
+      "409:/crew/tickets/{id}/claim": "This ticket is already taken. Pick a different ticket.",
+      "409:/crew/tickets/{id}/release": "Nothing to release: this ticket is not held, or the Ticket Runner owns it.",
+      "403:/crew/tickets/{id}/release": "Only the teammate holding this ticket can release it.",
+      "409:/crew/tickets/build": "A teammate is already seated on this ticket.",
       "400": "Fill the required fields and try again."
     };
     const STATUS_SAY = {
@@ -401,7 +407,9 @@
       const mapped = REASON_SAY[status + ":" + (path || "")] || REASON_SAY[String(status)];
       if (mapped) return mapped;
       crewErrSeq += 1;
-      const id = "crew-err-" + crewErrSeq;
+      const id = "crew-err-" + Date.now().toString(36) + "-" + crewErrSeq;
+      // The id ties the sentence on screen to the raw status in the console.
+      console.warn(id, status, path || "", data && data.detail);
       return "Something went wrong. Copy this id and tell an operator: " + id;
     }
     function setFieldError(id, text) {
@@ -951,7 +959,7 @@
       const waiting = threads.filter((t) => t.status === "waiting").length;
       const dead = threads.filter((t) => t.status === "dead").length;
       if (state.agents.length) chips.push(`<span class="chip-mini">subagent ${state.agents.length}</span>`);
-      if (state.confirms.some((c) => c.status === "pending")) chips.push(`<span class="chip-mini stall">interrupt HITL</span>`);
+      if (state.confirms.some((c) => c.status === "pending")) chips.push(`<span class="chip-mini stall">waiting on you</span>`);
       if (waiting) chips.push(`<span class="chip-mini stall">${waiting} waiting</span>`);
       if (dead) chips.push(`<span class="chip-mini stall">${dead} dead</span>`);
       const lifeCounts = { idle: 0, waiting: 0, goal: 0, stopped: 0, active: 0, failed: 0 };
@@ -1089,7 +1097,7 @@
       const html = pending.map(confirmCard).join("");
       $("confirms").innerHTML = html;
       bar.hidden = false;
-      $("hitlCount").textContent = pending.length + " HITL";
+      $("hitlCount").textContent = pending.length + " waiting on you";
       $("hitlAge").textContent = ageLabel(pending[0].created_at);
       cards.innerHTML = html;
       const bind = (root) => root && root.querySelectorAll("button[data-id]").forEach((el) => {
@@ -1269,16 +1277,8 @@
           body: JSON.stringify({ worker: name, name: name, ttl_s: 900 })
         });
         const data = await resp.json().catch(() => ({}));
-        if (resp.status === 409) {
-          toast((data.detail || "Held elsewhere.") + " No silent retry.", "bad");
-          return;
-        }
-        if (resp.status === 403) {
-          toast((data.detail || "Not the holder.") + " No silent retry.", "bad");
-          return;
-        }
         if (!resp.ok) {
-          toast((data.detail || ("claim " + resp.status)) + " - no silent retry.", "bad");
+          toast(sayHttpError(resp.status, data, "/crew/tickets/{id}/" + act), "bad");
           return;
         }
         toast(
@@ -1310,7 +1310,7 @@
         });
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) {
-          toast((data.detail || ("build " + resp.status)) + " - no silent retry.", "bad");
+          toast(sayHttpError(resp.status, data, "/crew/tickets/build"), "bad");
           return;
         }
         toast(data.detail || ("Build " + spec), "ok");
@@ -1415,14 +1415,14 @@
         + `<span>seated <b>${seated}</b></span>`
         + `<span>assigned <b>${assigned}</b></span>`
         + `<span>held <b>${held}</b></span>`
-        + `<span>HITL pending <b>${hitl}</b></span>`
+        + `<span>waiting on you <b>${hitl}</b></span>`
         + `</div>`;
       const stalls = [];
       if (ready && seated === 0 && assigned === 0) stalls.push("ready work, no assignee");
       items.forEach((t) => {
         if (t.ready && !(t.number || t.title)) stalls.push("stranded ticket");
       });
-      if (!state.live) stalls.push("heartbeat stall");
+      if (!state.live) stalls.push("connection lost");
       if ((q.dead || 0) > 0) stalls.push("dead lease");
       if (state.runStarted && Date.now() - state.runStarted > 120000 && ($("runStatus").textContent || "").indexOf("Writing") === 0) {
         stalls.push("stream stall");
@@ -2117,10 +2117,10 @@
       if (!state.spaceId) return;
       const name = $("spawnName").value.trim();
       if (!name) {
-        toast("Name the teammate.", "bad");
-        if ($("spawnName")) $("spawnName").focus();
+        setFieldError("spawnName", "Name the teammate so it can be spawned.");
         return;
       }
+      setFieldError("spawnName", "");
       try {
         await api("/crew/spaces/" + state.spaceId + "/agents", {
           method: "POST",
@@ -2145,10 +2145,10 @@
       const name = (($("assignName") && $("assignName").value) || "Assign").trim() || "Assign";
       const lane = (($("assignLane") && $("assignLane").value) || "").trim();
       if (!brief) {
-        toast("Assign needs a brief.", "bad");
-        if ($("assignBrief")) $("assignBrief").focus();
+        setFieldError("assignBrief", "Write a brief so the teammate knows what to do.");
         return;
       }
+      setFieldError("assignBrief", "");
       if (dest === "crew" && !state.spaceId) { toast("Pick a space first.", "bad"); return; }
       try {
         const out = await api("/crew/assign", {

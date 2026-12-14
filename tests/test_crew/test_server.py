@@ -100,7 +100,8 @@ def test_ui_index_is_served(client) -> None:
     assert "This computer" in page.text
     assert "Teach" in page.text
     assert "Collections" in page.text
-    assert "HITL lease" in page.text
+    assert "Waiting on you" in page.text
+    assert "HITL" not in page.text
     assert "Heartbeat / wakes" in page.text
     assert "Needs you" in page.text
     assert "Crew owns leases" in page.text
@@ -130,7 +131,9 @@ def test_ui_index_is_served(client) -> None:
     assert "Claim" in page.text
     assert "Release" in page.text
     assert 'encodeURI(ticket)' in page.text
-    assert "resp.status === 409" in page.text
+    # A claim/release conflict maps through the reason table and offers no retry.
+    assert '"409:/crew/tickets/{id}/claim"' in page.text
+    assert 'toast(sayHttpError(resp.status, data, "/crew/tickets/{id}/" + act), "bad");' in page.text
     assert "No silent retry." in page.text
     assert '/crew/tickets/" + encodeURI(ticket) + "/" + act' in page.text
     assert "Control does not assign" in page.text

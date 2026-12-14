@@ -239,14 +239,24 @@ const rows: Row[] = [
   },
   {
     sel: "#spawnTeammate",
-    effect: async (p) => toastHas(p, /Name the teammate/),
+    selfClick: true,
+    effect: async (p) => {
+      const seen = watch(p);
+      await fire(p, "#spawnTeammate");
+      await expect(p.locator('[data-field-error="spawnName"]')).toHaveText(/Name the teammate/);
+      await expect(p.locator("#spawnName")).toBeFocused();
+      expect(seen.some((s) => s.startsWith("POST ") && s.endsWith("/agents"))).toBeFalsy();
+    },
   },
   {
     sel: "#assignGo",
     setup: async (p) => {
       await fire(p, "#tabTickets");
     },
-    effect: async (p) => toastHas(p, /Assign needs a brief/),
+    effect: async (p) => {
+      await expect(p.locator('[data-field-error="assignBrief"]')).toHaveText(/brief/i);
+      await expect(p.locator("#assignBrief")).toBeFocused();
+    },
   },
   {
     sel: "#ticketsScale",
@@ -258,7 +268,7 @@ const rows: Row[] = [
       const seen = watch(p);
       await fire(p, "#ticketsScale");
       await expect.poll(() => seen.some((s) => s === "POST /crew/tickets/scale")).toBeTruthy();
-      await toastHas(p, /./);
+      await toastHas(p, /No tickets are ready to assign/);
     },
   },
   {
