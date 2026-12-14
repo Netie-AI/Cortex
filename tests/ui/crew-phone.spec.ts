@@ -24,6 +24,15 @@ test("chat is usable at phone width", async ({ page }) => {
     await page.keyboard.press("Escape");
     await expect(page.locator('[data-drawer-open="true"]')).toHaveCount(0);
   }
+  // Tapping outside a drawer (on the mask, away from the drawer edge) closes it.
+  for (const [id, x] of [["#openSpacesDrawer", 375], ["#openWorkDrawer", 15], ["#shellMenu", 375]] as const) {
+    await page.locator(id).click();
+    await expect(page.locator('[data-drawer-open="true"]')).toBeVisible();
+    await expect(page.locator("#drawerMask")).toBeVisible();
+    await page.mouse.click(x, 420);
+    await expect(page.locator('[data-drawer-open="true"]')).toHaveCount(0);
+    await expect(page.locator("#drawerMask")).toBeHidden();
+  }
   for (const b of await page.locator("button:visible").all()) {
     const r = await b.boundingBox();
     expect(r).toBeTruthy();
