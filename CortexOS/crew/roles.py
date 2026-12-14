@@ -255,6 +255,11 @@ ROLES: tuple[Role, ...] = (
 )
 
 
+def registry_ids() -> tuple[str, ...]:
+    """Stable agent-registry ids for each capability template in ROLES."""
+    return tuple(role.name.lower() for role in ROLES)
+
+
 def by_name(name: str) -> Role | None:
     key = name.strip().lower()
     for role in ROLES:

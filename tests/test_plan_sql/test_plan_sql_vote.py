@@ -8,9 +8,9 @@ receives (CLAUDE.md section 8): the rendered answer, the rows, and what ran.
 The model is the scripted OpenVault.
 
 GEN-GRANTED-CATALOG-01 (#386) folds the plan into the one SQL call, so neither
-reading carries a plan. The second reading has its own framing (system prompt
-and user layout over the same granted catalog and question), and it runs only
-because its prompt differs from the first's: Lead option (a) on #386.
+reading carries a plan. The second reading shares the catalog system block and
+has its own stage prompt over the same granted catalog and question, and it
+runs only because its prompt differs from the first's: Lead option (a) on #386.
 """
 
 # ruff: noqa: F811  (pytest fixtures are imported, then requested by name)
@@ -39,7 +39,9 @@ from tests.test_plan_sql.test_c_loop_a_plan_sql import (  # noqa: F401
     _plan_sql_on,
     _ran,
     _reply,
+    _stage_text,
     _stronger_route,
+    _user_text,
     execute_spy,
 )
 
@@ -97,11 +99,11 @@ def _sha(call: dict[str, Any]) -> str:
 
 
 def _system(call: dict[str, Any]) -> str:
-    return call["body"]["messages"][0]["content"]
+    return _stage_text(call)
 
 
 def _user(call: dict[str, Any]) -> str:
-    return call["body"]["messages"][1]["content"]
+    return _user_text(call)
 
 
 def _same_prompt_for_both_readings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -398,21 +400,24 @@ def test_the_second_reading_prompt_keeps_the_catalog_and_the_sql_rules() -> None
     assert first == plan_payload.sql_messages(request, ())
     assert second == plan_payload.second_reading_messages(request)
     assert plan_payload.prompt_sha256(first) != plan_payload.prompt_sha256(second)
-    assert first[0]["content"] != second[0]["content"]
-    text = second[1]["content"]
-    assert text.startswith("QUESTION: kg of SKU-ZZZZZ")
-    assert plan_payload.schema_block(request) in text
-    assert plan_payload.values_block(request) in text
-    assert "PLAN:" not in text
+    assert first[0]["content"] == second[0]["content"]
+    assert first[1]["content"] != second[1]["content"]
+    catalog = second[0]["content"]
+    user = second[-1]["content"]
+    assert user.startswith("QUESTION: kg of SKU-ZZZZZ")
+    assert plan_payload.schema_block(request) in catalog
+    assert plan_payload.values_block(request) in catalog
+    assert "TABLES (use only these):" not in user
+    assert "PLAN:" not in user
     for rule in (
         "Use ONLY the tables, columns and joins listed",
         "Never replace a value the question names",
         "Return the columns the question asks for",
         "Return SQL only",
     ):
-        assert rule in second[0]["content"]
+        assert rule in second[1]["content"]
     retry = plan_payload.second_reading_messages(request, prior_violations=["GATE: x"])
-    assert "PREVIOUS VALIDATION ERRORS (fix these):\n- GATE: x" in retry[1]["content"]
+    assert "PREVIOUS VALIDATION ERRORS (fix these):\n- GATE: x" in retry[-1]["content"]
     assert plan_payload.prompt_sha256(first) == hashlib.sha256(
         json.dumps(first, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
     ).hexdigest()

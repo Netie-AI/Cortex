@@ -1,0 +1,45 @@
+id: insight-claim-checker
+name: Insight claim checker
+role: Drop uncited claims and claims whose figures the cited rows do not hold.
+description: Code-side claim filter for INSIGHT-AGENTS-01. Uncited and wrong-figure
+  claims are both dropped, then the surviving set is handed to the verifier.
+system_prompt: prompts/insight-claim-checker.v1.md
+openvault_role: tool
+tools:
+  http:
+  - method: GET
+    path: /crew/health
+  - method: POST
+    path: /dms/query
+  mcp: []
+skills:
+- decide
+workflow:
+- id: drop_bad_claims
+  inputs:
+  - plan
+  outputs:
+  - surviving_claims
+  end:
+    kind: output_set
+    field: surviving_claims
+- id: handoff_verifier
+  inputs:
+  - surviving_claims
+  outputs:
+  - verifier_id
+  handoff: insight-verifier
+  end:
+    kind: spawn_complete
+    field: verifier_id
+triggers:
+- kind: manual
+spawn:
+  when: on_spawn
+  by:
+  - insight-planner
+  - operator
+  max_concurrent: 10
+  lifetime: one-shot
+approvals: []
+owner: insight-agents

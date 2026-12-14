@@ -54,6 +54,7 @@ from tests.test_plan_sql.test_c_loop_a_plan_sql import (
     _deterministic,
     _engine_bytes,
     _json,
+    _prompt_text,
     _ran,
     _reply,
     _route_rows,
@@ -120,7 +121,7 @@ PAYLOAD: dict[str, Any] = {
 
 
 def _prompts(fake) -> list[str]:
-    return [call["body"]["messages"][1]["content"] for call in fake.chat_calls]
+    return [_prompt_text(call) for call in fake.chat_calls]
 
 
 def _assert_served(body: dict[str, Any], sql: str, rung: str) -> list[dict[str, Any]]:

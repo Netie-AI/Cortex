@@ -1,0 +1,47 @@
+id: ticket
+name: Ticket
+role: Turn a complaint or bug into a ticket with owner, scope, and acceptance.
+description: Capability template the Manager may copy onto a job-named teammate. Converts
+  a brief into one ticket. Does not implement SEATED or HELD tickets.
+system_prompt: prompts/ticket.v1.md
+openvault_role: reason
+tools:
+  http:
+  - method: GET
+    path: /crew/health
+  - method: GET
+    path: /netie/
+  - method: POST
+    path: /dms/query
+  mcp: []
+skills:
+- maintain
+workflow:
+- id: gather
+  inputs:
+  - brief
+  outputs:
+  - context
+  end:
+    kind: output_set
+    field: context
+- id: produce
+  inputs:
+  - brief
+  - context
+  outputs:
+  - artifact
+  end:
+    kind: output_set
+    field: artifact
+triggers:
+- kind: manual
+spawn:
+  when: on_spawn
+  by:
+  - operator
+  - manager
+  max_concurrent: 1
+  lifetime: one-shot
+approvals: []
+owner: crew

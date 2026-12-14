@@ -23,8 +23,10 @@ from tests.test_plan_sql.test_c_loop_a_plan_sql import (  # noqa: F401
     _assert_rung,
     _json,
     _plan_sql_on,
+    _prompt_text,
     _reply,
     _stronger_route,
+    _user_text,
 )
 
 CANARY = "SECRET-LOC-9"
@@ -110,7 +112,7 @@ def test_explain_error_retry_still_names_the_class_and_answers(
     ]
     for row in oracle:
         assert f"txn_type={row['txn_type']}, n={row['n']}" in body["answer"]
-    retry = armed_openvault.chat_calls[1]["body"]["messages"][1]["content"]
+    retry = _user_text(armed_openvault.chat_calls[1])
     assert "EXPLAIN_FAILED:BINDER_ERROR" in retry
     assert CANARY not in retry and "LINE 1:" not in retry
     assert CANARY not in json.dumps(body)
@@ -149,7 +151,7 @@ def test_must_fail_sampled_values_never_reach_the_user(
     for value in sampled:
         assert value not in served
     # The model still sees the grounded values in its own prompt block.
-    retry = armed_openvault.chat_calls[1]["body"]["messages"][1]["content"]
+    retry = _prompt_text(armed_openvault.chat_calls[1])
     assert plan_sql_ask.EMPTY_RESULT in retry and "SKU-NOT-THERE" in retry
     assert sampled[0] in retry
 

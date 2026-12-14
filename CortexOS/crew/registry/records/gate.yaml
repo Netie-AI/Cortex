@@ -1,0 +1,44 @@
+id: gate
+name: Gate
+role: 'Ship-gate: Cortex invariants plus adaptive production checks across Netie-AI
+  repos.'
+description: Capability template for the production ship-gate. Does not auto-merge.
+system_prompt: prompts/gate.v1.md
+openvault_role: reason
+tools:
+  http:
+  - method: GET
+    path: /crew/health
+  mcp: []
+skills:
+- build
+- ship
+workflow:
+- id: gather
+  inputs:
+  - brief
+  outputs:
+  - context
+  end:
+    kind: output_set
+    field: context
+- id: produce
+  inputs:
+  - brief
+  - context
+  outputs:
+  - artifact
+  end:
+    kind: output_set
+    field: artifact
+triggers:
+- kind: manual
+spawn:
+  when: on_spawn
+  by:
+  - operator
+  - manager
+  max_concurrent: 8
+  lifetime: one-shot
+approvals: []
+owner: crew

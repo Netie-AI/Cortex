@@ -1,0 +1,45 @@
+id: insight-verifier
+name: Insight verifier
+role: Check surviving claims on a different OpenVault role from the writer.
+description: Different-model verifier for INSIGHT-AGENTS-01. The served model is chosen
+  by OpenVault from this role string, never named here. Writer waits until this returns.
+system_prompt: prompts/insight-verifier.v1.md
+openvault_role: reason
+tools:
+  http:
+  - method: GET
+    path: /crew/health
+  - method: POST
+    path: /dms/query
+  mcp: []
+skills:
+- decide
+workflow:
+- id: verify_claims
+  inputs:
+  - surviving_claims
+  outputs:
+  - verified_claims
+  end:
+    kind: output_set
+    field: verified_claims
+- id: handoff_writer
+  inputs:
+  - verified_claims
+  outputs:
+  - writer_id
+  handoff: insight-writer
+  end:
+    kind: spawn_complete
+    field: writer_id
+triggers:
+- kind: manual
+spawn:
+  when: on_spawn
+  by:
+  - insight-claim-checker
+  - operator
+  max_concurrent: 10
+  lifetime: one-shot
+approvals: []
+owner: insight-agents

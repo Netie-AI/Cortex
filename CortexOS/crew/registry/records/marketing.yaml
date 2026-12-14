@@ -1,0 +1,49 @@
+id: marketing
+name: Marketing
+role: Draft outbound copy in a human founder voice.
+description: Capability template for founder-voice drafts. Human clicks Send.
+system_prompt: prompts/marketing.v1.md
+openvault_role: summarize
+tools:
+  http:
+  - method: GET
+    path: /crew/health
+  - method: POST
+    path: /dms/query
+  mcp: []
+skills:
+- outreach
+- chat-human
+- computer-reach
+- proposal-artifact
+- feedback-learn
+workflow:
+- id: gather
+  inputs:
+  - brief
+  outputs:
+  - context
+  end:
+    kind: output_set
+    field: context
+- id: produce
+  inputs:
+  - brief
+  - context
+  outputs:
+  - artifact
+  end:
+    kind: output_set
+    field: artifact
+triggers:
+- kind: manual
+spawn:
+  when: on_spawn
+  by:
+  - operator
+  - manager
+  max_concurrent: 1
+  lifetime: one-shot
+approvals:
+- operator_confirm
+owner: crew

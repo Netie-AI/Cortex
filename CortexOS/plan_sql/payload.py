@@ -25,8 +25,9 @@ MAX_PLAN_LINES = 8
 MAX_LINE_CHARS = 240
 #: Which framing a SQL prompt uses. The ladder's SQL (the folded first reading,
 #: and every error-fed or stronger write) is ``FIRST_READING``. The vote's
-#: second reading (PLAN-SQL-VOTE-01) is ``SECOND_READING``: its own system
-#: prompt and user layout, so the two readings are two different prompts.
+#: second reading (PLAN-SQL-VOTE-01) is ``SECOND_READING``: same catalog
+#: system block, its own stage prompt, so the two readings are two different
+#: prompts.
 FIRST_READING = "first"
 SECOND_READING = "second"
 
@@ -72,9 +73,10 @@ _SQL_SYSTEM = "You write a single DuckDB SELECT that carries out the plan given.
 # No plan: the folded first reading (#386) writes from the catalog and the question.
 _DIRECT_SQL_SYSTEM = "You write a single DuckDB SELECT that answers the question. " + _SQL_RULES
 # The vote's second reading under the fold. Neither reading carries a plan, so
-# this one differs in framing: its own system prompt, and a user layout that
-# puts the question before the catalog. Built from the same granted catalog,
-# sampled values and question, never from the first reading's SQL or rows.
+# this one differs in framing: its own stage system prompt over the same
+# catalog block. Built from the same granted catalog, sampled values and
+# question, never from the first reading's SQL or rows. QUESTION is in the
+# user turn after the catalog, never before it.
 _SECOND_READING_SYSTEM = (
     "You read a data question independently and write your own query for it. "
     "Decide what the question counts or lists, which rows it keeps and which "
@@ -136,7 +138,8 @@ def widening(request: PlanSqlRequest, granted: Iterable[str]) -> list[str]:
 
 def schema_block(request: PlanSqlRequest) -> str:
     lines = ["TABLES (use only these):"]
-    for table in request.payload.tables:
+    tables = sorted(request.payload.tables, key=lambda t: (_norm(t.name), t.name))
+    for table in tables:
         cols = ", ".join(
             " ".join(p for p in (c.name, c.type or "") if p)
             + (f" -- {c.description}" if c.description else "")
@@ -220,6 +223,30 @@ def values_block(request: PlanSqlRequest) -> str:
     return render_values(request.column_values)
 
 
+def catalog_block(request: PlanSqlRequest) -> str:
+    """Schema plus sampled values. Identical bytes across plan, SQL, second reading and reconfirm for one request."""
+    schema = schema_block(request)
+    values = values_block(request)
+    if not values:
+        return schema
+    return f"{schema}\n\n{values}"
+
+
+def _stage_messages(
+    request: PlanSqlRequest, stage: str, user_parts: Sequence[str]
+) -> list[dict[str, Any]]:
+    """Catalog (marked) then stage instruction then the user turn."""
+    return [
+        {
+            "role": "system",
+            "content": catalog_block(request),
+            "cache_control": {"type": "ephemeral"},
+        },
+        {"role": "system", "content": stage},
+        {"role": "user", "content": "\n".join(user_parts)},
+    ]
+
+
 def _failure_lines(failures: Sequence[str]) -> list[str]:
     if not failures:
         return []
@@ -240,16 +267,10 @@ def plan_lines(text: str) -> tuple[str, ...]:
 
 
 def plan_messages(request: PlanSqlRequest) -> list[dict[str, Any]]:
-    parts = [schema_block(request)]
-    block = values_block(request)
-    if block:
-        parts.extend(["", block])
+    parts: list[str] = []
     parts.extend(_failure_lines(request.prior_failures))
-    parts.extend(["", f"QUESTION: {request.question}"])
-    return [
-        {"role": "system", "content": _PLAN_SYSTEM},
-        {"role": "user", "content": "\n".join(parts)},
-    ]
+    parts.append(f"QUESTION: {request.question}")
+    return _stage_messages(request, _PLAN_SYSTEM, parts)
 
 
 def sql_messages(
@@ -258,20 +279,16 @@ def sql_messages(
     *,
     prior_violations: Sequence[str] = (),
 ) -> list[dict[str, Any]]:
-    parts = [schema_block(request)]
-    block = values_block(request)
-    if block:
-        parts.extend(["", block])
+    parts: list[str] = []
     if plan:
-        parts.extend(["", "PLAN:", *plan])
-    parts.extend(["", f"QUESTION: {request.question}", "", "Emit one DuckDB SELECT."])
+        parts.extend(["PLAN:", *plan, ""])
+    parts.extend([f"QUESTION: {request.question}", "", "Emit one DuckDB SELECT."])
     if prior_violations:
         parts.append("PREVIOUS VALIDATION ERRORS (fix these):")
         parts.extend(f"- {v}" for v in list(prior_violations)[:8])
-    return [
-        {"role": "system", "content": _SQL_SYSTEM if plan else _DIRECT_SQL_SYSTEM},
-        {"role": "user", "content": "\n".join(parts)},
-    ]
+    return _stage_messages(
+        request, _SQL_SYSTEM if plan else _DIRECT_SQL_SYSTEM, parts
+    )
 
 
 def second_reading_messages(
@@ -279,24 +296,22 @@ def second_reading_messages(
     *,
     prior_violations: Sequence[str] = (),
 ) -> list[dict[str, Any]]:
-    """The vote's second reading: the question first, then the granted catalog.
+    """The vote's second reading: same catalog block as the first, own stage prompt.
 
-    Same catalog, sampled values and SQL rules as :func:`sql_messages`, with a
-    different system prompt and order, so its hash never equals a first
-    reading's (:func:`prompt_sha256`). No plan and no first-reading SQL.
+    Catalog bytes match :func:`sql_messages` (and plan/reconfirm). The stage
+    system prompt differs, so :func:`prompt_sha256` never equals a first
+    reading's. No plan and no first-reading SQL. QUESTION is in the user
+    turn, after the catalog, never before it.
     """
-    parts = [f"QUESTION: {request.question}", "", schema_block(request)]
-    block = values_block(request)
-    if block:
-        parts.extend(["", block])
-    parts.extend(["", "Write one DuckDB SELECT for the QUESTION above, from these tables only."])
+    parts = [
+        f"QUESTION: {request.question}",
+        "",
+        "Write one DuckDB SELECT for the QUESTION above, from these tables only.",
+    ]
     if prior_violations:
         parts.append("PREVIOUS VALIDATION ERRORS (fix these):")
         parts.extend(f"- {v}" for v in list(prior_violations)[:8])
-    return [
-        {"role": "system", "content": _SECOND_READING_SYSTEM},
-        {"role": "user", "content": "\n".join(parts)},
-    ]
+    return _stage_messages(request, _SECOND_READING_SYSTEM, parts)
 
 
 def reading_messages(
@@ -323,16 +338,9 @@ def prompt_sha256(messages: Sequence[Mapping[str, Any]]) -> str:
 def reconfirm_messages(
     request: PlanSqlRequest, failures: Sequence[str]
 ) -> list[dict[str, Any]]:
-    parts = [schema_block(request)]
-    block = values_block(request)
-    if block:
-        parts.extend(["", block])
-    parts.extend(["", f"QUESTION: {request.question}", ""])
+    parts = [f"QUESTION: {request.question}", ""]
     parts.extend(_failure_lines(failures) or ["FAILURES:", "- the query could not be grounded"])
-    return [
-        {"role": "system", "content": _RECONFIRM_SYSTEM},
-        {"role": "user", "content": "\n".join(parts)},
-    ]
+    return _stage_messages(request, _RECONFIRM_SYSTEM, parts)
 
 
 __all__ = [
@@ -343,6 +351,7 @@ __all__ = [
     "SAMPLE_VALUES_PER_COLUMN",
     "SAMPLE_VALUE_CHARS",
     "SECOND_READING",
+    "catalog_block",
     "fit_values",
     "plan_lines",
     "plan_messages",

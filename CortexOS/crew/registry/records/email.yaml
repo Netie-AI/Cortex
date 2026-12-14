@@ -1,0 +1,46 @@
+id: email
+name: Email
+role: Triage dropped mail or IMAP headers. Never send. Human remains the sender.
+description: Capability template for mail triage. Crew never sends.
+system_prompt: prompts/email.v1.md
+openvault_role: summarize
+tools:
+  http:
+  - method: GET
+    path: /crew/health
+  mcp: []
+skills:
+- outreach
+- chat-human
+- computer-reach
+- feedback-learn
+workflow:
+- id: gather
+  inputs:
+  - brief
+  outputs:
+  - context
+  end:
+    kind: output_set
+    field: context
+- id: produce
+  inputs:
+  - brief
+  - context
+  outputs:
+  - artifact
+  end:
+    kind: output_set
+    field: artifact
+triggers:
+- kind: manual
+spawn:
+  when: on_spawn
+  by:
+  - operator
+  - manager
+  max_concurrent: 1
+  lifetime: one-shot
+approvals:
+- operator_confirm
+owner: crew

@@ -121,17 +121,15 @@ def _readings_on(monkeypatch: pytest.MonkeyPatch):
 
 # The sampler's probe, exactly as ``plan_sql_ask._sample_values`` writes it.
 _SAMPLE_PROBE = re.compile(
-    r'SELECT DISTINCT "(\w+)" AS v FROM "(\w+)" WHERE "\1" IS NOT NULL LIMIT \d+'
+    r'SELECT DISTINCT "(\w+)" AS v FROM "(\w+)" WHERE "\1" IS NOT NULL ORDER BY 1 LIMIT \d+'
 )
 
 
 @pytest.fixture(autouse=True)
 def _deterministic_sample(monkeypatch: pytest.MonkeyPatch):
-    """The sampler runs ``SELECT DISTINCT ... LIMIT n`` with no ORDER BY, so which
-    values it takes, and the byte count it stamps, differ by environment (round 4:
-    a sample size on the ``step sample:`` line matched a reading's cell on one
-    machine and not another). Here every probe runs with ``ORDER BY v``, so the
-    prompt, the stamp and the no-values scan see the same sample on every run."""
+    """The sampler runs ``SELECT DISTINCT ... ORDER BY 1 LIMIT n``, so sampled
+    values are stable across environments. This fixture still wraps execute_sql
+    so a stray non-probe statement in the sampler fails the probe regex."""
     from CortexOS.execution import submit
 
     real_sample = plan_sql_ask._sample_values
@@ -141,7 +139,7 @@ def _deterministic_sample(monkeypatch: pytest.MonkeyPatch):
 
         def ordered(verified: Any, sql: str, **kwargs: Any) -> Any:
             assert _SAMPLE_PROBE.fullmatch(sql), sql  # only probes run in the sampler
-            return current(verified, sql.replace(" LIMIT ", " ORDER BY v LIMIT "), **kwargs)
+            return current(verified, sql, **kwargs)
 
         submit.execute_sql = ordered
         try:

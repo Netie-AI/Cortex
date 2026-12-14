@@ -1,0 +1,45 @@
+id: watchdog
+name: Watchdog
+role: On-demand status pass over tickets/PRs/Netie - not a 24/7 daemon.
+description: Capability template for an on-demand status pass. This process is not
+  a background daemon.
+system_prompt: prompts/watchdog.v1.md
+openvault_role: reason
+tools:
+  http:
+  - method: GET
+    path: /crew/health
+  - method: GET
+    path: /netie/
+  mcp: []
+skills:
+- maintain
+workflow:
+- id: gather
+  inputs:
+  - brief
+  outputs:
+  - context
+  end:
+    kind: output_set
+    field: context
+- id: produce
+  inputs:
+  - brief
+  - context
+  outputs:
+  - artifact
+  end:
+    kind: output_set
+    field: artifact
+triggers:
+- kind: manual
+spawn:
+  when: on_spawn
+  by:
+  - operator
+  - manager
+  max_concurrent: 1
+  lifetime: one-shot
+approvals: []
+owner: crew
