@@ -19,8 +19,10 @@ materialized to CSV/Parquet under `data/engine/results/` with
 `total_count`. The answer references the complete set. Chat UI previews
 the first 1000 and downloads the full CSV. The scorer compares the full
 set to gold. MAX_LIMIT stays a display/preview cap only. A caller LIMIT
-(e.g. LIMIT 5) is still the complete answer for that question. Gates run
-today and with CURRENT_DATE forced to 2027-06-01.
+(e.g. LIMIT 5) is still the complete answer for that question. A listing
+above COMPUTE_CEILING (10000) asks back; it is never truncated and scored.
+Result artifacts under `data/engine/results/` keep the newest 32 files.
+Gates run today and with CURRENT_DATE forced to 2027-06-01.
 
 Tests: `tests/dms/test_accuracy_benchmark.py`, `tests/dms/test_corpus_seeds.py`,
 `tests/dms/test_warehouse_clock.py`, `tests/dms/test_complete_listing.py`.

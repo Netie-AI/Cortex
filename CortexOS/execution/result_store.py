@@ -36,7 +36,28 @@ def write_listing(
         writer.writeheader()
         writer.writerows(rows)
     parquet = _write_parquet(csv_path, parquet_path)
+    _prune_listings()
     return str(parquet or csv_path)
+
+
+_KEEP_LISTINGS = 32
+
+
+def _prune_listings(keep: int = _KEEP_LISTINGS) -> None:
+    """Bound result artifacts. Newest ``keep`` files stay; the rest go."""
+    try:
+        files = sorted(
+            (p for p in RESULTS_DIR.iterdir() if p.is_file()),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+    except OSError:
+        return
+    for stale in files[keep:]:
+        try:
+            stale.unlink()
+        except OSError:
+            continue
 
 
 def _write_parquet(csv_path: Path, parquet_path: Path) -> Path | None:

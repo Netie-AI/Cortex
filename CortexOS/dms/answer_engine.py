@@ -27,11 +27,15 @@ from typing import Any
 import sqlglot
 
 from CortexOS.dms.sql_guardrail import (
+    CEILING_CLOSEST,
     MAX_LIMIT,
     PREVIEW_LIMIT,
     AuditEntry,
+    ceiling_reconfirm_why,
+    ceiling_violation_count,
     executable_sql,
     guard_and_execute,
+    is_compute_ceiling_violation,
     log_audit,
 )
 from CortexOS.dms.warehouse_db import (
@@ -1172,6 +1176,17 @@ def _documents_allowed(decision: Any) -> bool:
         return False
     selection = getattr(decision, "selection", None)
     return bool(getattr(selection, "allow_documents", True))
+
+
+def _ceiling_reconfirm(
+    question: str,
+    audit_id: str,
+    *,
+    violations: list[str] | None = None,
+) -> dict[str, Any]:
+    """Ask back when the complete listing is above COMPUTE_CEILING. Never truncate."""
+    why = ceiling_reconfirm_why(ceiling_violation_count(violations))
+    return _metric_reconfirm(question, audit_id, why=why, closest=CEILING_CLOSEST)
 
 
 def _metric_reconfirm(
@@ -2367,6 +2382,12 @@ def _answer_bound(
                 entry.passed = False
                 entry.violations = list(exc.violations)
                 log_audit(entry)
+                if is_compute_ceiling_violation(exc.violations):
+                    return _done(
+                        _ceiling_reconfirm(
+                            question, audit_id, violations=exc.violations
+                        )
+                    )
                 return _abs(f"SQL validation gate: {exc}")
             except ManifestError as exc:
                 entry.passed = False
@@ -2402,6 +2423,12 @@ def _answer_bound(
             con.close()
 
     if not guard_result.passed:
+        if is_compute_ceiling_violation(guard_result.violations):
+            return _done(
+                _ceiling_reconfirm(
+                    question, audit_id, violations=guard_result.violations
+                )
+            )
         return _abs(f"internal SQL failed guardrail {guard_result.violations}")
 
     if layer == "generated":

@@ -108,6 +108,7 @@ _METRIC_EXACT_412_EXACT_DIFF = {
     ),
 }
 # Founder ruling 2026-12-12: complete listings, 1000 is preview only.
+# Ceiling asks back instead of truncating.
 _COMPLETE_LISTING_563_BASE = "c37fef87440b86231c6065d16aec6f934387a72e"
 _COMPLETE_LISTING_563_BRANCH_EXCEPTIONS = {
     "cursor/freeze-expired-items-clock-48ce": frozenset(
@@ -119,13 +120,15 @@ _COMPLETE_LISTING_563_BRANCH_EXCEPTIONS = {
 }
 _COMPLETE_LISTING_563_EXACT_DIFF = {
     "CortexOS/dms/answer_engine.py": (
-        "c2cbb1a081fe0a58c8f73b874170b365b5f38148c9bf9e370dc192b45d98d3a5",
+        "8c7e4dbb6b490ab38d0adfaf555ea6d8bcdc7b5b520840d5bf31b55d71577fca",
         (
             "PREVIEW_LIMIT",
             "executable_sql",
             "write_listing",
             "preview_truncated",
             "result_artifact",
+            "_ceiling_reconfirm",
+            "COMPUTE_CEILING",
         ),
     ),
     "CortexOS/dms/l2_generation.py": (
