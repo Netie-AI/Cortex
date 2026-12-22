@@ -27,12 +27,12 @@
   const asked = () => ({ q: S.q, folder: S.folder || "", kind: !S.folder && !S.q && TABS.some(([k]) => k === S.view) ? S.view : "", done: S.folder || S.q || S.view === "all" ? "" : S.view === "done" });
   async function rows(from = 0, n = STEP) { return api("/mail/threads" + qs({ ...asked(), limit: n, offset: from })); }
   async function readList(keep) {
-    const me = ++S.asked, s = S;
+    const me = ++S.asked, s = S, was = keep && JSON.stringify([S.rows, S.total, S.own]);
     if (S.view === "drafts" && !S.q && !S.folder) { const own = await api("/mail/drafts"); if (s !== S || me !== S.asked) return; S.own = own; S.rows = []; S.total = own.drafts.length + own.sends.length; }
     else { const want = keep ? Math.max(STEP, S.rows.length) : STEP; let got = await rows(0, Math.min(want, 200)); while (got.items.length < want && got.items.length < got.total && got.items.length % 200 === 0) { const more = await rows(got.items.length, 200); if (!more.items.length) break; got = { total: more.total, items: [...got.items, ...more.items] }; } if (s !== S || me !== S.asked) return; S.own = null; S.rows = got.items; S.total = got.total; }
-    drawList();
+    if (!keep || was !== JSON.stringify([S.rows, S.total, S.own])) drawList();
   }
-  async function more() { if (S.busy || S.rows.length >= S.total) return; S.busy = true; const s = S, me = S.asked; try { const got = await rows(S.rows.length); if (s === S && me === S.asked) { const have = new Set(S.rows.map((r) => r.id)); S.rows.push(...got.items.filter((r) => !have.has(r.id))); S.total = got.total; drawList(); } } finally { s.busy = false; } }
+  async function more() { if (S.busy || S.rows.length >= S.total) return; S.busy = true; const s = S, me = S.asked; try { const got = await rows(S.rows.length); if (s === S && me === S.asked) { const have = new Set(S.rows.map((r) => r.id)); const add = got.items.filter((r) => !have.has(r.id)); S.rows.push(...add); S.total = got.total; const ul = el.list.querySelector("ul"); if (ul && S.rows.length < S.total) ul.append(...add.map(row)); else drawList(); } } finally { s.busy = false; } }
   async function readState() { const s = S, was = S.state?.version, got = await api("/mail/state"); if (s !== S) return false; S.state = got; return got.version !== was; }
 
   /* ---- the list ---- */
@@ -67,7 +67,8 @@
   function drawHead() {
     const c = S.state?.counts || {}, folder = S.state?.folders.find((f) => f.id === S.folder), odd = folder || !TABS.some(([k]) => k === S.view);
     el.tabs.replaceChildren(...TABS.map(([k, t]) => h("button", { type: "button", "aria-pressed": String(!folder && S.view === k && !S.q), "data-k": "tab" + k, onclick: () => pick(k) }, t, c[k] > 0 && h("small", {}, c[k] > 999 ? "999+" : c[k]))),
-      h("button", { type: "button", class: "ml-tabs__more", "aria-pressed": String(!!odd && !S.q), "aria-haspopup": "menu", "aria-label": "Other lists", onclick: (e) => Look.menu(e.currentTarget, lists(), { title: "Show" }) }, odd ? folder?.name || NAMES[S.view] : dots(), !odd && c.later > 0 && h("i", { class: "ml-dot" })));
+      h("button", { type: "button", class: "ml-tabs__more", "aria-pressed": String(!!odd && !S.q), "aria-haspopup": "menu", "aria-label": "Other lists", onclick: (e) => Look.menu(e.currentTarget, lists(), { title: "Show" }) }, dots(), !odd && c.later > 0 && h("i", { class: "ml-dot" })));
+    el.odd.hidden = !odd || !!S.q; if (odd) el.odd.replaceChildren(h("b", {}, folder ? folder.role === "sent" ? "Sent" : folder.name : NAMES[S.view]), h("button", { type: "button", class: "icon", "aria-label": "Back to Answer", title: "Back to Answer", onclick: () => pick("reply") }, icon("close")));
     const bad = (S.state?.accounts || []).find((a) => a.problem);
     el.wrong.hidden = !bad; if (bad) el.wrong.replaceChildren(h("p", {}, h("b", {}, bad.address), " " + bad.problem), btn("Try again", () => sync(), { class: "btn--small" }));
   }
@@ -78,7 +79,7 @@
 
   /* ---- the thread ---- */
   async function open(id) {
-    const s = S; if (S.edit && S.id !== id) await S.edit.flush().catch(() => {}); S.id = id; S.edit = null; document.body.dataset.mail = id ? "open" : ""; el.root.dataset.at = id ? "one" : "list";
+    const s = S; if (S.edit && S.id !== id) await S.edit.flush().catch(() => {}); if (S.id !== id) unused(); S.id = id; S.edit = null; el.root.classList.toggle("is-own", isOwn(id)); document.body.dataset.mail = id ? "open" : ""; el.root.dataset.at = id ? "one" : "list";
     el.list.querySelectorAll(".is-on").forEach((x) => { x.classList.remove("is-on"); x.querySelector("a")?.removeAttribute("aria-current"); }); const li = el.list.querySelector(`li[data-id="${CSS.escape(id)}"]`); li?.classList.add("is-on"); li?.querySelector("a")?.setAttribute("aria-current", "true"); li?.scrollIntoView({ block: "nearest" });
     if (!id) { S.t = null; drawNone(); return; }
     const wait = setTimeout(() => { if (S === s && S.id === id) { el.one.replaceChildren(h("div", { class: "ml-in" }, Look.skeleton(4))); el.side.replaceChildren(); } }, 160);
@@ -86,6 +87,8 @@
     catch (e) { clearTimeout(wait); if (S !== s || S.id !== id) return; S.t = null; el.side.replaceChildren(); el.one.replaceChildren(h("div", { class: "ml-in" }, Co.empty(e.status === 404 ? "This mail is not here any more" : "This mail could not be opened", e.message, btn("Back to the list", () => phone() ? Co.go("mail") : go(""), {})))); return; }
     if (!S.t.own && S.t.messages.some((m) => !m.seen)) setTimeout(() => { if (S === s && S.id === id && !document.hidden) api(`/mail/threads/${enc(id)}/seen`, { json: {} }).then(() => { const r = S.rows.find((x) => String(x.id) === id); if (r) { r.unread = 0; el.list.querySelector(`li[data-id="${CSS.escape(id)}"]`)?.classList.remove("is-new"); } }, () => {}); }, 900);
   }
+  /* A new mail nobody wrote anything in is not kept. */
+  function unused() { const d = S?.t?.own && S.t.draft; if (d && d.key && !d.by.startsWith("helper:") && !d.to.length && !d.subject && !d.body.trim() && !d.files.length) api(`/mail/drafts/${d.id}/away`, { method: "POST" }).then(() => S?.view === "drafts" && readList(true), () => {}); }
   function drawNone() { el.side.replaceChildren(); el.one.replaceChildren(h("div", { class: "ml-in ml-empty" }, icon("mail"), h("p", {}, S.state?.counts.ready ? `${some(S.state.counts.ready, "reply", "replies")} ready to read and send.` : "Choose a mail to read it."))); }
 
   /* Frames keep their size to what is in them. Nothing in a frame runs: this side looks at it from outside. */
@@ -158,7 +161,7 @@
   const attached = (d, off) => d.files.length > 0 && h("ul", { class: "ml-files" }, d.files.map((f) => h("li", {}, h("span", { class: "ml-file" }, h("i", {}, kind(f)), h("span", {}, h("b", {}, f.name), h("small", {}, size(f.size)))), off && h("button", { type: "button", class: "icon", "aria-label": "Take off " + f.name, onclick: () => off(f) }, icon("close")))));
   const gaps = (d) => d.unknown.length > 0 && h("div", { class: "ml-unknown" }, h("b", {}, "Not known: "), d.unknown.length === 1 ? d.unknown[0] : h("ul", {}, d.unknown.map((u) => h("li", {}, u))));
   function card(d) {
-    const byNetie = d.by === "Netie" || String(d.by).startsWith("helper:"), name = byNetie ? d.made_by === "rules" ? "A start for your reply" : (d.by === "Netie" ? "Netie" : d.by.slice(7)) + " has a reply ready" : "Your reply";
+    const byNetie = d.by === "Netie" || String(d.by).startsWith("helper:"), name = byNetie ? d.made_by === "rules" ? "A start for your reply" : (d.by === "Netie" ? "Netie" : d.by.slice(7)) + (S.t.own ? " wrote this for you" : " has a reply ready") : S.t.own ? "Your mail" : "Your reply";
     const send = btn(["Send", icon("send")], (e) => press(e, [d], send), { class: "btn--main", disabled: !!d.stop || !d.key, "data-k": "send", title: d.stop || "Send this (Ctrl Enter)" }), later = h("button", { type: "button", class: "btn btn--main ml-later", "aria-label": "Send later", title: "Send later", "aria-haspopup": "menu", disabled: !!d.stop || !d.key, onclick: (e) => laterMenu(e.currentTarget, (at, ev) => press(ev || e, [d], send, at)) }, icon("clock"));
     return h("article", { class: "ml-card", "aria-label": name },
       h("header", {}, byNetie ? Look.face("ready", { size: 22 }) : pic(d.from[1] ? d.from : ["You", ""]), h("h3", {}, name), d.made_by === "rules" && S.state.model && btn("Write it with AI", () => prepare(), { class: "btn--quiet btn--small" })),
@@ -211,8 +214,9 @@
     const text = h("textarea", { class: "ml-area", "aria-label": "Your mail", spellcheck: "true", oninput: () => { grow(); mark(); } }), grow = () => { const y = el.one.scrollTop; text.style.height = "auto"; text.style.height = text.scrollHeight + 2 + "px"; el.one.scrollTop = y; };
     text.value = d.body; const said = h("span", { class: "ml-saved mute", role: "status" }), stop = h("p", { class: "ml-stop" }), list = h("datalist", { id: id + "book" }), filesAt = h("div"); book().then((xs) => list.replaceChildren(...xs.slice(0, 500).map((x) => h("option", { value: x }))));
     const send = btn(["Send", icon("send")], (e) => sendNow(e), { class: "btn--main", title: "Send this (Ctrl Enter)" });
-    const put = () => { const x = S.t.draft; stop.textContent = x.stop || x.warn; send.disabled = !!x.stop; filesAt.replaceChildren(...[attached(x, (f) => Co.act(async () => { await flush(); await save({ files: x.files.filter((y) => y !== f) }); }))].filter(Boolean)); quote.hidden = !x.quote; };
-    function mark() { dirty = true; said.textContent = ""; clearTimeout(timer); timer = setTimeout(() => flush().catch((x) => { said.textContent = x.message; }), 600); }
+    const late = h("button", { type: "button", class: "btn btn--main ml-later", "aria-label": "Send later", title: "Send later", "aria-haspopup": "menu", onclick: (e) => laterMenu(e.currentTarget, (at, ev) => sendNow(ev || e, at)) }, icon("clock"));
+    const put = () => { const x = S.t.draft; stop.textContent = x.stop || x.warn; send.disabled = late.disabled = !!x.stop; filesAt.replaceChildren(...[attached(x, (f) => Co.act(async () => { await flush(); await save({ files: x.files.filter((y) => y !== f) }); }))].filter(Boolean)); quote.hidden = !x.quote; };
+    function mark() { dirty = true; said.textContent = ""; clearTimeout(timer); timer = setTimeout(() => [...split(to.value), ...split(cc.value)].every((x) => /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$|<[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+>$/.test(x)) && flush().catch((x) => { said.textContent = x.message; }), 600); }
     async function save(change) { const x = S.t.draft; S.t.draft = await api("/mail/drafts/" + x.id, { method: "PATCH", json: { version: x.version, ...change } }); put(); }
     /* What is on screen is saved first; the key that comes back is for exactly that. */
     async function flush() { clearTimeout(timer); while (going) await going; if (!dirty) return; dirty = false; const sent = { to: split(to.value), cc: split(cc.value), subject: subject.value, body: text.value }; going = save(sent).then(() => { said.textContent = "Saved"; }, (x) => { dirty = true; throw x; }).finally(() => { going = null; }); await going; }
@@ -232,7 +236,7 @@
     const line = (label, i) => h("label", { class: "ml-line" }, h("span", {}, label), i);
     const box = h("article", { class: "ml-card ml-card--edit", "aria-label": "Your mail", onkeydown: (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendNow(e); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); shut(); } }, ondragover: (e) => { e.preventDefault(); }, ondrop: (e) => { e.preventDefault(); drop([...e.dataTransfer.files]); } },
       gaps(d), line("To", to), line("Copy", cc), line("Subject", subject), list, text, quote, filesAt, S.state.model && !t.own && h("div", { class: "ml-tell" }, Look.face("still", { size: 20 }), words, h("button", { type: "button", class: "icon", "aria-label": "Change it", onclick: tell }, icon("send"))),
-      h("footer", {}, h("span", { class: "ml-send" }, send, h("button", { type: "button", class: "btn btn--main ml-later", "aria-label": "Send later", title: "Send later", "aria-haspopup": "menu", onclick: (e) => laterMenu(e.currentTarget, (at, ev) => sendNow(ev || e, at)) }, icon("clock"))), h("button", { type: "button", class: "icon", "aria-label": "Add a file", title: "Add a file", "aria-haspopup": "menu", onclick: made }, clip()), pickFile, btn("Close", shut, { class: "btn--quiet" }), said, stop));
+      h("footer", {}, h("span", { class: "ml-send" }, send, late), h("button", { type: "button", class: "icon", "aria-label": "Add a file", title: "Add a file", "aria-haspopup": "menu", onclick: made }, clip()), pickFile, btn("Close", shut, { class: "btn--quiet" }), said, stop));
     S.edit = { flush }; el.card.replaceChildren(box); put(); grow(); box.scrollIntoView({ block: "nearest" });
     if (blank) { const i = text.value.indexOf(blank); text.focus(); text.setSelectionRange(i, i + blank.length); } else if (!d.to.length) to.focus(); else { text.focus({ preventScroll: true }); const i = d.blanks.map((b) => text.value.indexOf(b)).find((x) => x >= 0); if (i >= 0) text.setSelectionRange(i, i + d.blanks[0].length); else text.setSelectionRange(0, 0); }
   }
@@ -303,16 +307,16 @@
     el.pick = h("input", { type: "file", multiple: true, accept: ".eml,.mbox,message/rfc822", hidden: true, onchange: (e) => { addFiles([...e.target.files]); e.target.value = ""; } });
     if (!S.state.accounts.length) { el.list = el.one = el.side = el.card = null; el.root = dropper(h("div", { class: "ml is-bare" }, el.pick, welcome())); inner.append(el.root); return false; }
     el.find = h("input", { type: "search", class: "input", placeholder: "Search mail", "aria-label": "Search mail", value: S.q, "data-k": "mq", oninput: Co.later((v) => { if (!S) return; S.q = v; history.replaceState(null, "", "#/mail" + (S.id && !phone() ? "/" + enc(S.id) : "") + where()); drawHead(); Co.act(() => readList()); }, 180), onkeydown: (e) => { if (e.key === "Escape") { e.preventDefault(); el.find.value = ""; S.q = ""; drawHead(); readList(); el.find.blur(); } else if (e.key === "ArrowDown" || e.key === "Enter") { e.preventDefault(); el.list.querySelector("[data-row]")?.focus(); if (e.key === "Enter" && S.rows[0]) go(S.rows[0].id); } } });
-    el.tabs = h("div", { class: "ml-tabs", role: "group", "aria-label": "Lists" }); el.wrong = h("div", { class: "ml-wrong", role: "status", hidden: true }); el.list = h("div", { class: "ml-list", onscroll: () => { if (el.list.scrollTop + el.list.clientHeight > el.list.scrollHeight - 900) more(); } });
+    el.tabs = h("div", { class: "ml-tabs", role: "group", "aria-label": "Lists" }); el.odd = h("div", { class: "ml-odd", hidden: true }); el.wrong = h("div", { class: "ml-wrong", role: "status", hidden: true }); el.list = h("div", { class: "ml-list", onscroll: () => { if (el.list.scrollTop + el.list.clientHeight > el.list.scrollHeight - 900) more(); } });
     el.one = h("section", { class: "ml-one", "aria-label": "Mail", tabindex: "-1" }); el.side = h("aside", { class: "ml-side", "aria-label": "Customer" });
-    const box = h("section", { class: "ml-box", "aria-label": "Your mail" }, h("header", {}, h("h1", {}, "Mail"), h("button", { type: "button", class: "icon", "aria-label": "New mail", title: "New mail (c)", onclick: compose }, icon("edit")), h("button", { type: "button", class: "icon", "aria-label": "Mailboxes", title: "Mailboxes", "aria-haspopup": "menu", onclick: (e) => Look.menu(e.currentTarget, boxMenu(), { title: "Mailboxes" }) }, dots())), h("label", { class: "ml-find" }, icon("find"), el.find), el.tabs, el.wrong, el.list);
+    const box = h("section", { class: "ml-box", "aria-label": "Your mail" }, h("header", {}, h("h1", {}, "Mail"), h("button", { type: "button", class: "icon", "aria-label": "New mail", title: "New mail (c)", onclick: compose }, icon("edit")), h("button", { type: "button", class: "icon", "aria-label": "Mailboxes", title: "Mailboxes", "aria-haspopup": "menu", onclick: (e) => Look.menu(e.currentTarget, boxMenu(), { title: "Mailboxes" }) }, dots())), h("label", { class: "ml-find" }, icon("find"), el.find), el.tabs, el.odd, el.wrong, el.list);
     el.root = dropper(h("div", { class: "ml", "data-at": "list" }, el.pick, box, el.one, el.side)); inner.append(el.root);
     Look.onMenu(el.list, (li) => { const r = S.rows.find((x) => String(x.id) === li.dataset.id); return r && [{ text: "Open", icon: "open", key: "Enter", run: () => go(r.id) }, r.draft && { text: picks.on.has(String(r.id)) ? "Take out of the selection" : "Select", icon: "check", key: "X", run: () => picks.flip(String(r.id)) }, { text: r.done ? "Put back in the list" : "Done", icon: "check", key: "E", run: () => Co.act(async () => { await api(`/mail/threads/${r.id}/done`, { json: { yes: !r.done } }); await again(); }) }]; }, "li[data-id]");
     return true;
   }
   let clock = 0;
   async function tick() { if (!S || document.hidden || Co.route().page !== "mail") return; const s = S; try { if (await readState()) { if (s !== S) return; if (!el.list) { if (S.state.accounts.length) Co.refresh(); return; } drawHead(); await readList(true); if (S.id && !S.edit && S.t && !S.t.own && !document.querySelector("dialog[open]")) { const t = await api("/mail/threads/" + enc(S.id)); if (s === S && String(t.id) === S.id && !S.edit) { const plain = (x) => JSON.stringify({ ...x, draft: x.draft && { ...x.draft, key: "" } }); if (plain(t) !== plain(S.t)) { S.t = t; drawThread(); } } } } } catch { /* the bar says offline */ } }
-  function end() { clearInterval(clock); S?.polls.forEach((x) => clearTimeout(x)); S?.edit?.flush().catch(() => {}); picks.end(); seen?.disconnect(); S = null; document.body.dataset.mail = ""; }
+  function end() { clearInterval(clock); S?.polls.forEach((x) => clearTimeout(x)); S?.edit?.flush().catch(() => {}); unused(); picks.end(); seen?.disconnect(); S = null; document.body.dataset.mail = ""; }
   addEventListener("hashchange", () => { if (S && Co.route().page !== "mail") end(); });
   addEventListener("beforeunload", (e) => { if (S?.edit && el.card?.querySelector(".ml-saved")?.textContent === "") S.edit.flush().catch(() => {}); });
 

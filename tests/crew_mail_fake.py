@@ -199,6 +199,8 @@ def script(system: str, user: str, most: int) -> str:
         return json.dumps({"body": "\u9648\u4f1f\u4f60\u597d\uff0c\n\n\u8c22\u8c22\u4f60\u7684\u8be2\u95ee\u30026 \u5f20\u4f1a\u8bae\u684c\u9001\u5230\u65b0\u52a0\u5761\u7684\u6700\u5feb\u65e5\u671f\u662f [\u9001\u8d27\u65e5\u671f]\uff0c\u62a5\u4ef7\u4e3a [\u5355\u4ef7]\u3002\n\n\u8c22\u8c22\uff0c\nAni", "used": ["S1"], "unknown": ["The delivery date to Singapore", "The price of one meeting table"]})
     if "showroom visit" in text:
         return json.dumps({"body": "Hi Priya,\n\nWednesday 30 December at 10:30 works for us. We will have the showroom ready for the three of you.\n\nBest regards,\nAni", "used": ["S1"], "unknown": []})
+    if "bank account" not in text:
+        return json.dumps({"body": "Hello,\n\nThank you for your mail. [What do we answer?]\n\nBest regards,\nAni", "used": ["S1"], "unknown": ["The answer to their question"]})
     return json.dumps({"body": "Hello,\n\nThank you for your mail. We do not change bank details or send lists by mail. I will call the number we have on file.\n\nAni", "used": ["S1"], "unknown": []})
 
 
