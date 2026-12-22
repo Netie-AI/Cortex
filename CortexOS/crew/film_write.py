@@ -38,6 +38,8 @@ _PLAIN = set(
     "over during across between after before last past each every one all only just now today week weeks month months year years day days time total number altogether came come comes went go goes look see show shows made make "
     "finished done completed counted count reached stands stood happened busiest let more less up down pieces piece work".split()
 )
+#: Of these, the ones that still say what a sentence is about.
+_TOPIC = {"finished", "done", "completed", "counted", "count", "reached", "piece", "pieces", "work", "total", "number"}
 #: Words that claim something. Each has to stand on the slides itself.
 _CLAIM = re.compile(
     r"\b(?:best|worst|record|ever|highest|lowest|biggest|smallest|largest|fastest|slowest|busiest|quietest|first|only|always|never|every|guarantee\w*|promise\w*|sure|proven|leading|cheapest|free|safe\w*|faster|slower|better|worse|higher|lower|more|less|fewer|up|down|rose|fell|grew|grow\w*|drop\w*|increase\w*|decrease\w*|jump\w*|surge\w*|because|thanks to|due to|so that|therefore|compared|than|average|almost|nearly)\b|\b(?:(?:about|over|under|around|above|below|up to|at least|at most)(?=\s\D{0,4}\d))",
@@ -87,10 +89,12 @@ def better(scenes: list[dict[str, Any]], deck: Mapping[str, Any] | None, story: 
 
 def _echo(line: str, scene: Mapping[str, Any], story: str, deck: Mapping[str, Any]) -> bool:
     """A sentence without a figure that says our own note back, or speaks of something that is not on the slides at all."""
-    said = {w for w in _words(line) if w not in _PLAIN and len(w) > 2}
+    said = {w for w in _words(line) if (w not in _PLAIN or w in _TOPIC) and len(w) > 2}
     notes = set(_words(f"{scene.get('hint') or ''} {film_words.STORIES[story]['about']}"))
     there = set(_words(film_words._all_text([deck.get("slides"), deck.get("meta")])))
-    return not said & there or 2 * sum(any(n[:5] == w[:5] for n in notes) for w in said) >= len(said)
+    if re.search(r"\byour (?:customers?|viewers?|audience|slides?|figures?)\b|\bthe (?:viewers?|slides?|scenes?|film)\b", line, re.I):
+        return True  # that is said to the maker of the film and not to who sees it
+    return not any(any(t[:5] == w[:5] for t in there) for w in said) or 2 * sum(any(n[:5] == w[:5] for n in notes) for w in said) >= len(said)
 
 
 def _take(scenes: list[dict[str, Any]], got: Sequence[Any], deck: Mapping[str, Any], story: str) -> int:
