@@ -41,7 +41,7 @@ class Dms(BaseHTTPRequestHandler):
         if self.path.endswith("/fit"):
             Dms.fits.append(self.path)
         if self.path == "/v1/spaces":
-            return self._say({"id": "space-new", "name": "x"}, 201)
+            return self._say({"space": {"id": "space-new", "name": "x"}}, 201)
         self._say({"status": "ok"})
 
 
