@@ -336,9 +336,25 @@ def test_html_rowspan_and_script(store: gather.GatherStore, setup_id: str) -> No
     assert not store.search(setup_id, "Klang")[0]["text"].count("secret") and store.search(setup_id, "secret") == []
 
 
-def test_pdf_says_plainly_that_it_was_not_read(store: gather.GatherStore, setup_id: str) -> None:
-    got = one(store, setup_id, "bill.pdf", make._pdf(["Total: RM 5.00"]))
-    assert got["state"] == "not_read" and "PDF files cannot be read here yet" in got["problems"][0] and not got["tables"]
+def test_pdf_words_are_read_and_the_invoice_in_it_is_found(store: gather.GatherStore, setup_id: str) -> None:
+    got = one(store, setup_id, "invoice.pdf", make._pdf(make.INVOICE_LINES))
+    assert got["state"] != "not_read" and got["tables"], got["problems"]
+    assert store.search(setup_id, "PT-0144")
+
+
+@pytest.mark.parametrize("damage", [b"%PDF-1.4 junk", b"%PDF-1.7\n" + b"[" * 200_000])
+def test_a_damaged_pdf_is_a_sentence_not_a_crash(store: gather.GatherStore, setup_id: str, damage: bytes) -> None:
+    got = one(store, setup_id, "bill.pdf", damage)
+    assert got["state"] == "not_read" and "PDF" in got["problems"][0]
+
+
+def test_a_pdf_of_pictures_and_a_slow_one_say_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    from CortexOS.crew import gather_pdf
+
+    with pytest.raises(gather_pdf.PdfProblem, match="picture of a page"):
+        gather_pdf.words(make._pdf([]))
+    with pytest.raises(gather_pdf.PdfProblem, match="too long"):
+        gather_pdf.words(make._pdf(["x"]), time_s=0.001)
 
 
 def test_mail_with_an_attachment_and_a_mailbox(store: gather.GatherStore, setup_id: str) -> None:

@@ -333,7 +333,7 @@ def make(folder: Path) -> dict[str, Any]:
         "company": COMPANY,
         "note": NOTE,
         "files": sorted([*files, "stock_system.db"]),
-        "unreadable": ["invoice_PT-0144.pdf"],
+        "unreadable": [],
         "tables": {
             "sales": {"rows": len(sales), "skipped": skipped, "sum": {"amount_rm": plain(sum(s["amount"] for s in sales))}},
             "payments": {"rows": len(payments), "skipped": {}, "sum": {"amount": plain(sum(p["amount"] for p in payments))}},

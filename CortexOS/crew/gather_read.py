@@ -233,12 +233,16 @@ def _txt(name: str, data: bytes, out: Read, budget: Budget) -> None:
     _invoices(out, name)
 
 
-def _pdf(_name: str, _data: bytes, _out: Read, _budget: Budget) -> None:
-    # No PDF reader is in pyproject.toml, and a home-made one would guess at figures.
-    raise ReadError(
-        "PDF files cannot be read here yet, so nothing was taken from this one. "
-        "Send the Excel, CSV or text version, or type the figures in."
-    )
+def _pdf(name: str, data: bytes, out: Read, budget: Budget) -> None:
+    from CortexOS.crew.gather_pdf import PdfProblem, words
+
+    try:
+        out.text, problems = words(data)
+    except PdfProblem as exc:
+        raise ReadError(str(exc)) from None
+    out.problems += problems
+    _invoices(out, name)
+    out.problems.append("A table drawn inside a PDF is kept as text to search, not as rows. Send the Excel for exact rows.")
 
 
 # -- json ---------------------------------------------------------------------
