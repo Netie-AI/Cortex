@@ -563,10 +563,10 @@ class When:
         kind, wid, cursor = w["kind"], row["id"], _load(row["cursor"])
         if kind in {"row", "date"}:
             self.store._table(w["table"])
+            self.store.sheets.look()
             if any(self.store.sheets.cols(w["table"]).get(c, {"gone": True}).get("gone") for c in [*(r["col"] for r in w["rules"]), *([w["col"]] if kind == "date" else [])]):
                 raise TableError("a column that it looks at was put away.")
             sheets = self.store.sheets
-            sheets.look()
             state = (sheets.seq, sheets.outer, sheets.day)
             if self._seen.get(wid) == state:
                 return
@@ -676,9 +676,9 @@ class When:
 
         body = _load(a["body"])
         words = {q["label"][:80].replace("{", "(").replace("}", ")"): said(body.get(q["id"]))[:200] for q in form["questions"]}
-        record = str(a["record"] or "")
+        made = str(a["record"] or "")
         first = next((v for v in words.values() if v), "")
-        return {"title": first or form["title"], "words": {**words, "Form": form["title"]}, "customer": record if record.startswith("A-") else "", "go": f"docs/form/{form['id']}"}
+        return {"title": first or form["title"], "words": {**words, "Form": form["title"]}, "customer": made if made.startswith("A-") else "", "go": f"docs/form/{form['id']}"}
 
     # -- one case, once
 
