@@ -85,6 +85,13 @@ INTERNAL_TOOLS = frozenset(
         "ws_write",
         "ws_edit",
         "ws_glob",
+        # crew/memory.py collections: markdown files under the crew data dir,
+        # slug-named and capped; recall output is wrapped as untrusted data.
+        # They were offered to the model but missing here, so every model
+        # memory call was refused (HARNESS-02).
+        "remember",
+        "recall",
+        "forget",
     }
 )
 
