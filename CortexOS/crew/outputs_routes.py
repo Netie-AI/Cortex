@@ -6,9 +6,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from CortexOS.crew import outputs
 from CortexOS.crew.bots import customer_mode
@@ -102,13 +103,38 @@ def build_outputs_router(crew: CrewApp, *, audit: outputs.Audit | None = None, a
         return service.files(limit)
 
     @router.get("/files/{file_id}")
-    def file(file_id: str) -> FileResponse:
+    def file(file_id: str, show: bool = False) -> FileResponse:
+        """``show`` plays a video or a sound in the page. Every other kind is always a download."""
         with _plain_errors():
             found, path = service.file(file_id), service.path(file_id)
+        play = show and found["kind"] in {"mp4", *outputs.SOUNDS}
         return FileResponse(
             path,
             media_type=outputs.MEDIA[found["kind"]],
-            headers={"content-disposition": outputs.disposition(found["name"]), "X-Content-Type-Options": "nosniff"},
+            headers={"content-disposition": outputs.disposition(found["name"], show=play), "X-Content-Type-Options": "nosniff"},
         )
+
+    @router.get("/files/{file_id}/picture")
+    def picture(file_id: str, n: int = 0) -> FileResponse:
+        """A slide of a deck, or a still of a video."""
+        with _plain_errors():
+            path = service.picture(file_id, n)
+        return FileResponse(path, media_type="image/jpeg", headers={"cache-control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
+
+    @router.get("/files/{file_id}/slides")
+    def slides(file_id: str) -> dict[str, Any]:
+        with _plain_errors():
+            return {"count": service.slide_count(file_id)}
+
+    @router.post("/sound")
+    async def sound(request: Request, filename: str = "") -> dict[str, Any]:
+        """Your own music or voice for a video, as the raw body."""
+        data = bytearray()
+        async for part in request.stream():
+            data += part
+            if len(data) > outputs.MAX_SOUND:
+                raise HTTPException(413, {"message": "Give one MP3, M4A or WAV file of at most 20 MB.", "reasons": []})
+        with _plain_errors():
+            return await run_in_threadpool(service.keep_sound, filename, bytes(data))
 
     return router

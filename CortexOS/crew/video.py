@@ -193,6 +193,8 @@ def _content(slide: Mapping[str, Any], shape: str, accent: str) -> _Frame | None
     items = _items(slide, blocks) if chart is None else []
     if chart is None and not kpis and not items:
         return None
+    if len(items) == 1 and slide.get("layout") == "closing":
+        return _said(shape, accent, clean(slide.get("title"), 90), items[0])
     f = _Frame(shape)
     wide, tall = shape == "16:9", shape == "9:16"
     # Phones lay their own buttons over the top, the right edge and the lowest part of a tall video.
@@ -289,6 +291,24 @@ def _content(slide: Mapping[str, Any], shape: str, accent: str) -> _Frame | None
             f.parts.append({"box": [left, top, width, high + more], "how": "rise"})
             f.words += _count(item["title"]) + _count(item["text"])
             top += high + more + (26 if wide else 24)
+    return f
+
+
+def _said(shape: str, accent: str, small: str, item: Mapping[str, str]) -> _Frame:
+    """One thing to say gets the whole picture."""
+    f = _Frame(shape)
+    wide, tall = shape == "16:9", shape == "9:16"
+    left, right = (96.0, 180.0) if wide else (40.0, 54.0) if tall else (40.0, 40.0)
+    width = f.w - left - right
+    size, high = _fit(_joined(item["title"]), 66 if wide else 54 if tall else 48, width, 3 if wide else 6 if tall else 5)
+    under = lines(item["text"], 24, width) * 32.0 if item["text"] else 0.0
+    top = max(54.0, (f.h - 46 - high - 30 - under) / 2 - (40 if tall else 0))
+    f.text(small, (left, top, width, 30), 22, bold=True, color=accent)
+    f.text(item["title"], (left, top + 46, width, high), size, "rise", bold=True)
+    f.put((left, top + 46 + high + 14, 92, 5), "draw", image=_flat(accent))
+    if under:
+        f.text(item["text"], (left, top + 46 + high + 34, width, under), 24, "rise", color=MUTED)
+    f.words = _count(small) + _count(item["title"]) + _count(item["text"])
     return f
 
 
@@ -500,7 +520,7 @@ class Scene:
 
     def _prepare(self, raw: Mapping[str, Any]) -> None:
         x, y, w, h = raw["box"]
-        pad = 3 if raw["how"] != "draw" else 0
+        pad = 3  # so that no thin line of a part shows before its time
         x0, y0 = max(0, _even((x - pad) * self.k)), max(0, _even((y - pad) * self.k))
         x1, y1 = min(self.big[0], _even((x + w + pad) * self.k)), min(self.big[1], _even((y + h + pad) * self.k))
         near = [p.getpixel((max(0, x0 // d - 2), max(0, y0 // d - 2))) for p, d in zip(self.whole, (1, 2, 2), strict=True)]
