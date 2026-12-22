@@ -366,44 +366,81 @@ def test_a_helper_starts_one_and_reads_it_later(web: Net) -> None:
     assert "412,000" in got and "http://news.example/ferry" in got and len(got) < 8000
 
 
-# -- what the first real run showed: seven sites, a real model, December 2026
+# -- what the first real run showed: real sites, a real model, December 2026
+
+DAY = "Refrigerated Cold Room For Rent. Starting from RM5/Pallet Per Day."
+WEEK = "Storage costs RM5 per pallet per week for everybody."
 
 
 @pytest.mark.parametrize(
     ("claim", "words", "state"),
     [
-        ("Cold rooms in Klang start from RM5 per pallet per day.", "Refrigerated Cold Room For Rent. Starting from RM5/Pallet Per Day.", web_check.OK),
+        ("Cold rooms in Klang start from RM5 per pallet per day.", DAY, web_check.OK),
         ("The page lists rental prices from RM0.50 per box per day.", "RM0.50/Box Per Day", web_check.OK),
-        ("Cold rooms in Klang start from RM6 per pallet per day.", "Refrigerated Cold Room For Rent. Starting from RM5/Pallet Per Day.", web_check.OUT),
-        ("A pallet starts from RM5 a day, about RM150 a month (RM5 x 30 days = RM150).", "Starting from RM5/Pallet Per Day.", web_check.OK),
-        ("A pallet starts from RM5 a day, about RM160 a month (RM5 x 30 days = RM160).", "Starting from RM5/Pallet Per Day.", web_check.OUT),
-        ("A pallet costs about RM150 a month.", "Starting from RM5/Pallet Per Day.", web_check.OUT),
-        ("A pallet costs RM6 x 30 days = RM180.", "Starting from RM5/Pallet Per Day.", web_check.OUT),
-        ("Prices rose RM5 x 9 = RM45.", "Prices rose from RM5/Pallet Per Day.", web_check.OUT),
-        ("RM150 a pallet (RM5 x 30 days = RM150), and RM200 for two.", "Starting from RM5/Pallet Per Day.", web_check.OUT),
-        ("RM5 x 30 days = USD150 for a pallet.", "Starting from RM5/Pallet Per Day.", web_check.OUT),
+        ("Cold rooms in Klang start from RM6 per pallet per day.", DAY, web_check.OUT),
+        # The model makes no sums, right or wrong: what it writes is a figure that is nowhere.
+        ("A pallet starts from RM5 a day, about RM150 a month (RM5 x 30 days = RM150).", DAY, web_check.OUT),
         ("The firm has 150 lorries (5 x 30 = 150).", "We have 5 lorries and 7 branches in Klang and Ipoh.", web_check.OUT),
-        ("Storage costs USD150 per pallet a month (5 x 30 = USD150).", "Storage costs RM5 per pallet per week for everybody.", web_check.OUT),
+        ("Storage costs USD150 per pallet a month (5 x 30 = USD150).", WEEK, web_check.OUT),
         ("Branches earn RM2,555 (7 x 365 = RM2,555), so the firm in Klang has 2,555 lorries.", "We have 5 lorries and 7 branches in Klang and Ipoh.", web_check.OUT),
-        ("It costs RM5 x 30 days = RM150 a month.", "Storage costs RM5 per pallet per week for everybody.", web_check.OUT),
-        ("It costs RM5 x 30 days = RM150 a week.", "Storage costs RM5 per pallet per day.", web_check.OUT),
-        ("RM5 a day for a pallet (RM5 x 30 days = RM150), and it holds 150 lorries.", "Storage costs RM5 for a pallet per day.", web_check.OUT),
-        ("RM5 a day for a pallet (RM5 x 30 days = RM150), 150% of last year.", "Storage costs RM5 for a pallet per day.", web_check.OUT),
-        ("RM5 a day for a pallet (RM5 x 7 days = RM35), and $35 for others.", "Storage costs RM5 for a pallet per day.", web_check.OUT),
-        ("A pallet costs RM5 per week, about RM260 a year (RM5 x 52 weeks = RM260).", "Storage costs RM5 per pallet per week for everybody.", web_check.OK),
-        ("Satu palet RM5 sehari, kira-kira RM150 sebulan (RM5 x 30 hari = RM150).", "Sewa dari RM5 satu palet sehari.", web_check.OK),
-        ("A pallet costs RM 1,200.50 a month, RM14,406 a year (RM1,200.50 x 12 months = RM14,406).", "RM1,200.50 per pallet, monthly.", web_check.OK),
+        ("Storage per pallet earns RM150k a month (RM5 x 30 days = RM150).", DAY, web_check.OUT),
+        ("Sewa gudang RM150 juta (RM5 x 30 hari = RM150).", "Sewa dari RM5 satu palet sehari.", web_check.OUT),
+        # An amount made larger with a word, or put into another dollar.
+        *((f"A pallet starts from RM5{size} per day.", DAY, web_check.OUT) for size in ("k", "m", " bn", " billion", " juta", " ribu", " trillion", "\u4e07", "\u4ebf")),
+        ("A pallet starts from HK$5 per day.", "Starting from $5 per pallet per day.", web_check.OUT),
+        ("A pallet starts from A$5 per day.", "Starting from $5 per pallet per day.", web_check.OUT),
+        ("A pallet starts from $5 per day.", "Starting from $5 per pallet per day.", web_check.OK),
+        ("The market is worth USD 1.2 billion.", "The market is worth USD 1.2bn in Malaysia.", web_check.OK),
+        ("The market is worth USD 1.2 million.", "The market is worth USD 1.2 billion in Malaysia.", web_check.OUT),
+        ("The market is worth USD 1.2 million.", "The market is worth USD 1,200,000 in Malaysia.", web_check.OK),
+        ("Sales were RM3 juta.", "Jualan RM3 million tahun lalu, Sales were good.", web_check.OK),
+        ("The lorry carries 5 m of pipe.", "The lorry carries 5 m of pipe each time.", web_check.OK),
     ],
 )
 def test_prices_as_real_sites_write_them(claim: str, words: str, state: str) -> None:
     assert web_check.fits(claim, words)[0] == state, web_check.fits(claim, words)
 
 
-def test_a_shown_sum_has_the_sources_of_what_it_was_made_from() -> None:
-    said = "A pallet starts from RM5 a day, about RM150 a month (RM5 x 30 days = RM150)."
-    notes = [(1, "a.my", "RM5 a day for a pallet", "Starting from RM5/Pallet Per Day"), (2, "b.my", "RM5 a day for a pallet", "Pallets start from RM 5 per day"), (3, "c.my", "RM150 fine for a pallet", "a fine of RM150 for a pallet")]
-    assert set(web_check.backing(said, notes)) == {"a.my", "b.my"}
-    assert web_check.figures(said, notes[0][3]) == web_check.figures("RM5")
+MONTH = "What does a pallet cost per month?"
+
+
+@pytest.mark.parametrize(
+    ("point", "words", "question", "made"),
+    [
+        ("From RM5 per pallet per day.", DAY, MONTH, "RM5 x 30 days = RM150 a month"),
+        ("From RM5.00 per pallet per day.", "RM5.00 /Pallet Per Day", MONTH, "RM5 x 30 days = RM150 a month"),
+        ("From RM5 a day.", "Sewa dari RM5 satu palet sehari.", "Berapa harga satu palet sebulan?", "RM5 x 30 days = RM150 a month"),
+        ("RM5 a day.", "From RM 5 per pallet / day", "What is the yearly price?", "RM5 x 365 days = RM1,825 a year"),
+        ("USD 1,200.50 a month.", "We charge USD 1,200.50 per container per month.", "What does it cost a year?", "USD1200.5 x 12 months = USD14,406 a year"),
+        ("RM0.35 a day.", "RM0.35 per box daily", MONTH, "RM0.35 x 30 days = RM10.50 a month"),
+        # No sum: another time, another amount, another question, or nothing that says for which time.
+        ("RM5 a week.", WEEK, MONTH, ""),
+        ("RM5 per pallet.", "RM5 per pallet per week, call today.", MONTH, ""),
+        ("RM5 per pallet.", "RM5 per pallet per week. Open Monday to Friday, each day.", MONTH, ""),
+        ("The deposit is RM500.", "The storage deposit is RM500 per pallet. We are open every day.", MONTH, ""),
+        ("The deposit is RM500.", "The storage deposit is RM500 per pallet, and we are open every day.", MONTH, ""),
+        ("RM5 per day.", "RM5 per pallet per day, at least 3 months.", "What does it cost?", ""),
+        ("RM5 per day.", "RM5 per pallet per day, at least 3 months.", "What does it cost per year?", "RM5 x 365 days = RM1,825 a year"),
+        ("RM6 a day.", DAY, MONTH, ""),
+        ("From RM5 to RM8 a day.", "RM5-RM8 per pallet per day depending on temperature", MONTH, ""),
+        ("From RM5 to RM8 a day.", "RM5 to RM8 per pallet per day", MONTH, ""),
+        ("RM5 million a day.", "The port earns RM5 million per day.", MONTH, ""),
+        ("HK$5 a day.", "HK$5 per pallet per day", MONTH, "HK$5 x 30 days = HK$150 a month"),
+        ("150 lorries a day.", "150 lorries per day", MONTH, ""),
+        ("RM5 a day and RM6 a day.", "RM5 per pallet per day. RM6 per box per day.", MONTH, ""),
+    ],
+)
+def test_our_own_code_makes_the_sum(point: str, words: str, question: str, made: str) -> None:
+    assert web_check.over_time(point, [words], question) == made
+
+
+def test_the_sum_stands_beside_the_claim_and_only_once(web: Net) -> None:
+    web.page("prices.example/", article("Cold room prices", "A pallet in the cold room starts from RM5 per pallet per day.", "The cold room in Klang has doors that close by themselves at night."))
+    web.results = lambda _q: [{"title": "Cold room prices", "url": "http://prices.example/"}]
+    v = finished(web_research.start("What does a pallet in a cold room cost per month?", "quick", ME)["id"])
+    points = [*v["report"]["answer"], *(p for s in v["report"]["sections"] for p in s["points"])]
+    assert [p["sum"] for p in points if p.get("sum")] == ["RM5 x 30 days = RM150 a month"], points
+    assert "RM150 a month, our own sum" in web_research.markdown(v["id"], "person")[1] and "our_own_sum" in web_research.for_helper(v["id"], ME)
 
 
 @pytest.mark.parametrize(

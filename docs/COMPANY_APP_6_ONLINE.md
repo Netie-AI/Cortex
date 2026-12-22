@@ -94,3 +94,10 @@ Small ones: `helper_kinds.py` `"web": ("Search and read the internet", ("web_sea
 Afterwards run `python -m CortexOS.crew.care_docs`. `tests/test_crew_company_app.py::test_helpers_get_the_tools_and_the_gate_knows_every_one` wants every tool offered: set `CREW_SEARCH_URL` in it, since search is
 offered only with a service. `tests/test_crew_web_joined.py` runs by itself once the lines are in. All of this was tried in a copy: joined tests 4 of 4, and the only other failures were that test, the guide not yet made again, and one timing test
 (20,000 things in 0.1 s, 0.111 here with the computer busy; it passes alone).
+
+## A price for another time
+
+When the question asks for a month, a year or a week and a page gives a price for a day, `web_check.over_time` makes the sum: "RM5 x 30 days = RM150 a month".
+It reads the price and its time out of the page's own words, one right behind the other, and shows the sum beside the claim as our own. The model makes no sums:
+one that it writes holds a figure that is on no page, so it is refused, right or wrong. An amount made larger with a word ("RM5 billion") or put into another dollar is refused too.
+Two websites can belong to one company. The page cannot tell, so the count says sites.

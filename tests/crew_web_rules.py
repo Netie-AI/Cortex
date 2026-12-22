@@ -18,6 +18,10 @@ F, R, C, T = "tests/test_crew_web_find.py", "tests/test_crew_web_research.py", "
 K, P = "tests/test_crew_web_contact.py", "tests/test_crew_web_page.py"
 #: (what is taken out, file, the text there, what stands in its place, the test that must fail)
 RULES = [
+    ("an amount made larger with a word", "web_check.py", "if more := _enlarged(claim, words):", "if more := '':", "tests/test_crew_web_research.py::test_prices_as_real_sites_write_them"),
+    ("the time stands right behind the price", "web_check.py", "[^\\d.,;:!?()\\n", "[^\\d;:!?()\\n", "tests/test_crew_web_research.py::test_our_own_code_makes_the_sum"),
+    ("the sum is of the price in the claim", "web_check.py", "not in mine or not amount:", "== '' or not amount:", "tests/test_crew_web_research.py::test_our_own_code_makes_the_sum"),
+    ("no sum of one end of a range", "web_check.py", 'text[: m.start()], re.I) or _SIZE', '"", re.I) or _SIZE', "tests/test_crew_web_research.py::test_our_own_code_makes_the_sum"),
     ("the address check of a result", "web_find.py", "    if _INSIDE.search(host) or", "    return True\n    if _INSIDE.search(host) or", f"{F}::test_addresses_inside_a_network_never_come_out_of_a_search"),
     ("the address check when a page is opened", "gather_page.py", "    if not public:", "    if False:", f"{F}::test_a_name_in_a_result_that_points_inside_is_refused_when_it_is_opened"),
     ("the address check on a later hop", "gather_page.py", "    ip = checked_address(host, port)", "    ip = _resolve(host, port)[0]", "tests/test_crew_gather.py::test_a_redirect_into_the_private_network_is_refused"),

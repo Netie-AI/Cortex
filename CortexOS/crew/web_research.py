@@ -122,7 +122,7 @@ WRITE = (
     "Each text is one or two plain sentences, and names the notes it stands on. Use a figure or a date only when it stands in the words of those notes, written the same way. "
     "Where notes disagree, say so and name both. No links, no advice that is not in the notes. "
     "Several websites can belong to one company, so speak of sites or pages, not of companies, unless the words name them. "
-    "When the question asks for a month or a year and a note gives a day or an hour, give the figure of the note and then the sum, written out exactly like this: (RM5 x 30 days = RM150). The answer itself has it too. "
+    "Make no sums of your own: a price for a day stays a price for a day. "
     "Write in the language named by write_in."
 )
 
@@ -575,6 +575,11 @@ def compose(got: Mapping[str, Any], question: str, asked: list[dict[str, Any]], 
     title = _line(got.get("title"), 120)
     words = " ".join(x["words"] for x in good.values()) + " " + question
     title = title if title and web_check.fits(title, words)[0] != web_check.OUT else question[:120]
+    shown: set[str] = set()
+    for p in [*answer, *(p for s in sections for p in s["points"])]:
+        if p["figure"] and (made := web_check.over_time(p["text"], [good[n]["words"] for n in [*p["notes"], *p["also"]]], question)) and made not in shown:
+            shown.add(made)
+            p["sum"] = made
     return {"title": title, "answer": answer, "sections": sections, "rest": [n for n in good if n not in used], "by": by, "fixed": fixed}
 
 
@@ -760,7 +765,7 @@ def markdown(job: str, viewer: str | None) -> tuple[str, str]:
         return f"[{safe(pages[notes[n]['at']]['host'])}](netie:web/{job}.{n})"
 
     def say(p: Mapping[str, Any]) -> str:
-        return f"{safe(p['text'])} {' '.join(mark(n) for n in p['notes'])}" + (" (one source)" if p["figure"] and p["sources"] < 2 else "")
+        return safe(p["text"]) + (f" ({safe(p['sum'])}, our own sum)" if p.get("sum") else "") + f" {' '.join(mark(n) for n in p['notes'])}" + (" (one source)" if p["figure"] and p["sources"] < 2 else "")
 
     out = [say(p) + "\n" for p in report["answer"]]
     for s in report["sections"]:
@@ -794,7 +799,7 @@ def for_helper(job: str, by: By) -> str:
     notes, pages = {x["n"]: x for x in v["notes"]}, v["pages"]
 
     def say(p: Mapping[str, Any]) -> dict[str, Any]:
-        return {"says": p["text"], "from": list(dict.fromkeys(pages[notes[n]["at"]]["url"] for n in p["notes"])), **({"note": "one source"} if p["figure"] and p["sources"] < 2 else {})}
+        return {"says": p["text"], **({"our_own_sum": p["sum"]} if p.get("sum") else {}), "from": list(dict.fromkeys(pages[notes[n]["at"]]["url"] for n in p["notes"])), **({"note": "one source"} if p["figure"] and p["sources"] < 2 else {})}
 
     data: dict[str, Any] = {
         "question": v["question"], "answer": [say(p) for p in v["report"]["answer"]], "sections": [{"title": s["title"], "points": [say(p) for p in s["points"]]} for s in v["report"]["sections"]],

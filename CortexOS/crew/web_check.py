@@ -40,62 +40,72 @@ _SMALL = frozenset(
 )
 
 
-_COIN = r"rm|myr|us\$|s\$|\$|sgd|usd|eur|\u20ac|gbp|\u00a3|rp|idr|cny|rmb|\u00a5"
-_SAME_COIN = {"myr": "rm", "us$": "usd", "s$": "sgd", "\u20ac": "eur", "\u00a3": "gbp", "idr": "rp", "cny": "rmb"}
-_FOR = r"(?P<for>\s*(?:/|a|an|per|each|every|se|setiap|\u6bcf)\s*\w+)?"
-_SUM = re.compile(
-    rf"(?P<cur>{_COIN})\s?(?P<a>\d[\d,]*(?:\.\d+)?)\s*[x\u00d7*]\s*(?P<b>\d{{1,3}})\s*(?P<unit>hours?|days?|weeks?|months?|jam|hari|minggu|bulan|\u5c0f\u65f6|\u5929|\u5468|\u4e2a\u6708|\u500b\u6708)"
-    rf"\s*=\s*(?P<cur2>{_COIN})\s?(?P<c>\d[\d,]*(?:\.\d+)?)(?![\d]|[.,]\d){_FOR}",
-    re.I,
+_COIN = r"rm|myr|us\$|s\$|hk\$|a\$|nt\$|\$|sgd|usd|hkd|aud|eur|\u20ac|gbp|\u00a3|rp|idr|cny|rmb|\u00a5"
+#: Sizes that a mail does not know. "RM5 billion" is not said by a page that says RM5.
+_SIZE = re.compile(r"(?P<n>\d[\d,]*(?:\.\d+)?)\s?(?P<size>k|m|mn|bn|b|tn|mil|million|billion|trillion|thousand|hundred|lakh|crore|juta|ribu|ratus|bilion|trilion|miliar|\u767e|\u5343|\u4e07|\u842c|\u4ebf|\u5104)(?![A-Za-z])", re.I)
+_SIZES = {"m": "million", "mn": "million", "mil": "million", "juta": "million", "k": "thousand", "ribu": "thousand", "\u5343": "thousand", "b": "billion", "bn": "billion", "bilion": "billion", "miliar": "billion", "tn": "trillion", "trilion": "trillion",
+          "ratus": "hundred", "\u767e": "hundred", "\u842c": "\u4e07", "\u5104": "\u4ebf"}  # fmt: skip
+_DOLLAR = re.compile(r"(?<![A-Za-z])([A-Za-z]{1,2}\$)\s?\d")
+_A = r"(?:/|a|an|per|each|every|satu|setiap|\u6bcf)"
+_TIME = {"hour": r"hours?|hrs?|jam|\u5c0f\u65f6|\u5c0f\u6642", "day": r"days?|hari|\u5929|\u65e5", "week": r"weeks?|minggu|\u5468|\u9031", "month": r"months?|bulan|\u4e2a\u6708|\u500b\u6708|\u6708", "year": r"years?|yr|tahun|\u5e74"}
+_ONCE = {"hour": "hourly|sejam", "day": "daily|sehari", "week": "weekly|seminggu", "month": "monthly|sebulan", "year": "yearly|annually|setahun"}
+_ANY_TIME = "|".join([*_TIME.values(), *_ONCE.values()])
+#: A price and the time right behind it, with nothing between but what it is for: "RM5/Pallet Per Day", "RM5 per pallet sehari".
+_PRICE = re.compile(
+    rf"(?<![A-Za-z\d$])(?P<cur>{_COIN})\s?(?P<a>\d[\d,]*(?:\.\d+)?)(?![\d%]|[.,]\d)(?P<between>[^\d.,;:!?()\n\u3002\uff0c\uff1b]{{0,40}}?)(?:{_A}\s*(?P<time>{'|'.join(_TIME.values())})|(?P<once>{'|'.join(_ONCE.values())}))(?![A-Za-z])", re.I
 )
-#: A price for one of these, times so many of them, is a price for one of those.
-_MAKES = {("hour", 24): "day", ("day", 7): "week", ("day", 30): "month", ("day", 31): "month", ("day", 365): "year", ("week", 52): "year", ("month", 12): "year"}
-_SPAN = {
-    "hour": r"hour|hr\b|jam\b|\u5c0f\u65f6|\u5c0f\u6642", "day": r"day|daily|hari|\u5929|\u65e5", "week": r"week|minggu|\u5468|\u9031", "month": r"month|bulan|\u6708", "year": r"year|annual|yearly|p\.a\.|tahun|\u5e74",
-}  # fmt: skip
+_MAKES = {("day", "week"): 7, ("day", "month"): 30, ("day", "year"): 365, ("week", "year"): 52, ("month", "year"): 12, ("hour", "day"): 24}
 
 
 def facts(text: str) -> Facts:
-    """As for a mail, and "RM5/pallet" is an amount, not a code."""
-    return _facts(re.sub(r"(?<=\d)\s*/\s*(?=[^\W\d_])", " / ", text))
-
-
-def _coin(said: str) -> str:
-    low = said.casefold()
-    return _SAME_COIN.get(low, low)
+    """As for a mail, and "RM5/pallet" and "1.2bn" are amounts, not codes."""
+    text = re.sub(r"(?<=\d)\s*/\s*(?=[^\W\d_])", " / ", text)
+    return _facts(re.sub(r"(?<=\d)(?=(?:bn|mn|tn|b)\b)", " ", text, flags=re.I))
 
 
 def _span(word: str) -> str:
-    return next((name for name, signs in _SPAN.items() if re.search(signs, word, re.I)), "")
+    return next((name for name in _TIME if re.fullmatch(f"{_TIME[name]}|{_ONCE[name]}", word.strip(), re.I)), "")
 
 
-def without_sums(text: str, words: str) -> str:
-    """The text without what a shown sum gives: of "about RM150 a month (RM5 x 30 days = RM150)" only the RM5 is left to look for on the page.
-
-    Only for a price with its currency, for one stretch of time that the words name too, made into the price for the next
-    one, and only when the sum is right. What it gives is let through as an amount in that currency and for that time, and
-    as nothing else: "150 lorries" beside it is still a figure that is nowhere. Anything else stays and is refused.
-    """
-    made: list[tuple[str, str, str]] = []
-
-    def one(m: re.Match[str]) -> str:
-        a, b, c = (Decimal(m[k].replace(",", "")) for k in "abc")
-        unit = _span(m["unit"])
-        gives = _MAKES.get((unit, int(b)), "")
-        if not gives or a * b != c or not a or _coin(m["cur"]) != _coin(m["cur2"]) or not re.search(_SPAN[unit], words, re.I) or _span(m["for"] or gives) not in {"", gives}:
+def _enlarged(claim: str, words: str) -> str:
+    """The first amount that the claim makes larger with a size word, or gives in another dollar, than the words do."""
+    there = {(m["n"].replace(",", ""), _SIZES.get(m["size"].casefold(), m["size"].casefold())) for m in _SIZE.finditer(words)}
+    for m in _SIZE.finditer(claim):
+        if (m["n"].replace(",", ""), _SIZES.get(m["size"].casefold(), m["size"].casefold())) not in there and not _written_out(m, words):
             return m[0]
-        made.append((_coin(m["cur"]), m["c"], gives))
-        return f"{m['cur']}{m['a']}"
+    dollars = {d.casefold() for d in _DOLLAR.findall(words)}
+    return next((d for d in _DOLLAR.findall(claim) if d.casefold() not in dollars), "")
 
-    left = _SUM.sub(one, text)
-    for coin, amount, gives in made:
 
-        def out(m: re.Match[str], coin: str = coin, gives: str = gives) -> str:
-            said = _span(m["for"] or "")
-            return m[0] if _coin(m["cur"]) != coin or (said and said != gives) else " "
+def _written_out(m: re.Match[str], words: str) -> bool:
+    """ "RM 1.2 million" where the page has 1,200,000."""
+    size = {"hundred": 100, "thousand": 10**3, "million": 10**6, "billion": 10**9, "trillion": 10**12, "\u4e07": 10**4, "\u4ebf": 10**8, "lakh": 10**5, "crore": 10**7}.get(_SIZES.get(m["size"].casefold(), m["size"].casefold()), 0)
+    whole = Decimal(m["n"].replace(",", "")) * size
+    return any(Decimal(n.replace(",", "")) == whole for n in re.findall(r"\d[\d,]*(?:\.\d+)?", words) if n.strip(","))
 
-        left = re.sub(rf"(?P<cur>{_COIN})\s?{re.escape(amount)}(?![\d%]|[.,]\d){_FOR}", out, left, flags=re.I)
-    return left
+
+def over_time(point: str, words: Iterable[str], question: str) -> str:
+    """The sum our own code makes, when somebody asks for a month and a page gives a day: "RM5 x 30 days = RM150 a month". Else nothing.
+
+    The model writes no sum: one that it writes has a figure that is on no page and is refused. Here the price and its time
+    are read out of the page's own words, one right behind the other, and the point must be about that same price.
+    """
+    asked = next((name for name in ("month", "year", "week") if re.search(rf"(?:{_A}\s*|\b)(?:{_TIME[name]})(?![A-Za-z])|(?:{_ONCE[name]})", question, re.I)), "")
+    mine = {re.sub(r"[\s,]", "", m[0]).casefold().removesuffix(".00") for m in re.finditer(rf"(?<![A-Za-z\d$])(?:{_COIN})\s?\d[\d,]*(?:\.\d+)?", point, re.I)}
+    found: set[str] = set()
+    for text in words:
+        for m in _PRICE.finditer(text):
+            between, times = m["between"], _MAKES.get((_span(m["time"] or m["once"]), asked), 0)
+            if not times or re.search(rf"\b(?:{_ANY_TIME})\b", between, re.I) or re.search(r"(?:-|\u2013|\u2014|~|\bto\b|hingga|\u81f3|\u5230)\s*$", text[: m.start()], re.I) or _SIZE.match(text, m.start("a")):
+                continue
+            amount = Decimal(m["a"].replace(",", ""))
+            if f"{m['cur']}{m['a'].replace(',', '')}".casefold().removesuffix(".00") not in mine or not amount:
+                continue
+            whole = amount * times
+            said = f"{whole:,.0f}" if whole == whole.to_integral_value() else f"{whole:,.2f}"
+            unit = _span(m["time"] or m["once"])
+            found.add(f"{m['cur'].upper()}{amount.normalize():f} x {times} {unit}s = {m['cur'].upper()}{said} a {asked}")
+    return found.pop() if len(found) == 1 else ""
 
 
 def content(text: str) -> set[str]:
@@ -122,13 +132,14 @@ def _missing(claim: str, words: str) -> str:
 
 def fits(claim: str, words: str) -> tuple[str, str]:
     """Whether the claim says no more than the words."""
-    claim = without_sums(claim, words)
     if _LINK.search(claim):
         return OUT, "It holds a link or an address, and a claim may not."
     if web_text.steers(claim) or web_text.steers(words):
         return OUT, "These words were written to steer a program."
     if gone := _missing(claim, words):
         return OUT, f'It says "{gone}", and that is not in the words from the page.'
+    if more := _enlarged(claim, words):
+        return OUT, f'It says "{more}", and that is not in the words from the page.'
     for name, signs in _MONEY.items():
         if re.search(rf"\b{name}s?\b", claim, re.I) and not re.search(signs, words, re.I):
             return OUT, f"It says {name}, and the words from the page do not."
@@ -161,9 +172,9 @@ def note(claim: str, words: str, page: str) -> tuple[str, str]:
     return fits(claim, words)
 
 
-def figures(text: str, words: str = "") -> set[tuple[str, object]]:
+def figures(text: str) -> set[tuple[str, object]]:
     """Amounts, counts and percentages. A date is no figure that needs a second source."""
-    return {(kind, value) for kind, value, _ in facts(without_sums(text, words)).said if kind == "number"}
+    return {(kind, value) for kind, value, _ in facts(text).said if kind == "number"}
 
 
 def backing(point: str, notes: Iterable[tuple[int, str, str, str]]) -> dict[str, int]:
@@ -171,8 +182,6 @@ def backing(point: str, notes: Iterable[tuple[int, str, str, str]]) -> dict[str,
 
     ``notes`` are (number, owner, claim, words). The same sentence on two sites is one source: one of them copied it.
     """
-    notes = list(notes)
-    point = without_sums(point, " ".join(words for *_, words in notes))
     want, about = facts(point).said, content(point)
     seen: set[str] = set()
     out: dict[str, int] = {}
