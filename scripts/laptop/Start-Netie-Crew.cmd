@@ -1,6 +1,6 @@
 @echo off
 rem One file: Windows runs these lines, and PowerShell runs what is below the marker.
-powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create(([IO.File]::ReadAllText('%~f0') -split '#PS-BELOW#', 2)[1]))"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create(([IO.File]::ReadAllText('%~f0') -split '(?m)^#PS-BELOW#', 2)[1]))"
 exit /b
 #PS-BELOW#
 # Start Netie Crew, Cortex and Pointer on this Windows computer, for one person to use here.
