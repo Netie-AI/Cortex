@@ -21,7 +21,7 @@ import uuid
 import zipfile
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from email.message import EmailMessage
 from email.policy import SMTP
@@ -113,6 +113,24 @@ def _json(data: bytes) -> Any:
         return None
 
 
+def with_quiet_weeks(tile: Any) -> Any:
+    """A week with nothing finished is a zero. Left out, the line jumps over it and a forecast skips it."""
+    if not isinstance(tile, dict) or tile.get("every") != "week" or tile.get("unit") != "count":
+        return tile
+    rows, columns = tile.get("rows"), tile.get("columns")
+    if not isinstance(rows, list) or not isinstance(columns, list) or len(columns) != 2 or len(rows) < 2:
+        return tile
+    try:
+        seen = {date.fromisoformat(str(r[columns[0]])[:10]): r for r in rows}
+    except (KeyError, TypeError, ValueError):
+        return tile
+    first, last = min(seen), max(seen)
+    if len(seen) != len(rows) or any((d - first).days % 7 for d in seen) or (last - first).days > 7 * 520:
+        return tile
+    weeks = [first + timedelta(days=7 * n) for n in range((last - first).days // 7 + 1)]
+    return {**tile, "rows": [seen.get(w) or {columns[0]: w.isoformat(), columns[1]: 0} for w in weeks]}
+
+
 def fetch_view(space_id: str) -> dict[str, Any]:
     space = str(space_id or "").strip()
     if not _SPACE.fullmatch(space):
@@ -123,7 +141,7 @@ def fetch_view(space_id: str) -> dict[str, Any]:
         raise OutputError("There is no business data with that id, or its business page is off.", status=404)
     if code != 200 or not isinstance(got, dict) or not isinstance(got.get("tiles"), list):
         raise OutputError(f"The business data could not be read (code {code}).", status=502)
-    return got
+    return {**got, "tiles": [with_quiet_weeks(t) for t in got["tiles"]]}
 
 
 def _refusals(got: Any) -> list[str]:
@@ -603,6 +621,23 @@ def current() -> Outputs:
     from CortexOS.crew.config import load_settings
 
     return configure(load_settings().data_dir)
+
+
+class _Live:
+    """The files and brand of whichever company is open now."""
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(current(), name)
+
+
+live: Any = _Live()
+
+
+def open_company(folder: Path) -> None:
+    """Go on with another company's files and brand."""
+    now = current()
+    if now.root != Path(folder) / "outputs":
+        configure(folder, audit=now.audit, account=now.account)
 
 
 # -- helper tools ----------------------------------------------------------

@@ -11,10 +11,12 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -156,6 +158,47 @@ def restore_space(data_dir: Path) -> None:
         return
     if _SPACE.fullmatch(kept):
         os.environ[SPACE_ENV] = kept
+
+
+# -- each company's own record ----------------------------------------------
+
+
+def company_folder(data_dir: Path, space_id: str) -> Path:
+    """Where one company's customers, deals, tasks, files and brand live. Never shared with another.
+
+    The first company of an install made before this keeps the folder it already had.
+    """
+    home = data_dir / "companies"
+    first = home / "first.json"
+    if not first.is_file():
+        home.mkdir(parents=True, exist_ok=True)
+        owner = _read_into(data_dir / "company.db") or space_id if (data_dir / "company.db").is_file() else ""
+        if not owner and not space_id:
+            return data_dir
+        first.write_text(json.dumps({"space_id": owner or space_id}), encoding="utf-8")
+    if not space_id or json.loads(first.read_text(encoding="utf-8")).get("space_id") == space_id:
+        return data_dir
+    if not _SPACE.fullmatch(space_id):
+        raise ValueError("That is not a data space.")
+    folder = home / space_id
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def _read_into(record: Path) -> str:
+    """The data space an older record was filled from, or nothing."""
+    try:
+        with closing(sqlite3.connect(f"{record.resolve().as_uri()}?mode=ro", uri=True, timeout=10)) as db:
+            row = db.execute("SELECT space_id FROM imports ORDER BY made_at DESC LIMIT 1").fetchone()
+    except sqlite3.Error:
+        return ""
+    return str(row[0]) if row else ""
+
+
+def open_company(data_dir: Path, space_id: str) -> None:
+    folder = company_folder(data_dir, space_id)
+    company.open_company(folder)
+    outputs.open_company(folder)
 
 
 # -- the business figures ---------------------------------------------------
@@ -348,6 +391,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
         try:
             views.get(body.space_id, now=True)  # it must exist before we point everything at it
             use_space(data_dir, body.space_id)
+            open_company(data_dir, body.space_id)
         except (OutputError, ValueError) as exc:
             raise HTTPException(422, str(exc)) from None
         _audit("person", "chose the company data", body.space_id, "ok")
@@ -379,4 +423,6 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     whole.include_router(company_router)
     whole.include_router(gather_router)
     whole.include_router(build_outputs_router(crew, audit=_audit, account=account_facts))
+    if customer_mode():
+        open_company(data_dir, os.environ.get(SPACE_ENV, "").strip())
     return whole

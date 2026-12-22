@@ -175,7 +175,7 @@ class _Reader:
                 except Refused as exc:
                     if exc.code not in _NOT_THERE:
                         raise
-                    review = "not read"
+                    review = "not known"  # "not read" sounded like nobody had looked at it
             self._keep("pull_requests", {
                 "repository": name, "number": item.get("number"), "title": _title(item), "state": state, "draft": bool(item.get("draft")),
                 "review_state": review, "created_at": item.get("created_at"), "merged_at": item.get("merged_at"), "closed_at": item.get("closed_at"),

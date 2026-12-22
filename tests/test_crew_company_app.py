@@ -199,3 +199,43 @@ def test_a_helper_reads_the_ready_figures_without_a_model(client, monkeypatch):
     assert "Quillam,16863.60" in said and "MYR" in said and "2 of 9 rows" in said
     assert company_app.run_tool("business_figures", {"figure": "pipeline"}, "Ledger").startswith("NO ANSWER")
     assert company_app.run_tool("business_figures", {"figure": "secret"}, "Ledger").startswith("DENIED")
+
+
+def test_one_company_never_sees_the_records_of_another(client, tmp_path):
+    from CortexOS.crew import outputs
+
+    def names():
+        return [r["name"] for r in client.get("/crew/company/accounts").json()["items"]]
+
+    assert client.post("/crew/company/accounts", json={"name": "Only In Old"}).status_code in {200, 201}
+    outputs.current()._keep("xlsx", "old figures", b"x", "person", "space-old")
+    client.put("/crew/outputs/brand", json={"name": "Old Co", "colors": {}})
+    assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 200
+    assert names() == [] and client.get("/crew/outputs/files").json() == []
+    assert (client.get("/crew/outputs/brand").json() or {}).get("name") != "Old Co"
+    client.post("/crew/company/accounts", json={"name": "Only In New"})
+    assert names() == ["Only In New"]
+    client.put("/crew/company/space", json={"space_id": "space-old"})
+    assert names() == ["Only In Old"] and len(client.get("/crew/outputs/files").json()) == 1
+
+
+def test_a_record_made_before_companies_stays_with_the_company_it_was_filled_from(tmp_path):
+    import sqlite3
+
+    from CortexOS.crew.company_app import company_folder
+
+    with sqlite3.connect(tmp_path / "company.db") as db:
+        db.execute("CREATE TABLE imports (id TEXT, space_id TEXT, made_at TEXT)")
+        db.execute("INSERT INTO imports VALUES ('1', 'first-co', '2026-12-01')")
+    assert company_folder(tmp_path, "second-co") == tmp_path / "companies" / "second-co"
+    assert company_folder(tmp_path, "first-co") == tmp_path
+    with pytest.raises(ValueError):
+        company_folder(tmp_path, "../x")
+
+
+def test_a_quiet_week_is_a_zero_not_a_gap():
+    from CortexOS.crew.outputs import with_quiet_weeks
+
+    tile = {"every": "week", "unit": "count", "columns": ["week", "done"], "rows": [{"week": "2026-11-02", "done": 12}, {"week": "2026-11-23", "done": 110}]}
+    assert [r["done"] for r in with_quiet_weeks(tile)["rows"]] == [12, 0, 0, 110]
+    assert with_quiet_weeks({**tile, "unit": "money"})["rows"] == tile["rows"]

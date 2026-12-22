@@ -63,7 +63,8 @@ def _plain_errors() -> Iterator[None]:
 
 def build_outputs_router(crew: CrewApp, *, audit: outputs.Audit | None = None, account: outputs.Account | None = None) -> APIRouter:
     """The routes and the helper tools share the one store this makes."""
-    service = outputs.configure(crew.settings.data_dir, audit=audit, account=account)
+    outputs.configure(crew.settings.data_dir, audit=audit, account=account)
+    service = outputs.live
     router = APIRouter(prefix="/crew/outputs", dependencies=[Depends(_customer_only)])
 
     # Plain functions: FastAPI runs them in threads, so a slow render does not hold the server.

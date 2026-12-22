@@ -1190,6 +1190,26 @@ _store_lock = threading.Lock()
 _store: CompanyStore | None = None
 
 
+class _Live:
+    """The record of whichever company is open now. Routes are made once; the company can change."""
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(default_store(), name)
+
+
+live: Any = _Live()
+
+
+def open_company(folder: Path) -> None:
+    """Go on with another company's record. Work already running finishes on the one it started with."""
+    global _store
+    with _store_lock:
+        if _store is not None and _store.path == Path(folder) / "company.db":
+            return
+        _store = CompanyStore(folder, _store.activity if _store else None)
+    _store.flush_activity()
+
+
 def configure(data_dir: Path, activity_log: activity.ActivityLog | None = None) -> CompanyStore:
     """Open the company record in this Crew data folder. ``run_tool`` uses it."""
     global _store
