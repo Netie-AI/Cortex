@@ -32,7 +32,7 @@
     catch (e) { out.className = "note note--bad"; out.textContent = "The check did not run. " + e.message; } finally { b.disabled = false; }
   }
 
-  Co.page("activity", { title: "Activity", async render(el, r) {
+  Co.page("activity", { title: "Activity", icon: "activity", async render(el, r) {
     const who = r.q.get("who") || "", days = r.q.get("days") || "7", since = Co.day(Co.plusDays(-Number(days))).toISOString();
     const [log, spend, history] = await Promise.all([api("/activity" + Co.qs({ who, since, limit: 200 })).then((x) => rows(x, "entries", "activity")), api("/activity/cost" + Co.qs({ days })).catch(() => null), api("/company/history?limit=8").then((x) => rows(x, "history"), () => [])]);
     const names = [...new Set(["person", ...(await Co.helpers()).map((b) => "helper:" + b.name), ...log.map((x) => x.who), who].filter(Boolean))], out = h("p", { role: "status" }), b = btn("Check the log is intact", () => check(out, b));

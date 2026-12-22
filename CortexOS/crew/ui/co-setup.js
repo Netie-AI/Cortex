@@ -8,7 +8,7 @@
   const questions = (s) => (s.sources || []).flatMap((x) => (x.tables || []).flatMap((t) => rows(t.questions).map((q) => ({ source_id: x.id, ...q }))));
   const loadedYet = (s) => s.status === "loaded" || s.status === "partly_loaded";
 
-  const step = (n, title, state, ...kids) => h("li", { class: "step step--" + state }, h("div", { class: "step__n", "aria-hidden": "true" }, state === "done" ? "Done" : n), h("div", { class: "step__b" }, h("h2", {}, title), kids));
+  const step = (n, title, state, ...kids) => h("li", { class: "step step--" + state }, h("div", { class: "step__n", "aria-hidden": "true" }, state === "done" ? Look.icon("check") : n), h("div", { class: "step__b" }, h("h2", {}, title), kids));
 
   async function sendFiles(id, files) {
     for (const f of files) sending.set(f.name, "sending"); await Co.refresh();
@@ -100,7 +100,7 @@
     return ["now", [h("p", { class: "mute" }, again ? "The numbers could not be worked out last time." : "Sales, money owed, best customers and more, worked out from what you loaded."), btn(again ? "Try again" : "Work out my numbers", () => Co.act(async () => { await use(s.space_id); await Co.refresh(); }), { class: "btn--main" })]];
   }
 
-  Co.page("setup", { title: "Set up", async render(el, r) {
+  Co.page("setup", { title: "Set up", icon: "setup", async render(el, r) {
     const id = r.id || kept.get(); let s = null;
     if (id) { try { s = await api("/gather/" + encodeURIComponent(id)); } catch (e) { if (e.status !== 404) throw e; kept.set(""); } }
     if (s) { kept.set(id); if (!r.id) history.replaceState(null, "", "#/setup/" + encodeURIComponent(id)); }
