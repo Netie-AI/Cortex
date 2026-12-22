@@ -113,6 +113,18 @@ def test_lines_of_a_file_broken_at_a_column_are_put_together_and_a_list_is_not()
     assert "We never store medicine." in list(north_star._sentences({"text": text}))
 
 
+def test_a_quoted_block_is_read_whole_and_two_lines_that_say_the_same_are_one(star: north_star.NorthStar) -> None:  # noqa: F811
+    text = b"> Lantern Works builds the lamps that small harbours can repair themselves, and the parts\n> stay in stock for ten years.\n\nWe do not sell lamps to homes.\n\nWe do not rent lamps to homes.\n"
+    bring([("About/Who we are.md", text, "2026-11-01")])
+    share_all()
+    model = Asked(where="builds the lamps")
+    model.words["not"] = "lamps to homes"
+    page = star.draft("company", ME, model)
+    assert lines(page)["where"] == ["Lantern Works builds the lamps that small harbours can repair themselves, and the parts stay in stock for ten years."]
+    assert lines(page)["not"] == ["We do not sell lamps to homes."] and [x["text"] for x in page["draft"]["ideas"]] == ["We do not rent lamps to homes."]
+    assert all(x["checked"] and not x["why"] for x in page["draft"]["lines"])
+
+
 def test_a_long_shelf_is_cut_and_the_paper_that_says_it_comes_first(star: north_star.NorthStar) -> None:  # noqa: F811
     noise = "\n".join(f"The box number {n} went from the left shelf to the right shelf in the back room." for n in range(400)).encode()
     bring([(f"Logs/2026/week {n}.txt", noise.replace(b"box", f"box{n}".encode()), "2026-12-01") for n in range(30)] + [("Our vision.txt", PAPER, "2020-01-01")])

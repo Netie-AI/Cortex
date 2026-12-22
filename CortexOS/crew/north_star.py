@@ -206,12 +206,14 @@ def not_a_line(text: str) -> str:
     return ""
 
 
-_STARTS = re.compile(r"\s*(?:[-*\u2022\u25cf>#|]|\(?\d{1,2}[.)]\s)")
+#: The mark before each line of a quoted block in a text file. It is no part of the words.
+_QUOTED = re.compile(r"^[ \t]*>[ \t]?", re.M)
+_STARTS = re.compile(r"\s*(?:[-*\u2022\u25cf#|]|\(?\d{1,2}[.)]\s)")
 
 
 def _whole_lines(text: str) -> Iterator[str]:
     """Lines as they were meant: a text file broken at column 80 is put together again, so that no half sentence is quoted."""
-    lines = text.split("\n")
+    lines = _QUOTED.sub("", text).split("\n")
     wrapped = max((len(x) for x in lines), default=0) <= 120
     held = ""
     for x in lines:
@@ -478,7 +480,7 @@ class NorthStar:
             except PastError:
                 return False
             n = source.get("part")
-            return isinstance(n, int) and 0 <= n < len(parts) and parts[n].get("by") != "ai" and quote in _flat(parts[n]["text"])
+            return isinstance(n, int) and 0 <= n < len(parts) and parts[n].get("by") != "ai" and (quote in _flat(parts[n]["text"]) or quote in _flat(_QUOTED.sub("", parts[n]["text"])))
         if kind == "said":
             sql, args = "SELECT text FROM said WHERE id = ? AND star = ?", (ref, star)
             if db is not None:
