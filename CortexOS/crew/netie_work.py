@@ -274,8 +274,7 @@ def _table(ctx: Ctx, figure: Figure) -> dict[str, Any]:
 
 
 def _tasks(ctx: Ctx, which: str) -> dict[str, Any]:
-    items = company.default_store().find("tasks", limit=200)["items"]
-    keep = [t for t in items if t["status"] != "done" and (which != "late" or (t["due_on"] or "9") < ctx.today.isoformat()) and (which != "today" or t["due_on"] == ctx.today.isoformat())]
+    keep = [t for t in company.default_store().open_tasks() if (which != "late" or (t["due_on"] or "9") < ctx.today.isoformat()) and (which != "today" or t["due_on"] == ctx.today.isoformat())]
     rows = [{"task": t["id"], "what": t["title"], "due_on": t["due_on"] or "", "owner": (t["owner"] or "").removeprefix("helper:")} for t in keep]
     return {"kind": "table", "figure": "", "title": "Open tasks", "columns": ["task", "what", "due_on", "owner"], "rows": rows, "currency": "", "as_of": ctx.today.isoformat(), "row_count": len(rows), "question": ""}
 
@@ -333,7 +332,7 @@ def _make_list(ctx: Ctx, table: dict[str, Any], title: str) -> tuple[dict[str, A
     draft = {
         "form": "table", "title": title, "columns": [{"key": c, "name": human(c)} for c in table["columns"]],
         "rows": [["" if r.get(c) is None else str(r.get(c)) for c in table["columns"]] for r in table["rows"][:SHOW_ROWS]],
-        "total": len(table["rows"]), "currency": table["currency"], "file": _file(file), "source": f'"{table["title"]}", {_dated(table["as_of"], ctx.today)}',
+        "total": max(table["row_count"] or 0, len(table["rows"])), "in_file": len(table["rows"]), "currency": table["currency"], "file": _file(file), "source": f'"{table["title"]}", {_dated(table["as_of"], ctx.today)}',
     }  # fmt: skip
     return draft, {"table": {**table, "figure": table["figure"]}, "file_id": file["id"]}
 
@@ -488,7 +487,7 @@ def run_steps(body: Mapping[str, Any], ctx: Ctx, *, reading_only: bool = False) 
         elif does == "read_tasks":
             got = _tasks(ctx, str(w.get("which") or ""))
         elif does == "read_room":
-            got = [t for t in ctx.talk(int(w.get("days") or 7)) if not never_kept(t["text"], [t["who"]])]
+            got = [t for t in ctx.talk(int(w.get("days") or 7)) if not never_kept(t["text"], [t["who"]], only_work=False)]
         elif does == "keep_rows":
             column = find_column(w["table"]["columns"], w["column"])
             if column is None:

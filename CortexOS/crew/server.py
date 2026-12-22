@@ -183,6 +183,7 @@ class CrewApp:
     def belt(self) -> dict[str, Any]:
         from CortexOS.crew.assign import public as assignment_public
 
+        rooms = bots.BotStore(self.store)
         return conveyor(
             self.store,
             self.wakes,
@@ -191,6 +192,7 @@ class CrewApp:
             assignments=assignment_public(self.settings.data_dir),
             data_dir=self.settings.data_dir,
             leases=self.leases,
+            hidden=lambda space_id: rooms.room_of(space_id) not in {"", netie_routes.COMPANY_ROOM},
         )
 
     async def startup(self) -> None:
@@ -478,7 +480,7 @@ def build_router(crew: CrewApp) -> APIRouter:
 
     @router.get("/spaces")
     async def list_spaces() -> list[dict[str, Any]]:
-        return crew.store.list_spaces()
+        return netie_routes.not_private(crew.store, crew.store.list_spaces())
 
     @router.post("/spaces")
     async def create_space(body: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -500,6 +502,7 @@ def build_router(crew: CrewApp) -> APIRouter:
 
     @router.delete("/spaces/{space_id}")
     async def archive_space(space_id: str) -> dict[str, Any]:
+        netie_routes.keep_the_room(crew.store, space_id)
         crew.store.archive_space(space_id)
         return {"ok": True}
 
@@ -703,6 +706,7 @@ def build_router(crew: CrewApp) -> APIRouter:
     async def clear_chat(space_id: str) -> dict[str, Any]:
         if crew.store.get_space(space_id) is None:
             raise HTTPException(404, "unknown space")
+        netie_routes.keep_the_room(crew.store, space_id)
         return crew.runtime.clear_chat(space_id)
 
     @router.get("/facts-prove")

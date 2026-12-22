@@ -94,6 +94,8 @@ CREATE TABLE IF NOT EXISTS watches (
 
 #: model(system, user, most tokens) -> (text, tokens used)
 Model = Callable[[str, str, int], tuple[str, int]]
+#: tell(event, person id): to that person's own threads, or to the company room when it is empty
+Tell = Callable[[dict[str, Any], str], None]
 
 
 # -- notice: what a person does again and again -------------------------------------------
@@ -204,10 +206,11 @@ def as_workflow(r: Routine, titles: Mapping[str, str]) -> dict[str, Any] | None:
 class Loop:
     """One company's loop, over its ``Brain``."""
 
-    def __init__(self, brain: Brain, model: Model | None = None, tell: Callable[[dict[str, Any]], None] | None = None) -> None:
-        self.brain, self.model, self.tell = brain, model, tell or (lambda _event: None)
+    def __init__(self, brain: Brain, model: Model | None = None, tell: Tell | None = None) -> None:
+        self.brain, self.model, self.tell = brain, model, tell or (lambda _event, _private_to: None)
         self.job = threading.RLock()  # one job at a time
         self.doing = ""
+        self.doing_for = ""  # the person whose private draft it is, or empty for the company's
         with brain.open(write=True) as db:
             db.executescript(_SCHEMA)
 
@@ -270,7 +273,13 @@ class Loop:
             )
         return text
 
-    def _note(self, who: str, action: str, subject: str, result: str = "ok", **detail: Any) -> None:
+    def busy(self, person: Person | None = None) -> str:
+        """What is being prepared, for somebody who may know it. A private draft is told to its owner only."""
+        return self.doing if not self.doing_for or (person is not None and person.id == self.doing_for) else ""
+
+    def _note(self, who: str, action: str, subject: str, result: str = "ok", private: str = "", **detail: Any) -> None:
+        if private:  # the activity list is for everybody: that it happened, never what it was
+            action, subject, detail = "worked on a private draft", "a private draft", {}
         try:
             activity.record(who, action, clean(subject, 80), result, detail)
         except activity.ActivityError as exc:
@@ -291,6 +300,8 @@ class Loop:
     def hear(self, message_id: str, person: Person, text: str, *, private: bool) -> dict[str, list[Any]]:
         """What a person's message teaches by its plain form. Said back at once, with an undo."""
         kept, refused = [], []
+        if brain_mod.pasted(brain_mod.own_words(text)) and re.search(r"(?m)^\W*(?:netie[,:\s]+)?(?:please\s+)?(?:remember|note that|from now on)\b", text, re.I):
+            refused.append("This is a long text, so Netie does not take it for your own word. Write the one line to remember by itself.")
         for kind, said in brain_mod.taught(text):
             shaped = work.read_change(said, {"form": "slides"}) if kind == brain_mod.PREFERENCE else []
             more = {"key": shaped[0]["key"], "value": shaped[0]["value"]} if shaped else {}
@@ -347,24 +358,26 @@ class Loop:
                 "ask": (("show",), lambda done: self._answered(card, done)),
                 "learn": (("ask",), lambda done: self._learn(card, done)),
             }
-            self.doing = card["title"]
-            self.tell({"what": "doing", "text": card["title"]})
+            outer = self.doing, self.doing_for
+            self.doing, self.doing_for = card["title"], card["private_to"]
+            self.tell({"what": "doing", "text": card["title"]}, card["private_to"])
             try:
-                work.run_dag(nodes, card["done"], lambda done: self._save(card_id, done=done))
+                with outputs.private(card["private_to"]):
+                    work.run_dag(nodes, card["done"], lambda done: self._save(card_id, done=done))
             except work.Held as exc:
                 self._hold(card, "held", exc.reasons)
             except (BrainError, OutputError) as exc:
                 code = getattr(exc, "status", 0) or getattr(exc, "code", 0)
                 self._hold(card, "failed" if code in {429, 502, 503} else "held", [str(exc), *getattr(exc, "reasons", [])])
             finally:
-                self.doing = ""
-                self.tell({"what": "cards"})
+                self.doing, self.doing_for = outer
+                self.tell({"what": "cards"}, card["private_to"])
             return self.card(card_id)
 
     def _hold(self, card: dict[str, Any], state: str, reasons: list[str]) -> None:
         self._drop_file(card["done"].get("prepare"))
         self._save(card["id"], state=state, reasons=reasons[:6], ended_at=self.brain.now(), done=card["done"])
-        self._note(work.WHO, "did not show a draft", card["title"], "held", reasons=len(reasons))
+        self._note(work.WHO, "did not show a draft", card["title"], "held", card["private_to"], reasons=len(reasons))
 
     @staticmethod
     def _drop_file(prepared: Any) -> None:
@@ -402,7 +415,7 @@ class Loop:
         at = self.brain.now()
         card["state"] = "ready"
         self._save(card["id"], state="ready", shown_at=at)
-        self._note(work.WHO, "prepared a draft", card["title"], "ok", kind=card["kind"])
+        self._note(work.WHO, "prepared a draft", card["title"], "ok", card["private_to"], kind=card["kind"])
         return {"at": at}
 
     def _answered(self, card: Mapping[str, Any], done: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -420,10 +433,10 @@ class Loop:
             raise BrainError("Say what to change.")
         with self.job:
             card = self._card(card_id)
-            if card["state"] != "ready":
-                raise BrainError("This card was answered already, or it is too old now.", 409)
             if card["private_to"] and card["private_to"] != person.id:
                 raise BrainError("There is no card with that id.", 404)
+            if card["state"] != "ready":
+                raise BrainError("This card was answered already, or it is too old now.", 409)
             only = (card["body"].get("remember") or {}).get("about")
             if only and only != person.name:
                 raise BrainError(f"Only {only} can answer this.", 403)
@@ -434,7 +447,7 @@ class Loop:
                     "INSERT INTO answers (card_id, person_id, name, answer, words, at) VALUES (?, ?, ?, ?, ?, ?)",
                     (card_id, person.id, person.name, answer, words or json.dumps(edit) if edit else words, self.brain.now()),
                 )
-            self._note(person.name, {GOOD: "said good to a draft", CHANGE: "changed a draft", NO: "said not this to a draft"}[answer], card["title"])
+            self._note(person.name, {GOOD: "said good to a draft", CHANGE: "changed a draft", NO: "said not this to a draft"}[answer], card["title"], private=card["private_to"])
             return self.advance(card_id)
 
     def _learn(self, card: dict[str, Any], done: dict[str, Any]) -> dict[str, Any] | None:
@@ -802,7 +815,7 @@ class Loop:
         if self._open("late_tasks", 1) or not self._daily("late"):
             return None
         today = self.here().date().isoformat()
-        late = [t for t in company.default_store().find("tasks", limit=200)["items"] if t["status"] != "done" and t["due_on"] and t["due_on"] < today]
+        late = [t for t in company.default_store().open_tasks() if t["due_on"] and t["due_on"] < today]
         if len(late) < 2:
             return None
         body = work.check_workflow({"name": "Late tasks", "steps": [{"id": "read", "does": "read_tasks", "with": {"which": "late"}}, {"id": "list", "does": "make_list", "with": {"table": "read", "title": "Late tasks"}}]})
@@ -987,6 +1000,15 @@ def fit_room(specs: list[dict[str, Any]], *, leads: bool) -> list[dict[str, Any]
     return [*kept, *(TOOLS if leads else [])]
 
 
+def owner_here() -> str:
+    """The person whose private thread this job works in, or empty in the company room and everywhere else."""
+    space = HERE.get()
+    if not space:
+        return ""
+    last = current().brain.rows("SELECT person_id FROM said WHERE space_id = ? AND room = ? LIMIT 1", (space, PRIVATE))
+    return str(last[0]["person_id"]) if last else ""
+
+
 def run_tool(name: str, args: Any, who: str) -> str:
     """Run one of Netie's tools for the room this job belongs to. Blocking: call it in a thread."""
     space = HERE.get()
@@ -1093,12 +1115,12 @@ _TOOLS = {"netie_remember": _tool_remember, "netie_recall": _tool_recall, "propo
 
 _model: Model | None = None
 _aio: asyncio.AbstractEventLoop | None = None
-_tell: Callable[[dict[str, Any]], None] | None = None
+_tell: Tell | None = None
 _loops: dict[int, Loop] = {}
 _guard = threading.Lock()
 
 
-def configure(model: Model | None, tell: Callable[[dict[str, Any]], None] | None) -> None:
+def configure(model: Model | None, tell: Tell | None) -> None:
     global _model, _tell
     with _guard:
         _model, _tell = model, tell

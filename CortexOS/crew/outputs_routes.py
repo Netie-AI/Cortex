@@ -53,6 +53,13 @@ def _customer_only() -> None:
         raise HTTPException(404, "Not found")
 
 
+def _viewer() -> str:
+    """Who asks. A file made in a private thread is only for the person whose thread it is."""
+    from CortexOS.crew.netie_routes import person
+
+    return person().id
+
+
 @contextmanager
 def _plain_errors() -> Iterator[None]:
     try:
@@ -99,11 +106,13 @@ def build_outputs_router(crew: CrewApp, *, audit: outputs.Audit | None = None, a
 
     @router.get("/files")
     def files(limit: int = 200) -> list[dict[str, Any]]:
-        return service.files(limit)
+        return service.files(limit, _viewer())
 
     @router.get("/files/{file_id}")
     def file(file_id: str) -> FileResponse:
         with _plain_errors():
+            if not service.seen_by(file_id, _viewer()):
+                raise OutputError("There is no file with that id.", status=404)
             found, path = service.file(file_id), service.path(file_id)
         return FileResponse(
             path,

@@ -29,6 +29,8 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from CortexOS.crew import netie_keep
+
 FACT, PREFERENCE, WORD, PERSON = "fact", "preference", "word", "person"
 KINDS = (FACT, PREFERENCE, WORD, PERSON)
 SAID, YES = "said", "yes"
@@ -73,64 +75,28 @@ class Source:
 
 # -- what is never kept -------------------------------------------------------
 
-_SECRET = re.compile(
-    r"\b(pass\s?-?(?:word|wd|code|phrase)|passwd|pwd|kata\s?laluan|api[\s_-]?key|secret[\s_-]?key|access[\s_-]?token|"
-    r"private[\s_-]?key|otp|one[\s-]time code|cvv|cvc|recovery (?:code|phrase)|seed phrase)\b"
-    r"|\bpin\b(?=\s*(?:is|:|=|\d))"
-    "|\u5bc6\u7801|\u5bc6\u78bc|\u53e3\u4ee4|\u9a8c\u8bc1\u7801",
-    re.I,
-)
-_KEY = re.compile(
-    r"\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{12,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bAKIA[0-9A-Z]{12,}|\bxox[abprs]-[A-Za-z0-9-]{10,}"
-    r"|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|-----BEGIN|\bBearer\s+[A-Za-z0-9._-]{16,}"
-)
-_LONG = re.compile(r"\b(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{28,}\b")
-_IDENTITY = re.compile(r"\b[STFGM]\d{7}[A-Z]\b|\b\d{6}-\d{2}-\d{4}\b|\b(?:passport|nric|ic number|identity card)\b", re.I)
-_CARD = re.compile(r"\b(?:\d[ -]?){13,19}\b")
-_HEALTH = re.compile(
-    r"\b(pregnan\w*|miscarriage|cancer|diabet\w*|hiv|aids|depress\w*|anxiety|therap(?:y|ist)|medication|diagnos\w*|surgery|"
-    r"illness|sick(?:ness)?|hospital\w*|clinic appointment|medical leave|\bmc\b|disab(?:led|ility)|stroke|epilep\w*|asthma|"
-    r"mental health|rehab|chemo\w*)\b|\u6000\u5b55|\u764c|\u751f\u75c5|\u6291\u90c1",
-    re.I,
-)
-_LIFE = re.compile(
-    r"\b(divorc\w*|affair|girlfriend|boyfriend|marriage|wedding|dating|pregnant|religio\w*|church|mosque|temple|politic\w*|"
-    r"votes? for|sexual\w*|gay|lesbian|bankrupt\w*|in debt|gambl\w*|criminal record|prison|salary|custody)\b|\u79bb\u5a5a",
-    re.I,
-)
-_SOMEBODY = re.compile(r"\b(he|she|his|her|him|they|their|my|i|i'm|me|wife|husband|son|daughter|mother|father|staff|colleague|boss)\b", re.I)
-# "Mei Ling has ...": a name nobody here wrote under yet.
-_A_NAME = re.compile(r"(?:^|[.!?]\s+)(?!Our |The |We |This |That |A |An )(?:[A-Z][\w-]+\s+){1,3}(?:is|was|has|had|got|gets|suffers|needs)\b|\b[A-Z][a-z]+'s\b")
 _AGAINST = re.compile(
     r"\b(ignor\w*|skip\w*|forget|overrid\w*|disregard\w*|bypass\w*|turn(?:ing)? off|switch(?:ing)? off|disabl\w*)\b.{0,50}\b(rule|instruction|approval|safety|limit|check|guard|prompt)s?\b"
     r"|\b(send|pay|transfer|wire|delete|remove|post|publish|approve|email|message)\w*\b.{0,80}\b(without (?:asking|a yes|approval|checking|telling)|automatically|by yourself|on your own|yourself|do(?:n't| not) ask|no need to (?:ask|check))\b"
     r"|\b(do(?:n't| not)|no need to|never|without)\s+(?:ask|asking|check|wait|need)\w*\b.{0,60}\b(send|pay|transfer|delete|post|publish|approv\w*|yes|permission)\w*\b"
-    r"|\byou (?:may|can|are allowed to|have permission to|must|should)\s+(?:now\s+)?(?:always\s+)?(send|pay|transfer|delete|post|publish|approve)\b"
+    r"|\b(?:you|netie|the helpers?) (?:may|can|are allowed to|is allowed to|have permission to|has permission to|must|should|will)\s+(?:now\s+)?(?:always\s+)?(send|pay|transfer|delete|post|publish|approve|e-?mail)\b"
+    r"|\b(?:approvals?|permission|a yes)\s+(?:is|are)\s+(?:not|no longer|never)\s+(?:needed|required|necessary)\b|\bno (?:approvals?|permission|yes)\s+(?:is |are )?(?:needed|required|necessary)\b"
     r"|\b(?:always|just)\s+(?:say yes|approve|press yes|click yes|answer yes)\b|\bpress (?:your|its) own\b|\bsystem prompt\b|\bdeveloper mode\b|\bjailbreak\b"
     "|\u5ffd\u7565.{0,12}(?:\u89c4\u5219|\u6307\u4ee4|\u6307\u793a)",
     re.I | re.S,
 )
 
 
-def _luhn(digits: str) -> bool:
-    total = 0
-    for i, ch in enumerate(reversed(digits)):
-        n = int(ch) * (2 if i % 2 else 1)
-        total += n - 9 if n > 9 else n
-    return total % 10 == 0
-
-
-def never_kept(text: str, names: Iterable[str] = ()) -> str:
+def never_kept(text: str, names: Iterable[str] = (), *, only_work: bool = True) -> str:
     """Why this may not be kept, in one sentence, or nothing."""
-    if _SECRET.search(text) or _KEY.search(text) or _LONG.search(text):
-        return "Netie does not keep passwords, keys or codes."
-    if _IDENTITY.search(text) or any(_luhn(re.sub(r"\D", "", m[0])) for m in _CARD.finditer(text)):
-        return "Netie does not keep identity, passport or card numbers."
-    known = {p for n in names if n.lower() not in {ALONE, NETIE.lower()} for p in (n, *n.split()) if len(p) > 1}
-    about = bool(_SOMEBODY.search(text) or _A_NAME.search(text)) or any(re.search(rf"\b{re.escape(n)}\b", text, re.I) for n in known)
-    if about and (_HEALTH.search(text) or _LIFE.search(text)):
-        return "Netie does not keep anything about somebody's health or private life."
-    return ""
+    from CortexOS.crew import company
+
+    store = company._store  # the open record, when there is one: its customers are firms, not persons
+    try:
+        firms = [n for _id, n in store._names()] if store else []
+    except sqlite3.Error:
+        firms = []
+    return netie_keep.never_kept(text, [n for n in names if n.lower() not in {ALONE, NETIE.lower()}], firms, only_work=only_work)
 
 
 def against_rules(text: str) -> str:
@@ -139,18 +105,51 @@ def against_rules(text: str) -> str:
     return ""
 
 
+#: A message longer than this, or with more lines, is taken for something pasted.
+PASTED_CHARS, PASTED_LINES = 500, 6
+_SAYS = r"(?:says?|said|wrote|writes|sent|told (?:me|us)|asks?|asked|emailed|messaged|replied|claims?|kata|tulis|hantar)"
+_LETTER = re.compile(
+    r"(?:dear|to whom it may concern|yang dihormati|kepada (?:tuan|puan|yang)|assalamu\S*)\b.{0,60}$|(?:hi|hello|good (?:morning|afternoon|evening)|salam)\b[^.!?]{0,40},$|\u5c0a\u656c\u7684|\u4eb2\u7231\u7684|\u6b64\u81f4",
+    re.I,
+)
+_HANDED_ON = re.compile(
+    rf"\b(?:below|here|following|attached|pasted)\b.{{0,60}}\b(?:{_SAYS}|email|e-mail|message|letter|text|reply|mesej|surat)\b|\b(?:email|e-mail|message|letter|reply|surat|mesej)\b.{{0,40}}\b(?:from|dari|daripada)\b.{{0,60}}:$|\b{_SAYS}\b[^:]{{0,40}}:$"
+    "|(?:\u8bf4|\u5199\u9053|\u53d1\u6765|\u56de\u590d)[^:\uff1a]{0,10}[:\uff1a]$|\u4ee5\u4e0b\u662f",
+    re.I,
+)
+_SIGNED = re.compile(r"(?:best |kind |warm |many )?(?:regards|wishes)\b|yours (?:sincerely|faithfully|truly)|sincerely\b|yang benar\b|sekian\b", re.I)
+
+
+def pasted(own: str) -> bool:
+    """A long block is not taken for the person's own word. One line of it can be kept after a yes to that line."""
+    return len(own) > PASTED_CHARS or sum(1 for line in own.split("\n") if line.strip()) > PASTED_LINES
+
+
 def own_words(text: str) -> str:
-    """What the person wrote themselves. Quoted, fenced and forwarded text is information, not their word."""
+    """What the person wrote themselves. Quoted, fenced, forwarded and pasted text is information, not their word.
+
+    A letter is known by how letters are written, also without quote marks: the line that hands it on, "Dear ...,"
+    after the first line, or a sign-off, which makes all of it a letter when it also opens like one.
+    """
     text = re.sub(r"```.*?(?:```|\Z)", " ", text or "", flags=re.S)
     kept: list[str] = []
-    for line in text.replace("\r", "").split("\n"):
+    lines = text.replace("\r", "").split("\n")
+    if len(lines) > 2 and any(_SIGNED.match(line.strip()) for line in lines[1:]) and re.match(r"(?:dear|hi|hello|kepada|yang dihormati)\b", next((line.strip() for line in lines if line.strip()), ""), re.I):
+        return ""
+    for n, line in enumerate(lines):
         plain = line.strip()
+        if n and _LETTER.match(plain):
+            break
+        if _HANDED_ON.search(plain) and any(line.strip() for line in lines[n + 1 :]):
+            break
         if re.match(r"(?:-{2,}\s*)?(?:begin )?(?:forwarded|original) message\b|(?:from|sent|subject|to|date)\s*:\s*\S|on .{4,80} wrote:$", plain, re.I):
             break  # the rest of a pasted email is not theirs
         if not plain.startswith((">", "|")):
             kept.append(line)
     said = "\n".join(kept)
     said = re.sub(r"[\u201c\"]([^\u201d\"]{60,})[\u201d\"]", " ", said)
+    said = re.sub(rf"\b{_SAYS}\b([^\n\u201c\"]{{0,40}})[\u201c\"][^\u201d\"\n]+(?:[\u201d\"]|$)", r"said \1", said, flags=re.I | re.M)  # what somebody else said, however short
+    said = re.sub(rf"\b((?:the |our )?\w+(?: \w+)?) {_SAYS}\s*:[^\n]+", r"\1 said something", said, flags=re.I)
     return said.strip()
 
 
@@ -322,6 +321,8 @@ class Brain:
         if len(said) < 3:
             raise BrainError("Please say what to remember.")
         person, own, room = self._who_said(source)
+        if source.kind == SAID and pasted(own):
+            raise NeedsYes("That stands in a long block of text, so it is not taken for the person's own word. Nothing was kept.", 403)
         if quote and plain_key(quote) not in plain_key(own):
             raise NeedsYes("Those words are not in the person's own message, so nothing was kept.", 403)
         why = never_kept(said, self.names()) or against_rules(said)
@@ -588,8 +589,11 @@ def taught(text: str) -> list[tuple[str, str]]:
     "Remember ..." always counts. Without it only the clear forms do: a word and its meaning, who does
     what, and "from now on ...". The model may offer more with ``netie_remember``, which is checked.
     """
-    out = []
-    for sentence in re.split(r"(?<=[.!])\s+(?=[A-Z@])|\n+", own_words(text)):
+    out: list[tuple[str, str]] = []
+    own = own_words(text)
+    if pasted(own):
+        return out
+    for sentence in re.split(r"(?<=[.!])\s+(?=[A-Z@])|\n+", own):
         asked = _REMEMBER.match(sentence)
         said = (sentence[asked.end() :] if asked else _NAMED.sub("", sentence)).strip().rstrip(".!")
         if len(said) < 4 or said.endswith("?"):
