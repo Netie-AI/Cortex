@@ -81,6 +81,20 @@ choice, sends one reply from the mail page, and finds the slides and the video a
 - The chain `campaign`: figures -> message (person says yes to the claim) -> slides -> video -> email draft with both attached -> person sends. Each step can be tried again alone. A stop keeps what is done.
 - Tools: `start_campaign`, `make_video`, `where_is` (reads trails, so "has it reached the slides?" is answered from the record).
 
+As built (part X). Files: `trail.py`, `trail_routes.py`, `campaign.py`, `video.py`, `ui/co-trail.js`, `ui/co-trail.css`. Trails lie in `trail.db` beside the company's files.
+- **A trail** is written by the code around the work: `with trail.job(...)`, `with trail.step(key)`. A step that raises is `failed` with its reason. A running step leaves a sign of life every
+  4 seconds; without one for 20 seconds it is `unknown`. `reached_at` is set when the engine has answered, so "did it reach deck-engine" is a fact. A job of several helpers has no second record: its trail is read from the team room.
+- `GET /crew/trail?open=&room=&kind=&limit=`, `GET /crew/trail/{id}`, `GET /crew/trail/room/{chat}` -> `{trail, more}`, `GET /crew/trail/events` (event `trail {id, state}`, also on the chat's own stream),
+  `POST /crew/trail/campaign {offer, account_id, shape, sound_id, room}`, `POST /crew/trail/video {file_id, shape, sound_id, room}`, `POST /crew/trail/{id}/answer {claim}|{words}`, `/again {step}`, `/stop`, `/sent`.
+- `Co.trail(id)` or `Co.trail("room:" + chat)` gives the strip; it hides itself when there is no job. `Co.fileCard(file)` is the card. A file has `picture`; `GET /crew/outputs/files/{id}/picture?n=` draws slide n, `?show=1` plays a video in the page.
+- **The message** is worked out by code: sales against a year or a month before, best month, what sells most, work finished. Only good news, never a customer's name, a debt, a margin or stock. Own words are taken when their figure is one of
+  these and they point the same way. The question names every slide a yes will show. A yes holds only while the figure stays the same.
+- **The video** is not the slide pictures in a row: the deck's own blocks are sent to deck-engine again on pages made for the shape, so words are large enough on a phone. Every figure on those pages is compared with the deck first. 60 words at most
+  for each picture, 90 seconds at most in all; what is left out is said. Drawn with Pillow (in the image already) as bytes, so the image only needs `ffmpeg`. Two processes, about 650 MB at the most.
+- **The mail** may carry 18 MB of files (`CREW_MAIL_MB`). A bigger video gets a smaller copy, or is left out, and both the trail and the mail say so. The draft is a mail file, and also a draft on the Mail page when part M is there.
+- See it: `python -m tests.crew_trail_dev --port 18797 --deck http://127.0.0.1:8790`, or `--run` for the whole chain with times.
+- Not in it: a voice, music of ours, other languages than the deck's, and posting anywhere.
+
 ## Next, after these join: part C
 
 Calendar (own, and `.ics` in and out), booking page, own tables ("databases"), automations on events, canvas. Not shown until built.

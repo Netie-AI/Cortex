@@ -37,8 +37,11 @@ from CortexOS.crew import campaign, outputs, outputs_deck, trail, video
 from CortexOS.crew.events import EventBus
 from CortexOS.crew.outputs_figures import OutputError
 from CortexOS.crew.outputs_routes import build_outputs_router
-from CortexOS.crew.trail_routes import CHANNEL, build_trail_router
+from CortexOS.crew.trail_routes import CHANNEL, build_trail_router, team_trail
 from tests.crew_trail_dev import company_view
+from tests.test_crew_team_room import rooms  # noqa: F401 - the made-up team
+
+pytest_plugins = ["tests.test_crew.conftest"]
 
 TODAY = date(2026, 12, 22)
 ROOT = Path(__file__).resolve().parents[1]
@@ -140,7 +143,7 @@ def quick_video(monkeypatch: pytest.MonkeyPatch):
             time.sleep(0.02)
         W, H = video.SHAPES[made["shape"]][0]
         out = folder / "video.mp4"
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", f"testsrc2=s={W}x{H}:r=5:d={made['seconds']}", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "40", "-pix_fmt", "yuv420p", str(out)], check=True)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", f"testsrc2=s={W}x{H}:r=1:d={made['seconds']}", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "40", "-pix_fmt", "yuv420p", str(out)], check=True)
         return out
 
     monkeypatch.setattr(video, "render", render)
@@ -679,6 +682,19 @@ def test_text_from_a_job_is_never_read_as_figures_or_orders(world) -> None:
     made = campaign.start("s1", offer="**Buy** {{x}} now", who="Netie")
     assert trail.current().body(made)["offer"] == "Buy x now"
     _until(world, made, "needs_you")
+
+
+def test_a_job_of_several_helpers_has_a_trail_too(rooms) -> None:  # noqa: F811
+    """Read from what each helper did, like the team room, so the two cannot differ."""
+    room = rooms(slow=0.05)
+    room.ask()
+    room.until(lambda v: sum(h["state"] in {"working", "waiting"} for h in v["helpers"]) == 3)
+    busy = team_trail(room.crew, room.space)
+    assert busy["kind"] == "team" and busy["state"] == "working" and len(busy["steps"]) == 3 and busy["now"]["who"]
+    seen = room.until(lambda v: v["job"] and not v["job"]["live"], timeout=60)
+    after = team_trail(room.crew, room.space)
+    assert after["state"] == seen["job"]["state"] and [s["state"] for s in after["steps"]] == [h["state"] for h in seen["helpers"]] and after["now"] is None
+    assert {c["file"]["name"] for s in after["steps"] for c in s["came"]} == {f["name"] for h in seen["helpers"] for f in h["files"]}
 
 
 def test_decimal_reading_of_figures() -> None:

@@ -169,6 +169,7 @@
     }
   }
   Co.trail = (id, { open = false } = {}) => new Strip(String(id), open).el;
+  Co.trailRing = () => ring();   /* for a chat that hears its own stream: a team's job has no trail event */
   Co.fileCard = fileCard;
 
   /* ---- the page: every job, newest first ---- */
