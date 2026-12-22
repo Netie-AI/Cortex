@@ -84,10 +84,10 @@ def to_csv(path: Path) -> dict[str, str]:
                 used = True
             if used:
                 clean = re.sub(r"[^\w .()-]+", "_", sheet.title).strip(" .") or "Sheet"
-                name = f"{path.stem} - {clean}.csv"
+                name = f"{path.stem}_{clean}.csv"
                 k = 2
                 while name in out:
-                    name = f"{path.stem} - {clean} {k}.csv"
+                    name = f"{path.stem}_{clean} {k}.csv"
                     k += 1
                 out[name] = buf.getvalue()
     finally:

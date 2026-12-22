@@ -150,7 +150,7 @@ _RULES = """\
 was done, saved, sent or checked unless a tool result here shows it.
 - Before you answer about an uploaded file, look with ws_ls and read it with ws_read. \
 CSV files, large ones too, can be calculated with table_calc. An Excel file has a CSV copy of \
-each sheet beside it, named "book - sheet.csv": use those. PDF and picture files cannot be read \
+each sheet beside it, named "book_sheet.csv": use those. PDF and picture files cannot be read \
 here: say so and ask for a CSV or text copy.
 - Use table_calc for every total, average, count, ranking or comparison. Never work out sums \
 yourself.

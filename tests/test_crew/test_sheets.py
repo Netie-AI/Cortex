@@ -33,8 +33,8 @@ def test_each_sheet_with_data_becomes_one_csv(tmp_path: Path) -> None:
     _book(tmp_path / "Nov.xlsx")
     out = sheets.to_csv(tmp_path / "Nov.xlsx") if (tmp_path / "Nov.xlsx").exists() else {}
     assert out == {
-        "Nov - Sales.csv": 'customer,date,amount\n"Pelangi, Sdn Bhd",2026-11-03,1200.5\nTembusu,2026-11-04,300\n',
-        "Nov - Stock_Nov.csv": "item,7\n",
+        "Nov_Sales.csv": 'customer,date,amount\n"Pelangi, Sdn Bhd",2026-11-03,1200.5\nTembusu,2026-11-04,300\n',
+        "Nov_Stock_Nov.csv": "item,7\n",
     }
 
 
@@ -56,7 +56,7 @@ def test_upload_makes_it_ready_to_calculate(crew_env: None, settings, tmp_path: 
         bot = web.post("/crew/bots", json={"name": "Sales"}).json()["id"]
         raw = (tmp_path / "Nov.xlsx").read_bytes()
         made = web.post(f"/crew/bots/{bot}/files?name=Nov.xlsx", content=raw).json()
-        assert made["made"] == ["Nov - Sales.csv", "Nov - Stock_Nov.csv"]
+        assert made["made"] == ["Nov_Sales.csv", "Nov_Stock_Nov.csv"]
         ws = workspace_for(settings.data_dir, bot)
         assert "1500.5" in table_calc.run(ws, "SELECT SUM(amount) FROM nov_sales")
         bad = web.post(f"/crew/bots/{bot}/files?name=bad.xlsx", content=io.BytesIO(b"no").read()).json()
