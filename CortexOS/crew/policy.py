@@ -110,6 +110,8 @@ INTERNAL_TOOLS = frozenset(
         "save_record",
         "add_task",
         "my_tasks",
+        "plan_read",
+        "plan_propose",
         "make_deck",
         "make_workbook",
         "forecast",

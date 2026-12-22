@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from CortexOS.crew import bots, companies, pointer_bridge
+from CortexOS.crew import bots, care_faults, companies, pointer_bridge
 from CortexOS.crew.approvals import ApprovalBook
 from CortexOS.crew.belt import TicketLeaseLedger
 from CortexOS.crew.bots import RoutineLoop
@@ -47,7 +47,7 @@ CALLER_KEY_RULE = (
 )
 _LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
 # The company pages: one script each, served beside app.js.
-COMPANY_PAGES = ("today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team")
+COMPANY_PAGES = ("today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "plan", "care")
 
 
 def _peer_is_loopback(request: Request) -> bool:
@@ -1372,6 +1372,7 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(care_faults.FaultCatcher)
     app.add_middleware(companies.Guard, store=crew.store)
     app.include_router(build_router(crew))
     app.include_router(build_bots_router(crew))
@@ -1433,7 +1434,8 @@ def create_app(
     customer_file("app.css", "text/css")
     customer_file("app.js", "text/javascript")
     customer_file("company.css", "text/css")
-    customer_file("co-team.css", "text/css")
+    for style in ("co-team", "co-plan", "co-care"):
+        customer_file(f"{style}.css", "text/css")
     for page in ("company", *(f"co-{p}" for p in COMPANY_PAGES)):
         customer_file(f"{page}.js", "text/javascript")
 
