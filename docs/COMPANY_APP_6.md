@@ -53,6 +53,19 @@ every time", gets a skill, tries it on two examples, and switches it on for two 
 - It is used: at most 600 characters of it go to a helper with each job. A task or a job can say which goal it serves (Netie proposes, a person can
   change it). Once a week Netie says per goal: what moved (from records), what did not, one thing to do. It never says "on track" without a figure.
 
+As built (part N). Also `past_read.py` (one file to words, in a child process), `past_archive.py` (what the archive says, stopped jobs). Tests and measurements: `tests/test_crew_past.py`,
+`tests/test_crew_north.py`, `tests/test_crew_past_ui.py`, `python -m tests.crew_past_set`. See it with a made-up company: `python -m tests.crew_past_dev --port 18796 [--empty] [--many 5000]`.
+- **Netie keeps the words of a file, never the file.** A file can hold a password where nobody looks; its words can be covered. The page says so. Bank account, phone and invoice numbers stay. A password is covered where a
+  word, a heading or the message before it says that it is one. One that stands alone in a sentence is not found.
+- **Before the yes** all that was sent lies on the disk sealed (AES-GCM) with a key that only the page has. No yes within a day and it is erased. After the yes the key is on the disk until everything is put away.
+- **Whose:** `PastWork.SEEN` is the one rule. A share is for what lies in the folder at that moment. Activity says that somebody brought old work, not what and not how much.
+- **Goals:** `G1`, `G2` ... are used once. New words, number or day make a new goal, and the old one stays under "Goals before" with the day, the reason and what replaced it. Exact words (`sources[].quote`) and
+  the plain reading (`text`) are two fields and never mixed. "Now" is what is being finished, with its day. `north_star.restate` and `with_goal` give the goal word for word, by code.
+- **The draft is by rule, no model.** The index picks the documents, patterns in English, Malay and some Chinese pick the sentence. What an AI answered in an old chat is never a source. It misses goals that are written in another way.
+- **What the archive says:** counts by kind and month, what was replaced, what has run out, what is older than two years, and short lines that give one thing two different numbers. It compares only such lines.
+- **Stopped jobs:** a routine whose yes nobody gave stands on Home with the day since when it waits. Other parts add their own with `past_archive.also(name, fn)`.
+- Not tried on a real export: Claude, ChatGPT, Grok, Cursor and Markdown chats. The shapes are written from what is known of them.
+
 ## Part S: skills (`skills_store.py`, `skills_routes.py` prefix `/crew/skills`, `skill_try.py`, `ui/co-skills.js`, `ui/co-skills.css`)
 
 - A skill is one page a person can read: name, when to use it, what it needs, steps, what the result looks like, when to stop and ask, what to do when something
