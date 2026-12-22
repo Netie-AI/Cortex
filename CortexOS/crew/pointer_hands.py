@@ -9,6 +9,9 @@ This side makes sure the person approves what will really happen:
 - ``to_pointer`` runs in the bridge after the yes. It works the plain words out again and refuses if they
   differ, then sends the names along, and the host refuses a ref whose control has another name by now.
 
+Every list is for one window, the one its look was at. The card starts with that window, and the host
+checks that it is the same one and in front before each step, so keys cannot land in another document.
+
 So one job is one card: there is no "plan it first" round as with ``pointer_act``.
 """
 
@@ -58,10 +61,11 @@ TOOLS: list[dict[str, Any]] = [
         "name": DO,
         "description": (
             "Do up to 12 steps on this computer. The person approves the whole list once, so put the "
-            "whole job in it. look is the id of the look the refs came from. A step is "
+            "whole job in it. look is the id of a look at the one window this list is for: every "
+            "step stays in that window. A step is "
             "{ref, act, text}: press, type (replaces what is there), add, check, uncheck, select, "
             "open, close, scroll (text up, down or show), key (text such as enter or ctrl+s). Or "
-            "{window, act} with front or key. Or {app, act: start, text} to open "
+            "{act: key, text} for the window itself. Or, in a list of its own, {app, act: start, text} to open "
             + ", ".join(APPS)
             + " and write text in its empty page, which needs no look first. It stops at the first "
             "step that did not work and shows what changed."
@@ -102,7 +106,7 @@ _ROLES = {
     "document": "page",
     "spinner": "number box",
 }
-_FIELDS = frozenset({"ref", "window", "app", "act", "text", "name", "role", "in"})
+_FIELDS = frozenset({"ref", "window", "app", "act", "text", "name", "role"})
 _REF_ACTS = {
     "press": "Press",
     "type": "Replace what is in",
@@ -152,7 +156,7 @@ def plain(step: dict[str, Any]) -> str:
     if unknown:
         raise HandsError(f"unknown field in a step: {', '.join(unknown)}")
     got = {k: _text(step, k) for k in _FIELDS}
-    act, text, where = got["act"], got["text"], got["in"]
+    act, text = got["act"], got["text"]
     if sum(got[k] is not None for k in ("ref", "window", "app")) != 1:
         raise HandsError("a step needs one of ref, window or app")
     said = _quote(text) if text is not None else ""
@@ -160,13 +164,11 @@ def plain(step: dict[str, Any]) -> str:
         if act != "start" or got["app"] not in APPS:
             raise HandsError(f"the apps that can be started are: {', '.join(APPS)}")
         return f"Open {APPS[got['app']]}" + (f" and type {said}" if text else "")
-    if not where:
-        raise HandsError("a step needs the window from the look")
     if got["window"] is not None:
         if act == "front" and text is None:
-            return f"Bring the window {_quote(where)} to the front"
+            return "Bring this window to the front"
         if act == "key" and text:
-            return f"Press the {_quote(text)} key in the window {_quote(where)}"
+            return f"Press the {_quote(text)} key in this window"
         raise HandsError("a window can only be brought to the front, or get a key")
     if act not in _REF_ACTS or (act in _TEXT_ACTS) != (text is not None):
         raise HandsError(
@@ -176,20 +178,29 @@ def plain(step: dict[str, Any]) -> str:
         raise HandsError("a control without a name cannot be put on the card")
     role = _ROLES.get(got["role"] or "", got["role"] or "control")
     thing = f"the {role} {_quote(got['name'])}" if got["name"] else f"the {role} that has no name"
-    end = f" in the window {_quote(where)}"
     if act == "type":
         if not text:
-            return f"Empty {thing}{end}"
-        return f"{_REF_ACTS[act]} {thing} with {said}{end}"
+            return f"Empty {thing}"
+        return f"{_REF_ACTS[act]} {thing} with {said}"
     if act == "add":
-        return f"{_REF_ACTS[act]} {thing}: {said}{end}"
+        return f"{_REF_ACTS[act]} {thing}: {said}"
     if act == "scroll":
         if text not in _SCROLL:
             raise HandsError("scroll needs up, down or show")
-        return f"{_SCROLL[text]} {thing}{end}"
+        return f"{_SCROLL[text]} {thing}"
     if act == "key":
-        return f"Press the {_quote(text or '')} key in {thing}{end}"
-    return f"{_REF_ACTS[act]} {thing}{end}"
+        return f"Press the {_quote(text or '')} key in {thing}"
+    return f"{_REF_ACTS[act]} {thing}"
+
+
+def heading(where: Any) -> str:
+    """The first line of the card: which window all of it happens in."""
+    if not isinstance(where, dict) or set(where) != {"window", "title", "proc"}:
+        raise HandsError("the steps must name the window they are for")
+    title, proc = _text(where, "title"), _text(where, "proc")
+    if not title or not proc or not re.fullmatch(r"w[0-9]{1,9}", str(where["window"])):
+        raise HandsError("the steps must name the window they are for")
+    return f"In {title} ({proc}):"
 
 
 def _steps(args: dict[str, Any]) -> list[dict[str, Any]]:
@@ -205,54 +216,70 @@ class LookBook:
     """What each ref was called in the look that showed it."""
 
     def __init__(self) -> None:
+        # (host run, ref) -> role, name, window; and look id -> the window it was a look at
         self._seen: dict[tuple[str, str], tuple[str, str, str]] = {}
+        self._looks: dict[str, dict[str, str]] = {}
 
     def learn(self, text: str) -> None:
         """Read the names out of a reply. Names are quoted by the host, so a control cannot forge a line."""
-        tag = window = title = ""
+        tag = window = ""
         for line in text.split("\n"):
             head = _HEAD.match(line)
             if head:
                 tag, window = head.group(1).split(".")[0], head.group(2)
                 title = json.loads(head.group(3), strict=False)
-                self._keep((tag, window), ("window", title, title))
+                where = {"window": window, "title": title, "proc": head.group(4)}
+                self._keep(self._looks, head.group(1), where)
                 continue
             hit = _LINE.match(line) if tag else None
             if hit:
                 name = json.loads(hit.group(3), strict=False)
-                self._keep((tag, hit.group(1)), (hit.group(2), name, title))
+                self._keep(self._seen, (tag, hit.group(1)), (hit.group(2), name, window))
 
-    def _keep(self, key: tuple[str, str], what: tuple[str, str, str]) -> None:
-        self._seen.pop(key, None)
-        self._seen[key] = what
-        while len(self._seen) > KEPT:
-            self._seen.pop(next(iter(self._seen)))
+    @staticmethod
+    def _keep(kept: dict[Any, Any], key: Any, what: Any) -> None:
+        kept.pop(key, None)
+        kept[key] = what
+        while len(kept) > KEPT:
+            kept.pop(next(iter(kept)))
+
+    def _named(self, look: str, where: dict[str, str], step: dict[str, Any]) -> None:
+        """Put the control's own name in the step, and hold the step to the look's window."""
+        if "ref" not in step:
+            if step.setdefault("window", where["window"]) != where["window"]:
+                raise HandsError("that is another window than this look")
+            return
+        known = self._seen.get((look.split(".")[0], str(step["ref"])))
+        if known is None:
+            raise HandsError(f"{str(step['ref'])[:20]} was not in a look; use desktop_see first")
+        if known[2] != where["window"]:
+            raise HandsError(f"{step['ref']} is in another window than this look")
+        step["role"], step["name"] = known[0], known[1]
 
     def card(self, args: dict[str, Any]) -> dict[str, Any]:
         """The arguments with names from the look. This is what the person reads and what is sent."""
         steps = _steps(args)
+        starts = all("app" in s for s in steps)
+        if not starts and any("app" in s for s in steps):
+            raise HandsError("starting an app goes in a list of its own")
         look = args.get("look")
-        if look is not None and (not isinstance(look, str) or not re.fullmatch(_LOOK_ID, look)):
-            raise HandsError("look must be the id of a look, such as k7f3a.4")
+        where = self._looks.get(look) if isinstance(look, str) and not starts else None
+        if not starts and where is None:
+            raise HandsError("look at the window first with desktop_see, and send that look's id")
         out = []
         for n, step in enumerate(steps, 1):
             mine = {k: step[k] for k in ("ref", "window", "app", "act", "text") if step.get(k) is not None}
             try:
-                handle = mine.get("ref") or mine.get("window")
-                if handle is not None and "app" not in mine:
-                    if not look:
-                        raise HandsError("look first, and send that look's id")
-                    known = self._seen.get((look.split(".")[0], str(handle)))
-                    if known is None:
-                        raise HandsError(f"{str(handle)[:20]} was not in a look; use desktop_see first")
-                    if "ref" in mine:
-                        mine["role"], mine["name"] = known[0], known[1]
-                    mine["in"] = known[2]
+                if where is not None:
+                    self._named(str(look), where, mine)
                 plain(mine)
             except HandsError as exc:
                 raise HandsError(f"step {n}: {exc}") from exc
             out.append(mine)
-        return {**({"look": look} if look else {}), "steps": out, "plain": [plain(s) for s in out]}
+        said = {"steps": out, "plain": [plain(s) for s in out]}
+        if where is None:
+            return said
+        return {"look": look, "in": dict(where), "where": heading(where), **said}
 
 
 def to_pointer(tool: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -266,9 +293,12 @@ def to_pointer(tool: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     steps = _steps(args)
     if args.get("plain") != [plain(s) for s in steps]:
         raise HandsError("these steps did not come from an approval card, so nothing was done")
-    sent = [{k: v for k, v in s.items() if k != "in"} for s in steps]
-    look = {"look": args["look"]} if args.get("look") else {}
-    return "computer.act", {"hands": {**look, "steps": sent}, "approved": True}
+    if all("app" in s for s in steps):
+        return "computer.act", {"hands": {"steps": steps}, "approved": True}
+    if args.get("where") != heading(args.get("in")):
+        raise HandsError("these steps did not come from an approval card, so nothing was done")
+    hands = {"look": args.get("look"), "in": args["in"], "steps": steps}
+    return "computer.act", {"hands": hands, "approved": True}
 
 
 def tell(tool: str, out: dict[str, Any]) -> tuple[str, bool]:

@@ -535,7 +535,7 @@
       // JSON text, with every character a screen would hide or reorder spelled out.
       const visible = (v) => (JSON.stringify(v) || "null").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cs}]/gu,
         (ch) => "\\u{" + ch.codePointAt(0).toString(16) + "}");
-      if (toolTail(c.tool) === "desktop_do" && Array.isArray((c.args || {}).plain)) return c.args.plain.map((s, i) => (i + 1) + ". " + s);
+      if (toolTail(c.tool) === "desktop_do" && Array.isArray((c.args || {}).plain)) return c.args.plain.map((s, i) => (!i && c.args.where ? c.args.where + "\n" : "") + (i + 1) + ". " + s);
       if (toolTail(c.tool) !== "pointer_act") return null;
       const a = c.args || {};
       if (!Array.isArray(a.actions) || !a.actions.length) return ["Asked: " + String(a.instruction || "") + "\nLow-risk steps run now. Clicks and launches come back here first."];

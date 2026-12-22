@@ -57,13 +57,13 @@ def test_card_names_the_control_not_the_agents_story() -> None:
             "approved": True,
         }
     )
-    assert card["plain"] == [
-        'Press the button "Delete all" in the window "notes.txt - Notepad"'
-    ]
+    assert card["plain"] == ['Press the button "Delete all"']
+    assert card["where"] == "In notes.txt - Notepad (notepad):"
+    assert card["in"] == {"window": "w1", "title": "notes.txt - Notepad", "proc": "notepad"}
     assert card["steps"] == [
-        {"ref": "r3", "act": "press", "role": "button", "name": "Delete all", "in": "notes.txt - Notepad"}
+        {"ref": "r3", "act": "press", "role": "button", "name": "Delete all"}
     ]
-    assert set(card) == {"look", "steps", "plain"}
+    assert set(card) == {"look", "in", "where", "steps", "plain"}
 
 
 @pytest.mark.parametrize(
@@ -79,7 +79,7 @@ def test_card_names_the_control_not_the_agents_story() -> None:
     ],
 )
 def test_every_act_has_plain_words(step: dict, words: str) -> None:
-    assert _card([step])["plain"] == [words + ' in the window "notes.txt - Notepad"']
+    assert _card([step])["plain"] == [words]
 
 
 def test_plain_words_cover_every_act_and_hold_no_json() -> None:
@@ -90,9 +90,11 @@ def test_plain_words_cover_every_act_and_hold_no_json() -> None:
     for app, name in pointer_hands.APPS.items():
         assert _card([{"app": app, "act": "start"}], None)["plain"] == [f"Open {name}"]
     window = [{"window": "w1", "act": "front"}, {"window": "w1", "act": "key", "text": "ctrl+s"}]
+    unnamed = _card([{"act": "key", "text": "ctrl+s"}])  # the window the look was at
+    assert unnamed["steps"] == [{"act": "key", "text": "ctrl+s", "window": "w1"}]
     assert _card(window)["plain"] == [
-        'Bring the window "notes.txt - Notepad" to the front',
-        'Press the "ctrl+s" key in the window "notes.txt - Notepad"',
+        "Bring this window to the front",
+        'Press the "ctrl+s" key in this window',
     ]
 
 
@@ -108,6 +110,9 @@ def test_long_text_is_on_the_card_in_full() -> None:
         ([{"ref": "r2", "act": "press"}], "zz999.3"),  # shown by another run of the host
         ([{"ref": "r2", "act": "press"}], None),
         ([{"window": "w2", "act": "front"}], "ab12c.3"),
+        ([{"act": "key", "text": "delete"}], None),  # keys for no window at all
+        ([{"act": "key", "text": "delete"}], "ab12c.9"),
+        ([{"ref": "r2", "act": "press"}, {"app": "notepad", "act": "start"}], "ab12c.3"),
         ([{"ref": "r2", "window": "w1", "act": "press"}], "ab12c.3"),
         ([{"ref": "r2", "act": "delete"}], "ab12c.3"),
         ([{"ref": "r2", "act": "press", "text": "extra"}], "ab12c.3"),
@@ -134,11 +139,21 @@ def test_a_control_cannot_rename_another() -> None:
         loose.card({"look": "ab12c.3", "steps": [{"ref": "r2", "act": "press"}]})
 
 
+def test_a_list_stays_in_one_window() -> None:
+    book = _book()
+    book.learn('look ab12c.4 w2 "Budget - Excel" EXCEL\nr9 button "Clear"')
+    steps = [{"ref": "r9", "act": "press"}]
+    assert book.card({"look": "ab12c.4", "steps": steps})["where"] == "In Budget - Excel (EXCEL):"
+    with pytest.raises(HandsError, match="another window"):
+        book.card({"look": "ab12c.3", "steps": steps})
+
+
 def test_changes_update_the_names() -> None:
     book = _book()
     book.learn('2 of 2 steps done\nlook ab12c.4 w1 "saved - Notepad" notepad (changes only)\n+ r7 button "Undo"\n- r2')
     card = book.card({"look": "ab12c.4", "steps": [{"ref": "r7", "act": "press"}]})
-    assert card["plain"] == ['Press the button "Undo" in the window "saved - Notepad"']
+    assert card["plain"] == ['Press the button "Undo"']
+    assert card["where"] == "In saved - Notepad (notepad):"
 
 
 def test_the_book_does_not_grow_for_ever(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -162,7 +177,9 @@ def test_bridge_only_sends_what_a_card_showed(pointer: _Pointer) -> None:
     card = _card([{"ref": "r2", "act": "press"}])
     raw = {"look": "ab12c.3", "steps": [{"ref": "r2", "act": "press"}]}
     swapped = {**card, "steps": [{**card["steps"][0], "ref": "r3", "name": "Delete all"}]}
-    for args in (raw, {**raw, "approved": True}, {**card, "plain": ["Press Save"]}, swapped):
+    other = {**card, "in": {**card["in"], "title": "Budget - Excel"}}
+    unnamed = {k: v for k, v in card.items() if k not in ("in", "where")}
+    for args in (other, unnamed, raw, {**raw, "approved": True}, {**card, "plain": ["Press Save"]}, swapped):
         out = pointer_bridge.run_tool("desktop_do", args)
         assert out["isError"] is True
     assert pointer.seen == []
@@ -176,7 +193,7 @@ def test_bridge_only_sends_what_a_card_showed(pointer: _Pointer) -> None:
         "isError": False,
     }
     assert pointer.seen[-1]["params"] == {
-        "hands": {"look": "ab12c.3", "steps": [{"ref": "r2", "act": "press", "role": "button", "name": "Save"}]},
+        "hands": {"look": "ab12c.3", "in": card["in"], "steps": [{"ref": "r2", "act": "press", "role": "button", "name": "Save"}]},
         "approved": True,
     }
 
@@ -249,9 +266,7 @@ async def test_run_asks_once_with_the_real_name(settings, crew_env) -> None:
     # The first try named a ref before any look: refused without troubling the person.
     assert [t for t, _ in fake.called] == ["desktop_see"]
     assert len(pending) == 1
-    assert pending[0]["args"]["plain"] == [
-        'Press the button "Delete all" in the window "notes.txt - Notepad"'
-    ]
+    assert pending[0]["args"]["plain"] == ['Press the button "Delete all"']
     runtime.decide_confirm(pending[0]["id"], True)
     for _ in range(300):
         if len(fake.called) == 2:
@@ -284,7 +299,8 @@ def test_both_cards_show_the_plain_words() -> None:
     )
     title, steps, takeover = json.loads(old)
     assert title == "Use this computer: 2 steps" and takeover is False
-    assert steps == [f"{n}. {line}" for n, line in enumerate(args["plain"], 1)]
+    assert steps[0] == f"{args['where']}\n1. {args['plain'][0]}"
+    assert steps[1] == f"2. {args['plain'][1]}"
     assert "\n" not in steps[1]
 
     page = (Path(pointer_hands.__file__).parent / "ui" / "app.js").read_text(encoding="utf-8")
@@ -295,7 +311,7 @@ def test_both_cards_show_the_plain_words() -> None:
         f"{page[start:end]}\nconsole.log(askCard({json.dumps(card)}));"
     )
     assert "Do these 2 steps on your computer?" in new
-    assert "<li>Press the button &quot;Save&quot; in the window" in new
+    assert "In notes.txt - Notepad (notepad):</b></p><ol><li>Press the button &quot;Save&quot;</li>" in new
     assert "&lt;b&gt;" in new and "{" not in new
 
 
@@ -354,13 +370,13 @@ async def test_through_pointers_real_gate_and_rules() -> None:
                 "steps": [
                     {"ref": ref["File name"], "act": "type", "text": "b.txt"},
                     {"ref": ref["Word wrap"], "act": "check"},
-                    {"app": "notepad", "act": "start", "text": "hello"},
                 ],
             }
         )
         done = await client.call("desktop_do", card)
-        assert done.startswith("3 of 3 steps done"), done
-        assert '="hello"' in done
+        assert done.startswith("2 of 2 steps done"), done
+        start = {"app": "notepad", "act": "start", "text": "hello"}
+        assert '="hello"' in await client.call("desktop_do", book.card({"steps": [start]}))
         renamed = book.card({"look": look, "steps": [{"ref": ref["Rename"], "act": "press"}]})
         save = book.card({"look": look, "steps": [{"ref": ref["Save"], "act": "press"}]})
         assert (await client.call("desktop_do", renamed)).startswith("1 of 1")
