@@ -173,7 +173,7 @@ def plain(text: str) -> str:
 
 def safe_link(to: str) -> str:
     """Where a link may go: the web, an address to write to, or a record here. Else nothing."""
-    to = re.sub(r"[()\s]", lambda m: "%%%02X" % ord(m[0]) if ord(m[0]) < 128 else "", to.strip())[:2000]
+    to = re.sub(r"[()\s]", lambda m: f"%{ord(m[0]):02X}" if ord(m[0]) < 128 else "", to.strip())[:2000]
     return to if re.match(r"(?:https?://[^/]|mailto:[^@]+@|tel:\+?\d|netie:[a-z]+/)", to, re.I) else ""
 
 
