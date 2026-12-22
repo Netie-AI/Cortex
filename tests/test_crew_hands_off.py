@@ -124,6 +124,7 @@ def test_a_click_at_a_position_while_a_helper_moves_the_mouse_sends_nothing(worl
     assert [g.status_code for g in got] == [409, 409] and "may not be yours" in got[0].json()["detail"]
     assert not world.here.store.rows("SELECT 1 FROM outbox")
     monkeypatch.setattr(pointer_hands, "QUIET_S", 0.0)
+    world.here.undo_s = 60  # so that there is still time to take it back
     with pointer_hands.hands_for("pointer_observe"):  # looking presses nothing
         asyncio.run(client.call("pointer_observe", {}))
     sent = got[-1]
