@@ -63,3 +63,50 @@ Customers and work in one store: `accounts`, `people`, `deals`, `tasks`, `projec
 ## Joiner (branch `claude/crew-live`)
 
 Wires routers and tools, builds the pages, runs the new-company test on the live server through the shim.
+
+## Round 2 (2026-12-22 afternoon)
+
+Research read first: Microsoft Hybrid Computer Use (control tree plus screen, stable context, batched
+ref actions), Anthropic on multi-agent systems (use many agents only for independent work, one lead,
+short written briefs, results in files). Everything below is original code.
+
+### E: hands (`Netie-AI/pointer`, `hands/`; Crew side `pointer_hands.py`)
+
+One long-lived Windows process instead of a new PowerShell for each look.
+- `see {window?, find?, since?}` -> compact lines `ref role "name" =value [state]`, only useful controls, a budget
+  in characters, and with `since` only what changed. Refs die when the window changes: a dead ref is refused, never guessed.
+- `do {steps:[{ref|window, act, text?}]}` up to 12 steps. Uses UI Automation patterns (Invoke, Value, Toggle,
+  Select, Expand, Scroll) before any mouse or key. After each step it reads back and stops at the first step that
+  did not do what it should. Reply: each step's result and the change since the last look.
+- A picture only when the tree has nothing useful, and only of that window.
+- Password fields are never read or typed. Bank, password manager and security windows are refused.
+- Every `do` still goes through the Crew approval card and Cortex, exactly as today.
+- Numbers to report: time per look and per step, characters per look, on a real Windows machine.
+
+### F: sign-in and own AI key (`signin.py`, `signin_routes.py`, `ui/signin.*`)
+
+- First visit makes the owner. Owner invites people with a one-time link. Roles: owner, member, viewer.
+- With `CREW_SIGNIN=1` every `/crew/*` route and stream needs a session. Off keeps today's behaviour.
+- Passwords: `hashlib.scrypt`, constant-time compare, slow-down after misses, sessions revocable, HttpOnly SameSite cookie,
+  same-origin check on writes. The person's name goes to the activity log in place of "person".
+- AI provider page: the company's own Claude API key (or another provider the `llm.py` seam supports), tested with one
+  tiny call, stored encrypted with a key file outside the database, shown only as the last 4 characters.
+  The founder's plan (command line shim) is for his own machine only and says so on the page.
+
+### G: team room (`team_room.py`, `ui/co-team.*`)
+
+One screen for one job done by several helpers: who is on it, what each is doing now, the messages between them in
+order, files made, approvals waiting, tokens so far. Start a helper, give it one brief, stop it, ask it a question,
+without leaving. Lanes run in parallel only when their briefs do not touch the same file.
+- `GET /crew/team/{space_id}` -> `{job, lead, helpers:[{id,name,brief,state,now,last_at,tokens,files}], talk:[{seq,from,to,text,at,kind}], asks:[...]}` and the existing events stream.
+- `POST /crew/team/{space_id}/helper {name, brief}`, `POST .../{agent_id}/say {text}`, `POST .../{agent_id}/stop`.
+
+### H: a service or software company (`dms` business templates, `connections.py` GitHub)
+
+Netie is the first client. A second figure template beside trading: work finished by week, open work and its age,
+stuck reviews, checks passing, leads by stage, leads with no next step, spending by month. Source: GitHub (read only) and files.
+
+### I: gather, second pass
+
+Tables inside PDFs become rows when the lines or columns are clear, with the page number, and are left as text when
+not. Saved online services can be read again on a schedule once a key can be stored (part F's vault).
