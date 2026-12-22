@@ -64,7 +64,15 @@ As built (part M). Also `mail_wire.py` (the two servers), `mail_read.py` (one ma
 - A reply goes to the address that wrote, not to a Reply-To, which is only named in a note. A helper can address a new mail only to somebody on record. A first-time writer in a known conversation is pointed out.
 - The figure check looks for each figure, date, time, number word, code, address and link of a draft in the thread, the record and the figures. It does not know what a figure is about: a right number in a wrong sentence passes, so the person reads it.
 - A mailbox is read up to its newest 5,000 mails for each folder, INBOX and Sent by themselves, others when opened. "Done" is Netie's own mark; only read and unread go back to the mailbox.
-- Routes `/crew/mail`: `/state`, `/threads`, `/threads/{id}` with `/seen /done /move /customer /draft`, `/drafts`, `/drafts/{id}` with `/rewrite /file /made /away /back /eml`, `/send`, `/sends/{id}` with `/undo /look /not-sent`, `/accounts`, `/sync`,
+- **Payment fraud (`mail_warn.py`, rules only):** a changed bank account, a hurried payment, gift cards, a look-alike or unusual sender, answers that go elsewhere, a sender check that failed. The sender check is read only from the
+  topmost line the person's own mail server wrote. A warned mail has "Check first" in the list and "call them on a number you already have" on top, with the number on record. Nothing waits under it, no helper answers it, and it is never
+  sent together with others. "I called, it is real" is a person's press and covers only the mails they saw.
+  Measured on invented mails, English, Malay and Chinese, not seen when the rules were written: 1 wrong warning in 64 normal mails, 4 of 26 frauds missed. Not measured on a real mailbox. `python -m bench.mail_warn.score heldout2`.
+- **Decisions (`mail_decide.py`):** a date, a price, a discount or a yes gets up to three choices for each question, and the draft has a gap there until one is pressed. Only what the company wrote down answers for the person. A draft from the model or a helper that
+  agrees or promises is sent back.
+- **Helpers' hands** are refused in any window whose title or address bar is this app's, before a card and again in the bridge. A click at a position has no window, so sending, choosing and "it is real" refuse a press while a helper's hands move and
+  for 10 seconds after. What stays open: a program outside Crew that clicks, or a script a helper typed that clicks later. The browser cannot tell those from a person.
+- Routes `/crew/mail`: `/state`, `/threads`, `/threads/{id}` with `/seen /done /move /customer /draft /checked`, `/drafts`, `/drafts/{id}` with `/choose /rewrite /file /made /away /back /eml`, `/send`, `/sends/{id}` with `/undo /look /not-sent`, `/accounts`, `/sync`,
   `/files`, `/messages/{id}` with `/view /link/{n} /file/{n} /file/{n}/keep /whole`.
 - See it: `python -m tests.crew_mail_fake --port 18797`. Prove it: `python -m tests.crew_mail_rules` takes each rule out and shows that its test fails.
 
