@@ -70,8 +70,23 @@ every time", gets a skill, tries it on two examples, and switches it on for two 
 - After real use: worked / had to be corrected, from what people pressed. Netie may propose a change with its reason; a person accepts it.
 - `/` in a message box finds a skill. A routine can name one.
 
+## Part V: video that speaks, and a check that says no (`film_voice.py`, `film_words.py`, `film_check.py`, `film_routes.py` prefix `/crew/film`, additions to `video.py`, `ui/co-film.js`, `ui/co-film.css`)
+
+- Today a video is made from slides, silent. Add: a spoken text (one short sentence a scene, under 60 words in 30 seconds, every figure from the deck, checked by
+  `video.strangers`), a voice made on this computer (Kokoro, Apache-2.0 code and weights, downloaded once by the person who installs it, with its hash checked; no voice
+  whose licence is unclear), words on screen timed to the voice, and a quiet music bed only from a file the person gives.
+- No voice installed: it says so, and the video has timed words without sound. Never a fake.
+- Languages: English first. Chinese and Malay words on screen work without a voice; a voice in them is offered only when one with a clear licence is installed.
+- Own footage: drop clips and pictures, put them in order, cut start and end, add titles, voice and the company's logo from its brand page. The original is kept.
+- **The check** runs on the finished file before anybody is told "done": it plays, length, size, loudness -17 to -13 LUFS and peak at most -1, no black or frozen stretch, the first
+  frame is not empty, words on screen stay inside the frame and long enough to read, nothing on screen that looks like a key, an address of this computer or
+  a private person's email. A fail names the second and is mended once by itself, then shown. The person sees the list.
+- Story shapes a person can pick from (question first, before and after, one object through the day, the number that surprises, a customer's day), each a few plain lines.
+- A series: a theme for each weekday, one draft a day with picture or video. It ends in a draft. A person posts.
+- Built from the founder's own ad-studio tools (private repo): port what is general; no client name, brief or footage from there comes into this public repo.
+
 ## Who edits what
 
-W, N and S each own their files above and `tests/test_crew_web*.py`, `tests/test_crew_past*.py`, `tests/test_crew_north*.py`, `tests/test_crew_skills*.py`. `import_chats.py` and
+W, N, S and V each own their files above and (V: `tests/test_crew_film*.py`; V may change `video.py`) `tests/test_crew_web*.py`, `tests/test_crew_past*.py`, `tests/test_crew_north*.py`, `tests/test_crew_skills*.py`. `import_chats.py` and
 `gather_page.py`: W may add to `gather_page.py`, N to `import_chats.py`. Nobody edits `server.py`, `company_app.py`, `policy.py`, `bots.py`, `shared.py`, `signin.py`, `runtime.py`,
 `netie_loop.py`, `skill_index.py`, `app.html`, `shell.js`: write what you need under "For the joiner". Each part runs alone in its tests.
