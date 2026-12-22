@@ -449,7 +449,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_CLAUDE_CODE_LANE` | `assign_router.py` |
 | `CREW_CONTEXT_BUDGET_TOKENS` | `compact.py` |
 | `CREW_CONTROL_URL` | `appshell.py` |
-| `CREW_CURSOR_BASE_URL` | `config.py`, `keys.py` |
+| `CREW_CURSOR_BASE_URL` | `config.py`, `keys.py`, `openvault.py` |
 | `CREW_CURSOR_MODEL` | `config.py`, `keys.py`, `openvault.py` |
 | `CREW_DATA_DIR` | `config.py` |
 | `CREW_DECK_URL` | `care.py`, `outputs.py` |
@@ -486,7 +486,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_OPENAI_BASE_URL` | `config.py`, `connectors.py`, `keys.py` |
 | `CREW_OPENAI_MODEL` | `config.py`, `keys.py` |
 | `CREW_OPENROUTER_MODEL` | `config.py`, `keys.py` |
-| `CREW_OPENVAULT` | `config.py`, `freeroute.py`, `openvault.py`, `vault_client.py` |
+| `CREW_OPENVAULT` | `config.py`, `freeroute.py`, `keys.py`, `openvault.py`, `vault_client.py` |
 | `CREW_OPENVAULT_MODEL` | `config.py`, `keys.py`, `openvault.py` |
 | `CREW_OPENVAULT_URL` | `appshell.py`, `config.py`, `openvault.py`, `vault_client.py` |
 | `CREW_POINTER_URL` | `appshell.py`, `pointer_bridge.py` |
@@ -638,6 +638,7 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/mail/accounts` | POST | `mail_routes.py` |
 | `/crew/mail/drafts/{draft_id}/away` | POST | `mail_routes.py` |
 | `/crew/mail/drafts/{draft_id}/back` | POST | `mail_routes.py` |
+| `/crew/mail/drafts/{draft_id}/choose` | POST | `mail_routes.py` |
 | `/crew/mail/drafts/{draft_id}/eml` | GET | `mail_routes.py` |
 | `/crew/mail/drafts/{draft_id}/file` | POST | `mail_routes.py` |
 | `/crew/mail/drafts/{draft_id}/made` | POST | `mail_routes.py` |
@@ -657,6 +658,7 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/mail/sends/{send_id}` | GET | `mail_routes.py` |
 | `/crew/mail/state` | GET | `mail_routes.py` |
 | `/crew/mail/sync` | POST | `mail_routes.py` |
+| `/crew/mail/threads/{thread_id}/checked` | POST | `mail_routes.py` |
 | `/crew/mail/threads/{thread_id}/customer` | POST | `mail_routes.py` |
 | `/crew/mail/threads/{thread_id}/done` | POST | `mail_routes.py` |
 | `/crew/mail/threads/{thread_id}/draft` | POST | `mail_routes.py` |

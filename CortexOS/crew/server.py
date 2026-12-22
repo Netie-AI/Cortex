@@ -26,6 +26,7 @@ from CortexOS.crew import (
     hosts,
     netie_routes,
     pointer_bridge,
+    pointer_hands,
     signin,
     signin_routes,
     vault_client,
@@ -782,6 +783,8 @@ def build_router(crew: CrewApp) -> APIRouter:
 
     @router.post("/confirms/{confirm_id}")
     async def decide(confirm_id: str, body: ConfirmIn) -> dict[str, Any]:
+        if body.approved and bots.customer_mode() and pointer_hands.moving():
+            raise HTTPException(409, "A helper is moving the mouse just now, so this press may not be yours. Press again when it has stopped.")
         row = crew.runtime.decide_confirm(
             confirm_id, body.approved, takeover=body.takeover
         )

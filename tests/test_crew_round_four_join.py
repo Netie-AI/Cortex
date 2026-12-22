@@ -9,7 +9,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from CortexOS.crew import company_app, hosts, mail, netie_loop, outputs, outputs_routes, policy
+from CortexOS.crew import company_app, hosts, mail, netie_loop, outputs, outputs_routes, pointer_hands, policy
+from CortexOS.crew.config import load_settings
+from CortexOS.crew.server import create_app
 
 
 @pytest.fixture(autouse=True)
@@ -77,3 +79,14 @@ def _asks(**headers: str) -> int:
 )
 def test_another_sites_page_can_change_nothing(headers: dict[str, str], code: int) -> None:
     assert _asks(**headers) == code
+
+
+def test_a_yes_is_not_taken_while_a_helper_moves_the_mouse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CREW_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("CREW_OPENVAULT", "0")
+    monkeypatch.setenv("CREW_DMS_SPACE", "")
+    client = TestClient(create_app(load_settings()), base_url="http://127.0.0.1")
+    with pointer_hands.at_work():
+        assert client.post("/crew/confirms/x", json={"approved": True}).status_code == 409
+        assert client.post("/crew/confirms/x", json={"approved": False}).status_code == 404  # a no always counts
+    assert client.post("/crew/confirms/x", json={"approved": True}).status_code == 404

@@ -208,6 +208,12 @@ def hands_for(tool: str) -> AbstractContextManager[None]:
     return nullcontext() if tool in READ_ONLY_TOOLS else at_work()
 
 
+def moving() -> bool:
+    """Whether a helper's hands are moving this moment."""
+    with _hands:
+        return _moving > 0
+
+
 def seconds_left() -> float:
     """How long a press may still be a helper's and not the person's. 0 when it is the person's."""
     with _hands:
