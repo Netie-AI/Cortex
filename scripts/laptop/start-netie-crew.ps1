@@ -60,7 +60,7 @@ try {
     $home1 = (Resolve-Path $Folder).Path.TrimEnd("\") + "\"
     Get-CimInstance Win32_Process | Where-Object {
         $_.ExecutablePath -and $_.ExecutablePath.StartsWith($home1, [StringComparison]::OrdinalIgnoreCase)
-    } | ForEach-Object { & taskkill.exe /PID $_.ProcessId /T /F 2>$null | Out-Null }
+    } | ForEach-Object { cmd.exe /c "taskkill /PID $($_.ProcessId) /T /F >nul 2>&1" }
     foreach ($port in 8010, 8021, 8092, 18010) {
         if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
             throw "Port $port is already in use. Close the other Cortex, Crew or Pointer first."
@@ -119,6 +119,6 @@ try {
     Read-Host "Press Enter to close"
 } finally {
     foreach ($p in $started) {
-        if (-not $p.HasExited) { & taskkill.exe /PID $p.Id /T /F 2>$null | Out-Null }
+        if (-not $p.HasExited) { cmd.exe /c "taskkill /PID $($p.Id) /T /F >nul 2>&1" }
     }
 }
