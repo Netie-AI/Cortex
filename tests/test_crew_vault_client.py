@@ -138,7 +138,10 @@ def test_a_helper_cannot_borrow_what_a_part_was_allowed(ov):
 def test_named_keeps_references_only_and_the_persons_choice(ov, tmp_path):
     named = vc.Named(tmp_path)
     fields = {"shop": "kedai", "key": PLANTED}
-    assert named.get("gather:1") is None
+    assert named.get("gather:1") is None and named.shut() == ""
+    ov.sealed = True
+    assert "locked" in named.shut()
+    ov.sealed = False
     named.put_service("gather:1", "shopify", "Shopify", fields)
     assert named.get("gather:1") == PLANTED
     ref = vc.items()[0]["ref"]

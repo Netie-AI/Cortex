@@ -72,6 +72,8 @@ def connect(store: GatherStore, setup_id: str, service: str, values: dict[str, s
     store._setup(setup_id)  # an unknown setup is refused before the key is used
     if keep and store.vault is None:
         raise GatherError("Keys cannot be kept on this computer yet. Untick it to read once.", 409)
+    if keep and (shut := getattr(store.vault, "shut", str)()):  # said before the key is used, not after
+        raise GatherError(f"The key cannot be kept now. {shut} Or untick it to read once.", 409)
     got = connections.pull(service, values)
     known, public, key = _split(service, values)
     origin = _origin(service, public)

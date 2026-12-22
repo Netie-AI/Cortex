@@ -382,6 +382,10 @@ class Named:
         self.consumer = consumer
         self._lock = threading.Lock()
 
+    def shut(self) -> str:
+        """Why nothing can be saved now, or nothing when it can."""
+        return str(state()["text"])
+
     def _held(self) -> dict[str, str]:
         try:
             held = json.loads(self.path.read_text(encoding="utf-8"))
