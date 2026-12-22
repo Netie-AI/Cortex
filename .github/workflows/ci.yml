@@ -13,7 +13,8 @@ concurrency:
 jobs:
   lint-type-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # The whole suite took 19 minutes at 3c94d112 and was cut off at 89% with the round four tests. No test is left out.
+    timeout-minutes: 40
     env:
       PACK: dms
       PYTHONUTF8: "1"
