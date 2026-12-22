@@ -170,6 +170,11 @@ def _fits(kind: str, raw: Any) -> bool:
     return not isinstance(raw, list) or all(isinstance(i, dict if kind == "file" else str) for i in raw)
 
 
+def _linked(raw: Any) -> list[str]:
+    """The rows a cell links to. A formula can still read through a column that was one of links and is of another kind now: then none."""
+    return raw if isinstance(raw, list) else []
+
+
 def canonical(value: Decimal, least: int = 0) -> str:
     text = format(value.normalize(), "f") if value else "0"
     whole, _, part = text.partition(".")
@@ -1381,10 +1386,10 @@ class Sheets:
             self._touch(t, rid)
             for c in cids:
                 if (back := self._back.get(f"{t}:{c}")) is not None:
-                    for i in was.get(c) or ():
+                    for i in _linked(was.get(c)):
                         if rid in back.get(i, ()):
                             back[i].remove(rid)
-                    for i in now.get(c) or ():
+                    for i in _linked(now.get(c)):
                         back.setdefault(i, []).append(rid)
             if (old is None) != (new is None):
                 for s, link in list(self._ids):
@@ -1449,7 +1454,7 @@ class Sheets:
                     ids = list(memo)
                 else:
                     cid = link.split(":")[1]
-                    ids = {*(self._rows[t].get(rid, {}).get("cells", {}).get(cid) or ()), *(was.get(cid) or ())}
+                    ids = {*_linked(self._rows[t].get(rid, {}).get("cells", {}).get(cid)), *_linked(was.get(cid))}
                 for i in [i for i in ids if i in memo]:
                     self._clear(s, f, i)
                     self._touch(s, i)
@@ -1531,7 +1536,7 @@ class Sheets:
             for link, column in far:
                 if link not in links:
                     source, _, through = link.partition(":") if ":" in link else (table_id, "", link)
-                    links[link] = sum(len(r["cells"].get(through) or ()) for r in self.rows(source).values())
+                    links[link] = sum(len(_linked(r["cells"].get(through))) for r in self.rows(source).values())
                 work += links[link] * (SLOW if column and self._holds(table_id, link, column) in {"text", "yes"} else 1)
             if total + work > MOST_WORK:
                 out.add(cid)
@@ -1636,7 +1641,7 @@ class Sheets:
             source, cid = link.split(":")
             back: dict[str, list[str]] = {}
             for rid, row in self.rows(source).items():
-                for to in row["cells"].get(cid) or []:
+                for to in _linked(row["cells"].get(cid)):
                     back.setdefault(to, []).append(rid)
             self._back[link] = back
         return self._back[link]
@@ -2040,7 +2045,7 @@ class Sheets:
         for c in self.cols(table_id).values():
             if c["type"] == "link" and not c.get("gone"):
                 there = out.setdefault(c["to"], {})
-                for i in set().union(*(r["cells"].get(c["id"]) or () for r in self.rows(table_id).values())):
+                for i in set().union(*(_linked(r["cells"].get(c["id"])) for r in self.rows(table_id).values())):
                     if i not in there:
                         there[i] = self.title(c["to"], i)
         return out

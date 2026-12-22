@@ -558,3 +558,25 @@ def test_words_that_were_left_out_are_there_again_with_their_kind(store: Store) 
     assert t.cell(row, "Qty") is None
     store.change_column(t.id, t.cols["Qty"], {"type": "text"}, ME)
     assert t.cell(row, "Qty") == "about ten"
+
+
+@pytest.mark.parametrize(("kind", "value"), [("yes", True), ("text", "word"), ("number", "3"), ("many", ["Red"]), ("choice", "Red"), ("date", "2026-12-24")])
+def test_a_formula_through_a_column_that_is_no_link_any_more_stops_nothing(store: Store, kind: str, value: Any) -> None:  # noqa: F811
+    trucks = T(store, "Trucks", [{"name": "Name", "type": "text"}, {"name": "N", "type": "number"}])
+    one = trucks.add(Name="one", N="5")
+    trips = T(store, "Trips", [{"name": "Name", "type": "text"}, {"name": "Km", "type": "number"}, {"name": "Trucks", "type": "link", "to": trucks.id}])
+    row = trips.add(Name="a", Km="10", Trucks=[one])
+    trips.formula("All", "sum([Trucks].[N])")
+    trips.formula("One", "[Trucks].[N]")
+    trucks.formula("Far", "sum([Trips].[Km])")
+    assert trips.cell(row, "All") == {"n": "5"} and trucks.cell(one, "Far") == {"n": "10"}
+    more = {"options": [{"name": "Red"}]} if kind in {"many", "choice"} else {}
+    store.change_column(trips.id, trips.cols["Trucks"], {"type": kind, **more}, ME, accept=True)
+    if kind == "many":
+        value = [store.columns(trips.id)[2]["options"][0]["id"]]
+    for shown in (value, None if kind != "yes" else False):
+        trips.set(row, Trucks=shown)
+        trips.set(row, Km="11")
+        for t in (trips, trucks):
+            running, fresh = ({r["i"]: r["c"] for r in s.delta(t.id)["rows"]} for s in (store.sheets, Sheets(store)))
+            assert running == fresh, (kind, t.id)
