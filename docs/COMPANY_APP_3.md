@@ -41,7 +41,7 @@ already prepared the next piece of work, and asks "is this good?". Every answer 
 - `window.Look` helpers for the other parts: `Look.menu`, `Look.sheet`, `Look.toast`, `Look.skeleton`, `Look.move` (FLIP), `Look.face(state)`.
 - Customers: a real record page: facts, people, deals, tasks, files, notes, a time line, and "Ask Netie about them".
 
-## Part P: plan (`plan.py`, `plan_routes.py` prefix `/crew/plan`, `ui/co-plan.js`, `ui/co-plan.css`)
+## Part P: plan (`plan.py`, `plan_routes.py` prefix `/crew/schedule`, `ui/co-schedule.js`, `ui/co-schedule.css`)
 
 One set of work, three views that share selection and edits: **Network**, **Gantt**, **Table**.
 - Precedence diagram method, complete: activity on node; links FS, SS, FF, SF with a lag or lead in days; working days
@@ -61,9 +61,14 @@ One set of work, three views that share selection and edits: **Network**, **Gant
 - As built: `plan.py` is the arithmetic, `plan_book.py` ties it to the record and holds the helper tools, `plan_files.py` reads and
   writes files. All projects are worked out together, so a task has one set of dates on every page; a project is measured against its own
   finish. `due_on` is "must finish by" and only takes float away. A task without `days` counts as 1 and says so. A lag counts working days.
-- `GET /crew/plan?project_id=&baseline=`; `POST /what-if` and `POST /keep` `{project_id, changes:[{id, version, days, start_on, due_on, milestone,
+- `GET /crew/schedule?project_id=&baseline=`; `POST /what-if` and `POST /keep` `{project_id, changes:[{id, version, days, start_on, due_on, milestone,
   progress, links:[{task, type, lag}]}], adds, start}`; `POST /undo {history_ids}`; `PUT /calendar`; `/baselines`; `POST /import?filename=` makes a
-  proposal; `GET /export?format=xlsx|csv|xml`; `/proposals/{id}` with `/accept` and `/refuse`.
+  proposal; `GET /export?format=xlsx|csv|xml`; `/proposals/{id}` with `/accept {seen}` and `/refuse`.
+- A helper proposes days, dates, links, milestones and new names, nothing else. The card lists every change, field by field, read from the
+  record (`lines`), and what else moves; the helper's own note stands last, as its words. `seen` is the mark of all that was shown: when the
+  plan or a touched task moved since, accept answers 409 and the page shows it again. A helper's `save_record` or `add_task` that would move a
+  planned date, a deadline, a link or a finish is held the same way (`PlanBook.hold`); the rest of that edit is saved. A person's edit is direct.
+- The route is called `schedule`, and Netie's workflows `routines`, because Crew serves no engine words (`test_crew_stays_plane_4`). Pages keep `#/plan`.
 - Not in it: actual start dates, resources, part days, and "start no later than" or "finish no earlier than" (an import says it left them out).
 - See it alone: `python -m tests.crew_plan_dev --port 18793 [--size 500]`.
 
@@ -99,11 +104,17 @@ As built (part N). One Crew chat is the company room, so approvals, helpers, fil
 a private thread is a chat with an owner (`bot_profiles.room`). What is known, the cards and the workflows are in `netie.db` in the company's folder.
 - **Only a person teaches.** `Brain.learn` looks its source up: a message row a person wrote, or an answer row. Quoted, fenced and forwarded text in
   a message is not that person's word. What a model wants kept needs the person's exact words as a quote, or it becomes a card that asks.
+- **What is never kept** is in `netie_keep.py`: ways in, account and identity numbers, health, private life and pay, in English, Malay and Chinese;
+  about a person only what is about work. On 340 invented sentences it refused 166 of 170 and wrongly refused 3 of 170; on the 56 written
+  after the rules, 24 of 28 and 3 of 28 (`python -m bench.netie_memory.score`). Real use will be worse. A letter without quote marks, what somebody
+  else said, and a text over 500 characters or 6 lines are not the person's word: one line of it can be kept after a yes to that line.
+- **Private means private in every place:** the card, what is being made, its events (sent to the owner's threads only), questions, its files
+  and the file route (`outputs.private`). The activity list says "a private draft" and no more. The company room cannot be deleted or emptied.
 - **Steps** (`netie_work.ACTIONS`) are a closed, typed list. None sends, pays, deletes or posts. `check` reads the data again: every row of the finished
   file, every figure on a slide against a second build, and model words against the rows only.
 - **Netie's own tools:** `netie_remember`, `netie_recall`, `propose_workflow`, `prepare_draft`, offered only inside its rooms, where the tool list is closed (`ROOM_TOOLS`).
 - **Routes** `/crew/netie`: `GET|POST /room`, `POST /threads`, `POST /step {does: "figure", what, columns}`, `GET /cards`, `POST /cards/{id}/answer {answer: good|change|no, words?, edit?: {columns}}`,
-  `GET|POST /known`, `PATCH|DELETE /known/{id}`, `POST /known/{id}/undo`, `GET /workflows`, `PATCH /workflows/{id} {words}|{on}`, `POST /workflows/{id}/versions/{n} {yes}`, `POST /workflows/{id}/run`,
+  `GET|POST /known`, `PATCH|DELETE /known/{id}`, `POST /known/{id}/undo`, `GET /routines`, `PATCH /routines/{id} {words}|{on}`, `POST /routines/{id}/versions/{n} {yes}`, `POST /routines/{id}/run`,
   `GET /instructions`, `POST /instructions/{version} {yes}`, `POST /instructions/undo/last`, `GET|POST /watches`, `DELETE /watches/{id}`, `GET|PUT /limits`, `GET /dock?page=&record=`.
 - The loop comes round with the routine loop, so it needs `CREW_ROUTINES=1`. `NETIE_DAY_TOKENS` (default 40000) covers what Netie asks a model by itself; answers in the room are counted by the job, as for any helper.
 - See it: `python -m tests.crew_netie_fake --port 18796`. Prove it: `python -m bench.netie_loop.run`, and `python -m bench.netie_loop.rules` takes each rule out and shows that its test fails.
@@ -122,6 +133,9 @@ a private thread is a chat with an owner (`bot_profiles.room`). What is known, t
   `python -m CortexOS.crew.care_docs`; a test fails when they are out of date. The guidebook lets an engineer who never saw
   Netie install, connect, check, back up, restore, update and find a fault. The white paper says how it works, what is measured (with
   the numbers and how to repeat them) and what is not proven. No claim without a measurement.
+
+- **Names it answers to** (`hosts.py`, customer mode): this computer, private and tailnet addresses, `*.ts.net`, names without a dot, and
+  `CREW_HOSTS`. Any other Host gets 421, so a foreign page cannot point its own name at this copy and read it.
 
 ## Who edits what
 

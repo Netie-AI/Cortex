@@ -296,6 +296,19 @@ def test_the_card_of_a_proposal_shows_every_change_and_a_yes_to_an_old_one_shows
     assert [w for w in wrong if "409" not in w] == []
 
 
+def test_the_card_of_a_proposal_is_whole_on_a_phone(browser: Any, serve: str) -> None:
+    from CortexOS.crew import plan_book
+
+    seed()
+    plan_book.PlanBook(company.default_store()).propose("helper:Planner", "J-1", "tidy", "", [{"id": f"T-{n}", "days": 3 + n, "due_on": "2027-02-01"} for n in range(9, 23) if n != 20], [])
+    page, _ = _open(browser, serve, "network", 390)
+    page.locator(".pl-asks button").first.click()
+    assert "asks to change 13 tasks" in _bar(page)
+    seen = "((s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.height > 0 && document.elementFromPoint(r.x + 8, r.y + 8)?.closest('.pl-try') !== null && r.top >= 0 && r.bottom <= innerHeight; })"
+    for part in (".pl-ask p b", ".pl-ask__all", ".pl-ask__do .btn--main"):  # what is asked, the list, and the yes
+        _until(page, f"{seen}({part!r})")
+
+
 def test_the_files_are_plain() -> None:
     for name in ("co-schedule.js", "co-schedule.css"):
         assert (UI / name).read_text(encoding="utf-8").isascii()
