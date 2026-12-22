@@ -321,6 +321,7 @@ button { cursor: pointer; }
   background: var(--well);
   padding: 0.3rem 0.4rem;
 }
+.preview--steps { max-height: none; white-space: pre-wrap; overflow-wrap: anywhere; color: inherit; }
 .strict {
   display: inline-block;
   font: 0.55rem var(--mono);

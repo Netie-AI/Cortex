@@ -19,6 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
+from CortexOS.crew import pointer_bridge
 from CortexOS.crew.approvals import ApprovalBook
 from CortexOS.crew.belt import TicketLeaseLedger
 from CortexOS.crew.config import CrewSettings, load_settings, resolve_providers
@@ -123,6 +124,7 @@ class CrewApp:
         self.bridge = bridge or EngineBridge(
             self.settings.engine_url, self.settings.engine_session
         )
+        pointer_bridge.register(self.settings.mcp_config_path)
         self.mcp = MCPManager(
             self.settings.mcp_config_path, self.settings.master_computer_control
         )

@@ -44,8 +44,15 @@ READ_ONLY_TOOLS = frozenset(
         "query_knowledge",
         "uacc_query",
         "uacc_where_is",
+        # Pointer, through pointer_bridge
+        "pointer_status",
+        "pointer_observe",
     }
 )
+
+# The operator reads every one of these. A standing or session grant covers a
+# tool name, and here one name reaches the whole desktop.
+ALWAYS_ASK_TOOLS = frozenset({"pointer_act"})
 
 # Crew-internal tools: orchestration and governed engine reads. cortex_ask is
 # a read against the running engine's own governed answer path (the engine
@@ -210,7 +217,7 @@ def _apply_approvals(
     key = f"{server}.{tool}" if server else tool
     if approvals.broken(key) or approvals.broken(tool):
         return CONFIRM, "circuit-breaker: standing revoked; one-off only"
-    if needs_takeover(tool, args):
+    if tool in ALWAYS_ASK_TOOLS or needs_takeover(tool, args):
         return CONFIRM, reason
     scope = approvals.covers(tool, key)
     if scope:
