@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
+import unicodedata
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -67,6 +69,17 @@ TOOLS: list[dict[str, Any]] = [
 ]
 
 
+# What Pointer's driver reads from a step. Anything else is refused, so a step
+# cannot carry a field the approval card has no words for. ``safety`` is
+# Pointer's own note; it is dropped here and Pointer works it out again.
+STEP_FIELDS = frozenset(
+    """type x y screenX screenY xPct yPct toX toY toXPct toYPct endX endY endXPct endYPct
+    endScreenX endScreenY relative deltaY button value text key target targetText selectorText
+    field label title description source kind path stem url href ms hwnd categories values
+    seriesName chartType""".split()
+)
+
+
 class BridgeError(RuntimeError):
     """A refusal the agent and the operator should both read."""
 
@@ -94,6 +107,32 @@ def pointer_url() -> str:
     return base
 
 
+def _plain(value: Any) -> bool:
+    """True when a person reading the card sees exactly this value."""
+    if isinstance(value, str):
+        return not any(
+            unicodedata.category(c) in {"Cc", "Cf", "Zl", "Zp", "Co", "Cs"} and c != "\n"
+            for c in value
+        )
+    if isinstance(value, list):
+        return len(value) <= 200 and all(not isinstance(v, list | dict) and _plain(v) for v in value)
+    return value is None or isinstance(value, bool | int | float)
+
+
+def clean_step(step: dict[str, Any]) -> dict[str, Any]:
+    """The step as it was shown. Refused, never repaired, when it holds more than that."""
+    out = {k: v for k, v in step.items() if k != "safety"}
+    kind = out.get("type")
+    if not isinstance(kind, str) or not re.fullmatch(r"[a-z_]{1,40}", kind):
+        raise BridgeError("each action needs a type in small letters, such as click")
+    unknown = sorted(str(k)[:40] for k in out if k not in STEP_FIELDS)
+    if unknown:
+        raise BridgeError(f"unknown field in a {kind} action: {', '.join(unknown)}")
+    if not all(_plain(v) for v in out.values()):
+        raise BridgeError(f"a {kind} action holds hidden characters or nested data")
+    return out
+
+
 def to_pointer(tool: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """Map one tool call to a Pointer method. Unlisted arguments never pass."""
     if tool == "pointer_status":
@@ -107,7 +146,7 @@ def to_pointer(tool: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
                 raise BridgeError("actions must be a list of action objects")
             if len(actions) > MAX_STEPS:
                 raise BridgeError(f"too many steps for one approval: send {MAX_STEPS} or fewer")
-            return "computer.act", {"actions": actions, "approved": True}
+            return "computer.act", {"actions": [clean_step(a) for a in actions], "approved": True}
         instruction = str(args.get("instruction") or "").strip()
         if not instruction:
             raise BridgeError("pointer_act needs an instruction or an actions list")
@@ -130,8 +169,10 @@ def call_pointer(method: str, params: dict[str, Any]) -> dict[str, Any]:
         raise BridgeError(f"Pointer did not answer at {pointer_url()}: {exc}") from exc
     if not isinstance(reply, dict):
         raise BridgeError("Pointer sent a reply that is not an object")
-    if reply.get("error"):
-        raise BridgeError(f"Pointer refused: {reply['error'].get('message', 'no reason given')}")
+    error = reply.get("error")
+    if error:
+        why = error.get("message") if isinstance(error, dict) else error
+        raise BridgeError(f"Pointer refused: {why or 'no reason given'}")
     result = reply.get("result")
     return result if isinstance(result, dict) else {"result": result}
 
