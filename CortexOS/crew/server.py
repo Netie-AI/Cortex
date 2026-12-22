@@ -1388,6 +1388,26 @@ def create_app(
             return FileResponse(manifest, media_type="application/manifest+json")
         return JSONResponse({"ok": False, "detail": "appshell.webmanifest missing"}, 503)
 
+    def customer_file(name: str, media: str) -> None:
+        """The customer screen. Its own files, so the operator desk stays as it is."""
+
+        @app.get("/app" if name == "app.html" else f"/{name}", name=name)
+        async def serve() -> FileResponse:
+            return FileResponse(
+                crew.settings.ui_dir / name,
+                media_type=media,
+                headers={
+                    "Cache-Control": "no-cache",
+                    "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; "
+                    "style-src 'self' 'unsafe-inline'; object-src 'none'; "
+                    "frame-ancestors 'self'; base-uri 'none'",
+                },
+            )
+
+    customer_file("app.html", "text/html")
+    customer_file("app.css", "text/css")
+    customer_file("app.js", "text/javascript")
+
     @app.get("/stolen.css")
     async def stolen_css() -> Any:
         """Retired clone stylesheet. Original chrome is GET /crew.css."""
