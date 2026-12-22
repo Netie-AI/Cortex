@@ -742,7 +742,7 @@ class GatherStore:
             "setup_id": setup_id, "company": setup["company"], "space_id": setup["space_id"], "status": status,
             "sources": sources, "links": find_links(tables), "same_name": self._same_names(tables),
             "notes": notes, "receipt": receipt, "next_step": step,
-            "services": self.saved_services(setup_id), "can_keep": self.vault is not None,
+            "services": self.saved_services(setup_id), "can_keep": self.vault is not None and not getattr(self.vault, "shut", str)(),
         }
 
     @staticmethod
