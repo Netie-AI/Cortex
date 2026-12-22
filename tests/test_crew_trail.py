@@ -143,7 +143,7 @@ def quick_video(monkeypatch: pytest.MonkeyPatch):
             time.sleep(0.02)
         W, H = video.SHAPES[made["shape"]][0]
         out = folder / "video.mp4"
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", f"testsrc2=s={W}x{H}:r=1:d={made['seconds']}", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "40", "-pix_fmt", "yuv420p", str(out)], check=True)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", f"testsrc2=s={W}x{H}:r=5:d={made['seconds']}", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "40", "-pix_fmt", "yuv420p", str(out)], check=True)
         return out
 
     monkeypatch.setattr(video, "render", render)

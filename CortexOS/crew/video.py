@@ -830,7 +830,9 @@ def _run(command: list[str], timeout: int) -> bytes:
 
 
 def picture_at(path: Path, seconds: float) -> Image.Image:
-    data = _run([ffmpeg(), "-loglevel", "error", "-ss", f"{seconds:.3f}", "-i", str(path), "-frames:v", "1", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "3", "-"], 60)
+    data = _run([ffmpeg(), "-loglevel", "error", "-ss", f"{seconds:.3f}", "-i", str(path), "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"], 60)
+    if not data:
+        raise OutputError(f"The video has no picture at {seconds:.1f} seconds.", status=502)
     with Image.open(io.BytesIO(data)) as picture:
         return picture.convert("RGB")
 
@@ -862,7 +864,7 @@ def check(path: Path, made: Mapping[str, Any]) -> dict[str, Any]:
         wrong.append(f"It lasts {found['seconds']:.1f} seconds and should last {made['seconds']:.1f}.")
     if not wrong:
         # The first picture is taken a moment in: a film starts on a plain field of colour.
-        for name, at in (("first", 1.5), ("last", found["seconds"] - 0.2)):
+        for name, at in (("first", 1.5), ("last", found["seconds"] - 0.4)):
             if max(ImageStat.Stat(picture_at(path, at).convert("L")).stddev) < 2:
                 wrong.append(f"Its {name} picture is blank.")
     if wrong:
