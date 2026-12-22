@@ -119,7 +119,9 @@ def by_rule(page: web_text.Clean, columns: list[str]) -> list[dict[str, str]]:
                 row[c] = value
         return row
 
-    rows = [r for p in page.products if len(r := product(p)) >= min(2, len(columns))]
+    # A thing with a name and no price is a row with a blank in it. What has only a price is nothing.
+    first = columns[0]
+    rows = [r for p in page.products if first in (r := product(p)) or len(r) > 1]
     for table in page.tables:
         head = [h.casefold().strip() for h in table[0]]
         place: dict[str, int] = {}
@@ -132,7 +134,7 @@ def by_rule(page: web_text.Clean, columns: list[str]) -> list[dict[str, str]]:
             continue
         for line in table[1:]:
             row = {c: line[n] for c, n in place.items() if line[n].strip()}
-            if len(row) >= min(2, len(columns)) and [x.casefold() for x in line] != head:
+            if (first in row or len(row) > 1) and [x.casefold() for x in line] != head:
                 rows.append(row)
     if rows:
         return rows
@@ -144,14 +146,14 @@ def by_rule(page: web_text.Clean, columns: list[str]) -> list[dict[str, str]]:
         value = pairs.get(c.casefold()) or next((v for k, v in pairs.items() if kind and _sort_of(k) == kind and len(k.split()) < 4), "")
         if value:
             row[c] = value
-    first = next((c for c, kind in sorts.items() if kind == "name"), "")
-    if first and first not in row and page.title and (row or any(k == "price" for k in sorts.values())):
+    named = next((c for c, kind in sorts.items() if kind == "name"), "")
+    if named and named not in row and page.title and (row or any(k == "price" for k in sorts.values())):
         price = next((c for c, kind in sorts.items() if kind == "price" and c not in row), "")
         shown = set(_PRICE.findall(re.sub(r"~~.*?~~", " ", page.text))) if price else set()
         if len(shown) == 1:  # one price on the page of one thing: that is its price
             row[price] = shown.pop().strip(" .,")
         if row:
-            row[first] = page.title
+            row[named] = page.title
     return [row] if len(row) >= min(2, len(columns)) else []
 
 
