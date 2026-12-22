@@ -9,10 +9,11 @@ part uses::
     describe(ref)                         # label, last 4, who may use it, last used. Never a value.
     remove(ref)
 
-``use`` names who is asking: a part of Crew ("mail", "connections") or a helper's id. OpenVault
-hands the fields over only when that name was allowed, for that service, until the date set.
-The part a service belongs to is allowed when it is added (``PART_FOR``); a helper is allowed
-by a person on the Vault page.
+``use`` names the part of Crew that is asking ("mail", "connections"). When a helper's tool is what set
+it off, the runtime has said so in ``ASKING``, and OpenVault is asked for that helper instead: a
+helper cannot borrow what a part was allowed. OpenVault hands the fields over only when that
+name was allowed, for that service, until the date set. The part a service belongs to is allowed
+when it is added (``PART_FOR``); a helper is allowed by a person on the Vault page.
 
 There is no second store. OpenVault not running, locked, or not joined to this Crew raises
 :class:`VaultLocked` with a sentence for the person. Nothing here is logged with a value, and
@@ -28,6 +29,7 @@ import secrets
 import threading
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +46,10 @@ PART_FOR = {
     "mail": "mail", "hubspot": "connections", "stripe": "connections", "shopify": "connections",
     "airtable": "connections", "github": "connections",
 }
+#: Netie itself: the company room and the private threads, as OpenVault knows them.
+NETIE = "Netie"
+#: The helper whose tool is running now, as :func:`helper_name` gives it. Empty for a person or a part.
+ASKING: ContextVar[str] = ContextVar("crew_vault_asking", default="")
 _ID = re.compile(r"[A-Za-z0-9_-]{6,80}")
 _WHO = re.compile(r"\w[\w ._:@-]{0,79}")
 
@@ -74,6 +80,15 @@ def helper_name(name: str, space_id: str) -> str:
     """How OpenVault knows one helper: a name a person can read, and the id that makes it only this one."""
     plain = " ".join("".join(c if c.isalnum() or c in " ._-" else " " for c in str(name)).split())[:40]
     return f"{plain or 'helper'}:{str(space_id)[:12]}"
+
+
+def asking_for(store: Any, space_id: str) -> str:
+    """The helper that a job belongs to. The company room and the private threads are Netie."""
+    from CortexOS.crew.bots import BotStore
+
+    if BotStore(store).room_of(space_id):
+        return NETIE
+    return helper_name((store.get_space(space_id) or {}).get("title") or "", space_id)
 
 
 class Fields(dict[str, Any]):
@@ -169,7 +184,8 @@ def _call(
         raise VaultLocked(NOT_JOINED, "not_joined")
     if code in {404, 405} and not kind:
         raise VaultLocked(OLD, "old")
-    raise VaultProblem(str(said.get("text") or "OpenVault did not accept that."), code if 400 <= code < 500 else 502, kind)
+    text = re.sub(r"^([^:]{1,40}):\w{1,12}(?= may not )", r"\1", str(said.get("text") or "OpenVault did not accept that."))
+    raise VaultProblem(text, code if 400 <= code < 500 else 502, kind)
 
 
 def _reach() -> None:
@@ -259,9 +275,10 @@ def put(
 @contextmanager
 def use(ref: str, consumer: str, *, service: str = "", why: str = "") -> Iterator[Fields]:
     """The saved fields, once, for the code in this ``with``. OpenVault writes the use down first."""
+    who = ASKING.get() or _who(consumer)
     asked = _call(
         "/api/consumer/tickets",
-        {"item": _id(ref), "helper": _who(consumer), "service": service, "why": why[:120]},
+        {"item": _id(ref), "helper": who, "service": service, "why": why[:120]},
     )
     got = _call("/api/consumer/tickets/redeem", {"ticket": asked["ticket"]})
     fields = Fields(got.pop("fields"))
@@ -352,3 +369,55 @@ def disallow(ref: str, grant_id: str) -> dict[str, Any]:
     if not _ID.fullmatch(str(grant_id)):
         raise VaultProblem("That is not on the list any more.", 404, "unknown")
     return _item(_call("/api/consumer/items/disallow", {"item": _id(ref), "grant": str(grant_id)})["item"])
+
+
+# -- for a part that keeps things by a name of its own ------------------------
+
+
+class Named:
+    """``put``, ``get`` and ``delete`` by name, for the connected services in Set up. Only references are kept here."""
+
+    def __init__(self, data_dir: Path, consumer: str = "connections") -> None:
+        self.path = Path(data_dir) / f"vault-{consumer}.json"
+        self.consumer = consumer
+        self._lock = threading.Lock()
+
+    def _held(self) -> dict[str, str]:
+        try:
+            held = json.loads(self.path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        return {str(k): str(v) for k, v in held.items()}
+
+    def _keep(self, name: str, ref: str) -> None:
+        held = {**self._held(), name: ref}
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({k: v for k, v in held.items() if v}, indent=2), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    def put_service(self, name: str, service: str, label: str, fields: Mapping[str, Any]) -> None:
+        """Save it, or replace what this name had, so a person's choice of who may use it stays."""
+        with self._lock:
+            ref = self._held().get(name, "")
+            if ref and describe(ref) is not None:
+                replace(ref, fields, untested=True)
+                return
+            self._keep(name, put(service, label, fields, helpers=[self.consumer], untested=True))
+
+    def put(self, name: str, value: str) -> None:
+        self.put_service(name, "other", name, {"key": value})
+
+    def get(self, name: str) -> str | None:
+        ref = self._held().get(name)
+        if not ref or describe(ref) is None:
+            return None
+        with use(ref, self.consumer, why="read the service again") as fields:
+            return str(fields["key"])
+
+    def delete(self, name: str) -> None:
+        with self._lock:
+            ref = self._held().get(name)
+            if ref:
+                remove(ref)
+                self._keep(name, "")

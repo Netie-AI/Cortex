@@ -464,7 +464,7 @@ def upsert_env_key(env_key: str, secret: str) -> dict[str, Any]:
     if provider == "custom":
         return {"ok": False, "detail": f"{env_key}: add this one on OpenVault's own page, under All details"}
     try:
-        made = vault_client.add(provider, _ENV_TO_LABEL[env_key], {"key": secret}, helpers=())
+        made = vault_client.add(provider, "", {"key": secret}, helpers=())
     except vault_client.VaultProblem as exc:
         if exc.why == "duplicate":
             return {"ok": True, "label": env_key, "id": "", "provider": provider, "action": "kept"}

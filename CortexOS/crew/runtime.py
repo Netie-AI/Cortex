@@ -36,6 +36,7 @@ from CortexOS.crew import (
     roles,
     secret_mask,
     signin,
+    vault_client,
 )
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew import memory as crew_memory
@@ -2391,6 +2392,16 @@ class CrewRuntime:
         return bots.fit_specs(specs)
 
     async def _execute_tool(
+        self, ctx: RunContext, row: dict[str, Any], tc: ToolCall, *, is_manager: bool
+    ) -> str:
+        """One tool. While it runs, the vault knows which helper is behind it."""
+        mark = vault_client.ASKING.set(vault_client.asking_for(self.store, ctx.space_id))
+        try:
+            return await self._run_tool(ctx, row, tc, is_manager=is_manager)
+        finally:
+            vault_client.ASKING.reset(mark)
+
+    async def _run_tool(
         self, ctx: RunContext, row: dict[str, Any], tc: ToolCall, *, is_manager: bool
     ) -> str:
         name, args = tc.name, tc.args

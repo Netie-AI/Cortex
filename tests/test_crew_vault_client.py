@@ -117,3 +117,36 @@ def test_a_reference_is_checked_before_it_is_sent(ov):
         with pytest.raises(vc.VaultProblem), vc.use(bad, "mail"):  # type: ignore[arg-type]
             pass
     assert len(ov.calls) == before
+
+
+def test_a_helper_cannot_borrow_what_a_part_was_allowed(ov):
+    ref = vc.put("mail", "Office mail", MAIL)
+    who = vc.helper_name("Inbox helper", "3f2a1b2c9d4e5f60")
+    mark = vc.ASKING.set(who)
+    try:
+        with pytest.raises(vc.VaultProblem, match="Inbox helper may not use this") as no, vc.use(ref, "mail"):
+            pass
+        assert "3f2a" not in str(no.value)
+        vc.allow(ref, who, None)
+        with vc.use(ref, "mail") as fields:
+            assert fields["password"] == PLANTED
+    finally:
+        vc.ASKING.reset(mark)
+    assert [u["helper"] for u in vc.uses(ref)] == [who, who]
+
+
+def test_named_keeps_references_only_and_the_persons_choice(ov, tmp_path):
+    named = vc.Named(tmp_path)
+    fields = {"shop": "kedai", "key": PLANTED}
+    assert named.get("gather:1") is None
+    named.put_service("gather:1", "shopify", "Shopify", fields)
+    assert named.get("gather:1") == PLANTED
+    ref = vc.items()[0]["ref"]
+    vc.allow(ref, "Netie", None)
+    named.put_service("gather:1", "shopify", "Shopify", {**fields, "key": PLANTED + "2"})
+    assert named.get("gather:1") == PLANTED + "2" and len(vc.items()) == 1
+    assert {h["helper"] for h in vc.items()[0]["helpers"]} == {"connections", "Netie"}
+    for path in tmp_path.rglob("*"):
+        assert not path.is_file() or PLANTED.encode() not in path.read_bytes()
+    named.delete("gather:1")
+    assert vc.items() == [] and named.get("gather:1") is None
