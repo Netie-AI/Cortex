@@ -392,7 +392,7 @@ def page(tmp_path: Path, crew_env: None, monkeypatch: pytest.MonkeyPatch) -> Ite
     monkeypatch.delenv("CREW_JOB_TOKENS", raising=False)
     monkeypatch.delenv("CREW_DMS_SPACE", raising=False)
     many = [call("send_to_agent", name="Quiet", message=f"Line {i}. " + "More words here. " * 12) for i in range(14)]
-    model = TeamModel(0.05, {"lead": [[spawn("Reader", HOSTILE, ""), spawn("Quiet", "wait", "")], "ok"], "Reader": [*many, HOSTILE], "Quiet": [(60, "never")]})
+    model = TeamModel(0.2, {"lead": [[spawn("Reader", HOSTILE, ""), spawn("Quiet", "wait", "")], "ok"], "Reader": [*many, HOSTILE], "Quiet": [(60, "never")]})
     app = build(tmp_path / "web", model)
     space = prepare(app.state.crew, "Browser Team")
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="error"))
@@ -423,11 +423,12 @@ def test_in_the_browser_markup_is_text_and_reading_back_does_not_jump(page: Any)
     page.hover(".talk__log")
     page.mouse.wheel(0, -20000)
     page.wait_for_selector(".talk__more:not([hidden])")
-    page.wait_for_selector(".talk__l:nth-child(14)")
+    page.wait_for_selector(f".talk__l:nth-child({page.locator('.talk__l').count() + 2})")
     assert page.eval_on_selector(".talk__log", "e => e.scrollTop") == 0
     assert "new" in page.inner_text(".talk__more")
     page.click('[aria-label="Stop Quiet"]')
     page.wait_for_selector(".team__sum[data-state=done]")
+    page.wait_for_selector(".talk__l:nth-child(15)")
     assert page.locator('.lane1[data-state="stopped"]').count() == 1
     assert page.evaluate("window.broken") is None and page.locator(".team img, .team script").count() == 0
     assert "<script>window.broken=1</script>" in page.inner_text(".talk__log")

@@ -1572,11 +1572,13 @@ class CrewRuntime:
                 )
                 msg = self.store.add_message(ctx.space_id, "system", note)
                 self.bus.emit(ctx.space_id, "message", {"message": msg})
+                self._leave_mail(ctx, row)
                 break
 
             if not await self._within_budget(ctx):
                 final_text = self._budget_words(ctx, is_manager=is_manager)
                 ended = "stopped"
+                self._leave_mail(ctx, row)
                 break
 
             for env in self._note_questions(row["id"], mailbox.drain(floor)):
@@ -3012,6 +3014,18 @@ class CrewRuntime:
         else:
             ctx.stats["token_stop"] = True
         self.store.update_run(ctx.id, stats=ctx.stats)
+
+    def _leave_mail(self, ctx: RunContext, row: dict[str, Any]) -> None:
+        """This agent may not call the model again in this job, so nothing in its box can be answered.
+
+        Left there, the mail would wake a resting helper, which would stop at the same limit, rest,
+        and wake again without ever giving the event loop back. The transcript keeps every message.
+        """
+        if row["name"] == "Manager":
+            return  # its run ends here; a message from the person must start the next one
+        self.switch.mailbox(row["id"]).drain()
+        for wait in self.switch.abandon(row["id"], "the job reached its limit"):
+            self._note_ask_closed(ctx, wait, dead_name=row["name"], status=a2a.DEAD)
 
     def _budget_words(self, ctx: RunContext, *, is_manager: bool) -> str:
         if not is_manager:
