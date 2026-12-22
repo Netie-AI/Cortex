@@ -45,7 +45,7 @@ PART_FOR = {
     "airtable": "connections", "github": "connections",
 }
 _ID = re.compile(r"[A-Za-z0-9_-]{6,80}")
-_WHO = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._:@-]{0,79}")
+_WHO = re.compile(r"\w[\w ._:@-]{0,79}")
 
 DOWN = "The vault is locked: OpenVault is not running on this computer. Start it, then try again."
 SEALED = "The vault is locked. Open OpenVault and unlock it, then try again."
@@ -68,6 +68,12 @@ class VaultLocked(VaultProblem):
 
     def __init__(self, text: str, why: str) -> None:
         super().__init__(text, 423, why)
+
+
+def helper_name(name: str, space_id: str) -> str:
+    """How OpenVault knows one helper: a name a person can read, and the id that makes it only this one."""
+    plain = " ".join("".join(c if c.isalnum() or c in " ._-" else " " for c in str(name)).split())[:40]
+    return f"{plain or 'helper'}:{str(space_id)[:12]}"
 
 
 class Fields(dict[str, Any]):
@@ -120,6 +126,11 @@ def _keep_link(held: Mapping[str, str]) -> None:
     with os.fdopen(fd, "w", encoding="utf-8") as out:
         json.dump(dict(held), out)
     os.replace(tmp, path)
+
+
+def joined() -> bool:
+    """Whether this app was let in at some time. OpenVault may still be locked or away."""
+    return bool(_link().get("token"))
 
 
 def base_url() -> str:

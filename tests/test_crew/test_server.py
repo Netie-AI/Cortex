@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import asyncio
 import time
 from collections.abc import Iterator
@@ -242,21 +243,21 @@ def test_keys_get_never_returns_secrets(client) -> None:
     assert body["status"]["CREW_MODEL"]["configured"] is True
 
 
-def test_keys_post_activates_provider(client) -> None:
-    from CortexOS.crew import config
+def test_keys_post_without_the_vault_keeps_no_key(client) -> None:
+    """Round four: OpenVault is the one vault. Before, the key fell back to this process and a file."""
     from CortexOS.crew.keys import KNOWN, save, status
 
     saved = client.http.post(
         "/crew/keys",
-        json={"keys": {"CREW_MODEL": "", "OPENROUTER_API_KEY": "sk-or-test-not-real"}},
+        json={"keys": {"CREW_MODEL": "x/y", "OPENROUTER_API_KEY": "sk-or-test-not-real"}},
     ).json()
-    assert saved["ok"] is True
-    assert saved["active"]["label"] == "openrouter"
-    assert saved["status"]["OPENROUTER_API_KEY"]["configured"] is True
+    assert saved["status"]["OPENROUTER_API_KEY"]["configured"] is False
+    assert saved["status"]["CREW_MODEL"]["configured"] is True, "a setting is not a secret"
     assert "sk-or-test-not-real" not in str(saved)
-    assert status()["fields"]["OPENROUTER_API_KEY"]["configured"] is True
-    active = next(p for p in config.resolve_providers() if p.active)
-    assert active.label == "openrouter"
+    assert status()["fields"]["OPENROUTER_API_KEY"]["configured"] is False
+    assert os.environ.get("OPENROUTER_API_KEY") is None
+    kept = [p for p in client.crew.settings.data_dir.rglob("*") if p.is_file() and b"sk-or-test" in p.read_bytes()]
+    assert kept == []
     save(client.crew.settings.data_dir, {k: "" for k in KNOWN})
 
 

@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from CortexOS.crew import activity
+from CortexOS.crew import activity, signin
 
 log = logging.getLogger(__name__)
 
@@ -414,7 +414,7 @@ def _kind(kind: Any) -> str:
 
 
 def _who(who: Any) -> str:
-    text = " ".join("".join(c if c.isprintable() else " " for c in str(who or "")).split())
+    text = " ".join("".join(c if c.isprintable() else " " for c in str(signin.named(who) or "")).split())
     if not text:
         raise CompanyError("A change needs to say who made it.")
     return text.encode("utf-8", "replace").decode("utf-8")[:80]
@@ -609,7 +609,7 @@ class CompanyStore:
             args.append(_clean(column, fields[column], status.strip()))
         if owner.strip():
             where.append("owner = ? COLLATE NOCASE")
-            args.append(_text(owner, "The owner", 200))
+            args.append(_text(signin.named(owner), "The owner", 200))
         if account_id.strip():
             rid = _record_id(account_id, "accounts")
             if kind == "accounts":
@@ -650,7 +650,10 @@ class CompanyStore:
                     f"There is no field named {str(name)[:60]!r} on a {SINGULAR[kind]}. "
                     f"Use: {', '.join(fields)}."
                 )
-        return {name: _clean(name, fields[name], value) for name, value in given.items()}
+        out = {name: _clean(name, fields[name], value) for name, value in given.items()}
+        if "owner" in out:  # "me" means somebody else to the next person who reads it
+            out["owner"] = signin.named(out["owner"])
+        return out
 
     def _check_links(
         self, kind: str, rid: str | None, new: Mapping[str, Any], *, loops: bool = True
@@ -1067,7 +1070,7 @@ class CompanyStore:
 
         zone_name = tz.strip() or bots.DEFAULT_TZ
         day = datetime.now(bots.zone(zone_name)).date().isoformat()
-        me_key = _text(me, "'me'", 200).casefold()
+        me_key = _text(signin.named(me), "'me'", 200).casefold()
 
         def mine(row: Mapping[str, Any]) -> bool:
             owner = str(row["owner"] or "").casefold()
