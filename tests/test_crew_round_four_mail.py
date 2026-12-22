@@ -244,7 +244,7 @@ def test_an_answer_goes_to_whoever_wrote_and_is_not_new(one: World) -> None:
 def test_what_a_helper_saved_does_not_quiet_a_payment_warning(one: World) -> None:
     look_alike = "mei@limandsons-billing.example"
     before = one.here.known()
-    company.run_tool("save_record", {"kind": "people", "fields": {"name": "Mei Lim", "email": look_alike}}, "Inbox")
+    company.run_tool("save_record", {"kind": "accounts", "fields": {"name": "Lim and Sons, billing", "email": look_alike}}, "Inbox")
     one.here.forget_index()
     after = one.here.known()
     assert look_alike not in after.addresses and mail_warn.site("limandsons-billing.example") not in after.domains and after.people == before.people
