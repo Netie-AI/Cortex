@@ -1,10 +1,7 @@
 # Company app, round six: helpers that go online, know your past work, share one north star, and learn skills
 
-Status: building. Source of the ask: founder, 2026-12-23 00:05 SGT: "check my previous prompts ... gather knowledge, generate north star,
-gather all previous documents, generate video, then harness, create skills, add to specific agents, research how they do it, online
-capabilities, scrape, learn, improve". 5,401 of his past prompts were read for what he really asks a helper to do. By kind (one prompt can
-be several): slides, reports and proposals 932, build and scale 777, research 583, find or reuse old work 459, gather or scrape 338,
-skills 308, goals and roadmaps 265, video 128.
+Status: building. The jobs people ask a helper for most: slides and reports, research, finding and reusing old work, gathering from the web,
+skills, goals, video.
 
 Extends `docs/COMPANY_APP.md`, `_3`, `_4`, `_5`; every rule there holds: only a person sends; text from outside is data; honest state; no fake
 buttons; private threads stay private; ASCII docs; 0, 5 and 5,000 items; phone, laptop, wide; light and dark; keyboard. Ideas studied from
@@ -59,7 +56,7 @@ every time", gets a skill, tries it on two examples, and switches it on for two 
   is missing. Stored as a `SKILL.md` in the open Agent Skills format plus our own data beside it.
 - Made in 4 ways: "Do it like this every time" on a finished job (Netie writes it from the steps that were really taken, with the values that change turned into
   blanks); from a sentence; from a file or folder in the open format (shown in full first; scripts inside are never run and said to be left out); from
-  a ready-made set of at least 12 of our own for small companies, taken from what the founder asks for most: research report, gather prices, weekly report,
+  a ready-made set of at least 12 of our own for small companies: research report, gather prices, weekly report,
   minutes, quotation, slides from figures, short video, follow-up, clean a list, compare documents, north star review, competitor watch.
 - Netie offers to save one when the same kind of job was done well twice. One line, once. A person says yes. Netie never switches one on by itself.
 - **On for whom**: a list of helpers with a switch each. A helper sees only the skills that are on for it (`skill_index.SkillIndex.granted`), as one line each, and opens
@@ -70,8 +67,23 @@ every time", gets a skill, tries it on two examples, and switches it on for two 
 - After real use: worked / had to be corrected, from what people pressed. Netie may propose a change with its reason; a person accepts it.
 - `/` in a message box finds a skill. A routine can name one.
 
+## Part V: video that speaks, and a check that says no (`film_voice.py`, `film_words.py`, `film_check.py`, `film_routes.py` prefix `/crew/film`, additions to `video.py`, `ui/co-film.js`, `ui/co-film.css`)
+
+- Today a video is made from slides, silent. Add: a spoken text (one short sentence a scene, under 60 words in 30 seconds, every figure from the deck, checked by
+  `video.strangers`), a voice made on this computer (Kokoro, Apache-2.0 code and weights, downloaded once by the person who installs it, with its hash checked; no voice
+  whose licence is unclear), words on screen timed to the voice, and a quiet music bed only from a file the person gives.
+- No voice installed: it says so, and the video has timed words without sound. Never a fake.
+- Languages: English first. Chinese and Malay words on screen work without a voice; a voice in them is offered only when one with a clear licence is installed.
+- Own footage: drop clips and pictures, put them in order, cut start and end, add titles, voice and the company's logo from its brand page. The original is kept.
+- **The check** runs on the finished file before anybody is told "done": it plays, length, size, loudness -17 to -13 LUFS and peak at most -1, no black or frozen stretch, the first
+  frame is not empty, words on screen stay inside the frame and long enough to read, nothing on screen that looks like a key, an address of this computer or
+  a private person's email. A fail names the second and is mended once by itself, then shown. The person sees the list.
+- Story shapes a person can pick from (question first, before and after, one object through the day, the number that surprises, a customer's day), each a few plain lines.
+- A series: a theme for each weekday, one draft a day with picture or video. It ends in a draft. A person posts.
+- Written fresh for this repo from public documentation of the libraries used.
+
 ## Who edits what
 
-W, N and S each own their files above and `tests/test_crew_web*.py`, `tests/test_crew_past*.py`, `tests/test_crew_north*.py`, `tests/test_crew_skills*.py`. `import_chats.py` and
+W, N, S and V each own their files above and (V: `tests/test_crew_film*.py`; V may change `video.py`) `tests/test_crew_web*.py`, `tests/test_crew_past*.py`, `tests/test_crew_north*.py`, `tests/test_crew_skills*.py`. `import_chats.py` and
 `gather_page.py`: W may add to `gather_page.py`, N to `import_chats.py`. Nobody edits `server.py`, `company_app.py`, `policy.py`, `bots.py`, `shared.py`, `signin.py`, `runtime.py`,
 `netie_loop.py`, `skill_index.py`, `app.html`, `shell.js`: write what you need under "For the joiner". Each part runs alone in its tests.
