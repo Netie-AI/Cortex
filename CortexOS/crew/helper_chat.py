@@ -68,6 +68,8 @@ def did(tool: str, args: dict[str, Any], outcome: str) -> dict[str, Any] | None:
         except ValueError:
             site = ""
     text = text.format(file=team_room._file_name(args.get("path")) or "a file", site=site or "a web page")
+    if outcome.startswith("ASKED:"):  # in a private thread, before the company would see it: see ``shared.py``
+        return {"text": "Asked you first: the company would see it", "ok": True, "main": False, "why": ""}
     failed = bool(team_room._FAILED.match(outcome))
     if not failed:
         return {"text": text, "ok": True, "main": main, "why": ""}

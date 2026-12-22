@@ -415,14 +415,22 @@ def _email(job: trail.Job, service: outputs.Outputs) -> bool:
             here.fact(note)
         if not to:
             here.fact("There is no address on it yet. Add one before you send.")
-        link = _to_mail_page(to, subject, text, [f["id"] for f in files], job.who, here)
+        link = _to_mail_page(to, subject, text, [f["id"] for f in files], job.who, here, agreed(body["claim"], body["offer"]))
         job.trails.keep(job.id, email={"id": draft["id"], "files": [f["id"] for f in files], "subject": subject, "to": to, "link": link})
     return True
 
 
-def _to_mail_page(to: str, subject: str, text: str, files: list[str], who: str, here: trail.Step) -> str:
+def agreed(claim: Mapping[str, Any], offer: str = "") -> list[Any]:
+    """What the person said yes to, as the source of the figures in the mail: the message, the figure behind it, its date and the offer. Nothing else."""
+    from CortexOS.crew.mail_draft import Source
+
+    said = [claim["text"], claim.get("rests_on") or "", claim["proof"], f"{claim['kpi']['label']}: {claim['kpi']['value']}", claim["dated"], offer]
+    return [Source("agreed", f"the message you agreed, {claim['dated']}", "\n".join(s for s in said if s), True, f"#/numbers?figure={claim['figure']}")]
+
+
+def _to_mail_page(to: str, subject: str, text: str, files: list[str], who: str, here: trail.Step, sources: list[Any]) -> str:
     """Hand the draft to the Mail page when there is one. The mail file stays, so a refusal loses nothing."""
-    hand = _mail or _mail_tool()
+    hand = _mail or _mail_part(sources)
     if hand is None:
         return ""
     try:
@@ -438,12 +446,20 @@ def _to_mail_page(to: str, subject: str, text: str, files: list[str], who: str, 
     return found[0]
 
 
-def _mail_tool() -> Mail | None:
-    try:
-        from CortexOS.crew import mail  # type: ignore[attr-defined]
-    except ImportError:
+def _mail_part(sources: list[Any]) -> Mail | None:
+    """The Mail page of this copy, or nothing where mail was never set up."""
+    from CortexOS.crew import mail
+
+    if mail._root is None:
         return None
-    return lambda to, subject, body, files, who: mail.run_tool("mail_draft", {"to": to, "subject": subject, "body": body, "files": files}, who)
+
+    def hand(to: str, subject: str, body: str, files: list[str], who: str) -> str:
+        try:
+            return mail.draft_for_job(to, subject, body, files, who, sources)
+        except mail.MailError as exc:
+            return str(exc)
+
+    return hand
 
 
 def _fitting(service: outputs.Outputs, job: trail.Job, deck_id: str, video_id: str) -> tuple[list[dict[str, Any]], list[str]]:
@@ -747,7 +763,7 @@ def run_tool(name: str, args: Mapping[str, Any], who: str) -> str:
             return "DENIED: a job is seen by the whole company, and this is a private thread. Ask for it in the company room."
         shape = str(args.get("shape") or "16:9")
         if name == "make_video":
-            if args.get("file_id") and not outputs.current().seen_by(str(args["file_id"]), ""):
+            if args.get("file_id") and not outputs.current().seen_by((re.search(r"[0-9a-f]{32}", str(args["file_id"])) or [""])[0], outputs.giver()):
                 return "DENIED: There is no file with that id."
             made = start_video(str(args.get("file_id") or ""), shape, who=who)
             seconds = _store().body(made)["seconds"]

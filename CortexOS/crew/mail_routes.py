@@ -19,9 +19,10 @@ from urllib.parse import quote, urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
-from CortexOS.crew import bots, companies, company, mail, mail_read, pointer_hands
+from CortexOS.crew import bots, companies, company, mail, mail_read, pointer_hands, signin
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew.activity_routes import customer_gate, json_object
+from CortexOS.crew.docs_text import DocError
 
 if TYPE_CHECKING:
     from CortexOS.crew.server import CrewApp
@@ -41,6 +42,8 @@ def _plain_errors() -> Iterator[None]:
         raise HTTPException(exc.code, str(exc)) from exc
     except company.CompanyError as exc:
         raise HTTPException(exc.code, str(exc)) from exc
+    except DocError as exc:
+        raise HTTPException(exc.code, str(exc)) from exc
     except bots.BotError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -49,6 +52,11 @@ def _person() -> Any:
     from CortexOS.crew.netie_routes import person
 
     return person()
+
+
+def _owner() -> bool:
+    """An owner, or the one person when nobody signs in."""
+    return str(getattr(_person(), "role", "")) in {"", "owner"}
 
 
 def hand(request: Request) -> mail.Hand:
@@ -119,12 +127,23 @@ def build_mail_router(crew: CrewApp, *, vault: Any = None, view: Any = None, gat
     if work if work is not None else bots.customer_mode():
         mail.start()
 
+    def readers() -> dict[str, Any]:
+        """Who can read the mail here, for the page to say before a mailbox is connected."""
+        if not signin.enabled():
+            return {"signin": False, "names": []}
+        people = signin.SigninStore(crew.settings.data_dir).people()
+        return {"signin": True, "names": [p["name"] for p in people if signin.may(p["role"], "GET", "/crew/mail/state")]}
+
     # Plain functions: FastAPI runs them in threads, so a slow mail server does not hold the app.
 
     @router.get("/state")
     def state() -> dict[str, Any]:
         with _plain_errors():
-            return here().state()
+            now, who, owner = here(), _person(), _owner()
+            got = now.state()
+            for a in got["accounts"]:
+                a["yours"] = now.manages(now._account(a["id"]), who.id, owner)
+            return {**got, "readers": readers()}
 
     @router.get("/threads")
     def threads(q: str = "", kind: str = "", folder: int = 0, customer: str = "", done: bool | None = None, limit: int = 60, offset: int = 0) -> dict[str, Any]:
@@ -191,7 +210,9 @@ def build_mail_router(crew: CrewApp, *, vault: Any = None, view: Any = None, gat
     def change(draft_id: str, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
         with _plain_errors():
             who = _person()
-            return here().show(here().change_draft(draft_id, body.get("version"), body, who.name)["id"], who.id)
+            if not isinstance(body.get("version"), int):  # without it, an older window would write over a newer text
+                raise mail.MailError("Say which version of the draft this changes.")
+            return here().show(here().change_draft(draft_id, body["version"], body, who.name)["id"], who.id)
 
     @router.post("/drafts/{draft_id}/choose")
     def choose(draft_id: str, body: dict[str, Any] = Depends(json_object), by: mail.Hand = Depends(hand)) -> dict[str, Any]:
@@ -288,12 +309,12 @@ def build_mail_router(crew: CrewApp, *, vault: Any = None, view: Any = None, gat
     @router.post("/accounts")
     def connect(body: dict[str, Any] = Depends(json_object), by: mail.Hand = Depends(hand)) -> dict[str, Any]:
         with _plain_errors():
-            return here().connect(body, by.name)
+            return here().connect(body, by.name, person_id=by.id, owner=_owner())
 
     @router.delete("/accounts/{account_id}")
     def disconnect(account_id: str, mails: bool = False, by: mail.Hand = Depends(hand)) -> dict[str, Any]:
         with _plain_errors():
-            return here().disconnect(account_id, by.name, mails_too=mails)
+            return here().disconnect(account_id, by.name, mails_too=mails, person_id=by.id, owner=_owner())
 
     @router.post("/sync")
     def sync(body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
@@ -348,7 +369,7 @@ def build_mail_router(crew: CrewApp, *, vault: Any = None, view: Any = None, gat
             name, kind, data = here().file(message_id, n)
             place = body.get("place")
             if place == "docs" and docs is not None:
-                docs(name, kind, data, f"mail:{mail._whole(message_id)}")
+                docs(name, kind, data, _person().name)
                 return {"say": f"{name} is in Docs"}
             if place != "setup" or gather is None:
                 raise mail.MailError("That place is not in this copy.", 404)

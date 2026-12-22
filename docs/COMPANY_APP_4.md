@@ -42,6 +42,10 @@ choice, sends one reply from the mail page, and finds the slides and the video a
 - Split view: open a second thing beside the first (`shift+enter`), on wide screens.
 - The bar for looks: put a screenshot next to the best native apps and it does not look like a web form. Real depth, one light, sharp type, nothing cramped, no box round everything.
 
+As built: private threads (`shared.py`). `SEEN_BY` says for every tool if the company sees what it leaves behind; a test goes through all tools and fails when one is missing. With sign-in on, a tool of the
+company called in somebody's private thread does nothing yet: `questions.py` keeps the call and shows that person all of it, on Home and in the thread. Their press does exactly that call, once, and needs their hand on the page like Send. A
+private file may go with it. A job asked for in a private thread is the company's, but others do not learn which thread. Home: a part of the list that breaks is left out and named, the rest stands.
+
 ## Part M: mail (`mail.py`, `mail_store.py`, `mail_routes.py` prefix `/crew/mail`, `ui/co-mail.js`, `ui/co-mail.css`)
 
 - Connect: IMAP and SMTP with an app password (Gmail, Outlook where allowed, any host), or drop `.eml` and `.mbox`. The password goes to OpenVault. Certificates are checked; only the
@@ -72,6 +76,12 @@ As built (part M). Also `mail_wire.py` (the two servers), `mail_read.py` (one ma
   agrees or promises is sent back.
 - **Helpers' hands** are refused in any window whose title or address bar is this app's, before a card and again in the bridge. A click at a position has no window, so sending, choosing and "it is real" refuse a press while a helper's hands move and
   for 10 seconds after. What stays open: a program outside Crew that clicks, or a script a helper typed that clicks later. The browser cannot tell those from a person.
+- **New addresses.** An address is known when a person wrote it or put it on record, when somebody here has written to it, or when it is in the thread. One that only a helper saved (`company.helper_set`) is shown as "New address" on the draft, with who and when, never goes
+  together with others, and does not quiet a payment warning.
+- **One change at a time.** An edit, a choice, a file and a press on the same draft each run in one change of the store. An edit names the version it started from; the second of two, and any after the press, gets 409 and changes nothing.
+- **Whose mailbox.** An owner, or the person who connected it, may disconnect it or change its servers and password. Before the password is typed the page says who will read the mailbox.
+- **The one search** has every thread (`Mail.findable`), for whoever may open the Mail page (`mail.may_find`): not for a viewer. "Keep in Docs" puts an attachment with the company's files.
+- A campaign's draft comes in through `mail.draft_for_job`, with the message the person agreed as one more source. No tool reaches that.
 - Routes `/crew/mail`: `/state`, `/threads`, `/threads/{id}` with `/seen /done /move /customer /draft /checked`, `/drafts`, `/drafts/{id}` with `/choose /rewrite /file /made /away /back /eml`, `/send`, `/sends/{id}` with `/undo /look /not-sent`, `/accounts`, `/sync`,
   `/files`, `/messages/{id}` with `/view /link/{n} /file/{n} /file/{n}/keep /whole`.
 - See it: `python -m tests.crew_mail_fake --port 18797`. Prove it: `python -m tests.crew_mail_rules` takes each rule out and shows that its test fails.

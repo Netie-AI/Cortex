@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS accounts (
     imap_host TEXT NOT NULL DEFAULT '', imap_port INTEGER NOT NULL DEFAULT 0,
     smtp_host TEXT NOT NULL DEFAULT '', smtp_port INTEGER NOT NULL DEFAULT 0,
     login TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '',
-    problem TEXT NOT NULL DEFAULT '', synced_at TEXT NOT NULL DEFAULT '', made_at TEXT NOT NULL, gone_at TEXT
+    problem TEXT NOT NULL DEFAULT '', synced_at TEXT NOT NULL DEFAULT '', made_at TEXT NOT NULL, gone_at TEXT, by_person TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS folders (
     id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL, path TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL,
@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS threads (
     files INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL DEFAULT 'info', why TEXT NOT NULL DEFAULT '', kind_by TEXT NOT NULL DEFAULT 'rule',
     sure INTEGER NOT NULL DEFAULT 1, last_message INTEGER NOT NULL DEFAULT 0, last_in INTEGER NOT NULL DEFAULT 0,
     done_message INTEGER NOT NULL DEFAULT 0, account TEXT NOT NULL DEFAULT '', account_by TEXT NOT NULL DEFAULT '',
-    warn TEXT NOT NULL DEFAULT '[]'
+    warn TEXT NOT NULL DEFAULT '[]', found TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS threads_last ON threads (last_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS threads_account ON threads (account);
@@ -73,6 +73,11 @@ CREATE TABLE IF NOT EXISTS refs (account_id INTEGER NOT NULL, mid TEXT NOT NULL,
 CREATE TABLE IF NOT EXISTS places (folder_id INTEGER NOT NULL, uid INTEGER NOT NULL, message_id INTEGER NOT NULL, tell_seen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (folder_id, uid)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS places_message ON places (message_id);
 CREATE TABLE IF NOT EXISTS senders (address TEXT PRIMARY KEY, kind TEXT NOT NULL, who TEXT NOT NULL, at TEXT NOT NULL);
+-- addresses a person wrote on a draft: from then on they are known
+CREATE TABLE IF NOT EXISTS written (address TEXT PRIMARY KEY, who TEXT NOT NULL, at TEXT NOT NULL);
+-- threads that are gone and still have to leave the one search; ``threads.found`` is empty while the search does not have the latest
+CREATE TABLE IF NOT EXISTS unfound (id INTEGER PRIMARY KEY);
+CREATE TRIGGER IF NOT EXISTS threads_gone AFTER DELETE ON threads BEGIN INSERT OR IGNORE INTO unfound VALUES (OLD.id); END;
 CREATE TABLE IF NOT EXISTS drafts (
     id INTEGER PRIMARY KEY, thread_id INTEGER, account_id INTEGER NOT NULL, answers INTEGER NOT NULL DEFAULT 0, mid TEXT NOT NULL,
     to_people TEXT NOT NULL, cc_people TEXT NOT NULL DEFAULT '[]', subject TEXT NOT NULL, body TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '', files TEXT NOT NULL DEFAULT '[]',
@@ -125,7 +130,7 @@ class MailStore:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=FULL")  # "handed over" must survive a power cut
         self.db.executescript(_SCHEMA)
-        for table, column, kind in (("messages", "auth", "''"), ("messages", "checked", "''"), ("threads", "warn", "'[]'"), ("drafts", "asks", "'[]'")):  # a file from an earlier build
+        for table, column, kind in (("messages", "auth", "''"), ("messages", "checked", "''"), ("threads", "warn", "'[]'"), ("drafts", "asks", "'[]'"), ("accounts", "by_person", "''"), ("threads", "found", "''")):  # a file from an earlier build
             if column not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT {kind}")
         self.version = 0
@@ -166,6 +171,21 @@ class MailStore:
     def set(self, table: str, rid: int, **values: Any) -> None:
         with self.change() as db:
             db.execute(f"UPDATE {table} SET {', '.join(f'{k} = ?' for k in values)} WHERE id = ?", (*values.values(), rid))
+
+    def quietly(self, sql: str, ids: Iterable[int]) -> None:
+        """A note to ourselves for each id: nothing on the page changed, so ``version`` stays and the page does not look again."""
+        with self.lock:
+            own = not self.db.in_transaction
+            if own:
+                self.db.execute("BEGIN IMMEDIATE")
+            try:
+                self.db.executemany(sql, [(i,) for i in ids])
+            except BaseException:
+                if own:
+                    self.db.execute("ROLLBACK")
+                raise
+            if own:
+                self.db.execute("COMMIT")
 
     def meta(self, name: str, value: str | None = None) -> str:
         if value is not None:
@@ -274,7 +294,7 @@ class MailStore:
         told = " AND ".join(where)
         total = self.rows(f"SELECT COUNT(*) AS n FROM threads t WHERE {told}", args)[0]["n"]
         rows = self.rows(
-            "SELECT t.*, d.id AS draft_id, d.by_whom AS draft_by, d.made_by AS draft_made, d.asks AS draft_asks, d.body AS draft_body, (SELECT o.state FROM outbox o JOIN drafts x ON x.id = o.draft_id WHERE x.thread_id = t.id ORDER BY o.id DESC LIMIT 1) AS sending"
+            "SELECT t.*, d.id AS draft_id, d.by_whom AS draft_by, d.made_by AS draft_made, d.asks AS draft_asks, d.body AS draft_body, d.to_people AS draft_to, d.cc_people AS draft_cc, (SELECT o.state FROM outbox o JOIN drafts x ON x.id = o.draft_id WHERE x.thread_id = t.id ORDER BY o.id DESC LIMIT 1) AS sending"
             f" FROM threads t LEFT JOIN drafts d ON d.thread_id = t.id AND d.state = 'ready' WHERE {told} ORDER BY t.last_at DESC, t.id DESC LIMIT ? OFFSET ?",
             [*args, min(max(limit, 1), 200), max(offset, 0)],
         )

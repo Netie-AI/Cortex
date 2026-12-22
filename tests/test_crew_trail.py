@@ -33,7 +33,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
-from CortexOS.crew import campaign, outputs, outputs_deck, trail, video
+from CortexOS.crew import campaign, mail, outputs, outputs_deck, trail, video
 from CortexOS.crew.events import EventBus
 from CortexOS.crew.outputs_figures import OutputError
 from CortexOS.crew.outputs_routes import build_outputs_router
@@ -114,7 +114,7 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     monkeypatch.delenv("CREW_MAIL_MB", raising=False)
     monkeypatch.setattr(outputs, "_CURRENT", None)
     monkeypatch.setattr(trail, "_heard", [])
-    monkeypatch.setattr(campaign, "_mail_tool", lambda: None)
+    monkeypatch.setattr(mail, "_root", None)  # the chain without a Mail page; with one: test_crew_round_four_mail.py
     app = FastAPI()
     accounts = {"A-1": {"name": "Bright Fern", "contact": "Aina", "email": "aina@brightfern.example"}}
     state.bus = EventBus()

@@ -111,9 +111,15 @@ def made_files(cursor: str) -> find_index.Batch:
             words = words_in(r["name"], service.path(r["id"]).read_bytes())[0]
         except (outputs.OutputError, OSError):
             words = ""
-        fresh.append({"kind": "file", "id": f"made-{r['id']}", "title": r["name"], "text": words, "where": "Files", "go": "docs/files?q=" + r["name"], "at": r["created_at"]})
+        fresh.append({"kind": "file", "id": f"made-{r['id']}", "title": r["name"], "text": words, "where": "Files", "go": "docs/files?q=" + r["name"], "at": r["created_at"], "who_may_see": [r["private_to"]] if r["private_to"] else None})
     at["n"] = rows[-1]["n"] if rows else at["n"]
     return fresh, [], json.dumps(at), len(rows) == 20
+
+
+def file_still(hit: Mapping[str, Any], person: str) -> bool:
+    """A file made in a private thread is its owner's, also when an earlier build put it in the index for everybody."""
+    made = str(hit["id"])
+    return not made.startswith("made-") or outputs.current().seen_by(made[5:], person)
 
 
 def gathered_files(gathered: Callable[[], Any]) -> find_index.Source:
@@ -173,7 +179,7 @@ def messages(store: CrewStore) -> tuple[find_index.Source, find_index.Still]:
 def connect(index: find_index.FindIndex, store: CrewStore | None, files: Files, gathered: Callable[[], Any] | None = None) -> None:
     """Everything that is found without calling ``find_index.add`` itself."""
     index.follow("records", records)
-    index.follow("made", made_files)
+    index.follow("made", made_files, "file", file_still)
     if gathered is not None:
         index.follow("gathered", gathered_files(gathered))
     if store is not None:
