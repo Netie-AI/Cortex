@@ -606,3 +606,13 @@ def test_rows_a_join_left_out_are_on_the_source_slide_and_in_the_workbook() -> N
     assert said in about["notes"] and said in str(spec["slides"][-1])
     book = load_workbook(io.BytesIO(outputs.build_workbook(view, today=TODAY)[0]))
     assert any(said in str(c.value) for row in book["Sources"].iter_rows() for c in row)
+
+
+def test_a_stock_count_does_not_make_the_deck_say_the_currency_is_unknown() -> None:
+    view = _view()
+    view.pop("currency")
+    for tile in view["tiles"]:
+        tile["currency"] = "" if tile["id"] == "low_stock" else "MYR"
+    assert "no currency sign" not in str(outputs_deck.build(view, today=TODAY)[0]["slides"][-1])
+    next(t for t in view["tiles"] if t["id"] == "owed")["currency"] = ""
+    assert "no currency sign" in str(outputs_deck.build(view, today=TODAY)[0]["slides"][-1])

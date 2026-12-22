@@ -703,7 +703,8 @@ def _sources(deck: _Deck) -> dict[str, Any]:
     said = {str(w) for t in deck.view_tiles if t.get("id") in deck.used for w in t.get("left_out") or []}
     deck.notes += sorted(said)  # rows a join dropped: DMS counts them, the reader must see them
     note = " ".join(deck.notes)
-    if any(not f.currency for f in deck.figures.values() if f.id in deck.used):
+    counts = {"low_stock", "late_suppliers"}  # units and days, never money
+    if any(not f.currency for f in deck.figures.values() if f.id in deck.used - counts):
         note = (note + " Amounts with no currency sign: the data does not name the currency.").strip()
     blocks: list[dict[str, Any]] = [
         {
