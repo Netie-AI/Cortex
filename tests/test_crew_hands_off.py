@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from CortexOS.crew import mcp_client, pointer_bridge, pointer_hands
+from CortexOS.crew import mcp_client, pointer_bridge, pointer_hands, runtime
 from CortexOS.crew.pointer_hands import HandsError, LookBook, ours
 from tests.crew_mail_fake import SPACE, World
 from tests.test_crew_mail_send import PAGE, draft_of, press
@@ -117,16 +118,24 @@ def test_a_click_at_a_position_while_a_helper_moves_the_mouse_sends_nothing(worl
         return {"content": []}
 
     monkeypatch.setattr(client, "_request", request)
-    asyncio.run(client.call("pointer_act", {"actions": [{"type": "click", "x": 700, "y": 700}]}))
+    with pointer_hands.hands_for("pointer_act"):
+        asyncio.run(client.call("pointer_act", {"actions": [{"type": "click", "x": 700, "y": 700}]}))
     got.append(press(page, draft))  # it was still on its way when the call came back
     assert [g.status_code for g in got] == [409, 409] and "may not be yours" in got[0].json()["detail"]
     assert not world.here.store.rows("SELECT 1 FROM outbox")
     monkeypatch.setattr(pointer_hands, "QUIET_S", 0.0)
-    asyncio.run(client.call("pointer_observe", {}))  # looking presses nothing
+    with pointer_hands.hands_for("pointer_observe"):  # looking presses nothing
+        asyncio.run(client.call("pointer_observe", {}))
     sent = got[-1]
     assert sent.status_code == 200
     with pointer_hands.at_work():  # taking back is always possible
         assert page.post(f"/crew/mail/sends/{sent.json()['items'][0]['send']['id']}/undo", json={}, headers={**PAGE, "x-netie-company": SPACE}).status_code == 200
+
+
+def test_every_outside_tool_is_called_with_its_hands_marked() -> None:
+    source = Path(runtime.__file__).read_text(encoding="utf-8")
+    assert source.count("client.call(") == 1
+    assert re.search(r"with pointer_hands\.hands_for\(real_tool\):[^\n]*\n\s+outcome = await client\.call\(real_tool, args\)", source)
 
 
 def ready_draft(page: TestClient, world: World) -> dict[str, Any]:

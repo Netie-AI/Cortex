@@ -30,8 +30,10 @@ import threading
 import time
 import unicodedata
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from typing import Any
+
+from CortexOS.crew.policy import READ_ONLY_TOOLS
 
 SEE = "desktop_see"
 DO = "desktop_do"
@@ -199,6 +201,11 @@ def at_work() -> Iterator[None]:
         with _hands:
             _moving -= 1
             _moved = time.monotonic()
+
+
+def hands_for(tool: str) -> AbstractContextManager[None]:
+    """For a call of a tool on this computer. Anything but a look can press a button."""
+    return nullcontext() if tool in READ_ONLY_TOOLS else at_work()
 
 
 def seconds_left() -> float:

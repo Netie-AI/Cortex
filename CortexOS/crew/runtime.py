@@ -2462,8 +2462,7 @@ class CrewRuntime:
             # reason a desktop-automation process starts.
             await self.mcp.ensure_ready(server)
             try:
-                # Anything but a look can press a button, so a press on our own page is not taken for the person's now.
-                with contextlib.nullcontext() if real_tool in policy.READ_ONLY_TOOLS else pointer_hands.at_work():
+                with pointer_hands.hands_for(real_tool):  # a press on our own page is not taken for the person's now
                     outcome = await client.call(real_tool, args)
             except (RuntimeError, TimeoutError, OSError) as exc:
                 outcome = f"TOOL ERROR: {exc}"
