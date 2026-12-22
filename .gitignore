@@ -47,6 +47,10 @@ myenv/
 activeflow/
 demo/dms-ui/node_modules/
 demo/dms-ui/.next/
+tests/ui/node_modules/
+tests/ui/test-results/
+tests/ui/playwright-report/
+tests/ui/blob-report/
 demo/logs/
 data/dms_demo.duckdb
 data/dms_ops.db
