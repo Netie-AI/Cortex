@@ -22,7 +22,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from CortexOS.crew import a2a, bots, detect, life, policy, roles
+from CortexOS.crew import a2a, bots, detect, life, pointer_hands, policy, roles
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew import memory as crew_memory
 from CortexOS.crew.approvals import ApprovalBook
@@ -230,6 +230,7 @@ class CrewRuntime:
         self._runs: dict[str, RunContext] = {}
         self._space_run: dict[str, str] = {}
         self._confirms: dict[str, tuple[asyncio.Event, dict[str, Any]]] = {}
+        self._looks = pointer_hands.LookBook()
         self._mcp_names: dict[str, tuple[str, str]] = {}
 
     # -- public entry points ----------------------------------------------
@@ -2267,6 +2268,12 @@ class CrewRuntime:
             server, real_tool = self._mcp_names[name]
             client = self.mcp.clients.get(server)
             armed = bool(client and client.spec.armed)
+            if server == "pointer" and real_tool == pointer_hands.DO:
+                try:
+                    args = self._looks.card(args)  # names from the look, not from the agent
+                except pointer_hands.HandsError as exc:
+                    self._persist_tool(ctx, row, f"{server}.{real_tool}", args, f"DENIED: {exc}")
+                    return f"DENIED: {exc}"
             decision, reason = policy.decide_with_approvals(
                 real_tool,
                 server=server,
@@ -2302,6 +2309,8 @@ class CrewRuntime:
                 outcome = await client.call(real_tool, args)
             except (RuntimeError, TimeoutError, OSError) as exc:
                 outcome = f"TOOL ERROR: {exc}"
+            if server == "pointer" and real_tool in pointer_hands.NAMES:
+                self._looks.learn(outcome)
             self._persist_tool(ctx, row, f"{server}.{real_tool}", args, outcome)
             return outcome
 
