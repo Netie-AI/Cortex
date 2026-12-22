@@ -60,6 +60,8 @@ ESTATE_TOOLS = frozenset(
         "cortex_ask",
     }
 )
+# Helpers and saved notes. Desk, routine and skill slashes are Netie's own.
+CUSTOMER_COMMANDS = frozenset({"life", "memory"})
 # Offered today but refused by policy, so a customer's bot would only trip on them.
 _REFUSED_TOOLS: frozenset[str] = frozenset()
 
@@ -272,9 +274,30 @@ def fit_specs(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [*out, table_calc.SPEC, *asks, *company_app.specs()]
 
 
+def fit_args(
+    specs: list[dict[str, Any]], name: str, args: dict[str, Any]
+) -> tuple[dict[str, Any], list[str]]:
+    """Customer mode: keep only the fields the offered tool declares, and name the rest.
+
+    Hiding a field in the schema does not stop a model from sending it, and a file or web
+    page can ask it to. A tool that declares no fields at all is left alone.
+    """
+    spec = next((s["function"] for s in specs if s["function"]["name"] == name), None)
+    schema = (spec or {}).get("parameters") or {}
+    if not customer_mode() or "properties" not in schema or schema.get("additionalProperties"):
+        return args, []
+    extra = [k for k in args if k not in schema["properties"]]
+    return {k: v for k, v in args.items() if k not in extra}, extra
+
+
+def fit_commands(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The slash commands a customer may use: an allow list, so a new kind stays hidden."""
+    return [r for r in rows if r.get("kind") in CUSTOMER_COMMANDS] if customer_mode() else rows
+
+
 def fit_command(parsed: Parsed) -> Parsed:
-    """Customer mode: an internal estate slash is ordinary text, not a command."""
-    if customer_mode() and parsed.command and parsed.command.get("kind") in {"desk", "routine"}:
+    """Customer mode: a slash that is not on offer is ordinary text, not a command."""
+    if parsed.command and not fit_commands([parsed.command]):
         return dataclasses.replace(parsed, command=None, rest=parsed.text)
     return parsed
 

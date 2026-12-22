@@ -99,3 +99,37 @@ async def test_a_helper_uses_it_and_never_the_demo_engine(rig, dms, monkeypatch:
     assert results[0] == "Owed: RM 7." and results[1].startswith("DENIED")
     monkeypatch.delenv("CREW_DMS_URL")
     assert "ask_business" not in {s["function"]["name"] for s in bots.fit_specs([])}
+
+
+@pytest.mark.parametrize("badge", ["reconfirm", "RECONFIRM", "engine_error", "a_badge_from_next_year"])
+def test_only_a_known_answer_badge_is_an_answer(dms, badge: str) -> None:
+    dms[0]["body"] = {"text": "Did you mean SKU-BETA, RM 12,400?", "badge": badge, "rows": [{"x": 7}]}
+    out = business_ask.run("q")
+    assert out == "NO ANSWER YET: Did you mean SKU-BETA, RM 12,400?"
+
+
+@pytest.mark.parametrize("badge", ["abstain", "blocked"])
+def test_a_refusal_badge_is_no_answer_even_without_the_flag(dms, badge: str) -> None:
+    dms[0]["body"] = {"text": "Not granted.", "badge": badge, "rows": [{"x": 7}]}
+    assert business_ask.run("q") == "NO ANSWER from the business data: Not granted."
+
+
+@pytest.mark.parametrize("badge", [*sorted(business_ask.ANSWERED), None])
+def test_an_answer_badge_passes(dms, badge: str | None) -> None:
+    dms[0]["body"] = {"text": "RM 5.", "badge": badge}
+    assert business_ask.run("q") == "RM 5."
+
+
+def test_every_badge_in_the_contract_was_thought_about() -> None:
+    from cortex_contract.answer import Badge
+
+    assert {b.value for b in Badge} == business_ask.ANSWERED | business_ask.REFUSED | {"reconfirm"}
+
+
+def test_a_question_goes_whole_or_not_at_all(dms) -> None:
+    dms[0]["body"] = {"text": "RM 5."}
+    whole = "x" * business_ask.MAX_QUESTION
+    assert business_ask.run(whole) == "RM 5." and dms[1][-1][1]["question"] == whole
+    out = business_ask.run(whole + "y")
+    assert out.startswith("DENIED: this question is too long") and "Nothing was asked" in out
+    assert len(dms[1]) == 1

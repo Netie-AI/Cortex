@@ -5,17 +5,30 @@ The CSVs are loaded into an in-memory stdlib sqlite3 database, never duckdb
 (that stays under ``CortexOS/execution/``) and never ``crew.db``. After loading,
 an authorizer permits only SELECT, READ and FUNCTION, so ATTACH, PRAGMA and
 writes are refused by SQLite itself rather than by matching words in the query.
+SQLite also says which tables a query needs: it is asked to prepare the query, and
+each table it reports missing is loaded.
+
+A column of numbers with a few blanks or dashes is a number column; those cells are
+missing, and the reply says so. A column that really mixes numbers and words cannot
+be ranked, compared or used in arithmetic: that is refused, never guessed.
 """
 
 from __future__ import annotations
 
 import csv
 import io
+import math
 import re
 import sqlite3
 import time
+from collections import Counter
 from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
+
+import sqlglot
+from sqlglot import exp
 
 from CortexOS.crew.workspace import SpaceWorkspace, WorkspaceError
 
@@ -36,7 +49,8 @@ SPEC: dict[str, Any] = {
             "Calculate over the CSV files in the workspace with one read-only SQL SELECT "
             "(SQLite). Use this for every total, average, count, ranking, filter or join; "
             "never add numbers up yourself. The table name is the file name without .csv, "
-            'lower case, other characters as _ (Sales 2026.csv is sales_2026). Put "double '
+            'lower case, other characters as _ (Sales 2026.csv is sales_2026). If two files share '
+            'a name, the one in a folder has the folder first (old_sales). Put "double '
             'quotes" around column names with spaces. Send an empty sql to list the tables '
             f"and columns. At most {ROW_CAP} rows come back; read the truncated flag."
         ),
@@ -49,6 +63,11 @@ SPEC: dict[str, Any] = {
 }
 
 _NUMBER = re.compile(r"[+-]?(?:(?:0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
+# What people type when there is no number.
+_MISSING = re.compile(r"[-\u2010-\u2015\u2212]+|\.+|\?+|#?n\.?/?a\.?|nil|null|none|tbc|tba", re.IGNORECASE)
+# An amount somebody wrote with its unit: RM 1,200, (300), 12%.
+_AMOUNT = re.compile(r"\(?[+-]?\s*(?:[A-Za-z]{1,3}|[$\u00a3\u00a5\u20ac])?\s*[+-]?(\d[\d.,]*)\s*%?\)?")
+_CODE = re.compile(r"0\d+|\d{16,}")
 _ALLOWED = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION}
 _BANNED_FUNCTIONS = {"load_extension", "fts3_tokenizer"}
 
@@ -64,6 +83,7 @@ class _Table:
     columns: list[str] = field(default_factory=list)
     types: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    mixed: set[str] = field(default_factory=set)
 
     def schema(self) -> str:
         cols = ", ".join(f'"{c}" {t}' for c, t in zip(self.columns, self.types, strict=True))
@@ -111,58 +131,165 @@ def read_csv(text: str, suffix: str = ".csv") -> tuple[list[str], list[list[str]
     return columns, rows[1:]
 
 
+def _table_name(text: str) -> str:
+    base = re.sub(r"\W", "_", text).lower()
+    return f"t_{base}" if not base or base[0].isdigit() or base.startswith("sqlite_") else base
+
+
 def _tables(ws: SpaceWorkspace) -> list[_Table]:
-    out: list[_Table] = []
-    seen: set[str] = set()
-    for path in sorted(ws.root.rglob("*")):
+    """Every CSV and its table name. A file in a folder never takes a main file's name."""
+    found: list[tuple[str, Path]] = []
+    for path in ws.root.rglob("*"):
         if path.suffix.lower() not in TABLE_SUFFIXES or not path.is_file():
             continue
-        rel = path.relative_to(ws.root).as_posix()
+        rel = path.relative_to(ws.root)
         try:
-            ws.resolve(rel)
+            ws.resolve(rel.as_posix())
         except WorkspaceError:
             continue  # a link that points outside the workspace
-        base = re.sub(r"\W", "_", path.stem).lower()
-        if not base or base[0].isdigit() or base.startswith("sqlite_"):
-            base = f"t_{base}"
+        found.append((rel.as_posix(), rel))
+    found.sort(key=lambda f: (len(f[1].parts), f[0]))
+    shared = Counter(_table_name(rel.stem) for _, rel in found)
+    seen: set[str] = set()
+    out: list[_Table] = []
+    for text, rel in found:
+        plain = _table_name(rel.stem)
+        if len(rel.parts) == 1 or shared[plain] == 1:
+            base = plain
+        else:
+            base = _table_name("_".join([*rel.parts[:-1], rel.stem]))
+        # A made-up name must not be one that another file has by right.
         name, n = base, 2
-        while name in seen:
+        while name in seen or (name != plain and name in shared):
             name, n = f"{base}_{n}", n + 1
         seen.add(name)
-        out.append(_Table(name=name, path=rel))
-        if len(out) >= MAX_FILES:
-            break
-    return out
+        out.append(_Table(name=name, path=text))
+    return out[:MAX_FILES]
 
 
-def _load(conn: sqlite3.Connection, ws: SpaceWorkspace, table: _Table) -> None:
+def _is_mixed(cells: list[str]) -> bool:
+    """Do at least half the cells hold an amount? Codes such as 00123 are words."""
+    if any(_CODE.fullmatch(c) for c in cells):
+        return False
+    amounts = sum(1 for c in cells if number(c) is not None or _AMOUNT.fullmatch(c))
+    return 0 < amounts and 2 * amounts >= len(cells)
+
+
+def _read(ws: SpaceWorkspace, table: _Table) -> list[list[Any]]:
+    """Fill in the table's columns, types and notes. Returns its values by column."""
     path = ws.resolve(table.path)
     columns, rows = read_csv(decode(path.read_bytes()), path.suffix.lower())
     if not columns:
         raise TableCalcError(f"{table.path} is empty")
-    table.columns = columns
+    table.columns, table.types, table.notes, table.mixed = columns, [], [], set()
     parsed: list[list[Any]] = []
+    blanks: list[str] = []
     for i, column in enumerate(columns):
         cells = [r[i].strip() for r in rows]
         numbers = [number(c) if c else None for c in cells]
-        filled = sum(1 for c in cells if c)
+        filled = [c for c in cells if c]
         good = sum(1 for v in numbers if v is not None)
-        if filled and good == filled:
+        odd = [c for c in filled if number(c) is None]
+        if good and 3 * len(odd) <= len(filled) and all(_MISSING.fullmatch(c) for c in odd):
             table.types.append("REAL")
             parsed.append(numbers)
+            if missing := len(cells) - good:
+                like = f", for example {odd[0][:40]!r}" if odd else ""
+                (table.notes if odd else blanks).append(
+                    f'"{column}" in {table.name}: {missing} of {len(cells)} cells hold no number{like}. They '
+                    f'count as missing, not 0, and sort lowest: add WHERE "{column}" IS NOT NULL to rank from the bottom'
+                )
             continue
         table.types.append("TEXT")
         parsed.append([c or None for c in cells])
+        words = [c for c in filled if not _MISSING.fullmatch(c)]
+        if _is_mixed(words):
+            table.mixed.add(column.lower())
         if good:
-            bad = next(c for c, v in zip(cells, numbers, strict=True) if c and v is None)
             table.notes.append(
-                f'"{column}" in {table.name} is text: {filled - good} of {filled} values are '
-                f"not plain numbers, for example {bad[:40]!r}"
+                f'"{column}" in {table.name} is text: {len(odd)} of {len(filled)} values are '
+                f"not plain numbers, for example {odd[0][:40]!r}"
             )
-    ddl = ", ".join(f'"{c}" {t}' for c, t in zip(columns, table.types, strict=True))
+    table.notes += blanks
+    return parsed
+
+
+def _load(conn: sqlite3.Connection, table: _Table, values: list[list[Any]]) -> None:
+    ddl = ", ".join(
+        f'"{c}" {t}' + (" COLLATE mixed_amounts" if c.lower() in table.mixed else "")
+        for c, t in zip(table.columns, table.types, strict=True)
+    )
     conn.execute(f'CREATE TABLE "{table.name}" ({ddl})')
-    marks = ", ".join("?" * len(columns))
-    conn.executemany(f'INSERT INTO "{table.name}" VALUES ({marks})', zip(*parsed, strict=True))
+    marks = ", ".join("?" * len(table.columns))
+    conn.executemany(f'INSERT INTO "{table.name}" VALUES ({marks})', zip(*values, strict=True))
+    conn.commit()
+
+
+def _clean_first(what: str, value: str) -> str:
+    return (
+        f"{what} met a value that is not a number: {value[:40]!r}. "
+        "Clean the column first, for example CAST(REPLACE(x, 'RM', '') AS REAL), "
+        "or leave those rows out with WHERE."
+    )
+
+
+@lru_cache(maxsize=100_000)
+def _order_key(text: str) -> float | None:
+    return number(text)
+
+
+def _mixed_order(problems: list[str]) -> Any:
+    """Compares two texts of a mixed column: as numbers, or it is written down as impossible."""
+
+    def compare(a: str, b: str) -> int:
+        if a == b:
+            return 0
+        x, y = _order_key(a), _order_key(b)
+        if x is None or y is None:
+            if not problems:
+                problems.append(_clean_first("Ranking or comparing", a if x is None else b))
+        elif x != y:
+            return 1 if x > y else -1
+        return 1 if a > b else -1
+
+    return compare
+
+
+_RANKS = (exp.Order, exp.Min, exp.Max, exp.LT, exp.LTE, exp.GT, exp.GTE, exp.Between)
+_ARITHMETIC = (exp.Add, exp.Sub, exp.Mul, exp.Div, exp.Mod, exp.Neg)
+_NUMBER_FUNCTIONS = (exp.Round, exp.Abs)
+
+
+def _parse(sql: str) -> exp.Expression | None:
+    try:
+        return sqlglot.parse_one(sql, read="sqlite")
+    except (sqlglot.errors.SqlglotError, RecursionError):
+        return None
+
+
+def _bad_arithmetic(tree: exp.Expression | None, mixed: set[str]) -> str:
+    """The mixed column that is added, multiplied or put beside a number column, or ''.
+
+    SQLite reads 'RM 1,200' as 0 and '1,200' as 1 there, without a word.
+    """
+
+    def hit(node: Any) -> str:
+        while isinstance(node, (exp.Paren, exp.Neg)):
+            node = node.this
+        return node.name if isinstance(node, exp.Column) and node.name.lower() in mixed else ""
+
+    for node in tree.walk() if tree is not None and mixed else ():
+        if isinstance(node, (*_ARITHMETIC, *_NUMBER_FUNCTIONS)):
+            if name := hit(node.this) or hit(node.args.get("expression")):
+                return name
+        elif isinstance(node, (exp.LT, exp.LTE, exp.GT, exp.GTE)):
+            left, right = node.this, node.args.get("expression")
+            if hit(left) and isinstance(right, exp.Column) or hit(right) and isinstance(left, exp.Column):
+                return hit(left) or hit(right)
+        elif isinstance(node, exp.Cast) and node.to.this not in exp.DataType.TEXT_TYPES:
+            if name := hit(node.this):
+                return name
+    return ""
 
 
 def _strict_aggregate(kind: str, problems: list[str]) -> type:
@@ -178,11 +305,7 @@ def _strict_aggregate(kind: str, problems: list[str]) -> type:
                 return None
             found = number(value) if isinstance(value, str) else value
             if not isinstance(found, (int, float)):
-                problems.append(
-                    f"{kind.upper()} met a value that is not a number: {str(value)[:40]!r}. "
-                    "Clean the column first, for example CAST(REPLACE(x, 'RM', '') AS REAL), "
-                    "or leave those rows out with WHERE."
-                )
+                problems.append(_clean_first(kind.upper(), str(value)))
                 raise ValueError(problems[-1])
             return float(found)
 
@@ -208,6 +331,21 @@ def _strict_aggregate(kind: str, problems: list[str]) -> type:
         finalize = value
 
     return Aggregate
+
+
+def _strict_printf(problems: list[str]) -> Any:
+    """Some SQLite versions give an empty value, not an error, when the text is too long."""
+    side = sqlite3.connect(":memory:")
+    side.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_VALUE_BYTES)
+
+    def printf(*values: Any) -> Any:
+        out = side.execute(f"SELECT printf({', '.join('?' * len(values))})", values).fetchone()[0]
+        if out is None and values and values[0] is not None:
+            problems.append("a text made by printf is too long")
+            raise ValueError(problems[-1])
+        return out
+
+    return printf
 
 
 def _authorize(action: int, _a: str | None, b: str | None, _db: str | None, _t: str | None) -> int:
@@ -249,34 +387,76 @@ def run(ws: SpaceWorkspace, sql: str, *, time_limit_s: float = TIME_LIMIT_S) -> 
         return f"DENIED: {exc}"
 
 
+def _too_big(tables: list[_Table]) -> TableCalcError:
+    return TableCalcError(
+        f"these CSV files are over {MAX_LOAD_BYTES // (1024 * 1024)} MB together. "
+        "Name fewer tables. Available: " + ", ".join(t.name for t in tables)
+    )
+
+
+def _list(ws: SpaceWorkspace, tables: list[_Table]) -> str:
+    if sum(ws.resolve(t.path).stat().st_size for t in tables) > MAX_LOAD_BYTES:
+        raise _too_big(tables)
+    fine, notes = [], []
+    for table in tables:
+        try:
+            _read(ws, table)
+        except (TableCalcError, WorkspaceError, OSError) as exc:
+            notes.append(f"note: {table.name} [{table.path}] cannot be used: {exc}")
+            continue
+        fine.append(table)
+        notes += [f"note: {n}" for n in table.notes]
+    return "\n".join([_schema_text(fine), *notes[:10]])
+
+
 def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float) -> str:
     tables = _tables(ws)
     if not tables:
         raise TableCalcError("there are no CSV files in this workspace")
-    # Only the files the query names are loaded.
-    wanted = [t for t in tables if t.name in sql.lower()] if sql else tables
-    if sum(ws.resolve(t.path).stat().st_size for t in wanted) > MAX_LOAD_BYTES:
-        raise TableCalcError(
-            f"these CSV files are over {MAX_LOAD_BYTES // (1024 * 1024)} MB together. "
-            "Name fewer tables. Available: " + ", ".join(t.name for t in tables)
-        )
+    if not sql:
+        return _list(ws, tables)
+    by_name = {t.name: t for t in tables}
+    wanted: list[_Table] = []
     problems: list[str] = []
+    size = 0
+    loading, deadline = False, math.inf
     conn = sqlite3.connect(":memory:")
+
+    def authorize(*asked: Any) -> int:
+        return sqlite3.SQLITE_OK if loading else _authorize(*asked)
+
     try:
-        for table in wanted:
-            _load(conn, ws, table)
-        conn.commit()
-        notes = [f"note: {n}" for t in wanted for n in t.notes][:10]
-        if not sql:
-            return "\n".join([_schema_text(wanted), *notes])
+        room = conn.getlimit(sqlite3.SQLITE_LIMIT_LENGTH)
         for kind in ("sum", "avg", "total"):
             conn.create_window_function(kind, 1, _strict_aggregate(kind, problems))
-        conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_VALUE_BYTES)
-        conn.set_authorizer(_authorize)
-        deadline = time.monotonic() + time_limit_s
+        for name in ("printf", "format"):
+            conn.create_function(name, -1, _strict_printf(problems))
+        ranked: list[str] = []
+        conn.create_collation("mixed_amounts", _mixed_order(ranked))
+        conn.set_authorizer(authorize)
         conn.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
+        conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_VALUE_BYTES)
         try:
-            cursor = conn.execute(sql)
+            while True:
+                deadline = time.monotonic() + time_limit_s
+                try:
+                    cursor = conn.execute(sql)
+                    break
+                except sqlite3.OperationalError as exc:
+                    # Nothing has run yet: SQLite names the first table it does not have.
+                    miss = re.fullmatch(r"no such table: (?:main\.)?(.+)", str(exc), re.DOTALL | re.IGNORECASE)
+                    table = by_name.pop(miss.group(1).lower(), None) if miss else None
+                    if table is None:
+                        raise
+                size += ws.resolve(table.path).stat().st_size
+                if size > MAX_LOAD_BYTES:
+                    raise _too_big(tables)
+                loading, deadline = True, math.inf
+                conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, room)
+                _load(conn, table, _read(ws, table))
+                conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_VALUE_BYTES)
+                loading = False
+                wanted.append(table)
             if cursor.description is None:
                 raise TableCalcError("only one SELECT statement is allowed")
             columns = [str(d[0]) for d in cursor.description]
@@ -285,6 +465,18 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float) -> str:
             raise TableCalcError(_explain(exc, problems, tables, wanted, time_limit_s)) from exc
     finally:
         conn.close()
+
+    mixed = set().union(*(t.mixed for t in wanted))
+    tree = _parse(sql) if mixed else None
+    # Grouping and "=" also sort, but they stand on equality, which is right for words too.
+    if ranked and (tree is None or tree.find(*_RANKS)):
+        raise TableCalcError(ranked[0])
+    if name := _bad_arithmetic(tree, mixed):
+        raise TableCalcError(
+            f'"{name}" mixes numbers with other text, so it cannot be used in a calculation as it is. '
+            "Take the text out first, for example CAST(REPLACE(REPLACE(x, 'RM', ''), ',', '') AS REAL)."
+        )
+    notes = [f"note: {n}" for t in wanted for n in t.notes][:10]
 
     top = _schema_text(wanted) + ("\n" + "\n".join(notes)[:SCHEMA_CHARS] if notes else "")
     more = len(rows) > ROW_CAP

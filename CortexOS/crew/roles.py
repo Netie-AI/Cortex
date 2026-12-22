@@ -273,6 +273,8 @@ def by_name(name: str) -> Role | None:
 
 
 def catalog() -> list[dict[str, str]]:
+    if customer_mode():
+        return []
     return [r.public() for r in ROLES]
 
 
