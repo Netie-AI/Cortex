@@ -163,6 +163,13 @@ def test_nine_stays_nine_when_summer_time_begins_and_ends(store: Calendar) -> No
     assert (row["start_at"], row["zone"]) == (int(datetime(2027, 3, 22, 8, tzinfo=UTC).timestamp()), "Europe/Berlin")
 
 
+def test_dragged_on_another_clock_an_event_keeps_its_own(store: Calendar) -> None:
+    made = store.new(ev("Berlin", "2027-03-22T09:00", "2027-03-22T10:00", zone="Europe/Berlin", repeat={"every": "week"}), ANN)
+    store.edit(made["id"], {"version": 1, "scope": "all", "on": "2027-03-22", "start": "2027-03-22T17:00", "end": "2027-03-22T18:30", "clock": "Asia/Kuala_Lumpur"}, ANN)
+    got = store.get(made["id"], "p-ann", "2027-03-29")
+    assert (got["start"], got["end"], got["zone"]) == ("2027-03-29T10:00", "2027-03-29T11:30", "Europe/Berlin")
+
+
 def test_a_day_is_a_day_in_every_zone(store: Calendar) -> None:
     store.new({"title": "Fair", "all_day": True, "start": "2027-01-10", "end": "2027-01-11"}, ANN)
     for tz in ("Pacific/Auckland", "America/Los_Angeles", "Asia/Kuala_Lumpur", "UTC"):
@@ -235,6 +242,23 @@ def test_a_stale_change_and_a_stale_undo_are_refused(team: Any) -> None:
         assert ann.post("/crew/calendar/undo", json={"change": bad}).status_code == 404
 
 
+def test_undo_goes_back_step_by_step_and_forward_again(http: TestClient) -> None:
+    made = ok(http.post("/crew/calendar/events", json=ev("One")), 201)
+    path, stack, states = f"/crew/calendar/events/{made['id']}", [made["change"]], [[], listed(http)]
+    for title, start in (("Two", "2027-01-05T09:00"), ("Two", "2027-01-05T08:00"), ("Three", "2027-01-05T09:00")):
+        stack.append(ok(http.patch(path, json={"version": ok(http.get(path))["version"], "title": title, "start": start}))["change"])
+        states.append(listed(http))
+    stack.append(ok(http.post(path + "/delete", json={"version": ok(http.get(path))["version"]}))["change"])
+    states.append([])
+    for _ in range(3):  # all the way back, all the way forward, and again
+        for n in range(len(stack) - 1, -1, -1):
+            stack[n] = ok(http.post("/crew/calendar/undo", json={"change": stack[n]}))["change"]
+            assert listed(http) == states[n]
+        for n in range(len(stack)):
+            stack[n] = ok(http.post("/crew/calendar/undo", json={"change": stack[n]}))["change"]
+            assert listed(http) == states[n + 1]
+
+
 # -- private
 
 
@@ -277,7 +301,13 @@ def test_somebody_who_may_only_look_cannot_change_anything(team: Any) -> None:
     event = ok(ann.post("/crew/calendar/events", json=ev()), 201)["id"]
     page = ok(ann.post("/crew/calendar/pages", json={"title": "Visit", "hours": HOURS}), 201)["id"]
     ok(ann.post(f"/crew/calendar/pages/{page}/link", json={"on": True}))
-    before = [vic.get(p).json() for p in ("/crew/calendar?first=2027-01-01&last=2027-01-31", "/crew/calendar/pages", "/crew/calendar/state")]
+
+    def all_of_it() -> list[Any]:
+        got = [vic.get(p).json() for p in ("/crew/calendar?first=2027-01-01&last=2027-01-31", "/crew/calendar/pages", "/crew/calendar/state")]
+        del got[0]["now"]
+        return got
+
+    before = all_of_it()
     tried = 0
     for name, methods in ann.app.openapi()["paths"].items():
         for method in {m.upper() for m in methods} - {"GET"} if name.startswith("/crew/calendar") else ():
@@ -285,7 +315,7 @@ def test_somebody_who_may_only_look_cannot_change_anything(team: Any) -> None:
             assert vic.request(method, path, json={}).status_code == 403, (method, path)
             tried += 1
     assert tried == 15
-    assert [vic.get(p).json() for p in ("/crew/calendar?first=2027-01-01&last=2027-01-31", "/crew/calendar/pages", "/crew/calendar/state")] == before
+    assert all_of_it() == before
     assert ok(vic.get("/crew/calendar/pages"))["pages"][0]["link"] == ""
 
 

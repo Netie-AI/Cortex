@@ -1,9 +1,10 @@
 """The calendar on its own, with the real stores and a made-up company.
 
-    python -m tests.crew_calendar_dev --port 18795 [--empty] [--many 5000] [--people]
+    python -m tests.crew_calendar_dev --port 18795 [--empty] [--many 5000] [--people] [--at 2027-01-06T11:20]
 
 Until the pages are joined to the app, this puts Calendar in the rail by itself. ``--people`` signs in whoever the cookie
-``who`` names: ann, ben or vic (a viewer). Every name is invented.
+``who`` names: ann, ben or vic (a viewer). ``--at`` says what time it is
+in Kuala Lumpur when it starts. Every name is invented.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import argparse
 import os
 import random
 import tempfile
+import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,6 +27,14 @@ TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".w
 CSP = "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'self'; base-uri 'none'"
 PEOPLE = {"ann": ("p-ann", "Ann Lee", "owner"), "ben": ("p-ben", "Ben Tan", "member"), "vic": ("p-vic", "Vic Ong", "viewer")}
 HOURS = {str(d): [["09:00", "12:30"], ["14:00", "17:30"]] for d in range(5)}
+
+
+def set_clock(at: str) -> None:
+    """From now on it is this time on the company's clock, and it goes on from there."""
+    from CortexOS.crew import calendar_store
+
+    away = calendar_store.to_utc(datetime.fromisoformat(at), calendar_store.zone(calendar_store.HOME)) - time.time()
+    calendar_store.current().clock = lambda: time.time() + away
 
 
 def monday() -> date:
@@ -152,10 +162,13 @@ def main() -> None:
     ask.add_argument("--empty", action="store_true")
     ask.add_argument("--many", type=int, default=0)
     ask.add_argument("--people", action="store_true")
+    ask.add_argument("--at", default="")
     got = ask.parse_args()
     os.environ["CREW_AUDIENCE"] = "customer"
     with tempfile.TemporaryDirectory() as folder:
         made = app(Path(folder), people=got.people)
+        if got.at:
+            set_clock(got.at)
         at = {} if got.empty else seed(got.many)
         print(f"http://127.0.0.1:{got.port}/app#/calendar  booking page: http://127.0.0.1:{got.port}/book/{at.get('link', '')}", flush=True)
         uvicorn.run(made, host="127.0.0.1", port=got.port, log_level="warning")

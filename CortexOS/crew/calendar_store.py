@@ -68,8 +68,9 @@ CREATE TABLE IF NOT EXISTS events (
     zone TEXT NOT NULL, place TEXT NOT NULL, who TEXT NOT NULL, about TEXT NOT NULL, note TEXT NOT NULL, repeat TEXT NOT NULL, skips TEXT NOT NULL,
     until_at INTEGER, private INTEGER NOT NULL, busy INTEGER NOT NULL, asked INTEGER NOT NULL, owner TEXT NOT NULL, owner_name TEXT NOT NULL,
     source TEXT NOT NULL, ics_sum TEXT NOT NULL, made_at TEXT NOT NULL, made_by TEXT NOT NULL, changed_at TEXT NOT NULL, changed_by TEXT NOT NULL,
-    version INTEGER NOT NULL, seq INTEGER NOT NULL, gone_at TEXT
+    version INTEGER NOT NULL, root INTEGER NOT NULL, seq INTEGER NOT NULL, gone_at TEXT
 );
+-- root: the version in which it first stood like this. Undo gives an old state a new version and its old root, so undo can go back step by step
 CREATE INDEX IF NOT EXISTS events_when ON events (start_at, until_at) WHERE gone_at IS NULL;
 CREATE INDEX IF NOT EXISTS events_about ON events (about) WHERE about != '';
 CREATE INDEX IF NOT EXISTS events_uid ON events (uid);
@@ -1345,10 +1346,11 @@ class Calendar:
 
     # -- changing. Each change is kept with what was before it
 
-    def _put(self, db: sqlite3.Connection, row: dict[str, Any], who: str) -> dict[str, Any]:
+    def _put(self, db: sqlite3.Connection, row: dict[str, Any], who: str, root: int = 0) -> dict[str, Any]:
         seq = self._seq(db) + 1
         db.execute("UPDATE meta SET value = ? WHERE name = 'seq'", (str(seq),))
         row = {**row, "until_at": _until(row), "version": row["version"] + 1, "changed_at": activity.now(), "changed_by": who, "seq": seq}
+        row["root"] = root or row["version"]
         columns = list(row)
         db.execute(f"INSERT OR REPLACE INTO events ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})", [row[c] for c in columns])
         return row
@@ -1363,7 +1365,7 @@ class Calendar:
 
     @staticmethod
     def _keep(db: sqlite3.Connection, me: Person, what: str, pairs: Iterable[tuple[dict[str, Any] | None, dict[str, Any]]]) -> int:
-        items = [{"id": after["id"], "before": before, "version": after["version"]} for before, after in pairs]
+        items = [{"id": after["id"], "before": before, "root": after["root"]} for before, after in pairs]
         made = db.execute("INSERT INTO changes (at, who_id, who, what, items) VALUES (?, ?, ?, ?, ?)", (activity.now(), me.id, me.name, what, json.dumps(items, ensure_ascii=False))).lastrowid
         db.execute("DELETE FROM changes WHERE id <= ?", (int(made or 0) - MAX_CHANGES,))
         return int(made or 0)
@@ -1429,6 +1431,10 @@ class Calendar:
                 raise CalendarError(f"Only {row['owner_name']} can make this private.", 403)
             scope, on = self._which(row, given)
             was = body_of(row, on)
+            if given.get("clock") and not was["all_day"] and not fields.get("all_day") and "zone" not in fields:
+                # a time dragged on a page that shows another clock than the event's own: the event keeps its zone
+                shown, own = zone(str(given["clock"])), zone(row["zone"])
+                fields |= {k: _said(to_wall(to_utc(as_wall(fields[k], "The time"), shown), own)) for k in ("start", "end") if k in fields}
             if "all_day" in fields and bool(fields["all_day"]) != was["all_day"] and not {"start", "end"} <= set(fields):
                 raise CalendarError("Give the new start and end as well.")
             values = self._checked(db, {**was, **fields}, row["about"])
@@ -1523,12 +1529,12 @@ class Calendar:
             pairs: list[tuple[dict[str, Any] | None, dict[str, Any]]] = []
             for item in reversed(json.loads(row["items"])):
                 now = self._row(db, item["id"], gone=True)
-                if now["version"] != item["version"]:
+                if now["root"] != item["root"]:
                     raise CalendarError("Somebody changed this since, so it was left as it is.", 409)
                 new = {**(item["before"] or {**now, "gone_at": activity.now()}), "version": now["version"]}
                 if now["gone_at"] and not new["gone_at"] and new["source"].startswith("booking:"):
                     self._still_free(db, new)
-                pairs.append((now, self._put(db, new, me.name)))
+                pairs.append((now, self._put(db, new, me.name, item["before"]["root"] if item["before"] else 0)))
             db.execute("UPDATE changes SET undone = 1 WHERE id = ?", (row["id"],))
             change = self._keep(db, me, "undo", pairs)
         self.told(me.name, "calendar.undo", "calendar", events=len(pairs))
@@ -1558,7 +1564,7 @@ class Calendar:
                 elif old["ics_sum"].split(" ")[0] == event["ics_sum"] or not self.sees(old, me.id):
                     count["same"] += 1
                     continue
-                elif old["ics_sum"].split(" ")[-1] != str(old["version"]):  # somebody worked on it here, and their work stays
+                elif old["ics_sum"].split(" ")[-1] != str(old["root"]):  # somebody worked on it here, and their work stays
                     count["kept"] += 1
                     continue
                 else:
