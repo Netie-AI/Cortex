@@ -99,6 +99,7 @@ INTERNAL_TOOLS = frozenset(
         # to teammates and outside CREW_TEAMMATE_WORKSPACE=worktree.
         "ws_compare",
         "ws_pick",
+        "ask_business",  # one question to DMS, which checks grants itself; customer mode only
         "table_calc",  # read-only; the runtime answers it in customer mode only
     }
 )

@@ -1,0 +1,96 @@
+"""A helper asks DMS. Its answer comes through whole, and a non-answer stays one."""
+
+from __future__ import annotations
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import Any
+
+import pytest
+
+from CortexOS.crew import bots, business_ask
+from CortexOS.crew.llm import LLMResult, ToolCall
+from tests.test_crew.conftest import wait_run_done
+
+
+@pytest.fixture()
+def dms(monkeypatch: pytest.MonkeyPatch):
+    seen: list[Any] = []
+    reply: dict[str, Any] = {}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            raw = self.rfile.read(int(self.headers["content-length"]))
+            seen.append((self.path, json.loads(raw)))
+            data = json.dumps(reply["body"]).encode()
+            self.send_response(reply.get("code", 200))
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_a: object) -> None:
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("CREW_DMS_URL", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setenv("CREW_DMS_SPACE", "space-1")
+    yield reply, seen
+    server.shutdown()
+
+
+def test_answer_and_rows_come_through(dms) -> None:
+    reply, seen = dms
+    reply["body"] = {"text": "Tembusu owes RM 59,848.26.", "rows": [{"customer": "Tembusu, KL", "owed": "59848.26"}]}
+    out = business_ask.run("Who owes most?")
+    assert out == 'Tembusu owes RM 59,848.26.\n\nrows:\ncustomer,owed\n"Tembusu, KL",59848.26\n'
+    assert seen == [("/v1/chat/ask", {"question": "Who owes most?", "space_id": "space-1"})]
+
+
+def test_a_cut_list_says_so(dms) -> None:
+    dms[0]["body"] = {"text": "All.", "rows": [{"n": i} for i in range(101)]}
+    assert "first 100 of 101" in business_ask.run("list")
+
+
+@pytest.mark.parametrize(
+    ("body", "code", "says"),
+    [
+        ({"text": "I have no cost column.", "abstained": True}, 200, "NO ANSWER"),
+        ({"text": "RM 5", "demo_fallback_used": True}, 200, "only sample data"),
+        ({"text": ""}, 200, "sent no answer"),
+        ([], 200, "sent no answer"),
+        ({"detail": "no"}, 403, "code 403"),
+    ],
+)
+def test_a_non_answer_never_looks_like_one(dms, body: Any, code: int, says: str) -> None:
+    dms[0].update(body=body, code=code)
+    out = business_ask.run("q")
+    assert says in out and "RM 5" not in out
+
+
+@pytest.mark.parametrize("url", ["https://dms.example", "http://10.0.0.2:8080", "http://127.0.0.1@evil.test"])
+def test_only_this_computer(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    monkeypatch.setenv("CREW_DMS_URL", url)
+    monkeypatch.setenv("CREW_DMS_SPACE", "s")
+    assert "on this computer" in business_ask.run("q")
+
+
+@pytest.mark.asyncio
+async def test_a_helper_uses_it_and_never_the_demo_engine(rig, dms, monkeypatch: pytest.MonkeyPatch) -> None:
+    dms[0]["body"] = {"text": "Owed: RM 7.", "rows": []}
+    monkeypatch.setenv("CREW_AUDIENCE", "customer")
+    space = rig.store.create_space("Sales")["id"]
+    rig.llm.manager += [
+        LLMResult(tool_calls=[ToolCall(id="1", name="ask_business", args={"question": "owed?"})]),
+        LLMResult(tool_calls=[ToolCall(id="2", name="cortex_ask", args={"question": "owed?"})]),
+        LLMResult(text="RM 7"),
+    ]
+    await rig.runtime.on_user_message(space, "how much is owed?")
+    await wait_run_done(rig.runtime, space)
+    offered = {t["function"]["name"] for t in rig.llm.calls[0]["tools"]}
+    assert "ask_business" in offered and not {"cortex_ask", "cortex_insights"} & offered
+    results = [m["content"] for m in rig.llm.calls[-1]["messages"] if m["role"] == "tool"]
+    assert results[0] == "Owed: RM 7." and results[1].startswith("DENIED")
+    monkeypatch.delenv("CREW_DMS_URL")
+    assert "ask_business" not in {s["function"]["name"] for s in bots.fit_specs([])}

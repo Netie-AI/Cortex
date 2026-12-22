@@ -79,11 +79,11 @@ function stepText(m) {
     table_calc: "Worked out numbers from the tables", spawn_agent: "Brought in " + (a.name || "a teammate"), run_waves: "Split the work across the team",
     ask_agent: "Asked " + (a.to || a.name || "a teammate"), send_to_agent: "Sent work to " + (a.to || a.name || "a teammate"), broadcast: "Told the whole team", wait_for_replies: "Waited for the team",
     remember: "Remembered " + (a.name || "something"), recall: "Checked its notes", forget: "Forgot " + (a.name || "a note"),
-    cortex_insights: "Asked your business data", cortex_ask: "Asked your business data", web_fetch: "Opened " + (a.url || "a web page"),
+    ask_business: "Asked your business data", cortex_insights: "Asked your business data", cortex_ask: "Asked your business data", web_fetch: "Opened " + (a.url || "a web page"),
     pointer_status: "Checked the computer", pointer_observe: "Looked at the screen", pointer_act: "Used the computer", finish: "Finished",
   }[t] || "Used " + t.replace(/_/g, " ");
   const bad = /^(denied|tool error|error|refused)/i.test(m.content || "");
-  return { text: bad ? "Not done: " + said.charAt(0).toLowerCase() + said.slice(1) : said, bad, more: bad ? m.content : t === "table_calc" ? a.sql || a.query || "" : "" };
+  return { text: bad ? "Not done: " + said.charAt(0).toLowerCase() + said.slice(1) : said, bad, more: bad ? m.content : t === "table_calc" ? a.sql || a.query || "" : t === "ask_business" ? a.question || "" : "" };
 }
 function notice(m) {
   const raw = m.content || "";

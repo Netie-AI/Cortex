@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone, tzinfo
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
-from CortexOS.crew import table_calc
+from CortexOS.crew import business_ask, table_calc
 from CortexOS.crew.store import CrewStore
 
 if TYPE_CHECKING:
@@ -55,6 +55,9 @@ ESTATE_TOOLS = frozenset(
         "request_close",
         "cortex_liberty_seek",
         "cortex_liberty_predict_goal",
+        # These two answer from the engine's demo session. Customers get ask_business.
+        "cortex_insights",
+        "cortex_ask",
     }
 )
 # Offered today but refused by policy, so a customer's bot would only trip on them.
@@ -152,6 +155,8 @@ was done, saved, sent or checked unless a tool result here shows it.
 CSV files, large ones too, can be calculated with table_calc. An Excel file has a CSV copy of \
 each sheet beside it, named "book_sheet.csv": use those. PDF and picture files cannot be read \
 here: say so and ask for a CSV or text copy.
+- For questions about the company's own sales, invoices, customers or stock, use ask_business \
+when you have it.
 - Use table_calc for every total, average, count, ranking or comparison. Never work out sums \
 yourself.
 - Save results as files in the workspace with ws_write: .csv for tables, .md for documents. \
@@ -257,7 +262,7 @@ def fit_specs(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
             props = fn["parameters"]["properties"]
             fn["parameters"]["properties"] = {k: props[k] for k in ("name", "role", "brief")}
         out.append(spec)
-    return [*out, table_calc.SPEC]
+    return [*out, table_calc.SPEC, *([business_ask.SPEC] if business_ask.configured() else [])]
 
 
 def fit_command(parsed: Parsed) -> Parsed:

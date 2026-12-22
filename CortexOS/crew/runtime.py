@@ -2463,6 +2463,13 @@ class CrewRuntime:
             self._persist_tool(ctx, row, name, args, text)
             return text
 
+        if name == "ask_business" and bots.customer_mode():
+            from CortexOS.crew import business_ask
+
+            text = await asyncio.to_thread(business_ask.run, str(args.get("question") or ""))
+            self._persist_tool(ctx, row, name, args, text)
+            return text
+
         if name == "cortex_insights":
             from CortexOS.crew import insights as insights_mod
 
