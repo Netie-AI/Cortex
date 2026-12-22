@@ -1,0 +1,112 @@
+"""The company pages: text safety, no outside addresses, every page reachable, and the served files."""
+
+from __future__ import annotations
+
+import json
+import re
+import threading
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from tests.crew_company_fake import serve
+
+UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
+OURS = sorted([UI / "company.js", UI / "company.css", *UI.glob("co-*.js")])
+SCRIPTS = [p for p in OURS if p.suffix == ".js"]
+PAGES = ["today", "helpers", "customers", "deals", "tasks", "numbers", "setup", "activity"]
+
+
+def test_every_new_file_is_ascii_without_long_dashes() -> None:
+    assert len(SCRIPTS) == 9
+    for path in OURS:
+        assert path.read_text(encoding="utf-8").isascii(), path.name
+
+
+@pytest.mark.parametrize("path", SCRIPTS, ids=lambda p: p.name)
+def test_nothing_is_written_into_the_page_as_markup(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    for bad in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createContextualFragment", "srcdoc", "eval(", "new Function"):
+        assert bad not in text, f"{path.name} uses {bad}"
+
+
+def test_no_outside_address_in_any_company_file_or_the_page() -> None:
+    allowed = {"http://www.w3.org/2000/svg"}
+    for path in [*OURS, UI / "app.html"]:
+        text = path.read_text(encoding="utf-8")
+        found = {u for u in re.findall(r"(?:https?:)?//[A-Za-z0-9][^\s\"'`)<>]*\.[^\s\"'`)<>]+", text) if "://" in u}
+        assert found <= allowed, f"{path.name}: {found - allowed}"
+        assert "@import" not in text and "url(" not in text
+
+
+def test_every_page_in_the_rail_exists() -> None:
+    page = (UI / "app.html").read_text(encoding="utf-8")
+    rail = page[page.index('id="rail"') : page.index("</nav>")]
+    links = re.findall(r'<a href="#/([a-z]+)" data-page="([a-z]+)"', rail)
+    assert [a for a, _ in links] == PAGES
+    assert all(a == b for a, b in links)
+    made = {m for p in SCRIPTS for m in re.findall(r'Co\.page\("([a-z]+)"', p.read_text(encoding="utf-8"))}
+    assert made == set(PAGES) - {"helpers"}
+
+
+def test_the_key_of_an_online_service_is_never_kept_on_the_page() -> None:
+    text = (UI / "co-setup.js").read_text(encoding="utf-8")
+    form = text[text.index("function serviceForm") : text.index("const services =")]
+    assert '"password"' in form and 'autocomplete: "off"' in form
+    assert form.index("wipe();") < form.index("await api(")
+    assert "localStorage" not in form and "used once" in form
+
+
+def test_the_real_server_serves_every_file_the_page_loads(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    from CortexOS.crew.config import CrewSettings
+    from CortexOS.crew.server import create_app
+    from tests.test_crew.conftest import FakeBridge, FakeLLM
+
+    settings = CrewSettings(data_dir=tmp_path, port=0, engine_url="http://127.0.0.1:9", engine_session="t", master_computer_control=False)
+    with TestClient(create_app(settings, llm_chat=FakeLLM(), bridge=FakeBridge())) as http:
+        page = http.get("/app").text
+        wanted = re.findall(r'(?:src|href)="(/[^"]+\.(?:js|css))"', page)
+        assert len(wanted) == 12
+        for name in wanted:
+            res = http.get(name)
+            assert res.status_code == 200, name
+            assert "default-src 'self'" in res.headers["content-security-policy"]
+            assert res.text == (UI / name[1:]).read_text(encoding="utf-8")
+
+
+@pytest.fixture()
+def fake() -> Iterator[str]:
+    server = serve()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+def _ask(base: str, path: str, method: str = "GET", body: object = None) -> tuple[int, object]:
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(base + path, data=data, method=method, headers={"content-type": "application/json"})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(req, timeout=5) as res:
+            return res.status, json.loads(res.read())
+    except urllib.error.HTTPError as exc:
+        return exc.code, json.loads(exc.read())
+
+
+def test_the_made_up_server_refuses_a_stale_edit_and_undoes(fake: str) -> None:
+    _, row = _ask(fake, "/crew/company/tasks/T-1")
+    assert isinstance(row, dict)
+    code, _ = _ask(fake, "/crew/company/tasks/T-1", "PATCH", {"status": "done", "version": row["version"]})
+    assert code == 200
+    code, stale = _ask(fake, "/crew/company/tasks/T-1", "PATCH", {"status": "todo", "version": row["version"]})
+    assert code == 409 and isinstance(stale, dict) and stale["detail"]["current"]["status"] == "done"
+    _, past = _ask(fake, "/crew/company/history?kind=tasks&record_id=T-1&limit=1")
+    assert isinstance(past, dict)
+    code, back = _ask(fake, f"/crew/company/history/{past['items'][0]['id']}/undo", "POST", {})
+    assert code == 200 and isinstance(back, dict) and back["record"]["status"] == "todo"
