@@ -25,7 +25,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from CortexOS.crew import outputs, outputs_deck, trail, video
+from CortexOS.crew import outputs, outputs_deck, signin, trail, video
 from CortexOS.crew.outputs_deck import (
     _bars,
     _capital,
@@ -743,7 +743,7 @@ def run_tool(name: str, args: Mapping[str, Any], who: str) -> str:
     try:
         if name == "where_is":
             return where(str(args.get("about") or ""), trail._room.get())
-        if outputs.PRIVATE_TO.get():
+        if outputs.PRIVATE_TO.get() and signin.enabled():
             return "DENIED: a job is seen by the whole company, and this is a private thread. Ask for it in the company room."
         shape = str(args.get("shape") or "16:9")
         if name == "make_video":

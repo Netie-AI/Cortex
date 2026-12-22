@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from CortexOS.audit import ledger_registry
+from CortexOS.crew import signin
 
 if TYPE_CHECKING:
     from CortexOS.crew.store import CrewStore
@@ -202,7 +203,7 @@ class ActivityLog:
         ``pending`` (being written, or the app stopped before it knew).
         """
         row: dict[str, Any] = {
-            "who": _label(who),
+            "who": _label(signin.named(who)),
             "action": _label(action),
             "subject": _label(subject),
             "result": _label(result) or "ok",

@@ -20,7 +20,18 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from CortexOS.crew import bots, file_peek, helper_chat, helper_kinds, netie_routes, outputs, pointer_bridge, questions, sheets, table_calc
+from CortexOS.crew import (
+    bots,
+    file_peek,
+    helper_chat,
+    helper_kinds,
+    netie_routes,
+    outputs,
+    pointer_bridge,
+    questions,
+    sheets,
+    table_calc,
+)
 from CortexOS.crew.activity_routes import customer_gate
 from CortexOS.crew.config import active_provider
 from CortexOS.crew.workspace import MAX_BYTES, SpaceWorkspace, WorkspaceError, workspace_for

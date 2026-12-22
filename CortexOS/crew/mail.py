@@ -36,6 +36,7 @@ from typing import Any
 from CortexOS.crew import (
     activity,
     bots,
+    campaign,
     companies,
     company,
     mail_draft,
@@ -1079,6 +1080,10 @@ class Mail:
         except Exception as exc:  # noqa: BLE001 - it is sent; only the copy is in doubt
             log.warning("mail: after a send: %s", type(exc).__name__)
             self.store.set("outbox", row["id"], note="It was sent. If it is in Sent could not be checked.")
+        try:
+            campaign.mail_sent(row["draft_id"])
+        except Exception as exc:  # noqa: BLE001 - the mail is sent; only the job's record is behind
+            log.warning("mail: the job was not told: %s", type(exc).__name__)
         self._say()
 
     def _copy_in_sent(self, outbox_id: int, account: Mapping[str, Any], raw: bytes, mid: str) -> None:
@@ -1302,6 +1307,8 @@ def made_file(file_id: str) -> tuple[str, str, bytes]:
     found = re.fullmatch(r"(?:/crew/outputs/files/)?([0-9a-f]{32})", str(file_id or ""))
     if not found:
         raise MailError("That is not one of the files made here.", 404)
+    if not outputs.live.seen_by(found[1], ""):  # everybody who works with the mail sees a draft and its files
+        raise MailError("That file was made in a private thread, so it cannot go in the company's mail. Download it and add it by hand.", 404)
     try:
         row, path = outputs.live.file(found[1]), outputs.live.path(found[1])
         return row["name"], outputs.MEDIA.get(row["kind"], "application/octet-stream"), Path(path).read_bytes()

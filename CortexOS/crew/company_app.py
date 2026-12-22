@@ -31,9 +31,11 @@ from CortexOS.crew import (
     docs_store,
     gather,
     gather_services,
+    mail,
     netie_loop,
     outputs,
     plan_book,
+    signin,
 )
 from CortexOS.crew.outputs_figures import OutputError
 
@@ -59,7 +61,7 @@ FIGURES_SPEC: dict[str, Any] = {
         "parameters": {"type": "object", "properties": {"figure": {"type": "string"}}, "required": []},
     },
 }
-TOOL_NAMES = frozenset({FIGURES}) | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES | plan_book.TOOL_NAMES | netie_loop.TOOL_NAMES | docs_store.TOOL_NAMES
+TOOL_NAMES = frozenset({FIGURES}) | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES | plan_book.TOOL_NAMES | netie_loop.TOOL_NAMES | docs_store.TOOL_NAMES | mail.TOOL_NAMES
 _gather: gather.GatherStore | None = None
 
 
@@ -96,7 +98,7 @@ def specs() -> list[dict[str, Any]]:
     if _gather is None:
         return []
     figures = [FIGURES_SPEC, *outputs.TOOLS] if business_ask.configured() else []
-    return [*company.TOOLS, *plan_book.TOOLS, *docs_store.TOOLS, *gather.SPECS, *figures]
+    return [*company.TOOLS, *plan_book.TOOLS, *docs_store.TOOLS, *mail.TOOLS, *gather.SPECS, *figures]
 
 
 def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None = None) -> str:
@@ -109,8 +111,10 @@ def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None =
     if name in outputs.TOOL_NAMES:
         with outputs.private(netie_loop.owner_here()):
             return outputs.run_tool(name, args, who)
+    if name in mail.TOOL_NAMES:
+        return mail.run_tool(name, args, who)
     if name in docs_store.TOOL_NAMES:
-        if name in {"doc_new", "doc_suggest"} and netie_loop.owner_here():
+        if name in {"doc_new", "doc_suggest"} and signin.enabled() and netie_loop.owner_here():
             return "DENIED: everybody in the company reads the docs, and this is a private thread. Give the person the text here, and they can put it in a doc."
         return docs_store.run_tool(name, args, who)
     if name in netie_loop.TOOL_NAMES:
@@ -309,6 +313,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     from CortexOS.crew.care_routes import build_care_router
     from CortexOS.crew.company_routes import build_company_router
     from CortexOS.crew.gather_routes import build_gather_router
+    from CortexOS.crew.mail_routes import build_mail_router
     from CortexOS.crew.netie_routes import build_netie_router
     from CortexOS.crew.outputs_routes import build_outputs_router
     from CortexOS.crew.plan_routes import build_plan_router
@@ -413,6 +418,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     whole.include_router(gather_router)
     whole.include_router(build_outputs_router(crew, audit=_audit, account=account_facts))
     whole.include_router(build_trail_router(crew))
+    whole.include_router(build_mail_router(crew, view=lambda: views.get(_space()), gather=lambda: store))
     if customer_mode():
         bots.BotStore(crew.store)  # its table must be there before chats are given to a company
         open_company(crew, companies.current())

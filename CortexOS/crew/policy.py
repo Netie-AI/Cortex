@@ -131,6 +131,9 @@ INTERNAL_TOOLS = frozenset(
         "start_campaign",
         "make_video",
         "where_is",
+        "mail_find",
+        "mail_read",
+        "mail_draft",
     }
 )
 

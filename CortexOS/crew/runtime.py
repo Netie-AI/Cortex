@@ -34,7 +34,10 @@ from CortexOS.crew import (
     pointer_hands,
     policy,
     roles,
+    secret_mask,
+    signin,
     trail,
+    vault_client,
 )
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew import memory as crew_memory
@@ -243,6 +246,7 @@ class CrewRuntime:
         self.bridge = bridge
         self.approvals = approvals or ApprovalBook()
         self._llm = llm_chat or llm_mod.chat
+        self.run_writers: dict[str, set[str]] = {}
         #: Tests inject a worker; production uses a one-shot model call.
         self.wave_worker: Any = None
         #: #504/#507 teammate isolation; defaults keep the shared space workspace.
@@ -287,6 +291,7 @@ class CrewRuntime:
         space = self.store.get_space(space_id)
         if space is None:
             return {"error": "unknown space"}
+        text = secret_mask.mask(text).text  # before anything keeps it or sends it on
 
         manager = self.ensure_manager(space_id)
         agents = self.store.list_agents(space_id)
@@ -309,6 +314,9 @@ class CrewRuntime:
                 "action": parsed.command.get("action"),
             }
 
+        if (writer := signin.current()) is not None:
+            meta["by"] = writer.id
+            meta["by_name"] = writer.name
         msg = self.store.add_message(
             space_id, "user", text, to_agent_id=to_id, meta=meta
         )
@@ -399,15 +407,22 @@ class CrewRuntime:
         )
         active_run = self._space_run.get(space_id)
         if active_run:
+            self._note_writer(active_run)
             self._route_operator(space_id, manager, env, to_id)
             return {"run_id": active_run, "queued": True}
 
         run_id = self._start_run(
             space_id, manager, provider=turn_provider, model=turn_model
         )
+        self._note_writer(run_id)
         if to_id != manager["id"]:
             self._route_operator(space_id, manager, env, to_id, notify_manager=False)
         return {"run_id": run_id, "command": (parsed.command or {}).get("slash")}
+
+    def _note_writer(self, run_id: str) -> None:
+        """Who wrote into a job, so sign-in can tell whose question it asks. "" is nobody."""
+        writer = signin.current()
+        self.run_writers.setdefault(run_id, set()).add(writer.id if writer else "")
 
     def _mention_target(
         self,
@@ -2378,6 +2393,16 @@ class CrewRuntime:
         return bots.fit_specs(specs)
 
     async def _execute_tool(
+        self, ctx: RunContext, row: dict[str, Any], tc: ToolCall, *, is_manager: bool
+    ) -> str:
+        """One tool. While it runs, the vault knows which helper is behind it."""
+        mark = vault_client.ASKING.set(vault_client.asking_for(self.store, ctx.space_id))
+        try:
+            return await self._run_tool(ctx, row, tc, is_manager=is_manager)
+        finally:
+            vault_client.ASKING.reset(mark)
+
+    async def _run_tool(
         self, ctx: RunContext, row: dict[str, Any], tc: ToolCall, *, is_manager: bool
     ) -> str:
         name, args = tc.name, tc.args

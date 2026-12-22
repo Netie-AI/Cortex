@@ -21,6 +21,7 @@ from typing import Any
 
 import httpx
 
+from CortexOS.crew import vault_client
 from CortexOS.crew.llm import LLMError, LLMResult, ToolCall, _parse_args
 from CortexOS.integrations import freeroute as core
 from CortexOS.integrations import openvault_client
@@ -258,6 +259,17 @@ def list_vault_keys(
     now = time.monotonic()
     if not fresh and _VAULT_CACHE[0] > 0 and now - _VAULT_CACHE[0] < ttl:
         return [dict(row) for row in _VAULT_CACHE[1]]
+    if vault_client.joined():
+        # OpenVault asks for its admin token on /api/keys. The join shows the same rows without it.
+        try:
+            held = [i for i in vault_client.items() if i.get("kind") == "ai"]
+        except vault_client.VaultProblem:
+            held = []
+        rows = [
+            {"id": str(i["ref"]), "label": i["label"], "provider": i["service"], "enabled": i["tested"] != "off"} for i in held
+        ]
+        _VAULT_CACHE = (now, tuple(r for r in map(_public_vault_row, rows) if r))
+        return [dict(row) for row in _VAULT_CACHE[1]]
     try:
         with httpx.Client(timeout=timeout) as client:
             resp = client.get(f"{base_url()}/api/keys")
@@ -438,41 +450,27 @@ def arm_source(label: str, armed: bool, *, slug: str | None = None) -> dict[str,
 
 
 def upsert_env_key(env_key: str, secret: str) -> dict[str, Any]:
-    """Store one secret in OpenVault forever. Never logs the secret."""
+    """Put one AI key into OpenVault, which tests it and spends it. Never logs or returns the secret.
+
+    It goes through the join (``vault_client``), so it needs no admin token here. A provider that
+    OpenVault cannot test with a key alone is added on OpenVault's own page.
+    """
     if os.environ.get("CREW_OPENVAULT", "1") == "0":
         return {"ok": False, "detail": "CREW_OPENVAULT=0"}
     secret = secret.strip()
     if not secret:
         return {"ok": False, "detail": "empty secret"}
     provider = _ENV_TO_PROVIDER.get(env_key, "custom")
-    payload: dict[str, Any] = {
-        "env_key": env_key,
-        "secret": secret,
-        "label": env_key,
-    }
-    if env_key == "CURSOR_API_KEY":
-        payload["base_url"] = os.environ.get("CREW_CURSOR_BASE_URL", "https://api.cursor.com/v1")
-        payload["provider"] = "custom"
+    if provider == "custom":
+        return {"ok": False, "detail": f"{env_key}: add this one on OpenVault's own page, under All details"}
     try:
-        with httpx.Client(timeout=8.0) as client:
-            resp = client.post(f"{base_url()}/api/keyvault/upsert", json=payload)
-        if resp.status_code >= 400:
-            return {"ok": False, "detail": f"HTTP {resp.status_code}: {resp.text[:200]}"}
-        data = resp.json()
-        first = (data.get("results") or [{}])[0]
-        key = first.get("key") or {}
-        ok = bool(data.get("ok") and first.get("ok"))
-        if ok:
-            reset_vault_cache()
-        return {
-            "ok": ok,
-            "label": env_key,
-            "id": key.get("id"),
-            "provider": key.get("provider") or provider,
-            "action": first.get("action"),
-        }
-    except httpx.HTTPError as exc:
-        return {"ok": False, "detail": f"{type(exc).__name__}"}
+        made = vault_client.add(provider, "", {"key": secret}, helpers=())
+    except vault_client.VaultProblem as exc:
+        if exc.why == "duplicate":
+            return {"ok": True, "label": env_key, "id": "", "provider": provider, "action": "kept"}
+        return {"ok": False, "detail": str(exc), "locked": isinstance(exc, vault_client.VaultLocked)}
+    reset_vault_cache()
+    return {"ok": True, "label": env_key, "id": made["ref"], "provider": provider, "action": "created"}
 
 
 def push_env_keys() -> dict[str, Any]:

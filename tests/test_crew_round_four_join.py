@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from CortexOS.crew import company_app, netie_loop, outputs, outputs_routes, policy
+from CortexOS.crew import company_app, hosts, mail, netie_loop, outputs, outputs_routes, policy
 
 
 @pytest.fixture(autouse=True)
@@ -20,6 +20,7 @@ def _customer(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize("name", ["doc_new", "doc_suggest", "start_campaign", "make_video"])
 def test_a_private_thread_puts_nothing_where_the_company_reads(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    monkeypatch.setenv("CREW_SIGNIN", "1")
     monkeypatch.setattr(netie_loop, "owner_here", lambda: "ann")
     said = company_app.run_tool(name, {"title": "Pay", "text": "secret", "doc": "x", "file_id": "0" * 32}, "Netie")
     assert said.startswith("DENIED") and "private thread" in said
@@ -42,5 +43,37 @@ def test_a_private_file_and_its_picture_are_its_owners_only(tmp_path: Path, monk
 
 
 def test_every_new_tool_is_known_to_the_policy() -> None:
-    assert {"doc_find", "doc_read", "doc_new", "doc_suggest", "start_campaign", "make_video", "where_is"} <= set(company_app.TOOL_NAMES)
+    assert {"doc_find", "doc_read", "doc_new", "doc_suggest", "start_campaign", "make_video", "where_is", "mail_find", "mail_read", "mail_draft"} <= set(company_app.TOOL_NAMES)
     assert company_app.TOOL_NAMES <= set(policy.INTERNAL_TOOLS) | {company_app.FIGURES}
+
+
+def test_a_private_file_cannot_ride_in_the_companys_mail(tmp_path: Path) -> None:
+    files = outputs.prepare(tmp_path)
+    outputs.put(files)
+    with outputs.private("ann"):
+        kept = files._keep("pptx", "Pay review", b"PK", "Netie", "space-1")
+    with pytest.raises(mail.MailError, match="private thread"):
+        mail.made_file(kept["id"])
+
+
+def _asks(**headers: str) -> int:
+    app = FastAPI()
+    app.add_middleware(hosts.Hosts)
+    app.post("/x")(lambda: {"ok": True})
+    return TestClient(app, base_url="http://192.168.1.5:8806").post("/x", headers={k.replace("_", "-"): v for k, v in headers.items()}).status_code
+
+
+@pytest.mark.parametrize(
+    ("headers", "code"),
+    [
+        ({}, 200),  # a program, no browser
+        ({"sec_fetch_site": "same-origin", "origin": "http://192.168.1.5:8806"}, 200),
+        ({"origin": "http://192.168.1.5:8806"}, 200),  # plain http on the LAN: browsers leave sec-fetch out
+        ({"sec_fetch_site": "cross-site", "origin": "https://evil.example"}, 403),
+        ({"sec_fetch_site": "same-site"}, 403),
+        ({"origin": "https://evil.example"}, 403),
+        ({"origin": "null"}, 403),
+    ],
+)
+def test_another_sites_page_can_change_nothing(headers: dict[str, str], code: int) -> None:
+    assert _asks(**headers) == code

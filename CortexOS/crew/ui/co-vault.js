@@ -1,0 +1,115 @@
+"use strict";
+/* The vault: keys and sign-ins that helpers use without seeing them. They live in OpenVault, on the computer
+   Netie runs on. A secret goes from a box on this page to the server and never comes back: no answer holds one,
+   and the box is emptied the moment it is sent. */
+(() => {
+  const { h, btn, api, section } = Co;
+  const GOOD = { ok: ["Works", "vault-ok"], failed: ["Not accepted", "vault-bad"], auth_fail: ["Not accepted", "vault-bad"], off: ["Off", "vault-off"], "": ["Not tested", "vault-off"], unknown: ["Not tested", "vault-off"] };
+  const WHAT = { used: "used it", refused: "was refused", added: "Added", replaced: "Replaced", tested: "Tested, it works", "test failed": "Tested, it did not work", "not tested": "Could not be tested", allowed: "may use it now", stopped: "may not use it any more", "taken away": "Taken away" };
+  const DAYS = [["0", "Until I stop it"], ["1", "Today and tomorrow"], ["30", "30 days"], ["90", "90 days"], ["365", "1 year"]];
+  const ago = (t) => { if (!t) return ""; const s = Math.max(0, Date.now() / 1000 - t); return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : Co.niceDay(Co.iso(new Date(t * 1000))); };
+  const handed = (x) => x.kind === "key" || x.kind === "signin";
+  let page = null, open = "", said = "";
+  Look.ICONS.vault = "M5 10.5h14v9H5zM8 10.5V8a4 4 0 0 1 8 0v2.5M12 14v2";
+
+  /* ---- a box with fields; what was typed is gone when it is sent or shut ---- */
+  let n = 0;
+  function secretField(f, { need = true } = {}) {
+    const id = "v" + ++n, input = h("input", { id, name: f.id, type: f.secret ? "password" : "text", required: need && !f.optional, autocomplete: "off", spellcheck: "false", autocapitalize: "none", "data-1p-ignore": "", "data-lpignore": "true", placeholder: f.secret ? "Paste it here" : f.hint });
+    return h("div", { class: "field" }, h("label", { for: id }, f.label, f.optional && " (if you have it)"), f.secret && f.hint && h("small", { class: "mute" }, f.hint), input);
+  }
+  function choose(label, name, pairs) { const id = "v" + ++n; return h("div", { class: "field" }, h("label", { for: id }, label), h("select", { id, name }, pairs.map(([v, t]) => h("option", { value: v }, t)))); }
+  function box(title, kids, ok, send) {
+    const el = document.getElementById("coBox"), err = h("p", { class: "err", role: "alert" }), go = h("button", { type: "submit", class: "btn btn--main" }, ok);
+    const empty = () => { for (const i of el.querySelectorAll("input")) if (i.type === "password") i.value = ""; };
+    const form = h("form", { onsubmit: async (e) => {
+      e.preventDefault(); const values = Object.fromEntries(new FormData(form)); err.replaceChildren(); go.disabled = true; go.textContent = "Testing";
+      try { await send(values, false); el.close(); await Co.refresh(); }
+      catch (x) { err.append(x.message); if (/did not answer|stopped answering|slow down|problem just now/.test(x.message)) err.append(" ", h("button", { type: "button", class: "plain", onclick: async () => { try { await send(values, true); el.close(); await Co.refresh(); } catch (y) { err.replaceChildren(y.message); } } }, "Save it without a test")); }
+      finally { go.disabled = false; go.textContent = ok; }
+    } }, h("h2", {}, title), kids, err, h("div", { class: "box__do" }, btn("Cancel", () => el.close()), go));
+    el.addEventListener("close", () => { empty(); el.replaceChildren(); }, { once: true });
+    el.replaceChildren(form); if (!el.open) el.showModal(); (form.querySelector("input,select") || go).focus();
+  }
+
+  /* ---- add ---- */
+  function add() {
+    const el = document.getElementById("coBox"), groups = [["Mail, shops and sites", ["signin", "key"]], ["AI", ["ai"]]], list = h("div", { class: "vault-pick" });
+    const find = h("input", { class: "input", type: "search", placeholder: "Find a service", "aria-label": "Find a service", oninput: () => draw() });
+    function draw() {
+      const want = find.value.trim().toLowerCase();
+      list.replaceChildren(...groups.flatMap(([title, kinds]) => { const xs = page.services.filter((s) => kinds.includes(s.kind) && s.name.toLowerCase().includes(want)); return xs.length ? [h("h3", {}, title), h("div", { class: "vault-pick__g" }, xs.map((s) => h("button", { type: "button", class: "btn", onclick: () => details(s) }, s.name)))] : []; }));
+      if (!list.firstChild) list.append(h("p", { class: "mute" }, "Not on the list. Clear the search and choose Something else."));
+    }
+    draw(); el.replaceChildren(h("form", { method: "dialog" }, h("h2", {}, "What do you want to add?"), find, list, h("div", { class: "box__do" }, h("button", { type: "submit", class: "btn", formnovalidate: true }, "Cancel")))); el.showModal(); find.focus();
+  }
+  function details(s) {
+    const own = s.id === "mail" ? "mail" : ["hubspot", "stripe", "shopify", "airtable", "github"].includes(s.id) ? "connections" : "";
+    const ticks = s.kind !== "ai" && h("fieldset", { class: "ticks vault-who" }, h("legend", {}, "Who may use it"), page.helpers.map((p) => h("label", {}, h("input", { type: "checkbox", name: "who", value: p.id, checked: p.id === own }), h("span", {}, p.name))));
+    box(s.name, [s.steps.length > 0 && h("ol", { class: "vault-steps" }, s.steps.map((t) => h("li", {}, t))), s.link && h("p", {}, h("a", { href: s.link, target: "_blank", rel: "noreferrer noopener" }, `Open ${s.name}`)),
+      s.fields.map((f) => secretField(f)), h("div", { class: "field" }, h("label", { for: "vName" }, "Name in your list"), h("input", { id: "vName", name: "label", value: s.name, maxlength: "80", autocomplete: "off" })), ticks,
+      s.kind === "ai" && h("p", { class: "mute small" }, "OpenVault pays with this key when a helper asks an AI. Nobody is handed the key.", s.id === "anthropic" && " Claude is used only where the routing of OpenVault names it.")],
+    s.tested ? "Test and save" : "Save", async (v, untested) => {
+      const fields = Object.fromEntries(s.fields.map((f) => [f.id, v[f.id]]).filter(([, x]) => x)), who = ticks ? [...ticks.querySelectorAll("input:checked")].map((i) => i.value) : [];
+      const made = (await api("/vault/add", { json: { service: s.id, label: v.label || s.name, fields, helpers: who, untested } })).item;
+      open = made.id; Co.said(made.tested === "ok" ? `${made.label} is saved, and it works` : `${made.label} is saved. It is not tested`);
+    });
+  }
+
+  /* ---- one saved thing ---- */
+  function replace(x) { const s = page.services.find((y) => y.id === x.service); box(`Replace ${x.label}`, [h("p", { class: "mute" }, "The new one is tested first. If it does not work, the old one stays. Who may use it stays the same."), s.fields.filter((f) => f.secret).map((f) => secretField(f))], "Test and replace", async (v, untested) => { await api(`/vault/${x.id}/replace`, { json: { fields: v, untested } }); Co.said(`${x.label} is replaced`); }); }
+  function allow(x) {
+    const free = page.helpers.filter((p) => !x.helpers.some((g) => g.helper === p.id && !g.over));
+    if (!free.length) { Co.said("Everybody here may use it already"); return; }
+    box(`Who else may use ${x.label}?`, [choose("Helper", "helper", free.map((p) => [p.id, p.name])), choose("For how long", "days", [...DAYS.slice(2), DAYS[1], DAYS[0]]), h("p", { class: "mute small" }, `Only for ${x.service_name}. The helper does not see it, and each use is written down.`)], "Allow", async (v) => { await api(`/vault/${x.id}/allow`, { json: { helper: v.helper, until: v.days === "0" ? null : Co.plusDays(Number(v.days)) } }); Co.said("Allowed"); });
+  }
+  function takeAway(x) {
+    const el = document.getElementById("coBox"), err = h("p", { class: "err", role: "alert" });
+    el.replaceChildren(h("form", { onsubmit: async (e) => { e.preventDefault(); try { await api("/vault/" + x.id, { method: "DELETE" }); el.close(); Co.said(`${x.label} is taken away`); await Co.refresh(); } catch (y) { err.textContent = y.message; } } }, h("h2", {}, `Take away ${x.label}?`), h("p", {}, "It is deleted from the vault and nobody can use it from now on. This cannot be undone. The list of who used it stays."), err, h("div", { class: "box__do" }, btn("Keep it", () => el.close()), h("button", { type: "submit", class: "btn btn--bad" }, "Take away")))); el.showModal();
+  }
+  async function test(x, e) { const b = e.target; b.disabled = true; b.textContent = "Testing"; await Co.act(async () => { const got = await api(`/vault/${x.id}/test`, { json: {} }); said = got.ok ? "" : got.said || "It did not work."; if (got.ok) Co.said(`${x.label} works`); await Co.refresh(); }); b.disabled = false; b.textContent = "Test"; }
+
+  function row(x) {
+    const [word, cls] = GOOD[x.tested] || ["No answer", "vault-warn"], live = x.helpers.filter((g) => !g.over), known = page.services.find((s) => s.id === x.service);
+    const who = x.kind === "ai" ? "Every helper" : !handed(x) ? "Only you" : live.length ? live.slice(0, 2).map((g) => g.name).join(", ") + (live.length > 2 ? ` and ${live.length - 2} more` : "") : "Nobody yet";
+    const used = x.last_used ? `Used ${x.last_used.name ? "by " + x.last_used.name + " " : ""}${ago(x.last_used.at)}` : "Not used yet";
+    const about = [x.service_name !== x.label && x.service_name, x.account].filter(Boolean).join(", ") || x.service_name;
+    const el = h("details", { class: "vault-row", open: open === x.id, ontoggle: (e) => { if (e.target.open) { if (open !== x.id) said = ""; open = x.id; } else if (open === x.id) open = ""; } },
+      h("summary", {}, h("span", { class: "vault-row__n" }, h("b", {}, x.label), h("span", { class: "mute" }, about, x.last4 && h("span", { class: "vault-4" }, `, ends in ${x.last4}`))), h("span", { class: "vault-row__w" }, h("span", {}, who), h("span", { class: "mute" }, used)), h("span", { class: "mark " + cls }, word)),
+      h("div", { class: "vault-row__in" }, !x.yours && h("p", { class: "mute" }, "This was added in OpenVault. Change it on OpenVault's own page."),
+        x.yours && h("div", { class: "acts" }, known?.tested && btn("Test", (e) => test(x, e), { class: "btn--small" }), known && x.can_replace !== false && btn("Replace", () => replace(x), { class: "btn--small" }), handed(x) && btn("Let a helper use it", () => allow(x), { class: "btn--small" }), btn("Take away", () => takeAway(x), { class: "btn--small btn--bad" })),
+        said && open === x.id && h("p", { class: "err", role: "alert" }, said),
+        x.kind === "ai" ? h("p", { class: "mute" }, "OpenVault pays with this key when a helper asks an AI. Nobody is handed the key.") : handed(x) && h("ul", { class: "plainlist vault-who2", role: "list", "aria-label": "Who may use it" }, x.helpers.length ? x.helpers.map((g) => h("li", {}, h("span", {}, h("b", {}, g.name), " ", h("span", { class: "mute" }, g.over ? "ended" : g.until ? "until " + Co.niceDay(g.until) : "until you stop it")), btn("Stop", () => Co.act(async () => { await api(`/vault/${x.id}/allow/${g.id}`, { method: "DELETE" }); Co.said(`${g.name} may not use ${x.label} any more`); await Co.refresh(); }), { class: "btn--small btn--quiet" }))) : h("li", { class: "mute" }, "Nobody may use it yet."))));
+    return el;
+  }
+
+  /* ---- locked, and joining ---- */
+  let waiting = 0;
+  function locked(s) {
+    if (s.why !== "not_joined") return h("div", { class: "vault-shut" }, Look.icon("vault"), h("h2", {}, "The vault is locked"), h("p", {}, s.text.replace(/^The vault is locked(: |\. )/, "").replace(/^./, (c) => c.toUpperCase())), h("p", { class: "mute" }, "Nothing is lost. What needs a saved key waits until the vault is open."), btn("Try again", () => Co.refresh(), { class: "btn--main" }));
+    const where = h("div", {}), start = btn("Join OpenVault", () => Co.act(async () => {
+      const got = await api("/vault/join", { json: {} }); start.hidden = true;
+      where.replaceChildren(h("p", {}, "1. Open the page below. It is on the computer Netie runs on."), h("p", {}, h("a", { class: "btn btn--main", href: got.open, target: "_blank", rel: "noreferrer noopener" }, "Open OpenVault")), h("p", {}, "2. Type this code there and press Approve."), h("p", { class: "vault-code", "aria-label": "Code " + [...got.code].join(" ") }, got.code), h("p", { class: "mute", role: "status" }, "Waiting for your yes. This page goes on by itself."));
+      clearInterval(waiting); waiting = setInterval(async () => {
+        if (!where.isConnected) { clearInterval(waiting); return; }
+        try { const now = await api("/vault/join/check", { json: {} }); if (now.status === "pending") return; clearInterval(waiting); if (now.joined) { Co.said("Joined. The vault is open"); await Co.refresh(); } else { start.hidden = false; where.replaceChildren(h("p", { class: "err" }, "That request was refused or is too old. Ask again.")); } } catch { /* the next look says more */ }
+      }, 2500);
+    }), { class: "btn--main" });
+    return h("div", { class: "vault-shut" }, Look.icon("vault"), h("h2", {}, "Join OpenVault once"), h("p", {}, "Your keys and sign-ins are kept by OpenVault on this computer. Say yes there one time, and Netie can use what you allow."), start, where);
+  }
+
+  Co.page("vault", { title: "Vault", async render(el) {
+    page = await api("/vault");
+    const ready = page.state.ready, old = page.old_keys.length;
+    Co.add(el, [Co.head("Vault", "Keys and sign-ins, saved once. Helpers use them without seeing them.", ready && btn("Add", add, { class: "btn--main" }))]);
+    if (!ready) { el.append(locked(page.state)); return; }
+    if (old) el.append(h("div", { class: "note note--ask vault-old" }, h("p", {}, h("b", {}, `${Co.some(old, "key")} from before ${old === 1 ? "is" : "are"} still in a file of this app. `), "Move them, so that only the vault holds them."), btn("Move to the vault", () => Co.act(async () => { const got = await api("/vault/old-keys/move", { json: {} }), left = Object.values(got.refused); Co.said(left.length ? `Moved ${got.moved.length}. ${left[0]}` : `Moved ${Co.some(got.moved.length, "key")}`); await Co.refresh(); }), { class: "btn--small" })));
+    const log = page.uses.length ? h("ul", { class: "plainlist vault-log", role: "list" }, page.uses.slice(0, 14).map((u) => h("li", {}, h("span", {}, h("b", {}, u.label), h("span", { class: u.result === "refused" ? "vault-no" : "mute" }, `${u.name ? u.name + " " : ""}${WHAT[u.result] || u.result}${u.why && u.result === "used" ? ", " + u.why : ""}`)), h("time", { class: "mute" }, ago(u.at))))) : h("p", { class: "mute" }, "Nothing yet.");
+    el.append(page.items.length ? h("div", { class: "one" }, h("div", { class: "vault-list" }, page.items.map(row)), h("div", { class: "one__facts" }, section("Who used what", "", log)))
+      : h("div", { class: "vault-shut" }, Look.icon("vault"), h("h2", {}, "Nothing saved yet"), h("p", {}, "Add your mailbox, a shop or an AI key. You paste it once, it is tested, and after that only its last 4 show."), btn("Add the first one", add, { class: "btn--main" })));
+  } });
+
+  /* A secret that was pasted into a chat or a doc was covered by the server. Say so where it was typed. */
+  const plain = window.fetch.bind(window);
+  window.fetch = async (...a) => { const res = await plain(...a), what = res.headers.get("x-crew-covered"); if (what) Look.toast(`I covered a ${what.split(", ").join(" and a ")} in what you wrote. It was not saved or sent to a model. If it was real, change it and put the new one in the Vault.`, { text: "Open the Vault", run: () => Co.go("vault") }); return res; };
+})();

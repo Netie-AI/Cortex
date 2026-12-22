@@ -995,6 +995,7 @@ ROOM_TOOLS = (
     | frozenset(company.TOOL_NAMES)
     | frozenset(outputs.TOOL_NAMES)
     | docs_store.TOOL_NAMES
+    | frozenset({"mail_find", "mail_read", "mail_draft"})
     | frozenset({"gathered_data", "search_gathered_text"})
     | TOOL_NAMES
 )
