@@ -901,7 +901,7 @@ class Mail:
             return "There are no words in it yet."
         left = [b for b in _json(draft["blanks"]) if b in exact["body"]]
         if left:
-            return f"There is still a blank to fill: {', '.join(b.strip('[]') for b in left[:3])}."
+            return f"There is still a blank to fill: {', '.join(b.strip('[]?. ') for b in left[:3])}."
         return "" if exact["subject"] else "Give it a subject."
 
     def _warn(self, exact: Mapping[str, Any]) -> str:
@@ -1365,6 +1365,9 @@ def _work(every: float) -> None:
     last = 0.0
     while not _stop.is_set():
         try:
+            if _root is None or not (companies.folder(_root, companies.current()) / "mail.db").is_file():
+                _stop.wait(1.0)  # nobody opened the Mail page yet: nothing is made for them
+                continue
             here = current()
             here.run_due()
             woken = here.wake.is_set()

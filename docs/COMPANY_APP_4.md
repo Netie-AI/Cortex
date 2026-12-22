@@ -54,6 +54,20 @@ choice, sends one reply from the mail page, and finds the slides and the video a
 - After sending: it is in Sent (read back), or it says it failed and why. Never sent twice: the message id is fixed before the first try.
 - Tools for helpers: `mail_find`, `mail_read`, `mail_draft` (with files). No send tool.
 
+As built (part M). Also `mail_wire.py` (the two servers), `mail_read.py` (one mail to words, files and a safe page), `mail_draft.py` (sorting, drafts, the figure check).
+- **A send needs three things:** a request this page made in the person's browser for the company it was drawn for (`mail_routes.hand`), a key given out when the exact mail was shown to that
+  person, and the seal of that mail, worked out again at the press. A key works once. `POST /send {items: [{key, seal}], at?}`.
+- **A send moves one way:** waiting, sending, then sent, failed or unknown. "Handed over" is on the disk before the first byte that could lead to a sent mail. Cut off before it: "not sent". After it: "not known, look in
+  Sent", held until the person looks or says it was not sent. One bad address means nobody gets it. A chosen time that passed by more than an hour while Netie was off is held, not caught up.
+- **A company's own mail server on its LAN** is refused by the form, like every inside address. Whoever runs the computer can name it in `CREW_MAIL_LAN_HOSTS`; this machine itself and link-local addresses stay refused. `CREW_MAIL_CA` adds
+  a certificate file. The certificate is always checked. Ports 993, 143 with STARTTLS, 465, 587 with STARTTLS.
+- A reply goes to the address that wrote, not to a Reply-To, which is only named in a note. A helper can address a new mail only to somebody on record. A first-time writer in a known conversation is pointed out.
+- The figure check looks for each figure, date, time, number word, code, address and link of a draft in the thread, the record and the figures. It does not know what a figure is about: a right number in a wrong sentence passes, so the person reads it.
+- A mailbox is read up to its newest 5,000 mails for each folder, INBOX and Sent by themselves, others when opened. "Done" is Netie's own mark; only read and unread go back to the mailbox.
+- Routes `/crew/mail`: `/state`, `/threads`, `/threads/{id}` with `/seen /done /move /customer /draft`, `/drafts`, `/drafts/{id}` with `/rewrite /file /made /away /back /eml`, `/send`, `/sends/{id}` with `/undo /look /not-sent`, `/accounts`, `/sync`,
+  `/files`, `/messages/{id}` with `/view /link/{n} /file/{n} /file/{n}/keep /whole`.
+- See it: `python -m tests.crew_mail_fake --port 18797`. Prove it: `python -m tests.crew_mail_rules` takes each rule out and shows that its test fails.
+
 ## Part D: docs, rooms and files (`docs_store.py`, `docs_routes.py` prefix `/crew/docs`, `ui/co-docs.js`, `ui/co-docs.css`)
 
 - Docs: write, headings, lists, tables, checkboxes, links to a customer, deal, task, file or figure with `@`. Saved as Markdown, versions with restore, two people editing never lose words

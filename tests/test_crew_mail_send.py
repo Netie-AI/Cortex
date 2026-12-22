@@ -225,6 +225,14 @@ def test_a_wrong_seal_or_a_key_of_another_draft_is_refused(world: World, page: T
     assert nothing_left(world)
 
 
+def test_an_old_key_does_not_go_with_the_seal_of_a_newer_text(world: World, page: TestClient) -> None:
+    """What this key was given out for was never on the screen with the new words."""
+    old = draft_of(page, world)
+    new = page.patch(f"/crew/mail/drafts/{old['id']}", json={"version": old["version"], "body": "Pay us first.\n"}).json()
+    assert page.post("/crew/mail/send", json={"items": [{"key": old["key"], "seal": new["seal"]}]}, headers=PAGE).status_code == 409
+    assert nothing_left(world)
+
+
 def test_a_key_shown_to_somebody_else_does_not_work(world: World, page: TestClient) -> None:
     draft = draft_of(page, world)
     with pytest.raises(mail.MailError, match="changed after"):
@@ -473,6 +481,7 @@ def test_send_later_waits_can_be_undone_and_goes_once(world: World, page: TestCl
     sid = press(page, draft, at=at).json()["items"][0]["send"]["id"]
     assert world.here.run_due() == 0 and not world.host.got
     assert page.post(f"/crew/mail/sends/{sid}/undo", json={}).status_code == 403  # a person's word too
+    assert page.post(f"/crew/mail/sends/{sid}/undo", json={}, headers={"sec-fetch-site": "same-origin"}).status_code == 409  # drawn for no company
     assert page.post(f"/crew/mail/sends/{sid}/undo", json={}, headers=PAGE).json()["state"] == "undone"
     real, world.here.clock = world.here.clock, lambda: mail.now() + timedelta(hours=2, minutes=1)
     assert world.here.run_due() == 0 and not world.host.got
