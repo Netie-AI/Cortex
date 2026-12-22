@@ -25,7 +25,7 @@ const safe = (fn) => async (...a) => { try { return await fn(...a); } catch (e) 
 const bot = () => S.bots.find((b) => b.id === S.cur);
 const initials = (n) => { const w = String(n || "?").trim().split(/\s+/); return ((w[0] || "?")[0] + (w[1] ? w[1][0] : "")).toUpperCase(); };
 const FACES = ["#0d6b5c", "#2f5d8a", "#7a4a86", "#9a5a1a", "#4d6b1f", "#9b3b4a", "#3d5a63", "#5a4fa0"];
-const faceColor = (b) => /^#[0-9a-f]{6}$/i.test(b.color || "") ? b.color : FACES[[...String(b.id || b.name)].reduce((n, c) => n + c.charCodeAt(0), 0) % FACES.length];
+const faceColor = (b) => FACES[[...String(b.id || b.name)].reduce((n, c) => n + c.charCodeAt(0), 0) % FACES.length];
 const face = (b, sm) => `<span class="face${sm ? " face--sm" : ""}${b.busy ? " is-busy" : ""}" style="--face:${faceColor(b)}" aria-hidden="true">${esc(initials(b.name))}</span>`;
 function when(iso, long) {
   const d = new Date(iso); if (!iso || isNaN(d)) return "";
