@@ -105,6 +105,11 @@ INTERNAL_TOOLS = frozenset(
         # Company app (docs/COMPANY_APP.md), customer mode only. None of these sends,
         # deletes or pays: records can be undone and an email is only a draft file.
         "business_figures",
+        # Netie's own (netie_loop.TOOLS): offered only inside its rooms, and none of them acts outside.
+        "netie_remember",
+        "netie_recall",
+        "propose_workflow",
+        "prepare_draft",
         "find_records",
         "read_customer",
         "save_record",

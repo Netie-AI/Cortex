@@ -29,6 +29,7 @@ from CortexOS.crew import (
     connections,
     gather,
     gather_services,
+    netie_loop,
     outputs,
     plan_book,
 )
@@ -56,7 +57,7 @@ FIGURES_SPEC: dict[str, Any] = {
         "parameters": {"type": "object", "properties": {"figure": {"type": "string"}}, "required": []},
     },
 }
-TOOL_NAMES = frozenset({FIGURES}) | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES | plan_book.TOOL_NAMES
+TOOL_NAMES = frozenset({FIGURES}) | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES | plan_book.TOOL_NAMES | netie_loop.TOOL_NAMES
 _gather: gather.GatherStore | None = None
 
 
@@ -103,6 +104,8 @@ def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None =
             return f"DENIED: {companies.NOT_YOURS}"
     if name == FIGURES:
         return _say_figures(str(args.get("figure") or "").strip())
+    if name in netie_loop.TOOL_NAMES:
+        return netie_loop.run_tool(name, args, who)
     if name in plan_book.TOOL_NAMES:
         return plan_book.run_tool(name, args, who)
     if name in GATHER_NAMES:
@@ -296,6 +299,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     from CortexOS.crew.care_routes import build_care_router
     from CortexOS.crew.company_routes import build_company_router
     from CortexOS.crew.gather_routes import build_gather_router
+    from CortexOS.crew.netie_routes import build_netie_router
     from CortexOS.crew.outputs_routes import build_outputs_router
     from CortexOS.crew.plan_routes import build_plan_router
     from CortexOS.crew.team_room import build_team_router
@@ -390,6 +394,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     whole.include_router(activity_router)
     whole.include_router(company_router)
     whole.include_router(build_plan_router(crew))
+    whole.include_router(build_netie_router(crew))
     whole.include_router(gather_router)
     whole.include_router(build_outputs_router(crew, audit=_audit, account=account_facts))
     if customer_mode():

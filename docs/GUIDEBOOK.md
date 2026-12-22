@@ -495,6 +495,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `MISTRAL_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
 | `NETIE_CARE_CODE` | `care_mcp.py` |
 | `NETIE_CARE_URL` | `care_mcp.py` |
+| `NETIE_DAY_TOKENS` | `netie_loop.py` |
 | `NETIE_REVISION` | `care.py` |
 | `OPENAI_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
 | `OPENROUTER_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
@@ -575,6 +576,25 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/gather/{setup_id}/source/{source_id}` | DELETE | `gather_routes.py` |
 | `/crew/gather/{setup_id}` | GET | `gather_routes.py` |
 | `/crew/gather` | GET | `gather_routes.py` |
+| `/crew/netie/cards/{card_id}/answer` | POST | `netie_routes.py` |
+| `/crew/netie/cards` | GET | `netie_routes.py` |
+| `/crew/netie/dock` | GET | `netie_routes.py` |
+| `/crew/netie/instructions/undo/last` | POST | `netie_routes.py` |
+| `/crew/netie/instructions/{version}` | POST | `netie_routes.py` |
+| `/crew/netie/instructions` | GET | `netie_routes.py` |
+| `/crew/netie/known/{known_id}/undo` | POST | `netie_routes.py` |
+| `/crew/netie/known/{known_id}` | DELETE, PATCH | `netie_routes.py` |
+| `/crew/netie/known` | GET, POST | `netie_routes.py` |
+| `/crew/netie/limits` | GET, PUT | `netie_routes.py` |
+| `/crew/netie/room` | GET, POST | `netie_routes.py` |
+| `/crew/netie/step` | POST | `netie_routes.py` |
+| `/crew/netie/threads` | POST | `netie_routes.py` |
+| `/crew/netie/watches/{watch_id}` | DELETE | `netie_routes.py` |
+| `/crew/netie/watches` | GET, POST | `netie_routes.py` |
+| `/crew/netie/workflows/{flow_id}/run` | POST | `netie_routes.py` |
+| `/crew/netie/workflows/{flow_id}/versions/{version}` | POST | `netie_routes.py` |
+| `/crew/netie/workflows/{flow_id}` | PATCH | `netie_routes.py` |
+| `/crew/netie/workflows` | GET | `netie_routes.py` |
 | `/crew/outputs/brand` | GET, PUT | `outputs_routes.py` |
 | `/crew/outputs/deck` | POST | `outputs_routes.py` |
 | `/crew/outputs/email-draft` | POST | `outputs_routes.py` |

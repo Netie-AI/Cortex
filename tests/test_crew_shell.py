@@ -52,6 +52,8 @@ def base() -> Iterator[str]:
 @pytest.fixture()
 def tab(browser: Any, base: str) -> Iterator[Any]:
     ctx = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
+    # The shell on its own: Netie's part has its own server and tests, and takes the dock when it loads.
+    ctx.route("**/co-netie.js", lambda r: r.fulfill(body="", content_type="text/javascript"))
     page = ctx.new_page()
     page.faults = []
     page.on("pageerror", lambda e: page.faults.append(str(e)))
@@ -110,7 +112,8 @@ def test_right_click_and_the_keyboard_give_the_same_menu(tab: Any) -> None:
     assert tab.evaluate("document.activeElement.innerText").startswith("Doing")
     tab.keyboard.press("Enter")
     tab.wait_for_selector('[data-id="T-3"] .dotbtn[data-s="doing"]')
-    assert tab.locator(".menu").count() == 0 and "T-3 moved to Doing" in tab.inner_text("#said")
+    tab.wait_for_selector("#said >> text=T-3 moved to Doing")
+    assert tab.locator(".menu").count() == 0
 
 
 def test_many_tasks_at_once_with_one_undo(tab: Any) -> None:

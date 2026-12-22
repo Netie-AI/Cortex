@@ -18,7 +18,7 @@ UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
 OURS = sorted([UI / "company.js", UI / "company.css", UI / "look.css", UI / "shell.js", *UI.glob("co-*.js"), *UI.glob("co-*.css")])
 SCRIPTS = [p for p in OURS if p.suffix == ".js"]
 PAGES = ["today", "netie", "customers", "deals", "plan", "tasks", "numbers", "setup", "activity", "care"]
-LATER = {"netie", "plan", "care"}  # their own part brings the page; until then shell.js shows an empty one
+LATER: set[str] = set()
 
 
 def test_every_new_file_is_ascii_without_long_dashes() -> None:
@@ -50,7 +50,7 @@ def test_every_page_in_the_rail_exists() -> None:
     assert [a for a, _ in links] == PAGES
     assert all(a == b for a, b in links)
     made = {m for p in SCRIPTS for m in re.findall(r'Co\.page\("([a-z]+)"', p.read_text(encoding="utf-8"))}
-    assert made - LATER == set(PAGES) - LATER | {"team"}  # the team room and the helpers are opened from Netie
+    assert made == set(PAGES) | {"team"}  # the team room and the helpers are opened from Netie
     company, shell = ((UI / n).read_text(encoding="utf-8") for n in ("company.js", "shell.js"))
     assert 'for (const p of ["netie", "plan", "care"]) if (!pages[p]) page(p, Look.standIn(p));' in company
     assert "function standIn(name)" in shell and '"#/helpers"' in shell

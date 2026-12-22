@@ -95,6 +95,19 @@ One set of work, three views that share selection and edits: **Network**, **Gant
   quiet switch, and a count of cards used, changed and refused shown to the person. Nothing is sent, paid, deleted or
   posted by Netie. It can never press its own yes.
 
+As built (part N). One Crew chat is the company room, so approvals, helpers, files and the event stream are the ones there already;
+a private thread is a chat with an owner (`bot_profiles.room`). What is known, the cards and the workflows are in `netie.db` in the company's folder.
+- **Only a person teaches.** `Brain.learn` looks its source up: a message row a person wrote, or an answer row. Quoted, fenced and forwarded text in
+  a message is not that person's word. What a model wants kept needs the person's exact words as a quote, or it becomes a card that asks.
+- **Steps** (`netie_work.ACTIONS`) are a closed, typed list. None sends, pays, deletes or posts. `check` reads the data again: every row of the finished
+  file, every figure on a slide against a second build, and model words against the rows only.
+- **Netie's own tools:** `netie_remember`, `netie_recall`, `propose_workflow`, `prepare_draft`, offered only inside its rooms, where the tool list is closed (`ROOM_TOOLS`).
+- **Routes** `/crew/netie`: `GET|POST /room`, `POST /threads`, `POST /step {does: "figure", what, columns}`, `GET /cards`, `POST /cards/{id}/answer {answer: good|change|no, words?, edit?: {columns}}`,
+  `GET|POST /known`, `PATCH|DELETE /known/{id}`, `POST /known/{id}/undo`, `GET /workflows`, `PATCH /workflows/{id} {words}|{on}`, `POST /workflows/{id}/versions/{n} {yes}`, `POST /workflows/{id}/run`,
+  `GET /instructions`, `POST /instructions/{version} {yes}`, `POST /instructions/undo/last`, `GET|POST /watches`, `DELETE /watches/{id}`, `GET|PUT /limits`, `GET /dock?page=&record=`.
+- The loop comes round with the routine loop, so it needs `CREW_ROUTINES=1`. `NETIE_DAY_TOKENS` (default 40000) covers what Netie asks a model by itself; answers in the room are counted by the job, as for any helper.
+- See it: `python -m tests.crew_netie_fake --port 18796`. Prove it: `python -m bench.netie_loop.run`, and `python -m bench.netie_loop.rules` takes each rule out and shows that its test fails.
+
 ## Part M: care (`care.py`, `care_routes.py` prefix `/crew/care`, `care_mcp.py`, `ui/co-care.js`, `docs/GUIDEBOOK.md`, `docs/WHITEPAPER.md`)
 
 - **Health page** in plain words: what works, what does not, what to do. Version now, version available, what is new.
