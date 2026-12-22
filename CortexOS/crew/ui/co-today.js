@@ -12,7 +12,7 @@
     const lists = await Promise.all(waiting.map(async (b) => { try { return rows(await api("/confirms?space_id=" + encodeURIComponent(b.id))).filter((c) => !c.status || c.status === "pending").map((c) => ({ ...c, bot: b })); } catch { return [{ bot: b }]; } }));
     return lists.flat();
   }
-  const ASK = { pointer_act: "wants to use your computer", web_fetch: "wants to open a web page" };
+  const ASK = { pointer_act: "wants to use your computer", desktop_do: "wants to use your computer", web_fetch: "wants to open a web page" };
   const asks = (c) => ASK[String(c.tool || "").split(".").pop()] || "is waiting for your yes";
 
   Co.taskEntry = (t, side) => {

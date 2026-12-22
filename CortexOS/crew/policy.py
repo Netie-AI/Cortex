@@ -48,12 +48,13 @@ READ_ONLY_TOOLS = frozenset(
         # Pointer, through pointer_bridge
         "pointer_status",
         "pointer_observe",
+        "desktop_see",
     }
 )
 
 # The operator reads every one of these. A standing or session grant covers a
 # tool name, and here one name reaches the whole desktop.
-ALWAYS_ASK_TOOLS = frozenset({"pointer_act"})
+ALWAYS_ASK_TOOLS = frozenset({"pointer_act", "desktop_do"})
 
 # Crew-internal tools: orchestration and governed engine reads. cortex_ask is
 # a read against the running engine's own governed answer path (the engine

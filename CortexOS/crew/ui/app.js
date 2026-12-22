@@ -80,10 +80,10 @@ function stepText(m) {
     ask_agent: "Asked " + (a.to || a.name || "a teammate"), send_to_agent: "Sent work to " + (a.to || a.name || "a teammate"), broadcast: "Told the whole team", wait_for_replies: "Waited for the team",
     remember: "Remembered " + (a.name || "something"), recall: "Checked its notes", forget: "Forgot " + (a.name || "a note"),
     ask_business: "Asked your business data", cortex_insights: "Asked your business data", cortex_ask: "Asked your business data", web_fetch: "Opened " + (a.url || "a web page"),
-    pointer_status: "Checked the computer", pointer_observe: "Looked at the screen", pointer_act: "Used the computer", finish: "Finished",
+    pointer_status: "Checked the computer", pointer_observe: "Looked at the screen", pointer_act: "Used the computer", desktop_see: "Looked at the screen", desktop_do: "Used the computer", finish: "Finished",
   }[t] || "Used " + t.replace(/_/g, " ");
   const bad = /^(denied|tool error|error|refused)/i.test(m.content || "");
-  if (bad && t === "pointer_act") return { text: "The computer steps did not all run", bad, more: m.content };
+  if (bad && (t === "pointer_act" || t === "desktop_do")) return { text: "The computer steps did not all run", bad, more: m.content };
   return { text: bad ? "Not done: " + said.charAt(0).toLowerCase() + said.slice(1) : said, bad, more: bad ? m.content : t === "table_calc" ? a.sql || a.query || "" : t === "ask_business" ? a.question || "" : "" };
 }
 function notice(m) {
@@ -111,6 +111,7 @@ function askCard(c) {
   if (t === "pointer_act" && steps) { title = `Do ${steps.length === 1 ? "this" : "these " + steps.length + " steps"} on your computer?`; body = `<ol>${steps.map((s) => `<li>${stepLine(s)}</li>`).join("")}</ol>`; yes = steps.length === 1 ? "Allow this step" : `Allow these ${steps.length} steps`; }
   else if (t === "pointer_act") { title = "Plan this on your computer?"; body = `<p><q>${esc(a.instruction)}</q></p><p class="mute">Low-risk steps run now. Clicks and opening apps come back to you first.</p>`; }
   else if (t === "job_tokens") { title = `This job has used ${esc(Number(a.used).toLocaleString())} tokens. Go on?`; body = `<p class="mute">The whole team is paused until you answer. If you stop, saved files stay.</p>`; yes = `Go on, up to ${esc(Number(a.more).toLocaleString())} more`; no = "Stop the job here"; }
+  else if (t === "desktop_do" && Array.isArray(a.plain)) { title = `Do ${a.plain.length === 1 ? "this" : "these " + a.plain.length + " steps"} on your computer?`; body = `${a.where ? `<p><b>${esc(a.where)}</b></p>` : ""}<ol>${a.plain.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>`; yes = a.plain.length === 1 ? "Allow this step" : `Allow these ${a.plain.length} steps`; }
   else if (t === "web_fetch") { title = "Open this web page?"; body = `<p>${esc(a.url)}</p>`; }
   return `<article class="ask"><h2>${title}</h2>${body}<div class="ask__do"><button class="btn btn--main" type="button" data-ask="${esc(c.id)}" data-do="yes">${yes}</button><button class="btn" type="button" data-ask="${esc(c.id)}" data-do="no">${no}</button>${login ? `<button class="btn" type="button" data-ask="${esc(c.id)}" data-do="me">I'll do it myself</button>` : ""}</div></article>`;
 }
@@ -175,7 +176,7 @@ function drawPanel() {
   if (S.tab === "team") { const team = S.agents.filter((a) => a.name !== "Manager"); box.innerHTML = `<p class="mute">For bigger jobs your helper brings in teammates and checks their work.</p><button class="btn toteam" type="button" data-team>Open the team room</button>${team.map((a) => `<div class="row">${face({ id: a.id, name: a.name, busy: S.busy && a.status === "active" }, true)}<div><b>${esc(a.name.replace(/_/g, " "))}</b><small>${esc({ active: S.busy ? "Working" : "Done", waiting: "Waiting for a reply", failed: "Failed", stopped: "Stopped" }[a.status] || "Done")}${a.last_error ? ": " + esc(a.last_error) : ""}</small></div></div>`).join("") || `<p class="mute">No teammates in this chat yet.</p>`}`; }
   if (S.tab === "routines") box.innerHTML = `<p class="mute">Jobs your helper starts by itself. It still asks before anything risky.</p>${S.status && !S.status.routines_on ? `<div class="note">Routines are switched off on this server, so nothing starts by itself. Run now still works.</div>` : ""}<button class="btn" type="button" data-routine-new>New routine</button>${S.routines.map((r) => `<div class="row"><div><b>${esc(r.name)}</b><small>${esc(r.at)}, ${r.days?.length ? esc(r.days.map((d) => (DAYS.find((x) => x[0] === d) || [0, d])[1]).join(", ")) : "every day"}. ${r.enabled ? "On" : "Off"}${r.last_status ? `. Last time: ${esc(r.last_status)}` : ""}</small><div class="do"><button class="btn" type="button" data-routine="${esc(r.id)}" data-do="run">Run now</button><button class="btn" type="button" data-routine="${esc(r.id)}" data-do="flip">${r.enabled ? "Turn off" : "Turn on"}</button><button class="btn btn--bad" type="button" data-routine="${esc(r.id)}" data-do="del">Delete</button></div></div></div>`).join("")}`;
   if (S.tab === "computer") {
-    const p = S.status?.pointer || {}, used = S.msgs.filter((m) => /^pointer_/.test(tail(m.meta?.tool)));
+    const p = S.status?.pointer || {}, used = S.msgs.filter((m) => /^(pointer|desktop)_/.test(tail(m.meta?.tool)));
     box.innerHTML = `<h2>${p.available ? "Computer control is ready" : "Computer control is off"}</h2><p class="mute">${esc(p.detail || "")}</p><p>Your helper shows you every step first. Nothing is clicked until you allow it.</p>${used.length ? `<div class="steps"><ol>${used.map((m) => { const s = stepText(m); return `<li class="${s.bad ? "bad" : ""}">${esc(when(m.created_at))} ${esc(s.text)}</li>`; }).join("")}</ol></div>` : ""}`;
   }
 }
