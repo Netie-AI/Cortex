@@ -319,7 +319,7 @@ class PastWork:
         self.root.mkdir(parents=True, exist_ok=True)
         self.clock = clock
         self.reader = reader or past_read.Reader()
-        self.lock = threading.RLock()
+        self.lock, self._counting = threading.RLock(), threading.Lock()
         self._seals: dict[str, Seal] = {}
         self._sums: dict[str, dict[str, Any]] = {}
         self._wake, self._idle, self._end = threading.Event(), threading.Event(), False
@@ -517,7 +517,7 @@ class PastWork:
 
     def _sum(self, look: str) -> dict[str, Any]:
         """What was found so far, counted once and then kept up to date."""
-        with self.lock:
+        with self._counting:
             got = self._sums.get(look)
             if got is None:
                 got = self._sums[look] = {"states": Counter(), "kinds": Counter(), "hidden": Counter(), "folders": {}, "last": 0, "private": 0}
@@ -577,6 +577,8 @@ class PastWork:
 
     def work(self) -> None:
         self._wake.set()
+        if self._worker is not None and self._worker.is_alive():
+            return  # without the lock: a page that asks how far it is does not wait for what is being written
         with self.lock:
             if self._end or (self._worker is not None and self._worker.is_alive()):
                 return
