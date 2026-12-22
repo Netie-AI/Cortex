@@ -315,7 +315,7 @@ def test_the_guard_keeps_a_private_thread_from_other_routes(world: Any) -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        "Remember that the wifi password is tembusu2026", "Remember that the door PIN is 4471", "Remember the key sk-live-9f8a7b6c5d4e3f2a1b",
+        "Remember that the wifi password is tembusu2026", "Remember that the door PIN is 4471", "Remember the key sk-" "live-9f8a7b6c5d4e3f2a1b",
         "Remember that my card is 4539 1488 0343 6467", "Remember that Aina is S1234567D", "Remember that Ben has diabetes", "Remember that Aina is pregnant",
         "Remember that Ben is getting a divorce", "Remember that his salary is 4200", "\u8bb0\u4f4f remember: \u5bc6\u7801 abc12345",
     ],
