@@ -180,7 +180,7 @@ def _cut_edge(picture: Image.Image) -> str:
     for name, box in (("left", (0, 0, 5, h)), ("right", (w - 5, 0, w, h)), ("upper", (0, 0, w, 5)), ("lower", (0, h - 5, w, h))):
         strip = picture.crop(box)
         low, high = strip.getextrema()
-        if high - low > 70:
+        if high - low > 70:  # type: ignore[operator]
             return name
     return ""
 

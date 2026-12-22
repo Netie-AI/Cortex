@@ -327,16 +327,24 @@ def test_the_name_of_a_clip_is_only_words(world: Any, clips: dict[str, Path], na
 
 
 def lists_of(path: Path) -> dict[str, bytes]:
-    """Files that name another file, in each way that ffmpeg knows."""
+    """Files that name another file, in each way that ffmpeg knows. "beside" and "above" are ones that a plain ffmpeg 6 follows."""
+
+    def dash(name: str) -> bytes:
+        return (
+            '<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT2S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011"><Period>'
+            f'<AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="1000" mimeType="video/mp4"><BaseURL>{name}</BaseURL></Representation></AdaptationSet></Period></MPD>'
+        ).encode()
+
     return {
         "hls": f"#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\nfile://{path}\n#EXT-X-ENDLIST\n".encode(),
-        "hls with a relative name": f"#EXTM3U\n#EXTINF:5,\n{path}\n#EXT-X-ENDLIST\n".encode(),
-        "concat": f"ffconcat version 1.0\nfile '{path}'\n".encode(),
-        "old concat": f"file '{path}'\n".encode(),
-        "dash": f'<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011"><Period><AdaptationSet><Representation id="1"><BaseURL>file://{path}</BaseURL></Representation></AdaptationSet></Period></MPD>'.encode(),
+        "concat, a file beside it": f"ffconcat version 1.0\nfile {path.name}\n".encode(),
+        "concat, anywhere": f"ffconcat version 1.0\nfile '{path}'\n".encode(),
+        "dash, a file beside it": dash(path.name),
+        "dash, a file above it": dash("../" + path.name),
+        "dash, anywhere": dash(f"file://{path}"),
         "sdp": b"v=0\no=- 0 0 IN IP4 127.0.0.1\ns=x\nc=IN IP4 127.0.0.1\nt=0 0\nm=video 5004 RTP/AVP 96\n",
         "svg": f'<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><image href="file://{path}"/></svg>'.encode(),
-        "m3u after a film's first bytes": b"\x00\x00\x00\x18ftypmp42" + f"\n#EXTM3U\n#EXTINF:5,\nfile://{path}\n".encode(),
+        "a list after a film's first bytes": b"\x00\x00\x00\x18ftypmp42" + f"\nffconcat version 1.0\nfile {path.name}\n".encode(),
         "avi": b"RIFF\x00\x00\x00\x00AVI LIST",
         "text": SECRET.encode() * 20,
     }
@@ -345,37 +353,45 @@ def lists_of(path: Path) -> dict[str, bytes]:
 @needs_ffmpeg
 @pytest.mark.parametrize("kind", sorted(lists_of(Path("/x"))))
 def test_a_file_that_names_another_file_brings_nothing_in(world: Any, clips: dict[str, Path], kind: str) -> None:
-    """The file it points to is a real film with a name of its own, so a reader that followed it would find one."""
+    """The file it points to is a real film, beside it and above it, so a reader that followed it would find one."""
     film_id = small(world)
-    other = world.root / "other.mp4"
-    other.write_bytes(clips["van"].read_bytes())
-    got = drop(world, film_id, lists_of(other)[kind], "trip.mp4")
+    folder = world.films.folder(film_id)
+    for other in (folder / "other.mp4", folder.parent / "other.mp4"):
+        other.write_bytes(clips["van"].read_bytes())
+    got = drop(world, film_id, lists_of(folder / "other.mp4")[kind], "trip.mp4")
     assert got.status_code in {409, 413, 422, 400}, got.text
     assert world.films.view(film_id, "")["clips"] == []
-    assert [p.name for p in world.films.folder(film_id).iterdir()] == []
+    assert [p.name for p in folder.iterdir()] == ["other.mp4"]
+
+
+def pointing(data: bytes, other: Path) -> bytes:
+    """A QuickTime file that says "my pictures are over there": a Macintosh alias in its ``dref``, and nothing of its own left."""
+    here = data.index(b"dref") - 4
+    size = int.from_bytes(data[here : here + 4], "big")
+    path = str(other).encode()
+    path += b"\0" * (len(path) % 2)
+    alias = bytes(10) + b"\0" + bytes(27) + bytes(12) + b"\0" + bytes(63) + bytes(16) + bytes(4) + bytes(16) + (2).to_bytes(2, "big") + len(path).to_bytes(2, "big") + path + b"\xff\xff\0\0"
+    entry = (12 + len(alias)).to_bytes(4, "big") + b"alis" + bytes(4) + alias
+    out = bytearray(data[: here + 12] + (1).to_bytes(4, "big") + entry + data[here + size :])
+    grown = 16 + len(entry) - size
+    for name in (b"dref", b"dinf", b"minf", b"mdia", b"trak", b"moov"):  # every box around it grows with it
+        at = out.rindex(name, 0, here + 8) - 4
+        out[at : at + 4] = (int.from_bytes(out[at : at + 4], "big") + grown).to_bytes(4, "big")
+    start = out.index(b"mdat")
+    long = int.from_bytes(out[start - 4 : start], "big")
+    out[start + 4 : start - 4 + long] = bytes(long - 8)
+    return bytes(out)
 
 
 @needs_ffmpeg
-def test_a_mov_that_keeps_its_pictures_in_another_file_is_refused(world: Any, clips: dict[str, Path]) -> None:
-    """A QuickTime file may say "my data is over there". Here it is the good clip with exactly that written into it."""
-    data = clips["van"].read_bytes()
-    here = data.index(b"dref") - 4
-    size = int.from_bytes(data[here : here + 4], "big")
-    other = (world.root / "other.mp4").resolve()
-    other.write_bytes(data)
-    url = f"file://{other}".encode() + b"\0"
-    entry = (12 + len(url)).to_bytes(4, "big") + b"url " + bytes(4) + url  # flags 0: not in this file
-    pointing = bytearray(data[: here + 12] + (1).to_bytes(4, "big") + entry + data[here + size :])
-    grown = len(entry) + 16 - size
-    pointing[here : here + 4] = (size + grown).to_bytes(4, "big")
-    for name in (b"dinf", b"minf", b"mdia", b"trak", b"moov"):  # every box around it grows with it
-        at = pointing.rindex(name, 0, here + 8) - 4
-        pointing[at : at + 4] = (int.from_bytes(pointing[at : at + 4], "big") + grown).to_bytes(4, "big")
-    pointing = pointing.replace(b"mdat", b"free", 1)  # and nothing of its own is left
+def test_a_mov_that_keeps_its_pictures_in_another_file_brings_nothing_in(world: Any, clips: dict[str, Path], tmp_path: Path) -> None:
+    subprocess.run([video.ffmpeg(), "-loglevel", "error", "-i", str(clips["van"]), "-an", "-c", "copy", "-y", str(tmp_path / "plain.mov")], check=True)  # noqa: S603
+    whole = (tmp_path / "plain.mov").read_bytes()
+    other = (world.root / "other.mov").resolve()
+    other.write_bytes(whole)
     film_id = small(world)
-    got = drop(world, film_id, bytes(pointing), "pointing.mov")
-    if got.status_code == 200:  # read as far as it goes, and it may only hold what was in this file
-        pytest.fail("a clip with no pictures of its own was taken")
+    got = drop(world, film_id, pointing(whole, other), "pointing.mov")
+    assert got.status_code != 200, "pictures of another file came in"
     assert world.films.view(film_id, "")["clips"] == []
 
 
@@ -396,9 +412,11 @@ def test_a_link_in_the_place_of_a_clip_is_not_followed(world: Any, clips: dict[s
 
 @needs_ffmpeg
 def test_sound_that_names_another_file_is_no_sound(world: Any, clips: dict[str, Path]) -> None:
-    for text in (f"#EXTM3U\n#EXTINF:5,\nfile://{clips['van']}\n#EXT-X-ENDLIST\n", f"ffconcat version 1.0\nfile '{clips['van']}'\n"):
+    (world.service.root / "other.mp4").write_bytes(clips["van"].read_bytes())  # it has sound, and lies where a given sound is looked at
+    for kind, text in lists_of(world.service.root / "other.mp4").items():
         with pytest.raises(OutputError):
-            world.service.keep_sound("song.mp3", text.encode())
+            world.service.keep_sound("song.mp3", text)
+            pytest.fail(kind)
 
 
 @needs_ffmpeg
@@ -679,3 +697,59 @@ def test_words_stand_inside_the_picture_in_every_shape_and_language() -> None:
                 for w in group["words"]:
                     assert w["x"] >= 24 and w["x"] + w["w"] <= size[0] - 24 and w["y"] + group["size"] <= size[1] - 24, (shape, w)
                 assert group["until"] - group["at"] >= 0.5
+
+
+# -- in the whole app, with people signed in ------------------------------------------------------------------------------------------------
+
+
+def test_with_sign_in_a_private_film_is_nobody_elses_and_a_draft_is_asked_about(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real app with every layer in front, and the lines the joiner adds."""
+    from tests.crew_whole import Whole
+
+    monkeypatch.setattr(signin, "PARTS", (*signin.PARTS, "/crew/film"))
+    monkeypatch.setenv("CREW_VOICE_DIR", str(tmp_path / "no-voice"))
+    app = Whole(tmp_path, monkeypatch, signed=True)
+    app.app.include_router(build_film_router(app.crew))
+    app.app.router.routes.insert(0, app.app.router.routes.pop())
+    olga = app.owner()
+    mei, vic = app.join(olga, "Mei Lin"), app.join(olga, "Vic Tan", "viewer")
+    try:
+        made = mei.post("/crew/film", json={"story": "object", "title": "Raise for Farid", "private": True}).json()
+        assert made["private"] and made["who"] == "Mei Lin"
+        for other in (olga, vic):
+            assert other.get("/crew/film").json()["total"] == 0
+            assert other.get(f"/crew/film/{made['id']}").status_code == 404
+        assert vic.post("/crew/film", json={"story": "object"}).status_code == 403, "a viewer reads"
+        assert "Raise" not in olga.get("/crew/activity").text and "Raise" not in olga.get("/crew/trail").text
+        films = film.current()
+        me = mei.get("/crew/signin/me").json()
+        viewer = (me.get("person") or me)["id"]
+        with outputs.private(viewer):
+            file = films.service._keep("mp4", "Raise for Farid", b"\0" * 2000, "Mei Lin")
+        films._set(made["id"], state=film.DONE)
+        films._run(made["id"], file_id=file["id"])
+        no = mei.post(f"/crew/film/{made['id']}/draft", json={})
+        assert no.status_code == 409 and "only yours" in no.text
+        yes = mei.post(f"/crew/film/{made['id']}/draft", json={"seen_by_all": True})
+        assert yes.status_code == 200, yes.text
+        link = yes.json()["link"]
+        assert re.fullmatch(r"#/mail/draft-\d+", link)
+        draft = mei.get(f"/crew/mail/drafts/{link.rsplit('-', 1)[1]}").json()
+        assert "Raise for Farid.mp4" in json.dumps(draft) and draft.get("state", "ready") != "sent"
+    finally:
+        app.close()
+
+
+@needs_ffmpeg
+def test_the_pattern_of_a_card_is_whole_before_its_words_come(tmp_path: Path) -> None:
+    """The words fade in on the ground as it is. No box of one colour stands in their place first."""
+    from PIL import ImageChops
+
+    data, plain, scene = film_draw.card("1:1", "#0F766E", "Harbour Lane Hardware and everything else", small="Open today")
+    (tmp_path / "page0.jpg").write_bytes(data)
+    (tmp_path / "page1.jpg").write_bytes(plain)
+    drawn = video.Scene({"size": (1080, 1080), "scenes": [{**scene, "page": 0, "ground": 1, "seconds": 4.0}]}, 0, tmp_path)
+    ground = video._load(tmp_path / "page1.jpg", scene["crop"], drawn.big)
+    off = ImageChops.difference(drawn._stage(0.0)[0], ground[0]).point(lambda v: 255 if v > 12 else 0)
+    assert off.getbbox() is None
+    assert ImageChops.difference(drawn._stage(3.0)[0], ground[0]).point(lambda v: 255 if v > 12 else 0).getbbox() is not None

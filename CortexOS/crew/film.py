@@ -52,7 +52,7 @@ MOST_SCENES, MOST_S = 16, film_check.MOST_S
 #: Quiet before the voice in the first scene, after a move, and after the voice.
 FIRST_S, BEFORE_S, AFTER_S = 0.3, video.PUSH_S + 0.05, 0.55
 SHORTEST_S, END_S = 2.4, 2.8
-VOICE_LUFS, TRUE_PEAK = -15.0, -2.0
+VOICE_LUFS, TRUE_PEAK = -15.0, -2.5
 KINDS = ("title", "slide", "clip", "picture", "end")
 MOVED = "This film was changed somewhere else. This is the newest."
 #: What the page says while it is made: (step, words).
@@ -627,7 +627,7 @@ class Films:
         body = row["body"]
         first = next((s for s in body["scenes"] if s["large"] or s["line"]), body["scenes"][0])
         accent, logo = _look(self.service.brand())
-        data, _ = film_draw.card(body["shape"], accent, first["large"] or first["line"].rstrip("."), small=first["small"], under=self.service.brand()["name"], logo=logo, spoken=False, still=True)
+        data, _, _ = film_draw.card(body["shape"], accent, first["large"] or first["line"].rstrip("."), small=first["small"], under=self.service.brand()["name"], logo=logo, spoken=False, still=True)
         self.service._put(self.folder(film_id) / "still.jpg", data)
         body["kind"] = "picture"
         self._set(film_id, body=body, state=DONE)
@@ -858,9 +858,10 @@ class _Maker:
                     made["parts"] = [{**p, "at": -9.0} for p in made["parts"]]
             elif s["kind"] in {"title", "end"}:
                 last = s["kind"] == "end"
-                data, made = film_draw.card(self.shape, accent, s["large"], small=s["small"], logo=logo if last or i + self.begins == 0 else "", spoken=under, still=i + self.begins == 0)
+                data, plain, made = film_draw.card(self.shape, accent, s["large"], small=s["small"], logo=logo if last or i + self.begins == 0 else "", spoken=under, still=i + self.begins == 0)
                 (self.temp / f"page{page}.jpg").write_bytes(data)
-                made["page"], page = page, page + 1
+                (self.temp / f"page{page + 1}.jpg").write_bytes(plain)
+                made["page"], made["ground"], page = page, page + 1, page + 2
             else:
                 path = film_clips.used(folder, clips[s["clip"]])
                 if s["kind"] == "picture":

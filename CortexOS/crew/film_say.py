@@ -260,7 +260,8 @@ def sayable(text: str, lists: Words, say: Mapping[str, str] | None = None) -> di
             sounds.append(sound)
         pieces.append((token, " ".join(s for s in sounds if s), stop))
         before = core
-    line, held = "", []
+    line = ""
+    held: list[dict[str, Any]] = []
     for i, (token, sound, stop) in enumerate(pieces):
         ahead = " ".join(s for _, s, _ in pieces[i + 1 : i + 3])
         for part in re.findall(r"\?\w+", sound):

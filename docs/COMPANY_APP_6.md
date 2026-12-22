@@ -82,6 +82,22 @@ every time", gets a skill, tries it on two examples, and switches it on for two 
 - A series: a theme for each weekday, one draft a day with picture or video. It ends in a draft. A person posts.
 - Written fresh for this repo from public documentation of the libraries used.
 
+As built (part V). `film.py` keeps and makes films, `film_voice.py` the voice, `film_say.py` words to sounds, `film_words.py` stories and the rules of the text, `film_draw.py` words over the picture, cards and own pictures,
+`film_clips.py` what a person drops in, `film_check.py` the check. Films lie in `outputs/films/`; a film that passed is a file like any other.
+- **Licences, looked up 2026-12-23.** Used: Kokoro-82M weights and voices (Apache-2.0, as ONNX from `kokoro-onnx`, MIT), `onnxruntime` (MIT), numpy (BSD), the word lists of misaki 0.9.4 (Apache-2.0, read as data). Programs beside us:
+  ffmpeg, and tesseract (Apache-2.0) if it is there. **Not used:** the Python package `kokoro-onnx`: it installs espeak-ng and phonemizer, which are GPL-3.0. `film_say.py` stands in their place.
+- **Install the voice once:** `pip install onnxruntime`, then `python -m CortexOS.crew.film_voice install` (125 MB, three fixed addresses, each file with its SHA-256; folder `CREW_VOICE_DIR`, else `<data>/voice`). Nothing is downloaded while serving.
+- **When each word is said** comes from the voice model itself, so there is no speech recogniser. Against a separate forced aligner, 10 sentences, 98 words, three voices: the middle word is 19 to 36 ms off, 9 of 10 within 74 ms, the worst 187 ms.
+- **The words:** a figure that is not on the slides stops the text, also when it is written as a word or as "doubled". A film without slides has no source, so the person writes where each figure is from. A right figure in a wrong sentence is not caught.
+  A name that is in no list is read by plain rules and named on the page, and the person can write how to say it. Slides with customers, debts, costs or stock are never chosen by themselves.
+- **Dropped files:** the first bytes decide what it is, ffmpeg is told the reader and may use only the `file` protocol, playlists and lists are refused, links are not followed, the name is only words. What is used is a new copy.
+- **The check** reads the finished file. Each spoken word is drawn once more and looked for in the picture at its second. Words inside own clips are read by tesseract at two sizes; it can miss small print, and without it the list says "not read".
+  Mended once by itself: loudness, a black beginning of a clip, a picture that stands still. Only a dark or a still stretch can be waved through by a person. A film with a key, an inside address or a private email in it is not given out at all.
+- **Private:** a film of a private thread, of a private file, or that somebody keeps for themselves exists only for them, and is not in the list of jobs. It goes into a mail draft only after a yes, because others see drafts.
+- `/crew/film`: `/shapes`, `/decks`, `/series`, `/voices/{id}/sample`, `/{id}` with `/clip`, `/clips/{id}`, `/look/{n}` (a scene as the film will have it), `/hear/{n}`, `/make`, `/stop`, `/accept`, `/draft`, `/film`, `/still`. Tools: `make_film`, `film_state`.
+- One draft each weekday is made from seven in the morning, only while the copy runs, and only with `build_film_router(crew, daily=True)`.
+- See it: `python -m tests.crew_film_dev --port 18811`. Prove it: `python -m tests.crew_film_rules` takes each rule out and shows that its test fails.
+
 ## Who edits what
 
 W, N, S and V each own their files above and (V: `tests/test_crew_film*.py`; V may change `video.py`) `tests/test_crew_web*.py`, `tests/test_crew_past*.py`, `tests/test_crew_north*.py`, `tests/test_crew_skills*.py`. `import_chats.py` and

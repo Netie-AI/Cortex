@@ -226,7 +226,7 @@ def speak(lines: list[Mapping[str, Any]], voice: str, out: Path, *, speed: float
 
 def _placed(words: list[Mapping[str, Any]], at: list[float], seconds: float) -> list[dict[str, Any]]:
     """When each word on the screen is said. ``at`` holds where each sound begins, and where the last one ends."""
-    out = []
+    out: list[dict[str, Any]] = []
     for w in words:
         begin = min(at[w["from"]], seconds) if w["to"] > w["from"] else out[-1]["until"] if out else 0.0
         end = min(at[w["to"]], seconds) if w["to"] > w["from"] else begin

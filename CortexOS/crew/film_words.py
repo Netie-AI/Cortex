@@ -220,7 +220,7 @@ def suggested(deck: Mapping[str, Any], shape: str = "16:9", most: int = 3) -> li
 def draft(story: str, deck: Mapping[str, Any] | None, picks: Sequence[int], clips: Sequence[Mapping[str, Any]], company: str = "") -> list[dict[str, Any]]:
     """The scenes of a story with a first text. A line the slides cannot give is left empty with its hint."""
     beats = STORIES[story]["beats"]
-    middle = [{"kind": "slide", "slide": n} for n in picks] + [{"kind": c["kind"], "clip": c["id"], "start": 0.0, "end": min(6.0, c["seconds"]) if c["kind"] == "clip" else 0.0} for c in clips]
+    middle: list[dict[str, Any]] = [{"kind": "slide", "slide": n} for n in picks] + [{"kind": c["kind"], "clip": c["id"], "start": 0.0, "end": min(6.0, c["seconds"]) if c["kind"] == "clip" else 0.0} for c in clips]
     slides = (deck or {}).get("slides") or []
     title = clean(((deck or {}).get("meta") or {}).get("title"), 90)
     scenes: list[dict[str, Any]] = []

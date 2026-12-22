@@ -443,8 +443,8 @@ def _pages(frames: list[tuple[str, _Frame]], scenes: list[dict[str, Any]], deck:
     # The engine's own logo and page furniture belong to slides. The video's pages carry only our boxes.
     style["brand"] = {k: v for k, v in (style.get("brand") or {}).items() if k not in {"logo", "logo_place"}}
     spec = {"kind": "deck", "meta": {k: meta[k] for k in ("title", "lang") if k in meta}, "style": style, "slides": pages}
-    for page in pages:
-        page["title"] = title
+    for one in pages:
+        one["title"] = title
     odd = strangers(spec, deck)
     if odd:
         raise OutputError("The video would show a figure that is not in the slides, so it was not made.", reasons=[f"{n:,}" for n in odd])
@@ -573,6 +573,8 @@ class Scene:
         self.whole = _load(folder / f"page{what['page']}.jpg", what["crop"], self.big)
         self.zoom, self.focus = float(what["zoom"]), what["focus"]
         self.parts: list[dict[str, Any]] = []
+        # A card with a pattern has a picture of its ground alone, so no part leaves a hole in the pattern before it comes.
+        self.ground = _load(folder / f"page{what['ground']}.jpg", what["crop"], self.big) if what.get("ground") is not None else None
         self.kept = [p.copy() for p in self.whole]
         for part in what["parts"]:
             self._prepare(part)
@@ -580,7 +582,10 @@ class Scene:
             if part.get("over"):
                 continue
             x0, y0, x1, y1 = part["box"]
-            _paste(self.kept, part["bg"], x0, y0, (x1 - x0, y1 - y0))
+            if self.ground is None:
+                _paste(self.kept, part["bg"], x0, y0, (x1 - x0, y1 - y0))
+            else:
+                _paste(self.kept, _cut(self.ground, part["box"]), x0, y0)
         self.still: Planes | None = None
 
     def _prepare(self, raw: Mapping[str, Any]) -> None:
@@ -641,7 +646,8 @@ class Scene:
         how = part["how"]
         if how in {"rise", "fade"}:
             new = part.get("new") or _cut(self.whole, part["box"])
-            seen = [Image.blend(Image.new("L", p.size, bg), p, done) for p, bg in zip(new, part["bg"], strict=True)]
+            old = [Image.new("L", p.size, bg) for p, bg in zip(new, part["bg"], strict=True)] if self.ground is None else _cut(self.ground, part["box"])
+            seen = [Image.blend(a, b, done) for a, b in zip(old, new, strict=True)]
             drop = _even((1 - done) * 16 * self.k / 2) if how == "rise" else 0
             _paste(out, [p.crop((0, 0, p.width, p.height - drop // (1 if i == 0 else 2))) for i, p in enumerate(seen)], x0, y0 + drop)
         elif how in {"grow_right", "wipe", "draw"}:

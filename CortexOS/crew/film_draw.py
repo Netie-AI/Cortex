@@ -180,7 +180,7 @@ def heading(text: str, shape: str, seconds: float, at: float = 0.0) -> dict[str,
     left, right, _, _, size = PLACE[shape]
     top = {"16:9": 74, "9:16": 200, "1:1": 64}[shape]
     size = round(size * 1.25)
-    words = [{"text": t, "at": at, "until": seconds} for t in tokens(text)]
+    words: list[dict[str, Any]] = [{"text": t, "at": at, "until": seconds} for t in tokens(text)]
     while size > 28 and len(_rows(words, size, right - left - INDENT)) > 2:
         size -= 2
     rows, high = _rows(words, size, right - left - INDENT), size * LINE
@@ -307,8 +307,10 @@ def field(accent: str) -> str:
     return readable(accent) if contrast_on_white(accent) < 4.5 else accent
 
 
-def card(shape: str, accent: str, large: str, *, small: str = "", under: str = "", logo: str = "", spoken: bool = True, still: bool = False) -> tuple[bytes, dict[str, Any]]:
-    """The first, a middle or the last card: the company's colour and a few large words. ``still``: all of it is there from the first picture."""
+def card(shape: str, accent: str, large: str, *, small: str = "", under: str = "", logo: str = "", spoken: bool = True, still: bool = False) -> tuple[bytes, bytes, dict[str, Any]]:
+    """The first, a middle or the last card: the company's colour and a few large words. ``still``: all of it is there from the first picture.
+
+    (the card, its ground alone, the scene)."""
     (W, H), (bw, bh) = _canvas(shape)
     k, unit = bw / W, video.PAGE[0] / bw
     left, right, words_top, _, _ = PLACE[shape]
@@ -322,6 +324,7 @@ def card(shape: str, accent: str, large: str, *, small: str = "", under: str = "
         r = far * radius
         draw.ellipse((cx - r, cy - r, cx + r, cy + r), outline=255, width=round(far * width))
     picture.paste(Image.new("RGB", (bw, bh), video._lighter(ground, 0.5)), (0, 0), ring.filter(ImageFilter.GaussianBlur(1.2)).point(lambda v: v * 22 // 255))
+    plain = _jpeg(picture)
     draw = ImageDraw.Draw(picture)
     room = (right - left) * k
     foot = (words_top - 40 if spoken else H - 110) * k
@@ -353,11 +356,11 @@ def card(shape: str, accent: str, large: str, *, small: str = "", under: str = "
 
     if mark:
         picture.paste(mark, (round(x0), round(y)))
-        came("rise", x0, y, mark.width, mark.height)
+        came("fade", x0, y, mark.width, mark.height)
         y += mark.height + 54 * k
     if small:
         draw.text((x0, y), small, fill=video._lighter(ground, 0.8), font=font(small, little))
-        came("rise", x0, y, room, little * 1.4)
+        came("fade", x0, y, room, little * 1.4)
         y += little * 1.9
     for a, b, _ in rows:
         x = x0
@@ -365,16 +368,16 @@ def card(shape: str, accent: str, large: str, *, small: str = "", under: str = "
             draw.text((x, y), pieces[i]["text"], fill=WHITE, font=font(pieces[i]["text"], big))
             x += _wide(pieces[i]["text"], big) + (_gap(pieces[i]["text"], pieces[i + 1]["text"], big) if i + 1 < b else 0)
         y += high
-    came("rise", x0, y - high * len(rows), room, high * len(rows) + 6 * k)
+    came("fade", x0, y - high * len(rows), room, high * len(rows) + 6 * k)
     y += 22 * k
     draw.rounded_rectangle((x0, y, x0 + 132 * k, y + 7 * k), 3.5 * k, fill=MARK)
     came("draw", x0, y, 132 * k, 7 * k)
     y += 24 * k
     if under:
         draw.text((x0, y), under, fill=video._lighter(ground, 0.8), font=font(under, little))
-        came("rise", x0, y, room, little * 1.4)
+        came("fade", x0, y, room, little * 1.4)
     shown = 0.0 if still else max(p["at"] + p["for"] for p in parts)
-    return _jpeg(picture), _scene(shape, parts, shown=round(shown, 2), dark=True, text=" ".join(t for t in (small, large, under) if t))
+    return _jpeg(picture), plain, _scene(shape, parts, shown=round(shown, 2), dark=True, text=" ".join(t for t in (small, large, under) if t))
 
 
 def _logo(value: str, high: int, wide: int) -> Image.Image | None:

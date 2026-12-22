@@ -33,12 +33,13 @@ def good(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     folder = tmp_path_factory.mktemp("good")
     shape, scenes, cues, at = "1:1", [], [], 0.0
     for i, (large, line, seconds) in enumerate((("Is it open?", "We open every day at the same time.", 3.8), ("Harbour Lane", "Come in and have a look.", 3.6))):
-        data, scene = film_draw.card(shape, "#0F766E", large, still=i == 0)
+        data, plain, scene = film_draw.card(shape, "#0F766E", large, still=i == 0)
         (folder / f"page{i}.jpg").write_bytes(data)
+        (folder / f"page{i + 2}.jpg").write_bytes(plain)
         words, held = film_words.silent(line)
         lead = 0.3 if i == 0 else 0.55
         words = [{**w, "at": w["at"] * 0.8 + lead, "until": w["until"] * 0.8 + lead} for w in words]
-        scenes.append({**scene, "page": i, "seconds": seconds, "accent": "#0F766E", "captions": film_draw.spread(words, shape, seconds)})
+        scenes.append({**scene, "page": i, "ground": i + 2, "seconds": seconds, "accent": "#0F766E", "captions": film_draw.spread(words, shape, seconds)})
         cues.append((at + lead, at + lead + held * 0.8, line))
         at += seconds
     video.draw({"size": video.SHAPES[shape][0], "scenes": scenes}, folder)
