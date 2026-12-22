@@ -40,6 +40,25 @@ the customer, and the list the office kept in Excel (vans, permits, stock) lives
   It fires once per cause, even after a restart; it cannot set off itself in a loop (depth 1, and a stop at 50 an hour that says so).
   Turning one on shows first what it would have done over the last 30 days. It uses the runner Netie has (`netie_loop`), not a second one.
 
+As built (part T). Files: `tables_store.py` (the file, history, undo, suggestions, the three tools, and `Sheets`, which works out formulas), `tables_formula.py` (parser and functions), `tables_files.py`
+(CSV and Excel in and out), `when.py`, `tables_routes.py` (both prefixes); pages `co-tables.js`, `co-when.js`, `co-tables.css`. All of it lies in `tables.db` in the company's folder. Nothing new is installed.
+
+- **A formula** is written with names, `[Left] <= [Order again at]`, and kept with ids, so a new name breaks nothing. Linked rows: `sum([Movements].[Pieces])` works both for a column of links here and for a table that
+  links to this one. Functions: if, days, sum, count, average, min, max, round, today, empty, and, or, not. Numbers are exact decimals; an amount keeps its currency and two currencies are never added. A cell with a
+  mistake says it in words and takes along what stands on it. An empty cell in `+ - * /` makes the answer wait ("Bought is empty"); `sum([A], [B])` leaves empty ones out. `days(later, earlier)`, as in Excel.
+- **A change** names what the person saw there. If something else stands there now, that cell is not written and both values come back; the page asks. Other cells of the same row go in. A change sent twice is made once.
+  Undo takes back one group; cells somebody changed since stay and are named. A page asks every 4 seconds what looks different, by a tick (`GET /crew/tables/{id}?tick=&epoch=`), also for totals that moved because of another table.
+- **A file** is looked at first (`POST /look`, `/bring`). A value that does not fit its column stays as text in a column beside it. Rows for a table that is there go in whole or not at all. Lines above the headings, empty
+  lines and lines with totals are named. Files up to 10 MB. Limits: 20,000 rows and 60 columns in a table, 5,000 rows in one change.
+- **Automations** are looked at by `when.tick()`, called from `netie_loop.tick` about every 20 seconds. Each cause is one row in `fires`; a task carries the fire's code in its source and a draft in its card, and that is
+  looked for before it is done again. A rule on a row goes off when it comes true, also through a formula over another table. What comes true and goes away again between two looks is not seen. A date is acted on once for each
+  date, and still up to 7 days after it when Netie was off. "Stop at 50" is for each automation: it is turned off, says so on Home, and the rest waits for "Do the next 50" or "Leave them out". Two times "not this" to its email draft stops that draft, as for Netie.
+- What it told or asked is on Home (`GET /crew/when/notes`). The answer to a question can go into a yes or no column of the row, as that person's own change.
+- The look back plays the last 30 days again from history. For dates and mail it uses today's dates and kinds, and says so. Bookings are only known from the day the calendar part is joined.
+- `calendar_store.on_asked(fn)`: `fn` gets one mapping or object with `id`, `name` and `start` (or `time`).
+- Not in it: moving a card in the calendar view by hand, conditional colours, rows of tables in the one search, and an answer of a form as a row of a table.
+- See it: `python -m tests.crew_tables_dev --port 18795 [--many 5000]`. Prove it: `python -m tests.crew_tables_rules` takes each guard out and shows that its test fails.
+
 ## Who edits what
 
 K owns its four files and `tests/test_crew_calendar*.py`. T owns its six and `tests/test_crew_tables*.py`, `tests/test_crew_when*.py`. Nobody edits

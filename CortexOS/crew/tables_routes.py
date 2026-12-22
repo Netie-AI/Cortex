@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
-from CortexOS.crew import outputs, tables_files, tables_store, when
+from CortexOS.crew import outputs, signin, tables_files, tables_store, when
 from CortexOS.crew import tables_formula as formula
 from CortexOS.crew.activity_routes import customer_gate, json_object
 from CortexOS.crew.docs_text import DocError
@@ -94,6 +94,13 @@ def _file(file_id: str) -> tuple[Path, str]:
     return docs_routes._KIT.files.path(file_id.removeprefix("own-"))
 
 
+def _people(data_dir: Path) -> list[str]:
+    """Who can sign in here, by name. With sign-in off there is one person, and nobody to choose from."""
+    if not signin.enabled():
+        return []
+    return sorted(p["name"] for p in signin.SigninStore(data_dir).people())
+
+
 STARTS: dict[str, dict[str, Any]] = {
     "vehicles": {"name": "Vehicles", "about": "Plates, drivers, permits and what runs out when", "columns": [
         {"name": "Vehicle", "type": "text"}, {"name": "Plate", "type": "text"}, {"name": "Driver", "type": "person"}, {"name": "Permit runs out", "type": "date"},
@@ -113,7 +120,7 @@ STARTS: dict[str, dict[str, Any]] = {
 def build_tables_router(crew: CrewApp, *, people: Callable[[], list[str]] | None = None, keep: Keep | None = None) -> APIRouter:
     """``people`` gives the names of those who can sign in, ``keep`` takes in a file for a file column."""
     tables_store.configure(crew.settings.data_dir)
-    when.configure(people)
+    when.configure(people or (lambda: _people(crew.settings.data_dir)))
     keep = keep or _keep_file
     whole = APIRouter()
     router = APIRouter(prefix="/crew/tables", dependencies=[Depends(customer_gate)])
@@ -333,7 +340,7 @@ def build_tables_router(crew: CrewApp, *, people: Callable[[], list[str]] | None
                 kind = formula.gives(tree, sheets.kind_of(table_id))
             except formula.Wrong as exc:
                 return {"ok": False, "why": str(exc), "at": exc.at}
-            out = []
+            out: list[dict[str, Any]] = []
             for rid in list(sheets.rows(table_id))[:4]:
                 try:
                     got = formula.shown(sheets.trial(table_id, rid, str(body.get("column") or ""), tree))
@@ -403,9 +410,9 @@ def _when_router() -> APIRouter:
             return {"whens": this().listing(gone=gone), "can_change": who.role != "viewer"}
 
     @router.get("/options")
-    def options() -> dict[str, Any]:
+    def options(who: Person = Depends(_me)) -> dict[str, Any]:
         with _plain():
-            return this().options()
+            return {**this().options(), "can_change": who.role != "viewer"}
 
     @router.get("/notes")
     def notes(who: Person = Depends(_me)) -> dict[str, Any]:

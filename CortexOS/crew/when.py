@@ -18,6 +18,7 @@ Words from a cell, a form or a mail are only ever filled into a text. They are n
 
 from __future__ import annotations
 
+import importlib
 import json
 import logging
 import re
@@ -1037,12 +1038,17 @@ def _day(iso: str) -> str:
 # -- bookings, from the calendar part when it is there ------------------------------------
 
 
-def bookings() -> bool:
+def _calendar() -> Any:
+    """The calendar part, when this copy has one that tells when somebody asks for a time."""
     try:
-        from CortexOS.crew import calendar_store
+        part = importlib.import_module("CortexOS.crew.calendar_store")
     except ImportError:
-        return False
-    return hasattr(calendar_store, "on_asked")
+        return None
+    return part if hasattr(part, "on_asked") else None
+
+
+def bookings() -> bool:
+    return _calendar() is not None
 
 
 def booked(asked: Any) -> None:
@@ -1073,10 +1079,8 @@ def configure(people: Callable[[], list[str]] | None = None) -> None:
     with _guard:
         _people = people
         _open.clear()
-    if bookings():
-        from CortexOS.crew import calendar_store
-
-        calendar_store.on_asked(booked)
+    if (calendar := _calendar()) is not None:
+        calendar.on_asked(booked)
 
 
 def current() -> When:

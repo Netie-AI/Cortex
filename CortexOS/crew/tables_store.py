@@ -329,7 +329,7 @@ class Store:
             gid = self._group("", table_id, who, action)
             self._note(gid, table_id, "table", table_id, None, {"name": name})
             by_name: dict[str, str] = {}
-            later = []
+            later: list[tuple[int, Mapping[str, Any]]] = []
             for body in columns or [{"name": "Name", "type": "text"}]:
                 if body.get("type") == "formula":
                     later.append((len(by_name) + len(later), body))

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import time
 from collections.abc import Iterator
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -197,6 +198,48 @@ def test_cut_off_anywhere_everything_is_still_done_exactly_once(office: Office, 
     edits = office.store.all("SELECT COUNT(*) AS n FROM groups WHERE auto != ''")[0]["n"]
     fires = office.store.all("SELECT state, done FROM fires")
     assert edits == 1 and len(fires) == 1 and fires[0]["state"] == "done" and len(json.loads(fires[0]["done"])) == 4
+
+
+CHILD = """
+import sys, time
+from pathlib import Path
+from CortexOS.crew import company, tables_store
+from CortexOS.crew.when import When
+folder = Path(sys.argv[1])
+company.configure(folder)
+whens = When(tables_store.configure(folder))
+print("go", flush=True)
+while True:
+    whens.turn()
+"""
+
+
+def test_killed_again_and_again_by_the_system_nothing_is_done_twice_or_left_out(office: Office) -> None:
+    """A real program, killed for real at some moment of its work, eight times over."""
+    import random
+    import signal
+    import subprocess
+    import sys
+
+    rng = random.Random(2)
+    t = _stock(office)
+    office.new({"kind": "added", "table": t.id}, {"kind": "task", "text": "Look at {Item}"}, {"kind": "set", "col": t.cols["State"], "value": "Low"}, {"kind": "tell", "person": ME, "text": "{Item}"})
+    cut = 0
+    for n in range(8):
+        office.store.edit(t.id, ME, adds=[{"set": {t.cols["Item"]: f"i{n}-{k}"}} for k in range(6)])
+        with subprocess.Popen([sys.executable, "-c", CHILD, str(office.folder)], stdout=subprocess.PIPE, cwd=Path(__file__).resolve().parents[1]) as child:
+            assert child.stdout is not None and child.stdout.readline() == b"go\n"
+            time.sleep(rng.uniform(0.002, 0.07))
+            child.send_signal(signal.SIGKILL)
+        cut += bool(office.store.all("SELECT 1 FROM fires WHERE state = 'waiting'"))
+    office.start()
+    for _ in range(3):
+        office.whens.turn()
+    want = sorted(f"i{n}-{k}" for n in range(8) for k in range(6))
+    assert sorted(x["title"].removeprefix("Look at ") for x in company.default_store().open_tasks()) == want
+    assert sorted(office.notes()) == want
+    assert office.store.all("SELECT COUNT(*) AS n FROM groups WHERE auto != ''")[0]["n"] == len(want)
+    assert cut, "at least one kill came in the middle, or this proves nothing"
 
 
 def test_without_the_look_for_the_code_a_crash_would_make_two_tasks(office: Office, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -496,7 +539,7 @@ def test_the_code_of_automations_names_nothing_that_sends_deletes_or_spends() ->
     tree = ast.parse(Path(when.__file__).read_text(encoding="utf-8"))
     may = {
         "company": {"default_store", "CompanyError"}, "mail": {"current", "MailError"}, "outputs": {"PURPOSES"}, "docs_store": {"_CURRENT"}, "netie_loop": {"current"}, "netie_work": {"check_workflow"},
-        "calendar_store": {"on_asked"}, "record": {"_all", "create"}, "loop": {"brain", "advance", "start"}, "box": {"rows", "row"}, "activity": {"ActivityError"}, "bots": {"customer_mode"},
+        "calendar": {"on_asked"}, "importlib": {"import_module"}, "record": {"_all", "create"}, "loop": {"brain", "advance", "start"}, "box": {"rows", "row"}, "activity": {"ActivityError"}, "bots": {"customer_mode"},
         "tables_store": {"current", "_CURRENT"},
     }  # fmt: skip
     seen: dict[str, set[str]] = {}
