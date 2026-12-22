@@ -359,7 +359,7 @@ const Co = (() => {
       if (me !== turn) return;
       if (same && e.status === 0 && box.childElementCount) { clearTimeout(wait); return; }   /* keep what is on screen; the bar says offline */
       if (!e.status && e.status !== 0) console.error(e);
-      inner.replaceChildren(empty(e.status === 0 ? "No connection" : e.status === 404 ? "Nothing at this address" : "This page could not be loaded", e.message, btn("Try again", () => show(), { class: "btn--main" }), e.status === 404 && r.id ? link("Back to " + pages[r.page].title, "#/" + r.page, "btn") : null));
+      inner.replaceChildren(empty(e.status === 0 ? "No connection" : e.status === 404 ? "Nothing at this address" : e.status === 403 ? "Not open here" : "This page could not be loaded", e.message, btn("Try again", () => show(), { class: "btn--main" }), e.status === 404 && r.id ? link("Back to " + pages[r.page].title, "#/" + r.page, "btn") : null));
     }
     clearTimeout(wait); if (me !== turn) return;
     const done = swap(inner, r, same), now = route(); shown = now.page === r.page ? now.page + "/" + now.id : here; last = r; await done; fresh = null;   /* Set up writes its own id into the address while it draws */

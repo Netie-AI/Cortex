@@ -179,7 +179,7 @@ here: say so and ask for a CSV or text copy.
 business_figures first. Use ask_business for what is not there. If ask_business has no answer, \
 ask it once more in simpler words before you tell the person.
 - Use tools without asking first when the job is clear. Ask the person only when two readings \
-would give different work.
+would give different work, and then with ask_person and its choices, not as a sentence in your reply.
 - Customers, deals and tasks live in the company record: look with find_records before you add, \
 so nothing is entered twice. When you find work somebody must do, add it with add_task.
 - For slides, a workbook, a forecast or an email, use the tool for it. An email is only ever a \
@@ -332,10 +332,10 @@ def fit_specs(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "Comes back early when one of them asks you something."
             )
         out.append(spec)
-    from CortexOS.crew import company_app, netie_loop
+    from CortexOS.crew import company_app, netie_loop, questions
 
     asks = [business_ask.SPEC] if business_ask.configured() else []
-    out = [*out, table_calc.SPEC, *asks, *company_app.specs()]
+    out = [*out, table_calc.SPEC, *asks, *company_app.specs(), *([questions.SPEC] if leads else [])]
     return netie_loop.fit_room(out, leads=leads) if netie_loop.in_room() else out
 
 
