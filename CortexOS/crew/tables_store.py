@@ -279,6 +279,12 @@ class Store:
             out.append({"id": r["id"], "name": r["name"], "note": r["note"], "rows": r["n"], "columns": r["columns"], "waiting": r["waiting"], "changed_at": at, "changed_by": who, "gone_at": r["gone_at"]})
         return out
 
+    def peek(self, table_id: str) -> dict[str, Any]:
+        """The first columns and rows in words, so a table is known at a glance in the list."""
+        columns = [c for c in self.columns(table_id) if c["type"] not in {"formula", "file", "long"}][:4]
+        rows = self.all("SELECT cells FROM rows WHERE table_id = ? AND gone_at IS NULL ORDER BY place, id LIMIT 4", (table_id,))
+        return {"heads": [{"name": c["name"], "type": c["type"]} for c in columns], "peek": [[self._told(c, json.loads(r["cells"]).get(c["id"]))[:60] for c in columns] for r in rows]}
+
     # -- one group of changes
 
     def _group(self, group: Any, table_id: str, who: str, action: str, *, auto: str = "", undoes: str | None = None) -> str:

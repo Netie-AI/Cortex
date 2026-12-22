@@ -130,7 +130,10 @@ def build_tables_router(crew: CrewApp, *, people: Callable[[], list[str]] | None
     @router.get("")
     @router.get("/", include_in_schema=False)
     def tables(gone: bool = False, who: Person = Depends(_me)) -> dict[str, Any]:
-        return {"tables": store().listing(gone=gone), "starts": [{"id": k, "name": v["name"], "about": v["about"]} for k, v in STARTS.items()], "types": tables_store.TYPES, "can_change": who.role != "viewer"}
+        with store().lock:
+            store().sheets.look()
+            found = [{**t, **({} if gone else store().peek(t["id"]))} for t in store().listing(gone=gone)]
+        return {"tables": found, "starts": [{"id": k, "name": v["name"], "about": v["about"]} for k, v in STARTS.items()], "types": tables_store.TYPES, "can_change": who.role != "viewer"}
 
     @router.post("", status_code=201)
     def new(body: dict[str, Any] = Depends(json_object), who: Person = Depends(_writer)) -> dict[str, Any]:
