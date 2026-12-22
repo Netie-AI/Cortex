@@ -54,9 +54,13 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "pointer_act",
         "description": (
-            "Act on this computer. Send instruction first (type: hello, click window: notepad, "
-            "open: excel). If it needs approval you get the exact actions back and nothing has "
-            "run: call again with that actions list so the operator can read and approve it."
+            "Act on this computer. When you know the steps, send them once as actions, so the "
+            "operator reads and approves them one time: "
+            '[{"type":"open","value":"notepad"},{"type":"type","value":"hello"}]. '
+            "Also press (value), click (x, y), wait (ms), scroll (deltaY). Send an instruction "
+            "(click window: notepad) only when you need Pointer to find the place; if it needs "
+            "approval you get the exact actions back and nothing has run, so call again with "
+            "that actions list."
         ),
         "inputSchema": {
             "type": "object",
