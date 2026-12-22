@@ -95,6 +95,7 @@ def test_nothing_private_reaches_the_company_before_the_press(app: Joined, tool:
     assert app.ann.post(f"/crew/questions/{asked['id']}/answer", json={"picks": ["1"]}, headers={"sec-fetch-site": "cross-site"}).status_code == 403
     with pointer_hands.at_work():
         assert press(app.ann, asked).status_code == 409
+        assert app.ann.post(f"/crew/questions/{asked['id']}/answer", json={"picks": [1]}).status_code == 409
     pointer_hands._moved = 0.0
     assert waiting(app.ann)
 

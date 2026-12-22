@@ -105,6 +105,22 @@ def test_an_address_without_an_answer_is_passed_over(monkeypatch: pytest.MonkeyP
         assert len(live) == 1
         with pytest.raises(OSError):
             mail_wire._dialled(("::1", "127.0.0.2"), door.getsockname()[1], 5, None, "localhost", live)
+    waits: list[float] = []
+
+    def dead(_at: Any, wait: float) -> Any:
+        waits.append(wait)
+        clock[0] += wait
+        raise TimeoutError
+
+    clock = [100.0]
+    monkeypatch.setattr(mail_wire.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(mail_wire.socket, "create_connection", dead)
+    with pytest.raises(TimeoutError):
+        mail_wire._dialled(tuple(f"203.0.113.{n}" for n in range(6)), 993, 8, None, "x", [])
+    assert len(waits) == 4 and sum(waits) <= 8.01
+    monkeypatch.setattr(gather_page, "_resolve", lambda *_: [*(f"8.8.8.{n}" for n in range(1, 6)), "10.0.0.5"])
+    with pytest.raises(mail_wire.WireError, match="not on the public internet"):
+        mail_wire.dial(mail_wire.Server("mail.far.example", 993))
 
 
 def test_the_certificate_is_checked(bare: World, page: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

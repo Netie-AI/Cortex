@@ -379,11 +379,12 @@ def build_questions_router(crew: CrewApp) -> APIRouter:
     @router.post("/{question_id}/answer")
     async def answer(question_id: str, request: Request, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
         try:
-            if one(question_id)["kind"] == "share" and body.get("picks") == [SHARE_YES] and body.get("skip") is not True:
+            picks = [str(p) for p in body["picks"]] if isinstance(body.get("picks"), list) else body.get("picks")
+            if one(question_id)["kind"] == "share" and SHARE_YES in (picks or []) and body.get("skip") is not True:
                 from CortexOS.crew.mail_routes import hand
 
                 hand(request)  # like Send: a press of this person on this page, and not while a helper moves the mouse
-            row = kept.answer(question_id, body.get("picks"), body.get("other"), me().name, skip=body.get("skip") is True)
+            row = kept.answer(question_id, picks, body.get("other"), me().name, skip=body.get("skip") is True)
         except QuestionError as exc:
             raise HTTPException(exc.code, str(exc)) from None
         activity.record("person", "answered a question", row["who"], "ok", {})  # who asked, never what was said

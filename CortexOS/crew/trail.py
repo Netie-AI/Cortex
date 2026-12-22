@@ -392,6 +392,9 @@ def job(kind: str, title: str, who: str, steps: Iterable[tuple[str, str, str]], 
         yield around
         return
     store = trails or current()
+    if _private():  # the list of jobs is read by everybody: work in somebody's own thread is not on it, not even its name
+        yield Job(store, "", who)
+        return
     made = Job(store, store.open(kind, title, who, steps), who)
     with within(made):
         yield made
@@ -459,8 +462,16 @@ def in_job() -> bool:
     return _job.get() is not None
 
 
+def _private() -> bool:
+    from CortexOS.crew import outputs
+
+    return bool(outputs.PRIVATE_TO.get())
+
+
 def finished(kind: str, title: str, who: str, engine: str, file: Mapping[str, Any]) -> None:
     """A file made outside a job: one step that is over. Nothing is said about how it went on the way."""
+    if _private():
+        return
     store = current()
     trail = store.open(kind, title, who, [("file", "Make the file", engine)])
     now = time.time()

@@ -106,7 +106,7 @@ def dial(server: Server) -> tuple[str, ...]:
         found = gather_page._resolve(server.host, server.port)
     except (OSError, UnicodeError):
         found = []
-    found = sorted(dict.fromkeys(found), key=lambda a: ":" in a)[:4]  # many places give out IPv6 names and have no way there
+    found = sorted(dict.fromkeys(found), key=lambda a: ":" in a)  # many places give out IPv6 names and have no way there
     if not found:
         raise WireError(f"{server.host} could not be found. Check how it is written.", "host")
     if _on(TEST_ENV) and all(ipaddress.ip_address(a.split("%")[0]).is_loopback for a in found):
@@ -185,9 +185,12 @@ def _cut(live: Sequence[socket.socket | None]) -> None:
 
 def _dialled(addresses: Sequence[str], port: int, timeout: float | None, context: ssl.SSLContext | None, name: str, live: list[Any]) -> socket.socket:
     """Connected to an address that was checked: the first that answers. ``live`` has it from the first moment, so the clock can end it."""
+    addresses = addresses[:4]
+    end = time.monotonic() + (timeout or WAIT_S)
     for left, address in enumerate(addresses, 1 - len(addresses)):
-        try:
-            sock = socket.create_connection((address, port), timeout)
+        try:  # all of them together take no longer than one would
+            sock = socket.create_connection((address, port), max(0.5, (end - time.monotonic()) / (1 - left)))
+            sock.settimeout(timeout)
             break
         except OSError:
             if not left:

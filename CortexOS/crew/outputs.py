@@ -643,7 +643,7 @@ class Outputs:
         file = self.file(file_id)
         if trail.in_job():
             trail.here().file(file)
-        elif kind in MADE_BY and not PRIVATE_TO.get():  # the list of jobs is the company's; private work stays out of it
+        elif kind in MADE_BY:
             try:
                 trail.finished(MADE_BY[kind][0], name, who, MADE_BY[kind][1], file)
             except sqlite3.Error:

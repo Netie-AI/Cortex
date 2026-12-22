@@ -270,6 +270,16 @@ def test_every_output_writes_its_trail(world) -> None:
     assert _files(by["workbook"], "workbook")[0]["kind"] == "xlsx" and _files(by["email"], "email")[0]["kind"] == "eml"
 
 
+def test_work_in_a_private_thread_is_no_job_of_the_company(world) -> None:
+    here = outputs.current()
+    with outputs.private("ann"):
+        made = [here.deck("s1", "My secretword talk")["file"], here.workbook("s1")["file"], here.email_draft("follow_up", account_id="A-1")["file"]]
+        here.forecast("s1", "sales_by_month")
+        here._keep("xlsx", "Secretword list", b"x", "Netie", "s1")
+    assert trail.current().find() == [] and "secretword" not in world.http.get("/crew/trail").text.lower()
+    assert all(f["private"] for f in made)
+
+
 def test_a_file_kept_outside_a_job_says_only_that_it_was_made(world) -> None:
     outputs.current()._keep("xlsx", "List", b"x", "helper:Netie", "s1")
     (got,) = trail.current().find()
