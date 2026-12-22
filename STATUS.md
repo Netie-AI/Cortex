@@ -16,6 +16,14 @@ answer. `dispatch.plan()` stays Cap-2 and still does not run anything.
 grant, then ALLOW. Off by default, like MCP/shell.
 Echo-abstain tests no longer substring-match the digits 500 (vq_ hex ids). This line is a pointer, not a CI result.
 
+## Crew UI
+
+Crew at `/` is one chat column below 720px (Menu / Spaces / Work drawers).
+Controls use `--crew-*` sizes in `tokens.css`. Errors show a sentence and
+Retry. `#agentProgress` is live while a run is working. Playwright
+`tests/ui` clicks every control at 390px and 1280px. This line is a
+pointer, not a CI result. Refs #519 #520 #521 #522 #523.
+
 ## Serving image
 
 `ghcr.io/netie-ai/cortex` is built on main after the CI test jobs pass.
