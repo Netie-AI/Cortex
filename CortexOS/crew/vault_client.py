@@ -30,7 +30,6 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 
 from CortexOS.integrations import openvault_client
 
@@ -131,9 +130,12 @@ def base_url() -> str:
 
 
 def _call(
-    method: str, path: str, body: Mapping[str, Any] | None = None, *, token: str | None = None, timeout: float = TIMEOUT_S
+    path: str, body: Mapping[str, Any] | None = None, *, token: str | None = None, timeout: float = TIMEOUT_S
 ) -> dict[str, Any]:
-    """One request to OpenVault. Every way it can go wrong comes back as a sentence."""
+    """One request to OpenVault. Every way it can go wrong comes back as a sentence.
+
+    Only POST: an id or a secret never sits in an address, so it cannot reach an access log.
+    """
     if os.environ.get("CREW_OPENVAULT", "1") == "0":
         raise VaultLocked("The vault is locked: OpenVault is switched off for this app (CREW_OPENVAULT=0).", "down")
     held = _link().get("token", "") if token is None else token
@@ -141,7 +143,7 @@ def _call(
         _reach()
         raise VaultLocked(NOT_JOINED, "not_joined")
     headers = {"Authorization": f"Bearer {held}"} if held else {}
-    code, data = openvault_client.request_json(method, path, body=body, headers=headers, timeout=timeout, base=base_url())
+    code, data = openvault_client.request_json("POST", path, body=body or {}, headers=headers, timeout=timeout, base=base_url())
     data = data or {}
     if 200 <= code < 300:
         return data
@@ -168,7 +170,7 @@ def _reach() -> None:
 def state() -> dict[str, Any]:
     """``{ready, why, text}``. Never raises, so a page can always say what is going on."""
     try:
-        _call("GET", "/api/consumer/state", timeout=3.0)
+        _call("/api/consumer/state", timeout=3.0)
     except VaultLocked as exc:
         return {"ready": False, "why": exc.why, "text": str(exc)}
     except VaultProblem as exc:
@@ -178,7 +180,7 @@ def state() -> dict[str, Any]:
 
 def join_start() -> dict[str, str]:
     """Ask OpenVault to let this app in. The person types ``code`` on OpenVault's own page."""
-    got = _call("POST", "/api/local/grants", {"client_name": APP_NAME, "label": "netie-crew-vault", "scope": "vault"}, token="")
+    got = _call("/api/local/grants", {"client_name": APP_NAME, "label": "netie-crew-vault", "scope": "vault"}, token="")
     if got.get("scope") != "vault":
         raise VaultLocked(OLD, "old")
     with _lock:
@@ -192,7 +194,7 @@ def join_check() -> dict[str, Any]:
         asked = _link().get("asked", "")
         if not _ID.fullmatch(asked):
             return {"joined": bool(_link().get("token")), "status": "none"}
-        got = _call("POST", f"/api/local/grants/{asked}/poll", {}, token="")
+        got = _call(f"/api/local/grants/{asked}/poll", {}, token="")
         token, status = str(got.get("token") or ""), str(got.get("status") or "")
         if token:
             _keep_link({"token": token})
@@ -233,7 +235,7 @@ def add(
         "service": service, "label": label, "fields": dict(fields), "untested": untested,
         "helpers": [{"helper": h, "until": None} for h in allowed],
     }
-    return _item(_call("POST", "/api/consumer/items", body, timeout=SLOW_S)["item"])
+    return _item(_call("/api/consumer/items/add", body, timeout=SLOW_S)["item"])
 
 
 def put(
@@ -247,10 +249,10 @@ def put(
 def use(ref: str, consumer: str, *, service: str = "", why: str = "") -> Iterator[Fields]:
     """The saved fields, once, for the code in this ``with``. OpenVault writes the use down first."""
     asked = _call(
-        "POST", "/api/consumer/tickets",
+        "/api/consumer/tickets",
         {"item": _id(ref), "helper": _who(consumer), "service": service, "why": why[:120]},
     )
-    got = _call("POST", "/api/consumer/tickets/redeem", {"ticket": asked["ticket"]})
+    got = _call("/api/consumer/tickets/redeem", {"ticket": asked["ticket"]})
     fields = Fields(got.pop("fields"))
     hidden = [str(v) for v in fields.values() if isinstance(v, str) and len(v) >= 6]
     try:
@@ -278,7 +280,7 @@ def _secret_values(fields: Mapping[str, Any], hidden: Sequence[str]) -> list[str
 def describe(ref: str) -> dict[str, Any] | None:
     """What a page may show, or None when it is gone. Raises :class:`VaultLocked` when nobody can tell."""
     try:
-        return _item(_call("GET", f"/api/consumer/items/{quote(_id(ref), safe='')}")["item"])
+        return _item(_call("/api/consumer/items/get", {"item": _id(ref)})["item"])
     except VaultLocked:
         raise
     except VaultProblem as exc:
@@ -290,7 +292,7 @@ def describe(ref: str) -> dict[str, Any] | None:
 def remove(ref: str) -> bool:
     """Take it away: the saved secret is deleted, and nobody can use it any more. The log of uses stays."""
     try:
-        _call("DELETE", f"/api/consumer/items/{quote(_id(ref), safe='')}")
+        _call("/api/consumer/items/remove", {"item": _id(ref)})
     except VaultLocked:
         raise
     except VaultProblem as exc:
@@ -304,38 +306,38 @@ def remove(ref: str) -> bool:
 
 
 def services() -> list[dict[str, Any]]:
-    return list(_call("GET", "/api/consumer/services")["services"])
+    return list(_call("/api/consumer/services")["services"])
 
 
 def items() -> list[dict[str, Any]]:
-    return [_item(r) for r in _call("GET", "/api/consumer/items")["items"]]
+    return [_item(r) for r in _call("/api/consumer/items")["items"]]
 
 
 def uses(ref: str = "", limit: int = 100) -> list[dict[str, Any]]:
-    asked = f"item={_id(ref)}&" if ref else ""
+    body = {"item": _id(ref) if ref else "", "limit": int(limit)}
     return [
         {**{k: v for k, v in r.items() if k != "item_id"}, "ref": PREFIX + str(r.get("item_id") or "")}
-        for r in _call("GET", f"/api/consumer/uses?{asked}limit={int(limit)}")["uses"]
+        for r in _call("/api/consumer/uses", body)["uses"]
     ]
 
 
 def test(ref: str) -> dict[str, Any]:
-    return _item(_call("POST", f"/api/consumer/items/{_id(ref)}/test", {}, timeout=SLOW_S)["item"])
+    return _item(_call("/api/consumer/items/test", {"item": _id(ref)}, timeout=SLOW_S)["item"])
 
 
 def replace(ref: str, fields: Mapping[str, Any], *, untested: bool = False) -> dict[str, Any]:
     """A new secret under the same reference. Who may use it stays as it was."""
-    body = {"fields": dict(fields), "untested": untested}
-    return _item(_call("POST", f"/api/consumer/items/{_id(ref)}/replace", body, timeout=SLOW_S)["item"])
+    body = {"item": _id(ref), "fields": dict(fields), "untested": untested}
+    return _item(_call("/api/consumer/items/replace", body, timeout=SLOW_S)["item"])
 
 
 def allow(ref: str, helper: str, until: str | None, *, service: str = "") -> dict[str, Any]:
     """Let ``helper`` use it for its service, until the day ``until`` (YYYY-MM-DD), or until taken away."""
-    body = {"helper": _who(helper), "until": until, "service": service}
-    return _item(_call("POST", f"/api/consumer/items/{_id(ref)}/allow", body)["item"])
+    body = {"item": _id(ref), "helper": _who(helper), "until": until, "service": service}
+    return _item(_call("/api/consumer/items/allow", body)["item"])
 
 
 def disallow(ref: str, grant_id: str) -> dict[str, Any]:
     if not _ID.fullmatch(str(grant_id)):
         raise VaultProblem("That is not on the list any more.", 404, "unknown")
-    return _item(_call("DELETE", f"/api/consumer/items/{_id(ref)}/allow/{grant_id}")["item"])
+    return _item(_call("/api/consumer/items/disallow", {"item": _id(ref), "grant": str(grant_id)})["item"])

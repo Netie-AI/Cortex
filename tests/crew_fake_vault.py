@@ -19,7 +19,7 @@ from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 from CortexOS.crew import vault_client
 
@@ -57,7 +57,7 @@ class FakeVault:
                 path = urlsplit(self.path)
                 fake.calls.append((self.command, path.path))
                 try:
-                    code, out = 200, fake.answer(self.command, path.path, parse_qs(path.query), body, self.headers)
+                    code, out = 200, fake.answer(self.command, path.path, body, self.headers)
                 except Say as said:
                     code = said.code
                     out = {"detail": {"why": said.why, "text": said.text}} if said.why else {"detail": "Not Found"}
@@ -68,7 +68,7 @@ class FakeVault:
                 self.end_headers()
                 self.wfile.write(raw)
 
-            do_GET = do_POST = do_DELETE = _go  # noqa: N815
+            do_GET = do_POST = _go  # noqa: N815
 
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.http.server_port}"
@@ -83,7 +83,7 @@ class FakeVault:
         used = [u for u in self.uses if u["item_id"] == iid and u["result"] == "used"]
         return {**self.items[iid], "helpers": list(self.grants[iid]), "last_used": used[-1] if used else None}
 
-    def answer(self, method: str, path: str, query: dict[str, list[str]], body: dict[str, Any], headers: Any) -> dict[str, Any]:
+    def answer(self, method: str, path: str, body: dict[str, Any], headers: Any) -> dict[str, Any]:
         if path == "/api/healthz":
             return {"status": "ok"}
         if path == "/api/local/grants" and method == "POST":
@@ -96,7 +96,7 @@ class FakeVault:
             if status == "ready":
                 self.asked[poll[1]] = "delivered"
             return {"status": status, "token": self.token if status == "ready" else None}
-        if not path.startswith("/api/consumer/"):
+        if not path.startswith("/api/consumer/") or method != "POST":
             raise Say(404)
         if not self.joined or headers.get("authorization") != f"Bearer {self.token}":
             raise Say(401, "not_joined", "Not joined.")
@@ -113,12 +113,12 @@ class FakeVault:
                 {"id": "stripe", "name": "Stripe", "kind": "key", "steps": [], "fields": [{"id": "key", "label": "Key", "secret": True}]},
                 {"id": "groq", "name": "Groq", "kind": "ai", "steps": [], "fields": [{"id": "key", "label": "Key", "secret": True}]},
             ]}
-        if path == "items" and method == "GET":
-            return {"items": [self._public(i) for i in self.items]}
         if path == "items":
+            return {"items": [self._public(i) for i in self.items]}
+        if path == "items/add":
             return {"item": self._add(body)}
         if path == "uses":
-            only = (query.get("item") or [""])[0]
+            only = body.get("item") or ""
             return {"uses": [u for u in reversed(self.uses) if not only or u["item_id"] == only]}
         if path == "tickets":
             return self._ticket(body)
@@ -128,20 +128,19 @@ class FakeVault:
                 raise Say(409, "spent", "That was used already.")
             self._log(iid, helper, "used")
             return {"fields": dict(self.values[iid]), "service": self.items[iid]["service"]}
-        found = re.fullmatch(r"items/([\w-]+)(?:/(allow|test|replace))?(?:/([\w-]+))?", path)
-        if found is None:
+        what, iid = path.removeprefix("items/"), str(body.get("item"))
+        if what not in {"get", "remove", "allow", "disallow", "replace", "test"}:
             raise Say(404)
-        iid, what, gid = found.groups()
         if iid not in self.items:
             raise Say(404, "unknown", "That is not in the vault.")
-        if method == "DELETE" and not what:
+        if what == "remove":
             for held in (self.items, self.values, self.grants):
                 held.pop(iid)  # type: ignore[attr-defined]
             return {"removed": True}
-        if what == "allow" and method == "POST":
+        if what == "allow":
             self._allow(iid, body)
-        elif what == "allow":
-            self.grants[iid] = [g for g in self.grants[iid] if g["id"] != gid]
+        elif what == "disallow":
+            self.grants[iid] = [g for g in self.grants[iid] if g["id"] != body.get("grant")]
         elif what == "replace":
             self._try()
             self.values[iid] = dict(body["fields"])
