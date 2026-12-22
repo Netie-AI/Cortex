@@ -95,11 +95,35 @@ def refs(data_dir: Path) -> dict[str, str]:
     return {k: str(v) for k, v in held.items() if k in KNOWN} if isinstance(held, dict) else {}
 
 
+def _ai_key(key: str, value: str) -> dict[str, Any]:
+    """Put one AI key into OpenVault through the join. It tests the key and spends it; Crew holds no admin token for this."""
+    from CortexOS.crew.openvault import _ENV_TO_PROVIDER, reset_vault_cache
+
+    if os.environ.get("CREW_OPENVAULT", "1") == "0":
+        return {"ok": False, "detail": "CREW_OPENVAULT=0"}
+    value = value.strip()
+    if not value:
+        return {"ok": False, "detail": "empty secret"}
+    provider = _ENV_TO_PROVIDER.get(key, "custom")
+    if provider == "custom":
+        return {"ok": False, "detail": f"{key}: add this one on OpenVault's own page, under All details"}
+    try:
+        made = vault_client.add(provider, "", {"key": value}, helpers=())
+    except vault_client.VaultProblem as exc:
+        if exc.why == "duplicate":
+            return {"ok": True, "label": key, "id": "", "provider": provider, "action": "kept"}
+        return {"ok": False, "detail": str(exc), "locked": isinstance(exc, vault_client.VaultLocked)}
+    reset_vault_cache()
+    return {"ok": True, "label": key, "id": made["ref"], "provider": provider, "action": "created"}
+
+
 def _to_vault(key: str, value: str, near: dict[str, str]) -> dict[str, Any]:
     if key != "GMAIL_APP_PASSWORD":
-        from CortexOS.crew.openvault import upsert_env_key
+        from CortexOS.crew import bots, openvault
 
-        return upsert_env_key(key, value)
+        if bots.customer_mode() or vault_client.joined():
+            return _ai_key(key, value)
+        return openvault.upsert_env_key(key, value)  # the operator's own desk, not joined: as before
     user = near.get("GMAIL_IMAP_USER") or os.environ.get("GMAIL_IMAP_USER", "")
     host = near.get("GMAIL_IMAP_HOST") or os.environ.get("GMAIL_IMAP_HOST", "") or "imap.gmail.com"
     try:

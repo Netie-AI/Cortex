@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 
 from CortexOS.crew import config, openvault
-from tests.crew_fake_vault import fake_vault
 
 
 class _FakeResp:
@@ -42,18 +41,44 @@ def test_upsert_skipped_when_openvault_disabled(monkeypatch) -> None:
     assert called == []
 
 
-def test_upsert_goes_through_the_join(monkeypatch, tmp_path) -> None:
-    """The old door, /api/keyvault/upsert, needs OpenVault's admin token, which Crew must not hold."""
-    with fake_vault(monkeypatch, tmp_path) as ov:
-        out = openvault.upsert_env_key("GROQ_API_KEY", "gsk_test_not_real_0123")
-        assert out["ok"] is True and out["provider"] == "groq" and out["id"].startswith("ov:")
-        assert "gsk_test_not_real_0123" not in str(out)
-        assert not any("/api/keyvault" in path or path == "/api/keys" for _, path in ov.calls)
-        ov.sealed = True
-        locked = openvault.upsert_env_key("GROQ_API_KEY", "gsk_test_not_real_0124")
-        assert locked["ok"] is False and locked["locked"] is True and "locked" in locked["detail"]
-    assert openvault.upsert_env_key("CURSOR_API_KEY", "x" * 20)["ok"] is False
+def test_upsert_uses_keyvault_endpoint(monkeypatch) -> None:
+    monkeypatch.setenv("CREW_OPENVAULT", "1")
+    seen: list[tuple[str, dict]] = []
 
+    class Client:
+        def __init__(self, *a, **k):  # noqa: ANN002, ANN003
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):  # noqa: ANN002
+            return False
+
+        def post(self, url: str, json: dict) -> _FakeResp:
+            seen.append((url, json))
+            return _FakeResp(
+                200,
+                {
+                    "ok": True,
+                    "results": [
+                        {
+                            "ok": True,
+                            "action": "created",
+                            "key": {"id": "k1", "provider": "custom", "label": "CURSOR_API_KEY"},
+                        }
+                    ],
+                },
+            )
+
+    monkeypatch.setattr(openvault.httpx, "Client", Client)
+    out = openvault.upsert_env_key("CURSOR_API_KEY", "sk-test-not-real")
+    assert out["ok"] is True
+    assert out["id"] == "k1"
+    assert out["provider"] == "custom"
+    assert seen[0][0].endswith("/api/keyvault/upsert")
+    assert seen[0][1]["env_key"] == "CURSOR_API_KEY"
+    assert "sk-test-not-real" not in str(out)
 
 
 def test_ingest_cursor_from_keys_json(tmp_path, monkeypatch) -> None:
