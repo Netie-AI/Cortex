@@ -299,7 +299,7 @@
 
   async function limitsPage(el) {
     const [g, w] = await Promise.all([api("/netie/limits"), api("/netie/watches")]), c = g.counts, put = (v, words) => change(() => post("/limits", v, "PUT"), words);
-    const url = h("input", { class: "input", type: "url", "data-k": "watch", placeholder: "https://supplier.com/prices", "aria-label": "Address of the page" });
+    const url = h("input", { class: "input", type: "url", "data-k": "watch", placeholder: "Paste the address of the page", "aria-label": "Address of the page" });
     const field = (label, hint, input) => h("label", { class: "nt-set" }, h("span", {}, label, h("small", {}, hint)), input);
     const time = (k) => h("input", { class: "input", type: "time", value: g[k], onchange: (e) => e.target.value && put({ [k]: e.target.value }, "Saved") });
     el.append(top("limits"), h("div", { class: "nt-doc" }, Co.head("Limits", g.quiet ? "Netie is quiet. It answers, and prepares nothing by itself." : g.night ? "It is outside working hours, so Netie prepares nothing by itself now." : `Netie showed ${g.cards_today} of at most ${g.cards} drafts today that nobody asked for.`),

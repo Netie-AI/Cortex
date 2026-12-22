@@ -61,11 +61,6 @@ def person() -> Person:
     return Person(ALONE, ALONE)
 
 
-def several() -> bool:
-    gate = _signin()
-    return bool(gate and gate.enabled())
-
-
 @contextmanager
 def _plain_errors() -> Iterator[None]:
     try:
@@ -285,7 +280,7 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             loop = netie_loop.current()
             before = messages(space, me)
             last = next((m for m in reversed(before) if m["kind"] in {"person", "netie"}), None)
-            answering = private or wants_netie(text, me.name, loop.brain.names(), last, datetime.now(timezone.utc))
+            answering = private or wants_netie(text, me.name, loop.brain.names(), last, loop.brain.clock())
             seq, problem = crew.store.max_seq(space), ""
             if answering:
                 got = await crew.runtime.on_user_message(space, text)

@@ -181,6 +181,9 @@ class World:
             self.signin.sign_in("Aina Rahman")
         settings = CrewSettings(data_dir=folder, port=0, engine_url="http://127.0.0.1:9", engine_session="t", master_computer_control=False)
         self.app = create_app(settings, llm_chat=self.model, bridge=FakeBridge())
+        from CortexOS.crew import company_app
+
+        self._tools = company_app.TOOL_NAMES, company_app.run_tool
         wire(self.app)
         self.crew = self.app.state.crew
         self.http: Any = None
@@ -193,9 +196,10 @@ class World:
         return netie_loop.current()
 
     def close(self) -> None:
-        from CortexOS.crew import activity, netie_brain, store
+        from CortexOS.crew import activity, company_app, netie_brain, store
 
         activity.now, store._now = self._now
+        company_app.TOOL_NAMES, company_app.run_tool = self._tools  # type: ignore[misc,assignment]
         if self.signin is not None:
             sys.modules.pop("CortexOS.crew.signin", None)
         netie_brain._open.clear()
