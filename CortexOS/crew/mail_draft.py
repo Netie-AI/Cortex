@@ -208,7 +208,7 @@ def facts(text: str) -> Facts:
             got = _date(kind, m)
             out.dates.update(got)
             if got:
-                out.said.append(("date", got, m[0].strip()))
+                out.said.append(("date", got, m[0].strip(" .,")))
             return bool(got)
 
         return put

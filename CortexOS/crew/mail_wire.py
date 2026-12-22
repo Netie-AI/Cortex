@@ -173,26 +173,38 @@ class _Deadline:
         self.timer.cancel()
 
 
-def _cut(sock: socket.socket | None) -> None:
-    if sock is not None:
+def _cut(live: Sequence[socket.socket | None]) -> None:
+    for sock in live:
         try:
-            sock.shutdown(socket.SHUT_RDWR)
+            if sock is not None:
+                sock.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
+
+
+def _dialled(address: str, port: int, timeout: float | None, context: ssl.SSLContext | None, name: str, live: list[Any]) -> socket.socket:
+    """Connected to the address that was checked. ``live`` has it from the first moment, so the clock can end it."""
+    sock = socket.create_connection((address, port), timeout)
+    live.append(sock)
+    if context is None:
+        return sock
+    safe = context.wrap_socket(sock, server_hostname=name, do_handshake_on_connect=False)
+    live.append(safe)
+    safe.do_handshake()
+    return safe
 
 
 # -- reading ------------------------------------------------------------------------------------
 
 
 class _Imap(imaplib.IMAP4):
-    def __init__(self, server: Server, address: str, wait: float) -> None:
-        self._address, self._ctx = address, _context()
+    def __init__(self, server: Server, address: str, wait: float, live: list[Any]) -> None:
+        self._address, self._ctx, self._live = address, _context(), live
         self._first = server.port != 143
         super().__init__(server.host, server.port, wait)
 
     def _create_socket(self, timeout: float | None) -> socket.socket:
-        sock = socket.create_connection((self._address, self.port), timeout)
-        return self._ctx.wrap_socket(sock, server_hostname=self.host) if self._first else sock
+        return _dialled(self._address, self.port, timeout, self._ctx if self._first else None, self.host, self._live)
 
     def read(self, size: int) -> bytes:
         if size > MAX_LITERAL:
@@ -378,26 +390,25 @@ def _set(numbers: Sequence[int]) -> str:
 @contextmanager
 def mailbox(server: Server, user: str, password: str, *, seconds: float = READ_S) -> Iterator[Box]:
     client: _Imap | None = None
-    clock: _Deadline | None = None
+    live: list[Any] = []
+    clock = _Deadline(seconds, lambda: _cut(live))
     try:
         with _plain(server):
-            client = _Imap(server, dial(server), WAIT_S)
-            opened = client
-            clock = _Deadline(seconds, lambda: _cut(opened.sock))
+            client = _Imap(server, dial(server), WAIT_S, live)
             if server.port == 143:
                 if "STARTTLS" not in client.capabilities:
                     raise WireError(f"{server.host} offers no safe connection on port 143, so no password was sent. Try 993.", "tls")
                 client.starttls(client._ctx)
+                live.append(client.sock)
             _login(client, server, user, password)
         yield Box(server, client)
     finally:
-        if clock is not None:
-            clock.end()
+        clock.end()
         if client is not None:
             try:
                 client.logout()
             except Exception:  # noqa: BLE001 - leaving is best effort
-                _cut(client.sock)
+                _cut(live)
 
 
 def _login(client: _Imap, server: Server, user: str, password: str) -> None:
@@ -416,40 +427,47 @@ def _login(client: _Imap, server: Server, user: str, password: str) -> None:
 
 
 class _Smtp(smtplib.SMTP):
-    def __init__(self, server: Server, address: str, wait: float) -> None:
-        self._address, self._ctx, self._first = address, _context(), server.port != 587
+    def __init__(self, server: Server, address: str, wait: float, live: list[Any]) -> None:
+        self._address, self._ctx, self._first, self._live = address, _context(), server.port != 587, live
         super().__init__(server.host, server.port, local_hostname="[127.0.0.1]", timeout=wait)
 
     def _get_socket(self, host: str, port: int, timeout: float) -> socket.socket:
-        sock = socket.create_connection((self._address, port), timeout)
-        return self._ctx.wrap_socket(sock, server_hostname=host) if self._first else sock
+        return _dialled(self._address, port, timeout, self._ctx if self._first else None, host, self._live)
+
+    def enter(self, user: str, password: str) -> None:
+        """The library signs in with plain letters only. A password may have any."""
+        if user.isascii() and password.isascii():
+            self.login(user, password)
+            return
+        code, said = self.docmd("AUTH", "PLAIN " + base64.b64encode(f"\0{user}\0{password}".encode()).decode())
+        if code != 235:
+            raise smtplib.SMTPAuthenticationError(code, said)
 
 
 @contextmanager
 def _post(server: Server, user: str, password: str, seconds: float) -> Iterator[_Smtp]:
     client: _Smtp | None = None
-    clock: _Deadline | None = None
+    live: list[Any] = []
+    clock = _Deadline(seconds, lambda: _cut(live))
     try:
         with _plain(server):
-            client = _Smtp(server, dial(server), WAIT_S)
-            opened = client
-            clock = _Deadline(seconds, lambda: _cut(opened.sock))
+            client = _Smtp(server, dial(server), WAIT_S, live)
             client.ehlo()
             if server.port == 587:
                 if not client.has_extn("starttls"):
                     raise WireError(f"{server.host} offers no safe connection on port 587, so no password was sent. Try 465.", "tls")
                 client.starttls(context=client._ctx)
+                live.append(client.sock)
                 client.ehlo()
             try:
-                client.login(user, password)
+                client.enter(user, password)
             except smtplib.SMTPAuthenticationError:
                 raise WireError(f"{server.host} did not accept this address and password for sending.{_hint(server.host)}", "password") from None
             except smtplib.SMTPNotSupportedError:
                 raise WireError(f"{server.host} has no sign-in for sending, so it cannot be used.", "refused") from None
         yield client
     finally:
-        if clock is not None:
-            clock.end()
+        clock.end()
         if client is not None:
             try:
                 client.close()

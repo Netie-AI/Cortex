@@ -1,17 +1,53 @@
-"""Optional Gmail IMAP read. Drop .eml is the default. Crew never sends."""
+"""The operator desk's look at a mailbox: a few headers, read only. Crew never sends from here.
+
+The company app has its own mail (``mail.py``) with the password in OpenVault. In customer mode this
+answers from there and never looks for a password in the environment.
+"""
 
 from __future__ import annotations
 
 import email
 import imaplib
 import os
+import ssl
 from email.header import decode_header
 from typing import Any
 
 DEFAULT_HOST = "imap.gmail.com"
 
 
+def _company() -> Any | None:
+    """The company app's mail, in customer mode."""
+    from CortexOS.crew import bots, mail
+
+    if not bots.customer_mode():
+        return None
+    try:
+        return mail.current()
+    except mail.MailError:
+        return False
+
+
+def _company_status(limit: int) -> dict[str, Any] | None:
+    here = _company()
+    if here is None:
+        return None
+    boxes = [a for a in here.accounts() if a["kind"] == "imap"] if here else []
+    if not boxes:
+        return {"ok": False, "connected": False, "messages": [], "detail": "No mailbox is connected. Connect one on the Mail page."}
+    rows = here.listed(limit=limit)["items"]
+    return {
+        "ok": not any(a["problem"] for a in boxes),
+        "connected": True,
+        "messages": [{"from": r["who"], "subject": r["subject"], "date": r["last_at"]} for r in rows],
+        "detail": next((a["problem"] for a in boxes if a["problem"]), f"{len(boxes)} connected. Only a person sends."),
+    }
+
+
 def configured() -> bool:
+    here = _company()
+    if here is not None:
+        return bool(here) and any(a["kind"] == "imap" for a in here.accounts())
     return bool(
         os.environ.get("GMAIL_IMAP_USER", "").strip()
         and os.environ.get("GMAIL_APP_PASSWORD", "").strip()
@@ -34,6 +70,9 @@ def _decode(raw: str | bytes | None) -> str:
 
 
 def status(*, limit: int = 8) -> dict[str, Any]:
+    company = _company_status(limit)
+    if company is not None:
+        return company
     if not configured():
         return {
             "ok": False,
@@ -59,7 +98,7 @@ def fetch(limit: int = 8) -> dict[str, Any]:
         return status()
     client: imaplib.IMAP4_SSL | None = None
     try:
-        client = imaplib.IMAP4_SSL(host, timeout=12)
+        client = imaplib.IMAP4_SSL(host, timeout=12, ssl_context=ssl.create_default_context())
         client.login(user, secret)
         client.select("INBOX", readonly=True)
         _typ, data = client.search(None, "ALL")

@@ -475,7 +475,7 @@ def styles(raw: str) -> dict[str, str]:
         if name not in _STYLES and not _BOXES.fullmatch(name):
             continue
         if name == "background":
-            found = _COLOR.match(value)
+            found = re.match(rf"(?:{_COLOR.pattern})(?![\w(-])", value, re.I)
             name, value = "background-color", found[0] if found else ""
         plain = _VALUE.fullmatch(value) or (name.endswith("color") or name.startswith("border")) and re.fullmatch(r"[\w\s#%.,+-]*(?:rgba?|hsla?)\([\d\s.,%/a-z]+\)[\w\s]*", value, re.I)
         if not value or not plain:
