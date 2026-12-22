@@ -33,8 +33,8 @@ def test_sentences_that_hold_take_the_place_of_the_dry_ones() -> None:
     made = scenes()
     dry = [s["line"] for s in made]
     assert dry[0] == "Last 4 weeks: 383."
-    assert film_write.better(made, DECK, "number", answer("We finished 383 pieces of work in the last 4 weeks.", "In the week of 14 December it was 25.", "Ask us how we work")) == 3
-    assert [s["line"] for s in made] == ["We finished 383 pieces of work in the last 4 weeks.", "In the week of 14 December it was 25.", "Ask us how we work."]
+    assert film_write.better(made, DECK, "number", answer("We finished 383 pieces of work in the last 4 weeks.", "In the week of 14 December it was 25.", "See our finished work")) == 3
+    assert [s["line"] for s in made] == ["We finished 383 pieces of work in the last 4 weeks.", "In the week of 14 December it was 25.", "See our finished work."]
 
 
 @pytest.mark.parametrize(
@@ -51,6 +51,15 @@ def test_a_sentence_that_says_more_than_its_slides_is_not_taken(line: Any) -> No
     dry = made[0]["line"]
     film_write.better(made, DECK, "number", answer(line, "", ""))
     assert made[0]["line"] == dry
+
+
+@pytest.mark.parametrize("line", ["What do your customers ask you most often about your work?", "Pick one question your customer asks and answer it with one figure.", "Say the answer first.", "Our lawyers are friendly."])
+def test_our_own_note_is_not_said_to_the_viewer(line: str) -> None:
+    made = film_words.draft("question", DECK, [0], [], "Netie")
+    film_write.better(made, DECK, "question", answer(line, "", line))
+    assert made[0]["line"] == "" and made[-1]["line"] == ""
+    film_write.better(made, DECK, "question", answer("How much work did we finish in the last weeks?", "", ""))
+    assert made[0]["line"] == "How much work did we finish in the last weeks?"
 
 
 def test_a_scene_with_a_figure_keeps_one_and_no_sentence_comes_twice() -> None:
