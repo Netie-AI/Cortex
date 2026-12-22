@@ -378,26 +378,26 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
 
     # -- workflows
 
-    @router.get("/workflows")
+    @router.get("/routines")
     def workflows() -> dict[str, Any]:
         with _plain_errors():
             loop = netie_loop.current()
             return {"workflows": loop.workflows(), "offers": [c for c in loop.cards(person(), state="ready") if c["kind"] == "routine"], "stopped": loop.stops()}
 
-    @router.patch("/workflows/{flow_id}")
+    @router.patch("/routines/{flow_id}")
     def edit(flow_id: str, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
         with _plain_errors():
             loop, me = netie_loop.current(), person()
             return loop.switch(flow_id, body["on"], me) if isinstance(body.get("on"), bool) else loop.edit(flow_id, str(body.get("words") or ""), me)
 
-    @router.post("/workflows/{flow_id}/versions/{version}")
+    @router.post("/routines/{flow_id}/versions/{version}")
     def keep(flow_id: str, version: int, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
         if not isinstance(body.get("yes"), bool):
             raise HTTPException(422, "Send yes: true or false.")
         with _plain_errors():
             return netie_loop.current().keep_version(flow_id, version, body["yes"], person())
 
-    @router.post("/workflows/{flow_id}/run")
+    @router.post("/routines/{flow_id}/run")
     def run(flow_id: str) -> dict[str, Any]:
         with _plain_errors():
             return netie_loop.current().run_now(flow_id, person())

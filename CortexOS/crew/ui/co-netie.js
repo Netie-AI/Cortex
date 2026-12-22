@@ -56,8 +56,8 @@
       keep.hidden = order.every((v, i) => v === i); if (focus !== undefined) box.querySelector(`[data-at="${focus}"]`)?.focus();
     }
     draw();
-    const rest = d.total - Math.min(6, d.rows.length);
-    return [box, rest > 0 && !card.all && h("button", { type: "button", class: "plain small", onclick: (e) => { card.all = true; e.target.remove(); draw(); } }, `Show ${rest} more ${rest === 1 ? "row" : "rows"}`), keep];
+    const rest = d.rows.length - Math.min(6, d.rows.length), inFile = d.in_file ?? d.total, n = (x) => x.toLocaleString("en-GB");
+    return [box, d.total > d.rows.length && h("p", { class: "mute small" }, `${n(d.total)} rows in all. The first ${n(d.rows.length)} are here, and ${inFile >= d.total ? "all of them are" : `the first ${n(inFile)} are`} in the file.`), rest > 0 && !card.all && h("button", { type: "button", class: "plain small", onclick: (e) => { card.all = true; e.target.remove(); draw(); } }, `Show ${rest} more ${rest === 1 ? "row" : "rows"}`), keep];
   }
   /* A slide drawn small from its own words and figures: true content, not the exact look of the file. */
   function slide(s, i, n, big) {
@@ -267,18 +267,18 @@
   }
 
   async function workPage(el) {
-    const got = await api("/netie/workflows");
+    const got = await api("/netie/routines");
     const flow = (f) => {
       const words = h("input", { class: "input", maxlength: 600, "data-k": "w" + f.id, placeholder: "At 7:45, only on Mondays", "aria-label": "Change " + f.name });
-      const p = f.proposal, keep = (yes) => change(() => post(`/workflows/${f.id}/versions/${p.version}`, { yes }), yes ? "Changed" : "Left as it was");
+      const p = f.proposal, keep = (yes) => change(() => post(`/routines/${f.id}/versions/${p.version}`, { yes }), yes ? "Changed" : "Left as it was");
       return h("section", { class: "nt-flow" + (f.on ? "" : " is-off"), "data-m": "f" + f.id },
-        h("header", {}, h("div", {}, h("h2", {}, f.name), h("p", { class: "mute" }, f.on ? f.picture.when : "Off", f.on && f.next && `. Next on ${date(f.next)}`)), h("div", { class: "acts" }, btn("Prepare it now", () => change(async () => { const c = await post(`/workflows/${f.id}/run`); if (c.state !== "ready") throw new Error("Not shown. " + c.reasons.join(" ")); }, "Ready in the room"), { disabled: !f.on }), btn(f.on ? "Turn off" : "Turn on", () => change(() => post("/workflows/" + f.id, { on: !f.on }, "PATCH")), { class: f.on ? "btn--quiet" : "btn--main" }))),
+        h("header", {}, h("div", {}, h("h2", {}, f.name), h("p", { class: "mute" }, f.on ? f.picture.when : "Off", f.on && f.next && `. Next on ${date(f.next)}`)), h("div", { class: "acts" }, btn("Prepare it now", () => change(async () => { const c = await post(`/routines/${f.id}/run`); if (c.state !== "ready") throw new Error("Not shown. " + c.reasons.join(" ")); }, "Ready in the room"), { disabled: !f.on }), btn(f.on ? "Turn off" : "Turn on", () => change(() => post("/routines/" + f.id, { on: !f.on }, "PATCH")), { class: f.on ? "btn--quiet" : "btn--main" }))),
         lineMap(f.picture),
         p && h("div", { class: "nt-offer" }, h("h3", {}, "Your change"), h("ul", {}, p.changed.map((x) => h("li", {}, x))), h("div", { class: "acts" }, btn("Keep the change", () => keep(true), { class: "btn--main" }), btn("Leave it as it was", () => keep(false), { class: "btn--quiet" }))),
         f.preferences.length > 0 && h("p", { class: "nt-uses" }, "Learned from your answers: ", f.preferences.map((k, i) => [i > 0 && ", ", h("b", {}, k.text), ` (${date(k.at)})`])),
-        h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); if (words.value.trim()) Co.act(async () => { await post("/workflows/" + f.id, { words: words.value.trim() }, "PATCH"); words.value = ""; await again(); }); } }, words, h("button", { type: "submit", class: "btn" }, "Change in words")),
+        h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); if (words.value.trim()) Co.act(async () => { await post("/routines/" + f.id, { words: words.value.trim() }, "PATCH"); words.value = ""; await again(); }); } }, words, h("button", { type: "submit", class: "btn" }, "Change in words")),
         h("details", { class: "nt-past" }, h("summary", {}, `Version ${f.version} of ${f.versions.length}, ${f.runs.length ? Co.some(f.runs.length, "run") : "not run yet"}`),
-          h("ul", { class: "nt-list" }, f.versions.map((v) => h("li", { class: "nt-k" }, h("div", {}, h("span", {}, `Version ${v.version}: ${v.changed.join(". ")}`), h("small", {}, `${name(v.by)}, ${date(v.at)}${v.state === "live" ? ". In use" : v.state === "refused" ? ". Not kept" : ""}`)), h("div", { class: "nt-k__do" }, v.state === "old" && btn("Use this one", () => change(() => post(`/workflows/${f.id}/versions/${v.version}`, { yes: true }), "Back to version " + v.version), { class: "btn--small btn--quiet" }))))),
+          h("ul", { class: "nt-list" }, f.versions.map((v) => h("li", { class: "nt-k" }, h("div", {}, h("span", {}, `Version ${v.version}: ${v.changed.join(". ")}`), h("small", {}, `${name(v.by)}, ${date(v.at)}${v.state === "live" ? ". In use" : v.state === "refused" ? ". Not kept" : ""}`)), h("div", { class: "nt-k__do" }, v.state === "old" && btn("Use this one", () => change(() => post(`/routines/${f.id}/versions/${v.version}`, { yes: true }), "Back to version " + v.version), { class: "btn--small btn--quiet" }))))),
           f.runs.length > 0 && Co.table(["When", "Version", "Started", "Result"], f.runs.slice(0, 8).map((x) => [`${date(x.at)}, ${Co.clock(Co.stamp(x.at))}`, String(x.version), cap(x.why), { ready: "Shown", held: "Not shown, the check failed", failed: "Could not be prepared" }[x.result] || x.result]))));
     };
     el.append(top("work"), h("div", { class: "nt-doc nt-doc--wide" }, Co.head("Workflows", "Work Netie prepares for you, built from what you do. Each one ends in a draft that waits for your answer."),
@@ -336,7 +336,7 @@
     talk.form.before(ideas); let on = false;
     talk.say.addEventListener("focus", () => Look.mood === "still" && Look.state("listening")); talk.say.addEventListener("blur", () => Look.mood === "listening" && Look.state(state?.state || "still"));
     dock = { draw(s) { ideas.replaceChildren(...(talk.say.value ? [] : s.suggestions.map((t) => btn(t, () => { talk.say.value = t; talk.send(); }, { class: "btn--small" })))); } };
-    return { opened: () => { if (!on) { on = true; talk.load().then(() => talk.start(), () => {}); } pulse(); }, closed: () => { if (on) { on = false; talk.off?.(); clearInterval(talk.beat); } }, context(c) { talk.about(c); about.textContent = c.name ? "About " + c.name : ""; pulse(); }, ask(t) { talk.say.value = t; talk.say.focus(); talk.grow(); } };
+    return { field: talk.say, opened: () => { if (!on) { on = true; talk.load().then(() => talk.start(), () => {}); } pulse(); }, closed: () => { if (on) { on = false; talk.off?.(); clearInterval(talk.beat); } }, context(c) { talk.about(c); about.textContent = c.name ? "About " + c.name : ""; pulse(); }, ask(t) { talk.say.value = t; talk.say.focus(); talk.grow(); } };
   }
   if (Look.dock) {
     Look.dock.mount(dockPart); live.on(pulse); setTimeout(pulse, 600); setInterval(() => { if (!document.hidden) pulse(); }, 60000);

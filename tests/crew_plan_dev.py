@@ -115,23 +115,32 @@ def app(folder: Path, look: Path | None = None) -> FastAPI:
     def templates() -> list[Any]:
         return []
 
+    @made.get("/crew/netie/dock")
+    def dock() -> dict[str, Any]:
+        return {"space_id": "", "state": "still", "doing": "", "cards": [], "more": 0, "suggestions": [], "proposal": False, "company": ""}
+
+    @made.get("/art/{name}")
+    def art(name: str) -> Response:
+        path = UI / "art" / name
+        return Response(path.read_bytes(), media_type="image/png") if path.name == name and path.is_file() else Response(status_code=404)
+
     for router in (build_activity_router(crew), build_company_router(crew), build_plan_router(crew)):
         made.include_router(router)
 
     @made.get("/{name}")
     def file(name: str) -> Response:
         name = "app.html" if name == "app" else name
-        folders = (UI,) if look is None or name.startswith("co-plan") else (look, UI)
+        folders = (UI,) if look is None or name.startswith("co-schedule") else (look, UI)
         path = next((p for p in (f / name for f in folders) if p.name == name and p.is_file()), None)
         if path is None or path.suffix not in TYPES:
             return Response(status_code=404)
         text = path.read_text(encoding="utf-8")
-        if path.name == "app.html" and "/co-plan.js" not in text:
-            text = text.replace("</head>", '<link rel="stylesheet" href="/co-plan.css" /></head>')
+        if path.name == "app.html" and "/co-schedule.js" not in text:
+            text = text.replace("</head>", '<link rel="stylesheet" href="/co-schedule.css" /></head>')
             link = '<a href="#/plan" data-page="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h7M8 12h8M13 18h7" /></svg><span>Plan</span></a>'
             if 'href="#/plan"' not in text:
                 text = text.replace('<a href="#/tasks"', link + '<a href="#/tasks"')
-            text = text.replace("</body>", '<script src="/co-plan.js"></script></body>')
+            text = text.replace("</body>", '<script src="/co-schedule.js"></script></body>')
         return Response(text, media_type=TYPES[path.suffix], headers={"content-security-policy": CSP, "cache-control": "no-store"})
 
     return made

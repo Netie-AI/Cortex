@@ -297,8 +297,8 @@ def fill(w: World) -> None:
     w.say("Yes, right after the truck is out", "Ben Ooi")
     card = w.turn("2026-12-18", "14:46")
     w.answer(card, "change", "Shorter titles", who="Aina Rahman")
-    flow = next(f for f in w.ask("GET", "/netie/workflows")["workflows"] if "Reorder" in f["name"])
-    w.ask("PATCH", f"/netie/workflows/{flow['id']}", {"words": "at 7:45"})
+    flow = next(f for f in w.ask("GET", "/netie/routines")["workflows"] if "Reorder" in f["name"])
+    w.ask("PATCH", f"/netie/routines/{flow['id']}", {"words": "at 7:45"})
 
 
 def mixed_ui(target: Path, look: Path) -> Path:

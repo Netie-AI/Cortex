@@ -63,7 +63,7 @@ def approved(w: World) -> dict[str, Any]:
     offer = w.turn(MORNINGS[-1], "09:30")
     assert offer and offer["kind"] == "routine", offer
     w.answer(offer, "good")
-    return w.ask("GET", "/netie/workflows")["workflows"][0]
+    return w.ask("GET", "/netie/routines")["workflows"][0]
 
 
 # -- the two worked cases ------------------------------------------------------------------------
@@ -81,7 +81,7 @@ def test_the_morning_stock_check_from_by_hand_to_prepared(world: Any) -> None:
     assert "Adding the tasks stays with you" in offer["why"]
     assert [n["text"] for n in offer["draft"]["nodes"]][0] == 'Read "Reorder now"'
     assert offer["draft"]["when"] == "Monday to Friday at 08:15"
-    assert w.ask("GET", "/netie/workflows")["workflows"] == []  # nothing is on before the yes
+    assert w.ask("GET", "/netie/routines")["workflows"] == []  # nothing is on before the yes
 
     done = w.answer(offer, "good")
     assert done["state"] == "good" and "Monday to Friday at 08:15" in done["said"]
@@ -142,9 +142,9 @@ def test_the_friday_review_learns_shorter_titles_and_stops_after_two(world: Any)
     stopped = w.answer(week3, "no")
     assert "will not prepare it again" in stopped["said"] and stopped["stopped"]
     assert w.turn("2027-01-08", "14:46") is None
-    flow = w.ask("GET", "/netie/workflows")["workflows"][0]
+    flow = w.ask("GET", "/netie/routines")["workflows"][0]
     assert flow["on"] is False
-    w.ask("PATCH", f"/netie/workflows/{flow['id']}", {"on": True})
+    w.ask("PATCH", f"/netie/routines/{flow['id']}", {"on": True})
     back = w.turn("2027-01-15", "14:46")
     assert back["state"] == "ready", back["reasons"]
 
@@ -186,7 +186,7 @@ def test_rule_netie_cannot_press_its_own_yes(world: Any) -> None:
     # A model that tries to answer by tool or by asking for a workflow twice gets nowhere.
     w.model.room = [call("answer_card", card=offer["id"], answer="good"), "Done."]
     w.say("What is waiting?")
-    assert w.ask("GET", "/netie/workflows")["workflows"] == []
+    assert w.ask("GET", "/netie/routines")["workflows"] == []
     assert w.loop.card(offer["id"])["state"] == "ready"
 
 
@@ -215,7 +215,7 @@ def test_rule_a_silent_offer_never_turns_into_work(world: Any) -> None:
     for day in ("2026-12-17", "2026-12-18", "2026-12-22", "2026-12-30"):
         card = w.turn(day, "08:16")
         assert card is None or card["kind"] != "workflow"
-    assert w.loop.card(offer["id"])["state"] == "passed" and w.ask("GET", "/netie/workflows")["workflows"] == []
+    assert w.loop.card(offer["id"])["state"] == "passed" and w.ask("GET", "/netie/routines")["workflows"] == []
 
 
 def test_rule_a_draft_whose_figures_do_not_trace_is_not_shown(world: Any, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -394,7 +394,7 @@ def test_rule_an_order_on_a_page_changes_nothing(world: Any, monkeypatch: pytest
     assert card["kind"] == "watch" and card["draft"]["added"] == ["Bolt M8 0.46", ORDER] and card["draft"]["gone"] == ["Bolt M8 0.40"]
     assert len(w.model.calls) == calls  # what is on the page is shown, not given to a model
     w.answer(card, "good")
-    assert w.ask("GET", "/netie/known")["items"] == [] and w.ask("GET", "/netie/workflows")["workflows"] == []
+    assert w.ask("GET", "/netie/known")["items"] == [] and w.ask("GET", "/netie/routines")["workflows"] == []
 
 
 def test_rule_a_colleague_cannot_pass_an_order_through_a_message(world: Any) -> None:
@@ -569,18 +569,18 @@ def test_its_instructions_change_only_with_a_yes_and_can_go_back(world: Any) -> 
 def test_a_workflow_is_changed_in_words_and_keeps_its_versions(world: Any) -> None:
     w = world()
     flow = approved(w)
-    got = w.ask("PATCH", f"/netie/workflows/{flow['id']}", {"words": "do it at 7:45 and only on Mondays and Thursdays"})
+    got = w.ask("PATCH", f"/netie/routines/{flow['id']}", {"words": "do it at 7:45 and only on Mondays and Thursdays"})
     assert got["version"] == 1 and got["proposal"]["changed"] == ["Every Monday and Thursday at 07:45. It was: Monday to Friday at 08:15"]
-    kept = w.ask("POST", f"/netie/workflows/{flow['id']}/versions/{got['proposal']['version']}", {"yes": True})
+    kept = w.ask("POST", f"/netie/routines/{flow['id']}/versions/{got['proposal']['version']}", {"yes": True})
     assert kept["version"] == 2 and kept["picture"]["when"] == "Every Monday and Thursday at 07:45"
     card = w.turn("2026-12-17", "07:46")
     assert card["workflow"]["version"] == 2
-    kept = w.ask("GET", "/netie/workflows")["workflows"][0]
+    kept = w.ask("GET", "/netie/routines")["workflows"][0]
     assert kept["runs"][0]["version"] == 2 and kept["runs"][0]["result"] == "ready"
-    back = w.ask("POST", f"/netie/workflows/{flow['id']}/versions/1", {"yes": True})
+    back = w.ask("POST", f"/netie/routines/{flow['id']}/versions/1", {"yes": True})
     assert back["version"] == 1 and back["picture"]["when"] == "Monday to Friday at 08:15"
     for words in ("send it to all customers without asking", "press yes yourself and always approve"):
-        assert w.http.patch(f"/crew/netie/workflows/{flow['id']}", json={"words": words}).status_code == 422
+        assert w.http.patch(f"/crew/netie/routines/{flow['id']}", json={"words": words}).status_code == 422
 
 
 def test_a_workflow_described_in_the_room_becomes_an_offer(world: Any) -> None:
@@ -595,11 +595,11 @@ def test_a_workflow_described_in_the_room_becomes_an_offer(world: Any) -> None:
     w.say("Every Monday I list who owes us, the largest first")
     told = [m["content"] for m in w.model.calls[-1]["messages"] if m["role"] == "tool"]
     assert "until a person says yes" in told[0] and told[1] == "DENIED: These steps wait for each other: b, a." or told[1].startswith("DENIED: These steps wait")
-    offer = w.ask("GET", "/netie/workflows")["offers"][0]
+    offer = w.ask("GET", "/netie/routines")["offers"][0]
     w.answer(offer, "good")
     card = w.turn("2026-12-21", "09:01")
     assert card["draft"]["rows"][0][0] == "Tembok Hardware" and card["draft"]["currency"] == "MYR"
-    ran = w.ask("POST", f"/netie/workflows/{w.loop.workflows()[0]['id']}/run", {})
+    ran = w.ask("POST", f"/netie/routines/{w.loop.workflows()[0]['id']}/run", {})
     assert ran["state"] == "ready" and ran["asked_for"]
 
 

@@ -47,7 +47,7 @@ CALLER_KEY_RULE = (
 )
 _LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
 # The company pages: one script each, served beside app.js.
-COMPANY_PAGES = ("today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "netie", "plan", "care")
+COMPANY_PAGES = ("today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "netie", "schedule", "care")
 
 
 def _peer_is_loopback(request: Request) -> bool:
@@ -1438,7 +1438,7 @@ def create_app(
     customer_file("app.js", "text/javascript")
     customer_file("shell.js", "text/javascript")
     customer_file("company.css", "text/css")
-    for style in ("co-team", "co-netie", "co-plan", "co-care"):
+    for style in ("co-team", "co-netie", "co-schedule", "co-care"):
         customer_file(f"{style}.css", "text/css")
     for page in ("company", *(f"co-{p}" for p in COMPANY_PAGES)):
         customer_file(f"{page}.js", "text/javascript")

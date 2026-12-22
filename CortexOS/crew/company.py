@@ -591,14 +591,16 @@ class CompanyStore:
         deleted: bool = False,
         limit: int = 50,
         offset: int = 0,
+        unread: Iterable[str] = (),
     ) -> dict[str, Any]:
+        """``unread`` names fields the asker is not shown, so ``q`` does not look in them either."""
         fields = KINDS[_kind(kind)]
         where = ["deleted_at IS NOT NULL" if deleted else "deleted_at IS NULL"]
         args: list[Any] = []
         if q.strip():
             text = _text(q, "The search", 200)
             like = "%" + re.sub(r"([\\%_])", r"\\\1", text) + "%"
-            names = ["id", *(n for n, f in fields.items() if f.type in _TEXTY)]
+            names = ["id", *(n for n, f in fields.items() if f.type in _TEXTY and n not in set(unread))]
             where.append("(" + " OR ".join(f"{n} LIKE ? ESCAPE '\\'" for n in names) + ")")
             args += [like] * len(names)
         if status.strip():
@@ -637,6 +639,12 @@ class CompanyStore:
             )
         items = [self._public(kind, r) for r in rows]
         return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+    def open_tasks(self, owner: str = "") -> list[dict[str, Any]]:
+        """Every task that is not done, the most pressing first. All of them: a count is taken from this."""
+        where, args = ("AND owner = ? COLLATE NOCASE", [owner]) if owner else ("", [])
+        rows = self._all(f"SELECT * FROM tasks WHERE deleted_at IS NULL AND status != 'done' {where} ORDER BY due_on IS NULL, due_on, priority DESC, num", args)
+        return [self._public("tasks", r) for r in rows]
 
     # -- changes -----------------------------------------------------------
 
@@ -1076,13 +1084,7 @@ class CompanyStore:
             return not owner or owner == me_key
 
         with self._lock:
-            tasks = [
-                self._public("tasks", r)
-                for r in self._all(
-                    "SELECT * FROM tasks WHERE deleted_at IS NULL AND status != 'done'"
-                    " ORDER BY due_on IS NULL, due_on, priority DESC, num"
-                )
-            ]
+            tasks = self.open_tasks()
             deals = [
                 self._public("deals", r)
                 for r in self._all(
@@ -1121,7 +1123,9 @@ class CompanyStore:
         return {
             "date": day,
             "tz": zone_name,
+            # Counted before the lists are cut to their first rows. One record can be in two lists.
             "counts": {name: len(rows) for name, rows in lists.items()},
+            "count": len({r["id"] for rows in lists.values() for r in rows}),
             **{name: rows[:MAX_LIMIT] for name, rows in lists.items()},
         }
 
@@ -1546,7 +1550,8 @@ TOOLS: list[dict[str, Any]] = [
         "Add a record, or change one. To change one, give its id and the version you read; if "
         "somebody changed it since, you get the new row and must look again. Only send the "
         "fields that change. An amount is text such as \"1250.00\" and needs a currency. Dates "
-        "are YYYY-MM-DD. You cannot delete or undo: ask the person. Fields (* is needed): "
+        "are YYYY-MM-DD. A change that would move the plan (due_on, blocked_by or project_id of planned work) is not "
+        "saved: it waits for the person's yes. You cannot delete or undo: ask the person. Fields (* is needed): "
         + _fields_help(),
         ["kind", "fields"],
         kind=_KIND,
@@ -1629,9 +1634,8 @@ def _run(store: CompanyStore, name: str, args: Mapping[str, Any], who: str) -> d
             raise CompanyError(f"More than one customer has that name: {', '.join(same)}.")
         raise CompanyError("There is no customer with exactly that name. Try find_records.")
     if name == "my_tasks":
-        got = store.find("tasks", owner=who, limit=MAX_LIMIT)
-        items = [t for t in got["items"] if t["status"] != "done"]
-        return {"total": len(items), "items": items}
+        items = store.open_tasks(who)
+        return {"total": len(items), "items": items[:MAX_LIMIT]}
     if name == "add_task":
         kind, given = "tasks", {**args, "owner": args.get("owner") or who}
     else:
@@ -1642,10 +1646,16 @@ def _run(store: CompanyStore, name: str, args: Mapping[str, Any], who: str) -> d
         raise CompanyError("'source' is filled in for you.")
     if kind == "tasks":
         ask = PLAN_FIELDS & set(given)
-        if "blocked_by" in given and args.get("id") and store.get("tasks", args["id"])["days"] is not None:
-            ask |= {"blocked_by"}  # this one moves dates the person agreed to
         if ask:
             raise CompanyError(f"{sorted(ask)[0]!r} is part of the plan. Use plan_propose, and the person decides.")
+        from CortexOS.crew import plan_book
+
+        old = args.get("id") if name == "save_record" else None
+        fields = given if old else {**given, "source": who}
+        if held := plan_book.PlanBook(store).hold(who, old or None, args.get("version"), fields):
+            return held
+    if kind == "projects" and args.get("id") and "due_on" in given and store.get("projects", args["id"])["due_on"] != given["due_on"]:
+        raise CompanyError("The date a project must be done by is the person's to change. Ask them.")
     if name == "save_record" and args.get("id"):
         return {"saved": store.update(kind, args["id"], given, args.get("version"), who)}
     if kind == "accounts" and isinstance(given.get("name"), str):
