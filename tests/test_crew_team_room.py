@@ -126,6 +126,19 @@ def test_a_tool_call_is_one_plain_line() -> None:
     assert line("something_new", {"a": "secret"}) == "Working" and line(None, None) == "Working"
 
 
+def test_an_approval_shows_every_step_in_full() -> None:
+    steps = [
+        {"type": "open", "value": "notepad"}, {"type": "type", "value": "hi", "text": "other", "safety": "low"},
+        {"type": "press", "value": "enter"}, {"type": "click", "x": 3, "y": 4, "button": "right"},
+        {"type": "wait", "ms": 1500}, {"type": "odd", "to": "x"}, "raw",
+    ]
+    row = {"id": "c", "tool": "pointer.pointer_act", "args": {"actions": steps}}
+    assert team_room.ask_view(row, "Ana")["lines"] == [
+        "Open notepad", 'Type "hi" {"text": "other"}', "Press enter", 'Click at 3, 4 {"button": "right"}',
+        "Wait 1.5 seconds", 'odd {"to": "x"}', "raw",
+    ]
+
+
 def test_a_hostile_message_stays_text(rooms: Any) -> None:
     room = rooms({"lead": [spawn("Reader", HOSTILE, ""), "ok"], "Reader": [HOSTILE]})
     room.ask(HOSTILE)
@@ -328,6 +341,24 @@ def test_the_job_pauses_at_its_token_limit_and_asks(rooms: Any, monkeypatch: pyt
             room.http.post(f"/crew/confirms/{a['id']}", json={"approved": True})
         v = room.until(lambda v: done(v) or v["asks"])
     assert v["job"]["state"] == "done" and v["job"]["token_limit"] > limit
+
+
+@pytest.mark.parametrize("limit", ["tokens", "calls"])
+def test_mail_at_the_limit_does_not_wake_a_helper_for_ever(rooms: Any, monkeypatch: pytest.MonkeyPatch, limit: str) -> None:
+    """Broke once: a question lay in the box of a helper that had to stop. It woke, stopped, and
+    woke again without a pause, and the whole server stood still."""
+    room = rooms({"lead": [[spawn("Asker", "ask", ""), spawn("Other", "work", "")], "ok"], "Other": [(6, call("ws_ls"))], "Asker": [call("ask_agent", name="Other", question="Well?"), "done"]}, slow=0.05)
+    if limit == "tokens":
+        monkeypatch.setenv("CREW_JOB_TOKENS", "3000")
+    else:
+        room.crew.settings.max_llm_calls_per_run = 4
+    room.ask()
+    v = room.until(lambda v: v["asks"] or done(v))
+    for ask in v["asks"]:
+        room.http.post(f"/crew/confirms/{ask['id']}", json={"approved": False})
+    v = room.until(done)
+    reports = [t for t in v["talk"] if t["kind"] in {"report", "reply"} and t["from"] == "Other"]
+    assert len(reports) == 1
 
 
 def test_no_limit_unless_it_is_set(rooms: Any, monkeypatch: pytest.MonkeyPatch) -> None:

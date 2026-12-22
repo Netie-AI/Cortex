@@ -132,10 +132,14 @@ def _step(row: dict[str, Any]) -> str:
         line = f"{word.get(kind, kind)} at {rest.pop('x')}, {rest.pop('y')}"
     elif kind == "type" and text is not None:
         line, text = f'Type "{text}"', None
-    elif kind in {"key", "hotkey"} and text is not None:
+    elif kind in {"key", "hotkey", "press"} and text is not None:
         line, text = f"Press {text}", None
     elif kind == "open" and rest.get("target") is not None:
         line = f"Open {rest.pop('target')}"
+    elif kind == "open" and text is not None:
+        line, text = f"Open {text}", None
+    elif kind == "wait" and isinstance(rest.get("ms"), int):
+        line = f"Wait {rest.pop('ms') / 1000:g} seconds"
     if text is not None:
         rest["text"] = text
     return line + (f" {json.dumps(rest, ensure_ascii=False)}" if rest else "")
