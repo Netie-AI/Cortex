@@ -51,7 +51,8 @@ every time", gets a skill, tries it on two examples, and switches it on for two 
   change it). Once a week Netie says per goal: what moved (from records), what did not, one thing to do. It never says "on track" without a figure.
 
 As built (part N). Also `past_read.py` (one file to words, in a child process), `past_archive.py` (what the archive says, stopped jobs). Tests and measurements: `tests/test_crew_past.py`,
-`tests/test_crew_north.py`, `tests/test_crew_past_ui.py`, `python -m tests.crew_past_set`. See it with a made-up company: `python -m tests.crew_past_dev --port 18796 [--empty] [--many 5000]`.
+- The draft: our rules find lines that say "our goal is". When a model is connected, `north_pick.py` also shows it numbered sentences from the likeliest papers and it answers with numbers only. It cannot write a line. Without an answer the rules stand. The company's page says how many of the reader's own documents it may not use.
+`tests/test_crew_north.py`, `tests/test_crew_north_pick.py`, `tests/test_crew_past_ui.py`, `python -m tests.crew_past_set`. See it with a made-up company: `python -m tests.crew_past_dev --port 18796 [--empty] [--many 5000]`.
 - **Netie keeps the words of a file, never the file.** A file can hold a password where nobody looks; its words can be covered. The page says so. Bank account, phone and invoice numbers stay. A password is covered where a
   word, a heading or the message before it says that it is one. One that stands alone in a sentence is not found.
 - **Before the yes** all that was sent lies on the disk sealed (AES-GCM) with a key that only the page has. No yes within a day and it is erased. After the yes the key is on the disk until everything is put away.

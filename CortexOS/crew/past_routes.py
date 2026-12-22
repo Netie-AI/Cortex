@@ -7,6 +7,7 @@ belong to a person at the page: no tool, routine or helper has a way to these ro
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -16,7 +17,8 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from CortexOS.crew import north_star, past_archive, past_work, pointer_hands
+from CortexOS.crew import llm as llm_mod
+from CortexOS.crew import north_pick, north_star, past_archive, past_work, pointer_hands
 from CortexOS.crew.activity_routes import customer_gate, json_with_words
 from CortexOS.crew.netie_brain import Person
 from CortexOS.crew.netie_routes import person
@@ -26,6 +28,7 @@ if TYPE_CHECKING:
     from CortexOS.crew.server import CrewApp
 
 KEY = "x-past-key"
+MODEL_WAIT_S = 90
 
 
 @contextmanager
@@ -58,8 +61,8 @@ def hand(request: Request, who: Person = Depends(me)) -> Person:
 _body = json_with_words("whose", "kind", "do", "ref", "goal")
 
 
-def build_past_router(crew: CrewApp, *, figures: Callable[[], Mapping[str, Any] | None] | None = None) -> APIRouter:
-    """``figures`` gives the business view that the Numbers page shows."""
+def build_past_router(crew: CrewApp, *, figures: Callable[[], Mapping[str, Any] | None] | None = None, model: north_pick.Model | None = None) -> APIRouter:
+    """``figures`` gives the business view that the Numbers page shows. ``model`` is for tests."""
     past_work.configure(crew.settings.data_dir)
     north_star.put(north_star.NorthStar(crew.settings.data_dir, figures))
     whole = APIRouter()
@@ -164,7 +167,28 @@ def build_past_router(crew: CrewApp, *, figures: Callable[[], Mapping[str, Any] 
 
     # -- the north star
 
-    star = APIRouter(prefix="/crew/north-star", dependencies=[Depends(customer_gate)])
+    aio: list[asyncio.AbstractEventLoop] = []
+
+    async def ready(_request: Request) -> None:
+        aio[:] = [asyncio.get_running_loop()]
+
+    star = APIRouter(prefix="/crew/north-star", dependencies=[Depends(customer_gate), Depends(ready)])
+
+    def pointer() -> north_pick.Model | None:
+        """The model that points at sentences in old work. Without one the lines our rules find stand alone."""
+        from CortexOS.crew.config import active_provider
+
+        if model is not None or getattr(crew, "runtime", None) is None or active_provider() is None:
+            return model
+
+        def ask(system: str, user: str, most: int) -> str:
+            route = llm_mod.resolve_route()
+            call: Any = crew.runtime._llm(route.model, [{"role": "system", "content": system}, {"role": "user", "content": user}], api_base=route.api_base, max_tokens=most, timeout=crew.settings.llm_timeout_s)
+            got: Any = asyncio.run_coroutine_threadsafe(call, aio[0]).result(MODEL_WAIT_S)
+            llm_mod.record_usage(got)
+            return str(got.text)
+
+        return ask
 
     @star.get("")
     def page(whose: str = "company", who: Person = Depends(me)) -> dict[str, Any]:
@@ -174,7 +198,7 @@ def build_past_router(crew: CrewApp, *, figures: Callable[[], Mapping[str, Any] 
     @star.post("/draft")
     def draft(body: dict[str, Any] = Depends(_body), who: Person = Depends(hand)) -> dict[str, Any]:
         with _plain_errors():
-            return north_star.current().draft(body.get("whose"), who)
+            return north_star.current().draft(body.get("whose"), who, pointer())
 
     @star.post("/line")
     def line(body: dict[str, Any] = Depends(_body), who: Person = Depends(hand)) -> dict[str, Any]:

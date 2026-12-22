@@ -206,8 +206,33 @@ def not_a_line(text: str) -> str:
     return ""
 
 
+_STARTS = re.compile(r"\s*(?:[-*\u2022\u25cf>#|]|\(?\d{1,2}[.)]\s)")
+
+
+def _whole_lines(text: str) -> Iterator[str]:
+    """Lines as they were meant: a text file broken at column 80 is put together again, so that no half sentence is quoted."""
+    lines = text.split("\n")
+    wrapped = max((len(x) for x in lines), default=0) <= 120
+    held = ""
+    for x in lines:
+        goes_on = held and x.strip() and not _STARTS.match(x) and "|" not in held and not held.rstrip().endswith((".", "!", "?", ":", ";", "\u3002"))
+        if goes_on and (x.lstrip()[0].islower() or (wrapped and len(held.split("\n")[-1]) >= 72)):
+            held += "\n" + x
+            continue
+        if held:
+            yield " ".join(held.split("\n"))
+        held = x
+    if held:
+        yield " ".join(held.split("\n"))
+
+
+def plain_words(text: str) -> str:
+    """Without the stars and lines that make words bold in a text file. The quote keeps them, the line on the page does not."""
+    return re.sub(r"\*{1,3}([^*\n]+)\*{1,3}|(?<!\w)_{1,2}([^_\n]+)_{1,2}(?!\w)", lambda m: m[1] or m[2], text)
+
+
 def _sentences(part: Mapping[str, str]) -> Iterator[str]:
-    for line in part["text"].split("\n"):
+    for line in _whole_lines(part["text"]):
         for s in re.split("(?<=[.!?])\\s+(?=[A-Z0-9\"'])|(?<=[\u3002\uff01\uff1f])", line):
             s = re.sub(r"^\s*(?:[-*\u2022\u25cf>#]+|\(?\d{1,2}[.)])\s+", "", s).strip()
             if 12 <= len(s) <= WORDS_CHARS or (not s.isascii() and 6 <= len(s) <= WORDS_CHARS):
@@ -278,7 +303,7 @@ def _candidate(kind: str, s: str, under: bool, doc: Mapping[str, Any], n: int, p
     score = 1.0 + 1.5 * under + 0.7 * source["own"] + 1.5 / (1 + age / 240)
     if kind == GOAL:
         score += 1.0 * bool(day) + 0.6 * bool(re.search(r"\b(?:goal|target|sasaran|matlamat)\b|\u76ee\u6807", s, re.I))
-    return {"kind": kind, "text": reading_of(s) if kind in {GOAL, DELIVERY} else clean(s, TEXT_CHARS), "sources": [source], "score": score, "number": number, "by": day}
+    return {"kind": kind, "text": reading_of(plain_words(s)) if kind in {GOAL, DELIVERY} else clean(plain_words(s), TEXT_CHARS), "sources": [source], "score": score, "number": number, "by": day}
 
 
 def _subject(row: Mapping[str, Any]) -> set[str]:
@@ -502,12 +527,17 @@ class NorthStar:
         row = db.execute("SELECT * FROM versions WHERE star = ? AND state = 'live'", (star,)).fetchone()
         return {"n": row["n"], "at": row["at"], "by": row["by_name"], "lines": json.loads(row["body"])} if row else None
 
-    def draft(self, whose: Any, person: Person) -> dict[str, Any]:
-        """Netie fills what is empty from old work and the record. What stands on the page already stays as it is."""
+    def draft(self, whose: Any, person: Person, model: Callable[[str, str, int], str] | None = None) -> dict[str, Any]:
+        """Netie fills what is empty from old work and the record. What stands on the page already stays as it is.
+
+        ``model`` only points at sentences that are really there (``north_pick``). It is asked before anything is locked.
+        """
+        from CortexOS.crew import north_pick
+
         star = self.star_of(whose, person)
         self._own(star, person)
         store, today = past_work.current(), self.today()
-        found = candidates(store, self.eyes(star), today)
+        found, by = north_pick.pick(store, self.eyes(star), today, candidates(store, self.eyes(star), today), model)
         have = self._points()
         with self.db() as db:
             was = self._draft(db, star) or {}
@@ -537,7 +567,7 @@ class NorthStar:
                     line = self._line(r, have, f"i{len(ideas)}")
                     if self._check(star, line, db):
                         continue
-                    if taken < room and not (kind == GOAL and any(_subject(r) and _subject(r) == _subject(x) for x in rows[: rows.index(r)])):
+                    if taken < room and not r.get("maybe") and not (kind == GOAL and any(_subject(r) and _subject(r) == _subject(x) for x in rows[: rows.index(r)])):
                         lines = [*lines, {**line, "id": self._fresh(lines), "new": True}]
                         taken += 1
                     elif sum(x["kind"] == kind for x in ideas) < 4:
@@ -545,7 +575,7 @@ class NorthStar:
             for kind in KINDS:
                 if not any(x["kind"] == kind for x in lines) and not any(n["kind"] == kind for n in notes) and not any(c["about"] == kind for c in clashes):
                     notes.append({"kind": kind, "ask": ASKS[kind], "sources": []})
-            self._keep_draft(db, star, {"lines": lines, "ideas": ideas, "clashes": clashes, "asks": notes, "reasons": was.get("reasons") or {}}, person.name)
+            self._keep_draft(db, star, {"lines": lines, "ideas": ideas, "clashes": clashes, "asks": notes, "reasons": was.get("reasons") or {}, "chosen": by}, person.name)
         return self.page(whose, person)
 
     def _points(self) -> dict[str, dict[str, Any]]:
@@ -802,6 +832,10 @@ class NorthStar:
             "history": self.history(star), "figures": [{"id": f["id"], "title": f["title"], "text": f["text"], "when": f["when"], "unit": f["unit"]} for f in have.values()], "week": {**json.loads(week["body"]), "at": week["at"]} if week else None,
             "current": self.restate(star) if live else "",
         }  # fmt: skip
+        if can and not star:
+            from CortexOS.crew import north_pick
+
+            out["only_yours"] = north_pick.private_papers(past_work.current(), person.id)
         if draft is not None:
             before = {x.get("goal") for x in (live or {"lines": []})["lines"] if x.get("goal")}
             gone = sorted(before - {x.get("goal") for x in draft["lines"]}, key=lambda g: int(str(g)[1:]))
