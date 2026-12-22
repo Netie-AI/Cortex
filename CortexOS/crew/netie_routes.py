@@ -20,7 +20,7 @@ from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from CortexOS.crew import activity, bots, companies, netie_brain, netie_loop, team_room
+from CortexOS.crew import activity, bots, companies, helper_chat, netie_brain, netie_loop, team_room
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew.activity_routes import customer_gate, json_object
 from CortexOS.crew.config import active_provider
@@ -250,6 +250,21 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
         tool = str(meta.get("tool") or "")
         return {"prepare_draft": "Preparing a draft", "netie_remember": "Making a note", "netie_recall": "Looking in what it knows", "propose_workflow": "Drawing up the steps"}.get(tool) or team_room.step_line(tool, meta.get("args"))
 
+    def steps(space: str) -> list[dict[str, Any]]:
+        """What the running job has finished so far, each with a tick or a cross. Empty when nothing runs."""
+        if not crew.runtime._space_run.get(space):
+            return []
+        out: list[dict[str, Any]] = []
+        for m in crew.store.list_messages(space, after=crew.store.last_user_seq(space), limit=10_000):
+            if m["role"] != "tool":
+                continue
+            meta = m.get("meta") or {}
+            tool = str(meta.get("tool") or "").split(".")[-1]
+            line = helper_chat.did(tool, meta.get("args") if isinstance(meta.get("args"), dict) else {}, str(m["content"] or ""))
+            if line and not (out and out[-1]["text"] == line["text"] and out[-1]["ok"] == line["ok"]):
+                out.append(line)
+        return out[-20:]
+
     # -- the room
 
     @router.get("/room")
@@ -263,7 +278,7 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             helpers = [{"name": team_room.shown_name(a["name"])} for a in crew.store.list_agents(space) if a["name"] != team_room.LEAD and crew.runtime.is_running(a["id"])]
             return {
                 "space_id": space, "private": private, "me": {"name": me.name, "alone": me.id == ALONE}, "people": [n for n in loop.brain.names() if n != ALONE],
-                "messages": messages(space, me), "cards": [] if private and not cards else cards, "doing": doing(space) or ("" if private else loop.doing and f"Preparing {loop.doing}"), "helpers": helpers,
+                "messages": messages(space, me), "cards": [] if private and not cards else cards, "doing": doing(space) or ("" if private else loop.doing and f"Preparing {loop.doing}"), "steps": steps(space), "helpers": helpers,
                 "threads": data.rooms(me.id), "model_ok": active_provider() is not None,
             }  # fmt: skip
 

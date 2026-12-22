@@ -305,8 +305,14 @@ const Co = (() => {
   /* ---- getting around: #/page/id?filters ---- */
   function route() {
     const [path, q] = location.hash.replace(/^#\/?/, "").split("?"), [page, ...rest] = path.split("/");
+    const q_ = new URLSearchParams(q || ""), id = rest.length ? decodeURIComponent(rest.join("/")) : "";
+    if (pages.messages && !document.body.classList.contains("no-company")) {   /* older addresses still open the same chat */
+      if (page === "helpers") return { page: "messages", id, q: q_ };
+      if (page === "netie" && (!id || id.startsWith("t/"))) return { page: "messages", id: "netie" + (id ? "/" + id : ""), q: q_ };
+      if (path && !pages[page]) return { page: "messages", id: page, q: q_ };
+    }
     if (path && page !== "helpers" && !pages[page]) return { page: "helpers", id: page, q: new URLSearchParams() };   /* an older #<chat id> */
-    return { page: page || "today", id: rest.length ? decodeURIComponent(rest.join("/")) : "", q: new URLSearchParams(q || "") };
+    return { page: page || "today", id, q: q_ };
   }
   const go = (to) => { const next = "#/" + to; if (location.hash === next) return refresh(); location.hash = next; };
   function setQuery(change) {
@@ -333,9 +339,9 @@ const Co = (() => {
     const m = $("railMark"), a = document.querySelector("#rail a[data-page][aria-current]") || (innerWidth <= 760 ? $("railMore") : null); if (!a?.offsetWidth) { m.hidden = true; return; }
     if (m.hidden) { m.classList.add("is-set"); m.hidden = false; } m.style.width = a.offsetWidth + "px"; m.style.height = a.offsetHeight + "px"; m.style.transform = `translate(${a.offsetLeft}px, ${a.offsetTop}px)`; if (m.classList.contains("is-set")) { void m.offsetWidth; m.classList.remove("is-set"); }
   }
-  function mark(r) { document.querySelectorAll("#rail a[data-page]").forEach((a) => a.dataset.page === (r.page === "helpers" ? "netie" : pages[r.page]?.under || r.page) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")); slide(); }
+  function mark(r) { document.querySelectorAll("#rail a[data-page]").forEach((a) => a.dataset.page === (pages[r.page]?.under || r.page) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")); slide(); }
   function bar(r, inner) {
-    const deep = !!r.id && !["setup", "helpers"].includes(r.page), name = inner?.querySelector("[data-record]")?.textContent || pages[r.page]?.title || "Helpers";
+    const deep = !!r.id && !["setup", "helpers", "messages"].includes(r.page), name = inner?.querySelector("[data-record]")?.textContent || pages[r.page]?.title || "Helpers";
     $("barName").textContent = name; $("barBack").hidden = !deep; $("barBack").href = "#/" + (pages[r.page]?.under || r.page); $("barBack").setAttribute("aria-label", "Back to " + (pages[pages[r.page]?.under || r.page]?.title || "the list")); $("bar").classList.remove("is-over");
   }
   async function show(fresh_) {
@@ -344,6 +350,8 @@ const Co = (() => {
     const isHelpers = r.page === "helpers";
     if (isHelpers) { if (!same) await Look.go(() => { document.body.dataset.page = "helpers"; box.hidden = true; mark(r); bar(r); }); shown = here; last = r; document.title = "Helpers - Netie"; window.showHelpers?.(); return; }
     document.title = pages[r.page].title + " - Netie"; if (!same) mark(r);
+    /* A page that lives on (Messages) is told where to go; its columns, streams and half-written words stay as they are. */
+    if (last.page === r.page && pages[r.page].update && box.querySelector(".page--" + r.page)) { shown = here; last = r; await act(() => pages[r.page].update(r, fresh_)); return; }
     const wait = same ? 0 : setTimeout(() => { if (me === turn) { box.hidden = false; document.body.dataset.page = r.page; bar(r); box.replaceChildren(h("div", { class: "loading" }, Look.skeleton())); } }, 180);
     const inner = h("div", { class: "page__in page--" + r.page });
     try { await pages[r.page].render(inner, r, fresh_); }
@@ -378,6 +386,7 @@ const Co = (() => {
 
   /* ---- first message to a helper, from any page ---- */
   async function askHelper(text) {
+    if (Co.write) return Co.write("", text);
     if (!S.bots.length) { go("helpers"); setTimeout(() => botForm(), 400); said("Add a helper first, then ask your question."); return; }
     const id = S.cur || S.bots[0].id; location.hash = "#/helpers/" + encodeURIComponent(id);
     setTimeout(() => { $("text").value = text; grow(); $("text").focus(); }, 420);
@@ -385,9 +394,9 @@ const Co = (() => {
 
   /* ---- keys ---- */
   const typing = (t) => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && t.type !== "checkbox");
-  const JUMP = [["t", "today", "Today"], ["n", "netie", "Netie"], ["c", "customers", "Customers"], ["d", "deals", "Deals"], ["p", "plan", "Plan"], ["k", "tasks", "Tasks"], ["u", "numbers", "Numbers"], ["s", "setup", "Set up"], ["a", "activity", "Activity"], ["h", "helpers", "Helpers"]];
+  const JUMP = [["h", "today", "Home"], ["m", "messages", "Messages"], ["n", "messages/netie", "Netie"], ["c", "customers", "Customers"], ["d", "deals", "Deals"], ["p", "plan", "Plan"], ["k", "tasks", "Tasks"], ["u", "numbers", "Numbers"], ["s", "setup", "Set up"], ["a", "activity", "Activity"]];
   const CTRL = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || "") ? "Cmd" : "Ctrl";
-  Look.key(CTRL + " K", "Find or do something"); Look.key(CTRL + " J", "Open or close Netie"); Look.key("?", "Show the keys"); Look.key("N", "New task"); Look.key("Up Down", "Walk through a list"); Look.key("Shift F10", "Open the menu of a row"); Look.key("Esc", "Close what is open");
+  Look.key(CTRL + " K", "Find or do something"); Look.key(CTRL + " J", "Open or close Netie"); Look.key("?", "Show the keys"); Look.key("N", "New task"); Look.key("Up Down", "Walk through a list"); Look.key("Shift F10", "Open the menu of a row"); Look.key("Esc", "Close what is open"); Look.key("Shift Enter", "Open it beside this page");
   for (const [k, , t] of JUMP) Look.key("G " + k.toUpperCase(), "Go to " + t, null, "Pages");
   for (const [k, t] of [["X", "Select a task"], ["Shift X", "Select all up to here"], ["1 to 4", "To do, doing, waiting, done"], ["E", "Change the name"], ["Enter", "Open it"]]) Look.key(k, t, null, "Tasks");
   Look.key("Shift Left", "Move a card one place back", null, "Boards"); Look.key("Shift Right", "Move a card one place on", null, "Boards");
@@ -398,7 +407,9 @@ const Co = (() => {
     if (document.body.classList.contains("no-company")) return;
     if (cmd && k === "j") { e.preventDefault(); if (!document.querySelector("dialog[open]")) Look.dock.toggle(); return; }
     if (e.key === "Escape" && Look.dock.isOpen && !document.querySelector("dialog[open]") && $("dock").contains(e.target)) { Look.dock.close(); return; }
+    if (e.key === "Escape" && $("beside") && !typing(e.target) && !document.querySelector("dialog[open], .menu")) { $("beside").close(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || document.querySelector("dialog[open]")) return;
+    if (e.key === "Enter" && e.shiftKey) { const to = e.target.closest?.("[data-beside]")?.dataset.beside || e.target.closest?.("a[href^='#/']")?.getAttribute("href").slice(2); if (to && Look.beside(to)) e.preventDefault(); return; }
     if (gAt && e.timeStamp - gAt < 1100) { gAt = 0; const to = JUMP.find(([x]) => x === k); if (to) { e.preventDefault(); go(to[1]); return; } }
     if (k === "g" && !e.shiftKey) { gAt = e.timeStamp; return; }
     const mine = Look.KEYS.find((x) => x.run && x.keys.length === 1 && x.keys.toLowerCase() === k && (x.where === "Everywhere" || x.where === pages[route().page]?.title)); if (mine) { e.preventDefault(); mine.run(); return; }
@@ -407,23 +418,26 @@ const Co = (() => {
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey && r.page !== "helpers") { const all = [...document.querySelectorAll("#page [data-row]")].filter((x) => x.offsetParent), i = all.indexOf(document.activeElement.closest?.("[data-row]")); if (all.length && (i >= 0 || document.activeElement === document.body || document.activeElement === $("page"))) { all[i < 0 ? 0 : Math.max(0, Math.min(all.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))].focus(); e.preventDefault(); return; } }
     if (k === "n" && r.page !== "helpers" && r.page !== "setup") { e.preventDefault(); act(() => taskForm(null)); }
   });
-  function more() { Look.menu($("railMore"), [["deals", "Deals"], ["plan", "Plan"], ["numbers", "Numbers"], ["setup", "Set up"], ["activity", "Activity"], ["care", "Care"]].map(([p, t]) => ({ text: t, icon: p, on: route().page === p || undefined, run: () => go(p) })), { width: 220 }); }
+  /* On a phone: every page of the rail that has no place of its own at the foot. */
+  function more() { Look.menu($("railMore"), [...document.querySelectorAll("#rail a.rail__extra:not([hidden])")].map((a) => ({ text: a.querySelector("span").textContent, icon: a.dataset.page, on: route().page === a.dataset.page || undefined, run: () => go(a.dataset.page) })), { width: 220 }); }
   async function count() { try { const n = (await today()).length; $("railToday").textContent = n > 99 ? "99+" : n; $("railToday").hidden = !n; $("railToday").setAttribute("aria-label", n + " need you"); } catch { /* the page itself says what is wrong */ } }
   let today = async () => [];
 
   async function start() {
     document.body.dataset.page = route().page;
     for (const p of ["netie", "plan", "care"]) if (!pages[p]) page(p, Look.standIn(p));
+    /* What is not in this copy is not in the rail. */
+    document.querySelectorAll("#rail a[data-page]").forEach((a) => { a.hidden = !pages[a.dataset.page]; });
     Look.start(); $("railMore").onclick = more;
     slide(); addEventListener("resize", slide);
     $("page").addEventListener("scroll", () => $("bar").classList.toggle("is-over", $("page").scrollTop > 34), { passive: true });
-    $("railFind").onclick = () => Co.find();
+    $("railFind").onclick = $("barFind").onclick = () => Co.find();
     $("findKey").textContent = CTRL + " K";
     addEventListener("hashchange", () => show());
     /* A server without the company parts shows the helpers screen just as before. */
     try { await api("/company/today"); } catch (e) { if (e.status === 404) { document.body.classList.add("no-company"); $("sideName").textContent = "Netie"; document.body.dataset.page = "helpers"; window.showHelpers?.(); return; } }
     if (!location.hash) history.replaceState(null, "", "#/today");
-    await show(); count(); setInterval(() => { if (!document.hidden) count(); }, 60000);
+    await show(); if (Look.inside) return; count(); setInterval(() => { if (!document.hidden) count(); }, 60000);
   }
   /* Waits for a pause in typing. */
   const later = (fn, ms = 250) => { let t; return (e) => { clearTimeout(t); const v = e.target.value.trim(); t = setTimeout(() => fn(v), ms); }; };

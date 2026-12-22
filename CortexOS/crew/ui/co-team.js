@@ -39,7 +39,7 @@
         h("section", { class: "lanes", "aria-label": "Who does what" }, h("div", { class: "lanes__in" }, this.lanes, this.wires, h("div", { class: "lanes__time", "aria-hidden": "true" }, this.from, this.to)), this.none),
         h("section", { class: "talk", "aria-label": "Talk" }, h("h2", {}, "Talk"), h("div", { class: "talk__wrap" }, this.log, this.more), this.form, this.past));
       this.el = h("div", { class: "team" },
-        h("header", { class: "team__top" }, h("div", { class: "team__name" }, Co.link("Back to the chat", "#/helpers/" + encodeURIComponent(space), "up"), this.head = h("h1"), this.title, this.sum), h("div", { class: "acts" }, this.jobs, this.stop, this.add)),
+        h("header", { class: "team__top" }, h("div", { class: "team__name" }, Co.link("Back to the chat", "#/messages/" + encodeURIComponent(space), "up"), this.head = h("h1"), this.title, this.sum), h("div", { class: "acts" }, this.jobs, this.stop, this.add)),
         this.askBox, h("div", { class: "team__tabs", role: "group", "aria-label": "Show" }, this.tabs), this.main);
       this.tab("team"); this.show(first);
     }
@@ -206,7 +206,7 @@
     }
   }
 
-  Co.page("team", { title: "Team room", under: "netie", async render(el, r) {
+  Co.page("team", { title: "Team room", under: "messages", async render(el, r) {
     room?.end(); room = null;
     if (!r.id) { const bots = await api("/bots"); Co.add(el, [Co.head("Team room", "Pick whose team you want to see."), bots.length ? h("ul", { class: "plainlist" }, bots.map((b) => h("li", {}, Co.link(b.name, "#/team/" + encodeURIComponent(b.id))))) : Co.empty("No helpers yet", "Add one first.", Co.link("Go to Helpers", "#/helpers", "btn btn--main"))]); return; }
     const job = r.q.get("job") || "", first = await api("/team/" + encodeURIComponent(r.id) + Co.qs({ job }));
