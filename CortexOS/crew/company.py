@@ -27,13 +27,14 @@ import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 from CortexOS.crew import activity, secret_mask, signin
+from CortexOS.crew import day as company_day
 
 log = logging.getLogger(__name__)
 
@@ -1445,7 +1446,7 @@ def seed_demo(store: CompanyStore, today: date | None = None) -> bool:
     """Fill an empty record with a made-up company. Every row says it is made up."""
     if store._all("SELECT 1 FROM history LIMIT 1"):
         return False
-    base = today or datetime.now(timezone.utc).date()
+    base = today or company_day.today()
 
     def on(days: int) -> str:
         return (base + timedelta(days=days)).isoformat()

@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
+from CortexOS.crew import day as company_day
 from CortexOS.crew import outputs_deck, outputs_forecast, secret_mask, trail
 from CortexOS.crew.outputs_figures import (
     Figure,
@@ -314,7 +315,7 @@ def build_workbook(view: Mapping[str, Any], *, today: date | None = None) -> tup
     from openpyxl.utils import get_column_letter
     from openpyxl.worksheet.table import Table, TableStyleInfo
 
-    today = today or date.today()
+    today = today or company_day.today()
     book = Workbook()
     source = book.active
     source.title = "Sources"
@@ -769,7 +770,7 @@ class Outputs:
 
     def workbook(self, space_id: str, who: str = "person") -> dict[str, Any]:
         steps = [("figures", "Read the figures", "DMS"), ("workbook", "Make the workbook", "workbook")]
-        name = " ".join(p for p in (self.brand()["name"], "figures", date.today().isoformat()) if p)
+        name = " ".join(p for p in (self.brand()["name"], "figures", company_day.today().isoformat()) if p)
         with self._watched(who, "outputs.workbook", space_id), trail.job("workbook", _capital(name), who, steps):
             with trail.step("figures"):
                 view = fetch_view(space_id)
