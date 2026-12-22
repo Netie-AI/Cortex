@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from CortexOS.crew import bots, pointer_bridge, table_calc
+from CortexOS.crew import bots, pointer_bridge, sheets, table_calc
 from CortexOS.crew.config import active_provider
 from CortexOS.crew.workspace import MAX_BYTES, SpaceWorkspace, WorkspaceError, workspace_for
 
