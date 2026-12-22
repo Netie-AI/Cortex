@@ -15,13 +15,14 @@ import pytest
 from tests.crew_company_fake import serve
 
 UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
-OURS = sorted([UI / "company.js", UI / "company.css", *UI.glob("co-*.js"), *UI.glob("co-*.css")])
+OURS = sorted([UI / "company.js", UI / "company.css", UI / "look.css", UI / "shell.js", *UI.glob("co-*.js"), *UI.glob("co-*.css")])
 SCRIPTS = [p for p in OURS if p.suffix == ".js"]
-PAGES = ["today", "helpers", "customers", "deals", "tasks", "numbers", "setup", "activity"]
+PAGES = ["today", "netie", "customers", "deals", "plan", "tasks", "numbers", "setup", "activity", "care"]
+LATER: set[str] = set()
 
 
 def test_every_new_file_is_ascii_without_long_dashes() -> None:
-    assert len(SCRIPTS) == 10
+    assert {p.name for p in SCRIPTS} >= {"company.js", "shell.js", *(f"co-{n}.js" for n in ("today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team"))}
     for path in OURS:
         assert path.read_text(encoding="utf-8").isascii(), path.name
 
@@ -39,7 +40,7 @@ def test_no_outside_address_in_any_company_file_or_the_page() -> None:
         text = path.read_text(encoding="utf-8")
         found = {u for u in re.findall(r"(?:https?:)?//[A-Za-z0-9][^\s\"'`)<>]*\.[^\s\"'`)<>]+", text) if "://" in u}
         assert found <= allowed, f"{path.name}: {found - allowed}"
-        assert "@import" not in text and "url(" not in text
+        assert "@import" not in text and "url(" not in text.replace("url(#${id})", "")  # the one shape inside the page itself
 
 
 def test_every_page_in_the_rail_exists() -> None:
@@ -49,7 +50,10 @@ def test_every_page_in_the_rail_exists() -> None:
     assert [a for a, _ in links] == PAGES
     assert all(a == b for a, b in links)
     made = {m for p in SCRIPTS for m in re.findall(r'Co\.page\("([a-z]+)"', p.read_text(encoding="utf-8"))}
-    assert made == set(PAGES) - {"helpers"} | {"team"}  # the team room is opened from a chat
+    assert made == set(PAGES) | {"team"}  # the team room and the helpers are opened from Netie
+    company, shell = ((UI / n).read_text(encoding="utf-8") for n in ("company.js", "shell.js"))
+    assert 'for (const p of ["netie", "plan", "care"]) if (!pages[p]) page(p, Look.standIn(p));' in company
+    assert "function standIn(name)" in shell and '"#/helpers"' in shell
 
 
 def test_the_key_of_an_online_service_is_never_kept_on_the_page() -> None:
@@ -71,12 +75,21 @@ def test_the_real_server_serves_every_file_the_page_loads(tmp_path: Path) -> Non
     with TestClient(create_app(settings, llm_chat=FakeLLM(), bridge=FakeBridge())) as http:
         page = http.get("/app").text
         wanted = re.findall(r'(?:src|href)="(/[^"]+\.(?:js|css))"', page)
-        assert len(wanted) == 14
+        assert {"/look.css", "/app.css", "/shell.js", "/company.js"} <= set(wanted) and len(wanted) >= 16
+        assert wanted.index("/shell.js") < wanted.index("/company.js")
         for name in wanted:
             res = http.get(name)
             assert res.status_code == 200, name
             assert "default-src 'self'" in res.headers["content-security-policy"]
             assert res.text == (UI / name[1:]).read_text(encoding="utf-8")
+        link = re.search(r'rel="manifest" href="([^"]+)"', page)
+        assert link is not None
+        app = http.get(link[1]).json()
+        assert app["name"] == "Netie" and app["start_url"] == "/app"
+        assert app["display_override"][0] == "window-controls-overlay"
+        for icon in [i["src"] for i in app["icons"]] + re.findall(r'href="(/art/[^"]+)"', page):
+            got = http.get(icon)
+            assert got.status_code == 200 and got.content == (UI / icon[1:]).read_bytes(), icon
 
 
 @pytest.fixture()

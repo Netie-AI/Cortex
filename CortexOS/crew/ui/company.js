@@ -32,7 +32,7 @@ const Co = (() => {
 
   /* ---- talking to the server ---- */
   class Fail extends Error { constructor(text, status) { super(text); this.status = status; } }
-  const OFFLINE = "Netie Crew did not answer. Check that it is running and that you are connected, then try again.";
+  const OFFLINE = "Netie did not answer. Check that it is running and that you are connected, then try again.";
   let offline = false;
   function setOffline(now) { if (offline === now) return; offline = now; document.body.classList.toggle("is-offline", now); drawOffline(); }
   async function api(path, opt = {}) {
@@ -124,7 +124,7 @@ const Co = (() => {
   /* ---- changing things, with undo ---- */
   let saidTimer;
   function said(text, action) {
-    const box = $("said"); box.replaceChildren(h("span", {}, text));
+    const box = $("said"); box.hidden = true; void box.offsetWidth; box.replaceChildren(h("span", {}, text));
     if (action) box.append(h("button", { type: "button", onclick: async () => { box.hidden = true; await act(action.run); } }, action.text));
     box.hidden = false; clearTimeout(saidTimer); saidTimer = setTimeout(() => { box.hidden = true; }, action ? 10000 : 5000);
   }
@@ -134,14 +134,31 @@ const Co = (() => {
     try { const r = rows(await api("/company/history" + qs({ kind, record_id: id, limit: 1 })))[0]; return r?.can_undo ? r.id : null; } catch { return null; }
   }
   /* done: the words to show after. The record's own version goes with a change, so a stale one is refused. */
-  async function save(kind, rec, fields, done) {
+  async function write(kind, rec, fields) {
     const path = `/company/${kind}` + (rec ? "/" + encodeURIComponent(rec.id) : "");
     const gone = fields === null, body = gone ? undefined : rec && rec.version !== undefined ? { ...fields, version: rec.version } : fields;
     const res = await api(path + (gone ? qs({ version: rec.version }) : ""), gone ? { method: "DELETE" } : { method: rec ? "PATCH" : "POST", json: body });
     if (kind === "accounts") known = null;
-    const change = await changeId(kind, res, rec ? rec.id : res?.id);
+    return [res, await changeId(kind, res, rec ? rec.id : res?.id)];
+  }
+  async function save(kind, rec, fields, done) {
+    const [res, change] = await write(kind, rec, fields);
     said(done, change !== null && change !== undefined ? { text: "Undo", run: () => undo(change) } : null);
     return res;
+  }
+  /* Shows the change at once, then saves it. If it is refused the old row comes back and the reason is shown. */
+  async function quick(kind, rec, fields, done) {
+    const was = { ...rec }; Object.assign(rec, fields); redraw();
+    try { await save(kind, was, fields, done); } catch (e) { Object.assign(rec, was); redraw(); throw e; }
+    await refresh();
+  }
+  /* The same change to many rows, with one undo for all of them. fields null deletes. */
+  async function saveAll(kind, recs, fields, done) {
+    const back = [], left = []; if (fields) { const was = recs.map((r) => ({ ...r })); recs.forEach((r) => Object.assign(r, fields)); redraw(); recs = was; }
+    for (const r of recs) { try { const c = (await write(kind, r, fields))[1]; if (c !== null && c !== undefined) back.push(c); } catch (e) { if (e.status === 0) { said("Not all were saved. " + e.message); await refresh(); return; } left.push(r); } }
+    const n = recs.length - left.length, more = left.length ? ` ${left.length === 1 ? shortId(left[0]) + " was" : left.length + " were"} changed by someone else and left alone.` : "";
+    said((n ? done(n) : "Nothing was changed") + (more ? "." + more : ""), back.length ? { text: "Undo", run: async () => { for (const c of back.reverse()) await api(`/company/history/${encodeURIComponent(c)}/undo`, { json: {} }); known = null; said("Put back as it was"); await refresh(); } } : null);
+    await refresh();
   }
   /* Runs an action from a button. A stale edit says so and shows the latest. */
   async function act(fn) {
@@ -202,50 +219,86 @@ const Co = (() => {
     const [who_, acc] = await Promise.all([ownerOptions([deal?.owner, ...lastOwners]), accountOptions()]);
     return form({
       title: deal ? title(deal) : "New deal", ok: deal ? "Save" : "Add deal", values: deal ? { ...deal, title: title(deal) } : null,
-      fields: [{ name: "title", label: "What it is", required: true, placeholder: "50 office chairs" }, { name: "account_id", label: "Customer", options: acc, value: preset.account_id }, { name: "amount", label: "Worth", mode: "decimal", half: true, max: 20 }, { name: "currency", label: "Currency", options: CURRENCIES, value: lastCurrency, half: true },
+      fields: [{ name: "title", label: "What it is", required: true, placeholder: "50 office chairs", value: preset.title }, { name: "account_id", label: "Customer", options: acc, value: preset.account_id }, { name: "amount", label: "Worth", mode: "decimal", half: true, max: 20 }, { name: "currency", label: "Currency", options: CURRENCIES, value: lastCurrency, half: true },
         { name: "next_step", label: "Next step", placeholder: "Call to agree the date" }, { name: "next_on", label: "When", type: "date", half: true }, { name: "stage", label: "Stage", options: STAGES, value: preset.stage || "lead", half: true }, { name: "owner", label: "Who looks after it", options: who_, value: "me" }, { name: "about", label: "Notes", type: "area", max: 4000 }],
       submit: async (f, now) => { if (f.amount && !f.currency) f.currency = now.currency; if (f.amount) { if (units(f.amount) === null) throw new Fail("Write the amount in digits, such as 1250.50", 422); f.amount = f.amount.replace(/,/g, ""); } if (f.currency) lastCurrency = f.currency; const v = orNull(f); if (deal && !Object.keys(v).length) return; if (!deal) for (const k of Object.keys(v)) if (v[k] === null) delete v[k]; await save("deals", deal, v, deal ? "Deal saved" : "Deal added"); },
       remove: deal && { run: () => save("deals", deal, null, "Deal deleted") },
     });
   }
-  function accountForm(acc) {
+  function accountForm(acc, preset = {}) {
     return form({
       title: acc ? "Edit " + acc.name : "New customer", ok: acc ? "Save" : "Add customer", values: acc || null,
-      fields: [{ name: "name", label: "Name", required: true, max: 200 }, { name: "phone", label: "Phone", type: "tel", half: true }, { name: "email", label: "Email", type: "email", half: true }, { name: "status", label: "Relationship", options: RELATION, value: "customer", half: true }, { name: "website", label: "Website", half: true }, { name: "address", label: "Address", type: "area", max: 500 }, { name: "about", label: "Notes", type: "area", max: 4000 }],
+      fields: [{ name: "name", label: "Name", required: true, max: 200, value: preset.name }, { name: "phone", label: "Phone", type: "tel", half: true }, { name: "email", label: "Email", type: "email", half: true }, { name: "status", label: "Relationship", options: RELATION, value: "customer", half: true }, { name: "website", label: "Website", half: true }, { name: "address", label: "Address", type: "area", max: 500 }, { name: "about", label: "Notes", type: "area", max: 4000 }],
       submit: async (f) => { const v = orNull(f); if (acc && !Object.keys(v).length) return; if (!acc) for (const k of Object.keys(v)) if (v[k] === null) delete v[k]; const r = await save("accounts", acc, v, acc ? "Customer saved" : "Customer added"); if (!acc && r?.id !== undefined) go("customers/" + encodeURIComponent(r.id)); },
       remove: acc && { run: () => save("accounts", acc, null, "Customer deleted"), after: () => go("customers") },
     });
   }
 
   /* ---- shared pieces ---- */
-  const empty = (head, text, ...actions) => h("div", { class: "blank" }, h("h2", {}, head), text && h("p", { class: "mute" }, text), actions.length > 0 && h("div", { class: "acts" }, actions));
+  const empty = (head, text, ...actions) => h("div", { class: "blank" }, pages[route().page]?.icon && Look.icon(pages[route().page].icon), h("h2", {}, head), text && h("p", { class: "mute" }, text), actions.length > 0 && h("div", { class: "acts" }, actions));
   const head = (text, lead, ...actions) => h("header", { class: "head" }, h("div", {}, h("h1", {}, text), lead && h("p", { class: "lead" }, lead)), actions.length > 0 && h("div", { class: "acts" }, actions));
   /* The day book: when or which in the margin, what beside the rule. */
   const book = (label, entries) => h("ol", { class: "book", "aria-label": label }, entries);
   const entry = (margin, main, side, cls = "") => h("li", { class: "entry " + cls }, h("div", { class: "entry__m" }, margin), h("div", { class: "entry__b" }, main), side && h("div", { class: "entry__s" }, side));
-  const section = (text, note, ...kids) => h("section", { class: "part" }, h("h2", {}, text), note && h("p", { class: "mute part__note" }, note), kids);
+  const section = (text, note, ...kids) => h("section", { class: "part" }, h("h2", {}, [].concat(text).map((t) => typeof t === "number" ? h("small", {}, t.toLocaleString("en-GB")) : t)), note && h("p", { class: "mute part__note" }, note), kids);
   function table(columns, data, show = (c, v) => String(v ?? ""), isNum = () => false) {
     return h("div", { class: "scroll", tabindex: "0", role: "region", "aria-label": "Table" }, h("table", {}, h("thead", {}, h("tr", {}, columns.map((c) => h("th", { class: isNum(c) ? "num" : null }, sentence(c))))), h("tbody", {}, data.map((r) => h("tr", {}, columns.map((c, i) => h("td", { class: isNum(c) ? "num" : null }, show(c, Array.isArray(r) ? r[i] : r[c]))))))));
   }
   const tabs = (label, items, now) => h("div", { class: "switch", role: "group", "aria-label": label }, items.map(([k, t, href]) => h("a", { href, "aria-current": k === now ? "true" : null }, t)));
 
-  /* A board: drag a card, or use its Move box, or Shift with an arrow key. */
-  function board({ label, cols, items, col, top, card, move }) {
+  /* Where a task is, as a small round button: empty, half, waiting, ticked. */
+  let fresh = null;
+  const glyph = (s) => svg("svg", { viewBox: "0 0 18 18", "aria-hidden": "true" }, s === "done" ? svg("circle", { class: "fill", cx: 9, cy: 9, r: 8 }) : svg("circle", { class: "ring", cx: 9, cy: 9, r: 7 }), s === "doing" ? svg("path", { class: "fill", d: "M9 5a4 4 0 0 1 0 8z" }) : null, s === "waiting" ? svg("path", { class: "ring", d: "M7.4 6.6v4.8M10.6 6.6v4.8" }) : null, s === "done" ? svg("path", { class: "tick", d: "M5.5 9.3l2.4 2.4 4.6-5" }) : null);
+  const mini = (s) => { const g = glyph(s); g.setAttribute("class", "dotmark"); return g; };
+  function dot(t, onclick) {
+    const s = t.status || "todo", isNew = fresh === t.id && s === "done", next = s === "done" ? "To do" : "Done";
+    return h("button", { type: "button", class: "dotbtn" + (isNew ? " is-new" : ""), "data-s": s, "aria-label": `${word(STATUS, s)}. Mark ${next.toLowerCase()}: ${title(t)}`, title: "Mark " + next.toLowerCase(), onclick },
+      glyph(s));
+  }
+  const setStatus = (t, status) => { fresh = t.id; return act(() => quick("tasks", t, { status }, `${shortId(t)} ${status === "done" ? "done" : "moved to " + word(STATUS, status)}`)); };
+  const askAbout = (what) => Look.dock.open(`About ${what}: `);
+  const NEXT = () => [["Today", iso()], ["Tomorrow", plusDays(1)], ["Next Monday", plusDays(((8 - new Date().getDay()) % 7) || 7)], ["No date", null]];
+  /* The same actions as the buttons, for a right click or the menu key. */
+  const taskMenu = (t) => [{ text: "Open", icon: "open", key: "Enter", run: () => act(() => taskForm(t)) }, { text: "Ask Netie about this", icon: "netie", run: () => askAbout(`task ${shortId(t)}, ${title(t)}`) }, "-", ...STATUS.map(([k, n], i) => ({ text: n, icon: mini(k), key: String(i + 1), on: t.status === k, run: () => t.status !== k && setStatus(t, k) })), "-",
+    ...NEXT().map(([n, d]) => ({ text: n === "No date" ? n : "Due " + n.toLowerCase().replace("monday", "Monday"), icon: "date", off: (t.due_on || null) === d, run: () => act(() => quick("tasks", t, { due_on: d }, d ? `${shortId(t)} is due ${due(d).text.toLowerCase().replace(/^[a-z]+day$/, (w) => w[0].toUpperCase() + w.slice(1))}` : `${shortId(t)} has no date now`)) })), "-", { text: "Delete", icon: "bin", bad: true, run: () => act(async () => { await save("tasks", t, null, "Task deleted"); await refresh(); }) }];
+  const dealMenu = (d) => [{ text: "Open", icon: "open", key: "Enter", run: () => act(() => dealForm(d)) }, { text: "Set next step", icon: "date", run: () => act(() => Co.nextStep(d)) }, d.account_id && { text: "Open the customer", icon: "customers", run: () => go("customers/" + encodeURIComponent(d.account_id)) }, { text: "Ask Netie about this", icon: "netie", run: () => askAbout("the deal " + title(d)) }, "-", ...STAGES.map(([k, n]) => ({ text: n, on: d.stage === k, run: () => d.stage !== k && moveDeal(d, k) })), "-", { text: "Delete", icon: "bin", bad: true, run: () => act(async () => { await save("deals", d, null, "Deal deleted"); await refresh(); }) }];
+  const moveDeal = (d, stage) => act(() => quick("deals", d, { stage }, `${title(d)} moved to ${word(STAGES, stage)}`));
+  const moreBtn = (label, items) => h("button", { type: "button", class: "icon more", "aria-label": "Actions for " + label, "aria-haspopup": "menu", onclick: (e) => { e.stopPropagation(); Look.menu(e.currentTarget, items(), { title: label }); } }, Look.icon("more"));
+
+  /* A board: drag a card with the mouse, use its menu, or press Shift with an arrow key. */
+  const shownMore = new Map();
+  function board({ label, cols, items, col, top, card, move, menu }) {
     let at = new URLSearchParams(location.hash.split("?")[1] || "").get("col"); if (!cols.some(([k]) => k === at)) at = (cols.find(([k]) => items.some((i) => col(i) === k)) || cols[0])[0];
-    const root = h("div", { class: "board", "aria-label": label, role: "group" });
+    const root = h("div", { class: "board", "aria-label": label, role: "group" }), byId = new Map(items.map((i) => [String(i.id), i]));
     const choose = (k) => { root.dataset.col = k; root.querySelectorAll(".board__pick button").forEach((b) => b.setAttribute("aria-pressed", String(b.value === k))); root.querySelectorAll(".lane").forEach((l) => l.classList.toggle("is-on", l.dataset.lane === k)); };
     const shift = (item, by) => { const i = cols.findIndex(([k]) => k === col(item)) + by; if (cols[i]) move(item, cols[i][0]); };
+    function lift(e, c, it) {
+      if (e.button || e.pointerType === "touch" || e.target.closest(".more")) return;
+      const page_ = $("page"), x = e.clientX, y = e.clientY, y0 = page_.scrollTop, from = col(it); let on = false, lane = null, px = x, py = y, turn_ = 0, tilt = 0, was_ = x;
+      const place = () => { c.style.transform = `translate(${px - x}px, ${py - y + page_.scrollTop - y0}px) rotate(${tilt.toFixed(2)}deg) scale(1.02)`; c.dataset.tilt = tilt.toFixed(2); const l = document.elementFromPoint(px, py)?.closest?.(".lane") || null; if (l !== lane) { lane?.classList.remove("is-over"); lane = l; if (lane && lane.dataset.lane !== from) lane.classList.add("is-over"); } };
+      const crawl = () => { if (!on) return; const by = py > innerHeight - 60 ? 9 : py < 90 ? -9 : 0; if (by) page_.scrollTop += by; const pull = Look.calm() ? 0 : Math.max(-4, Math.min(4, (px - was_) * .5)); was_ = px; tilt += (pull - tilt) * .16; place(); turn_ = requestAnimationFrame(crawl); };
+      const go_ = (ev) => { px = ev.clientX; py = ev.clientY; if (on) return; { if (Math.hypot(px - x, py - y) < 5) return; on = true; c.classList.add("is-held"); root.classList.add("is-dragging"); crawl(); } };
+      const end = (drop) => {
+        removeEventListener("pointermove", go_); removeEventListener("pointerup", up); removeEventListener("pointercancel", off); removeEventListener("keydown", esc_, true); cancelAnimationFrame(turn_); if (!on) return; on = false;
+        const block = (ev) => { ev.preventDefault(); ev.stopPropagation(); }; addEventListener("click", block, { capture: true, once: true }); setTimeout(() => removeEventListener("click", block, true), 0);
+        root.classList.remove("is-dragging"); lane?.classList.remove("is-over"); const to = lane?.dataset.lane;
+        if (drop && to && to !== from) { move(it, to); return; }   /* the card is left where the hand is, so it glides from there */
+        const was = c.style.transform; c.style.transform = ""; c.classList.remove("is-held"); if (!Look.calm()) c.animate([{ transform: was }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(.2,.7,.2,1)" });
+      };
+      const up = () => end(true), off = () => end(false), esc_ = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); end(false); } };
+      addEventListener("pointermove", go_); addEventListener("pointerup", up); addEventListener("pointercancel", off); addEventListener("keydown", esc_, true);
+    }
     root.append(h("div", { class: "board__pick" }, cols.map(([k, t]) => h("button", { type: "button", value: k, onclick: () => { choose(k); setQuery({ col: k }); } }, t, " ", h("b", {}, items.filter((i) => col(i) === k).length)))),
       h("div", { class: "board__lanes", style: `--lanes:${cols.length}` }, cols.map(([k, t]) => {
-        const mine = items.filter((i) => col(i) === k), cap = 30;
-        const lane = h("section", { class: "lane", "data-lane": k, "aria-label": t, ondragover: (e) => { e.preventDefault(); lane.classList.add("is-over"); }, ondragleave: (e) => { if (!lane.contains(e.relatedTarget)) lane.classList.remove("is-over"); }, ondrop: (e) => { e.preventDefault(); e.stopPropagation(); lane.classList.remove("is-over"); const it = items.find((i) => String(i.id) === e.dataTransfer.getData("text/plain")); if (it && col(it) !== k) move(it, k); } },
+        const mine = items.filter((i) => col(i) === k), cap = shownMore.get(label + k) || 30;
+        return h("section", { class: "lane", "data-lane": k, "aria-label": t },
           h("header", { class: "lane__top" }, h("h2", {}, t, " ", h("span", { class: "mute" }, mine.length)), top && top(k, mine)),
-          mine.slice(0, cap).map((it) => { const c = card(it); c.classList.add("card"); c.draggable = true; c.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/plain", String(it.id)); e.dataTransfer.effectAllowed = "move"; c.classList.add("is-held"); }); c.addEventListener("dragend", () => c.classList.remove("is-held"));
-            c.addEventListener("keydown", (e) => { if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && e.target.tagName !== "SELECT") { e.preventDefault(); shift(it, e.key === "ArrowLeft" ? -1 : 1); } });
-            c.append(h("label", { class: "card__move" }, h("span", {}, "Move to"), h("select", { "data-k": "mv" + it.id, onchange: (e) => move(it, e.target.value) }, cols.map(([v, n]) => h("option", { value: v, selected: v === k }, n))))); return c; }),
-          mine.length > cap && h("p", { class: "mute" }, `${mine.length - cap} more. Use search to find them.`), !mine.length && h("p", { class: "lane__none" }, "Nothing here"));
-        return lane;
+          mine.slice(0, cap).map((it) => { const c = card(it); c.classList.add("card"); c.dataset.m = "card" + it.id; c.dataset.id = it.id; c.addEventListener("pointerdown", (e) => lift(e, c, it));
+            c.addEventListener("keydown", (e) => { if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); shift(it, e.key === "ArrowLeft" ? -1 : 1); } });
+            c.append(moreBtn(title(it), () => menu(it))); return c; }),
+          mine.length > cap && btn(`Show ${Math.min(30, mine.length - cap)} more`, () => { shownMore.set(label + k, cap + 30); redraw(); }, { class: "btn--small btn--quiet lane__more" }), !mine.length && h("p", { class: "lane__none" }, "Nothing here"));
       })));
+    Look.onMenu(root, (c) => menu(byId.get(c.dataset.id)), ".card");
     choose(at); return root;
   }
 
@@ -261,31 +314,50 @@ const Co = (() => {
     const q = r.q.toString(); history.replaceState(null, "", `#/${r.page}${r.id ? "/" + encodeURIComponent(r.id) : ""}${q ? "?" + q : ""}`);
   }
   const setFilter = (change) => { setQuery(change); return refresh(); };
-  let turn = 0, shown = "";
-  async function show(fresh) {
-    const r = route(), me = ++turn, box = $("page"), here = r.page + "/" + r.id;
-    document.body.dataset.page = r.page; document.body.classList.remove("more-open"); $("railMore").setAttribute("aria-expanded", "false");
-    document.querySelectorAll("#rail a").forEach((a) => a.dataset.page === (pages[r.page]?.under || r.page) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
-    const isHelpers = r.page === "helpers"; box.hidden = isHelpers;
-    if (isHelpers) { shown = here; document.title = "Helpers - Netie Crew"; window.showHelpers?.(); return; }
-    document.title = pages[r.page].title + " - Netie Crew";
-    const same = here === shown, wait = same ? 0 : setTimeout(() => { if (me === turn) box.replaceChildren(h("p", { class: "loading", role: "status" }, "Loading")); }, 180);
-    const inner = h("div", { class: "page__in page--" + r.page }), top = box.scrollTop;
-    if (same) box.classList.add("is-stale");
-    try { await pages[r.page].render(inner, r, fresh); }
+  let turn = 0, shown = "", last = { page: "", id: "" };
+  /* Puts a finished page on screen. The same page keeps its place and focus and its rows glide; another page goes in, out or across. */
+  function swap(inner, r, same) {
+    const box = $("page"), top = box.scrollTop, was = same && box.contains(document.activeElement) ? document.activeElement : null, twin = was?.dataset.k && inner.querySelector(`[data-k="${CSS.escape(was.dataset.k)}"]`);
+    if (twin && /^(INPUT|TEXTAREA)$/.test(twin.tagName) && twin.dataset.k !== "quick") twin.value = was.value;
+    if (same) {
+      Look.move(box, () => { box.replaceChildren(inner); box.scrollTop = top; }, "[data-m]");
+      if (twin) { twin.focus({ preventScroll: true }); if (/^(search|text)$/.test(twin.type) && twin.tagName === "INPUT") { const n = twin.value.length; twin.setSelectionRange(n, n); } }
+      return Promise.resolve();
+    }
+    const kin = last.page === r.page, id = r.id || last.id, way = !kin ? "" : r.id && !last.id ? "in" : !r.id && last.id ? "out" : "", hero = (root) => { const e = way && root.querySelector(`[data-record="${CSS.escape(id)}"]`); if (!e) return []; const wide = e.closest("li") || inner_(root); e.style.viewTransitionName = "record"; if (wide) wide.style.viewTransitionName = "grow"; return [e, wide].filter(Boolean); }, inner_ = (root) => root.classList.contains("page__in") ? root : root.querySelector(".page__in"), clear = (els) => els.forEach((e) => { e.style.viewTransitionName = ""; });
+    const old = hero(box), first = !shown, order = [...document.querySelectorAll("#rail a[data-page]")].map((a) => a.dataset.page), from = order.indexOf(last.page), to = order.indexOf(r.page), side = way || (from < 0 || to < 0 || from === to ? "" : to > from ? "next" : "prev");
+    return Look.go(() => { clear(old); const now = hero(inner); box.hidden = false; document.body.dataset.page = r.page; box.replaceChildren(inner); box.scrollTop = 0; mark(r); bar(r, inner); setTimeout(() => clear(now), 650); if (!first) box.focus({ preventScroll: true }); }, side);
+  }
+  /* The marker is one element: it slides from the page that was open to the one that is. */
+  function slide() {
+    const m = $("railMark"), a = document.querySelector("#rail a[data-page][aria-current]") || (innerWidth <= 760 ? $("railMore") : null); if (!a?.offsetWidth) { m.hidden = true; return; }
+    if (m.hidden) { m.classList.add("is-set"); m.hidden = false; } m.style.width = a.offsetWidth + "px"; m.style.height = a.offsetHeight + "px"; m.style.transform = `translate(${a.offsetLeft}px, ${a.offsetTop}px)`; if (m.classList.contains("is-set")) { void m.offsetWidth; m.classList.remove("is-set"); }
+  }
+  function mark(r) { document.querySelectorAll("#rail a[data-page]").forEach((a) => a.dataset.page === (r.page === "helpers" ? "netie" : pages[r.page]?.under || r.page) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")); slide(); }
+  function bar(r, inner) {
+    const deep = !!r.id && !["setup", "helpers"].includes(r.page), name = inner?.querySelector("[data-record]")?.textContent || pages[r.page]?.title || "Helpers";
+    $("barName").textContent = name; $("barBack").hidden = !deep; $("barBack").href = "#/" + (pages[r.page]?.under || r.page); $("barBack").setAttribute("aria-label", "Back to " + (pages[pages[r.page]?.under || r.page]?.title || "the list")); $("bar").classList.remove("is-over");
+  }
+  async function show(fresh_) {
+    const r = route(), me = ++turn, box = $("page"), here = r.page + "/" + r.id, same = here === shown;
+    if (!same) Look.arrive(r.page, r.id, pages[r.page]?.title || "Helpers");
+    const isHelpers = r.page === "helpers";
+    if (isHelpers) { if (!same) await Look.go(() => { document.body.dataset.page = "helpers"; box.hidden = true; mark(r); bar(r); }); shown = here; last = r; document.title = "Helpers - Netie"; window.showHelpers?.(); return; }
+    document.title = pages[r.page].title + " - Netie"; if (!same) mark(r);
+    const wait = same ? 0 : setTimeout(() => { if (me === turn) { box.hidden = false; document.body.dataset.page = r.page; bar(r); box.replaceChildren(h("div", { class: "loading" }, Look.skeleton())); } }, 180);
+    const inner = h("div", { class: "page__in page--" + r.page });
+    try { await pages[r.page].render(inner, r, fresh_); }
     catch (e) {
       if (me !== turn) return;
-      if (same && e.status === 0 && box.childElementCount) { clearTimeout(wait); box.classList.remove("is-stale"); return; }   /* keep what is on screen; the bar says offline */
+      if (same && e.status === 0 && box.childElementCount) { clearTimeout(wait); return; }   /* keep what is on screen; the bar says offline */
       if (!e.status && e.status !== 0) console.error(e);
       inner.replaceChildren(empty(e.status === 0 ? "No connection" : e.status === 404 ? "Nothing at this address" : "This page could not be loaded", e.message, btn("Try again", () => show(), { class: "btn--main" }), e.status === 404 && r.id ? link("Back to " + pages[r.page].title, "#/" + r.page, "btn") : null));
     }
     clearTimeout(wait); if (me !== turn) return;
-    /* Keep the place: the same control stays focused, with anything typed while this loaded. */
-    const was = same && box.contains(document.activeElement) ? document.activeElement : null, twin = was?.dataset.k && inner.querySelector(`[data-k="${CSS.escape(was.dataset.k)}"]`);
-    if (twin && /^(INPUT|TEXTAREA)$/.test(twin.tagName) && twin.dataset.k !== "quick") twin.value = was.value;
-    box.classList.remove("is-stale"); box.replaceChildren(inner); if (same) { box.scrollTop = top; if (twin) { twin.focus({ preventScroll: true }); if (twin.type === "search") { const n = twin.value.length; twin.setSelectionRange(n, n); } } } else { box.scrollTop = 0; if (shown) box.focus({ preventScroll: true }); }
-    shown = here;
+    const done = swap(inner, r, same), now = route(); shown = now.page === r.page ? now.page + "/" + now.id : here; last = r; await done; fresh = null;   /* Set up writes its own id into the address while it draws */
   }
+  /* Draws the page again from what it already holds, for a change that is still being saved. */
+  function redraw() { const r = route(), def = pages[r.page]; if (!def?.draw || shown !== r.page + "/" + r.id) return; const inner = h("div", { class: "page__in page--" + r.page }); def.draw(inner, r); swap(inner, r, true); }
   const refresh = () => { count(); return show(true); };
   const page = (name, def) => { pages[name] = def; };
   function drawOffline() {
@@ -306,38 +378,57 @@ const Co = (() => {
 
   /* ---- first message to a helper, from any page ---- */
   async function askHelper(text) {
-    if (!S.bots.length) { go("helpers"); botForm(); said("Add a helper first, then ask your question."); return; }
+    if (!S.bots.length) { go("helpers"); setTimeout(() => botForm(), 400); said("Add a helper first, then ask your question."); return; }
     const id = S.cur || S.bots[0].id; location.hash = "#/helpers/" + encodeURIComponent(id);
-    setTimeout(() => { $("text").value = text; grow(); $("text").focus(); }, 60);
+    setTimeout(() => { $("text").value = text; grow(); $("text").focus(); }, 420);
   }
 
   /* ---- keys ---- */
-  const typing = (t) => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+  const typing = (t) => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && t.type !== "checkbox");
+  const JUMP = [["t", "today", "Today"], ["n", "netie", "Netie"], ["c", "customers", "Customers"], ["d", "deals", "Deals"], ["p", "plan", "Plan"], ["k", "tasks", "Tasks"], ["u", "numbers", "Numbers"], ["s", "setup", "Set up"], ["a", "activity", "Activity"], ["h", "helpers", "Helpers"]];
+  const CTRL = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || "") ? "Cmd" : "Ctrl";
+  Look.key(CTRL + " K", "Find or do something"); Look.key(CTRL + " J", "Open or close Netie"); Look.key("?", "Show the keys"); Look.key("N", "New task"); Look.key("Up Down", "Walk through a list"); Look.key("Shift F10", "Open the menu of a row"); Look.key("Esc", "Close what is open");
+  for (const [k, , t] of JUMP) Look.key("G " + k.toUpperCase(), "Go to " + t, null, "Pages");
+  for (const [k, t] of [["X", "Select a task"], ["Shift X", "Select all up to here"], ["1 to 4", "To do, doing, waiting, done"], ["E", "Change the name"], ["Enter", "Open it"]]) Look.key(k, t, null, "Tasks");
+  Look.key("Shift Left", "Move a card one place back", null, "Boards"); Look.key("Shift Right", "Move a card one place on", null, "Boards");
+  let gAt = 0;
   document.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); Co.find(); return; }
-    if (e.key === "Escape" && document.body.classList.contains("more-open")) more(false);
-    if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || document.querySelector("dialog[open]") || document.body.classList.contains("no-company")) return;
+    const k = e.key.toLowerCase(), cmd = (e.ctrlKey || e.metaKey) && !e.altKey;
+    if (cmd && k === "k") { e.preventDefault(); Co.find(); return; }
+    if (document.body.classList.contains("no-company")) return;
+    if (cmd && k === "j") { e.preventDefault(); if (!document.querySelector("dialog[open]")) Look.dock.toggle(); return; }
+    if (e.key === "Escape" && Look.dock.isOpen && !document.querySelector("dialog[open]") && $("dock").contains(e.target)) { Look.dock.close(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || document.querySelector("dialog[open]")) return;
+    if (gAt && e.timeStamp - gAt < 1100) { gAt = 0; const to = JUMP.find(([x]) => x === k); if (to) { e.preventDefault(); go(to[1]); return; } }
+    if (k === "g" && !e.shiftKey) { gAt = e.timeStamp; return; }
+    const mine = Look.KEYS.find((x) => x.run && x.keys.length === 1 && x.keys.toLowerCase() === k && (x.where === "Everywhere" || x.where === pages[route().page]?.title)); if (mine) { e.preventDefault(); mine.run(); return; }
+    if (e.key === "?") { e.preventDefault(); Look.showKeys(); return; }
     const r = route(); if (pages[r.page]?.keys?.(e)) { e.preventDefault(); return; }
-    if (e.key.toLowerCase() === "n" && r.page !== "helpers" && r.page !== "setup") { e.preventDefault(); act(() => taskForm(null)); }
+    if (e.key === "Escape" && Look.dock.isOpen) { Look.dock.close(); return; }
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey && r.page !== "helpers") { const all = [...document.querySelectorAll("#page [data-row]")].filter((x) => x.offsetParent), i = all.indexOf(document.activeElement.closest?.("[data-row]")); if (all.length && (i >= 0 || document.activeElement === document.body || document.activeElement === $("page"))) { all[i < 0 ? 0 : Math.max(0, Math.min(all.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))].focus(); e.preventDefault(); return; } }
+    if (k === "n" && r.page !== "helpers" && r.page !== "setup") { e.preventDefault(); act(() => taskForm(null)); }
   });
-  function more(open) { document.body.classList.toggle("more-open", open); $("railMore").setAttribute("aria-expanded", String(open)); }
-  async function count() { try { const n = (await today()).length; $("railToday").textContent = n > 99 ? "99+" : n; $("railToday").hidden = !n; $("railToday").setAttribute("aria-label", n + " need you"); } catch { /* the page itself says what is wrong */ } }
+  function more() { Look.menu($("railMore"), [["deals", "Deals"], ["plan", "Plan"], ["numbers", "Numbers"], ["setup", "Set up"], ["activity", "Activity"], ["care", "Care"]].map(([p, t]) => ({ text: t, icon: p, on: route().page === p || undefined, run: () => go(p) })), { width: 220 }); }
+  async function count() { try { const xs = await today(), n = xs.total ?? xs.length; $("railToday").textContent = n > 99 ? "99+" : n; $("railToday").hidden = !n; $("railToday").setAttribute("aria-label", n + " need you"); } catch { /* the page itself says what is wrong */ } }
   let today = async () => [];
 
   async function start() {
     document.body.dataset.page = route().page;
-    $("railMore").onclick = () => more(!document.body.classList.contains("more-open"));
+    for (const p of ["netie", "plan", "care"]) if (!pages[p]) page(p, Look.standIn(p));
+    Look.start(); $("railMore").onclick = more;
+    slide(); addEventListener("resize", slide);
+    $("page").addEventListener("scroll", () => $("bar").classList.toggle("is-over", $("page").scrollTop > 34), { passive: true });
     $("railFind").onclick = () => Co.find();
-    if (/Mac|iPhone|iPad/.test(navigator.platform)) $("findKey").textContent = "Cmd K";
+    $("findKey").textContent = CTRL + " K";
     addEventListener("hashchange", () => show());
     /* A server without the company parts shows the helpers screen just as before. */
-    try { await api("/company/today"); } catch (e) { if (e.status === 404) { document.body.classList.add("no-company"); $("sideName").textContent = "Netie Crew"; document.body.dataset.page = "helpers"; window.showHelpers?.(); return; } }
+    try { await api("/company/today"); } catch (e) { if (e.status === 404) { document.body.classList.add("no-company"); $("sideName").textContent = "Netie"; document.body.dataset.page = "helpers"; window.showHelpers?.(); return; } }
     if (!location.hash) history.replaceState(null, "", "#/today");
     await show(); count(); setInterval(() => { if (!document.hidden) count(); }, 60000);
   }
   /* Waits for a pause in typing. */
   const later = (fn, ms = 250) => { let t; return (e) => { clearTimeout(t); const v = e.target.value.trim(); t = setTimeout(() => fn(v), ms); }; };
-  return { h, add, svg, btn, link, api, later, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, act, undo, form, orNull, changeText, ownerOptions, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, more, start, count, Fail,
+  return { h, add, svg, btn, link, api, later, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, more, start, count, Fail,
     set today(fn) { today = fn; }, set owners(v) { lastOwners = v; }, find: () => {} };
 })();
 addEventListener("DOMContentLoaded", () => Co.start());

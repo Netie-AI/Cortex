@@ -420,6 +420,7 @@ class ActivityLog:
                 "SELECT r.space_id, r.started_at, r.stats, s.title FROM runs r"
                 " LEFT JOIN spaces s ON s.id = r.space_id ORDER BY r.started_at"
             ).fetchall()
+        rooms = bots.BotStore(store)
         total = _Use()
         by_day = {(first + timedelta(days=n)).isoformat(): _Use() for n in range(days)}
         helpers: dict[str, tuple[str, _Use]] = {}
@@ -437,8 +438,10 @@ class ActivityLog:
             day = when.astimezone(zone).date().isoformat()
             if day not in by_day or not uses:
                 continue
-            name = run["title"] or "A helper that was removed"
-            mine = helpers.setdefault(run["space_id"], (name, _Use()))[1]
+            name, box_id = run["title"] or "A helper that was removed", run["space_id"]
+            if rooms.room_of(box_id) not in {"", "company"}:  # whose they are, and how many, is nobody else's
+                name, box_id = "Private threads", "private"
+            mine = helpers.setdefault(box_id, (name, _Use()))[1]
             for model, use in uses:
                 for box in (total, by_day[day], mine):
                     box.add(model, *use)

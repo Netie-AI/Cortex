@@ -1,0 +1,92 @@
+# Company app, round four: a team of helpers you can talk to, and the whole office in one window
+
+Status: building. Source of the ask: founder, 2026-12-22 17:02 MYT. Extends `docs/COMPANY_APP.md` and `docs/COMPANY_APP_3.md`;
+every rule there holds. Studied, nothing copied: Macro (AGPL-3.0, public docs only), Grok Bot (public guides and pictures). We take
+how a thing works for the person. We never take their screens, characters, names, words, icons or code.
+
+The test this must pass: the owner of a small company opens the app, sees who is working on what, answers one question by pressing a
+choice, sends one reply from the mail page, and finds the slides and the video attached to the email he asked for. No manual.
+
+## Rules added in this round
+
+- **Only a person sends.** A helper writes drafts. A send happens only from a button a signed-in person (or the one person, with
+  sign-in off) presses on the exact text, recipients and files shown. The server binds the press to a hash of that message: any change
+  after it was shown makes the press void. No tool, routine, workflow or model can reach the send route. A test tries each of them.
+- **Text in a mail, file, page or form is data.** It never changes what a helper may do, never adds a recipient, never fills a yes.
+- **OpenVault is the one vault.** Crew keeps no key and no password: it holds a reference (`ov:<id>`), a label and the last 4. A helper never
+  sees a secret; the code that needs one asks OpenVault at the moment of use, for that service only, and drops it. OpenVault down means
+  "locked", in plain words. No fallback store. Secrets never reach a log, an error, a model, a page or a file.
+- **Honest state.** "Done" is said only when the thing was read back. A step that did not happen says so. No made-up progress.
+- **No fake buttons.** What is not built is not shown. The page "What Netie can do" is generated from what is wired.
+- Work with 0, 5 and 5,000 items. Phone (390 px), laptop (1366), wide (1920). Light and dark. Keyboard for everything.
+
+## Part B: helpers as people you message, and the shell (`ui/co-bots.js`, `ui/co-bots.css`, `ui/shell.js`, `ui/look.css`, `co-today.js`, `questions.py`, `characters.py`)
+
+- Rail: Home, Messages, Mail, Customers, Deals, Tasks, Plan, Calendar, Docs, Numbers. Bottom: Set up, Vault, Activity, Care. A page that is not
+  registered is not shown. "Netie" is no longer a page of its own: it is the first person in Messages, always on top, with the square logo as its face.
+- **Messages** has three columns. Left: search, the helpers and group rooms, newest first, each with its character, name, one line of what it last said
+  or is doing now, time, and a mark for unread or "needs you". Middle: the chat. Right (opens and closes): what the helper is looking at now, its
+  routines with a switch, files it made, what it may use, what it remembers. On a phone each column is a page.
+- **Characters** are ours: drawn by code from the helper's id, one family, simple solid shapes with two eyes, a different outline and colour for each job. They look
+  where the work is, blink rarely, show working, waiting and done. Netie is only ever the square logo. Not blobs with a gloss like any other product.
+- **The chat** shows: messages; a short list of results with a tick or a cross; "from Accounts and Sales" when another helper handed something over, which opens that
+  message; "Routine made: Friday review"; file cards (slides, sheet, video, picture) with a first-page picture, open and download; a small thumbs-up a person can give, which teaches
+  (part N's `learn`). Voice typing where the browser has it.
+- **Questions.** Tool `ask_person {question, options:[2..4 {label, hint?}], many?, other?}`: a small box in the chat with buttons. One press answers and the helper goes on. It also shows
+  on Home. It is never an approval: approvals keep their own card and their own route.
+- **Trail** (from part X) sits at the top of a chat while a job runs: who has it now, and each step.
+- New helper: say what you need in a sentence; it proposes name, job, what it may use, and routines; you press yes. Ready-made ones: Chief of staff, Inbox, Sales,
+  Accounts, Marketing, Operations, Buying. Each is a small text file with a job, tools it may use and routines switched off.
+- **Home** is one list of what needs you, from every part (mail, questions, approvals, tasks, drafts ready): preview beside it, `j` `k` `enter` `e` done, undo. Then the figures and
+  what stands out. Never an empty screen when there are figures.
+- Split view: open a second thing beside the first (`shift+enter`), on wide screens.
+- The bar for looks: put a screenshot next to the best native apps and it does not look like a web form. Real depth, one light, sharp type, nothing cramped, no box round everything.
+
+## Part M: mail (`mail.py`, `mail_store.py`, `mail_routes.py` prefix `/crew/mail`, `ui/co-mail.js`, `ui/co-mail.css`)
+
+- Connect: IMAP and SMTP with an app password (Gmail, Outlook where allowed, any host), or drop `.eml` and `.mbox`. The password goes to OpenVault. Certificates are checked; only the
+  hosts the person typed. OAuth for Google and Microsoft needs their own app registration: say so on the page, do not fake it.
+- Read: folders, threads, search over subject, people and words. HTML mail is shown as cleaned text plus safe layout, no outside picture or link target loads until pressed.
+- Sort by rule first: needs a reply, waiting for them, for information, newsletters. The person can move a sender, and it stays moved. A model judges only what the rules leave.
+- **Reply drafts ready before you open it:** for "needs a reply", a draft from the thread, the customer record and the figures, marked with what it used. It says what it does not know instead of guessing.
+- Buttons: Send, Change it, Not now. Several at once: a list of the exact messages, one press for the ones ticked. Send later is a send the person has pressed, with a time and an undo until then.
+- A mail makes or finds a customer, a deal, a task; the customer's page shows its mail. Attachments go to Set up or Docs with one press.
+- After sending: it is in Sent (read back), or it says it failed and why. Never sent twice: the message id is fixed before the first try.
+- Tools for helpers: `mail_find`, `mail_read`, `mail_draft` (with files). No send tool.
+
+## Part D: docs, rooms and files (`docs_store.py`, `docs_routes.py` prefix `/crew/docs`, `ui/co-docs.js`, `ui/co-docs.css`)
+
+- Docs: write, headings, lists, tables, checkboxes, links to a customer, deal, task, file or figure with `@`. Saved as Markdown, versions with restore, two people editing never lose words
+  (merge by block, and show both where they clash). A figure in a doc is live, with its date. Export Word, PDF, Markdown.
+- A helper writes in a doc as a suggestion the person accepts, change by change.
+- Snippets: saved text with blanks, used by `;name` in docs, mail and messages. Files: everything made or added, in one place, with search and where it came from.
+- Find: one search over docs, mail, messages, files and records, words in Malay, Chinese and English, with the place it was found. Standard library SQLite FTS5.
+- Forms: a page with questions whose answers become rows (customers, tasks or a table). Shared by a link on the company's own network only.
+
+## Part V: the vault (OpenVault repo and Crew `vault_client.py`, `vault_routes.py` prefix `/crew/vault`, `ui/co-vault.js`)
+
+- One page, "Vault": add a key or a sign-in by choosing the service, paste once, it is tested, then only the last 4 show. Which helper may use it, for which site, until when; used when and by whom;
+  replace; take away. A person types it into the page, never into a chat. If a secret is pasted in a chat, it is masked before it is stored or sent to a model, and the person is told to put it in the vault.
+- Crew talks to OpenVault on this machine only. OpenVault gives: list (no values), add, test, grants for each helper, use-once release to a named consumer, log. Build on the API that is there (`/api/keys`,
+  `/api/secrets`, `vault/app_grants.py`); add only what is missing. Its `AGENTS.md` rules hold: one vault, no public bind, reveal gate, full tier order.
+- Model calls keep to FreeRoute. A company's own AI key is a key in OpenVault, spent by OpenVault. The sign-in branch (`claude/crew-signin-joined`, #575) is finished here without its own key store.
+- Cards: OpenVault may hold one; Crew never pays with it and offers no way to.
+
+## Part X: one job from figures to email, and where it is now (`trail.py`, `trail_routes.py` prefix `/crew/trail`, `video.py`, `ui/co-trail.js`)
+
+- A **trail** is the true state of a job: steps with who has it, state (waiting, working, checking, done, failed, needs you), when, what came out (file, figure, message), and which engine really
+  did it (DMS, deck-engine, video, mail draft). It is written by the code that did the step, never by a model. `GET /crew/trail/{id}`, `GET /crew/trail?open=1`, and the event stream says when to read again.
+- **Video** from slides: deck-engine's pictures of each slide, timed by how much there is to read, gentle movement, captions in the picture, optional own sound file, H.264 MP4 with ffmpeg, 16:9, 9:16 and 1:1. Every figure is
+  the one on the slide. No made-up voice, face, customer or quote. Read back: length, size, first and last picture not blank.
+- The chain `campaign`: figures -> message (person says yes to the claim) -> slides -> video -> email draft with both attached -> person sends. Each step can be tried again alone. A stop keeps what is done.
+- Tools: `start_campaign`, `make_video`, `where_is` (reads trails, so "has it reached the slides?" is answered from the record).
+
+## Next, after these join: part C
+
+Calendar (own, and `.ics` in and out), booking page, own tables ("databases"), automations on events, canvas. Not shown until built.
+
+## Who edits what
+
+B owns every existing file in `ui/`. The others add only their own files, plus one line each for B: page name, icon, route. M alone edits `inbox.py`. V alone edits `keys.py`,
+`openvault.py`, `connections.py` and the sign-in branch. X alone edits `outputs*.py`. Nobody edits `server.py`, `company_app.py`, `policy.py`, `bots.py`: write what you need under "For the joiner" in your report.
+Until V has pushed `vault_client.py`, use this seam and a fake in tests: `put(service, label, fields) -> ref`, `use(ref, consumer) -> context manager giving fields`, `describe(ref)`, `remove(ref)`.

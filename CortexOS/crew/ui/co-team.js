@@ -76,7 +76,7 @@
       const other = this.view && this.view.job?.id !== v.job?.id;
       if (other) { this.rows.clear(); this.lines.clear(); this.lanes.replaceChildren(); this.log.replaceChildren(); this.fresh = 0; }
       this.view = v; this.skew = ms(v.read_at) - Date.now();
-      document.title = v.name + " team - Netie Crew"; text(this.head, v.name + " team");
+      document.title = v.name + " team - Netie"; text(this.head, v.name + " team");
       text(this.title, v.job ? v.job.title : "No job yet"); this.title.title = v.job?.title || "";
       const pastJob = Boolean(this.wanted && v.jobs[0] && v.jobs[0].id !== v.job?.id);
       this.stop.hidden = !v.job?.live; this.add.hidden = pastJob; this.form.hidden = pastJob; this.past.hidden = !pastJob;
@@ -206,7 +206,7 @@
     }
   }
 
-  Co.page("team", { title: "Team room", under: "helpers", async render(el, r) {
+  Co.page("team", { title: "Team room", under: "netie", async render(el, r) {
     room?.end(); room = null;
     if (!r.id) { const bots = await api("/bots"); Co.add(el, [Co.head("Team room", "Pick whose team you want to see."), bots.length ? h("ul", { class: "plainlist" }, bots.map((b) => h("li", {}, Co.link(b.name, "#/team/" + encodeURIComponent(b.id))))) : Co.empty("No helpers yet", "Add one first.", Co.link("Go to Helpers", "#/helpers", "btn btn--main"))]); return; }
     const job = r.q.get("job") || "", first = await api("/team/" + encodeURIComponent(r.id) + Co.qs({ job }));

@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from CortexOS.crew import bots, companies, pointer_bridge
+from CortexOS.crew import bots, care_faults, companies, hosts, netie_routes, pointer_bridge
 from CortexOS.crew.approvals import ApprovalBook
 from CortexOS.crew.belt import TicketLeaseLedger
 from CortexOS.crew.bots import RoutineLoop
@@ -47,7 +47,7 @@ CALLER_KEY_RULE = (
 )
 _LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
 # The company pages: one script each, served beside app.js.
-COMPANY_PAGES = ("today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team")
+COMPANY_PAGES = ("today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "netie", "schedule", "care")
 
 
 def _peer_is_loopback(request: Request) -> bool:
@@ -183,6 +183,7 @@ class CrewApp:
     def belt(self) -> dict[str, Any]:
         from CortexOS.crew.assign import public as assignment_public
 
+        rooms = bots.BotStore(self.store)
         return conveyor(
             self.store,
             self.wakes,
@@ -191,6 +192,7 @@ class CrewApp:
             assignments=assignment_public(self.settings.data_dir),
             data_dir=self.settings.data_dir,
             leases=self.leases,
+            hidden=lambda space_id: rooms.room_of(space_id) not in {"", netie_routes.COMPANY_ROOM},
         )
 
     async def startup(self) -> None:
@@ -478,7 +480,7 @@ def build_router(crew: CrewApp) -> APIRouter:
 
     @router.get("/spaces")
     async def list_spaces() -> list[dict[str, Any]]:
-        return crew.store.list_spaces()
+        return netie_routes.not_private(crew.store, crew.store.list_spaces())
 
     @router.post("/spaces")
     async def create_space(body: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -500,6 +502,7 @@ def build_router(crew: CrewApp) -> APIRouter:
 
     @router.delete("/spaces/{space_id}")
     async def archive_space(space_id: str) -> dict[str, Any]:
+        netie_routes.keep_the_room(crew.store, space_id)
         crew.store.archive_space(space_id)
         return {"ok": True}
 
@@ -703,6 +706,7 @@ def build_router(crew: CrewApp) -> APIRouter:
     async def clear_chat(space_id: str) -> dict[str, Any]:
         if crew.store.get_space(space_id) is None:
             raise HTTPException(404, "unknown space")
+        netie_routes.keep_the_room(crew.store, space_id)
         return crew.runtime.clear_chat(space_id)
 
     @router.get("/facts-prove")
@@ -1372,7 +1376,10 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(care_faults.FaultCatcher)
     app.add_middleware(companies.Guard, store=crew.store)
+    app.add_middleware(netie_routes.PrivateGuard, store=crew.store)
+    app.add_middleware(hosts.Hosts)
     app.include_router(build_router(crew))
     app.include_router(build_bots_router(crew))
     app.include_router(build_company_app(crew))
@@ -1430,12 +1437,19 @@ def create_app(
             )
 
     customer_file("app.html", "text/html")
+    customer_file("app.webmanifest", "application/manifest+json")
+    customer_file("look.css", "text/css")
     customer_file("app.css", "text/css")
     customer_file("app.js", "text/javascript")
+    customer_file("shell.js", "text/javascript")
     customer_file("company.css", "text/css")
-    customer_file("co-team.css", "text/css")
+    for style in ("co-team", "co-netie", "co-schedule", "co-care"):
+        customer_file(f"{style}.css", "text/css")
     for page in ("company", *(f"co-{p}" for p in COMPANY_PAGES)):
         customer_file(f"{page}.js", "text/javascript")
+    for icon in ("icon-180.png", "icon-192.png", "icon-512.png"):
+        customer_file(f"art/{icon}", "image/png")
+    customer_file("art/favicon.ico", "image/x-icon")
 
     @app.get("/stolen.css")
     async def stolen_css() -> Any:

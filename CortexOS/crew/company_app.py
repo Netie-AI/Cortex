@@ -29,7 +29,9 @@ from CortexOS.crew import (
     connections,
     gather,
     gather_services,
+    netie_loop,
     outputs,
+    plan_book,
 )
 from CortexOS.crew.outputs_figures import OutputError
 
@@ -55,7 +57,7 @@ FIGURES_SPEC: dict[str, Any] = {
         "parameters": {"type": "object", "properties": {"figure": {"type": "string"}}, "required": []},
     },
 }
-TOOL_NAMES = frozenset({FIGURES}) | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES
+TOOL_NAMES = frozenset({FIGURES}) | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES | plan_book.TOOL_NAMES | netie_loop.TOOL_NAMES
 _gather: gather.GatherStore | None = None
 
 
@@ -92,7 +94,7 @@ def specs() -> list[dict[str, Any]]:
     if _gather is None:
         return []
     figures = [FIGURES_SPEC, *outputs.TOOLS] if business_ask.configured() else []
-    return [*company.TOOLS, *gather.SPECS, *figures]
+    return [*company.TOOLS, *plan_book.TOOLS, *gather.SPECS, *figures]
 
 
 def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None = None) -> str:
@@ -102,9 +104,16 @@ def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None =
             return f"DENIED: {companies.NOT_YOURS}"
     if name == FIGURES:
         return _say_figures(str(args.get("figure") or "").strip())
+    if name in outputs.TOOL_NAMES:
+        with outputs.private(netie_loop.owner_here()):
+            return outputs.run_tool(name, args, who)
+    if name in netie_loop.TOOL_NAMES:
+        return netie_loop.run_tool(name, args, who)
+    if name in plan_book.TOOL_NAMES:
+        return plan_book.run_tool(name, args, who)
     if name in GATHER_NAMES:
         return gather.run_tool(_gather, name, args, company_id=companies.current()) if _gather else "DENIED: nothing is set up yet"
-    return (company if name in company.TOOL_NAMES else outputs).run_tool(name, args, who)
+    return company.run_tool(name, args, who)
 
 
 def account_facts(account_id: str) -> dict[str, Any] | None:
@@ -290,9 +299,12 @@ def _space() -> str:
 def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None) -> APIRouter:
     """``vault`` keeps the keys of online services that stay connected. Without it they are read once."""
     from CortexOS.crew.activity_routes import build_activity_router
+    from CortexOS.crew.care_routes import build_care_router
     from CortexOS.crew.company_routes import build_company_router
     from CortexOS.crew.gather_routes import build_gather_router
+    from CortexOS.crew.netie_routes import build_netie_router
     from CortexOS.crew.outputs_routes import build_outputs_router
+    from CortexOS.crew.plan_routes import build_plan_router
     from CortexOS.crew.team_room import build_team_router
 
     global _gather, _views
@@ -380,9 +392,12 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
         return got
 
     whole.include_router(own)
+    whole.include_router(build_care_router(crew))
     whole.include_router(build_team_router(crew))
     whole.include_router(activity_router)
     whole.include_router(company_router)
+    whole.include_router(build_plan_router(crew))
+    whole.include_router(build_netie_router(crew))
     whole.include_router(gather_router)
     whole.include_router(build_outputs_router(crew, audit=_audit, account=account_facts))
     if customer_mode():

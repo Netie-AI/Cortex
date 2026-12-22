@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from fastapi.testclient import TestClient
 
-from CortexOS.crew import bots, company_app, connections, policy
+from CortexOS.crew import bots, company_app, connections, netie_loop, policy
 
 
 class Dms(BaseHTTPRequestHandler):
@@ -90,7 +90,7 @@ def test_nothing_is_offered_outside_customer_mode(client, monkeypatch):
 
 def test_helpers_get_the_tools_and_the_gate_knows_every_one(client):
     names = {s["function"]["name"] for s in bots.fit_specs([])}
-    assert company_app.TOOL_NAMES <= names
+    assert company_app.TOOL_NAMES - netie_loop.TOOL_NAMES <= names  # those four are Netie's own, in the room
     for name in company_app.TOOL_NAMES:
         assert policy.decide(name, server=None, armed=False, master_on=False)[0] == policy.ALLOW, name
 

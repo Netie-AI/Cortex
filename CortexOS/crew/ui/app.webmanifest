@@ -1,0 +1,21 @@
+{
+  "id": "/app",
+  "name": "Netie",
+  "short_name": "Netie",
+  "description": "Customers, deals, tasks and numbers of one company, with Netie beside you.",
+  "start_url": "/app",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "background_color": "#e3ebe8",
+  "theme_color": "#e3ebe8",
+  "icons": [
+    { "src": "/art/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/art/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/art/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Tasks", "url": "/app#/tasks" },
+    { "name": "Customers", "url": "/app#/customers" }
+  ]
+}

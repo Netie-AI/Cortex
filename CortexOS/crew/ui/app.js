@@ -1,5 +1,5 @@
 "use strict";
-/* Netie Crew, the screen a customer uses. Everything from a model, a file or a
+/* Netie, the chat with one helper, on the customer screen. Everything from a model, a file or a
    person goes in through esc() or textContent. */
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -20,7 +20,7 @@ async function api(path, opt = {}) {
   try {
     res = await fetch("/crew" + path, opt.json === undefined ? { ...opt, headers: { ...opt.headers, ...Company.head() } } : { ...opt, method: opt.method || "POST", headers: { "content-type": "application/json", ...Company.head() }, body: JSON.stringify(opt.json) });
     Company.seen(res, path, opt.method);
-  } catch { throw new Error("Netie Crew did not answer. Check that it is running, then try again."); }
+  } catch { throw new Error("Netie did not answer. Check that it is running, then try again."); }
   if (!res.ok) {
     let why = "";
     try { const d = (await res.json()).detail; why = typeof d === "string" ? d : ""; } catch { /* no reason given */ }
@@ -193,7 +193,7 @@ function drawPanel() {
 }
 
 /* ---- loading ---- */
-async function loadBots() { S.bots = await api("/bots"); if (S.cur && bot()) seen.set(S.cur, bot().last_at); drawBots(); }
+async function loadBots() { S.bots = await api("/bots"); if (S.cur && bot()) seen.set(S.cur, bot().last_at); drawBots(); globalThis.Look?.helpers?.(S.bots); }
 async function loadStatus() { S.status = await api("/bots/status"); drawStatus(); }
 const loadFiles = async (id = S.cur) => { const f = await api(`/bots/${id}/files`); if (id === S.cur) { S.files = f; draw(); } };
 const loadRoutines = async (id = S.cur) => { const r = await api(`/bots/${id}/routines`); if (id === S.cur) { S.routines = r; draw(); } };
@@ -355,7 +355,7 @@ $("log").onscroll = () => { $("jump").hidden = near(); }; $("jump").onclick = ()
 setInterval(() => { if (document.hidden) return; loadBots().catch(() => {}); if (++S.tick % 6 === 0 || !S.status?.model_ok) loadStatus().catch(() => {}); }, 10000);
 (async () => {
   drawTop(); drawLog();
-  try { [S.templates] = await Promise.all([api("/bots/templates"), loadBots(), loadStatus()]); } catch (e) { $("log").innerHTML = `<div class="empty"><h1>Netie Crew is not answering</h1><p class="mute">${esc(e.message)}</p><button class="btn btn--main" type="button" data-reload>Try again</button></div>`; return; }
+  try { [S.templates] = await Promise.all([api("/bots/templates"), loadBots(), loadStatus()]); } catch (e) { $("log").innerHTML = `<div class="empty"><h1>Netie is not answering</h1><p class="mute">${esc(e.message)}</p><button class="btn btn--main" type="button" data-reload>Try again</button></div>`; return; }
   S.ready = true; await showHelpers();
 })();
 /* The helpers page opens a chat only when it is on screen, so nothing is marked read behind another page.

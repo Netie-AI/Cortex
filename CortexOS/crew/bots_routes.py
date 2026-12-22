@@ -20,7 +20,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from CortexOS.crew import bots, pointer_bridge, sheets, table_calc
+from CortexOS.crew import bots, netie_routes, pointer_bridge, sheets, table_calc
 from CortexOS.crew.config import active_provider
 from CortexOS.crew.workspace import MAX_BYTES, SpaceWorkspace, WorkspaceError, workspace_for
 
@@ -344,6 +344,7 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
     @router.delete("/bots/{bot_id}")
     async def delete_bot(bot_id: str) -> dict[str, Any]:
         space(bot_id)
+        netie_routes.keep_the_room(crew.store, bot_id)
         crew.store.archive_space(bot_id)
         run_id = crew.runtime._space_run.get(bot_id)
         if run_id:
