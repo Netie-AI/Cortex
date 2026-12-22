@@ -169,7 +169,7 @@
       if (m.kind === "note") return h("p", { class: "nt-note" }, m.text);
       const noted = (m.noted || []).map((k) => h("p", { class: "nt-noted" }, "Netie will remember: ", h("b", {}, k.text), " ", h("button", { type: "button", class: "plain", onclick: () => Co.act(async () => { await post(`/known/${k.id}/undo`); said("Taken out again"); this.load(); }) }, "Undo")));
       const files = (m.files || []).map((f) => link("Open the file", f, "btn btn--small"));
-      if (m.kind === "netie") return h("div", { class: "nt-m nt-m--netie" + (near ? " is-near" : "") }, near ? h("i") : tileOf("still", 26), h("div", {}, !near && h("p", { class: "nt-m__h" }, h("b", {}, "Netie"), h("time", {}, this.small ? when(m.at) : clock(m.at))), rich(m.text), files.length > 0 && h("div", { class: "acts" }, files)));
+      if (m.kind === "netie") return h("div", { class: "nt-m nt-m--netie" + (near ? " is-near" : "") }, near ? h("i") : tileOf("still", 26), h("div", {}, !near && h("p", { class: "nt-m__h" }, h("b", {}, "Netie"), h("time", {}, this.small ? when(m.at) : clock(m.at))), rich(m.text), files.length > 0 && h("div", { class: "acts" }, files), !this.small && Co.skills?.under(this.view?.space_id, m.id)));
       return h("div", { class: "nt-m" + (m.me ? " nt-m--me" : "") + (near ? " is-near" : "") }, m.me ? null : near ? h("i") : face(m.who), h("div", {}, !near && h("p", { class: "nt-m__h" }, !m.me && h("b", {}, name(m.who)), h("time", {}, this.small ? when(m.at) : clock(m.at))), h("p", { class: "nt-m__t" }, m.text), noted));
     }
     /* A message is on screen before the server has it: "Sending", then "Sent", or why not and a way to try again. */

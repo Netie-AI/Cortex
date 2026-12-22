@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Coroutine, Iterator, Mapping
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -104,3 +104,17 @@ def build_activity_router(crew: CrewApp) -> APIRouter:
         return out
 
     return router
+
+
+
+def json_with_words(*names: str) -> Callable[[Request], Coroutine[Any, Any, dict[str, Any]]]:
+    """``json_object``, where these say one word or number each. A list or an object in their place is the mistake of whoever sent it, not a crash here."""
+
+    async def read(request: Request) -> dict[str, Any]:
+        body = await json_object(request)
+        for one in [body, *(x for v in body.values() if isinstance(v, list) for x in v[:200] if isinstance(x, Mapping))]:
+            if odd := next((n for n in names if isinstance(one.get(n), list | dict)), ""):
+                raise HTTPException(422, f"'{odd}' must be one word.")
+        return body
+
+    return read

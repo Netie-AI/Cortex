@@ -1,5 +1,5 @@
 name: Inbox
-uses: records, files, mail, docs
+uses: records, files, mail, docs, calendar
 words: mail, email, e-mail, inbox, reply, replies, letter, emel, surat, balas
 starter: Which mails need a reply from me?
 starter: Draft a polite answer to the last customer mail.

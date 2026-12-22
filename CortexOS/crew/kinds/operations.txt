@@ -1,5 +1,5 @@
 name: Operations
-uses: records, figures, files, loaded, papers, plan
+uses: records, figures, files, loaded, papers, plan, calendar, tables
 words: operations, delivery, deliveries, schedule, stock, warehouse, project, late, jobs, crew, roster, penghantaran, gudang, stok, jadual
 starter: What could make us late this week?
 starter: Which jobs wait for something, and for what?

@@ -36,6 +36,7 @@ def everywhere(app: Joined, who: Any) -> str:
         "/crew/mail/drafts", "/crew/mail/threads", "/crew/calendar/suggestions", "/crew/calendar?first=2027-01-01&last=2027-01-31", "/crew/questions", "/crew/netie/room", "/crew/netie/cards", "/crew/bots", "/crew/docs/find?q=secretword",
     ]  # fmt: skip
     paths += [f"/crew/tables/{t['id']}" for t in who.get("/crew/tables").json()["tables"]] + ["/crew/tables", "/crew/when"]
+    paths += [f"/crew/skills/{s['id']}" for s in who.get("/crew/skills/all").json()["skills"]]
     return "\n".join(who.get(p).text.replace('"secretword"', "") for p in paths)
 
 
@@ -48,6 +49,7 @@ CALLS: dict[str, dict[str, Any]] = {
     "doc_suggest": {"doc": "DOC", "why": "secretword", "changes": [{"after": "end", "text": "secretword line"}]},
     "calendar_suggest": {"title": "secretword visit", "start": "2027-01-05T09:00", "end": "2027-01-05T10:00", "why": "secretword"},
     "table_suggest": {"table": "TABLE", "why": "secretword runs low", "changes": [{"set": {"Item": "secretword tape"}}]},
+    "skill_suggest": {"name": "SKILL", "why": "secretword went wrong", "failed": "secretword was left out", "cause": "nobody said so", "rule": "Always name the secretword."},
     "mail_draft": {"subject": "secretword", "body": "Hello,\n\nabout secretword.\n\nRegards"},
     "start_campaign": {"offer": "secretword for everybody"},
     "make_video": {"file_id": "FILE"},
@@ -80,7 +82,10 @@ def test_nothing_private_reaches_the_company_before_the_press(app: Joined, tool:
     with outputs.private(owner):
         file = outputs.live._keep("pptx", "Secretword review", b"PK", "Netie", "tembusu_warehouse")
     table = app.owner.post("/crew/tables", json={"start": "stock"}).json()["table"]
-    args = json.loads(json.dumps(CALLS[tool]).replace("DOC", doc).replace("FILE", file["id"]).replace("TABLE", table))
+    parts = {"title": "Weekly page", "what": "One page a week.", "when": "When somebody asks for the week.", "steps": ["Read the tasks."], "result": ["One page."]}
+    skill = app.owner.post("/crew/skills/new", json={"parts": parts}).json()
+    assert app.owner.put(f"/crew/skills/{skill['id']}/on", json={"helper": "netie", "on": True, "knows_missing": []}).status_code == 200
+    args = json.loads(json.dumps(CALLS[tool]).replace("SKILL", skill["slug"]).replace("DOC", doc).replace("FILE", file["id"]).replace("TABLE", table))
     app.say(app.ann, space, "please do it", call(tool, **args), "I asked you first.")
 
     assert app.told(space)[-1].startswith("ASKED:"), app.told(space)
@@ -91,7 +96,7 @@ def test_nothing_private_reaches_the_company_before_the_press(app: Joined, tool:
     assert asked["question"].startswith("Everybody in the company will see this: ") and asked["question"].endswith("Put it there?")
     # All of it is shown, word for word, and in the thread itself too.
     seen = "\n".join(s["text"] for s in asked["shows"])
-    for text in [v for v in _leaves(args) if v not in {doc, file["id"], table, "accounts"}]:
+    for text in [v for v in _leaves(args) if v not in {doc, file["id"], table, skill["slug"], "accounts"}]:
         assert text in seen
     assert [q["id"] for q in app.ann.get("/crew/netie/room", params={"thread": space}).json()["questions"]] == [asked["id"]]
     # Nobody else can press it, a page of another site cannot, and a helper's hands cannot.

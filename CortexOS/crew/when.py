@@ -1050,7 +1050,7 @@ class Replay(Sheets):
                 f"SELECT c.*, g.at, g.auto FROM changes c JOIN groups g ON g.id = c.group_id WHERE g.at >= ? AND c.table_id IN ({marks}) AND c.kind IN ('row', 'row.gone') ORDER BY c.seq", (self.since, *tables)
             )  # fmt: skip
         for r in now:
-            everything[r["table_id"]][r["id"]] = {"cells": json.loads(r["cells"]), "place": r["place"], "seq": r["seq"], "by": r["changed_by"], "at": r["changed_at"], "made": r["made_at"]}
+            everything[r["table_id"]][r["id"]] = {"cells": self.fitting(r["table_id"], json.loads(r["cells"])), "place": r["place"], "seq": r["seq"], "by": r["changed_by"], "at": r["changed_at"], "made": r["made_at"]}
             gone[r["id"]] = bool(r["gone_at"])
         for c in reversed(changes):
             if c["kind"] == "row.gone":
@@ -1059,7 +1059,7 @@ class Replay(Sheets):
                 gone[c["ref"]] = True
                 everything[c["table_id"]][c["ref"]]["cells"] = {}
             else:
-                self._put(everything[c["table_id"]][c["ref"]], json.loads(c["before"]))
+                self._put(c["table_id"], everything[c["table_id"]][c["ref"]], json.loads(c["before"]))
         self._rows = {t: {i: r for i, r in rows.items() if not gone[i]} for t, rows in everything.items()}
         if self.w["kind"] == "added":
             return self._added(everything, gone, changes)
@@ -1107,16 +1107,15 @@ class Replay(Sheets):
         """The rows moved on: count again. What is too much stays out, as it is today."""
         self._memo, self._over, self._ready, self._ids, self._back, self._keys = {}, {}, {}, {}, {}, {}
 
-    @staticmethod
-    def _put(row: dict[str, Any], cells: Mapping[str, Any]) -> None:
-        row["cells"] = {k: v for k, v in {**row["cells"], **cells}.items() if v is not None}
+    def _put(self, table_id: str, row: dict[str, Any], cells: Mapping[str, Any]) -> None:
+        row["cells"] = self.fitting(table_id, {k: v for k, v in {**row["cells"], **cells}.items() if v is not None})
 
     def _again(self, c: sqlite3.Row, everything: dict[str, dict[str, dict[str, Any]]], gone: dict[str, bool]) -> None:
         rows, rid = self._rows[c["table_id"]], c["ref"]
         if c["kind"] == "row.gone":
             gone[rid] = json.loads(c["after"])["gone"]
         else:
-            self._put(everything[c["table_id"]][rid], json.loads(c["after"]))
+            self._put(c["table_id"], everything[c["table_id"]][rid], json.loads(c["after"]))
             gone[rid] = False if c["before"] is None else gone[rid]
         if gone[rid]:
             rows.pop(rid, None)

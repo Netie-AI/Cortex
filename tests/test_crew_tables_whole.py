@@ -580,3 +580,15 @@ def test_a_formula_through_a_column_that_is_no_link_any_more_stops_nothing(store
         for t in (trips, trucks):
             running, fresh = ({r["i"]: r["c"] for r in s.delta(t.id)["rows"]} for s in (store.sheets, Sheets(store)))
             assert running == fresh, (kind, t.id)
+
+
+def test_the_look_back_of_an_automation_reads_over_a_change_of_kind(store: Store, site: Any) -> None:  # noqa: F811
+    b = T(store, "B", [{"name": "Name", "type": "text"}])
+    t = T(store, "Jobs", [{"name": "Name", "type": "text"}, {"name": "V", "type": "yes"}])
+    row = t.add(Name="a", V=True)
+    for kind, more in (("date", {}), ("link", {"to": b.id}), ("number", {}), ("many", {"options": [{"name": "Red"}]})):
+        store.change_column(t.id, t.cols["V"], {"type": kind, **more}, ME, accept=True)
+        t.set(row, Name=kind)
+        for rule in ({"col": t.cols["Name"], "op": "has", "value": "a"}, {"col": t.cols["V"], "op": "filled"}):
+            got = site.post("/crew/when/would", json={"when": {"kind": "row", "table": t.id, "rules": [rule]}, "do": [{"kind": "task", "text": "x"}]})
+            assert got.status_code in (200, 422), (kind, rule, got.text[:200])

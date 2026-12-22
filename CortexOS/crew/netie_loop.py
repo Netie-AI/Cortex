@@ -39,6 +39,7 @@ from CortexOS.crew import (
     gather_read,
     outputs,
     tables_store,
+    web_find,
 )
 from CortexOS.crew import netie_brain as brain_mod
 from CortexOS.crew import netie_work as work
@@ -999,7 +1000,8 @@ ROOM_TOOLS = (
     | docs_store.TOOL_NAMES
     | calendar_store.TOOL_NAMES
     | tables_store.TOOL_NAMES
-    | frozenset({"mail_find", "mail_read", "mail_draft"})
+    | web_find.TOOL_NAMES
+    | frozenset({"mail_find", "mail_read", "mail_draft", "past_find", "past_read", "make_film", "film_state"})
     | frozenset({"gathered_data", "search_gathered_text"})
     | TOOL_NAMES
 )
@@ -1178,3 +1180,6 @@ def tick() -> None:
     from CortexOS.crew import when
 
     when.tick()
+    from CortexOS.crew import north_star
+
+    north_star.tick()

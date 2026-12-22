@@ -1555,6 +1555,11 @@ class CrewRuntime:
             ]
             bots.fit_manager(messages, self.store, self._mem(ctx.space_id), ctx.space_id)
             messages.extend(self._manager_history(ctx.space_id))
+            if bots.customer_mode():
+                from CortexOS.crew import skills_store
+
+                if skills_store.serves(self.store):
+                    skills_store.fit_prompt(messages, ctx.space_id)
         else:
             system = TEAMMATE_CHARTER.format(name=row["name"], role=row["role_prompt"] or "helper")
             tone = self._tone_block()
@@ -2391,7 +2396,12 @@ class CrewRuntime:
                     },
                 }
             )
-        return bots.fit_specs(specs)
+        fitted = bots.fit_specs(specs)
+        if not bots.customer_mode():
+            return fitted
+        from CortexOS.crew import skills_store
+
+        return skills_store.fit_specs(fitted, row, is_manager) if skills_store.serves(self.store) else fitted
 
     async def _execute_tool(
         self, ctx: RunContext, row: dict[str, Any], tc: ToolCall, *, is_manager: bool
@@ -4020,7 +4030,12 @@ def _grants(row: dict[str, Any] | None) -> tuple[frozenset[str] | None, frozense
     if not row:
         return None, None
     allow = frozenset(_str_list(row.get("allow_tools")))
-    deny = frozenset(_str_list(row.get("deny_tools"))) | bots.denied_tools()
+    deny = frozenset(_str_list(row.get("deny_tools")))
+    if deny and bots.customer_mode():
+        from CortexOS.crew import helper_kinds
+
+        deny = helper_kinds.whole(deny)
+    deny |= bots.denied_tools()
     return (allow or None, deny or None)
 
 

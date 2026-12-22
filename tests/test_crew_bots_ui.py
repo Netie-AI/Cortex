@@ -281,4 +281,5 @@ def test_less_motion_is_honoured_by_the_helpers_too(tab: Any, office: tuple[Offi
     go(tab, office, "today", ".counter .mate")
     tab.evaluate("document.querySelectorAll('.mate').forEach((m) => m.set('working'))")
     tab.wait_for_timeout(200)
-    assert tab.evaluate("document.getAnimations().filter((a) => a.playState === 'running').length") == 0
+    # With less motion every change takes 1 ms. One of those can be caught while it runs; nobody sees it.
+    assert tab.evaluate("document.getAnimations().filter((a) => a.playState === 'running' && a.effect.getComputedTiming().activeDuration > 5).length") == 0

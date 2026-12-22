@@ -17,8 +17,8 @@ from tests.crew_company_fake import serve
 UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
 OURS = sorted([UI / "company.js", UI / "company.css", UI / "look.css", UI / "shell.js", *UI.glob("co-*.js"), *UI.glob("co-*.css")])
 SCRIPTS = [p for p in OURS if p.suffix == ".js"]
-PAGES = ["today", "messages", "mail", "customers", "deals", "tasks", "plan", "calendar", "docs", "tables", "trail", "numbers", "setup", "vault", "activity", "care"]
-LATER = {"mail", "calendar", "docs", "tables", "trail", "vault"}  # parts of round four: in the rail, hidden until their page is there
+PAGES = ["today", "messages", "mail", "calendar", "tasks", "plan", "customers", "deals", "docs", "tables", "numbers", "web", "skills", "past", "north-star", "films", "trail", "setup", "vault", "activity", "care"]
+LATER = {"mail", "calendar", "docs", "tables", "web", "past", "north-star", "films", "trail", "vault"}  # in the rail, hidden until their page is there
 
 
 def test_every_new_file_is_ascii_without_long_dashes() -> None:
@@ -46,12 +46,12 @@ def test_no_outside_address_in_any_company_file_or_the_page() -> None:
 def test_every_page_in_the_rail_exists() -> None:
     page = (UI / "app.html").read_text(encoding="utf-8")
     rail = page[page.index('id="rail"') : page.index("</nav>")]
-    links = re.findall(r'<a href="#/([a-z]+)" data-page="([a-z]+)"', rail)
+    links = re.findall(r'<a href="#/([a-z-]+)" data-page="([a-z-]+)"', rail)
     assert [a for a, _ in links] == PAGES
     assert all(a == b for a, b in links)
-    made = {m for p in SCRIPTS for m in re.findall(r'Co\.page\("([a-z]+)"', p.read_text(encoding="utf-8"))}
+    made = {m for p in SCRIPTS for m in re.findall(r'Co\.page\("([a-z-]+)"', p.read_text(encoding="utf-8"))}
     assert set(PAGES) - LATER <= made <= set(PAGES) | {"team", "netie"}  # both are opened from Messages
-    hidden = set(re.findall(r'data-page="([a-z]+)"[^>]* hidden>', rail))
+    hidden = set(re.findall(r'data-page="([a-z-]+)"[^>]* hidden>', rail))
     assert hidden == LATER  # and shown by company.js once the page is registered
     assert "a.hidden = !pages[a.dataset.page]" in (UI / "company.js").read_text(encoding="utf-8")
     company, shell = ((UI / n).read_text(encoding="utf-8") for n in ("company.js", "shell.js"))

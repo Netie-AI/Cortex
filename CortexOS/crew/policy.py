@@ -128,6 +128,18 @@ INTERNAL_TOOLS = frozenset(
         "doc_read",
         "doc_new",
         "doc_suggest",
+        "web_search",  # only a query or an address goes out, and web_find.may_go asks first
+        "web_read",
+        "web_collect",
+        "research",
+        "skill_use",
+        "skill_find",
+        "skill_check",
+        "skill_suggest",  # a person accepts it; no tool switches a skill on
+        "make_film",
+        "film_state",
+        "past_find",
+        "past_read",
         "table_list",
         "table_read",
         "table_suggest",  # waits for a yes on the table; no tool changes a cell

@@ -1,5 +1,5 @@
 name: Marketing
-uses: records, figures, files, loaded, papers, docs, campaign
+uses: records, figures, files, loaded, papers, docs, campaign, web, past
 words: marketing, campaign, promote, promotion, advert, adverts, advertise, post, posts, social, brand, website, slides, video, newsletter, pemasaran, promosi, iklan
 starter: What could we say about our best seller this month?
 starter: Make slides for the new price list.

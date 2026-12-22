@@ -4,7 +4,7 @@
   const { h } = Co, box = document.getElementById("finder"); let run = 0, all = [], at = 0, timer, busy = false, wants = false;   /* Enter pressed before the answer is here waits for it */
   const recent = [];
   const open = (r) => { const i = recent.findIndex((x) => x.id === r.id); if (i >= 0) recent.splice(i, 1); recent.unshift(r); recent.length = Math.min(recent.length, 4); r.go(); };
-  const PAGES = [["today", "Home", "H"], ["messages", "Messages", "M"], ["messages/netie", "Netie", "N"], ["mail", "Mail"], ["calendar", "Calendar"], ["docs", "Docs"], ["trail", "Jobs"], ["vault", "Vault"], ["customers", "Customers", "C"], ["deals", "Deals", "D"], ["plan", "Plan", "P"], ["tasks", "Tasks", "K"], ["numbers", "Numbers", "U"], ["setup", "Set up", "S"], ["activity", "Activity", "A"], ["care", "Care"]];
+  const PAGES = [["today", "Home", "H"], ["messages", "Messages", "M"], ["messages/netie", "Netie", "N"], ["mail", "Mail"], ["calendar", "Calendar"], ["docs", "Docs"], ["tables", "Tables"], ["past", "Past work"], ["films", "Films"], ["north-star", "North star"], ["web", "Online"], ["skills", "Skills"], ["trail", "Jobs"], ["vault", "Vault"], ["customers", "Customers", "C"], ["deals", "Deals", "D"], ["plan", "Plan", "P"], ["tasks", "Tasks", "K"], ["numbers", "Numbers", "U"], ["setup", "Set up", "S"], ["activity", "Activity", "A"], ["care", "Care"]];
   const places = () => PAGES.filter(([p]) => Co.pages[p.split("/")[0]]).map(([p, name, k]) => ({ group: "Go to", name, icon: p === "messages/netie" ? "netie" : p, key: k && "G " + k, go: () => Co.go(p) }));
 
   /* What can be done. "rest" is what was typed after the command, and goes into the form. */

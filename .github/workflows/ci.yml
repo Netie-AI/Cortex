@@ -89,8 +89,8 @@ jobs:
           test "$(git -C "${OV_DIR}" rev-parse HEAD)" = "${OV_PIN}"
           echo "OPENVAULT_SRC=${OV_DIR}" >> "${GITHUB_ENV}"
 
-      - name: ffmpeg (without it the video tests of Crew are skipped)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+      - name: ffmpeg and a Chinese font (without them the video tests of Crew are skipped or fail)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
 
       - name: Pytest
         # Every test, in two halves side by side: the Crew tests, and all the others. One half

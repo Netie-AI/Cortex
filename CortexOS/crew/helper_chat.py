@@ -32,9 +32,11 @@ _DID: dict[str, tuple[str, bool]] = {
     "make_deck": ("Made slides", True), "make_workbook": ("Made a workbook", True), "forecast": ("Worked out a forecast", True),
     "draft_email": ("Wrote an email draft, not sent", True), "gathered_data": ("Looked at the data you loaded", False),
     "search_gathered_text": ("Searched the documents you loaded", False), "read_services_again": ("Read your online services again", True),
+    "web_search": ("Searched the internet", False), "web_read": ("Read a web page", True), "web_collect": ("Collected a table from a website", True), "research": ("Researched a question", True),
     "web_fetch": ("Opened {site}", True), "remember": ("Made a note", False), "forget": ("Removed a note", False), "recall": ("Checked its notes", False),
     "pointer_act": ("Used the computer", True), "desktop_do": ("Used the computer", True), "pointer_observe": ("Looked at the screen", False), "desktop_see": ("Looked at the screen", False),
     "prepare_draft": ("Prepared a draft", True), "netie_remember": ("Made a note", False), "netie_recall": ("Looked in what it knows", False), "propose_workflow": ("Drew up the steps", True),
+    "skill_use": ("Opened a skill", False), "skill_find": ("Looked through its skills", False), "skill_check": ("Had the result checked by somebody else", True), "skill_suggest": ("Proposed a change to a skill", True),
     "mail_find": ("Looked through the mail", False), "mail_read": ("Read a mail", False), "mail_draft": ("Wrote a reply draft, not sent", True),
 }  # fmt: skip
 _QUIET = frozenset({"spawn_agent", "wait_for_replies", "send_to_agent", "ask_agent", "broadcast", "finish", "stop_agent", questions.ASK})
