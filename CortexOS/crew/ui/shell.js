@@ -169,7 +169,7 @@ const Look = globalThis.Look = (() => {
 
   /* ---- what Netie has ready ---- */
   let cards = [];
-  function ready(list) { const was = cards.map((c) => c.id + c.title).join(); cards = (list || []).filter((c) => c && c.title); if (was !== cards.map((c) => c.id + c.title).join() && globalThis.Co?.route?.().page === "today") Co.refresh(); if (cards.length) state("ready"); else if (mood === "ready") state("still"); }
+  function ready(list) { const was = cards.map((c) => c.id + c.title).join(); cards = (list || []).filter((c) => c && c.title); if (was !== cards.map((c) => c.id + c.title).join() && globalThis.Co?.route?.().page === "today" && doc.querySelector("#page .page--today")) Co.refresh();   /* a page still loading takes them along by itself */ if (cards.length) state("ready"); else if (mood === "ready") state("still"); }
   function slide(p) {
     if (p?.kind === "image") return h("img", { src: p.src, alt: p.alt || "" });
     const el = h("div", { class: "slide" }, p?.title && h("b", {}, p.title));

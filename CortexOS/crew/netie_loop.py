@@ -969,7 +969,7 @@ TOOLS: list[dict[str, Any]] = [
 TOOL_NAMES = frozenset(t["function"]["name"] for t in TOOLS)
 #: Everything Netie and the helpers it brings in may use. A tool that is added later is not on it by itself.
 ROOM_TOOLS = (
-    frozenset("ws_ls ws_glob ws_read ws_write ws_edit table_calc ask_business business_figures spawn_agent send_to_agent ask_agent wait_for_replies stop_agent finish plan_read plan_propose".split())
+    frozenset("ws_ls ws_glob ws_read ws_write ws_edit table_calc ask_business business_figures spawn_agent send_to_agent ask_agent wait_for_replies stop_agent finish plan_read plan_propose ask_person".split())
     | frozenset(company.TOOL_NAMES)
     | frozenset(outputs.TOOL_NAMES)
     | frozenset({"gathered_data", "search_gathered_text"})

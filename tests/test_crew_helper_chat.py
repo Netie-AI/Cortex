@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import shutil
+import sqlite3
 import subprocess
 import time
 from collections.abc import Iterator
@@ -50,6 +52,8 @@ def test_the_same_id_keeps_its_face_and_nobody_is_told_apart_by_colour_alone(tmp
     assert len({f["outline"] for f in first.values()}) == 9 and len({f["colour"] for f in first.values()}) == 9
     shapes = [(f["outline"], f["mark"]) for f in later.values()]
     assert len(set(shapes)) == len(shapes)  # the shape alone tells 40 apart
+    with contextlib.closing(sqlite3.connect(tmp_path / "crew.db")) as other:  # written down, not only held by this program
+        assert other.execute("SELECT COUNT(*) FROM bot_faces").fetchone()[0] == 40
     store.close()
     again = CrewStore(tmp_path / "crew.db")
     assert characters.Faces(again).of(ids) == later

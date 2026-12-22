@@ -130,7 +130,10 @@ def test_home_walks_does_and_takes_back(tab: Any, office: tuple[Office, str]) ->
     tab.keyboard.press("e")
     tab.wait_for_selector("#said >> text=It still waits for you")
     tab.wait_for_function("n => document.querySelectorAll('.q__b').length === n", arg=rows - 1)
-    tab.click("#said button")
+    tab.reload()
+    tab.wait_for_selector(".home__hid >> text=1 thing put away until tomorrow")
+    tab.wait_for_function("n => document.querySelectorAll('.q__b').length === n", arg=rows - 1)
+    tab.click(".home__hid >> text=Show again")
     tab.wait_for_function("n => document.querySelectorAll('.q__b').length === n", arg=rows)
 
 

@@ -532,14 +532,23 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/activity/price` | DELETE, GET, PUT | `activity_routes.py` |
 | `/crew/activity/verify` | GET | `activity_routes.py` |
 | `/crew/activity` | GET | `activity_routes.py` |
+| `/crew/bots/kinds` | GET | `bots_routes.py` |
+| `/crew/bots/propose` | POST | `bots_routes.py` |
 | `/crew/bots/status` | GET | `bots_routes.py` |
 | `/crew/bots/templates` | GET | `bots_routes.py` |
+| `/crew/bots/{bot_id}/about` | GET | `bots_routes.py` |
+| `/crew/bots/{bot_id}/chat` | GET | `bots_routes.py` |
 | `/crew/bots/{bot_id}/file` | GET | `bots_routes.py` |
 | `/crew/bots/{bot_id}/files` | GET, POST | `bots_routes.py` |
+| `/crew/bots/{bot_id}/good` | POST | `bots_routes.py` |
+| `/crew/bots/{bot_id}/peek` | GET | `bots_routes.py` |
 | `/crew/bots/{bot_id}/preview` | GET | `bots_routes.py` |
+| `/crew/bots/{bot_id}/remembers/{name}` | DELETE | `bots_routes.py` |
 | `/crew/bots/{bot_id}/routines/{routine_id}/run` | POST | `bots_routes.py` |
 | `/crew/bots/{bot_id}/routines/{routine_id}` | DELETE, PATCH | `bots_routes.py` |
 | `/crew/bots/{bot_id}/routines` | GET, POST | `bots_routes.py` |
+| `/crew/bots/{bot_id}/show` | GET | `bots_routes.py` |
+| `/crew/bots/{bot_id}/uses` | PUT | `bots_routes.py` |
 | `/crew/bots/{bot_id}` | DELETE, PATCH | `bots_routes.py` |
 | `/crew/bots` | GET, POST | `bots_routes.py` |
 | `/crew/care/checks/{name}` | POST | `care_routes.py` |

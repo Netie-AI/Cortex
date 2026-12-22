@@ -104,6 +104,8 @@ def app(folder: Path, look: Path | None = None) -> FastAPI:
 
     @made.get("/crew/bots")
     @made.get("/crew/confirms")
+    @made.get("/crew/questions")
+    @made.get("/crew/bots/kinds")
     def none() -> list[Any]:
         return []
 
@@ -118,9 +120,15 @@ def app(folder: Path, look: Path | None = None) -> FastAPI:
     for router in (build_activity_router(crew), build_company_router(crew), build_plan_router(crew)):
         made.include_router(router)
 
+    @made.get("/art/icon-192.png")
+    def icon() -> Response:
+        return Response((UI / "art" / "icon-192.png").read_bytes(), media_type="image/png")
+
     @made.get("/{name}")
     def file(name: str) -> Response:
         name = "app.html" if name == "app" else name
+        if name == "co-netie.js":  # Netie has its own server and tests, and would ask this one for its room
+            return Response("", media_type=TYPES[".js"])
         folders = (UI,) if look is None or name.startswith("co-plan") else (look, UI)
         path = next((p for p in (f / name for f in folders) if p.name == name and p.is_file()), None)
         if path is None or path.suffix not in TYPES:
