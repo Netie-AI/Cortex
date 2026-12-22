@@ -259,6 +259,8 @@ def fill(w: World) -> None:
             w.signin.sign_in(name)
 
     who("Aina Rahman")
+    for name in ("Sinar Jaya", "Tembok Hardware"):
+        w.ask("POST", "/company/accounts", {"name": name, "status": "customer", "email": f"orders@{name.split()[0].lower()}.example"})
     for day in ("2026-11-27", "2026-12-04", "2026-12-11"):
         w.friday_by_hand(day)
     w.answer(w.turn("2026-12-11", "16:00"), "good")

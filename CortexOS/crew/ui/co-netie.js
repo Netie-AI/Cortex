@@ -86,7 +86,7 @@
     const draw = () => {
       const w = box.clientWidth; if (!w) return; const tall = w < 620 || w / n < 150, at = new Map();
       box.classList.toggle("is-tall", tall);
-      if (tall) p.nodes.forEach((x, i) => at.set(x.id, [9 + lane.get(x.id) * 20, 14 + i * 46]));
+      if (tall) { let y = 14; for (const x of p.nodes) { const el = stops.get(x.id), l = 9 + lane.get(x.id) * 20; at.set(x.id, [l, y]); el.style.width = `${w - l + 9}px`; el.style.setProperty("--in", (9 + (most - 1 - lane.get(x.id)) * 20) + "px"); y += Math.max(el.offsetHeight, 18) + 26; } }
       else for (const x of p.nodes) { const m = byLayer.get(x.layer); at.set(x.id, [9 + x.layer * (w / n), 14 + (lane.get(x.id) + (most - m) / 2) * 84]); }
       for (const x of p.nodes) { const [l, t] = at.get(x.id), el = stops.get(x.id); el.style.transform = `translate(${l - 9}px, ${t - 9}px)`; el.style.width = tall ? `${w - l + 9}px` : `${w / n - 14}px`; el.style.setProperty("--in", (tall ? 9 + (most - 1 - lane.get(x.id)) * 20 : 0) + "px"); }
       const high = Math.max(...p.nodes.map((x) => at.get(x.id)[1] + stops.get(x.id).offsetHeight)); box.style.height = high + "px";
@@ -132,7 +132,7 @@
       const words = h("textarea", { class: "input", rows: 2, maxlength: 1000, placeholder: HINT[d?.form] || "", "aria-label": "What to change", onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); tell.requestSubmit(); } if (e.key === "Escape") swap(false); } });
       const tell = h("form", { class: "nt-tell", hidden: true, onsubmit: (e) => { e.preventDefault(); if (words.value.trim()) this.send("change", { words: words.value.trim() }); } }, words, h("div", {}, h("button", { type: "submit", class: "btn btn--main" }, "Change it"), btn("Cancel", () => swap(false), { class: "btn--quiet" })));
       const acts = open && h("div", { class: "nt-acts" }, btn(GOOD[c.kind] || "Good", () => this.send("good"), { class: "btn--main" }), c.kind !== "watch" && btn("Change something", () => swap(true)), c.kind !== "watch" && btn(NO[c.kind] || "Not this", () => this.send("no"), { class: "btn--quiet" }), d?.file && link("Open the file", d.file.url, "btn btn--quiet far"));
-      const swap = (on) => { tell.hidden = !on; acts.hidden = on; if (on) words.focus(); };
+      const swap = (on) => { tell.hidden = !on; acts.hidden = on; if (on) { words.focus({ preventScroll: true }); tell.scrollIntoView({ block: "nearest", behavior: Look.calm?.() ? "auto" : "smooth" }); } };
       fill(this.el,
         h("header", {}, h("h3", {}, c.title), h("p", {}, c.why, c.private && " Only you see this.")),
         c.changed > 0 && c.said && h("p", { class: "nt-now", role: "status" }, c.said + "."), !c.changed && c.said && open && h("p", { class: "nt-now is-ask", role: "status" }, c.said),
@@ -146,7 +146,7 @@
       Object.assign(this, { thread, small, lines: new Map(), cards: new Map(), pinned: true, view: null });
       this.log = h("div", { class: "nt-log", role: "log", tabindex: "0", "aria-label": thread ? "Private thread" : "Company room", onscroll: () => { this.pinned = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 60; this.down.hidden = this.pinned; } });
       this.down = btn("Newest", () => this.follow(true), { class: "nt-down btn--small", hidden: true });
-      this.say = h("textarea", { rows: 1, class: "input", "data-k": small ? "dock-say" : "room-say", maxlength: 8000, "aria-label": "Message", placeholder: thread ? "Only Netie sees this" : small ? "Ask Netie" : "Write to everyone, or ask Netie", oninput: () => this.grow(), onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); this.form.requestSubmit(); } } });
+      this.say = h("textarea", { rows: 1, class: "input", "data-k": small ? "dock-say" : "room-say", maxlength: 8000, "aria-label": "Message", placeholder: thread ? "Only Netie sees this" : small ? "Ask Netie" : "Write, or ask Netie", oninput: () => this.grow(), onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); this.form.requestSubmit(); } } });
       this.pick = h("input", { type: "file", multiple: true, hidden: true, onchange: () => { this.files = [...this.pick.files]; this.drawFiles(); } });
       this.chips = h("div", { class: "nt-chips" }); this.files = [];
       this.form = h("form", { class: "dock__write nt-write", onsubmit: (e) => { e.preventDefault(); this.send(); } }, !small && h("button", { type: "button", class: "icon", "aria-label": "Add a file", title: "Add a file", onclick: () => this.pick.click() }, Look.icon ? Look.icon("plus") : "+"), this.pick, this.say, h("button", { type: "submit", class: "icon dock__send", "aria-label": "Send" }, Look.icon ? Look.icon("send") : "Send"));
@@ -189,7 +189,7 @@
     wrap(id) { const k = "w" + id; return this.keep(k, k, () => h("div", { class: "nt-m nt-m--netie nt-m--card" }, tileOf("still", 26), this.cards.get(id).el)); }
     hello() {
       const ideas = ["What is low in stock?", "Make the slides for this week", "Remember that we close at 6"];
-      return this.keep("hello", this.thread, () => h("div", { class: "nt-hello" }, tileOf("still", 56), h("h2", {}, this.thread ? "Only you and Netie are here" : this.small ? "What do you need?" : "Everyone in the company writes here"), h("p", { class: "mute" }, this.thread ? "What you write here is never used for the rest of the company." : "Netie answers when you ask it something, and prepares work it has seen you do. It never sends anything by itself."), h("div", { class: "nt-ideas" }, ideas.map((t) => btn(t, () => { this.say.value = t; this.say.focus(); this.grow(); })))));
+      return this.keep("hello", this.thread, () => h("div", { class: "nt-hello" }, tileOf("still", 56), h("h2", {}, this.thread ? "Only you and Netie are here" : this.small ? "What do you need?" : this.view.me.alone ? "What should we start with?" : "Everyone in the company writes here"), h("p", { class: "mute" }, this.thread ? "What you write here is never used for the rest of the company." : "Netie answers when you ask it something, and prepares work it has seen you do. It never sends anything by itself."), h("div", { class: "nt-ideas" }, ideas.map((t) => btn(t, () => { this.say.value = t; this.say.focus(); this.grow(); })))));
     }
     about(c) { this.where = c?.name ? { kind: c.kind, name: c.name, id: c.id } : null; }
     async send() {
@@ -203,7 +203,7 @@
         if (this.small && !this.thread && this.view?.people.length > 1 && !/\bnetie\b/i.test(text)) text = "Netie, " + text;
         const got = await post("/room", { text, thread: this.thread });
         this.say.value = ""; this.files = []; this.pick.value = ""; this.drawFiles(); this.grow(); this.pinned = true;
-        if (got.refused.length) said("Not remembered. " + got.refused[0]); else if (got.problem) said(got.problem);
+        if (got.refused.length) said(`Not remembered. ${got.refused[0]} Your message still stands in the ${this.thread ? "thread" : "room"}.`); else if (got.problem) said(got.problem);
         await this.load();
       } catch (e) { said("Not sent. " + e.message); }
       finally { this.sending = false; }
@@ -224,6 +224,8 @@
   const TABS = [["", "Room"], ["work", "Workflows"], ["known", "What it knows"], ["rules", "Instructions"], ["limits", "Limits"]];
   const tabs = (now) => Co.tabs("Netie", TABS.map(([k, t]) => [k, t, "#/netie" + (k ? "/" + k : "")]), now);
   const top = (now, ...more) => h("header", { class: "nt-top" }, tabs(now), more);
+  /* On a phone the tabs scroll sideways: the one that is open must be in sight. */
+  new MutationObserver(() => { const t = document.querySelector(".nt-top .switch"), a = t?.querySelector("[aria-current]"); if (a && t.scrollWidth > t.clientWidth && !t.dataset.set) { t.dataset.set = "1"; t.scrollLeft = a.offsetLeft - t.offsetLeft - 60; } }).observe(document.documentElement, { childList: true, subtree: true });
   const again = () => Co.refresh();
   const change = (fn, words) => Co.act(async () => { const r = await fn(); if (words) said(words); await again(); return r; });
   let open = null;
@@ -253,10 +255,10 @@
     const input = h("input", { class: "input", "data-k": "teach", maxlength: 400, placeholder: "Ben Ooi looks after the stock", "aria-label": "Tell Netie something" });
     const STATE = { replaced: "replaced", removed: "taken out", undone: "undone" };
     const row = (k) => {
-      const text = h("span", { class: "nt-k__t" }, k.about && k.kind === "preference" && h("b", {}, name(k.about) + ": "), k.text), past = k.state !== "live";
+      const text = h("span", { class: "nt-k__t" }, k.about && k.kind === "preference" && h("b", {}, name(k.about) + ": "), k.text), past = k.state !== "live", shaped = k.kind === "preference" && k.value !== null && k.value !== k.text;   /* a setting: give it anew on a draft */
       const fix = () => Look.edit ? Look.edit(text, { value: k.text, label: "Correct this", max: 400, save: (v) => change(() => post("/known/" + k.id, { text: v }, "PATCH"), "Corrected") }) : null;
       return h("li", { class: "nt-k" + (past ? " is-past" : ""), "data-m": "k" + k.id }, h("div", {}, text, h("small", {}, [past ? cap(STATE[k.state] || k.state) + (k.ended_by ? ` by ${name(k.ended_by).replace("You", "you")}, ${date(k.ended_at)}` : "") : `${name(k.by)} ${k.from === "an answer to a card" ? "said so on a draft" : k.from}, ${date(k.at)}`, k.scope_name && `for ${k.scope_name}`, k.private && "only you see this", k.was && !past && `before: ${k.was}`].filter(Boolean).map(cap).join(". "))),
-        h("div", { class: "nt-k__do" }, past ? btn("Put back", () => change(() => post(`/known/${k.id}/undo`), "Put back"), { class: "btn--small btn--quiet" }) : [!k.private && btn("Correct", fix, { class: "btn--small btn--quiet" }), btn("Take out", () => Co.act(async () => { await api("/netie/known/" + k.id, { method: "DELETE" }); said("Taken out", { text: "Undo", run: () => change(() => post(`/known/${k.id}/undo`)) }); await again(); }), { class: "btn--small btn--quiet" })]));
+        h("div", { class: "nt-k__do" }, past ? btn("Put back", () => change(() => post(`/known/${k.id}/undo`), "Put back"), { class: "btn--small btn--quiet" }) : [!k.private && !shaped && btn("Correct", fix, { class: "btn--small btn--quiet" }), btn("Take out", () => Co.act(async () => { await api("/netie/known/" + k.id, { method: "DELETE" }); said("Taken out", { text: "Undo", run: () => change(() => post(`/known/${k.id}/undo`)) }); await again(); }), { class: "btn--small btn--quiet" })]));
     };
     el.append(top("known"), h("div", { class: "nt-doc" }, Co.head("What Netie knows", "Everything here was said by a person. Correct it or take it out, and the next draft follows."),
       h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); if (input.value.trim()) change(() => post("/known", { text: input.value.trim() }), "Netie will remember that"); } }, input, h("button", { type: "submit", class: "btn btn--main" }, "Remember")),
@@ -321,10 +323,9 @@
     if (document.body.classList.contains("no-company")) return;
     const now = Look.dock?.now || {};
     try { state = await api("/netie/dock" + Co.qs({ page: now.page, record: now.name ? now.id : "" })); } catch { return; }
-    live.open(state.space_id); if (Look.mood !== "listening") Look.state?.(state.state);
-    Look.ready?.(state.cards.map(ready)); dock?.draw(state);
+    live.open(state.space_id); Look.ready?.(state.cards.map(ready)); if (Look.mood !== "listening") Look.state?.(state.state); dock?.draw(state);
   }
-  const picture = (c) => { const d = c.draft; if (!d) return null; if (d.form === "table") return { kind: "rows", title: d.title, columns: d.columns.slice(0, 4).map((x) => cap(x.name)), rows: d.rows.slice(0, 4).map((r) => r.slice(0, 4).map(nice)), note: `${d.total} rows` }; if (d.form === "slides") { const s = d.slides.find((x) => x.kpis) || d.slides[0]; return { kind: "slide", title: s.title, points: (s.kpis || []).slice(0, 3).map((k) => ({ label: k.label, value: k.value })), note: `${d.slides.length} slides` }; } return { kind: "text", title: d.title, text: d.body || d.text || (d.nodes || []).map((n) => n.text).join(". ") || [...(d.added || [])].join(". ") }; };
+  const picture = (c) => { const d = c.draft; if (!d) return null; if (d.form === "table") return { kind: "rows", title: d.title, columns: d.columns.slice(0, 4).map((x) => cap(x.name)), rows: d.rows.slice(0, 4).map((r) => r.slice(0, 4).map(nice)), note: `${d.total} rows` }; if (d.form === "slides") { const s = d.slides.find((x) => x.bars) || d.slides[0]; return { kind: "slide", title: s.title, points: (s.bars?.values || []).map((v, i) => ({ label: s.bars.names[i] || "", value: v })), note: `${d.slides.length} slides` }; } return { kind: "text", title: d.title, text: d.body || d.text || (d.nodes || []).map((n) => n.text).join(". ") || [...(d.added || [])].join(". ") }; };
   const ready = (c) => ({ id: c.id, title: c.title, why: c.why, basis: c.draft?.source || c.based.join(", "), learned: c.used.map((u) => u.text).join(", "), picture: picture(c), open: () => { Co.go("netie"); setTimeout(() => document.getElementById("card-" + c.id)?.scrollIntoView({ block: "start" }), 500); }, good: () => post(`/cards/${c.id}/answer`, { answer: "good" }), change: (words) => post(`/cards/${c.id}/answer`, { answer: "change", words }), not: () => post(`/cards/${c.id}/answer`, { answer: "no" }) });
 
   function dockPart(root, d) {
@@ -337,7 +338,6 @@
   }
   if (Look.dock) {
     Look.dock.mount(dockPart); live.on(pulse); setTimeout(pulse, 600); setInterval(() => { if (!document.hidden) pulse(); }, 60000);
-    Look.slot?.("customer-ask", (a) => btn("Ask Netie about them", () => { Look.context({ kind: "customer", id: a.id, name: a.name }); Look.dock.open(""); }));
     Look.command?.((w) => w.trim().length > 2 ? [{ name: `Ask Netie: ${w.trim()}`, kind: "Netie", go: () => { Look.dock.open(w.trim()); } }] : []);
   }
   /* For the Numbers page: a person looked at a figure. Its id and columns only. */

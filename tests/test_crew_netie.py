@@ -656,6 +656,29 @@ def test_the_page_hears_about_a_card_through_the_event_stream(world: Any) -> Non
     assert ("netie", {"what": "cards"}) in got
 
 
+def test_the_routine_loop_brings_the_day_round_by_itself(world: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from CortexOS.crew import bots
+
+    monkeypatch.setenv("CREW_ROUTINES", "1")
+    monkeypatch.setattr(bots, "TICK_S", 0.05)
+    w = world(start="2026-12-13")
+    for day in MORNINGS:
+        w.morning_by_hand(day)
+
+    def wait(kind: str) -> dict[str, Any]:
+        end = time.monotonic() + 10
+        while time.monotonic() < end:
+            found = [c for c in w.ask("GET", "/netie/cards?state=ready")["cards"] if c["kind"] == kind]
+            if found:
+                return found[0]
+            time.sleep(0.05)
+        raise AssertionError(f"no {kind} card")
+
+    w.answer(wait("routine"), "good")
+    w.clock.to("2026-12-17", "08:16")
+    assert wait("workflow")["draft"]["rows"][0][0] == "M8 bolt"
+
+
 def test_late_work_and_a_figure_that_moved_are_noticed_by_rule(world: Any) -> None:
     w = world()
     for title in ("Call the van repair", "Count the gloves"):
