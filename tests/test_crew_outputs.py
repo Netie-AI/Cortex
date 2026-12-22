@@ -614,5 +614,5 @@ def test_a_stock_count_does_not_make_the_deck_say_the_currency_is_unknown() -> N
     for tile in view["tiles"]:
         tile["currency"] = "" if tile["id"] == "low_stock" else "MYR"
     assert "no currency sign" not in str(outputs_deck.build(view, today=TODAY)[0]["slides"][-1])
-    next(t for t in view["tiles"] if t["id"] == "owed")["currency"] = ""
+    next(t for t in view["tiles"] if t["id"] == "top_customers")["currency"] = ""
     assert "no currency sign" in str(outputs_deck.build(view, today=TODAY)[0]["slides"][-1])
