@@ -7,7 +7,9 @@
   const { h, btn, link, api, rows, section } = Co, enc = encodeURIComponent, icon = Look.icon;
   const pick = (t, ...names) => names.map((n) => t?.[n]).find(Array.isArray) || [];
   const read = () => api("/company/today" + Co.qs({ me: "me", tz: Intl.DateTimeFormat().resolvedOptions().timeZone }));
-  const parts = (t) => ({ late: pick(t, "overdue"), today: pick(t, "due_today"), waiting: pick(t, "waiting_on_me", "waiting"), stuck: pick(t, "deals_no_next_step", "no_next_step", "deals_without_next_step", "deals") });
+  /* The server sends the first rows of a long list and the true count beside them. ``total`` is that count. */
+  const counted = (t, key, ...names) => { const xs = pick(t, ...names), n = t?.counts?.[key]; xs.total = Number.isInteger(n) ? Math.max(n, xs.length) : xs.length; return xs; };
+  const parts = (t) => ({ late: counted(t, "overdue", "overdue"), today: counted(t, "due_today", "due_today"), waiting: counted(t, "waiting_on_me", "waiting_on_me", "waiting"), stuck: counted(t, "deals_no_next_step", "deals_no_next_step", "no_next_step", "deals_without_next_step", "deals") });
   const wide = () => innerWidth > 1080;
 
   /* ---- rows other pages use too ---- */
@@ -22,7 +24,7 @@
   /* What stands behind the thing on the left, so the person need not look for it: what the helper did last, or what happened with that customer. */
   async function behind(el, b) {
     const v = await api(`/bots/${enc(b.id)}/chat`).catch(() => null), last = v?.items.filter((i) => i.kind === "said" && i.text).at(-1); if (!last || !el.isConnected) return;
-    el.append(h("div", { class: "pre__more" }, h("h3", {}, `What ${b.name} did so far`), Co.steps(last.results, true), last.files.length > 0 && h("div", { class: "ms-files" }, last.files.slice(0, 2).map((f) => Co.fileCard(b.id, { ...f, at: last.at })))));
+    el.append(h("div", { class: "pre__more" }, h("h3", {}, `What ${b.name} did so far`), Co.steps(last.results, true), last.files.length > 0 && h("div", { class: "ms-files" }, last.files.slice(0, 2).map((f) => Co.chatFile(b.id, { ...f, at: last.at })))));
   }
   async function history(el, id) {
     const v = id && await api(`/company/accounts/${enc(id)}/story`).catch(() => null), past = (v?.events || []).slice(-5).reverse(); if (!past.length || !el.isConnected) return;
@@ -39,8 +41,12 @@
     id: "a" + a.id, order: 1, who: () => Look.who(b, { size: 32, state: "waiting" }), title: a.title, line: `${b.name} needs your yes`, at: a.at, open: "messages/" + enc(b.id),
     view: (el) => { el.append(...head(a.title, `${b.name} waits. Nothing happens until you allow it.`), Co.approvalCard(a, () => again(true), { bare: true })); behind(el, b); } })));
   Look.needs("work", async () => {
-    const p = parts(await read()), seen = new Set(), out = [], put = (xs, order) => { for (const x of xs) { if (seen.has(x.id)) continue; seen.add(x.id); out.push(x.kind === "deals" || "stage" in x ? deal(x, order) : task(x, order)); } };
-    put(p.late, 3); put(p.today, 4); put(p.waiting, 4); put(p.stuck, 5); return out;
+    const t = await read(), p = parts(t), seen = new Set(), out = [], put = (xs, order) => { for (const x of xs) { if (seen.has(x.id)) continue; seen.add(x.id); out.push(x.kind === "deals" || "stage" in x ? deal(x, order) : task(x, order)); } };
+    put(p.late, 3); put(p.today, 4); put(p.waiting, 4); put(p.stuck, 5);
+    /* A long list comes with its first rows only. What is not here is counted, and the list says so. */
+    out.beyond = Math.max(0, (t.count || 0) - seen.size);
+    out.cuts = [[3, p.late, "late", "tasks"], [4, p.today, "due today", "tasks"], [4, p.waiting, "that wait for you", "tasks"], [5, p.stuck, "deals with no next step", "deals"]].filter(([, xs]) => xs.total > xs.length).map(([order, xs, what, to]) => ({ order, to, text: `The first ${xs.length.toLocaleString("en-GB")} of ${xs.total.toLocaleString("en-GB")} ${what}. ` }));
+    return out;
   });
   function task(t, order) {
     const d = Co.due(t.due_on), who = Co.nameOf(t.account_id);
@@ -60,10 +66,14 @@
   const away = { get() { try { const x = JSON.parse(localStorage.getItem("netie:away") || "{}"); return x.day === Co.iso() ? x.ids : []; } catch { return []; } }, set(ids) { try { localStorage.setItem("netie:away", JSON.stringify({ day: Co.iso(), ids })); } catch { /* private window */ } } };
   async function gather() {
     try { bots = (await api("/bots")).map((b) => ({ team: [], ...b })); } catch { bots = []; } await Co.accounts().catch(() => []);
-    const all = (await Promise.all([...Look.NEEDS].map(async ([name, fn]) => { try { return await fn(); } catch (e) { if (e.status === 0) throw e; console.error(name, e); return []; } }))).flat(), hid = new Set(away.get());
-    all.push(...Look.ready.items()); all.sort((a, b) => a.order - b.order || (a.at || "").localeCompare(b.at || "")); return { all: all.filter((x) => !hid.has(x.id)), hidden: all.filter((x) => hid.has(x.id)).length };
+    const got = await Promise.all([...Look.NEEDS].map(async ([name, fn]) => { try { return await fn(); } catch (e) { if (e.status === 0) throw e; console.error(name, e); return []; } })), all = got.flat();
+    return () => settle(all, got);
   }
-  Co.today = async () => (await gather()).all;
+  /* Without a wait in it: what Netie has ready can come in while the rest is still being read. */
+  function settle(found, got) {
+    const hid = new Set(away.get()), all = [...found, ...Look.ready.items()]; all.sort((a, b) => a.order - b.order || (a.at || "").localeCompare(b.at || "")); return { all: all.filter((x) => !hid.has(x.id)), hidden: all.filter((x) => hid.has(x.id)).length, beyond: got.reduce((n, xs) => n + (xs.beyond || 0), 0), cuts: got.flatMap((xs) => xs.cuts || []) };
+  }
+  Co.today = async () => { const g = (await gather())(); g.all.total = g.all.length + g.beyond; return g.all; };
 
   /* ---- the counter: who works here, and on what ---- */
   function counter() {
@@ -95,7 +105,7 @@
     const start = Co.day(Co.plusDays(-1)), own = /^(create|update|delete|undo|import)$/;
     const all = [...(d.past || []).filter((x) => Co.at(x) >= start && !x.undone_by && x.action !== "undo").map((x) => ({ at: Co.at(x), who: x.who, text: Co.changeText(x) })), ...(d.log || []).filter((x) => Co.isHelper(x.who) && !own.test(x.action)).map((x) => ({ at: Co.at(x), who: x.who, text: Co.didText(x), bad: /^Not done/.test(Co.didText(x)) }))].sort((a, b) => b.at - a.at);
     if (!all.length) return h("p", { class: "mute" }, "Nothing has changed since yesterday.");
-    return [h("ul", { class: "since" }, all.slice(0, 6).map((x) => h("li", { class: x.bad ? "is-bad" : null }, x.text, h("small", {}, `${Co.who(x.who) || "Someone"}, ${Co.iso(x.at) === Co.iso() ? "" : "yesterday "}${Co.clock(x.at)}`)))), link(all.length > 6 ? `See all ${all.length} changes` : "See all activity", "#/activity?days=1", "plain small")];
+    return [h("ul", { class: "since" }, all.slice(0, 6).map((x) => h("li", { class: x.bad ? "is-bad" : null }, x.text, h("small", {}, `${Co.who(x.who) || "Someone"}, ${Co.iso(x.at) === Co.iso() ? "" : "yesterday "}${Co.clock(x.at)}`)))), link(all.length > 6 && (d.log || []).length < 200 && (d.past || []).length < 200 ? `See all ${all.length} changes` : "See all activity", "#/activity?days=1", "plain small")];
   }
 
   /* ---- the one list, with its preview ---- */
@@ -104,10 +114,12 @@
   function queue() {
     const items = data.items; if (!items.some((x) => x.id === at)) at = items[0]?.id || "";
     const list = h("ol", { class: "q", "aria-label": "What needs you" }), pre = h("section", { class: "pre", "aria-label": "The one you picked", "aria-live": "polite" }); let group = 0;
+    const rest = () => list.append(...data.cuts.filter((c) => c.order === group).map((c) => h("li", { class: "q__g q__cut" }, c.text, link("See them all", "#/" + c.to))));
     for (const x of items) {
-      if (x.order !== group) { group = x.order; list.append(h("li", { class: "q__g", role: "presentation" }, NAMES[group] || "Later")); }
+      if (x.order !== group) { rest(); group = x.order; list.append(h("li", { class: "q__g", role: "presentation" }, NAMES[group] || "Later")); }
       list.append(h("li", { "data-m": "q" + x.id, "data-id": x.id }, h("button", { type: "button", class: "q__b", "data-k": "q" + x.id, "data-row": x.id, "data-beside": x.open, "aria-current": x.id === at ? "true" : null, onclick: () => choose(x.id, true) }, x.who(), h("b", {}, x.title), h("small", {}, x.line), (x.tag || x.at) && h("time", { class: x.late ? "late" : null }, x.tag || since(x.at).replace(/^at /, "")))));
     }
+    rest();
     Look.onMenu(list, (li) => { const x = items.find((y) => y.id === li.dataset.id); return x && [{ text: "Open", icon: "open", key: "Enter", run: () => Co.go(x.open) }, { text: "Open beside this page", icon: "split", key: "Shift Enter", off: innerWidth < 1280, run: () => Look.beside(x.open) }, { text: x.done ? "Done" : "Put away for today", icon: "check", key: "E", run: () => { at = x.id; finish(); } }, ...(x.menu ? ["-", ...x.menu().slice(1)] : [])]; }, "li[data-id]");
     const box = h("div", { class: "home__q", "data-open": "" }, h("div", { class: "q__box" }, list), pre); box.show = () => fill(pre); fill(pre); return box;
   }
@@ -130,7 +142,7 @@
 
   /* ---- the page ---- */
   function draw(el) {
-    const d = data, n = d.items.length, hour = new Date().getHours(), name = d.me ? ", " + d.me.split(" ")[0] : "", answers = d.items.filter((x) => x.order === 1).length;
+    const d = data, n = d.items.length + d.beyond, hour = new Date().getHours(), name = d.me ? ", " + d.me.split(" ")[0] : "", answers = d.items.filter((x) => x.order === 1).length;
     const word = (k) => ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"][k] || k.toLocaleString("en-GB");
     const say = d.isNew ? "Let us set up your company." : !n ? "Nothing waits for you." : `${word(n)} ${n === 1 ? "thing needs" : "things need"} you.${answers ? ` ${word(answers)} ${answers === 1 ? "helper waits" : "helpers wait"} for an answer.` : ""}`;
     el.append(h("header", { class: "head brief" }, h("h1", {}, h("span", {}, `Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}${name}. `), say), h("div", { class: "acts" }, btn("New deal", () => Co.act(() => Co.dealForm(null))), btn("New task", () => Co.act(() => Co.taskForm(null))))));
@@ -142,9 +154,10 @@
   }
   Co.page("today", { title: "Home", icon: "today", draw, async render(el) {
     const start = Co.day(Co.plusDays(-1)).toISOString();
-    const [got, log, past, acc, room] = await Promise.all([gather(), api("/activity" + Co.qs({ since: start, limit: 200 })).then((r) => rows(r, "entries", "activity"), () => null), api("/company/history?limit=200").then((r) => rows(r, "history"), () => null), Co.accounts().catch(() => []), Co.netie ? Co.netie.api("/room").catch(() => null) : null]);
-    if (!got.all.length && !figs) await numbers();
-    data = { items: got.all, hidden: got.hidden, log, past, me: room && !room.me.alone ? room.me.name : "", isNew: !got.all.length && !got.hidden && !acc.length && !figs?.length }; draw(el);
+    const [list, log, past, acc, room] = await Promise.all([gather(), api("/activity" + Co.qs({ since: start, limit: 200 })).then((r) => rows(r, "entries", "activity"), () => null), api("/company/history?limit=200").then((r) => rows(r, "history"), () => null), Co.accounts().catch(() => []), Co.netie ? Co.netie.api("/room").catch(() => null) : null]);
+    if (!list().all.length && !figs) await numbers();
+    const got = list();
+    data = { items: got.all, hidden: got.hidden, beyond: got.beyond, cuts: got.cuts, log, past, me: room && !room.me.alone ? room.me.name : "", isNew: !got.all.length && !got.hidden && !acc.length && !figs?.length }; draw(el);
   }, keys(e) {
     if (!data?.items.length) return false; const k = e.key.toLowerCase(), pre = document.querySelector("#page .pre");
     if (k === "j" || e.key === "ArrowDown") { step(1); return true; } if (k === "k" || e.key === "ArrowUp") { step(-1); return true; }

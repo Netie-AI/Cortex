@@ -132,13 +132,30 @@ def fit_room_prompt(messages: list[dict[str, Any]], store: CrewStore, space_id: 
 # -- private threads stay private --------------------------------------------------------------
 
 _SPACE = re.compile(r"/crew/(?:spaces|bots|team)/([^/]+)")
+_ASK = re.compile(r"/crew/(confirms|runs)/([^/]+)")  # a question or a job, named by its own id
+
+
+def not_private(store: CrewStore, spaces: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The chats somebody may know of: not the private threads of others."""
+    gate = _signin()
+    here = gate.current() if gate else None
+    if here is None:
+        return spaces
+    data = bots.BotStore(store)
+    return [s for s in spaces if data.room_of(s["id"]) in {"", COMPANY_ROOM, here.id}]
+
+
+def keep_the_room(store: CrewStore, space_id: str) -> None:
+    """The room of the whole company is not one person's to archive, delete or empty, by any route."""
+    if bots.BotStore(store).room_of(space_id) == COMPANY_ROOM:
+        raise HTTPException(409, "This is the room of the whole company. It cannot be deleted or emptied.")
 
 
 class PrivateGuard:
     """Nobody but its owner reaches a private thread, by any route. Add it inside the sign-in gate."""
 
     def __init__(self, app: ASGIApp, store: CrewStore) -> None:
-        self.app, self.data = app, bots.BotStore(store)
+        self.app, self.data, self.store = app, bots.BotStore(store), store
 
     def _hidden(self, scope: Scope) -> bool:
         gate = _signin()
@@ -149,6 +166,9 @@ class PrivateGuard:
         if path == "/crew/search":  # searches every chat, and cannot tell whose is whose
             return True
         found = _SPACE.match(path)
+        if ask := _ASK.match(path):
+            row = (self.store.get_confirm if ask[1] == "confirms" else self.store.get_run)(ask[2])
+            return bool(row) and self.data.room_of(row["space_id"]) not in {"", COMPANY_ROOM, here.id}
         asked = [found[1]] if found else parse_qs(scope.get("query_string", b"").decode("latin-1")).get("space_id", [])
         return any(self.data.room_of(s) not in {"", COMPANY_ROOM, here.id} for s in asked)
 
@@ -195,9 +215,9 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             raise BrainError("the AI model did not answer.", 502) from exc
         return got.text, int(got.prompt_tokens or 0) + int(got.completion_tokens or 0)
 
-    def tell(event: dict[str, Any]) -> None:
+    def tell(event: dict[str, Any], private_to: str) -> None:
         aio = netie_loop.event_loop()
-        for row in data.rooms(COMPANY_ROOM):
+        for row in data.rooms(private_to or COMPANY_ROOM):
             if aio is not None:
                 aio.call_soon_threadsafe(crew.bus.emit, row["id"], "netie", event)
 
@@ -278,7 +298,7 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             helpers = [{"name": team_room.shown_name(a["name"])} for a in crew.store.list_agents(space) if a["name"] != team_room.LEAD and crew.runtime.is_running(a["id"])]
             return {
                 "space_id": space, "private": private, "me": {"name": me.name, "alone": me.id == ALONE}, "people": [n for n in loop.brain.names() if n != ALONE],
-                "messages": messages(space, me), "cards": [] if private and not cards else cards, "doing": doing(space) or ("" if private else loop.doing and f"Preparing {loop.doing}"), "steps": steps(space), "helpers": helpers,
+                "messages": messages(space, me), "cards": [] if private and not cards else cards, "doing": doing(space) or (f"Preparing {loop.doing}" if loop.busy(me) and bool(loop.doing_for) == private else ""), "steps": steps(space), "helpers": helpers,
                 "threads": data.rooms(me.id), "model_ok": active_provider() is not None,
             }  # fmt: skip
 
@@ -393,26 +413,26 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
 
     # -- workflows
 
-    @router.get("/workflows")
+    @router.get("/routines")
     def workflows() -> dict[str, Any]:
         with _plain_errors():
             loop = netie_loop.current()
             return {"workflows": loop.workflows(), "offers": [c for c in loop.cards(person(), state="ready") if c["kind"] == "routine"], "stopped": loop.stops()}
 
-    @router.patch("/workflows/{flow_id}")
+    @router.patch("/routines/{flow_id}")
     def edit(flow_id: str, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
         with _plain_errors():
             loop, me = netie_loop.current(), person()
             return loop.switch(flow_id, body["on"], me) if isinstance(body.get("on"), bool) else loop.edit(flow_id, str(body.get("words") or ""), me)
 
-    @router.post("/workflows/{flow_id}/versions/{version}")
+    @router.post("/routines/{flow_id}/versions/{version}")
     def keep(flow_id: str, version: int, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
         if not isinstance(body.get("yes"), bool):
             raise HTTPException(422, "Send yes: true or false.")
         with _plain_errors():
             return netie_loop.current().keep_version(flow_id, version, body["yes"], person())
 
-    @router.post("/workflows/{flow_id}/run")
+    @router.post("/routines/{flow_id}/run")
     def run(flow_id: str) -> dict[str, Any]:
         with _plain_errors():
             return netie_loop.current().run_now(flow_id, person())
@@ -477,7 +497,7 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             loop, me = netie_loop.current(), person()
             waiting = loop.cards(me, state="ready")
             space = the_room()
-            busy = doing(space) or loop.doing
+            busy = doing(space) or loop.busy(me)
             return {
                 "space_id": space, "state": "thinking" if busy else "ready" if waiting else "still", "doing": busy,
                 "cards": waiting[:3], "more": max(0, len(waiting) - 3), "suggestions": ["Tell me about them", "What should we do next with them?"] if record else _SUGGEST.get(page, _SUGGEST["today"]),

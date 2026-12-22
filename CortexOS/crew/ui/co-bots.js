@@ -80,7 +80,7 @@
     return h("figure", { class: "fcard" }, h("button", { type: "button", class: "fcard__page", "aria-label": "Open " + f.name, onclick: () => Co.act(() => openFile(bot, f)) }, firstPage(bot, f)),
       h("figcaption", {}, h("span", {}, h("b", { title: f.name }, f.name), h("small", {}, about(f))), h("a", { class: "icon", href: from(bot, f), download: "", title: "Download", "aria-label": "Download " + f.name }, icon("down"))));
   }
-  Co.fileCard = fileCard;
+  Co.chatFile = fileCard;
   const chip = (bot, f) => h("button", { type: "button", class: "ms-chip", onclick: () => Co.act(() => openFile(bot, f)) }, icon("file"), f.name);
   async function openFile(bot, f) {
     let body = firstPage(bot, f, true);
@@ -199,6 +199,9 @@
   }
   let own = 0;
 
+  /* Where the job of a chat is now (co-trail.js). It reads for itself, and hides when there is no job. */
+  const trailOf = (id) => [Co.trail ? Co.trail("room:" + id) : Look.slot("chat-trail")?.(id)].filter(Boolean);
+
   /* ---- one chat with a helper ---- */
   class Chat {
     constructor(id) {
@@ -235,7 +238,7 @@
     }
     line(id, was, make) { const old = this.lines.get(id); if (old && old.was === was) return old.el; const el = make(); this.lines.set(id, { was, el }); return el; }
     draw() {
-      const v = this.view || { items: [], asks: [] }, out = []; let day = ""; this.drawTop(); if (this.view) this.trail.replaceChildren(...[Look.slot("chat-trail")?.(this.id)].filter(Boolean));
+      const v = this.view || { items: [], asks: [] }, out = []; let day = ""; this.drawTop(); if (this.view && !this.trail.firstChild) this.trail.append(...trailOf(this.id));
       if (v.cut) out.push(this.line("cut", "", () => h("p", { class: "ms-mid" }, "Older messages are kept, and not shown here.")));
       /* A message the server has sent back already is not shown twice. */
       const had = v.items.filter((i) => i.kind === "you").slice(-6).map((i) => i.text), mine = this.own.filter((m) => m.state !== "sent" || !had.includes(m.text || "Please look at this."));
@@ -282,7 +285,7 @@
       let wait = 1000, timer = 0; const ring = () => { if (timer) return; timer = setTimeout(() => { timer = 0; this.load().catch(() => {}); refreshBots().catch(() => {}); if (panel?.id === this.id) panel.load().catch(() => {}); }, 160); };
       const listen = () => {
         const s = this.bell = new EventSource(`/crew/spaces/${enc(this.id)}/events`); s.onopen = () => { wait = 1000; this.el.classList.remove("is-cut"); };
-        for (const e of ["message", "agent", "run", "confirm", "question", "resync"]) s.addEventListener(e, () => { if (e === "message") this.live = ""; ring(); });
+        for (const e of ["message", "agent", "run", "confirm", "question", "resync"]) s.addEventListener(e, () => { if (e === "message") this.live = ""; ring(); Co.trailRing?.(); });
         s.addEventListener("delta", (e) => { this.live += JSON.parse(e.data).text || ""; this.paint ||= requestAnimationFrame(() => { this.paint = 0; if (this.view?.busy) this.draw(); }); });
         s.onerror = () => { if (this.bell !== s) return; s.close(); this.el.classList.add("is-cut"); setTimeout(() => { if (this.bell === s) { this.load().catch(() => {}); listen(); } }, wait); wait = Math.min(wait * 2, 15000); };
       };
@@ -295,8 +298,8 @@
   class Room {
     constructor(thread) {
       this.thread = thread; this.key = "netie" + (thread ? "/t/" + thread : ""); this.name = "Netie"; this.id = "netie";
-      this.talk = new Co.netie.Talk({ thread }); this.talk.changed = (v) => { this.view = v; this.drawTop(); if (panel?.id === "netie") panel.load().catch(() => {}); };
-      this.el = h("section", { class: "ms-chat ms-chat--netie", "aria-label": "Chat with Netie" }, this.top = h("header", { class: "ms-top" }), h("div", { class: "ms-trail" }, Look.slot("chat-trail")?.("netie")), this.talk.el); this.drawTop();
+      this.talk = new Co.netie.Talk({ thread }); this.talk.changed = (v) => { this.view = v; this.drawTop(); if (v.space_id && !this.trail.firstChild) this.trail.append(...trailOf(v.space_id)); else Co.trailRing?.(); if (panel?.id === "netie") panel.load().catch(() => {}); };
+      this.el = h("section", { class: "ms-chat ms-chat--netie", "aria-label": "Chat with Netie" }, this.top = h("header", { class: "ms-top" }), this.trail = h("div", { class: "ms-trail" }), this.talk.el); this.drawTop();
     }
     drawTop() {
       const v = this.view, people = v && !v.me.alone ? [...new Set([v.me.name, ...v.people])].filter((n) => n !== "person") : [], line = v?.doing || (this.thread ? "Only you see this. It is never used for the rest of the company" : people.length ? "The company room: " + (people.length > 4 ? `${people.slice(0, 3).join(", ")} and ${people.length - 3} more` : people.join(", ")) : "Knows your company, and asks before anything leaves it");
@@ -331,7 +334,7 @@
         h("div", { class: "ms-end" }, btn("Name and job", () => editHelper(b), { class: "btn--small" }), link("Team room", "#/team/" + enc(this.id), "btn btn--small btn--quiet")));
     }
     async netie() {
-      const v = this.chat.view, [flows, known] = await Promise.all([Co.netie.api("/workflows").catch(() => null), Co.netie.api("/known").catch(() => null)]); if (panel !== this || !v) return; const was = JSON.stringify([v.cards.map((c) => [c.id, c.state]), flows, known, v.threads, v.model_ok]); if (this.was === was) return; this.was = was;
+      const v = this.chat.view, [flows, known] = await Promise.all([Co.netie.api("/routines").catch(() => null), Co.netie.api("/known").catch(() => null)]); if (panel !== this || !v) return; const was = JSON.stringify([v.cards.map((c) => [c.id, c.state]), flows, known, v.threads, v.model_ok]); if (this.was === was) return; this.was = was;
       const wait = v.cards.filter((c) => c.state === "ready"), go = (c) => { if (phone()) showPanel(false); this.chat.talk.pinned = false; $("card-" + c.id)?.scrollIntoView({ block: "start", behavior: smooth() }); }, live = known?.items.filter((k) => k.state === "live") || [];
       this.put(!v.model_ok && h("p", { class: "ms-hint" }, "No AI model is connected, so Netie cannot answer yet. The drafts it makes by rule still work."),
         part("ready", "Ready for you", wait.length ? h("ul", { class: "ms-set" }, wait.map((c) => setRow(c.title, c.asked_for ? "You asked for it" : "Netie noticed", icon("chev"), () => go(c)))) : h("p", { class: "ms-hint" }, "Nothing waits for an answer.")),

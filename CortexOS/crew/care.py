@@ -653,7 +653,7 @@ def _data(name: str, args: dict[str, Any]) -> str:
     if args["kind"] not in RECORD_KINDS:
         raise CareError(f"Choose one of: {', '.join(RECORD_KINDS)}.")
     try:
-        found = company.default_store().find(args["kind"], q=args.get("words", ""), limit=20)
+        found = company.default_store().find(args["kind"], q=args.get("words", ""), limit=20, unread=FREE_TEXT)
     except company.CompanyError as exc:
         raise CareError(str(exc)) from None
     rows = [{k: v for k, v in row.items() if k not in FREE_TEXT} for row in found["items"]]

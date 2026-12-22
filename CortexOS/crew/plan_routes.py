@@ -38,7 +38,7 @@ def _only(body: dict[str, Any], *known: str) -> None:
 
 def build_plan_router(crew: CrewApp) -> APIRouter:
     """Include it after the company router, which opens the record in ``crew.settings.data_dir``."""
-    router = APIRouter(prefix="/crew/plan", dependencies=[Depends(customer_gate)])
+    router = APIRouter(prefix="/crew/schedule", dependencies=[Depends(customer_gate)])
     book = PlanBook(company.live)
 
     @router.get("")
@@ -106,9 +106,11 @@ def build_plan_router(crew: CrewApp) -> APIRouter:
             return book.proposal(number)
 
     @router.post("/proposals/{number}/accept")
-    def accept(number: int) -> dict[str, Any]:
+    def accept(number: int, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
+        """``seen`` is the one that came with the proposal: the yes is for what that page showed."""
+        _only(body, "seen")
         with _plain_errors():
-            return book.answer(number, True, PERSON)
+            return book.answer(number, True, PERSON, body.get("seen"))
 
     @router.post("/proposals/{number}/refuse")
     def refuse(number: int) -> dict[str, Any]:

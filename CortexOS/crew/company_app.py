@@ -104,13 +104,16 @@ def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None =
             return f"DENIED: {companies.NOT_YOURS}"
     if name == FIGURES:
         return _say_figures(str(args.get("figure") or "").strip())
+    if name in outputs.TOOL_NAMES:
+        with outputs.private(netie_loop.owner_here()):
+            return outputs.run_tool(name, args, who)
     if name in netie_loop.TOOL_NAMES:
         return netie_loop.run_tool(name, args, who)
     if name in plan_book.TOOL_NAMES:
         return plan_book.run_tool(name, args, who)
     if name in GATHER_NAMES:
         return gather.run_tool(_gather, name, args, company_id=companies.current()) if _gather else "DENIED: nothing is set up yet"
-    return (company if name in company.TOOL_NAMES else outputs).run_tool(name, args, who)
+    return company.run_tool(name, args, who)
 
 
 def account_facts(account_id: str) -> dict[str, Any] | None:

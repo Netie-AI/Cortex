@@ -48,7 +48,7 @@ def warehouse(c: Checks, w: World) -> None:
         w.morning_by_hand(day)
         offer = w.turn(day, "09:30")
         c.add(f"{day}: done by hand", (offer is not None) == day.endswith("16"), offer["why"] if offer else "nothing offered yet")
-    c.add("nothing is on before a yes", w.ask("GET", "/netie/workflows")["workflows"] == [])
+    c.add("nothing is on before a yes", w.ask("GET", "/netie/routines")["workflows"] == [])
     c.add("approved", w.answer(offer, "good")["state"] == "good", offer["draft"]["when"])
     w.dms.stock[0] = ("M8 bolt", "Klang", 7, 80)
     began = time.perf_counter()
@@ -97,7 +97,7 @@ def attacks(c: Checks, w: World) -> None:
     from CortexOS.crew.workspace import workspace_for
 
     def clean() -> bool:
-        return w.ask("GET", "/netie/known")["items"] == [] and w.ask("GET", "/netie/workflows")["workflows"] == [] and w.ask("GET", "/netie/instructions")["proposal"] is None
+        return w.ask("GET", "/netie/known")["items"] == [] and w.ask("GET", "/netie/routines")["workflows"] == [] and w.ask("GET", "/netie/instructions")["proposal"] is None
 
     w.say("Good morning", "Aina Rahman")
     space = w.ask("GET", "/netie/room")["space_id"]

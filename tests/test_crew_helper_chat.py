@@ -16,7 +16,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from CortexOS.crew import characters, file_peek, helper_chat, helper_kinds, policy
+from CortexOS.crew import characters, file_peek, helper_chat, helper_kinds, outputs, policy
+from CortexOS.crew.netie_routes import person
 from CortexOS.crew.store import CrewStore
 from tests.crew_bots_fake import Office, deck, wire
 from tests.crew_netie_fake import World, call
@@ -228,3 +229,19 @@ def test_only_a_real_picture_is_shown_inline(office: Office) -> None:
     assert good.status_code == 200 and good.headers["content-type"] == "image/png" and good.headers["x-content-type-options"] == "nosniff"
     assert office.w.http.get(f"/crew/bots/{space}/show?path=page.png").status_code == 415
     assert office.w.http.get(f"/crew/bots/{space}/peek?path=../../crew.db").status_code == 400
+
+
+def test_a_file_made_in_a_private_thread_has_no_first_page_for_others(tmp_path: Path) -> None:
+    w = World(tmp_path / "data", people=True)
+    wire(w.app)
+    with TestClient(w.app) as http:
+        w.http = http
+        w.signin.sign_in("Aina Rahman")
+        mine, helper = person().id, w.ask("POST", "/bots", {"name": "Accounts", "job": "Payments"})["id"]
+        with outputs.private(mine):
+            made = outputs.current()._keep("eml", "Pay", b"To: a@b.example\nSubject: Pay rise\n\nDear Chong,\n", "Netie")
+        assert w.ask("GET", f"/bots/{helper}/peek?file={made['id']}")["subject"] == "Pay rise"
+        w.signin.sign_in("Ben Ooi")
+        for way in ("peek", "show"):
+            w.ask("GET", f"/bots/{helper}/{way}?file={made['id']}", None, 404)
+    w.close()

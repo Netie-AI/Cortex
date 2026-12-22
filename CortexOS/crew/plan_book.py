@@ -5,11 +5,15 @@ projects at once, so the same task has the same dates on every page. A project's
 view of that one result, with the linked tasks of other projects shown beside it.
 
 Nothing here changes a date by itself. A change is tried first (``what_if``), and kept only
-when a person says so. A helper can only leave a proposal.
+when a person says so. A helper can only leave a proposal: it names plan fields and
+nothing else, every change in it is listed from the record itself, and a yes counts only for
+the list that was shown (``seen``).
 """
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import logging
 import sqlite3
@@ -27,8 +31,19 @@ MAX_HOLIDAYS = 400
 MAX_BASELINES = 30
 MAX_WAITING = 20
 #: The fields a plan change may carry. ``owner`` and ``title`` are for tasks that are new.
-CHANGE_FIELDS = frozenset({"days", "start_on", "due_on", "milestone", "links", "progress", "title", "owner"})
-ADD_FIELDS = CHANGE_FIELDS | {"project_id"}
+CHANGE_FIELDS = frozenset({"days", "start_on", "due_on", "milestone", "links", "progress", "title", "owner", "project_id"})
+ADD_FIELDS = CHANGE_FIELDS | {"detail", "priority", "status", "account_id", "deal_id", "source"}
+#: What a helper may put in ``plan_propose``. Who does it, how far it is and what it is called are not the plan's.
+HELPER_CHANGE = frozenset({"days", "start_on", "due_on", "milestone", "links"})
+HELPER_ADD = HELPER_CHANGE | {"title"}
+#: Task fields that a helper can also reach through ``save_record`` and ``add_task``, and that can move the plan.
+MOVERS = frozenset({"blocked_by", "project_id", "due_on"})
+_STATES = {"todo": "to do", "doing": "doing", "waiting": "waiting", "done": "done"}
+_LABELS = {
+    "title": "Name", "project_id": "Project", "days": "Days", "milestone": "Milestone", "start_on": "Not before", "due_on": "Must finish by",
+    "links": "Waits for", "owner": "Who", "status": "State", "progress": "Done", "priority": "Priority", "detail": "Detail",
+    "account_id": "Customer", "deal_id": "Deal", "source": "Written by",
+}  # fmt: skip
 
 
 def _today() -> date:
@@ -450,7 +465,16 @@ class PlanBook:
         return int(cursor.lastrowid or 0)
 
     def propose(self, who: str, project_id: Any, title: Any, why: Any, changes: Any, adds: Any) -> dict[str, Any]:
-        """A helper's idea. It is tried once, so a wrong one is refused now and not in front of the person."""
+        """A helper's idea, with plan fields only. Anything else in it refuses all of it, by name."""
+        for rows, allowed, what in ((changes, HELPER_CHANGE, "a task"), (adds, HELPER_ADD, "a new task")):
+            for row in rows if isinstance(rows, list) else []:
+                extra = sorted(str(k) for k, v in row.items() if k not in allowed | {"id", "key", "version"} and v is not None) if isinstance(row, Mapping) else []
+                if extra:
+                    raise CompanyError(f"{extra[0][:60]!r} of {what} cannot be proposed. A proposal may hold only: {', '.join(sorted(allowed))}.")
+        return self._leave(who, project_id, title, why, changes, adds)
+
+    def _leave(self, who: str, project_id: Any, title: Any, why: Any, changes: Any, adds: Any) -> dict[str, Any]:
+        """Leave a proposal. It is tried once, so a wrong one is refused now and not in front of the person."""
         scope = self._project(project_id)
         changes, adds = list(changes or []), list(adds or [])
         if not changes and not adds:
@@ -463,6 +487,62 @@ class PlanBook:
         label = company._text(title or "A change to the plan", "The title", 120)
         number = self._propose(who, scope, "helper", label, company._text(why or "", "The reason", 1000, lines=True), pinned, adds)
         return {"proposal_id": number, "diff": tried["diff"]}
+
+    # -- a helper's edit of the record that would move the plan ---------------------------------
+
+    def _moves(self, changes: list[Any], adds: list[Any]) -> bool:
+        """Whether this touches what the plan already says: a date, a finish, a link, a deadline, or the project of planned work."""
+        today = self.today()
+        with self.store._lock:
+            tasks, after, _names, _gone, _made = self._try(changes, adds)
+            calendar, starts = self._calendar(self.calendar_rows()), self._starts()
+            old, new = self._work(tasks, calendar, starts, today), self._work(after, calendar, starts, today)
+        for i in old.timed:
+            if i not in new.timed or old.dates(i) != new.dates(i) or any(tasks[i][k] != after[i][k] for k in ("links", "due_on", "project_id")):
+                return True
+        ends = [{g: work.finish_day([i for i, a in work.activities.items() if a.group == g]) for g in {a.group for a in work.activities.values()}} for work in (old, new)]
+        return any(day != ends[1].get(group) for group, day in ends[0].items())
+
+    def hold(self, who: str, record_id: Any, version: Any, fields: Mapping[str, Any]) -> dict[str, Any] | None:
+        """A helper's ``save_record`` or ``add_task``. None: it leaves the plan alone and may be saved as it is.
+
+        Otherwise the part that moves the plan becomes a proposal, and the rest of the edit is saved.
+        """
+        store = self.store
+        if not MOVERS & set(fields):
+            return None
+        checked = store._checked("tasks", fields)
+        try:
+            if record_id is None:
+                new = company._settle(None, checked)
+                add = {"key": "new", **{k: v for k, v in new.items() if k != "blocked_by"}}
+                if not self._moves([], [add]):
+                    return None
+                got = self._leave(who, new.get("project_id"), "A new task", "", [], [add])
+                return self._held(got, {}, sorted(new))
+            row = store.get("tasks", record_id)
+            store._same_version(row, company._version(version))
+            part = {k: v for k, v in checked.items() if k in MOVERS and (set(v or ()) != set(row[k] or ()) if k == "blocked_by" else v != row[k])}
+            if "blocked_by" in part:
+                part["links"] = company._settle(row, {"blocked_by": part.pop("blocked_by")})["links"]
+            if not part or not self._moves([{"id": row["id"], **part}], []):
+                return None
+            scope = row["project_id"] or part.get("project_id") or ""
+            self.what_if(scope, [{"id": row["id"], **part}], [])  # a refusal comes before anything is saved
+            rest = {k: v for k, v in checked.items() if k not in MOVERS}
+            saved = {"saved": store.update("tasks", row["id"], rest, row["version"], who)} if rest else {}
+            got = self._leave(who, scope, f"A change to {row['title']}"[:120], "", [{"id": row["id"], **part}], [])
+        except plan.PlanError as exc:
+            raise CompanyError(str(exc)) from exc
+        return self._held(got, saved, sorted(MOVERS & set(checked)))
+
+    @staticmethod
+    def _held(got: Mapping[str, Any], saved: Mapping[str, Any], fields: list[str]) -> dict[str, Any]:
+        return {
+            **saved, "not_saved": fields, "proposal_id": got["proposal_id"],
+            "state": "This would change the plan, so it waits for the person's yes on the Plan page. That part was not saved.",
+            "what_it_would_do": f"{got['diff']['sentence']} {got['diff']['more']}".strip(),
+        }  # fmt: skip
 
     def propose_file(self, filename: str, data: bytes, project_id: Any, who: str) -> dict[str, Any]:
         """Read a plan from a file and show what it would change. Nothing is added yet."""
@@ -533,20 +613,91 @@ class PlanBook:
             raise CompanyError("That proposal is not here.", code=404)
         return rows[0], json.loads(rows[0]["body"])
 
-    def proposal(self, number: int) -> dict[str, Any]:
-        """With what it would do to the plan as it is today, or why it no longer fits."""
-        row, body = self._proposal(number)
-        out = {**self._head(row, body), "changes": body["changes"], "adds": body["adds"], "plan": None, "diff": None, "refused": ""}
-        if row["status"] == "waiting":
-            try:
-                out |= {k: v for k, v in self.what_if(row["project_id"], body["changes"], body["adds"], body.get("start")).items() if k != "made"}
-            except (CompanyError, plan.PlanError) as exc:
-                out["refused"] = str(exc)
+    def _names_of(self, kind: str) -> dict[str, str]:
+        return {r["id"]: r["title" if kind != "accounts" else "name"] for r in self.store._all(f"SELECT * FROM {kind}")}
+
+    def _lines(self, scope: str, body: Mapping[str, Any], begin: str) -> list[dict[str, Any]]:
+        """Every change in a proposal, field by field, read from the record. Never from what the helper wrote about it."""
+        tasks, after, _names, _gone, made = self._try(body["changes"], body["adds"])
+        known = {k: self._names_of(k) for k in ("projects", "accounts", "deals")}
+        blank, today = {n: f.default for n, f in company.KINDS["tasks"].items()}, self.today()
+
+        def say(name: str, value: Any) -> str:
+            if name == "links":
+                return ", ".join(self._say_link(k, after) for k in value or ())
+            if value in (None, "") or (name == "milestone" and not value):
+                return ""
+            if name in {"start_on", "due_on"}:
+                return plan.say_day(date.fromisoformat(value), today)
+            if name in {"project_id", "account_id", "deal_id"}:
+                return known[{"project_id": "projects", "account_id": "accounts", "deal_id": "deals"}[name]].get(value, value)
+            if name in {"owner", "source"}:
+                return f"{value[7:]} (helper)" if str(value).startswith("helper:") else "You" if value in {"me", "person"} else str(value)
+            return {"milestone": "yes", "status": _STATES.get(str(value), ""), "progress": f"{value}%"}.get(name) or str(value)
+
+        out = []
+        starts = self._starts()
+        if body.get("start") or scope not in starts:
+            was = say("start_on", starts[scope].isoformat()) if scope in starts else ""
+            if was != (now := say("start_on", begin)):
+                out.append({"id": "", "name": "The plan itself", "new": False, "fields": [{"field": "start", "label": "Starts on", "from": was or "not fixed yet", "to": now}]})
+        for change in body["changes"]:
+            i = company._record_id(change["id"], "tasks")
+            rows = [
+                {"field": k, "label": label, "from": say(k, tasks[i][k]) or "nothing", "to": say(k, after[i][k]) or "nothing"}
+                for k, label in _LABELS.items()
+                if (tasks[i][k] or None) != (after[i][k] or None) or (k == "days" and tasks[i][k] != after[i][k])
+            ]
+            out.append({"id": i, "name": tasks[i]["title"], "new": False, "fields": rows})
+        for i in made.values():
+            rows = [{"field": k, "label": label, "from": "", "to": say(k, after[i][k])} for k, label in _LABELS.items() if k != "title" and after[i][k] not in (None, "", [], ()) and after[i][k] != blank[k]]
+            if after[i]["days"] is None and not after[i]["milestone"]:
+                rows.append({"field": "days", "label": "Days", "from": "", "to": "1, because no length was given"})
+            out.append({"id": "", "name": after[i]["title"], "new": True, "fields": rows})
         return out
 
-    def answer(self, number: int, yes: bool, who: str) -> dict[str, Any]:
-        """Only a person's route calls this. No tool reaches it."""
-        row, body = self._proposal(number)
+    @staticmethod
+    def _say_link(k: Mapping[str, Any], tasks: Mapping[str, Mapping[str, Any]]) -> str:
+        name = tasks[k["task"]]["title"] if k["task"] in tasks else "a deleted task"
+        ref = "new" if k["task"].startswith("+") else k["task"]
+        how = {"FS": "its finish", "SS": "its start", "FF": "its finish, to finish", "SF": "its start, to finish"}[k["type"]]
+        gap = f" plus {plan.some(k['lag'], 'day')}" if k["lag"] > 0 else f" less {plan.some(-k['lag'], 'day')}" if k["lag"] < 0 else ""
+        return f"{name} ({ref}), {how}{gap}"
+
+    def proposal(self, number: int) -> dict[str, Any]:
+        """With what it would do to the plan as it is today, or why it no longer fits.
+
+        ``lines`` is every change. ``seen`` stands for all that is shown: a yes must bring it back.
+        """
+        with self.store._lock:
+            row, body = self._proposal(number)
+            out = {**self._head(row, body), "changes": body["changes"], "adds": body["adds"], "plan": None, "diff": None, "refused": "", "lines": [], "seen": ""}
+            if row["status"] == "waiting":
+                try:
+                    out |= {k: v for k, v in self.what_if(row["project_id"], body["changes"], body["adds"], body.get("start")).items() if k != "made"}
+                    out["lines"] = self._lines(row["project_id"], body, out["plan"]["start"])
+                    touched = {str(c["id"]): self.store.get("tasks", c["id"])["version"] for c in body["changes"]}
+                    shown = json.dumps([row["id"], body, touched, out["lines"], out["diff"]], sort_keys=True, default=str)
+                    out["seen"] = hashlib.sha256(shown.encode("utf-8", "replace")).hexdigest()[:32]
+                except (CompanyError, plan.PlanError) as exc:
+                    out["refused"] = str(exc)
+        return out
+
+    def answer(self, number: int, yes: bool, who: str, seen: Any = "") -> dict[str, Any]:
+        """Only a person's route calls this. No tool reaches it. A yes is for what was shown, and for nothing else."""
+        with self.store._lock:
+            row, body = self._proposal(number)
+            if yes and row["status"] == "waiting":
+                now = self.proposal(number)
+                if now["refused"]:
+                    raise CompanyError(f"This proposal no longer fits. {now['refused']}", code=409)
+                if not isinstance(seen, str) or not seen:
+                    raise CompanyError("Look at what the proposal changes first, then say yes to that ('seen').")
+                if not hmac.compare_digest(seen.encode(), now["seen"].encode()):
+                    raise CompanyError("The plan changed after this was shown, so nothing was added. This is what it would do now.", code=409)
+            return self._answered(row, body, yes, who)
+
+    def _answered(self, row: Any, body: Mapping[str, Any], yes: bool, who: str) -> dict[str, Any]:
         with self.store._change():
             taken = self.store._db.execute(
                 "UPDATE plan_proposals SET status = ? WHERE id = ? AND status = 'waiting'", ("accepted" if yes else "refused", row["id"])

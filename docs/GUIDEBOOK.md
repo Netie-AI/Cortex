@@ -89,6 +89,14 @@ program and another one for the data.
 4. Do not open the port to the network. People reach it over Tailscale or another private network, with a proxy in front that
    speaks https, and only with sign-in on (`CREW_SIGNIN=1`, when this version has it). Care says whether sign-in is on.
 
+5. Netie answers only to names it knows, so that another website cannot use somebody's browser to read it. This computer, private
+   and Tailscale addresses, names under `ts.net` and names without a dot always work, also through a proxy that passes on the
+   name the person typed (Caddy does that by itself). Any other name goes into the settings, with commas:
+
+       CREW_HOSTS=netie.example.com, *.corp.example
+
+   A name that is not on the list gets the answer 421. The log then says which name it was.
+
 From an image: CI builds `ghcr.io/netie-ai/cortex` with the tags `main` and the full commit. That image starts
 Cortex on port 8010, not Crew. The same image can run Crew when the command is replaced. Use the commit as the tag, so that
 you know what runs, and tell Crew the commit, because it cannot read its own tag:
@@ -270,6 +278,7 @@ to roll back use the old one. On the laptop, the start script takes the newest `
 | What people say | Look at first |
 |---|---|
 | The page says that Crew did not answer | Is the program running, and is the disk full |
+| "This is not a name Netie answers to" (421) | `CREW_HOSTS`, in the topic server |
 | Helpers do not answer | AI model in Care, then one message to a helper |
 | Numbers say that no company data is loaded | Business data in Care, then `CREW_DMS_URL` |
 | Slides cannot be made | Slides in Care, then `CREW_DECK_URL` |
@@ -459,6 +468,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_GH_WAIT_S` | `github.py` |
 | `CREW_GOOGLE_MODEL` | `config.py` |
 | `CREW_GROQ_MODEL` | `config.py` |
+| `CREW_HOSTS` | `hosts.py` |
 | `CREW_JOB_TOKENS` | `bots.py` |
 | `CREW_LIVE_PROBES` | `appshell.py`, `assign_router.py`, `connectors.py`, `estate.py`, `facts_prove.py`, `github.py`, `inbox.py` |
 | `CREW_MANY_COMPANIES` | `companies.py` |
@@ -596,14 +606,14 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/netie/known` | GET, POST | `netie_routes.py` |
 | `/crew/netie/limits` | GET, PUT | `netie_routes.py` |
 | `/crew/netie/room` | GET, POST | `netie_routes.py` |
+| `/crew/netie/routines/{flow_id}/run` | POST | `netie_routes.py` |
+| `/crew/netie/routines/{flow_id}/versions/{version}` | POST | `netie_routes.py` |
+| `/crew/netie/routines/{flow_id}` | PATCH | `netie_routes.py` |
+| `/crew/netie/routines` | GET | `netie_routes.py` |
 | `/crew/netie/step` | POST | `netie_routes.py` |
 | `/crew/netie/threads` | POST | `netie_routes.py` |
 | `/crew/netie/watches/{watch_id}` | DELETE | `netie_routes.py` |
 | `/crew/netie/watches` | GET, POST | `netie_routes.py` |
-| `/crew/netie/workflows/{flow_id}/run` | POST | `netie_routes.py` |
-| `/crew/netie/workflows/{flow_id}/versions/{version}` | POST | `netie_routes.py` |
-| `/crew/netie/workflows/{flow_id}` | PATCH | `netie_routes.py` |
-| `/crew/netie/workflows` | GET | `netie_routes.py` |
 | `/crew/outputs/brand` | GET, PUT | `outputs_routes.py` |
 | `/crew/outputs/deck` | POST | `outputs_routes.py` |
 | `/crew/outputs/email-draft` | POST | `outputs_routes.py` |
@@ -611,19 +621,19 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/outputs/files` | GET | `outputs_routes.py` |
 | `/crew/outputs/forecast` | POST | `outputs_routes.py` |
 | `/crew/outputs/workbook` | POST | `outputs_routes.py` |
-| `/crew/plan/baselines/{baseline_id}` | DELETE | `plan_routes.py` |
-| `/crew/plan/baselines` | POST | `plan_routes.py` |
-| `/crew/plan/calendar` | PUT | `plan_routes.py` |
-| `/crew/plan/export` | GET | `plan_routes.py` |
-| `/crew/plan/import` | POST | `plan_routes.py` |
-| `/crew/plan/keep` | POST | `plan_routes.py` |
-| `/crew/plan/proposals/{number}/accept` | POST | `plan_routes.py` |
-| `/crew/plan/proposals/{number}/refuse` | POST | `plan_routes.py` |
-| `/crew/plan/proposals/{number}` | GET | `plan_routes.py` |
-| `/crew/plan/proposals` | GET | `plan_routes.py` |
-| `/crew/plan/undo` | POST | `plan_routes.py` |
-| `/crew/plan/what-if` | POST | `plan_routes.py` |
-| `/crew/plan` | GET | `plan_routes.py` |
+| `/crew/schedule/baselines/{baseline_id}` | DELETE | `plan_routes.py` |
+| `/crew/schedule/baselines` | POST | `plan_routes.py` |
+| `/crew/schedule/calendar` | PUT | `plan_routes.py` |
+| `/crew/schedule/export` | GET | `plan_routes.py` |
+| `/crew/schedule/import` | POST | `plan_routes.py` |
+| `/crew/schedule/keep` | POST | `plan_routes.py` |
+| `/crew/schedule/proposals/{number}/accept` | POST | `plan_routes.py` |
+| `/crew/schedule/proposals/{number}/refuse` | POST | `plan_routes.py` |
+| `/crew/schedule/proposals/{number}` | GET | `plan_routes.py` |
+| `/crew/schedule/proposals` | GET | `plan_routes.py` |
+| `/crew/schedule/undo` | POST | `plan_routes.py` |
+| `/crew/schedule/what-if` | POST | `plan_routes.py` |
+| `/crew/schedule` | GET | `plan_routes.py` |
 | `/crew/team/{space_id}/helper` | POST | `team_room.py` |
 | `/crew/team/{space_id}/{agent_id}/say` | POST | `team_room.py` |
 | `/crew/team/{space_id}/{agent_id}/stop` | POST | `team_room.py` |

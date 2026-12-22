@@ -13,6 +13,7 @@ does not HTTP-ping Cortex; ``cortex.detail`` is ``not probed``.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -113,6 +114,7 @@ def conveyor(
     assignments: list[dict[str, Any]] | None = None,
     data_dir: Path | None = None,
     leases: TicketLeaseLedger | list[dict[str, Any]] | None = None,
+    hidden: Callable[[str], bool] = lambda _space_id: False,
 ) -> dict[str, Any]:
     """Display JSON for ``GET /v1/belt`` and ``GET /crew/belt``.
 
@@ -144,7 +146,7 @@ def conveyor(
             if not spec or spec in claimed or row.get("seated"):
                 continue
             items.append(_fetched_item(row))
-    spaces = store.list_spaces()
+    spaces = [s for s in store.list_spaces() if not hidden(s["id"])]  # a private thread is nobody else's to count
     confirms: list[dict[str, Any]] = []
     agents: list[dict[str, Any]] = []
     for space in spaces:

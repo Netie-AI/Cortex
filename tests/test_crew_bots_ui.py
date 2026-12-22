@@ -14,6 +14,7 @@ import pytest
 from tests.crew_bots_fake import Office, busy_office, wire
 from tests.crew_netie_fake import World, call, fill
 from tests.test_crew_shell import browser  # noqa: F401  the same headless Chrome
+from tests.test_crew_plan_ui import _until
 
 UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
 HOSTILE = "<img src=x onerror=\"window.broken=1\"><script>window.broken=1</script>"
@@ -110,6 +111,15 @@ def test_netie_is_working_at_once_and_its_steps_show_as_they_finish(tab: Any, of
     o.w.model.slow = 0
 
 
+def test_a_draft_that_comes_while_home_is_drawn_is_not_lost(tab: Any, office: tuple[Office, str]) -> None:
+    # The page goes in through Look.go, once it is put together. What Netie has ready comes in just then, and only then.
+    tab.add_init_script("""addEventListener('DOMContentLoaded', () => { const real = Look.ready, go = Look.go; let cards = null, done = false; const late = (list) => { cards = list; };
+      late.items = real.items; Look.ready = late; Look.go = (...x) => { if (done) return go(...x); done = true;
+        return new Promise((k) => { const wait = () => cards ? k() : setTimeout(wait, 50); wait(); }).then(() => { real(cards); return go(...x); }); }; });""")
+    go(tab, office, "today", ".home__q")
+    tab.wait_for_selector(".q__g >> text=Ready for you", timeout=8000)
+
+
 def test_home_walks_does_and_takes_back(tab: Any, office: tuple[Office, str]) -> None:
     go(tab, office, "today", ".home__q")
     tab.wait_for_selector(".q__g >> text=Ready for you")
@@ -183,6 +193,18 @@ def test_what_to_ask_comes_from_the_company_s_own_figures(tab: Any, office: tupl
     tab.reload()
     tab.wait_for_selector(".ms-list")
     assert tab.evaluate(ask, []) == []
+
+
+def test_the_trail_of_a_job_stands_once_at_the_top_of_its_chat_and_hears_of_changes(tab: Any, office: tuple[Office, str]) -> None:
+    space, netie = office[0].ids["Accounts"], office[0].w.ask("GET", "/netie/room")["space_id"]
+    tab.add_init_script("""window.rung = 0; addEventListener('DOMContentLoaded', () => { Co.trail = (id) => { const p = document.createElement('p'); p.className = 'trail'; p.textContent = id; return p; }; Co.trailRing = () => { window.rung += 1; }; });""")
+    for to, id in ((space, space), ("netie", netie)):
+        go(tab, office, "messages/" + to, ".ms-trail .trail")
+        assert tab.locator(".ms-trail .trail").all_inner_texts() == ["room:" + id]
+        was = tab.evaluate("window.rung")
+        office[0].w.crew.bus.emit(id, "run", {})
+        _until(tab, f"window.rung > {was}")
+        assert tab.locator(".ms-trail .trail").count() == 1
 
 
 def test_a_second_page_opens_beside_and_closes(tab: Any, office: tuple[Office, str]) -> None:

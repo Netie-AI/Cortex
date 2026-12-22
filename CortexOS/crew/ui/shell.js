@@ -29,7 +29,7 @@
      picture: {kind: "slide", title, points: [{label, value}], note} | {kind: "rows", title, columns, rows, note} | {kind: "text", title, text} | {kind: "image", src, alt}
    Look.tally(el, key, text)              writes a figure; its digits run only when it differs from last time
    Look.context({kind, id, name})         says which record is open, for the dock
-   Look.dock.mount(fn)                    fn(root, dock) fills the dock and may give back {context(c), opened(), closed(), ask(text)}
+   Look.dock.mount(fn)                    fn(root, dock) fills the dock and may give back {field, context(c), opened(), closed(), ask(text)}; field is where the keyboard goes
    Look.dock.open(text), .close(), .toggle(), .isOpen, .now  now is {page, id, title, kind, name}
    Text goes in as text nodes only. This file never writes markup. */
 const Look = globalThis.Look = (() => {
@@ -40,7 +40,7 @@ const Look = globalThis.Look = (() => {
 
   /* ---- icons, one line weight, drawn for this app ---- */
   const ICONS = {
-    today: "M4.5 11L12 4.5l7.5 6.5M6.5 9.5V19.5h11V9.5M10 19.5v-5h4v5", messages: "M4 5.5h16v11H11l-4 3.5v-3.5H4z", docs: "M6 4h8l4 4v12H6zM14 4v4h4M9 12h6M9 15.5h6", vault: "M5 10.5h14v9H5zM8 10.5V8a4 4 0 0 1 8 0v2.5M12 14v2.5", calendar: "M4 6.5h16v13H4zM4 10.5h16M8 4v4M16 4v4M8 14.5h3",
+    today: "M4.5 11L12 4.5l7.5 6.5M6.5 9.5V19.5h11V9.5M10 19.5v-5h4v5", messages: "M4 5.5h16v11H11l-4 3.5v-3.5H4z", docs: "M6 4h8l4 4v12H6zM14 4v4h4M9 12h6M9 15.5h6", trail: "M6 5.5a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6M6 9.1V20M6 15h5M13 7.3h7M14 15h6", vault: "M5 10.5h14v9H5zM8 10.5V8a4 4 0 0 1 8 0v2.5M12 14v2.5", calendar: "M4 6.5h16v13H4zM4 10.5h16M8 4v4M16 4v4M8 14.5h3",
     clock: "M12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M12 8v4.2l2.8 1.6", mic: "M12 4a2.6 2.6 0 0 0-2.6 2.6v4.8a2.6 2.6 0 0 0 5.2 0V6.6A2.6 2.6 0 0 0 12 4M6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v3", thumb: "M8 11v8H5v-8zM8 11l3.5-6.5c1.4 0 2.1 1 1.8 2.4L12.6 10H18c1 0 1.7.9 1.5 1.9l-1.2 5.6c-.2.9-.9 1.5-1.8 1.5H8", panel: "M4 5.5h16v13H4zM14.5 5.5v13", down: "M12 5v10M8 11.5l4 4 4-4M5 19.5h14", stop: "M7 7h10v10H7z", cross: "M7 7l10 10M17 7L7 17", split: "M4 5.5h16v13H4zM12 5.5v13", chev: "M9.5 6l6 6-6 6", customers: "M12 4.5a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2M5 19.5c.7-3.4 3.4-4.9 7-4.9s6.3 1.5 7 4.9", deals: "M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v5h-4z",
     plan: "M4 6h7M8 12h8M13 18h7M11 6v3a3 3 0 0 0 1 3M16 12v3a3 3 0 0 0 1 3", tasks: "M4 7l2 2 3.5-4M13 7h7M4 16l2 2 3.5-4M13 16h7", numbers: "M4 20h16M6 16.5V13M11 16.5V9M16 16.5V5", setup: "M12 4v9M8.5 9.5L12 13l3.5-3.5M4 14v5.5h16V14", activity: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4.2l3 1.8",
     netie: "M6.5 19V6M6.5 11.2c0-3 2.2-5.2 5.4-5.2s5.6 2.2 5.6 5.6V19",
@@ -169,7 +169,13 @@ const Look = globalThis.Look = (() => {
 
   /* ---- what Netie has ready ---- */
   let cards = [];
-  function ready(list) { const was = cards.map((c) => c.id + c.title).join(); cards = (list || []).filter((c) => c && c.title); if (was !== cards.map((c) => c.id + c.title).join() && globalThis.Co?.route?.().page === "today" && doc.querySelector("#page .page--today")) Co.refresh();   /* a page still loading takes them along by itself */ if (cards.length) state("ready"); else if (mood === "ready") state("still"); }
+  /* Home that is on screen is drawn again. Home that is still coming in is waited for, and drawn again only when it came without them. */
+  function tellHome(tries = 0) {
+    if (typeof Co === "undefined" || Co.route().page !== "today") return; const page = doc.querySelector("#page .page--today");
+    if (!page) { if (tries < 60) setTimeout(tellHome, 250, tries + 1); return; }
+    if (!tries || cards.some((c) => !page.querySelector(`[data-id="${CSS.escape("n" + c.id)}"]`))) Co.refresh();
+  }
+  function ready(list) { const was = cards.map((c) => c.id + c.title).join(); cards = (list || []).filter((c) => c && c.title); if (was !== cards.map((c) => c.id + c.title).join()) tellHome(); if (cards.length) state("ready"); else if (mood === "ready") state("still"); }
   function slide(p) {
     if (p?.kind === "image") return h("img", { src: p.src, alt: p.alt || "" });
     const el = h("div", { class: "slide" }, p?.title && h("b", {}, p.title));
@@ -240,7 +246,8 @@ const Look = globalThis.Look = (() => {
   dock.mount = (fn) => { fill = fn; part = null; own = fn !== plainDock; if (dock.isOpen) build(); };
   dock.open = (text) => {
     const root = $("dock"); if (!root) return; if (!dock.isOpen) { dock.isOpen = true; first = doc.activeElement?.id || ""; build(); root.hidden = false; root.getBoundingClientRect(); doc.body.classList.add("has-dock"); }
-    $("dockBtn")?.setAttribute("aria-expanded", "true"); remember("1"); part?.opened?.(); if (text !== undefined) part?.ask?.(text); else root.querySelector("textarea,input")?.focus({ preventScroll: true });
+    $("dockBtn")?.setAttribute("aria-expanded", "true"); remember("1"); part?.opened?.(); if (text !== undefined) part?.ask?.(text); else (part?.field || [...root.querySelectorAll("textarea,input")].find((x) => x.offsetParent))?.focus({ preventScroll: true });
+    if (!root.contains(doc.activeElement)) { root.tabIndex = -1; root.focus({ preventScroll: true }); } // so that Escape and Tab start from here
   };
   dock.close = () => { const root = $("dock"); if (!root || !dock.isOpen) return; dock.isOpen = false; const inside = root.contains(doc.activeElement); doc.body.classList.remove("has-dock"); $("dockBtn")?.setAttribute("aria-expanded", "false"); remember("0"); part?.closed?.(); setTimeout(() => { if (!dock.isOpen) root.hidden = true; }, calm() ? 0 : 230); if (inside) ($(first) || $("dockBtn"))?.focus({ preventScroll: true }); };
   dock.toggle = () => dock.isOpen ? dock.close() : dock.open();

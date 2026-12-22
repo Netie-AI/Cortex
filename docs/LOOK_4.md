@@ -29,5 +29,5 @@ Written before the build, then corrected after looking at it. Owner: part B. Tok
 
 - Rail: Mail, Calendar, Docs and Vault have their place and stay hidden until `Co.page("mail", ...)` and so on is registered.
 - Home: `Look.needs(name, fn)` adds things to the one list. Shape: top of `ui/shell.js`.
-- Chat: `Look.slot("chat-trail", (chatId) => element)` stands at the top of a chat.
+- Chat: `Co.trail("room:" + chatId)` stands at the top of a chat, and `Co.trailRing()` is called on its events. Without `Co.trail`, `Look.slot("chat-trail", fn)` fills the place.
 - What a helper may use: a group of tools in `helper_kinds.USES`; it shows once one of its tools is offered.

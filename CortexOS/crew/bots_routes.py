@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from CortexOS.crew import bots, file_peek, helper_chat, helper_kinds, outputs, pointer_bridge, questions, sheets, table_calc
+from CortexOS.crew import bots, file_peek, helper_chat, helper_kinds, netie_routes, outputs, pointer_bridge, questions, sheets, table_calc
 from CortexOS.crew.activity_routes import customer_gate
 from CortexOS.crew.config import active_provider
 from CortexOS.crew.workspace import MAX_BYTES, SpaceWorkspace, WorkspaceError, workspace_for
@@ -384,6 +384,7 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
     @router.delete("/bots/{bot_id}")
     async def delete_bot(bot_id: str) -> dict[str, Any]:
         space(bot_id)
+        netie_routes.keep_the_room(crew.store, bot_id)
         crew.store.archive_space(bot_id)
         run_id = crew.runtime._space_run.get(bot_id)
         if run_id:
@@ -434,7 +435,10 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
         if not file:
             return _existing(files(bot_id), path)
         try:
-            return outputs.current().path(file)
+            made = outputs.current()
+            if not made.seen_by(file, netie_routes.person().id):  # made in a private thread of somebody else
+                raise outputs.OutputError("There is no file with that id.", status=404)
+            return made.path(file)
         except outputs.OutputError as exc:
             raise HTTPException(exc.status, str(exc)) from None
 

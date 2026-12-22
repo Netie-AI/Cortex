@@ -58,7 +58,13 @@ def _open(browser: Any, base: str, view: str, wide: int = 1440, **more: Any) -> 
     page.on("pageerror", lambda e: wrong.append(str(e)))
     page.on("console", lambda m: wrong.append(m.text) if m.type == "error" else None)
     page.goto(f"{base}/app#/plan?project=J-1&view={view}")
-    page.wait_for_selector(".pl-p li" if wide < 500 else {"network": ".pl-n", "gantt": ".pl-b", "table": ".pl-t__r"}[view])
+    first = ".pl-p li" if wide < 500 else {"network": ".pl-n", "gantt": ".pl-b", "table": ".pl-t__r"}[view]
+    page.wait_for_selector(first)
+    # The page comes in with a short movement and is drawn once more when its size is known.
+    end, at = time.monotonic() + 8, None
+    while time.monotonic() < end and (at is None or at != page.locator(first).first.bounding_box()):
+        at = page.locator(first).first.bounding_box()
+        time.sleep(0.25)
     return page, wrong
 
 
@@ -89,7 +95,7 @@ def _until(page: Any, test: str) -> None:
 
 
 def _finish(page: Any) -> str:
-    return page.evaluate("Co.api('/plan?project_id=J-1').then((p) => p.finish)")
+    return page.evaluate("Co.api('/schedule?project_id=J-1').then((p) => p.finish)")
 
 
 def test_days_are_tried_kept_and_taken_back(browser: Any, serve: str) -> None:
@@ -198,7 +204,8 @@ def test_a_proposal_is_looked_at_and_accepted_by_the_person(browser: Any, serve:
     page.get_by_role("button", name="Accept").click()
     page.wait_for_selector("#said:not([hidden]) button")
     assert company.default_store().get("tasks", "T-13")["links"] == [{"task": "T-11", "type": "SS", "lag": 0}]
-    assert page.locator(".pl-asks").count() == 0 and wrong == []
+    _until(page, "document.querySelectorAll('.pl-asks').length === 0")
+    assert wrong == []
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
@@ -265,6 +272,43 @@ MEASURE = """async () => {
   out.frame = Math.max(out.pan, out.panAll, out.ganttScroll, out.tableScroll); return out; }"""
 
 
+def test_the_card_of_a_proposal_shows_every_change_and_a_yes_to_an_old_one_shows_it_again(browser: Any, serve: str) -> None:
+    from CortexOS.crew import plan_book
+
+    seed()
+    store = company.default_store()
+    plan_book.PlanBook(store).propose("helper:Planner", "J-1", "tidy", "Nothing important changes.", [{"id": "T-22", "days": 3}], [{"key": "z", "title": "Pay supplier 9,000 today", "days": 1}])
+    page, wrong = _open(browser, serve, "gantt")
+    assert "Nothing important changes" not in page.locator(".pl-asks").inner_text()
+    page.locator(".pl-asks li", has_text="add 1 new task").get_by_role("button").click()
+    said = _bar(page)
+    assert "Planner asks to change 1 task and add 1 new task" in said and "New task: Pay supplier 9,000 today" in said
+    assert re.search(r"Days\s+1 becomes 3", said) and said.index("Days") < said.index('wrote: "Nothing important changes."')
+    row = store.get("tasks", "T-21")
+    store.update("tasks", "T-21", {"days": 60}, row["version"], "person")  # somebody else, meanwhile
+    count = len(store.find("tasks")["items"])
+    page.get_by_role("button", name="Accept these changes").click()
+    _until(page, "document.querySelector('.pl-ask__new')?.textContent.includes('changed after this was shown')")
+    assert len(store.find("tasks")["items"]) == count and store.get("tasks", "T-22")["days"] == 1
+    page.get_by_role("button", name="Accept these changes").click()
+    _until(page, "document.querySelector('#said').textContent.includes('Added to the plan')")
+    assert store.get("tasks", "T-22")["days"] == 3
+    assert [w for w in wrong if "409" not in w] == []
+
+
+def test_the_card_of_a_proposal_is_whole_on_a_phone(browser: Any, serve: str) -> None:
+    from CortexOS.crew import plan_book
+
+    seed()
+    plan_book.PlanBook(company.default_store()).propose("helper:Planner", "J-1", "tidy", "", [{"id": f"T-{n}", "days": 3 + n, "due_on": "2027-02-01"} for n in range(9, 23) if n != 20], [])
+    page, _ = _open(browser, serve, "network", 390)
+    page.locator(".pl-asks button").first.click()
+    assert "asks to change 13 tasks" in _bar(page)
+    seen = "((s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.height > 0 && document.elementFromPoint(r.x + 8, r.y + 8)?.closest('.pl-try') !== null && r.top >= 0 && r.bottom <= innerHeight; })"
+    for part in (".pl-ask p b", ".pl-ask__all", ".pl-ask__do .btn--main"):  # what is asked, the list, and the yes
+        _until(page, f"{seen}({part!r})")
+
+
 def test_the_files_are_plain() -> None:
-    for name in ("co-plan.js", "co-plan.css"):
+    for name in ("co-schedule.js", "co-schedule.css"):
         assert (UI / name).read_text(encoding="utf-8").isascii()

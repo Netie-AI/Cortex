@@ -8,6 +8,7 @@ import hashlib
 import json
 import logging
 import os
+import random
 import re
 import sqlite3
 import subprocess
@@ -560,3 +561,64 @@ def test_a_backup_of_a_running_crew_comes_back_whole(http: TestClient, data: Pat
     assert care_backup.main(["check", str(copy)]) == 1
     if os.name == "posix":
         assert (back / "company.db").stat().st_mode & 0o077 == 0
+
+
+def test_a_damaged_backup_is_called_damaged_two_hundred_times(data: Path, http: TestClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Bits turned, parts missing, parts written over: one plain sentence, or a backup that is still whole."""
+    http.post("/crew/company/accounts", json={"name": "Kept"})
+    (data / "note.txt").write_text("plain words, stored next to the databases\n" * 40, encoding="utf-8")
+    copy = tmp_path / "one.zip"
+    care_backup.make(data, copy)
+    good, wanted = copy.read_bytes(), care_backup.check(copy)
+    rng, said, harmless = random.Random(577), 0, 0
+    for n in range(200):
+        raw = bytearray(good)
+        kind = n % 5
+        at = rng.randrange(len(raw))
+        if kind == 0:
+            raw[at] ^= 1 << rng.randrange(8)
+        elif kind == 1:
+            raw = raw[:at]
+        elif kind == 2:
+            raw[at : at + rng.randrange(1, 400)] = rng.randbytes(rng.randrange(1, 400))
+        elif kind == 3:  # the part at the end that says where everything is
+            raw[-rng.randrange(1, 900)] ^= 0xFF
+        else:
+            for _ in range(20):
+                raw[rng.randrange(len(raw))] = rng.randrange(256)
+        copy.write_bytes(raw)
+        capsys.readouterr()
+        back = tmp_path / f"back{n}"
+        if care_backup.main(["restore", str(copy), "--data", str(back)]) == 0:
+            harmless += 1  # a date or a flag nobody reads: every file still has its own sum
+            assert care_backup.check(copy)["files"] == wanted["files"] and (back / "note.txt").read_bytes() == (data / "note.txt").read_bytes()
+        else:
+            said += 1
+            assert "damaged" in capsys.readouterr().err, f"damage {n} was not said plainly"
+            assert not back.exists(), "nothing is written from a damaged backup"
+    assert said > 150 and said + harmless == 200
+
+
+def test_a_damaged_database_is_not_packed_as_a_good_backup(data: Path, http: TestClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    http.post("/crew/company/accounts", json={"name": "Kept"})
+    folder = tmp_path / "old"
+    folder.mkdir()
+    with sqlite3.connect(folder / "x.db") as db:
+        db.execute("CREATE TABLE t (a TEXT)")
+        db.executemany("INSERT INTO t VALUES (?)", [("row " * 50,)] * 400)
+    raw = bytearray((folder / "x.db").read_bytes())
+    raw[4096:12288] = b"\xff" * 8192
+    (folder / "x.db").write_bytes(raw)
+    assert care_backup.main(["make", "--data", str(folder), "--to", str(tmp_path / "x.zip")]) == 1
+    assert "x.db in the data folder is damaged" in capsys.readouterr().err
+    assert not list(tmp_path.glob("x.zip*")), "no half copy is left behind"
+
+
+def test_the_data_door_does_not_find_by_words_it_does_not_show(http: TestClient) -> None:
+    http.post("/crew/company/tasks", json={"title": "Ring Lim", "detail": "He is behind with the loan"})
+    http.post("/crew/company/people", json={"name": "Tan", "about": "Loan trouble"})
+    code = opened(http, "data")
+    for kind in ("tasks", "people"):
+        assert '"found": 0' in said(http, code, "find_record", {"kind": kind, "words": "loan"}, profile="data"), "a hit would tell what the note says"
+    assert '"found": 1' in said(http, code, "find_record", {"kind": "tasks", "words": "lim"}, profile="data")
+    assert http.get("/crew/company/tasks?q=loan").json()["total"] == 1, "the company's own search still reads notes"

@@ -21,6 +21,7 @@ import uuid
 import zipfile
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from email.message import EmailMessage
@@ -464,6 +465,19 @@ def _logo(value: Any) -> str:
 # -- the service -----------------------------------------------------------
 
 
+#: Whose private work is being done now: the id of a person, or empty for the company. A file made meanwhile is theirs alone.
+PRIVATE_TO: ContextVar[str] = ContextVar("outputs_private_to", default="")
+
+
+@contextmanager
+def private(person_id: str) -> Iterator[None]:
+    kept = PRIVATE_TO.set(person_id or "")
+    try:
+        yield
+    finally:
+        PRIVATE_TO.reset(kept)
+
+
 class Outputs:
     """Makes the files, and keeps them with the brand in ``outputs/`` under the data folder."""
 
@@ -477,6 +491,8 @@ class Outputs:
                 "CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, "
                 "size INTEGER NOT NULL, who TEXT NOT NULL, space_id TEXT NOT NULL, created_at TEXT NOT NULL)"
             )
+            if "private_to" not in {r["name"] for r in db.execute("PRAGMA table_info(files)")}:
+                db.execute("ALTER TABLE files ADD COLUMN private_to TEXT NOT NULL DEFAULT ''")
             db.execute("CREATE TABLE IF NOT EXISTS brand (one INTEGER PRIMARY KEY CHECK (one = 1), body TEXT NOT NULL)")
 
     @contextmanager
@@ -492,6 +508,8 @@ class Outputs:
     def _log(self, who: str, action: str, subject: str, result: str = "ok", **detail: Any) -> None:
         if self.audit is None:
             return
+        if PRIVATE_TO.get():  # everybody reads the activity list: that something was made, never what
+            subject, detail = "a private draft", {}
         try:
             self.audit(who, action, subject, result, detail)
         except Exception:  # noqa: BLE001 - the file exists either way; the gap is in the server log
@@ -515,17 +533,27 @@ class Outputs:
         os.replace(part, self.root / f"{file_id}.{kind}")
         made = datetime.now(timezone.utc).isoformat(timespec="seconds")
         with self._db() as db:
-            db.execute("INSERT INTO files VALUES (?,?,?,?,?,?,?)", (file_id, name, kind, len(data), who, space_id, made))
+            db.execute(
+                "INSERT INTO files (id, name, kind, size, who, space_id, created_at, private_to) VALUES (?,?,?,?,?,?,?,?)",
+                (file_id, name, kind, len(data), who, space_id, made, PRIVATE_TO.get()),
+            )
         return self.file(file_id)
 
     @staticmethod
     def _public(row: sqlite3.Row) -> dict[str, Any]:
-        return {**dict(row), "url": f"{FILES}/{row['id']}"}
+        out = {**dict(row), "url": f"{FILES}/{row['id']}"}
+        return {**out, "private": bool(out.pop("private_to"))}
 
-    def files(self, limit: int = 200) -> list[dict[str, Any]]:
+    def files(self, limit: int = 200, viewer: str = "") -> list[dict[str, Any]]:
+        """The company's files, and those of ``viewer``'s own private threads."""
         with self._db() as db:
-            rows = db.execute("SELECT * FROM files ORDER BY created_at DESC, rowid DESC LIMIT ?", (max(1, min(limit, 1000)),))
+            rows = db.execute("SELECT * FROM files WHERE private_to IN ('', ?) ORDER BY created_at DESC, rowid DESC LIMIT ?", (viewer, max(1, min(limit, 1000))))
             return [self._public(r) for r in rows]
+
+    def seen_by(self, file_id: str, viewer: str) -> bool:
+        with self._db() as db:
+            row = db.execute("SELECT private_to FROM files WHERE id = ?", (str(file_id),)).fetchone()
+        return row is not None and row["private_to"] in {"", viewer}
 
     def file(self, file_id: str) -> dict[str, Any]:
         row = None
