@@ -157,9 +157,11 @@ def build_calendar_router(crew: CrewApp, *, people: Callable[[], list[Mapping[st
         return here().state()
 
     @router.get("/days")
-    def days(first: str, last: str, tz: str = "", _: Person = Depends(me)) -> dict[str, int]:
+    def days(first: str, last: str, tz: str = "", _: Person = Depends(me)) -> dict[str, Any]:
+        """``more``: there was so much that some repeating events are not counted."""
         with _plain_errors():
-            return here().days(as_day(first), as_day(last), tz or here().home)
+            count, more = here().count_days(as_day(first), as_day(last), tz or here().home)
+            return {"days": count, "more": more}
 
     @router.get("/next")
     def next_one(after: str, tz: str = "", _: Person = Depends(me)) -> dict[str, str]:

@@ -7,6 +7,8 @@ import random
 import re
 import socket
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -31,7 +33,6 @@ from CortexOS.crew import (
     find_index,
     mail,
     outputs,
-    signin,
 )
 from CortexOS.crew.calendar_store import Calendar, CalendarError, dates, free_times
 from CortexOS.crew.netie_brain import Person
@@ -473,7 +474,7 @@ def test_a_hostile_file_is_refused_or_read_within_its_limits(http: TestClient) -
     got = quick(lambda: bring(http, endless), 30)
     assert got["new"] == 5000
     page = quick(lambda: ok(http.get("/crew/calendar?first=2130-01-01&last=2130-01-31")), 8)
-    assert len(page["items"]) == calendar_store.MAX_SHOWN and page["more"] > 0
+    assert len(page["items"]) == calendar_store.MAX_SHOWN and page["more"] is True
     assert http.get("/crew/calendar?first=1970-01-02&last=2199-12-31").status_code == 422
     ok(http.post("/crew/calendar/undo", json={"change": got["change"]}))
     assert not listed(http)
@@ -924,3 +925,120 @@ def test_a_moved_time_given_in_utc_takes_the_right_day_out(http: TestClient) -> 
               "UID:s\nRECURRENCE-ID:20270105T230000Z\nSUMMARY:Early, moved\nDTSTART:20270106T060000Z\nDTEND:20270106T070000Z", "UID:s\nRECURRENCE-ID:20270106T230000Z\nSTATUS:CANCELLED\nDTSTART:20270106T230000Z")  # fmt: skip
     bring(http, raw)
     assert listed(http) == [("2027-01-04T07:00", "Early"), ("2027-01-06T14:00", "Early, moved")]
+
+
+# -- what an independent attacker found
+
+
+def test_who_is_in_a_private_event_is_not_told_by_what_is_free(store: Calendar) -> None:
+    span = {"from": "2027-01-05", "to": "2027-01-05", "minutes": 60}
+
+    def free(person: str = "") -> str:
+        got = calendar_store.run_tool("calendar_free", {**span, **({"person": person} if person else {})}, "Helper")
+        return re.search(r'"free_starts": (\{.*?\})', got)[1]  # type: ignore[index]
+
+    nothing = free("Nobody At All")
+    store.new(ev("Tests", "2027-01-05T10:00", "2027-01-05T11:00", who=[{"name": "Dr Tan"}, {"id": "p-ben", "name": "Ben Tan"}], private=True), ANN)
+    assert "10:00" in nothing and free("Dr Tan") == free("Ben Tan") == free("Nobody At All") == nothing
+    assert "10:00" not in free("Ann Lee") and "10:00" not in free()  # that Ann is busy then is on everybody's page
+    store.new(ev("Open", "2027-01-05T14:00", "2027-01-05T15:00", who=[{"name": "Dr Tan"}]), ANN)
+    assert '"14:00"' not in free("dr tan") and "10:00" in free("dr tan")
+
+
+def test_a_password_is_covered_wherever_it_is_typed(http: TestClient) -> None:
+    word = "hunter2secret"
+    said = f"Wifi password: {word}"
+    made = ok(http.post("/crew/calendar/events", json=ev(who=[{"name": said}])), 201)
+    page = ok(http.post("/crew/calendar/pages", json={"title": said, "about": said, "place": said, "contact": said, "hours": HOURS, "questions": [{"label": said, "help": said, "type": "choice", "options": [said, "None"]}]}), 201)
+    link = ok(http.post(f"/crew/calendar/pages/{page['id']}/link", json={"on": True}))["link"]
+    calendar_store.run_tool("calendar_suggest", {"title": "Call", "start": "2027-01-06T10:00", "end": "2027-01-06T10:30", "why": said, "who": [said]}, "Helper")
+    bring(http, ics(f'UID:p\nSUMMARY:With them\nDTSTART:20270106T010000Z\nATTENDEE;CN="{said}":mailto:a@example.com'))
+    assert ok(http.get("/crew/calendar/suggestions"))["suggestions"] and "Wifi password" in http.get(f"/book/{link}").text
+    for path in (f"/crew/calendar/events/{made['id']}", "/crew/calendar?first=2027-01-01&last=2027-01-31", "/crew/calendar/all.ics", "/crew/calendar/pages", "/crew/calendar/suggestions", f"/book/{link}"):
+        assert word not in http.get(path).text, path
+    with calendar_store.current()._open() as db:
+        assert word not in "\n".join(db.iterdump())
+
+
+def test_a_year_of_a_thousand_daily_events_is_counted_quickly_and_rightly(store: Calendar, monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = ics(*(f"UID:d{n}\nSUMMARY:D{n}\nDTSTART;TZID={('Asia/Kuala_Lumpur', 'Europe/Berlin')[n % 2]}:20260101T{n % 24:02d}{n % 60:02d}00\nDURATION:PT2H\nRRULE:FREQ=DAILY" for n in range(1000)))
+    store.bring_in(raw, ANN, look=False)
+    year = (date(2027, 1, 1), date(2027, 12, 31))
+    got, more = quick(lambda: store.count_days(*year, calendar_store.HOME), 3)
+    assert not more and len(got) == 365
+    page = quick(lambda: store.between(*year, calendar_store.HOME, "p-ann"), 3)
+    assert len(page["items"]) == calendar_store.MAX_SHOWN and page["more"] is True
+    # adding gives what the zones give, also in the weeks in which the clock changes
+    weeks = [(d, d + timedelta(days=4), "Europe/Berlin", "p-ann") for d in (date(2027, 3, 26), date(2027, 6, 1), date(2027, 10, 29))]
+    fast = [(store.days(*w[:3]), store.between(*w)["items"]) for w in weeks]
+    with monkeypatch.context() as slowly:
+        slowly.setattr(calendar_store, "_away", lambda _name, _day: None)
+        assert [(store.days(*w[:3]), store.between(*w)["items"]) for w in weeks] == fast
+    # and where it is too much, that is said
+    monkeypatch.setattr(calendar_store, "MAX_COUNTED", 500)
+    assert store.count_days(*year, calendar_store.HOME)[1] is True
+
+
+def test_a_booking_is_told_again_when_the_app_was_killed_before(tmp_path: Path) -> None:
+    """The process ends at the very moment the listener is called. The next one hears of it, and hears of it once."""
+    code = f"""
+import os, sys
+from pathlib import Path
+from CortexOS.crew import calendar_store, company
+from tests.test_crew_calendar import ANN, NOON, page_of, who
+from datetime import date
+company.configure(Path(sys.argv[1])); store = calendar_store.configure(Path(sys.argv[1])); store.clock = lambda: float({NOON})
+page = page_of(store); t = store.free(page, date(2027, 1, 5), date(2027, 1, 5))["2027-01-05"][0]
+calendar_store.on_asked(lambda b: os._exit(9))
+store.book(page["link"], {{"t": t, **who()}}, "a", "1.1.1.1")
+"""
+    done = subprocess.run([sys.executable, "-c", code, str(tmp_path)], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=60, check=False)
+    assert done.returncode == 9, done.stderr
+    company.configure(tmp_path)
+    store = calendar_store.configure(tmp_path)
+    store.clock = lambda: float(NOON)
+    assert store.tell() == 0  # nobody listens yet: it is not lost by that
+    heard: list[dict[str, Any]] = []
+    calendar_store.on_asked(heard.append)
+    calendar_store.on_asked(heard.append)  # the same one twice is one
+    end = time.monotonic() + 30
+    while not heard and time.monotonic() < end:  # by itself, soon after the start
+        time.sleep(0.1)
+        if calendar_store._watch is not None and time.monotonic() > end - 25:
+            store.tell()  # another test may have started the watch long ago, and its next round is far
+    assert [(b["name"], b["start"], b["state"]) for b in heard] == [("Visitor 0", "2027-01-05T09:00", "asked")]
+    assert store.tell() == 0 and len(heard) == 1
+    company.default_store().close()
+
+
+def test_an_automation_hears_of_a_booking_once_also_when_it_is_told_twice(store: Calendar, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from CortexOS.crew import tables_store, when
+
+    monkeypatch.setattr(tables_store, "_CURRENT", None)
+    tables_store.configure(tmp_path)
+    ill = [True]
+
+    def booked(b: dict[str, Any]) -> None:
+        when.booked(b)
+        if ill[0]:
+            raise RuntimeError("it stopped after writing it down and before it came back")
+
+    calendar_store.on_asked(booked)
+    page = page_of(store)
+    store.book(page["link"], {"t": store.free(page, date(2027, 1, 5), date(2027, 1, 5))["2027-01-05"][0], **who()}, "a", "1.1.1.1")
+    ill[0] = False
+    assert store.tell() == 1 and store.tell() == 0
+    assert len(when.current().store.all("SELECT * FROM booked")) == 1
+
+
+def test_a_file_from_before_is_opened_and_its_bookings_are_not_told_again(tmp_path: Path, store: Calendar) -> None:
+    page = page_of(store)
+    store.book(page["link"], {"t": store.free(page, date(2027, 1, 5), date(2027, 1, 5))["2027-01-05"][0], **who()}, "a", "1.1.1.1")
+    with store._open() as db:
+        db.execute("ALTER TABLE bookings DROP COLUMN told")
+    again = Calendar(tmp_path, clock=store.clock)
+    calendar_store.put(again)
+    heard: list[Any] = []
+    calendar_store.on_asked(heard.append)
+    assert again.tell() == 0 and not heard
+    again.close()

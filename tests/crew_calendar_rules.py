@@ -51,6 +51,15 @@ RULES: dict[str, tuple[str, str, str, str]] = {
     "another website": (ROUTES, 'if (origin and origin.split("://", 1)[-1] != request.headers.get("host", "")) or', "if", "test_what_a_visitor_writes"),
     "markup in an answer": (ROUTES, "e, name, kind = html.escape, q", "e, name, kind = (lambda t: t), q", "test_what_a_visitor_writes"),
     "an owner opens a page": (ROUTES, 'if who.role != OWNER and (body.get("on") is True or page["host"] != who.id):', "if False:", "test_an_owner_opens_a_page"),
+    "names in a private event": (STORE, 'who = json.loads(row["who"]) if store.sees(row, "") else []', 'who = json.loads(row["who"])', "test_who_is_in_a_private_event"),
+    "a password in a name": (STORE, 'secret_mask.kept(_line(given.get("name"), 120, "A name"))', '_line(given.get("name"), 120, "A name")', "test_a_password_is_covered"),
+    "a password on a booking page": (STORE, 'secret_mask.kept(_line(given.get("contact"), 200, "How to reach you"))', '_line(given.get("contact"), 200, "How to reach you")', "test_a_password_is_covered"),
+    "a password in a reason": (STORE, 'secret_mask.kept(_line(given.get("why"), 300, "The reason"))', '_line(given.get("why"), 300, "The reason")', "test_a_password_is_covered"),
+    "the most that is counted": (STORE, "                if not left:\n                    break\n", "", "test_a_year_of_a_thousand"),
+    "times by adding": (STORE, "return int((seen.pop() or timedelta()).total_seconds()) if len(seen) == 1 else None", "return None", "test_a_year_of_a_thousand"),
+    "adding only where the clock stands still": (STORE, "if len(seen) == 1 else None", "", "test_a_year_of_a_thousand"),
+    "not told is kept": (STORE, "?, ?, 0)\",", "?, ?, 1)\",", "test_a_booking_is_told_again"),
+    "told only when it came back": (STORE, "            self._deaf.add(mark)\n            return False", "            self._deaf.add(mark)\n            return True", "test_an_automation_hears"),
     "our notes in a file for a customer": (STORE, 'if row["note"] and not busy and (not outside or row.get("said_outside")):', 'if row["note"] and not busy:', "test_a_mail_is_only_written"),
 }  # fmt: skip
 

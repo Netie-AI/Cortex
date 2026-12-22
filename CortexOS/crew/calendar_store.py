@@ -30,6 +30,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
+from heapq import merge
 from itertools import islice
 from pathlib import Path
 from typing import Any
@@ -48,6 +49,7 @@ FIRST_DAY, LAST_DAY = date(1970, 1, 2), date(2199, 12, 31)
 DAY_S = 86400
 MAX_WINDOW = 400  # days in one answer
 MAX_SHOWN = 6000  # times in one answer
+MAX_COUNTED = 400_000  # times counted for the small month
 MAX_SKIPS = 1000
 MAX_EVENTS = 100_000
 MAX_CHANGES = 4000
@@ -85,7 +87,7 @@ CREATE TABLE IF NOT EXISTS pages (
 );
 CREATE TABLE IF NOT EXISTS bookings (
     id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, page_id TEXT NOT NULL, event_id TEXT NOT NULL UNIQUE, once TEXT NOT NULL,
-    at TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT NOT NULL, answers TEXT NOT NULL, UNIQUE (page_id, once)
+    at TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT NOT NULL, answers TEXT NOT NULL, told INTEGER NOT NULL DEFAULT 1, UNIQUE (page_id, once)
 );
 CREATE TABLE IF NOT EXISTS suggestions (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, who TEXT NOT NULL, why TEXT NOT NULL, event_id TEXT NOT NULL, version INTEGER NOT NULL,
@@ -157,6 +159,27 @@ def as_wall(value: Any, what: str) -> datetime:
 
 def _said(at: datetime) -> str:
     return at.isoformat(timespec="minutes")
+
+
+@lru_cache(maxsize=50_000)
+def _away(name: str, day: int) -> int | None:
+    """Seconds from UTC, when the clock of a zone does not change from the day before to the day after (days since 1970). Else nothing.
+
+    A year has a handful of days on which it changes. On all others a time is worked out by adding, which is what makes
+    thousands of repeating events quick.
+    """
+    tz = zone(name)
+    seen = {datetime.fromtimestamp((day + n) * DAY_S, tz).utcoffset() for n in (-1, 0, 1, 2)}
+    return int((seen.pop() or timedelta()).total_seconds()) if len(seen) == 1 else None
+
+
+def _day_on(at: int, tz: ZoneInfo) -> int:
+    """The day on which a moment falls on this clock, in days since 1970."""
+    away = _away(tz.key, at // DAY_S)
+    return (at + away) // DAY_S if away is not None else to_wall(at, tz).toordinal() - _EPOCH
+
+
+_EPOCH = date(1970, 1, 1).toordinal()
 
 
 @dataclass(frozen=True)
@@ -322,10 +345,20 @@ def times(row: Mapping[str, Any], window: Window) -> Iterator[Time]:
         return
     tz = zone(row["zone"])
     wall = to_wall(start, tz)
+    clock, name = wall.hour * 3600 + wall.minute * 60 + wall.second, row["zone"]
     for day in dates(rep, wall.date(), to_wall(lo - long, tz).date() - timedelta(days=1), to_wall(hi, tz).date()):
-        at = to_utc(datetime.combine(day, wall.time()), tz)
-        if at < hi and at + long > lo and day.isoformat() not in skips:
-            yield at, at + long, day.isoformat()
+        number = day.toordinal() - _EPOCH
+        away = _away(name, number)
+        at = number * DAY_S + clock - away if away is not None else to_utc(datetime.combine(day, wall.time()), tz)
+        if at < hi and at + long > lo:
+            on = day.isoformat()
+            if on not in skips:
+                yield at, at + long, on
+
+
+def _line_of(n: int, row: sqlite3.Row, window: Window) -> Iterator[tuple[int, int, int, sqlite3.Row, Time]]:
+    for at in times(row, window):
+        yield at[0], -at[1], n, row, at
 
 
 def _first_day(row: Mapping[str, Any]) -> date:
@@ -372,7 +405,7 @@ def _people(value: Any) -> list[dict[str, str]]:
     out: list[dict[str, str]] = []
     for one in value:
         given = one if isinstance(one, Mapping) else {"name": one}
-        name, rid = _line(given.get("name"), 120, "A name"), str(given.get("id") or "")
+        name, rid = secret_mask.kept(_line(given.get("name"), 120, "A name")), str(given.get("id") or "")
         if not name or (rid and not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", rid)):
             raise CalendarError("Each person needs a name.")
         person = {"id": rid, "name": name} if rid else {"name": name}
@@ -549,11 +582,13 @@ def check_page(given: Mapping[str, Any], home: str = HOME) -> dict[str, Any]:
             raise CalendarError(str(exc)) from exc
         if len(questions) > 10:
             raise CalendarError("Ask 10 questions at most.")
+    for q in questions:  # a visitor reads all of this
+        q |= {k: secret_mask.kept(q[k]) for k in ("label", "help", "options") if k in q}
     name = str(given.get("zone") or home)
     zone(name)
     return {
-        "title": title, "about": _lines(given.get("about"), 1500, "The text"), "place": _line(given.get("place"), 300, "The place"),
-        "contact": _line(given.get("contact"), 200, "How to reach you"), "minutes": minutes, "every": _number(given, "every", "How often a time starts", 5, 720, minutes),
+        "title": secret_mask.kept(title), "about": secret_mask.kept(_lines(given.get("about"), 1500, "The text")), "place": secret_mask.kept(_line(given.get("place"), 300, "The place")),
+        "contact": secret_mask.kept(_line(given.get("contact"), 200, "How to reach you")), "minutes": minutes, "every": _number(given, "every", "How often a time starts", 5, 720, minutes),
         "hours": hours, "zone": name, "gap_before": _number(given, "gap_before", "The gap before", 0, 480, 0), "gap_after": _number(given, "gap_after", "The gap after", 0, 480, 0),
         "ahead": _number(given, "ahead", "How far ahead", 1, 365, 30), "notice": _number(given, "notice", "The notice", 0, 24 * 60, 4),
         "most": _number(given, "most", "The most in a day", 0, 100, 0), "questions": questions, "at_once": bool(_yes(given, "at_once", False)),
@@ -837,7 +872,7 @@ def _file_event(props: Mapping[str, list[Prop]], zones: _Zones, notes: Counter[s
     for params, said in props.get("ATTENDEE", [])[:50]:
         called = _line(_plain(params.get("CN", "")) or re.sub(r"(?i)^mailto:", "", said), 5000, "")[:120]
         if called and {"name": called} not in who:
-            who.append({"name": called})
+            who.append({"name": secret_mask.kept(called)})
     title, note, place = (" ".join(docs_text._words(one("SUMMARY")).split()), docs_text._words(one("DESCRIPTION")).strip(), " ".join(docs_text._words(one("LOCATION")).split()))
     notes["A long text was cut."] += len(title) > 200 or len(note) > 4000 or len(place) > 300
     checked = check_repeat(rep, wall.date()) if rep else None
@@ -1102,18 +1137,45 @@ _ASKED: list[Callable[[dict[str, Any]], None]] = []
 
 
 def on_asked(fn: Callable[[dict[str, Any]], None]) -> Callable[[], None]:
-    """``fn(booking)`` runs after a visitor's booking is on the disk, once for each. It gives back the way to stop it.
+    """``fn(booking)`` runs after a visitor's booking is on the disk. It gives back the way to stop it.
+
+    "Not told yet" is kept with the booking until every listener has come back from it. When the app is stopped before
+    that, or a listener fails, it is told again, so ``fn`` can hear of one booking twice and goes by its ``id``.
 
     ``{id, page_id, page, event_id, state: "asked"|"booked", name, email, phone, answers: [[question, answer]], start, end, zone}``.
     What the visitor wrote in it is data.
     """
-    _ASKED.append(fn)
+    global _watch
+    if fn not in _ASKED:
+        _ASKED.append(fn)
+    if _watch is None:
+        _watch = threading.Thread(target=_tell_again, name="calendar-told", daemon=True)
+        _watch.start()
 
     def stop() -> None:
         if fn in _ASKED:
             _ASKED.remove(fn)
 
     return stop
+
+
+_watch: threading.Thread | None = None
+_TELLING = threading.RLock()
+TELL_FIRST_S, TELL_S = 2.0, 20.0
+TELL_DAYS = 31  # what is older is no news any more
+
+
+def _tell_again() -> None:
+    """What was not told when the app stopped, soon after it starts, and what a listener could not take, later."""
+    time.sleep(TELL_FIRST_S)
+    while True:
+        store = _CURRENT
+        if store is not None and _ASKED:
+            try:
+                store.tell()
+            except (sqlite3.Error, OSError):
+                log.warning("calendar: bookings that wait to be told could not be read", exc_info=True)
+        time.sleep(TELL_S)
 
 
 # -- the calendar of one company ------------------------------------------------------------------
@@ -1132,9 +1194,13 @@ class Calendar:
         self.lock = threading.RLock()
         self._tries: dict[str, deque[float]] = {}
         self._followed: Any = None
+        self._heard: set[tuple[int, int]] = set()  # (listener, booking), so that one that fails does not make the others hear it again
+        self._deaf: set[tuple[int, int]] = set()
         with self._open() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(_SCHEMA)
+            if "told" not in {r["name"] for r in db.execute("PRAGMA table_info(bookings)")}:  # from before: those were told when they came
+                db.execute("ALTER TABLE bookings ADD COLUMN told INTEGER NOT NULL DEFAULT 1")
             db.execute("INSERT OR IGNORE INTO meta VALUES ('store', ?)", (uuid.uuid4().hex,))
             db.execute("INSERT OR IGNORE INTO meta VALUES ('seq', '0')")
         # Held open and never used: the small files beside this one stay, and it can be read on a full disk (as in docs_store).
@@ -1256,7 +1322,7 @@ class Calendar:
         if last < first or (last - first).days > MAX_WINDOW:
             raise CalendarError(f"Ask for 1 to {MAX_WINDOW} days at a time.")
         window, words = Window.of(first, last, zone(tz)), q.casefold().split()[:8]
-        found: list[tuple[int, int, int, sqlite3.Row, Time]] = []
+        lines: list[Iterator[tuple[int, int, int, sqlite3.Row, Time]]] = []
         names = _Names()
         with self._open() as db:
             rows = self._in(db, window)
@@ -1267,26 +1333,48 @@ class Calendar:
                 text = f"{seen['title']} {seen['place']} {seen['note']} {seen['who']} {names.of(seen['about'])}".casefold()
                 if not all(w in text for w in words):
                     continue
-            for at in times(row, window):
-                found.append((at[0], -at[1], n, row, at))
-        found.sort(key=lambda f: f[:3])
-        return {"items": [self._shown(r, me, at, window.tz, names) for *_, r, at in found[:MAX_SHOWN]], "more": max(0, len(found) - MAX_SHOWN), "seq": seq}
+            lines.append(_line_of(n, row, window))
+        # each event gives its times in order, so the first ones of all are found without working the others out
+        found = list(islice(merge(*lines, key=lambda f: f[:3]), MAX_SHOWN + 1))
+        return {"items": [self._shown(r, me, at, window.tz, names) for *_, r, at in found[:MAX_SHOWN]], "more": len(found) > MAX_SHOWN, "seq": seq}
 
     def days(self, first: date, last: date, tz: str) -> dict[str, int]:
-        """How many things each day has, for the small month."""
+        return self.count_days(first, last, tz)[0]
+
+    def count_days(self, first: date, last: date, tz: str) -> tuple[dict[str, int], bool]:
+        """(how many things each day has, whether there was too much to count it all). Events that do not repeat come first."""
         if last < first or (last - first).days > MAX_WINDOW:
             raise CalendarError(f"Ask for 1 to {MAX_WINDOW} days at a time.")
-        window, out = Window.of(first, last, zone(tz)), Counter()
+        window, begin = Window.of(first, last, zone(tz)), first.toordinal() - _EPOCH
+        many, left = [0] * ((last - first).days + 1), MAX_COUNTED
         with self._open() as db:
             rows = self._in(db, window)
-        for row in rows:
-            for start, end, _ in times(row, window):
-                day, until = (day_of(start), day_of(end - 1)) if row["all_day"] else (to_wall(start, window.tz).date(), to_wall(end - 1, window.tz).date())
-                day, until = max(day, first), min(until, last)
-                while day <= until:
-                    out[day.isoformat()] += 1
-                    day += timedelta(days=1)
-        return dict(out)
+        known: dict[int, int | None] = {}  # of this clock, by day
+        name, size = window.tz.key, len(many)
+        for row in sorted(rows, key=lambda r: bool(r["repeat"])):
+            whole, long = row["all_day"], row["end_at"] - row["start_at"] - 1
+            for start, _, _ in times(row, window):
+                day = start // DAY_S
+                if day not in known:
+                    known[day] = _away(name, day)
+                away = 0 if whole else known[day]
+                if away is not None and long < DAY_S:
+                    at = start + away
+                    a, z = at // DAY_S - begin, (at + long) // DAY_S - begin
+                else:
+                    a, z = (day - begin, (start + long) // DAY_S - begin) if whole else (_day_on(start, window.tz) - begin, _day_on(start + long, window.tz) - begin)
+                if a == z:
+                    if 0 <= a < size:
+                        many[a] += 1
+                else:
+                    for n in range(max(0, a), min(size - 1, z) + 1):
+                        many[n] += 1
+                left -= 1
+                if not left:
+                    break
+            if not left:
+                break
+        return {(first + timedelta(days=n)).isoformat(): k for n, k in enumerate(many) if k}, not left
 
     def next_after(self, day: date, tz: str) -> str:
         """The first day after this one that has something, so an empty page can say where to look. Empty when there is none within two years."""
@@ -1760,25 +1848,53 @@ class Calendar:
                 "who": json.dumps([{"id": host.id, "name": host.name}], ensure_ascii=False), "about": self._known_customer(person["email"]) if page["at_once"] else "", "note": "", "repeat": "", "private": 0, "busy": 1,
             }, host, asked=int(not page["at_once"]), source=f"booking:{row['id']}", made_by="booking page"), "booking page")  # fmt: skip
             key = secrets.token_urlsafe(18)
-            number = db.execute(
-                "INSERT INTO bookings (key, page_id, event_id, once, at, name, email, phone, answers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            db.execute(
+                "INSERT INTO bookings (key, page_id, event_id, once, at, name, email, phone, answers, told) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
                 (key, row["id"], event["id"], once, datetime.fromtimestamp(self.now(), UTC).isoformat(timespec="seconds"), person["name"], person["email"], person["phone"], json.dumps(person["answers"], ensure_ascii=False)),
-            ).lastrowid  # fmt: skip
+            )  # fmt: skip
         self.told("booking page", "booking.asked" if event["asked"] else "booking.made", f"event {event['id']}")
-        tz_ = zone(event["zone"])
-        self._tell({
-            "id": number, "page_id": row["id"], "page": page["title"], "event_id": event["id"], "state": "asked" if event["asked"] else "booked", **person,
-            "start": _said(to_wall(event["start_at"], tz_)), "end": _said(to_wall(event["end_at"], tz_)), "zone": event["zone"],
-        })  # fmt: skip
+        self.tell()
         return key
 
-    @staticmethod
-    def _tell(booking: dict[str, Any]) -> None:
-        for fn in list(_ASKED):
-            try:
-                fn(dict(booking))
-            except Exception:  # noqa: BLE001 - the booking is kept, whatever another part makes of it
-                log.exception("calendar: a listener for bookings failed")
+    def tell(self) -> int:
+        """Tell the listeners of every booking that nobody has heard of yet. How many are told now.
+
+        The company stays the one that is open while this runs: a listener writes in the company that is open.
+        """
+        from CortexOS.crew import companies
+
+        done = 0
+        with companies.SWITCH, _TELLING:
+            if not _ASKED or _CURRENT is not self:
+                return 0  # it stays "not told", and is told when this company is open and somebody listens
+            since = datetime.fromtimestamp(self.now() - TELL_DAYS * DAY_S, UTC).isoformat(timespec="seconds")
+            with self._open() as db:
+                rows = db.execute("SELECT b.*, e.start_at, e.end_at, e.zone, e.asked, p.body FROM bookings b JOIN events e ON e.id = b.event_id JOIN pages p ON p.id = b.page_id WHERE NOT b.told AND b.at > ? ORDER BY b.id LIMIT 200", (since,)).fetchall()
+            for r in rows:
+                tz = zone(r["zone"])
+                booking = {
+                    "id": r["id"], "page_id": r["page_id"], "page": json.loads(r["body"])["title"], "event_id": r["event_id"], "state": "asked" if r["asked"] else "booked",
+                    **{k: r[k] for k in ("name", "email", "phone")}, "answers": json.loads(r["answers"]), "start": _said(to_wall(r["start_at"], tz)), "end": _said(to_wall(r["end_at"], tz)), "zone": r["zone"],
+                }  # fmt: skip
+                if all([self._told(fn, booking) for fn in list(_ASKED)]):
+                    with self.change() as db:
+                        db.execute("UPDATE bookings SET told = 1 WHERE id = ?", (r["id"],))
+                    done += 1
+        return done
+
+    def _told(self, fn: Callable[[dict[str, Any]], None], booking: dict[str, Any]) -> bool:
+        mark = (id(fn), booking["id"])
+        if mark in self._heard:
+            return True
+        try:
+            fn(dict(booking))
+        except Exception:  # noqa: BLE001 - the booking is kept, whatever another part makes of it, and is told again
+            if mark not in self._deaf:
+                log.exception("calendar: a listener for bookings failed. It is told again")
+            self._deaf.add(mark)
+            return False
+        self._heard.add(mark)
+        return True
 
     @staticmethod
     def _known_customer(email: str) -> str:
@@ -1864,7 +1980,7 @@ class Calendar:
     # -- what a helper suggests. Only a person's yes puts it in
 
     def suggest(self, given: Mapping[str, Any], who: str) -> dict[str, Any]:
-        why, event_id = _line(given.get("why"), 300, "The reason"), str(given.get("event") or "")
+        why, event_id = secret_mask.kept(_line(given.get("why"), 300, "The reason")), str(given.get("event") or "")
         with self.change() as db:
             if db.execute("SELECT COUNT(*) AS n FROM suggestions WHERE state = 'waiting'").fetchone()["n"] >= MAX_WAITING:
                 raise CalendarError("Too many suggestions wait for an answer already.", 409)
@@ -2142,8 +2258,9 @@ def run_tool(name: str, args: Any, who: str) -> str:
             if size > 6200:
                 break
             rows.append(one)
-        left = len(got["items"]) + got["more"] - len(rows)
-        return _marked({"zone": home, "events": rows, **({"not_shown": left, "hint": "Ask for fewer days to see the rest."} if left else {})})
+        left = len(got["items"]) - len(rows)
+        said = f"{left} or more" if got["more"] else left
+        return _marked({"zone": home, "events": rows, **({"not_shown": said, "hint": "Ask for fewer days to see the rest."} if left or got["more"] else {})})
     except CalendarError as exc:
         return f"DENIED: {exc}"
     except (sqlite3.Error, OSError) as exc:
@@ -2159,7 +2276,9 @@ def _free_tool(store: Calendar, args: Mapping[str, Any], first: date, last: date
     window, busy = Window.of(first, last, tz), []
     with store._open() as db:
         for row in store._in(db, window, " AND busy"):
-            names = {p["name"].casefold() for p in json.loads(row["who"])} | {row["owner_name"].casefold()}
+            # who is in a private event is not told, and a gap that only one name has would tell it: it counts for its owner alone
+            who = json.loads(row["who"]) if store.sees(row, "") else []
+            names = {p["name"].casefold() for p in who} | {row["owner_name"].casefold()}
             if person and person.casefold() not in names:
                 continue
             for a, b, _ in times(row, window):
