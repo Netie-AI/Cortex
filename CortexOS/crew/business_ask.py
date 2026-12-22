@@ -29,7 +29,7 @@ SPEC: dict[str, Any] = {
             "clear question in plain words. Name the period and what to count. The answer comes "
             "from the live database with the company's own definitions, so use it before "
             "guessing or asking the person for a file. One question for each call. Quote its "
-            "figures exactly. If it says it cannot answer, say that."
+            "figures exactly and tell the person which date or period they are for. If it says it cannot answer, say that."
         ),
         "parameters": {
             "type": "object",
@@ -93,6 +93,8 @@ def run(question: str) -> str:
         return "DENIED: only sample data answered, not the company's own"
     if got.get("abstained"):
         return f"NO ANSWER from the business data: {answer}"[:OUT_CHARS]
+    if isinstance(got.get("as_of"), str) and got["as_of"].strip():
+        answer += f"\n(data as of {got['as_of'].strip()[:40]})"
     rows = got.get("rows")
     text = answer + (_table(rows) if isinstance(rows, list) else "")
     return text if len(text) <= OUT_CHARS else text[:OUT_CHARS] + "\n(cut here: ask for less)"

@@ -48,6 +48,11 @@ def test_answer_and_rows_come_through(dms) -> None:
     assert seen == [("/v1/chat/ask", {"question": "Who owes most?", "space_id": "space-1"})]
 
 
+def test_the_date_of_the_data_is_passed_on(dms) -> None:
+    dms[0]["body"] = {"text": "RM 5.", "as_of": "2026-12-21"}
+    assert business_ask.run("owed?") == "RM 5.\n(data as of 2026-12-21)"
+
+
 def test_a_cut_list_says_so(dms) -> None:
     dms[0]["body"] = {"text": "All.", "rows": [{"n": i} for i in range(101)]}
     assert "first 100 of 101" in business_ask.run("list")

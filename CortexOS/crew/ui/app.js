@@ -140,6 +140,7 @@ function drawLog(stick) {
   }
   const out = []; let steps = [], made = [], day = "";
   const flush = (live) => {
+    steps = steps.filter((m, i) => !i || stepText(m).bad || stepText(m).text !== stepText(steps[i - 1]).text || stepText(m).more);
     if (steps.length) { const k = steps[0].id, last = stepText(steps.at(-1)), bad = steps.filter((m) => stepText(m).bad).length;
       out.push(`<details class="steps" data-k="${esc(k)}"${open.has(k) ? " open" : ""}><summary>${live ? esc(last.text) : steps.length === 1 ? esc(last.text) : `${steps.length} steps${bad ? `, ${bad} not done` : ""}`}</summary><ol>${steps.map((m) => { const s = stepText(m); return `<li class="${s.bad ? "bad" : ""}">${esc(s.text)}${s.more ? `<small>${esc(s.more)}</small>` : ""}</li>`; }).join("")}</ol></details>`); }
     steps = [];
@@ -206,7 +207,7 @@ function listen() {
 }
 
 /* ---- sending ---- */
-function grow() { const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 180) + "px"; }
+function grow() { const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 180) + "px"; t.style.overflowY = t.scrollHeight > 180 ? "auto" : "hidden"; }
 function drawPending() { $("pending").innerHTML = S.pending.map((f, i) => `<button class="file" type="button" data-unpick="${i}" title="Remove"><i>${esc(ext(f.name))}</i><span>${esc(f.name)}</span><span aria-hidden="true">&times;</span><span class="sr">Remove</span></button>`).join(""); }
 async function upload(id, f) {
   const res = await fetch(`/crew/bots/${id}/files?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
@@ -318,7 +319,7 @@ addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("panel").hidde
 $("log").onscroll = () => { $("jump").hidden = near(); }; $("jump").onclick = () => { $("log").scrollTop = $("log").scrollHeight; };
 setInterval(() => { if (document.hidden) return; loadBots().catch(() => {}); if (++S.tick % 6 === 0 || !S.status?.model_ok) loadStatus().catch(() => {}); }, 10000);
 (async () => {
-  drawTop(); drawLog();
+  drawTop(); drawLog(); grow();
   try { [S.templates] = await Promise.all([api("/bots/templates"), loadBots(), loadStatus()]); } catch (e) { $("log").innerHTML = `<div class="empty"><h1>Netie Crew is not answering</h1><p class="mute">${esc(e.message)}</p><button class="btn btn--main" type="button" data-reload>Try again</button></div>`; return; }
   const want = location.hash.slice(1), id = S.bots.some((b) => b.id === want) ? want : S.bots[0]?.id;
   if (id && (innerWidth > 760 || want === id)) await safe(openBot)(id); else drawLog();
