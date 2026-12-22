@@ -135,6 +135,11 @@ def app(folder: Path) -> FastAPI:
     for router in (build_activity_router(crew), build_company_router(crew), build_docs_router(crew, figures=lambda: FIGURES)):
         made.include_router(router)
 
+    @made.get("/art/{name}")
+    def art(name: str) -> Response:
+        path = UI / "art" / name
+        return Response(path.read_bytes(), media_type="image/png") if path.name == name and path.is_file() else Response(status_code=404)
+
     @made.get("/{name}")
     def file(name: str) -> Response:
         path = UI / ("app.html" if name == "app" else name)

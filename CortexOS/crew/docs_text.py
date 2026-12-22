@@ -32,7 +32,7 @@ _ID = re.compile(r"[a-z0-9]{4,24}")
 _MARK = {"b": "**", "i": "*", "s": "~~"}
 _SPLIT = "\ue000"  # where one writer pressed Enter, while the words are merged as one
 #: Controls and private characters nobody types. Tabs and new lines are handled apart.
-_JUNK = re.compile("[\x00-\x08\x0b-\x1f\x7f\ue000\ufdd0-\ufdef\ufeff\ufffe\uffff]")
+_JUNK = re.compile("[\x00-\x08\x0b-\x1f\x7f\x85\ue000\ufdd0-\ufdef\ufeff\ufffe\uffff]")
 _CJK = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\U00020000-\U0003134f"
 _TOKEN = re.compile(rf"\*\*|~~|\\.|\]\([^()\s]*\)|[{_CJK}]|[^\W{_CJK}]+|\s|.", re.S)
 
@@ -209,6 +209,8 @@ def tidy(raw: Mapping[str, Any]) -> Block:
     also = " ".join(_words(raw.get("also")).split())[:80]
     if also:
         out["also"] = also
+        if isinstance(raw.get("of"), str) and _ID.fullmatch(raw["of"]):  # the line it clashed with
+            out["of"] = raw["of"]
     return out
 
 
@@ -602,13 +604,13 @@ def _merge_block(b: Block | None, m: Block, t: Block, who: str) -> list[Block]:
     if m["k"] == "table" and t["k"] == "table":
         rows = _merge_rows(start.get("rows") or [], m["rows"], t["rows"]) if start["k"] == "table" else None
         if rows is None and m["rows"] != t["rows"]:
-            return [tidy(out), {**m, "id": new_id(), "also": who}]
+            return [tidy(out), {**m, "id": new_id(), "also": who, "of": t["id"]}]
         return [tidy({**out, "rows": rows or t["rows"]})]
     if "table" in (m["k"], t["k"]) or "hr" in (m["k"], t["k"]):
-        return [t] if text_of(m) == text_of(start) else [t, {**m, "id": new_id(), "also": who}]
+        return [t] if text_of(m) == text_of(start) else [t, {**m, "id": new_id(), "also": who, "of": t["id"]}]
     text, second = merge_text(start.get("t", ""), m.get("t", ""), t.get("t", ""), raw=out["k"] == "code")
     first = tidy({**out, "t": text})
-    return [first] if second is None else [first, tidy({**out, "id": new_id(), "t": second, "also": who})]
+    return [first] if second is None else [first, tidy({**out, "id": new_id(), "t": second, "also": who, "of": t["id"]})]
 
 
 def _splits(base: dict[str, Block], side: list[Block], other: dict[str, Block]) -> dict[str, tuple[Block, Block]]:
