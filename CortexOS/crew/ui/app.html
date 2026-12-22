@@ -3,39 +3,50 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Netie Crew</title>
-  <meta name="theme-color" content="#edf1f1" media="(prefers-color-scheme: light)" />
-  <meta name="theme-color" content="#111917" media="(prefers-color-scheme: dark)" />
-  <link rel="icon" href="data:," />
+  <title>Netie</title>
+  <meta name="theme-color" content="#e3ebe8" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0b1512" media="(prefers-color-scheme: dark)" />
+  <link rel="manifest" href="/app.webmanifest" />
+  <link rel="icon" href="/art/icon-192.png" type="image/png" />
+  <link rel="apple-touch-icon" href="/art/icon-180.png" />
+  <link rel="stylesheet" href="/look.css" />
   <link rel="stylesheet" href="/app.css" />
   <link rel="stylesheet" href="/company.css" />
   <link rel="stylesheet" href="/co-team.css" />
 </head>
 <body data-view="list" data-page="start">
   <nav class="rail" id="rail" aria-label="Pages">
-    <strong class="brand">Netie Crew</strong>
-    <button class="rail__find" id="railFind" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5L20 20" /></svg><span>Find</span><kbd id="findKey">Ctrl K</kbd></button>
-    <a href="#/today" data-page="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM9 4v16M12 9h4M12 13h4" /></svg><span>Today</span><b class="rail__n" id="railToday" hidden></b></a>
-    <a href="#/helpers" data-page="helpers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11h-9l-4 4v-4H4z" /></svg><span>Helpers</span></a>
-    <a href="#/customers" data-page="customers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M5 20c.6-3.6 3.3-5 7-5s6.4 1.4 7 5" /></svg><span>Customers</span></a>
-    <a href="#/deals" data-page="deals" class="rail__extra"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v5h-4z" /></svg><span>Deals</span></a>
-    <a href="#/tasks" data-page="tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l2 2 3-4M12 7h8M4 16l2 2 3-4M12 16h8" /></svg><span>Tasks</span></a>
-    <a href="#/numbers" data-page="numbers" class="rail__extra"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M5 15l4-5 4 3 6-8" /></svg><span>Numbers</span></a>
-    <a href="#/setup" data-page="setup" class="rail__extra rail__low"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10M8 9l4 4 4-4M4 14v6h16v-6" /></svg><span>Set up</span></a>
-    <a href="#/activity" data-page="activity" class="rail__extra"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4l3 2" /></svg><span>Activity</span></a>
-    <button class="rail__more" id="railMore" type="button" aria-expanded="false" aria-controls="rail"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" /></svg><span>More</span></button>
+    <a class="brand" id="brand" href="#/today" aria-label="Netie, go to Today"><span class="tile" data-tile="28" data-state="still" style="width:28px;height:28px"><svg viewBox="0 0 512 512" aria-hidden="true"><path class="tile__field" d="M0 0H512V512H0Z" /><path class="tile__n" d="M176 352V160H220V194.4C235.5 168 263 154 293.4 154C345.8 154 376 188 376 246.1V352H330V252.3C330 214.9 312 196 282.1 196C244.4 196 222 224 222 262V352Z" /></svg></span><span>Netie</span></a>
+    <a href="#/today" data-page="today"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16v13H4zM4 10.5h16M8 4v4M16 4v4M8 14.5h3" /></svg><span>Today</span><b class="rail__n" id="railToday" hidden></b></a>
+    <a href="#/netie" data-page="netie"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 19V6M6.5 11.2c0-3 2.2-5.2 5.4-5.2s5.6 2.2 5.6 5.6V19" /></svg><span>Netie</span></a>
+    <a href="#/customers" data-page="customers"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2M5 19.5c.7-3.4 3.4-4.9 7-4.9s6.3 1.5 7 4.9" /></svg><span>Customers</span></a>
+    <a href="#/deals" data-page="deals" class="rail__extra"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v5h-4z" /></svg><span>Deals</span></a>
+    <a href="#/plan" data-page="plan" class="rail__extra"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h7M8 12h8M13 18h7M11 6v3a3 3 0 0 0 1 3M16 12v3a3 3 0 0 0 1 3" /></svg><span>Plan</span></a>
+    <a href="#/tasks" data-page="tasks"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l2 2 3.5-4M13 7h7M4 16l2 2 3.5-4M13 16h7" /></svg><span>Tasks</span></a>
+    <a href="#/numbers" data-page="numbers" class="rail__extra"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6 16.5V13M11 16.5V9M16 16.5V5" /></svg><span>Numbers</span></a>
+    <a href="#/setup" data-page="setup" class="rail__extra rail__low"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v9M8.5 9.5L12 13l3.5-3.5M4 14v5.5h16V14" /></svg><span>Set up</span></a>
+    <a href="#/activity" data-page="activity" class="rail__extra"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4.2l3 1.8" /></svg><span>Activity</span></a>
+    <a href="#/care" data-page="care" class="rail__extra"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h3.5l2-5 4 10 2-5H20" /></svg><span>Care</span></a>
+    <button class="rail__more" id="railMore" type="button" aria-haspopup="menu"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" /></svg><span>More</span></button>
   </nav>
+  <header class="bar" id="bar">
+    <a class="icon bar__back" id="barBack" href="#/today" aria-label="Back" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5" /></svg></a>
+    <p class="bar__name" id="barName" aria-hidden="true"></p>
+    <button class="bar__find" id="railFind" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4.5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15 15l4.5 4.5" /></svg><span>Find or do something</span><kbd id="findKey">Ctrl K</kbd></button>
+    <button class="bar__netie" id="dockBtn" type="button" aria-label="Netie" aria-expanded="false" aria-controls="dock" title="Netie (Ctrl J)"><span class="tile" data-tile="24" data-state="still" style="width:24px;height:24px"><svg viewBox="0 0 512 512" aria-hidden="true"><path class="tile__field" d="M0 0H512V512H0Z" /><path class="tile__n" d="M176 352V160H220V194.4C235.5 168 263 154 293.4 154C345.8 154 376 188 376 246.1V352H330V252.3C330 214.9 312 196 282.1 196C244.4 196 222 224 222 262V352Z" /></svg></span><span>Ask Netie</span></button>
+  </header>
   <main class="page" id="page" tabindex="-1" hidden></main>
   <aside class="side" aria-label="Your helpers">
     <header class="side__top">
-      <strong class="brand" id="sideName">Helpers</strong>
-      <button class="btn btn--main" id="newBot" type="button">New helper</button>
+      <h1 id="sideName">Helpers</h1>
+      <button class="btn btn--small" id="newBot" type="button">New helper</button>
     </header>
-    <label class="find"><span class="sr">Find a helper</span><input id="find" type="search" placeholder="Find a helper" autocomplete="off" /></label>
+    <label class="find"><span class="sr">Find a helper</span><input class="input" id="find" type="search" placeholder="Find a helper" autocomplete="off" /></label>
     <nav class="bots" id="bots" aria-label="Helpers"></nav>
     <button class="btn learn" id="learn" type="button">Find work to hand over</button>
     <footer class="side__foot" id="status" role="status"></footer>
   </aside>
+
 
   <main class="chat" aria-label="Conversation">
     <header class="chat__top">
@@ -75,14 +86,17 @@
     <div class="panel__body" id="panelBody" role="tabpanel"></div>
   </aside>
 
+  <section class="dock glass" id="dock" aria-label="Netie" hidden></section>
+
   <dialog class="box" id="botBox"></dialog>
   <dialog class="box box--wide" id="fileBox"></dialog>
   <dialog class="box box--wide" id="mapBox"></dialog>
   <div class="toast" id="toast" role="status" hidden></div>
   <dialog class="box" id="coBox"></dialog>
-  <dialog class="box finder" id="finder" aria-label="Find or jump to"></dialog>
+  <dialog class="finder glass" id="finder" aria-label="Find or do something"></dialog>
   <div class="said" id="said" role="status" hidden></div>
   <script src="/app.js"></script>
+  <script src="/shell.js"></script>
   <script src="/company.js"></script>
   <script src="/co-today.js"></script>
   <script src="/co-customers.js"></script>
@@ -93,5 +107,6 @@
   <script src="/co-activity.js"></script>
   <script src="/co-find.js"></script>
   <script src="/co-team.js"></script>
+  <!-- the joiner adds co-plan, co-netie and co-care here; until then shell.js shows an empty page for each -->
 </body>
 </html>

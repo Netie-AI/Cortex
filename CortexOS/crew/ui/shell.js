@@ -9,7 +9,7 @@
    Look.sheet({title, body, actions, wide, side, onclose})  a dialog; gives {el, close}
    Look.toast(text, {text, run})          one line at the foot, with one action if given
    Look.skeleton(rows)                    grey shapes while something loads
-   Look.move(box, change, sel)            runs change(), then every sel [data-k] in box glides to its new place
+   Look.move(box, change, sel)            runs change(), then what is in box glides to its new place. sel: [data-k], or [data-m]
    Look.go(change, way)                   runs change() inside a view transition; way: in, out or nothing
    Look.picks({rows, bar})                many rows at once, see Tasks
    Look.edit(el, {value, type, save})     turns a piece of text into a field, Enter keeps, Escape puts back
@@ -30,9 +30,10 @@ const Look = globalThis.Look = (() => {
   const ICONS = {
     today: "M4 6.5h16v13H4zM4 10.5h16M8 4v4M16 4v4M8 14.5h3", customers: "M12 4.5a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2M5 19.5c.7-3.4 3.4-4.9 7-4.9s6.3 1.5 7 4.9", deals: "M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v5h-4z",
     plan: "M4 6h7M8 12h8M13 18h7M11 6v3a3 3 0 0 0 1 3M16 12v3a3 3 0 0 0 1 3", tasks: "M4 7l2 2 3.5-4M13 7h7M4 16l2 2 3.5-4M13 16h7", numbers: "M4 20h16M6 16.5V13M11 16.5V9M16 16.5V5", setup: "M12 4v9M8.5 9.5L12 13l3.5-3.5M4 14v5.5h16V14", activity: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4.2l3 1.8",
-    care: "M4 12h3.5l2-5 4 10 2-5H20", helpers: "M8.5 6a2.7 2.7 0 1 0 0 5.400a2.700 2.700 0 0 0 0-5.400M3.500 18.500c.4-2.800 2.300-4.200 5-4.200s4.600 1.400 5 4.200M16 7.200a2.300 2.300 0 0 1 0 4.500M16.800 14.600c2 .3 3.300 1.600 3.700 3.900",
-    find: "M10.5 4.500a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15 15l4.500 4.500", plus: "M12 5v14M5 12h14", more: "M6 12h.01M12 12h.01M18 12h.01", close: "M6.500 6.500l11 11M17.500 6.500l-11 11", back: "M14.500 5.500L8 12l6.500 6.500", list: "M5 7h14M5 12h14M5 17h14",
-    open: "M9 5H5v14h14v-4M13 5h6v6M19 5l-8 8", edit: "M5 19l1-4L16 5l3 3L9 18zM14 7l3 3", bin: "M5 7h14M10 7V4.500h4V7M7 7l.8 12.500h8.400L17 7", check: "M5 12.500l4.500 4.500L19 7.500", mail: "M4 6h16v12H4zM4 7l8 6 8-6", date: "M4 6.500h16v13H4zM4 10.500h16M8 4v4M16 4v4", person: "M12 5a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7M5.500 19c.7-3 3-4.300 6.500-4.300s5.800 1.300 6.500 4.300", move: "M5 12h13M13 7l5 5-5 5", send: "M12 19V5M6 11l6-6 6 6", file: "M7 4h7l4 4v12H7zM14 4v4h4", undo: "M8 5L4 9l4 4M4 9h9a6 6 0 0 1 0 11h-3", keys: "M4 7h16v10H4zM8 14h8M7.500 10.500h.01M11 10.500h.01M14.500 10.500h.01",
+    netie: "M6.5 19V6M6.5 11.2c0-3 2.2-5.2 5.4-5.2s5.6 2.2 5.6 5.6V19",
+    care: "M4 12h3.5l2-5 4 10 2-5H20", helpers: "M8.5 6a2.7 2.7 0 1 0 0 5.4a2.7 2.7 0 0 0 0-5.4M3.5 18.5c.4-2.8 2.3-4.2 5-4.2s4.6 1.4 5 4.2M16 7.2a2.3 2.3 0 0 1 0 4.5M16.8 14.6c2 .3 3.3 1.6 3.7 3.9",
+    find: "M10.5 4.5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15 15l4.5 4.5", plus: "M12 5v14M5 12h14", more: "M6 12h.01M12 12h.01M18 12h.01", close: "M6.5 6.5l11 11M17.5 6.5l-11 11", back: "M14.5 5.5L8 12l6.5 6.5", list: "M5 7h14M5 12h14M5 17h14",
+    open: "M9 5H5v14h14v-4M13 5h6v6M19 5l-8 8", edit: "M5 19l1-4L16 5l3 3L9 18zM14 7l3 3", bin: "M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7", check: "M5 12.5l4.5 4.5L19 7.5", mail: "M4 6h16v12H4zM4 7l8 6 8-6", date: "M4 6.5h16v13H4zM4 10.5h16M8 4v4M16 4v4", person: "M12 5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7M5.5 19c.7-3 3-4.3 6.5-4.3s5.8 1.3 6.5 4.3", move: "M5 12h13M13 7l5 5-5 5", send: "M12 19V5M6 11l6-6 6 6", file: "M7 4h7l4 4v12H7zM14 4v4h4", undo: "M8 5L4 9l4 4M4 9h9a6 6 0 0 1 0 11h-3", keys: "M4 7h16v10H4zM8 14h8M7.5 10.5h.01M11 10.5h.01M14.5 10.5h.01",
   };
   const icon = (name) => svg("svg", { viewBox: "0 0 24 24", class: "ico", "aria-hidden": "true" }, svg("path", { d: ICONS[name] || ICONS.list }));
 
@@ -107,11 +108,11 @@ const Look = globalThis.Look = (() => {
 
   /* ---- motion ---- */
   let springs = null; const spring = () => springs ??= getComputedStyle(doc.documentElement).getPropertyValue("--spring").trim() || "ease-out";
-  const places = (box, sel) => new Map([...box.querySelectorAll(sel)].map((e) => [e.dataset.k, e.getBoundingClientRect()]));
+  const named = (e) => e.dataset.m ?? e.dataset.k, places = (box, sel) => new Map([...box.querySelectorAll(sel)].map((e) => [named(e), e.getBoundingClientRect()]));
   async function move(box, change, sel = "[data-k]") {
     const from = calm() ? null : places(box, sel); await change(); if (!from?.size) return; let n = 0;
     for (const e of box.querySelectorAll(sel)) {
-      const a = from.get(e.dataset.k), b = e.getBoundingClientRect(); if (b.bottom < -200 || b.top > innerHeight + 200 || n > 80) continue;
+      const a = from.get(named(e)), b = e.getBoundingClientRect(); if (b.bottom < -200 || b.top > innerHeight + 200 || n > 80) continue;
       if (!a) { n++; e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220 }); continue; }
       const x = a.left - b.left, y = a.top - b.top; if (Math.abs(x) + Math.abs(y) < 1) continue; n++;
       try { e.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], { duration: 360, easing: spring() }); } catch { e.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], { duration: 300, easing: "ease-out" }); }
@@ -153,11 +154,11 @@ const Look = globalThis.Look = (() => {
   }
 
   /* ---- the dock ---- */
-  const dock = { isOpen: false, now: { page: "", id: "", title: "", kind: "", name: "" } }; let fill = null, part = null, first = "";
+  const dock = { isOpen: false, now: { page: "", id: "", title: "", kind: "", name: "" } }; let fill = null, part = null, first = "", own = false;
   function build() {
     const root = $("dock"); if (!root || part || !fill) return; root.replaceChildren(); const body = h("div", { class: "dock__in" }); root.append(body); part = fill(body, dock) || {}; part.context?.(dock.now);
   }
-  dock.mount = (fn) => { fill = fn; part = null; if (dock.isOpen) build(); };
+  dock.mount = (fn) => { fill = fn; part = null; own = fn !== plainDock; if (dock.isOpen) build(); };
   dock.open = (text) => {
     const root = $("dock"); if (!root) return; if (!dock.isOpen) { dock.isOpen = true; first = doc.activeElement?.id || ""; build(); root.hidden = false; root.getBoundingClientRect(); doc.body.classList.add("has-dock"); }
     $("dockBtn")?.setAttribute("aria-expanded", "true"); remember("1"); part?.opened?.(); if (text !== undefined) part?.ask?.(text); else root.querySelector("textarea,input")?.focus({ preventScroll: true });
@@ -173,10 +174,25 @@ const Look = globalThis.Look = (() => {
   function plainDock(root) {
     const list = h("div", { class: "dock__list" }), about = h("p", { class: "dock__about mute" }), say = h("textarea", { rows: 1, class: "input", placeholder: "Ask Netie", "aria-label": "Ask Netie", maxlength: 4000, onfocus: () => mood === "still" && state("listening"), onblur: () => mood === "listening" && state("still"), oninput: () => { say.style.height = "auto"; say.style.height = Math.min(say.scrollHeight + 2, 160) + "px"; }, onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } } });
     const send = () => { const t = say.value.trim(); if (!t) return; say.value = ""; say.style.height = ""; Co.askHelper(t); };
-    const draw = async () => { const bots = await Co.helpers(); list.replaceChildren(...(bots.length ? bots.map((b) => h("a", { class: "dock__chat", href: "#/helpers/" + encodeURIComponent(b.id) }, h("b", {}, b.name), h("span", {}, b.busy ? "Working" : b.last_message || b.job || "Ready"), b.needs_you && h("em", {}, "Needs your yes"))) : [h("p", { class: "mute" }, "No helper yet. Ask something below and add your first one.")])); state(bots.some((b) => b.busy) ? "thinking" : bots.some((b) => b.needs_you) ? "ready" : "still"); };
+    const draw = async () => { const bots = await Co.helpers(); list.replaceChildren(...(bots.length ? bots.map((b) => h("a", { class: "dock__chat", href: "#/helpers/" + encodeURIComponent(b.id) }, h("b", {}, b.name), h("span", {}, b.busy ? "Working" : b.last_message || b.job || "Ready"), b.needs_you && h("em", {}, "Needs your yes"))) : [h("p", { class: "mute" }, "No helper yet. Ask something below and add your first one.")])); };
     root.append(h("header", { class: "dock__top" }, face("still", { size: 26, live: true }), h("h2", {}, "Netie"), h("button", { type: "button", class: "icon", "aria-label": "Close Netie", title: "Close", onclick: dock.close }, icon("close"))), about, h("h3", {}, "Chats"), list,
       h("form", { class: "dock__write", onsubmit: (e) => { e.preventDefault(); send(); } }, say, h("button", { type: "submit", class: "icon dock__send", "aria-label": "Send" }, icon("send"))));
     return { opened: draw, context(c) { about.textContent = c.name ? "You are looking at " + c.name + "." : ""; }, ask(t) { say.value = t; say.focus(); say.dispatchEvent(new Event("input")); } };
+  }
+
+  /* Until another part owns the dock, the tile shows what the helpers are doing. */
+  function helpers(bots) { if (!own && mood !== "listening") state(bots.some((b) => b.busy) ? "thinking" : bots.some((b) => b.needs_you) ? "ready" : "still"); }
+
+  /* ---- a first page for a part that is not in this copy yet ---- */
+  const ABSENT = { plan: ["Plan", "No plan here yet", "This copy does not have the planning page. Your tasks and their dates are on the Tasks page.", "Open Tasks", "tasks"], care: ["Care", "Nothing to look after yet", "This copy does not have the care page. What people and helpers did is on the Activity page.", "Open Activity", "activity"] };
+  function standIn(name) {
+    if (name !== "netie") { const [title, head, text, open, to] = ABSENT[name]; return { title, icon: name, render(el) { el.append(Co.head(title), Co.empty(head, text, Co.link(open, "#/" + to, "btn btn--main"))); } }; }
+    return { title: "Netie", icon: "netie", async render(el) {
+      const bots = await Co.helpers(), say = h("textarea", { rows: 1, class: "input", "data-k": "netie-say", placeholder: "Ask about your customers, sales or work", "aria-label": "Ask Netie", maxlength: 4000, onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.target.form.requestSubmit(); } } });
+      el.append(h("div", { class: "hello" }, face("still", { size: 72, live: true }), h("h1", {}, "What should Netie do?"), h("p", { class: "mute" }, "It reads your business data, writes drafts and asks before anything leaves the company."),
+        h("form", { class: "dock__write", onsubmit: (e) => { e.preventDefault(); if (say.value.trim()) Co.askHelper(say.value.trim()); } }, say, h("button", { type: "submit", class: "icon dock__send", "aria-label": "Send" }, icon("send"))),
+        Co.section(["Helpers", bots.length], "", bots.map((b) => h("a", { class: "line up--none", "data-k": "b" + b.id, "data-row": b.id, href: "#/helpers/" + encodeURIComponent(b.id), style: "color:inherit;text-decoration:none" }, h("span", {}, h("b", {}, b.name), h("small", {}, b.job || "No job written yet")), h("small", { class: b.needs_you ? "ask-ink" : "mute" }, b.busy ? "Working" : b.needs_you ? "Needs your yes" : "Ready"))), Co.link(bots.length ? "Open the helpers" : "Add your first helper", "#/helpers", "btn"))));
+    } };
   }
 
   function start() {
@@ -186,5 +202,5 @@ const Look = globalThis.Look = (() => {
     if ($("dockBtn")) $("dockBtn").onclick = dock.toggle;
     let was = ""; try { was = localStorage.getItem("netie:dock"); } catch { /* private window */ } if (was === "1" && innerWidth >= 1280) { const at = doc.activeElement; dock.open(); at?.focus?.({ preventScroll: true }); if (at === doc.body) doc.activeElement?.blur(); }
   }
-  return { face, state, icon, menu, onMenu, sheet, toast, skeleton, move, go, picks, edit, key, command, slot, context, dock, arrive, showKeys, calm, start, KEYS, COMMANDS, ICONS, get mood() { return mood; } };
+  return { face, state, icon, menu, onMenu, sheet, toast, skeleton, move, go, picks, edit, key, command, slot, context, dock, arrive, helpers, standIn, showKeys, calm, start, KEYS, COMMANDS, ICONS, get mood() { return mood; } };
 })();

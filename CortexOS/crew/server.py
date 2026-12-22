@@ -1430,12 +1430,18 @@ def create_app(
             )
 
     customer_file("app.html", "text/html")
+    customer_file("app.webmanifest", "application/manifest+json")
+    customer_file("look.css", "text/css")
     customer_file("app.css", "text/css")
     customer_file("app.js", "text/javascript")
+    customer_file("shell.js", "text/javascript")
     customer_file("company.css", "text/css")
     customer_file("co-team.css", "text/css")
     for page in ("company", *(f"co-{p}" for p in COMPANY_PAGES)):
         customer_file(f"{page}.js", "text/javascript")
+    for icon in ("icon-180.png", "icon-192.png", "icon-512.png"):
+        customer_file(f"art/{icon}", "image/png")
+    customer_file("art/favicon.ico", "image/x-icon")
 
     @app.get("/stolen.css")
     async def stolen_css() -> Any:

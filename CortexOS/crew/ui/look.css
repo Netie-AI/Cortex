@@ -149,6 +149,7 @@ kbd { font: 500 12px/1 var(--sans); color: var(--mute); }
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; } ::view-transition-old(root) { display: none; }
 ::view-transition-old(page) { animation: page-out 110ms linear both; } ::view-transition-new(page) { animation: page-in var(--t-open) 40ms linear both, page-near var(--t-page) var(--spring) both; }
 html[data-go="in"]::view-transition-new(page) { --from: 28px; } html[data-go="out"]::view-transition-new(page) { --from: -28px; }
+[data-record] { width: fit-content; max-width: 100%; }
 @keyframes page-out { to { opacity: 0; } } @keyframes page-in { from { opacity: 0; } } @keyframes page-near { from { transform: translateX(var(--from, 0)); } }
 
 @media (pointer: coarse), (max-width: 760px) { .btn { min-height: 44px; } .btn--small { min-height: 40px; } .icon { width: 44px; height: 44px; } .input { min-height: 44px; font-size: 16px; } .menu__i { min-height: 44px; } .check { width: 22px; height: 22px; } }

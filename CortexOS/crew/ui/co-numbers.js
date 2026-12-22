@@ -94,16 +94,22 @@
   }
   const tablePart = (t) => section(t.title, "", Co.table(t.columns, t.rows.map((r) => t.columns.map((c) => get(t, r, c))), (c, v) => full(c, v, t), (c) => values(t).includes(c)), origin(t));
 
-  function figures(tiles) {
+  /* The four figures at the top: the newest month or week of each line, and the totals. */
+  function top4(tiles) {
     const out = [];
     for (const t of tiles) {
-      if (t.kind === "totals" && t.rows[0]) for (const c of values(t)) out.push([heading(c), full(c, get(t, t.rows[0], c), t), "", t]);
+      if (t.kind === "totals" && t.rows[0]) for (const c of values(t)) out.push({ title: heading(c), value: full(c, get(t, t.rows[0], c), t), note: "", tile: t });
       if (t.kind === "series" && t.rows.length) { const name = values(t)[0], x = labelOf(t); if (!name) continue; const last = t.rows.at(-1), when = String(get(t, last, x)), prev = t.rows.at(-2), a = num(get(t, last, name)), b = prev ? num(get(t, prev, name)) : null, open = isOpen(t, when);
         const diff = !open && a !== null && b ? Math.round((a - b) / Math.abs(b) * 100) : null;
-        out.push([`${t.title.replace(/ by (month|week)$/i, "")}, ${month(when, true)}`, full(name, get(t, last, name), t), open ? `So far, this ${step(t)} is not finished` : diff === null ? "" : diff === 0 ? `Same as the ${step(t)} before` : `${Math.abs(diff)}% ${diff > 0 ? "up on" : "down on"} the ${step(t)} before`, t]); }
+        out.push({ title: `${t.title.replace(/ by (month|week)$/i, "")}, ${month(when, true)}`, value: full(name, get(t, last, name), t), note: open ? `So far, this ${step(t)} is not finished` : diff === null ? "" : diff === 0 ? `Same as the ${step(t)} before` : `${Math.abs(diff)}% ${diff > 0 ? "up on" : "down on"} the ${step(t)} before`, tile: t }); }
     }
-    return h("div", { class: "figs" }, out.slice(0, 4).map(([k, v, note, t]) => h("div", { class: "fig" }, h("h2", {}, k), h("p", { class: "fig__v" }, v), note && h("p", { class: "fig__n" }, note), origin(t))));
+    return out.slice(0, 4);
   }
+  const ready = (t) => t.status === "ok" && t.rows?.length > 0 && t.columns?.length > 0;
+  const lead = (good) => top4([...good.filter((t) => t.kind === "series").slice(0, 2), ...good.filter((t) => t.kind === "totals")]);
+  const figures = (good) => h("div", { class: "figs" }, lead(good).map((f) => h("div", { class: "fig" }, h("h2", { title: f.title }, f.title), h("p", { class: "fig__v" }, f.value), f.note && h("p", { class: "fig__n" }, f.note), origin(f.tile))));
+  /* The same four for Today, where one small line says how it moved or how fresh it is. */
+  Co.topFigures = (v) => { view = v; return lead((v.tiles || []).filter(ready).map((t) => prepare(t, v.currency))).map((f) => { const at = f.tile.as_of || v.as_of; return { ...f, when: at ? "As of " + Co.niceDay(Co.iso(Co.stamp(at))) : "" }; }); };
 
   function made(kind) {
     return Co.form({ title: kind === "deck" ? "Make slides" : "Make a workbook", intro: kind === "deck" ? "PowerPoint slides with the figures on this page. Every slide says where its numbers come from and their date." : "An Excel file with one sheet for each figure on this page.", ok: "Make it", fields: kind === "deck" ? [{ name: "title", label: "Title", required: true, value: "Business review, " + new Date().toLocaleDateString("en-GB", { month: "long", year: "numeric" }) }] : [],
@@ -117,20 +123,24 @@
   }
   const pointTask = (p) => Co.act(() => Co.taskForm(null, { title: p.do_next || p.headline, source: "numbers" }));
 
-  Co.page("numbers", { title: "Numbers", async render(el, r) {
+  /* Makes slides or a workbook from anywhere, such as the command bar. */
+  Co.make = async (kind) => { if (!view.space_id) view = await api("/company/numbers"); return made(kind); };
+  const tileMenu = (t) => [{ text: "Ask Netie about this", icon: "netie", run: () => Co.askAbout(t.title.charAt(0).toLowerCase() + t.title.slice(1)) }, { text: "Make a task", icon: "tasks", run: () => Co.act(() => Co.taskForm(null, { title: "Look into " + t.title.charAt(0).toLowerCase() + t.title.slice(1), source: "numbers" })) }, "-", { text: "Make slides", icon: "file", run: () => made("deck") }, { text: "Make a workbook", icon: "file", run: () => made("workbook") }];
+  Co.page("numbers", { title: "Numbers", icon: "numbers", async render(el, r) {
     let files; [view, files] = await Promise.all([api("/company/numbers").catch((e) => { if (e.status === 409) return { none: e.message }; throw e; }), api("/outputs/files").then((x) => rows(x, "files"), () => [])]);
-    const tiles = view.tiles || [], ready = (t) => t.status === "ok" && t.rows?.length > 0 && t.columns?.length > 0, good = tiles.filter(ready).map((t) => prepare(t, view.currency)), rest = tiles.filter((t) => !ready(t));
+    const tiles = view.tiles || [], good = tiles.filter(ready).map((t) => prepare(t, view.currency)), rest = tiles.filter((t) => !ready(t));
     const building = view.building || {}, waiting = rest.some((t) => t.status === "unfitted" || t.status === "refit"), build = () => Co.act(async () => { await api("/company/numbers/build", { json: {} }); await Co.refresh(); });
     Co.add(el, [Co.head("Numbers", "", good.length > 0 && waiting && !building.running && btn("Work out the rest", build), good.length > 0 && btn("Make a workbook", () => made("workbook")), good.length > 0 && btn("Make slides", () => made("deck"), { class: "btn--main" }))]);
     if (building.running) el.append(Co.buildLine(building, Co.refresh));
     if (!building.running && rows(building.problems).length) el.append(h("div", { class: "note note--ask part" }, h("p", {}, h("b", {}, "Some numbers could not be worked out")), rows(building.problems).map((p) => h("p", {}, typeof p === "string" ? p : [p.title || p.id, p.why || p.message].filter(Boolean).join(": ")))));
     if (!tiles.length) { el.append(Co.empty("No numbers yet", view.none || "Bring in your invoices, orders or customer list, and your sales, money owed and best customers show here.", Co.link("Set up", "#/setup", "btn btn--main"))); return; }
     if (!good.length && !building.running) el.append(waiting ? Co.empty("Your data is loaded", "Next, work out your sales, money owed, best customers and more. It takes a few minutes, and you can leave this page.", btn("Work out my numbers", build, { class: "btn--main" })) : Co.empty("No number could be worked out", "See below what each one needs, then add those files.", Co.link("Set up", "#/setup", "btn btn--main")));
-    if (good.length) el.append(figures([...good.filter((t) => t.kind === "series").slice(0, 2), ...good.filter((t) => t.kind === "totals")]));
+    if (good.length) el.append(figures(good));
     const points = view.insights?.points || []; if (points.length) el.append(section("What stands out", "", h("ul", { class: "points" }, points.map((p) => h("li", {}, h("div", {}, h("b", {}, p.headline), h("p", {}, p.because), p.do_next && h("p", { class: "mute" }, "Do next: " + p.do_next)), btn("Make a task", () => pointTask(p), { class: "btn--small", "aria-label": "Make a task: " + p.headline }))))));
     for (const p of await Promise.all(good.filter((t) => t.kind === "series").map((t) => seriesPart(t, r)))) if (p) el.append(p);
     const ranks = good.filter((t) => t.kind === "rank").map(rankPart); if (ranks.length) el.append(h("div", { class: "pair" }, ranks));
     el.append(...good.filter((t) => !["series", "rank", "totals"].includes(t.kind)).map(tablePart));
+    Look.onMenu(el, (part) => { const t = good.find((x) => x.title === part.querySelector("h2")?.textContent); return t && tileMenu(t); }, ".part");
     if (rest.length) el.append(section("Not available yet", "", h("ul", { class: "plainlist" }, rest.map((t) => h("li", {}, h("b", {}, t.title), t.status === "empty" ? ": nothing to show right now" : t.status === "refit" ? ": your data changed, so it must be worked out again" : t.status === "unfitted" ? ": not worked out yet" + (t.needs ? ", needs " + t.needs : "") : t.needs ? ": needs " + t.needs : ": your data does not hold this")))));
     const choice = !building.running && pageChoice(view.template); if (choice) el.append(choice);
     if (files.length) el.append(section("Files you made", "", h("ul", { class: "plainlist" }, files.slice(0, 8).map((f) => h("li", {}, h("a", { href: "/crew/outputs/files/" + encodeURIComponent(f.id), download: "" }, f.name), h("span", { class: "mute" }, " " + (Co.at(f) ? Co.niceDay(Co.iso(Co.at(f))) : "")))))));
