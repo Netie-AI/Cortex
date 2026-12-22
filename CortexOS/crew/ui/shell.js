@@ -3,6 +3,8 @@
 
    Look.face(state, {size, live, label})  the logo tile. state: still, listening, thinking, ready. el.set(state) changes it
    Look.state(state)                      sets every tile made with live: true (rail, title bar, dock)
+   Look.who(helper, {size, state, look})  a helper's own face, a block of wood with two eyes. helper: {id, name, face}. state: still, working,
+                                          waiting, done. look: right, left, up, down. el.set(state), el.gaze(look). Netie is never one of these
    Look.icon(name)                        a line icon as an svg element, class "ico"
    Look.menu(at, items, {title})          at: an event, an element or {x, y}. items: {text, key, icon, run, bad, off, on} or "-"
    Look.onMenu(el, fn, sel)               right click and the menu key inside el; fn(match, event) gives the items
@@ -15,8 +17,14 @@
    Look.edit(el, {value, type, save})     turns a piece of text into a field, Enter keeps, Escape puts back
    Look.key(keys, text, run, where)       a key for the "?" list. where: "Everywhere" or a page's title. run may be left out
    Look.command(fn)                       fn(words) gives extra lines for the command bar: {name, more, kind, go}
-   Look.slot(name, fn)                    fills a place another page left free. Places: today-ready, customer-ask
-   Look.ready(cards)                      what Netie has ready, shown first on Today. A card:
+   Look.slot(name, fn)                    fills a place another page left free. Places: today-ready, customer-ask, chat-trail (fn(chat id) gives an
+                                          element or nothing; it stands at the top of that chat)
+   Look.needs(name, fn)                   what waits for the person, for the one list on Home. fn() gives, or promises, a list of
+     {id, order, who, title, line, at, late, view(el), done() -> undo or nothing, open}
+     order: 1 somebody waits for an answer, 2 a draft is ready, 3 late, 4 today, 5 later. who: an element, 32 px. open: the page it lives on, such
+     as "mail/m1". view(el) draws it beside the list. done: what "e" does; it gives back the way to undo it. Without done, "e" puts it away for today
+   Look.beside(to)                        opens a page beside this one, on a wide screen. to: "customers/A-1"
+   Look.ready(cards)                      what Netie has ready, in the one list on Home. A card:
      {id, title, why, basis, learned, picture, open(), good(), change(words), not()}
      picture: {kind: "slide", title, points: [{label, value}], note} | {kind: "rows", title, columns, rows, note} | {kind: "text", title, text} | {kind: "image", src, alt}
    Look.tally(el, key, text)              writes a figure; its digits run only when it differs from last time
@@ -32,7 +40,8 @@ const Look = globalThis.Look = (() => {
 
   /* ---- icons, one line weight, drawn for this app ---- */
   const ICONS = {
-    today: "M4 6.5h16v13H4zM4 10.5h16M8 4v4M16 4v4M8 14.5h3", customers: "M12 4.5a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2M5 19.5c.7-3.4 3.4-4.9 7-4.9s6.3 1.5 7 4.9", deals: "M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v5h-4z",
+    today: "M4.5 11L12 4.5l7.5 6.5M6.5 9.5V19.5h11V9.5M10 19.5v-5h4v5", messages: "M4 5.5h16v11H11l-4 3.5v-3.5H4z", docs: "M6 4h8l4 4v12H6zM14 4v4h4M9 12h6M9 15.5h6", trail: "M6 5.5a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6M6 9.1V20M6 15h5M13 7.3h7M14 15h6", vault: "M5 10.5h14v9H5zM8 10.5V8a4 4 0 0 1 8 0v2.5M12 14v2.5", calendar: "M4 6.5h16v13H4zM4 10.5h16M8 4v4M16 4v4M8 14.5h3",
+    clock: "M12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M12 8v4.2l2.8 1.6", mic: "M12 4a2.6 2.6 0 0 0-2.6 2.6v4.8a2.6 2.6 0 0 0 5.2 0V6.6A2.6 2.6 0 0 0 12 4M6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v3", thumb: "M8 11v8H5v-8zM8 11l3.5-6.5c1.4 0 2.1 1 1.8 2.4L12.6 10H18c1 0 1.7.9 1.5 1.9l-1.2 5.6c-.2.9-.9 1.5-1.8 1.5H8", panel: "M4 5.5h16v13H4zM14.5 5.5v13", down: "M12 5v10M8 11.5l4 4 4-4M5 19.5h14", stop: "M7 7h10v10H7z", cross: "M7 7l10 10M17 7L7 17", split: "M4 5.5h16v13H4zM12 5.5v13", chev: "M9.5 6l6 6-6 6", customers: "M12 4.5a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2M5 19.5c.7-3.4 3.4-4.9 7-4.9s6.3 1.5 7 4.9", deals: "M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v5h-4z",
     plan: "M4 6h7M8 12h8M13 18h7M11 6v3a3 3 0 0 0 1 3M16 12v3a3 3 0 0 0 1 3", tasks: "M4 7l2 2 3.5-4M13 7h7M4 16l2 2 3.5-4M13 16h7", numbers: "M4 20h16M6 16.5V13M11 16.5V9M16 16.5V5", setup: "M12 4v9M8.5 9.5L12 13l3.5-3.5M4 14v5.5h16V14", activity: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4.2l3 1.8",
     netie: "M6.5 19V6M6.5 11.2c0-3 2.2-5.2 5.4-5.2s5.6 2.2 5.6 5.6V19",
     care: "M4 12h3.5l2-5 4 10 2-5H20", helpers: "M8.5 6a2.7 2.7 0 1 0 0 5.4a2.7 2.7 0 0 0 0-5.4M3.5 18.5c.4-2.8 2.3-4.2 5-4.2s4.6 1.4 5 4.2M16 7.2a2.3 2.3 0 0 1 0 4.5M16.8 14.6c2 .3 3.3 1.6 3.7 3.9",
@@ -55,6 +64,25 @@ const Look = globalThis.Look = (() => {
     return el.set(live ? mood : state);
   }
   function state(s) { mood = s; for (const el of LIVE) el.set(s); const b = $("dockBtn"); if (b) b.setAttribute("aria-label", "Netie" + ({ thinking: ", working", ready: ", something is ready", listening: ", listening" }[s] || "")); }
+
+  /* ---- helpers: blocks cut from one square, as the logo tile is. They stand on their base, each with its own top
+     edge, colour and mark. The names must match characters.py, which chooses a face once and keeps it. ---- */
+  const CUT = {
+    arch: "M6 43V22a16 16 0 0 1 32 0V43Z", roof: "M6 43V20L22 6L38 20V43Z", ears: "M6 43V8L15 17H29L38 8V43Z", crown: "M6 43V9L14 17L22 7L30 17L38 9V43Z",
+    steps: "M6 43V24H17V15.5H28V7H38V43Z", slope: "M6 43V21L38 8V43Z", tab: "M6 43V9H21L26 16H38V43Z", scoop: "M6 43V8A16.5 13 0 0 0 38 8V43Z",
+    waves: "M6 43V14a5.34 5.34 0 0 1 10.67 0a5.34 5.34 0 0 1 10.66 0a5.34 5.34 0 0 1 10.67 0V43Z", chimney: "M6 43V17H25V7H33V17H38V43Z", gate: "M6 43V8H15V16H29V8H38V43Z", sail: "M6 43V8A32 27 0 0 1 38 35V43Z",
+  };
+  const PAINT = ["brick", "ochre", "moss", "sky", "blue", "violet", "rose", "clay", "slate", "jade"], MARK = { "": "", belt: "M5 37.5H39V41.5H5Z", pocket: "M28 36.5H36V43H28Z", sash: "M5 43V37L11 43Z M16 43L5 32" };
+  const hash = (text) => { let n = 0x811c9dc5; for (const b of new TextEncoder().encode(String(text))) n = Math.imul(n ^ b, 0x01000193) >>> 0; return n; };
+  const faceOf = (x) => { if (x?.face) return x.face; const n = hash(x?.id || x?.name || "?"), cuts = Object.keys(CUT); return { outline: cuts[n % cuts.length], colour: PAINT[(n >>> 8) % PAINT.length], mark: "" }; };
+  function who(x, { size = 36, state = "still", look = "right", label = "" } = {}) {
+    const f = faceOf(x), d = CUT[f.outline] || CUT.arch, el = doc.createElement("span"); el.className = "mate mate--" + f.colour; el.style.width = el.style.height = size + "px"; el.dataset.cut = f.outline;
+    const eye = (cx) => [svg("ellipse", { class: "mate__eye", cx, cy: 30, rx: 3.9, ry: 4.7 }), svg("ellipse", { class: "mate__pupil", cx, cy: 30, rx: 2.2, ry: 2.6 }), svg("path", { class: "mate__smile", d: `M${cx - 3.4} 31.6V30.6a3.4 3.4 0 0 1 6.8 0v1` })];
+    el.append(svg("svg", { viewBox: "2 2 46 46", "aria-hidden": "true", focusable: "false" }, svg("g", { class: "mate__side" }, [1.2, 2.4, 3.6, 4.8].map((t) => svg("path", { d, transform: `translate(${t} 0)` })).reduce((g, p) => (g.append(p), g), doc.createDocumentFragment())),
+      svg("path", { class: "mate__front", d }), ...(MARK[f.mark] ? [svg("path", { class: "mate__mark", d: MARK[f.mark] })] : []), svg("g", { class: "mate__lids", style: `animation-delay:-${hash(x?.id || "") % 7000}ms` }, ...eye(16.5), ...eye(28)), svg("circle", { class: "mate__dot", cx: 41, cy: 8.5, r: 5.5 })));
+    if (label) { el.setAttribute("role", "img"); el.setAttribute("aria-label", label); } el.set = (s) => { el.dataset.state = s; return el; }; el.gaze = (g) => { el.dataset.look = g; return el; };
+    return el.gaze(look).set(state);
+  }
 
   /* ---- glass: the light on the edge follows the pointer ---- */
   function light() {
@@ -140,8 +168,14 @@ const Look = globalThis.Look = (() => {
   }
 
   /* ---- what Netie has ready ---- */
-  let cards = [], cardAt = 0;
-  function ready(list) { cards = (list || []).filter((c) => c && c.title); cardAt = Math.min(cardAt, Math.max(0, cards.length - 1)); if (globalThis.Co?.route?.().page === "today") Co.redraw(); if (cards.length) state("ready"); else if (mood === "ready") state("still"); }
+  let cards = [];
+  /* Home that is on screen is drawn again. Home that is still coming in is waited for, and drawn again only when it came without them. */
+  function tellHome(tries = 0) {
+    if (typeof Co === "undefined" || Co.route().page !== "today") return; const page = doc.querySelector("#page .page--today");
+    if (!page) { if (tries < 60) setTimeout(tellHome, 250, tries + 1); return; }
+    if (!tries || cards.some((c) => !page.querySelector(`[data-id="${CSS.escape("n" + c.id)}"]`))) Co.refresh();
+  }
+  function ready(list) { const was = cards.map((c) => c.id + c.title).join(); cards = (list || []).filter((c) => c && c.title); if (was !== cards.map((c) => c.id + c.title).join()) tellHome(); if (cards.length) state("ready"); else if (mood === "ready") state("still"); }
   function slide(p) {
     if (p?.kind === "image") return h("img", { src: p.src, alt: p.alt || "" });
     const el = h("div", { class: "slide" }, p?.title && h("b", {}, p.title));
@@ -151,17 +185,15 @@ const Look = globalThis.Look = (() => {
     } else if (p?.kind === "rows") el.append(h("table", {}, h("thead", {}, h("tr", {}, p.columns.slice(0, 4).map((c) => h("th", {}, c)))), h("tbody", {}, p.rows.slice(0, 5).map((r) => h("tr", {}, r.slice(0, 4).map((v) => h("td", {}, v ?? ""))))))); else if (p?.text) el.append(h("p", {}, String(p.text).slice(0, 420)));
     if (p?.note) el.append(h("small", { style: "margin-top:auto" }, p.note)); return el;
   }
-  /* The first piece on Today. Nothing happens to a draft until one of the three answers is pressed. */
-  function hero() {
-    const c = cards[cardAt]; if (!c) return null; const pic = slide(c.picture), drop = async (run, words) => { await Co.act(async () => { await run?.(); cards = cards.filter((x) => x !== c); cardAt = 0; if (!cards.length) state("still"); if (words) Co.said(words); Co.redraw(); }); };
-    const say = h("textarea", { rows: 1, "aria-label": "What to change", "data-k": "hero-say", placeholder: "Such as: shorter titles, RM first", maxlength: 2000, onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.target.form.requestSubmit(); } } });
+  /* What Netie has ready, as things in the one list on Home. Nothing happens to a draft until one of the three answers is pressed. */
+  ready.items = () => cards.map((c) => ({ id: "n" + c.id, order: 2, who: () => face("ready", { size: 30 }), title: c.title, line: "Netie has this ready", open: "messages/netie", view: (el) => draft(el, c) }));
+  function draft(el, c) {
+    const drop = async (run, words) => { await Co.act(async () => { await run?.(); cards = cards.filter((x) => x !== c); if (!cards.length) state("still"); if (words) Co.said(words); await Co.refresh(); }); };
+    const say = h("textarea", { rows: 1, class: "input", "aria-label": "What to change", "data-k": "hero-say", placeholder: "Such as: shorter titles, RM first", maxlength: 2000, onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.target.form.requestSubmit(); } } });
     const form = h("form", { class: "note-in", hidden: true, onsubmit: (e) => { e.preventDefault(); const t = say.value.trim(); if (t) drop(() => c.change?.(t), "Netie is changing it"); } }, say, h("button", { type: "submit", class: "btn btn--main" }, "Send"));
-    const turn = (by) => { cardAt = (cardAt + by + cards.length) % cards.length; Co.redraw(); };
-    return h("section", { class: "hero" + (cards.length > 1 ? " is-stack" : ""), "aria-label": "Netie has this ready", "data-m": "hero" + c.id },
-      c.open ? h("button", { type: "button", class: "hero__pic", "aria-label": "Open " + c.title, onclick: () => Co.act(c.open) }, pic) : h("div", { class: "hero__pic" }, pic),
-      h("div", { class: "hero__say" }, h("div", { class: "hero__top" }, face("ready", { size: 24 }), h("h2", {}, "Netie has this ready"), cards.length > 1 && h("div", { class: "hero__n" }, h("button", { type: "button", class: "icon", "aria-label": "The one before", onclick: () => turn(-1) }, icon("back")), `${cardAt + 1} of ${cards.length}`, h("button", { type: "button", class: "icon", "aria-label": "The next one", onclick: () => turn(1), style: "transform:scaleX(-1)" }, icon("back")))),
-        h("h3", {}, c.title), c.why && h("p", {}, c.why), (c.basis || c.learned) && h("p", { class: "mute" }, [c.basis && "Based on " + c.basis + ".", c.learned].filter(Boolean).join(" ")),
-        h("div", { class: "hero__do" }, h("button", { type: "button", class: "btn btn--main", "data-row": "hero", onclick: () => drop(c.good, "Kept. The next one will be like this.") }, "Good"), h("button", { type: "button", class: "btn", "aria-expanded": "false", onclick: (e) => { form.hidden = !form.hidden; e.currentTarget.setAttribute("aria-expanded", String(!form.hidden)); if (!form.hidden) say.focus(); } }, "Change something"), h("button", { type: "button", class: "btn btn--quiet", onclick: () => drop(c.not, "Put away. Nothing was kept.") }, "Not this")), form));
+    Co.add(el, [h("div", { class: "hero" }, c.open ? h("button", { type: "button", class: "hero__pic", "aria-label": "Open " + c.title, onclick: () => Co.act(c.open) }, slide(c.picture)) : h("div", { class: "hero__pic" }, slide(c.picture)),
+      h("div", { class: "hero__say" }, h("h2", {}, c.title), c.why && h("p", {}, c.why), (c.basis || c.learned) && h("p", { class: "mute" }, [c.basis && "Based on " + c.basis + ".", c.learned].filter(Boolean).join(" ")),
+        h("div", { class: "acts" }, h("button", { type: "button", class: "btn btn--main", onclick: () => drop(c.good, "Kept. The next one will be like this.") }, "Good"), h("button", { type: "button", class: "btn", "aria-expanded": "false", onclick: (e) => { form.hidden = !form.hidden; e.currentTarget.setAttribute("aria-expanded", String(!form.hidden)); if (!form.hidden) say.focus(); } }, "Change something"), h("button", { type: "button", class: "btn btn--quiet", onclick: () => drop(c.not, "Put away. Nothing was kept.") }, "Not this")), form))]);
   }
 
   /* ---- many at once. rows() gives the ids on screen in order; bar(ids) gives the buttons ---- */
@@ -187,6 +219,20 @@ const Look = globalThis.Look = (() => {
   const key = (keys, text, run, where = "Everywhere") => { KEYS.push({ keys, text, run, where }); };
   const command = (fn) => { COMMANDS.push(fn); };
   const slot = (name, fn) => { if (fn) { SLOTS.set(name, fn); return null; } return SLOTS.get(name); };
+  const NEEDS = new Map(), needs = (name, fn) => { NEEDS.set(name, fn); };
+  /* A second page beside this one. It is the same app in a frame of its own, so each side keeps its place, its keys and its undo. */
+  const inside = globalThis.self !== globalThis.top;
+  function beside(to) {
+    if (inside) { globalThis.top.Look.beside(to); return true; } if (innerWidth < 1280) return false;
+    let el = $("beside"); const src = "/app?beside#/" + to;
+    if (el) el.querySelector("iframe").contentWindow.location.replace(src);
+    else {
+      const frame = h("iframe", { src, title: "The page beside" }), close = () => { doc.body.classList.remove("has-beside"); el.remove(); $("page").focus({ preventScroll: true }); };
+      el = h("aside", { id: "beside", class: "beside", "aria-label": "Beside" }, h("header", {}, h("button", { type: "button", class: "icon", title: "Open it in full", "aria-label": "Open it in full", onclick: () => { const at = frame.contentWindow.location.hash; close(); location.hash = at; } }, icon("open")), h("button", { type: "button", class: "icon", title: "Close (Esc)", "aria-label": "Close the page beside", onclick: close }, icon("close"))), frame);
+      dock.close(); doc.body.append(el); doc.body.classList.add("has-beside"); el.close = close;
+    }
+    return true;
+  }
   function showKeys() {
     const by = new Map(); for (const k of KEYS) by.set(k.where, [...(by.get(k.where) || []), k]);
     const s = sheet({ title: "Keys", wide: true, body: h("div", { class: "keys" }, [...by].map(([w, ks]) => h("section", {}, h("h3", {}, w), h("dl", {}, ks.map((k) => h("div", {}, h("dt", {}, k.keys.split(" ").map((x) => h("kbd", { class: "cap" }, x))), h("dd", {}, k.text))))))), actions: [Co.btn("Close", () => s.close())] });
@@ -221,7 +267,8 @@ const Look = globalThis.Look = (() => {
   }
 
   /* Until another part owns the dock, the tile shows what the helpers are doing. */
-  function helpers(bots) { if (!own && mood !== "listening") state(bots.some((b) => b.busy) ? "thinking" : bots.some((b) => b.needs_you) ? "ready" : "still"); }
+  const NEWS = new Set();
+  function helpers(bots) { for (const f of NEWS) f(bots); if (!own && mood !== "listening") state(bots.some((b) => b.busy) ? "thinking" : bots.some((b) => b.needs_you) ? "ready" : "still"); }
 
   /* ---- a first page for a part that is not in this copy yet ---- */
   const ABSENT = { plan: ["Plan", "No plan here yet", "This copy does not have the planning page. Your tasks and their dates are on the Tasks page.", "Open Tasks", "tasks"], care: ["Care", "Nothing to look after yet", "This copy does not have the care page. What people and helpers did is on the Activity page.", "Open Activity", "activity"] };
@@ -239,8 +286,8 @@ const Look = globalThis.Look = (() => {
     light(); dock.mount(fill || plainDock);
     for (const el of doc.querySelectorAll("[data-tile]")) el.replaceWith(face("still", { size: Number(el.dataset.tile), live: true }));
     for (const el of doc.querySelectorAll("[data-ico]")) el.prepend(icon(el.dataset.ico));
-    if ($("dockBtn")) $("dockBtn").onclick = dock.toggle;
+    if ($("dockBtn")) $("dockBtn").onclick = dock.toggle; if (inside) { doc.body.classList.add("is-inside"); return; }
     let was = ""; try { was = localStorage.getItem("netie:dock"); } catch { /* private window */ } if (was === "1" && innerWidth >= 1280) { const at = doc.activeElement; dock.open(); at?.focus?.({ preventScroll: true }); if (at === doc.body) doc.activeElement?.blur(); }
   }
-  return { face, state, icon, menu, onMenu, sheet, toast, skeleton, move, go, picks, edit, key, command, slot, ready, hero, tally, context, dock, arrive, helpers, standIn, showKeys, calm, start, KEYS, COMMANDS, ICONS, get mood() { return mood; } };
+  return { face, who, faceOf, state, icon, needs, NEEDS, beside, inside, news: (fn) => { NEWS.add(fn); return () => NEWS.delete(fn); }, CUT, PAINT, hash, menu, onMenu, sheet, toast, skeleton, move, go, picks, edit, key, command, slot, ready, tally, context, dock, arrive, helpers, standIn, showKeys, calm, start, KEYS, COMMANDS, ICONS, get mood() { return mood; } };
 })();

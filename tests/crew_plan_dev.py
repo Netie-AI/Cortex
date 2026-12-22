@@ -104,6 +104,8 @@ def app(folder: Path, look: Path | None = None) -> FastAPI:
 
     @made.get("/crew/bots")
     @made.get("/crew/confirms")
+    @made.get("/crew/questions")
+    @made.get("/crew/bots/kinds")
     def none() -> list[Any]:
         return []
 

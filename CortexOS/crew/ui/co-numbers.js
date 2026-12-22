@@ -151,9 +151,9 @@
     /* The main line and what stands out side by side, then the rest two by two, then the tables. */
     const tag = (part, t) => { if (part) part.dataset.tileId = t.id; return part; }, series = good.filter((t) => t.kind === "series"), lines = (await Promise.all(series.map(async (t, i) => tag(await seriesPart(t, r, i > 0), t)))).filter(Boolean);
     const stand = Co.standOut(view.insights?.points || []);
-    if (lines.length || stand) el.append(Co.add(h("div", { class: "lead2" }), [lines[0], stand]));
-    const half = [...lines.slice(1), ...good.filter((t) => t.kind === "rank").map((t) => tag(rankPart(t), t))]; const wide = good.filter((t) => !["series", "rank", "totals"].includes(t.kind)).map((t) => tag(tablePart(t), t)); if (half.length % 2 && wide.length) half.push(wide.shift());
-    if (half.length) el.append(h("div", { class: "pair" }, half)); el.append(...wide);
+    const small = [...lines.slice(1), ...good.filter((t) => t.kind === "rank").map((t) => tag(rankPart(t), t)), ...good.filter((t) => !["series", "rank", "totals"].includes(t.kind)).map((t) => tag(tablePart(t), t))].filter(Boolean);
+    if (lines.length || stand) el.append(Co.add(h("div", { class: "lead2" }), [lines[0], stand || small.shift()]));
+    if (small.length) el.append(h("div", { class: "pair" }, small));
     Look.onMenu(el, (part) => { const t = good.find((x) => x.id === part.dataset.tileId); return t && tileMenu(t); }, "[data-tile-id]");
     const want = r.q.get("figure"); if (want) { Co.setQuery({ figure: "" }); setTimeout(() => openFigure(want), 420); }
     if (rest.length) el.append(section("Not available yet", "", h("ul", { class: "plainlist" }, rest.map((t) => h("li", {}, h("b", {}, t.title), t.status === "empty" ? ": nothing to show right now" : t.status === "refit" ? ": your data changed, so it must be worked out again" : t.status === "unfitted" ? ": not worked out yet" + (t.needs ? ", needs " + t.needs : "") : t.needs ? ": needs " + t.needs : ": your data does not hold this")))));

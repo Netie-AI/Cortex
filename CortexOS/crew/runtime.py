@@ -2386,6 +2386,9 @@ class CrewRuntime:
             if name not in {s["function"]["name"] for s in self._toolspecs(is_manager, row)}:
                 return "DENIED: this helper does not have that tool"
         allowed, denied = _grants(row)
+        if bots.customer_mode() and not is_manager:
+            # What the person switched off for a helper stays off for everybody it brings in.
+            denied = (denied or frozenset()) | (_grants(self.ensure_manager(ctx.space_id))[1] or frozenset())
         if name in self._mcp_names:
             server, real_tool = self._mcp_names[name]
             client = self.mcp.clients.get(server)
@@ -2610,6 +2613,17 @@ class CrewRuntime:
 
             ws = workspace.workspace_for(self.settings.data_dir, ctx.space_id)
             text = await asyncio.to_thread(table_calc.run, ws, str(args.get("sql") or ""))
+            self._persist_tool(ctx, row, name, args, text)
+            return text
+
+        if name == "ask_person" and bots.customer_mode():
+            from types import SimpleNamespace
+
+            from CortexOS.crew import questions
+
+            who = (self.store.get_space(ctx.space_id) or {}).get("title") if is_manager else row.get("name")
+            here = SimpleNamespace(settings=self.settings, store=self.store, bus=self.bus)
+            text = questions.run_tool(here, ctx.space_id, str(who or "Helper"), args)
             self._persist_tool(ctx, row, name, args, text)
             return text
 

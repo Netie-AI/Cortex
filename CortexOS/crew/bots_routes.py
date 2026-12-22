@@ -16,11 +16,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from CortexOS.crew import bots, netie_routes, pointer_bridge, sheets, table_calc
+from CortexOS.crew import bots, file_peek, helper_chat, helper_kinds, netie_routes, outputs, pointer_bridge, questions, sheets, table_calc
+from CortexOS.crew.activity_routes import customer_gate
 from CortexOS.crew.config import active_provider
 from CortexOS.crew.workspace import MAX_BYTES, SpaceWorkspace, WorkspaceError, workspace_for
 
@@ -38,23 +39,43 @@ TOO_BIG = (
 )
 
 
-class BotIn(BaseModel):
-    name: str | None = None
-    job: str | None = None
-    template: str | None = None
-
-
-class BotPatch(BaseModel):
-    name: str | None = None
-    job: str | None = None
-
-
 class RoutineIn(BaseModel):
     name: str | None = None
     instruction: str | None = None
     at: str | None = None
     days: list[str] | None = None
     tz: str | None = None
+
+
+class FirstRoutine(RoutineIn):
+    enabled: bool = False
+
+
+class BotIn(BaseModel):
+    name: str | None = None
+    job: str | None = None
+    template: str | None = None
+    kind: str | None = None
+    uses: list[str] | None = None
+    routines: list[FirstRoutine] = []
+
+
+class NeedIn(BaseModel):
+    need: str = ""
+
+
+class UsesIn(BaseModel):
+    uses: list[str]
+
+
+class GoodIn(BaseModel):
+    message_id: str
+    on: bool = True
+
+
+class BotPatch(BaseModel):
+    name: str | None = None
+    job: str | None = None
 
 
 class RoutinePatch(BaseModel):
@@ -273,6 +294,7 @@ def _pointer_status(crew: CrewApp) -> dict[str, Any]:
 def build_bots_router(crew: CrewApp) -> APIRouter:
     router = APIRouter(prefix="/crew")
     data = bots.BotStore(crew.store)
+    chat = helper_chat.Chat(crew)
 
     def space(bot_id: str) -> dict[str, Any]:
         row = crew.store.get_space(bot_id)
@@ -284,7 +306,8 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
         return workspace_for(crew.settings.data_dir, space(bot_id)["id"])
 
     def listing() -> list[dict[str, Any]]:
-        return [{**r, "busy": crew.routines._busy(r["id"])} for r in data.bots()]
+        rows = [{**r, "busy": crew.routines._busy(r["id"])} for r in data.bots()]
+        return chat.listing(rows) if bots.customer_mode() else rows
 
     def one(bot_id: str) -> dict[str, Any]:
         return next(r for r in listing() if r["id"] == bot_id)
@@ -299,6 +322,10 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
     @router.get("/bots/templates")
     async def templates() -> list[dict[str, Any]]:
         return list(bots.TEMPLATES)
+
+    @router.get("/bots/kinds")
+    async def kinds() -> list[dict[str, Any]]:
+        return [{k: v for k, v in kind.items() if k != "words"} for kind in helper_kinds.kinds()]
 
     @router.get("/bots/status")
     async def status() -> dict[str, Any]:
@@ -321,9 +348,22 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
                 if match is None:
                     raise bots.BotError("There is no template with that name.")
                 job = job or match["job"]
+            if body.kind:
+                kind = helper_kinds.find(body.kind)
+                if kind is None:
+                    raise bots.BotError("There is no ready-made helper with that name.")
+                job = job or kind["job"]
+            denied = helper_kinds.denies(body.uses) if body.uses is not None else None
         row = crew.store.create_space(name)
         crew.runtime.ensure_manager(row["id"])
         data.set_job(row["id"], job)
+        if denied:
+            chat.set_uses(row["id"], body.uses or [])
+        with _plain_errors():
+            for r in body.routines:
+                made = data.add_routine(row["id"], **r.model_dump(exclude={"enabled"}))
+                if not r.enabled:
+                    data.enable_routine(made, False)
         return one(row["id"])
 
     @router.patch("/bots/{bot_id}")
@@ -350,6 +390,73 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
         if run_id:
             crew.runtime.cancel_run(run_id)
         return {"ok": True}
+
+    # -- the chat as a person reads it, and what stands beside it. Customer mode only.
+
+    gate = [Depends(customer_gate)]
+
+    @router.post("/bots/propose", dependencies=gate)
+    def propose(body: NeedIn) -> dict[str, Any]:
+        with _plain_errors():
+            return helper_kinds.propose(body.need, [b["name"] for b in data.bots()])
+
+    @router.get("/bots/{bot_id}/chat", dependencies=gate)
+    async def read_chat(bot_id: str) -> dict[str, Any]:
+        return chat.view(space(bot_id))
+
+    @router.get("/bots/{bot_id}/about", dependencies=gate)
+    async def about(bot_id: str) -> dict[str, Any]:
+        row = space(bot_id)
+        found = await asyncio.to_thread(_list_files, files(bot_id))
+        return {**chat.about(row, found), "routines": [crew.routines.public(r) for r in data.routines(bot_id)], "routines_on": crew.routines.running}
+
+    @router.put("/bots/{bot_id}/uses", dependencies=gate)
+    async def set_uses(bot_id: str, body: UsesIn) -> list[dict[str, Any]]:
+        space(bot_id)
+        with _plain_errors():
+            chat.set_uses(bot_id, body.uses)
+        return chat.uses(bot_id)
+
+    @router.post("/bots/{bot_id}/good", dependencies=gate)
+    async def good(bot_id: str, body: GoodIn) -> dict[str, Any]:
+        space(bot_id)
+        with _plain_errors():
+            chat.good(bot_id, body.message_id, body.on)
+        return {"ok": True, "on": body.on}
+
+    @router.delete("/bots/{bot_id}/remembers/{name}", dependencies=gate)
+    async def forget(bot_id: str, name: str) -> dict[str, Any]:
+        space(bot_id)
+        with _plain_errors():
+            chat.forget(bot_id, name)
+        return {"ok": True}
+
+    def pointed(bot_id: str, path: str, file: str) -> Path:
+        if not file:
+            return _existing(files(bot_id), path)
+        try:
+            made = outputs.current()
+            if not made.seen_by(file, netie_routes.person().id):  # made in a private thread of somebody else
+                raise outputs.OutputError("There is no file with that id.", status=404)
+            return made.path(file)
+        except outputs.OutputError as exc:
+            raise HTTPException(exc.status, str(exc)) from None
+
+    @router.get("/bots/{bot_id}/peek", dependencies=gate)
+    async def peek(bot_id: str, path: str = "", file: str = "") -> dict[str, Any]:
+        space(bot_id)
+        found = pointed(bot_id, path, file)
+        return {"name": found.name, **await asyncio.to_thread(file_peek.peek, found)}
+
+    @router.get("/bots/{bot_id}/show", dependencies=gate)
+    async def show(bot_id: str, path: str = "", file: str = "") -> FileResponse:
+        """A picture or a video, inline. What the file holds decides, never its name."""
+        space(bot_id)
+        found = pointed(bot_id, path, file)
+        kind = file_peek.media(found)
+        if not kind:
+            raise HTTPException(415, "Only a picture or a video can be shown here.")
+        return FileResponse(found, media_type=kind, headers={"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'"})
 
     @router.get("/bots/{bot_id}/files")
     async def list_files(bot_id: str) -> list[dict[str, Any]]:
@@ -408,4 +515,7 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
         await crew.routines.run_now(routine(bot_id, routine_id))
         return crew.routines.public(routine(bot_id, routine_id))
 
-    return router
+    whole = APIRouter()
+    whole.include_router(router)
+    whole.include_router(questions.build_questions_router(crew))
+    return whole

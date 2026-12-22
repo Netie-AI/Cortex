@@ -14,8 +14,9 @@
   const active = (p) => ["working", "waiting", "needs_you", "paused"].includes(p.state);
   const wide = matchMedia("(min-width: 1081px)"), choice = {};
   let room = null;
-  /* The lead keeps the colour it has in the chat list; helpers take the others in turn. */
-  const face = (p, i, space) => { const lead = faceColor({ id: space }), rest = FACES.filter((c) => c !== lead); return h("span", { class: "face face--sm", style: "--face:" + (i ? rest[(i - 1) % rest.length] : lead), "aria-hidden": "true" }, initials(p.name)); };
+  /* Everybody has the same face here as in Messages. */
+  const DOES = { working: "working", waiting: "working", needs_you: "waiting", paused: "waiting", done: "done" };
+  const face = (p, i, space) => Look.who(i ? p : S.bots.find((b) => b.id === space) || { id: space }, { size: 34, state: DOES[p.state] || "still", look: "down" });
 
   class Room {
     constructor(space, job, first) {
@@ -39,7 +40,7 @@
         h("section", { class: "lanes", "aria-label": "Who does what" }, h("div", { class: "lanes__in" }, this.lanes, this.wires, h("div", { class: "lanes__time", "aria-hidden": "true" }, this.from, this.to)), this.none),
         h("section", { class: "talk", "aria-label": "Talk" }, h("h2", {}, "Talk"), h("div", { class: "talk__wrap" }, this.log, this.more), this.form, this.past));
       this.el = h("div", { class: "team" },
-        h("header", { class: "team__top" }, h("div", { class: "team__name" }, Co.link("Back to the chat", "#/helpers/" + encodeURIComponent(space), "up"), this.head = h("h1"), this.title, this.sum), h("div", { class: "acts" }, this.jobs, this.stop, this.add)),
+        h("header", { class: "team__top" }, h("div", { class: "team__name" }, Co.link("Back to the chat", "#/messages/" + encodeURIComponent(space), "up"), this.head = h("h1"), this.title, this.sum), h("div", { class: "acts" }, this.jobs, this.stop, this.add)),
         this.askBox, h("div", { class: "team__tabs", role: "group", "aria-label": "Show" }, this.tabs), this.main);
       this.tab("team"); this.show(first);
     }
@@ -116,7 +117,7 @@
         r.el = h("li", { class: "lane1" + (i ? "" : " lane1--lead") }, h("div", { class: "lane__who" }, r.face, h("div", { class: "lane__say" }, h("b", {}, p.name, !i && h("small", {}, " leads")), h("p", {}, r.now, " ", r.cap), r.files, h("div", { class: "lane__do" }, r.tell, i ? r.stop : null, r.open))), h("div", { class: "lane__track" }, r.bar), r.more);
         this.rows.set(p.id, r); this.lanes.append(r.el);
       }
-      r.p = p; r.el.dataset.state = p.state; text(r.now, p.now); r.face.classList.toggle("is-busy", p.state === "working"); r.stop.hidden = !active(p) || !this.view.job?.live; r.tell.hidden = this.form.hidden;
+      r.p = p; r.el.dataset.state = p.state; text(r.now, p.now); r.face.set(DOES[p.state] || "still"); r.stop.hidden = !active(p) || !this.view.job?.live; r.tell.hidden = this.form.hidden;
       text(r.brief, p.brief); r.brief.hidden = !p.brief; r.open.hidden = !p.brief && !p.steps.length;
       const n = p.files.map((f) => f.path || f.url).join("\n");
       if (r.files.dataset.n !== n) { r.files.dataset.n = n; r.files.replaceChildren(...p.files.map((f) => this.file(f))); }
@@ -206,7 +207,7 @@
     }
   }
 
-  Co.page("team", { title: "Team room", under: "netie", async render(el, r) {
+  Co.page("team", { title: "Team room", under: "messages", async render(el, r) {
     room?.end(); room = null;
     if (!r.id) { const bots = await api("/bots"); Co.add(el, [Co.head("Team room", "Pick whose team you want to see."), bots.length ? h("ul", { class: "plainlist" }, bots.map((b) => h("li", {}, Co.link(b.name, "#/team/" + encodeURIComponent(b.id))))) : Co.empty("No helpers yet", "Add one first.", Co.link("Go to Helpers", "#/helpers", "btn btn--main"))]); return; }
     const job = r.q.get("job") || "", first = await api("/team/" + encodeURIComponent(r.id) + Co.qs({ job }));

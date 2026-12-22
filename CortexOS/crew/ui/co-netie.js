@@ -140,10 +140,11 @@
     }
   }
 
+  let ownN = 0;
   /* ---- the talk: the room, a private thread, or the dock. One class, two sizes ---- */
   class Talk {
     constructor({ thread = "", small = false } = {}) {
-      Object.assign(this, { thread, small, lines: new Map(), cards: new Map(), pinned: true, view: null });
+      Object.assign(this, { thread, small, lines: new Map(), cards: new Map(), pinned: true, view: null, own: [] });
       this.log = h("div", { class: "nt-log", role: "log", tabindex: "0", "aria-label": thread ? "Private thread" : "Company room", onscroll: () => { this.pinned = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 60; this.down.hidden = this.pinned; } });
       this.down = btn("Newest", () => this.follow(true), { class: "nt-down btn--small", hidden: true });
       this.say = h("textarea", { rows: 1, class: "input", "data-k": small ? "dock-say" : "room-say", maxlength: 8000, "aria-label": "Message", placeholder: thread ? "Only Netie sees this" : small ? "Ask Netie" : "Write, or ask Netie", oninput: () => this.grow(), onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); this.form.requestSubmit(); } } });
@@ -171,16 +172,22 @@
       if (m.kind === "netie") return h("div", { class: "nt-m nt-m--netie" + (near ? " is-near" : "") }, near ? h("i") : tileOf("still", 26), h("div", {}, !near && h("p", { class: "nt-m__h" }, h("b", {}, "Netie"), h("time", {}, this.small ? when(m.at) : clock(m.at))), rich(m.text), files.length > 0 && h("div", { class: "acts" }, files)));
       return h("div", { class: "nt-m" + (m.me ? " nt-m--me" : "") + (near ? " is-near" : "") }, m.me ? null : near ? h("i") : face(m.who), h("div", {}, !near && h("p", { class: "nt-m__h" }, !m.me && h("b", {}, name(m.who)), h("time", {}, this.small ? when(m.at) : clock(m.at))), h("p", { class: "nt-m__t" }, m.text), noted));
     }
+    /* A message is on screen before the server has it: "Sending", then "Sent", or why not and a way to try again. */
+    ours(m) { return h("div", { class: "nt-m nt-m--me is-" + m.state }, null, h("div", {}, h("p", { class: "nt-m__t" }, m.text || "Netie, please look at this."), m.files.length > 0 && h("p", { class: "nt-m__s" }, m.files.map((f) => f.name).join(", ")), h("p", { class: "nt-m__s", role: "status" }, m.state === "sending" ? "Sending" : m.state === "sent" ? "Sent" : ["Not sent. " + m.why + " ", h("button", { type: "button", class: "plain", onclick: () => this.give(m) }, "Try again"), " ", h("button", { type: "button", class: "plain", onclick: () => { this.own = this.own.filter((x) => x !== m); this.say.value = m.text; this.grow(); this.say.focus(); this.draw(); } }, "Take it back")]))); }
     draw() {
-      const v = this.view, list = [...v.messages.map((m) => ({ at: +Co.stamp(m.at), m })), ...v.cards.map((c) => ({ at: +Co.stamp(c.shown_at), c }))].sort((a, b) => a.at - b.at), out = []; let before = null, day = "";
+      if (!this.view) return; const v = this.view, list = [...v.messages.map((m) => ({ at: +Co.stamp(m.at), m })), ...v.cards.map((c) => ({ at: +Co.stamp(c.shown_at), c }))].sort((a, b) => a.at - b.at), out = []; let before = null, day = "";
       const tail = this.small ? list.slice(-14) : list;
       for (const x of tail) {
         const d = Co.iso(new Date(x.at)); if (d !== day && !this.small) { day = d; out.push(this.keep("d" + d, d, () => h("p", { class: "nt-day" }, Co.daysFrom(d) === 0 ? "Today" : Co.niceDay(d, true)))); before = null; }
         if (x.c) { const old = this.cards.get(x.c.id); if (!old) this.cards.set(x.c.id, new Card(x.c, () => this.load(), this.small)); else if (JSON.stringify(old.c) !== JSON.stringify(x.c) && !old.el.contains(document.activeElement)) { old.c = x.c; old.draw(); } out.push(this.wrap(x.c.id)); before = null; }
         else { const prior = before; out.push(this.keep(x.m.id, JSON.stringify([x.m, prior?.id]), () => this.line(x.m, prior))); before = x.m; }
       }
-      if (!list.length) out.push(this.hello());
-      if (v.doing) out.push(this.keep("doing", v.doing, () => h("div", { class: "nt-m nt-m--netie nt-doing", role: "status" }, tileOf("thinking", 26), h("p", {}, v.doing, v.helpers.length > 0 && [" with ", v.helpers.map((x) => x.name).join(", "), ". ", link("See the team", "#/team/" + enc(v.space_id), "plain")]))));
+      const back = v.messages.slice(-6).map((m) => m.text), mine = this.own.filter((m) => m.state !== "sent" || !back.some((t) => t.startsWith(m.sent || m.text)));
+      if (!list.length && !mine.length) out.push(this.hello());
+      for (const m of mine) out.push(this.keep(m.id, m.state + m.why, () => this.ours(m)));
+      /* What is done so far, step by step, and what is being done now. */
+      const soon = mine.some((m) => m.state !== "failed" && (this.thread || this.small || m.asks)), steps = v.doing ? v.steps || [] : [];
+      if (v.doing || soon) out.push(this.keep("doing", JSON.stringify([v.doing, steps, v.helpers.length]), () => h("div", { class: "nt-m nt-m--netie nt-doing", role: "status" }, tileOf("thinking", 26), h("div", {}, Co.steps?.(steps, true), h("p", {}, v.doing || "Netie is reading it", v.doing && v.helpers.length > 0 && [" with ", v.helpers.map((x) => x.name).join(", "), ". ", link("See the team", "#/team/" + enc(v.space_id), "plain")])))));
       const stay = this.pinned, top = this.log.scrollTop, now = [...this.log.children];
       if (now.length !== out.length || out.some((el, i) => el !== now[i])) this.log.replaceChildren(...out);
       if (stay) this.follow(); else this.log.scrollTop = top;
@@ -188,25 +195,30 @@
     keep(id, was, make) { const old = this.lines.get(id); if (old && old.was === was) return old.el; const el = make(); this.lines.set(id, { was, el }); return el; }
     wrap(id) { const k = "w" + id; return this.keep(k, k, () => h("div", { class: "nt-m nt-m--netie nt-m--card" }, tileOf("still", 26), this.cards.get(id).el)); }
     hello() {
-      const ideas = ["What is low in stock?", "Make the slides for this week", "Remember that we close at 6"];
-      return this.keep("hello", this.thread, () => h("div", { class: "nt-hello" }, tileOf("still", 56), h("h2", {}, this.thread ? "Only you and Netie are here" : this.small ? "What do you need?" : this.view.me.alone ? "What should we start with?" : "Everyone in the company writes here"), h("p", { class: "mute" }, this.thread ? "What you write here is never used for the rest of the company." : "Netie answers when you ask it something, and prepares work it has seen you do. It never sends anything by itself."), h("div", { class: "nt-ideas" }, ideas.map((t) => btn(t, () => { this.say.value = t; this.say.focus(); this.grow(); })))));
+      return this.keep("hello", this.thread, () => {
+        /* Only what this company's own figures can answer. With no figures there is nothing to suggest. */
+        const ideas = h("div", { class: "nt-ideas" }); if (!this.small) Co.starters?.().then((xs) => ideas.replaceChildren(...xs.map((t) => btn(t, () => { this.say.value = t; this.say.focus(); this.grow(); }))));
+        return h("div", { class: "nt-hello" }, tileOf("still", 56), h("h2", {}, this.thread ? "Only you and Netie are here" : this.small ? "What do you need?" : this.view.me.alone ? "What should we start with?" : "Everyone in the company writes here"), h("p", { class: "mute" }, this.thread ? "What you write here is never used for the rest of the company." : "Netie answers when you ask it something, and prepares work it has seen you do. It never sends anything by itself."), ideas);
+      });
     }
     about(c) { this.where = c?.name ? { kind: c.kind, name: c.name, id: c.id } : null; }
-    async send() {
-      let text = this.say.value.trim(); if ((!text && !this.files.length) || this.sending) return;
-      this.sending = true; const files = this.files;
+    send() {
+      const text = this.say.value.trim(); if (!text && !this.files.length) return;
+      const m = { id: "own" + ++ownN, text, files: this.files, where: this.where, state: "sending", why: "", names: [] }; m.asks = (this.view?.people.length || 0) < 2 || /\bnetie\b/i.test(text);
+      this.say.value = ""; this.files = []; this.pick.value = ""; this.drawFiles(); this.grow(); this.pinned = true; this.own.push(m); return this.give(m);
+    }
+    async give(m) {
+      m.state = "sending"; m.why = ""; this.draw();
       try {
-        const names = [];
-        for (const f of files) names.push((await api(`/bots/${enc(this.view.space_id)}/files?name=${enc(f.name)}`, { method: "POST", body: f })).path);
-        if (names.length) text = `${text || "Netie, please look at this."}\n\nFiles: ${names.join(", ")}`;
-        if (this.where) text += `\n\n(About ${this.where.name}${this.where.id ? ", " + this.where.id : ""})`;
+        let text = m.text; if (!this.view) await this.load();
+        for (const f of m.files.slice(m.names.length)) m.names.push((await api(`/bots/${enc(this.view.space_id)}/files?name=${enc(f.name)}`, { method: "POST", body: f })).path);
+        if (m.names.length) text = `${text || "Netie, please look at this."}\n\nFiles: ${m.names.join(", ")}`;
+        if (m.where) text += `\n\n(About ${m.where.name}${m.where.id ? ", " + m.where.id : ""})`;
         if (this.small && !this.thread && this.view?.people.length > 1 && !/\bnetie\b/i.test(text)) text = "Netie, " + text;
-        const got = await post("/room", { text, thread: this.thread });
-        this.say.value = ""; this.files = []; this.pick.value = ""; this.drawFiles(); this.grow(); this.pinned = true;
+        m.sent = text; const got = await post("/room", { text, thread: this.thread }); m.state = "sent"; m.asks = got.answering; this.draw();
         if (got.refused.length) said(`Not remembered. ${got.refused[0]} Your message still stands in the ${this.thread ? "thread" : "room"}.`); else if (got.problem) said(got.problem);
-        await this.load();
-      } catch (e) { said("Not sent. " + e.message); }
-      finally { this.sending = false; }
+        await this.load().catch(() => {}); this.own = this.own.filter((x) => x !== m); this.draw();
+      } catch (e) { m.state = "failed"; m.why = e.message; this.draw(); }
     }
     start() { this.off = live.on(() => this.load(), this.thread && this.view?.space_id); this.beat = setInterval(() => { if (!document.hidden && this.view?.doing) this.load(); }, 1500); }
     end() { this.off?.(); clearInterval(this.beat); this.fit.disconnect(); }
@@ -221,33 +233,13 @@
   })();
 
   /* ---- the pages under Netie ---- */
-  const TABS = [["", "Room"], ["work", "Workflows"], ["known", "What it knows"], ["rules", "Instructions"], ["limits", "Limits"]];
+  const TABS = [["", "Chat"], ["work", "Workflows"], ["known", "What it knows"], ["rules", "Instructions"], ["limits", "Limits"]];
   const tabs = (now) => Co.tabs("Netie", TABS.map(([k, t]) => [k, t, "#/netie" + (k ? "/" + k : "")]), now);
   const top = (now, ...more) => h("header", { class: "nt-top" }, tabs(now), more);
   /* On a phone the tabs scroll sideways: the one that is open must be in sight. */
   new MutationObserver(() => { const t = document.querySelector(".nt-top .switch"), a = t?.querySelector("[aria-current]"); if (a && t.scrollWidth > t.clientWidth && !t.dataset.set) { t.dataset.set = "1"; t.scrollLeft = a.offsetLeft - t.offsetLeft - 60; } }).observe(document.documentElement, { childList: true, subtree: true });
   const again = () => Co.refresh();
   const change = (fn, words) => Co.act(async () => { const r = await fn(); if (words) said(words); await again(); return r; });
-  let open = null;
-
-  async function roomPage(el, r) {
-    const thread = r.id.startsWith("t/") ? r.id.slice(2) : "";
-    if (open && open.thread === thread && document.contains(open.el)) { await open.load(); el.append(top(thread ? "none" : ""), open.page); return; }
-    open?.end(); const talk = open = new Talk({ thread }); await talk.load();
-    const side = h("aside", { class: "nt-side" }), draw = (v) => {
-      const waiting = v.cards.filter((c) => c.state === "ready");
-      side.replaceChildren(...[
-        waiting.length > 0 && h("section", {}, h("h2", {}, "Waiting for you"), h("ul", {}, waiting.map((c) => h("li", {}, h("button", { type: "button", class: "nt-go", onclick: () => { const t = document.getElementById("card-" + c.id); talk.pinned = false; t?.scrollIntoView({ block: "start", behavior: Look.calm?.() ? "auto" : "smooth" }); } }, c.title, h("small", {}, WHERE[c.kind] ? cap(WHERE[c.kind]) : c.asked_for ? "You asked for it" : "Netie noticed")))))),
-        !v.me.alone && h("section", {}, h("h2", {}, "In this room"), h("ul", { class: "nt-who" }, h("li", {}, tileOf("still", 20), "Netie"), [...new Set([v.me.name, ...v.people])].slice(0, 12).map((n) => h("li", {}, face(n), n, n === v.me.name && h("small", {}, "you"))))),
-        h("section", {}, h("h2", {}, "Only you and Netie"), h("ul", {}, thread && h("li", {}, link("Back to the company room", "#/netie", "nt-go")), v.threads.slice(-6).reverse().map((t) => h("li", {}, h("a", { class: "nt-go", href: "#/netie/t/" + t.id, "aria-current": t.id === thread ? "true" : null }, "Private thread", h("small", {}, date(t.created_at)))))), btn("New private thread", () => Co.act(async () => { const t = await post("/threads"); Co.go("netie/t/" + t.id); }), { class: "btn--small" })),
-      ].filter(Boolean));
-      if (!v.model_ok) side.prepend(h("p", { class: "nt-now is-ask" }, "No AI model is connected, so Netie cannot answer yet. The drafts by rule still work."));
-    };
-    talk.changed = draw; draw(talk.view); live.open(thread ? "" : talk.view.space_id); talk.start();
-    talk.page = h("div", { class: "nt-room" }, h("div", { class: "nt-main" }, thread && h("p", { class: "nt-private" }, "Private. What you write here is never used for the rest of the company."), talk.el), side);
-    el.append(top(thread ? "none" : ""), talk.page);
-    requestAnimationFrame(() => talk.follow());
-  }
 
   const KIND = { fact: ["About the company", "Where the warehouse is, when you close, what you sell"], person: ["Who does what", "Ben looks after the stock"], word: ["Words you use", "PO means purchase order"], preference: ["How people like it", "Amounts in RM first"] };
   async function knownPage(el, r) {
@@ -283,7 +275,7 @@
     };
     el.append(top("work"), h("div", { class: "nt-doc nt-doc--wide" }, Co.head("Workflows", "Work Netie prepares for you, built from what you do. Each one ends in a draft that waits for your answer."),
       got.offers.map((c) => new Card(c, again).el), got.workflows.map(flow),
-      !got.workflows.length && !got.offers.length && h("div", { class: "blank" }, h("h2", {}, "Nothing here yet"), h("p", { class: "mute" }, "Do a piece of work the way you always do. When Netie has seen the same steps three times it offers to prepare them. Or describe it in the room: \"Every Monday I list who owes us, the largest first.\""), link("Go to the room", "#/netie", "btn btn--main"))));
+      !got.workflows.length && !got.offers.length && h("div", { class: "blank" }, h("h2", {}, "Nothing here yet"), h("p", { class: "mute" }, "Do a piece of work the way you always do. When Netie has seen the same steps three times it offers to prepare them. Or describe it in the room: \"Every Monday I list who owes us, the largest first.\""), link("Write to Netie", "#/messages/netie", "btn btn--main"))));
   }
 
   async function rulesPage(el) {
@@ -314,25 +306,24 @@
   }
 
   const PAGES = { known: knownPage, work: workPage, rules: rulesPage, limits: limitsPage };
-  Co.page("netie", { title: "Netie", icon: "netie", render: (el, r) => { const draw = PAGES[r.id] || roomPage; if (draw !== roomPage) { open?.end(); open = null; } return draw(el, r); } });
-  addEventListener("hashchange", () => { if (!location.hash.startsWith("#/netie") && open) { open.end(); open = null; } });
+  /* The room itself is the first chat in Messages. These pages open from it and lead back to it. */
+  Co.page("netie", { title: "Netie", icon: "netie", under: "messages", render: (el, r) => (PAGES[r.id] || knownPage)(el, r) });
+  Co.netie = { Talk, live, api: (path, opt) => api("/netie" + path, opt), post, pages: TABS.slice(1) };
 
   /* ---- the dock, Today and the tile ---- */
   let dock = null, state = null;
   async function pulse() {
-    if (document.body.classList.contains("no-company")) return;
+    if (Look.inside || document.body.classList.contains("no-company")) return;
     const now = Look.dock?.now || {};
     try { state = await api("/netie/dock" + Co.qs({ page: now.page, record: now.name ? now.id : "" })); } catch { return; }
-    live.open(state.space_id); Look.ready?.(state.cards.map(ready)); settle(6); if (Look.mood !== "listening") Look.state?.(state.state); dock?.draw(state);
+    live.open(state.space_id); Look.ready?.(state.cards.map(ready)); if (Look.mood !== "listening") Look.state?.(state.state); dock?.draw(state);
   }
-  /* Today may still have been loading when the cards came: draw it once more when it is there. */
-  const settle = (n) => { if (n && state.cards.length && Co.route().page === "today" && !document.querySelector(".hero")) { Co.redraw?.(); setTimeout(() => settle(n - 1), 500); } };
   const picture = (c) => { const d = c.draft; if (!d) return null; if (d.form === "table") return { kind: "rows", title: d.title, columns: d.columns.slice(0, 4).map((x) => cap(x.name)), rows: d.rows.slice(0, 4).map((r) => r.slice(0, 4).map(nice)), note: `${d.total} rows` }; if (d.form === "slides") { const s = d.slides.find((x) => x.bars) || d.slides[0]; return { kind: "slide", title: s.title, points: (s.bars?.values || []).map((v, i) => ({ label: s.bars.names[i] || "", value: v })), note: `${d.slides.length} slides` }; } return { kind: "text", title: d.title, text: d.body || d.text || (d.nodes || []).map((n) => n.text).join(". ") || [...(d.added || [])].join(". ") }; };
-  const ready = (c) => ({ id: c.id, title: c.title, why: c.why, basis: c.draft?.source || c.based.join(", "), learned: c.used.map((u) => u.text).join(", "), picture: picture(c), open: () => { Co.go("netie"); setTimeout(() => document.getElementById("card-" + c.id)?.scrollIntoView({ block: "start" }), 500); }, good: () => post(`/cards/${c.id}/answer`, { answer: "good" }), change: (words) => post(`/cards/${c.id}/answer`, { answer: "change", words }), not: () => post(`/cards/${c.id}/answer`, { answer: "no" }) });
+  const ready = (c) => ({ id: c.id, title: c.title, why: c.why, basis: c.draft?.source || c.based.join(", "), learned: c.used.map((u) => u.text).join(", "), picture: picture(c), open: () => { Co.go("messages/netie"); setTimeout(() => document.getElementById("card-" + c.id)?.scrollIntoView({ block: "start" }), 500); }, good: () => post(`/cards/${c.id}/answer`, { answer: "good" }), change: (words) => post(`/cards/${c.id}/answer`, { answer: "change", words }), not: () => post(`/cards/${c.id}/answer`, { answer: "no" }) });
 
   function dockPart(root, d) {
     const talk = new Talk({ small: true }), about = h("p", { class: "dock__about mute" }), ideas = h("div", { class: "nt-ideas" });
-    root.append(h("header", { class: "dock__top" }, tileOf("still", 26, true), h("h2", {}, "Netie"), h("a", { class: "icon", href: "#/netie", "aria-label": "Open the whole room", title: "Open the whole room" }, Look.icon("open")), h("button", { type: "button", class: "icon", "aria-label": "Close Netie", title: "Close", onclick: d.close }, Look.icon("close"))), about, talk.el);
+    root.append(h("header", { class: "dock__top" }, tileOf("still", 26, true), h("h2", {}, "Netie"), h("a", { class: "icon", href: "#/messages/netie", "aria-label": "Open the whole room", title: "Open the whole room" }, Look.icon("open")), h("button", { type: "button", class: "icon", "aria-label": "Close Netie", title: "Close", onclick: d.close }, Look.icon("close"))), about, talk.el);
     talk.form.before(ideas); let on = false;
     talk.say.addEventListener("focus", () => Look.mood === "still" && Look.state("listening")); talk.say.addEventListener("blur", () => Look.mood === "listening" && Look.state(state?.state || "still"));
     dock = { draw(s) { ideas.replaceChildren(...(talk.say.value ? [] : s.suggestions.map((t) => btn(t, () => { talk.say.value = t; talk.send(); }, { class: "btn--small" })))); } };
