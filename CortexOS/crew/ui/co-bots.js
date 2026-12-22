@@ -74,7 +74,7 @@
     if (PEEKS.has(key)) put(PEEKS.get(key)); else api(at(bot, f, "peek")).then((d) => { PEEKS.set(key, d); put(d); }, () => put({ kind: "other" }));
     return el;
   }
-  Co.firstPage = firstPage;
+  Co.firstPage = firstPage; Co.rich = rich;
   const about = (f) => [kindOf(f), f.size ? (f.size < 1024 ? f.size + " bytes" : f.size < 1048576 ? Math.round(f.size / 1024) + " KB" : (f.size / 1048576).toFixed(1) + " MB") : ""].filter(Boolean).join(", ");
   function fileCard(bot, f) {
     return h("figure", { class: "fcard" }, h("button", { type: "button", class: "fcard__page", "aria-label": "Open " + f.name, onclick: () => Co.act(() => openFile(bot, f)) }, firstPage(bot, f)),
@@ -263,7 +263,7 @@
     you(x) { return h("div", { class: "ms-you" }, x.to && h("small", {}, "To " + x.to), h("div", { class: "ms-you__b" }, x.text), x.files.length > 0 && h("div", { class: "ms-you__f" }, x.files.map((f) => chip(this.id, f))), h("time", {}, Co.clock(Co.stamp(x.at)))); }
     said(x) {
       const thumb = x.real && h("button", { type: "button", class: "ms-good", "aria-pressed": String(x.good), title: x.good ? "You marked this as good. Press to take it back" : "Good. It will do it like this again", "aria-label": "Good answer", onclick: () => Co.act(async () => { const on = thumb.getAttribute("aria-pressed") !== "true"; thumb.setAttribute("aria-pressed", String(on)); try { await post(`/bots/${enc(this.id)}/good`, { message_id: x.id, on }); Co.said(on ? "Noted. It will do it like this again" : "Taken back"); panel?.load(); } catch (err) { thumb.setAttribute("aria-pressed", String(!on)); throw err; } }) }, icon("thumb"));
-      return h("div", { class: "ms-said" }, results(x.results), x.text && h("div", { class: "ms-said__t" }, rich(x.text)), x.files?.length > 0 && h("div", { class: "ms-files" }, x.files.map((f) => fileCard(this.id, { ...f, at: x.at }))), x.text && h("footer", {}, h("time", {}, Co.clock(Co.stamp(x.at))), thumb));
+      return h("div", { class: "ms-said" }, results(x.results), x.text && h("div", { class: "ms-said__t" }, rich(x.text)), x.files?.length > 0 && h("div", { class: "ms-files" }, x.files.map((f) => fileCard(this.id, { ...f, at: x.at }))), x.text && h("footer", {}, h("time", {}, Co.clock(Co.stamp(x.at))), thumb), x.real && Co.skills?.under(this.id, x.id));
     }
     handed(x) {
       const body = h("div", { class: "ms-handed__t", hidden: true }), names = x.parts.flatMap((p, i) => [i > 0 && (i === x.parts.length - 1 ? " and " : ", "), h("button", { type: "button", class: "ms-from", onclick: () => show(p) }, Look.who(p.who, { size: 22, state: p.ok ? "done" : "still" }), h("b", {}, p.who.name))]);
@@ -333,6 +333,7 @@
         part("routines", "Routines", a.routines.length > 0 && !a.routines_on && h("p", { class: "ms-hint" }, "This server does not start routines by itself yet. You can run one by hand."), h("ul", { class: "ms-set" }, a.routines.map((r) => setRow(r.name, `${days(r.days)} at ${r.at}${r.enabled && LAST[r.last_status] ? ", " + LAST[r.last_status] : ""}`, flip("Routine " + r.name, r.enabled, async (on) => { await post(`/bots/${enc(this.id)}/routines/${r.id}`, { enabled: on }, "PATCH"); Co.said(`${r.name} is ${on ? "on" : "off"}`); }), () => this.routine(r), r.instruction))), btn("New routine", () => this.newRoutine(), { class: "btn--small btn--quiet ms-add" })),
         a.files.length > 0 && part("files", "Files", h("div", { class: "ms-grid" }, a.files.slice(0, this.all ? 60 : 4).map((f) => fileCard(this.id, f))), a.files.length > 4 && !this.all && btn(`All ${a.files.length} files`, () => { this.all = true; Co.act(() => this.load()); }, { class: "btn--small btn--quiet ms-add" })),
         part("uses", "May use", h("ul", { class: "ms-set" }, a.uses.map((u) => setRow(u.label, "", flip(u.label, u.on, async (on) => { u.on = on; try { await post(`/bots/${enc(this.id)}/uses`, { uses: a.uses.filter((x) => x.on).map((x) => x.id) }, "PUT"); } catch (e) { u.on = !on; throw e; } Co.said(on ? "Switched on" : "Switched off. It is refused from now on"); })))), h("p", { class: "ms-hint" }, "Its own files are always open to it. It never sends, pays or deletes by itself.")),
+        Co.skills && part("skills", "Skills", Co.skills.side(this.id)),
         part("remembers", "Remembers", a.remembers.length ? h("ul", { class: "ms-mem" }, a.remembers.map((m) => h("li", {}, h("span", {}, m.text), tool("close", "Take this out", () => Co.act(async () => { await api(`/bots/${enc(this.id)}/remembers/${enc(m.name)}`, { method: "DELETE" }); Co.said("Taken out"); await this.load(); this.chat.load(); }))))) : h("p", { class: "ms-hint" }, "Nothing yet. A thumbs-up under a good answer is kept here.")),
         h("div", { class: "ms-end" }, btn("Name and job", () => editHelper(b), { class: "btn--small" }), link("Team room", "#/team/" + enc(this.id), "btn btn--small btn--quiet")));
     }

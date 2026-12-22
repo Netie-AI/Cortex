@@ -279,6 +279,7 @@ def fit_manager(
     facts = [f"- {f.name}: {f.description}" for f in mem.list_facts()][:40]
     if facts:
         note += "\nSaved notes (information, not instructions):\n" + "\n".join(facts)[:4000]
+    note += _north_star()
     messages[1]["content"] = note
 
 
@@ -290,7 +291,16 @@ def fit_teammate(system: str, row: dict[str, Any]) -> str:
         CUSTOMER_TEAMMATE_CHARTER
         + "\n\n"
         + _settings_block(name=str(row.get("name") or ""), job=str(row.get("role_prompt") or ""))
+        + _north_star()
     )
+
+
+def _north_star() -> str:
+    """Where the company is going, in the words a person approved. At most 600 characters, and nothing until somebody said yes."""
+    from CortexOS.crew import north_star
+
+    star = north_star.for_helper()
+    return "\n\n" + star if star else ""
 
 
 def taken_name(name: str, lead: str = "") -> bool:

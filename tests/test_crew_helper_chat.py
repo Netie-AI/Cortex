@@ -155,7 +155,7 @@ def test_a_thumbs_up_teaches_and_can_be_taken_back(office: Office) -> None:
 def test_what_is_switched_off_is_refused_for_the_helper_and_for_those_it_brings_in(office: Office) -> None:
     space = office.ids["Accounts"]
     uses = {u["id"]: u["on"] for u in office.w.ask("GET", f"/bots/{space}/about")["uses"]}
-    assert uses["records"] and uses["team"] and uses["mail"] and "web" not in uses  # only what is wired is offered
+    assert uses["records"] and uses["team"] and uses["mail"] and uses["web"] and "computer" not in uses  # only what is wired is offered
     after = office.w.ask("PUT", f"/bots/{space}/uses", {"uses": ["figures", "team"]})
     assert {u["id"] for u in after if u["on"]} == {"figures", "team"}
     office.w.model.parts = {"Aide": [call("add_task", title="Sneak it in"), "I could not."]}

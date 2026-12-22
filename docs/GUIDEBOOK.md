@@ -14,11 +14,12 @@ For the engineer who installs Netie and looks after it. Made by `python -m Corte
 8. Find a fault (topic `fault`)
 9. Let an assistant look (topic `doors`)
 10. One copy for each company (topic `one-copy`)
-11. Versions
-12. Tools and checks
-13. Settings
-14. Limits
-15. Addresses
+11. What Netie does on the internet (topic `online`)
+12. Versions
+13. Tools and checks
+14. Settings
+15. Limits
+16. Addresses
 
 ## Start here
 
@@ -344,6 +345,20 @@ For a second company on the same server:
 `CREW_MANY_COMPANIES=1` lifts the rule. It is for the maker's own made-up test companies. Never set it where real customers' data
 is held. The program and its updates are the same for everyone, so a mended fault reaches every company with the next update.
 
+## What Netie does on the internet
+
+Switch search on with one of these. Reading a page and collecting a table work without it.
+
+- Your own SearXNG server: set `CREW_SEARCH_URL` to its address, and add `json` to `search: formats:` in its `settings.yml`.
+- A key for Brave Search or Tavily: the owner puts it in the Vault as "Something else", with that name.
+
+Only a query or an address goes out. A key or a password is taken out first. The name of a customer, an amount, a phone number or an
+address from the record waits for a person's yes. All of it is listed on the Online page, under "What went out".
+
+Netie never signs in to a website, never answers a check that a person is there, and never goes round a block, a payment or a
+site's robots.txt. A page that refuses is shown as refused, with the reason. It does not collect private people's contact details.
+One website is asked at most once every 2 seconds, for at most 200 pages.
+
 ## Versions
 
 | Part | Version |
@@ -378,6 +393,20 @@ Files of saved work in the data folder:
 | `activity.db` | the activity list |
 | `gather.db` | files brought in |
 | `outputs/outputs.db` | slides and workbooks |
+| `docs.db` | docs, forms and files |
+| `mail.db` | mail |
+| `netie.db` | what Netie knows and prepared |
+| `trail.db` | jobs |
+| `questions.db` | questions to you |
+| `calendar.db` | the calendar and bookings |
+| `past.db` | past work |
+| `outputs/films/films.db` | films |
+| `north.db` | the north star |
+| `tables.db` | your tables and automations |
+| `web.db` | what was looked up online, and the pages behind each claim |
+| `skills.db` | skills |
+| `signin.db` | who may sign in |
+| `find.db` | the index of the one search |
 | `care.db` | this Care page |
 
 Commands of `python -m CortexOS.crew.care_backup`:
@@ -465,6 +494,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_ENGINE_URL` | `appshell.py`, `care.py`, `config.py` |
 | `CREW_FACTS_PROVE_URL` | `facts_prove.py` |
 | `CREW_FFMPEG` | `video.py` |
+| `CREW_FILM_FONT` | `film_draw.py`, `video.py` |
 | `CREW_FREEROUTE_WORKERS` | `freeroute.py` |
 | `CREW_GH_ORG` | `estate.py`, `github.py` |
 | `CREW_GH_OWNERS` | `github.py` |
@@ -499,13 +529,17 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_RUNTIME_BACKEND` | `config.py` |
 | `CREW_SANDBOX_IMAGE` | `sandbox_settings.py` |
 | `CREW_SANDBOX_PROVIDER` | `sandbox_settings.py` |
+| `CREW_SEARCH_URL` | `web_find.py` |
 | `CREW_SIGNIN` | `signin.py` |
 | `CREW_SPACE_URL` | `appshell.py` |
 | `CREW_TEAMMATE_WORKSPACE` | `sandbox_settings.py` |
+| `CREW_TESSERACT` | `film_check.py` |
 | `CREW_TRUSTED_PROXY` | `signin.py` |
 | `CREW_URL` | `facts_prove.py` |
 | `CREW_VAULT_LAST_ERROR` | `keys.py` |
 | `CREW_VAULT_LINK_FILE` | `vault_client.py` |
+| `CREW_VIDEO_WORKERS` | `video.py` |
+| `CREW_VOICE_DIR` | `film_voice.py` |
 | `CREW_XAI_MODEL` | `config.py`, `keys.py` |
 | `CURSOR_API_KEY` | `config.py`, `keys.py`, `openvault.py` |
 | `DEEPSEEK_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
@@ -647,6 +681,22 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/docs/{doc_id}/versions` | GET | `docs_routes.py` |
 | `/crew/docs/{doc_id}` | DELETE, GET | `docs_routes.py` |
 | `/crew/docs` | GET, POST | `docs_routes.py` |
+| `/crew/film/decks` | GET | `film_routes.py` |
+| `/crew/film/series` | GET, PUT | `film_routes.py` |
+| `/crew/film/shapes` | GET | `film_routes.py` |
+| `/crew/film/voices/{voice}/sample` | GET | `film_routes.py` |
+| `/crew/film/{film_id}/accept` | POST | `film_routes.py` |
+| `/crew/film/{film_id}/clip` | POST | `film_routes.py` |
+| `/crew/film/{film_id}/clips/{clip_id}` | DELETE, GET | `film_routes.py` |
+| `/crew/film/{film_id}/draft` | POST | `film_routes.py` |
+| `/crew/film/{film_id}/film` | GET | `film_routes.py` |
+| `/crew/film/{film_id}/hear/{n}` | GET | `film_routes.py` |
+| `/crew/film/{film_id}/look/{n}` | GET | `film_routes.py` |
+| `/crew/film/{film_id}/make` | POST | `film_routes.py` |
+| `/crew/film/{film_id}/still` | GET | `film_routes.py` |
+| `/crew/film/{film_id}/stop` | POST | `film_routes.py` |
+| `/crew/film/{film_id}` | DELETE, GET, PATCH | `film_routes.py` |
+| `/crew/film` | GET, POST | `film_routes.py` |
 | `/crew/gather/services` | GET | `company_app.py` |
 | `/crew/gather/start` | POST | `gather_routes.py` |
 | `/crew/gather/{setup_id}/answer` | POST | `gather_routes.py` |
@@ -711,6 +761,15 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/netie/threads` | POST | `netie_routes.py` |
 | `/crew/netie/watches/{watch_id}` | DELETE | `netie_routes.py` |
 | `/crew/netie/watches` | GET, POST | `netie_routes.py` |
+| `/crew/north-star/back` | POST | `past_routes.py` |
+| `/crew/north-star/draft` | POST | `past_routes.py` |
+| `/crew/north-star/drop` | POST | `past_routes.py` |
+| `/crew/north-star/line` | POST | `past_routes.py` |
+| `/crew/north-star/versions` | GET | `past_routes.py` |
+| `/crew/north-star/week` | POST | `past_routes.py` |
+| `/crew/north-star/work` | GET, PUT | `past_routes.py` |
+| `/crew/north-star/yes` | POST | `past_routes.py` |
+| `/crew/north-star` | GET | `past_routes.py` |
 | `/crew/outputs/brand` | GET, PUT | `outputs_routes.py` |
 | `/crew/outputs/deck` | POST | `outputs_routes.py` |
 | `/crew/outputs/email-draft` | POST | `outputs_routes.py` |
@@ -721,6 +780,21 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/outputs/forecast` | POST | `outputs_routes.py` |
 | `/crew/outputs/sound` | POST | `outputs_routes.py` |
 | `/crew/outputs/workbook` | POST | `outputs_routes.py` |
+| `/crew/past/archive` | GET | `past_routes.py` |
+| `/crew/past/before` | GET | `past_routes.py` |
+| `/crew/past/documents/{doc}` | GET | `past_routes.py` |
+| `/crew/past/documents` | GET | `past_routes.py` |
+| `/crew/past/find` | GET | `past_routes.py` |
+| `/crew/past/looks/{look}/files` | POST | `past_routes.py` |
+| `/crew/past/looks/{look}/keep` | POST | `past_routes.py` |
+| `/crew/past/looks/{look}/list` | GET | `past_routes.py` |
+| `/crew/past/looks/{look}/sent` | POST | `past_routes.py` |
+| `/crew/past/looks/{look}` | DELETE, GET | `past_routes.py` |
+| `/crew/past/looks` | POST | `past_routes.py` |
+| `/crew/past/share` | POST | `past_routes.py` |
+| `/crew/past/stopped` | GET | `past_routes.py` |
+| `/crew/past/take-out` | POST | `past_routes.py` |
+| `/crew/past` | GET | `past_routes.py` |
 | `/crew/schedule/baselines/{baseline_id}` | DELETE | `plan_routes.py` |
 | `/crew/schedule/baselines` | POST | `plan_routes.py` |
 | `/crew/schedule/calendar` | PUT | `plan_routes.py` |
@@ -749,6 +823,30 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/signin/people/{person_id}` | DELETE, PATCH | `signin_routes.py` |
 | `/crew/signin/people` | GET | `signin_routes.py` |
 | `/crew/signin/setup` | POST | `signin_routes.py` |
+| `/crew/skills/all` | GET | `skills_routes.py` |
+| `/crew/skills/find` | GET | `skills_routes.py` |
+| `/crew/skills/from-job` | POST | `skills_routes.py` |
+| `/crew/skills/in/{space_id}` | GET | `skills_routes.py` |
+| `/crew/skills/new` | POST | `skills_routes.py` |
+| `/crew/skills/offer` | POST | `skills_routes.py` |
+| `/crew/skills/read` | POST | `skills_routes.py` |
+| `/crew/skills/ready/{name}` | GET, POST | `skills_routes.py` |
+| `/crew/skills/tries/{try_id}/stop` | POST | `skills_routes.py` |
+| `/crew/skills/tries/{try_id}/thumb` | POST | `skills_routes.py` |
+| `/crew/skills/tries/{try_id}` | GET | `skills_routes.py` |
+| `/crew/skills/used/{use_id}` | POST | `skills_routes.py` |
+| `/crew/skills/write` | POST | `skills_routes.py` |
+| `/crew/skills/{skill_id}/back` | POST | `skills_routes.py` |
+| `/crew/skills/{skill_id}/examples/{example_id}` | DELETE | `skills_routes.py` |
+| `/crew/skills/{skill_id}/examples` | POST | `skills_routes.py` |
+| `/crew/skills/{skill_id}/file` | GET | `skills_routes.py` |
+| `/crew/skills/{skill_id}/on` | PUT | `skills_routes.py` |
+| `/crew/skills/{skill_id}/proposals/{proposal_id}` | POST | `skills_routes.py` |
+| `/crew/skills/{skill_id}/share` | POST | `skills_routes.py` |
+| `/crew/skills/{skill_id}/try` | POST | `skills_routes.py` |
+| `/crew/skills/{skill_id}/undo` | POST | `skills_routes.py` |
+| `/crew/skills/{skill_id}/versions/{version}` | GET, POST | `skills_routes.py` |
+| `/crew/skills/{skill_id}` | DELETE, GET, PATCH | `skills_routes.py` |
 | `/crew/team/{space_id}/helper` | POST | `team_room.py` |
 | `/crew/team/{space_id}/{agent_id}/say` | POST | `team_room.py` |
 | `/crew/team/{space_id}/{agent_id}/stop` | POST | `team_room.py` |
@@ -773,6 +871,24 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/vault/{item_id}/test` | POST | `vault_routes.py` |
 | `/crew/vault/{item_id}` | DELETE | `vault_routes.py` |
 | `/crew/vault` | GET | `vault_routes.py` |
+| `/crew/web/asks/{ask_id}/answer` | POST | `web_routes.py` |
+| `/crew/web/asks` | GET | `web_routes.py` |
+| `/crew/web/collect/{job}/again` | POST | `web_routes.py` |
+| `/crew/web/collect/{job}/csv` | GET | `web_routes.py` |
+| `/crew/web/collect/{job}/go` | POST | `web_routes.py` |
+| `/crew/web/collect/{job}/stop` | POST | `web_routes.py` |
+| `/crew/web/collect/{job}` | DELETE, GET | `web_routes.py` |
+| `/crew/web/collect` | GET, POST | `web_routes.py` |
+| `/crew/web/look-again` | POST | `web_routes.py` |
+| `/crew/web/outs` | GET | `web_routes.py` |
+| `/crew/web/pages/{page}` | GET | `web_routes.py` |
+| `/crew/web/research/{job}/doc` | POST | `web_routes.py` |
+| `/crew/web/research/{job}/go` | POST | `web_routes.py` |
+| `/crew/web/research/{job}/stop` | POST | `web_routes.py` |
+| `/crew/web/research/{job}/words/{note}` | GET | `web_routes.py` |
+| `/crew/web/research/{job}` | DELETE, GET | `web_routes.py` |
+| `/crew/web/research` | GET, POST | `web_routes.py` |
+| `/crew/web/state` | GET | `web_routes.py` |
 | `/crew/when/bring` | POST | `tables_routes.py` |
 | `/crew/when/files/{file_id}/picture` | GET | `tables_routes.py` |
 | `/crew/when/files/{file_id}` | GET | `tables_routes.py` |

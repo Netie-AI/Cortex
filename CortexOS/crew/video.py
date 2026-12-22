@@ -8,6 +8,10 @@ figure of its own: ``strangers`` compares the two, and a figure that is not in t
 planes of bytes (brightness and two of colour) cut and scaled by Pillow, and piped to ffmpeg. It
 runs in two processes of its own, so a stop ends it at once and the app keeps its memory.
 
+``film.py`` draws with the same parts: a scene there may also be a person's own clip or picture, and words can
+stand over it, timed to a voice (``film_draw.Words``). ``run`` is how every ffmpeg of a film is started: it ends
+the moment the person presses stop. ``CLOSED`` keeps ffmpeg to the one file it was given.
+
     python -m CortexOS.crew.video <folder> <part>     one of those processes
 """
 
@@ -126,8 +130,14 @@ def _joined(text: str) -> str:
     return re.sub(r"\b(RM|S\$|US\$|[A-Z]{3}) (?=-?\d)", "\\1\u00a0", text)
 
 
+#: How far down a slide may go when spoken words stand under it.
+FOOT = {"16:9": 548.0, "9:16": 700.0, "1:1": 482.0}
+
+
 class _Frame:
     """One picture of the video, in units of deck-engine's page, with what is shown when."""
+
+    cut = 0  # lines of a list that had no room
 
     def __init__(self, shape: str) -> None:
         _, (self.w, self.h), _ = SHAPES[shape]
@@ -186,8 +196,8 @@ def _items(slide: Mapping[str, Any], blocks: list[Mapping[str, Any]]) -> list[di
     return out
 
 
-def _content(slide: Mapping[str, Any], shape: str, accent: str) -> _Frame | None:
-    """A slide as one frame: its title, its key figures, then its chart or its short list."""
+def _content(slide: Mapping[str, Any], shape: str, accent: str, spoken: bool = False) -> _Frame | None:
+    """A slide as one frame: its title, its key figures, then its chart or its short list. ``spoken`` leaves room under it."""
     blocks = [b for b in slide.get("blocks") or [] if isinstance(b, Mapping)]
     chart = next((b for b in blocks if b.get("type") == "chart"), None)
     kpis = [k for b in blocks if b.get("type") == "kpis" for k in b.get("items") or [] if isinstance(k, Mapping)]
@@ -195,12 +205,16 @@ def _content(slide: Mapping[str, Any], shape: str, accent: str) -> _Frame | None
     if chart is None and not kpis and not items:
         return None
     if len(items) == 1 and slide.get("layout") == "closing":
-        return _said(shape, accent, clean(slide.get("title"), 90), items[0])
+        return _said(shape, accent, clean(slide.get("title"), 90), items[0], FOOT[shape] if spoken else 0.0)
     f = _Frame(shape)
     wide, tall = shape == "16:9", shape == "9:16"
     # Phones lay their own buttons over the top, the right edge and the lowest part of a tall video.
     left, right = (72.0, 72.0) if wide else (40.0, 54.0) if tall else (40.0, 40.0)
     top, foot = (54.0, 652.0) if wide else (104.0, 852.0) if tall else (34.0, 576.0)
+    if spoken:
+        foot = FOOT[shape]
+        # Less room: a key figure that the title says already is not said a second time.
+        kpis = [k for k in kpis if not figures(k.get("value")) or not figures(k.get("value")) <= figures(slide.get("title"))] or kpis[:1]
     width = f.w - left - right
     title = clean(slide.get("title"), 160)
     kicker = clean(slide.get("kicker"), 40)
@@ -208,7 +222,7 @@ def _content(slide: Mapping[str, Any], shape: str, accent: str) -> _Frame | None
         f.text(kicker, (left, top, width, 26), 19 if wide else 18, bold=True, color=accent)
         top += 34
     title = _joined(title)
-    size, high = _fit(title, 48 if wide else 45 if tall else 36, width, 2 if wide else 5 if tall else 3)
+    size, high = _fit(title, 48 if wide else 38 if tall and spoken else 45 if tall else 36, width, 2 if wide else 5 if tall else 3)
     f.text(title, (left, top, width, high), size, bold=True)
     f.words += _count(title)
     top += high + (30 if wide else 26 if tall else 18)
@@ -255,7 +269,7 @@ def _content(slide: Mapping[str, Any], shape: str, accent: str) -> _Frame | None
             kept = kpis[:2]
             each = (width - 14 * (len(kept) - 1)) / len(kept)
             cards(kept, [(left + i * (each + 14), top, each, 108) for i in range(len(kept))], 38)
-            y, h = top + 134, min(room - 134, 600)
+            y, h = top + (118 if spoken else 134), min(room - (118 if spoken else 134), 600)
         made = _shorter(chart, (8 if wide else 5) if chart.get("chart") == "hbar" else 12 if wide and not kpis else 8 if wide else 6)
         bars = _bars(made)
         how = {"column": "grow_up", "hbar": "grow_right"}.get(str(made.get("chart")), "wipe") if bars else "wipe"
@@ -280,10 +294,12 @@ def _content(slide: Mapping[str, Any], shape: str, accent: str) -> _Frame | None
         kept_items = items[: 4 if wide or tall else 3]
         big = (28 if wide else 26 if tall else 22) + (10 if len(kept_items) < 3 else 0)
         top += 20 if len(kept_items) < 3 else 0
-        for item in kept_items:
+        f.cut = len(items) - len(kept_items)
+        for i, item in enumerate(kept_items):
             size, high = _fit(item["title"], big, width - 34, 2)
             more = min(lines(item["text"], big * 0.74, width - 34), 2) * big * 0.74 * 1.3 if item["text"] else 0
             if top + high + more > foot + 4:
+                f.cut = len(items) - i
                 break
             f.put((left, top + 6, 6, high + more - 8), image=_flat(accent))
             f.text(item["title"], (left + 34, top, width - 34, high), size, bold=True)
@@ -295,7 +311,7 @@ def _content(slide: Mapping[str, Any], shape: str, accent: str) -> _Frame | None
     return f
 
 
-def _said(shape: str, accent: str, small: str, item: Mapping[str, str]) -> _Frame:
+def _said(shape: str, accent: str, small: str, item: Mapping[str, str], foot: float = 0.0) -> _Frame:
     """One thing to say gets the whole picture."""
     f = _Frame(shape)
     wide, tall = shape == "16:9", shape == "9:16"
@@ -303,7 +319,7 @@ def _said(shape: str, accent: str, small: str, item: Mapping[str, str]) -> _Fram
     width = f.w - left - right
     size, high = _fit(_joined(item["title"]), 66 if wide else 54 if tall else 48, width, 3 if wide else 6 if tall else 5)
     under = lines(item["text"], 24, width) * 32.0 if item["text"] else 0.0
-    top = max(54.0, (f.h - 46 - high - 30 - under) / 2 - (40 if tall else 0))
+    top = max(54.0, ((foot or f.h) - 46 - high - 30 - under) / 2 - (40 if tall and not foot else 0))
     f.text(small, (left, top, width, 30), 22, bold=True, color=accent)
     f.text(item["title"], (left, top + 46, width, high), size, "rise", bold=True)
     f.put((left, top + 46 + high + 14, 92, 5), "draw", image=_flat(accent))
@@ -403,6 +419,13 @@ def script(deck: Mapping[str, Any], shape: str = "16:9", *, company: str = "", m
         notes.append(f"Not in the video: '{scenes[gone]['title']}'. The video would be longer than {min(most, MOST_S):.0f} seconds.")
         del scenes[gone], frames[gone]
 
+    spec = _pages(frames, scenes, deck, shape, title)
+    return {"shape": shape, "pages": spec, "scenes": scenes, "notes": notes, "seconds": round(sum(s["seconds"] for s in scenes), 2)}
+
+
+def _pages(frames: list[tuple[str, _Frame]], scenes: list[dict[str, Any]], deck: Mapping[str, Any], shape: str, title: str) -> dict[str, Any]:
+    """The spec that deck-engine draws. Each scene is told where on it its picture is. No figure comes in here."""
+    meta, style = deck.get("meta") or {}, copy.deepcopy(deck.get("style") or {})
     _, (fw, fh), each = SHAPES[shape]
     pages: list[dict[str, Any]] = []
     for i, (_, frame) in enumerate(frames):
@@ -418,14 +441,54 @@ def script(deck: Mapping[str, Any], shape: str = "16:9", *, company: str = "", m
             "page": page, "crop": [ox, 0, fw, fh], "parts": frame.parts, **_camera(frame, shape),
         }  # fmt: skip
     # The engine's own logo and page furniture belong to slides. The video's pages carry only our boxes.
-    style["brand"] = {k: v for k, v in brand.items() if k not in {"logo", "logo_place"}}
+    style["brand"] = {k: v for k, v in (style.get("brand") or {}).items() if k not in {"logo", "logo_place"}}
     spec = {"kind": "deck", "meta": {k: meta[k] for k in ("title", "lang") if k in meta}, "style": style, "slides": pages}
-    for page in pages:
-        page["title"] = title
+    for one in pages:
+        one["title"] = title
     odd = strangers(spec, deck)
     if odd:
         raise OutputError("The video would show a figure that is not in the slides, so it was not made.", reasons=[f"{n:,}" for n in odd])
-    return {"shape": shape, "pages": spec, "scenes": scenes, "notes": notes, "seconds": round(sum(s["seconds"] for s in scenes), 2)}
+    return spec
+
+
+def why_not(slide: Mapping[str, Any], shape: str = "16:9") -> str:
+    """Why a slide cannot be a scene of a film, in one sentence, or nothing."""
+    if slide.get("visual_exempt"):
+        return "It is a list to look things up in."
+    frame = None if slide.get("layout") == "cover" else _content(slide, shape, PLAIN_ACCENT, True)
+    if frame is None:
+        return "It has no figure, chart or short list to show."
+    return "It has too many words to read in time." if frame.words > MOST_WORDS else ""
+
+
+def slides(deck: Mapping[str, Any], shape: str, picks: Iterable[int], quiet: Iterable[int] = ()) -> dict[str, Any]:
+    """Chosen slides as scenes of a film, in the order given, with room under each for the spoken words.
+    ``quiet`` are the places in ``picks`` where nobody speaks.
+
+    ``{pages, scenes, notes}``. A scene says when its last part has come (``shown``) and how much there is to read.
+    """
+    if shape not in SHAPES:
+        raise OutputError(f"Choose one shape: {', '.join(SHAPES)}.")
+    held = [s for s in deck.get("slides") or [] if isinstance(s, Mapping)]
+    accent = str(((deck.get("style") or {}).get("brand") or {}).get("accent") or PLAIN_ACCENT)
+    frames, scenes, notes, quiet = [], [], [], set(quiet)
+    for place, n in enumerate(picks):
+        if not 0 <= n < len(held):
+            raise OutputError("There is no slide with that number.", status=404)
+        name = clean(held[n].get("title"), 80)
+        if why := why_not(held[n], shape):
+            raise OutputError(f"The slide '{name}' cannot be in a film. {why}")
+        frame = _content(held[n], shape, accent, place not in quiet)
+        assert frame is not None
+        if frame.cut:
+            notes.append(f"'{name}': {frame.cut} more line{'s' if frame.cut > 1 else ''} of its list had no room.")
+        shown = _timed(frame, lead=PUSH_S)
+        frames.append((name, frame))
+        scenes.append({"slide": n, "title": name, "shown": round(shown, 2), "words": round(frame.words, 1)})
+    if not frames:
+        return {"pages": None, "scenes": [], "notes": []}
+    title = clean((deck.get("meta") or {}).get("title"), 120) or "Slides"
+    return {"pages": _pages(frames, scenes, deck, shape, title), "scenes": scenes, "notes": notes}
 
 
 def _camera(frame: _Frame, shape: str) -> dict[str, Any]:
@@ -503,12 +566,15 @@ class Scene:
     def __init__(self, plan: Mapping[str, Any], index: int, folder: Path) -> None:
         self.size = tuple(plan["size"])
         what = plan["scenes"][index]
+        self.what = what
         self.seconds = float(what["seconds"])
         self.big = (_even(self.size[0] * SPARE), _even(self.size[1] * SPARE))
         self.k = self.big[0] / what["crop"][2]
         self.whole = _load(folder / f"page{what['page']}.jpg", what["crop"], self.big)
         self.zoom, self.focus = float(what["zoom"]), what["focus"]
         self.parts: list[dict[str, Any]] = []
+        # A card with a pattern has a picture of its ground alone, so no part leaves a hole in the pattern before it comes.
+        self.ground = _load(folder / f"page{what['ground']}.jpg", what["crop"], self.big) if what.get("ground") is not None else None
         self.kept = [p.copy() for p in self.whole]
         for part in what["parts"]:
             self._prepare(part)
@@ -516,7 +582,10 @@ class Scene:
             if part.get("over"):
                 continue
             x0, y0, x1, y1 = part["box"]
-            _paste(self.kept, part["bg"], x0, y0, (x1 - x0, y1 - y0))
+            if self.ground is None:
+                _paste(self.kept, part["bg"], x0, y0, (x1 - x0, y1 - y0))
+            else:
+                _paste(self.kept, _cut(self.ground, part["box"]), x0, y0)
         self.still: Planes | None = None
 
     def _prepare(self, raw: Mapping[str, Any]) -> None:
@@ -577,7 +646,8 @@ class Scene:
         how = part["how"]
         if how in {"rise", "fade"}:
             new = part.get("new") or _cut(self.whole, part["box"])
-            seen = [Image.blend(Image.new("L", p.size, bg), p, done) for p, bg in zip(new, part["bg"], strict=True)]
+            old = [Image.new("L", p.size, bg) for p, bg in zip(new, part["bg"], strict=True)] if self.ground is None else _cut(self.ground, part["box"])
+            seen = [Image.blend(a, b, done) for a, b in zip(old, new, strict=True)]
             drop = _even((1 - done) * 16 * self.k / 2) if how == "rise" else 0
             _paste(out, [p.crop((0, 0, p.width, p.height - drop // (1 if i == 0 else 2))) for i, p in enumerate(seen)], x0, y0 + drop)
         elif how in {"grow_right", "wipe", "draw"}:
@@ -604,6 +674,86 @@ class Scene:
         full = stage[0].resize((W, H), Image.Resampling.BILINEAR, box=(x, y, x + w, y + h))
         half = (x / 2, y / 2, (x + w) / 2, (y + h) / 2)
         return [full, *(p.resize((W // 2, H // 2), Image.Resampling.BILINEAR, box=half) for p in stage[1:])]
+
+
+    def last(self) -> Planes:
+        """The picture it ends with, for the move to the next one."""
+        self.still = self.whole
+        return self.frame(self.seconds)
+
+    def close(self) -> None: ...
+
+
+class Clip:
+    """A piece of a person's own film, read from ffmpeg picture by picture. Its frames are asked for in order."""
+
+    def __init__(self, plan: Mapping[str, Any], index: int, folder: Path) -> None:
+        self.size = (int(plan["size"][0]), int(plan["size"][1]))
+        self.what = plan["scenes"][index]
+        self.seconds = float(self.what["seconds"])
+        self.path = Path(self.what["clip"])
+        self.start, self.length = float(self.what["start"]), float(self.what["length"])
+        self.pipe: subprocess.Popen[bytes] | None = None
+        self.now: Planes | None = None
+
+    def _command(self, at: float, count: int) -> list[str]:
+        W, H = self.size
+        # What it holds is shorter than the scene when the voice needs longer. The last picture then stays, slowly coming nearer.
+        if self.what.get("fit") == "whole":
+            look = (
+                f"split[a][b];[a]scale={W // 8 * 2}:{H // 8 * 2}:force_original_aspect_ratio=increase,crop={W // 8 * 2}:{H // 8 * 2},boxblur=12:2,eq=brightness=-0.12:saturation=0.8,scale={W}:{H}[back];"
+                f"[b]scale={W}:{H}:force_original_aspect_ratio=decrease:force_divisible_by=2[front];[back][front]overlay=(W-w)/2:(H-h)/2"
+            )
+        else:
+            look = f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=bicubic,crop={W}:{H}"
+        return [ffmpeg(), "-nostdin", "-loglevel", "error", "-threads", "1", *CLOSED, "-ss", f"{at:.3f}", "-f", "mov", "-i", str(self.path), "-map", "0:v:0", "-filter_complex_threads", "1",
+                "-vf", f"{look},fps={FPS},setsar=1,format=yuv420p", "-frames:v", str(count), "-f", "rawvideo", "-"]  # fmt: skip
+
+    def _planes(self, raw: bytes) -> Planes:
+        W, H = self.size
+        a, b = W * H, W * H // 4
+        half = (W // 2, H // 2)
+        return [Image.frombytes("L", (W, H), raw[:a]), Image.frombytes("L", half, raw[a : a + b]), Image.frombytes("L", half, raw[a + b : a + 2 * b])]
+
+    def frame(self, t: float) -> Planes:
+        need = self.size[0] * self.size[1] * 3 // 2
+        if self.pipe is None:
+            self.pipe = subprocess.Popen(self._command(self.start, max(1, round(self.length * FPS))), stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)  # noqa: S603
+        assert self.pipe.stdout is not None
+        raw = self.pipe.stdout.read(need) if t < self.length else b""
+        if len(raw) == need:
+            self.now = self._planes(raw)
+        if self.now is None:
+            raise RuntimeError("a clip gave no picture")
+        near = self.seconds if self.what.get("near") else max(0.0, self.seconds - self.length)
+        gone = t if self.what.get("near") else t - self.length
+        return _nearer(self.now, 1 + 0.07 * _slow(gone / near)) if near > 0 and gone > 0 else self.now
+
+    def last(self) -> Planes:
+        need, at = self.size[0] * self.size[1] * 3 // 2, max(self.start, self.start + min(self.length, self.seconds) - 0.12)
+        raw = subprocess.run(self._command(at, 1), capture_output=True, check=True, timeout=60).stdout  # noqa: S603
+        if len(raw) != need:
+            raise RuntimeError("a clip gave no last picture")
+        planes = self._planes(raw)
+        return _nearer(planes, 1.07) if self.what.get("near") or self.seconds > self.length + 1 / FPS else planes
+
+    def close(self) -> None:
+        if self.pipe is not None:
+            self.pipe.kill()
+            self.pipe.wait()
+
+
+def _nearer(planes: Planes, z: float) -> Planes:
+    out = []
+    for p in planes:
+        w, h = p.width / z, p.height / z
+        x, y = (p.width - w) / 2, (p.height - h) / 2
+        out.append(p.resize(p.size, Image.Resampling.BILINEAR, box=(x, y, x + w, y + h)))
+    return out
+
+
+def _scene(plan: Mapping[str, Any], index: int, folder: Path) -> Scene | Clip:
+    return (Clip if plan["scenes"][index].get("clip") else Scene)(plan, index, folder)
 
 
 def _bands(chart: Image.Image, bg: int, count: int, up: bool) -> tuple[int, list[tuple[int, int]], int]:
@@ -660,11 +810,12 @@ def _runs(line: list[int], over: int, least: int) -> list[tuple[int, int]]:
 def _load(path: Path, crop: list[float], size: tuple[int, int]) -> Planes:
     """A part of the picture in the colours of video. ffmpeg does the change, so blues and greens stay true."""
     with Image.open(path) as picture:
-        s = picture.width / PAGE[0]
-    x, y, w, h = (v * s for v in crop)
+        s, across, down = picture.width / PAGE[0], picture.width, picture.height
+    x, y, w, h = (round(v * s) for v in crop)
+    w, h = min(w, across - x), min(h, down - y)
     raw = subprocess.run(  # noqa: S603 - a fixed program, our own file and numbers
         [ffmpeg(), "-loglevel", "error", "-i", str(path), "-vf",
-         f"crop={w:.0f}:{h:.0f}:{x:.0f}:{y:.0f},scale={size[0]}:{size[1]}:flags=lanczos+accurate_rnd+full_chroma_int:in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv,format=yuv420p",
+         f"crop={w}:{h}:{x}:{y},scale={size[0]}:{size[1]}:flags=lanczos+accurate_rnd+full_chroma_int:in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv,format=yuv420p",
          "-frames:v", "1", "-f", "rawvideo", "-"],
         capture_output=True, check=True, timeout=60,
     ).stdout  # fmt: skip
@@ -682,13 +833,15 @@ ENCODE = [
 def draw_scene(plan: Mapping[str, Any], index: int, folder: Path, said: Callable[[int], None]) -> None:
     """One scene as a file of its own. The move from the scene before is at its start."""
     W, H = plan["size"]
-    now = Scene(plan, index, folder)
+    now = _scene(plan, index, folder)
     before = None
     if index:
-        last = Scene(plan, index - 1, folder)
-        last.still = last.whole
-        before = last.frame(last.seconds)
-        del last
+        before = _scene(plan, index - 1, folder).last()
+    words = None
+    if now.what.get("captions"):
+        from CortexOS.crew import film_draw
+
+        words = film_draw.Words(plan, now.what)
     part = folder / f"scene{index}.part.mp4"
     pipe = subprocess.Popen(  # noqa: S603
         [ffmpeg(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709",
@@ -696,17 +849,21 @@ def draw_scene(plan: Mapping[str, Any], index: int, folder: Path, said: Callable
         stdin=subprocess.PIPE,
     )  # fmt: skip
     assert pipe.stdin is not None
+    # The whole length in pictures is fixed before, so many scenes in a row never drift from the voice.
     total, turn = round(now.seconds * FPS), round(PUSH_S * FPS)
     tall = H >= W
     for n in range(total):
         planes = now.frame(n / FPS)
         if before is not None and n < turn:
             planes = _push(before, planes, _slow((n + 1) / (turn + 1)), tall)
+        if words is not None:
+            planes = words.over(planes, n / FPS)
         for plane in planes:
             pipe.stdin.write(plane.tobytes())
         if n % 15 == 14:
             said(15)
     said(total % 15)
+    now.close()
     pipe.stdin.close()
     if pipe.wait() != 0:
         raise RuntimeError("ffmpeg could not write a scene")
@@ -741,6 +898,58 @@ class Stopped(Exception):
     """The person stopped it."""
 
 
+#: Before an ``-i`` that a person gave: only files on this disk, only the kinds we take, and no file that names another.
+KINDS = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mp3,wav"
+CLOSED = ["-protocol_whitelist", "file", "-format_whitelist", KINDS]
+
+
+def quiet_env() -> dict[str, str]:
+    """What a process of ours needs from this one: no keys, no addresses."""
+    return {k: v for k, v in os.environ.items() if k in {"PATH", "HOME", "LANG", "LD_LIBRARY_PATH", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR", "CREW_FFMPEG", "CREW_FILM_FONT"}}
+
+
+def run(command: list[str], timeout: float, *, stop: Callable[[], bool] = lambda: False, env: Mapping[str, str] | None = None, heard: Callable[[str], None] | None = None) -> tuple[bytes, str]:  # fmt: skip
+    """Run one program and give back (what it wrote, what it complained of). A stop kills it and all it started, at once."""
+    work = subprocess.Popen(command, env=dict(env or quiet_env()), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)  # noqa: S603
+    got: list[bytes] = []
+    said: list[bytes] = []
+
+    def out() -> None:
+        assert work.stdout is not None
+        for piece in iter(work.stdout.readline if heard else lambda: work.stdout.read(65536), b""):  # type: ignore[union-attr]
+            if heard:
+                heard(piece.decode("utf-8", "replace").strip())
+            else:
+                got.append(piece)
+
+    def err() -> None:
+        assert work.stderr is not None
+        for piece in iter(lambda: work.stderr.read(65536), b""):  # type: ignore[union-attr]
+            said.append(piece)
+
+    ears = [threading.Thread(target=f, daemon=True) for f in (out, err)]
+    for ear in ears:
+        ear.start()
+    end = time.monotonic() + timeout
+    try:
+        while work.poll() is None:
+            if stop():
+                raise Stopped
+            if time.monotonic() > end:
+                raise RuntimeError(f"{Path(command[0]).name} took too long")
+            time.sleep(0.04)
+    finally:
+        if work.poll() is None:
+            _kill(work)
+        work.wait()
+        for ear in ears:
+            ear.join(5)
+    words = b"".join(said).decode("utf-8", "replace")
+    if work.returncode:
+        raise RuntimeError(f"{Path(command[0]).name}: {words[-500:]}")
+    return b"".join(got), words
+
+
 def _share(scenes: list[Mapping[str, Any]], workers: int) -> list[list[int]]:
     """Which process draws which scenes, so that they end together."""
     out: list[list[int]] = [[] for _ in range(workers)]
@@ -752,7 +961,7 @@ def _share(scenes: list[Mapping[str, Any]], workers: int) -> list[list[int]]:
     return [sorted(x) for x in out if x]
 
 
-def _kill(worker: subprocess.Popen[str]) -> None:
+def _kill(worker: subprocess.Popen[Any]) -> None:
     """The worker and the ffmpeg it feeds."""
     if os.name == "posix":
         try:
@@ -777,14 +986,32 @@ def render(
     for i, data in enumerate(pictures):
         (folder / f"page{i}.jpg").write_bytes(data)
     scenes = made["scenes"]
-    shares = _share(scenes, max(1, min(2, os.cpu_count() or 1)))
-    plan = {"size": SHAPES[made["shape"]][0], "scenes": scenes, "shares": shares}
+    draw({"size": SHAPES[made["shape"]][0], "scenes": scenes}, folder, said=said, stop=stop)
+    out = folder / "video.mp4"
+    length = sum(round(s["seconds"] * FPS) for s in scenes) / FPS
+    music = [*CLOSED, "-i", str(sound)] if sound else []
+    mixed = ["-map", "0:v", "-map", "1:a", "-af", f"apad,atrim=0:{length:.2f},loudnorm=I=-16:TP=-1.5,afade=t=out:st={max(0, length - 1.6):.2f}:d=1.6", "-c:a", "aac", "-b:a", "128k", "-ar", "48000"] if sound else []  # fmt: skip
+    run([program, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(folder / "list.txt"), *music, *mixed, "-c:v", "copy", "-movflags", "+faststart", str(out)], 120, stop=stop)
+    return out
+
+
+def _workers() -> int:
+    """Two, or what ``CREW_VIDEO_WORKERS`` says on a computer that has other work."""
+    said = os.environ.get("CREW_VIDEO_WORKERS", "").strip()
+    return int(said) if re.fullmatch(r"[1-4]", said) else max(1, min(2, os.cpu_count() or 1))
+
+
+def draw(plan: Mapping[str, Any], folder: Path, *, said: Callable[[int, int], None] | None = None, stop: Callable[[], bool] = lambda: False) -> None:
+    """Each scene as ``scene<n>.mp4`` in ``folder``, and ``list.txt`` that names them in order."""
+    program, folder, scenes = ffmpeg(), folder.resolve(), plan["scenes"]
+    todo = [i for i in range(len(scenes)) if not (folder / f"scene{i}.mp4").is_file()]
+    shares = [[todo[i] for i in part] for part in _share([scenes[i] for i in todo], _workers())]
+    plan = {**plan, "shares": shares}
     (folder / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
-    total = sum(round(s["seconds"] * FPS) for s in scenes)
+    total = sum(round(scenes[i]["seconds"] * FPS) for i in todo)
     done = [0] * len(shares)
     root = str(Path(__file__).resolve().parents[2])
-    env = {k: v for k, v in os.environ.items() if k in {"PATH", "HOME", "LANG", "LD_LIBRARY_PATH", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR"}}
-    env |= {"PYTHONPATH": root, "CREW_FFMPEG": program}
+    env = quiet_env() | {"PYTHONPATH": root, "CREW_FFMPEG": program}
     works = [
         subprocess.Popen([sys.executable, "-m", "CortexOS.crew.video", str(folder), str(k)], cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)  # noqa: S603
         for k in range(len(shares))
@@ -810,7 +1037,7 @@ def render(
                 break
             if said:
                 said(sum(done), total)
-            time.sleep(0.25)
+            time.sleep(0.1)
     finally:
         for w in works:
             if w.poll() is None:
@@ -823,12 +1050,6 @@ def render(
     if said:
         said(total, total)
     (folder / "list.txt").write_text("".join(f"file 'scene{i}.mp4'\n" for i in range(len(scenes))), encoding="utf-8")
-    out = folder / "video.mp4"
-    length = total / FPS
-    music = ["-i", str(sound)] if sound else []
-    mixed = ["-map", "0:v", "-map", "1:a", "-af", f"apad,atrim=0:{length:.2f},loudnorm=I=-16:TP=-1.5,afade=t=out:st={max(0, length - 1.6):.2f}:d=1.6", "-c:a", "aac", "-b:a", "128k", "-ar", "48000"] if sound else []  # fmt: skip
-    _run([program, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(folder / "list.txt"), *music, *mixed, "-c:v", "copy", "-movflags", "+faststart", str(out)], 120)
-    return out
 
 
 def _run(command: list[str], timeout: int) -> bytes:
@@ -842,7 +1063,7 @@ def _run(command: list[str], timeout: int) -> bytes:
 
 
 def picture_at(path: Path, seconds: float) -> Image.Image:
-    data = _run([ffmpeg(), "-loglevel", "error", "-ss", f"{seconds:.3f}", "-i", str(path), "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"], 60)
+    data = _run([ffmpeg(), "-loglevel", "error", *CLOSED, "-ss", f"{seconds:.3f}", "-i", str(path), "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"], 60)
     if not data:
         raise OutputError(f"The video has no picture at {seconds:.1f} seconds.", status=502)
     with Image.open(io.BytesIO(data)) as picture:
@@ -851,8 +1072,12 @@ def picture_at(path: Path, seconds: float) -> Image.Image:
 
 def about(path: Path) -> dict[str, Any]:
     """Length, size and kind, read from the file itself. ffmpeg prints them when it is given no output."""
-    got = subprocess.run([ffmpeg(), "-hide_banner", "-i", str(path)], capture_output=True, timeout=60, check=False)  # noqa: S603
-    text = got.stderr.decode("utf-8", "replace")
+    got = subprocess.run([ffmpeg(), "-hide_banner", *CLOSED, "-i", str(path)], capture_output=True, timeout=60, check=False)  # noqa: S603
+    return {**told(got.stderr.decode("utf-8", "replace")), "bytes": path.stat().st_size}
+
+
+def told(text: str) -> dict[str, Any]:
+    """The same from what ffmpeg has printed about a file."""
     length = re.search(r"Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?)", text)
     size = re.search(r"Video: (\w+).*?, (\d{2,5})x(\d{2,5})", text)
     return {
@@ -861,7 +1086,6 @@ def about(path: Path) -> dict[str, Any]:
         "width": int(size[2]) if size else 0,
         "height": int(size[3]) if size else 0,
         "sound": "Audio:" in text,
-        "bytes": path.stat().st_size,
     }
 
 

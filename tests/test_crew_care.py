@@ -383,8 +383,23 @@ def test_every_call_writes_a_line_and_without_the_line_nothing_is_given(http: Te
 
 
 def _prints(folder: Path, leave: tuple[str, ...] = ()) -> dict[str, str]:
+    """What is kept. Not ``-shm``, where SQLite notes who reads, and not an empty ``-wal``: opening a file to look makes both."""
     return {str(p.relative_to(folder)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(folder.rglob("*"))
-            if p.is_file() and not p.name.startswith(leave) and "__pycache__" not in p.parts}
+            if p.is_file() and not p.name.startswith(leave) and "__pycache__" not in p.parts
+            and not p.name.endswith("-shm") and not (p.name.endswith("-wal") and not p.stat().st_size)}
+
+
+def test_the_comparison_of_kept_files_sees_one_new_row(tmp_path: Path) -> None:
+    """The proof that the tests below can fail, also while the row is still in the ``-wal`` only."""
+    db = sqlite3.connect(tmp_path / "x.db", isolation_level=None)
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("CREATE TABLE t (a)")
+    before = _prints(tmp_path)
+    db.execute("SELECT * FROM t").fetchall()
+    assert _prints(tmp_path) == before
+    db.execute("INSERT INTO t VALUES (1)")
+    assert _prints(tmp_path) != before
+    db.close()
 
 
 def test_a_proposal_is_kept_and_never_applied_not_even_after_a_yes(http: TestClient, data: Path) -> None:

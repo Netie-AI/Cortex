@@ -1,0 +1,36 @@
+{
+ "order": 9,
+ "words": [
+  "clean",
+  "tidy",
+  "duplicates",
+  "list",
+  "spreadsheet",
+  "dedupe",
+  "format the list",
+  "phone numbers",
+  "senarai"
+ ],
+ "examples": [
+  {
+   "title": "A guest list by three people",
+   "ask": "Clean this guest list for me.",
+   "files": [
+    {
+     "name": "guests.csv",
+     "text": "name,phone,came\nLena Moss,012-555 0148,12/11/2026\nLENA MOSS,0125550148,12 Nov 2026\nRafi Dune,,2026-11-12\nR. Dune,019 555 0171,2026-11-12\n,,\n"
+    }
+   ]
+  },
+  {
+   "title": "Stock with two units",
+   "ask": "Tidy the stock list, please.",
+   "files": [
+    {
+     "name": "stock.csv",
+     "text": "item,amount,unit\nRope,40,m\nrope ,1500,cm\nHooks,25,box\nHooks,n/a,box\nPaint white,7,l\n"
+    }
+   ]
+  }
+ ]
+}

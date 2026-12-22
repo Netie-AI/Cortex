@@ -40,6 +40,7 @@ ENGINES = {
     "DMS": "your company data (DMS)",
     "deck-engine": "the slide maker (deck-engine)",
     "video": "the video maker",
+    "web": "the internet",
     "mail draft": "the email draft",
     "workbook": "the workbook maker",
     "forecast": "the forecast",

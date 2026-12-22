@@ -1,0 +1,43 @@
+{
+ "order": 13,
+ "words": [
+  "weekday",
+  "content series",
+  "content plan",
+  "daily post",
+  "themes",
+  "posts for the week",
+  "calendar of posts",
+  "series"
+ ],
+ "examples": [
+  {
+   "title": "A bicycle shop's week",
+   "ask": "Draft the posts for next week.",
+   "files": [
+    {
+     "name": "this-week.txt",
+     "text": "A 1982 touring bike came in with a bent wheel. Straight again after 3 hours.\nHafiz shows how to clean a chain in 4 minutes.\nWe opened at 09:00 every day. The new air pump outside is free to use.\nA class for children on 19 December 2026, 12 places, 5 are left.\n"
+    },
+    {
+     "name": "posted.txt",
+     "text": "30 November: the free air pump.\n2 December: how to patch a tube.\n"
+    }
+   ]
+  },
+  {
+   "title": "A week with little to tell",
+   "ask": "Next week's posts, please.",
+   "files": [
+    {
+     "name": "this-week.txt",
+     "text": "Stock count on Tuesday, 412 books. Found a first edition from 1961.\nRain all week.\n"
+    },
+    {
+     "name": "posted.txt",
+     "text": "7 December: rain and tea.\n"
+    }
+   ]
+  }
+ ]
+}
