@@ -5,7 +5,8 @@
 param([string]$Folder = $(if ($env:NETIE_CREW_FOLDER) { $env:NETIE_CREW_FOLDER } else { Join-Path $env:USERPROFILE "NetieCrew" }), [switch]$NoUpdate)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
-$started = @()
+# A list, not an array: the one-file version runs as a block, where $script: names do not exist.
+$started = New-Object System.Collections.ArrayList
 
 function Say($text) {
     Write-Host $text
@@ -34,7 +35,7 @@ function Start-Part($name, $file, $arguments, $dir) {
     $log = Join-Path $Folder "$name.log"
     $p = Start-Process -FilePath $file -ArgumentList $arguments -WorkingDirectory $dir -PassThru `
         -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError "$log.err"
-    $script:started += $p
+    [void]$started.Add($p)
     return $p
 }
 function Wait-For($name, $url, $process, $seconds) {
@@ -55,6 +56,11 @@ try {
     $claude = Get-Command claude -All -ErrorAction SilentlyContinue |
         Where-Object { $_.Source -match "\.(exe|cmd)$" } | Select-Object -First 1 -ExpandProperty Source
     if (-not $claude) { throw "claude is missing. Install Claude Code and sign in once." }
+    # Left over from a run that was cut off. Only programs that live in this folder are ours to stop.
+    $home1 = (Resolve-Path $Folder).Path.TrimEnd("\") + "\"
+    Get-CimInstance Win32_Process | Where-Object {
+        $_.ExecutablePath -and $_.ExecutablePath.StartsWith($home1, [StringComparison]::OrdinalIgnoreCase)
+    } | ForEach-Object { & taskkill.exe /PID $_.ProcessId /T /F 2>$null | Out-Null }
     foreach ($port in 8010, 8021, 8092, 18010) {
         if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
             throw "Port $port is already in use. Close the other Cortex, Crew or Pointer first."
@@ -63,7 +69,7 @@ try {
 
     Say "1 of 4: getting the code"
     $cortex = Get-Code "Cortex" "https://github.com/Netie-AI/Cortex" "claude/crew-live"
-    $dms = Get-Code "Shim" "https://github.com/Netie-AI/dms" "claude/shim-agent-mode"
+    $dms = Get-Code "Shim" "https://github.com/Netie-AI/dms" "main"
     $pointer = Get-Code "Pointer" "https://github.com/Netie-AI/Pointer" "main"
 
     Say "2 of 4: installing"
