@@ -582,15 +582,17 @@ DATA_TOOLS = [
     _tool("find_record", "Find customers, people, deals, tasks or projects by a word in them. At most 20 come back, without their long notes.",
           ("kind",), kind={"type": "string", "enum": list(RECORD_KINDS)}, words=_TEXT),
     _tool("figures", "The company's ready figures. Leave figure empty for the list, or give one id for its rows.", figure=_TEXT),
-    _tool("plan_read", "The company's plan: its tasks with dates, links and what is critical."),
+    _tool("plan_read", "The company's plan: when each task starts and finishes, how far it can slip, what holds the finish, and what is late.",
+          project={"type": "string", "description": "A project id such as J-3, or its exact name. Empty for all work."},
+          only={"type": "string", "enum": ["all", "critical", "late"]}),
 ]
 
 
 def _plan() -> Any:
     """Part P, when it is in this copy and offers ``plan_read``."""
-    if importlib.util.find_spec("CortexOS.crew.plan") is None:
+    if importlib.util.find_spec("CortexOS.crew.plan_book") is None:
         return None
-    module = importlib.import_module("CortexOS.crew.plan")
+    module = importlib.import_module("CortexOS.crew.plan_book")
     return module if callable(getattr(module, "run_tool", None)) else None
 
 
@@ -647,7 +649,7 @@ def _data(name: str, args: dict[str, Any]) -> str:
     if name == "figures":
         return company_app.run_tool(company_app.FIGURES, {"figure": args.get("figure", "")}, who)
     if name == "plan_read":
-        return str(_plan().run_tool("plan_read", {}, who))
+        return str(_plan().run_tool("plan_read", args, who))  # this name is fixed: plan_propose has no way in
     if args["kind"] not in RECORD_KINDS:
         raise CareError(f"Choose one of: {', '.join(RECORD_KINDS)}.")
     try:

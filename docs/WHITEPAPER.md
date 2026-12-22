@@ -48,7 +48,7 @@ Tools behind the two doors:
 | data | `ask_business` | Ask the company's business data one clear question in plain words. |
 | data | `find_record` | Find customers, people, deals, tasks or projects by a word in them. |
 | data | `figures` | The company's ready figures. |
-| data | `plan_read` | The company's plan: its tasks with dates, links and what is critical. |
+| data | `plan_read` | The company's plan: when each task starts and finishes, how far it can slip, what holds the finish, and what is late. |
 
 Limits that are fixed in the code:
 

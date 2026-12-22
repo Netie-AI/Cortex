@@ -393,7 +393,7 @@ Tools behind the two doors. `plan_read` is there only when this version has the 
 | data | `ask_business` | Ask the company's business data one clear question in plain words. |
 | data | `find_record` | Find customers, people, deals, tasks or projects by a word in them. |
 | data | `figures` | The company's ready figures. |
-| data | `plan_read` | The company's plan: its tasks with dates, links and what is critical. |
+| data | `plan_read` | The company's plan: when each task starts and finishes, how far it can slip, what holds the finish, and what is late. |
 
 Tools that helpers get for the company's work:
 
