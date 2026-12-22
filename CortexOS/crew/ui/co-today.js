@@ -39,7 +39,7 @@
     const say = [d.waiting.length && [jump("Needs your yes", Co.some(d.waiting.length, "request"), "ask-ink"), d.waiting.length === 1 ? " needs your yes" : " need your yes"], p.late.length && [jump("Late", Co.some(p.late.length, "thing"), "late"), p.late.length === 1 ? " is late" : " are late"], p.today.length && [jump("Today", String(p.today.length)), p.today.length === 1 ? " is due today" : " are due today"], p.waiting.length && [jump("Waiting on you", String(p.waiting.length)), p.waiting.length === 1 ? " waits on you" : " wait on you"], p.stuck.length && [jump("Deals with no next step", Co.some(p.stuck.length, "deal")), p.stuck.length === 1 ? " has no next step" : " have no next step"]].filter(Boolean);
     const line = say.flatMap((x, i) => [i === 0 ? "" : i === say.length - 1 ? " and " : ", ", x]);
     return h("header", { class: "brief" }, h("h1", {}, h("span", {}, `Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}. It is ${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}. `), say.length ? [line, "."] : d.isNew ? "Let us set up your company." : "Nothing is waiting for you."),
-      h("div", { class: "acts" }, btn("New deal", () => Co.act(() => Co.dealForm(null))), btn("New task", () => Co.act(() => Co.taskForm(null)), { class: d.hero ? "" : "btn--main" })));
+      h("div", { class: "acts" }, btn("New deal", () => Co.act(() => Co.dealForm(null))), btn("New task", () => Co.act(() => Co.taskForm(null)), { class: d.hero || d.isNew ? "" : "btn--main" })));
   }
 
   /* ---- four figures. They come a moment later than the page and keep their place ---- */
@@ -70,7 +70,7 @@
   function draw(el) {
     const d = data, p = d.p;
     const top = d.isNew ? null : Look.hero(); d.hero = !!top; el.append(brief(d));
-    if (d.isNew) { el.append(Co.empty("Start with the files you already have", "Drop in your customer list, invoices or price list. Netie cleans them, shows you what it kept, and then you can ask questions about them.", link("Set up", "#/setup", "btn btn--main"), btn("Add a customer by hand", () => Co.act(() => Co.accountForm(null))))); return; }
+    if (d.isNew) { el.append(h("div", { class: "blank" }, Look.face("still", { size: 72 }), h("h2", {}, "Start with the files you already have"), h("p", { class: "mute" }, "Drop in your customer list, invoices or price list. Netie cleans them, shows you what it kept, and then you can ask questions about them."), h("div", { class: "acts" }, link("Set up", "#/setup", "btn btn--main"), btn("Add a customer by hand", () => Co.act(() => Co.accountForm(null)))))); return; }
     Co.add(el, [top, figures()]);
     const main = h("div"), side = h("aside", {}, section("Since yesterday", "", since(d))), ready = Look.slot("today-ready")?.();
     if (ready) main.append(ready);
@@ -88,7 +88,7 @@
 
   Co.page("today", { title: "Today", icon: "today", draw, async render(el) {
     const from = Co.day(Co.plusDays(-1)).toISOString();
-    const [raw, waiting, log, past, acc] = await Promise.all([read(), approvals(), api("/activity" + Co.qs({ since: from, limit: 200 })).then((r) => rows(r, "entries", "activity"), () => null), api("/company/history?limit=60").then((r) => rows(r, "history"), () => null), Co.accounts().catch(() => [])]);
+    const [raw, waiting, log, past, acc] = await Promise.all([read(), approvals(), api("/activity" + Co.qs({ since: from, limit: 200 })).then((r) => rows(r, "entries", "activity"), () => null), api("/company/history?limit=200").then((r) => rows(r, "history"), () => null), Co.accounts().catch(() => [])]);
     const p = parts(raw), n = p.late.length + p.today.length + p.waiting.length + p.stuck.length + waiting.length; data = { p, n, waiting, log, past, isNew: !n && !acc.length }; draw(el);
   } });
 })();
