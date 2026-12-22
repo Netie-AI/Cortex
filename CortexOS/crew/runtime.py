@@ -164,6 +164,8 @@ class RunContext:
     tasks: set[asyncio.Task[None]] = field(default_factory=set)
     #: One open question about the token budget, shared by every agent in the run.
     budget_ask: asyncio.Task[None] | None = None
+    #: Helpers the person stopped in this job. Only the person can start them again.
+    held: set[str] = field(default_factory=set)
 
 
 #: A run that keeps dying on restart is failed after this many resumes, so a
@@ -440,6 +442,7 @@ class CrewRuntime:
         run_id = self._space_run.get(space_id)
         ctx = self._runs.get(run_id) if run_id else None
         if ctx is not None and target is not None and target["id"] != manager["id"]:
+            ctx.held.discard(target["id"])
             self._wake_if_idle(ctx, target)
 
     async def _run_slash_desk(
@@ -1130,6 +1133,7 @@ class CrewRuntime:
         run_id = self._space_run.get(row["space_id"])
         ctx = self._runs.get(run_id) if run_id else None
         if ctx is not None and stopped is not None and not stopped.get("error"):
+            ctx.held.add(agent_id)
             for wait in self.switch.abandon(agent_id, "the person stopped it"):
                 self._note_ask_closed(ctx, wait, dead_name=row["name"], status=a2a.DEAD)
             self._deliver_a2a(
@@ -3203,6 +3207,8 @@ class CrewRuntime:
         known = self.store.get_agent_by_name(ctx.space_id, name)
         if known is not None and not life.is_alive(known):
             return f"DENIED: {name} was removed. Use another name."
+        if known is not None and known["id"] in ctx.held:
+            return f"DENIED: the person stopped {name}. Go on without it."
         if known is not None and self.is_running(known["id"]):
             return f"DENIED: {name} is still working. Use send_to_agent, or another name."
         if len(self._others_running(ctx, row)) >= bots.MAX_AT_ONCE:
@@ -3372,6 +3378,8 @@ class CrewRuntime:
 
     def _refuse_dead(self, ctx: RunContext, target: dict[str, Any]) -> str:
         """Visible refusal when a silent-dead teammate would otherwise hang (R-0011)."""
+        if target["id"] in ctx.held:
+            return f"DENIED: the person stopped {target['name']}. Go on without it."
         if life.can_accept(target):
             return ""
         why = life.dead_reason(target)
@@ -3641,7 +3649,7 @@ class CrewRuntime:
         """
         if target["name"] == "Manager":
             return  # the manager is driven by the run loop, never restarted here
-        if not life.can_accept(target):
+        if not life.can_accept(target) or target["id"] in ctx.held:
             return
         handle = self._handle(target)
         if handle.task is not None and not handle.task.done():

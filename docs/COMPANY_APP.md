@@ -105,7 +105,7 @@ without leaving. Lanes run in parallel only when their briefs do not touch the s
   only to know when to read again.
 - Team rules, customer mode only: 5 helpers at once; one running writer for a file; the lead's one wait collects
   every report; a final answer waits for helpers still at work; a result over 1500 characters is saved as a file and
-  only its start is sent; `run_waves` is not offered. A stopped helper tells the lead.
+  only its start is sent; `run_waves` is not offered. A stopped helper tells the lead, and only the person can start it again in that job.
 - `CREW_JOB_TOKENS`: tokens one job may use before the whole team pauses and asks. Unset or 0 is off. A yes gives the
   same amount again; a no ends the job and keeps the files.
 - See it with a made-up model: `python -m tests.crew_team_fake --port 18792 --slow 3 [--job-tokens 12000]`.

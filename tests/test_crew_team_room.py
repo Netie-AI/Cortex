@@ -171,6 +171,22 @@ def test_stop_one_helper_in_mid_run(rooms: Any) -> None:
     assert room.http.post(f"{room.base}/{slow}/stop").json()["stopped"] is False
 
 
+def test_only_the_person_can_wake_a_helper_they_stopped(rooms: Any) -> None:
+    room = rooms({"lead": [[spawn("Quiet", "wait", ""), spawn("Talker", "talk", "")], call("wait_for_replies"), spawn("Quiet", "again", ""), "ok"], "Quiet": [(60, "never"), "Back again."], "Talker": [(4, call("ws_ls")), call("send_to_agent", name="Quiet", message="hello?"), call("ask_agent", name="Quiet", question="there?"), (8, "done")]}, slow=0.05)
+    room.ask()
+    v = room.until(lambda v: len(v["helpers"]) == 2)
+    quiet = person(v, "Quiet")["id"]
+    room.http.post(f"{room.base}/{quiet}/stop")
+    room.until(lambda v: person(v, "Talker")["steps"])
+    time.sleep(0.25)
+    assert person(room.view(), "Quiet")["state"] == "stopped"
+    v = room.until(done)
+    assert person(v, "Quiet")["state"] == "stopped" and sum(who == "Quiet" for who, _ in room.model.calls) == 1
+    assert any("the person stopped Quiet" in t for t in told_lead(room, 9))
+    room.http.post(f"{room.base}/{quiet}/say", json={"text": "Carry on please"})
+    assert person(room.until(lambda v: done(v) and v["talk"][0]["text"] == "Carry on please"), "Quiet")["state"] == "done"
+
+
 def test_stopping_a_helper_takes_its_open_question_away(rooms: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     room = rooms({"lead": [spawn("Opener", "open it", ""), "Done without it."], "Opener": [call("web_fetch", url="https://a.example/x")]})
     real = room.crew.runtime._execute_tool
@@ -248,7 +264,7 @@ def test_two_running_helpers_never_share_an_output_file(rooms: Any) -> None:
     room = rooms(
         {
             "lead": [[spawn("One", "write", "Out/a.csv"), spawn("Two", "write", "./out\\A.csv"), spawn("Three", "write", "b.csv")], "ok"],
-            "One": [(4, "done")],
+            "One": [(30, "done")],
             "Three": [call("ws_write", path="out/a.csv", content="mine"), call("ws_write", path="b.csv", content="mine"), "done"],
         },
         slow=0.05,
@@ -391,7 +407,7 @@ def page(tmp_path: Path, crew_env: None, monkeypatch: pytest.MonkeyPatch) -> Ite
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
     monkeypatch.delenv("CREW_JOB_TOKENS", raising=False)
     monkeypatch.delenv("CREW_DMS_SPACE", raising=False)
-    many = [call("send_to_agent", name="Quiet", message=f"Line {i}. " + "More words here. " * 12) for i in range(14)]
+    many = [call("send_to_agent", name="Manager", message=f"Line {i}. " + "More words here. " * 12) for i in range(11)]
     model = TeamModel(0.2, {"lead": [[spawn("Reader", HOSTILE, ""), spawn("Quiet", "wait", "")], "ok"], "Reader": [*many, HOSTILE], "Quiet": [(60, "never")]})
     app = build(tmp_path / "web", model)
     space = prepare(app.state.crew, "Browser Team")
@@ -428,10 +444,10 @@ def test_in_the_browser_markup_is_text_and_reading_back_does_not_jump(page: Any)
     assert "new" in page.inner_text(".talk__more")
     page.click('[aria-label="Stop Quiet"]')
     page.wait_for_selector(".team__sum[data-state=done]")
-    page.wait_for_selector(".talk__l:nth-child(15)")
+    page.wait_for_selector(".talk__l:nth-child(16)")
     assert page.locator('.lane1[data-state="stopped"]').count() == 1
     assert page.evaluate("window.broken") is None and page.locator(".team img, .team script").count() == 0
     assert "<script>window.broken=1</script>" in page.inner_text(".talk__log")
     page.reload()
     page.wait_for_selector(".lane1:nth-child(3)")
-    assert page.locator(".talk__l").count() > 14
+    assert page.locator(".talk__l").count() == 17
