@@ -58,6 +58,14 @@ One set of work, three views that share selection and edits: **Network**, **Gant
 - Import a plan from Excel or CSV (name, days, predecessors like "3FS+2, 5SS"), export the same, and MS Project XML (MSPDI) both ways.
 - Tools for Netie: `plan_read`, `plan_propose` (a proposal the person accepts, never a silent change).
 - 500 activities stay smooth.
+- As built: `plan.py` is the arithmetic, `plan_book.py` ties it to the record and holds the helper tools, `plan_files.py` reads and
+  writes files. All projects are worked out together, so a task has one set of dates on every page; a project is measured against its own
+  finish. `due_on` is "must finish by" and only takes float away. A task without `days` counts as 1 and says so. A lag counts working days.
+- `GET /crew/plan?project_id=&baseline=`; `POST /what-if` and `POST /keep` `{project_id, changes:[{id, version, days, start_on, due_on, milestone,
+  progress, links:[{task, type, lag}]}], adds, start}`; `POST /undo {history_ids}`; `PUT /calendar`; `/baselines`; `POST /import?filename=` makes a
+  proposal; `GET /export?format=xlsx|csv|xml`; `/proposals/{id}` with `/accept` and `/refuse`.
+- Not in it: actual start dates, resources, part days, and "start no later than" or "finish no earlier than" (an import says it left them out).
+- See it alone: `python -m tests.crew_plan_dev --port 18793 [--size 500]`.
 
 ## Part N: Netie, the one agent (`netie_brain.py`, `netie_loop.py`, `netie_routes.py` prefix `/crew/netie`, `ui/co-netie.js`, `ui/co-netie.css`)
 

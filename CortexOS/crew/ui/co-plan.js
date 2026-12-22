@@ -23,13 +23,14 @@
   const cur = () => st.tried?.plan || st.page;
   /* While a change is tried the rows keep their places, so that only what moves is seen to move. */
   function steady(plan) { const at = new Map(st.page.tasks.map((t, i) => [t.id, i])); plan.tasks = plan.tasks.map((t, i) => [at.get(t.id) ?? 1e6 + i, t]).sort((a, b) => a[0] - b[0]).map(([, t]) => t); return plan; }
-  const one = (id, plan = cur()) => plan?.tasks.find((t) => t.id === id);
+  const byId = new WeakMap(), one = (id, plan = cur()) => { if (!plan) return undefined; let m = byId.get(plan); if (!m) byId.set(plan, m = new Map(plan.tasks.map((t) => [t.id, t]))); return m.get(id); };
   const was = (id) => st.tried ? one(id, st.page) : null;
   const moved = (t) => { const w = was(t.id); return !!w && (w.start !== t.start || w.finish !== t.finish); };
   const linkText = (k) => k.type === "FS" && !k.lag ? "" : k.type + (k.lag ? (k.lag > 0 ? "+" : "") + k.lag : "");
   const waits = (t) => t.links.map((k) => k.task + linkText(k)).join(", ");
   const span = (t) => t.days ? (t.start === t.finish ? full(t.start) : `${full(t.start)} to ${full(t.finish)}`) : full(t.start);
   function slip(t) {
+    if (t.progress === 100) return "Done.";
     if (t.misses_date) return `Misses its date, ${short(t.due_on)}.`;
     if (t.total_float < 0) return `${days(-t.total_float)} too late for a date further on.`;
     if (t.critical) return "Holds the finish. A day late here is a day late at the end.";
@@ -201,7 +202,7 @@
       const shape = t.milestone ? `M14 0H${W - 14}L${W} ${H / 2}L${W - 14} ${H}H14L0 ${H / 2}Z` : `M5 0H${W - 5}Q${W} 0 ${W} 5V${H - 5}Q${W} ${H} ${W - 5} ${H}H5Q0 ${H} 0 ${H - 5}V5Q0 0 5 0Z`;
       g.append(svg("path", { class: "pl-n__b", d: shape }));
       if (how === "block") return g;
-      if (how === "name") { const lines = wrap(t.name, W - 24, "600 21px " + ui.font, 3); g.append(svg("text", { class: "pl-n__big", x: W / 2, y: H / 2 - (lines.length - 1) * 12 + 7, "text-anchor": "middle" }, lines.map((x, i) => svg("tspan", { x: W / 2, dy: i ? 24 : 0 }, x)))); return g; }
+      if (how === "name") { const lines = wrap(t.name, W - 24, "600 21px " + ui.font, 3); g.append(svg("text", { class: "pl-n__big", x: W / 2, y: H / 2 - (lines.length - 1) * 12 + 7, "text-anchor": "middle" }, lines.map((x, i) => svg("tspan", { x: W / 2, dy: i ? 24 : 0 }, x)))); grips(g, t); return g; }
       const w = was(t.id), text = (x, y, s, anchor, c) => svg("text", { x, y, "text-anchor": anchor, class: c }, s), v = (now, k) => "pl-n__v" + (w && w[k] !== now ? " is-moved" : "");
       const names = wrap(t.name, W - 22, "600 13px " + ui.font), mid = H / 2 - (names.length - 1) * 8 + 4.5;
       g.append(svg("text", { class: "pl-n__name", x: W / 2, y: mid, "text-anchor": "middle" }, names.map((x, i) => svg("tspan", { x: W / 2, dy: i ? 16 : 0 }, x))));
@@ -214,9 +215,10 @@
       }
       const inTitle = t.outside ? ` In ${plan.projects.find((p) => p.id === t.project_id)?.title || "work without a project"}.` : "";
       g.append(svg("title", {}, `${t.name}. ${span(t)}. ${slip(t)}${inTitle}`));
-      if (t.id === st.sel || t.id === st.over) for (const [side, x] of [["S", 0], ["F", W]]) g.append(svg("circle", { class: "pl-n__h", cx: x, cy: H / 2, r: 6, "data-side": side }), svg("circle", { class: "pl-n__hit", cx: x, cy: H / 2, r: 15, "data-side": side }));
-      return g;
+      grips(g, t); return g;
     }
+    /* The round handles a link is drawn from; as large to the hand at every size of the drawing. */
+    function grips(g, t) { if (t.id !== st.sel && t.id !== st.over) return; const big = Math.max(1, .8 / z.k); for (const [side, x] of [["S", 0], ["F", W]]) g.append(svg("circle", { class: "pl-n__h", cx: x, cy: H / 2, r: 6 * big, "data-side": side }), svg("circle", { class: "pl-n__hit", cx: x, cy: H / 2, r: 15 * big, "data-side": side })); }
     /* pointer: drag the ground to move, a round handle to link, press a box to choose it */
     const spot = (e) => { const r = root.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }, near = (px, py) => { const x = (px - z.x) / z.k, y = (py - z.y) / z.k; for (const [id, n] of lay.nodes) if (x > n.x - 18 && x < n.x + W + 18 && y > n.y - 8 && y < n.y + H + 8) return { id, side: x < n.x + W / 2 ? "S" : "F", n }; return null; };
     const fingers = new Map(); let grab = null;
@@ -263,7 +265,7 @@
   function gantt(box) {
     const plan = cur(), tasks = plan.tasks, row = new Map(tasks.map((t, i) => [t.id, i])), base = plan.baseline?.tasks || st.page.baseline?.tasks || {}, LEFT = Math.min(330, Math.max(272, Math.round((ui.view.clientWidth || 900) * .28)));
     const every = tasks.flatMap((t) => [num(t.start), num(t.late_start), num(t.finish), num(t.late_finish), ...(base[t.id] || []).map(num), ...(was(t.id) ? [num(was(t.id).start), num(was(t.id).finish)] : [])]), first = Math.min(...every, num(plan.start)) - 3, last = Math.max(...every) + 12, total = last - first + 1;
-    const room = (ui.view.clientWidth || 900) - LEFT - 4; if (!st.day) st.day = Math.min(30, Math.max(5, room / total));
+    const room = (ui.view.clientWidth || 900) - LEFT - 4; if (!st.day) { st.day = Math.min(30, Math.max(5, room / total)); st.auto = true; }
     const scroller = h("div", { class: "pl-g", tabindex: "0", role: "grid", "aria-label": "Gantt chart. Up and down choose a task, Alt with left or right moves it, Shift with left or right changes its days.", "aria-rowcount": tasks.length, "data-k": "plan-view" }), inner = h("div", { class: "pl-g__in" }), names = h("div", { class: "pl-g__names", style: `width:${LEFT}px` }), corner = h("div", { class: "pl-g__corner", style: `width:${LEFT}px` }, h("span", {}, "Task"), h("span", { class: "num" }, "Days"), h("span", { class: "num" }, "Float")), chart = svg("svg", { class: "pl-g__c", style: `left:${LEFT}px` }), scale = svg("svg", { class: "pl-g__s" });
     inner.append(h("div", { class: "pl-g__top" }, corner, scale), names, chart); scroller.append(inner); box.append(scroller);
     const X = (n) => (n - first) * st.day; let done = "", grab = null;
@@ -320,13 +322,13 @@
     });
     const drop = (e) => { const g = grab; grab = null; if (!g) return; g.tip.remove(); if (e.type === "pointercancel" || !g.n) { done = ""; return draw(); } if (g.end) { if (g.days !== g.t.days) return edit(g.t.id, { days: g.days }); } else if (g.start !== g.t.start) return moveTo(g.t, g.start); done = ""; draw(); };
     chart.addEventListener("pointerup", drop); chart.addEventListener("pointercancel", drop); chart.addEventListener("dblclick", (e) => { const id = e.target.closest("[data-id]")?.dataset.id; if (id) details(id, true); });
-    function zoom(by, px) { const x = px ?? (scroller.clientWidth - LEFT) / 2, day = (scroller.scrollLeft + x) / st.day; st.day = Math.min(48, Math.max(1.2, st.day * by)); size(); draw(); scroller.scrollLeft = day * st.day - x; draw(); }
+    function zoom(by, px) { const x = px ?? (scroller.clientWidth - LEFT) / 2, day = (scroller.scrollLeft + x) / st.day; st.auto = false; st.day = Math.min(48, Math.max(1.2, st.day * by)); size(); draw(); scroller.scrollLeft = day * st.day - x; draw(); }
     function fit() { st.day = Math.min(30, Math.max(1.2, room / total)); size(); scroller.scrollLeft = 0; draw(); }
     scroller.addEventListener("wheel", (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); zoom(Math.exp(-e.deltaY * .006), Math.max(0, e.clientX - scroller.getBoundingClientRect().left - LEFT)); }, { passive: false });
     let wait = 0; scroller.addEventListener("scroll", () => { st.left = scroller.scrollLeft; st.top = scroller.scrollTop; if (!wait) wait = requestAnimationFrame(() => { wait = 0; draw(); }); }, { passive: true });
     function reveal(id) { const i = row.get(id); if (i === undefined) return; const y = i * ROW, tall = scroller.clientHeight - TOP; if (y < scroller.scrollTop) scroller.scrollTop = y; else if (y + ROW > scroller.scrollTop + tall - 50) scroller.scrollTop = y + ROW - tall + 50; const t = tasks[i], a = X(num(t.start)), b = X(num(t.finish) + 1), wide = scroller.clientWidth - LEFT; if (a < scroller.scrollLeft) scroller.scrollLeft = a - 30; else if (b > scroller.scrollLeft + wide) scroller.scrollLeft = Math.min(a - 30, b - wide + 40); draw(); }
     box.append(h("div", { class: "pl-zoom glass", role: "group", "aria-label": "Size" }, tool("-", "Smaller", () => zoom(1 / 1.3)), tool("+", "Larger", () => zoom(1.3)), h("button", { type: "button", class: "btn btn--quiet btn--small", title: "Show everything (0)", onclick: fit }, "Fit")), legend(Object.keys(base).length));
-    size(); const watch = new ResizeObserver(() => { done = ""; draw(); }); watch.observe(scroller); requestAnimationFrame(() => { scroller.scrollLeft = st.left; scroller.scrollTop = st.top; draw(); });
+    size(); const built = ui.view.clientWidth, watch = new ResizeObserver(() => { if (!grab && Math.abs(ui.view.clientWidth - built) > 40) { if (st.auto) st.day = 0; return paint(); } done = ""; return draw(); }); watch.observe(scroller); requestAnimationFrame(() => { scroller.scrollLeft = st.left; scroller.scrollTop = st.top; draw(); });
     return { draw: () => { done = ""; draw(); }, reveal, zoom, fit, end: () => watch.disconnect(), walk: (dx, dy) => { if (!dy) return; const i = row.has(st.sel) ? row.get(st.sel) + dy : 0, t = tasks[Math.max(0, Math.min(tasks.length - 1, i))]; if (t) { choose(t.id); reveal(t.id); } } };
   }
   const sample = (cls, d) => svg("svg", { width: 34, height: 14, viewBox: "0 0 34 14", class: "pl-b " + cls, "aria-hidden": "true" }, d);
@@ -451,7 +453,7 @@
       h("p", { class: "pl-side__when" }, span(t), t.days > 0 && h("span", { class: "mute" }, t.guessed ? ", 1 day assumed" : ", " + days(t.days))), h("p", { class: "pl-side__slip" + (t.misses_date || t.late ? " is-bad" : "") }, t.late ? "Late. It was to finish " + full(t.finish) + "." : slip(t)), h("p", { class: "mute" }, t.why),
       off ? h("p", { class: "mute" }, t.outside ? "This task belongs to another project. " : "", t.outside && Co.link("Open that plan", "#/plan" + qs({ project: t.project_id, view: st.view }))) : h("fieldset", {}, h("legend", { class: "sr" }, "Plan of this task"),
         h("div", { class: "pl-f" }, h("label", { for: "pl-days" }, "Days"), h("div", { class: "pl-days" }, h("button", { type: "button", class: "icon", "aria-label": "One day less", disabled: t.milestone || t.days <= 1, onclick: () => step(-1) }, svg("svg", { viewBox: "0 0 24 24", class: "ico" }, svg("path", { d: "M6 12h12" }))), Object.assign(number(t.days, "days", (n) => edit(t.id, { days: n })), { id: "pl-days" }), h("button", { type: "button", class: "icon", "aria-label": "One day more", onclick: () => step(1) }, svg("svg", { viewBox: "0 0 24 24", class: "ico" }, svg("path", { d: "M12 6v12M6 12h12" }))))),
-        h("div", { class: "pl-f" }, h("span"), h("label", { class: "pl-tick" }, h("input", { type: "checkbox", class: "check", checked: t.milestone, onchange: (e) => edit(t.id, { milestone: e.target.checked }) }), "Milestone, takes no days")),
+        h("div", { class: "pl-f" }, h("span"), h("label", { class: "pl-tick" }, h("input", { type: "checkbox", class: "check", checked: t.milestone, onchange: (e) => edit(t.id, { milestone: e.target.checked }) }), "Milestone")),
         field("Not before", h("input", { type: "date", class: "input", value: t.start_on || "", "data-k": "pl-start", onchange: (e) => edit(t.id, { start_on: e.target.value || null }) })), field("Must finish by", h("input", { type: "date", class: "input", value: t.due_on || "", "data-k": "pl-due", onchange: (e) => edit(t.id, { due_on: e.target.value || null }) })),
         field("Done", h("input", { type: "range", min: 0, max: 100, step: 5, value: t.progress, "data-k": "pl-done", "aria-valuetext": t.progress + " percent", oninput: (e) => { e.target.nextSibling.textContent = e.target.value + "%"; }, onchange: (e) => saveNow(kept, { progress: +e.target.value }, "Progress saved") }), t.progress + "%")),
       h("h3", {}, "Waits for"), t.links.length ? h("ul", { class: "pl-links" }, t.links.map(linkRow)) : h("p", { class: "mute" }, "Nothing. It starts with the plan."), !off && pick, h("datalist", { id: "plTasks" }, others.map((x) => h("option", { value: `${x.name} (${x.id})` }))),
@@ -467,7 +469,7 @@
   }
   function sum(plan) {
     const mine = plan.tasks.filter((t) => !t.outside), hot = mine.filter((t) => t.critical).length, late = mine.filter((t) => t.late).length, miss = mine.filter((t) => t.misses_date).length, base = st.page.baseline, gap = base && plan.finish ? num(plan.finish) - num(base.finish) : 0, changed = st.tried && plan.finish !== st.page.finish;
-    const start = h("button", { type: "button", class: "plain", title: "Change when the plan starts", "data-k": "plan-start", onclick: startForm }, full(plan.start));
+    const start = st.project ? h("button", { type: "button", class: "plain", title: "Change when the plan starts", "data-k": "plan-start", onclick: startForm }, full(plan.start)) : full(plan.first);
     ui.sum.replaceChildren(h("p", {}, "Finishes ", h("b", { class: changed ? "is-moved" : "" }, full(plan.finish)), ". Starts ", start, ". ", `${hot} of ${Co.some(mine.length, "task")} ${hot === 1 ? "holds" : "hold"} the finish.`, late > 0 && h("span", { class: "is-bad" }, ` ${late} ${late === 1 ? "is" : "are"} late.`), miss > 0 && h("span", { class: "is-bad" }, ` ${miss} ${miss === 1 ? "misses its" : "miss their"} date.`), base && ` ${gap ? `${days(Math.abs(gap))} ${gap > 0 ? "later" : "earlier"} than` : "Same finish as"} "${base.name}".`));
   }
   function startForm() { Co.form({ title: "When the plan starts", ok: "Try it", values: { start: cur().start }, fields: [{ name: "start", label: "First day", type: "date", required: true }], submit: async (x) => { if (!x.start) return; const old = st.start; st.start = x.start; await attempt(() => { st.start = old; }); $("#coBox").close(); return false; } }); }

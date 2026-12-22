@@ -342,7 +342,8 @@ def compare(before: Plan, after: Plan, ids: Iterable[str] | None = None) -> dict
             )  # fmt: skip
 
     def late(plan: Plan) -> set[str]:
-        return {i for i, t in plan.timed.items() if plan.activities[i].finish_by and t.ef > plan.calendar.end_index(plan.activities[i].finish_by)}
+        limits = {i: a.finish_by for i, a in plan.activities.items() if a.finish_by}
+        return {i for i, day in limits.items() if plan.timed[i].ef > plan.calendar.end_index(day)}
 
     if old and new and old != new:
         sentence = f"This moves the finish from {say_day(old, new)} to {say_day(new, old)}."

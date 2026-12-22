@@ -2,8 +2,8 @@
 
     python -m tests.crew_plan_dev --port 18793 [--size 500] [--look FOLDER]
 
-Until the page is joined to the app, this puts it in the rail by itself. ``--look`` is a folder
-with look.css and shell.js from the branch that owns them. Every name is invented.
+Until the page is joined to the app, this puts it in the rail by itself. ``--look`` is a copy
+of the ui folder from the branch that owns the look; its files are used before ours. Every name is invented.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from fastapi import FastAPI
 from fastapi.responses import Response
 
 UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
-TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript"}
+TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".webmanifest": "application/manifest+json"}
 CSP = "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"
 # key, name, days, what it waits for, then other fields. Days in the past are done or half done.
 COLD_STORE: list[tuple[str, str, int, str, dict[str, Any]]] = [
@@ -120,19 +120,18 @@ def app(folder: Path, look: Path | None = None) -> FastAPI:
 
     @made.get("/{name}")
     def file(name: str) -> Response:
-        path = next((p for p in (UI / name, (look or UI) / name) if p.name == name and p.is_file()), None)
-        if name in {"", "app"}:
-            path = UI / "app.html"
+        name = "app.html" if name == "app" else name
+        folders = (UI,) if look is None or name.startswith("co-plan") else (look, UI)
+        path = next((p for p in (f / name for f in folders) if p.name == name and p.is_file()), None)
         if path is None or path.suffix not in TYPES:
             return Response(status_code=404)
         text = path.read_text(encoding="utf-8")
         if path.name == "app.html" and "/co-plan.js" not in text:
-            css = '<link rel="stylesheet" href="/look.css" />' if look and "/look.css" not in text else ""
-            text = text.replace("</head>", f'{css}<link rel="stylesheet" href="/co-plan.css" /></head>')
+            text = text.replace("</head>", '<link rel="stylesheet" href="/co-plan.css" /></head>')
             link = '<a href="#/plan" data-page="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h7M8 12h8M13 18h7" /></svg><span>Plan</span></a>'
-            text = text.replace('<a href="#/tasks"', link + '<a href="#/tasks"')
-            shell = '<script src="/shell.js"></script>' if look and "/shell.js" not in text else ""
-            text = text.replace("</body>", f'{shell}<script src="/co-plan.js"></script></body>')
+            if 'href="#/plan"' not in text:
+                text = text.replace('<a href="#/tasks"', link + '<a href="#/tasks"')
+            text = text.replace("</body>", '<script src="/co-plan.js"></script></body>')
         return Response(text, media_type=TYPES[path.suffix], headers={"content-security-policy": CSP, "cache-control": "no-store"})
 
     return made

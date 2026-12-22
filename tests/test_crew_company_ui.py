@@ -21,7 +21,7 @@ PAGES = ["today", "helpers", "customers", "deals", "tasks", "numbers", "setup", 
 
 
 def test_every_new_file_is_ascii_without_long_dashes() -> None:
-    assert len(SCRIPTS) == 10
+    assert len(SCRIPTS) == 11
     for path in OURS:
         assert path.read_text(encoding="utf-8").isascii(), path.name
 
@@ -49,7 +49,7 @@ def test_every_page_in_the_rail_exists() -> None:
     assert [a for a, _ in links] == PAGES
     assert all(a == b for a, b in links)
     made = {m for p in SCRIPTS for m in re.findall(r'Co\.page\("([a-z]+)"', p.read_text(encoding="utf-8"))}
-    assert made == set(PAGES) - {"helpers"} | {"team"}  # the team room is opened from a chat
+    assert made == set(PAGES) - {"helpers"} | {"team", "plan"}  # the team room is opened from a chat; the plan joins the rail with the shell
 
 
 def test_the_key_of_an_online_service_is_never_kept_on_the_page() -> None:
