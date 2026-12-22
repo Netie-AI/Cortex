@@ -23,7 +23,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocketDisconnect
 
-from CortexOS.crew import activity, signin, signin_routes
+from CortexOS.crew import activity, hosts, signin, signin_routes
 from CortexOS.crew.config import CrewSettings
 from CortexOS.crew.server import create_app
 from tests.test_crew.conftest import FakeBridge, FakeLLM
@@ -440,6 +440,7 @@ def test_another_website_cannot_sign_a_browser_in_as_itself(app: Any) -> None:
 def test_the_origin_check_can_fail(app: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     owner = owner_of(app)
     monkeypatch.setattr(signin, "SAFE", frozenset({"GET", "HEAD", "POST"}))
+    monkeypatch.setattr(hosts, "from_elsewhere", lambda _headers: False)  # the second lock, for sign-in off
     r = owner.post("/crew/company/accounts", json={"name": "Planted"}, headers={"origin": "https://evil.example"})
     assert r.status_code == 201
 
@@ -641,7 +642,7 @@ def test_roles_on_every_route(app: Any) -> None:
         if method not in {"GET", "HEAD"} and signin.may("member", method, real):
             member.add("/".join(real.split("/")[:3]))
     parts = {"/crew/bots", "/crew/spaces", "/crew/confirms", "/crew/company", "/crew/gather", "/crew/outputs", "/crew/team",
-             "/crew/plan", "/crew/netie"}
+             "/crew/schedule", "/crew/netie"}
     assert parts <= viewer and viewer <= {*signin.PARTS, "/crew/activity", "/crew/health", "/crew/signin"}
     assert parts <= member and member <= {*signin.PARTS, *signin.MEMBER_PARTS, "/crew/signin"}
 
@@ -658,13 +659,13 @@ def test_what_nobody_thought_of_is_an_owners(method: str) -> None:
 
 
 def test_what_each_role_may_do_in_the_parts() -> None:
-    for path in ("/crew/bots", "/crew/spaces/x/messages", "/crew/confirms/x", "/crew/company/tasks", "/crew/outputs/deck", "/crew/plan/keep",
+    for path in ("/crew/bots", "/crew/spaces/x/messages", "/crew/confirms/x", "/crew/company/tasks", "/crew/outputs/deck", "/crew/schedule/keep",
                  "/crew/netie/room", "/crew/mail/drafts/1/send", "/crew/docs/x", "/crew/trail/x/again", "/crew/gather/x/answer"):
         assert signin.may("member", "POST", path), path
     for path in ("/crew/company/space", "/crew/company/numbers/template", "/crew/netie/limits", "/crew/activity/price", "/crew/gather/x/service",
                  "/crew/gather/x/service/y"):
         assert not signin.may("member", "PUT", path) and not signin.may("member", "DELETE", path), path
-    for path in ("/crew/netie/limits", "/crew/plan", "/crew/trail", "/crew/docs/x", "/app", "/co-plan.js", "/art/icon-192.png"):
+    for path in ("/crew/netie/limits", "/crew/schedule", "/crew/trail", "/crew/docs/x", "/app", "/co-plan.js", "/art/icon-192.png"):
         assert signin.may("viewer", "GET", path), path
     assert signin.may("member", "GET", "/crew/mail") and not signin.may("viewer", "GET", "/crew/mail")
 
@@ -674,8 +675,8 @@ def test_every_page_of_the_app_opens_for_a_member_and_a_viewer(app: Any) -> None
     owner = owner_of(app)
     for who in (join(app, owner, "member", "Mei Tan"), join(app, owner, "viewer", "Ravi Nair")):
         for path in ("/app", "/app.js", "/shell.js", "/look.css", "/co-netie.js", "/signin-app.js", "/art/icon-192.png", "/crew/bots", "/crew/bots/status",
-                     "/crew/bots/templates", "/crew/company/today", "/crew/company/accounts", "/crew/company/history", "/crew/plan", "/crew/gather",
-                     "/crew/gather/services", "/crew/netie/cards", "/crew/netie/known", "/crew/netie/limits", "/crew/netie/workflows",
+                     "/crew/bots/templates", "/crew/company/today", "/crew/company/accounts", "/crew/company/history", "/crew/schedule", "/crew/gather",
+                     "/crew/gather/services", "/crew/netie/cards", "/crew/netie/known", "/crew/netie/limits", "/crew/netie/routines",
                      "/crew/outputs/files", "/crew/activity"):
             assert who.get(path).status_code == 200, path
         assert who.get("/", headers={"accept": "text/html"}).headers["location"] == "/app"

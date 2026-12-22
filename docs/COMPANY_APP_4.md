@@ -126,6 +126,16 @@ As built (part X). Files: `trail.py`, `trail_routes.py`, `campaign.py`, `video.p
 - See it: `python -m tests.crew_trail_dev --port 18797 --deck http://127.0.0.1:8790`, or `--run` for the whole chain with times.
 - Not in it: a voice, music of ours, other languages than the deck's, and posting anywhere.
 
+## Fixed after an independent look
+
+- **Forms by link:** the form's page says `Referrer-Policy: same-origin`, so a browser names where it comes from. `Origin: null` is refused everywhere.
+- **Sign-in turned off:** a private thread belongs to the person who wrote it, so it is not listed, found or opened then. Care says how many wait and how to open them again.
+- **Secrets:** covered in the request (`vault_routes.Covered`), once more in the stores (`secret_mask.kept`), in the search index, the chat and Activity, and in every call to a model (`secret_mask.covered_calls`).
+  A file a person adds stays as it is; only its words are covered, and the person is told once, when adding it. In a mail a person writes, nothing is covered, but a model reads it covered. On 416 ordinary business lines written after the
+  rules (English, Malay, Chinese) 6 were covered wrongly, all among 63 lines made to come close ("Token no: A-1089B"). A rule for those was added, so the set no longer measures anything new.
+- **A full disk:** a change is refused before it begins when less than 2 MB is left (`care_faults`), with one sentence (507). Reading goes on. If the disk fills up in the middle, the change is undone as a whole.
+- See the tests: `tests/test_crew_round_four_fixes.py`, with the whole app (`tests/crew_whole.py`) and a real browser.
+
 ## Next, after these join: part C
 
 Calendar (own, and `.ics` in and out), booking page, own tables ("databases"), automations on events, canvas. Not shown until built.
