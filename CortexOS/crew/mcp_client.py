@@ -34,6 +34,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from CortexOS.crew.pointer_hands import at_work
+from CortexOS.crew.policy import READ_ONLY_TOOLS
 from CortexOS.integrations import freeroute as freeroute_core
 
 PROTOCOL_VERSION = "2025-06-18"
@@ -230,9 +232,11 @@ class MCPClient:
         self.last_used = time.monotonic()
         self._inflight += 1
         try:
-            result = await asyncio.wait_for(
-                self._request("tools/call", {"name": tool, "arguments": args}), timeout=timeout
-            )
+            # Anything but a look can press a button, so a press on our own page is not taken for the person's now.
+            with contextlib.nullcontext() if tool in READ_ONLY_TOOLS else at_work():
+                result = await asyncio.wait_for(
+                    self._request("tools/call", {"name": tool, "arguments": args}), timeout=timeout
+                )
         finally:
             self._inflight -= 1
             self.last_used = time.monotonic()

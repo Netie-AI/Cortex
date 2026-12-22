@@ -12,14 +12,25 @@ This side makes sure the person approves what will really happen:
 Every list is for one window, the one its look was at. The card starts with that window, and the host
 checks that it is the same one and in front before each step, so keys cannot land in another document.
 
+Never in Netie's own window. Only a person sends, says yes or changes a setting there, so a window, tab or
+address of this app is refused before a card is made, and again in the bridge. A click at a position has no window to
+judge by. For that, ``at_work`` marks the time in which a helper's hands move, and what only a person may press
+(``mail_routes.hand``) refuses presses in that time and ``QUIET_S`` seconds after it. The browser cannot tell such a click
+from a real one, so the time is what tells.
+
 So one job is one card: there is no "plan it first" round as with ``pointer_act``.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
+import threading
+import time
 import unicodedata
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 SEE = "desktop_see"
@@ -131,6 +142,73 @@ class HandsError(RuntimeError):
     """A refusal the agent and the person can both read."""
 
 
+OURS = "That is Netie's own window. Only the person works in it, so no steps were made for it."
+#: After the last move of a helper's hands. A click it made can still be on its way.
+QUIET_S = 10.0
+#: Edge adds "and 4 more pages" to the title, in the person's language.
+_NAMED = re.compile(r"(?:netie|cortex crew)(?:\s+\D{1,14}\s\d+\s.*)?")
+_own: set[str] = set()  # the addresses this app was opened at, as the browser sent them
+_moving = 0
+_moved = 0.0
+_hands = threading.Lock()
+
+
+def know(host: str) -> None:
+    """An address this app answers at, such as ``127.0.0.1:8790`` or its name on the company's network."""
+    text = host.strip().lower()
+    if re.fullmatch(r"[a-z0-9.\[\]:-]{3,255}", text) and len(_own) < 50:
+        _own.add(text)
+
+
+def _addresses() -> set[str]:
+    port = os.environ.get("CREW_PORT", "").strip()
+    return _own | ({f"{h}:{port}" for h in ("127.0.0.1", "localhost", "[::1]")} if port.isdigit() else set())
+
+
+def _flat(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf").lower()
+
+
+def ours(text: str | None) -> bool:
+    """Is this the title of one of our windows or tabs, or does it hold an address of this app?"""
+    if not text:
+        return False
+    plain_ = _flat(text)
+    if any(_NAMED.fullmatch(re.sub(r"^\(\d+\+?\)\s*", "", part).strip(" *\u25cf")) for part in re.split(r"\s+[-|\u2010-\u2015\u00b7]\s+|[\r\n]", plain_)):
+        return True
+    return our_address(text)
+
+
+def our_address(text: str | None) -> bool:
+    """Words that are typed may say Netie. An address of this app in them would open it."""
+    plain_ = _flat(text or "")
+    if re.search(r"(?:^|[\s\"'(/@])(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?/app(?:$|[#?/\s\"')])", plain_):
+        return True
+    return any(re.search(rf"(?<![\w.-]){re.escape(a)}(?![\w.-]*\w)", plain_) for a in _addresses())
+
+
+@contextmanager
+def at_work() -> Iterator[None]:
+    """Around every call that can move the mouse or the keyboard."""
+    global _moving, _moved
+    with _hands:
+        _moving += 1
+    try:
+        yield
+    finally:
+        with _hands:
+            _moving -= 1
+            _moved = time.monotonic()
+
+
+def seconds_left() -> float:
+    """How long a press may still be a helper's and not the person's. 0 when it is the person's."""
+    with _hands:
+        if _moving:
+            return QUIET_S
+        return max(0.0, QUIET_S - (time.monotonic() - _moved)) if _moved else 0.0
+
+
 def _text(step: dict[str, Any], key: str) -> str | None:
     value = step.get(key)
     if value is None:
@@ -157,6 +235,8 @@ def plain(step: dict[str, Any]) -> str:
         raise HandsError(f"unknown field in a step: {', '.join(unknown)}")
     got = {k: _text(step, k) for k in _FIELDS}
     act, text = got["act"], got["text"]
+    if ours(got["name"]) or our_address(text):  # its tab, its button on the task bar, or its address typed into a browser
+        raise HandsError(OURS)
     if sum(got[k] is not None for k in ("ref", "window", "app")) != 1:
         raise HandsError("a step needs one of ref, window or app")
     said = _quote(text) if text is not None else ""
@@ -200,6 +280,8 @@ def heading(where: Any) -> str:
     title, proc = _text(where, "title"), _text(where, "proc")
     if not title or not proc or not re.fullmatch(r"w[0-9]{1,9}", str(where["window"])):
         raise HandsError("the steps must name the window they are for")
+    if ours(title):
+        raise HandsError(OURS)
     return f"In {title} ({proc}):"
 
 
@@ -219,6 +301,7 @@ class LookBook:
         # (host run, ref) -> role, name, window; and look id -> the window it was a look at
         self._seen: dict[tuple[str, str], tuple[str, str, str]] = {}
         self._looks: dict[str, dict[str, str]] = {}
+        self._ours: dict[tuple[str, str], bool] = {}  # (host run, window): its address bar showed this app
 
     def learn(self, text: str) -> None:
         """Read the names out of a reply. Names are quoted by the host, so a control cannot forge a line."""
@@ -232,6 +315,8 @@ class LookBook:
                 self._keep(self._looks, head.group(1), where)
                 continue
             hit = _LINE.match(line) if tag else None
+            if hit and hit.group(2) in {"edit", "combo", "document"} and ours(line[hit.end(3) :].strip()):
+                self._keep(self._ours, (tag, window), True)
             if hit:
                 name = json.loads(hit.group(3), strict=False)
                 self._keep(self._seen, (tag, hit.group(1)), (hit.group(2), name, window))
@@ -266,6 +351,8 @@ class LookBook:
         where = self._looks.get(look) if isinstance(look, str) and not starts else None
         if not starts and where is None:
             raise HandsError("look at the window first with desktop_see, and send that look's id")
+        if where is not None and (ours(where["title"]) or (str(look).split(".")[0], where["window"]) in self._ours):
+            raise HandsError(OURS)
         out = []
         for n, step in enumerate(steps, 1):
             mine = {k: step[k] for k in ("ref", "window", "app", "act", "text") if step.get(k) is not None}

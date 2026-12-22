@@ -1,0 +1,307 @@
+"""The mail page in a real browser, with real servers behind it. Skipped where there is no Chromium."""
+
+from __future__ import annotations
+
+import re
+import socket
+import threading
+import time
+from collections.abc import Iterator
+from email import message_from_bytes, policy
+from pathlib import Path
+from typing import Any
+
+import pytest
+import uvicorn
+
+from CortexOS.crew import mail
+from tests.crew_mail_fake import ME, PASSWORD, World
+from tests.crew_mail_fake import mail as made_mail
+from tests.test_crew_mail import NASTY
+
+UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
+
+
+@pytest.fixture(scope="module")
+def browser() -> Iterator[Any]:
+    sync = pytest.importorskip("playwright.sync_api")
+    with sync.sync_playwright() as pw:
+        try:
+            own = Path("/opt/pw-browsers/chromium")
+            made = pw.chromium.launch(executable_path=str(own) if own.exists() else None, args=["--no-sandbox"])
+        except sync.Error as exc:
+            pytest.skip(f"no Chromium here: {str(exc)[:80]}")
+        yield made
+        made.close()
+
+
+class Site:
+    def __init__(self, world: World, base: str, browser: Any) -> None:
+        self.world, self.base, self.browser = world, base, browser
+        self.wrong: list[str] = []
+        self.asked: list[str] = []
+
+    def open(self, route: str = "#/mail", wide: int = 1366, wait: str = ".ml-row", **more: Any) -> Any:
+        page = self.browser.new_context(viewport={"width": wide, "height": 860 if wide > 500 else 844}, reduced_motion="reduce", **more).new_page()
+        page.on("pageerror", lambda e: self.wrong.append(str(e)))
+        page.on("dialog", lambda d: (self.wrong.append("dialog " + d.message), d.dismiss()))
+        page.on("console", lambda m: self.wrong.append(m.text) if m.type == "error" else None)
+        page.on("request", lambda r: self.asked.append(r.url))
+        page.goto(f"{self.base}/app{route}")
+        page.wait_for_selector(wait)
+        return page
+
+    def due(self) -> int:
+        return int(self.world.here.run_due())
+
+
+@pytest.fixture
+def site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, browser: Any, request: pytest.FixtureRequest) -> Iterator[Site]:
+    for name in ("CREW_AUDIENCE", "CREW_DMS_SPACE", "CREW_MAIL_TEST_HOSTS", "CREW_MAIL_CA"):
+        monkeypatch.setenv(name, "")
+    world = World(tmp_path)
+    if "bare" not in request.node.name:
+        world.connect()
+        world.here.sync(1)
+        world.here.ready()
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(world.app, host="127.0.0.1", port=port, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.02)
+    made = Site(world, f"http://127.0.0.1:{port}", browser)
+    yield made
+    for context in browser.contexts:
+        context.close()
+    server.should_exit = True
+    thread.join(5)
+    world.close()
+    assert not [w for w in made.wrong if "Failed to load resource" not in w], made.wrong
+    assert not [u for u in made.asked if not u.startswith((made.base, "data:", "about:", "blob:"))], made.asked
+
+
+def until(page: Any, js: str) -> None:
+    """The page's own policy forbids eval, so the browser cannot wait for a condition by itself."""
+    for _ in range(80):
+        if page.evaluate(js):
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError(f"never true: {js}")
+
+
+def test_the_files_are_ascii_and_hold_no_outside_address() -> None:
+    for name in ("co-mail.js", "co-mail.css"):
+        text = (UI / name).read_text(encoding="utf-8")
+        assert text.isascii() and "innerHTML" not in text and "eval(" not in text
+        assert not re.search(r"(?:src|href|url\()\s*[:=(]?\s*[\"']?https?://", text)
+
+
+def test_list_thread_customer_and_the_reply_under_it(site: Site) -> None:
+    page = site.open()
+    page.wait_for_selector(".ml-card")
+    assert page.locator(".ml-row").count() == 5 and page.locator(".ml-row.is-on b").inner_text().startswith("Mei Lim")
+    assert "two questions before we say yes" in page.locator(".ml-msg[open] .ml-text").first.inner_text().lower()
+    assert "Whether assembly is in the price" in page.locator(".ml-unknown").inner_text()
+    page.wait_for_selector(".ml-side >> text=50 office chairs, model T2")
+    assert "RM\u00a019,450" in page.locator(".ml-side").inner_text()
+    assert page.locator("[data-k=send]").is_disabled() and "still a blank" in page.locator(".ml-stop").inner_text()
+    tops = [page.locator(s).bounding_box() for s in (".ml-box", ".ml-one", ".ml-side")]
+    assert tops[0]["x"] + tops[0]["width"] <= tops[1]["x"] + 1 and tops[1]["x"] + tops[1]["width"] <= tops[2]["x"] + 1
+
+
+def test_one_press_sends_what_is_on_the_screen(site: Site) -> None:
+    page = site.open()
+    page.click("text=Priya Nair")
+    page.wait_for_selector(".ml-card >> text=works for us")
+    shown = page.locator(".ml-card .ml-body").inner_text()
+    site.world.here.undo_s = 0
+    page.dblclick("[data-k=send]")
+    page.wait_for_selector(".ml-sent")
+    assert site.due() == 1 and site.due() == 0
+    page.wait_for_selector("text=Sent. It is in Sent.")
+    (got,) = site.world.host.got
+    text = message_from_bytes(got["raw"], policy=policy.default).get_content().replace("\r\n", "\n")
+    assert text.startswith(shown.strip()) and got["to"] == ["priya@northgate.example"]
+
+
+def test_undo_takes_it_back(site: Site) -> None:
+    site.world.here.undo_s = 30
+    page = site.open()
+    page.click("text=Priya Nair")
+    page.click("[data-k=send]:not(:disabled)")
+    page.click(".ml-sent >> text=Undo")
+    page.wait_for_selector("[data-k=send]:not(:disabled)")
+    site.world.here.clock = lambda: mail.now().replace(year=mail.now().year + 1)
+    assert site.due() == 0 and not site.world.host.got
+
+
+def test_a_script_cannot_press_and_a_draft_changed_behind_the_page_is_not_sent(site: Site) -> None:
+    site.world.here.undo_s = 0
+    page = site.open()
+    page.click("text=Priya Nair")
+    page.wait_for_selector("[data-k=send]:not(:disabled)")
+    page.evaluate("document.querySelector('[data-k=send]').click()")
+    page.evaluate("document.querySelector('[data-k=send]').dispatchEvent(new MouseEvent('click', { bubbles: true }))")
+    page.wait_for_timeout(300)
+    assert not site.world.here.store.rows("SELECT 1 FROM outbox")
+    did = site.world.here.store.row("SELECT d.id FROM drafts d JOIN threads t ON t.id = d.thread_id WHERE t.subject = 'Visit next Tuesday'")["id"]
+    page.evaluate("clearInterval; window.fetch = ((f) => (u, o) => String(u).includes('/mail/state') ? Promise.reject(new Error('quiet')) : f(u, o))(window.fetch)")
+    site.world.here.store.set("drafts", did, body="Hi Priya,\n\nPlease pay us first.\n")
+    page.click("[data-k=send]:not(:disabled)")
+    page.wait_for_selector(".said >> text=changed after it was shown")
+    page.wait_for_selector(".ml-card >> text=Please pay us first")  # what is there now is shown, to be read
+    assert site.due() == 0 and not site.world.host.got
+
+
+def test_change_it_saves_what_is_typed_and_sends_exactly_that(site: Site) -> None:
+    site.world.here.undo_s = 0
+    page = site.open()
+    page.click(".ml-blank")
+    page.keyboard.type("Assembly is included \u2013 \u514d\u8d39.")  # typed over the blank, which was selected
+    page.fill("[aria-label=Copy]", "Aida Yusof <aida@tembusu.example>")
+    page.set_input_files(".ml-card input[type=file]", {"name": "Quote T2.pdf", "mimeType": "application/pdf", "buffer": b"%PDF quote"})
+    page.wait_for_selector(".ml-card .ml-files >> text=Quote T2.pdf")
+    page.click(".ml-area")
+    page.keyboard.press("Control+Enter")  # before the pause in typing is over
+    page.wait_for_selector(".ml-sent")
+    assert site.due() == 1
+    sent = message_from_bytes(site.world.host.got[0]["raw"], policy=policy.default)
+    text = sent.get_body().get_content()
+    assert "Assembly is included \u2013 \u514d\u8d39." in text and "[" not in text.split("wrote:")[0]
+    assert site.world.host.got[0]["to"] == ["mei@limandsons.example", "aida@tembusu.example"] and [a.get_filename() for a in sent.iter_attachments()] == ["Quote T2.pdf"]
+
+
+def test_several_at_once_shows_each_mail_and_sends_the_ticked_ones(site: Site) -> None:
+    site.world.here.undo_s = 0
+    page = site.open()
+    for _ in range(3):
+        page.keyboard.press("x")
+        page.keyboard.press("j")
+        page.wait_for_timeout(250)
+    page.keyboard.press("x")
+    page.click("text=Read and send 4")
+    page.wait_for_selector(".ml-review li >> nth=3")
+    ticks = page.locator(".ml-review .check")
+    assert [ticks.nth(i).is_checked() for i in range(4)] == [False, False, False, True]  # two have a blank, one promises a file it does not have
+    assert "Please pay" not in page.locator(".ml-review").inner_text() and "INV-2041" in page.locator(".ml-review").inner_text()
+    ticks.nth(1).check()
+    page.click("text=Send 2 mails")
+    page.wait_for_timeout(400)
+    site.due()
+    assert sorted(g["to"][0] for g in site.world.host.got) == ["farid@sinarjaya.example", "priya@northgate.example"]
+
+
+def test_keys(site: Site) -> None:
+    page = site.open()
+    page.wait_for_selector(".ml-card")
+    on = lambda: page.locator(".ml-row.is-on b").inner_text().split("\n")[0]  # noqa: E731
+    page.keyboard.press("j")
+    page.wait_for_timeout(200)
+    assert on() == "Farid Osman"
+    page.keyboard.press("k")
+    page.wait_for_timeout(200)
+    assert on().startswith("Mei Lim")
+    page.keyboard.press("j")
+    page.wait_for_timeout(400)
+    page.keyboard.press("e")
+    page.wait_for_selector(".said >> text=Done")
+    until(page, "document.querySelectorAll('.ml-row').length === 4")
+    assert on() == "\u9648\u4f1f"
+    page.click(".said >> text=Undo")
+    until(page, "document.querySelectorAll('.ml-row').length === 5")
+    page.wait_for_timeout(300)
+    page.keyboard.press("j")
+    page.keyboard.press("j")
+    page.wait_for_timeout(500)
+    page.keyboard.press("Enter")
+    assert page.evaluate("document.activeElement.dataset.k") == "send"
+    page.keyboard.press("r")
+    page.wait_for_selector(".ml-area")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("[data-k=change]")
+    page.keyboard.press("/")
+    page.keyboard.type("floor plan")
+    until(page, "document.querySelectorAll('.ml-row').length === 1")
+
+
+def test_hostile_mails_do_nothing(site: Site) -> None:
+    """Every bait in one mailbox, opened one by one, with pictures and without."""
+    here = site.world.here
+    for name, body in NASTY.items():
+        site.world.host.boxes[ME].put("INBOX", made_mail("Bait <bait@evil.example>", f"Bait {name}", "", html=body + '<table width="600"><tr><td>x</td></tr></table>', mid="b" + name.replace(" ", "")))
+    site.world.host.boxes[ME].put("INBOX", made_mail("<img src=x onerror=alert(1)> <x@evil.example>", "<script>alert(2)</script>", "<img src=x onerror=alert(3)>", mid="plain", files=[("<img src=x onerror=alert(4)>.txt", "text/plain", b"1")]))
+    here.sync(1)
+    page = site.open("#/mail?in=all&q=evil.example", wait=".ml-row >> nth=20")
+    for row in here.listed(q="evil.example", limit=60)["items"]:
+        page.evaluate(f"location.hash = '#/mail/{row['id']}?in=all&q=evil.example'")
+        page.wait_for_selector(f".ml-row.is-on[data-id='{row['id']}']")
+        page.wait_for_selector(".ml-msg__b .ml-frame.is-in, .ml-msg__b .ml-text")
+    page.wait_for_timeout(300)
+    frame = page.locator(".ml-frame").first
+    if frame.count():
+        assert "allow-scripts" not in frame.get_attribute("sandbox")
+    assert page.evaluate("document.querySelectorAll('.ml script, .ml img[src=x]').length") == 0
+
+
+def test_a_designed_mail_grows_to_its_size_and_asks_nobody_until_pressed(site: Site) -> None:
+    page = site.open("#/mail?in=news")
+    page.wait_for_selector(".ml-frame.is-in")
+    until(page, "document.querySelector('.ml-frame').offsetHeight > 300")
+    inner = page.frame_locator(".ml-frame")
+    assert inner.locator("h1").inner_text() == "Paper prices ease in December" and inner.locator("img").count() == 0
+    assert page.evaluate("getComputedStyle(document.querySelector('.ml-frame').contentDocument.querySelector('a')).backgroundColor") == "rgb(13, 107, 92)"
+    with page.context.expect_page() as opened:
+        inner.locator("a").first.click()
+    opened.value.wait_for_load_state()
+    assert "Open this address?" in opened.value.inner_text("body") and "news.example" in opened.value.inner_text("b")
+
+
+def test_a_phone_has_one_page_for_the_list_and_one_for_the_mail(site: Site) -> None:
+    page = site.open(wide=390, has_touch=True, is_mobile=True)
+    assert not page.locator(".ml-one").is_visible()
+    page.tap(".ml-row:nth-child(4) a")
+    page.wait_for_selector(".ml-card")
+    assert not page.locator(".ml-box").is_visible() and not page.locator(".rail").is_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.ml-one').scrollWidth <= innerWidth")
+    for box in [page.locator(s).first.bounding_box() for s in ("[data-k=send]", "[data-k=change]", ".ml-back")]:
+        assert box["height"] >= 40
+    page.tap(".ml-back")
+    page.wait_for_selector(".ml-box")
+    assert page.locator(".ml-row").count() == 5
+
+
+def test_bare_connect_in_the_page(site: Site) -> None:
+    page = site.open(wait=".ml-connect")
+    page.click("text=Another mail server")
+    v = site.world.values()
+    for name in ("address", "name", "password", "imap_host", "imap_port", "smtp_host", "smtp_port"):
+        page.fill(f"[name={name}]", str(v[name] if name != "password" else "wrong one"))
+    page.click("button:has-text('Connect')")
+    page.wait_for_selector(".err >> text=did not accept this address and password")
+    page.fill("[name=password]", PASSWORD)
+    page.click("button:has-text('Connect')")
+    page.wait_for_selector(".ml-box")
+    assert PASSWORD not in page.content()
+    site.world.here.turn()
+    page.wait_for_selector(".ml-row >> nth=4", timeout=15000)
+
+
+def test_bare_page_takes_mail_files(site: Site) -> None:
+    page = site.open(wait=".ml-connect")
+    page.set_input_files(".ml > input[type=file]", {"name": "one.eml", "mimeType": "message/rfc822", "buffer": made_mail("Mei Lim <mei@limandsons.example>", "By file", "Is it here?", mid="f")})
+    page.wait_for_selector(".ml-row >> text=By file")
+    page.wait_for_selector(".ml-msg .ml-text >> text=Is it here?")
+
+
+@pytest.mark.parametrize("wide", [1920, 1366, 1100, 820])
+def test_nothing_spills_at_any_width(site: Site, wide: int) -> None:
+    page = site.open(wide=wide)
+    page.wait_for_selector(".ml-card")
+    page.wait_for_timeout(200)
+    assert page.evaluate("[document.querySelector('.ml'), ...document.querySelectorAll('.ml-box, .ml-one, .ml-tabs, .ml-card')].every((x) => x.scrollWidth <= x.clientWidth + 1)")
+    last = page.locator(".ml-tabs__more").bounding_box()
+    box = page.locator(".ml-box").bounding_box()
+    assert last["x"] + last["width"] <= box["x"] + box["width"]
