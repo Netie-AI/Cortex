@@ -19,7 +19,7 @@ from urllib.parse import quote, urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
-from CortexOS.crew import bots, companies, company, mail, mail_read
+from CortexOS.crew import bots, companies, company, mail, mail_read, pointer_hands
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew.activity_routes import customer_gate, json_object
 
@@ -52,7 +52,15 @@ def _person() -> Any:
 
 
 def hand(request: Request) -> mail.Hand:
-    """The person at the page, or a refusal in plain words."""
+    """The person at the page, or a refusal in plain words. Not while a helper's hands are on the mouse."""
+    wait = pointer_hands.seconds_left()
+    if wait > 0:
+        raise HTTPException(409, f"Nothing was done. A helper is using the mouse and keyboard of this computer, so this press may not be yours. Press again in {int(wait) + 1} seconds.")
+    return hand_to_stop(request)
+
+
+def hand_to_stop(request: Request) -> mail.Hand:
+    """The same, for taking something back: that is always allowed."""
     where = request.headers.get("sec-fetch-site", "")
     origin = request.headers.get("origin", "")
     own = where == "same-origin" if where else bool(origin) and urlsplit(origin).netloc == request.headers.get("host", "")
@@ -83,8 +91,9 @@ def build_mail_router(crew: CrewApp, *, vault: Any = None, view: Any = None, gat
     """``view`` gives the business figures, ``gather`` the Set up store, ``docs`` keeps a file. Each may be missing."""
     aio: list[asyncio.AbstractEventLoop] = []
 
-    async def ready() -> None:
+    async def ready(request: Request) -> None:
         aio[:] = [asyncio.get_running_loop()]
+        pointer_hands.know(request.headers.get("host", ""))
 
     router = APIRouter(prefix="/crew/mail", dependencies=[Depends(customer_gate), Depends(ready)])
 
@@ -247,7 +256,7 @@ def build_mail_router(crew: CrewApp, *, vault: Any = None, view: Any = None, gat
             return here().sending(send_id)
 
     @router.post("/sends/{send_id}/undo")
-    def undo(send_id: str, by: mail.Hand = Depends(hand)) -> dict[str, Any]:
+    def undo(send_id: str, by: mail.Hand = Depends(hand_to_stop)) -> dict[str, Any]:
         with _plain_errors():
             return here().undo(by, send_id)
 
