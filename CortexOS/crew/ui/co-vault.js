@@ -111,5 +111,10 @@
 
   /* A secret that was pasted into a chat or a doc was covered by the server. Say so where it was typed. */
   const plain = window.fetch.bind(window);
-  window.fetch = async (...a) => { const res = await plain(...a), what = res.headers.get("x-crew-covered"); if (what) Look.toast(`I covered a ${what.split(", ").join(" and a ")} in what you wrote. It was not saved or sent to a model. If it was real, change it and put the new one in the Vault.`, { text: "Open the Vault", run: () => Co.go("vault") }); return res; };
+  window.fetch = async (...a) => { const res = await plain(...a), what = res.headers.get("x-crew-covered"); if (what) tellCovered(what.split(", ")); return res; };
+  function tellCovered(all) {
+    const inFile = all.filter((w) => w.endsWith(" in a file")).map((w) => w.slice(0, -10)), typed = all.filter((w) => !w.endsWith(" in a file")), words = (l) => `a ${l.join(" and a ")}`;
+    const say = [typed.length && `I covered ${words(typed)} in what you wrote. It was not saved or sent to a model.`, inFile.length && `There is ${words(inFile)} in this file. The file stays as it is, and helpers read it with that covered.`, "If it was real, change it and put the new one in the Vault."];
+    Look.toast(say.filter(Boolean).join(" "), { text: "Open the Vault", run: () => Co.go("vault") });
+  }
 })();

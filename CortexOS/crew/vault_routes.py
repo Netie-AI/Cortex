@@ -215,11 +215,18 @@ class Covered:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         kind = next((v for k, v in scope.get("headers") or [] if k == b"content-type"), b"").split(b";")[0].strip().lower()
-        if (
-            scope["type"] != "http" or scope["method"] not in {"POST", "PUT", "PATCH"}
-            or kind != b"application/json" or not WRITTEN.fullmatch(scope["path"])
-        ):  # fmt: skip
+        if scope["type"] != "http" or scope["method"] not in {"POST", "PUT", "PATCH"} or not scope["path"].startswith("/crew/"):
             await self.app(scope, receive, send)
+            return
+        noted = secret_mask.noting()  # what the stores cover, and what is in a file somebody adds
+
+        async def told(message: Message) -> None:
+            if noted and message["type"] == "http.response.start":
+                message = {**message, "headers": [*message.get("headers", []), (b"x-crew-covered", ", ".join(noted).encode())]}
+            await send(message)
+
+        if kind != b"application/json" or not WRITTEN.fullmatch(scope["path"]):
+            await self.app(scope, receive, told)
             return
         raw, more = bytearray(), True
         while more and len(raw) <= MOST:
@@ -238,13 +245,8 @@ class Covered:
             sent = True
             return {"type": "http.request", "body": body, "more_body": more}
 
-        async def told(message: Message) -> None:
-            if found and message["type"] == "http.response.start":
-                kinds = ", ".join(dict.fromkeys(found)).encode()
-                message = {**message, "headers": [*message.get("headers", []), (b"x-crew-covered", kinds)]}
-            await send(message)
-
         if found:
+            noted += dict.fromkeys(found)
             headers = [(k, v) for k, v in scope["headers"] if k != b"content-length"]
             scope = {**scope, "headers": [*headers, (b"content-length", str(len(body)).encode())]}
         await self.app(scope, again, told)

@@ -245,7 +245,7 @@ class CrewRuntime:
         self.mcp = mcp
         self.bridge = bridge
         self.approvals = approvals or ApprovalBook()
-        self._llm = llm_chat or llm_mod.chat
+        self._llm = secret_mask.covered_calls(llm_chat or llm_mod.chat, bots.customer_mode)
         self.run_writers: dict[str, set[str]] = {}
         #: Tests inject a worker; production uses a one-shot model call.
         self.wave_worker: Any = None

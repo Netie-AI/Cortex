@@ -343,7 +343,7 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
         """A page says what a person looked at, by the figure's id and its columns. Never what was in it."""
         what = clean(body.get("what"), 80)
         columns = body.get("columns")
-        if body.get("does") not in STEPS or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", what):
+        if not isinstance(body.get("does"), str) or body["does"] not in STEPS or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", what):
             raise HTTPException(422, "Send does 'figure' and the id of the figure.")
         detail = {"columns": [clean(c, 60) for c in columns[:20]]} if isinstance(columns, list) else {}
         activity.record(person().name, STEPS[body["does"]], what, "ok", detail)

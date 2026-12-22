@@ -17,6 +17,7 @@ Off unless ``CREW_SIGNIN`` is set; off means Crew behaves as it did before. The 
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import ipaddress
@@ -408,7 +409,8 @@ class SigninStore:
             if row is None:
                 return None
             if now - row["seen"] > SEEN_EVERY_S:
-                db.execute("UPDATE sessions SET seen = ? WHERE hash = ?", (now, key))
+                with contextlib.suppress(sqlite3.OperationalError):  # a full disk does not sign anybody out
+                    db.execute("UPDATE sessions SET seen = ? WHERE hash = ?", (now, key))
         return Person(row["id"], row["name"], row["email"], row["role"], key)
 
     def close_session(self, key: str) -> None:

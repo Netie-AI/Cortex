@@ -33,6 +33,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
+from CortexOS.crew import secret_mask
 from CortexOS.integrations import openvault_client
 
 PREFIX = "ov:"
@@ -249,6 +250,10 @@ def _who(name: Any) -> str:
     return text
 
 
+#: Fields that are no secret, and may well be in the name a person gives.
+_SHOWN = frozenset({"user", "email", "address", "host", "port", "shop", "site", "url", "name", "region", "account"})
+
+
 def _item(row: Mapping[str, Any]) -> dict[str, Any]:
     return {**{k: v for k, v in row.items() if k != "id"}, "ref": PREFIX + str(row.get("id") or "")}
 
@@ -258,6 +263,10 @@ def add(
 ) -> dict[str, Any]:
     """Save and test. Gives what :func:`describe` gives. A service that says no saves nothing."""
     allowed = [PART_FOR.get(service, service)] if helpers is None else [_who(h) for h in helpers]
+    for name, value in fields.items():  # a name is shown in lists and in Activity, so the secret itself is no name
+        if name not in _SHOWN and len(str(value)) >= 4:
+            label = label.replace(str(value), "").strip()
+    label = secret_mask.kept(label)
     body = {
         "service": service, "label": label, "fields": dict(fields), "untested": untested,
         "helpers": [{"helper": h, "until": None} for h in allowed],

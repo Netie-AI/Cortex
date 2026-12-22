@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from CortexOS.crew import activity, signin
+from CortexOS.crew import activity, secret_mask, signin
 
 log = logging.getLogger(__name__)
 
@@ -298,7 +298,7 @@ def _clean(name: str, field: Field, value: Any) -> Any:
             raise CompanyError(f"{what} does not look like an email address.")
         if text and field.type == "web" and not _WEB.fullmatch(text):
             raise CompanyError(f"{what} does not look like a web address.")
-        return text or None
+        return secret_mask.kept(text, name.replace("_", " ")) or None
     if field.type == "choice":
         if value not in field.choices:
             raise CompanyError(f"{what} must be one of: {', '.join(field.choices)}.")

@@ -28,6 +28,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from CortexOS.crew import secret_mask
+
 log = logging.getLogger(__name__)
 
 MAX_TEXT = 400_000
@@ -236,7 +238,9 @@ class FindIndex:
             self._put(kind, id, title, text, where, who_may_see, go, at)
 
     def _put(self, kind: str, id: str, title: str, text: str, where: str, who_may_see: Any = None, go: str = "", at: str = "") -> None:
-        who, title, text = _who(who_may_see), str(title or "")[:500], str(text or "")[:MAX_TEXT]
+        who = _who(who_may_see)
+        # What is found is shown to people and to helpers, so a file's words lie here without the secrets in them.
+        title, text = secret_mask.mask(str(title or "")[:500]).text, secret_mask.mask(str(text or "")[:MAX_TEXT]).text
         self._drop(kind, id)
         row = self._db.execute(
             "INSERT INTO items (kind, id, title, body, place, go, at) VALUES (?, ?, ?, ?, ?, ?, ?)",

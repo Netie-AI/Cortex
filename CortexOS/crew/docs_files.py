@@ -16,7 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from CortexOS.crew import activity, docs_find, find_index, gather, outputs
+from CortexOS.crew import activity, docs_find, find_index, gather, outputs, secret_mask
 from CortexOS.crew.docs_store import DocsStore
 from CortexOS.crew.docs_text import DocError
 
@@ -59,11 +59,17 @@ class Files:
             raise DocError("There is no room for more files. Delete some first.", 413)
         file_id, at = uuid.uuid4().hex, activity.now()
         words, why = docs_find.words_in(name, data)
+        secret_mask.in_file(words)
         part = self.root / f"{file_id}.part"
-        part.write_bytes(data)
-        os.replace(part, self.root / file_id)
-        with self.docs.db() as db:
-            db.execute("INSERT INTO files VALUES (?, ?, ?, ?, ?, ?, ?, NULL)", (file_id, name, len(data), sha, who, at, "" if words else "Found by its name only."))
+        try:
+            part.write_bytes(data)
+            os.replace(part, self.root / file_id)
+            with self.docs.db() as db:
+                db.execute("INSERT INTO files VALUES (?, ?, ?, ?, ?, ?, ?, NULL)", (file_id, name, len(data), sha, who, at, "" if words else "Found by its name only."))
+        except BaseException:  # a file that is in no list would only take room
+            part.unlink(missing_ok=True)
+            (self.root / file_id).unlink(missing_ok=True)
+            raise
         find_index.add("file", f"own-{file_id}", name, words, "Files", go="docs/files?q=" + name, at=at)
         self.docs.told(who, "files.add", f"file {file_id}", readable=not why)
         return self.one(file_id)
