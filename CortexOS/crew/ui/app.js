@@ -263,7 +263,7 @@ const MAP = "/work-map/people", iso = (d) => new Date(d - d.getTimezoneOffset() 
 const words = (v) => String(v || "").split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
 async function mapHome() {
   const box = $("mapBox"), people = await api(MAP);
-  box.innerHTML = `<h2>Find work to hand over</h2><p>With someone's agreement, see which jobs they repeat, then give them to a helper one at a time.</p><ul class="say"><li><b>Kept:</b> app names, file names, websites and minutes.</li><li><b>Never kept:</b> passwords, typing, messages, screenshots, personal chat, banking or health.</li><li>The person can pause it, see every row, or delete everything.</li></ul>${people.map((p) => `<div class="row"><div><b>${esc(p.name)}</b><small>${esc(p.start)} to ${esc(p.end)}${p.paused ? ". Paused" : ""}</small></div><button class="btn" type="button" data-person="${esc(p.id)}">Open</button></div>`).join("")}<div class="box__do"><button class="btn" type="button" data-map="close">Close</button><button class="btn btn--main" type="button" data-map="new">Start with a person</button></div>`;
+  box.innerHTML = `<h2>Find work to hand over</h2><p>With someone's agreement, see which jobs they repeat, then give them to a helper one at a time.</p><ul class="say"><li><b>Kept:</b> known work apps and websites, file names in the work folders, and minutes. Any other app or site is left out until the person ticks it.</li><li><b>Never kept:</b> passwords, typing, messages, screenshots, personal chat, banking or health.</li><li>The person can pause it, see every row, or delete everything.</li></ul>${people.map((p) => `<div class="row"><div><b>${esc(p.name)}</b><small>${esc(p.start)} to ${esc(p.end)}${p.paused ? ". Paused" : ""}</small></div><button class="btn" type="button" data-person="${esc(p.id)}">Open</button></div>`).join("")}<div class="box__do"><button class="btn" type="button" data-map="close">Close</button><button class="btn btn--main" type="button" data-map="new">Start with a person</button></div>`;
   if (!box.open) box.showModal();
 }
 function mapForm() {
@@ -279,8 +279,25 @@ async function mapPerson(id, said = "") {
   $("mapPick").onchange = safe(async () => {
     const f = $("mapPick").files[0]; if (!f) return; const text = await f.text(), kind = /"buckets"/.test(text.slice(0, 4000)) ? "activitywatch" : "files";
     const r = await api(`${MAP}/${id}/import?kind=${kind}`, { method: "POST", body: text }), out = Object.values(r.dropped_by_rule || {}).reduce((a, b) => a + b, 0);
-    await mapPerson(id, `${r.kept.toLocaleString()} rows kept. ${out.toLocaleString()} left out by the privacy rules.`);
+    const told = `${r.kept.toLocaleString()} rows kept. ${out.toLocaleString()} left out by the privacy rules.`;
+    if (r.to_tick?.apps?.length || r.to_tick?.sites?.length) return mapTick(id, r.to_tick, kind, text, told);
+    await mapPerson(id, told);
   });
+}
+/* Names shown here come from the file and are not stored. Only what the person ticks is kept. */
+function mapTick(id, found, kind, text, told) {
+  const box = $("mapBox"), list = (key, title) => (found[key]?.length ? `<fieldset><legend>${title}</legend>${found[key].map((x) => `<label class="agree"><input type="checkbox" name="${key}" value="${esc(x.name)}" /><span>${esc(x.name)}, ${esc(x.minutes)} minutes</span></label>`).join("")}</fieldset>` : "");
+  box.innerHTML = `<form><h2>Which of these are for work?</h2><p>${esc(told)}</p><p class="mute">Let the person tick these. Anything not ticked is not saved.</p>${list("apps", "Apps")}${list("sites", "Websites")}<p class="err" role="alert"></p><div class="box__do"><button class="btn" type="button" data-person="${esc(id)}">None of them</button><button class="btn btn--main" type="submit">Keep the ticked ones</button></div></form>`;
+  const f = box.querySelector("form"), ticked = (key) => [...f.querySelectorAll(`[name=${key}]:checked`)].map((x) => x.value);
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const p = (await api(MAP)).find((x) => x.id === id) || {};
+      await api(`${MAP}/${id}`, { method: "PATCH", json: { work_apps: [...(p.work_apps || []), ...ticked("apps")], work_sites: [...(p.work_sites || []), ...ticked("sites")] } });
+      const r = await api(`${MAP}/${id}/import?kind=${kind}`, { method: "POST", body: text });
+      await mapPerson(id, `${r.kept.toLocaleString()} rows kept after your ticks.`);
+    } catch (err) { box.querySelector(".err").textContent = err.message; }
+  };
 }
 async function mapClick(d, t) {
   if (d.person) return mapPerson(d.person);
