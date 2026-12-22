@@ -22,7 +22,7 @@
   /* Where a figure is from and how fresh it is. What the server does not say is not made up. */
   function origin(t) {
     const last = t.kind === "series" && t.rows.length ? String(get(t, t.rows.at(-1), labelOf(t))) : "", asOf = t.as_of || view.as_of, d = asOf && Co.stamp(asOf);
-    const date = d ? "as of " + Co.niceDay(Co.iso(d)) : last ? "up to " + month(last, true) : "date not given";
+    const date = d ? "as of " + Co.niceDay(Co.iso(d)) : last ? "up to " + month(last, true) : view.read_at ? "read " + Co.niceDay(Co.iso(Co.stamp(view.read_at))) : "date not given";
     const out = (t.left_out || []).map((w) => h("p", { class: "origin origin--warn" }, w));
     return h("div", {}, h("p", { class: "origin" }, `From ${t.source || view.source || "your loaded business data"}, ${date}`), out);
   }

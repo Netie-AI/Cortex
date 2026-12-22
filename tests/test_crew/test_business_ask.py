@@ -133,3 +133,24 @@ def test_a_question_goes_whole_or_not_at_all(dms) -> None:
     out = business_ask.run(whole + "y")
     assert out.startswith("DENIED: this question is too long") and "Nothing was asked" in out
     assert len(dms[1]) == 1
+
+
+@pytest.mark.parametrize(
+    ("badge", "is_answer"),
+    [("AI_SQL_RAN", True), ("L2_VALIDATED", True), ("L1_GOVERNED_METRIC", True), ("L0_CERTIFIED", True),
+     ("certified", True), ("L2_ANOMALOUS", False), ("reconfirm", False), ("SOMETHING_NEW", False)],
+)
+def test_the_names_dms_really_sends_are_known(badge, is_answer, monkeypatch):
+    """A live reply carries AI_SQL_RAN. Without it here every right answer read as NO ANSWER YET."""
+    import io
+    import json
+
+    monkeypatch.setenv("CREW_DMS_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("CREW_DMS_SPACE", "s")
+    reply = io.BytesIO(json.dumps({"text": "180 invoices.", "badge": badge, "abstained": False}).encode())
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", lambda *_a, **_k: reply)
+    from CortexOS.crew import business_ask
+
+    said = business_ask.run("How many invoices?")
+    assert said.startswith("180 invoices.") is is_answer, said
+    assert ("worked out from the live data by AI" in said) is (badge in {"AI_SQL_RAN", "L2_VALIDATED"})

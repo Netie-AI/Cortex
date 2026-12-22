@@ -23,9 +23,11 @@ MAX_ROWS = 100
 OUT_CHARS = 7000  # the runtime cuts tool text at 8000
 MAX_QUESTION = 4000  # ours, not DMS's: its ask route takes any length
 # The badges that stand on an answer. Any other, one added later included, is not one.
-ANSWERED = frozenset(
+# DMS writes its own names beside the contract's: read off its code and a live reply, 2026-12-22.
+AI_WROTE = frozenset({"ai_sql_ran", "l2_validated"})
+ANSWERED = AI_WROTE | frozenset(
     b.value for b in (Badge.CERTIFIED, Badge.GOVERNED_METRIC, Badge.QUERY_SKILL, Badge.SESSION, Badge.DOCUMENT)
-)
+) | {"l0_certified", "l1_governed_metric"}
 REFUSED = frozenset({Badge.ABSTAIN.value, Badge.BLOCKED.value})
 
 SPEC: dict[str, Any] = {
@@ -110,6 +112,8 @@ def run(question: str) -> str:
         return f"NO ANSWER from the business data: {answer}"[:OUT_CHARS]
     if badge and badge not in ANSWERED:
         return f"NO ANSWER YET: {answer}"[:OUT_CHARS]
+    if badge in AI_WROTE:
+        answer += "\n(worked out from the live data by AI, not a figure somebody signed off)"
     if isinstance(got.get("as_of"), str) and got["as_of"].strip():
         answer += f"\n(data as of {got['as_of'].strip()[:40]})"
     rows = got.get("rows")

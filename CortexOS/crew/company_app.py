@@ -13,7 +13,9 @@ import os
 import re
 import tempfile
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -105,10 +107,55 @@ def restore_space(data_dir: Path) -> None:
 # -- the business figures ---------------------------------------------------
 
 
+class _Views:
+    """The last figures read for a space. Reading them all again takes about ten seconds.
+
+    A page gets the kept copy at once, with ``read_at`` so its age shows. A copy older than
+    ``FRESH_S`` is renewed behind the page; one older than ``OLD_S`` is never shown.
+    """
+
+    FRESH_S = 60
+    OLD_S = 900
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.kept: dict[str, tuple[float, dict[str, Any]]] = {}
+        self.renewing: set[str] = set()
+
+    def get(self, space_id: str, *, now: bool = False) -> dict[str, Any]:
+        with self.lock:
+            at, view = self.kept.get(space_id, (0.0, {}))
+            age = time.time() - at
+            if view and age < self.OLD_S and not now:
+                if age > self.FRESH_S and space_id not in self.renewing:
+                    self.renewing.add(space_id)
+                    threading.Thread(target=self._renew, args=(space_id,), daemon=True).start()
+                return view
+        return self._read(space_id)
+
+    def _read(self, space_id: str) -> dict[str, Any]:
+        at = time.time()
+        view = {**outputs.fetch_view(space_id), "read_at": datetime.fromtimestamp(at, timezone.utc).isoformat()}
+        with self.lock:
+            if self.kept.get(space_id, (0.0, {}))[0] <= at:
+                self.kept[space_id] = (at, view)
+        return view
+
+    def _renew(self, space_id: str) -> None:
+        try:
+            self._read(space_id)
+        except OutputError as exc:
+            log.warning("figures were not renewed: %s", exc)
+        finally:
+            with self.lock:
+                self.renewing.discard(space_id)
+
+
 class _Build:
     """Works each figure out once, a few at a time. One build runs at a time."""
 
-    def __init__(self) -> None:
+    def __init__(self, views: _Views) -> None:
+        self.views = views
         self.lock = threading.Lock()
         self.state: dict[str, Any] = {"running": False, "done": 0, "total": 0, "problems": 0, "space_id": ""}
 
@@ -146,6 +193,7 @@ class _Build:
             with ThreadPoolExecutor(3) as pool:
                 list(pool.map(lambda t: self._one(space_id, t), tiles))
             outputs._call("CREW_DMS_URL", f"/v1/business/{space_id}/insights", "The business data", {}, 240)
+            self.views.get(space_id, now=True)
         except Exception as exc:  # the page shows the count; a dead thread must not leave it "running"
             log.warning("figures: %s", exc)
         finally:
@@ -185,7 +233,8 @@ def build_company_app(crew: CrewApp) -> APIRouter:
     global _gather
     data_dir = crew.settings.data_dir
     store = _gather = gather.GatherStore(data_dir, _audit)
-    build = _Build()
+    views = _Views()
+    build = _Build(views)
     whole = APIRouter()
     own = APIRouter(prefix="/crew", dependencies=[Depends(_customer_only)])
 
@@ -199,7 +248,7 @@ def build_company_app(crew: CrewApp) -> APIRouter:
     def numbers() -> dict[str, Any]:
         space = _space()
         try:
-            view = outputs.fetch_view(space)
+            view = views.get(space)
         except OutputError as exc:
             raise HTTPException(exc.status, str(exc)) from None
         return {**view, "space_id": space, "building": build.now()}
@@ -215,7 +264,7 @@ def build_company_app(crew: CrewApp) -> APIRouter:
     @own.put("/company/space")
     def choose_space(body: SpaceIn) -> dict[str, Any]:
         try:
-            outputs.fetch_view(body.space_id)  # it must exist before we point everything at it
+            views.get(body.space_id, now=True)  # it must exist before we point everything at it
             use_space(data_dir, body.space_id)
         except (OutputError, ValueError) as exc:
             raise HTTPException(422, str(exc)) from None

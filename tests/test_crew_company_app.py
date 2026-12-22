@@ -15,6 +15,7 @@ from CortexOS.crew import bots, company_app, connections, policy
 
 class Dms(BaseHTTPRequestHandler):
     fits: list[str] = []
+    reads: list[str] = []
 
     def log_message(self, *_a):
         pass
@@ -28,6 +29,7 @@ class Dms(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        Dms.reads.append(self.path)
         space = self.path.rsplit("/", 1)[-1]
         if space == "gone":
             return self._say({"detail": "no"}, 404)
@@ -51,7 +53,7 @@ def client(tmp_path, monkeypatch):
 
     srv = HTTPServer(("127.0.0.1", 0), Dms)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    Dms.fits = []
+    Dms.fits, Dms.reads = [], []
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
     monkeypatch.setenv("CREW_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("CREW_DMS_URL", f"http://127.0.0.1:{srv.server_port}")
@@ -147,3 +149,23 @@ def test_an_email_draft_uses_the_customer_record(client):
     got = client.post("/crew/outputs/email-draft", json={"purpose": "follow_up", "account_id": acc["id"]})
     assert got.status_code == 200, got.text
     assert got.json()["to"] == "aina@bayu.example" and got.json()["draft"] is True
+
+
+def test_a_second_visit_does_not_read_everything_again_and_says_when_it_was_read(client):
+    first = client.get("/crew/company/numbers").json()
+    second = client.get("/crew/company/numbers").json()
+    assert len(Dms.reads) == 1 and first["read_at"] == second["read_at"]
+    client.post("/crew/company/numbers/build")
+    for _ in range(50):
+        got = client.get("/crew/company/numbers").json()
+        if not got["building"]["running"]:
+            break
+        time.sleep(0.05)
+    assert got["read_at"] > first["read_at"], "new figures must replace the kept copy"
+
+
+def test_an_old_copy_is_never_shown(client, monkeypatch):
+    client.get("/crew/company/numbers")
+    monkeypatch.setattr(company_app._Views, "OLD_S", 0)
+    client.get("/crew/company/numbers")
+    assert len(Dms.reads) == 2
