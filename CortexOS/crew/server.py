@@ -19,8 +19,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
+from CortexOS.crew import bots, pointer_bridge
 from CortexOS.crew.approvals import ApprovalBook
 from CortexOS.crew.belt import TicketLeaseLedger
+from CortexOS.crew.bots import RoutineLoop
+from CortexOS.crew.bots_routes import build_bots_router
+from CortexOS.crew.company_app import build_company_app
 from CortexOS.crew.config import CrewSettings, load_settings, resolve_providers
 from CortexOS.crew.engine_bridge import EngineBridge
 from CortexOS.crew.events import EventBus
@@ -42,6 +46,8 @@ CALLER_KEY_RULE = (
     "(Authorization: Bearer ov_...)"
 )
 _LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
+# The company pages: one script each, served beside app.js.
+COMPANY_PAGES = ("today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find")
 
 
 def _peer_is_loopback(request: Request) -> bool:
@@ -123,6 +129,7 @@ class CrewApp:
         self.bridge = bridge or EngineBridge(
             self.settings.engine_url, self.settings.engine_session
         )
+        pointer_bridge.register(self.settings.mcp_config_path)
         self.mcp = MCPManager(
             self.settings.mcp_config_path, self.settings.master_computer_control
         )
@@ -141,6 +148,7 @@ class CrewApp:
         self.queue = JobQueue()
         self.leases = TicketLeaseLedger()
         self._fetch_warm: asyncio.Task[None] | None = None
+        self.routines = RoutineLoop(self)
 
     def mailbox_nonempty(self) -> bool:
         """True when any A2A mailbox still holds unread envelopes.
@@ -208,8 +216,13 @@ class CrewApp:
         self._fetch_warm = asyncio.create_task(
             asyncio.to_thread(github_mod.warm_fetched, self.settings.data_dir)
         )
+        # Last, once tools and MCP are up: a run a kill left in 'running'
+        # continues from its last finished tool step (HARNESS-02).
+        self.runtime.resume_interrupted()
+        self.routines.start()
 
     async def shutdown(self) -> None:
+        await self.routines.stop()
         if self._fetch_warm is not None:
             self._fetch_warm.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -793,7 +806,7 @@ def build_router(crew: CrewApp) -> APIRouter:
         )
 
         skills_dir = crew.settings.data_dir / "skills"
-        cmds = catalog(skills_dir)
+        cmds = bots.fit_commands(catalog(skills_dir))
         agents = crew.store.list_agents(space_id) if space_id else []
         mentions = mention_targets(agents)
         needle = (q or "").strip()
@@ -884,7 +897,7 @@ def build_router(crew: CrewApp) -> APIRouter:
     async def list_routines() -> list[dict[str, Any]]:
         from CortexOS.crew.routines import catalog as routine_catalog
 
-        return routine_catalog()
+        return [] if bots.customer_mode() else routine_catalog()
 
     @router.post("/import")
     async def import_chat(body: ImportIn) -> dict[str, Any]:
@@ -956,7 +969,7 @@ def build_router(crew: CrewApp) -> APIRouter:
     async def get_skills() -> list[dict[str, str]]:
         from CortexOS.crew.board import list_skills
 
-        return list_skills(crew.settings.data_dir / "skills")
+        return [] if bots.customer_mode() else list_skills(crew.settings.data_dir / "skills")
 
     @router.post("/imports/ingest")
     async def ingest_dropped() -> dict[str, Any]:
@@ -1059,10 +1072,12 @@ def build_router(crew: CrewApp) -> APIRouter:
     from CortexOS.crew.liberty_routes import mount_liberty
     from CortexOS.crew.prompt_harness_routes import mount_prompt_harness
     from CortexOS.crew.registry.routes import include_registry
+    from CortexOS.crew.work_map_routes import build_work_map_router
 
     mount_liberty(router)
     mount_prompt_harness(router)
     include_registry(router)
+    router.include_router(build_work_map_router(crew))
 
     @router.get("/identity")
     async def cortex_identity() -> dict[str, Any]:
@@ -1356,6 +1371,8 @@ def create_app(
         allow_headers=["*"],
     )
     app.include_router(build_router(crew))
+    app.include_router(build_bots_router(crew))
+    app.include_router(build_company_app(crew))
 
     @app.get("/v1/belt")
     async def v1_belt() -> dict[str, Any]:
@@ -1392,6 +1409,29 @@ def create_app(
         if manifest.is_file():
             return FileResponse(manifest, media_type="application/manifest+json")
         return JSONResponse({"ok": False, "detail": "appshell.webmanifest missing"}, 503)
+
+    def customer_file(name: str, media: str) -> None:
+        """The customer screen. Its own files, so the operator desk stays as it is."""
+
+        @app.get("/app" if name == "app.html" else f"/{name}", name=name)
+        async def serve() -> FileResponse:
+            return FileResponse(
+                crew.settings.ui_dir / name,
+                media_type=media,
+                headers={
+                    "Cache-Control": "no-cache",
+                    "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; "
+                    "style-src 'self' 'unsafe-inline'; object-src 'none'; "
+                    "frame-ancestors 'self'; base-uri 'none'",
+                },
+            )
+
+    customer_file("app.html", "text/html")
+    customer_file("app.css", "text/css")
+    customer_file("app.js", "text/javascript")
+    customer_file("company.css", "text/css")
+    for page in ("company", *(f"co-{p}" for p in COMPANY_PAGES)):
+        customer_file(f"{page}.js", "text/javascript")
 
     @app.get("/stolen.css")
     async def stolen_css() -> Any:

@@ -457,12 +457,15 @@ def _stream_fetch(rel: Any, cap: int | None) -> tuple[list[dict[str, Any]], bool
     """Read the cursor. With ``cap``, stop after one extra row and drop it.
 
     The extra row is how a cut page is told from a page that already fits,
-    without a ``COUNT(*)`` of the unlimited statement.
+    without a ``COUNT(*)`` of the unlimited statement. ``cap`` is never left
+    None on an unlimited listing: callers pass COMPUTE_CEILING so a cartesian
+    product cannot fill memory.
     """
     columns = [d[0] for d in rel.description] if rel.description else []
     if cap is None:
-        raw = rel.fetchall()
-        return [dict(zip(columns, row, strict=False)) for row in raw], False
+        from CortexOS.dms.sql_guardrail import COMPUTE_CEILING
+
+        cap = COMPUTE_CEILING
     rows: list[dict[str, Any]] = []
     while True:
         row = rel.fetchone()
@@ -471,6 +474,22 @@ def _stream_fetch(rel: Any, cap: int | None) -> tuple[list[dict[str, Any]], bool
         if len(rows) == cap:
             return rows, True
         rows.append(dict(zip(columns, row, strict=False)))
+
+
+def _ceiling_abstain(n: int | None = None) -> Exception:
+    from CortexOS.dms.sql_guardrail import (
+        COMPUTE_CEILING,
+        COMPUTE_CEILING_VIOLATION,
+        ceiling_reconfirm_why,
+    )
+    from CortexOS.dms.sql_validate_gate import SqlGateAbstain
+
+    token = (
+        f"{COMPUTE_CEILING_VIOLATION}:{n}"
+        if n is not None
+        else f"{COMPUTE_CEILING_VIOLATION}:{COMPUTE_CEILING}+"
+    )
+    return SqlGateAbstain(ceiling_reconfirm_why(n), violations=[token])
 
 
 def _probe_page(
@@ -486,13 +505,20 @@ def _probe_page(
     SQL unchanged. ``total`` is the real row count when the page fits, and
     ``limit + 1`` when it was cut (enough to know the limit dropped a row).
     """
+    from CortexOS.dms.sql_guardrail import COMPUTE_CEILING, listing_exceeds_ceiling
+
     original_limit = _select_limit(original_sql)
     safe_limit = _select_limit(safe_sql)
     if original_limit != safe_limit:
         return False, None, None
+    hit = listing_exceeds_ceiling(stmt_limit=original_limit, total=None)
+    if hit:
+        raise _ceiling_abstain(original_limit)
     if original_limit is None:
         rel = _exec_sql(con, safe_sql, params)
-        rows, _more = _stream_fetch(rel, None)
+        rows, more = _stream_fetch(rel, COMPUTE_CEILING)
+        if more:
+            raise _ceiling_abstain()
         return True, rows, len(rows)
     if original_limit >= (1 << 62):
         return False, None, None
@@ -581,8 +607,11 @@ def _execute_sql(
                 # streamed (one extra row) and the count runs only if that probe
                 # cannot say whether the limit cut a row.
                 from CortexOS.dms.sql_guardrail import (
+                    COMPUTE_CEILING,
                     _unlimited,
                     apply_page_tiebreak,
+                    ceiling_violation_count,
+                    listing_exceeds_ceiling,
                     remember_served_page,
                 )
                 from CortexOS.dms.warehouse_db import load_semantic_layer
@@ -594,6 +623,8 @@ def _execute_sql(
                         deadline.restart()
                     try:
                         probed, page_hit, total = _probe_page(con, sql, safe_sql, params)
+                    except SqlGateAbstain:
+                        raise
                     except Exception:  # noqa: BLE001 - a failed probe falls back to the count
                         if deadline is not None and deadline.fired:
                             raise
@@ -629,6 +660,13 @@ def _execute_sql(
                 if deadline is not None:
                     # A count that ran out is optional; what follows is not.
                     deadline.restart()
+                stmt_limit = _select_limit(safe_sql)
+                ceiling_hit = listing_exceeds_ceiling(
+                    stmt_limit=stmt_limit,
+                    total=total if stmt_limit is None else None,
+                )
+                if ceiling_hit:
+                    raise _ceiling_abstain(ceiling_violation_count([ceiling_hit]))
                 tied = apply_page_tiebreak(sql, load_semantic_layer(), total)
                 remember_served_page(sql, tied)
                 if tied != sql:
@@ -660,14 +698,15 @@ def _execute_sql(
                         deadline.restart()
                     try:
                         rel = _exec_sql(con, safe_sql, params)
-                        rows_raw = rel.fetchall()
+                        cap = stmt_limit if stmt_limit is not None else COMPUTE_CEILING
+                        rows, more = _stream_fetch(rel, cap)
                     except duckdb.Error as exc:
                         # Same class, redacted text: a run-time error quotes post-enforce SQL
                         # too. The raw text rides on raw_detail (and __cause__) for the
                         # audit/journal sink only.
                         raise _redacted_db_error(exc, redact_db_error(exc)) from exc
-                    columns = [d[0] for d in rel.description] if rel.description else []
-                    rows = [dict(zip(columns, row, strict=False)) for row in rows_raw]
+                    if stmt_limit is None and more:
+                        raise _ceiling_abstain()
             except Exception as exc:
                 if deadline is not None and deadline.fired:
                     raise statement_timeout(timeout_s) from exc

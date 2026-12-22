@@ -70,14 +70,14 @@ def test_every_seed_has_engineer_intent():
             assert e.get("engineer_intent"), f"{cat}/{e['id']} missing engineer_intent"
 
 
-_PINNED_CLOCK = date(2026, 12, 1)
+_FUTURE_CLOCK = date(2027, 6, 1)
 
 
-@pytest.fixture(scope="module")
-def corpus_report():
+@pytest.fixture(scope="module", params=[None, _FUTURE_CLOCK], ids=["today", "2027-06-01"])
+def corpus_report(request):
     from bench.corpus import run_offline
 
-    with pinned_date(_PINNED_CLOCK):
+    with pinned_date(request.param):
         return run_offline(include_expanded=False)
 
 

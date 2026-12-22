@@ -291,6 +291,20 @@ def _assert_echo_abstain(body: dict[str, Any], *needles: str) -> None:
     for needle in needles:
         assert needle in body["answer"], (needle, body["answer"])
     assert "verified_query_ids" not in body
+    _assert_not_http_500(body)
+
+
+def _assert_not_http_500(body: dict[str, Any]) -> None:
+    """JSON 200 from `_post`; do not substring-match the digits 500.
+
+    Example ids are ``vq_<uuid.hex[:16]>``. Hex can contain 500
+    (CI @ 8d58937e: ``vq_4500db4d2dcb4988`` in an echo abstain).
+    """
+    answer = body["answer"]
+    lower = answer.lower()
+    assert "internal server error" not in lower
+    assert "http 500" not in lower
+    assert "status 500" not in lower
 
 
 def _warehouse_rows(sql: str) -> list[dict[str, Any]]:
@@ -1177,7 +1191,6 @@ def test_must_fail_copy_with_a_new_row_cap_for_another_question_never_served(
     query = _confirm("alpha", HIGHEST_Q, HIGHEST_SQL)
     body = _ask(ask_http, "alpha", LOWEST_10_Q)
     _assert_echo_abstain(body, query.id, COPY_REASON)
-    assert "500" not in body["answer"]
 
 
 @pytest.mark.parametrize("rewrite", sorted(WINDOW_REWRITES))
@@ -1198,7 +1211,6 @@ def test_must_fail_equivalent_copy_with_a_new_row_window_never_served(
     query = _confirm("alpha", HIGHEST_Q, HIGHEST_SQL)
     body = _ask(ask_http, "alpha", asked)
     _assert_echo_abstain(body, query.id, ROWS_REASON)
-    assert "500" not in body["answer"]
 
 
 def test_must_fail_added_order_with_a_new_row_cap_never_served(
@@ -1250,7 +1262,6 @@ def test_must_fail_copy_cut_below_the_top_level_never_served(
     query = _confirm("alpha", HIGHEST_Q, HIGHEST_SQL)
     body = _ask(ask_http, "alpha", asked)
     _assert_echo_abstain(body, query.id, ROWS_REASON)
-    assert "500" not in body["answer"]
     assert "Found" not in body["answer"]
 
 
@@ -1301,7 +1312,7 @@ def test_new_sql_cut_below_the_top_level_is_served(
     for row in body["rows"][:5]:
         assert f"sku={row['sku']}, quantity_kg={row['quantity_kg']}" in body["answer"]
     assert "and 5 more rows" in body["answer"]
-    assert "500" not in body["answer"]
+    _assert_not_http_500(body)
     assert body["verified_query_ids"] == [query.id]
 
 

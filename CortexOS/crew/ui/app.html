@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Netie Crew</title>
+  <meta name="theme-color" content="#edf1f1" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#111917" media="(prefers-color-scheme: dark)" />
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/app.css" />
+  <link rel="stylesheet" href="/company.css" />
+</head>
+<body data-view="list" data-page="start">
+  <nav class="rail" id="rail" aria-label="Pages">
+    <strong class="brand">Netie Crew</strong>
+    <button class="rail__find" id="railFind" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5L20 20" /></svg><span>Find</span><kbd id="findKey">Ctrl K</kbd></button>
+    <a href="#/today" data-page="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM9 4v16M12 9h4M12 13h4" /></svg><span>Today</span><b class="rail__n" id="railToday" hidden></b></a>
+    <a href="#/helpers" data-page="helpers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11h-9l-4 4v-4H4z" /></svg><span>Helpers</span></a>
+    <a href="#/customers" data-page="customers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M5 20c.6-3.6 3.3-5 7-5s6.4 1.4 7 5" /></svg><span>Customers</span></a>
+    <a href="#/deals" data-page="deals" class="rail__extra"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v5h-4z" /></svg><span>Deals</span></a>
+    <a href="#/tasks" data-page="tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l2 2 3-4M12 7h8M4 16l2 2 3-4M12 16h8" /></svg><span>Tasks</span></a>
+    <a href="#/numbers" data-page="numbers" class="rail__extra"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M5 15l4-5 4 3 6-8" /></svg><span>Numbers</span></a>
+    <a href="#/setup" data-page="setup" class="rail__extra rail__low"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10M8 9l4 4 4-4M4 14v6h16v-6" /></svg><span>Set up</span></a>
+    <a href="#/activity" data-page="activity" class="rail__extra"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4l3 2" /></svg><span>Activity</span></a>
+    <button class="rail__more" id="railMore" type="button" aria-expanded="false" aria-controls="rail"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" /></svg><span>More</span></button>
+  </nav>
+  <main class="page" id="page" tabindex="-1" hidden></main>
+  <aside class="side" aria-label="Your helpers">
+    <header class="side__top">
+      <strong class="brand" id="sideName">Helpers</strong>
+      <button class="btn btn--main" id="newBot" type="button">New helper</button>
+    </header>
+    <label class="find"><span class="sr">Find a helper</span><input id="find" type="search" placeholder="Find a helper" autocomplete="off" /></label>
+    <nav class="bots" id="bots" aria-label="Helpers"></nav>
+    <button class="btn learn" id="learn" type="button">Find work to hand over</button>
+    <footer class="side__foot" id="status" role="status"></footer>
+  </aside>
+
+  <main class="chat" aria-label="Conversation">
+    <header class="chat__top">
+      <button class="icon only-phone" id="back" type="button" aria-label="Back to helpers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+      <button class="who" id="who" type="button" title="Change name or job"></button>
+      <button class="btn" id="stop" type="button" hidden>Stop</button>
+      <button class="btn" id="panelBtn" type="button" aria-expanded="false" aria-controls="panel">Work</button>
+    </header>
+    <div class="offline" id="offline" role="status" hidden>Connection lost. Trying again. Nothing you sent is lost.</div>
+    <div class="logwrap">
+      <div class="log" id="log" tabindex="0" aria-live="polite"></div>
+      <button class="btn jump" id="jump" type="button" hidden>Newest message</button>
+    </div>
+    <section class="asks" id="asks" aria-label="Waiting for your answer"></section>
+    <form class="write" id="write">
+      <div class="write__files" id="pending"></div>
+      <div class="write__row">
+        <button class="icon" id="attach" type="button" aria-label="Add a file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7-7l8.8-8.8a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" /></svg></button>
+        <input id="picker" type="file" multiple hidden />
+        <textarea id="text" rows="1" placeholder="Write a message" aria-label="Message"></textarea>
+        <button class="btn btn--main" id="send" type="submit">Send</button>
+      </div>
+    </form>
+  </main>
+
+  <aside class="panel" id="panel" aria-label="Work" hidden>
+    <header class="panel__top">
+      <div class="tabs" role="tablist" aria-label="Work">
+        <button role="tab" type="button" data-tab="files">Files</button>
+        <button role="tab" type="button" data-tab="team">Team</button>
+        <button role="tab" type="button" data-tab="routines">Routines</button>
+        <button role="tab" type="button" data-tab="computer">Computer</button>
+      </div>
+      <button class="icon" id="panelClose" type="button" aria-label="Close work panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+    </header>
+    <div class="panel__body" id="panelBody" role="tabpanel"></div>
+  </aside>
+
+  <dialog class="box" id="botBox"></dialog>
+  <dialog class="box box--wide" id="fileBox"></dialog>
+  <dialog class="box box--wide" id="mapBox"></dialog>
+  <div class="toast" id="toast" role="status" hidden></div>
+  <dialog class="box" id="coBox"></dialog>
+  <dialog class="box finder" id="finder" aria-label="Find or jump to"></dialog>
+  <div class="said" id="said" role="status" hidden></div>
+  <script src="/app.js"></script>
+  <script src="/company.js"></script>
+  <script src="/co-today.js"></script>
+  <script src="/co-customers.js"></script>
+  <script src="/co-deals.js"></script>
+  <script src="/co-tasks.js"></script>
+  <script src="/co-numbers.js"></script>
+  <script src="/co-setup.js"></script>
+  <script src="/co-activity.js"></script>
+  <script src="/co-find.js"></script>
+</body>
+</html>

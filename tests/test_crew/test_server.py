@@ -981,17 +981,40 @@ def test_clear_does_not_wipe_facts(client) -> None:
     )
     assert facts_path.is_file()
     assert "8020" in facts_path.read_text(encoding="utf-8")
+    # user scope lives outside the space since HARNESS-02, so clear cannot reach it
     user_facts = (
-        client.crew.settings.data_dir
-        / "spaces"
-        / sid
-        / "collections"
-        / "user"
-        / "operator"
-        / "facts.md"
+        client.crew.settings.data_dir / "users" / "operator" / "memory" / "facts.md"
     )
     assert "MYT" in user_facts.read_text(encoding="utf-8")
     assert list(client.crew.settings.data_dir.rglob("CLAIMS.json")) == []
+
+
+def test_user_memory_saved_in_one_space_is_searched_from_another(client) -> None:
+    """HARNESS-02 accept over HTTP: scope=user is the same collection in every space."""
+    a = client.http.post("/crew/spaces", json={"title": "Space A"}).json()["id"]
+    b = client.http.post("/crew/spaces", json={"title": "Space B"}).json()["id"]
+    saved = client.http.post(
+        f"/crew/spaces/{a}/memory",
+        json={
+            "name": "report-currency",
+            "description": "currency the founder reads reports in",
+            "body": "MYR, not USD",
+            "scope": "user",
+            "owner": "jian",
+        },
+    ).json()
+    assert saved["ok"] is True
+
+    found = client.http.get(
+        f"/crew/spaces/{b}/memory/search",
+        params={"q": "currency reports", "scope": "user", "owner": "jian"},
+    ).json()
+    assert [f["body"] for f in found["facts"]] == ["MYR, not USD"]
+    assert found["scope"] == "user"
+    assert found["owner"] == "jian"
+    # space scope in B does not see it
+    space_b = client.http.get(f"/crew/spaces/{b}/memory/search", params={"q": "currency"}).json()
+    assert space_b["facts"] == []
 
 
 def test_export_markdown(client) -> None:

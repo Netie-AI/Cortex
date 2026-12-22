@@ -10,7 +10,15 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 
-from CortexOS.dms.sql_guardrail import audit_log, guard_and_execute, validate_sql
+from CortexOS.dms.sql_guardrail import (
+    CEILING_CLOSEST,
+    audit_log,
+    ceiling_reconfirm_why,
+    ceiling_violation_count,
+    guard_and_execute,
+    is_compute_ceiling_violation,
+    validate_sql,
+)
 from CortexOS.dms.warehouse_db import (
     DEFAULT_DB,
     connection_instance,
@@ -1119,6 +1127,27 @@ def _answer_question_legacy(question: str, *, session_id: str | None = None) -> 
     show_alerts = any(w in question.lower() for w in ("location", "inventory", "warehouse", "capacity", "alert"))
 
     if not guard_result.passed:
+        if is_compute_ceiling_violation(guard_result.violations):
+            why = ceiling_reconfirm_why(ceiling_violation_count(guard_result.violations))
+            from CortexOS.dms.plan_sql_ask import reconfirm_answer
+
+            return {
+                "answer": reconfirm_answer(why, CEILING_CLOSEST),
+                "sql_used": None,
+                "chart_spec": None,
+                "audit_id": audit_id,
+                "violations_blocked": guard_result.violations,
+                "route": "reconfirm",
+                "layer": "reconfirm",
+                "badge": "reconfirm",
+                "rows": [],
+                "row_count": 0,
+                "total_count": 0,
+                "source_table": None,
+                "reconfirm": {"why": why, "closest_question": CEILING_CLOSEST},
+                "alerts_summary": alerts_summary if show_alerts else None,
+                "query_plan": query_plan.to_dict(),
+            }
         return {
             "answer": "That operation is not permitted.",
             "sql_used": sql,

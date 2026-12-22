@@ -194,8 +194,8 @@ def score_answer(item: GoldenItem, result: dict[str, Any]) -> ItemResult:
 
     Split out of ``score_item`` so there is exactly ONE comparison rule. The live
     corpus runner used to re-run the local engine and stamp ``mode: live``
-    (EVAL-01, R-0011). ``result`` needs ``route``, ``rows``, ``sql_used`` and,
-    for ``listing_total``, ``total_count``.
+    (EVAL-01, R-0011).     ``result`` needs ``route``, ``rows``, ``sql_used``. A listing is correct
+    only when the full result set equals gold. A truncated page is wrong.
     """
     route = result.get("route", "")
     rows = result.get("rows") or []
@@ -275,10 +275,16 @@ def score_answer(item: GoldenItem, result: dict[str, Any]) -> ItemResult:
         return ItemResult(item.id, item.tier, "wrong", route=route, sql_used=sql_used, detail=got)
     if _multiset_equal(got, truth):
         return ItemResult(item.id, item.tier, "correct", route=route, sql_used=sql_used)
+    extra = ""
+    if result.get("truncated") is True or len(got) != len(truth):
+        extra = (
+            f" (complete set required: answer {len(got)} rows, gold {len(truth)}; "
+            "a truncated page is not a correct listing)"
+        )
     return ItemResult(
         item.id, item.tier, "wrong", route=route, sql_used=sql_used,
         detail=(f"result-set mismatch: {len(got)} answer rows vs {len(truth)} canonical rows "
-                f"on {item.key_columns}"),
+                f"on {item.key_columns}{extra}"),
     )
 
 
