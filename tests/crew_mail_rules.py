@@ -75,7 +75,7 @@ RULES: list[tuple[str, str, str, str, str, str]] = [
     ("no press while a helper moves the mouse", "mail_routes.py", "    if wait > 0:", "    if False:", HANDS, "moves_the_mouse"),
     ("our own window is refused, by its title", "pointer_hands.py", "    plain_ = _flat(text)\n", "    return False\n", HANDS, "own_window"),
     ("and by its address bar", "pointer_hands.py", " in self._ours):", " in {()}):", HANDS, "address_bar"),
-    ("the bridge refuses it again", "pointer_bridge.py", '    if pointer_hands.ours(instruction) or re.search(r"\bnetie\b", instruction, re.I) or _names_us(actions):', "    if False:", HANDS, "names_us"),
+    ("the bridge refuses it again", "pointer_bridge.py", r'    if pointer_hands.ours(instruction) or re.search(r"\bnetie\b", instruction, re.I) or _names_us(actions):', "    if False:", HANDS, "names_us"),
     ("a script is not a press", "ui/co-mail.js", "if (!e?.isTrusted) return null;", "", PAGE, "script_cannot_press"),
 ]  # fmt: skip
 
