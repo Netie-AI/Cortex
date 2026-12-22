@@ -1,7 +1,10 @@
 """Which company is open, and what belongs to it. Customer mode only.
 
-One Crew can hold several companies. Each keeps its own customers, deals, tasks, files and brand
-in its own folder, and each helper chat belongs to the company it was made for. The open company
+One Crew holds one company, and refuses a second. A customer's data is kept apart by giving each
+customer a copy of its own, because one running program always has something that is shared.
+``CREW_MANY_COMPANIES=1`` lifts that for the owner's own test companies only. Then each still keeps
+its own customers, deals, tasks, files and brand in its own folder, and each helper chat belongs
+to the company it was made for, but searches and notes are shared. The open company
 is the DMS space in ``CREW_DMS_SPACE``. A page says which company it was drawn for in the
 ``x-netie-company`` header, so a page left open cannot write into the next company.
 """
@@ -31,11 +34,22 @@ SWITCH = threading.RLock()
 
 _CHAT = re.compile(r"/crew/(?:spaces|bots|team)/([^/]+)")
 MOVED = "Another company was opened since this page loaded. Load the page again."
+ONE_ONLY = "This Crew already belongs to a company. Another company needs a copy of its own, so their data never mixes."
 NOT_YOURS = "This helper works for another company. Open that company first."
 
 
 def current() -> str:
     return os.environ.get(SPACE_ENV, "").strip()
+
+
+def many_allowed() -> bool:
+    return os.environ.get("CREW_MANY_COMPANIES", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def refuses(data_dir: Path, space_id: str) -> bool:
+    """A second company in a copy that has one already."""
+    mine = saved_space(data_dir)
+    return bool(mine) and mine != space_id and not many_allowed()
 
 
 def write_json(path: Path, value: dict[str, Any]) -> None:
@@ -88,12 +102,14 @@ def folder(data_dir: Path, space_id: str) -> Path:
     """Where one company's record, files and brand live. Never shared with another company."""
     if space_id and not NAME.fullmatch(space_id):
         raise ValueError("That is not a data space.")
+    if not many_allowed():
+        return data_dir  # one copy, one company: also what was typed in before its data was loaded
     home = data_dir / "companies"
     owner = first(data_dir)
     if not owner:
         if _first_file(data_dir).exists():  # cut off by a crash: guessing could hand one company to another
             raise ValueError("companies/first.json cannot be read. It names the company that owns this folder.")
-        owner = _filled_from(data_dir / "company.db") or saved_space(data_dir) or space_id
+        owner = _filled_from(data_dir / "company.db") or saved_space(data_dir) or current() or space_id
         if not owner:
             return data_dir
         home.mkdir(parents=True, exist_ok=True)
@@ -127,8 +143,13 @@ def owner_of(store: CrewStore, chat_id: str) -> str:
     return str(row["company"]) if row else ""
 
 
+def working_for(store: CrewStore, chat_id: str) -> str | None:
+    """The company a helper works for, when this copy holds several."""
+    return (owner_of(store, chat_id) or None) if many_allowed() else None
+
+
 def is_open(store: CrewStore, chat_id: str) -> bool:
-    return owner_of(store, chat_id) in {"", current()}
+    return not many_allowed() or owner_of(store, chat_id) in {"", current()}
 
 
 class Guard:

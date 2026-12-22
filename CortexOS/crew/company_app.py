@@ -133,15 +133,18 @@ def _audit(who: str, action: str, subject: str, result: str, detail: Any = None)
 # -- which company is open ---------------------------------------------------
 
 
-def open_company(crew: CrewApp, space_id: str) -> None:
+def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
     """Everything is made ready first and changed together, so a failure leaves the old company open."""
     data_dir = crew.settings.data_dir
     with companies.SWITCH:
+        known = companies.first(data_dir)
         folder = companies.folder(data_dir, space_id)
         record, files = company.prepare(folder), outputs.prepare(folder)
-        companies.stamp_chats(crew.store, companies.first(data_dir))
-        if space_id:
+        if not known:  # once: later chats say themselves which company they are for
+            companies.stamp_chats(crew.store, companies.first(data_dir))
+        if space_id and chosen:  # the one in the settings is only a start, not this copy's company
             companies.write_json(companies.space_file(data_dir), {"space_id": space_id})
+        if space_id:
             os.environ[SPACE_ENV] = space_id
         company.put(record)
         outputs.put(files)
@@ -343,9 +346,11 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
 
     @own.put("/company/space")
     def choose_space(body: SpaceIn) -> dict[str, Any]:
+        if companies.refuses(data_dir, body.space_id):
+            raise HTTPException(409, companies.ONE_ONLY)
         try:
             views.get(body.space_id, now=True)  # it must exist before we point everything at it
-            open_company(crew, body.space_id)
+            open_company(crew, body.space_id, chosen=True)
         except (OutputError, ValueError) as exc:
             raise HTTPException(422, str(exc)) from None
         except (OSError, sqlite3.Error):

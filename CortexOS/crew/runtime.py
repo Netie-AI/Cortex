@@ -2383,7 +2383,6 @@ class CrewRuntime:
         if bots.customer_mode():
             # Offered is not the only way in: a model can write any name.
             if name not in {s["function"]["name"] for s in self._toolspecs(is_manager, row)}:
-                self._persist_tool(ctx, row, name, args, "DENIED: this helper does not have that tool")
                 return "DENIED: this helper does not have that tool"
         allowed, denied = _grants(row)
         if name in self._mcp_names:
@@ -2630,7 +2629,7 @@ class CrewRuntime:
                 # The person knows the bot by its own name, not as "Manager".
                 who = (self.store.get_space(ctx.space_id) or {}).get("title") if is_manager else row.get("name")
                 text = await asyncio.to_thread(
-                    company_app.run_tool, name, args, str(who or "helper"), companies.owner_of(self.store, ctx.space_id) or None
+                    company_app.run_tool, name, args, str(who or "helper"), companies.working_for(self.store, ctx.space_id)
                 )
                 self._persist_tool(ctx, row, name, args, text)
                 return text
@@ -2784,7 +2783,10 @@ class CrewRuntime:
         if name == "rename_agent":
             old = str(args.get("old_name", "")).strip()
             new = _agent_name(str(args.get("new_name", "")).strip())
-            if old.lower() == "manager" or new.lower() == "manager" or (bots.customer_mode() and bots.taken_name(new)):
+            if old.lower() == "manager" or new.lower() == "manager" or (
+                bots.customer_mode()
+                and bots.taken_name(new, str((self.store.get_space(ctx.space_id) or {}).get("title") or ""))
+            ):
                 return "DENIED: Manager cannot be renamed"
             renamed = self.store.rename_agent(ctx.space_id, old, new)
             if renamed is None:

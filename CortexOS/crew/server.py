@@ -484,6 +484,8 @@ def build_router(crew: CrewApp) -> APIRouter:
     async def create_space(body: dict[str, Any] | None = None) -> dict[str, Any]:
         title = str((body or {}).get("title") or "New space")
         space = crew.store.create_space(title)
+        if bots.customer_mode():
+            companies.stamp_chats(crew.store, companies.current())
         crew.runtime.ensure_manager(space["id"])
         return space
 

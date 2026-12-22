@@ -9,8 +9,8 @@
   const get = (t, row, c) => Array.isArray(row) ? row[t.columns.indexOf(c)] : row[c];
   const values = (t) => t.columns.filter((c) => t.rows.some((r) => num(get(t, r, c)) !== null) && t.rows.every((r) => { const v = get(t, r, c); return v === null || v === undefined || v === "" || num(v) !== null; }));
   const labelOf = (t) => { const v = new Set(values(t)); return t.columns.find((c) => !v.has(c)) ?? t.columns[0]; };
-  const heading = (c) => Co.sentence(String(c).replace(/_(rm|myr)$/i, ""));
-  const full = (c, v, t) => { const n = num(v); if (n === null) return /^\d{4}-\d\d-\d\d/.test(v || "") ? Co.niceDay(v) : v === null || v === undefined || v === "" ? "None" : String(v); return isMoney(c, t) ? Co.money(typeof v === "string" ? v : n.toFixed(2), t.currency) || String(v) : n.toLocaleString("en-GB", { maximumFractionDigits: 2 }); };
+  const heading = (c) => Co.sentence(String(c).replace(/_(rm|myr)$/i, "").replace(/^avg(?=_)/i, "average").replace(/_age_days$/i, "_age"));
+  const full = (c, v, t) => { const n = num(v); if (n === null) return /^\d{4}-\d\d-\d\d/.test(v || "") ? Co.niceDay(v) : v === null || v === undefined || v === "" ? "None" : String(v); return isMoney(c, t) ? Co.money(typeof v === "string" ? v : n.toFixed(2), t.currency) || String(v) : /_age_days$/i.test(c) ? Math.round(n) + (Math.round(n) === 1 ? " day" : " days") : n.toLocaleString("en-GB", { maximumFractionDigits: 2 }); };
   const short = (n) => { const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(a >= 1e7 ? 0 : 1).replace(/\.0$/, "") + "m" : a >= 1e4 ? Math.round(n / 1e3) + "k" : a >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "k" : String(Math.round(n * 10) / 10); };
   const month = (s, long) => {
     if (/^\d{4}-\d\d-\d\d/.test(s) && weekly.has(String(s).slice(0, 10))) { const w = Co.day(String(s).slice(0, 10)); return (long ? "the week of " : "") + w.toLocaleDateString("en-GB", { day: "numeric", month: long ? "long" : "short", year: long ? "numeric" : undefined }); }

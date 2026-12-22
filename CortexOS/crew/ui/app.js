@@ -6,7 +6,7 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const S = { bots: [], cur: null, msgs: [], agents: [], asks: [], files: [], routines: [], templates: [], status: null, busy: false, draft: "", tab: "files", pending: [], stream: null, runId: null, tick: 0 };
 
 /* The company this page was drawn for. The server refuses a change meant for another one. */
-const Company = window.NetieCompany = {
+const Company = globalThis.NetieCompany = {
   now: null, switching: false,
   head: () => Company.now === null ? {} : { "x-netie-company": Company.now },
   seen(res, path, method) {

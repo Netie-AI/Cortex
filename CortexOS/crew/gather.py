@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from CortexOS.crew import gather_clean, gather_page, gather_read
+from CortexOS.crew import companies, gather_clean, gather_page, gather_read
 from CortexOS.crew.gather_clean import Table
 
 if TYPE_CHECKING:
@@ -439,6 +439,12 @@ class GatherStore:
             raise GatherError("Please give the company name.")
         if len(name) > NAME_CHARS:
             raise GatherError(f"The company name is too long. The limit is {NAME_CHARS} letters.")
+        mine = companies.saved_space(self.path.parent)
+        if mine and not companies.many_allowed():
+            own = next((s for s in self.setups() if s["space_id"] == mine), None)
+            if own is None or own["company"].casefold() != name.casefold():
+                raise GatherError(companies.ONE_ONLY, 409)
+            return {"setup_id": own["setup_id"], "space_id": mine}  # the same company goes on where it was
         space_id = _make_space(name)
         setup_id = secrets.token_hex(8)
         with self._db() as db:

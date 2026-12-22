@@ -482,7 +482,7 @@ class BotStore:
             " LEFT JOIN messages m ON m.space_id = s.id AND m.seq = (SELECT MAX(seq) FROM messages"
             " x WHERE x.space_id = s.id AND x.role IN ('user', 'assistant'))"
             " WHERE s.archived = 0 AND (? OR COALESCE(p.company, '') IN ('', ?))",
-            (not customer_mode(), companies.current()),
+            (not customer_mode() or not companies.many_allowed(), companies.current()),
         )
         rows.sort(key=lambda r: (r["said_at"] or r["created_at"], r["ord"]), reverse=True)
         return [

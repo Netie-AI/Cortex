@@ -761,19 +761,24 @@ class Reader:
         """A last row such as "All lines" can be a total nobody marked as one. Counting it doubles every sum."""
         if len(t.rows) < 3:
             return ""
-        same = 0
+        same = off = 0
         for c in self.value_columns(t.rows):
             if _NOT_SUMMED.search(t.labels[c]):
                 continue
             euro = any((m := self.money(r[c])) is not None and m.style == "eu" for r in t.rows)
             got = [self.amount(r[c], euro) for r in t.rows]
-            if got[-1] is None or not got[-1]:
+            last = got[-1]
+            if not last:
                 continue
-            if abs(sum((g or Decimal(0) for g in got[:-1]), Decimal(0)) - got[-1]) > Decimal("0.01"):
-                return ""
-            same += 1
+            # Printed amounts are rounded, so each row may be half of its last digit off.
+            digits = max((max(0, -int(g.as_tuple().exponent)) for g in got if g is not None), default=0)
+            slack = Decimal(1).scaleb(-digits) / 2 * len(got)
+            if abs(sum((g or Decimal(0) for g in got[:-1]), Decimal(0)) - last) <= max(slack, Decimal("0.01")) and abs(last) > 10 * slack:
+                same += 1
+            else:
+                off += 1
         name = next((x for x in t.rows[-1] if x and not self.value(x)), "")
-        if not same or (same < 2 and not re.match(r"(?:all|sum|overall|semua|keseluruhan)\b", name, re.I)):
+        if same <= off or (same < 2 and not re.match(r"(?:all|sum|overall|semua|keseluruhan)\b", name, re.I)):
             return ""
         return f"The last row ({name or 'no name'}, page {t.pages[-1]}) is the sum of the rows above it. If it is a total, take it out, or every sum is counted twice."
 

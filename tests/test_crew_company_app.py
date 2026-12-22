@@ -201,7 +201,27 @@ def test_a_helper_reads_the_ready_figures_without_a_model(client, monkeypatch):
     assert company_app.run_tool("business_figures", {"figure": "secret"}, "Ledger").startswith("DENIED")
 
 
-def test_one_company_never_sees_the_records_of_another(client, tmp_path):
+@pytest.fixture
+def several(monkeypatch):
+    monkeypatch.setenv("CREW_MANY_COMPANIES", "1")
+
+
+def test_a_copy_holds_one_company_and_refuses_a_second(client):
+    assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 200
+    for other in ("space-old", "third-co"):
+        said = client.put("/crew/company/space", json={"space_id": other})
+        assert said.status_code == 409 and "copy of its own" in said.json()["detail"]
+    assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 200
+    assert client.post("/crew/gather/start", json={"company": "Somebody Else"}).status_code == 409
+
+
+def test_the_same_company_goes_on_with_its_own_set_up(client):
+    made = client.post("/crew/gather/start", json={"company": "Old Co"}).json()
+    assert client.put("/crew/company/space", json={"space_id": made["space_id"]}).status_code == 200
+    assert client.post("/crew/gather/start", json={"company": "OLD CO"}).json() == made
+
+
+def test_one_company_never_sees_the_records_of_another(client, several, tmp_path):
     from CortexOS.crew import outputs
 
     def names():
@@ -219,7 +239,15 @@ def test_one_company_never_sees_the_records_of_another(client, tmp_path):
     assert names() == ["Only In Old"] and len(client.get("/crew/outputs/files").json()) == 1
 
 
-def test_a_record_made_before_companies_stays_with_the_company_it_was_filled_from(tmp_path):
+def test_what_was_typed_in_before_the_data_was_loaded_stays(client):
+    client.post("/crew/company/accounts", json={"name": "Typed First"})
+    chat = client.post("/crew/bots", json={"name": "First helper", "job": "x"}).json()["id"]
+    client.put("/crew/company/space", json={"space_id": "space-new"})
+    assert [r["name"] for r in client.get("/crew/company/accounts").json()["items"]] == ["Typed First"]
+    assert [b["id"] for b in client.get("/crew/bots").json()] == [chat]
+
+
+def test_a_record_made_before_companies_stays_with_the_company_it_was_filled_from(several, tmp_path):
     import sqlite3
 
     from CortexOS.crew.companies import folder as company_folder
@@ -242,7 +270,7 @@ def test_a_quiet_week_is_a_zero_not_a_gap():
     assert with_quiet_weeks({**tile, "unit": "money"})["rows"] == tile["rows"]
 
 
-def test_a_page_or_a_helper_of_one_company_cannot_write_into_the_next(client):
+def test_a_page_or_a_helper_of_one_company_cannot_write_into_the_next(client, several):
     from CortexOS.crew import company_app
 
     first = client.get("/crew/company/accounts").headers["x-netie-company"]
@@ -256,11 +284,16 @@ def test_a_page_or_a_helper_of_one_company_cannot_write_into_the_next(client):
         assert client.get(f"/crew/{path}").status_code == 409, path
     assert client.post(f"/crew/spaces/{chat}/messages", json={"text": "hi"}).status_code == 409
     assert client.get("/crew/bots").json() == []
+    mine = client.post("/crew/spaces", json={"title": "New plan"}).json()["id"]
+    client.put("/crew/company/space", json={"space_id": "third-co"})
+    assert client.get(f"/crew/spaces/{mine}/messages").status_code == 409
+    client.put("/crew/company/space", json={"space_id": "space-new"})
+    assert client.get(f"/crew/spaces/{mine}/messages").status_code == 200
     assert company_app.run_tool("company_find", {}, "Old helper", first).startswith("DENIED")
     assert [r["name"] for r in client.get("/crew/company/accounts").json()["items"]] == ["New Customer"]
 
 
-def test_a_switch_that_fails_changes_nothing(client, tmp_path):
+def test_a_switch_that_fails_changes_nothing(client, several, tmp_path):
     broken = tmp_path / "companies" / "space-new"
     client.post("/crew/company/accounts", json={"name": "Still Here"})
     broken.mkdir(parents=True)
@@ -270,7 +303,7 @@ def test_a_switch_that_fails_changes_nothing(client, tmp_path):
     assert [r["name"] for r in client.get("/crew/company/accounts").json()["items"]] == ["Still Here"]
 
 
-def test_two_switches_at_once_end_on_one_company(client):
+def test_two_switches_at_once_end_on_one_company(client, several):
     from concurrent.futures import ThreadPoolExecutor
 
     from CortexOS.crew import companies, company, outputs
