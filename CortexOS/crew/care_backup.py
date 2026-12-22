@@ -20,7 +20,8 @@ import sqlite3
 import sys
 import tempfile
 import zipfile
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -30,8 +31,29 @@ LEAVE_OUT = ("-wal", "-shm", "-journal")
 SQLITE = b"SQLite format 3\x00"
 
 
+DAMAGED = "This backup is damaged. Use an earlier one."
+
+
 class BackupError(RuntimeError):
     """One plain sentence."""
+
+
+@contextmanager
+def _pack(source: Path) -> Iterator[zipfile.ZipFile]:
+    """The backup, open for reading. Whatever a damaged file makes the readers raise becomes one plain sentence.
+
+    A flipped bit reaches zipfile, zlib, json or a date, and each fails in its own way: a bad zip, a bad stream, an
+    unknown compression, a file that looks locked, a place before the start of the file. So the list is not spelled out.
+    """
+    if not source.is_file():
+        raise BackupError("There is no backup file there.")
+    try:
+        with zipfile.ZipFile(source) as pack:
+            yield pack
+    except BackupError:
+        raise
+    except Exception as exc:
+        raise BackupError(DAMAGED) from exc
 
 
 def _digest(path: Path) -> str:
@@ -56,29 +78,37 @@ def make(data_dir: Path, target: Path) -> dict[str, Any]:
     files: dict[str, dict[str, Any]] = {}
     links = 0
     part = target.with_name(target.name + ".part")
-    with tempfile.TemporaryDirectory(dir=target.parent) as temp:
-        with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as raw:
-            with zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED) as out:
-                for path in sorted(data_dir.rglob("*")):
-                    if path.is_symlink():
-                        links += 1
-                        continue
-                    if not path.is_file() or path.name.endswith(LEAVE_OUT):
-                        continue
-                    name, source = path.relative_to(data_dir).as_posix(), path
-                    if _is_db(path):
-                        source = Path(temp) / "copy.db"
-                        source.unlink(missing_ok=True)
-                        with closing(sqlite3.connect(path, timeout=30)) as live, closing(sqlite3.connect(source)) as copy:
-                            live.backup(copy)
-                    else:  # a copy first, so what is counted is what is packed
-                        source = Path(temp) / "copy.bin"
-                        source.write_bytes(path.read_bytes())
-                    files[name] = {"sha256": _digest(source), "size": source.stat().st_size}
-                    out.write(source, name)
-                told = {"made_at": _now(), "files": files, "links_left_out": links}
-                out.writestr(LIST, json.dumps(told))
     try:
+        with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+            with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as raw:
+                with zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED) as out:
+                    for path in sorted(data_dir.rglob("*")):
+                        if path.is_symlink():
+                            links += 1
+                            continue
+                        if not path.is_file() or path.name.endswith(LEAVE_OUT):
+                            continue
+                        name, source = path.relative_to(data_dir).as_posix(), path
+                        if _is_db(path):
+                            source = Path(temp) / "copy.db"
+                            source.unlink(missing_ok=True)
+                            try:
+                                with closing(sqlite3.connect(path, timeout=30)) as live, closing(sqlite3.connect(source)) as copy:
+                                    live.backup(copy)
+                                    whole = copy.execute("PRAGMA quick_check(1)").fetchone()[0] == "ok"
+                            except sqlite3.OperationalError:
+                                raise BackupError(f"{name} is in use and could not be copied. Try again.") from None
+                            except sqlite3.DatabaseError:
+                                whole = False
+                            if not whole:
+                                raise BackupError(f"{name} in the data folder is damaged, so no copy was made. Put back the last good backup.")
+                        else:  # a copy first, so what is counted is what is packed
+                            source = Path(temp) / "copy.bin"
+                            source.write_bytes(path.read_bytes())
+                        files[name] = {"sha256": _digest(source), "size": source.stat().st_size}
+                        out.write(source, name)
+                    told = {"made_at": _now(), "files": files, "links_left_out": links}
+                    out.writestr(LIST, json.dumps(told))
         check(part)
         os.replace(part, target)
     finally:
@@ -89,32 +119,29 @@ def make(data_dir: Path, target: Path) -> dict[str, Any]:
 def _listed(pack: zipfile.ZipFile) -> dict[str, Any]:
     try:
         told = json.loads(pack.read(LIST))
-        files = told["files"]
-    except (KeyError, ValueError):
-        raise BackupError("This is not a Netie backup.") from None
+        files, _made = told["files"], told["made_at"]
+    except (KeyError, TypeError, ValueError):
+        raise BackupError("This is not a Netie backup, or it is damaged. Use an earlier one.") from None
     for name in files:
         path = PurePosixPath(name)
         if path.is_absolute() or ".." in path.parts or "\\" in name or ":" in name:
             raise BackupError("This backup holds a file with a place outside the folder, so it was refused.")
     if sorted(files) != sorted(n for n in pack.namelist() if n != LIST):
-        raise BackupError("The files in this backup are not the files on its list.")
+        raise BackupError("This backup is damaged: the files in it are not the files on its list. Use an earlier one.")
     return told
 
 
 def check(source: Path) -> dict[str, Any]:
     """Read every byte and compare it with the list. Changes nothing."""
-    try:
-        with zipfile.ZipFile(source) as pack:
-            told = _listed(pack)
-            for name, wanted in told["files"].items():
-                digest = hashlib.sha256()
-                with pack.open(name) as f:
-                    while chunk := f.read(1 << 20):
-                        digest.update(chunk)
-                if digest.hexdigest() != wanted["sha256"]:
-                    raise BackupError("A file in this backup is damaged. Use an earlier one.")
-    except (OSError, zipfile.BadZipFile):
-        raise BackupError("This backup cannot be read. Use an earlier one.") from None
+    with _pack(source) as pack:
+        told = _listed(pack)
+        for name, wanted in told["files"].items():
+            digest = hashlib.sha256()
+            with pack.open(name) as f:
+                while chunk := f.read(1 << 20):
+                    digest.update(chunk)
+            if digest.hexdigest() != wanted["sha256"]:
+                raise BackupError(DAMAGED)
     return {"made_at": told["made_at"], "files": len(told["files"])}
 
 
@@ -125,11 +152,15 @@ def restore(source: Path, data_dir: Path) -> dict[str, Any]:
     data_dir.mkdir(parents=True, exist_ok=True)
     if os.name == "posix":
         data_dir.chmod(0o700)
-    with zipfile.ZipFile(source) as pack:
+    with _pack(source) as pack:
         for name, wanted in _listed(pack)["files"].items():
             path = data_dir / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(pack.read(name))
+            data = pack.read(name)
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            except OSError:
+                raise BackupError("A file could not be written. Is the disk full, or the folder closed to you?") from None
             if os.name == "posix":
                 path.chmod(0o600)
             if _digest(path) != wanted["sha256"]:
