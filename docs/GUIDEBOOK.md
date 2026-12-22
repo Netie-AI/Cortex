@@ -572,6 +572,32 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/bots/{bot_id}/uses` | PUT | `bots_routes.py` |
 | `/crew/bots/{bot_id}` | DELETE, PATCH | `bots_routes.py` |
 | `/crew/bots` | GET, POST | `bots_routes.py` |
+| `/crew/calendar/about` | GET | `calendar_routes.py` |
+| `/crew/calendar/all.ics` | GET | `calendar_routes.py` |
+| `/crew/calendar/bookings/{booking_id}` | POST | `calendar_routes.py` |
+| `/crew/calendar/bookings` | GET | `calendar_routes.py` |
+| `/crew/calendar/days` | GET | `calendar_routes.py` |
+| `/crew/calendar/events/{event_id}/delete` | POST | `calendar_routes.py` |
+| `/crew/calendar/events/{event_id}/file.ics` | GET | `calendar_routes.py` |
+| `/crew/calendar/events/{event_id}/mail` | POST | `calendar_routes.py` |
+| `/crew/calendar/events/{event_id}` | GET, PATCH | `calendar_routes.py` |
+| `/crew/calendar/events` | POST | `calendar_routes.py` |
+| `/crew/calendar/file` | POST | `calendar_routes.py` |
+| `/crew/calendar/next` | GET | `calendar_routes.py` |
+| `/crew/calendar/of` | GET | `calendar_routes.py` |
+| `/crew/calendar/pages/try` | POST | `calendar_routes.py` |
+| `/crew/calendar/pages/{page_id}/back` | POST | `calendar_routes.py` |
+| `/crew/calendar/pages/{page_id}/link` | POST | `calendar_routes.py` |
+| `/crew/calendar/pages/{page_id}` | DELETE, PATCH | `calendar_routes.py` |
+| `/crew/calendar/pages` | GET, POST | `calendar_routes.py` |
+| `/crew/calendar/settings` | PATCH | `calendar_routes.py` |
+| `/crew/calendar/start` | GET | `calendar_routes.py` |
+| `/crew/calendar/state` | GET | `calendar_routes.py` |
+| `/crew/calendar/suggestions/{suggestion_id}` | POST | `calendar_routes.py` |
+| `/crew/calendar/suggestions` | GET | `calendar_routes.py` |
+| `/crew/calendar/undo` | POST | `calendar_routes.py` |
+| `/crew/calendar/zones` | GET | `calendar_routes.py` |
+| `/crew/calendar` | GET | `calendar_routes.py` |
 | `/crew/care/checks/{name}` | POST | `care_routes.py` |
 | `/crew/care/door/data` | POST | `care_routes.py` |
 | `/crew/care/door/support` | POST | `care_routes.py` |
@@ -747,6 +773,40 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/vault/{item_id}/test` | POST | `vault_routes.py` |
 | `/crew/vault/{item_id}` | DELETE | `vault_routes.py` |
 | `/crew/vault` | GET | `vault_routes.py` |
+| `/crew/when/bring` | POST | `tables_routes.py` |
+| `/crew/when/files/{file_id}/picture` | GET | `tables_routes.py` |
+| `/crew/when/files/{file_id}` | GET | `tables_routes.py` |
+| `/crew/when/files` | POST | `tables_routes.py` |
+| `/crew/when/linkable` | GET | `tables_routes.py` |
+| `/crew/when/look/{look_id}` | POST | `tables_routes.py` |
+| `/crew/when/look` | POST | `tables_routes.py` |
+| `/crew/when/notes/{note_id}` | POST | `tables_routes.py` |
+| `/crew/when/notes` | GET | `tables_routes.py` |
+| `/crew/when/options` | GET | `tables_routes.py` |
+| `/crew/when/people` | GET | `tables_routes.py` |
+| `/crew/when/would` | POST | `tables_routes.py` |
+| `/crew/when/{table_id}/answer` | POST | `tables_routes.py` |
+| `/crew/when/{table_id}/back` | POST | `tables_routes.py` |
+| `/crew/when/{table_id}/columns/{column_id}/back` | POST | `tables_routes.py` |
+| `/crew/when/{table_id}/columns/{column_id}` | DELETE, PATCH | `tables_routes.py` |
+| `/crew/when/{table_id}/columns` | POST | `tables_routes.py` |
+| `/crew/when/{table_id}/edit` | POST | `tables_routes.py` |
+| `/crew/when/{table_id}/export` | POST | `tables_routes.py` |
+| `/crew/when/{table_id}/gone` | GET | `tables_routes.py` |
+| `/crew/when/{table_id}/rows/{row_id}/history` | GET | `tables_routes.py` |
+| `/crew/when/{table_id}/rows/{what}` | POST | `tables_routes.py` |
+| `/crew/when/{table_id}/try` | POST | `tables_routes.py` |
+| `/crew/when/{table_id}/undo` | POST | `tables_routes.py` |
+| `/crew/when/{table_id}/views/{view_id}/back` | POST | `tables_routes.py` |
+| `/crew/when/{table_id}/views/{view_id}` | DELETE, PATCH | `tables_routes.py` |
+| `/crew/when/{table_id}/views` | POST | `tables_routes.py` |
+| `/crew/when/{table_id}/words` | GET | `tables_routes.py` |
+| `/crew/when/{table_id}` | DELETE, GET, PATCH | `tables_routes.py` |
+| `/crew/when/{when_id}/back` | POST | `tables_routes.py` |
+| `/crew/when/{when_id}/go-on` | POST | `tables_routes.py` |
+| `/crew/when/{when_id}/switch` | POST | `tables_routes.py` |
+| `/crew/when/{when_id}` | DELETE, GET, PATCH | `tables_routes.py` |
+| `/crew/when` | GET, GET, POST, POST | `tables_routes.py` |
 | `/work-map/people/{person_id}/import` | POST | `work_map_routes.py` |
 | `/work-map/people/{person_id}/jobs/{job_id}/hand-over` | POST | `work_map_routes.py` |
 | `/work-map/people/{person_id}/jobs` | GET | `work_map_routes.py` |

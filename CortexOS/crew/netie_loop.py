@@ -31,12 +31,14 @@ from typing import Any
 from CortexOS.crew import (
     activity,
     bots,
+    calendar_store,
     companies,
     company,
     docs_store,
     gather_page,
     gather_read,
     outputs,
+    tables_store,
 )
 from CortexOS.crew import netie_brain as brain_mod
 from CortexOS.crew import netie_work as work
@@ -995,6 +997,8 @@ ROOM_TOOLS = (
     | frozenset(company.TOOL_NAMES)
     | frozenset(outputs.TOOL_NAMES)
     | docs_store.TOOL_NAMES
+    | calendar_store.TOOL_NAMES
+    | tables_store.TOOL_NAMES
     | frozenset({"mail_find", "mail_read", "mail_draft"})
     | frozenset({"gathered_data", "search_gathered_text"})
     | TOOL_NAMES
@@ -1171,3 +1175,6 @@ def tick() -> None:
         current().turn()
     except BrainError as exc:
         log.warning("netie: %s", exc)
+    from CortexOS.crew import when
+
+    when.tick()

@@ -128,6 +128,12 @@ INTERNAL_TOOLS = frozenset(
         "doc_read",
         "doc_new",
         "doc_suggest",
+        "table_list",
+        "table_read",
+        "table_suggest",  # waits for a yes on the table; no tool changes a cell
+        "calendar_read",
+        "calendar_free",
+        "calendar_suggest",  # waits for a yes on the Calendar page; no tool books, moves or deletes
         "start_campaign",
         "make_video",
         "where_is",

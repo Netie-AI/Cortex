@@ -24,6 +24,7 @@ from CortexOS.crew import (
     activity,
     bots,
     business_ask,
+    calendar_store,
     companies,
     company,
     connections,
@@ -36,6 +37,7 @@ from CortexOS.crew import (
     outputs,
     plan_book,
     shared,
+    tables_store,
 )
 from CortexOS.crew.outputs_figures import OutputError
 
@@ -61,7 +63,7 @@ FIGURES_SPEC: dict[str, Any] = {
         "parameters": {"type": "object", "properties": {"figure": {"type": "string"}}, "required": []},
     },
 }
-TOOL_NAMES = frozenset({FIGURES}) | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES | plan_book.TOOL_NAMES | netie_loop.TOOL_NAMES | docs_store.TOOL_NAMES | mail.TOOL_NAMES
+TOOL_NAMES = frozenset({FIGURES}) | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES | plan_book.TOOL_NAMES | netie_loop.TOOL_NAMES | docs_store.TOOL_NAMES | mail.TOOL_NAMES | calendar_store.TOOL_NAMES | tables_store.TOOL_NAMES
 _gather: gather.GatherStore | None = None
 
 
@@ -98,7 +100,7 @@ def specs() -> list[dict[str, Any]]:
     if _gather is None:
         return []
     figures = [FIGURES_SPEC, *outputs.TOOLS] if business_ask.configured() else []
-    return [*company.TOOLS, *plan_book.TOOLS, *docs_store.TOOLS, *mail.TOOLS, *gather.SPECS, *figures]
+    return [*company.TOOLS, *plan_book.TOOLS, *docs_store.TOOLS, *mail.TOOLS, *calendar_store.TOOLS, *tables_store.TOOLS, *gather.SPECS, *figures]
 
 
 def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None = None) -> str:
@@ -120,6 +122,10 @@ def _do(name: str, args: dict[str, Any], who: str) -> str:
             return outputs.run_tool(name, args, who)
     if name in mail.TOOL_NAMES:
         return mail.run_tool(name, args, who)
+    if name in tables_store.TOOL_NAMES:
+        return tables_store.run_tool(name, args, who)
+    if name in calendar_store.TOOL_NAMES:
+        return calendar_store.run_tool(name, args, who)
     if name in docs_store.TOOL_NAMES:
         return docs_store.run_tool(name, args, who)
     if name in netie_loop.TOOL_NAMES:
@@ -164,6 +170,8 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
         known = companies.first(data_dir)
         folder = companies.folder(data_dir, space_id)
         record, files, docs = company.prepare(folder), outputs.prepare(folder), docs_routes.prepare(folder)
+        calendar = calendar_store.prepare(folder)
+        tables = tables_store.prepare(folder)
         if not known:  # once: later chats say themselves which company they are for
             companies.stamp_chats(crew.store, companies.first(data_dir))
         if space_id and chosen:  # the one in the settings is only a start, not this copy's company
@@ -173,6 +181,8 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
         company.put(record)
         outputs.put(files)
         docs_routes.put(docs)
+        tables_store.put(tables)
+        calendar_store.put(calendar)  # after the docs: the search it is found by belongs to them
 
 
 def restore_space(data_dir: Path) -> None:
@@ -315,6 +325,7 @@ def _space() -> str:
 def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None) -> APIRouter:
     """``vault`` keeps the keys of online services that stay connected. Without it they are read once."""
     from CortexOS.crew.activity_routes import build_activity_router
+    from CortexOS.crew.calendar_routes import build_calendar_router
     from CortexOS.crew.care_routes import build_care_router
     from CortexOS.crew.company_routes import build_company_router
     from CortexOS.crew.gather_routes import build_gather_router
@@ -322,6 +333,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     from CortexOS.crew.netie_routes import build_netie_router
     from CortexOS.crew.outputs_routes import build_outputs_router
     from CortexOS.crew.plan_routes import build_plan_router
+    from CortexOS.crew.tables_routes import build_tables_router
     from CortexOS.crew.team_room import build_team_router
     from CortexOS.crew.trail_routes import build_trail_router
 
@@ -421,6 +433,8 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
         return views.get(os.environ[SPACE_ENV].strip()) if business_ask.configured() else None
 
     whole.include_router(docs_routes.build_docs_router(crew, figures=figures, gathered=lambda: store))
+    whole.include_router(build_calendar_router(crew))
+    whole.include_router(build_tables_router(crew))
     whole.include_router(gather_router)
     whole.include_router(build_outputs_router(crew, audit=_audit, account=account_facts))
     whole.include_router(build_trail_router(crew))
