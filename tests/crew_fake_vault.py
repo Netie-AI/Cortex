@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 
 from CortexOS.crew import vault_client
 
+AI = {"groq", "openai", "anthropic", "openrouter", "deepseek", "google", "cerebras", "mistral"}
 SECRET_FIELDS = ("password", "key", "token", "secret")
 
 
@@ -169,8 +170,9 @@ class FakeVault:
         self._try()
         iid, fields = secrets.token_hex(12), body["fields"]
         self.items[iid] = {"id": iid, "service": body["service"], "service_name": str(body["service"]).title(),
-                           "label": body["label"], "account": fields.get("user", ""), "site": fields.get("host", ""),
-                           "last4": self._last4(fields), "tested_at": time.time(), "added_at": time.time(), "kind": "key"}
+                           "label": body["label"] or str(body["service"]).title(), "account": fields.get("user", ""), "site": fields.get("host", ""),
+                           "last4": self._last4(fields), "tested_at": time.time(), "tested": "ok", "added_at": time.time(), "yours": True,
+                           "kind": "ai" if body["service"] in AI else "key"}
         self.values[iid], self.grants[iid] = dict(fields), []
         for h in body["helpers"]:
             self._allow(iid, h)
@@ -185,7 +187,7 @@ class FakeVault:
         wrong = body.get("service") and body["service"] != self.items[iid]["service"]
         if not ok or wrong:
             self._log(iid, helper, "refused")
-            raise Say(403, "not_allowed", f"{helper} may not use this.")
+            raise Say(403, "not_allowed", f"{helper} may not use this. Allow it on the Vault page.")
         ticket = secrets.token_hex(12)
         self.tickets[ticket] = (iid, helper)
         return {"ticket": ticket, "service": self.items[iid]["service"]}

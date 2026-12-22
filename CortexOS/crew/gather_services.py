@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
 
-from CortexOS.crew import connections, gather, gather_read
+from CortexOS.crew import connections, gather, gather_read, vault_client
 from CortexOS.crew.gather import GatherError, GatherStore
 
 log = logging.getLogger(__name__)
@@ -94,7 +94,13 @@ def _remember(store: GatherStore, setup_id: str, service: str, public: dict[str,
     service_id = row["id"] if row else secrets.token_hex(8)
     assert store.vault is not None
     try:
-        store.vault.put(_vault_name(service_id), key)
+        by_service = getattr(store.vault, "put_service", None)  # OpenVault wants to know which service it is
+        if by_service:
+            by_service(_vault_name(service_id), service, connections.SERVICES[service].title, {**public, "key": key})
+        else:
+            store.vault.put(_vault_name(service_id), key)
+    except vault_client.VaultProblem as exc:
+        raise GatherError(f"The data was read, but the key could not be kept. {exc}", exc.code) from None
     except Exception as exc:
         log.warning("gather: the vault did not take a key (%s)", type(exc).__name__)  # never the text: it may hold the key
         raise GatherError("The data was read, but the key could not be kept. You can still load it.", 503) from None
@@ -119,6 +125,8 @@ def forget(store: GatherStore, setup_id: str, service_id: str) -> dict[str, Any]
         raise GatherError("The key store cannot be reached now, so the key was not removed. Try again.", 503)
     try:
         store.vault.delete(_vault_name(service_id))
+    except vault_client.VaultProblem as exc:
+        raise GatherError(f"The key was not removed. {exc}", exc.code) from None
     except Exception as exc:
         log.warning("gather: the vault did not delete a key (%s)", type(exc).__name__)
         raise GatherError("The key could not be removed. Try again.", 503) from None
@@ -146,13 +154,17 @@ def refresh(store: GatherStore, setup_id: str, accept_smaller: bool = False, who
     pulled: list[tuple[sqlite3.Row, dict[str, Any]]] = []
     for row in saved:
         title = connections.SERVICES[row["service"]].title if row["service"] in connections.SERVICES else row["service"]
+        said = ""
         try:
             key = store.vault.get(_vault_name(row["id"]))
+        except vault_client.VaultProblem as exc:  # locked, or this helper was not allowed: its own sentence
+            key, said = None, str(exc)
         except Exception as exc:  # noqa: BLE001 - whatever the vault does, the old rows stay
             log.warning("gather: the vault did not answer (%s)", type(exc).__name__)
             key = None
-        said = ""
-        if not key:
+        if said:
+            pass
+        elif not key:
             said = f"The key for {title} is not kept any more. Bring it in again."
         else:
             try:

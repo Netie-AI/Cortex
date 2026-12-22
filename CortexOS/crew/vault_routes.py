@@ -32,7 +32,7 @@ log = logging.getLogger(__name__)
 
 THIS_COMPUTER = "Sign-in is off, so the vault opens only on the computer Netie runs on. Turn sign-in on first."
 #: Parts of Crew that use a saved thing themselves, and what a person calls them.
-PARTS = {"mail": "The Mail page", "connections": "Online services in Set up"}
+PARTS = {"mail": "Mail page", "connections": "Set up page", vault_client.NETIE: "Netie"}
 
 
 @contextmanager
