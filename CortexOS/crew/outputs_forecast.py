@@ -1,4 +1,4 @@
-"""A forecast from the company's own months, or a plain statement that there is none.
+"""A forecast from the company's own months (or weeks), or a plain statement that there is none.
 
 Five simple methods are tried on months held back from them. The one with the smallest error is
 used only when it beats "same as last month"; otherwise nothing is forecast. The range comes from
@@ -7,6 +7,7 @@ how far that method missed on the held-back months.
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Callable, Sequence
 from datetime import date
@@ -114,8 +115,23 @@ def _width(misses: Sequence[float]) -> float:
     return size[min(len(size), math.ceil(0.8 * (len(size) + 1))) - 1]
 
 
+def _in_weeks(made: dict[str, Any]) -> dict[str, Any]:
+    """The same words for a figure that is by week. The names of the fields stay."""
+    said = {**made, "notes": [n[:1].upper() + n[1:].replace("month", "week") for n in made["notes"]]}
+    for key in ("message", "method", "methods"):
+        if key in said:
+            said[key] = json.loads(json.dumps(said[key]).replace("month", "week"))
+    return said
+
+
 def forecast(figure: Figure, periods: int = 3, *, today: date | None = None, as_of: date | None = None) -> dict[str, Any]:
-    """``ok`` true with the months ahead, or false with ``reason`` and ``message``."""
+    """``ok`` true with the months (or weeks: ``every`` says) ahead, or false with ``reason`` and ``message``."""
+    made = _forecast(figure, periods, today=today, as_of=as_of)
+    made["every"] = figure.every
+    return _in_weeks(made) if figure.every == "week" else made
+
+
+def _forecast(figure: Figure, periods: int = 3, *, today: date | None = None, as_of: date | None = None) -> dict[str, Any]:
     today = today or date.today()
     if isinstance(periods, bool) or not isinstance(periods, int) or not 1 <= periods <= MAX_PERIODS:
         raise OutputError(f"Ask for 1 to {MAX_PERIODS} months.")
@@ -124,7 +140,7 @@ def forecast(figure: Figure, periods: int = 3, *, today: date | None = None, as_
         "ok": False,
         "tile_id": figure.id,
         "title": figure.title,
-        "currency": figure.currency,
+        "currency": figure.main()[1],
         "question": figure.question,
         "as_of": known.isoformat() if known else None,
         "read_on": today.isoformat(),
@@ -177,6 +193,8 @@ def forecast(figure: Figure, periods: int = 3, *, today: date | None = None, as_
     actual = sum(abs(values[at + i]) for at in range(n - held, n) for i in range(min(ahead, n - at)))
     for key, method in METHODS.items():
         long_enough = key != "seasonal" or n >= 24
+        if figure.every == "week" and key in {"seasonal", "same_month_last_year"}:
+            continue  # both look back 12 steps, which is a year only in months
         misses = _held_back(values, method, n - held, ahead) if long_enough else None
         row: dict[str, Any] = {"id": key, "name": NAMES[key], "error": None, "error_pct": None}
         if misses is None:
@@ -216,10 +234,12 @@ def forecast(figure: Figure, periods: int = 3, *, today: date | None = None, as_
                 "high": round(max(floor, value + width), 2),
             }
         )
+        if figure.unit:  # there is no half a thing: the range is whole numbers, and no narrower
+            months[-1]["low"], months[-1]["high"] = math.floor(months[-1]["low"]), math.ceil(months[-1]["high"])
     won = next(r for r in table if r["id"] == best)
-    scale = Scale.of([v for _, v in points], figure.currency)
+    scale = Scale.of([v for _, v in points], figure.main()[1])
     about = f" ({won['error_pct']}% of the actual figures)" if won["error_pct"] is not None else ""
-    size = scale.text(Decimal(str(won["error"])))
+    size = f"{won['error']:.1f}" if figure.unit else scale.text(Decimal(str(won["error"])))
     dated = f" Data as of {day_name(known)}." if known else ""
     return {
         **out,

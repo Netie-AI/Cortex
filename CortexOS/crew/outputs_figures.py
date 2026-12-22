@@ -10,7 +10,7 @@ import math
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -77,12 +77,27 @@ def month(value: Any) -> str | None:
     return f"{found[1]}-{int(found[2]):02d}"
 
 
+def week(value: Any) -> str | None:
+    """``YYYY-MM-DD`` of the Monday a week starts on. Another day of the week is not one."""
+    at = value.date() if isinstance(value, datetime) else value if isinstance(value, date) else None
+    if at is None:
+        found = _MONTH.fullmatch(str(value or "").strip())
+        at = day(value) if found and found[3] else None
+    return at.isoformat() if at and at.weekday() == 0 else None
+
+
 def step(when: str, by: int) -> str:
+    """The month, or the week when ``when`` is a Monday, ``by`` steps on."""
+    if len(when) == 10:
+        return (date.fromisoformat(when) + timedelta(days=7 * by)).isoformat()
     at = int(when[:4]) * 12 + int(when[5:]) - 1 + by
     return f"{at // 12:04d}-{at % 12 + 1:02d}"
 
 
 def month_name(when: str) -> str:
+    """``November 2026``, or ``the week of 7 December 2026``."""
+    if len(when) == 10:
+        return f"the week of {day_name(date.fromisoformat(when))}"
     return f"{MONTHS[int(when[5:]) - 1]} {when[:4]}"
 
 
@@ -158,6 +173,10 @@ class Figure:
     currency: str = ""
     as_of: date | None = None
     mixed: bool = False
+    #: "count" when the first figure counts things, whatever its column is called.
+    unit: str = ""
+    #: "week" or "month": the step of a series.
+    every: str = "month"
 
     @property
     def ok(self) -> bool:
@@ -175,11 +194,23 @@ class Figure:
     def money(self) -> str | None:
         """The column that holds the amount."""
         figures = self.figures()
+        if self.unit == "count":
+            return next((c for c in figures if self._names_money(c)), None)
         plain = [c for c in figures if not words(c) & _COUNTS]
         named = [c for c in plain if words(c) & _MONEY]
         # "value_of_deals" is money although it names deals; "number_of_deals" is not.
         loose = [c for c in figures if words(c) & _AMOUNT and not words(c) & _COUNTING]
         return next(iter(named or plain or loose), None)
+
+    @staticmethod
+    def _names_money(column: str) -> bool:
+        return bool(words(column) & (_AMOUNT | _COLUMN_CODES.keys())) and not words(column) & _COUNTING
+
+    def main(self) -> tuple[str | None, str]:
+        """(the column this figure is about, its currency). A count has no currency."""
+        if self.unit != "count":
+            return self.money(), self.currency
+        return next((c for c in self.figures() if not self._names_money(c)), None), ""
 
     def scale(self) -> Scale:
         """How this figure's own amounts are written."""
@@ -226,7 +257,7 @@ def read(view: Mapping[str, Any]) -> dict[str, Figure]:
         columns = named or list(dict.fromkeys(str(k) for r in rows for k in r))
         code, mixed = _currency(tile, columns, rows, view.get("currency"))
         count = tile.get("row_count")
-        out[str(tile["id"])] = Figure(
+        found = out[str(tile["id"])] = Figure(
             id=str(tile["id"]),
             title=clean(tile.get("title") or tile["id"], 80),
             kind=str(tile.get("kind") or "table"),
@@ -239,7 +270,11 @@ def read(view: Mapping[str, Any]) -> dict[str, Figure]:
             currency=code,
             as_of=day(tile.get("as_of")) or day(view.get("as_of")),
             mixed=mixed,
+            unit="count" if tile.get("unit") == "count" else "",
+            every="week" if tile.get("every") == "week" else "month",
         )
+        if found.unit and found.money() is None:
+            found.currency, found.mixed = "", False
     return out
 
 
@@ -257,27 +292,32 @@ def why_missing(figure: Figure) -> str:
 
 
 def series(figure: Figure) -> tuple[list[tuple[str, Decimal]], str]:
-    """Months and amounts in time order. A month with no amount is left out, never 0."""
+    """Months (or weeks) and amounts in time order. One with no amount is left out, never 0."""
     if figure.mixed:
-        raise OutputError(f"'{figure.title}' mixes currencies, so its months cannot be compared.")
-    column = figure.money()
-    when = next((c for c in figure.columns if c != column and all(month(r.get(c)) for r in figure.rows)), None)
+        raise OutputError(f"'{figure.title}' mixes currencies, so its {figure.every}s cannot be compared.")
+    column, _ = figure.main()
+    period = week if figure.every == "week" else month
+    what = "count" if figure.unit else "amount"
+    when = next((c for c in figure.columns if c != column and all(period(r.get(c)) for r in figure.rows)), None)
     if not figure.rows or column is None or when is None:
-        raise OutputError(f"'{figure.title}' does not hold one amount for each month.")
+        raise OutputError(f"'{figure.title}' does not hold one {what} for each {figure.every}.")
     found: dict[str, Decimal] = {}
     for row in figure.rows:
-        at, value = month(row.get(when)), number(row.get(column))
+        at, value = period(row.get(when)), number(row.get(column))
         if at is None or value is None:
             continue
         if at in found:
-            raise OutputError(f"'{figure.title}' has more than one amount for {month_name(at)}.")
+            raise OutputError(f"'{figure.title}' has more than one {what} for {month_name(at)}.")
         found[at] = value
     return sorted(found.items()), column
 
 
 def unfinished(last: str, as_of: date | None, today: date) -> bool:
-    """Whether ``last`` is a month the data does not cover to its end."""
+    """Whether ``last`` is a month or week the data does not cover to its end."""
     seen = min(as_of, today) if as_of else today
+    if len(last) == 10:
+        end = date.fromisoformat(last) + timedelta(days=6)
+        return end > seen or (end == seen and as_of is None)
     upto = f"{seen.year:04d}-{seen.month:02d}"
     if last != upto:
         return last > upto
