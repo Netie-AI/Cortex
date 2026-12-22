@@ -98,7 +98,7 @@ def build_vault_router(crew: CrewApp) -> APIRouter:
     @router.get("")
     def page() -> dict[str, Any]:
         state = vault_client.state()
-        out = {"state": state, "items": [], "services": [], "uses": [], "helpers": helpers(), "old_keys": keys.left_on_disk(data)}
+        out: dict[str, Any] = {"state": state, "items": [], "services": [], "uses": [], "helpers": helpers(), "old_keys": keys.left_on_disk(data)}
         if not state["ready"]:
             return out
         known = {h["id"]: h["name"] for h in out["helpers"]}
