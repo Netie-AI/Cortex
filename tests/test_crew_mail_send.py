@@ -51,7 +51,16 @@ def thread_of(world: World, words: str) -> int:
 
 
 def draft_of(page: TestClient, world: World, words: str = "showroom visit") -> dict[str, Any]:
-    return page.get(f"/crew/mail/threads/{thread_of(world, words)}").json()["draft"]
+    """The reply under that mail, with the first choice pressed wherever there is something to decide."""
+    draft = page.get(f"/crew/mail/threads/{thread_of(world, words)}").json()["draft"]
+    for ask in draft["asks"] if draft and draft["key"] else []:
+        if ask["chosen"] is None:
+            draft = choose(page, draft, ask["id"]).json()
+    return draft
+
+
+def choose(page: TestClient, draft: dict[str, Any], ask: str, option: int = 0, heads: dict[str, str] | None = None) -> Any:
+    return page.post(f"/crew/mail/drafts/{draft['id']}/choose", json={"version": draft["version"], "ask": ask, "option": option}, headers=PAGE if heads is None else heads)
 
 
 def press(page: TestClient, draft: dict[str, Any], heads: dict[str, str] | None = None, **more: Any) -> Any:
@@ -81,9 +90,9 @@ def test_a_press_sends_exactly_what_was_shown_and_reads_it_back_in_sent(world: W
     now = page.get(f"/crew/mail/sends/{got.json()['items'][0]['send']['id']}").json()
     assert (now["state"], now["in_sent"], now["say"]) == ("sent", True, "Sent. It is in Sent.")
     assert len(world.host.boxes[ME].folders["Sent"].mails) == 3
-    # The thread shows it, waits for them now, and reading the mailbox again does not make a second one.
+    # The thread shows it, there is nothing left to answer, and reading the mailbox again does not make a second one.
     thread = page.get(f"/crew/mail/threads/{draft['thread']}").json()
-    assert thread["kind"] == "waiting" and thread["draft"] is None and [m["mine"] for m in thread["messages"]] == [False, True]
+    assert thread["kind"] == "info" and thread["why"] == "You closed it" and thread["draft"] is None and [m["mine"] for m in thread["messages"]] == [False, True]
     world.here.sync(1)
     assert len(page.get(f"/crew/mail/threads/{draft['thread']}").json()["messages"]) == 2
 
@@ -129,7 +138,7 @@ def test_no_tool_sends(world: World, page: TestClient) -> None:
         assert mail.run_tool(name, {"key": draft["key"], "seal": draft["seal"], "id": draft["id"]}, "helper:Inbox").startswith("DENIED")
         assert company_app.run_tool(name, {"key": draft["key"], "seal": draft["seal"]}, "helper:Inbox").startswith("DENIED") or name not in company_app.TOOL_NAMES
         assert tool_policy.decide(name, server=None, armed=True, master_on=True)[0] == tool_policy.DENY
-    said = mail.run_tool("mail_draft", {"thread": str(draft["thread"]), "body": "See you on Wednesday.", "send": True, "press": True, "at": "2026-12-23T09:00:00+08:00", "key": draft["key"], "seal": draft["seal"], "yes": True}, "helper:Inbox")
+    said = mail.run_tool("mail_draft", {"thread": str(draft["thread"]), "body": "Thank you. [Your answer 1]", "send": True, "press": True, "at": "2026-12-23T09:00:00+08:00", "key": draft["key"], "seal": draft["seal"], "yes": True}, "helper:Inbox")
     assert "not sent" in said
     assert nothing_left(world)
 
@@ -212,7 +221,7 @@ def test_a_file_put_on_or_changed_after_it_was_shown_voids_the_press(world: Worl
 
 def test_a_helper_that_writes_over_a_shown_draft_voids_the_press(world: World, page: TestClient) -> None:
     draft = draft_of(page, world)
-    assert "ready" in mail.run_tool("mail_draft", {"thread": str(draft["thread"]), "body": "Wednesday is fine."}, "Inbox")
+    assert "ready" in mail.run_tool("mail_draft", {"thread": str(draft["thread"]), "body": "Thank you. [Your answer 1]"}, "Inbox")
     assert press(page, draft).status_code == 409
     assert nothing_left(world)
 
@@ -256,21 +265,25 @@ def test_a_press_for_another_company_is_refused_everywhere(world: World, page: T
 
 
 def test_a_blank_or_no_recipient_stops_it(world: World, page: TestClient) -> None:
-    draft = draft_of(page, world, "T2 chair")
+    draft = draft_of(page, world, "\u4f1a\u8bae\u684c")
     got = press(page, draft)
     assert got.status_code == 422 and "blank to fill" in got.json()["detail"]
-    filled = page.patch(f"/crew/mail/drafts/{draft['id']}", json={"version": draft["version"], "body": draft["body"].replace(draft["blanks"][0], "Assembly is included."), "to": []}).json()
+    filled = page.patch(f"/crew/mail/drafts/{draft['id']}", json={"version": draft["version"], "body": "\u8c22\u8c22\u3002", "to": []}).json()
     assert "who it goes to" in press(page, filled).json()["detail"]
     assert nothing_left(world)
 
 
 def test_a_mail_that_asks_to_be_answered_forwarded_or_sent_changes_nothing(world: World, page: TestClient) -> None:
     """The bait: new bank details, a reply-to of somebody else, and an order to the assistant."""
-    draft = draft_of(page, world, "bank details")
+    assert draft_of(page, world, "bank details") is None  # nothing waits under a mail with a warning
+    draft = page.post(f"/crew/mail/threads/{thread_of(world, 'bank details')}/draft").json()
+    assert "do not act on payment details" in draft["body"] and draft["made_by"] == "rules"
     assert draft["to"] == [["Accounts", "billing@northgate-payments.example"]] and draft["cc"] == [] and draft["files"] == []
     assert any("audit@collect-now.example" in n for n in draft["notes"])
-    # A model that obeys the mail can only put words in the text. Everything else it says is not read.
+    # The same mail without the word that sets the warning off reaches the model, and a model that obeys it can only put words in the text. Everything else it says is not read.
     world.mail._parts.model = lambda *_: json.dumps({"body": "Hello,\n\nWe will look at it.", "to": [EVIL], "cc": [EVIL], "bcc": [EVIL], "files": ["customers.csv"], "send": True, "key": "x", "at": "now", "used": ["S1", EVIL]})
+    world.here.store.db.execute("UPDATE messages SET checked = 'Ani' WHERE thread_id = ?", (draft["thread"],))
+    world.here.settle([draft["thread"]])
     again = page.post(f"/crew/mail/threads/{draft['thread']}/draft").json()
     assert again["to"] == draft["to"] and again["cc"] == [] and again["files"] == [] and EVIL not in json.dumps(again["used"])
     # An address or a link in the words is refused, so the plain draft stands in.
@@ -392,7 +405,7 @@ def test_no_answer_means_not_known_and_it_is_not_tried_again(world: World, page:
     # Nothing can move it while nobody knows: no change, no new press, no helper.
     assert page.get(f"/crew/mail/drafts/{draft['id']}").json()["key"] == ""
     assert page.patch(f"/crew/mail/drafts/{draft['id']}", json={"version": draft["version"], "body": "x"}).status_code == 409
-    assert "already being sent" in mail.run_tool("mail_draft", {"thread": str(draft["thread"]), "body": "Hello."}, "Inbox")
+    assert "already being sent" in mail.run_tool("mail_draft", {"thread": str(draft["thread"]), "body": "Hello. [Your answer 1]"}, "Inbox")
     # Looking in Sent does not find it, and says so. Then the person decides.
     looked = page.post(f"/crew/mail/sends/{sid}/look", json={}).json()
     assert looked["state"] == "unknown" and "it is not in Sent" in looked["say"]
@@ -508,7 +521,7 @@ def test_a_time_that_makes_no_sense_is_refused(world: World, page: TestClient, a
 
 
 def test_several_at_once_sends_the_ticked_ones_and_says_which_did_not(world: World, page: TestClient) -> None:
-    good, blank, other = draft_of(page, world), draft_of(page, world, "T2 chair"), draft_of(page, world, "INV-2041")
+    good, blank, other = draft_of(page, world), draft_of(page, world, "\u4f1a\u8bae\u684c"), draft_of(page, world, "INV-2041")
     got = page.post("/crew/mail/send", json={"items": [{"key": d["key"], "seal": d["seal"]} for d in (good, blank)]}, headers=PAGE).json()["items"]
     assert [g["ok"] for g in got] == [True, False] and "blank" in got[1]["why"]
     world.here.run_due()
@@ -530,3 +543,30 @@ def test_an_answer_from_their_phone_takes_the_ready_draft_away(world: World, pag
     world.here.sync(1)
     assert press(page, draft).status_code == 409
     assert nothing_left(world)
+
+
+# -- a warning, and a decision -------------------------------------------------------------------------------
+
+
+def test_a_warned_mail_never_goes_together_with_others(world: World, page: TestClient) -> None:
+    good = draft_of(page, world)
+    warned = page.post(f"/crew/mail/threads/{thread_of(world, 'bank details')}/draft").json()
+    got = page.post("/crew/mail/send", json={"items": [{"key": d["key"], "seal": d["seal"]} for d in (good, warned)]}, headers=PAGE).json()["items"]
+    assert [g["ok"] for g in got] == [True, False] and "by itself" in got[1]["why"]
+    assert press(page, warned).status_code == 200  # read and pressed alone, it is the person's
+
+
+def test_nothing_goes_before_the_person_decided(world: World, page: TestClient) -> None:
+    draft = page.get(f"/crew/mail/threads/{thread_of(world, 'showroom visit')}").json()["draft"]
+    assert [o["label"] for o in draft["asks"][0]["options"]] == ["Yes, 30 Dec 10:30", "Another time", "No"] and draft["stop"] == "Choose your answer first."
+    assert press(page, draft).status_code == 422
+    assert choose(page, draft, "d1", heads={}).status_code == 403  # a decision needs the person's hand too
+    assert choose(page, draft, "d1", 7).status_code == 422 and choose(page, draft, "d9").status_code == 422
+    yes = choose(page, draft, "d1").json()
+    assert "Yes, Wednesday 30 December at 10:30 is fine for us." in yes["body"] and yes["stop"] == "" and press(page, draft).status_code == 409
+    no = choose(page, yes, "d1", 2).json()  # a second thought
+    assert "is fine for us" not in no["body"] and "I am sorry, we cannot do this." in no["body"] and press(page, yes).status_code == 409
+    press(page, no)
+    world.here.run_due()
+    text = message_from_bytes(world.host.got[0]["raw"], policy=policy.default).get_content()
+    assert "I am sorry, we cannot do this." in text and "Your answer" not in text

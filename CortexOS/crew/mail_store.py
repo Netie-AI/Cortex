@@ -54,7 +54,8 @@ CREATE TABLE IF NOT EXISTS threads (
     count INTEGER NOT NULL DEFAULT 0, unread INTEGER NOT NULL DEFAULT 0, who TEXT NOT NULL DEFAULT '', preview TEXT NOT NULL DEFAULT '',
     files INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL DEFAULT 'info', why TEXT NOT NULL DEFAULT '', kind_by TEXT NOT NULL DEFAULT 'rule',
     sure INTEGER NOT NULL DEFAULT 1, last_message INTEGER NOT NULL DEFAULT 0, last_in INTEGER NOT NULL DEFAULT 0,
-    done_message INTEGER NOT NULL DEFAULT 0, account TEXT NOT NULL DEFAULT '', account_by TEXT NOT NULL DEFAULT ''
+    done_message INTEGER NOT NULL DEFAULT 0, account TEXT NOT NULL DEFAULT '', account_by TEXT NOT NULL DEFAULT '',
+    warn TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS threads_last ON threads (last_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS threads_account ON threads (account);
@@ -63,7 +64,7 @@ CREATE TABLE IF NOT EXISTS messages (
     subject TEXT NOT NULL, from_name TEXT NOT NULL, from_addr TEXT NOT NULL, reply_to TEXT NOT NULL, to_people TEXT NOT NULL, cc_people TEXT NOT NULL,
     at TEXT NOT NULL, mine INTEGER NOT NULL, seen INTEGER NOT NULL, text TEXT NOT NULL, new TEXT NOT NULL, html INTEGER NOT NULL,
     bulk INTEGER NOT NULL, auto INTEGER NOT NULL, files TEXT NOT NULL, problems TEXT NOT NULL, raw TEXT NOT NULL, whole INTEGER NOT NULL,
-    size INTEGER NOT NULL, look TEXT NOT NULL, UNIQUE (account_id, same)
+    size INTEGER NOT NULL, look TEXT NOT NULL, auth TEXT NOT NULL DEFAULT '', checked TEXT NOT NULL DEFAULT '', UNIQUE (account_id, same)
 );
 CREATE INDEX IF NOT EXISTS messages_thread ON messages (thread_id, at);
 CREATE INDEX IF NOT EXISTS messages_mid ON messages (account_id, mid);
@@ -75,7 +76,7 @@ CREATE TABLE IF NOT EXISTS senders (address TEXT PRIMARY KEY, kind TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS drafts (
     id INTEGER PRIMARY KEY, thread_id INTEGER, account_id INTEGER NOT NULL, answers INTEGER NOT NULL DEFAULT 0, mid TEXT NOT NULL,
     to_people TEXT NOT NULL, cc_people TEXT NOT NULL DEFAULT '[]', subject TEXT NOT NULL, body TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '', files TEXT NOT NULL DEFAULT '[]',
-    by_whom TEXT NOT NULL, made_by TEXT NOT NULL, used TEXT NOT NULL DEFAULT '[]', unknown TEXT NOT NULL DEFAULT '[]', blanks TEXT NOT NULL DEFAULT '[]', notes TEXT NOT NULL DEFAULT '[]',
+    by_whom TEXT NOT NULL, made_by TEXT NOT NULL, used TEXT NOT NULL DEFAULT '[]', unknown TEXT NOT NULL DEFAULT '[]', blanks TEXT NOT NULL DEFAULT '[]', notes TEXT NOT NULL DEFAULT '[]', asks TEXT NOT NULL DEFAULT '[]',
     version INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT 'ready', at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS drafts_thread ON drafts (thread_id);
@@ -124,6 +125,9 @@ class MailStore:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=FULL")  # "handed over" must survive a power cut
         self.db.executescript(_SCHEMA)
+        for table, column, kind in (("messages", "auth", "''"), ("messages", "checked", "''"), ("threads", "warn", "'[]'"), ("drafts", "asks", "'[]'")):  # a file from an earlier build
+            if column not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT {kind}")
         self.version = 0
         self.recover()
 
@@ -211,11 +215,11 @@ class MailStore:
             thread = self._thread_for(db, account_id, mail)
             look = " ".join([mail.subject, *mail.sender, *(" ".join(p) for p in mail.to + mail.cc), *(f.name for f in mail.files), mail.text])
             message = db.execute(
-                "INSERT INTO messages (account_id, thread_id, same, mid, subject, from_name, from_addr, reply_to, to_people, cc_people, at, mine, seen, text, new, html, bulk, auto, files, problems, raw, whole, size, look)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO messages (account_id, thread_id, same, mid, subject, from_name, from_addr, reply_to, to_people, cc_people, at, mine, seen, text, new, html, bulk, auto, files, problems, raw, whole, size, look, auth)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (account_id, thread, same, mail.mid, mail.subject, mail.sender[0], mail.sender[1].lower(), json.dumps(mail.reply_to), json.dumps(mail.to), json.dumps(mail.cc),
                  mail.at or stamp(), mine, seen, mail.text, mail.new, bool(mail.html), mail.bulk, mail.auto, json.dumps([vars(f) for f in mail.files]), json.dumps(mail.problems),
-                 self.keep(raw), whole, size or len(raw), look.casefold()),
+                 self.keep(raw), whole, size or len(raw), look.casefold(), mail.auth),
             ).lastrowid  # fmt: skip
             db.executemany("INSERT OR IGNORE INTO refs VALUES (?, ?, ?)", [(account_id, r, message) for r in mail.refs])
             return int(message or 0), thread, True
@@ -270,7 +274,7 @@ class MailStore:
         told = " AND ".join(where)
         total = self.rows(f"SELECT COUNT(*) AS n FROM threads t WHERE {told}", args)[0]["n"]
         rows = self.rows(
-            "SELECT t.*, d.id AS draft_id, d.by_whom AS draft_by, d.made_by AS draft_made, (SELECT o.state FROM outbox o JOIN drafts x ON x.id = o.draft_id WHERE x.thread_id = t.id ORDER BY o.id DESC LIMIT 1) AS sending"
+            "SELECT t.*, d.id AS draft_id, d.by_whom AS draft_by, d.made_by AS draft_made, d.asks AS draft_asks, d.body AS draft_body, (SELECT o.state FROM outbox o JOIN drafts x ON x.id = o.draft_id WHERE x.thread_id = t.id ORDER BY o.id DESC LIMIT 1) AS sending"
             f" FROM threads t LEFT JOIN drafts d ON d.thread_id = t.id AND d.state = 'ready' WHERE {told} ORDER BY t.last_at DESC, t.id DESC LIMIT ? OFFSET ?",
             [*args, min(max(limit, 1), 200), max(offset, 0)],
         )
