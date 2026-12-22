@@ -125,7 +125,7 @@
     else { away.set([...away.get(), x.id]); back = async () => { away.set(away.get().filter((y) => y !== x.id)); at = x.id; await again(true); }; gone(); Co.said("Put away until tomorrow. It still waits for you.", { text: "Undo", run: () => takeBack() }); }
     Co.count();
   }
-  const takeBack = async () => { const f = back; back = null; if (f) await f(); };
+  const takeBack = async () => { const f = back; back = null; if (!f) return; await f(); document.querySelector(`#page [data-k="q${CSS.escape(at)}"]`)?.focus({ preventScroll: true }); };
   const again = async () => { if (Co.route().page === "today") await Co.refresh(); };
 
   /* ---- the page ---- */

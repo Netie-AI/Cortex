@@ -65,7 +65,7 @@
     }
     if (d.kind === "table") return h("div", { class: "leafy leafy--table" }, h("table", {}, h("thead", {}, h("tr", {}, d.columns.map((c) => h("th", {}, Co.sentence(c))))), h("tbody", {}, d.rows.map((r) => h("tr", {}, r.map((c) => h("td", { class: /^-?[\d,.]+$/.test(c) ? "num" : null }, c)))))));
     if (d.kind === "letter") return h("div", { class: "leafy" }, h("b", {}, d.subject || "No subject"), d.to && h("p", { class: "leafy__to" }, "To " + d.to), d.lines.map((t) => h("p", {}, t)));
-    if (d.kind === "text") return h("div", { class: "leafy" }, d.lines.map((t) => h(/^#/.test(t) ? "b" : "p", {}, t.replace(/^#+\s*/, ""))));
+    if (d.kind === "text") return h("div", { class: "leafy" }, d.lines.map((t) => h(/^#/.test(t) ? "b" : "p", {}, t.replace(/^(#+|[-*])\s*/, ""))));
     return h("div", { class: "leafy leafy--none" }, icon("file"), h("span", {}, kindOf(f)));
   }
   function firstPage(bot, f, big) {
@@ -139,7 +139,7 @@
   const plain = (t) => String(t || "").replace(/^\s*\|.*$/gm, "").replace(/\*\*|`|^#+\s/gm, "").replace(/\s+/g, " ").trim();
   const stateOf = (b) => b.questions || b.needs_you ? "waiting" : b.busy ? "working" : "still";
   let bots = [], netie = null, open = null, root = null, list = null;
-  const isNew = (b) => b.id !== open?.id && b.last_at && b.last_message && b.last_at > seen.get(b.id);
+  const isNew = (b) => !b.busy && b.id !== open?.id && b.last_at && b.last_message && b.last_at > seen.get(b.id);
   /* A room with several helpers: the lead in front, one of the others looking out from behind it. */
   const crowd = (b, state, size = 38, look = "right") => h("span", { class: "crowd", style: `width:${size}px;height:${size}px` }, Look.who(b.team[0], { size: Math.round(size * .66), look: "left" }), Look.who(b, { size: Math.round(size * .82), state, look }));
   const faceFor = (b, size, look) => b.team?.length ? crowd(b, stateOf(b), size, look) : Look.who(b, { size, state: stateOf(b), look });
@@ -240,14 +240,14 @@
       /* A message the server has sent back already is not shown twice. */
       const had = v.items.filter((i) => i.kind === "you").slice(-6).map((i) => i.text), mine = this.own.filter((m) => m.state !== "sent" || !had.includes(m.text || "Please look at this."));
       const live = v.items.find((i) => i.kind === "live");
-      for (const x of v.items) {
+      const fresh = this.view && !mine.length && !v.asks.length && v.items.every((i) => i.kind === "routine");   /* nothing was said yet */
+      if (fresh) out.push(this.hello()); else for (const x of v.items) {
         if (x === live) continue; const d = x.at && Co.iso(Co.stamp(x.at)); if (d && d !== day) { day = d; out.push(this.line("day" + d, d, () => h("p", { class: "ms-mid ms-day" }, Co.daysFrom(d) === 0 ? "Today" : Co.daysFrom(d) === -1 ? "Yesterday" : Co.niceDay(d, true)))); }
         out.push(this.line(x.kind + x.id, JSON.stringify(x), () => this[x.kind](x)));
       }
       for (const m of mine) out.push(this.line(m.id, m.state + m.why, () => this.ours(m)));
       if (live || mine.some((m) => m.state !== "failed")) out.push(this.now(live || { results: [] }, mine));
       for (const a of v.asks) out.push(this.line("ask" + a.id, a.id, () => h("div", { class: "ms-card" }, approvalCard(a, () => this.load()))));
-      if (!out.length && this.view) out.push(this.hello());
       const stay = this.pinned, top = this.log.scrollTop, now = [...this.in.children];
       if (now.length !== out.length || out.some((el, i) => el !== now[i])) this.in.replaceChildren(...out);
       if (stay) this.follow(); else this.log.scrollTop = top;
@@ -363,7 +363,8 @@
   const USES = [["records", "Customers, deals and tasks"], ["figures", "Your company figures"], ["loaded", "The files you loaded in Set up"], ["papers", "Make slides, workbooks and email drafts"], ["plan", "The plan, as proposals"], ["team", "Bring in more helpers for a big job"]];
   function newHelper(need = "") {
     const text = h("textarea", { class: "input", rows: 3, maxlength: 600, placeholder: "Someone who chases unpaid invoices every Monday at 9", "aria-label": "What do you need help with?", value: need }), body = h("div", { class: "hire" }), s = Look.sheet({ title: "New helper", wide: true, body });
-    const cuts = Object.keys(Look.CUT), again = () => { body.replaceChildren(h("form", { onsubmit: (e) => { e.preventDefault(); if (text.value.trim()) Co.act(async () => propose(await post("/bots/propose", { need: text.value.trim() }))); } }, h("p", {}, "Say what you need in a sentence."), text, h("div", { class: "box__do" }, btn("Cancel", () => s.close()), h("button", { type: "submit", class: "btn btn--main" }, "Show me who that would be"))), h("h3", {}, "Or take one that is ready"), h("ul", { class: "hire__k" }, KINDS.map((k, i) => h("li", {}, h("button", { type: "button", onclick: () => propose({ kind: k.id, name: k.name, job: k.job, uses: k.uses, routines: k.routines, why: "" }) }, Look.who({ face: { outline: cuts[(i * 5) % 12], colour: Look.PAINT[(i * 3) % 10], mark: "" } }, { size: 44, look: "down" }), h("b", {}, k.name), h("small", {}, k.job.split(/(?<=\.)\s/)[0])))))); text.focus(); };
+    const free = (name) => { let n = 2, out = name; while (bots.some((b) => b.name.toLowerCase() === out.toLowerCase())) out = `${name} ${n++}`; return out; };
+    const cuts = Object.keys(Look.CUT), again = () => { body.replaceChildren(h("form", { onsubmit: (e) => { e.preventDefault(); if (text.value.trim()) Co.act(async () => propose(await post("/bots/propose", { need: text.value.trim() }))); } }, h("p", {}, "Say what you need in a sentence."), text, h("div", { class: "box__do" }, btn("Cancel", () => s.close()), h("button", { type: "submit", class: "btn btn--main" }, "Show me who that would be"))), h("h3", {}, "Or take one that is ready"), h("ul", { class: "hire__k" }, KINDS.map((k, i) => h("li", {}, h("button", { type: "button", onclick: () => propose({ kind: k.id, name: free(k.name), job: k.job, uses: k.uses, routines: k.routines, why: "" }) }, Look.who({ face: { outline: cuts[(i * 5) % 12], colour: Look.PAINT[(i * 3) % 10], mark: "" } }, { size: 44, look: "down" }), h("b", {}, k.name), h("small", {}, k.job.split(/(?<=\.)\s/)[0])))))); text.focus(); };
     function propose(p) {
       const name = h("input", { class: "input", value: p.name, maxlength: 60 }), job = h("textarea", { class: "input", rows: 7, maxlength: 2000, value: p.job }), on = new Set(p.uses), runs = p.routines.map((r) => ({ ...r, enabled: !!r.yours })), tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Singapore";
       const make = async (b) => { b.disabled = true; const got = await Co.act(() => post("/bots", { name: name.value, job: job.value, kind: p.kind || null, uses: [...on], routines: runs.map((r) => ({ name: r.name, instruction: r.instruction, at: r.at, days: r.days, enabled: r.enabled, tz })) })); b.disabled = false; if (!got) return; s.close(); await refreshBots(); Co.go("messages/" + got.id); Co.said(`${got.name} is here`); };

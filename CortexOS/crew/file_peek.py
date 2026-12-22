@@ -18,7 +18,7 @@ from CortexOS.crew import sheets, table_calc
 
 READ = 256 * 1024
 PART = 2 * 1024 * 1024
-ROWS, COLUMNS, CELL, LINES, LINE = 6, 4, 40, 8, 160
+ROWS, COLUMNS, CELL, LINES, LINE = 6, 3, 40, 8, 160
 #: kind of file by its first bytes: what may be shown inline, and as what
 _MAGIC = (
     (b"\x89PNG\r\n\x1a\n", "image/png"),

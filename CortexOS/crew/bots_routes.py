@@ -397,7 +397,7 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
     @router.post("/bots/propose", dependencies=gate)
     def propose(body: NeedIn) -> dict[str, Any]:
         with _plain_errors():
-            return helper_kinds.propose(body.need)
+            return helper_kinds.propose(body.need, [b["name"] for b in data.bots()])
 
     @router.get("/bots/{bot_id}/chat", dependencies=gate)
     async def read_chat(bot_id: str) -> dict[str, Any]:

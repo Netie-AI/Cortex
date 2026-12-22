@@ -13,6 +13,7 @@ import threading
 import time
 import zipfile
 from datetime import datetime, timedelta, timezone
+from importlib.machinery import ModuleSpec
 from pathlib import Path
 from typing import Any
 
@@ -137,6 +138,9 @@ def busy_office(w: World, state: str = "full") -> Office:
     """One believable day. Newest last, so the list is in order."""
     o = Office(w)
     who = lambda name: w.signin and w.signin.sign_in(name)  # noqa: E731
+    if w.signin:
+        w.signin.__spec__ = ModuleSpec(w.signin.__name__, None)  # Care looks for the part before it asks it
+        w.signin.OWNER = "member"
     who("Aina Rahman")
     o.at(30)
     for name, kind in (("Chief of staff", "chief-of-staff"), ("Marketing", "marketing"), ("Operations", "operations"), ("Buying", "buying"), ("Sales", "sales"), ("Accounts", "accounts")):

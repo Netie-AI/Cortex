@@ -1,5 +1,5 @@
 /* Care page. Colours come from look.css when it is there, else from app.css. */
-.page--care .one { grid-template-columns: minmax(0, 1fr) 340px; }
+.page--care .one { grid-template-columns: minmax(0, 1fr) 380px; } @media (min-width: 1600px) { .page--care .one { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 64px; } .page--care .one__facts { columns: 2; column-gap: 48px; } .page--care .one__facts > * { break-inside: avoid; } }
 .care-check { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 4px 14px; align-items: start; padding: 11px 0 !important; border-bottom: 1px solid var(--line); }
 .care-check p { margin: 1px 0 0; } .care-check .mark { justify-self: start; margin-top: 2px; }
 .care-ok { color: var(--good); } .care-warn { background: var(--ask-soft); color: var(--ask); } .care-bad { background: var(--bad-soft); color: var(--bad); } .care-off { color: var(--mute); }

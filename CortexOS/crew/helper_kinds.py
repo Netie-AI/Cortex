@@ -8,6 +8,7 @@ which kind fits its words, and a day and a time if it names them. Nothing is mad
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -102,12 +103,15 @@ def _fits(need: str) -> dict[str, Any] | None:
     return next(k for s, k in scores if s == best) if best else None
 
 
-def propose(need: Any) -> dict[str, Any]:
+def propose(need: Any, taken: Iterable[str] = ()) -> dict[str, Any]:
     """What a new helper could be. The person's sentence stays its job, word for word."""
     text = " ".join(bots._clean(need, "what you need help with", bots.JOB_CHARS).split())
     kind = _fits(text)
     core = _ASKS.sub("", text).strip(" .") or text
     name = kind["name"] if kind else " ".join(re.findall(r"\w[\w'-]*", core)[:3])[: bots.NAME_CHARS].capitalize()
+    used, plain, n = {t.strip().lower() for t in taken}, name, 2
+    while name.lower() in used:  # two with one name could not be told apart in a list
+        name, n = f"{plain} {n}", n + 1
     routines = []
     when = _when(text)
     if when:

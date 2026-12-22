@@ -71,6 +71,7 @@ def did(tool: str, args: dict[str, Any], outcome: str) -> dict[str, Any] | None:
     failed = bool(team_room._FAILED.match(outcome))
     if not failed:
         return {"text": text, "ok": True, "main": main, "why": ""}
+    text = "Not done: " + text[:1].lower() + text[1:]
     for sign, words in _WHY:
         if sign in outcome:
             return {"text": text, "ok": False, "main": True, "why": words}
