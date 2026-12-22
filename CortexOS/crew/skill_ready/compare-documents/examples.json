@@ -1,0 +1,42 @@
+{
+ "order": 10,
+ "words": [
+  "compare",
+  "difference",
+  "versions",
+  "contract",
+  "changes between",
+  "what changed",
+  "banding"
+ ],
+ "examples": [
+  {
+   "title": "A rent contract",
+   "ask": "What changed in the new rent contract?",
+   "files": [
+    {
+     "name": "old.txt",
+     "text": "1. Rent RM 2,400 a month, due on the 5th.\n2. Notice: 2 months, both sides.\n3. The owner repairs roof and pipes.\n4. A sign may be put above the door.\n"
+    },
+    {
+     "name": "new.txt",
+     "text": "1. Rent RM 2,550 a month, due on the 1st.\n2. Notice: 2 months for the owner, 4 months for the tenant.\n3. The owner repairs the roof.\n5. The tenant pays the water tax.\n"
+    }
+   ]
+  },
+  {
+   "title": "Two offers of one supplier",
+   "ask": "Compare the two offers, please.",
+   "files": [
+    {
+     "name": "offer-march.txt",
+     "text": "Offer of 4 March 2026: 200 boxes, RM 1.90 each, delivery in 5 days, pay in 30 days.\n"
+    },
+    {
+     "name": "offer-december.txt",
+     "text": "Offer of 7 December 2026: 200 boxes, RM 1.90 each, delivery in 5 working days, pay in 14 days. A deposit of 20% is due with the order.\n"
+    }
+   ]
+  }
+ ]
+}
