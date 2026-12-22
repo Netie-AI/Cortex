@@ -85,7 +85,9 @@ def test_a_yes_is_not_taken_while_a_helper_moves_the_mouse(tmp_path: Path, monke
     monkeypatch.setenv("CREW_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("CREW_OPENVAULT", "0")
     monkeypatch.setenv("CREW_DMS_SPACE", "")
+    monkeypatch.setattr(mail, "start", lambda *_a: None)  # no worker that outlives this test and sends for the next one
     client = TestClient(create_app(load_settings()), base_url="http://127.0.0.1")
+    monkeypatch.setattr(pointer_hands, "_moved", 0.0)  # put back after: a press in the next test is the person's again
     with pointer_hands.at_work():
         assert client.post("/crew/confirms/x", json={"approved": True}).status_code == 409
         assert client.post("/crew/confirms/x", json={"approved": False}).status_code == 404  # a no always counts
