@@ -92,6 +92,12 @@ def _all_text(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
 
+def unsourced(text: str, sources: Mapping[str, str] | None) -> list[str]:
+    """The figures of a line in a film without slides that nobody has said the source of."""
+    told = {Decimal(k.replace(",", "")) for k, v in (sources or {}).items() if v.strip() and re.fullmatch(r"\d[\d,]*(?:\.\d+)?", k)}
+    return [_name(n) for n in sorted(said_figures(text) - told)]
+
+
 def _name(n: Decimal) -> str:
     return f"{n:,}"
 
@@ -121,10 +127,8 @@ def wrong(text: str, deck: Mapping[str, Any] | None, sources: Mapping[str, str] 
             if m.lower() not in whole.lower():
                 out.append(f'"{m}" is a figure too, and your slides do not say it. Say the figure itself.')
     else:
-        told = {Decimal(k.replace(",", "")) for k, v in (sources or {}).items() if v.strip() and re.fullmatch(r"\d[\d,]*(?:\.\d+)?", k)}
-        odd = sorted(found - told)
-        if odd:
-            out.append(f"Where is {' and '.join(_name(n) for n in odd)} from? Write it down first: this film has no slides to check a figure with.")
+        if missing := unsourced(text, sources):
+            out.append(f"Where is {' and '.join(missing)} from? Write it down first: this film has no slides to check a figure with.")
     return out
 
 

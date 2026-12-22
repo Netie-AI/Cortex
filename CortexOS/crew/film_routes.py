@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
-from CortexOS.crew import film, film_clips, film_voice, film_words, outputs, video
+from CortexOS.crew import film, film_clips, film_voice, film_words, outputs, signin, video
 from CortexOS.crew.activity_routes import customer_gate, json_object
 from CortexOS.crew.outputs_routes import _plain_errors
 
@@ -47,7 +47,7 @@ def build_film_router(crew: CrewApp, *, daily: bool = False) -> APIRouter:
     @router.get("/", include_in_schema=False)
     def films(limit: int = 60, offset: int = 0) -> dict[str, Any]:
         with _plain_errors():
-            return {**here().list(_person().id, limit, offset), "voices": film_voice.state(), "can_draw": _can_draw()}
+            return {**here().list(_person().id, limit, offset), "voices": film_voice.state(), "can_draw": _can_draw(), "many": signin.enabled()}
 
     @router.get("/shapes")
     def shapes() -> dict[str, Any]:
@@ -157,6 +157,12 @@ def build_film_router(crew: CrewApp, *, daily: bool = False) -> APIRouter:
         with _plain_errors():
             return FileResponse(here().hear(film_id, n, _person().id), media_type="audio/wav", headers=_PLAIN)
 
+    @router.get("/{film_id}/look/{n}")
+    def look(film_id: str, n: int) -> FileResponse:
+        """One scene as it will be at its end, drawn by the same code as the film."""
+        with _plain_errors():
+            return FileResponse(here().glance(film_id, n, _person().id), media_type="image/jpeg", headers=_PLAIN)
+
     @router.post("/{film_id}/make")
     def make(film_id: str) -> dict[str, Any]:
         with _plain_errors():
@@ -214,7 +220,7 @@ def _can_draw() -> str:
 
 def _private_room(crew: CrewApp, room: str) -> bool:
     """Asked for in somebody's own thread. Somebody else's thread is no place for a film of mine."""
-    from CortexOS.crew import bots, signin
+    from CortexOS.crew import bots
     from CortexOS.crew.netie_brain import COMPANY_ROOM
     from CortexOS.crew.netie_routes import may_know
 

@@ -25,7 +25,20 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from CortexOS.crew import film, film_check, film_clips, film_draw, film_say, film_voice, film_words, mail, outputs, signin, trail, video
+from CortexOS.crew import (
+    film,
+    film_check,
+    film_clips,
+    film_draw,
+    film_say,
+    film_voice,
+    film_words,
+    mail,
+    outputs,
+    signin,
+    trail,
+    video,
+)
 from CortexOS.crew.events import EventBus
 from CortexOS.crew.film_routes import build_film_router
 from CortexOS.crew.outputs_figures import OutputError

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
 import json
 import logging
 import os
@@ -171,7 +172,7 @@ class Films:
             "sources": body.get("sources") or {}, "clips": [{**c, "url": f"/crew/film/{film_id}/clips/{c['id']}"} for c in clips.values()], "slides": film_words.usable(deck, body["shape"]) if deck else [],
             "scene": [{**s, **line} for s, line in zip(body["scenes"], lines, strict=True)], "words": sum(x["words"] for x in lines), "length": round(sum(x["seconds"] for x in lines), 1), "problems": problems,
             "can_make": row["state"] != MAKING and not problems and not any(x["wrong"] for x in lines) and not secret, "speaks": _speaks(body, voice), "voices": voice, "check": run.get("check") or [], "accepted": run.get("accepted") or [],
-            "mended": run.get("mended") or [], "notes": run.get("notes") or [], "changed_since": bool(run.get("version") and run["version"] != row["version"]), "held": f"/crew/film/{film_id}/film" if run.get("held") else "", "steps": run.get("steps") or [],
+            "mended": run.get("mended") or [], "notes": run.get("notes") or [], "changed_since": bool(run.get("version") and run["version"] != row["version"]), "held": f"/crew/film/{film_id}/film" if run.get("held") and not _shows_secret(run) else "", "steps": run.get("steps") or [],
         }  # fmt: skip
 
     def _lines(self, row: Mapping[str, Any], deck: Mapping[str, Any] | None) -> list[dict[str, Any]]:
@@ -196,7 +197,7 @@ class Films:
             if what := film_check.must_not_show(" ".join(_scene_texts(scene))):
                 bad.append(f"There is {what} in it. It may not be on a screen.")
             seconds = _seconds(scene, i, len(body["scenes"]), held, text, frames.get(i))
-            out.append({"seconds": seconds, "starts": round(at, 2), "says": round(held, 2), "words": len(film_draw.tokens(text)), "wrong": bad, "guessed": guessed})
+            out.append({"seconds": seconds, "starts": round(at, 2), "says": round(held, 2), "words": len(film_draw.tokens(text)), "wrong": bad, "guessed": guessed, "ask": film_words.unsourced(text, body.get("sources")) if text and not body.get("deck") else []})
             at += seconds
         return out
 
@@ -406,6 +407,34 @@ class Films:
             raise OutputError(str(exc), status=503) from exc
         return self.folder(film_id) / made[0]["file"]
 
+    # -- looking at one scene ---------------------------------------------------------------------------------
+    def glance(self, film_id: str, n: int, viewer: str) -> Path:
+        """Scene ``n`` as it will be, before the film is made. Drawn once for each thing it can be."""
+        row = self.row(film_id, viewer)
+        body, folder = row["body"], self.folder(film_id)
+        if not 0 <= n < len(body["scenes"]):
+            raise OutputError("There is no scene with that number.", status=404)
+        if any(film_check.must_not_show(t) for t in _scene_texts(body["scenes"][n])):
+            raise OutputError("There is something in it that may not be on a screen.", status=409)
+        seen = [{k: v for k, v in body["scenes"][n].items() if k not in {"role", "hint", "id", "keep"}}, body["shape"], body.get("deck"), n == 0, self.service.brand()]
+        key = hashlib.sha256(json.dumps(seen, sort_keys=True).encode()).hexdigest()[:24]
+        out = folder / f"look-{key}.jpg"
+        if out.is_file():
+            return film_clips.inside(folder, out.name)
+        with _looks:
+            if not out.is_file():
+                temp = folder / f"glance-{uuid.uuid4().hex[:8]}"
+                temp.mkdir()
+                try:
+                    _Glance(self, row, viewer, temp, n).draw(out)
+                except RuntimeError as exc:
+                    raise OutputError("This scene could not be drawn.", status=502) from exc
+                finally:
+                    shutil.rmtree(temp, ignore_errors=True)
+                for old in sorted(folder.glob("look-*.jpg"), key=lambda p: p.stat().st_mtime)[:-40]:
+                    old.unlink(missing_ok=True)
+        return film_clips.inside(folder, out.name)
+
     # -- making -------------------------------------------------------------------------------------------------
     def make(self, film_id: str, viewer: str, who: str, *, wait: bool = False) -> None:
         """Begin. It goes on by itself, and ``view`` says how far it is."""
@@ -478,7 +507,7 @@ class Films:
         run = self.row(film_id, viewer)["run"]
         if not run.get("held"):
             raise OutputError("There is no film to look at.", status=404)
-        if any(x["key"] == "private" and x["ok"] is False for x in run.get("check") or []):
+        if _shows_secret(run):
             raise OutputError("This film shows something that may not leave this computer, so it is not given out.", status=409)
         return film_clips.inside(self.folder(film_id), "held.mp4")
 
@@ -606,6 +635,7 @@ class Films:
 
 
 _voices = threading.Lock()
+_looks = threading.Lock()
 
 
 # -- the parts of a film ------------------------------------------------------------------------------------------------------
@@ -640,6 +670,10 @@ def _tidy(given: Mapping[str, Any]) -> dict[str, Any]:
     if kind in {"clip", "picture"}:
         out |= {"clip": str(given.get("clip") or ""), "start": number(given.get("start")), "end": number(given.get("end")), "keep": bool(given.get("keep")), "fit": given.get("fit") if given.get("fit") in {"fill", "whole"} else ""}
     return out
+
+
+def _shows_secret(run: Mapping[str, Any]) -> bool:
+    return any(x["key"] == "private" and x["ok"] is False for x in run.get("check") or [])
 
 
 def _scene_texts(scene: Mapping[str, Any]) -> list[str]:
@@ -721,6 +755,9 @@ def _look(brand: Mapping[str, Any]) -> tuple[str, str]:
 
 class _Maker:
     """Making one film, step by step, in a folder of its own that is removed afterwards."""
+
+    #: Which scene of the film the first one here is. Only a look at one scene begins anywhere else.
+    begins = 0
 
     def __init__(self, films: Films, row: Mapping[str, Any], viewer: str, temp: Path, stop: Callable[[], bool], step: trail.Step) -> None:
         self.films, self.row, self.body, self.temp, self.stop, self.step = films, row, row["body"], temp, stop, step
@@ -817,11 +854,11 @@ class _Maker:
             under = bool(s["line"]) and not (s["kind"] in {"title", "end"} and _same(s["line"], s["large"]))
             if s["kind"] == "slide":
                 made = dict(drawn[i])
-                if i == 0:  # the first picture is what people see before they press play, so all of it is there
+                if i + self.begins == 0:  # the first picture is what people see before they press play, so all of it is there
                     made["parts"] = [{**p, "at": -9.0} for p in made["parts"]]
             elif s["kind"] in {"title", "end"}:
                 last = s["kind"] == "end"
-                data, made = film_draw.card(self.shape, accent, s["large"], small=s["small"], logo=logo if last or i == 0 else "", spoken=under, still=i == 0)
+                data, made = film_draw.card(self.shape, accent, s["large"], small=s["small"], logo=logo if last or i + self.begins == 0 else "", spoken=under, still=i + self.begins == 0)
                 (self.temp / f"page{page}.jpg").write_bytes(data)
                 made["page"], page = page, page + 1
             else:
@@ -962,6 +999,34 @@ class _Maker:
             still = video.picture_at(out, min(1.0, self.length / 2))
             still.thumbnail((960, 960))
             still.save(self.films.folder(self.id) / "still.jpg", "JPEG", quality=88)
+
+
+class _Glance(_Maker):
+    """One scene as it will be at its end, for the page. The same code draws it that draws the film."""
+
+    def __init__(self, films: Films, row: Mapping[str, Any], viewer: str, temp: Path, n: int) -> None:
+        one = {**row, "body": {**row["body"], "scenes": [row["body"]["scenes"][n]]}}
+        super().__init__(films, one, viewer, temp, lambda: False, trail._Nothing())
+        self.begins = n
+
+    def stage(self, name: str) -> None: ...
+
+    def draw(self, out: Path) -> None:
+        scene = self.body["scenes"][0]
+        words, held = film_words.silent(scene["line"]) if scene["line"] else ([], 0.0)
+        words = [{**w, "at": w["at"] + BEFORE_S, "until": w["until"] + BEFORE_S} for w in words]
+        self.cues = [{"at": 0.0, "seconds": held + BEFORE_S + AFTER_S + 1.0, "lead": BEFORE_S, "held": held, "words": words, "file": ""}]
+        self.length = self.cues[0]["seconds"]
+        self.pictures()
+        what = {"size": self.size, "scenes": self.scenes}
+        planes = video._scene(what, 0, self.temp).last()
+        if self.scenes[0]["captions"]:
+            planes = film_draw.Words(what, self.scenes[0]).over(planes, self.scenes[0]["captions"][0]["until"] - 0.05)
+        raw = self.temp / "look.yuv"
+        raw.write_bytes(b"".join(p.tobytes() for p in planes))
+        video.run([video.ffmpeg(), "-nostdin", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{self.size[0]}x{self.size[1]}", "-i", str(raw),
+                   "-vf", "scale=iw*2/3:-2:in_color_matrix=bt709:in_range=tv:out_color_matrix=bt601:out_range=pc,format=yuvj420p", "-q:v", "4", "-frames:v", "1", "-f", "image2", str(self.temp / "look.jpg")], 60)  # fmt: skip
+        os.replace(self.temp / "look.jpg", out)
 
 
 # -- the films of the open company -----------------------------------------------------------------------------------------------------
