@@ -240,6 +240,7 @@ def build_workbook(view: Mapping[str, Any], *, today: date | None = None) -> tup
     taken = {"sources"}
     lines: list[list[Any]] = []
     left, notes, sheets = [], [], []
+    dropped = {t.get("id"): t.get("left_out") or [] for t in view.get("tiles") or [] if isinstance(t, Mapping)}
 
     def table(sheet: Any, name: str, heads: list[str], rows: int) -> None:
         made = Table(displayName=name, ref=f"A1:{get_column_letter(len(heads))}{rows + 1}")
@@ -273,6 +274,8 @@ def build_workbook(view: Mapping[str, Any], *, today: date | None = None) -> tup
         if figure.row_count > len(figure.rows):
             note = f"Holds {len(figure.rows)} of {figure.row_count} rows."
             notes.append(f"{figure.title}: {note}")
+        for said in dropped.get(figure.id, []):
+            note = f"{note} {said}".strip()
         if figure.mixed:
             note = f"{note} Holds more than one currency: do not add its amounts up.".strip()
         lines.append([figure.title, name, figure.question, figure.currency, dated.isoformat(), about, len(figure.rows), note])

@@ -131,3 +131,4 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   .step { grid-template-columns: 50px minmax(0, 1fr); } .step__n { padding-right: 9px; } .step--done .step__n { font-size: 13px; } .step__b { padding-left: 13px; } .drop { padding: 15px; }
   .fields { grid-template-columns: minmax(0, 1fr); } .switch a { min-height: 42px; } .switch { flex: 2 1 auto; } .switch a { flex: 1; } .finder { margin-top: 12px; } .said { bottom: 76px; left: 12px; right: 12px; justify-content: space-between; max-width: none; transform: none; } .page td.num { white-space: nowrap; } .said button { min-height: 38px; }
 }
+.origin--warn { color: var(--ask); }

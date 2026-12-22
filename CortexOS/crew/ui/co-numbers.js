@@ -23,7 +23,8 @@
   function origin(t) {
     const last = t.kind === "series" && t.rows.length ? String(get(t, t.rows.at(-1), labelOf(t))) : "", asOf = t.as_of || view.as_of, d = asOf && Co.stamp(asOf);
     const date = d ? "as of " + Co.niceDay(Co.iso(d)) : last ? "up to " + month(last, true) : "date not given";
-    return h("p", { class: "origin" }, `From ${t.source || view.source || "your loaded business data"}, ${date}`);
+    const out = (t.left_out || []).map((w) => h("p", { class: "origin origin--warn" }, w));
+    return h("div", {}, h("p", { class: "origin" }, `From ${t.source || view.source || "your loaded business data"}, ${date}`), out);
   }
 
   /* One line. The part ahead is a shaded range with a broken line, always named in words too. */

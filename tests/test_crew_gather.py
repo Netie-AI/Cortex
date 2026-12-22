@@ -845,7 +845,8 @@ def test_every_table_matches_the_truth(company: tuple[Path, dict[str, Any]], sto
     status = store.status(setup_id)
     sales = next(t for s in status["sources"] for t in s["tables"] if t["name"] == "sales")
     assert sales["skip_counts"] == {k: v for k, v in truth["tables"]["sales"]["skipped"].items() if v}
-    assert column(tables["sales"], "cust_code").count("") == truth["planted"]["blank_customer_codes"]
+    assert column(tables["sales"], "cust_code").count("") == 0  # the names prove all of them
+    assert any(f"filled {truth['planted']['blank_customer_codes']} blank cust_code" in n for n in status["notes"])
     links = {(k["from"], k["to"]): k["match_pct"] for k in status["links"]}
     assert links[("sales.cust_code", "customers.code")] == 100 and links[("payments.invoice_no", "sales.invoice_no")] == 100
     assert {r[0]: r[4] for r in tables["invoices_found"].rows} == {b["invoice_no"]: b["amount"] for b in truth["supplier_invoices"]}
@@ -892,3 +893,17 @@ def test_the_bench_passes_on_right_answers_and_fails_on_one_wrong_one(
 )
 def test_the_judge(kind: str, expect: str, got: dict[str, Any], right: bool) -> None:
     assert run.judge(kind, expect, got)[0] is right
+
+
+def test_a_blank_code_is_filled_only_when_the_name_proves_it(store: gather.GatherStore, setup_id: str) -> None:
+    one(store, setup_id, "customers.csv", b"code,name\nC1,Bayu Jaya\nC2,Rimba Works\nC3,Teratai Co\n")
+    sales = (
+        b"invoice_no,cust_code,customer,amount\nI1,C1,Bayu Jaya,10\nI2,,Bayu Jaya,20\nI3,C2,Rimba Works,30\n"
+        b"I4,C3,Teratai Co,40\nI5,C2,Teratai Co,50\nI6,,Teratai Co,60\nI7,,Never Seen,70\nI8,,,80\n"
+    )
+    one(store, setup_id, "sales.csv", sales)
+    tables, notes = store.tables(setup_id)
+    rows = {r[0]: r[1] for r in next(t for t in tables if t.name == "sales").rows}
+    # I6 has a name with two codes, I7 a name never seen, I8 no name: none of these is a guess we make.
+    assert rows == {"I1": "C1", "I2": "C1", "I3": "C2", "I4": "C3", "I5": "C2", "I6": "", "I7": "", "I8": ""}
+    assert any("filled 1 blank cust_code" in n for n in notes) and any("3 rows still have no cust_code" in n for n in notes)

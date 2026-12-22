@@ -126,13 +126,17 @@ class _Build:
 
     def _one(self, space_id: str, tile_id: str) -> None:
         ok = False
-        try:
-            code, _, _ = outputs._call(
-                "CREW_DMS_URL", f"/v1/business/{space_id}/tiles/{tile_id}/fit", "The business data", {}, 240
-            )
+        for _ in range(2):  # the model can slip once on a question it can answer
+            try:
+                code, data, _kind = outputs._call(
+                    "CREW_DMS_URL", f"/v1/business/{space_id}/tiles/{tile_id}/fit", "The business data", {}, 240
+                )
+            except OutputError as exc:
+                log.warning("figure %s: %s", tile_id, exc)
+                continue
             ok = code < 300
-        except OutputError as exc:
-            log.warning("figure %s: %s", tile_id, exc)
+            if ok and (outputs._json(data) or {}).get("status") not in {"misfit", "model_unavailable"}:
+                break
         with self.lock:
             self.state["done"] += 1
             self.state["problems"] += not ok

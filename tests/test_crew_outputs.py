@@ -592,3 +592,17 @@ def test_nothing_is_offered_outside_customer_mode(world, monkeypatch: pytest.Mon
     assert world.http.get("/crew/outputs/files").status_code == 404
     assert world.http.post("/crew/outputs/deck", json={"space_id": "s1"}).status_code == 404
     assert outputs.run_tool("make_deck", {}, "Mia").startswith("DENIED")
+
+
+def test_rows_a_join_left_out_are_on_the_source_slide_and_in_the_workbook() -> None:
+    import io
+
+    from openpyxl import load_workbook
+
+    said = "4 of 180 rows in sales have no match in customers, so this figure leaves them out."
+    view = _view()
+    next(t for t in view["tiles"] if t["id"] == "top_customers")["left_out"] = [said]
+    spec, about = outputs_deck.build(view, today=TODAY)
+    assert said in about["notes"] and said in str(spec["slides"][-1])
+    book = load_workbook(io.BytesIO(outputs.build_workbook(view, today=TODAY)[0]))
+    assert any(said in str(c.value) for row in book["Sources"].iter_rows() for c in row)

@@ -103,6 +103,7 @@ Row = tuple[str, Decimal, dict[str, Any]]
 class _Deck:
     def __init__(self, view: Mapping[str, Any], today: date) -> None:
         self.figures = read(view)
+        self.view_tiles = [t for t in view.get("tiles") or [] if isinstance(t, Mapping)]
         self.today = today
         self.used: set[str] = set()
         self.skipped: dict[str, str] = {}
@@ -699,6 +700,8 @@ def _sources(deck: _Deck) -> dict[str, Any]:
             missing.append({"what": figure.title, "asked": _asked(figure.question), "state": f"Not in this deck. {_say(why, 110)}"})
     title = f"{len(rows)} {'figure comes' if len(rows) == 1 else 'figures come'} from the company's own data"
     title += f"; {len(missing)} {'is' if len(missing) == 1 else 'are'} not in this deck" if missing else ""
+    said = {str(w) for t in deck.view_tiles if t.get("id") in deck.used for w in t.get("left_out") or []}
+    deck.notes += sorted(said)  # rows a join dropped: DMS counts them, the reader must see them
     note = " ".join(deck.notes)
     if any(not f.currency for f in deck.figures.values() if f.id in deck.used):
         note = (note + " Amounts with no currency sign: the data does not name the currency.").strip()

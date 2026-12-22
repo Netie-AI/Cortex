@@ -294,6 +294,48 @@ def find_links(tables: list[Table]) -> list[dict[str, Any]]:
     return [{k: v for k, v in r.items() if not k.startswith("_")} for r in out]
 
 
+def fill_codes(tables: list[Table]) -> list[str]:
+    """Fill a blank code when the same row's name proves it. Every fill is said.
+
+    A sale with a blank customer code drops out of every figure by customer. The name is
+    proof only when, over all rows here, it always goes with one and the same code.
+    """
+    codes = {link["from"] for link in find_links(tables)}
+    said: list[str] = []
+    for t in tables:
+        parties = [i for i, label in enumerate(t.labels) if t.types[i] == "text" and gather_clean.is_party(label)]
+        for c, column in enumerate(t.columns):
+            blank = [r for r in t.rows if not r[c]]
+            if not blank or f"{t.name}.{column}" not in codes or not gather_clean.is_id(t.labels[c]):
+                continue
+            for n in parties:
+                if n == c or not _same_word(column, t.columns[n]):
+                    continue
+                pairs: dict[str, set[str]] = {}
+                for r in t.rows:
+                    if r[n] and r[c]:
+                        pairs.setdefault(r[n].strip().lower(), set()).add(r[c])
+                filled = 0
+                for r in blank:
+                    known = pairs.get(r[n].strip().lower(), set())
+                    if not r[c] and len(known) == 1:
+                        r[c] = next(iter(known))
+                        filled += 1
+                left = sum(not r[c] for r in blank)
+                if filled:
+                    said.append(f"{t.name}: filled {filled} blank {column} from {t.columns[n]}, which always goes with that code.")
+                if left:
+                    said.append(f"{t.name}: {left} rows still have no {column}. Figures by that code leave them out.")
+                break
+    return said
+
+
+def _same_word(a: str, b: str) -> bool:
+    """``cust_code`` and ``customer`` are about the same thing; ``sku`` and ``customer`` are not."""
+    ours, theirs = ([w for w in re.split(r"[\W_]+", x.lower()) if len(w) > 3 and w not in {"code", "name"}] for x in (a, b))
+    return any(x.startswith(y) or y.startswith(x) for x in ours for y in theirs)
+
+
 def _related(column: str, table: str, key: str) -> bool:
     general = {"id", "no", "code", "number", "num", "ref", "key", "name"}
 
@@ -593,7 +635,7 @@ class GatherStore:
             out.append(t)
         if "invoices_found" in joined:
             joined["invoices_found"].rows, notes = _join_invoices(joined["invoices_found"].rows)
-        return out, notes
+        return out, notes + fill_codes(out)
 
     def status(self, setup_id: str) -> dict[str, Any]:
         setup = self._setup(setup_id)
