@@ -42,7 +42,10 @@ Customers and work in one store: `accounts`, `people`, `deals`, `tasks`, `projec
 
 ## Part C: activity and cost (`activity.py`, `activity_routes.py`, prefix `/crew/activity`)
 
-- `record(who, action, subject, result, detail)` and `GET /?who=&since=&limit=`: append only, hash chained, `GET /verify`.
+- `record(who, action, subject, result, detail)` and `GET /?who=&since=&limit=`: append only (the
+  file itself refuses edits and deletes). Cortex owns the one hash chain (CLAUDE.md, "One ledger"), so each line is
+  also appended to the registered Cortex ledger when there is one. `GET /verify` -> `{checked, ok, note}` asks that
+  ledger; with none registered it answers `checked: false` in plain words and never claims the log is proven.
 - `GET /cost?days=`: model calls and tokens by helper and by day from the existing usage rows, and money
   only when a price is set (`PUT /price`); otherwise tokens with "no price set".
 - Text of private messages and file contents are never put in the log.

@@ -1,0 +1,724 @@
+"""Company outputs: a deck, a workbook, a forecast and an email draft from the company's figures.
+
+Figures come from DMS (``CREW_DMS_URL``), the layout from deck-engine (``CREW_DECK_URL``). Both
+must be on this computer. Files get a random id and stay under the Crew data folder; a caller
+never gives a path. An email is only ever a file to open: nothing in here can send one.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import io
+import json
+import logging
+import os
+import re
+import sqlite3
+import urllib.error
+import urllib.request
+import uuid
+import zipfile
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from email.message import EmailMessage
+from email.policy import SMTP
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote, urlsplit
+
+from CortexOS.crew import outputs_deck, outputs_forecast
+from CortexOS.crew.outputs_figures import (
+    Figure,
+    OutputError,
+    Scale,
+    clean,
+    currency_code,
+    day,
+    day_name,
+    month,
+    number,
+    read,
+    why_missing,
+)
+
+log = logging.getLogger(__name__)
+
+DMS_TIMEOUT_S = 60
+DECK_TIMEOUT_S = 300
+MAX_REPLY = 60 * 1024 * 1024
+MAX_LOGO = 2 * 1024 * 1024
+MAX_LOGO_SIDE = 4000
+FILES = "/crew/outputs/files"
+MEDIA = {
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "eml": "message/rfc822",
+}
+_ID = re.compile(r"[0-9a-f]{32}")
+_SPACE = re.compile(r"[A-Za-z0-9_-]{1,128}")
+_THEME = re.compile(r"[a-z0-9-]{1,40}")
+_COLOUR = re.compile(r"#[0-9A-Fa-f]{6}")
+_ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+
+#: ``audit(who, action, subject, result, detail)``: part C's ``activity.record``.
+Audit = Callable[[str, str, str, str, dict[str, Any]], Any]
+#: ``account(account_id)`` gives the facts ``draft_email`` reads: part B's record.
+Account = Callable[[str], Mapping[str, Any] | None]
+
+
+# -- services on this computer ---------------------------------------------
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_a: Any, **_k: Any) -> None:
+        return None
+
+
+def _call(variable: str, path: str, what: str, body: dict[str, Any] | None = None, timeout: int = 60) -> tuple[int, bytes, Any]:
+    base = os.environ.get(variable, "").strip().rstrip("/")
+    if not base:
+        raise OutputError(f"{what} is not connected yet.", status=503)
+    try:
+        where = urlsplit(base)
+        local = where.scheme == "http" and where.hostname in {"127.0.0.1", "localhost", "::1"}
+    except ValueError:
+        local = False
+    if not local:
+        raise OutputError(f"{variable} must be an address on this computer.", status=503)
+    request = urllib.request.Request(  # noqa: S310 - checked above: http on this computer only
+        base + path,
+        data=json.dumps(body, allow_nan=False).encode("utf-8") if body is not None else None,
+        headers={"content-type": "application/json"},
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+    try:
+        with opener.open(request, timeout=timeout) as reply:
+            data = reply.read(MAX_REPLY + 1)
+            if len(data) > MAX_REPLY:
+                raise OutputError(f"{what} sent too much data.", status=502)
+            return reply.status, data, reply.headers
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read(MAX_REPLY), exc.headers
+    except OSError as exc:
+        raise OutputError(f"{what} did not answer ({type(exc).__name__}).", status=502) from exc
+
+
+def _json(data: bytes) -> Any:
+    try:
+        return json.loads(data.decode("utf-8", "replace"))
+    except ValueError:
+        return None
+
+
+def fetch_view(space_id: str) -> dict[str, Any]:
+    space = str(space_id or "").strip()
+    if not _SPACE.fullmatch(space):
+        raise OutputError("Choose which company data to use.")
+    code, data, _ = _call("CREW_DMS_URL", f"/v1/business/{space}", "The business data", timeout=DMS_TIMEOUT_S)
+    got = _json(data)
+    if code == 404:
+        raise OutputError("There is no business data with that id, or its business page is off.", status=404)
+    if code != 200 or not isinstance(got, dict) or not isinstance(got.get("tiles"), list):
+        raise OutputError(f"The business data could not be read (code {code}).", status=502)
+    return got
+
+
+def _refusals(got: Any) -> list[str]:
+    """The deck engine's reasons, in its own words."""
+    body = got.get("detail", got) if isinstance(got, Mapping) else {}
+    if not isinstance(body, Mapping):
+        return []
+    report = body.get("report")
+    if not isinstance(report, Mapping):
+        return [clean(e, 300) for e in body.get("errors") or []][:20]
+    out = []
+    for issue in report.get("deck_issues") or []:
+        if issue.get("severity") == "fail":
+            out.append(clean(issue.get("msg"), 300))
+    for slide in report.get("slides") or []:
+        for issue in slide.get("issues") or []:
+            if issue.get("severity") == "fail":
+                out.append(clean(f"Slide {int(slide.get('i', 0)) + 1}: {issue.get('msg')}", 300))
+    return out[:20]
+
+
+def render_deck(spec: dict[str, Any]) -> tuple[bytes, dict[str, Any]]:
+    """The finished file. The engine's strict mode is on, so a slide that fails a check stops it."""
+    body = {"spec": spec, "format": "pptx", "strict": True}
+    code, data, headers = _call("CREW_DECK_URL", "/render", "The deck maker", body, DECK_TIMEOUT_S)
+    if code != 200:
+        reasons = _refusals(_json(data))
+        raise OutputError(
+            "The deck did not pass its checks, so no file was made." if reasons else f"The deck maker refused (code {code}).",
+            status=422 if 400 <= code < 500 else 502,
+            reasons=reasons,
+        )
+    if not zipfile.is_zipfile(io.BytesIO(data)):
+        raise OutputError("The deck maker did not send a PowerPoint file.", status=502)
+    return data, {"score": headers.get("X-Deck-Score"), "warnings": headers.get("X-Deck-Warns")}
+
+
+# -- workbook --------------------------------------------------------------
+
+
+def _cell(sheet: Any, row: int, column: int, value: Any, kind: str) -> None:
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+
+    cell = sheet.cell(row=row, column=column)
+    if value is None or value == "":
+        return
+    if kind == "number" and (amount := number(value)) is not None:
+        whole = amount == amount.to_integral_value()
+        cell.value = int(amount) if whole else float(amount)
+        cell.number_format = "General" if isinstance(value, int) else "#,##0.00"
+    elif kind == "month" and (at := month(value)):
+        cell.value = date(int(at[:4]), int(at[5:]), 1)
+        cell.number_format = "yyyy-mm"
+    elif kind == "date" and (when := day(value)):
+        cell.value = when
+        cell.number_format = "yyyy-mm-dd"
+    else:
+        # Set as a string by hand: openpyxl reads a leading "=" as a formula.
+        cell.value = ILLEGAL_CHARACTERS_RE.sub("", str(value))[:32767]
+        cell.data_type = "s"
+        cell.quotePrefix = cell.value.startswith(("=", "+", "-", "@", "\t", "\r"))
+
+
+def _kinds(figure: Figure) -> dict[str, str]:
+    """Each column is one type all the way down, as Power BI needs, or it stays text."""
+    out = {}
+    figures = set(figure.figures())
+    for name in figure.columns:
+        seen = [str(r[name]).strip() for r in figure.rows if r.get(name) not in (None, "")]
+        if name in figures:
+            out[name] = "number"
+        elif seen and all(re.fullmatch(r"\d{4}-\d{1,2}", v) and month(v) for v in seen):
+            out[name] = "month"
+        elif seen and all(re.fullmatch(r"\d{4}-\d\d-\d\d(?:[T ]00:00(?::00(?:\.0+)?)?)?", v) and day(v) for v in seen):
+            out[name] = "date"
+        else:
+            out[name] = "text"
+    return out
+
+
+def _heads(names: Iterable[str]) -> list[str]:
+    """Column headings: one line, never blank, never twice (Excel compares without case)."""
+    out: list[str] = []
+    taken: set[str] = set()
+    for i, name in enumerate(names, 1):
+        base = head = clean(name, 200) or f"column {i}"
+        k = 2
+        while head.lower() in taken:
+            head, k = f"{base} {k}", k + 1
+        taken.add(head.lower())
+        out.append(head)
+    return out
+
+
+def _sheet_name(title: str, taken: set[str]) -> str:
+    base = clean(re.sub(r"[\[\]:*?/\\']+", " ", clean(title, 80)), 80)[:31].strip() or "Figure"
+    name, k = base, 2
+    while name.lower() in taken:
+        name, k = f"{base[:27].strip()} {k}", k + 1
+    taken.add(name.lower())
+    return name
+
+
+def build_workbook(view: Mapping[str, Any], *, today: date | None = None) -> tuple[bytes, dict[str, Any]]:
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.table import Table, TableStyleInfo
+
+    today = today or date.today()
+    book = Workbook()
+    source = book.active
+    source.title = "Sources"
+    taken = {"sources"}
+    lines: list[list[Any]] = []
+    left, notes, sheets = [], [], []
+
+    def table(sheet: Any, name: str, heads: list[str], rows: int) -> None:
+        made = Table(displayName=name, ref=f"A1:{get_column_letter(len(heads))}{rows + 1}")
+        made.tableStyleInfo = TableStyleInfo(name="TableStyleLight1", showRowStripes=True)
+        sheet.add_table(made)
+        sheet.freeze_panes = "A2"
+        for i, _ in enumerate(heads, 1):
+            sheet.cell(row=1, column=i).font = Font(bold=True)
+            longest = max(len(str(sheet.cell(row=r, column=i).value or "")) for r in range(1, min(rows, 200) + 2))
+            sheet.column_dimensions[get_column_letter(i)].width = min(60, max(12, longest + 2))
+
+    for n, figure in enumerate(read(view).values(), 1):
+        dated = figure.as_of or today
+        about = "date of the data" if figure.as_of else "day the data was read"
+        if not figure.ok:
+            why = why_missing(figure)
+            left.append({"figure": figure.title, "why": why})
+            lines.append([figure.title, "", figure.question, "", dated.isoformat(), about, 0, f"Not in this file. {why}"])
+            continue
+        name = _sheet_name(figure.title, taken)
+        sheet = book.create_sheet(name)
+        sheets.append(name)
+        heads, kinds = _heads(figure.columns), _kinds(figure)
+        for c, head in enumerate(heads, 1):
+            _cell(sheet, 1, c, head, "text")
+        for r, row in enumerate(figure.rows, 2):
+            for c, column in enumerate(figure.columns, 1):
+                _cell(sheet, r, c, row.get(column), kinds[column])
+        table(sheet, f"Figure{n}", heads, len(figure.rows))
+        note = ""
+        if figure.row_count > len(figure.rows):
+            note = f"Holds {len(figure.rows)} of {figure.row_count} rows."
+            notes.append(f"{figure.title}: {note}")
+        if figure.mixed:
+            note = f"{note} Holds more than one currency: do not add its amounts up.".strip()
+        lines.append([figure.title, name, figure.question, figure.currency, dated.isoformat(), about, len(figure.rows), note])
+    if not sheets:
+        raise OutputError("There are no figures to put in a workbook yet.", reasons=[f"{m['figure']}: {m['why']}" for m in left])
+    heads = ["Figure", "Sheet", "Question asked of the data", "Currency", "Date", "What the date is", "Rows", "Note"]
+    for c, head in enumerate(heads, 1):
+        _cell(source, 1, c, head, "text")
+    for r, line in enumerate(lines, 2):
+        for c, value in enumerate(line, 1):
+            _cell(source, r, c, value, "date" if c == 5 else "number" if c == 7 else "text")
+    table(source, "Sources", heads, len(lines))
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue(), {"sheets": ["Sources", *sheets], "left_out": left, "notes": notes}
+
+
+# -- email draft -----------------------------------------------------------
+
+PURPOSES = {
+    "payment_reminder": "payment reminder",
+    "follow_up": "follow-up",
+    "quote_chaser": "quote chaser",
+}
+
+
+def _money(value: Any, currency: str) -> str:
+    amount = number(value)
+    if amount is None or amount <= 0:
+        return ""
+    # A customer checks a demand to the cent, so nothing is rounded to whole money here.
+    return Scale(currency, 1, 2).text(amount)
+
+
+def _reminder(facts: Mapping[str, Any], currency: str, dated: str) -> tuple[str, list[str]]:
+    lines, total, known = [], Decimal(0), True
+    codes = set()
+    for item in (facts.get("invoices") or [])[:30]:
+        if not isinstance(item, Mapping) or not clean(item.get("number"), 40):
+            continue
+        code = currency_code(item.get("currency")) or currency
+        size = _money(item.get("amount"), code)
+        due = day(item.get("due_on"))
+        lines.append(f"- Invoice {clean(item['number'], 40)}" + (f", {size}" if size else "") + (f", due {day_name(due)}" if due else ""))
+        codes.add(code)
+        amount = number(item.get("amount"))
+        known = known and bool(size)
+        total += amount if size and amount is not None else 0
+    owed = _money(facts.get("amount"), currency)
+    if not owed and lines and known and len(codes) == 1:
+        owed = _money(total, codes.pop())
+    if not owed and not lines:
+        raise OutputError("There is no unpaid amount or invoice on record for this customer, so no reminder was written.")
+    said = f"Our records show {owed} still unpaid" if owed else "Our records show these invoices still unpaid"
+    since = day(facts.get("oldest_due_on"))
+    if since and not lines:
+        said += f", the oldest part due on {day_name(since)}"
+    body = ["I hope you are well.", said + dated + ("." if not lines else ":")]
+    if lines:
+        body.append("\n".join(lines))
+    body += [
+        "Could you let me know when we can expect the payment? If you have already paid, please ignore this note and accept our thanks.",
+        "If something about the invoices is not right, tell me and we will sort it out.",
+    ]
+    return "Payment reminder", body
+
+
+def _chaser(facts: Mapping[str, Any], currency: str, dated: str) -> tuple[str, list[str]]:
+    ref, about = clean(facts.get("quote_ref"), 60), clean(facts.get("topic"), 120)
+    if not ref and not about:
+        raise OutputError("Say which quote this is about: its number, or what it is for.")
+    size, sent, until = _money(facts.get("amount"), currency), day(facts.get("quoted_on")), day(facts.get("valid_until"))
+    said = "I am following up on our quote" + (f" {ref}" if ref else "") + (f" for {about}" if about else "")
+    said += (f", sent on {day_name(sent)}" if sent else "") + (f", for a total of {size}" if size else "")
+    body = ["I hope you are well.", said + "."]
+    if until:
+        body.append(f"The quote is valid until {day_name(until)}.")
+    body.append("Do you have any questions, or is there anything you would like us to change? If you are ready to go ahead, a short reply is enough.")
+    return f"Our quote {ref}" if ref else f"Our quote for {about}", body
+
+
+def _follow_up(facts: Mapping[str, Any], currency: str, dated: str) -> tuple[str, list[str]]:
+    about, step, last = clean(facts.get("topic"), 120), clean(facts.get("next_step"), 200), day(facts.get("last_contact_on"))
+    said = "Thank you for your time" + (f" on {day_name(last)}" if last else "") + "."
+    body = [said, f"I am writing to follow up on {about}." if about else "I am writing to see how things are going and whether we can help with anything."]
+    if step:
+        body.append(f"The next step we have noted is: {step.rstrip('.')}.")
+    body.append("When would be a good time for a short call?")
+    return f"Following up: {about}" if about else "Following up", body
+
+
+def write_email(purpose: str, facts: Mapping[str, Any], *, company: str = "") -> dict[str, Any]:
+    """``{subject, body, to, eml, notes}`` from the facts given. A fact that is missing is not mentioned."""
+    writers = {"payment_reminder": _reminder, "follow_up": _follow_up, "quote_chaser": _chaser}
+    if purpose not in writers:
+        raise OutputError(f"Choose one purpose: {', '.join(PURPOSES)}.")
+    if not isinstance(facts, Mapping):
+        raise OutputError("Give the facts about this customer.")
+    name = clean(facts.get("name"), 120)
+    contact = clean(facts.get("contact"), 80)
+    if not name and not contact:
+        raise OutputError("Say who the email is for.")
+    raw = facts.get("email")
+    to = "" if raw is None else str(raw).strip(" ")
+    if to and (len(to) > 254 or not _ADDRESS.fullmatch(to)):
+        raise OutputError("That email address is not a single plain address.")
+    as_of = day(facts.get("as_of"))
+    dated = f" as of {day_name(as_of)}" if as_of else ""
+    subject, parts = writers[purpose](facts, currency_code(facts.get("currency")), dated)
+    company = clean(company, 80)
+    subject = clean(f"{subject}, {company}" if company and purpose == "payment_reminder" else subject, 150)
+    signed = "\n".join(p for p in (clean(facts.get("sender"), 80), company) if p)
+    body = "\n\n".join([f"Dear {contact or name},", *parts, "Kind regards," + (f"\n{signed}" if signed else "")]) + "\n"
+    message = EmailMessage(policy=SMTP)
+    message["Subject"] = subject
+    if to:
+        message["To"] = to
+    message["X-Unsent"] = "1"
+    message.set_content(body)
+    notes = [] if to else ["There is no email address on record: add it before you send."]
+    if not signed:
+        notes.append("Add your name at the end.")
+    return {"subject": subject, "body": body, "to": to, "eml": message.as_bytes(), "notes": notes}
+
+
+# -- brand -----------------------------------------------------------------
+
+
+def check_brand(name: Any, colors: Any, logo: Any) -> dict[str, Any]:
+    wanted = clean(name, 81)
+    if len(wanted) > 80:
+        raise OutputError("The company name is too long. Use at most 80 characters.")
+    if colors is not None and not isinstance(colors, list):
+        raise OutputError("Give the colours as a list.")
+    kept = [str(c).strip().upper() for c in colors or []]
+    if len(kept) > 2 or not all(_COLOUR.fullmatch(c) for c in kept):
+        raise OutputError("Give one or two colours, each like #0F766E.")
+    return {"name": wanted, "colors": kept, "logo": _logo(logo) if logo else ""}
+
+
+def _logo(value: Any) -> str:
+    from PIL import Image
+
+    found = re.fullmatch(r"data:image/(?:png|jpeg);base64,([A-Za-z0-9+/=\s]+)", str(value)[: MAX_LOGO * 2])
+    if not found or len(str(value)) > MAX_LOGO * 2:
+        raise OutputError("Send the logo as a PNG or JPEG picture of at most 2 MB.")
+    try:
+        raw = base64.b64decode("".join(found[1].split()), validate=True)
+        with Image.open(io.BytesIO(raw), formats=("PNG", "JPEG")) as picture:
+            kind, size = str(picture.format).lower(), picture.size
+            if len(raw) > MAX_LOGO or max(size) > MAX_LOGO_SIDE:
+                raise OutputError("The logo is too large. Use at most 2 MB and 4000 pixels a side.")
+            picture.verify()
+    except OutputError:
+        raise
+    except (binascii.Error, OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise OutputError("The logo could not be read as a picture.") from exc
+    return f"data:image/{kind};base64,{base64.b64encode(raw).decode()}"
+
+
+# -- the service -----------------------------------------------------------
+
+
+class Outputs:
+    """Makes the files, and keeps them with the brand in ``outputs/`` under the data folder."""
+
+    def __init__(self, data_dir: Path, *, audit: Audit | None = None, account: Account | None = None) -> None:
+        self.root = Path(data_dir) / "outputs"
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.audit = audit
+        self.account = account
+        with self._db() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, "
+                "size INTEGER NOT NULL, who TEXT NOT NULL, space_id TEXT NOT NULL, created_at TEXT NOT NULL)"
+            )
+            db.execute("CREATE TABLE IF NOT EXISTS brand (one INTEGER PRIMARY KEY CHECK (one = 1), body TEXT NOT NULL)")
+
+    @contextmanager
+    def _db(self) -> Iterator[sqlite3.Connection]:
+        db = sqlite3.connect(self.root / "outputs.db", timeout=10)
+        db.row_factory = sqlite3.Row
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def _log(self, who: str, action: str, subject: str, result: str = "ok", **detail: Any) -> None:
+        if self.audit is None:
+            return
+        try:
+            self.audit(who, action, subject, result, detail)
+        except Exception:  # noqa: BLE001 - the file exists either way; the gap is in the server log
+            log.exception("outputs: the activity line could not be written")
+
+    @contextmanager
+    def _watched(self, who: str, action: str, subject: str) -> Iterator[None]:
+        """A refusal is part of the history too. Its reason is not: it may quote the data."""
+        try:
+            yield
+        except OutputError as exc:
+            self._log(who, action, subject, "refused", code=exc.status)
+            raise
+
+    # files
+    def _keep(self, kind: str, title: str, data: bytes, who: str, space_id: str = "") -> dict[str, Any]:
+        file_id = uuid.uuid4().hex
+        name = (re.sub(r"[^\w .()-]+", " ", clean(title, 80)).strip(" .") or "file") + f".{kind}"
+        part = self.root / f"{file_id}.part"
+        part.write_bytes(data)
+        os.replace(part, self.root / f"{file_id}.{kind}")
+        made = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with self._db() as db:
+            db.execute("INSERT INTO files VALUES (?,?,?,?,?,?,?)", (file_id, name, kind, len(data), who, space_id, made))
+        return self.file(file_id)
+
+    @staticmethod
+    def _public(row: sqlite3.Row) -> dict[str, Any]:
+        return {**dict(row), "url": f"{FILES}/{row['id']}"}
+
+    def files(self, limit: int = 200) -> list[dict[str, Any]]:
+        with self._db() as db:
+            rows = db.execute("SELECT * FROM files ORDER BY created_at DESC, rowid DESC LIMIT ?", (max(1, min(limit, 1000)),))
+            return [self._public(r) for r in rows]
+
+    def file(self, file_id: str) -> dict[str, Any]:
+        row = None
+        if _ID.fullmatch(str(file_id)):
+            with self._db() as db:
+                row = db.execute("SELECT * FROM files WHERE id = ?", (file_id,)).fetchone()
+        if row is None:
+            raise OutputError("There is no file with that id.", status=404)
+        return self._public(row)
+
+    def path(self, file_id: str) -> Path:
+        found = self.file(file_id)
+        path = self.root / f"{found['id']}.{found['kind']}"
+        if not path.is_file():
+            raise OutputError("That file is no longer on this computer.", status=404)
+        return path
+
+    # brand
+    def brand(self) -> dict[str, Any]:
+        with self._db() as db:
+            row = db.execute("SELECT body FROM brand WHERE one = 1").fetchone()
+        return json.loads(row["body"]) if row else {"name": "", "colors": [], "logo": ""}
+
+    def set_brand(self, name: Any, colors: Any, logo: Any = None, who: str = "person") -> dict[str, Any]:
+        """``logo`` None keeps the one held; an empty text takes it away."""
+        with self._watched(who, "outputs.brand", "brand"):
+            made = check_brand(name, colors, logo)
+        if logo is None:
+            made["logo"] = self.brand()["logo"]
+        with self._db() as db:
+            db.execute("INSERT INTO brand VALUES (1, ?) ON CONFLICT (one) DO UPDATE SET body = excluded.body", (json.dumps(made),))
+        self._log(who, "outputs.brand", "brand", logo=bool(made["logo"]))
+        return {**made, "changed": outputs_deck.brand_style(made)[1]}
+
+    # outputs
+    def deck(self, space_id: str, title: str = "", theme: str | None = None, who: str = "person") -> dict[str, Any]:
+        with self._watched(who, "outputs.deck", space_id):
+            if theme and not _THEME.fullmatch(theme):
+                raise OutputError("That is not the name of a theme.")
+            brand = self.brand()
+            spec, about = outputs_deck.build(fetch_view(space_id), title=title or "", theme=theme, brand=brand)
+            data, checks = render_deck(spec)
+        file = self._keep("pptx", spec["meta"]["title"], data, who, space_id)
+        self._log(who, "outputs.deck", file["id"], space_id=space_id, slides=len(about["slides"]))
+        return {"file": file, **about, "checks": checks}
+
+    def workbook(self, space_id: str, who: str = "person") -> dict[str, Any]:
+        with self._watched(who, "outputs.workbook", space_id):
+            data, about = build_workbook(fetch_view(space_id))
+        name = " ".join(p for p in (self.brand()["name"], "figures", date.today().isoformat()) if p)
+        file = self._keep("xlsx", name, data, who, space_id)
+        self._log(who, "outputs.workbook", file["id"], space_id=space_id, sheets=len(about["sheets"]))
+        return {"file": file, **about}
+
+    def forecast(self, space_id: str, tile_id: str, periods: int = 3, as_of: str | None = None, who: str = "person") -> dict[str, Any]:
+        with self._watched(who, "outputs.forecast", space_id):
+            seen = day(as_of) if as_of else None
+            if as_of and seen is None:
+                raise OutputError("Write the date like 2026-12-31.")
+            figure = read(fetch_view(space_id)).get(str(tile_id))
+            if figure is None:
+                raise OutputError("There is no figure with that id.", status=404)
+            made = outputs_forecast.forecast(figure, periods, as_of=seen)
+        self._log(who, "outputs.forecast", figure.id, "ok" if made["ok"] else made["reason"], space_id=space_id)
+        return made
+
+    def email_draft(self, purpose: str, *, account_id: str = "", facts: Mapping[str, Any] | None = None, who: str = "person") -> dict[str, Any]:
+        subject = clean(account_id, 80) or "email"
+        with self._watched(who, "outputs.email_draft", subject):
+            known: dict[str, Any] = {}
+            if account_id:
+                if self.account is None:
+                    raise OutputError("The company record is not connected yet.", status=503)
+                found = self.account(account_id)
+                if found is None:
+                    raise OutputError("There is no customer with that id.", status=404)
+                known = dict(found)
+            # What the company record says about the customer wins over what the caller typed.
+            merged = {**dict(facts or {}), **{k: v for k, v in known.items() if v not in (None, "", [])}}
+            made = write_email(purpose, merged, company=self.brand()["name"])
+        title = f"{PURPOSES[purpose]} {clean(merged.get('name') or merged.get('contact'), 60)}"
+        file = self._keep("eml", title, made.pop("eml"), who)
+        self._log(who, "outputs.email_draft", file["id"], purpose=purpose)
+        return {**made, "draft": True, "file": file}
+
+
+_CURRENT: Outputs | None = None
+
+
+def configure(data_dir: Path, *, audit: Audit | None = None, account: Account | None = None) -> Outputs:
+    """The joiner calls this once; the helper tools then use the same store as the routes."""
+    global _CURRENT
+    _CURRENT = Outputs(data_dir, audit=audit, account=account)
+    return _CURRENT
+
+
+def current() -> Outputs:
+    if _CURRENT is not None:
+        return _CURRENT
+    from CortexOS.crew.config import load_settings
+
+    return configure(load_settings().data_dir)
+
+
+# -- helper tools ----------------------------------------------------------
+
+
+def _tool(name: str, description: str, properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": description,
+            "parameters": {"type": "object", "properties": properties, "required": required},
+        },
+    }
+
+
+_TEXT = {"type": "string"}
+_FACTS = {
+    "type": "object",
+    "description": "Only facts from the company's records or the person. Leave out what is not known. Dates like 2026-12-31.",
+    "properties": {
+        **dict.fromkeys(("name", "contact", "email", "currency", "amount", "topic", "next_step", "quote_ref", "sender"), _TEXT),
+        **dict.fromkeys(("oldest_due_on", "quoted_on", "valid_until", "last_contact_on", "as_of"), _TEXT),
+        "invoices": {
+            "type": "array",
+            "items": {"type": "object", "properties": {"number": _TEXT, "amount": _TEXT, "due_on": _TEXT, "currency": _TEXT}},
+        },
+    },
+}
+
+TOOLS: list[dict[str, Any]] = [
+    _tool(
+        "make_deck",
+        "Make a PowerPoint deck of how the business is doing, from the company's connected figures and in its own "
+        "colours. Give the person the link, and tell them what was left out.",
+        {"title": {**_TEXT, "description": "The deck's title. Optional."}},
+        [],
+    ),
+    _tool(
+        "make_workbook",
+        "Make an Excel workbook with one sheet for each business figure, ready for Excel or Power BI.",
+        {},
+        [],
+    ),
+    _tool(
+        "forecast",
+        "Estimate the next months of a monthly business figure from its own history. It may say that no forecast can "
+        "be trusted: pass that on. Always give the range and the past error, and never call it certain.",
+        {
+            "tile_id": {**_TEXT, "description": "sales_by_month or profit_by_month"},
+            "periods": {"type": "integer", "minimum": 1, "maximum": outputs_forecast.MAX_PERIODS},
+        },
+        ["tile_id"],
+    ),
+    _tool(
+        "draft_email",
+        "Write a polite email draft to a customer. It is never sent: the person opens it, checks it and sends it.",
+        {"purpose": {"type": "string", "enum": list(PURPOSES)}, "account_id": _TEXT, "facts": _FACTS},
+        ["purpose"],
+    ),
+]
+TOOL_NAMES = frozenset(t["function"]["name"] for t in TOOLS)
+
+
+def _link(file: Mapping[str, Any]) -> str:
+    return f"{file['name']} ({file['url']})"
+
+
+def _left(made: Mapping[str, Any]) -> str:
+    lines = [f"- {m['figure']}: {m['why']}" for m in made["left_out"]]
+    out = "\nLeft out:\n" + "\n".join(lines) if lines else ""
+    notes = [*made.get("changed", []), *made["notes"]]
+    return out + ("\nNotes:\n" + "\n".join(f"- {n}" for n in notes) if notes else "")
+
+
+def _say_forecast(made: Mapping[str, Any]) -> str:
+    notes = "".join(f"\n- {n}" for n in made["notes"])
+    if not made["ok"]:
+        return made["message"] + notes
+    rows = "\n".join(f"{m['month']},{m['estimate']:.2f},{m['low']:.2f},{m['high']:.2f}" for m in made["months"])
+    return f"{made['title']}{' in ' + made['currency'] if made['currency'] else ''}\nmonth,estimate,low,high\n{rows}\n{made['message']}{notes}"
+
+
+def run_tool(name: str, args: Mapping[str, Any] | None, who: str) -> str:
+    """Run one helper tool. ``who`` is the helper's name for the activity log."""
+    from CortexOS.crew.bots import customer_mode
+
+    if name not in TOOL_NAMES:
+        return f"DENIED: there is no tool named {clean(name, 60)}"
+    if not customer_mode():
+        return "DENIED: this is only for the company app"
+    given = args if isinstance(args, Mapping) else {}
+    space = os.environ.get("CREW_DMS_SPACE", "").strip()
+    if name != "draft_email" and not space:
+        return "DENIED: no business data is connected yet"
+    service = current()
+    try:
+        if name == "make_deck":
+            made = service.deck(space, str(given.get("title") or ""), who=who)
+            titles = "\n".join(f"{i}. {s['title']}" for i, s in enumerate(made["slides"], 1))
+            return f"Made {_link(made['file'])}\nSlides:\n{titles}{_left(made)}"
+        if name == "make_workbook":
+            made = service.workbook(space, who=who)
+            return f"Made {_link(made['file'])}\nSheets: {', '.join(made['sheets'])}{_left(made)}"
+        if name == "forecast":
+            return _say_forecast(service.forecast(space, str(given.get("tile_id") or ""), given.get("periods") or 3, who=who))
+        facts = given.get("facts")
+        made = service.email_draft(
+            str(given.get("purpose") or ""),
+            account_id=str(given.get("account_id") or ""),
+            facts=facts if isinstance(facts, Mapping) else None,
+            who=who,
+        )
+        notes = "".join(f"\nNote: {n}" for n in made["notes"])
+        return f"Draft only, not sent: {_link(made['file'])}\nSubject: {made['subject']}\n\n{made['body']}{notes}"
+    except OutputError as exc:
+        return f"DENIED: {exc}" + "".join(f"\n- {r}" for r in exc.reasons)
+
+
+def disposition(name: str) -> str:
+    plain = re.sub(r"[^A-Za-z0-9 ._()-]+", "_", name)
+    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"
