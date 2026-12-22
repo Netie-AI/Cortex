@@ -35,7 +35,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from CortexOS.crew import activity, bots, company, docs_store, outputs, tables_store
+from CortexOS.crew import activity, bots, company, docs_store, outputs, sqlite_columns, tables_store
 from CortexOS.crew import tables_formula as formula
 from CortexOS.crew.tables_formula import Bad, Blank
 from CortexOS.crew.tables_store import (
@@ -139,8 +139,7 @@ class When:
         self._seen: dict[str, tuple[Any, ...]] = {}  # the state of the tables when a rule was last looked at
         with store.lock:
             store._db.executescript(_SCHEMA)
-            if "on_id" not in {r["name"] for r in store._db.execute("PRAGMA table_info(whens)")}:
-                store._db.execute("ALTER TABLE whens ADD COLUMN on_id TEXT NOT NULL DEFAULT ''")  # two people can have one name
+            sqlite_columns.add(store._db, "whens", "on_id", "TEXT NOT NULL DEFAULT ''")  # two people can have one name
 
     def now(self) -> str:
         return self.clock().astimezone(timezone.utc).isoformat(timespec="seconds")

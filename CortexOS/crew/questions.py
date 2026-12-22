@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from CortexOS.crew import activity, bots, companies
+from CortexOS.crew import activity, bots, companies, sqlite_columns
 from CortexOS.crew.activity_routes import customer_gate, json_object
 
 if TYPE_CHECKING:
@@ -154,10 +154,8 @@ class QuestionStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._open()) as db, db:
             db.executescript(_SCHEMA)
-            have = {r["name"] for r in db.execute("PRAGMA table_info(questions)")}
             for column, first in (("shows", "'[]'"), ("act", "''"), ("result", "''")):  # a file from an earlier build
-                if column not in have:
-                    db.execute(f"ALTER TABLE questions ADD COLUMN {column} TEXT NOT NULL DEFAULT {first}")
+                sqlite_columns.add(db, "questions", column, f"TEXT NOT NULL DEFAULT {first}")
 
     def _open(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=10)

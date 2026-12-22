@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone, tzinfo
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
-from CortexOS.crew import business_ask, companies, table_calc
+from CortexOS.crew import business_ask, companies, sqlite_columns, table_calc
 from CortexOS.crew.store import CrewStore
 
 if TYPE_CHECKING:
@@ -473,12 +473,9 @@ class BotStore:
         self.store = store
         with store._lock:
             store._db.executescript(_SCHEMA)
-            if "company" not in {r["name"] for r in store._db.execute("PRAGMA table_info(bot_profiles)")}:
-                store._db.execute("ALTER TABLE bot_profiles ADD COLUMN company TEXT NOT NULL DEFAULT ''")
-                store._db.commit()
-            if "room" not in {r["name"] for r in store._db.execute("PRAGMA table_info(bot_profiles)")}:
-                store._db.execute("ALTER TABLE bot_profiles ADD COLUMN room TEXT NOT NULL DEFAULT ''")
-                store._db.commit()
+            for column in ("company", "room"):
+                if sqlite_columns.add(store._db, "bot_profiles", column, "TEXT NOT NULL DEFAULT ''"):
+                    store._db.commit()
 
     def _write(self, sql: str, args: tuple[Any, ...]) -> int:
         with self.store._lock:

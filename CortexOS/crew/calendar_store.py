@@ -36,7 +36,15 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from CortexOS.crew import activity, company, docs_forms, docs_text, find_index, secret_mask
+from CortexOS.crew import (
+    activity,
+    company,
+    docs_forms,
+    docs_text,
+    find_index,
+    secret_mask,
+    sqlite_columns,
+)
 from CortexOS.crew.docs_text import DocError
 from CortexOS.crew.netie_brain import Person
 
@@ -1199,8 +1207,7 @@ class Calendar:
         with self._open() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(_SCHEMA)
-            if "told" not in {r["name"] for r in db.execute("PRAGMA table_info(bookings)")}:  # from before: those were told when they came
-                db.execute("ALTER TABLE bookings ADD COLUMN told INTEGER NOT NULL DEFAULT 1")
+            sqlite_columns.add(db, "bookings", "told", "INTEGER NOT NULL DEFAULT 1")  # from before: those were told when they came
             db.execute("INSERT OR IGNORE INTO meta VALUES ('store', ?)", (uuid.uuid4().hex,))
             db.execute("INSERT OR IGNORE INTO meta VALUES ('seq', '0')")
         # Held open and never used: the small files beside this one stay, and it can be read on a full disk (as in docs_store).

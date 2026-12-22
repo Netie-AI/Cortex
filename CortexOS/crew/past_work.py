@@ -44,7 +44,7 @@ from typing import Any
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from CortexOS.crew import activity, find_index, gather_read, past_read
+from CortexOS.crew import activity, find_index, gather_read, past_read, sqlite_columns
 from CortexOS.crew.netie_brain import ALONE
 
 log = logging.getLogger(__name__)
@@ -329,8 +329,7 @@ class PastWork:
         self._linked: Any = None
         with self.db() as db:
             db.executescript(_SCHEMA)
-            if "newest_open" not in {r["name"] for r in db.execute("PRAGMA table_info(docs)")}:  # from a copy that ran before this was there
-                db.execute("ALTER TABLE docs ADD COLUMN newest_open INTEGER NOT NULL DEFAULT 1")
+            if sqlite_columns.add(db, "docs", "newest_open", "INTEGER NOT NULL DEFAULT 1"):  # from a copy that ran before this was there
                 for r in db.execute("SELECT DISTINCT family FROM docs").fetchall():
                     self._order(db, r["family"])
             db.execute("INSERT OR IGNORE INTO meta VALUES ('store', ?)", (uuid.uuid4().hex,))
