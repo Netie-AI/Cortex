@@ -801,3 +801,19 @@ def test_what_a_cut_off_film_left_is_cleared_when_it_is_made_again(world: Any) -
     (left / "part.mp4").write_bytes(b"x")
     world.films.make(film_id, "", "Mei", wait=True)
     assert not left.exists() and not list(world.films.folder(film_id).glob("work-*"))
+
+
+def test_a_film_says_when_it_is_only_for_the_companys_own_people(world: Any) -> None:
+    """The first real film showed what is open in deals. Nobody wants a customer to see that."""
+    ours = {"slides": [{"title": "RM 675,500 is open in 36 deals, most of all in 'Negotiating'", "kicker": "Pipeline"}, {"title": "Power tools sell the most", "kicker": "What people buy"}]}
+    assert film_words.inside(ours["slides"][0]) and not film_words.inside(ours["slides"][1])
+    for words, only_us in (("Open deals, total value", True), ("Kos sewa bulan ini", True), ("\u5e93\u5b58\u4e0d\u591a\u4e86", True), ("Free delivery until 15 January", False), ("Sales grew 25%", False), ("Come and see us", False)):
+        assert film_words.for_us([{"kind": "title", "large": words, "line": ""}], None) == ([1] if only_us else []), words
+    film_id, seen = _deck_film(world)
+    scenes = [{"kind": "title", "large": "Open deals", "line": "Look at our deals."}, {"kind": "end", "large": "Thank you", "line": "Come and see us."}]
+    world.films.change(film_id, seen["version"], {"scenes": scenes}, "")
+    assert world.films.view(film_id, "")["for_us"] == [1]
+    world.films._set(film_id, state="done", run={"file_id": world.review["id"]})
+    with pytest.raises(OutputError, match="your own people"):
+        world.films.in_draft(film_id, "", "Mei", seen_by_all=True)
+    assert "not for customers" in film.run_tool("film_state", {"film_id": film_id}, "Netie")

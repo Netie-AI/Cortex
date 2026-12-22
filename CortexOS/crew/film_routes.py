@@ -192,7 +192,7 @@ def build_film_router(crew: CrewApp, *, daily: bool = False) -> APIRouter:
     def draft(film_id: str, body: dict[str, Any] = Depends(_body)) -> dict[str, Any]:
         with _plain_errors():
             who = _person()
-            link, _, note = here().in_draft(film_id, who.id, who.name, seen_by_all=body.get("seen_by_all") is True).partition("|")
+            link, _, note = here().in_draft(film_id, who.id, who.name, seen_by_all=body.get("seen_by_all") is True, goes_out=body.get("goes_out") is True).partition("|")
             return {"link": link, "note": note}
 
     @router.get("/{film_id}/film")

@@ -245,6 +245,7 @@
     const need = [...f.problems, ...f.scene.flatMap((s, i) => s.wrong.length ? [`Scene ${i + 1} has something to put right.`] : [])], ready = !need.length && f.can_make;
     const main = off ? btn("Stop", () => Co.act(async () => { E.f = await api(`/film/${E.id}/stop`, { method: "POST" }); drawScreen(); drawSide(); }), { class: "fm-make", disabled: f.progress?.stopping }) : btn(f.state === "done" && !f.changed_since ? "Make it again" : "Make the film", start, { class: "fm-make" + (f.state === "done" && !f.changed_since ? "" : " btn--main"), disabled: !ready });
     if (f.state === "done" && f.file && !off) kids.push(h("div", { class: "fm-out" }, h("a", { class: "btn btn--main", href: f.file.url, download: f.file.name }, Look.icon("down"), "Download"), btn("Put it in a mail draft", toDraft), h("span", { class: "mute small" }, mb(f.file.size), f.changed_since && ", before your last changes")));
+    if (f.for_us.length && !off) kids.push(h("p", { class: "fm-note" }, ours(f)));
     if (!off && f.error && f.state !== "held") kids.push(h("p", { class: "fm-note", role: "alert" }, f.error));
     if (f.state === "stopped" && !off) kids.push(h("p", { class: "mute" }, "You stopped it. Nothing was kept of that try."));
     if (f.check.length && !off) kids.push(checkList(f));
@@ -278,10 +279,11 @@
     const box = Look.sheet({ title: "Who reads it", onclose: hush, body: f.voices.ready ? [list, h("div", { class: "fm-speed" }, speed), h("p", { class: "mute small" }, "Made on this computer, in English. Nothing you write leaves it. The first time takes a little longer.")] : [h("p", {}, f.voices.why), h("p", { class: "mute" }, "Until then a film has its words on the screen, timed to be read, and no sound."), h("p", { class: "mute small" }, f.voices.how)], actions: [btn("Done", () => box.close(), { class: "btn--main" })] });
   }
   function music() { const inp = h("input", { type: "file", accept: ".mp3,.m4a,.wav,audio/*", onchange: () => Co.act(async () => { const file = inp.files[0]; if (!file) return; const got = await api("/outputs/sound" + Co.qs({ filename: file.name }), { method: "POST", headers: { "content-type": "application/octet-stream" }, body: file }); await push({ sound: got.id }); Co.said("It plays quietly under the voice"); }) }); inp.click(); }
+  const ours = (f) => `${f.for_us.length === 1 ? `Scene ${f.for_us[0]} shows` : `Scenes ${f.for_us.slice(0, -1).join(", ")} and ${f.for_us.at(-1)} show`} figures for your own people, such as deals, costs or debts. This film is not for customers.`;
   async function toDraft() {
-    const put = (all) => Co.act(async () => { const got = await api(`/film/${E.id}/draft`, { json: { seen_by_all: all } }); if (got.note) Co.said("The film is in a new draft." + " " + got.note); Co.go(got.link.replace(/^#\//, "")); });
-    if (!E.f.private) return put(false);
-    const box = Look.sheet({ title: "Others will see this film", body: h("p", { class: "mute" }, "It is only yours now. Everybody who works with the mail can open a draft and the film in it."), actions: [btn("Leave it", () => box.close()), btn("Put it in the draft", () => { box.close(); put(true); }, { class: "btn--main" })] });
+    const put = (all) => Co.act(async () => { const got = await api(`/film/${E.id}/draft`, { json: { seen_by_all: all, goes_out: all } }); if (got.note) Co.said("The film is in a new draft." + " " + got.note); Co.go(got.link.replace(/^#\//, "")); });
+    if (!E.f.private && !E.f.for_us.length) return put(false);
+    const box = Look.sheet({ title: E.f.for_us.length ? "Is this for outside eyes?" : "Others will see this film", body: h("div", {}, E.f.for_us.length ? h("p", {}, ours(E.f)) : null, E.f.private ? h("p", { class: "mute" }, "It is only yours now. Everybody who works with the mail can open a draft and the film in it.") : null), actions: [btn("Leave it", () => box.close()), btn("Put it in the draft", () => { box.close(); put(true); }, { class: "btn--main" })] });
   }
 
   Co.page("films", { title: "Films", icon: "films", async render(el, r) {

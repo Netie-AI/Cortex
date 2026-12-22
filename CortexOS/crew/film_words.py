@@ -192,7 +192,12 @@ def line_for(slide: Mapping[str, Any]) -> str:
     return _line(title)
 
 
-_INSIDE = re.compile(r"\b(?:ow(?:e|es|ed|ing)|past (?:its )?due|late money|late customers?|largest customers?|best customers?|gone quiet|profit|margins?|suppliers?|stock|reorder|payment)\b", re.I)
+_INSIDE = re.compile(
+    r"\b(?:ow(?:e|es|ed|ing)|past (?:its )?due|overdue|late money|late customers?|largest customers?|best customers?|top customers?|gone quiet|profits?|margins?|suppliers?|stock|reorder|payments?|invoices?|receivables?|payables?"
+    r"|pipeline|deals?|negotiat\w*|quoted|quotes?|quotations?|win rate|won|lost|leads?|forecasts?|targets?|budgets?|costs?|cash|debts?|loans?|salar\w+|payroll|wages?|staff|headcount|churn|complaints?|refunds?"
+    r"|untung|rugi|hutang|gaji|kos|pembekal|stok|invois|sebut harga)\b|\u5229\u6da6|\u6210\u672c|\u6b20|\u4f9b\u5e94\u5546|\u5e93\u5b58|\u5de5\u8d44|\u5546\u673a|\u62a5\u4ef7|\u9884\u6d4b|\u9884\u7b97",
+    re.I,
+)
 
 
 def inside(slide: Mapping[str, Any]) -> bool:
@@ -200,6 +205,18 @@ def inside(slide: Mapping[str, Any]) -> bool:
     words = [slide.get("title"), slide.get("kicker"), *(k.get("label") for k in _kpis(slide))]
     words += [b.get("title") for b in slide.get("blocks") or [] if isinstance(b, Mapping)]
     return bool(_INSIDE.search(" ".join(clean(w, 200) for w in words if w)))
+
+
+def for_us(scenes: Sequence[Mapping[str, Any]], deck: Mapping[str, Any] | None) -> list[int]:
+    """The scenes that show what is only for the company's own people, counted from 1: by their slide, or by the words on them."""
+    slides = (deck or {}).get("slides") or []
+    out = []
+    for i, scene in enumerate(scenes, 1):
+        n = scene.get("slide")
+        by_slide = scene.get("kind") == "slide" and isinstance(n, int) and 0 <= n < len(slides) and inside(slides[n])
+        if by_slide or _INSIDE.search(" ".join(str(scene.get(k) or "") for k in ("large", "small", "title", "line"))):
+            out.append(i)
+    return out
 
 
 def usable(deck: Mapping[str, Any], shape: str = "16:9") -> list[dict[str, Any]]:

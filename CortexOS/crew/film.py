@@ -171,7 +171,7 @@ class Films:
         return {
             **self.short(row), "version": row["version"], "deck": self._file(body.get("deck"), viewer), "lang": body["lang"], "voice": body["voice"], "speed": body["speed"], "sound": self._file(body.get("sound"), viewer), "say": body.get("say") or {},
             "sources": body.get("sources") or {}, "clips": [{**c, "url": f"/crew/film/{film_id}/clips/{c['id']}"} for c in clips.values()], "slides": film_words.usable(deck, body["shape"]) if deck else [],
-            "scene": [{**s, **line} for s, line in zip(body["scenes"], lines, strict=True)], "words": sum(x["words"] for x in lines), "length": round(sum(x["seconds"] for x in lines), 1), "problems": problems,
+            "scene": [{**s, **line} for s, line in zip(body["scenes"], lines, strict=True)], "words": sum(x["words"] for x in lines), "length": round(sum(x["seconds"] for x in lines), 1), "problems": problems, "for_us": film_words.for_us(body["scenes"], deck),
             "can_make": row["state"] != MAKING and not problems and not any(x["wrong"] for x in lines) and not secret, "speaks": _speaks(body, voice), "voices": voice, "check": run.get("check") or [], "accepted": run.get("accepted") or [],
             "mended": run.get("mended") or [], "notes": run.get("notes") or [], "changed_since": bool(run.get("version") and run["version"] != row["version"]), "held": f"/crew/film/{film_id}/film" if run.get("held") and not _shows_secret(run) else "", "steps": run.get("steps") or [],
         }  # fmt: skip
@@ -546,7 +546,7 @@ class Films:
             self.service._put(self.service.root / f"{file['id']}.jpg", (self.folder(row["id"]) / "still.jpg").read_bytes())
         return self.service.file(file["id"])
 
-    def in_draft(self, film_id: str, viewer: str, who: str, *, seen_by_all: bool = False) -> str:
+    def in_draft(self, film_id: str, viewer: str, who: str, *, seen_by_all: bool = False, goes_out: bool = False) -> str:
         """Put the finished film in a new mail draft, for a person to write and send. Gives the draft's link."""
         from CortexOS.crew import mail
 
@@ -556,6 +556,8 @@ class Films:
             raise OutputError("Only a film that passed its check can go in a draft.", status=409)
         if row["private_to"] and not seen_by_all:
             raise OutputError("This film is only yours, and everybody who works with the mail sees a draft. Say yes to that first.", status=409)
+        if not goes_out and self.view(film_id, viewer)["for_us"]:
+            raise OutputError("This film shows figures that are for your own people, such as deals, costs or debts. Say yes to that first.", status=409)
         if mail._root is None:
             raise OutputError("The Mail page is not in this copy. Download the film and add it to a mail yourself.", status=503)
         note = ""
@@ -1088,9 +1090,14 @@ def run_tool(name: str, args: Mapping[str, Any], who: str) -> str:
             why = [*seen["problems"], *(f"Scene {i + 1}: {w}" for i, s in enumerate(seen["scene"]) for w in s["wrong"])]
             return f"NOT MADE. It is written and waits at {link} (id {film_id}). What stops it:\n- " + "\n- ".join(why)
         films.make(film_id, viewer, who)
-        return f"Started, not finished: a film of about {seen['length']:.0f} seconds, at {link} (id {film_id}). {seen['speaks']['why']} Ask film_state before you say that it is done."
+        return f"Started, not finished: a film of about {seen['length']:.0f} seconds, at {link} (id {film_id}). {seen['speaks']['why']}{_ours(seen)} Ask film_state before you say that it is done."
     except OutputError as exc:
         return f"DENIED: {exc}" + "".join(f"\n- {r}" for r in exc.reasons)
+
+
+def _ours(seen: Mapping[str, Any]) -> str:
+    n = seen["for_us"]
+    return f" Tell the person: scene {', '.join(map(str, n))} {'shows' if len(n) == 1 else 'show'} figures for their own people, such as deals, costs or debts, so this film is not for customers." if n else ""
 
 
 def _told(seen: Mapping[str, Any]) -> str:
@@ -1101,6 +1108,8 @@ def _told(seen: Mapping[str, Any]) -> str:
     lines += [f"- {x['title']}: {'yes' if x['ok'] else 'NOT LOOKED AT' if x['ok'] is None else 'NO'}. {x['said']}" for x in seen["check"]]
     if seen["file"]:
         lines.append(f"File: {seen['file']['name']} ({seen['file']['url']})")
+    if note := _ours(seen).strip():
+        lines.append(note)
     if seen["error"]:
         lines.append(seen["error"])
     return "\n".join(lines)
