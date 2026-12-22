@@ -22,7 +22,15 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from CortexOS.crew import activity, business_ask, company, connections, gather, outputs
+from CortexOS.crew import (
+    activity,
+    business_ask,
+    company,
+    connections,
+    gather,
+    gather_services,
+    outputs,
+)
 from CortexOS.crew.outputs_figures import OutputError
 
 if TYPE_CHECKING:
@@ -252,6 +260,7 @@ class _Build:
 class ServiceIn(BaseModel):
     service: str = Field(max_length=40)
     values: dict[str, str]
+    keep: bool = False
 
 
 class SpaceIn(BaseModel):
@@ -272,7 +281,8 @@ def _space() -> str:
     return space
 
 
-def build_company_app(crew: CrewApp) -> APIRouter:
+def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None) -> APIRouter:
+    """``vault`` keeps the keys of online services that stay connected. Without it they are read once."""
     from CortexOS.crew.activity_routes import build_activity_router
     from CortexOS.crew.company_routes import build_company_router
     from CortexOS.crew.gather_routes import build_gather_router
@@ -280,7 +290,7 @@ def build_company_app(crew: CrewApp) -> APIRouter:
 
     global _gather, _views
     data_dir = crew.settings.data_dir
-    store = _gather = gather.GatherStore(data_dir, _audit)
+    store = _gather = gather.GatherStore(data_dir, _audit, vault)
     views = _views = _Views()
     build = _Build(views)
     whole = APIRouter()
@@ -331,23 +341,15 @@ def build_company_app(crew: CrewApp) -> APIRouter:
 
     @own.post("/gather/{setup_id}/service")
     def service(setup_id: str, body: ServiceIn) -> dict[str, Any]:
-        added = []
         try:
-            store.status(setup_id)  # an unknown setup is refused before the key is used
-            got = connections.pull(body.service, body.values)
-            for table, rows in got["tables"].items():
-                if rows:
-                    data = json.dumps(rows, ensure_ascii=False).encode()
-                    name = f"{body.service}_{table}.json"
-                    added.append(store.add_file(setup_id, name, data, f"online service {body.service}"))
+            got = gather_services.connect(store, setup_id, body.service, body.values, body.keep)
         except connections.ConnectionProblem as exc:
             _audit("person", "connected a service", body.service[:40], "failed")
             raise HTTPException(422, str(exc)) from None
         except gather.GatherError as exc:
             raise HTTPException(exc.code, str(exc)) from None
-        counts = {t: len(r) for t, r in got["tables"].items()}
-        _audit("person", "connected a service", body.service, "ok", counts)
-        return {"sources": added, "rows": counts, "notes": got["notes"]}
+        _audit("person", "connected a service", body.service, "ok", got["rows"])
+        return got
 
     whole.include_router(own)
     whole.include_router(activity_router)

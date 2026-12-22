@@ -115,6 +115,7 @@ INTERNAL_TOOLS = frozenset(
         "draft_email",
         "gathered_data",
         "search_gathered_text",
+        "read_services_again",
     }
 )
 

@@ -30,6 +30,7 @@ dependencies = [
     "sqlglot>=25",
     "openpyxl>=3.1",
     "pypdf>=6",  # words from PDF files a customer drops in (BSD-3-Clause)
+    "pdfminer.six>=20260107",  # places of words and lines, for tables in PDFs (MIT; its two dependencies are here already; this version loads no pickle files)
     "qrcode>=7.4",
     "pillow>=13.0.0",
     "pytz>=2024.1",
