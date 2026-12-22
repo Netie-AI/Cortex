@@ -16,6 +16,10 @@
    Look.key(keys, text, run, where)       a key for the "?" list. where: "Everywhere" or a page's title. run may be left out
    Look.command(fn)                       fn(words) gives extra lines for the command bar: {name, more, kind, go}
    Look.slot(name, fn)                    fills a place another page left free. Places: today-ready, customer-ask
+   Look.ready(cards)                      what Netie has ready, shown first on Today. A card:
+     {id, title, why, basis, learned, picture, open(), good(), change(words), not()}
+     picture: {kind: "slide", title, points: [{label, value}], note} | {kind: "rows", title, columns, rows, note} | {kind: "text", title, text} | {kind: "image", src, alt}
+   Look.tally(el, key, text)              writes a figure; its digits run only when it differs from last time
    Look.context({kind, id, name})         says which record is open, for the dock
    Look.dock.mount(fn)                    fn(root, dock) fills the dock and may give back {context(c), opened(), closed(), ask(text)}
    Look.dock.open(text), .close(), .toggle(), .isOpen, .now  now is {page, id, title, kind, name}
@@ -44,7 +48,7 @@ const Look = globalThis.Look = (() => {
     const id = "tile" + ++faceN, cut = svg("clipPath", { id }, svg("path", { d: N }));
     const el = doc.createElement("span"); el.className = "tile"; el.style.width = el.style.height = size + "px";
     el.append(svg("svg", { viewBox: "0 0 512 512", "aria-hidden": "true", focusable: "false" }, svg("defs", {}, cut), svg("rect", { class: "tile__field", width: 512, height: 512 }), svg("path", { class: "tile__n", d: N }),
-      svg("g", { "clip-path": `url(#${id})` }, svg("path", { class: "tile__light", d: "M199 352V256C199 205 232 175 288 175C330 175 353 200 353 249V352" })), svg("circle", { class: "tile__dot", cx: 276, cy: 308, r: 38 })));
+      svg("g", { "clip-path": `url(#${id})` }, svg("path", { class: "tile__light", d: "M199 352V256C199 205 232 175 288 175C330 175 353 200 353 249V352" })), svg("circle", { class: "tile__dot", cx: 496, cy: 16, r: 66 })));
     if (label) { el.setAttribute("role", "img"); el.setAttribute("aria-label", label); }
     el.set = (s) => { el.dataset.state = s; return el; };
     if (live) LIVE.add(el);
@@ -55,7 +59,7 @@ const Look = globalThis.Look = (() => {
   /* ---- glass: the light on the edge follows the pointer ---- */
   function light() {
     if (!matchMedia("(hover: hover)").matches) return;
-    let last = null, wait = 0;
+    let last = null, wait = 0; addEventListener("pointerdown", (e) => { const s = doc.documentElement.style; s.setProperty("--at-x", e.clientX + "px"); s.setProperty("--at-y", e.clientY + "px"); }, { passive: true, capture: true });
     addEventListener("pointermove", (e) => { last = e; if (wait) return; wait = requestAnimationFrame(() => { wait = 0; const g = last.target.closest?.(".glass"); if (g) g.style.setProperty("--mx", Math.round(last.clientX - g.getBoundingClientRect().left) + "px"); }); }, { passive: true });
   }
 
@@ -68,10 +72,11 @@ const Look = globalThis.Look = (() => {
     const close = (focus = true) => { if (gone) return; gone = true; shut = null; removeEventListener("pointerdown", away, true); removeEventListener("resize", drop); removeEventListener("scroll", scrolled, true); el.classList.remove("is-open"); if (focus && back?.isConnected) back.focus({ preventScroll: true }); setTimeout(() => el.remove(), calm() ? 0 : 130); };
     const drop = () => close(false), away = (e) => { if (!el.contains(e.target)) close(false); }, scrolled = (e) => { if (!el.contains(e.target)) close(false); };
     if (title) el.append(h("p", { class: "menu__t", role: "presentation" }, title));
+    const icons = items.some((x) => x.icon);
     for (const it of items) {
       if (it === "-") { el.append(h("hr", { role: "separator" })); continue; }
       el.append(h("button", { type: "button", class: "menu__i" + (it.bad ? " is-bad" : ""), role: it.on === undefined ? "menuitem" : "menuitemradio", tabindex: "-1", "aria-checked": it.on === undefined ? null : String(!!it.on), "aria-disabled": it.off ? "true" : null, onpointerenter: (e) => e.currentTarget.focus({ preventScroll: true }), onclick: () => { if (it.off) return; close(); it.run?.(); } },
-        it.icon instanceof Node ? it.icon : it.icon ? icon(it.icon) : null, h("span", {}, it.text), it.on ? icon("check") : null, it.key && h("kbd", {}, it.key)));
+        it.icon instanceof Node ? it.icon : it.icon ? icon(it.icon) : icons ? h("i") : null, h("span", {}, it.text), it.on ? icon("check") : null, it.key && h("kbd", {}, it.key)));
     }
     const all = () => [...el.querySelectorAll(".menu__i")], step = (n) => { const a = all(), i = a.indexOf(doc.activeElement); a[(i + n + a.length) % a.length]?.focus(); };
     let typed = "", typedAt = 0;
@@ -108,14 +113,14 @@ const Look = globalThis.Look = (() => {
 
   /* ---- motion ---- */
   let springs = null; const spring = () => springs ??= getComputedStyle(doc.documentElement).getPropertyValue("--spring").trim() || "ease-out";
-  const named = (e) => e.dataset.m ?? e.dataset.k, places = (box, sel) => new Map([...box.querySelectorAll(sel)].map((e) => [named(e), e.getBoundingClientRect()]));
+  const named = (e) => e.dataset.m ?? e.dataset.k, places = (box, sel) => new Map([...box.querySelectorAll(sel)].map((e) => [named(e), Object.assign(e.getBoundingClientRect(), { tilt: Number(e.dataset.tilt) || 0 })]));
   async function move(box, change, sel = "[data-k]") {
     const from = calm() ? null : places(box, sel); await change(); if (!from?.size) return; let n = 0;
     for (const e of box.querySelectorAll(sel)) {
       const a = from.get(named(e)), b = e.getBoundingClientRect(); if (b.bottom < -200 || b.top > innerHeight + 200 || n > 80) continue;
       if (!a) { n++; e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220 }); continue; }
-      const x = a.left - b.left, y = a.top - b.top; if (Math.abs(x) + Math.abs(y) < 1) continue; n++;
-      try { e.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], { duration: 360, easing: spring() }); } catch { e.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], { duration: 300, easing: "ease-out" }); }
+      const x = a.left - b.left, y = a.top - b.top; if (Math.abs(x) + Math.abs(y) < 1) continue; n++; if (a.tilt) { e.style.zIndex = 5; setTimeout(() => { e.style.zIndex = ""; }, 420); }
+      try { e.animate([{ transform: `translate(${x}px, ${y}px) rotate(${a.tilt}deg)` }, { transform: "none" }], { duration: a.tilt ? 460 : 360, easing: spring() }); } catch { e.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], { duration: 300, easing: "ease-out" }); }
     }
   }
   let going = null;
@@ -123,6 +128,40 @@ const Look = globalThis.Look = (() => {
     going?.skipTransition(); if (!doc.startViewTransition || calm() || doc.hidden) { change(); return Promise.resolve(); }
     doc.documentElement.dataset.go = way; const t = going = doc.startViewTransition(change);
     t.ready.catch(() => {}); t.finished.finally(() => { if (going === t) { going = null; delete doc.documentElement.dataset.go; } }).catch(() => {}); return t.updateCallbackDone.catch(() => {});
+  }
+
+  /* A figure that changed runs to its new value. The first time, and when nothing changed, it is just there. */
+  const SEEN = new Map();
+  function tally(el, key, text) {
+    const was = SEEN.get(key), part = (t) => /^(\D*?)(-?[\d,]+(?:\.\d+)?)(\D*)$/.exec(t || ""), a = part(was), b = part(text); SEEN.set(key, text); el.textContent = text;
+    if (!a || !b || was === text || a[1] !== b[1] || calm() || doc.hidden) return el;
+    const n = (t) => Number(t.replace(/,/g, "")), from = n(a[2]), to = n(b[2]), dp = (b[2].split(".")[1] || "").length, t0 = performance.now(), say = (v) => b[1] + v.toLocaleString("en-GB", { minimumFractionDigits: dp, maximumFractionDigits: dp }) + b[3];
+    el.setAttribute("aria-label", text); const step = (now) => { const k = Math.min(1, (now - t0) / 480), e = 1 - (1 - k) ** 3; if (k < 1) { el.textContent = say(from + (to - from) * e); requestAnimationFrame(step); } else { el.textContent = text; el.removeAttribute("aria-label"); } }; requestAnimationFrame(step); return el;
+  }
+
+  /* ---- what Netie has ready ---- */
+  let cards = [], cardAt = 0;
+  function ready(list) { cards = (list || []).filter((c) => c && c.title); cardAt = Math.min(cardAt, Math.max(0, cards.length - 1)); if (globalThis.Co?.route?.().page === "today") Co.redraw(); if (cards.length) state("ready"); else if (mood === "ready") state("still"); }
+  function slide(p) {
+    if (p?.kind === "image") return h("img", { src: p.src, alt: p.alt || "" });
+    const el = h("div", { class: "slide" }, p?.title && h("b", {}, p.title));
+    if (p?.kind === "slide" && p.points?.length) {
+      const top = Math.max(...p.points.map((x) => Number(x.value) || 0), 1), n = p.points.length, w = 300 / n, g = svg("svg", { viewBox: "0 0 300 104", preserveAspectRatio: "none", "aria-hidden": "true" });
+      p.points.forEach((x, i) => { const t = Math.max(2, (Number(x.value) || 0) / top * 100); g.append(svg("rect", { x: i * w + w * .14, y: 102 - t, width: w * .72, height: t, fill: i === n - 1 ? "#0d6b5c" : "#9cc4bb" })); }); g.append(svg("rect", { x: 0, y: 102.5, width: 300, height: 1, fill: "#55655f" })); el.append(g);
+    } else if (p?.kind === "rows") el.append(h("table", {}, h("thead", {}, h("tr", {}, p.columns.slice(0, 4).map((c) => h("th", {}, c)))), h("tbody", {}, p.rows.slice(0, 5).map((r) => h("tr", {}, r.slice(0, 4).map((v) => h("td", {}, v ?? ""))))))); else if (p?.text) el.append(h("p", {}, String(p.text).slice(0, 420)));
+    if (p?.note) el.append(h("small", { style: "margin-top:auto" }, p.note)); return el;
+  }
+  /* The first piece on Today. Nothing happens to a draft until one of the three answers is pressed. */
+  function hero() {
+    const c = cards[cardAt]; if (!c) return null; const pic = slide(c.picture), drop = async (run, words) => { await Co.act(async () => { await run?.(); cards = cards.filter((x) => x !== c); cardAt = 0; if (!cards.length) state("still"); if (words) Co.said(words); Co.redraw(); }); };
+    const say = h("textarea", { rows: 1, "aria-label": "What to change", "data-k": "hero-say", placeholder: "Such as: shorter titles, RM first", maxlength: 2000, onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.target.form.requestSubmit(); } } });
+    const form = h("form", { class: "note-in", hidden: true, onsubmit: (e) => { e.preventDefault(); const t = say.value.trim(); if (t) drop(() => c.change?.(t), "Netie is changing it"); } }, say, h("button", { type: "submit", class: "btn btn--main" }, "Send"));
+    const turn = (by) => { cardAt = (cardAt + by + cards.length) % cards.length; Co.redraw(); };
+    return h("section", { class: "hero" + (cards.length > 1 ? " is-stack" : ""), "aria-label": "Netie has this ready", "data-m": "hero" + c.id },
+      c.open ? h("button", { type: "button", class: "hero__pic", "aria-label": "Open " + c.title, onclick: () => Co.act(c.open) }, pic) : h("div", { class: "hero__pic" }, pic),
+      h("div", { class: "hero__say" }, h("div", { class: "hero__top" }, face("ready", { size: 24 }), h("h2", {}, "Netie has this ready"), cards.length > 1 && h("div", { class: "hero__n" }, h("button", { type: "button", class: "icon", "aria-label": "The one before", onclick: () => turn(-1) }, icon("back")), `${cardAt + 1} of ${cards.length}`, h("button", { type: "button", class: "icon", "aria-label": "The next one", onclick: () => turn(1), style: "transform:scaleX(-1)" }, icon("back")))),
+        h("h3", {}, c.title), c.why && h("p", {}, c.why), (c.basis || c.learned) && h("p", { class: "mute" }, [c.basis && "Based on " + c.basis + ".", c.learned].filter(Boolean).join(" ")),
+        h("div", { class: "hero__do" }, h("button", { type: "button", class: "btn btn--main", "data-row": "hero", onclick: () => drop(c.good, "Kept. The next one will be like this.") }, "Good"), h("button", { type: "button", class: "btn", "aria-expanded": "false", onclick: (e) => { form.hidden = !form.hidden; e.currentTarget.setAttribute("aria-expanded", String(!form.hidden)); if (!form.hidden) say.focus(); } }, "Change something"), h("button", { type: "button", class: "btn btn--quiet", onclick: () => drop(c.not, "Put away. Nothing was kept.") }, "Not this")), form));
   }
 
   /* ---- many at once. rows() gives the ids on screen in order; bar(ids) gives the buttons ---- */
@@ -202,5 +241,5 @@ const Look = globalThis.Look = (() => {
     if ($("dockBtn")) $("dockBtn").onclick = dock.toggle;
     let was = ""; try { was = localStorage.getItem("netie:dock"); } catch { /* private window */ } if (was === "1" && innerWidth >= 1280) { const at = doc.activeElement; dock.open(); at?.focus?.({ preventScroll: true }); if (at === doc.body) doc.activeElement?.blur(); }
   }
-  return { face, state, icon, menu, onMenu, sheet, toast, skeleton, move, go, picks, edit, key, command, slot, context, dock, arrive, helpers, standIn, showKeys, calm, start, KEYS, COMMANDS, ICONS, get mood() { return mood; } };
+  return { face, state, icon, menu, onMenu, sheet, toast, skeleton, move, go, picks, edit, key, command, slot, ready, hero, tally, context, dock, arrive, helpers, standIn, showKeys, calm, start, KEYS, COMMANDS, ICONS, get mood() { return mood; } };
 })();

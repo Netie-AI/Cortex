@@ -19,7 +19,7 @@
   /* ---- rows ---- */
   const dueCell = (d) => d.text && h("span", { class: "r__cell" + (d.late ? " late" : "") }, d.text);
   Co.taskLine = (t) => h("li", { class: "r" + (t.status === "done" ? " is-done" : ""), "data-m": "t" + t.id, "data-id": t.id }, Co.dot(t, () => Co.setStatus(t, t.status === "done" ? "todo" : "done")),
-    h("div", {}, h("button", { type: "button", class: "plain name", "data-k": "t" + t.id, "data-row": t.id, onclick: () => Co.act(() => Co.taskForm(t)) }, Co.title(t)), h("span", { class: "r__m" }, [Co.shortId(t), Co.nameOf(t.account_id), t.owner && t.owner !== "me" && Co.who(t.owner) + (Co.isHelper(t.owner) ? " (helper)" : "")].filter(Boolean).join(", "))), dueCell(t.status === "done" ? { text: "Done" } : Co.due(t.due_on)));
+    h("div", {}, h("button", { type: "button", class: "plain name", "data-k": "t" + t.id, "data-row": t.id, onclick: () => Co.act(() => Co.taskForm(t)) }, Co.title(t)), h("span", { class: "r__m" }, [Co.shortId(t), !Co.route().id && Co.nameOf(t.account_id), t.owner && t.owner !== "me" && Co.who(t.owner) + (Co.isHelper(t.owner) ? " (helper)" : "")].filter(Boolean).join(", "))), dueCell(t.status === "done" ? { text: "Done" } : Co.due(t.due_on)));
   const nextStep = (d) => Co.form({ title: "Next step: " + Co.title(d), ok: "Save next step", fields: [{ name: "next_step", label: "What happens next", required: true, placeholder: "Send the revised quote" }, { name: "next_on", label: "When", type: "date", value: Co.plusDays(1) }], submit: (f) => Co.save("deals", d, Co.orNull(f), "Next step saved") });
   Co.nextStep = nextStep;
   const dealLine = (d, due) => h("li", { class: "r", "data-m": "d" + d.id, "data-id": d.id, "data-deal": "1" }, Look.icon("deals"),
@@ -39,14 +39,19 @@
     const say = [d.waiting.length && [jump("Needs your yes", Co.some(d.waiting.length, "request"), "ask-ink"), d.waiting.length === 1 ? " needs your yes" : " need your yes"], p.late.length && [jump("Late", Co.some(p.late.length, "thing"), "late"), p.late.length === 1 ? " is late" : " are late"], p.today.length && [jump("Today", String(p.today.length)), p.today.length === 1 ? " is due today" : " are due today"], p.waiting.length && [jump("Waiting on you", String(p.waiting.length)), p.waiting.length === 1 ? " waits on you" : " wait on you"], p.stuck.length && [jump("Deals with no next step", Co.some(p.stuck.length, "deal")), p.stuck.length === 1 ? " has no next step" : " have no next step"]].filter(Boolean);
     const line = say.flatMap((x, i) => [i === 0 ? "" : i === say.length - 1 ? " and " : ", ", x]);
     return h("header", { class: "brief" }, h("h1", {}, h("span", {}, `Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}. It is ${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}. `), say.length ? [line, "."] : d.isNew ? "Let us set up your company." : "Nothing is waiting for you."),
-      h("div", { class: "acts" }, btn("New deal", () => Co.act(() => Co.dealForm(null))), btn("New task", () => Co.act(() => Co.taskForm(null)), { class: "btn--main" })));
+      h("div", { class: "acts" }, btn("New deal", () => Co.act(() => Co.dealForm(null))), btn("New task", () => Co.act(() => Co.taskForm(null)), { class: d.hero ? "" : "btn--main" })));
   }
 
   /* ---- four figures. They come a moment later than the page and keep their place ---- */
+  /* The last 12 months or weeks as one thin line, for the figures that have them. */
+  function spark(xs) {
+    if (!xs || xs.length < 3) return null; const lo = Math.min(...xs), hi = Math.max(...xs), at = xs.map((v, i) => [2 + i * 98 / (xs.length - 1), 28 - (v - lo) / (hi - lo || 1) * 24]);
+    return Co.svg("svg", { class: "spark", viewBox: "0 0 104 32", "aria-hidden": "true" }, Co.svg("path", { d: "M" + at.map((p) => p.map((n) => n.toFixed(1)).join(" ")).join("L") }), Co.svg("circle", { cx: at.at(-1)[0].toFixed(1), cy: at.at(-1)[1].toFixed(1), r: 2.6 }));
+  }
   let figs = null, figsAt = 0;
   function figures() {
     const box = h("div", { class: "figs", "aria-label": "Figures", role: "group" });
-    const put = () => box.replaceChildren(...(figs.length ? figs.map((f) => h("a", { class: "fig", href: "#/numbers" }, h("h2", { title: f.title }, f.title), h("p", { class: "fig__v" }, f.value), h("p", { class: "fig__n" }, f.note || f.when))) : [h("p", { class: "figs__none mute" }, "Sales, money owed and orders show here once your files are in. ", link("Set up", "#/setup"))]));
+    const put = () => box.replaceChildren(...(figs.length ? figs.map((f) => h("a", { class: "fig", href: "#/numbers?figure=" + encodeURIComponent(f.tile.id), "data-k": "fig" + f.title }, h("h2", { title: f.title }, f.title), h("div", { class: "fig__s" }, Look.tally(h("p", { class: "fig__v" }), f.title, f.value), spark(f.line)), h("p", { class: "fig__n" }, f.note || f.when))) : [h("p", { class: "figs__none mute" }, "Sales, money owed and orders show here once your files are in. ", link("Set up", "#/setup"))]));
     if (figs) put(); else box.replaceChildren(...[0, 1, 2, 3].map(() => h("div", { class: "fig" }, h("div", { class: "bone" }), h("div", { class: "bone" }))));
     if (!figs || Date.now() - figsAt > 60000) api("/company/numbers").then((v) => Co.topFigures(v), () => []).then((f) => { figs = f; figsAt = Date.now(); put(); });
     return box;
@@ -56,7 +61,7 @@
   function since(d) {
     if (!d.log && !d.past) return h("p", { class: "mute" }, "What changed could not be read just now.");
     const from = Co.day(Co.plusDays(-1)), own = /^(create|update|delete|undo|import)$/;
-    const all = [...(d.past || []).filter((x) => Co.at(x) >= from).map((x) => ({ at: Co.at(x), who: x.who, text: Co.changeText(x) })), ...(d.log || []).filter((x) => Co.isHelper(x.who) && !own.test(x.action)).map((x) => ({ at: Co.at(x), who: x.who, text: Co.didText(x), bad: /^Not done/.test(Co.didText(x)) }))].sort((a, b) => b.at - a.at);
+    const all = [...(d.past || []).filter((x) => Co.at(x) >= from && !x.undone_by && x.action !== "undo").map((x) => ({ at: Co.at(x), who: x.who, text: Co.changeText(x) })), ...(d.log || []).filter((x) => Co.isHelper(x.who) && !own.test(x.action)).map((x) => ({ at: Co.at(x), who: x.who, text: Co.didText(x), bad: /^Not done/.test(Co.didText(x)) }))].sort((a, b) => b.at - a.at);
     if (!all.length) return h("p", { class: "mute" }, "Nothing has changed since yesterday.");
     return [h("ul", { class: "since" }, all.slice(0, 8).map((x) => h("li", { class: x.bad ? "is-bad" : null }, x.text, h("small", {}, `${Co.who(x.who) || "Someone"}, ${Co.iso(x.at) === Co.iso() ? "" : "yesterday "}${Co.clock(x.at)}`)))), h("a", { href: "#/activity?days=1", class: "btn btn--small" }, all.length > 8 ? `See all ${all.length} changes` : "See all activity")];
   }
@@ -64,12 +69,12 @@
   let data = null;
   function draw(el) {
     const d = data, p = d.p;
-    el.append(brief(d));
+    const top = d.isNew ? null : Look.hero(); d.hero = !!top; el.append(brief(d));
     if (d.isNew) { el.append(Co.empty("Start with the files you already have", "Drop in your customer list, invoices or price list. Netie cleans them, shows you what it kept, and then you can ask questions about them.", link("Set up", "#/setup", "btn btn--main"), btn("Add a customer by hand", () => Co.act(() => Co.accountForm(null))))); return; }
-    el.append(figures());
+    Co.add(el, [top, figures()]);
     const main = h("div"), side = h("aside", {}, section("Since yesterday", "", since(d))), ready = Look.slot("today-ready")?.();
     if (ready) main.append(ready);
-    if (d.waiting.length) { const s = section("Needs your yes", "", d.waiting.map((c) => h("div", { class: "ready", "data-m": "c" + (c.id || c.bot.id) }, Look.face("ready", { size: 30 }), h("div", {}, h("b", {}, `${c.bot.name} ${asks(c)}`), h("small", {}, [c.args?.url, Co.at(c) && "Asked at " + Co.clock(Co.at(c))].filter(Boolean).join(", "))), link("Look and answer", "#/helpers/" + encodeURIComponent(c.bot.id), "btn btn--ask")))); s.dataset.part = "Needs your yes"; main.append(s); }
+    if (d.waiting.length) { const s = section("Needs your yes", "", d.waiting.map((c) => h("div", { class: "ready", "data-m": "c" + (c.id || c.bot.id) }, Look.face("ready", { size: 30 }), h("div", {}, h("b", {}, `${c.bot.name} ${asks(c)}`), h("small", {}, [c.args?.url, Co.at(c) && "asked at " + Co.clock(Co.at(c))].filter(Boolean).join(", "))), link("Look and answer", "#/helpers/" + encodeURIComponent(c.bot.id), "btn btn--ask")))); s.dataset.part = "Needs your yes"; main.append(s); }
     const line = (t) => t.kind === "deals" ? dealLine(t, Co.due(t.next_on)) : Co.taskLine(t);
     if (p.late.length) main.append(list("Late", "", p.late, line));
     if (p.today.length) main.append(list("Today", "", p.today, line));

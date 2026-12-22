@@ -307,9 +307,12 @@ class Handler(BaseHTTPRequestHandler):
         parts = [unquote(p) for p in url.path.strip("/").split("/")]
         if parts[0] != "crew":
             name = "app.html" if parts[0] in {"", "app"} else "/".join(parts)
-            path = UI / name
+            path = Path(__file__).with_name("crew_ready_sample.js") if name == "ready-sample.js" else UI / name
             if (len(parts) == 1 or parts[0] == "art") and ".." not in parts and path.suffix in TYPES and path.is_file():
-                return self._send(200, path.read_bytes(), TYPES[path.suffix] + "; charset=utf-8")
+                body = path.read_bytes()
+                if name == "app.html" and self.company.mode == "full":  # made-up drafts for the first piece on Today
+                    body = body.replace(b"</body>", b'  <script src="/ready-sample.js"></script>\n</body>')
+                return self._send(200, body, TYPES[path.suffix] + "; charset=utf-8")
             return self._json({"detail": "Not Found"}, 404)
         if parts[1] == "spaces" and parts[-1] == "events":
             return self._stream()

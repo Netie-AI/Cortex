@@ -248,16 +248,18 @@ const Co = (() => {
 
   /* Where a task is, as a small round button: empty, half, waiting, ticked. */
   let fresh = null;
+  const glyph = (s) => svg("svg", { viewBox: "0 0 18 18", "aria-hidden": "true" }, s === "done" ? svg("circle", { class: "fill", cx: 9, cy: 9, r: 8 }) : svg("circle", { class: "ring", cx: 9, cy: 9, r: 7 }), s === "doing" ? svg("path", { class: "fill", d: "M9 5a4 4 0 0 1 0 8z" }) : null, s === "waiting" ? svg("path", { class: "ring", d: "M7.4 6.6v4.8M10.6 6.6v4.8" }) : null, s === "done" ? svg("path", { class: "tick", d: "M5.5 9.3l2.4 2.4 4.6-5" }) : null);
+  const mini = (s) => { const g = glyph(s); g.setAttribute("class", "dotmark"); return g; };
   function dot(t, onclick) {
     const s = t.status || "todo", isNew = fresh === t.id && s === "done", next = s === "done" ? "To do" : "Done";
     return h("button", { type: "button", class: "dotbtn" + (isNew ? " is-new" : ""), "data-s": s, "aria-label": `${word(STATUS, s)}. Mark ${next.toLowerCase()}: ${title(t)}`, title: "Mark " + next.toLowerCase(), onclick },
-      svg("svg", { viewBox: "0 0 18 18", "aria-hidden": "true" }, s === "done" ? svg("circle", { class: "fill", cx: 9, cy: 9, r: 8 }) : svg("circle", { class: "ring", cx: 9, cy: 9, r: 7 }), s === "doing" ? svg("path", { class: "fill", d: "M9 5a4 4 0 0 1 0 8z" }) : null, s === "waiting" ? svg("path", { class: "ring", d: "M7.4 6.6v4.8M10.6 6.6v4.8" }) : null, s === "done" ? svg("path", { class: "tick", d: "M5.5 9.3l2.4 2.4 4.6-5" }) : null));
+      glyph(s));
   }
   const setStatus = (t, status) => { fresh = t.id; return act(() => quick("tasks", t, { status }, `${shortId(t)} ${status === "done" ? "done" : "moved to " + word(STATUS, status)}`)); };
   const askAbout = (what) => Look.dock.open(`About ${what}: `);
   const NEXT = () => [["Today", iso()], ["Tomorrow", plusDays(1)], ["Next Monday", plusDays(((8 - new Date().getDay()) % 7) || 7)], ["No date", null]];
   /* The same actions as the buttons, for a right click or the menu key. */
-  const taskMenu = (t) => [{ text: "Open", icon: "open", key: "Enter", run: () => act(() => taskForm(t)) }, { text: "Ask Netie about this", icon: "netie", run: () => askAbout(`task ${shortId(t)}, ${title(t)}`) }, "-", ...STATUS.map(([k, n], i) => ({ text: n, key: String(i + 1), on: t.status === k, run: () => t.status !== k && setStatus(t, k) })), "-",
+  const taskMenu = (t) => [{ text: "Open", icon: "open", key: "Enter", run: () => act(() => taskForm(t)) }, { text: "Ask Netie about this", icon: "netie", run: () => askAbout(`task ${shortId(t)}, ${title(t)}`) }, "-", ...STATUS.map(([k, n], i) => ({ text: n, icon: mini(k), key: String(i + 1), on: t.status === k, run: () => t.status !== k && setStatus(t, k) })), "-",
     ...NEXT().map(([n, d]) => ({ text: n === "No date" ? n : "Due " + n.toLowerCase().replace("monday", "Monday"), icon: "date", off: (t.due_on || null) === d, run: () => act(() => quick("tasks", t, { due_on: d }, d ? `${shortId(t)} is due ${due(d).text.toLowerCase().replace(/^[a-z]+day$/, (w) => w[0].toUpperCase() + w.slice(1))}` : `${shortId(t)} has no date now`)) })), "-", { text: "Delete", icon: "bin", bad: true, run: () => act(async () => { await save("tasks", t, null, "Task deleted"); await refresh(); }) }];
   const dealMenu = (d) => [{ text: "Open", icon: "open", key: "Enter", run: () => act(() => dealForm(d)) }, { text: "Set next step", icon: "date", run: () => act(() => Co.nextStep(d)) }, d.account_id && { text: "Open the customer", icon: "customers", run: () => go("customers/" + encodeURIComponent(d.account_id)) }, { text: "Ask Netie about this", icon: "netie", run: () => askAbout("the deal " + title(d)) }, "-", ...STAGES.map(([k, n]) => ({ text: n, on: d.stage === k, run: () => d.stage !== k && moveDeal(d, k) })), "-", { text: "Delete", icon: "bin", bad: true, run: () => act(async () => { await save("deals", d, null, "Deal deleted"); await refresh(); }) }];
   const moveDeal = (d, stage) => act(() => quick("deals", d, { stage }, `${title(d)} moved to ${word(STAGES, stage)}`));
@@ -272,10 +274,10 @@ const Co = (() => {
     const shift = (item, by) => { const i = cols.findIndex(([k]) => k === col(item)) + by; if (cols[i]) move(item, cols[i][0]); };
     function lift(e, c, it) {
       if (e.button || e.pointerType === "touch" || e.target.closest(".more")) return;
-      const page_ = $("page"), x = e.clientX, y = e.clientY, y0 = page_.scrollTop, from = col(it); let on = false, lane = null, px = x, py = y, turn_ = 0;
-      const place = () => { c.style.transform = `translate(${px - x}px, ${py - y + page_.scrollTop - y0}px)`; const l = document.elementFromPoint(px, py)?.closest?.(".lane") || null; if (l !== lane) { lane?.classList.remove("is-over"); lane = l; if (lane && lane.dataset.lane !== from) lane.classList.add("is-over"); } };
-      const crawl = () => { if (!on) return; const by = py > innerHeight - 60 ? 9 : py < 90 ? -9 : 0; if (by) { page_.scrollTop += by; place(); } turn_ = requestAnimationFrame(crawl); };
-      const go_ = (ev) => { px = ev.clientX; py = ev.clientY; if (!on) { if (Math.hypot(px - x, py - y) < 5) return; on = true; c.classList.add("is-held"); root.classList.add("is-dragging"); crawl(); } place(); };
+      const page_ = $("page"), x = e.clientX, y = e.clientY, y0 = page_.scrollTop, from = col(it); let on = false, lane = null, px = x, py = y, turn_ = 0, tilt = 0, was_ = x;
+      const place = () => { c.style.transform = `translate(${px - x}px, ${py - y + page_.scrollTop - y0}px) rotate(${tilt.toFixed(2)}deg) scale(1.02)`; c.dataset.tilt = tilt.toFixed(2); const l = document.elementFromPoint(px, py)?.closest?.(".lane") || null; if (l !== lane) { lane?.classList.remove("is-over"); lane = l; if (lane && lane.dataset.lane !== from) lane.classList.add("is-over"); } };
+      const crawl = () => { if (!on) return; const by = py > innerHeight - 60 ? 9 : py < 90 ? -9 : 0; if (by) page_.scrollTop += by; const pull = Look.calm() ? 0 : Math.max(-4, Math.min(4, (px - was_) * .5)); was_ = px; tilt += (pull - tilt) * .16; place(); turn_ = requestAnimationFrame(crawl); };
+      const go_ = (ev) => { px = ev.clientX; py = ev.clientY; if (on) return; { if (Math.hypot(px - x, py - y) < 5) return; on = true; c.classList.add("is-held"); root.classList.add("is-dragging"); crawl(); } };
       const end = (drop) => {
         removeEventListener("pointermove", go_); removeEventListener("pointerup", up); removeEventListener("pointercancel", off); removeEventListener("keydown", esc_, true); cancelAnimationFrame(turn_); if (!on) return; on = false;
         const block = (ev) => { ev.preventDefault(); ev.stopPropagation(); }; addEventListener("click", block, { capture: true, once: true }); setTimeout(() => removeEventListener("click", block, true), 0);
@@ -322,13 +324,18 @@ const Co = (() => {
       if (twin) { twin.focus({ preventScroll: true }); if (/^(search|text)$/.test(twin.type) && twin.tagName === "INPUT") { const n = twin.value.length; twin.setSelectionRange(n, n); } }
       return Promise.resolve();
     }
-    const kin = last.page === r.page, id = r.id || last.id, way = !kin ? "" : r.id && !last.id ? "in" : !r.id && last.id ? "out" : "", hero = (root) => { const e = way && root.querySelector(`[data-record="${CSS.escape(id)}"]`); if (e) e.style.viewTransitionName = "record"; return e; };
-    const old = hero(box), first = !shown;
-    return Look.go(() => { if (old) old.style.viewTransitionName = ""; const now = hero(inner); box.hidden = false; document.body.dataset.page = r.page; box.replaceChildren(inner); box.scrollTop = 0; mark(r); bar(r, inner); if (now) setTimeout(() => { now.style.viewTransitionName = ""; }, 600); if (!first) box.focus({ preventScroll: true }); }, way);
+    const kin = last.page === r.page, id = r.id || last.id, way = !kin ? "" : r.id && !last.id ? "in" : !r.id && last.id ? "out" : "", hero = (root) => { const e = way && root.querySelector(`[data-record="${CSS.escape(id)}"]`); if (!e) return []; const wide = e.closest("li") || inner_(root); e.style.viewTransitionName = "record"; if (wide) wide.style.viewTransitionName = "grow"; return [e, wide].filter(Boolean); }, inner_ = (root) => root.classList.contains("page__in") ? root : root.querySelector(".page__in"), clear = (els) => els.forEach((e) => { e.style.viewTransitionName = ""; });
+    const old = hero(box), first = !shown, order = [...document.querySelectorAll("#rail a[data-page]")].map((a) => a.dataset.page), from = order.indexOf(last.page), to = order.indexOf(r.page), side = way || (from < 0 || to < 0 || from === to ? "" : to > from ? "next" : "prev");
+    return Look.go(() => { clear(old); const now = hero(inner); box.hidden = false; document.body.dataset.page = r.page; box.replaceChildren(inner); box.scrollTop = 0; mark(r); bar(r, inner); setTimeout(() => clear(now), 650); if (!first) box.focus({ preventScroll: true }); }, side);
   }
-  function mark(r) { document.querySelectorAll("#rail a[data-page]").forEach((a) => a.dataset.page === (pages[r.page]?.under || r.page) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")); }
+  /* The marker is one element: it slides from the page that was open to the one that is. */
+  function slide() {
+    const m = $("railMark"), a = document.querySelector("#rail a[data-page][aria-current]") || (innerWidth <= 760 ? $("railMore") : null); if (!a?.offsetWidth) { m.hidden = true; return; }
+    if (m.hidden) { m.classList.add("is-set"); m.hidden = false; } m.style.width = a.offsetWidth + "px"; m.style.height = a.offsetHeight + "px"; m.style.transform = `translate(${a.offsetLeft}px, ${a.offsetTop}px)`; if (m.classList.contains("is-set")) { void m.offsetWidth; m.classList.remove("is-set"); }
+  }
+  function mark(r) { document.querySelectorAll("#rail a[data-page]").forEach((a) => a.dataset.page === (r.page === "helpers" ? "netie" : pages[r.page]?.under || r.page) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")); slide(); }
   function bar(r, inner) {
-    const deep = !!r.id && r.page !== "setup", name = inner?.querySelector("[data-record]")?.textContent || pages[r.page]?.title || "Helpers";
+    const deep = !!r.id && !["setup", "helpers"].includes(r.page), name = inner?.querySelector("[data-record]")?.textContent || pages[r.page]?.title || "Helpers";
     $("barName").textContent = name; $("barBack").hidden = !deep; $("barBack").href = "#/" + (pages[r.page]?.under || r.page); $("barBack").setAttribute("aria-label", "Back to " + (pages[pages[r.page]?.under || r.page]?.title || "the list")); $("bar").classList.remove("is-over");
   }
   async function show(fresh_) {
@@ -408,6 +415,7 @@ const Co = (() => {
     document.body.dataset.page = route().page;
     for (const p of ["netie", "plan", "care"]) if (!pages[p]) page(p, Look.standIn(p));
     Look.start(); $("railMore").onclick = more;
+    slide(); addEventListener("resize", slide);
     $("page").addEventListener("scroll", () => $("bar").classList.toggle("is-over", $("page").scrollTop > 34), { passive: true });
     $("railFind").onclick = () => Co.find();
     $("findKey").textContent = CTRL + " K";

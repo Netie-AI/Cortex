@@ -15,7 +15,9 @@
   <link rel="stylesheet" href="/co-team.css" />
 </head>
 <body data-view="list" data-page="start">
-  <nav class="rail" id="rail" aria-label="Pages">
+  <div class="field-light" aria-hidden="true"></div>
+  <nav class="rail glass glass--deep" id="rail" aria-label="Pages">
+    <i class="rail__mark" id="railMark" aria-hidden="true" hidden></i>
     <a class="brand" id="brand" href="#/today" aria-label="Netie, go to Today"><span class="tile" data-tile="28" data-state="still" style="width:28px;height:28px"><svg viewBox="0 0 512 512" aria-hidden="true"><path class="tile__field" d="M0 0H512V512H0Z" /><path class="tile__n" d="M176 352V160H220V194.4C235.5 168 263 154 293.4 154C345.8 154 376 188 376 246.1V352H330V252.3C330 214.9 312 196 282.1 196C244.4 196 222 224 222 262V352Z" /></svg></span><span>Netie</span></a>
     <a href="#/today" data-page="today"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16v13H4zM4 10.5h16M8 4v4M16 4v4M8 14.5h3" /></svg><span>Today</span><b class="rail__n" id="railToday" hidden></b></a>
     <a href="#/netie" data-page="netie"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 19V6M6.5 11.2c0-3 2.2-5.2 5.4-5.2s5.6 2.2 5.6 5.6V19" /></svg><span>Netie</span></a>
@@ -29,7 +31,7 @@
     <a href="#/care" data-page="care" class="rail__extra"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h3.5l2-5 4 10 2-5H20" /></svg><span>Care</span></a>
     <button class="rail__more" id="railMore" type="button" aria-haspopup="menu"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" /></svg><span>More</span></button>
   </nav>
-  <header class="bar" id="bar">
+  <header class="bar glass glass--deep" id="bar">
     <a class="icon bar__back" id="barBack" href="#/today" aria-label="Back" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5" /></svg></a>
     <p class="bar__name" id="barName" aria-hidden="true"></p>
     <button class="bar__find" id="railFind" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4.5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15 15l4.5 4.5" /></svg><span>Find or do something</span><kbd id="findKey">Ctrl K</kbd></button>
