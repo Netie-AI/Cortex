@@ -202,3 +202,19 @@ async def test_real_crew_client_talks_to_the_bridge(pointer: _Pointer) -> None:
         assert '"ran": true' in ran
     finally:
         await client.stop()
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        {"type": "click", "launch": "cmd.exe"},
+        {"type": "Click me", "x": 1},
+        {"type": "open", "target": {"launch": "cmd.exe"}},
+        {"type": "type", "value": "gnp\u202eexe"},
+        {"type": "type", "value": "a\x1bb"},
+    ],
+)
+def test_a_step_with_more_than_the_card_shows_is_refused(pointer: _Pointer, step: dict) -> None:
+    out = pointer_bridge.run_tool("pointer_act", {"actions": [CLICK, step]})
+    assert out["isError"] is True
+    assert pointer.seen == []  # one bad step stops the whole list

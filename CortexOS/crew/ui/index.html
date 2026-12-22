@@ -469,6 +469,7 @@
       return out;
     }
     function isAuthConfirm(c) {
+      if (toolTail(c.tool) === "pointer_act") return false; // its card lists every step
       const blob = (c.tool || "") + " " + Object.keys(c.args || {}).join(" ");
       return AUTH_KEYS.test(blob) || /login|signin|sign-in|auth/i.test(blob);
     }
@@ -531,12 +532,17 @@
     }
     // Desktop steps are never shortened: the operator approves what is listed here.
     function desktopSteps(c) {
+      // JSON text, with every character a screen would hide or reorder spelled out.
+      const visible = (v) => (JSON.stringify(v) || "null").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cs}]/gu,
+        (ch) => "\\u{" + ch.codePointAt(0).toString(16) + "}");
       if (toolTail(c.tool) !== "pointer_act") return null;
       const a = c.args || {};
       if (!Array.isArray(a.actions) || !a.actions.length) return ["Asked: " + String(a.instruction || "") + "\nLow-risk steps run now. Clicks and launches come back here first."];
+      // Nothing is redacted: this is all that will be sent. The bridge drops Pointer's own safety note.
       return a.actions.map((step, i) => {
-        const { type, safety, ...rest } = redactArgs(step || {});
-        return (i + 1) + ". " + String(type || "step") + " " + JSON.stringify(rest);
+        const s = step && typeof step === "object" ? step : { step };
+        const rest = Object.keys(s).filter((k) => k !== "type" && k !== "safety").map((k) => visible(k) + ":" + visible(s[k]));
+        return (i + 1) + ". " + (typeof s.type === "string" ? visible(s.type).slice(1, -1) : visible(s.type)) + " {" + rest.join(",") + "}";
       });
     }
     function previewBlock(c) {
