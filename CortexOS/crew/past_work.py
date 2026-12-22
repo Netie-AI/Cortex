@@ -520,7 +520,7 @@ class PastWork:
         with self._counting:
             got = self._sums.get(look)
             if got is None:
-                got = self._sums[look] = {"states": Counter(), "kinds": Counter(), "hidden": Counter(), "folders": {}, "last": 0, "private": 0}
+                got = self._sums[look] = {"states": Counter(), "kinds": Counter(), "hidden": Counter(), "folders": {}, "last": 0, "private": 0, "twins": Counter()}
             seal = self._seals.get(look)
             if seal is None:
                 return got
@@ -531,6 +531,8 @@ class PastWork:
                     head = _unpack(seal.open(r["head"]))
                     got["last"] = r["id"]
                     got["states"][r["state"]] += 1
+                    if r["state"] == TWICE and "same_in" in head and head["same_in"] != head["folder"]:
+                        got["twins"][head["same_in"], head["folder"]] += 1
                     if r["state"] != NEW:
                         continue
                     got["kinds"][head["kind"]] += 1
@@ -557,7 +559,7 @@ class PastWork:
             return {**out, "kept": row["kept"], "left": left, "joined": row["joined"]}
         got = self._sum(look)
         folders = [{"folder": k, **v} for k, v in sorted(got["folders"].items(), key=lambda kv: kv[0].lower())]
-        return {**out, "found": {k: got["states"].get(k, 0) for k in (NEW, TWICE, UNREAD, SYSTEM)}, "private": got["private"], "hidden": dict(got["hidden"]), "kinds": dict(got["kinds"].most_common()), "folders": folders[:400], "more_folders": max(0, len(folders) - 400)}
+        return {**out, "found": {k: got["states"].get(k, 0) for k in (NEW, TWICE, UNREAD, SYSTEM)}, "private": got["private"], "hidden": dict(got["hidden"]), "kinds": dict(got["kinds"].most_common()), "folders": folders[:400], "twins": [{"first": a, "again": b, "n": n} for (a, b), n in got["twins"].most_common(400)], "more_folders": max(0, len(folders) - 400)}
 
     def listing(self, look: str, owner: str, key: Any, what: str, offset: int = 0, limit: int = 100) -> dict[str, Any]:
         """One pile of the look: ``new``, ``private``, ``twice``, ``unread`` or ``system``."""
@@ -685,7 +687,10 @@ class PastWork:
             return
         same = {"title": kept["title"], "folder": kept["folder"]} if here is None else _unpack(seal.open(here["head"]))
         row["state"], row["same"] = TWICE, "/".join(x for x in (same["folder"], same["title"]) if x) + (", which you have already" if kept else "")
-        row["body"] = {"words_mark": words}
+        if kept is None:  # its words stay with it until the yes: the first one may lie in a folder that is left out
+            row["same_in"] = same["folder"]
+        else:
+            row["body"] = {"words_mark": words}
 
     def _rows(self, path: str, at: str, got: dict[str, Any], data_mark: str) -> list[dict[str, Any]]:
         """What the reader gave for one file, as rows of the look."""
@@ -874,7 +879,7 @@ class PastWork:
                     head = _unpack(seal.open(r["head"]))
                     if head["folder"] not in leave:
                         body = _unpack(seal.open(r["body"]))
-                        if r["state"] == NEW:
+                        if r["state"] == NEW or ("parts" in body and not self._has(db, look["owner"], body["words_mark"])):
                             joined += self._new_doc(db, look, head, body)
                             kept += 1
                         else:
@@ -935,6 +940,10 @@ class PastWork:
             if bool(r["newest"]) != (r["id"] == first):
                 db.execute("UPDATE docs SET newest = ? WHERE id = ?", (int(r["id"] == first), r["id"]))
                 db.execute("INSERT INTO changes (id) VALUES (?)", (r["id"],))
+
+    @staticmethod
+    def _has(db: sqlite3.Connection, owner: str, words: str) -> bool:
+        return db.execute("SELECT 1 FROM docs WHERE owner = ? AND words_mark = ? AND gone = ''", (owner, words)).fetchone() is not None
 
     @staticmethod
     def _also(db: sqlite3.Connection, owner: str, head: dict[str, Any], body: dict[str, Any]) -> None:

@@ -361,6 +361,16 @@ def test_the_same_file_twice_is_kept_once(made: Any) -> None:
     assert other["found"]["new"] == 1 and other["found"]["twice"] == 0
 
 
+def test_a_copy_is_kept_when_the_folder_of_the_first_one_is_left_out(made: Any) -> None:
+    store, text = past_work.current(), b"The walrus report, with words enough to be itself."
+    look = bring([("a/walrus.txt", text, ""), ("b/walrus.txt", text, ""), ("c/walrus.txt", text, "")], keep=False)
+    assert {(t["first"], t["again"], t["n"]) for t in look["twins"]} == {("a", "b", 1), ("a", "c", 1)}
+    store.keep(look["id"], "person", look["key"], ["a"])
+    assert store.wait()
+    [one] = store.documents("person")["items"]
+    assert one["folder"] == "b" and store.one(one["id"], "person")["also"] == ["c/walrus"] and store.parts(one["id"], "person")
+
+
 def test_a_newer_version_goes_with_the_older_newest_first(made: Any) -> None:
     store = past_work.current()
     base = "Frozen storage for a year for Northgate (made up), sixty pallets, collected twice a week, counted every Friday, paid at the end of the month. "

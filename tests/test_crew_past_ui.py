@@ -69,13 +69,13 @@ def test_from_the_drop_to_the_yes(tab: Any, tmp_path: Path) -> None:
     tab.reload()
     tab.wait_for_selector("[data-k=keep]", timeout=30_000)
     tab.click('label:has-text("Old laptop/Office") input')
-    assert "Keep 8 documents?" in tab.inner_text(".pw-yes")
+    assert "Keep 9 documents?" in tab.inner_text(".pw-yes")
     tab.click("[data-k=keep]")
     tab.wait_for_selector(".pw-shelf", timeout=30_000)
     assert past_work.current().wait(30)
     tab.reload()
     tab.wait_for_selector(".pw-shelf")
-    assert "Only you" in tab.inner_text(".pw-shelf") and past_work.current().folders("person")["documents"] == 8
+    assert "Only you" in tab.inner_text(".pw-shelf") and past_work.current().folders("person")["documents"] == 9
     assert tab.evaluate("sessionStorage.length + localStorage.length - (localStorage.getItem('netie:away') ? 1 : 0)") <= 1
     # No name of a file was ever in an address.
     assert not [u for u in tab.asked if "/looks" in u and ("Payroll" in u or "Northgate" in u or "laptop" in u)]

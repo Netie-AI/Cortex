@@ -69,7 +69,8 @@
   }
   const throwAway = () => Co.act(async () => { const me = job; job = null; held.set(null); if (me?.id) await api("/past/looks/" + me.id, { method: "DELETE" }); Co.said("Thrown away. Nothing was kept."); await Co.refresh(); });
   const sayYes = () => Co.act(async () => { const kept = job.state.found.new - left(); await ask("/keep", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ leave: [...job.leave] }) }); job = null; held.set(null); Co.said(kept ? `Netie is putting ${some(kept, "document")} away` : "Done"); await Co.refresh(); document.getElementById("page").scrollTop = 0; });
-  const left = () => (job.state?.folders || []).filter((f) => job.leave.has(f.folder)).reduce((n, f) => n + f.documents, 0);
+  /* What is left out with its folder. A copy of it in a folder that stays is kept in its place. */
+  const left = () => (job.state?.folders || []).filter((f) => job.leave.has(f.folder)).reduce((n, f) => n + f.documents, 0) - (job.state?.twins || []).filter((t) => job.leave.has(t.first) && !job.leave.has(t.again)).reduce((n, t) => n + t.n, 0);
 
   /* ---- the look: four piles on a shelf ---- */
   const TRAYS = [["new", "To keep"], ["twice", "Twice, kept once"], ["unread", "Not readable"], ["system", "Not yours"]]; let root = null;
