@@ -29,6 +29,10 @@ leaves the crew, and it picks one of two paths:
   OpenAI-compatible base (``CREW_OPENAI_BASE_URL``) both work. litellm reads
   the provider key from the environment itself; this module never reads,
   logs or returns a key value, and every error text is redacted.
+
+A company's own Claude key (``company_key.py``, only with sign-in on) also takes the direct
+path, for ``anthropic/`` models at Anthropic's own address. It is handed to litellm for the one
+call and is never put in the environment.
 """
 
 from __future__ import annotations
@@ -100,6 +104,10 @@ def demo_direct() -> bool:
 
 def call_path(model: str) -> str:
     """Which path :func:`chat` takes for ``model`` right now."""
+    from CortexOS.crew import company_key
+
+    if str(model or "").startswith("anthropic/") and company_key.saved() is not None:
+        return PATH_DIRECT
     if str(model or "").startswith("openvault/") or not demo_direct():
         return PATH_FREEROUTE
     return PATH_DIRECT
@@ -329,8 +337,12 @@ def resolve_route(*, provider: str | None = None, model: str | None = None) -> R
     an optional litellm / OpenVault model string. A selected host that is unset
     or whose connector is down raises :class:`LLMError` with the reason.
     """
+    from CortexOS.crew import company_key
     from CortexOS.crew.config import active_provider, resolve_providers
 
+    own = company_key.route(provider, model)
+    if own is not None:
+        return own
     pick = _norm_provider(provider or "")
     model_s = _rewrite_grok_fast(model or "")
     chain = resolve_providers()
@@ -410,9 +422,18 @@ async def chat(
     max_tokens: int = 4096,
     timeout: int = 180,
     stream_cb: Callable[[str], Awaitable[None]] | None = None,
+    api_key: str | None = None,
 ) -> LLMResult:
-    """The one model call. FreeRoute unless ``CREW_DEMO_DIRECT=1`` (module doc)."""
-    path = call_path(model)
+    """The one model call. FreeRoute unless ``CREW_DEMO_DIRECT=1`` (module doc).
+
+    ``api_key`` is a company key that the owner is trying out before it is saved.
+    """
+    from CortexOS.crew import company_key
+
+    own = api_key or company_key.key_for(model)
+    path = PATH_DIRECT if own else call_path(model)
+    if own:
+        api_base = company_key.BASE
     log.info(
         "crew llm call path=%s model=%s base=%s",
         path,
@@ -442,6 +463,8 @@ async def chat(
             kwargs["tools"] = tools
         if api_base:
             kwargs["api_base"] = api_base
+        if own:
+            kwargs["api_key"] = own
         if stream_cb is None:
             response = await litellm.acompletion(**kwargs)
             return _from_response(litellm, response, model)
@@ -451,7 +474,7 @@ async def chat(
     except Exception as exc:  # noqa: BLE001 - every provider fails differently
         # ``from None``: a provider exception can carry the request headers.
         raise LLMError(
-            _redact(f"model call failed ({model}, {path}): {type(exc).__name__}: {exc}")
+            _redact(f"model call failed ({model}, {path}): {type(exc).__name__}: {exc}".replace(own or "\0", "<redacted>"))
         ) from None
 
 

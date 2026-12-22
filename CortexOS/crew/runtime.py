@@ -22,7 +22,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from CortexOS.crew import a2a, bots, detect, life, policy, roles
+from CortexOS.crew import a2a, bots, detect, life, policy, roles, signin
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew import memory as crew_memory
 from CortexOS.crew.approvals import ApprovalBook
@@ -217,6 +217,7 @@ class CrewRuntime:
         self.bridge = bridge
         self.approvals = approvals or ApprovalBook()
         self._llm = llm_chat or llm_mod.chat
+        self.run_writers: dict[str, set[str]] = {}
         #: Tests inject a worker; production uses a one-shot model call.
         self.wave_worker: Any = None
         #: #504/#507 teammate isolation; defaults keep the shared space workspace.
@@ -275,6 +276,9 @@ class CrewRuntime:
                 "action": parsed.command.get("action"),
             }
 
+        if (writer := signin.current()) is not None:
+            meta["by"] = writer.id
+            meta["by_name"] = writer.name
         msg = self.store.add_message(
             space_id, "user", text, to_agent_id=to_id, meta=meta
         )
@@ -365,15 +369,22 @@ class CrewRuntime:
         )
         active_run = self._space_run.get(space_id)
         if active_run:
+            self._note_writer(active_run)
             self._route_operator(space_id, manager, env, to_id)
             return {"run_id": active_run, "queued": True}
 
         run_id = self._start_run(
             space_id, manager, provider=turn_provider, model=turn_model
         )
+        self._note_writer(run_id)
         if to_id != manager["id"]:
             self._route_operator(space_id, manager, env, to_id, notify_manager=False)
         return {"run_id": run_id, "command": (parsed.command or {}).get("slash")}
+
+    def _note_writer(self, run_id: str) -> None:
+        """Who wrote into a job, so sign-in can tell whose question it asks. "" is nobody."""
+        writer = signin.current()
+        self.run_writers.setdefault(run_id, set()).add(writer.id if writer else "")
 
     def _mention_target(
         self,

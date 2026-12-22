@@ -106,6 +106,17 @@ without leaving. Lanes run in parallel only when their briefs do not touch the s
 Netie is the first client. A second figure template beside trading: work finished by week, open work and its age,
 stuck reviews, checks passing, leads by stage, leads with no next step, spending by month. Source: GitHub (read only) and files.
 
+- Which page a space shows: the person's choice, else what the space was fitted with, else a fixed rule in DMS
+  `business_view.template_for`: `service` when one table says when work was finished (`merged_at` beside `repository`,
+  `completed_on` beside `task_id`) and no table keeps goods (`sku`, `reorder_level`); otherwise `trading`.
+- DMS `GET /v1/business/{space}` adds `template {id, title, chosen_by, options}`; `POST .../template {template}` changes it.
+  Service tiles add `unit` (`count` or `money`), `every` (`week`) and, when the rows have a `read_on` date, `as_of`.
+  Crew: `POST /crew/company/numbers/template {template}`.
+- GitHub tables: `repositories`, `issues`, `pull_requests`, `checks` (`connections_github.py`). Titles only. A fine-grained
+  key cannot read check runs of a private repository, so those come from Actions runs. Older commit statuses are not counted.
+- `scripts/netie_first_client.py` makes the same files from a token or from downloaded replies, plus leads, spending and
+  payments CSVs. It refuses to write inside a git checkout. `bench/service_company/` is the made-up company with answers.
+
 ### I: gather, second pass
 
 Tables inside PDFs become rows when the lines or columns are clear, with the page number, and are left as text when

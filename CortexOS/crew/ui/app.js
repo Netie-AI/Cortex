@@ -83,6 +83,7 @@ function stepText(m) {
     pointer_status: "Checked the computer", pointer_observe: "Looked at the screen", pointer_act: "Used the computer", finish: "Finished",
   }[t] || "Used " + t.replace(/_/g, " ");
   const bad = /^(denied|tool error|error|refused)/i.test(m.content || "");
+  if (bad && t === "pointer_act") return { text: "The computer steps did not all run", bad, more: m.content };
   return { text: bad ? "Not done: " + said.charAt(0).toLowerCase() + said.slice(1) : said, bad, more: bad ? m.content : t === "table_calc" ? a.sql || a.query || "" : t === "ask_business" ? a.question || "" : "" };
 }
 function notice(m) {
@@ -98,8 +99,9 @@ function stepLine(s) {
   const rest = (skip) => { const left = Object.fromEntries(Object.entries(r).filter(([k]) => !skip.includes(k))); return Object.keys(left).length ? ` <span class="mute">${esc(JSON.stringify(left))}</span>` : ""; };
   if (/click$/.test(type || "") && r.x != null) return `${type === "click" ? "Click" : type === "doubleclick" ? "Double-click" : type === "rightclick" ? "Right-click" : esc(type)} at ${esc(r.x)}, ${esc(r.y)}${rest(["x", "y"])}`;
   if (type === "type" && val != null) return `Type <q>${esc(val)}</q>${rest(["value", "text"])}`;
-  if ((type === "key" || type === "hotkey") && val != null) return `Press ${esc(val)}${rest(["value", "text"])}`;
-  if (type === "open" && r.target != null) return `Open ${esc(r.target)}${rest(["target"])}`;
+  if ((type === "key" || type === "hotkey" || type === "press") && val != null) return `Press ${esc(val)}${rest(["value", "text"])}`;
+  if (type === "open" && (r.target ?? r.value) != null) { const k = r.target != null ? "target" : "value"; return `Open ${esc(r[k])}${rest([k])}`; }
+  if (type === "wait" && Number(r.ms ?? r.value) > 0) { const k = r.ms != null ? "ms" : "value"; return `Wait ${esc(Number(r[k]) / 1000)} seconds${rest([k])}`; }
   return `${esc(type || "Step")}${rest([])}`;
 }
 function askCard(c) {

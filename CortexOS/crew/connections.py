@@ -12,12 +12,15 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
+
+from CortexOS.crew import connections_github
 
 TIMEOUT_S = 30
 MAX_PAGES = 200
@@ -29,7 +32,11 @@ Opener = Callable[[urllib.request.Request], tuple[dict[str, str], bytes]]
 
 
 class ConnectionProblem(Exception):
-    """Plain words for the person. Never holds the key."""
+    """Plain words for the person. Never holds the key. ``code`` is the refusal's, when there was one."""
+
+    def __init__(self, text: str, code: int = 0) -> None:
+        super().__init__(text)
+        self.code = code
 
 
 @dataclass(frozen=True)
@@ -80,6 +87,15 @@ SERVICES: dict[str, Service] = {
              "Copy the token and paste it here."),
             ("records",), "api.airtable.com",
             {"base": r"app[A-Za-z0-9]{5,30}", "table": r"[^/\\?#%\x00-\x1f]{1,100}"},
+        ),
+        Service(
+            "github", "GitHub", "repositories, issue and pull request titles, and whether checks pass",
+            ({"id": "owner", "label": "Organisation or user", "secret": "", "hint": "the name after github.com/"}, KEY),
+            ("In GitHub open Settings, then Developer settings, then Fine-grained tokens.",
+             "Make a token for this organisation or user with read-only access to Issues, Pull requests and Actions.",
+             "Copy the token and paste it here."),
+            connections_github.TABLES, "api.github.com",
+            {"owner": r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}"},
         ),
     )
 }
@@ -163,9 +179,74 @@ def _page(
 _WORDS = {
     401: "did not accept this key. Check that it was copied in full.",
     403: "accepted the key but it may not read this. Add read access for it.",
-    404: "could not find this. Check the shop, base or table name.",
+    404: "could not find this. Check the shop, base, table or owner name.",
     429: "asked us to slow down. Try again in a few minutes.",
 }
+
+
+def _wait(exc: urllib.error.HTTPError) -> str | None:
+    """When a service that asked us to slow down can be asked again, or None when it did not ask.
+
+    GitHub says "too many" with 403 as well as 429. Its reply is looked at, never repeated.
+    """
+    said = {str(k).lower(): str(v).strip() for k, v in (exc.headers or {}).items()}
+    spent = said.get("x-ratelimit-remaining") == "0"
+    if exc.code == 403 and not spent and "retry-after" not in said:
+        try:
+            body = exc.read(4000)
+        except (OSError, ValueError, AttributeError):
+            body = b""
+        if b"rate limit" not in body.lower():
+            return None
+    elif exc.code not in {403, 429}:
+        return None
+    now, seconds = time.time(), 0.0
+    if re.fullmatch(r"\d{1,6}", said.get("retry-after", "")):
+        seconds = float(said["retry-after"])
+    elif spent and re.fullmatch(r"\d{9,11}", said.get("x-ratelimit-reset", "")):
+        seconds = float(said["x-ratelimit-reset"]) - now
+    if not 0 < seconds <= 86_400:
+        return "Try again in a few minutes."
+    minutes = max(1, -(-int(seconds) // 60))
+    at = time.strftime("%H:%M", time.gmtime(now + minutes * 60))
+    return f"Try again in {minutes} minute{'' if minutes == 1 else 's'}, at {at} UTC."
+
+
+def _ask(service: Service, table: str, url: str, headers: dict[str, str], opener: Opener) -> tuple[dict[str, str], Any]:
+    """One GET. Whatever goes wrong comes back as words without the key."""
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        got, body = opener(req)
+        return got, json.loads(body)
+    except urllib.error.HTTPError as exc:
+        wait = _wait(exc)
+        why = f"asked us to slow down. {wait}" if wait else _WORDS.get(exc.code, f"answered with error {exc.code}.")
+        raise ConnectionProblem(f"{service.title} {why} ({table})", 429 if wait else exc.code) from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise ConnectionProblem(f"Could not reach {service.title}. Check the internet and try again.") from None
+    except ValueError:
+        raise ConnectionProblem(f"{service.title} sent something we could not read ({table}).") from None
+
+
+def pull_github(service: Service, owner: str, headers: dict[str, str], opener: Opener) -> dict[str, Any]:
+    at = [""]
+
+    def ask(table: str, path: str) -> tuple[dict[str, str], Any]:
+        at[0] = table
+        try:
+            return _ask(service, table, f"https://{service.host}{path}", headers, opener)
+        except ConnectionProblem as exc:
+            if not exc.code or exc.code in {401, 429}:
+                raise
+            raise connections_github.Refused(str(exc), exc.code) from None
+
+    try:
+        tables, notes = connections_github.read(owner, ask, time.strftime("%Y-%m-%d", time.gmtime()))
+    except connections_github.Refused as exc:
+        raise ConnectionProblem(str(exc), exc.code) from None
+    except (ValueError, KeyError, AttributeError, TypeError):
+        raise ConnectionProblem(f"{service.title} sent something we could not read ({at[0]}).") from None
+    return {"tables": tables, "notes": notes}
 
 
 def pull(service_id: str, values: dict[str, str], opener: Opener = _open) -> dict[str, Any]:
@@ -185,6 +266,11 @@ def pull(service_id: str, values: dict[str, str], opener: Opener = _open) -> dic
         raise ConnectionProblem("Key does not look right.")
     host = service.host.format(shop=clean.get("shop", ""))
     auth = {"X-Shopify-Access-Token": key} if service.id == "shopify" else {"Authorization": f"Bearer {key}"}
+    auth["Accept"] = "application/json"
+    if service.id == "github":
+        # GitHub refuses a caller that does not name itself. This name says nothing about the company.
+        named = {"Accept": "application/vnd.github+json", "User-Agent": "company-data-reader"}
+        return pull_github(service, clean["owner"], {**auth, **named}, opener)
     tables: dict[str, list[dict[str, Any]]] = {}
     notes: list[str] = []
     for table in service.tables:
@@ -195,15 +281,9 @@ def pull(service_id: str, values: dict[str, str], opener: Opener = _open) -> dic
             if pages >= MAX_PAGES or len(rows) >= MAX_ROWS:
                 notes.append(f"{table}: stopped at {len(rows)} rows, there are more in {service.title}.")
                 break
-            req = urllib.request.Request(url, headers={**auth, "Accept": "application/json"}, method="GET")
+            headers, body = _ask(service, table, url, auth, opener)
             try:
-                headers, body = opener(req)
-                rows_here, nxt = _page(service, table, first, headers, json.loads(body))
-            except urllib.error.HTTPError as exc:
-                why = _WORDS.get(exc.code, f"answered with error {exc.code}.")
-                raise ConnectionProblem(f"{service.title} {why} ({table})") from None
-            except (urllib.error.URLError, TimeoutError, OSError):
-                raise ConnectionProblem(f"Could not reach {service.title}. Check the internet and try again.") from None
+                rows_here, nxt = _page(service, table, first, headers, body)
             except (ValueError, KeyError, AttributeError, TypeError):
                 raise ConnectionProblem(f"{service.title} sent something we could not read ({table}).") from None
             if nxt == url:

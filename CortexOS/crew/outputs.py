@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-from CortexOS.crew import outputs_deck, outputs_forecast
+from CortexOS.crew import outputs_deck, outputs_forecast, signin
 from CortexOS.crew.outputs_figures import (
     Figure,
     OutputError,
@@ -490,7 +490,7 @@ class Outputs:
         os.replace(part, self.root / f"{file_id}.{kind}")
         made = datetime.now(timezone.utc).isoformat(timespec="seconds")
         with self._db() as db:
-            db.execute("INSERT INTO files VALUES (?,?,?,?,?,?,?)", (file_id, name, kind, len(data), who, space_id, made))
+            db.execute("INSERT INTO files VALUES (?,?,?,?,?,?,?)", (file_id, name, kind, len(data), signin.named(who), space_id, made))
         return self.file(file_id)
 
     @staticmethod
@@ -649,10 +649,10 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _tool(
         "forecast",
-        "Estimate the next months of a monthly business figure from its own history. It may say that no forecast can "
+        "Estimate the next months, or weeks, of a business figure from its own history. It may say that no forecast can "
         "be trusted: pass that on. Always give the range and the past error, and never call it certain.",
         {
-            "tile_id": {**_TEXT, "description": "sales_by_month or profit_by_month"},
+            "tile_id": {**_TEXT, "description": "a figure by month or by week, such as sales_by_month, money_in_by_month or work_by_week"},
             "periods": {"type": "integer", "minimum": 1, "maximum": outputs_forecast.MAX_PERIODS},
         },
         ["tile_id"],
@@ -683,7 +683,7 @@ def _say_forecast(made: Mapping[str, Any]) -> str:
     if not made["ok"]:
         return made["message"] + notes
     rows = "\n".join(f"{m['month']},{m['estimate']:.2f},{m['low']:.2f},{m['high']:.2f}" for m in made["months"])
-    return f"{made['title']}{' in ' + made['currency'] if made['currency'] else ''}\nmonth,estimate,low,high\n{rows}\n{made['message']}{notes}"
+    return f"{made['title']}{' in ' + made['currency'] if made['currency'] else ''}\n{made.get('every', 'month')},estimate,low,high\n{rows}\n{made['message']}{notes}"
 
 
 def run_tool(name: str, args: Mapping[str, Any] | None, who: str) -> str:

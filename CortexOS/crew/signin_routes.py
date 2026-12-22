@@ -1,0 +1,321 @@
+"""Sign-in routes, the company's AI key, and the few places the rest of Crew asks about people.
+
+``install`` is the only wiring: it adds the routes and puts the gate in front of the whole
+application. With ``CREW_SIGNIN`` off it does nothing at all.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+
+from CortexOS.crew import company_key, signin, vault
+from CortexOS.crew.activity_routes import json_object
+
+if TYPE_CHECKING:
+    from CortexOS.crew.server import CrewApp
+
+log = logging.getLogger(__name__)
+
+PAGE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; object-src 'none'; "
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
+FILES = {"/signin": "signin.html", "/signin.css": "signin.css", "/signin.js": "signin.js", "/signin-app.js": "signin-app.js"}
+MEDIA = {".html": "text/html", ".css": "text/css", ".js": "text/javascript"}
+
+
+@contextmanager
+def _plain_errors() -> Iterator[None]:
+    try:
+        yield
+    except signin.SigninError as exc:
+        raise HTTPException(exc.code, str(exc), {"Retry-After": str(exc.wait)} if exc.wait else None) from None
+    except (company_key.KeyProblem, vault.VaultError) as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+def _me() -> signin.Person:
+    person = signin.current()
+    if person is None:
+        raise HTTPException(401, "Please sign in.")
+    return person
+
+
+def _set(request: Request, response: Response, name: str, value: str, age: int) -> None:
+    response.set_cookie(
+        signin.cookie_name(request.scope, name),
+        value,
+        max_age=age,
+        path="/",
+        httponly=True,
+        samesite="strict",
+        secure=request.scope.get("scheme") == "https",
+    )
+
+
+def build_signin_router(store: signin.SigninStore) -> APIRouter:
+    router = APIRouter(prefix="/crew/signin")
+
+    def start(request: Request, person: signin.Person, *, known: bool = False) -> JSONResponse:
+        """Signed in from here on. The token goes in the cookie and nowhere else."""
+        token, browser = store.open_session(person, signin.cookie(request.scope), know_browser=not known)
+        response = JSONResponse({"name": person.name, "role": person.role})
+        _set(request, response, signin.COOKIE, token, signin.SESSION_S)
+        if browser:
+            _set(request, response, signin.BROWSER_COOKIE, browser, 365 * 86400)
+        return response
+
+    def gone(request: Request) -> JSONResponse:
+        response = JSONResponse({"ok": True})
+        _set(request, response, signin.COOKIE, "", 0)
+        return response
+
+    # Plain functions: FastAPI runs them in threads, so a password check does not hold the server.
+    @router.get("/me")
+    def me() -> dict[str, Any]:
+        person = signin.current()
+        who = {k: getattr(person, k) for k in ("id", "name", "email", "role")} if person else None
+        return {"needs_setup": person is None and store.needs_setup(), "person": who}
+
+    @router.post("/setup")
+    def setup(request: Request, body: dict[str, Any] = Depends(json_object)) -> JSONResponse:
+        with _plain_errors():
+            person = store.setup(
+                body.get("code"), body.get("name"), body.get("email"), body.get("password"), signin.place_of(request.scope)
+            )
+        signin._record(person.name, "became the owner of", "this Crew")
+        return start(request, person)
+
+    @router.post("/enter")
+    def enter(request: Request, body: dict[str, Any] = Depends(json_object)) -> JSONResponse:
+        with _plain_errors():
+            person, known = store.enter(
+                body.get("email"),
+                body.get("password"),
+                signin.place_of(request.scope),
+                signin.cookie(request.scope, signin.BROWSER_COOKIE),
+            )
+        signin._record(person.name, "signed in", "")
+        return start(request, person, known=known)
+
+    @router.post("/link")
+    def link(body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
+        """What a link is for. Whoever holds one may know the name on it."""
+        with _plain_errors():
+            row = store.read_link(body.get("token"))
+        return {"reset": bool(row["person_id"]), "role": row["role"], "name": row["name"] or "", "email": row["email"] or ""}
+
+    @router.post("/join")
+    def join(request: Request, body: dict[str, Any] = Depends(json_object)) -> JSONResponse:
+        with _plain_errors():
+            person, reset = store.join(body.get("token"), body.get("name"), body.get("email"), body.get("password"))
+        signin._record(person.name, "set a new password" if reset else "joined as", "" if reset else person.role)
+        return start(request, person)
+
+    @router.post("/out")
+    def out(request: Request) -> JSONResponse:
+        store.close_session(_me().session)
+        return gone(request)
+
+    @router.post("/out-everywhere")
+    def out_everywhere(request: Request) -> JSONResponse:
+        person = _me()
+        store.sign_out_everywhere(person.id)
+        signin._record(person.name, "signed out everywhere", "")
+        return gone(request)
+
+    @router.post("/password")
+    def password(request: Request, body: dict[str, Any] = Depends(json_object)) -> JSONResponse:
+        person = _me()
+        with _plain_errors():
+            store.change_password(person, body.get("old"), body.get("new"))
+        signin._record(person.name, "changed their password", "")
+        return start(request, person)
+
+    # -- owners only from here on. The gate holds the list; this is a second lock. --
+
+    def owner() -> signin.Person:
+        person = _me()
+        if person.role != signin.OWNER:
+            raise HTTPException(403, "Only an owner can do this.")
+        return person
+
+    @router.get("/people")
+    def people(_: signin.Person = Depends(owner)) -> dict[str, Any]:
+        return {"people": store.people(), "links": store.links()}
+
+    @router.patch("/people/{person_id}")
+    def change(
+        person_id: str, body: dict[str, Any] = Depends(json_object), by: signin.Person = Depends(owner)
+    ) -> dict[str, Any]:
+        with _plain_errors():
+            made = store.set_role(person_id, body.get("role"))
+        signin._record(by.name, f"made {made['role']}", made["name"])
+        return made
+
+    @router.delete("/people/{person_id}")
+    def remove(person_id: str, by: signin.Person = Depends(owner)) -> dict[str, Any]:
+        with _plain_errors():
+            name = store.remove(person_id)
+        signin._record(by.name, "removed", name)
+        return {"ok": True}
+
+    @router.post("/people/{person_id}/sign-out")
+    def sign_out(person_id: str, by: signin.Person = Depends(owner)) -> dict[str, Any]:
+        name = next((p["name"] for p in store.people() if p["id"] == person_id), None)
+        if name is None:
+            raise HTTPException(404, "That person is not here any more.")
+        store.sign_out_everywhere(person_id)
+        signin._record(by.name, "signed out", name)
+        return {"ok": True}
+
+    @router.post("/people/{person_id}/reset")
+    def reset(person_id: str, by: signin.Person = Depends(owner)) -> dict[str, Any]:
+        with _plain_errors():
+            made = store.make_link(by.id, person_id=person_id)
+        signin._record(by.name, "made a new password link", made["note"])
+        return made
+
+    @router.post("/links")
+    def invite(body: dict[str, Any] = Depends(json_object), by: signin.Person = Depends(owner)) -> dict[str, Any]:
+        with _plain_errors():
+            made = store.make_link(by.id, body.get("role"), body.get("note") or "")
+        signin._record(by.name, f"invited a new {made['role']}", made["note"])
+        return made
+
+    @router.delete("/links/{link_id}")
+    def drop(link_id: str, by: signin.Person = Depends(owner)) -> dict[str, Any]:
+        with _plain_errors():
+            store.drop_link(link_id)
+        signin._record(by.name, "cancelled a link", "")
+        return {"ok": True}
+
+    @router.get("/ai")
+    def ai(_: signin.Person = Depends(owner)) -> dict[str, Any]:
+        return _ai_state()
+
+    @router.put("/ai")
+    async def save_ai(
+        body: dict[str, Any] = Depends(json_object), by: signin.Person = Depends(owner)
+    ) -> dict[str, Any]:
+        """One tiny call first. A key that does not work is not kept."""
+        with _plain_errors():
+            key, model = company_key.check(body.get("key"), body.get("model") or company_key.DEFAULT_MODEL)
+            await company_key.try_key(key, model)
+            vault.put(company_key.NAME, key, note=model)
+        signin._record(by.name, "set the company AI key for", model)
+        return _ai_state()
+
+    @router.delete("/ai")
+    def drop_ai(by: signin.Person = Depends(owner)) -> dict[str, Any]:
+        if vault.delete(company_key.NAME):
+            signin._record(by.name, "removed the company AI key", "")
+        return _ai_state()
+
+    return router
+
+
+def _ai_state() -> dict[str, Any]:
+    """Which AI the helpers use now, and what they would use without a company key."""
+    from CortexOS.crew import config, llm
+
+    held = company_key.saved()
+    problem = ""
+    if held is not None:
+        try:
+            vault.get(company_key.NAME)
+        except vault.VaultError as exc:
+            problem = str(exc)
+    other = config.active_provider(config.configured_providers())
+    kind = "none"
+    if other is not None:
+        works = llm.demo_direct() or other.connector == "openvault"
+        kind = ("shared" if other.label == "openai-compatible" and other.api_base else "other") if works else "none"
+    return {
+        "in_use": "company" if held is not None else kind,
+        "problem": problem,
+        "key": {"last4": held["last4"], "model": held["note"], "at": held["at"]} if held else None,
+        "without_key": {"kind": kind, "name": other.label if other and kind != "none" else ""},
+        "models": [{"id": k, "name": v} for k, v in company_key.MODELS.items()],
+        "default_model": company_key.DEFAULT_MODEL,
+    }
+
+
+# -- approvals ----------------------------------------------------------------
+
+
+def may_answer(crew: CrewApp, confirm: dict[str, Any], person: signin.Person) -> bool:
+    """An owner may answer any question. A member may answer one that only they asked for.
+
+    The runtime keeps who wrote into each job. A routine's job, one that somebody else had a
+    hand in, and one from before a restart are not the member's own.
+    """
+    if person.role == signin.OWNER:
+        return True
+    writers = crew.runtime.run_writers.get(confirm.get("run_id") or "")
+    return person.role == signin.MEMBER and writers == {person.id}
+
+
+def check_answer(crew: CrewApp, confirm_id: str) -> bool:
+    """Before an approval is decided. True when it is still open and the answer is to be noted."""
+    person = signin.current()
+    confirm = crew.store.get_confirm(confirm_id)
+    if person is None or confirm is None or confirm.get("status") != "pending":
+        return False
+    if not may_answer(crew, confirm, person):
+        raise HTTPException(403, "Only the person who asked for this, or an owner, can answer it.")
+    return True
+
+
+def note_answer(row: dict[str, Any], *, approved: bool, takeover: bool = False) -> None:
+    said = "took over" if takeover else "said yes to" if approved else "said no to"
+    signin._record("person", said, str(row.get("tool") or "a step"))
+
+
+# -- wiring -------------------------------------------------------------------
+
+
+def page(path: Path, headers: dict[str, str] | None = None) -> Response:
+    """An app page. With sign-in on it also loads the script that knows who is signed in."""
+    if not signin.enabled():
+        return FileResponse(path, media_type="text/html", headers=headers)
+    html = path.read_text(encoding="utf-8")
+    return HTMLResponse(html.replace("</body>", '<script src="/signin-app.js"></script>\n</body>', 1), headers=headers)
+
+
+def install(app: FastAPI, crew: CrewApp) -> None:
+    """Call this last in ``create_app``: the gate must be the outermost layer."""
+    vault.configure(crew.settings.data_dir)
+    if not signin.enabled():
+        return
+    store = signin.SigninStore(crew.settings.data_dir)
+    app.state.signin = store
+    app.include_router(build_signin_router(store))
+
+    @app.get("/healthz")
+    async def healthz() -> dict[str, bool]:
+        return {"ok": True}
+
+    def serve(address: str, name: str) -> None:
+        @app.get(address, name=name)
+        async def file() -> FileResponse:
+            found = crew.settings.ui_dir / name
+            return FileResponse(found, media_type=MEDIA[found.suffix], headers=PAGE_HEADERS)
+
+    for address, name in FILES.items():
+        serve(address, name)
+    app.add_middleware(signin.Gate, store=store)
+    if code := store.new_setup_code():
+        log.warning(
+            "Netie Crew has no owner yet. Open /signin and use this setup code: %s (also in %s)", code, store.setup_path
+        )
