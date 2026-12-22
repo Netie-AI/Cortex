@@ -463,6 +463,7 @@ class CompanyStore:
         self._db.executescript(_SCHEMA)
         self._migrate()
         self._db.execute("INSERT OR IGNORE INTO meta VALUES ('store_id', ?)", (uuid.uuid4().hex,))
+        self._by_helpers: tuple[int, dict[str, dict[str, tuple[str, str]]]] = (-1, {})
         self.store_id = self._all("SELECT value FROM meta WHERE name = 'store_id'")[0]["value"]
 
     def close(self) -> None:
@@ -1155,6 +1156,38 @@ class CompanyStore:
                 (import_id, space, read_at, json.dumps(body)),
             )
         return self.get_import(import_id)
+
+    def helper_set(self) -> dict[str, dict[str, tuple[str, str]]]:
+        """The addresses and websites on record that no person put there: ``{field: {value: (helper, when)}}``.
+
+        Who put it there is whoever set the value that stands now. A person who changed something else in the
+        same row did not say anything about it, and one person's row is enough for a value on two rows.
+        """
+        last = int(self._all("SELECT COALESCE(MAX(id), 0) AS n FROM history")[0]["n"])
+        if self._by_helpers[0] == last:
+            return self._by_helpers[1]
+
+        def set_by(kind: str, rid: str, field: str, value: str) -> tuple[str, str]:
+            for r in self._all("SELECT who, at, before FROM history WHERE kind = ? AND record_id = ? ORDER BY id DESC", (kind, rid)):
+                if str((json.loads(r["before"]) if r["before"] else {}).get(field) or "").lower() != value:
+                    return r["who"], r["at"]
+            return "", ""
+
+        out: dict[str, dict[str, tuple[str, str]]] = {}
+        touched = {(r["kind"], r["record_id"]) for r in self._all("SELECT DISTINCT kind, record_id FROM history WHERE kind IN ('accounts', 'people') AND who LIKE 'helper:%'")}
+        for field, kinds in (("email", ("accounts", "people")), ("website", ("accounts",))):
+            rows: dict[str, list[tuple[str, str]]] = {}
+            for kind in kinds:
+                for r in self._all(f"SELECT id, lower({field}) AS value FROM {kind} WHERE deleted_at IS NULL AND {field} != ''"):
+                    rows.setdefault(r["value"], []).append((kind, r["id"]))
+            out[field] = {}
+            for value, where in rows.items():
+                if all(w in touched for w in where):
+                    found = [set_by(*w, field, value) for w in where]
+                    if all(who.startswith("helper:") for who, _ in found):
+                        out[field][value] = min(found, key=lambda f: f[1])
+        self._by_helpers = (last, out)
+        return out
 
     def _names(self) -> list[tuple[str, str]]:
         rows = self._all("SELECT id, name FROM accounts WHERE deleted_at IS NULL ORDER BY num")

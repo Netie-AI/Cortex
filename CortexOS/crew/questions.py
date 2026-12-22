@@ -6,10 +6,15 @@ back to it as the person's next message. So a question outlives a restart, and n
 
 An answer is only an answer. It is not an approval, and nothing here touches the approvals: a tool that
 needs a yes still shows its own card, whatever was pressed here.
+
+One kind of question is not a helper's: ``share``. Our own code asks it (``shared.py``) before something from a
+private thread goes where the company sees it. It carries the call that waits, and a yes does exactly that call,
+once. ``ask_person`` has no way to make one, whatever a helper writes in its question.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import sqlite3
@@ -19,7 +24,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from CortexOS.crew import activity, bots, companies
 from CortexOS.crew.activity_routes import customer_gate, json_object
@@ -34,6 +39,8 @@ LABEL_CHARS = 60
 HINT_CHARS = 140
 OTHER_CHARS = 1000
 MOST_OPEN = 3
+MOST_SHARES = 10
+SHARE_YES, SHARE_NO = "1", "2"
 
 SPEC: dict[str, Any] = {
     "type": "function",
@@ -93,7 +100,10 @@ CREATE TABLE IF NOT EXISTS questions (
     words TEXT NOT NULL DEFAULT '',
     answered_at TEXT,
     answered_by TEXT NOT NULL DEFAULT '',
-    message_id TEXT NOT NULL DEFAULT ''
+    message_id TEXT NOT NULL DEFAULT '',
+    shows TEXT NOT NULL DEFAULT '[]',
+    act TEXT NOT NULL DEFAULT '',
+    result TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_questions_space ON questions (space_id, asked_at);
 CREATE INDEX IF NOT EXISTS idx_questions_open ON questions (state);
@@ -144,6 +154,10 @@ class QuestionStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._open()) as db, db:
             db.executescript(_SCHEMA)
+            have = {r["name"] for r in db.execute("PRAGMA table_info(questions)")}
+            for column, first in (("shows", "'[]'"), ("act", "''"), ("result", "''")):  # a file from an earlier build
+                if column not in have:
+                    db.execute(f"ALTER TABLE questions ADD COLUMN {column} TEXT NOT NULL DEFAULT {first}")
 
     def _open(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=10)
@@ -156,6 +170,8 @@ class QuestionStore:
         out["options"], out["picks"] = json.loads(out["options"]), json.loads(out["picks"])
         out["many"], out["other"] = bool(out["many"]), bool(out["other"])
         out["told"] = bool(out.pop("message_id"))
+        out["shows"], out["result"] = json.loads(out["shows"]), json.loads(out["result"] or "null")
+        out["kind"] = "share" if out.pop("act") else "ask"  # the call itself stays here; ``shows`` is all of it in words
         return out
 
     def rows(self, where: str, args: tuple[Any, ...]) -> list[dict[str, Any]]:
@@ -183,7 +199,7 @@ class QuestionStore:
     def ask(self, space_id: str, who: str, args: dict[str, Any], *, after_seq: int = 0) -> dict[str, Any]:
         question, options = _checked(args)
         with self.lock, closing(self._open()) as db, db:
-            still = [r["question"] for r in db.execute("SELECT question FROM questions WHERE space_id = ? AND state = 'open'", (space_id,))]
+            still = [r["question"] for r in db.execute("SELECT question FROM questions WHERE space_id = ? AND state = 'open' AND act = ''", (space_id,))]
             if question.lower() in {q.lower() for q in still}:
                 raise QuestionError("you asked that already and the person has not answered yet")
             if len(still) >= MOST_OPEN:
@@ -196,6 +212,33 @@ class QuestionStore:
                  int(args.get("other") is True), after_seq, activity.now()),
             )
         return self.get(question_id)
+
+    def share(self, space_id: str, who: str, what: str, shows: list[dict[str, str]], act: dict[str, Any], *, after_seq: int = 0) -> dict[str, Any]:
+        """Our own question before something private is put where the company sees it. ``act`` is the call that waits for the yes."""
+        call = json.dumps(act, ensure_ascii=False, sort_keys=True)
+        options = [{"id": SHARE_YES, "label": "Put it there", "hint": "Exactly what is shown here."}, {"id": SHARE_NO, "label": "Keep it here", "hint": "Nobody else sees it."}]
+        with self.lock, closing(self._open()) as db, db:
+            still = [r["act"] for r in db.execute("SELECT act FROM questions WHERE space_id = ? AND state = 'open' AND act != ''", (space_id,))]
+            if call in still:
+                raise QuestionError("you asked for that already and the person has not answered yet")
+            if len(still) >= MOST_SHARES:
+                raise QuestionError(f"{MOST_SHARES} things wait for the person's yes already. Wait for an answer first")
+            question_id = uuid.uuid4().hex[:16]
+            db.execute(
+                "INSERT INTO questions (id, space_id, company, who, question, options, many, other, after_seq, asked_at, shows, act) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)",
+                (question_id, space_id, companies.current(), who[:80], f"Everybody in the company will see this: {what}. Put it there?", json.dumps(options), after_seq, activity.now(), json.dumps(shows, ensure_ascii=False), call),
+            )
+        return self.get(question_id)
+
+    def call(self, question_id: str) -> dict[str, Any] | None:
+        """The call that waits behind a ``share`` question."""
+        with closing(self._open()) as db:
+            row = db.execute("SELECT act FROM questions WHERE id = ?", (question_id,)).fetchone()
+        return json.loads(row["act"]) if row and row["act"] else None
+
+    def did(self, question_id: str, ok: bool, text: str) -> None:
+        with self.lock, closing(self._open()) as db, db:
+            db.execute("UPDATE questions SET result = ? WHERE id = ?", (json.dumps({"ok": ok, "text": text}, ensure_ascii=False), question_id))
 
     def answer(self, question_id: str, picks: Any, words: Any, who: str, *, skip: bool = False) -> dict[str, Any]:
         """Once. The second press, from this window or another one, is told that it was answered."""
@@ -230,6 +273,12 @@ class QuestionStore:
 
 def answer_words(row: dict[str, Any]) -> str:
     """What the helper is told. Only the helper's own question, its own labels and the person's words."""
+    if row["kind"] == "share":
+        if row["state"] == "skipped" or SHARE_YES not in row["picks"]:
+            return "No, keep that in this thread. Nobody else sees it."
+        if row["result"] is None:
+            return "I said yes, but it is not known if it was put there. Look before you ask for it again."
+        return "Yes, put it there. " + ("It is there now." if row["result"]["ok"] else "But it did not work: " + row["result"]["text"])
     if row["state"] == "skipped":
         return f'About your question "{row["question"]}": I am skipping it. Go on without an answer, or leave that part out and say so.'
     said = [o["label"] for o in row["options"] if o["id"] in row["picks"]] + ([row["words"]] if row["words"] else [])
@@ -288,6 +337,8 @@ def build_questions_router(crew: CrewApp) -> APIRouter:
     async def tell(row: dict[str, Any]) -> dict[str, Any]:
         """Give the answer to the helper as the person's own message, so it goes on from there."""
         space, text = row["space_id"], answer_words(row)
+        # What a press says is not something the person wrote, so nothing in it teaches Netie anything.
+        own = text if row["kind"] == "ask" else "Yes." if SHARE_YES in row["picks"] else "No."
         person, room = me(), data.room_of(row["space_id"])
         before = crew.store.max_seq(space)
         got = await crew.runtime.on_user_message(space, text, to_agent=crew.runtime.ensure_manager(space))
@@ -295,7 +346,7 @@ def build_questions_router(crew: CrewApp) -> APIRouter:
         if room and message:
             from CortexOS.crew import netie_loop
 
-            netie_loop.current().brain.heard(message["id"], person, text, room="company" if room == "company" else "private", space_id=space)
+            netie_loop.current().brain.heard(message["id"], person, own, room="company" if room == "company" else "private", space_id=space)
         problem = "Your answer is kept, but the helper could not be told: no AI model is connected." if got.get("error") else ""
         if message and not problem:
             kept.told(row["id"], message["id"])
@@ -306,14 +357,34 @@ def build_questions_router(crew: CrewApp) -> APIRouter:
     def waiting() -> list[dict[str, Any]]:
         return [r for r in kept.waiting() if mine(r)]
 
+    async def put_there(row: dict[str, Any]) -> None:
+        """The yes to a ``share`` question: do the call that was shown, once, and write down what came of it."""
+        from CortexOS.crew import company_app, shared
+
+        call = kept.call(row["id"])
+        if call is None:
+            return
+        lead = crew.runtime.ensure_manager(row["space_id"])
+        text = await asyncio.to_thread(shared.act, call, row["space_id"], me().id, company_app._do)
+        ok = not text.startswith(("DENIED", "NO ANSWER", "TOOL ERROR"))
+        said = crew.store.add_message(row["space_id"], "tool", text[:4000], agent_id=lead["id"], meta={"tool": call["tool"], "args": call["args"]})
+        crew.bus.emit(row["space_id"], "message", {"message": said})
+        kept.did(row["id"], ok, "" if ok else text.removeprefix("DENIED:").strip().split("\n")[0][:300])
+
     @router.post("/{question_id}/answer")
-    async def answer(question_id: str, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
+    async def answer(question_id: str, request: Request, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
         try:
-            one(question_id)
+            if one(question_id)["kind"] == "share" and body.get("picks") == [SHARE_YES] and body.get("skip") is not True:
+                from CortexOS.crew.mail_routes import hand
+
+                hand(request)  # like Send: a press of this person on this page, and not while a helper moves the mouse
             row = kept.answer(question_id, body.get("picks"), body.get("other"), me().name, skip=body.get("skip") is True)
         except QuestionError as exc:
             raise HTTPException(exc.code, str(exc)) from None
         activity.record("person", "answered a question", row["who"], "ok", {})  # who asked, never what was said
+        if row["kind"] == "share" and SHARE_YES in row["picks"]:
+            await put_there(row)
+            row = kept.get(question_id)
         return await tell(row)
 
     @router.post("/{question_id}/tell")

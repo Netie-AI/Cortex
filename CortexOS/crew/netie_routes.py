@@ -20,7 +20,7 @@ from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from CortexOS.crew import activity, bots, companies, helper_chat, netie_brain, netie_loop, team_room
+from CortexOS.crew import activity, bots, companies, helper_chat, netie_brain, netie_loop, questions, team_room
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew.activity_routes import customer_gate, json_object
 from CortexOS.crew.config import active_provider
@@ -131,7 +131,7 @@ def fit_room_prompt(messages: list[dict[str, Any]], store: CrewStore, space_id: 
 
 # -- private threads stay private --------------------------------------------------------------
 
-_SPACE = re.compile(r"/crew/(?:spaces|bots|team)/([^/]+)")
+_SPACE = re.compile(r"/crew/(?:spaces|bots|team|trail/room)/([^/]+)")
 _ASK = re.compile(r"/crew/(confirms|runs)/([^/]+)")  # a question or a job, named by its own id
 
 
@@ -143,6 +143,11 @@ def not_private(store: CrewStore, spaces: list[dict[str, Any]]) -> list[dict[str
         return spaces
     data = bots.BotStore(store)
     return [s for s in spaces if data.room_of(s["id"]) in {"", COMPANY_ROOM, here.id}]
+
+
+def may_know(store: CrewStore, space_id: str) -> bool:
+    """Whether the person who asks may know of this chat at all."""
+    return not space_id or bool(not_private(store, [{"id": space_id}]))
 
 
 def keep_the_room(store: CrewStore, space_id: str) -> None:
@@ -169,7 +174,8 @@ class PrivateGuard:
         if ask := _ASK.match(path):
             row = (self.store.get_confirm if ask[1] == "confirms" else self.store.get_run)(ask[2])
             return bool(row) and self.data.room_of(row["space_id"]) not in {"", COMPANY_ROOM, here.id}
-        asked = [found[1]] if found else parse_qs(scope.get("query_string", b"").decode("latin-1")).get("space_id", [])
+        query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
+        asked = [found[1]] if found else [*query.get("space_id", []), *(query.get("room", []) if path.startswith("/crew/trail") else [])]
         return any(self.data.room_of(s) not in {"", COMPANY_ROOM, here.id} for s in asked)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -298,7 +304,7 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             helpers = [{"name": team_room.shown_name(a["name"])} for a in crew.store.list_agents(space) if a["name"] != team_room.LEAD and crew.runtime.is_running(a["id"])]
             return {
                 "space_id": space, "private": private, "me": {"name": me.name, "alone": me.id == ALONE}, "people": [n for n in loop.brain.names() if n != ALONE],
-                "messages": messages(space, me), "cards": [] if private and not cards else cards, "doing": doing(space) or (f"Preparing {loop.doing}" if loop.busy(me) and bool(loop.doing_for) == private else ""), "steps": steps(space), "helpers": helpers,
+                "messages": messages(space, me), "cards": [] if private and not cards else cards, "doing": doing(space) or (f"Preparing {loop.doing}" if loop.busy(me) and bool(loop.doing_for) == private else ""), "steps": steps(space), "helpers": helpers, "questions": questions.store_for(crew.settings.data_dir).of(space),
                 "threads": data.rooms(me.id), "model_ok": active_provider() is not None,
             }  # fmt: skip
 

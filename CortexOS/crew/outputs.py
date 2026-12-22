@@ -553,6 +553,23 @@ def private(person_id: str) -> Iterator[None]:
         PRIVATE_TO.reset(kept)
 
 
+#: Who said yes to putting this very thing of theirs before the company. Their own private files may go with it.
+_GIVEN: ContextVar[str] = ContextVar("outputs_given_by", default="")
+
+
+@contextmanager
+def given_by(person_id: str) -> Iterator[None]:
+    kept = _GIVEN.set(person_id or "")
+    try:
+        yield
+    finally:
+        _GIVEN.reset(kept)
+
+
+def giver() -> str:
+    return _GIVEN.get()
+
+
 _pictures = threading.Lock()
 
 

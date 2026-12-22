@@ -176,6 +176,15 @@ def _who(may: str | Iterable[str] | None) -> str:
     return "|" + "".join(i + "|" for i in ids)
 
 
+#: Asked about every hit of a kind, in every company's index: a rule that must hold also before the part itself was opened.
+_RULES: dict[str, Callable[[str], bool]] = {}
+
+
+def rule(kind: str, may: Callable[[str], bool]) -> None:
+    """``may(person)`` says if this person may find things of this kind at all."""
+    _RULES[kind] = may
+
+
 # -- the index -----------------------------------------------------------------
 
 #: A source gives what is new since a cursor: (items as ``add`` takes them, ids gone as (kind, id), next cursor, more to come)
@@ -258,6 +267,11 @@ class FindIndex:
         with self._change():
             self._drop(kind, id)
 
+    def remove_all(self, kind: str, ids: Iterable[Any]) -> None:
+        with self._change():
+            for one in ids:
+                self._drop(kind, str(one))
+
     # keeping up with parts that do not call add themselves
 
     def follow(self, name: str, source: Source, kind: str = "", still: Still | None = None) -> None:
@@ -330,7 +344,10 @@ class FindIndex:
         if not rows and len(parts) > 1:
             rows, out["partly"] = self._hits(" OR ".join(wide), person, wanted), True
         rows = self._order(rows, words, _fold(str(query).strip()))
+        shut = {k for k in {r["kind"] for r in rows} if k in _RULES and not _RULES[k](person)}
         for row in rows:
+            if row["kind"] in shut:
+                continue
             check = self._still.get(row["kind"])
             if check and not check(row, person):
                 continue
@@ -403,6 +420,12 @@ def current() -> FindIndex:
     from CortexOS.crew.config import load_settings
 
     return configure(load_settings().data_dir)
+
+
+def of(folder: Path) -> FindIndex | None:
+    """The index in use when it belongs to the company in this folder. What one company has never goes in another's."""
+    now = _CURRENT
+    return now if now is not None and not now._closed and now.path.parent == Path(folder) else None
 
 
 def add(

@@ -1032,7 +1032,8 @@ def run_tool(name: str, args: Any, who: str) -> str:
         if not last:
             return "DENIED: nobody has written here yet"
         person = Person(last[0]["person_id"], last[0]["name"])
-        return _TOOLS[name](loop, args, person, space, last[0]["room"] == PRIVATE)
+        # What its owner just gave to the company with one press is not private any more.
+        return _TOOLS[name](loop, args, person, space, last[0]["room"] == PRIVATE and not outputs.giver())
     except (BrainError, OutputError) as exc:
         return f"DENIED: {exc}"
 
@@ -1085,7 +1086,7 @@ def _tool_workflow(loop: Loop, args: Mapping[str, Any], person: Person, space: s
     key = f"offered:{plain_key(body['name'])}"
     if loop._open(key):
         return "DENIED: this was offered already"
-    loop.start("routine", key, body["name"], clean(args.get("why"), 300) or "Netie thinks this comes back.", [f"What {person.name if person.name != brain_mod.ALONE else 'you'} wrote in the room"], {"workflow": body, "draft": loop._steps_draft(body)}, for_person=person.name, proactive=False)
+    loop.start("routine", key, body["name"], clean(args.get("why"), 300) or "Netie thinks this comes back.", [f"{person.name} put this here from a private thread" if outputs.giver() else f"What {person.name if person.name != brain_mod.ALONE else 'you'} wrote in the room"], {"workflow": body, "draft": loop._steps_draft(body)}, for_person=person.name, proactive=False)
     return "A card with the steps is shown. Nothing runs until a person says yes."
 
 

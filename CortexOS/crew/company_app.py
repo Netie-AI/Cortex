@@ -35,7 +35,7 @@ from CortexOS.crew import (
     netie_loop,
     outputs,
     plan_book,
-    signin,
+    shared,
 )
 from CortexOS.crew.outputs_figures import OutputError
 
@@ -106,16 +106,21 @@ def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None =
     with companies.SWITCH:
         if company_id and company_id != companies.current():
             return f"DENIED: {companies.NOT_YOURS}"
+    if name in TOOL_NAMES and shared.seen_by(name) == shared.COMPANY and shared.owner_here():
+        return shared.hold(name, args, who)
+    return _do(name, args, who)
+
+
+def _do(name: str, args: dict[str, Any], who: str) -> str:
+    """Run it, with no question before it: in a private thread only ``shared.act`` comes here for what the company sees."""
     if name == FIGURES:
         return _say_figures(str(args.get("figure") or "").strip())
     if name in outputs.TOOL_NAMES:
-        with outputs.private(netie_loop.owner_here()):
+        with outputs.private("" if outputs.giver() else netie_loop.owner_here()):
             return outputs.run_tool(name, args, who)
     if name in mail.TOOL_NAMES:
         return mail.run_tool(name, args, who)
     if name in docs_store.TOOL_NAMES:
-        if name in {"doc_new", "doc_suggest"} and signin.enabled() and netie_loop.owner_here():
-            return "DENIED: everybody in the company reads the docs, and this is a private thread. Give the person the text here, and they can put it in a doc."
         return docs_store.run_tool(name, args, who)
     if name in netie_loop.TOOL_NAMES:
         return netie_loop.run_tool(name, args, who)
@@ -321,6 +326,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     from CortexOS.crew.trail_routes import build_trail_router
 
     global _gather, _views
+    shared.configure(crew)
     data_dir = crew.settings.data_dir
     store = _gather = gather.GatherStore(data_dir, _audit, vault)
     views = _views = _Views()
@@ -418,7 +424,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     whole.include_router(gather_router)
     whole.include_router(build_outputs_router(crew, audit=_audit, account=account_facts))
     whole.include_router(build_trail_router(crew))
-    whole.include_router(build_mail_router(crew, view=lambda: views.get(_space()), gather=lambda: store))
+    whole.include_router(build_mail_router(crew, view=lambda: views.get(_space()), gather=lambda: store, docs=docs_routes.keep_file))
     if customer_mode():
         bots.BotStore(crew.store)  # its table must be there before chats are given to a company
         open_company(crew, companies.current())

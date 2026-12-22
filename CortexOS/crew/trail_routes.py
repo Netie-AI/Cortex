@@ -97,6 +97,18 @@ def _made(found: dict[str, str]) -> dict[str, Any]:
     return {"id": "", "name": found["name"], "kind": found["name"].rsplit(".", 1)[-1].lower(), "size": None, "url": found.get("url") or "", "picture": ""}
 
 
+def _may_know(crew: CrewApp, room: str) -> bool:
+    from CortexOS.crew.netie_routes import may_know
+
+    return may_know(crew.store, room)
+
+
+def _seen(crew: CrewApp, view: dict[str, Any]) -> dict[str, Any]:
+    """A job is the company's. The private thread it was asked for in is not, so that is not named to others."""
+    out = campaign.shown(view)
+    return out if _may_know(crew, str(out.get("room") or "")) else {**out, "room": ""}
+
+
 def build_trail_router(crew: CrewApp) -> APIRouter:
     """Include it after the outputs router: the trails lie beside the company's files."""
     loops: list[asyncio.AbstractEventLoop] = []
@@ -120,12 +132,18 @@ def build_trail_router(crew: CrewApp) -> APIRouter:
         found = trail.current().get(trail_id)
         if found is None:
             raise HTTPException(404, "There is no job with that id.")
-        return campaign.shown(found)
+        return _seen(crew, found)
+
+    def room_for(asked: str) -> str:
+        """Somebody else's private thread is no place for a job of mine."""
+        if not _may_know(crew, asked):
+            raise HTTPException(404, "There is no chat with that id.")
+        return asked
 
     @router.get("")
     @router.get("/", include_in_schema=False)
     def listed(open: bool = False, room: str = "", kind: str = "", limit: int = 50) -> dict[str, Any]:  # noqa: A002 - the name in the address
-        return {"items": [campaign.shown(v) for v in trail.current().find(only_open=open, room=room, kind=kind, limit=limit)]}
+        return {"items": [_seen(crew, v) for v in trail.current().find(only_open=open, room=room, kind=kind, limit=limit)]}
 
     @router.get("/events")
     async def events() -> StreamingResponse:
@@ -167,13 +185,13 @@ def build_trail_router(crew: CrewApp) -> APIRouter:
         if not space:
             raise HTTPException(409, "No company data is loaded yet. Open Set up first.")
         with _plain_errors():
-            made = campaign.start(space, offer=body.offer, account_id=body.account_id, shape=body.shape, sound_id=body.sound_id, title=body.title, room=body.room)
+            made = campaign.start(space, offer=body.offer, account_id=body.account_id, shape=body.shape, sound_id=body.sound_id, title=body.title, room=room_for(body.room))
         return one(made)
 
     @router.post("/video")
     def start_video(body: VideoIn) -> dict[str, Any]:
         with _plain_errors():
-            return one(campaign.start_video(body.file_id, body.shape, sound_id=body.sound_id, room=body.room))
+            return one(campaign.start_video(body.file_id, body.shape, sound_id=body.sound_id, room=room_for(body.room)))
 
     @router.get("/{trail_id}")
     def read(trail_id: str) -> dict[str, Any]:

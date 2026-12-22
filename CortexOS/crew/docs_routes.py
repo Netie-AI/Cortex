@@ -145,6 +145,13 @@ def put(kit: Kit | None) -> None:
     find_index.put(kit.index)
 
 
+def keep_file(name: str, _kind: str, data: bytes, who: str) -> Any:
+    """A file from another part, kept with the files of the company that is open now."""
+    if _KIT is None:
+        raise DocError("The docs are not set up in this copy.", 503)
+    return _KIT.files.add(name, data, who)
+
+
 class _Live:
     """One part of the kit of whichever company is open now."""
 
