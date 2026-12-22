@@ -72,7 +72,7 @@ FUNCTIONS: dict[str, tuple[int, int, str, str]] = {
     "if": (2, 3, 'if([Stock] < 5, "Order", "")', "One answer when it is so, another when not"),
     "days": (2, 2, "days([Runs out], today())", "Days from the second date to the first"),
     "sum": (1, 20, "sum([Movements].[Pieces])", "Adds up linked rows, or several columns. Empty ones are left out"),
-    "count": (1, 20, "count([Movements])", "How many linked rows, or how many cells are filled"),
+    "count": (1, 20, "count([Movements])", "How many linked rows, or how many cells are filled or ticked"),
     "average": (1, 20, "average([Visits].[Minutes])", "The filled ones added up and divided by how many there are"),
     "min": (1, 20, "min([Price], [Offer])", "The smallest, or the earliest date"),
     "max": (1, 20, "max([Visits].[Date])", "The largest, or the latest date"),
@@ -150,6 +150,9 @@ class Names(Protocol):
     def column(self, name: str) -> str: ...
     def far(self, name: str) -> str: ...
     def far_column(self, link: str, name: str) -> str: ...
+    def whole(self, name: str) -> str:
+        """The id of a column of links, for ``count([Movements])``, or ``Wrong``: a plain column is counted as one cell."""
+        ...
 
 
 class _Parser:
@@ -293,7 +296,7 @@ class _Parser:
 
     def _link(self, t: Token) -> str:
         try:
-            link = self.names.far(t.text)
+            link = self.names.whole(t.text)
         except Wrong:
             return ""
         return self._id(t, link)
@@ -501,6 +504,11 @@ def compare(op: str, a: Any, b: Any) -> bool:
     return bool({"=": a == b, "<>": a != b, "<": a < b, ">": a > b, "<=": a <= b, ">=": a >= b}[op])
 
 
+def filled(value: Any) -> bool:
+    """Whether a cell counts. A box without its tick does not."""
+    return value not in (None, "", []) and value is not False
+
+
 def _yes(value: Any) -> bool:
     if value is None:
         raise Blank("What it asks about is empty.")
@@ -511,7 +519,7 @@ def _yes(value: Any) -> bool:
 
 def over(name: str, values: Iterable[Any]) -> Any:
     """sum, count, average, min or max of these values. Empty ones are left out."""
-    values = [v for v in values if v not in (None, "", [])]
+    values = [v for v in values if filled(v)]
     if name == "count":
         return Decimal(len(values))
     if name in {"min", "max"}:
@@ -553,7 +561,7 @@ def _many(name: str, parts: tuple[Node, ...], row: Row) -> Any:
                     raise
         else:
             value = work(p, row)
-            got.append(Decimal(value not in (None, "", [])) if name == "count" else value)
+            got.append(Decimal(filled(value)) if name == "count" else value)
     return over("sum" if name == "count" else name, got)
 
 

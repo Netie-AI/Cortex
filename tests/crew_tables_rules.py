@@ -70,6 +70,9 @@ RULES = [
     ("a word in a column of numbers", "tables_store.py", "except DecimalException:\n                number", "except ZeroDivisionError:\n                number", A, "another_kind or kind_was_changed"),
     ("not a number, though it reads as one", "tables_store.py", "if not number.is_finite():", "if False:", A, "another_kind"),
     ("a value of another shape", "tables_store.py", 'if c not in columns or _fits(columns[c]["type"], raw)', "if True", A, "another_kind"),
+    ("a plain column is no column of links", "tables_store.py", "if not sheets.is_link(column_id):", "if False:", A, "plain_column"),
+    ("a box without its tick", "tables_formula.py", 'value not in (None, "", []) and value is not False', 'value not in (None, "", [])', A, "ticks_of or plain_column"),
+    ("rows are read again for another kind", "tables_store.py", "self._rows.pop(t, None)\n            changed", "pass\n            changed", A, "there_again"),
     ("passwords in a formula", "tables_store.py", "if any(masked(t) != t for t in formula.texts(tree)):", "if False:", A, "quotes_of_a_formula"),
 ]  # fmt: skip
 

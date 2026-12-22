@@ -505,3 +505,56 @@ def test_a_password_between_the_quotes_of_a_formula_is_not_kept(store: Store) ->
         t.formula("F", f'[Name] & if([Name] = "x", "password: {SECRET}", "")')
     assert SECRET not in json.dumps(store.columns(t.id))
     t.formula("F", '[Name] & " password"')
+
+
+@pytest.mark.parametrize(("kind", "value"), [("yes", True), ("text", "word"), ("number", "0"), ("date", "2026-12-24"), ("choice", "Red"), ("many", ["Red", "Blue"]), ("person", "Aina")])
+def test_a_plain_column_is_counted_as_one_cell(store: Store, kind: str, value: Any) -> None:  # noqa: F811
+    """Also after a restart, when only the kept formula is there to say what it counts."""
+    t = T(store, "Jobs", [{"name": "Name", "type": "text"}, {"name": "V", "type": kind, **({"options": [{"name": "Red"}, {"name": "Blue"}]} if kind in {"choice", "many"} else {})}])
+    t.formula("N", "count([V])")
+    row, empty = t.add(Name="a"), t.add(Name="b")
+    if kind == "many":
+        value = [o["id"] for o in store.columns(t.id)[1]["options"]]
+    t.set(row, V=value)
+    assert t.cell(row, "N") == {"n": "1"} and t.cell(empty, "N") == {"n": "0"}
+    fresh = {r["i"]: r["c"] for r in Sheets(store).delta(t.id)["rows"]}
+    assert fresh[row][t.cols["N"]] == {"n": "1"} and fresh[empty][t.cols["N"]] == {"n": "0"}
+    t.set(row, V=False if kind == "yes" else None)
+    assert t.cell(row, "N") == {"n": "0"}
+
+
+def test_ticks_of_linked_rows_are_counted(store: Store) -> None:  # noqa: F811
+    b = T(store, "B", [{"name": "Name", "type": "text"}, {"name": "Done", "type": "yes"}])
+    ones = [b.add(Name="1", Done=True), b.add(Name="2")]
+    a = T(store, "A", [{"name": "Name", "type": "text"}, {"name": "L", "type": "link", "to": b.id}])
+    a.formula("F", "count([L].[Done])")
+    row = a.add(Name="a", L=ones)
+    assert a.cell(row, "F") == {"n": "1"}
+    b.set(ones[1], Done=True)
+    assert a.cell(row, "F") == {"n": "2"}
+    b.set(ones[0], Done=False)
+    b.set(ones[1], Done=False)
+    assert a.cell(row, "F") == {"n": "0"}
+
+
+def test_a_column_of_links_that_becomes_text_is_counted_as_text(store: Store) -> None:  # noqa: F811
+    b = T(store, "B", [{"name": "Name", "type": "text"}])
+    a = T(store, "A", [{"name": "Name", "type": "text"}, {"name": "L", "type": "link", "to": b.id}])
+    a.formula("F", "count([L])")
+    row = a.add(Name="a", L=[b.add(Name="1"), b.add(Name="2")])
+    assert a.cell(row, "F") == {"n": "2"}
+    store.change_column(a.id, a.cols["L"], {"type": "text"}, ME)
+    assert a.cell(row, "L") == "1; 2" and a.cell(row, "F") == {"n": "1"}
+    assert Sheets(store).delta(a.id)["rows"][0]["c"][a.cols["F"]] == {"n": "1"}
+
+
+def test_words_that_were_left_out_are_there_again_with_their_kind(store: Store) -> None:  # noqa: F811
+    b = T(store, "B", [{"name": "Name", "type": "text"}])
+    t = T(store, "Row", [{"name": "Name", "type": "text"}, {"name": "Qty", "type": "text"}])
+    row = t.add(Name="nail", Qty="about ten")
+    store.away(t.id, [row], ME)
+    store.change_column(t.id, t.cols["Qty"], {"type": "link", "to": b.id}, ME)
+    store.away(t.id, [row], ME, back=True)
+    assert t.cell(row, "Qty") is None
+    store.change_column(t.id, t.cols["Qty"], {"type": "text"}, ME)
+    assert t.cell(row, "Qty") == "about ten"

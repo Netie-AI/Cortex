@@ -33,7 +33,7 @@
   const group = (b) => { const s = String(b); return s.length < 4 ? s : s.replace(/\B(?=(\d{3})+$)/g, ","); };
   const number = (t, places) => { const b = big(t); return b === null ? String(t) : digits(b, places ?? (t.length > 14 && t.includes(".") ? 4 : null)); }, amount = (t, c) => (c ? (Co.SIGN[c] || c) + "\u00a0" : "") + number(t, 2);
 
-  const DAYS = new Map(), nice = (d) => DAYS.get(d) || (DAYS.set(d, Co.niceDay(d)), DAYS.get(d));   /* a date is written thousands of times */
+  const DAYS = new Map(), nice = (d) => DAYS.get(d) || (DAYS.set(d, /^\d{4}-\d\d-\d\d$/.test(d) ? Co.niceDay(d) : d), DAYS.get(d));   /* a date is written thousands of times */
 
   /* ---- what a cell says. A formula says its kind itself: n, d, y, t, and e when it cannot, w when it waits ---- */
   const optOf = (c, id) => (c.options || []).find((o) => o.id === id), kindOf = (c) => ({ long: "text", person: "text", money: "number" })[c.type === "formula" ? c.gives : c.type] || (c.type === "formula" ? c.gives : c.type);

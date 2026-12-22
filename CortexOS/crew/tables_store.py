@@ -435,7 +435,7 @@ class Store:
             else:
                 try:
                     tree, out["formula"] = formula.parse(text, self.sheets.names(table_id))
-                    formula.parse_kept(out["formula"], _Kept())  # as it will be read from now on, before anything is written
+                    formula.parse_kept(out["formula"], _Kept(self.sheets))  # as it will be read from now on, before anything is written
                 except Wrong as exc:
                     raise TableError(str(exc), at=exc.at) from None
                 if self.sheets.too_much(table_id, str(old.get("id") or "new"), tree):
@@ -1089,6 +1089,12 @@ def _depth(node: Node) -> int:
     return 1 + max((_depth(p) for p in node[2]), default=0) if kind == "call" else 1
 
 
+def _whole(sheets: Sheets, column_id: str) -> str:
+    if not sheets.is_link(column_id):
+        raise Wrong("This is not a column of links.")
+    return column_id
+
+
 class _Names:
     """The names between [ ] in a formula of one table. ``#id`` is how a kept formula says it."""
 
@@ -1103,6 +1109,9 @@ class _Names:
             if c["name"].casefold() == name.casefold():
                 return str(c["id"])
         raise Wrong(f"There is no column called {name[:60]!r}. The columns are: {', '.join(c['name'] for c in columns)[:300]}.")
+
+    def whole(self, name: str) -> str:
+        return _whole(self.sheets, self.far(name))
 
     def far(self, name: str) -> str:
         if name.startswith("#"):
@@ -1175,7 +1184,7 @@ class _Ready:
 
     def put(self, rid: str, value: Any) -> None:
         self.drop(rid)
-        self.filled[rid] = int(value not in (None, "", []))
+        self.filled[rid] = int(formula.filled(value))
         if not self.filled[rid]:
             self.nums[rid] = 0
             return
@@ -1270,6 +1279,15 @@ class Sheets:
         self._outside: set[tuple[str, str]] = set()  # formulas that read the company's record
         self._fars: dict[tuple[str, str], list[tuple[str, str]]] = {}
         self._points: dict[str, list[dict[str, str]]] = {}
+        self._links: frozenset[str] | None = None
+
+    def is_link(self, column_id: str) -> bool:
+        """Whether this is a column of links, here or in another table. One that was put away counts as well: the formula says so itself."""
+        if ":" in column_id:
+            return True
+        if self._links is None:
+            self._links = frozenset(r["id"] for r in self.store.all("SELECT id, body FROM cols") if json.loads(r["body"]).get("type") == "link")
+        return column_id in self._links
 
     def clean(self) -> None:
         """Forget all that was worked out, and keep the rows."""
@@ -1323,6 +1341,8 @@ class Sheets:
             torn = {r["table_id"] for r in store.all("SELECT DISTINCT table_id FROM changes WHERE seq > ? AND kind NOT IN ('row', 'row.gone', 'suggest', 'view')", (before,))}
             if torn:
                 self._columns_changed()
+                for t in torn:  # a column of another kind shows other values of the same rows
+                    self._rows.pop(t, None)
             changed = self._take_in(store.all("SELECT * FROM rows WHERE seq > ? ORDER BY seq", (before,)), torn)
             if torn:
                 self._tear(torn)
@@ -1670,7 +1690,7 @@ class Sheets:
         return str(self.cols(table_id).get(column, {}).get("name") or "A column")
 
     def kind_of(self, table_id: str) -> Callable[[str, str], str]:
-        self._cols = {}  # it may be asked in the middle of a change to the columns
+        self._cols, self._links = {}, None  # it may be asked in the middle of a change to the columns
         return lambda link, column: self._holds(table_id, link, column)
 
     def _holds(self, table_id: str, link: str, column: str) -> str:
@@ -1739,7 +1759,7 @@ class Sheets:
         text = str(column.get("formula") or "")
         if text not in self._trees:
             try:
-                tree, _ = formula.parse_kept(text, _Kept())
+                tree, _ = formula.parse_kept(text, _Kept(self))
             except (Wrong, RecursionError, ArithmeticError) as exc:
                 log.warning("tables: a kept formula cannot be read: %s", exc)
                 tree = ("wrong", f"This formula cannot be read. Write it again. {exc if isinstance(exc, Wrong) else ''}".strip())
@@ -2082,6 +2102,12 @@ class Sheets:
 
 class _Kept:
     """Names in a kept formula are ids already."""
+
+    def __init__(self, sheets: Sheets) -> None:
+        self.sheets = sheets
+
+    def whole(self, name: str) -> str:
+        return _whole(self.sheets, self._bare(name))
 
     @staticmethod
     def _bare(name: str) -> str:
