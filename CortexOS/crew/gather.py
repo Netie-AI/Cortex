@@ -410,9 +410,12 @@ class GatherStore:
             raise GatherError("There is no setup with that id.", 404)
         return row
 
-    def latest(self) -> str | None:
+    def latest(self, space_id: str = "") -> str | None:
+        """The newest setup, or the newest of one company."""
         with self._db() as db:
-            row = db.execute("SELECT id FROM setups ORDER BY rowid DESC LIMIT 1").fetchone()
+            row = db.execute(
+                "SELECT id FROM setups WHERE ? IN ('', space_id) ORDER BY rowid DESC LIMIT 1", (space_id,)
+            ).fetchone()
         return row["id"] if row else None
 
     def setups(self) -> list[dict[str, str]]:
@@ -828,10 +831,10 @@ class GatherStore:
 # -- helpers' tools -------------------------------------------------------------
 
 
-def run_tool(store: GatherStore, name: str, args: dict[str, Any], setup_id: str | None = None) -> str:
+def run_tool(store: GatherStore, name: str, args: dict[str, Any], setup_id: str | None = None, company_id: str = "") -> str:
     """Text for a helper. Uses the newest setup unless one is named. Refusals start DENIED."""
     try:
-        which = setup_id or store.latest()
+        which = setup_id or store.latest(company_id)
         if which is None:
             return "DENIED: no company data has been gathered yet"
         if name == "search_gathered_text":

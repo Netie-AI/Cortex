@@ -37,7 +37,7 @@ const Co = (() => {
   function setOffline(now) { if (offline === now) return; offline = now; document.body.classList.toggle("is-offline", now); drawOffline(); }
   async function api(path, opt = {}) {
     let res; const { json, ...rest } = opt;
-    try { res = await fetch("/crew" + path, json === undefined ? rest : { method: "POST", ...rest, headers: { "content-type": "application/json" }, body: JSON.stringify(json) }); }
+    try { res = await fetch("/crew" + path, json === undefined ? { ...rest, headers: { ...rest.headers, ...NetieCompany.head() } } : { method: "POST", ...rest, headers: { "content-type": "application/json", ...NetieCompany.head() }, body: JSON.stringify(json) }); NetieCompany.seen(res, path, rest.method); }
     catch { setOffline(true); throw new Fail(OFFLINE, 0); }
     setOffline(false);
     if (!res.ok) {

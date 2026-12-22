@@ -139,6 +139,16 @@ def clean_step(step: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def one_request(args: dict[str, Any]) -> dict[str, Any]:
+    """Exactly what will be sent: a list of steps, or one instruction. Never both, never neither."""
+    actions, instruction = args.get("actions"), str(args.get("instruction") or "").strip()
+    if isinstance(actions, list) and actions:
+        return {"actions": actions}
+    if instruction:
+        return {"instruction": instruction}
+    raise BridgeError("pointer_act needs an instruction or an actions list")
+
+
 def to_pointer(tool: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """Map one tool call to a Pointer method. Unlisted arguments never pass."""
     if tool in pointer_hands.NAMES:

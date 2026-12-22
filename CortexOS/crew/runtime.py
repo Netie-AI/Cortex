@@ -21,10 +21,20 @@ import json
 import os
 import re
 import sqlite3
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
-from CortexOS.crew import a2a, bots, detect, life, pointer_hands, policy, roles
+from CortexOS.crew import (
+    a2a,
+    bots,
+    companies,
+    detect,
+    life,
+    pointer_bridge,
+    pointer_hands,
+    policy,
+    roles,
+)
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew import memory as crew_memory
 from CortexOS.crew.approvals import ApprovalBook
@@ -1611,6 +1621,13 @@ class CrewRuntime:
             )
             if result.model:
                 upstream = result.model
+            if result.prompt_tokens is None and result.completion_tokens is None:
+                # A provider that reports no use would never reach the job's limit. About 4 letters a token.
+                result = replace(
+                    result,
+                    prompt_tokens=len(json.dumps(messages, default=str)) // 4,
+                    completion_tokens=len(result.text or "") // 4 + 1,
+                )
             self._bump_stats(ctx, result, row["id"])
 
             if result.tool_calls:
@@ -2363,6 +2380,11 @@ class CrewRuntime:
         self, ctx: RunContext, row: dict[str, Any], tc: ToolCall, *, is_manager: bool
     ) -> str:
         name, args = tc.name, tc.args
+        if bots.customer_mode():
+            # Offered is not the only way in: a model can write any name.
+            if name not in {s["function"]["name"] for s in self._toolspecs(is_manager, row)}:
+                self._persist_tool(ctx, row, name, args, "DENIED: this helper does not have that tool")
+                return "DENIED: this helper does not have that tool"
         allowed, denied = _grants(row)
         if name in self._mcp_names:
             server, real_tool = self._mcp_names[name]
@@ -2372,6 +2394,12 @@ class CrewRuntime:
                 try:
                     args = self._looks.card(args)  # names from the look, not from the agent
                 except pointer_hands.HandsError as exc:
+                    self._persist_tool(ctx, row, f"{server}.{real_tool}", args, f"DENIED: {exc}")
+                    return f"DENIED: {exc}"
+            if server == "pointer" and real_tool == "pointer_act":
+                try:
+                    args = pointer_bridge.one_request(args)  # the card shows this, and only this is sent
+                except pointer_bridge.BridgeError as exc:
                     self._persist_tool(ctx, row, f"{server}.{real_tool}", args, f"DENIED: {exc}")
                     return f"DENIED: {exc}"
             decision, reason = policy.decide_with_approvals(
@@ -2588,7 +2616,10 @@ class CrewRuntime:
         if name == "ask_business" and bots.customer_mode():
             from CortexOS.crew import business_ask
 
-            text = await asyncio.to_thread(business_ask.run, str(args.get("question") or ""))
+            if not companies.is_open(self.store, ctx.space_id):
+                text = f"DENIED: {companies.NOT_YOURS}"
+            else:
+                text = await asyncio.to_thread(business_ask.run, str(args.get("question") or ""))
             self._persist_tool(ctx, row, name, args, text)
             return text
 
@@ -2598,7 +2629,9 @@ class CrewRuntime:
             if name in company_app.TOOL_NAMES:
                 # The person knows the bot by its own name, not as "Manager".
                 who = (self.store.get_space(ctx.space_id) or {}).get("title") if is_manager else row.get("name")
-                text = await asyncio.to_thread(company_app.run_tool, name, args, str(who or "helper"))
+                text = await asyncio.to_thread(
+                    company_app.run_tool, name, args, str(who or "helper"), companies.owner_of(self.store, ctx.space_id) or None
+                )
                 self._persist_tool(ctx, row, name, args, text)
                 return text
 
@@ -2751,7 +2784,7 @@ class CrewRuntime:
         if name == "rename_agent":
             old = str(args.get("old_name", "")).strip()
             new = _agent_name(str(args.get("new_name", "")).strip())
-            if old.lower() == "manager" or new.lower() == "manager":
+            if old.lower() == "manager" or new.lower() == "manager" or (bots.customer_mode() and bots.taken_name(new)):
                 return "DENIED: Manager cannot be renamed"
             renamed = self.store.rename_agent(ctx.space_id, old, new)
             if renamed is None:
@@ -3209,7 +3242,8 @@ class CrewRuntime:
         self, ctx: RunContext, row: dict[str, Any], name: str, brief: str, output: str
     ) -> str:
         """Rules a brief must pass before a helper starts. "" when it may start."""
-        if name.lower() == "manager" or not re.search(r"\w", name.replace("_", "")):
+        lead = str((self.store.get_space(ctx.space_id) or {}).get("title") or "")
+        if bots.taken_name(name, lead) or not re.search(r"\w", name.replace("_", "")):
             return "DENIED: give the helper a name of its own"
         if not brief:
             return "DENIED: a helper needs a brief: goal, exact files, output file, when it is done"
@@ -3842,7 +3876,7 @@ class CrewRuntime:
                     lead = a2a.lead_for(kind)
                     if kind == a2a.ASK:
                         owed[m["agent_id"]] = str(m["id"])
-                    out.append({"role": "user", "content": f"[{lead} from {frm}] {m['content']}"})
+                    out.append({"role": "user", "content": f"[{lead} from {frm}] {a2a.quoted(kind, m['content'])}"})
                 elif m["agent_id"] == me:
                     owed.pop(m["to_agent_id"], None)
                     to = agents.get(m["to_agent_id"], "the space")

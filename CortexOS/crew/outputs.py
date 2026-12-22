@@ -114,8 +114,11 @@ def _json(data: bytes) -> Any:
 
 
 def with_quiet_weeks(tile: Any) -> Any:
-    """A week with nothing finished is a zero. Left out, the line jumps over it and a forecast skips it."""
-    if not isinstance(tile, dict) or tile.get("every") != "week" or tile.get("unit") != "count":
+    """A week with nothing finished is a zero. Left out, the line jumps over it and a forecast skips it.
+
+    Not when rows were left out of the figure: a missing week may then be a week that was dropped.
+    """
+    if not isinstance(tile, dict) or tile.get("every") != "week" or tile.get("unit") != "count" or tile.get("left_out"):
         return tile
     rows, columns = tile.get("rows"), tile.get("columns")
     if not isinstance(rows, list) or not isinstance(columns, list) or len(columns) != 2 or len(rows) < 2:
@@ -125,6 +128,10 @@ def with_quiet_weeks(tile: Any) -> Any:
     except (KeyError, TypeError, ValueError):
         return tile
     first, last = min(seen), max(seen)
+    read_on = day(tile.get("as_of"))
+    if read_on is not None:  # quiet weeks at the end too, up to the last one that is over
+        over = read_on - timedelta(days=read_on.weekday() + 7)
+        last = max(last, first + timedelta(days=(over - first).days // 7 * 7))
     if len(seen) != len(rows) or any((d - first).days % 7 for d in seen) or (last - first).days > 7 * 520:
         return tile
     weeks = [first + timedelta(days=7 * n) for n in range((last - first).days // 7 + 1)]
@@ -578,10 +585,13 @@ class Outputs:
             seen = day(as_of) if as_of else None
             if as_of and seen is None:
                 raise OutputError("Write the date like 2026-12-31.")
-            figure = read(fetch_view(space_id)).get(str(tile_id))
+            view = fetch_view(space_id)
+            figure = read(view).get(str(tile_id))
+            left_out = next((t.get("left_out") or [] for t in view["tiles"] if t.get("id") == str(tile_id)), [])
             if figure is None:
                 raise OutputError("There is no figure with that id.", status=404)
             made = outputs_forecast.forecast(figure, periods, as_of=seen)
+            made["notes"] = [*made["notes"], *left_out]
         self._log(who, "outputs.forecast", figure.id, "ok" if made["ok"] else made["reason"], space_id=space_id)
         return made
 
@@ -633,11 +643,15 @@ class _Live:
 live: Any = _Live()
 
 
-def open_company(folder: Path) -> None:
-    """Go on with another company's files and brand."""
+def prepare(folder: Path) -> Outputs:
+    """Another company's files and brand, ready to use. Nothing changes until ``put``."""
     now = current()
-    if now.root != Path(folder) / "outputs":
-        configure(folder, audit=now.audit, account=now.account)
+    return now if now.root == Path(folder) / "outputs" else Outputs(folder, audit=now.audit, account=now.account)
+
+
+def put(service: Outputs) -> None:
+    global _CURRENT
+    _CURRENT = service
 
 
 # -- helper tools ----------------------------------------------------------

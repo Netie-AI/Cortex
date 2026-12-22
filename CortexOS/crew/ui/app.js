@@ -5,10 +5,21 @@ const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const S = { bots: [], cur: null, msgs: [], agents: [], asks: [], files: [], routines: [], templates: [], status: null, busy: false, draft: "", tab: "files", pending: [], stream: null, runId: null, tick: 0 };
 
+/* The company this page was drawn for. The server refuses a change meant for another one. */
+const Company = window.NetieCompany = {
+  now: null, switching: false,
+  head: () => Company.now === null ? {} : { "x-netie-company": Company.now },
+  seen(res, path, method) {
+    const at = res.headers?.get?.("x-netie-company"); if (at === null || at === undefined) return;
+    if (Company.now === null || (method === "PUT" && path === "/company/space")) { Company.now = at; return; }
+    if (at !== Company.now && !Company.switching) { Company.switching = true; location.reload(); }
+  },
+};
 async function api(path, opt = {}) {
   let res;
   try {
-    res = await fetch("/crew" + path, opt.json === undefined ? opt : { ...opt, method: opt.method || "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(opt.json) });
+    res = await fetch("/crew" + path, opt.json === undefined ? { ...opt, headers: { ...opt.headers, ...Company.head() } } : { ...opt, method: opt.method || "POST", headers: { "content-type": "application/json", ...Company.head() }, body: JSON.stringify(opt.json) });
+    Company.seen(res, path, opt.method);
   } catch { throw new Error("Netie Crew did not answer. Check that it is running, then try again."); }
   if (!res.ok) {
     let why = "";
@@ -216,7 +227,7 @@ function listen() {
 function grow() { const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 180) + "px"; t.style.overflowY = t.scrollHeight > 180 ? "auto" : "hidden"; }
 function drawPending() { $("pending").innerHTML = S.pending.map((f, i) => `<button class="file" type="button" data-unpick="${i}" title="Remove"><i>${esc(ext(f.name))}</i><span>${esc(f.name)}</span><span aria-hidden="true">&times;</span><span class="sr">Remove</span></button>`).join(""); }
 async function upload(id, f) {
-  const res = await fetch(`/crew/bots/${id}/files?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
+  const res = await fetch(`/crew/bots/${id}/files?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f, headers: Company.head() });
   if (!res.ok) { let d = ""; try { d = (await res.json()).detail; } catch { /* no reason */ } throw new Error(typeof d === "string" && d ? d : `${f.name} could not be added.`); }
   const r = await res.json(); if (r.note) toast(`${f.name}: ${r.note}`); return r.path;
 }

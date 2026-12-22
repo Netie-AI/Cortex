@@ -552,8 +552,8 @@ def build_team_router(crew: CrewApp) -> APIRouter:
             raise HTTPException(422, "Please use letters or numbers in the name.")
         model_ready(row)
         known = store.get_agent_by_name(space_id, name)
-        if shown_name(name).lower() in {LEAD.lower(), shown_name(row["title"]).lower()}:
-            raise HTTPException(409, "The lead has that name. Use another one.")
+        if bots.taken_name(name, str(row["title"] or "")):
+            raise HTTPException(409, "That name would read as you or as the lead. Use another one.")
         if known is not None and runtime.is_running(known["id"]):
             raise HTTPException(409, f"{shown_name(name)} is working already. Send it a message, or use another name.")
         if known is not None and not life.is_alive(known):

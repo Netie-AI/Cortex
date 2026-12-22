@@ -1200,14 +1200,19 @@ class _Live:
 live: Any = _Live()
 
 
-def open_company(folder: Path) -> None:
-    """Go on with another company's record. Work already running finishes on the one it started with."""
+def prepare(folder: Path) -> CompanyStore:
+    """Another company's record, ready to use. Nothing changes until ``put``."""
+    if _store is not None and _store.path == Path(folder) / "company.db":
+        return _store
+    made = CompanyStore(folder, _store.activity if _store else None)
+    made.flush_activity()
+    return made
+
+
+def put(store: CompanyStore) -> None:
     global _store
     with _store_lock:
-        if _store is not None and _store.path == Path(folder) / "company.db":
-            return
-        _store = CompanyStore(folder, _store.activity if _store else None)
-    _store.flush_activity()
+        _store = store
 
 
 def configure(data_dir: Path, activity_log: activity.ActivityLog | None = None) -> CompanyStore:

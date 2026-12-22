@@ -222,11 +222,12 @@ def test_one_company_never_sees_the_records_of_another(client, tmp_path):
 def test_a_record_made_before_companies_stays_with_the_company_it_was_filled_from(tmp_path):
     import sqlite3
 
-    from CortexOS.crew.company_app import company_folder
+    from CortexOS.crew.companies import folder as company_folder
 
     with sqlite3.connect(tmp_path / "company.db") as db:
-        db.execute("CREATE TABLE imports (id TEXT, space_id TEXT, made_at TEXT)")
-        db.execute("INSERT INTO imports VALUES ('1', 'first-co', '2026-12-01')")
+        db.execute("CREATE TABLE imports (id TEXT, space_id TEXT, made_at TEXT, status TEXT)")
+        db.execute("INSERT INTO imports VALUES ('1', 'first-co', '2026-12-01', 'confirmed')")
+        db.execute("INSERT INTO imports VALUES ('2', 'second-co', '2026-12-02', 'proposed')")
     assert company_folder(tmp_path, "second-co") == tmp_path / "companies" / "second-co"
     assert company_folder(tmp_path, "first-co") == tmp_path
     with pytest.raises(ValueError):
@@ -239,3 +240,61 @@ def test_a_quiet_week_is_a_zero_not_a_gap():
     tile = {"every": "week", "unit": "count", "columns": ["week", "done"], "rows": [{"week": "2026-11-02", "done": 12}, {"week": "2026-11-23", "done": 110}]}
     assert [r["done"] for r in with_quiet_weeks(tile)["rows"]] == [12, 0, 0, 110]
     assert with_quiet_weeks({**tile, "unit": "money"})["rows"] == tile["rows"]
+
+
+def test_a_page_or_a_helper_of_one_company_cannot_write_into_the_next(client):
+    from CortexOS.crew import company_app
+
+    first = client.get("/crew/company/accounts").headers["x-netie-company"]
+    made = client.post("/crew/company/accounts", json={"name": "Old Customer"}, headers={"x-netie-company": first}).json()
+    chat = client.post("/crew/bots", json={"name": "Old helper", "job": "x"}).json()["id"]
+    client.put("/crew/company/space", json={"space_id": "space-new"})
+    client.post("/crew/company/accounts", json={"name": "New Customer"})
+    late = client.patch(f"/crew/company/accounts/{made['id']}", json={"version": 1, "name": "Taken"}, headers={"x-netie-company": first})
+    assert late.status_code == 409 and "Another company" in late.json()["detail"]
+    for path in (f"spaces/{chat}/messages", f"bots/{chat}/files", f"team/{chat}"):
+        assert client.get(f"/crew/{path}").status_code == 409, path
+    assert client.post(f"/crew/spaces/{chat}/messages", json={"text": "hi"}).status_code == 409
+    assert client.get("/crew/bots").json() == []
+    assert company_app.run_tool("company_find", {}, "Old helper", first).startswith("DENIED")
+    assert [r["name"] for r in client.get("/crew/company/accounts").json()["items"]] == ["New Customer"]
+
+
+def test_a_switch_that_fails_changes_nothing(client, tmp_path):
+    broken = tmp_path / "companies" / "space-new"
+    client.post("/crew/company/accounts", json={"name": "Still Here"})
+    broken.mkdir(parents=True)
+    (broken / "company.db").write_bytes(b"this is not a database" * 50)
+    assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 500
+    assert client.get("/crew/company/accounts").headers["x-netie-company"] == "space-old"
+    assert [r["name"] for r in client.get("/crew/company/accounts").json()["items"]] == ["Still Here"]
+
+
+def test_two_switches_at_once_end_on_one_company(client):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from CortexOS.crew import companies, company, outputs
+
+    names = ["co-a", "co-b"] * 6
+    with ThreadPoolExecutor(6) as pool:
+        list(pool.map(lambda n: client.put("/crew/company/space", json={"space_id": n}), names))
+    now = companies.current()
+    assert company.default_store().path.parent.name == now == outputs.current().root.parent.name
+
+
+def test_gathered_files_of_another_company_are_not_shown_to_a_helper(client):
+    from CortexOS.crew import company_app
+
+    setup = client.post("/crew/gather/start", json={"company": "Old Co"}).json()
+    client.post(f"/crew/gather/{setup['setup_id']}/file?filename=n.txt", content=b"Old Co confidential margin note")
+    said = company_app.run_tool("search_gathered_text", {"query": "confidential"}, "helper", "space-old")
+    assert "margin" not in said
+
+
+def test_quiet_weeks_are_not_invented_over_dropped_rows_and_reach_the_last_full_week():
+    from CortexOS.crew.outputs import with_quiet_weeks
+
+    tile = {"every": "week", "unit": "count", "columns": ["week", "done"], "as_of": "2026-12-22",
+            "rows": [{"week": "2026-11-23", "done": 5}, {"week": "2026-11-30", "done": 7}]}
+    assert [r["done"] for r in with_quiet_weeks(tile)["rows"]] == [5, 7, 0, 0]
+    assert with_quiet_weeks({**tile, "left_out": ["3 of 9 rows"]})["rows"] == tile["rows"]

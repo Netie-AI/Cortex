@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from CortexOS.crew import bots, pointer_bridge
+from CortexOS.crew import bots, companies, pointer_bridge
 from CortexOS.crew.approvals import ApprovalBook
 from CortexOS.crew.belt import TicketLeaseLedger
 from CortexOS.crew.bots import RoutineLoop
@@ -1370,6 +1370,7 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(companies.Guard, store=crew.store)
     app.include_router(build_router(crew))
     app.include_router(build_bots_router(crew))
     app.include_router(build_company_app(crew))

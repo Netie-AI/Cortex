@@ -757,9 +757,32 @@ class Reader:
 
     # -- do the sums match ----------------------------------------------------------------
 
+    def _last_row_sums(self, t: Found) -> str:
+        """A last row such as "All lines" can be a total nobody marked as one. Counting it doubles every sum."""
+        if len(t.rows) < 3:
+            return ""
+        same = 0
+        for c in self.value_columns(t.rows):
+            if _NOT_SUMMED.search(t.labels[c]):
+                continue
+            euro = any((m := self.money(r[c])) is not None and m.style == "eu" for r in t.rows)
+            got = [self.amount(r[c], euro) for r in t.rows]
+            if got[-1] is None or not got[-1]:
+                continue
+            if abs(sum((g or Decimal(0) for g in got[:-1]), Decimal(0)) - got[-1]) > Decimal("0.01"):
+                return ""
+            same += 1
+        name = next((x for x in t.rows[-1] if x and not self.value(x)), "")
+        if not same or (same < 2 and not re.match(r"(?:all|sum|overall|semua|keseluruhan)\b", name, re.I)):
+            return ""
+        return f"The last row ({name or 'no name'}, page {t.pages[-1]}) is the sum of the rows above it. If it is a total, take it out, or every sum is counted twice."
+
     def check(self, t: Found) -> tuple[list[str], list[str]]:
         """(what matches, what does not) between the rows read and what the page itself prints."""
         good, bad = [], []
+        sums = self._last_row_sums(t)
+        if sums:
+            bad.append(sums)
         european = [any((m := self.money(r[c])) is not None and m.style == "eu" for r in t.rows) for c in range(len(t.labels))]
         compared = 0
         for c in self.value_columns(t.rows):

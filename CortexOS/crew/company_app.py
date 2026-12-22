@@ -7,16 +7,12 @@ Everything here answers in customer mode only.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
-import re
 import sqlite3
-import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -26,7 +22,9 @@ from pydantic import BaseModel, Field
 
 from CortexOS.crew import (
     activity,
+    bots,
     business_ask,
+    companies,
     company,
     connections,
     gather,
@@ -40,8 +38,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-_SPACE = re.compile(r"[A-Za-z0-9_-]{1,128}")
-SPACE_ENV = "CREW_DMS_SPACE"
+SPACE_ENV = companies.SPACE_ENV
 GATHER_NAMES = frozenset(t["function"]["name"] for t in gather.SPECS)
 FIGURES = "business_figures"
 FIGURES_SPEC: dict[str, Any] = {
@@ -98,11 +95,15 @@ def specs() -> list[dict[str, Any]]:
     return [*company.TOOLS, *gather.SPECS, *figures]
 
 
-def run_tool(name: str, args: dict[str, Any], who: str) -> str:
+def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None = None) -> str:
+    """``company_id`` is the company the helper works for. Its work never lands in another one."""
+    with companies.SWITCH:
+        if company_id and company_id != companies.current():
+            return f"DENIED: {companies.NOT_YOURS}"
     if name == FIGURES:
         return _say_figures(str(args.get("figure") or "").strip())
     if name in GATHER_NAMES:
-        return gather.run_tool(_gather, name, args) if _gather else "DENIED: nothing is set up yet"
+        return gather.run_tool(_gather, name, args, company_id=companies.current()) if _gather else "DENIED: nothing is set up yet"
     return (company if name in company.TOOL_NAMES else outputs).run_tool(name, args, who)
 
 
@@ -129,76 +130,30 @@ def _audit(who: str, action: str, subject: str, result: str, detail: Any = None)
     activity.record(who, action, subject, result, detail if isinstance(detail, dict) else {"note": detail or ""})
 
 
-# -- which space this company uses -----------------------------------------
+# -- which company is open ---------------------------------------------------
 
 
-def _space_file(data_dir: Path) -> Path:
-    return data_dir / "company_space.json"
-
-
-def use_space(data_dir: Path, space_id: str) -> None:
-    """Remember it, and tell every part: they all read ``CREW_DMS_SPACE``."""
-    if not _SPACE.fullmatch(space_id):
-        raise ValueError("That is not a data space.")
-    fd, temp = tempfile.mkstemp(dir=data_dir, prefix="space-")
-    with os.fdopen(fd, "w", encoding="utf-8") as out:
-        json.dump({"space_id": space_id}, out)
-    os.replace(temp, _space_file(data_dir))
-    os.environ[SPACE_ENV] = space_id
+def open_company(crew: CrewApp, space_id: str) -> None:
+    """Everything is made ready first and changed together, so a failure leaves the old company open."""
+    data_dir = crew.settings.data_dir
+    with companies.SWITCH:
+        folder = companies.folder(data_dir, space_id)
+        record, files = company.prepare(folder), outputs.prepare(folder)
+        companies.stamp_chats(crew.store, companies.first(data_dir))
+        if space_id:
+            companies.write_json(companies.space_file(data_dir), {"space_id": space_id})
+            os.environ[SPACE_ENV] = space_id
+        company.put(record)
+        outputs.put(files)
 
 
 def restore_space(data_dir: Path) -> None:
     """After a restart, the space the person loaded wins over the one in the settings."""
-    try:
-        kept = str(json.loads(_space_file(data_dir).read_text(encoding="utf-8"))["space_id"])
-    except FileNotFoundError:
-        return
-    except (OSError, ValueError, KeyError, TypeError):
-        log.warning("company_space.json cannot be read; using %s", SPACE_ENV)
-        return
-    if _SPACE.fullmatch(kept):
+    kept = companies.saved_space(data_dir)
+    if kept:
         os.environ[SPACE_ENV] = kept
-
-
-# -- each company's own record ----------------------------------------------
-
-
-def company_folder(data_dir: Path, space_id: str) -> Path:
-    """Where one company's customers, deals, tasks, files and brand live. Never shared with another.
-
-    The first company of an install made before this keeps the folder it already had.
-    """
-    home = data_dir / "companies"
-    first = home / "first.json"
-    if not first.is_file():
-        home.mkdir(parents=True, exist_ok=True)
-        owner = _read_into(data_dir / "company.db") or space_id if (data_dir / "company.db").is_file() else ""
-        if not owner and not space_id:
-            return data_dir
-        first.write_text(json.dumps({"space_id": owner or space_id}), encoding="utf-8")
-    if not space_id or json.loads(first.read_text(encoding="utf-8")).get("space_id") == space_id:
-        return data_dir
-    if not _SPACE.fullmatch(space_id):
-        raise ValueError("That is not a data space.")
-    folder = home / space_id
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder
-
-
-def _read_into(record: Path) -> str:
-    """The data space an older record was filled from, or nothing."""
-    try:
-        with closing(sqlite3.connect(f"{record.resolve().as_uri()}?mode=ro", uri=True, timeout=10)) as db:
-            row = db.execute("SELECT space_id FROM imports ORDER BY made_at DESC LIMIT 1").fetchone()
-    except sqlite3.Error:
-        return ""
-    return str(row[0]) if row else ""
-
-
-def open_company(data_dir: Path, space_id: str) -> None:
-    folder = company_folder(data_dir, space_id)
-    company.open_company(folder)
-    outputs.open_company(folder)
+    elif companies.space_file(data_dir).exists():
+        log.warning("company_space.json cannot be read; using %s", SPACE_ENV)
 
 
 # -- the business figures ---------------------------------------------------
@@ -390,10 +345,12 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     def choose_space(body: SpaceIn) -> dict[str, Any]:
         try:
             views.get(body.space_id, now=True)  # it must exist before we point everything at it
-            use_space(data_dir, body.space_id)
-            open_company(data_dir, body.space_id)
+            open_company(crew, body.space_id)
         except (OutputError, ValueError) as exc:
             raise HTTPException(422, str(exc)) from None
+        except (OSError, sqlite3.Error):
+            log.exception("company %s could not be opened", body.space_id)
+            raise HTTPException(500, "That company's record could not be opened. You are still in the one before.") from None
         _audit("person", "chose the company data", body.space_id, "ok")
         return {"space_id": body.space_id}
 
@@ -424,5 +381,6 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     whole.include_router(gather_router)
     whole.include_router(build_outputs_router(crew, audit=_audit, account=account_facts))
     if customer_mode():
-        open_company(data_dir, os.environ.get(SPACE_ENV, "").strip())
+        bots.BotStore(crew.store)  # its table must be there before chats are given to a company
+        open_company(crew, companies.current())
     return whole
