@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
-from CortexOS.crew import gather_page, trail, web_check, web_find, web_read, web_store, web_text
+from CortexOS.crew import gather_page, trail, web_check, web_find, web_read, web_store
 from CortexOS.crew.web_store import (
     DONE,
     FAILED,
@@ -331,7 +331,7 @@ class Run:
                 if exc.code == 503:
                     raise
                 continue
-            rows = [{"title": f.title, "url": f.url, "date": f.date} for f in found]
+            rows = [{"title": web_find.fair_title(f.title, f.url), "url": f.url, "date": f.date} for f in found]
             self._part(n, state="ready" if rows else "nothing", why="" if rows else "The search found nothing.", results=rows)
 
     def _next(self, n: int) -> int | None:
@@ -409,7 +409,7 @@ class Run:
         finally:
             self.tours.discard(mine)
         text, gone = passages(kept["text"], f"{body['question']} {part['ask']} {part['query']}")
-        title = "" if web_text.steers(kept["title"]) else kept["title"]
+        title = web_find.fair_title(kept["title"], kept["url"])
         got = self.ask(NOTES, json.dumps({"question": body["question"], "smaller_question": part["ask"]}, ensure_ascii=False) + "\n" + _page_mark(f"{title}\n\n{text}"), 1500)
         made = []
         for r in _rows(got.get("notes"), NOTES_EACH):
@@ -421,7 +421,7 @@ class Run:
             for m in made:
                 b["notes"].append({"n": len(b["notes"]) + 1, **m})
             b["pages"][at].update(
-                state="read", page=kept["id"], url=kept["url"], host=web_find.host_of(kept["url"]), title=(title or kept["url"])[:200], date=kept.get("date") or page["date"],
+                state="read", page=kept["id"], url=kept["url"], host=web_find.host_of(kept["url"]), title=title[:200], date=kept.get("date") or page["date"],
                 notes=sum(m["state"] == web_check.OK for m in made), steered=gone, about=kept.get("notes") or [], read_at=kept["last_at"],
             )  # fmt: skip
 

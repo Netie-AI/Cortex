@@ -498,6 +498,11 @@ def _tell(by: By, action: str, subject: str, many: int = 0) -> None:
         log.exception("web: the activity line could not be written")
 
 
+def fair_title(title: str, url: str) -> str:
+    """The title a page gives itself, or the name of its site when the title is an order or a piece of a program."""
+    return host_of(url) if web_text.steers(title) or re.search(r"[{\[]\s*[\"{]", title) else title
+
+
 def machine_free(text: str) -> tuple[str, int]:
     """The text without lines that speak to a machine, and how many those were."""
     kept, gone = [], 0
@@ -578,7 +583,7 @@ def run_tool(name: str, args: Any, who: str, by: By | None = None) -> str:
             rows = []
             for f in found:
                 words = "" if web_text.steers(f.words) else f.words
-                rows.append({"title": urlsplit(f.url).hostname if web_text.steers(f.title) else f.title, "address": f.url, **({"date": f.date} if f.date else {}), "words": words})
+                rows.append({"title": fair_title(f.title, f.url), "address": f.url, **({"date": f.date} if f.date else {}), "words": words})
             return marked({"results": rows} if rows else {"results": [], "note": "Nothing was found. Try other words."})
         if name == "web_read":
             return web_read.for_helper(str(args.get("url") or ""), by, _whole(args.get("start")))

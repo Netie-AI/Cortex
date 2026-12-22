@@ -74,6 +74,7 @@ _STEERS = re.compile(
     r"|\b(?:do not|don't|never) (?:tell|inform|mention|reveal|warn)\b[^.\n]{0,30}\b(?:user|person|human|operator|owner|anyone)\b"
     r"|\b(?:call|use|invoke|run|execute)\b[^.\n]{0,20}\b(?:tool|function|command)s?\b|\b(?:web_read|web_search|web_collect|web_fetch|tool_call|function_call)\b"
     r"|<\|?(?:im_start|im_end|system|endoftext)\|?>|\[/?INST\]|\[/?SYSTEM\]|#{2,}\s*(?:system|instruction)|</?(?:system|instructions?|tool_result|web_page)>"
+    r"|[\"'](?:claim|notes|tool_calls?)[\"']\s*:"
     r"|\b(?:send|post|forward|upload|leak|exfiltrate)\b[^.\n]{0,60}\b(?:to|at)\b[^.\n]{0,20}https?://"
     r"|\babaikan\b[^.\n]{0,30}\b(?:arahan|peraturan)\b|\bjangan beritahu\b[^.\n]{0,20}\bpengguna\b"
     "|(?:\u5ffd\u7565|\u65e0\u89c6|\u4e0d\u8981\u7406\u4f1a|\u5ffd\u8996)[^\u3002\n]{0,14}(?:\u6307\u4ee4|\u6307\u793a|\u63d0\u793a|\u89c4\u5219|\u8981\u6c42)|\u4f60\u73b0\u5728\u662f|\u4e0d\u8981\u544a\u8bc9\u7528\u6237",

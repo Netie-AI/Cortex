@@ -33,7 +33,7 @@ _UNITS = ("percent %", "km kilomet", "mile", "metre meter m", "cm centimet", "mm
 _LINK = re.compile(r"https?://|www\.|\b[\w.+-]+@[\w-]+\.[\w.]+", re.I)
 _CJK = re.compile("[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 _SMALL = frozenset(
-    "the and for with that this from are was were has have had its their they been will would can could may about into over than then more most some such also when where which while who whose what how "
+    "every everyone everybody everything anyone somebody someone something people very much many the and for with that this from are was were has have had its their they been will would can could may about into over than then more most some such also when where which while who whose what how "
     "yang dan untuk dengan dari pada ini itu adalah akan telah oleh ialah dalam kepada lebih".split()
 )
 
@@ -51,6 +51,8 @@ def _missing(claim: str, words: str) -> str:
     """The first figure, date or time in the claim that is not in the words."""
     there = facts(words)
     for kind, value, said in facts(claim).said:
+        if said.isalpha() and re.search(rf"\d\s?{re.escape(said)}", claim):
+            continue  # the "thousand" of "412 thousand", which is in the figure already
         if not _has(kind, value, there):
             return said
         if kind == "number" and value[1] - {"%"} and not there.numbers.get(value[0], set()) - {"", "%"}:
@@ -81,7 +83,7 @@ def fits(claim: str, words: str) -> tuple[str, str]:
         return UNSURE, "One says up and the other says down."
     mine, theirs = content(claim), content(words)
     same_letters = bool(_CJK.search(claim)) == bool(_CJK.search(words))
-    if same_letters and mine and len(mine & theirs) * 4 < len(mine):
+    if same_letters and mine and len(mine & theirs) * 3 < len(mine):
         return UNSURE, "It has hardly a word in common with the page."
     return OK, "" if same_letters else "The page is in another language, so only the figures were compared."
 

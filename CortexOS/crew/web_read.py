@@ -140,7 +140,7 @@ def for_helper(url: str, by: By, start: int = 0) -> str:
     if len(cut) < len(text):
         cut = cut[: cut.rfind("\n", len(cut) // 2) + 1 or len(cut)]
     shown, gone = web_find.machine_free(cut)
-    said: dict[str, Any] = {"address": page["url"], "title": "" if web_text.steers(page["title"]) else page["title"], "read_at": page["last_at"][:16], "text": shown}
+    said: dict[str, Any] = {"address": page["url"], "title": web_find.fair_title(page["title"], page["url"]), "read_at": page["last_at"][:16], "text": shown}
     if page.get("date"):
         said["date"] = page["date"]
     if page.get("changed_since"):
