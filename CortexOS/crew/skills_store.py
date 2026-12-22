@@ -101,6 +101,7 @@ class SkillStore:
         self.folder.mkdir(parents=True, exist_ok=True)
         self.path, self.root = self.folder / "skills.db", self.folder / FOLDER
         self.lock = threading.RLock()
+        self._seen: dict[tuple[str, str], list[tuple[str, skill_index.SkillIndex]]] = {}  # what is on for whom, until the next change
         with self.db() as db:
             db.executescript(_SCHEMA)
         with self.db(write=True) as db:  # a try that ran when the server stopped did not end
@@ -121,6 +122,8 @@ class SkillStore:
                 yield db
                 if db.in_transaction:
                     db.execute("COMMIT")
+                if write:
+                    self._seen = {}
             except BaseException:
                 if db.in_transaction:
                     db.execute("ROLLBACK")
@@ -381,12 +384,16 @@ class SkillStore:
 
     def granted(self, helper: str, owner: str = "") -> list[tuple[str, skill_index.SkillIndex]]:
         """What is on for this helper: ``(whose, index)`` for each shelf. ``owner`` is the person whose private thread it is."""
-        out = []
+        if (kept := self._seen.get((helper, owner))) is not None:
+            return kept
+        seen = self._seen  # a change while this is worked out makes a new one, and this answer is not kept in it
+        out: list[tuple[str, skill_index.SkillIndex]] = []
         for whose_ in ([owner] if owner else []) + [""]:
             names = [r["slug"] for r in self.rows("SELECT s.slug FROM on_for o JOIN skills s ON s.id = o.skill_id WHERE o.who = ? AND s.owner = ? AND s.gone_at IS NULL", (helper, whose_))]
             index = skill_index.index_for(self.shelf(whose_)).granted(names)
             if index.entries:
                 out.append((whose_, index))
+        seen[(helper, owner)] = out
         return out
 
     def named(self, owner: str, slug: str) -> dict[str, Any] | None:

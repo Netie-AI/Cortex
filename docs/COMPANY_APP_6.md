@@ -70,6 +70,22 @@ every time", gets a skill, tries it on two examples, and switches it on for two 
 - After real use: worked / had to be corrected, from what people pressed. Netie may propose a change with its reason; a person accepts it.
 - `/` in a message box finds a skill. A routine can name one.
 
+As built (part S). `skills_text.py` is the page: its parts, limits, the open format both ways, and which lines ask for a right. `skills_store.py` keeps skills, versions, switches, examples, tries, uses and proposals in
+`skills.db`, and is what a helper meets (`fit_specs`, `fit_prompt`, `run_tool`). `skill_make.py` makes a draft from a job, a sentence, a file or the ready-made set in `skill_ready/`. `skill_try.py` tries one.
+- **A page also has** hard rules ("Never"), checks, a second look, lessons with their date, and up to 8 small text files beside it that are opened on demand. The maker does not approve alone: `skill_check` has the result read by
+  the helper the page names, or by a second reader, and code writes down what passed. Left out, the answer says "nobody else checked it".
+- **Four tools, only for a helper with a skill on:** `skill_use`, `skill_find`, `skill_check`, `skill_suggest`. None acts outside. Lines that ask for a right are shown to the person and left out of what a helper reads; they could do nothing anyway.
+- **A try** goes through the same gate as real work. `skill_try.WAYS` has a way for every tool: it reads, it runs in a folder that is thrown away, or it is held and shown. What is not in the table is held. A part that only reads but leaves a trace of its own
+  gives a way without one in `skill_try.QUIET`. A try reads the company's real record when the helper may; an example with files of its own is tried on those alone. What a search index or an empty list makes for whoever looks first, a try makes too.
+- **Checks by code:** every part of the result is there as a heading, label or column; figures, dates, codes and addresses stand in what was read or worked out by a tool (counts below ten are not looked at); length; names nobody mentioned. A right figure in a wrong sentence passes.
+- **From a job:** names on record, what the tools were given, amounts, dates, codes, files, and every word of the request that our own pages do not use become blanks before a model sees anything, and once more after it. The first job itself is only pointed at: whoever may
+  not read that chat cannot open it. A job in a private thread makes a skill of that person, whatever was asked for. Sharing takes the page and leaves examples, tries and history behind.
+- **Lessons:** "Had to be corrected" with a few words gives a proposed lesson: what failed, why, the rule. A person puts it in better words and says yes; the job becomes an example, or the same request with made-up values when it was private.
+- Two people on different parts of a page both keep their words; on the same part the second one sees both. An undo is a new version, so it can be undone.
+- Routes `/crew/skills`: `/all`, `/new`, `/ready/{name}`, `/write`, `/from-job`, `/read`, `/find`, `/in/{chat}`, `/used/{id}`, `/offer`, `/tries/{id}` with `/stop /thumb`, `/{id}` with `/undo /back /versions/{n} /file /on /share /examples /try /proposals/{id}`. The bare
+  `/crew/skills` is the desk's own older list.
+- See it: `python -m tests.crew_skills_fake --port 18791 --many 5`. Prove it: `python -m tests.crew_skills_rules`.
+
 ## Who edits what
 
 W, N and S each own their files above and `tests/test_crew_web*.py`, `tests/test_crew_past*.py`, `tests/test_crew_north*.py`, `tests/test_crew_skills*.py`. `import_chats.py` and

@@ -723,6 +723,30 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/signin/people/{person_id}` | DELETE, PATCH | `signin_routes.py` |
 | `/crew/signin/people` | GET | `signin_routes.py` |
 | `/crew/signin/setup` | POST | `signin_routes.py` |
+| `/crew/skills/all` | GET | `skills_routes.py` |
+| `/crew/skills/find` | GET | `skills_routes.py` |
+| `/crew/skills/from-job` | POST | `skills_routes.py` |
+| `/crew/skills/in/{space_id}` | GET | `skills_routes.py` |
+| `/crew/skills/new` | POST | `skills_routes.py` |
+| `/crew/skills/offer` | POST | `skills_routes.py` |
+| `/crew/skills/read` | POST | `skills_routes.py` |
+| `/crew/skills/ready/{name}` | GET, POST | `skills_routes.py` |
+| `/crew/skills/tries/{try_id}/stop` | POST | `skills_routes.py` |
+| `/crew/skills/tries/{try_id}/thumb` | POST | `skills_routes.py` |
+| `/crew/skills/tries/{try_id}` | GET | `skills_routes.py` |
+| `/crew/skills/used/{use_id}` | POST | `skills_routes.py` |
+| `/crew/skills/write` | POST | `skills_routes.py` |
+| `/crew/skills/{skill_id}/back` | POST | `skills_routes.py` |
+| `/crew/skills/{skill_id}/examples/{example_id}` | DELETE | `skills_routes.py` |
+| `/crew/skills/{skill_id}/examples` | POST | `skills_routes.py` |
+| `/crew/skills/{skill_id}/file` | GET | `skills_routes.py` |
+| `/crew/skills/{skill_id}/on` | PUT | `skills_routes.py` |
+| `/crew/skills/{skill_id}/proposals/{proposal_id}` | POST | `skills_routes.py` |
+| `/crew/skills/{skill_id}/share` | POST | `skills_routes.py` |
+| `/crew/skills/{skill_id}/try` | POST | `skills_routes.py` |
+| `/crew/skills/{skill_id}/undo` | POST | `skills_routes.py` |
+| `/crew/skills/{skill_id}/versions/{version}` | GET, POST | `skills_routes.py` |
+| `/crew/skills/{skill_id}` | DELETE, GET, PATCH | `skills_routes.py` |
 | `/crew/team/{space_id}/helper` | POST | `team_room.py` |
 | `/crew/team/{space_id}/{agent_id}/say` | POST | `team_room.py` |
 | `/crew/team/{space_id}/{agent_id}/stop` | POST | `team_room.py` |
