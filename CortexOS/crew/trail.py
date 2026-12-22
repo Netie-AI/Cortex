@@ -80,6 +80,11 @@ CREATE INDEX IF NOT EXISTS moves_by_trail ON moves (trail, seq);
 """
 
 
+def doer(who: str) -> str:
+    """Who has a step. What a person asks for by a button is done by Netie, not by the person."""
+    return "Netie" if who in {"", "person"} else who
+
+
 def _iso(at: float | None) -> str | None:
     return datetime.fromtimestamp(at, timezone.utc).isoformat(timespec="seconds") if at else None
 
@@ -128,7 +133,7 @@ class Trails:
                 (trail, kind, clean(title, 120) or "A job", who, _room.get() if room is None else room, now, now, WAITING, json.dumps(body or {})),
             )
             for n, (key, name, engine) in enumerate(steps):
-                db.execute("INSERT INTO steps (trail, key, n, title, engine, who, state) VALUES (?,?,?,?,?,?,?)", (trail, key, n, name, engine, who, WAITING))
+                db.execute("INSERT INTO steps (trail, key, n, title, engine, who, state) VALUES (?,?,?,?,?,?,?)", (trail, key, n, name, engine, "you" if engine == "you" else doer(who), WAITING))
         self._tell(trail)
         return trail
 
@@ -180,6 +185,10 @@ class Trails:
             row = db.execute("SELECT body FROM trails WHERE id = ?", (trail,)).fetchone()
             if row:
                 db.execute("UPDATE trails SET body = ? WHERE id = ?", (json.dumps({**json.loads(row["body"]), **what}), trail))
+
+    def rename(self, trail: str, title: str) -> None:
+        with self.db() as db:
+            db.execute("UPDATE trails SET title = ? WHERE id = ?", (clean(title, 120), trail))
 
     def stop(self, trail: str, stopped: bool = True) -> None:
         with self.db() as db:
@@ -410,7 +419,7 @@ def step(key: str, title: str = "", engine: str = "", who: str | None = None) ->
         return
     trails, trail, now = here.trails, here.id, time.time()
     if title:
-        trails.add_step(trail, key, title, engine, who or here.who)
+        trails.add_step(trail, key, title, engine, who or doer(here.who))
     with _alive(trails, trail, key):
         with trails.db() as db:
             db.execute(
@@ -418,7 +427,7 @@ def step(key: str, title: str = "", engine: str = "", who: str | None = None) ->
                 "WHERE trail = ? AND key = ?",
                 (now, ME, now, trail, key),
             )
-        trails.move(trail, key, WORKING, who=who or here.who)
+        trails.move(trail, key, WORKING, who=who or doer(here.who))
         me = Step(here, key)
         token = _step.set(me)
         try:

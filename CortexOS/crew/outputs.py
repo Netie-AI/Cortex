@@ -535,6 +535,9 @@ def _logo(value: Any) -> str:
 # -- the service -----------------------------------------------------------
 
 
+_pictures = threading.Lock()
+
+
 class Outputs:
     """Makes the files, and keeps them with the brand in ``outputs/`` under the data folder."""
 
@@ -631,9 +634,11 @@ class Outputs:
         spec = self.spec(file_id)
         if not 0 <= n < len(spec["slides"]):
             raise OutputError("There is no slide with that number.", status=404)
-        shots = [0] if n == 0 else None  # one card needs one picture; looking through needs them all
-        for i, data in enumerate(slide_pictures(spec, shots)):
-            self._put(self.root / (f"{found['id']}.jpg" if i == 0 else f"{found['id']}-{i}.jpg"), data)
+        with _pictures:  # several pages asking at once wait for one drawing
+            if not path.is_file():
+                shots = [0] if n == 0 else None  # one card needs one picture; looking through needs them all
+                for i, data in enumerate(slide_pictures(spec, shots)):
+                    self._put(self.root / (f"{found['id']}.jpg" if i == 0 else f"{found['id']}-{i}.jpg"), data)
         return path
 
     @staticmethod

@@ -199,7 +199,7 @@ def _content(slide: Mapping[str, Any], shape: str, accent: str) -> _Frame | None
     wide, tall = shape == "16:9", shape == "9:16"
     # Phones lay their own buttons over the top, the right edge and the lowest part of a tall video.
     left, right = (72.0, 72.0) if wide else (40.0, 54.0) if tall else (40.0, 40.0)
-    top, foot = (54.0, 652.0) if wide else (104.0, 852.0) if tall else (34.0, 590.0)
+    top, foot = (54.0, 652.0) if wide else (104.0, 852.0) if tall else (34.0, 576.0)
     width = f.w - left - right
     title = clean(slide.get("title"), 160)
     kicker = clean(slide.get("kicker"), 40)

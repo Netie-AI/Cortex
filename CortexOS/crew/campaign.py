@@ -155,8 +155,8 @@ def check_words(text: str, offered: list[dict[str, Any]]) -> dict[str, Any]:
         raise OutputError("The message needs a figure from your data, so that it can be shown and checked.")
     fits = [c for c in offered if numbers <= video.figures([c["text"], c["kpi"]])]
     if not fits:
-        known = sorted({f"{n:,}" for c in offered for n in video.figures(c["text"])})
-        raise OutputError(f"One of these figures is not in what was worked out from your data. These are: {', '.join(known)}.")
+        known = [str(c["kpi"]["value"]).lstrip("+") for c in offered]
+        raise OutputError(f"There is a figure in it that your data does not show. You can use: {', '.join(dict.fromkeys(known))}.")
     words = set(re.findall(r"[a-z]+", said.lower()))
     for claim in fits:
         own = set(re.findall(r"[a-z]+", claim["text"].lower()))
@@ -168,6 +168,13 @@ def check_words(text: str, offered: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         return {**claim, "text": said, "own_words": True}
     raise OutputError("The figure is right, but the words say something your data does not show. Use words that say the same as the figure.")
+
+
+def _named(slide: Mapping[str, Any]) -> str:
+    """A slide as the question names it: its title and its chart, with the money the chart is in."""
+    chart = next((b["title"] for b in slide.get("blocks") or [] if b["type"] == "chart"), "")
+    found = re.fullmatch(r"(.*?)(?: \(([^()]+)\))?", chart)
+    return slide["title"] + (f", with the chart '{found[1]}'" + (f" in {found[2]}" if found[2] else "") if found and found[1] else "")
 
 
 def question(offered: list[dict[str, Any]], offer: str = "") -> dict[str, Any]:
@@ -319,7 +326,7 @@ def _figures(job: trail.Job, service: outputs.Outputs) -> bool:
             raise OutputError("Your figures show nothing that went up or stands out and is safe to show outside, so there is no true message to send.")
         for claim in offered:  # drawn up now, so the question names exactly what a yes will show
             drawn = campaign_deck(view, claim, {}, offer=body["offer"])["slides"][1:]
-            claim["shows"] = [s["title"] + (f" ({b['title']})" if (b := next((b for b in s.get("blocks") or [] if b["type"] == "chart"), None)) else "") for s in drawn if s["layout"] != "closing"]
+            claim["shows"] = [_named(s) for s in drawn if s["layout"] != "closing"]
         ready = sum(1 for t in view["tiles"] if t.get("status") == "ok")
         here.fact(f"{ready} figures read, {offered[0]['dated']}")
         job.trails.keep(job.id, view=view, offered=offered)
@@ -355,6 +362,8 @@ def answer(trail_id: str, *, claim_id: str = "", words: str = "", who: str = "pe
             raise OutputError("Choose one of the messages, or write your own.")
     base = next(c["text"] for c in offered if c["id"] == claim["id"])
     trails.keep(trail_id, claim={**claim, "rests_on": base, "by": who})
+    if view["title"].startswith("Campaign, "):
+        trails.rename(trail_id, f"Campaign: {claim['text']}")
     trails.stop(trail_id, False)
     with trail.within(trail.Job(trails, trail_id, view["who"])), trail.step(MESSAGE, who=who) as here:
         here.fact(claim["text"])

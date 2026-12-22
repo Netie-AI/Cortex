@@ -1,6 +1,7 @@
 """The trail, a campaign and a video on a made-up company, to look at them without the other parts.
 
     python -m tests.crew_trail_dev --port 18797 --deck http://127.0.0.1:8790 [--data DIR] [--run]
+    then open http://127.0.0.1:18797/app#/trail
 
 DMS is played by this file. deck-engine is the real one. ``--run`` does the whole chain once in the
 terminal, says how long each step took, and ends. Every name and figure is invented.
@@ -67,20 +68,10 @@ def fake_dms(view: dict[str, Any]) -> str:
 
 
 CUSTOMERS = {"A-3": {"name": "Bright Fern Interiors", "contact": "Aina", "email": "hello@brightfern.example"}}
-PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Trail</title><link rel="stylesheet" href="/look.css"><link rel="stylesheet" href="/company.css"><link rel="stylesheet" href="/co-trail.css"></head>
-<body style="overflow:auto"><main id="page" style="max-width:760px;margin:0 auto;padding:20px 16px"></main><dialog class="box" id="coBox"></dialog><div class="said" id="said" hidden></div>
-<script src="/dev-co.js"></script><script src="/co-trail.js"></script>
-<script>
-const at = () => location.hash.slice(2).split("/");
-async function draw() { const p = document.getElementById("page"), [a, b] = at(); p.replaceChildren(a === "trail" && b ? Co.trail(b) : a === "room" ? Co.trail("room:" + b) : await Co.trailPage()); }
-addEventListener("hashchange", draw); draw();
-</script></body></html>"""
-
 
 def build_app(data: Path) -> Any:
     from fastapi import FastAPI
-    from fastapi.responses import FileResponse, HTMLResponse, Response
+    from fastapi.responses import FileResponse, HTMLResponse
 
     from CortexOS.crew import outputs
     from CortexOS.crew.events import EventBus
@@ -93,19 +84,23 @@ def build_app(data: Path) -> Any:
     app.include_router(build_trail_router(crew))
     outputs.current().set_brand(**BRAND)
 
-    @app.get("/")
+    csp = "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'self'; base-uri 'none'"
+
+    @app.get("/app")
     def page() -> HTMLResponse:
-        return HTMLResponse(PAGE, headers={"content-security-policy": "default-src 'self' 'unsafe-inline'; img-src 'self' blob: data:"})
+        """The real shell, with the two lines the joiner adds."""
+        html = (UI / "app.html").read_text(encoding="utf-8")
+        html = html.replace("</head>", '<link rel="stylesheet" href="/co-trail.css" /></head>').replace('<script src="/co-care.js"></script>', '<script src="/co-care.js"></script><script src="/co-trail.js"></script>')
+        return HTMLResponse(html, headers={"content-security-policy": csp})
 
-    @app.get("/dev-co.js")
-    def co() -> Response:
-        """The shared helpers of the company pages, without the shell around them."""
-        shell = "const NetieCompany = { head: () => ({}), seen: () => {} };"
-        return Response(shell + (UI / "company.js").read_text(encoding="utf-8").split("/* ---- the shell")[0], media_type="text/javascript")
+    @app.get("/crew/{rest:path}")
+    def nothing(rest: str) -> Any:
+        """Parts that are not running here."""
+        return {"ok": True} if rest.endswith("status") else {"items": [{"id": k, **v} for k, v in CUSTOMERS.items()], "total": len(CUSTOMERS)} if rest == "company/accounts" else []
 
-    @app.get("/{name}")
+    @app.get("/{name:path}")
     def static(name: str) -> FileResponse:
-        assert re.fullmatch(r"[a-z-]+\.(css|js)", name)
+        assert re.fullmatch(r"(art/)?[a-z0-9-]+\.(css|js|png|ico|webmanifest)", name)
         return FileResponse(UI / name)
 
     return app
