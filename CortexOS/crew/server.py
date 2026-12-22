@@ -24,6 +24,7 @@ from CortexOS.crew.approvals import ApprovalBook
 from CortexOS.crew.belt import TicketLeaseLedger
 from CortexOS.crew.bots import RoutineLoop
 from CortexOS.crew.bots_routes import build_bots_router
+from CortexOS.crew.company_app import build_company_app
 from CortexOS.crew.config import CrewSettings, load_settings, resolve_providers
 from CortexOS.crew.engine_bridge import EngineBridge
 from CortexOS.crew.events import EventBus
@@ -1369,6 +1370,7 @@ def create_app(
     )
     app.include_router(build_router(crew))
     app.include_router(build_bots_router(crew))
+    app.include_router(build_company_app(crew))
 
     @app.get("/v1/belt")
     async def v1_belt() -> dict[str, Any]:

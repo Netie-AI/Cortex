@@ -101,6 +101,19 @@ INTERNAL_TOOLS = frozenset(
         "ws_pick",
         "ask_business",  # one question to DMS, which checks grants itself; customer mode only
         "table_calc",  # read-only; the runtime answers it in customer mode only
+        # Company app (docs/COMPANY_APP.md), customer mode only. None of these sends,
+        # deletes or pays: records can be undone and an email is only a draft file.
+        "find_records",
+        "read_customer",
+        "save_record",
+        "add_task",
+        "my_tasks",
+        "make_deck",
+        "make_workbook",
+        "forecast",
+        "draft_email",
+        "gathered_data",
+        "search_gathered_text",
     }
 )
 

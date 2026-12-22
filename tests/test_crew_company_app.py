@@ -1,0 +1,149 @@
+"""The joined company app: one Crew, four parts, a stub DMS on this computer."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import pytest
+from fastapi.testclient import TestClient
+
+from CortexOS.crew import bots, company_app, connections, policy
+
+
+class Dms(BaseHTTPRequestHandler):
+    fits: list[str] = []
+
+    def log_message(self, *_a):
+        pass
+
+    def _say(self, body, code=200):
+        data = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        space = self.path.rsplit("/", 1)[-1]
+        if space == "gone":
+            return self._say({"detail": "no"}, 404)
+        ids = ["sales_by_month", "owed"]
+        self._say({"space_id": space, "tables": 1, "insights": None, "actions": [], "tiles": [
+            {"id": i, "group": "sales", "kind": "number", "title": i, "question": "q", "status": "unfitted",
+             "columns": [], "rows": []} for i in ids]})
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("content-length") or 0))
+        if self.path.endswith("/fit"):
+            Dms.fits.append(self.path)
+        if self.path == "/v1/spaces":
+            return self._say({"id": "space-new", "name": "x"}, 201)
+        self._say({"status": "ok"})
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    from CortexOS.crew.server import create_app
+
+    srv = HTTPServer(("127.0.0.1", 0), Dms)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    Dms.fits = []
+    monkeypatch.setenv("CREW_AUDIENCE", "customer")
+    monkeypatch.setenv("CREW_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("CREW_DMS_URL", f"http://127.0.0.1:{srv.server_port}")
+    monkeypatch.setenv("CREW_DMS_SPACE", "space-old")
+    with TestClient(create_app()) as c:
+        yield c
+    srv.shutdown()
+
+
+def _activity(client):
+    return [i["action"] for i in client.get("/crew/activity").json()["items"]]
+
+
+def test_every_part_answers(client):
+    for path in ("company/numbers", "company/today", "company/tasks", "activity", "activity/cost", "gather",
+                 "gather/services", "outputs/files", "outputs/brand"):
+        assert client.get(f"/crew/{path}").status_code == 200, path
+
+
+def test_nothing_is_offered_outside_customer_mode(client, monkeypatch):
+    monkeypatch.delenv("CREW_AUDIENCE")
+    for path in ("company/numbers", "company/tasks", "activity", "gather/services", "outputs/files"):
+        assert client.get(f"/crew/{path}").status_code == 404, path
+    assert client.put("/crew/company/space", json={"space_id": "s"}).status_code == 404
+    names = {s["function"]["name"] for s in bots.fit_specs([])}
+    assert not names & company_app.TOOL_NAMES
+
+
+def test_helpers_get_the_tools_and_the_gate_knows_every_one(client):
+    names = {s["function"]["name"] for s in bots.fit_specs([])}
+    assert company_app.TOOL_NAMES <= names
+    for name in company_app.TOOL_NAMES:
+        assert policy.decide(name, server=None, armed=False, master_on=False)[0] == policy.ALLOW, name
+
+
+def test_a_helper_adds_a_task_and_it_shows_with_its_name(client):
+    text = company_app.run_tool("add_task", {"title": "Call Bayu about the late invoice"}, "Ledger")
+    assert not text.startswith("DENIED"), text
+    task = client.get("/crew/company/tasks").json()["items"][0]
+    assert task["title"] == "Call Bayu about the late invoice" and task["created_by"] == "helper:Ledger"
+    assert client.get("/crew/activity").json()["items"][0]["who"] == "helper:Ledger"
+
+
+def test_figures_are_worked_out_once_each_and_the_page_can_follow(client):
+    assert client.post("/crew/company/numbers/build").status_code == 200
+    for _ in range(50):
+        state = client.get("/crew/company/numbers").json()["building"]
+        if not state["running"]:
+            break
+        time.sleep(0.05)
+    assert (state["done"], state["total"], state["problems"]) == (2, 2, 0)
+    assert len(Dms.fits) == len(set(Dms.fits)) == 2
+
+
+def test_the_chosen_company_survives_a_restart(client, tmp_path, monkeypatch):
+    assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 200
+    assert client.get("/crew/company/numbers").json()["space_id"] == "space-new"
+    monkeypatch.setenv("CREW_DMS_SPACE", "space-old")
+    company_app.restore_space(next(tmp_path.rglob("company_space.json")).parent)
+    assert client.get("/crew/company/numbers").json()["space_id"] == "space-new"
+
+
+@pytest.mark.parametrize("space", ["gone", "../admin", "a b", ""])
+def test_a_space_that_is_not_there_changes_nothing(client, space):
+    assert client.put("/crew/company/space", json={"space_id": space}).status_code == 422
+    assert client.get("/crew/company/numbers").json()["space_id"] == "space-old"
+
+
+def test_a_service_lands_in_set_up_and_its_key_is_kept_nowhere(client, tmp_path, monkeypatch):
+    key = "made-up-value-for-tests"
+    monkeypatch.setattr(connections, "pull", lambda _s, _v: {
+        "tables": {"customers": [{"id": "c1", "name": "Bayu"}, {"id": "c2", "name": "Rimba"}], "invoices": []},
+        "notes": []})
+    sid = client.post("/crew/gather/start", json={"company": "Bayu Trading"}).json()["setup_id"]
+    got = client.post(f"/crew/gather/{sid}/service", json={"service": "stripe", "values": {"key": key}})
+    assert got.status_code == 200, got.text
+    assert got.json()["rows"] == {"customers": 2, "invoices": 0}
+    found = client.get(f"/crew/gather/{sid}").json()["sources"]
+    assert [s["rows_kept"] for s in found] == [2]
+    assert "connected a service" in _activity(client)
+    assert not [p for p in tmp_path.rglob("*") if p.is_file() and key.encode() in p.read_bytes()]
+
+
+def test_an_unknown_set_up_is_refused_before_the_key_is_used(client, monkeypatch):
+    monkeypatch.setattr(connections, "pull", lambda *_a: pytest.fail("the key was used"))
+    got = client.post("/crew/gather/nope/service", json={"service": "stripe", "values": {"key": "x" * 20}})
+    assert got.status_code == 404
+
+
+def test_an_email_draft_uses_the_customer_record(client):
+    acc = client.post("/crew/company/accounts", json={"name": "Bayu Trading"}).json()
+    client.post("/crew/company/people", json={"name": "Aina", "email": "aina@bayu.example", "account_id": acc["id"]})
+    got = client.post("/crew/outputs/email-draft", json={"purpose": "follow_up", "account_id": acc["id"]})
+    assert got.status_code == 200, got.text
+    assert got.json()["to"] == "aina@bayu.example" and got.json()["draft"] is True
