@@ -93,7 +93,20 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
 
       - name: Pytest
-        run: python -m pytest tests/ -q --tb=short
+        # Every test, in two halves side by side: the Crew tests, and all the others. One half
+        # failing fails the step. The counts are compared first, so no test can fall between them.
+        run: |
+          set +e -uo pipefail  # both halves run to their end and are shown before the verdict
+          count() { python -m pytest --collect-only -q "$@" | grep -c "::"; }
+          all=$(count tests/); rest=$(count tests/ --ignore-glob='tests/test_crew*'); crew=$(count tests/test_crew*)
+          echo "all ${all}, crew ${crew}, rest ${rest}"
+          test "${all}" -gt 0 && test "$((crew + rest))" -eq "${all}" || { echo "::error::the two halves are not all the tests"; exit 1; }
+          python -m pytest tests/test_crew* -q --tb=short -o cache_dir="${RUNNER_TEMP}/crew-cache" > "${RUNNER_TEMP}/crew.log" 2>&1 &
+          crew_run=$!
+          python -m pytest tests/ --ignore-glob='tests/test_crew*' -q --tb=short; rest_code=$?
+          wait "${crew_run}"; crew_code=$?
+          echo "::group::Crew tests"; cat "${RUNNER_TEMP}/crew.log"; echo "::endgroup::"; tail -n 3 "${RUNNER_TEMP}/crew.log"
+          test "${rest_code}" -eq 0 && test "${crew_code}" -eq 0
 
   base-install:
     runs-on: ubuntu-latest
