@@ -163,7 +163,7 @@ class World:
     """One running company. ``http`` is any client with get, post, patch, put and delete."""
 
     def __init__(self, folder: Path, *, people: bool = False, start: str = "2026-12-14") -> None:
-        from CortexOS.crew import activity
+        from CortexOS.crew import activity, store
         from CortexOS.crew.config import CrewSettings
         from CortexOS.crew.server import create_app
         from tests.test_crew.conftest import FakeBridge
@@ -172,7 +172,9 @@ class World:
         self.clock.to(start, "09:00")
         self.dms, self.model = Dms(self.clock), Model()
         os.environ.update(ENV, CREW_DMS_URL=self.dms.base, CREW_DECK_URL=self.dms.base)
-        self._now, activity.now = activity.now, lambda: self.clock.at.astimezone(timezone.utc).isoformat(timespec="seconds")
+        self._now = activity.now, store._now
+        activity.now = lambda: self.clock.at.astimezone(timezone.utc).isoformat(timespec="seconds")
+        store._now = lambda: self.clock.at.astimezone(timezone.utc).isoformat()
         self.signin = None
         if people:
             self.signin = sys.modules["CortexOS.crew.signin"] = fake_signin()
@@ -191,9 +193,9 @@ class World:
         return netie_loop.current()
 
     def close(self) -> None:
-        from CortexOS.crew import activity, netie_brain
+        from CortexOS.crew import activity, netie_brain, store
 
-        activity.now = self._now
+        activity.now, store._now = self._now
         if self.signin is not None:
             sys.modules.pop("CortexOS.crew.signin", None)
         netie_brain._open.clear()
@@ -246,3 +248,100 @@ class World:
         if who and self.signin:
             self.signin.sign_in(who)
         return self.ask("POST", f"/netie/cards/{card['id']}/answer", {"answer": answer, "words": words, **more})
+
+
+def fill(w: World) -> None:
+    """Four weeks in the life of this company, so that every page has something true on it."""
+    people = w.signin is not None
+
+    def who(name: str) -> None:
+        if people:
+            w.signin.sign_in(name)
+
+    who("Aina Rahman")
+    for day in ("2026-11-27", "2026-12-04", "2026-12-11"):
+        w.friday_by_hand(day)
+    w.answer(w.turn("2026-12-11", "16:00"), "good")
+    who("Ben Ooi")
+    for day in ("2026-12-14", "2026-12-15", "2026-12-16"):
+        w.morning_by_hand(day)
+    w.answer(w.turn("2026-12-16", "09:30"), "good")
+    w.clock.to("2026-12-16", "10:02")
+    w.model.room = ["Good to know."]
+    w.say("Klang got the new racking, so the bolts are on row 4 now", "Ben Ooi")
+    w.say("Sinar Jaya wants deliveries before noon from now on", "Mei Tan")
+    w.model.room = [[call("netie_remember", kind="fact", text="We deliver to Sinar Jaya before noon", quote="Sinar Jaya wants deliveries before noon")], "Noted. I will put it on Friday's slides too."]
+    w.say("Netie, please keep that about Sinar Jaya in mind", "Mei Tan")
+    w.say("Remember that our warehouse is in Klang", "Aina Rahman")
+    w.say("Aina Rahman looks after the stock", "Aina Rahman")
+    w.model.room = ["Noted, PO is a purchase order here."]
+    w.say("Netie, when I say PO I mean purchase order", "Ben Ooi")
+    w.answer(w.turn("2026-12-17", "08:16"), "change", "Reorder level first, then branch", who="Ben Ooi")
+    w.answer(w.ask("GET", "/netie/cards?state=ready")["cards"][0], "good", who="Ben Ooi")
+    page = w.ask("GET", "/netie/instructions")["proposal"]
+    w.ask("POST", f"/netie/instructions/{page['version']}", {"yes": True})
+    w.clock.to("2026-12-17", "14:20")
+    w.say("Ben Ooi looks after the stock", "Aina Rahman")
+    w.dms.stock[0] = ("M8 bolt", "Klang", 5, 80)
+    w.model.room = ["Five products are below their level. **M8 bolt** in Klang is the shortest: 5 left of 80.\n\n- Drill bit set, Ipoh: 3 of 20\n- Pallet wrap, Ipoh: 9 of 30\n\nI would order the bolts today, because Klang uses them every day."]
+    w.say("Netie, what should we order first?", "Mei Tan")
+    w.turn("2026-12-18", "08:16")
+    w.clock.to("2026-12-18", "08:40")
+    w.say("@Ben can you call the bolt supplier?", "Aina Rahman")
+    w.say("Yes, right after the truck is out", "Ben Ooi")
+    card = w.turn("2026-12-18", "14:46")
+    w.answer(card, "change", "Shorter titles", who="Aina Rahman")
+    flow = next(f for f in w.ask("GET", "/netie/workflows")["workflows"] if "Reorder" in f["name"])
+    w.ask("PATCH", f"/netie/workflows/{flow['id']}", {"words": "at 7:45"})
+
+
+def mixed_ui(target: Path, look: Path) -> Path:
+    """The new look from its own branch with our two files in it, for looking before the joiner has joined them."""
+    import shutil
+
+    shutil.copytree(look, target, dirs_exist_ok=True)
+    ours = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
+    for name in ("co-netie.js", "co-netie.css"):
+        shutil.copy(ours / name, target / name)
+    page = (target / "app.html").read_text(encoding="utf-8")
+    if "co-netie.js" not in page:
+        page = page.replace("</head>", '  <link rel="stylesheet" href="/co-netie.css" />\n</head>').replace("</body>", '  <script src="/co-netie.js"></script>\n</body>')
+        (target / "app.html").write_text(page, encoding="utf-8")
+    return target
+
+
+def main() -> None:
+    import argparse
+    import tempfile
+    import time
+
+    import httpx
+    import uvicorn
+    from fastapi.responses import FileResponse
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=18796)
+    ap.add_argument("--state", choices=("ready", "empty"), default="ready")
+    ap.add_argument("--one", action="store_true", help="one person, no sign-in")
+    ap.add_argument("--look", default="", help="the ui folder of the branch with the new look")
+    got = ap.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        w = World(Path(tmp) / "data", people=not got.one, start="2026-11-27")
+        if got.look:
+            ui = mixed_ui(Path(tmp) / "ui", Path(got.look))
+            w.app.router.routes[:] = [r for r in w.app.router.routes if not (getattr(r, "path", "") in {"/", "/app"} or getattr(r, "path", "").lstrip("/") in {p.name for p in ui.iterdir()})]
+            for path in [p for p in ui.rglob("*") if p.is_file()]:
+                w.app.get("/app" if path.name == "app.html" else "/" + path.relative_to(ui).as_posix())(lambda path=path: FileResponse(path))
+        served = threading.Thread(target=uvicorn.Server(uvicorn.Config(w.app, host="127.0.0.1", port=got.port, log_level="warning")).run)
+        served.start()
+        w.http = httpx.Client(base_url=f"http://127.0.0.1:{got.port}", timeout=60, trust_env=False)
+        time.sleep(2)
+        if got.state == "ready":
+            fill(w)
+        w.model.room, w.model.slow = [], 1.5
+        print(f"http://127.0.0.1:{got.port}/app#/netie", flush=True)
+        served.join()
+
+
+if __name__ == "__main__":
+    main()

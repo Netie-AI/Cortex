@@ -596,6 +596,8 @@ def taught(text: str) -> list[tuple[str, str]]:
             continue
         kind = sort_out(said)
         if asked or kind == PERSON or (kind == WORD and re.match(r"when (?:i|we) say", said, re.I)) or re.match(r"from now on\b", said, re.I):
+            if kind == WORD and (m := _MEANS.match(said)):
+                said = f"{m[1]} means {m[2]}"
             out.append((kind, said[:1].upper() + said[1:]))
     return out[:5]
 
