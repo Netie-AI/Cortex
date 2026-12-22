@@ -62,8 +62,13 @@ ESTATE_TOOLS = frozenset(
 )
 # Helpers and saved notes. Desk, routine and skill slashes are Netie's own.
 CUSTOMER_COMMANDS = frozenset({"life", "memory"})
-# Offered today but refused by policy, so a customer's bot would only trip on them.
-_REFUSED_TOOLS: frozenset[str] = frozenset()
+# run_waves starts workers without tools that nobody can see, message or stop. Customers get
+# helpers instead.
+_REFUSED_TOOLS: frozenset[str] = frozenset({"run_waves"})
+MAX_AT_ONCE = 5
+REPORT_CHARS = 1500
+JOB_TOKENS_ENV = "CREW_JOB_TOKENS"
+BUDGET_TOOL = "job_tokens"
 
 TEMPLATES: tuple[dict[str, Any], ...] = (
     {
@@ -143,6 +148,19 @@ def customer_mode() -> bool:
     return os.environ.get("CREW_AUDIENCE", "").strip().lower() == "customer"
 
 
+def job_tokens() -> int:
+    """Tokens one job may use before it pauses and asks. 0 is off."""
+    try:
+        return max(0, int(os.environ.get(JOB_TOKENS_ENV, "").strip() or 0)) if customer_mode() else 0
+    except ValueError:
+        log.warning("%s is not a whole number; no limit is set", JOB_TOKENS_ENV)
+        return 0
+
+
+def tokens_used(stats: dict[str, Any]) -> int:
+    return int(stats.get("prompt_tokens") or 0) + int(stats.get("completion_tokens") or 0)
+
+
 def routines_enabled() -> bool:
     return _flag("CREW_ROUTINES")
 
@@ -185,8 +203,16 @@ Rules:
 """
     + _RULES
     + """
-- Do small jobs yourself. Split a big job: use spawn_agent to give each helper one clear part, \
-collect their work with wait_for_replies, and check it against the files before you use it.
+- Do small jobs yourself: every helper costs more. Split only when two or more parts can each \
+be done without the result of another. Parts that need each other you do in order, yourself.
+- To split, call spawn_agent once for each part, all in one step, 5 at most at once. Each brief \
+says four things in plain words: the goal, the exact files to read, the one output file, and \
+when it is done. No two helpers share an output file. The person can read every brief.
+- Then call wait_for_replies once. It waits for all of them. Open the files they name and check \
+them before you use the work.
+- If a helper fails or is stopped, finish with what the others made and say which part is \
+missing. Do a small missing part yourself. Never restart a helper the person stopped.
+- If the person gives a helper work directly, leave that helper to it and report its result.
 - Only your final reply reaches the person. Do not mention tool names, agents or how you work \
 inside unless they ask."""
 )
@@ -199,8 +225,10 @@ Rules:
     + _RULES
     + """
 - If another helper asks you something, answer with send_to_agent. They are waiting for you.
-- When you are done, reply with one short message to the Manager: the result, the file names, \
-and anything you could not do."""
+- Do only your brief, and write only your own output file.
+- When you are done, reply with one short message to the Manager, 120 words at most: the result, \
+the file names, and anything you could not do. Never paste a whole table or document: save it \
+and name the file."""
 )
 
 _PRECEDENCE = (
@@ -248,7 +276,7 @@ def fit_teammate(system: str, row: dict[str, Any]) -> str:
 
 def denied_tools() -> frozenset[str]:
     """Extra per-agent denies. ``policy.decide`` lets a deny win over everything."""
-    return ESTATE_TOOLS if customer_mode() else frozenset()
+    return ESTATE_TOOLS | _REFUSED_TOOLS if customer_mode() else frozenset()
 
 
 def fit_specs(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -256,6 +284,7 @@ def fit_specs(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not customer_mode():
         return specs
     out: list[dict[str, Any]] = []
+    leads = any(s["function"]["name"] == "spawn_agent" for s in specs)
     for spec in specs:
         name = spec["function"]["name"]
         if name in ESTATE_TOOLS or name in _REFUSED_TOOLS:
@@ -269,7 +298,20 @@ def fit_specs(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "with exact file names."
             )
             props = fn["parameters"]["properties"]
-            fn["parameters"]["properties"] = {k: props[k] for k in ("name", "role", "brief")}
+            fn["parameters"]["properties"] = {
+                **{k: props[k] for k in ("name", "role", "brief")},
+                "output": {
+                    "type": "string",
+                    "description": "The one file this helper saves, such as prices.csv. "
+                    "Leave it out when it saves nothing.",
+                },
+            }
+        if name == "wait_for_replies" and leads:
+            spec = copy.deepcopy(spec)
+            spec["function"]["description"] = (
+                "Wait for all helpers that are working and get their results together. "
+                "Comes back early when one of them asks you something."
+            )
         out.append(spec)
     from CortexOS.crew import company_app
 

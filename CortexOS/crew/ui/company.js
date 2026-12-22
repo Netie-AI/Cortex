@@ -265,7 +265,7 @@ const Co = (() => {
   async function show(fresh) {
     const r = route(), me = ++turn, box = $("page"), here = r.page + "/" + r.id;
     document.body.dataset.page = r.page; document.body.classList.remove("more-open"); $("railMore").setAttribute("aria-expanded", "false");
-    document.querySelectorAll("#rail a").forEach((a) => a.dataset.page === r.page ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+    document.querySelectorAll("#rail a").forEach((a) => a.dataset.page === (pages[r.page]?.under || r.page) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
     const isHelpers = r.page === "helpers"; box.hidden = isHelpers;
     if (isHelpers) { shown = here; document.title = "Helpers - Netie Crew"; window.showHelpers?.(); return; }
     document.title = pages[r.page].title + " - Netie Crew";
