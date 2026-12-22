@@ -158,6 +158,20 @@ def test_a_good_job_becomes_a_skill_from_under_its_answer(world: tuple[Joined, A
     assert "The request as it stands in that chat." in page.inner_text(".sk-ex")
 
 
+def test_what_comes_under_an_answer_later_leaves_the_chat_at_its_newest_line(world: tuple[Joined, Any]) -> None:
+    app, browser = world
+    for n in range(5):
+        app.model.room = [call("ws_write", path=f"list{n}.csv", content="a"), "Saved."]
+        app.owner.post(f"/crew/spaces/{app.sales}/messages", json={"text": "Save a list"})
+        app.idle(app.sales)
+    tab = Tab(app, browser, app.owner, 390, 844)
+    page = tab.go("messages/" + app.sales, ".sk-again >> nth=4")
+    page.wait_for_timeout(700)
+    assert page.evaluate("(() => { const l = document.querySelector('.ms-log'); return l.scrollHeight - l.scrollTop - l.clientHeight })()") < 4
+    assert page.evaluate("document.getElementById('page').scrollTop") == 0
+    tab.close()
+
+
 def test_a_correction_under_an_answer_becomes_a_lesson(world: tuple[Joined, Any], tab: Tab) -> None:
     app = world[0]
     made = new(app, title="Owed note")
