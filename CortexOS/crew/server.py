@@ -27,6 +27,7 @@ from CortexOS.crew import (
     pointer_bridge,
     signin,
     signin_routes,
+    vault_client,
     vault_routes,
 )
 from CortexOS.crew.approvals import ApprovalBook
@@ -1327,8 +1328,9 @@ def build_router(crew: CrewApp) -> APIRouter:
         active = next((p for p in chain if p.active), None)
         choice = chosen_public()
         return {
-            "ok": True,
+            "ok": not saved.get("refused"),
             "status": saved["fields"],
+            "not_kept": saved.get("refused", {}),
             "active": active.public() if active else None,
             "chain": [p.public() for p in chain],
             "chosen": choice["chosen"],
@@ -1386,7 +1388,7 @@ def create_app(
     app.add_middleware(netie_routes.PrivateGuard, store=crew.store)
     app.include_router(build_router(crew))
     app.include_router(build_bots_router(crew))
-    app.include_router(build_company_app(crew))
+    app.include_router(build_company_app(crew, vault_client.Named(crew.settings.data_dir)))
 
     @app.get("/v1/belt")
     async def v1_belt() -> dict[str, Any]:
