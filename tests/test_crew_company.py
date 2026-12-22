@@ -285,9 +285,8 @@ def test_ids_are_never_shared(tmp_path: Path, store) -> None:
         t.join()
     other.close()
     assert len(made) == len(set(made)) == 48
-    log = store.activity
     assert store.flush_activity() == 0
-    assert log.verify()["ok"] is True and log.verify()["lines"] == 48
+    assert store.activity.lines()["total"] == 48
 
 
 def test_the_same_values_again_change_nothing(http) -> None:
@@ -402,7 +401,6 @@ def test_each_change_adds_one_line_without_the_text(http) -> None:
     ]  # fmt: skip
     assert got[2]["detail"] == {"changed": ["text"]}
     assert "SECRET" not in json.dumps(got)
-    assert http.get("/crew/activity/verify").json()["ok"] is True
 
 
 def test_a_line_that_could_not_be_written_is_written_later(store, monkeypatch) -> None:
@@ -745,5 +743,5 @@ def test_the_record_is_still_there_after_a_restart(tmp_path: Path) -> None:
     second = company.CompanyStore(tmp_path)
     assert second.get("tasks", "T-1")["title"] == "a"
     assert second.create("tasks", {"title": "b"}, "person")["id"] == "T-2"
-    assert second.activity.verify()["lines"] == 2
+    assert second.activity.lines()["total"] == 2
     second.close()

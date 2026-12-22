@@ -1,4 +1,4 @@
-"""HTTP routes for the activity log and what the AI calls used."""
+"""HTTP routes for the activity list and what the AI calls used."""
 
 from __future__ import annotations
 

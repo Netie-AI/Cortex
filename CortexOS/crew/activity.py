@@ -1,12 +1,14 @@
 """What was done, by whom, and what the AI calls used.
 
-This is the company app's own activity list (docs/COMPANY_APP.md part C). It is not the
-engine's ledger: nothing in Cortex reads it, and it proves nothing about an answer.
+This is the company app's own activity list (docs/COMPANY_APP.md part C). It is not a
+ledger and keeps no hash chain: Cortex owns the one there is (CLAUDE.md, "One ledger").
+The list only grows. SQLite triggers refuse a change or a delete, which stops a mistake,
+not somebody who opens the file and removes the triggers.
 
-Each line holds the hash of the line before it. The last line's number and hash are kept
-in a second file, written in the same transaction, so lines cut off the end are noticed.
-There is no secret key: somebody who can write both files can rebuild both. ``LIMITS``
-says so, and ``verify`` returns it with every result.
+When a Cortex ledger is registered in this process, each line is also appended there, with
+names and counts and a digest of the line. ``verify`` compares the two. A line the ledger
+did not take is kept and marked ``failed``. With no ledger, ``verify`` says that it checked
+nothing.
 
 Keep private text out. ``record`` takes short labels, cuts long ones and drops detail keys
 that usually hold a message, a file or a password. It cannot tell what a sentence means,
@@ -17,9 +19,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import sqlite3
 import threading
+import uuid
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -27,19 +31,27 @@ from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from CortexOS.audit import ledger_registry
+
 if TYPE_CHECKING:
     from CortexOS.crew.store import CrewStore
 
-GENESIS = "0" * 64
+log = logging.getLogger(__name__)
+
+EVENT = "crew.activity"
+LEDGER_PAGE = 1000
 LABEL_CHARS = 200
 DETAIL_KEYS = 20
 MAX_LIMIT = 500
 MAX_PROBLEMS = 20
 ANY_MODEL = "*"
-LIMITS = (
-    "Somebody who can write both log files can rebuild them so that they agree.",
-    "If both files are deleted together, a new and empty log starts and looks fine.",
-    "A line that was false when it was written stays false. The check only finds later changes.",
+NO_LEDGER = (
+    "Not checked. No Cortex ledger is connected, so there is nothing to compare this list "
+    "with. A change made by somebody who can open the file cannot be detected."
+)
+STILL_POSSIBLE = (
+    "This does not show that a line was true when it was written, and somebody who can change "
+    "both the list and the ledger could still hide a change."
 )
 # Whole words in a key name. Values under them are never kept.
 _PRIVATE = frozenset(
@@ -48,38 +60,40 @@ _PRIVATE = frozenset(
 )
 
 _SCHEMA = """
-CREATE TABLE IF NOT EXISTS main.lines (
-    seq INTEGER PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS lines (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
     at TEXT NOT NULL,
     who TEXT NOT NULL,
     action TEXT NOT NULL,
     subject TEXT NOT NULL,
     result TEXT NOT NULL,
     detail TEXT NOT NULL,
-    ref TEXT NOT NULL,
-    prev TEXT NOT NULL,
-    hash TEXT NOT NULL
+    ref TEXT NOT NULL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS main.idx_lines_ref ON lines (ref) WHERE ref != '';
-CREATE TRIGGER IF NOT EXISTS main.lines_no_update BEFORE UPDATE ON lines
-BEGIN SELECT RAISE(ABORT, 'the activity log is append only'); END;
-CREATE TRIGGER IF NOT EXISTS main.lines_no_delete BEFORE DELETE ON lines
-BEGIN SELECT RAISE(ABORT, 'the activity log is append only'); END;
-CREATE TABLE IF NOT EXISTS main.prices (
+CREATE UNIQUE INDEX IF NOT EXISTS idx_lines_ref ON lines (ref) WHERE ref != '';
+CREATE TRIGGER IF NOT EXISTS lines_no_update BEFORE UPDATE ON lines
+BEGIN SELECT RAISE(ABORT, 'the activity list is append only'); END;
+CREATE TRIGGER IF NOT EXISTS lines_no_delete BEFORE DELETE ON lines
+BEGIN SELECT RAISE(ABORT, 'the activity list is append only'); END;
+-- INSERT OR REPLACE deletes the old row without firing the delete trigger.
+CREATE TRIGGER IF NOT EXISTS lines_no_replace BEFORE INSERT ON lines
+WHEN EXISTS (SELECT 1 FROM lines WHERE seq = NEW.seq OR (ref = NEW.ref AND ref != ''))
+BEGIN SELECT RAISE(ABORT, 'the activity list is append only'); END;
+CREATE TABLE IF NOT EXISTS marks (seq INTEGER PRIMARY KEY, state TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS prices (
     model TEXT PRIMARY KEY,
     currency TEXT NOT NULL,
     in_per_million TEXT NOT NULL,
     out_per_million TEXT NOT NULL,
     set_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS head.head (
-    one INTEGER PRIMARY KEY CHECK (one = 1),
-    seq INTEGER NOT NULL,
-    hash TEXT NOT NULL,
-    broken TEXT NOT NULL DEFAULT ''
-);
+CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
-_COLUMNS = ("seq", "at", "who", "action", "subject", "result", "detail", "ref", "prev")
+_COLUMNS = ("seq", "at", "who", "action", "subject", "result", "detail", "ref")
+# What stands in for a line with no mark: no ledger was connected when it was written.
+_LINES = (
+    "SELECT l.*, COALESCE(m.state, 'none') AS ledger FROM lines l LEFT JOIN marks m USING (seq)"
+)
 
 
 class ActivityError(ValueError):
@@ -120,14 +134,14 @@ def _detail(value: Any) -> str:
     return json.dumps(out, ensure_ascii=True, sort_keys=True)
 
 
-def _hash(row: Mapping[str, Any]) -> str:
-    # A list, so no value can slide into the next column and keep the same hash.
+def _digest(row: Mapping[str, Any]) -> str:
+    # A list, so no value can slide into the next column and keep the same digest.
     body = json.dumps([row[c] for c in _COLUMNS], ensure_ascii=True, separators=(",", ":"))
     return hashlib.sha256(body.encode("ascii")).hexdigest()
 
 
-def _public(row: sqlite3.Row | Mapping[str, Any]) -> dict[str, Any]:
-    out = {k: row[k] for k in ("seq", "at", "who", "action", "subject", "result")}
+def _public(row: Mapping[str, Any] | sqlite3.Row) -> dict[str, Any]:
+    out = {k: row[k] for k in ("seq", "at", "who", "action", "subject", "result", "ledger")}
     try:
         out["detail"] = json.loads(row["detail"])
     except (TypeError, ValueError):
@@ -135,27 +149,27 @@ def _public(row: sqlite3.Row | Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _part(thing: Any, name: str) -> Any:
+    """A ledger may hand back objects or plain dicts."""
+    return thing.get(name) if isinstance(thing, Mapping) else getattr(thing, name, None)
+
+
 class ActivityLog:
     def __init__(self, data_dir: Path) -> None:
         self.path = Path(data_dir) / "activity.db"
-        self.head_path = Path(data_dir) / "activity-head.db"
+        folder = str(Path(data_dir).resolve())
+        self.folder = hashlib.sha256(folder.encode("utf-8", "replace")).hexdigest()[:16]
 
     @contextmanager
     def _open(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
-        """One connection for each use, so a file that is swapped or gone is noticed.
-
-        Both files keep the rollback journal (not WAL): only then does SQLite commit the
-        two as one, so a crash cannot leave the line without its head.
-        """
+        """One connection for each use, so a file that is swapped or gone is noticed."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         db = sqlite3.connect(str(self.path), timeout=20, isolation_level=None)
         try:
             db.row_factory = sqlite3.Row
-            db.execute("ATTACH DATABASE ? AS head", (str(self.head_path),))
-            have = db.execute("SELECT 1 FROM main.sqlite_master WHERE name = 'prices'").fetchone()
-            held = db.execute("SELECT 1 FROM head.sqlite_master WHERE name = 'head'").fetchone()
-            if not (have and held):
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'meta'").fetchone():
                 db.executescript(_SCHEMA)
+            db.execute("INSERT OR IGNORE INTO meta VALUES ('log_id', ?)", (uuid.uuid4().hex,))
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             try:
                 yield db
@@ -165,6 +179,10 @@ class ActivityLog:
             db.execute("COMMIT")
         finally:
             db.close()
+
+    @staticmethod
+    def _id(db: sqlite3.Connection) -> str:
+        return str(db.execute("SELECT value FROM meta WHERE name = 'log_id'").fetchone()[0])
 
     # -- lines -------------------------------------------------------------
 
@@ -178,7 +196,11 @@ class ActivityLog:
         *,
         ref: str = "",
     ) -> dict[str, Any]:
-        """Add one line and return it. The same ``ref`` twice gives the first line back."""
+        """Add one line and return it. The same ``ref`` twice gives the first line back.
+
+        ``ledger`` on the line is ``ok``, ``failed``, ``none`` (no ledger is connected) or
+        ``pending`` (being written, or the app stopped before it knew).
+        """
         row: dict[str, Any] = {
             "who": _label(who),
             "action": _label(action),
@@ -189,37 +211,57 @@ class ActivityLog:
         }
         if not (row["who"] and row["action"]):
             raise ActivityError("An activity line needs who did it and what they did.")
+        ledger = ledger_registry.registered_ledger()
+        row["ledger"] = "none" if ledger is None else "pending"
         try:
             with self._open(write=True) as db:
                 if row["ref"]:
-                    old = db.execute("SELECT * FROM lines WHERE ref = ?", (row["ref"],)).fetchone()
+                    old = db.execute(f"{_LINES} WHERE ref = ?", (row["ref"],)).fetchone()
                     if old is not None:
                         return _public(old)
-                tip = db.execute("SELECT seq, hash FROM lines ORDER BY seq DESC LIMIT 1").fetchone()
-                head = db.execute("SELECT * FROM head.head").fetchone()
-                at_seq, at_hash = (tip["seq"], tip["hash"]) if tip else (0, GENESIS)
-                broken = head["broken"] if head else ""
-                expected = (head["seq"], head["hash"]) if head else (0, GENESIS)
-                if not broken and expected != (at_seq, at_hash):
-                    # Kept for good: a new line must not cover up a cut one.
-                    broken = _mismatch(head, at_seq) + f" Noticed at {now()}."
-                row |= {"seq": at_seq + 1, "at": now(), "prev": at_hash}
-                row["hash"] = _hash(row)
-                db.execute(
-                    "INSERT INTO lines (seq, at, who, action, subject, result, detail, ref, prev,"
-                    " hash) VALUES (:seq, :at, :who, :action, :subject, :result, :detail, :ref,"
-                    " :prev, :hash)",
+                row["at"] = now()
+                cursor = db.execute(
+                    "INSERT INTO lines (at, who, action, subject, result, detail, ref)"
+                    " VALUES (:at, :who, :action, :subject, :result, :detail, :ref)",
                     row,
                 )
-                db.execute(
-                    "INSERT OR REPLACE INTO head.head (one, seq, hash, broken) VALUES (1, ?, ?, ?)",
-                    (row["seq"], row["hash"], broken),
-                )
+                row["seq"] = cursor.lastrowid
+                if ledger is not None:
+                    db.execute("INSERT INTO marks VALUES (?, 'pending')", (row["seq"],))
+                log_id = self._id(db)
         except (sqlite3.Error, OSError) as exc:
             raise ActivityError(
-                f"The activity log could not be written ({type(exc).__name__})."
+                f"The activity list could not be written ({type(exc).__name__})."
             ) from exc
+        if ledger is not None:
+            row["ledger"] = self._to_ledger(ledger, row, log_id)
         return _public(row)
+
+    def _to_ledger(self, ledger: Any, row: Mapping[str, Any], log_id: str) -> str:
+        """Append the line to the Cortex ledger and mark how it went. Never raises."""
+        detail = json.loads(row["detail"])
+        payload = {
+            "log": log_id,
+            "folder": self.folder,
+            "line": row["seq"],
+            **{k: row[k] for k in ("at", "who", "action", "subject", "result")},
+            # Names and counts only. Other text stays here; the digest still covers it.
+            "detail": {k: v for k, v in detail.items() if not isinstance(v, str)},
+            "digest": _digest(row),
+        }
+        state = "ok"
+        try:
+            ledger.append(row["who"], EVENT, payload)
+        except Exception as exc:  # noqa: BLE001 - any ledger: the line stands, marked as failed
+            log.warning("activity line %s is not in the ledger: %s", row["seq"], type(exc).__name__)
+            state = "failed"
+        try:
+            with self._open(write=True) as db:
+                db.execute("UPDATE marks SET state = ? WHERE seq = ?", (state, row["seq"]))
+        except (sqlite3.Error, OSError):
+            log.warning("activity line %s could not be marked %s", row["seq"], state)
+            return "pending"
+        return state
 
     def lines(
         self, *, who: str = "", since: str = "", before: int | None = None, limit: int = 100
@@ -242,56 +284,81 @@ class ActivityLog:
                 f"SELECT COUNT(*) FROM lines WHERE {filters}", filter_args
             ).fetchone()[0]
             rows = db.execute(
-                f"SELECT * FROM lines WHERE {' AND '.join(where)} ORDER BY seq DESC LIMIT ?",
+                f"{_LINES} WHERE {' AND '.join(where)} ORDER BY seq DESC LIMIT ?",
                 [*args, limit],
             ).fetchall()
-        return {"items": [_public(r) for r in rows], "total": total, "limit": limit}
+            states = dict(db.execute("SELECT state, COUNT(*) FROM marks GROUP BY state").fetchall())
+        return {
+            "items": [_public(r) for r in rows],
+            "total": total,
+            "limit": limit,
+            # Over the whole list, whatever the filter, so a failure cannot hide behind one.
+            "ledger_failed": states.get("failed", 0),
+            "ledger_pending": states.get("pending", 0),
+        }
 
     def verify(self) -> dict[str, Any]:
-        """Walk every line. ``ok`` is False for a change, a gap, or a missing end."""
-        problems: list[dict[str, Any]] = []
-        found = count = last = 0
-        prev = GENESIS
-
-        def bad(seq: int | None, what: str) -> None:
-            nonlocal found
-            found += 1
-            if len(problems) < MAX_PROBLEMS:
-                problems.append({"seq": seq, "what": what})
-
+        """Compare this list with the Cortex ledger. ``ok`` is None when nothing was checked."""
+        ledger = ledger_registry.registered_ledger()
+        if ledger is None:
+            return _verdict(False, None, NO_LEDGER)
+        try:
+            # Marks first, lines last: a line written meanwhile is then never a false alarm.
+            with self._open() as db:
+                log_id = self._id(db)
+                sent = {r[0] for r in db.execute("SELECT seq FROM marks WHERE state = 'ok'")}
+        except (sqlite3.Error, OSError) as exc:
+            return _verdict(True, False, f"The list could not be read ({type(exc).__name__}).")
+        try:
+            sound = _part(ledger.verify(), "ok") is True
+            entries = list(_entries(ledger))
+        except Exception as exc:  # noqa: BLE001 - any ledger, any failure: nothing was checked
+            return _verdict(
+                False, None, f"Not checked. The ledger could not be read ({type(exc).__name__})."
+            )
+        problems: list[str] = []
+        if not sound:
+            problems.append("The ledger's own check did not pass.")
+        held: dict[int, set[str]] = {}
+        replaced = 0
+        for payload in entries:
+            if payload.get("log") == log_id:
+                held.setdefault(int(payload["line"]), set()).add(str(payload.get("digest")))
+            elif payload.get("folder") == self.folder:
+                replaced += 1
+        if replaced:
+            problems.append(
+                f"The ledger holds {replaced} lines of an earlier list in this folder, which is gone."
+            )
+        unchecked = 0
+        seen: set[int] = set()
         try:
             with self._open() as db:
                 for row in db.execute("SELECT * FROM lines ORDER BY seq"):
-                    count += 1
-                    if row["seq"] != last + 1:
-                        bad(row["seq"], f"Lines are missing between {last} and {row['seq']}.")
-                    elif row["prev"] != prev:
-                        bad(row["seq"], "This line does not follow from the line before it.")
-                    try:
-                        same = _hash(row) == row["hash"]
-                    except (TypeError, ValueError):
-                        same = False
-                    if not same:
-                        bad(row["seq"], "This line was changed after it was written.")
-                    last, prev = row["seq"], row["hash"]
-                head = db.execute("SELECT * FROM head.head").fetchone()
+                    seen.add(row["seq"])
+                    if row["seq"] in held:
+                        try:
+                            same = held[row["seq"]] == {_digest(row)}
+                        except (TypeError, ValueError):
+                            same = False
+                        if not same:
+                            problems.append(f"Line {row['seq']} is not as the ledger has it.")
+                    elif row["seq"] in sent:
+                        problems.append(f"Line {row['seq']} was sent to the ledger but is not in it.")
+                    else:
+                        unchecked += 1
         except (sqlite3.Error, OSError) as exc:
-            bad(None, f"The log could not be read ({type(exc).__name__}).")
-            head = None
-        else:
-            if head and head["broken"]:
-                bad(None, head["broken"])
-            if (head["seq"], head["hash"]) != (last, prev) if head else count:
-                bad(None, _mismatch(head, last))
-        return {
-            "ok": found == 0,
-            "lines": count,
-            "problems": problems,
-            "problem_count": found,
-            "head": {"seq": head["seq"], "hash": head["hash"]} if head else None,
-            "checked_at": now(),
-            "cannot_detect": list(LIMITS),
-        }
+            return _verdict(True, False, f"The list could not be read ({type(exc).__name__}).")
+        problems += [f"Line {n} is in the ledger but not here." for n in sorted(set(held) - seen)]
+        left = f" {unchecked} lines are not in the ledger, so they were not checked."
+        left = left if unchecked else ""
+        if problems:
+            note = f"The list and the ledger do not agree.{left}"
+            return _verdict(True, False, note, problems, unchecked)
+        if not held:
+            return _verdict(False, None, f"Not checked. No line is in the ledger yet.{left}")
+        note = f"{len(held)} lines match the Cortex ledger, and its own check passed.{left}"
+        return _verdict(True, True, f"{note} {STILL_POSSIBLE}", [], unchecked)
 
     # -- price and cost ----------------------------------------------------
 
@@ -466,14 +533,35 @@ def _uses(stats: Mapping[str, Any]) -> list[tuple[str, tuple[int, int, int, int]
     return out
 
 
-def _mismatch(head: Mapping[str, Any] | None, last: int) -> str:
-    if head is None:
-        return "The file that holds the end of the log is missing or empty."
-    if head["seq"] > last:
-        return f"Lines {last + 1} to {head['seq']} were removed from the end."
-    if head["seq"] < last:
-        return f"Lines after {head['seq']} were not added by this app."
-    return f"Line {last} is not the one this app wrote last."
+def _verdict(
+    checked: bool, ok: bool | None, note: str, problems: list[str] | None = None, unchecked: int = 0
+) -> dict[str, Any]:
+    problems = problems or []
+    return {
+        "checked": checked,
+        "ok": ok,
+        "note": note,
+        "problems": problems[:MAX_PROBLEMS],
+        "problem_count": len(problems),
+        "not_in_ledger": unchecked,
+    }
+
+
+def _entries(ledger: Any) -> Iterator[dict[str, Any]]:
+    """Every payload Crew put in the ledger, a page at a time."""
+    start = 0
+    while True:
+        page = list(ledger.list_entries(from_seq=start, limit=LEDGER_PAGE, event_type=EVENT))
+        for entry in page:
+            payload = _part(entry, "payload")
+            if isinstance(payload, dict):
+                yield payload
+        if not page:
+            return
+        following = max(int(_part(e, "seq")) for e in page) + 1
+        if following <= start:
+            raise ValueError("the ledger does not page forward")
+        start = following
 
 
 def _since(text: str) -> str:
