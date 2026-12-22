@@ -245,6 +245,7 @@
     const need = [...f.problems, ...f.scene.flatMap((s, i) => s.wrong.length ? [`Scene ${i + 1} has something to put right.`] : [])], ready = !need.length && f.can_make;
     const main = off ? btn("Stop", () => Co.act(async () => { E.f = await api(`/film/${E.id}/stop`, { method: "POST" }); drawScreen(); drawSide(); }), { class: "fm-make", disabled: f.progress?.stopping }) : btn(f.state === "done" && !f.changed_since ? "Make it again" : "Make the film", start, { class: "fm-make" + (f.state === "done" && !f.changed_since ? "" : " btn--main"), disabled: !ready });
     if (f.state === "done" && f.file && !off) kids.push(h("div", { class: "fm-out" }, h("a", { class: "btn btn--main", href: f.file.url, download: f.file.name }, Look.icon("down"), "Download"), btn("Put it in a mail draft", toDraft), h("span", { class: "mute small" }, mb(f.file.size), f.changed_since && ", before your last changes")));
+    if (f.better && !off && f.state === "draft") kids.push(h("p", { class: "fm-note" }, `Netie wrote ${f.better === 1 ? "one sentence" : `${f.better} sentences`} in better words, with your figures. Read them before you make the film.`));
     if (f.for_us.length && !off) kids.push(h("p", { class: "fm-note" }, ours(f)));
     if (!off && f.error && f.state !== "held") kids.push(h("p", { class: "fm-note", role: "alert" }, f.error));
     if (f.state === "stopped" && !off) kids.push(h("p", { class: "mute" }, "You stopped it. Nothing was kept of that try."));

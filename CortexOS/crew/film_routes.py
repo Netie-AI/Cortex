@@ -16,7 +16,17 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
-from CortexOS.crew import film, film_clips, film_voice, film_words, outputs, signin, video
+from CortexOS.crew import (
+    ask_model,
+    film,
+    film_clips,
+    film_voice,
+    film_words,
+    film_write,
+    outputs,
+    signin,
+    video,
+)
 from CortexOS.crew.activity_routes import customer_gate, json_with_words
 from CortexOS.crew.outputs_routes import _plain_errors
 
@@ -38,9 +48,10 @@ def _person() -> Any:
 _body = json_with_words("story", "shape", "kind", "voice", "lang", "deck", "room", "day", "title")
 
 
-def build_film_router(crew: CrewApp, *, daily: bool = False) -> APIRouter:
-    """Include it after the outputs router: films lie beside the company's files. ``daily`` makes the film of the day by itself."""
-    router = APIRouter(prefix="/crew/film", dependencies=[Depends(customer_gate)])
+def build_film_router(crew: CrewApp, *, daily: bool = False, model: ask_model.Model | None = None) -> APIRouter:
+    """Include it after the outputs router: films lie beside the company's files. ``daily`` makes the film of the day by itself. ``model`` is for tests."""
+    loop = ask_model.Loop()
+    router = APIRouter(prefix="/crew/film", dependencies=[Depends(customer_gate), Depends(loop)])
     here = film.current
 
     def seen(film_id: str) -> dict[str, Any]:
@@ -105,7 +116,7 @@ def build_film_router(crew: CrewApp, *, daily: bool = False) -> APIRouter:
     def new(body: dict[str, Any] = Depends(_body)) -> dict[str, Any]:
         with _plain_errors():
             who = _person()
-            made = here().new(body, who.name, who.id, private=body.get("private") is True or _private_room(crew, str(body.get("room") or "")))
+            made = here().new(body, who.name, who.id, private=body.get("private") is True or _private_room(crew, str(body.get("room") or "")), model=model or ask_model.model_of(crew, loop, film_write.WAIT_S))
             return here().view(made, who.id)
 
     @router.get("/{film_id}")

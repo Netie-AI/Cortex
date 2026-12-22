@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from CortexOS.crew import north_pick, north_star, past_routes, past_work
+from CortexOS.crew import ask_model, north_pick, north_star, past_work
 from tests.crew_past_dev import bring
 from tests.test_crew_north import ME, YEAR, share_all, star  # noqa: F401 - a fixture
 from tests.test_crew_past import http, made, people  # noqa: F401 - fixtures
@@ -149,8 +149,8 @@ def test_the_button_asks_the_model_and_the_page_says_what_is_still_private(http:
     crew = http.app.state.crew
     crew.runtime, crew.settings.llm_timeout_s = SimpleNamespace(_llm=llm), 30
     monkeypatch.setattr("CortexOS.crew.config.active_provider", lambda: "x")
-    monkeypatch.setattr(past_routes.llm_mod, "resolve_route", lambda: SimpleNamespace(model="m", api_base=None))
-    monkeypatch.setattr(past_routes.llm_mod, "record_usage", lambda got: None)
+    monkeypatch.setattr(ask_model.llm_mod, "resolve_route", lambda: SimpleNamespace(model="m", api_base=None))
+    monkeypatch.setattr(ask_model.llm_mod, "record_usage", lambda got: None)
     with http:
         got = http.post("/crew/north-star/draft", json={"whose": "company"}).json()
     assert lines(got)["where"][0].startswith("Lantern Works builds") and calls == [("m", north_pick.ANSWER)] and got["only_yours"]["documents"] == 0
