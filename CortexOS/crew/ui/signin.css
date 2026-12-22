@@ -1,0 +1,52 @@
+/* The door of Netie Crew. Colours and controls come from app.css. The page is one leaf of the
+   same day book as the company pages: when and what in the margin, a double rule, the entry beside it. */
+:root { --rule: #9cc4bb; --margin: 148px; }
+@media (prefers-color-scheme: dark) { :root { --rule: #35655a; } }
+
+body.door { display: block; height: auto; min-height: 100dvh; overflow: auto; }
+.leaf { position: relative; min-height: 100dvh; max-width: 900px; margin: 0 auto; background: var(--sheet); border: solid var(--line); border-width: 0 1px; }
+.leaf::before { content: ""; position: absolute; inset: 0 auto 0 calc(var(--margin) - 4px); border-right: 4px double var(--rule); }
+.leaf:focus { outline: 0; }
+.leaf > .mute { margin: 0; padding: 40px; }
+.leaf__top, .line { display: grid; grid-template-columns: var(--margin) minmax(0, 1fr); }
+.leaf__m { padding: 30px 18px 0 24px; color: var(--mute); font-size: 14px; font-variant-numeric: tabular-nums; }
+.leaf__m b { display: block; color: var(--ink); }
+.leaf__b { min-width: 0; padding: 28px 36px 36px; }
+.leaf__top .leaf__m { padding-top: 56px; } .leaf__top .leaf__b { padding-top: 48px; }
+.door--one .leaf { display: grid; } .door--one .leaf__b { padding-bottom: 64px; }
+.line .leaf__b { border-top: 1px solid var(--line); } .line .leaf__m { padding-top: 30px; color: var(--ink); font-size: 15px; font-weight: 600; }
+
+.leaf h1 { margin: 0 0 6px; font-size: 26px; line-height: 1.25; letter-spacing: -.02em; overflow-wrap: anywhere; text-wrap: balance; }
+.leaf h1 + form { margin-top: 20px; }
+.leaf h3 { margin: 26px 0 4px; font-size: 15px; }
+.leaf p { margin: 0 0 14px; max-width: 62ch; } .lead { color: var(--mute); font-size: 16px; }
+.leaf form { max-width: 400px; } .leaf form.wide { max-width: 560px; }
+.leaf .field small { display: block; color: var(--mute); font-size: 13px; font-weight: 400; }
+.leaf .field input, .leaf .field select { min-height: 42px; }
+.code input { font-variant-numeric: tabular-nums; letter-spacing: .06em; }
+.leaf form > .btn { min-height: 42px; } .err:empty { display: none; }
+.small { font-size: 13px; } .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.halves { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.leaf .note { max-width: 62ch; margin: 0 0 18px; } .note--good { background: var(--soft); }
+.note--ask { background: var(--ask-soft); color: var(--ask); }
+
+.folk { margin: 0 0 8px; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.folk li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.folk b, .folk small { display: block; overflow-wrap: anywhere; } .folk small { color: var(--mute); font-size: 13px; }
+.folk select { min-height: 36px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); font-size: 14px; }
+.folk .acts { grid-column: 1 / -1; } .folk .btn { min-height: 32px; padding: 0 11px; font-size: 13px; }
+.leaf form + .small { margin-top: 12px; } .leaf details + .small { margin-top: 12px; } .link .btn { margin: 0; min-height: 38px; }
+.link { display: flex; gap: 8px; margin: 0 0 8px; } .link input { flex: 1; min-width: 0; min-height: 38px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); }
+.leaf details { margin-top: 14px; } .leaf summary { width: fit-content; cursor: pointer; font-weight: 600; font-size: 14px; } .leaf details form { margin-top: 12px; }
+.back { display: inline-block; margin-bottom: 10px; color: var(--main); font-size: 14px; }
+.toast { bottom: 28px; }
+
+@media (max-width: 760px) {
+  .leaf { border: 0; } .leaf::before { display: none; }
+  .leaf__top, .line { grid-template-columns: minmax(0, 1fr); }
+  .leaf__m, .leaf__top .leaf__m, .line .leaf__m { padding: 18px 20px 8px; border-bottom: 4px double var(--rule); } .leaf__m b { display: inline; margin-right: 8px; }
+  .line .leaf__m { padding-top: 26px; } .line .leaf__b { border-top: 0; }
+  .leaf__b, .leaf__top .leaf__b { padding: 22px 20px 26px; }
+  .door--one .leaf { align-content: start; }
+  .folk .btn, .folk select { min-height: 44px; } .link input, .folk select { font-size: 16px; }
+}

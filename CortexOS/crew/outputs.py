@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-from CortexOS.crew import outputs_deck, outputs_forecast
+from CortexOS.crew import outputs_deck, outputs_forecast, signin
 from CortexOS.crew.outputs_figures import (
     Figure,
     OutputError,
@@ -490,7 +490,7 @@ class Outputs:
         os.replace(part, self.root / f"{file_id}.{kind}")
         made = datetime.now(timezone.utc).isoformat(timespec="seconds")
         with self._db() as db:
-            db.execute("INSERT INTO files VALUES (?,?,?,?,?,?,?)", (file_id, name, kind, len(data), who, space_id, made))
+            db.execute("INSERT INTO files VALUES (?,?,?,?,?,?,?)", (file_id, name, kind, len(data), signin.named(who), space_id, made))
         return self.file(file_id)
 
     @staticmethod
