@@ -204,7 +204,7 @@ class SkillStore:
                 "on": on.get(r["id"], []), "tried": tried.get(r["id"], NOT_TRIED), "worked": int(t["worked"] or 0) if t else 0, "corrected": int(t["corrected"] or 0) if t else 0, "used": int(t["used"]) if t else 0,
                 "last_used": t["last"] if t else None, "proposal": r["id"] in waits,
             })  # fmt: skip
-        out.sort(key=lambda s: (not s["on"], s["title"].casefold()))
+        out.sort(key=lambda s: (not s["on"], -s["used"], s["title"].casefold()))  # what is used most comes first
         return out
 
     def _tried(self) -> dict[str, dict[str, Any]]:

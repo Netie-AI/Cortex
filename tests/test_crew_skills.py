@@ -219,6 +219,12 @@ def test_nothing_of_the_first_job_stays_in_the_skill(record: company.CompanyStor
     assert len({b["was"].casefold() for b in got["blanks"]}) == len(got["blanks"])
 
 
+def test_a_customer_with_an_ordinary_name_is_found_in_the_record(record: company.CompanyStore) -> None:
+    record.create("accounts", {"name": "Good Price"}, "person")
+    got = skill_make.from_job(job("write a reminder to good price, please", [("draft_email", {"purpose": "follow_up"}, "Draft only")], "## Reminder\n\nDone."))
+    assert "good price" not in json.dumps(got["parts"]).lower() and "{customer}" in got["parts"]["when"]
+
+
 def test_a_model_never_sees_the_values_and_cannot_put_one_back(record: company.CompanyStore) -> None:
     asked: list[str] = []
 

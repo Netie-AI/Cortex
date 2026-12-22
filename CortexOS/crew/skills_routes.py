@@ -299,10 +299,10 @@ def build_skills_router(crew: CrewApp) -> APIRouter:
         """For ``/`` in a message box: what is on for this helper first, then what is there but not on."""
         with _plain_errors():
             rows = store().listing(me.id, spaces())
-            who, owner = (skills_store.whose(space) if space and netie_routes.may_know(crew.store, space) else ("", ""))
+            who, owner = (NETIE, "") if space == NETIE else skills_store.whose(space) if space and netie_routes.may_know(crew.store, space) else ("", "")
             want = q.casefold().strip()
             hits = [r for r in rows if not want or want in r["slug"] or want in r["title"].casefold() or want in r["what"].casefold()]
-            hits = [r for r in hits if not r["mine"] or owner]
+            hits = [r for r in hits if not r["mine"] or owner or not space]
             hits.sort(key=lambda r: (who not in r["on"], not r["slug"].startswith(want), r["title"].casefold()))
             return {"items": [{"id": r["id"], "slug": r["slug"], "title": r["title"], "what": r["what"], "on": who in r["on"], "blanks": blanks(store().get(r["id"], me.id)["parts"])} for r in hits[:8]], "total": len(hits)}
 

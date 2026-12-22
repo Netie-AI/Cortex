@@ -331,6 +331,9 @@ def blanks_of(job: Job) -> Blanks:
             if what in {"customer", "person"} and words:  # "Tembok" is Tembok Hardware as well
                 learn.known.setdefault(words[0].casefold(), learn.known[" ".join(name.split()).strip(" .,;:!?\"'").casefold()])
     for _tool, args, _said in job.calls:
+        kind = company.SINGULAR.get(str(args.get("kind") or ""), "")
+        if kind and isinstance(args.get("q"), str):
+            learn.take(args["q"], kind)
         _values(args, learn)
     return learn
 
@@ -354,6 +357,9 @@ def _steps(job: Job, learn: Blanks) -> list[str]:
         text = learn.apply(re.sub(r"\{(\w+)\}", fill, form), names=False)
         if text not in out:
             out.append(text)
+    makes = {t for t, _, _ in job.good_calls if helper_chat._DID.get(t, ("", False))[1]}
+    if out and not makes:
+        out.append("Write the answer from what was found, in the shape below.")
     return out[:18]
 
 

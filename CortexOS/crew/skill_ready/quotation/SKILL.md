@@ -1,6 +1,6 @@
 ---
 name: quotation
-description: "Writes a quotation from what the customer asked for and our own price list. Use it: {customer} asks what something costs, or a deal is ready for a written offer."
+description: "Writes a quotation from what the customer asked for and our own price list. Use it: When {customer} asks what something costs, or a deal is ready for a written offer."
 metadata:
   title: "Quotation"
   uses: "records loaded papers mail"
@@ -12,7 +12,7 @@ Writes a quotation from what the customer asked for and our own price list.
 
 ## When to use it
 
-{customer} asks what something costs, or a deal is ready for a written offer.
+When {customer} asks what something costs, or a deal is ready for a written offer.
 
 ## What it needs
 
