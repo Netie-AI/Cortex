@@ -1,6 +1,6 @@
 """The mail page on its own, with a real mail server on this machine and a made-up company.
 
-    python -m tests.crew_mail_fake --port 18797 [--many 5000] [--empty] [--no-model]
+    python -m tests.crew_mail_fake --port 18797 [--many 5000] [--empty] [--no-model] [--look FOLDER]
 
 The routes, the store, the IMAP and the SMTP are the real ones. The vault is a dict and the model is a script.
 Every name, address and figure is invented, and nothing leaves this machine.
@@ -36,7 +36,6 @@ ME = "ani@tembusu.example"
 PASSWORD = "kelapa-app-password-9412"
 SPACE = "tembusu_office"
 MYT = timezone(timedelta(hours=8))
-PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360606060000000050001a5f645400000000049454e44ae426082")
 
 
 class VaultLocked(ValueError):
@@ -102,6 +101,25 @@ def mail(sender: str, subject: str, text: str = "", *, to: str = f"Ani Rahman <{
     return m.as_bytes()
 
 
+def picture() -> bytes:
+    """A made-up lobby: a wall, a floor and a chair."""
+    import io
+
+    from PIL import Image, ImageDraw
+
+    made = Image.new("RGB", (320, 240), "#d9d2c5")
+    draw = ImageDraw.Draw(made)
+    draw.rectangle((0, 165, 320, 240), fill="#8d7257")
+    draw.rectangle((215, 30, 285, 120), fill="#bcd7e6")
+    draw.rounded_rectangle((70, 80, 150, 160), 12, fill="#0d6b5b")
+    draw.rounded_rectangle((60, 145, 165, 172), 8, fill="#0a5a4d")
+    draw.line((75, 172, 68, 212), fill="#222222", width=5)
+    draw.line((150, 172, 158, 212), fill="#222222", width=5)
+    out = io.BytesIO()
+    made.save(out, "PNG")
+    return out.getvalue()
+
+
 NEWS = """<html><head><style>@import url(https://evil.example/x.css); .a{color:red}</style></head><body bgcolor="#eef3f1"><table width="600" align="center" cellpadding="24" bgcolor="#ffffff"><tr><td>
 <img src="https://img.example/logo.png" width="140" height="36" alt="Paper Trade Weekly"><h1 style="font-size:26px;color:#10201c">Paper prices ease in December</h1>
 <p style="font-size:15px;line-height:1.6">Copier paper fell for the second month. Shipping from the north is back to normal and most mills have stock again.</p>
@@ -120,7 +138,7 @@ def seed_mail(host: MailHost, now: datetime) -> None:
     box.put("INBOX", mail("Dewan Printing <hello@dewanprint.example>", "Business cards are ready", "Hello Ani,\n\nYour business cards are ready to collect at our counter.\n\nThank you,\nDewan Printing", at=at(6, "11:20"), mid="d1"), True)
     box.put("Sent", mail(f"Ani Rahman <{ME}>", "Office chairs for the new floor", "Hi Mei,\n\nThank you for coming by. I will send the quote for 50 chairs (model T2) this week.\n\nAni", to=mei, at=at(5, "15:02"), mid="q1"), True)
     box.put("INBOX", mail(mei, "Re: Office chairs for the new floor", "Hi Ani,\n\nThe directors like the T2 chair. Two questions before we say yes:\n\n1. Can you deliver all 50 chairs by 14 January 2027?\n2. Is RM 389.00 for each chair still the price, and does it include assembly?\n\nWe also need the invoice to go to our new address, I will send it once it is confirmed.\n\nThanks,\nMei\n\nOn 17 December 2026 at 15:02, Ani Rahman wrote:\n> Hi Mei,\n> Thank you for coming by. I will send the quote for 50 chairs (model T2) this week.\n",
-                          at=at(0, "09:12"), mid="q2", answers="q1", files=[("Floor plan level 4.pdf", "application/pdf", b"%PDF-1.4 made up " + b"x" * 240_000), ("Lobby.png", "image/png", PNG)]))  # fmt: skip
+                          at=at(0, "09:12"), mid="q2", answers="q1", files=[("Floor plan level 4.pdf", "application/pdf", b"%PDF-1.4 made up " + b"x" * 240_000), ("Lobby.png", "image/png", picture())]))  # fmt: skip
     box.put("INBOX", mail(farid, "Penghantaran invois INV-2041", "Salam Ani,\n\nBoleh hantar semula invois INV-2041? Akaun kami belum terima. Bayaran akan dibuat sebaik sahaja kami dapat.\n\nTerima kasih,\nFarid", at=at(0, "08:47"), mid="f1"))
     box.put("INBOX", mail(wei, "\u5173\u4e8e\u4f1a\u8bae\u684c\u7684\u62a5\u4ef7", "Ani \u4f60\u597d\uff0c\n\n\u6211\u4eec\u60f3\u8ba2 6 \u5f20\u4f1a\u8bae\u684c\uff0c\u8bf7\u95ee\u6700\u5feb\u4ec0\u4e48\u65f6\u5019\u53ef\u4ee5\u9001\u5230\u65b0\u52a0\u5761\uff1f\u8bf7\u9644\u4e0a\u62a5\u4ef7\u3002\n\n\u8c22\u8c22\uff01\n\u9648\u4f1f", at=at(1, "17:30"), mid="w1"))
     box.put("INBOX", mail("Priya Nair <priya@northgate.example>", "Visit next Tuesday", "", html='<div dir="ltr">Hi Ani,<div><br></div><div>Could we move the showroom visit from Tuesday to <b>Wednesday 30 December</b> at 10:30? There will be three of us.</div><div><br></div><div>Best,<br>Priya</div><div><br></div><div style="color:#888">Northgate Learning, <a href="https://northgate.example">northgate.example</a></div></div>', at=at(1, "11:05"), mid="p1"))
@@ -187,12 +205,13 @@ def script(system: str, user: str, most: int) -> str:
 class World:
     """One company, one mailbox, and the app around them."""
 
-    def __init__(self, folder: Path, *, model: bool = True, seed: bool = True, many: int = 0, work: bool = False) -> None:
+    def __init__(self, folder: Path, *, model: bool = True, seed: bool = True, many: int = 0, work: bool = False, look: Path | None = None) -> None:
         from CortexOS.crew import activity, bots, companies, company, mail, outputs
         from CortexOS.crew.activity_routes import build_activity_router
         from CortexOS.crew.company_routes import build_company_router
         from CortexOS.crew.mail_routes import build_mail_router
 
+        self.look = look
         self.env = {"CREW_AUDIENCE": "customer", "CREW_DMS_SPACE": SPACE, "CREW_MAIL_TEST_HOSTS": "1"}
         os.environ.update(self.env)
         self.folder, self.host, self.vault, self.now = folder, MailHost(), FakeVault(), datetime.now(timezone.utc)
@@ -262,14 +281,16 @@ class World:
 
         @made.get("/{name}")
         def page(name: str) -> Response:
-            path = UI / ("app.html" if name == "app" else Path(name).name)
+            name = "app.html" if name == "app" else Path(name).name
+            path = (self.look if self.look and not name.startswith("co-mail") and (self.look / name).is_file() else UI) / name
             if not path.is_file() or path.suffix not in TYPES:
                 return Response(status_code=404)
             text = path.read_text(encoding="utf-8")
             if path.name == "app.html" and "/co-mail.js" not in text:  # until the joiner puts it in
                 text = text.replace("</head>", '<link rel="stylesheet" href="/co-mail.css" /></head>').replace("</body>", '<script src="/co-mail.js"></script></body>')
                 link = '<a href="#/mail" data-page="mail"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4zM4 7l8 6 8-6" /></svg><span>Mail</span></a>'
-                text = text.replace('<a href="#/customers"', link + '<a href="#/customers"', 1)
+                if 'href="#/mail"' not in text:
+                    text = text.replace('<a href="#/customers"', link + '<a href="#/customers"', 1)
             return Response(text, media_type=TYPES[path.suffix], headers={"content-security-policy": CSP, "cache-control": "no-store"})
 
 
@@ -295,9 +316,10 @@ def main() -> None:
     ask.add_argument("--many", type=int, default=0)
     ask.add_argument("--empty", action="store_true")
     ask.add_argument("--no-model", action="store_true")
+    ask.add_argument("--look", type=Path, help="the ui folder of the branch that owns the look; its files are used before ours")
     got = ask.parse_args()
     with tempfile.TemporaryDirectory() as folder:
-        world = World(Path(folder), model=not got.no_model, many=got.many, work=True)
+        world = World(Path(folder), model=not got.no_model, many=got.many, work=True, look=got.look)
         if not got.empty:
             world.connect()
             threading.Thread(target=world.here.turn, daemon=True).start()

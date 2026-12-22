@@ -552,7 +552,7 @@ def test_a_draft_is_ready_before_it_is_opened_and_says_what_it_used(world: World
     row = page.get("/crew/mail/threads", params={"q": "chairs"}).json()["items"][0]
     assert row["draft"] and row["draft_made"] == "model"
     draft = page.get(f"/crew/mail/threads/{row['id']}").json()["draft"]
-    assert {"id": "record", "label": "Record of Lim and Sons", "link": "#/customers/A-1"} in draft["used"]
+    assert {"id": "record", "label": "the record of Lim and Sons", "link": "#/customers/A-1"} in draft["used"]
     assert draft["unknown"] == ["Whether assembly is in the price of RM 389.00"] and draft["blanks"]
 
 

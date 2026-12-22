@@ -379,7 +379,7 @@ def by_model(model: Model, sources: Sequence[Source], *, company: str, sign: str
     more: dict[str, Any] = {"task": "Answer their last mail."}
     if wish:
         more = {"task": "Change the draft as the person asks. Keep what they did not mention.", "draft": before, "person_asks": wish}
-        sources = [*sources, Source("you", "What you asked for", wish, True), Source("draft", "The draft before", before, True)]
+        sources = [*sources, Source("you", "what you asked for", wish, True), Source("draft", "the draft before", before, True)]
     for _ in range(2):
         got = _ask(model, system, sources, more)
         body = lines(str(got.get("body") or ""), MAX_BODY).strip()

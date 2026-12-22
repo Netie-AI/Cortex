@@ -115,6 +115,7 @@ def _vault(parts: Parts) -> Any:
         return None
 
 
+_ATTACHED = re.compile(r"\b(?:attached|attachment|enclosed)\b|\b(?:di)?lampir(?:kan|an)\b|\bbersama ini\b|\u9644\u4ef6|\u9644\u4e0a", re.I)
 _ID_MAIL = re.compile(r"(?:mail:)?(\d{1,12})")
 
 
@@ -640,8 +641,8 @@ class Mail:
         """What a draft may state things from, and the few facts the plain draft uses."""
         out = []
         for n, r in enumerate(rows[-6:]):
-            who = "You" if r["mine"] else r["from_name"] or r["from_addr"]
-            out.append(Source(f"S{n + 1}", f"{who}, {_day(r['at'])}", f"{r['subject']}\n{r['new'] or r['text']}", bool(r["mine"])))
+            who = "your" if r["mine"] else f"{r['from_name'] or r['from_addr']}'s"
+            out.append(Source(f"S{n + 1}", f"{who} mail of {_day(r['at'])}", f"{r['subject']}\n{r['new'] or r['text']}", bool(r["mine"])))
         given: dict[str, Any] = {}
         name = ""
         if thread is not None and thread["account"]:
@@ -653,7 +654,7 @@ class Mail:
                 name = told["account"]["name"]
                 deal: Any = next((d for d in told["deals"] if d["stage"] not in {"won", "lost"}), {})
                 given = {"name": name, "next_step": deal.get("next_step")}
-                out.append(Source("record", f"Record of {name}", _record_text(told), True, f"#/customers/{thread['account']}"))
+                out.append(Source("record", f"the record of {name}", _record_text(told), True, f"#/customers/{thread['account']}"))
         view = self._view()
         for tile in (view or {}).get("tiles") or []:
             rows_ = [r for r in tile.get("rows") or [] if isinstance(r, Mapping)]
@@ -664,7 +665,7 @@ class Mail:
                 when = str((view or {}).get("as_of") or (view or {}).get("read_at") or "")[:10]
                 money = f" Amounts are in {tile['currency']}." if tile.get("currency") else ""
                 text = "\n".join("; ".join(f"{str(k).replace('_', ' ')}: {_money_words(k, v, tile.get('currency'))}" for k, v in r.items() if v is not None) for r in mine[:60])
-                out.append(Source(f"fig:{tile.get('id')}", f"{tile.get('title')}, {_day(when)}", f"{tile.get('title')}, read {when}.{money}\n{text}", True, f"#/numbers?figure={tile.get('id')}"))
+                out.append(Source(f"fig:{tile.get('id')}", f"{tile.get('title')}, read {_day(when)}", f"{tile.get('title')}, read {when}.{money}\n{text}", True, f"#/numbers?figure={tile.get('id')}"))
         return out, given
 
     def _view(self) -> Mapping[str, Any] | None:
@@ -824,7 +825,7 @@ class Mail:
         if made is None:
             raise MailError("That change did not work out: it needed something that is in no mail, record or figure. Change the text by hand.", 422)
         self._free(draft["id"], draft["version"])
-        shown = mail_draft.shown_sources([u for u in made.used if u != "draft"], [*sources, Source("you", "What you asked for", words, True)])
+        shown = mail_draft.shown_sources([u for u in made.used if u != "draft"], [*sources, Source("you", "what you asked for", words, True)])
         self.store.set("drafts", draft["id"], version=draft["version"] + 1, body=made.body, unknown=json.dumps(made.unknown), blanks=json.dumps(mail_draft.blanks(made.body)), used=json.dumps(shown), made_by="model", by_whom=who, at=stamp(self.clock()))
         return dict(self._draft(draft["id"]))
 
@@ -882,7 +883,7 @@ class Mail:
         seal, key = self.seal(draft, exact), uuid.uuid4().hex
         out = {
             "id": draft["id"], "thread": draft["thread_id"], "version": draft["version"], **exact, "by": draft["by_whom"], "made_by": draft["made_by"], "used": _json(draft["used"]), "unknown": _json(draft["unknown"]),
-            "blanks": _json(draft["blanks"]), "notes": _json(draft["notes"]), "at": draft["at"], "can_send": bool(exact["from"][1]), "stop": self._stop(draft, exact), "seal": seal, "key": "",
+            "blanks": _json(draft["blanks"]), "notes": _json(draft["notes"]), "at": draft["at"], "can_send": bool(exact["from"][1]), "stop": self._stop(draft, exact), "warn": self._warn(exact), "seal": seal, "key": "",
         }  # fmt: skip
         if draft["state"] == "ready" and self._held(draft["id"]) is None:
             with self.store.change() as db:
@@ -900,8 +901,14 @@ class Mail:
             return "There are no words in it yet."
         left = [b for b in _json(draft["blanks"]) if b in exact["body"]]
         if left:
-            return f"There is still a blank to fill: {', '.join(left[:3])}."
+            return f"There is still a blank to fill: {', '.join(b.strip('[]') for b in left[:3])}."
         return "" if exact["subject"] else "Give it a subject."
+
+    def _warn(self, exact: Mapping[str, Any]) -> str:
+        """Worth a second look. It does not stop the person."""
+        if not exact["files"] and _ATTACHED.search(exact["body"]):
+            return "It says something is attached, but there is no file on it."
+        return ""
 
     def press(self, hand: Hand, key: Any, seal: Any, at: str = "") -> dict[str, Any]:
         """A person pressed Send on exactly this. The mail is queued once, whatever is pressed again."""
@@ -1247,7 +1254,8 @@ def _whole(value: Any) -> int:
 
 def _day(at: str) -> str:
     try:
-        return day_name(datetime.fromisoformat(at).date(), short=True)
+        name = day_name(datetime.fromisoformat(at).date(), short=True)
+        return name.removesuffix(f" {now().year}")
     except ValueError:
         return at
 

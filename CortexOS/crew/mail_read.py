@@ -605,7 +605,7 @@ class _Cleaner(HTMLParser):
             self.made.append('<details class="n-old"><summary>Earlier messages</summary>')
             close, quote = "</details>", True
         if tag == "a":
-            self.stack.append((tag, self._link(attrs) + close, False, paper, ink, quote))
+            self.stack.append((tag, self._link(attrs, rules) + close, False, paper, ink, quote))
             return
         if tag in {"td", "th"}:
             self._say("  ")
@@ -660,7 +660,7 @@ class _Cleaner(HTMLParser):
         if alt:
             self._say(alt)
 
-    def _link(self, attrs: dict[str, str]) -> str:
+    def _link(self, attrs: dict[str, str], rules: dict[str, str]) -> str:
         target = "".join(attrs.get("href", "").split())
         host = ""
         try:
@@ -675,7 +675,7 @@ class _Cleaner(HTMLParser):
         self.out.links.append(target)
         n = len(self.out.links) - 1
         self.link = (n, len(self.said), host)
-        self.made.append(f'<a href="link/{n}" target="_blank" rel="noopener noreferrer nofollow" title="{html.escape(host)}">')
+        self.made.append(f'<a href="link/{n}" target="_blank" rel="noopener noreferrer nofollow" title="{html.escape(host)}"{self._attributes("a", {}, rules)}>')
         return "</a>"
 
     def handle_endtag(self, tag: str) -> None:
@@ -758,12 +758,12 @@ def policy(pictures: bool = False) -> str:
 _PAGE = """<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width"><style>
 :root { color-scheme: %(scheme)s; } html { overflow-x: auto; overflow-y: hidden; }
 body { margin: 0; padding: %(pad)s; font: 14.5px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: %(ink)s; background: %(paper)s; overflow-wrap: anywhere; }
-%(dark)s
 .n-body > :first-child { margin-top: 0; } .n-body > :last-child { margin-bottom: 0; } p { margin: 0 0 12px; } img { max-width: 100%%; height: auto; } table { max-width: 100%%; } td, th { overflow-wrap: break-word; } pre { white-space: pre-wrap; }
 a, .n-a { color: %(link)s; text-underline-offset: 3px; } blockquote { margin: 0 0 12px; padding-left: 12px; border-left: 2px solid #8fa39c66; }
 .n-pic { display: inline-block; padding: 3px 9px; border: 1px dashed #8fa39c; border-radius: 5px; color: #5b6d67; font: 12px/1.5 system-ui, sans-serif; background: #8fa39c18; }
 .n-warn { color: #a02a2a; background: #f9e6e4; border-radius: 3px; padding: 0 4px; font: 600 12px/1.5 system-ui, sans-serif; }
 .n-old { margin: 12px 0 0; } .n-old > summary { width: fit-content; padding: 2px 9px; border-radius: 6px; background: #8fa39c26; font-size: 12.5px; cursor: pointer; list-style: none; } .n-old > summary::-webkit-details-marker { display: none; } .n-old[open] > summary { margin-bottom: 10px; }
+%(dark)s
 </style></head><body><div class="n-body">%(body)s</div></body></html>"""
 
 
