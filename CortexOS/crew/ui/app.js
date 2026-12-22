@@ -101,7 +101,7 @@ function stepLine(s) {
   if (type === "type" && val != null) return `Type <q>${esc(val)}</q>${rest(["value", "text"])}`;
   if ((type === "key" || type === "hotkey" || type === "press") && val != null) return `Press ${esc(val)}${rest(["value", "text"])}`;
   if (type === "open" && (r.target ?? r.value) != null) { const k = r.target != null ? "target" : "value"; return `Open ${esc(r[k])}${rest([k])}`; }
-  if (type === "wait" && r.ms != null) return `Wait ${esc(r.ms / 1000)} seconds${rest(["ms"])}`;
+  if (type === "wait" && Number(r.ms ?? r.value) > 0) { const k = r.ms != null ? "ms" : "value"; return `Wait ${esc(Number(r[k]) / 1000)} seconds${rest([k])}`; }
   return `${esc(type || "Step")}${rest([])}`;
 }
 function askCard(c) {
