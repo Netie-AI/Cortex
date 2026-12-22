@@ -251,6 +251,9 @@ def test_the_companys_own_ai_key_goes_to_openvault_and_is_spent_there(
         mei.post("/crew/signin/join", json={"token": token, "name": "Mei Tan", "email": "mei@example.test", "password": "four plain words here"})
         for method, path in (("GET", "/crew/vault"), ("POST", "/crew/vault/add"), ("DELETE", "/crew/vault/x"), ("POST", "/crew/vault/join")):
             assert mei.request(method, path, json={}).status_code == 403
+        with pytest.MonkeyPatch.context() as m:  # behind the gate the routes have a lock of their own
+            m.setattr(signin, "may", lambda *_a: True)
+            assert mei.get("/crew/vault").status_code == 403
         assert c.post("/crew/vault/add", json={"service": "groq", "label": "Company key", "fields": {"key": AI_KEY}}).status_code == 200
         shown = c.get("/crew/signin/ai").json()
         assert shown == {"ready": True, "text": "", "keys": [{"label": "Company key", "service_name": "Groq", "last4": AI_KEY[-4:]}]}
