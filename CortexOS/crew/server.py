@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from CortexOS.crew import pointer_bridge
+from CortexOS.crew import bots, pointer_bridge
 from CortexOS.crew.approvals import ApprovalBook
 from CortexOS.crew.belt import TicketLeaseLedger
 from CortexOS.crew.bots import RoutineLoop
@@ -806,7 +806,7 @@ def build_router(crew: CrewApp) -> APIRouter:
         )
 
         skills_dir = crew.settings.data_dir / "skills"
-        cmds = catalog(skills_dir)
+        cmds = bots.fit_commands(catalog(skills_dir))
         agents = crew.store.list_agents(space_id) if space_id else []
         mentions = mention_targets(agents)
         needle = (q or "").strip()
@@ -897,7 +897,7 @@ def build_router(crew: CrewApp) -> APIRouter:
     async def list_routines() -> list[dict[str, Any]]:
         from CortexOS.crew.routines import catalog as routine_catalog
 
-        return routine_catalog()
+        return [] if bots.customer_mode() else routine_catalog()
 
     @router.post("/import")
     async def import_chat(body: ImportIn) -> dict[str, Any]:
@@ -969,7 +969,7 @@ def build_router(crew: CrewApp) -> APIRouter:
     async def get_skills() -> list[dict[str, str]]:
         from CortexOS.crew.board import list_skills
 
-        return list_skills(crew.settings.data_dir / "skills")
+        return [] if bots.customer_mode() else list_skills(crew.settings.data_dir / "skills")
 
     @router.post("/imports/ingest")
     async def ingest_dropped() -> dict[str, Any]:

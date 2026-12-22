@@ -1632,12 +1632,19 @@ class CrewRuntime:
         """
         finished: str | None = None
         for tc in calls:
+            note = ""
+            if bots.customer_mode():
+                args, extra = bots.fit_args(self._toolspecs(is_manager, row), tc.name, tc.args)
+                if extra:
+                    tc = ToolCall(id=tc.id, name=tc.name, args=args)
+                    names = ", ".join(repr(str(k)[:40]) for k in extra[:10])
+                    note = f"\n(ignored: this tool has no field {names})"
             try:
                 outcome = await self._execute_tool(ctx, row, tc, is_manager=is_manager)
             except _AgentFinished as done:
                 finished = done.summary
                 outcome = "finished"
-            content = outcome[:8000]
+            content = outcome[: 8000 - len(note)] + note
             messages.append({"role": "tool", "tool_call_id": tc.id, "content": content})
             if is_manager:
                 payload: dict[str, Any] = {"name": tc.name, "outcome": content}
@@ -2933,7 +2940,7 @@ class CrewRuntime:
 
     def _role_with_skills(self, role: str, skill_names: list[str]) -> str:
         """Copy each named skill pack into the role prompt once."""
-        if not skill_names:
+        if not skill_names or bots.customer_mode():  # the packs are Netie's own
             return role
         from CortexOS.crew.board import read_skill
 

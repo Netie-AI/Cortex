@@ -29,6 +29,8 @@ class ConsentIn(BaseModel):
     end: str | None = None
     folders: list[str] | None = None
     excluded: list[str] | None = None
+    work_apps: list[str] | None = None
+    work_sites: list[str] | None = None
     tz: str | None = None
     agreed: bool = False
 
@@ -37,6 +39,8 @@ class PersonPatch(BaseModel):
     paused: bool | None = None
     share: bool | None = None
     excluded: list[str] | None = None
+    work_apps: list[str] | None = None
+    work_sites: list[str] | None = None
 
 
 @contextmanager

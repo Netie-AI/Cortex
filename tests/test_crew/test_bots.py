@@ -482,3 +482,74 @@ async def test_default_mode_is_unchanged(rig) -> None:
         "manager_tools": _digest(rig.runtime._toolspecs(True, None)),
         "teammate_tools": _digest(rig.runtime._toolspecs(False, mate)),
     } == BASE
+
+
+# -- customer mode: fields and lists nobody offered ----------------------------
+
+
+@pytest.mark.asyncio
+async def test_customer_calls_keep_only_the_fields_on_offer(rig, monkeypatch) -> None:
+    """Every offered tool, company tools too: a field the schema does not have is dropped and named."""
+    from CortexOS.crew import company, gather, outputs
+
+    monkeypatch.setenv("CREW_AUDIENCE", "customer")
+    space = rig.store.create_space("Bot")["id"]
+    specs = rig.runtime._toolspecs(True, rig.runtime.ensure_manager(space))
+    specs += [s for s in (*company.TOOLS, *gather.SPECS, *outputs.TOOLS) if s not in specs]
+    for spec in specs:
+        fn = spec["function"]
+        good = dict.fromkeys(fn["parameters"].get("properties", {}), "v")
+        assert bots.fit_args(specs, fn["name"], good) == (good, []), fn["name"]
+        assert bots.fit_args(specs, fn["name"], {**good, "skills": ["ship"], "approved": True}) == (
+            good, ["skills", "approved"],
+        ), fn["name"]
+    monkeypatch.delenv("CREW_AUDIENCE")
+    assert bots.fit_args(specs, "spawn_agent", {"skills": ["ship"]}) == ({"skills": ["ship"]}, [])
+
+
+@pytest.mark.asyncio
+async def test_customer_spawn_cannot_pick_a_model_or_a_pack(rig, monkeypatch) -> None:
+    monkeypatch.setenv("CREW_AUDIENCE", "customer")
+    space = rig.store.create_space("Bot")["id"]
+    args = {
+        "name": "Checker", "brief": "check", "role": "Check", "skills": ["ship"], "model": "big-one",
+        "capability": "Gate", "allow_tools": ["cortex_ask"], "mode": "goal",
+    }
+    rig.llm.manager += [
+        LLMResult(tool_calls=[ToolCall(id="s", name="spawn_agent", args=args)]),
+        LLMResult(tool_calls=[ToolCall(id="w", name="wait_for_replies", args={})]),
+        LLMResult(text="Done."),
+    ]
+    rig.llm.teammate.append(LLMResult(text="ok"))
+    await rig.runtime.on_user_message(space, "go")
+    await wait_run_done(rig.runtime, space)
+    row = rig.store.get_agent_by_name(space, "Checker")
+    assert row["role_prompt"] == "Check"
+    assert not row["model"] and not row["capability"]
+    assert row["skills"] in ("", "[]", []) and row["allow_tools"] in ("", "[]", [])
+    told = next(m["content"] for m in rig.llm.calls[1]["messages"] if m["role"] == "tool")
+    assert told.startswith("spawned Checker") and "no field 'skills', 'model'" in told
+
+
+@pytest.mark.asyncio
+async def test_every_command_a_customer_is_not_offered_is_plain_text(rig, monkeypatch) -> None:
+    from CortexOS.crew.commands import catalog, parse
+
+    skills = rig.settings.data_dir / "skills"
+    monkeypatch.setenv("CREW_AUDIENCE", "customer")
+    offered = {c["slash"] for c in bots.fit_commands(catalog(skills))}
+    assert {"remember", "goal"} <= offered
+    for row in catalog(skills):
+        for slash in (row["slash"], *row["aliases"]):
+            got = bots.fit_command(parse(f"/{slash} x", skills_dir=skills))
+            assert (got.command is not None) == (row["kind"] in {"life", "memory"}), slash
+            assert got.command or got.rest == f"/{slash} x"
+
+
+def test_customer_lists_hold_nothing_internal(settings, crew_env, monkeypatch) -> None:
+    with TestClient(create_app(settings)) as http:
+        for path in ("/crew/skills", "/crew/roles", "/crew/routines"):
+            monkeypatch.delenv("CREW_AUDIENCE", raising=False)
+            assert http.get(path).json(), path
+            monkeypatch.setenv("CREW_AUDIENCE", "customer")
+            assert http.get(path).json() == [], path

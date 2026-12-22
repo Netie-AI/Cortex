@@ -32,6 +32,12 @@ PRIVATE = {
     "secret tab": ("chrome.exe", "Axolotl gifts - Google Chrome (Incognito)", ""),
     "own word": ("EXCEL.EXE", "Pangolin wedding budget.xlsx - Excel", ""),
 }
+# What Mei ticked as work. Every other site is only counted.
+SITES = [
+    "sales.portal.example", "stock.supplier.example", "orders.example", "sales.example", "site.example",
+    *(f"{s}.example" for s in ("news", "maps", "wiki", "forum", "weather")),
+    *(f"s{n}.example" for n in range(50)),
+]
 TRACES = ("zebrabank", "quokka", "wombat", "narwhal", "axolotl", "pangolin", "okapi", "tapir")
 
 
@@ -167,7 +173,7 @@ def consent(**changes: Any) -> dict[str, Any]:
     body = {
         "name": "Mei Tan", "seen_by": "nobody", "purpose": "find work a helper can take over",
         "start": START.isoformat(), "end": END.isoformat(), "folders": [WORK],
-        "excluded": ["pangolin"], "agreed": True,
+        "excluded": ["pangolin"], "agreed": True, "work_sites": SITES,
     }
     return {**body, **changes}
 
@@ -298,6 +304,7 @@ def test_the_no_trace_check_fails_when_the_word_rule_is_off(
     book: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(wm, "_word_rule", lambda *_: "")
+    book.wm.update_person(book.id, {"work_sites": [*SITES, "zebrabank.example"]})
     put(book, month())
     with pytest.raises(AssertionError, match="zebrabank"):
         assert_no_trace(book)
@@ -440,6 +447,91 @@ def test_no_scores_and_no_idle_time_anywhere(book: SimpleNamespace) -> None:
     bad = re.compile(r"score|rank|productiv|idle|afk|away|focus|versus|percentile", re.I)
     assert [k for k in keys(shown) if bad.search(k)] == []
     assert "afk" not in on_disk(book.path)
+
+
+# -- only what is known to be work ------------------------------------------
+
+
+def visit(url: str, title: str = "Welcome") -> dict[str, Any]:
+    rec = Recorder()
+    rec.now = at(START, 10)
+    rec.use(5, "chrome.exe", f"{title} - Google Chrome", url)
+    return rec.export()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.bigpayme.example/", "https://dating.example/", "https://myfaith.example/pray",
+        "https://github.com.evil.example/", "https://notgithub.com/", "https://mail.yahoo.com/",
+    ],
+)
+def test_a_site_nobody_listed_is_counted_without_its_name(book: SimpleNamespace, url: str) -> None:
+    out = put(book, visit(url, "Okapi"))
+    assert out["kept"] == 0 and out["dropped_by_rule"] == {"Other website": 2}  # the tab and its window
+    host = url.split("/")[2]
+    assert out["to_tick"] == {"apps": [], "sites": [{"name": host, "minutes": 5.0}]}
+    text = on_disk(book.path)
+    assert host not in text and "okapi" not in text
+
+
+@pytest.mark.parametrize("app", ["Tinder.exe", "Grindr", "vlc.exe", "mynotepaddiary.exe", "\u79d8\u5bc6 notepad.exe"])
+def test_an_app_nobody_listed_is_counted_without_its_name(book: SimpleNamespace, app: str) -> None:
+    out = put(book, one(app, "okapi.docx"))
+    assert out["kept"] == 0 and out["dropped_by_rule"] == {"Other app": 1}
+    assert len(out["to_tick"]["apps"]) == 1
+    assert "okapi" not in on_disk(book.path) and book.wm.rows(book.id)["total"] == 0
+
+
+def test_a_known_work_site_needs_no_tick(book: SimpleNamespace) -> None:
+    assert put(book, visit("https://acme.sharepoint.com/sites/x"))["kept"] == 2
+    assert {r.get("host") for r in book.wm.rows(book.id)["rows"]} == {None, "acme.sharepoint.com"}
+
+
+def test_a_tick_keeps_it_and_taking_it_away_removes_it(book: SimpleNamespace) -> None:
+    ticks = {"work_apps": ["TillMaster"], "work_sites": [*SITES, "https://www.Till.example/login?x=1"]}
+    saved = book.wm.update_person(book.id, ticks)
+    assert saved["work_apps"] == ["TillMaster"] and saved["work_sites"][-1] == "till.example"
+    assert put(book, one("tillmaster.exe", "day.xlsx"))["kept"] == 1
+    assert put(book, visit("https://app.till.example/a"))["kept"] == 2
+    assert "app.till.example" in on_disk(book.path) and "tillmaster" in on_disk(book.path)
+    book.wm.update_person(book.id, {"work_apps": [], "work_sites": []})
+    text = on_disk(book.path)
+    assert "app.till.example" not in text and "tillmaster" not in text
+
+
+@pytest.mark.parametrize(
+    "ticks",
+    [
+        {"work_apps": ["WhatsApp"]}, {"work_apps": ["1Password.exe"]}, {"work_apps": ["ApplicationFrameHost.exe"]},
+        {"work_sites": ["web.whatsapp.com"]}, {"work_sites": ["cimbclicks.com.my"]},
+        {"work_sites": ["com"]}, {"work_sites": ["com.my"]}, {"work_sites": ["*.example.com"]},
+    ],
+)
+def test_the_block_list_cannot_be_ticked_away(book: SimpleNamespace, ticks: dict[str, Any]) -> None:
+    with pytest.raises(wm.WorkMapError):
+        book.wm.update_person(book.id, ticks)
+    with pytest.raises(wm.WorkMapError):
+        book.wm.add_person(consent(**ticks))
+
+
+def test_a_ticked_app_still_obeys_the_block_list(book: SimpleNamespace) -> None:
+    book.wm.update_person(book.id, {"work_apps": ["TillMaster"]})
+    for title in ("WhatsApp", "salary.xlsx", "Pangolin.xlsx"):
+        assert put(book, one("TillMaster.exe", title))["kept"] == 0
+
+
+def test_a_map_from_before_the_lists_still_opens(tmp_path: Path) -> None:
+    import sqlite3
+
+    path, clock = tmp_path / "old.db", Clock(at(START, 8))
+    old = wm.WorkMap(path, now=clock)
+    person = old.add_person(consent())["id"]
+    with sqlite3.connect(path) as db:
+        db.execute("ALTER TABLE people DROP COLUMN work_apps")
+        db.execute("ALTER TABLE people DROP COLUMN work_sites")
+    (seen,) = wm.WorkMap(path, now=clock).people()
+    assert (seen["id"], seen["work_apps"], seen["work_sites"]) == (person, [], [])
 
 
 # -- what it finds ---------------------------------------------------------

@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import os
 import socket
 import tempfile
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -26,6 +29,7 @@ if TYPE_CHECKING:
 
 MAX_UPLOAD = 10 * 1024 * 1024
 MAX_FILES = 1000
+_COPIES_LOCK = threading.Lock()
 PREVIEW_ROWS = 200
 PREVIEW_CELL = 2000
 TOO_BIG = (
@@ -128,17 +132,84 @@ def _save(ws: SpaceWorkspace, path: Path, data: bytes) -> dict[str, Any]:
     return {"path": path.relative_to(ws.root).as_posix(), "size": len(data)}
 
 
-def _save_readable(ws: SpaceWorkspace, path: Path, data: bytes) -> dict[str, Any]:
-    """Save, and give an Excel workbook CSV copies that a helper can read."""
-    saved = _save(ws, path, data)
-    if path.suffix.lower() not in {".xlsx", ".xlsm"}:
-        return saved
+def _read_copies(record: Path) -> dict[str, dict[str, str]]:
+    """``{copy: {"book": workbook, "sha": what we wrote}}``. Unreadable means we own nothing."""
     try:
-        copies = sheets.to_csv(path)
+        kept = json.loads(record.read_text(encoding="utf-8"))
+        return {str(k): {"book": str(v["book"]), "sha": str(v["sha"])} for k, v in kept.items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def _free_name(path: Path) -> Path:
+    out, k = path, 2
+    while os.path.lexists(out):
+        out, k = path.with_name(f"{path.stem} {k}{path.suffix}"), k + 1
+    return out
+
+
+def _save_readable(ws: SpaceWorkspace, path: Path, data: bytes) -> dict[str, Any]:
+    """Save, and give an Excel workbook CSV copies that a helper can read.
+
+    Which files are copies is written down beside the workspace. A new copy of the workbook
+    takes its old sheet copies away first, whether or not it can be read. A file that a
+    person or a helper made or changed is not a copy: it is never removed or written over.
+    """
+    with _COPIES_LOCK:
+        saved = _save(ws, path, data)
+        record = ws.root.parent / "sheet_copies.json"
+        copies = _read_copies(record)
+        before = dict(copies)
+        copies.pop(saved["path"], None)  # uploaded under a copy's name: now the person's own
+        out = saved
+        try:
+            if path.suffix.lower() in {".xlsx", ".xlsm"}:
+                out = {**saved, **_make_copies(ws, path, saved["path"], copies)}
+        finally:
+            if copies != before:
+                handle, tmp = tempfile.mkstemp(dir=record.parent, prefix="copies-")
+                with os.fdopen(handle, "w", encoding="utf-8") as put:
+                    json.dump(copies, put)
+                os.replace(tmp, record)
+        return out
+
+
+def _make_copies(
+    ws: SpaceWorkspace, path: Path, book: str, copies: dict[str, dict[str, str]]
+) -> dict[str, Any]:
+    old = [rel for rel, c in copies.items() if c["book"] == book]
+    gone, notes = [], []
+    for rel in old:
+        sha = copies.pop(rel)["sha"]
+        try:
+            was = ws.resolve(rel)
+            if hashlib.sha256(was.read_bytes()).hexdigest() == sha:
+                was.unlink()
+                gone.append(rel)
+            else:
+                notes.append(f"{rel} was changed after it was made, so it was kept. It has the old figures.")
+        except FileNotFoundError:
+            continue
+        except (WorkspaceError, OSError):
+            notes.append(f"The old sheet copy {rel} could not be removed. Do not use it.")
+    made: list[str] = []
+    try:
+        texts = sheets.to_csv(path)
     except sheets.SheetError as exc:
-        return {**saved, "made": [], "note": str(exc)}
-    made = [_save(ws, path.with_name(n), t.encode("utf-8"))["path"] for n, t in copies.items()]
-    return {**saved, "made": made, "note": ""}
+        texts = {}
+        notes.insert(0, str(exc))
+    for name, text in texts.items():
+        want = path.with_name(name)
+        target = _free_name(want)
+        raw = text.encode("utf-8")
+        rel = _save(ws, target, raw)["path"]
+        copies[rel] = {"book": book, "sha": hashlib.sha256(raw).hexdigest()}
+        made.append(rel)
+        if target != want:
+            notes.append(f"There is already another file called {name}, so this sheet was saved as {target.name}.")
+    if left := [rel for rel in gone if rel not in made]:
+        notes.append(f"Old sheet copies removed: {', '.join(left)}.")
+    return {"made": made, "note": " ".join(notes)}
 
 
 def _preview(ws: SpaceWorkspace, path: Path) -> dict[str, Any]:

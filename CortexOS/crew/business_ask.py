@@ -16,9 +16,17 @@ import urllib.request
 from typing import Any
 from urllib.parse import urlsplit
 
+from cortex_contract.answer import Badge
+
 TIMEOUT_S = 150
 MAX_ROWS = 100
 OUT_CHARS = 7000  # the runtime cuts tool text at 8000
+MAX_QUESTION = 4000  # ours, not DMS's: its ask route takes any length
+# The badges that stand on an answer. Any other, one added later included, is not one.
+ANSWERED = frozenset(
+    b.value for b in (Badge.CERTIFIED, Badge.GOVERNED_METRIC, Badge.QUERY_SKILL, Badge.SESSION, Badge.DOCUMENT)
+)
+REFUSED = frozenset({Badge.ABSTAIN.value, Badge.BLOCKED.value})
 
 SPEC: dict[str, Any] = {
     "type": "function",
@@ -29,7 +37,8 @@ SPEC: dict[str, Any] = {
             "clear question in plain words. Name the period and what to count. The answer comes "
             "from the live database with the company's own definitions, so use it before "
             "guessing or asking the person for a file. One question for each call. Quote its "
-            "figures exactly and tell the person which date or period they are for. If it says it cannot answer, say that."
+            "figures exactly and tell the person which date or period they are for. If it says it cannot answer, say that. If it starts with NO ANSWER "
+            "YET, it is asking back: nothing in it is a result, so ask the person which they mean."
         ),
         "parameters": {
             "type": "object",
@@ -66,13 +75,18 @@ def run(question: str) -> str:
     text = (question or "").strip()
     if not text:
         return "DENIED: ask_business needs a question"
+    if len(text) > MAX_QUESTION:
+        return (
+            f"DENIED: this question is too long ({len(text)} characters, the limit is {MAX_QUESTION}). "
+            "Nothing was asked. Make it shorter, or ask it in parts."
+        )
     if not configured():
         return "DENIED: no business data is connected yet"
     base = os.environ["CREW_DMS_URL"].strip().rstrip("/")
     where = urlsplit(base)
     if where.scheme != "http" or where.hostname not in {"127.0.0.1", "localhost", "::1"}:
         return "DENIED: CREW_DMS_URL must be an address on this computer"
-    body = {"question": text[:2000], "space_id": os.environ["CREW_DMS_SPACE"].strip()}
+    body = {"question": text, "space_id": os.environ["CREW_DMS_SPACE"].strip()}
     request = urllib.request.Request(  # noqa: S310 - checked above: http on this computer only
         base + "/v1/chat/ask",
         data=json.dumps(body).encode("utf-8"),
@@ -91,8 +105,11 @@ def run(question: str) -> str:
     answer = str(got["text"]).strip()
     if got.get("demo_fallback_used"):
         return "DENIED: only sample data answered, not the company's own"
-    if got.get("abstained"):
+    badge = str(got.get("badge") or "").strip().lower()
+    if got.get("abstained") or badge in REFUSED:
         return f"NO ANSWER from the business data: {answer}"[:OUT_CHARS]
+    if badge and badge not in ANSWERED:
+        return f"NO ANSWER YET: {answer}"[:OUT_CHARS]
     if isinstance(got.get("as_of"), str) and got["as_of"].strip():
         answer += f"\n(data as of {got['as_of'].strip()[:40]})"
     rows = got.get("rows")

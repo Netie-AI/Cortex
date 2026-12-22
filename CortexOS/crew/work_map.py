@@ -7,6 +7,11 @@ stores the little that is left, and finds jobs that repeat.
 Order matters: every privacy rule runs in :func:`_clean_activity` or
 :func:`_clean_files`, before a single row reaches SQLite. Window titles are
 never stored, only a file name found in one. No model is called.
+
+Two lists decide. The block list (passwords, banking, personal chat, the person's
+own words) always wins. After it, only known work apps and sites, and those the
+person ticked as work, are kept. Everything else is only counted, as "Other app"
+or "Other website": a block list can never name every bank and every chat app.
 """
 
 from __future__ import annotations
@@ -62,7 +67,7 @@ PASSWORD_APPS = (
 PERSONAL_CHAT_APPS = (
     "whatsapp", "telegram", "wechat", "weixin", "signal", "messenger", "line", "viber",
     "discord", "instagram", "facebook", "snapchat", "kakaotalk", "imessage", "messages",
-    "skype", "qq", "zalo", "phonelink", "yourphone",
+    "skype", "qq", "zalo", "phonelink", "yourphone", "phoneexperiencehost",
 )
 # Work chat and mail: the app and its minutes only.
 WORK_CHAT_APPS = (
@@ -86,6 +91,36 @@ WORK_CHAT_HOSTS = (
     "outlook.cloud.microsoft", "teams.microsoft.com", "teams.cloud.microsoft", "slack.com",
     "chat.google.com", "mail.yahoo.com", "mail.zoho.com",
 )
+OTHER_APP = "Other app"
+OTHER_SITE = "Other website"
+# Kept by name without asking. Whole names only: "mynotepaddiary" is not notepad.
+WORK_APPS = frozenset(
+    (
+        *WORK_CHAT_APPS, *BROWSERS,
+        # the names these programs use on Windows and Mac, and the ones we show
+        "googlechrome", "bravebrowser", "mozillafirefox", "zoomus", "excel", "microsoftexcel", "powerpnt",
+        "powerpoint", "microsoftpowerpoint", "winword", "word", "microsoftword", "microsoftoutlook",
+        "msaccess", "mspub", "visio", "winproj", "onenote", "microsoftonenote", "pbidesktop",
+        "acrobat", "acrord32", "foxitpdfreader", "foxitreader", "sumatrapdf", "explorer", "fileexplorer",
+        "finder", "notepad", "textedit", "wordpad", "calc", "calculator", "calculatorapp",
+        "wps", "et", "wpp", "soffice", "sofficebin", "scalc", "swriter", "simpress", "numbers", "pages", "keynote",
+        "code", "visualstudiocode", "cursor", "devenv", "pycharm64", "idea64", "sublimetext", "windowsterminal",
+        "powershell", "cmd", "terminal", "ssms", "dbeaver", "tableau", "saplogon", "sapgui", "autocount",
+        "sqlacc", "ubs", "quickbooks", "qbw32", "acad", "autocad", "sldworks", "sketchup", "revit",
+        "photoshop", "illustrator", "indesign", "figma",
+    )
+)
+WORK_HOSTS = (
+    "mail.google.com", "outlook.office.com", "outlook.office365.com", "outlook.cloud.microsoft",
+    "teams.microsoft.com", "teams.cloud.microsoft", "slack.com", "chat.google.com", "mail.zoho.com",
+    "docs.google.com", "drive.google.com", "sheets.google.com", "calendar.google.com", "meet.google.com",
+    "office.com", "microsoft365.com", "cloud.microsoft", "sharepoint.com", "powerbi.com", "dynamics.com",
+    "zoom.us", "github.com", "gitlab.com", "atlassian.net", "bitbucket.org", "salesforce.com", "force.com",
+    "hubspot.com", "zoho.com", "zendesk.com", "freshdesk.com", "xero.com", "quickbooks.intuit.com",
+    "odoo.com", "netsuite.com", "monday.com", "asana.com", "trello.com", "clickup.com", "airtable.com",
+    "smartsheet.com", "figma.com", "admin.shopify.com", "sellercentral.amazon.com",
+)
+_WIDE_SITE = re.compile(r"(?:com|co|org|net|gov|edu|ac)\.[a-z]{2}")
 PRIVATE_WINDOW = re.compile(
     r"incognito|inprivate|private browsing|private window|private tab"
     "|\u9690\u8eab|\u65e0\u75d5"
@@ -98,7 +133,7 @@ MONEY_HEALTH_WORDS = re.compile(
     r"bank|paypal|paynow|duitnow|credit.?card|payslip|salary|mortgage|income.?tax"
     r"|medical|medicine|hospital|clinic|health|doctor|therap|psych|cancer|pregnan|diagnos"
     r"|prescription|patient|insurance|nric|mykad|passport"
-    r"|(?<![a-z])(?:dbs|posb|ocbc|uob|cimb|rhb|hsbc|gxs|hiv|mri|loan)(?![a-z])"
+    r"|cimb|hong.?leong|(?<![a-z])(?:dbs|posb|ocbc|uob|rhb|hsbc|gxs|hiv|mri|loan)(?![a-z])"
     "|\u94f6\u884c|\u533b\u9662|\u75c5\u5386|\u5de5\u8d44|\u4fdd\u9669|\u8bca\u6240"
 )
 
@@ -156,6 +191,15 @@ def _friendly(app: str) -> str:
     base = re.split(r"[\\/]", unicodedata.normalize("NFKC", app))[-1]
     base = "".join(c for c in base if unicodedata.category(c)[0] != "C").strip()
     return _FRIENDLY.get(_app_key(app)) or re.sub(r"\.(exe|app)$", "", base, flags=re.I)[:80]
+
+
+def _work_app(app: str, ticked: Iterable[str]) -> bool:
+    """A known work app by its whole name, or one the person ticked."""
+    name = _friendly(app)
+    # A name with other letters around it is another app, and would be stored as it is.
+    if name.isascii() and _app_key(name) in WORK_APPS:
+        return True
+    return fold(name) in {fold(_friendly(t)) for t in ticked}
 
 
 @lru_cache(maxsize=16384)
@@ -313,7 +357,43 @@ class _Spans:
         return out
 
 
-def _clean_activity(data: Any, person: dict[str, Any], dropped: Counter[str]) -> list[Row]:
+def _site(raw: str) -> str:
+    """The host of an address the person typed or ticked."""
+    text = raw.strip().lower()
+    try:
+        host = (urlsplit(text if "://" in text else "//" + text).hostname or "").strip(".")
+    except ValueError:
+        host = ""
+    host = host.removeprefix("www.")
+    if "." not in host or re.search(r"[\s*]", host) or _WIDE_SITE.fullmatch(host):
+        raise WorkMapError(f"'{raw[:60]}' is not one web site. Please give it like orders.example.com.")
+    return host
+
+
+def _work_lists(apps: Any, sites: Any) -> tuple[list[str], list[str]]:
+    """What the person ticked as work. The block list cannot be ticked away."""
+    names = _words(apps, "Work apps")
+    hosts = list(dict.fromkeys(_site(s) for s in _words(sites, "Work web sites")))
+    for name in names:
+        if not _friendly(name) or _app_rule(name) or _word_rule(None, name):
+            raise WorkMapError(f"'{name[:60]}' is on the list of things that are never kept.")
+        if _app_key(name) == "applicationframehost":
+            raise WorkMapError("Windows gives that name to many different apps, so it cannot be ticked.")
+    for host in hosts:
+        if _host_in(host, PERSONAL_CHAT_HOSTS) or _word_rule(None, host):
+            raise WorkMapError(f"'{host[:60]}' is on the list of things that are never kept.")
+    return names, hosts
+
+
+def _overlap(spans: _Spans, a: float, b: float) -> float:
+    return sum(min(b, e) - max(a, s) for s, e in spans.touching(a, b))
+
+
+def _clean_activity(
+    data: Any, person: dict[str, Any], dropped: Counter[str], others: Counter[tuple[str, str]]
+) -> list[Row]:
+    """``others`` gets the seconds of apps and sites we do not know. It is never stored."""
+    sites = (*WORK_HOSTS, *person["work_sites"])
     own = _own_words(person["excluded"])
     first, last = _window(person)
     paused = _Spans((a, b or math.inf) for a, b in person["pauses"])
@@ -348,6 +428,7 @@ def _clean_activity(data: Any, person: dict[str, Any], dropped: Counter[str]) ->
 
     rows: list[Row] = []
     hidden: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    unknown: list[tuple[float, float]] = []
 
     @lru_cache(maxsize=65536)
     def judge_web(url: str, title: str) -> tuple[str, str]:
@@ -373,10 +454,15 @@ def _clean_activity(data: Any, person: dict[str, Any], dropped: Counter[str]) ->
         if why and why != "not a web page":
             hidden[why].append((ts, ts + secs))
         why = why or outside(ts, secs)
+        if not why and not _host_in(host, sites):
+            why = OTHER_SITE
+            others[(why, host)] += secs
+            unknown.append((ts, ts + secs))
         if why:
             dropped[why] += 1
         else:
             rows.append(Row("web", ts, secs, "Web", "", "", host, 0))
+    unknown_spans = _Spans(unknown)
     hidden_spans = {why: _Spans(spans) for why, spans in hidden.items()}
 
     @lru_cache(maxsize=65536)
@@ -389,6 +475,10 @@ def _clean_activity(data: Any, person: dict[str, Any], dropped: Counter[str]) ->
         if why:
             return why, "", "", browser
         name = _friendly(app)
+        if not _work_app(app, ()) and _is_personal_chat(title):
+            return "personal chat", "", "", browser  # a shell app that shows another app
+        if not _work_app(app, person["work_apps"]):
+            return OTHER_APP, name, "", False
         if browser:
             # Not every private window says so in its title, so no browser title is used.
             if _is_personal_chat(title):
@@ -407,10 +497,15 @@ def _clean_activity(data: Any, person: dict[str, Any], dropped: Counter[str]) ->
             dropped["could not be read"] += 1
             continue
         why, name, file, browser = judge_window(app, str(info.get("title") or ""))
-        why = why or outside(ts, secs)
+        if why in ("", OTHER_APP):
+            why = outside(ts, secs) or why
+        if why == OTHER_APP:
+            others[(why, name)] += secs
         if not why and browser:
             # The window watcher saw the same private tab the web watcher did.
             why = next((w for w, s in hidden_spans.items() if s.touching(ts, ts + secs)), "")
+            if not why and 0 < secs <= 2 * _overlap(unknown_spans, ts, ts + secs):
+                why = OTHER_SITE
         if why:
             dropped[why] += 1
             continue
@@ -425,7 +520,9 @@ def _is_personal_chat(text: str) -> bool:
     return bool(re.search(r"whatsapp|telegram|wechat|messenger|instagram|facebook", fold(text)))
 
 
-def _clean_files(data: Any, person: dict[str, Any], dropped: Counter[str]) -> list[Row]:
+def _clean_files(
+    data: Any, person: dict[str, Any], dropped: Counter[str], _others: Counter[tuple[str, str]]
+) -> list[Row]:
     listed = data.get("files") if isinstance(data, dict) else data
     if isinstance(listed, dict):  # PowerShell writes a list of one as the one
         listed = [listed]
@@ -471,6 +568,8 @@ CREATE TABLE IF NOT EXISTS people (
     "end" TEXT NOT NULL,
     folders TEXT NOT NULL,
     excluded TEXT NOT NULL,
+    work_apps TEXT NOT NULL DEFAULT '[]',
+    work_sites TEXT NOT NULL DEFAULT '[]',
     tz TEXT NOT NULL,
     share INTEGER NOT NULL DEFAULT 0,
     pauses TEXT NOT NULL DEFAULT '[]',
@@ -554,6 +653,10 @@ class WorkMap:
                 db.execute("PRAGMA secure_delete=ON")
                 db.execute("PRAGMA temp_store=MEMORY")
                 db.executescript(_SCHEMA)
+                have = {r["name"] for r in db.execute("PRAGMA table_info(people)")}
+                for column in ("work_apps", "work_sites"):  # a file from before these lists
+                    if column not in have:
+                        db.execute(f"ALTER TABLE people ADD COLUMN {column} TEXT NOT NULL DEFAULT '[]'")
                 yield db
             finally:
                 db.close()
@@ -567,7 +670,7 @@ class WorkMap:
                 404,
             )
         out = dict(row)
-        for key in ("folders", "excluded", "pauses"):
+        for key in ("folders", "excluded", "work_apps", "work_sites", "pauses"):
             out[key] = json.loads(out[key])
         out["share"] = bool(out["share"])
         out["paused"] = bool(out["pauses"] and out["pauses"][-1][1] is None)
@@ -603,14 +706,15 @@ class WorkMap:
             if len([p for p in _norm_path(folder).split("/") if p]) < 2:
                 raise WorkMapError(f"'{folder}' is too wide. Please name a work folder inside it.")
         excluded = _words(body.get("excluded"), "The do-not-record list")
+        apps, sites = _work_lists(body.get("work_apps"), body.get("work_sites"))
         person_id = uuid.uuid4().hex[:12]
         with self._db() as db:
             db.execute(
                 "INSERT INTO people (id, name, seen_by, purpose, start, \"end\", folders, excluded,"
-                " tz, agreed_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                " work_apps, work_sites, tz, agreed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     person_id, name, seen_by, purpose, start.isoformat(), end.isoformat(),
-                    json.dumps(folders), json.dumps(excluded), tz,
+                    json.dumps(folders), json.dumps(excluded), json.dumps(apps), json.dumps(sites), tz,
                     self._now().isoformat(timespec="seconds"),
                 ),
             )
@@ -632,6 +736,8 @@ class WorkMap:
             excluded = changes.get("excluded")
             if excluded is not None:
                 excluded = _words(excluded, "The do-not-record list")
+            given = [person[k] if changes.get(k) is None else changes[k] for k in ("work_apps", "work_sites")]
+            apps, sites = _work_lists(*given)
             pauses = person["pauses"]
             if changes.get("paused") is True and not person["paused"]:
                 pauses.append([stamp, None])
@@ -640,19 +746,26 @@ class WorkMap:
             share = person["share"] if changes.get("share") is None else changes["share"]
             db.execute("BEGIN IMMEDIATE")
             db.execute(
-                "UPDATE people SET pauses = ?, share = ?, excluded = ? WHERE id = ?",
+                "UPDATE people SET pauses = ?, share = ?, excluded = ?, work_apps = ?, work_sites = ?"
+                " WHERE id = ?",
                 (
                     json.dumps(pauses), int(share),
-                    json.dumps(person["excluded"] if excluded is None else excluded), person_id,
+                    json.dumps(person["excluded"] if excluded is None else excluded),
+                    json.dumps(apps), json.dumps(sites), person_id,
                 ),
             )
             gone: list[tuple[int]] = []
             own = _own_words(excluded or [])
-            if own:  # a new word also removes what is already here
+            unticked = apps != person["work_apps"] or sites != person["work_sites"]
+            if own or unticked:  # a new word, or a tick taken away, also removes what is already here
                 for row in db.execute(
-                    "SELECT id, app, file, path, host FROM rows WHERE person = ?", (person_id,)
+                    "SELECT id, app, file, path, host, kind FROM rows WHERE person = ?", (person_id,)
                 ):
-                    if own.search(fold("\n".join(str(v) for v in row[1:]))):
+                    if (
+                        own and own.search(fold("\n".join(str(v) for v in row[1:5])))
+                        or unticked and row["kind"] == "window" and not _work_app(row["app"], apps)
+                        or unticked and row["kind"] == "web" and not _host_in(row["host"], (*WORK_HOSTS, *sites))
+                    ):
                         gone.append((row[0],))
                 db.executemany("DELETE FROM rows WHERE id = ?", gone)
             db.execute("COMMIT")
@@ -699,13 +812,14 @@ class WorkMap:
         data = _load(body)
         dropped: Counter[str] = Counter()
         clean = _clean_files if kind == "files" else _clean_activity
-        rows = clean(data, person, dropped)
+        others: Counter[tuple[str, str]] = Counter()
+        rows = clean(data, person, dropped, others)
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
             # The person may have paused, deleted or added a word while this was read.
             latest = self._load_person(db, person_id)
             self._check_open(latest)
-            if latest["excluded"] != person["excluded"] or latest["pauses"] != person["pauses"]:
+            if any(latest[k] != person[k] for k in ("excluded", "pauses", "work_apps", "work_sites")):
                 raise WorkMapError("The settings changed during the import. Please try again.", 409)
             count = "SELECT COUNT(*) FROM rows WHERE person = ?"
             before = db.execute(count, (person_id,)).fetchone()[0]
@@ -715,11 +829,21 @@ class WorkMap:
             )
             kept = db.execute(count, (person_id,)).fetchone()[0] - before
             db.execute("COMMIT")
-        return {
+        out = {
             "kept": kept,
             "already_here": len(rows) - kept,
             "dropped_by_rule": dict(sorted(dropped.items())),
         }
+        if others:  # shown once to the person, so they can tick what is work; never stored
+            out["to_tick"] = {
+                key: [
+                    {"name": name, "minutes": _minutes(secs)}
+                    for (kind, name), secs in others.most_common()
+                    if kind == what
+                ][:50]
+                for key, what in (("apps", OTHER_APP), ("sites", OTHER_SITE))
+            }
+        return out
 
     # -- looking --
 
