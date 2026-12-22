@@ -39,7 +39,7 @@
 .filecard__pic b { font-size: 12px; font-weight: 600; } button.filecard__pic { cursor: pointer; } button.filecard__pic:hover { box-shadow: 0 0 0 2px var(--main); }
 .filecard__play { position: absolute; inset: 0; margin: auto; width: 24px; height: 24px; border-radius: 50%; background: rgb(9 30 25 / .72); } .filecard__play::after { content: ""; position: absolute; left: 9px; top: 7px; border-left: 8px solid #fff; border-block: 5px solid transparent; }
 .filecard__name { align-self: end; overflow: hidden; font-size: var(--s-table); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.filecard__do { display: flex; align-self: start; gap: 12px; color: var(--mute); font-size: var(--s-table); } .filecard__do a, .filecard__do button { padding: 0; border: 0; background: none; color: var(--main); font-weight: 600; text-decoration: none; } .filecard__do a:hover, .filecard__do button:hover { text-decoration: underline; }
+.filecard__do { display: flex; align-self: start; align-items: center; gap: 12px; color: var(--mute); font-size: var(--s-table); } .filecard__do a, .filecard__do button { padding: 0; border: 0; background: none; color: var(--main); font-weight: 600; text-decoration: none; } .filecard__do a:hover, .filecard__do button:hover { text-decoration: underline; }
 
 /* the question */
 .trail__ask { margin: 12px 0 0; padding: 12px; border-radius: 10px; background: var(--ask-soft); }
