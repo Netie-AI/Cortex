@@ -364,6 +364,12 @@ def test_nothing_lies_over_anything_at_any_size(browser: Any, serve: Any, many: 
                 p.until(lambda p=p: p.ask("document.querySelector('.cl-main').dataset.view"), view)
                 p.page.wait_for_timeout(120)
                 assert _over(p) == [], (size, dark, view)
+            for to in ("calendar/pages", "calendar/pages/new"):
+                p.page.goto(f"{p.base}/app#/{to}")
+                p.page.locator(".cl-top h1", has_text=re.compile("booking page", re.I)).wait_for()
+                p.page.wait_for_timeout(300)
+                wide = p.ask("[document.documentElement.scrollWidth - innerWidth, document.getElementById('page').scrollWidth - document.getElementById('page').clientWidth]")
+                assert max(wide) <= 0, (size, to, wide)
             p.close()
 
 

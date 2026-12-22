@@ -44,11 +44,11 @@ def monday() -> date:
     return now - timedelta(days=now.weekday())
 
 
-def seed(many: int = 0) -> dict[str, Any]:
+def seed(many: int = 0, *, people: bool = False) -> dict[str, Any]:
     from CortexOS.crew import calendar_store, company
     from CortexOS.crew.netie_brain import ALONE, Person
 
-    store, book, me = calendar_store.current(), company.default_store(), Person(ALONE, ALONE)
+    store, book, me = calendar_store.current(), company.default_store(), Person(*PEOPLE["ann"]) if people else Person(ALONE, ALONE)
     week, today = monday(), calendar_store.to_wall(store.now(), calendar_store.zone(calendar_store.HOME)).date()
 
     def on(day: int, at: str) -> str:
@@ -59,11 +59,19 @@ def seed(many: int = 0) -> dict[str, Any]:
     book.create("tasks", {"title": "Send the invoice to Northgate", "due_on": (week + timedelta(days=2)).isoformat(), "account_id": north}, "person")
     book.create("tasks", {"title": "Renew the van insurance", "due_on": (today + timedelta(days=1)).isoformat()}, "person")
     ids = {"north": north}
-    ids["visit"] = store.new({"title": "Site visit, cold room", "start": on(1, "10:00"), "end": on(1, "11:30"), "place": "Lot 12, Jalan Perusahaan", "about": f"accounts/{north}", "who": [{"id": ALONE, "name": ALONE}, {"name": "Farid"}], "note": "Bring the drawings of bay 3."}, me)["id"]
+    ids["visit"] = store.new({"title": "Site visit, cold room", "start": on(1, "10:00"), "end": on(1, "11:30"), "place": "Lot 12, Jalan Perusahaan", "about": f"accounts/{north}", "who": [{"id": me.id, "name": me.name}, {"name": "Farid"}], "note": "Bring the drawings of bay 3."}, me)["id"]
     ids["stand"] = store.new({"title": "Morning stock check", "start": on(-28, "08:30"), "end": on(-28, "09:00"), "repeat": {"every": "week", "days": [0, 2, 4]}}, me)["id"]
     store.new({"title": "Lunch with the bank", "start": on(3, "12:30"), "end": on(3, "14:00"), "place": "Kopitiam Selera"}, me)
     store.new({"title": "Dentist", "start": on(4, "16:00"), "end": on(4, "17:00"), "private": True}, me)
     store.new({"title": "Trade fair", "all_day": True, "start": (week + timedelta(days=8)).isoformat(), "end": (week + timedelta(days=10)).isoformat(), "place": "Hall 4"}, me)
+    if people:
+        ben, vic = Person(*PEOPLE["ben"]), Person(*PEOPLE["vic"])
+        store.new({"title": "Deliver racks to Kedai Maju", "start": on(2, "09:00"), "end": on(2, "11:00"), "about": "accounts/A-2", "place": "Jalan Pasar 8"}, ben)
+        store.new({"title": "Van service", "start": on(0, "14:00"), "end": on(0, "16:00"), "place": "Workshop"}, ben)
+        store.new({"title": "Doctor", "start": on(4, "10:00"), "end": on(4, "11:30"), "private": True}, ben)
+        store.new({"title": "Pack the winter order", "start": on(1, "13:00"), "end": on(1, "15:30")}, vic)
+        store.new({"title": "Price talk", "start": on(2, "14:30"), "end": on(2, "15:30"), "who": [{"id": p, "name": n} for p, n, _ in PEOPLE.values()]}, me)
+        store.new({"title": "Vic on leave", "all_day": True, "start": (week + timedelta(days=3)).isoformat(), "end": (week + timedelta(days=4)).isoformat()}, vic)
     page = store.keep_page({
         "title": "Site visit", "about": "We come to you, look at the place and measure. It costs nothing.", "place": "At your address", "contact": "+60 3-5555 0100", "minutes": 30, "hours": HOURS, "gap_after": 30, "ahead": 45, "most": 6,
         "questions": [{"label": "What do you want to store?", "type": "choice", "options": ["Dry goods", "Chilled", "Frozen"], "required": True}, {"label": "Your address", "type": "text"}],
@@ -169,7 +177,7 @@ def main() -> None:
         made = app(Path(folder), people=got.people)
         if got.at:
             set_clock(got.at)
-        at = {} if got.empty else seed(got.many)
+        at = {} if got.empty else seed(got.many, people=got.people)
         print(f"http://127.0.0.1:{got.port}/app#/calendar  booking page: http://127.0.0.1:{got.port}/book/{at.get('link', '')}", flush=True)
         uvicorn.run(made, host="127.0.0.1", port=got.port, log_level="warning")
 

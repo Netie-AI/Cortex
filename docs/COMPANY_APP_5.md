@@ -23,6 +23,20 @@ the customer, and the list the office kept in Excel (vans, permits, stock) lives
   contact us"; no mail is sent. The booking waits as "asked" unless the page says "book at once".
 - Tools for helpers: `calendar_read`, `calendar_free`, `calendar_suggest` (makes a suggestion a person says yes to). No tool edits or books.
 
+As built (part K). `calendar_store.py` is times, rules, `.ics`, booking and the three tools; `calendar_routes.py` the routes and the page behind a link; `co-calendar.js` the page.
+- A repeating event keeps its first time and its rule; the others are worked out on its own zone's clock. A day in the rule names one time of it: "only this one", "this and later", "all".
+- Private is decided in `Calendar.face` and `Calendar.sees`, and every list, file, search and tool goes through them. A helper asks as nobody, so it sees Busy also in the owner's own thread.
+- Undo is a list of changes with what was before. It goes back step by step and forward again, only for the person who made them, and refuses when somebody changed the event since or the time is booked again.
+- A file is looked at first: new, changed, here already, cannot come in and why. The same UID with the same content is left alone; an event worked on here is not overwritten. A rule we cannot keep
+  (each hour, `BYSETPOS`) brings its first time and says so. A zone nobody knows is read on the company's clock and said. No time is worked out beyond 400 days or 6,000 times in one answer.
+- A booking is an event with a visitor beside it. It holds its time from the moment it is asked for. The host is busy by every event with them in it, or theirs when nobody of the app is in it; days off come from the plan.
+  Limits: 12 an hour and 40 waiting for one link, 5 in ten minutes from one address. Anybody who can reach this copy can open an open link: letting people outside in is up to who runs it. Only an owner opens a page.
+- `calendar_store.on_asked(fn)`: `fn(booking)` runs after the booking is on the disk, once for each, also for "book at once" (`state` is `asked` or `booked`).
+- `Co.calendar.about("accounts/A-1")` gives the visits of a customer; the customer's page has it already. Home has what was asked for and suggested.
+- A mail gets the `.ics` without notes and names, as a draft. A private event gives none.
+- See it: `python -m tests.crew_calendar_dev --port 18795 [--many 5000] [--people] [--at 2027-01-06T11:20]`. Prove it: `python -m tests.crew_calendar_rules` takes each of 30 rules out and shows that its test fails.
+- Not in it: single extra dates (`RDATE`), keeping in step with another calendar by itself, rooms, and moving a booking by the visitor.
+
 ## Part T: own tables and automations (`tables_store.py`, `tables_routes.py` prefix `/crew/tables`, `ui/co-tables.js`, `ui/co-tables.css`, `when.py`, routes `/crew/when`)
 
 - A table has columns: text, long text, number, money (with currency), date, yes/no, choice, several choices, person, link to a customer, deal,

@@ -444,7 +444,7 @@ def test_the_zone_in_our_file_says_when_the_clock_changes(http: TestClient) -> N
 def test_a_title_cannot_write_lines_of_its_own_in_a_file(http: TestClient) -> None:
     made = ok(http.post("/crew/calendar/events", json=ev("Hello", note="x\r\nEND:VEVENT\nBEGIN:VEVENT\nSUMMARY:Forged", place="y\rATTENDEE:mailto:x@y.z")), 201)
     text = http.get(f"/crew/calendar/events/{made['id']}/file.ics").text.replace("\r\n ", "")
-    lines = text.split("\r\n")
+    lines = re.split(r"[\r\n]+", text)
     assert lines.count("BEGIN:VEVENT") == 1 and not any(line.startswith(("ATTENDEE", "SUMMARY:Forged")) for line in lines)
 
 

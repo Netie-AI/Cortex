@@ -167,9 +167,14 @@ def build_calendar_router(crew: CrewApp, *, people: Callable[[], list[Mapping[st
             return {"day": here().next_after(as_day(after), tz or here().home)}
 
     @router.get("/start")
-    def start(who: Person = Depends(me)) -> dict[str, Any]:
-        """What the page needs once."""
-        return {"settings": here().settings(), "people": colleagues(), "me": {"id": who.id, "name": who.name}, "may_change": who.role != calendar_store.VIEWER, "owner": who.role == OWNER}
+    def start(tz: str = "", who: Person = Depends(me)) -> dict[str, Any]:
+        """What the page needs once. A clock it kept that is no zone any more is the company's again."""
+        store = here()
+        try:
+            name = tz if tz and zone(tz) else store.home
+        except CalendarError:
+            name = store.home
+        return {"settings": store.settings(), "zone": name, "now": to_wall(store.now(), zone(name)).isoformat(timespec="seconds"), "people": colleagues(), "me": {"id": who.id, "name": who.name}, "may_change": who.role != calendar_store.VIEWER, "owner": who.role == OWNER}
 
     @router.patch("/settings")
     def settings(body: dict[str, Any] = Depends(json_object), who: Person = Depends(owner)) -> dict[str, Any]:

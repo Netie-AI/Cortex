@@ -18,7 +18,7 @@
   const phone = () => matchMedia("(max-width: 760px)").matches, coarse = () => matchMedia("(pointer: coarse)").matches;
   const VIEWS = [["day", "Day", "D"], ["week", "Week", "W"], ["month", "Month", "M"], ["list", "List", "L"]];
   const HOUR = 48, SNAP = 15, DAY = 1440, WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-  const PAINTS = ["blue", "ochre", "violet", "brick", "sky", "rose", "moss", "clay", "slate"];
+  const PAINTS = ["blue", "violet", "brick", "sky", "rose", "moss", "clay", "slate"];   /* no ochre: amber is what waits for a yes */
   const st = { view: "", day: 0, tz: "", set: null, people: [], me: {}, may: false, owner: false, data: null, key: "", shift: 0, seq: -1, undo: [], redo: [], asks: [], ideas: [], show: true, mine: false, q: "", side: null, dots: new Map() };
   let ui = {}, drag = null, card = null, want = null;
 
@@ -41,7 +41,7 @@
   }
   const whenText = (e) => { const a = Math.floor(e.a / DAY), z = Math.floor((e.z - 1) / DAY); if (e.all_day) return a === z ? longDay(a) : `${longDay(a)} to ${longDay(z)}`; return a === z ? `${longDay(a)}, ${clock(e.a)} to ${clock(e.z)}` : `${longDay(a)}, ${clock(e.a)} to ${longDay(z)}, ${clock(e.z)}`; };
   const label = (e) => [e.hidden ? `Busy, ${Co.who(e.whose)}` : e.title, whenText(e), e.place, e.asked && "asked for, waits for a yes", e.private && "private", e.repeats && "repeats"].filter(Boolean).join(", ");
-  const paintOf = (e) => { if (e.mine) return ""; const w = e.hidden ? e.whose : (e.who || []).find((p) => p.id)?.name || e.whose; let n = 7; for (const c of String(w)) n = (n * 31 + c.charCodeAt(0)) >>> 0; const at = st.people.filter((p) => p.id !== st.me.id).findIndex((p) => p.name === w); return PAINTS[(at >= 0 ? at : n) % PAINTS.length]; };
+  const paintOf = (e) => { if (e.mine) return ""; const w = e.hidden ? e.whose : (e.who || []).find((p) => p.id)?.name || e.whose; let n = 7; for (const c of String(w)) n = (n * 31 + c.charCodeAt(0)) >>> 0; const at = st.people.findIndex((p) => p.name === w); return PAINTS[(at >= 0 ? at : n) % PAINTS.length]; };
   const kindOf = (e) => e.hidden ? "is-hidden" : e.asked ? "is-asked" : !e.busy ? "is-open" : e.about.startsWith("accounts/") || e.booked ? "is-customer" : "is-own";
   const may = (e) => st.may && !e.hidden;
 
@@ -57,10 +57,12 @@
   }
   async function load(fresh) {
     if (fresh) CACHE.clear(); const [a, z] = range(), mine = want = {}; const got = await fetchRange(a, z); if (mine !== want) return false;
-    st.shift = mins(got.now) + +got.now.slice(17, 19) / 60 - Date.now() / 60000; st.seq = got.seq; st.data = { ...got, items: got.items.map(read) }; st.extra = [];
+    st.shift = offset(got.now); st.seq = got.seq; st.data = { ...got, items: got.items.map(read) }; st.extra = [];
     if (st.view !== "list") for (const by of [1, -1]) { const [c, d] = range(st.view, step(by)); fetchRange(c, d).catch(() => {}); }   /* the next page is there before it is asked for */
     return true;
   }
+  /* how far the clock on this page is from the one this computer counts with */
+  const offset = (now) => mins(now) + +now.slice(17, 19) / 60 - Date.now() / 60000;
   const step = (by) => st.view === "month" ? addMonths(st.day, by) : st.day + by * (st.view === "week" ? (phone() ? 3 : 7) : st.view === "day" ? 1 : 30);
   const seen = () => [...st.data.items, ...st.extra].filter((e) => !st.mine || e.mine);
   const marks = () => st.show && !st.q ? st.data.marks : st.data.marks.filter((m) => m.kind === "off");
@@ -193,7 +195,7 @@
       st.may && h("div", { class: "cl-ask__do" }, pick, btn("Say yes", () => decide(b, true, pick.value), { class: "btn--main btn--small" }), btn("No", () => decide(b, false), { class: "btn--small" })));
   }
   const contact = (b) => h("p", { class: "cl-contact" }, b.email && h("a", { href: "mailto:" + b.email }, b.email), b.phone && h("a", { href: "tel:" + b.phone.replace(/[^\d+]/g, "") }, b.phone));
-  const decide = (b, yes, customer = "") => Co.act(async () => { const r = await api("/calendar/bookings/" + b.id, { json: { yes, customer } }); did(r.change, yes ? `${b.name} is booked` : `Not taken. The time is free again`, yes && { text: "Write to them", id: r.id }); await again(true); });
+  const decide = (b, yes, customer = "") => Co.act(async () => { const r = await api("/calendar/bookings/" + b.id, { json: { yes, customer } }); did(r.change, yes ? `${b.name} is booked` : `Not taken. The time is free again`, yes && b.email && { text: "Write to them", id: r.id }); await again(true); });
   function ideaCard(s) {
     const e = read({ ...s.body, id: "s" + s.id, on: "", all_day: !!s.body.all_day, start: s.body.start, end: s.body.end || s.body.start, title: s.body.title || s.was?.title }); return h("article", { class: "cl-ask cl-ask--idea" }, h("button", { type: "button", class: "cl-ask__w", onclick: () => { ui.sheet?.close(); move(Math.floor(e.a / DAY)); } }, h("b", {}, e.title), h("span", {}, s.was ? `Move from ${shortDay(num(s.was.start))} ${s.was.start.slice(11)} to ${shortDay(Math.floor(e.a / DAY))} ${clock(e.a)}` : `${shortDay(Math.floor(e.a / DAY))}${e.all_day ? "" : `, ${clock(e.a)} to ${clock(e.z)}`}`), h("small", {}, [Co.who(s.who), s.about_name].filter(Boolean).join(", about "))), s.why && h("p", { class: "mute" }, s.why), [["Place", s.body.place], ["Note", s.body.note]].map(([k, v]) => v && h("p", {}, k + ": " + v)),
       st.may && h("div", { class: "cl-ask__do" }, btn(s.was ? "Move it" : "Put it in", () => answer(s, true), { class: "btn--main btn--small" }), btn("No", () => answer(s, false), { class: "btn--small" })));
@@ -325,7 +327,7 @@
     try { x = await api(`/calendar/events/${e.id}` + qs({ on: e.on })); } catch (err) { closeCard(); Co.said(err.message); await again(true); return; } if (card?.el !== wait) return;
     const p = paintOf(e), a = Math.floor(e.a / DAY), rel = near(a), other = !e.all_day && x.zone !== st.tz && !x.hidden, ed = may(e), acts = [];
     if (x.hidden) { box.replaceChildren(h("h2", {}, "Busy"), h("ul", { class: "cl-facts" }, fact("clock", h("b", {}, whenText(e)), h("small", {}, `${Co.who(x.whose)} has something private here.`))), closeBtn()); return; }
-    const b = x.booking; if (ed) { if (!x.asked) acts.push(btn("Change", () => editor(x, e, at), { class: "btn--main" })); if (!x.private && !x.asked) acts.push(btn(b ? "Write to them" : "Write a mail", () => mail(e.id, e.on))); }
+    const b = x.booking; if (ed) { if (!x.asked) acts.push(btn("Change", () => editor(x, e, at), { class: "btn--main" })); if (!x.private && !x.asked && (!b || b.email)) acts.push(btn(b ? "Write to them" : "Write a mail", () => mail(e.id, e.on))); }
     fill(box, h("h2", {}, h("i", { class: `cl-key ${kindOf(e)}${p ? " mate--" + p : ""}`, "aria-hidden": "true" }), h("span", {}, x.title)), x.asked && h("p", { class: "cl-wait" }, "Asked for. It is not booked until you say yes."), h("ul", { class: "cl-facts" },
       fact("clock", h("b", {}, (rel ? rel + ", " : "") + (rel ? whenText(e).replace(/^\S+ /, "") : whenText(e))), h("small", {}, [!e.all_day && long(e.z - e.a), other && `${x.start.slice(11)} in ${city(x.zone)}`, !x.busy && "This time stays free"].filter(Boolean).join(". "))), x.repeat && fact("again", repeatText(x.repeat, num(x.start))), x.place && fact("place", /^https?:\/\/\S+$/.test(x.place) ? h("a", { href: x.place, target: "_blank", rel: "noopener noreferrer" }, x.place) : x.place), x.about && fact({ a: "customers", d: "deals", t: "tasks" }[x.about[0]], h("a", { href: "#/" + (x.about.startsWith("accounts/") ? "customers/" + x.about.slice(9) : x.about.startsWith("tasks/") ? "tasks?q=" + x.about.slice(6) : "deals?q=" + encodeURIComponent(x.about_name)) }, x.about_name || "Not on record any more")),
       x.who.length > 0 && fact("person", x.who.map(name).join(", ")), x.private && fact("lock", "Only you see what this is. Others see Busy."), b && fact("phone", contact(b), b.answers.length > 0 && h("dl", {}, b.answers.map(([q, t]) => h("div", {}, h("dt", {}, q), h("dd", {}, t))))), x.note && fact("text", h("p", { class: "cl-note" }, x.note))),
@@ -440,12 +442,11 @@
   }
 
   /* ---- the page ---- */
-  async function start() { if (st.set) return; const r = await api("/calendar/start"); Object.assign(st, { set: r.settings, people: r.people, me: r.me, may: r.may_change, owner: r.owner, tz: r.settings.zone }); try { const k = JSON.parse(localStorage.getItem("netie:cal") || "{}"); st.keep = VIEWS.some(([v]) => v === k.view) ? k.view : ""; st.show = k.show !== false; st.mine = !!k.mine; st.tz = localStorage.getItem("netie:cal-tz") || st.tz; } catch { /* a private window */ } }
+  async function start() { if (st.set) return; let tz = ""; try { tz = localStorage.getItem("netie:cal-tz") || ""; } catch { /* a private window */ } const r = await api("/calendar/start" + qs({ tz })); Object.assign(st, { set: r.settings, people: r.people, me: r.me, may: r.may_change, owner: r.owner, tz: r.zone, shift: offset(r.now) }); try { const k = JSON.parse(localStorage.getItem("netie:cal") || "{}"); st.keep = VIEWS.some(([v]) => v === k.view) ? k.view : ""; st.show = k.show !== false; st.mine = !!k.mine; } catch { /* a private window */ } }
   function address(r) { const v = r.q.get("view"), d = r.q.get("day"); st.q = r.q.get("q") || ""; st.view = VIEWS.some(([k]) => k === v) ? v : st.view || st.keep || (phone() ? "day" : "week"); if (st.q) st.view = "list"; if (/^\d{4}-\d\d-\d\d$/.test(d || "") && !isNaN(Date.parse(d))) st.day = num(d); else if (!st.day || r.q.has("view") || !r.q.size) st.day = today(); }
   async function render(el, r) {
     end(); drag = null; closeCard(); ui.fit?.disconnect(); await start(); if (r.id === "pages") { ui = {}; await pagesView(el); return; } if (r.id.startsWith("pages/")) { ui = {}; await pageForm(el, r.id.slice(6)); return; }
-    let open = null; if (r.id) { open = await api("/calendar/events/" + encodeURIComponent(r.id)); st.day = num(open.start); st.view = st.view || (phone() ? "day" : "week"); if (st.view === "month" || st.view === "list") st.view = phone() ? "day" : "week"; } else { if (!st.shift) st.shift = 480; address(r); }
-    if (!r.id && !st.data) { const now = await fetchRange(st.day, st.day); st.shift = mins(now.now) + +now.now.slice(17, 19) / 60 - Date.now() / 60000; address(r); }
+    let open = null; if (r.id) { open = await api("/calendar/events/" + encodeURIComponent(r.id)); st.day = num(open.start); st.view = st.view || (phone() ? "day" : "week"); if (st.view === "month" || st.view === "list") st.view = phone() ? "day" : "week"; } else address(r);
     build(el); scrolled = null; await load(true); paint(); waiting().catch(() => {}); if (r.id) { history.replaceState(null, "", "#/calendar"); setTimeout(async () => { const at = await jump(r.id, mins(open.start)); if (at) openCard(at.ev || seen().find((e) => e.key === at.dataset.k), at); }, 420); }
     /* the page comes in after this: only then are there sizes to work with */
     const me = ui; let tries = 0; const settle = () => { if (ui !== me || tries++ > 90) return; if (!ui.main.isConnected || !ui.main.clientHeight) { requestAnimationFrame(settle); return; } ui.w = ui.main.clientWidth; ui.t = ui.main.clientHeight; scrolled = null; paint(); }; requestAnimationFrame(settle);

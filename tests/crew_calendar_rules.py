@@ -15,6 +15,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+#: What stands in for the same rule somewhere else has to go with it.
+WITH = {"private in the search": ('not row["gone_at"] and self.sees(row, person)', 'not row["gone_at"]')}
 ROOT = Path(__file__).resolve().parents[1]
 STORE, ROUTES = "CortexOS/crew/calendar_store.py", "CortexOS/crew/calendar_routes.py"
 #: name -> (file, what stands there, what stands there without the rule, the test that must fail)
@@ -31,6 +33,7 @@ RULES: dict[str, tuple[str, str, str, str]] = {
     "a zone we do not know is told": (STORE, 'self.notes[f"A time zone in the file is not one we know', 'self.notes[f"', "test_a_zone_or_a_rule"),
     "a line of its own in a file": (STORE, '.replace("\\n", "\\\\n")\n\n\ndef _stamp', "\n\n\ndef _stamp", "test_a_title_cannot_write"),
     "private is Busy": (STORE, 'return not row["private"] or (bool(me) and row["owner"] == me)', "return True", "test_a_private_event_is_busy"),
+    # held twice: when it is put in the index, and once more when it is about to be shown
     "private in the search": (STORE, '"who_may_see": [r["owner"]] if r["private"] else None', '"who_may_see": None', "test_a_private_event_is_busy"),
     "the words of a private event in a filter": (STORE, "seen = self.face(row, me)\n                text", 'seen = {**row, "hidden": False}\n                text', "test_a_private_event_is_busy"),
     "a private event is its owner's to change": (STORE, "if not self.sees(row, me.id):\n            raise CalendarError(f\"This is private.", "if False:\n            raise CalendarError(f\"This is private.", "test_a_private_event_is_busy"),
@@ -59,7 +62,9 @@ def main() -> int:
         copy = Path(folder) / "copy"
         copy.mkdir()
         shutil.copytree(ROOT / "CortexOS", copy / "CortexOS", ignore=shutil.ignore_patterns("__pycache__", "data"))
-        (copy / "tests").symlink_to(ROOT / "tests")
+        (copy / "tests").mkdir()
+        for name in ("conftest.py", "crew_calendar_dev.py", "test_crew_calendar.py"):
+            shutil.copy(ROOT / "tests" / name, copy / "tests" / name)
         for name in ("pyproject.toml",):
             shutil.copy(ROOT / name, copy / name)
         for name, (file, there, without, test) in RULES.items():
@@ -71,9 +76,11 @@ def main() -> int:
                 print(f"NOT FOUND  {name}: the code has changed, change this list too", flush=True)
                 missed.append(name)
                 continue
-            path.write_text(whole.replace(there, without), encoding="utf-8")
+            also = WITH.get(name, ("", ""))
+            assert also[0] in whole
+            path.write_text(whole.replace(there, without).replace(*(also if also[0] else (there, without))), encoding="utf-8")
             done = subprocess.run(
-                [sys.executable, "-m", "pytest", str(ROOT / "tests" / "test_crew_calendar.py"), "-q", "-x", "-k", test, "-p", "no:cacheprovider", "--rootdir", str(copy)],
+                [sys.executable, "-m", "pytest", "tests/test_crew_calendar.py", "-q", "-x", "-k", test, "-p", "no:cacheprovider"],
                 cwd=copy, env={**os.environ, "PYTHONPATH": str(copy), "PYTHONDONTWRITEBYTECODE": "1"}, capture_output=True, text=True, timeout=300, check=False,
             )  # fmt: skip
             path.write_text(whole, encoding="utf-8")
