@@ -20,7 +20,7 @@ from tests.crew_mail_fake import ME, PASSWORD, SPACE, FakeVault, World
 from tests.crew_mail_fake import mail as made_mail
 from tests.crew_netie_fake import call
 from tests.mail_servers import MailHost
-from tests.test_crew_trail import _step, _until, quick_video, world  # noqa: F401 - the same small world, with a deck and a film
+from tests.test_crew_trail import _step, _until, needs_ffmpeg, quick_video, world  # noqa: F401 - the same small world, with a deck and a film
 
 HAND = {"sec-fetch-site": "same-origin", "x-netie-company": "s1"}
 EVIL = "mei@evil.example"
@@ -47,6 +47,7 @@ def one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
 # -- a campaign, from the figures to "sent" ------------------------------------------------------
 
 
+@needs_ffmpeg
 def test_a_campaign_reaches_the_mail_page_and_a_press_ends_it(world: Any, quick_video: None, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
     from CortexOS.crew.mail_routes import build_mail_router
 
