@@ -19,7 +19,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from CortexOS.crew import bots, care_faults, companies, netie_routes, pointer_bridge
+from CortexOS.crew import (
+    bots,
+    care_faults,
+    companies,
+    netie_routes,
+    pointer_bridge,
+    signin,
+    signin_routes,
+    vault_routes,
+)
 from CortexOS.crew.approvals import ApprovalBook
 from CortexOS.crew.belt import TicketLeaseLedger
 from CortexOS.crew.bots import RoutineLoop
@@ -47,7 +56,7 @@ CALLER_KEY_RULE = (
 )
 _LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
 # The company pages: one script each, served beside app.js.
-COMPANY_PAGES = ("today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "netie", "plan", "care")
+COMPANY_PAGES = ("today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "netie", "plan", "care", "vault")
 
 
 def _peer_is_loopback(request: Request) -> bool:
@@ -1438,7 +1447,7 @@ def create_app(
     customer_file("app.js", "text/javascript")
     customer_file("shell.js", "text/javascript")
     customer_file("company.css", "text/css")
-    for style in ("co-team", "co-netie", "co-plan", "co-care"):
+    for style in ("co-team", "co-netie", "co-plan", "co-care", "co-vault"):
         customer_file(f"{style}.css", "text/css")
     for page in ("company", *(f"co-{p}" for p in COMPANY_PAGES)):
         customer_file(f"{page}.js", "text/javascript")
@@ -1454,6 +1463,8 @@ def create_app(
             410,
         )
 
+    vault_routes.install(app, crew)
+    signin_routes.install(app, crew)  # last, so sign-in stands in front of everything above
     return app
 
 
@@ -1469,7 +1480,9 @@ def main() -> None:
 
     settings = load_settings()
     port = args.port or settings.port
-    uvicorn.run(create_app(settings), host=args.host, port=port, log_level="info")
+    # With sign-in on, only CREW_TRUSTED_PROXY says whose forwarded headers count.
+    proxied = not signin.enabled()
+    uvicorn.run(create_app(settings), host=args.host, port=port, log_level="info", proxy_headers=proxied)
 
 
 if __name__ == "__main__":
