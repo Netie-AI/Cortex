@@ -1,6 +1,6 @@
 # Company app: one place to run a small company
 
-Status: building. Source of the ask: founder, 2026-12-22. Owner of this file: branch `claude/crew-live`.
+Status: built, in main. Source of the ask: founder, 2026-12-22. Merged to main 2026-12-22.
 Ideas studied, no code copied: Macro (AGPL-3.0), Linear, Bonsai. All code here is original.
 
 The test this must pass: a company nobody has seen before, on a clean machine, goes from scattered
@@ -140,3 +140,11 @@ not. Saved online services can be read again on a schedule once a key can be sto
 - `DELETE /{setup_id}/service/{service_id}` takes the key out of the vault. `GET /{setup_id}` gains `services` and `can_keep`.
 - Helpers and routines have `read_services_again`. It can never accept a smaller table and waits ten minutes between readings.
 - `bench/pdf_tables`: invented documents with their true rows. `python -m bench.pdf_tables.score heldout`. Do not tune on `heldout`.
+
+
+## One copy, one company (2026-12-22)
+
+A separate checker tried two companies in one running copy and kept finding shared things: searches,
+approvals, helper notes, open event streams. So the rule is one copy of Crew for each customer. A copy
+that has loaded one company refuses a second (`companies.refuses`). `CREW_MANY_COMPANIES=1` lifts it for
+the owner's own test companies and must never be set where real customers' data is held.

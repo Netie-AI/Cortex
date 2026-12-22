@@ -68,7 +68,7 @@ try {
     }
 
     Say "1 of 4: getting the code"
-    $cortex = Get-Code "Cortex" "https://github.com/Netie-AI/Cortex" "claude/crew-live"
+    $cortex = Get-Code "Cortex" "https://github.com/Netie-AI/Cortex" "main"
     $dms = Get-Code "Shim" "https://github.com/Netie-AI/dms" "main"
     $pointer = Get-Code "Pointer" "https://github.com/Netie-AI/Pointer" "main"
 
