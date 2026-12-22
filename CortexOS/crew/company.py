@@ -64,7 +64,7 @@ class CompanyError(ValueError):
 
 @dataclass(frozen=True)
 class Field:
-    #: line, text, choice, date, money, currency, email, web, link, tasks, level
+    #: line, text, choice, date, money, currency, email, web, link, tasks, level, whole, yes, links
     type: str
     required: bool = False
     limit: int = 200
@@ -122,6 +122,13 @@ KINDS: dict[str, dict[str, Field]] = {
         "deal_id": Field("link", to="deals"),
         "project_id": Field("link", to="projects"),
         "blocked_by": Field("tasks", default=()),
+        # The plan (plan.py). ``due_on`` is its "must finish by", ``start_on`` its "not before".
+        # ``links`` says how a task waits for each one in ``blocked_by``; see ``_settle``.
+        "start_on": Field("date"),
+        "days": Field("whole", limit=3650),
+        "progress": Field("whole", limit=100),
+        "milestone": Field("yes", default=False),
+        "links": Field("links", default=()),
         "source": _SOURCE,
     },
     "projects": {
@@ -155,13 +162,21 @@ SINGULAR = {
 }
 _STATUS = {"accounts": "status", "deals": "stage", "tasks": "status", "projects": "status"}
 _TEXTY = {"line", "text", "email", "web"}
+LINK_TYPES = ("FS", "SS", "FF", "SF")
+MAX_LAG = 3650
+MAX_LINKS = 60
+#: What only the plan page, or a proposal the person accepted, may change on a task.
+PLAN_FIELDS = frozenset({"start_on", "days", "milestone", "links"})
+_SQL = {"level": "INTEGER NOT NULL", "whole": "INTEGER", "yes": "INTEGER"}
+
+
+def _stored(kind: str) -> dict[str, Field]:
+    """The fields with a column of their own. Links have their own table."""
+    return {n: f for n, f in KINDS[kind].items() if f.type != "links"}
 
 
 def _columns(kind: str) -> str:
-    return ", ".join(
-        f"{name} INTEGER NOT NULL" if f.type == "level" else f"{name} TEXT"
-        for name, f in KINDS[kind].items()
-    )
+    return ", ".join(f"{name} {_SQL.get(f.type, 'TEXT')}" for name, f in _stored(kind).items())
 
 
 _SCHEMA = """
@@ -186,6 +201,31 @@ CREATE TABLE IF NOT EXISTS imports (
     id TEXT PRIMARY KEY,
     space_id TEXT NOT NULL,
     made_at TEXT NOT NULL,
+    status TEXT NOT NULL,
+    body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS plan_links (
+    succ TEXT NOT NULL,
+    pred TEXT NOT NULL,
+    type TEXT NOT NULL,
+    lag INTEGER NOT NULL,
+    place INTEGER NOT NULL,
+    PRIMARY KEY (succ, pred, type)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS plan_settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS plan_baselines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    made_at TEXT NOT NULL,
+    made_by TEXT NOT NULL,
+    body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS plan_proposals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL,
+    made_at TEXT NOT NULL,
+    made_by TEXT NOT NULL,
     status TEXT NOT NULL,
     body TEXT NOT NULL
 );
@@ -245,10 +285,11 @@ def _money(value: Any, what: str) -> str:
 def _clean(name: str, field: Field, value: Any) -> Any:
     """The value to keep. None means empty."""
     what = f"'{name}'"
-    if value is None or value == "" or (field.type != "tasks" and value == []):
+    many = field.type in {"tasks", "links"}
+    if value is None or value == "" or (not many and value == []):
         if field.required:
             raise CompanyError(f"Please give {what}.")
-        return [] if field.type == "tasks" else field.default
+        return [] if many else field.default
     if field.type in _TEXTY:
         text = _text(value, what, field.limit, lines=field.type == "text")
         if field.required and not text:
@@ -275,11 +316,88 @@ def _clean(name: str, field: Field, value: Any) -> Any:
         if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 3:
             raise CompanyError(f"{what} must be 0, 1, 2 or 3. 3 is the most urgent.")
         return value
+    if field.type == "whole":
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= field.limit:
+            raise CompanyError(f"{what} must be a whole number from 0 to {field.limit}.")
+        return value
+    if field.type == "yes":
+        if not isinstance(value, bool):
+            raise CompanyError(f"{what} must be true or false.")
+        return value
+    if field.type == "links":
+        return _links(value, what)
     if field.type == "link":
         return _record_id(value, field.to, what)
     if not isinstance(value, (list, tuple)) or len(value) > 20:
         raise CompanyError(f"{what} must be a list of up to 20 task ids, such as T-12.")
     return list(dict.fromkeys(_record_id(v, "tasks", what) for v in value))
+
+
+def _links(value: Any, what: str) -> list[dict[str, Any]]:
+    """Each as {"task", "type", "lag"}: this task waits for ``task``. One of each type for a pair."""
+    if not isinstance(value, (list, tuple)) or len(value) > MAX_LINKS:
+        raise CompanyError(f"{what} must be a list of up to {MAX_LINKS} links.")
+    out: dict[tuple[str, str], dict[str, Any]] = {}
+    for link in value:
+        if not isinstance(link, Mapping) or set(link) - {"task", "type", "lag"}:
+            raise CompanyError(f'{what} must hold links such as {{"task": "T-12", "type": "FS", "lag": 2}}.')
+        kind, lag = link.get("type", "FS"), link.get("lag", 0)
+        if kind not in LINK_TYPES:
+            raise CompanyError(f"The type of a link must be one of: {', '.join(LINK_TYPES)}.")
+        if isinstance(lag, bool) or not isinstance(lag, int) or abs(lag) > MAX_LAG:
+            raise CompanyError(f"The lag of a link must be whole days, from -{MAX_LAG} to {MAX_LAG}.")
+        task = _record_id(link.get("task"), "tasks", what)
+        if (task, kind) in out:
+            raise CompanyError(f"{task} has the same link ({kind}) twice.")
+        out[task, kind] = {"task": task, "type": kind, "lag": lag}
+    return list(out.values())
+
+
+def plain_links(blockers: Iterable[str]) -> list[dict[str, Any]]:
+    return [{"task": t, "type": "FS", "lag": 0} for t in blockers]
+
+
+def _settle(before: Mapping[str, Any] | None, new: dict[str, Any]) -> dict[str, Any]:
+    """The task fields that say the same thing twice, brought into line with what was sent.
+
+    The Tasks list knows ``blocked_by`` and ``status``, the plan knows ``links`` and
+    ``progress``. Whichever side was changed, the other follows here and nowhere else.
+    """
+    before, new = before or {}, dict(new)
+    if "links" in new:
+        blockers = list(dict.fromkeys(k["task"] for k in new["links"]))
+        if "blocked_by" in new and set(new["blocked_by"]) != set(blockers):
+            raise CompanyError("'links' and 'blocked_by' do not name the same tasks. Send one of them.")
+        # Kept in its old order when nothing was added or taken away.
+        old = before.get("blocked_by") or []
+        new["blocked_by"] = old if set(old) == set(blockers) else blockers
+    elif "blocked_by" in new:
+        have = [k for k in before.get("links") or [] if k["task"] in new["blocked_by"]]
+        known = {k["task"] for k in have}
+        new["links"] = have + plain_links(t for t in new["blocked_by"] if t not in known)
+    if "milestone" in new or "days" in new:
+        if new.get("milestone") and new.get("days"):
+            raise CompanyError("A milestone takes no days. Send 'milestone' or 'days'.")
+        if "milestone" not in new:
+            new["milestone"] = new["days"] == 0
+        elif "days" not in new and new["milestone"] != bool(before.get("milestone")):
+            new["days"] = 0 if new["milestone"] else None
+        elif new.get("days") == 0:
+            new["milestone"] = True
+    if "progress" in new and "status" not in new:
+        done = new["progress"] or 0
+        status = before.get("status", "todo")
+        if done == 100:
+            new["status"] = "done"
+        elif status == "done" or (done and status == "todo"):
+            new["status"] = "doing"
+    elif "status" in new:
+        done = new["progress"] if "progress" in new else before.get("progress")
+        if new["status"] != "done" and done == 100:
+            new["progress"] = None
+        elif new["status"] == "done" and "progress" in new:
+            new["progress"] = 100
+    return new
 
 
 def _record_id(value: Any, kind: str, what: str = "The id") -> str:
@@ -343,12 +461,50 @@ class CompanyStore:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(_SCHEMA)
+        self._migrate()
         self._db.execute("INSERT OR IGNORE INTO meta VALUES ('store_id', ?)", (uuid.uuid4().hex,))
         self.store_id = self._all("SELECT value FROM meta WHERE name = 'store_id'")[0]["value"]
 
     def close(self) -> None:
         with self._lock:
             self._db.close()
+
+    def _migrate(self) -> None:
+        """Bring a file from an older version up to date. Nothing is rewritten or removed.
+
+        An older program on the same file knows ``blocked_by`` but not ``plan_links``, so
+        where the two differ the list it wrote wins. Kept links keep their type and lag.
+        """
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            for kind in KINDS:
+                have = {r["name"] for r in self._all(f"PRAGMA table_info({kind})")}
+                for name, field in _stored(kind).items():
+                    if name not in have:
+                        self._db.execute(f"ALTER TABLE {kind} ADD COLUMN {name} {_SQL.get(field.type, 'TEXT')}")
+            linked: dict[str, list[dict[str, Any]]] = self._links_of_all()
+            for row in self._all("SELECT id, blocked_by FROM tasks"):
+                blockers = json.loads(row["blocked_by"] or "[]")
+                have_links = linked.get(row["id"], [])
+                if {k["task"] for k in have_links} != set(blockers):
+                    self._write_links(row["id"], _settle({"links": have_links}, {"blocked_by": blockers})["links"])
+        except BaseException:
+            self._db.execute("ROLLBACK")
+            raise
+        self._db.execute("COMMIT")
+
+    def _links_of_all(self) -> dict[str, list[dict[str, Any]]]:
+        out: dict[str, list[dict[str, Any]]] = {}
+        for r in self._all("SELECT * FROM plan_links ORDER BY succ, place"):
+            out.setdefault(r["succ"], []).append({"task": r["pred"], "type": r["type"], "lag": r["lag"]})
+        return out
+
+    def _write_links(self, rid: str, links: Iterable[Mapping[str, Any]]) -> None:
+        self._db.execute("DELETE FROM plan_links WHERE succ = ?", (rid,))
+        self._db.executemany(
+            "INSERT INTO plan_links (succ, pred, type, lag, place) VALUES (?, ?, ?, ?, ?)",
+            [(rid, k["task"], k["type"], k["lag"], n) for n, k in enumerate(links)],
+        )
 
     @contextmanager
     def _change(self) -> Iterator[None]:
@@ -403,6 +559,11 @@ class CompanyStore:
         out = {"kind": kind, **{k: row[k] for k in row.keys() if k != "num"}}
         if kind == "tasks":
             out["blocked_by"] = json.loads(out["blocked_by"] or "[]")
+            out["milestone"] = bool(out["milestone"])
+            out["links"] = [
+                {"task": r["pred"], "type": r["type"], "lag": r["lag"]}
+                for r in self._all("SELECT * FROM plan_links WHERE succ = ? ORDER BY place", (out["id"],))
+            ]
         return out
 
     def _get(self, kind: str, record_id: Any, *, deleted: bool = False) -> dict[str, Any]:
@@ -491,7 +652,9 @@ class CompanyStore:
                 )
         return {name: _clean(name, fields[name], value) for name, value in given.items()}
 
-    def _check_links(self, kind: str, rid: str | None, new: Mapping[str, Any]) -> None:
+    def _check_links(
+        self, kind: str, rid: str | None, new: Mapping[str, Any], *, loops: bool = True
+    ) -> None:
         """``new`` holds only the fields that change, so an old link does not block an edit."""
         for name, value in new.items():
             field = KINDS[kind][name]
@@ -500,7 +663,7 @@ class CompanyStore:
             elif field.type == "tasks":
                 for task in value or ():
                     self._linked(name, "tasks", task)
-                if rid is not None:
+                if rid is not None and loops:
                     self._check_loop(rid, value or ())
 
     def _linked(self, name: str, kind: str, rid: str) -> None:
@@ -510,16 +673,20 @@ class CompanyStore:
             raise CompanyError(f"'{name}' cannot be used: {exc}") from exc
 
     def _check_loop(self, rid: str, blockers: Iterable[str]) -> None:
-        seen: set[str] = set()
-        queue = list(blockers)
+        waited: dict[str, str] = {}  # each task, and the one that waits for it
+        queue = [(task, rid) for task in blockers]
         while queue:
-            task = queue.pop()
+            task, waiter = queue.pop()
             if task == rid:
-                raise CompanyError(f"{rid} would be waiting for itself.")
-            if task not in seen:
-                seen.add(task)
+                chain = [waiter]
+                while chain[-1] != rid:
+                    chain.append(waited[chain[-1]])
+                names = ", ".join(f"{_title(self._get('tasks', t, deleted=True))} ({t})" for t in chain[::-1])
+                raise CompanyError(f"{rid} would be waiting for itself. The loop is: {names}.")
+            if task not in waited:
+                waited[task] = waiter
                 for row in self._all("SELECT blocked_by FROM tasks WHERE id = ?", (task,)):
-                    queue += json.loads(row["blocked_by"] or "[]")
+                    queue += [(t, task) for t in json.loads(row["blocked_by"] or "[]")]
 
     @staticmethod
     def _check_whole(kind: str, row: Mapping[str, Any]) -> None:
@@ -527,7 +694,7 @@ class CompanyStore:
             raise CompanyError("Please give the 'currency' of the amount, such as MYR or SGD.")
 
     def _write(self, kind: str, row: dict[str, Any], *, new: bool, num: int = 0) -> None:
-        columns = ["version", "updated_at", "updated_by", "deleted_at", *KINDS[kind]]
+        columns = ["version", "updated_at", "updated_by", "deleted_at", *_stored(kind)]
         values = [
             json.dumps(row[c] or []) if c == "blocked_by" else row[c] for c in columns
         ]
@@ -539,6 +706,8 @@ class CompanyStore:
         else:
             sets = ", ".join(f"{c} = ?" for c in columns)
             self._db.execute(f"UPDATE {kind} SET {sets} WHERE id = ?", [*values, row["id"]])
+        if kind == "tasks":
+            self._write_links(row["id"], row["links"] or ())
 
     def _note(
         self,
@@ -566,6 +735,8 @@ class CompanyStore:
 
     def _create(self, kind: str, fields: dict[str, Any], who: str, action: str) -> dict[str, Any]:
         """Inside ``_change``. ``fields`` are checked already."""
+        if kind == "tasks":
+            fields = _settle(None, fields)
         for name, field in KINDS[kind].items():
             if field.required and not fields.get(name):
                 raise CompanyError(f"Please give '{name}'.")
@@ -619,17 +790,89 @@ class CompanyStore:
     ) -> dict[str, Any]:
         checked, who, version = self._checked(_kind(kind), fields), _who(who), _version(version)
         with self._change():
-            before = self._get(kind, record_id)
-            self._same_version(before, version)
-            new = {k: v for k, v in checked.items() if v != before[k]}
-            if not new:
-                return before
-            self._check_links(kind, before["id"], new)
-            after = self._next(before, who, **new)
-            self._check_whole(kind, after)
-            self._write(kind, after, new=False)
-            self._note("update", who, before, after)
-            return after
+            return self._update(kind, record_id, checked, version, who)[0]
+
+    def _update(
+        self, kind: str, record_id: Any, checked: Mapping[str, Any], version: int, who: str, *, loops: bool = True
+    ) -> tuple[dict[str, Any], int | None]:
+        """Inside ``_change``: the row as it is now, and the number of the change if there was one."""
+        before = self._get(kind, record_id)
+        self._same_version(before, version)
+        new = {k: v for k, v in checked.items() if v != before[k]}
+        if kind == "tasks":
+            new = {k: v for k, v in _settle(before, new).items() if v != before[k]}
+        if not new:
+            return before, None
+        self._check_links(kind, before["id"], new, loops=loops)
+        after = self._next(before, who, **new)
+        self._check_whole(kind, after)
+        self._write(kind, after, new=False)
+        return after, self._note("update", who, before, after)
+
+    def change_tasks(
+        self,
+        changes: Iterable[Mapping[str, Any]],
+        adds: Iterable[Mapping[str, Any]],
+        who: str,
+        action: str = "update",
+    ) -> dict[str, Any]:
+        """Many tasks at once, all of them or none.
+
+        A change is {"id", "version", ...fields}. An added task has a "key", which the links
+        of the others may use in place of an id. Loops are looked for at the end, so a link
+        may be turned round in one step.
+        """
+        who = _who(who)
+        history: list[int] = []
+        touched: list[str] = []
+        made: dict[str, str] = {}
+
+        def known(links: Any) -> Any:
+            if not isinstance(links, (list, tuple)):
+                return links
+            return [{**k, "task": made.get(str(k.get("task")), k.get("task"))} if isinstance(k, Mapping) else k for k in links]
+
+        with self._change():
+            later = []
+            for add in adds:
+                fields = {k: v for k, v in add.items() if k not in {"key", "links"}}
+                row = self._create("tasks", self._checked("tasks", fields), who, action if action != "update" else "create")
+                made[str(add.get("key") or row["id"])] = row["id"]
+                history.append(self._last_change("tasks", row["id"]))
+                touched.append(row["id"])
+                if add.get("links"):
+                    later.append({"id": row["id"], "version": row["version"], "links": add["links"]})
+            for change in [*changes, *later]:
+                fields = {k: v for k, v in change.items() if k not in {"id", "version"}}
+                if "links" in fields:
+                    fields["links"] = known(fields["links"])
+                row, number = self._update(
+                    "tasks", change.get("id"), self._checked("tasks", fields), _version(change.get("version")), who,
+                    loops=False,
+                )  # fmt: skip
+                if number is not None:
+                    history.append(number)
+                    touched.append(row["id"])
+            for rid in dict.fromkeys(touched):
+                self._check_loop(rid, self._get("tasks", rid)["blocked_by"])
+        return {"history_ids": history, "ids": list(dict.fromkeys(touched)), "made": made}
+
+    def _last_change(self, kind: str, rid: str) -> int:
+        rows = self._all("SELECT MAX(id) AS n FROM history WHERE kind = ? AND record_id = ?", (kind, rid))
+        return int(rows[0]["n"])
+
+    def undo_many(self, history_ids: Any, who: str) -> dict[str, Any]:
+        """Take back what one ``change_tasks`` did, newest first, all of it or none."""
+        who = _who(who)
+        ids = history_ids if isinstance(history_ids, list) else []
+        if not ids or len(ids) > 5000 or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+            raise CompanyError("Please give the numbers of the changes to undo.")
+        with self._change():
+            rows = [self._undo(i, who, loops=False)["record"] for i in sorted(set(ids), reverse=True)]
+            for row in rows:
+                if row["kind"] == "tasks" and not row["deleted_at"]:
+                    self._check_loop(row["id"], self._get("tasks", row["id"])["blocked_by"])
+        return {"ok": True, "undone": len(rows)}
 
     def delete(
         self, kind: str, record_id: Any, who: str, version: int | None = None
@@ -694,32 +937,32 @@ class CompanyStore:
         if isinstance(history_id, bool) or not isinstance(history_id, int):
             raise CompanyError("Please give the number of the change to undo.")
         with self._change():
-            rows = self._all(
-                "SELECT * FROM history WHERE id = ?", (min(max(history_id, 0), 2**62),)
-            )
-            if not rows:
-                raise CompanyError("There is no change with that number.", code=404)
-            entry = rows[0]
-            kind, rid = entry["kind"], entry["record_id"]
-            now = self._get(kind, rid, deleted=True)
-            why = self._why_not_undo(entry)
-            if why:
-                raise CompanyError(why, code=409, current=now)
-            before = _snap(entry["before"])
-            if before is None:  # the change made the row, so taking it back hides it
-                after = self._next(now, who, deleted_at=activity.now())
-            else:
-                old = {n: before.get(n, now[n]) for n in (*KINDS[kind], "deleted_at")}
-                after = self._next(now, who, **old)
-                if kind == "tasks":
-                    self._check_loop(rid, after["blocked_by"])
-            self._write(kind, after, new=False)
-            new_id = self._note("undo", who, now, after, undoes=entry["id"])
-            self._db.execute("UPDATE history SET undone_by = ? WHERE id = ?", (new_id, entry["id"]))
-            if entry["undoes"]:  # an undo was undone: the first change stands again
-                self._db.execute(
-                    "UPDATE history SET undone_by = NULL WHERE id = ?", (entry["undoes"],)
-                )
+            return self._undo(history_id, who)
+
+    def _undo(self, history_id: int, who: str, *, loops: bool = True) -> dict[str, Any]:
+        """Inside ``_change``."""
+        rows = self._all("SELECT * FROM history WHERE id = ?", (min(max(history_id, 0), 2**62),))
+        if not rows:
+            raise CompanyError("There is no change with that number.", code=404)
+        entry = rows[0]
+        kind, rid = entry["kind"], entry["record_id"]
+        now = self._get(kind, rid, deleted=True)
+        why = self._why_not_undo(entry)
+        if why:
+            raise CompanyError(why, code=409, current=now)
+        before = _snap(entry["before"])
+        if before is None:  # the change made the row, so taking it back hides it
+            after = self._next(now, who, deleted_at=activity.now())
+        else:
+            old = {n: before.get(n, now[n]) for n in (*KINDS[kind], "deleted_at")}
+            after = self._next(now, who, **old)
+            if kind == "tasks" and loops:
+                self._check_loop(rid, after["blocked_by"])
+        self._write(kind, after, new=False)
+        new_id = self._note("undo", who, now, after, undoes=entry["id"])
+        self._db.execute("UPDATE history SET undone_by = ? WHERE id = ?", (new_id, entry["id"]))
+        if entry["undoes"]:  # an undo was undone: the first change stands again
+            self._db.execute("UPDATE history SET undone_by = NULL WHERE id = ?", (entry["undoes"],))
         return {"ok": True, "history_id": new_id, "record": after}
 
     def history(
@@ -976,7 +1219,10 @@ _STAMPS = frozenset({"kind", "id", "version", "created_at", "created_by", "updat
 
 
 def _snap(text: str | None) -> dict[str, Any] | None:
-    return json.loads(text) if text else None
+    row = json.loads(text) if text else None
+    if row and row.get("kind") == "tasks" and "links" not in row:  # kept before there was a plan
+        row["links"] = plain_links(row.get("blocked_by") or ())
+    return row
 
 
 def _changes(
@@ -984,11 +1230,17 @@ def _changes(
 ) -> list[dict[str, Any]]:
     before, after = before or {}, after or {}
     names = [n for n in dict.fromkeys((*after, *before)) if n not in _STAMPS]
-    return [
+    out = [
         {"field": n, "before": before.get(n), "after": after.get(n)}
         for n in names
         if (before.get(n) or None) != (after.get(n) or None)
     ]
+    # Links that only follow blocked_by are one change to the person, not two.
+    if any(c["field"] == "blocked_by" for c in out) and all(
+        k in plain_links([k["task"]]) for row in (before, after) for k in row.get("links") or ()
+    ):
+        out = [c for c in out if c["field"] != "links"]
+    return out
 
 
 def _say(action: str, kind: str, changes: list[dict[str, Any]]) -> str:
@@ -1258,7 +1510,7 @@ def _fields_help() -> str:
     for kind, fields in KINDS.items():
         names = []
         for name, field in fields.items():
-            if name == "source":
+            if name == "source" or (kind == "tasks" and name in PLAN_FIELDS):
                 continue
             mark = "*" if field.required else ""
             names.append(name + mark + (f" ({'|'.join(field.choices)})" if field.choices else ""))
@@ -1388,6 +1640,12 @@ def _run(store: CompanyStore, name: str, args: Mapping[str, Any], who: str) -> d
         raise CompanyError("Please send 'fields' as one JSON object.")
     if "source" in given:
         raise CompanyError("'source' is filled in for you.")
+    if kind == "tasks":
+        ask = PLAN_FIELDS & set(given)
+        if "blocked_by" in given and args.get("id") and store.get("tasks", args["id"])["days"] is not None:
+            ask |= {"blocked_by"}  # this one moves dates the person agreed to
+        if ask:
+            raise CompanyError(f"{sorted(ask)[0]!r} is part of the plan. Use plan_propose, and the person decides.")
     if name == "save_record" and args.get("id"):
         return {"saved": store.update(kind, args["id"], given, args.get("version"), who)}
     if kind == "accounts" and isinstance(given.get("name"), str):
