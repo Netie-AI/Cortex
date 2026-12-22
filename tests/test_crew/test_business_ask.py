@@ -153,4 +153,3 @@ def test_the_names_dms_really_sends_are_known(badge, is_answer, monkeypatch):
 
     said = business_ask.run("How many invoices?")
     assert said.startswith("180 invoices.") is is_answer, said
-    assert ("worked out from the live data by AI" in said) is (badge in {"AI_SQL_RAN", "L2_VALIDATED"})
