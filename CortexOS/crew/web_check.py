@@ -42,24 +42,41 @@ _SMALL = frozenset(
 
 _COIN = r"rm|myr|us\$|s\$|hk\$|a\$|nt\$|\$|sgd|usd|hkd|aud|eur|\u20ac|gbp|\u00a3|rp|idr|cny|rmb|\u00a5"
 #: Sizes that a mail does not know. "RM5 billion" is not said by a page that says RM5.
-_SIZE = re.compile(r"(?P<n>\d[\d,]*(?:\.\d+)?)\s?(?P<size>k|m|mn|bn|b|tn|mil|million|billion|trillion|thousand|hundred|lakh|crore|juta|ribu|ratus|bilion|trilion|miliar|\u767e|\u5343|\u4e07|\u842c|\u4ebf|\u5104)(?![A-Za-z])", re.I)
-_SIZES = {"m": "million", "mn": "million", "mil": "million", "juta": "million", "k": "thousand", "ribu": "thousand", "\u5343": "thousand", "b": "billion", "bn": "billion", "bilion": "billion", "miliar": "billion", "tn": "trillion", "trilion": "trillion",
+_SIZE = re.compile(r"(?P<n>\d[\d,]*(?:\.\d+)?)\s?(?P<size>k|m|mn|bn|b|tn|mil|bil|mio|(?:million|billion|trillion|thousand|hundred|lakh|crore)s?|juta|jt|ribu|rb|ratus|bilion|trilion|triliun|miliar|\u767e|\u5343|\u4e07|\u842c|\u4ebf|\u5104|\u5146)(?![A-Za-z])", re.I)
+_SIZES = {"mio": "million", "jt": "million", "rb": "thousand", "bil": "billion", "triliun": "trillion", **{w + "s": w for w in ("million", "billion", "trillion", "thousand", "hundred", "lakh", "crore")}, "m": "million", "mn": "million", "mil": "million", "juta": "million", "k": "thousand", "ribu": "thousand", "\u5343": "thousand", "b": "billion", "bn": "billion", "bilion": "billion", "miliar": "billion", "tn": "trillion", "trilion": "trillion",
           "ratus": "hundred", "\u767e": "hundred", "\u842c": "\u4e07", "\u5104": "\u4ebf"}  # fmt: skip
-_DOLLAR = re.compile(r"(?<![A-Za-z])([A-Za-z]{1,2}\$)\s?\d")
+_DOLLAR = re.compile(r"(?<![A-Za-z])([A-Za-z]{1,3}\$)\s?\d")
+_CODE_OF = {"s$": "sgd", "us$": "usd", "hk$": "hkd", "a$": "aud", "au$": "aud", "nt$": "twd", "nz$": "nzd", "c$": "cad", "mop$": "mop"}
 _A = r"(?:/|a|an|per|each|every|satu|setiap|\u6bcf)"
 _TIME = {"hour": r"hours?|hrs?|jam|\u5c0f\u65f6|\u5c0f\u6642", "day": r"days?|hari|\u5929|\u65e5", "week": r"weeks?|minggu|\u5468|\u9031", "month": r"months?|bulan|\u4e2a\u6708|\u500b\u6708|\u6708", "year": r"years?|yr|tahun|\u5e74"}
 _ONCE = {"hour": "hourly|sejam", "day": "daily|sehari", "week": "weekly|seminggu", "month": "monthly|sebulan", "year": "yearly|annually|setahun"}
-_ANY_TIME = "|".join([*_TIME.values(), *_ONCE.values()])
-#: A price and the time right behind it, with nothing between but what it is for: "RM5/Pallet Per Day", "RM5 per pallet sehari".
+_ALL_TIMES, _ALL_ONCE = "|".join(_TIME.values()), "|".join(_ONCE.values())
+#: A price and its time, said in the plainest way: "RM5 a day", "RM5/day", "RM5 per pallet per day", "RM5/Pallet Per Day", "RM5 satu palet sehari". Anything looser makes no sum.
 _PRICE = re.compile(
-    rf"(?<![A-Za-z\d$])(?P<cur>{_COIN})\s?(?P<a>\d[\d,]*(?:\.\d+)?)(?![\d%]|[.,]\d)(?P<between>[^\d.,;:!?()\n\u3002\uff0c\uff1b]{{0,40}}?)(?:{_A}\s*(?P<time>{'|'.join(_TIME.values())})|(?P<once>{'|'.join(_ONCE.values())}))(?![A-Za-z])", re.I
+    rf"(?<![A-Za-z\d$/])(?P<cur>{_COIN})\s?(?P<a>\d[\d,]*(?:\.\d+)?)(?![\d%]|[.,]\d)\s*"
+    rf"(?:(?:a|an)\s+(?P<direct>{_ALL_TIMES})|(?:(?:/|per|each|satu|setiap|\u6bcf)\s*(?!(?:{_ALL_TIMES}|{_ALL_ONCE})\b)[^\W\d_]+\s*)?(?:(?:/|per|each|every|setiap|\u6bcf)\s*(?P<time>{_ALL_TIMES})|(?P<once>{_ALL_ONCE})))(?![A-Za-z])"
+    r"(?=\s*(?:$|[.,;:!?()\n\u3002\uff0c\uff1b\uff01]|but\b|depending\b|with\b|plus\b|tetapi\b|bergantung\b))",
+    re.I,
 )
+#: Words before a price that make it something else than the price: what is paid once, what is taken off, one end of a range, or a no.
+_NOT_A_PRICE = re.compile(
+    r"\b(?:deposits?|fees?|fines?|penalt\w*|late|overdue|sav(?:e|es|ed|ing|ings)|discounts?|off|less|extra|surcharges?|refunds?|not|no|never|between|least|most|minimum|maximum|min|max|up to|under|over|above|below|was|were|cagaran|denda|yuran|jimat|diskaun|bukan|tidak|antara|sekurang\w*)\b"
+    r"|\u62bc\u91d1|\u7f5a|\u6298|\u4e0d|\u6ca1|\u81f3\u5c11|\u6700",
+    re.I,
+)
+_ONE_END = re.compile(r"(?:-|\u2013|\u2014|~|/|\b(?:to|or|and|hingga|atau|dan)\b|\u81f3|\u5230|\u6216)\s*$", re.I)
+_ASKS = {
+    name: re.compile(rf"(?<!not )(?<!than )(?:(?<![A-Za-z])(?:/|a|per|each|every|satu|setiap|\u6bcf|\u4e00)\s*(?:{_TIME[name]})(?![A-Za-z])|\b(?:{_ONCE[name]})\b|(?:{_TIME[name]})\u79df)", re.I) for name in ("month", "year", "week")
+}  # fmt: skip
+
+
 _MAKES = {("day", "week"): 7, ("day", "month"): 30, ("day", "year"): 365, ("week", "year"): 52, ("month", "year"): 12, ("hour", "day"): 24}
 
 
 def facts(text: str) -> Facts:
     """As for a mail, and "RM5/pallet" and "1.2bn" are amounts, not codes."""
     text = re.sub(r"(?<=\d)\s*/\s*(?=[^\W\d_])", " / ", text)
+    text = re.sub(r"(?<![A-Za-z])(?:AUD|NZD|CAD|TWD|MOP)\s?(?=\d)", "$", text)  # codes a mail does not know; which dollar it is, ``_enlarged`` compares
     return _facts(re.sub(r"(?<=\d)(?=(?:bn|mn|tn|b)\b)", " ", text, flags=re.I))
 
 
@@ -68,13 +85,21 @@ def _span(word: str) -> str:
 
 
 def _enlarged(claim: str, words: str) -> str:
-    """The first amount that the claim makes larger with a size word, or gives in another dollar, than the words do."""
-    there = {(m["n"].replace(",", ""), _SIZES.get(m["size"].casefold(), m["size"].casefold())) for m in _SIZE.finditer(words)}
+    """The first amount that the claim makes larger or smaller with a size word, or gives in another dollar, than the words do."""
+
+    def sized(text: str) -> set[tuple[str, str]]:
+        return {(m["n"].replace(",", ""), _SIZES.get(m["size"].casefold(), m["size"].casefold())) for m in _SIZE.finditer(text)}
+
+    there = sized(words)
     for m in _SIZE.finditer(claim):
         if (m["n"].replace(",", ""), _SIZES.get(m["size"].casefold(), m["size"].casefold())) not in there and not _written_out(m, words):
             return m[0]
-    dollars = {d.casefold() for d in _DOLLAR.findall(words)}
-    return next((d for d in _DOLLAR.findall(claim) if d.casefold() not in dollars), "")
+    for m in re.finditer(rf"(?<![A-Za-z$])(?:{_COIN})\s?(?P<n>\d[\d,]*(?:\.\d+)?)(?![\d%]|[.,]\d)", claim, re.I):  # "RM5" where the page only has "RM5 billion"
+        n = m["n"].replace(",", "")
+        if not _SIZE.match(claim, m.start("n")) and any(n == size[0] for size in there) and all(_SIZE.match(words, w.start()) for w in re.finditer(r"\d[\d,]*(?:\.\d+)?", words) if w[0].strip(",").replace(",", "") == n):
+            return m[0]
+    dollars, low = {d.casefold() for d in _DOLLAR.findall(words)}, words.casefold()
+    return next((d for d in _DOLLAR.findall(claim) if d.casefold() not in dollars and not re.search(rf"(?<![a-z]){_CODE_OF.get(d.casefold(), 'zzz')}(?![a-z])", low)), "")
 
 
 def _written_out(m: re.Match[str], words: str) -> bool:
@@ -84,27 +109,32 @@ def _written_out(m: re.Match[str], words: str) -> bool:
     return any(Decimal(n.replace(",", "")) == whole for n in re.findall(r"\d[\d,]*(?:\.\d+)?", words) if n.strip(","))
 
 
+def _money(amount: Decimal) -> str:
+    return f"{amount:,.0f}" if amount == amount.to_integral_value() else f"{amount:,.2f}"
+
+
+def _plain(coin: str, amount: str) -> str:
+    return f"{coin.casefold()}{Decimal(amount.replace(',', '')).normalize():f}"
+
+
 def over_time(point: str, words: Iterable[str], question: str) -> str:
     """The sum our own code makes, when somebody asks for a month and a page gives a day: "RM5 x 30 days = RM150 a month". Else nothing.
 
     The model writes no sum: one that it writes has a figure that is on no page and is refused. Here the price and its time
     are read out of the page's own words, one right behind the other, and the point must be about that same price.
     """
-    asked = next((name for name in ("month", "year", "week") if re.search(rf"(?:{_A}\s*|\b)(?:{_TIME[name]})(?![A-Za-z])|(?:{_ONCE[name]})", question, re.I)), "")
-    mine = {re.sub(r"[\s,]", "", m[0]).casefold().removesuffix(".00") for m in re.finditer(rf"(?<![A-Za-z\d$])(?:{_COIN})\s?\d[\d,]*(?:\.\d+)?", point, re.I)}
+    asked = next((name for name, pattern in _ASKS.items() if pattern.search(question)), "")
+    mine = {_plain(m["cur"], m["a"]) for m in re.finditer(rf"(?<![A-Za-z\d$])(?P<cur>{_COIN})\s?(?P<a>\d[\d,]*(?:\.\d+)?)", point, re.I)}
     found: set[str] = set()
     for text in words:
         for m in _PRICE.finditer(text):
-            between, times = m["between"], _MAKES.get((_span(m["time"] or m["once"]), asked), 0)
-            if not times or re.search(rf"\b(?:{_ANY_TIME})\b", between, re.I) or re.search(r"(?:-|\u2013|\u2014|~|\bto\b|hingga|\u81f3|\u5230)\s*$", text[: m.start()], re.I) or _SIZE.match(text, m.start("a")):
+            unit = _span(m["direct"] or m["time"] or m["once"])
+            times, amount = _MAKES.get((unit, asked), 0), Decimal(m["a"].replace(",", ""))
+            before = re.split(r"[.;:!?\n\u3002\uff1b]", text[: m.start()])[-1]
+            if not times or not amount or _plain(m["cur"], m["a"]) not in mine or _NOT_A_PRICE.search(before) or _ONE_END.search(before):
                 continue
-            amount = Decimal(m["a"].replace(",", ""))
-            if f"{m['cur']}{m['a'].replace(',', '')}".casefold().removesuffix(".00") not in mine or not amount:
-                continue
-            whole = amount * times
-            said = f"{whole:,.0f}" if whole == whole.to_integral_value() else f"{whole:,.2f}"
-            unit = _span(m["time"] or m["once"])
-            found.add(f"{m['cur'].upper()}{amount.normalize():f} x {times} {unit}s = {m['cur'].upper()}{said} a {asked}")
+            coin = m["cur"].upper()
+            found.add(f"{coin}{_money(amount)} x {times} {unit}s = {coin}{_money(amount * times)} a {asked}")
     return found.pop() if len(found) == 1 else ""
 
 
