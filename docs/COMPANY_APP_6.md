@@ -1,10 +1,7 @@
 # Company app, round six: helpers that go online, know your past work, share one north star, and learn skills
 
-Status: building. Source of the ask: founder, 2026-12-23 00:05 SGT: "check my previous prompts ... gather knowledge, generate north star,
-gather all previous documents, generate video, then harness, create skills, add to specific agents, research how they do it, online
-capabilities, scrape, learn, improve". 5,401 of his past prompts were read for what he really asks a helper to do. By kind (one prompt can
-be several): slides, reports and proposals 932, build and scale 777, research 583, find or reuse old work 459, gather or scrape 338,
-skills 308, goals and roadmaps 265, video 128.
+Status: building. The jobs people ask a helper for most: slides and reports, research, finding and reusing old work, gathering from the web,
+skills, goals, video.
 
 Extends `docs/COMPANY_APP.md`, `_3`, `_4`, `_5`; every rule there holds: only a person sends; text from outside is data; honest state; no fake
 buttons; private threads stay private; ASCII docs; 0, 5 and 5,000 items; phone, laptop, wide; light and dark; keyboard. Ideas studied from
@@ -59,7 +56,7 @@ every time", gets a skill, tries it on two examples, and switches it on for two 
   is missing. Stored as a `SKILL.md` in the open Agent Skills format plus our own data beside it.
 - Made in 4 ways: "Do it like this every time" on a finished job (Netie writes it from the steps that were really taken, with the values that change turned into
   blanks); from a sentence; from a file or folder in the open format (shown in full first; scripts inside are never run and said to be left out); from
-  a ready-made set of at least 12 of our own for small companies, taken from what the founder asks for most: research report, gather prices, weekly report,
+  a ready-made set of at least 12 of our own for small companies: research report, gather prices, weekly report,
   minutes, quotation, slides from figures, short video, follow-up, clean a list, compare documents, north star review, competitor watch.
 - Netie offers to save one when the same kind of job was done well twice. One line, once. A person says yes. Netie never switches one on by itself.
 - **On for whom**: a list of helpers with a switch each. A helper sees only the skills that are on for it (`skill_index.SkillIndex.granted`), as one line each, and opens
