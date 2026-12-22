@@ -15,13 +15,13 @@ import pytest
 from tests.crew_company_fake import serve
 
 UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
-OURS = sorted([UI / "company.js", UI / "company.css", *UI.glob("co-*.js")])
+OURS = sorted([UI / "company.js", UI / "company.css", *UI.glob("co-*.js"), *UI.glob("co-*.css")])
 SCRIPTS = [p for p in OURS if p.suffix == ".js"]
 PAGES = ["today", "helpers", "customers", "deals", "tasks", "numbers", "setup", "activity"]
 
 
 def test_every_new_file_is_ascii_without_long_dashes() -> None:
-    assert len(SCRIPTS) == 9
+    assert len(SCRIPTS) == 10
     for path in OURS:
         assert path.read_text(encoding="utf-8").isascii(), path.name
 
@@ -49,7 +49,7 @@ def test_every_page_in_the_rail_exists() -> None:
     assert [a for a, _ in links] == PAGES
     assert all(a == b for a, b in links)
     made = {m for p in SCRIPTS for m in re.findall(r'Co\.page\("([a-z]+)"', p.read_text(encoding="utf-8"))}
-    assert made == set(PAGES) - {"helpers"}
+    assert made == set(PAGES) - {"helpers"} | {"team"}  # the team room is opened from a chat
 
 
 def test_the_key_of_an_online_service_is_never_kept_on_the_page() -> None:
@@ -71,7 +71,7 @@ def test_the_real_server_serves_every_file_the_page_loads(tmp_path: Path) -> Non
     with TestClient(create_app(settings, llm_chat=FakeLLM(), bridge=FakeBridge())) as http:
         page = http.get("/app").text
         wanted = re.findall(r'(?:src|href)="(/[^"]+\.(?:js|css))"', page)
-        assert len(wanted) == 12
+        assert len(wanted) == 14
         for name in wanted:
             res = http.get(name)
             assert res.status_code == 200, name

@@ -9,6 +9,7 @@
   <link rel="icon" href="data:," />
   <link rel="stylesheet" href="/app.css" />
   <link rel="stylesheet" href="/company.css" />
+  <link rel="stylesheet" href="/co-team.css" />
 </head>
 <body data-view="list" data-page="start">
   <nav class="rail" id="rail" aria-label="Pages">
@@ -43,6 +44,7 @@
       <button class="btn" id="stop" type="button" hidden>Stop</button>
       <button class="btn" id="panelBtn" type="button" aria-expanded="false" aria-controls="panel">Work</button>
     </header>
+    <div class="teambar" id="teamBar" hidden><span id="teamSay"></span><a id="teamLink" href="#/team">Open the team room</a></div>
     <div class="offline" id="offline" role="status" hidden>Connection lost. Trying again. Nothing you sent is lost.</div>
     <div class="logwrap">
       <div class="log" id="log" tabindex="0" aria-live="polite"></div>
@@ -90,5 +92,6 @@
   <script src="/co-setup.js"></script>
   <script src="/co-activity.js"></script>
   <script src="/co-find.js"></script>
+  <script src="/co-team.js"></script>
 </body>
 </html>

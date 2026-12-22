@@ -100,6 +100,15 @@ order, files made, approvals waiting, tokens so far. Start a helper, give it one
 without leaving. Lanes run in parallel only when their briefs do not touch the same file.
 - `GET /crew/team/{space_id}` -> `{job, lead, helpers:[{id,name,brief,state,now,last_at,tokens,files}], talk:[{seq,from,to,text,at,kind}], asks:[...]}` and the existing events stream.
 - `POST /crew/team/{space_id}/helper {name, brief}`, `POST .../{agent_id}/say {text}`, `POST .../{agent_id}/stop`.
+- As built: `GET` also takes `?job=<id>` for an earlier job and returns `jobs`, `files`, and for each person `work`
+  (from, to) and `steps`. Stopping the lead stops the job. The page is `#/team/<space_id>`; it uses the event stream
+  only to know when to read again.
+- Team rules, customer mode only: 5 helpers at once; one running writer for a file; the lead's one wait collects
+  every report; a final answer waits for helpers still at work; a result over 1500 characters is saved as a file and
+  only its start is sent; `run_waves` is not offered. A stopped helper tells the lead, and only the person can start it again in that job.
+- `CREW_JOB_TOKENS`: tokens one job may use before the whole team pauses and asks. Unset or 0 is off. A yes gives the
+  same amount again; a no ends the job and keeps the files.
+- See it with a made-up model: `python -m tests.crew_team_fake --port 18792 --slow 3 [--job-tokens 12000]`.
 
 ### H: a service or software company (`dms` business templates, `connections.py` GitHub)
 

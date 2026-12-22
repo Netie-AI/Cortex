@@ -73,7 +73,7 @@ function table(head, rows, cell = esc, numeric = (c) => /^-?[\d,.]+$/.test(c)) {
 const tail = (t) => String(t || "").split(".").pop();
 function stepText(m) {
   const meta = m.meta || {}, a = meta.args || {}, t = tail(meta.tool), at = a.path || a.rel || a.pattern || "";
-  if (m.role === "agent") { const w = meta.a2a || {}; return { text: `${w.from || "Helper"} to ${w.to || "team"}`, more: m.content }; }
+  if (m.role === "agent") { const w = meta.a2a || {}; const nice = (n) => n === "Manager" ? bot()?.name || "Manager" : String(n).replace(/_/g, " "); return { text: `${nice(w.from || "Helper")} to ${nice(w.to || "team")}`, more: m.content }; }
   const said = {
     ws_ls: "Looked through the files", ws_glob: "Looked through the files", ws_read: "Read " + at, ws_write: "Saved " + at, ws_edit: "Changed " + at,
     table_calc: "Worked out numbers from the tables", spawn_agent: "Brought in " + (a.name || "a teammate"), run_waves: "Split the work across the team",
@@ -107,11 +107,12 @@ function stepLine(s) {
 function askCard(c) {
   const a = c.args || {}, t = tail(c.tool), steps = Array.isArray(a.actions) ? a.actions : null;
   const login = /password|passwd|otp|2fa|totp|login|sign-?in/i.test(JSON.stringify(a));
-  let title = `Allow "${esc(t.replace(/_/g, " "))}"?`, body = `<pre>${esc(JSON.stringify(a, null, 2))}</pre>`, yes = "Allow";
+  let title = `Allow "${esc(t.replace(/_/g, " "))}"?`, body = `<pre>${esc(JSON.stringify(a, null, 2))}</pre>`, yes = "Allow", no = "Don't allow";
   if (t === "pointer_act" && steps) { title = `Do ${steps.length === 1 ? "this" : "these " + steps.length + " steps"} on your computer?`; body = `<ol>${steps.map((s) => `<li>${stepLine(s)}</li>`).join("")}</ol>`; yes = steps.length === 1 ? "Allow this step" : `Allow these ${steps.length} steps`; }
   else if (t === "pointer_act") { title = "Plan this on your computer?"; body = `<p><q>${esc(a.instruction)}</q></p><p class="mute">Low-risk steps run now. Clicks and opening apps come back to you first.</p>`; }
+  else if (t === "job_tokens") { title = `This job has used ${esc(Number(a.used).toLocaleString())} tokens. Go on?`; body = `<p class="mute">The whole team is paused until you answer. If you stop, saved files stay.</p>`; yes = `Go on, up to ${esc(Number(a.more).toLocaleString())} more`; no = "Stop the job here"; }
   else if (t === "web_fetch") { title = "Open this web page?"; body = `<p>${esc(a.url)}</p>`; }
-  return `<article class="ask"><h2>${title}</h2>${body}<div class="ask__do"><button class="btn btn--main" type="button" data-ask="${esc(c.id)}" data-do="yes">${yes}</button><button class="btn" type="button" data-ask="${esc(c.id)}" data-do="no">Don't allow</button>${login ? `<button class="btn" type="button" data-ask="${esc(c.id)}" data-do="me">I'll do it myself</button>` : ""}</div></article>`;
+  return `<article class="ask"><h2>${title}</h2>${body}<div class="ask__do"><button class="btn btn--main" type="button" data-ask="${esc(c.id)}" data-do="yes">${yes}</button><button class="btn" type="button" data-ask="${esc(c.id)}" data-do="no">${no}</button>${login ? `<button class="btn" type="button" data-ask="${esc(c.id)}" data-do="me">I'll do it myself</button>` : ""}</div></article>`;
 }
 function drawAsks() { const list = S.asks.filter((c) => c.status === "pending"); $("asks").innerHTML = list.map(askCard).join(""); }
 
@@ -127,6 +128,8 @@ function drawBots() {
 function drawTop() {
   const b = bot(); $("who").innerHTML = b ? `${face({ ...b, busy: S.busy }, true)}<span><b>${esc(b.name)}</b><small>${esc(S.busy ? "Working" : b.job || "Add a job description")}</small></span>` : "";
   $("stop").hidden = !S.busy; $("panelBtn").hidden = !b; $("write").hidden = !b;
+  const team = S.agents.filter((a) => a.name !== "Manager" && a.status !== "stopped"), on = S.busy ? team.filter((a) => a.status === "active" || a.status === "waiting").length : 0;
+  $("teamBar").hidden = !b || !team.length; $("teamLink").href = "#/team/" + encodeURIComponent(S.cur || ""); $("teamSay").textContent = on ? `${on} ${on === 1 ? "helper is" : "helpers are"} working on this together` : `${team.length} ${team.length === 1 ? "helper" : "helpers"} on the team`;
 }
 function drawStatus() {
   const s = S.status; if (!s) return;
@@ -169,7 +172,7 @@ function drawPanel() {
   document.querySelectorAll("[data-tab]").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === S.tab)));
   const box = $("panelBody"); if (box.contains(document.activeElement) && box.querySelector("form")) return;
   if (S.tab === "files") box.innerHTML = `<p class="mute">Files you add and files your helper makes.</p><button class="btn" type="button" data-add>Add files</button>${S.files.map((f) => `<div class="row">${fileChip(f.path)}<small class="mute">${size(f.size)}</small></div>`).join("") || `<p class="mute" style="margin-top:14px">Nothing here yet.</p>`}`;
-  if (S.tab === "team") { const team = S.agents.filter((a) => a.name !== "Manager"); box.innerHTML = `<p class="mute">For bigger jobs your helper brings in teammates and checks their work.</p>${team.map((a) => `<div class="row">${face({ id: a.id, name: a.name, busy: S.busy && a.status === "active" }, true)}<div><b>${esc(a.name)}</b><small>${esc({ active: S.busy ? "Working" : "Done", waiting: "Waiting for a reply", failed: "Failed", stopped: "Stopped" }[a.status] || "Done")}${a.last_error ? ": " + esc(a.last_error) : ""}</small></div></div>`).join("") || `<p class="mute">No teammates in this chat yet.</p>`}`; }
+  if (S.tab === "team") { const team = S.agents.filter((a) => a.name !== "Manager"); box.innerHTML = `<p class="mute">For bigger jobs your helper brings in teammates and checks their work.</p><button class="btn toteam" type="button" data-team>Open the team room</button>${team.map((a) => `<div class="row">${face({ id: a.id, name: a.name, busy: S.busy && a.status === "active" }, true)}<div><b>${esc(a.name.replace(/_/g, " "))}</b><small>${esc({ active: S.busy ? "Working" : "Done", waiting: "Waiting for a reply", failed: "Failed", stopped: "Stopped" }[a.status] || "Done")}${a.last_error ? ": " + esc(a.last_error) : ""}</small></div></div>`).join("") || `<p class="mute">No teammates in this chat yet.</p>`}`; }
   if (S.tab === "routines") box.innerHTML = `<p class="mute">Jobs your helper starts by itself. It still asks before anything risky.</p>${S.status && !S.status.routines_on ? `<div class="note">Routines are switched off on this server, so nothing starts by itself. Run now still works.</div>` : ""}<button class="btn" type="button" data-routine-new>New routine</button>${S.routines.map((r) => `<div class="row"><div><b>${esc(r.name)}</b><small>${esc(r.at)}, ${r.days?.length ? esc(r.days.map((d) => (DAYS.find((x) => x[0] === d) || [0, d])[1]).join(", ")) : "every day"}. ${r.enabled ? "On" : "Off"}${r.last_status ? `. Last time: ${esc(r.last_status)}` : ""}</small><div class="do"><button class="btn" type="button" data-routine="${esc(r.id)}" data-do="run">Run now</button><button class="btn" type="button" data-routine="${esc(r.id)}" data-do="flip">${r.enabled ? "Turn off" : "Turn on"}</button><button class="btn btn--bad" type="button" data-routine="${esc(r.id)}" data-do="del">Delete</button></div></div></div>`).join("")}`;
   if (S.tab === "computer") {
     const p = S.status?.pointer || {}, used = S.msgs.filter((m) => /^pointer_/.test(tail(m.meta?.tool)));
@@ -252,8 +255,8 @@ function routineForm() {
   f.addEventListener("submit", async (e) => { e.preventDefault(); try { await api(`/bots/${id}/routines`, { json: { name: f.elements.name.value.trim(), instruction: f.elements.instruction.value.trim(), at: f.elements.at.value, days: [...f.querySelectorAll("[name=d]:checked")].map((x) => x.value), tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Singapore" } }); box.close(); await loadRoutines(id); } catch (err) { box.querySelector(".err").textContent = err.message; } });
   box.showModal();
 }
-async function showFile(path) {
-  const box = $("fileBox"), base = `/bots/${S.cur}/`, q = "?path=" + encodeURIComponent(path); let body, img = /\.(svg|png|jpe?g|gif|webp)$/i.exec(path);
+async function showFile(path, space = S.cur) {
+  const box = $("fileBox"), base = `/bots/${encodeURIComponent(space)}/`, q = "?path=" + encodeURIComponent(path); let body, img = /\.(svg|png|jpe?g|gif|webp)$/i.exec(path);
   if (img) { const r = await fetch("/crew" + base + "file" + q); if (!r.ok) throw new Error("That file could not be opened."); const type = { svg: "svg+xml", jpg: "jpeg" }[img[1].toLowerCase()] || img[1].toLowerCase(); body = `<img alt="${esc(path)}" src="${URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: "image/" + type }))}" />`; }
   else { const p = await api(base + "preview" + q); body = p.kind === "table" ? table(p.columns || [], p.rows || []) : p.kind === "text" ? (/\.md$/i.test(path) ? `<div class="theirs">${md(p.text)}</div>` : `<pre>${esc(p.text)}</pre>`) : `<p class="mute">This kind of file has no preview. Download it to open it.</p>`; if (p.truncated) body += `<p class="mute">Only the first part is shown. Download it for everything.</p>`; }
   box.innerHTML = `<h2>${esc(path)}</h2>${body}<div class="box__do"><button class="btn" type="button" data-x>Close</button><a class="btn btn--main" style="display:inline-grid;place-items:center;text-decoration:none" href="/crew${base}file${q}" download>Download</a></div>`;
@@ -316,7 +319,8 @@ async function mapClick(d, t) {
 /* ---- wiring ---- */
 function panel(open) { $("panel").hidden = !open; document.body.classList.toggle("has-panel", open); $("panelBtn").setAttribute("aria-expanded", String(open)); if (open) { drawPanel(); if (S.tab === "computer") loadStatus().then(drawPanel).catch(() => {}); } }
 document.addEventListener("click", safe(async (e) => {
-  const t = e.target.closest("[data-bot],[data-file],[data-starter],[data-new],[data-ask],[data-retry],[data-tab],[data-add],[data-unpick],[data-routine],[data-routine-new],[data-map],[data-person],[data-hand]"); if (!t) return; const d = t.dataset;
+  const t = e.target.closest("[data-bot],[data-file],[data-starter],[data-new],[data-ask],[data-retry],[data-tab],[data-add],[data-unpick],[data-routine],[data-routine-new],[data-map],[data-person],[data-hand],[data-team]"); if (!t) return; const d = t.dataset;
+  if ("team" in d) { location.hash = "#/team/" + encodeURIComponent(S.cur); return; }
   if (d.map || d.person || d.hand) return mapClick(d, t); if (d.bot) return openBot(d.bot); if (d.file) return showFile(d.file); if ("new" in d) return botForm(); if (d.starter) { $("text").value = d.starter; grow(); return $("text").focus(); }
   if (d.ask) { t.closest(".ask").querySelectorAll("button").forEach((b) => { b.disabled = true; }); try { const r = await api("/confirms/" + d.ask, { json: { approved: d.do === "yes", takeover: d.do === "me" } }); const i = S.asks.findIndex((c) => c.id === d.ask); if (i >= 0) S.asks[i] = r.confirm; await loadBots(); } finally { draw(); drawAsks(); } return; }
   if ("retry" in d) { const u = S.msgs.filter((m) => m.role === "user").at(-1); return u && sendText(u.content); }

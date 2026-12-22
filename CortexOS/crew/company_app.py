@@ -292,6 +292,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     from CortexOS.crew.company_routes import build_company_router
     from CortexOS.crew.gather_routes import build_gather_router
     from CortexOS.crew.outputs_routes import build_outputs_router
+    from CortexOS.crew.team_room import build_team_router
 
     global _gather, _views
     data_dir = crew.settings.data_dir
@@ -373,6 +374,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
         return got
 
     whole.include_router(own)
+    whole.include_router(build_team_router(crew))
     whole.include_router(activity_router)
     whole.include_router(company_router)
     whole.include_router(gather_router)
