@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Netie Crew</title>
+  <meta name="theme-color" content="#edf1f1" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#111917" media="(prefers-color-scheme: dark)" />
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body data-view="list">
+  <aside class="side" aria-label="Your helpers">
+    <header class="side__top">
+      <strong class="brand">Netie Crew</strong>
+      <button class="btn btn--main" id="newBot" type="button">New helper</button>
+    </header>
+    <label class="find"><span class="sr">Find a helper</span><input id="find" type="search" placeholder="Find a helper" autocomplete="off" /></label>
+    <nav class="bots" id="bots" aria-label="Helpers"></nav>
+    <footer class="side__foot" id="status" role="status"></footer>
+  </aside>
+
+  <main class="chat" aria-label="Conversation">
+    <header class="chat__top">
+      <button class="icon only-phone" id="back" type="button" aria-label="Back to helpers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+      <button class="who" id="who" type="button" title="Change name or job"></button>
+      <button class="btn" id="stop" type="button" hidden>Stop</button>
+      <button class="btn" id="panelBtn" type="button" aria-expanded="false" aria-controls="panel">Work</button>
+    </header>
+    <div class="offline" id="offline" role="status" hidden>Connection lost. Trying again. Nothing you sent is lost.</div>
+    <div class="logwrap">
+      <div class="log" id="log" tabindex="0" aria-live="polite"></div>
+      <button class="btn jump" id="jump" type="button" hidden>Newest message</button>
+    </div>
+    <section class="asks" id="asks" aria-label="Waiting for your answer"></section>
+    <form class="write" id="write">
+      <div class="write__files" id="pending"></div>
+      <div class="write__row">
+        <button class="icon" id="attach" type="button" aria-label="Add a file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7-7l8.8-8.8a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" /></svg></button>
+        <input id="picker" type="file" multiple hidden />
+        <textarea id="text" rows="1" placeholder="Write a message" aria-label="Message"></textarea>
+        <button class="btn btn--main" id="send" type="submit">Send</button>
+      </div>
+    </form>
+  </main>
+
+  <aside class="panel" id="panel" aria-label="Work" hidden>
+    <header class="panel__top">
+      <div class="tabs" role="tablist" aria-label="Work">
+        <button role="tab" type="button" data-tab="files">Files</button>
+        <button role="tab" type="button" data-tab="team">Team</button>
+        <button role="tab" type="button" data-tab="routines">Routines</button>
+        <button role="tab" type="button" data-tab="computer">Computer</button>
+      </div>
+      <button class="icon" id="panelClose" type="button" aria-label="Close work panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+    </header>
+    <div class="panel__body" id="panelBody" role="tabpanel"></div>
+  </aside>
+
+  <dialog class="box" id="botBox"></dialog>
+  <dialog class="box box--wide" id="fileBox"></dialog>
+  <div class="toast" id="toast" role="status" hidden></div>
+  <script src="/app.js"></script>
+</body>
+</html>
