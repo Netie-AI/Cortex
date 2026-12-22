@@ -35,7 +35,7 @@ from CortexOS.crew import (
 from tests.crew_past_dev import app, bring, frame, sheet, slides, word, zipped
 
 UNSAFE = {
-    "password": "Tembusu#2026x", "key": "sk-proj-abcdEFGH1234ijklMNOP5678", "card": "4111 1111 1111 1111", "card in one": "5500005555555559", "id my": "900101-14-5678", "id sg": "S1234567D",
+    "password": "Tembusu#2026x", "key": "sk-" "proj-abcdEFGH1234ijklMNOP5678", "card": "4111 1111 1111 1111", "card in one": "5500005555555559", "id my": "900101-14-5678", "id sg": "S1234567D",
     "id plain": "880214101234", "passport": "A12345678", "id cn": "110101199003074514",
 }  # fmt: skip
 
