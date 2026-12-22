@@ -181,7 +181,7 @@ class Plan:
         for link in self.links:
             if self.critical_link(link):
                 into.setdefault(link.succ, []).append(link.pred)
-        at = max(ends, key=lambda i: (self.timed[i].ef, self.order.index(i)))
+        at = max(reversed(ends), key=lambda i: self.timed[i].ef)
         chain = [at]
         while into.get(at):
             at = min(into[at], key=lambda i: (self.timed[i].es, i))
