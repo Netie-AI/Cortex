@@ -189,7 +189,16 @@ def _wrap_freeroute(label: str, model: str, connector: str) -> str:
 
 
 def resolve_providers() -> list[Provider]:
-    """Build the provider chain.
+    """The provider chain. A company key saved on the sign-in page stands in front of it."""
+    from CortexOS.crew import company_key
+
+    own = company_key.provider()
+    chain = configured_providers()
+    return chain if own is None else [own, *(replace(p, active=False) for p in chain)]
+
+
+def configured_providers() -> list[Provider]:
+    """Build the provider chain from this computer's settings.
 
     Default: the first configured entry is active. When ``CREW_PROVIDER`` is
     set, only that label may be active; a miss stays inactive (no fallback).

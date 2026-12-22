@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from CortexOS.crew import bots, pointer_bridge
+from CortexOS.crew import bots, pointer_bridge, signin, signin_routes
 from CortexOS.crew.approvals import ApprovalBook
 from CortexOS.crew.belt import TicketLeaseLedger
 from CortexOS.crew.bots import RoutineLoop
@@ -763,11 +763,14 @@ def build_router(crew: CrewApp) -> APIRouter:
 
     @router.post("/confirms/{confirm_id}")
     async def decide(confirm_id: str, body: ConfirmIn) -> dict[str, Any]:
+        noted = signin_routes.check_answer(crew, confirm_id)
         row = crew.runtime.decide_confirm(
             confirm_id, body.approved, takeover=body.takeover
         )
         if row is None:
             raise HTTPException(404, "unknown confirm")
+        if noted:
+            signin_routes.note_answer(row, approved=body.approved, takeover=body.takeover)
         return {"ok": True, "confirm": row, "approvals": crew.approvals.snapshot()}
 
     @router.get("/approvals")
@@ -1387,7 +1390,7 @@ def create_app(
     @app.get("/")
     async def root() -> Any:
         if index.is_file():
-            return FileResponse(index)
+            return signin_routes.page(index)
         return JSONResponse(
             {"ok": False, "detail": "UI file missing (CortexOS/crew/ui/index.html)"}, 503
         )
@@ -1414,17 +1417,17 @@ def create_app(
         """The customer screen. Its own files, so the operator desk stays as it is."""
 
         @app.get("/app" if name == "app.html" else f"/{name}", name=name)
-        async def serve() -> FileResponse:
-            return FileResponse(
-                crew.settings.ui_dir / name,
-                media_type=media,
-                headers={
-                    "Cache-Control": "no-cache",
-                    "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; "
-                    "style-src 'self' 'unsafe-inline'; object-src 'none'; "
-                    "frame-ancestors 'self'; base-uri 'none'",
-                },
-            )
+        async def serve() -> Any:
+            path = crew.settings.ui_dir / name
+            headers = {
+                "Cache-Control": "no-cache",
+                "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; "
+                "style-src 'self' 'unsafe-inline'; object-src 'none'; "
+                "frame-ancestors 'self'; base-uri 'none'",
+            }
+            if name == "app.html":
+                return signin_routes.page(path, headers)
+            return FileResponse(path, media_type=media, headers=headers)
 
     customer_file("app.html", "text/html")
     customer_file("app.css", "text/css")
@@ -1441,6 +1444,7 @@ def create_app(
             410,
         )
 
+    signin_routes.install(app, crew)  # last, so sign-in stands in front of everything above
     return app
 
 
@@ -1456,7 +1460,9 @@ def main() -> None:
 
     settings = load_settings()
     port = args.port or settings.port
-    uvicorn.run(create_app(settings), host=args.host, port=port, log_level="info")
+    # With sign-in on, only CREW_TRUSTED_PROXY says whose forwarded headers count.
+    proxied = not signin.enabled()
+    uvicorn.run(create_app(settings), host=args.host, port=port, log_level="info", proxy_headers=proxied)
 
 
 if __name__ == "__main__":
