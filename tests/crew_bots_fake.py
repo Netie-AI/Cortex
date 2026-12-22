@@ -76,6 +76,7 @@ class OfficeModel(Model):
         name = next((n for n in self.parts if f'"name": "{n}"' in head), "") if head.startswith("You are a helper") else ""
         if not name:
             return await super().__call__(model, messages, **more)
+        self.calls.append({"system": head, "messages": [dict(m) for m in messages], "tools": []})
         step = self.parts[name].pop(0) if self.parts[name] else "That is all from me."
         used = {"prompt_tokens": 900, "completion_tokens": 60, "model": model}
         return LLMResult(text=step, **used) if isinstance(step, str) else LLMResult(tool_calls=[step], **used)

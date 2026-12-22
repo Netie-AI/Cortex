@@ -17,12 +17,12 @@ from tests.crew_company_fake import serve
 UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
 OURS = sorted([UI / "company.js", UI / "company.css", UI / "look.css", UI / "shell.js", *UI.glob("co-*.js"), *UI.glob("co-*.css")])
 SCRIPTS = [p for p in OURS if p.suffix == ".js"]
-PAGES = ["today", "netie", "customers", "deals", "plan", "tasks", "numbers", "setup", "activity", "care"]
-LATER: set[str] = set()
+PAGES = ["today", "messages", "mail", "customers", "deals", "tasks", "plan", "calendar", "docs", "numbers", "setup", "vault", "activity", "care"]
+LATER = {"mail", "calendar", "docs", "vault"}  # parts of round four: in the rail, hidden until their page is there
 
 
 def test_every_new_file_is_ascii_without_long_dashes() -> None:
-    assert {p.name for p in SCRIPTS} >= {"company.js", "shell.js", *(f"co-{n}.js" for n in ("today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team"))}
+    assert {p.name for p in SCRIPTS} >= {"company.js", "shell.js", *(f"co-{n}.js" for n in ("today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "bots"))}
     for path in OURS:
         assert path.read_text(encoding="utf-8").isascii(), path.name
 
@@ -50,7 +50,10 @@ def test_every_page_in_the_rail_exists() -> None:
     assert [a for a, _ in links] == PAGES
     assert all(a == b for a, b in links)
     made = {m for p in SCRIPTS for m in re.findall(r'Co\.page\("([a-z]+)"', p.read_text(encoding="utf-8"))}
-    assert made == set(PAGES) | {"team"}  # the team room and the helpers are opened from Netie
+    assert set(PAGES) - LATER <= made <= set(PAGES) | {"team", "netie"}  # both are opened from Messages
+    hidden = set(re.findall(r'data-page="([a-z]+)"[^>]* hidden>', rail))
+    assert hidden == LATER  # and shown by company.js once the page is registered
+    assert "a.hidden = !pages[a.dataset.page]" in (UI / "company.js").read_text(encoding="utf-8")
     company, shell = ((UI / n).read_text(encoding="utf-8") for n in ("company.js", "shell.js"))
     assert 'for (const p of ["netie", "plan", "care"]) if (!pages[p]) page(p, Look.standIn(p));' in company
     assert "function standIn(name)" in shell and '"#/helpers"' in shell

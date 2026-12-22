@@ -14,8 +14,9 @@
   const active = (p) => ["working", "waiting", "needs_you", "paused"].includes(p.state);
   const wide = matchMedia("(min-width: 1081px)"), choice = {};
   let room = null;
-  /* The lead keeps the colour it has in the chat list; helpers take the others in turn. */
-  const face = (p, i, space) => { const lead = faceColor({ id: space }), rest = FACES.filter((c) => c !== lead); return h("span", { class: "face face--sm", style: "--face:" + (i ? rest[(i - 1) % rest.length] : lead), "aria-hidden": "true" }, initials(p.name)); };
+  /* Everybody has the same face here as in Messages. */
+  const DOES = { working: "working", waiting: "working", needs_you: "waiting", paused: "waiting", done: "done" };
+  const face = (p, i, space) => Look.who(i ? p : S.bots.find((b) => b.id === space) || { id: space }, { size: 34, state: DOES[p.state] || "still", look: "down" });
 
   class Room {
     constructor(space, job, first) {
@@ -116,7 +117,7 @@
         r.el = h("li", { class: "lane1" + (i ? "" : " lane1--lead") }, h("div", { class: "lane__who" }, r.face, h("div", { class: "lane__say" }, h("b", {}, p.name, !i && h("small", {}, " leads")), h("p", {}, r.now, " ", r.cap), r.files, h("div", { class: "lane__do" }, r.tell, i ? r.stop : null, r.open))), h("div", { class: "lane__track" }, r.bar), r.more);
         this.rows.set(p.id, r); this.lanes.append(r.el);
       }
-      r.p = p; r.el.dataset.state = p.state; text(r.now, p.now); r.face.classList.toggle("is-busy", p.state === "working"); r.stop.hidden = !active(p) || !this.view.job?.live; r.tell.hidden = this.form.hidden;
+      r.p = p; r.el.dataset.state = p.state; text(r.now, p.now); r.face.set(DOES[p.state] || "still"); r.stop.hidden = !active(p) || !this.view.job?.live; r.tell.hidden = this.form.hidden;
       text(r.brief, p.brief); r.brief.hidden = !p.brief; r.open.hidden = !p.brief && !p.steps.length;
       const n = p.files.map((f) => f.path || f.url).join("\n");
       if (r.files.dataset.n !== n) { r.files.dataset.n = n; r.files.replaceChildren(...p.files.map((f) => this.file(f))); }
