@@ -105,15 +105,15 @@ def figures(text: str) -> set[tuple[str, object]]:
     return {(kind, value) for kind, value, _ in facts(text).said if kind == "number"}
 
 
-def backing(point: str, notes: Iterable[tuple[str, str, str]]) -> set[str]:
-    """Who says so: the owners of the addresses whose words hold every figure of the point and are about the same thing.
+def backing(point: str, notes: Iterable[tuple[int, str, str, str]]) -> dict[str, int]:
+    """Who says so, and in which note: the owners of the addresses whose words hold every figure of the point and are about the same thing.
 
-    ``notes`` are (owner, claim, words). The same sentence on two sites is one source: one of them copied it.
+    ``notes`` are (number, owner, claim, words). The same sentence on two sites is one source: one of them copied it.
     """
     want, about = facts(point).said, content(point)
     seen: set[str] = set()
-    out: set[str] = set()
-    for owner, claim, words in notes:
+    out: dict[str, int] = {}
+    for number, owner, claim, words in notes:
         there = facts(words)
         if not all(_has(kind, value, there) for kind, value, _ in want if kind == "number"):
             continue
@@ -123,5 +123,5 @@ def backing(point: str, notes: Iterable[tuple[str, str, str]]) -> set[str]:
         if plain in seen:
             continue
         seen.add(plain)
-        out.add(owner)
+        out.setdefault(owner, number)
     return out

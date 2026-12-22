@@ -28,6 +28,7 @@ from CortexOS.crew import activity
 
 RUNNING, NEEDS_YOU, DONE, STOPPED, FAILED, PAUSED = "running", "needs_you", "done", "stopped", "failed", "paused"
 STATES = frozenset({RUNNING, NEEDS_YOU, DONE, STOPPED, FAILED, PAUSED})
+AT_ONCE = 5
 KEEP_DAYS = 60  # a page nothing refers to
 
 _SCHEMA = """
@@ -238,6 +239,13 @@ class Store:
             total = db.execute(f"SELECT COUNT(*) FROM jobs WHERE {where}", args).fetchone()[0]  # noqa: S608
             rows = db.execute(f"SELECT * FROM jobs WHERE {where} ORDER BY made_at DESC, rowid DESC LIMIT ? OFFSET ?", (*args, max(1, min(limit, 200)), max(0, offset))).fetchall()  # noqa: S608
         return [{**{k: r[k] for k in r.keys() if k != "body"}, "seen": bool(r["seen"]), "body": json.loads(r["body"])} for r in rows], total
+
+    def room_for(self, kind: str) -> None:
+        """A few at once. A helper that starts one after the other is told to wait, and so is a person."""
+        with self.db() as db:
+            now = db.execute("SELECT COUNT(*) FROM jobs WHERE kind = ? AND state = 'running'", (kind,)).fetchone()[0]
+        if now >= AT_ONCE:
+            raise WebError(f"{AT_ONCE} of these are running already. Wait until one is done, or stop one.", 409)
 
     def change(self, job: str, make: Callable[[dict[str, Any]], None] | None = None, *, state: str = "", only: frozenset[str] | None = None) -> bool:
         """Change what a job holds, all at once. ``only`` are the states it may be in: a job that was stopped takes nothing more."""

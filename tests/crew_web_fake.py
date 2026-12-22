@@ -127,6 +127,7 @@ class Model:
         self.notes: Callable[[str, str], list[dict[str, str]]] = self.copy
         self.report: Callable[[list[dict[str, Any]]], dict[str, Any]] = self.plain
         self.rows: Callable[[str], list[dict[str, str]]] = lambda _page: []
+        self.doubts: Callable[[dict[str, Any]], bool] = lambda _note: False
         self.slow = 0.0
 
     @staticmethod
@@ -151,6 +152,8 @@ class Model:
             kind, got = "split", {"parts": self.split}
         elif system.startswith("You take notes"):
             kind, got = "notes", {"notes": self.notes(user.split("\n", 1)[0], page)}
+        elif system.startswith("You check"):
+            kind, got = "doubt", {"doubt": [n["note"] for n in json.loads(page)["notes"] if self.doubts(n)]}
         elif system.startswith("You fill"):
             kind, got = "fill", {"rows": self.rows(page)}
         else:

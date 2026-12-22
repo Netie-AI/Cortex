@@ -136,7 +136,7 @@ def by_rule(page: web_text.Clean, columns: list[str]) -> list[dict[str, str]]:
             row = {c: line[n] for c, n in place.items() if line[n].strip()}
             if (first in row or len(row) > 1) and [x.casefold() for x in line] != head:
                 rows.append(row)
-    if rows:
+    if len(rows) > 1:
         return rows
     pairs = {a.casefold(): b for a, b in page.pairs}
     for label, value in re.findall(r"(?m)^(?:- )?([^\n:|#]{2,40}):\s+(\S[^\n]{0,200})$", page.text):
@@ -146,6 +146,8 @@ def by_rule(page: web_text.Clean, columns: list[str]) -> list[dict[str, str]]:
         value = pairs.get(c.casefold()) or next((v for k, v in pairs.items() if kind and _sort_of(k) == kind and len(k.split()) < 4), "")
         if value:
             row[c] = value
+    if rows:  # one thing that the page describes in two places: what one leaves open, the other may say
+        return [{**row, **rows[0]}]
     named = next((c for c, kind in sorts.items() if kind == "name"), "")
     if named and named not in row and page.title and (row or any(k == "price" for k in sorts.values())):
         price = next((c for c, kind in sorts.items() if kind == "price" and c not in row), "")
@@ -421,6 +423,7 @@ def start(start_at: str, what: str, most: int, by: By) -> dict[str, Any]:
     most = max(1, min(int(most or 40), MOST))
     words, hits = web_find.look("page", url)
     store = web_store.current()
+    store.room_for("collect")
     body = {"start": url, "host": "", "columns": columns, "most": most, "run": 1, "allowed": [], "phase": "first", "listed": False, "asked": 0, "now": "", "why": "", "note": "", "runs": [], "used": {"calls": 0, "tokens_in": 0, "tokens_out": 0}}
     job = store.new_job("collect", f"{', '.join(columns)} from {web_find.host_of(url)}"[:200], by, body, NEEDS_YOU if hits else RUNNING)
     if hits:
@@ -444,6 +447,7 @@ def stop(job: str, viewer: str | None) -> None:
 def go_on(job: str, viewer: str | None) -> None:
     store = web_store.current()
     row = store.job(job, viewer, "collect")
+    store.room_for("collect")
     if not store.change(job, lambda b: b.update(why=""), state=RUNNING, only=frozenset({STOPPED, FAILED})):
         raise WebError("This is not waiting to go on.", 409)
     if old := _running.get(job):
@@ -456,6 +460,7 @@ def again(job: str, viewer: str | None) -> None:
     """The same table once more, to see what is different now. The old one stays."""
     store = web_store.current()
     row = store.job(job, viewer, "collect")
+    store.room_for("collect")
 
     def put(b: dict[str, Any]) -> None:
         b["runs"].append({"run": b["run"], "at": row["ended_at"] or row["changed_at"], "whole": row["state"] == DONE})
@@ -544,7 +549,7 @@ def view(job: str, viewer: str | None, *, rows: bool = True) -> dict[str, Any]:
         found = _rows_of(store, job, b["run"])
         out |= {"rows": [{"id": r["id"], "cells": r["cells"]} for r in found], "pages": [p for p in pages if p["state"] != "todo"], "changes": None}
         if b["runs"] and row["state"] != NEEDS_YOU:
-            missed = {p["url"] for p in pages if p["state"] in {"refused", "failed"}}
+            missed = {p["url"] for p in pages if p["state"] in {"refused", "failed"} and "code 404," not in p["why"] and "code 410," not in p["why"]}
             last = b["runs"][-1]
             out["changes"] = {"since": last["at"], **changes(_rows_of(store, job, last["run"]), found, b["columns"][0], whole=row["state"] == DONE and not b["why"], missed=missed)}
     return out

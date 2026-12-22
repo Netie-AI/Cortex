@@ -310,6 +310,16 @@ def test_a_limit_ends_the_reading_and_the_report_is_still_written(web: Net, monk
     assert v["used"]["pages"] <= (small["pages"] if limit == "pages" else 5)
 
 
+def test_only_a_few_run_at_once(web: Net) -> None:
+    ferry(web)
+    web.model.slow = 1.0
+    jobs = [web_research.start(f"{ASK} {n}", "quick", HELPER)["id"] for n in range(web_store.AT_ONCE)]
+    assert "running already" in web_find.run_tool("research", {"question": ASK, "depth": "quick"}, "Buying", HELPER)
+    for j in jobs:
+        web_research.stop(j, "person")
+    assert web_find.run_tool("research", {"question": ASK, "depth": "quick"}, "Buying", HELPER).startswith("STARTED")
+
+
 def test_one_model_that_cannot_split_says_so(web: Net) -> None:
     web.model.split = [{"ask": "x", "query": "y"}]
     v = finished(web_research.start(ASK, "quick", ME)["id"])

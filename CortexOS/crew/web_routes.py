@@ -22,6 +22,7 @@ from CortexOS.crew import (
     activity,
     bots,
     docs_store,
+    netie_loop,
     signin,
     web_collect,
     web_find,
@@ -90,12 +91,13 @@ def build_web_router(crew: CrewApp, *, model: Callable[[str, str, int], web_rese
     router = APIRouter(prefix="/crew/web", dependencies=[Depends(customer_gate), Depends(ready)])
 
     def ask_model(system: str, user: str, most: int) -> web_research.Reply:
-        if not aio or not aio[0].is_running():
+        loop = next((x for x in (*aio, netie_loop.event_loop()) if x is not None and x.is_running()), None)
+        if loop is None:
             raise WebError("No AI model is connected.", 503)
         try:
             route = llm_mod.resolve_route()
             call: Any = crew.runtime._llm(route.model, [{"role": "system", "content": system}, {"role": "user", "content": user}], api_base=route.api_base, max_tokens=most, timeout=crew.settings.llm_timeout_s)
-            got: Any = asyncio.run_coroutine_threadsafe(call, aio[0]).result(MODEL_WAIT_S)
+            got: Any = asyncio.run_coroutine_threadsafe(call, loop).result(MODEL_WAIT_S)
         except (llm_mod.LLMError, TimeoutError) as exc:
             raise WebError("The AI model did not answer.", 502) from exc
         llm_mod.record_usage(got)

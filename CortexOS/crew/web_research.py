@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
-from CortexOS.crew import gather_page, trail, web_check, web_find, web_read, web_store
+from CortexOS.crew import gather_page, trail, web_check, web_find, web_read, web_store, web_text
 from CortexOS.crew.web_store import (
     DONE,
     FAILED,
@@ -98,6 +98,11 @@ NOTES = (
     "claim: one short sentence in the language of the question that says no more than the page says. "
     "words: the exact words of the page that say it, copied letter by letter, one piece, 5 to 50 words. Every figure and date in the claim must stand in these words. "
     'If the page does not answer it, give {"notes": []}.'
+)
+DOUBT = (
+    "You check notes. " + _DATA + " Each note has a claim and the words of a page that should say it. "
+    'Answer with JSON only: {"doubt": [2, 5]}, the numbers of the notes whose words do not say what the claim says: another subject, more than is said, a guess, a mood that is not there. '
+    'When all are fine, give {"doubt": []}.'
 )
 WRITE = (
     "You write a short report for a busy owner of a small company, from numbered notes and from nothing else. " + _DATA + " "
@@ -432,6 +437,8 @@ class Run:
         self.write(lambda b: b.update(phase="write"))
         body = self.body
         good = {x["n"]: x for x in body["notes"] if x["state"] == web_check.OK}
+        if good:
+            self.doubt(good)
         if not good:
             self.write(lambda b: b.update(phase="done", report={"title": b["question"][:120], "answer": [], "sections": [], "rest": [], "by": "rules", "fixed": 0}))
             return
@@ -441,6 +448,32 @@ class Run:
             got = self.ask(WRITE, json.dumps({"question": body["question"]}, ensure_ascii=False) + "\n" + _page_mark(json.dumps({"notes": lines}, ensure_ascii=False)), 3500)
         made = compose(got, body["question"], body["parts"], good)
         self.write(lambda b: b.update(phase="done", report=made))
+
+
+    def doubt(self, good: dict[int, dict[str, Any]]) -> None:
+        """A second look by the model, at claims that are not simply the words themselves. It can only take away: code said ok before, and nothing it says makes a claim ok."""
+        ask = [{"note": n, "claim": x["claim"], "words": x["words"]} for n, x in good.items() if web_text.find(x["words"], x["claim"]) is None][:80]
+        if not ask:
+            return
+        try:
+            got = self.ask(DOUBT, _page_mark(json.dumps({"notes": ask}, ensure_ascii=False)), 400).get("doubt")
+        except WebError:
+            return
+        numbers = {n for n in got if isinstance(n, int) and not isinstance(n, bool) and n in good} if isinstance(got, list) else set()
+        for n in numbers:
+            del good[n]
+        if numbers:
+
+            def put(b: dict[str, Any]) -> None:
+                for x in b["notes"]:
+                    if x["n"] in numbers:
+                        x.update(state=web_check.UNSURE, why="A second look says that the words do not say this.")
+                for p in b["parts"]:
+                    p["found"] = sum(x["part"] == p["n"] and x["state"] == web_check.OK for x in b["notes"])
+                    if p["state"] == "done" and not p["found"]:
+                        p.update(state="nothing", why="No page that was read answers this for certain.")
+
+            self.write(put)
 
 
 def compose(got: Mapping[str, Any], question: str, asked: list[dict[str, Any]], good: dict[int, dict[str, Any]]) -> dict[str, Any]:
@@ -495,8 +528,11 @@ def compose(got: Mapping[str, Any], question: str, asked: list[dict[str, Any]], 
 def _point(text: str, on: list[int], good: dict[int, dict[str, Any]]) -> dict[str, Any]:
     """``sources`` counts who says the figure, over all notes and not only the ones the writer named."""
     figure = bool(web_check.figures(text))
-    owners = web_check.backing(text, [(x["owner"], x["claim"], x["words"]) for x in good.values()]) if figure else {good[n]["owner"] for n in on}
-    return {"text": text, "notes": on, "figure": figure, "sources": max(1, len(owners))}
+    if not figure:
+        return {"text": text, "notes": on, "also": [], "figure": False, "sources": len({good[n]["owner"] for n in on})}
+    named = [(n, good[n]["owner"], good[n]["claim"], good[n]["words"]) for n in dict.fromkeys([*on, *good])]
+    owners = web_check.backing(text, named)
+    return {"text": text, "notes": on, "also": [n for n in owners.values() if n not in on], "figure": True, "sources": max(1, len(owners))}
 
 
 # -- from outside -----------------------------------------------------------------------------
@@ -521,6 +557,7 @@ def start(question: str, depth: str, by: By) -> dict[str, Any]:
     if parts.model is None or not parts.model_ready():
         raise WebError("No AI model is connected, so there is nobody to read the pages. Connect one first.", 503)
     store = web_store.current()
+    store.room_for("research")
     words, hits = web_find.look("search", question)  # what is in the question ends up in the searches, so it is asked about once, here
     body: dict[str, Any] = {
         "question": words, "depth": depth, "limits": DEPTHS[depth], "allowed": [], "phase": "split", "parts": [], "pages": [], "notes": [], "report": None, "limit": "", "why": "",
@@ -553,6 +590,7 @@ def go_on(job: str, viewer: str | None, *, wrap: bool = False) -> None:
         raise WebError("This is not waiting to go on.", 409)
     if wrap and not any(x["state"] == web_check.OK for x in row["body"]["notes"]):
         raise WebError("Nothing was found yet that a report could stand on.", 409)
+    store.room_for("research")
     if old := _running.get(job):  # still letting go of its last page
         old.cut()
 

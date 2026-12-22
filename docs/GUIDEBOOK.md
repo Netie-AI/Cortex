@@ -14,11 +14,12 @@ For the engineer who installs Netie and looks after it. Made by `python -m Corte
 8. Find a fault (topic `fault`)
 9. Let an assistant look (topic `doors`)
 10. One copy for each company (topic `one-copy`)
-11. Versions
-12. Tools and checks
-13. Settings
-14. Limits
-15. Addresses
+11. What Netie does on the internet (topic `online`)
+12. Versions
+13. Tools and checks
+14. Settings
+15. Limits
+16. Addresses
 
 ## Start here
 
@@ -344,6 +345,20 @@ For a second company on the same server:
 `CREW_MANY_COMPANIES=1` lifts the rule. It is for the maker's own made-up test companies. Never set it where real customers' data
 is held. The program and its updates are the same for everyone, so a mended fault reaches every company with the next update.
 
+## What Netie does on the internet
+
+Switch search on with one of these. Reading a page and collecting a table work without it.
+
+- Your own SearXNG server: set `CREW_SEARCH_URL` to its address, and add `json` to `search: formats:` in its `settings.yml`.
+- A key for Brave Search or Tavily: the owner puts it in the Vault as "Something else", with that name.
+
+Only a query or an address goes out. A key or a password is taken out first. The name of a customer, an amount, a phone number or an
+address from the record waits for a person's yes. All of it is listed on the Online page, under "What went out".
+
+Netie never signs in to a website, never answers a check that a person is there, and never goes round a block, a payment or a
+site's robots.txt. A page that refuses is shown as refused, with the reason. It does not collect private people's contact details.
+One website is asked at most once every 2 seconds, for at most 200 pages.
+
 ## Versions
 
 | Part | Version |
@@ -499,6 +514,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_RUNTIME_BACKEND` | `config.py` |
 | `CREW_SANDBOX_IMAGE` | `sandbox_settings.py` |
 | `CREW_SANDBOX_PROVIDER` | `sandbox_settings.py` |
+| `CREW_SEARCH_URL` | `web_find.py` |
 | `CREW_SIGNIN` | `signin.py` |
 | `CREW_SPACE_URL` | `appshell.py` |
 | `CREW_TEAMMATE_WORKSPACE` | `sandbox_settings.py` |
@@ -747,6 +763,24 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/vault/{item_id}/test` | POST | `vault_routes.py` |
 | `/crew/vault/{item_id}` | DELETE | `vault_routes.py` |
 | `/crew/vault` | GET | `vault_routes.py` |
+| `/crew/web/asks/{ask_id}/answer` | POST | `web_routes.py` |
+| `/crew/web/asks` | GET | `web_routes.py` |
+| `/crew/web/collect/{job}/again` | POST | `web_routes.py` |
+| `/crew/web/collect/{job}/csv` | GET | `web_routes.py` |
+| `/crew/web/collect/{job}/go` | POST | `web_routes.py` |
+| `/crew/web/collect/{job}/stop` | POST | `web_routes.py` |
+| `/crew/web/collect/{job}` | DELETE, GET | `web_routes.py` |
+| `/crew/web/collect` | GET, POST | `web_routes.py` |
+| `/crew/web/look-again` | POST | `web_routes.py` |
+| `/crew/web/outs` | GET | `web_routes.py` |
+| `/crew/web/pages/{page}` | GET | `web_routes.py` |
+| `/crew/web/research/{job}/doc` | POST | `web_routes.py` |
+| `/crew/web/research/{job}/go` | POST | `web_routes.py` |
+| `/crew/web/research/{job}/stop` | POST | `web_routes.py` |
+| `/crew/web/research/{job}/words/{note}` | GET | `web_routes.py` |
+| `/crew/web/research/{job}` | DELETE, GET | `web_routes.py` |
+| `/crew/web/research` | GET, POST | `web_routes.py` |
+| `/crew/web/state` | GET | `web_routes.py` |
 | `/work-map/people/{person_id}/import` | POST | `work_map_routes.py` |
 | `/work-map/people/{person_id}/jobs/{job_id}/hand-over` | POST | `work_map_routes.py` |
 | `/work-map/people/{person_id}/jobs` | GET | `work_map_routes.py` |
