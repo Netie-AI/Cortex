@@ -1,12 +1,16 @@
 # Start Netie Crew, Cortex and Pointer on this Windows computer, for one person to use here.
 # Everything listens on 127.0.0.1 only. Close this window to stop it all.
 # Needs git, uv, Node and the Claude command line (signed in). First run takes about 10 minutes.
-param([string]$Folder = (Join-Path $env:USERPROFILE "NetieCrew"), [switch]$NoUpdate)
+# Set NETIE_CREW_FOLDER to keep everything in another folder. start.log there says how far it got.
+param([string]$Folder = $(if ($env:NETIE_CREW_FOLDER) { $env:NETIE_CREW_FOLDER } else { Join-Path $env:USERPROFILE "NetieCrew" }), [switch]$NoUpdate)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 $started = @()
 
-function Say($text) { Write-Host $text }
+function Say($text) {
+    Write-Host $text
+    try { Add-Content -Path (Join-Path $Folder "start.log") -Value "$(Get-Date -Format 'HH:mm:ss') $text" } catch { }
+}
 function Need($name, $how) {
     $found = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $found) { throw "$name is missing. $how" }
@@ -105,7 +109,7 @@ try {
     Start-Process "http://127.0.0.1:8021/app"
     Read-Host "Press Enter here to stop everything"
 } catch {
-    Write-Host "STOPPED: $($_.Exception.Message)" -ForegroundColor Red
+    Say "STOPPED: $($_.Exception.Message)"
     Read-Host "Press Enter to close"
 } finally {
     foreach ($p in $started) {
