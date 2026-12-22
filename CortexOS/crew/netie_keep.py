@@ -189,6 +189,10 @@ def _luhn(digits: str) -> bool:
 
 def never_kept(text: str, names: Iterable[str] = (), firms: Iterable[str] = (), *, only_work: bool = True) -> str:
     """Why this may not be kept, in one sentence, or nothing. ``only_work``: about a person, only what is about work."""
+    if "[hidden: a card number]" in text:
+        return NO_NUMBERS
+    if "[hidden: a " in text:  # covered before it came here, and what is left of the sentence is about a way in
+        return NO_SECRETS
     if any(rule.search(text) for rule in (_PASS, _CODES, _WIFI, _LOGIN, _LOGIN_PAIR, _KEY, _LONG)):
         return NO_SECRETS
     if _IDENTITY.search(text) or _BANK.search(text) or any(_luhn(re.sub(r"\D", "", m[0])) for m in _CARD.finditer(text)):

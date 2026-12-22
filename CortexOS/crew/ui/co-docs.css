@@ -2,6 +2,7 @@
 
 /* ---- the top of the four lists ---- */
 .ds-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 0 22px; } .ds-top .acts { margin-left: auto; }
+@media (min-width: 1081px) { .page__in > .ds-top:first-child { margin-top: -49px; min-height: 34px; padding-right: 128px; } .has-dock .page__in > .ds-top:first-child { padding-right: 0; } }
 .ds-find { position: relative; flex: 0 1 340px; } .ds-find .ico { position: absolute; left: 10px; top: 50%; width: 16px; height: 16px; margin-top: -8px; color: var(--mute); pointer-events: none; } .ds-find .input { padding-left: 32px; }
 .page--docs mark { background: var(--ask-soft); color: inherit; border-radius: 2px; box-shadow: 0 0 0 1px var(--ask-soft); } .ds-gone { margin: 0 0 14px; color: var(--mute); } .ds-foot { margin: 18px 0 0; font-size: var(--s-table); }
 
@@ -23,6 +24,7 @@
 
 /* ---- the page a doc is written on ---- */
 .page--docs:has(> .dx-page) { margin: 0 auto; } .dx-page { margin: 0 auto; } .dx-top { display: flex; align-items: center; gap: 12px; min-height: 32px; margin: 0 0 clamp(8px, 3vh, 34px); } .dx-acts { display: flex; align-items: center; gap: 2px; margin-left: auto; } .dx-acts .btn { font-weight: 500; }
+@media (min-width: 1081px) { .page__in > .dx-page:first-child > .dx-top:first-child { margin-top: -49px; padding-right: 128px; } .has-dock .page__in > .dx-page:first-child > .dx-top:first-child { padding-right: 0; } }
 .dx-state { color: var(--mute); font-size: var(--s-table); } .dx-state[data-s="offline"] { color: var(--ask); font-weight: 600; } .dx-state[data-s="refused"] { color: var(--bad); font-weight: 600; } .has-doc .co-offline { display: none; }
 .dx-faces { display: flex; gap: 5px; } .dx-face { max-width: 110px; padding: 1px 9px; border-radius: 10px; background: var(--c); color: #fff; font-size: 12px; font-weight: 600; line-height: 19px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: said var(--t-open) var(--spring); }
 .dx-sheet { display: grid; grid-template-columns: minmax(0, 720px); justify-content: center; gap: 0 36px; } .dx-sheet.has-side { grid-template-columns: minmax(0, 720px) 292px; } .dx-text { position: relative; min-width: 0; padding: 0 0 12vh; }

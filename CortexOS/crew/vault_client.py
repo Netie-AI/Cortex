@@ -33,6 +33,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
+from CortexOS.crew import secret_mask
 from CortexOS.integrations import openvault_client
 
 PREFIX = "ov:"
@@ -53,6 +54,7 @@ ASKING: ContextVar[str] = ContextVar("crew_vault_asking", default="")
 _ID = re.compile(r"[A-Za-z0-9_-]{6,80}")
 _WHO = re.compile(r"\w[\w ._:@-]{0,79}")
 
+OFF = "The vault is locked: it is not switched on for this copy of Netie. Ask whoever set Netie up to switch it on."
 DOWN = "The vault is locked: OpenVault is not running on this computer. Start it, then try again."
 SEALED = "The vault is locked. Open OpenVault and unlock it, then try again."
 NOT_JOINED = "The vault is locked: this app is not joined to OpenVault yet. Join it on the Vault page."
@@ -163,7 +165,7 @@ def _call(
     Only POST: an id or a secret never sits in an address, so it cannot reach an access log.
     """
     if os.environ.get("CREW_OPENVAULT", "1") == "0":
-        raise VaultLocked("The vault is locked: OpenVault is switched off for this app (CREW_OPENVAULT=0).", "down")
+        raise VaultLocked(OFF, "off")
     held = _link().get("token", "") if token is None else token
     if token is None and not held:
         _reach()
@@ -249,6 +251,10 @@ def _who(name: Any) -> str:
     return text
 
 
+#: Fields that are no secret, and may well be in the name a person gives.
+_SHOWN = frozenset({"user", "email", "address", "host", "port", "shop", "site", "url", "name", "region", "account"})
+
+
 def _item(row: Mapping[str, Any]) -> dict[str, Any]:
     return {**{k: v for k, v in row.items() if k != "id"}, "ref": PREFIX + str(row.get("id") or "")}
 
@@ -258,6 +264,10 @@ def add(
 ) -> dict[str, Any]:
     """Save and test. Gives what :func:`describe` gives. A service that says no saves nothing."""
     allowed = [PART_FOR.get(service, service)] if helpers is None else [_who(h) for h in helpers]
+    for name, value in fields.items():  # a name is shown in lists and in Activity, so the secret itself is no name
+        if name not in _SHOWN and len(str(value)) >= 4:
+            label = label.replace(str(value), "").strip()
+    label = secret_mask.kept(label)
     body = {
         "service": service, "label": label, "fields": dict(fields), "untested": untested,
         "helpers": [{"helper": h, "until": None} for h in allowed],

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -16,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 
 from CortexOS.crew import (
+    care_faults,
     company,
     docs_find,
     docs_forms,
@@ -474,7 +476,8 @@ def build_docs_router(
         if got is None:
             return html_page(docs_forms.note("This form is closed", "Ask the person who gave you the link for a new one.", look), 404)
         if sent:
-            return html_page(docs_forms.note("Thank you", "Your answer was sent.", look))
+            covered = " There was a password or a card number in it. It was covered and not kept. If it was real, change it." if sent == 2 else ""
+            return html_page(docs_forms.note("Thank you", f"Your answer was sent.{covered}", look))
         return html_page(docs_forms.page(got, look))
 
     @whole.post("/form/{link}", include_in_schema=False)
@@ -482,22 +485,32 @@ def build_docs_router(
         from starlette.concurrency import run_in_threadpool
 
         origin = request.headers.get("origin", "")
-        if origin and origin != "null" and origin.split("://", 1)[-1] != request.headers.get("host", ""):
+        if origin and origin.split("://", 1)[-1] != request.headers.get("host", ""):
             raise HTTPException(403, "Another website asked for this, so it was refused.")
-        raw = await _bytes(request, docs_forms.MAX_BODY, "That is too much at once.")
+        try:
+            raw = await _bytes(request, docs_forms.MAX_BODY, "That is too much at once.")
+        except HTTPException as exc:
+            return html_page(docs_forms.note("That is too much at once", "Nothing was sent. Go back, make the answers shorter and send them again.", look), exc.status_code)
 
         def take() -> Response:
             got = forms.by_link(link)
             if got is None:
                 return html_page(docs_forms.note("This form is closed", "Nothing was sent. Ask the person who gave you the link for a new one.", look), 404)
-            given, once = docs_forms.read_post(got, raw)
             try:
-                forms.from_link(link, given, once, at)
+                given, once = docs_forms.read_post(got, raw)
+            except DocError as exc:
+                return html_page(docs_forms.note("That is too much at once", "Nothing was sent. Go back, make the answers shorter and send them again.", look), exc.code)
+            try:
+                covered = forms.from_link(link, given, once, at)
             except docs_forms.Wrong as exc:
                 return html_page(docs_forms.page(got, look, given, exc.by, once=once), 422)
             except DocError as exc:
                 return html_page(docs_forms.page(got, look, given, top=str(exc), once=once), exc.code)
-            return RedirectResponse(f"/form/{link}?sent=1", 303, docs_forms.PAGE_HEADERS)
+            except (OSError, sqlite3.Error) as exc:
+                if not care_faults.disk_full(exc):
+                    raise
+                return html_page(docs_forms.page(got, look, given, top="Your answer could not be kept, because the computer behind this form has no room left. Tell the person who gave you the link, and send it again later.", once=once), 507)
+            return RedirectResponse(f"/form/{link}?sent={2 if covered else 1}", 303, docs_forms.PAGE_HEADERS)
 
         return await run_in_threadpool(take)
 

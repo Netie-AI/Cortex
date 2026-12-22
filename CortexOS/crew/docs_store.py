@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from CortexOS.crew import activity, docs_text, find_index
+from CortexOS.crew import activity, docs_text, find_index, secret_mask
 from CortexOS.crew.docs_text import Block, DocError
 
 log = logging.getLogger(__name__)
@@ -95,6 +95,10 @@ class DocsStore:
         with self.db() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(_SCHEMA)
+
+        # Held open and never used: while it is, the small files SQLite needs beside this one stay, and docs can be read on a full disk.
+        self._held = sqlite3.connect(self.path, timeout=20, check_same_thread=False)
+        self._held.execute("SELECT COUNT(*) FROM docs").fetchone()
 
     @contextmanager
     def db(self) -> Iterator[sqlite3.Connection]:
@@ -187,6 +191,7 @@ class DocsStore:
     def _keep(self, db: sqlite3.Connection, row: Mapping[str, Any] | None, doc_id: str, title: str, blocks: list[Block], who: str, why: str = "") -> int:
         """The doc as it is from now on, its version and its links."""
         at = activity.now()
+        title, blocks = secret_mask.kept(title), secret_mask.kept(blocks)
         md = docs_text.to_md(blocks)
         said = json.dumps(blocks, ensure_ascii=False)
         number = row["version"] + 1 if row else 1
@@ -374,7 +379,7 @@ class DocsStore:
         if yes is not True and yes is not False:
             raise DocError("Please say yes or no.")
         ids = change_ids if isinstance(change_ids, list) else []
-        if not 0 < len(ids) <= MAX_WAITING or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        if not 0 < len(ids) <= MAX_WAITING or not all(isinstance(i, int) and not isinstance(i, bool) and abs(i) < 2**62 for i in ids):
             raise DocError("Please say which changes.")
         lost = 0
         with self.lock:

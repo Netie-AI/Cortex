@@ -5,12 +5,13 @@
   const { h, svg, btn, api } = Co;
   const $ = (id) => document.getElementById(id);
   const SAID = { brief: ["gave", "a job"], tell: ["told"], ask: ["asked"], reply: ["answered"], report: ["reported to"], broadcast: ["told"], answer: ["answered"], stopped: ["stopped"], you: ["told"] };
-  const num = (n) => Number(n || 0).toLocaleString("en-GB");
   const ms = (t) => { const d = Co.stamp(t); return d ? d.getTime() : 0; };
   const clock = (t) => Co.clock(Co.stamp(t));
-  function lasted(n) { const s = Math.max(0, Math.round(n / 1000)), m = Math.floor(s / 60); return s < 60 ? `${s} s` : m < 60 ? `${m} min ${s % 60} s` : `${Math.floor(m / 60)} h ${m % 60} min`; }
+  function lasted(n) { const s = Math.max(0, Math.round(n / 1000)), m = Math.floor(s / 60); return s < 60 ? `${s} s` : m < 60 ? `${m} min${s % 60 ? ` ${s % 60} s` : ""}` : `${Math.floor(m / 60)} h ${m % 60} min`; }
+  /* A finished time in words. What was over at once needs no figure and no time line. */
+  const SHORT = 60000, took = (n) => n < SHORT ? "less than a minute" : lasted(n);
   const text = (el, v) => { if (el.textContent !== v) el.textContent = v; };
-  const plain = (t) => t.replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/^#{1,6} /gm, "").replace(/`([^`\n]+)`/g, "$1");
+  const plain = (t) => t.replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/^#{1,6} /gm, "").replace(/`([^`\n]+)`/g, "$1").replace(/^[-*] /gm, "\u2022 ");
   const active = (p) => ["working", "waiting", "needs_you", "paused"].includes(p.state);
   const wide = matchMedia("(min-width: 1081px)"), choice = {};
   let room = null;
@@ -40,7 +41,7 @@
         h("section", { class: "lanes", "aria-label": "Who does what" }, h("div", { class: "lanes__in" }, this.lanes, this.wires, h("div", { class: "lanes__time", "aria-hidden": "true" }, this.from, this.to)), this.none),
         h("section", { class: "talk", "aria-label": "Talk" }, h("h2", {}, "Talk"), h("div", { class: "talk__wrap" }, this.log, this.more), this.form, this.past));
       this.el = h("div", { class: "team" },
-        h("header", { class: "team__top" }, h("div", { class: "team__name" }, Co.link("Back to the chat", "#/messages/" + encodeURIComponent(space), "up"), this.head = h("h1"), this.title, this.sum), h("div", { class: "acts" }, this.jobs, this.stop, this.add)),
+        h("header", { class: "team__top" }, h("div", { class: "team__name" }, this.head = h("h1"), this.title, this.sum), h("div", { class: "acts" }, this.jobs, this.stop, this.add)),
         this.askBox, h("div", { class: "team__tabs", role: "group", "aria-label": "Show" }, this.tabs), this.main);
       this.tab("team"); this.show(first);
     }
@@ -91,9 +92,9 @@
     }
     words() {
       const v = this.view, j = v.job; if (!j) { text(this.sum, "Give a helper something to do, or write to " + v.name + "."); return; }
-      const on = v.helpers.filter(active).length, took = lasted((j.live ? this.now() : ms(j.ended_at)) - ms(j.started_at));
+      const on = v.helpers.filter(active).length, spent = (j.live ? this.now() : ms(j.ended_at)) - ms(j.started_at);
       const lead = { working: !on ? "Working" : on === v.helpers.length ? `${Co.some(on, "helper")} working` : `${on} of ${v.helpers.length} helpers working`, needs_you: "Waiting for your answer", paused: "Paused until you answer", done: "Finished", stopped: "Stopped before the end", failed: "The job broke off" }[j.state] || "";
-      text(this.sum, `${lead}. ${took}, ${num(j.tokens)}${j.token_limit ? ` of ${num(j.token_limit)}` : ""} tokens.`); this.sum.dataset.state = j.state;
+      text(this.sum, j.live ? `${lead}, ${lasted(spent)} so far.` : `${lead}, ${Co.niceDay(j.ended_at)} ${clock(j.ended_at)}. It took ${took(spent)}.`); this.sum.dataset.state = j.state;
     }
     drawAsks() {
       const ids = new Set(this.view.asks.map((a) => a.id)); for (const [id, el] of this.asks) if (!ids.has(id)) { el.remove(); this.asks.delete(id); }
@@ -133,19 +134,21 @@
     span() { const j = this.view.job, a = ms(j.started_at), b = j.live ? this.now() : ms(j.ended_at); return [a, Math.max(b, a + 10000)]; }
     draw() {
       const j = this.view?.job; if (!j || !this.lanes.isConnected) return;
+      this.lanes.parentNode.classList.toggle("is-short", !j.live && ms(j.ended_at) - ms(j.started_at) < SHORT);
       const [a, b] = this.span(), end = j.live ? this.now() : b, pct = (t) => Math.min(100, Math.max(0, (t - a) / (b - a) * 100));
       text(this.from, clock(j.started_at)); text(this.to, j.live ? "Now" : clock(j.ended_at));
       for (const r of this.rows.values()) {
         const p = r.p, bars = p.work.map((w) => [pct(ms(w.from)), pct(w.to ? ms(w.to) : b)]);
         while (r.bar.children.length > bars.length) r.bar.lastChild.remove(); while (r.bar.children.length < bars.length) r.bar.append(h("i"));
         bars.forEach(([x, y], k) => { r.bar.children[k].style.left = x + "%"; r.bar.children[k].style.width = `max(6px, ${y - x}%)`; });
-        text(r.cap, p.work.length ? `${lasted(p.work.reduce((n, w) => n + Math.max(0, (w.to ? ms(w.to) : end) - ms(w.from)), 0))}, ${num(p.tokens)} tokens` : "");
+        const worked = p.work.reduce((n, w) => n + Math.max(0, (w.to ? ms(w.to) : end) - ms(w.from)), 0);
+        text(r.cap, p.work.length && worked >= SHORT ? `Worked ${lasted(worked)}.` : "");
       }
       this.drawWires(pct);
     }
     drawWires(pct) {
       const box = this.lanes.parentNode, W = box.clientWidth, H = this.lanes.offsetHeight, out = []; this.wires.setAttribute("width", W); this.wires.setAttribute("height", H);
-      if (wide.matches && W) {
+      if (wide.matches && W && !box.classList.contains("is-short")) {
         const at = (id) => { const r = this.rows.get(id); if (!r) return null; const t = r.bar.getBoundingClientRect(), o = box.getBoundingClientRect(); return { x: t.left - o.left, w: t.width, y: t.top - o.top + t.height / 2 }; };
         const used = new Map();
         for (const t of this.view.talk) {

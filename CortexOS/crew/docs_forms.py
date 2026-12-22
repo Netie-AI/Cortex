@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
 
-from CortexOS.crew import activity, company, docs_text
+from CortexOS.crew import activity, company, docs_text, secret_mask
 from CortexOS.crew.docs_store import DocsStore, one_line
 from CortexOS.crew.docs_text import DocError
 
@@ -102,7 +102,7 @@ def check_form(body: Mapping[str, Any]) -> dict[str, Any]:
     if len(intro) > 1500:
         raise DocError("The words above the questions are too long. Please keep them under 1500 characters.")
     target = body.get("target")
-    if target not in TARGETS:
+    if not isinstance(target, str) or target not in TARGETS:
         raise DocError("Say what an answer becomes: customers, tasks or a table.")
     given = body.get("questions")
     if not isinstance(given, list) or not 0 < len(given) <= MAX_QUESTIONS or not all(isinstance(q, Mapping) for q in given):
@@ -112,7 +112,7 @@ def check_form(body: Mapping[str, Any]) -> dict[str, Any]:
         label = one_line(q.get("label"), 200, f"Question {n}")
         if not label:
             raise DocError(f"Write question {n}, or take it out.")
-        if q.get("type") not in TYPES:
+        if not isinstance(q.get("type"), str) or q["type"] not in TYPES:
             raise DocError(f"Say what kind of answer '{label}' has.")
         rid = str(q.get("id") or "")
         one: dict[str, Any] = {
@@ -120,12 +120,14 @@ def check_form(body: Mapping[str, Any]) -> dict[str, Any]:
             "label": label, "help": one_line(q.get("help"), 300, "The hint"), "type": q["type"], "required": q.get("required") is True,
         }  # fmt: skip
         if q["type"] in {"choice", "many"}:
-            options = [one_line(o, 120, "A choice") for o in q.get("options") or [] if isinstance(o, str)]
+            options = [one_line(o, 120, "A choice") for o in (q.get("options") if isinstance(q.get("options"), list) else []) if isinstance(o, str)]
             options = list(dict.fromkeys(o for o in options if o))
             if not 2 <= len(options) <= 40:
                 raise DocError(f"'{label}' needs 2 to 40 choices.")
             one["options"] = options
         to = q.get("to") or ""
+        if not isinstance(to, str):
+            raise DocError(f"Say what '{label}' fills in.")
         if to:
             field = TARGETS[target].get(to)
             if field is None or q["type"] not in field[1]:
@@ -178,7 +180,17 @@ def check_answers(questions: list[dict[str, Any]], given: Mapping[str, Any]) -> 
         out[q["id"]] = value
     if wrong:
         raise Wrong(wrong, {q["id"]: q["label"] for q in questions})
+    for q in questions:
+        if q["type"] in {"line", "text", "phone", "number"} and out[q["id"]]:
+            out[q["id"]] = _covered(q["label"], out[q["id"]])
     return out
+
+
+def _covered(label: str, value: str) -> str:
+    """The answer without a password in it. The question counts as words before it: "Wifi password" says what the answer is."""
+    asked = " ".join(label.split()).rstrip("?:.! ") + ": "
+    done = secret_mask.kept(asked + value)
+    return str(done[len(asked):] if done.startswith(asked) else secret_mask.kept(value))
 
 
 def said(value: Any) -> str:
@@ -273,17 +285,18 @@ class Forms:
                 raise DocError("That is a lot of answers in a short time. Please wait ten minutes and send it again.", 429)
             mine.append(now)
 
-    def from_link(self, link: str, given: Mapping[str, Any], once: str, place: str) -> None:
-        """An answer from the link page. It waits for the owner."""
+    def from_link(self, link: str, given: Mapping[str, Any], once: str, place: str) -> bool:
+        """An answer from the link page. It waits for the owner. True when a password in it was covered."""
         form = self.by_link(link)
         if form is None:
             raise DocError("This form is closed.", 404)
+        noted = secret_mask.noting()
         body = check_answers(form["questions"], given)
         once = "link-" + hashlib.sha256((once[:100] or secrets.token_hex(16)).encode()).hexdigest()[:32]
         since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
         with self.docs.db() as db:
             if db.execute("SELECT 1 FROM answers WHERE form_id = ? AND once = ?", (form["id"], once)).fetchone():
-                return  # the same page sent twice
+                return bool(noted)  # the same page sent twice
             if form["waiting"] >= MAX_WAITING:
                 raise DocError("This form is full for now. Please tell the person who gave it to you.", 429)
             if db.execute("SELECT COUNT(*) AS n FROM answers WHERE form_id = ? AND once LIKE 'link-%' AND at > ?", (form["id"], since)).fetchone()["n"] >= FORM_HOUR:
@@ -294,18 +307,20 @@ class Forms:
                 (form["id"], once, activity.now(), json.dumps(body, ensure_ascii=False)),
             )
         self.docs.told("form link", "forms.answer", f"form {form['id']}")
+        return bool(noted)
 
     def from_here(self, form_id: str, given: Any, who: str) -> dict[str, Any]:
         """An answer by somebody who works here: it goes in at once."""
         form = self.get(form_id)
         body = check_answers(form["questions"], given if isinstance(given, Mapping) else {})
-        record = self._make(form, body, who)
         at = activity.now()
-        with self.docs.db() as db:
-            db.execute(
-                "INSERT INTO answers (form_id, once, at, who, body, state, record, ended_at, ended_by) VALUES (?, ?, ?, ?, ?, 'accepted', ?, ?, ?)",
-                (form_id, uuid.uuid4().hex, at, who, json.dumps(body, ensure_ascii=False), record, at, who),
-            )
+        with self.docs.db() as db:  # the answer first: when the record cannot be made, neither is kept
+            n = db.execute(
+                "INSERT INTO answers (form_id, once, at, who, body, state, ended_at, ended_by) VALUES (?, ?, ?, ?, ?, 'accepted', ?, ?)",
+                (form_id, uuid.uuid4().hex, at, who, json.dumps(body, ensure_ascii=False), at, who),
+            ).lastrowid
+            record = self._make(form, body, who)
+            db.execute("UPDATE answers SET record = ? WHERE n = ?", (record, n))
         self.docs.told(who, "forms.answer", f"form {form_id}")
         return {"record": record}
 
@@ -331,30 +346,24 @@ class Forms:
         if yes is not True and yes is not False:
             raise DocError("Please say yes or no.")
         ids = answer_ids if isinstance(answer_ids, list) else []
-        if not 0 < len(ids) <= MAX_WAITING or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        if not 0 < len(ids) <= MAX_WAITING or not all(isinstance(i, int) and not isinstance(i, bool) and abs(i) < 2**62 for i in ids):
             raise DocError("Please say which answers.")
         form = self.get(form_id)
         done, problems = 0, []
         for n in dict.fromkeys(ids):
-            # taken first, so two presses at once make one record
-            with self.docs.db() as db:
-                row = db.execute("SELECT * FROM answers WHERE n = ? AND form_id = ? AND state = 'waiting'", (n, form["id"])).fetchone()
-                if row is None:
-                    problems.append("One was answered already.")
-                    continue
-                db.execute("UPDATE answers SET state = ?, ended_at = ?, ended_by = ? WHERE n = ?", ("accepted" if yes else "refused", activity.now(), who, n))
-            if yes:
-                try:
-                    record = self._make(form, json.loads(row["body"]), who)
-                except Exception as exc:
-                    with self.docs.db() as db:
-                        db.execute("UPDATE answers SET state = 'waiting', ended_at = NULL, ended_by = NULL WHERE n = ?", (n,))
-                    if not isinstance(exc, company.CompanyError):
-                        raise
-                    problems.append(f"Not taken in: {exc}")
-                    continue
+            try:
+                # One change: two presses at once make one record, and an answer whose record cannot be made still waits.
                 with self.docs.db() as db:
-                    db.execute("UPDATE answers SET record = ? WHERE n = ?", (record, n))
+                    row = db.execute("SELECT * FROM answers WHERE n = ? AND form_id = ? AND state = 'waiting'", (n, form["id"])).fetchone()
+                    if row is None:
+                        problems.append("One was answered already.")
+                        continue
+                    db.execute("UPDATE answers SET state = ?, ended_at = ?, ended_by = ? WHERE n = ?", ("accepted" if yes else "refused", activity.now(), who, n))
+                    if yes:
+                        db.execute("UPDATE answers SET record = ? WHERE n = ?", (self._make(form, json.loads(row["body"]), who), n))
+            except company.CompanyError as exc:
+                problems.append(f"Not taken in: {exc}")
+                continue
             done += 1
         self.docs.told(who, "forms.accept" if yes else "forms.refuse", f"form {form['id']}", answers=done)
         return {"done": done, "problems": problems}
@@ -400,7 +409,7 @@ class Forms:
         for r, line in enumerate(lines, 1):
             for c, value in enumerate(line, 1):
                 cell = sheet.cell(row=r, column=c)
-                if r > 1 and kinds[c - 1] == "number" and value:
+                if r > 1 and kinds[c - 1] == "number" and value and _NUMBER.fullmatch(value):
                     cell.value = float(value.replace(",", ""))
                 else:
                     cell.value = ILLEGAL_CHARACTERS_RE.sub("", str(value))
@@ -415,7 +424,9 @@ class Forms:
 
 PAGE_HEADERS = {
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-    "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex",
+    "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex",
+    # Not "no-referrer": then a browser says "Origin: null" when the form is sent, and nothing that hides where it comes from is taken.
+    "Referrer-Policy": "same-origin",
 }  # fmt: skip
 _CSS = """
 body { min-height: 100dvh; height: auto; } main { max-width: 620px; margin: 0 auto; padding: 5vh 20px 60px; }

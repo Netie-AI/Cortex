@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from CortexOS.crew import companies, gather_clean, gather_page, gather_read
+from CortexOS.crew import companies, gather_clean, gather_page, gather_read, secret_mask
 from CortexOS.crew.gather_clean import Table
 
 if TYPE_CHECKING:
@@ -111,6 +111,13 @@ CREATE TABLE IF NOT EXISTS services (
   id TEXT PRIMARY KEY, setup_id TEXT NOT NULL REFERENCES setups(id), service TEXT NOT NULL, fields TEXT NOT NULL,
   counts TEXT NOT NULL, last_read TEXT NOT NULL, problem TEXT NOT NULL DEFAULT '');
 """
+
+
+def _named_cells(tables: list[Table]) -> Iterator[str]:
+    """Each cell with the heading it stands under, so that a column of passwords is seen as one. The first rows are enough."""
+    for t in tables:
+        for row in t.rows[:500]:
+            yield from (f"{label}: {cell}" for label, cell in zip(t.labels, row, strict=False) if isinstance(cell, str) and cell)
 
 
 class GatherError(ValueError):
@@ -561,6 +568,10 @@ class GatherStore:
         read: gather_read.Read | None, tables: list[Table], problems: list[str],
         answers: dict[str, bool] | None = None,
     ) -> None:
+        # The file is kept as it came. The words read out of it are for people and helpers, so a secret in them is covered.
+        text = read.text if read else ""
+        secret_mask.in_file("\n".join([text, *_named_cells(tables)]))
+        text = secret_mask.mask(text).text
         with self._db() as db:
             taken = {
                 r["name"]
@@ -605,7 +616,7 @@ class GatherStore:
                 "report = excluded.report, answers = excluded.answers, state = excluded.state",
                 (
                     source_id, setup_id, parent, name, read.kind if read else "unknown", origin,
-                    hashlib.sha256(data).hexdigest(), data, read.text if read else "",
+                    hashlib.sha256(data).hexdigest(), data, text,
                     json.dumps({"tables": report, "problems": problems}), json.dumps(answers or {}), state, _now(),
                 ),
             )

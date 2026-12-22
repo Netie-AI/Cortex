@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-from CortexOS.crew import outputs_deck, outputs_forecast, trail
+from CortexOS.crew import outputs_deck, outputs_forecast, secret_mask, trail
 from CortexOS.crew.outputs_figures import (
     Figure,
     OutputError,
@@ -514,7 +514,7 @@ def check_brand(name: Any, colors: Any, logo: Any) -> dict[str, Any]:
     kept = [str(c).strip().upper() for c in colors or []]
     if len(kept) > 2 or not all(_COLOUR.fullmatch(c) for c in kept):
         raise OutputError("Give one or two colours, each like #0F766E.")
-    return {"name": wanted, "colors": kept, "logo": _logo(logo) if logo else ""}
+    return {"name": secret_mask.kept(wanted), "colors": kept, "logo": _logo(logo) if logo else ""}
 
 
 def _logo(value: Any) -> str:
@@ -624,20 +624,22 @@ class Outputs:
         file_id = uuid.uuid4().hex
         plain = re.sub(r"[^\w .()-]+", " ", clean(title.replace("%", " percent"), 90))
         name = (" ".join(plain.split()).strip(" .") or "file") + f".{kind}"
-        part = self.root / f"{file_id}.part"
-        part.write_bytes(data)
-        os.replace(part, self.root / f"{file_id}.{kind}")
         made = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        with self._db() as db:
-            db.execute(
-                "INSERT INTO files (id, name, kind, size, who, space_id, created_at, private_to) VALUES (?,?,?,?,?,?,?,?)",
-                (file_id, name, kind, len(data), who, space_id, made, PRIVATE_TO.get()),
-            )
+        self._put(self.root / f"{file_id}.{kind}", data)
+        try:
+            with self._db() as db:
+                db.execute(
+                    "INSERT INTO files (id, name, kind, size, who, space_id, created_at, private_to) VALUES (?,?,?,?,?,?,?,?)",
+                    (file_id, name, kind, len(data), who, space_id, made, PRIVATE_TO.get()),
+                )
+        except BaseException:  # a file that is in no list would only take room
+            (self.root / f"{file_id}.{kind}").unlink(missing_ok=True)
+            raise
         if kind == "pptx":
             with _drawn_lock:
                 spec = _drawn_from.pop(hashlib.sha256(data).hexdigest(), None)
             if spec is not None:
-                (self.root / f"{file_id}.spec.json").write_text(json.dumps(spec), encoding="utf-8")
+                self._put(self.root / f"{file_id}.spec.json", json.dumps(spec).encode())
         file = self.file(file_id)
         if trail.in_job():
             trail.here().file(file)
@@ -685,9 +687,14 @@ class Outputs:
 
     @staticmethod
     def _put(path: Path, data: bytes) -> None:
+        """All of it or nothing."""
         part = path.with_name(f"{uuid.uuid4().hex}.part")
-        part.write_bytes(data)
-        os.replace(part, path)
+        try:
+            part.write_bytes(data)
+            os.replace(part, path)
+        except BaseException:
+            part.unlink(missing_ok=True)
+            raise
 
     def files(self, limit: int = 200, viewer: str = "") -> list[dict[str, Any]]:
         """The company's files, and those of ``viewer``'s own private threads."""

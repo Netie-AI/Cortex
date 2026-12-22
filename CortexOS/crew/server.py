@@ -943,7 +943,7 @@ def build_router(crew: CrewApp) -> APIRouter:
 
     @router.get("/search")
     async def search(q: str = "") -> list[dict[str, Any]]:
-        return crew.store.search(q)
+        return netie_routes.not_private(crew.store, crew.store.search(q), "space_id")
 
     @router.post("/computer")
     async def computer_host(body: ComputerIn) -> dict[str, Any]:

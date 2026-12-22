@@ -22,6 +22,8 @@ from pydantic import BaseModel
 
 from CortexOS.crew import (
     bots,
+    care_faults,
+    docs_find,
     file_peek,
     helper_chat,
     helper_kinds,
@@ -29,6 +31,7 @@ from CortexOS.crew import (
     outputs,
     pointer_bridge,
     questions,
+    secret_mask,
     sheets,
     table_calc,
 )
@@ -160,6 +163,8 @@ def _save(ws: SpaceWorkspace, path: Path, data: bytes) -> dict[str, Any]:
             os.unlink(tmp)
             raise
     except OSError as exc:
+        if care_faults.disk_full(exc):
+            raise
         raise HTTPException(400, "That file could not be saved under this name.") from exc
     return {"path": path.relative_to(ws.root).as_posix(), "size": len(data)}
 
@@ -204,6 +209,14 @@ def _save_readable(ws: SpaceWorkspace, path: Path, data: bytes) -> dict[str, Any
                     json.dump(copies, put)
                 os.replace(tmp, record)
         return out
+
+
+def _added(ws: SpaceWorkspace, path: Path, data: bytes) -> dict[str, Any]:
+    """A file a person gives a helper. It stays as it is; when it holds a password the person is told."""
+    out = _save_readable(ws, path, data)
+    if bots.customer_mode():
+        secret_mask.in_file(docs_find.words_in(path.name, data)[0])
+    return out
 
 
 def _make_copies(
@@ -498,7 +511,7 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
             body += chunk
             if len(body) > MAX_UPLOAD:
                 raise HTTPException(413, TOO_BIG)
-        return await asyncio.to_thread(_save_readable, ws, target, bytes(body))
+        return await asyncio.to_thread(_added, ws, target, bytes(body))
 
     @router.get("/bots/{bot_id}/routines")
     async def list_routines(bot_id: str) -> list[dict[str, Any]]:

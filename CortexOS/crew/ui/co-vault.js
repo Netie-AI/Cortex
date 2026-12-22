@@ -84,9 +84,28 @@
   }
 
   /* ---- locked, and joining ---- */
+  /* Why it is shut, in the words of the person at the shop, and what to do now. What only a technician can do
+     is in a note to copy, so nobody has to understand it to pass it on. */
+  const SHUT = {
+    off: { title: "The vault is not switched on yet", say: "It keeps your keys and passwords, so that helpers can use them without seeing them. This copy of Netie was set up without it.", steps: ["Ask the person who set up Netie to switch it on.", "Come back to this page and add your first key."],
+      note: "Please switch on the vault for Netie. Take CREW_OPENVAULT=0 out of its settings, start OpenVault on the same computer, then start Netie again." },
+    down: { title: "The vault is not running", say: "Your keys are safe in it, but it was not started on the computer Netie runs on.", steps: ["Start OpenVault on that computer.", "Press Try again."], note: "Please start OpenVault on the computer Netie runs on. Netie looks for it at CREW_OPENVAULT_URL." },
+    sealed: { title: "The vault is locked", say: "It locks itself when the computer starts again. Only you can open it.", steps: ["Open OpenVault on the computer Netie runs on and unlock it.", "Press Try again."] },
+    far: { title: "The vault is on another computer", say: "For safety it has to run on the same computer as Netie.", steps: ["Ask the person who set up Netie to start it there."], note: "Please run OpenVault on the same computer as Netie. CREW_OPENVAULT_URL points to another one." },
+    old: { title: "The vault needs an update", say: "The one that runs here is too old for this page.", steps: ["Ask the person who set up Netie to update OpenVault."], note: "Please update OpenVault on the computer Netie runs on. It is too old for Netie's Vault page." },
+    elsewhere: { title: "Open the vault at the other computer", say: "Nobody signs in to this Netie, so it cannot know who is asking. That is why keys and passwords can only be reached at the computer Netie runs on.", steps: ["Go to that computer, open Netie there and choose Vault.", "Or ask the person who set up Netie to turn sign-in on. Then you open the vault from here too, with your own password."],
+      note: "Please turn sign-in on for Netie: set CREW_SIGNIN=1 and start it again. The first owner then signs up with the code in signin-setup-code.txt, in Netie's data folder.", still: "Everything else works from here as before." },
+    owner: { title: "Only an owner opens the vault", say: "It holds the keys and passwords of the company.", steps: ["Ask an owner to add or change what you need. Helpers can use it at once."], still: " " },
+  };
+  function shutFor(why, text) {
+    const x = SHUT[why] || { title: "The vault is locked", say: text.replace(/^The vault is locked(: |\. )/, "").replace(/^./, (c) => c.toUpperCase()), steps: [] };
+    const copy = x.note && btn("Copy a note for them", async () => { try { await navigator.clipboard.writeText(x.note); Co.said("Copied. Send it to whoever set up Netie."); } catch { words.hidden = false; getSelection().selectAllChildren(words); } }), words = h("p", { class: "vault-note", hidden: true }, x.note);
+    return h("div", { class: "vault-shut" }, Look.icon("vault"), h("h2", {}, x.title), h("p", {}, x.say), x.steps.length > 0 && h("ol", { class: "vault-do" }, x.steps.map((t) => h("li", {}, t))),
+      h("div", { class: "acts" }, why !== "owner" && why !== "elsewhere" && btn("Try again", () => Co.refresh(), { class: "btn--main" }), copy), words, h("p", { class: "mute small" }, x.still || "Nothing is lost. What needs a saved key waits, and everything else works as before."));
+  }
   let waiting = 0;
   function locked(s) {
-    if (s.why !== "not_joined") return h("div", { class: "vault-shut" }, Look.icon("vault"), h("h2", {}, "The vault is locked"), h("p", {}, s.text.replace(/^The vault is locked(: |\. )/, "").replace(/^./, (c) => c.toUpperCase())), h("p", { class: "mute" }, "Nothing is lost. What needs a saved key waits until the vault is open."), btn("Try again", () => Co.refresh(), { class: "btn--main" }));
+    if (s.why !== "not_joined") return shutFor(s.why, s.text);
     const where = h("div", {}), start = btn("Join OpenVault", () => Co.act(async () => {
       const got = await api("/vault/join", { json: {} }); start.hidden = true;
       where.replaceChildren(h("p", {}, "1. Open the page below. It is on the computer Netie runs on."), h("p", {}, h("a", { class: "btn btn--main", href: got.open, target: "_blank", rel: "noreferrer noopener" }, "Open OpenVault")), h("p", {}, "2. Type this code there and press Approve."), h("p", { class: "vault-code", "aria-label": "Code " + [...got.code].join(" ") }, got.code), h("p", { class: "mute", role: "status" }, "Waiting for your yes. This page goes on by itself."));
@@ -99,9 +118,10 @@
   }
 
   Co.page("vault", { title: "Vault", async render(el) {
-    page = await api("/vault");
+    const top = (add) => Co.head("Vault", "Keys and sign-ins, saved once. Helpers use them without seeing them.", add);
+    try { page = await api("/vault"); } catch (e) { if (e.status !== 403) throw e; Co.add(el, [top()]); el.append(shutFor(e.why, e.message)); return; }
     const ready = page.state.ready, old = page.old_keys.length;
-    Co.add(el, [Co.head("Vault", "Keys and sign-ins, saved once. Helpers use them without seeing them.", ready && btn("Add", add, { class: "btn--main" }))]);
+    Co.add(el, [top(ready && btn("Add", add, { class: "btn--main" }))]);
     if (!ready) { el.append(locked(page.state)); return; }
     if (old) el.append(h("div", { class: "note note--ask vault-old" }, h("p", {}, h("b", {}, `${Co.some(old, "key")} from before ${old === 1 ? "is" : "are"} still in a file of this app. `), "Move them, so that only the vault holds them."), btn("Move to the vault", () => Co.act(async () => { const got = await api("/vault/old-keys/move", { json: {} }), left = Object.values(got.refused); Co.said(left.length ? `Moved ${got.moved.length}. ${left[0]}` : `Moved ${Co.some(got.moved.length, "key")}`); await Co.refresh(); }), { class: "btn--small" })));
     const log = page.uses.length ? h("ul", { class: "plainlist vault-log", role: "list" }, page.uses.slice(0, 14).map((u) => h("li", {}, h("span", {}, h("b", {}, u.label), h("span", { class: u.result === "refused" ? "vault-no" : "mute" }, `${u.name ? u.name + " " : ""}${WHAT[u.result] || u.result}${u.why && u.result === "used" ? ", " + u.why : ""}`)), h("time", { class: "mute" }, ago(u.at))))) : h("p", { class: "mute" }, "Nothing yet.");
@@ -111,5 +131,10 @@
 
   /* A secret that was pasted into a chat or a doc was covered by the server. Say so where it was typed. */
   const plain = window.fetch.bind(window);
-  window.fetch = async (...a) => { const res = await plain(...a), what = res.headers.get("x-crew-covered"); if (what) Look.toast(`I covered a ${what.split(", ").join(" and a ")} in what you wrote. It was not saved or sent to a model. If it was real, change it and put the new one in the Vault.`, { text: "Open the Vault", run: () => Co.go("vault") }); return res; };
+  window.fetch = async (...a) => { const res = await plain(...a), what = res.headers.get("x-crew-covered"); if (what) tellCovered(what.split(", ")); return res; };
+  function tellCovered(all) {
+    const inFile = all.filter((w) => w.endsWith(" in a file")).map((w) => w.slice(0, -10)), typed = all.filter((w) => !w.endsWith(" in a file")), words = (l) => `a ${l.join(" and a ")}`;
+    const say = [typed.length && `I covered ${words(typed)} in what you wrote. It was not saved or sent to a model.`, inFile.length && `There is ${words(inFile)} in this file. The file stays as it is, and helpers read it with that covered.`, "If it was real, change it and put the new one in the Vault."];
+    Look.toast(say.filter(Boolean).join(" "), { text: "Open the Vault", run: () => Co.go("vault") });
+  }
 })();

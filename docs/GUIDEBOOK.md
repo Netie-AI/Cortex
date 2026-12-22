@@ -439,7 +439,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_ALLOW_OLLAMA` | `config.py` |
 | `CREW_ANTHROPIC_BASE_URL` | `config.py`, `keys.py` |
 | `CREW_ANTHROPIC_MODEL` | `config.py`, `keys.py` |
-| `CREW_AUDIENCE` | `bots.py` |
+| `CREW_AUDIENCE` | `bots.py`, `store.py` |
 | `CREW_CEREBRAS_MODEL` | `config.py` |
 | `CREW_CF_COMPUTER` | `config.py` |
 | `CREW_CF_COMPUTER_FORWARD_HOST_ENV` | `config.py` |

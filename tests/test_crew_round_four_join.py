@@ -75,6 +75,7 @@ def _asks(**headers: str) -> int:
         ({"sec_fetch_site": "same-site"}, 403),
         ({"origin": "https://evil.example"}, 403),
         ({"origin": "null"}, 403),
+        ({"sec_fetch_site": "same-origin", "origin": "null"}, 403),
     ],
 )
 def test_another_sites_page_can_change_nothing(headers: dict[str, str], code: int) -> None:

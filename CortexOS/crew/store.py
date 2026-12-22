@@ -8,12 +8,15 @@ module so message ``seq`` stays a per-space total order the UI can page on.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from CortexOS.crew import secret_mask
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS spaces (
@@ -121,6 +124,11 @@ def _now() -> str:
 
 def _new_id() -> str:
     return uuid.uuid4().hex[:12]
+
+
+def _covered(value: Any) -> Any:
+    """What a chat keeps, also of a file or a page that a tool read. A developer's own desk keeps it as it is."""
+    return secret_mask.mask_all(value)[0] if os.environ.get("CREW_AUDIENCE", "").strip().lower() == "customer" else value
 
 
 def _loads(text: str | None) -> Any:
@@ -450,6 +458,7 @@ class CrewStore:
         to_agent_id: str | None = None,
         meta: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        content = _covered(content)
         with self._lock:
             row = self._db.execute(
                 "SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE space_id = ?", (space_id,)
@@ -662,7 +671,7 @@ class CrewStore:
                     int(step),
                     kind,
                     tool_call_id or "",
-                    json.dumps(payload, ensure_ascii=True),
+                    json.dumps(_covered(payload), ensure_ascii=True),
                     _now(),
                 ),
             )

@@ -81,7 +81,7 @@
       this.stopBtn = btn("Stop", () => this.press("stop", {}, "Stopped. What is done is kept."), { class: "btn--small", hidden: true });
       this.more = h("button", { type: "button", class: "icon", "aria-label": "Show each step", "aria-expanded": "false", onclick: () => { this.open = !this.open; this.draw(); } }, svg("svg", { viewBox: "0 0 24 24", class: "ico trail__turn", "aria-hidden": "true" }, svg("path", { d: "M6 9.5l6 6 6-6" })));
       this.line = h("ol", { class: "trail__line", "aria-label": "Steps" }); this.askBox = h("div"); this.body = h("div");
-      this.el = h("section", { class: "trail", "aria-label": "Where the job is", hidden: Boolean(this.room) }, h("div", { class: "trail__top" }, this.say, this.time, this.stopBtn, this.more), this.line, this.askBox, this.body);
+      this.el = h("section", { class: "trail", "aria-label": "Where the job is", hidden: Boolean(this.room) }, h("div", { class: "trail__top" }, this.say, this.time, this.stopBtn, this.more), this.line, this.rest = h("div", { class: "trail__rest" }, this.askBox, this.body));
       this.el.trail = this; strips.add(this); listen(); this.load(); this.beat = setInterval(() => this.tick(), 1000); this.beats = 0;
     }
     end() { strips.delete(this); clearInterval(this.beat); clearTimeout(this.wait); this.over = true; listen(); }
@@ -128,8 +128,10 @@
       this.line.hidden = !many;
       this.line.replaceChildren(...t.steps.map((s) => h("li", { "data-s": s.state, title: `${s.title}: ${STATE[s.state]}` }, h("b", { class: "trail__bar", style: s.progress ? `--at:${(100 * s.progress.done / s.progress.whole).toFixed(1)}%` : null }, h("i")), h("span", {}, SHORT[s.key] || s.title), h("span", { class: "sr" }, STATE[s.state]))));
       this.drawAsk();
-      const out = this.open ? [h("ol", { class: "trail__steps" }, t.steps.map((s) => this.step(s)))] : [this.outcome(t)];
-      this.body.replaceChildren(...out.filter(Boolean), this.actions(t));
+      if (this.open && this.room) { this.rest.tabIndex = 0; this.rest.setAttribute("role", "region"); this.rest.setAttribute("aria-label", "Each step"); } else for (const a of ["tabindex", "role", "aria-label"]) this.rest.removeAttribute(a);
+      const over = !this.open && this.room && t.kind === "team" && !OPEN.includes(t.state);   /* its files are in the chat below, and the way to the team is above */
+      const out = over ? [] : this.open ? [h("ol", { class: "trail__steps" }, t.steps.map((s) => this.step(s)))] : [this.outcome(t)];
+      this.body.replaceChildren(...out.filter(Boolean), over ? "" : this.actions(t));
       if (had) this.body.querySelector(`[data-k="${CSS.escape(had)}"]`)?.focus();
     }
     /* Closed: only what came out, without the sheets that went into it. */
@@ -149,7 +151,7 @@
       const by = s.state === "waiting" ? "" : s.key === "message" || s.key === "send" ? (s.state === "done" ? name(s.who) : "") : [name(s.who), s.engine_name].filter(Boolean).join(", with ");
       const reach = ["DMS", "deck-engine"].includes(s.engine) && RUNS.includes(s.state) ? (s.reached_at ? " It has answered." : " No answer yet.") : "";
       return h("li", { class: "trail__step", "data-s": s.state }, dot(s.state),
-        h("div", {}, h("h4", {}, s.title), by && h("p", {}, s.key === "message" ? `${by} said yes to:` : by + "." + reach), s.note && s.state !== "done" && s.state !== "waiting" && h("p", { class: bad ? "is-bad" : s.state === "unknown" || s.state === "needs_you" ? "is-ask" : null }, s.note), facts.map((f) => h("p", {}, f.text))),
+        h("div", {}, h("h4", {}, s.title), by && by !== s.title && h("p", {}, s.key === "message" ? `${by} said yes to:` : by + "." + reach), s.note && s.state !== "done" && s.state !== "waiting" && h("p", { class: bad ? "is-bad" : s.state === "unknown" || s.state === "needs_you" ? "is-ask" : null }, s.note), facts.map((f) => h("p", {}, f.text))),
         h("div", { class: "trail__side" }, h("span", {}, s.state === "done" ? (s.seconds >= 1 && s.engine !== "you" ? lasted(s.seconds) : Co.clock(Co.stamp(s.ended_at))) : s.progress ? `${Math.floor(100 * s.progress.done / s.progress.whole)}%` : STATE[s.state]),
           redo && btn(s.state === "done" ? "Make it again" : "Try again", () => this.press("again", { step: s.key }), { class: "btn--small" + (s.state === "done" ? " btn--quiet" : ""), "data-k": "again-" + s.key })),
         got.length > 0 && h("div", { class: "trail__came trail__files" }, got.map((c) => fileCard(c.file))));
@@ -187,12 +189,40 @@
       fields: [{ name: "file_id", label: "From which slides", options: decks.slice(0, 50).map((d) => [d.id, d.name.replace(/\.pptx$/, "")]) }, { name: "shape", label: "Shape", options: SHAPES }],
       submit: async (f, now) => { const t = await api("/trail/video", { json: now }); setTimeout(() => Co.go("trail/" + enc(t.id))); } });
   }
+  /* ---- one line for each job: what it was for, what came out, when ---- */
+  const MADE = { deck: "slides", workbook: "a workbook", video: "a video", email: "an email draft", forecast: "a forecast", campaign: "slides, a video and an email draft", team: "a job for the team" };
+  /* "Business review 2026-12-18.pptx" is "Business review, 18 Dec": the kind of file stands beside it. */
+  const titled = (t) => String(t.title || "").replace(/\.(pptx|xlsx|docx|mp4|eml|csv|pdf)$/i, "").replace(/[ ,]*\b(\d{4}-\d\d-\d\d)\b/, (m, d) => `, ${Co.niceDay(d)}`).replace(/^, /, "");
+  function purpose(t) {
+    const from = t.steps.some((s) => s.key === "figures") ? " from your figures" : "", what = MADE[t.kind] || "a file";
+    return t.kind === "campaign" ? `Campaign: ${what}` : name(t.who) === "You" ? `You asked for ${what}${from}` : `${name(t.who) || "Netie"} prepared ${what}${from}`;
+  }
+  /* The same job done again and again is one line, with the earlier ones behind a button. */
+  function alike(list) {
+    const seen = new Map();
+    for (const t of list) { const k = t.state === "done" ? [t.kind, name(t.who), titled(t)].join("|") : t.id; if (seen.has(k)) seen.get(k).push(t); else seen.set(k, [t]); }
+    return [...seen.values()].map((l) => l.sort((a, b) => files(b.steps).length - files(a.steps).length || ms(b.changed_at) - ms(a.changed_at)));
+  }
+  function result(t) {
+    const f = files(t.steps).filter((x) => x.kind !== "eml" || t.kind !== "campaign"), said = t.steps.flatMap((s) => s.came).filter((c) => c.kind === "fact").map((c) => /^(\d+ slides?)\b/.exec(c.text)?.[1]).find(Boolean);
+    if (t.state !== "done") return [h("span", { class: t.state === "failed" ? "is-bad" : "is-ask" }, headline(t))];
+    if (!f.length) return [h("span", { class: "mute" }, "The file was deleted or replaced since")];
+    const last = f[f.length - 1], see = last.kind === "mp4" ? () => film(last) : last.kind === "pptx" && last.picture ? () => Co.act(() => slides(last)) : null;
+    return [h("span", { class: "jobs__kind" }, WHAT[last.kind] || String(last.kind).toUpperCase()), said && h("span", { class: "mute" }, said), f.length > 1 && h("span", { class: "mute" }, `and ${Co.some(f.length - 1, "more file")}`),
+      see && h("button", { type: "button", class: "plain", onclick: see, "aria-label": `Look at ${last.name}` }, "Look"), h("a", { href: last.url, download: last.name, "aria-label": `Download ${last.name}` }, "Download")];
+  }
+  const day = (t) => { const d = Co.stamp(t.changed_at); return d ? `${Co.iso(d) === Co.iso() ? "Today" : Co.niceDay(Co.iso(d))} ${Co.clock(d)}` : ""; };
+  function jobRow(list) {
+    const [t, ...more] = list, rest = more.length > 0 && h("ul", { class: "jobs__more", role: "list", hidden: true }, more.map((x) => h("li", {}, h("a", { href: "#/trail/" + enc(x.id) }, day(x)), h("div", { class: "jobs__out" }, result(x)))));
+    const turn = more.length > 0 && h("button", { type: "button", class: "plain", "aria-expanded": "false", onclick: () => { rest.hidden = !rest.hidden; turn.setAttribute("aria-expanded", String(!rest.hidden)); } }, `${more.length} earlier`);
+    return h("li", { "data-k": t.id }, h("div", { class: "jobs__row", "data-s": t.state }, dot(t.state), h("div", { class: "jobs__what" }, h("a", { href: "#/trail/" + enc(t.id) }, titled(t)), h("p", {}, purpose(t))), h("div", { class: "jobs__out" }, result(t)), h("div", { class: "jobs__when" }, h("time", {}, day(t)), turn)), rest);
+  }
   Co.page("trail", { title: "Jobs", icon: "activity", async render(el, r) {
-    if (r.id) { const t = await api("/trail/" + enc(r.id)); Co.add(el, [Co.head(t.title, "", Co.link("All jobs", "#/trail", "btn")), Co.trail(r.id, { open: true })]); return; }
-    const all = Co.rows(await api("/trail" + Co.qs({ limit: 50 }))), now = all.filter((t) => OPEN.includes(t.state)), old = all.filter((t) => !OPEN.includes(t.state));
+    if (r.id) { const t = await api("/trail/" + enc(r.id)); Co.add(el, [Co.head(titled(t), purpose(t), Co.link("All jobs", "#/trail", "btn")), Co.trail(r.id, { open: true })]); return; }
+    const all = Co.rows(await api("/trail" + Co.qs({ limit: 200 }))), now = all.filter((t) => OPEN.includes(t.state)), old = all.filter((t) => !OPEN.includes(t.state));
     Co.add(el, [Co.head("Jobs", "Who has what now, and what came out", btn("New video", () => Co.act(newVideo)), btn("New campaign", () => Co.act(newCampaign), { class: "btn--main" }))]);
     if (!all.length) { Co.add(el, [Co.empty("No jobs yet", "Start a campaign, or ask Netie for slides, a workbook or a video. Each step shows here while it runs.")]); return; }
     if (now.length) Co.add(el, [Co.section("Now", "", h("ul", { class: "trails", role: "list" }, now.map((t) => h("li", {}, Co.trail(t.id)))))]);
-    if (old.length) Co.add(el, [Co.section("Before", all.length === 50 ? "The newest 50 are shown." : "", h("ul", { class: "plainlist", role: "list" }, old.map((t) => { const d = Co.stamp(t.changed_at); return h("li", { "data-k": t.id }, h("a", { href: "#/trail/" + enc(t.id), class: "trail__row", "data-s": t.state }, dot(t.state), h("span", {}, t.title), h("small", { class: "mute" }, `${headline(t)}, ${Co.niceDay(Co.iso(d))} ${Co.clock(d)}`))); })))]);
+    if (old.length) Co.add(el, [Co.section("Before", all.length === 200 ? "The newest 200 are shown." : "", h("ul", { class: "plainlist jobs", role: "list" }, alike(old).map(jobRow)))]);
   } });
 })();

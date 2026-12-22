@@ -31,7 +31,7 @@ const Co = (() => {
   const link = (text, href, cls = "") => h("a", { href, class: cls || null }, text);
 
   /* ---- talking to the server ---- */
-  class Fail extends Error { constructor(text, status) { super(text); this.status = status; } }
+  class Fail extends Error { constructor(text, status, why = "") { super(text); this.status = status; this.why = why; } }   /* why: the server's one word for it, when a page says it in its own way */
   const OFFLINE = "Netie did not answer. Check that it is running and that you are connected, then try again.";
   let offline = false;
   function setOffline(now) { if (offline === now) return; offline = now; document.body.classList.toggle("is-offline", now); drawOffline(); }
@@ -44,7 +44,7 @@ const Co = (() => {
       let why = "";
       try { const d = (await res.json()).detail; why = typeof d === "string" ? d : Array.isArray(d) ? d.map((x) => x.msg).filter(Boolean).join(". ") : [d?.message, ...rows(d?.reasons)].filter(Boolean).join(" "); } catch { /* no reason given */ }
       if (res.status === 409) throw new Fail(why || "Someone changed this first.", 409);
-      throw new Fail(why || (res.status === 404 ? "That is not here any more, or this part is not switched on." : "That did not work (code " + res.status + "). Try again."), res.status);
+      throw new Fail(why || (res.status === 404 ? "That is not here any more, or this part is not switched on." : "That did not work (code " + res.status + "). Try again."), res.status, res.headers.get("x-crew-why") || "");
     }
     const type = res.headers.get("content-type") || "";
     return res.status === 204 ? null : type.includes("json") ? res.json() : res;
@@ -341,7 +341,7 @@ const Co = (() => {
   }
   function mark(r) { document.querySelectorAll("#rail a[data-page]").forEach((a) => a.dataset.page === (pages[r.page]?.under || r.page) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")); slide(); }
   function bar(r, inner) {
-    const deep = !!r.id && !["setup", "helpers", "messages"].includes(r.page), name = inner?.querySelector("[data-record]")?.textContent || pages[r.page]?.title || "Helpers";
+    const deep = !!r.id && !["setup", "helpers", "messages"].includes(r.page) && !(r.page === "docs" && ["files", "snippets", "forms"].includes(r.id)), name = inner?.querySelector("[data-record]")?.textContent || pages[r.page]?.title || "Helpers";
     $("barName").textContent = name; $("barBack").hidden = !deep; $("barBack").href = "#/" + (pages[r.page]?.under || r.page); $("barBack").setAttribute("aria-label", "Back to " + (pages[pages[r.page]?.under || r.page]?.title || "the list")); $("bar").classList.remove("is-over");
   }
   async function show(fresh_) {

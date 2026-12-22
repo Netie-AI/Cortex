@@ -18,13 +18,24 @@ Three rules, from sure to less sure:
 Not caught, on purpose or not yet: a plain word after "password:" (it may be "required"), and a
 password with no word near it that says so.
 
+Where it stands. What a person writes is covered in the request (``vault_routes.Covered``). The stores
+cover once more what reaches them by another way, such as a form's answer or a row of a file: ``kept``. All
+that goes to a model is covered at the one place where a model is called: ``covered_calls``. A file that is
+added stays as it is; ``in_file`` only notes what is in it, so that the person is told. Whatever ``kept``
+and ``in_file`` find while a request is answered is told to the person who made it.
+
 Business numbers stay: invoice, order, phone, bank account, IC, company number, tracking, IBAN.
 Measured in tests/test_crew_secret_mask.py on a set made for it.
 """
 
 from __future__ import annotations
 
+import functools
+import hashlib
 import re
+from collections import OrderedDict
+from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
@@ -163,9 +174,15 @@ def _kinds(value: str) -> int:
     return sum(bool(re.search(p, value)) for p in (r"[a-z]", r"[A-Z]", r"\d", r"[^A-Za-z0-9]"))
 
 
+#: After "key", "token" or "pass", which are also things one can hold: a price, a size, or the number on a tag.
+_THING = re.compile(r"(?:RM|MYR|USD|SGD|US\$|S\$|\$)\d[\d.,]*|\d[\d.,]*(?:mm|cm|m|kg|g|ml|l|pcs|units?|days?|x\d+)|[A-Z]{1,4}-?\d{1,6}[A-Z]?(?:-\d{1,4})?")
+
+
 def _typed_like_a_password(value: str, word: str, quoted: bool) -> bool:
     """Whether what follows the word is the thing itself and not the rest of a sentence."""
     value = value.rstrip(".;:!?)")
+    if not quoted and _THING.fullmatch(value) and re.search(r"(?:^|[ _-])(?:pass|key|token)(?:$|[ _-])", word, re.I) and not re.search(r"wi-?fi|login|admin", word, re.I):
+        return False
     if len(value) < 4 or _PLACEHOLDER.fullmatch(value) or "://" in value:
         return False
     if re.fullmatch(r"[A-Za-z]:?[\\/].*|[~.]?/.*|.*\.(?:pdf|docx?|xlsx?|txt|png|jpe?g|csv)", value, re.I):
@@ -185,16 +202,19 @@ def mask(text: str, label: str = "") -> Masked:
     """
     if not isinstance(text, str) or not text:
         return Masked(text, ())
+    if len(text) > MAX:  # in pieces, cut where a line ends
+        cut = text.rfind("\n", MAX // 2, MAX) + 1 or MAX
+        first, rest = mask(text[:cut], label), mask(text[cut:], label)
+        return Masked(first.text + rest.text, first.found + rest.found)
     found: list[tuple[int, int, str]] = []
-
-    def free(start: int, end: int) -> bool:
-        return all(end <= a or start >= b for a, b, _ in found)
+    taken = bytearray(len(text))
 
     def take(start: int, end: int, what: str) -> None:
-        if start < end and free(start, end):
+        if start < end and not any(taken[start:end]):
+            taken[start:end] = b"\1" * (end - start)
             found.append((start, end, what))
 
-    head = text[:MAX]
+    head = text
     for m in _KEY_SHAPES.finditer(head):
         take(m.start(), m.end(), KEY)
     for m in _IN_ADDRESS.finditer(head):
@@ -253,3 +273,67 @@ def mask_all(value: Any, label: str = "") -> tuple[Any, tuple[str, ...]]:
         held = {k: mask_all(v, str(k).replace("_", " ")) for k, v in value.items()}
         return {k: v for k, (v, _) in held.items()}, tuple(w for _, f in held.values() for w in f)
     return value, ()
+
+
+# -- the places where text is kept, and the one where it goes to a model ------------------------
+
+FILE = "in a file"
+_NOTED: ContextVar[list[str] | None] = ContextVar("secret_mask_noted", default=None)
+
+
+def noting() -> list[str]:
+    """Start a list for one request. What is found while it is answered is added to it, also in its threads."""
+    noted: list[str] = []
+    _NOTED.set(noted)
+    return noted
+
+
+def _note(found: tuple[str, ...], where: str = "") -> None:
+    noted = _NOTED.get()
+    if noted is not None:
+        noted += [w for w in dict.fromkeys(f"{what} {where}".strip() for what in found) if w not in noted]
+
+
+def kept(value: Any, label: str = "") -> Any:
+    """``value`` as a store may keep it. The person whose request it is gets told what was covered."""
+    done, found = mask_all(value, label)
+    _note(found)
+    return done
+
+
+def in_file(text: str) -> None:
+    """A file with a secret in it stays as it is. The person who added it is told once, when adding it."""
+    _note(mask(text).found, FILE)
+
+
+_CLEAN: OrderedDict[bytes, None] = OrderedDict()  # digests of long texts that hold nothing: a job sends the same ones again and again
+
+
+def _for_a_model(value: Any, label: str = "") -> Any:
+    if isinstance(value, str):
+        if len(value) < 400:
+            return mask_all(value, label)[0]
+        mark = hashlib.sha256(f"{label}\n{value}".encode("utf-8", "surrogatepass")).digest()
+        if mark in _CLEAN:
+            return value
+        done, found = mask_all(value, label)
+        if not found:
+            _CLEAN[mark] = None
+            while len(_CLEAN) > 4000:
+                _CLEAN.popitem(last=False)
+        return done
+    if isinstance(value, list):
+        return [_for_a_model(v, label) for v in value]
+    if isinstance(value, dict):
+        return {k: v if k in {"id", "tool_call_id", "role", "type"} else _for_a_model(v) for k, v in value.items()}
+    return value
+
+
+def covered_calls(chat: Callable[..., Awaitable[Any]], on: Callable[[], bool]) -> Callable[..., Awaitable[Any]]:
+    """The call to a model, with every secret in its messages covered. ``on`` is asked at each call."""
+
+    @functools.wraps(chat, updated=("__dict__",) if hasattr(chat, "__dict__") else ())
+    async def call(model: Any, messages: Any, *args: Any, **more: Any) -> Any:
+        return await chat(model, _for_a_model(messages) if on() else messages, *args, **more)
+
+    return call
