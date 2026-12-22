@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import os
 import asyncio
+import os
 import time
 from collections.abc import Iterator
 from types import SimpleNamespace

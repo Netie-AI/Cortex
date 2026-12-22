@@ -34,6 +34,7 @@ from CortexOS.crew import (
     pointer_hands,
     policy,
     roles,
+    secret_mask,
     signin,
 )
 from CortexOS.crew import llm as llm_mod
@@ -288,6 +289,7 @@ class CrewRuntime:
         space = self.store.get_space(space_id)
         if space is None:
             return {"error": "unknown space"}
+        text = secret_mask.mask(text).text  # before anything keeps it or sends it on
 
         manager = self.ensure_manager(space_id)
         agents = self.store.list_agents(space_id)
