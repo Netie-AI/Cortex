@@ -64,10 +64,12 @@ def allowed(host: str) -> bool:
 
 def from_elsewhere(headers: Mapping[bytes, bytes]) -> bool:
     """Whether a page of another site sent this. A program that is not a browser says neither of the two headers."""
+    origin = headers.get(b"origin", b"").decode("latin-1")
+    if origin == "null":  # a page that hides where it comes from
+        return True
     where = headers.get(b"sec-fetch-site", b"").decode("latin-1")
     if where:
         return where not in {"same-origin", "none"}
-    origin = headers.get(b"origin", b"").decode("latin-1")
     return bool(origin) and name_of(urlsplit(origin).netloc) != name_of(headers.get(b"host", b"").decode("latin-1"))
 
 

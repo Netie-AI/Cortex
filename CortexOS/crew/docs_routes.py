@@ -475,7 +475,7 @@ def build_docs_router(
         from starlette.concurrency import run_in_threadpool
 
         origin = request.headers.get("origin", "")
-        if origin and origin != "null" and origin.split("://", 1)[-1] != request.headers.get("host", ""):
+        if origin and origin.split("://", 1)[-1] != request.headers.get("host", ""):
             raise HTTPException(403, "Another website asked for this, so it was refused.")
         raw = await _bytes(request, docs_forms.MAX_BODY, "That is too much at once.")
 

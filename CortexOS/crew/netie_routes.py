@@ -131,18 +131,22 @@ def fit_room_prompt(messages: list[dict[str, Any]], store: CrewStore, space_id: 
 
 # -- private threads stay private --------------------------------------------------------------
 
-_SPACE = re.compile(r"/crew/(?:spaces|bots|team)/([^/]+)")
+_SPACE = re.compile(r"/crew/(?:spaces|bots|team|trail/room)/([^/]+)")
 _ASK = re.compile(r"/crew/(confirms|runs)/([^/]+)")  # a question or a job, named by its own id
 
 
-def not_private(store: CrewStore, spaces: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The chats somebody may know of: not the private threads of others."""
+def _open_rooms() -> set[str]:
+    """Whose chats the one who asks may see. Without sign-in that is one person, and a thread somebody
+    wrote under their own name while sign-in was on is not that person's."""
     gate = _signin()
     here = gate.current() if gate else None
-    if here is None:
-        return spaces
-    data = bots.BotStore(store)
-    return [s for s in spaces if data.room_of(s["id"]) in {"", COMPANY_ROOM, here.id}]
+    return {"", COMPANY_ROOM, here.id if here else "" if gate and gate.enabled() else ALONE}
+
+
+def not_private(store: CrewStore, rows: list[dict[str, Any]], key: str = "id") -> list[dict[str, Any]]:
+    """The chats somebody may know of, or what was found in them: not the private threads of others."""
+    data, may = bots.BotStore(store), _open_rooms()
+    return [r for r in rows if data.room_of(r[key]) in may]
 
 
 def keep_the_room(store: CrewStore, space_id: str) -> None:
@@ -158,19 +162,16 @@ class PrivateGuard:
         self.app, self.data, self.store = app, bots.BotStore(store), store
 
     def _hidden(self, scope: Scope) -> bool:
-        gate = _signin()
-        here = gate.current() if gate else None
-        if here is None:
-            return False
+        gate, may = _signin(), _open_rooms()
         path = str(scope["path"])
-        if path == "/crew/search":  # searches every chat, and cannot tell whose is whose
+        if path == "/crew/search" and gate and gate.current():  # the operator's own search, not a page of the app
             return True
         found = _SPACE.match(path)
         if ask := _ASK.match(path):
             row = (self.store.get_confirm if ask[1] == "confirms" else self.store.get_run)(ask[2])
-            return bool(row) and self.data.room_of(row["space_id"]) not in {"", COMPANY_ROOM, here.id}
+            return bool(row) and self.data.room_of(row["space_id"]) not in may
         asked = [found[1]] if found else parse_qs(scope.get("query_string", b"").decode("latin-1")).get("space_id", [])
-        return any(self.data.room_of(s) not in {"", COMPANY_ROOM, here.id} for s in asked)
+        return any(self.data.room_of(s) not in may for s in asked)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and bots.customer_mode() and self._hidden(scope):

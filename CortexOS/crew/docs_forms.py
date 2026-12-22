@@ -415,7 +415,9 @@ class Forms:
 
 PAGE_HEADERS = {
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-    "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex",
+    "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex",
+    # Not "no-referrer": then a browser says "Origin: null" when the form is sent, and nothing that hides where it comes from is taken.
+    "Referrer-Policy": "same-origin",
 }  # fmt: skip
 _CSS = """
 body { min-height: 100dvh; height: auto; } main { max-width: 620px; margin: 0 auto; padding: 5vh 20px 60px; }
