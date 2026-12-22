@@ -33,18 +33,63 @@ log = logging.getLogger(__name__)
 _SPACE = re.compile(r"[A-Za-z0-9_-]{1,128}")
 SPACE_ENV = "CREW_DMS_SPACE"
 GATHER_NAMES = frozenset(t["function"]["name"] for t in gather.SPECS)
-TOOL_NAMES = frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES
+FIGURES = "business_figures"
+FIGURES_SPEC: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": FIGURES,
+        "description": (
+            "The company's ready figures, already worked out and shown on its Numbers page: sales and "
+            "gross profit by month, money owed, who is overdue, best and quiet customers, open deals, "
+            "stock to reorder, late suppliers. Instant and exact, so look here before ask_business. "
+            "Leave figure empty for the list with its state, or give one id for its rows."
+        ),
+        "parameters": {"type": "object", "properties": {"figure": {"type": "string"}}, "required": []},
+    },
+}
+TOOL_NAMES = frozenset({FIGURES}) | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES
 _gather: gather.GatherStore | None = None
+
+
+def _say_figures(wanted: str) -> str:
+    space = os.environ.get(SPACE_ENV, "").strip()
+    if not space or not business_ask.configured():
+        return "DENIED: no company data is loaded yet"
+    try:
+        view = _views.get(space)
+    except OutputError as exc:
+        return f"DENIED: {exc}"
+    tiles = {t["id"]: t for t in view.get("tiles") or [] if isinstance(t.get("id"), str)}
+    if not wanted:
+        lines = [
+            f"{i}: {t['title']} ({'ready' if t['status'] == 'ok' else 'not ready, needs ' + str(t.get('needs') or '')})"
+            for i, t in tiles.items()
+        ]
+        return "Figures, read " + view["read_at"][:10] + ":\n" + "\n".join(lines)
+    tile = tiles.get(wanted)
+    if tile is None:
+        return f"DENIED: no figure called {wanted[:60]}. Leave figure empty for the list."
+    if tile["status"] != "ok":
+        return f"NO ANSWER: {tile['title']} is not ready. It needs {tile.get('needs') or 'more data'}."
+    notes = "".join(f"\nNote: {w}" for w in tile.get("left_out") or [])
+    money = f" Amounts are in {tile['currency']}." if tile.get("currency") else ""
+    return (
+        f"{tile['title']}, read {view['read_at'][:10]}.{money}\nWhat it counts: {tile.get('question')}{notes}"
+        + business_ask._table(tile["rows"])
+    )[: business_ask.OUT_CHARS]
 
 
 def specs() -> list[dict[str, Any]]:
     """Tools a customer's helper is offered. Figures need a connected space."""
     if _gather is None:
         return []
-    return [*company.TOOLS, *gather.SPECS, *(outputs.TOOLS if business_ask.configured() else [])]
+    figures = [FIGURES_SPEC, *outputs.TOOLS] if business_ask.configured() else []
+    return [*company.TOOLS, *gather.SPECS, *figures]
 
 
 def run_tool(name: str, args: dict[str, Any], who: str) -> str:
+    if name == FIGURES:
+        return _say_figures(str(args.get("figure") or "").strip())
     if name in GATHER_NAMES:
         return gather.run_tool(_gather, name, args) if _gather else "DENIED: nothing is set up yet"
     return (company if name in company.TOOL_NAMES else outputs).run_tool(name, args, who)
@@ -151,6 +196,9 @@ class _Views:
                 self.renewing.discard(space_id)
 
 
+_views = _Views()
+
+
 class _Build:
     """Works each figure out once, a few at a time. One build runs at a time."""
 
@@ -230,10 +278,10 @@ def build_company_app(crew: CrewApp) -> APIRouter:
     from CortexOS.crew.gather_routes import build_gather_router
     from CortexOS.crew.outputs_routes import build_outputs_router
 
-    global _gather
+    global _gather, _views
     data_dir = crew.settings.data_dir
     store = _gather = gather.GatherStore(data_dir, _audit)
-    views = _Views()
+    views = _views = _Views()
     build = _Build(views)
     whole = APIRouter()
     own = APIRouter(prefix="/crew", dependencies=[Depends(_customer_only)])
@@ -242,6 +290,8 @@ def build_company_app(crew: CrewApp) -> APIRouter:
 
     if customer_mode():
         restore_space(data_dir)
+        if business_ask.configured():  # so the first visit after a restart does not wait
+            threading.Thread(target=views._renew, args=(os.environ[SPACE_ENV].strip(),), daemon=True).start()
 
     # Added before the company routes: those also answer /crew/company/{kind}.
     @own.get("/company/numbers")

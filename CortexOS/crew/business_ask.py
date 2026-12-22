@@ -26,7 +26,8 @@ MAX_QUESTION = 4000  # ours, not DMS's: its ask route takes any length
 # DMS writes its own names beside the contract's: read off its code and a live reply, 2026-12-22.
 ANSWERED = frozenset(
     b.value for b in (Badge.CERTIFIED, Badge.GOVERNED_METRIC, Badge.QUERY_SKILL, Badge.SESSION, Badge.DOCUMENT)
-) | {"l0_certified", "l1_governed_metric", "l2_validated", "ai_sql_ran"}
+)
+DMS_ANSWERED = frozenset({"l0_certified", "l1_governed_metric", "l2_validated", "ai_sql_ran"})
 REFUSED = frozenset({Badge.ABSTAIN.value, Badge.BLOCKED.value})
 
 SPEC: dict[str, Any] = {
@@ -109,7 +110,7 @@ def run(question: str) -> str:
     badge = str(got.get("badge") or "").strip().lower()
     if got.get("abstained") or badge in REFUSED:
         return f"NO ANSWER from the business data: {answer}"[:OUT_CHARS]
-    if badge and badge not in ANSWERED:
+    if badge and badge not in ANSWERED | DMS_ANSWERED:
         return f"NO ANSWER YET: {answer}"[:OUT_CHARS]
     if isinstance(got.get("as_of"), str) and got["as_of"].strip():
         answer += f"\n(data as of {got['as_of'].strip()[:40]})"

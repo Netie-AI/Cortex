@@ -103,6 +103,7 @@ INTERNAL_TOOLS = frozenset(
         "table_calc",  # read-only; the runtime answers it in customer mode only
         # Company app (docs/COMPANY_APP.md), customer mode only. None of these sends,
         # deletes or pays: records can be undone and an email is only a draft file.
+        "business_figures",
         "find_records",
         "read_customer",
         "save_record",

@@ -154,7 +154,7 @@ def test_an_email_draft_uses_the_customer_record(client):
 def test_a_second_visit_does_not_read_everything_again_and_says_when_it_was_read(client):
     first = client.get("/crew/company/numbers").json()
     second = client.get("/crew/company/numbers").json()
-    assert len(Dms.reads) == 1 and first["read_at"] == second["read_at"]
+    assert len(Dms.reads) <= 2 and first["read_at"] == second["read_at"]
     client.post("/crew/company/numbers/build")
     for _ in range(50):
         got = client.get("/crew/company/numbers").json()
@@ -167,5 +167,22 @@ def test_a_second_visit_does_not_read_everything_again_and_says_when_it_was_read
 def test_an_old_copy_is_never_shown(client, monkeypatch):
     client.get("/crew/company/numbers")
     monkeypatch.setattr(company_app._Views, "OLD_S", 0)
+    before = len(Dms.reads)
     client.get("/crew/company/numbers")
-    assert len(Dms.reads) == 2
+    assert len(Dms.reads) > before
+
+
+def test_a_helper_reads_the_ready_figures_without_a_model(client, monkeypatch):
+    rows = [{"customer": "Quillam", "overdue_amount": "16863.60"}, {"customer": "Binturu", "overdue_amount": "8436.40"}]
+    view = {"insights": None, "tiles": [
+        {"id": "overdue_customers", "title": "Who to chase", "status": "ok", "question": "Which 10?", "rows": rows,
+         "currency": "MYR", "left_out": ["2 of 9 rows in sales have no match in customers."]},
+        {"id": "pipeline", "title": "Open deals", "status": "missing", "needs": "a deals table", "rows": []}]}
+    monkeypatch.setattr(company_app.outputs, "fetch_view", lambda _s: view)
+    client.put("/crew/company/space", json={"space_id": "space-new"})
+    said = company_app.run_tool("business_figures", {}, "Ledger")
+    assert "overdue_customers: Who to chase (ready)" in said and "not ready, needs a deals table" in said
+    said = company_app.run_tool("business_figures", {"figure": "overdue_customers"}, "Ledger")
+    assert "Quillam,16863.60" in said and "MYR" in said and "2 of 9 rows" in said
+    assert company_app.run_tool("business_figures", {"figure": "pipeline"}, "Ledger").startswith("NO ANSWER")
+    assert company_app.run_tool("business_figures", {"figure": "secret"}, "Ledger").startswith("DENIED")
