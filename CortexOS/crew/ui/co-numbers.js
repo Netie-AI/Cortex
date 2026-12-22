@@ -119,6 +119,7 @@
   }));
   function openFigure(id, smooth) { const el = document.querySelector(`#page [data-tile-id="${CSS.escape(id)}"]`); if (!el) return; el.scrollIntoView({ block: "center", behavior: smooth && !Look.calm() ? "smooth" : "auto" }); el.classList.remove("is-open"); void el.offsetWidth; el.classList.add("is-open"); }
   /* The same four for Today, where one small line says how it moved or how fresh it is. */
+  Co.standOut = (points) => points.length > 0 && section("What stands out", "", h("ul", { class: "points" }, points.map((p) => h("li", {}, h("div", {}, h("b", {}, p.headline), h("p", {}, p.because), p.do_next && h("p", { class: "mute" }, "Do next: " + p.do_next)), btn("Make a task", () => pointTask(p), { class: "btn--small", "aria-label": "Make a task: " + p.headline })))));
   Co.topFigures = (v) => { view = v; return lead((v.tiles || []).filter(ready).map((t) => prepare(t, v.currency))).map((f) => { const at = f.tile.as_of || v.as_of; return { ...f, when: at ? "As of " + Co.niceDay(Co.iso(Co.stamp(at))) : "" }; }); };
 
   function made(kind) {
@@ -148,7 +149,7 @@
     if (good.length) el.append(figures(good));
     /* The main line and what stands out side by side, then the rest two by two, then the tables. */
     const tag = (part, t) => { if (part) part.dataset.tileId = t.id; return part; }, series = good.filter((t) => t.kind === "series"), lines = (await Promise.all(series.map(async (t, i) => tag(await seriesPart(t, r, i > 0), t)))).filter(Boolean);
-    const points = view.insights?.points || [], stand = points.length > 0 && section("What stands out", "", h("ul", { class: "points" }, points.map((p) => h("li", {}, h("div", {}, h("b", {}, p.headline), h("p", {}, p.because), p.do_next && h("p", { class: "mute" }, "Do next: " + p.do_next)), btn("Make a task", () => pointTask(p), { class: "btn--small", "aria-label": "Make a task: " + p.headline })))));
+    const stand = Co.standOut(view.insights?.points || []);
     if (lines.length || stand) el.append(Co.add(h("div", { class: "lead2" }), [lines[0], stand]));
     const half = [...lines.slice(1), ...good.filter((t) => t.kind === "rank").map((t) => tag(rankPart(t), t))]; const wide = good.filter((t) => !["series", "rank", "totals"].includes(t.kind)).map((t) => tag(tablePart(t), t)); if (half.length % 2 && wide.length) half.push(wide.shift());
     if (half.length) el.append(h("div", { class: "pair" }, half)); el.append(...wide);

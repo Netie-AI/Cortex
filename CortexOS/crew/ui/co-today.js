@@ -38,7 +38,7 @@
     const p = d.p, hour = new Date().getHours(), jump = (name, text, cls) => h("a", { href: "#/today", class: cls, onclick: (e) => { e.preventDefault(); const el = document.querySelector(`[data-part="${name}"]`); if (!el) return; el.scrollIntoView({ behavior: Look.calm() ? "auto" : "smooth", block: "nearest" }); el.classList.remove("is-lit"); void el.offsetWidth; el.classList.add("is-lit"); el.querySelector("[data-row],a,button")?.focus({ preventScroll: true }); } }, text);
     const say = [d.waiting.length && [jump("Needs your yes", Co.some(d.waiting.length, "request"), "ask-ink"), d.waiting.length === 1 ? " needs your yes" : " need your yes"], p.late.length && [jump("Late", Co.some(p.late.length, "thing"), "late"), p.late.length === 1 ? " is late" : " are late"], p.today.length && [jump("Today", String(p.today.length)), p.today.length === 1 ? " is due today" : " are due today"], p.waiting.length && [jump("Waiting on you", String(p.waiting.length)), p.waiting.length === 1 ? " waits on you" : " wait on you"], p.stuck.length && [jump("Deals with no next step", Co.some(p.stuck.length, "deal")), p.stuck.length === 1 ? " has no next step" : " have no next step"]].filter(Boolean);
     const line = say.flatMap((x, i) => [i === 0 ? "" : i === say.length - 1 ? " and " : ", ", x]);
-    return h("header", { class: "brief" }, h("h1", {}, h("span", {}, `Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}. It is ${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}. `), say.length ? [line, "."] : d.isNew ? "Let us set up your company." : "Nothing is waiting for you."),
+    return h("header", { class: "brief" }, h("h1", {}, h("span", {}, `Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}. It is ${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}. `), say.length ? [line, "."] : d.isNew ? "Let us set up your company." : d.hero ? "Netie has something ready for you." : d.points?.length ? `${Co.some(d.points.length, "thing")} stand${d.points.length === 1 ? "s" : ""} out.` : "Nothing is waiting for you."),
       h("div", { class: "acts" }, btn("New deal", () => Co.act(() => Co.dealForm(null))), btn("New task", () => Co.act(() => Co.taskForm(null)), { class: d.hero || d.isNew ? "" : "btn--main" })));
   }
 
@@ -80,7 +80,8 @@
     if (p.today.length) main.append(list("Today", "", p.today, line));
     if (p.waiting.length) main.append(list("Waiting on you", "Someone cannot carry on until you do your part.", p.waiting, line));
     if (p.stuck.length) main.append(list("Deals with no next step", "Decide what happens next, so these do not go cold.", p.stuck, (x) => dealLine(x)));
-    if (!d.n && !ready) main.append(h("div", { class: "blank" }, Look.face("still", { size: 40 }), h("h2", {}, "You are up to date"), h("p", { class: "mute" }, "Late work, today's work and anything a helper needs from you will show here."), link("Plan the week", "#/tasks", "btn")));
+    const stand = !d.n && Co.standOut?.(d.points || []); if (stand) main.append(stand);
+    if (!d.n && !ready && !stand) main.append(h("div", { class: "blank" }, Look.face("still", { size: 40 }), h("h2", {}, "You are up to date"), h("p", { class: "mute" }, "Late work, today's work and anything a helper needs from you will show here."), link("Plan the week", "#/tasks", "btn")));
     const byId = new Map([...p.late, ...p.today, ...p.waiting, ...p.stuck].map((x) => [String(x.id), x]));
     Look.onMenu(main, (row) => { const x = byId.get(row.dataset.id); return x && (row.dataset.deal ? Co.dealMenu(x) : Co.taskMenu(x)); }, ".r");
     el.append(h("div", { class: "desk" }, main, side));
@@ -89,6 +90,9 @@
   Co.page("today", { title: "Today", icon: "today", draw, async render(el) {
     const from = Co.day(Co.plusDays(-1)).toISOString();
     const [raw, waiting, log, past, acc] = await Promise.all([read(), approvals(), api("/activity" + Co.qs({ since: from, limit: 200 })).then((r) => rows(r, "entries", "activity"), () => null), api("/company/history?limit=200").then((r) => rows(r, "history"), () => null), Co.accounts().catch(() => [])]);
-    const p = parts(raw), n = p.late.length + p.today.length + p.waiting.length + p.stuck.length + waiting.length; data = { p, n, waiting, log, past, isNew: !n && !acc.length }; draw(el);
+    const p = parts(raw), n = p.late.length + p.today.length + p.waiting.length + p.stuck.length + waiting.length; let points = [];
+    /* A company with figures but no customers yet is not new. */
+    if (!n) { const v = await api("/company/numbers").catch(() => null); if (v) { figs = Co.topFigures(v); figsAt = Date.now(); points = (v.insights?.points || []).slice(0, 3); } }
+    data = { p, n, waiting, log, past, points, isNew: !n && !acc.length && !figs?.length }; draw(el);
   } });
 })();
