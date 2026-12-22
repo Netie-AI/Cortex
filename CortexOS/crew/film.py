@@ -32,11 +32,13 @@ from pathlib import Path
 from typing import Any
 
 from CortexOS.crew import (
+    ask_model,
     film_check,
     film_clips,
     film_draw,
     film_voice,
     film_words,
+    film_write,
     outputs,
     secret_mask,
     trail,
@@ -169,7 +171,7 @@ class Films:
         clips = {c["id"]: c for c in body.get("clips") or []}
         secret = any(film_check.must_not_show(t) for t in _texts(body))
         return {
-            **self.short(row), "version": row["version"], "deck": self._file(body.get("deck"), viewer), "lang": body["lang"], "voice": body["voice"], "speed": body["speed"], "sound": self._file(body.get("sound"), viewer), "say": body.get("say") or {},
+            **self.short(row), "version": row["version"], "better": int(body.get("better") or 0), "deck": self._file(body.get("deck"), viewer), "lang": body["lang"], "voice": body["voice"], "speed": body["speed"], "sound": self._file(body.get("sound"), viewer), "say": body.get("say") or {},
             "sources": body.get("sources") or {}, "clips": [{**c, "url": f"/crew/film/{film_id}/clips/{c['id']}"} for c in clips.values()], "slides": film_words.usable(deck, body["shape"]) if deck else [],
             "scene": [{**s, **line} for s, line in zip(body["scenes"], lines, strict=True)], "words": sum(x["words"] for x in lines), "length": round(sum(x["seconds"] for x in lines), 1), "problems": problems, "for_us": film_words.for_us(body["scenes"], deck),
             "can_make": row["state"] != MAKING and not problems and not any(x["wrong"] for x in lines) and not secret, "speaks": _speaks(body, voice), "voices": voice, "check": run.get("check") or [], "accepted": run.get("accepted") or [],
@@ -218,8 +220,8 @@ class Films:
             if row:
                 db.execute("UPDATE films SET run = ? WHERE id = ?", (json.dumps({**json.loads(row["run"]), **what, "beat": time.time()}), film_id))
 
-    def new(self, given: Mapping[str, Any], who: str, viewer: str, *, private: bool = False, day: str = "") -> str:
-        """A film to write. With slides, its first text comes from them."""
+    def new(self, given: Mapping[str, Any], who: str, viewer: str, *, private: bool = False, day: str = "", model: ask_model.Model | None = None) -> str:
+        """A film to write. With slides, its first text comes from them, in better words where ``model`` has some that hold."""
         story = str(given.get("story") or "question")
         if story not in film_words.STORIES:
             raise OutputError("Choose one of the story shapes.")
@@ -247,6 +249,8 @@ class Films:
         if isinstance(lines, list):
             for scene, line in zip(body["scenes"], lines, strict=False):
                 scene["line"] = secret_mask.kept(clean(line, 400))
+        else:
+            body["better"] = film_write.better(body["scenes"], deck, story, model)
         title = secret_mask.kept(clean(given.get("title"), 90)) or (clean((deck.get("meta") or {}).get("title"), 90) if deck else "") or film_words.STORIES[story]["name"]
         film_id, now = uuid.uuid4().hex, _now()
         self.folder(film_id).mkdir()

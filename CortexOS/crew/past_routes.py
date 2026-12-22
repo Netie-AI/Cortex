@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from CortexOS.crew import north_star, past_archive, past_work, pointer_hands
+from CortexOS.crew import ask_model, north_pick, north_star, past_archive, past_work, pointer_hands
 from CortexOS.crew.activity_routes import customer_gate, json_with_words
 from CortexOS.crew.netie_brain import Person
 from CortexOS.crew.netie_routes import person
@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from CortexOS.crew.server import CrewApp
 
 KEY = "x-past-key"
+MODEL_WAIT_S = 90
 
 
 @contextmanager
@@ -58,8 +59,8 @@ def hand(request: Request, who: Person = Depends(me)) -> Person:
 _body = json_with_words("whose", "kind", "do", "ref", "goal")
 
 
-def build_past_router(crew: CrewApp, *, figures: Callable[[], Mapping[str, Any] | None] | None = None) -> APIRouter:
-    """``figures`` gives the business view that the Numbers page shows."""
+def build_past_router(crew: CrewApp, *, figures: Callable[[], Mapping[str, Any] | None] | None = None, model: north_pick.Model | None = None) -> APIRouter:
+    """``figures`` gives the business view that the Numbers page shows. ``model`` is for tests."""
     past_work.configure(crew.settings.data_dir)
     north_star.put(north_star.NorthStar(crew.settings.data_dir, figures))
     whole = APIRouter()
@@ -164,7 +165,8 @@ def build_past_router(crew: CrewApp, *, figures: Callable[[], Mapping[str, Any] 
 
     # -- the north star
 
-    star = APIRouter(prefix="/crew/north-star", dependencies=[Depends(customer_gate)])
+    loop = ask_model.Loop()
+    star = APIRouter(prefix="/crew/north-star", dependencies=[Depends(customer_gate), Depends(loop)])
 
     @star.get("")
     def page(whose: str = "company", who: Person = Depends(me)) -> dict[str, Any]:
@@ -174,7 +176,7 @@ def build_past_router(crew: CrewApp, *, figures: Callable[[], Mapping[str, Any] 
     @star.post("/draft")
     def draft(body: dict[str, Any] = Depends(_body), who: Person = Depends(hand)) -> dict[str, Any]:
         with _plain_errors():
-            return north_star.current().draft(body.get("whose"), who)
+            return north_star.current().draft(body.get("whose"), who, model or ask_model.model_of(crew, loop, MODEL_WAIT_S))
 
     @star.post("/line")
     def line(body: dict[str, Any] = Depends(_body), who: Person = Depends(hand)) -> dict[str, Any]:

@@ -51,7 +51,8 @@ every time", gets a skill, tries it on two examples, and switches it on for two 
   change it). Once a week Netie says per goal: what moved (from records), what did not, one thing to do. It never says "on track" without a figure.
 
 As built (part N). Also `past_read.py` (one file to words, in a child process), `past_archive.py` (what the archive says, stopped jobs). Tests and measurements: `tests/test_crew_past.py`,
-`tests/test_crew_north.py`, `tests/test_crew_past_ui.py`, `python -m tests.crew_past_set`. See it with a made-up company: `python -m tests.crew_past_dev --port 18796 [--empty] [--many 5000]`.
+- The draft: our rules find lines that say "our goal is". When a model is connected, `north_pick.py` also shows it numbered sentences from the likeliest papers and it answers with numbers only. It cannot write a line. Without an answer the rules stand. The company's page says how many of the reader's own documents it may not use.
+`tests/test_crew_north.py`, `tests/test_crew_north_pick.py`, `tests/test_crew_past_ui.py`, `python -m tests.crew_past_set`. See it with a made-up company: `python -m tests.crew_past_dev --port 18796 [--empty] [--many 5000]`.
 - **Netie keeps the words of a file, never the file.** A file can hold a password where nobody looks; its words can be covered. The page says so. Bank account, phone and invoice numbers stay. A password is covered where a
   word, a heading or the message before it says that it is one. One that stands alone in a sentence is not found.
 - **Before the yes** all that was sent lies on the disk sealed (AES-GCM) with a key that only the page has. No yes within a day and it is erased. After the yes the key is on the disk until everything is put away.
@@ -101,6 +102,7 @@ As built (part V). `film.py` keeps and makes films, `film_voice.py` the voice, `
   ffmpeg, and tesseract (Apache-2.0) if it is there. **Not used:** the Python package `kokoro-onnx`: it installs espeak-ng and phonemizer, which are GPL-3.0. `film_say.py` stands in their place.
 - **Install the voice once:** `pip install onnxruntime`, then `python -m CortexOS.crew.film_voice install` (125 MB, three fixed addresses, each file with its SHA-256; folder `CREW_VOICE_DIR`, else `<data>/voice`). Nothing is downloaded while serving.
 - **When each word is said** comes from the voice model itself, so there is no speech recogniser. Against a separate forced aligner, 10 sentences, 98 words, three voices: the middle word is 19 to 36 ms off, 9 of 10 within 74 ms, the worst 187 ms.
+- **Better words:** the rules write a true but dry sentence for each scene. With a model connected, `film_write.py` asks for better ones and takes a sentence only when every figure, every claim ("best", "faster") and nearly every word of a sentence with a figure is on the slides of this film. The page says how many were taken. A person reads them first.
 - **The words:** a figure that is not on the slides stops the text, also when it is written as a word or as "doubled". A film without slides has no source, so the person writes where each figure is from. A right figure in a wrong sentence is not caught.
   A name that is in no list is read by plain rules and named on the page, and the person can write how to say it. Slides with customers, debts, costs or stock are never chosen by themselves.
 - **Dropped files:** the first bytes decide what it is, ffmpeg is told the reader and may use only the `file` protocol, playlists and lists are refused, links are not followed, the name is only words. What is used is a new copy.
