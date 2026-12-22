@@ -118,10 +118,22 @@ def _flat(text: str) -> str:
     return " ".join(re.sub(r"[^\w\s]", " ", text).casefold().split())
 
 
-def _is_there(name: str, text: str) -> bool:
-    """A part is there when its name stands in the result as a heading, a label or a column."""
+def _labels(text: str) -> set[str]:
+    """What the lines of a result are called: headings, the words before a colon, bold starts, and the names of columns."""
+    out: set[str] = set()
+    for raw in text.split("\n"):
+        bare = re.sub(r"^[\s>#*_+-]+|^\s*\d+[.)]\s+|[*_`]", "", raw).strip()
+        cells = [c for c in re.split(r"\||,|;|\t", bare)] if len(bare) < 400 else []
+        for bit in [bare, bare.split(":")[0], *cells, *(re.findall(r"\*\*([^*\n]{1,60})\*\*", raw))]:
+            if 0 < len(bit) <= 70:
+                out.add(_flat(bit))
+    return out
+
+
+def _is_there(name: str, labels: set[str]) -> bool:
+    """A part is there when a heading, a label or a column carries its name. The word alone somewhere in a sentence is not enough."""
     want = _flat(name)
-    return bool(want) and f" {want} " in f" {_flat(text)} "
+    return bool(want) and any(have == want or have.startswith(want + " ") and len(have.split()) <= len(want.split()) + 4 for have in labels)
 
 
 _GREETING = re.compile(r"\b(?:Dear|Hi|Hello|Mr|Mrs|Ms|Madam|Encik|Puan|Cik|Dr)\.?\s+((?:[A-Z][\w'-]+\s?){1,3})")
@@ -181,7 +193,8 @@ def checks(parts: Mapping[str, Any], text: str, seen: Seen, *, names: Sequence[s
         return [{"id": "empty", "ok": False, "text": "There is no result", "more": []}]
     want = [w for w in (result_part(r)[0] for r in parts.get("result") or []) if w.lower() != "table" and len(w.split()) <= 8]
     if want:
-        gone = [w for w in want if not _is_there(w, text)]
+        labels = _labels(text)
+        gone = [w for w in want if not _is_there(w, labels)]
         add("parts", gone, f"All {len(want)} parts are there", f"{len(gone)} of {len(want)} parts missing")
     odd = _figures(text, known)
     add("figures", odd, "Every figure stands in what it read", f"{len(odd)} figure{'' if len(odd) == 1 else 's'} not found in what it read")

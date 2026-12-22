@@ -17,7 +17,6 @@ from typing import Any
 from CortexOS.crew import (
     bots,
     company_app,
-    helper_chat,
     policy,
     shared,
     signin,
@@ -45,7 +44,6 @@ def wire(app: Any, patch: Any, folder: Path) -> None:
     patch.setattr(policy, "INTERNAL_TOOLS", policy.INTERNAL_TOOLS | skills_store.TOOL_NAMES)
     patch.setattr(shared, "SEEN_BY", {**shared.SEEN_BY, **SEEN})
     patch.setattr(signin, "PARTS", (*signin.PARTS, "/crew/skills"))
-    patch.setattr(helper_chat, "_DID", {**helper_chat._DID, **HELPER_CHAT})
     # runtime.py: the end of _toolspecs, and the line after bots.fit_manager
     specs = type(crew.runtime)._toolspecs
     patch.setattr(type(crew.runtime), "_toolspecs", lambda self, is_manager, row=None: skills_store.fit_specs(specs(self, is_manager, row), row, is_manager))
@@ -81,11 +79,6 @@ def wire(app: Any, patch: Any, folder: Path) -> None:
     for name, media in (("co-skills.js", "text/javascript"), ("co-skills.css", "text/css")):
         if not any(getattr(r, "path", "") == f"/{name}" for r in app.routes):
             app.get(f"/{name}")(lambda name=name, media=media: FileResponse(ui / name, media_type=media))
-
-
-HELPER_CHAT = {
-    "skill_use": ("Opened a skill", False), "skill_find": ("Looked through its skills", False), "skill_check": ("Had the result checked", True), "skill_suggest": ("Proposed a change to a skill", True),
-}  # fmt: skip
 
 
 class Scripted(Model):

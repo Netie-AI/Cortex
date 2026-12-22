@@ -284,11 +284,11 @@ def build_skills_router(crew: CrewApp) -> APIRouter:
                 return {"ok": True, "proposal": None}
             job = _job_at(skill_make.jobs_in(crew.store, use["space_id"]), use["after_seq"])
             learn = skill_make.blanks_of(job) if job else skill_make.Blanks()
-            made = skill_make.lesson(words, row["parts"], learn, model())
             private = data.room_of(use["space_id"]) not in {"", COMPANY_ROOM}
+            made = skill_make.lesson(words, row["parts"], learn, model(), strict=private)
             case: dict[str, Any] | None = None
             if job and private and not row["owner"]:  # the company's skill learns from it, and is not told whose job it was
-                case = {"title": "A lesson: " + made["rule"][:60], "ask": skill_make.made_up(learn.apply(" ".join(job.asks)))[:4000] if job.asks else ""}
+                case = {"title": "A lesson: " + made["rule"][:60], "ask": skill_make.made_up(learn.strict(learn.apply(" ".join(job.asks))))[:4000] if job.asks else ""}
             elif job:
                 case = {"title": "A lesson: " + made["rule"][:60], "job": {"space_id": job.space_id, "message_id": job.message_id}}
             pid = store().propose(row["id"], {"lesson": made}, "It had to be corrected: " + made["failed"][:240], "Netie", me.id, only_for=me.id if private else "", example=case)

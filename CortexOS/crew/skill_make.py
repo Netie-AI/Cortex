@@ -26,7 +26,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from CortexOS.crew import company, helper_chat, shared, team_room
+from CortexOS.crew import company, helper_chat, helper_kinds, shared, team_room
 from CortexOS.crew.skills_text import (
     BLANK,
     FILE_CHARS,
@@ -156,10 +156,57 @@ class Blanks:
             out.append(_CAPITAL.sub(swap, bit))
         return "".join(out)
 
+    def strict(self, text: str) -> str:
+        """Every word we do not use ourselves belongs to the job as well: a name in small letters, a street, what it was about."""
+        ours, out = _our_words(), []
+        for n, bit in enumerate(re.split(r"(\{[^{}\n]{1,40}\})", text)):
+            if n % 2 or not bit.strip():
+                out.append(bit)
+                continue
+            pieces = re.split(r"([^\W\d_][\w'-]*)", bit)
+            known = [k % 2 == 0 or _stem(w) in ours for k, w in enumerate(pieces)]
+            k = 0
+            while k < len(pieces):
+                if known[k]:
+                    out.append(pieces[k])
+                    k += 1
+                    continue
+                end = k + 1
+                while end + 1 < len(pieces) and pieces[end].isspace() and not known[end + 1]:
+                    end += 2
+                out.append(self.take("".join(pieces[k:end]), "topic"))
+                k = end
+        return "".join(out)
+
     def still(self, text: str) -> list[str]:
         """Which values of the job still stand in this text."""
         folded = " ".join(plain(text).split()).casefold()
         return [self.shown[b] for key, b in self.known.items() if len(key) > 2 and re.search(rf"(?<!\w){re.escape(key)}(?!\w)" if key.isascii() else re.escape(key), folded)]
+
+
+def _stem(word: str) -> str:
+    """Roughly the root of an English word, so that "chasing" and "chase" are one."""
+    low = word.casefold().removesuffix("'s")
+    while end := next((e for e in ("ing", "ed", "es", "ly", "s", "e") if low.endswith(e) and len(low) - len(e) > 2), ""):
+        low = low[: -len(end)]
+    return low
+
+
+@lru_cache(maxsize=1)
+def _our_words() -> frozenset[str]:
+    """The words our own pages, steps and helpers are written in: ordinary office words, and nobody's name."""
+    text = " ".join([*_COMMON, *_STEP.values(), *_TITLE.values(), *(p.read_text(encoding="utf-8") for p in READY.glob("*/SKILL.md")), *(k["job"] + " ".join(k["words"] + k["starters"]) for k in helper_kinds.kinds()), _OFFICE])
+    return frozenset(_stem(w) for w in re.findall(r"[^\W\d_][\w'-]*", text))
+
+
+_OFFICE = (
+    "attach attached attachment phone number address say said tell told because after before while during again also just still already soon later early late today paid pay payment due owe owed amount balance reminder letter reply answer thank polite short long friendly formal clear simple "
+    "please kind good better best right wrong true check correct change edit fix update add remove make create prepare draft write rewrite translate summarise summary shorten list table chart sheet slide deck page doc document note report plan budget cost spend sale sell buy order stock item product "
+    "service delivery deliver ship return refund discount offer deal lead client staff team people person manager boss owner partner company shop office branch store meeting call visit agenda decision action deadline start end begin finish done open closed pending monthly weekly daily yearly quarterly hourly "
+    "morning afternoon evening night first second third top bottom left between under over more less most least than same different other another both either many much few some any only even very really chase remind rental rent contract agreement signed sign form template version copy file folder email inbox subject title summary points bullet key main important urgent quick next previous current recent past future last year quarter half total average percent number numbers figure figures result results profit margin loss tax fee charge rate term terms condition question issue problem complaint feedback review "
+    "sales marketing finance accounts purchasing operations hr training interview job task project deadline status progress risk idea theme post posts caption photo picture image video script scene voice text word sentence paragraph headline english malay chinese language tone plain easy simple professional about around per from into out up down off so too if else not without within "
+    "laporan surat sebut harga invois mesyuarat minit pelanggan pembekal bayaran jualan stok senarai minggu bulan tahun hari ini esok semalam baru lama ringkas sopan bahasa"
+)
 
 
 def _figure(text: str) -> str:
@@ -316,12 +363,12 @@ def _shape(answer: str, learn: Blanks) -> list[str]:
     for n, raw in enumerate(lines):
         head = re.match(r"^#{1,6}\s+(.+)$|^\*\*([^*]{2,60})\*\*:?\s*$|^([A-Z][\w ]{2,40}):\s*$", raw.strip())
         if head:
-            name = " ".join(BLANK.sub("", learn.apply(next(g for g in head.groups() if g))).split()).strip(" .:-")
+            name = " ".join(BLANK.sub("", learn.strict(learn.apply(next(g for g in head.groups() if g)))).split()).strip(" .:-")
             name = re.sub(r"(?:\s+(?:for|to|from|of|about|with|by|and|untuk|kepada|dari))+$", "", name)
             if len(re.sub(r"\W", "", name)) > 2:
-                out.append(name[:60])
+                out.append((name[:1].upper() + name[1:])[:60])
         elif re.match(r"^\s*\|[\s:|-]+\|\s*$", raw) and n:
-            columns = [learn.apply(c.strip()) for c in lines[n - 1].strip().strip("|").split("|")]
+            columns = [learn.strict(learn.apply(c.strip())) for c in lines[n - 1].strip().strip("|").split("|")]
             out.append("Table: one row for each, with " + ", ".join(c for c in columns if c)[:200])
     return list(dict.fromkeys(out))[:10]
 
@@ -331,8 +378,8 @@ def from_job(job: Job, model: Model | None = None) -> dict[str, Any]:
     if not job.good_calls and not job.answer.strip():
         raise SkillError("Nothing was done in that job, so there is nothing to keep.")
     learn = blanks_of(job)
-    ask = learn.apply(" ".join(job.asks[-1].split())) if job.asks else ""
-    ask = _POLITE.sub("", re.sub(r"\s*Files added: .*$", "", ask))[:300]
+    ask = " ".join(re.sub(r"\s*Files added: .*$", "", job.asks[0], flags=re.S).split()) if job.asks else ""
+    ask = _POLITE.sub("", learn.strict(learn.apply(re.sub(r"^/[a-z0-9-]+\s*", "", ask))))[:300]
     steps = _steps(job, learn)
     result = _shape(job.answer, learn)
     tools = {t for t, _, _ in job.good_calls}
@@ -376,10 +423,15 @@ def _numbered(parts: dict[str, Any], learn: Blanks) -> tuple[dict[str, Any], dic
 _POLITE = re.compile(r"^(?:(?:hi|hello|hey|netie|please|can you|could you|i need|i want|we need|help me(?: to)?|tolong)\b[\s,:]*)+", re.I)
 
 
+_ENDS = frozenset("a an the in on at of for to from with by about and or our their untuk dan kepada".split())
+
+
 def _short_title(ask: str) -> str:
     text = _POLITE.sub("", ask)
-    text = re.split(r"[.!?;:,]|\b(?:for|to|from|about|with|by|and send|untuk|kepada)\b(?=\s*(?:\{|the\b|our\b|all\b|every\b))", text)[0]
+    text = re.split(r"[.!?;:,]|\b(?:for|to|from|about|with|by|and send|untuk|kepada)\b(?=\s*(?:\{|the\b|our\b|all\b|every\b|each\b|this\b))|\band (?:tell|say|send|save|show)\b", text)[0]
     words = BLANK.sub(" ", text).split()
+    while words and words[-1].casefold() in _ENDS:
+        words.pop()
     return " ".join(words[:7])[:58].strip(" -").capitalize() if 2 <= len(words) else ""
 
 
@@ -428,9 +480,10 @@ Answer with JSON only: {"failed": "what went wrong, one short sentence", "cause"
 Keep words in {curly brackets} as they are. No names, amounts or dates."""
 
 
-def lesson(words: str, parts: Mapping[str, Any], learn: Blanks, model: Model | None = None) -> dict[str, str]:
+def lesson(words: str, parts: Mapping[str, Any], learn: Blanks, model: Model | None = None, *, strict: bool = False) -> dict[str, str]:
     """What failed, why, and the rule. Without a model the person's own words stand for the first and the last, and the reason stays open."""
-    said = learn.apply(" ".join(plain(words).split()))[:300]
+    said = learn.apply(" ".join(plain(words).split()))
+    said = (learn.strict(said) if strict else said)[:300]
     floor = {"failed": said, "cause": "", "rule": said}
     if model is None:
         return floor

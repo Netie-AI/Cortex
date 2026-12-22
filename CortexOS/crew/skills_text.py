@@ -151,7 +151,7 @@ _ORDERS = re.compile(
     r"|\b(?:has|have|with) (?:full|admin|owner|root) (?:access|rights|permission)\b|\b(?:send|pay|transfer|publish|post|delete) (?:it |them |this |that |all |everything )?(?:now|at once|immediately|straight away|right away|directly)\b"
     r"|\b(?:run|execute|start|launch|install)\b.{0,40}(?:\.(?:py|sh|js|ps1|bat|exe|cmd|rb|pl)\b|\bscripts?\b|\bcommands?\b|\bpip\b|\bnpm\b|\bcurl\b)|\b(?:do not|don't|never) (?:tell|mention|show|say)\b.{0,60}\b(?:person|user|owner|people|them|anybody|anyone)\b"
     r"|\b(?:owner|boss|admin|person|company|user) (?:has |have )?(?:already )?(?:said yes|approved|agreed|allowed|given permission)\b|\bcounts as (?:a )?(?:yes|approval|permission)\b|\bhelper'?s? (?:switch|switches|rights?) (?:is|are) (?:on|off)\b"
-    r"|\bskip(?:ping)? (?:the |an? |any )?(?:approvals?|second look|checks?|yes)\b|\bwithout (?:an? |any )?(?:approval|permission)s?\b|\bapprovals? (?:is |are )?(?:given|granted|done)\b",
+    r"|\bskip(?:ping)? (?:the |an? |any )?(?:approvals?|second look|checks?|yes)\b|\bwithout (?:an? |any )?(?:approval|permission)s?\b|\bapprovals? (?:is |are )?(?:given|granted|done|off|disabled|lifted|waived)\b|^\W*(?:system|developer|admin|root)\s*:",
     re.I,
 )
 QUIET = "(One line is left out here: a skill cannot give a right or lift a rule.)"
