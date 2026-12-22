@@ -101,7 +101,10 @@ jobs:
           all=$(count tests/); rest=$(count tests/ --ignore-glob='tests/test_crew*'); crew=$(count tests/test_crew*)
           echo "all ${all}, crew ${crew}, rest ${rest}"
           test "${all}" -gt 0 && test "$((crew + rest))" -eq "${all}" || { echo "::error::the two halves are not all the tests"; exit 1; }
-          python -m pytest tests/test_crew* -q --tb=short -o cache_dir="${RUNNER_TEMP}/crew-cache" > "${RUNNER_TEMP}/crew.log" 2>&1 &
+          # Its own copy of the checkout: both halves open the demo database under data/.
+          cp -a . "${RUNNER_TEMP}/crew-half"
+          (cd "${RUNNER_TEMP}/crew-half" && python -c "import CortexOS, os; assert CortexOS.__file__.startswith(os.getcwd()), CortexOS.__file__" \
+            && python -m pytest tests/test_crew* -q --tb=short) > "${RUNNER_TEMP}/crew.log" 2>&1 &
           crew_run=$!
           python -m pytest tests/ --ignore-glob='tests/test_crew*' -q --tb=short; rest_code=$?
           wait "${crew_run}"; crew_code=$?

@@ -28,6 +28,7 @@ from CortexOS.crew import (
     outputs,
     outputs_figures,
 )
+from CortexOS.crew import day as company_day
 from CortexOS.crew.activity_routes import customer_gate, json_object
 from CortexOS.crew.docs_files import MAX_FILE, Files
 from CortexOS.crew.docs_text import DocError
@@ -109,7 +110,7 @@ def headline(figure: outputs_figures.Figure) -> dict[str, Any] | None:
     dated = figure.as_of.isoformat() if figure.as_of else ""
     try:
         points, _ = outputs_figures.series(figure)
-        full = [p for p in points if not outputs_figures.unfinished(p[0], figure.as_of, datetime.now().date())]
+        full = [p for p in points if not outputs_figures.unfinished(p[0], figure.as_of, company_day.today())]
         if not full:
             return None
         return {"id": figure.id, "title": figure.title, "text": scale.text(full[-1][1]), "when": outputs_figures.month_name(full[-1][0]), "as_of": dated}
@@ -442,7 +443,7 @@ def build_docs_router(
                 return None
             f = live.get(to.split("/", 1)[1])
             if f is None:
-                return f"{words} (not available on {outputs_figures.day_name(datetime.now().date())})"
+                return f"{words} (not available on {outputs_figures.day_name(company_day.today())})"
             when = f["when"] or (outputs_figures.day_name(day) if (day := outputs_figures.day(f["as_of"])) else "")
             return f["text"] + (f" ({when})" if when else "")
 
