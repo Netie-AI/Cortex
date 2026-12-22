@@ -382,6 +382,17 @@ def test_a_helper_starts_one_and_reads_it_later(web: Net) -> None:
         ("Prices rose RM5 x 9 = RM45.", "Prices rose from RM5/Pallet Per Day.", web_check.OUT),
         ("RM150 a pallet (RM5 x 30 days = RM150), and RM200 for two.", "Starting from RM5/Pallet Per Day.", web_check.OUT),
         ("RM5 x 30 days = USD150 for a pallet.", "Starting from RM5/Pallet Per Day.", web_check.OUT),
+        ("The firm has 150 lorries (5 x 30 = 150).", "We have 5 lorries and 7 branches in Klang and Ipoh.", web_check.OUT),
+        ("Storage costs USD150 per pallet a month (5 x 30 = USD150).", "Storage costs RM5 per pallet per week for everybody.", web_check.OUT),
+        ("Branches earn RM2,555 (7 x 365 = RM2,555), so the firm in Klang has 2,555 lorries.", "We have 5 lorries and 7 branches in Klang and Ipoh.", web_check.OUT),
+        ("It costs RM5 x 30 days = RM150 a month.", "Storage costs RM5 per pallet per week for everybody.", web_check.OUT),
+        ("It costs RM5 x 30 days = RM150 a week.", "Storage costs RM5 per pallet per day.", web_check.OUT),
+        ("RM5 a day for a pallet (RM5 x 30 days = RM150), and it holds 150 lorries.", "Storage costs RM5 for a pallet per day.", web_check.OUT),
+        ("RM5 a day for a pallet (RM5 x 30 days = RM150), 150% of last year.", "Storage costs RM5 for a pallet per day.", web_check.OUT),
+        ("RM5 a day for a pallet (RM5 x 7 days = RM35), and $35 for others.", "Storage costs RM5 for a pallet per day.", web_check.OUT),
+        ("A pallet costs RM5 per week, about RM260 a year (RM5 x 52 weeks = RM260).", "Storage costs RM5 per pallet per week for everybody.", web_check.OK),
+        ("Satu palet RM5 sehari, kira-kira RM150 sebulan (RM5 x 30 hari = RM150).", "Sewa dari RM5 satu palet sehari.", web_check.OK),
+        ("A pallet costs RM 1,200.50 a month, RM14,406 a year (RM1,200.50 x 12 months = RM14,406).", "RM1,200.50 per pallet, monthly.", web_check.OK),
     ],
 )
 def test_prices_as_real_sites_write_them(claim: str, words: str, state: str) -> None:
@@ -392,7 +403,7 @@ def test_a_shown_sum_has_the_sources_of_what_it_was_made_from() -> None:
     said = "A pallet starts from RM5 a day, about RM150 a month (RM5 x 30 days = RM150)."
     notes = [(1, "a.my", "RM5 a day for a pallet", "Starting from RM5/Pallet Per Day"), (2, "b.my", "RM5 a day for a pallet", "Pallets start from RM 5 per day"), (3, "c.my", "RM150 fine for a pallet", "a fine of RM150 for a pallet")]
     assert set(web_check.backing(said, notes)) == {"a.my", "b.my"}
-    assert web_check.figures(said) == web_check.figures("RM5")
+    assert web_check.figures(said, notes[0][3]) == web_check.figures("RM5")
 
 
 @pytest.mark.parametrize(
@@ -401,3 +412,33 @@ def test_a_shown_sum_has_the_sources_of_what_it_was_made_from() -> None:
 )
 def test_the_model_is_told_the_language_by_its_name(question: str, name: str) -> None:
     assert web_research.tongue(question) == name
+
+
+@pytest.mark.parametrize("bad", ["", "I am sorry, but", '{"answer": [{"text": "He said "yes" to it"', "WebError"])
+def test_an_answer_that_cannot_be_read_is_asked_for_once_more(web: Net, monkeypatch: pytest.MonkeyPatch, bad: str) -> None:
+    monkeypatch.setattr(web_research, "AGAIN_S", 0.01)
+    ferry(web)
+    real, seen = web_research.parts.model, dict[str, int]()
+
+    def shaky(system: str, user: str, most: int) -> Any:
+        first = system.removesuffix(web_research.AGAIN)
+        seen[first + user] = seen.get(first + user, 0) + 1
+        if seen[first + user] == 1:
+            if bad == "WebError":
+                raise WebError("The AI model did not answer.", 502)
+            return web_research.Reply(bad, 10, 10)
+        assert system.endswith(web_research.AGAIN)
+        return real(first, user, most)
+
+    monkeypatch.setattr(web_research.parts, "model", shaky)
+    v = finished(web_research.start(ASK, "quick", ME)["id"])
+    assert v["state"] == "done" and v["report"]["by"] == "model" and v["report"]["answer"] and set(seen.values()) == {2}
+
+
+def test_a_model_that_never_answers_is_asked_twice_and_no_more(web: Net, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(web_research, "AGAIN_S", 0.01)
+    ferry(web)
+    calls: list[str] = []
+    monkeypatch.setattr(web_research.parts, "model", lambda system, _user, _most: calls.append(system) or web_research.Reply("no", 1, 1))
+    v = finished(web_research.start(ASK, "quick", ME)["id"])
+    assert v["state"] in {"failed", "done"} and calls and len(calls) % 2 == 0 and len(calls) == 2 * sum(not c.endswith(web_research.AGAIN) for c in calls)

@@ -105,6 +105,8 @@ NOTES = (
     'Answer with JSON only: {"notes": [{"claim": "...", "words": "..."}]}. '
     f"At most {NOTES_EACH} notes, only what helps to answer the smaller question. "
     "claim: one short sentence that says no more than the page says, in the language named by write_in, also when the page is in another one. "
+    "Say the fact itself, with the page's own words where you can: \"Cold room rental starts from RM5 per pallet per day.\" "
+    "Not \"the page says\", not who wrote it or when, not what the page leaves out, and no place or name that is not in the words. "
     "words: the exact words of the page that say it, copied letter by letter, one piece, 5 to 50 words. Every figure and date in the claim must stand in these words. "
     'If the page does not answer it, give {"notes": []}.'
 )
@@ -120,7 +122,7 @@ WRITE = (
     "Each text is one or two plain sentences, and names the notes it stands on. Use a figure or a date only when it stands in the words of those notes, written the same way. "
     "Where notes disagree, say so and name both. No links, no advice that is not in the notes. "
     "Several websites can belong to one company, so speak of sites or pages, not of companies, unless the words name them. "
-    "When the question asks for a month or a year and a note gives a day or an hour, give the figure of the note and then the sum, written out exactly like this: (RM5 x 30 days = RM150). "
+    "When the question asks for a month or a year and a note gives a day or an hour, give the figure of the note and then the sum, written out exactly like this: (RM5 x 30 days = RM150). The answer itself has it too. "
     "Write in the language named by write_in."
 )
 
@@ -146,6 +148,10 @@ def tongue(text: str) -> str:
     found = {name: sum(w in small.split() for w in words) for name, small in _TONGUES.items()}
     best = max(found, key=lambda name: found[name])
     return best if found[best] else "the language of the question"
+
+
+AGAIN = " Your last answer could not be read. Give one whole JSON object and nothing else, and write a quote mark inside a text as \\\"."
+AGAIN_S = 2.0
 
 
 def _json(text: str) -> dict[str, Any]:
@@ -259,7 +265,19 @@ class Run:
         return "pages" if sum(p["state"] == "read" for p in body["pages"]) >= body["limits"]["pages"] else ""
 
     def ask(self, system: str, user: str, most: int) -> dict[str, Any]:
-        """One call to the model. What it cost is written down before the answer is looked at."""
+        """One question to the model, and once more when no answer came or it was no JSON: both happen now and then with a good model."""
+        try:
+            if got := self._ask(system, user, most):
+                return got
+        except WebError:
+            if parts.model is None:
+                raise
+        if self.stop.wait(AGAIN_S):
+            raise Stopped
+        return self._ask(system + AGAIN, user, most)
+
+    def _ask(self, system: str, user: str, most: int) -> dict[str, Any]:
+        """One call. What it cost is written down before the answer is looked at."""
         if self.stop.is_set():
             raise Stopped
         if parts.model is None:

@@ -329,6 +329,10 @@ class PastWork:
         self._linked: Any = None
         with self.db() as db:
             db.executescript(_SCHEMA)
+            if "newest_open" not in {r["name"] for r in db.execute("PRAGMA table_info(docs)")}:  # from a copy that ran before this was there
+                db.execute("ALTER TABLE docs ADD COLUMN newest_open INTEGER NOT NULL DEFAULT 1")
+                for r in db.execute("SELECT DISTINCT family FROM docs").fetchall():
+                    self._order(db, r["family"])
             db.execute("INSERT OR IGNORE INTO meta VALUES ('store', ?)", (uuid.uuid4().hex,))
             self.store_id = db.execute("SELECT value FROM meta WHERE name = 'store'").fetchone()["value"]
         self._tidy()

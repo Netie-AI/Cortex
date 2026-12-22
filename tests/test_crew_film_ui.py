@@ -239,3 +239,8 @@ def test_a_voice_is_heard_under_the_rules_of_the_real_page(tab: Any, site: Any, 
     tab.wait_for_selector(".fm-say.is-on")
     until(lambda: tab.locator(".fm-say.is-on").count() == 0, 10)
     assert refused == []
+
+
+def test_the_name_in_the_top_bar_never_lies_over_a_button() -> None:
+    css = (Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui" / "app.css").read_text(encoding="utf-8")
+    assert css.index(".bar > .bar__name { pointer-events: none; }") > css.index(".bar > *, .bar.is-over { pointer-events: auto; }")
