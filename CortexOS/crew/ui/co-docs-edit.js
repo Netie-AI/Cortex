@@ -199,7 +199,7 @@ const DocEdit = (() => {
       const ids = new Set(this.blocks.map((b) => b.id)); for (const [id, el] of this.els) if (!ids.has(id)) { el.remove(); this.els.delete(id); }
       for (const n of [...this.el.childNodes]) if (!n.dataset || this.els.get(n.dataset.id) !== n) n.remove();
       let at = this.el.firstChild; for (const b of this.blocks) { let el = this.els.get(b.id); if (!el || el.made !== b) { if (at && at === el) at = el.nextSibling; const old = el; el = this.draw(b, el); if (old === el) { if (el.nextSibling === at) continue; at = el; } } if (el === at) at = at.nextSibling; else this.el.insertBefore(el, at); }
-      this.count(); if (this.seen) { this.seen.takeRecords(); this.moved.length = 0; } this.on.drawn?.();
+      this.el.classList.toggle("is-long", this.blocks.length > 300); this.count(); if (this.seen) { this.seen.takeRecords(); this.moved.length = 0; } this.on.drawn?.();
     }
     count() { const n = []; for (const b of this.blocks) { if (!T.LISTS.includes(b.k)) { n.length = 0; continue; } n.length = b.d + 1; if (b.k !== "ol") { n[b.d] = 0; continue; } n[b.d] = (n[b.d] || 0) + 1; const el = this.els.get(b.id), said = (b.d % 3 === 1 ? String.fromCharCode(96 + ((n[b.d] - 1) % 26) + 1) : n[b.d]) + "."; if (el.dataset.n !== said) el.dataset.n = said; } }
 
@@ -207,9 +207,11 @@ const DocEdit = (() => {
     read(how = "type") {
       if (!this.seen) return false; const recs = [...this.moved, ...this.seen.takeRecords()]; this.moved.length = 0; if (!recs.length) return false; const dirty = new Set(); let whole = false;
       for (const r of recs) { if (r.target === this.el) { whole = true; continue; } let n = r.target; while (n && n.parentNode !== this.el) n = n.parentNode; if (n) dirty.add(n); }
-      const next = [], used = new Set(); let redo = false;
+      /* Nearly always it is the inside of one block, so only that one is read: a long doc types as fast as a short one. */
+      if (!whole && dirty.size === 1) { const [n] = dirty, i = this.at(n.dataset?.id), was = this.blocks[i]; if (was && T.isText(was) && this.els.get(was.id) === n && !n.querySelector("div,p,span:not(.dx-at),font")) { const t = T.putRuns(was, readRuns(n)); if (t === was.t) return false; const b = { ...was, t }, before = this.blocks; n.made = b; n.classList.toggle("is-empty", !t); this.blocks = before.slice(); this.blocks[i] = b; this.note(before, this.blocks, how, [{ id: b.id, b: was, a: b }]); return true; } }
+      const next = [], used = new Set(), by = new Map(this.blocks.map((b) => [b.id, b])); let redo = false;
       for (const n of [...this.el.childNodes]) {
-        const id = n.nodeType === 1 ? n.dataset.id : "", was = id && !used.has(id) ? this.of(id) : null;
+        const id = n.nodeType === 1 ? n.dataset.id : "", was = id && !used.has(id) ? by.get(id) : null;
         if (was && this.els.get(id) === n && !dirty.has(n)) { next.push(was); used.add(id); continue; }
         if (!was || this.els.get(id) !== n) { redo = true; if (n.nodeType === 3 && !n.data.trim()) continue; if (n.tagName === "BR") continue; const inner = n.nodeType === 1 && n.querySelectorAll?.(".dx-b") || []; if (inner.length) { inner.forEach((x) => next.push(T.block("p", T.write(readRuns(x))))); continue; } const runs = n.nodeType === 3 ? [{ t: n.data, m: "", to: "" }] : readRuns(n); next.push(was && T.isText(was) ? { ...was, t: T.putRuns(was, runs) } : T.block("p", T.write(runs))); if (was) used.add(id); continue; }
         used.add(id); if (was.k === "hr") { next.push(was); continue; }
@@ -242,10 +244,10 @@ const DocEdit = (() => {
 
     /* ---- one change ---- */
     commit(next, sel, how = "do") { const before = this.blocks; this.was ??= this.sel(); this.blocks = next.length ? next : [T.block("p")]; if (!next.length) sel = { a: { id: this.blocks[0].id, o: 0 } }; this.patch(); if (sel) { this.set(sel.a, sel.b || sel.a); this.light(); } this.note(before, this.blocks, how); if (sel) this.show(); }
-    note(before, after, how) {
-      const items = []; const A = new Map(before.map((b, i) => [b.id, [b, before[i - 1]?.id, i]])), B = new Map(after.map((b, i) => [b.id, [b, after[i - 1]?.id, i]]));
+    note(before, after, how, items) {
+      if (!items) { items = []; const A = new Map(before.map((b, i) => [b.id, [b, before[i - 1]?.id, i]])), B = new Map(after.map((b, i) => [b.id, [b, after[i - 1]?.id, i]]));
       for (const [id, [b, p, i]] of A) { const n = B.get(id); if (!n) items.push({ id, b, a: null, p, n: i }); else if (n[0] !== b && !same(n[0], b)) items.push({ id, b, a: n[0] }); } for (const [id, [a, p, i]] of B) if (!A.has(id)) items.push({ id, b: null, a, p, n: i });
-      const x = before.filter((b) => B.has(b.id)).map((b) => b.id), y = after.filter((b) => A.has(b.id)).map((b) => b.id); if (x.join() !== y.join()) items.push({ order: [x, y] });
+      const x = before.filter((b) => B.has(b.id)).map((b) => b.id), y = after.filter((b) => A.has(b.id)).map((b) => b.id); if (x.join() !== y.join()) items.push({ order: [x, y] }); }
       if (!items.length) { this.was = null; return; } const now = Date.now(), sel = this.sel(), l = this.past.at(-1);
       if (how === "type" && l?.how === "type" && now - l.at < 900 && now - l.from < 6000 && items.length === 1 && l.items.length === 1 && items[0].id === l.items[0].id && items[0].a && l.items[0].a) { l.items[0].a = items[0].a; l.at = now; l.to = sel; } else { this.past.push({ how, items, at: now, from: now, was: this.was || sel, to: sel }); if (this.past.length > 400) this.past.shift(); }
       this.future.length = 0; this.was = null; this.on.change?.(how);

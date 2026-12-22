@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -115,15 +116,55 @@ def headline(figure: outputs_figures.Figure) -> dict[str, Any] | None:
         return None if value is None else {"id": figure.id, "title": figure.title, "text": scale.text(value), "when": "", "as_of": dated}
 
 
+class Kit:
+    """The docs, files, forms and search of one company, in its own folder."""
+
+    def __init__(self, folder: Path, crew_store: Any = None, gathered: Callable[[], Any] | None = None) -> None:
+        self.folder, self.crew_store, self.gathered = Path(folder), crew_store, gathered
+        self.store, self.index = docs_store.DocsStore(folder), find_index.FindIndex(folder)
+        self.files, self.forms = Files(self.store, gathered), docs_forms.Forms(self.store)
+        docs_find.connect(self.index, crew_store, self.files, gathered)
+
+
+_KIT: Kit | None = None
+
+
+def prepare(folder: Path) -> Kit | None:
+    """Another company's docs, ready to use. Nothing changes until ``put``."""
+    if _KIT is None or _KIT.folder == Path(folder):
+        return _KIT
+    return Kit(folder, _KIT.crew_store, _KIT.gathered)
+
+
+def put(kit: Kit | None) -> None:
+    global _KIT
+    if kit is None:
+        return
+    _KIT = kit
+    docs_store.put(kit.store)
+    find_index.put(kit.index)
+
+
+class _Live:
+    """One part of the kit of whichever company is open now."""
+
+    def __init__(self, part: str) -> None:
+        self._part = part
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(getattr(_KIT, self._part), name)
+
+
 def build_docs_router(
     crew: CrewApp, *, figures: Callable[[], Mapping[str, Any] | None] | None = None, gathered: Callable[[], Any] | None = None
 ) -> APIRouter:
     """``figures`` gives the business view the Numbers page shows, ``gathered`` the store behind Set up."""
-    data_dir = crew.settings.data_dir
-    store = docs_store.configure(data_dir)
-    index = find_index.configure(data_dir)
-    files, forms, near = Files(store, gathered), docs_forms.Forms(store), Near()
-    docs_find.connect(index, getattr(crew, "store", None), files, gathered)
+    put(Kit(crew.settings.data_dir, getattr(crew, "store", None), gathered))
+    store: Any = _Live("store")
+    index: Any = _Live("index")
+    files: Any = _Live("files")
+    forms: Any = _Live("forms")
+    near = Near()
     look = docs_forms.look_of(crew.settings.ui_dir) if hasattr(crew.settings, "ui_dir") else ""
 
     whole = APIRouter()

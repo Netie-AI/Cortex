@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import random
-import re
 import socket
 import threading
 import time
@@ -436,6 +435,17 @@ def test_undo_never_takes_out_somebody_elses_words(browser: Any, serve: Any) -> 
     b.close()
 
 
+def test_the_shell_drawing_its_page_again_loses_no_letter(browser: Any, serve: Any) -> None:
+    """It does so after a change anywhere and when a connection comes back. The random test found this one."""
+    p = Page(browser, serve.state.base, _new("start"))
+    p.ask("void (window.again = setInterval(() => Co.refresh(), 12))")
+    p.caret(0)
+    p.keys.type(" abcdefghijklmnopqrstuvwxyz", delay=8)
+    p.ask("clearInterval(window.again)")
+    assert p.lines() == ["start abcdefghijklmnopqrstuvwxyz"] and p.wrong == []
+    p.close()
+
+
 def test_a_clash_is_shown_and_settled_by_a_person(browser: Any, serve: Any) -> None:
     doc_id = _new("Pay RM 500 on Friday")
     p = Page(browser, serve.state.base, doc_id)
@@ -469,10 +479,9 @@ def test_two_browsers_at_random_keep_every_word(browser: Any, serve: Any, seed_:
         p = pages[who]
         if rng.random() < 0.12:
             p.context.set_offline(rng.random() < 0.5)
-        n = rng.randrange(p.ask("Co.docs.open().ed.blocks.length"))
-        text = p.ask(f"DocText.textOf(Co.docs.open().ed.blocks[{n}])")
-        spots = [0, len(text)] + [m.end() for m in re.finditer(" ", text)]
-        p.caret(n, rng.choice(spots))
+        # in one go: words that arrive between looking and pressing must not put the caret inside a word
+        p.ask(f"""(() => {{ const e = Co.docs.open().ed, b = e.blocks[Math.floor({rng.random()} * e.blocks.length)], t = DocText.textOf(b);
+            const spots = [0, t.length, ...[...t.matchAll(/ /g)].map((m) => m.index + 1)]; e.set({{ id: b.id, o: spots[Math.floor({rng.random()} * spots.length)] }}); }})()""")
         what = rng.random()
         if what < 0.2:
             p.keys.press("Enter")
@@ -493,7 +502,7 @@ def test_two_browsers_at_random_keep_every_word(browser: Any, serve: Any, seed_:
     for p in pages:
         p.until(f"Co.docs.open().version === {docs_store.current().version(doc_id)[0]}")
     kept = "\n".join(_kept(doc_id))
-    assert [w for w in wrote if w not in kept] == []
+    assert [w for w in wrote if w not in kept] == [], kept
     assert pages[0].lines() == pages[1].lines() == _kept(doc_id)
     for p in pages:
         assert p.shown() == [docs_text.plain(t) for t in _kept(doc_id)] and p.wrong == []
