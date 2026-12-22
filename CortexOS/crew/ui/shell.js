@@ -21,7 +21,7 @@
      picture: {kind: "slide", title, points: [{label, value}], note} | {kind: "rows", title, columns, rows, note} | {kind: "text", title, text} | {kind: "image", src, alt}
    Look.tally(el, key, text)              writes a figure; its digits run only when it differs from last time
    Look.context({kind, id, name})         says which record is open, for the dock
-   Look.dock.mount(fn)                    fn(root, dock) fills the dock and may give back {context(c), opened(), closed(), ask(text)}
+   Look.dock.mount(fn)                    fn(root, dock) fills the dock and may give back {field, context(c), opened(), closed(), ask(text)}; field is where the keyboard goes
    Look.dock.open(text), .close(), .toggle(), .isOpen, .now  now is {page, id, title, kind, name}
    Text goes in as text nodes only. This file never writes markup. */
 const Look = globalThis.Look = (() => {
@@ -200,7 +200,8 @@ const Look = globalThis.Look = (() => {
   dock.mount = (fn) => { fill = fn; part = null; own = fn !== plainDock; if (dock.isOpen) build(); };
   dock.open = (text) => {
     const root = $("dock"); if (!root) return; if (!dock.isOpen) { dock.isOpen = true; first = doc.activeElement?.id || ""; build(); root.hidden = false; root.getBoundingClientRect(); doc.body.classList.add("has-dock"); }
-    $("dockBtn")?.setAttribute("aria-expanded", "true"); remember("1"); part?.opened?.(); if (text !== undefined) part?.ask?.(text); else root.querySelector("textarea,input")?.focus({ preventScroll: true });
+    $("dockBtn")?.setAttribute("aria-expanded", "true"); remember("1"); part?.opened?.(); if (text !== undefined) part?.ask?.(text); else (part?.field || [...root.querySelectorAll("textarea,input")].find((x) => x.offsetParent))?.focus({ preventScroll: true });
+    if (!root.contains(doc.activeElement)) { root.tabIndex = -1; root.focus({ preventScroll: true }); } // so that Escape and Tab start from here
   };
   dock.close = () => { const root = $("dock"); if (!root || !dock.isOpen) return; dock.isOpen = false; const inside = root.contains(doc.activeElement); doc.body.classList.remove("has-dock"); $("dockBtn")?.setAttribute("aria-expanded", "false"); remember("0"); part?.closed?.(); setTimeout(() => { if (!dock.isOpen) root.hidden = true; }, calm() ? 0 : 230); if (inside) ($(first) || $("dockBtn"))?.focus({ preventScroll: true }); };
   dock.toggle = () => dock.isOpen ? dock.close() : dock.open();

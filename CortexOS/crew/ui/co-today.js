@@ -4,7 +4,9 @@
   const { h, btn, link, api, rows, section } = Co;
   const pick = (t, ...names) => names.map((n) => t?.[n]).find(Array.isArray) || [];
   const read = () => api("/company/today" + Co.qs({ me: "me", tz: Intl.DateTimeFormat().resolvedOptions().timeZone }));
-  const parts = (t) => ({ late: pick(t, "overdue"), today: pick(t, "due_today"), waiting: pick(t, "waiting_on_me", "waiting"), stuck: pick(t, "deals_no_next_step", "no_next_step", "deals_without_next_step", "deals") });
+  /* The server sends the first rows of a long list and the true count beside them. ``total`` is that count. */
+  const counted = (t, key, ...names) => { const xs = pick(t, ...names), n = t?.counts?.[key]; xs.total = Number.isInteger(n) ? Math.max(n, xs.length) : xs.length; return xs; };
+  const parts = (t) => ({ late: counted(t, "overdue", "overdue"), today: counted(t, "due_today", "due_today"), waiting: counted(t, "waiting_on_me", "waiting_on_me", "waiting"), stuck: counted(t, "deals_no_next_step", "deals_no_next_step", "no_next_step", "deals_without_next_step", "deals") });
 
   /* The full approval, every step of it, stays in the helper's own chat. Here is only that one waits. */
   async function approvals() {
@@ -14,7 +16,7 @@
   }
   const ASK = { pointer_act: "wants to use your computer", desktop_do: "wants to use your computer", web_fetch: "wants to open a web page" };
   const asks = (c) => ASK[String(c.tool || "").split(".").pop()] || "is waiting for your yes";
-  Co.today = async () => { const p = parts(await read()); return [...new Set([...p.late, ...p.today, ...p.waiting, ...p.stuck].map((x) => x.id)), ...(await approvals())]; };
+  Co.today = async () => { const t = await read(), p = parts(t), ids = [...new Set([...p.late, ...p.today, ...p.waiting, ...p.stuck].map((x) => x.id))], asked = await approvals(), out = [...ids, ...asked]; out.total = Math.max(ids.length, t.count || 0) + asked.length; return out; };
 
   /* ---- rows ---- */
   const dueCell = (d) => d.text && h("span", { class: "r__cell" + (d.late ? " late" : "") }, d.text);
@@ -29,14 +31,14 @@
   /* A long list shows its first rows and opens in place. */
   const opened = new Set(), CAP = 6;
   function list(name, note, xs, line) {
-    const all = opened.has(name), el = section([name, xs.length], note, h("ul", { class: "rows", "aria-label": name }, (all ? xs : xs.slice(0, CAP)).map(line)), xs.length > CAP && btn(all ? "Show fewer" : `Show all ${xs.length.toLocaleString("en-GB")}`, () => { all ? opened.delete(name) : opened.add(name); Co.redraw(); }, { class: "btn--small btn--quiet", "data-k": "all" + name }));
+    const all = opened.has(name), n = (x) => x.toLocaleString("en-GB"), cut = xs.total > xs.length, el = section([name, xs.total], note, h("ul", { class: "rows", "aria-label": name }, (all ? xs : xs.slice(0, CAP)).map(line)), all && cut && h("p", { class: "mute small" }, `These are the first ${n(xs.length)} of ${n(xs.total)}. `, link("See them all", xs === data?.p.stuck ? "#/deals" : "#/tasks")), xs.length > CAP && btn(all ? "Show fewer" : cut ? `Show the first ${n(xs.length)} of ${n(xs.total)}` : `Show all ${n(xs.length)}`, () => { all ? opened.delete(name) : opened.add(name); Co.redraw(); }, { class: "btn--small btn--quiet", "data-k": "all" + name }));
     el.dataset.part = name; return el;
   }
 
   /* ---- the first line: the day in one sentence, each part of it leads to its list ---- */
   function brief(d) {
     const p = d.p, hour = new Date().getHours(), jump = (name, text, cls) => h("a", { href: "#/today", class: cls, onclick: (e) => { e.preventDefault(); const el = document.querySelector(`[data-part="${name}"]`); if (!el) return; el.scrollIntoView({ behavior: Look.calm() ? "auto" : "smooth", block: "nearest" }); el.classList.remove("is-lit"); void el.offsetWidth; el.classList.add("is-lit"); el.querySelector("[data-row],a,button")?.focus({ preventScroll: true }); } }, text);
-    const say = [d.waiting.length && [jump("Needs your yes", Co.some(d.waiting.length, "request"), "ask-ink"), d.waiting.length === 1 ? " needs your yes" : " need your yes"], p.late.length && [jump("Late", Co.some(p.late.length, "thing"), "late"), p.late.length === 1 ? " is late" : " are late"], p.today.length && [jump("Today", String(p.today.length)), p.today.length === 1 ? " is due today" : " are due today"], p.waiting.length && [jump("Waiting on you", String(p.waiting.length)), p.waiting.length === 1 ? " waits on you" : " wait on you"], p.stuck.length && [jump("Deals with no next step", Co.some(p.stuck.length, "deal")), p.stuck.length === 1 ? " has no next step" : " have no next step"]].filter(Boolean);
+    const say = [d.waiting.length && [jump("Needs your yes", Co.some(d.waiting.length, "request"), "ask-ink"), d.waiting.length === 1 ? " needs your yes" : " need your yes"], p.late.total && [jump("Late", Co.some(p.late.total, "thing"), "late"), p.late.total === 1 ? " is late" : " are late"], p.today.total && [jump("Today", String(p.today.total)), p.today.total === 1 ? " is due today" : " are due today"], p.waiting.total && [jump("Waiting on you", String(p.waiting.total)), p.waiting.total === 1 ? " waits on you" : " wait on you"], p.stuck.total && [jump("Deals with no next step", Co.some(p.stuck.total, "deal")), p.stuck.total === 1 ? " has no next step" : " have no next step"]].filter(Boolean);
     const line = say.flatMap((x, i) => [i === 0 ? "" : i === say.length - 1 ? " and " : ", ", x]);
     return h("header", { class: "brief" }, h("h1", {}, h("span", {}, `Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}. It is ${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}. `), say.length ? [line, "."] : d.isNew ? "Let us set up your company." : d.hero ? "Netie has something ready for you." : d.points?.length ? `${Co.some(d.points.length, "thing")} stand${d.points.length === 1 ? "s" : ""} out.` : "Nothing is waiting for you."),
       h("div", { class: "acts" }, btn("New deal", () => Co.act(() => Co.dealForm(null))), btn("New task", () => Co.act(() => Co.taskForm(null)), { class: d.hero || d.isNew ? "" : "btn--main" })));
@@ -63,7 +65,7 @@
     const from = Co.day(Co.plusDays(-1)), own = /^(create|update|delete|undo|import)$/;
     const all = [...(d.past || []).filter((x) => Co.at(x) >= from && !x.undone_by && x.action !== "undo").map((x) => ({ at: Co.at(x), who: x.who, text: Co.changeText(x) })), ...(d.log || []).filter((x) => Co.isHelper(x.who) && !own.test(x.action)).map((x) => ({ at: Co.at(x), who: x.who, text: Co.didText(x), bad: /^Not done/.test(Co.didText(x)) }))].sort((a, b) => b.at - a.at);
     if (!all.length) return h("p", { class: "mute" }, "Nothing has changed since yesterday.");
-    return [h("ul", { class: "since" }, all.slice(0, 8).map((x) => h("li", { class: x.bad ? "is-bad" : null }, x.text, h("small", {}, `${Co.who(x.who) || "Someone"}, ${Co.iso(x.at) === Co.iso() ? "" : "yesterday "}${Co.clock(x.at)}`)))), h("a", { href: "#/activity?days=1", class: "btn btn--small" }, all.length > 8 ? `See all ${all.length} changes` : "See all activity")];
+    return [h("ul", { class: "since" }, all.slice(0, 8).map((x) => h("li", { class: x.bad ? "is-bad" : null }, x.text, h("small", {}, `${Co.who(x.who) || "Someone"}, ${Co.iso(x.at) === Co.iso() ? "" : "yesterday "}${Co.clock(x.at)}`)))), h("a", { href: "#/activity?days=1", class: "btn btn--small" }, all.length > 8 && (d.log || []).length < 200 && (d.past || []).length < 200 ? `See all ${all.length} changes` : "See all activity")];
   }
 
   let data = null;

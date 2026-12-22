@@ -404,11 +404,12 @@ const Co = (() => {
     const mine = Look.KEYS.find((x) => x.run && x.keys.length === 1 && x.keys.toLowerCase() === k && (x.where === "Everywhere" || x.where === pages[route().page]?.title)); if (mine) { e.preventDefault(); mine.run(); return; }
     if (e.key === "?") { e.preventDefault(); Look.showKeys(); return; }
     const r = route(); if (pages[r.page]?.keys?.(e)) { e.preventDefault(); return; }
+    if (e.key === "Escape" && Look.dock.isOpen) { Look.dock.close(); return; }
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey && r.page !== "helpers") { const all = [...document.querySelectorAll("#page [data-row]")].filter((x) => x.offsetParent), i = all.indexOf(document.activeElement.closest?.("[data-row]")); if (all.length && (i >= 0 || document.activeElement === document.body || document.activeElement === $("page"))) { all[i < 0 ? 0 : Math.max(0, Math.min(all.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))].focus(); e.preventDefault(); return; } }
     if (k === "n" && r.page !== "helpers" && r.page !== "setup") { e.preventDefault(); act(() => taskForm(null)); }
   });
   function more() { Look.menu($("railMore"), [["deals", "Deals"], ["plan", "Plan"], ["numbers", "Numbers"], ["setup", "Set up"], ["activity", "Activity"], ["care", "Care"]].map(([p, t]) => ({ text: t, icon: p, on: route().page === p || undefined, run: () => go(p) })), { width: 220 }); }
-  async function count() { try { const n = (await today()).length; $("railToday").textContent = n > 99 ? "99+" : n; $("railToday").hidden = !n; $("railToday").setAttribute("aria-label", n + " need you"); } catch { /* the page itself says what is wrong */ } }
+  async function count() { try { const xs = await today(), n = xs.total ?? xs.length; $("railToday").textContent = n > 99 ? "99+" : n; $("railToday").hidden = !n; $("railToday").setAttribute("aria-label", n + " need you"); } catch { /* the page itself says what is wrong */ } }
   let today = async () => [];
 
   async function start() {

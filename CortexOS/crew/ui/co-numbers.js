@@ -10,7 +10,8 @@
   const values = (t) => t.columns.filter((c) => t.rows.some((r) => num(get(t, r, c)) !== null) && t.rows.every((r) => { const v = get(t, r, c); return v === null || v === undefined || v === "" || num(v) !== null; }));
   const labelOf = (t) => { const v = new Set(values(t)); return t.columns.find((c) => !v.has(c)) ?? t.columns[0]; };
   const heading = (c) => Co.sentence(String(c).replace(/_(rm|myr)$/i, "").replace(/^avg(?=_)/i, "average").replace(/_age_days$/i, "_age"));
-  const full = (c, v, t) => { const n = num(v); if (n === null) return /^\d{4}-\d\d-\d\d/.test(v || "") ? Co.niceDay(v) : v === null || v === undefined || v === "" ? "None" : String(v); return isMoney(c, t) ? Co.money(typeof v === "string" ? v : n.toFixed(2), t.currency) || String(v) : /_age_days$/i.test(c) ? Math.round(n) + (Math.round(n) === 1 ? " day" : " days") : n.toLocaleString("en-GB", { maximumFractionDigits: 2 }); };
+  /* A figure that is not there is called missing, never 0 and never "None". */
+  const full = (c, v, t) => { const n = num(v); if (n === null) return /^\d{4}-\d\d-\d\d/.test(v || "") ? Co.niceDay(v) : v === null || v === undefined || v === "" ? (t?.rows && values(t).includes(c) ? "Missing" : "None") : String(v); return isMoney(c, t) ? Co.money(typeof v === "string" ? v : n.toFixed(2), t.currency) || String(v) : /_age_days$/i.test(c) ? Math.round(n) + (Math.round(n) === 1 ? " day" : " days") : n.toLocaleString("en-GB", { maximumFractionDigits: 2 }); };
   const short = (n) => { const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(a >= 1e7 ? 0 : 1).replace(/\.0$/, "") + "m" : a >= 1e4 ? Math.round(n / 1e3) + "k" : a >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "k" : String(Math.round(n * 10) / 10); };
   const month = (s, long) => {
     if (/^\d{4}-\d\d-\d\d/.test(s) && weekly.has(String(s).slice(0, 10))) { const w = Co.day(String(s).slice(0, 10)); return (long ? "the week of " : "") + w.toLocaleDateString("en-GB", { day: "numeric", month: long ? "long" : "short", year: long ? "numeric" : undefined }); }
@@ -103,9 +104,9 @@
     const out = [];
     for (const t of tiles) {
       if (t.kind === "totals" && t.rows[0]) for (const c of values(t)) out.push({ title: heading(c), value: full(c, get(t, t.rows[0], c), t), note: "", tile: t });
-      if (t.kind === "series" && t.rows.length) { const name = values(t)[0], x = labelOf(t); if (!name) continue; const last = t.rows.at(-1), when = String(get(t, last, x)), prev = t.rows.at(-2), a = num(get(t, last, name)), b = prev ? num(get(t, prev, name)) : null, open = isOpen(t, when);
+      if (t.kind === "series" && t.rows.length) { const name = values(t)[0], x = labelOf(t); if (!name) continue; const last = t.rows.at(-1), when = String(get(t, last, x)), prev = t.rows.at(-2), a = num(get(t, last, name)), b = prev ? num(get(t, prev, name)) : null, open = isOpen(t, when), given = a === null ? t.rows.findLast((r) => num(get(t, r, name)) !== null) : null;
         const diff = !open && a !== null && b ? Math.round((a - b) / Math.abs(b) * 100) : null;
-        out.push({ title: `${t.title.replace(/ by (month|week)$/i, "")}, ${month(when, true)}`, value: full(name, get(t, last, name), t), note: open ? `So far, this ${step(t)} is not finished` : diff === null ? "" : diff === 0 ? `Same as the ${step(t)} before` : `${Math.abs(diff)}% ${diff > 0 ? "up on" : "down on"} the ${step(t)} before`, tile: t, line: t.rows.slice(-12).map((r) => num(get(t, r, name))).filter((v) => v !== null) }); }
+        out.push({ title: `${t.title.replace(/ by (month|week)$/i, "")}, ${month(when, true)}`, value: full(name, get(t, last, name), t), note: given ? `The last one we have is ${month(String(get(t, given, x)), true)}: ${full(name, get(t, given, name), t)}` : open ? `So far, this ${step(t)} is not finished` : diff === null ? "" : diff === 0 ? `Same as the ${step(t)} before` : `${Math.abs(diff)}% ${diff > 0 ? "up on" : "down on"} the ${step(t)} before`, tile: t, line: t.rows.slice(-12).map((r) => num(get(t, r, name))).filter((v) => v !== null) }); }
     }
     return out.slice(0, 4);
   }
