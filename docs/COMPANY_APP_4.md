@@ -63,6 +63,15 @@ choice, sends one reply from the mail page, and finds the slides and the video a
 - Find: one search over docs, mail, messages, files and records, words in Malay, Chinese and English, with the place it was found. Standard library SQLite FTS5.
 - Forms: a page with questions whose answers become rows (customers, tasks or a table). Shared by a link on the company's own network only.
 
+As built (part D). `docs_text.py` is the text (blocks, Markdown, the merge), `docs_store.py` docs, versions, suggestions, snippets and the four tools, `find_index.py` the
+search, `docs_find.py` what it reads from the record, files and chats, `docs_files.py`, `docs_forms.py`, `docs_word.py`, `docs_routes.py`; pages `co-docs.js` and `co-docs-edit.js`.
+- A save sends what the page started from and what it has now. The server makes one doc of it: by line, then by word. Same words changed twice: both stay, marked, until a person chooses.
+- Make anything findable: `find_index.add(kind, id, title, text, where, who_may_see, go="docs/12")`. `who_may_see` None is everybody, a list is those people, an empty list nobody. `remove(kind, id)`.
+- `;name` in any other field: `Co.docs.snippets(textarea)`. The search in a page: `await Co.docs.search(words)`. Docs that link to a customer: `await Co.docs.about("accounts", "A-1")`.
+- The page behind a form's link is `/form/<link>`: no script, no session, refused for any address (also a forwarded one) outside private networks and the tailnet. Its answers wait for the owner.
+- PDF is the browser's own print window: nothing in the image makes a good one. A figure in a doc is a month, a week or a single number; a figure that is a list of rows is not offered.
+- See it alone: `python -m tests.crew_docs_dev --port 18794`.
+
 ## Part V: the vault (OpenVault repo and Crew `vault_client.py`, `vault_routes.py` prefix `/crew/vault`, `ui/co-vault.js`)
 
 - One page, "Vault": add a key or a sign-in by choosing the service, paste once, it is tested, then only the last 4 show. Which helper may use it, for which site, until when; used when and by whom;

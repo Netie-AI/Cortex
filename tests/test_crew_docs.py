@@ -78,6 +78,10 @@ def test_a_save_whose_answer_was_lost_is_not_put_in_twice(http: TestClient) -> N
     _save(http, now, _with(now, 0, "start alpha other"), "other1")
     got = _save(http, doc, _with(doc, 0, "start alpha beta"), "second", sent=["first1"])
     assert sorted(got["blocks"][0]["t"].split()) == ["alpha", "beta", "other", "start"]
+    # and what the page took out again in the meantime does not come back
+    doc = http.post("/crew/docs", json={"title": "Plan", "md": "start"}).json()
+    _save(http, doc, _with(doc, 0, "start alpha"), "third1")
+    assert _save(http, doc, _with(doc, 0, "start beta"), "fourth", sent=["third1"])["blocks"][0]["t"] == "start beta"
 
 
 def test_versions_go_back_and_lose_nothing(http: TestClient) -> None:

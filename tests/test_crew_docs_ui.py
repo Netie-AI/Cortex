@@ -355,13 +355,14 @@ def test_offline_for_a_while_and_back(browser: Any, serve: Any) -> None:
 def test_a_page_closed_while_offline_gives_its_words_back(browser: Any, serve: Any) -> None:
     doc_id = _new("first")
     p = Page(browser, serve.state.base, doc_id)
-    p.context.route("**/save", lambda r: r.abort())
+    p.context.set_offline(True)
     p.caret(0)
     p.keys.type(" and what I wrote offline")
     p.until("document.querySelector('.dx-state').dataset.s === 'offline'")
     p.page.close()
+    time.sleep(1)
     assert _kept(doc_id) == ["first"]
-    p.context.unroute("**/save")
+    p.context.set_offline(False)
     p.page = p.context.new_page()
     p.page.goto(f"{serve.state.base}/app#/docs/{doc_id}")
     p.page.wait_for_selector(".dx-b")
