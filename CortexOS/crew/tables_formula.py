@@ -333,8 +333,8 @@ def uses(tree: Node) -> set[tuple[str, str]]:
         return {("", tree[1])}
     if kind == "far":
         return {(tree[1], tree[2]), ("", tree[1])} if ":" not in tree[1] else {(tree[1], tree[2])}
-    if kind == "rows":
-        return {(tree[1], "")}
+    if kind == "rows":  # how many are linked: the link cell of its own row counts, unless the link stands in the other table
+        return {(tree[1], ""), ("", tree[1])} if ":" not in tree[1] else {(tree[1], "")}
     if kind == "op":
         return uses(tree[2]) | uses(tree[3])
     if kind == "neg":
@@ -342,6 +342,14 @@ def uses(tree: Node) -> set[tuple[str, str]]:
     if kind == "call":
         return set().union(*map(uses, tree[2])) | ({("", "today")} if tree[1] == "today" else set())
     return set()
+
+
+def texts(tree: Node) -> list[str]:
+    """The words between quotes."""
+    if tree[0] == "text":
+        return [str(tree[1])]
+    below = tree[2:] if tree[0] == "op" else tree[1:] if tree[0] == "neg" else tree[2] if tree[0] == "call" else ()
+    return [t for part in below if isinstance(part, tuple) for t in texts(part)]
 
 
 def gives(tree: Node, kind_of: Callable[[str, str], Kind]) -> Kind:

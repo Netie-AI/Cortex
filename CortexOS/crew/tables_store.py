@@ -159,6 +159,17 @@ def one_name(value: Any, what: str, limit: int = 80, label: str = "") -> str:
     return covered(text, label)[:limit]
 
 
+_SHAPES = {"yes": bool, "many": list, "link": list, "file": list}
+
+
+def _fits(kind: str, raw: Any) -> bool:
+    """Whether a kept value has the shape of this kind of column. A row that comes back after the kind was changed can bring another one:
+    words are shown as they are, and what cannot be shown is left out. It stays in the file."""
+    if kind == "formula" or not isinstance(raw, _SHAPES.get(kind, str)):
+        return False
+    return not isinstance(raw, list) or all(isinstance(i, dict if kind == "file" else str) for i in raw)
+
+
 def canonical(value: Decimal, least: int = 0) -> str:
     text = format(value.normalize(), "f") if value else "0"
     whole, _, part = text.partition(".")
@@ -429,6 +440,8 @@ class Store:
                     raise TableError(str(exc), at=exc.at) from None
                 if self.sheets.too_much(table_id, str(old.get("id") or "new"), tree):
                     raise TableError(TOO_MUCH_YET)
+            if any(masked(t) != t for t in formula.texts(tree)):
+                raise TableError("There is a password or a key between the quotes of this formula. Everybody who opens the table could read it, so it is not kept.")
             out["gives"] = formula.gives(tree, self.sheets.kind_of(table_id))
         if kind in {"number", "formula"}:
             places = body.get("places")
@@ -1524,12 +1537,13 @@ class Sheets:
         except (sqlite3.Error, OSError):
             return 0
 
-    @staticmethod
-    def _take(rows: dict[str, dict[str, Any]], r: sqlite3.Row) -> None:
+    def _take(self, rows: dict[str, dict[str, Any]], r: sqlite3.Row) -> None:
         if r["gone_at"]:
             rows.pop(r["id"], None)
         else:
-            rows[r["id"]] = {"cells": json.loads(r["cells"]), "place": r["place"], "seq": r["seq"], "by": r["changed_by"], "at": r["changed_at"], "made": r["made_at"]}
+            columns = self.cols(r["table_id"])
+            cells = {c: raw for c, raw in json.loads(r["cells"]).items() if c not in columns or _fits(columns[c]["type"], raw)}
+            rows[r["id"]] = {"cells": cells, "place": r["place"], "seq": r["seq"], "by": r["changed_by"], "at": r["changed_at"], "made": r["made_at"]}
 
     def rows(self, table_id: str) -> dict[str, dict[str, Any]]:
         if table_id not in self._rows:
@@ -1676,12 +1690,19 @@ class Sheets:
             return raw is True
         if raw is None:
             return None
-        if kind == "number":
-            return Decimal(raw)
-        if kind == "money":
-            return Money(Decimal(raw), column["currency"])
+        if kind in {"number", "money"}:
+            try:
+                number = Decimal(raw)
+            except DecimalException:
+                number = Decimal("NaN")
+            if not number.is_finite():
+                raise Bad(f"{column['name']} has {str(raw)[:40]!r} in it, and that is not a number.")
+            return number if kind == "number" else Money(number, column["currency"])
         if kind == "date":
-            return date.fromisoformat(raw)
+            try:
+                return date.fromisoformat(raw)
+            except ValueError:
+                raise Bad(f"{column['name']} has {str(raw)[:40]!r} in it, and that is not a date.") from None
         return self.words(column, raw) if kind in {"choice", "many", "link", "file"} else str(raw)
 
     def value(self, table_id: str, row_id: str, column_id: str) -> Any:
@@ -1796,7 +1817,7 @@ class Sheets:
     def words(self, column: Mapping[str, Any], raw: Any) -> str:
         """A kept value as a person would write it. For an export, a change of kind, history and helpers."""
         kind = column["type"]
-        if raw is None or raw == []:
+        if raw is None or raw == [] or not (kind == "formula" or _fits(kind, raw)):
             return ""
         if kind == "yes":
             return "Yes" if raw else ""

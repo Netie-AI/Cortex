@@ -66,6 +66,11 @@ RULES = [
     ("passwords in a file", "tables_files.py", 'return covered(tidy(text, 80, "A choice").replace("[", "(").replace("]", ")"), str(column.get("name") or ""))[:80]', 'return tidy(text, 80, "A choice")', A, "passwords_are_covered"),
     ("the day of the company", "tables_store.py", "clock or (lambda: day.today())", "clock or date.today", A, "day_of_the_company"),
     ("the day of the company, in a file", "tables_files.py", "read_day(text, day_of.today(), day_first=column", "read_day(text, date.today(), day_first=column", A, "day_of_the_company"),
+    ("a count follows its link cell", "tables_formula.py", '{(tree[1], ""), ("", tree[1])} if ":" not in tree[1]', '{(tree[1], "")} if ":" not in tree[1]', A, "count_of_links"),
+    ("a word in a column of numbers", "tables_store.py", "except DecimalException:\n                number", "except ZeroDivisionError:\n                number", A, "another_kind or kind_was_changed"),
+    ("not a number, though it reads as one", "tables_store.py", "if not number.is_finite():", "if False:", A, "another_kind"),
+    ("a value of another shape", "tables_store.py", 'if c not in columns or _fits(columns[c]["type"], raw)', "if True", A, "another_kind"),
+    ("passwords in a formula", "tables_store.py", "if any(masked(t) != t for t in formula.texts(tree)):", "if False:", A, "quotes_of_a_formula"),
 ]  # fmt: skip
 
 

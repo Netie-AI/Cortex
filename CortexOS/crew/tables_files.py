@@ -380,7 +380,10 @@ def _line(sheets: Sheets, table_id: str, rid: str, columns: Sequence[Mapping[str
             except Blank:
                 line.append(None)
         elif c["type"] in {"number", "money", "date"}:
-            line.append(sheets.typed(c, cells.get(c["id"])))
+            try:
+                line.append(sheets.typed(c, cells.get(c["id"])))
+            except Bad:  # words from before this was a column of numbers or dates: as they stand there
+                line.append(cells.get(c["id"]))
         else:
             line.append(sheets.words(c, cells.get(c["id"])) or None)
     return line

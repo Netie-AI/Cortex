@@ -439,3 +439,69 @@ def test_today_is_the_day_of_the_company(tmp_path: Path, monkeypatch: pytest.Mon
         assert tables_files._read(column, "today") == "2031-01-01"
     finally:
         made.close()
+
+
+@pytest.mark.parametrize("text", ["count([L])", "sum([L].[N])", "count([L].[N])"])
+def test_a_count_of_links_follows_the_links(store: Store, text: str) -> None:  # noqa: F811
+    b = T(store, "B", [{"name": "Name", "type": "text"}, {"name": "N", "type": "number"}])
+    ones = [b.add(Name=f"b{i}", N="1") for i in range(3)]
+    a = T(store, "A", [{"name": "Name", "type": "text"}, {"name": "L", "type": "link", "to": b.id}])
+    a.formula("F", text)
+    row = a.add(Name="a", L=ones[:1])
+    assert a.cell(row, "F") == {"n": "1"}
+    a.set(row, L=ones)
+    assert a.cell(row, "F") == {"n": "3"}
+    store.away(b.id, ones[:1], ME)
+    assert a.cell(row, "F") == {"n": "2"}
+    a.set(row, L=[])
+    assert a.cell(row, "F").get("n", "0") == "0"
+
+
+KEPT = {"text": "about ten", "long": "a\nb", "number": "4", "money": "4.00", "date": "2026-12-24", "yes": True, "person": "Aina", "many": ["o-x"], "choice": "o-x", "link": ["r-x"], "file": [{"id": "f1", "name": "a.pdf"}], "nan": "NaN", "odd": "Infinity"}
+
+
+@pytest.mark.parametrize("kind", ["number", "money", "date", "yes", "text", "choice", "many", "link", "file"])
+def test_a_value_of_another_kind_never_stops_the_table(store: Store, kind: str) -> None:  # noqa: F811
+    """A row comes back, or a change is undone, after the kind of its column was changed."""
+    other = T(store, "Other", [{"name": "Name", "type": "text"}])
+    column = {"name": "V", "type": kind, **({"to": other.id} if kind == "link" else {"options": [{"name": "Red"}]} if kind in {"choice", "many"} else {})}
+    t = T(store, "Row", [{"name": "Name", "type": "text"}, column])
+    t.formula("Twice", "[V] * 2")
+    t.formula("Said", '[V] & "x"')
+    for n, raw in enumerate(KEPT.values()):
+        row = t.add(Name=str(n))
+        with store.change() as db:
+            db.execute("UPDATE rows SET cells = ?, seq = ? WHERE id = ?", (json.dumps({t.cols["Name"]: str(n), t.cols["V"]: raw}), 10_000 + n, row))
+    whole = Sheets(store).delta(t.id)
+    assert len(whole["rows"]) == len(KEPT)
+    columns = [c for c in store.columns(t.id)]
+    fresh = Sheets(store)
+    lines = [tables_files._line(fresh, t.id, r["i"], columns) for r in whole["rows"]]
+    assert tables_files.to_csv(columns, lines) and tables_files.to_xlsx("Row", columns, lines)
+    for r in whole["rows"]:
+        value = r["c"].get(t.cols["V"])
+        assert value is None or isinstance(value, {"yes": bool, "many": list, "link": list, "file": list}.get(kind, str)), (kind, value)
+    if kind == "number":
+        said = whole["rows"][0]["c"]
+        assert said[t.cols["V"]] == "about ten" and "that is not a number" in said[t.cols["Twice"]]["e"]
+
+
+def test_a_row_put_away_before_the_kind_was_changed_comes_back(store: Store, site: Any) -> None:  # noqa: F811
+    t = T(store, "Row", [{"name": "Name", "type": "text"}, {"name": "Qty", "type": "text"}])
+    row = t.add(Name="nail", Qty="about ten")
+    store.away(t.id, [row], ME)
+    store.change_column(t.id, t.cols["Qty"], {"type": "number"}, ME)
+    t.formula("F", "[Qty] * 2")
+    store.away(t.id, [row], ME, back=True)
+    assert site.get(f"/crew/tables/{t.id}").status_code == 200
+    assert site.post(f"/crew/tables/{t.id}/export", json={"format": "csv"}).status_code == 200
+    t.set(row, Qty="10")
+    assert t.cell(row, "F") == {"n": "20"}
+
+
+def test_a_password_between_the_quotes_of_a_formula_is_not_kept(store: Store) -> None:  # noqa: F811
+    t = T(store, "Row", [{"name": "Name", "type": "text"}])
+    with pytest.raises(TableError, match="password"):
+        t.formula("F", f'[Name] & if([Name] = "x", "password: {SECRET}", "")')
+    assert SECRET not in json.dumps(store.columns(t.id))
+    t.formula("F", '[Name] & " password"')
