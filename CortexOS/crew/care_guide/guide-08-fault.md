@@ -24,6 +24,7 @@
 | What people say | Look at first |
 |---|---|
 | The page says that Crew did not answer | Is the program running, and is the disk full |
+| "This is not a name Netie answers to" (421) | `CREW_HOSTS`, in the topic server |
 | Helpers do not answer | AI model in Care, then one message to a helper |
 | Numbers say that no company data is loaded | Business data in Care, then `CREW_DMS_URL` |
 | Slides cannot be made | Slides in Care, then `CREW_DECK_URL` |
