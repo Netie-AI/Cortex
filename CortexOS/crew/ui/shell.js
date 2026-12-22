@@ -171,7 +171,8 @@ const Look = globalThis.Look = (() => {
   let cards = [];
   /* Home that is on screen is drawn again. Home that is still coming in is waited for, and drawn again only when it came without them. */
   function tellHome(tries = 0) {
-    if (typeof Co === "undefined" || Co.route().page !== "today") return; const page = doc.querySelector("#page .page--today");
+    if (typeof Co === "undefined") return; if (Co.route().page !== "today") { Co.count(); return; }   /* the number beside Home counts them too */
+    const page = doc.querySelector("#page .page--today");
     if (!page) { if (tries < 60) setTimeout(tellHome, 250, tries + 1); return; }
     if (!tries || cards.some((c) => !page.querySelector(`[data-id="${CSS.escape("n" + c.id)}"]`))) Co.refresh();
   }

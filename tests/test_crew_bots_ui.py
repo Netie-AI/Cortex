@@ -120,6 +120,13 @@ def test_a_draft_that_comes_while_home_is_drawn_is_not_lost(tab: Any, office: tu
     tab.wait_for_selector(".q__g >> text=Ready for you", timeout=8000)
 
 
+def test_the_number_beside_home_is_the_same_on_every_page(tab: Any, office: tuple[Office, str]) -> None:
+    go(tab, office, "today", ".q__g >> text=Ready for you")
+    here = tab.locator(".q__b").count()
+    go(tab, office, "customers", "#page .page--customers")
+    _until(tab, f"document.querySelector('#railToday').textContent === '{here}'")
+
+
 def test_home_walks_does_and_takes_back(tab: Any, office: tuple[Office, str]) -> None:
     go(tab, office, "today", ".home__q")
     tab.wait_for_selector(".q__g >> text=Ready for you")
