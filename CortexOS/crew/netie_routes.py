@@ -20,7 +20,16 @@ from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from CortexOS.crew import activity, bots, companies, helper_chat, netie_brain, netie_loop, questions, team_room
+from CortexOS.crew import (
+    activity,
+    bots,
+    companies,
+    helper_chat,
+    netie_brain,
+    netie_loop,
+    questions,
+    team_room,
+)
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew.activity_routes import customer_gate, json_object
 from CortexOS.crew.config import active_provider

@@ -13,7 +13,6 @@ is done: the call is written down once and nothing can change it. A tool that is
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 import sqlite3

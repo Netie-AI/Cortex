@@ -112,7 +112,7 @@ def test_a_part_that_breaks_is_left_out_and_named(app: Joined, browser: Any, how
     }[how]  # fmt: skip
     got = Seen(app, browser, app.owner)
     page = got.go("#/today", ".q li[data-id]")
-    for name, words in BREAK.items():
+    for name, _words in BREAK.items():
         page.evaluate(f"([name]) => {{ globalThis.was = Look.NEEDS.get(name); const bad = {bad}; Look.needs(name, () => bad(name)); return Co.refresh(); }}", [name])
         page.wait_for_selector(".home__lost")
         text = page.inner_text("#page")
