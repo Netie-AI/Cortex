@@ -101,6 +101,20 @@ def _people(data_dir: Path) -> list[str]:
     return sorted(p["name"] for p in signin.SigninStore(data_dir).people())
 
 
+def _rights(data_dir: Path) -> list[dict[str, Any]] | None:
+    """What each person who can sign in may do. None with sign-in off, when the one person may do everything."""
+    if not signin.enabled():
+        return None
+    return [
+        {"id": p["id"], "name": p["name"], "owner": p["role"] == signin.OWNER, "writes": signin.may(p["role"], "POST", "/crew/when"), "mail": _opens_mail(p["role"])}
+        for p in signin.SigninStore(data_dir).people()
+    ]
+
+
+def _opens_mail(role: str) -> bool:
+    return signin.may(role, "GET", "/crew/mail/threads")
+
+
 STARTS: dict[str, dict[str, Any]] = {
     "vehicles": {"name": "Vehicles", "about": "Plates, drivers, permits and what runs out when", "columns": [
         {"name": "Vehicle", "type": "text"}, {"name": "Plate", "type": "text"}, {"name": "Driver", "type": "person"}, {"name": "Permit runs out", "type": "date"},
@@ -120,7 +134,7 @@ STARTS: dict[str, dict[str, Any]] = {
 def build_tables_router(crew: CrewApp, *, people: Callable[[], list[str]] | None = None, keep: Keep | None = None) -> APIRouter:
     """``people`` gives the names of those who can sign in, ``keep`` takes in a file for a file column."""
     tables_store.configure(crew.settings.data_dir)
-    when.configure(people or (lambda: _people(crew.settings.data_dir)))
+    when.configure(people or (lambda: _people(crew.settings.data_dir)), lambda: _rights(crew.settings.data_dir))
     keep = keep or _keep_file
     whole = APIRouter()
     router = APIRouter(prefix="/crew/tables", dependencies=[Depends(customer_gate)])
@@ -179,11 +193,13 @@ def build_tables_router(crew: CrewApp, *, people: Callable[[], list[str]] | None
     @router.get("/linkable")
     def linkable(to: str, q: str = "", who: Person = Depends(_me)) -> dict[str, Any]:
         """Records or rows to link to, by the words in their name."""
+        if to not in tables_store.RECORDS:
+            with _plain():
+                first = store().columns(store()._table(to)["id"])[:1]
+                store().sheets.warm(to, [c["id"] for c in first])
         with _plain(), store().lock:
             sheets = store().sheets
             sheets.look()
-            if to not in tables_store.RECORDS:
-                store()._table(to)
             low, items = q.strip().casefold(), []
             for rid in sheets.records(to) if to in tables_store.RECORDS else sheets.rows(to):
                 title = sheets.title(to, rid)
@@ -335,15 +351,18 @@ def build_tables_router(crew: CrewApp, *, people: Callable[[], list[str]] | None
             store()._table(table_id)
             sheets = store().sheets
             sheets.look()
+            column = str(body.get("column") or "")
             try:
                 tree, _ = formula.parse(str(body.get("formula") or ""), sheets.names(table_id))
                 kind = formula.gives(tree, sheets.kind_of(table_id))
             except formula.Wrong as exc:
                 return {"ok": False, "why": str(exc), "at": exc.at}
+            if sheets.too_much(table_id, column or "new", tree):  # the same answer as when it is kept
+                return {"ok": False, "why": tables_store.TOO_MUCH_YET, "at": 0}
             out: list[dict[str, Any]] = []
             for rid in list(sheets.rows(table_id))[:4]:
                 try:
-                    got = formula.shown(sheets.trial(table_id, rid, str(body.get("column") or ""), tree))
+                    got = formula.shown(sheets.trial(table_id, rid, column, tree))
                     out.append({"name": sheets.title(table_id, rid), "value": got})
                 except (formula.Bad, formula.Blank) as exc:
                     out.append({"name": sheets.title(table_id, rid), "why": str(exc), "bad": isinstance(exc, formula.Bad)})
@@ -407,7 +426,7 @@ def _when_router() -> APIRouter:
     @router.get("/", include_in_schema=False)
     def listing(gone: bool = False, who: Person = Depends(_me)) -> dict[str, Any]:
         with _plain():
-            return {"whens": this().listing(gone=gone), "can_change": who.role != "viewer"}
+            return {"whens": this().listing(gone=gone, mail=_opens_mail(who.role)), "can_change": who.role != "viewer"}
 
     @router.get("/options")
     def options(who: Person = Depends(_me)) -> dict[str, Any]:
@@ -416,7 +435,7 @@ def _when_router() -> APIRouter:
 
     @router.get("/notes")
     def notes(who: Person = Depends(_me)) -> dict[str, Any]:
-        return {"notes": this().notes(who.name, alone=who.id == ALONE)}
+        return {"notes": this().notes(who.name, alone=who.id == ALONE, mail=_opens_mail(who.role))}
 
     @router.post("/notes/{note_id}")
     def answer(note_id: int, body: dict[str, Any] = Depends(json_object), who: Person = Depends(_writer)) -> dict[str, Any]:
@@ -424,10 +443,10 @@ def _when_router() -> APIRouter:
             return this().answer(note_id, body.get("answer"), who.name, alone=who.id == ALONE)
 
     @router.post("/would")
-    def would(body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
+    def would(body: dict[str, Any] = Depends(json_object), who: Person = Depends(_me)) -> dict[str, Any]:
         """The sentence, and what it would have done over the last 30 days. Nothing is kept."""
         with _plain():
-            return this().would(body)
+            return this().would(body, mail=_opens_mail(who.role))
 
     @router.post("", status_code=201)
     def new(body: dict[str, Any] = Depends(json_object), who: Person = Depends(_writer)) -> dict[str, Any]:
@@ -435,9 +454,9 @@ def _when_router() -> APIRouter:
             return this().keep(body, who.name)
 
     @router.get("/{when_id}")
-    def one(when_id: str) -> dict[str, Any]:
+    def one(when_id: str, who: Person = Depends(_me)) -> dict[str, Any]:
         with _plain():
-            return this().one(when_id)
+            return this().one(when_id, mail=_opens_mail(who.role))
 
     @router.patch("/{when_id}")
     def change(when_id: str, body: dict[str, Any] = Depends(json_object), who: Person = Depends(_writer)) -> dict[str, Any]:
@@ -447,12 +466,12 @@ def _when_router() -> APIRouter:
     @router.post("/{when_id}/switch")
     def switch(when_id: str, body: dict[str, Any] = Depends(json_object), who: Person = Depends(_writer)) -> dict[str, Any]:
         with _plain():
-            return this().switch(when_id, body.get("on"), who.name, already=body.get("already") is True)
+            return this().switch(when_id, body.get("on"), who.name, already=body.get("already") is True, who_id=who.id)
 
     @router.post("/{when_id}/go-on")
     def go_on(when_id: str, body: dict[str, Any] = Depends(json_object), who: Person = Depends(_writer)) -> dict[str, Any]:
         with _plain():
-            return this().go_on(when_id, body.get("do"), who.name)
+            return this().go_on(when_id, body.get("do"), who.name, who_id=who.id)
 
     @router.delete("/{when_id}")
     def away(when_id: str, who: Person = Depends(_writer)) -> dict[str, Any]:

@@ -14,6 +14,10 @@ after its own edit the truth of every rule is taken in without a word (``_settle
 turned off, says so to whoever turned it on, and holds the rest until a person decides.
 
 Words from a cell, a form or a mail are only ever filled into a text. They are never read for what to do.
+
+Two things about who may what. It acts in the name of whoever turned it on: when that person is gone or may only read, it
+stops and tells the owners (``_may_not``). And nothing of a mail reaches somebody who cannot open Mail: not in a task, which
+everybody sees, not in what a person is told, and not in what it did or would have done.
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ import logging
 import re
 import sqlite3
 import threading
+import time
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -41,6 +46,7 @@ from CortexOS.crew.tables_store import (
     TableError,
     Unread,
     check_rules,
+    masked,
     one_name,
     rule_kind,
     tidy,
@@ -55,6 +61,8 @@ LOOK_BACK = 30  # days
 CATCH_UP = 7  # days a passed date is still acted on when Netie was off
 MOST = 100  # automations
 SHOW = 12
+PATIENCE = 6.0  # seconds a person waits for the look back
+MAIL_ONLY = "Only people who can open Mail can see this."
 WHENS = {
     "row": "a row fits a rule",
     "added": "a row is added",
@@ -94,6 +102,9 @@ CREATE TABLE IF NOT EXISTS booked (id TEXT PRIMARY KEY, at TEXT NOT NULL, body T
 """
 
 About = dict[str, Any]
+Kept = sqlite3.Row | Mapping[str, Any]  # one automation as it is in the file
+#: Everybody who can sign in: id, name, owner, writes (may change things here) and mail (may open Mail). None with sign-in off.
+Rights = Callable[[], list[dict[str, Any]] | None]
 
 
 def _load(text: str) -> Any:
@@ -111,19 +122,25 @@ def _days(n: int) -> str:
 def filled(text: str, words: Mapping[str, str]) -> str:
     """The text with its blanks filled in, once. A blank inside a filled-in word stays as it is written there."""
     said = {k.casefold(): v for k, v in words.items()}
-    return " ".join(_BLANK.sub(lambda m: said.get(m[1].casefold(), "")[:200], text).split())
+    return masked(" ".join(_BLANK.sub(lambda m: said.get(m[1].casefold(), "")[:200], text).split()))
+
+
+def _of_mail(about: Mapping[str, Any]) -> bool:
+    return str(about.get("go") or "").startswith("mail/")
 
 
 class When:
     """The automations of one company. They live in ``tables.db``, so a cell and its mark change together."""
 
-    def __init__(self, store: Store, *, clock: Callable[[], datetime] | None = None, people: Callable[[], list[str]] | None = None) -> None:
-        self.store, self.people = store, people or (lambda: [])
+    def __init__(self, store: Store, *, clock: Callable[[], datetime] | None = None, people: Callable[[], list[str]] | None = None, rights: Rights | None = None) -> None:
+        self.store, self.people, self.rights = store, people or (lambda: []), rights or (lambda: None)
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.job = threading.RLock()  # one turn at a time
         self._seen: dict[str, tuple[Any, ...]] = {}  # the state of the tables when a rule was last looked at
         with store.lock:
             store._db.executescript(_SCHEMA)
+            if "on_id" not in {r["name"] for r in store._db.execute("PRAGMA table_info(whens)")}:
+                store._db.execute("ALTER TABLE whens ADD COLUMN on_id TEXT NOT NULL DEFAULT ''")  # two people can have one name
 
     def now(self) -> str:
         return self.clock().astimezone(timezone.utc).isoformat(timespec="seconds")
@@ -198,7 +215,7 @@ class When:
     def _text(self, given: Any, when: Mapping[str, Any], blanks: Sequence[str], what: str) -> str:
         """The words of a step, with blanks such as {Plate}. A column is kept by its id, so a new name changes nothing."""
         try:
-            text = tidy(given or "", 300, what)
+            text = masked(tidy(given or "", 300, what))
         except Unread as exc:
             raise TableError(str(exc)) from None
         if not text:
@@ -220,8 +237,10 @@ class When:
             raise TableError(f"Netie cannot do that by itself. It can only {', '.join(DOS.values())}.")
         columns = self._columns(when)
         out: dict[str, Any] = {"kind": kind}
+        if kind == "task" and when["kind"] == "mail" and _BLANK.search(str(given.get("text") or "")):
+            raise TableError("Everybody here sees tasks, also people who cannot open Mail. So who wrote and the subject cannot be filled in there. Tell a person instead.")
         if kind in {"tell", "ask"}:
-            out.update(person=self._person(given.get("person")), text=self._text(given.get("text"), when, blanks, "What to say" if kind == "tell" else "The question"))
+            out.update(person=self._person(given.get("person"), mail=when["kind"] == "mail"), text=self._text(given.get("text"), when, blanks, "What to say" if kind == "tell" else "The question"))
             if kind == "ask" and given.get("into"):
                 column = columns.get(str(given["into"]))
                 if column is None or column["type"] != "yes":
@@ -254,14 +273,46 @@ class When:
                 raise TableError(f"{column['name']}: {exc}") from None
         return out
 
-    def _person(self, given: Any, *, nobody: bool = False) -> str:
+    def _person(self, given: Any, *, nobody: bool = False, mail: bool = False) -> str:
         name = " ".join(str(given or "").split())[:80]
         if not name and nobody:
             return ""
         there = self.people()
         if not name or (there and name.casefold() not in {p.casefold() for p in there}):
             raise TableError("Choose a person from the list." if name else "Say which person.")
+        if mail and not self._opens_mail(name):
+            raise TableError(f"{name} cannot open Mail, so nothing about a mail can be told there. Choose somebody else.")
         return name
+
+    def _opens_mail(self, name: str) -> bool:
+        here = self.rights()
+        return here is None or any(p["mail"] for p in here if p["name"].casefold() == name.casefold())
+
+    def _may_not(self, row: Kept) -> str:
+        """Why the person who turned it on may not have it run any more, or nothing. It acts in their name, so it has their rights."""
+        here = self.rights()
+        if here is None:
+            return ""
+        name, them = row["on_by"] or row["made_by"], self._behind(row)
+        mail = _load(row["body"])["when"]["kind"] == "mail"
+        if any(p["writes"] and (p["mail"] or not mail) for p in them):
+            return ""
+        if not them and self._someone(name) == "you":
+            return "it was turned on before people signed in here"
+        return f"{name} turned it on and {'can only read here now' if them else 'is not here any more'}"
+
+    def _behind(self, row: Kept) -> list[dict[str, Any]]:
+        """Who turned it on, as they are now. By id: another person may have the same name."""
+        name = row["on_by"] or row["made_by"]
+        return [p for p in self.rights() or [] if (p["id"] == row["on_id"] if row["on_id"] else p["name"].casefold() == name.casefold())]
+
+    def _give_up(self, db: sqlite3.Connection, row: Kept, why: str) -> None:
+        """Off, with what waits held back, and every owner is told."""
+        db.execute("UPDATE whens SET state = 'off', stopped = ? WHERE id = ?", (f"Stopped: {why}. Whoever turns it on again takes it over.", row["id"]))
+        db.execute("UPDATE fires SET state = 'held' WHERE when_id = ? AND state = 'waiting'", (row["id"],))
+        for p in self.rights() or []:
+            if p["owner"]:
+                self._tell_stop(db, row, f"{why}. You can take it over", p["name"])
 
     def _has_customer(self, when: Mapping[str, Any]) -> bool:
         if when["kind"] in {"row", "added", "date"}:
@@ -376,6 +427,8 @@ class When:
 
     def options(self) -> dict[str, Any]:
         """What the page offers. A thing that is not in this copy is not in the list."""
+        with self.store.lock:
+            self.store.sheets.look()
         tables = [{"id": t["id"], "name": t["name"], "columns": [self.store.sheets.public(t["id"], c) for c in self.store.columns(t["id"])]} for t in self.store.listing()]
         forms = self.forms()
         there = {**dict.fromkeys(("row", "added", "date"), bool(tables)), "form": bool(forms), "record": True, "mail": self._mail() is not None, "booking": bookings()}
@@ -392,7 +445,8 @@ class When:
             raise TableError("There is no such automation.", 404)
         return row
 
-    def one(self, when_id: str) -> dict[str, Any]:
+    def one(self, when_id: str, *, mail: bool = False) -> dict[str, Any]:
+        """``mail`` says that whoever asks may open Mail. Without it nothing is said of what mails set off."""
         with self.store.lock:
             row = self._row(when_id)
             body = _load(row["body"])
@@ -401,9 +455,10 @@ class When:
                 {"n": f["n"], "at": f["at"], "title": (about := _load(f["about"]))["title"], "go": about.get("go", ""), "state": f["state"], "done": _load(f["done"]), "would": [self._do_words(d, columns, about["words"]) for d in _load(f["dos"])]}
                 for f in self.store.all("SELECT * FROM fires WHERE when_id = ? ORDER BY n DESC LIMIT 60", (when_id,))
             ]  # fmt: skip
-            return {**self._told(row), "body": self.shown(body), "fires": fires}
+            told = self._told(row, mail)
+            return {**told, "body": self.shown(body), "fires": [] if told["closed"] else [f for f in fires if mail or not _of_mail(f)]}
 
-    def _told(self, row: sqlite3.Row) -> dict[str, Any]:
+    def _told(self, row: sqlite3.Row, mail: bool) -> dict[str, Any]:
         body = _load(row["body"])
         count = {r["state"]: r["n"] for r in self.store.all("SELECT state, COUNT(*) AS n FROM fires WHERE when_id = ? GROUP BY state", (row["id"],))}
         last = self.store.one("SELECT at FROM fires WHERE when_id = ? AND state IN ('done', 'failed') ORDER BY n DESC LIMIT 1", (row["id"],))
@@ -412,14 +467,17 @@ class When:
             self.check(body)
         except TableError as exc:
             problem = str(exc)
+        closed = body["when"]["kind"] == "mail" and not mail  # also how often mails came, and when, is of the mail
+        if closed:
+            count, last = {}, None
         return {
-            "id": row["id"], "name": row["name"], "version": row["version"], "on": row["state"] == "on", "stopped": row["stopped"], "held": count.get("held", 0), "times": count.get("done", 0) + count.get("failed", 0),
+            "closed": closed, "id": row["id"], "name": row["name"], "version": row["version"], "on": row["state"] == "on", "stopped": row["stopped"], "held": count.get("held", 0), "times": count.get("done", 0) + count.get("failed", 0),
             "last_at": last["at"] if last else None, "sentence": self.say(body), "table": body["when"].get("table", ""), "made_by": row["made_by"], "made_at": row["made_at"], "on_by": row["on_by"], "problem": problem,
         }  # fmt: skip
 
-    def listing(self, *, gone: bool = False) -> list[dict[str, Any]]:
+    def listing(self, *, gone: bool = False, mail: bool = False) -> list[dict[str, Any]]:
         with self.store.lock:
-            return [self._told(r) for r in self.store.all(f"SELECT * FROM whens WHERE gone_at IS {'NOT ' if gone else ''}NULL ORDER BY made_at DESC, rowid DESC")]
+            return [self._told(r, mail) for r in self.store.all(f"SELECT * FROM whens WHERE gone_at IS {'NOT ' if gone else ''}NULL ORDER BY made_at DESC, rowid DESC")]
 
     def keep(self, given: Mapping[str, Any], who: str, when_id: str = "") -> dict[str, Any]:
         """Kept, and off. ``switch`` turns it on, after the page has shown what it would have done."""
@@ -436,12 +494,14 @@ class When:
                 when_id = "w" + uuid.uuid4().hex[:10]
                 db.execute("INSERT INTO whens (id, name, body, version, state, made_at, made_by) VALUES (?, ?, ?, 1, 'off', ?, ?)", (when_id, body["name"], _dump({k: body[k] for k in ("when", "do")}), self.now(), who))
         self.store.told(who, "automation.keep", f"automation {when_id}")
-        return self.one(when_id)
+        return self.one(when_id, mail=True)
 
-    def switch(self, when_id: str, on: Any, who: str, *, already: bool = False) -> dict[str, Any]:
+    def switch(self, when_id: str, on: Any, who: str, *, already: bool = False, who_id: str = "") -> dict[str, Any]:
         """On from now: what is so already is only done when the person asked for that (``already``)."""
         if on is not True and on is not False:
             raise TableError("Say on or off.")
+        if on:
+            self._warm(_load(self._row(when_id)["body"])["when"])
         with self.job, self.store.change() as db:
             row = self._row(when_id)
             if on and row["state"] != "on":
@@ -449,16 +509,16 @@ class When:
                 self.check(body)  # a column or a form may be gone since it was made
                 at = self.now()
                 db.execute("DELETE FROM truth WHERE when_id = ?", (when_id,))
-                db.execute("UPDATE whens SET state = 'on', on_at = ?, on_by = ?, stopped = '', cursor = ? WHERE id = ?", (at, who, _dump(self._from_now(body["when"], at)), when_id))
+                db.execute("UPDATE whens SET state = 'on', on_at = ?, on_by = ?, on_id = ?, stopped = '', cursor = ? WHERE id = ?", (at, who, who_id, _dump(self._from_now(body["when"], at)), when_id))
                 self._seen.pop(when_id, None)
                 if not already:
                     self._take_in(db, when_id, body["when"])
             elif not on:
                 db.execute("UPDATE whens SET state = 'off', stopped = '' WHERE id = ?", (when_id,))
         self.store.told(who, "automation.on" if on else "automation.off", f"automation {when_id}")
-        return self.one(when_id)
+        return self.one(when_id, mail=True)
 
-    def go_on(self, when_id: str, do: Any, who: str) -> dict[str, Any]:
+    def go_on(self, when_id: str, do: Any, who: str, *, who_id: str = "") -> dict[str, Any]:
         """After a stop: do what waits, at most one hour's worth, or leave it."""
         if do is not True and do is not False:
             raise TableError("Say if the ones that wait should be done.")
@@ -472,9 +532,9 @@ class When:
                 db.executemany("UPDATE fires SET state = 'waiting', at = ? WHERE n = ?", [(at, n) for n in held[:AN_HOUR]])
             else:
                 db.execute("UPDATE fires SET state = 'left', ended_at = ? WHERE when_id = ? AND state = 'held'", (at, when_id))
-            db.execute("UPDATE whens SET state = 'on', stopped = '', on_at = ?, on_by = ? WHERE id = ?", (at, who, when_id))
+            db.execute("UPDATE whens SET state = 'on', stopped = '', on_at = ?, on_by = ?, on_id = ? WHERE id = ?", (at, who, who_id, when_id))
         self.store.told(who, "automation.go_on", f"automation {when_id}", do=do, held=len(held))
-        return self.one(when_id)
+        return self.one(when_id, mail=True)
 
     def put_away(self, when_id: str, who: str, *, back: bool = False) -> None:
         with self.store.change() as db:
@@ -483,6 +543,11 @@ class When:
         self.store.told(who, "automation.back" if back else "automation.away", f"automation {when_id}")
 
     # -- notice
+
+    def _warm(self, w: Mapping[str, Any]) -> None:
+        """Count what a rule looks at before the file is held, in short turns."""
+        if w["kind"] in {"row", "date"}:
+            self.store.sheets.warm(w["table"], [*(r["col"] for r in w["rules"]), *([w["col"]] if w["kind"] == "date" else [])])
 
     def _today(self) -> date:
         return self.store.today()
@@ -542,6 +607,9 @@ class When:
         n = 0
         with self._sure(), self.store.change() as db:
             for row in self.store.all("SELECT * FROM whens WHERE state = 'on' AND gone_at IS NULL ORDER BY rowid"):
+                if why := self._may_not(row):
+                    self._give_up(db, row, why)
+                    continue
                 body = _load(row["body"])
                 try:
                     for cause, about in list(self._causes(db, row, body["when"])):
@@ -568,7 +636,7 @@ class When:
             if any(self.store.sheets.cols(w["table"]).get(c, {"gone": True}).get("gone") for c in [*(r["col"] for r in w["rules"]), *([w["col"]] if kind == "date" else [])]):
                 raise TableError("a column that it looks at was put away.")
             sheets = self.store.sheets
-            state = (sheets.seq, sheets.outer, sheets.day)
+            state = sheets.version(w["table"])
             if self._seen.get(wid) == state:
                 return
             was = {r["row_id"] for r in self.store.all("SELECT row_id FROM truth WHERE when_id = ?", (wid,))}
@@ -696,18 +764,17 @@ class When:
             self._tell_stop(db, row, f"it went off {AN_HOUR} times in one hour. The rest waits for you")
         return made
 
-    def _tell_stop(self, db: sqlite3.Connection, row: sqlite3.Row, why: str) -> None:
+    def _tell_stop(self, db: sqlite3.Connection, row: Kept, why: str, person: str = "") -> None:
         db.execute(
             "INSERT OR IGNORE INTO notes (code, when_id, name, person, kind, text, go, at) VALUES (?, ?, ?, ?, 'stop', ?, ?, ?)",
-            (f"stop:{row['id']}:{self.now()}", row["id"], row["name"], row["on_by"] or row["made_by"], f"Turned off: {why}.", f"tables/when/{row['id']}", self.now()),
+            (f"stop:{row['id']}:{self.now()}:{person}", row["id"], row["name"], person or row["on_by"] or row["made_by"], f"Turned off: {why}.", f"tables/when/{row['id']}", self.now()),
         )
 
     def _settle(self, db: sqlite3.Connection) -> None:
         """After a change of our own: every rule takes in what is so now, and nothing goes off for it."""
-        self._seen.clear()
         for row in self.store.all("SELECT * FROM whens WHERE state = 'on' AND gone_at IS NULL"):
             w = _load(row["body"])["when"]
-            if w["kind"] not in {"row", "date"}:
+            if w["kind"] not in {"row", "date"} or self._seen.get(row["id"]) == (state := self.store.sheets.version(w["table"])):
                 continue
             try:
                 now = set(self._fitting(w)) if w["kind"] == "row" else {f"{r}:{d}" for r, d in self._near(w)}
@@ -716,6 +783,7 @@ class When:
             was = {r["row_id"] for r in self.store.all("SELECT row_id FROM truth WHERE when_id = ?", (row["id"],))}
             db.executemany("INSERT OR IGNORE INTO truth VALUES (?, ?)", [(row["id"], k) for k in now - was])
             db.executemany("DELETE FROM truth WHERE when_id = ? AND row_id = ?", [(row["id"], k) for k in was - now])
+            self._seen[row["id"]] = state
 
     # -- do
 
@@ -724,6 +792,12 @@ class When:
         if not self.job.acquire(blocking=False):
             return {"noticed": 0, "done": 0}
         try:
+            with self.store.lock:
+                self.store.sheets.look()
+            for row in self.store.all("SELECT * FROM whens WHERE state = 'on' AND gone_at IS NULL"):
+                w = _load(row["body"])["when"]
+                if w["kind"] in {"row", "date"} and self._seen.get(row["id"]) != self.store.sheets.version(w["table"]):
+                    self._warm(w)
             noticed, done = self.notice(), 0
             for f in self.store.all("SELECT n FROM fires WHERE state = 'waiting' ORDER BY n LIMIT 200"):
                 done += self._work(f["n"])
@@ -735,7 +809,12 @@ class When:
         fire = self.store.one("SELECT * FROM fires WHERE n = ?", (n,))
         if fire is None or fire["state"] != "waiting":
             return 0
-        row, about, dos, done = self._row(fire["when_id"], gone=True), _load(fire["about"]), _load(fire["dos"]), _load(fire["done"])
+        row = self._row(fire["when_id"], gone=True)
+        if why := self._may_not(row):
+            with self.store.change() as db:
+                self._give_up(db, row, why)
+            return 0
+        about, dos, done = _load(fire["about"]), _load(fire["dos"]), _load(fire["done"])
         for i in range(len(done), len(dos)):
             step = {"code": f"{fire['code']}.{i}", "row": row, "about": about, "do": dos[i], "at": fire["at"]}
             try:
@@ -769,6 +848,10 @@ class When:
         elif kind == "draft":
             self._mark(n, done, self._prepare(do, about, row, code))
         elif kind in {"tell", "ask"}:
+            if (here := self.rights()) is not None and do["person"].casefold() not in {p["name"].casefold() for p in here}:
+                raise TableError(f"{do['person']} is not here any more, so nobody was told.")
+            if _of_mail(about) and not self._opens_mail(do["person"]):
+                raise TableError(f"{do['person']} cannot open Mail, so nothing was told there.")
             into = _dump({"table": about["table"], "row": about["row"], "col": do["into"]}) if do.get("into") else ""
             with self.store.change() as db:
                 db.execute(
@@ -780,7 +863,7 @@ class When:
             with self._sure(), self.store.change() as db:
                 self.notice()  # what people did up to here is theirs, and counts
                 value = self._today().isoformat() if do["value"] == "today" else do["value"]
-                got = self.store.edit(about["table"], WHO, changes=[{"row": about["row"], "set": {do["col"]: value}}], auto=row["id"], action="automation")
+                got = self.store.edit(about["table"], WHO, changes=[{"row": about["row"], "set": {do["col"]: value}}], auto=row["id"], action="automation", sure=True)
                 if got["clashes"]:
                     raise TableError("The row was put away before this could be filled in.")
                 if got["problems"]:
@@ -801,8 +884,10 @@ class When:
         due = about.get("dates", {}).get(do["date"]) if do.get("date") else None
         if do.get("days") is not None:
             due = (self._today() + timedelta(days=do["days"])).isoformat()
-        fields: dict[str, Any] = {"title": filled(do["text"], about["words"])[:300] or row["name"], "source": source}
-        fields.update({k: v for k, v in (("owner", do.get("person")), ("due_on", due), ("deal_id", about.get("deal")), ("account_id", about.get("customer"))) if v})
+        mail = _of_mail(about)  # everybody sees a task: nothing of the mail goes in, not even which customer it was
+        text = filled(do["text"], about["words"])[:300] if not (mail and _BLANK.search(do["text"])) else ""
+        fields: dict[str, Any] = {"title": text or row["name"], "source": source}
+        fields.update({k: v for k, v in (("owner", do.get("person")), ("due_on", due), ("deal_id", about.get("deal")), ("account_id", "" if mail else about.get("customer"))) if v})
         for link, kind in (("account_id", "accounts"), ("deal_id", "deals")):
             if fields.get(link) and not record._all(f"SELECT 1 FROM {kind} WHERE id = ? AND deleted_at IS NULL", (fields[link],)):
                 del fields[link]  # put away since: the task still stands
@@ -825,7 +910,8 @@ class When:
             else:
                 name = f"{outputs.PURPOSES[do['purpose']].capitalize()}: {self.store.sheets.title('accounts', customer) or customer}"
                 body = netie_work.check_workflow({"name": name, "steps": [{"id": "mail", "does": "draft_email", "with": {"customer": customer, "purpose": do["purpose"]}}]})
-                card = loop.start("when", f"when:{row['id']}", body["name"], f"Your automation {row['name']} asked for this.", [about["title"] or "Your tables"], {"workflow": body, "when": code}, for_person=row["on_by"] or row["made_by"], proactive=False)
+                card = loop.start("when", f"when:{row['id']}", body["name"], f"Your automation {row['name']} asked for this.", ["A mail" if _of_mail(about) else about["title"] or "Your tables"], {"workflow": body, "when": code}, for_person=row["on_by"] or row["made_by"], proactive=False,
+                                  private_to=next((p["id"] for p in self._behind(row)), "") if _of_mail(about) else "")
         except (BrainError, OutputError) as exc:
             return {"ok": False, "text": f"The draft was not made: {exc}"}
         if card["state"] in {"held", "failed"}:
@@ -834,9 +920,11 @@ class When:
 
     # -- what people were told and asked
 
-    def notes(self, person: str, *, alone: bool) -> list[dict[str, Any]]:
-        """Open ones for this person. With sign-in off there is one person, and all are theirs."""
-        rows = self.store.all("SELECT * FROM notes WHERE state = 'open' AND (? OR person = ? COLLATE NOCASE) ORDER BY id DESC LIMIT 100", (alone, person))
+    def notes(self, person: str, *, alone: bool, mail: bool = False) -> list[dict[str, Any]]:
+        """Open ones for this person. With sign-in off there is one person, and all are theirs. Of a mail only while they may open Mail."""
+        rows = self.store.all(
+            "SELECT * FROM notes WHERE state = 'open' AND (? OR person = ? COLLATE NOCASE) AND (? OR go NOT LIKE 'mail/%') ORDER BY id DESC LIMIT 100", (alone, person, alone or mail)
+        )  # fmt: skip
         return [{k: r[k] for k in ("id", "when_id", "name", "person", "kind", "text", "go", "at")} for r in rows]
 
     def answer(self, note_id: Any, answer: Any, who: str, *, alone: bool) -> dict[str, Any]:
@@ -852,20 +940,27 @@ class When:
             group = ""
             if row["into_cell"]:
                 at = _load(row["into_cell"])
-                got = self.store.edit(at["table"], who, changes=[{"row": at["row"], "set": {at["col"]: answer == "yes"}}])
+                got = self.store.edit(at["table"], who, changes=[{"row": at["row"], "set": {at["col"]: answer == "yes"}}], sure=True)
                 group = got["group"]
         self.store.told(who, "automation.answer", f"automation {row['when_id']}")
         return {"ok": True, "group": group}
 
     # -- what it would have done
 
-    def would(self, given: Any) -> dict[str, Any]:
+    def would(self, given: Any, *, mail: bool = False) -> dict[str, Any]:
         """The sentence, and the last 30 days as if it had been on. Nothing is done and nothing is kept."""
+        if isinstance(given, Mapping) and isinstance(given.get("when"), Mapping) and given["when"].get("kind") == "mail" and not mail:
+            raise TableError(MAIL_ONLY, 403)
         body = self.check(given)
         w = body["when"]
+        if w.get("table"):
+            self.store.sheets.warm(w["table"])
+        if w["kind"] in {"row", "added"}:
+            found, note = self._past(w)  # it works on rows of its own, so others go on meanwhile
         with self.store.lock:
             columns = self._columns(w)
-            found, note = self._past(w)
+            if w["kind"] not in {"row", "added"}:
+                found, note = self._past(w)
             shown = [{"at": at, "title": about["title"], "does": [self._do_words(d, columns, about["words"]) for d in body["do"]]} for at, about in found[-SHOW:][::-1]]
             already = len(self._fitting(w)) if w["kind"] == "row" else len(self._near(w)) if w["kind"] == "date" else 0
             return {"name": body["name"], "sentence": self.say(body), "count": len(found), "shown": shown, "already": already, "days": LOOK_BACK, "note": note, "too_many": len(found) > AN_HOUR}
@@ -876,7 +971,9 @@ class When:
         if kind in {"row", "added"}:
             young = self.store.one("SELECT made_at FROM tables WHERE id = ? AND made_at > ?", (w["table"], since))
             note = f"This table was made on {_day(young['made_at'][:10])}, so there is nothing before that." if young else ""
-            return Replay(self, w, since).run(), note
+            replay = Replay(self, w, since)
+            found = replay.run()
+            return found, "There is too much here to look back over all of it, so this is only a part." if replay.cut else note
         if kind == "date":
             return self._past_dates(w), "This uses the dates as they stand today."
         if kind == "form":
@@ -914,6 +1011,16 @@ class Replay(Sheets):
         super().__init__(whens.store)
         self.whens, self.w, self.since = whens, w, since
         self.changes: list[sqlite3.Row] = []
+        self.until, self.cut = time.perf_counter() + PATIENCE, False
+
+    def _late(self) -> bool:
+        self.cut = self.cut or time.perf_counter() > self.until
+        return self.cut
+
+    def _reach(self, table_id: str) -> tuple[bool, bool]:
+        """(a formula looks at other rows, a formula looks at today)"""
+        used = [(link, column) for c in self.cols(table_id).values() if c["type"] == "formula" and not c.get("gone") for link, column in formula.uses(self.tree(c)[0])]
+        return any(link or self.cols(table_id).get(column, {}).get("type") == "link" for link, column in used), ("", "today") in used
 
     def look(self) -> None:
         """Nothing new comes in while it looks back."""
@@ -937,12 +1044,14 @@ class Replay(Sheets):
         marks = ", ".join("?" * len(tables))
         everything: dict[str, dict[str, dict[str, Any]]] = {t: {} for t in tables}
         gone: dict[str, bool] = {}
-        for r in store.all(f"SELECT * FROM rows WHERE table_id IN ({marks})", tables):
+        with store.lock:  # both of one moment
+            now = store.all(f"SELECT * FROM rows WHERE table_id IN ({marks})", tables)
+            changes = store.all(
+                f"SELECT c.*, g.at, g.auto FROM changes c JOIN groups g ON g.id = c.group_id WHERE g.at >= ? AND c.table_id IN ({marks}) AND c.kind IN ('row', 'row.gone') ORDER BY c.seq", (self.since, *tables)
+            )  # fmt: skip
+        for r in now:
             everything[r["table_id"]][r["id"]] = {"cells": json.loads(r["cells"]), "place": r["place"], "seq": r["seq"], "by": r["changed_by"], "at": r["changed_at"], "made": r["made_at"]}
             gone[r["id"]] = bool(r["gone_at"])
-        changes = store.all(
-            f"SELECT c.*, g.at, g.auto FROM changes c JOIN groups g ON g.id = c.group_id WHERE g.at >= ? AND c.table_id IN ({marks}) AND c.kind IN ('row', 'row.gone') ORDER BY c.seq", (self.since, *tables)
-        )  # fmt: skip
         for c in reversed(changes):
             if c["kind"] == "row.gone":
                 gone[c["ref"]] = json.loads(c["before"])["gone"]
@@ -961,25 +1070,27 @@ class Replay(Sheets):
         stride = max(1, -(-size * LOOK_BACK // self.BUDGET))
         all_rows = far and size * groups <= self.BUDGET
         self.day = day
-        true = {r for r in self._rows[table] if self.matches(table, r, self.w["rules"])}
+        true = {r for r in self._rows[table] if not self._late() and self.matches(table, r, self.w["rules"])}
         out: list[tuple[str, About]] = []
 
         def ask(ids: Iterable[str], at: str, quiet: bool) -> None:
-            self._memo, self._back, self._keys = {}, {}, {}
+            self._fresh()
             for rid in ids:
+                if self._late():
+                    return
                 now = rid in self._rows[table] and self.matches(table, rid, self.w["rules"])
                 if now and rid not in true and not quiet:
                     out.append((at, self.whens._about_row(table, rid, self)))
                 (true.add if now else true.discard)(rid)
 
         def pass_days(until: date) -> None:
-            while by_day and self.day < until:
+            while by_day and self.day < until and not self._late():
                 self.day = min(until, self.day + timedelta(days=stride))
                 ask(list(self._rows[table]), self.day.isoformat(), False)
             self.day = max(self.day, until)
 
         i = 0
-        while i < len(changes):
+        while i < len(changes) and not self._late():
             first, touched = changes[i], set()
             pass_days(datetime.fromisoformat(first["at"]).date())
             while i < len(changes) and changes[i]["group_id"] == first["group_id"]:
@@ -991,6 +1102,10 @@ class Replay(Sheets):
             ask(list(self._rows[table]) if all_rows and first["table_id"] != table else touched, first["at"], bool(first["auto"]))
         pass_days(end)
         return out
+
+    def _fresh(self) -> None:
+        """The rows moved on: count again. What is too much stays out, as it is today."""
+        self._memo, self._over, self._ready, self._ids, self._back, self._keys = {}, {}, {}, {}, {}, {}
 
     @staticmethod
     def _put(row: dict[str, Any], cells: Mapping[str, Any]) -> None:
@@ -1022,9 +1137,11 @@ class Replay(Sheets):
     def _added(self, everything: dict[str, dict[str, dict[str, Any]]], gone: dict[str, bool], changes: Sequence[sqlite3.Row]) -> list[tuple[str, About]]:
         out = []
         for c in changes:
+            if self._late():
+                break
             self._again(c, everything, gone)
             if c["table_id"] == self.w["table"] and c["kind"] == "row" and c["before"] is None and not c["auto"]:
-                self._memo, self._back, self._keys = {}, {}, {}
+                self._fresh()
                 if self.matches(self.w["table"], c["ref"], self.w["rules"]):
                     out.append((c["at"], self.whens._about_row(self.w["table"], c["ref"], self)))
         return out
@@ -1079,15 +1196,16 @@ def booked(asked: Any) -> None:
 # -- the one in use --------------------------------------------------------------------------
 
 _people: Callable[[], list[str]] | None = None
+_rights: Rights | None = None
 _open: dict[int, When] = {}
 _guard = threading.Lock()
 
 
-def configure(people: Callable[[], list[str]] | None = None) -> None:
-    """``people`` gives the names of who may be told or asked: those who can sign in."""
-    global _people
+def configure(people: Callable[[], list[str]] | None = None, rights: Rights | None = None) -> None:
+    """``people`` gives the names of who may be told or asked: those who can sign in. ``rights`` says what each of them may do."""
+    global _people, _rights
     with _guard:
-        _people = people
+        _people, _rights = people, rights
         _open.clear()
     if (calendar := _calendar()) is not None:
         calendar.on_asked(booked)
@@ -1099,7 +1217,7 @@ def current() -> When:
     with _guard:
         if id(store) not in _open or _open[id(store)].store is not store:
             _open.clear()
-            _open[id(store)] = When(store, people=_people)
+            _open[id(store)] = When(store, people=_people, rights=_rights)
         return _open[id(store)]
 
 
