@@ -437,6 +437,7 @@ def test_mail_of_a_kind_counts_once_and_an_old_mailbox_does_not(office: Office, 
 
 
 def test_a_booking_counts_once_when_the_calendar_is_there(office: Office, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(when, "bookings", lambda: False)  # a copy without the calendar
     with pytest.raises(TableError, match="no booking page"):
         office.new({"kind": "booking"}, TELL)
     assert "booking" not in office.whens.options()["whens"], "what is not here is not offered"
@@ -446,7 +447,7 @@ def test_a_booking_counts_once_when_the_calendar_is_there(office: Office, monkey
     for _ in range(2):
         when.booked({"id": "b1", "name": "Mei", "start": "2026-12-24 10:00"})
         office.whens.turn()
-    assert office.notes() == ["Mei asks for 2026-12-24 10:00"]
+    assert office.notes() == ["Mei asks for Thu 24 Dec 2026, 10:00"]
 
 
 # -- what it does

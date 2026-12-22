@@ -1051,6 +1051,16 @@ def bookings() -> bool:
     return _calendar() is not None
 
 
+def _as_said(at: str) -> str:
+    """Wed 23 Dec 2026, 09:00. What is not a time stays as it came."""
+    try:
+        t = datetime.fromisoformat(at)
+    except ValueError:
+        return at
+    day, month = "Mon Tue Wed Thu Fri Sat Sun".split()[t.weekday()], "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()[t.month - 1]
+    return f"{day} {t.day} {month} {t.year}, {t:%H:%M}"
+
+
 def booked(asked: Any) -> None:
     """Called by the calendar when somebody asked for a time. Written down once, looked at on the next turn."""
 
@@ -1063,7 +1073,7 @@ def booked(asked: Any) -> None:
 
     whens = current()
     with whens.store.change() as db:
-        db.execute("INSERT OR IGNORE INTO booked VALUES (?, ?, ?)", (of("id", "booking_id") or uuid.uuid4().hex, whens.now(), _dump({"name": of("name", "who"), "time": of("time", "start", "at")})))
+        db.execute("INSERT OR IGNORE INTO booked VALUES (?, ?, ?)", (of("id", "booking_id") or uuid.uuid4().hex, whens.now(), _dump({"name": of("name", "who"), "time": _as_said(of("time", "start", "at"))})))
 
 
 # -- the one in use --------------------------------------------------------------------------

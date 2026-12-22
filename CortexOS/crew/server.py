@@ -60,7 +60,7 @@ CALLER_KEY_RULE = (
 _LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
 # The company pages: one script each, served beside app.js.
 COMPANY_PAGES = (
-    "today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "bots", "netie", "schedule", "care", "trail", "docs-edit", "docs", "mail", "vault",
+    "today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "bots", "netie", "schedule", "care", "trail", "docs-edit", "docs", "mail", "vault", "calendar", "tables", "when",
 )  # fmt: skip
 
 
@@ -1460,7 +1460,7 @@ def create_app(
     customer_file("app.js", "text/javascript")
     customer_file("shell.js", "text/javascript")
     customer_file("company.css", "text/css")
-    for style in ("co-team", "co-bots", "co-netie", "co-schedule", "co-care", "co-trail", "co-docs", "co-mail", "co-vault"):
+    for style in ("co-team", "co-bots", "co-netie", "co-schedule", "co-care", "co-trail", "co-docs", "co-mail", "co-vault", "co-calendar", "co-tables"):
         customer_file(f"{style}.css", "text/css")
     for page in ("company", *(f"co-{p}" for p in COMPANY_PAGES)):
         customer_file(f"{page}.js", "text/javascript")

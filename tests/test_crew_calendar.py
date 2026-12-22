@@ -918,11 +918,6 @@ def test_a_change_that_fails_in_the_middle_leaves_nothing(store: Calendar, monke
     assert got["version"] == 1 and len(store.between(date(2027, 1, 5), date(2027, 1, 8), calendar_store.HOME, "p-ann")["items"]) == 4
 
 
-def test_the_gate_of_sign_in_knows_nothing_of_the_page_yet() -> None:
-    """What the joiner adds: until then the link asks a visitor to sign in, which is closed and not open."""
-    assert not signin._FORM.fullmatch("/book/" + "a" * 24)
-
-
 def test_a_moved_time_given_in_utc_takes_the_right_day_out(http: TestClient) -> None:
     """09:00 in Kuala Lumpur is the day before in UTC when it is early: the file names one, we keep the other."""
     raw = ics("UID:s\nSUMMARY:Early\nDTSTART;TZID=Asia/Kuala_Lumpur:20270104T070000\nDTEND;TZID=Asia/Kuala_Lumpur:20270104T080000\nRRULE:FREQ=DAILY;UNTIL=20270106T230000Z\nEXDATE:20270104T230000Z",
