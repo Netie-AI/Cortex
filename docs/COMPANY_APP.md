@@ -121,3 +121,13 @@ stuck reviews, checks passing, leads by stage, leads with no next step, spending
 
 Tables inside PDFs become rows when the lines or columns are clear, with the page number, and are left as text when
 not. Saved online services can be read again on a schedule once a key can be stored (part F's vault).
+
+- `gather_pdf_tables.py` runs in a second limited child, so a page too heavy for tables still gives its words. Each row has
+  `pdf_page`. Totals, tax lines and group headings are left out of the rows, counted, and shown. The sum is compared with the
+  printed total, and debit and credit with the running balance; a match, a miss and "no total to check" are all said.
+- `POST /{setup_id}/service {service, values, keep}`: with `keep` the key goes to the vault after the reading worked.
+- `POST /{setup_id}/refresh {accept_smaller?}` -> `{status, ask, changes:[{service,table,before,after}], problems, notes, receipt}`.
+  `status` is `ask` (a table lost more than half its rows, nothing was changed), `same`, `loaded`, `partly_loaded`, `read` or `not_loaded`.
+- `DELETE /{setup_id}/service/{service_id}` takes the key out of the vault. `GET /{setup_id}` gains `services` and `can_keep`.
+- Helpers and routines have `read_services_again`. It can never accept a smaller table and waits ten minutes between readings.
+- `bench/pdf_tables`: invented documents with their true rows. `python -m bench.pdf_tables.score heldout`. Do not tune on `heldout`.

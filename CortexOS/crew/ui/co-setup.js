@@ -25,20 +25,33 @@
     return [zone, h("form", { class: "quick", onsubmit: async (e) => { e.preventDefault(); const go = e.submitter; if (go) go.disabled = true; err.textContent = ""; try { await api(`/gather/${id_(id)}/page`, { json: { url: url.value.trim() } }); url.value = ""; await Co.refresh(); } catch (x) { err.textContent = x.message; } finally { if (go) go.disabled = false; } } }, url, h("button", { type: "submit", class: "btn" }, "Add web page")), err, h("p", { class: "mute small" }, "Only pages anyone can open. Never paste a password.")];
   }
 
-  /* An online service: read only, once. The key goes straight to the server and is wiped from the box, sent or not. */
-  function serviceForm(id, s) {
+  /* An online service: read only. The key goes straight to the server and is wiped from the box, sent or not. */
+  function serviceForm(id, s, canKeep) {
     const box = document.getElementById("coBox"), err = h("p", { class: "err", role: "alert" }), ok = h("button", { type: "submit", class: "btn btn--main" }, "Bring it in"), secret = (f) => !!f.secret && f.secret !== "no";
     const inputs = rows(s.fields).map((f, i) => [f, h("input", { id: "svc" + i, name: f.id, type: secret(f) ? "password" : "text", autocomplete: "off", spellcheck: "false", autocapitalize: "off", required: true, maxlength: "500" })]);
+    const keep = h("input", { type: "checkbox", onchange: () => { about.textContent = keep.checked ? KEPT : ONCE; } }), ONCE = "The key is used once, for this reading, and is not kept.", KEPT = "The key is kept in the key store of this computer, only to read this service again.", about = h("p", { class: "mute small" }, ONCE);
     const wipe = () => inputs.forEach(([f, el]) => { if (secret(f)) el.value = ""; });
     box.addEventListener("close", wipe, { once: true });
     box.replaceChildren(h("form", { autocomplete: "off", onsubmit: async (e) => {
       e.preventDefault(); const values = Object.fromEntries(inputs.map(([f, el]) => [f.id, el.value.trim()])); wipe(); ok.disabled = true; ok.textContent = "Reading"; err.textContent = "";
-      try { const r = await api(`/gather/${id_(id)}/service`, { json: { service: s.id, values } }); box.close(); Co.said(r?.note ? `${s.title}: ${r.note}` : `${s.title} was read once. Check what was found below.`); await Co.refresh(); }
+      try { const r = await api(`/gather/${id_(id)}/service`, { json: { service: s.id, values, keep: keep.checked } }); box.close(); Co.said(r?.note ? `${s.title}: ${r.note}` : `${s.title} was read${keep.checked ? " and stays connected" : " once"}. Check what was found below.`); await Co.refresh(); }
       catch (x) { err.textContent = x.message + " The key was cleared, so paste it again to retry."; } finally { ok.disabled = false; ok.textContent = "Bring it in"; }
     } }, h("h2", {}, "Bring in from " + s.title), h("p", {}, `This reads ${s.gives}. Nothing in ${s.title} is changed.`), h("ol", { class: "say" }, rows(s.steps).map((x) => h("li", {}, x))),
-      inputs.map(([f, el]) => h("div", { class: "field" }, h("label", { for: el.id }, f.label), f.hint && h("small", { class: "mute" }, f.hint), el)), h("p", { class: "mute small" }, "The key is used once, for this reading, and is not kept."), err, h("div", { class: "box__do" }, btn("Cancel", () => box.close()), ok))); box.showModal(); inputs[0]?.[1].focus();
+      inputs.map(([f, el]) => h("div", { class: "field" }, h("label", { for: el.id }, f.label), f.hint && h("small", { class: "mute" }, f.hint), el)), canKeep && h("div", { class: "ticks" }, h("label", {}, keep, h("span", {}, "Keep this connected, so it can be read again"))), about, err, h("div", { class: "box__do" }, btn("Cancel", () => box.close()), ok))); box.showModal(); inputs[0]?.[1].focus();
   }
-  const services = (id, all) => all.length > 0 && h("div", { class: "services" }, h("h3", {}, "Or bring it in from an online service"), all.map((s) => h("div", { class: "row" }, h("div", {}, h("b", {}, s.title), h("small", {}, Co.sentence(s.gives))), btn("Bring in", () => serviceForm(id, s), { class: "btn--small", "aria-label": "Bring in from " + s.title }))));
+  const services = (id, all, canKeep) => all.length > 0 && h("div", { class: "services" }, h("h3", {}, "Or bring it in from an online service"), all.map((s) => h("div", { class: "row" }, h("div", {}, h("b", {}, s.title), h("small", {}, Co.sentence(s.gives))), btn("Bring in", () => serviceForm(id, s, canKeep), { class: "btn--small", "aria-label": "Bring in from " + s.title }))));
+
+  /* Services that stay connected. A reading that lost many rows changes nothing until the person says so. */
+  const NOW = { same: "Nothing changed.", loaded: "The new rows are loaded.", partly_loaded: "Some tables were not loaded. See below.", read: "The new rows are read. Check them, then load.", not_loaded: "The new rows are read, but they were not loaded." };
+  let again = null;
+  function connected(id, s, all) {
+    if (!rows(s.services).length) return null;
+    const name = (x) => (all.find((a) => a.id === x) || {}).title || x, r = again && again.id === id ? again.r : null, moved = r ? rows(r.changes).filter((c) => c.before !== c.after) : [];
+    const read = (yes) => (e) => { const b = e.target, was = b.textContent; b.disabled = true; b.textContent = "Reading"; Co.act(async () => { again = { id, r: await api(`/gather/${id_(id)}/refresh`, { json: { accept_smaller: yes } }) }; await Co.refresh(); }).finally(() => { b.disabled = false; b.textContent = was; }); };
+    return h("div", { class: "services" }, h("h3", {}, "Connected"), s.services.map((x) => h("p", {}, h("b", {}, name(x.service)), h("span", { class: x.problem ? "late" : "mute" }, x.problem ? ` ${x.problem}` : `, last read ${new Date(x.last_read).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}`))),
+      r?.status === "ask" ? h("article", { class: "ask" }, h("h2", {}, "Much less data came back"), h("p", {}, r.ask), h("div", { class: "ask__do" }, btn("Use the new data", read(true)), btn("Keep what I have", () => { again = null; Co.refresh(); }))) : btn("Read again", read(false)),
+      r && r.status !== "ask" && h("div", { role: "status" }, h("p", {}, NOW[r.status] || ""), moved.length > 0 && Co.table(["Table", "Rows before", "Rows now"], moved.map((c) => [`${c.service}: ${c.table}`, c.before, c.after])), [...rows(r.problems), ...rows(r.notes)].map((t) => h("p", { class: "mute small" }, t))));
+  }
 
   const REASON = { "repeated row": "repeated", "blank row": "blank", "total row": "total", "title row": "above the table" };
   const say = (k, n) => REASON[k] ? `${n} ${REASON[k]}` : `${n} ${k}`;
@@ -101,7 +114,7 @@
     }
     const [online, brand, figures] = await Promise.all([api("/gather/services").then((x) => rows(x, "services"), () => []), api("/outputs/brand").catch(() => null), loaded ? api("/company/numbers").catch(() => null) : null]);
     steps.append(step(1, s.company || "Your company", "done"));
-    steps.append(step(2, "Add what you have", sources.length ? "done" : "now", drop(id, !sources.length), services(id, online), [...sending].map(([n, st]) => h("p", { class: st === "sending" ? "live" : "note note--bad" }, st === "sending" ? `Adding ${n}` : `${n} was not added. ${st}`))));
+    steps.append(step(2, "Add what you have", sources.length ? "done" : "now", drop(id, !sources.length), connected(id, s, online), services(id, online, s.can_keep), [...sending].map(([n, st]) => h("p", { class: st === "sending" ? "live" : "note note--bad" }, st === "sending" ? `Adding ${n}` : `${n} was not added. ${st}`))));
     steps.append(step(3, "Check what was found", !sources.length ? "later" : can || loaded ? "done" : "now", !sources.length ? h("p", { class: "mute" }, "Each file shows here with how many rows were kept, how many were skipped, and why.") : [qs.map((q) => dateQuestion(id, q)), sources.map((x) => source(id, x)),
       (s.links || []).length > 0 && h("div", { class: "links" }, h("h3", {}, "How your tables fit together"), h("ul", { class: "plainlist" }, s.links.map((l) => h("li", {}, h("b", {}, l.from), " matches ", h("b", {}, l.to), h("span", { class: "mute" }, `, ${Math.round(l.match_pct)}% found`)))) ),
       rows(s.notes).length > 0 && h("div", { class: "links" }, h("h3", {}, "What was put right for you"), h("ul", { class: "plainlist" }, s.notes.map((n) => h("li", {}, n)))),
