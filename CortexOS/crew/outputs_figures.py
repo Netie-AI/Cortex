@@ -52,6 +52,7 @@ def is_label(name: str) -> bool:
 def clean(value: Any, limit: int = 200) -> str:
     """One line of text with no control characters, cut at ``limit``."""
     text = " ".join(_CONTROL.sub(" ", "" if value is None else str(value)).split())
+    text = re.sub("[\ud800-\udfff]", "", text)  # half of an emoji: it can be kept and never be written out again
     return text if len(text) <= limit else text[: limit - 3].rstrip() + "..."
 
 

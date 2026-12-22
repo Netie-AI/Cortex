@@ -142,7 +142,7 @@ def test_what_is_missing_is_said_before_the_switch(app: Joined) -> None:
     space = bot(app, "No mail", uses=["records"])
     skill = new(app.owner, {"title": "Needs mail", "uses": ["records", "mail", "docs"]})
     shown = next(h for h in app.owner.get(f"/crew/skills/{skill['id']}").json()["helpers"] if h["id"] == space)
-    assert shown["missing"] == ["Read mail and draft replies, never send"] and shown["on"] is False
+    assert shown["missing"] == ["Read mail and draft replies, never send", "Docs, as suggestions"] and shown["on"] is False
     res = app.owner.put(f"/crew/skills/{skill['id']}/on", json={"helper": space, "on": True})
     assert res.status_code == 409 and "Read mail" in res.json()["detail"]["message"] and not skills_store.TOOL_NAMES & tools_of(app, space)
     assert app.owner.put(f"/crew/skills/{skill['id']}/on", json={"helper": space, "on": True, "knows_missing": shown["missing"]}).status_code == 200

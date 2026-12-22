@@ -753,3 +753,51 @@ def test_the_pattern_of_a_card_is_whole_before_its_words_come(tmp_path: Path) ->
     off = ImageChops.difference(drawn._stage(0.0)[0], ground[0]).point(lambda v: 255 if v > 12 else 0)
     assert off.getbbox() is None
     assert ImageChops.difference(drawn._stage(3.0)[0], ground[0]).point(lambda v: 255 if v > 12 else 0).getbbox() is not None
+
+
+# -- what the check of round six found
+
+
+def _deck_film(world: Any) -> tuple[str, dict[str, Any]]:
+    made = next(i for i in range(7) if world.films.set_series([{"day": i, "theme": "", "story": "number", "shape": "1:1", "kind": "film", "on": False}], "person"))
+    deck = next(f for f in world.films.service.files(400) if f["kind"] == "pptx" and f["picture"])
+    film_id = world.films.new({"story": "number", "shape": "1:1", "deck": deck["id"]}, "Mei", "")
+    assert made == 0
+    return film_id, world.films.view(film_id, "")
+
+
+@pytest.mark.parametrize("where", ["large", "small", "title"])
+def test_a_figure_on_the_picture_must_be_on_the_slides_too(world: Any, where: str) -> None:
+    film_id, seen = _deck_film(world)
+    scenes = seen["scene"]
+    for words, bad in (("We saved RM 9,999,999", True), ("up 870% since May", True), ("77 shops now open", True), ("Come and see us", False)):
+        scenes[0] = {**scenes[0], where: words}
+        world.films.change(film_id, world.films.view(film_id, "")["version"], {"scenes": scenes}, "")
+        now = world.films.view(film_id, "")
+        said = " ".join(now["scene"][0]["wrong"])
+        assert ("the picture may not show" in said) is bad, (where, words, said)
+        assert not (bad and now["can_make"])
+
+
+@needs_ffmpeg
+def test_a_draft_that_was_thrown_away_does_not_come_back(world: Any) -> None:
+    tuesday = datetime(2026, 12, 22, 8, 0)
+    world.films.set_series([{"day": 1, "theme": "What sells", "story": "number", "shape": "1:1", "kind": "picture", "on": True}], "person")
+    made = world.films.due(tuesday)
+    world.films.forget(made, "", "Mei")
+    assert world.films.due(tuesday) == "" and world.films.due(datetime(2026, 12, 29, 8, 0))
+
+
+def test_half_an_emoji_is_left_out_and_stops_no_page(world: Any) -> None:
+    body = json.dumps({"days": [{"day": 2, "theme": "Hello \ud83d there", "story": "number", "shape": "1:1", "kind": "film", "on": False}]})
+    assert world.http.put("/crew/film/series", content=body, headers={"content-type": "application/json"}).status_code == 200
+    assert world.http.get("/crew/film/series").json()["days"][2]["theme"] in {"Hello there", "Hello  there"}
+
+
+def test_what_a_cut_off_film_left_is_cleared_when_it_is_made_again(world: Any) -> None:
+    film_id, _ = _deck_film(world)
+    left = world.films.folder(film_id) / "work-0badcafe"
+    left.mkdir(parents=True)
+    (left / "part.mp4").write_bytes(b"x")
+    world.films.make(film_id, "", "Mei", wait=True)
+    assert not left.exists() and not list(world.films.folder(film_id).glob("work-*"))

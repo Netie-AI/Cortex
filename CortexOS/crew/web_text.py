@@ -16,12 +16,13 @@ that is what stands on the page, and are not given to a model.
 from __future__ import annotations
 
 import html
-import json
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urljoin, urlsplit
+
+from CortexOS.crew.web_store import loads
 
 MAX_TEXT = 400_000
 MAX_NODES = 300_000
@@ -364,7 +365,7 @@ class _Reader:
     def _told(self, text: str) -> None:
         """JSON-LD: a date, a paywall, goods with their price."""
         try:
-            stack: list[Any] = [json.loads(text.strip())]
+            stack: list[Any] = [loads(text.strip())]
         except (ValueError, RecursionError):
             return
         seen = 0

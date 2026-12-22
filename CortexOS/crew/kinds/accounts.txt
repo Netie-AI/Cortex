@@ -1,5 +1,5 @@
 name: Accounts
-uses: records, figures, files, loaded, papers, mail
+uses: records, figures, files, loaded, papers, mail, tables
 words: account, accounts, invoice, invoices, owe, owes, owed, overdue, payment, payments, pay, paid, money, bill, bills, cash, books, invois, bayaran, hutang, tunggakan
 starter: Who owes us money, the oldest first?
 starter: Which invoices do not match their orders?

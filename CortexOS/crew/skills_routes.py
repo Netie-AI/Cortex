@@ -212,7 +212,9 @@ def build_skills_router(crew: CrewApp) -> APIRouter:
         """Keep a draft a person has read. A job from a private thread makes a skill of that person, whatever was asked for."""
         with _plain_errors():
             parts = _parts(body)
-            owner, made_from, kind, examples = me.id if body.get("mine") is True else "", str(body.get("from") or "sentence"), "", list(body.get("examples") or [])
+            owner, made_from, kind, examples = me.id if body.get("mine") is True else "", str(body.get("from") or "sentence"), "", body.get("examples") or []
+            if not isinstance(examples, list):
+                raise SkillError("Send the examples as a list.")
             if body.get("job"):
                 job, private = known_job(me, body["job"])
                 owner, made_from, kind = private or owner, "job", job.kind
@@ -308,15 +310,16 @@ def build_skills_router(crew: CrewApp) -> APIRouter:
 
     # -- tries
 
-    async def _go(tid: str, run: skill_try.Run, job: Callable[[], Any]) -> None:
+    async def _go(tid: str, run: skill_try.Run, job: Callable[[], Any], kept: Any) -> None:
+        # ``kept``: the skills of the company it was started in. Another one may be open when it ends.
         try:
             got = await job()
-            await asyncio.to_thread(store().end_try, tid, got.pop("ended"), got)
+            await asyncio.to_thread(kept.end_try, tid, got.pop("ended"), got)
         except asyncio.CancelledError:
-            await asyncio.to_thread(store().end_try, tid, "stopped", {"problem": "Stopped. Nothing was changed.", "text": "", "files": [], "held": [], "steps": run.steps, "checks": [], "look": None})
+            await asyncio.to_thread(kept.end_try, tid, "stopped", {"problem": "Stopped. Nothing was changed.", "text": "", "files": [], "held": [], "steps": run.steps, "checks": [], "look": None})
         except Exception:  # noqa: BLE001 - the page must not wait for ever
             log.exception("a try broke off")
-            await asyncio.to_thread(store().end_try, tid, "failed", {"problem": "The try broke off. Nothing was changed.", "text": "", "files": [], "held": [], "steps": run.steps, "checks": [], "look": None})
+            await asyncio.to_thread(kept.end_try, tid, "failed", {"problem": "The try broke off. Nothing was changed.", "text": "", "files": [], "held": [], "steps": run.steps, "checks": [], "look": None})
         finally:
             running.pop(tid, None)
 
@@ -354,7 +357,7 @@ def build_skills_router(crew: CrewApp) -> APIRouter:
             for version, proposal, parts in sides:
                 tid = here_.start_try(row["id"], version, example["id"], helper, me.name, pair=pair, proposal=proposal)
                 run = skill_try.Run()
-                running[tid] = (run, asyncio.create_task(_go(tid, run, skill_try.Try(crew, parts, row["slug"], example, space_id=space, run=run))), row["id"])
+                running[tid] = (run, asyncio.create_task(_go(tid, run, skill_try.Try(crew, parts, row["slug"], example, space_id=space, run=run), here_)), row["id"])
                 out.append(tid)
             here_.told(me.name, "tried a skill", row["parts"]["title"], row["owner"])
             return {"pair": pair, "tries": out}

@@ -3,9 +3,10 @@
 ``search(query, by)`` asks one search service: a SearXNG server of our own (``CREW_SEARCH_URL``), or Brave or Tavily with a
 key that is kept in OpenVault. With none of them there is no search, the tool is not offered, and the page says why.
 
-What goes out is only a query or an address. ``may_go`` looks at it first: a key or a password is taken out, and a
-customer's name, an email, a phone number, an amount or an address from the company's record stops it until a person has
-said yes to exactly those words. Everything that went out is on one list (``web_store.outs``).
+What goes out is only a query or an address. ``may_go`` looks at it first, at all of it at once: the words, the website a search
+is kept to and the number of days (``whole``). A key or a password is taken out, and a customer's name, an email, a phone number,
+an amount or an address from the company's record, also a packed one, stops it until a person has said yes to exactly those words.
+Everything that went out is on one list (``web_store.outs``).
 
 What comes back is data. Results are cut short, addresses inside a private network are dropped, and words that speak
 to a machine are left out before a model reads them. The tools for helpers are at the end; none of them can say yes.
@@ -24,14 +25,15 @@ import socket
 import ssl
 import threading
 import time
+import unicodedata
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
-from urllib.parse import quote, unquote, urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
-from CortexOS.crew import activity, gather_page, secret_mask, web_store, web_text
+from CortexOS.crew import activity, gather_page, secret_mask, web_packed, web_store, web_text
 from CortexOS.crew import day as day_of
 from CortexOS.crew.web_store import By, WebError
 
@@ -74,13 +76,19 @@ _CJK = re.compile("[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 _EMAIL = re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}")
 _AMOUNT = re.compile(r"(?P<cur>RM|MYR|S\$|SGD|US\$|USD|EUR|GBP|CNY|[$\u20ac\u00a3\u00a5])?\s?(?P<n>\d{1,3}(?:[, ]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?P<k>k\b)?", re.I)
 KINDS = {"customer": "the name of a customer", "person": "the name of a person you know", "email": "an email address from your record", "phone": "a phone number from your record",
-         "amount": "an amount from a deal", "address": "a customer's address", "secret": "a key or password", "long": "a long piece of text in the address"}  # fmt: skip
+         "amount": "an amount from a deal", "address": "a customer's address", "secret": "a key or password", "long": "a long piece of text in the address", "packed": "a packed text", "site": "an unusual name of a website"}  # fmt: skip
+
+
+#: Cyrillic and Greek letters that look like ours. Only a word that mixes them with ours is read with this.
+_TWINS = str.maketrans("\u0430\u0432\u0435\u043a\u043c\u043d\u043e\u0440\u0441\u0442\u0443\u0445\u0456\u0458\u0455\u0501\u051b\u051d\u03b1\u03bf\u03c1\u03bd\u03b9\u03ba\u03c4\u03c5\u03c7", "abekmhopctyxijsdqwaopviktux".replace(" ", ""))
 
 
 def _key(text: str) -> list[str]:
     from CortexOS.crew.company import name_key
 
-    return name_key(text.replace("_", " ")).split()
+    bare = unicodedata.normalize("NFC", re.sub("[\u0300-\u036f]", "", unicodedata.normalize("NFKD", web_packed.unseen(text))))
+    said = name_key(bare.replace("_", " "))
+    return re.sub(r"\w*[a-z]\w*", lambda m: m[0].translate(_TWINS), said).split() if not said.isascii() else said.split()
 
 
 @dataclass
@@ -130,6 +138,12 @@ class Record:
         for core, shown, kind in self.solid:
             if core in solid:
                 hit(kind, shown)
+        for apart in re.findall(r"\b(?:\w ){4,}\w\b", " ".join(said)):  # N o r t h g a t e
+            run = apart.replace(" ", "")
+            for rows in self.names.values():
+                for words, shown, kind in rows:
+                    if len(core := "".join(words)) >= 5 and core in run:
+                        hit(kind, shown)
         for found in _EMAIL.findall(text):
             if found.casefold() in self.emails:
                 hit("email", found)
@@ -187,47 +201,125 @@ def record() -> Record:
 def _reach(made: Record, row: Any) -> None:
     if row["email"]:
         made.emails.add(str(row["email"]).casefold())
+        if len(words := _key(str(row["email"]))) > 2:  # hello.northgate.example, written as the name of a website
+            made._put(words, str(row["email"]), "email")
     digits = re.sub(r"\D", "", str(row["phone"] or ""))
     if len(digits) >= 7:
         made.phones[digits[-8:]] = str(row["phone"])
 
 
-def look(kind: str, text: str) -> tuple[str, list[dict[str, str]]]:
-    """(the words that may leave, what in them is the company's own). A secret is never among the words."""
+def whole(query: str, site: str = "", days: int = 0) -> str:
+    """Everything of a search that leaves, in one line: what is looked at, what a person sees and says yes to, and what is on the list."""
+    more = [*([f"only on {site}"] if site else []), *([f"only the last {days} days" if days > 1 else "only the last day"] if days else [])]
+    return f"{query} ({', '.join(more)})" if more else query
+
+
+def _letters(url: str) -> str:
+    """A name of a website in other letters stands in an address as xn--."""
+
+    def back(m: re.Match[str]) -> str:
+        try:
+            return m[0].encode("ascii").decode("idna")
+        except UnicodeError:
+            return m[0]
+
+    return re.sub(r"(?i)\bxn--[a-z0-9-]+", back, url)
+
+
+def _spread(url: str) -> str:
+    """An address as the words in it."""
+    seen = _letters(web_packed.unseen(web_packed.plain(url)))
+    return re.sub(r"[-_+/.&=?%:,;~@!$'()*|]+", " ", seen) + " " + seen
+
+
+def _holds_a_key(text: str) -> bool:
+    """Also in a name of a website, where a key has lost its capitals and its low lines."""
+    upper = text.upper() if re.search(r"\d", text) else ""
+    return any(secret_mask.mask(t).found for t in (text, text.replace("-", "_"), upper) if t)
+
+
+def look(kind: str, text: str, *, site: str = "", days: int = 0, made_up: bool = False) -> tuple[str, list[dict[str, str]]]:
+    """(the words that may leave, what in all that leaves is the company's own). A secret is never among the words.
+
+    ``made_up``: a helper put the address together, or the name of the website. It came from no search and no page, so it could carry something away.
+    """
+    page = kind == "page"
     covered = secret_mask.mask(text)
-    if covered.found and kind == "page":
+    if page and (covered.found or secret_mask.mask(web_packed.plain(text)).found or _holds_a_key(urlsplit(text).hostname or "")):
         raise WebError("This address holds a key or a password, so it was not opened.")
     words = " ".join(re.sub(r"\[hidden: a [a-z ]+\]", " ", covered.text).split())
     hits = [{"kind": "secret", "text": f"a {what}, taken out"} for what in dict.fromkeys(covered.found)]
-    seen = words
-    if kind == "page":
-        for _ in range(2):
-            seen = unquote(seen)
-        seen = re.sub(r"[-_+/.&=?%:]+", " ", seen) + " " + seen
-    return words, hits + record().look(seen)
+    if site and (_holds_a_key(site) or secret_mask.mask(whole(words, site, days)).found):
+        raise WebError("The name of the website holds a key or a password, so nothing was looked for.")
+    # The website is said before the words by one service and beside them by another, so a name cut in two is looked for both ways.
+    # A question can hold an address too, so it is read in the same way: %4e and xn-- are opened in it as well.
+    said = _spread(words)
+    seen = [f"{said} {_spread(site)}", f"{_spread(site)} {said}"] if site else [said]
+    plain_ = web_packed.plain(words)
+    inside = [plain_, *web_packed.readings(plain_), *(web_packed.readings(site) if site else ())]
+    if any(secret_mask.mask(t).found for t in inside):
+        raise WebError("This holds a key or a password in a packed form, so it was not sent.")
+    known = record()
+    found = [*(h for t in seen for h in known.look(t)), *(h for t in [*inside, *web_packed.turned(plain_), *(web_packed.turned(site) if site else ())] for h in known.look(_spread(t)))]
+    hits += {hit_key(h): h for h in found}.values()
+    hits += [{"kind": "packed", "text": t[:300]} for t in web_packed.said(plain_)]
+    if made_up:
+        host = site or (urlsplit(words).hostname or "") if page or site else ""
+        if page:
+            parts = urlsplit(words)
+            if parts.query or any(len(p) > 60 for p in [*parts.path.split("/"), *host.split(".")]) or len(words) > 200:
+                hits.append({"kind": "long", "text": web_packed.plain(words)})
+            hits += [{"kind": "packed", "text": t} for t in web_packed.packed(_letters(plain_))]
+        if re.search(r"\d{5}", host):
+            hits.append({"kind": "site", "text": host})
+    return words, list({hit_key(h): h for h in hits}.values())
 
 
 def hit_key(hit: Mapping[str, str]) -> str:
     return f"{hit['kind']}:{hit['text'].casefold()}"
 
 
-def may_go(kind: str, text: str, by: By, *, allowed: Iterable[str] = (), job: str = "", made_up: bool = False) -> str:
+def may_go(kind: str, text: str, by: By, *, site: str = "", days: int = 0, allowed: Iterable[str] = (), job: str = "", made_up: bool = False) -> str:
     """The words that may leave, or :class:`NeedsYes`. ``allowed`` are the hits a person said yes to for this job.
 
-    ``made_up`` is an address that came from no search and no page: a helper put it together, and it could carry something away.
+    A yes is for the whole of it: the same words kept to another website, or to other days, are asked about again.
     """
-    words, hits = look(kind, text)
-    if made_up:
-        parts = urlsplit(words)
-        if parts.query or any(len(p) > 60 for p in [*parts.path.split("/"), *(parts.hostname or "").split(".")]) or len(words) > 200:
-            hits.append({"kind": "long", "text": unquote(words)[:300]})
+    words, hits = look(kind, text, site=site, days=days, made_up=made_up)
+    all_ = whole(words, site, days)
     allowed = set(allowed)
     left = [h for h in hits if hit_key(h) not in allowed]
-    if left and not (not job and web_store.current().use_yes(kind, words, by)):
+    if left and not (not job and web_store.current().use_yes(kind, all_, by)):
         if not words:
             raise WebError("There is nothing left to look for once the secret is taken out.")
-        raise NeedsYes(web_store.current().ask(kind, words, left, by, job))
+        raise NeedsYes(web_store.current().ask(kind, all_, left, by, job))
     return words
+
+
+_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def plain_site(said: str) -> str:
+    """The name of a public website and nothing else, or a refusal."""
+    said = web_packed.unseen(said).strip()
+    if not said:
+        return ""
+    wrong = WebError("That is not the name of a website. Give a plain one, such as example.com.")
+    try:
+        parts = urlsplit(said if "://" in said else f"//{said}")
+        if _holds_a_key(parts.netloc):
+            raise WebError("The name of the website holds a key or a password, so nothing was looked for.")
+        host = (parts.hostname or "").rstrip(".").encode("idna").decode("ascii").lower()
+        odd = "@" in parts.netloc or parts.port is not None
+    except (ValueError, UnicodeError) as exc:
+        if isinstance(exc, WebError):
+            raise
+        raise wrong from exc
+    labels = host.split(".")
+    if odd or not 2 <= len(labels) <= 5 or len(host) > 100 or not all(_LABEL.fullmatch(x) for x in labels) or not re.fullmatch(r"[a-z]{2,24}|xn--[a-z0-9-]+", labels[-1]):
+        raise wrong
+    if web_packed.packed(_letters(host)) or web_packed.said(host) or not may_open(f"https://{host}/"):
+        raise wrong
+    return host
 
 
 # -- the search services -----------------------------------------------------------------
@@ -291,7 +383,7 @@ def _send(url: str, *, own: bool, headers: Mapping[str, str] | None = None, body
     if status != 200:
         raise WebError(f"The search service answered with code {status}.", 502)
     try:
-        return json.loads(got.decode("utf-8", "replace"))
+        return web_store.loads(got.decode("utf-8", "replace"))
     except (ValueError, RecursionError) as exc:
         raise WebError("The search service answered with something that is no list of results.", 502) from exc
 
@@ -451,22 +543,19 @@ def _date(text: Any) -> str:
 
 def search(query: str, by: By, *, days: int = 0, site: str = "", job: str = "", allowed: Iterable[str] = ()) -> list[Found]:
     """What the service found, cleaned. ``days`` leaves out what is dated earlier; what has no date stays and shows none."""
-    query = " ".join(str(query or "").split())
+    query = " ".join(web_packed.unseen(web_store.text_of(query, "What to look for")).split())
     if not query:
         raise WebError("Say what to look for.")
     if len(query) > MAX_QUERY:
         raise WebError(f"This is too long to look for. Keep it under {MAX_QUERY} characters.")
-    site = str(site or "").strip().lower()
-    site = (urlsplit(site if "://" in site else f"//{site}").hostname or "") if site else ""
-    if site and not may_open(f"https://{site}/"):
-        raise WebError("That is not the name of a website.")
-    days = max(0, min(int(days or 0), 3650))
+    site = plain_site(web_store.text_of(site, "The website"))
+    days = min(web_store.number_of(days, "The number of days"), 3650)
     here = service()
     if here is None:
         raise WebError(NO_SEARCH, 503)
-    words = may_go("search", query, by, allowed=allowed, job=job)
     store = web_store.current()
-    line = store.went("search", (f"{words} (on {site})" if site else words), here.name, by, job=job)
+    words = may_go("search", query, by, site=site, days=days, allowed=allowed, job=job, made_up=bool(site) and by.who.startswith("helper:") and not store.met_host(site, by.owner))
+    line = store.went("search", whole(words, site, days), here.name, by, job=job)
     try:
         rows = here.ask(words, days, site, by)
     except WebError as exc:
@@ -577,24 +666,29 @@ def run_tool(name: str, args: Any, who: str, by: By | None = None) -> str:
     if not bots.customer_mode() or name not in TOOL_NAMES:
         return f"DENIED: there is no tool named {str(name)[:60]!r} here"
     args = args if isinstance(args, Mapping) else {}
+
+    def said(key: str) -> str:
+        value = args.get(key)
+        return str(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else web_store.text_of(value, f'"{key}"')
+
     try:
         by = by or by_here(who)
         if name == "web_search":
-            found = search(str(args.get("query") or ""), by, days=_whole(args.get("days")), site=str(args.get("site") or ""))
+            found = search(said("query"), by, days=_whole(args.get("days")), site=said("site"))
             rows = []
             for f in found:
                 words = "" if web_text.steers(f.words) else f.words
                 rows.append({"title": fair_title(f.title, f.url), "address": f.url, **({"date": f.date} if f.date else {}), "words": words})
             return marked({"results": rows} if rows else {"results": [], "note": "Nothing was found. Try other words."})
         if name == "web_read":
-            return web_read.for_helper(str(args.get("url") or ""), by, _whole(args.get("start")))
+            return web_read.for_helper(said("url"), by, _whole(args.get("start")))
         if name == "web_collect":
             if args.get("id"):
-                return web_collect.for_helper(str(args["id"]), by)
-            return web_collect.start_for_helper(str(args.get("start") or ""), str(args.get("what") or ""), _whole(args.get("most")), by)
+                return web_collect.for_helper(said("id"), by)
+            return web_collect.start_for_helper(said("start"), said("what"), _whole(args.get("most")), by)
         if args.get("id"):
-            return web_research.for_helper(str(args["id"]), by)
-        return web_research.start_for_helper(str(args.get("question") or ""), str(args.get("depth") or "normal"), by)
+            return web_research.for_helper(said("id"), by)
+        return web_research.start_for_helper(said("question"), said("depth") or "normal", by)
     except NeedsYes as exc:
         return asked(exc.ask)
     except WebError as exc:
@@ -614,7 +708,7 @@ def asked(ask: Mapping[str, Any]) -> str:
 def _whole(value: Any) -> int:
     try:
         return max(0, int(value or 0))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 

@@ -801,3 +801,29 @@ def test_many_small_files_with_a_restart_in_the_middle_and_the_app_still_answers
         said.append(f"{name}: {len(row)} requests, middle {row[len(row) // 2] * 1000:.0f} ms, 99 of 100 under {row[int(len(row) * 0.99)] * 1000:.0f} ms, longest {row[-1] * 1000:.0f} ms")
     print(f"\n{n} files: read after {read:.0f} s, kept after {kept:.0f} s, found after {time.monotonic() - began:.0f} s; {'; '.join(said)}")
     assert others[int(len(others) * 0.95)] < 1.0
+
+
+def test_a_long_name_keeps_its_ending(made: Any) -> None:
+    name = "Minutes of the meeting about " + "the cold room and the doors of it and " * 5 + "December 2026.txt"
+    path = past_work.clean_path(f"a/b/{name}")
+    assert path.endswith(".txt") and len(path.rsplit("/", 1)[1]) == 120
+    assert past_work.clean_path("x/" + "y" * 300) == "x/" + "y" * 120 and past_work.clean_path("") == "unnamed" and past_work.clean_path("/../") == "unnamed"
+    bring([(name, b"The doors stay shut between ten and four, says the driver.", "2026-05-01")])
+    assert past_work.current().documents("person")["total"] == 1
+
+
+def test_others_do_not_learn_that_a_newer_private_version_exists(people: Any) -> None:
+    ann = people.who["ann"].id
+    base = "Prices of the cold room for a year (made up), sixty pallets, collected twice a week, counted every Friday, paid at the end of the month. "
+    bring([("Open/Price list v1.txt", base.encode(), "2026-03-01")], ann, "Ann")
+    assert people.ann.post("/crew/past/share", json={"folder": "Open", "on": True}).status_code == 200
+    before = [people.ben.get(u).json() for u in ("/crew/past", "/crew/past/documents", "/crew/past/archive")]
+    bring([("Mine/Price list v2.txt", (base + "All of it is ten percent more.").encode(), "2026-04-01")], ann, "Ann")
+    after = [people.ben.get(u).json() for u in ("/crew/past", "/crew/past/documents", "/crew/past/archive")]
+    assert before == after and after[1]["items"][0]["newest"] is True
+    mine = people.ann.get("/crew/past/documents").json()["items"]
+    assert [d["title"] for d in mine] == ["Price list v2"] and mine[0]["older"] == 1
+    people.ann.post("/crew/past/share", json={"folder": "Mine", "on": True})
+    assert [d["title"] for d in people.ben.get("/crew/past/documents").json()["items"]] == ["Price list v2"]
+    people.ann.post("/crew/past/share", json={"folder": "Mine", "on": False})
+    assert [d["title"] for d in people.ben.get("/crew/past/documents").json()["items"]] == ["Price list v1"]

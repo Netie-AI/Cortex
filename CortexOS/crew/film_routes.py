@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 from CortexOS.crew import film, film_clips, film_voice, film_words, outputs, signin, video
-from CortexOS.crew.activity_routes import customer_gate, json_object
+from CortexOS.crew.activity_routes import customer_gate, json_with_words
 from CortexOS.crew.outputs_routes import _plain_errors
 
 if TYPE_CHECKING:
@@ -33,6 +33,9 @@ def _person() -> Any:
     from CortexOS.crew.netie_routes import person
 
     return person()
+
+
+_body = json_with_words("story", "shape", "kind", "voice", "lang", "deck", "room", "day", "title")
 
 
 def build_film_router(crew: CrewApp, *, daily: bool = False) -> APIRouter:
@@ -93,13 +96,13 @@ def build_film_router(crew: CrewApp, *, daily: bool = False) -> APIRouter:
         return {"days": here().series()}
 
     @router.put("/series")
-    def set_series(body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
+    def set_series(body: dict[str, Any] = Depends(_body)) -> dict[str, Any]:
         with _plain_errors():
             days = body.get("days")
             return {"days": here().set_series(days if isinstance(days, list) else [], _person().name)}
 
     @router.post("")
-    def new(body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
+    def new(body: dict[str, Any] = Depends(_body)) -> dict[str, Any]:
         with _plain_errors():
             who = _person()
             made = here().new(body, who.name, who.id, private=body.get("private") is True or _private_room(crew, str(body.get("room") or "")))
@@ -111,7 +114,7 @@ def build_film_router(crew: CrewApp, *, daily: bool = False) -> APIRouter:
             return seen(film_id)
 
     @router.patch("/{film_id}")
-    def change(film_id: str, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
+    def change(film_id: str, body: dict[str, Any] = Depends(_body)) -> dict[str, Any]:
         with _plain_errors():
             here().change(film_id, body.get("version"), body, _person().id)
             return seen(film_id)
@@ -178,7 +181,7 @@ def build_film_router(crew: CrewApp, *, daily: bool = False) -> APIRouter:
             return seen(film_id)
 
     @router.post("/{film_id}/accept")
-    def accept(film_id: str, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
+    def accept(film_id: str, body: dict[str, Any] = Depends(_body)) -> dict[str, Any]:
         """The person looked at it and says that a dark or a still stretch is meant."""
         with _plain_errors():
             who = _person()
@@ -186,7 +189,7 @@ def build_film_router(crew: CrewApp, *, daily: bool = False) -> APIRouter:
             return seen(film_id)
 
     @router.post("/{film_id}/draft")
-    def draft(film_id: str, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
+    def draft(film_id: str, body: dict[str, Any] = Depends(_body)) -> dict[str, Any]:
         with _plain_errors():
             who = _person()
             link, _, note = here().in_draft(film_id, who.id, who.name, seen_by_all=body.get("seen_by_all") is True).partition("|")

@@ -556,6 +556,8 @@ class Try:
             except crew_memory.CrewMemoryError as exc:
                 return crew_memory.as_error(exc)
         if name == "ask_business":
+            if self.space_id and not companies.is_open(self.crew.store, self.space_id):
+                return f"DENIED: {companies.NOT_YOURS}"
             return await asyncio.to_thread(business_ask.run, str(args.get("question") or ""))
         if name == "web_fetch":
             from CortexOS.crew import harness

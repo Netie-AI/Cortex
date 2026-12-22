@@ -7,7 +7,8 @@ page, so a restart goes on with the next one.
 
 A cell is filled by rule first: what a page says of its goods for programs, its tables, and lines such as "Weight: 3 kg". What
 is still empty may be looked for by the model, and is kept only when those exact words stand on the page. A blank stays blank.
-Contact details of people are not collected: such a column is refused, and an address or a number inside another cell is taken out.
+Contact details of people are not collected (``web_contact``): such a column is refused, and an address or a number inside another
+cell is taken out. The rows of a page and the mark that it is done are written together, so a stop or a kill loses neither.
 """
 
 from __future__ import annotations
@@ -18,12 +19,23 @@ import io
 import json
 import logging
 import re
+import sqlite3
 import threading
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from CortexOS.crew import gather_page, web_find, web_read, web_research, web_store, web_text
+from CortexOS.crew import (
+    activity,
+    gather_page,
+    web_contact,
+    web_find,
+    web_packed,
+    web_read,
+    web_research,
+    web_store,
+    web_text,
+)
 from CortexOS.crew.web_store import DONE, FAILED, NEEDS_YOU, RUNNING, STOPPED, By, Store, WebError
 
 log = logging.getLogger(__name__)
@@ -43,13 +55,7 @@ _NOT_THERE = re.compile(
     re.I,
 )
 _FILE = re.compile(r"\.(?:jpe?g|png|gif|webp|svg|ico|css|js|zip|rar|7z|gz|mp[34]|mov|avi|wav|woff2?|ttf|exe|dmg|apk|docx?|xlsx?|pptx?|xml|json|rss)$", re.I)
-_PERSON = re.compile(
-    r"\b(?:e-?mails?|e-?mel|mobile|phones?|telephones?|tel|telefon|whats ?app|wechat|telegram|contacts?|home address|alamat rumah|birth|birthday|age|ic|nric|passport|salary|personal)\b|\u90ae\u7bb1|\u7535\u8bdd|\u624b\u673a|\u5fae\u4fe1|\u8eab\u4efd\u8bc1",
-    re.I,
-)
-_MAIL = re.compile(r"[\w.+-]{1,64}(?:@|\s?\[at\]\s?|\s?\(at\)\s?)[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}", re.I)
-_CALL = re.compile(r"(?<![\w.,/-])(?:\+\d{1,3}[\s.-]?)?(?:\(0?\d{1,4}\)|0\d{1,3})[\s.-]?\d{3,4}[\s.-]?\d{3,4}(?![\w-])|(?<![\w.,/-])\+\d{1,3}(?:[\s.-]?\d{2,4}){2,5}(?!\w)")
-HIDDEN = "[contact detail left out]"
+HIDDEN = web_contact.HIDDEN
 
 #: Columns by what people call them. The first name is what a product says of itself for programs.
 _WORDS = {
@@ -81,8 +87,9 @@ def columns_of(what: str) -> list[str]:
         raise WebError("Say which columns the table should have, such as: product, price, in stock.")
     if len(out) > MOST_COLUMNS:
         raise WebError(f"A table can have {MOST_COLUMNS} columns here. Take the ones you need most.")
-    if bad := next((c for c in out if _PERSON.search(c)), None):
-        raise WebError(f'Netie does not collect contact details or facts about private people, so the column "{bad}" cannot be filled. Take it out and start again.')
+    if bad := next((c for c in out if web_contact.personal(c)), None):
+        other = {"hp": " If you mean horsepower, write that.", "ic": " If you mean a chip, write that."}.get(bad.casefold(), "")
+        raise WebError(f'Netie does not collect contact details or facts about private people, so the column "{bad}" cannot be filled. Take it out and start again.{other}')
     return out
 
 
@@ -91,12 +98,8 @@ def _sort_of(column: str) -> str:
     return next((k for k, words in _WORDS.items() if said & set(words.split()) or any(not w.isascii() and w in column for w in words.split())), "")
 
 
-def no_people(value: str) -> str:
-    return _CALL.sub(HIDDEN, _MAIL.sub(HIDDEN, value))
-
-
-def _cell(value: str) -> str:
-    value = no_people(" ".join(str(value).replace("~~", "").split()))
+def _cell(value: str, column: str) -> str:
+    value = web_contact.cover(" ".join(str(value).replace("~~", "").split()), column)
     return value if len(value) <= CELL else value[:CELL].rstrip() + " ..."
 
 
@@ -123,7 +126,7 @@ def by_rule(page: web_text.Clean, columns: list[str]) -> list[dict[str, str]]:
     first = columns[0]
     rows = [r for p in page.products if first in (r := product(p)) or len(r) > 1]
     for table in page.tables:
-        head = [h.casefold().strip() for h in table[0]]
+        head = ["" if web_contact.personal(h) else h.casefold().strip() for h in table[0]]  # "Phone number" is no number of a product
         place: dict[str, int] = {}
         for c, kind in sorts.items():
             for n, h in enumerate(head):
@@ -134,13 +137,14 @@ def by_rule(page: web_text.Clean, columns: list[str]) -> list[dict[str, str]]:
             continue
         for line in table[1:]:
             row = {c: line[n] for c, n in place.items() if line[n].strip()}
-            if (first in row or len(row) > 1) and [x.casefold() for x in line] != head:
+            if (first in row or len(row) > 1) and [x.casefold() for x in line] != [x.casefold() for x in table[0]]:
                 rows.append(row)
     if len(rows) > 1:
         return rows
-    pairs = {a.casefold(): b for a, b in page.pairs}
+    pairs = {a.casefold(): b for a, b in page.pairs if not web_contact.personal(a)}
     for label, value in re.findall(r"(?m)^(?:- )?([^\n:|#]{2,40}):\s+(\S[^\n]{0,200})$", page.text):
-        pairs.setdefault(label.strip().casefold(), value.strip())
+        if not web_contact.personal(label):
+            pairs.setdefault(label.strip().casefold(), value.strip())
     row = {}
     for c, kind in sorts.items():
         value = pairs.get(c.casefold()) or next((v for k, v in pairs.items() if kind and _sort_of(k) == kind and len(k.split()) < 4), "")
@@ -214,9 +218,8 @@ class Run:
         host = (urlsplit(url).hostname or "").casefold()
         if self.host and host != self.host:
             raise gather_page.PageError("This page sends its readers to another website, so it was not followed.")
-        for rules in self.tour.rules.values():
-            self.gap = max(self.gap, rules.delay)
-        waited = web_read.pace.wait(host, self.gap, self.stop)
+        waited = web_read.turn(url, self.tour, self.stop)
+        self.gap = web_read.pace.gap(host)
         if not self.stop.is_set():
             self.change(lambda b: b.update(asked=b["asked"] + 1))
         return waited
@@ -251,10 +254,19 @@ class Run:
         with contextlib.suppress(web_research.Stopped):
             self.change(lambda b: b.update(why=why), state=state)
 
+    @contextlib.contextmanager
+    def writing(self) -> Iterator[sqlite3.Connection]:
+        """One change on the disk, all of it or nothing, and nothing once the job was stopped."""
+        with self.store.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT state FROM jobs WHERE id = ?", (self.id,)).fetchone()
+            if self.stop.is_set() or row is None or row["state"] not in _ONLY:
+                raise web_research.Stopped
+            yield db
+
     # -- the list of pages
-    def add(self, urls: list[str], base: float) -> None:
+    def add(self, db: sqlite3.Connection, urls: list[str], base: float, home: str) -> None:
         """Pages near the first one come first. ``rank``: lower is sooner."""
-        home = str(self.store.job(self.id)["body"]["start"])
         root = urlsplit(home).path.rsplit("/", 1)[0] + "/"
         rows = []
         for n, raw in enumerate(urls):
@@ -265,10 +277,12 @@ class Run:
             near = 0 if parts.path.startswith(root) else 40
             deep = abs(parts.path.count("/") - root.count("/"))
             rows.append((self.id, self.run, url, base + near + min(deep, 5) + n / 10_000))
-        with self.store.db() as db:
-            have = db.execute("SELECT COUNT(*) FROM queue WHERE job = ? AND run = ?", (self.id, self.run)).fetchone()[0]
-            for job, run, url, rank in rows[: max(0, 5000 - have)]:
-                db.execute("INSERT OR IGNORE INTO queue (job, run, url, n, rank) VALUES (?, ?, ?, (SELECT COALESCE(MAX(n), 0) + 1 FROM queue WHERE job = ? AND run = ?), ?)", (job, run, url, job, run, rank))
+        have = db.execute("SELECT COUNT(*) FROM queue WHERE job = ? AND run = ?", (self.id, self.run)).fetchone()[0]
+        rows = rows[: max(0, 5000 - have)]
+        # The site itself named these, so they are not asked about as if a helper had made them up
+        db.executemany("INSERT OR IGNORE INTO met VALUES (?, ?)", [(url, self.by.owner) for _, _, url, _ in rows if url != home])
+        for job, run, url, rank in rows:
+            db.execute("INSERT OR IGNORE INTO queue (job, run, url, n, rank) VALUES (?, ?, ?, (SELECT COALESCE(MAX(n), 0) + 1 FROM queue WHERE job = ? AND run = ?), ?)", (job, run, url, job, run, rank))
 
     def _go(self) -> None:
         body = self.store.job(self.id)["body"]
@@ -300,10 +314,13 @@ class Run:
         if web_find.owner_of(page["url"]) != web_find.owner_of(start):
             raise WebError(f"This address sends its readers to another website, {host}. If that is the one you mean, start there.")
         self.host = host
-        self.change(lambda b: b.update(host=host, start=page["url"], phase="pages"))
-        self.add([page["url"]], 0)
-        self._mark(page["url"], "done", "", page)
-        self._keep(page, clean)
+        rows = self.rows_of(clean)
+        with self.writing() as db:
+            now = json.loads(db.execute("SELECT body FROM jobs WHERE id = ?", (self.id,)).fetchone()["body"])
+            now.update(host=host, start=page["url"], phase="pages")
+            db.execute("UPDATE jobs SET body = ?, changed_at = ? WHERE id = ?", (json.dumps(now, ensure_ascii=False), activity.now(), self.id))
+            self.add(db, [page["url"]], 0, page["url"])
+            self._keep(db, page["url"], page, clean, rows, page["url"])
         self._map(self.store.job(self.id)["body"])
 
     def _map(self, body: dict[str, Any]) -> None:
@@ -326,7 +343,8 @@ class Run:
             if "<sitemapindex" in got[:5000]:
                 maps += [u for u in found if (urlsplit(u).hostname or "").casefold() == self.host][:6]
             else:
-                self.add(found, 20)
+                with self.writing() as db:
+                    self.add(db, found, 20, str(body["start"]))
         self.change(lambda b: b.update(listed=True))
 
     def read(self, url: str) -> tuple[dict[str, Any], web_text.Clean | None]:
@@ -344,24 +362,24 @@ class Run:
             if isinstance(exc, web_find.NeedsYes):
                 raise
             refused = isinstance(exc, web_read.Refused)
-            self._mark(url, "refused" if refused else "failed", str(exc))
+            with self.writing() as db:
+                self._mark(db, url, "refused" if refused else "failed", str(exc))
             return not refused
-        self._mark(url, "done", "", page)
-        self._keep(page, clean)
+        rows = self.rows_of(clean)  # the model may take its time here. Until it is written down, the page is still to do
+        home = str(self.store.job(self.id)["body"]["start"])
+        with self.writing() as db:
+            self._keep(db, url, page, clean, rows, home)
         return True
 
-    def _mark(self, url: str, state: str, why: str, page: Mapping[str, Any] | None = None) -> None:
-        self.change(lambda b: None)  # not after a stop
-        with self.store.db() as db:
-            db.execute("UPDATE queue SET state = ?, why = ?, page = ?, title = ? WHERE job = ? AND run = ? AND url = ?", (state, why, page["id"] if page else "", (page or {}).get("title", "")[:200], self.id, self.run, url))
-            if page and page["url"] != url:  # it was sent on: the other address is the same page
-                db.execute("DELETE FROM queue WHERE job = ? AND run = ? AND url = ? AND state = 'todo'", (self.id, self.run, page["url"]))
+    def _mark(self, db: sqlite3.Connection, url: str, state: str, why: str, page: Mapping[str, Any] | None = None) -> None:
+        db.execute("UPDATE queue SET state = ?, why = ?, page = ?, title = ? WHERE job = ? AND run = ? AND url = ?", (state, why, page["id"] if page else "", (page or {}).get("title", "")[:200], self.id, self.run, url))
+        if page and page["url"] != url:  # it was sent on: the other address is the same page
+            db.execute("DELETE FROM queue WHERE job = ? AND run = ? AND url = ? AND state = 'todo'", (self.id, self.run, page["url"]))
 
-    def _keep(self, page: Mapping[str, Any], clean: web_text.Clean | None) -> None:
+    def rows_of(self, clean: web_text.Clean | None) -> list[dict[str, str]]:
+        """What the page gives, by rule and then by the model. Nothing is written here."""
         if clean is None:
-            return
-        if clean.follow:
-            self.add([u for u, _ in clean.links], 5)
+            return []
         rows = by_rule(clean, self.columns)
         full = rows and all(len(r) == len(self.columns) for r in rows)
         if not full and web_research.parts.model is not None and web_research.parts.model_ready() and len(clean.text) > 40:
@@ -370,21 +388,27 @@ class Run:
                 rows = more
             elif len(rows) == 1 and len(more) == 1:
                 rows = [{**more[0], **rows[0]}]
+        return rows
+
+    def _keep(self, db: sqlite3.Connection, url: str, page: Mapping[str, Any], clean: web_text.Clean | None, rows: list[dict[str, str]], home: str) -> None:
+        """The mark that this page is done, the links on it and its rows, in the one change that is open."""
+        self._mark(db, url, "done", "", page)
+        if clean is not None and clean.follow:
+            self.add(db, [u for u, _ in clean.links], 5, home)
         if not rows:
             return
         first = self.columns[0]
-        with self.store.db() as db:
-            have = [{"id": r["id"], "cells": json.loads(r["cells"]), "was": r["cells"]} for r in db.execute("SELECT id, cells FROM found WHERE job = ? AND run = ? ORDER BY id", (self.id, self.run))]
-            for row in rows:
-                cells = {c: {"v": v, "page": page["id"], "url": page["url"]} for c in self.columns if (v := _cell(row.get(c, "")))}
-                if not cells or all(x["v"] == HIDDEN for x in cells.values()) or merged(have, cells, first) or len(have) >= MOST_ROWS:
-                    continue
-                n = db.execute("INSERT INTO found (job, run, name, cells) VALUES (?, ?, ?, ?)", (self.id, self.run, cells.get(first, {}).get("v", "")[:200], json.dumps(cells, ensure_ascii=False))).lastrowid
-                have.append({"id": n, "cells": cells, "was": ""})
-            for h in have:
-                now = json.dumps(h["cells"], ensure_ascii=False)
-                if h["was"] and now != h["was"]:
-                    db.execute("UPDATE found SET cells = ? WHERE id = ?", (now, h["id"]))
+        have = [{"id": r["id"], "cells": json.loads(r["cells"]), "was": r["cells"]} for r in db.execute("SELECT id, cells FROM found WHERE job = ? AND run = ? ORDER BY id", (self.id, self.run))]
+        for row in rows:
+            cells = {c: {"v": v, "page": page["id"], "url": page["url"]} for c in self.columns if (v := _cell(row.get(c, ""), c))}
+            if not cells or all(x["v"] == HIDDEN for x in cells.values()) or merged(have, cells, first) or len(have) >= MOST_ROWS:
+                continue
+            n = db.execute("INSERT INTO found (job, run, name, cells) VALUES (?, ?, ?, ?)", (self.id, self.run, cells.get(first, {}).get("v", "")[:200], json.dumps(cells, ensure_ascii=False))).lastrowid
+            have.append({"id": n, "cells": cells, "was": ""})
+        for h in have:
+            now = json.dumps(h["cells"], ensure_ascii=False)
+            if h["was"] and now != h["was"]:
+                db.execute("UPDATE found SET cells = ? WHERE id = ?", (now, h["id"]))
 
     def _ask(self, clean: web_text.Clean) -> list[dict[str, str]]:
         text, _ = web_research.passages(clean.text, " ".join(self.columns), 9000)
@@ -408,8 +432,8 @@ def _begin(store: Store, job: str) -> None:
     threading.Thread(target=run.go, daemon=True, name=f"web-collect-{job}").start()
 
 
-def start(start_at: str, what: str, most: int, by: By) -> dict[str, Any]:
-    url = str(start_at or "").strip()
+def start(start_at: Any, what: Any, most: Any, by: By) -> dict[str, Any]:
+    url = web_packed.unseen(web_store.text_of(start_at, "The address")).strip()
     url = web_find.tidy(url if "://" in url else "https://" + url) if url else ""
     if not url:
         raise WebError("Give the address of the page to begin at.")
@@ -419,10 +443,10 @@ def start(start_at: str, what: str, most: int, by: By) -> dict[str, Any]:
         raise WebError(str(exc)) from exc
     if not web_find.may_open(url):
         raise WebError("This address is not on the public internet, so it was not opened.")
-    columns = columns_of(what)
-    most = max(1, min(int(most or 40), MOST))
-    words, hits = web_find.look("page", url)
+    columns = columns_of(web_store.text_of(what, "The columns"))
+    most = max(1, min(web_store.number_of(most, "The number of pages") or 40, MOST))
     store = web_store.current()
+    words, hits = web_find.look("page", url, made_up=by.who.startswith("helper:") and not store.known(url, by.owner))
     store.room_for("collect")
     body = {"start": url, "host": "", "columns": columns, "most": most, "run": 1, "allowed": [], "phase": "first", "listed": False, "asked": 0, "now": "", "why": "", "note": "", "runs": [], "used": {"calls": 0, "tokens_in": 0, "tokens_out": 0}}
     job = store.new_job("collect", f"{', '.join(columns)} from {web_find.host_of(url)}"[:200], by, body, NEEDS_YOU if hits else RUNNING)
@@ -452,7 +476,7 @@ def go_on(job: str, viewer: str | None) -> None:
         raise WebError("This is not waiting to go on.", 409)
     if old := _running.get(job):
         old.cut()
-    web_read.pace.hold(row["body"]["host"], web_read.GAP_S)
+    web_read.pace.hold(row["body"]["host"])
     _begin(store, job)
 
 
@@ -487,7 +511,7 @@ def wake(store: Store) -> None:
     """After a restart: go on with the next page, and not before the site had its pause."""
     for row in store.jobs("collect", None)[0]:
         if row["state"] == RUNNING and row["id"] not in _running:
-            web_read.pace.hold(row["body"]["host"] or (urlsplit(row["body"]["start"]).hostname or ""), web_read.GAP_S)
+            web_read.pace.hold(row["body"]["host"] or (urlsplit(row["body"]["start"]).hostname or ""))
             _begin(store, row["id"])
 
 

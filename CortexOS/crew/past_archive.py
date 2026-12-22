@@ -34,7 +34,7 @@ def _where(store: PastWork, r: Any, person: str) -> dict[str, Any]:
 def archive(store: PastWork, person: str, today: datetime | None = None) -> dict[str, Any]:
     """Counts, what is old, and what does not agree, over the documents this person may see and no others."""
     day = (today or datetime.now(timezone.utc)).date()
-    seen = PastWork.SEEN
+    seen, top = PastWork.SEEN, f"({PastWork.NEWEST})"  # both ask for the person, once each
     with store.view() as db:
         kinds = [{"kind": r["kind"], "n": r["n"]} for r in db.execute(f"SELECT kind, COUNT(*) AS n FROM docs WHERE {seen} GROUP BY kind ORDER BY n DESC, kind", (person,))]
         months = [{"month": r["m"], "kind": r["kind"], "n": r["n"]} for r in db.execute(f"SELECT substr(at, 1, 7) AS m, kind, COUNT(*) AS n FROM docs WHERE {seen} AND at != '' GROUP BY m, kind ORDER BY m", (person,))]
@@ -42,19 +42,19 @@ def archive(store: PastWork, person: str, today: datetime | None = None) -> dict
         undated = total - sum(m["n"] for m in months)
         edge = (day - timedelta(days=OLD_DAYS)).isoformat()
         base = "SELECT id, title, kind, at, owner, owner_name, family"
-        replaced = db.execute(f"SELECT COUNT(*) AS n FROM docs WHERE {seen} AND newest = 0", (person,)).fetchone()["n"]
-        aged = db.execute(f"SELECT COUNT(*) AS n FROM docs WHERE {seen} AND newest = 1 AND at != '' AND at < ?", (person, edge)).fetchone()["n"]
+        replaced = db.execute(f"SELECT COUNT(*) AS n FROM docs WHERE {seen} AND {top} = 0", (person, person)).fetchone()["n"]
+        aged = db.execute(f"SELECT COUNT(*) AS n FROM docs WHERE {seen} AND {top} = 1 AND at != '' AND at < ?", (person, person, edge)).fetchone()["n"]
         pairs = []
-        for r in db.execute(f"{base} FROM docs WHERE {seen} AND newest = 0 ORDER BY at DESC, n DESC LIMIT ?", (person, SHOWN)):
+        for r in db.execute(f"{base} FROM docs WHERE {seen} AND {top} = 0 ORDER BY at DESC, n DESC LIMIT ?", (person, person, SHOWN)):
             newest = next((v for v in store.family(db, r["family"], person) if v["newest"]), None)
             pairs.append({"id": r["id"], "title": r["title"], "kind": r["kind"], "at": r["at"], "newer": {k: newest[k] for k in ("id", "title", "at")} if newest else None})
-        oldest = [{k: r[k] for k in ("id", "title", "kind", "at")} for r in db.execute(f"{base} FROM docs WHERE {seen} AND newest = 1 AND at != '' AND at < ? ORDER BY at LIMIT ?", (person, edge, SHOWN))]
-        claim = f"SELECT d.id, d.title, d.kind, d.at, d.owner, d.owner_name, d.family, c.key, c.value, c.unit, c.part, c.quote FROM claims c JOIN docs d ON d.n = c.n WHERE d.newest = 1 AND {seen.replace('gone', 'd.gone').replace('shared', 'd.shared').replace('owner', 'd.owner')}"
-        ended = [{**_where(store, r, person), "until": r["value"]} for r in db.execute(f"{claim} AND c.key = 'until' AND c.value < ? ORDER BY c.value DESC LIMIT ?", (person, day.isoformat(), SHOWN))]
-        keys = [r["key"] for r in db.execute(f"SELECT key, unit FROM ({claim} AND c.key != 'until') GROUP BY key, unit HAVING COUNT(DISTINCT value) BETWEEN 2 AND ? AND COUNT(DISTINCT id) >= 2 LIMIT 200", (person, MOST_VALUES))]
+        oldest = [{k: r[k] for k in ("id", "title", "kind", "at")} for r in db.execute(f"{base} FROM docs WHERE {seen} AND {top} = 1 AND at != '' AND at < ? ORDER BY at LIMIT ?", (person, person, edge, SHOWN))]
+        claim = f"SELECT d.id, d.title, d.kind, d.at, d.owner, d.owner_name, d.family, c.key, c.value, c.unit, c.part, c.quote FROM claims c JOIN docs d ON d.n = c.n WHERE {top.replace('owner', 'd.owner').replace('newest', 'd.newest')} = 1 AND {seen.replace('gone', 'd.gone').replace('shared', 'd.shared').replace('owner', 'd.owner')}"
+        ended = [{**_where(store, r, person), "until": r["value"]} for r in db.execute(f"{claim} AND c.key = 'until' AND c.value < ? ORDER BY c.value DESC LIMIT ?", (person, person, day.isoformat(), SHOWN))]
+        keys = [r["key"] for r in db.execute(f"SELECT key, unit FROM ({claim} AND c.key != 'until') GROUP BY key, unit HAVING COUNT(DISTINCT value) BETWEEN 2 AND ? AND COUNT(DISTINCT id) >= 2 LIMIT 200", (person, person, MOST_VALUES))]
         against = []
         for key in dict.fromkeys(keys):
-            rows = db.execute(f"{claim} AND c.key = ? ORDER BY d.at DESC, d.n DESC", (person, key)).fetchall()
+            rows = db.execute(f"{claim} AND c.key = ? ORDER BY d.at DESC, d.n DESC", (person, person, key)).fetchall()
             for unit in dict.fromkeys(r["unit"] for r in rows):
                 sides: dict[str, dict[str, Any]] = {}
                 same = [r for r in rows if r["unit"] == unit]

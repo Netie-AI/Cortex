@@ -120,13 +120,19 @@ def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None =
     return _do(name, args, who)
 
 
+def _with_offer(done: str, line: str) -> str:
+    """ "You made something like this before", once, beside what the tool says."""
+    return f"{done}\nTell the person this one line too: {line}" if line and not done.startswith("DENIED") else done
+
+
 def _do(name: str, args: dict[str, Any], who: str) -> str:
     """Run it, with no question before it: in a private thread only ``shared.act`` comes here for what the company sees."""
     if name == FIGURES:
         return _say_figures(str(args.get("figure") or "").strip())
     if name in outputs.TOOL_NAMES:
+        line = past_work.offer(name, args)
         with outputs.private("" if outputs.giver() else netie_loop.owner_here()):
-            return outputs.run_tool(name, args, who)
+            return _with_offer(outputs.run_tool(name, args, who), line)
     if name in mail.TOOL_NAMES:
         return mail.run_tool(name, args, who)
     if name in film.TOOL_NAMES:
@@ -144,8 +150,7 @@ def _do(name: str, args: dict[str, Any], who: str) -> str:
         return calendar_store.run_tool(name, args, who)
     if name in docs_store.TOOL_NAMES:
         line = past_work.offer(name, args)  # looked up before the new one is there
-        done = docs_store.run_tool(name, args, who)
-        return f"{done}\nTell the person this one line too: {line}" if line and not done.startswith("DENIED") else done
+        return _with_offer(docs_store.run_tool(name, args, who), line)
     if name in netie_loop.TOOL_NAMES:
         return netie_loop.run_tool(name, args, who)
     if name in plan_book.TOOL_NAMES:

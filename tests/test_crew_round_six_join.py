@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from CortexOS.crew import skill_try
+from CortexOS.crew import helper_kinds, skill_try
 from tests.crew_joined import Joined
 from tests.crew_netie_fake import call
 from tests.crew_past_dev import bring
@@ -73,3 +73,55 @@ def test_every_new_page_is_there_and_a_viewer_changes_nothing(app: Joined) -> No
     for path in ("web/research", "skills", "skills/new", "past/looks", "north-star/line", "north-star/yes"):
         assert app.vic.post(f"/crew/{path}", json={}).status_code in (403, 404, 405), path
         assert app.vic.post(f"/crew/{path}", json={}).status_code != 200
+
+
+# -- the switches of a helper
+
+
+OLD = {  # what round five kept for a helper that may only use the record, the figures and its files
+    "gathered_data", "search_gathered_text", "read_services_again", "make_deck", "make_workbook", "forecast", "draft_email", "plan_read", "plan_propose", "mail_find", "mail_read", "mail_draft",
+    "docs_find", "docs_read", "docs_suggest", "start_campaign", "make_video", "where_is", "web_fetch", "pointer_status", "pointer_observe", "pointer_act", "desktop_see", "desktop_do", "spawn_agent",
+}  # fmt: skip
+
+
+def test_what_was_switched_off_stays_off_also_for_what_came_since() -> None:
+    off = helper_kinds.whole(OLD)
+    for key, (_label, tools) in helper_kinds.USES.items():
+        assert (set(tools) <= off) is (key not in {"records", "figures"}), key
+    assert helper_kinds.whole(()) == frozenset(), "a helper nobody touched has everything, as before"
+    assert not helper_kinds.whole(["spawn_agent"]) - {"spawn_agent"}, "a helper of a helper brings in no others, and that is all"
+    now = helper_kinds.denies(["records", "web"])
+    assert "web_search" not in helper_kinds.whole(now) and {"doc_new", "make_film", "past_find", "calendar_read"} <= helper_kinds.whole(now)
+    later = [k for k in now if k != "off:tables" and not k.startswith("table_")]  # as if tables came after these switches
+    assert "table_suggest" in helper_kinds.whole(later)
+    assert not helper_kinds.whole(helper_kinds.denies(list(helper_kinds.USES))) & {t for _l, ts in helper_kinds.USES.values() for t in ts}
+
+
+def test_every_tool_is_behind_a_switch_or_said_to_have_none() -> None:
+    grouped = {t for _label, tools in helper_kinds.USES.values() for t in tools}
+    assert set(skill_try.WAYS) - grouped == set(helper_kinds.NO_SWITCH), "put a new tool in a group of helper_kinds.USES"
+
+
+def test_an_old_helper_with_things_switched_off_cannot_reach_the_new_parts(app: Joined) -> None:
+    made = app.owner.post("/crew/bots", json={"name": "Records only", "job": "Looks after the record."})
+    assert made.status_code in (200, 201), made.text
+    space = made.json()["id"]
+    app.crew.runtime.ensure_manager(space)
+    app.crew.store.upsert_agent(space, "Manager", deny_tools=sorted(OLD))
+    uses = {u["id"]: u["on"] for u in app.owner.get(f"/crew/bots/{space}/about").json()["uses"]}
+    assert uses["records"] and not any(uses.get(k) for k in ("web", "docs", "past", "calendar", "tables", "campaign", "mail", "plan"))
+    for tool, args in (("web_read", {"url": "https://example.com"}), ("past_find", {"words": "x"}), ("doc_new", {"title": "x", "text": "y"}), ("table_list", {}), ("calendar_read", {"from": "2026-12-01", "to": "2026-12-02"}), ("make_film", {})):
+        app.model.room = [call(tool, **args), "No."]
+        assert app.owner.post(f"/crew/spaces/{space}/messages", json={"text": "do it"}).status_code in (200, 201, 202)
+        app.idle(space)
+        said = [m["content"] for m in app.model.calls[-1]["messages"] if m["role"] == "tool"]
+        assert said and "denie" in said[-1].lower(), (tool, said[-1:])
+
+
+def test_strange_input_gets_a_sentence_and_not_a_crash(app: Joined) -> None:
+    parts = {"title": "T", "what": "w", "when": "w", "steps": ["a"], "result": ["b"]}
+    film = app.ben.post("/crew/film", json={"story": "object", "title": "x"}).json()["id"]
+    for odd in (None, -1, 1e308, 10**19, "1" * 5000, "\u0000", [], {}, [[]], True, "NaN"):
+        for path, body in (("skills/new", {"parts": parts, "examples": odd}), ("skills/new", {"parts": {**parts, "words": odd}}), ("web/research", {"question": odd}), ("web/collect", {"start": odd, "what": odd})):
+            assert app.ben.post(f"/crew/{path}", json=body).status_code < 500, (path, odd)
+        assert app.ben.patch(f"/crew/film/{film}", json={"scenes": [{"kind": "slide", "slide": odd}]}).status_code < 500, odd

@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from decimal import Decimal
 
 from CortexOS.crew import web_text
-from CortexOS.crew.mail_draft import _has, facts
+from CortexOS.crew.mail_draft import Facts, _has
+from CortexOS.crew.mail_draft import facts as _facts
 
 OK, UNSURE, OUT = "ok", "unsure", "out"
 SHORTEST, LONGEST = 8, 700
@@ -36,6 +38,40 @@ _SMALL = frozenset(
     "every everyone everybody everything anyone somebody someone something people very much many the and for with that this from are was were has have had its their they been will would can could may about into over than then more most some such also when where which while who whose what how "
     "yang dan untuk dengan dari pada ini itu adalah akan telah oleh ialah dalam kepada lebih".split()
 )
+
+
+_SUM = re.compile(
+    r"(?P<cur>rm|myr|s?\$|sgd|usd|us\$|eur|\u20ac|gbp|\u00a3|rp|cny|\u00a5)?\s?(?P<a>\d[\d,]*(?:\.\d+)?)\s*[x\u00d7*]\s*(?P<b>\d{1,4})(?:\s*(?:days?|weeks?|months?|hours?|hari|minggu|bulan|jam|\u5929|\u5468|\u4e2a\u6708|\u500b\u6708))?"
+    r"\s*=\s*(?P<cur2>rm|myr|s?\$|sgd|usd|us\$|eur|\u20ac|gbp|\u00a3|rp|cny|\u00a5)?\s?(?P<c>\d[\d,]*(?:\.\d+)?)",
+    re.I,
+)
+_TIMES = frozenset({7, 12, 24, 30, 31, 52, 365})  # days, weeks, months and hours: what turns a price for a day into one for a month
+
+
+def facts(text: str) -> Facts:
+    """As for a mail, and "RM5/pallet" is an amount, not a code."""
+    return _facts(re.sub(r"(?<=\d)\s*/\s*(?=[^\W\d_])", " / ", text))
+
+
+def without_sums(text: str) -> str:
+    """The text without what a shown sum gives: of "about RM150 a month (RM5 x 30 days = RM150)" only the RM5 is left to look for on the page.
+
+    Only a sum that is right, from one amount to the same amount for another stretch of time. A wrong one stays and is refused as a figure that is nowhere.
+    """
+    made: set[str] = set()
+
+    def one(m: re.Match[str]) -> str:
+        a, b, c = (Decimal(m[k].replace(",", "")) for k in "abc")
+        same = not m["cur2"] or not m["cur"] or m["cur"].casefold() == m["cur2"].casefold()
+        if int(b) not in _TIMES or a * b != c or not same:
+            return m[0]
+        made.add(m["c"])
+        return f"{m['cur'] or ''}{m['a']}"
+
+    left = _SUM.sub(one, text)
+    for c in made:
+        left = re.sub(rf"(?:(?:rm|myr|s?\$|sgd|usd|us\$|eur|\u20ac|gbp|\u00a3|rp|cny|\u00a5)\s?)?(?<![\d.,]){re.escape(c)}(?![\d]|[.,]\d)", "", left, flags=re.I)
+    return left
 
 
 def content(text: str) -> set[str]:
@@ -62,6 +98,7 @@ def _missing(claim: str, words: str) -> str:
 
 def fits(claim: str, words: str) -> tuple[str, str]:
     """Whether the claim says no more than the words."""
+    claim = without_sums(claim)
     if _LINK.search(claim):
         return OUT, "It holds a link or an address, and a claim may not."
     if web_text.steers(claim) or web_text.steers(words):
@@ -102,7 +139,7 @@ def note(claim: str, words: str, page: str) -> tuple[str, str]:
 
 def figures(text: str) -> set[tuple[str, object]]:
     """Amounts, counts and percentages. A date is no figure that needs a second source."""
-    return {(kind, value) for kind, value, _ in facts(text).said if kind == "number"}
+    return {(kind, value) for kind, value, _ in facts(without_sums(text)).said if kind == "number"}
 
 
 def backing(point: str, notes: Iterable[tuple[int, str, str, str]]) -> dict[str, int]:
@@ -110,6 +147,7 @@ def backing(point: str, notes: Iterable[tuple[int, str, str, str]]) -> dict[str,
 
     ``notes`` are (number, owner, claim, words). The same sentence on two sites is one source: one of them copied it.
     """
+    point = without_sums(point)
     want, about = facts(point).said, content(point)
     seen: set[str] = set()
     out: dict[str, int] = {}

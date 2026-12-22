@@ -102,6 +102,11 @@ def _name(n: Decimal) -> str:
     return f"{n:,}"
 
 
+def wrong_on_screen(text: str, deck: Mapping[str, Any] | None, sources: Mapping[str, str] | None = None) -> list[str]:
+    """The same question for words that stand on the picture. How long they are is no matter here."""
+    return [w.replace("so the voice will not say", "so the picture may not show") for w in wrong(text, deck, sources) if not w.startswith("This line has ")]
+
+
 def wrong(text: str, deck: Mapping[str, Any] | None, sources: Mapping[str, str] | None = None) -> list[str]:
     """What stops this line, in plain words. An empty list is a line that may be read out."""
     if not text.strip():

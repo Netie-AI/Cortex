@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS films (
   body TEXT NOT NULL, run TEXT NOT NULL DEFAULT '{}', owner TEXT NOT NULL DEFAULT '', day TEXT NOT NULL DEFAULT '', made_at TEXT NOT NULL, changed_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS films_by_time ON films (changed_at);
 CREATE TABLE IF NOT EXISTS series (day INTEGER PRIMARY KEY, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS drafted (day TEXT PRIMARY KEY);
 """
 
 _guard = threading.Lock()
@@ -179,7 +180,7 @@ class Films:
         """For each scene: how long it will be, what stops its line, and which words the voice has to guess."""
         body = row["body"]
         speaks = _speaks(body, film_voice.state())["on"]
-        frames = _frames(body, deck)
+        frames, company = _frames(body, deck), self.service.brand()["name"]
         out, at = [], 0.0
         for i, scene in enumerate(body["scenes"]):
             text, guessed, held = scene["line"], [], 0.0
@@ -194,10 +195,13 @@ class Films:
                     bad.append(str(exc))
             elif text:
                 held = film_words.silent(text)[1]
+            if not (body.get("deck") and deck is None):
+                for words in dict.fromkeys(scene[k] for k in ("large", "small", "title") if scene[k] and scene[k] != company):
+                    bad += film_words.wrong_on_screen(words, deck, body.get("sources"))
             if what := film_check.must_not_show(" ".join(_scene_texts(scene))):
                 bad.append(f"There is {what} in it. It may not be on a screen.")
             seconds = _seconds(scene, i, len(body["scenes"]), held, text, frames.get(i))
-            out.append({"seconds": seconds, "starts": round(at, 2), "says": round(held, 2), "words": len(film_draw.tokens(text)), "wrong": bad, "guessed": guessed, "ask": film_words.unsourced(text, body.get("sources")) if text and not body.get("deck") else []})
+            out.append({"seconds": seconds, "starts": round(at, 2), "says": round(held, 2), "words": len(film_draw.tokens(text)), "wrong": bad, "guessed": guessed, "ask": list(dict.fromkeys(n for t in _scene_texts(scene) if t != company for n in film_words.unsourced(t, body.get("sources")))) if not body.get("deck") else []})
             at += seconds
         return out
 
@@ -467,6 +471,8 @@ class Films:
     def _make(self, film_id: str, viewer: str, who: str) -> None:
         flag = _working[film_id]
         row = self.row(film_id, viewer)
+        for left in self.folder(film_id).glob("work-*"):  # of a time that was cut off: only one at a time works on a film
+            shutil.rmtree(left, ignore_errors=True)
         temp = self.folder(film_id) / f"work-{uuid.uuid4().hex[:8]}"
         beat = threading.Thread(target=self._beat, args=(film_id,), daemon=True, name="film-beat")
         beat.start()
@@ -602,7 +608,7 @@ class Films:
             return ""
         day = now.date().isoformat()
         with self.db() as db:
-            if db.execute("SELECT 1 FROM films WHERE day = ?", (day,)).fetchone():
+            if db.execute("SELECT 1 FROM drafted WHERE day = ?", (day,)).fetchone():  # also when a person threw it away
                 return ""
         decks = [f for f in self.service.files(400) if f["kind"] == "pptx" and f["picture"]]
         for deck in decks[:5]:
@@ -612,10 +618,13 @@ class Films:
                 continue
             turn = (now.date() - timedelta(days=now.weekday())).isocalendar().week % len(outside)  # another figure each week
             picks = sorted({outside[turn], *outside[:2]})[:3]
+            with self.db() as db:
+                db.execute("INSERT OR IGNORE INTO drafted VALUES (?)", (day,))
             title = today["theme"] or film_words.STORIES[today["story"]]["name"]
             film_id = self.new({"story": today["story"], "shape": today["shape"], "voice": today["voice"], "deck": deck["id"], "slides": picks, "title": f"{WEEK[now.weekday()]}: {title}"}, "Netie", "", day=day)
             if today["kind"] == "picture":
-                self._picture(film_id)
+                if not any(scene["wrong"] for scene in self.view(film_id, "")["scene"]):
+                    self._picture(film_id)
             elif self.view(film_id, "")["can_make"]:
                 self.make(film_id, "", "Netie")
             return film_id
@@ -666,7 +675,7 @@ def _tidy(given: Mapping[str, Any]) -> dict[str, Any]:
     ident = str(given.get("id") or "")
     out: dict[str, Any] = {"id": ident if re.fullmatch(r"[0-9a-f]{8}", ident) else uuid.uuid4().hex[:8], "kind": kind, **words}
     if kind == "slide":
-        out["slide"] = int(given["slide"]) if str(given.get("slide")).isdigit() else -1
+        out["slide"] = int(str(given["slide"])) if re.fullmatch("[0-9]{1,6}", str(given.get("slide"))[:20]) else -1
     if kind in {"clip", "picture"}:
         out |= {"clip": str(given.get("clip") or ""), "start": number(given.get("start")), "end": number(given.get("end")), "keep": bool(given.get("keep")), "fit": given.get("fit") if given.get("fit") in {"fill", "whole"} else ""}
     return out

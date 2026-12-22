@@ -26,7 +26,7 @@ USES: dict[str, tuple[str, tuple[str, ...]]] = {
     "papers": ("Make slides, workbooks and email drafts", ("make_deck", "make_workbook", "forecast", "draft_email")),
     "plan": ("The plan, as proposals", ("plan_read", "plan_propose")),
     "mail": ("Read mail and draft replies, never send", ("mail_find", "mail_read", "mail_draft")),
-    "docs": ("Docs, as suggestions", ("doc_find", "doc_read", "doc_suggest")),
+    "docs": ("Docs, as suggestions", ("doc_find", "doc_read", "doc_new", "doc_suggest")),
     "calendar": ("The calendar, as suggestions", ("calendar_read", "calendar_free", "calendar_suggest")),
     "tables": ("Your tables, as suggestions", ("table_list", "table_read", "table_suggest")),
     "past": ("Past work, read only", ("past_find", "past_read")),
@@ -36,6 +36,18 @@ USES: dict[str, tuple[str, tuple[str, ...]]] = {
     "team": ("Bring in more helpers for a big job", ("spawn_agent",)),
 }
 ALWAYS = "files"  # its own files; a helper without them could not hand anything over
+#: Tools that are in no group and cannot be switched off: its own files, its team, its notes, and asking.
+NO_SWITCH = frozenset(
+    "ws_ls ws_glob ws_read ws_write ws_edit table_calc finish ask_person ask_agent broadcast send_to_agent wait_for_replies stop_agent kill_agent rename_agent set_agent_mode"
+    " remember recall forget netie_remember netie_recall propose_workflow prepare_draft skill_use skill_find skill_check skill_suggest".split()
+)
+
+#: The groups as they were when only the names of tools were kept, with what each one held then. Of ``team`` nothing can be told: a helper of a helper has that one off as well.
+_BEFORE: dict[str, tuple[str, ...]] = {
+    **{k: USES[k][1] for k in ("records", "figures", "loaded", "papers", "plan", "mail", "computer")},
+    "docs": ("docs_find", "docs_read", "docs_suggest"), "campaign": ("start_campaign", "make_video", "where_is"), "web": ("web_fetch",),
+}  # fmt: skip
+_ON, _OFF = "on:", "off:"
 
 
 def _read(path: Path) -> dict[str, Any]:
@@ -137,11 +149,11 @@ def propose(need: Any, taken: Iterable[str] = ()) -> dict[str, Any]:
 
 def groups(offered: set[str], denied: set[str]) -> list[dict[str, Any]]:
     """The groups this copy really has, and whether this helper may use each one."""
-    out = []
+    out, off = [], whole(denied)
     for key, (label, tools) in USES.items():
         here = [t for t in tools if t in offered]
         if here:
-            out.append({"id": key, "label": label, "on": not set(here) <= denied})
+            out.append({"id": key, "label": label, "on": not set(here) <= off})
     return out
 
 
@@ -150,4 +162,21 @@ def denies(uses: list[str]) -> list[str]:
     unknown = set(uses) - set(USES) - {ALWAYS}
     if unknown:
         raise bots.BotError("That is not something a helper can be given.")
-    return sorted(t for key, (_, tools) in USES.items() if key not in uses for t in tools)
+    off = [key for key in USES if key not in uses]
+    return [*((_OFF if key in off else _ON) + key for key in USES), *sorted(t for key in off for t in USES[key][1])]
+
+
+def whole(denied: Iterable[str]) -> frozenset[str]:
+    """All that is off for a helper, from what was kept when somebody pressed a switch. A group that was off stays off, whatever came into it since.
+
+    A group that is newer than the switches is off too, when anything was off: nobody has said yes to it. A helper whose switches nobody touched has everything, as before.
+    """
+    kept = frozenset(denied)
+    on, off = ({k[len(sign) :] for k in kept if k.startswith(sign)} for sign in (_ON, _OFF))
+    if off:
+        off |= set(USES) - on
+    elif not on:
+        off = {k for k, tools in _BEFORE.items() if set(tools) <= kept}
+        if off:
+            off |= set(USES) - set(_BEFORE) - {"team"}
+    return kept | {t for k in off & set(USES) for t in USES[k][1]}

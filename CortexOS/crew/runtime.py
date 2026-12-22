@@ -4030,7 +4030,12 @@ def _grants(row: dict[str, Any] | None) -> tuple[frozenset[str] | None, frozense
     if not row:
         return None, None
     allow = frozenset(_str_list(row.get("allow_tools")))
-    deny = frozenset(_str_list(row.get("deny_tools"))) | bots.denied_tools()
+    deny = frozenset(_str_list(row.get("deny_tools")))
+    if deny and bots.customer_mode():
+        from CortexOS.crew import helper_kinds
+
+        deny = helper_kinds.whole(deny)
+    deny |= bots.denied_tools()
     return (allow or None, deny or None)
 
 

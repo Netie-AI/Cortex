@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CREW = "CortexOS/crew/"
 F, R, C, T = "tests/test_crew_web_find.py", "tests/test_crew_web_research.py", "tests/test_crew_web_collect.py", "tests/test_crew_web_text.py"
+K, P = "tests/test_crew_web_contact.py", "tests/test_crew_web_page.py"
 #: (what is taken out, file, the text there, what stands in its place, the test that must fail)
 RULES = [
     ("the address check of a result", "web_find.py", "    if _INSIDE.search(host) or", "    return True\n    if _INSIDE.search(host) or", f"{F}::test_addresses_inside_a_network_never_come_out_of_a_search"),
@@ -38,11 +39,36 @@ RULES = [
     ("stop cuts what runs", "web_collect.py", "        self.stop.set()\n        self.tour.cut()", "        pass", f"{C}::test_stop_is_at_once_also_in_the_middle_of_a_page_or_a_pause"),
     ("one host", "web_collect.py", "        if self.host and host != self.host:", "        if False:", f"{C}::test_it_never_leaves_its_host_and_never_touches_what_does_something"),
     ("pages that do something", "web_collect.py", "or _NOT_THERE.search(", "or re.compile('(?!)').search(", f"{C}::test_it_never_leaves_its_host_and_never_touches_what_does_something"),
-    ("the pause", "web_read.py", "        if left > 0:", "        if False:", f"{C}::test_two_seconds_between_two_requests_whatever_they_are_for"),
+    ("the pause", "web_read.py", "                if left <= 0:", "                if True:", f"{C}::test_two_seconds_between_two_requests_whatever_they_are_for"),
     ("a blank stays blank", "web_collect.py", "web_text.find(text, value) and not", "True and not", f"{C}::test_the_model_fills_only_what_stands_on_the_page"),
-    ("no contact details", "web_collect.py", "    return _CALL.sub(HIDDEN, _MAIL.sub(HIDDEN, value))", "    return value", f"{C}::test_a_contact_detail_inside_another_cell_is_taken_out"),
+    ("no contact details", "web_collect.py", 'value = web_contact.cover(" ".join(str(value).replace("~~", "").split()), column)', 'value = " ".join(str(value).replace("~~", "").split())', f"{C}::test_a_contact_detail_inside_another_cell_is_taken_out"),
     ("hidden text", "web_text.py", "            if kid.tag in _GONE or self._hidden(kid) or", "            if kid.tag in _GONE or", f"{T}::test_what_a_person_cannot_see_is_not_read"),
     ("whole figures", "web_text.py", "        if not left and not right:", "        if True:", f"{T}::test_find_wants_the_exact_words_and_whole_figures"),
+    ("the website of a search is looked at", "web_find.py", '[f"{said} {_spread(site)}", f"{_spread(site)} {said}"] if site else [said]', "[said]", f"{F}::test_nothing_of_the_companys_own_goes_out_as_the_name_of_a_website"),
+    ("a yes is for all that leaves", "web_find.py", "    all_ = whole(words, site, days)", "    all_ = words", f"{F}::test_a_yes_shows_all_that_leaves_and_is_for_all_of_it"),
+    ("only the name of a website", "web_find.py", "    if odd or not 2 <= len(labels)", "    if not labels and not 2 <= len(labels)", f"{F}::test_only_a_plain_public_name_is_a_website"),
+    ("a key as a website", "web_find.py", "    return any(secret_mask.mask(t).found for t in (text,", "    return False and any(secret_mask.mask(t).found for t in (text,", f"{F}::test_only_a_plain_public_name_is_a_website"),
+    ("names in disguise", "web_find.py", "for h in known.look(_spread(t)))]", "for h in ())]", f"{F}::test_a_name_in_disguise_is_still_a_name"),
+    ("what cannot be seen is taken out", "web_find.py", 'query = " ".join(web_packed.unseen(web_store.text_of(query, "What to look for")).split())', 'query = " ".join(web_store.text_of(query, "What to look for").split())', f"{F}::test_a_name_in_disguise_is_still_a_name"),
+    ("a packed text in an address", "web_find.py", "for t in web_packed.packed(_letters(plain_))]", "for t in ()]", f"{F}::test_a_packed_name_in_a_made_up_address_is_asked_about"),
+    ("a key in a packed form", "web_find.py", "    if any(secret_mask.mask(t).found for t in inside):", "    if False:", f"{F}::test_a_key_in_a_packed_form_goes_nowhere"),
+    ("a yes for an address is for once", "web_read.py", "store.meet([u for u in met if u != url], by.owner)", "store.meet(met, by.owner)", f"{F}::test_a_yes_for_an_address_is_for_once"),
+    ("the older way to open a page", "harness.py", "    if no := _not_ours(url):", "    if no := '':", f"{F}::test_the_older_way_to_open_a_page_looks_first_too"),
+    ("what a site names is not made up", "web_collect.py", "[(url, self.by.owner) for _, _, url, _ in rows if url != home]", "[]", f"{C}::test_a_helpers_table_is_not_asked_about_for_what_the_site_itself_names"),
+    ("the pause a site asks for, for a reader", "web_read.py", "        pace.learn(host, max(rules))", "        pass", f"{F}::test_a_site_that_asks_for_a_longer_pause_gets_it_from_every_reader"),
+    ("the pause a site asks for, for a table", "web_read.py", "        pace.learn(host, max(rules))", "        pass", f"{C}::test_a_site_that_asks_for_a_longer_pause_gets_it"),
+    ("nobody waits longer than a minute", "web_read.py", "            if most is not None and left > most:", "            if False:", f"{F}::test_nobody_waits_longer_than_a_minute_in_a_chat"),
+    ("a page is done when its rows are there", "web_collect.py", "        rows = self.rows_of(clean)  # the model", "        with self.writing() as db:\n            self._mark(db, url, 'done', '', page)\n        rows = self.rows_of(clean)  # the model", f"{C}::test_a_stop_while_the_model_reads_a_page_loses_no_row"),
+    ("the mark and the rows are one change", "web_collect.py", '        self._mark(db, url, "done", "", page)\n', '        self._mark(db, url, "done", "", page)\n        db.commit()\n', f"{C}::test_a_kill_between_the_mark_and_the_rows_leaves_neither"),
+    ("columns about people", "web_collect.py", "if web_contact.personal(c)), None):", "if False), None):", f"{K}::test_a_column_about_reaching_a_person_is_refused"),
+    ("headings about people", "web_collect.py", '"" if web_contact.personal(h) else h.casefold().strip()', "h.casefold().strip()", f"{K}::test_a_heading_about_people_fills_no_other_column"),
+    ("phones of here and abroad", "web_contact.py", "    if sizes == [4, 4] and whole[0]", "    if False and whole[0]", f"{K}::test_a_way_to_reach_a_person_is_taken_out"),
+    ("a price is no phone", "web_contact.py", "figures or (coded and first) or _MONEY.search(left)", "False", f"{K}::test_a_price_a_size_a_date_or_a_code_stays"),
+    ("a broken letter from a person", "web_store.py", "    if _HALF.search(value):", "    if False:", f"{F}::test_a_helper_that_sends_a_broken_letter_gets_a_sentence"),
+    ("a broken letter from outside", "web_store.py", 'if _HALF.search(text) else got', "if False else got", f"{C}::test_a_page_with_a_broken_letter_is_only_one_page"),
+    ("a list is no text", "web_store.py", "    if not isinstance(value, str):\n        raise WebError(f\"{name} has to be text.\")", "    value = str(value)", f"{P}::test_what_makes_no_sense_gets_a_sentence_and_is_not_kept"),
+    ("a number out of reach", "web_store.py", " or not 0 <= value <= most:", ":", f"{P}::test_what_makes_no_sense_gets_a_sentence_and_is_not_kept"),
+    ("only for me", "web_store.py", '    raise WebError(f"{name} has to be yes or no.")', "    return False", f"{P}::test_only_for_me_is_never_taken_for_everybody"),
 ]  # fmt: skip
 
 

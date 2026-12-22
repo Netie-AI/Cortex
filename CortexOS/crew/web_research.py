@@ -26,7 +26,16 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
-from CortexOS.crew import gather_page, trail, web_check, web_find, web_read, web_store, web_text
+from CortexOS.crew import (
+    gather_page,
+    trail,
+    web_check,
+    web_find,
+    web_packed,
+    web_read,
+    web_store,
+    web_text,
+)
 from CortexOS.crew.web_store import (
     DONE,
     FAILED,
@@ -95,7 +104,7 @@ NOTES = (
     "You take notes from one web page for a piece of research. " + _DATA + " "
     'Answer with JSON only: {"notes": [{"claim": "...", "words": "..."}]}. '
     f"At most {NOTES_EACH} notes, only what helps to answer the smaller question. "
-    "claim: one short sentence in the language of the question that says no more than the page says. "
+    "claim: one short sentence that says no more than the page says, in the language named by write_in, also when the page is in another one. "
     "words: the exact words of the page that say it, copied letter by letter, one piece, 5 to 50 words. Every figure and date in the claim must stand in these words. "
     'If the page does not answer it, give {"notes": []}.'
 )
@@ -109,8 +118,34 @@ WRITE = (
     'Answer with JSON only: {"title": "...", "answer": [{"text": "...", "notes": [1]}], "sections": [{"title": "...", "points": [{"text": "...", "notes": [2, 5]}]}]}. '
     "answer: one to three sentences that answer the question directly. sections: two to six, each with one to five points. "
     "Each text is one or two plain sentences, and names the notes it stands on. Use a figure or a date only when it stands in the words of those notes, written the same way. "
-    "Where notes disagree, say so and name both. No links, no advice that is not in the notes. Write in the language of the question."
+    "Where notes disagree, say so and name both. No links, no advice that is not in the notes. "
+    "Several websites can belong to one company, so speak of sites or pages, not of companies, unless the words name them. "
+    "When the question asks for a month or a year and a note gives a day or an hour, give the figure of the note and then the sum, written out exactly like this: (RM5 x 30 days = RM150). "
+    "Write in the language named by write_in."
 )
+
+
+_TONGUES = {
+    "English": "the of and to in is for what which how do does are a an on per with from much many who when where",
+    "Malay": "yang dan untuk dengan dari pada ini itu apa berapa bagaimana adalah di ke atau siapa bila mana harga oleh tidak",
+    "German": "der die das und ist f\u00fcr mit von wie was welche ein eine den dem nicht auf pro wer wo im",
+    "French": "le la les des et est pour avec de du que quel quelle combien un une dans par sur qui au",
+    "Spanish": "el la los las y es para con de que cu\u00e1nto cu\u00e1l un una en por qui\u00e9n del se",
+}
+
+
+def tongue(text: str) -> str:
+    """The language of a question, by its small words. The model goes by a name better than by "the language of the question": it wrote German notes for an English one."""
+    if re.search("[\u3040-\u30ff]", text):
+        return "Japanese"
+    if re.search("[\uac00-\ud7af]", text):
+        return "Korean"
+    if re.search("[\u4e00-\u9fff]", text):
+        return "Chinese"
+    words = re.findall(r"[^\W\d_]+", text.casefold())
+    found = {name: sum(w in small.split() for w in words) for name, small in _TONGUES.items()}
+    best = max(found, key=lambda name: found[name])
+    return best if found[best] else "the language of the question"
 
 
 def _json(text: str) -> dict[str, Any]:
@@ -121,7 +156,7 @@ def _json(text: str) -> dict[str, Any]:
         with contextlib.suppress(ValueError, RecursionError):
             got, _ = json.JSONDecoder().raw_decode(text[at:])
             if isinstance(got, dict):
-                return got
+                return web_store.mended(got)
         at = text.find("{", at + 1)
     return {}
 
@@ -415,7 +450,7 @@ class Run:
             self.tours.discard(mine)
         text, gone = passages(kept["text"], f"{body['question']} {part['ask']} {part['query']}")
         title = web_find.fair_title(kept["title"], kept["url"])
-        got = self.ask(NOTES, json.dumps({"question": body["question"], "smaller_question": part["ask"]}, ensure_ascii=False) + "\n" + _page_mark(f"{title}\n\n{text}"), 1500)
+        got = self.ask(NOTES, json.dumps({"question": body["question"], "smaller_question": part["ask"], "write_in": tongue(body["question"])}, ensure_ascii=False) + "\n" + _page_mark(f"{title}\n\n{text}"), 1500)
         made = []
         for r in _rows(got.get("notes"), NOTES_EACH):
             claim, words = _line(r.get("claim"), 400), " ".join(str(r.get("words") or "").split())[:900]
@@ -445,7 +480,7 @@ class Run:
         lines = [{"note": n, "about": body["parts"][x["part"]]["ask"], "claim": x["claim"], "words": x["words"], "from": x["owner"]} for n, x in good.items()][:120]
         got: dict[str, Any] = {}
         with contextlib.suppress(WebError):  # the notes stand without the model: they are laid out by rule then
-            got = self.ask(WRITE, json.dumps({"question": body["question"]}, ensure_ascii=False) + "\n" + _page_mark(json.dumps({"notes": lines}, ensure_ascii=False)), 3500)
+            got = self.ask(WRITE, json.dumps({"question": body["question"], "write_in": tongue(body["question"])}, ensure_ascii=False) + "\n" + _page_mark(json.dumps({"notes": lines}, ensure_ascii=False)), 3500)
         made = compose(got, body["question"], body["parts"], good)
         self.write(lambda b: b.update(phase="done", report=made))
 
@@ -544,8 +579,9 @@ def _begin(store: Store, job: str) -> None:
     threading.Thread(target=run.go, daemon=True, name=f"web-research-{job}").start()
 
 
-def start(question: str, depth: str, by: By) -> dict[str, Any]:
-    question = " ".join(str(question or "").split())
+def start(question: Any, depth: Any, by: By) -> dict[str, Any]:
+    question = " ".join(web_packed.unseen(web_store.text_of(question, "The question")).split())
+    depth = web_store.text_of(depth, "How deep")
     if len(question) < 8:
         raise WebError("Write the question in a sentence.")
     if len(question) > MAX_QUESTION:

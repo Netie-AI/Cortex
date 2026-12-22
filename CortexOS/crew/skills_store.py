@@ -278,7 +278,7 @@ class SkillStore:
                 "INSERT INTO skills (id, slug, owner, version, parts, made_from, kind, made_at, made_by, changed_at, changed_by) VALUES (?, ?, ?, 0, '{}', ?, ?, ?, ?, ?, ?)",
                 (sid, row["slug"], owner, made_from, kind, at, who, at, who),
             )
-            for one in list(examples)[:MAX_EXAMPLES]:
+            for one in [e for e in examples if isinstance(e, Mapping)][:MAX_EXAMPLES]:
                 self._add_example(db, sid, one, who)
             self._keep(db, row, parts, who, "Made")
         self.told(who, "made a skill", parts["title"], owner, made_from=made_from)

@@ -183,6 +183,20 @@ async def run_waves(
     )
 
 
+def _not_ours(url: str) -> str:
+    """In a company's own copy an address goes by the same look as every other one (``web_find.look``). ``web_read`` is the tool that can ask."""
+    from CortexOS.crew import bots, web_find
+
+    if not bots.customer_mode():
+        return ""
+    try:
+        _, hits = web_find.look("page", (url or "").strip())
+    except web_find.WebError as exc:
+        return f"DENIED: {exc}"
+    kinds = " and ".join(dict.fromkeys(web_find.KINDS[h["kind"]] for h in hits))
+    return f"DENIED: this address holds {kinds}, so it was not opened. Use web_read, which asks the person first." if hits else ""
+
+
 def web_fetch(
     url: str,
     *,
@@ -192,6 +206,8 @@ def web_fetch(
     """Fetch one public http(s) URL. SSRF guard is not a model argument."""
     from CortexOS.execution.web_tools import fetch as default_fetch
 
+    if no := _not_ours(url):
+        return no
     fn = fetch_fn or default_fetch
     blob = fn(url=(url or "").strip(), max_chars=max_chars, public_only=True)
     if not isinstance(blob, dict):

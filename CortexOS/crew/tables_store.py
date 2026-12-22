@@ -1566,9 +1566,12 @@ class Sheets:
         if r["gone_at"]:
             rows.pop(r["id"], None)
         else:
-            columns = self.cols(r["table_id"])
-            cells = {c: raw for c, raw in json.loads(r["cells"]).items() if c not in columns or _fits(columns[c]["type"], raw)}
-            rows[r["id"]] = {"cells": cells, "place": r["place"], "seq": r["seq"], "by": r["changed_by"], "at": r["changed_at"], "made": r["made_at"]}
+            rows[r["id"]] = {"cells": self.fitting(r["table_id"], json.loads(r["cells"])), "place": r["place"], "seq": r["seq"], "by": r["changed_by"], "at": r["changed_at"], "made": r["made_at"]}
+
+    def fitting(self, table_id: str, cells: Mapping[str, Any]) -> Cells:
+        """Kept cells without those that have the shape of another kind than their column has today."""
+        columns = self.cols(table_id)
+        return {c: raw for c, raw in cells.items() if c not in columns or _fits(columns[c]["type"], raw)}
 
     def rows(self, table_id: str) -> dict[str, dict[str, Any]]:
         if table_id not in self._rows:

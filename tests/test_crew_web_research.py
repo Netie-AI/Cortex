@@ -364,3 +364,40 @@ def test_a_helper_starts_one_and_reads_it_later(web: Net) -> None:
     assert told.startswith("STARTED:") and finished(job)["state"] == "done"
     got = web_find.run_tool("research", {"id": job}, "Buying", HELPER)
     assert "412,000" in got and "http://news.example/ferry" in got and len(got) < 8000
+
+
+# -- what the first real run showed: seven sites, a real model, December 2026
+
+
+@pytest.mark.parametrize(
+    ("claim", "words", "state"),
+    [
+        ("Cold rooms in Klang start from RM5 per pallet per day.", "Refrigerated Cold Room For Rent. Starting from RM5/Pallet Per Day.", web_check.OK),
+        ("The page lists rental prices from RM0.50 per box per day.", "RM0.50/Box Per Day", web_check.OK),
+        ("Cold rooms in Klang start from RM6 per pallet per day.", "Refrigerated Cold Room For Rent. Starting from RM5/Pallet Per Day.", web_check.OUT),
+        ("A pallet starts from RM5 a day, about RM150 a month (RM5 x 30 days = RM150).", "Starting from RM5/Pallet Per Day.", web_check.OK),
+        ("A pallet starts from RM5 a day, about RM160 a month (RM5 x 30 days = RM160).", "Starting from RM5/Pallet Per Day.", web_check.OUT),
+        ("A pallet costs about RM150 a month.", "Starting from RM5/Pallet Per Day.", web_check.OUT),
+        ("A pallet costs RM6 x 30 days = RM180.", "Starting from RM5/Pallet Per Day.", web_check.OUT),
+        ("Prices rose RM5 x 9 = RM45.", "Prices rose from RM5/Pallet Per Day.", web_check.OUT),
+        ("RM150 a pallet (RM5 x 30 days = RM150), and RM200 for two.", "Starting from RM5/Pallet Per Day.", web_check.OUT),
+        ("RM5 x 30 days = USD150 for a pallet.", "Starting from RM5/Pallet Per Day.", web_check.OUT),
+    ],
+)
+def test_prices_as_real_sites_write_them(claim: str, words: str, state: str) -> None:
+    assert web_check.fits(claim, words)[0] == state, web_check.fits(claim, words)
+
+
+def test_a_shown_sum_has_the_sources_of_what_it_was_made_from() -> None:
+    said = "A pallet starts from RM5 a day, about RM150 a month (RM5 x 30 days = RM150)."
+    notes = [(1, "a.my", "RM5 a day for a pallet", "Starting from RM5/Pallet Per Day"), (2, "b.my", "RM5 a day for a pallet", "Pallets start from RM 5 per day"), (3, "c.my", "RM150 fine for a pallet", "a fine of RM150 for a pallet")]
+    assert set(web_check.backing(said, notes)) == {"a.my", "b.my"}
+    assert web_check.figures(said) == web_check.figures("RM5")
+
+
+@pytest.mark.parametrize(
+    ("question", "name"),
+    [("What do cold storage companies in Malaysia charge for one pallet per month?", "English"), ("Berapa harga sewa gudang untuk satu palet?", "Malay"), ("\u9a6c\u6765\u897f\u4e9a\u51b7\u5e93\u4e00\u4e2a\u6258\u76d8\u591a\u5c11\u94b1\uff1f", "Chinese"), ("Was kostet eine Palette im Monat?", "German"), ("Pallet price Klang 2026", "the language of the question")],
+)
+def test_the_model_is_told_the_language_by_its_name(question: str, name: str) -> None:
+    assert web_research.tongue(question) == name

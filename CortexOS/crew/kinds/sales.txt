@@ -1,5 +1,5 @@
 name: Sales
-uses: records, figures, files, loaded, papers, mail, campaign
+uses: records, figures, files, loaded, papers, mail, campaign, calendar, past
 words: sales, sell, deal, deals, quote, quotes, quotation, quotations, lead, leads, customer, customers, follow up, follow-up, jualan, sebut harga, pelanggan
 starter: Which open deals have gone quiet?
 starter: Who bought less than last month?

@@ -142,6 +142,57 @@ def test_a_failure_is_one_sentence(client: TestClient) -> None:
         assert got.status_code == 422 and isinstance(got.json()["detail"], str) and "Traceback" not in got.text
 
 
+HALF = "bad\ud83dword and more"
+WRONG = [None, [], {}, [[]], True, -1, 1.5, 7, 1e308, 10**400, HALF, "\x00", "9" * 400]
+
+
+def _send(c: TestClient, path: str, body: Any) -> Any:
+    return c.post("/crew/web/" + path, content=json.dumps(body), headers={"content-type": "application/json"})
+
+
+@pytest.mark.parametrize("wrong", WRONG, ids=lambda w: str(w)[:12].encode("ascii", "replace").decode())
+def test_what_makes_no_sense_gets_a_sentence_and_is_not_kept(client: TestClient, wrong: Any) -> None:
+    """Every field of every form, with a wrong kind, a number out of reach and half of an emoji."""
+    job = done(client, _send(client, "research", {"question": ASK, "depth": "quick"}).json()["id"])["id"]
+    held = web_store.current().ask("search", "x", [], By())["id"]
+    forms = [("research", {"question": ASK, "depth": "quick"}, ("question", "depth", "only_me")), ("collect", {"start": "http://chairs.example/all/", "what": "product, price", "most": 1}, ("start", "what", "most", "only_me")), (f"research/{job}/go", {}, ("wrap",)), (f"asks/{held}/answer", {}, ("yes",))]
+    for path, body, keys in forms:
+        for key in keys:
+            got = _send(client, path, {**body, key: wrong})
+            assert got.status_code < 500, (path, key, got.text)
+            if got.status_code >= 400:
+                assert isinstance(got.json()["detail"], str) and got.json()["detail"].endswith("."), (path, key, got.text)
+            if wrong == HALF or isinstance(wrong, (list, dict)) and key not in {"depth", "most"} or key == "most" and not (wrong is None or wrong == 7):
+                assert got.status_code == 422, (path, key, got.text)
+    for path in ("research", "collect", "outs", "asks", "state"):
+        assert client.get("/crew/web/" + path).status_code == 200, path
+    assert client.get("/crew/web/asks").json()[0]["id"] == held  # a word that is neither yes nor no is no answer
+    for run in [*web_collect._running.values(), *web_research._running.values()]:
+        run.cut()
+
+
+@pytest.mark.parametrize("raw", [b"", b"{", b"[1]", b'"x"', b"\xff\xfe", b'{"question": "\xed\xa0\xbd"}', b"[" * 100_000, b'{"most": ' + b"9" * 6000 + b"}", b'{"question": NaN}'])
+def test_a_body_that_is_no_form_gets_a_sentence(client: TestClient, raw: bytes) -> None:
+    for path in ("research", "collect"):
+        got = client.post("/crew/web/" + path, content=raw, headers={"content-type": "application/json"})
+        assert got.status_code == 422 and isinstance(got.json()["detail"], str), got.text
+
+
+@pytest.mark.parametrize("path", ["outs?before={}", "outs?limit={}", "research?limit={}", "research?offset={}", "collect?limit={}", "collect?offset={}", "research/x/words/{}"])
+def test_a_wrong_number_in_an_address_gets_a_sentence(client: TestClient, path: str) -> None:
+    for wrong in ("9" * 40, "abc", "-1", "1e5", "%ED%A0%BD", "%00", "1.5"):
+        got = client.get("/crew/web/" + path.format(wrong))
+        assert got.status_code == (404 if path.endswith("words/{}") and wrong == "" else 422) and isinstance(got.json()["detail"], str), (wrong, got.text)
+    assert client.get("/crew/web/" + path.format("1")).status_code in {200, 404}
+
+
+def test_only_for_me_is_never_taken_for_everybody(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(web_routes, "person", lambda: Person("ann", "Ann", "member"))
+    monkeypatch.setattr(signin, "enabled", lambda: True)
+    assert _send(client, "research", {"question": ASK, "depth": "quick", "only_me": "true"}).status_code == 422
+    assert client.get("/crew/web/research").json()["total"] == 0
+
+
 def test_another_company_has_its_own(client: TestClient, tmp_path: Path) -> None:
     done(client, client.post("/crew/web/research", json={"question": ASK, "depth": "quick"}).json()["id"])
     first = web_store.current()

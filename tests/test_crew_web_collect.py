@@ -171,6 +171,87 @@ def test_after_a_restart_it_goes_on_with_the_next_page(web: Net) -> None:
     assert not set(again) & (set(before) - {"kettles/k3"}), "a page was read twice"
 
 
+def boxes(web: Net, many: int = 4) -> None:
+    """Pages that only the model can read, slowly. The first one has nothing for the table."""
+    web.page("boxes.example/", "<title>shop</title><p>Welcome to the shop of boxes and many other things.</p>" + "".join(f'<a href="/b{n}">b{n}</a>' for n in range(many)))
+    for n in range(many):
+        web.page(f"boxes.example/b{n}", f"<title>x{n}</title><p>The famous box number {n} can be yours today and it weighs exactly {n + 2} kilos when full.</p>")
+
+    def rows(page: str) -> list[dict[str, str]]:
+        n = page.split("box number ")[1][0] if "box number " in page else ""
+        return [{"thing": f"box number {n}", "weight": f"{int(n) + 2} kilos"}] if n else []
+
+    web.model.rows = rows
+
+
+def test_a_stop_while_the_model_reads_a_page_loses_no_row(web: Net) -> None:
+    boxes(web)
+    web.model.slow = 0.4
+    job = web_collect.start("http://boxes.example/", "thing, weight", 20, ME)["id"]
+    until(lambda: "b1" in web.paths("boxes.example"))
+    time.sleep(0.15)  # the page is here, and the model is at it
+    web_collect.stop(job, "person")
+    v = web_collect.view(job, "person")
+    assert v["count"]["done"] == len(v["rows"]) + 1  # the first page has none; every other page that is done has its row
+    until(lambda: job not in web_collect._running)
+    web.model.slow = 0
+    web_collect.go_on(job, "person")
+    v = finished(job)
+    assert v["state"] == "done" and sorted(r[0] for r in table(v)) == [f"box number {n}" for n in range(4)]
+
+
+@pytest.mark.parametrize("at", ["_first", "one"])
+@pytest.mark.parametrize("where", ["_mark", "add", "_cell"])
+def test_a_kill_between_the_mark_and_the_rows_leaves_neither(web: Net, monkeypatch: pytest.MonkeyPatch, at: str, where: str) -> None:
+    """The program ends at that moment. After it the page is still to do, and it is read once more."""
+    boxes(web)
+    web.model.rows = lambda _page: []
+    web.page("boxes.example/", "<title>Box zero</title><p>Price: RM 5</p><p>All of our boxes are made of wood and of steel.</p>" + "".join(f'<a href="/b{n}">b</a>' for n in range(3)))
+    for n in range(3):
+        web.page(f"boxes.example/b{n}", f"<title>Box {n}</title><p>Price: RM {n + 10}</p><p>A box that is made of wood and of steel.</p>")
+
+    class Killed(BaseException):
+        pass
+
+    home = web_collect.Run if where != "_cell" else web_collect
+    real, left = getattr(home, where), {"n": {"_first": 0, "one": 1}[at] * (2 if where == "_cell" else 1)}
+
+    def dies(*args: Any, **more: Any) -> Any:
+        got = real(*args, **more)
+        left["n"] -= 1
+        if left["n"] < 0:
+            raise Killed
+        return got
+
+    monkeypatch.setattr(home, where, dies)
+    monkeypatch.setattr("threading.excepthook", lambda _args: None)
+    job = web_collect.start("http://boxes.example/", "name, price", 20, ME)["id"]
+    until(lambda: job not in web_collect._running)
+    v = web_collect.view(job, "person")
+    assert v["state"] == "running" and len(v["rows"]) == v["count"]["done"], (v["count"], table(v))
+    monkeypatch.setattr(home, where, real)
+    web_collect.wake(web_store.current())
+    v = finished(job)
+    assert v["state"] == "done" and sorted(table(v)) == [("Box 0", "RM 10"), ("Box 1", "RM 11"), ("Box 2", "RM 12"), ("Box zero", "RM 5")]
+
+
+def test_a_page_with_a_broken_letter_is_only_one_page(web: Net) -> None:
+    """Half of an emoji in what a page or a model says cannot be kept, and ended the whole table."""
+    web.page("odd.example/", '<script type="application/ld+json">{"@type": "Product", "name": "Lamp \\ud83d", "offers": {"price": "5"}}</script>' + article("Lamps", "A lamp that shines all night and all day."))
+    web.model.rows = lambda _p: [{"product": "Lamp \ud83d", "colour": "all night \ud83d"}]
+    v = finished(web_collect.start("http://odd.example/", "product, price, colour", 5, ME)["id"])
+    assert v["state"] == "done" and table(v) == [("Lamp \ufffd", "5", "")]
+
+
+def test_a_helpers_table_is_not_asked_about_for_what_the_site_itself_names(web: Net) -> None:
+    web.page("shop.example/", article("Shop", "One shop with things for the house and the garden.", more='<a href="/p?id=1&utm_source=x">One</a>'))
+    web.page("shop.example/sitemap.xml", "<urlset><url><loc>http://shop.example/p?id=2</loc></url><url><loc>http://shop.example/v/x7Kq9fZaB3kL0qWe2mNp</loc></url></urlset>", headers={"content-type": "application/xml"})
+    for at, name in (("p?id=1", "One"), ("p?id=2", "Two"), ("v/x7Kq9fZaB3kL0qWe2mNp", "Three")):
+        web.page("shop.example/" + at, article(name, "Price: RM 7"))
+    v = finished(web_collect.start("http://shop.example/", "product, price", 9, HELPER)["id"])
+    assert v["state"] == "done" and sorted(r[0] for r in table(v)) == ["One", "Three", "Two"]
+
+
 def test_a_job_that_was_stopped_takes_nothing_more(web: Net) -> None:
     """Also when the thread that works on it has not heard of the stop yet."""
     store = web_store.current()

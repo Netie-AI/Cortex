@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -69,6 +70,49 @@ class WebError(ValueError):
     def __init__(self, text: str, code: int = 422) -> None:
         super().__init__(text)
         self.code = code
+
+
+_HALF = re.compile("[\ud800-\udfff]")
+
+
+def text_of(value: Any, name: str) -> str:
+    """What somebody gave us, as text. A list, a number or half of an emoji is no text, and is said to be none before it is kept."""
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise WebError(f"{name} has to be text.")
+    if _HALF.search(value):
+        raise WebError(f"{name} holds a broken letter, such as half of an emoji. Type it again.")
+    return value
+
+
+def number_of(value: Any, name: str, most: int = 2**53) -> int:
+    """A whole number, or nothing at all for 0."""
+    if value is None or value == "":
+        return 0
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, str) and re.fullmatch(r"\d{1,16}", value.strip(), re.A):
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= most:
+        raise WebError(f"{name} has to be a whole number.")
+    return value
+
+
+def flag_of(value: Any, name: str) -> bool:
+    if value is None or isinstance(value, bool):
+        return bool(value)
+    raise WebError(f"{name} has to be yes or no.")
+
+
+def mended(got: Any) -> Any:
+    """JSON from outside with every half of a letter replaced: one of those cannot be kept, and would end the whole job."""
+    text = json.dumps(got, ensure_ascii=False)
+    return json.loads(_HALF.sub("\ufffd", text)) if _HALF.search(text) else got
+
+
+def loads(text: str) -> Any:
+    return mended(json.loads(text))
 
 
 @dataclass(frozen=True)
@@ -134,6 +178,11 @@ class Store:
         bare = url.split("#", 1)[0]
         with self.db() as db:
             return db.execute("SELECT 1 FROM met WHERE url = ? AND owner IN ('', ?)", (bare, owner)).fetchone() is not None
+
+    def met_host(self, host: str, owner: str) -> bool:
+        """Whether a search or a page named this website before."""
+        with self.db() as db:
+            return any(db.execute("SELECT 1 FROM met WHERE url >= ? AND url < ? AND owner IN ('', ?) LIMIT 1", (f"{scheme}://{host}/", f"{scheme}://{host}0", owner)).fetchone() for scheme in ("https", "http"))
 
     def meet(self, urls: list[str], owner: str) -> None:
         with self.db() as db:

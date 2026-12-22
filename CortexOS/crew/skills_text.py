@@ -21,7 +21,7 @@ MOST_FILES, FILE_CHARS, FILES_CHARS = 8, 20_000, 60_000
 FILE_KINDS = (".md", ".txt", ".csv", ".json")
 
 #: What a skill can need, in the person's words, and the tools behind it. The names are the switches of a helper.
-NEEDS: dict[str, tuple[str, tuple[str, ...]]] = {**helper_kinds.USES, "docs": (helper_kinds.USES["docs"][0], ("doc_find", "doc_read", "doc_new", "doc_suggest"))}
+NEEDS: dict[str, tuple[str, tuple[str, ...]]] = dict(helper_kinds.USES)
 BLANK = re.compile(r"\{([^{}\n]{1,40})\}")
 
 LINES: dict[str, int] = {"title": 60, "what": 140, "when": 400, "second_by": 80, "second": 400}
@@ -116,7 +116,7 @@ def tidy(given: Mapping[str, Any]) -> dict[str, Any]:
     out["lessons"], out["files"] = _lessons(given.get("lessons")), _files(given.get("files"))
     uses, words = given.get("uses"), given.get("words") or 0
     out["uses"] = [u for u in dict.fromkeys(str(u) for u in uses) if u in NEEDS] if isinstance(uses, list | tuple) else []
-    out["words"] = min(max(int(words), 0), 5000) if isinstance(words, int | float) or str(words).isdigit() else 0
+    out["words"] = min(int(str(words)), 5000) if re.fullmatch("[0-9]{1,9}", str(words)[:20]) else 0
     out["more"] = plain(given.get("more")).strip()
     if out["second_by"] and not out["second"]:
         out["second"] = "Read it against this page and say what is wrong."

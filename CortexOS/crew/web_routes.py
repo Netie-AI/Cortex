@@ -1,6 +1,6 @@
 """HTTP routes for the Online page: research, collecting, what went out, and the yes that lets something out. Customer mode only.
 
-The yes is a press of a person on this page (``mail_routes.hand``), and no tool reaches it.
+The yes is a press of a person on this page, checked as for a mail, and no tool reaches it.
 """
 
 from __future__ import annotations
@@ -51,6 +51,8 @@ def _plain_errors() -> Iterator[None]:
         raise HTTPException(409, str(exc)) from exc
     except (WebError, DocError) as exc:
         raise HTTPException(exc.code, str(exc)) from exc
+    except UnicodeEncodeError as exc:  # nothing with half of a letter gets this far; if one does, it is said and not kept
+        raise HTTPException(422, "This holds a broken letter, such as half of an emoji. Type it again.") from exc
 
 
 def _price(tokens_in: int, tokens_out: int) -> dict[str, str] | None:
@@ -121,7 +123,13 @@ def build_web_router(crew: CrewApp, *, model: Callable[[str, str, int], web_rese
         here = me()
         if str(getattr(here, "role", "")) == "viewer":
             raise HTTPException(403, "You can read here. Ask the owner if you should be able to start something.")
-        return By("person" if not signin.enabled() else here.name, here.id if body.get("only_me") is True and signin.enabled() else "")
+        alone = web_store.flag_of(body.get("only_me"), "Only for me")  # a word in its place must not make it everybody's
+        return By("person" if not signin.enabled() else here.name, here.id if alone and signin.enabled() else "")
+
+    def number(value: str, name: str) -> int:
+        """A number in the address. FastAPI would answer a wrong one with a list, and the page shows sentences."""
+        with _plain_errors():
+            return web_store.number_of(value, name)
 
     def may_change() -> str:
         here = me()
@@ -148,13 +156,13 @@ def build_web_router(crew: CrewApp, *, model: Callable[[str, str, int], web_rese
     # -- research
 
     @router.get("/research")
-    def researches(limit: int = 60, offset: int = 0) -> dict[str, Any]:
-        return web_research.listing(me().id, limit, offset)
+    def researches(limit: str = "60", offset: str = "0") -> dict[str, Any]:
+        return web_research.listing(me().id, number(limit, "limit"), number(offset, "offset"))
 
     @router.post("/research")
     def research(body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
         with _plain_errors():
-            return web_research.start(str(body.get("question") or ""), str(body.get("depth") or "normal"), mine(body))
+            return web_research.start(body.get("question"), body.get("depth") or "normal", mine(body))
 
     @router.get("/research/{job}")
     def one_research(job: str) -> dict[str, Any]:
@@ -164,9 +172,9 @@ def build_web_router(crew: CrewApp, *, model: Callable[[str, str, int], web_rese
             return got
 
     @router.get("/research/{job}/words/{note}")
-    def words(job: str, note: int) -> dict[str, Any]:
+    def words(job: str, note: str) -> dict[str, Any]:
         with _plain_errors():
-            return web_research.words_behind(job, note, me().id)
+            return web_research.words_behind(job, number(note, "The number of the claim"), me().id)
 
     @router.post("/research/{job}/stop")
     def stop_research(job: str) -> dict[str, Any]:
@@ -177,7 +185,7 @@ def build_web_router(crew: CrewApp, *, model: Callable[[str, str, int], web_rese
     @router.post("/research/{job}/go")
     def go_research(job: str, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
         with _plain_errors():
-            web_research.go_on(job, may_change(), wrap=body.get("wrap") is True)
+            web_research.go_on(job, may_change(), wrap=web_store.flag_of(body.get("wrap"), "Write it up"))
             return web_research.view(job, me().id)
 
     @router.post("/research/{job}/doc")
@@ -203,13 +211,13 @@ def build_web_router(crew: CrewApp, *, model: Callable[[str, str, int], web_rese
     # -- collecting
 
     @router.get("/collect")
-    def collects(limit: int = 60, offset: int = 0) -> dict[str, Any]:
-        return web_collect.listing(me().id, limit, offset)
+    def collects(limit: str = "60", offset: str = "0") -> dict[str, Any]:
+        return web_collect.listing(me().id, number(limit, "limit"), number(offset, "offset"))
 
     @router.post("/collect")
     def collect(body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
         with _plain_errors():
-            return web_collect.start(str(body.get("start") or ""), str(body.get("what") or ""), web_find._whole(body.get("most")), mine(body))
+            return web_collect.start(body.get("start"), body.get("what"), body.get("most"), mine(body))
 
     @router.get("/collect/{job}")
     def one_collect(job: str) -> dict[str, Any]:
@@ -257,8 +265,10 @@ def build_web_router(crew: CrewApp, *, model: Callable[[str, str, int], web_rese
     # -- what went out, and what waits
 
     @router.get("/outs")
-    def outs(before: int = 0, q: str = "", kind: str = "", limit: int = 60) -> dict[str, Any]:
-        return with_store().outs(me().id, before=before, q=q.strip()[:100], kind=kind if kind in {"search", "page", "collect"} else "", limit=limit)
+    def outs(before: str = "0", q: str = "", kind: str = "", limit: str = "60") -> dict[str, Any]:
+        with _plain_errors():
+            q = web_store.text_of(q, "What to look for")
+        return with_store().outs(me().id, before=number(before, "before"), q=q.strip()[:100], kind=kind if kind in {"search", "page", "collect"} else "", limit=number(limit, "limit"))
 
     @router.get("/pages/{page}")
     def kept(page: str) -> dict[str, Any]:
@@ -273,7 +283,10 @@ def build_web_router(crew: CrewApp, *, model: Callable[[str, str, int], web_rese
     async def answer(ask_id: str, request: Request, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
         from CortexOS.crew.mail_routes import hand
 
-        yes = body.get("yes") is True
+        with _plain_errors():
+            yes = web_store.flag_of(body.get("yes"), "The answer")
+            if body.get("yes") is None:
+                raise WebError("Say yes or no.")
         if yes:
             hand(request)  # like Send: a press of this person on this page, and not while a helper moves the mouse
         with _plain_errors():

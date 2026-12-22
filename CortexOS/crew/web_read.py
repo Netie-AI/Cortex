@@ -12,14 +12,15 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from typing import Any
 from urllib.parse import urlsplit
 
-from CortexOS.crew import gather_page, gather_pdf, web_find, web_store, web_text
+from CortexOS.crew import gather_page, gather_pdf, web_find, web_packed, web_store, web_text
 from CortexOS.crew.web_store import By, WebError
 
 GAP_S = 2.0
+LONGEST_S = 60.0  # nobody in a chat waits longer than this for a page
 MAX_WORDS = web_text.MAX_TEXT
 
 
@@ -28,43 +29,72 @@ class Refused(WebError):
 
 
 class Pace:
-    """When each site may be asked again."""
+    """When each site was asked last, and how long it wants to be left alone in between."""
 
     def __init__(self) -> None:
-        self._next: dict[str, float] = {}
+        self._last: dict[str, float] = {}
+        self._slow: dict[str, float] = {}
         self._lock = threading.Lock()
 
-    def wait(self, host: str, gap: float, stop: threading.Event | None = None) -> float:
-        with self._lock:
-            now = time.monotonic()
-            at = max(now, self._next.get(host, 0.0))
-            self._next[host] = at + gap
-            if len(self._next) > 2000:
-                self._next = {h: t for h, t in self._next.items() if t > now}
-        left = at - now
-        if left > 0:
-            (stop or threading.Event()).wait(left)
-        return max(0.0, left)
+    def gap(self, host: str) -> float:
+        return max(GAP_S, self._slow.get(host, 0.0))
 
-    def hold(self, host: str, gap: float) -> None:
-        """Nothing to this site for ``gap`` seconds from now: after a restart nobody knows when it was asked last."""
+    def learn(self, host: str, delay: float) -> None:
+        """What the robots.txt of this site asks for (``Crawl-delay``). It holds for everybody here, whoever read it."""
         with self._lock:
-            self._next[host] = max(self._next.get(host, 0.0), time.monotonic() + gap)
+            if delay > 0:
+                self._slow[host] = delay
+            else:
+                self._slow.pop(host, None)
+
+    def wait(self, host: str, stop: threading.Event | None = None, *, most: float | None = None, free: bool = False) -> float:
+        """Wait for the turn and take it. ``free`` takes it at once: a page right after its own robots.txt."""
+        stop, began = stop or threading.Event(), time.monotonic()
+        while True:
+            with self._lock:
+                now, gap = time.monotonic(), self.gap(host)
+                left = 0.0 if free or stop.is_set() else self._last.get(host, -1e9) + gap - now
+                if left <= 0:
+                    self._last[host] = now
+                    if len(self._last) > 2000:
+                        self._last = {h: t for h, t in self._last.items() if t + self.gap(h) > now}
+                    return now - began
+            if most is not None and left > most:
+                raise gather_page.PageError(f"This site asks programs to wait {gap:.0f} seconds between two pages, and it was asked a moment ago. Try it again later.")
+            stop.wait(left)
+
+    def hold(self, host: str) -> None:
+        """As if it was asked just now: after a restart nobody knows when that was."""
+        with self._lock:
+            self._last[host] = time.monotonic()
 
 
 pace = Pace()
 
 
-def tour(*, stop: threading.Event | None = None, before: Callable[[str], None] | None = None) -> gather_page.Tour:
-    """For pages of any site: 2 seconds between two pages of the same one. Its robots.txt comes with the first page."""
+def turn(url: str, on: gather_page.Tour, stop: threading.Event | None = None, *, most: float | None = None, free: bool = False) -> float:
+    """The one pause before every request of a chat, of research and of collecting: 2 seconds, or what the site asks for when that is longer."""
+    host = (urlsplit(url).hostname or "").casefold()
+    if rules := [r.delay for at, r in list(on.rules.items()) if (urlsplit(at).hostname or "").casefold() == host]:
+        pace.learn(host, max(rules))
+    return pace.wait(host, stop, most=most, free=free)
+
+
+def tour(*, stop: threading.Event | None = None) -> gather_page.Tour:
+    """For pages of any site. The robots.txt of a site waits like a page does, and its page follows it without another wait."""
+    fresh: set[str] = set()
 
     def gate(url: str) -> float:
         parts = urlsplit(url)
-        if before:
-            before(url)
-        return 0.0 if parts.path == "/robots.txt" else pace.wait(parts.hostname or "", GAP_S, stop)
+        host = (parts.hostname or "").casefold()
+        waited = turn(url, made, stop, most=LONGEST_S, free=host in fresh)
+        fresh.discard(host)
+        if parts.path == "/robots.txt":
+            fresh.add(host)
+        return waited
 
-    return gather_page.Tour(gate)
+    made = gather_page.Tour(gate)
+    return made
 
 
 def words_of(page: gather_page.Page) -> tuple[str, str, dict[str, Any], web_text.Clean | None]:
@@ -105,7 +135,7 @@ def refusal(exc: gather_page.PageError) -> WebError:
 def read(url: str, by: By, *, job: str = "", allowed: Iterable[str] = (), by_tour: gather_page.Tour | None = None, kind: str = "page") -> tuple[dict[str, Any], web_text.Clean | None]:
     """The page as it is kept, and how it was read. Raises ``NeedsYes``, ``Refused`` or ``WebError`` with one sentence."""
     store = web_store.current()
-    url = str(url or "").strip()
+    url = web_packed.unseen(web_store.text_of(url, "The address")).strip()
     if "://" not in url and "." in url:
         url = "https://" + url
     url = web_find.tidy(url)
@@ -126,8 +156,9 @@ def read(url: str, by: By, *, job: str = "", allowed: Iterable[str] = (), by_tou
         store.came(line, str(exc))
         raise
     kept = store.keep_page(url, page.url, title, text, about, by.owner)
-    if clean:
-        store.meet([u for u, _ in clean.links if web_find.may_open(u)], by.owner)
+    # Where the site sent us, and what it names. Not the address that was asked for: a yes for that one was for once
+    met = [web_find.tidy(u) for u in (page.url, *(u for u, _ in (clean.links if clean else ()))) if web_find.may_open(u)]
+    store.meet([u for u in met if u != url], by.owner)
     store.came(line, "read", kept["id"])
     return kept, clean
 

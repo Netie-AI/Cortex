@@ -1,5 +1,5 @@
 name: Chief of staff
-uses: records, figures, files, loaded, papers, plan, mail, docs, campaign, team
+uses: records, figures, files, loaded, papers, plan, mail, docs, campaign, web, calendar, tables, past, team
 words: chief, staff, brief, briefing, everything, organise, organize, coordinate, overview, plan my, assistant, urus, ringkas
 starter: What needs me today, and in what order?
 starter: What changed in the company since Friday?

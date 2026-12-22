@@ -98,7 +98,7 @@ CREATE INDEX IF NOT EXISTS found_state ON found (look, state, id);
 CREATE TABLE IF NOT EXISTS docs (
     n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, owner TEXT NOT NULL, owner_name TEXT NOT NULL, folder TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL,
     at TEXT NOT NULL, brought TEXT NOT NULL, words INTEGER NOT NULL, hidden TEXT NOT NULL, notes TEXT NOT NULL, mark TEXT NOT NULL, words_mark TEXT NOT NULL, sketch BLOB NOT NULL,
-    name_key TEXT NOT NULL, family TEXT NOT NULL, newest INTEGER NOT NULL DEFAULT 1, also TEXT NOT NULL DEFAULT '[]', shared TEXT NOT NULL DEFAULT '', gone TEXT NOT NULL DEFAULT '', body BLOB NOT NULL
+    name_key TEXT NOT NULL, family TEXT NOT NULL, newest INTEGER NOT NULL DEFAULT 1, newest_open INTEGER NOT NULL DEFAULT 1, also TEXT NOT NULL DEFAULT '[]', shared TEXT NOT NULL DEFAULT '', gone TEXT NOT NULL DEFAULT '', body BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS docs_mark ON docs (owner, mark);
 CREATE INDEX IF NOT EXISTS docs_words ON docs (owner, words_mark);
@@ -120,8 +120,10 @@ def now() -> str:
 def clean_path(raw: Any) -> str:
     """Where it lay, to show and to sort by. It is never used as a path here."""
     text = re.sub(r"[\x00-\x1f\x7f]", "", str(raw or "")).replace("\\", "/")
-    steps = [s.strip()[:120] for s in text.split("/") if s.strip() not in {"", ".", ".."}]
-    return "/".join([*steps[:-1][:12], *steps[-1:]]) or "unnamed"
+    steps = [s.strip() for s in text.split("/") if s.strip() not in {"", ".", ".."}]
+    stem, dot, ending = steps[-1].rpartition(".") if steps else ("", "", "")
+    last = f"{stem[: 119 - len(ending)]}.{ending}" if dot and stem and len(ending) < 12 else steps[-1][:120] if steps else ""  # a long name keeps its ending: that says what it is
+    return "/".join([*(s[:120] for s in steps[:-1][:12]), *([last] if last else [])]) or "unnamed"
 
 
 def _pack(value: Any) -> bytes:
@@ -931,14 +933,19 @@ class PastWork:
 
     @staticmethod
     def _order(db: sqlite3.Connection, family: str) -> None:
-        """Which of them is the newest: by the number in the names when each has one, else by date."""
-        rows = db.execute("SELECT id, title, at, newest, n FROM docs WHERE family = ? AND gone = ''", (family,)).fetchall()
+        """Which of them is the newest: by the number in the names when each has one, else by date.
+
+        ``newest_open`` is the same among those that are shared: others must not see that a newer private one exists.
+        """
+        rows = db.execute("SELECT id, title, at, newest, newest_open, shared, n FROM docs WHERE family = ? AND gone = ''", (family,)).fetchall()
         if not rows:
             return
-        first = in_order(rows)[0]["id"]
+        order = in_order(rows)
+        first, first_open = order[0]["id"], next((r["id"] for r in order if r["shared"]), "")
         for r in rows:
-            if bool(r["newest"]) != (r["id"] == first):
-                db.execute("UPDATE docs SET newest = ? WHERE id = ?", (int(r["id"] == first), r["id"]))
+            now_ = int(r["id"] == first), int(r["id"] == first_open)
+            if (r["newest"], r["newest_open"]) != now_:
+                db.execute("UPDATE docs SET newest = ?, newest_open = ? WHERE id = ?", (*now_, r["id"]))
                 db.execute("INSERT INTO changes (id) VALUES (?)", (r["id"],))
 
     @staticmethod
@@ -960,6 +967,8 @@ class PastWork:
 
     #: The one rule, as SQL. Its argument is the id of who asks.
     SEEN = "gone = '' AND (shared != '' OR owner = ?)"
+    #: Whether it is the newest version for who asks. Its argument is the same.
+    NEWEST = "CASE WHEN owner = ? THEN newest ELSE newest_open END"
 
     def visible(self, doc: str, person: str) -> bool:
         with self.view() as db:
@@ -977,7 +986,7 @@ class PastWork:
         mine = r["owner"] == person
         return {
             "id": r["id"], "title": r["title"], "folder": r["folder"], "kind": r["kind"], "at": r["at"], "words": r["words"], "hidden": json.loads(r["hidden"]), "mine": mine,
-            "shared": bool(r["shared"]), "from": "" if mine else r["owner_name"], "newest": bool(r["newest"]),
+            "shared": bool(r["shared"]), "from": "" if mine else r["owner_name"], "newest": bool(r["newest"] if mine else r["newest_open"]),
         }  # fmt: skip
 
     def family(self, db: sqlite3.Connection, family: str, person: str) -> list[dict[str, Any]]:
@@ -1000,8 +1009,9 @@ class PastWork:
         """What this person can see, by folder: their own and what others shared."""
         with self.view() as db:
             rows = db.execute(
-                "SELECT folder, owner, owner_name, COUNT(*) AS n, SUM(shared != '') AS shared, SUM(newest) AS newest, MAX(at) AS last, SUM(hidden != '{}') AS private, group_concat(DISTINCT kind) AS kinds"
-                f" FROM docs WHERE {self.SEEN} GROUP BY owner, folder ORDER BY folder COLLATE NOCASE", (person,),
+                "SELECT folder, owner, owner_name, COUNT(*) AS n, SUM(shared != '') AS shared, SUM("
+                f"{self.NEWEST}) AS newest, MAX(at) AS last, SUM(hidden != '{{}}') AS private, group_concat(DISTINCT kind) AS kinds"
+                f" FROM docs WHERE {self.SEEN} GROUP BY owner, folder ORDER BY folder COLLATE NOCASE", (person, person),
             ).fetchall()  # fmt: skip
             last = db.execute("SELECT value FROM meta WHERE name = ?", (f"last:{person}",)).fetchone()
             putting = db.execute("SELECT id, kept FROM looks WHERE owner = ? AND state = ?", (person, KEEPING)).fetchone()
@@ -1018,7 +1028,7 @@ class PastWork:
 
     def documents(self, person: str, *, folder: str | None = None, mine: bool | None = None, kind: str = "", offset: int = 0, limit: int = 100) -> dict[str, Any]:
         """The newest version of each, last changed first."""
-        where, args = [self.SEEN, "newest = 1"], [person]
+        where, args = [self.SEEN, f"({self.NEWEST}) = 1"], [person, person]
         if folder is not None:
             where.append("folder = ?")
             args.append(folder)
@@ -1045,10 +1055,12 @@ class PastWork:
         like = re.sub(r"([%_\\])", r"\\\1", folder) + "/%"
         args = (folder, like if folder else "\\\\none", person)
         with self.db() as db:
-            rows = db.execute(f"SELECT id FROM docs WHERE {under} AND owner = ? AND gone = '' AND shared {'=' if on else '!='} ''", args).fetchall()
+            rows = db.execute(f"SELECT id, family FROM docs WHERE {under} AND owner = ? AND gone = '' AND shared {'=' if on else '!='} ''", args).fetchall()
             for r in rows:
                 db.execute("UPDATE docs SET shared = ? WHERE id = ?", (now() if on else "", r["id"]))
                 db.execute("INSERT INTO changes (id) VALUES (?)", (r["id"],))
+            for family in {r["family"] for r in rows}:
+                self._order(db, family)
         if not rows:
             raise PastError("There is nothing in this folder to share." if on else "Nothing in this folder is shared.", 404)
         self.told(name, "past.share" if on else "past.unshare", f"folder {folder or 'without a name'}" if on else "a folder of old work", **({"documents": len(rows)} if on else {}))
@@ -1110,7 +1122,7 @@ class PastWork:
                     gone.append((KIND, doc))
                     continue
                 text = "\n".join(p["text"] for p in _unpack(r["body"]))
-                place = ", ".join(x for x in (WHERE, r["folder"][:80], "" if r["newest"] else "an older version") if x)
+                place = ", ".join(x for x in (WHERE, r["folder"][:80], "" if (r["newest_open"] if r["shared"] else r["newest"]) else "an older version") if x)
                 fresh.append({"kind": KIND, "id": doc, "title": r["title"], "text": f"{text}\n{r['folder']}", "where": place, "go": f"past/doc/{doc}", "at": r["at"], "who_may_see": None if r["shared"] else [r["owner"]]})
         at["c"] = rows[-1]["c"] if rows else at["c"]
         return fresh, gone, json.dumps(at), len(rows) == BATCH
@@ -1168,7 +1180,7 @@ class PastWork:
                 parts = _unpack(r["body"])
                 score, best, told = _answers(concepts, weights, r["title"], r["folder"], parts)
                 was = out.get(r["family"])
-                if was is not None and was["_score"] + 0.05 * was["newest"] >= score + 0.05 * r["newest"]:
+                if was is not None and was["_score"] + 0.05 * was["newest"] >= score + 0.05 * self.shown(r, person)["newest"]:
                     continue  # of two versions that answer alike, the newest
                 versions = self.family(db, r["family"], person)
                 newest = next((v for v in versions if v["newest"]), versions[0])
