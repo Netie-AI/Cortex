@@ -452,10 +452,10 @@ async def test_table_calc_answers_in_customer_mode_only(rig, monkeypatch) -> Non
 
 
 BASE = {
-    "manager_charter": "5a9f146fb59e190b",
+    "manager_charter": "797945eb97279c69",
     "teammate_charter": "7f259423ca3c2078",
-    "manager_tools": "8ab58d887daf8a24",
-    "teammate_tools": "353664cb6e78eac1",
+    "manager_tools": "ace2974df0551237",
+    "teammate_tools": "7eba9968977afb4d",
 }
 
 
@@ -465,7 +465,7 @@ def _digest(value: Any) -> str:
 
 @pytest.mark.asyncio
 async def test_default_mode_is_unchanged(rig) -> None:
-    """Hashes taken from the base commit e76649d. A deliberate charter or tool edit
+    """Hashes taken from 503bde5, the last commit without this feature. A deliberate charter or tool edit
     updates them; this feature must not."""
     space = rig.store.create_space("Bot")["id"]
     bots.BotStore(rig.store).set_job(space, "Watch stock")

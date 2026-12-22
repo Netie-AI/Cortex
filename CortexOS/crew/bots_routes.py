@@ -128,6 +128,19 @@ def _save(ws: SpaceWorkspace, path: Path, data: bytes) -> dict[str, Any]:
     return {"path": path.relative_to(ws.root).as_posix(), "size": len(data)}
 
 
+def _save_readable(ws: SpaceWorkspace, path: Path, data: bytes) -> dict[str, Any]:
+    """Save, and give an Excel workbook CSV copies that a helper can read."""
+    saved = _save(ws, path, data)
+    if path.suffix.lower() not in {".xlsx", ".xlsm"}:
+        return saved
+    try:
+        copies = sheets.to_csv(path)
+    except sheets.SheetError as exc:
+        return {**saved, "made": [], "note": str(exc)}
+    made = [_save(ws, path.with_name(n), t.encode("utf-8"))["path"] for n, t in copies.items()]
+    return {**saved, "made": made, "note": ""}
+
+
 def _preview(ws: SpaceWorkspace, path: Path) -> dict[str, Any]:
     rel = path.relative_to(ws.root).as_posix()
     suffix = path.suffix.lower()
@@ -295,7 +308,7 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
             body += chunk
             if len(body) > MAX_UPLOAD:
                 raise HTTPException(413, TOO_BIG)
-        return await asyncio.to_thread(_save, ws, target, bytes(body))
+        return await asyncio.to_thread(_save_readable, ws, target, bytes(body))
 
     @router.get("/bots/{bot_id}/routines")
     async def list_routines(bot_id: str) -> list[dict[str, Any]]:

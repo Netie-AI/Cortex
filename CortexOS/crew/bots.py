@@ -47,6 +47,7 @@ BOT_COLORS = ("#388bfd", "#39d353", "#d29922", "#f778ba", "#58a6ff", "#f85149", 
 ESTATE_TOOLS = frozenset(
     {
         "netie_board",
+        "run_tests",
         "desk_status",
         "estate_status",
         "ship_gate",
@@ -148,8 +149,9 @@ _RULES = """\
 - Do the work with your tools. Do not describe work you could do now, and never say something \
 was done, saved, sent or checked unless a tool result here shows it.
 - Before you answer about an uploaded file, look with ws_ls and read it with ws_read. \
-CSV files, large ones too, can be calculated with table_calc. Excel, PDF and picture files cannot be read here: say so \
-and ask for a CSV or text copy.
+CSV files, large ones too, can be calculated with table_calc. An Excel file has a CSV copy of \
+each sheet beside it, named "book - sheet.csv": use those. PDF and picture files cannot be read \
+here: say so and ask for a CSV or text copy.
 - Use table_calc for every total, average, count, ranking or comparison. Never work out sums \
 yourself.
 - Save results as files in the workspace with ws_write: .csv for tables, .md for documents. \
