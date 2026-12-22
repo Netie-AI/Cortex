@@ -63,6 +63,20 @@ def test_every_line_of_a_draft_has_a_source_that_holds_it(star: north_star.North
     assert "biggest store in Asia" not in json.dumps(page) and "Write a short letter" not in json.dumps(page)
 
 
+def test_what_an_ai_answered_or_a_file_in_a_chat_says_is_never_a_line(star: north_star.NorthStar) -> None:
+    goal = f"Our goal is to reach 900 storage customers by December {YEAR}."
+    chat = [{"name": "Goals", "updated_at": "2026-10-01T00:00:00Z", "chat_messages": [
+        {"sender": "human", "text": f"We want to sell 70 tents by December {YEAR}.", "attachments": [{"file_name": "x.txt", "extracted_content": goal.replace("900", "800")}]}, {"sender": "assistant", "text": goal}]}]  # fmt: skip
+    bring([("c/conversations.json", json.dumps(chat).encode(), "")])
+    share_all()
+    found = north_star.candidates(past_work.current(), past_work.COMPANY, star.today())
+    assert [r["number"]["value"] for r in found["goal"]] == ["70"] and found["goal"][0]["sources"][0]["own"]
+    [doc] = past_work.current().documents("person")["items"]
+    parts = past_work.current().parts(doc["id"], "person")
+    n = next(n for n, p in enumerate(parts) if p["by"] == "ai")
+    assert not star.holds("", {"kind": "past", "ref": doc["id"], "part": n, "quote": goal})  # and nobody can hand it in as a source
+
+
 def test_two_sources_that_disagree_are_shown_side_by_side_and_neither_is_chosen(star: north_star.NorthStar) -> None:
     bring(sample())
     share_all()
