@@ -249,6 +249,12 @@ def fit_manager(
     """Customer mode: replace the two system messages the Manager starts with."""
     if not customer_mode():
         return
+    from CortexOS.crew import netie_loop, netie_routes
+
+    if BotStore(store).room_of(space_id):
+        netie_loop.HERE.set(space_id)  # this job and the helpers it brings in are held to the room's tools
+        netie_routes.fit_room_prompt(messages, store, space_id, _RULES)
+        return
     space = store.get_space(space_id) or {}
     profile = BotStore(store).profile(space_id)
     messages[0]["content"] = (
@@ -265,6 +271,7 @@ def fit_manager(
 
 
 def fit_teammate(system: str, row: dict[str, Any]) -> str:
+    # Inside a Netie room the task already carries the room (``netie_brain.HERE``) from its lead.
     if not customer_mode():
         return system
     return (
@@ -321,10 +328,11 @@ def fit_specs(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "Comes back early when one of them asks you something."
             )
         out.append(spec)
-    from CortexOS.crew import company_app
+    from CortexOS.crew import company_app, netie_loop
 
     asks = [business_ask.SPEC] if business_ask.configured() else []
-    return [*out, table_calc.SPEC, *asks, *company_app.specs()]
+    out = [*out, table_calc.SPEC, *asks, *company_app.specs()]
+    return netie_loop.fit_room(out, leads=leads) if netie_loop.in_room() else out
 
 
 def fit_args(
@@ -446,6 +454,9 @@ class BotStore:
             if "company" not in {r["name"] for r in store._db.execute("PRAGMA table_info(bot_profiles)")}:
                 store._db.execute("ALTER TABLE bot_profiles ADD COLUMN company TEXT NOT NULL DEFAULT ''")
                 store._db.commit()
+            if "room" not in {r["name"] for r in store._db.execute("PRAGMA table_info(bot_profiles)")}:
+                store._db.execute("ALTER TABLE bot_profiles ADD COLUMN room TEXT NOT NULL DEFAULT ''")
+                store._db.commit()
 
     def _write(self, sql: str, args: tuple[Any, ...]) -> int:
         with self.store._lock:
@@ -470,6 +481,24 @@ class BotStore:
             (space_id, job, companies.current() if customer_mode() else ""),
         )
 
+    # Netie's rooms: "company" for the one everybody writes in, else the id of the person it belongs to.
+
+    def room_of(self, space_id: str) -> str:
+        return str(self.profile(space_id).get("room") or "")
+
+    def rooms(self, room: str) -> list[dict[str, Any]]:
+        return self._read(
+            "SELECT s.id, s.title, s.created_at FROM spaces s JOIN bot_profiles p ON p.space_id = s.id"
+            " WHERE p.room = ? AND s.archived = 0 AND p.company IN ('', ?) ORDER BY s.created_at, s.rowid",
+            (room, companies.current()),
+        )
+
+    def make_room(self, title: str, room: str) -> str:
+        space_id = str(self.store.create_space(title)["id"])
+        self.set_job(space_id, "")
+        self._write("UPDATE bot_profiles SET room = ? WHERE space_id = ?", (room, space_id))
+        return space_id
+
     def bots(self) -> list[dict[str, Any]]:
         """Open spaces with profile, last chat line, and counts. Newest activity first."""
         rows = self._read(
@@ -481,7 +510,7 @@ class BotStore:
             " FROM spaces s LEFT JOIN bot_profiles p ON p.space_id = s.id"
             " LEFT JOIN messages m ON m.space_id = s.id AND m.seq = (SELECT MAX(seq) FROM messages"
             " x WHERE x.space_id = s.id AND x.role IN ('user', 'assistant'))"
-            " WHERE s.archived = 0 AND (? OR COALESCE(p.company, '') IN ('', ?))",
+            " WHERE s.archived = 0 AND COALESCE(p.room, '') = '' AND (? OR COALESCE(p.company, '') IN ('', ?))",
             (not customer_mode() or not companies.many_allowed(), companies.current()),
         )
         rows.sort(key=lambda r: (r["said_at"] or r["created_at"], r["ord"]), reverse=True)
@@ -631,6 +660,14 @@ class RoutineLoop:
                 await self.tick()
             except Exception:  # noqa: BLE001 - one bad tick must not end every routine
                 log.exception("crew routine tick failed")
+            if customer_mode():
+                from CortexOS.crew import netie_loop
+
+                try:
+                    netie_loop.use_loop()
+                    await asyncio.to_thread(netie_loop.tick)
+                except Exception:  # noqa: BLE001 - Netie looks again at the next tick
+                    log.exception("netie tick failed")
             await asyncio.sleep(TICK_S)
 
     def _busy(self, space_id: str) -> bool:

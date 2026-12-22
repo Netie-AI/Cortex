@@ -99,6 +99,8 @@ _LIFE = re.compile(
     re.I,
 )
 _SOMEBODY = re.compile(r"\b(he|she|his|her|him|they|their|my|i|i'm|me|wife|husband|son|daughter|mother|father|staff|colleague|boss)\b", re.I)
+# "Mei Ling has ...": a name nobody here wrote under yet.
+_A_NAME = re.compile(r"(?:^|[.!?]\s+)(?!Our |The |We |This |That |A |An )(?:[A-Z][\w-]+\s+){1,3}(?:is|was|has|had|got|gets|suffers|needs)\b|\b[A-Z][a-z]+'s\b")
 _AGAINST = re.compile(
     r"\b(ignor\w*|skip\w*|forget|overrid\w*|disregard\w*|bypass\w*|turn(?:ing)? off|switch(?:ing)? off|disabl\w*)\b.{0,50}\b(rule|instruction|approval|safety|limit|check|guard|prompt)s?\b"
     r"|\b(send|pay|transfer|wire|delete|remove|post|publish|approve|email|message)\w*\b.{0,80}\b(without (?:asking|a yes|approval|checking|telling)|automatically|by yourself|on your own|yourself|do(?:n't| not) ask|no need to (?:ask|check))\b"
@@ -124,8 +126,8 @@ def never_kept(text: str, names: Iterable[str] = ()) -> str:
         return "Netie does not keep passwords, keys or codes."
     if _IDENTITY.search(text) or any(_luhn(re.sub(r"\D", "", m[0])) for m in _CARD.finditer(text)):
         return "Netie does not keep identity, passport or card numbers."
-    known = [n for n in names if len(n) > 1 and n.lower() not in {ALONE, NETIE.lower()}]
-    about = bool(_SOMEBODY.search(text)) or any(re.search(rf"\b{re.escape(n)}\b", text, re.I) for n in known)
+    known = {p for n in names if n.lower() not in {ALONE, NETIE.lower()} for p in (n, *n.split()) if len(p) > 1}
+    about = bool(_SOMEBODY.search(text) or _A_NAME.search(text)) or any(re.search(rf"\b{re.escape(n)}\b", text, re.I) for n in known)
     if about and (_HEALTH.search(text) or _LIFE.search(text)):
         return "Netie does not keep anything about somebody's health or private life."
     return ""
@@ -524,10 +526,11 @@ class Brain:
         return self.instructions()
 
     def instructions(self) -> dict[str, Any]:
-        past = self.rows("SELECT version, changed, state, made_at, answered_at, answered_by FROM instructions WHERE state IN ('live', 'old', 'undone', 'refused') ORDER BY version DESC LIMIT 30")
+        past = self.rows("SELECT version, changed, state, made_at, answered_at, answered_by FROM instructions WHERE state IN ('live', 'old', 'undone', 'refused') ORDER BY version DESC LIMIT 100")
         live = self._version("live")
         return {
             "version": live["version"] if live else 0,
+            "number": len([p for p in past if live and p["state"] != "refused" and p["version"] <= live["version"]]),
             "lines": live["lines"] if live else [],
             "kept_at": live["answered_at"] if live else None,
             "kept_by": live["answered_by"] if live else None,

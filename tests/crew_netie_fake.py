@@ -1,0 +1,248 @@
+"""An invented warehouse company around the real Netie: made-up DMS, deck maker, clock, people and model.
+
+    python -m tests.crew_netie_fake --port 18796 [--state ready|empty]
+
+The server, the store, the outputs, the activity list and the loop are the real ones. The clock is
+ours, so a week passes in a second. Every name and figure is invented.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import os
+import sys
+import threading
+import types
+import zipfile
+from collections.abc import Callable
+from contextvars import ContextVar
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+from CortexOS.crew.llm import LLMResult, ToolCall
+
+SGT = timezone(timedelta(hours=8))
+SPACE = "tembusu_warehouse"
+STOCK = [("M8 bolt", "Klang", 12, 80), ("Drill bit set", "Ipoh", 3, 20), ("Packing tape", "Klang", 40, 120), ("Safety gloves", "Johor", 25, 60), ("Pallet wrap", "Ipoh", 9, 30)]
+SALES = [331200, 312800, 378600, 369900, 391500, 366100, 402300, 425700, 398200, 441600, 429450, 465520]
+ENV = {"CREW_AUDIENCE": "customer", "CREW_MODEL": "test/made-up", "CREW_OPENVAULT": "0", "CREW_LIVE_PROBES": "0", "CREW_ALLOW_OLLAMA": "0", "CREW_DMS_SPACE": SPACE}
+
+
+def call(name: str, /, **args: Any) -> ToolCall:
+    return ToolCall(id=f"{name}-{len(json.dumps(args, default=str))}", name=name, args=args)
+
+
+class Clock:
+    """The company's own time. Everything that asks for the time in this world asks here."""
+
+    def __init__(self, at: datetime) -> None:
+        self.at = at
+
+    def __call__(self) -> datetime:
+        return self.at
+
+    def to(self, day: str, clock: str) -> None:
+        self.at = datetime.fromisoformat(f"{day}T{clock}:00").replace(tzinfo=SGT)
+
+
+class Dms:
+    """The figures, as DMS sends them, and a deck maker that takes any slides."""
+
+    def __init__(self, clock: Clock) -> None:
+        self.clock, self.stock, self.owed, self.specs, self.down = clock, list(STOCK), ["612480.55", "214905.10"], [], False
+        self.as_of: str | None = None
+        pack = io.BytesIO()
+        with zipfile.ZipFile(pack, "w") as made:
+            made.writestr("ppt/presentation.xml", "<p/>")
+        world = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def _send(self, code: int, data: bytes, **headers: str) -> None:
+                self.send_response(code)
+                self.send_header("content-length", str(len(data)))
+                for key, value in headers.items():
+                    self.send_header(key.replace("_", "-"), value)
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self) -> None:
+                self._send(503 if world.down else 200, json.dumps(world.view()).encode())
+
+            def do_POST(self) -> None:
+                body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+                if self.path == "/render":
+                    world.specs.append(body["spec"])
+                    self._send(200, pack.getvalue(), X_Deck_Score="97.0", X_Deck_Warns="0")
+                else:
+                    self._send(404, b"{}")
+
+            def log_message(self, *_a: object) -> None:
+                return
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.server.server_port}"
+
+    def view(self) -> dict[str, Any]:
+        def tile(tid: str, title: str, kind: str, rows: list[dict[str, Any]], **more: Any) -> dict[str, Any]:
+            return {"id": tid, "group": "g", "kind": kind, "title": title, "question": f"What is {title.lower()}?", "needs": "", "status": "ok" if rows else "missing", "columns": list(rows[0]) if rows else [], "rows": rows, "row_count": len(rows), **more}
+
+        month = self.clock.at.year * 12 + self.clock.at.month - 1
+        names = ["Tembok Hardware", "Sinar Jaya", "Lim and Sons", "Mutiara Homes"]
+        return {
+            "space_id": SPACE, "as_of": self.as_of or self.clock.at.date().isoformat(), "currency": "MYR",
+            "tiles": [
+                tile("sales_by_month", "Sales by month", "series", [{"month": f"{(month - 12 + i) // 12:04d}-{(month - 12 + i) % 12 + 1:02d}", "sales": f"{v}.00"} for i, v in enumerate(SALES)]),
+                tile("owed", "Money owed to you", "totals", [{"outstanding_amount": self.owed[0], "overdue_amount": self.owed[1]}]),
+                tile("overdue_customers", "Who to chase", "table", [{"customer": n, "overdue_amount": a, "overdue_invoices": 2, "earliest_due_date": "2026-10-14"} for n, a in zip(names, ["59848.26", "41200.00", "33150.75", "22400.10"], strict=True)]),
+                tile("low_stock", "Reorder now", "table", [{"product": p, "branch": b, "quantity_on_hand": q, "reorder_level": r} for p, b, q, r in self.stock], currency=""),
+                tile("quiet_customers", "Quiet customers", "table", []),
+            ],
+            "insights": {"points": []},
+        }  # fmt: skip
+
+
+class Model:
+    """The model is a script. Room jobs take the next step of ``room``; the loop's own questions go by their rules."""
+
+    def __init__(self) -> None:
+        self.room: list[Any] = []
+        self.talk: Callable[[dict[str, Any]], Any] = lambda body: {"points": [{"text": f"{m['who']}: {m['said'][:80].rstrip('.')}.", "from": [m["id"]]} for m in body["chat"] if not any(c.isdigit() for c in m["said"])][:4]}
+        self.other: dict[str, Any] = {}
+        self.calls: list[dict[str, Any]] = []
+        self.slow = 0.0
+
+    async def __call__(self, model: str, messages: list[dict[str, Any]], *, tools: Any = None, **_: Any) -> LLMResult:
+        system = str(messages[0]["content"])
+        self.calls.append({"system": system, "messages": [dict(m) for m in messages], "tools": [t["function"]["name"] for t in tools or []]})
+        await asyncio.sleep(self.slow)
+        used = {"prompt_tokens": len(json.dumps(messages, default=str)) // 4, "completion_tokens": 60, "model": model}
+        if system.startswith("You pick what matters"):
+            return LLMResult(text=json.dumps(self.talk(json.loads(messages[1]["content"]))), **used)
+        for start, answer in self.other.items():
+            if system.startswith(start):
+                got = answer(json.loads(messages[1]["content"])) if callable(answer) else answer
+                return LLMResult(text=got if isinstance(got, str) else json.dumps(got), **used)
+        step = self.room.pop(0) if self.room else "Done."
+        if isinstance(step, str):
+            return LLMResult(text=step, **used)
+        return LLMResult(tool_calls=step if isinstance(step, list) else [step], **used)
+
+
+def fake_signin() -> Any:
+    """Stands in for ``CortexOS.crew.signin``: who is asking is whoever ``sign_in`` named last."""
+    mod = types.ModuleType("CortexOS.crew.signin")
+    who: ContextVar[Any] = ContextVar("fake_signed_in", default=None)
+    state = {"now": None}
+    mod.enabled = lambda: True  # type: ignore[attr-defined]
+    mod.current = lambda: who.get() or state["now"]  # type: ignore[attr-defined]
+    mod.named = lambda w: mod.current().name if w in {"person", "me"} and mod.current() else w  # type: ignore[attr-defined]
+    mod.sign_in = lambda name: state.update(now=SimpleNamespace(id=f"p-{name.lower().replace(' ', '-')}", name=name, role="member"))  # type: ignore[attr-defined]
+    return mod
+
+
+def wire(app: Any) -> None:
+    """What the joiner adds to company_app.py, for as long as it is not there."""
+    from CortexOS.crew import company_app, netie_loop, netie_routes
+
+    if "prepare_draft" not in company_app.TOOL_NAMES:
+        plain = company_app.run_tool
+        company_app.TOOL_NAMES = company_app.TOOL_NAMES | netie_loop.TOOL_NAMES  # type: ignore[misc]
+        company_app.run_tool = lambda name, args, who, company_id=None: netie_loop.run_tool(name, args, who) if name in netie_loop.TOOL_NAMES else plain(name, args, who, company_id)  # type: ignore[assignment]
+    if not any(getattr(r, "path", "") == "/crew/netie/room" for r in app.routes):
+        app.include_router(netie_routes.build_netie_router(app.state.crew))
+
+
+class World:
+    """One running company. ``http`` is any client with get, post, patch, put and delete."""
+
+    def __init__(self, folder: Path, *, people: bool = False, start: str = "2026-12-14") -> None:
+        from CortexOS.crew import activity
+        from CortexOS.crew.config import CrewSettings
+        from CortexOS.crew.server import create_app
+        from tests.test_crew.conftest import FakeBridge
+
+        self.clock = Clock(datetime.now(SGT))
+        self.clock.to(start, "09:00")
+        self.dms, self.model = Dms(self.clock), Model()
+        os.environ.update(ENV, CREW_DMS_URL=self.dms.base, CREW_DECK_URL=self.dms.base)
+        self._now, activity.now = activity.now, lambda: self.clock.at.astimezone(timezone.utc).isoformat(timespec="seconds")
+        self.signin = None
+        if people:
+            self.signin = sys.modules["CortexOS.crew.signin"] = fake_signin()
+            self.signin.sign_in("Aina Rahman")
+        settings = CrewSettings(data_dir=folder, port=0, engine_url="http://127.0.0.1:9", engine_session="t", master_computer_control=False)
+        self.app = create_app(settings, llm_chat=self.model, bridge=FakeBridge())
+        wire(self.app)
+        self.crew = self.app.state.crew
+        self.http: Any = None
+        self.loop.brain.clock = self.clock
+
+    @property
+    def loop(self) -> Any:
+        from CortexOS.crew import netie_loop
+
+        return netie_loop.current()
+
+    def close(self) -> None:
+        from CortexOS.crew import activity, netie_brain
+
+        activity.now = self._now
+        if self.signin is not None:
+            sys.modules.pop("CortexOS.crew.signin", None)
+        netie_brain._open.clear()
+        self.dms.server.shutdown()
+        self.dms.server.server_close()
+
+    # -- what a person does by hand
+
+    def ask(self, verb: str, path: str, body: Any = None, code: int | None = None) -> Any:
+        res = self.http.request(verb, f"/crew{path}", **({"json": body} if body is not None else {}))
+        if code is not None:
+            assert res.status_code == code, res.text
+        else:
+            assert res.status_code < 300, res.text
+        return res.json()
+
+    def say(self, text: str, who: str = "", thread: str = "", code: int | None = None) -> Any:
+        import time
+
+        if who and self.signin:
+            self.signin.sign_in(who)
+        got = self.ask("POST", "/netie/room", {"text": text, "thread": thread}, code)
+        space = thread or self.ask("GET", "/netie/room")["space_id"]
+        for _ in range(600):
+            if not self.crew.runtime._space_run.get(space):
+                break
+            time.sleep(0.02)
+        return got
+
+    def morning_by_hand(self, day: str, clock: str = "08:30") -> None:
+        """Look at the reorder list, make a workbook, add a task: what the warehouse does each morning."""
+        self.clock.to(day, clock)
+        self.ask("POST", "/netie/step", {"does": "figure", "what": "low_stock", "columns": ["product", "branch", "quantity_on_hand", "reorder_level"]})
+        self.clock.at += timedelta(minutes=4)
+        self.ask("POST", "/outputs/workbook", {"space_id": SPACE})
+        self.clock.at += timedelta(minutes=3)
+        self.ask("POST", "/company/tasks", {"title": f"Order what is short, {day}"})
+
+    def friday_by_hand(self, day: str, clock: str = "15:00") -> None:
+        self.clock.to(day, clock)
+        self.ask("POST", "/outputs/deck", {"space_id": SPACE, "title": "Business review"})
+
+    def turn(self, day: str = "", clock: str = "") -> Any:
+        """The routine loop comes round once."""
+        if day:
+            self.clock.to(day, clock)
+        return self.loop.turn()
+
+    def answer(self, card: Any, answer: str, words: str = "", who: str = "", **more: Any) -> Any:
+        if who and self.signin:
+            self.signin.sign_in(who)
+        return self.ask("POST", f"/netie/cards/{card['id']}/answer", {"answer": answer, "words": words, **more})

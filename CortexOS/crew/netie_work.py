@@ -29,7 +29,7 @@ WHO = "helper:Netie"
 MAX_STEPS = 12
 SHOW_ROWS = 40
 KEEP_ROWS = 500
-TITLE_LONG = 48
+TITLE_LONG = 40
 #: (what the step does in words, its inputs, what it gives). An input ending in "?" may be left out.
 ACTIONS: dict[str, tuple[str, dict[str, str], str]] = {
     "read_figure": ("Read a figure", {"figure": "text"}, "table"),
@@ -191,6 +191,11 @@ def human(column: Any) -> str:
     return " ".join(str(column).replace("_", " ").split())
 
 
+def lower_first(text: str) -> str:
+    """For the middle of a sentence. The name of a day keeps its capital."""
+    return text if text.split(" ")[0] in DAY_NAMES.values() else text[:1].lower() + text[1:]
+
+
 def step_words(step: Mapping[str, Any], titles: Mapping[str, str] | None = None) -> str:
     """One step as a person would say it."""
     w, does = step["with"], step["does"]
@@ -243,9 +248,9 @@ def what_changed(old: Mapping[str, Any] | None, new: Mapping[str, Any], titles: 
     if old["name"] != new["name"]:
         out.append(f'Now called "{new["name"]}"')
     if (old["at"], old["days"]) != (new["at"], new["days"]):
-        out.append(f"{when_words(new)}. It was: {when_words(old)[:1].lower() + when_words(old)[1:]}")
+        out.append(f"{when_words(new)}. It was: {lower_first(when_words(old))}")
     before, after = [step_words(s, titles) for s in old["steps"]], [step_words(s, titles) for s in new["steps"]]
-    out += [f"No longer: {x[:1].lower() + x[1:]}" for x in before if x not in after] + [f"New: {x[:1].lower() + x[1:]}" for x in after if x not in before]
+    out += [f"No longer: {lower_first(x)}" for x in before if x not in after] + [f"New: {lower_first(x)}" for x in after if x not in before]
     return out
 
 
@@ -263,7 +268,7 @@ def _figure(ctx: Ctx, wanted: str) -> Figure:
 
 def _table(ctx: Ctx, figure: Figure) -> dict[str, Any]:
     return {
-        "kind": "table", "figure": figure.id, "title": figure.title, "columns": list(figure.columns), "rows": figure.rows[:KEEP_ROWS], "currency": figure.currency,
+        "kind": "table", "figure": figure.id, "title": figure.title, "columns": list(figure.columns), "rows": figure.rows[:KEEP_ROWS], "currency": figure.currency if figure.money() else "",
         "as_of": figure.as_of.isoformat() if figure.as_of else "", "row_count": figure.row_count, "question": figure.question,
     }  # fmt: skip
 
@@ -669,7 +674,7 @@ def read_change(words: str, draft: Mapping[str, Any]) -> list[dict[str, Any]]:
             out.append({"key": "titles", "value": "full", "text": "Full slide titles"})
     if draft["form"] == "table":
         columns = [c["key"] for c in draft["columns"]]
-        for clause in re.split(r"[.;]|\bthen\b|, and (?=put|hide|drop|sort)| and (?=put |hide |drop |sort |leave out |without )", said):
+        for clause in re.split(r"[.;]|, and (?=put|hide|drop|sort)| and (?=put |hide |drop |sort |leave out |without )", said):
             named, part = _mentioned(clause, columns), clause.lower()
             if not named:
                 continue
