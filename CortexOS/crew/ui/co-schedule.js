@@ -512,7 +512,7 @@
   }
   const keepPlan = () => Co.form({ title: "Keep this plan to compare with", ok: "Keep a copy", fields: [{ name: "name", label: "Name", value: "Plan of " + full(st.page.today), required: true, max: 80 }], submit: async (x) => { const b = await api("/schedule/baselines", { json: { project_id: st.project, name: x.name } }); Co.setQuery({ compare: b.id }); Co.said("Kept. The Gantt shows it under each bar."); } });
 
-  Co.page("plan", { title: "Plan", async render(el, r) {
+  Co.page("plan", { title: "Plan", icon: "plan", async render(el, r) {
     const project = r.q.get("project") || "", baseline = r.q.get("compare") || ""; if (project !== st.project) { putBack(); Object.assign(st, { project, sel: "", net: null, day: 0, left: 0, top: 0 }); } st.view = VIEWS.some(([k]) => k === r.q.get("view")) ? r.q.get("view") : st.view || "network";
     if (r.q.get("task")) st.sel = r.q.get("task");
     const page = st.page = await api("/schedule" + qs({ project_id: project, baseline })); if (st.tried && !st.prop) { for (const id of st.edits.keys()) if (!one(id, page)) st.edits.delete(id); }

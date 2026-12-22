@@ -413,7 +413,7 @@ def _answers(name: str, path: str, title: str, off: str) -> dict[str, str]:
         if exc.code >= 500:
             return _said("bad", f"{title} answers with an error.", "Look at its own log, then start it again.")
     except (OSError, ValueError):
-        return _said("bad", f"{title} does not answer.", f"Start it, then look here again. {name} says where Netie looks for it.")
+        return _said("bad", f"{title} does not answer.", f"Ask whoever set Netie up to start it, then look here again (setting {name}).")
     return _said("ok", f"{title} answers.")
 
 
@@ -441,7 +441,7 @@ def _answers_at_default() -> dict[str, str]:
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://127.0.0.1:8010/health", timeout=3):
             return _said("ok", "Cortex answers.")
     except (OSError, ValueError):
-        return _said("warn", "Cortex does not answer at its usual place.", "Desktop control needs it. Start it, or set CREW_ENGINE_URL.")
+        return _said("warn", "Cortex does not answer at its usual place.", "Only work on this computer's own programs needs it. Ask whoever set Netie up to start it (setting CREW_ENGINE_URL).")
 
 
 def _model(store: CareStore, deep: bool) -> dict[str, str]:
@@ -469,9 +469,31 @@ def _backup(store: CareStore, deep: bool) -> dict[str, str]:
     return _said("warn" if days > 7 else "ok", f"The last backup was made {said}.", "Make a new one." if days > 7 else "")
 
 
+def _closed_threads(store: CareStore) -> int:
+    """Private threads that belong to a person who signed in. How many, never whose."""
+    from CortexOS.crew.netie_brain import ALONE, COMPANY_ROOM
+
+    path = store.data_dir / "crew.db"
+    if not path.is_file():
+        return 0
+    try:
+        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=10)) as db:
+            row = db.execute(
+                "SELECT COUNT(*) FROM spaces s JOIN bot_profiles p ON p.space_id = s.id WHERE p.room NOT IN ('', ?, ?) AND s.archived = 0"
+                " AND EXISTS (SELECT 1 FROM messages m WHERE m.space_id = s.id)", (COMPANY_ROOM, ALONE),
+            ).fetchone()  # fmt: skip
+    except sqlite3.Error:  # a copy from before there were threads
+        return 0
+    return int(row[0])
+
+
 def _signin(store: CareStore, deep: bool) -> dict[str, str]:
     if signin_on():
         return _said("ok", "People sign in with their own name.")
+    if waiting := _closed_threads(store):
+        many = waiting > 1
+        return _said("warn", f"{waiting} private thread{'s' if many else ''} from when people signed in {'are' if many else 'is'} closed, because sign-in is off.",
+                     f"Nothing is lost. To open {'them' if many else 'it'} again, set CREW_SIGNIN=1 and start Netie again. Then whoever wrote a thread signs in and finds it in Messages.")
     return _said("off", "Sign-in is off. Whoever can open this address sees everything.",
                  "That is right for one person on one computer. Turn sign-in on before others get the address.")
 

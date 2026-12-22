@@ -14,6 +14,8 @@ import errno
 import hashlib
 import logging
 import re
+import shutil
+import sqlite3
 import sys
 import sysconfig
 import threading
@@ -26,7 +28,7 @@ from typing import TYPE_CHECKING, Any
 from starlette.routing import BaseRoute
 
 if TYPE_CHECKING:
-    from starlette.types import ASGIApp, Receive, Scope, Send
+    from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
     from CortexOS.crew.care import CareStore
 
@@ -204,18 +206,78 @@ class LogFaults(logging.Handler):
                 store.add_fault({"type": LOGGED, "place": place, "trace": [place], "route": ""})
 
 
+FULL = "The disk of the computer Netie runs on is full, so nothing was saved. Make room on that disk, then do it again."
+#: Below this a change is not begun, so that nothing is ever written half.
+ROOM = 2 * 1024 * 1024
+#: Signing in or out, stopping a job and the vault need no room here, or next to none.
+_NEED_NO_ROOM = ("/crew/signin/", "/crew/runs/", "/crew/vault")
+
+
+def _free() -> float:
+    """Bytes free on the disk that holds the company's work. Where that cannot be asked, there is room."""
+    try:
+        return shutil.disk_usage(_store.data_dir).free if _store is not None else float("inf")
+    except OSError:
+        return float("inf")
+
+
+def disk_full(exc: BaseException | None) -> bool:
+    """Whether this error, or one behind it, says that the disk is full."""
+    for _ in range(8):
+        if exc is None:
+            return False
+        if isinstance(exc, OSError) and exc.errno in {errno.ENOSPC, errno.EDQUOT}:
+            return True
+        if isinstance(exc, sqlite3.Error):
+            code = (getattr(exc, "sqlite_errorcode", None) or 0) & 0xFF
+            # Without room for the small file beside a database, SQLite says it cannot be opened or read.
+            if code == sqlite3.SQLITE_FULL or (code in {sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CANTOPEN} and _free() < 256 * 1024):
+                return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
 class FaultCatcher:
-    """Around the application: an error that no route handled. It is passed on as it was."""
+    """Around the application: an error that no route handled. It is passed on as it was, but for a full disk.
+
+    A full disk is said in one sentence, whatever was asked, and a change is refused before it begins.
+    """
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and self._too_little(scope):
+            await self._say_full(scope, receive, send)
+            return
+        begun = False
+
+        async def out(message: Message) -> None:
+            nonlocal begun
+            begun = True
+            await send(message)
+
         try:
-            await self.app(scope, receive, send)
+            await self.app(scope, receive, out)
         except Exception as exc:
             note(exc, scope.get("route"))
+            if scope["type"] == "http" and not begun and disk_full(exc):
+                await self._say_full(scope, receive, send)
+                return
             raise
+
+    @staticmethod
+    def _too_little(scope: Scope) -> bool:
+        if scope["method"] not in {"POST", "PUT", "PATCH"} or not scope["path"].startswith("/crew/") or scope["path"].startswith(_NEED_NO_ROOM):
+            return False
+        size = next((v for k, v in scope["headers"] if k == b"content-length"), b"0")
+        return _free() < ROOM + (2 * int(size) if size.isdigit() else 0)
+
+    @staticmethod
+    async def _say_full(scope: Scope, receive: Receive, send: Send) -> None:
+        from starlette.responses import JSONResponse
+
+        await JSONResponse({"detail": FULL}, status_code=507)(scope, receive, send)
 
 
 _LOGS = ("CortexOS", "uvicorn.error", "asyncio")

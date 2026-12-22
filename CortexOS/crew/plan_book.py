@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterable, Mapping
 from datetime import date, datetime
 from typing import Any
 
-from CortexOS.crew import activity, company, plan, plan_files
+from CortexOS.crew import activity, company, plan, plan_files, secret_mask
 from CortexOS.crew.company import CompanyError
 
 log = logging.getLogger(__name__)
@@ -399,7 +399,7 @@ class PlanBook:
         self, who: str, project_id: Any = "", changes: Any = None, adds: Any = None, start: Any = None, action: str = "update"
     ) -> dict[str, Any]:
         """Write a change that was tried. A task somebody changed meanwhile refuses all of it."""
-        for change in changes or []:
+        for change in changes if isinstance(changes, (list, tuple)) else [changes] if changes else []:
             if not isinstance(change, Mapping) or change.get("version") is None:
                 raise CompanyError("Please send 'version' with each change, the number on the task you saw.")
         scope = self._project(project_id)
@@ -431,7 +431,7 @@ class PlanBook:
             raise CompanyError("There is nothing in this plan to keep yet.")
         if len(page["baselines"]) >= MAX_BASELINES:
             raise CompanyError(f"There are already {MAX_BASELINES} kept plans here. Delete one first.")
-        label = company._text(name or f"Plan of {self.today().isoformat()}", "The name", 80)
+        label = secret_mask.kept(company._text(name or f"Plan of {self.today().isoformat()}", "The name", 80))
         body = {"finish": page["finish"], "tasks": {t["id"]: [t["start"], t["finish"]] for t in mine}}
         with self.store._change():
             cursor = self.store._db.execute(
@@ -452,7 +452,7 @@ class PlanBook:
     # -- proposals: from a helper, or read from a file ----------------------------------------
 
     def _propose(self, who: str, scope: str, kind: str, title: str, why: str, changes: list[Any], adds: list[Any], **more: Any) -> int:
-        body = {"kind": kind, "title": title, "why": why, "changes": changes, "adds": adds, **more}
+        body = secret_mask.kept({"kind": kind, "title": title, "why": why, "changes": changes, "adds": adds, **more})
         with self.store._change():
             waiting = self.store._all("SELECT COUNT(*) AS n FROM plan_proposals WHERE status = 'waiting'")[0]["n"]
             if waiting >= MAX_WAITING:

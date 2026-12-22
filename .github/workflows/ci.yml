@@ -13,7 +13,8 @@ concurrency:
 jobs:
   lint-type-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # The whole suite took 19 minutes at 3c94d112 and was cut off at 89% with the round four tests. No test is left out.
+    timeout-minutes: 40
     env:
       PACK: dms
       PYTHONUTF8: "1"
@@ -88,8 +89,27 @@ jobs:
           test "$(git -C "${OV_DIR}" rev-parse HEAD)" = "${OV_PIN}"
           echo "OPENVAULT_SRC=${OV_DIR}" >> "${GITHUB_ENV}"
 
+      - name: ffmpeg (without it the video tests of Crew are skipped)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+
       - name: Pytest
-        run: python -m pytest tests/ -q --tb=short
+        # Every test, in two halves side by side: the Crew tests, and all the others. One half
+        # failing fails the step. The counts are compared first, so no test can fall between them.
+        run: |
+          set +e -uo pipefail  # both halves run to their end and are shown before the verdict
+          count() { python -m pytest --collect-only -q "$@" | grep -c "::"; }
+          all=$(count tests/); rest=$(count tests/ --ignore-glob='tests/test_crew*'); crew=$(count tests/test_crew*)
+          echo "all ${all}, crew ${crew}, rest ${rest}"
+          test "${all}" -gt 0 && test "$((crew + rest))" -eq "${all}" || { echo "::error::the two halves are not all the tests"; exit 1; }
+          # Its own copy of the checkout: both halves open the demo database under data/.
+          cp -a . "${RUNNER_TEMP}/crew-half"
+          (cd "${RUNNER_TEMP}/crew-half" && python -c "import CortexOS, os; assert CortexOS.__file__.startswith(os.getcwd()), CortexOS.__file__" \
+            && python -m pytest tests/test_crew* -q --tb=short) > "${RUNNER_TEMP}/crew.log" 2>&1 &
+          crew_run=$!
+          python -m pytest tests/ --ignore-glob='tests/test_crew*' -q --tb=short; rest_code=$?
+          wait "${crew_run}"; crew_code=$?
+          echo "::group::Crew tests"; cat "${RUNNER_TEMP}/crew.log"; echo "::endgroup::"; tail -n 3 "${RUNNER_TEMP}/crew.log"
+          test "${rest_code}" -eq 0 && test "${crew_code}" -eq 0
 
   base-install:
     runs-on: ubuntu-latest

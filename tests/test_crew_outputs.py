@@ -560,7 +560,7 @@ def test_logo_must_be_a_real_small_picture(world) -> None:
 
 
 def test_tools_have_the_openai_shape_and_answer_in_words(world) -> None:
-    assert [t["function"]["name"] for t in outputs.TOOLS] == ["make_deck", "make_workbook", "forecast", "draft_email"]
+    assert [t["function"]["name"] for t in outputs.TOOLS] == ["make_deck", "make_workbook", "forecast", "draft_email", "start_campaign", "make_video", "where_is"]
     for tool in outputs.TOOLS:
         assert tool["type"] == "function" and set(tool["function"]["parameters"]["required"]) <= set(
             tool["function"]["parameters"]["properties"]

@@ -12,6 +12,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any
 
+from CortexOS.crew import day as company_day
 from CortexOS.crew.outputs_figures import (
     Figure,
     OutputError,
@@ -978,7 +979,7 @@ def build(
     today: date | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """(spec for the deck engine, what to tell the person)."""
-    today = today or date.today()
+    today = today or company_day.today()
     deck = _Deck(view, today)
     body = [s for s in (_sales(deck), _owed(deck), _customers(deck), _pipeline(deck), _stock(deck), *(s(deck) for s in SERVICE)) if s]
     if not body:

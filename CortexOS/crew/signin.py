@@ -1,0 +1,842 @@
+"""Who may use this Crew: people, sessions, one-time links, and the gate in front of every route.
+
+Off unless ``CREW_SIGNIN`` is set; off means Crew behaves as it did before. The routes are in
+``signin_routes.py``. Three rules hold this together:
+
+- The gate refuses by default. It wraps the whole application, so a route, a mounted folder or
+  a socket added later is covered. What needs no session is the short ``PUBLIC`` list, matched
+  exactly as the server got it, so no spelling of a path can slip past.
+- A part this file does not know is for owners only, reading too. A new part is added to
+  ``PARTS`` with what a viewer may read and a member may change.
+- Tokens (session, link, known browser) are random and only their SHA-256 is kept. Passwords
+  are kept as scrypt.
+- A wrong password slows down the place it came from, never the account. A browser that signed
+  in before has a count of its own, and somebody at the computer itself can always make a new
+  link: ``python -m CortexOS.crew.signin owner-link``.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import hmac
+import ipaddress
+import logging
+import os
+import re
+import secrets
+import sqlite3
+import threading
+import time
+import unicodedata
+from collections import OrderedDict
+from collections.abc import Awaitable, Callable, Iterator, MutableMapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.requests import cookie_parser
+from starlette.responses import JSONResponse, RedirectResponse, Response
+
+log = logging.getLogger(__name__)
+
+FLAG = "CREW_SIGNIN"
+PROXY_ENV = "CREW_TRUSTED_PROXY"
+OWNER, MEMBER, VIEWER = "owner", "member", "viewer"
+ROLES = (OWNER, MEMBER, VIEWER)
+SETUP_FILE = "signin-setup-code.txt"
+
+SESSION_S = 30 * 86400
+IDLE_S = 7 * 86400
+LINK_S = 7 * 86400
+RESET_S = 86400
+SEEN_EVERY_S = 300
+MAX_PEOPLE = 200
+MAX_SESSIONS = 20
+MIN_PASSWORD = 12
+SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**15, 8, 3
+#: Names other parts use for "whoever is at the screen", and names that would mislead in the list.
+RESERVED = frozenset({"person", "me", "you", "someone", "system", "crew", "netie crew", "operator", "helper", "manager", "everyone"})
+
+Scope = MutableMapping[str, Any]
+Message = MutableMapping[str, Any]
+Receive = Callable[[], Awaitable[Message]]
+Send = Callable[[Message], Awaitable[None]]
+
+
+def enabled() -> bool:
+    """On for anything but a clear no, so a slip in the setting does not open the door."""
+    return os.environ.get(FLAG, "").strip().lower() not in {"", "0", "false", "no", "off"}
+
+
+class SigninError(ValueError):
+    """One plain sentence, with the HTTP code to send."""
+
+    def __init__(self, text: str, code: int = 422, wait: int = 0) -> None:
+        super().__init__(text)
+        self.code = code
+        self.wait = wait
+
+
+@dataclass(frozen=True)
+class Person:
+    id: str
+    name: str
+    email: str
+    role: str
+    session: str = ""  # the hash of the session this request came with
+
+
+# -- who is asking, for the other parts ---------------------------------------
+
+_person: ContextVar[Person | None] = ContextVar("crew_signed_in", default=None)
+
+
+def current() -> Person | None:
+    """The signed-in person behind this request, or behind the job that it started."""
+    return _person.get()
+
+
+def named(who: Any) -> Any:
+    """``person`` and ``me`` become the signed-in name. Anything else, and sign-in off, stays."""
+    here = _person.get()
+    return here.name if here is not None and who in ("person", "me") else who
+
+
+# -- small parts --------------------------------------------------------------
+
+
+def _now() -> float:
+    return time.time()
+
+
+def _iso(at: float) -> str:
+    return datetime.fromtimestamp(at, timezone.utc).isoformat(timespec="seconds")
+
+
+def digest(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8", "replace")).hexdigest()
+
+
+def private_file(path: Path, data: bytes) -> None:
+    """A new file only its owner can read, from the first byte. Refuses to replace one."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as out:
+        out.write(data)
+
+
+def text(value: Any, what: str, limit: int) -> str:
+    if not isinstance(value, str):
+        raise SigninError(f"Please give {what}.")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise SigninError(f"There is a character in {what} that cannot be used.") from None
+    if not value.strip():
+        raise SigninError(f"Please give {what}.")
+    if len(value) > limit:
+        raise SigninError(f"That is too long for {what}.")
+    return value
+
+
+def clean_name(value: Any) -> str:
+    """A name goes into the activity list, so it must not pass for a helper or for the system."""
+    raw = unicodedata.normalize("NFKC", text(value, "your name", 60))
+    # Hidden and direction characters would let two names look the same.
+    name = " ".join("".join(c if c.isprintable() and unicodedata.category(c) != "Cf" else " " for c in raw).split())
+    if not any(c.isalpha() for c in name) or ":" in name or name.casefold() in RESERVED:
+        raise SigninError("Please write a person's name, without a colon.")
+    return name
+
+
+def clean_email(value: Any) -> str:
+    email = unicodedata.normalize("NFKC", text(value, "an email address", 200)).strip().casefold()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+", email):
+        raise SigninError("That does not look like an email address.")
+    return email
+
+
+def clean_role(value: Any) -> str:
+    if value not in ROLES:
+        raise SigninError("Please choose owner, member or viewer.")
+    return str(value)
+
+
+def _password(value: Any) -> str:
+    return unicodedata.normalize("NFC", text(value, "a password", 200))
+
+
+def new_password(value: Any, *about: str) -> str:
+    password = _password(value)
+    if len(password) < MIN_PASSWORD:
+        raise SigninError(f"Please use at least {MIN_PASSWORD} characters. A few words in a row work well.")
+    if len(set(password)) < 5 or password.casefold() in {a.casefold() for a in about}:
+        raise SigninError("That password is too easy to guess. A few words in a row work well.")
+    return password
+
+
+# Each check uses about 32 MB, so a crowd at the door waits its turn.
+_HASHING = threading.BoundedSemaphore(2)
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    with _HASHING:
+        made = hashlib.scrypt(
+            password.encode(), salt=salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P, maxmem=2**27, dklen=32
+        )
+    return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${salt.hex()}${made.hex()}"
+
+
+def check_password(password: str, kept: str) -> bool:
+    _, n, r, p, salt, made = kept.split("$")
+    with _HASHING:
+        got = hashlib.scrypt(
+            password.encode(), salt=bytes.fromhex(salt), n=int(n), r=int(r), p=int(p), maxmem=2**27, dklen=32
+        )
+    return hmac.compare_digest(got, bytes.fromhex(made))
+
+
+class Slowdown:
+    """Waits after misses: some free tries, then 1, 2, 4 seconds and so on up to five minutes.
+
+    A try is counted before the password is checked, so many at once do not get in for free.
+    Held in memory: a restart forgets the misses, and nobody outside can cause one.
+    """
+
+    CAP_S = 300
+    FORGET_S = 900
+    MOST = 20_000
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._held: OrderedDict[str, tuple[int, float, float]] = OrderedDict()
+
+    def take(self, keys: dict[str, int]) -> bool:
+        """Count one try against each ``{key: free tries}``. True when a wait has just begun."""
+        now, began = _now(), False
+        with self._lock:
+            for key in keys:
+                until = self._held.get(key, (0, 0.0, 0.0))[2]
+                if now < until:
+                    wait = int(until - now) + 1
+                    raise SigninError(f"Too many tries. Wait {wait} seconds, then try again.", 429, wait)
+            for key, free in keys.items():
+                count, last, _ = self._held.pop(key, (0, 0.0, 0.0))
+                count = 1 if now - last > self.FORGET_S else count + 1
+                pause = min(self.CAP_S, 2 ** min(count - free, 9)) if count >= free else 0
+                began = began or count == free
+                self._held[key] = (count, now, now + pause)
+            while len(self._held) > self.MOST:
+                self._held.popitem(last=False)
+        return began
+
+    def clear(self, key: str) -> None:
+        with self._lock:
+            self._held.pop(key, None)
+
+    def give_back(self, key: str) -> None:
+        with self._lock:
+            count, last, _ = self._held.get(key, (0, 0.0, 0.0))
+            if count:
+                self._held[key] = (count - 1, last, 0.0)
+
+
+# -- what is kept -------------------------------------------------------------
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS people (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, role TEXT NOT NULL,
+    password TEXT NOT NULL, created REAL NOT NULL, removed REAL);
+CREATE UNIQUE INDEX IF NOT EXISTS people_email ON people (email) WHERE removed IS NULL;
+CREATE TABLE IF NOT EXISTS sessions (
+    hash TEXT PRIMARY KEY, person_id TEXT NOT NULL, created REAL NOT NULL, seen REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS browsers (hash TEXT PRIMARY KEY, person_id TEXT NOT NULL, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS links (
+    id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, role TEXT NOT NULL, note TEXT NOT NULL,
+    person_id TEXT NOT NULL, made_by TEXT NOT NULL, expires REAL NOT NULL, used REAL);
+"""
+
+
+class SigninStore:
+    def __init__(self, data_dir: Path) -> None:
+        self.dir = Path(data_dir)
+        self.path = self.dir / "signin.db"
+        self.setup_path = self.dir / SETUP_FILE
+        self.slow = Slowdown()
+        #: Goes up with every change here, so an open stream knows to look again.
+        self.changes = 0
+        # Checked when no such person exists, so both answers take the same time.
+        self._nobody = hash_password(secrets.token_hex(16))
+        if not self.path.exists():
+            self.dir.mkdir(parents=True, exist_ok=True)
+            try:
+                private_file(self.path, b"")
+            except FileExistsError:
+                pass
+        with self._db() as db:
+            db.executescript(_SCHEMA)
+
+    @contextmanager
+    def _db(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
+        db = sqlite3.connect(self.path, timeout=20, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        try:
+            if write:
+                db.execute("BEGIN IMMEDIATE")
+            try:
+                yield db
+            except BaseException:
+                if write:
+                    db.execute("ROLLBACK")
+                raise
+            if write:
+                db.execute("COMMIT")
+                self.changes += 1
+        finally:
+            db.close()
+
+    # -- first visit ----------------------------------------------------------
+
+    def needs_setup(self) -> bool:
+        with self._db() as db:
+            return db.execute("SELECT 1 FROM people LIMIT 1").fetchone() is None
+
+    def new_setup_code(self) -> str | None:
+        """A fresh code at every start until there is an owner, so an old log line opens nothing."""
+        self.setup_path.unlink(missing_ok=True)
+        if not self.needs_setup():
+            return None
+        code = "-".join("".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(5)) for _ in range(3))
+        private_file(self.setup_path, code.encode() + b"\n")
+        return code
+
+    def setup(self, code: Any, name: Any, email: Any, password: Any, place: str) -> Person:
+        if not self.needs_setup():
+            raise SigninError("This Crew already has an owner. Ask them for an invitation.", 409)
+        self.slow.take({f"setup:{place}": 10})
+        given = re.sub(r"[^a-z0-9]", "", text(code, "the setup code", 100).lower())
+        try:
+            real = re.sub(r"[^a-z0-9]", "", self.setup_path.read_text(encoding="ascii"))
+        except (OSError, ValueError):
+            real = ""
+        if not real or not hmac.compare_digest(given.encode(), real.encode()):
+            raise SigninError("That is not the setup code. It is in the Crew window, and it changes at every start.", 403)
+        person = self._add(name, email, OWNER, password, first=True)
+        self.setup_path.unlink(missing_ok=True)
+        return person
+
+    def _add(self, name: Any, email: Any, role: str, password: Any, *, first: bool = False, link: str = "") -> Person:
+        name, email = clean_name(name), clean_email(email)
+        kept = hash_password(new_password(password, name, email))
+        person = Person(secrets.token_hex(8), name, email, role)
+        with self._db(write=True) as db:
+            if first and db.execute("SELECT 1 FROM people LIMIT 1").fetchone():
+                raise SigninError("This Crew already has an owner. Ask them for an invitation.", 409)
+            rows = db.execute("SELECT name, email, removed FROM people").fetchall()
+            if sum(r["removed"] is None for r in rows) >= MAX_PEOPLE:
+                raise SigninError("There are too many people here already.")
+            for r in rows:
+                if r["removed"] is None and r["email"] == email:
+                    raise SigninError("Somebody here already uses that email address.", 409)
+                # A name stays with its history, so a new person cannot take a former one's.
+                if r["name"].casefold() == name.casefold() and r["email"] != email:
+                    raise SigninError("Somebody here already has that name. Add a last name or an initial.", 409)
+            if link:
+                self._use(db, link)
+            db.execute(
+                "INSERT INTO people VALUES (?, ?, ?, ?, ?, ?, NULL)", (person.id, name, email, role, kept, _now())
+            )
+        return person
+
+    # -- signing in -----------------------------------------------------------
+
+    def enter(self, email: Any, password: Any, place: str, browser: str = "") -> tuple[Person, bool]:
+        """The person, or one answer for every kind of miss."""
+        given, password = clean_email(email), _password(password)
+        with self._db() as db:
+            row = db.execute("SELECT * FROM people WHERE email = ? AND removed IS NULL", (given,)).fetchone()
+            known = row is not None and browser and db.execute(
+                "SELECT 1 FROM browsers WHERE hash = ? AND person_id = ?", (digest(browser), row["id"])
+            ).fetchone()
+        mine = f"browser:{digest(browser)}" if known else f"login:{place}:{digest(given)}"
+        keys = {mine: 5} if known else {mine: 5, f"place:{place}": 25}
+        began = self.slow.take(keys)
+        right = check_password(password, row["password"] if row else self._nobody)
+        if row is None or not right:
+            if began:
+                _record("someone", "sign-in slowed down", place, "refused")
+            raise SigninError("That email address and password do not go together.", 401)
+        self.slow.clear(mine)
+        self.slow.give_back(f"place:{place}")
+        return Person(row["id"], row["name"], row["email"], row["role"]), bool(known)
+
+    def open_session(self, person: Person, old: str = "", *, know_browser: bool = True) -> tuple[str, str]:
+        """A new token every time. What the browser held before is ended, never taken over."""
+        token, browser, now = secrets.token_urlsafe(32), secrets.token_urlsafe(32), _now()
+        with self._db(write=True) as db:
+            db.execute(
+                "DELETE FROM sessions WHERE hash = ? OR created < ? OR seen < ?",
+                (digest(old), now - SESSION_S, now - IDLE_S),
+            )
+            db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?)", (digest(token), person.id, now, now))
+            if know_browser:
+                db.execute("INSERT INTO browsers VALUES (?, ?, ?)", (digest(browser), person.id, now))
+            for table in ("sessions", "browsers"):
+                db.execute(
+                    f"DELETE FROM {table} WHERE person_id = ? AND hash NOT IN (SELECT hash FROM {table}"
+                    " WHERE person_id = ? ORDER BY created DESC, rowid DESC LIMIT ?)",
+                    (person.id, person.id, MAX_SESSIONS),
+                )
+        return token, browser if know_browser else ""
+
+    def session(self, token: str) -> Person | None:
+        return self.session_by_hash(digest(token)) if token else None
+
+    def session_by_hash(self, key: str) -> Person | None:
+        now = _now()
+        with self._db() as db:
+            row = db.execute(
+                "SELECT p.*, s.seen FROM sessions s JOIN people p ON p.id = s.person_id"
+                " WHERE s.hash = ? AND p.removed IS NULL AND s.created > ? AND s.seen > ?",
+                (key, now - SESSION_S, now - IDLE_S),
+            ).fetchone()
+            if row is None:
+                return None
+            if now - row["seen"] > SEEN_EVERY_S:
+                with contextlib.suppress(sqlite3.OperationalError):  # a full disk does not sign anybody out
+                    db.execute("UPDATE sessions SET seen = ? WHERE hash = ?", (now, key))
+        return Person(row["id"], row["name"], row["email"], row["role"], key)
+
+    def close_session(self, key: str) -> None:
+        with self._db(write=True) as db:
+            db.execute("DELETE FROM sessions WHERE hash = ?", (key,))
+
+    @staticmethod
+    def _sign_out_all(db: sqlite3.Connection, person_id: str) -> None:
+        db.execute("DELETE FROM sessions WHERE person_id = ?", (person_id,))
+        db.execute("DELETE FROM browsers WHERE person_id = ?", (person_id,))
+
+    def sign_out_everywhere(self, person_id: str) -> None:
+        with self._db(write=True) as db:
+            self._sign_out_all(db, person_id)
+
+    def change_password(self, person: Person, old: Any, new: Any) -> None:
+        """Every session ends, this one too; the route opens a new one here."""
+        old = _password(old)
+        self.slow.take({f"change:{person.id}": 5})
+        with self._db() as db:
+            row = db.execute("SELECT password FROM people WHERE id = ?", (person.id,)).fetchone()
+        if not check_password(old, row["password"]):
+            raise SigninError("That is not your password now.", 403)
+        self.slow.clear(f"change:{person.id}")
+        kept = hash_password(new_password(new, person.name, person.email))
+        with self._db(write=True) as db:
+            db.execute("UPDATE people SET password = ? WHERE id = ?", (kept, person.id))
+            db.execute("DELETE FROM links WHERE person_id = ?", (person.id,))
+            self._sign_out_all(db, person.id)
+
+    # -- people and links -----------------------------------------------------
+
+    def people(self) -> list[dict[str, Any]]:
+        now = _now()
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT p.id, p.name, p.email, p.role, p.created, COUNT(s.hash) AS sessions, MAX(s.seen) AS seen"
+                " FROM people p LEFT JOIN sessions s ON s.person_id = p.id AND s.created > ? AND s.seen > ?"
+                " WHERE p.removed IS NULL GROUP BY p.id ORDER BY p.created",
+                (now - SESSION_S, now - IDLE_S),
+            ).fetchall()
+        return [{**dict(r), "created": _iso(r["created"]), "seen": _iso(r["seen"]) if r["seen"] else None} for r in rows]
+
+    @staticmethod
+    def _one(db: sqlite3.Connection, person_id: str) -> sqlite3.Row:
+        row = db.execute("SELECT * FROM people WHERE id = ? AND removed IS NULL", (person_id,)).fetchone()
+        if row is None:
+            raise SigninError("That person is not here any more.", 404)
+        return row
+
+    @staticmethod
+    def _still_an_owner(db: sqlite3.Connection, leaving: str) -> None:
+        if not db.execute(
+            "SELECT 1 FROM people WHERE role = ? AND removed IS NULL AND id != ?", (OWNER, leaving)
+        ).fetchone():
+            raise SigninError("This is the only owner. Make somebody else an owner first.", 409)
+
+    def set_role(self, person_id: str, role: Any) -> dict[str, Any]:
+        role = clean_role(role)
+        with self._db(write=True) as db:
+            row = self._one(db, person_id)
+            if row["role"] == OWNER and role != OWNER:
+                self._still_an_owner(db, person_id)
+                db.execute("DELETE FROM links WHERE made_by = ? AND used IS NULL", (person_id,))
+            db.execute("UPDATE people SET role = ? WHERE id = ?", (role, person_id))
+        return {"id": person_id, "name": row["name"], "role": role}
+
+    def remove(self, person_id: str) -> str:
+        with self._db(write=True) as db:
+            row = self._one(db, person_id)
+            if row["role"] == OWNER:
+                self._still_an_owner(db, person_id)
+            db.execute("UPDATE people SET removed = ?, password = '' WHERE id = ?", (_now(), person_id))
+            db.execute("DELETE FROM links WHERE (made_by = ? OR person_id = ?) AND used IS NULL", (person_id, person_id))
+            self._sign_out_all(db, person_id)
+        return str(row["name"])
+
+    def make_link(self, made_by: str, role: Any = MEMBER, note: Any = "", person_id: str = "") -> dict[str, Any]:
+        """A link that works once. With ``person_id`` it sets that person's new password."""
+        role, token = clean_role(role), secrets.token_urlsafe(32)
+        note = " ".join(text(note, "a note", 80).split()) if note else ""
+        expires = _now() + (RESET_S if person_id else LINK_S)
+        with self._db(write=True) as db:
+            if person_id:
+                row = self._one(db, person_id)
+                role, note = row["role"], row["name"]
+                db.execute("DELETE FROM links WHERE person_id = ? AND used IS NULL", (person_id,))
+            link_id = secrets.token_hex(8)
+            db.execute(
+                "INSERT INTO links VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
+                (link_id, digest(token), role, note, person_id, made_by, expires),
+            )
+        return {"id": link_id, "token": token, "role": role, "note": note, "expires": _iso(expires)}
+
+    def links(self) -> list[dict[str, Any]]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT id, role, note, person_id != '' AS reset, expires FROM links"
+                " WHERE used IS NULL AND expires > ? ORDER BY expires",
+                (_now(),),
+            ).fetchall()
+        return [{**dict(r), "reset": bool(r["reset"]), "expires": _iso(r["expires"])} for r in rows]
+
+    def drop_link(self, link_id: str) -> None:
+        with self._db(write=True) as db:
+            if not db.execute("DELETE FROM links WHERE id = ? AND used IS NULL", (link_id,)).rowcount:
+                raise SigninError("That link is not open any more.", 404)
+
+    _DEAD = "This link does not work any more. It works once, for a limited time. Ask for a new one."
+
+    def read_link(self, token: Any) -> sqlite3.Row:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT l.*, p.name, p.email FROM links l LEFT JOIN people p ON p.id = l.person_id"
+                " WHERE l.hash = ? AND l.used IS NULL AND l.expires > ?",
+                (digest(text(token, "the link", 200)), _now()),
+            ).fetchone()
+        if row is None:
+            raise SigninError(self._DEAD, 404)
+        return row
+
+    def _use(self, db: sqlite3.Connection, key: str) -> None:
+        """Inside the writing transaction, so of two at once only one gets through."""
+        if not db.execute(
+            "UPDATE links SET used = ? WHERE hash = ? AND used IS NULL AND expires > ?", (_now(), key, _now())
+        ).rowcount:
+            raise SigninError(self._DEAD, 404)
+
+    def join(self, token: Any, name: Any, email: Any, password: Any) -> tuple[Person, bool]:
+        """Use a link: a new person, or a new password. The flag says which (True: new password)."""
+        row = self.read_link(token)
+        if not row["person_id"]:
+            return self._add(name, email, row["role"], password, link=row["hash"]), False
+        kept = hash_password(new_password(password, row["name"], row["email"]))
+        with self._db(write=True) as db:
+            self._use(db, row["hash"])
+            person = self._one(db, row["person_id"])
+            db.execute("UPDATE people SET password = ? WHERE id = ?", (kept, person["id"]))
+            self._sign_out_all(db, person["id"])
+        return Person(person["id"], person["name"], person["email"], person["role"]), True
+
+
+def _record(who: str, action: str, subject: str, result: str = "ok") -> None:
+    """The activity list says what was done; when it cannot be written, the log does."""
+    from CortexOS.crew import activity
+
+    try:
+        activity.record(who, action, subject, result)
+    except activity.ActivityError as exc:
+        log.warning("%s was not written to the activity list: %s", action, exc)
+
+
+# -- the gate -----------------------------------------------------------------
+
+COOKIE = "crew_session"
+BROWSER_COOKIE = "crew_browser"
+
+SAFE = frozenset({"GET", "HEAD"})
+#: Everything a person without a session may ask for. Exact, or it is not on the list.
+PUBLIC = frozenset(
+    {(m, p) for m in SAFE for p in ("/signin", "/signin.css", "/signin.js", "/app.css", "/look.css", "/healthz", "/crew/signin/me")}
+    | {("POST", f"/crew/signin/{p}") for p in ("setup", "enter", "link", "join")}
+    # Care's two doors have a lock of their own: a code that an owner made and that runs out.
+    | {("POST", f"/crew/care/door/{p}") for p in ("support", "data")}
+)
+#: A form that somebody of the company gave the link of. The link is the key, and its answers wait for a yes.
+_FORM = re.compile(r"/form/[A-Za-z0-9_-]{16,}")
+#: What anybody signed in may change: their own account.
+OWN = frozenset({"/crew/signin/out", "/crew/signin/out-everywhere", "/crew/signin/password"})
+#: The parts of the company app. A viewer reads them, a member also changes them.
+PARTS = ("/crew/bots", "/crew/spaces", "/crew/confirms", "/crew/runs", "/crew/company", "/crew/gather", "/crew/outputs",
+         "/crew/team", "/crew/schedule", "/crew/netie", "/crew/docs", "/crew/trail", "/crew/questions")
+#: Letters are for people who work with them. A viewer does not read them.
+MEMBER_PARTS = ("/crew/mail",)
+#: Everybody signed in may read these, and only an owner may change them.
+READ_PARTS = ("/crew/activity", "/crew/health", "/crew/signin/me")
+#: Inside a part, and still only an owner's: money, which company, how the figures look, and keys.
+OWNER_WRITES = ("/crew/company/space", "/crew/company/numbers/template", "/crew/netie/limits")
+_KEY_ROUTES = re.compile(r"/crew/gather/[^/]+/service(?:/.*)?")
+#: The app's own files: one name at the top, or a picture.
+_FILES = re.compile(r"/(?:app|art/[A-Za-z0-9._-]+|[A-Za-z0-9_-]+\.(?:js|css|webmanifest|svg|png|ico))")
+
+
+def _under(path: str, roots: tuple[str, ...]) -> bool:
+    return any(path == r or path.startswith(r + "/") for r in roots)
+
+
+def may(role: str, method: str, path: str) -> bool:
+    """What a role may do. ``method`` is ``WEBSOCKET`` for a socket, which counts as writing.
+
+    Whatever is not named here is an owner's: the vault, people, care, the operator's desk, and
+    every part that nobody has thought about yet.
+    """
+    if role == OWNER or path in OWN:
+        return True
+    reading = method in SAFE
+    if reading and (_FILES.fullmatch(path) or _under(path, READ_PARTS)):
+        return True
+    if not reading and (_under(path, OWNER_WRITES) or _KEY_ROUTES.fullmatch(path)):
+        return False
+    if role == MEMBER:
+        return _under(path, PARTS + MEMBER_PARTS)
+    return role == VIEWER and reading and _under(path, PARTS)
+
+
+def _networks(raw: str) -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    out = []
+    for part in raw.split(","):
+        try:
+            if part.strip():
+                out.append(ipaddress.ip_network(part.strip(), strict=False))
+        except ValueError:
+            log.warning("%s: %r is not an address, so it is not trusted", PROXY_ENV, part.strip())
+    return out
+
+
+def _inside(host: str, networks: list[Any]) -> bool:
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return any(address in n for n in networks)
+
+
+def place_of(scope: Scope) -> str:
+    """Where a try comes from. One IPv6 customer holds a whole /64, so that counts as one place."""
+    host = str((scope.get("client") or ("unknown",))[0])
+    try:
+        address = ipaddress.ip_address(host.split("%")[0])
+    except ValueError:
+        return host[:80]
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped:
+            return str(address.ipv4_mapped)
+        return str(ipaddress.ip_network((address, 64), strict=False))
+    return str(address)
+
+
+def cookie_name(scope: Scope, name: str = COOKIE) -> str:
+    """Over https the name starts with ``__Host-``: then only this exact site can have set it."""
+    return f"__Host-{name}" if scope.get("scheme") in {"https", "wss"} else name
+
+
+def cookie(scope: Scope, name: str = COOKIE) -> str:
+    raw = "; ".join(Headers(scope=scope).getlist("cookie"))
+    return cookie_parser(raw).get(cookie_name(scope, name), "")
+
+
+def _bare(netloc: str) -> str:
+    return re.sub(r":(80|443)$", "", netloc.strip().lower())
+
+
+CONFIRM = re.compile(r"/crew/confirms/([^/]+)")
+#: Looks at a question before it is answered: why this person may not, and what to write down after.
+Answers = Callable[[str], tuple[str, Callable[[], None]]]
+
+
+class _Ended(Exception):
+    """The session ended while an answer was still going out."""
+
+
+class Gate:
+    """In front of the whole application. Anything it does not know is refused."""
+
+    LOOK_AGAIN_S = 30
+
+    def __init__(self, app: Any, store: SigninStore, answers: Answers | None = None) -> None:
+        self.app = app
+        self.store = store
+        self.answers = answers
+        self.proxies = _networks(os.environ.get(PROXY_ENV, ""))
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        kind = scope["type"]
+        if kind == "lifespan":
+            await self.app(scope, receive, send)
+            return
+        if kind not in {"http", "websocket"}:
+            raise RuntimeError(f"sign-in does not know {kind!r} connections, so it refuses them")
+        headers = Headers(scope=scope)
+        scope, host = self._behind_proxy(scope, headers)
+        method = "WEBSOCKET" if kind == "websocket" else str(scope["method"]).upper()
+        path = str(scope["path"])
+        person = self.store.session(cookie(scope))
+        no = self._refusal(scope, headers, host, method, path, person)
+        if no is not None:
+            if kind == "websocket":
+                await send({"type": "websocket.close", "code": 1008, "reason": "Sign in first."})
+            else:
+                await no(scope, receive, send)
+            return
+        mark = _person.set(person)
+        try:
+            asked = CONFIRM.fullmatch(path) if self.answers and method == "POST" else None
+            if asked and self.answers:
+                refused, note = self.answers(asked[1])
+                if refused:
+                    await JSONResponse({"detail": refused}, 403)(scope, receive, send)
+                    return
+                await self._watched(scope, receive, send, person)
+                note()
+                return
+            await self._watched(scope, receive, send, person)
+        finally:
+            _person.reset(mark)
+
+    def _behind_proxy(self, scope: Scope, headers: Headers) -> tuple[Scope, str]:
+        """Forwarded headers count only when the setting names the machine that sent them."""
+        host = headers.get("host", "")
+        if not _inside(str((scope.get("client") or ("",))[0]), self.proxies):
+            return scope, host
+        scope = dict(scope)
+        if headers.get("x-forwarded-proto", "").split(",")[-1].strip().lower() == "https":
+            scope["scheme"] = "wss" if scope["type"] == "websocket" else "https"
+        hops = [h.strip() for h in headers.get("x-forwarded-for", "").split(",") if h.strip()]
+        came = next((h for h in reversed(hops) if not _inside(h, self.proxies)), "")
+        if came:
+            scope["client"] = (came, 0)
+        return scope, headers.get("x-forwarded-host", "").split(",")[-1].strip() or host
+
+    @staticmethod
+    def _refusal(
+        scope: Scope, headers: Headers, host: str, method: str, path: str, person: Person | None
+    ) -> Response | None:
+        def no(code: int, why: str) -> Response:
+            return JSONResponse({"detail": why}, code, headers={"Cache-Control": "no-store"})
+
+        site = headers.get("sec-fetch-site", "")
+        if method not in SAFE:
+            origin = headers.get("origin")
+            same = bool(host) and origin is not None and _bare(urlsplit(origin).netloc) == _bare(host)
+            # A browser names the page that asks. No name means no browser, or a page that hides.
+            if not same and not (origin is None and site == "same-origin"):
+                return no(403, "Another website asked for this, so it was refused.")
+        elif site in {"cross-site", "same-site"} and headers.get("sec-fetch-mode") != "navigate":
+            return no(403, "Another website asked for this, so it was refused.")
+        if ((method, path) in PUBLIC or (method in {"GET", "HEAD", "POST"} and _FORM.fullmatch(path))) and not scope.get("root_path"):
+            return None
+        if person is None:
+            if method == "GET" and "text/html" in headers.get("accept", ""):
+                return RedirectResponse("/signin?to=desk" if path == "/" else "/signin", 303, {"Cache-Control": "no-store"})
+            return no(401, "Please sign in.")
+        if may(person.role, method, path):
+            return None
+        if method == "GET" and path == "/":  # the operator's desk is not theirs, the app is
+            return RedirectResponse("/app", 303, {"Cache-Control": "no-store"})
+        if person.role == VIEWER and method not in SAFE:
+            return no(403, "You can read here but not change anything. Ask an owner if you need to.")
+        return no(403, "Only an owner can do this.")
+
+    async def _watched(self, scope: Scope, receive: Receive, send: Send, person: Person | None) -> None:
+        """Pass it on, and stop a long answer when the session behind it ends."""
+        looked = (self.store.changes, _now())
+        begun = sized = ended = False
+
+        def live() -> bool:
+            nonlocal looked
+            if person is None or (looked[0] == self.store.changes and _now() - looked[1] < self.LOOK_AGAIN_S):
+                return True
+            looked = (self.store.changes, _now())
+            now = self.store.session_by_hash(person.session)
+            return now is not None and (scope["type"] == "http" or may(now.role, "WEBSOCKET", scope["path"]))
+
+        async def out(message: Message) -> None:
+            nonlocal begun, sized, ended
+            if ended:
+                raise _Ended
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                sized = "content-length" in headers
+                if scope["path"].startswith("/crew"):
+                    headers["Cache-Control"] = "no-store"
+            elif message["type"] == "http.response.body":
+                if begun and not live():
+                    ended = True
+                    if not sized:
+                        await send({"type": "http.response.body", "body": b"", "more_body": False})
+                    raise _Ended
+                begun = True
+            elif message["type"] == "websocket.send" and not live():
+                ended = True
+                await send({"type": "websocket.close", "code": 1008, "reason": "Signed out."})
+                raise _Ended
+            await send(message)
+
+        async def heard() -> Message:
+            nonlocal ended
+            message = await receive()
+            if message["type"] == "websocket.receive" and not live():
+                ended = True
+                await send({"type": "websocket.close", "code": 1008, "reason": "Signed out."})
+                return {"type": "websocket.disconnect", "code": 1008}
+            return message
+
+        try:
+            await self.app(scope, heard, out)
+        except Exception:
+            if not ended:
+                raise
+
+
+# -- from the computer itself -------------------------------------------------
+
+
+def main(argv: list[str] | None = None) -> int:
+    """``owner-link``: a one-time link that sets a new password, for an owner who is locked out."""
+    import argparse
+
+    from CortexOS.crew.config import load_settings
+
+    parser = argparse.ArgumentParser(description="Help an owner who cannot sign in")
+    parser.add_argument("what", choices=["owner-link"])
+    parser.add_argument("--email", default="", help="which owner, when there is more than one")
+    parser.add_argument("--address", default="", help="the address people open, such as http://127.0.0.1:8020")
+    args = parser.parse_args(argv)
+    settings = load_settings()
+    store = SigninStore(settings.data_dir)
+    owners = [p for p in store.people() if p["role"] == OWNER and args.email.strip().casefold() in {"", p["email"]}]
+    if len(owners) != 1:
+        print("Say which owner with --email." if owners else "There is no owner with that email address here.")
+        return 1
+    link = store.make_link(owners[0]["id"], person_id=owners[0]["id"])
+    address = args.address.rstrip("/") or f"http://127.0.0.1:{settings.port}"
+    print(f"For {owners[0]['name']}. Works once, for one day:\n{address}/signin#join={link['token']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

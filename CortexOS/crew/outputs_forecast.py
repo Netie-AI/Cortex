@@ -14,6 +14,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
+from CortexOS.crew import day as company_day
 from CortexOS.crew.outputs_figures import (
     Figure,
     OutputError,
@@ -132,7 +133,7 @@ def forecast(figure: Figure, periods: int = 3, *, today: date | None = None, as_
 
 
 def _forecast(figure: Figure, periods: int = 3, *, today: date | None = None, as_of: date | None = None) -> dict[str, Any]:
-    today = today or date.today()
+    today = today or company_day.today()
     if isinstance(periods, bool) or not isinstance(periods, int) or not 1 <= periods <= MAX_PERIODS:
         raise OutputError(f"Ask for 1 to {MAX_PERIODS} months.")
     known = as_of or figure.as_of

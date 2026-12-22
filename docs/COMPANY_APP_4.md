@@ -42,6 +42,10 @@ choice, sends one reply from the mail page, and finds the slides and the video a
 - Split view: open a second thing beside the first (`shift+enter`), on wide screens.
 - The bar for looks: put a screenshot next to the best native apps and it does not look like a web form. Real depth, one light, sharp type, nothing cramped, no box round everything.
 
+As built: private threads (`shared.py`). `SEEN_BY` says for every tool if the company sees what it leaves behind; a test goes through all tools and fails when one is missing. With sign-in on, a tool of the
+company called in somebody's private thread does nothing yet: `questions.py` keeps the call and shows that person all of it, on Home and in the thread. Their press does exactly that call, once, and needs their hand on the page like Send. A
+private file may go with it. A job asked for in a private thread is the company's, but others do not learn which thread. Home: a part of the list that breaks is left out and named, the rest stands.
+
 ## Part M: mail (`mail.py`, `mail_store.py`, `mail_routes.py` prefix `/crew/mail`, `ui/co-mail.js`, `ui/co-mail.css`)
 
 - Connect: IMAP and SMTP with an app password (Gmail, Outlook where allowed, any host), or drop `.eml` and `.mbox`. The password goes to OpenVault. Certificates are checked; only the
@@ -54,6 +58,34 @@ choice, sends one reply from the mail page, and finds the slides and the video a
 - After sending: it is in Sent (read back), or it says it failed and why. Never sent twice: the message id is fixed before the first try.
 - Tools for helpers: `mail_find`, `mail_read`, `mail_draft` (with files). No send tool.
 
+As built (part M). Also `mail_wire.py` (the two servers), `mail_read.py` (one mail to words, files and a safe page), `mail_draft.py` (sorting, drafts, the figure check).
+- **A send needs three things:** a request this page made in the person's browser for the company it was drawn for (`mail_routes.hand`), a key given out when the exact mail was shown to that
+  person, and the seal of that mail, worked out again at the press. A key works once. `POST /send {items: [{key, seal}], at?}`.
+- **A send moves one way:** waiting, sending, then sent, failed or unknown. "Handed over" is on the disk before the first byte that could lead to a sent mail. Cut off before it: "not sent". After it: "not known, look in
+  Sent", held until the person looks or says it was not sent. One bad address means nobody gets it. A chosen time that passed by more than an hour while Netie was off is held, not caught up.
+- **A company's own mail server on its LAN** is refused by the form, like every inside address. Whoever runs the computer can name it in `CREW_MAIL_LAN_HOSTS`; this machine itself and link-local addresses stay refused. `CREW_MAIL_CA` adds
+  a certificate file. The certificate is always checked. Ports 993, 143 with STARTTLS, 465, 587 with STARTTLS.
+- A reply goes to the address that wrote, not to a Reply-To, which is only named in a note. A helper can address a new mail only to somebody on record. A first-time writer in a known conversation is pointed out.
+- The figure check looks for each figure, date, time, number word, code, address and link of a draft in the thread, the record and the figures. It does not know what a figure is about: a right number in a wrong sentence passes, so the person reads it.
+- A mailbox is read up to its newest 5,000 mails for each folder, INBOX and Sent by themselves, others when opened. "Done" is Netie's own mark; only read and unread go back to the mailbox.
+- **Payment fraud (`mail_warn.py`, rules only):** a changed bank account, a hurried payment, gift cards, a look-alike or unusual sender, answers that go elsewhere, a sender check that failed. The sender check is read only from the
+  topmost line the person's own mail server wrote. A warned mail has "Check first" in the list and "call them on a number you already have" on top, with the number on record. Nothing waits under it, no helper answers it, and it is never
+  sent together with others. "I called, it is real" is a person's press and covers only the mails they saw.
+  Measured on invented mails, English, Malay and Chinese, not seen when the rules were written: 1 wrong warning in 64 normal mails, 4 of 26 frauds missed. Not measured on a real mailbox. `python -m bench.mail_warn.score heldout2`.
+- **Decisions (`mail_decide.py`):** a date, a price, a discount or a yes gets up to three choices for each question, and the draft has a gap there until one is pressed. Only what the company wrote down answers for the person. A draft from the model or a helper that
+  agrees or promises is sent back.
+- **Helpers' hands** are refused in any window whose title or address bar is this app's, before a card and again in the bridge. A click at a position has no window, so sending, choosing and "it is real" refuse a press while a helper's hands move and
+  for 10 seconds after. What stays open: a program outside Crew that clicks, or a script a helper typed that clicks later. The browser cannot tell those from a person.
+- **New addresses.** An address is known when a person wrote it or put it on record, when somebody here has written to it, or when it is in the thread. One that only a helper saved (`company.helper_set`) is shown as "New address" on the draft, with who and when, never goes
+  together with others, and does not quiet a payment warning.
+- **One change at a time.** An edit, a choice, a file and a press on the same draft each run in one change of the store. An edit names the version it started from; the second of two, and any after the press, gets 409 and changes nothing.
+- **Whose mailbox.** An owner, or the person who connected it, may disconnect it or change its servers and password. Before the password is typed the page says who will read the mailbox.
+- **The one search** has every thread (`Mail.findable`), for whoever may open the Mail page (`mail.may_find`): not for a viewer. "Keep in Docs" puts an attachment with the company's files.
+- A campaign's draft comes in through `mail.draft_for_job`, with the message the person agreed as one more source. No tool reaches that.
+- Routes `/crew/mail`: `/state`, `/threads`, `/threads/{id}` with `/seen /done /move /customer /draft /checked`, `/drafts`, `/drafts/{id}` with `/choose /rewrite /file /made /away /back /eml`, `/send`, `/sends/{id}` with `/undo /look /not-sent`, `/accounts`, `/sync`,
+  `/files`, `/messages/{id}` with `/view /link/{n} /file/{n} /file/{n}/keep /whole`.
+- See it: `python -m tests.crew_mail_fake --port 18797`. Prove it: `python -m tests.crew_mail_rules` takes each rule out and shows that its test fails.
+
 ## Part D: docs, rooms and files (`docs_store.py`, `docs_routes.py` prefix `/crew/docs`, `ui/co-docs.js`, `ui/co-docs.css`)
 
 - Docs: write, headings, lists, tables, checkboxes, links to a customer, deal, task, file or figure with `@`. Saved as Markdown, versions with restore, two people editing never lose words
@@ -62,6 +94,15 @@ choice, sends one reply from the mail page, and finds the slides and the video a
 - Snippets: saved text with blanks, used by `;name` in docs, mail and messages. Files: everything made or added, in one place, with search and where it came from.
 - Find: one search over docs, mail, messages, files and records, words in Malay, Chinese and English, with the place it was found. Standard library SQLite FTS5.
 - Forms: a page with questions whose answers become rows (customers, tasks or a table). Shared by a link on the company's own network only.
+
+As built (part D). `docs_text.py` is the text (blocks, Markdown, the merge), `docs_store.py` docs, versions, suggestions, snippets and the four tools, `find_index.py` the
+search, `docs_find.py` what it reads from the record, files and chats, `docs_files.py`, `docs_forms.py`, `docs_word.py`, `docs_routes.py`; pages `co-docs.js` and `co-docs-edit.js`.
+- A save sends what the page started from and what it has now. The server makes one doc of it: by line, then by word. Same words changed twice: both stay, marked, until a person chooses.
+- Make anything findable: `find_index.add(kind, id, title, text, where, who_may_see, go="docs/12")`. `who_may_see` None is everybody, a list is those people, an empty list nobody. `remove(kind, id)`.
+- `;name` in any other field: `Co.docs.snippets(textarea)`. The search in a page: `await Co.docs.search(words)`. Docs that link to a customer: `await Co.docs.about("accounts", "A-1")`.
+- The page behind a form's link is `/form/<link>`: no script, no session, refused for any address (also a forwarded one) outside private networks and the tailnet. Its answers wait for the owner.
+- PDF is the browser's own print window: nothing in the image makes a good one. A figure in a doc is a month, a week or a single number; a figure that is a list of rows is not offered.
+- See it alone: `python -m tests.crew_docs_dev --port 18794`.
 
 ## Part V: the vault (OpenVault repo and Crew `vault_client.py`, `vault_routes.py` prefix `/crew/vault`, `ui/co-vault.js`)
 
@@ -80,6 +121,30 @@ choice, sends one reply from the mail page, and finds the slides and the video a
   the one on the slide. No made-up voice, face, customer or quote. Read back: length, size, first and last picture not blank.
 - The chain `campaign`: figures -> message (person says yes to the claim) -> slides -> video -> email draft with both attached -> person sends. Each step can be tried again alone. A stop keeps what is done.
 - Tools: `start_campaign`, `make_video`, `where_is` (reads trails, so "has it reached the slides?" is answered from the record).
+
+As built (part X). Files: `trail.py`, `trail_routes.py`, `campaign.py`, `video.py`, `ui/co-trail.js`, `ui/co-trail.css`. Trails lie in `trail.db` beside the company's files.
+- **A trail** is written by the code around the work: `with trail.job(...)`, `with trail.step(key)`. A step that raises is `failed` with its reason. A running step leaves a sign of life every
+  4 seconds; without one for 20 seconds it is `unknown`. `reached_at` is set when the engine has answered, so "did it reach deck-engine" is a fact. A job of several helpers has no second record: its trail is read from the team room.
+- `GET /crew/trail?open=&room=&kind=&limit=`, `GET /crew/trail/{id}`, `GET /crew/trail/room/{chat}` -> `{trail, more}`, `GET /crew/trail/events` (event `trail {id, state}`, also on the chat's own stream),
+  `POST /crew/trail/campaign {offer, account_id, shape, sound_id, room}`, `POST /crew/trail/video {file_id, shape, sound_id, room}`, `POST /crew/trail/{id}/answer {claim}|{words}`, `/again {step}`, `/stop`, `/sent`.
+- `Co.trail(id)` or `Co.trail("room:" + chat)` gives the strip; it hides itself when there is no job. `Co.fileCard(file)` is the card. A file has `picture`; `GET /crew/outputs/files/{id}/picture?n=` draws slide n, `?show=1` plays a video in the page.
+- **The message** is worked out by code: sales against a year or a month before, best month, what sells most, work finished. Only good news, never a customer's name, a debt, a margin or stock. Own words are taken when their figure is one of
+  these and they point the same way. The question names every slide a yes will show. A yes holds only while the figure stays the same.
+- **The video** is not the slide pictures in a row: the deck's own blocks are sent to deck-engine again on pages made for the shape, so words are large enough on a phone. Every figure on those pages is compared with the deck first. 60 words at most
+  for each picture, 90 seconds at most in all; what is left out is said. Drawn with Pillow (in the image already) as bytes, so the image only needs `ffmpeg`. Two processes, about 650 MB at the most.
+- **The mail** may carry 18 MB of files (`CREW_MAIL_MB`). A bigger video gets a smaller copy, or is left out, and both the trail and the mail say so. The draft is a mail file, and also a draft on the Mail page when part M is there.
+- See it: `python -m tests.crew_trail_dev --port 18797 --deck http://127.0.0.1:8790`, or `--run` for the whole chain with times.
+- Not in it: a voice, music of ours, other languages than the deck's, and posting anywhere.
+
+## Fixed after an independent look
+
+- **Forms by link:** the form's page says `Referrer-Policy: same-origin`, so a browser names where it comes from. `Origin: null` is refused everywhere.
+- **Sign-in turned off:** a private thread belongs to the person who wrote it, so it is not listed, found or opened then. Care says how many wait and how to open them again.
+- **Secrets:** covered in the request (`vault_routes.Covered`), once more in the stores (`secret_mask.kept`), in the search index, the chat and Activity, and in every call to a model (`secret_mask.covered_calls`).
+  A file a person adds stays as it is; only its words are covered, and the person is told once, when adding it. In a mail a person writes, nothing is covered, but a model reads it covered. On 416 ordinary business lines written after the
+  rules (English, Malay, Chinese) 6 were covered wrongly, all among 63 lines made to come close ("Token no: A-1089B"). A rule for those was added, so the set no longer measures anything new.
+- **A full disk:** a change is refused before it begins when less than 2 MB is left (`care_faults`), with one sentence (507). Reading goes on. If the disk fills up in the middle, the change is undone as a whole.
+- See the tests: `tests/test_crew_round_four_fixes.py`, with the whole app (`tests/crew_whole.py`) and a real browser.
 
 ## Next, after these join: part C
 

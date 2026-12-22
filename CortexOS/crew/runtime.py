@@ -34,6 +34,10 @@ from CortexOS.crew import (
     pointer_hands,
     policy,
     roles,
+    secret_mask,
+    signin,
+    trail,
+    vault_client,
 )
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew import memory as crew_memory
@@ -241,7 +245,8 @@ class CrewRuntime:
         self.mcp = mcp
         self.bridge = bridge
         self.approvals = approvals or ApprovalBook()
-        self._llm = llm_chat or llm_mod.chat
+        self._llm = secret_mask.covered_calls(llm_chat or llm_mod.chat, bots.customer_mode)
+        self.run_writers: dict[str, set[str]] = {}
         #: Tests inject a worker; production uses a one-shot model call.
         self.wave_worker: Any = None
         #: #504/#507 teammate isolation; defaults keep the shared space workspace.
@@ -286,6 +291,7 @@ class CrewRuntime:
         space = self.store.get_space(space_id)
         if space is None:
             return {"error": "unknown space"}
+        text = secret_mask.mask(text).text  # before anything keeps it or sends it on
 
         manager = self.ensure_manager(space_id)
         agents = self.store.list_agents(space_id)
@@ -308,6 +314,9 @@ class CrewRuntime:
                 "action": parsed.command.get("action"),
             }
 
+        if (writer := signin.current()) is not None:
+            meta["by"] = writer.id
+            meta["by_name"] = writer.name
         msg = self.store.add_message(
             space_id, "user", text, to_agent_id=to_id, meta=meta
         )
@@ -398,15 +407,22 @@ class CrewRuntime:
         )
         active_run = self._space_run.get(space_id)
         if active_run:
+            self._note_writer(active_run)
             self._route_operator(space_id, manager, env, to_id)
             return {"run_id": active_run, "queued": True}
 
         run_id = self._start_run(
             space_id, manager, provider=turn_provider, model=turn_model
         )
+        self._note_writer(run_id)
         if to_id != manager["id"]:
             self._route_operator(space_id, manager, env, to_id, notify_manager=False)
         return {"run_id": run_id, "command": (parsed.command or {}).get("slash")}
+
+    def _note_writer(self, run_id: str) -> None:
+        """Who wrote into a job, so sign-in can tell whose question it asks. "" is nobody."""
+        writer = signin.current()
+        self.run_writers.setdefault(run_id, set()).add(writer.id if writer else "")
 
     def _mention_target(
         self,
@@ -1503,6 +1519,7 @@ class CrewRuntime:
         brief: str | None = None,
         resume_steps: list[dict[str, Any]] | None = None,
     ) -> None:
+        bots.stand_in_room(self.store, ctx.space_id)
         space = self.store.get_space(ctx.space_id) or {}
         # Before the history is rebuilt, so the rebuild already skips archived turns.
         self._compact(ctx.space_id)
@@ -2379,12 +2396,25 @@ class CrewRuntime:
     async def _execute_tool(
         self, ctx: RunContext, row: dict[str, Any], tc: ToolCall, *, is_manager: bool
     ) -> str:
+        """One tool. While it runs, the vault knows which helper is behind it."""
+        mark = vault_client.ASKING.set(vault_client.asking_for(self.store, ctx.space_id))
+        try:
+            return await self._run_tool(ctx, row, tc, is_manager=is_manager)
+        finally:
+            vault_client.ASKING.reset(mark)
+
+    async def _run_tool(
+        self, ctx: RunContext, row: dict[str, Any], tc: ToolCall, *, is_manager: bool
+    ) -> str:
         name, args = tc.name, tc.args
         if bots.customer_mode():
             # Offered is not the only way in: a model can write any name.
             if name not in {s["function"]["name"] for s in self._toolspecs(is_manager, row)}:
                 return "DENIED: this helper does not have that tool"
         allowed, denied = _grants(row)
+        if bots.customer_mode() and not is_manager:
+            # What the person switched off for a helper stays off for everybody it brings in.
+            denied = (denied or frozenset()) | (_grants(self.ensure_manager(ctx.space_id))[1] or frozenset())
         if name in self._mcp_names:
             server, real_tool = self._mcp_names[name]
             client = self.mcp.clients.get(server)
@@ -2433,7 +2463,8 @@ class CrewRuntime:
             # reason a desktop-automation process starts.
             await self.mcp.ensure_ready(server)
             try:
-                outcome = await client.call(real_tool, args)
+                with pointer_hands.hands_for(real_tool):  # a press on our own page is not taken for the person's now
+                    outcome = await client.call(real_tool, args)
             except (RuntimeError, TimeoutError, OSError) as exc:
                 outcome = f"TOOL ERROR: {exc}"
             if server == "pointer" and real_tool in pointer_hands.NAMES:
@@ -2612,6 +2643,17 @@ class CrewRuntime:
             self._persist_tool(ctx, row, name, args, text)
             return text
 
+        if name == "ask_person" and bots.customer_mode():
+            from types import SimpleNamespace
+
+            from CortexOS.crew import questions
+
+            who = (self.store.get_space(ctx.space_id) or {}).get("title") if is_manager else row.get("name")
+            here = SimpleNamespace(settings=self.settings, store=self.store, bus=self.bus)
+            text = questions.run_tool(here, ctx.space_id, str(who or "Helper"), args)
+            self._persist_tool(ctx, row, name, args, text)
+            return text
+
         if name == "ask_business" and bots.customer_mode():
             from CortexOS.crew import business_ask
 
@@ -2628,9 +2670,10 @@ class CrewRuntime:
             if name in company_app.TOOL_NAMES:
                 # The person knows the bot by its own name, not as "Manager".
                 who = (self.store.get_space(ctx.space_id) or {}).get("title") if is_manager else row.get("name")
-                text = await asyncio.to_thread(
-                    company_app.run_tool, name, args, str(who or "helper"), companies.working_for(self.store, ctx.space_id)
-                )
+                with trail.in_room(ctx.space_id):
+                    text = await asyncio.to_thread(
+                        company_app.run_tool, name, args, str(who or "helper"), companies.working_for(self.store, ctx.space_id)
+                    )
                 self._persist_tool(ctx, row, name, args, text)
                 return text
 

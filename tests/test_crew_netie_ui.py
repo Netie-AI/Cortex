@@ -59,10 +59,10 @@ def test_today_says_how_many_there_are_and_a_missing_figure_is_called_missing(br
     monkeypatch.setattr(w.dms, "view", lambda: view)
     company_app._views.kept.clear()
     page, wrong = _page(browser, app + "#/today")
-    page.wait_for_selector('[data-part="Late"]')
-    assert "230 things are late" in page.locator(".brief").inner_text() and page.locator('[data-part="Late"] h2 small').inner_text() == "230"
-    page.get_by_role("button", name="Show the first 200 of 230").click()
-    page.wait_for_selector("text=These are the first 200 of 230.")
+    page.wait_for_selector(".q__b")
+    assert "230 things need you" in page.locator(".brief").inner_text() and page.locator(".q__b").count() == 200
+    assert "The first 200 of 230 late. See them all" in page.locator(".q__cut").inner_text()
+    _until(page, "document.querySelector('#railToday').textContent === '99+' && document.querySelector('#railToday').getAttribute('aria-label') === '230 need you'")
     page.wait_for_selector(".fig__v")
     _until(page, "document.querySelector('.figs').innerText.includes('Missing')")
     figures = page.locator(".figs").inner_text()

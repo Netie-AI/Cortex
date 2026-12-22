@@ -28,7 +28,16 @@ from datetime import date, datetime, timedelta, timezone
 from statistics import median
 from typing import Any
 
-from CortexOS.crew import activity, bots, companies, company, gather_page, gather_read, outputs
+from CortexOS.crew import (
+    activity,
+    bots,
+    companies,
+    company,
+    docs_store,
+    gather_page,
+    gather_read,
+    outputs,
+)
 from CortexOS.crew import netie_brain as brain_mod
 from CortexOS.crew import netie_work as work
 from CortexOS.crew.netie_brain import (
@@ -982,9 +991,11 @@ TOOLS: list[dict[str, Any]] = [
 TOOL_NAMES = frozenset(t["function"]["name"] for t in TOOLS)
 #: Everything Netie and the helpers it brings in may use. A tool that is added later is not on it by itself.
 ROOM_TOOLS = (
-    frozenset("ws_ls ws_glob ws_read ws_write ws_edit table_calc ask_business business_figures spawn_agent send_to_agent ask_agent wait_for_replies stop_agent finish plan_read plan_propose".split())
+    frozenset("ws_ls ws_glob ws_read ws_write ws_edit table_calc ask_business business_figures spawn_agent send_to_agent ask_agent wait_for_replies stop_agent finish plan_read plan_propose ask_person".split())
     | frozenset(company.TOOL_NAMES)
     | frozenset(outputs.TOOL_NAMES)
+    | docs_store.TOOL_NAMES
+    | frozenset({"mail_find", "mail_read", "mail_draft"})
     | frozenset({"gathered_data", "search_gathered_text"})
     | TOOL_NAMES
 )
@@ -1005,6 +1016,11 @@ def owner_here() -> str:
     space = HERE.get()
     if not space:
         return ""
+    from CortexOS.crew import shared
+
+    store = getattr(shared._crew, "store", None)
+    if store is not None and (room := bots.BotStore(store).room_of(space)):
+        return "" if room == COMPANY_ROOM else room
     last = current().brain.rows("SELECT person_id FROM said WHERE space_id = ? AND room = ? LIMIT 1", (space, PRIVATE))
     return str(last[0]["person_id"]) if last else ""
 
@@ -1021,7 +1037,8 @@ def run_tool(name: str, args: Any, who: str) -> str:
         if not last:
             return "DENIED: nobody has written here yet"
         person = Person(last[0]["person_id"], last[0]["name"])
-        return _TOOLS[name](loop, args, person, space, last[0]["room"] == PRIVATE)
+        # What its owner just gave to the company with one press is not private any more.
+        return _TOOLS[name](loop, args, person, space, last[0]["room"] == PRIVATE and not outputs.giver())
     except (BrainError, OutputError) as exc:
         return f"DENIED: {exc}"
 
@@ -1074,7 +1091,7 @@ def _tool_workflow(loop: Loop, args: Mapping[str, Any], person: Person, space: s
     key = f"offered:{plain_key(body['name'])}"
     if loop._open(key):
         return "DENIED: this was offered already"
-    loop.start("routine", key, body["name"], clean(args.get("why"), 300) or "Netie thinks this comes back.", [f"What {person.name if person.name != brain_mod.ALONE else 'you'} wrote in the room"], {"workflow": body, "draft": loop._steps_draft(body)}, for_person=person.name, proactive=False)
+    loop.start("routine", key, body["name"], clean(args.get("why"), 300) or "Netie thinks this comes back.", [f"{person.name} put this here from a private thread" if outputs.giver() else f"What {person.name if person.name != brain_mod.ALONE else 'you'} wrote in the room"], {"workflow": body, "draft": loop._steps_draft(body)}, for_person=person.name, proactive=False)
     return "A card with the steps is shown. Nothing runs until a person says yes."
 
 
