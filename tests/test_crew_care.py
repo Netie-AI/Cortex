@@ -319,6 +319,7 @@ def test_the_data_door_opens_only_after_the_owner_was_told_where_the_data_goes(h
     assert http.get("/crew/care").json()["doors"][1]["open"] is False
     page = (ROOT / "CortexOS/crew/ui/co-care.js").read_text(encoding="utf-8")
     assert "c.sends_away" in page
+    assert "box.close(); showCode" not in page  # the late close event of the first box would clear the code
 
 
 def test_the_doors_answer_only_here_while_sign_in_is_off(app: FastAPI) -> None:

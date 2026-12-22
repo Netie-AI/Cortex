@@ -7,9 +7,9 @@
   const mark = (s) => h("span", { class: "mark " + STATE[s][1] }, STATE[s][0]);
   const when = (s) => { const d = Co.stamp(s); return d ? `${Co.niceDay(Co.iso(d))} at ${Co.clock(d)}` : ""; };
   const DOOR = {
-    support: { title: "Let Netie support look", open: "Let Netie support look", shut: "Stop support now",
+    support: { title: "Netie support", open: "Let Netie support look", shut: "Stop support now",
       what: "Our engineer gets a code and can see the health of Netie, its faults and its version. They cannot see your customers, messages, files or keys, and they cannot change anything." },
-    data: { title: "Let your own assistant read", open: "Let my assistant read", shut: "Stop my assistant now",
+    data: { title: "Your own assistant", open: "Let my assistant read", shut: "Stop my assistant now",
       what: "Your own Claude, Grok or other assistant can ask about your figures, customers, deals and tasks. It can read and cannot change anything." },
   };
   const command = (profile, code) => `claude mcp add netie-${profile} -e NETIE_CARE_CODE=${code} -- python -m CortexOS.crew.care_mcp --profile ${profile} --url ${location.origin}`;
@@ -35,14 +35,14 @@
     box.addEventListener("close", () => box.replaceChildren(), { once: true });
     box.replaceChildren(h("form", { method: "dialog" }, h("h2", {}, "The door is open"), h("p", {}, `This code works until ${when(made.ends_at)}. It is shown only now, so copy it before you close this box.`), field("Code", made.code), field("For Claude Code, on the computer that will look", command(made.profile, made.code)),
       h("p", { class: "mute small" }, made.profile === "support" ? "Send it to your Netie engineer in a private message. You can stop it at any time on this page." : "Keep it to yourself. Whoever has it can read your company's records until it ends."), h("div", { class: "box__do" }, h("button", { type: "submit", class: "btn btn--main" }, "I have copied it"))));
-    box.showModal();
+    if (!box.open) box.showModal();   /* the box of the question stays open: its late close event would clear the code */
   }
   function openBox(d, c) {
     const box = document.getElementById("coBox"), t = DOOR[d.profile], err = h("p", { class: "err", role: "alert" }), ok = h("button", { type: "submit", class: "btn btn--main", disabled: d.profile === "data" }, "Open and show the code");
     const hours = [[4, "4 hours"], [24, "1 day"], [72, "3 days"], [168, "7 days"], [720, "30 days"]].filter(([n]) => n <= d.most_hours), pick = h("select", { id: "careHours" }, hours.map(([n, w]) => h("option", { value: n, selected: n === d.hours }, w)));
     const yes = h("input", { type: "checkbox", id: "careYes", onchange: () => { ok.disabled = !yes.checked; } });
-    box.replaceChildren(h("form", { onsubmit: async (e) => { e.preventDefault(); ok.disabled = true; err.textContent = ""; try { const made = await api("/care/doors/" + d.profile, { json: { hours: Number(pick.value), ...(d.profile === "data" ? { understood: yes.checked } : {}) } }); box.close(); showCode(made); await Co.refresh(); } catch (x) { err.textContent = x.message; ok.disabled = false; } } },
-      h("h2", {}, t.title), h("p", {}, t.what), d.profile === "data" && h("div", { class: "note note--ask" }, h("p", {}, h("b", {}, "This data leaves your company.")), h("p", {}, c.sends_away.replace(/ Say that you understand this first\.$/, ""))), h("div", { class: "field" }, h("label", { for: "careHours" }, "It ends by itself after"), pick),
+    box.replaceChildren(h("form", { onsubmit: async (e) => { e.preventDefault(); ok.disabled = true; err.textContent = ""; try { const made = await api("/care/doors/" + d.profile, { json: { hours: Number(pick.value), ...(d.profile === "data" ? { understood: yes.checked } : {}) } }); showCode(made); await Co.refresh(); } catch (x) { err.textContent = x.message; ok.disabled = false; } } },
+      h("h2", {}, t.open), h("p", {}, t.what), d.profile === "data" && h("div", { class: "note note--ask" }, h("p", {}, h("b", {}, "This data leaves your company.")), h("p", {}, c.sends_away.replace(/ Say that you understand this first\.$/, ""))), h("div", { class: "field" }, h("label", { for: "careHours" }, "It ends by itself after"), pick),
       d.profile === "data" && h("div", { class: "ticks" }, h("label", {}, yes, h("span", {}, "I understand, and I may decide this for the company"))), !c.signin && h("p", { class: "mute small" }, "Sign-in is off, so the code works only from the computer Netie runs on."), err, h("div", { class: "box__do" }, btn("Cancel", () => box.close()), ok)));
     box.showModal(); pick.focus();
   }
@@ -61,12 +61,27 @@
   }
 
   function faults(xs) {
-    return section("What went wrong", "Kept without the words of the error, because those can hold a customer's name.", !xs.length ? h("p", { class: "mute" }, "Nothing. A fault inside Netie is listed here.") : xs.map((f) => h("details", { class: "care-fault" }, h("summary", {}, h("b", {}, f.type), h("span", { class: "mute" }, `${Co.some(f.count, "time")}, last ${when(f.last_at)}`)), h("dl", { class: "facts" }, h("dt", {}, "Where"), h("dd", {}, f.place), f.route && [h("dt", {}, "Part"), h("dd", {}, f.route)], h("dt", {}, "First seen"), h("dd", {}, `${when(f.first_at)}, version ${f.version}`)), h("pre", { tabindex: "0" }, f.trace.join("\n")))));
+    return section("What went wrong", "Kept without the words of the error, because those can hold a customer's name.", !xs.length ? h("p", { class: "mute" }, "Nothing. A fault inside Netie is listed here.") : xs.map((f) => h("details", { class: "care-fault" }, h("summary", {}, h("b", {}, f.type), h("span", { class: "mute" }, `${Co.some(f.count, "time")}, last ${when(f.last_at)}`)), h("dl", { class: "facts" }, h("dt", {}, "Where"), h("dd", {}, f.place), f.route && [h("dt", {}, "Part"), h("dd", {}, f.route)], h("dt", {}, "First seen"), h("dd", {}, when(f.first_at)), f.version && [h("dt", {}, "Last seen in version"), h("dd", {}, f.version)]), h("pre", { tabindex: "0" }, f.trace.join("\n")))));
   }
 
+  /* The guide is written in a small part of Markdown: headings, tables, lists, commands, bold and code. */
+  const inline = (t) => t.split(/(`[^`]+`|\*\*[^*]+\*\*)/).map((x) => x[0] === "`" ? h("code", {}, x.slice(1, -1)) : x.startsWith("**") ? h("b", {}, x.slice(2, -2)) : x);
+  function written(text) {
+    const out = [], lines = text.split("\n"), kind = (l) => !l.trim() ? "" : /^\s*#+ /.test(l) ? "head" : /^\s*\|/.test(l) ? "table" : /^ {5}/.test(l) ? "code" : /^(\d+\.|-) /.test(l) ? "item" : "text";
+    for (let i = 0; i < lines.length;) {
+      const k = kind(lines[i]), part = []; if (!k) { i++; continue; }
+      if (k === "code") { while (i < lines.length && (kind(lines[i]) === "code" || (!lines[i].trim() && kind(lines[i + 1] || "") === "code"))) part.push(lines[i++].replace(/^ {7}/, "")); out.push(h("pre", { tabindex: "0" }, part.join("\n"))); continue; }
+      if (k === "table") { while (i < lines.length && kind(lines[i]) === "table") part.push(lines[i++].trim().slice(1, -1).split("|").map((c) => c.trim())); const [top, , ...body] = part; out.push(h("div", { class: "scroll", tabindex: "0", role: "region", "aria-label": "Table" }, h("table", {}, h("thead", {}, h("tr", {}, top.map((c) => h("th", {}, inline(c))))), h("tbody", {}, body.map((r) => h("tr", {}, r.map((c) => h("td", {}, inline(c))))))))); continue; }
+      part.push(lines[i++].trim()); if (k === "head") { out.push(h("h2", {}, part[0].replace(/^#+ /, ""))); continue; }
+      while (i < lines.length && kind(lines[i]) === "text") part.push(lines[i++].trim());
+      const words = part.join(" "), n = /^(\d+\.|-) /.exec(words); out.push(k === "item" ? h("p", { class: "care-item" }, h("span", { class: "care-n" }, n[1] === "-" ? "" : n[1]), h("span", {}, inline(words.slice(n[0].length)))) : h("p", {}, inline(words)));
+    }
+    return out;
+  }
   async function guide(topic) {
     const box = document.getElementById("coBox"), g = await api("/care/guide/" + encodeURIComponent(topic));
-    box.replaceChildren(h("form", { method: "dialog" }, h("pre", { class: "care-guide", tabindex: "0" }, g.text), h("div", { class: "box__do" }, h("button", { type: "submit", class: "btn btn--main" }, "Close")))); box.showModal();
+    box.classList.add("box--wide"); box.addEventListener("close", () => box.classList.remove("box--wide"), { once: true });
+    box.replaceChildren(h("form", { method: "dialog", class: "care-guide" }, h("div", { class: "care-guide__in", tabindex: "0" }, written(g.text)), h("div", { class: "box__do" }, h("button", { type: "submit", class: "btn btn--main" }, "Close")))); box.showModal(); box.querySelector(".care-guide__in").focus();
   }
 
   Co.page("care", { title: "Care", async render(el) {
