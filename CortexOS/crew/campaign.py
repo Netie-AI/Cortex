@@ -25,6 +25,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from CortexOS.crew import day as company_day
 from CortexOS.crew import outputs, outputs_deck, signin, trail, video
 from CortexOS.crew.outputs_deck import (
     _bars,
@@ -92,7 +93,7 @@ def claims(view: Mapping[str, Any], *, today: date | None = None) -> list[dict[s
 
     Only good news from figures that are safe to show outside. No good news is an empty list, never a stretch.
     """
-    deck = _Deck(view, today or date.today())
+    deck = _Deck(view, today or company_day.today())
     out: list[dict[str, Any]] = []
 
     def add(key: str, text: str, proof: str, figure: Any, unit: str, kpi: dict[str, Any]) -> None:
@@ -193,7 +194,7 @@ def question(offered: list[dict[str, Any]], offer: str = "") -> dict[str, Any]:
 
 def campaign_deck(view: Mapping[str, Any], claim: Mapping[str, Any], brand: Mapping[str, Any], *, offer: str = "", today: date | None = None) -> dict[str, Any]:
     """A few slides for people outside the company: the message, the figure behind it, what sells, the offer."""
-    today = today or date.today()
+    today = today or company_day.today()
     deck = _Deck(view, today)
     style, _ = brand_style(brand)
     company = style.get("name", "")
@@ -279,7 +280,7 @@ def start(
     body = {
         "space_id": space_id, "offer": _say(offer, 90), "account_id": account_id, "shape": shape, "sound_id": sound_id,
     }  # fmt: skip
-    made = _store().open("campaign", clean(title, 90) or f"Campaign, {day_name(date.today(), short=True)}", who, STEPS, room=room, body=body)
+    made = _store().open("campaign", clean(title, 90) or f"Campaign, {day_name(company_day.today(), short=True)}", who, STEPS, room=room, body=body)
     service._log(who, "campaign.start", made)
     _go(made, FIGURES)
     return made
