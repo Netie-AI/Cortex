@@ -2481,7 +2481,9 @@ class CrewRuntime:
             from CortexOS.crew import company_app
 
             if name in company_app.TOOL_NAMES:
-                text = await asyncio.to_thread(company_app.run_tool, name, args, str(row.get("name") or "helper"))
+                # The person knows the bot by its own name, not as "Manager".
+                who = (self.store.get_space(ctx.space_id) or {}).get("title") if is_manager else row.get("name")
+                text = await asyncio.to_thread(company_app.run_tool, name, args, str(who or "helper"))
                 self._persist_tool(ctx, row, name, args, text)
                 return text
 
