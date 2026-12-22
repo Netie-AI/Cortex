@@ -27,6 +27,18 @@ Gates run today and with CURRENT_DATE forced to 2027-06-01.
 Tests: `tests/dms/test_accuracy_benchmark.py`, `tests/dms/test_corpus_seeds.py`,
 `tests/dms/test_warehouse_clock.py`, `tests/dms/test_complete_listing.py`.
 
+## CREW-RUN-WAVES -- 2026-12-12
+
+Crew Manager now executes planned waves (`CortexOS/crew/harness.py`): a
+concurrency cap, a real per-wave barrier, one merged answer. `dispatch.plan()`
+stays Cap-2 and still does not run anything; `plan_for_run` uses the 8-seat
+ceiling so 10 tasks at limit 4 run in 3 waves. `web_fetch` and `run_tests` are
+gated tools (CONFIRM until standing/session grant, runtime denies otherwise),
+off by default like MCP/shell. Model calls stay on the existing Crew client.
+Expired listings use the full-result fix above (PR #563), not a pinned
+under-cap date. Echo-abstain tests no longer substring-match the digits 500
+(vq_ hex ids can contain them).
+
 ## INSIGHTS-NO-SELECT-01 -- 2026-12-02 (dms#647 AI-FLOOR-01)
 
 Bug: in the DMS armed run on cortexgrade (dms e0d9df22, cloud hops), hr08 and

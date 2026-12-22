@@ -7,6 +7,15 @@ gold). MAX_LIMIT is a display/preview cap. A listing above COMPUTE_CEILING
 asks back instead of truncating. Warehouse tests can pin CURRENT_DATE.
 A truncated page is not a correct listing.
 
+## Crew run-waves
+
+The Manager `run_waves` tool plans with `plan_for_run` (seat ceiling 8) and
+executes each wave as a real `asyncio.gather` barrier, then returns one merged
+answer. `dispatch.plan()` stays Cap-2 and still does not run anything.
+`web_fetch` and `run_tests` are gated: CONFIRM until a standing or session
+grant, then ALLOW. Off by default, like MCP/shell.
+Echo-abstain tests no longer substring-match the digits 500 (vq_ hex ids). This line is a pointer, not a CI result.
+
 ## Serving image
 
 `ghcr.io/netie-ai/cortex` is built on main after the CI test jobs pass.
