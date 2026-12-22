@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -751,6 +752,17 @@ def _share(scenes: list[Mapping[str, Any]], workers: int) -> list[list[int]]:
     return [sorted(x) for x in out if x]
 
 
+def _kill(worker: subprocess.Popen[str]) -> None:
+    """The worker and the ffmpeg it feeds."""
+    if os.name == "posix":
+        try:
+            os.killpg(worker.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    else:
+        worker.kill()
+
+
 def render(
     made: Mapping[str, Any],
     pictures: Iterable[bytes],
@@ -774,7 +786,7 @@ def render(
     env = {k: v for k, v in os.environ.items() if k in {"PATH", "HOME", "LANG", "LD_LIBRARY_PATH", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR"}}
     env |= {"PYTHONPATH": root, "CREW_FFMPEG": program}
     works = [
-        subprocess.Popen([sys.executable, "-m", "CortexOS.crew.video", str(folder), str(k)], cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)  # noqa: S603
+        subprocess.Popen([sys.executable, "-m", "CortexOS.crew.video", str(folder), str(k)], cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)  # noqa: S603
         for k in range(len(shares))
     ]
     wrong: list[str] = []
@@ -802,7 +814,7 @@ def render(
     finally:
         for w in works:
             if w.poll() is None:
-                w.kill()
+                _kill(w)
             w.wait()
         for ear in ears:
             ear.join(5)

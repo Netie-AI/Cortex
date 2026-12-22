@@ -315,6 +315,7 @@ def _run(trails: trail.Trails, service: outputs.Outputs, trail_id: str, first: s
     finally:
         with _lock:
             _running.discard(trail_id)
+        trails._tell(trail_id)  # only now can a step be tried again, so the page looks once more
 
 
 def _figures(job: trail.Job, service: outputs.Outputs) -> bool:
@@ -604,6 +605,7 @@ def _run_video(trails: trail.Trails, trail_id: str, body: dict[str, Any], who: s
         finally:
             with _lock:
                 _running.discard(trail_id)
+            trails._tell(trail_id)
 
     threading.Thread(target=work, daemon=True, name="video").start()
     return trails.get(trail_id) or {}

@@ -565,6 +565,9 @@ def test_a_step_can_be_tried_again_alone_and_keeps_what_came_before(world, monke
     world.refuse = {"error": "spec", "errors": ["busy"]}
     world.http.post(f"/crew/trail/{got['id']}/answer", json={"claim": "sales_year"})
     got = _until(world, got["id"], "failed")
+    end = time.time() + 20
+    while not got["again"] and time.time() < end:  # offered once the work has let go of the job
+        got = world.http.get(f"/crew/trail/{got['id']}").json()
     assert got["again"] == ["figures", "slides"] and "busy" in _step(got, "slides")["note"]
     assert world.http.post(f"/crew/trail/{got['id']}/again", json={"step": "video"}).status_code == 409
     world.refuse = None
