@@ -41,7 +41,8 @@ FIGURES_SPEC: dict[str, Any] = {
         "description": (
             "The company's ready figures, already worked out and shown on its Numbers page: sales and "
             "gross profit by month, money owed, who is overdue, best and quiet customers, open deals, "
-            "stock to reorder, late suppliers. Instant and exact, so look here before ask_business. "
+            "stock to reorder, late suppliers. For a service or software company: work finished by week, open "
+            "work, stuck reviews, checks, work by person, leads, money in and spending. Instant and exact, so look here before ask_business. "
             "Leave figure empty for the list with its state, or give one id for its rows."
         ),
         "parameters": {"type": "object", "properties": {"figure": {"type": "string"}}, "required": []},
@@ -254,6 +255,10 @@ class ServiceIn(BaseModel):
     values: dict[str, str]
 
 
+class TemplateIn(BaseModel):
+    template: str = Field(max_length=40)
+
+
 class SpaceIn(BaseModel):
     space_id: str = Field(max_length=128)
 
@@ -310,6 +315,22 @@ def build_company_app(crew: CrewApp) -> APIRouter:
         started = build.start(view["space_id"], todo)
         _audit("person", "worked out figures", "business figures", "started", {"figures": len(todo)})
         return started
+
+    @own.post("/company/numbers/template")
+    def choose_template(body: TemplateIn) -> dict[str, Any]:
+        """Which page of figures this company uses. What was worked out for the other one is kept."""
+        space = _space()
+        try:
+            code, data, _kind = outputs._call(
+                "CREW_DMS_URL", f"/v1/business/{space}/template", "The business data", {"template": body.template}
+            )
+            if code >= 300:
+                raise OutputError("That page could not be chosen.", status=422 if code < 500 else 502)
+            views.get(space, now=True)
+        except OutputError as exc:
+            raise HTTPException(exc.status, str(exc)) from None
+        _audit("person", "chose the figures page", body.template, "ok")
+        return outputs._json(data) or {}
 
     @own.put("/company/space")
     def choose_space(body: SpaceIn) -> dict[str, Any]:

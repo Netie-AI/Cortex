@@ -16,6 +16,7 @@ from CortexOS.crew import bots, company_app, connections, policy
 class Dms(BaseHTTPRequestHandler):
     fits: list[str] = []
     reads: list[str] = []
+    templates: list[str] = []
 
     def log_message(self, *_a):
         pass
@@ -39,7 +40,12 @@ class Dms(BaseHTTPRequestHandler):
              "columns": [], "rows": []} for i in ids]})
 
     def do_POST(self):
-        self.rfile.read(int(self.headers.get("content-length") or 0))
+        body = self.rfile.read(int(self.headers.get("content-length") or 0))
+        if self.path.endswith("/template"):
+            wanted = json.loads(body)["template"]
+            if wanted != "service":
+                return self._say({"detail": "template_not_found"}, 404)
+            Dms.templates.append(wanted)
         if self.path.endswith("/fit"):
             Dms.fits.append(self.path)
         if self.path == "/v1/spaces":
@@ -53,7 +59,7 @@ def client(tmp_path, monkeypatch):
 
     srv = HTTPServer(("127.0.0.1", 0), Dms)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    Dms.fits, Dms.reads = [], []
+    Dms.fits, Dms.reads, Dms.templates = [], [], []
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
     monkeypatch.setenv("CREW_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("CREW_DMS_URL", f"http://127.0.0.1:{srv.server_port}")
@@ -106,6 +112,13 @@ def test_figures_are_worked_out_once_each_and_the_page_can_follow(client):
         time.sleep(0.05)
     assert (state["done"], state["total"], state["problems"]) == (2, 2, 0)
     assert len(Dms.fits) == len(set(Dms.fits)) == 2
+
+
+def test_the_person_can_change_the_page_of_figures(client):
+    assert client.post("/crew/company/numbers/template", json={"template": "service"}).status_code == 200
+    assert Dms.templates == ["service"]
+    assert client.post("/crew/company/numbers/template", json={"template": "nope"}).status_code == 422
+    assert "chose the figures page" in _activity(client)
 
 
 def test_the_chosen_company_survives_a_restart(client, tmp_path, monkeypatch):
