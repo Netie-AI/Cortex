@@ -34,6 +34,7 @@ from CortexOS.crew import (
     pointer_hands,
     policy,
     roles,
+    trail,
 )
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew import memory as crew_memory
@@ -2628,9 +2629,10 @@ class CrewRuntime:
             if name in company_app.TOOL_NAMES:
                 # The person knows the bot by its own name, not as "Manager".
                 who = (self.store.get_space(ctx.space_id) or {}).get("title") if is_manager else row.get("name")
-                text = await asyncio.to_thread(
-                    company_app.run_tool, name, args, str(who or "helper"), companies.working_for(self.store, ctx.space_id)
-                )
+                with trail.in_room(ctx.space_id):
+                    text = await asyncio.to_thread(
+                        company_app.run_tool, name, args, str(who or "helper"), companies.working_for(self.store, ctx.space_id)
+                    )
                 self._persist_tool(ctx, row, name, args, text)
                 return text
 

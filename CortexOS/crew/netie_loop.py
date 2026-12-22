@@ -28,7 +28,16 @@ from datetime import date, datetime, timedelta, timezone
 from statistics import median
 from typing import Any
 
-from CortexOS.crew import activity, bots, companies, company, gather_page, gather_read, outputs
+from CortexOS.crew import (
+    activity,
+    bots,
+    companies,
+    company,
+    docs_store,
+    gather_page,
+    gather_read,
+    outputs,
+)
 from CortexOS.crew import netie_brain as brain_mod
 from CortexOS.crew import netie_work as work
 from CortexOS.crew.netie_brain import (
@@ -985,6 +994,7 @@ ROOM_TOOLS = (
     frozenset("ws_ls ws_glob ws_read ws_write ws_edit table_calc ask_business business_figures spawn_agent send_to_agent ask_agent wait_for_replies stop_agent finish plan_read plan_propose".split())
     | frozenset(company.TOOL_NAMES)
     | frozenset(outputs.TOOL_NAMES)
+    | docs_store.TOOL_NAMES
     | frozenset({"gathered_data", "search_gathered_text"})
     | TOOL_NAMES
 )
