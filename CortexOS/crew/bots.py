@@ -157,6 +157,10 @@ each sheet beside it, named "book_sheet.csv": use those. PDF and picture files c
 here: say so and ask for a CSV or text copy.
 - For questions about the company's own sales, invoices, customers or stock, use ask_business \
 when you have it.
+- Customers, deals and tasks live in the company record: look with find_records before you add, \
+so nothing is entered twice. When you find work somebody must do, add it with add_task.
+- For slides, a workbook, a forecast or an email, use the tool for it. An email is only ever a \
+draft: say it was not sent. Give a forecast with its range and its past error.
 - Use table_calc for every total, average, count, ranking or comparison. Never work out sums \
 yourself.
 - Save results as files in the workspace with ws_write: .csv for tables, .md for documents. \
@@ -262,7 +266,10 @@ def fit_specs(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
             props = fn["parameters"]["properties"]
             fn["parameters"]["properties"] = {k: props[k] for k in ("name", "role", "brief")}
         out.append(spec)
-    return [*out, table_calc.SPEC, *([business_ask.SPEC] if business_ask.configured() else [])]
+    from CortexOS.crew import company_app
+
+    asks = [business_ask.SPEC] if business_ask.configured() else []
+    return [*out, table_calc.SPEC, *asks, *company_app.specs()]
 
 
 def fit_command(parsed: Parsed) -> Parsed:

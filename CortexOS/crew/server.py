@@ -24,6 +24,7 @@ from CortexOS.crew.approvals import ApprovalBook
 from CortexOS.crew.belt import TicketLeaseLedger
 from CortexOS.crew.bots import RoutineLoop
 from CortexOS.crew.bots_routes import build_bots_router
+from CortexOS.crew.company_app import build_company_app
 from CortexOS.crew.config import CrewSettings, load_settings, resolve_providers
 from CortexOS.crew.engine_bridge import EngineBridge
 from CortexOS.crew.events import EventBus
@@ -45,6 +46,8 @@ CALLER_KEY_RULE = (
     "(Authorization: Bearer ov_...)"
 )
 _LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
+# The company pages: one script each, served beside app.js.
+COMPANY_PAGES = ("today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find")
 
 
 def _peer_is_loopback(request: Request) -> bool:
@@ -1369,6 +1372,7 @@ def create_app(
     )
     app.include_router(build_router(crew))
     app.include_router(build_bots_router(crew))
+    app.include_router(build_company_app(crew))
 
     @app.get("/v1/belt")
     async def v1_belt() -> dict[str, Any]:
@@ -1425,6 +1429,9 @@ def create_app(
     customer_file("app.html", "text/html")
     customer_file("app.css", "text/css")
     customer_file("app.js", "text/javascript")
+    customer_file("company.css", "text/css")
+    for page in ("company", *(f"co-{p}" for p in COMPANY_PAGES)):
+        customer_file(f"{page}.js", "text/javascript")
 
     @app.get("/stolen.css")
     async def stolen_css() -> Any:

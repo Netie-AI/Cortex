@@ -184,7 +184,7 @@ async function openBot(id, view = true) {
   if (view) document.body.dataset.view = "chat";
   if (S.cur !== id) { S.pending = []; drawPending(); }
   S.cur = id; S.msgs = []; S.agents = []; S.asks = []; S.files = []; S.routines = []; S.draft = ""; S.runId = null; S.busy = !!bot()?.busy;
-  history.replaceState(null, "", "#" + id); drawBots(); drawTop(); $("log").innerHTML = "";
+  history.replaceState(null, "", "#/helpers/" + id); drawBots(); drawTop(); $("log").innerHTML = "";
   const [msgs, agents, asks, files, routines] = await Promise.all([api(`/spaces/${id}/messages`), api(`/spaces/${id}/agents`), api(`/confirms?space_id=${id}`), api(`/bots/${id}/files`), api(`/bots/${id}/routines`)]);
   if (S.cur !== id) return;
   Object.assign(S, { msgs, agents, asks, files, routines }); seen.set(id, bot()?.last_at); drawBots(); drawTop(); drawAsks(); drawLog(true); if (!$("panel").hidden) drawPanel(); listen();
@@ -307,20 +307,29 @@ document.addEventListener("click", safe(async (e) => {
 }));
 document.addEventListener("click", (e) => { if (e.target.closest("[data-reload]")) location.reload(); });
 $("learn").onclick = safe(mapHome); $("newBot").onclick = () => botForm(); $("who").onclick = () => bot() && botForm(bot()); $("find").oninput = drawBots;
-$("back").onclick = () => { document.body.dataset.view = "list"; loadBots().catch(() => {}); };
+$("back").onclick = () => { document.body.dataset.view = "list"; history.replaceState(null, "", "#/helpers"); loadBots().catch(() => {}); };
 $("panelBtn").onclick = () => panel($("panel").hidden); $("panelClose").onclick = () => { panel(false); $("panelBtn").focus(); };
 $("stop").onclick = safe(async () => { if (S.runId) await api(`/runs/${S.runId}/cancel`, { json: {} }); else toast("It is just starting. Try again in a second."); });
 $("write").onsubmit = safe(async (e) => { e.preventDefault(); await sendText($("text").value.trim()); });
 $("text").oninput = grow; $("text").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); $("write").requestSubmit(); } };
 const pick = (files) => { S.pending.push(...files); drawPending(); $("text").focus(); };
 $("attach").onclick = () => $("picker").click(); $("picker").onchange = () => { pick($("picker").files); $("picker").value = ""; };
-addEventListener("dragover", (e) => e.preventDefault()); addEventListener("drop", (e) => { e.preventDefault(); if (S.cur && e.dataTransfer?.files.length) pick(e.dataTransfer.files); });
+addEventListener("dragover", (e) => e.preventDefault()); addEventListener("drop", (e) => { e.preventDefault(); if (S.cur && document.body.dataset.page === "helpers" && e.dataTransfer?.files.length) pick(e.dataTransfer.files); });
 addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("panel").hidden && !document.querySelector("dialog[open]")) panel(false); });
 $("log").onscroll = () => { $("jump").hidden = near(); }; $("jump").onclick = () => { $("log").scrollTop = $("log").scrollHeight; };
 setInterval(() => { if (document.hidden) return; loadBots().catch(() => {}); if (++S.tick % 6 === 0 || !S.status?.model_ok) loadStatus().catch(() => {}); }, 10000);
 (async () => {
   drawTop(); drawLog();
   try { [S.templates] = await Promise.all([api("/bots/templates"), loadBots(), loadStatus()]); } catch (e) { $("log").innerHTML = `<div class="empty"><h1>Netie Crew is not answering</h1><p class="mute">${esc(e.message)}</p><button class="btn btn--main" type="button" data-reload>Try again</button></div>`; return; }
-  const want = location.hash.slice(1), id = S.bots.some((b) => b.id === want) ? want : S.bots[0]?.id;
-  if (id && (innerWidth > 760 || want === id)) await safe(openBot)(id); else drawLog();
+  S.ready = true; await showHelpers();
 })();
+/* The helpers page opens a chat only when it is on screen, so nothing is marked read behind another page.
+   An address is #/helpers/<id>; the older #<id> still works. */
+async function showHelpers() {
+  if (!S.ready || document.body.dataset.page !== "helpers") return;
+  const want = decodeURIComponent(location.hash.replace(/^#(\/helpers\/?)?/, "")), known = S.bots.some((b) => b.id === want);
+  if (known && want === S.cur) { document.body.dataset.view = "chat"; return; }
+  if (!known && S.cur && bot()) { if (innerWidth > 760) history.replaceState(null, "", "#/helpers/" + S.cur); else document.body.dataset.view = "list"; return; }
+  const id = known ? want : S.bots[0]?.id;
+  if (id && (innerWidth > 760 || known)) await safe(openBot)(id); else drawLog();
+}

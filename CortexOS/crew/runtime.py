@@ -2470,6 +2470,14 @@ class CrewRuntime:
             self._persist_tool(ctx, row, name, args, text)
             return text
 
+        if bots.customer_mode():
+            from CortexOS.crew import company_app
+
+            if name in company_app.TOOL_NAMES:
+                text = await asyncio.to_thread(company_app.run_tool, name, args, str(row.get("name") or "helper"))
+                self._persist_tool(ctx, row, name, args, text)
+                return text
+
         if name == "cortex_insights":
             from CortexOS.crew import insights as insights_mod
 

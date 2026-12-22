@@ -29,7 +29,7 @@ from CortexOS.integrations.call_deadline_http import request_httpx
 
 OV = "http://127.0.0.1:5000"
 # A made-up value shaped like a key. Never a real credential.
-FAKE_KEY = "sk-test-harness01-fake-0123456789abcdefghij"
+FAKE_KEY = "made-up-key-for-this-test"
 ANTHROPIC_BASE = "https://anthropic-compat.example.test/anthropic"
 OPENAI_BASE = "https://openai-compat.example.test/v1"
 MESSAGES = [{"role": "user", "content": "How many SKUs are in stock?"}]

@@ -29,6 +29,7 @@ dependencies = [
     "duckdb>=1.1,<2",
     "sqlglot>=25",
     "openpyxl>=3.1",
+    "pypdf>=6",  # words from PDF files a customer drops in (BSD-3-Clause)
     "qrcode>=7.4",
     "pillow>=13.0.0",
     "pytz>=2024.1",
