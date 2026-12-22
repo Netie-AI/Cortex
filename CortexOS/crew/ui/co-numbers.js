@@ -41,7 +41,7 @@
   let LINKED = [], pointed = "";
   function point(at, from) { if (at === pointed) return; pointed = at; for (const fn of LINKED) if (fn !== from) fn(at); }
   function chart(t, name, points, ahead, half) {
-    const box = h("div", { class: "chart" }), tip = h("div", { class: "tip", hidden: true }), money = (v) => full(name, typeof v === "number" ? v : num(v), t);
+    const box = h("div", { class: "chart" + (half ? " chart--half" : "") }), tip = h("div", { class: "tip", hidden: true }), money = (v) => full(name, typeof v === "number" ? v : num(v), t);
     const all = [...points, ...ahead]; let i = -1, width = 0, hear = () => {}; const heard = (at) => hear(at); LINKED.push(heard);
     function draw() {
       const W = width, H = half ? 220 : W < 480 ? 210 : 268, L = 50, R = 18, T = 20, B = 28, hi = Math.max(...all.map((p) => p.high ?? p.y), 0), lo = Math.min(...all.map((p) => p.low ?? p.y), 0);

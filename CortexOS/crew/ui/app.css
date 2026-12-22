@@ -1,12 +1,15 @@
 /* Netie, the frame of the app and the chat with one helper. Colours, type and shared parts are in look.css. */
 :root { --rail: 216px; --bar: 64px; --head: 8px; --dock: 0px; --mark: rgb(255 255 255 / .78); --r-sheet: 14px; }
 @media (prefers-color-scheme: dark) { :root { --mark: rgb(196 255 238 / .11); } }
-body { display: grid; grid-template: var(--bar) minmax(0, 1fr) / var(--rail) 272px minmax(0, 1fr); height: 100dvh; overflow: hidden; background: var(--ground); isolation: isolate; }
+body { display: grid; grid-template: var(--bar) minmax(0, 1fr) / var(--rail) 272px minmax(0, 1fr); height: 100dvh; overflow: clip; background: var(--ground); isolation: isolate; }
+html { overflow: hidden; }
 body.has-panel { grid-template-columns: var(--rail) 272px minmax(0, 1fr) 330px; }
 .only-phone { display: none; }
 
 /* ---- rail: one piece of glass over the light. The marker is one element and slides to the page that is open ---- */
 .rail { grid-area: 1 / 1 / 3 / 2; z-index: 5; display: flex; flex-direction: column; gap: 1px; min-height: 0; margin: 8px; padding: 9px 8px 8px; } .rail { --deep: color-mix(in srgb, var(--glass) 58%, transparent); }
+/* beside the work there is only light behind the rail, which has no edges to blur. Without the blur a scrolling list costs less */
+@media (min-width: 761px) { .rail.glass::after { inset: 0; clip-path: none; border-radius: inherit; -webkit-backdrop-filter: none; backdrop-filter: none; } }
 .rail a, .rail button { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 9px; border: 0; border-radius: 9px; background: none; color: var(--mute); font-size: var(--s-body); font-weight: 500; text-align: left; text-decoration: none; transition: color var(--t-press), background var(--t-press); }
 .rail a:hover, .rail button:hover { background: var(--glass-hover); color: var(--ink); } .rail a:active { transform: scale(.985); }
 .rail a[aria-current] { background: none; color: var(--ink); font-weight: 600; } .rail a[aria-current] .ico { color: var(--main); }
@@ -100,7 +103,7 @@ table { border-collapse: collapse; font-size: var(--s-table); font-variant-numer
 .write textarea { flex: 1; min-width: 0; max-height: 180px; padding: 5px 4px; border: 0; background: none; resize: none; outline: 0; overflow: hidden; font-size: 15px; } .write__files { display: flex; flex-wrap: wrap; gap: 6px; } .write__files:not(:empty) { margin-bottom: 8px; }
 
 /* ---- helpers: the work panel ---- */
-.panel { grid-area: 1 / 4 / 3 / 5; display: flex; flex-direction: column; min-height: 0; margin: var(--head) 8px 8px 0; padding-top: 56px; border-radius: 0 var(--r-sheet) var(--r-sheet) 0; border-left: 1px solid var(--line); background: var(--sheet); } .no-company .panel { padding-top: 0; }
+.panel { grid-area: 1 / 4 / 3 / 5; display: flex; flex-direction: column; min-height: 0; margin: var(--head) 8px 8px 0; padding-top: 56px; border-radius: 0 var(--r-sheet) var(--r-sheet) 0; background: linear-gradient(var(--line) 0 0) 0 56px / 1px 100% no-repeat var(--sheet); } .no-company .panel { padding-top: 0; }
 .panel__top { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 10px; min-height: 54px; border-bottom: 1px solid var(--line); }
 .tabs { display: flex; gap: 2px; align-self: stretch; } .tabs button { border: 0; background: none; padding: 0 8px; font-size: var(--s-table); font-weight: 600; color: var(--mute); border-bottom: 2px solid transparent; transition: color var(--t-press), border-color var(--t-press); } .tabs button:hover { color: var(--ink); } .tabs button[aria-selected="true"] { color: var(--ink); border-color: var(--main); }
 .panel__body { flex: 1; min-height: 0; overflow: auto; padding: 16px; } .panel__body h2 { font-size: 15px; margin: 0 0 4px; } .panel__body p { margin: 0 0 12px; }

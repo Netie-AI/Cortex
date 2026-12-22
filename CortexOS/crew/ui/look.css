@@ -86,7 +86,7 @@ h1, h2, h3 { font-family: var(--show); font-weight: 600; text-wrap: balance; }
 /* the rail and the bar have work moving under their very edge. There a blur runs out of picture and the
    sharp words show through, so the blurred piece is made larger than the glass and cut to its shape */
 .glass--deep { isolation: isolate; background: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-.glass--deep::after { content: ""; position: absolute; inset: -32px; z-index: -1; pointer-events: none; clip-path: inset(32px round var(--r-deep, 16px)); background: var(--deep, var(--glass)); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); transition: opacity var(--t-open); }
+.glass--deep::after { content: ""; position: absolute; inset: -24px; z-index: -1; pointer-events: none; clip-path: inset(24px round var(--r-deep, 16px)); background: var(--deep, var(--glass)); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); transition: opacity var(--t-open); }
 @media (prefers-contrast: more) { .glass::before { display: none; } }
 
 /* the field: a slow light in the greens of the logo. It moves in steps, so the glass over it is not
