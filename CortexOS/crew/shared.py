@@ -55,7 +55,7 @@ _ID = re.compile(r"[ADJTN]-\d+", re.I)
 _KIND = {"A": "accounts", "D": "deals", "J": "projects", "T": "tasks"}
 _LABELS = {
     "to": "To", "body": "Words", "md": "Words", "text": "Words", "detail": "Details", "account_id": "Customer", "customer": "Customer", "project_id": "Project", "deal_id": "Deal", "due_on": "Due",
-    "why": "Why", "adds": "New tasks", "id": "Which one", "file_id": "From the file", "at": "Time", "blocked_by": "Waits for", "account": "Customer", "thread": "Answer to",
+    "why": "Why", "adds": "New tasks", "id": "Number", "file_id": "From the file", "at": "Time", "blocked_by": "Waits for", "account": "Customer", "thread": "Answer to",
 }  # fmt: skip
 
 _crew: CrewApp | None = None

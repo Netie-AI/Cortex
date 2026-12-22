@@ -94,6 +94,7 @@
     const chosen = (r) => [...r.options.filter((o) => r.picks.includes(o.id)).map((o) => o.label), r.words].filter(Boolean).join(", ");
     function closed(r) {
       el.dataset.state = r.state; const by = r.answered_by && r.answered_by !== "person" ? r.answered_by : "You";
+      if (r.kind === "share") { const put = r.picks.includes("1"), ok = !put || r.result?.ok; el.replaceChildren(h("p", { class: "ask-q__was" }, r.question), h("p", { class: "ask-q__said" }, icon(ok ? "check" : "cross"), h("span", {}, !put ? `${by} kept it here` : ok ? `${by} put it there` : r.result ? "It was not put there. " + r.result.text : "It is not known if it was put there. Look before you ask again."))); return; }
       el.replaceChildren(h("p", { class: "ask-q__was" }, r.question), h("p", { class: "ask-q__said" }, icon(r.state === "skipped" ? "cross" : "check"), h("span", {}, r.state === "skipped" ? `${by} skipped this` : [`${by} chose `, h("b", {}, chosen(r))])), ...(r.told ? [] : [h("p", { class: "ask-q__untold", role: "status" }, "The answer is kept, but it has not reached the helper yet. ", h("button", { type: "button", class: "plain", onclick: () => Co.act(async () => done(await post(`/questions/${r.id}/tell`, {}))) }, "Tell it now"))]));
     }
     const done = (r) => { closed(r); if (r.problem) Co.said(r.problem); then?.(r); };
@@ -108,7 +109,9 @@
       const own = q.other && h("input", { class: "input", maxlength: 1000, placeholder: "Or write your own answer", "aria-label": "Your own answer", onkeydown: (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); give(); } } });
       const give = () => { const other = own ? own.value.trim() : ""; if (picks.size || other) answer({ picks: [...picks], other }); };
       const choice = (o, i) => { const b = h("button", { type: "button", class: "choice", "aria-pressed": q.many ? "false" : null, onclick: () => { if (!q.many) { answer({ picks: [o.id] }); return; } if (picks.has(o.id)) picks.delete(o.id); else picks.add(o.id); b.setAttribute("aria-pressed", String(picks.has(o.id))); } }, h("span", { class: "choice__n", "aria-hidden": "true" }, q.many ? icon("check") : i + 1), h("span", {}, h("b", {}, o.label), o.hint && h("small", {}, o.hint))); return b; };
-      el.replaceChildren(...[!bare && h("h3", {}, q.question), h("div", { class: "choices", role: "group", "aria-label": q.question }, q.options.map(choice)), h("div", { class: "ask-q__foot" }, own, (q.many || own) && btn("Send answer", give, { class: q.many ? "btn--main" : "" }), btn("Skip this", () => answer({ skip: true }), { class: "btn--quiet" }))].filter(Boolean));
+      /* All of what would go out, in full: a long text scrolls, nothing is cut. */
+      const all = q.shows?.length > 0 && h("dl", { class: "ask-q__all", tabindex: "0", "aria-label": "What everybody will see" }, q.shows.map((s) => h("div", {}, h("dt", {}, s.label), h("dd", {}, s.url ? h("a", { href: s.url, target: s.url.startsWith("#") ? null : "_blank", rel: "noopener" }, s.text) : s.text))));
+      el.replaceChildren(...[!bare && h("h3", {}, q.question), all, h("div", { class: "choices", role: "group", "aria-label": q.question }, q.options.map(choice)), h("div", { class: "ask-q__foot" }, own, (q.many || own) && btn("Send answer", give, { class: q.many ? "btn--main" : "" }), q.kind !== "share" && btn("Skip this", () => answer({ skip: true }), { class: "btn--quiet" }))].filter(Boolean));
     }
     if (q.state === "open") open_(); else closed(q);
     el.press = (n) => { const b = el.querySelectorAll(".choice")[n]; if (b && !b.disabled) { b.click(); return true; } return false; };
@@ -302,7 +305,7 @@
       this.el = h("section", { class: "ms-chat ms-chat--netie", "aria-label": "Chat with Netie" }, this.top = h("header", { class: "ms-top" }), this.trail = h("div", { class: "ms-trail" }), this.talk.el); this.drawTop();
     }
     drawTop() {
-      const v = this.view, people = v && !v.me.alone ? [...new Set([v.me.name, ...v.people])].filter((n) => n !== "person") : [], line = v?.doing || (this.thread ? "Only you see this. It is never used for the rest of the company" : people.length ? "The company room: " + (people.length > 4 ? `${people.slice(0, 3).join(", ")} and ${people.length - 3} more` : people.join(", ")) : "Knows your company, and asks before anything leaves it");
+      const v = this.view, people = v && !v.me.alone ? [...new Set([v.me.name, ...v.people])].filter((n) => n !== "person") : [], line = v?.doing || (this.thread ? "Only you see this. It goes to the rest of the company only when you say yes" : people.length ? "The company room: " + (people.length > 4 ? `${people.slice(0, 3).join(", ")} and ${people.length - 3} more` : people.join(", ")) : "Knows your company, and asks before anything leaves it");
       this.face ||= Look.face("still", { size: 32, live: true });
       this.top.replaceChildren(h("a", { class: "icon ms-back", href: "#/messages", "aria-label": "Back to the chats" }, icon("back")), this.face, h("div", {}, h("h2", {}, this.thread ? "Netie, private" : "Netie"), h("p", { class: v?.doing ? "is-busy" : null }, line)), panelBtn());
     }

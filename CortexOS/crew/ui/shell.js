@@ -21,7 +21,7 @@
                                           element or nothing; it stands at the top of that chat)
    Look.needs(name, fn)                   what waits for the person, for the one list on Home. fn() gives, or promises, a list of
      {id, order, who, title, line, at, late, view(el), done() -> undo or nothing, open}
-     order: 1 somebody waits for an answer, 2 a draft is ready, 3 late, 4 today, 5 later. who: an element, 32 px. open: the page it lives on, such
+     order: 1 somebody waits for an answer, 2 a draft is ready, 3 late, 4 today, 5 later. who: a function that draws it, 32 px. open: the page it lives on, such
      as "mail/m1". view(el) draws it beside the list. done: what "e" does; it gives back the way to undo it. Without done, "e" puts it away for today
    Look.beside(to)                        opens a page beside this one, on a wide screen. to: "customers/A-1"
    Look.ready(cards)                      what Netie has ready, in the one list on Home. A card:

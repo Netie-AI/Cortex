@@ -175,11 +175,12 @@
     /* A message is on screen before the server has it: "Sending", then "Sent", or why not and a way to try again. */
     ours(m) { return h("div", { class: "nt-m nt-m--me is-" + m.state }, null, h("div", {}, h("p", { class: "nt-m__t" }, m.text || "Netie, please look at this."), m.files.length > 0 && h("p", { class: "nt-m__s" }, m.files.map((f) => f.name).join(", ")), h("p", { class: "nt-m__s", role: "status" }, m.state === "sending" ? "Sending" : m.state === "sent" ? "Sent" : ["Not sent. " + m.why + " ", h("button", { type: "button", class: "plain", onclick: () => this.give(m) }, "Try again"), " ", h("button", { type: "button", class: "plain", onclick: () => { this.own = this.own.filter((x) => x !== m); this.say.value = m.text; this.grow(); this.say.focus(); this.draw(); } }, "Take it back")]))); }
     draw() {
-      if (!this.view) return; const v = this.view, list = [...v.messages.map((m) => ({ at: +Co.stamp(m.at), m })), ...v.cards.map((c) => ({ at: +Co.stamp(c.shown_at), c }))].sort((a, b) => a.at - b.at), out = []; let before = null, day = "";
+      if (!this.view) return; const v = this.view, list = [...v.messages.map((m) => ({ at: +Co.stamp(m.at), m })), ...v.cards.map((c) => ({ at: +Co.stamp(c.shown_at), c })), ...(Co.questionCard ? v.questions || [] : []).map((q) => ({ at: +Co.stamp(q.asked_at), q }))].sort((a, b) => a.at - b.at), out = []; let before = null, day = "";
       const tail = this.small ? list.slice(-14) : list;
       for (const x of tail) {
         const d = Co.iso(new Date(x.at)); if (d !== day && !this.small) { day = d; out.push(this.keep("d" + d, d, () => h("p", { class: "nt-day" }, Co.daysFrom(d) === 0 ? "Today" : Co.niceDay(d, true)))); before = null; }
         if (x.c) { const old = this.cards.get(x.c.id); if (!old) this.cards.set(x.c.id, new Card(x.c, () => this.load(), this.small)); else if (JSON.stringify(old.c) !== JSON.stringify(x.c) && !old.el.contains(document.activeElement)) { old.c = x.c; old.draw(); } out.push(this.wrap(x.c.id)); before = null; }
+        else if (x.q) { out.push(this.keep("q" + x.q.id, x.q.state + !!x.q.result + x.q.told, () => h("div", { class: "nt-m nt-m--netie nt-m--card" }, tileOf("still", 26), Co.questionCard(x.q, () => this.load())))); before = null; }
         else { const prior = before; out.push(this.keep(x.m.id, JSON.stringify([x.m, prior?.id]), () => this.line(x.m, prior))); before = x.m; }
       }
       const back = v.messages.slice(-6).map((m) => m.text), mine = this.own.filter((m) => m.state !== "sent" || !back.some((t) => t.startsWith(m.sent || m.text)));
@@ -198,7 +199,7 @@
       return this.keep("hello", this.thread, () => {
         /* Only what this company's own figures can answer. With no figures there is nothing to suggest. */
         const ideas = h("div", { class: "nt-ideas" }); if (!this.small) Co.starters?.().then((xs) => ideas.replaceChildren(...xs.map((t) => btn(t, () => { this.say.value = t; this.say.focus(); this.grow(); }))));
-        return h("div", { class: "nt-hello" }, tileOf("still", 56), h("h2", {}, this.thread ? "Only you and Netie are here" : this.small ? "What do you need?" : this.view.me.alone ? "What should we start with?" : "Everyone in the company writes here"), h("p", { class: "mute" }, this.thread ? "What you write here is never used for the rest of the company." : "Netie answers when you ask it something, and prepares work it has seen you do. It never sends anything by itself."), ideas);
+        return h("div", { class: "nt-hello" }, tileOf("still", 56), h("h2", {}, this.thread ? "Only you and Netie are here" : this.small ? "What do you need?" : this.view.me.alone ? "What should we start with?" : "Everyone in the company writes here"), h("p", { class: "mute" }, this.thread ? "What you write here goes to the rest of the company only when you say yes to it." : "Netie answers when you ask it something, and prepares work it has seen you do. It never sends anything by itself."), ideas);
       });
     }
     about(c) { this.where = c?.name ? { kind: c.kind, name: c.name, id: c.id } : null; }
@@ -228,7 +229,7 @@
   const live = (() => {
     const ears = new Set(); let bell = null, wait = 0;
     const ring = () => { if (wait) return; wait = setTimeout(() => { wait = 0; for (const f of ears) f(); }, 250); };
-    const listen = (space) => { const s = new EventSource(`/crew/spaces/${enc(space)}/events`); for (const e of ["message", "agent", "run", "netie", "confirm", "resync"]) s.addEventListener(e, ring); return s; };
+    const listen = (space) => { const s = new EventSource(`/crew/spaces/${enc(space)}/events`); for (const e of ["message", "agent", "run", "netie", "confirm", "question", "resync"]) s.addEventListener(e, ring); return s; };
     return { ears, open(space) { if (!bell && space) bell = listen(space); }, on(f, own) { const mine = own ? listen(own) : null; ears.add(f); return () => { ears.delete(f); mine?.close(); }; } };
   })();
 
