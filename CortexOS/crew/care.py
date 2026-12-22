@@ -687,7 +687,7 @@ class Doors:
                 self._misses.pop(next(iter(self._misses)))
             self._misses[key] = (missed, time.monotonic() + hold)
         self._write(profile, "tried a code", "refused", {"why": said})
-        raise CareError(ENDED if said == "ended" else SHUT, 401)
+        raise CareError(ENDED if said == "ended" else SHUT, 403)  # not 401: that is the sign-in's word
 
     def _write(self, profile: str, what: str, result: str, detail: dict[str, Any]) -> None:
         """Nothing is given out that is not in the activity list first."""
@@ -721,7 +721,7 @@ class Doors:
         except CareError as exc:
             ok, text = False, str(exc)
         if self.store.fits(profile, code) != "open":  # the owner shut it while this was being worked out
-            raise CareError(ENDED, 401)
+            raise CareError(ENDED, 403)
         return ok, text
 
 

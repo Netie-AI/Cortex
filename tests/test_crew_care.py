@@ -238,14 +238,14 @@ def test_doors_are_shut_until_the_owner_opens_them(http: TestClient) -> None:
     for profile in ("support", "data"):
         for code in ("", "x", f"netie-{profile}-"):
             got = knock(http, profile, code, "health")
-            assert got.status_code in {401, 429} and "tools" not in got.text
+            assert got.status_code in {403, 429} and "tools" not in got.text
 
 
 def test_the_code_of_one_door_never_opens_the_other(http: TestClient) -> None:
     mine, theirs = opened(http, "support"), opened(http, "data")
     assert knock(http, "support", mine).status_code == 200 and knock(http, "data", theirs).status_code == 200
-    assert knock(http, "data", mine, "figures").status_code == 401
-    assert knock(http, "support", theirs, "health").status_code == 401
+    assert knock(http, "data", mine, "figures").status_code == 403
+    assert knock(http, "support", theirs, "health").status_code == 403
     assert care._digest("support", mine) != care._digest("data", mine)  # not even if a code were the same
     names = {p: {t["name"] for t in knock(http, p, c).json()["tools"]} for p, c in (("support", mine), ("data", theirs))}
     assert not names["support"] & names["data"]
@@ -263,7 +263,7 @@ def test_the_code_is_shown_once_and_only_its_hash_is_kept(http: TestClient, data
     assert held[1] == hashlib.sha256(f"netie care support\n{code}".encode()).hexdigest() and code not in str(held)
     again = opened(http, "support")
     assert again != code
-    assert knock(http, "support", code).status_code == 401 and knock(http, "support", again).status_code == 200
+    assert knock(http, "support", code).status_code == 403 and knock(http, "support", again).status_code == 200
 
 
 def test_a_code_ends_by_itself_and_the_most_time_is_limited(http: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -272,7 +272,7 @@ def test_a_code_ends_by_itself_and_the_most_time_is_limited(http: TestClient, mo
     assert knock(http, "support", code).status_code == 200
     monkeypatch.setattr(care.time, "time", lambda: now + 24.1 * 3600)
     got = knock(http, "support", code)
-    assert got.status_code == 401 and got.json()["detail"] == care.ENDED
+    assert got.status_code == 403 and got.json()["detail"] == care.ENDED
     for hours in (0, -1, 169, True, "24", 1.5):
         assert http.post("/crew/care/doors/support", json={"hours": hours}).status_code == 422
 
@@ -294,7 +294,7 @@ def test_a_shut_door_stops_a_call_that_is_already_running(http: TestClient, monk
     assert http.delete("/crew/care/doors/data").json()["was_open"] is True
     go.set()
     call.join(10)
-    assert got[0].status_code == 401 and MARK not in got[0].text
+    assert got[0].status_code == 403 and MARK not in got[0].text
 
 
 def test_wrong_codes_slow_down_and_are_compared_in_constant_time(http: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -303,7 +303,7 @@ def test_wrong_codes_slow_down_and_are_compared_in_constant_time(http: TestClien
     monkeypatch.setattr(care.hmac, "compare_digest", lambda a, b: compared.append((a, b)) or real(a, b))
     code = opened(http, "support")
     replies = [knock(http, "support", f"wrong{i}").status_code for i in range(8)]
-    assert replies == [401] * 5 + [429] * 3
+    assert replies == [403] * 5 + [429] * 3
     assert len(compared) == 5
     held = knock(http, "support", code)
     assert held.status_code == 429 and int(held.headers["retry-after"]) >= 1

@@ -542,7 +542,8 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/bots/{bot_id}` | DELETE, PATCH | `bots_routes.py` |
 | `/crew/bots` | GET, POST | `bots_routes.py` |
 | `/crew/care/checks/{name}` | POST | `care_routes.py` |
-| `/crew/care/door/{profile}` | POST | `care_routes.py` |
+| `/crew/care/door/data` | POST | `care_routes.py` |
+| `/crew/care/door/support` | POST | `care_routes.py` |
 | `/crew/care/doors/{profile}` | DELETE, POST | `care_routes.py` |
 | `/crew/care/guide/{topic}` | GET | `care_routes.py` |
 | `/crew/care/proposals/{number}` | POST | `care_routes.py` |

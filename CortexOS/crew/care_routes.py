@@ -1,6 +1,6 @@
 """HTTP routes for Care: the owner's page, and the two doors behind it.
 
-``/crew/care/door/{profile}`` is for a program that holds a code. Everything else here is the owner's.
+``/crew/care/door/support`` and ``/crew/care/door/data`` are for a program that holds a code. Everything else here is the owner's.
 With sign-in off there is no way to tell who asks from another computer, so then the doors answer
 only on the computer Netie runs on.
 """
@@ -143,10 +143,7 @@ def build_care_router(crew: CrewApp) -> APIRouter:
         note(who, "care.answer proposal", f"proposal {number}", row["state"])
         return row
 
-    @router.post("/door/{profile}")
-    def door(
-        profile: str, request: Request, response: Response, body: dict[str, Any] = Depends(json_object)
-    ) -> dict[str, Any]:
+    def answer_door(profile: str, request: Request, response: Response, body: dict[str, Any]) -> dict[str, Any]:
         """What ``care_mcp`` calls: ``{"list": true}`` or ``{"tool": name, "args": {...}}``."""
         response.headers["Cache-Control"] = "no-store"
         if not care.signin_on() and not _here(request):
@@ -156,5 +153,14 @@ def build_care_router(crew: CrewApp) -> APIRouter:
                 return {"tools": doors.list(profile, _code(request), _place(request))}
             ok, text = doors.call(profile, _code(request), _place(request), str(body.get("tool") or ""), body.get("args"))
             return {"ok": ok, "text": text}
+
+    # Two whole addresses, not a pattern: sign-in lets exactly these two past, and nothing that looks like them.
+    @router.post("/door/support")
+    def support_door(request: Request, response: Response, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
+        return answer_door(care.SUPPORT, request, response, body)
+
+    @router.post("/door/data")
+    def data_door(request: Request, response: Response, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
+        return answer_door(care.DATA, request, response, body)
 
     return router
