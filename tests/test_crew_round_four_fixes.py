@@ -279,6 +279,7 @@ def test_a_full_disk_is_one_plain_sentence_and_nothing_is_half_written(small: Pa
     helper = me.post("/crew/bots", json={"name": "Sales"}).json()["id"]
     doc = me.post("/crew/docs", json={"title": "Plan", "md": "start words"}).json()["id"]
     form = me.post("/crew/docs/forms", json={"title": "Ask", "target": "customers", "questions": [{"label": "Your company", "type": "line", "to": "name"}]}).json()
+    assert "id" in form, form
     form = me.post(f"/crew/docs/forms/{form['id']}/link", json={"on": True}).json()
     ask = form["questions"][0]["id"]
     assert me.post(f"/form/{form['link']}", data={ask: "Kedai Baru"}).status_code == 200

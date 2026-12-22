@@ -177,6 +177,7 @@ class World:
         store._now = lambda: self.clock.at.astimezone(timezone.utc).isoformat()
         self.signin = None
         if people:
+            self.real_signin = sys.modules.get("CortexOS.crew.signin")
             self.signin = sys.modules["CortexOS.crew.signin"] = fake_signin()
             self.signin.sign_in("Aina Rahman")
         settings = CrewSettings(data_dir=folder, port=0, engine_url="http://127.0.0.1:9", engine_session="t", master_computer_control=False)
@@ -202,6 +203,8 @@ class World:
         company_app.TOOL_NAMES, company_app.run_tool = self._tools  # type: ignore[misc,assignment]
         if self.signin is not None:
             sys.modules.pop("CortexOS.crew.signin", None)
+            if self.real_signin is not None:  # the same one again: a second copy would not know who is asking
+                sys.modules["CortexOS.crew.signin"] = self.real_signin
         netie_brain._open.clear()
         self.dms.server.shutdown()
         self.dms.server.server_close()

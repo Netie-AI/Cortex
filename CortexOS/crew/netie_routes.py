@@ -162,16 +162,16 @@ class PrivateGuard:
         self.app, self.data, self.store = app, bots.BotStore(store), store
 
     def _hidden(self, scope: Scope) -> bool:
-        gate, may = _signin(), _open_rooms()
+        gate = _signin()
         path = str(scope["path"])
         if path == "/crew/search" and gate and gate.current():  # the operator's own search, not a page of the app
             return True
         found = _SPACE.match(path)
         if ask := _ASK.match(path):
             row = (self.store.get_confirm if ask[1] == "confirms" else self.store.get_run)(ask[2])
-            return bool(row) and self.data.room_of(row["space_id"]) not in may
+            return bool(row) and self.data.room_of(row["space_id"]) not in _open_rooms()
         asked = [found[1]] if found else parse_qs(scope.get("query_string", b"").decode("latin-1")).get("space_id", [])
-        return any(self.data.room_of(s) not in may for s in asked)
+        return any(self.data.room_of(s) not in _open_rooms() for s in asked)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and bots.customer_mode() and self._hidden(scope):
