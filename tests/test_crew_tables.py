@@ -56,7 +56,10 @@ class T:
         return got["made"]["a"]
 
     def set(self, row: str, who: str = ME, **cells: Any) -> dict[str, Any]:
-        return self.s.edit(self.id, who, changes=[{"row": row, "set": {self.cols[k]: v for k, v in cells.items()}}])
+        """As the page does it: with what stands there now as what the person saw."""
+        now = json.loads((self.s.one("SELECT cells FROM rows WHERE id = ?", (row,)) or {"cells": "{}"})["cells"])
+        sets = {self.cols[k]: v for k, v in cells.items()}
+        return self.s.edit(self.id, who, changes=[{"row": row, "set": sets, "was": {c: now.get(c) for c in sets}}])
 
     def formula(self, name: str, text: str) -> None:
         self.s.add_column(self.id, {"name": name, "type": "formula", "formula": text}, ME)
@@ -298,8 +301,8 @@ def test_the_same_change_sent_twice_is_made_once(store: Store) -> None:
 def test_undo_takes_back_any_change_and_leaves_what_others_did(store: Store) -> None:
     t = T(store, "Vans", [*_text("Name", "Driver"), {"name": "Km", "type": "number"}])
     r, c = t.add(Name="Van 1", Driver="Ali", Km="10"), t.cols
-    one = store.edit(t.id, ME, changes=[{"row": r, "set": {c["Driver"]: "Siti", c["Km"]: "20"}}])
-    store.edit(t.id, AINA, changes=[{"row": r, "set": {c["Km"]: "30"}}])
+    one = store.edit(t.id, ME, changes=[{"row": r, "set": {c["Driver"]: "Siti", c["Km"]: "20"}, "was": {c["Driver"]: "Ali", c["Km"]: "10"}}])
+    store.edit(t.id, AINA, changes=[{"row": r, "set": {c["Km"]: "30"}, "was": {c["Km"]: "20"}}])
     back = store.undo(t.id, one["group"], ME)
     assert (t.cell(r, "Driver"), t.cell(r, "Km")) == ("Ali", "30")
     assert back["left"][0]["col"] == c["Km"] and AINA in back["left"][0]["why"]
@@ -592,7 +595,7 @@ def test_the_page_gets_only_what_changed_and_all_after_a_restart(site: Any, stor
     page = c.get(f"/crew/tables/{t.id}").json()
     at = {"tick": page["tick"], "epoch": page["epoch"]}
     assert c.get(f"/crew/tables/{t.id}", params=at).json()["rows"] == []
-    got = c.post(f"/crew/tables/{t.id}/edit", json={**at, "changes": [{"row": rows[2], "set": {t.cols["Name"]: "new"}}]}).json()
+    got = c.post(f"/crew/tables/{t.id}/edit", json={**at, "changes": [{"row": rows[2], "set": {t.cols["Name"]: "new"}, "was": {t.cols["Name"]: "v2"}}]}).json()
     assert [r["i"] for r in got["now"]["rows"]] == [rows[2]] and not got["now"]["whole"]
     c.post(f"/crew/tables/{t.id}/rows/away", json={"rows": [rows[0]]})
     assert c.get(f"/crew/tables/{t.id}", params=at).json()["gone"] == [rows[0]]

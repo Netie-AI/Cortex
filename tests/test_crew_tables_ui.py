@@ -410,6 +410,7 @@ def test_an_automation_is_made_read_back_and_turned_on(browser: Any, serve: Any)
     p.until("document.querySelector('.wh-read').innerText.includes('Km is below 5, add the task \"Look at {Name}\" for you, due in 3 days.')")
     assert "1 time in the last 30 days" in p.ask("document.querySelector('.wh-read').innerText.replace(/\\s+/g, ' ')")
     assert when.current().listing() == [], "nothing is kept by looking"
+    assert "only a few seconds in between can be missed" in p.ask("document.querySelector('.wh-part').innerText")
     p.page.get_by_role("button", name="Turn it on").click()
     p.until("location.hash === '#/tables/when' && !!document.querySelector('.wh-list .is-on')")
     when.current().turn()
