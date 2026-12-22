@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from CortexOS.crew import a2a, detect, life, policy, roles
+from CortexOS.crew import a2a, bots, detect, life, policy, roles
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew import memory as crew_memory
 from CortexOS.crew.approvals import ApprovalBook
@@ -212,7 +212,7 @@ class CrewRuntime:
         manager = self.ensure_manager(space_id)
         agents = self.store.list_agents(space_id)
         skills_dir = self.settings.data_dir / "skills"
-        parsed = parse(text, skills_dir=skills_dir, agents=agents)
+        parsed = bots.fit_command(parse(text, skills_dir=skills_dir, agents=agents))
 
         to_name, to_id = self._mention_target(parsed.mentions, manager)
         meta: dict[str, Any] = {
@@ -1400,12 +1400,14 @@ class CrewRuntime:
                     ),
                 },
             ]
+            bots.fit_manager(messages, self.store, self._mem(ctx.space_id), ctx.space_id)
             messages.extend(self._manager_history(ctx.space_id))
         else:
             system = TEAMMATE_CHARTER.format(name=row["name"], role=row["role_prompt"] or "helper")
             tone = self._tone_block()
             if tone:
                 system = system + "\n\n" + tone
+            system = bots.fit_teammate(system, row)
             messages = [
                 {
                     "role": "system",
@@ -1900,7 +1902,7 @@ class CrewRuntime:
                     },
                 }
             )
-        return specs
+        return bots.fit_specs(specs)
 
     async def _execute_tool(
         self, ctx: RunContext, row: dict[str, Any], tc: ToolCall, *, is_manager: bool
@@ -2096,6 +2098,14 @@ class CrewRuntime:
                     text = ws.glob(str(args.get("pattern") or "*"))
             except (ws_mod.WorkspaceError, TypeError, ValueError) as exc:
                 text = ws_mod.as_error(exc)
+            self._persist_tool(ctx, row, name, args, text)
+            return text
+
+        if name == "table_calc" and bots.customer_mode():
+            from CortexOS.crew import table_calc, workspace
+
+            ws = workspace.workspace_for(self.settings.data_dir, ctx.space_id)
+            text = await asyncio.to_thread(table_calc.run, ws, str(args.get("sql") or ""))
             self._persist_tool(ctx, row, name, args, text)
             return text
 
@@ -3018,7 +3028,7 @@ def _grants(row: dict[str, Any] | None) -> tuple[frozenset[str] | None, frozense
     if not row:
         return None, None
     allow = frozenset(_str_list(row.get("allow_tools")))
-    deny = frozenset(_str_list(row.get("deny_tools")))
+    deny = frozenset(_str_list(row.get("deny_tools"))) | bots.denied_tools()
     return (allow or None, deny or None)
 
 

@@ -22,6 +22,8 @@ from pydantic import BaseModel
 from CortexOS.crew import pointer_bridge
 from CortexOS.crew.approvals import ApprovalBook
 from CortexOS.crew.belt import TicketLeaseLedger
+from CortexOS.crew.bots import RoutineLoop
+from CortexOS.crew.bots_routes import build_bots_router
 from CortexOS.crew.config import CrewSettings, load_settings, resolve_providers
 from CortexOS.crew.engine_bridge import EngineBridge
 from CortexOS.crew.events import EventBus
@@ -143,6 +145,7 @@ class CrewApp:
         self.queue = JobQueue()
         self.leases = TicketLeaseLedger()
         self._fetch_warm: asyncio.Task[None] | None = None
+        self.routines = RoutineLoop(self)
 
     def mailbox_nonempty(self) -> bool:
         """True when any A2A mailbox still holds unread envelopes.
@@ -210,8 +213,10 @@ class CrewApp:
         self._fetch_warm = asyncio.create_task(
             asyncio.to_thread(github_mod.warm_fetched, self.settings.data_dir)
         )
+        self.routines.start()
 
     async def shutdown(self) -> None:
+        await self.routines.stop()
         if self._fetch_warm is not None:
             self._fetch_warm.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -1358,6 +1363,7 @@ def create_app(
         allow_headers=["*"],
     )
     app.include_router(build_router(crew))
+    app.include_router(build_bots_router(crew))
 
     @app.get("/v1/belt")
     async def v1_belt() -> dict[str, Any]:

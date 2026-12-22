@@ -85,6 +85,7 @@ INTERNAL_TOOLS = frozenset(
         "ws_write",
         "ws_edit",
         "ws_glob",
+        "table_calc",  # read-only; the runtime answers it in customer mode only
     }
 )
 
