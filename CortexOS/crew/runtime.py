@@ -16,13 +16,25 @@ Honesty rules enforced here rather than hoped for:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import re
-from dataclasses import dataclass, field
+import sqlite3
+from dataclasses import dataclass, field, replace
 from typing import Any
 
-from CortexOS.crew import a2a, bots, detect, life, policy, roles
+from CortexOS.crew import (
+    a2a,
+    bots,
+    companies,
+    detect,
+    life,
+    pointer_bridge,
+    pointer_hands,
+    policy,
+    roles,
+)
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew import memory as crew_memory
 from CortexOS.crew.approvals import ApprovalBook
@@ -137,6 +149,8 @@ class AgentHandle:
     #: Operator halt target so CancelledError does not remap wait/idle to goal.
     park_as: str | None = None
     park_force: bool = False
+    #: The tool this agent is inside right now, as (name, args). Shown in the team room.
+    doing: tuple[str, dict[str, Any]] | None = None
 
 
 @dataclass
@@ -158,6 +172,10 @@ class RunContext:
     turn_provider: str | None = None
     turn_model: str | None = None
     tasks: set[asyncio.Task[None]] = field(default_factory=set)
+    #: One open question about the token budget, shared by every agent in the run.
+    budget_ask: asyncio.Task[None] | None = None
+    #: Helpers the person stopped in this job. Only the person can start them again.
+    held: set[str] = field(default_factory=set)
 
 
 #: A run that keeps dying on restart is failed after this many resumes, so a
@@ -199,6 +217,13 @@ def _sanitize(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9_-]", "_", name)[:64]
 
 
+def _agent_name(name: str) -> str:
+    """A customer names helpers in any language. Two Chinese names must not both become "__"."""
+    if not bots.customer_mode():
+        return _sanitize(name)
+    return re.sub(r"[^\w-]", "_", name.strip())[:40]
+
+
 class CrewRuntime:
     def __init__(
         self,
@@ -230,7 +255,10 @@ class CrewRuntime:
         self._runs: dict[str, RunContext] = {}
         self._space_run: dict[str, str] = {}
         self._confirms: dict[str, tuple[asyncio.Event, dict[str, Any]]] = {}
+        self._looks = pointer_hands.LookBook()
         self._mcp_names: dict[str, tuple[str, str]] = {}
+        #: (space, file) -> the helper that writes it. Counts only while that helper runs.
+        self._file_claims: dict[tuple[str, str], str] = {}
 
     # -- public entry points ----------------------------------------------
 
@@ -250,8 +278,10 @@ class CrewRuntime:
         *,
         provider: str | None = None,
         model: str | None = None,
+        to_agent: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        from CortexOS.crew.commands import parse
+        """``to_agent`` sends the text to that agent as it stands: no slash and no @ is read."""
+        from CortexOS.crew.commands import Parsed, parse
 
         space = self.store.get_space(space_id)
         if space is None:
@@ -260,9 +290,12 @@ class CrewRuntime:
         manager = self.ensure_manager(space_id)
         agents = self.store.list_agents(space_id)
         skills_dir = self.settings.data_dir / "skills"
-        parsed = bots.fit_command(parse(text, skills_dir=skills_dir, agents=agents))
-
-        to_name, to_id = self._mention_target(parsed.mentions, manager)
+        if to_agent is not None:
+            parsed = Parsed(text=text, command=None, rest=text, mentions=())
+            to_name, to_id = str(to_agent["name"]), str(to_agent["id"])
+        else:
+            parsed = bots.fit_command(parse(text, skills_dir=skills_dir, agents=agents))
+            to_name, to_id = self._mention_target(parsed.mentions, manager)
         meta: dict[str, Any] = {
             "a2a": {"kind": a2a.USER, "from": "operator", "to": to_name},
         }
@@ -420,6 +453,7 @@ class CrewRuntime:
         run_id = self._space_run.get(space_id)
         ctx = self._runs.get(run_id) if run_id else None
         if ctx is not None and target is not None and target["id"] != manager["id"]:
+            ctx.held.discard(target["id"])
             self._wake_if_idle(ctx, target)
 
     async def _run_slash_desk(
@@ -994,6 +1028,9 @@ class CrewRuntime:
             turn_provider=provider,
             turn_model=model,
         )
+        # Where this job starts in the transcript, so its talk and files can be told apart.
+        ctx.stats["from_seq"] = self.store.last_user_seq(space_id)
+        self.store.update_run(run["id"], stats=ctx.stats)
         self._runs[run["id"]] = ctx
         self._space_run[space_id] = run["id"]
         task = asyncio.create_task(self._manager_run(ctx, manager))
@@ -1084,6 +1121,41 @@ class CrewRuntime:
         if row["name"] == "Manager":
             return {"error": "DENIED: Manager cannot be stopped; cancel the run"}
         return self._halt_work(row, life.park_status(row), force=False)
+
+    def is_running(self, agent_id: str) -> bool:
+        """A live, unparked task. Stored status can be stale after a crash; this cannot."""
+        handle = self._handles.get(agent_id)
+        if handle is None or handle.task is None or handle.task.done():
+            return False
+        # Resting with mail in the box: it starts on its next turn.
+        return not handle.parked or not self.switch.mailbox(agent_id).empty()
+
+    def running_ids(self, space_id: str) -> list[str]:
+        return [a["id"] for a in self.store.list_agents(space_id) if self.is_running(a["id"])]
+
+    def stop_for_person(self, agent_id: str) -> dict[str, Any] | None:
+        """Stop one helper and tell the lead, who would otherwise keep waiting for it."""
+        row = self.store.get_agent(agent_id)
+        if row is None or not self.is_running(agent_id):
+            return row
+        # A message still in the mailbox would start the helper again the moment it stops.
+        self.switch.mailbox(agent_id).drain()
+        stopped = self.stop_agent(agent_id)
+        run_id = self._space_run.get(row["space_id"])
+        ctx = self._runs.get(run_id) if run_id else None
+        if ctx is not None and stopped is not None and not stopped.get("error"):
+            ctx.held.add(agent_id)
+            for wait in self.switch.abandon(agent_id, "the person stopped it"):
+                self._note_ask_closed(ctx, wait, dead_name=row["name"], status=a2a.DEAD)
+            self._deliver_a2a(
+                ctx,
+                row,
+                "Manager",
+                "The person stopped me before I finished. Do not start me again unless they ask.",
+                kind=a2a.REPORT,
+                ended="stopped",
+            )
+        return stopped
 
     def idle_agent(self, agent_id: str) -> dict[str, Any] | None:
         """Halt work and park status=idle. Mode/goal text stay. Does not kill Manager."""
@@ -1223,7 +1295,7 @@ class CrewRuntime:
         ctx = self._runs.get(ctx_id) if ctx_id else None
         if ctx is not None:
             text = await self._spawn(ctx, manager, args)
-            name = _sanitize(str(args.get("name", "")).strip())
+            name = _agent_name(str(args.get("name", "")).strip())
             row = self.store.get_agent_by_name(space_id, name)
             if row is None:
                 return {"error": text}
@@ -1237,7 +1309,7 @@ class CrewRuntime:
         ]
         if len(live) >= self.settings.max_agents_per_space:
             return {"error": f"DENIED: agent cap reached ({self.settings.max_agents_per_space})"}
-        name = _sanitize(str(args.get("name", "")).strip() or f"agent-{len(live)}")
+        name = _agent_name(str(args.get("name", "")).strip() or f"agent-{len(live)}")
         mode = life.canonical_mode(str(args.get("mode") or ""))
         brief = str(args.get("brief") or "").strip()
         goal_text = str(args.get("goal") or args.get("goal_text") or "").strip()
@@ -1396,11 +1468,18 @@ class CrewRuntime:
                 self._park_life(fresh)
         except LLMError as exc:
             self._fail_agent(row["id"], str(exc))
-            self._deliver_a2a(ctx, row, "Manager", f"I failed: {exc}", kind=a2a.REPORT)
+            self._deliver_a2a(
+                ctx, row, "Manager", f"I failed: {exc}", kind=a2a.REPORT, ended="failed"
+            )
         except Exception as exc:  # noqa: BLE001
             self._fail_agent(row["id"], f"{type(exc).__name__}: {exc}")
             self._deliver_a2a(
-                ctx, row, "Manager", f"I crashed: {type(exc).__name__}: {exc}", kind=a2a.REPORT
+                ctx,
+                row,
+                "Manager",
+                f"I crashed: {type(exc).__name__}: {exc}",
+                kind=a2a.REPORT,
+                ended="failed",
             )
         finally:
             handle.parked = False
@@ -1480,6 +1559,7 @@ class CrewRuntime:
         mailbox = self.switch.mailbox(row["id"])
 
         final_text: str | None = None
+        ended = ""
         upstream = model
         # Checkpoints: the Manager records each model tool request and each
         # finished tool, so a killed run resumes after the last finished one.
@@ -1507,6 +1587,13 @@ class CrewRuntime:
                 )
                 msg = self.store.add_message(ctx.space_id, "system", note)
                 self.bus.emit(ctx.space_id, "message", {"message": msg})
+                self._leave_mail(ctx, row)
+                break
+
+            if not await self._within_budget(ctx):
+                final_text = self._budget_words(ctx, is_manager=is_manager)
+                ended = "stopped"
+                self._leave_mail(ctx, row)
                 break
 
             for env in self._note_questions(row["id"], mailbox.drain(floor)):
@@ -1534,7 +1621,14 @@ class CrewRuntime:
             )
             if result.model:
                 upstream = result.model
-            self._bump_stats(ctx, result)
+            if result.prompt_tokens is None and result.completion_tokens is None:
+                # A provider that reports no use would never reach the job's limit. About 4 letters a token.
+                result = replace(
+                    result,
+                    prompt_tokens=len(json.dumps(messages, default=str)) // 4,
+                    completion_tokens=len(result.text or "") // 4 + 1,
+                )
+            self._bump_stats(ctx, result, row["id"])
 
             if result.tool_calls:
                 self._set_status(row["id"], life.STATUS_ACTIVE)
@@ -1572,6 +1666,19 @@ class CrewRuntime:
             # take it and keep going; the step budget still bounds the loop,
             # and `text` is retained as the fallback answer if it runs out.
             pending = self._note_questions(row["id"], mailbox.drain(floor))
+            owed = self.switch.pending_on(row["id"]) if bots.customer_mode() else []
+            if owed and not pending:
+                who = ", ".join(self._names([str(o["asker_id"]) for o in owed]))
+                messages.append({"role": "assistant", "content": text})
+                messages.append(
+                    {"role": "user", "content": f"[{who} still waits for your answer: use send_to_agent]"}
+                )
+                final_text = text
+                continue
+            if not pending and is_manager and bots.customer_mode():
+                # The lead answered while helpers still work. Their part belongs in the
+                # answer, so wait for it here instead of cutting them off.
+                pending = self._note_questions(row["id"], await self._collect(ctx, row))
             if pending:
                 messages.append({"role": "assistant", "content": text})
                 for env in pending:
@@ -1584,6 +1691,9 @@ class CrewRuntime:
 
         if final_text is None:
             final_text = "(stopped without a final answer - step budget reached)"
+            if bots.customer_mode():
+                final_text = "I reached my work limit before this was finished."
+            ended = "failed"
 
         if is_manager:
             msg = self.store.add_message(
@@ -1611,7 +1721,9 @@ class CrewRuntime:
             from CortexOS.execution.subagent_contract import sanitize_subagent_final
 
             final_text = sanitize_subagent_final(final_text)["content"]
-            self._deliver_a2a(ctx, row, "Manager", final_text, kind=a2a.REPORT)
+            if bots.customer_mode():
+                final_text = self._short_report(ctx, row, final_text)
+            self._deliver_a2a(ctx, row, "Manager", final_text, kind=a2a.REPORT, ended=ended)
             self._park_life(row)
             if int(row.get("verify") or 0) and str(row.get("verify_criteria") or "").strip():
                 await self._spawn_verifier(ctx, row, final_text)
@@ -1639,11 +1751,17 @@ class CrewRuntime:
                     tc = ToolCall(id=tc.id, name=tc.name, args=args)
                     names = ", ".join(repr(str(k)[:40]) for k in extra[:10])
                     note = f"\n(ignored: this tool has no field {names})"
+            handle = self._handle(row)
+            handle.doing = (tc.name, tc.args)
+            if bots.customer_mode():
+                self.bus.emit(ctx.space_id, "agent", {"agent": self.store.get_agent(row["id"]) or row})
             try:
                 outcome = await self._execute_tool(ctx, row, tc, is_manager=is_manager)
             except _AgentFinished as done:
                 finished = done.summary
                 outcome = "finished"
+            finally:
+                handle.doing = None
             content = outcome[: 8000 - len(note)] + note
             messages.append({"role": "tool", "tool_call_id": tc.id, "content": content})
             if is_manager:
@@ -2262,11 +2380,27 @@ class CrewRuntime:
         self, ctx: RunContext, row: dict[str, Any], tc: ToolCall, *, is_manager: bool
     ) -> str:
         name, args = tc.name, tc.args
+        if bots.customer_mode():
+            # Offered is not the only way in: a model can write any name.
+            if name not in {s["function"]["name"] for s in self._toolspecs(is_manager, row)}:
+                return "DENIED: this helper does not have that tool"
         allowed, denied = _grants(row)
         if name in self._mcp_names:
             server, real_tool = self._mcp_names[name]
             client = self.mcp.clients.get(server)
             armed = bool(client and client.spec.armed)
+            if server == "pointer" and real_tool == pointer_hands.DO:
+                try:
+                    args = self._looks.card(args)  # names from the look, not from the agent
+                except pointer_hands.HandsError as exc:
+                    self._persist_tool(ctx, row, f"{server}.{real_tool}", args, f"DENIED: {exc}")
+                    return f"DENIED: {exc}"
+            if server == "pointer" and real_tool == "pointer_act":
+                try:
+                    args = pointer_bridge.one_request(args)  # the card shows this, and only this is sent
+                except pointer_bridge.BridgeError as exc:
+                    self._persist_tool(ctx, row, f"{server}.{real_tool}", args, f"DENIED: {exc}")
+                    return f"DENIED: {exc}"
             decision, reason = policy.decide_with_approvals(
                 real_tool,
                 server=server,
@@ -2302,6 +2436,8 @@ class CrewRuntime:
                 outcome = await client.call(real_tool, args)
             except (RuntimeError, TimeoutError, OSError) as exc:
                 outcome = f"TOOL ERROR: {exc}"
+            if server == "pointer" and real_tool in pointer_hands.NAMES:
+                self._looks.learn(outcome)
             self._persist_tool(ctx, row, f"{server}.{real_tool}", args, outcome)
             return outcome
 
@@ -2434,6 +2570,12 @@ class CrewRuntime:
 
             try:
                 ws = self._workspace_for(ctx, row, is_manager=is_manager)
+                if name in {"ws_write", "ws_edit"} and bots.customer_mode():
+                    taken = self._claim_file(ctx.space_id, row["id"], str(args.get("path") or ""))
+                    if taken:
+                        raise ws_mod.WorkspaceError(
+                            f"{taken} is writing this file now. Use another file name."
+                        )
                 if name == "ws_ls":
                     text = ws.ls(str(args.get("path") or "."))
                 elif name == "ws_read":
@@ -2473,7 +2615,10 @@ class CrewRuntime:
         if name == "ask_business" and bots.customer_mode():
             from CortexOS.crew import business_ask
 
-            text = await asyncio.to_thread(business_ask.run, str(args.get("question") or ""))
+            if not companies.is_open(self.store, ctx.space_id):
+                text = f"DENIED: {companies.NOT_YOURS}"
+            else:
+                text = await asyncio.to_thread(business_ask.run, str(args.get("question") or ""))
             self._persist_tool(ctx, row, name, args, text)
             return text
 
@@ -2483,7 +2628,9 @@ class CrewRuntime:
             if name in company_app.TOOL_NAMES:
                 # The person knows the bot by its own name, not as "Manager".
                 who = (self.store.get_space(ctx.space_id) or {}).get("title") if is_manager else row.get("name")
-                text = await asyncio.to_thread(company_app.run_tool, name, args, str(who or "helper"))
+                text = await asyncio.to_thread(
+                    company_app.run_tool, name, args, str(who or "helper"), companies.working_for(self.store, ctx.space_id)
+                )
                 self._persist_tool(ctx, row, name, args, text)
                 return text
 
@@ -2635,8 +2782,11 @@ class CrewRuntime:
 
         if name == "rename_agent":
             old = str(args.get("old_name", "")).strip()
-            new = _sanitize(str(args.get("new_name", "")).strip())
-            if old.lower() == "manager" or new.lower() == "manager":
+            new = _agent_name(str(args.get("new_name", "")).strip())
+            if old.lower() == "manager" or new.lower() == "manager" or (
+                bots.customer_mode()
+                and bots.taken_name(new, str((self.store.get_space(ctx.space_id) or {}).get("title") or ""))
+            ):
                 return "DENIED: Manager cannot be renamed"
             renamed = self.store.rename_agent(ctx.space_id, old, new)
             if renamed is None:
@@ -2708,6 +2858,16 @@ class CrewRuntime:
 
         if name == "wait_for_replies":
             timeout = min(int(args.get("timeout_seconds") or 60), 120)
+            if is_manager and bots.customer_mode() and not self.switch.pending_on(row["id"]):
+                # One wait for everybody: each extra wait is another paid model call.
+                got = await self._collect(ctx, row, 120)
+                still = self._names(self._others_running(ctx, row))
+                if not got:
+                    if still:
+                        return f"nothing arrived yet; still working: {', '.join(still)}."
+                    return "nobody is working and nothing is waiting for you. Use what you have."
+                tail = f"\n---\nStill working: {', '.join(still)}." if still else ""
+                return a2a.render_all(self._note_questions(row["id"], got)) + tail
             mailbox = self.switch.mailbox(row["id"])
             envs = mailbox.drain()
             if not envs:
@@ -2774,6 +2934,8 @@ class CrewRuntime:
     ) -> str:
         """One-shot completion through the existing model client. No new provider path."""
         space = self.store.get_space(ctx.space_id) or {}
+        if not await self._within_budget(ctx):
+            return "(stopped: the token limit of this job was reached)"
         route = self._provider(ctx, space, row)
         model = route.model
         result = await self._llm(
@@ -2793,9 +2955,135 @@ class CrewRuntime:
             timeout=self.settings.llm_timeout_s,
         )
         if result.model:
-            self._bump_stats(ctx, result)
+            self._bump_stats(ctx, result, row["id"])
         text = (result.text or "").strip()
         return text or f"(empty result for {item.id})"
+
+    # -- customer coordination: one wait, one writer for a file, one budget ---------
+
+    def _others_running(self, ctx: RunContext, row: dict[str, Any]) -> list[str]:
+        return [i for i in self.running_ids(ctx.space_id) if i != row["id"]]
+
+    def _names(self, ids: list[str]) -> list[str]:
+        rows = (self.store.get_agent(i) for i in ids)
+        return [str(r["name"]) for r in rows if r]
+
+    async def _collect(
+        self, ctx: RunContext, row: dict[str, Any], timeout: float | None = None
+    ) -> list[a2a.Envelope]:
+        """Wait until every running helper has reported, or one asks or the person writes."""
+        box = self.switch.mailbox(row["id"])
+        got = box.drain()
+        loop = asyncio.get_running_loop()
+        end = None if timeout is None else loop.time() + timeout
+        prev = (self.store.get_agent(row["id"]) or row).get("status")
+        waiting = False
+        try:
+            while not any(e.kind in {a2a.ASK, a2a.USER} for e in got):
+                if not self._others_running(ctx, row) and box.empty():
+                    break
+                if end is not None and loop.time() >= end:
+                    break
+                if not waiting:
+                    waiting = True
+                    self._set_status(row["id"], life.STATUS_WAITING)
+                # Look again each second: a helper can end without sending anything.
+                env = await box.get(1.0)
+                if env is not None:
+                    got.append(env)
+        finally:
+            if waiting:
+                self._set_status(row["id"], prev or life.STATUS_ACTIVE)
+        return got
+
+    def _claim_file(self, space_id: str, agent_id: str, path: str) -> str:
+        """Take a file for this agent. Returns the name of the running helper that has it."""
+        parts = [p for p in path.strip().replace("\\", "/").split("/") if p not in {"", "."}]
+        if not parts:
+            return ""
+        key = (space_id, "/".join(parts).casefold())
+        owner = self._file_claims.get(key)
+        if owner and owner != agent_id and self.is_running(owner):
+            return self._names([owner])[0]
+        if agent_id:
+            self._file_claims[key] = agent_id
+        return ""
+
+    def _short_report(self, ctx: RunContext, row: dict[str, Any], text: str) -> str:
+        """A helper hands over a short result. A long one is saved whole and only its start is sent."""
+        from CortexOS.crew import workspace as ws_mod
+
+        if len(text) <= bots.REPORT_CHARS:
+            return text
+        name = f"{row['name']}-full-result.md"
+        try:
+            ws = self._workspace_for(ctx, row, is_manager=False)
+            count = 2
+            while ws.resolve(name).exists():
+                name, count = f"{row['name']}-full-result-{count}.md", count + 1
+            done = ws.write(name, text)
+        except (ws_mod.WorkspaceError, OSError):
+            return text  # nothing is lost: send it whole
+        self._persist_tool(ctx, row, "ws_write", {"path": name}, done)
+        return text[: bots.REPORT_CHARS - 200].rstrip() + f"\n(cut short; all of it is in {name})"
+
+    async def _within_budget(self, ctx: RunContext) -> bool:
+        """Before each model call. At the limit the whole job pauses until the person answers."""
+        step = bots.job_tokens()
+        if not step:
+            return True
+        ctx.stats.setdefault("token_limit", step)
+        while not ctx.stats.get("token_stop"):
+            if bots.tokens_used(ctx.stats) < int(ctx.stats["token_limit"]):
+                return True
+            if ctx.budget_ask is None or ctx.budget_ask.done():
+                ctx.budget_ask = asyncio.create_task(self._ask_budget(ctx, step))
+                ctx.tasks.add(ctx.budget_ask)
+                ctx.budget_ask.add_done_callback(ctx.tasks.discard)
+            # Shielded: stopping one helper must not answer the question for the others.
+            await asyncio.shield(ctx.budget_ask)
+        return False
+
+    async def _ask_budget(self, ctx: RunContext, step: int) -> None:
+        for old in self.store.pending_confirms(ctx.space_id):
+            if old["tool"] == bots.BUDGET_TOOL:  # asked before a restart; nobody listens to it
+                closed = self.store.decide_confirm(old["id"], False)
+                self.bus.emit(ctx.space_id, "confirm", {"confirm": closed})
+        used = bots.tokens_used(ctx.stats)
+        verdict = await self._await_confirm(
+            ctx,
+            self.ensure_manager(ctx.space_id),
+            bots.BUDGET_TOOL,
+            {"used": used, "more": step},
+            wait_forever=True,
+        )
+        if verdict == "approved":
+            ctx.stats["token_limit"] = bots.tokens_used(ctx.stats) + step
+        else:
+            ctx.stats["token_stop"] = True
+        self.store.update_run(ctx.id, stats=ctx.stats)
+
+    def _leave_mail(self, ctx: RunContext, row: dict[str, Any]) -> None:
+        """This agent may not call the model again in this job, so nothing in its box can be answered.
+
+        Left there, the mail would wake a resting helper, which would stop at the same limit, rest,
+        and wake again without ever giving the event loop back. The transcript keeps every message.
+        """
+        if row["name"] == "Manager":
+            return  # its run ends here; a message from the person must start the next one
+        self.switch.mailbox(row["id"]).drain()
+        for wait in self.switch.abandon(row["id"], "the job reached its limit"):
+            self._note_ask_closed(ctx, wait, dead_name=row["name"], status=a2a.DEAD)
+
+    def _budget_words(self, ctx: RunContext, *, is_manager: bool) -> str:
+        if not is_manager:
+            return "I stopped before finishing: this job reached its token limit."
+        from CortexOS.crew import team_room
+
+        made = team_room.files_made(self.store, ctx.space_id, int(ctx.stats.get("from_seq") or 0))
+        kept = "Saved so far: " + ", ".join(made) + "." if made else "No file was saved."
+        used = bots.tokens_used(ctx.stats)
+        return f"I stopped here, at {used:,} tokens, and the job is not finished. {kept}"
 
     def _worktree_mode(self) -> bool:
         return self.sandbox_settings.teammate_workspace == TEAMMATE_WS_WORKTREE
@@ -2876,11 +3164,16 @@ class CrewRuntime:
             for a in self.store.list_agents(ctx.space_id)
             if life.can_accept(a) or a["name"] == "Manager"
         ]
-        if len(live) >= self.settings.max_agents_per_space:
+        customer = bots.customer_mode()
+        if not customer and len(live) >= self.settings.max_agents_per_space:
             return f"DENIED: agent cap reached ({self.settings.max_agents_per_space})"
-        name = _sanitize(str(args.get("name", "")).strip() or f"agent-{len(live)}")
+        name = _agent_name(str(args.get("name", "")).strip() or f"agent-{len(live)}")
         role = str(args.get("role", "")).strip()
         brief = str(args.get("brief", "")).strip()
+        if customer:
+            refused = self._refuse_customer_spawn(ctx, row, name, brief, str(args.get("output") or ""))
+            if refused:
+                return refused
         cap_name = str(args.get("capability", "")).strip()
         preset = roles.by_name(cap_name) or roles.by_name(name)
         if preset is not None and not role:
@@ -2917,6 +3210,13 @@ class CrewRuntime:
             mode=mode,
             goal_text=goal_text,
         )
+        if customer:
+            self._claim_file(ctx.space_id, teammate["id"], str(args.get("output") or ""))
+            resting = self._handles.get(teammate["id"])
+            if resting is not None and resting.task is not None and not resting.task.done():
+                # The same helper, resting inside this run. A second task would run it twice.
+                self._deliver_a2a(ctx, row, name, brief, kind=a2a.BRIEF)
+                return f"{name} was already on the team and has the new brief"
         self._set_status(teammate["id"], life.STATUS_ACTIVE)
         teammate = self.store.get_agent(teammate["id"]) or teammate
         self.bus.emit(ctx.space_id, "agent", {"agent": teammate})
@@ -2939,6 +3239,29 @@ class CrewRuntime:
         if mode == life.MODE_GOAL:
             extra += "; mode=goal (survives chat clear)"
         return f"spawned {name}; they are working the brief and will report back{extra}"
+
+    def _refuse_customer_spawn(
+        self, ctx: RunContext, row: dict[str, Any], name: str, brief: str, output: str
+    ) -> str:
+        """Rules a brief must pass before a helper starts. "" when it may start."""
+        lead = str((self.store.get_space(ctx.space_id) or {}).get("title") or "")
+        if bots.taken_name(name, lead) or not re.search(r"\w", name.replace("_", "")):
+            return "DENIED: give the helper a name of its own"
+        if not brief:
+            return "DENIED: a helper needs a brief: goal, exact files, output file, when it is done"
+        known = self.store.get_agent_by_name(ctx.space_id, name)
+        if known is not None and not life.is_alive(known):
+            return f"DENIED: {name} was removed. Use another name."
+        if known is not None and known["id"] in ctx.held:
+            return f"DENIED: the person stopped {name}. Go on without it."
+        if known is not None and self.is_running(known["id"]):
+            return f"DENIED: {name} is still working. Use send_to_agent, or another name."
+        if len(self._others_running(ctx, row)) >= bots.MAX_AT_ONCE:
+            return f"DENIED: {bots.MAX_AT_ONCE} helpers already work. Wait for one to finish first."
+        taken = self._claim_file(ctx.space_id, "", output)
+        if taken:
+            return f"DENIED: {taken} is already making {output}. Give {name} its own output file."
+        return ""
 
     def _role_with_skills(self, role: str, skill_names: list[str]) -> str:
         """Copy each named skill pack into the role prompt once."""
@@ -3008,7 +3331,13 @@ class CrewRuntime:
     # -- confirm gate ------------------------------------------------------
 
     async def _await_confirm(
-        self, ctx: RunContext, row: dict[str, Any], tool: str, args: dict[str, Any]
+        self,
+        ctx: RunContext,
+        row: dict[str, Any],
+        tool: str,
+        args: dict[str, Any],
+        *,
+        wait_forever: bool = False,
     ) -> str:
         confirm = self.store.create_confirm(
             ctx.space_id, run_id=ctx.id, agent_id=row["id"], tool=tool, args=args
@@ -3018,7 +3347,15 @@ class CrewRuntime:
         self._confirms[confirm["id"]] = (event, holder)
         self.bus.emit(ctx.space_id, "confirm", {"confirm": confirm})
         try:
-            await asyncio.wait_for(event.wait(), timeout=self.settings.confirm_timeout_s)
+            await asyncio.wait_for(
+                event.wait(), timeout=None if wait_forever else self.settings.confirm_timeout_s
+            )
+        except asyncio.CancelledError:
+            # The helper was stopped: its question must not stay on the screen.
+            with contextlib.suppress(sqlite3.Error):  # the store may already be closed
+                closed = self.store.decide_confirm(confirm["id"], False)
+                self.bus.emit(ctx.space_id, "confirm", {"confirm": closed})
+            raise
         except TimeoutError:
             self.store.decide_confirm(confirm["id"], False)
             refreshed = self.store.get_confirm(confirm["id"])
@@ -3086,6 +3423,8 @@ class CrewRuntime:
 
     def _refuse_dead(self, ctx: RunContext, target: dict[str, Any]) -> str:
         """Visible refusal when a silent-dead teammate would otherwise hang (R-0011)."""
+        if target["id"] in ctx.held:
+            return f"DENIED: the person stopped {target['name']}. Go on without it."
         if life.can_accept(target):
             return ""
         why = life.dead_reason(target)
@@ -3291,7 +3630,9 @@ class CrewRuntime:
         kind: str = a2a.TELL,
         reply_to: str | None = None,
         wake: bool = True,
+        ended: str = "",
     ) -> dict[str, Any] | None:
+        """``ended`` marks a report from a helper that did not finish: stopped or failed."""
         space_id = ctx.space_id
         target = self.store.get_agent_by_name(space_id, to_name)
         if target is None and to_name == "Manager":
@@ -3320,6 +3661,7 @@ class CrewRuntime:
                     "from": from_row["name"],
                     "to": target["name"] if target else to_name,
                     "reply_to": reply_to,
+                    **({"ended": ended} if ended else {}),
                 }
             },
         )
@@ -3352,7 +3694,7 @@ class CrewRuntime:
         """
         if target["name"] == "Manager":
             return  # the manager is driven by the run loop, never restarted here
-        if not life.can_accept(target):
+        if not life.can_accept(target) or target["id"] in ctx.held:
             return
         handle = self._handle(target)
         if handle.task is not None and not handle.task.done():
@@ -3382,13 +3724,17 @@ class CrewRuntime:
         )
         self.bus.emit(ctx.space_id, "message", {"message": msg})
 
-    def _bump_stats(self, ctx: RunContext, result: LLMResult) -> None:
+    def _bump_stats(self, ctx: RunContext, result: LLMResult, agent_id: str = "") -> None:
         if ctx.closed:
             return  # the run already reported a terminal status; do not undo it
         ctx.stats["llm_calls"] += 1
         ctx.stats["prompt_tokens"] += result.prompt_tokens or 0
         ctx.stats["completion_tokens"] += result.completion_tokens or 0
         ctx.stats["cost_usd"] = round(ctx.stats["cost_usd"] + (result.cost_usd or 0.0), 6)
+        if agent_id:
+            mine = ctx.stats.setdefault("by_agent", {})
+            spent = (result.prompt_tokens or 0) + (result.completion_tokens or 0)
+            mine[agent_id] = int(mine.get(agent_id) or 0) + spent
         route_name = (result.model or "").strip() or "unknown"
         routes = ctx.stats.setdefault("by_route", {})
         slot = routes.setdefault(
@@ -3532,7 +3878,7 @@ class CrewRuntime:
                     lead = a2a.lead_for(kind)
                     if kind == a2a.ASK:
                         owed[m["agent_id"]] = str(m["id"])
-                    out.append({"role": "user", "content": f"[{lead} from {frm}] {m['content']}"})
+                    out.append({"role": "user", "content": f"[{lead} from {frm}] {a2a.quoted(kind, m['content'])}"})
                 elif m["agent_id"] == me:
                     owed.pop(m["to_agent_id"], None)
                     to = agents.get(m["to_agent_id"], "the space")

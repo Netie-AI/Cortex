@@ -30,7 +30,8 @@ def _plain_errors() -> Iterator[None]:
 
 def build_company_router(crew: CrewApp) -> APIRouter:
     router = APIRouter(prefix="/crew/company", dependencies=[Depends(customer_gate)])
-    store = company.configure(crew.settings.data_dir)
+    company.configure(crew.settings.data_dir)
+    store = company.live
 
     # Fixed paths first: "/{kind}" would take them.
 

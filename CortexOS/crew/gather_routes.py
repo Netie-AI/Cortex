@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from CortexOS.crew import gather
+from CortexOS.crew import gather, gather_services
 from CortexOS.crew.bots import customer_mode
 
 if TYPE_CHECKING:
@@ -35,6 +35,10 @@ class AnswerIn(BaseModel):
 
 class LoadIn(BaseModel):
     accept_guesses: bool = False
+
+
+class RefreshIn(BaseModel):
+    accept_smaller: bool = False
 
 
 def _customers_only() -> None:
@@ -97,5 +101,14 @@ def build_gather_router(
     @router.post("/{setup_id}/load")
     async def load(setup_id: str, body: LoadIn | None = None) -> dict[str, Any]:
         return await _do(data.load, setup_id, bool(body and body.accept_guesses))
+
+    @router.post("/{setup_id}/refresh")
+    async def refresh(setup_id: str, body: RefreshIn | None = None) -> dict[str, Any]:
+        """Read the kept online services again. ``status`` "ask" means nothing was changed yet."""
+        return await _do(gather_services.refresh, data, setup_id, bool(body and body.accept_smaller))
+
+    @router.delete("/{setup_id}/service/{service_id}")
+    async def forget(setup_id: str, service_id: str) -> dict[str, Any]:
+        return await _do(gather_services.forget, data, setup_id, service_id)
 
     return router

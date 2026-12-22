@@ -31,6 +31,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from CortexOS.crew import pointer_hands
+
 POINTER_DEFAULT = "http://127.0.0.1:18010"
 PROTOCOL_VERSION = "2025-06-18"
 TIMEOUT_S = 80  # below mcp_client.CALL_TIMEOUT_S, so this side reports first
@@ -54,9 +56,12 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "pointer_act",
         "description": (
-            "Act on this computer. Send instruction first (type: hello, click window: notepad, "
-            "open: excel). If it needs approval you get the exact actions back and nothing has "
-            "run: call again with that actions list so the operator can read and approve it."
+            "For what desktop_do cannot do, such as a click at a position. When you know the steps, "
+            "send them once as actions, so the person reads and approves them one time: "
+            '[{"type":"click","x":40,"y":50},{"type":"press","value":"enter"}]. Never clear or '
+            "delete text this way: the wrong window may be in front. Send an instruction (click "
+            "window: notepad) only when you need Pointer to find the place; if it needs approval you "
+            "get the exact actions back and nothing has run, so call again with that actions list."
         ),
         "inputSchema": {
             "type": "object",
@@ -66,6 +71,7 @@ TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    *pointer_hands.TOOLS,
 ]
 
 
@@ -133,8 +139,20 @@ def clean_step(step: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def one_request(args: dict[str, Any]) -> dict[str, Any]:
+    """Exactly what will be sent: a list of steps, or one instruction. Never both, never neither."""
+    actions, instruction = args.get("actions"), str(args.get("instruction") or "").strip()
+    if isinstance(actions, list) and actions:
+        return {"actions": actions}
+    if instruction:
+        return {"instruction": instruction}
+    raise BridgeError("pointer_act needs an instruction or an actions list")
+
+
 def to_pointer(tool: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """Map one tool call to a Pointer method. Unlisted arguments never pass."""
+    if tool in pointer_hands.NAMES:
+        return pointer_hands.to_pointer(tool, args)
     if tool == "pointer_status":
         return "computer.status", {}
     if tool == "pointer_observe":
@@ -182,8 +200,11 @@ def run_tool(tool: str, args: dict[str, Any]) -> dict[str, Any]:
     try:
         method, params = to_pointer(tool, args)
         out = call_pointer(method, params)
-    except BridgeError as exc:
+    except (BridgeError, pointer_hands.HandsError) as exc:
         return {"content": [{"type": "text", "text": str(exc)}], "isError": True}
+    if tool in pointer_hands.NAMES:
+        text, failed = pointer_hands.tell(tool, out)
+        return {"content": [{"type": "text", "text": text}], "isError": failed}
     failed = out.get("ok") is False
     if method == "computer.act" and not failed:
         steps = out.get("results")

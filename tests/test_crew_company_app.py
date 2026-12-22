@@ -16,6 +16,7 @@ from CortexOS.crew import bots, company_app, connections, policy
 class Dms(BaseHTTPRequestHandler):
     fits: list[str] = []
     reads: list[str] = []
+    templates: list[str] = []
 
     def log_message(self, *_a):
         pass
@@ -39,7 +40,12 @@ class Dms(BaseHTTPRequestHandler):
              "columns": [], "rows": []} for i in ids]})
 
     def do_POST(self):
-        self.rfile.read(int(self.headers.get("content-length") or 0))
+        body = self.rfile.read(int(self.headers.get("content-length") or 0))
+        if self.path.endswith("/template"):
+            wanted = json.loads(body)["template"]
+            if wanted != "service":
+                return self._say({"detail": "template_not_found"}, 404)
+            Dms.templates.append(wanted)
         if self.path.endswith("/fit"):
             Dms.fits.append(self.path)
         if self.path == "/v1/spaces":
@@ -53,7 +59,7 @@ def client(tmp_path, monkeypatch):
 
     srv = HTTPServer(("127.0.0.1", 0), Dms)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    Dms.fits, Dms.reads = [], []
+    Dms.fits, Dms.reads, Dms.templates = [], [], []
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
     monkeypatch.setenv("CREW_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("CREW_DMS_URL", f"http://127.0.0.1:{srv.server_port}")
@@ -106,6 +112,13 @@ def test_figures_are_worked_out_once_each_and_the_page_can_follow(client):
         time.sleep(0.05)
     assert (state["done"], state["total"], state["problems"]) == (2, 2, 0)
     assert len(Dms.fits) == len(set(Dms.fits)) == 2
+
+
+def test_the_person_can_change_the_page_of_figures(client):
+    assert client.post("/crew/company/numbers/template", json={"template": "service"}).status_code == 200
+    assert Dms.templates == ["service"]
+    assert client.post("/crew/company/numbers/template", json={"template": "nope"}).status_code == 422
+    assert "chose the figures page" in _activity(client)
 
 
 def test_the_chosen_company_survives_a_restart(client, tmp_path, monkeypatch):
@@ -186,3 +199,135 @@ def test_a_helper_reads_the_ready_figures_without_a_model(client, monkeypatch):
     assert "Quillam,16863.60" in said and "MYR" in said and "2 of 9 rows" in said
     assert company_app.run_tool("business_figures", {"figure": "pipeline"}, "Ledger").startswith("NO ANSWER")
     assert company_app.run_tool("business_figures", {"figure": "secret"}, "Ledger").startswith("DENIED")
+
+
+@pytest.fixture
+def several(monkeypatch):
+    monkeypatch.setenv("CREW_MANY_COMPANIES", "1")
+
+
+def test_a_copy_holds_one_company_and_refuses_a_second(client):
+    assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 200
+    for other in ("space-old", "third-co"):
+        said = client.put("/crew/company/space", json={"space_id": other})
+        assert said.status_code == 409 and "copy of its own" in said.json()["detail"]
+    assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 200
+    assert client.post("/crew/gather/start", json={"company": "Somebody Else"}).status_code == 409
+
+
+def test_the_same_company_goes_on_with_its_own_set_up(client):
+    made = client.post("/crew/gather/start", json={"company": "Old Co"}).json()
+    assert client.put("/crew/company/space", json={"space_id": made["space_id"]}).status_code == 200
+    assert client.post("/crew/gather/start", json={"company": "OLD CO"}).json() == made
+
+
+def test_one_company_never_sees_the_records_of_another(client, several, tmp_path):
+    from CortexOS.crew import outputs
+
+    def names():
+        return [r["name"] for r in client.get("/crew/company/accounts").json()["items"]]
+
+    assert client.post("/crew/company/accounts", json={"name": "Only In Old"}).status_code in {200, 201}
+    outputs.current()._keep("xlsx", "old figures", b"x", "person", "space-old")
+    client.put("/crew/outputs/brand", json={"name": "Old Co", "colors": {}})
+    assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 200
+    assert names() == [] and client.get("/crew/outputs/files").json() == []
+    assert (client.get("/crew/outputs/brand").json() or {}).get("name") != "Old Co"
+    client.post("/crew/company/accounts", json={"name": "Only In New"})
+    assert names() == ["Only In New"]
+    client.put("/crew/company/space", json={"space_id": "space-old"})
+    assert names() == ["Only In Old"] and len(client.get("/crew/outputs/files").json()) == 1
+
+
+def test_what_was_typed_in_before_the_data_was_loaded_stays(client):
+    client.post("/crew/company/accounts", json={"name": "Typed First"})
+    chat = client.post("/crew/bots", json={"name": "First helper", "job": "x"}).json()["id"]
+    client.put("/crew/company/space", json={"space_id": "space-new"})
+    assert [r["name"] for r in client.get("/crew/company/accounts").json()["items"]] == ["Typed First"]
+    assert [b["id"] for b in client.get("/crew/bots").json()] == [chat]
+
+
+def test_a_record_made_before_companies_stays_with_the_company_it_was_filled_from(several, tmp_path):
+    import sqlite3
+
+    from CortexOS.crew.companies import folder as company_folder
+
+    with sqlite3.connect(tmp_path / "company.db") as db:
+        db.execute("CREATE TABLE imports (id TEXT, space_id TEXT, made_at TEXT, status TEXT)")
+        db.execute("INSERT INTO imports VALUES ('1', 'first-co', '2026-12-01', 'confirmed')")
+        db.execute("INSERT INTO imports VALUES ('2', 'second-co', '2026-12-02', 'proposed')")
+    assert company_folder(tmp_path, "second-co") == tmp_path / "companies" / "second-co"
+    assert company_folder(tmp_path, "first-co") == tmp_path
+    with pytest.raises(ValueError):
+        company_folder(tmp_path, "../x")
+
+
+def test_a_quiet_week_is_a_zero_not_a_gap():
+    from CortexOS.crew.outputs import with_quiet_weeks
+
+    tile = {"every": "week", "unit": "count", "columns": ["week", "done"], "rows": [{"week": "2026-11-02", "done": 12}, {"week": "2026-11-23", "done": 110}]}
+    assert [r["done"] for r in with_quiet_weeks(tile)["rows"]] == [12, 0, 0, 110]
+    assert with_quiet_weeks({**tile, "unit": "money"})["rows"] == tile["rows"]
+
+
+def test_a_page_or_a_helper_of_one_company_cannot_write_into_the_next(client, several):
+    from CortexOS.crew import company_app
+
+    first = client.get("/crew/company/accounts").headers["x-netie-company"]
+    made = client.post("/crew/company/accounts", json={"name": "Old Customer"}, headers={"x-netie-company": first}).json()
+    chat = client.post("/crew/bots", json={"name": "Old helper", "job": "x"}).json()["id"]
+    client.put("/crew/company/space", json={"space_id": "space-new"})
+    client.post("/crew/company/accounts", json={"name": "New Customer"})
+    late = client.patch(f"/crew/company/accounts/{made['id']}", json={"version": 1, "name": "Taken"}, headers={"x-netie-company": first})
+    assert late.status_code == 409 and "Another company" in late.json()["detail"]
+    for path in (f"spaces/{chat}/messages", f"bots/{chat}/files", f"team/{chat}"):
+        assert client.get(f"/crew/{path}").status_code == 409, path
+    assert client.post(f"/crew/spaces/{chat}/messages", json={"text": "hi"}).status_code == 409
+    assert client.get("/crew/bots").json() == []
+    mine = client.post("/crew/spaces", json={"title": "New plan"}).json()["id"]
+    client.put("/crew/company/space", json={"space_id": "third-co"})
+    assert client.get(f"/crew/spaces/{mine}/messages").status_code == 409
+    client.put("/crew/company/space", json={"space_id": "space-new"})
+    assert client.get(f"/crew/spaces/{mine}/messages").status_code == 200
+    assert company_app.run_tool("company_find", {}, "Old helper", first).startswith("DENIED")
+    assert [r["name"] for r in client.get("/crew/company/accounts").json()["items"]] == ["New Customer"]
+
+
+def test_a_switch_that_fails_changes_nothing(client, several, tmp_path):
+    broken = tmp_path / "companies" / "space-new"
+    client.post("/crew/company/accounts", json={"name": "Still Here"})
+    broken.mkdir(parents=True)
+    (broken / "company.db").write_bytes(b"this is not a database" * 50)
+    assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 500
+    assert client.get("/crew/company/accounts").headers["x-netie-company"] == "space-old"
+    assert [r["name"] for r in client.get("/crew/company/accounts").json()["items"]] == ["Still Here"]
+
+
+def test_two_switches_at_once_end_on_one_company(client, several):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from CortexOS.crew import companies, company, outputs
+
+    names = ["co-a", "co-b"] * 6
+    with ThreadPoolExecutor(6) as pool:
+        list(pool.map(lambda n: client.put("/crew/company/space", json={"space_id": n}), names))
+    now = companies.current()
+    assert company.default_store().path.parent.name == now == outputs.current().root.parent.name
+
+
+def test_gathered_files_of_another_company_are_not_shown_to_a_helper(client):
+    from CortexOS.crew import company_app
+
+    setup = client.post("/crew/gather/start", json={"company": "Old Co"}).json()
+    client.post(f"/crew/gather/{setup['setup_id']}/file?filename=n.txt", content=b"Old Co confidential margin note")
+    said = company_app.run_tool("search_gathered_text", {"query": "confidential"}, "helper", "space-old")
+    assert "margin" not in said
+
+
+def test_quiet_weeks_are_not_invented_over_dropped_rows_and_reach_the_last_full_week():
+    from CortexOS.crew.outputs import with_quiet_weeks
+
+    tile = {"every": "week", "unit": "count", "columns": ["week", "done"], "as_of": "2026-12-22",
+            "rows": [{"week": "2026-11-23", "done": 5}, {"week": "2026-11-30", "done": 7}]}
+    assert [r["done"] for r in with_quiet_weeks(tile)["rows"]] == [5, 7, 0, 0]
+    assert with_quiet_weeks({**tile, "left_out": ["3 of 9 rows"]})["rows"] == tile["rows"]

@@ -3,20 +3,29 @@
 (() => {
   const { h, svg, btn, api, rows, section } = Co;
   const MONEY = /(_rm|myr|amount|sales|value|profit|revenue|outstanding|overdue|owed|total)/i, COUNT = /(count|number|num_|_num|orders|invoices|deals|qty|quantity|days|level|hand)/i;
-  const isMoney = (c) => MONEY.test(c) && !COUNT.test(c);
+  /* DMS says when a figure counts things or is money. Without that, the column name decides. */
+  const isMoney = (c, t) => t?.unit === "count" ? /(_rm|myr|amount|value|worth)/i.test(c) && !COUNT.test(c) : t?.unit === "money" && c === values(t)[0] ? !COUNT.test(c) : MONEY.test(c) && !COUNT.test(c);
   const num = (v) => typeof v === "number" ? (Number.isFinite(v) ? v : null) : typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v) && !/^0\d/.test(v) ? Number(v) : null;
   const get = (t, row, c) => Array.isArray(row) ? row[t.columns.indexOf(c)] : row[c];
   const values = (t) => t.columns.filter((c) => t.rows.some((r) => num(get(t, r, c)) !== null) && t.rows.every((r) => { const v = get(t, r, c); return v === null || v === undefined || v === "" || num(v) !== null; }));
   const labelOf = (t) => { const v = new Set(values(t)); return t.columns.find((c) => !v.has(c)) ?? t.columns[0]; };
-  const heading = (c) => Co.sentence(String(c).replace(/_(rm|myr)$/i, ""));
-  const full = (c, v, t) => { const n = num(v); if (n === null) return /^\d{4}-\d\d-\d\d/.test(v || "") ? Co.niceDay(v) : v === null || v === undefined || v === "" ? "None" : String(v); return isMoney(c) ? Co.money(typeof v === "string" ? v : n.toFixed(2), t.currency) || String(v) : n.toLocaleString("en-GB", { maximumFractionDigits: 2 }); };
+  const heading = (c) => Co.sentence(String(c).replace(/_(rm|myr)$/i, "").replace(/^avg(?=_)/i, "average").replace(/_age_days$/i, "_age"));
+  const full = (c, v, t) => { const n = num(v); if (n === null) return /^\d{4}-\d\d-\d\d/.test(v || "") ? Co.niceDay(v) : v === null || v === undefined || v === "" ? "None" : String(v); return isMoney(c, t) ? Co.money(typeof v === "string" ? v : n.toFixed(2), t.currency) || String(v) : /_age_days$/i.test(c) ? Math.round(n) + (Math.round(n) === 1 ? " day" : " days") : n.toLocaleString("en-GB", { maximumFractionDigits: 2 }); };
   const short = (n) => { const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(a >= 1e7 ? 0 : 1).replace(/\.0$/, "") + "m" : a >= 1e4 ? Math.round(n / 1e3) + "k" : a >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "k" : String(Math.round(n * 10) / 10); };
-  const month = (s, long) => { const d = Co.day(String(s).length === 7 ? s + "-01" : s); return d && /^\d{4}-\d\d/.test(s) ? d.toLocaleDateString("en-GB", { month: long ? "long" : "short", year: long ? "numeric" : undefined }) : String(s); };
+  const month = (s, long) => {
+    if (/^\d{4}-\d\d-\d\d/.test(s) && weekly.has(String(s).slice(0, 10))) { const w = Co.day(String(s).slice(0, 10)); return (long ? "the week of " : "") + w.toLocaleDateString("en-GB", { day: "numeric", month: long ? "long" : "short", year: long ? "numeric" : undefined }); }
+    const d = Co.day(String(s).length === 7 ? s + "-01" : s); return d && /^\d{4}-\d\d/.test(s) ? d.toLocaleDateString("en-GB", { month: long ? "long" : "short", year: long ? "numeric" : undefined }) : String(s); };
+  /* The first days of the weeks on this page, so that a week is never read as a month. */
+  const weekly = new Set(), step = (t) => t.every === "week" ? "week" : "month";
+  /* The month or week still running when the data was read, or today when the data does not say. */
+  function running(t) { const now = Co.iso(), at = t.as_of && t.as_of < now ? t.as_of : now; if (t.every !== "week") return at.slice(0, 7); const d = Co.day(at); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return Co.iso(d); }
+  const isOpen = (t, x) => String(x).slice(0, running(t).length) >= running(t);
   /* The currency a figure is in: its own word for it, or what a column name says. Rows in more than one are never compared. */
   const CODE = { rm: "MYR", myr: "MYR", sgd: "SGD", usd: "USD", eur: "EUR", gbp: "GBP" };
   function prepare(t, fallback) {
     const col = t.columns.find((c) => /(^|_|\b)currency(_|\b|$)/i.test(c)), seen = new Set(col ? t.rows.map((r) => String(get(t, r, col) || "").toUpperCase()) : t.columns.flatMap((c) => String(c).toLowerCase().split(/[^a-z]+/)).map((w) => CODE[w]).filter(Boolean));
-    const mixed = seen.size > 1; return { ...t, currency: mixed ? "" : t.currency || [...seen][0] || fallback || "", mixed, kind: mixed ? "table" : t.kind };
+    const mixed = seen.size > 1; if (t.every === "week" && t.kind === "series") for (const r of t.rows) weekly.add(String(get(t, r, labelOf(t))).slice(0, 10));
+    return { ...t, currency: mixed ? "" : t.currency || [...seen][0] || fallback || "", mixed, kind: mixed ? "table" : t.kind };
   }
   let view = {};
   /* Where a figure is from and how fresh it is. What the server does not say is not made up. */
@@ -58,14 +67,13 @@
   }
 
   const asTable = (t) => h("details", { class: "steps" }, h("summary", {}, "Show as a table"), Co.table(t.columns, t.rows.map((r) => t.columns.map((c) => get(t, r, c))), (c, v) => c === labelOf(t) && t.kind === "series" ? month(v, true) : full(c, v, t), (c) => values(t).includes(c)));
-  const nowMonth = () => Co.iso().slice(0, 7);
 
   function normal(f) {
     return rows(f.months).map((p) => ({ x: String(p.month), y: num(p.estimate), low: num(p.low), high: num(p.high) })).filter((p) => p.y !== null && p.low !== null && p.high !== null);
   }
   function forecastWords(f, last, name, t) {
     const off = num(f.past_error?.pct), miss = num(f.past_error?.average_miss), held = f.test?.held_back_months;
-    return h("div", { class: "note" }, h("p", {}, h("b", {}, `${month(last.x, true)}: between ${full(name, last.low, t)} and ${full(name, last.high, t)}`)), h("p", {}, off !== null || miss !== null ? `Tested on the last ${held ? held + " " : ""}months, it was wrong by ${off !== null ? "about " + Math.round(off * 10) / 10 + "%" : full(name, miss, t)} on average. The range is as wide as its past misses.` : "How far off this was in the past was not given, so read it with care."),
+    return h("div", { class: "note" }, h("p", {}, h("b", {}, `${month(last.x, true).replace(/^the/, "The")}: between ${full(name, last.low, t)} and ${full(name, last.high, t)}`)), h("p", {}, off !== null || miss !== null ? `Tested on the last ${held ? held + " " : ""}${step(t)}s, it was wrong by ${off !== null ? "about " + Math.round(off * 10) / 10 + "%" : full(name, miss, t)} on average. The range is as wide as its past misses.` : "How far off this was in the past was not given, so read it with care."),
       h("p", { class: "mute" }, [f.method?.name && `How: ${f.method.name.charAt(0).toLowerCase() + f.method.name.slice(1)}.`, "It is an estimate, not a promise. News such as a lost customer is not in it.", ...rows(f.notes)].filter(Boolean).join(" ")));
   }
 
@@ -74,11 +82,11 @@
     const points = t.rows.map((row) => ({ x: String(get(t, row, x)), y: num(get(t, row, name)), v: get(t, row, name) })).filter((p) => p.y !== null), want = r.q.get("ahead") === t.id; let ahead = [], words = null;
     if (!points.length) return null;
     if (want) {
-      try { const f = await api("/outputs/forecast", { json: { space_id: view.space_id, tile_id: t.id, periods: 3 } }); ahead = normal(f); words = ahead.length ? forecastWords(f, ahead.at(-1), name, t) : h("div", { class: "note" }, h("p", {}, f.message || "A forecast could not be made from these figures.")); }
+      try { const f = await api("/outputs/forecast", { json: { space_id: view.space_id, tile_id: t.id, periods: 3 } }); ahead = normal(f); if (t.every === "week") ahead.forEach((p) => weekly.add(p.x)); words = ahead.length ? forecastWords(f, ahead.at(-1), name, t) : h("div", { class: "note" }, h("p", {}, f.message || "A forecast could not be made from these figures.")); }
       catch (e) { if (e.status === 0) throw e; words = h("div", { class: "note" }, h("p", {}, e.message)); }
     }
-    const full12 = points.filter((p) => p.x.slice(0, 7) !== nowMonth()).length >= 12;
-    return section(t.title, "", chart(t, name, points, ahead), words, h("div", { class: "fig__foot" }, origin(t), full12 ? btn(want ? "Hide the forecast" : "Show the next 3 months", () => Co.setFilter({ ahead: want ? "" : t.id }), { "data-k": "ahead" + t.id, class: "btn--small" }) : h("p", { class: "mute small" }, "A forecast needs 12 full months.")), asTable(t));
+    const full12 = points.filter((p) => !isOpen(t, p.x)).length >= 12;
+    return section(t.title, "", chart(t, name, ahead.length ? points.filter((p) => p.x.slice(0, ahead[0].x.length) < ahead[0].x) : points, ahead), words, h("div", { class: "fig__foot" }, origin(t), full12 ? btn(want ? "Hide the forecast" : `Show the next 3 ${step(t)}s`, () => Co.setFilter({ ahead: want ? "" : t.id }), { "data-k": "ahead" + t.id, class: "btn--small" }) : h("p", { class: "mute small" }, `A forecast needs 12 full ${step(t)}s.`)), asTable(t));
   }
   function rankPart(t) {
     const x = labelOf(t), name = values(t)[0]; if (!name) return tablePart(t); const max = Math.max(...t.rows.map((r) => num(get(t, r, name)) || 0), 0) || 1;
@@ -90,9 +98,9 @@
     const out = [];
     for (const t of tiles) {
       if (t.kind === "totals" && t.rows[0]) for (const c of values(t)) out.push([heading(c), full(c, get(t, t.rows[0], c), t), "", t]);
-      if (t.kind === "series" && t.rows.length) { const name = values(t)[0], x = labelOf(t); if (!name) continue; const last = t.rows.at(-1), when = String(get(t, last, x)), prev = t.rows.at(-2), a = num(get(t, last, name)), b = prev ? num(get(t, prev, name)) : null, open = when.slice(0, 7) === nowMonth();
+      if (t.kind === "series" && t.rows.length) { const name = values(t)[0], x = labelOf(t); if (!name) continue; const last = t.rows.at(-1), when = String(get(t, last, x)), prev = t.rows.at(-2), a = num(get(t, last, name)), b = prev ? num(get(t, prev, name)) : null, open = isOpen(t, when);
         const diff = !open && a !== null && b ? Math.round((a - b) / Math.abs(b) * 100) : null;
-        out.push([`${t.title.replace(/ by month$/i, "")}, ${month(when, true)}`, full(name, get(t, last, name), t), open ? "So far this month" : diff === null ? "" : diff === 0 ? "Same as the month before" : `${Math.abs(diff)}% ${diff > 0 ? "up on" : "down on"} the month before`, t]); }
+        out.push([`${t.title.replace(/ by (month|week)$/i, "")}, ${month(when, true)}`, full(name, get(t, last, name), t), open ? `So far, this ${step(t)} is not finished` : diff === null ? "" : diff === 0 ? `Same as the ${step(t)} before` : `${Math.abs(diff)}% ${diff > 0 ? "up on" : "down on"} the ${step(t)} before`, t]); }
     }
     return h("div", { class: "figs" }, out.slice(0, 4).map(([k, v, note, t]) => h("div", { class: "fig" }, h("h2", {}, k), h("p", { class: "fig__v" }, v), note && h("p", { class: "fig__n" }, note), origin(t))));
   }
@@ -101,6 +109,11 @@
     return Co.form({ title: kind === "deck" ? "Make slides" : "Make a workbook", intro: kind === "deck" ? "PowerPoint slides with the figures on this page. Every slide says where its numbers come from and their date." : "An Excel file with one sheet for each figure on this page.", ok: "Make it", fields: kind === "deck" ? [{ name: "title", label: "Title", required: true, value: "Business review, " + new Date().toLocaleDateString("en-GB", { month: "long", year: "numeric" }) }] : [],
       submit: async (f) => { const x = await api("/outputs/" + kind, { json: { space_id: view.space_id, ...f } }), box = document.getElementById("coBox"), file = x.file || {}, id = file.id; if (id === undefined) return true;
         box.replaceChildren(h("h2", {}, kind === "deck" ? "Your slides are ready" : "Your workbook is ready"), h("p", {}, file.name || ""), rows(x.left_out).length ? h("div", { class: "note" }, h("p", {}, h("b", {}, "Left out")), rows(x.left_out).map((o) => h("p", {}, `${o.figure}: ${o.why}`))) : "", rows(x.notes).length ? h("ul", { class: "say" }, rows(x.notes).map((n) => h("li", {}, n))) : "", h("div", { class: "box__do" }, btn("Close", () => { box.close(); Co.refresh(); }), h("a", { class: "btn btn--main", href: "/crew/outputs/files/" + encodeURIComponent(id), download: "" }, "Download"))); return false; } });
+  }
+  /* Which page this is, and the way to the other one. */
+  function pageChoice(x) {
+    const other = rows(x?.options).filter((o) => o.id !== x.id); if (!other.length) return null;
+    return h("p", { class: "mute small" }, `These are the figures for a ${x.title.toLowerCase()}${x.chosen_by === "data" ? ", chosen from what your files hold" : ""}. `, other.map((o) => h("button", { type: "button", class: "plain small", onclick: () => Co.act(async () => { await api("/company/numbers/template", { json: { template: o.id } }); await Co.refresh(); }) }, `Show those for a ${o.title.toLowerCase()}`)));
   }
   const pointTask = (p) => Co.act(() => Co.taskForm(null, { title: p.do_next || p.headline, source: "numbers" }));
 
@@ -119,6 +132,7 @@
     const ranks = good.filter((t) => t.kind === "rank").map(rankPart); if (ranks.length) el.append(h("div", { class: "pair" }, ranks));
     el.append(...good.filter((t) => !["series", "rank", "totals"].includes(t.kind)).map(tablePart));
     if (rest.length) el.append(section("Not available yet", "", h("ul", { class: "plainlist" }, rest.map((t) => h("li", {}, h("b", {}, t.title), t.status === "empty" ? ": nothing to show right now" : t.status === "refit" ? ": your data changed, so it must be worked out again" : t.status === "unfitted" ? ": not worked out yet" + (t.needs ? ", needs " + t.needs : "") : t.needs ? ": needs " + t.needs : ": your data does not hold this")))));
+    const choice = !building.running && pageChoice(view.template); if (choice) el.append(choice);
     if (files.length) el.append(section("Files you made", "", h("ul", { class: "plainlist" }, files.slice(0, 8).map((f) => h("li", {}, h("a", { href: "/crew/outputs/files/" + encodeURIComponent(f.id), download: "" }, f.name), h("span", { class: "mute" }, " " + (Co.at(f) ? Co.niceDay(Co.iso(Co.at(f))) : "")))))));
   } });
 })();

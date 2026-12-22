@@ -17,7 +17,7 @@ import sqlite3
 import tempfile
 import time as clock
 import zipfile
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from email import message_from_bytes, policy
 from email.message import EmailMessage
@@ -59,6 +59,9 @@ class Sheet:
     rows: list[list[Any]]
     has_header: bool = False
     derived: bool = False
+    aside: list[tuple[str, str]] = field(default_factory=list)  # (reason, text) of lines that are no rows
+    good: list[str] = field(default_factory=list)  # checks that came out right
+    bad: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -233,8 +236,11 @@ def _txt(name: str, data: bytes, out: Read, budget: Budget) -> None:
     _invoices(out, name)
 
 
+PDF_PAGE = "pdf_page"
+
+
 def _pdf(name: str, data: bytes, out: Read, budget: Budget) -> None:
-    from CortexOS.crew.gather_pdf import PdfProblem, words
+    from CortexOS.crew.gather_pdf import PdfProblem, tables, words
 
     try:
         out.text, problems = words(data)
@@ -242,7 +248,28 @@ def _pdf(name: str, data: bytes, out: Read, budget: Budget) -> None:
         raise ReadError(str(exc)) from None
     out.problems += problems
     _invoices(out, name)
-    out.problems.append("A table drawn inside a PDF is kept as text to search, not as rows. Send the Excel for exact rows.")
+    try:
+        got = tables(data)
+    except PdfProblem:
+        out.problems.append("The tables in this PDF could not be read as rows. The words are kept as text to search.")
+        return
+    for t in got["tables"]:
+        sheet = Sheet(stem(name), [[*t["columns"], PDF_PAGE]], has_header=True, good=t["good"], bad=t["bad"])
+        for n, (row, page) in enumerate(zip(t["rows"], t["pages"], strict=True)):
+            budget.row([*row, page], n)
+            sheet.rows.append([*row, page])
+        sheet.aside = [("total row", f"page {p}: {x}") for p, x in t["foot"]] + [("not a row", f"page {p}: {x}") for p, x in t["loose"]]
+        if t["loose"]:
+            sheet.bad.append(f"{len(t['loose'])} lines inside a table are not rows and were left out: {t['loose'][0][1][:60]!r}.")
+        out.sheets.append(sheet)
+    if got["unclear"]:
+        where = ", ".join(map(str, got["unclear"][:10]))
+        out.problems.append(
+            f"Page {where}: there may be a table whose columns are not clear. It is kept as text to search, not as rows. "
+            "Send the Excel for exact rows."
+        )
+    if got["stopped"]:
+        out.problems.append(f"Reading tables took too long. Rows were taken from the first {got['pages']} pages only.")
 
 
 # -- json ---------------------------------------------------------------------
@@ -430,25 +457,123 @@ def _xlsx(name: str, data: bytes, out: Read, budget: Budget) -> None:
         raise ReadError("This Excel file has no data in it.")
 
 
-_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+# Taken out by an edit, moved away, or a second copy of the same shape for old programs.
+_DOCX_SKIP = {"del", "moveFrom", "Fallback", "pPr", "tblPr", "tblGrid", "tcPr", "sectPr"}
+_DOCX_MARKS = {"tab": "\t", "br": "\n", "cr": "\n", "noBreakHyphen": "-"}
+_DOCX_BESIDE = re.compile(r"word/(?:header|footer|footnotes|endnotes)\d*\.xml")
+
+
+def _local(node: Any) -> str:
+    """The name without its address: Word writes one of two addresses, by how the file was saved."""
+    return str(node.tag).rsplit("}", 1)[-1]
+
+
+def _attr(node: Any, name: str) -> str:
+    return next((str(v) for k, v in node.attrib.items() if k.rsplit("}", 1)[-1] == name), "")
+
+
+def _down(node: Any, *path: str) -> Any:
+    for name in path:
+        node = next((c for c in node if _local(c) == name), None) if node is not None else None
+    return node
+
+
+class _Word:
+    """Text and tables of a Word file, in reading order."""
+
+    def __init__(self, budget: Budget) -> None:
+        self.budget = budget
+        self.tables: list[list[list[str]]] = []
+
+    def blocks(self, node: Any) -> list[str]:
+        lines: list[str] = []
+        for child in node:
+            name = _local(child)
+            if name == "p":
+                boxes: list[Any] = []
+                lines += self._words(child, boxes).split("\n")
+                for box in boxes:  # a text box hangs inside a paragraph and has paragraphs of its own
+                    lines += self.blocks(box)
+            elif name == "tbl":
+                lines += self._table(child)
+            elif name not in _DOCX_SKIP:
+                lines += self.blocks(child)
+        return lines
+
+    def _words(self, node: Any, boxes: list[Any]) -> str:
+        out = []
+        for child in node:
+            name = _local(child)
+            if name == "t":
+                out.append(child.text or "")
+            elif name == "txbxContent":
+                boxes.append(child)
+            elif name in _DOCX_MARKS:
+                out.append(_DOCX_MARKS[name])
+            elif name not in _DOCX_SKIP and not (name == "r" and self._hidden(child)):
+                out.append(self._words(child, boxes))
+        return "".join(out)
+
+    @staticmethod
+    def _hidden(run: Any) -> bool:
+        off = _down(run, "rPr", "vanish")
+        return off is not None and _attr(off, "val") not in {"0", "false", "off"}
+
+    def _parts(self, node: Any, wanted: str) -> Iterator[Any]:
+        """Rows of a table or cells of a row, also inside a form field or a marked insertion."""
+        for child in node:
+            name = _local(child)
+            if name == wanted:
+                yield child
+            elif name in {"sdt", "sdtContent", "ins", "customXml", "moveTo"}:
+                yield from self._parts(child, wanted)
+
+    def _table(self, table: Any) -> list[str]:
+        spot = len(self.tables)
+        self.tables.append([])  # so a table inside a cell comes after this one
+        rows: list[list[str]] = []
+        lines: list[str] = []
+        for tr in self._parts(table, "tr"):
+            how = _down(tr, "trPr")
+            if how is not None and _down(how, "del") is not None:
+                continue
+            row = [""] * self._count(_down(how, "gridBefore"), 0)
+            seen: list[str] = []
+            for tc in self._parts(tr, "tc"):
+                props = _down(tc, "tcPr")
+                merge = _down(props, "vMerge")
+                text = "\n".join(x for x in self.blocks(tc) if x.strip())
+                if merge is not None and _attr(merge, "val") != "restart":
+                    # One cell drawn over several rows is true for each of them.
+                    text = rows[-1][len(row)] if rows and len(row) < len(rows[-1]) else ""
+                else:
+                    seen.append(text.replace("\n", " "))
+                row += [text, *[""] * (self._count(_down(props, "gridSpan"), 1) - 1)]
+            self.budget.row(row, len(rows))
+            rows.append(row)
+            lines.append("\t".join(x for x in seen if x))
+        self.tables[spot] = rows
+        return lines
+
+    @staticmethod
+    def _count(node: Any, usual: int) -> int:
+        raw = _attr(node, "val") if node is not None else ""
+        return min(int(raw), 60) if re.fullmatch(r"\d{1,4}", raw) else usual
 
 
 def _docx(name: str, data: bytes, out: Read, budget: Budget) -> None:
-    root = ElementTree.fromstring(_safe_pack(data, budget)["word/document.xml"])  # noqa: S314 - DOCTYPE refused
-
-    def words(node: Any) -> str:
-        marks = {f"{_W}tab": "\t", f"{_W}br": "\n", f"{_W}cr": "\n"}
-        return "".join(e.text or "" if e.tag == f"{_W}t" else marks.get(e.tag, "") for e in node.iter())
-
-    out.text = "\n".join(words(p) for p in root.iter(f"{_W}p"))
-    for k, table in enumerate(root.iter(f"{_W}tbl"), 1):
-        rows: list[list[Any]] = []
-        for tr in table.findall(f"{_W}tr"):
-            cells = ["\n".join(words(p) for p in tc.iter(f"{_W}p")) for tc in tr.findall(f"{_W}tc")]
-            budget.row(cells, len(rows))
-            rows.append(cells)
+    parts = _safe_pack(data, budget)
+    word = _Word(budget)
+    names = ["word/document.xml", *sorted(p for p in parts if _DOCX_BESIDE.fullmatch(p))]
+    text: list[str] = []
+    for part in names:
+        text += word.blocks(ElementTree.fromstring(parts[part]))  # noqa: S314 - DOCTYPE refused
+    out.text = "\n".join(text)
+    k = 0
+    for rows in word.tables:
         if len(rows) > 1 and max(map(len, rows)) > 1:
-            out.sheets.append(Sheet(stem(name) if k == 1 else f"{stem(name)}_{k}", rows))
+            k += 1
+            out.sheets.append(Sheet(stem(name) if k == 1 else f"{stem(name)}_{k}", [list(r) for r in rows]))
     _invoices(out, name)
 
 

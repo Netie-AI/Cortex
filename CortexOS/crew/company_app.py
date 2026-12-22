@@ -7,11 +7,9 @@ Everything here answers in customer mode only.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
-import re
-import tempfile
+import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -22,7 +20,17 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from CortexOS.crew import activity, business_ask, company, connections, gather, outputs
+from CortexOS.crew import (
+    activity,
+    bots,
+    business_ask,
+    companies,
+    company,
+    connections,
+    gather,
+    gather_services,
+    outputs,
+)
 from CortexOS.crew.outputs_figures import OutputError
 
 if TYPE_CHECKING:
@@ -30,8 +38,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-_SPACE = re.compile(r"[A-Za-z0-9_-]{1,128}")
-SPACE_ENV = "CREW_DMS_SPACE"
+SPACE_ENV = companies.SPACE_ENV
 GATHER_NAMES = frozenset(t["function"]["name"] for t in gather.SPECS)
 FIGURES = "business_figures"
 FIGURES_SPEC: dict[str, Any] = {
@@ -41,7 +48,8 @@ FIGURES_SPEC: dict[str, Any] = {
         "description": (
             "The company's ready figures, already worked out and shown on its Numbers page: sales and "
             "gross profit by month, money owed, who is overdue, best and quiet customers, open deals, "
-            "stock to reorder, late suppliers. Instant and exact, so look here before ask_business. "
+            "stock to reorder, late suppliers. For a service or software company: work finished by week, open "
+            "work, stuck reviews, checks, work by person, leads, money in and spending. Instant and exact, so look here before ask_business. "
             "Leave figure empty for the list with its state, or give one id for its rows."
         ),
         "parameters": {"type": "object", "properties": {"figure": {"type": "string"}}, "required": []},
@@ -87,11 +95,15 @@ def specs() -> list[dict[str, Any]]:
     return [*company.TOOLS, *gather.SPECS, *figures]
 
 
-def run_tool(name: str, args: dict[str, Any], who: str) -> str:
+def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None = None) -> str:
+    """``company_id`` is the company the helper works for. Its work never lands in another one."""
+    with companies.SWITCH:
+        if company_id and company_id != companies.current():
+            return f"DENIED: {companies.NOT_YOURS}"
     if name == FIGURES:
         return _say_figures(str(args.get("figure") or "").strip())
     if name in GATHER_NAMES:
-        return gather.run_tool(_gather, name, args) if _gather else "DENIED: nothing is set up yet"
+        return gather.run_tool(_gather, name, args, company_id=companies.current()) if _gather else "DENIED: nothing is set up yet"
     return (company if name in company.TOOL_NAMES else outputs).run_tool(name, args, who)
 
 
@@ -118,35 +130,33 @@ def _audit(who: str, action: str, subject: str, result: str, detail: Any = None)
     activity.record(who, action, subject, result, detail if isinstance(detail, dict) else {"note": detail or ""})
 
 
-# -- which space this company uses -----------------------------------------
+# -- which company is open ---------------------------------------------------
 
 
-def _space_file(data_dir: Path) -> Path:
-    return data_dir / "company_space.json"
-
-
-def use_space(data_dir: Path, space_id: str) -> None:
-    """Remember it, and tell every part: they all read ``CREW_DMS_SPACE``."""
-    if not _SPACE.fullmatch(space_id):
-        raise ValueError("That is not a data space.")
-    fd, temp = tempfile.mkstemp(dir=data_dir, prefix="space-")
-    with os.fdopen(fd, "w", encoding="utf-8") as out:
-        json.dump({"space_id": space_id}, out)
-    os.replace(temp, _space_file(data_dir))
-    os.environ[SPACE_ENV] = space_id
+def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
+    """Everything is made ready first and changed together, so a failure leaves the old company open."""
+    data_dir = crew.settings.data_dir
+    with companies.SWITCH:
+        known = companies.first(data_dir)
+        folder = companies.folder(data_dir, space_id)
+        record, files = company.prepare(folder), outputs.prepare(folder)
+        if not known:  # once: later chats say themselves which company they are for
+            companies.stamp_chats(crew.store, companies.first(data_dir))
+        if space_id and chosen:  # the one in the settings is only a start, not this copy's company
+            companies.write_json(companies.space_file(data_dir), {"space_id": space_id})
+        if space_id:
+            os.environ[SPACE_ENV] = space_id
+        company.put(record)
+        outputs.put(files)
 
 
 def restore_space(data_dir: Path) -> None:
     """After a restart, the space the person loaded wins over the one in the settings."""
-    try:
-        kept = str(json.loads(_space_file(data_dir).read_text(encoding="utf-8"))["space_id"])
-    except FileNotFoundError:
-        return
-    except (OSError, ValueError, KeyError, TypeError):
-        log.warning("company_space.json cannot be read; using %s", SPACE_ENV)
-        return
-    if _SPACE.fullmatch(kept):
+    kept = companies.saved_space(data_dir)
+    if kept:
         os.environ[SPACE_ENV] = kept
+    elif companies.space_file(data_dir).exists():
+        log.warning("company_space.json cannot be read; using %s", SPACE_ENV)
 
 
 # -- the business figures ---------------------------------------------------
@@ -252,6 +262,11 @@ class _Build:
 class ServiceIn(BaseModel):
     service: str = Field(max_length=40)
     values: dict[str, str]
+    keep: bool = False
+
+
+class TemplateIn(BaseModel):
+    template: str = Field(max_length=40)
 
 
 class SpaceIn(BaseModel):
@@ -272,15 +287,17 @@ def _space() -> str:
     return space
 
 
-def build_company_app(crew: CrewApp) -> APIRouter:
+def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None) -> APIRouter:
+    """``vault`` keeps the keys of online services that stay connected. Without it they are read once."""
     from CortexOS.crew.activity_routes import build_activity_router
     from CortexOS.crew.company_routes import build_company_router
     from CortexOS.crew.gather_routes import build_gather_router
     from CortexOS.crew.outputs_routes import build_outputs_router
+    from CortexOS.crew.team_room import build_team_router
 
     global _gather, _views
     data_dir = crew.settings.data_dir
-    store = _gather = gather.GatherStore(data_dir, _audit)
+    store = _gather = gather.GatherStore(data_dir, _audit, vault)
     views = _views = _Views()
     build = _Build(views)
     whole = APIRouter()
@@ -311,13 +328,34 @@ def build_company_app(crew: CrewApp) -> APIRouter:
         _audit("person", "worked out figures", "business figures", "started", {"figures": len(todo)})
         return started
 
+    @own.post("/company/numbers/template")
+    def choose_template(body: TemplateIn) -> dict[str, Any]:
+        """Which page of figures this company uses. What was worked out for the other one is kept."""
+        space = _space()
+        try:
+            code, data, _kind = outputs._call(
+                "CREW_DMS_URL", f"/v1/business/{space}/template", "The business data", {"template": body.template}
+            )
+            if code >= 300:
+                raise OutputError("That page could not be chosen.", status=422 if code < 500 else 502)
+            views.get(space, now=True)
+        except OutputError as exc:
+            raise HTTPException(exc.status, str(exc)) from None
+        _audit("person", "chose the figures page", body.template, "ok")
+        return outputs._json(data) or {}
+
     @own.put("/company/space")
     def choose_space(body: SpaceIn) -> dict[str, Any]:
+        if companies.refuses(data_dir, body.space_id):
+            raise HTTPException(409, companies.ONE_ONLY)
         try:
             views.get(body.space_id, now=True)  # it must exist before we point everything at it
-            use_space(data_dir, body.space_id)
+            open_company(crew, body.space_id, chosen=True)
         except (OutputError, ValueError) as exc:
             raise HTTPException(422, str(exc)) from None
+        except (OSError, sqlite3.Error):
+            log.exception("company %s could not be opened", body.space_id)
+            raise HTTPException(500, "That company's record could not be opened. You are still in the one before.") from None
         _audit("person", "chose the company data", body.space_id, "ok")
         return {"space_id": body.space_id}
 
@@ -331,27 +369,23 @@ def build_company_app(crew: CrewApp) -> APIRouter:
 
     @own.post("/gather/{setup_id}/service")
     def service(setup_id: str, body: ServiceIn) -> dict[str, Any]:
-        added = []
         try:
-            store.status(setup_id)  # an unknown setup is refused before the key is used
-            got = connections.pull(body.service, body.values)
-            for table, rows in got["tables"].items():
-                if rows:
-                    data = json.dumps(rows, ensure_ascii=False).encode()
-                    name = f"{body.service}_{table}.json"
-                    added.append(store.add_file(setup_id, name, data, f"online service {body.service}"))
+            got = gather_services.connect(store, setup_id, body.service, body.values, body.keep)
         except connections.ConnectionProblem as exc:
             _audit("person", "connected a service", body.service[:40], "failed")
             raise HTTPException(422, str(exc)) from None
         except gather.GatherError as exc:
             raise HTTPException(exc.code, str(exc)) from None
-        counts = {t: len(r) for t, r in got["tables"].items()}
-        _audit("person", "connected a service", body.service, "ok", counts)
-        return {"sources": added, "rows": counts, "notes": got["notes"]}
+        _audit("person", "connected a service", body.service, "ok", got["rows"])
+        return got
 
     whole.include_router(own)
+    whole.include_router(build_team_router(crew))
     whole.include_router(activity_router)
     whole.include_router(company_router)
     whole.include_router(gather_router)
     whole.include_router(build_outputs_router(crew, audit=_audit, account=account_facts))
+    if customer_mode():
+        bots.BotStore(crew.store)  # its table must be there before chats are given to a company
+        open_company(crew, companies.current())
     return whole

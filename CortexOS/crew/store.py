@@ -561,6 +561,14 @@ class CrewStore:
                 )
         return hits[:limit]
 
+    def last_user_seq(self, space_id: str) -> int:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT COALESCE(MAX(seq), 0) FROM messages WHERE space_id = ? AND role = 'user'",
+                (space_id,),
+            ).fetchone()
+        return int(row[0])
+
     # -- runs --------------------------------------------------------------
 
     def create_run(self, space_id: str) -> dict[str, Any]:
@@ -601,6 +609,15 @@ class CrewStore:
                 )
             self._db.commit()
         return self.get_run(run_id)
+
+    def list_runs(self, space_id: str, limit: int = 30) -> list[dict[str, Any]]:
+        """Newest first."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT * FROM runs WHERE space_id = ? ORDER BY rowid DESC LIMIT ?",
+                (space_id, limit),
+            ).fetchall()
+        return [{**dict(r), "stats": _loads(r["stats"]) or {}} for r in rows]
 
     def runs_with_status(self, status: str) -> list[dict[str, Any]]:
         """Runs in one status, oldest first. ``running`` at startup = interrupted."""

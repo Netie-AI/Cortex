@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone, tzinfo
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
-from CortexOS.crew import business_ask, table_calc
+from CortexOS.crew import business_ask, companies, table_calc
 from CortexOS.crew.store import CrewStore
 
 if TYPE_CHECKING:
@@ -62,8 +62,13 @@ ESTATE_TOOLS = frozenset(
 )
 # Helpers and saved notes. Desk, routine and skill slashes are Netie's own.
 CUSTOMER_COMMANDS = frozenset({"life", "memory"})
-# Offered today but refused by policy, so a customer's bot would only trip on them.
-_REFUSED_TOOLS: frozenset[str] = frozenset()
+# run_waves starts workers without tools that nobody can see, message or stop. Customers get
+# helpers instead.
+_REFUSED_TOOLS: frozenset[str] = frozenset({"run_waves"})
+MAX_AT_ONCE = 5
+REPORT_CHARS = 1500
+JOB_TOKENS_ENV = "CREW_JOB_TOKENS"
+BUDGET_TOOL = "job_tokens"
 
 TEMPLATES: tuple[dict[str, Any], ...] = (
     {
@@ -143,6 +148,19 @@ def customer_mode() -> bool:
     return os.environ.get("CREW_AUDIENCE", "").strip().lower() == "customer"
 
 
+def job_tokens() -> int:
+    """Tokens one job may use before it pauses and asks. 0 is off."""
+    try:
+        return max(0, int(os.environ.get(JOB_TOKENS_ENV, "").strip() or 0)) if customer_mode() else 0
+    except ValueError:
+        log.warning("%s is not a whole number; no limit is set", JOB_TOKENS_ENV)
+        return 0
+
+
+def tokens_used(stats: dict[str, Any]) -> int:
+    return int(stats.get("prompt_tokens") or 0) + int(stats.get("completion_tokens") or 0)
+
+
 def routines_enabled() -> bool:
     return _flag("CREW_ROUTINES")
 
@@ -185,8 +203,16 @@ Rules:
 """
     + _RULES
     + """
-- Do small jobs yourself. Split a big job: use spawn_agent to give each helper one clear part, \
-collect their work with wait_for_replies, and check it against the files before you use it.
+- Do small jobs yourself: every helper costs more. Split only when two or more parts can each \
+be done without the result of another. Parts that need each other you do in order, yourself.
+- To split, call spawn_agent once for each part, all in one step, 5 at most at once. Each brief \
+says four things in plain words: the goal, the exact files to read, the one output file, and \
+when it is done. No two helpers share an output file. The person can read every brief.
+- Then call wait_for_replies once. It waits for all of them. Open the files they name and check \
+them before you use the work.
+- If a helper fails or is stopped, finish with what the others made and say which part is \
+missing. Do a small missing part yourself. Never restart a helper the person stopped.
+- If the person gives a helper work directly, leave that helper to it and report its result.
 - Only your final reply reaches the person. Do not mention tool names, agents or how you work \
 inside unless they ask."""
 )
@@ -199,8 +225,10 @@ Rules:
     + _RULES
     + """
 - If another helper asks you something, answer with send_to_agent. They are waiting for you.
-- When you are done, reply with one short message to the Manager: the result, the file names, \
-and anything you could not do."""
+- Do only your brief, and write only your own output file.
+- When you are done, reply with one short message to the Manager, 120 words at most: the result, \
+the file names, and anything you could not do. Never paste a whole table or document: save it \
+and name the file."""
 )
 
 _PRECEDENCE = (
@@ -246,9 +274,17 @@ def fit_teammate(system: str, row: dict[str, Any]) -> str:
     )
 
 
+def taken_name(name: str, lead: str = "") -> bool:
+    """A helper may not carry a name that reads as the person, the lead or everybody."""
+    plain = " ".join(re.sub(r"[\W_]+", " ", name).lower().split())
+    own = " ".join(re.sub(r"[\W_]+", " ", lead).lower().split())
+    return plain in {"you", "me", "person", "the person", "user", "operator", "owner", "boss", "manager", "everyone",
+                     "everybody", "all", "team", "system", "netie"} or bool(own and plain == own)
+
+
 def denied_tools() -> frozenset[str]:
     """Extra per-agent denies. ``policy.decide`` lets a deny win over everything."""
-    return ESTATE_TOOLS if customer_mode() else frozenset()
+    return ESTATE_TOOLS | _REFUSED_TOOLS if customer_mode() else frozenset()
 
 
 def fit_specs(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -256,6 +292,7 @@ def fit_specs(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not customer_mode():
         return specs
     out: list[dict[str, Any]] = []
+    leads = any(s["function"]["name"] == "spawn_agent" for s in specs)
     for spec in specs:
         name = spec["function"]["name"]
         if name in ESTATE_TOOLS or name in _REFUSED_TOOLS:
@@ -269,7 +306,20 @@ def fit_specs(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "with exact file names."
             )
             props = fn["parameters"]["properties"]
-            fn["parameters"]["properties"] = {k: props[k] for k in ("name", "role", "brief")}
+            fn["parameters"]["properties"] = {
+                **{k: props[k] for k in ("name", "role", "brief")},
+                "output": {
+                    "type": "string",
+                    "description": "The one file this helper saves, such as prices.csv. "
+                    "Leave it out when it saves nothing.",
+                },
+            }
+        if name == "wait_for_replies" and leads:
+            spec = copy.deepcopy(spec)
+            spec["function"]["description"] = (
+                "Wait for all helpers that are working and get their results together. "
+                "Comes back early when one of them asks you something."
+            )
         out.append(spec)
     from CortexOS.crew import company_app
 
@@ -393,6 +443,9 @@ class BotStore:
         self.store = store
         with store._lock:
             store._db.executescript(_SCHEMA)
+            if "company" not in {r["name"] for r in store._db.execute("PRAGMA table_info(bot_profiles)")}:
+                store._db.execute("ALTER TABLE bot_profiles ADD COLUMN company TEXT NOT NULL DEFAULT ''")
+                store._db.commit()
 
     def _write(self, sql: str, args: tuple[Any, ...]) -> int:
         with self.store._lock:
@@ -412,9 +465,9 @@ class BotStore:
 
     def set_job(self, space_id: str, job: str) -> None:
         self._write(
-            "INSERT INTO bot_profiles (space_id, job) VALUES (?, ?)"
+            "INSERT INTO bot_profiles (space_id, job, company) VALUES (?, ?, ?)"
             " ON CONFLICT (space_id) DO UPDATE SET job = excluded.job",
-            (space_id, job),
+            (space_id, job, companies.current() if customer_mode() else ""),
         )
 
     def bots(self) -> list[dict[str, Any]]:
@@ -428,7 +481,8 @@ class BotStore:
             " FROM spaces s LEFT JOIN bot_profiles p ON p.space_id = s.id"
             " LEFT JOIN messages m ON m.space_id = s.id AND m.seq = (SELECT MAX(seq) FROM messages"
             " x WHERE x.space_id = s.id AND x.role IN ('user', 'assistant'))"
-            " WHERE s.archived = 0"
+            " WHERE s.archived = 0 AND (? OR COALESCE(p.company, '') IN ('', ?))",
+            (not customer_mode() or not companies.many_allowed(), companies.current()),
         )
         rows.sort(key=lambda r: (r["said_at"] or r["created_at"], r["ord"]), reverse=True)
         return [
@@ -588,6 +642,8 @@ class RoutineLoop:
             late = (moment - latest_slot(row, moment)).total_seconds()
             if late > MISSED_AFTER_S:
                 status = "missed"
+            elif customer_mode() and not companies.is_open(self.crew.store, row["space_id"]):
+                status = "missed"  # its company is not the open one
             elif self._busy(row["space_id"]):
                 status = "busy"
             else:

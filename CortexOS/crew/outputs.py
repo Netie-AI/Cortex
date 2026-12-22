@@ -21,7 +21,7 @@ import uuid
 import zipfile
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from email.message import EmailMessage
 from email.policy import SMTP
@@ -113,6 +113,31 @@ def _json(data: bytes) -> Any:
         return None
 
 
+def with_quiet_weeks(tile: Any) -> Any:
+    """A week with nothing finished is a zero. Left out, the line jumps over it and a forecast skips it.
+
+    Not when rows were left out of the figure: a missing week may then be a week that was dropped.
+    """
+    if not isinstance(tile, dict) or tile.get("every") != "week" or tile.get("unit") != "count" or tile.get("left_out"):
+        return tile
+    rows, columns = tile.get("rows"), tile.get("columns")
+    if not isinstance(rows, list) or not isinstance(columns, list) or len(columns) != 2 or len(rows) < 2:
+        return tile
+    try:
+        seen = {date.fromisoformat(str(r[columns[0]])[:10]): r for r in rows}
+    except (KeyError, TypeError, ValueError):
+        return tile
+    first, last = min(seen), max(seen)
+    read_on = day(tile.get("as_of"))
+    if read_on is not None:  # quiet weeks at the end too, up to the last one that is over
+        over = read_on - timedelta(days=read_on.weekday() + 7)
+        last = max(last, first + timedelta(days=(over - first).days // 7 * 7))
+    if len(seen) != len(rows) or any((d - first).days % 7 for d in seen) or (last - first).days > 7 * 520:
+        return tile
+    weeks = [first + timedelta(days=7 * n) for n in range((last - first).days // 7 + 1)]
+    return {**tile, "rows": [seen.get(w) or {columns[0]: w.isoformat(), columns[1]: 0} for w in weeks]}
+
+
 def fetch_view(space_id: str) -> dict[str, Any]:
     space = str(space_id or "").strip()
     if not _SPACE.fullmatch(space):
@@ -123,7 +148,7 @@ def fetch_view(space_id: str) -> dict[str, Any]:
         raise OutputError("There is no business data with that id, or its business page is off.", status=404)
     if code != 200 or not isinstance(got, dict) or not isinstance(got.get("tiles"), list):
         raise OutputError(f"The business data could not be read (code {code}).", status=502)
-    return got
+    return {**got, "tiles": [with_quiet_weeks(t) for t in got["tiles"]]}
 
 
 def _refusals(got: Any) -> list[str]:
@@ -560,10 +585,13 @@ class Outputs:
             seen = day(as_of) if as_of else None
             if as_of and seen is None:
                 raise OutputError("Write the date like 2026-12-31.")
-            figure = read(fetch_view(space_id)).get(str(tile_id))
+            view = fetch_view(space_id)
+            figure = read(view).get(str(tile_id))
+            left_out = next((t.get("left_out") or [] for t in view["tiles"] if t.get("id") == str(tile_id)), [])
             if figure is None:
                 raise OutputError("There is no figure with that id.", status=404)
             made = outputs_forecast.forecast(figure, periods, as_of=seen)
+            made["notes"] = [*made["notes"], *left_out]
         self._log(who, "outputs.forecast", figure.id, "ok" if made["ok"] else made["reason"], space_id=space_id)
         return made
 
@@ -603,6 +631,27 @@ def current() -> Outputs:
     from CortexOS.crew.config import load_settings
 
     return configure(load_settings().data_dir)
+
+
+class _Live:
+    """The files and brand of whichever company is open now."""
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(current(), name)
+
+
+live: Any = _Live()
+
+
+def prepare(folder: Path) -> Outputs:
+    """Another company's files and brand, ready to use. Nothing changes until ``put``."""
+    now = current()
+    return now if now.root == Path(folder) / "outputs" else Outputs(folder, audit=now.audit, account=now.account)
+
+
+def put(service: Outputs) -> None:
+    global _CURRENT
+    _CURRENT = service
 
 
 # -- helper tools ----------------------------------------------------------
@@ -649,10 +698,10 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _tool(
         "forecast",
-        "Estimate the next months of a monthly business figure from its own history. It may say that no forecast can "
+        "Estimate the next months, or weeks, of a business figure from its own history. It may say that no forecast can "
         "be trusted: pass that on. Always give the range and the past error, and never call it certain.",
         {
-            "tile_id": {**_TEXT, "description": "sales_by_month or profit_by_month"},
+            "tile_id": {**_TEXT, "description": "a figure by month or by week, such as sales_by_month, money_in_by_month or work_by_week"},
             "periods": {"type": "integer", "minimum": 1, "maximum": outputs_forecast.MAX_PERIODS},
         },
         ["tile_id"],
@@ -683,7 +732,7 @@ def _say_forecast(made: Mapping[str, Any]) -> str:
     if not made["ok"]:
         return made["message"] + notes
     rows = "\n".join(f"{m['month']},{m['estimate']:.2f},{m['low']:.2f},{m['high']:.2f}" for m in made["months"])
-    return f"{made['title']}{' in ' + made['currency'] if made['currency'] else ''}\nmonth,estimate,low,high\n{rows}\n{made['message']}{notes}"
+    return f"{made['title']}{' in ' + made['currency'] if made['currency'] else ''}\n{made.get('every', 'month')},estimate,low,high\n{rows}\n{made['message']}{notes}"
 
 
 def run_tool(name: str, args: Mapping[str, Any] | None, who: str) -> str:

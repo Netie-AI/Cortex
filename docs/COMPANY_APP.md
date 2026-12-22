@@ -1,6 +1,6 @@
 # Company app: one place to run a small company
 
-Status: building. Source of the ask: founder, 2026-12-22. Owner of this file: branch `claude/crew-live`.
+Status: built, in main. Source of the ask: founder, 2026-12-22. Merged to main 2026-12-22.
 Ideas studied, no code copied: Macro (AGPL-3.0), Linear, Bonsai. All code here is original.
 
 The test this must pass: a company nobody has seen before, on a clean machine, goes from scattered
@@ -100,13 +100,51 @@ order, files made, approvals waiting, tokens so far. Start a helper, give it one
 without leaving. Lanes run in parallel only when their briefs do not touch the same file.
 - `GET /crew/team/{space_id}` -> `{job, lead, helpers:[{id,name,brief,state,now,last_at,tokens,files}], talk:[{seq,from,to,text,at,kind}], asks:[...]}` and the existing events stream.
 - `POST /crew/team/{space_id}/helper {name, brief}`, `POST .../{agent_id}/say {text}`, `POST .../{agent_id}/stop`.
+- As built: `GET` also takes `?job=<id>` for an earlier job and returns `jobs`, `files`, and for each person `work`
+  (from, to) and `steps`. Stopping the lead stops the job. The page is `#/team/<space_id>`; it uses the event stream
+  only to know when to read again.
+- Team rules, customer mode only: 5 helpers at once; one running writer for a file; the lead's one wait collects
+  every report; a final answer waits for helpers still at work; a result over 1500 characters is saved as a file and
+  only its start is sent; `run_waves` is not offered. A stopped helper tells the lead, and only the person can start it again in that job.
+- `CREW_JOB_TOKENS`: tokens one job may use before the whole team pauses and asks. Unset or 0 is off. A yes gives the
+  same amount again; a no ends the job and keeps the files.
+- See it with a made-up model: `python -m tests.crew_team_fake --port 18792 --slow 3 [--job-tokens 12000]`.
 
 ### H: a service or software company (`dms` business templates, `connections.py` GitHub)
 
 Netie is the first client. A second figure template beside trading: work finished by week, open work and its age,
 stuck reviews, checks passing, leads by stage, leads with no next step, spending by month. Source: GitHub (read only) and files.
 
+- Which page a space shows: the person's choice, else what the space was fitted with, else a fixed rule in DMS
+  `business_view.template_for`: `service` when one table says when work was finished (`merged_at` beside `repository`,
+  `completed_on` beside `task_id`) and no table keeps goods (`sku`, `reorder_level`); otherwise `trading`.
+- DMS `GET /v1/business/{space}` adds `template {id, title, chosen_by, options}`; `POST .../template {template}` changes it.
+  Service tiles add `unit` (`count` or `money`), `every` (`week`) and, when the rows have a `read_on` date, `as_of`.
+  Crew: `POST /crew/company/numbers/template {template}`.
+- GitHub tables: `repositories`, `issues`, `pull_requests`, `checks` (`connections_github.py`). Titles only. A fine-grained
+  key cannot read check runs of a private repository, so those come from Actions runs. Older commit statuses are not counted.
+- `scripts/netie_first_client.py` makes the same files from a token or from downloaded replies, plus leads, spending and
+  payments CSVs. It refuses to write inside a git checkout. `bench/service_company/` is the made-up company with answers.
+
 ### I: gather, second pass
 
 Tables inside PDFs become rows when the lines or columns are clear, with the page number, and are left as text when
 not. Saved online services can be read again on a schedule once a key can be stored (part F's vault).
+
+- `gather_pdf_tables.py` runs in a second limited child, so a page too heavy for tables still gives its words. Each row has
+  `pdf_page`. Totals, tax lines and group headings are left out of the rows, counted, and shown. The sum is compared with the
+  printed total, and debit and credit with the running balance; a match, a miss and "no total to check" are all said.
+- `POST /{setup_id}/service {service, values, keep}`: with `keep` the key goes to the vault after the reading worked.
+- `POST /{setup_id}/refresh {accept_smaller?}` -> `{status, ask, changes:[{service,table,before,after}], problems, notes, receipt}`.
+  `status` is `ask` (a table lost more than half its rows, nothing was changed), `same`, `loaded`, `partly_loaded`, `read` or `not_loaded`.
+- `DELETE /{setup_id}/service/{service_id}` takes the key out of the vault. `GET /{setup_id}` gains `services` and `can_keep`.
+- Helpers and routines have `read_services_again`. It can never accept a smaller table and waits ten minutes between readings.
+- `bench/pdf_tables`: invented documents with their true rows. `python -m bench.pdf_tables.score heldout`. Do not tune on `heldout`.
+
+
+## One copy, one company (2026-12-22)
+
+A separate checker tried two companies in one running copy and kept finding shared things: searches,
+approvals, helper notes, open event streams. So the rule is one copy of Crew for each customer. A copy
+that has loaded one company refuses a second (`companies.refuses`). `CREW_MANY_COMPANIES=1` lifts it for
+the owner's own test companies and must never be set where real customers' data is held.

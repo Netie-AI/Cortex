@@ -280,7 +280,7 @@ class Company:
         asking = any(t["questions"] for x in s["sources"] for t in x["tables"])
         status = "empty" if not s["sources"] else "loaded" if s["loaded"] else "needs_answer" if asking else "ready" if n else "nothing_to_load"
         receipt = {"ok": True, "tables": [{"name": t["name"], "rows_sent": t["rows"], "taken": True, "reason": ""} for x in s["sources"] for t in x["tables"]], "not_sent": []} if s["loaded"] else None
-        return {k: s[k] for k in ("setup_id", "company", "space_id", "sources")} | {"status": status, "links": links, "same_name": [{"a": "Kedai Kopi Seri Pagi", "a_in": "x", "b": "KEDAI KOPI SERI PAGI (HQ)", "b_in": "y"}] if n > 1 else [], "notes": [], "receipt": receipt, "next_step": ""}
+        return {k: s[k] for k in ("setup_id", "company", "space_id", "sources")} | {"status": status, "links": links, "same_name": [{"a": "Kedai Kopi Seri Pagi", "a_in": "x", "b": "KEDAI KOPI SERI PAGI (HQ)", "b_in": "y"}] if n > 1 else [], "notes": [], "receipt": receipt, "next_step": "", "services": s.get("services", []), "can_keep": True}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -461,7 +461,14 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(422, "Stripe did not accept that key.")
             s["sources"].append(c._source(body["service"] + ".json", len(s["sources"]) + 1))
             s["loaded"] = False
+            if body.get("keep"):
+                s["services"] = [{"id": "k1", "service": body["service"], "fields": {}, "rows": {"customers": 120}, "last_read": stamp(), "problem": ""}]
             return {"sources": s["sources"][-1:], "note": ""}
+        if p[1] == "refresh":
+            few = [{"service": "Stripe", "table": "stripe_customers", "before": 120, "after": 30}]
+            if not body.get("accept_smaller"):
+                return {"status": "ask", "ask": "Stripe: stripe_customers had 120 rows and now has 30. Use the new, smaller data?", "changes": few, "problems": [], "notes": []}
+            return {"status": "loaded", "ask": "", "changes": few, "problems": [], "notes": []}
         if p[1] == "source" and verb == "DELETE":
             s["sources"] = [x for x in s["sources"] if x["id"] != p[2]]
         if p[1] == "answer":

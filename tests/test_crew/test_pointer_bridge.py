@@ -195,7 +195,7 @@ async def test_real_crew_client_talks_to_the_bridge(pointer: _Pointer) -> None:
     try:
         assert client.status.startswith("ready"), client.status
         names = [t["name"] for t in client.tools]
-        assert names == ["pointer_status", "pointer_observe", "pointer_act"]
+        assert names == ["pointer_status", "pointer_observe", "pointer_act", "desktop_see", "desktop_do"]
         planned = await client.call("pointer_act", {"instruction": "click: Send"})
         assert planned.startswith("TOOL ERROR")
         ran = await client.call("pointer_act", {"actions": [CLICK]})
