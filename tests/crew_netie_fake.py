@@ -113,6 +113,7 @@ class Model:
 
     def __init__(self) -> None:
         self.room: list[Any] = []
+        self.helper: list[Any] | None = None  # steps only a helper takes; None: whoever is asked first takes the next of ``room``
         self.talk: Callable[[dict[str, Any]], Any] = lambda body: {"points": [{"text": f"{m['who']}: {m['said'][:80].rstrip('.')}.", "from": [m["id"]]} for m in body["chat"] if not any(c.isdigit() for c in m["said"])][:4]}
         self.other: dict[str, Any] = {}
         self.calls: list[dict[str, Any]] = []
@@ -129,7 +130,8 @@ class Model:
             if system.startswith(start):
                 got = answer(json.loads(messages[1]["content"])) if callable(answer) else answer
                 return LLMResult(text=got if isinstance(got, str) else json.dumps(got), **used)
-        step = self.room.pop(0) if self.room else "Done."
+        steps = self.room if self.helper is None else self.helper if system.startswith("You are a helper") else []
+        step = steps.pop(0) if steps else "Done."
         if isinstance(step, str):
             return LLMResult(text=step, **used)
         return LLMResult(tool_calls=step if isinstance(step, list) else [step], **used)

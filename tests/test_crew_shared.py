@@ -211,15 +211,33 @@ def test_a_helper_the_person_starts_by_hand_is_in_the_private_thread_too(app: Jo
     space = app.private(app.ann)
     if wrote_before:
         app.say(app.ann, space, "hello", "Hello.")
-    app.model.room = [call("add_task", title="Secretword pay"), "I asked first."]
+    app.model.helper = [call("add_task", title="Secretword pay"), "I asked first."]
     started = app.ann.post(f"/crew/team/{space}/helper", json={"name": "Secretword Finder", "brief": "look for secretword"})
     assert started.status_code < 300, started.text
     app.until(lambda: len(waiting(app.ann)) == 1 and not app.crew.runtime.running_ids(space))
-    app.model.room = [call("add_task", title="Secretword pay again"), "I asked again."]
+    app.model.helper = [call("add_task", title="Secretword pay again"), "I asked again."]
     said = app.ann.post(f"/crew/team/{space}/{started.json()['agent_id']}/say", json={"text": "and again"})
     assert said.status_code < 300, said.text
     app.until(lambda: len(waiting(app.ann)) == 2 and not app.crew.runtime.running_ids(space))
-    assert len(waiting(app.ann)) == 2
+    assert [q["who"] for q in waiting(app.ann)] == ["Secretword_Finder"] * 2, "the helper itself did it, not Netie"
     for who in (app.owner, app.ben, app.vic):
         assert "secretword" not in everywhere(app, who).lower() and waiting(who) == []
     assert "a helper in a private thread" in app.owner.get("/crew/activity").text
+
+
+def test_the_name_of_a_helper_in_a_private_thread_is_not_told_to_others(app: Joined) -> None:
+    space = app.private(app.ann)
+    app.model.helper = [call("add_task", title="Order paper"), "Asked."]
+    started = app.ann.post(f"/crew/team/{space}/helper", json={"name": "Secretword Complaint", "brief": "start"})
+    assert started.status_code < 300, started.text
+    app.until(lambda: len(waiting(app.ann)) == 1 and not app.crew.runtime.running_ids(space))
+    facts = {"name": "Tembusu Hardware", "contact": "Aina", "email": "aina@tembusu.example", "currency": "MYR", "as_of": "2026-12-21", "invoices": [{"number": "INV-7", "amount": "100.50", "due_on": "2026-08-14"}]}
+    with outputs.private(app.ann.get("/crew/signin/me").json()["person"]["id"]):  # the file tools log under the name of the helper that made it
+        made = outputs.run_tool("draft_email", {"purpose": "payment_reminder", "facts": facts}, "Secretword_Complaint")
+    assert made.startswith("Draft only"), made
+    assert waiting(app.ann)[0]["who"] == "Secretword_Complaint"
+    assert press(app.ann, waiting(app.ann)[0]).json()["result"]["ok"]
+    for who in (app.owner, app.ben, app.vic):
+        seen = everywhere(app, who)
+        assert "Order paper" in seen and "secretword" not in seen.lower()
+    assert "a private draft" in app.vic.get("/crew/activity").text

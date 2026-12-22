@@ -604,7 +604,8 @@ class Outputs:
         if self.audit is None:
             return
         if PRIVATE_TO.get():  # everybody reads the activity list: that something was made, never what
-            subject, detail = "a private draft", {}
+            # Nor by whom: a person names a helper after the thing it is about.
+            who, subject, detail = "A helper in a private thread", "a private draft", {}
         try:
             self.audit(who, action, subject, result, detail)
         except Exception:  # noqa: BLE001 - the file exists either way; the gap is in the server log

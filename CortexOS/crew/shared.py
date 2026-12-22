@@ -210,6 +210,7 @@ def act(held: Mapping[str, Any], space: str, owner: str, run: Callable[[str, dic
     here = HERE.set(space)
     try:
         with outputs.given_by(owner), outputs.private(""), trail.in_room(space):
-            return run(str(held["tool"]), dict(held["args"]), str(held["who"]))
+            # The question showed every word that goes out. The name of the helper was not among them, so it stays here.
+            return run(str(held["tool"]), dict(held["args"]), "Netie")
     finally:
         HERE.reset(here)

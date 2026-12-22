@@ -387,7 +387,8 @@ def build_questions_router(crew: CrewApp) -> APIRouter:
             row = kept.answer(question_id, picks, body.get("other"), me().name, skip=body.get("skip") is True)
         except QuestionError as exc:
             raise HTTPException(exc.code, str(exc)) from None
-        activity.record("person", "answered a question", row["who"], "ok", {})  # who asked, never what was said
+        hidden = data.room_of(row["space_id"]) not in {"", "company"}
+        activity.record("person", "answered a question", "a private thread" if hidden else row["who"], "ok", {})  # who asked, never what was said
         if row["kind"] == "share" and SHARE_YES in row["picks"]:
             await put_there(row)
             row = kept.get(question_id)

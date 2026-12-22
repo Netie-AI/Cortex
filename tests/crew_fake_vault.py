@@ -45,6 +45,7 @@ class FakeVault:
         self.tickets: dict[str, tuple[str, str]] = {}
         self.uses: list[dict[str, Any]] = []
         self.asked: dict[str, str] = {}
+        self.proofs: dict[str, str] = {}
         self.calls: list[tuple[str, str]] = []
         fake = self
 
@@ -89,10 +90,12 @@ class FakeVault:
             return {"status": "ok"}
         if path == "/api/local/grants" and method == "POST":
             gid = secrets.token_hex(6)
-            self.asked[gid] = "pending"
-            return {"grant_id": gid, "user_code": "AB12", "scope": body.get("scope", ""),
+            self.asked[gid], self.proofs[gid] = "pending", secrets.token_hex(8)
+            return {"grant_id": gid, "user_code": "AB12", "poll_secret": self.proofs[gid], "scope": body.get("scope", ""),
                     "approve_url": f"http://127.0.0.1:3010/grant/{gid}"}
         if (poll := re.fullmatch(r"/api/local/grants/(\w+)/poll", path)):
+            if self.proofs.get(poll[1], "") != body.get("poll_secret"):
+                raise Say(403, "not_the_asker", "Only the app that asked can collect this.")
             status = self.asked.get(poll[1], "missing")
             if status == "ready":
                 self.asked[poll[1]] = "delivered"

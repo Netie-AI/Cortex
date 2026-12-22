@@ -213,7 +213,7 @@ def join_start() -> dict[str, str]:
     if got.get("scope") != "vault":
         raise VaultLocked(OLD, "old")
     with _lock:
-        _keep_link({**_link(), "asked": str(got["grant_id"])})
+        _keep_link({**_link(), "asked": str(got["grant_id"]), "proof": str(got.get("poll_secret") or "")})
     return {"code": str(got["user_code"]), "open": str(got["approve_url"])}
 
 
@@ -223,13 +223,15 @@ def join_check() -> dict[str, Any]:
         asked = _link().get("asked", "")
         if not _ID.fullmatch(asked):
             return {"joined": bool(_link().get("token")), "status": "none"}
-        got = _call(f"/api/local/grants/{asked}/poll", {}, token="")
+        proof = _link().get("proof", "")  # says that we are the one who asked; any program here can read the id
+        got = _call(f"/api/local/grants/{asked}/poll", {"poll_secret": proof} if proof else {}, token="")
         token, status = str(got.get("token") or ""), str(got.get("status") or "")
         if token:
             _keep_link({"token": token})
         elif status != "pending":
             held = _link()
             held.pop("asked", None)
+            held.pop("proof", None)
             _keep_link(held)
     return {"joined": bool(token), "status": status}
 
