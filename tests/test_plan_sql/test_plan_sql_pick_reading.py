@@ -599,7 +599,7 @@ ALIAS_BINDING: dict[str, tuple[tuple[str, str, str], int, str, str, str]] = {
         (GOOD_SQL, HAVING_ALIAS_SQL, KG_SQL),
         2,
         "Returns txn_type and total of quantity_kg for each txn_type from transactions "
-        f"having total of quantity_kg is more than {plan_describe.MARK}, first 1000 rows",
+        f"having total of quantity_kg is more than {plan_describe.MARK}",
         "having sku",
         "HAVING sku > 100000",
     ),
@@ -667,7 +667,7 @@ class AttributeReading:
     question: str
     grant: dict[str, str]
     payload: dict[str, Any]
-    statement: str  # exact, before the executor's "first 1000 rows"
+    statement: str  # exact; a caller LIMIT still adds "first N rows"
     inverse: str  # the wording of the other reading, which must not appear
     clause: str  # the attribute's clause, as the served SQL keeps it
     claimed: str  # the statement's reading spelled out without the attribute
@@ -745,7 +745,7 @@ def test_must_fail_reading_statement_states_node_attributes(
     _assert_readings_offered(body, sqls)
     _assert_no_values(body, sqls, spec.question)
     reading = _readings(body)[1]
-    expected = f"{spec.statement}, first 1000 rows"
+    expected = spec.statement
     assert reading["statement"] == expected, reading["statement"]
     assert spec.inverse not in reading["statement"]
     assert f"(2) {expected}, {reading['row_count']} rows." in body["answer"], body["answer"]
@@ -849,7 +849,7 @@ def test_must_fail_a_reading_outside_the_core_grammar_is_not_offered(
 # hid what the rows are per. It is in the core grammar: the parentheses resolve.
 PAREN_ORDINAL_SQL = "SELECT sku, SUM(quantity_kg) AS kg FROM transactions GROUP BY (1)"
 PAREN_ORDINAL_STATEMENT = (
-    "Returns sku and total of quantity_kg for each sku from transactions, first 1000 rows"
+    "Returns sku and total of quantity_kg for each sku from transactions"
 )
 
 

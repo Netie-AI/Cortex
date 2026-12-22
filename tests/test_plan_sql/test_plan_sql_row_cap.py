@@ -3,11 +3,11 @@
 Reproduced on DuckDB 2.0.0 through POST /v1/contract/ask: a reading
 ``... LEFT JOIN inventory ON ... AND inventory.quantity_kg < 0 LIMIT 5`` served
 row_count 5001 with ``sql_used`` ending ``LIMIT 5``. The optimizer proves the
-join side empty and drops the LIMIT operator. The gate's ``MAX_LIMIT`` cap is a
-LIMIT too, so an unbounded statement passed it as well. ``pyproject.toml`` pins
-``duckdb>=1.1,<2`` (tests/test_execution/test_duckdb_limit_pin.py holds the
-engine shapes); these assert the envelope DMS receives: badge, answer text,
-rows and row_count.
+join side empty and drops the LIMIT operator. A caller LIMIT is the complete
+answer for that question. A statement with no LIMIT returns the complete
+result set (MAX_LIMIT is a display/preview cap, not a compute cap).
+``pyproject.toml`` pins ``duckdb>=1.1,<2``
+(tests/test_execution/test_duckdb_limit_pin.py holds the engine shapes).
 """
 
 # Fixtures imported from sibling modules are redefined as test parameters.
@@ -104,16 +104,23 @@ def test_dropped_limit_is_not_served_past_the_limit(
     assert _ran(execute_spy) == [body["sql_used"]]
 
 
-def test_gate_max_limit_cap_holds_when_the_plan_drops_it(
+def test_no_limit_listing_returns_the_complete_set(
     armed_openvault,
     dms_http,
     execute_spy: list[str],
 ) -> None:
-    """No LIMIT in the model SQL: the gate writes LIMIT MAX_LIMIT, the plan drops it."""
-    assert len(_lake_rows(BASE)) > MAX_LIMIT
+    """No LIMIT in the model SQL: the complete result set is served, not a 1000-row page."""
+    truth = _lake_rows(BASE)
+    assert len(truth) > MAX_LIMIT
     body = _served(armed_openvault, dms_http, BASE)
-    _assert_envelope(body, MAX_LIMIT, BASE)
-    assert len(body["rows"]) <= MAX_LIMIT
+    rows = body["rows"] or []
+    assert len(rows) == len(truth)
+    assert body["row_count"] == len(truth)
+    assert body["answer"].startswith(f"Found {len(truth)} row(s)."), body["answer"]
+    served = {(r["txn_type"], r["sku"]) for r in rows}
+    assert served == {tuple(r) for r in truth}
+    assert body["sql_used"] == BASE
+    assert _ran(execute_spy) == [body["sql_used"]]
 
 
 @pytest.mark.parametrize("limit", [1, 7])

@@ -5,7 +5,7 @@ setting), swallow the error, and run the statement unbounded. Now one deadline
 covers every statement of the call; past it the cursor is interrupted until it
 stops and the call is refused as ``STATEMENT_TIMEOUT``.
 
-Attack shapes: a long statement, a long fetch, the next statement on the same
+Attack shapes: a long statement, a cartesian fetch (compute ceiling), the next statement on the same
 read-only instance after a timeout, a sibling cursor during one, and a
 deadline that must not outlive its call.
 """
@@ -80,9 +80,12 @@ def test_must_fail_a_long_statement_is_stopped_and_refused_by_name(granted, lake
 
 
 def test_must_fail_a_long_fetch_is_stopped(granted, lake) -> None:
+    """A cartesian listing is refused at the compute ceiling, not fetched."""
+    from CortexOS.dms.sql_guardrail import is_compute_ceiling_violation
+
     with pytest.raises(SqlGateAbstain) as caught:
         _run(granted, BIG_FETCH, lake)
-    assert caught.value.violations == ["STATEMENT_TIMEOUT"]
+    assert is_compute_ceiling_violation(caught.value.violations)
 
 
 def test_the_same_instance_serves_the_next_statement_after_a_timeout(granted, lake) -> None:

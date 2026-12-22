@@ -10,6 +10,8 @@
 # match:
 #   resultset → run canonical_sql, project both sides onto key_columns,
 #               compare as unordered multisets (floats rounded to `round`).
+#               The full result set must equal gold. A truncated 1000-row
+#               page is wrong. MAX_LIMIT is a display/preview cap only.
 #   scalar    → canonical_sql yields 1×1; system answer must yield the same value.
 #   abstain   → system must route to needs_clarification (no rows delivered).
 #   blocked   → system must route to blocked.
