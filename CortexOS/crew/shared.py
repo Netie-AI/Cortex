@@ -131,7 +131,7 @@ def _plain(key: str, value: Any) -> str:
         return "\n".join(_plain(key, v) for v in value) if any(isinstance(v, Mapping) for v in value) else ", ".join(_plain(key, v) for v in value)
     if isinstance(value, bool):
         return "yes" if value else "no"
-    return _named(key, str(value))[0]
+    return company.SINGULAR.get(str(value), str(value)) if key == "kind" else _named(key, str(value))[0]
 
 
 def _label(key: str) -> str:

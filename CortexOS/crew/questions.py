@@ -328,6 +328,11 @@ def build_questions_router(crew: CrewApp) -> APIRouter:
         space = crew.store.get_space(row["space_id"])
         return bool(space) and not space["archived"] and data.room_of(row["space_id"]) in {"", "company", me().id}
 
+    def where(space_id: str) -> str:
+        """The page that holds this chat: a helper's own, Netie's room, or a private thread with Netie."""
+        room = data.room_of(space_id)
+        return f"messages/{space_id}" if not room else "netie" if room == "company" else f"netie/t/{space_id}"
+
     def one(question_id: str) -> dict[str, Any]:
         row = kept.get(question_id)
         if not mine(row) or row["company"] not in {"", companies.current()}:
@@ -355,7 +360,7 @@ def build_questions_router(crew: CrewApp) -> APIRouter:
 
     @router.get("")
     def waiting() -> list[dict[str, Any]]:
-        return [r for r in kept.waiting() if mine(r)]
+        return [{**r, "go": where(r["space_id"])} for r in kept.waiting() if mine(r)]
 
     async def put_there(row: dict[str, Any]) -> None:
         """The yes to a ``share`` question: do the call that was shown, once, and write down what came of it."""
