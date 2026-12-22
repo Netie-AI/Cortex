@@ -100,21 +100,22 @@ def check(host: Any, port: Any, ports: set[int], what: str) -> Server:
     return Server(name, number)
 
 
-def dial(server: Server) -> str:
-    """The one address to connect to. A name with even one inside address is refused."""
+def dial(server: Server) -> tuple[str, ...]:
+    """The addresses to connect to, in turn. A name with even one inside address is refused."""
     try:
         found = gather_page._resolve(server.host, server.port)
     except (OSError, UnicodeError):
         found = []
+    found = sorted(dict.fromkeys(found), key=lambda a: ":" in a)[:4]  # many places give out IPv6 names and have no way there
     if not found:
         raise WireError(f"{server.host} could not be found. Check how it is written.", "host")
     if _on(TEST_ENV) and all(ipaddress.ip_address(a.split("%")[0]).is_loopback for a in found):
-        return found[0]
+        return tuple(found)
     try:
         if all(gather_page.is_public(a) for a in found):
-            return found[0]
+            return tuple(found)
         if server.host in lan_hosts() and all(_inside(a) for a in found):
-            return found[0]
+            return tuple(found)
     except ValueError:
         pass
     raise WireError(
@@ -182,9 +183,15 @@ def _cut(live: Sequence[socket.socket | None]) -> None:
             pass
 
 
-def _dialled(address: str, port: int, timeout: float | None, context: ssl.SSLContext | None, name: str, live: list[Any]) -> socket.socket:
-    """Connected to the address that was checked. ``live`` has it from the first moment, so the clock can end it."""
-    sock = socket.create_connection((address, port), timeout)
+def _dialled(addresses: Sequence[str], port: int, timeout: float | None, context: ssl.SSLContext | None, name: str, live: list[Any]) -> socket.socket:
+    """Connected to an address that was checked: the first that answers. ``live`` has it from the first moment, so the clock can end it."""
+    for left, address in enumerate(addresses, 1 - len(addresses)):
+        try:
+            sock = socket.create_connection((address, port), timeout)
+            break
+        except OSError:
+            if not left:
+                raise
     live.append(sock)
     if context is None:
         return sock
@@ -198,7 +205,7 @@ def _dialled(address: str, port: int, timeout: float | None, context: ssl.SSLCon
 
 
 class _Imap(imaplib.IMAP4):
-    def __init__(self, server: Server, address: str, wait: float, live: list[Any]) -> None:
+    def __init__(self, server: Server, address: tuple[str, ...], wait: float, live: list[Any]) -> None:
         self._address, self._ctx, self._live = address, _context(), live
         self._first = server.port != 143
         super().__init__(server.host, server.port, wait)
@@ -427,7 +434,7 @@ def _login(client: _Imap, server: Server, user: str, password: str) -> None:
 
 
 class _Smtp(smtplib.SMTP):
-    def __init__(self, server: Server, address: str, wait: float, live: list[Any]) -> None:
+    def __init__(self, server: Server, address: tuple[str, ...], wait: float, live: list[Any]) -> None:
         self._address, self._ctx, self._first, self._live = address, _context(), server.port != 587, live
         super().__init__(server.host, server.port, local_hostname="[127.0.0.1]", timeout=wait)
 

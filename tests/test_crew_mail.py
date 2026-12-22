@@ -92,6 +92,21 @@ def test_sending_refused_means_not_connected(bare: World, page: TestClient) -> N
     assert not bare.vault.held
 
 
+def test_an_address_without_an_answer_is_passed_over(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Many servers give out an IPv6 address too, and many offices have no way there."""
+    monkeypatch.setenv("CREW_MAIL_TEST_HOSTS", "1")
+    monkeypatch.setattr(gather_page, "_resolve", lambda *_: ["::1", "127.0.0.2", "127.0.0.1"])
+    assert mail_wire.dial(mail_wire.Server("localhost", 993)) == ("127.0.0.2", "127.0.0.1", "::1")
+    with socket.socket() as door:
+        door.bind(("127.0.0.1", 0))
+        door.listen()
+        live: list[Any] = []
+        mail_wire._dialled(("::1", "127.0.0.2", "127.0.0.1"), door.getsockname()[1], 5, None, "localhost", live).close()
+        assert len(live) == 1
+        with pytest.raises(OSError):
+            mail_wire._dialled(("::1", "127.0.0.2"), door.getsockname()[1], 5, None, "localhost", live)
+
+
 def test_the_certificate_is_checked(bare: World, page: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CREW_MAIL_CA", "")
     got = connect(page, bare)
@@ -137,7 +152,7 @@ def test_a_companys_own_server_only_when_the_computer_names_it(monkeypatch: pyte
     monkeypatch.setenv("CREW_MAIL_LAN_HOSTS", "mail.office.lan, other.lan")
     server = mail_wire.Server("mail.office.lan", 993)
     monkeypatch.setattr(gather_page, "_resolve", lambda *_: ["192.168.1.10"])
-    assert mail_wire.dial(server) == "192.168.1.10"
+    assert mail_wire.dial(server) == ("192.168.1.10",)
     with pytest.raises(mail_wire.WireError, match="CREW_MAIL_LAN_HOSTS"):
         mail_wire.dial(mail_wire.Server("mail2.office.lan", 993))
     for never in ("127.0.0.1", "169.254.169.254", "::1", "0.0.0.0"):
