@@ -2,6 +2,7 @@
 
 /* ---- the top of the four lists ---- */
 .ds-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 0 22px; } .ds-top .acts { margin-left: auto; }
+@media (min-width: 1081px) { .page__in > .ds-top:first-child { margin-top: -49px; min-height: 34px; padding-right: 128px; } .has-dock .page__in > .ds-top:first-child { padding-right: 0; } }
 .ds-find { position: relative; flex: 0 1 340px; } .ds-find .ico { position: absolute; left: 10px; top: 50%; width: 16px; height: 16px; margin-top: -8px; color: var(--mute); pointer-events: none; } .ds-find .input { padding-left: 32px; }
 .page--docs mark { background: var(--ask-soft); color: inherit; border-radius: 2px; box-shadow: 0 0 0 1px var(--ask-soft); } .ds-gone { margin: 0 0 14px; color: var(--mute); } .ds-foot { margin: 18px 0 0; font-size: var(--s-table); }
 

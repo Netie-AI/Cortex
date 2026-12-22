@@ -48,12 +48,12 @@ def _owner(request: Request) -> None:
     if signin.enabled():
         person = signin.current()
         if person is None or person.role != signin.OWNER:
-            raise HTTPException(403, "Only an owner can use the vault.")
+            raise HTTPException(403, "Only an owner can use the vault.", {"x-crew-why": "owner"})
         return
     from CortexOS.crew.care_routes import _here
 
     if not _here(request):
-        raise HTTPException(403, THIS_COMPUTER)
+        raise HTTPException(403, THIS_COMPUTER, {"x-crew-why": "elsewhere"})
     if request.headers.get("sec-fetch-site", "same-origin") not in {"same-origin", "none"}:
         raise HTTPException(403, "Another website asked for this, so it was refused.")
 
