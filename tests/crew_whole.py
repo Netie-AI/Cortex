@@ -18,7 +18,7 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
-from CortexOS.crew import activity, company, companies, docs_store, find_index, outputs, signin
+from CortexOS.crew import activity, companies, company, docs_store, find_index, outputs, signin
 from CortexOS.crew.config import CrewSettings
 from CortexOS.crew.server import create_app
 from tests.crew_netie_fake import Model

@@ -341,7 +341,7 @@ const Co = (() => {
   }
   function mark(r) { document.querySelectorAll("#rail a[data-page]").forEach((a) => a.dataset.page === (pages[r.page]?.under || r.page) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")); slide(); }
   function bar(r, inner) {
-    const deep = !!r.id && !["setup", "helpers", "messages"].includes(r.page), name = inner?.querySelector("[data-record]")?.textContent || pages[r.page]?.title || "Helpers";
+    const deep = !!r.id && !["setup", "helpers", "messages"].includes(r.page) && !(r.page === "docs" && ["files", "snippets", "forms"].includes(r.id)), name = inner?.querySelector("[data-record]")?.textContent || pages[r.page]?.title || "Helpers";
     $("barName").textContent = name; $("barBack").hidden = !deep; $("barBack").href = "#/" + (pages[r.page]?.under || r.page); $("barBack").setAttribute("aria-label", "Back to " + (pages[pages[r.page]?.under || r.page]?.title || "the list")); $("bar").classList.remove("is-over");
   }
   async function show(fresh_) {

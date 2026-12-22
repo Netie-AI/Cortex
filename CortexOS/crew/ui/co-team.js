@@ -7,7 +7,7 @@
   const SAID = { brief: ["gave", "a job"], tell: ["told"], ask: ["asked"], reply: ["answered"], report: ["reported to"], broadcast: ["told"], answer: ["answered"], stopped: ["stopped"], you: ["told"] };
   const ms = (t) => { const d = Co.stamp(t); return d ? d.getTime() : 0; };
   const clock = (t) => Co.clock(Co.stamp(t));
-  function lasted(n) { const s = Math.max(0, Math.round(n / 1000)), m = Math.floor(s / 60); return s < 60 ? `${s} s` : m < 60 ? `${m} min ${s % 60} s` : `${Math.floor(m / 60)} h ${m % 60} min`; }
+  function lasted(n) { const s = Math.max(0, Math.round(n / 1000)), m = Math.floor(s / 60); return s < 60 ? `${s} s` : m < 60 ? `${m} min${s % 60 ? ` ${s % 60} s` : ""}` : `${Math.floor(m / 60)} h ${m % 60} min`; }
   /* A finished time in words. What was over at once needs no figure and no time line. */
   const SHORT = 60000, took = (n) => n < SHORT ? "less than a minute" : lasted(n);
   const text = (el, v) => { if (el.textContent !== v) el.textContent = v; };

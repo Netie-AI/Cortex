@@ -389,3 +389,114 @@ def test_a_malformed_form_is_refused_in_words(whole: Any) -> None:
     for raw, code in ((b"a=" * 70_000, 413), (b"&".join([b"a=1"] * 900), 413), (b"%ff=%fe&once=\xff", 422)):
         res = me.post(f"/form/{link}", content=raw, headers={"content-type": "application/x-www-form-urlencoded"})
         assert res.status_code == code and res.headers["content-type"].startswith("text/html"), raw[:9]
+
+
+# -- the screens, in a real browser ----------------------------------------------------
+
+BOX = "(s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height } }"
+
+
+def _step(key: str, state: str = "done", **more: Any) -> dict[str, Any]:
+    return {"key": key, "title": f"Make the {key}", "engine": "", "engine_name": "", "who": "helper:Netie", "note": "", "tries": 1, "progress": None, "reached_at": None, "state": state,
+            "started_at": "2026-12-22T10:00:00+00:00", "ended_at": "2026-12-22T10:00:09+00:00", "seconds": 9, "came": [{"kind": "fact", "text": "A line about what came out of this step."}] * 3, **more}  # fmt: skip
+
+
+def _trail(**more: Any) -> dict[str, Any]:
+    at = "2026-12-22T10:00:09+00:00"
+    return {"id": "t1", "kind": "campaign", "title": "Year end offer", "who": "helper:Netie", "room": "r", "state": "done", "now": None, "made_at": at, "changed_at": at, "read_at": at, "moves": [],
+            "steps": [_step(k) for k in ("figures", "message", "slides", "video", "email", "send")], "can_stop": False, "again": [], "ask": None, "draft": None, **more}  # fmt: skip
+
+
+def _answers(page: Any, path: str, body: Any) -> None:
+    page.route(path, lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(body)))
+
+
+def test_the_job_of_a_chat_takes_half_of_it_at_most_and_scrolls_inside(whole: Any) -> None:
+    app = whole()
+    with app.serve() as base, chromium() as browser:
+        helper = app.owner().post("/crew/bots", json={"name": "Sales"}).json()["id"]
+        for width, height in ((1366, 773), (390, 844), (1366, 620)):
+            page = browser.new_page(viewport={"width": width, "height": height})
+            _answers(page, "**/crew/trail/room/*", {"trail": _trail(), "more": 0})
+            page.goto(f"{base}/app#/messages/{helper}")
+            page.click('.ms-trail [aria-label="Show each step"]')
+            page.wait_for_selector(".trail__steps")
+            chat, strip = page.evaluate(BOX, ".ms-chat"), page.evaluate(BOX, ".ms-trail")
+            assert strip["height"] <= chat["height"] / 2 + 1, (width, height, strip, chat)
+            assert page.evaluate("(() => { const e = document.querySelector('.trail__rest'); return e.scrollHeight > e.clientHeight + 20 && getComputedStyle(e).overflowY === 'auto' })()")
+            page.evaluate("document.querySelector('.trail__step:last-child').scrollIntoView({ block: 'end' })")
+            last, rest = page.evaluate(BOX, ".trail__step:last-child"), page.evaluate(BOX, ".trail__rest")
+            assert last["bottom"] <= rest["bottom"] + 1
+            page.close()
+
+
+def test_the_vault_says_what_to_do_in_plain_words(whole: Any) -> None:
+    app = whole()
+    with app.serve() as base, chromium() as browser:
+        for headers, title in (({}, "not switched on"), ({"x-forwarded-for": "192.168.1.9"}, "at the other computer")):
+            page = browser.new_context(extra_http_headers=headers).new_page()
+            page.goto(f"{base}/app#/vault")
+            page.wait_for_selector(".vault-shut")
+            said = page.inner_text(".vault-shut")
+            assert title in said and page.locator(".vault-do li").count() == 2 and "Copy a note" in said, said
+            assert "CREW_" not in page.inner_text("body") and "=0" not in said
+
+
+def test_the_name_of_a_record_and_the_way_back_do_not_touch(whole: Any) -> None:
+    app = whole()
+    with app.serve() as base, chromium() as browser:
+        me = app.owner()
+        account = me.post("/crew/company/accounts", json={"name": "Meridian Print Works"}).json()["id"]
+        for width in (1920, 1366, 1100, 390):
+            page = browser.new_page(viewport={"width": width, "height": 768})
+            page.goto(f"{base}/app#/customers/{account}")
+            page.wait_for_selector(".page__in .head h1")
+            back, name = page.evaluate(BOX, "#barBack svg"), page.evaluate(BOX, ".page__in .head h1")
+            assert back["right"] <= name["left"] or back["bottom"] <= name["top"], (width, back, name)
+            page.goto(f"{base}/app#/plan")
+            page.wait_for_selector(".page--plan .blank h2")
+            assert page.evaluate(BOX, ".page--plan .blank h2")["left"] >= 14 and page.evaluate(BOX, ".page--plan .blank .btn")["left"] >= 14
+            page.close()
+
+
+def test_a_job_says_what_it_was_for_and_the_same_job_is_one_line(whole: Any) -> None:
+    app = whole()
+    with app.serve() as base, chromium() as browser:
+        file = {"id": "a" * 32, "name": "Reorder now 2026-12-18.xlsx", "kind": "xlsx", "size": 7000, "url": "/crew/outputs/files/" + "a" * 32, "picture": ""}
+        made = [_step("figures", came=[]), _step("workbook", came=[{"kind": "file", "file": file}])]
+        jobs = [_trail(id=f"t{n}", kind="workbook", title="Reorder now 2026-12-18.xlsx", steps=made) for n in range(3)]
+        jobs += [_trail(id="t9", kind="deck", title="Business review", who="person", steps=[_step("figures", came=[]), _step("slides", "failed", came=[])], state="failed")]
+        page = browser.new_page(viewport={"width": 1366, "height": 768})
+        _answers(page, "**/crew/trail?*", {"items": jobs})
+        page.goto(f"{base}/app#/trail")
+        page.wait_for_selector(".jobs__row")
+        rows = page.locator(".jobs__row").all_inner_texts()
+        assert len(rows) == 2 and ".xlsx" not in rows[0]
+        assert "Reorder now, 18 Dec" in rows[0] and "Netie prepared a workbook from your figures" in rows[0] and "Download" in rows[0] and "2 earlier" in rows[0]
+        assert "You asked for slides from your figures" in rows[1] and "did not work out" in rows[1]
+        page.click("text=2 earlier")
+        assert page.locator(".jobs__more li:visible").count() == 2
+
+
+def test_the_team_room_shows_no_tokens_and_no_empty_time_line(whole: Any) -> None:
+    app = whole()
+    with app.serve() as base, chromium() as browser:
+        helper = app.owner().post("/crew/bots", json={"name": "Sales"}).json()["id"]
+
+        def view(end: str) -> dict[str, Any]:
+            start = "2026-12-22T10:00:00+00:00"
+            one = lambda i, name: {"id": i, "name": name, "state": "done", "now": "Finished", "tokens": 5555, "work": [{"from": start, "to": end}], "files": [{"name": "notes.md", "path": "notes.md"}], "steps": [], "steps_total": 0, "brief": ""}  # noqa: E731
+            job = {"id": "j", "title": "Get me ready", "state": "done", "live": False, "started_at": start, "ended_at": end, "tokens": 9395, "token_limit": 0}
+            return {"name": "Sales", "job": job, "jobs": [{"id": "j", "title": "Get me ready", "at": start}], "lead": one("a", "Sales"), "helpers": [one("b", "Figures")], "asks": [], "talk": [], "read_at": end, "most_at_once": 3}
+
+        for end, short in (("2026-12-22T10:00:00+00:00", True), ("2026-12-22T10:07:00+00:00", False)):
+            page = browser.new_page(viewport={"width": 1366, "height": 768})
+            _answers(page, f"**/crew/team/{helper}*", view(end))
+            page.goto(f"{base}/app#/team/{helper}")
+            page.wait_for_selector(".lane1")
+            page.wait_for_timeout(300)
+            said = page.inner_text(".team")
+            assert "token" not in said and " 0 s" not in said and "notes.md" in said
+            assert ("less than a minute" in said) == short and ("7 min" in said) != short
+            assert page.locator(".lane__track:visible").count() == (0 if short else 2)
+            page.close()

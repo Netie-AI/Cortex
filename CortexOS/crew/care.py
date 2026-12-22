@@ -413,7 +413,7 @@ def _answers(name: str, path: str, title: str, off: str) -> dict[str, str]:
         if exc.code >= 500:
             return _said("bad", f"{title} answers with an error.", "Look at its own log, then start it again.")
     except (OSError, ValueError):
-        return _said("bad", f"{title} does not answer.", f"Start it, then look here again. {name} says where Netie looks for it.")
+        return _said("bad", f"{title} does not answer.", f"Ask whoever set Netie up to start it, then look here again (setting {name}).")
     return _said("ok", f"{title} answers.")
 
 
@@ -441,7 +441,7 @@ def _answers_at_default() -> dict[str, str]:
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://127.0.0.1:8010/health", timeout=3):
             return _said("ok", "Cortex answers.")
     except (OSError, ValueError):
-        return _said("warn", "Cortex does not answer at its usual place.", "Desktop control needs it. Start it, or set CREW_ENGINE_URL.")
+        return _said("warn", "Cortex does not answer at its usual place.", "Only work on this computer's own programs needs it. Ask whoever set Netie up to start it (setting CREW_ENGINE_URL).")
 
 
 def _model(store: CareStore, deep: bool) -> dict[str, str]:
