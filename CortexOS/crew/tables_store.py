@@ -20,16 +20,18 @@ import logging
 import re
 import sqlite3
 import threading
+import time
 import unicodedata
 import uuid
+from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta
-from decimal import Decimal
+from datetime import date, timedelta
+from decimal import Context, Decimal, DecimalException
 from pathlib import Path
 from typing import Any
 
-from CortexOS.crew import activity, company, gather_clean, secret_mask
+from CortexOS.crew import activity, company, day, gather_clean, secret_mask
 from CortexOS.crew import tables_formula as formula
 from CortexOS.crew.tables_formula import Bad, Blank, Money, Node, Wrong
 
@@ -41,6 +43,12 @@ MAX_LINE, MAX_LONG, MAX_CHOICES, MAX_LINKS = 1000, 10_000, 60, 200
 MAX_WAITING = 200
 OUT_CHARS = 7000  # the runtime cuts tool text at 8000
 STEP = 1024.0
+#: Counting goes in turns this long. Between two of them everybody else gets the file: a big table never holds up another one.
+TURN, PAUSE = 0.04, 0.002
+#: What the formulas of one table may cost together. One is a look at one linked cell; a small step in a formula costs ``A_STEP``.
+MOST_WORK, A_STEP, SLOW = 80_000_000, 30, 15
+TOO_MUCH_YET = "This is too much to count at once for so many rows and links. Link fewer rows, or take out another formula first."
+TOO_MUCH = "This table has too much to count at once, so this column is left out. Link fewer rows, or take out a formula."
 HUES = 9
 TYPES: dict[str, str] = {
     "text": "Text", "long": "Long text", "number": "Number", "money": "Money", "date": "Date", "yes": "Yes or no", "choice": "Choice",
@@ -128,7 +136,18 @@ def tidy(value: Any, limit: int, what: str, *, lines: bool = False) -> str:
     return text
 
 
-def one_name(value: Any, what: str, limit: int = 80) -> str:
+def covered(text: str, label: str = "") -> str:
+    """A name with a password or a key in it covered, as in a cell. In round brackets: square ones belong to formulas."""
+    got = secret_mask.kept(text, label)
+    return got if got == text else got.replace("[", "(").replace("]", ")")
+
+
+def masked(text: str) -> str:
+    """Words a person wrote, or that were filled in, with a password or a key in them covered."""
+    return str(secret_mask.kept(text))
+
+
+def one_name(value: Any, what: str, limit: int = 80, label: str = "") -> str:
     try:
         text = tidy(value if value is not None else "", limit, what)
     except Unread as exc:
@@ -137,7 +156,7 @@ def one_name(value: Any, what: str, limit: int = 80) -> str:
         raise TableError(f"{what} is missing.")
     if "[" in text or "]" in text:
         raise TableError(f"{what} cannot have square brackets in it, because formulas use them.")
-    return text
+    return covered(text, label)[:limit]
 
 
 def canonical(value: Decimal, least: int = 0) -> str:
@@ -183,13 +202,6 @@ def read_day(text: str, today: date, *, day_first: bool = True) -> tuple[date, b
     raise Unread(f"{text[:40]!r} is not a date. Write it like 5 Jan 2027 or 5/1/2027.")
 
 
-def office_day() -> date:
-    """Today where the company is. The computer itself may well keep another time."""
-    from CortexOS.crew import bots
-
-    return datetime.now(bots.zone(bots.DEFAULT_TZ)).date()
-
-
 class Store:
     """The file. ``sheets`` holds what is worked out from it."""
 
@@ -197,7 +209,7 @@ class Store:
         self.root = Path(folder)
         self.root.mkdir(parents=True, exist_ok=True)
         self.path = self.root / "tables.db"
-        self.today = clock or office_day
+        self.today = clock or (lambda: day.today())
         self.lock = threading.RLock()
         self._inside: sqlite3.Connection | None = None
         self._db = sqlite3.connect(self.path, timeout=20, isolation_level=None, check_same_thread=False)
@@ -218,12 +230,12 @@ class Store:
                 yield self._db
                 return
             self._db.execute("BEGIN IMMEDIATE")
-            self._inside = self._db
+            self._inside, begun = self._db, self.sheets.mark()
             try:
                 yield self._db
             except BaseException:
                 self._db.execute("ROLLBACK")
-                self.sheets.forget()  # it may have read rows that are not there now
+                self.sheets.back_to(begun)  # it may have read rows that are not there now
                 raise
             else:
                 self._db.execute("COMMIT")
@@ -325,7 +337,7 @@ class Store:
             if self.one("SELECT 1 FROM tables WHERE name = ? COLLATE NOCASE AND gone_at IS NULL", (name,)):
                 raise TableError(f"There is a table called {name} already. Choose another name.", 409)
             table_id, at = _new("t"), activity.now()
-            db.execute("INSERT INTO tables VALUES (?, ?, ?, ?, ?, NULL)", (table_id, name, tidy(note or "", 500, "The note", lines=True), at, who))
+            db.execute("INSERT INTO tables VALUES (?, ?, ?, ?, ?, NULL)", (table_id, name, secret_mask.kept(tidy(note or "", 500, "The note", lines=True)), at, who))
             gid = self._group("", table_id, who, action)
             self._note(gid, table_id, "table", table_id, None, {"name": name})
             by_name: dict[str, str] = {}
@@ -355,7 +367,7 @@ class Store:
     def change_table(self, table_id: str, body: Mapping[str, Any], who: str) -> None:
         with self.change() as db:
             row = self._table(table_id)
-            new = {"name": one_name(body.get("name", row["name"]), "The name of the table"), "note": tidy(body.get("note", row["note"]) or "", 500, "The note", lines=True)}
+            new = {"name": one_name(body.get("name", row["name"]), "The name of the table"), "note": secret_mask.kept(tidy(body.get("note", row["note"]) or "", 500, "The note", lines=True))}
             if self.one("SELECT 1 FROM tables WHERE name = ? COLLATE NOCASE AND gone_at IS NULL AND id != ?", (new["name"], table_id)):
                 raise TableError(f"There is a table called {new['name']} already. Choose another name.", 409)
             gid = self._group("", table_id, who, "table.name")
@@ -391,7 +403,7 @@ class Store:
             raise TableError(f"There is a column called {name} already.", 409)
         out: dict[str, Any] = {"name": name, "type": kind}
         if kind in {"choice", "many"}:
-            out["options"] = self._options(body.get("options"), old.get("options") or [])
+            out["options"] = self._options(body.get("options"), old.get("options") or [], name)
         elif kind == "money":
             coin = str(body.get("currency") or "MYR").strip().upper()
             if not CURRENCY.fullmatch(coin):
@@ -404,10 +416,19 @@ class Store:
             out["to"], out["single"] = to, bool(body.get("single", False))
         elif kind == "formula":
             text = str(body.get("formula") or "")
-            try:
-                tree, out["formula"] = formula.parse(text, self.sheets.names(table_id))
-            except Wrong as exc:
-                raise TableError(str(exc), at=exc.at) from None
+            if old.get("type") == "formula":
+                self.sheets.look()
+            if old.get("type") == "formula" and text and text in {kept := str(old.get("formula") or ""), self.sheets.written(table_id, kept)}:
+                out["formula"] = kept  # another name for the column: its formula is not touched
+                tree = self.sheets.tree(out)[0]
+            else:
+                try:
+                    tree, out["formula"] = formula.parse(text, self.sheets.names(table_id))
+                    formula.parse_kept(out["formula"], _Kept())  # as it will be read from now on, before anything is written
+                except Wrong as exc:
+                    raise TableError(str(exc), at=exc.at) from None
+                if self.sheets.too_much(table_id, str(old.get("id") or "new"), tree):
+                    raise TableError(TOO_MUCH_YET)
             out["gives"] = formula.gives(tree, self.sheets.kind_of(table_id))
         if kind in {"number", "formula"}:
             places = body.get("places")
@@ -415,12 +436,12 @@ class Store:
         return out
 
     @staticmethod
-    def _options(given: Any, old: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    def _options(given: Any, old: Sequence[Mapping[str, Any]], column: str) -> list[dict[str, Any]]:
         known = {o["id"]: o for o in old}
         out: list[dict[str, Any]] = []
         for n, o in enumerate(given if isinstance(given, list) else []):
             o = o if isinstance(o, Mapping) else {"name": o}
-            name = one_name(o.get("name"), "A choice", 80)
+            name = one_name(o.get("name"), "A choice", 80, column)
             if any(x["name"].casefold() == name.casefold() for x in out):
                 raise TableError(f"{name} is in the list twice.")
             hue = o.get("hue")
@@ -461,6 +482,9 @@ class Store:
 
     def change_column(self, table_id: str, column_id: str, given: Mapping[str, Any], who: str, *, accept: bool = False) -> dict[str, Any]:
         """A new name or a new kind. What does not fit the new kind is shown first, and taken out only after a yes."""
+        self._table(table_id)
+        if "type" in given and self._column(table_id, column_id)["type"] == "formula" != given["type"]:
+            self.sheets.warm(table_id, [column_id])  # its answers become plain values
         with self.change() as db:
             self._table(table_id)
             old = self._column(table_id, column_id)
@@ -619,8 +643,12 @@ class Store:
             seq = self._note(gid, table_id, "row", rid, before, after)
             self._db.execute("UPDATE rows SET cells = ?, seq = ?, changed_at = ?, changed_by = ? WHERE id = ?", (_dump({k: v for k, v in cells.items() if v is not None}), seq, at, who, rid))
 
-    def edit(self, table_id: str, who: str, *, changes: Any = (), adds: Any = (), group: Any = "", auto: str = "", action: str = "row.edit") -> dict[str, Any]:
-        """Cells to set and rows to add. What cannot be read, and what somebody changed first, is not written and comes back by name."""
+    def edit(self, table_id: str, who: str, *, changes: Any = (), adds: Any = (), group: Any = "", auto: str = "", action: str = "row.edit", sure: bool = False) -> dict[str, Any]:
+        """Cells to set and rows to add. What cannot be read, and what somebody changed first, is not written and comes back by name.
+
+        ``was`` is what the person saw. A cell that a change does not name there counts as seen empty, so nothing is ever
+        written over in silence. ``sure`` is for our own changes, which stand for whatever is there.
+        """
         if not isinstance(changes, list | tuple) or not isinstance(adds, list | tuple) or not 0 < len(changes) + len(adds) <= MAX_AT_ONCE:
             raise TableError(f"Please change 1 to {MAX_AT_ONCE:,} rows at a time.")
         with self.change() as db:
@@ -662,7 +690,7 @@ class Store:
                     here = now.get(cid)
                     if value == here:
                         continue
-                    if cid in was and _same(was[cid]) != _same(here):
+                    if not sure and _same(was.get(cid)) != _same(here):
                         clashes.append({"row": rid, "col": cid, "now": here, "yours": value, "who": row["changed_by"], "at": row["changed_at"]})
                         continue
                     before[cid], after[cid] = here, value
@@ -853,7 +881,7 @@ class Store:
 
     def suggest(self, table_id: str, why: Any, changes: Any, who: str) -> dict[str, Any]:
         """Rows to change or to add, by the names of the columns. Nothing in the table changes."""
-        why = tidy(why or "", 300, "The reason")
+        why = secret_mask.kept(tidy(why or "", 300, "The reason"))
         if not why:
             raise TableError("Say in one short sentence why.")
         if not isinstance(changes, list) or not 0 < len(changes) <= 40:
@@ -978,11 +1006,12 @@ def check_rules(given: Any, columns: Mapping[str, Mapping[str, Any]], table_id: 
             value = int(value)
         elif kind == "date":
             try:
-                value = read_day(str(value or ""), date.today())[0].isoformat()
+                value = read_day(str(value or ""), day.today())[0].isoformat()
             except Unread as exc:
                 raise TableError(f"{column['name']}: {exc}") from None
         else:
             value = tidy(value or "", 200, "The value")
+            value = secret_mask.kept(value, column["name"]) if kind == "text" else value
             if not value:
                 raise TableError(f"{column['name']}: say what to look for.")
         out.append({"col": column["id"], "op": op, "value": value})
@@ -1101,17 +1130,98 @@ class _Here:
         return self.s.linked(self.t, self.r, link)
 
     def far(self, link: str, column: str) -> list[Any]:
-        to = self.s.target(self.t, link)
-        if to in RECORDS:
-            return [self.s.record_value(to, rid, column) for rid in self.rows(link)]
-        return [self.s.value(to, rid, column) for rid in self.rows(link)]
+        return [self.s.far_value(self.s.target(self.t, link), rid, column) for rid in self.rows(link)]
+
+    def over(self, name: str, link: str, column: str) -> Any:
+        return self.s.over(name, self.t, self.r, link, column)
 
     def called(self, link: str, column: str) -> str:
         return self.s.called(self.t, link, column)
 
 
+_EXACT = Context(prec=400)
+_ROUND = Context(prec=28)
+
+
+class _Ready:
+    """One column, ready to be added up: whole numbers at one scale, so 200 of them take microseconds.
+
+    What is not of the column's kind (words, another currency) stands apart in no list: asking for it is a ``KeyError``, and
+    then the values are taken one by one, with the message that belongs to them.
+    """
+
+    def __init__(self) -> None:
+        self.kind: tuple[str, str] | None = None
+        self.scale = 0
+        self.nums: dict[str, int] = {}
+        self.filled: dict[str, int] = {}
+
+    def drop(self, rid: str) -> None:
+        self.nums.pop(rid, None)
+        self.filled.pop(rid, None)
+
+    def put(self, rid: str, value: Any) -> None:
+        self.drop(rid)
+        self.filled[rid] = int(value not in (None, "", []))
+        if not self.filled[rid]:
+            self.nums[rid] = 0
+            return
+        n = value.amount if isinstance(value, Money) else value if isinstance(value, Decimal) else Decimal(value.toordinal()) if isinstance(value, date) else None
+        kind = (type(value).__name__, value.currency if isinstance(value, Money) else "")
+        if n is None or (self.kind or kind) != kind:
+            return
+        self.kind = kind
+        if (finer := self.scale - int(n.as_tuple().exponent)) > 0:
+            self.nums = {k: v * 10**finer for k, v in self.nums.items()}
+            self.scale -= finer
+        self.nums[rid] = int(n.scaleb(-self.scale, _EXACT))
+
+    def _out(self, n: int) -> Any:
+        kind, coin = self.kind or ("", "")
+        if kind == "date":
+            return date.fromordinal(n)
+        try:
+            got = _ROUND.scaleb(Decimal(n), self.scale)
+        except DecimalException as exc:
+            raise Bad("This number is too large to work out.") from exc
+        return Money(got, coin) if kind == "Money" else got
+
+    def answer(self, name: str, ids: Sequence[str]) -> Any:
+        if name == "count":
+            return Decimal(sum(map(self.filled.__getitem__, ids)))
+        if name == "sum":
+            total = sum(map(self.nums.__getitem__, ids))
+            if (not total or self.kind == ("date", "")) and not any(map(self.filled.__getitem__, ids)):
+                return Decimal(0)
+            if self.kind == ("date", ""):
+                raise Bad("Dates cannot be added up.")
+            return self._out(total)
+        nums = list(map(self.nums.__getitem__, ids))
+        if not all(map(self.filled.__getitem__, ids)):
+            nums = [n for n, i in zip(nums, ids, strict=True) if self.filled[i]]
+        if not nums:
+            raise Blank("There is nothing filled in to compare.")
+        return self._out(min(nums) if name == "min" else max(nums))
+
+
+def _again(got: Any) -> Any:
+    """A kept answer. A kept reason is raised as a new one, so it carries nothing of the first time."""
+    if isinstance(got, Bad | Blank):
+        raise type(got)(*got.args)
+    return got
+
+
+#: (table, column, how the changed row leads to rows of that table, by which link)
+_Reader = tuple[str, str, str, str]
+_ALL = None  # every row of the table
+
+
 class Sheets:
-    """Rows in memory, formulas worked out, and what changed since a page last looked."""
+    """Rows in memory, formulas worked out, and what changed since a page last looked.
+
+    What was worked out is kept until something it stands on changes: ``_spread`` follows a changed cell to the cells that
+    read it, row by row. Counting is done in short turns (``delta``, ``warm``), so the file is never held for long.
+    """
 
     def __init__(self, store: Store) -> None:
         self.store = store
@@ -1125,20 +1235,59 @@ class Sheets:
         if table_id:
             self._rows.pop(table_id, None)
             self._views.pop(table_id, None)
+            self._tear({table_id})
             return
         self.seq = -1
         self.outer = -1
-        self._cols: dict[str, dict[str, dict[str, Any]]] = {}
-        self._trees: dict[str, tuple[Node, int]] = {}
         self._rows: dict[str, dict[str, dict[str, Any]]] = {}
-        self._memo: dict[tuple[str, str, str], Any] = {}
-        self._busy: dict[tuple[str, str, str], int] = {}
-        self._back: dict[str, dict[str, list[str]]] = {}
         self._records: dict[str, dict[str, dict[str, Any]]] = {}
         self._views: dict[str, dict[str, Any]] = {}
+        self._touched: dict[str, set[str] | None] = {}  # rows that may look different now
+        self._moved: dict[str, int] = {}  # how often something in this table changed
+        self._era = getattr(self, "_era", 0) + 1
+        self._busy: dict[tuple[str, str, str], int] = {}
+        self._columns_changed()
+        self.clean()
+
+    def _columns_changed(self) -> None:
+        self._cols: dict[str, dict[str, dict[str, Any]]] = {}
+        self._trees: dict[str, tuple[Node, int]] = {}
+        self._there_is: dict[str, bool] = {}
+        self._reads: dict[tuple[str, str], list[_Reader]] | None = None
+        self._outside: set[tuple[str, str]] = set()  # formulas that read the company's record
+        self._fars: dict[tuple[str, str], list[tuple[str, str]]] = {}
+        self._points: dict[str, list[dict[str, str]]] = {}
+
+    def clean(self) -> None:
+        """Forget all that was worked out, and keep the rows."""
+        self._memo: dict[tuple[str, str], dict[str, Any]] = {}  # (table, column) -> row -> value
+        self._over: dict[tuple[str, str, str], dict[str, dict[str, Any]]] = {}  # (table, link, far column) -> row -> sum, count, ...
+        self._ready: dict[tuple[str, str], _Ready] = {}
+        self._ids: dict[tuple[str, str], dict[str, list[str]]] = {}
+        self._back: dict[str, dict[str, list[str]]] = {}
         self._keys: dict[str, dict[str, list[str]]] = {}
+        self._left_out: dict[str, frozenset[str]] = {}
+        self._touched = dict.fromkeys([*self._rows, *self._views], _ALL)
+        for t in self._touched:
+            self._moved[t] = self._moved.get(t, 0) + 1
 
     # -- staying up to date
+
+    def mark(self) -> tuple[int, set[str]]:
+        return self.seq, set(self._rows)
+
+    def back_to(self, mark: tuple[int, set[str]]) -> None:
+        """A change was taken back as a whole. What was read of it goes; what was worked out before it stays."""
+        if self.seq != mark[0]:
+            self.forget()
+            return
+        self._columns_changed()
+        for t in set(self._rows) - mark[1]:
+            del self._rows[t]
+
+    def version(self, table_id: str) -> tuple[Any, ...]:
+        """Says whether anything in this table can look different than before."""
+        return self.epoch, self._era, self._moved.get(table_id, 0), self.day
 
     def look(self) -> None:
         """Take in what was written since the last look."""
@@ -1147,16 +1296,225 @@ class Sheets:
         seq, outer = int(last["n"]) if last else 0, self._outer()
         if (seq, outer, today) == (self.seq, self.outer, self.day):
             return
-        if seq != self.seq:
-            if self.seq < 0 or store.one("SELECT 1 FROM changes WHERE seq > ? AND kind NOT IN ('row', 'row.gone', 'suggest', 'view') LIMIT 1", (self.seq,)):
-                self._cols, self._trees = {}, {}
-            for r in store.all("SELECT * FROM rows WHERE seq > ? ORDER BY seq", (self.seq,)):
-                if r["table_id"] in self._rows:
-                    self._take(self._rows[r["table_id"]], r)
-        if outer != self.outer:
+        self._keys = {}
+        if self.seq < 0 or today != self.day:
+            self._columns_changed()
             self._records = {}
-        self.seq, self.outer, self.day = seq, outer, today
-        self._memo, self._back, self._keys = {}, {}, {}
+            if self.seq >= 0 and seq != self.seq:
+                self._rows = {}
+            self.seq, self.outer, self.day = seq, outer, today
+            self.clean()
+            return
+        before, self.seq = self.seq, seq
+        if seq != before:
+            torn = {r["table_id"] for r in store.all("SELECT DISTINCT table_id FROM changes WHERE seq > ? AND kind NOT IN ('row', 'row.gone', 'suggest', 'view')", (before,))}
+            if torn:
+                self._columns_changed()
+            changed = self._take_in(store.all("SELECT * FROM rows WHERE seq > ? ORDER BY seq", (before,)), torn)
+            if torn:
+                self._tear(torn)
+            for t in [t for t in self._left_out if t in changed or t in torn or changed & self._sources(t)]:
+                if (now := self._weigh(t)) != self._left_out.get(t):
+                    self._tear({t})
+                    self._left_out[t] = now
+        if outer != self.outer:
+            self.outer, self._records = outer, {}
+            self._reading()
+            for key in [k for k in self._ids if self.target(*k) in RECORDS]:
+                del self._ids[key]
+            for key in [k for k in self._ready if k[0] in RECORDS or self.target(*k) in RECORDS]:
+                del self._ready[key]
+            for key in self._outside:
+                self._void(key[0], key[1], list(self._memo.get(key, ())))
+
+    def _take_in(self, news: Sequence[sqlite3.Row], torn: set[str]) -> set[str]:
+        """Changed rows into memory, and everything that stands on them out of it."""
+        changed = {r["table_id"] for r in news}
+        for t in changed:
+            self._moved[t] = self._moved.get(t, 0) + 1
+        news = [r for r in news if r["table_id"] in self._rows]
+        many = {t for t in changed if sum(r["table_id"] == t for r in news) > 3000} - torn
+        start: list[tuple[str, str, str, Cells]] = []
+        for r in news:
+            t, rid = r["table_id"], r["id"]
+            rows = self._rows[t]
+            old = rows.get(rid)
+            self._take(rows, r)
+            if t in torn or t in many:
+                continue
+            new = rows.get(rid)
+            was, now = old["cells"] if old else {}, new["cells"] if new else {}
+            cids = {c for c in was.keys() | now.keys() if was.get(c) != now.get(c)}
+            self._touch(t, rid)
+            for c in cids:
+                if (back := self._back.get(f"{t}:{c}")) is not None:
+                    for i in was.get(c) or ():
+                        if rid in back.get(i, ()):
+                            back[i].remove(rid)
+                    for i in now.get(c) or ():
+                        back.setdefault(i, []).append(rid)
+            if (old is None) != (new is None):
+                for s, link in list(self._ids):
+                    if self.target(s, link) == t:
+                        for i in self._pointed(f"{s}:{link}").get(rid, ()):
+                            self._ids[s, link].pop(i, None)
+                cids = {*cids, *self.cols(t), ""}
+            for c in cids:
+                self._ids.get((t, c), {}).pop(rid, None)
+                self._clear(t, c, rid)
+                start.append((t, rid, c, was))
+        if many:
+            self._tear(many)
+        self._spread(start)
+        return changed
+
+    def _touch(self, table_id: str, rid: str) -> None:
+        if (rows := self._touched.setdefault(table_id, set())) is not None:
+            rows.add(rid)
+        self._moved[table_id] = self._moved.get(table_id, 0) + 1
+
+    def _clear(self, table_id: str, column_id: str, rid: str) -> None:
+        """What was worked out for one cell, and what was added up on the way there."""
+        self._memo.get((table_id, column_id), {}).pop(rid, None)
+        if ready := self._ready.get((table_id, column_id)):
+            ready.drop(rid)
+        for link, far in self._far(table_id, column_id):
+            self._over.get((table_id, link, far), {}).pop(rid, None)
+
+    def _far(self, table_id: str, column_id: str) -> list[tuple[str, str]]:
+        """The columns of other rows that a formula reads: (link, column)."""
+        if (table_id, column_id) not in self._fars:
+            c = self.cols(table_id).get(column_id)
+            self._fars[table_id, column_id] = [u for u in formula.uses(self.tree(c)[0]) if u[0]] if c and c["type"] == "formula" else []
+        return self._fars[table_id, column_id]
+
+    def _void(self, table_id: str, column_id: str, rids: Iterable[str]) -> None:
+        start: list[tuple[str, str, str, Cells]] = []
+        for rid in rids:
+            self._clear(table_id, column_id, rid)
+            self._touch(table_id, rid)
+            start.append((table_id, rid, column_id, {}))
+        self._spread(start)
+
+    def _spread(self, start: Iterable[tuple[str, str, str, Cells]]) -> None:
+        """From each changed cell (table, row, column, the row as it was) to the cells that read it, and on from those."""
+        queue, reads = deque(start), self._reading()
+        while queue:
+            t, rid, c, was = queue.popleft()
+            for s, f, how, link in reads.get((t, c), ()):
+                if how == "all":  # names that stand in a column of links: read again for every row
+                    source, _, named = link.partition(":")
+                    self._ready.pop((source, named), None)
+                memo = self._memo.get((s, f))
+                if not memo:
+                    continue
+                if how == "own":
+                    ids: Iterable[str] = (rid,)
+                elif how == "to":
+                    ids = self._pointed(f"{s}:{link}").get(rid, ())
+                elif how == "all":
+                    ids = list(memo)
+                else:
+                    cid = link.split(":")[1]
+                    ids = {*(self._rows[t].get(rid, {}).get("cells", {}).get(cid) or ()), *(was.get(cid) or ())}
+                for i in [i for i in ids if i in memo]:
+                    self._clear(s, f, i)
+                    self._touch(s, i)
+                    queue.append((s, i, f, {}))
+
+    def _reading(self) -> dict[tuple[str, str], list[_Reader]]:
+        """Which formulas read a column. An empty column stands for the row itself: that it is there."""
+        if self._reads is None:
+            self._reads, self._outside = {}, set()
+            for table in self.store.all("SELECT id FROM tables WHERE gone_at IS NULL"):
+                t = table["id"]
+                for cid, c in self.cols(t).items():
+                    if c["type"] != "formula" or c.get("gone"):
+                        continue
+                    for link, column in formula.uses(self.tree(c)[0]):
+                        if not link and column == "today":
+                            continue
+                        own = self.cols(t).get(column, {}) if not link else {}
+                        via, to = (column, own.get("to", "")) if own.get("type") == "link" else (link, self.target(t, link) if link else "")
+                        if not link:
+                            self._reads.setdefault((t, column), []).append((t, cid, "own", ""))
+                        if to in RECORDS:
+                            self._outside.add((t, cid))
+                        elif to:
+                            first = next((i for i, x in self.cols(to).items() if not x.get("gone")), "")
+                            for x in {"", column if link else first, link.split(":")[1] if ":" in link else ""}:
+                                self._reads.setdefault((to, x), []).append((t, cid, "from" if ":" in via else "to", via))
+                            beyond = self.cols(to).get(column, {}) if link else {}
+                            if beyond.get("type") == "link":  # it reads the names of what the linked rows link to
+                                if beyond["to"] in RECORDS:
+                                    self._outside.add((t, cid))
+                                else:
+                                    name = next((i for i, x in self.cols(beyond["to"]).items() if not x.get("gone")), "")
+                                    for x in {"", name}:
+                                        self._reads.setdefault((beyond["to"], x), []).append((t, cid, "all", f"{to}:{column}"))
+        return self._reads
+
+    def _tear(self, tables: set[str]) -> None:
+        """All of these tables counts as changed, with every column anywhere that reads them."""
+        reads, seen = self._reading(), {(t, c) for t in tables for c in (*self.cols(t), "")}
+        queue = deque(seen)
+        while queue:
+            for s, f, _, _ in reads.get(queue.popleft(), ()):
+                if (s, f) not in seen:
+                    seen.add((s, f))
+                    queue.append((s, f))
+        for t, c in seen:
+            self._memo.pop((t, c), None)
+            self._ready.pop((t, c), None)
+            for link, far in self._far(t, c):
+                self._over.pop((t, link, far), None)
+        for key in [k for k in self._ids if k[0] in tables or self.target(*k) in tables]:
+            del self._ids[key]
+        for link in [k for k in self._back if k.split(":")[0] in tables]:
+            del self._back[link]
+        for t in {t for t, _ in seen}:
+            self._touched[t] = _ALL
+            self._moved[t] = self._moved.get(t, 0) + 1
+        for t in tables:
+            self._left_out.pop(t, None)
+
+    # -- how much there is to count
+
+    def _sources(self, table_id: str) -> set[str]:
+        """The tables that link here and are read here."""
+        return {link.split(":")[0] for c in self.cols(table_id) for link, _ in self._far(table_id, c) if ":" in link}
+
+    def _weigh(self, table_id: str, instead: tuple[str, Node] | None = None) -> frozenset[str]:
+        """The formulas that go past the limit, in the order of the columns. ``instead`` is one that is not kept yet."""
+        trees = {i: self.tree(c)[0] for i, c in self.cols(table_id).items() if c["type"] == "formula" and not c.get("gone")}
+        if instead:
+            trees[instead[0]] = instead[1]
+        rows, total = len(self.rows(table_id)), 0
+        links: dict[str, int] = {}
+        seen: set[tuple[str, str]] = set()
+        out: set[str] = set()
+        for cid, tree in trees.items():
+            work, far = rows * formula.parts(tree) * A_STEP, {u for u in formula.uses(tree) if u[0]} - seen
+            for link, column in far:
+                if link not in links:
+                    source, _, through = link.partition(":") if ":" in link else (table_id, "", link)
+                    links[link] = sum(len(r["cells"].get(through) or ()) for r in self.rows(source).values())
+                work += links[link] * (SLOW if column and self._holds(table_id, link, column) in {"text", "yes"} else 1)
+            if total + work > MOST_WORK:
+                out.add(cid)
+                continue
+            total += work
+            seen |= far
+        return frozenset(out)
+
+    def too_much(self, table_id: str, column_id: str, tree: Node) -> bool:
+        """Whether this formula would put itself or another one past the limit."""
+        return bool(self._weigh(table_id, (column_id, tree)) - self._weigh(table_id))
+
+    def left_out(self, table_id: str) -> frozenset[str]:
+        if table_id not in self._left_out:
+            self._left_out[table_id] = self._weigh(table_id)
+        return self._left_out[table_id]
 
     @staticmethod
     def _outer() -> int:
@@ -1221,27 +1579,38 @@ class Sheets:
     def linked(self, table_id: str, row_id: str, link: str) -> list[str]:
         """The rows behind a link that are still there."""
         if ":" not in link:
+            kept = self._ids.setdefault((table_id, link), {})
+            if row_id in kept:
+                return kept[row_id]
             column = self.cols(table_id).get(link)
             if column is None or column.get("gone") or column["type"] != "link":
                 raise Bad(f"The column {column['name'] if column else ''} that this needs was put away or changed.".replace("  ", " "))
             to = column["to"]
             there: Mapping[str, Any] = self.records(to) if to in RECORDS else self._there(to)
-            return [i for i in self.rows(table_id)[row_id]["cells"].get(link) or [] if i in there]
+            kept[row_id] = [i for i in self.rows(table_id)[row_id]["cells"].get(link) or [] if i in there]
+            return kept[row_id]
         source, cid = link.split(":")
-        there = self._there(source)
+        self._there(source)
         column = self.cols(source).get(cid)
         if column is None or column.get("gone") or column.get("to") != table_id:
             raise Bad("The linked column that this needs was put away or changed.")
+        return self._pointed(link).get(row_id, [])
+
+    def _pointed(self, link: str) -> dict[str, list[str]]:
+        """For a column of links, ``table:column``: the rows that point at each row."""
         if link not in self._back:
+            source, cid = link.split(":")
             back: dict[str, list[str]] = {}
-            for rid, row in there.items():
+            for rid, row in self.rows(source).items():
                 for to in row["cells"].get(cid) or []:
                     back.setdefault(to, []).append(rid)
             self._back[link] = back
-        return self._back[link].get(row_id, [])
+        return self._back[link]
 
     def _there(self, table_id: str) -> dict[str, dict[str, Any]]:
-        if not self.store.one("SELECT 1 FROM tables WHERE id = ? AND gone_at IS NULL", (table_id,)):
+        if table_id not in self._there_is:
+            self._there_is[table_id] = self.store.one("SELECT 1 FROM tables WHERE id = ? AND gone_at IS NULL", (table_id,)) is not None
+        if not self._there_is[table_id]:
             raise Bad("The table that this needs was put away.")
         return self.rows(table_id)
 
@@ -1254,6 +1623,30 @@ class Sheets:
             return Money(Decimal(value), row.get("currency") or "")
         return date.fromisoformat(value) if holds == "date" else str(value)
 
+    def far_value(self, to: str, rid: str, column: str) -> Any:
+        return self.record_value(to, rid, column) if to in RECORDS else self.value(to, rid, column)
+
+    def over(self, name: str, table_id: str, row_id: str, link: str, column: str) -> Any:
+        """The sum, count, smallest or largest of one column over the linked rows. Kept until one of them changes."""
+        kept = self._over.setdefault((table_id, link, column), {}).setdefault(row_id, {})
+        if name not in kept:
+            try:
+                kept[name] = self._add_up(name, self.target(table_id, link), self.linked(table_id, row_id, link), column)
+            except (Bad, Blank) as exc:
+                kept[name] = exc.with_traceback(None)
+        return _again(kept[name])
+
+    def _add_up(self, name: str, to: str, ids: list[str], column: str) -> Any:
+        ready = self._ready.setdefault((to, column), _Ready())
+        for _ in range(2):
+            try:
+                return ready.answer(name, ids)
+            except KeyError:
+                for rid in ids:
+                    if rid not in ready.filled:
+                        ready.put(rid, self.far_value(to, rid, column))
+        return formula.over(name, [self.far_value(to, rid, column) for rid in ids])
+
     def called(self, table_id: str, link: str, column: str) -> str:
         if link:
             to = self.target(table_id, link)
@@ -1263,16 +1656,16 @@ class Sheets:
         return str(self.cols(table_id).get(column, {}).get("name") or "A column")
 
     def kind_of(self, table_id: str) -> Callable[[str, str], str]:
-        def kind(link: str, column: str) -> str:
-            to = self.target(table_id, link) if link else table_id
-            if to in RECORDS:
-                return RECORDS[to].get(column, ("", "text"))[1]
-            c = self.cols(to).get(column) or {"type": "text"}
-            holds = c.get("gives", "text") if c["type"] == "formula" else c["type"]
-            return holds if holds in {"number", "money", "date", "yes"} else "text"
-
         self._cols = {}  # it may be asked in the middle of a change to the columns
-        return kind
+        return lambda link, column: self._holds(table_id, link, column)
+
+    def _holds(self, table_id: str, link: str, column: str) -> str:
+        to = self.target(table_id, link) if link else table_id
+        if to in RECORDS:
+            return RECORDS[to].get(column, ("", "text"))[1]
+        c = self.cols(to).get(column) or {"type": "text"}
+        holds = str(c.get("gives", "text") if c["type"] == "formula" else c["type"])
+        return holds if holds in {"number", "money", "date", "yes"} else "text"
 
     # -- one cell
 
@@ -1297,12 +1690,11 @@ class Sheets:
             raise Bad(f"The column {column['name'] if column else ''} that this needs was put away.".replace("  ", " "))
         if column["type"] != "formula":
             return self.typed(column, self.rows(table_id)[row_id]["cells"].get(column_id))
-        key = (table_id, row_id, column_id)
-        if key in self._memo:
-            got = self._memo[key]
-            if isinstance(got, Bad | Blank):
-                raise type(got)(*got.args)
-            return got
+        key, memo = (table_id, row_id, column_id), self._memo.setdefault((table_id, column_id), {})
+        if row_id in memo:
+            return _again(memo[row_id])
+        if column_id in self.left_out(table_id):
+            raise Bad(TOO_MUCH)
         if key in self._busy:
             ring = [self.called(k[0], "", k[2]) for k in list(self._busy)[list(self._busy).index(key) :]]
             ring = list(dict.fromkeys(ring))
@@ -1318,15 +1710,18 @@ class Sheets:
             got = exc.with_traceback(None)
         finally:
             del self._busy[key]
-        self._memo[key] = got
-        if isinstance(got, Bad | Blank):
-            raise got
-        return got
+        memo[row_id] = got
+        return _again(got)
 
     def tree(self, column: Mapping[str, Any]) -> tuple[Node, int]:
-        text = column["formula"]
+        """The kept formula, read. One that cannot be read says so in its own cells and leaves the table as it is."""
+        text = str(column.get("formula") or "")
         if text not in self._trees:
-            tree, _ = formula.parse(text, _Kept())
+            try:
+                tree, _ = formula.parse_kept(text, _Kept())
+            except (Wrong, RecursionError, ArithmeticError) as exc:
+                log.warning("tables: a kept formula cannot be read: %s", exc)
+                tree = ("wrong", f"This formula cannot be read. Write it again. {exc if isinstance(exc, Wrong) else ''}".strip())
             self._trees[text] = (tree, 8 + 3 * _depth(tree))
         return self._trees[text]
 
@@ -1338,7 +1733,7 @@ class Sheets:
                 got = self.value(*stack[-1])
             except _Deep as deep:
                 if deep.key in stack:
-                    self._memo[deep.key] = Bad("This goes round in a long circle of rows that need each other.")
+                    self._memo.setdefault((deep.key[0], deep.key[2]), {})[deep.key[1]] = Bad("This goes round in a long circle of rows that need each other.")
                 else:
                     stack.append(deep.key)
                 continue
@@ -1353,15 +1748,18 @@ class Sheets:
 
     def trial(self, table_id: str, row_id: str, column_id: str, tree: Node) -> Any:
         """A formula that is not kept yet, for one row. ``column_id`` is the column it is meant for: a loop shows at once."""
-        self._memo, had = {}, self._cols
+        had = {k: getattr(self, k) for k in ("_cols", "_memo", "_over", "_ready", "_left_out")}
+        self._memo, self._over, self._ready = {}, {}, {}
+        self._left_out = {**self._left_out, table_id: self.left_out(table_id) - {column_id}}
         old = self.cols(table_id).get(column_id)
         name = f"trial:{column_id}"
         self._trees[name] = (tree, 8 + 3 * _depth(tree))
-        self._cols = {**had, table_id: {**self.cols(table_id), column_id: {"id": column_id, "name": old["name"] if old else "This formula", "type": "formula", "formula": name}}}
+        self._cols = {**self._cols, table_id: {**self.cols(table_id), column_id: {"id": column_id, "name": old["name"] if old else "This formula", "type": "formula", "formula": name}}}
         try:
             return self.get(table_id, row_id, column_id)
         finally:
-            self._cols, self._memo = had, {}
+            for k, v in had.items():
+                setattr(self, k, v)
             self._trees.pop(name, None)
 
     def fact(self, table_id: str, row_id: str, column: Mapping[str, Any]) -> Any:
@@ -1434,7 +1832,7 @@ class Sheets:
                 return None
             raise Unread(f"{str(raw)[:40]!r} is not a yes or a no.")
         if kind == "file":
-            files = [{"id": str(f.get("id")), "name": tidy(f.get("name") or "File", 200, "The name of the file")} for f in raw if isinstance(f, Mapping)] if isinstance(raw, list) else []
+            files = [{"id": str(f.get("id")), "name": secret_mask.kept(tidy(f.get("name") or "File", 200, "The name of the file"))} for f in raw if isinstance(f, Mapping)] if isinstance(raw, list) else []
             if not files or len(files) > 20 or not all(_FILE.fullmatch(f["id"]) for f in files):
                 raise Unread("A file is added with the button in the cell.")
             return files
@@ -1458,10 +1856,12 @@ class Sheets:
         return secret_mask.kept(text, name) or None
 
     def _choice(self, column: Mapping[str, Any], text: str) -> str:
-        for o in column.get("options") or []:
-            if o["id"] == text or o["name"].casefold() == " ".join(text.split()).casefold():
-                return str(o["id"])
-        name = tidy(text, 80, "A choice")
+        name = " ".join(text.split())
+        for said in (name, covered(name, column["name"])):
+            for o in column.get("options") or []:
+                if o["id"] == text or o["name"].casefold() == said.casefold():
+                    return str(o["id"])
+        name = covered(tidy(text, 80, "A choice"), column["name"])[:80]
         raise Unread(f"{name[:40]!r} is not one of the choices.", [name.replace("[", "(").replace("]", ")")])
 
     def _several(self, column: Mapping[str, Any], raw: Any) -> list[str]:
@@ -1536,57 +1936,72 @@ class Sheets:
                 out[cid] = {"t": formula.shown(got)}
         return {"i": row_id, "p": row["place"], "c": out, "by": row["by"], "at": row["at"]}
 
-    def _reach(self, table_id: str) -> tuple[bool, bool]:
-        """(a formula looks at other rows, a formula looks at today)"""
-        far = day = False
-        for c in self.cols(table_id).values():
-            if c["type"] == "formula" and not c.get("gone"):
-                for link, column in formula.uses(self.tree(c)[0]):
-                    far |= bool(link) or self.cols(table_id).get(column, {}).get("type") == "link"
-                    day |= column == "today" and not link
-        return far, day
-
-    def view(self, table_id: str) -> dict[str, Any]:
-        """Every row as it is shown, with the tick at which it last looked different."""
+    def _view(self, table_id: str, until: float) -> dict[str, Any] | None:
+        """Every row as it is shown, with the tick at which it last looked different. None when the turn is over first."""
         self.look()
         key = (self.seq, self.outer, self.day)
         kept = self._views.get(table_id)
         if kept and kept["key"] == key:
             return kept
-        rows, meta = self.rows(table_id), self._meta(table_id)
-        self.tick += 1
+        rows = self.rows(table_id)
         if kept is None:
-            kept = {"rows": {}, "gone": {}, "meta": None, "names": {}, "seq": -1, "day": self.day}
-            self._views[table_id] = kept
-        said = _dump(meta["columns"])
-        far, day = self._reach(table_id)
-        whole = kept["meta"] is None or said != kept["said"] or far or (day and kept["day"] != self.day)
-        for rid, row in rows.items():
-            if not whole and row["seq"] <= kept["seq"] and rid in kept["rows"]:
-                continue
-            now = self.shown(table_id, rid)
-            if rid not in kept["rows"] or kept["rows"][rid][1] != now:
-                kept["rows"][rid] = (self.tick, now)
-            kept["gone"].pop(rid, None)
+            kept = self._views[table_id] = {"rows": {}, "gone": {}, "key": None}
+            self._touched[table_id] = _ALL
+        todo = self._touched.get(table_id, set())
+        if todo is _ALL:
+            todo = self._touched[table_id] = set(rows)
+        while todo:
+            rid = next(iter(todo))
+            if rid in rows:
+                now = self.shown(table_id, rid)
+                if rid not in kept["rows"] or kept["rows"][rid][1] != now:
+                    kept["rows"][rid] = (self.tick + 1, now)
+                kept["gone"].pop(rid, None)
+            todo.discard(rid)
+            if todo and time.perf_counter() > until:
+                return None
+        self.tick += 1
         for rid in [r for r in kept["rows"] if r not in rows]:
             del kept["rows"][rid]
             kept["gone"][rid] = self.tick
-        names = self._names_for(table_id)
-        kept.update(key=key, seq=self.seq, day=self.day, said=said)
+        meta, names = self._meta(table_id), self._names_for(table_id)
+        kept["key"] = key
         for part, value in (("meta", meta), ("names", names)):
             if kept.get(part) != value or part + "_at" not in kept:
                 kept[part], kept[part + "_at"] = value, self.tick
         return kept
+
+    def warm(self, table_id: str, columns: Iterable[str] | None = None) -> None:
+        """Work these columns out ahead, in short turns. Whoever then needs them all at once holds the file only for a moment."""
+        want = None if columns is None else set(columns)
+        while not self._warm(table_id, want):
+            time.sleep(PAUSE)
+
+    def _warm(self, table_id: str, want: set[str] | None) -> bool:
+        with self.store.lock:
+            self.look()
+            until, out = time.perf_counter() + TURN, self.left_out(table_id)
+            for cid, c in list(self.cols(table_id).items()):
+                if c["type"] != "formula" or c.get("gone") or cid in out or (want is not None and cid not in want):
+                    continue
+                memo = self._memo.setdefault((table_id, cid), {})
+                for rid in [r for r in self.rows(table_id) if r not in memo]:
+                    try:
+                        self.get(table_id, rid, cid)
+                    except (Bad, Blank):
+                        pass
+                    if time.perf_counter() > until:
+                        return False
+            return True
 
     def _names_for(self, table_id: str) -> dict[str, dict[str, str]]:
         out: dict[str, dict[str, str]] = {}
         for c in self.cols(table_id).values():
             if c["type"] == "link" and not c.get("gone"):
                 there = out.setdefault(c["to"], {})
-                for row in self.rows(table_id).values():
-                    for i in row["cells"].get(c["id"]) or ():
-                        if i not in there:
-                            there[i] = self.title(c["to"], i)
+                for i in set().union(*(r["cells"].get(c["id"]) or () for r in self.rows(table_id).values())):
+                    if i not in there:
+                        there[i] = self.title(c["to"], i)
         return out
 
     def _meta(self, table_id: str) -> dict[str, Any]:
@@ -1598,7 +2013,7 @@ class Sheets:
         """A column for the page. Its formula is written with the names as they are today."""
         out = dict(column)
         if column["type"] == "formula":
-            out["formula"] = self.written(table_id, column["formula"])
+            out["formula"] = self.written(table_id, str(column.get("formula") or ""))
         if column["type"] == "link":
             to = column["to"]
             found = None if to in RECORDS else self.store.one("SELECT name FROM tables WHERE id = ?", (to,))
@@ -1607,7 +2022,9 @@ class Sheets:
 
     def written(self, table_id: str, text: str) -> str:
         """The text with names in place of ids."""
-        links = {b["id"]: b for b in self.pointing(table_id)}
+        if table_id not in self._points:
+            self._points[table_id] = self.pointing(table_id)
+        links = {b["id"]: b for b in self._points[table_id]}
         many = [b["name"] for b in links.values()]
 
         def pair(m: re.Match[str]) -> str:
@@ -1622,19 +2039,24 @@ class Sheets:
 
     def delta(self, table_id: str, since: Any = -1, epoch: str = "") -> dict[str, Any]:
         """All of a table, or what looks different since ``since``."""
-        with self.store.lock:
-            now = self.view(table_id)
-            whole = epoch != self.epoch or not isinstance(since, int) or since < 0
-            order = [(tick, r) for tick, r in now["rows"].values() if whole or tick > since]
-            out: dict[str, Any] = {"tick": self.tick, "epoch": self.epoch, "whole": whole, "today": self.day.isoformat(), "rows": [r for _, r in order]}
-            if whole:
-                out["rows"].sort(key=lambda r: (r["p"], r["i"]))
-            else:
-                out["gone"] = [rid for rid, tick in now["gone"].items() if tick > since]
-            for part in ("meta", "names"):
-                if whole or now[part + "_at"] > since:
-                    out[part] = now[part]
-            return out
+        while True:
+            with self.store.lock:
+                if (now := self._view(table_id, time.perf_counter() + TURN)) is not None:
+                    return self._told(table_id, now, since, epoch)
+            time.sleep(PAUSE)
+
+    def _told(self, table_id: str, now: Mapping[str, Any], since: Any, epoch: str) -> dict[str, Any]:
+        whole = epoch != self.epoch or not isinstance(since, int) or since < 0
+        order = [(tick, r) for tick, r in now["rows"].values() if whole or tick > since]
+        out: dict[str, Any] = {"tick": self.tick, "epoch": self.epoch, "whole": whole, "today": self.day.isoformat(), "rows": [r for _, r in order]}
+        if whole:
+            out["rows"].sort(key=lambda r: (r["p"], r["i"]))
+        else:
+            out["gone"] = [rid for rid, tick in now["gone"].items() if tick > since]
+        for part in ("meta", "names"):
+            if whole or now[part + "_at"] > since:
+                out[part] = now[part]
+        return out
 
 
 class _Kept:
@@ -1730,6 +2152,10 @@ def run_tool(name: str, args: Any, who: str) -> str:
     helper = who if who.startswith("helper:") else f"helper:{who}"[:80]
     store = current()
     try:
+        if name == "table_read":
+            for t in store.listing():
+                if str(args.get("table") or "").strip().casefold() in {t["id"], t["name"].casefold()}:
+                    store.sheets.warm(t["id"])
         with store.lock:
             store.sheets.look()
             if name == "table_list":

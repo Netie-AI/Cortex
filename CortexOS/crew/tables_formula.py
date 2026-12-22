@@ -26,7 +26,7 @@ from decimal import (
 )
 from typing import Any, Protocol
 
-MAX_TEXT = 1000
+MAX_TEXT = 1000  # as a person writes it. With ids in place of names it is longer, and that is never refused
 MAX_PARTS = 300
 MAX_DEPTH = 40
 MAX_WORDS = 2000  # letters in one worked-out text
@@ -96,8 +96,6 @@ _QUOTES = {'"': '"', "\u201c": "\u201d", "\u201d": "\u201d"}
 
 def tokens(text: str) -> list[Token]:
     """The parts of a formula. A leading ``=`` is what people type in a sheet, and is let go."""
-    if len(text) > MAX_TEXT:
-        raise Wrong(f"This formula is too long. Keep it under {MAX_TEXT} letters.")
     out: list[Token] = []
     at = 0
     begun = False
@@ -302,13 +300,30 @@ class _Parser:
 
 
 def parse(text: str, names: Names) -> tuple[Node, str]:
-    """(the formula as a tree, the same text with ids where names stood, so a new name changes nothing)"""
+    """What a person wrote: (the formula as a tree, the same text with ids where names stood, so a new name changes nothing)"""
+    if len(text) > MAX_TEXT:
+        raise Wrong(f"This formula is too long. Keep it under {MAX_TEXT:,} letters.")
+    return parse_kept(text, names)
+
+
+def parse_kept(text: str, names: Names) -> tuple[Node, str]:
+    """The same for a formula that is kept already. Its ids are longer than the names were, so its length says nothing."""
     p = _Parser(text, names)
     tree = p.whole()
     kept = text
     for at, end, given in sorted(p.swaps, reverse=True):
         kept = kept[:at] + given + kept[end:]
     return tree, kept.strip().removeprefix("=").strip()
+
+
+def parts(tree: Node) -> int:
+    """How many small steps it takes to work this out once."""
+    kind = tree[0]
+    if kind == "op":
+        return 1 + parts(tree[2]) + parts(tree[3])
+    if kind == "neg":
+        return 1 + parts(tree[1])
+    return 1 + sum(map(parts, tree[2])) if kind == "call" else 1
 
 
 def uses(tree: Node) -> set[tuple[str, str]]:
@@ -336,6 +351,8 @@ def gives(tree: Node, kind_of: Callable[[str, str], Kind]) -> Kind:
         return "number"
     if kind in {"text", "yes"}:
         return str(kind)
+    if kind == "wrong":
+        return "text"
     if kind == "col":
         return kind_of("", tree[1])
     if kind == "far":
@@ -374,6 +391,7 @@ class Row(Protocol):
 
     def column(self, column: str) -> Any: ...
     def far(self, link: str, column: str) -> list[Any]: ...
+    def over(self, name: str, link: str, column: str) -> Any: ...
     def rows(self, link: str) -> list[str]: ...
     def called(self, link: str, column: str) -> str: ...
 
@@ -483,24 +501,67 @@ def _yes(value: Any) -> bool:
     raise Bad(f"This needs a yes or no, such as [Stock] < 5, and got {_said(value)}.")
 
 
-def _all(parts: Iterable[Node], row: Row) -> list[Any]:
-    out: list[Any] = []
+def over(name: str, values: Iterable[Any]) -> Any:
+    """sum, count, average, min or max of these values. Empty ones are left out."""
+    values = [v for v in values if v not in (None, "", [])]
+    if name == "count":
+        return Decimal(len(values))
+    if name in {"min", "max"}:
+        if not values:
+            raise Blank("There is nothing filled in to compare.")
+        best = values[0]
+        for v in values[1:]:
+            if compare("<" if name == "min" else ">", v, best):
+                best = v
+        return best
+    if any(isinstance(v, date) for v in values):
+        raise Bad("Dates cannot be added up.")
+    total: Any = Decimal(0)
+    for n, v in enumerate(values):
+        total = _math("+", total, v) if n or isinstance(v, bool | str | list) else v
+    if name == "average":
+        if not values:
+            raise Blank("There is nothing filled in to take the average of.")
+        return _math("/", total, Decimal(len(values)))
+    return total
+
+
+def _many(name: str, parts: tuple[Node, ...], row: Row) -> Any:
+    """The same over the parts of a formula. A set of linked rows is asked for as one answer, which the row may know already."""
+    if name == "average":
+        n = _many("count", parts, row)
+        if not n:
+            raise Blank("There is nothing filled in to take the average of.")
+        return _math("/", _many("sum", parts, row), n)
+    got = []
     for p in parts:
-        out += row.far(p[1], p[2]) if p[0] == "far" else [work(p, row)]
-    return out
+        if p[0] == "rows":
+            got.append(Decimal(len(row.rows(p[1]))))
+        elif p[0] == "far":
+            try:
+                got.append(row.over(name, p[1], p[2]))
+            except Blank:
+                if name not in {"min", "max"} or row.over("count", p[1], p[2]):
+                    raise
+        else:
+            value = work(p, row)
+            got.append(Decimal(value not in (None, "", [])) if name == "count" else value)
+    return over("sum" if name == "count" else name, got)
 
 
 def work(node: Node, row: Row) -> Any:
     """The answer for one row. Raises ``Bad`` or ``Blank``."""
     kind = node[0]
+    if kind == "wrong":  # what is kept cannot be read: said in its own cells, and nowhere else
+        raise Bad(node[1])
     if kind in {"num", "text", "yes"}:
         return node[1]
     if kind == "col":
         return row.column(node[1])
     if kind == "far":
+        if (n := len(row.rows(node[1]))) > 1:
+            raise Bad(f"{row.called(node[1], node[2])} stands in {n} linked rows. Use sum, count, min or max round it.")
         found = row.far(node[1], node[2])
-        if len(found) > 1:
-            raise Bad(f"{row.called(node[1], node[2])} stands in {len(found)} linked rows. Use sum, count, min or max round it.")
         return found[0] if found else None
     if kind == "neg":
         return _math("*", _filled(node[1], row), Decimal(-1))
@@ -549,11 +610,6 @@ def _call(name: str, parts: tuple[Node, ...], row: Row) -> Any:
         if not (isinstance(a, date) and isinstance(b, date)):
             raise Bad("days needs two dates, the later one first.")
         return Decimal((a - b).days)
-    if name == "count":
-        n = 0
-        for p in parts:
-            n += len(row.rows(p[1])) if p[0] == "rows" else sum(v not in (None, "", []) for v in _all([p], row))
-        return Decimal(n)
     if name == "round":
         value = _filled(parts[0], row)
         places = _filled(parts[1], row) if len(parts) > 1 else Decimal(0)
@@ -565,22 +621,4 @@ def _call(name: str, parts: tuple[Node, ...], row: Row) -> Any:
         except DecimalException as exc:
             raise Bad("This number is too large to work out.") from exc
         return Money(done, value.currency) if isinstance(value, Money) else done
-    values = [v for v in _all(parts, row) if v not in (None, "")]
-    if name in {"min", "max"}:
-        if not values:
-            raise Blank("There is nothing filled in to compare.")
-        best = values[0]
-        for v in values[1:]:
-            if compare("<" if name == "min" else ">", v, best):
-                best = v
-        return best
-    if any(isinstance(v, date) for v in values):
-        raise Bad("Dates cannot be added up.")
-    total: Any = Decimal(0)
-    for n, v in enumerate(values):
-        total = _math("+", total, v) if n or isinstance(v, bool | str | list) else v
-    if name == "average":
-        if not values:
-            raise Blank("There is nothing filled in to take the average of.")
-        return _math("/", total, Decimal(len(values)))
-    return total
+    return _many(name, parts, row)

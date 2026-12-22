@@ -16,9 +16,11 @@ import zlib
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime, time
 from decimal import Decimal
+from time import sleep as pause
 from typing import Any
 
 from CortexOS.crew import activity, gather_clean, gather_read, secret_mask
+from CortexOS.crew import day as day_of
 from CortexOS.crew import tables_formula as formula
 from CortexOS.crew.tables_formula import Bad, Blank, Money
 from CortexOS.crew.tables_store import (
@@ -26,10 +28,12 @@ from CortexOS.crew.tables_store import (
     MAX_COLUMNS,
     MAX_LONG,
     MAX_ROWS,
+    Sheets,
     Store,
     TableError,
     Unread,
     canonical,
+    covered,
     one_name,
     read_day,
     read_number,
@@ -39,6 +43,7 @@ from CortexOS.crew.tables_store import (
 MAX_FILE = 10 * 1024 * 1024
 KEEP_LOOKS = 20
 MOSTLY = 0.8
+AT_ONCE = 300  # rows of an export while others wait
 BRING = ("text", "long", "number", "money", "date", "yes", "choice", "many", "person")
 _NOTHING = {"", "-", "--", "n/a", "na", "nil", "null", "none", "tiada"}
 _YES_NO = {"yes", "no", "true", "false", "y", "n", "ya", "tidak", "\u662f", "\u5426"}
@@ -147,7 +152,7 @@ def _read(column: Mapping[str, Any], text: str) -> Any:
     if kind in {"number", "money"}:
         return read_number(text, column.get("currency") or "MYR" if kind == "money" else None)
     if kind == "date":
-        day, timed = read_day(text, date.today(), day_first=column.get("day_first", True))
+        day, timed = read_day(text, day_of.today(), day_first=column.get("day_first", True))
         if timed:
             raise Unread(f"{text[:40]!r} has a time in it. The date is kept.", [day.isoformat()])
         return day.isoformat()
@@ -159,9 +164,9 @@ def _read(column: Mapping[str, Any], text: str) -> Any:
             return None
         raise Unread(f"{text[:40]!r} is not a yes or a no.")
     if kind == "choice":
-        return tidy(text, 80, "A choice").replace("[", "(").replace("]", ")")
+        return covered(tidy(text, 80, "A choice").replace("[", "(").replace("]", ")"), str(column.get("name") or ""))[:80]
     if kind == "many":
-        return [p.strip()[:80].replace("[", "(").replace("]", ")") for p in re.split(r"[;,\n\uff0c\u3001]", text) if p.strip()]
+        return [covered(p.strip()[:80].replace("[", "(").replace("]", ")"), str(column.get("name") or ""))[:80] for p in re.split(r"[;,\n\uff0c\u3001]", text) if p.strip()]
     return tidy(text, MAX_LONG if kind == "long" else 80 if kind == "person" else 1000, "This", lines=kind == "long")
 
 
@@ -312,7 +317,7 @@ def _into(store: Store, table_id: str, columns: list[dict[str, Any]], rows: list
                     if t["type"] == "formula":
                         raise Unread("This column is worked out by its formula.")
                     if t["type"] == "date":
-                        text = read_day(text, date.today(), day_first=c["day_first"])[0].isoformat()
+                        text = read_day(text, day_of.today(), day_first=c["day_first"])[0].isoformat()
                     sets[t["id"]] = store._fit(t, text, bodies[t["id"]])
                 except Unread as exc:
                     wrong.append({"row": n, "name": t["name"], "value": r[c["i"]][:60], "why": str(exc)})
@@ -335,31 +340,50 @@ def safe(text: str) -> str:
 
 
 def lines(store: Store, table_id: str, ids: Sequence[str] | None = None, hidden: Sequence[str] = ()) -> tuple[str, list[dict[str, Any]], list[list[Any]]]:
-    """(name, columns, rows of values): numbers, amounts and dates as such, the rest as words."""
-    with store.lock:
-        name = store._table(table_id)["name"]
-        sheets = store.sheets
-        sheets.look()
-        rows = sheets.rows(table_id)
-        order = [i for i in ids if i in rows] if ids is not None else sorted(rows, key=lambda r: (rows[r]["place"], r))
-        columns = [c for c in store.columns(table_id) if c["id"] not in hidden]
-        out = []
-        for rid in order:
-            line: list[Any] = []
-            for c in columns:
-                if c["type"] == "formula":
-                    try:
-                        line.append(sheets.get(table_id, rid, c["id"]))
-                    except Bad as exc:
-                        line.append(f"Cannot be worked out: {exc}")  # never a 0
-                    except Blank:
-                        line.append(None)
-                elif c["type"] in {"number", "money", "date"}:
-                    line.append(sheets.typed(c, rows[rid]["cells"].get(c["id"])))
-                else:
-                    line.append(sheets.words(c, rows[rid]["cells"].get(c["id"])) or None)
-            out.append(line)
-    return name, columns, out
+    """(name, columns, rows of values): numbers, amounts and dates as such, the rest as words.
+
+    Taken a few hundred rows at a time, so others can go on. When something changes meanwhile it starts again: a file holds
+    one moment. After a few times it takes the whole in one go.
+    """
+    sheets, tries = store.sheets, 0
+    while True:
+        sheets.warm(table_id)
+        tries += 1
+        with store.lock:
+            name = store._table(table_id)["name"]
+            sheets.look()
+            rows, moment = sheets.rows(table_id), (sheets.seq, sheets.outer, sheets.day)
+            order = [i for i in ids if i in rows] if ids is not None else sorted(rows, key=lambda r: (rows[r]["place"], r))
+            columns = [c for c in store.columns(table_id) if c["id"] not in hidden]
+        out: list[list[Any]] = []
+        size = AT_ONCE if tries < 4 else max(1, len(order))
+        for at in range(0, len(order), size):
+            with store.lock:
+                sheets.look()
+                if moment != (sheets.seq, sheets.outer, sheets.day) and tries < 4:
+                    break
+                out += [_line(sheets, table_id, rid, columns) for rid in order[at : at + size] if rid in sheets.rows(table_id)]
+            pause(0.001)
+        else:
+            return name, columns, out
+
+
+def _line(sheets: Sheets, table_id: str, rid: str, columns: Sequence[Mapping[str, Any]]) -> list[Any]:
+    line: list[Any] = []
+    cells = sheets.rows(table_id)[rid]["cells"]
+    for c in columns:
+        if c["type"] == "formula":
+            try:
+                line.append(sheets.get(table_id, rid, c["id"]))
+            except Bad as exc:
+                line.append(f"Cannot be worked out: {exc}")  # never a 0
+            except Blank:
+                line.append(None)
+        elif c["type"] in {"number", "money", "date"}:
+            line.append(sheets.typed(c, cells.get(c["id"])))
+        else:
+            line.append(sheets.words(c, cells.get(c["id"])) or None)
+    return line
 
 
 def heading(column: Mapping[str, Any]) -> str:
