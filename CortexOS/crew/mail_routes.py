@@ -158,6 +158,11 @@ def build_mail_router(crew: CrewApp, *, vault: Any = None, view: Any = None, gat
         with _plain_errors():
             return here().make_customer(thread_id, _person().name, str(body.get("account_id") or ""), str(body.get("name") or ""))
 
+    @router.post("/threads/{thread_id}/checked")
+    def checked(thread_id: str, body: dict[str, Any] = Depends(json_object), by: mail.Hand = Depends(hand)) -> dict[str, Any]:
+        with _plain_errors():
+            return here().checked(by, thread_id, body.get("seen"))
+
     @router.post("/threads/{thread_id}/draft")
     def prepare(thread_id: str) -> dict[str, Any]:
         with _plain_errors():
@@ -187,6 +192,12 @@ def build_mail_router(crew: CrewApp, *, vault: Any = None, view: Any = None, gat
         with _plain_errors():
             who = _person()
             return here().show(here().change_draft(draft_id, body.get("version"), body, who.name)["id"], who.id)
+
+    @router.post("/drafts/{draft_id}/choose")
+    def choose(draft_id: str, body: dict[str, Any] = Depends(json_object), by: mail.Hand = Depends(hand)) -> dict[str, Any]:
+        """A decision is the person's, so it needs their hand like a send does."""
+        with _plain_errors():
+            return here().show(here().choose(draft_id, body.get("version"), body.get("ask"), body.get("option"), by.name)["id"], by.id)
 
     @router.post("/drafts/{draft_id}/rewrite")
     def rewrite(draft_id: str, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
@@ -243,6 +254,8 @@ def build_mail_router(crew: CrewApp, *, vault: Any = None, view: Any = None, gat
         out = []
         for one in items:
             try:
+                if len(items) > 1 and (why := here().alone(one.get("key"))):
+                    raise mail.MailError(why, 409)
                 out.append({"ok": True, "send": here().press(by, one.get("key"), one.get("seal"), at)})
             except mail.MailError as exc:
                 if len(items) == 1:

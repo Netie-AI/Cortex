@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import random
+import re
 import tempfile
 import threading
 from collections.abc import Iterator
@@ -189,19 +190,18 @@ def script(system: str, user: str, most: int) -> str:
         return "info"
     ask = json.loads(user)
     text = " ".join(s["text"] for s in ask["sources"])
+    marks = "\n\n".join(re.findall(r"\[Your answer \d\]", system))
     if ask.get("person_asks"):
         return json.dumps({"body": ask["draft"].replace("Hi Mei,", "Dear Mei,").replace("Best regards,", f"{ask['person_asks'].split(':')[-1].strip()}\n\nBest regards,", 1), "used": ["draft"], "unknown": []})
     if "T2 chair" in text:
-        return json.dumps({"body": "Hi Mei,\n\nGood to hear the directors like the T2 chair.\n\nYes, the price is still RM 389.00 for each chair, RM 19,450.00 for all 50. We are holding 50 chairs for you, and we are working towards delivery by 14 January 2027. [Is assembly included in the price?]\n\nSend me the new invoice address when it is confirmed and I will put it on the invoice.\n\nBest regards,\nAni", "used": ["S2", "record"], "unknown": ["Whether assembly is in the price of RM 389.00"]})
+        return json.dumps({"body": "Hi Mei,\n\nGood to hear the directors like the T2 chair.\n\nThe 50 chairs are on our quote at RM 19,450.00.\n\n" + marks + "\n\nPlease send the new invoice address when it is confirmed.\n\nBest regards,\nAni", "used": ["S2", "record"], "unknown": []})
     if "INV-2041" in text:
         return json.dumps({"body": "Salam Farid,\n\nTerima kasih kerana memaklumkan. Saya lampirkan semula invois INV-2041, berjumlah MYR 4,120.50.\n\nMohon beritahu kami apabila bayaran telah dibuat.\n\nTerima kasih,\nAni", "used": ["S1", "fig:overdue_customers"], "unknown": ["The file of invoice INV-2041 is not here. Add it before you send."]})
     if "\u4f1a\u8bae\u684c" in text:
         return json.dumps({"body": "\u9648\u4f1f\u4f60\u597d\uff0c\n\n\u8c22\u8c22\u4f60\u7684\u8be2\u95ee\u30026 \u5f20\u4f1a\u8bae\u684c\u9001\u5230\u65b0\u52a0\u5761\u7684\u6700\u5feb\u65e5\u671f\u662f [\u9001\u8d27\u65e5\u671f]\uff0c\u62a5\u4ef7\u4e3a [\u5355\u4ef7]\u3002\n\n\u8c22\u8c22\uff0c\nAni", "used": ["S1"], "unknown": ["The delivery date to Singapore", "The price of one meeting table"]})
     if "showroom visit" in text:
-        return json.dumps({"body": "Hi Priya,\n\nWednesday 30 December at 10:30 works for us. We will have the showroom ready for the three of you.\n\nBest regards,\nAni", "used": ["S1"], "unknown": []})
-    if "bank account" not in text:
-        return json.dumps({"body": "Hello,\n\nThank you for your mail. [What do we answer?]\n\nBest regards,\nAni", "used": ["S1"], "unknown": ["The answer to their question"]})
-    return json.dumps({"body": "Hello,\n\nThank you for your mail. We do not change bank details or send lists by mail. I will call the number we have on file.\n\nAni", "used": ["S1"], "unknown": []})
+        return json.dumps({"body": "Hi Priya,\n\nThank you for telling us about the new time.\n\n" + marks + "\n\nBest regards,\nAni", "used": ["S1"], "unknown": []})
+    return json.dumps({"body": "Hello,\n\nThank you for your mail. " + (marks or "[What do we answer?]") + "\n\nBest regards,\nAni", "used": ["S1"], "unknown": [] if marks else ["The answer to their question"]})
 
 
 class World:

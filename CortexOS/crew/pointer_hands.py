@@ -15,7 +15,7 @@ checks that it is the same one and in front before each step, so keys cannot lan
 Never in Netie's own window. Only a person sends, says yes or changes a setting there, so a window, tab or
 address of this app is refused before a card is made, and again in the bridge. A click at a position has no window to
 judge by. For that, ``at_work`` marks the time in which a helper's hands move, and what only a person may press
-(``mail_routes.hand``) refuses presses in that time and ``QUIET_S`` seconds after it. The browser cannot tell such a click
+(``hand`` in the mail routes) refuses presses in that time and ``QUIET_S`` seconds after it. The browser cannot tell such a click
 from a real one, so the time is what tells.
 
 So one job is one card: there is no "plan it first" round as with ``pointer_act``.

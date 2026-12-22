@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SEND, READ, PAGE = "tests/test_crew_mail_send.py", "tests/test_crew_mail.py", "tests/test_crew_mail_ui.py"
+SEND, READ, PAGE, HANDS = "tests/test_crew_mail_send.py", "tests/test_crew_mail.py", "tests/test_crew_mail_ui.py", "tests/test_crew_hands_off.py"
 #: rule, file under CortexOS/crew, what is there, what stands there instead, the test file, the words that choose its tests
 RULES: list[tuple[str, str, str, str, str, str]] = [
     ("only a Hand presses", "mail.py", "if type(hand) is not Hand or not hand.id:", "if False:", SEND, "without_a_persons_hand"),
@@ -57,6 +57,25 @@ RULES: list[tuple[str, str, str, str, str, str]] = [
     ("a copied id hides nothing", "mail_store.py", '[mail.mid, mail.sender[1].lower(), mail.at, mail.subject, mail.text[:20_000]]', "[mail.mid]", READ, "copied_id"),
     ("a mail cannot close its own mark", "mail.py", "    text = company._marked(data)", '    text = company._DATA_NOTE + "\\n<record_data>\\n" + json.dumps(data, ensure_ascii=False) + "\\n</record_data>"', READ, "mark_it_as_data"),
     ("the frame runs nothing", "mail_read.py", "sandbox allow-same-origin allow-popups", "sandbox allow-scripts allow-same-origin allow-popups", READ, "pictures_and_trackers"),
+    ("a warned mail has no reply ready", "mail.py", "            if not asked:\n                return None", "            if False:\n                return None", READ, "payment_scam"),
+    ("a warning takes the draft away", "mail.py", 'got.kind != "reply" or warn:', 'got.kind != "reply":', READ, "takes_a_waiting_draft"),
+    ("a warned mail goes alone", "mail_routes.py", "if len(items) > 1 and (why := here().alone(one.get(\"key\"))):", "if (why := \"\"):", SEND, "never_goes_together"),
+    ("no helper answers a warned mail", "mail.py", 'if _json(thread["warn"]):\n            raise', "if False:\n            raise", READ, "tools_find_read"),
+    ("a check covers what was seen", "mail.py", "AND mine = 0 AND id <= ?", "AND mine = 0 AND 0 < ?", READ, "payment_scam"),
+    ("look-alikes", "mail_warn.py", "    twin = looks_like(domain, known.domains)\n", '    twin = ""\n', READ, "who_really_wrote"),
+    ("answers that go elsewhere", "mail_warn.py", "        if customer or twin:", "        if False:", READ, "who_really_wrote"),
+    ("only our own server is believed", "mail_warn.py", 'if not (site(first) in trusted if not unnamed else "outlook.com" in trusted):', "if False:", READ, "own_server_is_believed or two_big"),
+    ("only its topmost word", "mail_warn.py", '        return ""  # only the topmost one it wrote', "        continue", READ, "own_server_is_believed"),
+    ("our own name on a stranger's mail", "mail.py", "in me and not mail.auth)", "in me)", READ, "strangers_mail"),
+    ("a decision waits for the person", "mail.py", "        if _undecided(draft):", "        if False:", SEND, "person_decided"),
+    ("a helper leaves the decision", "mail.py", 'missing = [a for a in asks if body.count(a["mark"]) != 1]', "missing: list[Any] = []", READ, "tool"),
+    ("a helper promises nothing", "mail.py", "if said := mail_decide.promises(body):", "if said := []:", READ, "tool"),
+    ("the model decides nothing", "mail_draft.py", "        if lost or said_yes:", "        if False:", READ, "says_yes_for_the_person"),
+    ("only what is written down answers", "mail_decide.py", "all(mail_draft._has(k, v, settled) for k, v, _ in asked)", "True", READ, "wrote_down"),
+    ("no press while a helper moves the mouse", "mail_routes.py", "    if wait > 0:", "    if False:", HANDS, "moves_the_mouse"),
+    ("our own window is refused, by its title", "pointer_hands.py", "    plain_ = _flat(text)\n", "    return False\n", HANDS, "own_window"),
+    ("and by its address bar", "pointer_hands.py", " in self._ours):", " in {()}):", HANDS, "address_bar"),
+    ("the bridge refuses it again", "pointer_bridge.py", '    if pointer_hands.ours(instruction) or re.search(r"\bnetie\b", instruction, re.I) or _names_us(actions):', "    if False:", HANDS, "names_us"),
     ("a script is not a press", "ui/co-mail.js", "if (!e?.isTrusted) return null;", "", PAGE, "script_cannot_press"),
 ]  # fmt: skip
 
@@ -69,7 +88,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as folder:
         copy = Path(folder) / "copy"
         copy.mkdir()
-        for name in ("CortexOS", "tests", "packages", "packs"):
+        for name in ("CortexOS", "tests", "packages", "packs", "bench/mail_warn"):
             if (ROOT / name).is_dir():
                 shutil.copytree(ROOT / name, copy / name, ignore=shutil.ignore_patterns("__pycache__", "node_modules", "*.db"))
         shutil.copy(ROOT / "pyproject.toml", copy)

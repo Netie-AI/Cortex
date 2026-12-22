@@ -92,6 +92,12 @@ def until(page: Any, js: str) -> None:
     raise AssertionError(f"never true: {js}")
 
 
+def choose(page: Any, *labels: str) -> None:
+    for label in labels:
+        page.click(f".ml-asks button:text-is('{label}')")
+        page.wait_for_selector(f".ml-asks button[aria-pressed=true]:text-is('{label}')")
+
+
 def test_the_files_are_ascii_and_hold_no_outside_address() -> None:
     for name in ("co-mail.js", "co-mail.css"):
         text = (UI / name).read_text(encoding="utf-8")
@@ -104,10 +110,10 @@ def test_list_thread_customer_and_the_reply_under_it(site: Site) -> None:
     page.wait_for_selector(".ml-card")
     assert page.locator(".ml-row").count() == 5 and page.locator(".ml-row.is-on b").inner_text().startswith("Mei Lim")
     assert "two questions before we say yes" in page.locator(".ml-msg[open] .ml-text").first.inner_text().lower()
-    assert "Whether assembly is in the price" in page.locator(".ml-unknown").inner_text()
+    assert page.locator(".ml-asks section").count() == 3 and page.locator(".ml-asks [aria-pressed=true]").count() == 0
     page.wait_for_selector(".ml-side >> text=50 office chairs, model T2")
     assert "RM\u00a019,450" in page.locator(".ml-side").inner_text()
-    assert page.locator("[data-k=send]").is_disabled() and "still a blank" in page.locator(".ml-stop").inner_text()
+    assert page.locator("[data-k=send]").is_disabled() and page.locator(".ml-stop").inner_text() == "Choose your answer first."
     tops = [page.locator(s).bounding_box() for s in (".ml-box", ".ml-one", ".ml-side")]
     assert tops[0]["x"] + tops[0]["width"] <= tops[1]["x"] + 1 and tops[1]["x"] + tops[1]["width"] <= tops[2]["x"] + 1
 
@@ -115,7 +121,11 @@ def test_list_thread_customer_and_the_reply_under_it(site: Site) -> None:
 def test_one_press_sends_what_is_on_the_screen(site: Site) -> None:
     page = site.open()
     page.click("text=Priya Nair")
-    page.wait_for_selector(".ml-card >> text=works for us")
+    page.wait_for_selector(".ml-card .ml-body >> text=Your answer")
+    assert page.locator("[data-k=send]").is_disabled()
+    choose(page, "Another time", "Yes, 30 Dec 10:30")
+    page.wait_for_selector(".ml-card .ml-body >> text=Yes, Wednesday 30 December at 10:30 is fine for us.")
+    assert "Your answer" not in page.locator(".ml-body").inner_text() and "suggest another" not in page.locator(".ml-body").inner_text()
     shown = page.locator(".ml-card .ml-body").inner_text()
     site.world.here.undo_s = 0
     page.dblclick("[data-k=send]")
@@ -131,6 +141,7 @@ def test_undo_takes_it_back(site: Site) -> None:
     site.world.here.undo_s = 30
     page = site.open()
     page.click("text=Priya Nair")
+    choose(page, "No")
     page.click("[data-k=send]:not(:disabled)")
     page.click(".ml-sent >> text=Undo")
     page.wait_for_selector("[data-k=send]:not(:disabled)")
@@ -142,6 +153,11 @@ def test_a_script_cannot_press_and_a_draft_changed_behind_the_page_is_not_sent(s
     site.world.here.undo_s = 0
     page = site.open()
     page.click("text=Priya Nair")
+    page.wait_for_selector(".ml-asks")
+    page.evaluate("document.querySelector('.ml-asks button').click()")
+    page.wait_for_timeout(300)
+    assert page.locator(".ml-asks [aria-pressed=true]").count() == 0  # a script does not decide either
+    choose(page, "Yes, 30 Dec 10:30")
     page.wait_for_selector("[data-k=send]:not(:disabled)")
     page.evaluate("document.querySelector('[data-k=send]').click()")
     page.evaluate("document.querySelector('[data-k=send]').dispatchEvent(new MouseEvent('click', { bubbles: true }))")
@@ -159,7 +175,13 @@ def test_a_script_cannot_press_and_a_draft_changed_behind_the_page_is_not_sent(s
 def test_change_it_saves_what_is_typed_and_sends_exactly_that(site: Site) -> None:
     site.world.here.undo_s = 0
     page = site.open()
-    page.click(".ml-blank")
+    choose(page, "Yes, 14 Jan", "Yes, RM 389.00")
+    page.click(".ml-asks section:nth-child(3) button:text-is('No')")
+    page.click("[data-k=change]")
+    gone = page.locator(".ml-area").input_value()
+    assert "Your answer" not in gone and "I am sorry, that is not possible." in gone
+    page.click(".ml-area")
+    page.keyboard.press("Control+Home")
     page.keyboard.type("Assembly is included \u2013 \u514d\u8d39.")  # typed over the blank, which was selected
     page.fill("[aria-label=Copy]", "Aida Yusof <aida@tembusu.example>")
     page.set_input_files(".ml-card input[type=file]", {"name": "Quote T2.pdf", "mimeType": "application/pdf", "buffer": b"%PDF quote"})
@@ -177,17 +199,23 @@ def test_change_it_saves_what_is_typed_and_sends_exactly_that(site: Site) -> Non
 def test_several_at_once_shows_each_mail_and_sends_the_ticked_ones(site: Site) -> None:
     site.world.here.undo_s = 0
     page = site.open()
-    for _ in range(3):
-        page.keyboard.press("x")
-        page.keyboard.press("j")
-        page.wait_for_timeout(250)
-    page.keyboard.press("x")
-    page.click("text=Read and send 4")
-    page.wait_for_selector(".ml-review li >> nth=3")
+    page.wait_for_selector(".ml-row")
+    has = lambda: page.evaluate("[...document.querySelectorAll('.ml-row')].map((r) => [r.querySelector('b').textContent, !!r.querySelector('.check'), r.querySelector('.ml-row__f em')?.textContent || ''])")  # noqa: E731
+    before = {n: (c, t) for n, c, t in has()}
+    assert before["Priya Nair"] == (False, "Your choice") and before["Accounts"] == (False, "Check first") and before["Farid Osman"][0] is True
+    page.keyboard.press("x")  # the first one still has decisions, so the key does nothing
+    page.click("text=Priya Nair")
+    choose(page, "Yes, 30 Dec 10:30")
+    until(page, "[...document.querySelectorAll('.ml-row')].some((r) => r.textContent.includes('Priya') && r.querySelector('.check'))")
+    for name in ("Priya Nair", "Farid Osman"):
+        page.locator(".ml-row", has_text=name).locator(".check").click()
+    page.click("text=Read and send 2")
+    page.wait_for_selector(".ml-review li >> nth=1")
     ticks = page.locator(".ml-review .check")
-    assert [ticks.nth(i).is_checked() for i in range(4)] == [False, False, False, True]  # two have a blank, one promises a file it does not have
     assert "Please pay" not in page.locator(".ml-review").inner_text() and "INV-2041" in page.locator(".ml-review").inner_text()
-    ticks.nth(1).check()
+    assert sorted(ticks.nth(i).is_checked() for i in range(2)) == [False, True]  # one promises a file it does not have
+    for i in range(2):
+        ticks.nth(i).check()
     page.click("text=Send 2 mails")
     page.wait_for_timeout(400)
     site.due()
@@ -216,6 +244,11 @@ def test_keys(site: Site) -> None:
     page.keyboard.press("j")
     page.keyboard.press("j")
     page.wait_for_timeout(500)
+    page.keyboard.press("Enter")
+    assert page.evaluate("document.activeElement.textContent") == "Yes, 30 Dec 10:30"  # first what the person has to decide
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".ml-asks [aria-pressed=true]")
+    page.evaluate("document.activeElement.blur()")
     page.keyboard.press("Enter")
     assert page.evaluate("document.activeElement.dataset.k") == "send"
     page.keyboard.press("r")
@@ -305,3 +338,20 @@ def test_nothing_spills_at_any_width(site: Site, wide: int) -> None:
     last = page.locator(".ml-tabs__more").bounding_box()
     box = page.locator(".ml-box").bounding_box()
     assert last["x"] + last["width"] <= box["x"] + box["width"]
+
+
+def test_a_warned_mail_says_call_them_and_has_nothing_ready(site: Site) -> None:
+    page = site.open()
+    page.click("text=Our bank details have changed")
+    page.wait_for_selector(".ml-warn")
+    said = page.locator(".ml-warn").inner_text()
+    assert "This looks like payment fraud" in said and "Call them on a number you already have before you pay" in said
+    assert page.locator(".ml-card .ml-body").count() == 0 and page.locator("text=Let Netie write one").count() == 0
+    assert page.locator(".ml-warn").bounding_box()["y"] < page.locator(".ml-msg").first.bounding_box()["y"]
+    page.click("text=Write a reply")
+    page.wait_for_selector(".ml-area")
+    assert "We do not act on payment details that come by mail." in page.locator(".ml-area").input_value()
+    page.keyboard.press("Escape")
+    page.click(".ml-warn >> text=I called, it is real")
+    page.click("text=Yes, I called and it is real")
+    page.wait_for_selector(".ml-warn", state="detached")

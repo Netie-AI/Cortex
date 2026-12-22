@@ -38,9 +38,11 @@ from CortexOS.crew import (
     bots,
     companies,
     company,
+    mail_decide,
     mail_draft,
     mail_read,
     mail_store,
+    mail_warn,
     mail_wire,
     outputs,
 )
@@ -163,6 +165,7 @@ class Mail:
         self.working = ""
         self.wake = threading.Event()
         self._index: tuple[float, dict[str, str], dict[str, str], dict[str, str]] = (0.0, {}, {}, {})
+        self._people: dict[str, str] = {}
         self._guard = threading.Lock()
 
     # -- small things
@@ -368,7 +371,8 @@ class Mail:
                     for uid, raw, mail in read:
                         if mail is None:
                             continue
-                        mine = folder["role"] == "sent" or mail.sender[1].lower() in me
+                        mail.auth = "" if folder["role"] == "sent" else mail_warn.failed(mail.trace, [account["imap_host"], mail_warn.receiver(mail.trace)])
+                        mine = folder["role"] == "sent" or (mail.sender[1].lower() in me and not mail.auth)  # our own name on a stranger's mail
                         message, thread, is_new = self.store.take(account["id"], mail, raw, mine=mine, seen=about[uid][1] or mine, whole=group is small, size=about[uid][0])
                         db.execute("INSERT OR REPLACE INTO places (folder_id, uid, message_id) VALUES (?, ?, ?)", (folder["id"], uid, message))
                         new += is_new
@@ -433,6 +437,7 @@ class Mail:
         touched: set[int] = set()
         with self.store.change():
             for raw, mail in mails:
+                mail.auth = mail_warn.failed(mail.trace, [mail_warn.receiver(mail.trace)])
                 _, thread, is_new = self.store.take(rid, mail, raw, mine=mail.sender[1].lower() in me, seen=True)
                 new += is_new
                 touched.add(thread)
@@ -492,6 +497,7 @@ class Mail:
         if now().timestamp() - at < 20:
             return exact, sites, names
         exact, sites, names = {}, {}, {}
+        people: dict[str, str] = {}
         twice: set[str] = set()
 
         def site(domain: str, rid: str) -> None:
@@ -513,13 +519,20 @@ class Mail:
                         site(re.sub(r"^https?://", "", str(r.get("website") or ""), flags=re.I).split("/")[0].split(":")[0], rid)
                     if r.get("email"):
                         exact.setdefault(r["email"].lower(), rid)
+                        people.setdefault(" ".join(r["name"].split()).casefold(), r["email"].lower())
                         site(r["email"].rsplit("@", 1)[-1], rid)
                 offset += 200
                 if offset >= got["total"]:
                     break
         sites = {d: r for d, r in sites.items() if d not in twice}
-        self._index = (now().timestamp(), exact, sites, names)
+        self._index, self._people = (now().timestamp(), exact, sites, names), people
         return exact, sites, names
+
+    def known(self) -> mail_warn.Known:
+        """Who the company knows: its record, and everybody it wrote to."""
+        exact, sites, names = self._known()
+        wrote = {a.rsplit("@", 1)[-1].lower() for r in self.store.rows("SELECT DISTINCT to_people FROM messages WHERE mine = 1") for _, a in _json(r["to_people"]) if a}
+        return mail_warn.Known({a: names.get(c, "") for a, c in exact.items()}, self._people, frozenset(mail_warn.site(d) for d in {*sites, *(a.rsplit("@", 1)[-1] for a in [*exact, *self.me()]), *wrote}))
 
     def forget_index(self) -> None:
         self._index = (0.0, {}, {}, {})
@@ -535,6 +548,7 @@ class Mail:
         """Work the row of each thread out again from its mails."""
         me = self.me()
         moved = {r["address"]: r["kind"] for r in self.store.rows("SELECT address, kind FROM senders")}
+        known = self.known()
         with self.store.change() as db:
             for tid in threads:
                 rows = self.store.messages(tid)
@@ -553,16 +567,21 @@ class Mail:
                 else:
                     kind_by = "rule"
                 who = [n or a for n, a in dict.fromkeys((r["from_name"], r["from_addr"]) for r in reversed(incoming))][:3] or ["To " + ", ".join(n or a for n, a in to[:2])]
+                warn: dict[str, dict[str, str]] = {}
+                for r in incoming:
+                    if not r["checked"]:
+                        for w in mail_warn.look(r, known, reply_to=[a for _, a in _json(r["reply_to"]) if a]):
+                            warn.setdefault(w["kind"], w)
                 files = sum(1 for r in rows for f in _json(r["files"]) if not f["inline"])
                 body = last["new"] or last["text"]
                 hello, _, rest = body.partition("\n")
                 preview = line((rest if rest.strip() and len(hello) < 45 and hello.rstrip().endswith((",", "\uff0c", ":", "\uff1a", "!")) else body)[:600], 200)
                 db.execute(
-                    "UPDATE threads SET subject = ?, last_at = ?, count = ?, unread = ?, who = ?, preview = ?, files = ?, kind = ?, why = ?, kind_by = ?, sure = ?, last_message = ?, last_in = ?, account = ?, account_by = ? WHERE id = ?",
-                    (rows[0]["subject"] or "(no subject)", last["at"], len(rows), sum(1 for r in rows if not r["seen"]), ", ".join(who), preview, files, got.kind, got.why, kind_by, got.sure, last["id"], other["id"] if other else 0, account, by if account else "", tid),
+                    "UPDATE threads SET subject = ?, last_at = ?, count = ?, unread = ?, who = ?, preview = ?, files = ?, kind = ?, why = ?, kind_by = ?, sure = ?, last_message = ?, last_in = ?, account = ?, account_by = ?, warn = ? WHERE id = ?",
+                    (rows[0]["subject"] or "(no subject)", last["at"], len(rows), sum(1 for r in rows if not r["seen"]), ", ".join(who), preview, files, got.kind, got.why, kind_by, got.sure, last["id"], other["id"] if other else 0, account, by if account else "", json.dumps(list(warn.values())), tid),
                 )  # fmt: skip
                 # Answered somewhere else, or no answer needed any more: what Netie wrote for it goes. A person's own words stay.
-                if last["mine"] or got.kind != "reply":
+                if last["mine"] or got.kind != "reply" or warn:
                     db.execute("UPDATE drafts SET state = 'gone' WHERE thread_id = ? AND state = 'ready' AND by_whom = 'Netie' AND id NOT IN (SELECT draft_id FROM outbox WHERE state IN ('waiting', 'sending', 'unknown'))", (tid,))
 
     def move_sender(self, thread_id: Any, kind: str, who: str) -> dict[str, Any]:
@@ -578,6 +597,16 @@ class Mail:
             self.settle([r[0] for r in db.execute("SELECT DISTINCT thread_id FROM messages WHERE from_addr = ?", (address,))])
         self.wake.set()
         return {"address": address, "kind": kind}
+
+    def checked(self, hand: Hand, thread_id: Any, seen: Any) -> dict[str, Any]:
+        """The person called and it is real. What they saw, up to the mail ``seen``, is quiet from now on; a newer one is looked at."""
+        thread = self._thread(thread_id)
+        with self.store.change() as db:
+            db.execute("UPDATE messages SET checked = ? WHERE thread_id = ? AND mine = 0 AND id <= ?", (hand.name, thread["id"], _whole(seen)))
+            self.settle([thread["id"]])
+        self._audit(hand.name, "checked a mail with a payment warning", f"thread {thread['id']}")
+        self.wake.set()
+        return {"id": thread["id"]}
 
     def done(self, thread_id: Any, yes: bool) -> None:
         thread = self._thread(thread_id)
@@ -642,7 +671,7 @@ class Mail:
         out = []
         for n, r in enumerate(rows[-6:]):
             who = "your" if r["mine"] else f"{r['from_name'] or r['from_addr']}'s"
-            out.append(Source(f"S{n + 1}", f"{who} mail of {_day(r['at'])}", f"{r['subject']}\n{r['new'] or r['text']}", bool(r["mine"])))
+            out.append(Source(f"S{n + 1}", f"{who} mail of {_day(r['at'])}", f"{r['subject']}\n{r['new'] or r['text']}", bool(r["mine"]), settled=" ".join(s for s in re.split(r"(?<=[.!?\uff1f\u3002])\s*|\n+", r["new"] or r["text"]) if not s.rstrip().endswith(("?", "\uff1f"))) if r["mine"] else ""))
         given: dict[str, Any] = {}
         name = ""
         if thread is not None and thread["account"]:
@@ -654,7 +683,7 @@ class Mail:
                 name = told["account"]["name"]
                 deal: Any = next((d for d in told["deals"] if d["stage"] not in {"won", "lost"}), {})
                 given = {"name": name, "next_step": deal.get("next_step")}
-                out.append(Source("record", f"the record of {name}", _record_text(told), True, f"#/customers/{thread['account']}"))
+                out.append(Source("record", f"the record of {name}", _record_text(told), True, f"#/customers/{thread['account']}", settled="\n".join([told["account"].get("about") or "", *(n["text"] for n in told["notes"][-20:])])))
         view = self._view()
         for tile in (view or {}).get("tiles") or []:
             rows_ = [r for r in tile.get("rows") or [] if isinstance(r, Mapping)]
@@ -665,7 +694,7 @@ class Mail:
                 when = str((view or {}).get("as_of") or (view or {}).get("read_at") or "")[:10]
                 money = f" Amounts are in {tile['currency']}." if tile.get("currency") else ""
                 text = "\n".join("; ".join(f"{str(k).replace('_', ' ')}: {_money_words(k, v, tile.get('currency'))}" for k, v in r.items() if v is not None) for r in mine[:60])
-                out.append(Source(f"fig:{tile.get('id')}", f"{tile.get('title')}, read {_day(when)}", f"{tile.get('title')}, read {when}.{money}\n{text}", True, f"#/numbers?figure={tile.get('id')}"))
+                out.append(Source(f"fig:{tile.get('id')}", f"{tile.get('title')}, read {_day(when)}", f"{tile.get('title')}, read {when}.{money}\n{text}", True, f"#/numbers?figure={tile.get('id')}", settled=text))
         return out, given
 
     def _view(self) -> Mapping[str, Any] | None:
@@ -703,15 +732,23 @@ class Mail:
         sign = (account["name"] if account and account["kind"] == "imap" else "") or self.brand()
         given["sender"] = sign if sign != self.brand() else None
         given["contact"] = last["from_name"] if not last["mine"] else (_json(last["to_people"]) or [["", ""]])[0][0]
-        made = None
-        if asked or self._may_ask():
-            made = self._write(sources, sign)
+        to, notes = self._answer_to(rows)
+        text = last["new"] or last["text"]
+        who = given["contact"] or last["from_name"] or last["from_addr"].split("@")[0]
+        if _json(thread["warn"]):
+            if not asked:
+                return None  # no answer waits under a mail like this
+            made = mail_draft.Written(mail_decide.wary(text, line(who, 80), sign), "rules", [], [], [])
+            return self._keep_draft(thread, old, last, to, made, notes, sources, "Netie")
+        asks = mail_decide.find(text, sources) if not last["mine"] else []
+        made = self._write(sources, sign, marks=[a["mark"] for a in asks]) if asked or self._may_ask() else None
+        if made is None and asks:
+            made = mail_draft.Written(mail_decide.plain(text, line(who, 80), asks, sign), "rules", [], [q for q in mail_draft.questions(text) if q not in {a["question"] for a in asks}], [])
         if made is None:
             made = mail_draft.by_rule(given, last, company=self.brand())
-        to, notes = self._answer_to(rows)
-        return self._keep_draft(thread, old, last, to, made, notes, sources, "Netie")
+        return self._keep_draft(thread, old, last, to, made, notes, sources, "Netie", asks)
 
-    def _write(self, sources: Sequence[Source], sign: str, **more: str) -> mail_draft.Written | None:
+    def _write(self, sources: Sequence[Source], sign: str, **more: Any) -> mail_draft.Written | None:
         if self.model is None:
             return None
         try:
@@ -720,12 +757,12 @@ class Mail:
             log.warning("mail: no draft from the model: %s", type(exc).__name__)
             return None
 
-    def _keep_draft(self, thread: Mapping[str, Any], old: sqlite3.Row | None, last: Mapping[str, Any], to: list[list[str]], made: mail_draft.Written, notes: list[str], sources: Sequence[Source], by: str) -> dict[str, Any]:
+    def _keep_draft(self, thread: Mapping[str, Any], old: sqlite3.Row | None, last: Mapping[str, Any], to: list[list[str]], made: mail_draft.Written, notes: list[str], sources: Sequence[Source], by: str, asks: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
         subject = last["subject"] if mail_store.is_answer(last["subject"]) else f"Re: {last['subject']}".strip()
         values = {
             "account_id": self._sender_account(thread), "answers": last["id"], "to_people": json.dumps(to), "subject": line(subject, 300), "body": made.body, "quote": self._quote(last),
             "by_whom": by, "made_by": made.made_by, "used": json.dumps(mail_draft.shown_sources(made.used, sources)), "unknown": json.dumps(made.unknown), "blanks": json.dumps(mail_draft.blanks(made.body)),
-            "notes": json.dumps([*notes, *made.notes]), "at": stamp(self.clock()),
+            "notes": json.dumps([*notes, *made.notes]), "asks": json.dumps(list(asks)), "at": stamp(self.clock()),
         }  # fmt: skip
         with self.store.change() as db:
             fresh = db.execute("SELECT version, by_whom FROM drafts WHERE id = ? AND state = 'ready'", (old["id"],)).fetchone() if old is not None else None
@@ -809,6 +846,30 @@ class Mail:
             self.store.set("drafts", draft["id"], version=draft["version"] + 1, by_whom=who, at=stamp(self.clock()), **values)
         return dict(self._draft(draft["id"]))
 
+    def choose(self, draft_id: Any, version: Any, ask_id: Any, option: Any, who: str) -> dict[str, Any]:
+        """The person decided. The sentence of that choice goes into its gap; choosing again changes it.
+
+        The text is still Netie's: when they answer from their phone, or a new mail comes, it goes and is asked again.
+        """
+        draft = self._free(draft_id, version)
+        asks = _json(draft["asks"])
+        ask = next((a for a in asks if a["id"] == ask_id), None)
+        if ask is None or type(option) is not int or not 0 <= option < len(ask["options"]):
+            raise MailError("That choice is not on this draft.")
+        body = mail_decide.choose(draft["body"], asks, ask, option)
+        if body is None:
+            raise MailError("The place for this answer is not in the text any more. Write it by hand.", 409)
+        ask["chosen"] = option
+        kept = [b for b in dict.fromkeys([*_json(draft["blanks"]), *mail_draft.blanks(ask["options"][option]["text"])]) if b in body]
+        self.store.set("drafts", draft["id"], version=draft["version"] + 1, body=body, asks=json.dumps(asks), blanks=json.dumps(kept), at=stamp(self.clock()))
+        self._audit(who, "chose an answer", f"draft {draft['id']}", "ok")
+        return dict(self._draft(draft["id"]))
+
+    def alone(self, key: Any) -> str:
+        """Why this one cannot go together with others, or nothing."""
+        row = self.store.row("SELECT t.warn FROM keys k JOIN drafts d ON d.id = k.draft_id JOIN threads t ON t.id = d.thread_id WHERE k.key = ?", (str(key),))
+        return "Not sent. There is a warning on this mail. Read it and answer it by itself." if row is not None and _json(row["warn"]) else ""
+
     def rewrite(self, draft_id: Any, version: Any, words: str, who: str) -> dict[str, Any]:
         """Change it in the person's words. What they say counts as known."""
         draft = self._free(draft_id, version)
@@ -821,9 +882,9 @@ class Mail:
         rows = self.store.messages(thread["id"]) if thread is not None else []
         sources, _ = self.sources(thread, rows)
         account = self.store.row("SELECT * FROM accounts WHERE id = ?", (draft["account_id"],))
-        made = self._write(sources, (account["name"] if account else "") or self.brand(), before=draft["body"], wish=words)
+        made = self._write(sources, (account["name"] if account else "") or self.brand(), before=draft["body"], wish=words, marks=[a["mark"] for a in _json(draft["asks"]) if a["mark"] in draft["body"]])
         if made is None:
-            raise MailError("That change did not work out: it needed something that is in no mail, record or figure. Change the text by hand.", 422)
+            raise MailError("That change did not work out: it needed something that is in no mail, record or figure, or it decided something for you. Change the text by hand.", 422)
         self._free(draft["id"], draft["version"])
         shown = mail_draft.shown_sources([u for u in made.used if u != "draft"], [*sources, Source("you", "what you asked for", words, True)])
         self.store.set("drafts", draft["id"], version=draft["version"] + 1, body=made.body, unknown=json.dumps(made.unknown), blanks=json.dumps(mail_draft.blanks(made.body)), used=json.dumps(shown), made_by="model", by_whom=who, at=stamp(self.clock()))
@@ -883,7 +944,7 @@ class Mail:
         seal, key = self.seal(draft, exact), uuid.uuid4().hex
         out = {
             "id": draft["id"], "thread": draft["thread_id"], "version": draft["version"], **exact, "by": draft["by_whom"], "made_by": draft["made_by"], "used": _json(draft["used"]), "unknown": _json(draft["unknown"]),
-            "blanks": _json(draft["blanks"]), "notes": _json(draft["notes"]), "at": draft["at"], "can_send": bool(exact["from"][1]), "stop": self._stop(draft, exact), "warn": self._warn(exact), "seal": seal, "key": "",
+            "blanks": _json(draft["blanks"]), "notes": _json(draft["notes"]), "asks": [a for a in _json(draft["asks"]) if (a["mark"] if a["chosen"] is None else a["options"][a["chosen"]]["text"]) in draft["body"]], "at": draft["at"], "can_send": bool(exact["from"][1]), "stop": self._stop(draft, exact), "warn": self._warn(exact), "seal": seal, "key": "",
         }  # fmt: skip
         if draft["state"] == "ready" and self._held(draft["id"]) is None:
             with self.store.change() as db:
@@ -899,6 +960,8 @@ class Mail:
             return "Say who it goes to."
         if not exact["body"].strip():
             return "There are no words in it yet."
+        if _undecided(draft):
+            return "Choose your answer first."
         left = [b for b in _json(draft["blanks"]) if b in exact["body"]]
         if left:
             return f"There is still a blank to fill: {', '.join(b.strip('[]?. ') for b in left[:3])}."
@@ -1172,7 +1235,7 @@ class Mail:
     def listed(self, **asked: Any) -> dict[str, Any]:
         got = self.store.find(**asked)
         _, _, names = self._known()
-        return {"total": got["total"], "items": [{**{k: r[k] for k in ("id", "subject", "last_at", "count", "unread", "who", "preview", "files", "kind", "why", "sending")}, "customer": names.get(r["account"], ""), "customer_id": r["account"] if r["account"] in names else "", "done": r["done_message"] >= r["last_message"], "draft": r["draft_id"], "draft_made": r["draft_made"], "draft_by": r["draft_by"]} for r in got["items"]]}
+        return {"total": got["total"], "items": [{**{k: r[k] for k in ("id", "subject", "last_at", "count", "unread", "who", "preview", "files", "kind", "why", "sending")}, "customer": names.get(r["account"], ""), "customer_id": r["account"] if r["account"] in names else "", "done": r["done_message"] >= r["last_message"], "draft": r["draft_id"], "draft_made": r["draft_made"], "draft_by": r["draft_by"], "warn": bool(_json(r["warn"])), "open": bool(r["draft_id"]) and _undecided({"asks": r["draft_asks"], "body": r["draft_body"]})} for r in got["items"]]}
 
     def own_drafts(self) -> dict[str, Any]:
         """Drafts that belong to no thread yet, and every send that is not over."""
@@ -1192,12 +1255,19 @@ class Mail:
         last = next((r for r in reversed(rows) if not r["mine"]), rows[-1])
         far = _json(last["to_people"])[0] if last["mine"] and _json(last["to_people"]) else [last["from_name"], last["from_addr"]]
         return {
-            "id": row["id"], "subject": row["subject"], "kind": row["kind"], "why": row["why"], "done": row["done_message"] >= row["last_message"], "customer_id": row["account"] if row["account"] in names else "",
+            "id": row["id"], "subject": row["subject"], "kind": row["kind"], "why": row["why"], "warn": _json(row["warn"]), "call": mail_warn.CALL, "phone": self._phone(row["account"]), "done": row["done_message"] >= row["last_message"], "customer_id": row["account"] if row["account"] in names else "",
             "customer": names.get(row["account"], ""), "sender": far, "account_id": row["account_id"],
             "messages": [{"id": r["id"], "from": [r["from_name"], r["from_addr"]], "to": _json(r["to_people"]), "cc": _json(r["cc_people"]), "at": r["at"], "mine": bool(r["mine"]), "seen": bool(r["seen"]), "text": r["text"], "new": r["new"], "html": bool(r["html"]),
                           "files": _json(r["files"]), "problems": _json(r["problems"]), "whole": bool(r["whole"]), "size": r["size"]} for r in rows],
             "draft": self.show(draft["id"], person_id) if draft else None, "send": self.sending(send["id"]) if send else None,
         }  # fmt: skip
+
+    def _phone(self, account: str) -> str:
+        """The number that is on record. Never one from the mail."""
+        try:
+            return str(company.live.get("accounts", account).get("phone") or "") if account else ""
+        except company.CompanyError:
+            return ""
 
     # -- the round
 
@@ -1222,7 +1292,7 @@ class Mail:
                     self.store.set("threads", t["id"], kind=got.kind, why=got.why, kind_by="model", sure=1)
         since = stamp(self.clock() - timedelta(days=READY_DAYS))
         todo = self.store.rows(
-            "SELECT t.id FROM threads t WHERE t.kind = 'reply' AND t.done_message < t.last_message AND t.last_at >= ? AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND (d.answers = t.last_in OR d.state = 'ready' AND d.by_whom != 'Netie')) ORDER BY t.last_at DESC LIMIT ?", (since, most),
+            "SELECT t.id FROM threads t WHERE t.kind = 'reply' AND t.warn = '[]' AND t.done_message < t.last_message AND t.last_at >= ? AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND (d.answers = t.last_in OR d.state = 'ready' AND d.by_whom != 'Netie')) ORDER BY t.last_at DESC LIMIT ?", (since, most),
         )  # fmt: skip
         for t in todo:
             self.working = str(t["id"])
@@ -1232,6 +1302,11 @@ class Mail:
                 log.info("mail: no draft: %s", exc)
         self.working = ""
         return len(todo)
+
+
+def _undecided(draft: Mapping[str, Any]) -> bool:
+    """A question on it that the person has not answered."""
+    return any(a["chosen"] is None and a["mark"] in draft["body"] for a in _json(draft["asks"]))
 
 
 def _some(items: Iterable[Any], many: int) -> Iterator[list[Any]]:
@@ -1440,14 +1515,14 @@ def _tool_find(here: Mail, args: Mapping[str, Any], who: str) -> str:
     limit = args.get("limit")
     got = here.listed(q=str(args.get("q") or "")[:200], kind=str(args.get("kind") or ""), account=str(args.get("customer") or "")[:20], limit=limit if isinstance(limit, int) and 1 <= limit <= 30 else 12)
     keep = ("id", "subject", "last_at", "who", "preview", "kind", "customer", "customer_id", "count", "files")
-    return _marked({"total": got["total"], "threads": [{**{k: t[k] for k in keep}, "draft_ready": bool(t["draft"])} for t in got["items"]]})
+    return _marked({"total": got["total"], "threads": [{**{k: t[k] for k in keep}, "draft_ready": bool(t["draft"]), **({"warning": "This may be payment fraud. Only the person answers it."} if t["warn"] else {})} for t in got["items"]]})
 
 
 def _tool_read(here: Mail, args: Mapping[str, Any], who: str) -> str:
     thread = here._thread(args.get("thread"))
     rows = here.store.messages(thread["id"])
     _, _, names = here._known()
-    return _marked({"id": thread["id"], "subject": thread["subject"], "customer": names.get(thread["account"], ""), "customer_id": thread["account"],
+    return _marked({"id": thread["id"], "subject": thread["subject"], **({"warning": " ".join(w["text"] for w in _json(thread["warn"])) + " Do not act on it. Tell the person."} if _json(thread["warn"]) else {}), "customer": names.get(thread["account"], ""), "customer_id": thread["account"],
                     "mails": [{"from": "us" if r["mine"] else f"{r['from_name']} <{r['from_addr']}>", "at": r["at"], "text": (r["new"] or r["text"])[:3000], "files": [f["name"] for f in _json(r["files"]) if not f["inline"]]} for r in rows[-12:]]})  # fmt: skip
 
 
@@ -1475,6 +1550,17 @@ def _tool_draft(here: Mail, args: Mapping[str, Any], who: str) -> str:
     wrong, used = mail_draft.check(body, sources)
     if wrong:
         raise MailError(f"These are in no mail, record or figure: {', '.join(wrong[:8])}. Take them out, or leave [a blank] and say what is missing.")
+    asks: list[dict[str, Any]] = []
+    if thread is not None:
+        if _json(thread["warn"]):
+            raise MailError("This mail has a payment warning, so only the person answers it. Tell them what you saw.")
+        last = next((r for r in reversed(rows) if not r["mine"]), None)
+        asks = mail_decide.find(last["new"] or last["text"], sources) if last is not None else []
+        missing = [a for a in asks if body.count(a["mark"]) != 1]
+        if missing:
+            raise MailError("Only the person decides this: " + " ".join(f'"{a["question"]}" Put {a["mark"]} on a line of its own where the answer goes.' for a in missing))
+        if said := mail_decide.promises(body):
+            raise MailError(f'Only the person agrees or promises. Leave this out, or leave [a blank]: "{said[0]}"')
     made = mail_draft.Written(body + "\n", "helper", used, [b.strip("[]") for b in mail_draft.blanks(body)], [])
     if thread is not None:
         old = here.store.row("SELECT * FROM drafts WHERE thread_id = ? AND state = 'ready'", (thread["id"],))
@@ -1484,7 +1570,7 @@ def _tool_draft(here: Mail, args: Mapping[str, Any], who: str) -> str:
             raise MailError("The answer to this mail is already being sent.")
         last = next((r for r in reversed(rows) if not r["mine"]), rows[-1])
         to, notes = here._answer_to(rows)
-        draft = here._keep_draft(thread, old, last, to, made, notes, sources, who)
+        draft = here._keep_draft(thread, old, last, to, made, notes, sources, who, asks)
         if draft["by_whom"] != who:
             raise MailError("The person began to write this answer meanwhile. Tell them what you would add.")
         if old is not None:

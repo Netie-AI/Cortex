@@ -169,6 +169,10 @@ class Mail:
     bulk: bool = False
     auto: bool = False
     problems: list[str] = field(default_factory=list)
+    #: The lines mail servers added: ``received`` and ``authentication-results``, the topmost first.
+    trace: dict[str, list[str]] = field(default_factory=dict)
+    #: What the person's own mail server said was wrong with the sender. Filled in by ``mail.py``, which knows the server.
+    auth: str = ""
 
 
 def _people(values: list[str]) -> list[tuple[str, str]]:
@@ -285,6 +289,7 @@ def read(raw: bytes, *, whole: bool = True) -> Mail:
     out.to, out.cc = _people(head.get("to", [])), _people(head.get("cc", []))
     out.bulk = bool(head.get("list-unsubscribe") or head.get("list-id")) or first("precedence").strip().lower() in {"bulk", "list", "junk"}
     out.auto = first("auto-submitted").strip().lower() not in {"", "no"} or bool(head.get("x-autoreply") or head.get("x-auto-response-suppress") and not out.bulk and head.get("x-failed-recipients"))
+    out.trace = {k: [line(v, 2000) for v in head.get(k, [])[:6]] for k in ("received", "authentication-results")}
     plain: list[str] = []
     rich: list[str] = []
     for n, part, data in parts:
