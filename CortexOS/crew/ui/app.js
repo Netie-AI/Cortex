@@ -257,11 +257,47 @@ async function showFile(path) {
   box.querySelector("[data-x]").onclick = () => box.close(); box.showModal();
 }
 
+/* ---- work map: learn someone's work, with their agreement ---- */
+const MAP = "/work-map/people", iso = (d) => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const words = (v) => String(v || "").split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
+async function mapHome() {
+  const box = $("mapBox"), people = await api(MAP);
+  box.innerHTML = `<h2>Find work to hand over</h2><p>With someone's agreement, see which jobs they repeat, then give them to a helper one at a time.</p><ul class="say"><li><b>Kept:</b> app names, file names, websites and minutes.</li><li><b>Never kept:</b> passwords, typing, messages, screenshots, personal chat, banking or health.</li><li>The person can pause it, see every row, or delete everything.</li></ul>${people.map((p) => `<div class="row"><div><b>${esc(p.name)}</b><small>${esc(p.start)} to ${esc(p.end)}${p.paused ? ". Paused" : ""}</small></div><button class="btn" type="button" data-person="${esc(p.id)}">Open</button></div>`).join("")}<div class="box__do"><button class="btn" type="button" data-map="close">Close</button><button class="btn btn--main" type="button" data-map="new">Start with a person</button></div>`;
+  if (!box.open) box.showModal();
+}
+function mapForm() {
+  const box = $("mapBox"), now = new Date();
+  box.innerHTML = `<form><h2>Agreement</h2><p class="mute">Fill this in together with the person.</p><label class="field">Their name<input name="name" required maxlength="80" /></label><label class="field">Why<input name="purpose" required maxlength="300" value="Find repeat jobs a helper can do" /></label><label class="field">Who else can see it<input name="seen_by" required maxlength="200" placeholder="Nobody, or names" /></label><div class="two"><label class="field">From<input name="start" type="date" required value="${iso(now)}" /></label><label class="field">Until (31 days at most)<input name="end" type="date" required value="${iso(new Date(now.getTime() + 29 * 864e5))}" /></label></div><label class="field">Work folders, one per line<textarea name="folders" required placeholder="C:\\Work\\Reports"></textarea></label><label class="field">Words to leave out<input name="excluded" placeholder="salary, family" /></label><label class="agree"><input type="checkbox" name="agreed" required /><span>The person has read this and agrees. If the files belong to a company, that company has agreed in writing.</span></label><p class="err" role="alert"></p><div class="box__do"><button class="btn" type="button" data-map="home">Back</button><button class="btn btn--main" type="submit">Save agreement</button></div></form>`;
+  const f = box.querySelector("form"), v = (n) => f.elements[n].value.trim();
+  f.onsubmit = async (e) => { e.preventDefault(); try { const p = await api(MAP, { json: { name: v("name"), purpose: v("purpose"), seen_by: v("seen_by"), start: v("start"), end: v("end"), folders: v("folders").split("\n").map((x) => x.trim()).filter(Boolean), excluded: words(v("excluded")), agreed: f.elements.agreed.checked, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Singapore" } }); await mapPerson(p.id); } catch (err) { box.querySelector(".err").textContent = err.message; } };
+}
+async function mapPerson(id, said = "") {
+  const box = $("mapBox"), [people, found] = await Promise.all([api(MAP), api(`${MAP}/${id}/jobs`)]), p = people.find((x) => x.id === id) || { name: "" };
+  const empty = !found.days_observed;
+  box.innerHTML = `<h2>${esc(p.name)}</h2>${said ? `<div class="note">${esc(said)}</div>` : ""}${empty ? `<ol class="say"><li>On their computer, install <a href="https://activitywatch.net/" target="_blank" rel="noopener noreferrer">ActivityWatch</a>. It is free and keeps everything on that computer.</li><li>Work as normal until ${esc(p.end)}.</li><li>In ActivityWatch, open Raw data and choose Export all buckets as JSON.</li><li>Add that file here.</li></ol>` : `<p class="mute">${found.days_observed} days seen. ${esc(found.note || "")}</p>`}${(found.jobs || []).map((j) => `<div class="job"><h3>${esc(j.title)}</h3><p class="mute">${esc(j.confidence.charAt(0).toUpperCase() + j.confidence.slice(1))}, about ${Math.round(j.minutes_each)} minutes each time</p><ul class="flow">${j.steps.map((s) => `<li>${esc(typeof s === "string" ? s : s.text || s.app || JSON.stringify(s))}</li>`).join("")}</ul>${j.blocked_by?.length ? `<p class="mute">Still needs:</p><ul class="say">${j.blocked_by.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}<button class="btn btn--main" type="button" data-hand="${esc(j.id)}" data-who="${esc(id)}">Make a helper for this</button></div>`).join("")}<input type="file" id="mapPick" accept=".json" hidden /><div class="box__do"><button class="btn btn--bad far" type="button" data-map="wipe" data-who="${esc(id)}">Delete everything</button><button class="btn" type="button" data-map="home">Back</button><button class="btn" type="button" data-map="pause" data-who="${esc(id)}" data-now="${p.paused ? 1 : ""}">${p.paused ? "Resume" : "Pause"}</button><button class="btn${empty ? " btn--main" : ""}" type="button" data-map="add">Add the file</button></div>`;
+  $("mapPick").onchange = safe(async () => {
+    const f = $("mapPick").files[0]; if (!f) return; const text = await f.text(), kind = /"buckets"/.test(text.slice(0, 4000)) ? "activitywatch" : "files";
+    const r = await api(`${MAP}/${id}/import?kind=${kind}`, { method: "POST", body: text }), out = Object.values(r.dropped_by_rule || {}).reduce((a, b) => a + b, 0);
+    await mapPerson(id, `${r.kept.toLocaleString()} rows kept. ${out.toLocaleString()} left out by the privacy rules.`);
+  });
+}
+async function mapClick(d, t) {
+  if (d.person) return mapPerson(d.person);
+  if (d.hand) {
+    const x = await api(`${MAP}/${d.who}/jobs/${encodeURIComponent(d.hand)}/hand-over`, { json: {} }), b = await api("/bots", { json: { name: x.name, job: x.job } }); let off = false;
+    if (x.routine) { const r = await api(`/bots/${b.id}/routines`, { json: x.routine }); await api(`/bots/${b.id}/routines/${r.id}`, { method: "PATCH", json: { enabled: false } }); off = true; }
+    $("mapBox").close(); await loadBots(); await openBot(b.id); if (off) { S.tab = "routines"; panel(true); toast("The routine is ready but switched off. Try the job once, then turn it on."); } return;
+  }
+  if (d.map === "close") return $("mapBox").close(); if (d.map === "home") return mapHome(); if (d.map === "new") return mapForm(); if (d.map === "add") return $("mapPick").click();
+  if (d.map === "pause") { await api(`${MAP}/${d.who}`, { method: "PATCH", json: { paused: !d.now } }); return mapPerson(d.who); }
+  if (d.map === "wipe") { if (!d.sure) { d.sure = "1"; t.textContent = "Delete for good?"; return; } await api(`${MAP}/${d.who}`, { method: "DELETE" }); return mapHome(); }
+}
+
 /* ---- wiring ---- */
 function panel(open) { $("panel").hidden = !open; document.body.classList.toggle("has-panel", open); $("panelBtn").setAttribute("aria-expanded", String(open)); if (open) { drawPanel(); if (S.tab === "computer") loadStatus().then(drawPanel).catch(() => {}); } }
 document.addEventListener("click", safe(async (e) => {
-  const t = e.target.closest("[data-bot],[data-file],[data-starter],[data-new],[data-ask],[data-retry],[data-tab],[data-add],[data-unpick],[data-routine],[data-routine-new]"); if (!t) return; const d = t.dataset;
-  if (d.bot) return openBot(d.bot); if (d.file) return showFile(d.file); if ("new" in d) return botForm(); if (d.starter) { $("text").value = d.starter; grow(); return $("text").focus(); }
+  const t = e.target.closest("[data-bot],[data-file],[data-starter],[data-new],[data-ask],[data-retry],[data-tab],[data-add],[data-unpick],[data-routine],[data-routine-new],[data-map],[data-person],[data-hand]"); if (!t) return; const d = t.dataset;
+  if (d.map || d.person || d.hand) return mapClick(d, t); if (d.bot) return openBot(d.bot); if (d.file) return showFile(d.file); if ("new" in d) return botForm(); if (d.starter) { $("text").value = d.starter; grow(); return $("text").focus(); }
   if (d.ask) { t.closest(".ask").querySelectorAll("button").forEach((b) => { b.disabled = true; }); try { const r = await api("/confirms/" + d.ask, { json: { approved: d.do === "yes", takeover: d.do === "me" } }); const i = S.asks.findIndex((c) => c.id === d.ask); if (i >= 0) S.asks[i] = r.confirm; await loadBots(); } finally { draw(); drawAsks(); } return; }
   if ("retry" in d) { const u = S.msgs.filter((m) => m.role === "user").at(-1); return u && sendText(u.content); }
   if (d.tab) { S.tab = d.tab; if (d.tab === "computer" || d.tab === "routines") loadStatus().then(drawPanel).catch(() => {}); return drawPanel(); }
@@ -269,7 +305,7 @@ document.addEventListener("click", safe(async (e) => {
   if (d.routine) { const p = `/bots/${S.cur}/routines/${d.routine}`, r = S.routines.find((x) => x.id === d.routine); if (d.do === "del" && !d.sure) { d.sure = "1"; t.textContent = "Delete for good?"; return; } if (d.do === "run") { await api(p + "/run", { json: {} }); S.busy = true; } if (d.do === "flip") await api(p, { method: "PATCH", json: { enabled: !r.enabled } }); if (d.do === "del") await api(p, { method: "DELETE" }); return loadRoutines(); }
 }));
 document.addEventListener("click", (e) => { if (e.target.closest("[data-reload]")) location.reload(); });
-$("newBot").onclick = () => botForm(); $("who").onclick = () => bot() && botForm(bot()); $("find").oninput = drawBots;
+$("learn").onclick = safe(mapHome); $("newBot").onclick = () => botForm(); $("who").onclick = () => bot() && botForm(bot()); $("find").oninput = drawBots;
 $("back").onclick = () => { document.body.dataset.view = "list"; loadBots().catch(() => {}); };
 $("panelBtn").onclick = () => panel($("panel").hidden); $("panelClose").onclick = () => { panel(false); $("panelBtn").focus(); };
 $("stop").onclick = safe(async () => { if (S.runId) await api(`/runs/${S.runId}/cancel`, { json: {} }); else toast("It is just starting. Try again in a second."); });
