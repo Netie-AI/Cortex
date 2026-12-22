@@ -119,7 +119,7 @@ function drawBots() {
   const q = $("find").value.trim().toLowerCase(), list = S.bots.filter((b) => !q || (b.name + " " + b.job).toLowerCase().includes(q));
   $("bots").innerHTML = list.map((b) => {
     const isNew = b.id !== S.cur && b.last_message && b.last_at && b.last_at > seen.get(b.id);
-    return `<button class="bot${isNew ? " is-new" : ""}" type="button" data-bot="${esc(b.id)}" aria-current="${b.id === S.cur}">${face(b)}<span class="bot__name">${esc(b.name)}</span><span class="bot__time">${esc(when(b.last_at))}</span><span class="bot__last">${esc(b.busy ? "Working" : b.last_message || b.job || "Ready")}</span>${b.needs_you ? `<span class="pill">Needs you</span>` : isNew ? `<span class="pill pill--new"><span class="sr">New message</span></span>` : ""}</button>`;
+    return `<button class="bot${isNew ? " is-new" : ""}" type="button" data-bot="${esc(b.id)}" aria-current="${b.id === S.cur}">${face(b)}<span class="bot__name">${esc(b.name)}</span><span class="bot__time">${esc(when(b.last_at))}</span><span class="bot__last">${esc(b.busy ? "Working" : (b.last_message || b.job || "Ready").replace(/\*\*|`|^#+ /g, ""))}</span>${b.needs_you ? `<span class="pill">Needs you</span>` : isNew ? `<span class="pill pill--new"><span class="sr">New message</span></span>` : ""}</button>`;
   }).join("") || `<p class="mute" style="padding:8px 10px">${q ? "No helper with that name." : "No helpers yet. Add your first one."}</p>`;
 }
 function drawTop() {
@@ -319,7 +319,7 @@ addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("panel").hidde
 $("log").onscroll = () => { $("jump").hidden = near(); }; $("jump").onclick = () => { $("log").scrollTop = $("log").scrollHeight; };
 setInterval(() => { if (document.hidden) return; loadBots().catch(() => {}); if (++S.tick % 6 === 0 || !S.status?.model_ok) loadStatus().catch(() => {}); }, 10000);
 (async () => {
-  drawTop(); drawLog(); grow();
+  drawTop(); drawLog();
   try { [S.templates] = await Promise.all([api("/bots/templates"), loadBots(), loadStatus()]); } catch (e) { $("log").innerHTML = `<div class="empty"><h1>Netie Crew is not answering</h1><p class="mute">${esc(e.message)}</p><button class="btn btn--main" type="button" data-reload>Try again</button></div>`; return; }
   const want = location.hash.slice(1), id = S.bots.some((b) => b.id === want) ? want : S.bots[0]?.id;
   if (id && (innerWidth > 760 || want === id)) await safe(openBot)(id); else drawLog();

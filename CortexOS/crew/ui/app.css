@@ -123,7 +123,7 @@ th { font-weight: 600; } .num { text-align: right; }
 .write { padding: 10px max(14px, calc((100% - 788px) / 2)) calc(14px + env(safe-area-inset-bottom)); }
 .write__row { display: flex; align-items: flex-end; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--sheet); }
 .write__row:focus-within { border-color: var(--main); }
-.write textarea { flex: 1; min-width: 0; max-height: 180px; padding: 7px 4px; border: 0; background: none; resize: none; outline: 0; }
+.write textarea { flex: 1; min-width: 0; max-height: 180px; padding: 7px 4px; border: 0; background: none; resize: none; outline: 0; overflow: hidden; }
 .write__files { display: flex; flex-wrap: wrap; gap: 6px; } .write__files:not(:empty) { margin-bottom: 8px; }
 
 .panel { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--ground); }
