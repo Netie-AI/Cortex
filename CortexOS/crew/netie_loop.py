@@ -1016,6 +1016,11 @@ def owner_here() -> str:
     space = HERE.get()
     if not space:
         return ""
+    from CortexOS.crew import shared
+
+    store = getattr(shared._crew, "store", None)
+    if store is not None and (room := bots.BotStore(store).room_of(space)):
+        return "" if room == COMPANY_ROOM else room
     last = current().brain.rows("SELECT person_id FROM said WHERE space_id = ? AND room = ? LIMIT 1", (space, PRIVATE))
     return str(last[0]["person_id"]) if last else ""
 

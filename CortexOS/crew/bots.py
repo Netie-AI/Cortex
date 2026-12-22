@@ -247,16 +247,24 @@ def _settings_block(**fields: str) -> str:
     return _PRECEDENCE + "\n" + json.dumps(fields, ensure_ascii=False)
 
 
+def stand_in_room(store: CrewStore, space_id: str) -> None:
+    """Which of Netie's rooms this job works in, taken from its chat and not from whoever started it: Netie, a
+    helper it brought in, a routine, or a helper the person started by hand in the team room."""
+    if customer_mode():
+        from CortexOS.crew import netie_loop
+
+        netie_loop.HERE.set(space_id if BotStore(store).room_of(space_id) else "")
+
+
 def fit_manager(
     messages: list[dict[str, Any]], store: CrewStore, mem: CrewMemory, space_id: str
 ) -> None:
     """Customer mode: replace the two system messages the Manager starts with."""
     if not customer_mode():
         return
-    from CortexOS.crew import netie_loop, netie_routes
+    from CortexOS.crew import netie_routes
 
     if BotStore(store).room_of(space_id):
-        netie_loop.HERE.set(space_id)  # this job and the helpers it brings in are held to the room's tools
         netie_routes.fit_room_prompt(messages, store, space_id, _RULES)
         return
     space = store.get_space(space_id) or {}

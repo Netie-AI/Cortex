@@ -1519,6 +1519,7 @@ class CrewRuntime:
         brief: str | None = None,
         resume_steps: list[dict[str, Any]] | None = None,
     ) -> None:
+        bots.stand_in_room(self.store, ctx.space_id)
         space = self.store.get_space(ctx.space_id) or {}
         # Before the history is rebuilt, so the rebuild already skips archived turns.
         self._compact(ctx.space_id)

@@ -32,7 +32,7 @@ def press(who: Any, question: dict[str, Any], pick: str = shared.YES) -> Any:
 def everywhere(app: Joined, who: Any) -> str:
     """Everything this person can read, on every page that lists something."""
     paths = [
-        "/crew/company/tasks", "/crew/company/accounts", "/crew/company/history?limit=200", "/crew/company/today", "/crew/plan", "/crew/docs", "/crew/docs/files", "/crew/outputs/files", "/crew/trail", "/crew/activity",
+        "/crew/company/tasks", "/crew/company/accounts", "/crew/company/history?limit=200", "/crew/company/today", "/crew/schedule", "/crew/docs", "/crew/docs/files", "/crew/outputs/files", "/crew/trail", "/crew/activity",
         "/crew/mail/drafts", "/crew/mail/threads", "/crew/questions", "/crew/netie/room", "/crew/netie/cards", "/crew/bots", "/crew/docs/find?q=secretword",
     ]  # fmt: skip
     return "\n".join(who.get(p).text.replace('"secretword"', "") for p in paths)
@@ -204,3 +204,22 @@ def test_a_job_from_a_private_thread_does_not_name_the_thread_to_others(app: Joi
     [job] = app.ben.get("/crew/trail").json()["items"]
     assert job["room"] == "" and space not in app.ben.get("/crew/trail").text and app.ben.get(f"/crew/trail/{job['id']}").json()["room"] == ""
     assert app.ann.get("/crew/trail").json()["items"][0]["room"] == space
+
+
+@pytest.mark.parametrize("wrote_before", [False, True])
+def test_a_helper_the_person_starts_by_hand_is_in_the_private_thread_too(app: Joined, wrote_before: bool) -> None:
+    space = app.private(app.ann)
+    if wrote_before:
+        app.say(app.ann, space, "hello", "Hello.")
+    app.model.room = [call("add_task", title="Secretword pay"), "I asked first."]
+    started = app.ann.post(f"/crew/team/{space}/helper", json={"name": "Secretword Finder", "brief": "look for secretword"})
+    assert started.status_code < 300, started.text
+    app.until(lambda: len(waiting(app.ann)) == 1 and not app.crew.runtime.running_ids(space))
+    app.model.room = [call("add_task", title="Secretword pay again"), "I asked again."]
+    said = app.ann.post(f"/crew/team/{space}/{started.json()['agent_id']}/say", json={"text": "and again"})
+    assert said.status_code < 300, said.text
+    app.until(lambda: len(waiting(app.ann)) == 2 and not app.crew.runtime.running_ids(space))
+    assert len(waiting(app.ann)) == 2
+    for who in (app.owner, app.ben, app.vic):
+        assert "secretword" not in everywhere(app, who).lower() and waiting(who) == []
+    assert "a helper in a private thread" in app.owner.get("/crew/activity").text
