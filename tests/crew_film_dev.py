@@ -327,7 +327,7 @@ def build_app(data: Path, deck: str = "") -> Any:
     app.include_router(build_trail_router(crew))
     app.include_router(build_film_router(crew))
     app.state.world = company(data, deck)
-    csp = "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'self'; base-uri 'none'"
+    csp = "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'self'; base-uri 'none'"
     icon = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16v11H4zM8 6.5v11M16 6.5v11M4 10h4M4 14h4M16 10h4M16 14h4" /></svg>'
 
     @app.get("/app")

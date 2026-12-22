@@ -21,7 +21,7 @@
     const face = h("span", { class: "fm-say__i" }, Look.icon("play")), b = h("button", { type: "button", class: text ? "btn btn--small" : "icon fm-say", "aria-label": label, title: label, onclick: async () => {
       if (b.classList.contains("is-on")) return hush();
       hush(); b.classList.add("is-wait"); const mark = (on) => { b.classList.toggle("is-on", on); face.replaceChildren(Look.icon(on ? "pause" : "play")); }; playing = mark;
-      try { const res = await fetch(url()); if (!res.ok) { const d = (await res.json().catch(() => ({}))).detail; throw new Error(d?.message || "That could not be read out."); } const src = URL.createObjectURL(await res.blob()); if (playing !== mark) return; player.src = src; await player.play(); mark(true); }
+      try { const from = url(), res = await fetch(from); if (!res.ok) { const d = (await res.json().catch(() => ({}))).detail; throw new Error(d?.message || "That could not be read out."); } await res.arrayBuffer(); if (playing !== mark) return; player.src = from;   /* by its address: the page may play nothing else */ await player.play(); mark(true); }
       catch (e) { hush(); Co.said(e.name === "NotAllowedError" ? "This browser did not let the sound start. Press once more." : e.message); } finally { b.classList.remove("is-wait"); }
     } }, face, text); return b;
   }

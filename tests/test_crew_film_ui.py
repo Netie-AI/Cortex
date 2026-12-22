@@ -217,3 +217,25 @@ def test_the_week_is_kept(tab: Any, site: Any) -> None:
     tab.get_by_role("button", name="Save").click()
     until(lambda: site.world.films.series()[1]["on"])
     assert site.world.films.series()[1]["theme"] == "What sells" and not site.world.films.series()[0]["on"]
+
+
+def test_a_voice_is_heard_under_the_rules_of_the_real_page(tab: Any, site: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The sound is made up here. What is tested is that the page may play it: the app allows sound only from its own address."""
+    import subprocess
+
+    wav = tmp_path / "say.wav"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=440:d=2", str(wav)], check=True)
+    policy = (Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "server.py").read_text(encoding="utf-8")
+    assert "media-src" not in policy
+    made = {"ready": True, "why": "", "how": "", "voices": [{"id": "af_heart", "name": "Heart", "about": "a woman"}], "languages": ["en"]}
+    monkeypatch.setattr(film_voice, "state", lambda _w=None: made)
+    monkeypatch.setattr(film_voice, "read", lambda *_a, **_k: {"sounds": "a", "words": [], "guessed": []})
+    monkeypatch.setattr(type(site.world.films), "hear", lambda *_a: wav)
+    film_id = site.world.films.new({"deck": site.world.sales["id"], "story": "before_after"}, "person", "")
+    refused: list[str] = []
+    tab.on("console", lambda m: refused.append(m.text) if "Content Security Policy" in m.text else None)
+    go(tab, site, "films/" + film_id)
+    tab.get_by_role("button", name="Hear scene 1").click()
+    tab.wait_for_selector(".fm-say.is-on")
+    until(lambda: tab.locator(".fm-say.is-on").count() == 0, 10)
+    assert refused == []
