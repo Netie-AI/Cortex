@@ -16,7 +16,7 @@
    Look.picks({rows, bar})                many rows at once, see Tasks
    Look.edit(el, {value, type, save})     turns a piece of text into a field, Enter keeps, Escape puts back
    Look.key(keys, text, run, where)       a key for the "?" list. where: "Everywhere" or a page's title. run may be left out
-   Look.command(fn)                       fn(words) gives extra lines for the command bar: {name, more, kind, go}
+   Look.command(fn)                       fn(words) gives extra lines for the command bar: {name, more, kind, go, last?}
    Look.slot(name, fn)                    fills a place another page left free. Places: today-ready, customer-ask, chat-trail (fn(chat id) gives an
                                           element or nothing; it stands at the top of that chat)
    Look.needs(name, fn)                   what waits for the person, for the one list on Home. fn() gives, or promises, a list of

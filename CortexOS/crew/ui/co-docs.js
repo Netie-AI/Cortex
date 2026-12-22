@@ -303,6 +303,6 @@
     draw(el, r);
   } });
   Look.key("/", "Put in a heading, list or table", null, "Docs"); Look.key("@", "Link to a customer, task, file or figure", null, "Docs"); Look.key(";", "Put in a snippet", null, "Docs"); for (const [k, t] of [["Ctrl B", "Bold"], ["Ctrl I", "Slanted"], ["Ctrl Enter", "Tick a checkbox"], ["Alt Shift Up", "Move the line up"]]) Look.key(k, t, null, "Docs");
-  Look.command((q) => { const m = /^(?:new doc|doc|new note)\b\s*(.*)$/i.exec(q); return [...(m || /^doc/i.test(q) ? [{ name: m?.[1] ? "New doc: " + m[1] : "New doc", icon: "docs", go: () => newDoc(m?.[1] || "") }] : []), ...(q.length > 0 ? [{ name: `Search everything for "${q}"`, icon: "find", go: () => Co.go("docs/find?q=" + enc(q)) }] : [])]; });
+  Look.command((q) => { const m = /^(?:new doc|doc|new note)\b\s*(.*)$/i.exec(q); return [...(m || /^doc/i.test(q) ? [{ name: m?.[1] ? "New doc: " + m[1] : "New doc", icon: "docs", go: () => newDoc(m?.[1] || "") }] : []), ...(q.length > 0 ? [{ last: true, name: `Search everything for "${q}"`, icon: "find", go: () => Co.go("docs/find?q=" + enc(q)) }] : [])]; });
   Co.docs = { snippets: fieldSnippets, find: (q) => Co.go("docs/find?q=" + enc(q)), search: (q, kinds = "") => api("/docs/find" + Co.qs({ q, kinds })), open: () => live, rebase, about: (kind, id) => api("/docs" + Co.qs({ about: `${kind}/${id}` })) };
 })();

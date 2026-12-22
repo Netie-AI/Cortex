@@ -354,7 +354,7 @@
       if (k === "escape") { if (el.root.classList.contains("is-side")) { el.root.classList.remove("is-side"); return true; } if (picks.on.size) { picks.clear(); return true; } } return false;
     } });
   for (const [k, t] of [["J", "Next mail"], ["K", "The mail before"], ["Enter", "Go to the reply"], ["E", "Done, or put back"], ["R", "Change the reply"], ["C", "New mail"], ["X", "Select, to send several"], ["/", "Search"], ["Ctrl Enter", "Send, while you write"]]) Look.key(k, t, null, "Mail");
-  Look.command((q) => /^(new |write )?(e-?)?mail/i.test(q) ? [{ name: "Write a new mail", icon: "mail", go: async () => { if (Co.route().page !== "mail") { Co.go("mail"); await new Promise((r) => setTimeout(r, 600)); } if (S?.state?.accounts.length) compose(); } }] : q.length > 2 ? [{ name: `Search mail for "${q}"`, icon: "mail", go: () => Co.go("mail?in=all&q=" + enc(q)) }] : []);
+  Look.command((q) => /^(new |write )?(e-?)?mail/i.test(q) ? [{ name: "Write a new mail", icon: "mail", go: async () => { if (Co.route().page !== "mail") { Co.go("mail"); await new Promise((r) => setTimeout(r, 600)); } if (S?.state?.accounts.length) compose(); } }] : q.length > 2 ? [{ last: true, name: `Search mail for "${q}"`, icon: "mail", go: () => Co.go("mail?in=all&q=" + enc(q)) }] : []);
 
   /* ---- for other pages ---- */
   /* Co.customerMail(id) gives a section for the customer's own page, or nothing when there is no mail with them. */

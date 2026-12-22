@@ -34,8 +34,8 @@
   async function search(q, out, input) {
     const me = ++run, low = q.toLowerCase(), end_ = () => { busy = false; if (wants) { wants = false; choose(at); } }; at = 0;
     if (!q) { busy = false; return draw([...recent.map((x) => ({ ...x, group: "Opened lately" })), ask(""), ...actions(""), ...places()], out, input); }
-    const acts = actions(q), first = acts.filter((x) => x.first), pages = places().filter((x) => score(x.name, low)), near = [...first, ...pages, ...acts.filter((x) => !x.first)], own = Look.COMMANDS.flatMap((fn) => { try { return (fn(q) || []).map((x) => ({ group: "Do", ...x })); } catch { return []; } });
-    const wantsNetie = /^ask\b/i.test(q) || /\?$/.test(q), end = [ask(q)], build = (found) => wantsNetie ? [...end, ...near, ...own, ...found] : [...near, ...own, ...found, ...end];
+    const acts = actions(q), first = acts.filter((x) => x.first), pages = places().filter((x) => score(x.name, low)), near = [...first, ...pages, ...acts.filter((x) => !x.first)], extra = Look.COMMANDS.flatMap((fn) => { try { return (fn(q) || []).map((x) => ({ group: "Do", ...x })); } catch { return []; } }), own = extra.filter((x) => !x.last), late = extra.filter((x) => x.last);   /* "last": a wider search comes under what was found, so Enter opens the record */
+    const wantsNetie = /^ask\b/i.test(q) || /\?$/.test(q), end = [...late, ask(q)], build = (found) => wantsNetie ? [end.at(-1), ...late, ...near, ...own, ...found] : [...near, ...own, ...found, ...end];
     draw(build([]), out, input, "Searching your records", low); if (first.length || wantsNetie) end_();
     const get = (k) => Co.list(k, { q, limit: 6 }).catch((e) => { if (e.status === 0) throw e; return []; });
     try {

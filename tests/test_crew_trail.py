@@ -37,6 +37,7 @@ from CortexOS.crew import campaign, mail, outputs, outputs_deck, trail, video
 from CortexOS.crew.events import EventBus
 from CortexOS.crew.outputs_figures import OutputError
 from CortexOS.crew.outputs_routes import build_outputs_router
+from CortexOS.crew.store import CrewStore
 from CortexOS.crew.trail_routes import CHANNEL, build_trail_router, team_trail
 from tests.crew_trail_dev import company_view
 from tests.test_crew_team_room import rooms  # noqa: F401 - the made-up team
@@ -118,7 +119,7 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     app = FastAPI()
     accounts = {"A-1": {"name": "Bright Fern", "contact": "Aina", "email": "aina@brightfern.example"}}
     state.bus = EventBus()
-    crew: Any = SimpleNamespace(settings=SimpleNamespace(data_dir=tmp_path), bus=state.bus, store=SimpleNamespace(get_space=lambda _i: None))
+    crew: Any = SimpleNamespace(settings=SimpleNamespace(data_dir=tmp_path), bus=state.bus, store=CrewStore(tmp_path / "crew.db"))
     app.include_router(build_outputs_router(crew, account=accounts.get))
     app.include_router(build_trail_router(crew))
     outputs.current().set_brand("Harbour Lane Hardware", ["#0F766E", "#F2A900"])

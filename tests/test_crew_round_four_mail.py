@@ -80,8 +80,8 @@ def test_a_campaign_reaches_the_mail_page_and_a_press_ends_it(world: Any, quick_
         assert world.http.post("/crew/mail/send", json=press).status_code == 403  # no person at the page
         assert world.http.post("/crew/mail/send", headers=HAND, json=press).status_code == 200
         assert _step(world.http.get(f"/crew/trail/{job}").json(), "send")["state"] == "needs_you"  # pressed is not sent
-        assert mail.current().run_due() == 1
-        done = world.http.get(f"/crew/trail/{job}").json()
+        mail.current().run_due()  # its own clock may have been first; either way it goes once
+        done = _until(world, job, "done")
         assert done["state"] == "done" and _step(done, "send")["state"] == "done"
         [went] = host.got
         assert went["to"] == ["aina@brightfern.example"]
