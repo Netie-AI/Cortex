@@ -20,6 +20,11 @@ class WorkspaceError(ValueError):
     """Path or size refused. The agent must report this, not retry blindly."""
 
 
+def _is_git_dir(part: str) -> bool:
+    # Windows and macOS fold case and trailing dots/spaces, so ".GIT" and ".git." are .git.
+    return part.rstrip(". ").lower() == ".git"
+
+
 class SpaceWorkspace:
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
@@ -34,6 +39,10 @@ class SpaceWorkspace:
         parts = [p for p in raw.split("/") if p and p != "."]
         if any(p == ".." for p in parts):
             raise WorkspaceError("path escapes workspace")
+        if any(_is_git_dir(p) for p in parts):
+            # A space or teammate workspace may be a git worktree (#507); a
+            # written hook or config there would run when Crew commits.
+            raise WorkspaceError("the .git directory is not part of the workspace")
         candidate = (self.root.joinpath(*parts)).resolve()
         try:
             candidate.relative_to(self.root)
@@ -48,14 +57,15 @@ class SpaceWorkspace:
         if target.is_file():
             return f"file {rel} ({target.stat().st_size} bytes)"
         rows: list[str] = []
-        for child in sorted(target.iterdir())[:MAX_LIST]:
+        children = [c for c in sorted(target.iterdir()) if not _is_git_dir(c.name)]
+        for child in children[:MAX_LIST]:
             kind = "dir" if child.is_dir() else "file"
             size = child.stat().st_size if child.is_file() else 0
             rows.append(f"{kind}\t{child.name}\t{size}")
         if not rows:
             return "(empty)"
         extra = ""
-        if sum(1 for _ in target.iterdir()) > MAX_LIST:
+        if len(children) > MAX_LIST:
             extra = f"\n(truncated at {MAX_LIST})"
         return "\n".join(rows) + extra
 
@@ -104,6 +114,8 @@ class SpaceWorkspace:
             if not path.is_file():
                 continue
             rel = path.relative_to(self.root).as_posix()
+            if any(_is_git_dir(p) for p in rel.split("/")):
+                continue
             if fnmatch.fnmatch(rel, needle) or fnmatch.fnmatch(path.name, needle):
                 hits.append(rel)
             if len(hits) >= MAX_LIST:

@@ -31,7 +31,11 @@ from CortexOS.crew.engine_bridge import EngineBridge
 from CortexOS.crew.events import EventBus
 from CortexOS.crew.llm import LLMError, LLMResult, ToolCall
 from CortexOS.crew.mcp_client import MCPManager
+from CortexOS.crew.sandbox_settings import TEAMMATE_WS_WORKTREE, load_sandbox_settings
 from CortexOS.crew.store import CrewStore
+
+#: ws_compare shows this much of each teammate's diff; the full diff stays on its branch.
+COMPARE_DIFF_PREVIEW = 1200
 
 # Colors follow the Constructor desk roster (CortexOS/connectors/agents.py).
 AGENT_COLORS = ["#388bfd", "#f778ba", "#39d353", "#f85149", "#d29922", "#58a6ff", "#8b949e"]
@@ -215,6 +219,8 @@ class CrewRuntime:
         self._llm = llm_chat or llm_mod.chat
         #: Tests inject a worker; production uses a one-shot model call.
         self.wave_worker: Any = None
+        #: #504/#507 teammate isolation; defaults keep the shared space workspace.
+        self.sandbox_settings = load_sandbox_settings()
         self._handles: dict[str, AgentHandle] = {}
         self.switch = a2a.Switchboard()
         # agent_id -> {asker_id: question message id}. Lets the runtime stamp
@@ -2034,6 +2040,45 @@ class CrewRuntime:
                 [],
             ),
         ]
+        if self._worktree_mode():
+            if is_manager:
+                specs.append(
+                    spec(
+                        "ws_compare",
+                        "Compare teammates' worktrees. Each teammate edits its own git worktree,"
+                        " so two can change the same file without clobbering. Lists each one's"
+                        " changed files and diff against the base it forked from.",
+                        {
+                            "names": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                                "description": "teammates to compare; default all",
+                            }
+                        },
+                        [],
+                    )
+                )
+                specs.append(
+                    spec(
+                        "ws_pick",
+                        "Bring one teammate's work into the space workspace: the whole branch,"
+                        " or only the named paths. A conflicting merge is refused and the"
+                        " workspace is left unchanged. Other teammates are untouched.",
+                        {
+                            "name": {"type": "string"},
+                            "paths": {"type": "array", "items": {"type": "string"}},
+                        },
+                        ["name"],
+                    )
+                )
+            else:
+                for item in specs:
+                    fn = item["function"]
+                    if str(fn["name"]).startswith("ws_"):
+                        fn["description"] += (
+                            " You write your own git worktree, not the shared space;"
+                            " the Manager compares and picks."
+                        )
         if is_manager:
             specs.append(
                 spec(
@@ -2378,8 +2423,8 @@ class CrewRuntime:
         if name in {"ws_ls", "ws_read", "ws_write", "ws_edit", "ws_glob"}:
             from CortexOS.crew import workspace as ws_mod
 
-            ws = ws_mod.workspace_for(self.settings.data_dir, ctx.space_id)
             try:
+                ws = self._workspace_for(ctx, row, is_manager=is_manager)
                 if name == "ws_ls":
                     text = ws.ls(str(args.get("path") or "."))
                 elif name == "ws_read":
@@ -2400,6 +2445,11 @@ class CrewRuntime:
                     text = ws.glob(str(args.get("pattern") or "*"))
             except (ws_mod.WorkspaceError, TypeError, ValueError) as exc:
                 text = ws_mod.as_error(exc)
+            self._persist_tool(ctx, row, name, args, text)
+            return text
+
+        if name in {"ws_compare", "ws_pick"}:
+            text = self._ws_compare_or_pick(ctx, name, args, is_manager=is_manager)
             self._persist_tool(ctx, row, name, args, text)
             return text
 
@@ -2712,6 +2762,79 @@ class CrewRuntime:
             self._bump_stats(ctx, result)
         text = (result.text or "").strip()
         return text or f"(empty result for {item.id})"
+
+    def _worktree_mode(self) -> bool:
+        return self.sandbox_settings.teammate_workspace == TEAMMATE_WS_WORKTREE
+
+    def _workspace_for(self, ctx: RunContext, row: dict[str, Any], *, is_manager: bool) -> Any:
+        """The Manager writes the space base; in worktree mode a teammate writes its own worktree (#507)."""
+        from CortexOS.crew import workspace as ws_mod
+
+        if is_manager or not self._worktree_mode():
+            return ws_mod.workspace_for(self.settings.data_dir, ctx.space_id)
+        from CortexOS.crew import worktrees as wt_mod
+
+        return wt_mod.worktrees_for(self.settings.data_dir, ctx.space_id).workspace(str(row["id"]))
+
+    def _ws_compare_or_pick(
+        self, ctx: RunContext, name: str, args: dict[str, Any], *, is_manager: bool
+    ) -> str:
+        from CortexOS.crew import worktrees as wt_mod
+
+        if not is_manager or not self._worktree_mode():
+            return (
+                f"DENIED: {name} is the Manager's tool and needs "
+                f"CREW_TEAMMATE_WORKSPACE={TEAMMATE_WS_WORKTREE}"
+            )
+        trees = wt_mod.worktrees_for(self.settings.data_dir, ctx.space_id)
+        name_of = {str(a["id"]): str(a["name"]) for a in self.store.list_agents(ctx.space_id)}
+        try:
+            if name == "ws_compare":
+                return self._render_compare(trees, name_of, _str_list(args.get("names")))
+            who = str(args.get("name") or "").strip()
+            agent = self.store.get_agent_by_name(ctx.space_id, who) if who else None
+            if agent is None:
+                return f"DENIED: no teammate named {who!r}"
+            paths = _str_list(args.get("paths"))
+            result = trees.pick(str(agent["id"]), paths or None)
+            scope = ", ".join(result.applied) if paths else "the whole branch"
+            return (
+                f"Picked {who} ({scope}) into the space workspace: "
+                f"{', '.join(result.applied)}. Base now at {result.base_head[:10]}. "
+                "Other teammates' worktrees are unchanged."
+            )
+        except wt_mod.WorktreeError as exc:
+            return f"DENIED: {exc}"
+
+    @staticmethod
+    def _render_compare(trees: Any, name_of: dict[str, str], wanted: list[str]) -> str:
+        ids: list[str] | None = None
+        if wanted:
+            by_name = {v: k for k, v in name_of.items()}
+            missing = [n for n in wanted if n not in by_name]
+            if missing:
+                return "DENIED: no teammate named " + ", ".join(missing)
+            ids = [by_name[n] for n in wanted]
+        cands = trees.compare(ids)
+        if not cands:
+            return "No teammate has a worktree yet; nothing to compare."
+        blocks: list[str] = []
+        for cand in cands:
+            who = name_of.get(cand.agent, cand.agent)
+            head = (
+                f"## {who} (branch {cand.branch}, {cand.fork_point[:10]}..{cand.head[:10]}): "
+                f"{len(cand.files)} file(s) changed"
+            )
+            rows = [f"  {f.status} {f.path} +{f.added} -{f.removed}" for f in cand.files]
+            shown = cand.public(diff_preview_chars=COMPARE_DIFF_PREVIEW)
+            tail = ""
+            if shown["diff_preview_truncated"]:
+                tail = (
+                    f"\n  [diff preview {COMPARE_DIFF_PREVIEW} of {shown['diff_chars']} chars;"
+                    f" the full diff is kept on branch {cand.branch}]"
+                )
+            blocks.append("\n".join([head, *rows, str(shown["diff"]) + tail]))
+        return "\n\n".join(blocks) + "\n\nPick one with ws_pick name=<teammate> (optional paths)."
 
     async def _spawn(self, ctx: RunContext, row: dict[str, Any], args: dict[str, Any]) -> str:
         live = [
