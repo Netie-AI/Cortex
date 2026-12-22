@@ -8,6 +8,7 @@ not a vendor copy and not a second dag_runner. Every path is resolved under
 from __future__ import annotations
 
 import fnmatch
+import os
 from pathlib import Path
 from typing import Any
 
@@ -93,7 +94,15 @@ class SpaceWorkspace:
         if len(encoded) > MAX_BYTES:
             raise WorkspaceError(f"write exceeds {MAX_BYTES} bytes")
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(data, encoding="utf-8")
+        part = path.with_name(f".{path.name}.{os.getpid()}.part")
+        try:  # moved into place when it is whole: a full disk leaves the old file as it was
+            part.write_text(data, encoding="utf-8")
+            if path.exists():
+                part.chmod(path.stat().st_mode & 0o777)
+            os.replace(part, path)
+        except OSError:
+            part.unlink(missing_ok=True)
+            raise
         return f"wrote {rel} ({len(encoded)} bytes)"
 
     def edit(self, rel: str, old: str, new: str) -> str:

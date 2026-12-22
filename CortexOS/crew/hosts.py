@@ -15,7 +15,9 @@ from __future__ import annotations
 import ipaddress
 import logging
 import os
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from CortexOS.crew import bots
 
@@ -27,6 +29,8 @@ log = logging.getLogger(__name__)
 HOSTS_ENV = "CREW_HOSTS"
 OURS = ("localhost", "*.localhost", "*.ts.net")
 TAILNET = ipaddress.ip_network("100.64.0.0/10")
+SAFE = frozenset({"GET", "HEAD", "OPTIONS"})
+ELSEWHERE = "Another web page asked for this change, so nothing was done. Do it in Netie itself."
 NOT_OURS = "This is not a name Netie answers to. Use the address you were given, or ask the owner to add this name to CREW_HOSTS."
 
 
@@ -58,8 +62,19 @@ def allowed(host: str) -> bool:
     return address.is_loopback or address.is_private or address.is_link_local or address in TAILNET
 
 
+def from_elsewhere(headers: Mapping[bytes, bytes]) -> bool:
+    """Whether a page of another site sent this. A program that is not a browser says neither of the two headers."""
+    origin = headers.get(b"origin", b"").decode("latin-1")
+    if origin == "null":  # a page that hides where it comes from
+        return True
+    where = headers.get(b"sec-fetch-site", b"").decode("latin-1")
+    if where:
+        return where not in {"same-origin", "none"}
+    return bool(origin) and name_of(urlsplit(origin).netloc) != name_of(headers.get(b"host", b"").decode("latin-1"))
+
+
 class Hosts:
-    """The outermost check: before sign-in, before any route, also for the page files."""
+    """The outermost check, and no change is taken from another site's page: before sign-in, before any route, also for the page files."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app, self.told = app, set[str]()
@@ -76,5 +91,10 @@ class Hosts:
                     self.told.add(name)
                     log.warning("refused a request for the name %s; if it is yours, add it to %s", name, HOSTS_ENV)
                 await JSONResponse({"detail": NOT_OURS}, status_code=421)(scope, receive, send)
+                return
+            if scope["method"] not in SAFE and from_elsewhere(dict(scope.get("headers") or [])):
+                from starlette.responses import JSONResponse
+
+                await JSONResponse({"detail": ELSEWHERE}, status_code=403)(scope, receive, send)
                 return
         await self.app(scope, receive, send)

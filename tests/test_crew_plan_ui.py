@@ -52,6 +52,10 @@ def serve(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     company.default_store().close()
 
 
+def _drawn(page: Any, first: str) -> Any:
+    return page.locator(first).first.bounding_box(), page.evaluate("document.getElementById('page').innerHTML.length")
+
+
 def _open(browser: Any, base: str, view: str, wide: int = 1440, **more: Any) -> tuple[Any, list[str]]:
     page = browser.new_context(viewport={"width": wide, "height": 900}, **more).new_page()
     wrong: list[str] = []
@@ -60,11 +64,11 @@ def _open(browser: Any, base: str, view: str, wide: int = 1440, **more: Any) -> 
     page.goto(f"{base}/app#/plan?project=J-1&view={view}")
     first = ".pl-p li" if wide < 500 else {"network": ".pl-n", "gantt": ".pl-b", "table": ".pl-t__r"}[view]
     page.wait_for_selector(first)
-    # The page comes in with a short movement and is drawn once more when its size is known.
+    # The page comes in with a short movement and is drawn again as its size and the proposals come in.
     end, at = time.monotonic() + 8, None
-    while time.monotonic() < end and (at is None or at != page.locator(first).first.bounding_box()):
-        at = page.locator(first).first.bounding_box()
-        time.sleep(0.25)
+    while time.monotonic() < end and (at is None or at != _drawn(page, first)):
+        at = _drawn(page, first)
+        time.sleep(0.3)
     return page, wrong
 
 

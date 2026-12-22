@@ -104,8 +104,15 @@ def app(folder: Path, look: Path | None = None) -> FastAPI:
 
     @made.get("/crew/bots")
     @made.get("/crew/confirms")
+    @made.get("/crew/questions")
+    @made.get("/crew/bots/kinds")
     def none() -> list[Any]:
         return []
+
+    @made.get("/crew/mail/threads")
+    @made.get("/crew/mail/drafts")
+    def mails() -> dict[str, Any]:
+        return {"items": [], "total": 0}
 
     @made.get("/crew/bots/status")
     def status() -> dict[str, Any]:

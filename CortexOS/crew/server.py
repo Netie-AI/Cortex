@@ -19,7 +19,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from CortexOS.crew import bots, care_faults, companies, hosts, netie_routes, pointer_bridge
+from CortexOS.crew import (
+    bots,
+    care_faults,
+    companies,
+    hosts,
+    netie_routes,
+    pointer_bridge,
+    pointer_hands,
+    signin,
+    signin_routes,
+    vault_client,
+    vault_routes,
+)
 from CortexOS.crew.approvals import ApprovalBook
 from CortexOS.crew.belt import TicketLeaseLedger
 from CortexOS.crew.bots import RoutineLoop
@@ -47,7 +59,9 @@ CALLER_KEY_RULE = (
 )
 _LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
 # The company pages: one script each, served beside app.js.
-COMPANY_PAGES = ("today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "netie", "schedule", "care")
+COMPANY_PAGES = (
+    "today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "bots", "netie", "schedule", "care", "trail", "docs-edit", "docs", "mail", "vault",
+)  # fmt: skip
 
 
 def _peer_is_loopback(request: Request) -> bool:
@@ -769,6 +783,8 @@ def build_router(crew: CrewApp) -> APIRouter:
 
     @router.post("/confirms/{confirm_id}")
     async def decide(confirm_id: str, body: ConfirmIn) -> dict[str, Any]:
+        if body.approved and bots.customer_mode() and pointer_hands.moving():
+            raise HTTPException(409, "A helper is moving the mouse just now, so this press may not be yours. Press again when it has stopped.")
         row = crew.runtime.decide_confirm(
             confirm_id, body.approved, takeover=body.takeover
         )
@@ -927,7 +943,7 @@ def build_router(crew: CrewApp) -> APIRouter:
 
     @router.get("/search")
     async def search(q: str = "") -> list[dict[str, Any]]:
-        return crew.store.search(q)
+        return netie_routes.not_private(crew.store, crew.store.search(q), "space_id")
 
     @router.post("/computer")
     async def computer_host(body: ComputerIn) -> dict[str, Any]:
@@ -1322,8 +1338,9 @@ def build_router(crew: CrewApp) -> APIRouter:
         active = next((p for p in chain if p.active), None)
         choice = chosen_public()
         return {
-            "ok": True,
+            "ok": not saved.get("refused"),
             "status": saved["fields"],
+            "not_kept": saved.get("refused", {}),
             "active": active.public() if active else None,
             "chain": [p.public() for p in chain],
             "chosen": choice["chosen"],
@@ -1382,7 +1399,7 @@ def create_app(
     app.add_middleware(hosts.Hosts)
     app.include_router(build_router(crew))
     app.include_router(build_bots_router(crew))
-    app.include_router(build_company_app(crew))
+    app.include_router(build_company_app(crew, vault_client.Named(crew.settings.data_dir)))
 
     @app.get("/v1/belt")
     async def v1_belt() -> dict[str, Any]:
@@ -1443,7 +1460,7 @@ def create_app(
     customer_file("app.js", "text/javascript")
     customer_file("shell.js", "text/javascript")
     customer_file("company.css", "text/css")
-    for style in ("co-team", "co-netie", "co-schedule", "co-care"):
+    for style in ("co-team", "co-bots", "co-netie", "co-schedule", "co-care", "co-trail", "co-docs", "co-mail", "co-vault"):
         customer_file(f"{style}.css", "text/css")
     for page in ("company", *(f"co-{p}" for p in COMPANY_PAGES)):
         customer_file(f"{page}.js", "text/javascript")
@@ -1459,6 +1476,8 @@ def create_app(
             410,
         )
 
+    vault_routes.install(app, crew)
+    signin_routes.install(app, crew)  # last, so sign-in stands in front of everything above
     return app
 
 
@@ -1474,7 +1493,9 @@ def main() -> None:
 
     settings = load_settings()
     port = args.port or settings.port
-    uvicorn.run(create_app(settings), host=args.host, port=port, log_level="info")
+    # With sign-in on, only CREW_TRUSTED_PROXY says whose forwarded headers count.
+    proxied = not signin.enabled()
+    uvicorn.run(create_app(settings), host=args.host, port=port, log_level="info", proxy_headers=proxied)
 
 
 if __name__ == "__main__":

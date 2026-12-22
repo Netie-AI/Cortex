@@ -20,7 +20,16 @@ from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from CortexOS.crew import activity, bots, companies, netie_brain, netie_loop, team_room
+from CortexOS.crew import (
+    activity,
+    bots,
+    companies,
+    helper_chat,
+    netie_brain,
+    netie_loop,
+    questions,
+    team_room,
+)
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew.activity_routes import customer_gate, json_object
 from CortexOS.crew.config import active_provider
@@ -131,18 +140,27 @@ def fit_room_prompt(messages: list[dict[str, Any]], store: CrewStore, space_id: 
 
 # -- private threads stay private --------------------------------------------------------------
 
-_SPACE = re.compile(r"/crew/(?:spaces|bots|team)/([^/]+)")
+_SPACE = re.compile(r"/crew/(?:spaces|bots|team|trail/room)/([^/]+)")
 _ASK = re.compile(r"/crew/(confirms|runs)/([^/]+)")  # a question or a job, named by its own id
 
 
-def not_private(store: CrewStore, spaces: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The chats somebody may know of: not the private threads of others."""
+def _open_rooms() -> set[str]:
+    """Whose chats the one who asks may see. Without sign-in that is one person, and a thread somebody
+    wrote under their own name while sign-in was on is not that person's."""
     gate = _signin()
     here = gate.current() if gate else None
-    if here is None:
-        return spaces
-    data = bots.BotStore(store)
-    return [s for s in spaces if data.room_of(s["id"]) in {"", COMPANY_ROOM, here.id}]
+    return {"", COMPANY_ROOM, here.id if here else "" if gate and gate.enabled() else ALONE}
+
+
+def not_private(store: CrewStore, rows: list[dict[str, Any]], key: str = "id") -> list[dict[str, Any]]:
+    """The chats somebody may know of, or what was found in them: not the private threads of others."""
+    data, may = bots.BotStore(store), _open_rooms()
+    return [r for r in rows if data.room_of(r[key]) in may]
+
+
+def may_know(store: CrewStore, space_id: str) -> bool:
+    """Whether the person who asks may know of this chat at all."""
+    return not space_id or bool(not_private(store, [{"id": space_id}]))
 
 
 def keep_the_room(store: CrewStore, space_id: str) -> None:
@@ -159,18 +177,16 @@ class PrivateGuard:
 
     def _hidden(self, scope: Scope) -> bool:
         gate = _signin()
-        here = gate.current() if gate else None
-        if here is None:
-            return False
         path = str(scope["path"])
-        if path == "/crew/search":  # searches every chat, and cannot tell whose is whose
+        if path == "/crew/search" and gate and gate.current():  # the operator's own search, not a page of the app
             return True
         found = _SPACE.match(path)
         if ask := _ASK.match(path):
             row = (self.store.get_confirm if ask[1] == "confirms" else self.store.get_run)(ask[2])
-            return bool(row) and self.data.room_of(row["space_id"]) not in {"", COMPANY_ROOM, here.id}
-        asked = [found[1]] if found else parse_qs(scope.get("query_string", b"").decode("latin-1")).get("space_id", [])
-        return any(self.data.room_of(s) not in {"", COMPANY_ROOM, here.id} for s in asked)
+            return bool(row) and self.data.room_of(row["space_id"]) not in _open_rooms()
+        query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
+        asked = [found[1]] if found else [*query.get("space_id", []), *(query.get("room", []) if path.startswith("/crew/trail") else [])]
+        return any(self.data.room_of(s) not in _open_rooms() for s in asked)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and bots.customer_mode() and self._hidden(scope):
@@ -270,6 +286,21 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
         tool = str(meta.get("tool") or "")
         return {"prepare_draft": "Preparing a draft", "netie_remember": "Making a note", "netie_recall": "Looking in what it knows", "propose_workflow": "Drawing up the steps"}.get(tool) or team_room.step_line(tool, meta.get("args"))
 
+    def steps(space: str) -> list[dict[str, Any]]:
+        """What the running job has finished so far, each with a tick or a cross. Empty when nothing runs."""
+        if not crew.runtime._space_run.get(space):
+            return []
+        out: list[dict[str, Any]] = []
+        for m in crew.store.list_messages(space, after=crew.store.last_user_seq(space), limit=10_000):
+            if m["role"] != "tool":
+                continue
+            meta = m.get("meta") or {}
+            tool = str(meta.get("tool") or "").split(".")[-1]
+            line = helper_chat.did(tool, meta.get("args") if isinstance(meta.get("args"), dict) else {}, str(m["content"] or ""))
+            if line and not (out and out[-1]["text"] == line["text"] and out[-1]["ok"] == line["ok"]):
+                out.append(line)
+        return out[-20:]
+
     # -- the room
 
     @router.get("/room")
@@ -283,7 +314,7 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             helpers = [{"name": team_room.shown_name(a["name"])} for a in crew.store.list_agents(space) if a["name"] != team_room.LEAD and crew.runtime.is_running(a["id"])]
             return {
                 "space_id": space, "private": private, "me": {"name": me.name, "alone": me.id == ALONE}, "people": [n for n in loop.brain.names() if n != ALONE],
-                "messages": messages(space, me), "cards": [] if private and not cards else cards, "doing": doing(space) or (f"Preparing {loop.doing}" if loop.busy(me) and bool(loop.doing_for) == private else ""), "helpers": helpers,
+                "messages": messages(space, me), "cards": [] if private and not cards else cards, "doing": doing(space) or (f"Preparing {loop.doing}" if loop.busy(me) and bool(loop.doing_for) == private else ""), "steps": steps(space), "helpers": helpers, "questions": questions.store_for(crew.settings.data_dir).of(space),
                 "threads": data.rooms(me.id), "model_ok": active_provider() is not None,
             }  # fmt: skip
 
@@ -327,7 +358,7 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
         """A page says what a person looked at, by the figure's id and its columns. Never what was in it."""
         what = clean(body.get("what"), 80)
         columns = body.get("columns")
-        if body.get("does") not in STEPS or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", what):
+        if not isinstance(body.get("does"), str) or body["does"] not in STEPS or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", what):
             raise HTTPException(422, "Send does 'figure' and the id of the figure.")
         detail = {"columns": [clean(c, 60) for c in columns[:20]]} if isinstance(columns, list) else {}
         activity.record(person().name, STEPS[body["does"]], what, "ok", detail)

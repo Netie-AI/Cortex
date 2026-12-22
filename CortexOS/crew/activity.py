@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from CortexOS.audit import ledger_registry
+from CortexOS.crew import secret_mask, signin
 
 if TYPE_CHECKING:
     from CortexOS.crew.store import CrewStore
@@ -107,7 +108,7 @@ def now() -> str:
 def _label(value: Any, limit: int = LABEL_CHARS) -> str:
     """One line of storable text, cut to ``limit``."""
     text = str(value if value is not None else "").encode("utf-8", "replace").decode("utf-8")
-    text = " ".join("".join(c if c.isprintable() else " " for c in text).split())
+    text = secret_mask.mask(" ".join("".join(c if c.isprintable() else " " for c in text).split())).text
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
@@ -202,7 +203,7 @@ class ActivityLog:
         ``pending`` (being written, or the app stopped before it knew).
         """
         row: dict[str, Any] = {
-            "who": _label(who),
+            "who": _label(signin.named(who)),
             "action": _label(action),
             "subject": _label(subject),
             "result": _label(result) or "ok",

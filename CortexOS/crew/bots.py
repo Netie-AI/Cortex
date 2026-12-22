@@ -179,11 +179,15 @@ here: say so and ask for a CSV or text copy.
 business_figures first. Use ask_business for what is not there. If ask_business has no answer, \
 ask it once more in simpler words before you tell the person.
 - Use tools without asking first when the job is clear. Ask the person only when two readings \
-would give different work.
+would give different work, and then with ask_person and its choices, not as a sentence in your reply.
 - Customers, deals and tasks live in the company record: look with find_records before you add, \
 so nothing is entered twice. When you find work somebody must do, add it with add_task.
 - For slides, a workbook, a forecast or an email, use the tool for it. An email is only ever a \
 draft: say it was not sent. Give a forecast with its range and its past error.
+- For mail, use mail_find, mail_read and mail_draft. You cannot send: only the person can, on the Mail page.
+- For a longer text people keep, use doc_new, and doc_suggest to change one that is there. Look with doc_find first.
+- For a campaign or a video, use start_campaign or make_video. They go on by themselves: ask where_is how far \
+they are, and never say one is done before it says so.
 - Use table_calc for every total, average, count, ranking or comparison. Never work out sums \
 yourself.
 - Save results as files in the workspace with ws_write: .csv for tables, .md for documents. \
@@ -243,16 +247,24 @@ def _settings_block(**fields: str) -> str:
     return _PRECEDENCE + "\n" + json.dumps(fields, ensure_ascii=False)
 
 
+def stand_in_room(store: CrewStore, space_id: str) -> None:
+    """Which of Netie's rooms this job works in, taken from its chat and not from whoever started it: Netie, a
+    helper it brought in, a routine, or a helper the person started by hand in the team room."""
+    if customer_mode():
+        from CortexOS.crew import netie_loop
+
+        netie_loop.HERE.set(space_id if BotStore(store).room_of(space_id) else "")
+
+
 def fit_manager(
     messages: list[dict[str, Any]], store: CrewStore, mem: CrewMemory, space_id: str
 ) -> None:
     """Customer mode: replace the two system messages the Manager starts with."""
     if not customer_mode():
         return
-    from CortexOS.crew import netie_loop, netie_routes
+    from CortexOS.crew import netie_routes
 
     if BotStore(store).room_of(space_id):
-        netie_loop.HERE.set(space_id)  # this job and the helpers it brings in are held to the room's tools
         netie_routes.fit_room_prompt(messages, store, space_id, _RULES)
         return
     space = store.get_space(space_id) or {}
@@ -328,10 +340,10 @@ def fit_specs(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "Comes back early when one of them asks you something."
             )
         out.append(spec)
-    from CortexOS.crew import company_app, netie_loop
+    from CortexOS.crew import company_app, netie_loop, questions
 
     asks = [business_ask.SPEC] if business_ask.configured() else []
-    out = [*out, table_calc.SPEC, *asks, *company_app.specs()]
+    out = [*out, table_calc.SPEC, *asks, *company_app.specs(), *([questions.SPEC] if leads else [])]
     return netie_loop.fit_room(out, leads=leads) if netie_loop.in_room() else out
 
 

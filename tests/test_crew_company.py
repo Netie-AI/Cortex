@@ -745,3 +745,33 @@ def test_the_record_is_still_there_after_a_restart(tmp_path: Path) -> None:
     assert second.create("tasks", {"title": "b"}, "person")["id"] == "T-2"
     assert second.activity.lines()["total"] == 2
     second.close()
+
+
+def test_today_is_the_company_s_day_and_not_the_machine_s(tmp_path: Path, monkeypatch) -> None:
+    """01:00 in Singapore is still yesterday in UTC, which is what most servers are set to."""
+    import datetime as real
+
+    from CortexOS.crew import day
+
+    class Night(real.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            at = real.datetime(2026, 12, 22, 17, 5, tzinfo=real.timezone.utc)
+            return at.astimezone(tz) if tz else at.replace(tzinfo=None)
+
+    monkeypatch.setattr(day, "datetime", Night)
+    monkeypatch.setattr(company, "datetime", Night)
+    assert day.today().isoformat() == "2026-12-23"
+    monkeypatch.setenv(company.DEMO_FLAG, "1")
+    demo = company.configure(tmp_path / "night")
+    assert all(demo.today()["counts"].values()), demo.today()["counts"]
+    demo.close()
+
+
+def test_nothing_of_crew_asks_the_machine_which_day_it_is() -> None:
+    import re
+
+    folder = Path(company.__file__).parent
+    asks = re.compile(r"\bdate\.today\(\)|now\((?:timezone\.utc|UTC)?\)\.date\(\)|utcnow\(\)")
+    found = [f"{f.name}: {line.strip()}" for f in sorted(folder.glob("*.py")) for line in f.read_text(encoding="utf-8").splitlines() if asks.search(line)]
+    assert found == []

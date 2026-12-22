@@ -124,6 +124,17 @@ INTERNAL_TOOLS = frozenset(
         "gathered_data",
         "search_gathered_text",
         "read_services_again",
+        "doc_find",
+        "doc_read",
+        "doc_new",
+        "doc_suggest",
+        "start_campaign",
+        "make_video",
+        "where_is",
+        "ask_person",  # shows a question with choices; an answer is never an approval
+        "mail_find",
+        "mail_read",
+        "mail_draft",
     }
 )
 

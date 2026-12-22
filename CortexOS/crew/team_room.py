@@ -523,8 +523,10 @@ def build_team_router(crew: CrewApp) -> APIRouter:
         except bots.BotError as exc:
             raise HTTPException(422, str(exc)) from None
 
-    def note(action: str, subject: str) -> None:
-        # The name of the helper, never what was written to it.
+    def note(space_id: str, action: str, subject: str) -> None:
+        # The name of the helper, never what was written to it. Everybody reads this list, so of a private thread not even the name.
+        if bots.BotStore(store).room_of(space_id) not in {"", "company"}:
+            subject = "a helper in a private thread"
         activity.record("person", action, subject, "ok", {})
 
     async def send(space_row: dict[str, Any], agent: dict[str, Any], text: str) -> dict[str, Any]:
@@ -569,7 +571,7 @@ def build_team_router(crew: CrewApp) -> APIRouter:
             store.set_agent_status(helper["id"], life.STATUS_IDLE)
         crew.bus.emit(space_id, "agent", {"agent": helper})
         done = await send(row, helper, brief)
-        note("started a helper", shown_name(name))
+        note(space_id, "started a helper", shown_name(name))
         return done
 
     @router.post("/{space_id}/{agent_id}/say")
@@ -600,7 +602,7 @@ def build_team_router(crew: CrewApp) -> APIRouter:
             runtime.stop_for_person(agent_id)
             name = shown_name(agent["name"])
         if stopped:
-            note("stopped a helper", name)
+            note(space_id, "stopped a helper", name)
         return {"ok": True, "stopped": stopped}
 
     return router

@@ -27,13 +27,14 @@ import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from CortexOS.crew import activity
+from CortexOS.crew import activity, secret_mask, signin
+from CortexOS.crew import day as company_day
 
 log = logging.getLogger(__name__)
 
@@ -298,7 +299,7 @@ def _clean(name: str, field: Field, value: Any) -> Any:
             raise CompanyError(f"{what} does not look like an email address.")
         if text and field.type == "web" and not _WEB.fullmatch(text):
             raise CompanyError(f"{what} does not look like a web address.")
-        return text or None
+        return secret_mask.kept(text, name.replace("_", " ")) or None
     if field.type == "choice":
         if value not in field.choices:
             raise CompanyError(f"{what} must be one of: {', '.join(field.choices)}.")
@@ -414,7 +415,7 @@ def _kind(kind: Any) -> str:
 
 
 def _who(who: Any) -> str:
-    text = " ".join("".join(c if c.isprintable() else " " for c in str(who or "")).split())
+    text = " ".join("".join(c if c.isprintable() else " " for c in str(signin.named(who) or "")).split())
     if not text:
         raise CompanyError("A change needs to say who made it.")
     return text.encode("utf-8", "replace").decode("utf-8")[:80]
@@ -463,6 +464,7 @@ class CompanyStore:
         self._db.executescript(_SCHEMA)
         self._migrate()
         self._db.execute("INSERT OR IGNORE INTO meta VALUES ('store_id', ?)", (uuid.uuid4().hex,))
+        self._by_helpers: tuple[int, dict[str, dict[str, tuple[str, str]]]] = (-1, {})
         self.store_id = self._all("SELECT value FROM meta WHERE name = 'store_id'")[0]["value"]
 
     def close(self) -> None:
@@ -611,7 +613,7 @@ class CompanyStore:
             args.append(_clean(column, fields[column], status.strip()))
         if owner.strip():
             where.append("owner = ? COLLATE NOCASE")
-            args.append(_text(owner, "The owner", 200))
+            args.append(_text(signin.named(owner), "The owner", 200))
         if account_id.strip():
             rid = _record_id(account_id, "accounts")
             if kind == "accounts":
@@ -658,7 +660,10 @@ class CompanyStore:
                     f"There is no field named {str(name)[:60]!r} on a {SINGULAR[kind]}. "
                     f"Use: {', '.join(fields)}."
                 )
-        return {name: _clean(name, fields[name], value) for name, value in given.items()}
+        out = {name: _clean(name, fields[name], value) for name, value in given.items()}
+        if "owner" in out:  # "me" means somebody else to the next person who reads it
+            out["owner"] = signin.named(out["owner"])
+        return out
 
     def _check_links(
         self, kind: str, rid: str | None, new: Mapping[str, Any], *, loops: bool = True
@@ -1075,7 +1080,7 @@ class CompanyStore:
 
         zone_name = tz.strip() or bots.DEFAULT_TZ
         day = datetime.now(bots.zone(zone_name)).date().isoformat()
-        me_key = _text(me, "'me'", 200).casefold()
+        me_key = _text(signin.named(me), "'me'", 200).casefold()
 
         def mine(row: Mapping[str, Any]) -> bool:
             owner = str(row["owner"] or "").casefold()
@@ -1152,6 +1157,38 @@ class CompanyStore:
                 (import_id, space, read_at, json.dumps(body)),
             )
         return self.get_import(import_id)
+
+    def helper_set(self) -> dict[str, dict[str, tuple[str, str]]]:
+        """The addresses and websites on record that no person put there: ``{field: {value: (helper, when)}}``.
+
+        Who put it there is whoever set the value that stands now. A person who changed something else in the
+        same row did not say anything about it, and one person's row is enough for a value on two rows.
+        """
+        last = int(self._all("SELECT COALESCE(MAX(id), 0) AS n FROM history")[0]["n"])
+        if self._by_helpers[0] == last:
+            return self._by_helpers[1]
+
+        def set_by(kind: str, rid: str, field: str, value: str) -> tuple[str, str]:
+            for r in self._all("SELECT who, at, before FROM history WHERE kind = ? AND record_id = ? ORDER BY id DESC", (kind, rid)):
+                if str((json.loads(r["before"]) if r["before"] else {}).get(field) or "").lower() != value:
+                    return r["who"], r["at"]
+            return "", ""
+
+        out: dict[str, dict[str, tuple[str, str]]] = {}
+        touched = {(r["kind"], r["record_id"]) for r in self._all("SELECT DISTINCT kind, record_id FROM history WHERE kind IN ('accounts', 'people') AND who LIKE 'helper:%'")}
+        for field, kinds in (("email", ("accounts", "people")), ("website", ("accounts",))):
+            rows: dict[str, list[tuple[str, str]]] = {}
+            for kind in kinds:
+                for r in self._all(f"SELECT id, lower({field}) AS value FROM {kind} WHERE deleted_at IS NULL AND {field} != ''"):
+                    rows.setdefault(r["value"], []).append((kind, r["id"]))
+            out[field] = {}
+            for value, where in rows.items():
+                if all(w in touched for w in where):
+                    found = [set_by(*w, field, value) for w in where]
+                    if all(who.startswith("helper:") for who, _ in found):
+                        out[field][value] = min(found, key=lambda f: f[1])
+        self._by_helpers = (last, out)
+        return out
 
     def _names(self) -> list[tuple[str, str]]:
         rows = self._all("SELECT id, name FROM accounts WHERE deleted_at IS NULL ORDER BY num")
@@ -1409,7 +1446,7 @@ def seed_demo(store: CompanyStore, today: date | None = None) -> bool:
     """Fill an empty record with a made-up company. Every row says it is made up."""
     if store._all("SELECT 1 FROM history LIMIT 1"):
         return False
-    base = today or datetime.now(timezone.utc).date()
+    base = today or company_day.today()
 
     def on(days: int) -> str:
         return (base + timedelta(days=days)).isoformat()

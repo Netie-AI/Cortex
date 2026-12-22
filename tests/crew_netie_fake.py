@@ -113,6 +113,7 @@ class Model:
 
     def __init__(self) -> None:
         self.room: list[Any] = []
+        self.helper: list[Any] | None = None  # steps only a helper takes; None: whoever is asked first takes the next of ``room``
         self.talk: Callable[[dict[str, Any]], Any] = lambda body: {"points": [{"text": f"{m['who']}: {m['said'][:80].rstrip('.')}.", "from": [m["id"]]} for m in body["chat"] if not any(c.isdigit() for c in m["said"])][:4]}
         self.other: dict[str, Any] = {}
         self.calls: list[dict[str, Any]] = []
@@ -129,7 +130,8 @@ class Model:
             if system.startswith(start):
                 got = answer(json.loads(messages[1]["content"])) if callable(answer) else answer
                 return LLMResult(text=got if isinstance(got, str) else json.dumps(got), **used)
-        step = self.room.pop(0) if self.room else "Done."
+        steps = self.room if self.helper is None else self.helper if system.startswith("You are a helper") else []
+        step = steps.pop(0) if steps else "Done."
         if isinstance(step, str):
             return LLMResult(text=step, **used)
         return LLMResult(tool_calls=step if isinstance(step, list) else [step], **used)
@@ -177,6 +179,7 @@ class World:
         store._now = lambda: self.clock.at.astimezone(timezone.utc).isoformat()
         self.signin = None
         if people:
+            self.real_signin = sys.modules.get("CortexOS.crew.signin")
             self.signin = sys.modules["CortexOS.crew.signin"] = fake_signin()
             self.signin.sign_in("Aina Rahman")
         settings = CrewSettings(data_dir=folder, port=0, engine_url="http://127.0.0.1:9", engine_session="t", master_computer_control=False)
@@ -202,6 +205,8 @@ class World:
         company_app.TOOL_NAMES, company_app.run_tool = self._tools  # type: ignore[misc,assignment]
         if self.signin is not None:
             sys.modules.pop("CortexOS.crew.signin", None)
+            if self.real_signin is not None:  # the same one again: a second copy would not know who is asking
+                sys.modules["CortexOS.crew.signin"] = self.real_signin
         netie_brain._open.clear()
         self.dms.server.shutdown()
         self.dms.server.server_close()

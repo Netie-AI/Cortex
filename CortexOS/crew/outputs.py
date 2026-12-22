@@ -1,20 +1,26 @@
-"""Company outputs: a deck, a workbook, a forecast and an email draft from the company's figures.
+"""Company outputs: a deck, a video of it, a workbook, a forecast and an email draft from the company's figures.
 
 Figures come from DMS (``CREW_DMS_URL``), the layout from deck-engine (``CREW_DECK_URL``). Both
 must be on this computer. Files get a random id and stay under the Crew data folder; a caller
 never gives a path. An email is only ever a file to open: nothing in here can send one.
+
+Each step also writes the trail (``trail.py``) at the moment it happens, so a page can say who has
+the work now, whether an engine has answered, and what came out.
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import io
 import json
 import logging
 import os
 import re
 import sqlite3
+import tempfile
+import threading
 import urllib.error
 import urllib.request
 import uuid
@@ -24,13 +30,15 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from email import message_from_bytes
 from email.message import EmailMessage
 from email.policy import SMTP
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-from CortexOS.crew import outputs_deck, outputs_forecast
+from CortexOS.crew import day as company_day
+from CortexOS.crew import outputs_deck, outputs_forecast, secret_mask, trail
 from CortexOS.crew.outputs_figures import (
     Figure,
     OutputError,
@@ -57,7 +65,15 @@ MEDIA = {
     "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "eml": "message/rfc822",
+    "mp4": "video/mp4",
+    "mp3": "audio/mpeg",
+    "m4a": "audio/mp4",
+    "wav": "audio/wav",
 }
+SOUNDS = ("mp3", "m4a", "wav")
+MAX_SOUND = 20 * 1024 * 1024
+#: Which engine made a kind of file, for one that was made outside a job.
+MADE_BY = {"pptx": ("deck", "deck-engine"), "xlsx": ("workbook", "workbook"), "eml": ("email", "mail draft"), "mp4": ("video", "video")}
 _ID = re.compile(r"[0-9a-f]{32}")
 _SPACE = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _THEME = re.compile(r"[a-z0-9-]{1,40}")
@@ -144,6 +160,7 @@ def fetch_view(space_id: str) -> dict[str, Any]:
     if not _SPACE.fullmatch(space):
         raise OutputError("Choose which company data to use.")
     code, data, _ = _call("CREW_DMS_URL", f"/v1/business/{space}", "The business data", timeout=DMS_TIMEOUT_S)
+    trail.here().reached()
     got = _json(data)
     if code == 404:
         raise OutputError("There is no business data with that id, or its business page is off.", status=404)
@@ -175,6 +192,7 @@ def render_deck(spec: dict[str, Any]) -> tuple[bytes, dict[str, Any]]:
     """The finished file. The engine's strict mode is on, so a slide that fails a check stops it."""
     body = {"spec": spec, "format": "pptx", "strict": True}
     code, data, headers = _call("CREW_DECK_URL", "/render", "The deck maker", body, DECK_TIMEOUT_S)
+    trail.here().reached()
     if code != 200:
         reasons = _refusals(_json(data))
         raise OutputError(
@@ -184,7 +202,45 @@ def render_deck(spec: dict[str, Any]) -> tuple[bytes, dict[str, Any]]:
         )
     if not zipfile.is_zipfile(io.BytesIO(data)):
         raise OutputError("The deck maker did not send a PowerPoint file.", status=502)
+    _remember(data, spec)
     return data, {"score": headers.get("X-Deck-Score"), "warnings": headers.get("X-Deck-Warns")}
+
+
+#: What the newest decks were drawn from, by the hash of the file, until ``_keep`` puts it beside the file.
+_drawn_from: dict[str, dict[str, Any]] = {}
+_drawn_lock = threading.Lock()
+
+
+def _remember(data: bytes, spec: dict[str, Any]) -> None:
+    with _drawn_lock:
+        _drawn_from[hashlib.sha256(data).hexdigest()] = spec
+        while len(_drawn_from) > 6:
+            del _drawn_from[next(iter(_drawn_from))]
+
+
+def slide_pictures(spec: Mapping[str, Any], shots: list[int] | None = None, width: int = 960) -> list[bytes]:
+    """JPEG pictures of the slides, in order, drawn by deck-engine."""
+    for wide in (width, 1920) if width > 1920 else (width,):
+        body = {"spec": spec, "width": wide, "shots": shots}
+        code, data, _ = _call("CREW_DECK_URL", "/preview", "The deck maker", body, DECK_TIMEOUT_S)
+        trail.here().reached()
+        if code != 422 or wide == width == 1920:
+            break  # an older deck maker refuses more than 1920 and draws the same page at 1920
+    got = _json(data)
+    if code != 200 or not isinstance(got, dict) or not isinstance(got.get("images"), dict):
+        why = _refusals(got)
+        if any("'canvas' not in" in w for w in why):
+            log.warning("deck-engine has no canvas layout: %s", "; ".join(why)[:300])
+            raise OutputError("The slide maker on this computer is too old to make videos. Update it, then press Try again.", status=502)
+        raise OutputError(f"The deck maker could not draw the pictures (code {code}).", status=502, reasons=why)
+    images = got["images"]
+    try:
+        out = [base64.b64decode(images[k].split(",", 1)[1]) for k in sorted(images, key=int)]
+    except (KeyError, ValueError, IndexError, AttributeError) as exc:
+        raise OutputError("The deck maker sent pictures that cannot be read.", status=502) from exc
+    if not out or not all(p[:2] == b"\xff\xd8" for p in out):
+        raise OutputError("The deck maker sent no pictures.", status=502)
+    return out
 
 
 # -- workbook --------------------------------------------------------------
@@ -259,7 +315,7 @@ def build_workbook(view: Mapping[str, Any], *, today: date | None = None) -> tup
     from openpyxl.utils import get_column_letter
     from openpyxl.worksheet.table import Table, TableStyleInfo
 
-    today = today or date.today()
+    today = today or company_day.today()
     book = Workbook()
     source = book.active
     source.title = "Sources"
@@ -415,16 +471,36 @@ def write_email(purpose: str, facts: Mapping[str, Any], *, company: str = "") ->
     subject = clean(f"{subject}, {company}" if company and purpose == "payment_reminder" else subject, 150)
     signed = "\n".join(p for p in (clean(facts.get("sender"), 80), company) if p)
     body = "\n\n".join([f"Dear {contact or name},", *parts, "Kind regards," + (f"\n{signed}" if signed else "")]) + "\n"
-    message = EmailMessage(policy=SMTP)
-    message["Subject"] = subject
-    if to:
-        message["To"] = to
-    message["X-Unsent"] = "1"
-    message.set_content(body)
     notes = [] if to else ["There is no email address on record: add it before you send."]
     if not signed:
         notes.append("Add your name at the end.")
-    return {"subject": subject, "body": body, "to": to, "eml": message.as_bytes(), "notes": notes}
+    return {"subject": subject, "body": body, "to": to, "eml": build_mail(subject, body, to), "notes": notes}
+
+
+def build_mail(subject: str, body: str, to: str = "", files: Iterable[tuple[str, str, bytes]] = ()) -> bytes:
+    """A mail file that opens as a draft. ``files`` are (name, kind, bytes)."""
+    message = EmailMessage(policy=SMTP)
+    message["Subject"] = clean(subject, 200)
+    if to:
+        if not _ADDRESS.fullmatch(to):
+            raise OutputError("That email address is not a single plain address.")
+        message["To"] = to
+    message["X-Unsent"] = "1"
+    message.set_content(body)
+    for name, kind, data in files:
+        main, _, sub = MEDIA[kind].partition("/")
+        message.add_attachment(data, maintype=main, subtype=sub, filename=name)
+    return message.as_bytes()
+
+
+def attached(raw: bytes) -> list[tuple[str, str]]:
+    """What a mail file really carries: each name with the hash of its bytes."""
+    message = message_from_bytes(raw, policy=SMTP)
+    out = []
+    for part in message.iter_attachments():  # type: ignore[attr-defined]
+        data = part.get_payload(decode=True) or b""
+        out.append((str(part.get_filename() or ""), hashlib.sha256(data).hexdigest()))
+    return out
 
 
 # -- brand -----------------------------------------------------------------
@@ -439,7 +515,7 @@ def check_brand(name: Any, colors: Any, logo: Any) -> dict[str, Any]:
     kept = [str(c).strip().upper() for c in colors or []]
     if len(kept) > 2 or not all(_COLOUR.fullmatch(c) for c in kept):
         raise OutputError("Give one or two colours, each like #0F766E.")
-    return {"name": wanted, "colors": kept, "logo": _logo(logo) if logo else ""}
+    return {"name": secret_mask.kept(wanted), "colors": kept, "logo": _logo(logo) if logo else ""}
 
 
 def _logo(value: Any) -> str:
@@ -478,6 +554,26 @@ def private(person_id: str) -> Iterator[None]:
         PRIVATE_TO.reset(kept)
 
 
+#: Who said yes to putting this very thing of theirs before the company. Their own private files may go with it.
+_GIVEN: ContextVar[str] = ContextVar("outputs_given_by", default="")
+
+
+@contextmanager
+def given_by(person_id: str) -> Iterator[None]:
+    kept = _GIVEN.set(person_id or "")
+    try:
+        yield
+    finally:
+        _GIVEN.reset(kept)
+
+
+def giver() -> str:
+    return _GIVEN.get()
+
+
+_pictures = threading.Lock()
+
+
 class Outputs:
     """Makes the files, and keeps them with the brand in ``outputs/`` under the data folder."""
 
@@ -509,7 +605,8 @@ class Outputs:
         if self.audit is None:
             return
         if PRIVATE_TO.get():  # everybody reads the activity list: that something was made, never what
-            subject, detail = "a private draft", {}
+            # Nor by whom: a person names a helper after the thing it is about.
+            who, subject, detail = "A helper in a private thread", "a private draft", {}
         try:
             self.audit(who, action, subject, result, detail)
         except Exception:  # noqa: BLE001 - the file exists either way; the gap is in the server log
@@ -527,22 +624,79 @@ class Outputs:
     # files
     def _keep(self, kind: str, title: str, data: bytes, who: str, space_id: str = "") -> dict[str, Any]:
         file_id = uuid.uuid4().hex
-        name = (re.sub(r"[^\w .()-]+", " ", clean(title, 80)).strip(" .") or "file") + f".{kind}"
-        part = self.root / f"{file_id}.part"
-        part.write_bytes(data)
-        os.replace(part, self.root / f"{file_id}.{kind}")
+        plain = re.sub(r"[^\w .()-]+", " ", clean(title.replace("%", " percent"), 90))
+        name = (" ".join(plain.split()).strip(" .") or "file") + f".{kind}"
         made = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        with self._db() as db:
-            db.execute(
-                "INSERT INTO files (id, name, kind, size, who, space_id, created_at, private_to) VALUES (?,?,?,?,?,?,?,?)",
-                (file_id, name, kind, len(data), who, space_id, made, PRIVATE_TO.get()),
-            )
-        return self.file(file_id)
+        self._put(self.root / f"{file_id}.{kind}", data)
+        try:
+            with self._db() as db:
+                db.execute(
+                    "INSERT INTO files (id, name, kind, size, who, space_id, created_at, private_to) VALUES (?,?,?,?,?,?,?,?)",
+                    (file_id, name, kind, len(data), who, space_id, made, PRIVATE_TO.get()),
+                )
+        except BaseException:  # a file that is in no list would only take room
+            (self.root / f"{file_id}.{kind}").unlink(missing_ok=True)
+            raise
+        if kind == "pptx":
+            with _drawn_lock:
+                spec = _drawn_from.pop(hashlib.sha256(data).hexdigest(), None)
+            if spec is not None:
+                self._put(self.root / f"{file_id}.spec.json", json.dumps(spec).encode())
+        file = self.file(file_id)
+        if trail.in_job():
+            trail.here().file(file)
+        elif kind in MADE_BY:
+            try:
+                trail.finished(MADE_BY[kind][0], name, who, MADE_BY[kind][1], file)
+            except sqlite3.Error:
+                log.exception("outputs: the trail could not be written")
+        return file
+
+    def _public(self, row: sqlite3.Row) -> dict[str, Any]:
+        out = {**dict(row), "url": f"{FILES}/{row['id']}", "picture": ""}
+        if (self.root / f"{row['id']}.jpg").exists() or (row["kind"] == "pptx" and (self.root / f"{row['id']}.spec.json").exists()):
+            out["picture"] = f"{FILES}/{row['id']}/picture"
+        return {**out, "private": bool(out.pop("private_to"))}
+
+    def spec(self, file_id: str) -> dict[str, Any]:
+        """What a deck was drawn from, kept beside it."""
+        found = self.file(file_id)
+        path = self.root / f"{found['id']}.spec.json"
+        if found["kind"] != "pptx" or not path.is_file():
+            raise OutputError("Only slides that were made here can be shown or made into a video. Make them again, then try this.", status=409)
+        return dict(json.loads(path.read_text(encoding="utf-8")))
+
+    def slide_count(self, file_id: str) -> int:
+        return len(self.spec(file_id)["slides"])
+
+    def picture(self, file_id: str, n: int = 0) -> Path:
+        """The picture of a slide, or a still from a video. Drawn when it is first asked for."""
+        found = self.file(file_id)
+        path = self.root / (f"{found['id']}.jpg" if n == 0 else f"{found['id']}-{int(n)}.jpg")
+        if path.is_file():
+            return path
+        if found["kind"] != "pptx":
+            raise OutputError("There is no picture of this file.", status=404)
+        spec = self.spec(file_id)
+        if not 0 <= n < len(spec["slides"]):
+            raise OutputError("There is no slide with that number.", status=404)
+        with _pictures:  # several pages asking at once wait for one drawing
+            if not path.is_file():
+                shots = [0] if n == 0 else None  # one card needs one picture; looking through needs them all
+                for i, data in enumerate(slide_pictures(spec, shots)):
+                    self._put(self.root / (f"{found['id']}.jpg" if i == 0 else f"{found['id']}-{i}.jpg"), data)
+        return path
 
     @staticmethod
-    def _public(row: sqlite3.Row) -> dict[str, Any]:
-        out = {**dict(row), "url": f"{FILES}/{row['id']}"}
-        return {**out, "private": bool(out.pop("private_to"))}
+    def _put(path: Path, data: bytes) -> None:
+        """All of it or nothing."""
+        part = path.with_name(f"{uuid.uuid4().hex}.part")
+        try:
+            part.write_bytes(data)
+            os.replace(part, path)
+        except BaseException:
+            part.unlink(missing_ok=True)
+            raise
 
     def files(self, limit: int = 200, viewer: str = "") -> list[dict[str, Any]]:
         """The company's files, and those of ``viewer``'s own private threads."""
@@ -590,42 +744,65 @@ class Outputs:
 
     # outputs
     def deck(self, space_id: str, title: str = "", theme: str | None = None, who: str = "person") -> dict[str, Any]:
-        with self._watched(who, "outputs.deck", space_id):
+        steps = [("figures", "Read the figures", "DMS"), ("slides", "Make the slides", "deck-engine")]
+        with self._watched(who, "outputs.deck", space_id), trail.job("deck", clean(title, 90) or "How the business is doing", who, steps):
             if theme and not _THEME.fullmatch(theme):
                 raise OutputError("That is not the name of a theme.")
-            brand = self.brand()
-            spec, about = outputs_deck.build(fetch_view(space_id), title=title or "", theme=theme, brand=brand)
-            data, checks = render_deck(spec)
-        file = self._keep("pptx", spec["meta"]["title"], data, who, space_id)
+            with trail.step("figures"):
+                view = fetch_view(space_id)
+            with trail.step("slides") as step:
+                spec, about = outputs_deck.build(view, title=title or "", theme=theme, brand=self.brand())
+                file, checks = self.keep_deck(spec, who, space_id, step)
         self._log(who, "outputs.deck", file["id"], space_id=space_id, slides=len(about["slides"]))
         return {"file": file, **about, "checks": checks}
 
+    def keep_deck(self, spec: dict[str, Any], who: str, space_id: str, step: trail.Step) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Draw it, look into the finished file, and only then keep it."""
+        data, checks = render_deck(spec)
+        step.checking("Reading the finished slides back")
+        with zipfile.ZipFile(io.BytesIO(data)) as pack:
+            held = sum(1 for n in pack.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n))
+        if held and held != len(spec["slides"]):
+            raise OutputError(f"The file holds {held} slides and should hold {len(spec['slides'])}, so it was not kept.", status=502)
+        file = self._keep("pptx", spec["meta"]["title"], data, who, space_id)
+        step.fact(f"{len(spec['slides'])} slides, each checked by the slide maker")
+        return file, checks
+
     def workbook(self, space_id: str, who: str = "person") -> dict[str, Any]:
-        with self._watched(who, "outputs.workbook", space_id):
-            data, about = build_workbook(fetch_view(space_id))
-        name = " ".join(p for p in (self.brand()["name"], "figures", date.today().isoformat()) if p)
-        file = self._keep("xlsx", name, data, who, space_id)
+        steps = [("figures", "Read the figures", "DMS"), ("workbook", "Make the workbook", "workbook")]
+        name = " ".join(p for p in (self.brand()["name"], "figures", company_day.today().isoformat()) if p)
+        with self._watched(who, "outputs.workbook", space_id), trail.job("workbook", _capital(name), who, steps):
+            with trail.step("figures"):
+                view = fetch_view(space_id)
+            with trail.step("workbook"):
+                data, about = build_workbook(view)
+                file = self._keep("xlsx", name, data, who, space_id)
         self._log(who, "outputs.workbook", file["id"], space_id=space_id, sheets=len(about["sheets"]))
         return {"file": file, **about}
 
     def forecast(self, space_id: str, tile_id: str, periods: int = 3, as_of: str | None = None, who: str = "person") -> dict[str, Any]:
-        with self._watched(who, "outputs.forecast", space_id):
+        steps = [("figures", "Read the figures", "DMS"), ("forecast", "Work out the forecast", "forecast")]
+        with self._watched(who, "outputs.forecast", space_id), trail.job("forecast", f"Forecast of {clean(tile_id, 60).replace('_', ' ')}", who, steps):
             seen = day(as_of) if as_of else None
             if as_of and seen is None:
                 raise OutputError("Write the date like 2026-12-31.")
-            view = fetch_view(space_id)
-            figure = read(view).get(str(tile_id))
-            left_out = next((t.get("left_out") or [] for t in view["tiles"] if t.get("id") == str(tile_id)), [])
-            if figure is None:
-                raise OutputError("There is no figure with that id.", status=404)
-            made = outputs_forecast.forecast(figure, periods, as_of=seen)
-            made["notes"] = [*made["notes"], *left_out]
+            with trail.step("figures"):
+                view = fetch_view(space_id)
+                figure = read(view).get(str(tile_id))
+                if figure is None:
+                    raise OutputError("There is no figure with that id.", status=404)
+            with trail.step("forecast") as step:
+                left_out = next((t.get("left_out") or [] for t in view["tiles"] if t.get("id") == str(tile_id)), [])
+                made = outputs_forecast.forecast(figure, periods, as_of=seen)
+                made["notes"] = [*made["notes"], *left_out]
+                step.fact(made["message"])
         self._log(who, "outputs.forecast", figure.id, "ok" if made["ok"] else made["reason"], space_id=space_id)
         return made
 
     def email_draft(self, purpose: str, *, account_id: str = "", facts: Mapping[str, Any] | None = None, who: str = "person") -> dict[str, Any]:
         subject = clean(account_id, 80) or "email"
-        with self._watched(who, "outputs.email_draft", subject):
+        named = _capital(PURPOSES.get(purpose, "email"))
+        with self._watched(who, "outputs.email_draft", subject), trail.job("email", f"{named}, a draft", who, [("email", "Write the email draft", "mail draft")]), trail.step("email") as step:
             known: dict[str, Any] = {}
             if account_id:
                 if self.account is None:
@@ -637,10 +814,92 @@ class Outputs:
             # What the company record says about the customer wins over what the caller typed.
             merged = {**dict(facts or {}), **{k: v for k, v in known.items() if v not in (None, "", [])}}
             made = write_email(purpose, merged, company=self.brand()["name"])
-        title = f"{PURPOSES[purpose]} {clean(merged.get('name') or merged.get('contact'), 60)}"
-        file = self._keep("eml", title, made.pop("eml"), who)
+            title = f"{PURPOSES[purpose]} {clean(merged.get('name') or merged.get('contact'), 60)}"
+            file = self._keep("eml", title, made.pop("eml"), who)
+            step.fact("A draft. It is not sent.")
         self._log(who, "outputs.email_draft", file["id"], purpose=purpose)
         return {**made, "draft": True, "file": file}
+
+    def video(self, deck_id: str, shape: str = "16:9", *, sound_id: str = "", most: float = 90, who: str = "person", stop: Callable[[], bool] | None = None) -> dict[str, Any]:
+        """An MP4 of a deck made here. One at a time: it takes the whole computer for a while."""
+        from CortexOS.crew import video
+
+        deck = self.file(deck_id)
+        name = deck["name"].rsplit(".", 1)[0]
+        with (
+            self._watched(who, "outputs.video", deck_id),
+            trail.job("video", f"Video of {name}", who, [("video", "Make the video", "video")]) as job,
+            trail.step("video") as step,
+        ):
+            ended = stop or (lambda: job.trails.is_stopped(job.id))
+            made = video.script(self.spec(deck_id), shape, company=self.brand()["name"], most=most)
+            sound = None
+            if sound_id:
+                if self.file(sound_id)["kind"] not in SOUNDS:
+                    raise OutputError("That file is not a sound file.")
+                sound = self.path(sound_id)
+            video.ffmpeg()  # said now, not after the pictures are drawn
+            with _One(ended), tempfile.TemporaryDirectory(dir=self.root, prefix="video-") as temp:
+                pictures = slide_pictures(made["pages"], None, 3840)
+                out = video.render(made, pictures, Path(temp), sound=sound, said=step.progress, stop=ended)
+                step.checking("Reading the finished video back")
+                facts = video.check(out, made)
+                still = io.BytesIO()
+                video.picture_at(out, min(made["scenes"][0]["seconds"] - 0.6, 3)).resize(_card(facts)).save(still, "JPEG", quality=86)
+                file = self._keep("mp4", f"{name} {shape.replace(':', 'x')}", out.read_bytes(), who, deck["space_id"])
+            self._put(self.root / f"{file['id']}.jpg", still.getvalue())
+            step.fact(f"{facts['seconds']:.0f} seconds, {facts['width']} by {facts['height']}, {size_words(facts['bytes'])}")
+            for note in made["notes"]:
+                step.fact(note)
+        self._log(who, "outputs.video", file["id"], seconds=round(facts["seconds"]), shape=shape)
+        return {"file": self.file(file["id"]), "seconds": facts["seconds"], "size": [facts["width"], facts["height"]], "sound": facts["sound"], "notes": made["notes"], "made_from": deck_id}
+
+    def keep_sound(self, name: str, data: bytes, who: str = "person") -> dict[str, Any]:
+        """The person's own music or voice for a video."""
+        from CortexOS.crew import video
+
+        kind = str(name or "").lower().rsplit(".", 1)[-1]
+        if kind not in SOUNDS or not data or len(data) > MAX_SOUND:
+            raise OutputError("Give one MP3, M4A or WAV file of at most 20 MB.")
+        with tempfile.TemporaryDirectory(dir=self.root, prefix="sound-") as temp:
+            path = Path(temp) / f"sound.{kind}"
+            path.write_bytes(data)
+            facts = video.about(path)
+        if not facts["sound"] or facts["seconds"] < 1:
+            raise OutputError("There is no sound in that file that can be played.")
+        return self._keep(kind, str(name).rsplit(".", 1)[0], data, who)
+
+
+def _capital(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def size_words(size: int) -> str:
+    return f"{size / 1_000_000:.1f} MB" if size >= 1_000_000 else f"{max(1, round(size / 1000))} KB"
+
+
+def _card(facts: Mapping[str, Any]) -> tuple[int, int]:
+    scale = 960 / max(facts["width"], facts["height"])
+    return round(facts["width"] * scale), round(facts["height"] * scale)
+
+
+class _One:
+    """One video at a time. Waiting can be stopped too."""
+
+    lock = threading.Lock()
+
+    def __init__(self, stop: Callable[[], bool]) -> None:
+        self.stop = stop
+
+    def __enter__(self) -> None:
+        from CortexOS.crew.video import Stopped
+
+        while not self.lock.acquire(timeout=0.5):
+            if self.stop():
+                raise Stopped
+
+    def __exit__(self, *_a: object) -> None:
+        self.lock.release()
 
 
 _CURRENT: Outputs | None = None
@@ -740,6 +999,35 @@ TOOLS: list[dict[str, Any]] = [
         {"purpose": {"type": "string", "enum": list(PURPOSES)}, "account_id": _TEXT, "facts": _FACTS},
         ["purpose"],
     ),
+    _tool(
+        "start_campaign",
+        "Start a small campaign from the company's own figures: a message with a true figure, slides, a short video, and an email draft with both "
+        "attached. It runs by itself and stops to ask the person to say yes to the message. It sends and posts nothing. You cannot say yes for "
+        "the person. Use where_is to see how far it is.",
+        {
+            "offer": {**_TEXT, "description": "What the person offers, in their own words. Leave out if they did not say."},
+            "account_id": {**_TEXT, "description": "The customer the email is for, such as A-3. Optional."},
+            "shape": {"type": "string", "enum": ["16:9", "9:16", "1:1"], "description": "9:16 for phones, 16:9 for email and screens."},
+        },
+        [],
+    ),
+    _tool(
+        "make_video",
+        "Make a short video from slides that were made here. It takes a minute or two and runs by itself: this only starts it. It is finished when "
+        "where_is says so, not before.",
+        {
+            "file_id": {**_TEXT, "description": "The slides, by id or link. Leave out for the newest."},
+            "shape": {"type": "string", "enum": ["16:9", "9:16", "1:1"]},
+        },
+        [],
+    ),
+    _tool(
+        "where_is",
+        "Where a job is now, read from the record of what really ran: who has it, whether it reached the slide maker, whether the video is finished, "
+        "whether it is attached to the email. Use this for every question of that kind, and never answer it from memory.",
+        {"about": {**_TEXT, "description": "Words from the job's name, or its id. Leave empty for the newest."}},
+        [],
+    ),
 ]
 TOOL_NAMES = frozenset(t["function"]["name"] for t in TOOLS)
 
@@ -772,6 +1060,10 @@ def run_tool(name: str, args: Mapping[str, Any] | None, who: str) -> str:
     if not customer_mode():
         return "DENIED: this is only for the company app"
     given = args if isinstance(args, Mapping) else {}
+    if name in {"start_campaign", "make_video", "where_is"}:
+        from CortexOS.crew import campaign
+
+        return campaign.run_tool(name, given, who)
     space = os.environ.get("CREW_DMS_SPACE", "").strip()
     if name != "draft_email" and not space:
         return "DENIED: no business data is connected yet"
@@ -799,6 +1091,6 @@ def run_tool(name: str, args: Mapping[str, Any] | None, who: str) -> str:
         return f"DENIED: {exc}" + "".join(f"\n- {r}" for r in exc.reasons)
 
 
-def disposition(name: str) -> str:
+def disposition(name: str, *, show: bool = False) -> str:
     plain = re.sub(r"[^A-Za-z0-9 ._()-]+", "_", name)
-    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"
+    return f"{'inline' if show else 'attachment'}; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"

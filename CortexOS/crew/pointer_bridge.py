@@ -139,9 +139,18 @@ def clean_step(step: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _names_us(value: Any) -> bool:
+    """Any text in the steps that is a title or an address of this app."""
+    if isinstance(value, dict):
+        return any((pointer_hands.our_address(str(v)) if k in {"value", "text", "values", "key"} else _names_us(v)) for k, v in value.items())
+    return any(_names_us(v) for v in value) if isinstance(value, list) else isinstance(value, str) and pointer_hands.ours(value)
+
+
 def one_request(args: dict[str, Any]) -> dict[str, Any]:
     """Exactly what will be sent: a list of steps, or one instruction. Never both, never neither."""
     actions, instruction = args.get("actions"), str(args.get("instruction") or "").strip()
+    if pointer_hands.ours(instruction) or re.search(r"\bnetie\b", instruction, re.I) or _names_us(actions):
+        raise BridgeError(pointer_hands.OURS)
     if isinstance(actions, list) and actions:
         return {"actions": actions}
     if instruction:
