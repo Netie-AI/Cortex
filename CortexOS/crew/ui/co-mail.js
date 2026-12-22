@@ -340,7 +340,10 @@
       if (S.view === "reply" && !S.q && !S.folder && !S.rows.length && !r.q.get("in") && !S.state.counts.reply && S.state.counts.info + S.state.counts.waiting + S.state.counts.news > 0) { S.view = "all"; drawHead(); await readList(); }
       if (r.id) await open(r.id); else if (!phone() && S.rows[0]) await open_(S.rows[0].id); else drawNone();
     },
-    async update(r) { if (!S) return Co.refresh(); const was = where(); await show(r); if (where() !== was) await readList(); if (r.id !== S.id) await open(r.id); },
+    async update(r, changed) {
+      /* The first mailbox came, or the last one went: another page altogether, so it is drawn anew. */
+      const s = S; if (s && changed) { await readState(); if (s !== S) return; } if (!S || !el.list || !S.state.accounts.length) { const inner = document.querySelector("#page .page--mail"); if (!inner) return; inner.replaceChildren(); await this.render(inner, r); return; }
+      if (changed) drawHead(); const was = where(); await show(r); if (changed || where() !== was) await readList(); if (r.id !== S.id) await open(r.id); },
     keys(e) {
       if (!S || !el.list) return false; const k = e.key.toLowerCase(), i = S.rows.findIndex((r) => String(r.id) === S.id), to = (n) => { const x = S.rows[Math.max(0, Math.min(S.rows.length - 1, n))]; if (x && String(x.id) !== S.id) { go(x.id); if (n > S.rows.length - 8) more(); } return true; };
       if (e.shiftKey && k !== "x") return false;
