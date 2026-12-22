@@ -34,6 +34,7 @@ from CortexOS.crew.outputs_figures import (
     read,
     step,
     unfinished,
+    week,
 )
 from CortexOS.crew.outputs_routes import build_outputs_router
 
@@ -606,6 +607,89 @@ def test_rows_a_join_left_out_are_on_the_source_slide_and_in_the_workbook() -> N
     assert said in about["notes"] and said in str(spec["slides"][-1])
     book = load_workbook(io.BytesIO(outputs.build_workbook(view, today=TODAY)[0]))
     assert any(said in str(c.value) for row in book["Sources"].iter_rows() for c in row)
+
+
+def _service_view() -> dict[str, Any]:
+    """Read on Friday 18 December 2026, so the week of the 14th is not finished."""
+    finished = [3, 4, 2, 5, 4, 6, 3, 5, 7, 4, 6, 5, 8, 2]
+    count: dict[str, Any] = {"unit": "count", "as_of": "2026-12-18"}
+    weeks = [{"week_start": step("2026-09-14", i), "total_finished": n} for i, n in enumerate(finished)]
+    return {
+        "space_id": "s1",
+        "currency": "MYR",
+        "tiles": [
+            _tile("work_by_week", "Work finished by week", "series", weeks, every="week", **count),
+            _tile("open_work", "Open work and its age", "totals", [{"open": 9, "average_days": 21.0, "oldest_days": 61}], **count),
+            _tile("stuck_reviews", "Stuck reviews", "table",
+                  [{"title": "Cold storage", "repository": "api", "days_open": 30}, {"title": "Tax", "repository": "app", "days_open": 15}], **count),
+            _tile("checks_now", "Checks passing now", "table",
+                  [{"repository": "api", "state": "failing", "passed": 3, "failed": 1}, {"repository": "app", "state": "passing", "passed": 5, "failed": 0}], **count),
+            _tile("leads_by_stage", "Leads by stage", "rank",
+                  [{"stage": "new", "leads": 4, "total_value_myr": "32000"}, {"stage": "talking", "leads": 3, "total_value_myr": "60000"}], unit="count"),
+            _tile("leads_no_next_step", "Leads with no next step", "table", [{"lead": "Umber", "stage": "talking", "last_contact_on": "2026-10-30"}]),
+            _tile("money_in_by_month", "Money in by month", "series",
+                  [{"month": step("2025-10", i), "received": 20000 + 500 * i} for i in range(14)], unit="money"),
+            _tile("spending_by_month", "Spending by month", "series",
+                  [{"month": step("2025-10", i), "spent": 12540 + 20 * i} for i in range(14)], unit="money"),
+        ],
+        "insights": None,
+    }  # fmt: skip
+
+
+def test_weeks_are_dates_that_are_mondays() -> None:
+    assert week("2026-12-07") == week("2026-12-07T00:00:00") == "2026-12-07"
+    assert [week(v) for v in ("2026-12-08", "2026-12", "", None, "2026-13-07")] == [None] * 5
+    assert (step("2026-12-28", 1), step("2026-12-07", -1)) == ("2027-01-04", "2026-11-30")
+    sunday, friday = date(2026, 12, 13), date(2026, 12, 11)
+    assert unfinished("2026-12-07", friday, TODAY)
+    assert not unfinished("2026-12-07", sunday, TODAY)
+    # Without a date of the data, the week that holds today is not closed even on its last day.
+    assert unfinished("2026-12-07", None, sunday)
+    assert not unfinished("2026-12-07", None, date(2026, 12, 14))
+
+
+def test_a_count_is_never_money() -> None:
+    figures = read(_service_view())
+    done, leads, paid = figures["work_by_week"], figures["leads_by_stage"], figures["money_in_by_month"]
+    assert (done.main(), done.money(), done.currency) == (("total_finished", ""), None, "")
+    assert (leads.main(), leads.money(), leads.currency) == (("leads", ""), "total_value_myr", "MYR")
+    assert paid.main() == ("received", "MYR")
+
+
+def test_the_service_slides_say_what_the_rows_say() -> None:
+    spec, about = outputs_deck.build(_service_view(), today=TODAY)
+    titles = {s["kicker"]: s["title"] for s in spec["slides"]}
+    assert titles["Work"] == "8 pieces of work finished in the week of 7 December 2026, up from 5"
+    assert titles["Reviews and checks"] == "2 reviews have waited more than 7 days, and checks fail in 1 of 2 repositories"
+    assert titles["Leads"] == "7 leads are open, the most in 'new'; 1 has no next step"
+    assert titles["Money"] == "RM 26,500 came in and RM 12,800 went out in November 2026"
+    assert "more money came in than went out" in titles["The main message"]
+    assert _chart(_slide(spec, "Work"))["values"][-1] == 8.0
+    assert "RM" not in json.dumps(_slide(spec, "Work")) + json.dumps(_slide(spec, "Reviews and checks"))
+    assert any("week of 14 December 2026 is not finished" in n for n in about["notes"])
+    assert [i["title"] for i in _slide(spec, "What to do next")["items"]] == [
+        "Finish the review of Cold storage", "Agree the next step with Umber", "Repair the checks of api"]  # fmt: skip
+
+
+def test_a_week_figure_is_forecast_in_weeks_and_whole_things() -> None:
+    made = outputs_forecast.forecast(read(_service_view())["work_by_week"], 2, today=TODAY)
+    assert made["ok"] and made["every"] == "week" and made["currency"] == ""
+    assert [m["month"] for m in made["months"]] == ["2026-12-14", "2026-12-21"]
+    assert all(isinstance(m[k], int) for m in made["months"] for k in ("low", "high"))
+    assert "month" not in made["message"] + " ".join(made["notes"]) and "RM" not in made["message"]
+    assert not {m["id"] for m in made["methods"]} & {"seasonal", "same_month_last_year"}
+    view = _service_view()
+    del view["tiles"][0]["rows"][5]
+    short = outputs_forecast.forecast(read(view)["work_by_week"], 2, today=TODAY)
+    assert short["reason"] == "too_short" and "12 complete weeks" in short["message"]
+
+
+def test_the_service_workbook_has_dates_and_no_money_sign_on_counts() -> None:
+    data, _ = outputs.build_workbook(_service_view(), today=TODAY)
+    book = load_workbook(io.BytesIO(data))
+    assert book["Work finished by week"]["A2"].value.date() == date(2026, 9, 14)
+    money = {r[0].value: r[3].value for r in book["Sources"].iter_rows(min_row=2)}
+    assert (money["Work finished by week"], money["Money in by month"]) == (None, "MYR")
 
 
 def test_a_stock_count_does_not_make_the_deck_say_the_currency_is_unknown() -> None:

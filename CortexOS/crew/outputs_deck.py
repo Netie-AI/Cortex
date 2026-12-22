@@ -133,7 +133,7 @@ class _Deck:
 
     def ranked(self, figure: Figure) -> tuple[list[Row], Scale] | None:
         """(name, amount, row), the largest first."""
-        amount, names = figure.money(), figure.names()
+        (amount, currency), names = figure.main(), figure.names()
         if amount is None or not names:
             self.skipped[figure.id] = "It does not hold one amount for each name."
             return None
@@ -143,7 +143,7 @@ class _Deck:
             if (value := number(r.get(amount))) is not None
         ]
         rows.sort(key=lambda r: r[1], reverse=True)
-        return (rows[:MAX_BARS], Scale.of([r[1] for r in rows], figure.currency)) if rows else None
+        return (rows[:MAX_BARS], Scale.of([r[1] for r in rows], currency)) if rows else None
 
 
 def _bars(rows: list[Row], scale: Scale, title: str) -> dict[str, Any]:
@@ -581,10 +581,240 @@ def _stock(deck: _Deck) -> dict[str, Any] | None:
     }
 
 
+# -- a service or software company -----------------------------------------
+
+
+def _finished(deck: _Deck, tile_id: str) -> tuple[Figure, list[tuple[str, Decimal]], Scale] | None:
+    """A series without the week or month that is still running."""
+    figure = deck.take(tile_id)
+    if figure is None:
+        return None
+    try:
+        points, _ = series(figure)
+    except OutputError as exc:
+        deck.skipped[figure.id] = str(exc)
+        return None
+    while points and unfinished(points[-1][0], figure.as_of, deck.today):
+        deck.notes.append(f"{_capital(month_name(points[-1][0]))} is not finished, so it is not in '{figure.title}'.")
+        points.pop()
+    if not points:
+        deck.skipped[figure.id] = f"It needs one finished {figure.every}."
+        return None
+    return figure, points, Scale.of([v for _, v in points], figure.main()[1])
+
+
+def _columns(points: list[tuple[str, Decimal]], scale: Scale, title: str) -> dict[str, Any]:
+    shown = points[-12:]
+    return {
+        "type": "chart",
+        "chart": "column",
+        "title": title + (f" ({scale.unit})" if scale.unit else ""),
+        "categories": [day_name(date.fromisoformat(m), short=True)[:-5] if len(m) == 10 else m for m, _ in shown],
+        "values": [scale.plot(v) for _, v in shown],
+        "decimals": scale.places,
+        "highlight": [len(shown) - 1],
+        "weight": 1.6,
+    }
+
+
+def _slide(kicker: str, title: str, subtitle: str, source: str, blocks: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "layout": "dashboard" if len(blocks) > 1 else "stack",
+        "kicker": kicker,
+        "title": title,
+        "subtitle": subtitle,
+        "source": source,
+        "blocks": blocks,
+        "variant": {"dash_side": True, "dash_ratio": 0.58},
+    }
+
+
+def _work(deck: _Deck) -> dict[str, Any] | None:
+    got = _finished(deck, "work_by_week")
+    if got is None:
+        return None
+    figure, points, scale = got
+    (last, value), held = points[-1], dict(points)
+    before = held.get(step(last, -1))
+    n = f"{value:,.0f} {'piece' if value == 1 else 'pieces'} of work"
+    short = f"{n} finished in {month_name(last)}"
+    title, kpi = short, {"label": _capital(month_name(last)).replace("The week", "Week"), "value": f"{value:,.0f}", "icon": "checklist"}
+    if before is not None:
+        way = "the same as" if value == before else "up from" if value > before else "down from"
+        title += f", {way} the week before" if value == before else f", {way} {before:,.0f}"
+        kpi["foot"] = f"{before:,.0f} the week before"
+    kpis: list[dict[str, Any]] = [kpi]
+    month_of = [held.get(step(last, -i)) for i in range(4)]
+    if all(v is not None for v in month_of):
+        kpis.append({"label": "Last 4 weeks", "value": f"{sum(v for v in month_of if v is not None):,.0f}", "icon": "calendar"})
+    opened = deck.take("open_work")
+    if opened is not None:
+        # The question fixes the order: how many, average age, oldest age.
+        found = [number(opened.rows[0].get(c)) for c in opened.figures()]
+        if not found or found[0] is None:
+            deck.skipped[opened.id], opened = "It does not hold a count of open work.", None
+        else:
+            item = {"label": "Open now", "value": f"{found[0]:,.0f}", "icon": "box"}
+            if len(found) > 2 and found[2] is not None and found[0] > 0:
+                item["foot"] = f"the oldest is {found[2]:,.0f} days old"
+            kpis.append(item)
+            deck.kpis.append(dict(item, label="Open work"))
+    deck.kpis.append(dict(kpi, label="Finished in the week"))
+    blocks: list[dict[str, Any]] = [{"type": "kpis", "style": "card", "items": kpis}, _columns(points, scale, "Finished by week, week starting")]
+    people = deck.take("work_by_person")
+    ranked = deck.ranked(people) if people else None
+    if people and ranked and len(ranked[0]) > 1:
+        blocks.append(_bars(ranked[0][:6], ranked[1], people.title))
+    else:
+        people = None
+    deck.claims.append({"icon": "checklist", "title": "Work", "text": f"{title}.", "short": short})
+    return _slide("Work", title, "Finished weeks only", deck.source(figure, opened, people), blocks)
+
+
+def _failing(checks: Figure) -> list[str]:
+    failed, names = checks.column("failed", "failing", among=checks.figures()), checks.names()
+    state = checks.column("state", "status", "result", among=names[1:])
+    return [
+        str(r.get(names[0]))
+        for r in checks.rows
+        if (failed and (number(r.get(failed)) or 0) > 0) or (state and words(str(r.get(state))) & {"failing", "failed", "failure"})
+    ] if names else []
+
+
+def _reviews(deck: _Deck) -> dict[str, Any] | None:
+    stuck, checks = deck.take("stuck_reviews"), deck.take("checks_now")
+    ranked = deck.ranked(stuck) if stuck else None
+    kpis, said, blocks = [], [], []
+    if stuck and ranked:
+        rows, scale = ranked
+        more = " or more" if stuck.row_count >= LIST_LIMIT else ""
+        n, oldest = len(stuck.rows), rows[0][1]
+        one = n == 1 and not more
+        said.append(f"{n}{more} {'review has' if one else 'reviews have'} waited more than 7 days")
+        kpis = [
+            {"label": "Stuck reviews", "value": f"{n}{'+' if more else ''}", "icon": "clock"},
+            {"label": "Longest wait", "value": f"{oldest:,.0f}", "unit": "days", "icon": "alert"},
+        ]
+        deck.kpis.append(dict(kpis[0], foot=f"the longest for {oldest:,.0f} days"))
+        blocks.append({**_bars(rows, scale, "Days open"), "weight": 1.2})
+    else:
+        stuck = None
+    if checks and checks.names():
+        failing, names = _failing(checks), checks.names()
+        total = len(checks.rows)
+        if failing:
+            said.append(f"checks fail in {len(failing)} of {total} {'repository' if total == 1 else 'repositories'}")
+        else:
+            said.append("no checks fail now")
+        kpis.append({"label": "Repositories with failing checks", "value": f"{len(failing)}", "icon": "gauge", "foot": f"of {total}"})
+        state = checks.column("state", "status", "result", among=names[1:])
+        counts = [c for c in checks.figures() if words(c) & {"passed", "failed"}][:2]
+        columns: list[dict[str, Any]] = [{"key": "who", "label": "Repository"}]
+        columns += [{"key": "state", "label": "Checks"}] if state else []
+        columns += [{"key": c, "label": _capital(c.replace("_", " ")), "align": "right"} for c in counts]
+        if len(columns) > 1:
+            lines = [
+                {"who": _say(r.get(names[0]), 38), "state": _say(r.get(state), 20) if state else "", **{c: f"{v:,.0f}" if (v := number(r.get(c))) is not None else "" for c in counts}}
+                for r in checks.rows
+            ]
+            blocks.append(_side("Checks on the main branch", columns, lines, "gauge"))
+    else:
+        checks = None
+    if not said or not blocks:
+        return None
+    title = _capital(", and ".join(said))
+    deck.claims.append({"icon": "clock", "title": "Reviews and checks", "text": f"{title}.", "short": title})
+    blocks.insert(0, {"type": "kpis", "style": "card", "items": kpis})
+    return _slide("Reviews and checks", title, "Drafts are not counted as waiting", deck.source(stuck, checks), blocks)
+
+
+def _leads(deck: _Deck) -> dict[str, Any] | None:
+    figure = deck.take("leads_by_stage")
+    ranked = deck.ranked(figure) if figure else None
+    if figure is None or not ranked:
+        return None
+    rows, scale = ranked
+    if figure.row_count > len(rows) or rows[-1][1] < 0:
+        deck.skipped[figure.id] = "Its stages do not add up to one count of open leads."
+        return None
+    total = sum((r[1] for r in rows), Decimal(0))
+    title = f"{total:,.0f} {'lead is' if total == 1 else 'leads are'} open"
+    if len(rows) > 1 and rows[0][1] > rows[1][1]:
+        title += f", the most in '{rows[0][0]}'"
+    kpis: list[dict[str, Any]] = [{"label": "Open leads", "value": f"{total:,.0f}", "icon": "handshake"}]
+    worth = figure.money()
+    if worth and not figure.mixed:
+        values = [number(r.get(worth)) for r in figure.rows]
+        if all(v is not None for v in values):
+            whole = sum((v for v in values if v is not None), Decimal(0))
+            kpis.append({"label": "Their total value", **Scale.of([whole], figure.currency).tile(whole), "icon": "money"})
+    blocks: list[dict[str, Any]] = [_bars(rows, scale, "Open leads by stage")]
+    idle = deck.take("leads_no_next_step")
+    if idle and idle.names():
+        names = idle.names()
+        more = "+" if idle.row_count >= LIST_LIMIT else ""
+        kpis.append({"label": "With no next step", "value": f"{len(idle.rows)}{more}", "icon": "alert"})
+        title += f"; {len(idle.rows)}{' or more' if more else ''} {'has' if len(idle.rows) == 1 and not more else 'have'} no next step"
+        stage = idle.column("stage", "status", among=names[1:])
+        seen = next((c for c in idle.columns[1:] if any(day(r.get(c)) for r in idle.rows)), None)
+        columns: list[dict[str, Any]] = [{"key": "who", "label": "Lead"}]
+        columns += [{"key": "stage", "label": "Stage"}] if stage else []
+        columns += [{"key": "seen", "label": "Last contact", "align": "right"}] if seen else []
+        if len(columns) > 1:
+            lines = [
+                {"who": _say(r.get(names[0]), 38), "stage": _say(r.get(stage), 20) if stage else "", "seen": day_name(d, short=True) if seen and (d := day(r.get(seen))) else ""}
+                for r in idle.rows
+            ]
+            blocks.append(_side("No next step", columns, lines, "phone"))
+    else:
+        idle = None
+    deck.kpis.append(dict(kpis[0]))
+    deck.claims.append({"icon": "handshake", "title": "Leads", "text": f"{title}.", "short": title})
+    blocks.insert(0, {"type": "kpis", "style": "card", "items": kpis})
+    return _slide("Leads", title, "Leads that are not won or lost yet", deck.source(figure, idle), blocks)
+
+
+def _cash(deck: _Deck) -> dict[str, Any] | None:
+    earned, spent = _finished(deck, "money_in_by_month"), _finished(deck, "spending_by_month")
+    shown = [g for g in (earned, spent) if g]
+    if not shown:
+        return None
+    said, kpis, short = [], [], ""
+    for got, verb, label, icon in ((earned, "came in", "Money in", "money"), (spent, "went out", "Spending", "chart-bar")):
+        if got:
+            (at, value), scale = got[1][-1], got[2]
+            said.append((at, f"{scale.text(value)} {verb}"))
+            kpis.append({"label": f"{label}, {month_name(at)}", **scale.tile(value), "icon": icon})
+    if len(said) == 2 and said[0][0] == said[1][0]:
+        title = f"{said[0][1]} and {said[1][1]} in {month_name(said[0][0])}"
+        if earned and spent and earned[2].currency == spent[2].currency:
+            left = earned[1][-1][1] - spent[1][-1][1]
+            short = "as much came in as went out" if not left else f"more money {'came in than went out' if left > 0 else 'went out than came in'}"
+            short += f" in {month_name(said[0][0])}"
+            kpis.append({"label": "In, less spending", **Scale.of([left], earned[2].currency).tile(left), "icon": "chart-pie"})
+    else:
+        title = ", and ".join(f"{text} in {month_name(at)}" for at, text in said)
+    short = short or title
+    deck.kpis += kpis[:2]
+    blocks: list[dict[str, Any]] = [{"type": "kpis", "style": "card", "items": kpis}]
+    blocks.append(_columns(shown[0][1], shown[0][2], shown[0][0].title))
+    whom = deck.take("spending_by_supplier")
+    ranked = deck.ranked(whom) if whom else None
+    if whom and ranked and len(ranked[0]) > 1:
+        blocks.append(_bars(ranked[0][:6], ranked[1], whom.title))
+    else:
+        whom = None
+    deck.claims.append({"icon": "money", "title": "Money", "text": f"{title}.", "short": short})
+    return _slide("Money", title, "Finished months only", deck.source(*(g[0] for g in shown), whom), blocks)
+
+
+SERVICE = (_work, _reviews, _leads, _cash)
+
+
 def _message(deck: _Deck, steps: int) -> dict[str, Any]:
     by = {c["title"]: c["short"] for c in deck.claims}
-    first = [by[k] for k in ("Sales", "Money owed") if k in by] or [deck.claims[0]["short"]]
-    title = " and ".join(first)
+    first = [by[k] for k in ("Sales", "Money owed", "Work", "Money") if k in by] or [deck.claims[0]["short"]]
+    title = _capital(" and ".join(first))
     blocks: list[dict[str, Any]] = []
     if deck.kpis:
         blocks.append({"type": "kpis", "style": "card", "items": deck.kpis[:4]})
@@ -681,6 +911,16 @@ def _by_rule(deck: _Deck) -> list[dict[str, str]]:
     quiet = deck.figures.get("quiet_customers")
     if quiet and "quiet_customers" in deck.used and quiet.names():
         out.append({"title": f"Call {_say(quiet.rows[0].get(quiet.names()[0]), 60)}", "text": "They have not bought in the last 90 days."})
+    for tile_id, do, why in (
+        ("stuck_reviews", "Finish the review of", "It has been open the longest, for more than 7 days."),
+        ("leads_no_next_step", "Agree the next step with", "This lead has none written down."),
+    ):
+        listed = deck.figures.get(tile_id)
+        if listed and tile_id in deck.used and listed.names():
+            out.append({"title": f"{do} {_say(listed.rows[0].get(listed.names()[0]), 60)}", "text": why})
+    checks = deck.figures.get("checks_now")
+    if checks and "checks_now" in deck.used and (failing := _failing(checks)):
+        out.append({"title": f"Repair the checks of {_say(failing[0], 60)}", "text": "Its automatic checks fail now."})
     return out
 
 
@@ -704,7 +944,7 @@ def _sources(deck: _Deck) -> dict[str, Any]:
     deck.notes += sorted(said)  # rows a join dropped: DMS counts them, the reader must see them
     note = " ".join(deck.notes)
     counts = {"low_stock", "late_suppliers"}  # units and days, never money
-    if any(not f.currency for f in deck.figures.values() if f.id in deck.used - counts):
+    if any(not f.currency and f.money() for f in deck.figures.values() if f.id in deck.used - counts):
         note = (note + " Amounts with no currency sign: the data does not name the currency.").strip()
     blocks: list[dict[str, Any]] = [
         {
@@ -740,7 +980,7 @@ def build(
     """(spec for the deck engine, what to tell the person)."""
     today = today or date.today()
     deck = _Deck(view, today)
-    body = [s for s in (_sales(deck), _owed(deck), _customers(deck), _pipeline(deck), _stock(deck)) if s]
+    body = [s for s in (_sales(deck), _owed(deck), _customers(deck), _pipeline(deck), _stock(deck), *(s(deck) for s in SERVICE)) if s]
     if not body:
         reasons = [f"{f.title}: {deck.skipped.get(f.id) or why_missing(f)}" for f in deck.figures.values()]
         raise OutputError("There are no figures to put in a deck yet.", reasons=reasons)
