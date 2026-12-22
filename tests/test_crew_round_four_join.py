@@ -90,3 +90,11 @@ def test_a_yes_is_not_taken_while_a_helper_moves_the_mouse(tmp_path: Path, monke
         assert client.post("/crew/confirms/x", json={"approved": True}).status_code == 409
         assert client.post("/crew/confirms/x", json={"approved": False}).status_code == 404  # a no always counts
     assert client.post("/crew/confirms/x", json={"approved": True}).status_code == 404
+
+
+def test_an_old_slide_maker_is_named_in_plain_words(monkeypatch: pytest.MonkeyPatch) -> None:
+    said = b'{"error": "spec", "errors": ["slides[0].layout: \'canvas\' not in (\'auto\', \'dashboard\')"]}'
+    monkeypatch.setattr(outputs, "_call", lambda *_a, **_k: (422, said, {}))
+    with pytest.raises(outputs.OutputError, match="too old to make videos") as caught:
+        outputs.slide_pictures({"slides": [{}]})
+    assert not caught.value.reasons

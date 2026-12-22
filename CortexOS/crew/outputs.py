@@ -227,7 +227,11 @@ def slide_pictures(spec: Mapping[str, Any], shots: list[int] | None = None, widt
             break  # an older deck maker refuses more than 1920 and draws the same page at 1920
     got = _json(data)
     if code != 200 or not isinstance(got, dict) or not isinstance(got.get("images"), dict):
-        raise OutputError(f"The deck maker could not draw the pictures (code {code}).", status=502, reasons=_refusals(got))
+        why = _refusals(got)
+        if any("'canvas' not in" in w for w in why):
+            log.warning("deck-engine has no canvas layout: %s", "; ".join(why)[:300])
+            raise OutputError("The slide maker on this computer is too old to make videos. Update it, then press Try again.", status=502)
+        raise OutputError(f"The deck maker could not draw the pictures (code {code}).", status=502, reasons=why)
     images = got["images"]
     try:
         out = [base64.b64decode(images[k].split(",", 1)[1]) for k in sorted(images, key=int)]

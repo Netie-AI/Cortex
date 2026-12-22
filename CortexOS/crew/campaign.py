@@ -751,14 +751,14 @@ def run_tool(name: str, args: Mapping[str, Any], who: str) -> str:
                 return "DENIED: There is no file with that id."
             made = start_video(str(args.get("file_id") or ""), shape, who=who)
             seconds = _store().body(made)["seconds"]
-            return f"Started, not finished: a video of about {seconds:.0f} seconds. Job id {made}. Ask where_is for how far it is, and do not say it is done before that says so."
+            return f"Started, not finished: a video of about {seconds:.0f} seconds. The strip at the top of the chat shows it, so one short sentence to the person is enough. Ask where_is (about {made}, an id that means nothing to the person) for how far it is, and do not say it is done before that says so."
         space = os.environ.get("CREW_DMS_SPACE", "").strip()
         if not space:
             return "DENIED: no business data is connected yet"
         made = start(space, offer=str(args.get("offer") or ""), account_id=str(args.get("account_id") or ""), shape=shape, who=who)
         return (
-            f"Started, not finished. Job id {made}. It reads the figures now, then asks the person to choose the message in the strip at the top of the chat. "
-            "Only the person can say yes. The slides, the video and the email draft follow by themselves. Nothing is sent."
+            f"Started, not finished (for where_is: {made}, an id that means nothing to the person). It reads the figures now, then the strip at the top of the chat asks the person to choose the message. "
+            "Only the person can say yes. The slides, the video and the email draft follow by themselves. Nothing is sent. The strip shows all of this, so answer with one short sentence: what to press there."
         )
     except OutputError as exc:
         return f"DENIED: {exc}" + "".join(f"\n- {r}" for r in exc.reasons)
