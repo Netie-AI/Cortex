@@ -483,6 +483,34 @@ def test_the_made_up_one_comes_and_goes_with_one_press(store: Stock) -> None:
         stock.start_try(ME)
 
 
+def test_while_the_made_up_one_comes_and_goes_nobody_gets_another_folder(store: Stock, monkeypatch: pytest.MonkeyPatch) -> None:
+    def wrong() -> None:
+        raise AssertionError("the folder of the settings was opened")
+
+    monkeypatch.setattr("CortexOS.crew.config.load_settings", wrong)
+    stop, seen, bad = threading.Event(), set(), []
+
+    def look(n: int) -> None:
+        while not stop.is_set():
+            try:
+                assert stock.current().root == store.root  # without waiting for anybody
+                if n:
+                    seen.add((stock.current().root, bool(stock.current().view()["made_up"])))
+            except StockError as exc:
+                assert exc.code == 409
+            except Exception as exc:  # noqa: BLE001
+                bad.append(repr(exc))
+
+    eyes = [threading.Thread(target=look, args=(n,)) for n in range(3)]
+    [e.start() for e in eyes]
+    stock.start_try(ME)
+    for n in range(12):
+        stock.end_try(ME, back=bool(n % 2))
+    stop.set()
+    [e.join() for e in eyes]
+    assert bad == [] and seen == {(store.root, True), (store.root, False)}
+
+
 @pytest.mark.parametrize("day", ["2026-12-20", "2027-01-01", "2027-03-29", "2028-02-29"])
 def test_the_made_up_one_is_right_on_any_day(store: Stock, monkeypatch: pytest.MonkeyPatch, day: str) -> None:
     monkeypatch.setattr("CortexOS.crew.day.today", lambda: date.fromisoformat(day))

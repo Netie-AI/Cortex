@@ -1212,11 +1212,12 @@ def configure(folder: Path) -> Stock:
 
 
 def current() -> Stock:
-    if _CURRENT is not None:
-        return _CURRENT
-    from CortexOS.crew.config import load_settings
+    with _guard:
+        if _CURRENT is not None:
+            return _CURRENT
+        from CortexOS.crew.config import load_settings
 
-    return configure(load_settings().data_dir)
+        return configure(load_settings().data_dir)
 
 
 def picture(**how: Any) -> dict[str, Any]:
@@ -1228,18 +1229,14 @@ def _swap(folder: Path, before: Callable[[], None]) -> Stock:
     """Close the open file, do something to the files beside it, and open what is there now."""
     global _CURRENT
     with _guard:
-        old = _CURRENT
-        if old is not None and old.root == Path(folder):
-            with old.lock:  # whoever is writing finishes first
-                old.close()
-                try:
-                    before()
-                finally:
-                    _CURRENT = None
-                    made = configure(folder)
-            return made
-        before()
-        return configure(folder)
+        old = current()
+        with old.lock:  # whoever is writing finishes first
+            old.close()
+            try:
+                before()
+            finally:  # the closed one stays until the new one is there: with none at all, another request would open the wrong folder
+                _CURRENT = made = Stock(folder, TRY if (folder / TRY).is_file() else FILE)
+        return made
 
 
 def _forget(path: Path) -> None:

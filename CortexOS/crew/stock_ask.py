@@ -474,6 +474,9 @@ def answer(store: Stock, question: Any, model: Model | None = None) -> dict[str,
                 return got
         except Exception:  # noqa: BLE001 - a model fails in many ways, and there is always an answer of our own
             log.info("stock: the model gave no answer that could be used", exc_info=True)
+    named = asked.items is not None or asked.parties or asked.suppliers or asked.places or asked.aisles or asked.buildings
+    if asked.kind in {"used", "still", "room", "coming"} and asked.unused and not named:
+        asked.kind = ""  # the word that was not understood is what the question is about
     if asked.kind and not (_NOT.search(q.casefold()) and asked.kind != "still"):  # said as far as it goes, with what was left out
         return _out(store, now, asked, q, "rules")
     say = "Nothing is in the warehouse yet." if not now.items else "I cannot answer that from the warehouse list. These I can:"

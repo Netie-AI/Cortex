@@ -179,7 +179,7 @@ void main() {}`;
   }
 
   /* whether this computer draws without a graphics card. Then everything still works, only coarser while it moves */
-  let slow_ = null; const slow = () => { if (slow_ === null) { const g = doc.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true }); slow_ = !g; g?.getExtension("WEBGL_lose_context")?.loseContext(); } return slow_; };
+  let slow_ = null; const slow = () => { if (slow_ === null) { const g = doc.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true }); const i = g?.getExtension("WEBGL_debug_renderer_info"); slow_ = !g || (!!i && /swiftshader|llvmpipe|softpipe|software|basic render/i.test(g.getParameter(i.UNMASKED_RENDERER_WEBGL))); g?.getExtension("WEBGL_lose_context")?.loseContext(); } return slow_; };
 
   class Names {
     constructor(el) { this.root = tag("div", { position: "absolute", inset: "0", overflow: "hidden", pointerEvents: "none", font: "600 12px/1 " + (getComputedStyle(el).fontFamily || "sans-serif") }, el); this.root.setAttribute("aria-hidden", "true"); this.pool = []; this.shown = 0; this.wide = new Map(); }

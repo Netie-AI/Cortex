@@ -1,7 +1,7 @@
 /* The warehouse: one box to ask, the shelves, and the same as a list. Colours, type and shapes come from look.css; the colours of
    the boxes come from co-stock3d.js (Shelves.TONES), so that the list and the picture say a thing with the same colour. */
 
-.stk { display: flex; flex-direction: column; } .stk-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; min-height: 34px; margin: 0 0 14px; } .stk-top .acts { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.stk { display: flex; flex-direction: column; overflow-wrap: anywhere; } .stk :is(.btn, .switch, th, .num) { overflow-wrap: normal; } .stk-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; min-height: 34px; margin: 0 0 14px; } .stk-top .acts { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 @media (min-width: 1081px) { .stk-top { margin-top: -49px; padding-right: 128px; } .has-dock .stk-top { padding-right: 0; } }
 body[data-page="stock"] .bar__back { display: none; }
 .stk .is-bad { color: var(--bad); } .stk .is-ask { color: var(--ask); } .stk h1, .stk h2, .stk h3 { margin: 0; } .stk-none { margin: 10px 0; color: var(--mute); } .stk .num { font-variant-numeric: tabular-nums; }
