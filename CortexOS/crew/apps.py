@@ -517,11 +517,12 @@ class Apps:
             raise AppError(NOT_HERE, 404)
         return row, self.version(row["id"], row["live"])
 
-    def let_in(self, app_id: str, digest: str, who: Person, session: str) -> str:
-        """A pass for the files of one page. A page in a sandbox sends no cookie, so its own files are asked for with this in their address."""
+    def let_in(self, app_id: str, digest: str, who: Person, session: str, *, live: bool = False) -> str:
+        """A pass for the files of one page. A page in a sandbox sends no cookie, so its own files are asked for with this in their address.
+        ``live``: made at the link, so it ends when the page is taken off its link. The maker's look at a draft goes on."""
         key = secrets.token_urlsafe(24)
         with self.lock:
-            self.passes[key] = {"app": app_id, "hash": digest, "who": who, "session": session, "until": time.monotonic() + PASS_S, "files": None}
+            self.passes[key] = {"app": app_id, "hash": digest, "who": who, "session": session, "live": live, "until": time.monotonic() + PASS_S, "files": None}
             while len(self.passes) > MOST_PASSES:
                 self.passes.popitem(last=False)
         return key
@@ -533,7 +534,7 @@ class Apps:
         if found is None or found["until"] < time.monotonic() or (found["session"] and not alive(found["session"])):
             raise AppError(NOT_HERE, 404)
         row = self._one("SELECT a.* FROM links l JOIN apps a ON a.id = l.app WHERE l.name = ? AND a.id = ?", (link, found["app"]))
-        if row is None or row["gone_at"] or not self.opens(row, found["who"]):
+        if row is None or row["gone_at"] or (found["live"] and row["live"] is None) or not self.opens(row, found["who"]):
             raise AppError(NOT_HERE, 404)
         if found["files"] is None:
             body = next((json.loads(r["body"]) for table in ("versions", "steps") for r in self._all(f"SELECT body FROM {table} WHERE app = ? AND hash = ? LIMIT 1", (found["app"], found["hash"]))), None)

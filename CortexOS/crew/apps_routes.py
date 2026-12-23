@@ -126,7 +126,7 @@ def _file(request: Request, store: apps.Apps, one: Mapping[str, Any], csp: str) 
     return _send(path.read_bytes() if request.method != "HEAD" else b"", str(one["type"]), csp, **{"access-control-allow-origin": "null"}, **({"content-length": str(one["size"])} if request.method == "HEAD" else {}))
 
 
-def _shown(request: Request, store: apps.Apps, row: Mapping[str, Any], body: Mapping[str, Any], who: Person, path: str = "") -> Response:
+def _shown(request: Request, store: apps.Apps, row: Mapping[str, Any], body: Mapping[str, Any], who: Person, path: str = "", *, live: bool = False) -> Response:
     """The front door of a page: the page itself when it was made here, the frame round it when it was dropped."""
     files = {f["path"]: f for f in body["files"]}
     if body["kind"] != DROPPED:
@@ -136,7 +136,7 @@ def _shown(request: Request, store: apps.Apps, row: Mapping[str, Any], body: Map
     if one is None:
         return _none()
     here = signin.current()
-    key = store.let_in(row["id"], body["hash"], who, here.session if here else "")
+    key = store.let_in(row["id"], body["hash"], who, here.session if here else "", live=live)
     if not str(one["type"]).startswith("text/html"):
         return _file(request, store, one, apps_look.dropped_header(_within(request, row["link"], key)))
     text, csp = apps_look.frame(row["title"], f"/apps/{row['link']}/~{key}/{quote(one['path'])}", _within(request, row["link"], key))
@@ -170,7 +170,7 @@ def _serve_router(alive: Callable[[str], bool]) -> APIRouter:
                 return _file(request, store, store.by_pass(link, key, path, alive), apps_look.dropped_header(_within(request, link, key)))
             who = person()
             row, body = store.at_link(link, who)
-            return _shown(request, store, {**dict(row), "link": link}, body, who, rest)
+            return _shown(request, store, {**dict(row), "link": link}, body, who, rest, live=True)
         except AppError as exc:
             if exc.code == 404:
                 return _none()

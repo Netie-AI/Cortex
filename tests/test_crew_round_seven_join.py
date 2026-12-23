@@ -127,3 +127,37 @@ def test_every_page_of_ours_says_in_its_title_whose_it_is(name: str) -> None:
     for end in ends:
         title = "Anything" + end.strip("`\"").replace("${title}", "").split('+ "')[-1] if "+" in end or "${" in end else end.strip("`\"")
         assert pointer_hands.ours(title + " - Google Chrome") and laptop_link.ours(title + " - Google Chrome", ""), end
+
+
+# -- the door without a session -----------------------------------------------------------------------------------------
+
+
+def test_the_files_of_a_page_are_shut_when_it_is_taken_off_its_link(app: Joined) -> None:
+    import re
+
+    page = app.ann.post("/crew/apps/drop", content=packed({"index.html": b"<!doctype html><meta name=viewport content='width=device-width'><title>s</title><h1>Hi</h1><p>Open on Mondays</p>", "more.txt": b"secretword"})).json()
+    one = f"/crew/apps/{page['id']}"
+    checked = app.ann.post(f"{one}/check", json={}).json()["draft"]
+    accept = [x["key"] for x in checked["check"]["lines"] if x["may"]]
+    shipped = app.ann.post(f"{one}/ship", json={"hash": checked["hash"], "audience": "company", "accept": accept})
+    assert shipped.status_code == 200, shipped.text
+    link, nobody = shipped.json()["address"], app.client()
+
+    def file_of(who: Any, address: str, base: str = "") -> str:
+        return (base or link) + re.search(r"/(~[\w-]{32}/)", who.get(address).text)[1] + "more.txt"  # type: ignore[index]
+
+    his, look = file_of(app.vic, link), file_of(app.ann, f"{one}/look/draft/")
+    assert nobody.get(his).text == "secretword" == nobody.get(look).text
+    assert app.ann.post(f"{one}/close", json={}).status_code == 200
+    assert app.vic.get(link).status_code == 404 == nobody.get(his).status_code
+    assert nobody.get(look).status_code == 200  # its maker goes on looking at the draft
+    app.ann.post(f"{one}/back", json={"n": 1})
+    assert nobody.get(his).status_code == 200
+
+
+def packed(files: dict[str, bytes]) -> bytes:
+    import json
+    import struct
+
+    head = json.dumps([{"path": k, "size": len(v)} for k, v in files.items()]).encode()
+    return struct.pack(">I", len(head)) + head + b"".join(files.values())
