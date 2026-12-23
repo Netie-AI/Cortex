@@ -17,7 +17,8 @@ import re
 import sqlite3
 import tempfile
 import threading
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -40,8 +41,13 @@ _YES = re.compile(
     r"/crew/(?:(?:stock|calendar)/suggestions/[^/]+|(?:docs|tables|trail|netie/cards|flows/runs)/[^/]+/answer|(?:schedule/proposals/[^/]+/accept)|skills/[^/]+/proposals/[^/]+|apps/[^/]+/(?:ship|back|audience)|flows/[^/]+/keep)/?"
 )
 MOVED = "Another company was opened since this page loaded. Load the page again."
+WENT = "Another company was opened while this was made, so nothing was kept. Open the one before and ask again."
 ONE_ONLY = "This Crew already belongs to a company. Another company needs a copy of its own, so their data never mixes."
 NOT_YOURS = "This helper works for another company. Open that company first."
+
+
+class Moved(RuntimeError):
+    """Another company is open than the one this was made for."""
 
 
 def current() -> str:
@@ -50,6 +56,15 @@ def current() -> str:
 
 def many_allowed() -> bool:
     return os.environ.get("CREW_MANY_COMPANIES", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+@contextmanager
+def still(space_id: str) -> Iterator[None]:
+    """Held while something is written that took a while to make. ``Moved`` when another company was opened since."""
+    with SWITCH:
+        if current() != space_id:
+            raise Moved(WENT)
+        yield
 
 
 def refuses(data_dir: Path, space_id: str) -> bool:

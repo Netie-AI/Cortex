@@ -528,7 +528,8 @@ class Computers:
             self.look_for_asks(self._job(ask["job"]))
         # This goes to the helper as the person's own message, and a website chose the words on its button. Only a short, plain name is told, and no address.
         told = what if _PLAIN_NAME.fullmatch(str(shows.get("button") or "")) else f"what waited on {shows.get('page_host')} ({ask['hold']})"
-        words = f"About the computer: {'yes' if yes else 'no'} to {told}. {clean(re.sub(r" The page is now .*", "", str(said.get('text') or "")))}"
+        came = clean(re.sub(r" The page is now .*", "", str(said.get("text") or "")))
+        words = f"About the computer: {'yes' if yes else 'no'} to {told}. {came}"
         return {"ok": done, "text": clean(said.get("text")), "space": ask["space"], "words": words, "waiting": bool(self.waits.get(ask["space"]))}
 
     # -- what a person does

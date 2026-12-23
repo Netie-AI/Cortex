@@ -245,6 +245,7 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
         flows = flow_make.prepare(folder)
         online = web_routes.prepare(folder)
         past, star = past_work.prepare(folder), north_star.prepare(folder)
+        flow_make.put(flows)  # first: a step that runs is let to its end while everything it reads and writes is still its own company's
         if not known:  # once: later chats say themselves which company they are for
             companies.stamp_chats(crew.store, companies.first(data_dir))
         if space_id and chosen:  # the one in the settings is only a start, not this copy's company
@@ -260,7 +261,6 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
         tables_store.put(tables)
         stock.put(goods)
         apps_routes.put(pages)
-        flow_make.put(flows)
         calendar_store.put(calendar)  # after the docs: the search it is found by belongs to them
 
 

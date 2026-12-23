@@ -686,6 +686,8 @@ class Flows:
                 try:
                     with outputs.private(owner):
                         got = netie_work.do_step(does, inputs, ctx, body["name"])
+                        if self.ended and companies.current() != ctx.company:  # it took longer than the change of company waited, so it may have read the other one
+                            raise BrainError(CUT)
                         if does in MAKES:
                             draft, facts = got
                             facts |= netie_work.once_of(body, sid, given)

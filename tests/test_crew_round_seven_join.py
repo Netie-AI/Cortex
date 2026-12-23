@@ -9,7 +9,16 @@ from typing import Any
 
 import pytest
 
-from CortexOS.crew import apps, day, flow_make, laptop, laptop_link, pointer_hands
+from CortexOS.crew import (
+    apps,
+    companies,
+    day,
+    flow_make,
+    laptop,
+    laptop_link,
+    netie_work,
+    pointer_hands,
+)
 from tests.crew_joined import Joined
 from tests.crew_netie_fake import call
 from tests.test_crew_shared import press, waiting
@@ -196,3 +205,73 @@ def test_nobody_looks_at_a_laptop_by_writing_into_its_owners_job(tmp_path: Path,
     finally:
         app.close()
         laptop._current = None
+
+
+# -- two companies ---------------------------------------------------------------------------------------------------------
+
+
+def opened(app: Joined, name: str) -> None:
+    assert app.owner.put("/crew/company/space", json={"space_id": name}).status_code == 200
+    app.owner.headers["x-netie-company"] = name
+
+
+@pytest.fixture
+def two(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Joined]:
+    monkeypatch.setenv("CREW_MANY_COMPANIES", "1")
+    made = Joined(tmp_path, monkeypatch)
+    yield made
+    made.close()
+
+
+def test_a_page_that_a_model_was_still_making_does_not_land_in_the_next_company(two: Joined) -> None:
+    import threading
+
+    begun, first = threading.Event(), companies.current()
+    real = two.crew.runtime._llm
+
+    async def llm(model: str, messages: list[dict[str, Any]], **more: Any) -> Any:
+        import asyncio
+
+        if str(messages[0]["content"]).startswith("You plan a small web page"):
+            begun.set()
+            await asyncio.sleep(1.5)
+        return await real(model, messages, **more)
+
+    two.crew.runtime._llm = llm
+    got: list[Any] = []
+    asking = threading.Thread(target=lambda: got.append(two.ann.post("/crew/apps", json={"ask": "a price calculator for secretword"})))
+    asking.start()
+    assert begun.wait(10)
+    opened(two, "other_co")
+    asking.join(30)
+    assert got[0].status_code == 409 and "Another company" in got[0].text
+    assert two.owner.get("/crew/apps").json()["items"] == [] and "secretword" not in everywhere(two.owner)
+    opened(two, first)
+    assert two.ann.get("/crew/apps").json()["items"] == []
+
+
+def test_a_step_that_outlasts_the_change_of_company_brings_nothing_along(two: Joined, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, real = companies.current(), netie_work.do_step
+    two.owner.post("/crew/company/accounts", json={"name": "Firstword Trading", "status": "customer"})
+    work = two.owner.post("/crew/flows", json={"say": "Look at the customers and show me the list"}).json()
+    seen: list[str] = []
+
+    def slow(does: str, *rest: Any) -> Any:
+        if does == "read_customers" and not seen:
+            seen.append(does)
+            time.sleep(6.5)  # longer than the change of company waits
+        return real(does, *rest)
+
+    monkeypatch.setattr(netie_work, "do_step", slow)
+    run = two.owner.post(f"/crew/flows/{work['id']}/run", json={}).json()["id"]
+    two.until(lambda: seen)
+    opened(two, "other_co")
+    two.owner.post("/crew/company/accounts", json={"name": "Otherword Foods", "status": "customer"})
+    assert two.owner.get("/crew/flows").json()["items"] == []
+    time.sleep(3)
+    opened(two, first)
+    halted = two.owner.get(f"/crew/flows/runs/{run}").json()
+    assert halted["state"] == "stopped" and "Otherword" not in str(halted)
+    assert two.owner.post(f"/crew/flows/runs/{run}/go-on", json={}).status_code == 200
+    done = two.until(lambda: (r := two.owner.get(f"/crew/flows/runs/{run}").json())["state"] != "going" and r)
+    assert done["state"] == "done" and "Firstword" in str(done) and "Otherword" not in str(done)
