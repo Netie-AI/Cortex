@@ -122,8 +122,9 @@
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return; e.preventDefault(); go(FACES.get(refOf(el))?.v);
   }, true);
   doc.addEventListener("keydown", (e) => {
-    const el = e.target.closest?.(".ln[href], .ln-found[href]"); if (!el) { if (card.el && e.key === "Escape") { const back = card.of, inside = card.el.contains(doc.activeElement); card.end(); if (inside && back?.isConnected) back.focus({ preventScroll: true }); e.preventDefault(); e.stopPropagation(); } return; }
-    if (e.key === "Escape" && card.el) { card.end(); e.preventDefault(); e.stopPropagation(); } else if (e.key === "ArrowDown" && card.el && card.of === el) { const first = card.el.querySelector("button, a[href]"); if (first) { first.focus(); e.preventDefault(); e.stopPropagation(); } } else if ((e.key === " " || e.key === "ArrowDown") && !card.el) { e.preventDefault(); e.stopPropagation(); card.show(el); }
+    if (e.key === "Escape" && card.el) { const back = card.of, inside = card.el.contains(doc.activeElement); card.end(); if (inside && back?.isConnected) back.focus({ preventScroll: true }); e.preventDefault(); e.stopPropagation(); return; }
+    const el = e.target.closest?.(".ln[href], .ln-found[href]"); if (!el) return;
+    if (e.key === "ArrowDown" && card.el && card.of === el) { const first = card.el.querySelector("button, a[href]"); if (first) { first.focus(); e.preventDefault(); e.stopPropagation(); } } else if ((e.key === " " || e.key === "ArrowDown") && !card.el) { e.preventDefault(); e.stopPropagation(); card.show(el); }
   }, true);
 
   /* ---- the small card: three facts and what can be done ---- */
