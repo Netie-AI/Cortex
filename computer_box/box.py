@@ -349,7 +349,7 @@ def handler(box: Box) -> type[http.server.BaseHTTPRequestHandler]:
             return self._say(404, {"error": "There is nothing here."})
 
         def _picture(self) -> None:
-            if box.gate == "checking" or not box.browser.alive:
+            if box.gate == "checking" or not box.browser.alive or not box.browser.up:
                 return self._say(503, {"error": "There is no picture yet."})
             data = box.browser.picture()
             mark = '"' + hashlib.sha256(data).hexdigest()[:24] + '"'

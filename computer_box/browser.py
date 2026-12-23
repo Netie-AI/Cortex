@@ -157,6 +157,7 @@ class Tab:
     chooser: bool = False
     loads: int = 0
     loader: str = ""
+    fitted: tuple[int, tuple[int, int]] | None = None  # the load and the size it was last seen to have
     on_page: dict[str, dict[str, Any]] = field(default_factory=dict)  # its fields when the last press was made
 
 
@@ -168,6 +169,8 @@ class Browser:
         self.headless, self.sandbox, self.display = headless, sandbox, display
         self.why_refused, self.more_flags, self.known_hosts = why_refused, more_flags, set(known_hosts)
         self.mode = HELPER
+        self.up = False  # its own window stands. Until then nobody asks for a picture, which would open another one
+        self.size = (WIDTH, HEIGHT)  # a person on a phone may have it narrow; a helper always gets it wide
         self.chrome: Chromium | None = None
         self.tabs: dict[str, Tab] = {}
         self.order: list[str] = []
@@ -228,8 +231,10 @@ class Browser:
         if first in self.tabs:
             c.call("Target.closeTarget", {"targetId": first})
             self._until(lambda: first not in self.tabs, 5)
+        self.up = True
 
     def stop(self) -> None:
+        self.up = False
         if self.chrome is not None:
             self.chrome.kill()
             self.chrome = None
@@ -337,11 +342,46 @@ class Browser:
             if top:
                 self._cast("Inspector.enable", {}, sid)
                 self._cast("Page.setInterceptFileChooserDialog", {"enabled": True}, sid)
-                self._cast("Emulation.setDeviceMetricsOverride", {"width": WIDTH, "height": HEIGHT, "deviceScaleFactor": 1, "mobile": False}, sid)
+                self._shape(sid)
         else:
             self._cast("Runtime.evaluate", {"expression": PATCH}, sid)
         self._cast("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True}, sid)
         self._cast("Runtime.runIfWaitingForDebugger", {}, sid)
+
+    def _shape(self, sid: str) -> None:
+        w, h = self.size  # sharper than 1 left Chromium standing now and then while pictures were taken: 9 of 11 tries on a busy machine, 0 of 14 with 1
+        self._cast("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "deviceScaleFactor": 1, "mobile": False}, sid)
+
+    def _resize(self, w: int, h: int) -> None:
+        if (w, h) == self.size:
+            return
+        with self._lock:
+            self.size = (w, h)
+            for tab in self.tabs.values():
+                self._shape(tab.sid)
+            here = self.tabs.get(self.active)
+        if here is not None:
+            self._fit(here)
+
+    def _fit(self, tab: Tab) -> None:
+        """A page as wide as we say. A tab that goes to its first website can lose the size it was given, for good, so it is looked at after each load."""
+        if tab.fitted == (tab.loads, self.size):
+            return
+        now = (tab.loads, self.size)
+        for n in range(4):
+            if self._wide(tab) in {self.size[0], 0}:
+                tab.fitted = now
+                return
+            w, h = self.size
+            if n:  # the same words twice change nothing
+                self._cast("Emulation.setDeviceMetricsOverride", {"width": w, "height": h - n, "deviceScaleFactor": 1, "mobile": False}, tab.sid)
+            self._shape(tab.sid)
+            time.sleep(0.08)
+
+    def _wide(self, tab: Tab) -> int:
+        with contextlib.suppress(Wrong, Slow, Lost, KeyError):
+            return int(self._call("Runtime.evaluate", {"expression": "innerWidth", "returnByValue": True}, tab.sid, wait=2)["result"]["value"])
+        return 0
 
     def _detached(self, sid: str) -> None:
         for tab in list(self.tabs.values()):
@@ -619,6 +659,7 @@ class Browser:
                 self.mode, self.touched = PERSON, 0.0
             return
         self._collect()
+        self._resize(WIDTH, HEIGHT)
         if self.dialog is not None:
             self.say_dialog(False)
         with self._lock:
@@ -636,12 +677,19 @@ class Browser:
             return {}
         if self.dialog is not None:
             return {"dialog": True}
+        if kind == "shape":  # the page drawn as wide as the screen it is looked at on
+            self._resize(int(_number(what.get("w"), WIDTH, 320)), int(_number(what.get("h"), 1000, 400)))
+            return {"size": list(self.size)}
         tab = self._tab()
         if kind in {"open", "back", "forward", "reload", "tab", "close", "new"}:
             self.touched = time.monotonic()
             self._navigate(tab, str(kind), what)
             return {}
-        x, y = _number(what.get("x"), WIDTH), _number(what.get("y"), HEIGHT)
+        self._fit(tab)
+        x, y = _number(what.get("x"), WIDTH), _number(what.get("y"), 1000)
+        if what.get("w") and what.get("h"):  # measured on a picture of that size, which may be the one from before a change
+            x, y = x * self.size[0] / _number(what["w"], WIDTH, 1), y * self.size[1] / _number(what["h"], 1000, 1)
+        x, y = min(x, self.size[0]), min(y, self.size[1])
         if kind == "move":
             self._cast("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y, "buttons": 1 if what.get("held") else 0}, tab.sid)
         elif kind == "wheel":
@@ -650,7 +698,8 @@ class Browser:
             self._before_send()
             if (options := self._select_at(tab, x, y)) is not None:
                 return {"select": options}
-            self._click(tab, x, y, int(_number(what.get("times"), 3, 1)))
+            self._click(tab, x, y, int(_number(what.get("times"), 3, 1)), taken=True)
+            return {"typing": self._typing(tab) if self.dialog is None else ""}
         elif kind in {"down", "up"}:  # to pull something, or to hold it
             self._before_send()
             self._call("Input.dispatchMouseEvent", {"type": "mousePressed" if kind == "down" else "mouseReleased", "x": x, "y": y, "button": "left", "buttons": 1 if kind == "down" else 0, "clickCount": 1}, tab.sid)
@@ -691,6 +740,15 @@ class Browser:
                 got = self._on(tab.sid, hit["frameId"], hit["backendNodeId"], "function () { return this.disabled || this.multiple ? null : { at: this.selectedIndex, options: [...this.options].slice(0, 500).map((o) => o.label || o.text) }; }")
                 return got if isinstance(got, dict) else None
         return None
+
+    def _typing(self, tab: Tab) -> str:
+        """What the keys would go to now: "text", "secret" or nothing. A phone shows its own field for it."""
+        with contextlib.suppress(Wrong, Slow, Lost, KeyError):
+            got = self._inside(tab.sid, tab.id, """() => { let e = document.activeElement; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
+                if (!e) return ''; if (e.tagName === 'INPUT') return e.type === 'password' ? 'secret' : /^(button|submit|reset|checkbox|radio|file|image|range|color|hidden)$/.test(e.type) ? '' : 'text';
+                return e.tagName === 'TEXTAREA' || e.tagName === 'IFRAME' || e.isContentEditable ? 'text' : ''; }""", wait=3)
+            return got if got in {"text", "secret"} else ""
+        return ""
 
     def _choose_at(self, tab: Tab, x: float, y: float, n: int) -> None:
         hit = self._call("DOM.getNodeForLocation", {"x": int(x), "y": int(y)}, tab.sid, wait=3)
@@ -1069,11 +1127,17 @@ class Browser:
             return f' ("{words}")' if words else ""
         return ""
 
-    def _click(self, tab: Tab, x: float, y: float, times: int = 1) -> None:
+    def _click(self, tab: Tab, x: float, y: float, times: int = 1, *, taken: bool = False) -> None:
+        """``taken`` waits until the page has dealt with it. A question the page asks then stands in the way, so not for long."""
         self._call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y}, tab.sid)
         for n in range(1, times + 1):
             self._cast("Input.dispatchMouseEvent", {"type": "mousePressed", "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": n}, tab.sid)
-            self._cast("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": n}, tab.sid)
+            up = {"type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": n}
+            if taken and n == times:
+                with contextlib.suppress(Wrong, Slow):
+                    self._call("Input.dispatchMouseEvent", up, tab.sid, wait=2)
+            else:
+                self._cast("Input.dispatchMouseEvent", up, tab.sid)
         time.sleep(0.05)
 
     def _key(self, tab: Tab, name: str, *, shift: bool = False, ctrl: bool = False) -> None:
@@ -1445,6 +1509,7 @@ class Browser:
     def picture(self, *, kind: str = "jpeg", quality: int = 55) -> bytes:
         """The window as it is now. In a helper's hands what a secret box holds is covered first."""
         tab = self._tab()
+        self._fit(tab)
         if self.mode == HELPER and tab.secrets:
             for sid, bid in list(tab.secrets):
                 with contextlib.suppress(Wrong, Slow, Lost):
@@ -1497,7 +1562,7 @@ class Browser:
                 "alive": self.alive, "mode": self.mode, "url": clean(self._safe_url(tab.url), 300) if tab else "", "title": tab.title if tab else "",
                 "tabs": [{"n": n, "title": clean(self.hide(self.tabs[t].title), 60), "host": urlsplit(self.tabs[t].url).hostname or "", "here": t == self.active} for n, t in enumerate(self.order, 1)],
                 "holds": [h.id for h in self.held.values() if h.state == "open"], "dialog": {k: self.dialog[k] for k in ("kind", "text", "value")} if self.dialog else None, "dropped": self.dropped,
-                "sandbox": self.sandbox, "secret": bool(tab and tab.secrets),
+                "sandbox": self.sandbox, "secret": bool(tab and tab.secrets), "size": list(self.size),
             }  # fmt: skip
 
 

@@ -138,3 +138,108 @@ def test_the_chat_shows_it_live(app: Joined) -> None:
                 context.close()
         finally:
             browser.close()
+
+
+def test_a_person_uses_it_from_a_phone_and_netie_goes_on(app: Joined) -> None:
+    """No laptop at hand: a free computer, a sign-in typed on the phone, and Netie goes on at that very page."""
+    sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
+    box: TestBox = app.computer  # type: ignore[attr-defined]
+    tab = box.box.browser._tab
+    shots = Path("/home/claude/r9-shots")
+
+    with sync_playwright() as play:
+        browser = play.chromium.launch(executable_path=chromium())
+        try:
+            context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, device_scale_factor=2)
+            context.add_cookies([{"name": c.name, "value": c.value, "url": app.base} for c in app.ann.cookies.jar])
+            page = context.new_page()
+            wrong: list[str] = []
+            page.on("pageerror", lambda e: wrong.append(str(e)))
+
+            def shot(name: str) -> None:
+                if shots.is_dir():
+                    page.screenshot(path=str(shots / f"{name}.png"))
+
+            def spot(what: str) -> tuple[float, float]:
+                """Where a thing of the far page is on the glass of this phone."""
+                x, y = box.box.browser._inside(tab().sid, tab().id, "(q) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }", what)
+                at = page.locator(".cp-live").bounding_box()
+                assert at
+                w, h = box.box.browser.size
+                return at["x"] + x / w * at["width"], at["y"] + y / h * at["height"]
+
+            page.goto(f"{app.base}/app#/computers")
+            page.get_by_role("button", name="Use it myself").wait_for()
+            page.wait_for_timeout(700)
+            shot("1-free")
+            page.get_by_role("button", name="Use it myself").tap()
+            page.locator(".is-hand .cp-hands").wait_for(timeout=30_000)
+            app.until(lambda: box.box.browser.size[0] == 390)  # the page is as wide as the phone
+            app.until(lambda: page.locator(".cp-live").bounding_box()["height"] > 600)  # type: ignore[index]
+            assert len(box.box.browser.order) == 1  # looking while it starts opened a second one
+            page.locator(".cp-url").fill(SHOP + "/login")
+            page.locator(".cp-url").press("Enter")
+            app.until(lambda: tab().url.endswith("/login") and not tab().loading)
+            page.wait_for_timeout(900)
+            shot("2-page")
+
+            word = page.locator("[data-k=word]")
+            page.touchscreen.tap(*spot("[name=user]"))
+            app.until(lambda: page.evaluate("document.activeElement?.dataset.k") == "word")
+            assert word.get_attribute("type") == "text"
+            word.fill("aina")
+            page.get_by_role("button", name="Put in").tap()
+            page.touchscreen.tap(*spot("[name=pw]"))
+            app.until(lambda: word.get_attribute("type") == "password")  # it hides by itself what goes into a password box
+            word.fill("made-up-word-77")
+            shot("3-secret")
+            page.get_by_role("button", name="Put in").tap()
+            read = "(q) => document.querySelector(q).value"
+            app.until(lambda: box.box.browser._inside(tab().sid, tab().id, read, "[name=pw]") == "made-up-word-77")
+            assert box.box.browser._inside(tab().sid, tab().id, read, "[name=user]") == "aina" and word.input_value() == ""
+            assert not page.evaluate("document.documentElement.scrollWidth > innerWidth")
+
+            ann = box.box.browser
+            ann.input({"do": "open", "url": SHOP + "/long"})
+            page.wait_for_timeout(600)
+            glass = context.new_cdp_session(page)
+            for kind, y in (("touchStart", 600), ("touchMove", 500), ("touchMove", 380), ("touchMove", 250), ("touchEnd", None)):
+                glass.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [] if y is None else [{"x": 200, "y": y}]})
+                page.wait_for_timeout(80)
+            app.until(lambda: ann._inside(tab().sid, tab().id, "() => scrollY") > 150)  # a finger moves the page, it does not press on it
+            assert tab().url.endswith("/long")
+            ann.input({"do": "back"})
+            app.until(lambda: tab().url.endswith("/login") and not tab().loading)
+            page.wait_for_timeout(600)
+            page.touchscreen.tap(*spot("[name=pw]"))
+            app.until(lambda: word.get_attribute("type") == "password")
+            word.fill("made-up-word-77")
+            page.get_by_role("button", name="Put in").tap()
+
+            for who in (app.owner, app.ben, app.vic):  # it is hers alone
+                assert who.get("/crew/computers").json()["computers"][0]["private"] is True
+                assert who.get("/crew/computers/computer-1/picture").status_code == 403
+                assert who.post("/crew/computers/computer-1/use", json={}).status_code in {403, 409}
+                assert who.post("/crew/computers/computer-1/pass", json={}).status_code in {403, 409}
+
+            page.locator("[data-k=word]").press("Enter")  # her own hand signs in, without another yes
+            app.until(lambda: any(m == "POST" and path.startswith("/login") for m, _h, path, _b in box.site.got))
+
+            app.model.room = [call("computer_see"), "You are signed in. I go on from here."]
+            page.locator(".cp-done").tap()
+            page.get_by_role("menuitem", name="Let Netie go on from here").tap()
+            page.get_by_label("What Netie should do").fill("list the invoices")
+            shot("4-pass")
+            page.get_by_role("dialog").get_by_role("button", name="Let Netie go on").tap()
+            page.wait_for_url("**/app#/netie/t/*", timeout=15_000)
+            space = page.url.rsplit("/", 1)[1]
+            app.until(lambda: app.told(space))
+            app.idle(space)
+            assert "DENIED" not in app.told(space)[-1] and "made-up-word-77" not in "".join(app.told(space))
+            assert box.box.browser.size == (1280, 800) and box.box.browser.mode == "helper"  # a helper has it wide again
+            now = app.ann.get(f"/crew/computers/chat/{space}").json()["now"]["job"]
+            assert now["private"] and not now["own"] and not now["taken"]
+            assert "made-up-word-77" not in str(now) + app.owner.get("/crew/activity?limit=200").text
+            assert not wrong, wrong
+        finally:
+            browser.close()

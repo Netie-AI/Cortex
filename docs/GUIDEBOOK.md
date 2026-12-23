@@ -695,9 +695,11 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/computers/{box}/files/{name}` | PUT | `computers_routes.py` |
 | `/crew/computers/{box}/give` | POST | `computers_routes.py` |
 | `/crew/computers/{box}/input` | POST | `computers_routes.py` |
+| `/crew/computers/{box}/pass` | POST | `computers_routes.py` |
 | `/crew/computers/{box}/picture` | GET | `computers_routes.py` |
 | `/crew/computers/{box}/shut` | POST | `computers_routes.py` |
 | `/crew/computers/{box}/take` | POST | `computers_routes.py` |
+| `/crew/computers/{box}/use` | POST | `computers_routes.py` |
 | `/crew/computers/{box}/wipe` | POST | `computers_routes.py` |
 | `/crew/computers/{box}/{what}` | POST | `computers_routes.py` |
 | `/crew/computers/{box}` | GET | `computers_routes.py` |

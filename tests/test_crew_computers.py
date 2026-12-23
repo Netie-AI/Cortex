@@ -543,6 +543,60 @@ def test_somebody_who_closes_the_page_gives_it_back(stands: list[Stand]) -> None
     assert stands[0].mode == "helper" and not book.job_on("box-1")["taken_by"]  # type: ignore[index]
 
 
+def test_a_person_uses_a_free_one_without_a_helper(stands: list[Stand], tmp_path: Path) -> None:
+    book, ann, ben = computers.current(), client(tmp_path), client(tmp_path, BEN)
+    got = ann.post("/crew/computers/box-1/use", json={}).json()
+    assert got["job"]["own"] and got["job"]["mine"] and got["job"]["private"] and stands[0].mode == "person" and stands[0].asked("/clean")
+    assert ann.post("/crew/computers/box-1/use", json={}).status_code == 200  # pressed twice
+    assert ann.post("/crew/computers/box-2/use", json={}).status_code == 409  # one each
+    assert ben.get("/crew/computers/box-1").json()["job"] is None and ben.get("/crew/computers/box-1").json()["private"] is True
+    for path in ("use", "take", "give", "input", "pass", "stop"):
+        assert ben.post(f"/crew/computers/box-1/{path}", json={"do": "text", "text": "x"}).status_code in {403, 409}, path
+    assert ben.get("/crew/computers/box-1/picture").status_code == 403
+    assert "computer 1" not in tool("computer_see").lower() and book.job_on("box-2")["space"] == "chat1"  # a helper gets the other one
+
+    book._looked["box-1"] = time.time() - 200  # away for a code in another app: longer than the three minutes of a take-over
+    book.tick()
+    assert book.job_on("box-1") and stands[0].mode == "person"
+    book._looked["box-1"] = time.time() - computers.OWN_AWAY_S - 5
+    book.tick()
+    assert book.job_on("box-1") is None and stands[0].mode == "helper"
+
+    wiped = len(stands[0].asked("/clean"))
+    assert ann.post("/crew/computers/box-1/use", json={}).status_code == 200 and len(stands[0].asked("/clean")) == wiped  # her own sign-ins are still there
+    assert ann.post("/crew/computers/box-1/give", json={}).json()["job"] is None
+    assert ben.post("/crew/computers/box-1/use", json={}).status_code == 200 and len(stands[0].asked("/clean")) == wiped + 1  # he finds nothing of hers
+    assert ann.get("/crew/computers").json()["before"][0]["own"] is True and not any(b["own"] for b in ben.get("/crew/computers").json()["before"])
+
+
+def test_what_a_person_began_goes_on_only_in_a_thread_of_that_person(stands: list[Stand]) -> None:
+    book = computers.current()
+    book.use("box-1", ANN)
+    with pytest.raises(ComputerError):
+        book.pass_on("box-1", BEN, "chat7", "Netie")
+    wiped = len(stands[0].asked("/clean"))
+    book.pass_on("box-1", ANN, "chat7", "Netie")
+    OWNER[0] = ANN.id
+    assert "DENIED" not in tool("computer_see", "chat7", "Netie") and len(stands[0].asked("/clean")) == wiped  # the same pages, not wiped
+    job = book.job_on("box-1")
+    assert job and job["space"] == "chat7" and job["owner"] == ANN.id and not job["taken_by"] and stands[0].mode == "helper"
+    assert not book.sees(job, BEN)
+    with pytest.raises(ComputerError):  # a helper's computer is given back, not passed on
+        book.take("box-1", ANN)
+        book.pass_on("box-1", ANN, "chat8", "Netie")
+
+
+def test_out_of_use_or_not_answering_is_nobodys(stands: list[Stand]) -> None:
+    book = computers.current()
+    book.shut("box-1", True, ANN)
+    with pytest.raises(ComputerError, match="out of use"):
+        book.use("box-1", ANN)
+    stands[1].gate = "leaks"
+    with pytest.raises(ComputerError, match="cannot be used"):
+        book.use("box-2", ANN)
+    assert not book.job_on("box-1") and not book.job_on("box-2")
+
+
 def test_another_company_sees_only_that_it_is_in_use(stands: list[Stand], monkeypatch: pytest.MonkeyPatch) -> None:
     tool("computer_see")
     monkeypatch.setattr(companies, "current", lambda: "other")
@@ -565,7 +619,7 @@ def test_a_viewer_looks_and_changes_nothing(stands: list[Stand], tmp_path: Path,
     page = client(tmp_path, vic)
     assert page.get("/crew/computers").json()["can_change"] is False
     ask = computers.current().asks()[0]["id"]
-    for method, path, body in (("POST", "/box-1/take", {}), ("POST", "/box-1/give", {}), ("POST", "/box-1/input", {"do": "text"}), ("POST", "/box-1/pause", {}), ("POST", "/box-1/stop", {}), ("POST", "/box-1/wipe", {}), ("POST", "/box-1/shut", {"on": True}), ("PUT", "/box-1/files/x", None), ("POST", f"/asks/{ask}", {"yes": True}), ("POST", f"/asks/{ask}", {"yes": False}), ("POST", "/chat/chat1/again", {})):
+    for method, path, body in (("POST", "/box-1/take", {}), ("POST", "/box-2/use", {}), ("POST", "/box-1/pass", {}), ("POST", "/box-1/give", {}), ("POST", "/box-1/input", {"do": "text"}), ("POST", "/box-1/pause", {}), ("POST", "/box-1/stop", {}), ("POST", "/box-1/wipe", {}), ("POST", "/box-1/shut", {"on": True}), ("PUT", "/box-1/files/x", None), ("POST", f"/asks/{ask}", {"yes": True}), ("POST", f"/asks/{ask}", {"yes": False}), ("POST", "/chat/chat1/again", {})):
         assert page.request(method, "/crew/computers" + path, json=body).status_code == 403, path
     assert not stands[0].asked("/answer") and stands[0].mode == "helper"
 
@@ -574,7 +628,7 @@ def test_another_website_cannot_press(stands: list[Stand], tmp_path: Path) -> No
     held(stands[0])
     page, ask = client(tmp_path), computers.current().asks()[0]["id"]
     for head in ({"sec-fetch-site": "cross-site"}, {"sec-fetch-site": "same-site"}, {"sec-fetch-site": "", "origin": "https://bad.example.com"}):
-        for path, body in ((f"/asks/{ask}", {"yes": True}), ("/box-1/take", {}), ("/box-1/input", {"do": "press", "x": 1, "y": 1}), ("/box-1/wipe", {})):
+        for path, body in ((f"/asks/{ask}", {"yes": True}), ("/box-1/take", {}), ("/box-2/use", {}), ("/box-1/pass", {}), ("/box-1/input", {"do": "press", "x": 1, "y": 1}), ("/box-1/wipe", {})):
             assert page.post("/crew/computers" + path, json=body, headers=head).status_code == 403, (head, path)
     assert page.post(f"/crew/computers/asks/{ask}", json={"yes": True}, headers={companies.HEADER: "another"}).status_code == 409
     assert not stands[0].asked("/answer")
