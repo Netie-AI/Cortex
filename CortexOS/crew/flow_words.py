@@ -1143,7 +1143,8 @@ def fitting(body: Mapping[str, Any], sid: str, world: World) -> dict[str, Any]:
     def offer(make: Callable[[Mapping[str, Any]], Body], does: str, came: list[str] | None) -> dict[str, Any] | None:
         given = _guess(does, came, body, world)
         gaps = [k for k, (kind, must) in takes(does).items() if must and kind not in PASSED and k not in given]
-        fake = {k: (world.customers("")[0][0] if k == "customer" and world.customers("") else "x") for k in gaps}
+        first = {"customer": next((i for i, _ in world.customers("")), "x"), "column": (came or ["x"])[0]}
+        fake = {k: first.get(k, "x") for k in gaps}
         try:
             if world.can(does) or not _fits(make({**given, **fake}), world):
                 return None

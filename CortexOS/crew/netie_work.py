@@ -119,6 +119,8 @@ class Step:
     #: The columns a table will have, when that is known before it runs.
     columns: tuple[str, ...] = ()
     picture: str = ""  # the name of its small drawing in co-flows.js
+    #: What it gives costs time or money, or a person chose it, so the check takes it as it was and does not do it again.
+    once: bool = False
 
 
 ADDED: dict[str, Step] = {}
@@ -595,16 +597,23 @@ def feeding(body: Mapping[str, Any], sid: str) -> dict[str, Any]:
     return {**body, "steps": [s for s in body["steps"] if s["id"] in keep]}
 
 
-def run_steps(body: Mapping[str, Any], ctx: Ctx, *, reading_only: bool = False) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
-    """(the draft, what the check needs, what each step gave). ``reading_only`` stops before the draft."""
-    out: dict[str, Any] = {}
+def once_of(body: Mapping[str, Any], sid: str, out: Mapping[str, Any]) -> dict[str, Any]:
+    """For the check of one draft: what the steps before it gave that must not be done a second time."""
+    kept = {s["id"]: out[s["id"]] for s in feeding(body, sid)["steps"] if s["id"] in out and s["does"] in ADDED and ADDED[s["does"]].once}
+    return {"once": kept} if kept else {}
+
+
+def run_steps(body: Mapping[str, Any], ctx: Ctx, *, reading_only: bool = False, have: Mapping[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """(the draft, what the check needs, what each step gave). ``reading_only`` stops before the draft. ``have``: what is not done again."""
+    out: dict[str, Any] = dict(have or {})
     last = body["steps"][-1]["id"]
     for step in body["steps"]:
         does = step["does"]
-        if reading_only and does in MAKES:
+        if step["id"] in out or (reading_only and does in MAKES):
             continue
         got = do_step(does, {k: out[v["from"]] if isinstance(v, Mapping) else v for k, v in step["with"].items()}, ctx, body["name"])
         if does in MAKES:
+            got = (got[0], got[1] | once_of(body, step["id"], out))
             if step["id"] == last:
                 return (*got, out)
             # A draft that goes into another one is checked here, because the last check only sees the last draft.
@@ -686,7 +695,7 @@ def check(body: Mapping[str, Any], draft: Mapping[str, Any], proof: Mapping[str,
     if own := ADDED.get(body["steps"][-1]["does"]):
         return list(dict.fromkeys(own.check(draft, proof, ctx) if own.check else ["This step brought no check."]))[:6]
     if form == "table":
-        _draft, _proof, fresh = run_steps(body, ctx, reading_only=True)
+        _draft, _proof, fresh = run_steps(body, ctx, reading_only=True, have=proof.get("once"))
         source = next((v for v in reversed(list(fresh.values())) if isinstance(v, Mapping) and v.get("kind") == "table"), None)
         rows = _file_rows(proof["file_id"], [c["key"] for c in draft["columns"]])
         if source is None or len(rows) != len(source["rows"]):
@@ -720,7 +729,7 @@ def check(body: Mapping[str, Any], draft: Mapping[str, Any], proof: Mapping[str,
             if fid in figures and figures[fid].as_of:
                 wrong += _old_data(figures[fid].as_of.isoformat(), ctx.today, 8, f'"{figures[fid].title}"')  # type: ignore[union-attr]
     elif form == "text":
-        _draft, _proof, fresh = run_steps(body, ctx, reading_only=True)
+        _draft, _proof, fresh = run_steps(body, ctx, reading_only=True, have=proof.get("once"))
         tables = [v for v in fresh.values() if isinstance(v, Mapping) and v.get("kind") == "table"]
         pool = set().union(*(_cells(t) for t in tables)) | {Decimal(len(t["rows"])) for t in tables} if tables else set()
         wrong += _wrong_words(proof["text"], pool, proof["said"], [t["rows"] for t in tables])

@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from CortexOS.crew import business_ask, company, netie_work, outputs
-from CortexOS.crew.netie_brain import BrainError, clean, plain_key
+from CortexOS.crew.netie_brain import ALONE, BrainError, clean, plain_key
 from CortexOS.crew.netie_work import (
     KEEP_ROWS,
     Ctx,
@@ -97,12 +97,12 @@ _DEAL = ("deal", "customer", "stage", "amount", "currency", "next_step", "next_o
 
 
 def _read_calendar(ctx: Ctx, w: dict[str, Any]) -> dict[str, Any]:
-    from CortexOS.crew import calendar_store
+    from CortexOS.crew import calendar_store, signin
 
     try:
         store = calendar_store.current()
         days = int(w.get("days") or 7)
-        got = store.between(ctx.today, ctx.today + timedelta(days=days - 1), store.home(), ctx.who)
+        got = store.between(ctx.today, ctx.today + timedelta(days=days - 1), store.home, ctx.who if signin.enabled() else ALONE)
     except calendar_store.CalendarError as exc:
         raise BrainError(str(exc)) from exc
     rows = []
@@ -375,18 +375,22 @@ def who_column(columns: list[str]) -> str:
     return next((keys[k] for k in _WHO_COLUMNS if k in keys), columns[0] if columns else "")
 
 
-def _plain_line(row: Mapping[str, Any], to: str, columns: list[str]) -> str:
+def _plain_line(row: Mapping[str, Any], to: str, columns: list[str], today: date) -> str:
     """A true line without a model: the name, and what the row says."""
-    said = []
+    what, more = "", []
     for c in columns:
-        value = str(row.get(c) or "").strip()
-        if c != to and value and plain_key(c) not in {"task", "owner", "status", "email", "phone", "currency", "id"}:
-            day = _as_day(value)
-            said.append((human(c), day_name(day) if day else value))
-    what = next((v for k, v in said if k in {"what", "deal", "item", "title", "product"}), "")
-    rest = [f"{'was due' if k == 'due on' else k} {v}" for k, v in said if v != what][:3]
-    middle = ", ".join(([what] if what else []) + rest)
-    return f"Hello {row.get(to) or 'there'}, about {middle}. We will come back to you on this." if middle else f"Hello {row.get(to) or 'there'}, we would like to hear from you."
+        value, name = str(row.get(c) or "").strip(), plain_key(c)
+        if c == to or not value or name in {"task", "owner", "status", "email", "phone", "currency", "id", "stage"}:
+            continue
+        when = _as_day(value)
+        if when and re.search(r"\bdue\b", name):
+            more.append(f"It {'was' if when < today else 'is'} due on {day_name(when)}.")
+        elif name in {"what", "deal", "item", "title", "product"} and not what:
+            what = value.rstrip(".")
+        else:
+            more.append(f"{human(c)[:1].upper()}{human(c)[1:]}: {day_name(when) if when else value}.")
+    about = " ".join(([f"This is about: {what}."] if what else []) + more[:3])
+    return f"Hello {row.get(to) or 'there'}. {about + ' We will come back to you on this.' if about else 'We would like to hear from you.'}"
 
 
 def _write_lines(ctx: Ctx, w: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -417,7 +421,7 @@ def _write_lines(ctx: Ctx, w: dict[str, Any]) -> tuple[dict[str, Any], dict[str,
             ctx.notes.append(f"The lines are in plain words: {exc}")
     if ctx.ask is not None and rows and len(texts) < len(rows):
         ctx.notes.append(f"{len(rows) - len(texts)} of {len(rows)} lines are in plain words, because what the AI wrote did not match the row." if texts else "The lines are in plain words, because what the AI wrote did not match the rows.")
-    lines = [{"to": str(r.get(to)), "text": texts.get(n) or _plain_line(r, to, table["columns"])} for n, r in enumerate(rows, 1)]
+    lines = [{"to": str(r.get(to)), "text": texts.get(n) or _plain_line(r, to, table["columns"], ctx.today)} for n, r in enumerate(rows, 1)]
     title = f"One line to each {human(to)}"
     text = "\n\n".join(f"{x['to']}: {x['text']}" for x in lines) or "There was nobody to write to."
     draft = {"form": "text", "title": title, "text": text, "lines": lines, "source": f'"{table["title"]}", {netie_work._dated(table["as_of"], ctx.today)}'}
@@ -434,7 +438,7 @@ def _wrong_line(line: str, row: Mapping[str, Any]) -> list[str]:
 def _check_lines(draft: Mapping[str, Any], proof: Mapping[str, Any], ctx: Ctx) -> list[str]:
     out = [] if [x["text"] for x in draft["lines"]] == [x["text"] for x in proof["lines"]] and len(draft["lines"]) == len(proof["rows"]) else ["The lines are not the ones that were checked."]
     for x, r in zip(proof["lines"], proof["rows"], strict=False):
-        if x["to"] != str(r.get(proof["to"])) or (x["text"] != _plain_line(r, proof["to"], proof["columns"]) and _wrong_line(x["text"], r)):
+        if x["to"] != str(r.get(proof["to"])) or (x["text"] != _plain_line(r, proof["to"], proof["columns"], ctx.today) and _wrong_line(x["text"], r)):
             out.append(f"The line to {clean(x['to'], 60)} does not match its row.")
     return out + netie_work._old_data(proof["as_of"], ctx.today, 3, f'"{proof["title"]}"')
 
@@ -528,14 +532,14 @@ def register() -> None:
     add_step("look_at_stock", Step("Look at the stock", {"which?": "text"}, "table", _read_stock, lambda w: {"runs_out": "See what runs out this week", "expires": "See what is close to its date", "waiting": "See who is waiting for stock", "buy": "See what to order"}.get(str(w.get("which")), "Look at the stock"), missing=_no_stock, choices={"which": _WHICH_STOCK}, picture="stock"))
     add_step("read_table", Step("Read a table", {"name": "text"}, "table", _read_table, lambda w: f'Read the table "{clean(table_title(w.get("name", "")), 60)}"', missing=_no_tables, picture="table"))
     add_step("read_doc", Step("Read a doc", {"name": "text"}, "talk", _read_doc, lambda w: f'Read the doc "{clean(w.get("name", ""), 60)}"', picture="doc"))
-    add_step("ask_data", Step("Ask your data", {"question": "text"}, "table", _ask_data, lambda w: f'Ask your data: "{clean(w.get("question", ""), 80)}"', missing=lambda: "" if business_ask.configured() else "No business data is connected yet.", picture="question"))
-    add_step("research", Step("Look it up online", {"question": "text"}, "table", _research, lambda w: f'Look up online: "{clean(w.get("question", ""), 80)}"', missing=_no_research, columns=("what", "page", "address"), picture="online",
+    add_step("ask_data", Step("Ask your data", {"question": "text"}, "table", _ask_data, lambda w: f'Ask your data: "{clean(w.get("question", ""), 80)}"', missing=lambda: "" if business_ask.configured() else "No business data is connected yet.", picture="question", once=True))
+    add_step("research", Step("Look it up online", {"question": "text"}, "table", _research, lambda w: f'Look up online: "{clean(w.get("question", ""), 80)}"', missing=_no_research, columns=("what", "page", "address"), picture="online", once=True,
                               in_try=lambda ctx, w: (ctx.notes.append("A try does not look online. The real run does."), rows_table(clean(w["question"], 80), [], ("what", "page", "address")))[1]))  # fmt: skip
     add_step("top_rows", Step("Keep the first rows", {"table": "table", "how_many": "number"}, "table", _top_rows, _w("Keep the first {how_many}"), picture="top"))
     add_step("count_by", Step("Count them", {"table": "table", "by": "text"}, "table", _count_by, _w("Count them by {by}"), picture="count"))
     add_step("keep_soon", Step("Keep what is soon", {"table": "table", "days": "number", "column?": "text"}, "table", _keep_soon, lambda w: f"Keep what comes in the next {w.get('days', 7)} days" + (f", by {human(w['column'])}" if w.get("column") else ""), picture="soon"))
-    add_step("ask_person", Step("Ask you first", {"table": "table", "question": "text"}, "table", _paused, lambda w: f'Ask you: "{clean(w.get("question", ""), 80)}"', in_try=_pass_on, picture="person"))
-    add_step("wait_day", Step("Wait for a day", {"table": "table", "day": "text"}, "table", _paused, lambda w: f"Wait: {netie_work.lower_first(DAYS_AWAY.get(str(w.get('day')), str(w.get('day'))))}, then read again", in_try=_pass_on, choices={"day": DAYS_AWAY}, picture="wait"))
+    add_step("ask_person", Step("Ask you first", {"table": "table", "question": "text"}, "table", _paused, lambda w: f'Ask you: "{clean(w.get("question", ""), 80)}"', in_try=_pass_on, picture="person", once=True))
+    add_step("wait_day", Step("Wait for a day", {"table": "table", "day": "text"}, "table", _paused, lambda w: f"Wait: {netie_work.lower_first(DAYS_AWAY.get(str(w.get('day')), str(w.get('day'))))}, then read again", in_try=_pass_on, choices={"day": DAYS_AWAY}, picture="wait", once=True))
     add_step("show_rows", Step("Show you the list", {"table": "table", "title?": "text"}, "draft", _show_rows, lambda _w_: "Show you the list", check=_check_rows, picture="show"))
     add_step("write_lines", Step("Write one line each", {"table": "table", "about?": "text", "to?": "text"}, "draft", _write_lines, lambda w: f"Write one line to each {human(w.get('to') or 'of them')}" + (f" about {clean(w['about'], 60)}" if w.get("about") else ""), check=_check_lines, picture="lines"))
     add_step("put_together", Step("Put it together", {"first": "draft", "second": "draft", "third?": "draft"}, "draft", _put_together, lambda _w_: "Put it together for you", check=_check_parts, picture="together"))
