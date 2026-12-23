@@ -646,6 +646,21 @@ TOOLS: list[dict[str, Any]] = [
 TOOL_NAMES = frozenset(t["function"]["name"] for t in TOOLS)
 
 
+def _id(value: Any) -> str:
+    return re.sub(r"[^0-9a-f]", "", str(value or ""))[:12]
+
+
+def name_of(app_id: Any) -> str:
+    """The title of a page that everybody here may open, else nothing."""
+    row = current()._one("SELECT title FROM apps WHERE id = ? AND audience = ?", (_id(app_id), COMPANY))
+    return str(row["title"]) if row else ""
+
+
+def of_company(app_id: Any) -> bool:
+    """Whether everybody here may open this page, so that a change to it is for everybody to see."""
+    return bool(name_of(app_id))
+
+
 def run_tool(name: str, args: Any, who: str) -> str:
     """``who`` is the helper. In a private thread (``outputs.PRIVATE_TO``) the page is that person's alone."""
     from CortexOS.crew import apps_make, bots, outputs
@@ -656,7 +671,7 @@ def run_tool(name: str, args: Any, who: str) -> str:
     owner = outputs.PRIVATE_TO.get() or outputs.giver()
     me = Person(owner or ALONE, clean(who, 80) or "Helper", "member")
     apps = current()
-    app_id = re.sub(r"[^0-9a-f]", "", str(args.get("id") or ""))[:12]
+    app_id = _id(args.get("id"))
     try:
         if name == "app_state":
             return _state(apps, app_id, me)

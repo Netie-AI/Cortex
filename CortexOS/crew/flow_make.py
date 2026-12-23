@@ -339,7 +339,7 @@ class Flows:
             row = self._flow(db, flow_id, me)
             body = self._body(db, flow_id, row["version"])
             versions = [dict(v) for v in db.execute("SELECT n, parent, changed, at, by FROM versions WHERE flow_id = ? ORDER BY n DESC LIMIT 60", (flow_id,))]
-            run = db.execute("SELECT id FROM runs WHERE flow_id = ? ORDER BY at DESC, rowid DESC LIMIT 1", (flow_id,)).fetchone()
+            run = db.execute("SELECT id FROM runs WHERE flow_id = ? AND owner IN ('', ?) ORDER BY at DESC, rowid DESC LIMIT 1", (flow_id, me.id)).fetchone()
         now = next(v for v in versions if v["n"] == row["version"])
         ahead = next((v["n"] for v in versions if v["parent"] == row["version"]), 0)
         return {
@@ -364,7 +364,7 @@ class Flows:
         with self.db() as db:
             rows = db.execute("SELECT * FROM flows WHERE gone_at IS NULL AND (kept = 1 OR owner IN ('', ?)) ORDER BY kept DESC, changed_at DESC, rowid DESC", (me.id,)).fetchall()
             bodies = {r["flow_id"]: json.loads(r["body"]) for r in db.execute("SELECT v.flow_id, v.body FROM versions v JOIN flows f ON f.id = v.flow_id AND f.version = v.n WHERE f.gone_at IS NULL")}
-            last = {r["flow_id"]: r for r in db.execute("SELECT flow_id, state, trying, at, MAX(rowid) AS n FROM runs GROUP BY flow_id")}
+            last = {r["flow_id"]: r for r in db.execute("SELECT flow_id, state, trying, at, MAX(rowid) AS n FROM runs WHERE owner IN ('', ?) GROUP BY flow_id", (me.id,))}
         words = q.casefold().split()
         if words:
             rows = [r for r in rows if all(w in f"{bodies[r['id']]['name']} {r['say']}".casefold() for w in words)]
@@ -380,7 +380,7 @@ class Flows:
     def needs_you(self, me: Person) -> list[dict[str, Any]]:
         """Runs that wait for somebody's answer, for the one list on Home."""
         with self.db() as db:
-            rows = db.execute("SELECT r.id, r.flow_id, r.ask, r.at, r.body FROM runs r JOIN flows f ON f.id = r.flow_id WHERE r.state = ? AND f.gone_at IS NULL AND (f.kept = 1 OR f.owner IN ('', ?)) ORDER BY r.at DESC LIMIT 20", (ASKS, me.id)).fetchall()
+            rows = db.execute("SELECT r.id, r.flow_id, r.ask, r.at, r.body FROM runs r JOIN flows f ON f.id = r.flow_id WHERE r.state = ? AND f.gone_at IS NULL AND (f.kept = 1 OR f.owner IN ('', ?)) AND r.owner IN ('', ?) ORDER BY r.at DESC LIMIT 20", (ASKS, me.id, me.id)).fetchall()
         return [{"run": r["id"], "flow": r["flow_id"], "name": json.loads(r["body"])["name"], "question": (json.loads(r["ask"]) or {}).get("question", ""), "at": r["at"]} for r in rows]
 
     def of_room(self, room: str, me: Person) -> list[dict[str, Any]]:
@@ -608,7 +608,7 @@ class Flows:
         """A run of the version that is shown. One at a time: a second press shows the one that is going."""
         with self.db() as db:
             row = self._flow(db, flow_id, me)
-            going = db.execute("SELECT id FROM runs WHERE flow_id = ? AND state = ? ORDER BY rowid DESC LIMIT 1", (flow_id, GOING)).fetchone()
+            going = db.execute("SELECT id FROM runs WHERE flow_id = ? AND state = ? AND owner IN ('', ?) ORDER BY rowid DESC LIMIT 1", (flow_id, GOING, me.id)).fetchone()
             if going is None:
                 n = version or row["version"]
                 body = self._body(db, flow_id, n)
@@ -713,11 +713,7 @@ class Flows:
 
     def run(self, run_id: Any, me: Person, since: int = -1) -> dict[str, Any]:
         """How far it is. ``since``: nothing new says only so."""
-        with self.db() as db:
-            row = db.execute("SELECT * FROM runs WHERE id = ?", (str(run_id),)).fetchone()
-            if row is None:
-                raise BrainError("There is no such run.", 404)
-            self._flow(db, row["flow_id"], me, gone=True)
+        row = self._mine(run_id, me, gone=True)
         if row["tick"] == since:
             return {"id": row["id"], "tick": row["tick"], "same": True, "state": row["state"]}
         return {
@@ -725,12 +721,13 @@ class Flows:
             "steps": json.loads(row["steps"]), "result": json.loads(row["result"]), "ask": json.loads(row["ask"]) if row["state"] == ASKS else None,
         }  # fmt: skip
 
-    def _mine(self, run_id: str, me: Person) -> sqlite3.Row:
+    def _mine(self, run_id: Any, me: Person, *, gone: bool = False) -> sqlite3.Row:
+        """A run this person may see. One from before the work was kept stays its maker's: it may hold what only they can read."""
         with self.db() as db:
             row = db.execute("SELECT * FROM runs WHERE id = ?", (str(run_id),)).fetchone()
-            if row is None:
+            if row is None or row["owner"] not in {"", me.id}:
                 raise BrainError("There is no such run.", 404)
-            self._flow(db, row["flow_id"], me)
+            self._flow(db, row["flow_id"], me, gone=gone)
         return row  # type: ignore[no-any-return]
 
     def answer(self, run_id: str, yes: Any, chosen: Any, me: Person) -> dict[str, Any]:
@@ -899,6 +896,24 @@ TOOL_NAMES = frozenset(t["function"]["name"] for t in TOOLS)
 _RUN_WORDS = {GOING: "running now", ASKS: "waiting for the person's answer", WAITS: "waiting for a day", DONE: "done", STOPPED: "stopped on the way"}
 
 
+def _id(value: Any) -> str:
+    return str(value or "").rsplit("/", 1)[-1]
+
+
+def name_of(flow_id: Any) -> str:
+    """The name of work that is kept, else nothing."""
+    if _CURRENT is None:
+        return ""
+    with _CURRENT.db() as db:
+        row = db.execute("SELECT id, version FROM flows WHERE id = ? AND kept = 1", (_id(flow_id),)).fetchone()
+        return str(_CURRENT._body(db, row["id"], row["version"])["name"]) if row else ""
+
+
+def of_company(flow_id: Any) -> bool:
+    """Whether this work is kept, so that a change to it is for everybody to see."""
+    return bool(name_of(flow_id))
+
+
 def run_tool(name: str, args: Any, who: str) -> str:
     from CortexOS.crew import past_work, signin
     from CortexOS.crew.netie_brain import HERE
@@ -911,7 +926,7 @@ def run_tool(name: str, args: Any, who: str) -> str:
     me = Person(owner if signin.enabled() else ALONE, helper)
     try:
         flows = current()
-        flow_id = str(args.get("flow") or "").rsplit("/", 1)[-1]
+        flow_id = _id(args.get("flow"))
         if name == "flow_state":
             if not flow_id:
                 rows = flows.listing(me, limit=40)["items"]

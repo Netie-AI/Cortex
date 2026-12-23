@@ -1,0 +1,95 @@
+"""Round seven, joined: what only shows when the warehouse, the apps, the flows, the computers and the laptop are one program."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from CortexOS.crew import apps, day, flow_make
+from tests.crew_joined import Joined
+from tests.crew_netie_fake import call
+from tests.test_crew_shared import press, waiting
+
+
+@pytest.fixture
+def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Joined]:
+    made = Joined(tmp_path, monkeypatch)
+    yield made
+    made.close()
+
+
+def everywhere(who: Any) -> str:
+    """What this person can read on the pages of this round, on Home's lists and in Activity."""
+    out = [who.get(p).text for p in ("/crew/apps", "/crew/apps?gone=true", "/crew/flows", "/crew/flows/things", "/crew/stock", "/crew/computers", "/crew/computers/asks", "/crew/laptop", "/crew/activity", "/crew/trail", "/crew/questions", "/crew/docs/find?q=secretword")]
+    out += [who.get(f"/crew/apps/{a['id']}").text for a in who.get("/crew/apps").json()["items"]]
+    out += [who.get(f"/crew/flows/{f['id']}").text for f in who.get("/crew/flows").json()["items"]]
+    return "\n".join(out).replace('"secretword"', "").lower()
+
+
+# -- private stays private ------------------------------------------------------------------------------------------
+
+
+def test_a_page_made_in_a_private_thread_is_that_persons_alone(app: Joined) -> None:
+    app.say(app.ann, app.private(app.ann), "make it", call("app_make", ask="a price calculator for the secretword deal"), "It is a draft.")
+    [made] = app.ann.get("/crew/apps").json()["items"]
+    assert made["audience"] == "me"
+    for who in (app.owner, app.ben, app.vic):
+        assert "secretword" not in everywhere(who) and who.get("/crew/apps").json()["items"] == []
+        assert who.get(f"/crew/apps/{made['id']}").status_code == 404
+    assert "app.draft" not in app.owner.get("/crew/activity").text
+
+
+def test_a_private_thread_changes_a_page_of_the_company_only_after_the_press(app: Joined) -> None:
+    app.say(app.ann, "", "make it", call("app_make", ask="a price calculator"), "It is a draft.")
+    [made] = app.ben.get("/crew/apps").json()["items"]
+    before, space = app.ben.get(f"/crew/apps/{made['id']}").text, app.private(app.ann)
+    app.say(app.ann, space, "change it", call("app_make", id=made["id"], ask="write secretword discount as the title"), "I asked you.")
+    assert app.told(space)[-1].startswith("ASKED:")
+    assert app.ben.get(f"/crew/apps/{made['id']}").text == before and "secretword" not in everywhere(app.ben)
+    [asked] = waiting(app.ann)
+    assert made["title"] in str(asked["shows"]) and "secretword" in str(asked["shows"])
+    assert press(app.ann, asked).status_code == 200
+    assert apps.current()._one("SELECT step FROM apps WHERE id = ?", (made["id"],)) is not None
+
+
+def test_a_private_thread_changes_kept_work_only_after_the_press(app: Joined) -> None:
+    made = app.owner.post("/crew/flows", json={"say": "Look at late jobs and show me the list"}).json()
+    assert app.owner.post(f"/crew/flows/{made['id']}/keep", json={"tick": made["tick"]}).status_code == 200
+    before, space = app.ben.get(f"/crew/flows/{made['id']}").json(), app.private(app.ann)
+    app.say(app.ann, space, "change it", call("flow_make", flow=made["id"], say="call it secretword every friday at 9:00"), "I asked you.")
+    assert app.told(space)[-1].startswith("ASKED:"), app.told(space)
+    after = app.ben.get(f"/crew/flows/{made['id']}").json()
+    assert after["version"] == before["version"] and "secretword" not in everywhere(app.ben)
+    [asked] = waiting(app.ann)
+    assert before["name"] in str(asked["shows"])
+    press(app.ann, asked)
+    assert app.ben.get(f"/crew/flows/{made['id']}").json()["version"] == before["version"] + 1
+    # What nobody kept is still only that person's, and there nothing is asked.
+    app.say(app.ann, space, "draw", call("flow_make", say="Look at late jobs and show me the list"), "Drawn.")
+    assert app.told(space)[-1].startswith("Drawn"), app.told(space)[-1]
+
+
+def test_what_a_drawing_did_before_it_was_kept_stays_with_its_maker(app: Joined) -> None:
+    """A run before that can hold private hours of the calendar. The company has the work from now on, not what came before."""
+    today = day.today().isoformat()
+    assert app.ann.post("/crew/calendar/events", json={"title": "secretword doctor", "start": f"{today}T10:00", "end": f"{today}T11:00", "private": True}).status_code < 300
+    made = app.ann.post("/crew/flows", json={"say": "Look at the calendar of the next 7 days and show me the list"}).json()
+    run = app.ann.post(f"/crew/flows/{made['id']}/run", json={}).json()
+    done = app.until(lambda: (r := app.ann.get(f"/crew/flows/runs/{run['id']}").json())["state"] != "going" and r)
+    assert "secretword" in str(done)
+    tick = app.ann.get(f"/crew/flows/{made['id']}").json()["tick"]
+    assert app.ann.post(f"/crew/flows/{made['id']}/keep", json={"tick": tick}).status_code == 200
+    for who in (app.owner, app.ben, app.vic):
+        assert app_run(who, made["id"]) is None and "secretword" not in everywhere(who)
+        assert who.get(f"/crew/flows/runs/{run['id']}").status_code == 404
+    assert app_run(app.ann, made["id"])["id"] == run["id"]
+    again = app.ben.post(f"/crew/flows/{made['id']}/run", json={}).json()
+    assert app.until(lambda: (r := app.ann.get(f"/crew/flows/runs/{again['id']}").json())["state"] == "done" and r)
+    assert "secretword" not in everywhere(app.ben) and flow_make.current() is not None
+
+
+def app_run(who: Any, flow: str) -> Any:
+    return who.get(f"/crew/flows/{flow}").json()["run"]

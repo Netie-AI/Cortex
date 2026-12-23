@@ -31,7 +31,7 @@ class Joined:
         from tests.test_crew.conftest import FakeBridge
 
         self.folder, self.model, self.host, self.vault = folder, Model(), MailHost(), FakeVault()
-        self.model.other = {"You sort business mail": "info", "You write one reply": "{}"}  # what mail asks by itself takes no step of a chat
+        self.model.other = {"You sort business mail": "info", "You write one reply": "{}", **dict.fromkeys(("You plan a small web page", "You change a small web page", "You turn one sentence", "You change one piece of work"), "{}")}  # what the parts ask by themselves takes no step of a chat
         self.dms = Dms(Clock(datetime.now(SGT)))
         self.box = self.host.box(ME, PASSWORD)
         for name in ("CREW_PROVIDER", "ANTHROPIC_API_KEY", "CREW_TRUSTED_PROXY"):

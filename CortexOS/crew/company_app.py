@@ -151,7 +151,7 @@ def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None =
     with companies.SWITCH:
         if company_id and company_id != companies.current():
             return f"DENIED: {companies.NOT_YOURS}"
-    if name in TOOL_NAMES and shared.seen_by(name) == shared.COMPANY and shared.owner_here():
+    if name in TOOL_NAMES and shared.seen_by(name, args) == shared.COMPANY and shared.owner_here():
         return shared.hold(name, args, who)
     return _do(name, args, who)
 
@@ -185,7 +185,8 @@ def _do(name: str, args: dict[str, Any], who: str) -> str:
     if name in computers_tools.TOOL_NAMES:
         return computers_tools.run_tool(name, args, who)
     if name in apps.TOOL_NAMES:
-        return apps.run_tool(name, args, who)
+        with outputs.private("" if outputs.giver() else netie_loop.owner_here()):
+            return apps.run_tool(name, args, who)
     if name in stock.TOOL_NAMES:
         return stock.run_tool(name, args, who)
     if name in tables_store.TOOL_NAMES:
