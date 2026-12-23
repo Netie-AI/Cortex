@@ -12,6 +12,9 @@
 .ln.is-shut, .dx-at.is-known.is-shut { background: none; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--mute); font-weight: 400; cursor: default; }
 .ln.is-gone, .dx-at.is-known.is-gone { background: none; color: var(--mute); font-weight: 400; text-decoration: line-through; text-decoration-thickness: 1px; cursor: default; }
 .ln.is-gone::after, .dx-at.is-known.is-gone::after { display: inline-block; text-decoration: none; }
+/* in a person's own bubble, which is dark in both themes: the letters of the bubble, a breath lighter behind them */
+:is(.ms-you__b, .nt-m--me .nt-m__t) .ln { background: color-mix(in srgb, currentColor 12%, transparent); color: inherit; } :is(.ms-you__b, .nt-m--me .nt-m__t) .ln:hover { background: color-mix(in srgb, currentColor 22%, transparent); }
+:is(.ms-you__b, .nt-m--me .nt-m__t) .ln[data-s]::after { color: inherit; } :is(.ms-you__b, .nt-m--me .nt-m__t) :is(.ln-out, .ln-host, .ln-found, .ln-many) { color: inherit; text-decoration-color: currentColor; }
 /* until the server vouches for it, and when it cannot be asked: only its words */
 .ln-w { color: inherit; text-decoration: none; }
 /* words from outside that name something here: a dotted line under their own letters, and never the look of a chip */

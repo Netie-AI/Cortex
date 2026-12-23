@@ -28,7 +28,7 @@
   }
   async function history(el, id) {
     const v = id && await api(`/company/accounts/${enc(id)}/story`).catch(() => null), past = (v?.events || []).slice(-5).reverse(); if (!past.length || !el.isConnected) return;
-    el.append(h("div", { class: "pre__more" }, h("h3", {}, `Lately with ${v.account.name}`), h("ul", { class: "since" }, past.map((x) => { const note = x.kind === "notes" && v.notes.find((n) => n.id === x.id); return h("li", {}, note ? Co.linked(note.text) : x.kind === "accounts" && x.action !== "update" ? "Customer added" : Co.changeText(x), h("small", {}, `${Co.who(x.who) || "Someone"}, ${Co.niceDay(Co.iso(Co.at(x)))}`)); }))));
+    el.append(h("div", { class: "pre__more" }, h("h3", {}, `Lately with ${v.account.name}`), h("ul", { class: "since" }, past.map((x) => { const note = x.kind === "notes" && v.notes.find((n) => n.id === x.id); return h("li", {}, note ? Co.linked(note.text) : x.kind === "accounts" && x.action !== "update" ? "Customer added" : Co.changed(x), h("small", {}, `${Co.who(x.who) || "Someone"}, ${Co.niceDay(Co.iso(Co.at(x)))}`)); }))));
   }
   const roundIcon = (name) => h("span", { class: "q__i" }, icon(name)), facts = (xs) => h("dl", { class: "facts" }, xs.filter(([, v]) => v).map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))));
   const head = (title, line) => [h("h2", {}, title), line && h("p", { class: "pre__l" }, line)].filter(Boolean);

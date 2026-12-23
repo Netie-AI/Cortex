@@ -164,12 +164,13 @@
     later() { clearTimeout(this.gone); this.gone = setTimeout(() => { if (!this.el?.contains(doc.activeElement) || !doc.hasFocus()) this.end(); }, 260); },
     end() { clearTimeout(this.wait); clearTimeout(this.gone); this.el?.remove(); this.el = this.of = null; },
   };
-  const rests = matchMedia("(hover: hover)");
+  const rests = matchMedia("(hover: hover)"); let pressed = null;   /* a chip that was just pressed shows no card until the pointer has left it */
+  doc.addEventListener("pointerdown", (e) => { const el = e.target.closest?.(CHIP); if (el) { pressed = el; card.end(); } }, true);
   doc.addEventListener("pointerover", (e) => {
     if (e.pointerType === "touch" || !rests.matches) return; const el = e.target.closest?.(CHIP); if (!el) return; if (card.of === el) { clearTimeout(card.gone); return; } if (card.el?.contains(el)) return;
-    clearTimeout(card.wait); card.wait = setTimeout(() => { if (el.isConnected && el.matches(":hover")) card.show(el); }, 380);
+    if (el === pressed) return; clearTimeout(card.wait); card.wait = setTimeout(() => { if (el.isConnected && el.matches(":hover")) card.show(el); }, 380);
   });
-  doc.addEventListener("pointerout", (e) => { const el = e.target.closest?.(CHIP); if (!el || el.contains(e.relatedTarget)) return; clearTimeout(card.wait); if (card.of === el) card.later(); });
+  doc.addEventListener("pointerout", (e) => { const el = e.target.closest?.(CHIP); if (!el || el.contains(e.relatedTarget)) return; if (pressed === el) pressed = null; clearTimeout(card.wait); if (card.of === el) card.later(); });
   doc.addEventListener("focusout", () => { if (card.el) setTimeout(() => { if (card.el && doc.activeElement !== card.of && !card.el.contains(doc.activeElement) && !card.el.matches(":hover")) card.end(); }, 60); });
   addEventListener("scroll", (e) => { if (card.el && !card.el.contains(e.target)) card.end(); }, true); addEventListener("hashchange", () => card.end());
 
@@ -196,7 +197,7 @@
       const me = ++asked, end = el.selectionStart, from = end - m[2].length - 1; clearTimeout(wait);
       wait = setTimeout(async () => {
         const got = await api("/links/pick" + Co.qs({ q: m[2] })).catch(() => ({ items: [] })); if (me !== asked || doc.activeElement !== el) return; const r = el.getBoundingClientRect();
-        pop_().show({ left: r.left, top: r.top, bottom: r.bottom }, got.items.map((x) => ({ text: x.name, more: `${x.word}, ${x.more}`, icon: Look.ICONS[x.icon] ? x.icon : "list", run: () => { el.focus(); el.setRangeText(x.say + " ", from, end, "end"); el.dispatchEvent(new Event("input", { bubbles: true })); } })), "Link to");
+        pop_().show({ left: r.left, top: r.top, bottom: r.bottom }, got.items.map((x) => ({ text: x.name, more: x.more, icon: Look.ICONS[x.icon] ? x.icon : "list", run: () => { el.focus(); el.setRangeText(x.say + " ", from, end, "end"); el.dispatchEvent(new Event("input", { bubbles: true })); } })), "Link to");
       }, m[2] ? 110 : 0);
     };
     el.addEventListener("input", (e) => { if (!e.isComposing) look(); }); el.addEventListener("blur", () => pop?.hide()); el.addEventListener("keydown", (e) => { if (!e.isComposing && pop?.open && pop.key(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true); return el;

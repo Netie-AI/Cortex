@@ -185,7 +185,10 @@ def _project(r: Mapping[str, Any]) -> Face:
 
 
 def _note(r: Mapping[str, Any]) -> Face:
-    return {"name": links_text.plain(str(r["text"]).strip().split("\n")[0])[:120] or "A note", "state": _at(r["created_at"])}
+    words = links_text.plain(str(r["text"]).strip().split("\n")[0])
+    if len(words) > 48:
+        words = words[:48].rsplit(" ", 1)[0].rstrip(" ,.;:(") + "..."
+    return {"name": words.rstrip(".") if not words.endswith("...") else words, "state": _at(r["created_at"])}
 
 
 def _docs(ids: Sequence[str], _me: Person) -> Seen:
@@ -765,6 +768,13 @@ def labels(refs: Iterable[str], person: Person) -> dict[str, str]:
     return out
 
 
+def shared_names(refs: Iterable[str]) -> dict[str, str]:
+    """The names of now of what the whole company may see, for the one search."""
+    everybody = nobody()
+    want = [r for r in dict.fromkeys(refs) if not r.startswith(_OWN_WORDS)][:MAX_REFS]
+    return {r: f["name"] for r, f in resolve(want, everybody).items() if not (f.get("hidden") or f.get("lost"))}
+
+
 def kept_labels(refs: Iterable[str]) -> dict[str, str]:
     """The words that may be kept in a text of the company for things that not everybody may see: what kind of thing it is, and no name."""
     want = [r for r in dict.fromkeys(refs) if not r.startswith(_OWN_WORDS)]
@@ -858,19 +868,22 @@ def _where(text: str, words: Sequence[str]) -> int:
 
 def _back_line(r: Mapping[str, Any], face: Face, to: str) -> dict[str, Any]:
     about = KINDS.get(to)
-    body = str(r["body"])
-    words = _WORD.findall(find_index._fold(face["name"]))
+    body, words = str(r["body"]), _WORD.findall(find_index._fold(face["name"]))
     ref = f"{to}/{r['id']}" if to else ""
     at = _where(body, words) if words else -1
     if at < 0:
         at = max(0, body.find(face["ref"].partition("/")[2]))
-    start = max(0, at - 60)
-    if start and (cut := re.compile(r"[\s,.;:]").search(body, start, at)):
+    # the line it stands in, from a little before it
+    top, end = body.rfind("\n", 0, at) + 1, body.find("\n", at)
+    start = max(top, at - 60)
+    if start > top and (cut := re.compile(r"[\s,.;:]").search(body, start, at)):
         start = cut.end()
-    said = _one(body[start : start + 170], 170)
+    said = _one(body[start : min(start + 170, len(body) if end < 0 else end)], 170)
     outside = r["kind"] in find_index.OUTSIDE
-    title = _one(r["title"]) or said[:80] or r["place"]
+    title = _one(r["title"]) or said or r["place"]
+    if r["kind"] in {"note", "message"}:  # it has no name of its own: the piece that says it is enough
+        title, said = said or title, ""
     return {
-        "ref": ref, "icon": about.icon if about else "messages", "word": about.word if about else "Message", "title": title, "place": _one(r["place"], 80), "text": "" if r["how"] == "of" or said.startswith(title[:40]) else said,
+        "ref": ref, "icon": about.icon if about else "messages", "word": about.word if about else "Message", "title": title, "place": _one(r["place"], 80), "text": "" if r["how"] == "of" or find_index._fold(said).startswith(find_index._fold(title)[:40]) or find_index._fold(title).startswith(find_index._fold(said)) else said,
         "go": f"thing/{ref}" if to in {"people", "deals", "tasks", "notes", "orders", "files"} else r["go"], "at": r["at"], "how": r["how"], "outside": outside,
     }  # fmt: skip
