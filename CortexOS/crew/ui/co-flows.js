@@ -319,7 +319,12 @@
     const watch = () => { clearTimeout(t); if (r?.state !== "going" || !el.isConnected) return; t = setTimeout(async () => { try { const now = await api(`/flows/runs/${r.id}?since=${r.tick}`); if (!now.same) { r = now; draw(); } } catch { /* the bar says offline */ } watch(); }, 600); };
     (async () => { try { f = typeof given === "string" ? await api("/flows/" + enc(given)) : given; r = f.run; draw(); setTimeout(watch, 50); } catch { el.remove(); } })(); return el;
   }
-  function inChat(room) { const el = h("div", { class: "fw-inchat", hidden: true }); api("/flows/in/" + enc(room)).then((got) => { if (got.items.length) { el.append(...got.items.map(chatCard)); el.hidden = false; } }).catch(() => {}); return el; }
+  /* A chat draws itself again and again, so each has one element that is kept, asked about at most every three seconds and rebuilt only when something is new. */
+  const CHATS = new Map();
+  function inChat(room) {
+    const c = CHATS.get(room) || { el: h("div", { class: "fw-inchat", hidden: true }), at: 0, sig: "" }; CHATS.set(room, c); if (Date.now() - c.at < 3000) return c.el; c.at = Date.now();
+    api("/flows/in/" + enc(room)).then((got) => { const sig = JSON.stringify(got.items.map((f) => [f.id, f.tick])); if (sig !== c.sig) { c.sig = sig; c.el.replaceChildren(...got.items.map(chatCard)); c.el.hidden = !got.items.length; } }).catch(() => {}); return c.el;
+  }
   Co.flows = { card: chatCard, inChat, picture: pic };
 
   Look.needs?.("flows", async () => { try { return (await api("/flows" + Co.qs({ limit: 1 }))).needs_you.map((n) => ({ id: "flow-" + n.run, order: 1, who: () => pic("person", 32), title: n.question, line: n.name, at: n.at, open: "flows/" + n.flow, view: (el) => { el.append(h("h2", {}, n.question), h("p", { class: "mute" }, `"${n.name}" waits until you say which rows go on.`), link("Answer it", "#/flows/" + n.flow, "btn btn--main")); } })); } catch { return []; } });
