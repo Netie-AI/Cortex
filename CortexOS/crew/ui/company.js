@@ -419,6 +419,12 @@ const Co = (() => {
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey && r.page !== "helpers") { const all = [...document.querySelectorAll("#page [data-row]")].filter((x) => x.offsetParent), i = all.indexOf(document.activeElement.closest?.("[data-row]")); if (all.length && (i >= 0 || document.activeElement === document.body || document.activeElement === $("page"))) { all[i < 0 ? 0 : Math.max(0, Math.min(all.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))].focus(); e.preventDefault(); return; } }
     if (k === "n" && r.page !== "helpers" && r.page !== "setup") { e.preventDefault(); act(() => taskForm(null)); }
   });
+  /* On a screen: the pages that are opened now and then are folded under More. The one that is open always shows. */
+  const FOLD = "co-rail-open";
+  function fold(open) {
+    $("rail").classList.toggle("is-open", open); $("railFold").setAttribute("aria-expanded", String(open)); $("railFold").querySelector("span").textContent = open ? "Less" : "More"; slide();
+    try { localStorage.setItem(FOLD, open ? "1" : ""); } catch { /* it is only remembered where that is allowed */ }
+  }
   /* On a phone: every page of the rail that has no place of its own at the foot. */
   function more() { Look.menu($("railMore"), [...document.querySelectorAll("#rail a.rail__extra:not([hidden])")].map((a) => ({ text: a.querySelector("span").textContent, icon: a.dataset.page, on: route().page === a.dataset.page || undefined, run: () => go(a.dataset.page) })), { width: 220 }); }
   async function count() { try { const xs = await today(), n = xs.total ?? xs.length; $("railToday").textContent = n > 99 ? "99+" : n; $("railToday").hidden = !n; $("railToday").setAttribute("aria-label", n + " need you"); } catch { /* the page itself says what is wrong */ } }
@@ -430,6 +436,8 @@ const Co = (() => {
     /* What is not in this copy is not in the rail. */
     document.querySelectorAll("#rail a[data-page]").forEach((a) => { a.hidden = !pages[a.dataset.page]; });
     Look.start(); $("railMore").onclick = more;
+    let open = false; try { open = localStorage.getItem(FOLD) === "1"; } catch { /* folded, then */ }
+    $("railFold").hidden = !document.querySelector("#rail a.rail__rest:not([hidden])"); $("railFold").onclick = () => fold(!$("rail").classList.contains("is-open")); fold(open);
     slide(); addEventListener("resize", slide);
     $("page").addEventListener("scroll", () => $("bar").classList.toggle("is-over", $("page").scrollTop > 34), { passive: true });
     $("railFind").onclick = $("barFind").onclick = () => Co.find();

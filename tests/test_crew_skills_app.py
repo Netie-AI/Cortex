@@ -198,9 +198,12 @@ LATER = {"web_search", "web_read", "web_collect", "research", "past_find", "past
 
 
 @pytest.fixture(scope="module")
-def shop(app: Joined) -> dict[str, Any]:
+def shop(app: Joined) -> Iterator[dict[str, Any]]:
     """A company with something of everything in it, and one skill to try."""
     app.connect()
+    env = pytest.MonkeyPatch()  # a computer on the list, so its tools are offered; a try never calls it
+    env.setenv("CREW_COMPUTERS", "Computer 1=http://127.0.0.1:9")
+    env.setenv("CREW_COMPUTERS_TOKEN_FILE", "/nowhere/token")
     acc = app.owner.post("/crew/company/accounts", json={"name": "Brightleaf Florist", "email": "orders@brightleaf.example"}).json()
     app.owner.post("/crew/company/tasks", json={"title": "Order tape"})
     doc = app.owner.post("/crew/docs", json={"title": "Rules", "md": "one line"}).json()["id"]
@@ -220,7 +223,8 @@ def shop(app: Joined) -> dict[str, Any]:
     # Made by whoever looks first, with nothing new in it: the search catches up with what is there, and the list of jobs gets its empty file.
     app.owner.get("/crew/docs/find?q=rules")
     app.owner.get("/crew/trail")
-    return {"space": space, "room": room, "skill": skill, "names": names}
+    yield {"space": space, "room": room, "skill": skill, "names": names}
+    env.undo()
 
 
 def args_for(shop: dict[str, Any], tool: str) -> dict[str, Any]:
