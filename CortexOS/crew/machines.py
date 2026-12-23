@@ -653,7 +653,7 @@ def _short(s: Stand, signals: list[dict[str, Any]]) -> str:
     if s.off_hours:
         return "Off, as planned"
     m = int((s.age or 0) if s.state == QUIET else s.lasts) // 60
-    lasts = f"{m} min" if m < 60 else f"{m // 60} h" + (f" {m % 60} min" if m % 60 else "") if m < 1440 else _n(m // 1440, "day")
+    lasts = "under 1 min" if m < 1 else f"{m} min" if m < 60 else f"{m // 60} h" + (f" {m % 60} min" if m % 60 else "") if m < 1440 else _n(m // 1440, "day")
     return {QUIET: "No news", STOPPED: "Not started" if s.late_start else "Stopped", RUNS: "Runs"}[s.state] + f", {lasts}"
 
 

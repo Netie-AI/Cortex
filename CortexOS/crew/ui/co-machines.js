@@ -11,7 +11,7 @@
   Object.assign(Look.ICONS, { machines: "M4 19.500V11l5 3V11l5 3V5h5.500v14.500zM8 16.500h.01M12 16.500h.01M16 16.500h.01", eye: "M3.500 12s3-5.500 8.500-5.500S20.500 12 20.500 12s-3 5.500-8.500 5.500S3.500 12 3.500 12M12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5" });
   const fill = (el, ...kids) => { el.replaceChildren(); return Co.add(el, kids); };
   const long = (s) => { s = Math.max(0, Math.floor(s)); const n = (v, w) => `${v.toLocaleString("en-GB")} ${w}${v === 1 ? "" : "s"}`; if (s < 60) return n(s, "second"); if (s < 5400) return n(Math.floor(s / 60), "minute"); if (s < 172800) { const m = Math.floor(s / 60) % 60; return n(Math.floor(s / 3600), "hour") + (s < 43200 && m ? " " + n(m, "minute") : ""); } return n(Math.floor(s / 86400), "day"); };
-  const short = (s) => s < 60 ? "0 min" : s < 3600 ? Math.round(s / 60) + " min" : `${Math.floor(s / 3600)} h${Math.round(s / 60) % 60 ? " " + Math.floor(s / 60) % 60 + " min" : ""}`;
+  const short = (s) => s < 60 ? "under 1 min" : s < 3600 ? Math.round(s / 60) + " min" : `${Math.floor(s / 3600)} h${Math.round(s / 60) % 60 ? " " + Math.floor(s / 60) % 60 + " min" : ""}`;
 
   let D = null, got = 0, timer = 0, tick = 0, draw = null, seen = "";   /* the last answer, when it came, and how the open page draws it */
   const since = () => (performance.now() - got) / 1000, ageOf = (c) => c.age === null ? null : c.age + since(), oldNow = (c) => c.age === null || ageOf(c) > c.quiet;

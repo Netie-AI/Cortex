@@ -136,7 +136,8 @@ BEGIN
     UPDATE plant.cursors SET walked = r - interval '1 microsecond', seen = NULL, state = NULL, began = NULL, code = NULL, fault = f, beat = b.value, moved = b.moved WHERE device_id = the_device;
 END $$;
 
--- How many more a counter showed in each of these hours. A counter that jumps back was set to zero, or was full and began again.
+-- How many more a counter showed in each of these hours. A counter that jumps far back was set to zero, or was full and began again.
+-- One that goes back a little was put right by somebody: that made nothing. Too few is said rather than too many.
 CREATE OR REPLACE FUNCTION plant.count_hours(the_device text, the_metric text, first_hour timestamptz, last_hour timestamptz) RETURNS void LANGUAGE sql SET search_path = pg_catalog, plant, pg_temp AS $$
     WITH g AS (SELECT wraps, tz FROM plant.signals JOIN plant.devices USING (device_id) JOIN plant.sites USING (site) WHERE device_id = the_device AND metric = the_metric),
     r AS (
@@ -146,7 +147,7 @@ CREATE OR REPLACE FUNCTION plant.count_hours(the_device text, the_metric text, f
     d AS (SELECT ts, value, lag(value) OVER (ORDER BY ts) AS before FROM r),
     m AS (
         SELECT date_trunc('hour', ts, g.tz) AS hour, sum(CASE WHEN before IS NULL THEN 0 WHEN value >= before THEN value - before
-            WHEN g.wraps IS NOT NULL AND before > 0.9 * g.wraps AND value < 0.1 * g.wraps THEN value + g.wraps - before ELSE value END) AS made
+            WHEN g.wraps IS NOT NULL AND before > 0.9 * g.wraps AND value < 0.1 * g.wraps THEN value + g.wraps - before WHEN value <= before / 2 THEN value ELSE 0 END) AS made
         FROM d, g WHERE ts >= first_hour GROUP BY 1
     )
     UPDATE plant.hours h SET made = m.made FROM m WHERE h.device_id = the_device AND h.metric = the_metric AND h.hour = m.hour

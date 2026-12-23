@@ -167,6 +167,8 @@ def test_scaling_a_bit_and_a_counter_that_is_full(dsn: str) -> None:
     at = b.now.replace(minute=0, second=0) - timedelta(hours=2)
     b.put([(at + timedelta(seconds=10 * i), "mill", "p", "n", float(v), None) for i, v in enumerate((65530, 65534, 2, 6, 0, 3))])
     assert b.one("SELECT made FROM plant.machine_hours WHERE metric = 'n'") == (4 + 4 + 4 + 0 + 3) / 2  # full once, set to zero once
+    b.put([(at + timedelta(hours=1, seconds=10 * i), "mill", "p", "n", float(v), None) for i, v in enumerate((3, 50_000, 49_000, 49_004))])
+    assert sum(r[0] for r in b.all("SELECT made FROM plant.machine_hours WHERE metric = 'n'")) == (15 + 49_997 + 0 + 4) / 2, "a counter that went back a little did not make 49,000 pieces"
     b.put([told(b, 5, 0b1000, "b3"), told(b, 5, 615, "t")])
     assert b.one("SELECT value FROM plant.machine_signals WHERE metric = 'b3'") == 1
     assert b.one("SELECT value, scaling FROM plant.machine_signals WHERE metric = 't'") == (pytest.approx(21.5), "times 0.1, plus -40")
