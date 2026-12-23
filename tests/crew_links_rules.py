@@ -51,6 +51,7 @@ RULES = [
     ("a path that climbs", "links_text.py", 's in {"", ".", ".."} or', "", X, "no_ref"),
     ("a name stays in its brackets", "links_text.py", 'safe = re.sub(r"([\\\\\\[\\]*`~])", r"\\\\\\1", said)', "safe = said", X, "break_out"),
     ("a mark in a letter names nothing", "find_index.py", "*(() if kind in SILENT else links_text", "*(() if False else links_text", L, "mark_in_a_letter"),
+    ("a letter that is not here any more", "links_find.py", 'index.check("mail",', '(lambda *_: None)("mail",', L, "taken_away"),
     ("an older index is read again", "find_index.py", 'DELETE FROM followed; PRAGMA', "PRAGMA", L, "earlier_build"),
     ("the key stays here", "links_about.py", 'return {"note": NO_READ if exc.code in {403, 404} else str(exc)}', 'return {"note": key}', L, "may_not_read_code"),
     ("code for who works here", "links_about.py", "if me.role != signin.VIEWER else", "if True else", L, "with_a_connection"),

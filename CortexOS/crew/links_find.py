@@ -218,6 +218,7 @@ def connect(index: find_index.FindIndex, folder: Path, store: CrewStore | None) 
     looks: list[tuple[str, Look]] = [("table", tables(folder)), ("item", items(folder)), ("order", orders(folder)), ("flow", flows(folder)), ("app", pages(folder)), ("film", films(folder)), ("skill", skills(folder))]
     if store is not None:
         looks.append(("helper", helpers(folder, store)))
+    index.check("mail", lambda hit, person: links.visible(f"mail/{hit['id']}", person))  # a letter that was taken away a moment ago is not found either
     for kind, look in looks:
         ref = links.REF_KIND[kind]
         index.follow("names:" + kind, source(index, kind, look), kind, lambda hit, person, ref=ref: links.visible(f"{ref}/{hit['id']}", person))

@@ -307,6 +307,10 @@ class FindIndex:
         if still:
             self._still[kind or name] = still
 
+    def check(self, kind: str, still: Still) -> None:
+        """For a part that brings its things by itself: ``still`` is asked about each hit of its kind before it is shown."""
+        self._still[kind] = still
+
     def first_time(self, name: str, bring: Callable[[], None]) -> None:
         """``bring`` once for this index: for a part that brings its things by itself, and has to bring all of them to a new one."""
         with self._lock:

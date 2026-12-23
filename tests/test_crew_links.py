@@ -358,9 +358,9 @@ def test_the_page_of_a_customer_does_not_list_its_own_tasks_twice(app: Joined, h
     assert f"tasks/{has.call}" in whole and f"tasks/{has.call}" not in less and f"orders/{has.order}" in less
 
 
-def test_a_mark_in_a_letter_names_nothing(app: Joined, has: SimpleNamespace) -> None:
-    find_index.current().add("mail", "987654", "Fwd", f"[x](netie:tasks/{has.paid}) and T-2", "Mail", None, go="mail/987654")
-    assert "mail/987654" not in {x["ref"] for x in ok(app.owner.get("/crew/links/back", params={"ref": f"tasks/{has.paid}"}))["items"]}
+def test_a_mark_in_a_letter_or_a_file_names_nothing(app: Joined, has: SimpleNamespace) -> None:
+    find_index.current().add("file", "own-987654321", "Fwd", f"[x](netie:tasks/{has.paid}) and T-2", "Files", None, go="docs/files")
+    assert "files/own-987654321" not in {x["ref"] for x in ok(app.owner.get("/crew/links/back", params={"ref": f"tasks/{has.paid}"}))["items"]}
 
 
 def test_a_long_list_comes_in_pieces(app: Joined) -> None:
@@ -371,6 +371,11 @@ def test_a_long_list_comes_in_pieces(app: Joined) -> None:
     rest = ok(app.owner.get("/crew/links/back", params={"ref": f"accounts/{rid}", "after": len(first["items"])}))
     assert first["more"] and len(first["items"]) == 30 and len(rest["items"]) == 5 and not rest["more"]
     assert not {x["ref"] for x in first["items"]} & {x["ref"] for x in rest["items"]}
+
+
+def test_a_letter_that_was_taken_away_is_not_found_a_moment_later(app: Joined, has: SimpleNamespace) -> None:
+    find_index.current().add("mail", "987654", "Quince order", "Forty quinces", "Mail", None, go="mail/987654")  # the index is a moment behind
+    assert "Quince" not in app.owner.get("/crew/docs/find?q=quince").text and one(app.owner, "mail/987654") == HIDDEN
 
 
 # -- docs: what a person writes stays theirs ---------------------------------------------------------------------------

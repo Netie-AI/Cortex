@@ -49,7 +49,7 @@ from CortexOS.crew import (
     trail,
     web_store,
 )
-from CortexOS.crew.netie_brain import ALONE, COMPANY_ROOM, BrainError, Person
+from CortexOS.crew.netie_brain import COMPANY_ROOM, BrainError, Person
 from CortexOS.crew.outputs_figures import OutputError
 
 if TYPE_CHECKING:
@@ -94,7 +94,7 @@ def somebody(person_id: str) -> Person:
     here = signin.current()
     if here is not None and here.id == person_id:
         return Person(here.id, here.name, here.role)
-    return Person(person_id, person_id, signin.OWNER if person_id == ALONE and not signin.enabled() else signin.VIEWER)
+    return Person(person_id, person_id, signin.VIEWER if signin.enabled() else signin.OWNER)
 
 
 # -- small words ---------------------------------------------------------------------------------------
