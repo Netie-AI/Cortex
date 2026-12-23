@@ -65,7 +65,8 @@ def seed(many: int = 0) -> dict[str, Any]:
 
 
 def app(folder: Path, model: Callable[[str, str, int], str] | None = None, *, dms: bool = True) -> FastAPI:
-    from CortexOS.crew import calendar_store, flow_make, netie_brain, netie_loop, past_work
+    from CortexOS.crew import calendar_store, flow_make, netie_brain, netie_loop, outputs, past_work
+    from CortexOS.crew.company_app import account_facts
     from CortexOS.crew.flow_routes import build_flow_router
 
     os.environ["CREW_AUDIENCE"] = "customer"
@@ -77,6 +78,7 @@ def app(folder: Path, model: Callable[[str, str, int], str] | None = None, *, dm
     netie_brain.configure(folder)
     calendar_store.configure(folder)
     past_work.configure(folder)
+    outputs.configure(folder, account=account_facts)
     netie_loop.configure(None, None)
     crew.runtime = None
     made.include_router(build_flow_router(crew))

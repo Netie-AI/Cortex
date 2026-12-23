@@ -601,7 +601,7 @@ class Flows:
             talk, prefs = loop.talk, loop.brain.preferences("", ALONE, "")
         except BrainError:
             pass
-        return Ctx(companies.current(), self.today(), talk, self.asker(), prefs, trying=trying, who=owner, stop=lambda: run_id in self._stop or self.ended)
+        return Ctx(companies.current(), self.today(), talk, self.asker(), prefs, plain=True, trying=trying, who=owner, stop=lambda: run_id in self._stop or self.ended)
 
     def start(self, flow_id: str, me: Person, *, trying: bool = False, version: int | None = None, wait: bool = False) -> dict[str, Any]:
         """A run of the version that is shown. One at a time: a second press shows the one that is going."""

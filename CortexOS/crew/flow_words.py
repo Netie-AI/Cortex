@@ -457,7 +457,7 @@ _STOPS: list[tuple[str, re.Pattern[str], str, str, list[str]]] = [
      "Nothing is deleted. Netie shows you what it found, and you decide.", "Netie does not delete anything in a piece of work. It can show you what there is, and you decide.", ["Show me the customers who have gone quiet", "Every Monday, list the open tasks that are late"]),
     ("pay", re.compile(r"\bpay (?:the|all|my|our|them|him|her|it|every|each|suppliers?|invoices?|bills?|staff|salar\w+)\b|\b(?:transfer|wire|refund)\b (?:the |all |some )?(?:money|rm|myr|sgd|usd|\d|them|it|customers?|payment|salar)|\bmake (?:a |the )?payments?\b"),
      "Nothing is paid. It ends with a list for you.", "Netie does not pay or move money. It can show you who owes what, and you pay.", ["List who owes us money", "Every Friday, show me who to chase"]),
-    ("buy", re.compile(r"\b(?:buy|purchase)\b (?!orders?\b)|\b(?:place|make|put in) (?:an? |the )?orders?\b|\bre-?order (?:it|them|more|automatically|the|what)\b|\border (?:more|some|new|it|them|the|again|what|from|stock|automatically)\b"),
+    ("buy", re.compile(r"\b(?:buy|purchase)\b (?!orders?\b)|\b(?:place|make|put in) (?:an? |the )?orders?\b|\bre-?order (?:it|them|more|automatically|the|what)\b|(?<!\bwhat to )\border (?:more|some|new|it|them|the|again|what|from|stock|automatically)\b"),
      "Nothing is ordered. It ends with a list, and you order.", "Netie does not order or buy. It can show you what runs low, and you order.", ["Show me what runs low", "Every Monday, list what to order again"]),
     ("change", re.compile(r"\b(?:change|raise|lower|increase|cut|set|update|edit|overwrite)\b (?:the |all |our |my |every )?(?:\w+ )?(?:prices?|records?|statuses|status|salar\w+|balances?|quantit\w+|stock level|figures|numbers|passwords?)\b|\bmark (?:them|it|all|every\w*|the .{0,20}?) ?as (?:paid|done|delivered|closed)\b"),
      "Nothing in your records is changed. It ends with a draft for you.", "Netie does not change records in a piece of work. It can show you the rows, and you change them.", ["Show me the open deals", "List the open tasks"]),
@@ -581,7 +581,7 @@ _LATE = r"\b(?:late|overdue|behind|past due|delayed)\b"
 _WORK = r"\b(?:jobs?|tasks?|work|to ?dos?|deliver(?:y|ies)|things)\b"
 _OWES = r"\b(?:owes?|owed|owing|unpaid|outstanding|not paid|(?:has|have|had|did|is|are)n?t? (?:not )?(?:yet )?paid|(?:did|does|do)nt pay|to chase|chase|debts?|debtors?|receivables?|overdue (?:invoices?|payments?|customers?|amounts?)|(?:customer|client|invoice|payment)s? .{0,20}overdue|late (?:payers?|payments?))\b"
 _QUIET = r"\b(?:quiet|silent|inactive|not (?:heard|ordered|bought|called)|(?:has|have)nt (?:ordered|heard|bought|called)|no contact|old customers?|lost touch|long time)\b"
-_STOCK = r"\b(?:stock|inventory|runs? (?:out|low)|running (?:out|low)|re-?order|expir\w+|best before|warehouse|to order|low items?)\b"
+_STOCK = r"\b(?:stock|inventory|runs? (?:out|low)|running (?:out|low)|re-?order|order again|expir\w+|best before|warehouse|to order|low items?)\b"
 
 
 def _figure(world: World, pattern: str, kinds: tuple[str, ...] = ("table", "totals", "series")) -> str:
@@ -613,7 +613,7 @@ def _sources(t: str, world: World) -> list[tuple[str, dict[str, Any]]]:
         elif not world.can("ask_data"):
             out.append((owes.start(), "ask_data", {"question": "Which customers have unpaid invoices, and how much is overdue?"}))
     if re.search(_STOCK, t) and "stock" not in held and not (out and re.search(r"\brun\w* out\b|expir", t) and not re.search(r"\bstock|inventory|warehouse\b", t)):
-        which = "expires" if re.search(r"expir|best before", t) else "waiting" if re.search(r"\bwaiting for\b|\bwho waits\b", t) else "buy" if re.search(r"re-?order|to order|what to buy", t) else "runs_out" if re.search(r"run", t) else ""
+        which = "expires" if re.search(r"expir|best before", t) else "waiting" if re.search(r"\bwaiting for\b|\bwho waits\b", t) else "buy" if re.search(r"re-?order|order again|to order|what to buy", t) else "runs_out" if re.search(r"run", t) else ""
         if not add(_STOCK, "look_at_stock", which=which) and (fig := _figure(world, r"stock|reorder|inventory", ("table",))):
             out.append((re.search(_STOCK, t).start(), "read_figure", {"figure": fig}))  # type: ignore[union-attr]
     if not (owes and not re.search(_WORK, t)):
@@ -652,6 +652,16 @@ def _sources(t: str, world: World) -> list[tuple[str, dict[str, Any]]]:
 
 
 _EMPTY = frozenset("the a an of by for to our my your and or in on at it is are was who what which how that this them me us show list make give tell get see with from every each month week day all".split())
+
+
+def _lacks(t: str, world: World, sources: list[tuple[str, dict[str, Any]]]) -> str:
+    """The sentence speaks of something nobody has brought in yet: better said than another list drawn in its place."""
+    held = [d for d, _ in sources if d not in {"read_customers", "read_calendar", "read_room"}]
+    if re.search(_OWES, t) and not held:
+        return "There is nothing here yet that says who owes you money. Bring in your invoices under Set up first."
+    if re.search(_STOCK, t) and not held:
+        return "There is nothing here yet about your stock. Bring it in under Set up, or as a table, first."
+    return ""
 
 
 def _by_title(t: str, world: World) -> str:
@@ -789,6 +799,8 @@ def by_rules(sentence: str, world: World) -> tuple[Body, list[str]]:
     sources, makes = _sources(t, world), _makes(t, world)
     if not sources and not makes and never:
         raise NotDrawn(never[0][2], never[0][3])
+    if why := _lacks(t, world, sources) if set(d for d, _ in makes) != {"make_slides"} and all(d != "draft_email" for d, _ in makes) else "":
+        raise NotDrawn(why, nearest(sentence))
     kinds = [d for d, _ in makes]
     if never and never[0][0] == "send" and not makes and sources and re.search(r"\b(?:customers?|clients?|them|each|suppliers?)\b", t):
         makes = [("write_lines", {})]
@@ -1005,7 +1017,7 @@ def _table_into(body: Body) -> tuple[dict[str, Any], str] | None:
 
 
 def _changed(body: Body, words: str, t: str, world: World) -> Body | None:
-    was, spot = copy(body), _table_into(body)
+    was, spot, heard = copy(body), _table_into(body), False
     less = re.search(r"\b(?:not|without|no|drop|remove|take out|leave out|skip|stop|no need)\b", t)
     word = r"(?:first|top|soon)"
     if less:
@@ -1051,8 +1063,8 @@ def _changed(body: Body, words: str, t: str, world: World) -> Body | None:
             taker["with"]["talk"] = {"from": sid}
     # The time, the days and the name are Netie's own rules, as in the workflows it runs.
     if re.search(r"\bby (?:hand|myself)\b|\b(?:only )?when i (?:ask|press|say)\b", t):
-        body["at"], body["days"] = "", []
-    elif re.search(r"\b(?:every|daily|weekly|weekdays?|working days?|call it|name it|rename|only on)\b|\b\w+days?\b|\b(?:at|to) \d{1,2}\b|\d\s*(?:am|pm)\b|\d:\d\d", t):
+        body["at"], body["days"], heard = "", [], True
+    elif not re.search(r"\bwait|\bthen (?:on|next)\b", t) and re.search(r"\b(?:every|daily|weekly|weekdays?|working days?|call it|name it|rename|only on)\b|\b\w+days?\b|\b(?:at|to) \d{1,2}\b|\d\s*(?:am|pm)\b|\d:\d\d", t):
         at, days, _ = when(t if re.search(r"\bevery|each|daily|weekly\b", t) else "every " + t if re.search(r"day", t) else t)
         named = [d for d, full in netie_work.DAY_NAMES.items() if re.search(rf"\b{full.lower()}s?\b", t)]
         said_time = netie_work._clock(t) or (at if re.search(r"\d", t) else "")
@@ -1062,10 +1074,10 @@ def _changed(body: Body, words: str, t: str, world: World) -> Body | None:
             off, more = re.search(r"\b(?:not|except|skip|without)\b", t), re.search(r"\b(?:also|too|as well)\b", t)
             have = body["days"] or list(DAYS)
             body["days"] = [d for d in have if d not in named] if off and named else [d for d in DAYS if d in {*(body["days"] if more else []), *(named or days)}]
-            body["at"] = said_time or body["at"] or at or "08:00"
+            body["at"], heard = said_time or body["at"] or at or "08:00", True
         elif said_time:
-            body["at"] = said_time
-    return None if {k: body[k] for k in ("name", "at", "days", "steps")} == {k: was[k] for k in ("name", "at", "days", "steps")} else body
+            body["at"], heard = said_time, True
+    return None if not heard and {k: body[k] for k in ("name", "at", "days", "steps")} == {k: was[k] for k in ("name", "at", "days", "steps")} else body
 
 
 # -- what fits where: for a pressed card ------------------------------------------------------------------------------

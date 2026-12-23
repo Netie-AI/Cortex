@@ -158,7 +158,7 @@ class Map:
             return
         seen = store.view()
         out = [i for i in seen["items"].values() if i["runs"]["state"] in {"out", "soon"}]
-        self.put("items", len(seen["items"]), f"{len(out):,} run out soon" if out else "")
+        self.put("items", len(seen["items"]), f"{len(out):,} {'runs' if len(out) == 1 else 'run'} out soon" if out else "")
         self.put("places", len(seen["places"]))
         self.link("items", "places", len({b[2] for b in seen["boxes"]}), "that lie in a place")
         if seen["orders"]:

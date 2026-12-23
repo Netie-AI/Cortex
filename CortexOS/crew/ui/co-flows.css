@@ -1,7 +1,7 @@
 /* Flows: the picture of a piece of work, and the map of what the company has.
    The tray is sunk and the cards lie in it, lit from above like everything else. One colour runs along the lines: where the
    work has been. Amber is only for what waits for a person. */
-.page--flows { max-width: 1500px; }
+.page--flows .fw-below > .fw-out { max-width: 1280px; }
 
 /* ---- the drawings ---- */
 .fw-pic { flex: none; display: block; overflow: visible; } .fw-pic__f { fill: var(--soft); } .fw-pic__l { fill: none; stroke: var(--main); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

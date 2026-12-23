@@ -279,7 +279,7 @@
         for (const x of links) {
           const a = P.at[x.from], b = P.at[x.to], up = -14, mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + up], c = P.at[P.hub], off = x.to === P.hub || x.from === P.hub ? 0 : .28, q = [mid[0] + (mid[0] - c[0]) * off, mid[1] + (mid[1] - c[1]) * off], on = seen && (x.from === seen || x.to === seen);
           lines.append(svg("path", { d: `M${a[0]} ${a[1] + up}Q${q[0]} ${q[1]} ${b[0]} ${b[1] + up}`, "stroke-width": (1.2 + Math.min(4.5, Math.log10(1 + x.n) * 1.6)).toFixed(1), class: "fw-tie" + (on ? " is-on" : seen ? " is-far" : "") }));
-          if (on) { const t = x.from === seen ? .6 : .4, z = (i) => (1 - t) ** 2 * (a[i] + (i ? up : 0)) + 2 * t * (1 - t) * q[i] + t * t * (b[i] + (i ? up : 0)); tags.push(h("span", { class: "fw-tag", style: `left:${z(0)}px;top:${z(1)}px` }, x.n.toLocaleString("en-GB"))); }
+          if (on) { const other = x.from === seen ? b : a, here = x.from === seen ? a : b, near = other[1] < here[1] - 30 ? .3 : .5, t = x.from === seen ? near : 1 - near, z = (i) => (1 - t) ** 2 * (a[i] + (i ? up : 0)) + 2 * t * (1 - t) * q[i] + t * t * (b[i] + (i ? up : 0)); tags.push(h("span", { class: "fw-tag", style: `left:${z(0)}px;top:${z(1)}px` }, x.n.toLocaleString("en-GB"))); }
         }
         el.style.height = P.h + "px"; el.replaceChildren(lines, ...things.map((t) => tile(t, `left:${P.at[t.id][0] - NODE_W / 2}px;top:${P.at[t.id][1] - NODE_H / 2}px`)), ...tags);
       }

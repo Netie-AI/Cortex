@@ -231,8 +231,10 @@ def _sends(a: dict[str, Any]) -> str:
 
 
 def _wrong_column(a: dict[str, Any]) -> str:
-    if a.get("steps"):
-        a["steps"].insert(-1, {"id": "bad", "does": "sort_rows", "with": {"table": {"from": "s1"}, "by": "profit margin"}})
+    taker = next((s for s in a.get("steps", []) if "table" in s["with"]), None)
+    if taker:
+        a["steps"].insert(a["steps"].index(taker), {"id": "bad", "does": "sort_rows", "with": {"table": taker["with"]["table"], "by": "profit margin"}})
+        taker["with"]["table"] = {"from": "bad"}
     return json.dumps(a)
 
 
