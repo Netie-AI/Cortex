@@ -97,6 +97,7 @@ def test_from_a_sentence_to_a_yes(app: Joined) -> None:
     app.idle(space)
     assert box.site.sent() == [("POST", "/send")]
     said = [str(m["content"]) for m in app.crew.store.list_messages(space, limit=1000)]
+    print('SAID', [s[:200] for s in said[-3:]], flush=True)
     assert any(s.startswith('About the computer: yes to "Next" on shop.test. It was sent.') for s in said) and said[-1] == "The shop has your question."
     job = app.ann.get(f"/crew/computers/chat/{space}").json()["now"]["job"]
     assert [s["by"] for s in job["steps"]][-1] == "Ann Member"

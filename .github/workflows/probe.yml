@@ -1,0 +1,33 @@
+name: probe
+on:
+  push:
+    branches: [claude/probe-yes]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [alone, after]
+    env:
+      PACK: dms
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: |
+          python -m pip install --upgrade pip wheel
+          pip install -e ".[full,dev]"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - run: |
+          which chromium google-chrome; google-chrome --version; chromium --version; date -u
+          before=""
+          if [ "${{ matrix.how }}" = after ]; then before="tests/test_crew_apps_ui.py tests/test_crew_care.py tests/test_crew_check_ui.py tests/test_crew_company_ui.py"; fi
+          for i in 1 2 3 4 5; do python -m pytest $before tests/test_crew_computers_app.py -q -s --tb=short 2>&1 | grep -E "SAID|passed|failed|^FAILED" ; [ -n "$before" ] && [ $i = 2 ] && break; done; true
