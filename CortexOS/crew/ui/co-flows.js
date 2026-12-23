@@ -102,7 +102,7 @@
   }
 
   /* ---- one piece of work ---- */
-  const phone = () => innerWidth < 760, $page = () => document.getElementById("page"); let sheeted = false, F = null, run = null, chosen = "", B = null, box = null, below = null, top_ = null, bar_ = null, poll = 0, fit = null, busy = "", unticked = new Set();
+  const phone = () => innerWidth < 760, $page = () => document.getElementById("page"); let sheeted = false, F = null, run = null, chosen = "", B = null, box = null, below = null, tell_ = null, top_ = null, bar_ = null, poll = 0, fit = null, busy = "", unticked = new Set();
   const can = () => F?.can_change !== false, going = () => run?.state === "going";
   function took(f) { const c = F?.can_change; F = { ...f, can_change: f.can_change ?? c, model: f.model ?? F?.model }; if (chosen && !F.picture.cards[chosen]) chosen = ""; fit = null; paint(); under(); }
   /* Every change goes through here: what the person saw goes with it, and a newer one is shown and not written over. */
@@ -122,6 +122,7 @@
   function paint() {
     if (!box) return; const drawn = JSON.stringify([F.version, F.tick, F.kept, run?.state, run?.trying, busy]);
     if (top_.dataset.now !== drawn) { top_.dataset.now = drawn; top_.replaceChildren(...head()); }
+    const at = run && F.steps.find((s) => !["done", "waiting"].includes(run.steps[s.id]?.state)), said = !run ? "" : run.state === "done" ? "Done. What came out is below." : at ? `${F.picture.cards[at.id].title}: ${SAYS[run.steps[at.id].state]?.(run.steps[at.id])}` : ""; if (tell_.textContent !== said) tell_.textContent = said;
     B.draw(); if (!below.contains(document.activeElement) || !/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) under();
   }
   function head() {
@@ -183,8 +184,8 @@
   }
   /* A step that needs a word first asks for it in a small form, everything else goes in with one press. */
   function add(x, how, id, shut) {
-    const go = (given) => change("press", { how, step: id, does: x.does, with: given }, how === "instead" ? "Another step is in its place" : "Added");
-    if (!x.needs.length) return Co.act(async () => { shut(); chosen = ""; await go(x.with); });
+    const go = async (given) => { const was = chosen; chosen = ""; try { await change("press", { how, step: id, does: x.does, with: given }, how === "instead" ? "Another step is in its place" : "Added"); } catch (e) { chosen = was; throw e; } };
+    if (!x.needs.length) return Co.act(async () => { shut(); await go(x.with); });
     const wrong = h("p", { class: "err", role: "alert" }), form = h("form", { onsubmit: async (e) => { e.preventDefault(); wrong.textContent = ""; const given = { ...x.with }; for (const f of x.fields) { const all = [...form.querySelectorAll(`[name="${f.name}"]`)]; if (!all.length) continue; const v = f.kind === "columns" ? all.filter((i) => i.checked).map((i) => i.value) : f.kind === "yes" ? all[0].checked : f.kind === "number" ? Number(all[0].value) : all[0].value.trim(); if (v !== "" && v !== 0) given[f.name] = v; else delete given[f.name]; } try { await go(given); s.close(); shut(); } catch (err) { wrong.textContent = err.message; } } }, h("div", { class: "fields" }, x.fields.map((f) => field(f, null, x.with[f.name] ?? f.value))), wrong, h("div", { class: "box__do" }, btn("Cancel", () => s.close()), h("button", { type: "submit", class: "btn btn--main" }, "Put it in")));
     const s = Look.sheet({ title: x.says, body: [form] }); form.querySelector("input,select")?.focus();
   }
@@ -228,8 +229,8 @@
 
   async function open(el, id) {
     try { await load(id); } catch (e) { if (e.status === 404) { el.append(Co.empty("Nothing at this address", "It was put away, or it is somebody's own drawing.", link("All work", "#/flows", "btn btn--main"))); return; } throw e; }
-    chosen = ""; fit = null; box = el; top_ = h("div", { class: "fw-top" }); below = h("div", { class: "fw-below", "aria-live": "polite" }); B = board({ get: () => ({ flow: F, run, chosen }), pick: choose });
-    el.append(top_, h("div", { class: "fw-tray" }, B), below); paint(); requestAnimationFrame(() => { B.draw(); follow(); });
+    chosen = ""; fit = null; box = el; top_ = h("div", { class: "fw-top" }); below = h("div", { class: "fw-below" }); tell_ = h("p", { class: "sr", role: "status" }); B = board({ get: () => ({ flow: F, run, chosen }), pick: choose });
+    el.append(top_, h("div", { class: "fw-tray" }, B), tell_, below); paint(); requestAnimationFrame(() => { B.draw(); follow(); });
   }
 
   /* ---- all work ---- */

@@ -327,8 +327,9 @@ def _keep_soon(ctx: Ctx, w: dict[str, Any]) -> dict[str, Any]:
 # -- a person, a day ---------------------------------------------------------------------------------
 
 
-def _pass_on(_ctx: Ctx, w: dict[str, Any]) -> dict[str, Any]:
+def _pass_on(ctx: Ctx, w: dict[str, Any]) -> dict[str, Any]:
     """In a try nobody is there to answer and no day goes by, so the rows go on as they are."""
+    ctx.notes.append("A try does not wait here. The real run does." if "day" in w else "A try does not ask. The real run stops here until you say which rows go on.")
     return dict(w["table"])
 
 

@@ -259,6 +259,21 @@ def test_two_people_at_once(world: World) -> None:
     assert "first" in world.ask("POST", f"/{f['id']}/keep", {"tick": f["tick"]}, 409)["detail"]
 
 
+def test_somebody_else_changes_it_while_the_model_thinks(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    f = world.draw("Show me the late tasks")
+
+    def thinks(_system: str, user: str, _most: int) -> str:
+        monkeypatch.setattr(world.flows, "ask", lambda: None)
+        world.flows.say(f["id"], f["tick"], "only the first 5", ME)
+        body = json.loads(user)["piece of work"]
+        return json.dumps({**body, "name": "Mine"})
+
+    monkeypatch.setattr(world.flows, "ask", lambda: thinks)
+    with pytest.raises(BrainError, match="changed this first"):
+        world.flows.say(f["id"], f["tick"], "Mei is the one I care about", ME)
+    assert world.flows.one(f["id"], ME)["name"] == f["name"] and world.flows.one(f["id"], ME)["version"] == 2
+
+
 def test_a_second_press_does_not_start_a_second_run(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     f = world.draw("Show me the late tasks")
     real, go = netie_work._tasks, threading.Event()
@@ -385,9 +400,11 @@ def test_strange_words_and_wrong_types(world: World) -> None:
         world.ask("POST", f"/{i}/keep", {"tick": tick}, 409)
 
 
-def test_a_key_in_a_sentence_is_covered(world: World) -> None:
-    key = "sk-" + "proj-" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6"
+def test_a_key_in_a_sentence_is_covered(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    key, told = "sk-" + "proj-" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6", []
+    monkeypatch.setattr(world.flows, "ask", lambda: lambda _s, user, _m: told.append(user) or "{}")
     f = world.draw(f"Show me the late tasks, the key is {key}")
+    assert told and key not in str(told)
     assert key not in (world.folder / "flows.db").read_bytes().decode("latin-1") and key not in json.dumps(f)
 
 

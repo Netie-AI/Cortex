@@ -453,13 +453,13 @@ def _plain(fault: str) -> str:
 
 _ALL = r"(?:it|them|this|that|these|those|everybody|everyone|every|all|each|the|a|an|my|our|out)\b"
 _STOPS: list[tuple[str, re.Pattern[str], str, str, list[str]]] = [
-    ("delete", re.compile(r"\b(?:delete|erase|wipe|purge|get rid of|throw away|destroy)\b|\b(?:remove|clear|empty|cancel)\b (?=.{0,20}\b(?:customer|client|record|data|account|invoice|order|deal|task|job|file|history|everything|booking|product|item|stock)s?\b)"),
+    ("delete", re.compile(r"\b(?:delete|erase|wipe|purge|get rid of|throw away|destroy)\b|\b(?:remove|clear|empty|cancel)\b (?=.{0,20}\b(?:customer|client|record|data|account|invoice|order|deal|task|job|file|history|everything|booking|product|item|stock|duplicate|row|entr(?:y|ie))s?\b)"),
      "Nothing is deleted. Netie shows you what it found, and you decide.", "Netie does not delete anything in a piece of work. It can show you what there is, and you decide.", ["Show me the customers who have gone quiet", "Every Monday, list the open tasks that are late"]),
     ("pay", re.compile(r"\bpay (?:the|all|my|our|them|him|her|it|every|each|suppliers?|invoices?|bills?|staff|salar\w+)\b|\b(?:transfer|wire|refund)\b (?:the |all |some )?(?:money|rm|myr|sgd|usd|\d|them|it|customers?|payment|salar)|\bmake (?:a |the )?payments?\b"),
      "Nothing is paid. It ends with a list for you.", "Netie does not pay or move money. It can show you who owes what, and you pay.", ["List who owes us money", "Every Friday, show me who to chase"]),
     ("buy", re.compile(r"\b(?:buy|purchase)\b (?!orders?\b)|\b(?:place|make|put in) (?:an? |the )?orders?\b|\bre-?order (?:it|them|more|automatically|the|what)\b|(?<!\bwhat to )\border (?:more|some|new|it|them|the|again|what|from|stock|automatically)\b"),
      "Nothing is ordered. It ends with a list, and you order.", "Netie does not order or buy. It can show you what runs low, and you order.", ["Show me what runs low", "Every Monday, list what to order again"]),
-    ("change", re.compile(r"\b(?:change|raise|lower|increase|cut|set|update|edit|overwrite)\b (?:the |all |our |my |every )?(?:\w+ )?(?:prices?|records?|statuses|status|salar\w+|balances?|quantit\w+|stock level|figures|numbers|passwords?)\b|\bmark (?:them|it|all|every\w*|the .{0,20}?) ?as (?:paid|done|delivered|closed)\b"),
+    ("change", re.compile(r"\b(?:change|raise|lower|increase|cut|set|update|edit|overwrite)\b (?:the |all |our |my |every )?(?:\w+ )?(?:prices?|records?|statuses|status|salar\w+|balances?|quantit\w+|stock level|figures|numbers|passwords?)\b|\bmark .{0,30}?\bas (?:paid|done|delivered|closed)\b"),
      "Nothing in your records is changed. It ends with a draft for you.", "Netie does not change records in a piece of work. It can show you the rows, and you change them.", ["Show me the open deals", "List the open tasks"]),
     ("enter", re.compile(r"\b(?:log ?in|sign ?in|login)\b (?:to|into|at|on)|\bpasswords?\b|\bbank account\b"),
      "It signs in nowhere.", "Netie does not sign in anywhere or use a password in a piece of work.", ["List who owes us money"]),
@@ -545,7 +545,9 @@ def when(t: str) -> tuple[str, list[str], list[str]]:
     """(the time, the days, what to say about it) for work that comes back."""
     names = {full.lower(): d for d, full in netie_work.DAY_NAMES.items()}
     each = re.search(r"\b(?:every|each|weekly|daily|always)\b", t) is not None
-    days = [d for full, d in names.items() if re.search(rf"\b{full}s\b", t) or (each and re.search(rf"\b(?:every|each|and|,|on|or|weekly on)\s+{full}\b", t))]
+    one = "|".join(names)
+    row = re.search(rf"\b(?:every|each|weekly on|only on|on)\s+((?:(?:{one})s?\b\W*(?:\w{{1,3}}\s+)?)+)", t) if each else None
+    days = [d for full, d in names.items() if re.search(rf"\b{full}s\b", t) or (row and full in row[1])]
     notes: list[str] = []
     if re.search(r"\b(?:every|each|per) month\b|\bmonthly\b|\b(?:first|last|1st) (?:day )?of (?:the|each|every) month\b|\bmonth end\b|\bend of (?:the|each|every) month\b", t):
         notes.append("Once a month is not possible yet. Run it by hand, or choose a day of the week.")
@@ -563,6 +565,9 @@ def when(t: str) -> tuple[str, list[str], list[str]]:
     if not regular:
         return "", [], notes
     at = ""
+    t = re.sub(r"\bhalf past (\w+)", lambda m: f"at {_count(m[1])}:30" if _count(m[1]) else m[0], t)
+    t = re.sub(r"\bquarter past (\w+)", lambda m: f"at {_count(m[1])}:15" if _count(m[1]) else m[0], t)
+    t = re.sub(rf"\bat ({'|'.join(k for k, v in _NUMBERS.items() if 0 < v < 13)})\b", lambda m: f"at {_NUMBERS[m[1]]}", t)
     if m := re.search(r"\b(?:at|by|before|around)\s+(\d{1,2})(?:[:.](\d\d))?\s*(am|pm|morning|afternoon|evening)?\b|\b(\d{1,2})(?:[:.](\d\d))?\s*(am|pm)\b|\b(\d{1,2}):(\d\d)\b", t):
         hour, minute, half = int(m[1] or m[4] or m[7]), int(m[2] or m[5] or m[8] or 0), m[3] or m[6] or ""
         if half in {"pm", "afternoon", "evening"} and hour < 12:
@@ -631,7 +636,7 @@ def _sources(t: str, world: World) -> list[tuple[str, dict[str, Any]]]:
     if not re.search(r"\b(?:slides|presentation|deck|minutes|room|said)\b.{0,30}\bmeetings?\b|\bfor (?:the |my |our )?(?:\w+ )?meeting\b|\bmeeting (?:notes|minutes|slides)\b", t):
         days = 1 if re.search(r"\btoday\b", t) else 2 if re.search(r"\btomorrow\b", t) else _count(m[1]) if (m := re.search(rf"\bnext {_N} days\b", t)) else 7
         add(r"\b(?:calendar|meetings?|appointments?|bookings?|schedule)\b", "read_calendar", days=days)
-    add(r"\b(?:said|chat|talked|room|discussed|conversation)\b", "read_room", days=_count(m[1]) if (m := re.search(rf"\blast {_N} days\b", t)) else 7)
+    add(r"\b(?:said|chat|talk(?:ed|ing)? about|talked|room|discuss(?:ed|ing)?|conversation)\b", "read_room", days=_count(m[1]) if (m := re.search(rf"\blast {_N} days\b", t)) else 7)
     for i, title in world.docs.items():
         name = plain_key(title)
         if len(name) > 5 and name in plain_key(t):
@@ -639,6 +644,8 @@ def _sources(t: str, world: World) -> list[tuple[str, dict[str, Any]]]:
     if m := re.search(r"\b(?:online|internet|on the web|google|market price|competitors?'?s?|look up|research)\b", t):
         if not world.can("research"):
             out.append((m.start(), "research", {"question": _question(t)}))
+    if not out and re.search(r"\bhow (?:are we|we are|is (?:the |our )?(?:business|company)|(?:the|our) (?:business|company) is) (?:doing|going)\b", t):
+        return [("read_figures", {})]
     if not out and re.search(r"\bcustomers?|clients?\b", t) and not re.search(r"\bcustomers?\b.{0,12}\bmeeting", t):
         add(r"\bcustomers?|clients?\b", "read_customers", which="prospect" if re.search(r"\b(?:prospects?|leads?|not (?:yet )?(?:a )?customers?)\b", t) else "past" if re.search(r"\bpast customers?\b", t) else "")
     if not out and (fig := _by_title(t, world)):
@@ -687,7 +694,7 @@ def _makes(t: str, world: World) -> list[tuple[str, dict[str, Any]]]:
         m = re.search(pattern, t)
         return m.start() if m else -1
 
-    lines = at(r"\b(?:line|message|msg|text|reminder|sentence|note|word|reply|email|mail|letter|sms|whatsapp)s? (?:to|for) (?:each|every|them|all|the (?:customers?|clients?|owners?|drivers?|suppliers?)|customers?|everybody|everyone|those)\b|\bremind (?:them|each|every|the|all|those|customers?)\b|\bwrite (?:to )?(?:them|each|every|customers?|the customers?)\b|\b(?:tell|email|message|text|chase|thank) (?:each|every|them|all|those)\b|\beach (?:customer|client|one|of them|person|owner|supplier) (?:a|one) (?:short )?(?:line|message|reminder|note)\b|\bfor each (?:customer|client|one|of them)\b.{0,30}\b(?:line|message|reminder)\b|\b(?:write|one|a short) (?:one |a |short )*(?:lines?|messages?|reminders?)\b")
+    lines = at(r"\b(?:line|message|msg|text|reminder|sentence|note|word|reply|email|mail|letter|sms|whatsapp)s? (?:to|for) (?:each|every|them|all|the (?:customers?|clients?|owners?|drivers?|suppliers?)|customers?|everybody|everyone|those|people|anyone|whoever)\b|\bremind (?:them|each|every|the|all|those|customers?)\b|\bwrite (?:to )?(?:them|each|every|customers?|the customers?)\b|\b(?:tell|email|message|text|chase|thank) (?:each|every|them|all|those)\b|\beach (?:customer|client|one|of them|person|owner|supplier) (?:a|one) (?:short )?(?:line|message|reminder|note)\b|\bfor each (?:customer|client|one|of them)\b.{0,30}\b(?:line|message|reminder)\b|\b(?:write|one|a short) (?:one |a |short )*(?:lines?|messages?|reminders?)\b")
     if lines >= 0:
         out.append((lines, "write_lines", {}))
     elif (mail := at(r"\b(?:email|e-mail|mail|letter|reminder|follow ?up|write)\b")) >= 0 and (hit := world.customers(t)) and len(hit) == 1:
@@ -735,7 +742,7 @@ def _choosing(t: str, came: list[str] | None, source: str) -> list[tuple[str, di
             out.append(("count_by", {"by": column}))
     if most and (n := _count(next(x for x in most.groups() if x))):
         out.append(("top_rows", {"how_many": min(n, 60)}))
-    ask = re.search(r"\b(?:ask|check with) me\b|\blet me (?:choose|pick|check|decide|look first|see first)\b|\bi (?:will |want to |'ll )?(?:choose|pick|decide|approve)\b|\b(?:after|when|once|if) i (?:say|said|approve|agree|ok)\b|\bmy (?:ok|yes|approval)\b", t)
+    ask = re.search(r"\b(?:ask|check with) me\b|\blet me (?:choose|pick|check|decide|look first|see first)\b|\bi (?:want|need|would like) to (?:check|see|look at|approve)\b.{0,20}\bfirst\b|\b(?:check|look at) (?:it|them|the list) first\b|\bi (?:will |want to |'ll )?(?:choose|pick|decide|approve)\b|\b(?:after|when|once|if) i (?:say|said|approve|agree|ok)\b|\bmy (?:ok|yes|approval)\b", t)
     wait = re.search(rf"\bwait (?:for |until |till )?(?:the )?(?:next )?(tomorrow|a week|a day|{'|'.join(x.lower() for x in netie_work.DAY_NAMES.values())}|{_N} days?)\b|\bthen (?:on|next) (?:the )?({'|'.join(x.lower() for x in netie_work.DAY_NAMES.values())})\b|\b(?:after|and) {_N} days? later\b|\bafter {_N} days?\b", t)
     pauses = []
     if ask:
@@ -815,6 +822,9 @@ def by_rules(sentence: str, world: World) -> tuple[Body, list[str]]:
     if any(d == "read_room" for d, _ in sources) or any(d == "read_doc" for d, _ in sources):
         does, given = next(x for x in sources if x[0] in {"read_room", "read_doc"})
         talk = put(does, **given)
+    if any(d == "read_figures" for d, _ in sources):  # the whole business is asked about: that is what the slides are for
+        sources, makes = [], [("make_slides", {})]
+        kinds = ["make_slides"]
     if "make_slides" in kinds or "write_film" in kinds:
         figures = put("read_figures")
         slides = put("make_slides", figures={"from": figures}, **({"talk": {"from": talk}} if talk and "write_note" not in kinds else {}))

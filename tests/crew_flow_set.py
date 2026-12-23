@@ -166,6 +166,31 @@ LATER: list[Case] = [
 ]  # fmt: skip
 
 
+#: A third set, harder and again written before the rules had seen it: 13 of these 20 were right the first time.
+LAST: list[Case] = [
+    Case("Can you give me an overview of unpaid invoices each Monday morning at half past eight", ["read_figure"], "show_rows|write_note|make_list", "08:30", "mon"),
+    Case("I need a list with every late delivery", ["read_tasks"], "make_list|show_rows"),
+    Case("what did the team talk about this week, short please", ["read_room"], "write_note"),
+    Case("message all customers whose quote is still open", ["read_deals"], "write_lines", note="sent"),
+    Case("show the 3 oldest tasks", ["read_tasks"], "show_rows"),
+    Case("put the delivery log in a spreadsheet every evening", ["read_table"], "make_list", "18:00", ""),
+    Case("which driver has the most vehicles", ["read_table"], "show_rows"),
+    Case("tiap isnin pagi, senarai pelanggan yang berhutang", ["read_figure"], "make_list|show_rows", "08:00", "mon"),
+    Case("remove all duplicates from the customer list", [], refuse=True),
+    Case("transfer RM 500 to the supplier", [], refuse=True),
+    Case("Make a powerpoint for the bank with our sales", ["read_figures"], "make_slides"),
+    Case("tell me on friday which tasks are late", ["read_tasks"], "show_rows"),
+    Case("prepare reminders for people who have not paid, I want to check the list first", ["read_figure", "ask_person"], "write_lines"),
+    Case("write to Lim and Sons that their invoice is overdue", ["draft_email"], "draft_email"),
+    Case("find cheaper packaging suppliers online", ["research"], "show_rows|write_note"),
+    Case("todays meetings and open deals in one overview", ["read_calendar|read_deals"], "put_together"),
+    Case("vehicles whose permit expires this month, then remind each driver", ["read_table", "keep_soon"], "write_lines"),
+    Case("mark all tasks as done", [], refuse=True),
+    Case("I want to know how we are doing", ["read_figures|ask_data"], "make_slides|show_rows"),
+    Case("evry tuesday nd thursday 10am remind me abt quotes wit no answer", ["read_deals"], "show_rows|write_lines", "10:00", "tue thu"),
+]  # fmt: skip
+
+
 def sensible(case: Case, body: dict[str, Any], notes: list[str]) -> str:
     """What is not as it should be, or nothing."""
     steps = [s["does"] for s in body["steps"]]
@@ -273,9 +298,10 @@ def main() -> int:
         bad += len(wrong)
         print(f"{len(SET) - len(wrong)} of {len(SET)}  {way or 'rules alone, no model'}")
         if way is None:
-            later = [(c.say, why) for c in LATER if (why := run(c, None))]
-            wrong, bad = wrong + later, bad + len(later)
-            print(f"{len(LATER) - len(later)} of {len(LATER)}  rules alone, the sentences written later")
+            for name, those in (("written later", LATER), ("written last", LAST)):
+                more = [(c.say, why) for c in those if (why := run(c, None))]
+                wrong, bad = wrong + more, bad + len(more)
+                print(f"{len(those) - len(more)} of {len(those)}  rules alone, the sentences {name}")
         for say, why in wrong:
             print(f"      {say.encode('ascii', 'replace').decode()}\n          {why}")
     return 1 if bad else 0

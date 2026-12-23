@@ -11,14 +11,14 @@ import pytest
 from CortexOS.crew import flow_steps, flow_words, netie_work
 from CortexOS.crew.flow_words import NotDrawn
 from CortexOS.crew.netie_brain import BrainError
-from tests.crew_flow_set import LATER, SET, WAYS, StandIn, run, sensible, world
+from tests.crew_flow_set import LAST, LATER, SET, WAYS, StandIn, run, sensible, world
 
 
 def ids(c: Any) -> str:
     return c.say.encode("ascii", "replace").decode()[:50]
 
 
-@pytest.mark.parametrize("case", [*SET, *LATER], ids=ids)
+@pytest.mark.parametrize("case", [*SET, *LATER, *LAST], ids=ids)
 def test_by_the_rules_alone(case: Any) -> None:
     assert run(case, None) == ""
 
@@ -46,12 +46,17 @@ def test_a_wrong_answer_is_told_once_with_the_exact_fault() -> None:
 
 def test_what_must_not_happen_is_never_put_to_a_model() -> None:
     model = StandIn("tidy answers")
-    for say in ("delete old customers", "pay all suppliers", "buy 20 pallets from the supplier", "change all prices by 10%"):
+    for say in ("delete old customers", "pay all suppliers", "buy 20 pallets from the supplier", "change all prices by 10%", "send it to everybody"):
         with pytest.raises(NotDrawn) as no:
             flow_words.draw(say, world(), model)
         assert no.value.offer and not model.asked
         for offer in no.value.offer:  # what is offered does work
             flow_words.draw(offer, world(), None)
+
+
+def test_types_decide_what_goes_where() -> None:
+    body = {"name": "x", "steps": [{"id": "a", "does": "read_figures", "with": {}}, {"id": "b", "does": "show_rows", "with": {"table": {"from": "a"}}}]}
+    assert flow_words.look(body, world()) == ['In step b ("Show you the list"): "table" must be rows from a step that gives a table, and step a gives the business figures.']
 
 
 @pytest.mark.parametrize("step", ["send_email", "pay_invoice", "delete_rows", "order_stock", "update_prices"])

@@ -263,16 +263,17 @@ class Flows:
             docs = {d["id"]: d["title"] for d in docs_store.current().listing(limit=200)["items"] if d["title"]}
         except (docs_store.DocError, sqlite3.Error):
             pass
-        names = self._names()
+        keyed: list[tuple[str, str, str, str]] = []
 
         def customers(words: str) -> list[tuple[str, str]]:
+            """Those whose name, or its first two words, stand in ``words``. Of two that fit, the longer name."""
+            if not keyed:
+                keyed.extend((i, n, k, " ".join(k.split()[:2])) for i, n in self._names() for k in [plain_key(n)])
             said = f" {plain_key(words)} "
             if not said.strip():
-                return names[:20]
-            exact = [(i, n) for i, n in names if words.strip() == i]
-            hits = exact or [(i, n) for i, n in names if len(plain_key(n)) > 2 and f" {plain_key(n)} " in said]
-            hits = hits or [(i, n) for i, n in names if (short := " ".join(plain_key(n).split()[:2])) and len(short) > 5 and f" {short} " in said]
-            return [h for h in hits if not any(h is not o and plain_key(h[1]) in plain_key(o[1]) and h[1] != o[1] for o in hits)]
+                return [(i, n) for i, n, _, _ in keyed[:20]]
+            hits = [x for x in keyed if x[0] == words.strip()] or [x for x in keyed if len(x[2]) > 2 and f" {x[2]} " in said] or [x for x in keyed if len(x[3]) > 5 and f" {x[3]} " in said]
+            return [(i, n) for i, n, k, _ in hits[:50] if not any(k != o[2] and k in o[2] for o in hits[:50])]
 
         return World(figures, tables, docs, customers, flow_steps.missing, self.ask() is not None)
 
@@ -393,7 +394,7 @@ class Flows:
     # -- drawing and changing
 
     def draw(self, sentence: Any, me: Person, *, name: str = "", room: str = "", owner: str | None = None) -> dict[str, Any]:
-        said = clean(sentence, flow_words.MAX_WORDS)
+        said = secret_mask.kept(clean(sentence, flow_words.MAX_WORDS))  # before a model or the file sees it
         world = self.world(me)
         body, notes, by = flow_words.draw(said, world, self.asker())
         body = {**body, "name": clean(name, 80) or body["name"]}
@@ -411,6 +412,7 @@ class Flows:
             db.execute("INSERT INTO versions VALUES (?, 1, 0, ?, ?, ?, ?)", (flow_id, json.dumps(secret_mask.kept(body)), json.dumps(["Drawn"]), now, me.name))
             db.execute("DELETE FROM versions WHERE flow_id IN (SELECT id FROM flows WHERE kept = 0 AND owner = ? AND id NOT IN (SELECT id FROM flows WHERE kept = 0 AND owner = ? ORDER BY changed_at DESC, rowid DESC LIMIT 40))", (me.id, me.id))
             db.execute("DELETE FROM flows WHERE kept = 0 AND NOT EXISTS (SELECT 1 FROM versions v WHERE v.flow_id = flows.id)")  # old drawings nobody kept
+            db.execute("DELETE FROM runs WHERE state != ? AND NOT EXISTS (SELECT 1 FROM flows f WHERE f.id = runs.flow_id)", (GOING,))
         return self.one(flow_id, me, world)
 
     def _write(self, flow_id: str, tick: Any, me: Person, make: Callable[[dict[str, Any], World], tuple[dict[str, Any], list[str]]]) -> dict[str, Any]:
@@ -438,7 +440,7 @@ class Flows:
         return self.one(flow_id, me, world)
 
     def say(self, flow_id: str, tick: Any, words: Any, me: Person) -> dict[str, Any]:
-        return self._write(flow_id, tick, me, lambda was, world: flow_words.change(was, clean(words, flow_words.MAX_WORDS), world, self.asker()))
+        return self._write(flow_id, tick, me, lambda was, world: flow_words.change(was, secret_mask.kept(clean(words, flow_words.MAX_WORDS)), world, self.asker()))
 
     def press(self, flow_id: str, tick: Any, body: Mapping[str, Any], me: Person) -> dict[str, Any]:
         """A change by pressing a card: ``how`` is set, instead, after, also or out."""
@@ -805,7 +807,6 @@ class Flows:
                 else:  # what was read then may be different now, so it is read again and the wait is over
                     for s in before:
                         steps[s["id"]] = {"state": "waiting"}
-                        given.pop(s["id"], None)
                     body["steps"] = [s if s["id"] != sid else {**s, "does": "top_rows", "with": {"table": s["with"]["table"], "how_many": netie_work.KEEP_ROWS}} for s in body["steps"]]
                     steps[sid] = {"state": "waiting"}
                     db.execute("UPDATE runs SET state = ?, steps = ?, given = ?, body = ?, tick = tick + 1 WHERE id = ?", (GOING, json.dumps(steps), json.dumps(given), json.dumps(body), row["id"]))
