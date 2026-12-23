@@ -219,6 +219,13 @@ def test_the_door_stops_a_live_connection_that_the_page_script_let_through(box: 
 # -- the gate
 
 
+def test_the_card_names_the_box_that_is_ticked_and_not_the_first_of_its_kind(box: TestBox) -> None:
+    """On a real order form the ticked mushrooms stood on the card as "Bacon: mushroom"."""
+    box.open("/order")
+    assert "HELD" in said(box.press('"Order"'))
+    assert [(f["name"], f["value"]) for f in box.box.browser.waiting()[0]["fields"]] == [("Size", "Medium (m)"), ("Toppings", "Mushroom (mush)"), ("Write to me every week", "yes (on)")]
+
+
 def test_a_form_waits_and_one_yes_sends_exactly_that_once(box: TestBox) -> None:
     box.open("/contact")
     box.type("Your name", "Ali")

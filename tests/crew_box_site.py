@@ -46,6 +46,9 @@ PAGES: dict[str, str] = {
         <main><h1>Shelf bins and racks</h1><form action=/search role=search><input name=q aria-label='Search the shop'><button>Search</button></form>
         <p>We send orders within <b>two</b> working days. Read the <a href=/terms>terms</a> first, then <a href=/new target=_blank>open the price list</a>.</p><p id=n role=status>Nothing in the cart</p><ul>{ITEMS}</ul></main>""", LOOK),
     "/search": page("Search", "<h1>Two things found</h1><a href=/item/1>Shelf bin 1</a>", LOOK),
+    "/order": page("Order", """<h1>Order</h1><form method=post action=/send><fieldset><legend>Size</legend><label><input type=radio name=size value=s> Small</label><label><input type=radio name=size value=m checked> Medium</label></fieldset>
+<fieldset><legend>Toppings</legend><label><input type=checkbox name=top value=bacon> Bacon</label><label><input type=checkbox name=top value=mush checked> Mushroom</label></fieldset>
+<label><input type=checkbox name=news checked> Write to me every week</label><button>Order</button></form>"""),
     "/contact": page("Contact", """<h1>Write to us</h1><form method=post action=/send><label>Your name <input name=name></label><label>Email <input type=email name=email></label>
         <label>Topic <select name=topic><option value=1>A question<option value=2>A complaint<option value=3>A return</select></label><label>Message <textarea name=message></textarea></label>
         <label><input type=checkbox name=copy value=yes> Send me a copy</label><input type=hidden name=campaign value='sneaky-42'><button>Next</button></form>""", LOOK),

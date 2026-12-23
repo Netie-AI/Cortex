@@ -76,9 +76,11 @@ _FORM = """function () {
 }"""
 _FIELDS = """() => {
   const label = (i) => { const c = i.labels?.[0]?.cloneNode(true); c?.querySelectorAll("select,textarea,button,option").forEach((x) => x.remove()); return c?.textContent.trim() || i.getAttribute("aria-label") || i.placeholder || ""; };
+  const line = (i) => label(i).replace(/\\s+/g, " ").slice(0, 120), asked = (i) => (i.closest("fieldset")?.querySelector("legend")?.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 120);
   const out = {}, walk = (root) => { for (const i of root.querySelectorAll("*")) { if (i.shadowRoot) walk(i.shadowRoot); if (!i.matches("input,select,textarea") || !i.name) continue;
     const r = i.getBoundingClientRect(), s = getComputedStyle(i), group = i.type === "radio" || i.type === "checkbox";
-    out[i.name] = out[i.name] || { label: (group && i.type === "radio" ? "" : label(i)).replace(/\\s+/g, " ").slice(0, 120), secret: i.type === "password", choices: i.tagName === "SELECT" ? Object.fromEntries([...i.options].slice(0, 300).map((o) => [o.value, (o.label || o.text).trim().slice(0, 80)])) : null,
+    if (group && out[i.name]) { out[i.name].label = asked(i); out[i.name].choices = { ...out[i.name].choices, [i.value]: line(i) }; continue; }  // several boxes with one name: each value has words of its own
+    out[i.name] = out[i.name] || { label: i.type === "radio" ? asked(i) : line(i), secret: i.type === "password", choices: group ? { [i.value]: i.type === "checkbox" && i.value === "on" ? "yes" : line(i) } : i.tagName === "SELECT" ? Object.fromEntries([...i.options].slice(0, 300).map((o) => [o.value, (o.label || o.text).trim().slice(0, 80)])) : null,
       visible: i.type !== "hidden" && (group || r.width > 2 && r.height > 2) && s.visibility !== "hidden" && s.display !== "none" }; } };
   walk(document); return out; }"""
 _CHOOSE = """function (want) {
