@@ -52,7 +52,7 @@ const Shelves = globalThis.Shelves = (() => {
         }
         for (const k of posts) {
           const [side, z_] = k.split("/"), cx = side === "1" ? right : left, z = Number(z_) - S.post / 2, h = posts[k]; top = Math.max(top, h);
-          for (const s of [-1, 1]) { const px = cx + s * (S.deep / 2 - .045); sticks.push([px, 0, z, px, h, z, S.post, S.post, 0]); sticks.push([px - .07, .006, z, px + .07, .006, z, .15, .012, 0]); }
+          for (const s of [-1, 1]) { const px = cx + s * (S.deep / 2 - .045); sticks.push([px, 0, z, px, h, z, S.post, S.post, 0]); sticks.push([px - .07, .01, z, px + .07, .01, z, .15, .014, 0]); }
           let up = 1; for (let y = .25; y + .8 < h; y += .85, up = -up) sticks.push([cx - up * (S.deep / 2 - .07), y, z, cx + up * (S.deep / 2 - .07), y + .8, z, .035, .035, 2]);
         }
         const w = both ? S.deep * 2 + S.way : S.deep + S.way, mid = x + S.deep + S.way / 2, len = end * bayW + S.post; long = Math.max(long, len);
@@ -182,7 +182,7 @@ void main() {}`;
   let slow_ = null; const slow = () => { if (slow_ === null) { const g = doc.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true }); const i = g?.getExtension("WEBGL_debug_renderer_info"); slow_ = !g || (!!i && /swiftshader|llvmpipe|softpipe|software|basic render/i.test(g.getParameter(i.UNMASKED_RENDERER_WEBGL))); g?.getExtension("WEBGL_lose_context")?.loseContext(); } return slow_; };
 
   class Names {
-    constructor(el) { this.root = tag("div", { position: "absolute", inset: "0", overflow: "hidden", pointerEvents: "none", font: "600 12px/1 " + (getComputedStyle(el).fontFamily || "sans-serif") }, el); this.root.setAttribute("aria-hidden", "true"); this.pool = []; this.shown = 0; this.wide = new Map(); }
+    constructor(el) { this.root = tag("div", { position: "absolute", inset: "0", overflow: "hidden", pointerEvents: "none", fontFamily: "inherit", lineHeight: "1" }, el); this.root.setAttribute("aria-hidden", "true"); this.pool = []; this.shown = 0; this.wide = new Map(); }
     /* list: {text, x, y, kind, must}, the most important first. What does not fit is left out. */
     draw(list, look, w, h) {
       const taken = []; let n = 0; this.shown = 0; this.left = 0;
@@ -240,8 +240,8 @@ void main() {}`;
     }
     letters() {
       /* one picture with every letter that is used, and one small sheet for each letter that is written */
-      const gl = this.gl, used = [...new Set(this.L.letters.flatMap((l) => [...l.text]))].slice(0, 400), H = 64, c = doc.createElement("canvas"), g = c.getContext("2d"), font = "600 46px 'Segoe UI', system-ui, sans-serif"; g.font = font; const W = 1024, at = new Map(); let x = 8, y = 0;
-      for (const ch of used) { const w = Math.ceil(g.measureText(ch).width) + 6; if (x + w > W) { x = 0; y += H; } at.set(ch, [x, y, w]); x += w; } c.width = W; c.height = Math.min(4096, 2 ** Math.ceil(Math.log2(y + H))); g.font = font; g.textBaseline = "middle"; g.fillStyle = "#fff"; for (const [ch, [cx, cy]] of at) g.fillText(ch, cx + 3, cy + H / 2 + 2);
+      const gl = this.gl, used = [...new Set(this.L.letters.flatMap((l) => [...l.text]))].slice(0, 400), H = used.length <= 120 ? 128 : 64, c = doc.createElement("canvas"), g = c.getContext("2d"), font = `600 ${H * .72}px 'Segoe UI', system-ui, sans-serif`; g.font = font; const W = 2048, at = new Map(); let x = 8, y = 0;
+      for (const ch of used) { const w = Math.ceil(g.measureText(ch).width) + 6; if (x + w > W) { x = 0; y += H; } at.set(ch, [x, y, w]); x += w; } c.width = W; c.height = Math.min(4096, 2 ** Math.ceil(Math.log2(y + H))); g.font = font; g.textBaseline = "middle"; g.fillStyle = "#fff"; for (const [ch, [cx, cy]] of at) g.fillText(ch, cx + 3, cy + H * .53);
       gl.bindTexture(gl.TEXTURE_2D, this.textT); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); const an = gl.getExtension("EXT_texture_filter_anisotropic"); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, 8);
       const out = []; for (const l of this.L.letters) {
         const chars = [...l.text].filter((ch) => at.has(ch)); let size = l.size, wide = chars.reduce((n, ch) => n + (at.get(ch)[2] - 6) / H * 1.35, 0) * size; if (l.most && wide > l.most) { size *= l.most / wide; wide = l.most; } const from = l.at.map((v, i) => v - l.right[i] * wide / 2 - l.up[i] * size * .5), S2 = size * 1.35, dy = (S2 - size) / 2; let off = 0;
@@ -374,7 +374,7 @@ void main() {}`;
     over_() {
       const M = this.M, list = [], put = (p, o) => { const s = p && this.spot(M, ...p); if (s) list.push({ ...o, x: s[0], y: s[1], far: s[2] }); }, px = this.h / (2 * Math.tan(this.cam.fov / 2));
       if (this.hint && this.hintAt) { const p = this.hintAt.box >= 0 ? this.top(this.hintAt.box) : this.above(this.hintAt.place); put(p, { text: this.hint, kind: "hover", must: true }); }
-      const pins = []; for (const n of this.pins) { const p = n.box !== undefined ? this.top(n.box) : this.above(n.place), s = p && this.spot(M, ...p); if (s && s[0] > -40 && s[1] > -40 && s[0] < this.w + 40 && s[1] < this.h + 40) pins.push({ text: n.text, kind: "pin", x: s[0], y: s[1], far: s[2], first: n.first ? 0 : 1 }); } pins.sort((a, b) => a.first - b.first || a.far - b.far); list.push(...pins.slice(0, 60));
+      if (this.place !== null && this.place !== undefined && this.D.places[this.place]) put(this.above(this.place), { text: this.D.places[this.place][0], kind: "pin", must: true }); const pins = []; for (const n of this.pins) { const p = n.box !== undefined ? this.top(n.box) : this.above(n.place), s = p && this.spot(M, ...p); if (s && s[0] > -40 && s[1] > -40 && s[0] < this.w + 40 && s[1] < this.h + 40) pins.push({ text: n.text, kind: "pin", x: s[0], y: s[1], far: s[2], first: n.first ? 0 : 1 }); } pins.sort((a, b) => a.first - b.first || a.far - b.far); list.push(...pins.slice(0, 60));
       if (!this.walkIn) { if (this.L.buildings.length > 1) for (const b of this.L.buildings) if (b.name) put([(b.x0 + b.x1) / 2, 0, b.z0 + .9], { text: b.name, kind: "building", lift: -14 }); for (const a of this.L.aisles) { const at = [a.x, .1, a.z0 + .75], s = this.spot(M, ...at); if (s && 1.5 * px / s[2] < 27) put(at, { text: a.name, kind: "aisle", lift: -8 }); } }
       this.tag.draw(list, this.look, this.w, this.h); if (this.opt.named && (this.toldNames !== this.tag.left)) { this.toldNames = this.tag.left; this.opt.named(this.tag.shown, this.tag.left); }
     }
