@@ -160,7 +160,7 @@ def _approval(at: At, rid: str) -> Seen:
         will = ["This is done once, exactly as it stands here."]
     look = made(
         ask["title"], [result], who=helper, at=c["created_at"], open=f"messages/{c['space_id']}", alone="It touches a computer." if hands or tool.startswith("pointer.") else "Each step of a helper is looked at by itself.",
-        yes=press(ask["yes"], will, call(f"/confirms/{rid}", {"approved": True})), no=press(ask["no"], [f"It is not done, and {helper} is told so."], call(f"/confirms/{rid}", {"approved": False})),
+        yes=press(ask["yes"], will, call(f"/confirms/{rid}", {"approved": True})), no=press(ask["no"], [f"It is not done, and {helper} is told so."], call(f"/confirms/{rid}", {"approved": False})), twice=True,
     )  # fmt: skip
     me = signin.current()
     if signin.enabled() and me is not None and me.role != "viewer" and not may_answer(at.crew, c, me):
@@ -603,7 +603,7 @@ def _computer(at: At, rid: str) -> Seen:
         f"{name(a['helper'])} wants to press {a['button']} on {a['page_host'] or 'a page'}" if a["button"] and a["pressed"] else f"A page {name(a['helper'])} has open wants to send something",
         [{**fields(f"What goes to {a['host']}", pairs, note), "to": f"{a['method']} {a['to']}", "screen": f"/crew/computers/{a['box']}/picture"}], who=a["helper"], at=a["at"], open=f"computers/{a['box']}", alone="It sends something from a computer.",
         yes=press("Yes, send it", [f"This one request goes to {a['host']}{', which is another website than the page' if other else ''}, once, exactly as it stands here.", "Whether it buys, books or posts something is up to that website. It cannot be taken back from here."], call(f"/computers/asks/{rid}", {"yes": True})),
-        no=press("No", [f"It is not sent, and {name(a['helper'])} is told so."], call(f"/computers/asks/{rid}", {"yes": False})),
+        no=press("No", [f"It is not sent, and {name(a['helper'])} is told so."], call(f"/computers/asks/{rid}", {"yes": False})), twice=True,
     )  # fmt: skip
     if at.deep:
         look["steps"] = [{"text": s["words"], "ok": s["ok"], "why": s["note"], "at": s["at"], "read": [{"text": s["host"], "go": ""}] if s["host"] else [], "made": []} for s in store.steps(int(a["job"]), limit=60)]
@@ -624,7 +624,7 @@ def _web(at: At, rid: str) -> Seen:
     look = made(
         f"{name(a['who'])} wants to {what} on the internet", [{**text(a["text"]), "marks": [h["text"] for h in a["hits"]]}, {"form": "steps", "title": "It holds something of the company's own", "lines": holds, "numbered": False}], who=a["who"], at=a["at"],
         open=(("web/collect/" if a["kind"] == "collect" else "web/") + a["job"]) if a["job"] else "web", alone=OUTSIDE, yes=press("Let it out", ["These words go to a search service or a website, once. Others may see them there."], call(f"/web/asks/{rid}/answer", {"yes": True})),
-        no=press("Keep it here", ["Nothing goes out, and the work goes on without it."], call(f"/web/asks/{rid}/answer", {"yes": False})),
+        no=press("Keep it here", ["Nothing goes out, and the work goes on without it."], call(f"/web/asks/{rid}/answer", {"yes": False})), twice=True,
     )  # fmt: skip
     return from_job(look, at.job(a["room"], when=str(a["at"])) if a["room"] else None) if at.deep else look
 
@@ -657,7 +657,7 @@ def _mail_of(at: At, draft_id: int) -> Seen:
     look = made(
         f"A mail to {to.split(' <')[0]} is ready: {d['subject'] or 'no subject'}", [letter], who=d["by"], at=d["at"], open=f"mail/{kept['thread_id']}" if kept["thread_id"] else f"mail/draft-{draft_id}", alone=OUTSIDE,
         yes=press("Send it", [f"This mail goes to {to}{' and to ' + _people(d['cc']) if d['cc'] else ''}, with exactly these words{' and ' + some(len(d['files']), 'file') if d['files'] else ''}.", f"It leaves after {wait} seconds. Until then you can take it back." if wait else "It leaves at once and cannot be taken back."], call("/mail/send", {"items": [{"key": d["key"], "seal": d["seal"]}]})),
-        no=press("Put it away", ["Nothing is sent. The draft is put away and can be brought back."], call(f"/mail/drafts/{draft_id}/away")), change={"hint": "Such as: shorter, and offer Thursday", "call": call(f"/mail/drafts/{draft_id}/rewrite", {"version": d["version"]}), "key": "words", "will": "Netie writes it again with your change and shows it to you here."}, stop=d["stop"], key=d["seal"],
+        no=press("Put it away", ["Nothing is sent. The draft is put away and can be brought back."], call(f"/mail/drafts/{draft_id}/away")), change={"hint": "Such as: shorter, and offer Thursday", "call": call(f"/mail/drafts/{draft_id}/rewrite", {"version": d["version"]}), "key": "words", "will": "Netie writes it again with your change and shows it to you here."}, stop=d["stop"], key=d["seal"], twice=True,
     )  # fmt: skip
     look["asks"] = asks
     # The key is new for each look and is not a part of what was shown; the seal of the mail is.
@@ -770,7 +770,7 @@ def _app(at: At, rid: str) -> Seen:
     look = made(
         f"The page {a['title']} is ready to ship" if first else f"The page {a['title']} was changed and is ready to ship", result, who=d["by"], at=d["at"], open=f"apps/{rid}", alone="It is published.",
         yes=press("Ship it", [f"{'Everybody in the company' if for_all else 'Only you'} can open this version at its link from then on.", "This is its first version. The link can be closed again." if first else f"Version {a['live']} is kept, and going back to it is one press.", "Nobody outside the company can open it."], call(f"/apps/{rid}/ship", {"hash": d["hash"]})), no=None,
-        change={"hint": "Such as: put the phone number on top", "call": call(f"/apps/{rid}", {"seen": d["n"]}, "PATCH"), "key": "ask", "will": "The page is made again with your change and shown to you here."}, links=[{"text": a["title"], "go": f"apps/{rid}"}],
+        change={"hint": "Such as: put the phone number on top", "call": call(f"/apps/{rid}", {"seen": d["n"]}, "PATCH"), "key": "ask", "will": "The page is made again with your change and shown to you here."}, links=[{"text": a["title"], "go": f"apps/{rid}"}], twice=True,
     )  # fmt: skip
     if not checked:
         look["stop"] = "This page was not looked at in a browser yet. Open it and press Check first."

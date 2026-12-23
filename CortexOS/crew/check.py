@@ -129,10 +129,10 @@ def seal(look: Mapping[str, Any]) -> str:
 
 
 def made(say: str, result: list[dict[str, Any]], **more: Any) -> Seen:
-    """One look. ``yes`` and ``no``: {text, will, call}. ``alone``: why it never goes together with others."""
+    """One look. ``yes`` and ``no``: {text, will, call}. ``alone``: why it never goes together with others. ``twice``: the key Y must be pressed twice."""
     out: Seen = {
         "say": say, "result": [r for r in result if r], "who": "", "at": "", "open": "", "yes": None, "no": None, "change": None, "choices": None, "alone": "", "stop": "", "cannot": "", "brief": "",
-        "asked": None, "why": "", "beside": [], "numbers": [], "steps": [], "left": 0, "model": None, "changed": [], "files": [], "links": [], "unknown": [], "rests": True, "key": "",
+        "asked": None, "why": "", "beside": [], "numbers": [], "steps": [], "left": 0, "model": None, "changed": [], "files": [], "links": [], "unknown": [], "rests": True, "key": "", "twice": False, "step": None, "asks": [],
     }  # fmt: skip
     unknown = set(more) - set(out)
     assert not unknown, unknown
