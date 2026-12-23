@@ -11,6 +11,8 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 import pytest
 
@@ -87,6 +89,45 @@ def test_a_lost_word_about_the_page_is_made_good(box: TestBox, monkeypatch: pyte
     box.press("Next")
     [waits] = b.waiting()
     assert waits["page_host"] == "shop.test" and waits["page"] == "http://shop.test/contact"
+
+
+def test_a_phone_gets_it_narrow_and_a_helper_wide(box: TestBox) -> None:
+    b = box.box.browser
+    from browser import Refusal
+
+    with pytest.raises(Refusal):  # not in a helper's hands
+        b.input({"do": "shape", "w": 390, "h": 700})
+    box.open("/contact")
+    wide = "() => [innerWidth, innerHeight]"
+    b.hand_to("person")
+    b.input({"do": "shape", "w": 390, "h": 700})
+    assert b._inside(b._tab().sid, b._tab().id, wide) == [390, 700] and b.state()["size"] == [390, 700]
+    at = b._inside(b._tab().sid, b._tab().id, "() => { const r = document.querySelector('[name=name]').getBoundingClientRect(); return [r.x + 5, r.y + 5]; }")
+    assert b.input({"do": "press", "x": at[0], "y": at[1]}) == {"typing": "text"}
+    assert b.input({"do": "press", "x": 2, "y": 690}) == {"typing": ""}
+    b.input({"do": "shape", "w": 1, "h": 99999})
+    assert b.size == (320, 1000)
+    b.hand_to("helper")
+    assert b._inside(b._tab().sid, b._tab().id, wide) == [1280, 800]
+
+
+def test_no_picture_while_it_starts(tmp_path: Path) -> None:
+    """Asked for a picture then, it opened a second window, and the first one stayed dark."""
+    one = TestBox(tmp_path / "box")
+    try:
+        b, codes = one.box.browser, set()
+        go = threading.Thread(target=b.start)
+        go.start()
+        while go.is_alive():
+            req = Request(one.url + "/picture", headers={"authorization": "Bearer " + TestBox.TOKEN})
+            try:
+                codes.add(urlopen(req, timeout=20).status)
+            except HTTPError as e:
+                codes.add(e.code)
+        go.join()
+        assert len(b.order) == 1 and 503 in codes and codes <= {200, 503}
+    finally:
+        one.close()
 
 
 @pytest.mark.parametrize("path", ["/long", "/terms", "/huge"])

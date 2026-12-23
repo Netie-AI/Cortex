@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
-from CortexOS.crew import companies, computers, outputs
+from CortexOS.crew import bots, companies, computers, outputs
 from CortexOS.crew.activity_routes import customer_gate, json_with_words
 from CortexOS.crew.computers import ComputerError, Computers
 from CortexOS.crew.mail_routes import hand, hand_to_stop
@@ -48,7 +48,7 @@ RENT: dict[str, Any] = {
     ],
 }  # fmt: skip
 
-_body = json_with_words("do", "x", "y", "dx", "dy", "times", "text", "key", "url", "n", "yes")
+_body = json_with_words("do", "x", "y", "w", "h", "dx", "dy", "times", "text", "key", "url", "n", "yes")
 
 
 @contextmanager
@@ -171,6 +171,24 @@ def build_computers_router(crew: CrewApp, *, clock: bool = True) -> APIRouter:
             book.take(box, who)
         return one(box, who)
 
+    @router.post("/{box}/use")
+    def use(box: str, request: Request, who: Person = Depends(_writer)) -> dict[str, Any]:
+        """A free computer for the person who asks, with no helper in it."""
+        hand(request)
+        with _plain():
+            book.use(box, who)
+        return one(box, who)
+
+    @router.post("/{box}/pass")
+    def pass_on(box: str, request: Request, who: Person = Depends(_writer)) -> dict[str, Any]:
+        """Netie goes on where the person is. It happens in a fresh private thread, which only that person reads."""
+        hand(request)
+        with _plain():
+            book.holder(box, who)
+            thread = bots.BotStore(crew.store).make_room("Private thread", who.id)
+            book.pass_on(box, who, thread, "Netie")
+        return {"thread": thread}
+
     @router.post("/{box}/give")
     def give(box: str, who: Person = Depends(_writer)) -> dict[str, Any]:
         with _plain():
@@ -181,7 +199,7 @@ def build_computers_router(crew: CrewApp, *, clock: bool = True) -> APIRouter:
     def hands(box: str, request: Request, body: dict[str, Any] = Depends(_body), who: Person = Depends(_writer)) -> dict[str, Any]:
         hand(request)
         with _plain():
-            return book.hands(box, who, {k: body[k] for k in ("do", "x", "y", "dx", "dy", "times", "text", "key", "shift", "ctrl", "held", "url", "n", "yes") if k in body})
+            return book.hands(box, who, {k: body[k] for k in ("do", "x", "y", "w", "h", "dx", "dy", "times", "text", "key", "shift", "ctrl", "held", "url", "n", "yes") if k in body})
 
     @router.post("/{box}/wipe")
     def wipe(box: str, request: Request, who: Person = Depends(_writer)) -> dict[str, Any]:
@@ -232,7 +250,7 @@ async def _tell(crew: Any, space: str, text: str, own: str, who: Person) -> None
         before = crew.store.max_seq(space)
         await runtime.on_user_message(space, text, to_agent=runtime.ensure_manager(space))
         message = next((m for m in crew.store.list_messages(space, after=before) if m["role"] == "user"), None)
-        from CortexOS.crew import bots, netie_loop
+        from CortexOS.crew import netie_loop
 
         if message and (room := bots.BotStore(crew.store).room_of(space)):
             # A press is not something the person wrote, so nothing in it teaches Netie anything.

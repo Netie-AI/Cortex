@@ -47,6 +47,8 @@ IDLE_S = 10 * 60
 OVER_S = 45
 ASK_S = 15 * 60
 AWAY_S = 3 * 60
+OWN_AWAY_S = 15 * 60  # long enough to fetch a code from another app on the same phone
+OWN = "person:"
 LINE_S = 5 * 60
 STOPPED_S = 30 * 60
 KEEP_DAYS = 30
@@ -340,19 +342,62 @@ class Computers:
                 n = db.execute("INSERT INTO jobs (box, company, space, who, owner, began, seen, most, doing) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Getting ready')", (pick.id, company, space, who, owner, now, now, MOST_STEPS)).lastrowid
                 db.execute("DELETE FROM line WHERE company = ? AND space = ?", here)
                 db.execute("INSERT INTO boxes (id, last_space, last_owner, last_company) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET last_space = excluded.last_space, last_owner = excluded.last_owner, last_company = excluded.last_company", (pick.id, space, owner, company))
-        try:
-            if (was.get("last_company"), was.get("last_space")) != here:
-                self._keep_files_of(pick.id)
-                self.wire(pick.id).json("POST", "/clean", {}, wait=90)
-            else:
-                self.wire(pick.id).json("POST", "/hand", {"to": "helper"}, wait=20)
-        except ComputerError:
-            with self.db() as db:  # it was not wiped, so it is as if nobody had it: the next one tries again
-                db.execute("UPDATE boxes SET last_space = 'unwiped', last_owner = '', last_company = '' WHERE id = ?", (pick.id,))
-            self.end(int(n or 0), LOST, "The computer did not answer.")
-            raise
+        self._make_ready(int(n or 0), pick.id, (was.get("last_company"), was.get("last_space")) == here, "helper")
         self._note(who if not owner else "helper", "took a computer", pick.name if not owner else "for a private thread")
         return self._job(int(n or 0))
+
+    def _make_ready(self, job: int, box: str, same: bool, to: str) -> None:
+        """Wiped, unless the same one had it last, and in the right hands."""
+        try:
+            if not same:
+                self._keep_files_of(box)
+                self.wire(box).json("POST", "/clean", {}, wait=90)
+            if same or to == "person":
+                self.wire(box).json("POST", "/hand", {"to": to}, wait=20)
+        except ComputerError:
+            with self.db() as db:  # it was not wiped, so it is as if nobody had it: the next one tries again
+                db.execute("UPDATE boxes SET last_space = 'unwiped', last_owner = '', last_company = '' WHERE id = ?", (box,))
+            self.end(job, LOST, "The computer did not answer.")
+            raise
+
+    def use(self, box: str, person: Person) -> None:
+        """A free computer for a person, without a helper. Private to that person, and wiped before anybody else gets it."""
+        place, space, company = self.place(box), OWN + person.id, companies.current()
+        if not self.able(self.state_of(box, fresh=0.8)):
+            raise ComputerError("This computer cannot be used just now.", 503, "away")
+        with self.lock:
+            if now := self.job_on(box):
+                if now["space"] == space and now["company"] == company and now["taken_by"] == person.id:
+                    return
+                raise ComputerError("This computer is in use.", 409)
+            if self.job_of(space, company):
+                raise ComputerError("You have another computer already. Give that one back first.", 409)
+            known = {b["id"]: b for b in self.rows("SELECT * FROM boxes")}.get(box, {})
+            if known.get("shut"):
+                raise ComputerError("This computer is out of use.", 409)
+            at, here = time.time(), (company, space)
+            self._looked[box] = at
+            with self.db() as db:
+                n = int(db.execute("INSERT INTO jobs (box, company, space, who, owner, began, seen, most, taken_by, taken_name, taken_at) VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)", (box, company, space, person.id, at, at, MOST_STEPS, person.id, person.name, at)).lastrowid or 0)
+                db.execute("INSERT INTO boxes (id, last_space, last_owner, last_company) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET last_space = excluded.last_space, last_owner = excluded.last_owner, last_company = excluded.last_company", (box, space, person.id, company))
+        self._make_ready(n, box, (known.get("last_company"), known.get("last_space")) == here, "person")
+        self._states.pop(box, None)
+        self._note(person.name, "used a computer", place.name)
+
+    def pass_on(self, box: str, person: Person, space: str, who: str) -> None:
+        """What a person began goes on in a private thread of that person: the same pages, the same sign-ins, in a helper's hands."""
+        with self.lock:
+            job = self.holder(box, person)
+            if job["space"] != OWN + person.id:
+                raise ComputerError("This is a helper's computer already. Give it back.", 409)
+            if self.job_of(space):
+                raise ComputerError("That thread has a computer already.", 409)
+            self.wire(box).json("POST", "/hand", {"to": "helper"}, wait=30)
+            with self.db() as db:
+                db.execute("UPDATE jobs SET space = ?, who = ?, taken_by = '', taken_name = '', used = 0, seen = ? WHERE id = ?", (space, clean(who, 60), time.time(), job["id"]))
+                db.execute("UPDATE boxes SET last_space = ? WHERE id = ?", (space, box))
+        self.step(job["id"], "Let the helper go on from here", by=person.name)
+        self._note("person", "let a helper go on at a computer", "a private thread")
 
     def end(self, job: int, state: str, why: str = "") -> None:
         """Give it back. The files are fetched and the held requests let go; that may fail, and is tried again by the clock."""
@@ -403,7 +448,11 @@ class Computers:
                 if now - ask["at"] > ASK_S:
                     self._closed(ask["id"], "gone", "", "Nobody answered in a quarter of an hour.")
             if job["taken_by"]:
-                if now - self._looked.get(job["box"], job["taken_at"]) > AWAY_S:  # the person closed the page
+                away = now - self._looked.get(job["box"], job["taken_at"])  # the person closed the page
+                if job["space"].startswith(OWN):
+                    if away > OWN_AWAY_S:
+                        self.end(job["id"], DONE, "Nobody was there for a quarter of an hour, so the computer was given back.")
+                elif away > AWAY_S:
                     self.give(job["box"], None)
                 continue
             if any(now - a["at"] <= ASK_S for a in open_) or self.waits.get(job["space"]):
@@ -564,13 +613,18 @@ class Computers:
             job = self.job_on(box)
             if job is None or not job["taken_by"] or (person is not None and job["taken_by"] != person.id):
                 raise ComputerError("You do not have this computer.", 409)
-            try:
-                self.wire(box).json("POST", "/hand", {"to": "helper"}, wait=30)
-            except ComputerError as exc:
-                if person is not None or exc.why not in {"away", "busy"}:
-                    raise
-                return
-            self._set(job["id"], taken_by="", taken_name="", used=0, seen=time.time())
+            own = job["space"].startswith(OWN)  # no helper stands behind it
+            if not own:
+                try:
+                    self.wire(box).json("POST", "/hand", {"to": "helper"}, wait=30)
+                except ComputerError as exc:
+                    if person is not None or exc.why not in {"away", "busy"}:
+                        raise
+                    return
+                self._set(job["id"], taken_by="", taken_name="", used=0, seen=time.time())
+        if own:
+            self.end(job["id"], DONE)
+            return
         self.step(job["id"], "Gave it back" if person else "Was away for three minutes, so it went back to the helper", by=person.name if person else str(job["taken_name"]))
 
     def holder(self, box: str, person: Person) -> dict[str, Any]:
@@ -583,7 +637,10 @@ class Computers:
         """The person's mouse and keys. What is typed goes through and stays nowhere."""
         self.holder(box, person)
         self._looked[box] = time.time()
-        return self.wire(box).json("POST", "/input", dict(what), wait=30)
+        got = self.wire(box).json("POST", "/input", dict(what), wait=30)
+        if "size" in got:
+            self._states.pop(box, None)  # what we knew of it says the old size
+        return got
 
     def picture(self, box: str, person: Person, mark: str = "") -> tuple[int, bytes, str]:
         """The window now. While a person has it, only for that person: others must not read along."""
@@ -735,18 +792,19 @@ class Computers:
         mine = job["taken_by"] == person.id and bool(job["taken_by"])
         hidden = bool(job["taken_by"]) and not mine
         out = {k: job[k] for k in ("id", "who", "space", "began", "ended", "state", "why", "used", "most", "doing", "taken_name")}
-        out |= {"paused": bool(job["paused"]), "taken": bool(job["taken_by"]), "mine": mine, "private": bool(job["owner"]), "steps": self.steps(int(job["id"])), "asks": [a for a in self.asks(job=int(job["id"]))], "files": self.files_of(int(job["id"]))}
+        out |= {"own": str(job["space"]).startswith(OWN), "paused": bool(job["paused"]), "taken": bool(job["taken_by"]), "mine": mine, "private": bool(job["owner"]), "steps": self.steps(int(job["id"])), "asks": [a for a in self.asks(job=int(job["id"]))], "files": self.files_of(int(job["id"]))}
         out["url"] = "" if hidden else clean(cover(str((state.get("url") if not job["ended"] else "") or job["url"])), 300)
         out["title"] = "" if hidden else clean(state.get("title"), 120) if not job["ended"] else ""
         if mine:
             out["dialog"], out["tabs"], out["secret"] = state.get("dialog"), state.get("tabs") or [], bool(state.get("secret"))
+            out["size"] = state.get("size") or [1280, 800]
         return out
 
     def before(self, person: Person, limit: int = 20, box: str = "") -> list[dict[str, Any]]:
         got = self.rows("SELECT * FROM jobs WHERE ended IS NOT NULL AND company = ? AND (owner = '' OR owner = ?) AND (? = '' OR box = ?) ORDER BY ended DESC LIMIT ?", companies.current(), person.id, box, box, min(100, max(1, limit)))
         names = {p.id: p.name for p in self.places()}
         count = {r["job"]: r["n"] for r in self.rows("SELECT job, COUNT(*) AS n FROM steps GROUP BY job")}
-        return [{**{k: g[k] for k in ("id", "who", "began", "ended", "state", "why")}, "box": names.get(g["box"], g["box"]), "private": bool(g["owner"]), "count": count.get(g["id"], 0), "files": self.files_of(g["id"])} for g in got]
+        return [{**{k: g[k] for k in ("id", "who", "began", "ended", "state", "why")}, "own": g["space"].startswith(OWN), "box": names.get(g["box"], g["box"]), "private": bool(g["owner"]), "count": count.get(g["id"], 0), "files": self.files_of(g["id"])} for g in got]
 
     def strip(self, space: str, person: Person) -> dict[str, Any] | None:
         """What a chat shows: the job that runs in it, or the last one for a while after it ended."""
