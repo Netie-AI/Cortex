@@ -59,6 +59,8 @@ class Dms:
         self.clock, self.stock, self.owed, self.specs, self.down = clock, list(STOCK), ["612480.55", "214905.10"], [], False
         self.as_of: str | None = None
         self.more: Callable[[str, dict[str, Any] | None], tuple[int, Any] | None] = lambda _path, _body: None  # another part of DMS, for the tests that need it
+        self.sql: dict[str, str] = {}  # the query behind a figure, by its id
+        self.says: dict[str, Any] | None = None  # what DMS answers to any question
         pack = io.BytesIO()
         with zipfile.ZipFile(pack, "w") as made:
             made.writestr("ppt/presentation.xml", "<p/>")
@@ -86,6 +88,8 @@ class Dms:
                 elif self.path == "/render":
                     world.specs.append(body["spec"])
                     self._send(200, pack.getvalue(), X_Deck_Score="97.0", X_Deck_Warns="0")
+                elif self.path == "/v1/chat/ask" and world.says is not None:
+                    self._send(200, json.dumps(world.says).encode())
                 else:
                     self._send(404, b"{}")
 
@@ -99,7 +103,7 @@ class Dms:
 
     def view(self) -> dict[str, Any]:
         def tile(tid: str, title: str, kind: str, rows: list[dict[str, Any]], **more: Any) -> dict[str, Any]:
-            return {"id": tid, "group": "g", "kind": kind, "title": title, "question": f"What is {title.lower()}?", "needs": "", "status": "ok" if rows else "missing", "columns": list(rows[0]) if rows else [], "rows": rows, "row_count": len(rows), **more}
+            return {"id": tid, "group": "g", "kind": kind, "title": title, "question": f"What is {title.lower()}?", "needs": "", "status": "ok" if rows else "missing", "columns": list(rows[0]) if rows else [], "rows": rows, "row_count": len(rows), **({"sql": self.sql[tid]} if tid in self.sql else {}), **more}
 
         month = self.clock.at.year * 12 + self.clock.at.month - 1
         names = ["Tembok Hardware", "Sinar Jaya", "Lim and Sons", "Mutiara Homes"]

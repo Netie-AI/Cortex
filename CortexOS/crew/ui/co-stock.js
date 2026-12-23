@@ -384,7 +384,7 @@
   Co.stock = { data: () => D, tone: toneOf, open: () => live, write, poll };
   Look.needs?.("stock", async () => {
     const got = await api("/stock/suggestions").catch(() => ({})); if (!got.can_change) return [];
-    return got.suggestions.map((s) => ({ id: "stock-" + s.id, order: 1, who: () => h("span", { class: "q__i" }, icon("stock")), title: s.why || "A suggestion for the warehouse", line: `${Co.who(s.who)} suggests ${s.kind === "order" ? "an order" : "moves"} in the warehouse`, at: s.at, open: "stock",
+    return got.suggestions.map((s) => ({ id: "stock-" + s.id, ref: "stock/" + s.id, order: 1, who: () => h("span", { class: "q__i" }, icon("stock")), title: s.why || "A suggestion for the warehouse", line: `${Co.who(s.who)} suggests ${s.kind === "order" ? "an order" : "moves"} in the warehouse`, at: s.at, open: "stock",
       view: (el) => { el.append(h("h2", {}, s.why || "A suggestion for the warehouse"), h("p", { class: "mute" }, `${Co.who(s.who)} suggests this. Nothing in the warehouse changes until you say yes.`), Co.link("Look at it", "#/stock", "btn btn--main")); } }));
   });
 })();

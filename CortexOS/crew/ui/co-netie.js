@@ -310,7 +310,7 @@
   const PAGES = { known: knownPage, work: workPage, rules: rulesPage, limits: limitsPage };
   /* The room itself is the first chat in Messages. These pages open from it and lead back to it. */
   Co.page("netie", { title: "Netie", icon: "netie", under: "messages", render: (el, r) => (PAGES[r.id] || knownPage)(el, r) });
-  Co.netie = { Talk, live, api: (path, opt) => api("/netie" + path, opt), post, pages: TABS.slice(1) };
+  Co.netie = { drawn: { slides: slidesDraft, steps: lineMap }, Talk, live, api: (path, opt) => api("/netie" + path, opt), post, pages: TABS.slice(1) };
 
   /* ---- the dock, Today and the tile ---- */
   let dock = null, state = null;

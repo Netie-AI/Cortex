@@ -214,8 +214,8 @@
   /* ---- Home: what waits for a yes, and reports nobody has looked at ---- */
   Look.needs("web", async () => {
     const [s, got] = await Promise.all([state(), api("/web/research?limit=20")]), glyph = () => h("span", { class: "q__i" }, icon("web"));
-    return [...s.asks.map((a) => ({ id: "web-ask-" + a.id, order: 1, who: glyph, title: "May this go out?", line: a.text, at: a.at, open: a.job ? (a.kind === "collect" ? "web/collect/" : "web/") + a.job : "web", view: (el) => el.append(askCard(a, s.kinds, () => Co.refresh())) })),
-      ...got.items.filter((x) => x.state === "done" && !x.seen && Date.now() - Co.stamp(x.ended_at) < 3 * 864e5).map((x) => ({ id: "web-" + x.id, order: 2, who: glyph, title: "Report ready", line: x.title, at: x.ended_at, open: "web/" + x.id, view: (el) => el.append(h("h2", {}, x.title), h("p", {}, x.first || "Nothing was found that stands."), link("Read the report", "#/web/" + x.id, "btn btn--main")), done: async () => { await api("/web/research/" + enc(x.id)); } }))];
+    return [...s.asks.map((a) => ({ id: "web-ask-" + a.id, ref: "web/" + a.id, order: 1, who: glyph, title: "May this go out?", line: a.text, at: a.at, open: a.job ? (a.kind === "collect" ? "web/collect/" : "web/") + a.job : "web", view: (el) => el.append(askCard(a, s.kinds, () => Co.refresh())) })),
+      ...got.items.filter((x) => x.state === "done" && !x.seen && Date.now() - Co.stamp(x.ended_at) < 3 * 864e5).map((x) => ({ id: "web-" + x.id, ref: "report/" + x.id, order: 2, who: glyph, title: "Report ready", line: x.title, at: x.ended_at, open: "web/" + x.id, view: (el) => el.append(h("h2", {}, x.title), h("p", {}, x.first || "Nothing was found that stands."), link("Read the report", "#/web/" + x.id, "btn btn--main")), done: async () => { await api("/web/research/" + enc(x.id)); } }))];
   });
   Look.command?.((q) => q.trim().length > 7 && STATE?.search.ready ? [{ name: `Research online: ${q.trim()}`, icon: "web", last: true, go: () => { kept.q = q.trim(); Co.go("web"); } }] : []);
   Co.web = { words: wordsSheet };

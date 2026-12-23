@@ -296,6 +296,6 @@
   /* a film of the day that waits for somebody to look at it */
   Look.needs?.("films", async () => {
     const got = await api("/film" + Co.qs({ limit: 20 })).catch((e) => { if (e.status === 403 || e.status === 404) return null; throw e; }); if (!got) return [];
-    return got.items.filter((f) => f.day && f.day >= Co.plusDays(-1) && ["done", "held", "draft"].includes(f.state)).map((f) => ({ id: "film-" + f.id, order: 2, who: () => Look.icon("films"), title: f.title, line: f.state === "done" ? "Ready to look at. You post it." : "Written, and needs you", at: f.changed_at, open: "films/" + f.id, view: (el) => el.append(h("div", { class: "hero" }, f.still && h("img", { class: "fm-need__pic", src: `/crew/film/${f.id}/still`, alt: "" }), Co.link("Open it", "#/films/" + f.id, "btn btn--main"))) }));
+    return got.items.filter((f) => f.day && f.day >= Co.plusDays(-1) && ["done", "held", "draft"].includes(f.state)).map((f) => ({ id: "film-" + f.id, ref: "film/" + f.id, order: 2, who: () => Look.icon("films"), title: f.title, line: f.state === "done" ? "Ready to look at. You post it." : "Written, and needs you", at: f.changed_at, open: "films/" + f.id, view: (el) => el.append(h("div", { class: "hero" }, f.still && h("img", { class: "fm-need__pic", src: `/crew/film/${f.id}/still`, alt: "" }), Co.link("Open it", "#/films/" + f.id, "btn btn--main"))) }));
   });
 })();

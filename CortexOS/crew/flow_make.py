@@ -745,8 +745,8 @@ class Flows:
             self._flow(db, row["flow_id"], me, gone=gone)
         return row  # type: ignore[no-any-return]
 
-    def answer(self, run_id: str, yes: Any, chosen: Any, me: Person) -> dict[str, Any]:
-        """A person's word in the middle of a run: go on with these rows, or not at all."""
+    def answer(self, run_id: str, yes: Any, chosen: Any, me: Person, seen: Any = None) -> dict[str, Any]:
+        """A person's word in the middle of a run: go on with these rows, or not at all. ``seen`` is the tick of what was shown: a run can ask twice."""
         if not isinstance(yes, bool):
             raise BrainError("Send yes: true or false.")
         self._mine(run_id, me)
@@ -754,6 +754,8 @@ class Flows:
             row = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
             if row["state"] != ASKS:
                 raise BrainError("This was answered already.", 409)
+            if seen is not None and seen != row["tick"]:
+                raise BrainError("This asks something else now, so nothing was done. Look at it again first.", 409)
             steps, given, ask, body = (json.loads(row[k]) for k in ("steps", "given", "ask", "body"))
             sid = ask["step"]
             table = given[flow_words.refs(flow_words.step_of(body, sid))["table"]]

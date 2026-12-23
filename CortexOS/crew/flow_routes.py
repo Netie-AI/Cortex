@@ -101,7 +101,7 @@ def build_flow_router(crew: CrewApp) -> APIRouter:
         with _plain():
             me, flows = _writer(), now()
             if what == "answer":
-                return flows.answer(run_id, body.get("yes"), body.get("rows"), me)
+                return flows.answer(run_id, body.get("yes"), body.get("rows"), me, body.get("seen"))
             if what == "go-on":
                 return flows.go_on(run_id, me)
             if what == "stop":
