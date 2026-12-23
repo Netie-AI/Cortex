@@ -203,7 +203,7 @@
   let own = 0;
 
   /* Where the job of a chat is now (co-trail.js). It reads for itself, and hides when there is no job. */
-  const trailOf = (id) => [Co.trail ? Co.trail("room:" + id) : Look.slot("chat-trail")?.(id)].filter(Boolean);
+  const trailOf = (id) => [Co.computers?.strip(id), Co.flows?.inChat(id), Co.trail ? Co.trail("room:" + id) : Look.slot("chat-trail")?.(id)].filter(Boolean);
 
   /* ---- one chat with a helper ---- */
   class Chat {

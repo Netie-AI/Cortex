@@ -35,6 +35,7 @@ from CortexOS.crew import (
     calendar_store,
     companies,
     company,
+    computers_tools,
     docs_store,
     gather_page,
     gather_read,
@@ -1008,6 +1009,8 @@ ROOM_TOOLS = (
     | tables_store.TOOL_NAMES
     | stock.TOOL_NAMES
     | apps.TOOL_NAMES
+    | computers_tools.TOOL_NAMES
+    | frozenset({"flow_make", "flow_state"})
     | web_find.TOOL_NAMES
     | frozenset({"mail_find", "mail_read", "mail_draft", "past_find", "past_read", "make_film", "film_state"})
     | frozenset({"gathered_data", "search_gathered_text"})
@@ -1188,6 +1191,9 @@ def tick() -> None:
     from CortexOS.crew import when
 
     when.tick()
+    from CortexOS.crew import flow_make
+
+    flow_make.tick()
     from CortexOS.crew import north_star
 
     north_star.tick()

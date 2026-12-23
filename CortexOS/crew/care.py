@@ -375,6 +375,8 @@ DATABASES = {
     "tables.db": "your tables and automations",
     "stock.db": "the warehouse",
     "apps/apps.db": "pages you made and shipped",
+    "computers.db": "the computers of the helpers",
+    "flows.db": "work that is drawn, and its runs",
     "stock-try.db": "a made-up warehouse to try",
     "web.db": "what was looked up online, and the pages behind each claim",
     "skills.db": "skills",

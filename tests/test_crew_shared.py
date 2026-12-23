@@ -9,7 +9,17 @@ from typing import Any
 
 import pytest
 
-from CortexOS.crew import company_app, mail, netie_loop, outputs, pointer_hands, policy, shared
+from CortexOS.crew import (
+    company_app,
+    helper_chat,
+    mail,
+    netie_loop,
+    outputs,
+    pointer_hands,
+    policy,
+    shared,
+    team_room,
+)
 from tests.crew_joined import Joined
 from tests.crew_netie_fake import call
 
@@ -49,6 +59,7 @@ CALLS: dict[str, dict[str, Any]] = {
     "doc_suggest": {"doc": "DOC", "why": "secretword", "changes": [{"after": "end", "text": "secretword line"}]},
     "calendar_suggest": {"title": "secretword visit", "start": "2027-01-05T09:00", "end": "2027-01-05T10:00", "why": "secretword"},
     "table_suggest": {"table": "TABLE", "why": "secretword runs low", "changes": [{"set": {"Item": "secretword tape"}}]},
+    "stock_suggest": {"why": "secretword waits", "order": {"way": "out", "party": "Secretword Trading", "note": "secretword is late", "lines": []}},
     "skill_suggest": {"name": "SKILL", "why": "secretword went wrong", "failed": "secretword was left out", "cause": "nobody said so", "rule": "Always name the secretword."},
     "mail_draft": {"subject": "secretword", "body": "Hello,\n\nabout secretword.\n\nRegards"},
     "start_campaign": {"offer": "secretword for everybody"},
@@ -71,6 +82,10 @@ def test_every_tool_of_the_app_is_in_the_one_table(app: Joined) -> None:
     assert set(CALLS) == public & set(company_app.TOOL_NAMES)
     assert shared.seen_by("a_tool_of_tomorrow") == shared.COMPANY
     assert public <= set(policy.INTERNAL_TOOLS)
+    # What a person reads while it works and afterwards. Without a row it is only "Working" and "Did a step".
+    ours = set(company_app.TOOL_NAMES) | set(netie_loop.ROOM_TOOLS)
+    assert not ours - set(team_room._DOING), "say in team_room._DOING what it is doing"
+    assert not ours - set(helper_chat._DID) - helper_chat._QUIET, "say in helper_chat._DID what it did"
 
 
 @pytest.mark.parametrize("tool", sorted(CALLS))
