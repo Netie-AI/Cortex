@@ -815,6 +815,7 @@ class Link:
                 continue
             self.rules.fresh()
             key = self.key
+            self._told = self._state()  # what this question says is told too: a change back must not look like no change
             began, report = Moment(), {**self.report(), "first": not self.back}  # the first question is answered at once
             try:
                 got = self.ask("poll", report, POLL_WAIT_S)
@@ -908,9 +909,12 @@ class Link:
             self.outbox.append({"job": str(job.get("id")), "out": out})
             self.flush()
 
+    def _state(self) -> tuple[Any, ...]:
+        return (list(self.rules.programs), self.rules.paused, self.rules.ask_here, dict(self.answers), self.desk.locked(), self.shown())
+
     def tell(self, *, always: bool = False) -> None:
         """What changed here since Netie last heard it, while a question is still open over there."""
-        now = (list(self.rules.programs), self.rules.paused, self.rules.ask_here, dict(self.answers), self.desk.locked(), self.shown())
+        now = self._state()
         if not self.back or not self.key or (now == self._told and not always):
             return
         self._told = now
