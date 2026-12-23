@@ -382,4 +382,9 @@
   for (const [k, t] of [["/", "Ask the warehouse"], ["M", "Write a move"], ["Arrow keys", "Turn the shelves, or walk"], ["+ -", "Nearer, further"], ["0", "The whole warehouse"]]) Look.key(k, t, null, "Warehouse");
   Look.command((q) => { const t = q.trim(); if (!D || t.length < 3) return []; return find(t, ["item", "place"]).slice(0, 3).map((x) => ({ name: x.name, more: x.more, kind: x.kind === "item" ? "Item" : "Place", icon: "stock", go: () => Co.go(x.kind === "item" ? "stock/items/" + x.id : "stock?at=" + enc(x.id)) })); });
   Co.stock = { data: () => D, tone: toneOf, open: () => live, write, poll };
+  Look.needs?.("stock", async () => {
+    const got = await api("/stock/suggestions").catch(() => ({})); if (!got.can_change) return [];
+    return got.suggestions.map((s) => ({ id: "stock-" + s.id, order: 1, who: () => h("span", { class: "q__i" }, icon("stock")), title: s.why || "A suggestion for the warehouse", line: `${Co.who(s.who)} suggests ${s.kind === "order" ? "an order" : "moves"} in the warehouse`, at: s.at, open: "stock",
+      view: (el) => { el.append(h("h2", {}, s.why || "A suggestion for the warehouse"), h("p", { class: "mute" }, `${Co.who(s.who)} suggests this. Nothing in the warehouse changes until you say yes.`), Co.link("Look at it", "#/stock", "btn btn--main")); } }));
+  });
 })();

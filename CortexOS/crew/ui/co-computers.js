@@ -178,6 +178,6 @@
     timer = setTimeout(look, 0); return root;
   }
 
-  Look.needs("computers", async () => { const got = await api("/computers/asks").catch(() => ({ asks: [] })); return got.asks.map((a) => ({ id: "computer-" + a.id, order: 1, who: () => h("span", { class: "q__i" }, icon("computers")), title: `${who(a.helper)} wants to send something`, line: `${a.button ? `"${a.button}" on ` : ""}${a.page_host}`, at: a.at * 1000, open: "computers/" + a.box, view: (el) => el.append(askCard(a, () => Co.refresh(), { can: got.can_change })) })); });
+  Look.needs("computers", async () => { const got = await api("/computers/asks").catch(() => ({ asks: [] })); return (got.can_change ? got.asks : []).map((a) => ({ id: "computer-" + a.id, order: 1, who: () => h("span", { class: "q__i" }, icon("computers")), title: `${who(a.helper)} wants to send something`, line: `${a.button ? `"${a.button}" on ` : ""}${a.page_host}`, at: a.at * 1000, open: "computers/" + a.box, view: (el) => el.append(askCard(a, () => Co.refresh(), { can: got.can_change })) })); });
   Co.computers = { strip, askCard };
 })();

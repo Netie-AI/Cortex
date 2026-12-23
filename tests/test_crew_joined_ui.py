@@ -251,3 +251,19 @@ def test_a_long_name_stays_in_its_column_when_a_flow_asks(app: Joined, browser: 
     app.owner.post(f"/crew/flows/{made['id']}/run", json={})
     page = Seen(app, browser, app.owner).go("#/flows/" + made["id"], ".fw-ask td")
     assert page.evaluate("[...document.querySelectorAll('.fw-ask td')].filter((t) => t.scrollWidth > t.clientWidth + 1).map((t) => t.innerText)") == []
+
+
+def test_what_waits_for_a_yes_is_on_home_for_who_can_say_it(app: Joined, browser: Any) -> None:
+    app.ann.post("/crew/stock/try", json={})
+    item = next(iter(app.ann.get("/crew/stock").json()["items"]))
+    app.say(app.ann, "", "note it", call("stock_suggest", why="Northgate called for more", order={"way": "out", "party": "Northgate", "lines": [{"item": item, "qty": 2}]}), "Asked.")
+    work = app.ann.post("/crew/flows", json={"say": "Look at the customers, ask me first, and make an Excel list"}).json()
+    app.ann.post("/crew/company/accounts", json={"name": "Sinar Jaya", "status": "customer"})
+    app.ann.post(f"/crew/flows/{work['id']}/keep", json={"tick": work["tick"]})
+    app.ann.post(f"/crew/flows/{work['id']}/run", json={})
+    app.until(lambda: app.ben.get("/crew/flows").json()["needs_you"])
+    page = Seen(app, browser, app.ben).go("#/today", "text=Northgate called for more")
+    page.wait_for_selector("text=Shall I go on with these?")
+    page = Seen(app, browser, app.vic).go("#/today", "text=Netie")
+    page.wait_for_timeout(1500)
+    assert page.locator("text=Northgate called for more").count() == 0 == page.locator("text=Shall I go on with these?").count()
