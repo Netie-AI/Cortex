@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 
 HANDS_ENV = "CREW_LAPTOP_HANDS_DIR"
 HANDS = ("host.ps1", "core.cs", "uia.cs")
+PAGE = "The page My laptop"  # who asked, when it was the person's own press there
 ELSEWHERE = (
     "Nobody signs in to this Netie, so it cannot tell who is asking. That is why a laptop can only be linked at the computer Netie runs on. "
     "Ask whoever set up Netie to turn sign-in on."
@@ -185,7 +186,7 @@ def build_laptop_router(crew: CrewApp) -> APIRouter:
             card = laptops.trial()
             if body.get("hash") != laptop_link.fingerprint(card):
                 raise LaptopError("The steps changed. Load the page again.", 409)
-            laptops.said_yes("page-" + secrets.token_hex(8), card, who, "You, on this page", laptop=one)
+            laptops.said_yes("page-" + secrets.token_hex(8), card, who, PAGE, laptop=one)
             with pointer_hands.at_work():
                 text, bad = await laptops.do(who.id, card, laptop=one)
         return {"ok": not bad, "text": text}
@@ -194,7 +195,7 @@ def build_laptop_router(crew: CrewApp) -> APIRouter:
     async def look(one: str, who: Person = Depends(less)) -> dict[str, Any]:
         """What a helper would see: the open windows of the ticked programs."""
         with _plain():
-            return {"lines": (await laptops.see(who.id, {}, "You, on this page", laptop=one)).split("\n")}
+            return {"lines": (await laptops.see(who.id, {}, PAGE, laptop=one)).split("\n")}
 
     @router.post("/{one}/on")
     def on(one: str, who: Person = Depends(hand)) -> dict[str, Any]:

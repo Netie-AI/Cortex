@@ -4,8 +4,9 @@
 (() => {
   const { h, btn, api, section } = Co, enc = encodeURIComponent;
   Look.ICONS.laptop = "M6 5.5h12v9H6zM3.5 18.5h17l-1.5-2.5H5z";
-  const HEADS = [["is switched off for helpers", "Switched off"], ["is off, asleep", "Off or asleep"], ["pressed Pause", "Paused at the laptop"], ["is locked", "The screen is locked"], ["can look at a window", "It cannot look at windows"], ["small note", "Its note is not showing"], ["No program is ticked", "Nothing is ticked yet"]];
+  const HEADS = [["is linking", "Linking"], ["is switched off for helpers", "Switched off"], ["is off, asleep", "Off or asleep"], ["pressed Pause", "Paused at the laptop"], ["is locked", "The screen is locked"], ["can look at a window", "It cannot look at windows"], ["small note", "Its note is not showing"], ["No program is ticked", "Nothing is ticked yet"]];
   const headOf = (l) => (HEADS.find(([w]) => l.why.includes(w)) || [0, "Not ready"])[1];
+  const about = (l) => l.why.replace(`The laptop ${l.name}`, "It").replace(`the laptop ${l.name}`, "the laptop"), byYou = (w) => w === "The page My laptop";
   const own = (p) => (p || "") + "/laptop";
   let live = null, code = null, all = false, open = new Set();
   const left = () => code ? Math.max(0, Math.ceil((code.until - Date.now()) / 1000)) : 0;
@@ -32,7 +33,7 @@
       step(3, "Tick there what helpers may see", h("p", {}, "Excel, for example. Everything else stays closed to them, and only you can change it, at the laptop.")));
   }
   const promise = () => h("div", { class: "lp-says" }, h("h2", {}, "What it does, and what it never does"), h("ul", {},
-    ["A helper reads the windows you ticked, as text. It gets no picture and no file.", "Before it types or presses anything you see the exact steps, and you say yes once for each list.", "A small note on the laptop shows when something happens. Esc or Stop ends it at once.", "It never works in password managers, banks, Windows security or Netie itself, and not while the screen is locked."].map((t) => h("li", {}, Look.icon("check"), t))));
+    ["A helper reads the windows you ticked, as text. It gets no picture and no file.", "Before it types or presses anything you see the exact steps, and you say yes once for each list.", "A small note on the laptop shows when something happens. Esc or Stop ends it before the next step.", "It stays out of password managers, the banks it knows, Windows security and Netie itself, and does nothing while the screen is locked."].map((t) => h("li", {}, Look.icon("check"), t))));
 
   function empty(v) {
     return h("div", { class: "lp-first" }, h("div", {}, linkSteps(v)), promise());
@@ -49,12 +50,12 @@
     if (j) {
       const doing = j.kind === "do";
       return h("div", { class: "lp-lap is-busy" }, h("div", { class: "lp-lap__s" }, h("div", { class: "lp-win" }, h("header", {}, h("span", {}, doing ? (j.where ? j.where.replace(/^In /, "").replace(/:$/, "") : "A new window") : "Looking"), h("i", { "aria-hidden": "true" })),
-        h("p", { class: "lp-win__h", role: "status" }, h("b", {}, j.stopping ? "Stopping" : doing ? `${j.helper} is working` : `${j.helper} is looking`), j.waits && h("span", { class: "mute" }, " " + j.waits)),
+        h("p", { class: "lp-win__h", role: "status" }, h("b", {}, j.stopping ? "Stopping" : byYou(j.helper) ? "You are trying it" : `${j.helper} is ${doing ? "working" : "looking"}`), j.waits && h("span", { class: "mute" }, " " + j.waits)),
         doing && h("ol", {}, j.steps.map((s) => h("li", {}, s)))),
         h("button", { type: "button", class: "btn lp-stop", disabled: j.stopping, "data-k": "stop", onclick: () => Co.act(async () => { await send(`/${l.id}/stop`); await look(); }) }, Look.icon("stop"), "Stop")), h("div", { class: "lp-lap__b", "aria-hidden": "true" }));
     }
     const good = !l.why;
-    return h("div", { class: "lp-lap" + (l.on && !l.off ? "" : " is-dark") }, h("div", { class: "lp-lap__s" }, h("div", { class: "lp-calm" }, h("p", { class: "lp-calm__h", role: "status" }, h("i", { class: "lp-dot" + (good ? " is-on" : l.on ? " is-wait" : ""), "aria-hidden": "true" }), good ? "On. Nobody is using it" : headOf(l)), h("p", {}, good ? "You are asked before every list of steps." : l.why))), h("div", { class: "lp-lap__b", "aria-hidden": "true" }));
+    return h("div", { class: "lp-lap" + (l.on && !l.off ? "" : " is-dark") }, h("div", { class: "lp-lap__s" }, h("div", { class: "lp-calm" }, h("p", { class: "lp-calm__h", role: "status" }, h("i", { class: "lp-dot" + (good ? " is-on" : l.on && !l.off ? " is-wait" : ""), "aria-hidden": "true" }), good ? "On. Nobody is using it" : headOf(l)), h("p", {}, good ? "You are asked before every list of steps." : about(l)))), h("div", { class: "lp-lap__b", "aria-hidden": "true" }));
   }
 
   function name(l) {
@@ -87,7 +88,7 @@
     const seen = btn("See what a helper sees", (e) => busy(e.target, async () => { const got = await send(`/${l.id}/look`); out.replaceChildren(h("ul", { class: "lp-seen" }, got.lines.map((t) => { const m = /^w\d+ ("(?:[^"\\]|\\.)*") (.*?)( \[front\])?$/.exec(t); return h("li", { class: m ? "" : "mute" }, m ? [h("b", {}, plainText(m[1])), h("span", { class: "mute" }, ` ${m[2]}${m[3] ? ", in front" : ""}`)] : t.replace(/^\((.*)\)$/, "$1").replace(/^./, (c) => c.toUpperCase())); }))); }), { class: "btn--small", disabled: Boolean(l.why) });
     const note = btn("Try it with Notepad", () => Co.act(async () => {
       const got = await api(own() + "/trial"), box = document.getElementById("coBox"), err = h("p", { class: "err", role: "alert" }), ok = h("button", { type: "submit", class: "btn btn--main" }, "Yes, do this");
-      box.replaceChildren(h("form", { onsubmit: async (e) => { e.preventDefault(); ok.disabled = true; err.textContent = ""; try { box.close(); Co.said("Look at the laptop"); const r = await send(`/${l.id}/trial`, { hash: got.hash }); Co.said(r.ok ? "It worked. Notepad has a line in it" : r.text.split("\n").find((x) => x.startsWith("stopped")) || "It did not work"); } catch (x) { Co.said(x.message); } await look(true); } }, h("h2", {}, `Do this on ${l.name}?`), h("ol", {}, got.plain.map((s) => h("li", {}, s))), h("p", { class: "mute small" }, "Notepad has to be ticked on the laptop. You see the same steps there before they run."), err, h("div", { class: "box__do" }, btn("Cancel", () => box.close()), ok))); box.showModal(); ok.focus();
+      box.replaceChildren(h("form", { onsubmit: async (e) => { e.preventDefault(); ok.disabled = true; err.textContent = ""; try { box.close(); Co.said("Look at the laptop"); setTimeout(look, 250); const r = await send(`/${l.id}/trial`, { hash: got.hash }); Co.said(r.ok ? "It worked. Notepad has a line in it" : r.text.split("\n").find((x) => x.startsWith("stopped")) || "It did not work"); } catch (x) { Co.said(x.message); } await look(true); } }, h("h2", {}, `Do this on ${l.name}?`), h("ol", {}, got.plain.map((s) => h("li", {}, s))), h("p", { class: "mute small" }, "Notepad has to be ticked on the laptop. You see the same steps there before they run."), err, h("div", { class: "box__do" }, btn("Cancel", () => box.close()), ok))); box.showModal(); ok.focus();
     }), { class: "btn--small", disabled: Boolean(l.why) });
     return section("Try it", "", h("div", { class: "acts" }, seen, note), out);
   }
@@ -103,9 +104,9 @@
   const time = (r) => h("time", { class: "mute", datetime: r.at }, Co.clock(Co.stamp(r.at)));
   function told(r) {
     const place = (r.where || "").replace(/^In /, "").replace(/:$/, "");
-    if (r.kind === "see") return h("li", { class: "lp-row" }, time(r), h("div", {}, h("p", {}, h("b", {}, r.helper), ` looked at ${place || "the list of windows"}`, r.n > 1 && h("span", { class: "mute" }, `, ${r.n} times`)), r.reason && h("p", { class: "mute small" }, r.reason)));
-    const done = r.steps.filter((s) => s.ok).length, state = r.ok ? ["Done", "lp-good"] : r.state === "off" ? ["Not started", ""] : r.state === "unknown" ? ["Not known", "lp-ask"] : ["Stopped", "lp-bad"];
-    return h("li", { class: "lp-row" }, time(r), h("details", { open: open.has(r.id), ontoggle: (e) => e.target.open ? open.add(r.id) : open.delete(r.id) }, h("summary", {}, h("span", {}, h("b", {}, r.helper), ` ${Co.some(r.steps.length, "step")}${place ? " in " + place : ""}`), h("span", { class: "mark " + state[1] }, r.ok || !done ? state[0] : `${state[0]} after ${done}`)),
+    if (r.kind === "see") return h("li", { class: "lp-row" }, time(r), h("div", {}, h("p", {}, h("b", {}, byYou(r.helper) ? "You" : r.helper), ` looked at ${place || "the list of windows"}`, r.n > 1 && h("span", { class: "mute" }, `, ${r.n} times`)), r.reason && h("p", { class: "mute small" }, r.reason)));
+    const done = r.steps.filter((s) => s.ok).length, state = ["waiting", "sent", "taken"].includes(r.state) ? ["Now", "lp-ask"] : r.ok ? ["Done", "lp-good"] : r.state === "off" ? ["Not started", ""] : r.state === "unknown" ? ["Not known", "lp-ask"] : ["Stopped", "lp-bad"];
+    return h("li", { class: "lp-row" }, time(r), h("details", { open: open.has(r.id), ontoggle: (e) => e.target.open ? open.add(r.id) : open.delete(r.id) }, h("summary", {}, h("span", {}, h("b", {}, byYou(r.helper) ? "You" : r.helper), r.steps.length === 1 ? `: ${r.steps[0].text}${place ? ", in " + place : ""}` : `: ${Co.some(r.steps.length, "step")}${place ? " in " + place : ""}`), h("span", { class: "mark " + state[1] }, r.ok || !done || state[0] === "Now" ? state[0] : `${state[0]} after ${done}`)),
       h("ol", {}, r.steps.map((s) => h("li", { class: s.ok === true ? "is-ok" : s.ok === false ? "is-bad" : "" }, s.text, s.note && h("small", { class: "mute" }, s.note)))), r.reason && h("p", { class: "mute small" }, r.reason.replace(/^./, (c) => c.toUpperCase()))));
   }
   function today(v) {
@@ -130,13 +131,13 @@
     const turn = async () => {
       if (live !== me || !el.isConnected) return;
       if (!document.hidden) try { const v = await api(own()); if (live !== me || !el.isConnected) return; if (me.first ? v.laptops.length : !v.laptops.length) { code = null; if (me.first) Co.said(`${v.laptops[0].name} is linked`); return Co.refresh(); } if (!me.first) paint(v); } catch { /* the bar at the top says that there is no connection */ }
-      setTimeout(turn, me.v?.laptops.some((l) => l.job) ? 700 : 2000);
+      setTimeout(turn, me.v?.laptops.some((l) => l.job) ? 600 : 1000);   /* Stop has to be there while the laptop still shows the steps */
     };
     setTimeout(turn, 1200);
   }
 
   Co.page("laptop", { title: "My laptop", icon: "laptop", async render(el, r) {
-    const lead = "Helpers use a program on your own laptop while you watch. You say yes to every step.";
+    const lead = "Helpers use a program on your own laptop while you watch. You say yes to every list of steps first.";
     let v; try { v = await api(own()); } catch (e) { if (e.status !== 403) throw e; live = null; el.append(Co.head("My laptop", lead), h("div", { class: "lp-shut" }, Look.icon("laptop"), h("h2", {}, "Open this page at the computer Netie runs on"), h("p", {}, e.message))); return; }
     const some = v.laptops.length, l = v.laptops.find((x) => x.id === r?.id) || v.laptops[0];
     el.append(Co.head("My laptop", lead, some > 0 && v.may && btn("Link another", () => linkBox(v))));

@@ -27,6 +27,7 @@ import secrets
 import sqlite3
 import threading
 import time
+from collections import deque
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -119,6 +120,7 @@ class Line:
     told: str = ""
     told_at: float = 0.0
     closed: bool = False
+    over: deque[str] = field(default_factory=lambda: deque(maxlen=20))  # jobs it told the end of
 
 
 def _one_line(text: Any, most: int) -> str:
@@ -253,6 +255,7 @@ class Laptops:
                 row = db.execute("SELECT * FROM codes WHERE front = ?", (text[:3],)).fetchone()
         if not good:  # raised outside, so that the wrong try stays counted
             raise no
+        self._line(row["laptop"]).last = time.monotonic()
         self._note(row["owner_name"], "linked a laptop", name)
         return {"laptop": row["laptop"], "for": "" if row["owner"] == ALONE else row["owner_name"]}
 
@@ -312,6 +315,8 @@ class Laptops:
             if job is not None and job.state == "taken":
                 self._end(job, "unknown", {"reason": "the program on the laptop was started again in the middle; look again before doing anything"})
             line.before, line.run, line.run_at = line.run, run, now
+        if report["busy"] in line.over:  # this question left the laptop before the answer did, and came after it
+            report["busy"] = ""
         line.last, line.report = now, report
         if line.ask:
             if line.ask in report["programs"]:
@@ -424,6 +429,7 @@ class Laptops:
         out, line = self._out(body.get("out")), self._line(laptop)
         with self._lock:
             job = line.job
+            line.over.append(str(body.get("job"))[:40])
             if line.report.get("busy") == body.get("job"):
                 line.report["busy"] = ""
             if job is not None and job.id == body.get("job") and job.state in {"sent", "taken"}:
@@ -506,6 +512,8 @@ class Laptops:
         if not self.online(row["id"]):
             return f"The laptop {name} is off, asleep or without a network, or the Netie program on it was closed. Netie last heard from it {self._when(row['seen'], line)}. Once it is open again it links by itself."
         r = line.report
+        if not r:
+            return f"The laptop {name} is linking. That takes a few seconds."
         if r.get("paused"):
             return f"The person at the laptop {name} pressed Pause. Only somebody at the laptop can let it go on."
         if r.get("locked"):

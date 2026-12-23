@@ -1,6 +1,6 @@
 """My laptop on its own: the real routes and store, and, when asked, the real link program with a pretend desk.
 
-    python -m tests.crew_laptop_dev --port 18797 [--linked] [--many 5000]
+    python -m tests.crew_laptop_dev --port 18841 [--linked] [--many 5000]
 
 Until the page is joined to the app, this puts it in the rail by itself. Every name is invented.
 """
@@ -177,7 +177,7 @@ def main() -> None:
     import uvicorn
 
     ask = argparse.ArgumentParser()
-    ask.add_argument("--port", type=int, default=18797)
+    ask.add_argument("--port", type=int, default=18841)
     ask.add_argument("--linked", action="store_true")
     ask.add_argument("--many", type=int, default=0)
     got = ask.parse_args()

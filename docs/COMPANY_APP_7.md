@@ -44,6 +44,29 @@ his buyer can open. No manual.
 - Tools: the ones that exist (`desktop_see`, `desktop_do`), which go to the laptop when it is linked, and say in plain words when it is off.
 - Where the hands host is not there (Mac, Linux), it says so. Tests use a stand-in host that speaks the same lines; nothing is claimed as tried on Windows that was not.
 
+As built (part L). `laptop.py` is the store, the yes, the jobs and `LaptopTools` (it stands in the place of the `pointer` tool server); `laptop_routes.py` the routes and the file `Connect-Netie.cmd`; `laptop_link.py` the
+program on the laptop, one file, Python 3.10 or newer, nothing else. Tests: `tests/test_crew_laptop*.py`; `python -m tests.crew_laptop_rules` takes 59 rules out one by one and shows that a test then fails. See it: `python -m tests.crew_laptop_dev --port 18841 [--linked] [--many 5000]`.
+- **What a person can do.** Download one readable file, double-click it, type a code (9 letters, once, 10 minutes, 5 tries), tick programs in the small window. Then on the page: on and off, Stop, what it did today, take a program away, ask for one more, see what a helper sees, try one step with Notepad, name it, un-pair. Up to 5 laptops; helpers use the one chosen last.
+- **How the two talk.** The laptop asks "anything to do?" over https and the question is held open for 25 seconds. No port, no redirect, no plain http but on the same computer. The laptop makes its own key; the server keeps its SHA-256. The key comes with each question and seals the answer (HMAC over the answer and a number of that question), so a stolen `laptop.db` can neither be the laptop nor give it work, and an old or changed answer is thrown away.
+- **One card, one yes.** The press on the card writes down whose yes it was, for which laptop, and a hash of the look, the window, the steps and their words. The laptop works out the hash and the words again from the steps, checks the ticks, the look and the two minutes (time asleep counts), draws the steps on its note, waits 2 seconds, and asks "go?". Go is said once, or the job is called off, never both. After a crash on either side nothing goes on by itself.
+- **Held on the laptop.** The ticks (the page can take one away, and can only ask for one more), Pause, Stop, Esc, the lock, 20 lists of steps and 300 looks an hour, no note no work, never a password manager, command window, Netie or its page by title or address. A title of a window that is not ticked never leaves the laptop, also not in a note of the hands. A second setting, "Ask here too", makes every list wait for a yes on the laptop; only the laptop can switch it.
+- **Who looks and presses.** Pointer on the laptop when it answers at 127.0.0.1:18010, so its own `/dms/secure` stays in the way. Without Pointer the hands host, when `CREW_LAPTOP_HANDS_DIR` names a folder with `host.ps1`, `core.cs` and `uia.cs`: they then travel inside the downloaded file. In that case Crew asks Cortex `/dms/secure` with the same words Pointer would use, and without a clear yes nothing is pressed.
+- **What is kept.** 30 days of titles, steps in words and results, for that person alone (an owner of the company does not see them). What a look showed is not kept here; it goes to the helper that asked, so it is in that chat.
+- **What a server that was taken over could still do:** look at the windows of ticked programs, and run lists of steps in them as if somebody had said yes, 20 an hour at most, each shown on the laptop for 2 seconds before and while it runs, with Stop and Esc. In a ticked browser that means every page the person is signed in to, but for the refused ones; the small window says so at the tick. With "Ask here too" it cannot press anything without a yes at the laptop. It could also put another program into a file that is downloaded *after* that. It cannot tick a program, lift Pause, start a program that is not ticked, get a picture or a file, reach Windows security, password managers or a command window, or change the program that is already there.
+- **Limits.** Windows only (Mac and Linux link, and say that nothing there can look). An editor's or browser's own command panel looks like any text box, as before. The list of banks is the hands host's and can miss one. Pointer has no word for "stop", so Stop in the note presses Esc for you there. With sign-in off a laptop links only on the computer Netie runs on. Somebody with the rights of the same Windows user can read the key.
+- **Not tried:** anything on Windows. That means `Connect-Netie.cmd` itself, the small window (there is no tkinter here: it was run against a stand-in and nobody has seen it), the lock and Esc through `user32`, `icacls`, starting with Windows, `pythonw`, and Pointer's real window. What was run: the program in a second process against a real server with a stand-in host, and the real `core.cs` with its pretend desk, both directly and through Pointer's own gate.
+
+SelfTest, 3 minutes, on a Windows laptop with Python 3.10 or newer and Pointer running:
+1. Open Netie at its https address, page My laptop. Download `Connect-Netie.cmd`, double-click it. Expect: Windows asks once, then a small window at the lower right and the black one can be closed.
+2. Show me a code, type it, tick Notepad and Excel, Done. Expect: the page changes by itself to "On. Nobody is using it".
+3. Page: See what a helper sees. Expect: only Notepad and Excel windows by name, the others only as a number.
+4. Page: Try it with Notepad, Yes. Expect: the note shows the step for 2 seconds, then a new Notepad has one line. Do it again and press Esc in the 2 seconds. Expect: "Not started" or "Stopped", no Notepad.
+5. Note: Pause. Switch the Wi-Fi off and on. Expect: still paused, and the page says so. Go on.
+6. Lock the screen (Windows key and L) and look at the page from a phone. Expect: "The screen is locked".
+7. Close the lid for a minute, open it. Expect: "Off or asleep" on the page, then on again by itself within half a minute.
+8. Note: More, Un-pair. Expect: the page goes back to step 1 at once and `%LOCALAPPDATA%\Netie\laptop\key.json` is gone.
+In a command window `py -I %LOCALAPPDATA%\Netie\laptop\laptop_link.py selftest` prints the same things as OK or NO and changes nothing.
+
 ## Part F: work as a clean picture (`flow_make.py`, `flow_routes.py` prefix `/crew/flows`, `ui/co-flows.js`, `.css`; may extend `netie_work.py`)
 
 - Say it in a sentence, in chat or on the page: "Every Friday, look at late jobs, write one line to each customer, and show me". Netie draws it: at most 9 steps, left to right, each a card with a small picture, a verb of two to four words, and what comes out of it.
@@ -80,3 +103,21 @@ Parts meet through plain calls only: `stock.current()`, `apps.current()`, `compu
 
 ## For the joiner
 
+### Part L, my laptop
+
+All of these lines were put into a scratch copy and `tests/test_crew_laptop_joined.py` passed there (sign-in, chat, card, real link program). That test is skipped until `"laptop"` is in `COMPANY_PAGES`.
+
+1. `server.py`: `"laptop"` in `COMPANY_PAGES`; `"co-laptop"` in the tuple of styles in `create_app`; the router, after `build_bots_router`: `from CortexOS.crew.laptop_routes import build_laptop_router` and `app.include_router(build_laptop_router(crew))`. It also puts `LaptopTools` in the place of `crew.mcp.clients["pointer"]`.
+2. `server.py`, `decide` (`POST /confirms/{confirm_id}`), before `crew.runtime.decide_confirm(`. Without it every job on a laptop is refused:
+   `if body.approved and not body.takeover and bots.customer_mode(): laptop_routes.before_yes(crew, confirm_id)`
+3. `runtime.py`, in `_run_tool`. Linking a laptop is what switches it on; the saved switch of Pointer on this computer stays as it is:
+   `armed = bool(client and (client.spec.armed or getattr(client, "armed_here", False) is True))`
+4. `bots_routes.py`, `_pointer_status`, after the line about `master_on`: `mine = laptop.current().status(laptop.asker())` and `if mine is not None: return mine`.
+5. `signin.py`: `"/crew/laptop"` in `PARTS`, and in `PUBLIC`: `| {("POST", f"/crew/laptop/link/{p}") for p in ("pair", "poll", "tell", "take", "done", "bye")}`. Their proof is the laptop's own key. Any list of open doors in `tests/test_crew_signin.py` gets the same six.
+6. `care.py`, `DATABASES`: `"laptop.db": "linked laptops",`. There is no other file on the server.
+7. `helper_kinds.py`, `USES["computer"]`: the words may become `"My laptop, asks you each time"`. The tools stay. No new tool names, so nothing for `SEEN_BY`, `WAYS`, `INTERNAL_TOOLS`, `ROOM_TOOLS`. `desktop_do` stays in `ALWAYS_ASK_TOOLS`.
+8. `app.html`: `<link rel="stylesheet" href="/co-laptop.css" />`, `<script src="/co-laptop.js"></script>` after `co-past.js`, and in the rail beside Skills:
+   `<a href="#/laptop" data-page="laptop" class="rail__extra" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5.5h12v9H6zM3.5 18.5h17l-1.5-2.5H5z" /></svg><span>My laptop</span></a>`
+   The page adds the same icon to `Look.ICONS` as `laptop`. If part K wants one menu line for both, link `#/laptop` from its page.
+9. Deploy: `CORTEX_COMPUTER_CONTROL=1` (else helpers cannot use a laptop, and the page says so); https in front of Crew that passes the `Host` header on and does not cut an answer before 30 seconds; `CREW_TRUSTED_PROXY` as for sign-in. `CREW_LAPTOP_HANDS_DIR` is optional: a folder with Pointer's three host files, which the image does not hold today. `CREW_ENGINE_URL` has to reach Cortex when that folder is used.
+10. `pointer_hands.py` and `pointer_bridge.py` need no change. One thing was seen: `pointer_hands._NAMED` does not know the title "Netie Crew" (the hands host closes it by itself, and the link knows it).

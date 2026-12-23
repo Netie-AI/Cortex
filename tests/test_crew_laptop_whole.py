@@ -489,7 +489,7 @@ def _direct(tmp_path: Path, hands: Any) -> laptop_link.Link:
 
     def draw() -> None:
         while not made.over.wait(0.05):
-            made.view()
+            made.showed(made.view())
 
     threading.Thread(target=draw, daemon=True).start()
     time.sleep(0.2)
@@ -497,7 +497,6 @@ def _direct(tmp_path: Path, hands: Any) -> laptop_link.Link:
 
 
 def _job(made: laptop_link.Link, args: dict[str, Any], **more: Any) -> dict[str, Any]:
-    made.view()
     job = {"id": os.urandom(4).hex(), "kind": "do", "args": args, "hash": laptop_link.fingerprint(args), "age": 1, "gate": "cortex", "who": "person", "helper": "Stock helper", **more}
     return made.handle(job, laptop_link.Moment())
 
@@ -524,7 +523,6 @@ def test_with_the_real_rules_of_pointer(through: str, tmp_path: Path, monkeypatc
     try:
         listed = made.handle({"id": "a", "kind": "see", "args": {}}, laptop_link.Moment())["hands"]["text"]
         assert "notes.txt" in listed and "Shop - Google Chrome" in listed and "excel" not in listed and "Drawing" not in listed
-        made.view()
         seen = made.handle({"id": "b", "kind": "see", "args": {"window": "notepad"}}, laptop_link.Moment())["hands"]["text"]
         book = LookBook()
         book.learn(seen)

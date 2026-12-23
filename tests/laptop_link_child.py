@@ -8,7 +8,10 @@ FOLDER/esc appears, and the hands are ``laptop_hands_fake.py``. The rest is the 
 
 import argparse
 import importlib.util
+import os
 import sys
+import threading
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -43,6 +46,14 @@ def main() -> None:
             return None
         return link.HostHands([sys.executable, "-I", str(HERE / "laptop_hands_fake.py"), str(folder / "acts.txt"), got.pace], refuse)
 
+    def with_the_test() -> None:
+        """A test or a dev server that was killed leaves nobody behind."""
+        parent = os.getppid()
+        while os.getppid() == parent:
+            time.sleep(0.5)
+        os._exit(0)
+
+    threading.Thread(target=with_the_test, daemon=True).start()
     link.Desk, link.find_hands = Desk, find
     link.PointerHands.here = lambda _self: False
     link.LEAD_S, link.NAP_MOST_S = got.lead, 1.0

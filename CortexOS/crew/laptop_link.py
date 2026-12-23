@@ -76,6 +76,8 @@ PROGRAMS: dict[str, tuple[str, tuple[str, ...]]] = {
     "calculator": ("Calculator", ("calculatorapp", "calculator", "win32calc")),
     "paint": ("Paint", ("mspaint",)),
 }
+BROWSERS = frozenset({"edge", "chrome", "firefox"})
+SIGNED_IN = "Every page you are signed in to there is open to them too."
 #: Never, also when somebody ticks it: what guards the computer, runs commands, controls it, or is us.
 NEVER = frozenset(
     """consent credentialuibroker logonui lockapp sechealthui securityhealthui securityhealthsystray securityhealthhost regedit secpol gpedit
@@ -323,7 +325,7 @@ class Rules:
             self.programs = []
             for name in names if isinstance(names, list) else []:
                 with contextlib.suppress(Refused):
-                    self.programs.append(program(str(name)))
+                    self.programs.append(program(name if isinstance(name, str) else ""))
             self.paused, self.ask_here = got.get("paused") is True, got.get("ask_here") is True
             at = got.get("stopped_at")
             self.stopped_at = float(at) if isinstance(at, int | float) else 0.0
@@ -628,8 +630,10 @@ class Link:
         self.rules = Rules(folder)
         self.desk = desk or Desk()
         self.run_id = secrets.token_hex(8)
+        self.running = False
         self.over = threading.Event()  # the program ends
         self.halt = threading.Event()  # the steps end
+        self.wake = threading.Event()  # there is a key now
         self.halted_by = ""
         self.off = False  # switched off on the page
         self.back = False  # Netie answers
@@ -700,6 +704,7 @@ class Link:
         with contextlib.suppress(OSError):
             half.unlink()
         self.load()
+        self.wake.set()
         self.note(f"Paired with {self.server}")
         return str(got.get("for") or "")
 
@@ -715,7 +720,10 @@ class Link:
         self.note(why)
         if tell and key:
             keep(self.folder / "goodbye.json", {"server": key["server"], "laptop": key["laptop"], "bye": goodbye(key["key"])})
-            self.say_goodbye()
+            if self.running:  # the note must not stand still while the network is slow
+                threading.Thread(target=self.say_goodbye, daemon=True).start()
+            else:
+                self.say_goodbye()
 
     def say_goodbye(self) -> bool:
         """Tell Netie, now or when it can be reached again. What is kept for it can un-pair and nothing else."""
@@ -784,6 +792,7 @@ class Link:
     # -- the two threads
 
     def start(self) -> None:
+        self.running = True
         threading.Thread(target=self._listen, name="listen", daemon=True).start()
         threading.Thread(target=self._work, name="work", daemon=True).start()
 
@@ -801,13 +810,17 @@ class Link:
             if not self.key:
                 self.back = False
                 self.say_goodbye()
-                self.over.wait(1)
+                self.wake.wait(1)
+                self.wake.clear()
                 continue
             self.rules.fresh()
+            key = self.key
             began, report = Moment(), {**self.report(), "first": not self.back}  # the first question is answered at once
             try:
                 got = self.ask("poll", report, POLL_WAIT_S)
             except Unknown as exc:
+                if self.key is not key:
+                    continue
                 self.back, self.trouble = False, "Netie does not know this laptop any more. Un-pair here, then pair it again."
                 self.note(str(exc), once=True)
                 nap = self.nap(NAP_MOST_S)
@@ -815,6 +828,8 @@ class Link:
             except Away as exc:
                 self.back, self.trouble = False, f"No connection: {exc}. Trying again."
                 nap = self.nap(nap)
+                continue
+            if self.key is not key:  # un-paired, or paired anew, while this question was open
                 continue
             if not self.back:
                 self.note("Connected")
@@ -870,7 +885,7 @@ class Link:
             self.note(f"{label(name)}: {'helpers may see it now' if yes else 'not allowed'}")
             self.answers[name] = yes
 
-        self.question = Question(f"May helpers see and use {label(name)}?", ["This was asked on the page of Netie.", "Every list of steps still needs its own yes."], then)
+        self.question = Question(f"May helpers see and use {label(name)}?", ["This was asked on the page of Netie.", *([SIGNED_IN] if name in BROWSERS else []), "Every list of steps still needs its own yes."], then)
 
     def _work(self) -> None:
         while not self.over.is_set():
@@ -1202,9 +1217,12 @@ class Link:
             with open(path, "a", encoding="utf-8") as out:
                 out.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {' '.join(what.split())}\n")
 
+    def showed(self, view: dict[str, Any]) -> None:
+        """Called after a view was drawn, never before: only then may work begin."""
+        self.faced, self.drawn = time.monotonic(), view["said"]
+
     def view(self) -> dict[str, Any]:
-        """All that the note shows. Drawing it is what makes work possible."""
-        self.faced = time.monotonic()
+        """All that the note shows."""
         self.rules.fresh()
         if self.key and not self.key_path.exists():  # un-paired from the command line
             self.stop("Un-paired on the laptop.")
@@ -1213,7 +1231,7 @@ class Link:
         if asked and (asked.done.is_set() or asked.asked.ago() >= HERE_S):
             asked.answer(False)
             asked = None
-        said = self.drawn = list(self.said)
+        said = list(self.said)
         if not self.key:
             head = "Not paired"
         elif said:
@@ -1250,17 +1268,19 @@ class ConsoleFace:
 
     def __init__(self, link: Link) -> None:
         self.link = link
+        with contextlib.suppress(AttributeError, ValueError):  # a letter that this window does not have must not end it
+            sys.stdout.reconfigure(errors="replace")  # type: ignore[union-attr]
 
     def say(self, text: str) -> None:
-        with contextlib.suppress(OSError, ValueError):
-            print(text.encode("ascii", "replace").decode("ascii"), flush=True)
+        with contextlib.suppress(ValueError):
+            print(text, flush=True)
 
     def run(self) -> None:
         self.say("Netie on this laptop. Close this window to end it.")
         self.say(self.WORDS)
         threading.Thread(target=self._read, daemon=True).start()
         shown = ""
-        while not self.link.over.wait(0.1):
+        while not self.link.over.wait(0.2):
             v = self.link.view()
             lines = [v["head"] + (f" (with {v['server']})" if v["server"] else "")]
             lines += [f"  {s}" for s in v["said"]]
@@ -1274,6 +1294,7 @@ class ConsoleFace:
             if now != shown:
                 shown = now
                 self.say(now)
+            self.link.showed(v)
 
     def _read(self) -> None:
         for line in iter(sys.stdin.readline, ""):
@@ -1346,7 +1367,7 @@ class TkFace:
 
         self.tk, self.link = tkinter, link
         self.choosing = False
-        self.shown: Any = None
+        self.shown: Any = None  # the last view that was really drawn
         self.wrong = ""
         if os.name == "nt":
             with contextlib.suppress(OSError, AttributeError):
@@ -1374,14 +1395,15 @@ class TkFace:
             self.root.destroy()
             return
         view = {**self.link.view(), "choosing": self.choosing, "wrong": self.wrong}
+        self.root.after(250, self.tick)
         if view != self.shown:
             loud = bool((view["said"] or view["question"]) and not (self.shown and (self.shown["said"] or self.shown["question"])))
-            self.shown = view
             self.draw(view)
+            self.shown = view
             if loud:
                 self.root.deiconify()
                 self.root.lift()
-        self.root.after(150, self.tick)
+        self.link.showed(view)
 
     def text(self, into: Any, words: str, *, bold: bool = False, soft: bool = False) -> None:
         self.tk.Label(into, text=words, justify="left", anchor="w", wraplength=self.WIDE - 20, bg="#f6f8f7", fg="#545c5a" if soft else "#131716", font=("Segoe UI", 11 if bold else 9, "bold" if bold else "normal")).pack(fill="x", pady=(0, 4))
@@ -1464,6 +1486,7 @@ class TkFace:
             on = self.tk.BooleanVar(self.root, value=name in self.link.rules.programs)
             flip = self.act(lambda n=name, o=on: self.link.rules.allow(n) if o.get() else self.link.rules.forbid(n))
             self.tk.Checkbutton(box, text=label(name), variable=on, command=flip, anchor="w", bg="#f6f8f7", font=("Segoe UI", 9)).pack(fill="x")
+        self.text(box, f"Of a browser: {SIGNED_IN[0].lower()}{SIGNED_IN[1:]}", soft=True)
         self.button(self.row(box), "Done", lambda: setattr(self, "choosing", False), main=True)
 
     def resting(self, box: Any, v: dict[str, Any]) -> None:
