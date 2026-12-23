@@ -620,12 +620,11 @@ def _figure(world: World, pattern: str, kinds: tuple[str, ...] = ("table", "tota
 
 
 def _sources(t: str, world: World) -> list[tuple[str, dict[str, Any]]]:
-    """What to read, in the order it is spoken of. A thing of the company's own map comes first on the Constructor page, and elsewhere only where nothing else was meant."""
-    if world.things_first:
-        mine, rest = constructor_words.named_in(t, world.onto(), strict=True)
-        others = _own_sources(rest, world) if rest else []
-        return [*mine, *(o for o in others if o not in mine)][:3]
-    return _own_sources(t, world) or constructor_words.named_in(t, world.onto())[0][:3]
+    """What to read, in the order it is spoken of. A thing of the company's own map comes first on the Constructor page. Elsewhere "late orders" is that figure
+    when it is confirmed, and one plain word such as "customers" means Netie's own unless there is none."""
+    mine, rest = constructor_words.named_in(t, world.onto(), strict=world.things_first, several=not world.things_first)
+    others = _own_sources(rest, world) if rest else []
+    return [*mine, *(o for o in others if o not in mine)][:3] or constructor_words.named_in(t, world.onto())[0][:3]
 
 
 def _own_sources(t: str, world: World) -> list[tuple[str, dict[str, Any]]]:

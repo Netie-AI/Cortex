@@ -429,6 +429,7 @@ def test_a_model_cannot_put_another_thing_in_its_place(w: World) -> None:
 def test_flows_page_still_means_neties_own_customers(w: World) -> None:
     flow = w.flows.draw("Look at the customers and show me the list", ME)
     assert flow["steps"][0]["does"] == "read_customers"
+    assert w.flows.draw("Show me the late orders for each customer", ME)["steps"][0]["with"]["measure"] == "m-late"  # and not the late jobs
     assert w.flows.draw("show me every order line", ME)["steps"][0]["with"]["thing"] == "t-line"  # nothing of Netie's own has that name
 
 

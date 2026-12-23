@@ -48,12 +48,12 @@ def names(onto: Onto) -> list[str]:
     return [r["name"] for rows in (onto.things, onto.figures) for r in rows.values()][:800]
 
 
-def _hits(t: str, onto: Onto, strict: bool) -> list[dict[str, Any]]:
+def _hits(t: str, onto: Onto, strict: bool, several: bool = False) -> list[dict[str, Any]]:
     """What is named, from left to right. The longest name wins, then what is confirmed."""
     found = []
     for kind in ("figure", "thing"):
         for i, row in onto.of(kind).items():
-            if (row["use"] or strict) and (p := _pattern(row["name"])):
+            if (row["use"] or strict) and (not several or len(plain_key(row["name"]).split()) > 1) and (p := _pattern(row["name"])):
                 found += [{"at": m.start(), "end": m.end(), "kind": kind, "id": i, "row": row} for m in p.finditer(t)]
     asks_how_many = bool(re.search(r"\b(?:how (?:many|much)|total|number of)\b", t))
 
@@ -79,11 +79,12 @@ def _before(t: str, at: int, floor: int) -> tuple[str, int]:
     return " ".join(kept), at
 
 
-def named_in(t: str, onto: Onto, strict: bool = False) -> tuple[list[tuple[str, dict[str, Any]]], str]:
-    """(the reading steps a sentence means, what is left of the sentence). ``strict``: what is not confirmed is refused by name."""
+def named_in(t: str, onto: Onto, strict: bool = False, several: bool = False) -> tuple[list[tuple[str, dict[str, Any]]], str]:
+    """(the reading steps a sentence means, what is left of the sentence). ``strict``: what is not confirmed is refused by name.
+    ``several``: only names of two words and more, which nobody says by chance."""
     if not (onto.things or onto.figures):
         return [], t
-    hits = _hits(t, onto, strict)
+    hits = _hits(t, onto, strict, several)
     for x in hits:
         if not x["row"]["use"]:
             raise BrainError(onto.refuse(x["kind"], x["id"]))
