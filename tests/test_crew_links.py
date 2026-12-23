@@ -151,6 +151,12 @@ def test_a_private_message_is_not_among_what_links_here(app: Joined, has: Simple
         for ref in (f"accounts/{has.cafe}", f"tasks/{has.call}"):
             got = ok(who.get("/crew/links/back", params={"ref": ref}))
             assert got["items"] and SECRET not in json.dumps(got) and not got["more"]
+    # a kind with no second look of its own: who may see it stands in the index
+    find_index.current().add("doc", "fffffffffff1", f"{SECRET} index", "T-1", "Docs", [person_id(app.ben)], go="docs/x")
+    try:
+        assert SECRET in app.ben.get("/crew/links/back", params={"ref": f"tasks/{has.call}"}).text and SECRET not in app.owner.get("/crew/links/back", params={"ref": f"tasks/{has.call}"}).text
+    finally:
+        find_index.current().remove("doc", "fffffffffff1")
 
 
 def test_a_private_twin_does_not_change_what_others_see(app: Joined, has: SimpleNamespace) -> None:
@@ -159,6 +165,9 @@ def test_a_private_twin_does_not_change_what_others_see(app: Joined, has: Simple
     assert seen(app.owner, "See Delivery slots") == [("Delivery slots", f"tables/{has.table}")]
     [(words, many)] = seen(app.ben, "See Delivery slots")
     assert words == "Delivery slots" and isinstance(many, list) and len(many) == 2
+    for _ in range(25):  # and many of them do not push the one that is there for everybody aside
+        apps.current().new("page", "Delivery slots", {"hash": "h"}, netie_brain.Person(person_id(app.ben), "Ben Member", "member"), "made")
+    assert seen(app.owner, "See Delivery slots") == [("Delivery slots", f"tables/{has.table}")]
 
 
 def test_a_doc_carries_no_name_of_a_private_thing_to_others_or_on_the_disk(app: Joined, private: dict[str, str]) -> None:
@@ -168,6 +177,9 @@ def test_a_doc_carries_no_name_of_a_private_thing_to_others_or_on_the_disk(app: 
         got = who.get(f"/crew/docs/{made['id']}")
         assert SECRET not in got.text and got.text.count("something you cannot open") == 2
         assert SECRET not in who.get(f"/crew/docs/{made['id']}/export?format=md").text
+    # that a doc names it is Ben's to know: for the others there is no such thing, so nothing links to it
+    assert [x["ref"] for x in ok(app.ben.get("/crew/links/back", params={"ref": private["events"]}))["items"]] == [f"docs/{made['id']}"]
+    assert ok(app.owner.get("/crew/links/back", params={"ref": private["events"]})) == {"items": [], "more": False}
     with docs_store.current().db() as db:
         assert SECRET not in "".join(str(tuple(r)) for r in db.execute("SELECT * FROM docs"))
     assert SECRET not in json.dumps(ok(app.owner.get("/crew/docs/find", params={"q": "Shared"})))
@@ -219,6 +231,7 @@ def test_a_part_that_breaks_says_nothing_about_why(app: Joined, has: SimpleNames
 
 def test_names_numbers_and_addresses_in_a_text(app: Joined, has: SimpleNamespace) -> None:
     host = app.base
+    assert set(ask(app.owner, "T-999 and Harbour Cafe")["faces"]) == {"accounts/A-1"}  # what was looked at and left out is not told
     text = f"\U0001f600 Harbour Cafe asked. T-1, Call Mei about the delivery is late; Book the van (T-3) waits. {host}/app#/docs/{has.doc}. T-999 is not there."
     assert seen(app.owner, text) == [
         ("Harbour Cafe", "accounts/A-1"), ("T-1, Call Mei about the delivery", "tasks/T-1"), ("Book the van (T-3)", "tasks/T-3"), (f"{host}/app#/docs/{has.doc}", f"docs/{has.doc}"),
