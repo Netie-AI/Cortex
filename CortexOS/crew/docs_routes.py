@@ -33,6 +33,7 @@ from CortexOS.crew import (
 from CortexOS.crew import day as company_day
 from CortexOS.crew.activity_routes import customer_gate, json_object
 from CortexOS.crew.docs_files import MAX_FILE, Files
+from CortexOS.crew.docs_store import for_reader
 from CortexOS.crew.docs_text import DocError
 from CortexOS.crew.netie_brain import Person
 from CortexOS.crew.netie_routes import person
@@ -291,7 +292,7 @@ def build_docs_router(
                 text = path.read_bytes().decode("utf-8-sig")
             except UnicodeDecodeError as exc:
                 raise DocError("This file is not UTF-8 text.") from exc
-            return store.new(name.rsplit(".", 1)[0], who.name, md=text)
+            return for_reader(store.new(name.rsplit(".", 1)[0], who.name, md=text), who)
 
     # -- forms
 
@@ -360,15 +361,15 @@ def build_docs_router(
     @router.post("", status_code=201)
     def new_doc(body: dict[str, Any] = Depends(big_json), who: Person = Depends(me)) -> dict[str, Any]:
         with _plain_errors():
-            return store.new(body.get("title"), who.name, md=str(body.get("md") or ""), blocks=body.get("blocks"))
+            return for_reader(store.new(body.get("title"), who.name, md=str(body.get("md") or ""), blocks=body.get("blocks")), who)
 
     @router.get("/{doc_id}")
-    def doc(doc_id: str) -> dict[str, Any]:
+    def doc(doc_id: str, who: Person = Depends(me)) -> dict[str, Any]:
         with _plain_errors():
             got = store.get(doc_id)
             if got["unread"]:
                 store.seen(doc_id)
-            return {**got, "mark": store.version(doc_id)[1]}
+            return {**for_reader(got, who), "mark": store.version(doc_id)[1]}
 
     @router.get("/{doc_id}/now")
     def now(doc_id: str, since: int = 0, mark: int = -1, tab: str = "", block: str = "", who: Person = Depends(me)) -> dict[str, Any]:
@@ -377,7 +378,7 @@ def build_docs_router(
             version, there = store.version(doc_id)
             out: dict[str, Any] = {"version": version, "mark": there, "who": near.here(doc_id, tab[:40], who, block[:24])}
             if version != since or there != mark:
-                out["doc"] = store.get(doc_id)
+                out["doc"] = for_reader(store.get(doc_id), who)
             return out
 
     @router.post("/{doc_id}/left")
@@ -389,7 +390,7 @@ def build_docs_router(
     def save(doc_id: str, body: dict[str, Any] = Depends(big_json), who: Person = Depends(me)) -> dict[str, Any]:
         with _plain_errors():
             got = store.save(doc_id, body, who.name)
-            return {**got, "mark": store.version(doc_id)[1]}
+            return {**for_reader(got, who), "mark": store.version(doc_id)[1]}
 
     @router.delete("/{doc_id}")
     def delete(doc_id: str, who: Person = Depends(me)) -> dict[str, Any]:
@@ -409,37 +410,33 @@ def build_docs_router(
             return {"versions": store.versions(doc_id)}
 
     @router.get("/{doc_id}/versions/{version_id}")
-    def one_version(doc_id: str, version_id: int) -> dict[str, Any]:
+    def one_version(doc_id: str, version_id: int, who: Person = Depends(me)) -> dict[str, Any]:
         with _plain_errors():
-            return store.one_version(doc_id, version_id)
+            return for_reader(store.one_version(doc_id, version_id), who)
 
     @router.post("/{doc_id}/versions/{version_id}/restore")
     def restore(doc_id: str, version_id: int, who: Person = Depends(me)) -> dict[str, Any]:
         with _plain_errors():
-            return store.restore(doc_id, version_id, who.name)
+            return for_reader(store.restore(doc_id, version_id, who.name), who)
 
     @router.post("/{doc_id}/answer")
     def answer(doc_id: str, body: dict[str, Any] = Depends(json_object), who: Person = Depends(me)) -> dict[str, Any]:
         """A person's yes or no to what a helper suggested. No tool reaches this."""
         with _plain_errors():
             got = store.answer(doc_id, body.get("changes"), body.get("yes"), who.name)
-            return {**got, "mark": store.version(doc_id)[1]}
+            return {**for_reader(got, who), "mark": store.version(doc_id)[1]}
 
     @router.get("/{doc_id}/export")
-    def export(doc_id: str, format: str = "docx") -> Response:
+    def export(doc_id: str, format: str = "docx", who: Person = Depends(me)) -> Response:
         with _plain_errors():
-            got = store.get(doc_id)
+            got = for_reader(store.get(doc_id), who)
         title = got["title"] or docs_store.UNTITLED
         live = {f["id"]: f for f in view()["figures"]} if any("netie:figures/" in str(b) for b in got["blocks"]) else {}
-
-        # the name of now, for what the one who takes the file may see
-        faces = links.resolve(dict.fromkeys(re.findall(r"\]\(netie:([^()\s]+)\)", " ".join(str(b.get("t", "")) + str(b.get("rows", "")) for b in got["blocks"]))), person())
 
         def said(to: str, words: str) -> str | None:
             """A figure as it stands today, with its date. A figure that cannot be read says so."""
             if not to.startswith("netie:figures/"):
-                face = faces.get(to[6:]) if to.startswith("netie:") else None
-                return face["name"] if face and not to.startswith("netie:web/") else None
+                return None
             f = live.get(to.split("/", 1)[1])
             if f is None:
                 return f"{words} (not available on {outputs_figures.day_name(company_day.today())})"

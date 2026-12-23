@@ -752,6 +752,31 @@ def _tell_apart(ref: str) -> str:
     return ""
 
 
+#: Marks whose words are not the name of the thing: a figure's say what it counts, a source's say which website.
+_OWN_WORDS = ("figures/", "web/")
+
+
+def labels(refs: Iterable[str], person: Person) -> dict[str, str]:
+    """The words for the marks of a text that goes to this person: the name of now, or that they cannot open it."""
+    want = [r for r in dict.fromkeys(refs) if not r.startswith(_OWN_WORDS)]
+    out: dict[str, str] = {}
+    for k in range(0, len(want), MAX_REFS):
+        out |= {r: f["name"] for r, f in resolve(want[k : k + MAX_REFS], person).items() if not f.get("lost")}
+    return out
+
+
+def kept_labels(refs: Iterable[str]) -> dict[str, str]:
+    """The words that may be kept in a text of the company for things that not everybody may see: what kind of thing it is, and no name."""
+    want = [r for r in dict.fromkeys(refs) if not r.startswith(_OWN_WORDS)]
+    out: dict[str, str] = {}
+    for k in range(0, len(want), MAX_REFS):
+        for r, f in resolve(want[k : k + MAX_REFS], nobody()).items():
+            kind = links_text.split(r)[0]
+            if f.get("hidden") and kind in KINDS:
+                out[r] = "a letter" if kind == "mail" else f"a private {KINDS[kind].word.lower()}"
+    return out
+
+
 def written(text: str, person: Person) -> str:
     """A text of a helper with marks where it names things by a number, an address or a name that is only one thing. Its words stay."""
     out, at = [], 0

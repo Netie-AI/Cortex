@@ -110,8 +110,8 @@
   /* ---- inside an open doc. The editor owns those letters, so only attributes are set and nothing in the text changes ---- */
   function dress(root) { for (const el of root.querySelectorAll(".dx-at:not([data-kind='figures'], [data-kind='web'])")) { if (!el.born) { el.born = Date.now(); chips.add(el); } want(el.dataset.to.slice(6)); dressed(el); } }
   function dressed(el) {
-    const f = FACES.get(el.dataset.to?.slice(6))?.v; if (!f) return; const shut = f.hidden || f.lost, name = short(f.name); el.classList.toggle("is-shut", !!shut); el.classList.toggle("is-gone", !!f.gone); el.classList.add("is-known"); el.style.setProperty("--i", picture(shut ? "shut" : f.icon));
-    if (name !== el.textContent) el.dataset.n = name; else delete el.dataset.n; if (f.state && !shut) el.dataset.s = f.state; else delete el.dataset.s; if (f.tone) el.dataset.t = f.tone; else delete el.dataset.t; el.setAttribute("aria-label", said(f)); el.removeAttribute("title");
+    const f = FACES.get(el.dataset.to?.slice(6))?.v; if (!f) return; const shut = f.hidden || f.lost; el.classList.toggle("is-shut", !!shut); el.classList.toggle("is-gone", !!f.gone); el.classList.add("is-known"); el.style.setProperty("--i", picture(shut ? "shut" : f.icon));
+    if (f.name !== el.textContent && !f.lost && el.asked !== f.name) { el.asked = f.name; el.dispatchEvent(new CustomEvent("netie-renamed", { bubbles: true })); }   /* the doc is read again: the server puts the name of now in it */ if (f.state && !shut) el.dataset.s = f.state; else delete el.dataset.s; if (f.tone) el.dataset.t = f.tone; else delete el.dataset.t; el.setAttribute("aria-label", said(f)); el.removeAttribute("title");
   }
 
   /* ---- opening: beside on a wide screen, in full on a phone ---- */
@@ -132,14 +132,14 @@
   const lines = (c) => c && (c.lines ? h("figure", { class: "ln-code" }, h("pre", { tabindex: "0", "aria-label": "Lines of code, read only" }, h("code", {}, c.lines.map((t, i) => h("span", { "data-n": c.first + i }, t + "\n")))), c.left > 0 && h("figcaption", {}, `${c.left} more lines are not shown`)) : h("p", { class: "ln-note" }, c.note));
   const DO = {
     done: ["Mark done", "check", async (d) => { const t = await api("/company/tasks/" + enc(d.rid)); await Co.save("tasks", t, { status: "done" }, `${d.rid} done`); }], undone: ["Not done yet", "undo", async (d) => { const t = await api("/company/tasks/" + enc(d.rid)); await Co.save("tasks", t, { status: "todo" }, `${d.rid} is to do again`); }],
-    due: ["Due", "date", (d, at) => new Promise((ok) => { Look.menu(at, Co.NEXT().map(([n, day]) => ({ text: n, icon: day ? "date" : "close", run: () => ok(Co.act(async () => { const t = await api("/company/tasks/" + enc(d.rid)); await Co.save("tasks", t, { due_on: day }, day ? `${d.rid} is due ${Co.niceDay(day)}` : `${d.rid} has no date now`); after(); })) })), { title: "Due" }); })],
+    due: ["Date", "date", (d, at) => new Promise((ok) => { Look.menu(at, Co.NEXT().map(([n, day]) => ({ text: n, icon: day ? "date" : "close", run: () => ok(Co.act(async () => { const t = await api("/company/tasks/" + enc(d.rid)); await Co.save("tasks", t, { due_on: day }, day ? `${d.rid} is due ${Co.niceDay(day)}` : `${d.rid} has no date now`); after(); })) })), { title: "Due" }); })],
     edit_task: ["Edit", "edit", async (d) => Co.taskForm(await api("/company/tasks/" + enc(d.rid)))], edit_deal: ["Edit", "edit", async (d) => Co.dealForm(await api("/company/deals/" + enc(d.rid)))], next_step: ["Next step", "date", async (d) => Co.nextStep(await api("/company/deals/" + enc(d.rid)))],
     new_task: ["New task", "tasks", (d) => Co.taskForm(null, { account_id: d.rid })], new_deal: ["New deal", "deals", (d) => Co.dealForm(null, { account_id: d.rid })], ask: ["Ask Netie", "netie", (d) => Co.askAbout(/^[ADJTNP]-/.test(d.rid) ? `${d.name} (${d.rid})` : `the ${d.word.toLowerCase()} ${d.name}`)],
     download: ["Download", "down", (d) => { const a = h("a", { href: d.url, download: "" }); doc.body.append(a); a.click(); a.remove(); }], see_moves: ["Its moves", "list", (d) => open_("stock/moves?item=" + enc(d.rid))], away: ["Open at GitHub", "open", (d) => go(d)],
   };
   const open_ = (to) => { if (!Look.beside(to)) Co.go(to); }, after = () => { stale(); if (Co.route().page === "thing") Co.refresh(); };
   function acts(d, small) {
-    return d.acts.filter((a) => DO[a]).map((a, i) => { const [text, icon, run] = DO[a]; return btn(small ? text : [Look.icon(icon), text], async (e) => { const at = e.currentTarget; if (a !== "due") card.end(); await Co.act(() => run(d, at)); if (["done", "undone"].includes(a)) after(); }, { class: (small ? "btn--small " : "") + (i === 0 && !small ? "btn--main" : small && i ? "btn--quiet" : "") }); });
+    return d.acts.filter((a) => DO[a] && !(small && /^edit_/.test(a))).map((a, i) => { const [text, icon, run] = DO[a]; return btn(small ? text : [Look.icon(icon), text], async (e) => { const at = e.currentTarget; if (a !== "due") card.end(); await Co.act(() => run(d, at)); if (["done", "undone"].includes(a)) after(); }, { class: (small ? "btn--small " : "") + (i === 0 && !small ? "btn--main" : small && i ? "btn--quiet" : "") }); });
   }
   const mark = (f) => h("span", { class: "ln-mark", "data-t": f.tone || null }, f.state);
   const card = {

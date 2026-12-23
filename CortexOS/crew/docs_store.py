@@ -89,11 +89,43 @@ def one_line(value: Any, limit: int, what: str = "This") -> str:
 def findable(row: Mapping[str, Any]) -> dict[str, Any]:
     """A doc as the one search takes it: its words, and what they link to."""
     blocks = json.loads(row["blocks"])
-    raw = "\n".join([b.get("t", "") for b in blocks if b["k"] != "code"] + [c for b in blocks for r in b.get("rows", ()) for c in r])
     return {
         "kind": "doc", "id": row["id"], "title": row["title"] or UNTITLED, "text": "\n".join(docs_text.text_of(b) for b in blocks), "where": "Docs", "go": f"docs/{row['id']}", "at": row["changed_at"],
-        "said": links_text.refs_in(raw),
+        "said": links_text.refs_in(_marked_text(blocks)),
     }  # fmt: skip
+
+
+def _marked_text(blocks: list[Block]) -> str:
+    return "\n".join([str(b.get("t", "")) for b in blocks if b["k"] != "code"] + [c for b in blocks for r in b.get("rows", ()) for c in r])
+
+
+def _relabelled(blocks: list[Block], labels: Mapping[str, str]) -> list[Block]:
+    if not labels:
+        return blocks
+    out = []
+    for b in blocks:
+        if "rows" in b:
+            b = {**b, "rows": [[links_text.relabel(c, labels) for c in r] for r in b["rows"]]}
+        elif b["k"] != "code" and "](netie:" in str(b.get("t", "")):
+            b = {**b, "t": links_text.relabel(b["t"], labels)}
+        out.append(b)
+    return out
+
+
+def _sheltered(blocks: list[Block]) -> list[Block]:
+    """Before it is kept, where everybody reads it: a link to something private keeps no name in the text."""
+    from CortexOS.crew import links
+
+    refs = links_text.labels_in(_marked_text(blocks))
+    return _relabelled(blocks, links.kept_labels(refs)) if refs else blocks
+
+
+def for_reader(doc: dict[str, Any], person: Any) -> dict[str, Any]:
+    """The doc as this person gets it: each link with its name of now, or without one when they may not open it."""
+    from CortexOS.crew import links
+
+    refs = links_text.labels_in(_marked_text(doc["blocks"]))
+    return {**doc, "blocks": _relabelled(doc["blocks"], links.labels(refs, person))} if refs else doc
 
 
 class DocsStore:
@@ -201,7 +233,7 @@ class DocsStore:
     def _keep(self, db: sqlite3.Connection, row: Mapping[str, Any] | None, doc_id: str, title: str, blocks: list[Block], who: str, why: str = "") -> int:
         """The doc as it is from now on, its version and its links."""
         at = activity.now()
-        title, blocks = secret_mask.kept(title), secret_mask.kept(blocks)
+        title, blocks = secret_mask.kept(title), secret_mask.kept(_sheltered(blocks))
         md = docs_text.to_md(blocks)
         said = json.dumps(blocks, ensure_ascii=False)
         number = row["version"] + 1 if row else 1
@@ -272,6 +304,9 @@ class DocsStore:
                         base_title, base = _unpack(point["body"])
                         break
                 kept = json.loads(row["blocks"])
+                # Each reader gets the words of a link as they are for them. What two people wrote is compared with the same words in all three.
+                same = links_text.labels_in(_marked_text(kept))
+                base, mine, kept = (_relabelled(x, same) for x in (base, mine, kept))
                 merged, clashes = docs_text.merge(base, mine, kept, who)
                 name, other = docs_text.merge_text(base_title, title, row["title"], raw=True)
                 if other is not None:

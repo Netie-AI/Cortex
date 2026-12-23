@@ -4,16 +4,14 @@
 .ln:hover, .dx-at.is-known:hover { background: color-mix(in srgb, var(--main) 18%, transparent); }
 .ln::before, .dx-at.is-known::before { content: "\2060"; margin-right: .26em; padding-left: 1.02em; background: currentColor; -webkit-mask: var(--i) center / 1.02em 1.02em no-repeat; mask: var(--i) center / 1.02em 1.02em no-repeat; opacity: .82; }
 /* the state: a word first, a small sign with it, and only then a colour */
-.ln[data-s]::after, .dx-at.is-known[data-s]:not([data-n])::after { content: "\200b" attr(data-s); margin-left: .42em; color: var(--mute); font-size: max(12px, .84em); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ln[data-t="good"]::after, .dx-at.is-known[data-t="good"]:not([data-n])::after { content: "\200b\2713\fe0e\00a0" attr(data-s); color: var(--good); }
-.ln[data-t="late"]::after, .dx-at.is-known[data-t="late"]:not([data-n])::after { color: var(--bad); font-weight: 650; }
-.ln[data-t="wait"]::after, .dx-at.is-known[data-t="wait"]:not([data-n])::after { color: var(--ask); }
-.ln[data-t="busy"]::after, .dx-at.is-known[data-t="busy"]:not([data-n])::after { color: var(--ink); }
+.ln[data-s]::after, .dx-at.is-known[data-s]::after { content: "\200b" attr(data-s); margin-left: .42em; color: var(--mute); font-size: max(12px, .84em); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ln[data-t="good"]::after, .dx-at.is-known[data-t="good"]::after { content: "\200b\2713\fe0e\00a0" attr(data-s); color: var(--good); }
+.ln[data-t="late"]::after, .dx-at.is-known[data-t="late"]::after { color: var(--bad); font-weight: 650; }
+.ln[data-t="wait"]::after, .dx-at.is-known[data-t="wait"]::after { color: var(--ask); }
+.ln[data-t="busy"]::after, .dx-at.is-known[data-t="busy"]::after { color: var(--ink); }
 .ln.is-shut, .dx-at.is-known.is-shut { background: none; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--mute); font-weight: 400; cursor: default; }
 .ln.is-gone, .dx-at.is-known.is-gone { background: none; color: var(--mute); font-weight: 400; text-decoration: line-through; text-decoration-thickness: 1px; cursor: default; }
 .ln.is-gone::after, .dx-at.is-known.is-gone::after { display: inline-block; text-decoration: none; }
-/* in a doc the stored words stay in the text; when the thing has another name now, that name is drawn over them */
-.dx-at.is-known[data-n] { font-size: 0; } .dx-at.is-known[data-n]::before { font-size: 15px; } .dx-at.is-known[data-n]::after { content: attr(data-n); font-size: var(--ln-size, 1rem); } .dx-at.is-known[data-n][data-s]::after { content: attr(data-n) "\00a0 " attr(data-s); }
 /* until the server vouches for it, and when it cannot be asked: only its words */
 .ln-w { color: inherit; text-decoration: none; }
 /* words from outside that name something here: a dotted line under their own letters, and never the look of a chip */

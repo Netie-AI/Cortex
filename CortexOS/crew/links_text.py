@@ -8,7 +8,7 @@ without this app: a page shows the name of now.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from urllib.parse import parse_qs, quote, unquote
 
 _HEX = r"[0-9a-f]{12}"
@@ -178,8 +178,21 @@ def plain(text: str) -> str:
     return MARK.sub(lambda m: unescaped(m[1]), text) if "](netie:" in text else text
 
 
+def labels_in(text: str) -> dict[str, str]:
+    """What each thing is called where it is marked, the first time."""
+    out: dict[str, str] = {}
+    for m in MARK.finditer(text):
+        out.setdefault(m[2], unescaped(m[1]))
+    return out
+
+
+def relabel(text: str, labels: Mapping[str, str]) -> str:
+    """The same text with other words in its marks. A mark of something that ``labels`` does not know stays."""
+    return MARK.sub(lambda m: mark(m[2], labels[m[2]]) if m[2] in labels else m[0], text) if "](netie:" in text else text
+
+
 def mark(ref: str, label: str) -> str:
     """The mark for one thing. The label cannot end the mark or start another one."""
-    said = " ".join("".join(c if c.isprintable() else " " for c in label).split())[:120] or "a link"
+    said = " ".join("".join(c if c.isprintable() else " " for c in label).split())[:160] or "a link"
     safe = re.sub(r"([\\\[\]*`~])", r"\\\1", said)
     return f"[{safe}](netie:{ref})"
