@@ -227,3 +227,27 @@ def test_a_drawing_and_a_computer_leave_the_talk_its_room(tmp_path: Path, monkey
         app.close()
         stand.close()
         computers._CURRENT = None
+
+
+def test_every_page_of_the_menu_is_found_by_its_name(app: Joined, browser: Any) -> None:
+    seen = Seen(app, browser, app.owner)
+    page = seen.go("#/today", "#rail a[data-page=stock]")
+    names = page.evaluate("[...document.querySelectorAll('#rail a[data-page]')].map((a) => a.querySelector('span').textContent.trim())")
+    assert {"Warehouse", "Apps", "Flows", "Computers", "My laptop"} <= set(names)
+    page.keyboard.press("Control+k")
+    listed = page.evaluate("[...document.querySelectorAll('#finder [role=option] > span')].map((e) => e.textContent)")
+    assert not [n for n in names if n not in listed]
+    page.keyboard.type("warehouse")
+    page.wait_for_selector("#finder [role=option]:first-of-type >> text=Warehouse")
+    assert page.locator("#finder [role=option]", has_text="Ask Netie").count() == 1
+    page.keyboard.press("Enter")
+    page.wait_for_url("**/app#/stock")
+    assert seen.wrong == []
+
+
+def test_a_long_name_stays_in_its_column_when_a_flow_asks(app: Joined, browser: Any) -> None:
+    app.owner.post("/crew/company/accounts", json={"name": "Syarikat Perniagaan Sentosa Jaya Abadi Makmur Sejahtera Sdn Bhd (Cawangan Pelabuhan Klang Utara)", "status": "customer"})
+    made = app.owner.post("/crew/flows", json={"say": "Look at the customers, ask me first, and make an Excel list"}).json()
+    app.owner.post(f"/crew/flows/{made['id']}/run", json={})
+    page = Seen(app, browser, app.owner).go("#/flows/" + made["id"], ".fw-ask td")
+    assert page.evaluate("[...document.querySelectorAll('.fw-ask td')].filter((t) => t.scrollWidth > t.clientWidth + 1).map((t) => t.innerText)") == []
