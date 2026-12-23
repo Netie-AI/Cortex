@@ -20,8 +20,8 @@ from itertools import pairwise, permutations
 from math import factorial
 from typing import Any
 
-CARD_W, CARD_H = 164, 108
-GAP_X, GAP_Y = 52, 24
+CARD_W, CARD_H = 176, 134
+GAP_X, GAP_Y = 48, 24
 LANE = 14  # the height of a line's own way past a layer
 BAND_GAP = 64
 DOWN_H, DOWN_GAP, RAIL = 72, 28, 18

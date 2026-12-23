@@ -754,13 +754,16 @@ def _day_word(t: str, came: list[str] | None) -> str:
 
 _NAMES = {
     ("read_tasks", "late"): "Late jobs", ("read_tasks", "today"): "Due today", ("read_tasks", ""): "Open tasks", ("read_customers", "quiet"): "Quiet customers", ("read_customers", ""): "Customers", ("read_deals", "stuck"): "Deals without a next step", ("read_deals", ""): "Open deals", ("read_deals", "won"): "Deals won",
-    ("read_calendar", ""): "What is in the calendar", ("read_room", ""): "What the team said", ("look_at_stock", "runs_out"): "What runs out", ("look_at_stock", "expires"): "What is close to its date", ("look_at_stock", "waiting"): "Who waits for stock", ("look_at_stock", "buy"): "What to order", ("look_at_stock", ""): "The stock",
+    ("read_calendar", ""): "The calendar", ("read_room", ""): "What the team said", ("look_at_stock", "runs_out"): "What runs out", ("look_at_stock", "expires"): "What is close to its date", ("look_at_stock", "waiting"): "Who waits for stock", ("look_at_stock", "buy"): "What to order", ("look_at_stock", ""): "The stock",
 }  # fmt: skip
 
 
 def _name(sources: list[tuple[str, dict[str, Any]]], makes: list[tuple[str, dict[str, Any]]], world: World) -> str:
-    does, given = sources[0] if sources else ("read_figures", {})
     kinds = [d for d, _ in makes]
+    if len(sources) > 1 and "make_slides" not in kinds:
+        names = [_name([s], [], world) for s in sources]
+        return f"{', '.join([names[0], *(netie_work.lower_first(n) for n in names[1:-1])])} and {netie_work.lower_first(names[-1])}"
+    does, given = sources[0] if sources else ("read_figures", {})
     if "make_slides" in kinds:
         return "The film" if "write_film" in kinds else "The business slides"
     if does == "read_figure":
@@ -773,7 +776,7 @@ def _name(sources: list[tuple[str, dict[str, Any]]], makes: list[tuple[str, dict
         first = clean(given["question"], 50).rstrip("?")
     else:
         first = _NAMES.get((does, given.get("which", ""))) or _NAMES.get((does, "")) or ACTIONS[does][0]
-    return first + (", one line each" if "write_lines" in kinds else ", in short" if "write_note" in kinds else f" and {len(sources) - 1} more" if len(sources) > 1 else "")
+    return first + (", one line each" if "write_lines" in kinds else ", in short" if "write_note" in kinds else "")
 
 
 def by_rules(sentence: str, world: World) -> tuple[Body, list[str]]:

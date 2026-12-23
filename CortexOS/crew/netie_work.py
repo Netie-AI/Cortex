@@ -662,7 +662,8 @@ def _cells(source: Any) -> set[Decimal]:
 def _wrong_words(text: str, pool: set[Decimal], said: list[str], source: Any) -> list[str]:
     """What a model wrote that neither the rows nor the named messages hold."""
     out = [f"{n:,} is not in your data." for n in sorted(_numbers(text)) if n not in pool]
-    known = plain_key(" ".join([*said, *(str(v) for v in _leaves(source) if isinstance(v, str))]))
+    # Not plain_key: that is for one name and keeps only its first letters, and a table has many.
+    known = " ".join(re.sub(r"[\W_]+", " ", " ".join([*said, *(str(v) for v in _leaves(source) if isinstance(v, str))])).lower().split())
     for name in re.findall(r"(?<![.!?] )(?<!^)\b[A-Z][\w'-]+(?: [A-Z][\w'-]+)*", text):
         words = [w for w in name.split() if w not in _NOT_NAMES]
         if words and plain_key(" ".join(words)) not in known:

@@ -34,22 +34,24 @@ _BROKEN = (company.CompanyError, tables_store.TableError, docs_store.DocError, c
 
 #: name, one of them, its small drawing, where its page is
 KINDS: dict[str, tuple[str, str, str, str]] = {
-    "customers": ("Customers", "customer", "customers", "customers"), "people": ("People there", "person", "people", "customers"), "deals": ("Deals", "deal", "deals", "deals"), "tasks": ("Tasks", "task", "tasks", "tasks"), "projects": ("Projects", "project", "projects", "plan"),
+    "customers": ("Customers", "customer", "customers", "customers"), "people": ("Contacts", "contact", "people", "customers"), "deals": ("Deals", "deal", "deals", "deals"), "tasks": ("Tasks", "task", "tasks", "tasks"), "projects": ("Projects", "project", "projects", "plan"),
     "notes": ("Notes", "note", "note", "customers"), "events": ("Calendar", "event", "calendar", "calendar"), "docs": ("Docs", "doc", "doc", "docs"), "papers": ("Past work", "document", "papers", "past"), "figures": ("Figures", "figure", "figure", "numbers"), "files": ("Files made", "file", "files", "numbers"),
-    "tables": ("Tables", "table", "table", "tables"), "items": ("Items in stock", "item", "stock", "stock"), "places": ("Places", "place", "places", "stock"), "orders": ("Orders", "order", "orders", "stock"), "work": ("Work that is drawn", "piece of work", "work", "flows"),
+    "tables": ("Tables", "table", "table", "tables"), "items": ("Items in stock", "item", "stock", "stock"), "places": ("Places", "place", "places", "stock"), "orders": ("Orders", "order", "orders", "stock"), "work": ("Flows", "flow", "work", "flows"),
 }  # fmt: skip
 _RECORD = {"customers": "accounts", "people": "people", "deals": "deals", "tasks": "tasks", "projects": "projects", "notes": "notes"}
 #: from, to, the column that points there, and what it says
 _POINTS = [
-    ("people", "customers", "account_id", "work at a customer"), ("deals", "customers", "account_id", "are with a customer"), ("tasks", "customers", "account_id", "are for a customer"), ("projects", "customers", "account_id", "are for a customer"), ("notes", "customers", "account_id", "are about a customer"),
-    ("tasks", "deals", "deal_id", "belong to a deal"), ("tasks", "projects", "project_id", "belong to a project"), ("notes", "deals", "deal_id", "are about a deal"), ("notes", "projects", "project_id", "are about a project"),
+    ("people", "customers", "account_id", "at a customer"), ("deals", "customers", "account_id", "with a customer"), ("tasks", "customers", "account_id", "for a customer"), ("projects", "customers", "account_id", "for a customer"), ("notes", "customers", "account_id", "about a customer"),
+    ("tasks", "deals", "deal_id", "that belong to a deal"), ("tasks", "projects", "project_id", "that belong to a project"), ("notes", "deals", "deal_id", "about a deal"), ("notes", "projects", "project_id", "about a project"),
 ]  # fmt: skip
 _KIND_OF = {"accounts": "customers", "people": "people", "deals": "deals", "tasks": "tasks", "projects": "projects", "docs": "docs", "notes": "notes", "figures": "figures"}
 
 
-def _n(n: int, kind: str) -> str:
-    one = KINDS[kind][1]
-    return f"{n:,} {one if n == 1 else {'person': 'people', 'piece of work': 'pieces of work'}.get(one, one + 's')}"
+def said(a: Mapping[str, Any], x: Mapping[str, Any]) -> str:
+    """One line of the map in words: 8 of 9 tasks for a customer."""
+    noun = f"rows in {a['name']}" if a["id"].startswith("table:") else KINDS[a["kind"]][1] + "s"
+    part = "All" if x["n"] == a["count"] > 1 else f"{x['n']:,} of"
+    return f"{part} {a['count']:,} {noun} {x['words']}"
 
 
 class Map:
@@ -79,6 +81,8 @@ class Map:
         for name, read in (("customers and work", self._record), ("the calendar", self._calendar), ("docs", self._docs), ("tables", self._tables), ("the warehouse", self._stock), ("past work", self._papers), ("figures", self._figures), ("files", self._files), ("drawn work", self._work)):
             self.part(name, read)
         things = list(self.things.values())
+        for x in self.links:
+            x["text"] = said(self.things[x["from"]], x)
         return {"things": things, "links": self.links, "missing": self.missing, "empty": not any(t["count"] for t in things)}
 
     # -- each part, counted where it lives
@@ -113,7 +117,7 @@ class Map:
         today = self.flows.today()
         self.put("events", n, f"{len(store.between(today, today, store.home, self.me.id)['items']):,} today" if n else "")
         for r in about:
-            self.link("events", _KIND_OF.get(r["k"], ""), r["n"], f"are about a {KINDS[_KIND_OF[r['k']]][1]}" if r["k"] in _KIND_OF else "")
+            self.link("events", _KIND_OF.get(r["k"], ""), r["n"], f"about a {KINDS[_KIND_OF[r['k']]][1]}" if r["k"] in _KIND_OF else "")
 
     def _docs(self) -> None:
         store = docs_store.current()
@@ -122,7 +126,7 @@ class Map:
             rows = db.execute("SELECT l.kind, COUNT(DISTINCT l.doc_id) AS n FROM doc_links l JOIN docs d ON d.id = l.doc_id AND d.gone_at IS NULL GROUP BY l.kind").fetchall()
         self._later = [(r["kind"], r["n"]) for r in rows]
         for r in rows:
-            self.link("docs", _KIND_OF.get(r["kind"], ""), r["n"], f"speak of a {KINDS[_KIND_OF[r['kind']]][1]}" if r["kind"] in _KIND_OF else "")
+            self.link("docs", _KIND_OF.get(r["kind"], ""), r["n"], f"that speak of a {KINDS[_KIND_OF[r['kind']]][1]}" if r["kind"] in _KIND_OF else "")
 
     _later: list[tuple[str, int]] = []
 
@@ -143,7 +147,7 @@ class Map:
                 for c in ties[t["id"]]:
                     n = sum(1 for x in cells if x.get(c["id"]))
                     to = _KIND_OF.get(c["to"], "") or f"table:{c['to']}"
-                    words = f'name {"a " + KINDS[to][1] if to in KINDS else "a row"} under "{clean(c["name"], 40)}"'
+                    words = f'that name {"a " + KINDS[to][1] if to in KINDS else "a row"} under "{clean(c["name"], 40)}"'
                     self.link(f"table:{t['id']}", to, n, words)
         if not rows:
             self.put("tables", 0)
@@ -156,11 +160,11 @@ class Map:
         out = [i for i in seen["items"].values() if i["runs"]["state"] in {"out", "soon"}]
         self.put("items", len(seen["items"]), f"{len(out):,} run out soon" if out else "")
         self.put("places", len(seen["places"]))
-        self.link("items", "places", len({b[2] for b in seen["boxes"]}), "lie in a place")
+        self.link("items", "places", len({b[2] for b in seen["boxes"]}), "that lie in a place")
         if seen["orders"]:
             self.put("orders", len(seen["orders"]), "open")
-            self.link("orders", "items", sum(1 for o in seen["orders"] if o["lines"]), "name what they want")
-            self.link("orders", "customers", sum(1 for o in seen["orders"] if o.get("account")), "are for a customer")
+            self.link("orders", "items", sum(1 for o in seen["orders"] if o["lines"]), "that say what they want")
+            self.link("orders", "customers", sum(1 for o in seen["orders"] if o.get("account")), "for a customer")
 
     def _papers(self) -> None:
         if n := past_work.current().documents(self.me.id, limit=1)["total"]:
@@ -172,7 +176,7 @@ class Map:
             ready = [t for t in view.get("tiles") or [] if isinstance(t, Mapping) and t.get("status") == "ok"]
             self.put("figures", len(ready), "from your business data" if ready else "")
             docs = dict(self._later).get("figures", 0)
-            self.link("docs", "figures", docs, "show a figure")
+            self.link("docs", "figures", docs, "with a figure in them")
 
     def _files(self) -> None:
         with outputs.current()._db() as db:
@@ -203,8 +207,7 @@ class Map:
                 continue
             a, b = self.things[x["from"]], self.things[x["to"]]
             other = b if x["from"] == thing else a
-            of = a["count"]
-            ties.append({"id": other["id"], "name": other["name"], "text": f"{x['n']:,} of {of:,} {a['name'].lower() if a['kind'] != 'tables' else 'rows in ' + a['name']} {x['words']}"})
+            ties.append({"id": other["id"], "name": other["name"], "text": said(a, x)})
         return {**t, "newest": newest, "links": ties, "do": self._do(t), "ask": self._ask(t)}
 
     def _newest(self, t: Mapping[str, Any]) -> list[dict[str, Any]]:

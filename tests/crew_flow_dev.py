@@ -78,10 +78,7 @@ def app(folder: Path, model: Callable[[str, str, int], str] | None = None, *, dm
     calendar_store.configure(folder)
     past_work.configure(folder)
     netie_loop.configure(None, None)
-    from CortexOS.crew.netie_routes import build_netie_router
-
     crew.runtime = None
-    made.include_router(build_netie_router(crew))
     made.include_router(build_flow_router(crew))
     if model is not None:
         flow_make.current().ask = lambda: model

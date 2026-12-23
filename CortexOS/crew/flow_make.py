@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 import threading
 import time
@@ -137,10 +138,22 @@ def face(step: Mapping[str, Any], world: World) -> dict[str, str]:
 # -- a small look at what a step gave -----------------------------------------------------------------
 
 
+_NAMING = re.compile(r"\b(?:what|customer|deal|item|product|title|name|company|supplier|driver|who|vehicle|task title)\b", re.I)
+_TELLING = re.compile(r"\b(?:due|on|date|day|amount|overdue|total|how many|left|quantity|time|stage|state|last news|page)\b", re.I)
+
+
+def _telling(columns: list[str], rows: list[Mapping[str, Any]]) -> list[str]:
+    """The two or three columns that say the most at a glance: who or what, then when or how much."""
+    full = [c for c in columns if any(r.get(c) not in (None, "") for r in rows[:20])] or columns
+    ranked = sorted(full, key=lambda c: (0 if _NAMING.search(human(c)) else 1 if _TELLING.search(human(c)) else 2, full.index(c)))
+    first = [c for c in ranked if _NAMING.search(human(c))][:1]
+    return (first + [c for c in ranked if _TELLING.search(human(c)) and c not in first] + [c for c in ranked if c not in first and not _TELLING.search(human(c))])[:3]
+
+
 def glance(got: Any) -> dict[str, Any]:
     """What a card shows when it is done: a few rows, a slide, a line of words."""
     if isinstance(got, Mapping) and got.get("kind") == "table":
-        cols = [c for c in got["columns"] if any(r.get(c) not in (None, "") for r in got["rows"][:20])][:3] or list(got["columns"][:3])
+        cols = _telling(list(got["columns"]), got["rows"])
         n = max(got.get("row_count") or 0, len(got["rows"]))
         return {"kind": "rows", "columns": [human(c) for c in cols], "rows": [[clean(r.get(c), 40) for c in cols] for r in got["rows"][:3]], "total": n, "text": f"{n:,} row{'' if n == 1 else 's'}" if n else "Nothing found"}
     if isinstance(got, list):
@@ -150,10 +163,14 @@ def glance(got: Any) -> dict[str, Any]:
         return {"kind": "text", "text": f"{len(ready)} figure{'' if len(ready) == 1 else 's'}", "more": ", ".join(ready[:4])}
     if isinstance(got, Mapping) and got.get("form") == "slides":
         n = len(got["slides"])
-        return {"kind": "slide", "slide": got["slides"][min(1, n - 1)] if n else None, "text": f"{n} slides"}
+        telling = next((s for s in got["slides"] if s.get("bars")), None) or next((s for s in got["slides"][1:] if s.get("kpis")), None) or (got["slides"][0] if n else None)
+        return {"kind": "slide", "slide": telling, "text": f"{n} slides"}
     if isinstance(got, Mapping) and got.get("form") == "table":
-        at = [i for i in range(len(got["columns"])) if any(r[i] for r in got["rows"][:20])][:3]
+        names = [c["name"] for c in got["columns"]]
+        at = [names.index(c) for c in _telling(names, [dict(zip(names, r, strict=True)) for r in got["rows"][:20]])]
         return {"kind": "rows", "columns": [got["columns"][i]["name"] for i in at], "rows": [[clean(r[i], 40) for i in at] for r in got["rows"][:3]], "total": got["total"], "text": f"{got['total']:,} row{'' if got['total'] == 1 else 's'}" + (", in Excel" if got.get("file") else "")}
+    if isinstance(got, Mapping) and got.get("parts"):
+        return {"kind": "parts", "names": [clean(p["title"], 60) for p in got["parts"]], "text": f"{len(got['parts'])} drafts"}
     if isinstance(got, Mapping) and got.get("lines"):
         return {"kind": "lines", "lines": [{"to": clean(x["to"], 40), "text": clean(x["text"], 120)} for x in got["lines"][:2]], "text": f"{len(got['lines'])} line{'' if len(got['lines']) == 1 else 's'}"}
     text = str((got.get("text") or got.get("body") or got.get("title") or "") if isinstance(got, Mapping) else got)
@@ -375,10 +392,11 @@ class Flows:
 
     # -- drawing and changing
 
-    def draw(self, sentence: Any, me: Person, *, room: str = "", owner: str | None = None) -> dict[str, Any]:
+    def draw(self, sentence: Any, me: Person, *, name: str = "", room: str = "", owner: str | None = None) -> dict[str, Any]:
         said = clean(sentence, flow_words.MAX_WORDS)
         world = self.world(me)
         body, notes, by = flow_words.draw(said, world, self.asker())
+        body = {**body, "name": clean(name, 80) or body["name"]}
         return self.new(body, me, say=said, notes=notes, room=room, owner=owner, world=world) | {"drawn_by": by}
 
     def new(self, body: Mapping[str, Any], me: Person, *, say: str = "", notes: Iterable[str] = (), room: str = "", owner: str | None = None, world: World | None = None) -> dict[str, Any]:
@@ -649,7 +667,7 @@ class Flows:
                 if does == "ask_person":
                     rows = inputs["table"]
                     if rows["rows"]:
-                        ask = {"step": sid, "question": inputs["question"], "columns": [{"key": c, "name": human(c)} for c in rows["columns"][:6]], "rows": [[clean(r.get(c), 120) for c in rows["columns"][:6]] for r in rows["rows"][:FULL]], "total": len(rows["rows"])}
+                        ask = {"step": sid, "question": inputs["question"], "columns": [{"key": c, "name": human(c)} for c in rows["columns"][:6]], "rows": [[clean(r.get(c), 120) for c in rows["columns"][:6]] for r in rows["rows"][:FULL]], "total": len(rows["rows"]), "first": [i for c in _telling(list(rows["columns"][:6]), rows["rows"]) for i, x in enumerate(rows["columns"][:6]) if x == c]}
                         mine.update(state="you", began=activity.now(), why="", do="")
                         self._put(run_id, state=ASKS, steps=json.dumps(steps), ask=json.dumps(ask))
                         return

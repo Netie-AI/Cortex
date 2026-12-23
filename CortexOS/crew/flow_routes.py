@@ -85,7 +85,7 @@ def build_flow_router(crew: CrewApp) -> APIRouter:
     def draw(body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
         with _plain():
             me = _writer()
-            return now().draw(words(body, "say"), me)
+            return now().draw(words(body, "say"), me, name=str(body.get("name") or ""))
 
     @router.get("/runs/{run_id}")
     def run(run_id: str, since: int = -1) -> dict[str, Any]:
