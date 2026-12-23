@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from CortexOS.crew import apps, day, flow_make, laptop_link, pointer_hands
+from CortexOS.crew import apps, day, flow_make, laptop, laptop_link, pointer_hands
 from tests.crew_joined import Joined
 from tests.crew_netie_fake import call
 from tests.test_crew_shared import press, waiting
@@ -161,3 +162,37 @@ def packed(files: dict[str, bytes]) -> bytes:
 
     head = json.dumps([{"path": k, "size": len(v)} for k, v in files.items()]).encode()
     return struct.pack(">I", len(head)) + head + b"".join(files.values())
+
+
+# -- somebody else's laptop --------------------------------------------------------------------------------------------
+
+
+def test_nobody_looks_at_a_laptop_by_writing_into_its_owners_job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A look needs no card. So it is only for a job that the owner of the laptop alone has written in."""
+    monkeypatch.setenv("CORTEX_COMPUTER_CONTROL", "1")
+    monkeypatch.setattr(laptop, "_current", None)
+    app, looked = Joined(tmp_path, monkeypatch), []
+
+    async def see(owner: str, _args: Any, _helper: str = "", **_more: Any) -> str:
+        looked.append(owner)
+        return "secretword on the screen of Ann"
+
+    try:
+        ann = app.ann.get("/crew/signin/me").json()["person"]["id"]
+        monkeypatch.setattr(laptop.current(), "_mine", lambda owner: {"id": "one", "owner_name": "Ann Member"} if owner == ann else None)
+        monkeypatch.setattr(laptop.current(), "see", see)
+        space = app.ann.post("/crew/bots", json={"name": "Stock helper"}).json()["id"]
+        look = call("mcp_pointer_desktop_see", window="excel")
+        app.model.room = [look, "Seen."]
+        app.ann.post(f"/crew/spaces/{space}/messages", json={"text": "look at my list"})
+        app.idle(space)
+        assert looked == [ann], app.told(space)
+        app.model.slow, app.model.room = 1.0, [call("my_tasks"), look, "Seen."]
+        app.ann.post(f"/crew/spaces/{space}/messages", json={"text": "what is there to do?"})
+        time.sleep(0.4)
+        app.ben.post(f"/crew/spaces/{space}/messages", json={"text": "and look at her screen"})
+        app.idle(space)
+        assert looked == [ann] and "Ann Member" in app.told(space)[-1] and app.told(space)[-1].startswith("DENIED"), app.told(space)
+    finally:
+        app.close()
+        laptop._current = None
