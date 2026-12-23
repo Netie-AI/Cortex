@@ -113,7 +113,7 @@ All of these lines were put into a scratch copy and `tests/test_crew_laptop_join
 3. `runtime.py`, in `_run_tool`. Linking a laptop is what switches it on; the saved switch of Pointer on this computer stays as it is:
    `armed = bool(client and (client.spec.armed or getattr(client, "armed_here", False) is True))`
 4. `bots_routes.py`, `_pointer_status`, after the line about `master_on`: `mine = laptop.current().status(laptop.asker())` and `if mine is not None: return mine`.
-5. `signin.py`: `"/crew/laptop"` in `PARTS`, and in `PUBLIC`: `| {("POST", f"/crew/laptop/link/{p}") for p in ("pair", "poll", "tell", "take", "done", "bye")}`. Their proof is the laptop's own key. Any list of open doors in `tests/test_crew_signin.py` gets the same six.
+5. `signin.py`: `"/crew/laptop"` in `PARTS`, and in `PUBLIC`: `| {("POST", f"/crew/laptop/link/{p}") for p in ("pair", "poll", "tell", "take", "done", "bye")}`. Their proof is the laptop's own key. They answer 401 to anybody without a key, so in `tests/test_crew_signin.py` it becomes `ALLOWED = {(p, m) for m, p in signin.PUBLIC if not p.startswith("/crew/laptop/link/")}`.
 6. `care.py`, `DATABASES`: `"laptop.db": "linked laptops",`. There is no other file on the server.
 7. `helper_kinds.py`, `USES["computer"]`: the words may become `"My laptop, asks you each time"`. The tools stay. No new tool names, so nothing for `SEEN_BY`, `WAYS`, `INTERNAL_TOOLS`, `ROOM_TOOLS`. `desktop_do` stays in `ALWAYS_ASK_TOOLS`.
 8. `app.html`: `<link rel="stylesheet" href="/co-laptop.css" />`, `<script src="/co-laptop.js"></script>` after `co-past.js`, and in the rail beside Skills:
