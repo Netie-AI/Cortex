@@ -43,6 +43,11 @@ def test_another_website_cannot_draw(app: Joined) -> None:
     assert app.ann.post("/crew/constructor/start", content="thing=t-order", headers={"content-type": "text/plain"}).status_code in {400, 415, 422}
 
 
+def test_it_is_a_part_of_the_customer_app_only(app: Joined, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CREW_AUDIENCE", "operator")
+    assert app.owner.get("/crew/constructor").status_code == 404
+
+
 def test_from_a_press_to_a_kept_routine_and_nobody_sees_a_drawing(app: Joined) -> None:
     made = app.ann.post("/crew/constructor/start", json={"figure": "m-sales", "by": "t-customer", "down": True, "at": "08:00", "days": ["mon"]})
     assert made.status_code == 201, made.text

@@ -1141,8 +1141,8 @@ def _changed(body: Body, words: str, t: str, world: World) -> Body | None:
             body["at"], heard = said_time or body["at"] or at or "08:00", True
         elif said_time:
             body["at"], heard = said_time, True
-    if not less and not heard and body == was and (more := constructor_words.named_in(t, world.onto(), strict=world.things_first)[0]):
-        for does, given in more:  # a thing of the map that is not in it yet is read beside the rest
+    if not less and not heard and body == was and (also := constructor_words.named_in(t, world.onto(), strict=world.things_first)[0]):
+        for does, given in also:  # a thing of the map that is not in it yet is read beside the rest
             body = add_source(body, does, given)
     return None if not heard and {k: body[k] for k in ("name", "at", "days", "steps")} == {k: was[k] for k in ("name", "at", "days", "steps")} else body
 

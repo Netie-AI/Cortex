@@ -180,7 +180,7 @@ def _figure(raw: Mapping[str, Any], state: str) -> dict[str, Any] | None:
     if row is None:
         return None
     now = re.fullmatch(r"Right now this is (.+)\.", _text(raw.get("example")))
-    return {**row, "on": _text(raw.get("counted_on"), 200), "formula": _text(raw.get("formula"), 400), "unit": _text(raw.get("unit"), 40), "latest": _text(raw.get("as_of"), 80), "now": now[1] if now else "", "warning": _text(raw.get("warning")), "by": []}
+    return {**row, "on": _text(raw.get("counted_on"), 200), "formula": _text(raw.get("formula"), 400), "unit": _text(raw.get("unit"), 40), "latest": _text(raw.get("as_of"), 80), "now": _text(raw.get("now"), 60) or (now[1] if now else ""), "warning": _text(raw.get("warning")), "by": []}
 
 
 def _link(raw: Mapping[str, Any], state: str) -> dict[str, Any] | None:
@@ -354,6 +354,13 @@ class _Maps:
             self.silent.clear()
             self.columns.clear()
 
+    def learned(self, space: str, ident: str, other: Any, columns: Iterable[str]) -> None:
+        with self.lock:
+            self.columns.pop((space, ident, str(other or "")), None)
+            self.columns[space, ident, str(other or "")] = list(columns)
+            while len(self.columns) > 500:
+                del self.columns[next(iter(self.columns))]
+
     def get(self, space: str, age: float, wait: int) -> Onto:
         if not space or not business_ask.configured():
             return Onto()
@@ -365,7 +372,7 @@ class _Maps:
             if onto is not None and age and now - at < age:
                 return onto
             since, why = self.silent.get(space, (0.0, ""))
-            if not (why and age and now - since < DOWN_S):
+            if not (why and now - since < min(DOWN_S, age)):
                 try:
                     fresh = read(space, wait)
                 except OutputError as exc:
@@ -386,8 +393,9 @@ class _Maps:
 maps = _Maps()
 
 
-def page() -> Onto:
-    return maps.get(companies.current(), PAGE_S, WAIT_S)
+def page(again: bool = False) -> Onto:
+    """``again``: a person asked to look now. Twice in two seconds is once."""
+    return maps.get(companies.current(), 2.0 if again else PAGE_S, WAIT_S)
 
 
 def peek() -> Onto:
@@ -470,7 +478,7 @@ def _read_thing(ctx: Ctx, w: dict[str, Any]) -> dict[str, Any]:
         _rests_on(got, first=row, things=[beside] if beside else [])
     out = _table(got, row["name"] + (f" with its {beside['name']}" if beside else ""))
     if out["columns"]:
-        maps.columns[space, row["id"], str(w.get("beside") or "")] = list(out["columns"])
+        maps.learned(space, row["id"], w.get("beside"), out["columns"])
     return out
 
 
@@ -493,7 +501,7 @@ def _read_measure(ctx: Ctx, w: dict[str, Any]) -> dict[str, Any]:
         if numbers:  # DMS writes the figure last, after what it is split by
             out = netie_work._sort(out, numbers[-1], True)
     if out["columns"]:
-        maps.columns[space, row["id"], str(w.get("by") or "")] = list(out["columns"])
+        maps.learned(space, row["id"], w.get("by"), out["columns"])
     return out
 
 

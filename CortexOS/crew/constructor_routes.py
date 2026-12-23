@@ -13,7 +13,6 @@ from fastapi import APIRouter, Depends
 
 from CortexOS.crew import (
     ask_model,
-    companies,
     constructor,
     constructor_draw,
     flow_make,
@@ -21,7 +20,7 @@ from CortexOS.crew import (
     flow_things,
 )
 from CortexOS.crew.activity_routes import customer_gate, json_object
-from CortexOS.crew.constructor import CONFIRMED, WAIT_S, Onto
+from CortexOS.crew.constructor import CONFIRMED, Onto
 from CortexOS.crew.flow_routes import _plain, _writer
 from CortexOS.crew.flow_words import MAX_WORDS
 from CortexOS.crew.netie_brain import BrainError, Person, clean
@@ -104,7 +103,7 @@ def build_constructor_router(loop: ask_model.Loop) -> APIRouter:
         """The map. ``focus``: one thing and what it is linked to. ``now``: ask DMS again."""
         with _plain():
             me, wide = person(), max(1, min(across, 8))
-            onto = constructor.maps.get(companies.current(), 0.0, WAIT_S) if now else constructor.page()
+            onto = constructor.page(now)
             return {**seen(onto, wide, focus[:200]), "here": kept_here(me, wide), "sources": sources(), "can_change": me.role != "viewer"}
 
     @router.post("/say", status_code=201)

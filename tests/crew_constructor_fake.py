@@ -135,7 +135,7 @@ class Knows:
             "space_id": space, "as_of": "2026-12-23T06:00:00Z",
             "things": [{"id": i["item_id"], "name": i["title"], "says": i["says"], "key": i["key"], "rows": len(c.rows[i["item_id"]]), "fields": [{"name": k, "type": "text"} for k in c.rows[i["item_id"]][0]], "usable": "not_used" not in i, "why": i.get("not_used", "")} for i in ok if i["kind"] == "object"],
             "links": [{"id": i["item_id"], "name": i["title"], "from": ids.get(i["from"], ""), "to": ids.get(i["to"], ""), "on": i["on"], "usable": "not_used" not in i, "why": i.get("not_used", "")} for i in ok if i["kind"] == "link"],
-            "figures": [{"id": i["item_id"], "name": i["title"], "says": i["says"], "counted_on": ids.get(i["counted_on"], ""), "unit": i["unit"], "formula": i["formula"], "as_of": i["as_of"], "usable": "not_used" not in i, "why": i.get("not_used", "")} for i in ok if i["kind"] == "measure"],
+            "figures": [{"id": i["item_id"], "name": i["title"], "says": i["says"], "counted_on": ids.get(i["counted_on"], ""), "unit": i["unit"], "formula": i["formula"], "as_of": i["as_of"], "now": i["example"].removeprefix("Right now this is ").rstrip("."), "usable": "not_used" not in i, "why": i.get("not_used", "")} for i in ok if i["kind"] == "measure"],
         }  # fmt: skip
 
     def answer(self, question: str, space: str) -> dict[str, Any]:

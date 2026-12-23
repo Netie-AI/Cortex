@@ -102,6 +102,7 @@ def test_the_small_list_is_used_when_dms_has_it(w: World) -> None:
     onto = w.map()
     assert w.knows.reads == ["/v1/ontology/confirmed"] and onto.state == TOLD
     assert set(onto.things) == {"t-customer", "t-item", "t-order", "t-line", "t-count", "t-warehouse"} and set(onto.figures["m-sales"]["by"]) == {"t-order", "t-item", "t-customer", "t-warehouse"}
+    assert onto.figures["m-sales"]["now"] == "7,738 RM"
     assert w.flows.world(ME).onto().things["t-order"]["fields"] == ["order_no", "name", "day"]
 
 
@@ -355,6 +356,8 @@ def test_a_hostile_name_is_a_name_and_nothing_else(w: World, name: str) -> None:
     onto = w.map()
     row = onto.things["t-bad"]
     assert len(row["name"]) <= 80 and row["name"].isprintable() and onto.things["t-order"]["use"]
+    if len(name) > constructor.LONGEST or "\u202e" in name or not name:
+        assert not row["use"]
     w.say("show me every order")  # the others are found as before
     if not row["use"]:
         assert row["why"]
@@ -365,6 +368,19 @@ def test_a_hostile_name_is_a_name_and_nothing_else(w: World, name: str) -> None:
     assert flow["steps"][0]["does"] == "read_thing" and flow["steps"][1]["does"] == "show_rows"
     w.run(flow)
     assert w.knows.asked[-1][1] == constructor.thing_question(row["ask"])
+
+
+def test_a_viewer_draws_nothing_also_behind_the_door(w: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from CortexOS.crew import constructor_routes, flow_routes
+
+    for where in (constructor_routes, flow_routes):
+        monkeypatch.setattr(where, "person", lambda: Person("v", "Vic", "viewer"))
+    client = TestClient(w.app)
+    assert client.post("/crew/constructor/start", json={"thing": "t-order"}).status_code == 403
+    assert client.post("/crew/constructor/say", json={"say": "list every order"}).status_code == 403
+    assert client.get("/crew/constructor").json()["can_change"] is False
 
 
 # -- said in words ---------------------------------------------------------------------------------------------------------
@@ -395,6 +411,13 @@ def test_words_for_what_is_not_there_are_refused_by_name(w: World, words: str, n
     with pytest.raises(BrainError) as why:
         w.say(words)
     assert f'"{name}"' in str(why.value)
+
+
+def test_a_word_that_is_nearly_a_name_is_another_word(w: World) -> None:
+    w.c.thing("t-supplies", "Supplies", "id", 4)
+    for words in ("show me the suppliess", "show me every warehoused", "list the ordeals"):
+        with pytest.raises(BrainError):
+            w.say(words)
 
 
 def test_a_sentence_with_two_parts_and_a_question(w: World) -> None:
