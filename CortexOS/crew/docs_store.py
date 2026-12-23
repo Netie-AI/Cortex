@@ -570,7 +570,7 @@ def run_tool(name: str, args: Any, who: str) -> str:
             title = one_line(args.get("title"), 200, "The title")
             if not title or not text.strip():
                 raise DocError("Give the doc a title and some text.")
-            made = store.new(title, helper, md=text, unread=True)
+            made = store.new(title, helper, blocks=_with_links(docs_text.from_md(text)), unread=True)
             return f"Made the doc {json.dumps(made['title'], ensure_ascii=False)} (id {made['id']}). The person opens it at #/docs/{made['id']}."
         got = store.suggest(str(args.get("doc") or ""), args.get("why"), args.get("changes"), helper)
         return f"{got['changes']} suggested in doc {got['doc']}. Nothing has changed yet: the person accepts or leaves each one at #/docs/{got['doc']}."
@@ -579,6 +579,21 @@ def run_tool(name: str, args: Any, who: str) -> str:
     except sqlite3.Error as exc:
         log.warning("docs tool %s failed: %s", name, exc)
         return "DENIED: the docs could not be used just now"
+
+
+def _with_links(blocks: list[Block]) -> list[Block]:
+    """What a helper named by its number, its address or its one name becomes a link, for what the whole company may see. The words stay."""
+    from CortexOS.crew import links
+
+    everybody = links.nobody()
+    try:
+        return [
+            b if b["k"] in {"code", "hr"} else {**b, "rows": [[links.written(c, everybody) for c in r] for r in b["rows"]]} if b["k"] == "table" else {**b, "t": links.written(b.get("t", ""), everybody)}
+            for b in blocks
+        ]  # fmt: skip
+    except sqlite3.Error:
+        log.warning("docs: the links of a new doc could not be looked up")
+        return blocks
 
 
 def _read(doc: Mapping[str, Any], start: str) -> str:

@@ -33,7 +33,7 @@ const Co = (() => {
   /* ---- talking to the server ---- */
   class Fail extends Error { constructor(text, status, why = "") { super(text); this.status = status; this.why = why; } }   /* why: the server's one word for it, when a page says it in its own way */
   const OFFLINE = "Netie did not answer. Check that it is running and that you are connected, then try again.";
-  let offline = false;
+  let offline = false; const QUIET = /^\/links\/|\/(save|left|now|seen|used)$/;
   function setOffline(now) { if (offline === now) return; offline = now; document.body.classList.toggle("is-offline", now); drawOffline(); }
   async function api(path, opt = {}) {
     let res; const { json, ...rest } = opt;
@@ -47,6 +47,7 @@ const Co = (() => {
       throw new Fail(why || (res.status === 404 ? "That is not here any more, or this part is not switched on." : "That did not work (code " + res.status + "). Try again."), res.status, res.headers.get("x-crew-why") || "");
     }
     const type = res.headers.get("content-type") || "";
+    if (rest.method && rest.method !== "GET" || json !== undefined) if (!QUIET.test(path)) Co.links?.stale();   /* something may have changed: names and states that are on screen are asked again */
     return res.status === 204 ? null : type.includes("json") ? res.json() : res;
   }
   const qs = (o) => { const s = new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== "")).toString(); return s ? "?" + s : ""; };
@@ -178,7 +179,7 @@ const Co = (() => {
     if (f.options) {
       input = h("select", { id, name: f.name, required: f.required }, f.options.map(([k, t]) => h("option", { value: k, selected: String(k) === String(v) }, t)));
       if (v !== "" && !f.options.some(([k]) => String(k) === String(v))) input.append(h("option", { value: v, selected: true }, who(String(v))));
-    } else input = h(f.type === "area" ? "textarea" : "input", { id, name: f.name, type: f.type === "area" ? null : f.type || "text", required: f.required, maxlength: f.max || (f.type === "date" ? null : 300), inputmode: f.mode, placeholder: f.placeholder, value: v });
+    } else input = h(f.type === "area" ? "textarea" : "input", { id, name: f.name, type: f.type === "area" ? null : f.type || "text", "data-links": f.links, required: f.required, maxlength: f.max || (f.type === "date" ? null : 300), inputmode: f.mode, placeholder: f.placeholder, value: v });
     return h("div", { class: "field" + (f.half ? " field--half" : "") }, h("label", { for: id }, f.label), f.hint && h("small", { class: "mute" }, f.hint), input);
   }
   /* spec: {title, intro, fields, values, ok, submit, remove} ; submit gets only what the person changed when editing. */
@@ -208,7 +209,7 @@ const Co = (() => {
       title: task ? `${shortId(task)} ${title(task)}` : "New task", ok: task ? "Save" : "Add task", values: task ? { ...task, priority: String(task.priority ?? 0), blocked_by: [].concat(task.blocked_by || []).join(", ") } : null,
       fields: [{ name: "title", label: "What needs doing", required: true, value: preset.title }, { name: "status", label: "Where it is", options: STATUS, value: preset.status || "todo", half: true }, { name: "priority", label: "How pressing", options: PRIORITY, value: preset.priority || "0", half: true },
         { name: "due_on", label: "Due", type: "date", value: preset.due_on, half: true }, { name: "owner", label: "Who does it", options: who_, value: preset.owner ?? "me", half: true }, { name: "account_id", label: "Customer", options: acc, value: preset.account_id },
-        { name: "blocked_by", label: "Waiting for another task", hint: "Its short number, such as T-12", max: 80 }, { name: "detail", label: "Notes", type: "area", max: 4000 }],
+        { name: "blocked_by", label: "Waiting for another task", hint: "Its short number, such as T-12", max: 80 }, { name: "detail", label: "Notes", type: "area", max: 4000, links: true }],
       submit: async (f) => { const v = orNull(f); if ("priority" in v) v.priority = Number(v.priority); if ("blocked_by" in v) v.blocked_by = v.blocked_by ? v.blocked_by.split(/[,\s]+/).filter(Boolean) : []; if (task && !Object.keys(v).length) return; if (!task) { if (!v.blocked_by.length) delete v.blocked_by; for (const k of Object.keys(v)) if (v[k] === null) delete v[k]; if (preset.source) v.source = preset.source; } await save("tasks", task, v, task ? "Task saved" : "Task added"); },
       remove: task && { run: () => save("tasks", task, null, "Task deleted") },
     });
@@ -220,7 +221,7 @@ const Co = (() => {
     return form({
       title: deal ? title(deal) : "New deal", ok: deal ? "Save" : "Add deal", values: deal ? { ...deal, title: title(deal) } : null,
       fields: [{ name: "title", label: "What it is", required: true, placeholder: "50 office chairs", value: preset.title }, { name: "account_id", label: "Customer", options: acc, value: preset.account_id }, { name: "amount", label: "Worth", mode: "decimal", half: true, max: 20 }, { name: "currency", label: "Currency", options: CURRENCIES, value: lastCurrency, half: true },
-        { name: "next_step", label: "Next step", placeholder: "Call to agree the date" }, { name: "next_on", label: "When", type: "date", half: true }, { name: "stage", label: "Stage", options: STAGES, value: preset.stage || "lead", half: true }, { name: "owner", label: "Who looks after it", options: who_, value: "me" }, { name: "about", label: "Notes", type: "area", max: 4000 }],
+        { name: "next_step", label: "Next step", placeholder: "Call to agree the date" }, { name: "next_on", label: "When", type: "date", half: true }, { name: "stage", label: "Stage", options: STAGES, value: preset.stage || "lead", half: true }, { name: "owner", label: "Who looks after it", options: who_, value: "me" }, { name: "about", label: "Notes", type: "area", max: 4000, links: true }],
       submit: async (f, now) => { if (f.amount && !f.currency) f.currency = now.currency; if (f.amount) { if (units(f.amount) === null) throw new Fail("Write the amount in digits, such as 1250.50", 422); f.amount = f.amount.replace(/,/g, ""); } if (f.currency) lastCurrency = f.currency; const v = orNull(f); if (deal && !Object.keys(v).length) return; if (!deal) for (const k of Object.keys(v)) if (v[k] === null) delete v[k]; await save("deals", deal, v, deal ? "Deal saved" : "Deal added"); },
       remove: deal && { run: () => save("deals", deal, null, "Deal deleted") },
     });
@@ -228,7 +229,7 @@ const Co = (() => {
   function accountForm(acc, preset = {}) {
     return form({
       title: acc ? "Edit " + acc.name : "New customer", ok: acc ? "Save" : "Add customer", values: acc || null,
-      fields: [{ name: "name", label: "Name", required: true, max: 200, value: preset.name }, { name: "phone", label: "Phone", type: "tel", half: true }, { name: "email", label: "Email", type: "email", half: true }, { name: "status", label: "Relationship", options: RELATION, value: "customer", half: true }, { name: "website", label: "Website", half: true }, { name: "address", label: "Address", type: "area", max: 500 }, { name: "about", label: "Notes", type: "area", max: 4000 }],
+      fields: [{ name: "name", label: "Name", required: true, max: 200, value: preset.name }, { name: "phone", label: "Phone", type: "tel", half: true }, { name: "email", label: "Email", type: "email", half: true }, { name: "status", label: "Relationship", options: RELATION, value: "customer", half: true }, { name: "website", label: "Website", half: true }, { name: "address", label: "Address", type: "area", max: 500 }, { name: "about", label: "Notes", type: "area", max: 4000, links: true }],
       submit: async (f) => { const v = orNull(f); if (acc && !Object.keys(v).length) return; if (!acc) for (const k of Object.keys(v)) if (v[k] === null) delete v[k]; const r = await save("accounts", acc, v, acc ? "Customer saved" : "Customer added"); if (!acc && r?.id !== undefined) go("customers/" + encodeURIComponent(r.id)); },
       remove: acc && { run: () => save("accounts", acc, null, "Customer deleted"), after: () => go("customers") },
     });
@@ -259,9 +260,10 @@ const Co = (() => {
   const askAbout = (what) => Look.dock.open(`About ${what}: `);
   const NEXT = () => [["Today", iso()], ["Tomorrow", plusDays(1)], ["Next Monday", plusDays(((8 - new Date().getDay()) % 7) || 7)], ["No date", null]];
   /* The same actions as the buttons, for a right click or the menu key. */
-  const taskMenu = (t) => [{ text: "Open", icon: "open", key: "Enter", run: () => act(() => taskForm(t)) }, { text: "Ask Netie about this", icon: "netie", run: () => askAbout(`task ${shortId(t)}, ${title(t)}`) }, "-", ...STATUS.map(([k, n], i) => ({ text: n, icon: mini(k), key: String(i + 1), on: t.status === k, run: () => t.status !== k && setStatus(t, k) })), "-",
+  const details = (ref) => ({ text: "Details, and what links here", icon: "list", run: () => Co.links.open("thing/" + ref) });
+  const taskMenu = (t) => [{ text: "Open", icon: "open", key: "Enter", run: () => act(() => taskForm(t)) }, details("tasks/" + t.id), { text: "Ask Netie about this", icon: "netie", run: () => askAbout(`task ${shortId(t)}, ${title(t)}`) }, "-", ...STATUS.map(([k, n], i) => ({ text: n, icon: mini(k), key: String(i + 1), on: t.status === k, run: () => t.status !== k && setStatus(t, k) })), "-",
     ...NEXT().map(([n, d]) => ({ text: n === "No date" ? n : "Due " + n.toLowerCase().replace("monday", "Monday"), icon: "date", off: (t.due_on || null) === d, run: () => act(() => quick("tasks", t, { due_on: d }, d ? `${shortId(t)} is due ${due(d).text.toLowerCase().replace(/^[a-z]+day$/, (w) => w[0].toUpperCase() + w.slice(1))}` : `${shortId(t)} has no date now`)) })), "-", { text: "Delete", icon: "bin", bad: true, run: () => act(async () => { await save("tasks", t, null, "Task deleted"); await refresh(); }) }];
-  const dealMenu = (d) => [{ text: "Open", icon: "open", key: "Enter", run: () => act(() => dealForm(d)) }, { text: "Set next step", icon: "date", run: () => act(() => Co.nextStep(d)) }, d.account_id && { text: "Open the customer", icon: "customers", run: () => go("customers/" + encodeURIComponent(d.account_id)) }, { text: "Ask Netie about this", icon: "netie", run: () => askAbout("the deal " + title(d)) }, "-", ...STAGES.map(([k, n]) => ({ text: n, on: d.stage === k, run: () => d.stage !== k && moveDeal(d, k) })), "-", { text: "Delete", icon: "bin", bad: true, run: () => act(async () => { await save("deals", d, null, "Deal deleted"); await refresh(); }) }];
+  const dealMenu = (d) => [{ text: "Open", icon: "open", key: "Enter", run: () => act(() => dealForm(d)) }, details("deals/" + d.id), { text: "Set next step", icon: "date", run: () => act(() => Co.nextStep(d)) }, d.account_id && { text: "Open the customer", icon: "customers", run: () => go("customers/" + encodeURIComponent(d.account_id)) }, { text: "Ask Netie about this", icon: "netie", run: () => askAbout("the deal " + title(d)) }, "-", ...STAGES.map(([k, n]) => ({ text: n, on: d.stage === k, run: () => d.stage !== k && moveDeal(d, k) })), "-", { text: "Delete", icon: "bin", bad: true, run: () => act(async () => { await save("deals", d, null, "Deal deleted"); await refresh(); }) }];
   const moveDeal = (d, stage) => act(() => quick("deals", d, { stage }, `${title(d)} moved to ${word(STAGES, stage)}`));
   const moreBtn = (label, items) => h("button", { type: "button", class: "icon more", "aria-label": "Actions for " + label, "aria-haspopup": "menu", onclick: (e) => { e.stopPropagation(); Look.menu(e.currentTarget, items(), { title: label }); } }, Look.icon("more"));
 
@@ -320,6 +322,8 @@ const Co = (() => {
     const q = r.q.toString(); history.replaceState(null, "", `#/${r.page}${r.id ? "/" + encodeURIComponent(r.id) : ""}${q ? "?" + q : ""}`);
   }
   const setFilter = (change) => { setQuery(change); return refresh(); };
+  /* Pages of one thing that end with "What links here". */
+  const hex = (kind) => (id) => /^[0-9a-f]{12}$/.test(id) ? kind + "/" + id : "", LINKED = { docs: hex("docs"), flows: hex("flows"), apps: hex("apps"), skills: (id) => /^[\w-]+$/.test(id) && id !== "new" ? "skills/" + id : "", films: (id) => /^[0-9a-f]{32}$/.test(id) ? "films/" + id : "", past: (id) => id.startsWith("doc/") ? "past/" + id.slice(4) : "" };
   let turn = 0, shown = "", last = { page: "", id: "" };
   /* Puts a finished page on screen. The same page keeps its place and focus and its rows glide; another page goes in, out or across. */
   function swap(inner, r, same) {
@@ -342,7 +346,7 @@ const Co = (() => {
   function mark(r) { document.querySelectorAll("#rail a[data-page]").forEach((a) => a.dataset.page === (pages[r.page]?.under || r.page) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")); slide(); }
   function bar(r, inner) {
     const deep = !!r.id && !["setup", "helpers", "messages"].includes(r.page) && !(r.page === "docs" && ["files", "snippets", "forms"].includes(r.id)), name = inner?.querySelector("[data-record]")?.textContent || pages[r.page]?.title || "Helpers";
-    $("barName").textContent = name; $("barBack").hidden = !deep; $("barBack").href = "#/" + (pages[r.page]?.under || r.page); $("barBack").setAttribute("aria-label", "Back to " + (pages[pages[r.page]?.under || r.page]?.title || "the list")); $("bar").classList.remove("is-over");
+    $("barName").textContent = name; $("barBack").hidden = !deep; const up = pages[r.page]?.up?.(r) || pages[r.page]?.under || r.page; $("barBack").href = "#/" + up; $("barBack").setAttribute("aria-label", "Back to " + (pages[up.split("/")[0]]?.title || "the list")); $("bar").classList.remove("is-over");
   }
   async function show(fresh_) {
     const r = route(), me = ++turn, box = $("page"), here = r.page + "/" + r.id, same = here === shown;
@@ -362,6 +366,7 @@ const Co = (() => {
       inner.replaceChildren(empty(e.status === 0 ? "No connection" : e.status === 404 ? "Nothing at this address" : e.status === 403 ? "Not open here" : "This page could not be loaded", e.message, btn("Try again", () => show(), { class: "btn--main" }), e.status === 404 && r.id ? link("Back to " + pages[r.page].title, "#/" + r.page, "btn") : null));
     }
     clearTimeout(wait); if (me !== turn) return;
+    const about = LINKED[r.page]?.(r.id); if (about && inner.querySelector("[data-record]")) inner.append(Co.links.back(about));
     const done = swap(inner, r, same), now = route(); shown = now.page === r.page ? now.page + "/" + now.id : here; last = r; await done; fresh = null;   /* Set up writes its own id into the address while it draws */
   }
   /* Draws the page again from what it already holds, for a change that is still being saved. */
@@ -452,7 +457,7 @@ const Co = (() => {
   }
   /* Waits for a pause in typing. */
   const later = (fn, ms = 250) => { let t; return (e) => { clearTimeout(t); const v = e.target.value.trim(); t = setTimeout(() => fn(v), ms); }; };
-  return { h, add, svg, btn, link, api, later, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, more, start, count, Fail,
+  return { details, h, add, svg, btn, link, api, later, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, more, start, count, Fail,
     set today(fn) { today = fn; }, set owners(v) { lastOwners = v; }, find: () => {} };
 })();
 addEventListener("DOMContentLoaded", () => Co.start());

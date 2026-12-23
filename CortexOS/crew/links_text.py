@@ -95,6 +95,8 @@ def ref_of(address: str) -> str:
         return _id("rows", f"{rest}.{q['row']}")
     if page == "numbers":
         return _id("figures", q.get("figure", ""))
+    if page == "stock" and rest.startswith("items/"):
+        return _id("items", rest[6:])
     if page == "stock":
         return _id("places", q["at"]) if q.get("at") else ""
     if page == "plan":

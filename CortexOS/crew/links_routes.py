@@ -73,8 +73,9 @@ def build_links_router(crew: CrewApp, *, figures: Callable[[], Mapping[str, Any]
         return links_about.about(ref_of(ref), who)
 
     @router.get("/back")
-    def back(ref: str, after: int = 0, who: Person = Depends(me)) -> dict[str, Any]:
-        return links.back(ref_of(ref), who, after=min(max(after, 0), 400))
+    def back(ref: str, after: int = 0, lists: int = 1, who: Person = Depends(me)) -> dict[str, Any]:
+        """``lists=0``: without the tasks, deals, people and notes that belong to it, for a page that lists them itself."""
+        return links.back(ref_of(ref), who, after=min(max(after, 0), 400), lists=bool(lists))
 
     @router.get("/pick")
     def pick(q: str = "", who: Person = Depends(me)) -> dict[str, Any]:

@@ -132,7 +132,7 @@
 
     /* ---- what lies over the text: who is here, clashes, table and line buttons ---- */
     drawFaces() { const seen = new Map(); for (const w of this.who) if (!seen.has(w.name + w.me)) seen.set(w.name + w.me, w); this.faces.replaceChildren(...[...seen.values()].slice(0, 5).map((w) => h("span", { class: "dx-face", title: (w.me ? "You, in another window" : w.name) + " has this open", style: `--c:${hue(w.me ? "me" : w.name)}` }, w.me ? "You" : first(w.name)))); this.lay(); }
-    after() { if (!this.root) return; showFigures(this.ed.el); this.lay(); }
+    after() { if (!this.root) return; showFigures(this.ed.el); Co.links.dress(this.ed.el); this.lay(); }
     lay() { if (this.laying || !this.root) return; this.laying = requestAnimationFrame(() => { this.laying = 0; if (this.root.isConnected) this.drawOver(); }); }
     drawOver() {
       const out = [], top_ = (el) => el.offsetTop; for (const b of this.ed.blocks) { if (!b.also) continue; const el = this.ed.els.get(b.id), name = b.also === "person" ? "In another window" : by(b.also), end = (blocks) => this.ed.commit(blocks, null), bare = ({ also, of, ...x }) => x;
@@ -175,7 +175,7 @@
       const low = c.q.toLowerCase(), put = (to, t) => () => { clear(); this.ed.put([{ t, m: "", to }, { t: " ", m: "", to: "" }]); }; clearTimeout(this.finding); this.finding = setTimeout(async () => { const [got, fig] = await Promise.all([api("/docs/mention" + Co.qs({ q: c.q })).catch(() => ({ items: [] })), figures()]); if (me !== this.asked) return; const figs = fig.figures.filter((f) => !low || f.title.toLowerCase().includes(low)).slice(0, low ? 5 : 3).map((f) => ({ text: f.title, more: `${f.text}${figDate(f) ? ", " + figDate(f) : ""}`, icon: "numbers", run: put("netie:figures/" + f.id, f.title) })); this.pop.show(this.ed.rect(), [...got.items.filter((x) => x.to !== "netie:docs/" + this.id).map((x) => ({ text: x.name, more: x.more, icon: KIND[x.kind]?.[1] || "file", run: put(x.to, x.name) })), ...figs], c.q ? "Link to" : "Link to a customer, deal, task, file or figure"); }, c.q ? 110 : 0);
     }
     follow(to, el, away) {
-      if (!to) return; if (to.startsWith("netie:")) { const [kind, id] = to.slice(6).split("/"); if (kind === "accounts") Co.go("customers/" + id); else if (kind === "docs") Co.go("docs/" + id); else if (kind === "figures") Co.go("numbers"); else if (kind === "projects") Co.go("plan?project=" + id); else if (kind === "files") Co.go("docs/files?q=" + enc(el.textContent)); else if (kind === "tasks") Co.act(async () => Co.taskForm(await api("/company/tasks/" + id))); else if (kind === "deals") Co.act(async () => Co.dealForm(await api("/company/deals/" + id))); return; }
+      if (!to) return; if (to.startsWith("netie:")) { const ref = to.slice(6); if (ref.startsWith("figures/")) Co.links.open("numbers?figure=" + enc(ref.slice(8))); else if (!/^web\/.*\./.test(ref)) Co.links.go(ref); return; }   /* a source of a research report opens its own small page, see co-web.js */
       const open = () => { const a = h("a", { href: T.safe(to), target: "_blank", rel: "noopener noreferrer" }); a.click(); }; if (away) { open(); return; } const s = { a: this.ed.pos(el.firstChild, 0), b: this.ed.pos(el.lastChild, el.lastChild.textContent.length), flat: false }; if (el.lastChild.nodeType !== 3) s.b = { ...s.a, o: s.a.o + el.textContent.length };
       Look.menu(el, [{ text: "Open " + to.replace(/^(https?:\/\/|mailto:)/, "").slice(0, 60), icon: "open", key: "Ctrl click", run: open }, { text: "Change the link", icon: "edit", run: () => this.askLink(s, to) }, { text: "Take the link off", icon: "close", run: () => this.ed.linkTo("", s) }]);
     }
@@ -304,5 +304,5 @@
   } });
   Look.key("/", "Put in a heading, list or table", null, "Docs"); Look.key("@", "Link to a customer, task, file or figure", null, "Docs"); Look.key(";", "Put in a snippet", null, "Docs"); for (const [k, t] of [["Ctrl B", "Bold"], ["Ctrl I", "Slanted"], ["Ctrl Enter", "Tick a checkbox"], ["Alt Shift Up", "Move the line up"]]) Look.key(k, t, null, "Docs");
   Look.command((q) => { const m = /^(?:new doc|doc|new note)\b\s*(.*)$/i.exec(q); return [...(m || /^doc/i.test(q) ? [{ name: m?.[1] ? "New doc: " + m[1] : "New doc", icon: "docs", go: () => newDoc(m?.[1] || "") }] : []), ...(q.length > 0 ? [{ last: true, name: `Search everything for "${q}"`, icon: "find", go: () => Co.go("docs/find?q=" + enc(q)) }] : [])]; });
-  Co.docs = { snippets: fieldSnippets, find: (q) => Co.go("docs/find?q=" + enc(q)), search: (q, kinds = "") => api("/docs/find" + Co.qs({ q, kinds })), open: () => live, rebase, about: (kind, id) => api("/docs" + Co.qs({ about: `${kind}/${id}` })) };
+  Co.docs = { snippets: fieldSnippets, find: (q) => Co.go("docs/find?q=" + enc(q)), Pop, search: (q, kinds = "") => api("/docs/find" + Co.qs({ q, kinds })), open: () => live, rebase, about: (kind, id) => api("/docs" + Co.qs({ about: `${kind}/${id}` })) };
 })();

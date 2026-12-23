@@ -18,8 +18,9 @@
   const smooth = () => Look.calm() ? "auto" : "smooth";
 
   /* ---- words: paragraphs, lists, bold and small tables, built as nodes ---- */
-  function rich(text) {
-    const bold = (s) => s.split(/\*\*([^*]+)\*\*/g).map((p, i) => i % 2 ? h("b", {}, p) : p.replace(/`([^`]+)`/g, "$1"));
+  /* still: words that are coming in at this moment. They are drawn again and again, so nothing in them is looked up yet. */
+  function rich(text, still = false) {
+    const say = (t) => Co.linked(t.replace(/`([^`]+)`/g, "$1"), { still }), bold = (s) => s.split(/\*\*([^*]+)\*\*/g).map((p, i) => i % 2 ? h("b", {}, say(p)) : say(p));
     const lines = String(text || "").replace(/\r/g, "").split("\n"), out = [], isNum = (v) => /^[A-Z$]{0,4}\s?-?[\d,]+(\.\d+)?%?$/.test(v) && /\d/.test(v);
     for (let i = 0; i < lines.length;) {
       const l = lines[i];
@@ -111,7 +112,7 @@
       const choice = (o, i) => { const b = h("button", { type: "button", class: "choice", "aria-pressed": q.many ? "false" : null, onclick: () => { if (!q.many) { answer({ picks: [o.id] }); return; } if (picks.has(o.id)) picks.delete(o.id); else picks.add(o.id); b.setAttribute("aria-pressed", String(picks.has(o.id))); } }, h("span", { class: "choice__n", "aria-hidden": "true" }, q.many ? icon("check") : i + 1), h("span", {}, h("b", {}, o.label), o.hint && h("small", {}, o.hint))); return b; };
       /* All of what would go out, in full: a long text scrolls, nothing is cut. */
       const all = q.shows?.length > 0 && h("dl", { class: "ask-q__all", tabindex: "0", "aria-label": "What everybody will see" }, q.shows.map((s) => h("div", {}, h("dt", {}, s.label), h("dd", {}, s.url ? h("a", { href: s.url, target: s.url.startsWith("#") ? null : "_blank", rel: "noopener" }, s.text) : s.text))));
-      el.replaceChildren(...[!bare && h("h3", {}, q.question), all, h("div", { class: "choices", role: "group", "aria-label": q.question }, q.options.map(choice)), h("div", { class: "ask-q__foot" }, own, (q.many || own) && btn("Send answer", give, { class: q.many ? "btn--main" : "" }), q.kind !== "share" && btn("Skip this", () => answer({ skip: true }), { class: "btn--quiet" }))].filter(Boolean));
+      el.replaceChildren(...[!bare && h("h3", {}, Co.linked(q.question)), all, h("div", { class: "choices", role: "group", "aria-label": q.question }, q.options.map(choice)), h("div", { class: "ask-q__foot" }, own, (q.many || own) && btn("Send answer", give, { class: q.many ? "btn--main" : "" }), q.kind !== "share" && btn("Skip this", () => answer({ skip: true }), { class: "btn--quiet" }))].filter(Boolean));
     }
     if (q.state === "open") open_(); else closed(q);
     el.press = (n) => { const b = el.querySelectorAll(".choice")[n]; if (b && !b.disabled) { b.click(); return true; } return false; };
@@ -177,7 +178,7 @@
     constructor(chat) {
       this.chat = chat; this.files = []; const Hear = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
       this.pick = h("input", { type: "file", multiple: true, hidden: true, onchange: () => { this.add([...this.pick.files]); this.pick.value = ""; } });
-      this.text = h("textarea", { rows: 1, maxlength: 8000, "data-k": "ms-say", "aria-label": "Message", placeholder: "Write to " + chat.name, oninput: () => { this.grow(); keep(chat.key, this.text.value); chat.face?.gaze?.(this.text.value ? "down" : "right"); }, onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !coarse()) { e.preventDefault(); this.el.requestSubmit(); } if (e.key === "Escape" && !this.text.value) this.text.blur(); }, onpaste: (e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); this.add(f); } } });
+      this.text = h("textarea", { rows: 1, maxlength: 8000, "data-links": true, "data-k": "ms-say", "aria-label": "Message", placeholder: "Write to " + chat.name, oninput: () => { this.grow(); keep(chat.key, this.text.value); chat.face?.gaze?.(this.text.value ? "down" : "right"); }, onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !coarse()) { e.preventDefault(); this.el.requestSubmit(); } if (e.key === "Escape" && !this.text.value) this.text.blur(); }, onpaste: (e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); this.add(f); } } });
       this.chips = h("div", { class: "ms-chips" }); this.mic = Hear && tool("mic", "Speak instead of typing", () => this.listen(Hear), { "aria-pressed": "false" });
       this.el = h("form", { class: "ms-write", onsubmit: (e) => { e.preventDefault(); this.send(); } }, this.chips, h("div", { class: "ms-write__r" }, tool("plus", "Add a file", () => this.pick.click()), this.pick, this.text, this.mic, this.go = h("button", { type: "submit", class: "icon ms-send", "aria-label": "Send", title: "Send (Enter)" }, icon("send"))));
       this.text.value = DRAFTS.get(chat.key) || ""; requestAnimationFrame(() => this.grow());
@@ -260,7 +261,7 @@
     }
     /* what each line is */
     ours(m) { return h("div", { class: "ms-you is-" + m.state }, h("div", { class: "ms-you__b" }, m.text || "Please look at this."), m.files.length > 0 && h("div", { class: "ms-you__f" }, m.files.map((f) => h("span", { class: "ms-chip" }, icon("file"), f.name))), h("p", { class: "ms-you__s", role: "status" }, m.state === "sending" ? "Sending" : m.state === "sent" ? "Sent" : ["Not sent. " + m.why + " ", h("button", { type: "button", class: "plain", onclick: () => this.say(m) }, "Try again"), " ", h("button", { type: "button", class: "plain", onclick: () => { this.own = this.own.filter((x) => x !== m); this.draw(); this.write.fill(m.text); } }, "Take it back")])); }
-    you(x) { return h("div", { class: "ms-you" }, x.to && h("small", {}, "To " + x.to), h("div", { class: "ms-you__b" }, x.text), x.files.length > 0 && h("div", { class: "ms-you__f" }, x.files.map((f) => chip(this.id, f))), h("time", {}, Co.clock(Co.stamp(x.at)))); }
+    you(x) { return h("div", { class: "ms-you" }, x.to && h("small", {}, "To " + x.to), h("div", { class: "ms-you__b" }, Co.linked(x.text)), x.files.length > 0 && h("div", { class: "ms-you__f" }, x.files.map((f) => chip(this.id, f))), h("time", {}, Co.clock(Co.stamp(x.at)))); }
     said(x) {
       const thumb = x.real && h("button", { type: "button", class: "ms-good", "aria-pressed": String(x.good), title: x.good ? "You marked this as good. Press to take it back" : "Good. It will do it like this again", "aria-label": "Good answer", onclick: () => Co.act(async () => { const on = thumb.getAttribute("aria-pressed") !== "true"; thumb.setAttribute("aria-pressed", String(on)); try { await post(`/bots/${enc(this.id)}/good`, { message_id: x.id, on }); Co.said(on ? "Noted. It will do it like this again" : "Taken back"); panel?.load(); } catch (err) { thumb.setAttribute("aria-pressed", String(!on)); throw err; } }) }, icon("thumb"));
       return h("div", { class: "ms-said" }, results(x.results), x.text && h("div", { class: "ms-said__t" }, rich(x.text)), x.files?.length > 0 && h("div", { class: "ms-files" }, x.files.map((f) => fileCard(this.id, { ...f, at: x.at }))), x.text && h("footer", {}, h("time", {}, Co.clock(Co.stamp(x.at))), thumb), x.real && Co.skills?.under(this.id, x.id));
@@ -277,7 +278,7 @@
     now(x, mine) {
       const el = this.nowEl ||= h("div", { class: "ms-said ms-live", role: "status" }), ask = this.view?.asks.length > 0, sending = !this.view?.busy && mine.some((m) => m.state === "sending"), key = JSON.stringify([x.results, this.live, this.view?.now, ask, sending]); if (this.nowWas === key) return el; this.nowWas = key;
       this.nowFace ||= Look.who(this.bot || { id: this.id }, { size: 26, look: "down" }); this.nowFace.set(ask ? "waiting" : sending ? "still" : "working");
-      el.replaceChildren(...[results(x.results, true), this.live ? h("div", { class: "ms-said__t" }, rich(this.live)) : h("p", { class: "ms-live__l" }, this.nowFace, h("span", {}, ask ? "Waiting for your yes" : sending ? `${this.name} is about to read it` : this.view?.now || "Thinking"))].filter(Boolean)); return el;
+      el.replaceChildren(...[results(x.results, true), this.live ? h("div", { class: "ms-said__t" }, rich(this.live, true)) : h("p", { class: "ms-live__l" }, this.nowFace, h("span", {}, ask ? "Waiting for your yes" : sending ? `${this.name} is about to read it` : this.view?.now || "Thinking"))].filter(Boolean)); return el;
     }
     hello() {
       const b = this.bot || {}, kind = KINDS.find((k) => b.job && b.job.endsWith(k.job)) || KINDS.find((k) => k.name === b.name);

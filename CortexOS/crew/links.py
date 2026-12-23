@@ -155,7 +155,7 @@ def _records(kind: str, shape: Callable[[Mapping[str, Any]], Face]) -> Callable[
 
 
 def _account(r: Mapping[str, Any]) -> Face:
-    state = {"prospect": "not yet", "past": "past"}.get(r["status"], "")
+    state = {"prospect": "prospect", "past": "past"}.get(r["status"], "")
     return {"name": r["name"], "state": state, "go": f"customers/{r['id']}"}
 
 
@@ -258,7 +258,7 @@ def _items(ids: Sequence[str], _me: Person) -> Seen:
     out: Seen = {}
     for r in rows:
         low = r["low"] is not None and r["there"] <= r["low"]
-        out[r["id"]] = {"name": r["name"], "state": "none left" if not r["there"] else stock.many(r["there"], r["unit"]) + (", low" if low else ""), "tone": "late" if low or not r["there"] else "", "gone": bool(r["gone_at"])}
+        out[r["id"]] = {"name": r["name"], "state": "none left" if not r["there"] else stock.many(r["there"], r["unit"]) + (", low" if low else ""), "tone": "late" if low or not r["there"] else "", "gone": bool(r["gone_at"]), "go": f"stock/items/{r['id']}"}
     return out
 
 
@@ -633,24 +633,39 @@ def _spots(text: str, person: Person, first: Mapping[str, Any], outside: bool, o
     return sorted(out)
 
 
+_BETWEEN = re.compile(r"[ ,:(\"'\u201c-]{1,4}")
+_SHUTS = {"(": ")", '"': '"', "\u201c": "\u201d", "'": "'"}
+
+
+def _with_name(text: str, a: int, b: int, name: str) -> tuple[int, int]:
+    """ "T-12, Call Mei" and "Call Mei (T-12)" are one thing and not two: the place of the number with the name beside it."""
+    low, size = name.casefold(), len(name)
+    m = _BETWEEN.match(text, b)
+    if m and text[m.end() : m.end() + size].casefold() == low and not text[m.end() + size : m.end() + size + 1].isalnum():
+        b = m.end() + size
+        return a, b + (1 if text[b : b + 1] and text[b] == _SHUTS.get(m[0][-1]) else 0)
+    lead = re.search(r"[ ,:(\"'\u201c\u201d-]{1,4}$", text[max(0, a - 4) : a])
+    if lead:
+        start = a - len(lead[0]) - size
+        if start >= 0 and text[start : start + size].casefold() == low and not text[max(0, start - 1) : start].isalnum():
+            return start, b + (1 if lead[0].endswith("(") and text[b : b + 1] == ")" else 0)
+    return a, b
+
+
 def _settled(text: str, spots: list[tuple[int, int, str, list[str]]], faces: Mapping[str, Face], outside: bool) -> list[Found]:
     out: list[Found] = []
     for a, b, how, refs in spots:
+        if out and a < out[-1]["b"]:
+            continue
         there = [r for r in refs if not (faces[r].get("hidden") or faces[r].get("lost") or faces[r].get("gone"))]
         if how in {"mark", "address", "code"} and not outside:
             out.append({"a": a, "b": b, "ref": refs[0]})  # the text points at it, so it says also when it cannot be opened
         elif len(there) == 1:
-            ref, name, was = there[0], faces[there[0]]["name"].casefold(), out[-1] if out else None
-            if was and was.get("ref") == ref and not outside and re.fullmatch(r"[ ,:(\"'\u201c\u201d-]{1,4}", text[was["b"] : a]):
-                # "T-12, Call Mei" and "Call Mei (T-12)" are one thing, not two
-                was["b"] = b + (1 if text[was["b"] : a].endswith("(") and text[b : b + 1] == ")" else 0)
-                continue
-            if how == "id" and not outside and (m := re.compile(r"[ ,:(\"'\u201c-]{1,4}").match(text, b)) and text[m.end() : m.end() + len(name)].casefold() == name:
-                b = m.end() + len(name)
-                b += 1 if text[b : b + 1] and text[b] in {"(": ")", '"': '"', "\u201c": "\u201d", "'": "'"}.get(m[0][-1], "") else 0
-            if was and a < was["b"]:
-                continue
-            out.append({"a": a, "b": b, "ref": ref})
+            if how == "id":
+                a, b = _with_name(text, a, b, faces[there[0]]["name"])
+                while out and out[-1]["b"] > a:  # the name before the number was found by itself, perhaps as one of two
+                    out.pop()
+            out.append({"a": a, "b": b, "ref": there[0]})
         elif len(there) > 1 and not outside:
             out.append({"a": a, "b": b, "many": there})
     return out
@@ -683,6 +698,7 @@ def found_in(text: Any, person: Person, *, outside: bool = False, own: Iterable[
 
 # -- what @ offers ----------------------------------------------------------------------------------------------------
 
+_NUMBERED = frozenset({"customer", "person", "deal", "task", "project"})
 _OFFERED = ("customer", "person", "deal", "task", "project", "doc", "table", "item", "order", "event", "mail", "flow", "app", "film", "file", "skill", "helper", past_work.KIND)
 
 
@@ -712,6 +728,8 @@ def offered(q: Any, person: Person, limit: int = 8) -> list[dict[str, Any]]:
         out.append({
             "to": f"netie:{ref}", "ref": ref, "name": face["name"], "kind": h["kind"], "word": face["word"], "icon": face["icon"], "more": ", ".join(filter(None, (_one(h["place"], 60), face["state"]))),
             "mark": links_text.mark(ref, label), "label": label, "private": private,
+            # in a field, where the letters themselves are seen: a name with its number reads well, and helpers know the number too
+            "say": f"{face['name']} ({h['id']})" if h["kind"] in _NUMBERED and "\n" not in face["name"] else links_text.mark(ref, label),
         })  # fmt: skip
         if len(out) >= limit:
             break
@@ -734,13 +752,30 @@ def _tell_apart(ref: str) -> str:
     return ""
 
 
+def written(text: str, person: Person) -> str:
+    """A text of a helper with marks where it names things by a number, an address or a name that is only one thing. Its words stay."""
+    out, at = [], 0
+    for f in found_in(text, person):
+        said = text[f["a"] : f["b"]]
+        if "ref" not in f or links_text.MARK.fullmatch(said):
+            continue
+        face = resolve([f["ref"]], person)[f["ref"]]
+        if not face.get("hidden"):
+            out += [text[at : f["a"]], links_text.mark(f["ref"], links_text.unescaped(said) if "/" not in said else face["name"])]
+            at = f["b"]
+    return "".join([*out, text[at:]])
+
+
 # -- what links here --------------------------------------------------------------------------------------------------
 
 _SHOWN = ("message", "note", "doc", "mail", past_work.KIND, "file", "event", "task", "deal", "project", "customer", "person", "order", "flow")
 LOOK_AT = 400
 
 
-def back(ref: str, person: Person, *, limit: int = 30, after: int = 0) -> dict[str, Any]:
+_LISTED = frozenset({"task", "deal", "person", "note", "project"})
+
+
+def back(ref: str, person: Person, *, limit: int = 30, after: int = 0, lists: bool = True) -> dict[str, Any]:
     """Everything that names this thing, newest first, as far as this person may see it. Nothing at all about a thing they may not."""
     none: dict[str, Any] = {"items": [], "more": False}
     kind, rid = links_text.split(ref)
@@ -758,7 +793,7 @@ def back(ref: str, person: Person, *, limit: int = 30, after: int = 0) -> dict[s
     out: list[dict[str, Any]] = []
     skip, more = max(0, after), False
     for r in sorted(rows.values(), key=lambda r: (r["at"], r["n"]), reverse=True):
-        if (r["kind"], r["id"]) == own or not index.shows(r, person.id):
+        if (r["kind"], r["id"]) == own or (not lists and r["how"] == "of" and r["kind"] in _LISTED) or not index.shows(r, person.id):
             continue
         to = REF_KIND.get(r["kind"], "")
         if to and not signin.may(person.role, "GET", KINDS[to].part):
@@ -812,5 +847,5 @@ def _back_line(r: Mapping[str, Any], face: Face, to: str) -> dict[str, Any]:
     title = _one(r["title"]) or said[:80] or r["place"]
     return {
         "ref": ref, "icon": about.icon if about else "messages", "word": about.word if about else "Message", "title": title, "place": _one(r["place"], 80), "text": "" if r["how"] == "of" or said.startswith(title[:40]) else said,
-        "go": f"thing/{ref}" if to in {"people", "deals", "tasks", "notes", "orders", "items", "files"} else r["go"], "at": r["at"], "how": r["how"], "outside": outside,
+        "go": f"thing/{ref}" if to in {"people", "deals", "tasks", "notes", "orders", "files"} else r["go"], "at": r["at"], "how": r["how"], "outside": outside,
     }  # fmt: skip

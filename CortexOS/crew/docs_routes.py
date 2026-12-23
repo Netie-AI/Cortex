@@ -432,10 +432,14 @@ def build_docs_router(
         title = got["title"] or docs_store.UNTITLED
         live = {f["id"]: f for f in view()["figures"]} if any("netie:figures/" in str(b) for b in got["blocks"]) else {}
 
+        # the name of now, for what the one who takes the file may see
+        faces = links.resolve(dict.fromkeys(re.findall(r"\]\(netie:([^()\s]+)\)", " ".join(str(b.get("t", "")) + str(b.get("rows", "")) for b in got["blocks"]))), person())
+
         def said(to: str, words: str) -> str | None:
             """A figure as it stands today, with its date. A figure that cannot be read says so."""
             if not to.startswith("netie:figures/"):
-                return None
+                face = faces.get(to[6:]) if to.startswith("netie:") else None
+                return face["name"] if face and not to.startswith("netie:web/") else None
             f = live.get(to.split("/", 1)[1])
             if f is None:
                 return f"{words} (not available on {outputs_figures.day_name(company_day.today())})"

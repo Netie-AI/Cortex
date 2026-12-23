@@ -66,7 +66,7 @@ def items(folder: Path) -> Look:
         if not _here(store.root, folder):
             return None
         row = store.one("SELECT COUNT(*) AS c, SUM(version) AS v, COUNT(gone_at) AS away FROM items")
-        return _say(store.made_up, *row) if row else "", lambda: [_item("item", i["id"], i["name"], "\n".join(filter(None, (i["code"], i["scan"], i["supplier"]))), "Warehouse", f"thing/items/{i['id']}", "1970-01-01T00:00:00+00:00") for i in store.all("SELECT * FROM items WHERE gone_at IS NULL")]
+        return _say(store.made_up, *row) if row else "", lambda: [_item("item", i["id"], i["name"], "\n".join(filter(None, (i["code"], i["scan"], i["supplier"]))), "Warehouse", f"stock/items/{i['id']}", "1970-01-01T00:00:00+00:00") for i in store.all("SELECT * FROM items WHERE gone_at IS NULL")]
 
     return look
 
