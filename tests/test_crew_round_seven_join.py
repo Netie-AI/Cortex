@@ -304,3 +304,18 @@ def test_a_netie_from_before_never_meets_a_step_it_does_not_know(app: Joined) ->
     assert changed.status_code == 200, changed.text
     assert app.owner.post(f"/crew/flows/{ids['old']}/keep", json={"tick": changed.json()["tick"]}).status_code == 200
     assert brain.rows("SELECT 1 FROM workflows") == [] and len(app.owner.get("/crew/netie/routines").json()["workflows"]) == 2
+
+
+def test_one_part_that_breaks_does_not_stop_the_clock_of_the_others(app: Joined, monkeypatch: pytest.MonkeyPatch) -> None:
+    from CortexOS.crew import north_star, when
+
+    def broken() -> None:
+        raise KeyError("x")
+
+    turned: list[str] = []
+    monkeypatch.setattr(netie_loop.Loop, "turn", lambda _self: broken())
+    monkeypatch.setattr(when, "tick", broken)
+    monkeypatch.setattr(flow_make, "tick", lambda: turned.append("flows"))
+    monkeypatch.setattr(north_star, "tick", lambda: turned.append("star"))
+    netie_loop.tick()
+    assert turned == ["flows", "star"]

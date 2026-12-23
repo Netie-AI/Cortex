@@ -1205,16 +1205,12 @@ def tick() -> None:
     """Called by the routine loop. A Crew where Netie was not set up does nothing."""
     if not bots.customer_mode() or brain_mod._root is None:
         return
-    try:
-        current().turn()
-    except BrainError as exc:
-        log.warning("netie: %s", exc)
-    from CortexOS.crew import when
+    from CortexOS.crew import flow_make, north_star, when
 
-    when.tick()
-    from CortexOS.crew import flow_make
-
-    flow_make.tick()
-    from CortexOS.crew import north_star
-
-    north_star.tick()
+    for name, turn in {"netie": lambda: current().turn(), "when": when.tick, "flows": flow_make.tick, "north star": north_star.tick}.items():
+        try:
+            turn()
+        except BrainError as exc:
+            log.warning("%s: %s", name, exc)
+        except Exception:  # noqa: BLE001 - one part that breaks must not stop the clock of the others
+            log.exception("the clock of %s broke", name)
