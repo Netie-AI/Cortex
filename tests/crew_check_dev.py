@@ -39,6 +39,43 @@ def does(app: Joined, name: str, words: str, *steps: Any, by: Any = None) -> str
     return space
 
 
+def look(who: Any, ref: str) -> dict[str, Any]:
+    got = who.get("/crew/check/one", params={"ref": ref})
+    assert got.status_code == 200, got.text
+    return dict(got.json())
+
+
+def press(who: Any, seen: dict[str, Any], answer: str = "yes", *, headers: dict[str, str] | None = None, **more: Any) -> Any:
+    """What the page does when somebody presses: the call that the look names, and which look it was."""
+    c = seen["no" if answer == "no" else "yes"]["call"]
+    return who.request(c["method"], "/crew" + c["path"], json={**c["body"], **more}, headers={"x-crew-shown": f"{answer} {seen['ref']} {seen['seal']}", **(headers or {})})
+
+
+def said(who: Any, seen: dict[str, Any], answer: str, got: Any = None, **more: Any) -> Any:
+    came = {k: v for k, v in (got.json() if got is not None else {}).items() if k in {"group", "change", "version", "history_ids", "moves"}}
+    return who.post("/crew/check/said", json={"ref": seen["ref"], "answer": answer, "say": seen["say"], "who": seen["who"], "next": "", "came": {**came, "path": seen["no" if answer == "no" else "yes"]["call"]["path"]}, **more})
+
+
+def refs(who: Any) -> dict[str, str]:
+    """The names Home's list gives to what waits, by kind: the same routes the page reads."""
+
+    def of(path: str, *keys: str) -> list[dict[str, Any]]:
+        got = who.get("/crew" + path)
+        body = got.json() if got.status_code == 200 else {}
+        return body if isinstance(body, list) else next((body[k] for k in keys if k in body), [])
+
+    out = [x["ref"] for x in of("/check/more", "items")]
+    out += [f"question/{x['id']}" for x in of("/questions")] + [f"card/{x['id']}" for x in of("/netie/cards?state=ready", "cards")]
+    out += [f"event/{x['id']}" for x in of("/calendar/suggestions", "suggestions")] + [f"booking/{x['id']}" for x in of("/calendar/bookings", "bookings")] + [f"stock/{x['id']}" for x in of("/stock/suggestions", "suggestions")]
+    out += [f"run/{x['run']}" for x in of("/flows", "needs_you")] + [f"draft/{x['id']}" for x in of("/mail/drafts", "drafts")] + [f"mail/{x['id']}" for x in of("/mail/threads?kind=reply&done=false", "items")]
+    out += [f"web/{x['id']}" for x in of("/web/asks")] + [f"computer/{x['id']}" for x in of("/computers/asks", "asks")] + [f"note/{x['id']}" for x in of("/when/notes", "notes")]
+    today = who.get("/crew/company/today").json()
+    out += [f"{'deal' if x['kind'] == 'deals' else 'task'}/{x['id']}" for k in ("overdue", "due_today", "waiting_on_me", "deals_no_next_step") for x in today.get(k, [])]
+    for b in of("/bots"):
+        out += [f"approval/{a['id']}" for a in who.get(f"/crew/bots/{b['id']}/chat").json().get("asks", [])]
+    return {r.split("/")[0]: r for r in reversed(out)}
+
+
 def supplier_table(app: Joined) -> dict[str, Any]:
     from CortexOS.crew import tables_store
 
