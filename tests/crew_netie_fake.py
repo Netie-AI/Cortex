@@ -24,6 +24,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from CortexOS.crew import outputs
 from CortexOS.crew.llm import LLMResult, ToolCall
 
 SGT = timezone(timedelta(hours=8))
@@ -47,6 +48,7 @@ class Clock:
         return self.at
 
     def to(self, day: str, clock: str) -> None:
+        outputs.recent.forget()  # later than a minute, so a copy of the figures is too old
         self.at = datetime.fromisoformat(f"{day}T{clock}:00").replace(tzinfo=SGT)
 
 

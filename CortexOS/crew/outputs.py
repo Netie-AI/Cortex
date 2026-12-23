@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import copy
 import hashlib
 import io
 import json
@@ -21,6 +22,7 @@ import re
 import sqlite3
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -121,6 +123,9 @@ def _call(variable: str, path: str, what: str, body: dict[str, Any] | None = Non
         return exc.code, exc.read(MAX_REPLY), exc.headers
     except OSError as exc:
         raise OutputError(f"{what} did not answer ({type(exc).__name__}).", status=502) from exc
+    finally:
+        if body is not None and variable == "CREW_DMS_URL":
+            recent.forget()  # it may have changed what the figures say, also when no answer came back
 
 
 def _json(data: bytes) -> Any:
@@ -155,10 +160,72 @@ def with_quiet_weeks(tile: Any) -> Any:
     return {**tile, "rows": [seen.get(w) or {columns[0]: w.isoformat(), columns[1]: 0} for w in weeks]}
 
 
-def fetch_view(space_id: str) -> dict[str, Any]:
+#: A job reads the same figures for each of its steps, and DMS needs ten seconds and more for them. A copy this old will do.
+RECENT_S = 60.0
+
+
+class _Recent:
+    """The last reading of each company's figures, and one reading at a time for each."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.kept: dict[str, tuple[float, dict[str, Any]]] = {}
+        self.turn: dict[str, threading.Lock] = {}
+        self.round = 0  # goes up when data came in: a reading that began before that is not kept
+
+    def forget(self) -> None:
+        with self.lock:
+            self.round += 1
+            self.kept.clear()
+
+    def get(self, space: str, since: float, read: Callable[[str], dict[str, Any]]) -> dict[str, Any]:
+        """A copy whose reading began at ``since`` or later. Who comes while one is being read waits for that one."""
+        with self.lock:
+            turn = self.turn.setdefault(space, threading.Lock())
+        with turn:
+            with self.lock:
+                at, view = self.kept.get(space, (0.0, {}))
+                round_ = self.round
+            if not view or at < since:
+                at = time.time()
+                view = read(space)
+                with self.lock:
+                    if round_ == self.round:
+                        self.kept[space] = (at, view)
+                        while len(self.kept) > 4:
+                            del self.kept[next(iter(self.kept))]
+        return copy.deepcopy(view)
+
+
+recent = _Recent()
+
+
+def fetch_view(space_id: str, *, since: float | None = None) -> dict[str, Any]:
+    """The company's figures. Read now, or a copy whose reading began at ``since`` or later, when the caller names a moment."""
     space = str(space_id or "").strip()
     if not _SPACE.fullmatch(space):
         raise OutputError("Choose which company data to use.")
+    return recent.get(space, time.time() if since is None else since, _read_view)
+
+
+def recent_view(space_id: str) -> dict[str, Any]:
+    """The same for a step of a job: a copy of at most a minute old."""
+    return fetch_view(space_id, since=time.time() - RECENT_S)
+
+
+def read_ahead(space_id: str) -> None:
+    """Begin a new reading behind the work that goes on, for the check that will ask for it. A failure shows there."""
+
+    def go() -> None:
+        try:
+            fetch_view(space_id)
+        except OutputError:
+            log.info("the figures were not read ahead")
+
+    threading.Thread(target=go, daemon=True, name="figures-ahead").start()
+
+
+def _read_view(space: str) -> dict[str, Any]:
     code, data, _ = _call("CREW_DMS_URL", f"/v1/business/{space}", "The business data", timeout=DMS_TIMEOUT_S)
     trail.here().reached()
     got = _json(data)
@@ -748,7 +815,7 @@ class Outputs:
             if theme and not _THEME.fullmatch(theme):
                 raise OutputError("That is not the name of a theme.")
             with trail.step("figures"):
-                view = fetch_view(space_id)
+                view = recent_view(space_id)
             with trail.step("slides") as step:
                 spec, about = outputs_deck.build(view, title=title or "", theme=theme, brand=self.brand())
                 file, checks = self.keep_deck(spec, who, space_id, step)
@@ -772,7 +839,7 @@ class Outputs:
         name = " ".join(p for p in (self.brand()["name"], "figures", company_day.today().isoformat()) if p)
         with self._watched(who, "outputs.workbook", space_id), trail.job("workbook", _capital(name), who, steps):
             with trail.step("figures"):
-                view = fetch_view(space_id)
+                view = recent_view(space_id)
             with trail.step("workbook"):
                 data, about = build_workbook(view)
                 file = self._keep("xlsx", name, data, who, space_id)
@@ -786,7 +853,7 @@ class Outputs:
             if as_of and seen is None:
                 raise OutputError("Write the date like 2026-12-31.")
             with trail.step("figures"):
-                view = fetch_view(space_id)
+                view = recent_view(space_id)
                 figure = read(view).get(str(tile_id))
                 if figure is None:
                     raise OutputError("There is no figure with that id.", status=404)
@@ -907,6 +974,7 @@ _CURRENT: Outputs | None = None
 def configure(data_dir: Path, *, audit: Audit | None = None, account: Account | None = None) -> Outputs:
     """The joiner calls this once; the helper tools then use the same store as the routes."""
     global _CURRENT
+    recent.forget()
     _CURRENT = Outputs(data_dir, audit=audit, account=account)
     return _CURRENT
 

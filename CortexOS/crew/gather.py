@@ -162,6 +162,8 @@ def _dms(path: str, data: bytes, content_type: str, timeout: float) -> tuple[int
         base + path, data=data, headers={"content-type": content_type}
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+    from CortexOS.crew import outputs
+
     try:
         with opener.open(request, timeout=timeout) as reply:
             return reply.status, json.loads(reply.read().decode("utf-8", "replace"))
@@ -170,6 +172,8 @@ def _dms(path: str, data: bytes, content_type: str, timeout: float) -> tuple[int
             return exc.code, None
     except (OSError, ValueError) as exc:
         raise GatherError("The business data service did not answer. Try again in a minute.", 503) from exc
+    finally:
+        outputs.recent.forget()  # what is brought in changes the figures
 
 
 def _make_space(company: str) -> str:
