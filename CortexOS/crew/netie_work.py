@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -61,12 +62,21 @@ class Ctx:
     used: dict[int, dict[str, Any]] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     view: dict[str, Any] | None = None
+    #: For a check: read again, or take a reading that began after ``since``.
+    again: bool = False
+    since: float | None = None
+    #: When this work's own reading of the figures ended, and who wants to know that it did.
+    read_at: float = 0.0
+    after: Callable[[str], None] | None = None
 
     def figures(self) -> dict[str, Any]:
         if self.view is None:
             if not self.space:
                 raise BrainError("No company data is loaded yet.", 409)
-            self.view = outputs.fetch_view(self.space)
+            self.view = outputs.fetch_view(self.space, since=self.since) if self.again else outputs.recent_view(self.space)
+            self.read_at = time.time()
+            if self.after is not None:
+                self.after(self.space)
         return self.view
 
     def pref(self, key: str) -> Any:

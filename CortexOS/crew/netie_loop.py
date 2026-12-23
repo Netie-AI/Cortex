@@ -409,8 +409,9 @@ class Loop:
         if "draft" in body:  # a question: a workflow, something to remember, or a page that changed
             return {"draft": body["draft"], "proof": {}, "used": [], "notes": []}
         ctx = self._ctx(card)
+        ctx.after = outputs.read_ahead  # the check reads everything again: it can begin while the draft is being made
         draft, proof, _steps = work.run_steps(body["workflow"], ctx)
-        return {"draft": draft, "proof": proof, "used": list(ctx.used.values()), "notes": ctx.notes}
+        return {"draft": draft, "proof": proof, "used": list(ctx.used.values()), "notes": ctx.notes, "read_at": ctx.read_at}
 
     def _check(self, card: dict[str, Any], made: Mapping[str, Any]) -> dict[str, Any]:
         body = card["body"]
@@ -418,7 +419,10 @@ class Loop:
             if made["draft"]["form"] == "steps":
                 work.check_workflow(body["workflow"])
             return {"ok": True}
-        wrong = work.check(body["workflow"], made["draft"], made["proof"], self._ctx(card))
+        ctx = self._ctx(card)
+        ctx.since = float(made.get("read_at") or 0) or None  # only a reading that began after the draft's own
+        ctx.again = True
+        wrong = work.check(body["workflow"], made["draft"], made["proof"], ctx)
         if wrong:
             raise work.Held(wrong)
         return {"ok": True, "at": self.brain.now()}
@@ -622,7 +626,7 @@ class Loop:
         return kept
 
     def _view(self) -> dict[str, Any]:
-        view = outputs.fetch_view(companies.current())
+        view = outputs.recent_view(companies.current())
         self.brain.set_meta("titles", {f.id: f.title for f in read(view).values()})
         self.brain.set_meta("columns", {f.id: f.columns for f in read(view).values() if f.columns})
         return view
@@ -862,7 +866,7 @@ class Loop:
     def _gone_quiet(self) -> dict[str, Any] | None:
         if self._open("quiet_customer", 3) or not self._daily("quiet"):
             return None
-        figure = read(outputs.fetch_view(companies.current())).get("quiet_customers")
+        figure = read(outputs.recent_view(companies.current())).get("quiet_customers")
         if figure is None or not figure.ok or not figure.names():
             return None
         accounts = {company.name_key(n): i for i, n in company.default_store()._names()}
