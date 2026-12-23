@@ -130,6 +130,8 @@ def test_rest_on_it_for_three_facts_and_do_something(app: Joined, see: Any) -> N
     card.get_by_role("button", name="Mark done").click()
     p.locator(".story .ln[data-t='good']").first.wait_for()  # the chip on the page follows by itself
     assert company.live.get("tasks", task["id"])["status"] == "done"
+    p.evaluate("async (id) => { const t = await Co.api('/company/tasks/' + id); await Co.save('tasks', t, { status: 'waiting' }, 'x'); }", task["id"])  # any change of any part of the page
+    p.locator(".story .ln[data-t='wait']").first.wait_for(timeout=5000)
 
 
 def test_the_keyboard_does_the_same(app: Joined, see: Any) -> None:

@@ -33,7 +33,7 @@ RULES = [
     ("only what I may see decides if a name is one thing", "links.py", "mine = [t for t in things if not t[1] or f\"|{person_id}|\" in t[1]]", "mine = list(things)", L, "private_twin or not_found_offered"),
     ("names that were left out are not told", "links.py", "{r: f for r, f in faces.items() if r in keep}", "faces", L, "names_numbers or not_found_offered or common_word or long_name or outside or twin or two_of"),
     ("who may see a hit of what links here", "links.py", 'AND {may} ORDER BY i.at DESC LIMIT ?", (ref, who, LOOK_AT))', 'AND (1 OR {may}) ORDER BY i.at DESC LIMIT ?", (ref, who, LOOK_AT))', L, "private_message"),
-    ("what links here of a hidden thing", "links.py", 'if not kind or face.get("hidden") or face.get("lost"):', "if not kind:", L, "somebody_elses"),
+    ("what links here of a hidden thing", "links.py", 'if not kind or face.get("hidden") or face.get("lost"):', "if not kind:", L, "carries_no_name"),
     ("an error says nothing", "links.py", 'out.update({f"{kind}/{i}": LOST for i in ids})', "raise", L, "breaks_says"),
     ("no name of a private thing on the disk", "docs_store.py", "secret_mask.kept(_sheltered(blocks))", "secret_mask.kept(blocks)", L, "carries_no_name"),
     ("each reader gets his own names", "docs_store.py", 'return {**doc, "blocks": _relabelled(doc["blocks"], links.labels(refs, person))} if refs else doc', "return doc", L, "carries_no_name or new_name"),

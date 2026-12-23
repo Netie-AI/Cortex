@@ -255,7 +255,7 @@ def test_one_common_word_is_no_link(app: Joined) -> None:
     assert [t for t, _ in seen(app.owner, "Ask Bright today")] == ["Bright"]
 
 
-def test_the_longest_name_wins_and_a_piece_of_a_word_is_none(app: Joined) -> None:
+def test_the_longest_name_wins_and_a_piece_of_a_word_is_none(app: Joined, has: SimpleNamespace) -> None:
     company.live.create("accounts", {"name": "Harbour Cafe Express"}, "Olga")
     assert seen(app.owner, "Harbour Cafe Express, Harbour Cafes, Harbour Cafe")[0][0] == "Harbour Cafe Express"
     assert [t for t, _ in seen(app.owner, "Harbour Cafes")] == []
@@ -402,7 +402,7 @@ def test_a_helper_that_writes_a_number_or_a_name_makes_a_link(app: Joined, has: 
 # -- many, long, old and wrong -----------------------------------------------------------------------------------------
 
 
-def test_300_links_of_a_page_are_one_quick_question(app: Joined) -> None:
+def test_300_links_of_a_page_are_one_quick_question(app: Joined, has: SimpleNamespace) -> None:
     ids = [company.live.create("tasks", {"title": f"Check pallet {n}"}, "Olga")["id"] for n in range(300)]
     ask(app.owner, "warm")
     began = time.perf_counter()
@@ -417,13 +417,13 @@ def test_a_wrong_question_is_refused(app: Joined, body: dict[str, Any]) -> None:
     assert app.owner.post("/crew/links/page", json=body).status_code == 422
 
 
-def test_wrong_refs_among_good_ones_change_nothing(app: Joined) -> None:
+def test_wrong_refs_among_good_ones_change_nothing(app: Joined, has: SimpleNamespace) -> None:
     got = ask(app.owner, refs=["accounts/A-1", "accounts/zzz", "../../etc", "docs/", 5, None, ["x"]])
     assert got["faces"]["accounts/A-1"]["name"] == "Harbour Cafe" and got["faces"]["accounts/zzz"] == HIDDEN and got["faces"]["../../etc"] == HIDDEN
     assert app.owner.get("/crew/links/about?ref=nonsense").status_code == 422
 
 
-def test_a_very_long_name_and_a_very_long_text(app: Joined) -> None:
+def test_a_very_long_name_and_a_very_long_text(app: Joined, has: SimpleNamespace) -> None:
     rid = company.live.create("tasks", {"title": "word " * 59}, "Olga")["id"]
     assert len(one(app.owner, f"tasks/{rid}")["name"]) <= 160
     began = time.perf_counter()
@@ -449,7 +449,7 @@ def test_an_index_of_an_earlier_build_is_read_again_by_itself(tmp_path: Path, mo
     try:
         def there() -> bool:
             find_index.current().wait()
-            return f"docs/{made.doc}" in {x["ref"] for x in ok(again.owner.get("/crew/links/back", params={"ref": f"tasks/{made.call}"}))["items"]}
+            return {f"docs/{made.doc}", f"tasks/{made.wait}"} <= {x["ref"] for x in ok(again.owner.get("/crew/links/back", params={"ref": f"tasks/{made.call}"}))["items"]}
 
         again.until(there)
         assert seen(again.owner, "Delivery slots and Harbour Cafe") == [("Delivery slots", f"tables/{made.table}"), ("Harbour Cafe", f"accounts/{made.cafe}")]
