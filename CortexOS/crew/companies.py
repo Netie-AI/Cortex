@@ -21,6 +21,8 @@ from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from CortexOS.crew import pointer_hands
+
 if TYPE_CHECKING:
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -33,6 +35,10 @@ NAME = re.compile(r"[A-Za-z0-9_-]{1,128}")
 SWITCH = threading.RLock()
 
 _CHAT = re.compile(r"/crew/(?:spaces|bots|team)/([^/]+)")
+#: A press that puts what a helper made in front of the company, or lets it out. It counts only when no helper has its hands on a mouse.
+_YES = re.compile(
+    r"/crew/(?:(?:stock|calendar)/suggestions/[^/]+|(?:docs|tables|trail|netie/cards|flows/runs)/[^/]+/answer|(?:schedule/proposals/[^/]+/accept)|skills/[^/]+/proposals/[^/]+|apps/[^/]+/(?:ship|back|audience)|flows/[^/]+/keep)/?"
+)
 MOVED = "Another company was opened since this page loaded. Load the page again."
 ONE_ONLY = "This Crew already belongs to a company. Another company needs a copy of its own, so their data never mixes."
 NOT_YOURS = "This helper works for another company. Open that company first."
@@ -153,7 +159,7 @@ def is_open(store: CrewStore, chat_id: str) -> bool:
 
 
 class Guard:
-    """Refuses a write from a page drawn for another company, and any use of another company's chat."""
+    """Refuses a write from a page drawn for another company, any use of another company's chat, and a yes that a helper's hands may have pressed."""
 
     def __init__(self, app: ASGIApp, store: CrewStore) -> None:
         self.app, self.store = app, store
@@ -162,6 +168,8 @@ class Guard:
         sent = next((v.decode("latin-1") for k, v in scope["headers"] if k == HEADER.encode()), None)
         if scope["method"] not in {"GET", "HEAD", "OPTIONS"} and sent is not None and sent != current():
             return MOVED
+        if scope["method"] == "POST" and _YES.fullmatch(scope["path"]) and (wait := pointer_hands.seconds_left()) > 0:
+            return f"Nothing was done. A helper is using a mouse and keyboard, so this press may not be yours. Press again in {int(wait) + 1} seconds."
         chat = _CHAT.match(scope["path"])
         return NOT_YOURS if chat and not is_open(self.store, chat[1]) else ""
 

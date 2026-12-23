@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from CortexOS.crew import apps, day, flow_make
+from CortexOS.crew import apps, day, flow_make, laptop_link, pointer_hands
 from tests.crew_joined import Joined
 from tests.crew_netie_fake import call
 from tests.test_crew_shared import press, waiting
@@ -93,3 +93,37 @@ def test_what_a_drawing_did_before_it_was_kept_stays_with_its_maker(app: Joined)
 
 def app_run(who: Any, flow: str) -> Any:
     return who.get(f"/crew/flows/{flow}").json()["run"]
+
+
+# -- a helper cannot press its own yes ----------------------------------------------------------------------------------
+
+
+def test_no_yes_counts_while_a_helper_has_its_hands_on_a_mouse(app: Joined) -> None:
+    """The laptop refuses Netie's own window. If it ever pressed there all the same, the press would not count."""
+    app.ann.post("/crew/stock/try", json={})
+    item = next(iter(app.ann.get("/crew/stock").json()["items"]))
+    app.say(app.ann, "", "count it", call("stock_suggest", why="it looked empty", order={"way": "out", "party": "Northgate", "lines": [{"item": item, "qty": 1}]}), "Asked.")
+    [asked] = app.ann.get("/crew/stock").json()["suggestions"]
+    page = app.ann.post("/crew/apps", json={"ask": "a price calculator"}).json()
+    work = app.ann.post("/crew/flows", json={"say": "Look at late jobs and show me the list"}).json()
+    presses = [(f"/crew/stock/suggestions/{asked['id']}", {"yes": True}), (f"/crew/apps/{page['id']}/ship", {"hash": page["draft"]["hash"]}), (f"/crew/apps/{page['id']}/audience", {"audience": "company"}), (f"/crew/flows/{work['id']}/keep", {"tick": work["tick"]}), ("/crew/netie/cards/x/answer", {"answer": "good"})]
+    with pointer_hands.at_work():
+        for path, body in presses:
+            got = app.ann.post(path, json=body)
+            assert got.status_code == 409 and "helper is using a mouse" in got.text, path
+    assert app.ann.post(presses[0][0], json=presses[0][1]).status_code == 409  # and a moment after
+    pointer_hands._moved = 0.0
+    assert app.ann.post(presses[0][0], json=presses[0][1]).status_code == 200
+
+
+@pytest.mark.parametrize("name", ["signin.js", "signin.html", "company.js"])
+def test_every_page_of_ours_says_in_its_title_whose_it_is(name: str) -> None:
+    """The hands stay out of our windows by their titles, so a title has to be one they know."""
+    import re
+
+    text = (Path(apps.__file__).parent / "ui" / name).read_text(encoding="utf-8")
+    ends = re.findall(r"<title>([^<]+)</title>" if name.endswith("html") else r"document\.title = ([^;]+);", text)
+    assert ends
+    for end in ends:
+        title = "Anything" + end.strip("`\"").replace("${title}", "").split('+ "')[-1] if "+" in end or "${" in end else end.strip("`\"")
+        assert pointer_hands.ours(title + " - Google Chrome") and laptop_link.ours(title + " - Google Chrome", ""), end

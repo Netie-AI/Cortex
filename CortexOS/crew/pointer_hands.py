@@ -148,7 +148,7 @@ OURS = "That is Netie's own window. Only the person works in it, so no steps wer
 #: After the last move of a helper's hands. A click it made can still be on its way.
 QUIET_S = 10.0
 #: Edge adds "and 4 more pages" to the title, in the person's language.
-_NAMED = re.compile(r"(?:netie|cortex crew)(?:\s+\D{1,14}\s\d+\s.*)?")
+_NAMED = re.compile(r"(?:netie(?: crew)?|cortex crew)(?:\s+\D{1,14}\s\d+\s.*)?")
 _own: set[str] = set()  # the addresses this app was opened at, as the browser sent them
 _moving = 0
 _moved = 0.0
