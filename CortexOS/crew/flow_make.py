@@ -442,7 +442,7 @@ class Flows:
     def say(self, flow_id: str, tick: Any, words: Any, me: Person) -> dict[str, Any]:
         return self._write(flow_id, tick, me, lambda was, world: flow_words.change(was, secret_mask.kept(clean(words, flow_words.MAX_WORDS)), world, self.asker()))
 
-    def press(self, flow_id: str, tick: Any, body: Mapping[str, Any], me: Person) -> dict[str, Any]:
+    def change_card(self, flow_id: str, tick: Any, body: Mapping[str, Any], me: Person) -> dict[str, Any]:
         """A change by pressing a card: ``how`` is set, instead, after, also or out."""
         how, sid, does = str(body.get("how") or ""), str(body.get("step") or ""), str(body.get("does") or "")
         given = body.get("with") if isinstance(body.get("with"), Mapping) else {}

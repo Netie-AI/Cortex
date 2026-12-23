@@ -122,7 +122,7 @@ def build_flow_router(crew: CrewApp) -> APIRouter:
             if what == "say":
                 return flows.say(flow_id, tick, words(body, "say"), me)
             if what == "press":
-                return flows.press(flow_id, tick, body, me)
+                return flows.change_card(flow_id, tick, body, me)
             if what == "clock":
                 return flows.plan(flow_id, tick, body, me)
             if what == "version":
