@@ -47,8 +47,8 @@ As built (part K). In `computer_box/`: `box.py` (server, folder, start), `browse
 - An answer that comes while the helper does not wait goes to it as the person's next message.
 - Limits: 6 tabs, 12 held requests, 15 minutes for a yes, 60 MB a file, programs 60 s. Text under 2,400 letters a look. Canvas drawings are not seen as text.
 - See it: `python -m tests.crew_computers_dev --port 18831 --act [--boxes 2] [--many 5000] [--none]`.
-- Tried here: three real containers in Docker 29 with `run.sh` (up, prove, state, down), no network inside, Chromium's own sandbox on, about 200 MB at rest; and two public websites through a test proxy.
-  **Not tried:** the `Dockerfile` as it stands (Docker Hub was not reachable; the same steps ran on an image made from this machine, with Chromium 158 and not Debian's), Unraid, Ubuntu's Docker, a rented server, `PUBLIC=1` with real containers, arm64, a real model.
+- Tried here: real containers in Docker 29 with `run.sh` (up, prove, state, down, remove; `NET=` with two computers; `PUBLIC=1` with Crew's own client and the mark; a restart), no network inside, Chromium's own sandbox on, 200 to 430 MB at rest; and two public websites through a test proxy.
+  **Not tried:** the `Dockerfile` as it stands (Docker Hub was not reachable; the same steps ran on an image made from this machine, with Chromium 158 and not Debian's), a public page through the real door (this machine has no way out), Unraid, Ubuntu's Docker, a rented server, arm64, a real model.
 
 ## Part L: your own laptop (`laptop.py`, `laptop_routes.py` prefix `/crew/laptop`, `laptop_link.py`, `ui/co-laptop.js`, `.css`)
 

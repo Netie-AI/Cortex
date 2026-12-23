@@ -37,7 +37,7 @@ _GET = "curl -fsSL https://codeload.github.com/Netie-AI/Cortex/tar.gz/refs/heads
 RENT: dict[str, Any] = {
     "needs": {"memory": "2 GB of memory for each computer", "disk": "10 GB of disk", "system": "any Linux with Docker"},
     "own": {
-        "text": "The server Netie runs on can do it too. That costs nothing more. One computer takes about 200 MB of memory when it stands still, and at most 1.8 GB when it works.",
+        "text": "The server Netie runs on can do it too. That costs nothing more. One computer takes 200 to 430 MB of memory when it stands still, and at most 1.8 GB when it works.",
         "line": f"mkdir -p netie-box && cd netie-box && {_GET} && BIND=house ./computer_box/run.sh up",
     },
     "rented": {"line": f"curl -fsSL https://get.docker.com | sh && mkdir -p netie-box && cd netie-box && {_GET} && PUBLIC=1 ./computer_box/run.sh up"},

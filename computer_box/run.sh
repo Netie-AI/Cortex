@@ -60,7 +60,7 @@ secrets() {
   chown 10001:10001 "$DIR/token" 2>/dev/null || stop "The token in $DIR has to belong to the user of the box. Start this as root (sudo)."
   chmod 400 "$DIR/token"
   if [ -n "$PUBLIC" ] && [ ! -s "$DIR/cert.pem" ]; then
-    (umask 077; docker run --rm --network none "$IMAGE" openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 -subj /CN=netie-computer -keyout - -out - 2>/dev/null > "$DIR/both.pem")
+    (umask 077; printf '[req]\ndistinguished_name=d\n[d]\n' | docker run --rm -i --network none "$IMAGE" openssl req -config /dev/stdin -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 -subj /CN=netie-computer -keyout - -out - > "$DIR/both.pem") || { rm -f "$DIR/both.pem"; stop "The certificate could not be made."; }
     sed -n '/BEGIN PRIVATE KEY/,/END PRIVATE KEY/p' "$DIR/both.pem" > "$DIR/key.pem"
     sed -n '/BEGIN CERTIFICATE/,/END CERTIFICATE/p' "$DIR/both.pem" > "$DIR/cert.pem"
     rm -f "$DIR/both.pem"
@@ -151,7 +151,7 @@ up() {
 }
 
 prove_one() { echo "$1"; docker exec "$1" python3 /box/prove.py || bad=1; }
-erase_one() { docker volume rm "$1-wire" "$1-run" "$1-files" "$1-home" >/dev/null 2>&1 || true; }
+volumes() { docker volume ls -q | grep -E "^$NAME-[0-9]+-(wire|run|files|home)\$" || true; }
 
 case "${1:-}" in
   up) up;;
@@ -159,6 +159,6 @@ case "${1:-}" in
   prove) bad=0; each prove_one; exit "$bad";;
   state) docker ps -a --filter "name=^$NAME-" --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}';;
   down) for c in $(there); do docker rm -f "$c" >/dev/null; done; echo "Stopped. The files are kept.";;
-  remove) COUNT=${COUNT:-1}; for c in $(there); do docker rm -f "$c" >/dev/null; done; each erase_one; echo "Stopped and erased. The token stays in $DIR.";;
+  remove) for c in $(there); do docker rm -f "$c" >/dev/null; done; for v in $(volumes); do docker volume rm "$v" >/dev/null; done; echo "Stopped and erased. The token stays in $DIR.";;
   *) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 1;;
 esac
