@@ -360,7 +360,6 @@ class Flows:
 
     def listing(self, me: Person, *, offset: int = 0, limit: int = 60, q: str = "") -> dict[str, Any]:
         """Kept work first, the last changed on top, then drawings nobody kept. Small: a name, its steps as pictures, how it went last."""
-        self.tick_waits()
         world = self.world(me)
         with self.db() as db:
             rows = db.execute("SELECT * FROM flows WHERE gone_at IS NULL AND (kept = 1 OR owner IN ('', ?)) ORDER BY kept DESC, changed_at DESC, rowid DESC", (me.id,)).fetchall()

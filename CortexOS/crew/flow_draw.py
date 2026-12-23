@@ -197,15 +197,25 @@ def _heights(rows: Sequence[Sequence[str]], hops: Sequence[tuple[str, str]], lan
                 y[n] = at
     # A small step in a line looks like a mistake: a card that is nearly level with its neighbour is put level, where there is room.
     row_of = {n: row for row in rows for n in row}
+
+    def fits(n: str, at: float) -> bool:
+        row = row_of[n]
+        k = row.index(n)
+        return len(row) < 3 and (k == 0 or at - y[row[k - 1]] >= apart(row)[k - 1] - 0.05) and (k + 1 == len(row) or y[row[k + 1]] - at >= apart(row)[k] - 0.05)
+
     for _ in range(len(rows)):
         for a, b in hops:
             if 0.05 < abs(y[a] - y[b]) < 18:
                 for one, other in ((a, b), (b, a)):
-                    row = row_of[one]
-                    k = row.index(one)
-                    fits = all((y[other] - y[row[k - 1]] if j else y[row[k + 1]] - y[other]) >= (size(one) + size(row[k - 1 if j else k + 1])) / 2 + GAP_Y - 0.05 for j in (0, 1) if (k > 0 if j else k + 1 < len(row)))
-                    if len(row) < 3 and fits and not any(abs(y[one] - y[m]) < 0.05 for m in near[one]):
-                        y[one] = y[other]
+                    level, look = {one}, [one]  # what is level with it already moves along
+                    while look:
+                        more = [m for m in near[look.pop()] if m not in level and abs(y[m] - y[one]) < 0.05]
+                        level.update(more)
+                        look += more
+                    if all(fits(n, y[other]) for n in level):
+                        to = y[other]
+                        for n in level:
+                            y[n] = to
                         break
     # The cards of a layer stay evenly spaced: when a layer was pulled apart, the free room is shared out.
     for row in rows:

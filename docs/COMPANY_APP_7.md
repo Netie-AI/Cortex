@@ -93,6 +93,19 @@ In a command window `py -I %LOCALAPPDATA%\Netie\laptop\laptop_link.py selftest` 
 - **Things**: the second tab. What this company has (customers, deals, tasks, items, places, documents, figures, tables) as one map, with real counts and how they hang together, from the record, the tables and DMS's own list. Press one: its newest, what it is linked to, what can be done with it, and "Ask about this".
 - A model may choose steps and words; our code checks types, makes the picture and refuses what is not in the list. Without a model the ready-made ones still work (at least 8 for small companies).
 
+As built (part F). `netie_work.add_step` is how any part brings a step; `flow_steps.py` has 17 (customers, deals, calendar, table, doc, ask the data, look online, stock, first rows, count, what is soon, ask you, wait for a day, show the list, one line each, put together, film),
+`flow_words.py` reads sentences, `flow_draw.py` places the cards, `flow_make.py` keeps, changes and runs (`flows.db`), `flow_things.py` counts the map.
+- **From a sentence.** With a model: its JSON is put right where only one reading is possible, checked (steps, types, columns, tables, one draft at the end), asked for once more with the exact fault, and after that the rules take over. Without one: rules for English, some Malay and Chinese, typing mistakes, and 10 ready-made ones, which are plain sentences too.
+  "Delete", "pay", "order", "change", "log in" and "send" are stopped by our code before a model is asked; when there is other work in the sentence it is drawn and the page says what does not happen.
+- **Measured** (`python -m tests.crew_flow_set`): 58 sentences in the set, all right by the rules and all right with a stand-in model that answers in nine tidy and clumsy ways. The rules were tuned on those. Of 44 sentences written later, 33 were right the first time (20 of 24, then 13 of a harder 20); all 44 are in the set now. **No real model was tried**: the stand-in's answers were written by hand.
+- **The picture.** Layers by longest path, the fewest crossings there are when a layer is small enough to try every order, soft curves only inside the gaps, a second band when nine steps do not fit, one column with lanes on a phone. 3,000 random graphs: no card touches another, no line runs through a card.
+- **A run** goes step by step in a thread, each step is written down, a restart leaves it standing with "Go on". Drafts are checked by reading again; what cost money or was chosen by a person (online, ask the data, chosen rows) is not done a second time. A wait for a day reads again on that day, unless a person chose the rows. A try keeps no file and writes no line; it does not go online and does not ask.
+- **Coming back** is Netie's own routine with its limits and cards. Work that waits in the middle runs under Flows and its card says so. A changed picture runs by the clock only after a press.
+- **Private**: a drawing is its maker's until it is kept, also its runs and files. A viewer looks and changes nothing.
+- **Limits**: 9 steps, 3 drafts, 500 rows, 25 lines, 60 days, days of the week only (not once a month), two runs at a time.
+- **Not tried**: a real model, a real search online, the real warehouse (its `view()` and `buy()` were read in its tree and stood in for in a test), a real film, a phone in the hand. No step makes an app yet: part A can add it with `add_step`.
+- See it: `python -m tests.crew_flow_dev --port 18821 [--empty] [--many 5000] [--model]`. Prove it: `python -m tests.crew_flow_rules` takes 40 guards out one by one and shows that a test fails.
+
 ## Part W: the warehouse (`stock.py`, `stock_routes.py` prefix `/crew/stock`, `ui/co-stock.js`, `ui/co-stock3d.js`, `.css`)
 
 - Items, places (building, aisle, bay, level, spot), lots with best-before dates, moves, counts, and orders in and out with lines. Moves are only added (`received`, `put away`, `moved`, `picked`, `counted`, `written off`), each with who, when and why; what is there is always their sum, and never below nothing.
@@ -232,3 +245,24 @@ All of these lines were put into a scratch copy and `tests/test_crew_laptop_join
 4. The token is made in `/mnt/user/appdata/netie-computer/token` (mode 400, user 10001). Mount it into Crew read-only as `/run/secrets/computers-token`. If Crew does not run as root it needs a copy that its user can read.
 5. `./run.sh prove` must end with "All as it should be." before a helper gets it. Then restart Crew with the two settings.
 6. Once a month: `NET=... ./run.sh update`. No tile and no entry on the start page of the NAS: it has no page of its own.
+
+### Part F, flows
+
+- **Files the server gives out** (`server.py`, the list of styles near line 1465, and wherever scripts are listed): `co-flows`. `app.html`: `<link rel="stylesheet" href="/co-flows.css" />` after `co-past.css`, `<script src="/co-flows.js"></script>` after `co-past.js`.
+- **Menu** (`app.html`, after Films): `<a href="#/flows" data-page="flows" class="rail__extra"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.500 5h6v5h-6zM14.500 14h6v5h-6zM9.500 7.500H13a2 2 0 0 1 2 2V14" /></svg><span>Flows</span></a>`
+- **Router** (`company_app.py`, in `build_company_app`): `from CortexOS.crew.flow_routes import build_flow_router`, then `whole.include_router(build_flow_router(crew))` after the Netie, docs, tables and calendar routers. It calls `flow_make.configure(crew.settings.data_dir)`.
+- **Another company** (`company_app.py`, beside tables): `flows = flow_make.prepare(folder)`, and `flow_make.put(flows)` after `tables_store.put(tables)`.
+- **Tools** (`company_app.py`): `*flow_make.TOOLS` in the list of specs, `flow_make.TOOL_NAMES` in `TOOL_NAMES`, and in the runner `if name in flow_make.TOOL_NAMES: return flow_make.run_tool(name, args, who)`.
+- **Clock** (`netie_loop.tick`, after `when.tick()`): `from CortexOS.crew import flow_make` and `flow_make.tick()`. Import it there and not at the top: `flow_make` imports `netie_loop`.
+- `netie_loop.ROOM_TOOLS`: `| frozenset({"flow_make", "flow_state"})` (the names, for the same reason).
+- `policy.INTERNAL_TOOLS`: `flow_make`, `flow_state`. `signin.PARTS`: `"/crew/flows"`.
+- `shared.SEEN_BY`: both `THREAD` (a drawing made in a private thread is that person's until they keep it).
+- `skill_try.WAYS`: `flow_state` `READ`, `flow_make` `HOLD`; `WOULD["flow_make"] = "drawn a piece of work"`.
+- `helper_kinds.USES`: `"flows": ("Draw work as steps, run by you", ("flow_make", "flow_state"))`.
+- `helper_chat.did` and `team_room.step_line`: `flow_make` "Drew the work", `flow_state` "Looked at how the work is drawn".
+- `care.DATABASES`: `"flows.db": "work that is drawn, and its runs"`.
+- **In a chat** (`co-bots.js`, `trailOf`): add `Co.flows?.inChat(id)` to the list. It keeps one element for each chat. In Netie's own room the same call with the room's `space_id`.
+- **Netie's cards** (`co-netie.js`, `draftBody`): a text draft may carry `parts` (drafts of their own) and `go` (a page). Before the line for `text`: `if (d.parts) return d.parts.map((p) => h("section", {}, h("h4", {}, p.title), draftBody(p, card)));`. Without it the card still shows its words.
+- **Other parts bring a step** with one call when they are set up. Warehouse: already there as `look_at_stock` (reads `stock.current().view()` and `.buy()`), nothing to do. Any other, such as apps:
+  `netie_work.add_step("make_app", netie_work.Step("Make an app", {"table": "table", "about": "text"}, "draft", run, check=check, in_try=try_, missing=why_not, picture="app"))`, where `run(ctx, inputs)` gives `(draft, proof)`, the draft being `{"form": "text", "title", "text", "source", "go": "apps/<id>"}`. A name that sends, pays, buys or deletes is refused.
+- **Environment variables**: none. **Deploy**: nothing new, no new package.

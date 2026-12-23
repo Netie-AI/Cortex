@@ -58,6 +58,7 @@ def build_flow_router(crew: CrewApp) -> APIRouter:
         with _plain():
             me = person()
             flows = now()
+            flows.tick_waits()  # here and not in the list itself: a helper that only looks sets nothing off
             return {**flows.listing(me, q=q[:200], offset=offset, limit=limit), "needs_you": flows.needs_you(me), "can_change": me.role != "viewer", "model": flows.ask() is not None}
 
     @router.get("/ready")
