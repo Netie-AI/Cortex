@@ -244,6 +244,7 @@ def test_a_link_of_a_colleague_leads_to_the_door_and_no_further(browser: Any, ho
     house.state.asked.clear()
     with contextlib.suppress(Exception):  # the door itself is not part of this small app
         stranger.goto(inner)
+    stranger.wait_for_timeout(400)
     assert house.state.asked[-1] == ("GET", "/signin") and "second page" not in stranger.content()
     stranger.context.close()
     tab.context.close()

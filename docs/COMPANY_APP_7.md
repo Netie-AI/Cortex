@@ -107,4 +107,6 @@ Parts meet through plain calls only: `stock.current()`, `apps.current()`, `compu
   `<a href="#/apps" data-page="apps" class="rail__extra" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5h15v14h-15zM4.5 9h15M7.5 7h.01M10 7h.01M8 12.5h5M8 15.5h8" /></svg><span>Apps</span></a>`
 - `care.py`, `DATABASES`: `"apps/apps.db": "pages you made and shipped"`. The files beside it, `apps/blobs/`, belong to it: a backup of the data folder takes them along.
 - Deploy: `apt install chromium` in the image for the look, or `CREW_BROWSER=/path`. Without it apps work and the look says what it could not see. As root Chromium runs without its own sandbox, so run Crew as a plain user. A proxy must pass `Host` on as it came (Caddy and Tailscale do).
+- `tests/test_crew_skills_app.py`, the table of example calls: `"app_state": {}, "app_make": {"ask": "a price list"}`.
+- These lines were put into a copy of the repo once and tried with the real server, sign-in and browser: it held, and so did the tests of the tools of rounds five and six.
 - After the join `tests/crew_apps_gate.py` finds `_APP_FILE` in `signin.py` and changes nothing any more.
