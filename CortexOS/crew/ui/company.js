@@ -343,7 +343,7 @@ const Co = (() => {
     const m = $("railMark"), a = document.querySelector("#rail a[data-page][aria-current]") || (innerWidth <= 760 ? $("railMore") : null); if (!a?.offsetWidth) { m.hidden = true; return; }
     if (m.hidden) { m.classList.add("is-set"); m.hidden = false; } m.style.width = a.offsetWidth + "px"; m.style.height = a.offsetHeight + "px"; m.style.transform = `translate(${a.offsetLeft}px, ${a.offsetTop}px)`; if (m.classList.contains("is-set")) { void m.offsetWidth; m.classList.remove("is-set"); }
   }
-  function mark(r) { document.querySelectorAll("#rail a[data-page]").forEach((a) => a.dataset.page === (pages[r.page]?.under || r.page) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")); slide(); }
+  function mark(r) { document.querySelectorAll("#rail a[data-page]").forEach((a) => a.dataset.page === (pages[r.page]?.up?.(r).split("/")[0] || pages[r.page]?.under || r.page) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")); slide(); }
   function bar(r, inner) {
     const deep = !!r.id && !["setup", "helpers", "messages"].includes(r.page) && !(r.page === "docs" && ["files", "snippets", "forms"].includes(r.id)), name = inner?.querySelector("[data-record]")?.textContent || pages[r.page]?.title || "Helpers";
     $("barName").textContent = name; $("barBack").hidden = !deep; const up = pages[r.page]?.up?.(r) || pages[r.page]?.under || r.page; $("barBack").href = "#/" + up; $("barBack").setAttribute("aria-label", "Back to " + (pages[up.split("/")[0]]?.title || "the list")); $("bar").classList.remove("is-over");

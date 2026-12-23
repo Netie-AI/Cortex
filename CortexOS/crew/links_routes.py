@@ -80,6 +80,6 @@ def build_links_router(crew: CrewApp, *, figures: Callable[[], Mapping[str, Any]
     @router.get("/pick")
     def pick(q: str = "", who: Person = Depends(me)) -> dict[str, Any]:
         """What ``@`` offers in any field."""
-        return {"items": links.offered(q, who)}
+        return {"items": links.offered(q, who, figures=True)}
 
     return router

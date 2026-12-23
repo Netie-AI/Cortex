@@ -198,7 +198,7 @@
       const me = ++asked, end = el.selectionStart, from = end - m[2].length - 1; clearTimeout(wait);
       wait = setTimeout(async () => {
         const got = await api("/links/pick" + Co.qs({ q: m[2] })).catch(() => ({ items: [] })); if (me !== asked || doc.activeElement !== el) return; const r = el.getBoundingClientRect();
-        pop_().show({ left: r.left, top: r.top, bottom: r.bottom }, got.items.map((x) => ({ text: x.name, more: x.more, icon: Look.ICONS[x.icon] ? x.icon : "list", run: () => { el.focus(); el.setRangeText(x.say + " ", from, end, "end"); el.dispatchEvent(new Event("input", { bubbles: true })); } })), "Link to");
+        pop_().show({ left: r.left, top: r.top, bottom: r.bottom }, got.items.map((x) => ({ text: x.name, more: x.more, icon: x.icon, run: () => { el.focus(); el.setRangeText(x.say + " ", from, end, "end"); el.dispatchEvent(new Event("input", { bubbles: true })); } })), "Link to");
       }, m[2] ? 110 : 0);
     };
     el.addEventListener("input", (e) => { if (!e.isComposing) look(); }); el.addEventListener("blur", () => pop?.hide()); el.addEventListener("keydown", (e) => { if (!e.isComposing && pop?.open && pop.key(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true); return el;

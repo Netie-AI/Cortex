@@ -371,7 +371,7 @@ const DocEdit = (() => {
     drop(e) { e.preventDefault(); if (e.dataTransfer.files?.length) { this.on.files?.(e.dataTransfer.files); return; } const p = document.caretRangeFromPoint?.(e.clientX, e.clientY); if (!p || !this.el.contains(p.startContainer)) return; getSelection().removeAllRanges(); getSelection().addRange(p); this.bring(e.dataTransfer); }
     bring(data) {
       if (data.files?.length && !data.getData("text/plain")) { this.on.files?.(data.files); return; } const s = this.sel(); if (!s) return; const text = data.getData("text/plain"), own = data.getData("application/x-netie-doc"), here = this.of(s.a.id); let got = null;
-      if (here?.k === "code") { this.put(text.replace(/\r\n?/g, "\n")); return; } if (s.flat === false && /^https?:\/\/\S+$/.test(text.trim()) && s.a.id === s.b.id) { this.linkTo(text.trim(), s); return; }
+      if (here?.k === "code") { this.put(text.replace(/\r\n?/g, "\n")); return; } if (s.flat !== false && !own && /^https?:\/\/\S+$/.test(text.trim()) && this.on.address?.(text.trim(), s)) return; if (s.flat === false && /^https?:\/\/\S+$/.test(text.trim()) && s.a.id === s.b.id) { this.linkTo(text.trim(), s); return; }
       if (own) try { got = JSON.parse(own).map((b) => ({ ...b, id: T.id() })); } catch { got = null; } got ||= /^https?:\/\/\S+$/.test(text.trim()) ? [T.block("p", T.write([{ t: text.trim(), m: "", to: T.safe(text.trim()) }]))] : T.fromPaste(data.getData("text/html"), text); if (!got.length) return; this.putBlocks(got, s);
     }
     putBlocks(got, s = this.sel()) {

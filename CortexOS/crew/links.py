@@ -705,7 +705,14 @@ _NUMBERED = frozenset({"customer", "person", "deal", "task", "project"})
 _OFFERED = ("customer", "person", "deal", "task", "project", "doc", "table", "item", "order", "event", "mail", "flow", "app", "film", "file", "skill", "helper", past_work.KIND)
 
 
-def offered(q: Any, person: Person, limit: int = 8) -> list[dict[str, Any]]:
+def _figures_called(words: str) -> list[dict[str, Any]]:
+    low = words.casefold()
+    known = [(i, _one(t.get("title")), h) for i, (t, h) in (headlines() or {}).items() if h and (not low or low in str(t.get("title") or "").casefold())]
+    return [{"to": f"netie:figures/{i}", "ref": f"figures/{i}", "name": n, "kind": "figure", "word": "Figure", "icon": "numbers", "more": ", ".join(filter(None, (h["text"], h["when"]))), "mark": links_text.mark(f"figures/{i}", n), "label": n, "private": False, "say": links_text.mark(f"figures/{i}", n)}
+            for i, n, h in known if links_text.split(f"figures/{i}")[0]][: 4 if low else 2]  # fmt: skip
+
+
+def offered(q: Any, person: Person, limit: int = 8, *, figures: bool = False) -> list[dict[str, Any]]:
     """Things this person may link to, best first. Without words, the ones that changed last. ``to`` goes into a doc, ``mark`` into any other text."""
     index = find_index.current()
     words = str(q or "").strip()
@@ -736,6 +743,8 @@ def offered(q: Any, person: Person, limit: int = 8) -> list[dict[str, Any]]:
         })  # fmt: skip
         if len(out) >= limit:
             break
+    if figures:
+        out += _figures_called(words)
     twice = [x for x in out if sum(1 for y in out if y["name"].casefold() == x["name"].casefold()) > 1]
     for x in twice:  # two of one name: something to tell them apart
         x["more"] = ", ".join(filter(None, (x["more"], _tell_apart(x["ref"]))))

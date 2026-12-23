@@ -231,3 +231,33 @@ def test_without_the_server_the_words_stay(app: Joined, see: Any) -> None:
     text = p.evaluate("""async () => { const el = Co.linked("Ask [Harbour Cafe](netie:accounts/A-1) and T-77 today"); document.querySelector("#page .page__in").append(el); await new Promise((r) => setTimeout(r, 600)); return [el.textContent, el.querySelector("a").className]; }""")
     assert text == ["Ask Harbour Cafe and T-77 today", "ln-w"]
     s.wrong.clear()
+
+
+def test_an_address_of_this_app_that_is_pasted_in_a_doc_becomes_the_thing(app: Joined, see: Any) -> None:
+    doc = ok(app.owner.post("/crew/docs", json={"title": "Paste here", "md": "Start"}))["id"]
+    s = see()
+    p = s.go(f"docs/{doc}", ".dx-p")
+    p.locator(".dx-p").first.click()
+    p.keyboard.press("End")
+    paste = "(t) => { const d = new DataTransfer(); d.setData('text/plain', t); document.querySelector('.dx').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }"
+    p.evaluate(paste, f"{app.base}/app#/customers/{app.has.cafe}")
+    p.locator(".dx-at").get_by_text("Harbour Cafe").wait_for()
+    p.evaluate(paste, "https://elsewhere.example/app#/customers/A-1")
+    p.locator(".dx-a").wait_for()
+    app.until(lambda: f"[Harbour Cafe](netie:accounts/{app.has.cafe})" in str(ok(app.owner.get(f"/crew/docs/{doc}"))["blocks"]))
+    assert p.locator(".dx-at").count() == 1
+
+
+def test_a_private_thing_put_in_a_doc_keeps_its_name_from_the_others(app: Joined, see: Any) -> None:
+    doc = ok(app.owner.post("/crew/docs", json={"title": "With a secret", "md": "Start"}))["id"]
+    s = see(app.ben)
+    p = s.go(f"docs/{doc}", ".dx-p")
+    p.locator(".dx-p").first.click()
+    p.keyboard.press("End")
+    p.keyboard.type(" @Doctor")
+    p.locator(".dx-pop").get_by_text("Doctor in Klang").wait_for()
+    p.keyboard.press("Enter")
+    app.until(lambda: "netie:events/" in str(ok(app.ben.get(f"/crew/docs/{doc}"))["blocks"]))
+    assert "Doctor" in app.ben.get(f"/crew/docs/{doc}").text and "Doctor" not in app.owner.get(f"/crew/docs/{doc}").text
+    p.wait_for_timeout(1500)
+    assert p.locator(".dx-at").inner_text() == "Doctor in Klang"
