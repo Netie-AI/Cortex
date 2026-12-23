@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import cookie_parser
@@ -758,7 +758,7 @@ class Gate:
             return None
         if person is None:
             if method == "GET" and re.fullmatch(r"/apps/[a-z0-9-]+/", path):
-                return RedirectResponse(f"/signin?to={path}", 303, {"Cache-Control": "no-store"})
+                return RedirectResponse(f"/signin?to={quote(path, safe='')}", 303, {"Cache-Control": "no-store"})
             if method == "GET" and "text/html" in headers.get("accept", ""):
                 return RedirectResponse("/signin?to=desk" if path == "/" else "/signin", 303, {"Cache-Control": "no-store"})
             return no(401, "Please sign in.")

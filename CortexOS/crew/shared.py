@@ -8,7 +8,8 @@
 With sign-in on, a ``COMPANY`` tool called in somebody's private thread does nothing yet. It leaves a question for
 that person which shows everything that would go out, and only their own press puts it there. What was shown is what
 is done: the call is written down once and nothing can change it. A tool that is not in the table counts as
-``COMPANY``, so a new one is asked about before anybody has thought about it.
+``COMPANY``, so a new one is asked about before anybody has thought about it. Two tools make things for the thread and
+can also change what the company has: for those ``seen_by`` looks at what is changed.
 """
 
 from __future__ import annotations
@@ -51,10 +52,11 @@ ASKED = "ASKED:"
 YES, NO = "1", "2"
 _FILE = re.compile(r"(?:/crew/outputs/files/)?\b([0-9a-f]{32})\b")
 _ID = re.compile(r"[ADJTN]-\d+", re.I)
+_DRAWN = re.compile(r"[0-9a-f]{12}")  # a page or a piece of work
 _KIND = {"A": "accounts", "D": "deals", "J": "projects", "T": "tasks"}
 _LABELS = {
     "to": "To", "body": "Words", "md": "Words", "text": "Words", "detail": "Details", "account_id": "Customer", "customer": "Customer", "project_id": "Project", "deal_id": "Deal", "due_on": "Due",
-    "why": "Why", "adds": "New tasks", "id": "Number", "file_id": "From the file", "at": "Time", "blocked_by": "Waits for", "account": "Customer", "thread": "Answer to",
+    "why": "Why", "adds": "New tasks", "id": "Number", "file_id": "From the file", "at": "Time", "blocked_by": "Waits for", "account": "Customer", "thread": "Answer to", "flow": "Work",
 }  # fmt: skip
 
 _crew: CrewApp | None = None
@@ -65,7 +67,16 @@ def configure(crew: CrewApp) -> None:
     _crew = crew
 
 
-def seen_by(tool: str) -> str:
+def seen_by(tool: str, args: Mapping[str, Any] | None = None) -> str:
+    """With ``args``: a page or a piece of work that the company has already is the company's, also when a private thread changes it."""
+    if args and args.get("id") and tool == "app_make":
+        from CortexOS.crew import apps
+
+        return COMPANY if apps.of_company(args["id"]) else THREAD
+    if args and args.get("flow") and tool == "flow_make":
+        from CortexOS.crew import flow_make
+
+        return COMPANY if flow_make.of_company(args["flow"]) else THREAD
     return SEEN_BY.get(tool, COMPANY)
 
 
@@ -102,6 +113,12 @@ def _named(key: str, value: str) -> tuple[str, str]:
             return f"{row['subject']} ({row['who']})", f"#/mail/{row['id']}?in=all"
         except (mail.MailError, sqlite3.Error):
             return text, ""
+    if key in {"id", "flow"} and _DRAWN.fullmatch(text.rsplit("/", 1)[-1]):
+        from CortexOS.crew import apps, flow_make
+
+        text = text.rsplit("/", 1)[-1]
+        name = flow_make.name_of(text) if key == "flow" else apps.name_of(text)
+        return (name, f"#/{'flows' if key == 'flow' else 'apps'}/{text}") if name else (value, "")
     if key == "doc" and text:
         from CortexOS.crew import docs_store
         from CortexOS.crew.docs_text import DocError
@@ -164,7 +181,7 @@ def what(tool: str, args: Mapping[str, Any]) -> str:
     if tool == "make_video":
         return "a video of slides"
     return {
-        "add_task": "a new task", "plan_propose": "a proposal for the plan", "doc_new": "a new doc", "doc_suggest": "a suggestion in a doc", "calendar_suggest": "a suggestion for the calendar", "table_suggest": "suggested changes to a table", "stock_suggest": "a suggestion for the warehouse", "skill_suggest": "a suggested change to a skill", "mail_draft": "a mail draft",
+        "add_task": "a new task", "plan_propose": "a proposal for the plan", "doc_new": "a new doc", "doc_suggest": "a suggestion in a doc", "calendar_suggest": "a suggestion for the calendar", "table_suggest": "suggested changes to a table", "stock_suggest": "a suggestion for the warehouse", "app_make": "a change to a page of the company", "flow_make": "a change to work that the company keeps", "skill_suggest": "a suggested change to a skill", "mail_draft": "a mail draft",
         "start_campaign": "a campaign, with its slides, video and mail draft", "propose_workflow": "work that Netie offers to take over",
     }.get(tool, "what " + tool.replace("_", " ") + " makes")  # fmt: skip
 

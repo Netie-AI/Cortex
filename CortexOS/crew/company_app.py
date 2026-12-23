@@ -151,7 +151,7 @@ def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None =
     with companies.SWITCH:
         if company_id and company_id != companies.current():
             return f"DENIED: {companies.NOT_YOURS}"
-    if name in TOOL_NAMES and shared.seen_by(name) == shared.COMPANY and shared.owner_here():
+    if name in TOOL_NAMES and shared.seen_by(name, args) == shared.COMPANY and shared.owner_here():
         return shared.hold(name, args, who)
     return _do(name, args, who)
 
@@ -185,7 +185,8 @@ def _do(name: str, args: dict[str, Any], who: str) -> str:
     if name in computers_tools.TOOL_NAMES:
         return computers_tools.run_tool(name, args, who)
     if name in apps.TOOL_NAMES:
-        return apps.run_tool(name, args, who)
+        with outputs.private("" if outputs.giver() else netie_loop.owner_here()):
+            return apps.run_tool(name, args, who)
     if name in stock.TOOL_NAMES:
         return stock.run_tool(name, args, who)
     if name in tables_store.TOOL_NAMES:
@@ -244,6 +245,7 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
         flows = flow_make.prepare(folder)
         online = web_routes.prepare(folder)
         past, star = past_work.prepare(folder), north_star.prepare(folder)
+        flow_make.put(flows)  # first: a step that runs is let to its end while everything it reads and writes is still its own company's
         if not known:  # once: later chats say themselves which company they are for
             companies.stamp_chats(crew.store, companies.first(data_dir))
         if space_id and chosen:  # the one in the settings is only a start, not this copy's company
@@ -259,7 +261,6 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
         tables_store.put(tables)
         stock.put(goods)
         apps_routes.put(pages)
-        flow_make.put(flows)
         calendar_store.put(calendar)  # after the docs: the search it is found by belongs to them
 
 

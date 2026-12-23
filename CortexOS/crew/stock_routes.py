@@ -177,6 +177,12 @@ def build_stock_router(crew: CrewApp, *, model: Callable[[], stock_ask.Model | N
             store().setting(body, who.name)
         return {"ok": True}
 
+    @router.get("/suggestions")
+    def waiting(who: Person = Depends(_me)) -> dict[str, Any]:
+        """What waits for a yes, for the list on Home."""
+        with _plain():
+            return {"suggestions": store().suggestions(), "can_change": who.role != "viewer"}
+
     @router.post("/suggestions/{suggestion_id}")
     def answer(suggestion_id: int, body: dict[str, Any] = Depends(_json), who: Person = Depends(_writer)) -> dict[str, Any]:
         """A person's yes or no to what a helper suggested. No tool reaches this."""

@@ -243,7 +243,7 @@
     const kept = h("div", {}), rows = () => { const k = all.items.filter((x) => x.kept), d = all.items.filter((x) => !x.kept); kept.replaceChildren(...[(k.length > 0 || Q) && Co.section(["What this company does", all.total > 60 || Q ? "" : k.length].filter((x) => x !== ""), null, all.total > 12 || Q ? find() : null, k.length ? h("ul", { class: "fw-list" }, k.map(row)) : h("p", { class: "mute" }, "Nothing has those words.")), d.length > 0 && Co.section("Drawn, not kept yet", null, h("ul", { class: "fw-list" }, d.slice(0, 8).map(row))), all.total > all.items.length && btn(`Show more of ${all.total.toLocaleString("en-GB")}`, act(async () => { const got = await api("/flows" + Co.qs({ q: Q, offset: all.items.length, limit: 60 })); all.items.push(...got.items); rows(); }))].filter(Boolean)); };
     const find = () => h("input", { type: "search", class: "input fw-find", placeholder: "Find by name", "aria-label": "Find by name", value: Q, oninput: Co.later(async (v) => { Q = v; all = await api("/flows" + Co.qs({ q: Q, limit: 60 })); rows(); const f = kept.querySelector(".fw-find"); f?.focus(); f?.setSelectionRange(v.length, v.length); }) });
     rows();
-    Co.add(el, [Co.head("Flows", "Say it in a sentence, see it as a picture, let it run.", tabs("work")), form, all.needs_you.length > 0 && h("ul", { class: "fw-needs" }, all.needs_you.map((n) => h("li", {}, h("span", {}, h("b", {}, n.name), " asks: ", n.question), link("Answer", "#/flows/" + n.flow, "btn btn--ask btn--small")))), kept,
+    Co.add(el, [Co.head("Flows", "Say it in a sentence, see it as a picture, let it run.", tabs("work")), form, all.needs_you.length > 0 && h("ul", { class: "fw-needs" }, all.needs_you.map((n) => h("li", {}, h("span", {}, h("b", {}, n.name), " asks: ", n.question), link(all.can_change ? "Answer" : "Look", "#/flows/" + n.flow, "btn btn--ask btn--small")))), kept,
       ready.length > 0 && Co.section(all.items.length ? "Ready-made" : "Start from one of these", "Each is only a sentence. Take one and change it.", h("ul", { class: "fw-list" }, ready.map((r) => h("li", {}, h("button", { type: "button", class: "fw-row", "data-row": "", onclick: act(async () => { const f = await post("", { say: r.say, name: r.name }); Co.go("flows/" + f.id); }) }, strip(r.steps), h("span", { class: "fw-row__t" }, h("b", {}, r.name), h("small", {}, r.say)), h("span", { class: "fw-row__s" }, "Take it")))))),
       !all.can_change && !all.items.length && Co.empty("No work is drawn yet", "Somebody who may change things can draw it here.")]);
   }
@@ -319,15 +319,21 @@
     const watch = () => { clearTimeout(t); if (r?.state !== "going" || !el.isConnected) return; t = setTimeout(async () => { try { const now = await api(`/flows/runs/${r.id}?since=${r.tick}`); if (!now.same) { r = now; draw(); } } catch { /* the bar says offline */ } watch(); }, 600); };
     (async () => { try { f = typeof given === "string" ? await api("/flows/" + enc(given)) : given; r = f.run; draw(); setTimeout(watch, 50); } catch { el.remove(); } })(); return el;
   }
+  /* One line for each drawing of a chat. What was drawn a moment ago stands open under it; later it is a line, so that the talk keeps its room. */
+  function drawn(f) {
+    const el = h("details", { class: "fw-drawn" }, h("summary", {}, icon("flows"), h("b", {}, f.name), h("small", {}, f.when))), show = () => { if (el.open && el.children.length === 1) el.append(chatCard(f)); };
+    el.addEventListener("toggle", show); el.open = Date.now() - Co.stamp(f.changed_at) < 6e5; show(); return el;
+  }
   /* A chat draws itself again and again, so each has one element that is kept, asked about at most every three seconds and rebuilt only when something is new. */
   const CHATS = new Map();
   function inChat(room) {
-    const c = CHATS.get(room) || { el: h("div", { class: "fw-inchat", hidden: true }), at: 0, sig: "" }; CHATS.set(room, c); if (Date.now() - c.at < 3000) return c.el; c.at = Date.now();
-    api("/flows/in/" + enc(room)).then((got) => { const sig = JSON.stringify(got.items.map((f) => [f.id, f.tick])); if (sig !== c.sig) { c.sig = sig; c.el.replaceChildren(...got.items.map(chatCard)); c.el.hidden = !got.items.length; } }).catch(() => {}); return c.el;
+    const c = CHATS.get(room) || { el: h("div", { class: "fw-inchat", hidden: true }), at: 0, sig: "", later: 0 }, wait = 3000 - (Date.now() - c.at); CHATS.set(room, c);
+    if (wait > 0) { c.later ||= setTimeout(() => { c.later = 0; if (c.el.isConnected) inChat(room); }, wait); return c.el; } c.at = Date.now();
+    api("/flows/in/" + enc(room)).then((got) => { const sig = JSON.stringify(got.items.map((f) => [f.id, f.tick])); if (sig !== c.sig) { c.sig = sig; c.el.replaceChildren(...got.items.toReversed().map(drawn)); c.el.hidden = !got.items.length; } }).catch(() => {}); return c.el;
   }
   Co.flows = { card: chatCard, inChat, picture: pic };
 
-  Look.needs?.("flows", async () => { try { return (await api("/flows" + Co.qs({ limit: 1 }))).needs_you.map((n) => ({ id: "flow-" + n.run, order: 1, who: () => pic("person", 32), title: n.question, line: n.name, at: n.at, open: "flows/" + n.flow, view: (el) => { el.append(h("h2", {}, n.question), h("p", { class: "mute" }, `"${n.name}" waits until you say which rows go on.`), link("Answer it", "#/flows/" + n.flow, "btn btn--main")); } })); } catch { return []; } });
+  Look.needs?.("flows", async () => { try { const got = await api("/flows" + Co.qs({ limit: 1 })); return (got.can_change ? got.needs_you : []).map((n) => ({ id: "flow-" + n.run, order: 1, who: () => pic("person", 32), title: n.question, line: n.name, at: n.at, open: "flows/" + n.flow, view: (el) => { el.append(h("h2", {}, n.question), h("p", { class: "mute" }, `"${n.name}" waits until you say which rows go on.`), link("Answer it", "#/flows/" + n.flow, "btn btn--main")); } })); } catch { return []; } });
   Look.command?.((text) => text.length > 12 && /^(?:draw|every|each|make|list|write|show me)\s/i.test(text) ? [{ name: `Draw it: ${text}`, more: "Flows", icon: "flows", last: true, go: () => Co.act(async () => { const f = await post("", { say: text }); Co.go("flows/" + f.id); }) }] : []);
 
   Co.page("flows", { title: "Flows", icon: "flows", async render(el, r) { clearTimeout(poll); box = null; F = null; run = null; if (r.id === "things") return things(el); if (r.id) return open(el, r.id); return list(el); }, keys(e) { if (!F || !box) return false; if (e.key === "Escape" && chosen) { const id = chosen; choose(id); box.querySelector(`[data-id="${CSS.escape(id)}"]`)?.focus(); return true; } return false; } });

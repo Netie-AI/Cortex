@@ -15,11 +15,21 @@ import json
 import logging
 import re
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from CortexOS.crew import apps, apps_data, apps_files, apps_look, apps_ready, apps_spec, secret_mask
+from CortexOS.crew import (
+    apps,
+    apps_data,
+    apps_files,
+    apps_look,
+    apps_ready,
+    apps_spec,
+    companies,
+    secret_mask,
+)
 from CortexOS.crew.apps import DROPPED, MADE, AppError, Apps
 from CortexOS.crew.apps_data import Sources, View
 from CortexOS.crew.apps_spec import Given, Refused
@@ -143,7 +153,7 @@ class Maker:
         ask = _said(ask)
         if not ask and not start:
             raise AppError("Say what the page is for, in one sentence.")
-        given = self._given(ask, by_model=True)
+        home, given = companies.current(), self._given(ask, by_model=True)
         sources, missing = self._chosen(given, ask, use)
         if missing:
             raise AppError(f"There is no table or figure called {missing[0]!r}. Choose one from the list.", names=[s["name"] for s in given.sources.listing()])
@@ -162,8 +172,8 @@ class Maker:
             done = "The draft is ready, and something was left out. What and why stands beside it."
         if not spec["title"]:
             spec["title"] = clean(ask, 60)[:1].upper() + clean(ask, 60)[1:] or "Page"
-        body = self._body(spec, given, wrote, left)
-        app_id = apps.current().new(MADE, spec["title"], body, who, ask or f"The ready page {start}", company=company)
+        with _still(home):
+            app_id = apps.current().new(MADE, spec["title"], self._body(spec, given, wrote, left), who, ask or f"The ready page {start}", company=company)
         return {"id": app_id, "done": done.strip() or "The draft is ready.", "wrote": wrote}
 
     @staticmethod
@@ -219,7 +229,7 @@ class Maker:
         ask = _said(ask)
         if not ask:
             raise AppError("Say what should be different.")
-        row, body = self._draft(app_id, who)
+        home, (_row, body) = companies.current(), self._draft(app_id, who)
         spec, model = body["spec"], self._model()
         given = self._given(f"{body['said']}\n{ask}", app_id, spec, by_model=True)
         new, done, left, wrote = None, "", [], body["wrote"]
@@ -237,8 +247,9 @@ class Maker:
             wrote = "model"
         if new is None:
             raise AppError(done or apps_ready.UNDERSTOOD)
-        made = self._body(new, given, wrote, left)
-        step = apps.current().change(app_id, seen, made, who, ask, new["title"])
+        with _still(home):
+            made = self._body(new, given, wrote, left)
+            step = apps.current().change(app_id, seen, made, who, ask, new["title"])
         return {"id": app_id, "done": done, "n": step, "same": made["hash"] == body["hash"]}
 
     def _moves(self, model: Model, ask: str, spec: Mapping[str, Any], given: Given) -> tuple[dict[str, Any] | None, str, list[str]]:
@@ -347,6 +358,16 @@ class Maker:
 
 
 # -- small things --------------------------------------------------------------------------------------------------------------------------------------
+
+
+@contextmanager
+def _still(home: str) -> Iterator[None]:
+    """A model can take a minute. Nothing it made for one company is kept with another, and no figure is read there."""
+    try:
+        with companies.still(home):
+            yield
+    except companies.Moved as exc:
+        raise AppError(str(exc), 409) from exc
 
 
 def _said(value: Any) -> str:

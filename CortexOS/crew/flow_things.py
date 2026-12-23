@@ -36,7 +36,7 @@ _BROKEN = (company.CompanyError, tables_store.TableError, docs_store.DocError, c
 KINDS: dict[str, tuple[str, str, str, str]] = {
     "customers": ("Customers", "customer", "customers", "customers"), "people": ("Contacts", "contact", "people", "customers"), "deals": ("Deals", "deal", "deals", "deals"), "tasks": ("Tasks", "task", "tasks", "tasks"), "projects": ("Projects", "project", "projects", "plan"),
     "notes": ("Notes", "note", "note", "customers"), "events": ("Calendar", "event", "calendar", "calendar"), "docs": ("Docs", "doc", "doc", "docs"), "papers": ("Past work", "document", "papers", "past"), "figures": ("Figures", "figure", "figure", "numbers"), "files": ("Files made", "file", "files", "numbers"),
-    "tables": ("Tables", "table", "table", "tables"), "items": ("Items in stock", "item", "stock", "stock"), "places": ("Places", "place", "places", "stock"), "orders": ("Orders", "order", "orders", "stock"), "work": ("Flows", "flow", "work", "flows"),
+    "tables": ("Tables", "table", "table", "tables"), "items": ("Items", "item", "stock", "stock"), "places": ("Places", "place", "places", "stock"), "orders": ("Orders", "order", "orders", "stock"), "work": ("Flows", "flow", "work", "flows"),
 }  # fmt: skip
 _RECORD = {"customers": "accounts", "people": "people", "deals": "deals", "tasks": "tasks", "projects": "projects", "notes": "notes"}
 #: from, to, the column that points there, and what it says

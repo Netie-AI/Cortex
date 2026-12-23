@@ -795,6 +795,14 @@ class LaptopTools:
             return [t for t in pointer_hands.TOOLS if t["name"] in self.OFFERED]
         return list(self.inner.offered_tools())
 
+    def not_for(self, writers: set[str]) -> str:
+        """Why this job may not reach the laptop, or nothing. A look has no card, so a job that somebody else wrote into gets none."""
+        found = self._row()
+        if found is None or not writers - {found[0].id, ""}:
+            return ""
+        name = found[1]["owner_name"]
+        return f"somebody else wrote into this job too, so it does not reach the laptop of {name}. {name} can ask for it again in a new message."
+
     async def call(self, tool: str, args: dict[str, Any], timeout: int = 90) -> str:
         found = self._row()
         if found is None:

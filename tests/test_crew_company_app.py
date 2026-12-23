@@ -10,7 +10,15 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from fastapi.testclient import TestClient
 
-from CortexOS.crew import bots, company_app, connections, netie_loop, policy, skills_store
+from CortexOS.crew import (
+    bots,
+    company_app,
+    computers,
+    connections,
+    netie_loop,
+    policy,
+    skills_store,
+)
 
 
 class Dms(BaseHTTPRequestHandler):
@@ -90,8 +98,8 @@ def test_nothing_is_offered_outside_customer_mode(client, monkeypatch):
 
 def test_helpers_get_the_tools_and_the_gate_knows_every_one(client, monkeypatch):
     monkeypatch.setenv("CREW_SEARCH_URL", "http://127.0.0.1:9")  # search is offered only where there is a service
-    monkeypatch.setenv("CREW_COMPUTERS", "Computer 1=http://127.0.0.1:9")  # and a computer only where there is one
-    monkeypatch.setenv("CREW_COMPUTERS_TOKEN_FILE", "/nowhere/token")
+    monkeypatch.setenv(computers.LIST_ENV, "One=http://computer-1:8700")  # and a computer only where there is one
+    monkeypatch.setenv(computers.TOKEN_ENV, "/a/file")
     names = {s["function"]["name"] for s in bots.fit_specs([])}
     assert company_app.TOOL_NAMES - netie_loop.TOOL_NAMES - skills_store.TOOL_NAMES <= names  # Netie's own, in the room; a skill's only when one is on
     for name in company_app.TOOL_NAMES:

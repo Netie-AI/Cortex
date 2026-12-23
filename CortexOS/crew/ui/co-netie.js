@@ -333,7 +333,6 @@
   }
   if (Look.dock) {
     Look.dock.mount(dockPart); live.on(pulse); setTimeout(pulse, 600); setInterval(() => { if (!document.hidden) pulse(); }, 60000);
-    Look.command?.((w) => w.trim().length > 2 ? [{ name: `Ask Netie: ${w.trim()}`, kind: "Netie", go: () => { Look.dock.open(w.trim()); } }] : []);
   }
   /* For the Numbers page: a person looked at a figure. Its id and columns only. */
   Co.sawFigure = (id, columns) => { post("/step", { does: "figure", what: id, columns }).catch(() => {}); };

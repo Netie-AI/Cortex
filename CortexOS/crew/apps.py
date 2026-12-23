@@ -517,11 +517,12 @@ class Apps:
             raise AppError(NOT_HERE, 404)
         return row, self.version(row["id"], row["live"])
 
-    def let_in(self, app_id: str, digest: str, who: Person, session: str) -> str:
-        """A pass for the files of one page. A page in a sandbox sends no cookie, so its own files are asked for with this in their address."""
+    def let_in(self, app_id: str, digest: str, who: Person, session: str, *, live: bool = False) -> str:
+        """A pass for the files of one page. A page in a sandbox sends no cookie, so its own files are asked for with this in their address.
+        ``live``: made at the link, so it ends when the page is taken off its link. The maker's look at a draft goes on."""
         key = secrets.token_urlsafe(24)
         with self.lock:
-            self.passes[key] = {"app": app_id, "hash": digest, "who": who, "session": session, "until": time.monotonic() + PASS_S, "files": None}
+            self.passes[key] = {"app": app_id, "hash": digest, "who": who, "session": session, "live": live, "until": time.monotonic() + PASS_S, "files": None}
             while len(self.passes) > MOST_PASSES:
                 self.passes.popitem(last=False)
         return key
@@ -533,7 +534,7 @@ class Apps:
         if found is None or found["until"] < time.monotonic() or (found["session"] and not alive(found["session"])):
             raise AppError(NOT_HERE, 404)
         row = self._one("SELECT a.* FROM links l JOIN apps a ON a.id = l.app WHERE l.name = ? AND a.id = ?", (link, found["app"]))
-        if row is None or row["gone_at"] or not self.opens(row, found["who"]):
+        if row is None or row["gone_at"] or (found["live"] and row["live"] is None) or not self.opens(row, found["who"]):
             raise AppError(NOT_HERE, 404)
         if found["files"] is None:
             body = next((json.loads(r["body"]) for table in ("versions", "steps") for r in self._all(f"SELECT body FROM {table} WHERE app = ? AND hash = ? LIMIT 1", (found["app"], found["hash"]))), None)
@@ -646,6 +647,21 @@ TOOLS: list[dict[str, Any]] = [
 TOOL_NAMES = frozenset(t["function"]["name"] for t in TOOLS)
 
 
+def _id(value: Any) -> str:
+    return re.sub(r"[^0-9a-f]", "", str(value or ""))[:12]
+
+
+def name_of(app_id: Any) -> str:
+    """The title of a page that everybody here may open, else nothing."""
+    row = current()._one("SELECT title FROM apps WHERE id = ? AND audience = ?", (_id(app_id), COMPANY))
+    return str(row["title"]) if row else ""
+
+
+def of_company(app_id: Any) -> bool:
+    """Whether everybody here may open this page, so that a change to it is for everybody to see."""
+    return bool(name_of(app_id))
+
+
 def run_tool(name: str, args: Any, who: str) -> str:
     """``who`` is the helper. In a private thread (``outputs.PRIVATE_TO``) the page is that person's alone."""
     from CortexOS.crew import apps_make, bots, outputs
@@ -656,7 +672,7 @@ def run_tool(name: str, args: Any, who: str) -> str:
     owner = outputs.PRIVATE_TO.get() or outputs.giver()
     me = Person(owner or ALONE, clean(who, 80) or "Helper", "member")
     apps = current()
-    app_id = re.sub(r"[^0-9a-f]", "", str(args.get("id") or ""))[:12]
+    app_id = _id(args.get("id"))
     try:
         if name == "app_state":
             return _state(apps, app_id, me)
