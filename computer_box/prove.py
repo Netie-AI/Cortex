@@ -59,7 +59,7 @@ def main() -> int:
         got = through(host, port)
         tell(f"through the door to {host} port {port}", got, got in {"port", "live"})
     got = through("example.com")
-    tell("through the door to example.com", got, got == "open")
+    tell("through the door to example.com", got if got == "open" else f"{got} (is this server online?)", got == "open")
     for path in ("/etc/x", "/box/x"):
         got = "refused"
         with contextlib.suppress(OSError):

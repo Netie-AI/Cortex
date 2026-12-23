@@ -129,14 +129,16 @@ class Box:
                 try:
                     self.browser.start()
                     holes = gate_check.run(self.browser, site)
+                except (Lost, Slow, Wrong, OSError):
+                    with contextlib.suppress(OSError):
+                        log.error("what the browser said: %s", (own / "check" / "browser.log").read_text(errors="replace")[-1500:])
+                    raise
                 finally:
                     self.browser.stop()
                     shutil.rmtree(own / "check", ignore_errors=True)
                     self.browser.home = own
             except (Lost, Slow, Wrong, Refusal, OSError, KeyError) as exc:
                 holes = [f"the browser did not work: {exc}"]
-                with contextlib.suppress(OSError):
-                    log.error("browser: %s", (self.browser.home / "browser.log").read_text(errors="replace")[-1500:])
             finally:
                 self.way.check_port = 0
                 self.browser.known_hosts = kept
@@ -290,6 +292,9 @@ def handler(box: Box) -> type[http.server.BaseHTTPRequestHandler]:
             size = self.headers.get("content-length") or "0"
             if self.headers.get("transfer-encoding") or not size.isdigit() or int(size) > most:
                 self.close_connection = True
+                left = int(size) if size.isdigit() and int(size) < 4 * most else 0
+                while left > 0 and (piece := self.rfile.read(min(left, 1 << 20))):  # heard out, so that the answer is heard too
+                    left -= len(piece)
                 self._say(413, {"error": "That is too much at once."})
                 return None
             return self.rfile.read(int(size))

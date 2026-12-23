@@ -16,6 +16,8 @@ import contextlib
 import json
 import logging
 import re
+import shutil
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -51,7 +53,7 @@ FLAGS = [
     "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-component-extensions-with-background-pages", "--disable-background-networking", "--disable-sync",
     "--disable-domain-reliability", "--disable-breakpad", "--disable-client-side-phishing-detection", "--disable-component-update", "--disable-default-apps", "--metrics-recording-only",
     "--no-pings", "--disable-quic", "--disable-notifications", "--deny-permission-prompts", "--disable-print-preview", "--disable-external-intent-requests", "--mute-audio", "--password-store=basic", "--use-mock-keychain",
-    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-gpu", "--disable-dev-shm-usage", "--renderer-process-limit=6",
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-gpu", "--renderer-process-limit=6",
     "--proxy-bypass-list=<-loopback>", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", f"--window-size={WIDTH},{HEIGHT}", "--window-position=0,0", "--lang=en-GB",
     "--disable-blink-features=FetchLaterAPI,WebTransport",
     "--disable-features=Prerender2,SpeculationRulesPrefetchFuture,NetworkErrorLogging,Reporting,AttributionReporting,PrivateAggregationApi,InterestGroupStorage,Fledge,BrowsingTopics,SharedStorageAPI,FencedFrames,FedCm,DeviceBoundSessions,WebOTP,"
@@ -193,11 +195,14 @@ class Browser:
         for lock in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
             (self.home / "profile" / lock).unlink(missing_ok=True)
         command = [self.program, "--remote-debugging-pipe", f"--user-data-dir={self.home / 'profile'}", f"--proxy-server={self.proxy}", *FLAGS, *self.more_flags]
+        with contextlib.suppress(OSError):
+            if shutil.disk_usage("/dev/shm").free < 200 * 1024 * 1024:  # what pages are drawn in; too little of it and they fall over
+                command.append("--disable-dev-shm-usage")
         if self.headless:
             command.append("--headless=new")
         if not self.sandbox:
             command.append("--no-sandbox")
-        env = {"HOME": str(self.home), "TMPDIR": str(self.home), "PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "XDG_CONFIG_HOME": str(self.home / ".config"), "XDG_CACHE_HOME": str(self.home / ".cache"), "DBUS_SESSION_BUS_ADDRESS": "disabled:"}
+        env = {"HOME": str(self.home), "TMPDIR": tempfile.gettempdir(), "PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "XDG_CONFIG_HOME": str(self.home / ".config"), "XDG_CACHE_HOME": str(self.home / ".cache"), "DBUS_SESSION_BUS_ADDRESS": "disabled:"}
         if self.display:
             env["DISPLAY"] = self.display
         with self._lock:
@@ -828,10 +833,9 @@ class Browser:
             return out
         budget = LONG if long else LOOK
         if (size := self._size(tab)) > BIGGEST_PAGE:
-            words = clean(self.hide(look.no_cards(str(self._inside(tab.sid, tab.id, "() => document.body.innerText.slice(0, 200000)", wait=20) or ""))))
-            at = max(0, words.casefold().find(find.casefold()) - 200) if find else 0
+            words = clean(self.hide(look.no_cards(str(self._inside(tab.sid, tab.id, "(w) => { const t = document.body.innerText, at = w ? t.toLowerCase().indexOf(w.toLowerCase()) : 0; return at < 0 ? '' : t.slice(Math.max(0, at - 200), at + 20000); }", find, wait=20) or ""))))
             notes.append(f"This page has {size:,} parts, too many to number. This is its text" + (f', from "{clean(find, 60)}" on.' if find else ", from the beginning."))
-            out["text"], out["title"] = self._head(tab) + "\n" + look.words(words[at : at + budget], budget), tab.title
+            out["text"], out["title"] = self._head(tab) + "\n" + look.words(words, budget), tab.title
             return out
         reader = self._read(tab)
         lines = reader.lines
@@ -1213,11 +1217,13 @@ class Browser:
         self._navigate(tab, "close", {"n": n})
         return f"Closed tab {n}."
 
-    def _arm(self, thing: Thing, name: str) -> dict[str, Any] | None:
-        """Whether a press on this does something although the browser would only open an address."""
+    def _arm(self, thing: Thing, name: str, *, enter: bool = False) -> dict[str, Any] | None:
+        """Whether a press on this does something although the browser would only open an address. ``enter`` in a box presses the button of its form."""
         about = self._on(thing.sid, thing.frame, thing.bid, _FORM) or {}
         form, word = about.get("form"), gate.press_word(name)
-        if form and form["submits"] and form["method"] != "post" and form["method"] != "dialog":
+        if enter and thing.kind in look.FILLS | {"choice"}:
+            word = ""
+        if form and (form["submits"] or (enter and thing.kind in look.FILLS)) and form["method"] not in {"post", "dialog"}:
             to = form["action"].split("?")[0].split("#")[0]
             if hit := gate.words_of(form["action"]) or word:
                 return {"why": f'It is a form, and it says "{hit}".', "url": to}
@@ -1286,18 +1292,13 @@ class Browser:
         if clean(now) != clean(text) and not step.get("enter"):
             did += f' It now says "{clean(self.hide(look.no_cards(str(now))), 120)}", which is not the same.'
         if step.get("enter") is True:
-            did += " " + self._enter(tab, thing, form, about)
+            did += " " + self._enter(tab, thing)
         else:
             self._settle(tab, 1.5)
         return did
 
-    def _enter(self, tab: Tab, thing: Thing, form: Mapping[str, Any], about: Mapping[str, Any]) -> str:
-        arm = None
-        if form and form.get("method") == "get":
-            hit = gate.words_of(form["action"])
-            if hit or not gate.is_search(form):
-                arm = {"why": f'It is a form, and it says "{hit}".' if hit else "It is a form that sends what is written in it as a part of the address.", "url": form["action"].split("?")[0].split("#")[0]}
-        self._pressing(tab, f'Enter in "{thing.name}"', arm)
+    def _enter(self, tab: Tab, thing: Thing) -> str:
+        self._pressing(tab, f'Enter in "{thing.name}"', self._arm(thing, thing.name, enter=True))
         self._key(tab, "Enter")
         self._settle(tab)
         return "Pressed Enter."
@@ -1326,7 +1327,7 @@ class Browser:
                     node = self._call("DOM.describeNode", {"objectId": got["objectId"]}, tab.sid, wait=4)["node"]
                     ax = self._call("Accessibility.getPartialAXTree", {"backendNodeId": node["backendNodeId"], "fetchRelatives": False}, tab.sid, wait=4)["nodes"][0]
                     here = Thing(tab.sid, node["backendNodeId"], look.KINDS.get(look._value(ax, "role"), "part"), clean(look._value(ax, "name"), look.NAME), tab.id)
-                    self._pressing(tab, f'{name} on "{here.name}"', self._arm(here, here.name))
+                    self._pressing(tab, f'{name} on "{here.name}"', self._arm(here, here.name, enter=name == "Enter"))
         self._key(tab, name)
         self._settle(tab, 2.5)
         return f"Pressed the key {name}."
