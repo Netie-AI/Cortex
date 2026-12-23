@@ -96,17 +96,18 @@
     try { const a = await api(`/apps/${me.a.id}/check`, { json: { again } }); if (E === me) { looking = ""; if (a.draft?.hash === me.a.draft.hash) { me.a = a; drawSide(); } } } catch (e) { if (E === me) { me.fault = e.message; } } finally { if (looking === digest) looking = ""; if (E === me) drawSide(); }
   }
 
-  function draw(fresh = true) { drawLead(); if (fresh || !E.frame) drawStage(); drawSide(); }
+  function draw(fresh = true) { drawLead(); if (fresh || !E.frame) drawStage(); else E.note.textContent = showing(); drawSide(); }
   function drawLead() {
     const a = E.a; E.lead.replaceChildren(...(a.live ? [h("i", { class: "ap-dot", "data-on": "1" }), h("span", {}, `Version ${a.live} is live at `), h("a", { href: a.address, target: "_blank", rel: "noopener" }, location.host + a.address.replace(/\/$/, "")), h("button", { type: "button", class: "btn btn--small", onclick: () => copy(a) }, Look.icon("linked"), "Copy the link")] : [h("i", { class: "ap-dot", "data-on": "0" }), h("span", {}, a.versions.length ? "Not online. Its versions are kept." : "A draft. Nobody can open it yet.")]));
   }
 
   /* ---- the thing itself ---- */
+  const showing = () => { const a = E.a; return E.show !== "draft" ? (E.show === a.live ? `Version ${E.show}, live now` : `Version ${E.show}, an older one`) : !a.live ? "The draft" : a.draft?.is_live ? "The draft, the same as what is live" : "The draft. The link still shows version " + a.live; };
   function drawStage() {
     const a = E.a, made = a.kind === "made", tag = E.show === "draft" ? a.draft.hash.slice(0, 12) : "v" + E.show, src = a.can_change ? `/crew/apps/${a.id}/look/${E.show}/?${tag}` : a.address;
     const frame = h("iframe", { src, title: `${a.title}, as it will look`, sandbox: "allow-scripts allow-forms allow-modals", referrerpolicy: "no-referrer", loading: "eager" }), holder = h("div", { class: "ap-screen", "data-v": E.view }, frame); E.frame = frame;
     const pick = (v, icon, text) => h("a", { href: "#", role: "button", "aria-current": E.view === v ? "true" : null, onclick: (e) => { e.preventDefault(); E.view = v; drawStage(); } }, h("span", {}, Look.icon(icon), text));
-    const d = a.draft, bar = h("div", { class: "ap-bar" }, h("div", { class: "switch", role: "group", "aria-label": "The screen it is shown on" }, pick("wide", "wide", "Wide"), pick("phone", "phone", "Phone")), h("span", { class: "ap-bar__n" }, E.show === "draft" ? (a.live && !d.is_live ? "The draft. The link still shows version " + a.live : a.live ? "The draft, the same as what is live" : "The draft") : E.show === a.live ? `Version ${E.show}, live now` : `Version ${E.show}, an older one`),
+    const d = a.draft, bar = h("div", { class: "ap-bar" }, h("div", { class: "switch", role: "group", "aria-label": "The screen it is shown on" }, pick("wide", "wide", "Wide"), pick("phone", "phone", "Phone")), E.note = h("span", { class: "ap-bar__n" }, showing()),
       E.show !== "draft" && a.can_change ? btn("Back to the draft", () => { E.show = "draft"; draw(); }, { class: "btn--small" }) : made && a.can_change && h("div", { class: "ap-bar__u" }, h("button", { type: "button", class: "icon", title: "Undo", "aria-label": "Undo", disabled: !d.can_undo || null, onclick: () => post("undo", {}) }, Look.icon("undo2")), h("button", { type: "button", class: "icon", title: "Do it again", "aria-label": "Do it again", disabled: !d.can_redo || null, onclick: () => post("redo", {}) }, Look.icon("redo2"))));
     E.stage.replaceChildren(bar, holder); const fit = () => { if (!holder.isConnected) return; const w = holder.clientWidth, real = E.view === "phone" ? 390 : Math.max(1180, w), k = E.view === "phone" ? 1 : Math.min(1, w / real); holder.style.setProperty("--w", real + "px"); holder.style.setProperty("--k", k); }; new ResizeObserver(fit).observe(holder); fit();
   }
@@ -167,5 +168,9 @@
   }
   const older = () => { const a = E.a, v = a.versions.find((x) => x.n === E.show); return h("section", { class: "ap-box" }, h("h2", {}, `Version ${v.n}`), h("p", { class: "mute" }, `Shipped by ${Co.who(v.by)}, ${when(v.at)}. A version never changes.`), v.live ? h("p", {}, "This is what the link shows now.") : h("div", { class: "acts" }, btn(a.live && v.n < a.live ? `Go back to version ${v.n}` : `Make version ${v.n} live`, () => post("back", { n: v.n }), { class: "btn--main" }))); };
 
+  Look.command(async (q) => {
+    const m = /^(?:new |make (?:an? )?)?(?:app|page|web ?page|tool)\b[:\s]*(.*)$/i.exec(q), make = m ? [{ name: m[1] ? "Make an app: " + m[1] : "Make an app", icon: "apps", go: () => { words = m[1] || ""; Co.go("apps"); } }] : [];
+    if (q.length < 2) return make; try { const got = await api("/apps" + Co.qs({ q, limit: 4 })); return [...make, ...got.items.map((a) => ({ name: a.title, more: a.live ? "Live" : "Draft", kind: "App", go: () => Co.go("apps/" + a.id) }))]; } catch { return make; }
+  });
   Co.page("apps", { title: "Apps", icon: "apps", render: async (el, r) => { if (r.id) await open(el, r.id); else { E = null; await shelf(el); } } });
 })();

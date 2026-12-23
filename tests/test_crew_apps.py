@@ -229,6 +229,7 @@ def house(made: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[st
 def test_a_private_page_does_not_exist_for_others(house: Any) -> None:
     ann, ben, olga, vic = house["ann"], house["ben"], house["olga"], house["vic"]
     page = ann.post("/crew/apps", json={"ask": "salaries of 2027: Mei 4200, Farid 3900"}).json()
+    page = ann.patch(f"/crew/apps/{page['id']}", json={"seen": 1, "ask": "call it Salaries of 2027"}).json()
     ann.post(f"/crew/apps/{page['id']}/ship", json={"hash": page["draft"]["hash"], "audience": "me"})
     page = ann.get(f"/crew/apps/{page['id']}").json()
     assert ann.get(page["address"]).status_code == 200
@@ -254,7 +255,9 @@ def test_a_private_page_does_not_exist_for_others(house: Any) -> None:
 def test_the_company_opens_it_and_a_viewer_sees_only_what_is_live(house: Any) -> None:
     ann, ben, vic = house["ann"], house["ben"], house["vic"]
     page = ann.post("/crew/apps", json={"start": "how"}).json()
-    assert vic.get(f"/crew/apps/{page['id']}").status_code == 404
+    ann.post(f"/crew/apps/{page['id']}/audience", json={"audience": "company"})
+    assert ben.get(f"/crew/apps/{page['id']}").status_code == 200
+    assert vic.get(f"/crew/apps/{page['id']}").status_code == 404 and vic.get("/crew/apps").json()["total"] == 0  # a draft is not for a viewer
     done = ann.post(f"/crew/apps/{page['id']}/ship", json={"hash": page["draft"]["hash"], "audience": "company"}).json()
     assert ben.get(done["address"]).status_code == 200 and vic.get(done["address"]).status_code == 200
     ann.patch(f"/crew/apps/{page['id']}", json={"seen": 1, "ask": "call it Not for viewers yet"})
@@ -372,7 +375,7 @@ def test_a_name_is_looked_up_and_never_a_path(made: Any, tmp_path: Path) -> None
         key = ask(f"/apps/{link}/")[1].decode().split('src="')[1].split("index.html")[0]
         assert ask(f"{key}css/look.css")[0] == 200 and b"deep" in ask(f"{key}deep/")[1]
         for front in (f"/apps/{link}/", key):
-            for odd in ("../", "../../secret.txt", "..%2f..%2fsecret.txt", "%2e%2e/%2e%2e/secret.txt", "%252e%252e/secret.txt", "..\\..\\secret.txt", "..%5csecret.txt", "css//look.css", "/css/look.css", "./css/look.css", "css/LOOK.CSS", "css/look.css%00.html", "css/look.css.", "css/look.css::$DATA", "css/", "css", "css/look.css/", "apps.db", "blobs", ";/css/look.css", "~", "~x/index.html"):
+            for odd in ("../", "../../secret.txt", "..%2f..%2fsecret.txt", "%2e%2e/%2e%2e/secret.txt", "%252e%252e/secret.txt", "..\\..\\secret.txt", "css%2flook.css", "css%2Flook.css", "..%5csecret.txt", "css//look.css", "/css/look.css", "./css/look.css", "css/LOOK.CSS", "css/look.css%00.html", "css/look.css.", "css/look.css::$DATA", "css/", "css", "css/look.css/", "apps.db", "blobs", ";/css/look.css", "~", "~x/index.html"):
                 status, body = ask(front + odd)
                 assert status == 404 and b"secret" not in body and b"look.css" not in body, (front, odd, status)
     finally:

@@ -1,6 +1,6 @@
 """The pages of "Apps" on their own, with the real stores and a made-up company.
 
-    python -m tests.crew_apps_dev --port 18831 [--empty] [--many 5000]
+    python -m tests.crew_apps_dev --port 18877 [--empty] [--many 5000]
 
 Until the part is joined to the app, this puts Apps in the rail by itself. Every name and figure is invented.
 """
@@ -147,7 +147,7 @@ def main() -> None:
     import uvicorn
 
     ask = argparse.ArgumentParser()
-    ask.add_argument("--port", type=int, default=18831)
+    ask.add_argument("--port", type=int, default=18877)
     ask.add_argument("--empty", action="store_true")
     ask.add_argument("--many", type=int, default=0)
     got = ask.parse_args()
