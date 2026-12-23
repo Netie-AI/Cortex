@@ -429,6 +429,7 @@ class Computers:
             db.execute("DELETE FROM stops WHERE at < ?", (now - 86400,))
             db.execute("DELETE FROM steps WHERE at < ?", (now - 180 * 86400,))
             db.execute("DELETE FROM asks WHERE at < ?", (now - 180 * 86400,))
+            db.execute("DELETE FROM jobs WHERE ended < ?", (now - 180 * 86400,))
 
     # -- steps
 
@@ -736,7 +737,7 @@ class Computers:
         return out
 
     def before(self, person: Person, limit: int = 20, box: str = "") -> list[dict[str, Any]]:
-        got = self.rows("SELECT * FROM jobs WHERE ended IS NOT NULL AND company = ? AND (owner = '' OR owner = ?) AND (? = '' OR box = ?) ORDER BY id DESC LIMIT ?", companies.current(), person.id, box, box, min(100, max(1, limit)))
+        got = self.rows("SELECT * FROM jobs WHERE ended IS NOT NULL AND company = ? AND (owner = '' OR owner = ?) AND (? = '' OR box = ?) ORDER BY ended DESC LIMIT ?", companies.current(), person.id, box, box, min(100, max(1, limit)))
         names = {p.id: p.name for p in self.places()}
         count = {r["job"]: r["n"] for r in self.rows("SELECT job, COUNT(*) AS n FROM steps GROUP BY job")}
         return [{**{k: g[k] for k in ("id", "who", "began", "ended", "state", "why")}, "box": names.get(g["box"], g["box"]), "private": bool(g["owner"]), "count": count.get(g["id"], 0), "files": self.files_of(g["id"])} for g in got]
