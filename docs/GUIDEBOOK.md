@@ -937,6 +937,7 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/stock/places` | POST | `stock_routes.py` |
 | `/crew/stock/settings` | PATCH | `stock_routes.py` |
 | `/crew/stock/suggestions/{suggestion_id}` | POST | `stock_routes.py` |
+| `/crew/stock/suggestions` | GET | `stock_routes.py` |
 | `/crew/stock/tables` | GET | `stock_routes.py` |
 | `/crew/stock/try/back` | POST | `stock_routes.py` |
 | `/crew/stock/try` | DELETE, POST | `stock_routes.py` |
