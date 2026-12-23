@@ -302,6 +302,16 @@ class _Views:
                 return view
         return self._read(space_id)
 
+    def peek(self, space_id: str) -> dict[str, Any] | None:
+        """The kept copy, or None at once while a new one is read behind the page. For a line of text that may not wait ten seconds."""
+        with self.lock:
+            at, view = self.kept.get(space_id, (0.0, {}))
+            age = time.time() - at
+            if age > self.FRESH_S and space_id and space_id not in self.renewing:
+                self.renewing.add(space_id)
+                threading.Thread(target=self._renew, args=(space_id,), daemon=True).start()
+        return view if view and age < self.OLD_S else None
+
     def _read(self, space_id: str) -> dict[str, Any]:
         at = time.time()
         view = {**outputs.fetch_view(space_id), "read_at": datetime.fromtimestamp(at, timezone.utc).isoformat()}
@@ -411,6 +421,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     from CortexOS.crew.film_routes import build_film_router
     from CortexOS.crew.flow_routes import build_flow_router
     from CortexOS.crew.gather_routes import build_gather_router
+    from CortexOS.crew.links_routes import build_links_router
     from CortexOS.crew.mail_routes import build_mail_router
     from CortexOS.crew.netie_routes import build_netie_router
     from CortexOS.crew.outputs_routes import build_outputs_router
@@ -516,6 +527,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     def figures() -> dict[str, Any] | None:
         return views.get(os.environ[SPACE_ENV].strip()) if business_ask.configured() else None
 
+    whole.include_router(build_links_router(crew, figures=lambda: views.peek(os.environ.get(SPACE_ENV, "").strip()) if business_ask.configured() else None, gathered=lambda: store))
     whole.include_router(docs_routes.build_docs_router(crew, figures=figures, gathered=lambda: store))
     whole.include_router(build_calendar_router(crew))
     whole.include_router(build_tables_router(crew))

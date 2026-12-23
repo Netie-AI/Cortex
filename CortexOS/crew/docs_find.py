@@ -25,6 +25,7 @@ BATCH = 400
 KINDS = {"accounts": "customer", "people": "person", "deals": "deal", "tasks": "task", "projects": "project", "notes": "note"}
 PLACES = {"accounts": "Customers", "people": "Person", "deals": "Deals", "tasks": "Tasks", "projects": "Plan", "notes": "Note"}
 OPEN_ROOMS = {"", "company"}
+BELONGS = (("account_id", "accounts"), ("deal_id", "deals"), ("project_id", "projects"))
 
 
 def _now(cursor: str, **first: Any) -> dict[str, Any]:
@@ -56,16 +57,31 @@ def records(cursor: str) -> find_index.Batch:
             continue
         words = [str(row[n]) for n, f in company.KINDS[kind].items() if f.type in {"line", "text", "email", "web", "money", "date"} and row.get(n) and n not in {"name", "title", "source"}]
         phone = re.sub(r"\D", "", str(row.get("phone") or ""))
-        account = rid if kind == "accounts" else row.get("account_id")
         whose = customer(row.get("account_id"))
         title = str(row.get("name") or row.get("title") or str(row.get("text") or "").split("\n")[0][:120])
-        go = {"accounts": f"customers/{rid}", "projects": f"plan?project={rid}", "deals": "deals", "tasks": "tasks"}.get(kind) or (f"customers/{account}" if account else "customers")
+        go = {"accounts": f"customers/{rid}", "projects": f"plan?project={rid}"}.get(kind) or f"thing/{kind}/{rid}"
         fresh.append({
             "kind": KINDS[kind], "id": rid, "title": title, "text": "\n".join([*words, whose, rid, phone]).strip(),
             "where": PLACES[kind] + (f", {whose}" if whose else ""), "go": go, "at": row["updated_at"],
+            "of": [f"{to}/{row[k]}" for k, to in BELONGS if row.get(k)], "said": [f"tasks/{t}" for t in row.get("blocked_by") or ()],
         })  # fmt: skip
     at["n"] = rows[-1]["id"] if rows else at["n"]
     return fresh, gone, json.dumps(at), len(rows) == BATCH
+
+
+def docs_again(files: Files) -> find_index.Source:
+    """Docs put themselves in the index when they change. An index that has to be read once more gets them all from here."""
+
+    def source(cursor: str) -> find_index.Batch:
+        if cursor == "done":
+            return [], [], cursor, False
+        from CortexOS.crew import docs_store
+
+        with files.docs.db() as db:
+            rows = db.execute("SELECT rowid AS n, * FROM docs WHERE rowid > ? AND gone_at IS NULL ORDER BY rowid LIMIT 50", (int(cursor or 0),)).fetchall()
+        return [docs_store.findable(r) for r in rows], [], str(rows[-1]["n"]) if len(rows) == 50 else "done", len(rows) == 50
+
+    return source
 
 
 def words_in(name: str, data: bytes) -> tuple[str, str]:
@@ -180,6 +196,7 @@ def connect(index: find_index.FindIndex, store: CrewStore | None, files: Files, 
     """Everything that is found without calling ``find_index.add`` itself."""
     index.follow("records", records)
     index.follow("made", made_files, "file", file_still)
+    index.follow("docs", docs_again(files))
     if gathered is not None:
         index.follow("gathered", gathered_files(gathered))
     if store is not None:

@@ -2068,7 +2068,7 @@ class Calendar:
             b = seen.get(r["id"])
             words = [r["place"], ", ".join(p["name"] for p in json.loads(r["who"])), names.of(r["about"]), r["note"], *([b["name"], b["email"], b["phone"]] if b else [])]
             fresh.append({"kind": "event", "id": r["id"], "title": r["title"], "text": "\n".join(w for w in words if w), "where": "Calendar", "go": f"calendar/{r['id']}",
-                          "at": datetime.fromtimestamp(r["start_at"], UTC).isoformat(), "who_may_see": [r["owner"]] if r["private"] else None})  # fmt: skip
+                          "at": datetime.fromtimestamp(r["start_at"], UTC).isoformat(), "who_may_see": [r["owner"]] if r["private"] else None, "of": [r["about"]] if r["about"] else []})  # fmt: skip
         return fresh, gone, f"{store} {rows[-1]['seq'] if rows else since}", len(rows) == 400
 
     def _still_found(self, hit: Mapping[str, Any], person: str) -> bool:
