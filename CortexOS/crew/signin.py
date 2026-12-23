@@ -575,6 +575,8 @@ PUBLIC = frozenset(
     | {("POST", f"/crew/signin/{p}") for p in ("setup", "enter", "link", "join")}
     # Care's two doors have a lock of their own: a code that an owner made and that runs out.
     | {("POST", f"/crew/care/door/{p}") for p in ("support", "data")}
+    # A linked laptop calls in with a key of its own, and gets a 401 without one.
+    | {("POST", f"/crew/laptop/link/{p}") for p in ("pair", "poll", "tell", "take", "done", "bye")}
 )
 #: A form that somebody of the company gave the link of. The link is the key, and its answers wait for a yes.
 _FORM = re.compile(r"/form/[A-Za-z0-9_-]{16,}|/book/[A-Za-z0-9_-]{16,}(?:/done/[A-Za-z0-9_-]{16,}(?:\.ics)?)?")
@@ -582,7 +584,7 @@ _FORM = re.compile(r"/form/[A-Za-z0-9_-]{16,}|/book/[A-Za-z0-9_-]{16,}(?:/done/[
 OWN = frozenset({"/crew/signin/out", "/crew/signin/out-everywhere", "/crew/signin/password"})
 #: The parts of the company app. A viewer reads them, a member also changes them.
 PARTS = ("/crew/bots", "/crew/spaces", "/crew/confirms", "/crew/runs", "/crew/company", "/crew/gather", "/crew/outputs",
-         "/crew/team", "/crew/schedule", "/crew/netie", "/crew/docs", "/crew/trail", "/crew/questions", "/crew/calendar", "/crew/tables", "/crew/when", "/crew/web", "/crew/skills", "/crew/past", "/crew/north-star", "/crew/film")
+         "/crew/team", "/crew/schedule", "/crew/netie", "/crew/docs", "/crew/trail", "/crew/questions", "/crew/calendar", "/crew/tables", "/crew/when", "/crew/web", "/crew/skills", "/crew/past", "/crew/north-star", "/crew/film", "/crew/laptop")
 #: Letters are for people who work with them. A viewer does not read them.
 MEMBER_PARTS = ("/crew/mail",)
 #: Everybody signed in may read these, and only an owner may change them.

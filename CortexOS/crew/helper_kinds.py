@@ -32,7 +32,7 @@ USES: dict[str, tuple[str, tuple[str, ...]]] = {
     "past": ("Past work, read only", ("past_find", "past_read")),
     "campaign": ("Make a campaign and a video", ("start_campaign", "make_video", "make_film", "film_state", "where_is")),
     "web": ("Search and read the internet", ("web_search", "web_read", "web_collect", "research", "web_fetch")),
-    "computer": ("This computer, asks you each time", ("pointer_status", "pointer_observe", "pointer_act", "desktop_see", "desktop_do")),
+    "computer": ("My laptop, asks you each time", ("pointer_status", "pointer_observe", "pointer_act", "desktop_see", "desktop_do")),
     "team": ("Bring in more helpers for a big job", ("spawn_agent",)),
 }
 ALWAYS = "files"  # its own files; a helper without them could not hand anything over

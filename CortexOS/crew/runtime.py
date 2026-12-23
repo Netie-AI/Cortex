@@ -2428,7 +2428,7 @@ class CrewRuntime:
         if name in self._mcp_names:
             server, real_tool = self._mcp_names[name]
             client = self.mcp.clients.get(server)
-            armed = bool(client and client.spec.armed)
+            armed = bool(client and (client.spec.armed or getattr(client, "armed_here", False) is True))
             if server == "pointer" and real_tool == pointer_hands.DO:
                 try:
                     args = self._looks.card(args)  # names from the look, not from the agent

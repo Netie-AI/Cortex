@@ -27,6 +27,7 @@ from CortexOS.crew import (
     file_peek,
     helper_chat,
     helper_kinds,
+    laptop,
     netie_routes,
     outputs,
     pointer_bridge,
@@ -304,6 +305,9 @@ def _pointer_status(crew: CrewApp) -> dict[str, Any]:
     client = crew.mcp.clients.get("pointer")
     if not crew.mcp.master_on:
         return no("Computer control is switched off on this server.")
+    mine = laptop.current().status(laptop.asker())
+    if mine is not None:
+        return mine
     if client is None or not client.spec.armed:
         return no("Pointer is not switched on for bots yet.")
     try:

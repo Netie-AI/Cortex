@@ -358,6 +358,7 @@ def settings() -> dict[str, str]:
 
 DATABASES = {
     "crew.db": "chats and helpers",
+    "laptop.db": "linked laptops",
     "company.db": "customers and work",
     "activity.db": "the activity list",
     "gather.db": "files brought in",
