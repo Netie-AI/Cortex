@@ -363,10 +363,10 @@ class Browser:
                     tab.flying.pop(h.network, None)
 
     def _page_event(self, tab: Tab, method: str, p: Mapping[str, Any], sid: str) -> None:
-        if method.startswith("Page.") or method.startswith("Inspector"):
-            print("EV", round(time.monotonic() % 1000, 3), method, sid == tab.sid, str(p.get("frame", p))[:230].replace("\n", " "), flush=True)
         if method == "Page.frameNavigated" and sid == tab.sid and not p["frame"].get("parentId"):
             frame = p["frame"]
+            if tab.loader and tab.loader == frame.get("loaderId"):  # _agree was faster than this word: nothing new
+                return
             broken = frame.get("unreachableUrl", "")
             tab.url, tab.failed, tab.dead = frame.get("url", ""), tab.failed if broken and tab.failed in WHY else broken, False
             tab.loads += 1
@@ -482,7 +482,6 @@ class Browser:
 
     def _hold(self, tab: Tab, p: Mapping[str, Any], method: str, url: str, kind: str, headers: Mapping[str, str], why: str, now: float) -> None:
         body, whole = _body(p["request"])
-        print("EV", round(time.monotonic() % 1000, 3), "HOLD", method, url, "page", repr(tab.url), "loads", tab.loads, flush=True)
         mark = gate.digest(method, url, body)
         waiting = [h for h in self.held.values() if h.state == "open"]
         pressed = now - tab.press_at < PRESS_S
@@ -1119,8 +1118,19 @@ class Browser:
             still = still + 1 if now == size else 0
             size = now
             if still >= 2:
-                return
+                break
             time.sleep(0.1)
+        self._agree(tab)
+
+    def _agree(self, tab: Tab) -> None:
+        """The address of a tab as the browser has it. Usually we were told already; a word that got lost is made good here."""
+        try:
+            frame = self._call("Page.getFrameTree", {}, tab.sid, wait=3)["frameTree"]["frame"]
+        except (Wrong, Slow, Lost):
+            return
+        with self._lock:
+            if tab.id in self.tabs and frame.get("loaderId") != tab.loader and (tab.loader or frame.get("url") != tab.url):
+                self._page_event(tab, "Page.frameNavigated", {"frame": frame}, tab.sid)
 
     # each step, by its name
 
@@ -1167,8 +1177,12 @@ class Browser:
     def _go(self, tab: Tab, url: str) -> None:
         if h := self._stuck(tab):
             self.drop(h.id)
+        # A page answers in the order it was asked, so after this it tells where it goes. Without it the first page
+        # of a browser that just started opened untold, and a yes was asked for without the name of the website.
+        if self.dialog is None and not tab.dead:
+            with contextlib.suppress(Wrong, Slow):
+                self._call("Page.getFrameTree", {}, tab.sid, wait=10)
         before, tab.loading, tab.failed = tab.loads, True, ""
-        print("EV", round(time.monotonic() % 1000, 3), "GO", url, "was", tab.url, flush=True)
         self._cast("Page.navigate", {"url": url}, tab.sid)
         if not self._until(lambda: tab.loads != before or not tab.loading or self._stuck(tab) or tab.dead, 25):
             tab.loading = False
