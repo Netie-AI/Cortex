@@ -101,3 +101,6 @@ coverage.xml
 # DBOS local system DB
 data/dbos_agents.sqlite
 *.sqlite
+
+# What plant/sheet.py makes from the sheet of a plant.
+plant/out/

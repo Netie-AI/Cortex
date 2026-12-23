@@ -1,0 +1,24 @@
+Site,Made-up plant
+Time zone,Asia/Kuala_Lumpur
+Made up,yes
+
+# The simulator (simulator.py) answers to exactly this sheet. Every machine and every number is invented.
+machine id,machine name,line,area,kind,signal,label,unit,tells,protocol,address,slave,register,type,order,times,plus,every,least,most,warn below,warn above,runs when,words
+press-1,Press 1,Line A,Hall 1,press,running,Running,,running,modbus,simulator:5020,1,40001,uint16,,,,5,0,9,,,"1, 2","0=Stopped; 1=Running; 2=Running slowly"
+press-1,,,,,fault,Fault,,fault,modbus,simulator:5020,1,40002,uint16,,,,5,0,99,,,,1=Guard open; 2=Oil too warm; 3=No material; 7=Emergency stop
+press-1,,,,,pieces,Pieces,pcs,count,modbus,simulator:5020,1,40003,uint32,CDAB,,,5,,,,,,
+press-1,,,,,oil,Oil temperature,C,,modbus,simulator:5020,1,40011,float32,ABCD,,,5,-20,200,,65,,
+press-1,,,,,power,Power,kW,,modbus,simulator:5020,1,30013,int16,,0.1,,5,0,300,,,,
+press-2,Press 2,Line A,Hall 1,press,running,Running,,running,modbus,simulator:5020,2,40001,uint16,,,,5,0,9,,,"1, 2","0=Stopped; 1=Running; 2=Running slowly"
+press-2,,,,,fault,Fault,,fault,modbus,simulator:5020,2,40002,uint16,,,,5,0,99,,,,1=Guard open; 2=Oil too warm; 3=No material; 7=Emergency stop
+press-2,,,,,pieces,Pieces,pcs,count,modbus,simulator:5020,2,40003,uint32,CDAB,,,5,,,,,,
+press-2,,,,,oil,Oil temperature,C,,modbus,simulator:5020,2,40011,float32,ABCD,,,5,-20,200,,65,,
+press-2,,,,,power,Power,kW,,modbus,simulator:5020,2,30013,int16,,0.1,,5,0,300,,,,
+packer-1,Packing line,Line B,Hall 1,packer,running,Running,,running,modbus,simulator:5020,3,00001,,,,,5,,,,,1,
+packer-1,,,,,boxes,Boxes,boxes,count,modbus,simulator:5020,3,40001,uint16,,,,5,,,,,,
+packer-1,,,,,guard,Guard,,fault,modbus,simulator:5020,3,40002,bit 3,,,,5,,,,,,1=Guard open
+compressor-1,Compressor,Supply,Plant room,compressor,running,Running,,running,opcua,opc.tcp://simulator:4840/plant,,ns=2;s=Compressor.Running,,,,,5,,,,,1,
+compressor-1,,,,,beat,Life sign,,alive,opcua,opc.tcp://simulator:4840/plant,,ns=2;s=Compressor.Beat,,,,,5,,,,,,
+compressor-1,,,,,pressure,Air pressure,bar,,opcua,opc.tcp://simulator:4840/plant,,ns=2;s=Compressor.Pressure,,,,,5,0,16,6,,,
+cold-room-1,Cold room,Storage,Warehouse,sensor,temperature,Temperature,C,,opcua,opc.tcp://simulator:4840/plant,,ns=2;s=ColdRoom.Temperature,,,,,5,-40,60,,8,,
+cold-room-1,,,,,humidity,Humidity,%,,opcua,opc.tcp://simulator:4840/plant,,ns=2;s=ColdRoom.Humidity,,,,,5,0,100,,,,

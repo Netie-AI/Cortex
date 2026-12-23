@@ -34,7 +34,7 @@ SEEN_BY: dict[str, str] = {
     # reads
     **dict.fromkeys(
         "business_figures ask_business forecast find_records read_customer my_tasks plan_read gathered_data search_gathered_text read_services_again "
-        "calendar_read calendar_free table_list table_read stock_find stock_read web_search web_read web_collect research skill_use skill_find skill_check make_film film_state past_find past_read doc_find doc_read mail_find mail_read where_is table_calc web_fetch recall".split(),
+        "calendar_read calendar_free table_list table_read stock_find stock_read machines_look web_search web_read web_collect research skill_use skill_find skill_check make_film film_state past_find past_read doc_find doc_read mail_find mail_read where_is table_calc web_fetch recall".split(),
         THREAD,
     ),
     # the talk and the work inside one thread: its helpers, its own folder, its questions

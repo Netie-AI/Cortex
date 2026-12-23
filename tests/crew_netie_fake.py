@@ -61,6 +61,7 @@ class Dms:
         self.more: Callable[[str, dict[str, Any] | None], tuple[int, Any] | None] = lambda _path, _body: None  # another part of DMS, for the tests that need it
         self.sql: dict[str, str] = {}  # the query behind a figure, by its id
         self.says: dict[str, Any] | None = None  # what DMS answers to any question
+        self.plant: Callable[[str], tuple[int, dict[str, Any]]] | None = None  # the machines behind DMS: see crew_machines_fake.py
         pack = io.BytesIO()
         with zipfile.ZipFile(pack, "w") as made:
             made.writestr("ppt/presentation.xml", "<p/>")
@@ -90,6 +91,9 @@ class Dms:
                     self._send(200, pack.getvalue(), X_Deck_Score="97.0", X_Deck_Warns="0")
                 elif self.path == "/v1/chat/ask" and world.says is not None:
                     self._send(200, json.dumps(world.says).encode())
+                elif self.path.endswith("/inplace-query") and world.plant is not None:
+                    code, said = world.plant(body["sql"])
+                    self._send(503 if world.down else code, json.dumps(said, default=str).encode())
                 else:
                     self._send(404, b"{}")
 

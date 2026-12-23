@@ -151,6 +151,7 @@ INTERNAL_TOOLS = frozenset(
         "app_make",  # a draft; a person ships it
         "app_state",
         "stock_find",
+        "machines_look",  # reads what DMS says; no tool can reach a machine
         "stock_read",
         "stock_suggest",  # waits for a yes in the warehouse; no tool changes stock
         "table_suggest",  # waits for a yes on the table; no tool changes a cell

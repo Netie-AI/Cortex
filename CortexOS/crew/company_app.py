@@ -7,13 +7,14 @@ Everything here answers in customer mode only.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import re
 import sqlite3
 import threading
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -39,6 +40,7 @@ from CortexOS.crew import (
     flow_make,
     gather,
     gather_services,
+    machines,
     mail,
     netie_loop,
     north_star,
@@ -52,6 +54,7 @@ from CortexOS.crew import (
     tables_store,
     web_find,
     web_routes,
+    when,
 )
 from CortexOS.crew.outputs_figures import OutputError
 
@@ -77,7 +80,7 @@ FIGURES_SPEC: dict[str, Any] = {
         "parameters": {"type": "object", "properties": {"figure": {"type": "string"}}, "required": []},
     },
 }
-TOOL_NAMES = frozenset({FIGURES}) | stock.TOOL_NAMES | apps.TOOL_NAMES | computers_tools.TOOL_NAMES | flow_make.TOOL_NAMES | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES | plan_book.TOOL_NAMES | netie_loop.TOOL_NAMES | docs_store.TOOL_NAMES | mail.TOOL_NAMES | calendar_store.TOOL_NAMES | tables_store.TOOL_NAMES | web_find.TOOL_NAMES | skills_store.TOOL_NAMES | past_work.TOOL_NAMES | film.TOOL_NAMES
+TOOL_NAMES = frozenset({FIGURES}) | stock.TOOL_NAMES | apps.TOOL_NAMES | computers_tools.TOOL_NAMES | flow_make.TOOL_NAMES | machines.TOOL_NAMES | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES | plan_book.TOOL_NAMES | netie_loop.TOOL_NAMES | docs_store.TOOL_NAMES | mail.TOOL_NAMES | calendar_store.TOOL_NAMES | tables_store.TOOL_NAMES | web_find.TOOL_NAMES | skills_store.TOOL_NAMES | past_work.TOOL_NAMES | film.TOOL_NAMES
 _gather: gather.GatherStore | None = None
 
 
@@ -143,7 +146,7 @@ def specs() -> list[dict[str, Any]]:
     if _gather is None:
         return []
     figures = [FIGURES_SPEC, *outputs.TOOLS, *film.TOOLS] if business_ask.configured() else []
-    return [*company.TOOLS, *plan_book.TOOLS, *docs_store.TOOLS, *mail.TOOLS, *calendar_store.TOOLS, *tables_store.TOOLS, *stock.TOOLS, *apps.TOOLS, *computers_tools.specs(), *flow_make.TOOLS, *web_find.specs(), *past_work.TOOLS, *gather.SPECS, *figures]
+    return [*company.TOOLS, *plan_book.TOOLS, *docs_store.TOOLS, *mail.TOOLS, *calendar_store.TOOLS, *tables_store.TOOLS, *stock.TOOLS, *apps.TOOLS, *computers_tools.specs(), *flow_make.TOOLS, *machines.offered(), *web_find.specs(), *past_work.TOOLS, *gather.SPECS, *figures]
 
 
 def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None = None) -> str:
@@ -182,6 +185,8 @@ def _do(name: str, args: dict[str, Any], who: str) -> str:
         return web_find.run_tool(name, args, who)
     if name in flow_make.TOOL_NAMES:
         return flow_make.run_tool(name, args, who)
+    if name in machines.TOOL_NAMES:
+        return machines.run_tool(name, args, who)
     if name in computers_tools.TOOL_NAMES:
         return computers_tools.run_tool(name, args, who)
     if name in apps.TOOL_NAMES:
@@ -203,6 +208,23 @@ def _do(name: str, args: dict[str, Any], who: str) -> str:
     if name in GATHER_NAMES:
         return gather.run_tool(_gather, name, args, company_id=companies.current()) if _gather else "DENIED: nothing is set up yet"
     return company.run_tool(name, args, who)
+
+
+def _give_to(crew: CrewApp) -> Callable[[str, str], str]:
+    """A job for a helper from an automation, the same way a routine gives one. What went wrong, or nothing."""
+
+    def give(space_id: str, words: str) -> str:
+        loop = netie_loop.event_loop()
+        if loop is None:
+            return "Netie is just starting"
+        if not companies.is_open(crew.store, space_id):
+            return "its company is not the open one"
+        if crew.runtime._space_run.get(space_id):
+            raise RuntimeError("busy")  # tried again at the next turns
+        got = asyncio.run_coroutine_threadsafe(crew.runtime.on_user_message(space_id, words), loop).result(30)
+        return str(got.get("error") or "")
+
+    return give
 
 
 def account_facts(account_id: str) -> dict[str, Any] | None:
@@ -243,6 +265,7 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
         goods = stock.prepare(folder)
         pages = apps_routes.prepare(folder)
         flows = flow_make.prepare(folder)
+        plant = machines.prepare(folder)
         online = web_routes.prepare(folder)
         past, star = past_work.prepare(folder), north_star.prepare(folder)
         flow_make.put(flows)  # first: a step that runs is let to its end while everything it reads and writes is still its own company's
@@ -260,6 +283,7 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
         north_star.put(star)
         tables_store.put(tables)
         stock.put(goods)
+        machines.put(plant)
         apps_routes.put(pages)
         calendar_store.put(calendar)  # after the docs: the search it is found by belongs to them
 
@@ -423,6 +447,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     from CortexOS.crew.flow_routes import build_flow_router
     from CortexOS.crew.gather_routes import build_gather_router
     from CortexOS.crew.links_routes import build_links_router
+    from CortexOS.crew.machines_routes import build_machines_router
     from CortexOS.crew.mail_routes import build_mail_router
     from CortexOS.crew.netie_routes import build_netie_router
     from CortexOS.crew.outputs_routes import build_outputs_router
@@ -534,7 +559,9 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     whole.include_router(build_calendar_router(crew))
     whole.include_router(build_tables_router(crew))
     whole.include_router(build_stock_router(crew))
+    whole.include_router(build_machines_router(crew))
     whole.include_router(build_flow_router(crew))
+    when.hands(lambda: [{"id": b["id"], "name": b["name"]} for b in bots.BotStore(crew.store).bots()], _give_to(crew))
     whole.include_router(build_computers_router(crew, clock=customer_mode()))
     whole.include_router(web_routes.build_web_router(crew))
     whole.include_router(skills_routes.build_skills_router(crew))
