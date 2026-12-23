@@ -58,6 +58,7 @@ class Dms:
     def __init__(self, clock: Clock) -> None:
         self.clock, self.stock, self.owed, self.specs, self.down = clock, list(STOCK), ["612480.55", "214905.10"], [], False
         self.as_of: str | None = None
+        self.plant: Callable[[str], tuple[int, dict[str, Any]]] | None = None  # the machines behind DMS: see crew_machines_fake.py
         pack = io.BytesIO()
         with zipfile.ZipFile(pack, "w") as made:
             made.writestr("ppt/presentation.xml", "<p/>")
@@ -80,6 +81,9 @@ class Dms:
                 if self.path == "/render":
                     world.specs.append(body["spec"])
                     self._send(200, pack.getvalue(), X_Deck_Score="97.0", X_Deck_Warns="0")
+                elif self.path.endswith("/inplace-query") and world.plant is not None:
+                    code, said = world.plant(body["sql"])
+                    self._send(503 if world.down else code, json.dumps(said, default=str).encode())
                 else:
                     self._send(404, b"{}")
 

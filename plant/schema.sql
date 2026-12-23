@@ -286,7 +286,7 @@ END $$;
 
 -- The views for DMS. Each stands by itself, small enough for a daily copy, and each says when it was asked.
 
-DROP VIEW IF EXISTS plant.machines_now, plant.machine_signals, plant.machine_stops, plant.machine_days, plant.machine_hours, plant.machine_today;
+DROP VIEW IF EXISTS plant.machines_now, plant.machine_signals, plant.machine_stops, plant.machine_states, plant.machine_days, plant.machine_hours, plant.machine_today;
 
 CREATE VIEW plant.machines_now AS
 SELECT v.device_id AS machine_id, v.name AS machine, v.line, v.area, v.kind, v.place, s.name AS site, s.tz AS time_zone,
@@ -315,6 +315,10 @@ SELECT t.device_id AS machine_id, v.name AS machine, v.line, t.began AS stopped_
     coalesce((SELECT g.words ->> trim_scale(t.code::numeric)::text FROM plant.signals g WHERE g.device_id = t.device_id AND g.role = 'fault' LIMIT 1), '') AS stop_reason,
     coalesce((SELECT x.state FROM plant.states x WHERE x.device_id = t.device_id AND x.began = t.ended), '') AS then_state, now() AS asked_at
 FROM plant.states t JOIN plant.devices v USING (device_id) JOIN plant.cursors c USING (device_id) WHERE t.state = 'stopped';
+
+CREATE VIEW plant.machine_states AS
+SELECT t.device_id AS machine_id, v.name AS machine, t.state, t.began AS from_at, coalesce(t.ended, c.seen) AS to_at, t.ended IS NULL AS still, t.code AS stop_code
+FROM plant.states t JOIN plant.devices v USING (device_id) JOIN plant.cursors c USING (device_id) WHERE coalesce(t.ended, c.seen) > now() - interval '35 days';
 
 -- By the calendar day of the site. The three add up to the part of the day that is over, or to less when the machine came later.
 CREATE VIEW plant.machine_days AS
@@ -345,6 +349,7 @@ FROM plant.readings r WHERE r.ts > now() - interval '25 hours' AND r.quality = '
 COMMENT ON VIEW plant.machines_now IS 'One line for each machine: how it stands at asked_at. state is runs, stopped or unknown. unknown means that no trusted reading came for longer than quiet_after_s; last_state is then only what it was at last_reading_at.';
 COMMENT ON VIEW plant.machine_signals IS 'The newest reading of each signal of each machine, with its unit, its quality and the time it was read (read_at, UTC).';
 COMMENT ON VIEW plant.machine_stops IS 'Each time a machine stood still: from stopped_at to ended_at (empty while it still stands), its length in seconds as far as it is known, and the reason the machine gave. All times UTC.';
+COMMENT ON VIEW plant.machine_states IS 'How each machine stood over the last 35 days, one line for each stretch from from_at to to_at (UTC): runs, stopped or unknown.';
 COMMENT ON VIEW plant.machine_days IS 'For each machine and calendar day at the site: seconds running, stopped and unknown, how many stops began, and how many pieces its counter showed (made).';
 COMMENT ON VIEW plant.machine_hours IS 'For each signal and hour: average, lowest, highest of the good readings, and how many readings there were. For counters, made is how many more it showed.';
 COMMENT ON VIEW plant.machine_today IS 'The last 25 hours of each signal in steps of five minutes. A step without a line had no good reading.';
@@ -362,6 +367,6 @@ GRANT USAGE ON SCHEMA intake TO plant_collector;
 GRANT INSERT ON intake.readings TO plant_collector;
 GRANT USAGE ON SCHEMA plant TO plant_reader;
 GRANT EXECUTE ON FUNCTION plant.quiet_s(double precision) TO plant_reader;
-GRANT SELECT ON plant.machines_now, plant.machine_signals, plant.machine_stops, plant.machine_days, plant.machine_hours, plant.machine_today TO plant_reader;
+GRANT SELECT ON plant.machines_now, plant.machine_signals, plant.machine_stops, plant.machine_states, plant.machine_days, plant.machine_hours, plant.machine_today TO plant_reader;
 
 COMMIT;

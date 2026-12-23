@@ -17,6 +17,7 @@ from CortexOS.crew import (
     company,
     docs_store,
     flow_steps,
+    machines,
     netie_work,
     outputs,
     past_work,
@@ -30,13 +31,13 @@ log = logging.getLogger(__name__)
 
 NEWEST = 5
 OWN_TABLES = 5  # more tables than this stand together as one thing
-_BROKEN = (company.CompanyError, tables_store.TableError, docs_store.DocError, calendar_store.CalendarError, past_work.PastError, OutputError, BrainError, sqlite3.Error, OSError)
+_BROKEN = (company.CompanyError, machines.MachineError, tables_store.TableError, docs_store.DocError, calendar_store.CalendarError, past_work.PastError, OutputError, BrainError, sqlite3.Error, OSError)
 
 #: name, one of them, its small drawing, where its page is
 KINDS: dict[str, tuple[str, str, str, str]] = {
     "customers": ("Customers", "customer", "customers", "customers"), "people": ("Contacts", "contact", "people", "customers"), "deals": ("Deals", "deal", "deals", "deals"), "tasks": ("Tasks", "task", "tasks", "tasks"), "projects": ("Projects", "project", "projects", "plan"),
     "notes": ("Notes", "note", "note", "customers"), "events": ("Calendar", "event", "calendar", "calendar"), "docs": ("Docs", "doc", "doc", "docs"), "papers": ("Past work", "document", "papers", "past"), "figures": ("Figures", "figure", "figure", "numbers"), "files": ("Files made", "file", "files", "numbers"),
-    "tables": ("Tables", "table", "table", "tables"), "items": ("Items", "item", "stock", "stock"), "places": ("Places", "place", "places", "stock"), "orders": ("Orders", "order", "orders", "stock"), "work": ("Flows", "flow", "work", "flows"),
+    "tables": ("Tables", "table", "table", "tables"), "items": ("Items", "item", "stock", "stock"), "places": ("Places", "place", "places", "stock"), "orders": ("Orders", "order", "orders", "stock"), "work": ("Flows", "flow", "work", "flows"), "machines": ("Machines", "machine", "stock", "machines"),
 }  # fmt: skip
 _RECORD = {"customers": "accounts", "people": "people", "deals": "deals", "tasks": "tasks", "projects": "projects", "notes": "notes"}
 #: from, to, the column that points there, and what it says
@@ -78,7 +79,7 @@ class Map:
             self.links.append({"from": a, "to": b, "n": n, "words": words})
 
     def draw(self) -> dict[str, Any]:
-        for name, read in (("customers and work", self._record), ("the calendar", self._calendar), ("docs", self._docs), ("tables", self._tables), ("the warehouse", self._stock), ("past work", self._papers), ("figures", self._figures), ("files", self._files), ("drawn work", self._work)):
+        for name, read in (("customers and work", self._record), ("the calendar", self._calendar), ("docs", self._docs), ("tables", self._tables), ("the warehouse", self._stock), ("machines", self._machines), ("past work", self._papers), ("figures", self._figures), ("files", self._files), ("drawn work", self._work)):
             self.part(name, read)
         things = list(self.things.values())
         for x in self.links:
@@ -166,6 +167,15 @@ class Map:
             self.link("orders", "items", sum(1 for o in seen["orders"] if o["lines"]), "that say what they want")
             self.link("orders", "customers", sum(1 for o in seen["orders"] if o.get("account")), "for a customer")
 
+    def _machines(self) -> None:
+        store = machines.current()
+        if not store.any:
+            return
+        whole = store.view()
+        if whole["state"] == "ready":
+            still = sum(1 for c in whole["machines"] if c["order"] == 0)
+            self.put("machines", len(whole["machines"]), ("made up" if whole["made_up"] else "") or (f"{still:,} stand{'s' if still == 1 else ''} still" if still else ""))
+
     def _papers(self) -> None:
         if n := past_work.current().documents(self.me.id, limit=1)["total"]:
             self.put("papers", n)
@@ -245,6 +255,8 @@ class Map:
                 store_t.sheets.look()
                 rows_t = sorted(store_t.sheets.rows(tid).items(), key=lambda x: str(x[1]["at"]), reverse=True)[:NEWEST]
                 return [{"title": clean(store_t.sheets.title(tid, rid), 90) or "No name", "line": "", "at": r["at"], "go": t["go"]} for rid, r in rows_t]
+        if kind == "machines":
+            return [{"title": c["name"], "line": c["headline"], "at": c["news_at"], "go": f"machines/{c['id']}"} for c in machines.current().view()["machines"][:NEWEST]]
         seen = flow_steps._stock().view()
         if kind == "items":
             rows_s = sorted(seen["items"].values(), key=lambda i: str(i["runs"]["on"] or "9999"))[:NEWEST]
@@ -257,7 +269,7 @@ class Map:
         """What can be done with it: each opens a page or draws a piece of work. Nothing happens by itself."""
         draw = {
             "customers": "Find customers who have gone quiet and write one line to each", "deals": "Show me the deals without a next step", "tasks": "Look at the late jobs, let me choose, write one line to each customer", "events": "Every weekday at 7:00, show me today's calendar",
-            "figures": "Make the business slides", "items": "Show me what runs out this week in the stock", "orders": "Show me who is waiting for stock",
+            "figures": "Make the business slides", "items": "Show me what runs out this week in the stock", "orders": "Show me who is waiting for stock", "machines": "Every weekday at 7:30, show me the machines that stand still",
         }.get(t["kind"])  # fmt: skip
         if t["id"].startswith("table:"):
             draw = f"List the table {t['name']}"

@@ -33,6 +33,7 @@ USES: dict[str, tuple[str, tuple[str, ...]]] = {
     "flows": ("Draw work as steps, run by you", ("flow_make", "flow_state")),
     "apps": ("Make pages and small tools, as drafts", ("app_make", "app_state")),
     "stock": ("The warehouse, as suggestions", ("stock_find", "stock_read", "stock_suggest")),
+    "machines": ("How the machines stand, to read", ("machines_look",)),
     "past": ("Past work, read only", ("past_find", "past_read")),
     "campaign": ("Make a campaign and a video", ("start_campaign", "make_video", "make_film", "film_state", "where_is")),
     "web": ("Search and read the internet", ("web_search", "web_read", "web_collect", "research", "web_fetch")),

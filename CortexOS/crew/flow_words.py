@@ -621,6 +621,7 @@ def _sources(t: str, world: World) -> list[tuple[str, dict[str, Any]]]:
         which = "expires" if re.search(r"expir|best before", t) else "waiting" if re.search(r"\bwaiting for\b|\bwho waits\b", t) else "buy" if re.search(r"re-?order|order again|to order|what to buy", t) else "runs_out" if re.search(r"run", t) else ""
         if not add(_STOCK, "look_at_stock", which=which) and (fig := _figure(world, r"stock|reorder|inventory", ("table",))):
             out.append((re.search(_STOCK, t).start(), "read_figure", {"figure": fig}))  # type: ignore[union-attr]
+    add(r"\bmachines?\b", "look_at_machines", which="quiet" if re.search(r"\bno news|silent|not? answer", t) else "stopped" if re.search(r"\bstop\w*|stand\w* still|broken?|down\b|not run", t) else "all")
     if not (owes and not re.search(_WORK, t)):
         if re.search(_LATE, t) and not owes and not held:
             add(_LATE, "read_tasks", which="late")
@@ -941,6 +942,8 @@ def draw(sentence: str, world: World, ask: Ask | None) -> tuple[Body, list[str],
     if against_rules(sentence):
         raise NotDrawn("Netie prepares and you decide: nobody can change that rule from here.", nearest(sentence))
     t = plain(sentence, [x["name"] for x in world.tables.values()])
+    if re.search(r"\b(?:when|if|as soon as)\b.{0,60}\b(?:stops?|stopped|stands? still|breaks? down|goes? down|no news)\b", t) and re.search(r"\bmachine|\bminutes?\b", t):
+        raise NotDrawn("This begins when something happens and not at a time, so it is not drawn here. Open Machines, choose the machine and press When it stops. There you say for how long, who is told, and which work starts.", ["Every weekday at 7:30, show me the machines that stand still"])
     never, left = stops(t)
     if never and never[0][0] != "send" and not _sources(left, world) and not _makes(left, world):
         raise NotDrawn(never[0][2], never[0][3])  # only what must not happen was asked for: no model is asked about that

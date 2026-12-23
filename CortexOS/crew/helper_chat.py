@@ -47,6 +47,7 @@ _DID: dict[str, tuple[str, bool]] = {
     "computer_run": ("Ran a program on its computer", True),
     "computer_files": ("Used the files of its computer", False),
     "stock_find": ("Asked the warehouse", False),
+    "machines_look": ("Looked at the machines", False),
     "stock_read": ("Read the warehouse list", False),
     "stock_suggest": ("Suggested a move in the warehouse", True),
     "calendar_read": ("Read the calendar", False),

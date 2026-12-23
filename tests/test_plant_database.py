@@ -248,7 +248,7 @@ def test_the_two_logins_can_do_what_they_are_for(dsn: str) -> None:
     for text in ("SELECT * FROM intake.readings", "SELECT * FROM plant.readings", "DELETE FROM intake.readings", "CREATE TEMP TABLE batch_ (x int)", "SELECT plant.work_out_again('p')", "SELECT plant.take_sheet('{}')"):
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             collector.execute(text)
-    for view in ("machines_now", "machine_signals", "machine_stops", "machine_days", "machine_hours", "machine_today"):
+    for view in ("machines_now", "machine_signals", "machine_stops", "machine_states", "machine_days", "machine_hours", "machine_today"):
         reader.execute(f"SELECT * FROM plant.{view}")
     for text in ("SELECT * FROM plant.readings", "INSERT INTO intake.readings VALUES (now())", "UPDATE plant.devices SET name = 'x'"):
         with pytest.raises((psycopg.errors.InsufficientPrivilege, psycopg.errors.ReadOnlySqlTransaction)):
