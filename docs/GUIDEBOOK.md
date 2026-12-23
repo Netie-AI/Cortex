@@ -408,6 +408,7 @@ Files of saved work in the data folder:
 | `apps/apps.db` | pages you made and shipped |
 | `computers.db` | the computers of the helpers |
 | `flows.db` | work that is drawn, and its runs |
+| `machines.db` | what an hour of a machine costs, its hours, and what waits for it |
 | `stock-try.db` | a made-up warehouse to try |
 | `web.db` | what was looked up online, and the pages behind each claim |
 | `skills.db` | skills |
@@ -495,8 +496,8 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_DEEPSEEK_MODEL` | `config.py`, `keys.py` |
 | `CREW_DEMO_COMPANY` | `company.py` |
 | `CREW_DEMO_DIRECT` | `llm.py` |
-| `CREW_DMS_SPACE` | `business_ask.py`, `campaign.py`, `companies.py`, `outputs.py`, `trail_routes.py` |
-| `CREW_DMS_URL` | `appshell.py`, `business_ask.py`, `care.py`, `company.py`, `company_app.py`, `gather.py`, `outputs.py` |
+| `CREW_DMS_SPACE` | `business_ask.py`, `campaign.py`, `companies.py`, `machines.py`, `outputs.py`, `trail_routes.py` |
+| `CREW_DMS_URL` | `appshell.py`, `business_ask.py`, `care.py`, `company.py`, `company_app.py`, `constructor.py`, `gather.py`, `machines.py`, `outputs.py` |
 | `CREW_DOCKER_SANDBOX` | `sandbox_settings.py` |
 | `CREW_ENGINE_KEY` | `engine_bridge.py` |
 | `CREW_ENGINE_SESSION` | `config.py` |
@@ -515,6 +516,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_JOB_TOKENS` | `bots.py` |
 | `CREW_LAPTOP_HANDS_DIR` | `laptop_routes.py` |
 | `CREW_LIVE_PROBES` | `appshell.py`, `assign_router.py`, `connectors.py`, `estate.py`, `facts_prove.py`, `github.py`, `inbox.py` |
+| `CREW_MACHINES_SOURCE` | `machines.py` |
 | `CREW_MAIL_CA` | `mail_wire.py` |
 | `CREW_MAIL_LAN_HOSTS` | `mail_wire.py` |
 | `CREW_MAIL_MB` | `campaign.py` |
@@ -662,6 +664,12 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/care/proposals/{number}` | POST | `care_routes.py` |
 | `/crew/care/versions/look` | POST | `care_routes.py` |
 | `/crew/care` | GET | `care_routes.py` |
+| `/crew/check/more` | GET | `check_routes.py` |
+| `/crew/check/one` | GET | `check_routes.py` |
+| `/crew/check/said/{number}/back` | GET, POST | `check_routes.py` |
+| `/crew/check/said` | GET, POST | `check_routes.py` |
+| `/crew/check/still` | GET | `check_routes.py` |
+| `/crew/check/together` | GET | `check_routes.py` |
 | `/crew/company/accounts/{record_id}/story` | GET | `company_routes.py` |
 | `/crew/company/history/{history_id}/undo` | POST | `company_routes.py` |
 | `/crew/company/history` | GET | `company_routes.py` |
@@ -693,6 +701,9 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/computers/{box}/{what}` | POST | `computers_routes.py` |
 | `/crew/computers/{box}` | GET | `computers_routes.py` |
 | `/crew/computers` | GET | `computers_routes.py` |
+| `/crew/constructor/say` | POST | `constructor_routes.py` |
+| `/crew/constructor/start` | POST | `constructor_routes.py` |
+| `/crew/constructor` | GET | `constructor_routes.py` |
 | `/crew/docs/figures` | GET | `docs_routes.py` |
 | `/crew/docs/files/{file_id}/back` | POST | `docs_routes.py` |
 | `/crew/docs/files/{file_id}/doc` | POST | `docs_routes.py` |
@@ -780,6 +791,17 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/laptop/{one}/use` | POST | `laptop_routes.py` |
 | `/crew/laptop/{one}` | DELETE | `laptop_routes.py` |
 | `/crew/laptop` | GET | `laptop_routes.py` |
+| `/crew/links/about` | GET | `links_routes.py` |
+| `/crew/links/back` | GET | `links_routes.py` |
+| `/crew/links/page` | POST | `links_routes.py` |
+| `/crew/links/pick` | GET | `links_routes.py` |
+| `/crew/machines/choices` | GET | `machines_routes.py` |
+| `/crew/machines/needs` | GET | `machines_routes.py` |
+| `/crew/machines/places` | GET | `machines_routes.py` |
+| `/crew/machines/try` | DELETE, POST | `machines_routes.py` |
+| `/crew/machines/{machine}/waits` | POST | `machines_routes.py` |
+| `/crew/machines/{machine}` | GET, PUT | `machines_routes.py` |
+| `/crew/machines` | GET | `machines_routes.py` |
 | `/crew/mail/accounts/{account_id}` | DELETE | `mail_routes.py` |
 | `/crew/mail/accounts` | POST | `mail_routes.py` |
 | `/crew/mail/drafts/{draft_id}/away` | POST | `mail_routes.py` |
