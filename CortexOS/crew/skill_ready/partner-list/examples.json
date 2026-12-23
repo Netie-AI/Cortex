@@ -1,0 +1,43 @@
+{
+ "order": 15,
+ "words": [
+  "partner",
+  "partners",
+  "partnership",
+  "collaborate",
+  "resellers",
+  "distributors",
+  "who could we work with",
+  "rakan niaga"
+ ],
+ "examples": [
+  {
+   "title": "Partners for a tea shop",
+   "ask": "Who could sell our tea with us? The names are in the file.",
+   "files": [
+    {
+     "name": "names.txt",
+     "text": "Moss Cafe: 2 shops, sells no tea of its own, asks for local makers on its page (seen 1 December 2026).\nIronbay Gym: 900 members, sells drinks, no word about tea.\nOldtown Books: reading evening every Thursday with 30 guests, serves water only.\nLowtide Cafe: has its own tea brand.\n"
+    },
+    {
+     "name": "us.txt",
+     "text": "We make 6 kinds of tea by hand. We give partners 25% of the price. We want a shelf and one tasting a month.\n"
+    }
+   ]
+  },
+  {
+   "title": "Too few names",
+   "ask": "Find us a partner for bicycle classes.",
+   "files": [
+    {
+     "name": "names.txt",
+     "text": "Hill School: sports day on 20 March 2027, wants more outdoor hours.\nPier Nine Gym: opened a class room with 24 places in October 2026.\n"
+    },
+    {
+     "name": "us.txt",
+     "text": "We teach safe cycling, 90 minutes, 12 people. We need a yard.\n"
+    }
+   ]
+  }
+ ]
+}

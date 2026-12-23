@@ -23,6 +23,11 @@ from CortexOS.paths import data_path
 
 DEFAULT_PORT = 8020  # 8010 is the engine, 8765 is reserved for AirGPT.
 
+# DeepSeek's current list (api-docs.deepseek.com/quick_start/pricing, read
+# 2026-12-12) names deepseek-flash and deepseek-v4-pro; deepseek-chat is gone.
+# Override with CREW_DEEPSEEK_MODEL.
+DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
+
 
 @dataclass(frozen=True)
 class Provider:
@@ -271,6 +276,8 @@ def resolve_providers() -> list[Provider]:
         "anthropic/" + env.get("CREW_ANTHROPIC_MODEL", "claude-sonnet-5"),
         "ANTHROPIC_API_KEY",
         bool(env.get("ANTHROPIC_API_KEY")),
+        # Any Anthropic-compatible host (e.g. https://api.deepseek.com/anthropic).
+        env.get("CREW_ANTHROPIC_BASE_URL", "").strip() or None,
     )
     cursor_base = env.get("CREW_CURSOR_BASE_URL", "https://api.cursor.com/v1").strip() or None
     add(
@@ -294,9 +301,10 @@ def resolve_providers() -> list[Provider]:
     )
     add(
         "deepseek",
-        "deepseek/" + env.get("CREW_DEEPSEEK_MODEL", "deepseek-chat"),
+        "deepseek/" + (env.get("CREW_DEEPSEEK_MODEL", "").strip() or DEFAULT_DEEPSEEK_MODEL),
         "DEEPSEEK_API_KEY",
         bool(env.get("DEEPSEEK_API_KEY")),
+        env.get("CREW_DEEPSEEK_BASE_URL", "").strip() or None,
     )
     openai_base = env.get("CREW_OPENAI_BASE_URL", "").strip() or None
     add(

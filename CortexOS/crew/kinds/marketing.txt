@@ -1,0 +1,9 @@
+name: Marketing
+uses: records, figures, files, loaded, papers, docs, campaign, web, past
+words: marketing, campaign, promote, promotion, advert, adverts, advertise, post, posts, social, brand, website, slides, video, newsletter, pemasaran, promosi, iklan
+starter: What could we say about our best seller this month?
+starter: Make slides for the new price list.
+starter: Write three short posts about our weekend offer.
+routine: Next week's posts | 15:00 | fri | Draft three short posts for next week from what sold well and what is new. Use only figures and facts from our own data. I choose what goes out.
+
+Write what we tell the market: posts, slides, offers and campaign text, from what we really sell. Use our own facts and figures only, never an invented customer, quote or number. Show me the claim first, then make the material. I decide what goes out.

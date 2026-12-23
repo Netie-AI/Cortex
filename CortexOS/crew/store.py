@@ -8,12 +8,15 @@ module so message ``seq`` stays a per-space total order the UI can page on.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from CortexOS.crew import secret_mask, sqlite_columns
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS spaces (
@@ -69,6 +72,27 @@ CREATE TABLE IF NOT EXISTS runs (
     started_at TEXT NOT NULL,
     finished_at TEXT
 );
+CREATE TABLE IF NOT EXISTS run_steps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL,
+    space_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    step INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    tool_call_id TEXT NOT NULL DEFAULT '',
+    payload TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_run_steps_run ON run_steps (run_id, agent_id, id);
+CREATE TABLE IF NOT EXISTS compactions (
+    id TEXT PRIMARY KEY,
+    space_id TEXT NOT NULL,
+    through_seq INTEGER NOT NULL,
+    dropped INTEGER NOT NULL,
+    archive TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_compactions_space ON compactions (space_id, through_seq);
 CREATE TABLE IF NOT EXISTS confirms (
     id TEXT PRIMARY KEY,
     space_id TEXT NOT NULL,
@@ -102,6 +126,11 @@ def _new_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
+def _covered(value: Any) -> Any:
+    """What a chat keeps, also of a file or a page that a tool read. A developer's own desk keeps it as it is."""
+    return secret_mask.mask_all(value)[0] if os.environ.get("CREW_AUDIENCE", "").strip().lower() == "customer" else value
+
+
 def _loads(text: str | None) -> Any:
     if not text:
         return None
@@ -124,8 +153,6 @@ class CrewStore:
             self._db.commit()
 
     def _migrate_agents(self) -> None:
-        rows = self._db.execute("PRAGMA table_info(agents)").fetchall()
-        cols = {str(r[1]) for r in rows}
         extras = (
             ("allow_tools", "TEXT NOT NULL DEFAULT ''"),
             ("deny_tools", "TEXT NOT NULL DEFAULT ''"),
@@ -140,8 +167,7 @@ class CrewStore:
             ("alive", "INTEGER NOT NULL DEFAULT 1"),
         )
         for name, ddl in extras:
-            if name not in cols:
-                self._db.execute(f"ALTER TABLE agents ADD COLUMN {name} {ddl}")
+            sqlite_columns.add(self._db, "agents", name, ddl)
 
     def close(self) -> None:
         with self._lock:
@@ -390,9 +416,15 @@ class CrewStore:
         return self.get_agent(agent_id)
 
     def clear_messages(self, space_id: str) -> None:
-        """Drop the transcript. Agent rows (mode/goal) stay; that is crew memory."""
+        """Drop the transcript. Agent rows (mode/goal) stay; that is crew memory.
+
+        Compaction floors go with it: ``seq`` restarts at 1 after a clear, so a
+        floor left behind would hide every new message below the old one.
+        Archive files on disk are kept.
+        """
         with self._lock:
             self._db.execute("DELETE FROM messages WHERE space_id = ?", (space_id,))
+            self._db.execute("DELETE FROM compactions WHERE space_id = ?", (space_id,))
             self._db.commit()
 
     def reset_life_after_clear(self, space_id: str) -> list[dict[str, Any]]:
@@ -423,6 +455,7 @@ class CrewStore:
         to_agent_id: str | None = None,
         meta: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        content = _covered(content)
         with self._lock:
             row = self._db.execute(
                 "SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE space_id = ?", (space_id,)
@@ -534,6 +567,14 @@ class CrewStore:
                 )
         return hits[:limit]
 
+    def last_user_seq(self, space_id: str) -> int:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT COALESCE(MAX(seq), 0) FROM messages WHERE space_id = ? AND role = 'user'",
+                (space_id,),
+            ).fetchone()
+        return int(row[0])
+
     # -- runs --------------------------------------------------------------
 
     def create_run(self, space_id: str) -> dict[str, Any]:
@@ -574,6 +615,137 @@ class CrewStore:
                 )
             self._db.commit()
         return self.get_run(run_id)
+
+    def list_runs(self, space_id: str, limit: int = 30) -> list[dict[str, Any]]:
+        """Newest first."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT * FROM runs WHERE space_id = ? ORDER BY rowid DESC LIMIT ?",
+                (space_id, limit),
+            ).fetchall()
+        return [{**dict(r), "stats": _loads(r["stats"]) or {}} for r in rows]
+
+    def runs_with_status(self, status: str) -> list[dict[str, Any]]:
+        """Runs in one status, oldest first. ``running`` at startup = interrupted."""
+        with self._lock:
+            ids = [
+                str(r[0])
+                for r in self._db.execute(
+                    "SELECT id FROM runs WHERE status = ? ORDER BY started_at ASC, rowid ASC",
+                    (status,),
+                ).fetchall()
+            ]
+        return [run for run in (self.get_run(i) for i in ids) if run is not None]
+
+    # -- run checkpoints ---------------------------------------------------
+
+    def add_run_step(
+        self,
+        run_id: str,
+        space_id: str,
+        agent_id: str,
+        *,
+        step: int,
+        kind: str,
+        payload: dict[str, Any],
+        tool_call_id: str = "",
+    ) -> None:
+        """Append one checkpoint row. Committed before the loop moves on.
+
+        ``kind`` is ``call`` (the model asked for tools) or ``result`` (one tool
+        finished). A run killed between two rows resumes after the last one.
+        """
+        if kind not in {"call", "result"}:
+            raise ValueError(f"unknown run step kind {kind!r}")
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO run_steps (run_id, space_id, agent_id, step, kind, tool_call_id,"
+                " payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    run_id,
+                    space_id,
+                    agent_id,
+                    int(step),
+                    kind,
+                    tool_call_id or "",
+                    json.dumps(_covered(payload), ensure_ascii=True),
+                    _now(),
+                ),
+            )
+            self._db.commit()
+
+    def list_run_steps(self, run_id: str, agent_id: str | None = None) -> list[dict[str, Any]]:
+        """Checkpoint rows for a run (optionally one agent), in write order."""
+        sql = "SELECT * FROM run_steps WHERE run_id = ?"
+        params: tuple[Any, ...] = (run_id,)
+        if agent_id is not None:
+            sql += " AND agent_id = ?"
+            params = (run_id, agent_id)
+        with self._lock:
+            rows = self._db.execute(sql + " ORDER BY id ASC", params).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["payload"] = _loads(d.get("payload")) or {}
+            out.append(d)
+        return out
+
+    # -- compaction --------------------------------------------------------
+
+    def add_compaction(
+        self, space_id: str, *, through_seq: int, dropped: int, archive: str
+    ) -> dict[str, Any]:
+        """Record a compaction floor. Call only after the archive is on disk."""
+        comp_id = _new_id()
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO compactions (id, space_id, through_seq, dropped, archive,"
+                " created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (comp_id, space_id, int(through_seq), int(dropped), archive, _now()),
+            )
+            self._db.commit()
+        return {
+            "id": comp_id,
+            "space_id": space_id,
+            "through_seq": int(through_seq),
+            "dropped": int(dropped),
+            "archive": archive,
+        }
+
+    def list_compactions(self, space_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT * FROM compactions WHERE space_id = ? ORDER BY through_seq ASC",
+                (space_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def compaction_floor(self, space_id: str) -> int:
+        """Highest archived ``seq`` in a space, or 0. Rows at or below it are archived."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT COALESCE(MAX(through_seq), 0) FROM compactions WHERE space_id = ?",
+                (space_id,),
+            ).fetchone()
+        return int(row[0])
+
+    def messages_by_ids(self, space_id: str, ids: list[str]) -> list[dict[str, Any]]:
+        """Full rows for the given ids, seq order. Missing ids are simply absent."""
+        if not ids:
+            return []
+        marks = ",".join("?" for _ in ids)
+        with self._lock:
+            rows = self._db.execute(
+                f"SELECT * FROM messages WHERE space_id = ? AND id IN ({marks})"  # noqa: S608
+                " ORDER BY seq ASC",
+                (space_id, *ids),
+            ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["meta"] = _loads(d.get("meta"))
+            out.append(d)
+        return out
 
     def usage_totals(self) -> dict[str, Any]:
         """Sum run stats for the HUD. Missing JSON is zero, never a crash."""

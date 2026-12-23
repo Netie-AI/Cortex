@@ -1,0 +1,45 @@
+{
+ "order": 16,
+ "words": [
+  "audit",
+  "process",
+  "gaps",
+  "gap list",
+  "checklist",
+  "procedure",
+  "how we work",
+  "bottleneck",
+  "sop",
+  "proses"
+ ],
+ "examples": [
+  {
+   "title": "Returns that take too long",
+   "ask": "Audit how we handle returns. The rule and the log are here.",
+   "files": [
+    {
+     "name": "rule.txt",
+     "text": "Returns, rule of 1 February 2026\n1. The desk writes the return down on the day it comes in.\n2. Somebody looks at the item within 2 days.\n3. The money goes back within 7 days.\n"
+    },
+    {
+     "name": "log.csv",
+     "text": "return,came_in,looked_at,paid_back\nR-01,2026-11-02,2026-11-03,2026-11-06\nR-02,2026-11-04,2026-11-10,2026-11-19\nR-03,2026-11-09,,\nR-04,2026-11-12,2026-11-13,2026-11-24\n"
+    }
+   ]
+  },
+  {
+   "title": "Opening the shop",
+   "ask": "Where are the gaps in how we open in the morning?",
+   "files": [
+    {
+     "name": "should-be.txt",
+     "text": "Alarm off, lights on, count the cash, water the plants, door open at 09:00.\n"
+    },
+    {
+     "name": "diary.txt",
+     "text": "Mon: door open 09:00. Cash not counted.\nTue: door open 09:12, the key was with Mira.\nWed: door open 09:00, all done.\nThu: door open 09:20, the key again.\nFri: no entry.\n"
+    }
+   ]
+  }
+ ]
+}

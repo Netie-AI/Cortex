@@ -1,0 +1,96 @@
+"use strict";
+/* Tasks: a list and a board. N adds, arrows walk, X selects, E renames, 1 to 4 sets where a task is, Enter opens it. */
+(() => {
+  const { h, btn } = Co;
+  let all = [], now = [], picks = null;
+  const WEEK = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+  /* "Call Mei tomorrow" becomes "Call Mei", due tomorrow. Only a last word counts. */
+  function readDue(text) {
+    const m = /^(.*\S)\s+(today|tomorrow|sunday|monday|tuesday|wednesday|thursday|friday|saturday)$/i.exec(text); if (!m) return { title: text };
+    const w = m[2].toLowerCase(), i = WEEK.indexOf(w), n = w === "today" ? 0 : w === "tomorrow" ? 1 : ((i - new Date().getDay() + 7) % 7) || 7;
+    return { title: m[1], due_on: Co.plusDays(n) };
+  }
+  Co.readDue = readDue;
+  const mark = (t) => { const p = Number(t.priority) || 0; return p > 0 && h("span", { class: "mark mark--" + p }, Co.word(Co.PRIORITY, p)); };
+  const blocked = (t) => [].concat(t.blocked_by || []).filter(Boolean);
+  const ownerName = (o) => o ? Co.who(o) + (Co.isHelper(o) ? " (helper)" : "") : "Nobody yet";
+  const find = (id) => now.find((t) => String(t.id) === String(id));
+  const save = (t, fields, done) => Co.act(() => Co.quick("tasks", t, fields, done));
+
+  /* ---- who does it: a menu, for one task or many ---- */
+  async function giveMenu(at, then, was) {
+    const opts = await Co.ownerOptions(all.map((t) => t.owner));
+    Look.menu(at, opts.map(([v, n]) => ({ text: n, on: was === undefined ? undefined : (was || "") === v, run: () => then(v || null, n) })), { title: "Who does it" });
+  }
+  const dueMenu = (at, then, other) => Look.menu(at, [...Co.NEXT().map(([n, d]) => ({ text: n, icon: d ? "date" : "close", run: () => then(d) })), "-", { text: "Pick a date", icon: "edit", run: other }], { title: "Due" });
+
+  function card(t) { const d = Co.due(t.due_on); return h("article", {}, h("button", { type: "button", class: "plain name", "data-k": "t" + t.id, "data-row": t.id, onclick: () => Co.act(() => Co.taskForm(t)) }, Co.title(t)), h("p", { class: "card__who" }, h("span", { class: "sid" }, Co.shortId(t)), [Co.nameOf(t.account_id), ownerName(t.owner), blocked(t).length && "waits for " + blocked(t).join(", ")].filter(Boolean).join(", ")), h("p", { class: "card__next" }, mark(t), d.text && t.status !== "done" && h("span", { class: d.late ? "late" : "" }, d.text))); }
+
+  const rename = (t) => { const b = document.querySelector(`#page [data-k="t${CSS.escape(t.id)}"]`); if (b) Look.edit(b, { value: Co.title(t), label: "Name of " + Co.shortId(t), save: (v) => save(t, { title: v }, "Name changed") }); };
+  const pickDate = (t) => { const c = document.querySelector(`#page [data-k="u${CSS.escape(t.id)}"]`); if (c) Look.edit(c, { value: t.due_on || "", type: "date", label: "Due date of " + Co.shortId(t), save: (v) => save(t, { due_on: v || null }, v ? `${Co.shortId(t)} is due ${Co.niceDay(v)}` : `${Co.shortId(t)} has no date now`) }); };
+  const setDue = (t, d) => (t.due_on || null) !== d && save(t, { due_on: d }, d ? `${Co.shortId(t)} is due ${Co.niceDay(d)}` : `${Co.shortId(t)} has no date now`);
+  const menu = (t) => { const m = Co.taskMenu(t); m.splice(1, 0, { text: "Change the name", icon: "edit", key: "E", run: () => rename(t) }, { text: picks.on.has(t.id) ? "Take out of the selection" : "Select", icon: "check", key: "X", run: () => picks.flip(t.id) }); return m; };
+
+  /* ---- one row. A click on a value changes that value in place ---- */
+  function line(t) {
+    const d = Co.due(t.due_on), done = t.status === "done", wait = blocked(t);
+    return h("li", { class: "r r--pick" + (done ? " is-done" : ""), "data-m": "t" + t.id, "data-id": t.id },
+      h("input", { type: "checkbox", class: "check", "aria-label": "Select " + Co.title(t), onclick: (e) => { picks.flip(t.id, e.shiftKey); } }),
+      Co.dot(t, () => Co.setStatus(t, done ? "todo" : "done")),
+      h("div", { class: "r__t" }, h("span", { class: "sid" }, Co.shortId(t)), h("button", { type: "button", class: "plain name", "data-k": "t" + t.id, "data-row": t.id, title: Co.title(t), onclick: (e) => { if (!e.currentTarget.dataset.editing) Co.act(() => Co.taskForm(t)); } }, Co.title(t)), mark(t), wait.length > 0 && h("span", { class: "r__m" }, "waits for ", wait.flatMap((w, i) => [i ? ", " : "", Co.chip("tasks/" + w, { label: w })]))),
+      t.account_id ? h("a", { class: "r__cell r__acc", href: "#/customers/" + encodeURIComponent(t.account_id), style: "text-decoration:none", title: Co.nameOf(t.account_id) }, Co.nameOf(t.account_id)) : h("span", { class: "r__acc" }),
+      h("button", { type: "button", class: "r__cell r__owner", "data-k": "o" + t.id, title: "Change who does it", "aria-label": `Who does it: ${ownerName(t.owner)}. Change`, onclick: (e) => giveMenu(e.currentTarget, (v, n) => v !== (t.owner || null) && save(t, { owner: v }, v ? `${Co.shortId(t)} given to ${n}` : `Nobody has ${Co.shortId(t)} now`), t.owner) }, ownerName(t.owner)),
+      h("button", { type: "button", class: "r__cell" + (d.late && !done ? " late" : ""), "data-k": "u" + t.id, title: "Change the date", "aria-label": `Due: ${d.text || "no date"}. Change`, onclick: (e) => { if (!e.currentTarget.dataset.editing) dueMenu(e.currentTarget, (v) => setDue(t, v), () => pickDate(t)); } }, d.text || "No date"),
+      Co.moreBtn(Co.title(t), () => menu(t)));
+  }
+
+  /* ---- many at once ---- */
+  const N = (n) => Co.some(n, "task");
+  function bar(ids) {
+    const ts = () => ids.map(find).filter(Boolean), many = (fields, done) => { const list = ts(); picks.clear(); return Co.act(() => Co.saveAll("tasks", list, fields, done)); };
+    const pickMany = () => Co.form({ title: "Due date for " + N(ids.length), ok: "Set the date", fields: [{ name: "due_on", label: "Due", type: "date", required: true, value: Co.iso() }], submit: async (f) => { document.getElementById("coBox").close(); await many({ due_on: f.due_on }, (n) => `${N(n)} due ${Co.niceDay(f.due_on)}`); return false; } });
+    return [btn("Move to", (e) => Look.menu(e.currentTarget, Co.STATUS.map(([v, n]) => ({ text: n, run: () => many({ status: v }, (k) => `${N(k)} moved to ${n}`) })), { title: "Move to" }), { class: "btn--quiet" }), btn("Due", (e) => dueMenu(e.currentTarget, (d) => many({ due_on: d }, (n) => d ? `${N(n)} due ${Co.niceDay(d)}` : `${N(n)} without a date now`), pickMany), { class: "btn--quiet" }),
+      btn("Give to", (e) => giveMenu(e.currentTarget, (v, name) => many({ owner: v }, (n) => v ? `${N(n)} given to ${name}` : `${N(n)} without an owner now`)), { class: "btn--quiet" }), btn("Delete", () => many(null, (n) => `${N(n)} deleted`), { class: "btn--quiet btn--bad" })];
+  }
+
+  function draw(el, r) {
+    const f = Object.fromEntries(["q", "status", "owner", "due", "view"].map((k) => [k, r.q.get(k) || ""])), isBoard = f.view === "board", q = f.q.toLowerCase();
+    const owners = [...new Set(all.map((t) => t.owner).filter(Boolean))].sort((a, b) => a === "me" ? -1 : b === "me" ? 1 : Co.isHelper(a) - Co.isHelper(b) || a.localeCompare(b)); Co.owners = owners;
+    const tasks = all.filter((t) => { const n = Co.daysFrom(t.due_on); return (!q || `${Co.shortId(t)} ${Co.title(t)} ${Co.nameOf(t.account_id)}`.toLowerCase().includes(q)) && (isBoard || (f.status === "all" || (f.status ? t.status === f.status : t.status !== "done"))) && (!f.owner || t.owner === f.owner) && (!f.due || (n !== null && t.status !== "done" && (f.due === "late" ? n < 0 : f.due === "today" ? n === 0 : n >= 0 && n <= 7))); });
+    tasks.sort((a, b) => (a.status === "done") - (b.status === "done") || (a.due_on || "9999").localeCompare(b.due_on || "9999") || (Number(b.priority) || 0) - (Number(a.priority) || 0)); now = tasks;
+    const at = (v) => { const p = new URLSearchParams(r.q); p.delete("col"); if (v) p.set("view", v); else p.delete("view"); const s = p.toString(); return "#/tasks" + (s ? "?" + s : ""); };
+    Co.add(el, [Co.head("Tasks", "", Co.tabs("How to show tasks", [["", "List", at("")], ["board", "Board", at("board")]], f.view), btn("New task", () => Co.act(() => Co.taskForm(null))))]);
+    const add = h("input", { id: "quick", "data-k": "quick", placeholder: "Such as: Call Mei tomorrow", "aria-label": "Add a task", maxlength: "300", autocomplete: "off" });
+    el.append(h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); const text = add.value.trim(); if (!text) return; Co.act(async () => { const t = readDue(text); await Co.save("tasks", null, { ...t, status: "todo", owner: "me" }, t.due_on ? "Task added, due " + Co.due(t.due_on).text.toLowerCase().replace(/^[a-z]+day$/, (w) => w[0].toUpperCase() + w.slice(1)) : "Task added"); add.value = ""; await Co.refresh(); }); } }, add, h("button", { type: "submit", class: "btn btn--main" }, "Add")));
+    if (!all.length) { el.append(Co.empty("No tasks yet", "Type one above and press Enter. A task can be yours, a colleague's or a helper's.")); return; }
+    const set = (o) => { Co.setQuery(o); Co.redraw(); };
+    const choose = (name, label, opts) => h("label", {}, h("span", { class: "sr" }, label), h("select", { "data-k": "f" + name, onchange: (e) => set({ [name]: e.target.value }) }, opts.map(([v, t]) => h("option", { value: v, selected: v === f[name] }, t))));
+    el.append(h("div", { class: "filters" }, h("label", { class: "grow" }, h("span", { class: "sr" }, "Search tasks"), h("input", { type: "search", "data-k": "tq", placeholder: "Search tasks", value: f.q, oninput: Co.later((v) => set({ q: v }), 120) })),
+      !isBoard && choose("status", "Where it is", [["", "Not done"], ...Co.STATUS, ["all", "Everything"]]), choose("owner", "Who does it", [["", "Everyone"], ...owners.map((o) => [o, ownerName(o)])]), choose("due", "When it is due", [["", "Any date"], ["late", "Late"], ["today", "Due today"], ["week", "Next 7 days"]]), h("span", { class: "mute count" }, N(tasks.length))));
+    if (isBoard) { el.append(Co.board({ label: "Tasks by status", cols: Co.STATUS, items: tasks, col: (t) => t.status || "todo", card, move: Co.setStatus, menu: Co.taskMenu })); return; }
+    if (!tasks.length) { el.append(Co.empty("Nothing matches", "No task fits these filters.", btn("Clear the filters", () => set({ q: "", status: "", owner: "", due: "" })))); return; }
+    const bucket = (t) => { const n = Co.daysFrom(t.due_on); return t.status === "done" ? "Done" : n === null ? "No date" : n < 0 ? "Late" : n === 0 ? "Today" : n <= 7 ? "Next 7 days" : "Later"; }; let head = "";
+    const list = h("ul", { class: "rows", "aria-label": "Tasks" }, tasks.flatMap((t) => { const b = bucket(t), was = head; head = b; return b === was ? [line(t)] : [h("li", { class: "r__g", role: "presentation" }, b, h("span", {}, tasks.filter((x) => bucket(x) === b).length)), line(t)]; })); Look.onMenu(list, (row) => menu(find(row.dataset.id)), ".r"); el.append(h("div", { class: "tk" }, h("div", {}, list), load(set))); paint(picks.on, list);
+  }
+  /* Who has what, and how the next days fill up. Every number is a count of the open tasks. */
+  function load(set) {
+    const open = all.filter((t) => t.status !== "done"), by = new Map(); for (const t of open) by.set(t.owner || "", [...(by.get(t.owner || "") || []), t]); const most = Math.max(...[...by.values()].map((x) => x.length), 1);
+    const week = Array.from({ length: 7 }, (_, i) => { const d = Co.plusDays(i); return { d, n: open.filter((t) => t.due_on === d).length }; }), top = Math.max(...week.map((x) => x.n), 1), bot = (o) => S.bots.find((b) => "helper:" + b.name === o);
+    const face = (o) => bot(o) ? Look.who(bot(o), { size: 30 }) : h("span", { class: "tk__p", "aria-hidden": "true" }, o ? Co.who(o).split(" ").slice(0, 2).map((w) => w[0]).join("") : "?");
+    return h("aside", { class: "tk__s" }, h("section", { class: "part" }, h("h2", {}, "Who has what"), h("ul", {}, [...by].sort((a, b) => b[1].length - a[1].length).slice(0, 10).map(([o, ts]) => { const late = ts.filter((t) => Co.daysFrom(t.due_on) < 0 && t.due_on).length; return h("li", {}, h("button", { type: "button", title: "Show only these", onclick: () => o && set({ owner: o }) }, face(o), h("span", {}, h("b", {}, o ? Co.who(o) : "Nobody yet"), h("i", { style: `width:${ts.length / most * 100}%` })), h("small", {}, ts.length, late > 0 && h("em", {}, `${late} late`)))); }))),
+      h("section", { class: "part" }, h("h2", {}, "The next 7 days"), h("ol", { class: "tk__w" }, week.map((x) => h("li", { "aria-label": `${Co.niceDay(x.d, true)}: ${Co.some(x.n, "task")}` }, h("span", {}, x.n || ""), h("i", { style: `height:${x.n / top * 64}px` }), h("small", {}, Co.day(x.d).toLocaleDateString("en-GB", { weekday: "short" })))))));
+  }
+  function paint(on, root = document.querySelector("#page .rows")) { if (!root) return; root.classList.toggle("is-picking", on.size > 0); for (const li of root.children) { const is = on.has(li.dataset.id) || on.has(Number(li.dataset.id)); li.classList.toggle("is-on", is); const c = li.querySelector(".check"); if (c) c.checked = is; } }
+  picks = Look.picks({ rows: () => Co.route().page === "tasks" ? now.map((t) => t.id) : [], bar, paint });
+  addEventListener("hashchange", () => { if (Co.route().page !== "tasks" || Co.route().q.get("view") === "board") picks.clear(); });
+
+  Co.page("tasks", { title: "Tasks", icon: "tasks", draw, async render(el, r) { [all] = await Promise.all([Co.list("tasks"), Co.accounts()]); draw(el, r); }, keys(e) {
+    const k = e.key.toLowerCase(); if (k === "n") { document.getElementById("quick")?.focus(); return true; }
+    if (e.key === "Escape" && picks.on.size) { picks.clear(); return true; }
+    const id = document.activeElement?.closest?.("[data-id]")?.dataset.id, t = id && find(id); if (!t) return false;
+    if (/^[1-4]$/.test(e.key)) { const s = Co.STATUS[e.key - 1][0]; if (t.status !== s) Co.setStatus(t, s); return true; }
+    if (k === "x") { picks.flip(t.id, e.shiftKey); return true; }
+    if (k === "e") { rename(t); return true; }
+    return false;
+  } });
+})();

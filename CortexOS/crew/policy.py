@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 from CortexOS.crew.config import BACKEND_CF_COMPUTER, BACKEND_LAPTOP, FLAG_CF_COMPUTER
+from CortexOS.crew.sandbox_settings import BACKEND_DOCKER, FLAG_DOCKER_SANDBOX
 
 # Windows-MCP capture/timing tools that observe but do not act. Everything not
 # listed here is treated as mutating - fail closed on unknown tools.
@@ -44,8 +45,16 @@ READ_ONLY_TOOLS = frozenset(
         "query_knowledge",
         "uacc_query",
         "uacc_where_is",
+        # Pointer, through pointer_bridge
+        "pointer_status",
+        "pointer_observe",
+        "desktop_see",
     }
 )
+
+# The operator reads every one of these. A standing or session grant covers a
+# tool name, and here one name reaches the whole desktop.
+ALWAYS_ASK_TOOLS = frozenset({"pointer_act", "desktop_do"})
 
 # Crew-internal tools: orchestration and governed engine reads. cortex_ask is
 # a read against the running engine's own governed answer path (the engine
@@ -78,8 +87,91 @@ INTERNAL_TOOLS = frozenset(
         "ws_write",
         "ws_edit",
         "ws_glob",
+        # crew/memory.py collections: markdown files under the crew data dir,
+        # slug-named and capped; recall output is wrapped as untrusted data.
+        # They were offered to the model but missing here, so every model
+        # memory call was refused (HARNESS-02).
+        "remember",
+        "recall",
+        "forget",
+        "run_waves",
+        # #507 teammate worktrees: the Manager compares candidates and picks one
+        # into the space workspace. Local files only; the runtime refuses both
+        # to teammates and outside CREW_TEAMMATE_WORKSPACE=worktree.
+        "ws_compare",
+        "ws_pick",
+        "ask_business",  # one question to DMS, which checks grants itself; customer mode only
+        "table_calc",  # read-only; the runtime answers it in customer mode only
+        # Company app (docs/COMPANY_APP.md), customer mode only. None of these sends,
+        # deletes or pays: records can be undone and an email is only a draft file.
+        "business_figures",
+        # Netie's own (netie_loop.TOOLS): offered only inside its rooms, and none of them acts outside.
+        "netie_remember",
+        "netie_recall",
+        "propose_workflow",
+        "prepare_draft",
+        "find_records",
+        "read_customer",
+        "save_record",
+        "add_task",
+        "my_tasks",
+        "plan_read",
+        "plan_propose",
+        "make_deck",
+        "make_workbook",
+        "forecast",
+        "draft_email",
+        "gathered_data",
+        "search_gathered_text",
+        "read_services_again",
+        "doc_find",
+        "doc_read",
+        "doc_new",
+        "doc_suggest",
+        "web_search",  # only a query or an address goes out, and web_find.may_go asks first
+        "web_read",
+        "web_collect",
+        "research",
+        "skill_use",
+        "skill_find",
+        "skill_check",
+        "skill_suggest",  # a person accepts it; no tool switches a skill on
+        "make_film",
+        "film_state",
+        "past_find",
+        "past_read",
+        "table_list",
+        "table_read",
+        "computer_see",  # these four send nothing: the computer holds it until a person says yes
+        "computer_do",
+        "computer_run",
+        "computer_files",
+        "flow_make",  # a drawing; a person runs it
+        "flow_state",
+        "app_make",  # a draft; a person ships it
+        "app_state",
+        "stock_find",
+        "machines_look",  # reads what DMS says; no tool can reach a machine
+        "stock_read",
+        "stock_suggest",  # waits for a yes in the warehouse; no tool changes stock
+        "table_suggest",  # waits for a yes on the table; no tool changes a cell
+        "calendar_read",
+        "calendar_free",
+        "calendar_suggest",  # waits for a yes on the Calendar page; no tool books, moves or deletes
+        "start_campaign",
+        "make_video",
+        "where_is",
+        "ask_person",  # shows a question with choices; an answer is never an approval
+        "mail_find",
+        "mail_read",
+        "mail_draft",
     }
 )
+
+# Network / process tools. Off by default, same shape as MCP with the master
+# switch off: CONFIRM until a standing or session grant turns it into ALLOW.
+# The runtime treats leftover CONFIRM as DENY, so they never run unapproved.
+GATED_TOOLS = frozenset({"web_fetch", "run_tests"})
 
 ALLOW = "allow"
 CONFIRM = "confirm"
@@ -158,6 +250,11 @@ def decide(
     if server is None:
         if tool in INTERNAL_TOOLS:
             return ALLOW, "crew-internal tool"
+        if tool in GATED_TOOLS:
+            decision, reason = CONFIRM, "gated tool needs operator approval"
+            if approvals is None:
+                return decision, reason
+            return _apply_approvals(tool, server, decision, reason, approvals, args)
         return DENY, f"unknown internal tool '{tool}'"
     if allowed and not (names & allowed):
         return DENY, f"agent grant does not allow '{tool}'"
@@ -210,7 +307,7 @@ def _apply_approvals(
     key = f"{server}.{tool}" if server else tool
     if approvals.broken(key) or approvals.broken(tool):
         return CONFIRM, "circuit-breaker: standing revoked; one-off only"
-    if needs_takeover(tool, args):
+    if tool in ALWAYS_ASK_TOOLS or needs_takeover(tool, args):
         return CONFIRM, reason
     scope = approvals.covers(tool, key)
     if scope:
@@ -233,19 +330,24 @@ def decide_runtime(
     backend: str,
     isolate_enabled: bool,
     approved: bool = False,
+    docker_enabled: bool = False,
 ) -> tuple[str, str]:
-    """Gate one dual-path exec. Laptop uses the existing gh allowlist; isolate
-    additionally requires CREW_CF_COMPUTER=1. Unknown binaries never run."""
+    """Gate one exec. Laptop uses the existing gh allowlist; isolate
+    additionally requires CREW_CF_COMPUTER=1 and a docker teammate sandbox
+    CREW_DOCKER_SANDBOX=1. The allowlist and the confirm rule are the same on
+    every backend: isolation never widens what may run. Unknown binaries never run."""
     if not argv or not str(argv[0]).strip():
         return DENY, "empty argv"
     backend = (backend or "").strip().lower().replace("_", "-")
-    if backend not in {BACKEND_LAPTOP, BACKEND_CF_COMPUTER}:
+    if backend not in {BACKEND_LAPTOP, BACKEND_CF_COMPUTER, BACKEND_DOCKER}:
         return DENY, f"unknown runtime backend '{backend}'"
     if backend == BACKEND_CF_COMPUTER and not isolate_enabled:
         return DENY, (
             f"cloudflare-computer isolate is off: set {FLAG_CF_COMPUTER}=1 "
             "(PREVIEW only, not production)"
         )
+    if backend == BACKEND_DOCKER and not docker_enabled:
+        return DENY, f"docker teammate sandbox is off: set {FLAG_DOCKER_SANDBOX}=1"
     binary = _argv0(argv)
     if binary not in LOCAL_SHELL_ALLOWLIST:
         return DENY, f"local tool '{binary or argv[0]}' is not on the approved allowlist"

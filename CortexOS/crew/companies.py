@@ -1,0 +1,209 @@
+"""Which company is open, and what belongs to it. Customer mode only.
+
+One Crew holds one company, and refuses a second. A customer's data is kept apart by giving each
+customer a copy of its own, because one running program always has something that is shared.
+``CREW_MANY_COMPANIES=1`` lifts that for the owner's own test companies only. Then each still keeps
+its own customers, deals, tasks, files and brand in its own folder, and each helper chat belongs
+to the company it was made for, but searches and notes are shared. The open company
+is the DMS space in ``CREW_DMS_SPACE``. A page says which company it was drawn for in the
+``x-netie-company`` header, so a page left open cannot write into the next company.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sqlite3
+import tempfile
+import threading
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from CortexOS.crew import pointer_hands
+
+if TYPE_CHECKING:
+    from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+    from CortexOS.crew.store import CrewStore
+
+SPACE_ENV = "CREW_DMS_SPACE"
+HEADER = "x-netie-company"
+NAME = re.compile(r"[A-Za-z0-9_-]{1,128}")
+#: Held while the open company changes, and while a helper's company tool starts.
+SWITCH = threading.RLock()
+
+_CHAT = re.compile(r"/crew/(?:spaces|bots|team)/([^/]+)")
+#: A press that puts what a helper made in front of the company, or lets it out. It counts only when no helper has its hands on a mouse.
+_YES = re.compile(
+    r"/crew/(?:(?:stock|calendar)/suggestions/[^/]+|(?:docs|tables|trail|netie/cards|flows/runs)/[^/]+/answer|(?:schedule/proposals/[^/]+/accept)|skills/[^/]+/proposals/[^/]+|apps/[^/]+/(?:ship|back|audience)|flows/[^/]+/keep)/?"
+)
+MOVED = "Another company was opened since this page loaded. Load the page again."
+WENT = "Another company was opened while this was made, so nothing was kept. Open the one before and ask again."
+ONE_ONLY = "This Crew already belongs to a company. Another company needs a copy of its own, so their data never mixes."
+NOT_YOURS = "This helper works for another company. Open that company first."
+
+
+class Moved(RuntimeError):
+    """Another company is open than the one this was made for."""
+
+
+def current() -> str:
+    return os.environ.get(SPACE_ENV, "").strip()
+
+
+def many_allowed() -> bool:
+    return os.environ.get("CREW_MANY_COMPANIES", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+@contextmanager
+def still(space_id: str) -> Iterator[None]:
+    """Held while something is written that took a while to make. ``Moved`` when another company was opened since."""
+    with SWITCH:
+        if current() != space_id:
+            raise Moved(WENT)
+        yield
+
+
+def refuses(data_dir: Path, space_id: str) -> bool:
+    """A second company in a copy that has one already."""
+    mine = saved_space(data_dir)
+    return bool(mine) and mine != space_id and not many_allowed()
+
+
+def write_json(path: Path, value: dict[str, Any]) -> None:
+    fd, temp = tempfile.mkstemp(dir=path.parent, prefix="write-")
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
+        json.dump(value, out)
+    os.replace(temp, path)
+
+
+def _read(path: Path) -> str:
+    try:
+        said = str(json.loads(path.read_text(encoding="utf-8"))["space_id"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    return said if NAME.fullmatch(said) else ""
+
+
+def space_file(data_dir: Path) -> Path:
+    return data_dir / "company_space.json"
+
+
+def saved_space(data_dir: Path) -> str:
+    return _read(space_file(data_dir))
+
+
+def _first_file(data_dir: Path) -> Path:
+    return data_dir / "companies" / "first.json"
+
+
+def first(data_dir: Path) -> str:
+    """The company that keeps the folder an older install already had, or nothing yet."""
+    return _read(_first_file(data_dir))
+
+
+def _filled_from(record: Path) -> str:
+    """The company an older record was really filled from. A list only looked at does not count."""
+    if not record.is_file():
+        return ""
+    try:
+        with closing(sqlite3.connect(f"{record.resolve().as_uri()}?mode=ro", uri=True, timeout=10)) as db:
+            row = db.execute(
+                "SELECT space_id FROM imports WHERE status = 'confirmed' ORDER BY made_at DESC LIMIT 1"
+            ).fetchone()
+    except sqlite3.Error:
+        return ""
+    return str(row[0]) if row and NAME.fullmatch(str(row[0])) else ""
+
+
+def folder(data_dir: Path, space_id: str) -> Path:
+    """Where one company's record, files and brand live. Never shared with another company."""
+    if space_id and not NAME.fullmatch(space_id):
+        raise ValueError("That is not a data space.")
+    if not many_allowed():
+        return data_dir  # one copy, one company: also what was typed in before its data was loaded
+    home = data_dir / "companies"
+    owner = first(data_dir)
+    if not owner:
+        if _first_file(data_dir).exists():  # cut off by a crash: guessing could hand one company to another
+            raise ValueError("companies/first.json cannot be read. It names the company that owns this folder.")
+        owner = _filled_from(data_dir / "company.db") or saved_space(data_dir) or current() or space_id
+        if not owner:
+            return data_dir
+        home.mkdir(parents=True, exist_ok=True)
+        write_json(_first_file(data_dir), {"space_id": owner})
+    if not space_id or owner == space_id:
+        return data_dir
+    own = home / space_id
+    own.mkdir(parents=True, exist_ok=True)
+    return own
+
+
+# -- helper chats --------------------------------------------------------------
+
+
+def stamp_chats(store: CrewStore, owner: str) -> None:
+    """Chats made before companies were kept apart belong to the first one."""
+    if not owner:
+        return
+    with store._lock:
+        store._db.execute("INSERT OR IGNORE INTO bot_profiles (space_id) SELECT id FROM spaces")
+        store._db.execute("UPDATE bot_profiles SET company = ? WHERE company = ''", (owner,))
+        store._db.commit()
+
+
+def owner_of(store: CrewStore, chat_id: str) -> str:
+    with store._lock:
+        try:
+            row = store._db.execute("SELECT company FROM bot_profiles WHERE space_id = ?", (chat_id,)).fetchone()
+        except sqlite3.OperationalError:  # no helpers were ever made
+            return ""
+    return str(row["company"]) if row else ""
+
+
+def working_for(store: CrewStore, chat_id: str) -> str | None:
+    """The company a helper works for, when this copy holds several."""
+    return (owner_of(store, chat_id) or None) if many_allowed() else None
+
+
+def is_open(store: CrewStore, chat_id: str) -> bool:
+    return not many_allowed() or owner_of(store, chat_id) in {"", current()}
+
+
+class Guard:
+    """Refuses a write from a page drawn for another company, any use of another company's chat, and a yes that a helper's hands may have pressed."""
+
+    def __init__(self, app: ASGIApp, store: CrewStore) -> None:
+        self.app, self.store = app, store
+
+    def refuses(self, scope: Scope) -> str:
+        sent = next((v.decode("latin-1") for k, v in scope["headers"] if k == HEADER.encode()), None)
+        if scope["method"] not in {"GET", "HEAD", "OPTIONS"} and sent is not None and sent != current():
+            return MOVED
+        if scope["method"] == "POST" and _YES.fullmatch(scope["path"]) and (wait := pointer_hands.seconds_left()) > 0:
+            return f"Nothing was done. A helper is using a mouse and keyboard, so this press may not be yours. Press again in {int(wait) + 1} seconds."
+        chat = _CHAT.match(scope["path"])
+        return NOT_YOURS if chat and not is_open(self.store, chat[1]) else ""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        from CortexOS.crew.bots import customer_mode
+
+        if scope["type"] != "http" or not scope["path"].startswith("/crew/") or not customer_mode():
+            await self.app(scope, receive, send)
+            return
+        why = self.refuses(scope)
+        if why:
+            from starlette.responses import JSONResponse
+
+            await JSONResponse({"detail": why}, status_code=409, headers={HEADER: current()})(scope, receive, send)
+            return
+
+        async def named(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                message = {**message, "headers": [*message.get("headers", []), (HEADER.encode(), current().encode())]}
+            await send(message)
+
+        await self.app(scope, receive, named)

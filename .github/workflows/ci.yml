@@ -13,7 +13,8 @@ concurrency:
 jobs:
   lint-type-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # The whole suite took 19 minutes at 3c94d112 and was cut off at 89% with the round four tests. No test is left out.
+    timeout-minutes: 40
     env:
       PACK: dms
       PYTHONUTF8: "1"
@@ -88,8 +89,61 @@ jobs:
           test "$(git -C "${OV_DIR}" rev-parse HEAD)" = "${OV_PIN}"
           echo "OPENVAULT_SRC=${OV_DIR}" >> "${GITHUB_ENV}"
 
+      - name: ffmpeg and a Chinese font (without them the video tests of Crew are skipped or fail)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
+
+      - name: Let Chromium use its own lock (without it the look at a finished page cannot start)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
       - name: Pytest
-        run: python -m pytest tests/ -q --tb=short
+        # Every test but those of Crew, which run in crew-tests. The counts are compared first, so
+        # no test can fall between the two.
+        run: |
+          set +e -uo pipefail  # a count is judged by its number, the tests by their own verdict in the last line
+          count() { python -m pytest --collect-only -q "$@" | grep -c "::"; }
+          all=$(count tests/); rest=$(count tests/ --ignore-glob='tests/test_crew*'); crew=$(count tests/test_crew*)
+          echo "all ${all}, crew ${crew}, rest ${rest}"
+          test "${all}" -gt 0 && test "$((crew + rest))" -eq "${all}" || { echo "::error::the two parts are not all the tests"; exit 1; }
+          python -m pytest tests/ --ignore-glob='tests/test_crew*' -q --tb=short
+
+  crew-tests:
+    # The tests of Crew, dealt out over four machines: file 1 to the first, file 2 to the second, and so on.
+    # They ran beside the others until 2026-12-23, when both together no longer fitted into 40 minutes.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    env:
+      PACK: dms
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install (full + dev)
+        run: |
+          python -m pip install --upgrade pip wheel
+          pip install -e ".[full,dev]"
+
+      - name: ffmpeg and a Chinese font (without them the video tests of Crew are skipped or fail)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
+
+      - name: Let Chromium use its own lock (without it the look at a finished page cannot start)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Pytest, part ${{ matrix.part }} of 0 to 3
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(ls tests/test_crew*.py | awk -v part=${{ matrix.part }} '(NR - 1) % 4 == part')
+          test "${#files[@]}" -gt 0 || { echo "::error::no files in this part"; exit 1; }
+          echo "${#files[@]} of $(ls tests/test_crew*.py | wc -l) files"
+          python -m pytest "${files[@]}" -q --tb=short
 
   base-install:
     runs-on: ubuntu-latest
@@ -113,6 +167,41 @@ jobs:
 
       - name: Base import surface
         run: python -m pytest tests/packaging/test_base_install.py -q --tb=short
+
+  crew-ui-playwright:
+    # CREW-UI-05 (#523): clicks every Crew control at 390px and 1280px against a
+    # Crew with no provider, no engine and no vault (tests/ui/start_crew.py).
+    # Its own job, not a step in lint-type-test: #523 keeps it out of required CI.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+      PYTHON: python
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install (dev)
+        run: |
+          python -m pip install --upgrade pip wheel
+          pip install -e ".[dev]"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: tests/ui/package-lock.json
+
+      - name: Crew UI Playwright (offline, no model)
+        working-directory: tests/ui
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx playwright test
 
   protected-paths:
     runs-on: ubuntu-latest
@@ -158,7 +247,7 @@ jobs:
 
   # After the test jobs. Pull requests build and smoke. They do not publish.
   image-smoke:
-    needs: [lint-type-test, base-install, protected-paths]
+    needs: [lint-type-test, crew-tests, base-install, protected-paths]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -260,7 +349,7 @@ jobs:
           docker push ghcr.io/netie-ai/cortex:main
 
   auto-merge:
-    needs: [lint-type-test, base-install, protected-paths]
+    needs: [lint-type-test, crew-tests, base-install, protected-paths]
     if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 12
