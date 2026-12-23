@@ -63,6 +63,8 @@ class Plant:
                     for k in ("last_reading_at", "read_at", *(("site_reading_at", "site_arrived_at") if not only else ())):
                         if r.get(k):
                             r[k] = (datetime.fromisoformat(r[k]) - by).isoformat()
+                elif view == "machine_states" and r["still"] and (not only or r["machine_id"] == only):
+                    r["to_at"] = (datetime.fromisoformat(r["to_at"]) - by).isoformat()
             return rows
 
         self.change = change

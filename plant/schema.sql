@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS plant.signals (
     device_id text NOT NULL REFERENCES plant.devices, metric text NOT NULL, label text NOT NULL, unit text NOT NULL DEFAULT '', role text NOT NULL DEFAULT '', source text NOT NULL DEFAULT '',
     times double precision NOT NULL DEFAULT 1, plus double precision NOT NULL DEFAULT 0, bit smallint, wraps double precision, every_s double precision NOT NULL DEFAULT 10,
     can_min double precision, can_max double precision, warn_below double precision, warn_above double precision, runs_op text NOT NULL DEFAULT '', runs_at double precision[] NOT NULL DEFAULT '{}',
-    words jsonb NOT NULL DEFAULT '{}', gone_at timestamptz, PRIMARY KEY (device_id, metric)
+    words jsonb NOT NULL DEFAULT '{}', nth integer NOT NULL DEFAULT 0, gone_at timestamptz, PRIMARY KEY (device_id, metric)
 );
 CREATE TABLE IF NOT EXISTS plant.readings (
     ts timestamptz NOT NULL, site text NOT NULL, device_id text NOT NULL, metric text NOT NULL, value double precision, unit text NOT NULL DEFAULT '', quality text NOT NULL, raw double precision,
@@ -263,14 +263,14 @@ BEGIN
         INSERT INTO plant.devices AS v (device_id, site, name, line, area, kind, place) VALUES (d->>'device_id', the_site, d->>'name', d->>'line', d->>'area', d->>'kind', d->>'place')
             ON CONFLICT (device_id) DO UPDATE SET name = EXCLUDED.name, line = EXCLUDED.line, area = EXCLUDED.area, kind = EXCLUDED.kind, place = EXCLUDED.place, gone_at = NULL,
                 called_before = CASE WHEN v.name != EXCLUDED.name THEN v.name ELSE v.called_before END, renamed_at = CASE WHEN v.name != EXCLUDED.name THEN now() ELSE v.renamed_at END;
-        FOR g IN SELECT * FROM jsonb_array_elements(d->'signals') LOOP
+        FOR g IN SELECT x || jsonb_build_object('nth', n) FROM jsonb_array_elements(d->'signals') WITH ORDINALITY AS o(x, n) LOOP
             SELECT * INTO old FROM plant.signals WHERE device_id = d->>'device_id' AND metric = g->>'metric';
-            INSERT INTO plant.signals (device_id, metric, label, unit, role, source, times, plus, bit, wraps, every_s, can_min, can_max, warn_below, warn_above, runs_op, runs_at, words) VALUES (
+            INSERT INTO plant.signals (device_id, metric, label, unit, role, source, times, plus, bit, wraps, every_s, can_min, can_max, warn_below, warn_above, runs_op, runs_at, words, nth) VALUES (
                 d->>'device_id', g->>'metric', g->>'label', g->>'unit', g->>'role', g->>'source', (g->>'times')::double precision, (g->>'plus')::double precision, (g->>'bit')::smallint, (g->>'wraps')::double precision, (g->>'every_s')::double precision,
                 (g->>'can_min')::double precision, (g->>'can_max')::double precision, (g->>'warn_below')::double precision, (g->>'warn_above')::double precision, g->>'runs_op',
-                ARRAY(SELECT x::double precision FROM jsonb_array_elements_text(g->'runs_at') x), g->'words')
+                ARRAY(SELECT x::double precision FROM jsonb_array_elements_text(g->'runs_at') x), g->'words', (g->>'nth')::integer)
             ON CONFLICT (device_id, metric) DO UPDATE SET label = EXCLUDED.label, unit = EXCLUDED.unit, role = EXCLUDED.role, source = EXCLUDED.source, times = EXCLUDED.times, plus = EXCLUDED.plus, bit = EXCLUDED.bit, wraps = EXCLUDED.wraps,
-                every_s = EXCLUDED.every_s, can_min = EXCLUDED.can_min, can_max = EXCLUDED.can_max, warn_below = EXCLUDED.warn_below, warn_above = EXCLUDED.warn_above, runs_op = EXCLUDED.runs_op, runs_at = EXCLUDED.runs_at, words = EXCLUDED.words, gone_at = NULL;
+                every_s = EXCLUDED.every_s, can_min = EXCLUDED.can_min, can_max = EXCLUDED.can_max, warn_below = EXCLUDED.warn_below, warn_above = EXCLUDED.warn_above, runs_op = EXCLUDED.runs_op, runs_at = EXCLUDED.runs_at, words = EXCLUDED.words, nth = EXCLUDED.nth, gone_at = NULL;
             IF old.device_id IS NOT NULL AND (old.times, old.plus, old.unit, old.role, old.runs_op, old.runs_at) IS DISTINCT FROM (SELECT (n.times, n.plus, n.unit, n.role, n.runs_op, n.runs_at) FROM plant.signals n WHERE n.device_id = old.device_id AND n.metric = old.metric) THEN
                 RETURN NEXT format('%s, %s: read in another way from now on. If the old way was a mistake, run: SELECT plant.work_out_again(%L);', d->>'name', g->>'label', d->>'device_id');
             END IF;
@@ -306,7 +306,7 @@ CROSS JOIN LATERAL (
 CREATE VIEW plant.machine_signals AS
 SELECT g.device_id AS machine_id, v.name AS machine, g.metric, g.label, g.role, l.value, g.unit, l.quality, l.ts AS read_at, g.warn_below, g.warn_above, plant.quiet_s(g.every_s) AS quiet_after_s, g.every_s, g.source,
     CASE WHEN g.times = 1 AND g.plus = 0 THEN '' ELSE 'times ' || g.times || CASE WHEN g.plus = 0 THEN '' ELSE ', plus ' || g.plus END END AS scaling,
-    CASE WHEN l.quality = 'good' THEN coalesce(g.words ->> trim_scale(l.value::numeric)::text, '') ELSE '' END AS means, now() AS asked_at
+    CASE WHEN l.quality = 'good' THEN coalesce(g.words ->> trim_scale(l.value::numeric)::text, '') ELSE '' END AS means, g.nth AS nth, now() AS asked_at
 FROM plant.signals g JOIN plant.devices v USING (device_id) LEFT JOIN plant.latest l USING (device_id, metric) WHERE g.gone_at IS NULL AND v.gone_at IS NULL;
 
 CREATE VIEW plant.machine_stops AS

@@ -513,7 +513,7 @@ class Machines:
         today = now.astimezone(bots.zone(bots.DEFAULT_TZ)).date()
         about, waits = (self.about(), self._waits(today)) if not self.setting("try") else (_sample_about(), _sample_waits(look, today))
         signals: dict[str, list[dict[str, Any]]] = {}
-        for s in look.signals:
+        for s in sorted(look.signals, key=lambda s: (_float(s.get("nth")) or 0, str(s.get("label")))):  # as in the sheet
             signals.setdefault(str(s.get("machine_id")), []).append(s)
         days: dict[str, list[dict[str, Any]]] = {}
         for d in look.days:
@@ -555,6 +555,7 @@ class Machines:
         out: dict[str, Any] = {**whole, "machines": None, "machine": card, "stops": [], "stretches": [], "days": [], "charts": [], "missing": ""}
         about = self.about().get(machine) if not sample else _sample_about().get(machine)
         out["about"] = {k: (about or {}).get(k, [] if k == "days" else "") for k in ("cost", "currency", "from_at", "to_at", "days", "place")} | {"version": (about or {}).get("version", 0), "by": (about or {}).get("by", "")}
+        out["about"]["place_code"] = _places().get(out["about"]["place"], "") if out["about"]["place"] else ""
         row = next((m for m in (self._look.machines if self._look else []) if m["machine_id"] == machine), {})
         out["renamed"] = {"from": clean(row.get("called_before"), 80), "at": str(row.get("renamed_at") or "")} if row.get("called_before") else None
         try:
