@@ -79,11 +79,39 @@ def _before(t: str, at: int, floor: int) -> tuple[str, int]:
     return " ".join(kept), at
 
 
+_EACH = re.compile(r"\bhow many\s+(?P<what>.{2,80}?)\s+(?:does|do|did|has|have|had|is there for|are there for|are there per|for|per|from)?\s*\b(?:each|every)\s+(?P<whose>.{2,80}?)(?P<end>\s+(?:have|has|had|got|supply|supplies|sell|sells|hold|holds|own|owns)\b|(?=[,.?!]|$))")
+
+
+def _counted(t: str, onto: Onto) -> tuple[list[tuple[str, dict[str, Any]]], str] | None:
+    """"How many products does each supplier have" is one confirmed count, split by the other thing. None: it is not that."""
+    m = _EACH.search(t)
+    if m is None:
+        return None
+    what, whose = ([x for x in _hits(m[g], onto, True) if x["kind"] == "thing" and x["row"]["use"] and not m[g][: x["at"]].strip(" the") and not m[g][x["end"] :].strip()] for g in ("what", "whose"))
+    if len(what) != 1 or len(whose) != 1 or what[0]["id"] == whose[0]["id"]:
+        return None
+    # The count of the thing itself, by its formula and by its name: "invoiced customer count" is another one.
+    name = _forms(plain_key(what[0]["row"]["name"]).split()[-1])
+    full = " ".join([*plain_key(what[0]["row"]["name"]).split()[:-1], name])
+    counts = [
+        (i, f) for i, f in onto.figures.items()
+        if f["use"] and f["on"] == what[0]["id"] and re.fullmatch(r"count\((?:distinct\s+)?[\w.*]+\)", str(f["formula"]).strip().lower())
+        and re.fullmatch(rf"(?:total )?(?:{full} (?:count|total)|(?:number|count) of (?:the )?{full})", plain_key(f["name"]))
+    ]  # fmt: skip
+    if len(counts) != 1 or whose[0]["id"] not in counts[0][1]["by"]:
+        return None
+    i, f = counts[0]
+    does = _does("figure")
+    return [(does, {STEPS[does][1]: i, STEPS[does][2]: whose[0]["id"], "called": f["name"], "down": True})], " ".join((t[: m.start()] + " " + t[m.end() :]).split())
+
+
 def named_in(t: str, onto: Onto, strict: bool = False, several: bool = False) -> tuple[list[tuple[str, dict[str, Any]]], str]:
     """(the reading steps a sentence means, what is left of the sentence). ``strict``: what is not confirmed is refused by name.
     ``several``: only names of two words and more, which nobody says by chance."""
     if not (onto.things or onto.figures):
         return [], t
+    if (strict or several) and (one := _counted(t, onto)):
+        return one
     hits = _hits(t, onto, strict, several)
     for x in hits:
         if not x["row"]["use"]:

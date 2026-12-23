@@ -96,23 +96,54 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
       - name: Pytest
-        # Every test, in two halves side by side: the Crew tests, and all the others. One half
-        # failing fails the step. The counts are compared first, so no test can fall between them.
+        # Every test but those of Crew, which run in crew-tests. The counts are compared first, so
+        # no test can fall between the two.
         run: |
-          set +e -uo pipefail  # both halves run to their end and are shown before the verdict
+          set -uo pipefail
           count() { python -m pytest --collect-only -q "$@" | grep -c "::"; }
           all=$(count tests/); rest=$(count tests/ --ignore-glob='tests/test_crew*'); crew=$(count tests/test_crew*)
           echo "all ${all}, crew ${crew}, rest ${rest}"
-          test "${all}" -gt 0 && test "$((crew + rest))" -eq "${all}" || { echo "::error::the two halves are not all the tests"; exit 1; }
-          # Its own copy of the checkout: both halves open the demo database under data/.
-          cp -a . "${RUNNER_TEMP}/crew-half"
-          (cd "${RUNNER_TEMP}/crew-half" && python -c "import CortexOS, os; assert CortexOS.__file__.startswith(os.getcwd()), CortexOS.__file__" \
-            && python -m pytest tests/test_crew* -q --tb=short) > "${RUNNER_TEMP}/crew.log" 2>&1 &
-          crew_run=$!
-          python -m pytest tests/ --ignore-glob='tests/test_crew*' -q --tb=short; rest_code=$?
-          wait "${crew_run}"; crew_code=$?
-          echo "::group::Crew tests"; cat "${RUNNER_TEMP}/crew.log"; echo "::endgroup::"; tail -n 3 "${RUNNER_TEMP}/crew.log"
-          test "${rest_code}" -eq 0 && test "${crew_code}" -eq 0
+          test "${all}" -gt 0 && test "$((crew + rest))" -eq "${all}" || { echo "::error::the two parts are not all the tests"; exit 1; }
+          python -m pytest tests/ --ignore-glob='tests/test_crew*' -q --tb=short
+
+  crew-tests:
+    # The tests of Crew, dealt out over four machines: file 1 to the first, file 2 to the second, and so on.
+    # They ran beside the others until 2026-12-23, when both together no longer fitted into 40 minutes.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    env:
+      PACK: dms
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install (full + dev)
+        run: |
+          python -m pip install --upgrade pip wheel
+          pip install -e ".[full,dev]"
+
+      - name: ffmpeg and a Chinese font (without them the video tests of Crew are skipped or fail)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
+
+      - name: Let Chromium use its own lock (without it the look at a finished page cannot start)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Pytest, part ${{ matrix.part }} of 0 to 3
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(ls tests/test_crew*.py | awk -v part=${{ matrix.part }} '(NR - 1) % 4 == part')
+          test "${#files[@]}" -gt 0 || { echo "::error::no files in this part"; exit 1; }
+          echo "${#files[@]} of $(ls tests/test_crew*.py | wc -l) files"
+          python -m pytest "${files[@]}" -q --tb=short
 
   base-install:
     runs-on: ubuntu-latest
@@ -216,7 +247,7 @@ jobs:
 
   # After the test jobs. Pull requests build and smoke. They do not publish.
   image-smoke:
-    needs: [lint-type-test, base-install, protected-paths]
+    needs: [lint-type-test, crew-tests, base-install, protected-paths]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -318,7 +349,7 @@ jobs:
           docker push ghcr.io/netie-ai/cortex:main
 
   auto-merge:
-    needs: [lint-type-test, base-install, protected-paths]
+    needs: [lint-type-test, crew-tests, base-install, protected-paths]
     if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 12

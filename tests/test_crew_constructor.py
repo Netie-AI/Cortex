@@ -297,6 +297,15 @@ def test_nothing_found_is_an_empty_list_and_no_fault(w: World) -> None:
     assert run["state"] == "done" and run["result"]["rows"] == []
 
 
+def test_how_many_each_has_is_the_confirmed_count_split_by_the_other(w: World) -> None:
+    w.c.figure("m-orders", "order count", "Order", "60", "", formula="COUNT(DISTINCT order_no)")
+    w.c.figure("m-buyers", "ordering customer count", "Order", "9", "", formula="COUNT(DISTINCT customer_id)")
+    w.map()
+    for words in ("How many orders does each customer have", "how many orders for each customer?", "Every Friday tell me how many orders each customer has"):
+        first = w.say(words)[0]
+        assert first["does"] == "read_measure" and first["with"]["measure"] == "m-orders" and first["with"]["by"] == "t-customer", words
+
+
 def test_no_link_no_split(w: World) -> None:
     with pytest.raises(BrainError, match='No confirmed link leads from "Stock count" to "Warehouse"'):
         w.start(figure="m-stock", by="t-warehouse")  # that link only waits in DMS
