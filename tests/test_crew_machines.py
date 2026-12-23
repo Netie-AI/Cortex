@@ -344,6 +344,18 @@ def test_a_number_as_a_person_writes_it(value: Any, said: str) -> None:
     assert machines.number(value) == said
 
 
+def test_a_viewer_writes_nothing_also_without_the_door_in_front(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastapi import HTTPException
+
+    from CortexOS.crew import machines_routes
+    from CortexOS.crew.netie_brain import Person
+
+    monkeypatch.setattr(machines_routes, "_me", lambda: Person("p-vic", "Vic", "viewer"))
+    with pytest.raises(HTTPException) as got:
+        machines_routes._writer()
+    assert got.value.status_code == 403
+
+
 def test_the_step_for_flows(here: Here) -> None:
     from CortexOS.crew import netie_work
 

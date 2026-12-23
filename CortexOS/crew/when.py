@@ -887,6 +887,8 @@ class When:
     def _step(self, n: int, done: list[dict[str, Any]], s: dict[str, Any]) -> None:
         do, about, row, code = s["do"], s["about"], s["row"], s["code"]
         kind = do["kind"]
+        if kind in FOR_MACHINES and _load(row["body"])["when"]["kind"] != "machine":
+            raise TableError("Netie has no such step.")  # put into the file by hand
         if kind == "task":
             self._mark(n, done, self._add_task(do, about, row, code, s["at"]))
         elif kind == "draft":
