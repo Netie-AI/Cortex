@@ -406,6 +406,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     from CortexOS.crew.activity_routes import build_activity_router
     from CortexOS.crew.calendar_routes import build_calendar_router
     from CortexOS.crew.care_routes import build_care_router
+    from CortexOS.crew.check_routes import build_check_router
     from CortexOS.crew.company_routes import build_company_router
     from CortexOS.crew.computers_routes import build_computers_router
     from CortexOS.crew.film_routes import build_film_router
@@ -516,6 +517,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     def figures() -> dict[str, Any] | None:
         return views.get(os.environ[SPACE_ENV].strip()) if business_ask.configured() else None
 
+    whole.include_router(build_check_router(crew, figures=figures))
     whole.include_router(docs_routes.build_docs_router(crew, figures=figures, gathered=lambda: store))
     whole.include_router(build_calendar_router(crew))
     whole.include_router(build_tables_router(crew))

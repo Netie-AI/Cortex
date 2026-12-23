@@ -18,6 +18,7 @@ import sqlite3
 import threading
 from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -279,8 +280,22 @@ def _model(crew: CrewApp, space_id: str, at: str) -> dict[str, Any] | None:
     return None
 
 
-def job(crew: CrewApp, space_id: str, me: Person, view: Mapping[str, Any] | None, *, seq: int = 0, tool: str = "", holds: str = "") -> dict[str, Any] | None:
-    """The work that led to a thing. ``seq`` is a message of it, or ``tool`` and ``holds`` say which step made it. None when it cannot be told."""
+def _seconds(first: Any, then: Any) -> float:
+    """From the one to the other. A time that is none is never near."""
+    try:
+        return (datetime.fromisoformat(str(then)) - datetime.fromisoformat(str(first))).total_seconds()
+    except (TypeError, ValueError):
+        return float("inf")
+
+
+def _soon(made: str, told: Any) -> bool:
+    """A step writes the thing first and its own line right after."""
+    return not made or -2 <= _seconds(made, told) <= 20
+
+
+def job(crew: CrewApp, space_id: str, me: Person, view: Mapping[str, Any] | None, *, seq: int = 0, tool: str = "", holds: str = "", near: str = "", when: str = "") -> dict[str, Any] | None:
+    """The work that led to a thing. ``seq`` is a message of it, ``when`` a moment while it went on, or ``tool``, ``holds`` and ``near`` say which step
+    made it: its name, words of its answer, and when the thing was made. None when it cannot be told, also when it could be two jobs."""
     from CortexOS.crew.netie_routes import may_know
 
     store = crew.store
@@ -288,7 +303,11 @@ def job(crew: CrewApp, space_id: str, me: Person, view: Mapping[str, Any] | None
         return None
     rows = store.list_messages(space_id, limit=100_000)[-READ_BACK:]
     if tool:
-        seq = next((int(m["seq"]) for m in reversed(rows) if m["role"] == "tool" and _tool(m)[0] == tool and holds in str(m["content"])), 0)
+        fits = [int(m["seq"]) for m in rows if m["role"] == "tool" and _tool(m)[0] == tool and holds in str(m["content"]) and _soon(near, m["created_at"])]
+        starts = {max((int(m["seq"]) for m in rows if m["role"] == "user" and int(m["seq"]) < n), default=0) for n in fits}
+        seq = fits[-1] if len(starts) == 1 else 0
+    if when:
+        seq = next((int(m["seq"]) for m in reversed(rows) if _seconds(when, m["created_at"]) <= 1), 0)
     if not seq:
         return None
     began = next((m for m in reversed(rows) if m["role"] == "user" and int(m["seq"]) <= seq), None)
