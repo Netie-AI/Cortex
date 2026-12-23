@@ -25,6 +25,8 @@ from CortexOS.crew import (
     docs_text,
     docs_word,
     find_index,
+    links,
+    links_find,
     outputs,
     outputs_figures,
 )
@@ -127,6 +129,7 @@ class Kit:
         self.store, self.index = docs_store.DocsStore(folder), find_index.FindIndex(folder)
         self.files, self.forms = Files(self.store, gathered), docs_forms.Forms(self.store)
         docs_find.connect(self.index, crew_store, self.files, gathered)
+        links_find.connect(self.index, self.folder, crew_store)
 
 
 _KIT: Kit | None = None
@@ -211,16 +214,8 @@ def build_docs_router(
 
     @router.get("/mention")
     def mention(q: str = "", who: Person = Depends(me)) -> dict[str, Any]:
-        """Customers, deals, tasks, docs and files to link to. With no words, the ones changed last."""
-        ref = {"customer": "accounts", "deal": "deals", "task": "tasks", "project": "projects", "doc": "docs", "file": "files"}
-        if q.strip():
-            hits = index.search(q, who.id, list(ref), 8)["items"]
-            return {"items": [{"to": f"netie:{ref[h['kind']]}/{h['id']}", "name": h["title"], "kind": h["kind"], "more": h["place"]} for h in hits]}
-        with _plain_errors():
-            last = company.default_store().find("accounts", limit=5)["items"]
-        docs = store.listing(limit=3)["items"]
-        return {"items": [{"to": f"netie:accounts/{a['id']}", "name": a["name"], "kind": "customer", "more": "Customers"} for a in last]
-                + [{"to": f"netie:docs/{d['id']}", "name": d["title"] or docs_store.UNTITLED, "kind": "doc", "more": "Docs"} for d in docs]}  # fmt: skip
+        """What ``@`` offers: everything this person may link to. With no words, the ones changed last."""
+        return {"items": links.offered(q, who)}
 
     # -- snippets
 

@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from CortexOS.crew import activity, docs_text, find_index, secret_mask
+from CortexOS.crew import activity, docs_text, find_index, links_text, secret_mask
 from CortexOS.crew.docs_text import Block, DocError
 
 log = logging.getLogger(__name__)
@@ -84,6 +84,16 @@ def one_line(value: Any, limit: int, what: str = "This") -> str:
     if len(text) > limit:
         raise DocError(f"{what} is too long. Please keep it under {limit} characters.")
     return text
+
+
+def findable(row: Mapping[str, Any]) -> dict[str, Any]:
+    """A doc as the one search takes it: its words, and what they link to."""
+    blocks = json.loads(row["blocks"])
+    raw = "\n".join([b.get("t", "") for b in blocks if b["k"] != "code"] + [c for b in blocks for r in b.get("rows", ()) for c in r])
+    return {
+        "kind": "doc", "id": row["id"], "title": row["title"] or UNTITLED, "text": "\n".join(docs_text.text_of(b) for b in blocks), "where": "Docs", "go": f"docs/{row['id']}", "at": row["changed_at"],
+        "said": links_text.refs_in(raw),
+    }  # fmt: skip
 
 
 class DocsStore:
@@ -220,11 +230,11 @@ class DocsStore:
         with self.lock:
             owed, self._owed = self._owed, None
             with self.db() as db:
-                row = db.execute("SELECT title, blocks, changed_at, gone_at FROM docs WHERE id = ?", (doc_id,)).fetchone()
+                row = db.execute("SELECT id, title, blocks, changed_at, gone_at FROM docs WHERE id = ?", (doc_id,)).fetchone()
         if row["gone_at"]:
             find_index.remove("doc", doc_id)
         else:
-            find_index.add("doc", doc_id, row["title"] or UNTITLED, "\n".join(docs_text.text_of(b) for b in json.loads(row["blocks"])), "Docs", go=f"docs/{doc_id}", at=row["changed_at"])
+            find_index.add(**findable(row))
         if owed:
             self.told(owed[0], owed[1], f"doc {owed[2]}", **({"why": owed[3]} if owed[3] else {}))
 

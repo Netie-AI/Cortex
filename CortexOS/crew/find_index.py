@@ -12,6 +12,9 @@ Chinese, Japanese and Korean are kept letter by letter, so one or two characters
 a word of several only where its letters stand together. For Malay a word is also looked up by its
 root: "penghantaran" finds "hantar" and "dihantar". That is by rule, so it can add a weak match at the
 end of the list; it never takes a match away.
+
+Beside the words the index keeps which things a text names (``named``): the marks, ids and addresses in it, and what a
+record belongs to (``of``). ``links.py`` reads "what links here" from it, with the same rules for who may see a hit.
 """
 
 from __future__ import annotations
@@ -28,13 +31,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from CortexOS.crew import secret_mask
+from CortexOS.crew import links_text, secret_mask
 
 log = logging.getLogger(__name__)
 
 MAX_TEXT = 400_000
 MAX_QUERY = 200
 MAX_WORDS = 12
+MAX_NAMED = 2000  # things one text may name
 LOOK_AT = 250  # the best by words alone; the finer order is worked out over these
 _CJK = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\U00020000-\U0003134f"
 _ONE = re.compile(f"([{_CJK}])")
@@ -51,6 +55,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(
     title, body, roots, tokenize = 'porter unicode61 remove_diacritics 2', prefix = '1 2 3'
 );
 CREATE TABLE IF NOT EXISTS followed (name TEXT PRIMARY KEY, cursor TEXT NOT NULL);
+-- what an item names. how: "said" in its words, "of" when the record itself belongs to that thing
+CREATE TABLE IF NOT EXISTS named (ref TEXT NOT NULL, n INTEGER NOT NULL, how TEXT NOT NULL, PRIMARY KEY (ref, n)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS named_by ON named (n);
+CREATE INDEX IF NOT EXISTS may_kind ON may (kind, n);
 """
 
 
@@ -178,6 +186,12 @@ def _who(may: str | Iterable[str] | None) -> str:
     return "|" + "".join(i + "|" for i in ids)
 
 
+#: What others wrote. A mark in it is only letters, and an id in it is seldom ours.
+OUTSIDE = frozenset({"mail", "file", "Old document"})
+#: No text of ours that points at something: the code of an item may well be "A-3".
+SILENT = OUTSIDE | {"item"}
+BUILD = 1  # goes up when everything has to be read once more, because more is kept of it
+
 #: Asked about every hit of a kind, in every company's index: a rule that must hold also before the part itself was opened.
 _RULES: dict[str, Callable[[str], bool]] = {}
 
@@ -203,6 +217,8 @@ class FindIndex:
         self._lock, self._reading = threading.RLock(), threading.Lock()
         self._db = self._open()
         self._db.executescript(_SCHEMA)
+        if self._db.execute("PRAGMA user_version").fetchone()[0] < BUILD:  # a file from an earlier build is read again behind the pages; it finds as before until then
+            self._db.executescript(f"BEGIN; DELETE FROM followed; PRAGMA user_version = {BUILD}; COMMIT;")
         self._read = self._open()
         self._sources: dict[str, Source] = {}
         self._still: dict[str, Still] = {}
@@ -241,15 +257,20 @@ class FindIndex:
 
     def add(
         self, kind: str, id: str, title: str, text: str, where: str, who_may_see: str | Iterable[str] | None = None,
-        *, go: str = "", at: str = "",
+        *, go: str = "", at: str = "", of: Iterable[str] = (), said: Iterable[str] = (),
     ) -> None:  # fmt: skip
+        """``of`` are the things it belongs to, ``said`` those it names in a way that ``text`` does not show."""
         with self._change():
-            self._put(kind, id, title, text, where, who_may_see, go, at)
+            self._put(kind, id, title, text, where, who_may_see, go, at, of, said)
 
-    def _put(self, kind: str, id: str, title: str, text: str, where: str, who_may_see: Any = None, go: str = "", at: str = "") -> None:
+    def _put(self, kind: str, id: str, title: str, text: str, where: str, who_may_see: Any = None, go: str = "", at: str = "", of: Iterable[str] = (), said: Iterable[str] = ()) -> None:
         who = _who(who_may_see)
+        title, text = str(title or ""), str(text or "")
+        named = dict.fromkeys([*said, *(() if kind in SILENT else links_text.refs_in(f"{title}\n{text[:MAX_TEXT]}"))], "said") | dict.fromkeys(of, "of")
+        if kind not in OUTSIDE:
+            title, text = links_text.plain(title), links_text.plain(text)
         # What is found is shown to people and to helpers, so a file's words lie here without the secrets in them.
-        title, text = secret_mask.mask(str(title or "")[:500]).text, secret_mask.mask(str(text or "")[:MAX_TEXT]).text
+        title, text = secret_mask.mask(title[:500]).text, secret_mask.mask(text[:MAX_TEXT]).text
         self._drop(kind, id)
         row = self._db.execute(
             "INSERT INTO items (kind, id, title, body, place, go, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -260,11 +281,13 @@ class FindIndex:
             "INSERT INTO words (rowid, title, body, roots) VALUES (?, ?, ?, ?)",
             (row.lastrowid, _apart(title), _apart(text), _roots_of(f"{title} {text}")),
         )
+        self._db.executemany("INSERT OR IGNORE INTO named VALUES (?, ?, ?)", [(ref, row.lastrowid, how) for ref, how in list(named.items())[:MAX_NAMED] if links_text.split(ref)[0]])
 
     def _drop(self, kind: str, id: str) -> None:
         for row in self._db.execute("SELECT n FROM items WHERE kind = ? AND id = ?", (kind, str(id))).fetchall():
             self._db.execute("DELETE FROM words WHERE rowid = ?", (row["n"],))
             self._db.execute("DELETE FROM may WHERE n = ?", (row["n"],))
+            self._db.execute("DELETE FROM named WHERE n = ?", (row["n"],))
             self._db.execute("DELETE FROM items WHERE n = ?", (row["n"],))
 
     def remove(self, kind: str, id: str) -> None:
@@ -283,6 +306,13 @@ class FindIndex:
         self._sources[name] = source
         if still:
             self._still[kind or name] = still
+
+    def first_time(self, name: str, bring: Callable[[], None]) -> None:
+        """``bring`` once for this index: for a part that brings its things by itself, and has to bring all of them to a new one."""
+        with self._lock:
+            if self._db.execute("SELECT 1 FROM followed WHERE name = ?", ("once:" + name,)).fetchone() is None:
+                bring()
+                self._db.execute("INSERT OR IGNORE INTO followed VALUES (?, 'once')", ("once:" + name,))
 
     def _step(self, name: str) -> bool:
         """One batch. True when there is more."""
@@ -330,6 +360,20 @@ class FindIndex:
         if self._worker is not None:
             self._worker.join(seconds)
 
+    # who may see what, asked in one place
+
+    def shows(self, row: Mapping[str, Any], person: str) -> bool:
+        """Whether this person may see this item now. The index can be a moment behind the part it came from."""
+        if row["kind"] in _RULES and not _RULES[row["kind"]](person):
+            return False
+        check = self._still.get(row["kind"])
+        return not check or check(row, person)
+
+    def rows(self, sql: str, args: Iterable[Any] = ()) -> list[dict[str, Any]]:
+        """For ``links.py``: a read of the index. The one who asks filters by ``may`` and ``shows``."""
+        with self._reading:
+            return [dict(r) for r in self._read.execute(sql, tuple(args)).fetchall()]
+
     # searching
 
     def search(self, query: str, person: str, kinds: Iterable[str] = (), limit: int = 30) -> dict[str, Any]:
@@ -348,12 +392,8 @@ class FindIndex:
         if not rows and len(parts) > 1:
             rows, out["partly"] = self._hits(" OR ".join(wide), person, wanted), True
         rows = self._order(rows, words, _fold(str(query).strip()))
-        shut = {k for k in {r["kind"] for r in rows} if k in _RULES and not _RULES[k](person)}
         for row in rows:
-            if row["kind"] in shut:
-                continue
-            check = self._still.get(row["kind"])
-            if check and not check(row, person):
+            if not self.shows(row, person):
                 continue
             text, marks = _snippet(row["body"], words)
             out["items"].append({k: row[k] for k in ("kind", "id", "title", "place", "go", "at")} | {"title_marks": _marks(row["title"], words), "text": text, "marks": marks})
@@ -434,11 +474,11 @@ def of(folder: Path) -> FindIndex | None:
 
 def add(
     kind: str, id: str, title: str, text: str, where: str, who_may_see: str | Iterable[str] | None = None,
-    *, go: str = "", at: str = "",
+    *, go: str = "", at: str = "", of: Iterable[str] = (), said: Iterable[str] = (),
 ) -> None:  # fmt: skip
     """Make one thing findable, or replace it. A search that is broken never stops the part that calls this."""
     try:
-        current().add(kind, id, title, text, where, who_may_see, go=go, at=at)
+        current().add(kind, id, title, text, where, who_may_see, go=go, at=at, of=of, said=said)
     except sqlite3.Error:
         log.exception("find: %s %s was not added", kind, id)
 
