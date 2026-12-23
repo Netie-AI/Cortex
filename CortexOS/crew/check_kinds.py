@@ -333,7 +333,7 @@ def _orders(at: At, rid: str) -> Seen:
         raise ended(done["answered_by"], done["answered_at"], "answered this") if done and done.get("answered_at") else Over()
     items = [{"op": "add" if x["what"] == "added" else "remove", "gone": "" if x["what"] == "added" else x["line"], "new": x["line"] if x["what"] == "added" else "", "above": "", "below": ""} for x in p["changed"]]
     return made(
-        "Netie wants to change how it works", [{"form": "words", "title": "Its instructions", "items": items, "note": f"{len(p['lines'])} lines in all after this."}], who="Netie", at=p["at"], open="netie/rules", alone="It changes how Netie works for everybody.",
+        "Netie wants to change how it works", [{"form": "words", "title": "Its instructions", "items": items, "note": f"{some(len(p['lines']), 'line')} in all after this."}], who="Netie", at=p["at"], open="netie/rules", alone="It changes how Netie works for everybody.",
         yes=press("Yes, work by this", ["Netie works by these instructions from now on, for everybody in the company.", "Its fixed rules stay as they are. You can undo this change."], call(f"/netie/instructions/{rid}", {"yes": True})),
         no=press("No", ["Netie works as before."], call(f"/netie/instructions/{rid}", {"yes": False})), rests=False,
     )  # fmt: skip
@@ -559,7 +559,7 @@ def _skill(at: At, rid: str) -> Seen:
 
     def flat(v: Any) -> str:
         if isinstance(v, Mapping):
-            return "\n".join(f"{skills_text.LESSON.get(k, str(k).capitalize())}: {x}" for k, x in v.items() if x)
+            return "\n".join(f"{skills_text.LESSON.get(k, str(k).capitalize())}: {_wall(x) if k == 'on' else x}" for k, x in v.items() if x)
         return "\n".join(flat(x) for x in v) if isinstance(v, list | tuple) else str(v or "")
 
     items = []
@@ -589,13 +589,13 @@ def _plan(at: At, rid: str) -> Seen:
         raise Over from None
     if p["status"] != "waiting":
         raise Over("This proposal was answered already.")
-    items = [{"id": n, "name": f"{x['name']}{' (' + x['id'] + ')' if x['id'] else ''}", "new": x["new"], "gone": False, "cells": [{"name": f["label"], "before": f["from"], "after": f["to"], "now": ""} for f in x["fields"]]} for n, x in enumerate(p["lines"])]
+    items = [{"id": n, "name": f"{x['name']}{' (' + x['id'] + ')' if x['id'] else ''}", "new": x["new"], "gone": False, "cells": [{"name": f["label"], "before": "" if f["from"] in PLAN_NONE else f["from"], "after": f["to"], "now": ""} for f in x["fields"]]} for n, x in enumerate(p["lines"])]
     diff = p["diff"] or {}
     ends = [f"The plan finishes on {_wall(diff['finish_after'])} instead of {_wall(diff['finish_before'])}."] if diff.get("finish_after") and diff.get("finish_before") and diff["finish_after"] != diff["finish_before"] else ["The day the plan finishes stays the same."] if diff.get("finish_after") else []
     parts = [x for x in (f"{some(p['new'], 'new task')}" if p["new"] else "", f"{some(p['changed'], 'changed task')}" if p["changed"] else "") if x]
     look = made(
-        f"{name(p['made_by'])} proposes a change to the plan: {p['title']}" if p["title"] else f"{name(p['made_by'])} proposes a change to the plan", [{"form": "changes", "title": "The plan", "items": items, "note": " ".join(str(x) for x in p.get("problems") or [])}], who=p["made_by"], at=p["made_at"], open="plan",
-        yes=press("Add it to the plan", [f"{' and '.join(parts).capitalize()}, all at once or not at all." if parts else "", *ends, "It can be taken back."], call(f"/schedule/proposals/{rid}/accept", {"seen": p["seen"]})), no=press("No", ["The plan stays as it is."], call(f"/schedule/proposals/{rid}/refuse"), why="tell"),
+        f"{name(p['made_by'])} proposes a change to the plan: {p['title']}" if p["title"] not in ("", PLAN_BARE) else f"{name(p['made_by'])} proposes a change to the plan", [{"form": "changes", "title": "The plan", "items": items, "note": " ".join(str(x) for x in p.get("problems") or [])}], who=p["made_by"], at=p["made_at"], open="plan",
+        yes=press("Yes, change the plan", [f"{' and '.join(parts).capitalize()}, all at once or not at all." if parts else "", *ends, "It can be taken back."], call(f"/schedule/proposals/{rid}/accept", {"seen": p["seen"]})), no=press("No", ["The plan stays as it is."], call(f"/schedule/proposals/{rid}/refuse"), why="tell"),
         alone="It moves other work, so it is looked at by itself.", stop=f"This proposal no longer fits. {p['refused']}" if p["refused"] else "",
     )  # fmt: skip
     look["why"] = str(str(p.get("why") or ""))
@@ -990,6 +990,7 @@ for word, look_, reads in (
 # -- what waited on its own page only ----------------------------------------------------------------------
 
 MOST = 60
+PLAN_BARE, PLAN_NONE = "A change to the plan", ("nothing", "not fixed yet")  # the plan's own words for no title and no value
 
 
 def more(at: At) -> dict[str, Any]:
@@ -1029,7 +1030,7 @@ def more(at: At) -> dict[str, Any]:
 
     def plan() -> tuple[list[dict[str, Any]], int]:
         got = PlanBook(company.live).proposals()
-        return [{"ref": f"plan/{r['id']}", "say": f"A change to the plan{': ' + r['title'] if r['title'] else ''}", "line": f"{name(r['made_by'])}: {r['why'] or 'no reason given'}", "who": r["made_by"], "at": r["made_at"], "open": "plan"} for r in reversed(got)], len(got)
+        return [{"ref": f"plan/{r['id']}", "say": f"{PLAN_BARE}{': ' + r['title'] if r['title'] not in ('', PLAN_BARE) else ''}", "line": f"{name(r['made_by'])}: {r['why'] or 'no reason given'}", "who": r["made_by"], "at": r["made_at"], "open": "plan"} for r in reversed(got)], len(got)
 
     def orders() -> tuple[list[dict[str, Any]], int]:
         p = netie_loop.current().brain.instructions()["proposal"]
