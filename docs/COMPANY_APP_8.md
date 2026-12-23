@@ -15,6 +15,15 @@ Look and words are ours (see COMPANY_APP_4.md and `look.css`). Nothing is copied
 - Text stays text: a chip is stored as a plain mark that any reader can read, and what comes from outside (mail, web, files) never makes a chip that looks like ours: it becomes a link only to things this person can already see, marked as found, and it presses nothing.
 - Code: `owner/repo/path#L10-L20` or a GitHub address. When a GitHub connection exists here (`gather_services`), the card shows those lines, read only. Without one it says so and stays an ordinary link.
 
+**The two names other parts use, and their exact shape** (fixed; the files are `ui/co-links.js`, `links.py`):
+
+- A thing is named by a *ref*, one string `kind/id`: `accounts/A-3`, `people/P-1`, `deals/D-2`, `tasks/T-12`, `projects/J-1`, `notes/N-4`, `docs/<id>`, `tables/<id>`, `rows/<table>.<row>`, `mail/<thread>`, `drafts/<n>`, `events/<id>`, `items/<id>`, `places/<id>`, `orders/<id>`, `flows/<id>`, `jobs/<id>`, `apps/<id>`, `films/<id>`, `files/<made-|own-|set-><id>`, `figures/<id>`, `helpers/<id>`, `chats/<id>`, `skills/<id>`, `past/<id>`, `questions/<id>`, `web/<id>`, `code/<owner>/<repo>/<path>#L10-L20`.
+- In text the mark is `[Harbour Cafe](netie:accounts/A-3)`, the same that docs have. The label is only what a plain reader sees; the page always shows the name of now.
+- `Co.chip(ref, {label, found})` gives an `<a class="ln">` at once, to put anywhere inline. Name, icon and state come a moment later, all of a page in one request. `label` is shown until then. `found: true` is the quiet look for what came from outside.
+- `Co.linked(text, {from})` gives a `<span class="ln-t">` with the same words, in which every mark, id, address of this app and every name that is only one thing is a chip. `from: "outside"` is for words that came from outside (mail, a website, a file): what is found there is a dotted link, never a chip, and marks stay plain letters. Line breaks and spaces stay as they are; give the box `white-space: pre-wrap` where that matters. Both are safe to call with anything: `null` gives nothing.
+- `Co.links.back(ref)` gives the block "What links here" for the page of one thing (empty until there is something).
+- On the server: `links.resolve(refs, person)` gives `{ref: face}`, `links.found_in(text, person)` gives `[{a, b, ref} | {a, b, many: [refs]}]`; `person` is a `netie_brain.Person`, and `links.nobody()` is "what the whole company may see", for a job.
+
 ## Part C: check one by one (`check.py`, `check_routes.py` prefix `/crew/check`, `ui/co-check.js`, `.css`)
 
 - "Check them" on Home opens one calm screen: what waits for this person, one at a time, "3 of 12". Left: what it is, in one sentence, and the result itself as a picture, table, slide, letter or screen, big enough to judge. Right: the details, folded until asked for.
