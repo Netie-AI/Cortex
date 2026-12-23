@@ -40,7 +40,9 @@
       finally { el.querySelectorAll("[type=password]").forEach((i) => { i.value = ""; }); go.disabled = false; go.textContent = ok; }
     } }, kids, err, go);
   }
-  const into = () => { const desk = new URLSearchParams(location.search).get("to") === "desk"; location.replace((desk ? "/" : "/app") + (location.hash.startsWith("#/") ? location.hash : "")); };
+  const into = () => {
+    const to = new URLSearchParams(location.search).get("to") || ""; if (/^\/apps\/[a-z0-9-]+\/$/.test(to)) return location.replace(to);
+    const desk = new URLSearchParams(location.search).get("to") === "desk"; location.replace((desk ? "/" : "/app") + (location.hash.startsWith("#/") ? location.hash : "")); };
 
   function door(title, lead, ...kids) {
     const now = new Date(); document.body.classList.add("door--one"); document.title = title;

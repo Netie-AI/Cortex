@@ -374,6 +374,7 @@ DATABASES = {
     "north.db": "the north star",
     "tables.db": "your tables and automations",
     "stock.db": "the warehouse",
+    "apps/apps.db": "pages you made and shipped",
     "stock-try.db": "a made-up warehouse to try",
     "web.db": "what was looked up online, and the pages behind each claim",
     "skills.db": "skills",

@@ -30,6 +30,7 @@ from typing import Any
 
 from CortexOS.crew import (
     activity,
+    apps,
     bots,
     calendar_store,
     companies,
@@ -1006,6 +1007,7 @@ ROOM_TOOLS = (
     | calendar_store.TOOL_NAMES
     | tables_store.TOOL_NAMES
     | stock.TOOL_NAMES
+    | apps.TOOL_NAMES
     | web_find.TOOL_NAMES
     | frozenset({"mail_find", "mail_read", "mail_draft", "past_find", "past_read", "make_film", "film_state"})
     | frozenset({"gathered_data", "search_gathered_text"})

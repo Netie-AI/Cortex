@@ -142,6 +142,8 @@ INTERNAL_TOOLS = frozenset(
         "past_read",
         "table_list",
         "table_read",
+        "app_make",  # a draft; a person ships it
+        "app_state",
         "stock_find",
         "stock_read",
         "stock_suggest",  # waits for a yes in the warehouse; no tool changes stock

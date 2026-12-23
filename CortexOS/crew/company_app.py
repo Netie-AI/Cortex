@@ -24,6 +24,8 @@ from pydantic import BaseModel, Field
 
 from CortexOS.crew import (
     activity,
+    apps,
+    apps_routes,
     bots,
     business_ask,
     calendar_store,
@@ -73,7 +75,7 @@ FIGURES_SPEC: dict[str, Any] = {
         "parameters": {"type": "object", "properties": {"figure": {"type": "string"}}, "required": []},
     },
 }
-TOOL_NAMES = frozenset({FIGURES}) | stock.TOOL_NAMES | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES | plan_book.TOOL_NAMES | netie_loop.TOOL_NAMES | docs_store.TOOL_NAMES | mail.TOOL_NAMES | calendar_store.TOOL_NAMES | tables_store.TOOL_NAMES | web_find.TOOL_NAMES | skills_store.TOOL_NAMES | past_work.TOOL_NAMES | film.TOOL_NAMES
+TOOL_NAMES = frozenset({FIGURES}) | stock.TOOL_NAMES | apps.TOOL_NAMES | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES | plan_book.TOOL_NAMES | netie_loop.TOOL_NAMES | docs_store.TOOL_NAMES | mail.TOOL_NAMES | calendar_store.TOOL_NAMES | tables_store.TOOL_NAMES | web_find.TOOL_NAMES | skills_store.TOOL_NAMES | past_work.TOOL_NAMES | film.TOOL_NAMES
 _gather: gather.GatherStore | None = None
 
 
@@ -139,7 +141,7 @@ def specs() -> list[dict[str, Any]]:
     if _gather is None:
         return []
     figures = [FIGURES_SPEC, *outputs.TOOLS, *film.TOOLS] if business_ask.configured() else []
-    return [*company.TOOLS, *plan_book.TOOLS, *docs_store.TOOLS, *mail.TOOLS, *calendar_store.TOOLS, *tables_store.TOOLS, *stock.TOOLS, *web_find.specs(), *past_work.TOOLS, *gather.SPECS, *figures]
+    return [*company.TOOLS, *plan_book.TOOLS, *docs_store.TOOLS, *mail.TOOLS, *calendar_store.TOOLS, *tables_store.TOOLS, *stock.TOOLS, *apps.TOOLS, *web_find.specs(), *past_work.TOOLS, *gather.SPECS, *figures]
 
 
 def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None = None) -> str:
@@ -176,6 +178,8 @@ def _do(name: str, args: dict[str, Any], who: str) -> str:
         return skills_store.run_tool(name, args, who)
     if name in web_find.TOOL_NAMES:
         return web_find.run_tool(name, args, who)
+    if name in apps.TOOL_NAMES:
+        return apps.run_tool(name, args, who)
     if name in stock.TOOL_NAMES:
         return stock.run_tool(name, args, who)
     if name in tables_store.TOOL_NAMES:
@@ -230,6 +234,7 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
         calendar = calendar_store.prepare(folder)
         tables = tables_store.prepare(folder)
         goods = stock.prepare(folder)
+        pages = apps_routes.prepare(folder)
         online = web_routes.prepare(folder)
         past, star = past_work.prepare(folder), north_star.prepare(folder)
         if not known:  # once: later chats say themselves which company they are for
@@ -246,6 +251,7 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
         north_star.put(star)
         tables_store.put(tables)
         stock.put(goods)
+        apps_routes.put(pages)
         calendar_store.put(calendar)  # after the docs: the search it is found by belongs to them
 
 
@@ -508,6 +514,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     whole.include_router(build_past_router(crew, figures=figures))
     whole.include_router(gather_router)
     whole.include_router(build_outputs_router(crew, audit=_audit, account=account_facts))
+    whole.include_router(apps_routes.build_apps_router(crew, view=figures))
     whole.include_router(build_trail_router(crew))
     whole.include_router(build_film_router(crew, daily=customer_mode()))
     whole.include_router(build_mail_router(crew, view=lambda: views.get(_space()), gather=lambda: store, docs=docs_routes.keep_file))
