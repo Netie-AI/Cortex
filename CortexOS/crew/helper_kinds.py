@@ -29,6 +29,7 @@ USES: dict[str, tuple[str, tuple[str, ...]]] = {
     "docs": ("Docs, as suggestions", ("doc_find", "doc_read", "doc_new", "doc_suggest")),
     "calendar": ("The calendar, as suggestions", ("calendar_read", "calendar_free", "calendar_suggest")),
     "tables": ("Your tables, as suggestions", ("table_list", "table_read", "table_suggest")),
+    "stock": ("The warehouse, as suggestions", ("stock_find", "stock_read", "stock_suggest")),
     "past": ("Past work, read only", ("past_find", "past_read")),
     "campaign": ("Make a campaign and a video", ("start_campaign", "make_video", "make_film", "film_state", "where_is")),
     "web": ("Search and read the internet", ("web_search", "web_read", "web_collect", "research", "web_fetch")),

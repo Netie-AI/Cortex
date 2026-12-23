@@ -142,6 +142,9 @@ INTERNAL_TOOLS = frozenset(
         "past_read",
         "table_list",
         "table_read",
+        "stock_find",
+        "stock_read",
+        "stock_suggest",  # waits for a yes in the warehouse; no tool changes stock
         "table_suggest",  # waits for a yes on the table; no tool changes a cell
         "calendar_read",
         "calendar_free",

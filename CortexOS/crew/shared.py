@@ -33,7 +33,7 @@ SEEN_BY: dict[str, str] = {
     # reads
     **dict.fromkeys(
         "business_figures ask_business forecast find_records read_customer my_tasks plan_read gathered_data search_gathered_text read_services_again "
-        "calendar_read calendar_free table_list table_read web_search web_read web_collect research skill_use skill_find skill_check make_film film_state past_find past_read doc_find doc_read mail_find mail_read where_is table_calc web_fetch recall".split(),
+        "calendar_read calendar_free table_list table_read stock_find stock_read web_search web_read web_collect research skill_use skill_find skill_check make_film film_state past_find past_read doc_find doc_read mail_find mail_read where_is table_calc web_fetch recall".split(),
         THREAD,
     ),
     # the talk and the work inside one thread: its helpers, its own folder, its questions
@@ -44,7 +44,7 @@ SEEN_BY: dict[str, str] = {
     # files and cards that carry their owner: made in a private thread, they are that person's alone
     **dict.fromkeys("make_deck make_workbook draft_email prepare_draft netie_remember netie_recall".split(), THREAD),
     # the company's
-    **dict.fromkeys("save_record add_task plan_propose doc_new doc_suggest calendar_suggest table_suggest skill_suggest mail_draft start_campaign make_video propose_workflow remember forget".split(), COMPANY),
+    **dict.fromkeys("save_record add_task plan_propose doc_new doc_suggest calendar_suggest table_suggest stock_suggest skill_suggest mail_draft start_campaign make_video propose_workflow remember forget".split(), COMPANY),
 }
 
 ASKED = "ASKED:"
@@ -164,7 +164,7 @@ def what(tool: str, args: Mapping[str, Any]) -> str:
     if tool == "make_video":
         return "a video of slides"
     return {
-        "add_task": "a new task", "plan_propose": "a proposal for the plan", "doc_new": "a new doc", "doc_suggest": "a suggestion in a doc", "calendar_suggest": "a suggestion for the calendar", "table_suggest": "suggested changes to a table", "skill_suggest": "a suggested change to a skill", "mail_draft": "a mail draft",
+        "add_task": "a new task", "plan_propose": "a proposal for the plan", "doc_new": "a new doc", "doc_suggest": "a suggestion in a doc", "calendar_suggest": "a suggestion for the calendar", "table_suggest": "suggested changes to a table", "stock_suggest": "a suggestion for the warehouse", "skill_suggest": "a suggested change to a skill", "mail_draft": "a mail draft",
         "start_campaign": "a campaign, with its slides, video and mail draft", "propose_workflow": "work that Netie offers to take over",
     }.get(tool, "what " + tool.replace("_", " ") + " makes")  # fmt: skip
 

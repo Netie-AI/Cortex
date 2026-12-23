@@ -38,6 +38,7 @@ from CortexOS.crew import (
     gather_page,
     gather_read,
     outputs,
+    stock,
     tables_store,
     web_find,
 )
@@ -1004,6 +1005,7 @@ ROOM_TOOLS = (
     | docs_store.TOOL_NAMES
     | calendar_store.TOOL_NAMES
     | tables_store.TOOL_NAMES
+    | stock.TOOL_NAMES
     | web_find.TOOL_NAMES
     | frozenset({"mail_find", "mail_read", "mail_draft", "past_find", "past_read", "make_film", "film_state"})
     | frozenset({"gathered_data", "search_gathered_text"})
