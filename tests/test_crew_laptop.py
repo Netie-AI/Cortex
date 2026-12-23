@@ -865,3 +865,28 @@ def test_a_job_with_nobody_behind_it_reaches_no_laptop(behind: Any) -> None:
     owner_of(behind)
     assert laptop.asker() is None
     assert LaptopTools(FakeMCPClient("pointer", [], armed=False), laptop.current())._row() is None
+
+
+def test_a_pause_that_is_lifted_at_once_is_told_too(tmp_path: Path) -> None:
+    """The question said "paused". When the pause ends before anything else was told, that has to be told as well."""
+    import threading
+
+    made = Link(tmp_path / "l", "https://netie.example:8443")
+    asked: list[tuple[str, bool]] = []
+
+    def ask(way: str, report: dict[str, Any], *_wait: Any) -> dict[str, Any]:
+        asked.append((way, report["paused"]))
+        if way == "poll":
+            made.over.set()  # one question is enough here
+        return {}
+
+    made.key = {"laptop": "one", "key": "k" * 43}
+    made.back, made.ask = True, ask  # type: ignore[method-assign,assignment]
+    made.tell()
+    made.rules.set(paused=True)
+    listening = threading.Thread(target=made._listen)
+    listening.start()
+    listening.join(10)
+    made.rules.set(paused=False)
+    made.tell()
+    assert asked == [("tell", False), ("poll", True), ("tell", False)]
