@@ -451,8 +451,8 @@ class Loop:
         found = self.brain.rows("SELECT * FROM answers WHERE card_id = ? AND id > ? ORDER BY id LIMIT 1", (card["id"], card["done"].get("last_answer", 0)))
         return dict(found[0]) if found else None
 
-    def answer(self, card_id: str, answer: str, person: Person, words: str = "", edit: Mapping[str, Any] | None = None) -> dict[str, Any]:
-        """A person's answer. The only way a card is ever answered."""
+    def answer(self, card_id: str, answer: str, person: Person, words: str = "", edit: Mapping[str, Any] | None = None, seen: Any = None) -> dict[str, Any]:
+        """A person's answer. The only way a card is ever answered. ``seen``: how often it had been changed when it was shown, so the yes is for that draft."""
         self.brain._real(person)
         if answer not in {GOOD, CHANGE, NO}:
             raise BrainError("Answer with good, change or no.")
@@ -465,6 +465,8 @@ class Loop:
                 raise BrainError("There is no card with that id.", 404)
             if card["state"] != "ready":
                 raise BrainError("This card was answered already, or it is too old now.", 409)
+            if seen is not None and seen != card["changed"]:
+                raise BrainError("Somebody had this draft changed after it was shown to you, so nothing was done. Look at the new one first.", 409)
             only = (card["body"].get("remember") or {}).get("about")
             if only and only != person.name:
                 raise BrainError(f"Only {only} can answer this.", 403)

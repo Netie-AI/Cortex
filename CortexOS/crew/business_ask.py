@@ -10,13 +10,17 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
 import os
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
 
 from cortex_contract.answer import Badge
+
+log = logging.getLogger(__name__)
 
 TIMEOUT_S = 150
 MAX_ROWS = 100
@@ -54,6 +58,10 @@ SPEC: dict[str, Any] = {
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *_a: Any, **_k: Any) -> None:
         return None
+
+
+#: Told each answer that stands, as DMS gave it: (question, the reply, the text the helper got). ``check_proof`` keeps it, so that a person can see the query later.
+HEARD: list[Callable[[str, dict[str, Any], str], None]] = []
 
 
 def configured() -> bool:
@@ -115,5 +123,11 @@ def run(question: str) -> str:
     if isinstance(got.get("as_of"), str) and got["as_of"].strip():
         answer += f"\n(data as of {got['as_of'].strip()[:40]})"
     rows = got.get("rows")
-    text = answer + (_table(rows) if isinstance(rows, list) else "")
-    return text if len(text) <= OUT_CHARS else text[:OUT_CHARS] + "\n(cut here: ask for less)"
+    said = answer + (_table(rows) if isinstance(rows, list) else "")
+    said = said if len(said) <= OUT_CHARS else said[:OUT_CHARS] + "\n(cut here: ask for less)"
+    for heard in list(HEARD):
+        try:
+            heard(text, got, said)
+        except Exception:  # noqa: BLE001 - an answer is not lost because it could not be written down
+            log.exception("ask_business: a listener failed")
+    return said
