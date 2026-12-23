@@ -54,7 +54,7 @@ log = logging.getLogger(__name__)
 
 READ, OWN, HOLD = "read", "own", "hold"
 WAYS: dict[str, str] = {
-    **dict.fromkeys("business_figures ask_business find_records read_customer my_tasks plan_read calendar_read calendar_free table_list table_read stock_find stock_read app_state flow_state film_state gathered_data search_gathered_text doc_find doc_read mail_find mail_read where_is recall netie_recall web_fetch".split(), READ),
+    **dict.fromkeys("business_figures ask_business find_records read_customer my_tasks plan_read calendar_read calendar_free table_list table_read stock_find stock_read machines_look app_state flow_state film_state gathered_data search_gathered_text doc_find doc_read mail_find mail_read where_is recall netie_recall web_fetch".split(), READ),
     # The folder of the try, and what leaves a trace of its own when it runs as usual.
     **dict.fromkeys(["ws_ls", "ws_glob", "ws_read", "ws_write", "ws_edit", "table_calc", "forecast", USE, FIND, CHECK, "finish"], OWN),
     # What others see, what goes on by itself, what teaches, what asks, and what brings in or speaks to others.

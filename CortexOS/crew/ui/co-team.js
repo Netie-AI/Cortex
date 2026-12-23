@@ -176,7 +176,7 @@
     line(t) {
       const said = SAID[t.kind], say = plain(t.text), long = say.length > 460 || say.split("\n").length > 9;
       const first = t.kind === "you" && !this.lines.size, verb = first ? ["asked"] : said;
-      const body = say && h("p", { class: "talk__t" + (long ? " is-cut" : "") }, say, t.cut && " (the rest was left out)");
+      const body = say && h("p", { class: "talk__t" + (long ? " is-cut" : "") }, Co.linked(say), t.cut && " (the rest was left out)");
       const b = long && h("button", { type: "button", class: "plain", onclick: () => { b.textContent = body.classList.toggle("is-cut") ? "Show all" : "Show less"; } }, "Show all");
       return h("li", { class: "talk__l talk__l--" + t.kind, onpointerenter: () => this.heat(t.seq), onpointerleave: () => this.heat(0) }, h("time", {}, clock(t.at)), h("div", {}, said && h("p", { class: "talk__h" }, h("b", {}, t.from), ` ${verb[0]} `, h("b", {}, t.to === "You" ? "you" : t.to), verb[1] && " " + verb[1]), body, b));
     }

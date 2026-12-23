@@ -20,9 +20,9 @@
    Look.slot(name, fn)                    fills a place another page left free. Places: today-ready, customer-ask, chat-trail (fn(chat id) gives an
                                           element or nothing; it stands at the top of that chat)
    Look.needs(name, fn)                   what waits for the person, for the one list on Home. fn() gives, or promises, a list of
-     {id, order, who, title, line, at, late, view(el), done() -> undo or nothing, open}
+     {id, order, who, title, line, at, late, view(el), done() -> undo or nothing, open, ref}
      order: 1 somebody waits for an answer, 2 a draft is ready, 3 late, 4 today, 5 later. who: a function that draws it, 32 px. open: the page it lives on, such
-     as "mail/m1". view(el) draws it beside the list. done: what "e" does; it gives back the way to undo it. Without done, "e" puts it away for today
+     as "mail/m1". view(el) draws it beside the list. done: what "e" does; it gives back the way to undo it. Without done, "e" puts it away for today. ref: its name for the page that checks (check.py), such as "card/ab12"
    Look.beside(to)                        opens a page beside this one, on a wide screen. to: "customers/A-1"
    Look.ready(cards)                      what Netie has ready, in the one list on Home. A card:
      {id, title, why, basis, learned, picture, open(), good(), change(words), not()}
@@ -176,7 +176,7 @@ const Look = globalThis.Look = (() => {
     if (!page) { if (tries < 60) setTimeout(tellHome, 250, tries + 1); return; }
     if (!tries || cards.some((c) => !page.querySelector(`[data-id="${CSS.escape("n" + c.id)}"]`))) Co.refresh();
   }
-  function ready(list) { const was = cards.map((c) => c.id + c.title).join(); cards = (list || []).filter((c) => c && c.title); if (was !== cards.map((c) => c.id + c.title).join()) tellHome(); if (cards.length) state("ready"); else if (mood === "ready") state("still"); }
+  function ready(list) { ready.heard = true; const was = cards.map((c) => c.id + c.title).join(); cards = (list || []).filter((c) => c && c.title); if (was !== cards.map((c) => c.id + c.title).join()) tellHome(); if (cards.length) state("ready"); else if (mood === "ready") state("still"); }
   function slide(p) {
     if (p?.kind === "image") return h("img", { src: p.src, alt: p.alt || "" });
     const el = h("div", { class: "slide" }, p?.title && h("b", {}, p.title));
@@ -187,7 +187,7 @@ const Look = globalThis.Look = (() => {
     if (p?.note) el.append(h("small", { style: "margin-top:auto" }, p.note)); return el;
   }
   /* What Netie has ready, as things in the one list on Home. Nothing happens to a draft until one of the three answers is pressed. */
-  ready.items = () => cards.map((c) => ({ id: "n" + c.id, order: 2, who: () => face("ready", { size: 30 }), title: c.title, line: "Netie has this ready", open: "messages/netie", view: (el) => draft(el, c) }));
+  ready.items = () => cards.map((c) => ({ id: "n" + c.id, ref: "card/" + c.id, order: 2, who: () => face("ready", { size: 30 }), title: c.title, line: "Netie has this ready", open: "messages/netie", view: (el) => draft(el, c) }));
   function draft(el, c) {
     const drop = async (run, words) => { await Co.act(async () => { await run?.(); cards = cards.filter((x) => x !== c); if (!cards.length) state("still"); if (words) Co.said(words); await Co.refresh(); }); };
     const say = h("textarea", { rows: 1, class: "input", "aria-label": "What to change", "data-k": "hero-say", placeholder: "Such as: shorter titles, RM first", maxlength: 2000, onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.target.form.requestSubmit(); } } });

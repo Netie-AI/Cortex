@@ -114,6 +114,10 @@ def app(folder: Path, look: Path | None = None) -> FastAPI:
     def mails() -> dict[str, Any]:
         return {"items": [], "total": 0}
 
+    @made.post("/crew/links/page")
+    def links(body: dict[str, Any]) -> dict[str, Any]:
+        return {"faces": {}, "found": [[] for _ in body.get("texts") or []]}
+
     @made.get("/crew/bots/status")
     def status() -> dict[str, Any]:
         return {"model_ok": True, "model_detail": "", "pointer": {"available": False, "detail": ""}, "routines_on": True}

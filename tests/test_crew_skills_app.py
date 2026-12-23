@@ -191,7 +191,7 @@ CALLS: dict[str, dict[str, Any]] = {
     "prepare_draft": {"what": "list", "figure": "low_stock"}, "ask_person": {"question": "Which one?", "options": [{"label": "A"}, {"label": "B"}]}, "spawn_agent": {"name": "Second", "role": "helps", "brief": "do it"}, "send_to_agent": {"name": "Second", "message": "x"}, "ask_agent": {"name": "Second", "question": "x"}, "broadcast": {"message": "x"},
     "wait_for_replies": {}, "stop_agent": {"name": "Second"}, "kill_agent": {"name": "Second"}, "rename_agent": {"old_name": "Second", "new_name": "Third"}, "set_agent_mode": {"name": "Second", "mode": "goal"},
     "calendar_read": {"from": "2026-12-01", "to": "2026-12-31"}, "calendar_free": {"from": "2026-12-01", "to": "2026-12-05", "minutes": 30}, "calendar_suggest": {"title": "Site visit", "start": "2026-12-28T10:00", "end": "2026-12-28T11:00", "why": "They asked for it"},
-    "film_state": {}, "make_film": {"title": "November figures"}, "table_list": {}, "app_state": {}, "flow_state": {}, "flow_make": {"say": "Every Friday list the late tasks"}, "stock_read": {}, "stock_find": {"question": "what runs out in 14 days"}, "stock_suggest": {"why": "They wait", "order": {"way": "out", "party": "Old Firm", "lines": []}}, "computer_see": {}, "computer_do": {"steps": [{"do": "open", "url": "https://example.com"}]}, "computer_run": {"code": "print(1)"}, "computer_files": {"do": "list"}, "app_make": {"ask": "a price list"}, "table_read": {"table": "Vans"}, "table_suggest": {"table": "Vans", "why": "The van was sold", "changes": [{"set": {"Name": "Old van"}}]},
+    "machines_look": {}, "film_state": {}, "make_film": {"title": "November figures"}, "table_list": {}, "app_state": {}, "flow_state": {}, "flow_make": {"say": "Every Friday list the late tasks"}, "stock_read": {}, "stock_find": {"question": "what runs out in 14 days"}, "stock_suggest": {"why": "They wait", "order": {"way": "out", "party": "Old Firm", "lines": []}}, "computer_see": {}, "computer_do": {"steps": [{"do": "open", "url": "https://example.com"}]}, "computer_run": {"code": "print(1)"}, "computer_files": {"do": "list"}, "app_make": {"ask": "a price list"}, "table_read": {"table": "Vans"}, "table_suggest": {"table": "Vans", "why": "The van was sold", "changes": [{"set": {"Name": "Old van"}}]},
 }  # fmt: skip
 #: Parts of round six that are joined later: held until they come with a way of their own.
 LATER = {"web_search", "web_read", "web_collect", "research", "past_find", "past_read"}
@@ -206,6 +206,7 @@ def shop(app: Joined) -> Iterator[dict[str, Any]]:
     env.setenv("CREW_COMPUTERS_TOKEN_FILE", "/nowhere/token")
     acc = app.owner.post("/crew/company/accounts", json={"name": "Brightleaf Florist", "email": "orders@brightleaf.example"}).json()
     app.owner.post("/crew/company/tasks", json={"title": "Order tape"})
+    app.owner.post("/crew/machines/try")  # the machines tool is there when there are machines
     doc = app.owner.post("/crew/docs", json={"title": "Rules", "md": "one line"}).json()["id"]
     space = bot(app, "Shop")
     app.owner.post(f"/crew/bots/{space}/files", params={"name": "stock.csv"}, content=b"item,amount\nRope,40\n")

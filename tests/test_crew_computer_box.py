@@ -70,6 +70,25 @@ def test_a_page_is_a_few_short_lines(box: TestBox) -> None:
     assert len(text) < 900
 
 
+def test_a_lost_word_about_the_page_is_made_good(box: TestBox, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A browser that just started did not say that it had gone to the first page: a person was asked for a yes "on ", without a name."""
+    b = box.box.browser
+    real, lost = b._page_event, []
+
+    def deaf(tab: Any, method: str, p: Any, sid: str) -> None:
+        if method == "Page.frameNavigated" and not lost:
+            lost.append(p["frame"]["url"])
+            return
+        real(tab, method, p, sid)
+
+    monkeypatch.setattr(b, "_page_event", deaf)
+    assert "http://shop.test/contact" in box.open("/contact")["text"]
+    assert lost == ["http://shop.test/contact"]
+    box.press("Next")
+    [waits] = b.waiting()
+    assert waits["page_host"] == "shop.test" and waits["page"] == "http://shop.test/contact"
+
+
 @pytest.mark.parametrize("path", ["/long", "/terms", "/huge"])
 def test_a_long_page_stays_short_and_says_that_there_is_more(box: TestBox, path: str) -> None:
     got = box.open(path)

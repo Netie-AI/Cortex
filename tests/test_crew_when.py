@@ -516,7 +516,7 @@ def test_a_note_for_one_person_is_not_shown_to_or_answered_by_another(office: Of
 
 
 def test_there_is_no_way_to_send_delete_or_spend(office: Office, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert set(when.DOS) == {"task", "tell", "draft", "set", "ask"}
+    assert set(when.DOS) == {"task", "tell", "draft", "set", "ask", "helper", "flow"} and when.FOR_MACHINES == {"helper", "flow"}  # these two only for a machine that stops
     t = _stock(office)
     for kind in ("send", "delete", "pay", "press", "email", "remove", "post", "run", "", None):
         with pytest.raises(TableError, match="cannot do that by itself"):
@@ -525,7 +525,7 @@ def test_there_is_no_way_to_send_delete_or_spend(office: Office, monkeypatch: py
     r = t.add(Item="Bolt", Left="9")
     wid = office.new(_low(t), TELL)
     with office.store.change() as db:
-        body = {"when": _low(t), "do": [{"kind": "send", "to": "x@example.com"}, {"kind": "delete", "row": r}]}
+        body = {"when": _low(t), "do": [{"kind": "send", "to": "x@example.com"}, {"kind": "delete", "row": r}, {"kind": "helper", "helper": "x", "text": "x"}, {"kind": "flow", "flow": "x", "name": "x"}]}
         db.execute("UPDATE whens SET body = ? WHERE id = ?", (json.dumps(body), wid))
     office.whens.turn()
     t.set(r, Left="1")
@@ -542,6 +542,8 @@ def test_the_code_of_automations_names_nothing_that_sends_deletes_or_spends() ->
         "company": {"default_store", "CompanyError"}, "mail": {"current", "MailError"}, "outputs": {"PURPOSES"}, "docs_store": {"_CURRENT"}, "netie_loop": {"current"}, "netie_work": {"check_workflow"},
         "calendar": {"on_asked"}, "importlib": {"import_module"}, "record": {"_all", "create"}, "loop": {"brain", "advance", "start"}, "box": {"rows", "row"}, "activity": {"ActivityError"}, "bots": {"customer_mode"},
         "tables_store": {"current", "_CURRENT"},
+        # Round eight: a machine that stops. Looking at machines only reads, and a flow is started as a person starts it: it ends with a draft.
+        "machines": {"HAPPENS", "MachineError", "_CURRENT", "choices", "current", "happened"}, "flow_make": {"BrainError", "current"},
     }  # fmt: skip
     seen: dict[str, set[str]] = {}
     for node in ast.walk(tree):

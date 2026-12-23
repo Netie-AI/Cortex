@@ -60,13 +60,13 @@ RULES = [
 ]  # fmt: skip
 
 
-def main() -> int:
+def main(rules: list[tuple[str, str, str, str, str, str]] = RULES) -> int:
     """All of them, or with words behind the command only those with one of the words in their name."""
     bad = 0
     with tempfile.TemporaryDirectory() as folder:
         copy = Path(folder) / "copy"
         shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", "node_modules", "__pycache__", "data", "bench", "docs", "*.db"))
-        for what, name, old, new, tests, which in RULES:
+        for what, name, old, new, tests, which in rules:
             if sys.argv[1:] and not any(w in what for w in sys.argv[1:]):
                 continue
             path = copy / "CortexOS" / "crew" / name

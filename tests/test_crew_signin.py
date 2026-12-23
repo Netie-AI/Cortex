@@ -636,7 +636,7 @@ def test_roles_on_every_route(app: Any) -> None:
     for path, method in set(walk(app.routes)):
         real = re.sub(r"\{[^}]+\}", "x", path)
         if method not in {"GET", "HEAD"}:
-            assert signin.may("viewer", method, real) is (real in signin.OWN), path
+            assert signin.may("viewer", method, real) is (real in signin.OWN or (method, real) == ("POST", "/crew/links/page")), path  # that one only asks: the words of a page do not belong in an address
         elif real.startswith("/crew/") and signin.may("viewer", method, real):
             viewer.add("/".join(real.split("/")[:3]))
         if method not in {"GET", "HEAD"} and signin.may("member", method, real):

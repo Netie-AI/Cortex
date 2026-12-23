@@ -439,7 +439,7 @@
       p.lines.length > 0 && h("div", { class: "pl-ask__all", tabindex: "0", role: "region", "aria-label": "Every change in this proposal" }, h("ul", {}, p.lines.map((l) => h("li", {}, h("strong", {}, l.new ? "New task: " : "", l.name, l.id && h("small", {}, " " + l.id)), h("dl", {}, l.fields.map(row))))),
         others.length > 0 && h("details", {}, h("summary", {}, `${Co.some(others.length, "other task")} ${others.length === 1 ? "moves" : "move"} with it`), h("ul", {}, others.map((m) => h("li", {}, `${m.name}: finishes ${short(m.finish_after)}, was ${short(m.finish_before)}`)))),
         (p.problems || []).length > 0 && h("details", {}, h("summary", {}, Co.some(p.problems.length, "note") + " about the file"), h("ul", {}, p.problems.map((x) => h("li", {}, x))))),
-      p.kind !== "file" && (p.why || p.title) && h("p", { class: "pl-ask__say" }, `${Co.who(p.made_by)} wrote: "${p.why || p.title}"`));
+      p.kind !== "file" && (p.why || p.title) && h("p", { class: "pl-ask__say" }, Co.linked(`${Co.who(p.made_by)} wrote: "${p.why || p.title}"`)));
   }
 
   /* ---- the bar that says what a change does ---- */
@@ -476,7 +476,7 @@
         field("Done", h("input", { type: "range", min: 0, max: 100, step: 5, value: t.progress, "data-k": "pl-done", "aria-valuetext": t.progress + " percent", oninput: (e) => { e.target.nextSibling.textContent = e.target.value + "%"; }, onchange: (e) => saveNow(kept, { progress: +e.target.value }, "Progress saved") }), t.progress + "%")),
       h("h3", {}, "Waits for"), t.links.length ? h("ul", { class: "pl-links" }, t.links.map(linkRow)) : h("p", { class: "mute" }, "Nothing. It starts with the plan."), !off && pick, h("datalist", { id: "plTasks" }, others.map((x) => h("option", { value: `${x.name} (${x.id})` }))),
       after.length > 0 && [h("h3", {}, "Then"), h("ul", { class: "pl-links" }, after.map((k) => h("li", {}, h("button", { type: "button", class: "plain", onclick: () => { choose(k.succ); ui.shown.reveal(k.succ); } }, one(k.succ)?.name || k.succ), h("small", {}, [linkText(k), k.slack ? `${days(k.slack)} of room` : "Moves with this task"].filter(Boolean).join(", ")))))],
-      !off && h("div", { class: "acts" }, btn("Open the task", () => Co.act(() => Co.taskForm(kept)), { class: "btn--small" }))]);
+      !off && h("div", { class: "acts" }, btn("Open the task", () => Co.act(() => Co.taskForm(kept)), { class: "btn--small" }), btn("What links here", () => Co.links.open("thing/tasks/" + t.id), { class: "btn--small btn--quiet" }))]);
     if (focus) el.querySelector(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   }
 

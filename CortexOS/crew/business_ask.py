@@ -10,13 +10,17 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
 import os
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
 
 from cortex_contract.answer import Badge
+
+log = logging.getLogger(__name__)
 
 TIMEOUT_S = 150
 MAX_ROWS = 100
@@ -56,6 +60,10 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+#: Told each answer that stands, as DMS gave it: (question, the reply, the text the helper got). ``check_proof`` keeps it, so that a person can see the query later.
+HEARD: list[Callable[[str, dict[str, Any], str], None]] = []
+
+
 def configured() -> bool:
     return bool(os.environ.get("CREW_DMS_URL", "").strip() and os.environ.get("CREW_DMS_SPACE", "").strip())
 
@@ -73,7 +81,8 @@ def _table(rows: list[Any]) -> str:
     return f"\n\n{note}\n{buf.getvalue()}"
 
 
-def run(question: str) -> str:
+def reply(question: str, space: str = "") -> dict[str, Any] | str:
+    """The whole answer as DMS sent it, or why there is none. ``space``: the company it is asked for, when that is not the open one."""
     text = (question or "").strip()
     if not text:
         return "DENIED: ask_business needs a question"
@@ -88,7 +97,7 @@ def run(question: str) -> str:
     where = urlsplit(base)
     if where.scheme != "http" or where.hostname not in {"127.0.0.1", "localhost", "::1"}:
         return "DENIED: CREW_DMS_URL must be an address on this computer"
-    body = {"question": text, "space_id": os.environ["CREW_DMS_SPACE"].strip()}
+    body = {"question": text, "space_id": space or os.environ["CREW_DMS_SPACE"].strip()}
     request = urllib.request.Request(  # noqa: S310 - checked above: http on this computer only
         base + "/v1/chat/ask",
         data=json.dumps(body).encode("utf-8"),
@@ -96,17 +105,24 @@ def run(question: str) -> str:
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
     try:
-        with opener.open(request, timeout=TIMEOUT_S) as reply:
-            got = json.loads(reply.read().decode("utf-8", "replace"))
+        with opener.open(request, timeout=TIMEOUT_S) as answer:
+            got = json.loads(answer.read().decode("utf-8", "replace"))
     except urllib.error.HTTPError as exc:
         return f"DENIED: the business data refused the question (code {exc.code})"
     except (OSError, ValueError) as exc:
         return f"DENIED: the business data did not answer ({type(exc).__name__})"
     if not isinstance(got, dict) or not str(got.get("text") or "").strip():
         return "DENIED: the business data sent no answer"
-    answer = str(got["text"]).strip()
     if got.get("demo_fallback_used"):
         return "DENIED: only sample data answered, not the company's own"
+    return got
+
+
+def run(question: str) -> str:
+    got = reply(question)
+    if isinstance(got, str):
+        return got
+    answer = str(got["text"]).strip()
     badge = str(got.get("badge") or "").strip().lower()
     if got.get("abstained") or badge in REFUSED:
         return f"NO ANSWER from the business data: {answer}"[:OUT_CHARS]
@@ -115,5 +131,11 @@ def run(question: str) -> str:
     if isinstance(got.get("as_of"), str) and got["as_of"].strip():
         answer += f"\n(data as of {got['as_of'].strip()[:40]})"
     rows = got.get("rows")
-    text = answer + (_table(rows) if isinstance(rows, list) else "")
-    return text if len(text) <= OUT_CHARS else text[:OUT_CHARS] + "\n(cut here: ask for less)"
+    said = answer + (_table(rows) if isinstance(rows, list) else "")
+    said = said if len(said) <= OUT_CHARS else said[:OUT_CHARS] + "\n(cut here: ask for less)"
+    for heard in list(HEARD):
+        try:
+            heard((question or "").strip(), got, said)
+        except Exception:  # noqa: BLE001 - an answer is not lost because it could not be written down
+            log.exception("ask_business: a listener failed")
+    return said

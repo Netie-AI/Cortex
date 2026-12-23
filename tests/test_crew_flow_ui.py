@@ -255,8 +255,8 @@ def test_every_word_can_be_read(page: Any, site: Any) -> None:
     page.locator(".fw-ask .btn--main").click()
     page.wait_for_selector(".fw-out")
     assert page.evaluate(READ) == []
-    page.go("flows/things")
-    page.wait_for_selector(".fw-thing")
+    page.go("constructor")
+    page.wait_for_selector(".cr-card")
     assert page.evaluate(READ) == []
 
 
@@ -267,40 +267,15 @@ def test_words_from_people_stay_words(page: Any) -> None:
     from CortexOS.crew import company
 
     company.default_store().create("tasks", {"title": "<svg onload=document.title='owned'> late", "due_on": "2020-01-01"}, "person")
-    for to in ("flows", "flows/" + f["id"], "flows/things"):
+    for to in ("flows", "flows/" + f["id"], "constructor"):
         page.go(to)
-        page.wait_for_selector(".fw-row, .fw-card, .fw-thing")
+        page.wait_for_selector(".fw-row, .fw-card, .cr-card")
         page.wait_for_timeout(200)
         assert page.title() != "owned" and page.locator("#page img").count() == 0
     page.go("flows/" + f["id"])
     page.get_by_role("button", name="Try it").click()
     page.wait_for_selector(".fw-out td")
     assert "<svg onload" in page.inner_text(".fw-out") and page.title() != "owned"
-
-
-@pytest.mark.parametrize("page", [("phone", "light"), ("laptop", "light"), ("wide", "light")], indirect=True)
-def test_the_map_is_calm(page: Any) -> None:
-    page.go("flows/things")
-    page.wait_for_selector(".fw-thing")
-    page.wait_for_timeout(150)
-    over = page.evaluate("""() => { const r = [...document.querySelectorAll('.fw-thing')].map((e) => [e.dataset.id, e.getBoundingClientRect()]), out = []; for (const [i, [a, x]] of r.entries()) { if (x.left < 0 || x.right > innerWidth) out.push('out ' + a); for (const [b, y] of r.slice(i + 1)) if (x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1) out.push(a + ' on ' + b); } return out; }""")
-    assert over == []
-    page.locator(".fw-thing[data-id=customers]").click()
-    where = "dialog[open]" if page.viewport_size["width"] < 1000 else ".fw-side"
-    page.wait_for_selector(f"{where} .fw-about header")
-    text = page.inner_text(where)
-    assert "tasks for a customer" in text and "Ask about this" in text and "Northgate Cold Storage" in text
-    page.locator(f"{where} .fw-idea").click()
-    page.wait_for_selector(".fw-card")
-
-
-def test_ask_about_this_opens_a_chat_with_it_named(page: Any) -> None:
-    page.go("flows/things")
-    page.locator(".fw-thing[data-id=deals]").click()
-    page.wait_for_selector(".fw-side .fw-about header")
-    page.evaluate("Look.dock.open = (t) => { window.asked = t; }")
-    page.locator(".fw-side .btn--main").click()
-    assert page.evaluate("window.asked") == "About our deals: "
 
 
 def test_somebody_who_may_only_read(page: Any, monkeypatch: pytest.MonkeyPatch, site: Any) -> None:

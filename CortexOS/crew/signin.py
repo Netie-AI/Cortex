@@ -585,9 +585,11 @@ _FORM = re.compile(r"/form/[A-Za-z0-9_-]{16,}|/book/[A-Za-z0-9_-]{16,}(?:/done/[
 _APP_FILE = re.compile(r"/apps/[a-z0-9-]{3,48}/~[A-Za-z0-9_-]{32}/.*")
 #: What anybody signed in may change: their own account.
 OWN = frozenset({"/crew/signin/out", "/crew/signin/out-everywhere", "/crew/signin/password"})
+#: Asked with a body because it holds the words of a page, and it changes nothing: also for who only reads.
+ASKS = frozenset({("POST", "/crew/links/page")})
 #: The parts of the company app. A viewer reads them, a member also changes them.
 PARTS = ("/crew/bots", "/crew/spaces", "/crew/confirms", "/crew/runs", "/crew/company", "/crew/gather", "/crew/outputs",
-         "/crew/team", "/crew/schedule", "/crew/netie", "/crew/docs", "/crew/trail", "/crew/questions", "/crew/calendar", "/crew/tables", "/crew/when", "/crew/web", "/crew/skills", "/crew/past", "/crew/north-star", "/crew/film", "/crew/laptop", "/crew/stock", "/crew/apps", "/apps", "/crew/computers", "/crew/flows")
+         "/crew/team", "/crew/schedule", "/crew/netie", "/crew/docs", "/crew/trail", "/crew/questions", "/crew/calendar", "/crew/tables", "/crew/when", "/crew/web", "/crew/skills", "/crew/past", "/crew/north-star", "/crew/film", "/crew/laptop", "/crew/stock", "/crew/apps", "/apps", "/crew/computers", "/crew/flows", "/crew/constructor", "/crew/links", "/crew/check", "/crew/machines")
 #: Letters are for people who work with them. A viewer does not read them.
 MEMBER_PARTS = ("/crew/mail",)
 #: Everybody signed in may read these, and only an owner may change them.
@@ -609,7 +611,7 @@ def may(role: str, method: str, path: str) -> bool:
     Whatever is not named here is an owner's: the vault, people, care, the operator's desk, and
     every part that nobody has thought about yet.
     """
-    if role == OWNER or path in OWN:
+    if role == OWNER or path in OWN or (method, path) in ASKS:
         return True
     reading = method in SAFE
     if reading and (_FILES.fullmatch(path) or _under(path, READ_PARTS)):

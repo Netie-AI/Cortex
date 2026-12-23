@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from CortexOS.crew import activity, docs_text, find_index, secret_mask
+from CortexOS.crew import activity, docs_text, find_index, links_text, secret_mask
 from CortexOS.crew.docs_text import Block, DocError
 
 log = logging.getLogger(__name__)
@@ -84,6 +84,52 @@ def one_line(value: Any, limit: int, what: str = "This") -> str:
     if len(text) > limit:
         raise DocError(f"{what} is too long. Please keep it under {limit} characters.")
     return text
+
+
+def findable(row: Mapping[str, Any]) -> dict[str, Any]:
+    """A doc as the one search takes it: its words, with the names that its links have now, and what they link to."""
+    from CortexOS.crew import links
+
+    blocks = json.loads(row["blocks"])
+    if refs := links_text.labels_in(_marked_text(blocks)):
+        blocks = _relabelled(blocks, {**links.kept_labels(refs), **links.shared_names(refs)})
+    return {
+        "kind": "doc", "id": row["id"], "title": row["title"] or UNTITLED, "text": "\n".join(docs_text.text_of(b) for b in blocks), "where": "Docs", "go": f"docs/{row['id']}", "at": row["changed_at"],
+        "said": links_text.refs_in(_marked_text(blocks)),
+    }  # fmt: skip
+
+
+def _marked_text(blocks: list[Block]) -> str:
+    return "\n".join([str(b.get("t", "")) for b in blocks if b["k"] != "code"] + [c for b in blocks for r in b.get("rows", ()) for c in r])
+
+
+def _relabelled(blocks: list[Block], labels: Mapping[str, str]) -> list[Block]:
+    if not labels:
+        return blocks
+    out = []
+    for b in blocks:
+        if "rows" in b:
+            b = {**b, "rows": [[links_text.relabel(c, labels) for c in r] for r in b["rows"]]}
+        elif b["k"] != "code" and "](netie:" in str(b.get("t", "")):
+            b = {**b, "t": links_text.relabel(b["t"], labels)}
+        out.append(b)
+    return out
+
+
+def _sheltered(blocks: list[Block]) -> list[Block]:
+    """Before it is kept, where everybody reads it: a link to something private keeps no name in the text."""
+    from CortexOS.crew import links
+
+    refs = links_text.labels_in(_marked_text(blocks))
+    return _relabelled(blocks, links.kept_labels(refs)) if refs else blocks
+
+
+def for_reader(doc: dict[str, Any], person: Any) -> dict[str, Any]:
+    """The doc as this person gets it: each link with its name of now, or without one when they may not open it."""
+    from CortexOS.crew import links
+
+    refs = links_text.labels_in(_marked_text(doc["blocks"]))
+    return {**doc, "blocks": _relabelled(doc["blocks"], links.labels(refs, person))} if refs else doc
 
 
 class DocsStore:
@@ -182,7 +228,11 @@ class DocsStore:
 
     @staticmethod
     def _start(md: str) -> str:
-        """The first words, for a list."""
+        """The first words, for a list. A doc of an earlier build may still have the name of something private in a link."""
+        if refs := links_text.labels_in(md):
+            from CortexOS.crew import links
+
+            md = links_text.relabel(md, links.kept_labels(refs))
         lines = [docs_text.text_of(b).replace("\n", " ") for b in docs_text.from_md(md) if b["k"] not in {"hr", "table", "code"}]
         return " ".join(" ".join(lines).split())[:180]
 
@@ -191,7 +241,7 @@ class DocsStore:
     def _keep(self, db: sqlite3.Connection, row: Mapping[str, Any] | None, doc_id: str, title: str, blocks: list[Block], who: str, why: str = "") -> int:
         """The doc as it is from now on, its version and its links."""
         at = activity.now()
-        title, blocks = secret_mask.kept(title), secret_mask.kept(blocks)
+        title, blocks = secret_mask.kept(title), secret_mask.kept(_sheltered(blocks))
         md = docs_text.to_md(blocks)
         said = json.dumps(blocks, ensure_ascii=False)
         number = row["version"] + 1 if row else 1
@@ -220,11 +270,11 @@ class DocsStore:
         with self.lock:
             owed, self._owed = self._owed, None
             with self.db() as db:
-                row = db.execute("SELECT title, blocks, changed_at, gone_at FROM docs WHERE id = ?", (doc_id,)).fetchone()
+                row = db.execute("SELECT id, title, blocks, changed_at, gone_at FROM docs WHERE id = ?", (doc_id,)).fetchone()
         if row["gone_at"]:
             find_index.remove("doc", doc_id)
         else:
-            find_index.add("doc", doc_id, row["title"] or UNTITLED, "\n".join(docs_text.text_of(b) for b in json.loads(row["blocks"])), "Docs", go=f"docs/{doc_id}", at=row["changed_at"])
+            find_index.add(**findable(row))
         if owed:
             self.told(owed[0], owed[1], f"doc {owed[2]}", **({"why": owed[3]} if owed[3] else {}))
 
@@ -262,6 +312,9 @@ class DocsStore:
                         base_title, base = _unpack(point["body"])
                         break
                 kept = json.loads(row["blocks"])
+                # Each reader gets the words of a link as they are for them. What two people wrote is compared with the same words in all three.
+                same = links_text.labels_in(_marked_text(kept))
+                base, mine, kept = (_relabelled(x, same) for x in (base, mine, kept))
                 merged, clashes = docs_text.merge(base, mine, kept, who)
                 name, other = docs_text.merge_text(base_title, title, row["title"], raw=True)
                 if other is not None:
@@ -560,7 +613,7 @@ def run_tool(name: str, args: Any, who: str) -> str:
             title = one_line(args.get("title"), 200, "The title")
             if not title or not text.strip():
                 raise DocError("Give the doc a title and some text.")
-            made = store.new(title, helper, md=text, unread=True)
+            made = store.new(title, helper, blocks=_with_links(docs_text.from_md(text)), unread=True)
             return f"Made the doc {json.dumps(made['title'], ensure_ascii=False)} (id {made['id']}). The person opens it at #/docs/{made['id']}."
         got = store.suggest(str(args.get("doc") or ""), args.get("why"), args.get("changes"), helper)
         return f"{got['changes']} suggested in doc {got['doc']}. Nothing has changed yet: the person accepts or leaves each one at #/docs/{got['doc']}."
@@ -569,6 +622,21 @@ def run_tool(name: str, args: Any, who: str) -> str:
     except sqlite3.Error as exc:
         log.warning("docs tool %s failed: %s", name, exc)
         return "DENIED: the docs could not be used just now"
+
+
+def _with_links(blocks: list[Block]) -> list[Block]:
+    """What a helper named by its number, its address or its one name becomes a link, for what the whole company may see. The words stay."""
+    from CortexOS.crew import links
+
+    everybody = links.nobody()
+    try:
+        return [
+            b if b["k"] in {"code", "hr"} else {**b, "rows": [[links.written(c, everybody) for c in r] for r in b["rows"]]} if b["k"] == "table" else {**b, "t": links.written(b.get("t", ""), everybody)}
+            for b in blocks
+        ]  # fmt: skip
+    except sqlite3.Error:
+        log.warning("docs: the links of a new doc could not be looked up")
+        return blocks
 
 
 def _read(doc: Mapping[str, Any], start: str) -> str:

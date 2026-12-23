@@ -415,8 +415,10 @@ class Mail:
         if index is None or not self._finding.acquire(blocking=False):
             return 0
         try:
+            # an index from an earlier build, or a new one, wants every letter again
+            index.first_time("mail", lambda: self.store.quietly("UPDATE threads SET found = '' WHERE id = ?", [r["id"] for r in self.store.rows("SELECT id FROM threads WHERE found != ''")]))
             gone = [r["id"] for r in self.store.rows("SELECT id FROM unfound")]
-            todo = self.store.rows("SELECT id, subject, last_at, who FROM threads WHERE found = '' AND count > 0 ORDER BY last_at DESC, id DESC LIMIT ?", (most,))
+            todo = self.store.rows("SELECT id, subject, last_at, who, account FROM threads WHERE found = '' AND count > 0 ORDER BY last_at DESC, id DESC LIMIT ?", (most,))
             if gone:
                 index.remove_all("mail", gone)
                 self.store.quietly("DELETE FROM unfound WHERE id = ?", gone)
@@ -426,7 +428,7 @@ class Mail:
                 for r in reversed(self.store.messages(t["id"])):  # the newest first: a very long thread is cut at the end
                     people = [[r["from_name"], r["from_addr"]], *_json(r["to_people"]), *_json(r["cc_people"])]
                     words.append("\n".join([r["new"] or r["text"], " ".join(f"{n} {a}".strip() for n, a in people), *(f["name"] for f in _json(r["files"]) if not f["inline"])]))
-                index.add("mail", str(t["id"]), t["subject"], "\n\n".join(words), f"Mail, {t['who']}", None, go=f"mail/{t['id']}?in=all", at=t["last_at"])
+                index.add("mail", str(t["id"]), t["subject"], "\n\n".join(words), f"Mail, {t['who']}", None, go=f"mail/{t['id']}?in=all", at=t["last_at"], of=[f"accounts/{t['account']}"] if t["account"] else [])
             return int(self.store.rows("SELECT COUNT(*) AS n FROM threads WHERE found = '' AND count > 0")[0]["n"])
         except sqlite3.Error as exc:  # the search can be made again. The mail goes on
             log.warning("mail: the search was not told: %s", exc)

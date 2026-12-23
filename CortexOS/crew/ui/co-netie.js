@@ -18,8 +18,8 @@
 
   const fill = (el, ...kids) => { el.replaceChildren(); return Co.add(el, kids); };   /* leaves out what is not there */
   /* A model's words: paragraphs, lists, bold and small tables, built as nodes. */
-  function rich(text) {
-    const bold = (s) => s.split(/\*\*([^*]+)\*\*/g).map((p, i) => i % 2 ? h("b", {}, p) : p.replace(/`([^`]+)`/g, "$1"));
+  function rich(text, still = false) {
+    const say = (t) => Co.linked(t.replace(/`([^`]+)`/g, "$1"), { still }), bold = (s) => s.split(/\*\*([^*]+)\*\*/g).map((p, i) => i % 2 ? h("b", {}, say(p)) : say(p));
     const lines = String(text || "").replace(/\r/g, "").split("\n"), out = [];
     for (let i = 0; i < lines.length;) {
       const l = lines[i];
@@ -135,7 +135,7 @@
       const acts = open && h("div", { class: "nt-acts" }, btn(GOOD[c.kind] || "Good", () => this.send("good"), { class: "btn--main" }), c.kind !== "watch" && btn("Change something", () => swap(true)), c.kind !== "watch" && btn(NO[c.kind] || "Not this", () => this.send("no"), { class: "btn--quiet" }), d?.file && link("Open the file", d.file.url, "btn btn--quiet far"));
       const swap = (on) => { tell.hidden = !on; acts.hidden = on; if (on) { words.focus({ preventScroll: true }); tell.scrollIntoView({ block: "nearest", behavior: Look.calm?.() ? "auto" : "smooth" }); } };
       fill(this.el,
-        h("header", {}, h("h3", {}, c.title), h("p", {}, c.why, c.private && " Only you see this.")),
+        h("header", {}, h("h3", {}, c.title), h("p", {}, Co.linked(c.why), c.private && " Only you see this.")),
         c.changed > 0 && c.said && h("p", { class: "nt-now", role: "status" }, c.said + "."), !c.changed && c.said && open && h("p", { class: "nt-now is-ask", role: "status" }, c.said),
         h("div", { class: "nt-draft" }, d && draftBody(d, this)), uses, foot, acts, tell, !open && btn("Hide", () => { this.wide = false; this.draw(); }, { class: "btn--quiet btn--small" }));
     }
@@ -148,7 +148,7 @@
       Object.assign(this, { thread, small, lines: new Map(), cards: new Map(), pinned: true, view: null, own: [] });
       this.log = h("div", { class: "nt-log", role: "log", tabindex: "0", "aria-label": thread ? "Private thread" : "Company room", onscroll: () => { this.pinned = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 60; this.down.hidden = this.pinned; } });
       this.down = btn("Newest", () => this.follow(true), { class: "nt-down btn--small", hidden: true });
-      this.say = h("textarea", { rows: 1, class: "input", "data-k": small ? "dock-say" : "room-say", maxlength: 8000, "aria-label": "Message", placeholder: thread ? "Only Netie sees this" : small ? "Ask Netie" : "Write, or ask Netie", oninput: () => this.grow(), onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); this.form.requestSubmit(); } } });
+      this.say = h("textarea", { rows: 1, class: "input", "data-links": true, "data-k": small ? "dock-say" : "room-say", maxlength: 8000, "aria-label": "Message", placeholder: thread ? "Only Netie sees this" : small ? "Ask Netie" : "Write, or ask Netie", oninput: () => this.grow(), onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); this.form.requestSubmit(); } } });
       this.pick = h("input", { type: "file", multiple: true, hidden: true, onchange: () => { this.files = [...this.pick.files]; this.drawFiles(); } });
       this.chips = h("div", { class: "nt-chips" }); this.files = [];
       this.form = h("form", { class: "dock__write nt-write", onsubmit: (e) => { e.preventDefault(); this.send(); } }, !small && h("button", { type: "button", class: "icon", "aria-label": "Add a file", title: "Add a file", onclick: () => this.pick.click() }, Look.icon ? Look.icon("plus") : "+"), this.pick, this.say, h("button", { type: "submit", class: "icon dock__send", "aria-label": "Send" }, Look.icon ? Look.icon("send") : "Send"));
@@ -171,7 +171,7 @@
       const noted = (m.noted || []).map((k) => h("p", { class: "nt-noted" }, "Netie will remember: ", h("b", {}, k.text), " ", h("button", { type: "button", class: "plain", onclick: () => Co.act(async () => { await post(`/known/${k.id}/undo`); said("Taken out again"); this.load(); }) }, "Undo")));
       const files = (m.files || []).map((f) => link("Open the file", f, "btn btn--small"));
       if (m.kind === "netie") return h("div", { class: "nt-m nt-m--netie" + (near ? " is-near" : "") }, near ? h("i") : tileOf("still", 26), h("div", {}, !near && h("p", { class: "nt-m__h" }, h("b", {}, "Netie"), h("time", {}, this.small ? when(m.at) : clock(m.at))), rich(m.text), files.length > 0 && h("div", { class: "acts" }, files), !this.small && Co.skills?.under(this.view?.space_id, m.id)));
-      return h("div", { class: "nt-m" + (m.me ? " nt-m--me" : "") + (near ? " is-near" : "") }, m.me ? null : near ? h("i") : face(m.who), h("div", {}, !near && h("p", { class: "nt-m__h" }, !m.me && h("b", {}, name(m.who)), h("time", {}, this.small ? when(m.at) : clock(m.at))), h("p", { class: "nt-m__t" }, m.text), noted));
+      return h("div", { class: "nt-m" + (m.me ? " nt-m--me" : "") + (near ? " is-near" : "") }, m.me ? null : near ? h("i") : face(m.who), h("div", {}, !near && h("p", { class: "nt-m__h" }, !m.me && h("b", {}, name(m.who)), h("time", {}, this.small ? when(m.at) : clock(m.at))), h("p", { class: "nt-m__t" }, Co.linked(m.text)), noted));
     }
     /* A message is on screen before the server has it: "Sending", then "Sent", or why not and a way to try again. */
     ours(m) { return h("div", { class: "nt-m nt-m--me is-" + m.state }, null, h("div", {}, h("p", { class: "nt-m__t" }, m.text || "Netie, please look at this."), m.files.length > 0 && h("p", { class: "nt-m__s" }, m.files.map((f) => f.name).join(", ")), h("p", { class: "nt-m__s", role: "status" }, m.state === "sending" ? "Sending" : m.state === "sent" ? "Sent" : ["Not sent. " + m.why + " ", h("button", { type: "button", class: "plain", onclick: () => this.give(m) }, "Try again"), " ", h("button", { type: "button", class: "plain", onclick: () => { this.own = this.own.filter((x) => x !== m); this.say.value = m.text; this.grow(); this.say.focus(); this.draw(); } }, "Take it back")]))); }
@@ -310,7 +310,7 @@
   const PAGES = { known: knownPage, work: workPage, rules: rulesPage, limits: limitsPage };
   /* The room itself is the first chat in Messages. These pages open from it and lead back to it. */
   Co.page("netie", { title: "Netie", icon: "netie", under: "messages", render: (el, r) => (PAGES[r.id] || knownPage)(el, r) });
-  Co.netie = { Talk, live, api: (path, opt) => api("/netie" + path, opt), post, pages: TABS.slice(1) };
+  Co.netie = { drawn: { slides: slidesDraft, steps: lineMap }, Talk, live, api: (path, opt) => api("/netie" + path, opt), post, pages: TABS.slice(1) };
 
   /* ---- the dock, Today and the tile ---- */
   let dock = null, state = null;

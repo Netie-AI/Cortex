@@ -1,0 +1,4 @@
+# For the plant side only. Cortex and Crew need none of these.
+psycopg[binary]>=3.1        # LGPL-3.0, used as a library: the stand-in and the check
+openpyxl>=3.1               # MIT: a sheet as .xlsx
+asyncua>=3.0                # LGPL-3.0, used as a library: the made-up OPC UA server, and the stand-in

@@ -31,6 +31,8 @@ from CortexOS.crew import (
     ask_model,
     companies,
     company,
+    constructor,
+    constructor_words,
     day,
     docs_store,
     flow_draw,
@@ -102,6 +104,8 @@ def face(step: Mapping[str, Any], world: World) -> dict[str, str]:
         line = str(w["name"])
     elif does in {"ask_data", "research"}:
         line = str(w["question"])
+    elif does in constructor.STEPS:
+        title, line = constructor.face(step, world.onto())
     elif does == "keep_rows":
         line = f"{human(w['column'])}: {w['is']}"
     elif does == "keep_columns":
@@ -178,6 +182,8 @@ def glance(got: Any) -> dict[str, Any]:
 
 
 _TODO = [
+    ("on your company's map", "Choose another one on this card, or put it back in DMS."), ("confirmed", "Somebody confirms it in DMS, then press Go on. Or choose another one on this card."), ("cannot be used now", "Put it right in DMS, then press Go on. Or choose another one on this card."),
+    ("No confirmed link", "Choose something it is linked to, or leave that out."), ("DMS could not give", "Say it in other words on this card, or look in DMS."), ("DMS answered", "Press Go on to ask again. If it stays so, choose another one on this card."),
     ("No AI model", "Connect an AI model under Set up, or put 'Show you the list' in its place."), ("There is no table", "Choose another table on this card."), ("There is no figure", "Choose another figure on this card."), ("There is no column", "Choose another column on this card."),
     ("There is no customer", "Choose another customer on this card."), ("budget for today", "Go on tomorrow, or put 'Show you the list' in its place."), ("did not answer", "Wait a moment and press Go on."), ("days ago", "Bring in new data under Set up, then press Go on."),
     ("No company data", "Load your data under Set up first."), ("not connected", "Connect it under Set up, or choose another step."), ("not ready now", "Look at Numbers to see what is missing, or choose another figure."), ("not in your data", "Press Go on to have it written again."),
@@ -275,7 +281,7 @@ class Flows:
             hits = [x for x in keyed if x[0] == words.strip()] or [x for x in keyed if len(x[2]) > 2 and f" {x[2]} " in said] or [x for x in keyed if len(x[3]) > 5 and f" {x[3]} " in said]
             return [(i, n) for i, n, k, _ in hits[:50] if not any(k != o[2] and k in o[2] for o in hits[:50])]
 
-        return World(figures, tables, docs, customers, flow_steps.missing, self.ask() is not None)
+        return World(figures, tables, docs, customers, flow_steps.missing, self.ask() is not None, constructor.peek)
 
     @staticmethod
     def _names() -> list[tuple[str, str]]:
@@ -330,7 +336,7 @@ class Flows:
         cards = {}
         for s in body["steps"]:
             words = netie_work.step_words(s, titles)
-            cards[s["id"]] = {"does": s["does"], **face(s, world), "words": words, "gives": ACTIONS[s["does"]][2], "missing": flow_steps.missing(s["does"]) if s["does"] != "start_flow" else "", "you": s["does"] == "ask_person"}
+            cards[s["id"]] = {"does": s["does"], **face(s, world), "words": words, "gives": ACTIONS[s["does"]][2], "missing": constructor.fault(s, world.onto()) if s["does"] in constructor.STEPS else flow_steps.missing(s["does"]) if s["does"] != "start_flow" else "", "you": s["does"] == "ask_person"}
         return {"cards": cards, **flow_draw.both([s["id"] for s in body["steps"]], links, about)}
 
     def one(self, flow_id: str, me: Person, world: World | None = None) -> dict[str, Any]:
@@ -392,9 +398,10 @@ class Flows:
 
     # -- drawing and changing
 
-    def draw(self, sentence: Any, me: Person, *, name: str = "", room: str = "", owner: str | None = None) -> dict[str, Any]:
+    def draw(self, sentence: Any, me: Person, *, name: str = "", room: str = "", owner: str | None = None, things_first: bool = False) -> dict[str, Any]:
         said = secret_mask.kept(clean(sentence, flow_words.MAX_WORDS))  # before a model or the file sees it
         world = self.world(me)
+        world.things_first = things_first
         body, notes, by = flow_words.draw(said, world, self.asker())
         body = {**body, "name": clean(name, 80) or body["name"]}
         return self.new(body, me, say=said, notes=notes, room=room, owner=owner, world=world) | {"drawn_by": by}
@@ -422,6 +429,7 @@ class Flows:
             if row["tick"] != tick:
                 raise BrainError("Somebody changed this first.", 409)
             was = self._body(db, flow_id, row["version"])
+        world.had = constructor_words.marks(was)
         new, notes = make(json.loads(json.dumps(was)), world)
         new = secret_mask.kept(flow_words.finished(new, world))
         if new == was:
@@ -442,15 +450,15 @@ class Flows:
         return self._write(flow_id, tick, me, lambda was, world: flow_words.change(was, secret_mask.kept(clean(words, flow_words.MAX_WORDS)), world, self.asker()))
 
     def change_card(self, flow_id: str, tick: Any, body: Mapping[str, Any], me: Person) -> dict[str, Any]:
-        """A change by pressing a card: ``how`` is set, instead, after, also or out."""
+        """A change by pressing a card: ``how`` is set, instead, after, also, source or out."""
         how, sid, does = str(body.get("how") or ""), str(body.get("step") or ""), str(body.get("does") or "")
         given = body.get("with") if isinstance(body.get("with"), Mapping) else {}
-        if how in {"instead", "after", "also"} and (does not in ACTIONS or does in {"put_together", "start_flow"}):
+        if how in {"instead", "after", "also", "source"} and (does not in ACTIONS or does in {"put_together", "start_flow"}):
             raise BrainError("There is no such step.")
         if any(not isinstance(v, str | int | bool | list) or (isinstance(v, list) and not all(isinstance(x, str) for x in v)) for v in given.values()):
             raise BrainError("Send plain words, numbers or yes and no.")
 
-        def make(was: dict[str, Any], _world: World) -> tuple[dict[str, Any], list[str]]:
+        def make(was: dict[str, Any], world: World) -> tuple[dict[str, Any], list[str]]:
             if how == "set":
                 step = flow_words.step_of(was, sid)
                 kinds = flow_words.takes(step["does"])
@@ -461,12 +469,16 @@ class Flows:
                         step["with"].pop(k, None)
                     else:
                         step["with"][k] = v
+                if step["does"] in constructor.STEPS:
+                    constructor_words.chosen(step, given, world.onto())
                 return was, []
             if how == "out":
                 return flow_words.take_out(was, sid), []
+            if how == "source":
+                return flow_words.add_source(was, does, given), []
             fits = {"instead": flow_words.swap, "after": flow_words.put_after, "also": flow_words.also_make}.get(how)
             if fits is None:
-                raise BrainError("Say how: set, instead, after, also or out.")
+                raise BrainError("Say how: set, instead, after, also, source or out.")
             return fits(was, sid, does, given), []
 
         return self._write(flow_id, tick, me, make)
@@ -733,8 +745,8 @@ class Flows:
             self._flow(db, row["flow_id"], me, gone=gone)
         return row  # type: ignore[no-any-return]
 
-    def answer(self, run_id: str, yes: Any, chosen: Any, me: Person) -> dict[str, Any]:
-        """A person's word in the middle of a run: go on with these rows, or not at all."""
+    def answer(self, run_id: str, yes: Any, chosen: Any, me: Person, seen: Any = None) -> dict[str, Any]:
+        """A person's word in the middle of a run: go on with these rows, or not at all. ``seen`` is the tick of what was shown: a run can ask twice."""
         if not isinstance(yes, bool):
             raise BrainError("Send yes: true or false.")
         self._mine(run_id, me)
@@ -742,6 +754,8 @@ class Flows:
             row = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
             if row["state"] != ASKS:
                 raise BrainError("This was answered already.", 409)
+            if seen is not None and seen != row["tick"]:
+                raise BrainError("This asks something else now, so nothing was done. Look at it again first.", 409)
             steps, given, ask, body = (json.loads(row[k]) for k in ("steps", "given", "ask", "body"))
             sid = ask["step"]
             table = given[flow_words.refs(flow_words.step_of(body, sid))["table"]]

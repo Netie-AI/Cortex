@@ -377,7 +377,7 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
     def answer(card_id: str, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
         edit = body.get("edit")
         with _plain_errors():
-            return netie_loop.current().answer(card_id, str(body.get("answer") or ""), person(), str(body.get("words") or ""), edit if isinstance(edit, dict) else None)
+            return netie_loop.current().answer(card_id, str(body.get("answer") or ""), person(), str(body.get("words") or ""), edit if isinstance(edit, dict) else None, body.get("seen"))
 
     # -- what Netie knows
 

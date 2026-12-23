@@ -83,6 +83,7 @@ _DOING = {
     "computer_run": "Running a program on its computer",
     "computer_files": "Using the files of its computer",
     "stock_find": "Asking the warehouse",
+    "machines_look": "Looking at the machines",
     "stock_read": "Reading the warehouse list",
     "stock_suggest": "Suggesting a move in the warehouse",
     "calendar_read": "Reading the calendar",

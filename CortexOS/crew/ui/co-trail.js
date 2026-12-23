@@ -151,7 +151,7 @@
       const by = s.state === "waiting" ? "" : s.key === "message" || s.key === "send" ? (s.state === "done" ? name(s.who) : "") : [name(s.who), s.engine_name].filter(Boolean).join(", with ");
       const reach = ["DMS", "deck-engine"].includes(s.engine) && RUNS.includes(s.state) ? (s.reached_at ? " It has answered." : " No answer yet.") : "";
       return h("li", { class: "trail__step", "data-s": s.state }, dot(s.state),
-        h("div", {}, h("h4", {}, s.title), by && by !== s.title && h("p", {}, s.key === "message" ? `${by} said yes to:` : by + "." + reach), s.note && s.state !== "done" && s.state !== "waiting" && h("p", { class: bad ? "is-bad" : s.state === "unknown" || s.state === "needs_you" ? "is-ask" : null }, s.note), facts.map((f) => h("p", {}, f.text))),
+        h("div", {}, h("h4", {}, s.title), by && by !== s.title && h("p", {}, s.key === "message" ? `${by} said yes to:` : by + "." + reach), s.note && s.state !== "done" && s.state !== "waiting" && h("p", { class: bad ? "is-bad" : s.state === "unknown" || s.state === "needs_you" ? "is-ask" : null }, Co.linked(s.note)), facts.map((f) => h("p", {}, Co.linked(f.text)))),
         h("div", { class: "trail__side" }, h("span", {}, s.state === "done" ? (s.seconds >= 1 && s.engine !== "you" ? lasted(s.seconds) : Co.clock(Co.stamp(s.ended_at))) : s.progress ? `${Math.floor(100 * s.progress.done / s.progress.whole)}%` : STATE[s.state]),
           redo && btn(s.state === "done" ? "Make it again" : "Try again", () => this.press("again", { step: s.key }), { class: "btn--small" + (s.state === "done" ? " btn--quiet" : ""), "data-k": "again-" + s.key })),
         got.length > 0 && h("div", { class: "trail__came trail__files" }, got.map((c) => fileCard(c.file))));
