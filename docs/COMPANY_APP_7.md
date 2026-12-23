@@ -102,6 +102,7 @@ Parts meet through plain calls only: `stock.current()`, `apps.current()`, `compu
   in `build_company_app`: `from CortexOS.crew.computers_routes import build_computers_router` and `whole.include_router(build_computers_router(crew, clock=customer_mode()))`. It needs no `prepare`/`put`: one `computers.db` for the server, each job carries its company.
 - `policy.INTERNAL_TOOLS`: `"computer_see", "computer_do", "computer_run", "computer_files",  # sends nothing: the box holds it until a person says yes`
 - `shared.SEEN_BY`: the four names to the reads (`THREAD`).
+- `signin.PARTS`: `"/crew/computers"`. Without it only an owner sees the page. The routes themselves refuse a viewer's presses and keep private threads private.
 - `helper_kinds.USES`: `"own_computer": ("A computer of its own, sends only with your yes", ("computer_see", "computer_do", "computer_run", "computer_files")),`. The key `computer` is the person's own computer and stays.
 - `skill_try.WAYS`: the four names to `HOLD`; `WOULD`: `"computer_see": "looked at a web page", "computer_do": "worked on its computer", "computer_run": "run a program on its computer", "computer_files": "used the files of its computer"`.
 - `netie_loop.ROOM_TOOLS`: `| computers_tools.TOOL_NAMES`.

@@ -339,7 +339,7 @@ def test_forty_steps_and_then_a_person(stands: list[Stand]) -> None:
     assert out.startswith("DENIED: That were 40 steps") and len(stands[0].asked("/do")) == 40
     assert tool("computer_run", code="1").startswith("DENIED")
     assert "Search" in tool("computer_see")  # looking is not a step
-    computers.current().press("box-1", "go", ANN)
+    computers.current().button("box-1", "go", ANN)
     assert "Search" in do({"do": "scroll"})
 
 
@@ -351,11 +351,11 @@ def test_pause_stop_and_take_over_reach_the_helper_between_two_steps(stands: lis
     t = threading.Thread(target=lambda: out.append(do(*[{"do": "scroll"}] * 10)))
     t.start()
     time.sleep(0.4)
-    book.press("box-1", "pause", ANN)
+    book.button("box-1", "pause", ANN)
     t.join()
     assert "A person paused you" in out[0] and len(stands[0].asked("/do")) <= 3
     stands[0].slow = 0
-    book.press("box-1", "go", ANN)
+    book.button("box-1", "go", ANN)
     book.take("box-1", ANN)
     assert stands[0].mode == "person"
     before = len(stands[0].calls)
@@ -363,7 +363,7 @@ def test_pause_stop_and_take_over_reach_the_helper_between_two_steps(stands: lis
         assert "A person has the computer now" in tool(name, **args)
     assert len(stands[0].calls) == before
     book.give("box-1", ANN)
-    book.press("box-1", "stop", ANN)
+    book.button("box-1", "stop", ANN)
     assert "A person stopped your work" in tool("computer_see")
     book.again("chat1", ANN)
     assert "Search" in tool("computer_see")

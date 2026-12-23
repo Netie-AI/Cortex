@@ -602,7 +602,7 @@ class Computers:
             raise ComputerError("There is no picture just now.", 409, "none")
         return 200, data, head.get("etag", "")
 
-    def press(self, box: str, what: str, person: Person) -> None:
+    def button(self, box: str, what: str, person: Person) -> None:
         """Pause, Go on, Stop."""
         job = self.seen_job(box, person)
         if what == "pause":

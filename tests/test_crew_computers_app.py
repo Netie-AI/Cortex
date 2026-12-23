@@ -18,6 +18,7 @@ from CortexOS.crew import (
     netie_loop,
     policy,
     shared,
+    signin,
 )
 from tests.crew_box_site import SHOP, TestBox, chromium
 from tests.crew_computers_dev import joined, settings
@@ -37,12 +38,17 @@ def as_joined(patch: Any, app: Any = None) -> None:
         patch.setattr(policy, "INTERNAL_TOOLS", policy.INTERNAL_TOOLS | computers_tools.TOOL_NAMES)
         patch.setattr(netie_loop, "ROOM_TOOLS", netie_loop.ROOM_TOOLS | computers_tools.TOOL_NAMES)
         patch.setitem(helper_kinds.USES, "own_computer", ("A computer of its own, sends only with your yes", tuple(sorted(computers_tools.TOOL_NAMES))))
+        patch.setattr(signin, "PARTS", (*signin.PARTS, "/crew/computers"))
         for name in computers_tools.TOOL_NAMES:
             patch.setitem(shared.SEEN_BY, name, shared.THREAD)
     if app is not None and not any(str(getattr(r, "path", "")).startswith("/crew/computers") for r in app.routes):
         from CortexOS.crew.computers_routes import build_computers_router
 
         app.include_router(build_computers_router(app.state.crew))
+
+
+def _instead(body: str, kind: str) -> Any:
+    return lambda route: route.fulfill(body=body, content_type=kind)
 
 
 @pytest.fixture()
@@ -122,7 +128,7 @@ def test_the_chat_shows_it_live(app: Joined) -> None:
                 page = context.new_page()
                 for file, kind in (("app.html", "text/html"), ("co-bots.js", "text/javascript"), ("co-computers.js", "text/javascript"), ("co-computers.css", "text/css")):
                     body = joined((UI / file).read_text(encoding="utf-8"), file)
-                    page.route("**/" + file.replace("app.html", "app"), lambda r, b=body, k=kind: r.fulfill(body=b, content_type=k))
+                    page.route("**/" + file.replace("app.html", "app"), _instead(body, kind))
                 page.goto(f"{app.base}/app#/netie/t/{space}")
                 page.locator(".cp-strip .has-pic img").wait_for(timeout=20_000)
                 assert page.locator(".cp-strip").count() == 1 and "Look and take over" in page.locator(".cp-strip").inner_text()

@@ -217,7 +217,7 @@ def build_computers_router(crew: CrewApp, *, clock: bool = True) -> APIRouter:
     @router.post("/{box}/{what}")
     def press(box: str, what: str, who: Person = Depends(_writer)) -> dict[str, Any]:
         with _plain():
-            book.press(box, what, who)
+            book.button(box, what, who)
         return one(box, who)
 
     return router
