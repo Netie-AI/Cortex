@@ -99,7 +99,7 @@ jobs:
         # Every test but those of Crew, which run in crew-tests. The counts are compared first, so
         # no test can fall between the two.
         run: |
-          set -uo pipefail
+          set +e -uo pipefail  # a count is judged by its number, the tests by their own verdict in the last line
           count() { python -m pytest --collect-only -q "$@" | grep -c "::"; }
           all=$(count tests/); rest=$(count tests/ --ignore-glob='tests/test_crew*'); crew=$(count tests/test_crew*)
           echo "all ${all}, crew ${crew}, rest ${rest}"
