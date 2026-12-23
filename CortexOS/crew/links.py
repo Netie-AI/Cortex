@@ -38,6 +38,7 @@ from CortexOS.crew import (
     find_index,
     flow_make,
     links_text,
+    machines,
     mail,
     outputs,
     past_work,
@@ -265,6 +266,15 @@ def _items(ids: Sequence[str], _me: Person) -> Seen:
     return out
 
 
+def _machines(ids: Sequence[str], _me: Person) -> Seen:
+    """As the page Machines says it now: an old reading is never "runs" here either."""
+    out: Seen = {}
+    for i in ids:
+        if c := machines.current().card_for_link(i):
+            out[i] = {"name": c["name"], "state": str(c["state"]).lower(), "tone": {"bad": "late", "ask": "wait", "good": "good"}.get(c["tone"], ""), "gone": False, "go": c["go"]}
+    return out
+
+
 def _places(ids: Sequence[str], _me: Person) -> Seen:
     rows = stock.current().all(f"SELECT p.*, (SELECT COUNT(*) FROM held h WHERE h.place = p.id AND h.qty > 0) AS n FROM places p WHERE p.id IN ({_marks(ids)})", ids)  # noqa: S608
     return {r["id"]: {"name": r["code"], "state": _many(r["n"], "lot") if r["n"] else "empty", "gone": bool(r["gone_at"]), "go": f"stock?at={r['id']}"} for r in rows}
@@ -482,6 +492,7 @@ KINDS: dict[str, Kind] = {
     "items": Kind("Item", "stock", "/crew/stock", _items, "item"),
     "places": Kind("Place", "stock", "/crew/stock", _places),
     "orders": Kind("Order", "stock", "/crew/stock", _orders, "order"),
+    "machines": Kind("Machine", "machines", "/crew/machines", _machines),
     "flows": Kind("Flow", "flows", "/crew/flows", _flows, "flow"),
     "jobs": Kind("Job", "trail", "/crew/trail", _jobs),
     "apps": Kind("App", "apps", "/crew/apps", _apps, "app"),

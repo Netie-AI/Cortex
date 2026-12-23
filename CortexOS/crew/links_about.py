@@ -29,6 +29,7 @@ from CortexOS.crew import (
     gather_services,
     links,
     links_text,
+    machines,
     mail,
     netie_work,
     outputs,
@@ -168,6 +169,12 @@ def _place(rid: str, _me: Person) -> Told:
     now = stock.current().read()
     lots = [(i, q) for p, _lot, i, q in now.held if p == rid and q]
     return [_fact(stock.many(q, now.items[i]["unit"]), "", ref=f"items/{i}") for i, q in lots[:8]], "", (), {}
+
+
+def _machine(rid: str, _me: Person) -> Told:
+    c = machines.current().card_for_link(rid)
+    assert c is not None  # resolve just found it
+    return [_fact("Made up" if c["made_up"] else "Now", line) if n == 0 else _fact("", line) for n, line in enumerate(c["lines"])], "", ("ask",), {}
 
 
 def _order(rid: str, _me: Person) -> Told:
@@ -347,7 +354,7 @@ def _code(rid: str, me: Person) -> Told:
 
 _ABOUT: dict[str, Callable[[str, Person], Told]] = {
     "accounts": _account, "people": _person, "deals": _deal, "tasks": _task, "projects": _project, "notes": _note, "docs": _doc, "tables": _table, "rows": _row, "mail": _letter, "drafts": _draft, "events": _event,
-    "items": _item, "places": _place, "orders": _order, "flows": _flow, "jobs": _job, "web": _online, "apps": _app, "films": _film, "files": _file, "figures": _figure, "helpers": _helper, "chats": _chat, "skills": _skill,
+    "items": _item, "places": _place, "orders": _order, "machines": _machine, "flows": _flow, "jobs": _job, "web": _online, "apps": _app, "films": _film, "files": _file, "figures": _figure, "helpers": _helper, "chats": _chat, "skills": _skill,
     "past": _past, "questions": _question, "code": _code,
 }  # fmt: skip
 #: These change something. Somebody who only reads is not offered them.
