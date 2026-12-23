@@ -6,7 +6,7 @@
 (() => {
   const { h, btn, link, api } = Co, enc = encodeURIComponent, icon = Look.icon;
   Object.assign(Look.ICONS, { check1: "M4.500 5.500h15v13h-15zM8.500 12l2.500 2.500 4.500-5", later: "M12 4.500a7.500 7.500 0 1 0 0 15 7.500 7.500 0 0 0 0-15M12 8v4.200l2.800 1.600", side: "M4 5.500h16v13H4zM14.500 5.500v13" });
-  const some = Co.some, who = (w) => Co.who(w) || "Somebody", phone = () => innerWidth <= 760, bare = (w) => String(w || "").replace(/^helper:/, "");
+  const $ = (id) => document.getElementById(id), some = Co.some, who = (w) => Co.who(w) || "Somebody", bare = (w) => String(w || "").replace(/^helper:/, "");
   const when = (t) => { const d = typeof t === "number" ? new Date(t * 1000) : Co.stamp(t); if (!d || isNaN(d)) return ""; const n = Co.daysFrom(Co.iso(d)), hm = /^\d{4}-\d\d-\d\d$/.test(t) ? "" : Co.clock(d); return [n === 0 ? "today" : n === -1 ? "yesterday" : Co.niceDay(Co.iso(d)), hm].filter(Boolean).join(", "); };
   const nice = (v) => /^-?\d{4,}(\.\d+)?$/.test(v) ? String(v).replace(/^-?\d+/, (n) => Number(n).toLocaleString("en-GB")) : v, isNum = (v) => /^-?[\d,]+(\.\d+)?%?$/.test(String(v).trim());
   const cap = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ") : "";
@@ -24,7 +24,7 @@
   }
   const tick = (cur, id, label) => h("input", { type: "checkbox", class: "check", checked: !cur.off.has(id), "aria-label": label, onchange: (e) => { if (e.target.checked) cur.off.delete(id); else cur.off.add(id); e.target.closest(".ck-item, tr")?.classList.toggle("is-off", !e.target.checked); cur.picked?.(); } });
   const FORM = {
-    rows(p, cur) { return [p.title && h("h3", {}, p.title), table(p.columns, p.rows, { ticks: p.pick && cur ? (i) => tick(cur, i, "Take " + (p.rows[i][0] || "this row") + " along") : null, label: p.title }), p.file && fileLine(p.file)]; },
+    rows(p, cur) { return [p.title && h("h3", {}, p.title), table(p.columns, p.rows, { ticks: p.pick && cur && p.rows.length > 1 ? (i) => tick(cur, i, "Take " + (p.rows[i][0] || "this row") + " along") : null, label: p.title }), p.file && fileLine(p.file)]; },
     fields(p) { return [p.title && h("h3", {}, p.title), p.to && h("p", { class: "ck-to" }, p.to), h("dl", { class: "ck-fields" }, p.fields.map((f) => h("div", {}, h("dt", {}, f.name), h("dd", {}, words(f.text, !!p.to), f.note && h("small", {}, f.note))))), p.screen && h("details", { class: "ck-screen" }, h("summary", {}, "See the page"), h("img", { src: p.screen, alt: "The page on the computer now", loading: "lazy", onerror: (e) => e.target.replaceWith(h("p", { class: "mute" }, "The picture of the page is not there now.")) }))]; },
     text(p) {
       let t = p.md ? Co.rich(p.text) : words(p.text); if (p.marks?.length) t = lit(p.text, p.marks);
@@ -38,9 +38,9 @@
       return [h("div", { class: "ck-items" }, p.items.map((x) => h("section", { class: "ck-item" + (x.gone ? " is-gone" : "") }, h("header", {}, p.pick && cur && p.items.length > 1 && !x.gone && tick(cur, x.id, "Take " + (x.name || "the new row") + " along"), h("h3", {}, x.new ? "New: " + (x.name || x.cells[0]?.after || "row") : x.name), x.new && !p.pick && h("small", {}, "New")),
         h("dl", {}, x.cells.map((c) => h("div", {}, h("dt", {}, c.name), h("dd", {}, !x.new && h("del", {}, c.before || "empty"), !x.new && h("span", { class: "ck-to-is", "aria-hidden": "true" }, icon("move")), h("ins", {}, c.after || "empty"), c.moved && h("small", { class: "ask-ink" }, `It is ${c.now || "empty"} now, so it stays`)))))))) ];
     },
-    words(p, cur) {
-      const many = p.items.length > 1;
-      return [h("div", { class: "ck-doc" }, p.items.map((x) => h("section", { class: "ck-item" + (x.lost ? " is-gone" : "") }, p.pick && cur && many && !x.lost && h("header", {}, tick(cur, x.id, "Take this change along")), h("div", { class: "ck-lines" }, x.above && (x.head ? h("h3", {}, x.above) : h("p", { class: "ck-near" }, x.above)), x.gone && h("p", { class: "ck-gone" }, h("span", { class: "sr" }, "Goes: "), differ(x.gone, x.new, true)), x.new && h("p", { class: "ck-new" }, h("span", { class: "sr" }, "Comes: "), differ(x.new, x.gone)), x.below && h("p", { class: "ck-near" }, x.below)))))];
+    words(p, cur) {   /* changes that stand one below the other read as one place in the doc: the lines between them are there once */
+      const many = p.items.length > 1, xs = p.items.map((x, i) => { const next = p.items[i + 1], was = p.items[i - 1]; return x.head ? x : { ...x, above: was && (x.above === was.gone || x.above === was.above) ? "" : x.above, below: next && next.below === x.below ? "" : x.below }; });
+      return [h("div", { class: "ck-doc" + (p.pick && cur && many ? " has-ticks" : "") }, xs.map((x) => h("section", { class: "ck-item" + (x.lost ? " is-gone" : "") }, p.pick && cur && many && !x.lost && h("header", {}, tick(cur, x.id, "Take this change along")), h("div", { class: "ck-lines" }, x.above && (x.head ? h("h3", {}, x.above) : h("p", { class: "ck-near" }, x.above)), x.gone && h("p", { class: "ck-gone" }, h("span", { class: "sr" }, "Goes: "), differ(x.gone, x.new, true)), x.new && h("p", { class: "ck-new" }, h("span", { class: "sr" }, "Comes: "), differ(x.new, x.gone)), x.below && h("p", { class: "ck-near" }, x.below)))))];
     },
     steps(p) { return [p.title && h("h3", {}, p.title), h(p.numbered ? "ol" : "ul", { class: "ck-steps" + (p.numbered ? "" : " is-plain") }, p.lines.map((t) => h("li", {}, t)))]; },
     flow(p) { return [Co.netie?.drawn ? Co.netie.drawn.steps(p) : h("ol", { class: "ck-steps" }, p.nodes.map((n) => h("li", {}, n.text))), h("p", { class: "ck-when" }, p.when)]; },
@@ -60,7 +60,7 @@
     if (!other) return mine; const a = String(mine).split(/(\s+)/), b = String(other).split(/(\s+)/); if (a.length > 400 || b.length > 400) return mine; let i = 0, j = 0; while (i < a.length && a[i] === b[i]) i++; while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
     const mid = a.slice(i, a.length - j).join(""); return [a.slice(0, i).join(""), mid && h("b", {}, mid), a.slice(a.length - j).join("")];
   }
-  const drawn = (ps, cur) => ps.map((p) => { let kids; try { kids = (FORM[p.form] || FORM.text)(p, cur); } catch (e) { console.warn("check: a result could not be drawn", e); kids = [h("p", { class: "mute" }, "This cannot be shown here just now. Open its own page to see it.")]; } return h("div", { class: "ck-piece ck-piece--" + p.form }, kids, p.note && h("p", { class: "mute small ck-note" }, p.note)); });
+  const drawn = (ps, cur, say_ = "") => ps.map((p) => { let kids; try { kids = (FORM[p.form] || FORM.text)(cur !== undefined && p.title && say_.toLowerCase().includes(p.title.toLowerCase()) ? { ...p, title: "" } : p, cur); } catch (e) { console.warn("check: a result could not be drawn", e); kids = [h("p", { class: "mute" }, "This cannot be shown here just now. Open its own page to see it.")]; } return h("div", { class: "ck-piece ck-piece--" + p.form }, kids, p.note && h("p", { class: "mute small ck-note" }, p.note)); });
 
   /* ---- the details ---- */
   const copy = (text) => h("button", { type: "button", class: "btn btn--small", onclick: () => Co.act(async () => { await navigator.clipboard.writeText(text); Co.said("Copied"); }) }, "Copy");
@@ -90,7 +90,7 @@
   }
 
   /* ---- the session: Home's list, gone through once ---- */
-  let S = null, ui = null, poll = 0, busy = false, armed = "";
+  let S = null, ui = null, poll = 0, busy = false, armed = "", turn = 0;
   const OPEN = "netie:check-open", kept = () => { try { return new Set(JSON.parse(localStorage.getItem(OPEN) || "[]")); } catch { return new Set(); } };
   const open_ = kept(), flip = (key, on) => { if (open_.has(key) === on) return; if (on) open_.add(key); else open_.delete(key); try { localStorage.setItem(OPEN, JSON.stringify([...open_])); } catch { /* only remembered where that is allowed */ } };
   const entry = (x) => ({ id: x.id, ref: x.ref || "", x, state: "", look: null, off: new Set(), note: "", words: "" });
@@ -113,10 +113,10 @@
   function ahead() { const i = seek((S.at + 1) % S.list.length, 1), e = S.list[i]; if (e && e !== cur() && e.ref && !e.ahead) { e.aheadAt = Date.now(); e.ahead = api("/check/one?ref=" + enc(e.ref)); e.ahead.catch(() => { e.ahead = null; }); } }
 
   /* ---- drawing ---- */
-  const face = (l, x) => { try { return typeof x.who === "function" ? x.who() : x.who; } catch { return h("span", { class: "q__i" }, icon("check1")); } };
+  const face = (l, x) => { const w = l?.who || "", b = Co.isHelper(w) && Co.home.helper(bare(w)); if (l && w === "Netie" && l.kind !== "run") return Look.face("ready", { size: 30 }); if (b) return Look.who(b, { size: 32, state: "waiting" }); try { return typeof x.who === "function" ? x.who() : x.who; } catch { return h("span", { class: "q__i" }, icon("check1")); } };
   function frame() {
-    ui = { top: h("header", { class: "ck-top" }), main: h("section", { class: "ck-main", tabindex: "-1", "aria-live": "polite" }), side: h("aside", { class: "ck-side", "aria-label": "Details" }), foot: h("footer", { class: "ck-do" }) };
-    ui.root = h("div", { class: "ck" }, ui.top, h("div", { class: "ck-body" }, ui.main, ui.side), ui.foot); return ui.root;
+    ui = { top: h("header", { class: "ck-top" }), main: h("section", { class: "ck-main", tabindex: "-1", "aria-live": "polite" }), side: h("aside", { class: "ck-side", "aria-label": "Details" }), foot: h("footer", { class: "ck-do" }), last: h("p", { class: "ck-last", role: "status", hidden: true }) };
+    ui.root = h("div", { class: "ck" }, ui.top, ui.last, h("div", { class: "ck-body" }, ui.main, ui.side), ui.foot); return ui.root;
   }
   function top() {
     const n = total(), done = S.list.filter((e) => e.state && e.state !== "later").length;
@@ -132,13 +132,13 @@
     const body = h("div", { class: "ck-in" }, h("div", { class: "ck-who" }, face(l, x), h("p", {}, h("b", {}, l.kind === "task" || l.kind === "deal" ? x.line || "Your own work" : l.asked?.outside || who(l.who || x.title)), l.at && h("span", {}, when(l.at)))), h("h1", { "data-record": "" }, l.say || x.title), e.note && h("p", { class: "ck-say", role: "alert" }, e.note));
     if (l.state === "over") body.append(h("p", { class: "ck-over" }, l.over));
     else if (l.plain) { const v = h("div", { class: "ck-plain pre__b" }); try { x.view(v); } catch { v.append(h("p", { class: "mute" }, "This cannot be shown here just now. Open its own page to see it.")); } body.append(v); }
-    else { body.append(...drawn(l.result, l.yes?.pick ? e : null)); if (l.beside.length) body.append(h("div", { class: "ck-beside" }, drawn(l.beside))); if (l.asks?.length) body.append(...l.asks.map((a) => choice(e, a))); if (l.choices) { const c = options(e, l.choices); if (c) body.append(c); } if (l.step) body.append(h("div", { class: "acts" }, btn("Set the next step", () => Co.act(async () => { const d = await api("/company/deals/" + enc(l.step.id)); Co.nextStep(d); }), { class: "btn--main" }))); }
+    else { if (l.asks.length) body.append(...l.asks.map((a) => choice(e, a))); body.append(...drawn(l.result, l.yes?.pick ? e : null, l.say)); if (l.beside.length) body.append(h("div", { class: "ck-beside" }, drawn(l.beside))); if (l.choices) { const c = options(e, l.choices); if (c) body.append(c); } }
     ui.main.replaceChildren(body); ui.main.scrollTop = 0; if (!Look.calm()) body.animate([{ opacity: 0, transform: `translateX(${18 * way}px)` }, { opacity: 1, transform: "none" }], { duration: 200, easing: "ease-out" });
-    side(e); foot(e, l); ui.main.focus({ preventScroll: true }); document.getElementById("page").scrollTop = 0;
+    side(e); foot(e, l); last(); ui.main.focus({ preventScroll: true }); document.getElementById("page").scrollTop = 0;
   }
   function side(e) {
     const l = e.look; ui.side.replaceChildren(); if (l.state === "over" || l.plain) { ui.side.hidden = !l.plain || true; return; } ui.side.hidden = false;
-    const will = h("section", { class: "ck-will" }); e.picked = () => { const y = l.yes, off = e.off.size, of = l.result.find((p) => p.pick), n = (of?.items || of?.rows || []).filter((p) => !p.gone && !p.lost).length; const t = l.stop ? [h("h2", {}, "Not yet"), h("p", { class: "ask-ink" }, l.stop)] : l.cannot ? [h("h2", {}, "Not yours to answer"), h("p", {}, l.cannot)] : y || l.choices ? [h("h2", {}, l.choices ? "What your answer does" : "What a yes does"), h("ul", {}, (y || l.choices).will.map((w) => h("li", {}, w))), off > 0 && h("p", { class: "ask-ink" }, l.kind === "run" ? `${some(n - off, "row goes", "rows go")} on. The others stay behind.` : `Only ${n - off} of ${n}. The others wait on.`)] : []; will.replaceChildren(...t.filter(Boolean)); if (ui.yes) ui.yes.disabled = !!off && off >= n; }; e.picked();
+    const will = h("section", { class: "ck-will" }); e.picked = () => { const y = l.yes, off = e.off.size, of = l.result.find((p) => p.pick), n = (of?.items || of?.rows || []).filter((p) => !p.gone && !p.lost).length; const t = l.stop ? [h("h2", {}, "Not yet"), h("p", { class: "ask-ink" }, l.stop)] : l.cannot ? [h("h2", {}, "Not yours to answer"), h("p", {}, l.cannot)] : y || l.choices ? [h("h2", {}, l.choices ? "What your answer does" : "What a yes does"), h("ul", {}, (y || l.choices).will.map((w) => h("li", {}, w))), off > 0 && h("p", { class: "ask-ink", role: "status" }, l.kind === "run" ? `${some(n - off, "row goes", "rows go")} on. The others stay behind.` : `Only ${n - off} of ${n}. The others wait on.`)] : []; will.replaceChildren(...t.filter(Boolean)); will.hidden = !t.length; if (ui.yes) ui.yes.disabled = !!off && off >= n; }; e.picked();
     ui.side.append(will, ...details(l, open_, flip));
   }
   /* A gap in a letter that only the person can fill: the same choice as on the Mail page. */
@@ -154,12 +154,12 @@
   const key = (k) => h("kbd", { class: "only-wide", "aria-hidden": "true" }, k);
   function foot(e, l) {
     ui.yes = null; const over_ = l?.state === "over", live = l && !over_, plain = l?.plain, go = l?.open || e.x.open, on = (fn) => () => { if (ready(e)) fn(); };
-    const yes = live && (plain ? e.x.done && ["Done", on(() => plainDone(e))] : l.yes && !l.stop && [l.yes.text, on(() => say(e, "yes"))]);
+    const yes = live && (plain ? e.x.done && ["Done", on(() => plainDone(e))] : l.step ? !l.cannot && [l.step.text, () => Co.act(async () => Co.nextStep(await api("/company/deals/" + enc(l.step.id))))] : l.yes && !l.stop && [l.yes.text, on(() => say(e, "yes"))]);
     ui.foot.replaceChildren(h("div", { class: "ck-do__in" }, ...[
       over_ && btn("Next", () => onward(e), { class: "btn--main", "data-k": "ck-next" }), yes && (ui.yes = h("button", { type: "button", class: "btn btn--main ck-yes", "data-k": "ck-yes", onclick: yes[1] }, yes[0], key("Y"))),
       live && l.no && h("button", { type: "button", class: "btn ck-no", "data-k": "ck-no", onclick: () => ask(e, "no") }, l.no.text, key("N")), live && l.choices?.skip && btn("Skip this question", on(() => send(e, "no", { ...l.choices.call, body: { skip: true } }, () => over(e, "no", { next: "It goes on without an answer." })))),
       live && l.change && h("button", { type: "button", class: "btn", "data-k": "ck-change", onclick: () => ask(e, "change") }, "Change it", key("C")), live && h("button", { type: "button", class: "btn btn--quiet", "data-k": "ck-later", onclick: () => later(e) }, "Later", key("E")),
-      h("span", { class: "ck-gap" }), S.last && h("button", { type: "button", class: "btn btn--quiet", "data-k": "ck-back", onclick: () => back(S.last) }, "Take the last back", key("Z")), go && link("Open it", "#/" + go, "btn btn--quiet"),
+      h("span", { class: "ck-gap" }), go && link("Open it", "#/" + go, "btn btn--quiet"),
     ].filter(Boolean)));
   }
   /* No, with one line why, or a change in words. Both say where the line goes. */
@@ -193,7 +193,7 @@
     return send(e, way, { ...c.call, body }, async (r) => {
       if (c.again) { await show(S.at, { again: true }); return; }
       const odd = [r?.lost > 0 && "A line was not in the doc any more, so it was left.", ...(r?.clashes?.length ? [`${some(r.clashes.length, "cell")} had been changed by somebody else and stayed.`] : []), ...(r?.problems || []).map((p) => p.why || p.text || String(p)).slice(0, 2), ...(r?.notes || []).slice(0, 1)].filter(Boolean);
-      const did = r?.text && l.kind === "computer" ? r.text : r?.said || "", next = way === "yes" ? [did || c.will.filter((w) => !/taken back|put back/i.test(w))[0], ...odd].join(" ") : c.will[0]; await over(e, way, { words: why, next, came: came(r, c.call), tell: way === "no" && c.why === "tell" && !!why, partly: part });
+      const did = r?.text && l.kind === "computer" ? r.text : r?.said || "", next = way === "yes" ? [did || c.after || c.will[0], ...odd].join(" ") : c.will[0]; await over(e, way, { words: why, next, came: came(r, c.call), tell: way === "no" && c.why === "tell" && !!why, partly: part });
     });
   }
   async function change(e, text) {
@@ -204,12 +204,14 @@
   /* The thing's own route has done it. Now it is written down for the end, and the next one comes. */
   async function over(e, answer, { words: text = "", next = "", came: got = {}, tell = false, partly = false }) {
     const l = e.look, row = { e, say: l.say, answer, words: text, next, id: 0, told: "" }; let kept_ = null;
-    try { kept_ = await api("/check/said", { json: { ref: e.ref, answer, say: l.say, who: l.who, words: text, next, came: got, tell, partly } }); row.id = kept_.id; row.told = kept_.told; } catch (x) { row.lost = x.message; }
+    try { kept_ = await api("/check/said", { json: { ref: e.ref, answer, say: l.say, who: l.who, words: text, next, came: got, tell, partly } }); row.id = kept_.id; row.told = kept_.told; row.can = kept_.back; } catch (x) { row.lost = x.message; }
     if (tell && !row.told) row.next += ` ${bare(l.who)} could not be told, so write to it yourself.`;
     e.said = row; if (partly) { e.off.clear(); S.last = row; await show(S.at, { again: true, note: "Done. The ones you left out still wait." }); return; }
-    e.state = answer; S.last = row.id ? row : null; Co.count(); const done = { yes: "Yes", no: "No", answered: "Answered", changed: "Sent back" }[answer]; Co.said(`${done}: ${short(l.say)}`, row.id && ["yes", "no"].includes(answer) ? { text: "Take back", run: () => back(row) } : null); if (Co.route().page === "check" && ui) onward(e);
+    e.state = answer; S.last = row; Co.count(); if (Co.route().page === "check" && ui) onward(e);
   }
-  const short = (t) => t.length > 70 ? t.slice(0, 67) + "..." : t;
+  const DID = { yes: "Yes", no: "No", answered: "Answered", changed: "Sent back", later: "Later" };
+  /* What was just answered, in a line of its own above the next thing. It covers nothing, and it holds the way back. */
+  function last() { const r = S.last; ui.last.hidden = !r; ui.last.replaceChildren(...(r ? [h("span", {}, h("b", {}, DID[r.answer]), ` ${r.say}`), (r.can || r.undo) && h("button", { type: "button", class: "plain", "data-k": "ck-back", onclick: () => back(r) }, r.answer === "later" ? "Bring it back" : "Take back", " ", key("Z")), r.lost && h("span", { class: "ask-ink" }, "Done, but it is not in your list of answers.")].filter(Boolean) : [])); }
   async function plainDone(e) { const undo = await Co.act(async () => (await e.x.done()) || (() => {})); if (undo === undefined) return; e.state = "yes"; e.said = S.last = { e, say: e.x.title, answer: "yes", words: "", next: "", undo }; Co.count(); onward(e); }
   function later(e) { if (busy) return; Co.home.away.set([...Co.home.away.get(), e.id]); e.state = "later"; S.last = { e, say: e.look?.say || e.x.title, answer: "later", undo: () => Co.home.away.set(Co.home.away.get().filter((i) => i !== e.id)) }; e.said = S.last; Co.count(); onward(e); }
   async function onward(e) {
@@ -221,9 +223,9 @@
     if (busy || !row) return; S.last = null;
     if (row.undo) { await row.undo(); row.e.state = ""; await build(); show(S.list.indexOf(row.e)); return; }
     await Co.act(async () => {
-      const got = await api(`/check/said/${row.id}/back`); if (!got.call) { Co.said(got.why); if (cur()?.look) foot(cur(), cur().look); return; }
+      const got = await api(`/check/said/${row.id}/back`); if (!got.call) { Co.said(got.why); if (ui && !ui.end) last(); return; }
       await api(got.call.path, { method: got.call.method, json: got.call.body }); await api(`/check/said/${row.id}/back`, { json: {} }); row.back = true; Co.said("Taken back"); Co.count(); if (Co.route().page !== "check" || !ui) return;
-      row.e.look = null; await build(); const i = S.list.indexOf(row.e), l = await load(row.e, { again: true }).catch(() => null); if (l?.state === "waiting") { row.e.state = ""; show(i); } else { row.e.state = "back"; if (ui.end) finish(); else foot(cur(), cur().look); }
+      row.e.look = null; await build(); const i = S.list.indexOf(row.e), l = await load(row.e, { again: true }).catch(() => null); if (l?.state === "waiting") { row.e.state = ""; show(i); } else { row.e.state = "back"; if (ui.end) finish(); else last(); }
     });
   }
   /* While somebody reads: is it still what is on the screen? */
@@ -237,9 +239,9 @@
 
   /* ---- the end ---- */
   async function finish() {
-    clearTimeout(poll); const me = ui; ui.end = true; ui.root.classList.add("is-end"); const did = S.list.filter((e) => e.said && !e.said.back).map((e) => e.said), group = (t, a) => { const rows = did.filter((r) => a.includes(r.answer)); return rows.length > 0 && h("section", { class: "part" }, h("h2", {}, t, h("small", {}, rows.length)), h("ul", { class: "ck-end" }, rows.map((r) => h("li", {}, h("div", {}, h("b", {}, r.say), r.words && h("q", {}, r.words), r.next && h("p", {}, r.next)), (r.id || r.undo) && !["answered", "changed"].includes(r.answer) && h("button", { type: "button", class: "plain small", onclick: () => back(r) }, r.answer === "later" ? "Look at it now" : "Take back"))))); };
+    clearTimeout(poll); const me = ui; ui.end = true; ui.root.classList.add("is-end"); const did = S.list.filter((e) => e.said && !e.said.back).map((e) => e.said), group = (t, a) => { const rows = did.filter((r) => a.includes(r.answer)); return rows.length > 0 && h("section", { class: "part" }, h("h2", {}, t, h("small", {}, rows.length)), h("ul", { class: "ck-end" }, rows.map((r) => h("li", {}, h("div", {}, h("b", {}, r.say), r.words && h("q", {}, r.words), r.next && h("p", {}, r.next)), (r.can || r.undo) && h("button", { type: "button", class: "plain small", onclick: () => back(r) }, r.answer === "later" ? "Look at it now" : "Take back"))))); };
     const gone = S.list.filter((e) => e.state === "gone" && e.look?.over && !e.said), n = did.filter((r) => r.answer !== "later").length; let before = []; try { before = (await api("/check/said?since=" + enc(Co.day(Co.iso()).toISOString()))).items.filter((r) => r.state === "said" && !did.some((d) => d.id === r.id)); } catch { /* only what this page knows, then */ } if (ui !== me) return;
-    ui.top.replaceChildren(link("Home", "#/today", "ck-home")); ui.side.replaceChildren(); ui.side.hidden = true; ui.foot.replaceChildren();
+    ui.top.replaceChildren(link("Home", "#/today", "ck-home")); ui.side.replaceChildren(); ui.side.hidden = true; ui.foot.replaceChildren(); ui.last.hidden = true; $("said").hidden = true;
     const left = did.some((r) => r.answer === "later"); history.replaceState(null, "", "#/check");
     ui.main.replaceChildren(h("div", { class: "ck-in ck-in--end" }, Look.face("still", { size: 46 }), h("h1", { tabindex: "-1" }, n ? "That was everything." : left ? "The rest waits until tomorrow." : "Nothing waits for you."), h("p", { class: "lead" }, n ? `You went through ${some(n, "thing")}.${S.beyond ? ` ${some(S.beyond, "more waits", "more wait")} on their own pages.` : " Nothing else waits for you now."}` : "When a helper has something for you, it is here and on Home."), S.lost.length > 0 && h("p", { class: "ask-ink" }, S.lost.join(" ")),
       group("You said yes to", ["yes"]), group("You said no to", ["no"]), group("You sent back", ["changed"]), group("You answered", ["answered"]), group("For later", ["later"]), gone.length > 0 && h("section", { class: "part" }, h("h2", {}, "Settled without you", h("small", {}, gone.length)), h("ul", { class: "ck-end" }, gone.map((e) => h("li", {}, h("div", {}, h("b", {}, e.x.title), h("p", {}, e.look.over)))))),
@@ -259,12 +261,12 @@
     const ok = btn("Yes", () => go(), { class: "btn--main", disabled: true }), every = h("input", { type: "checkbox", class: "check", "aria-label": "Tick all", onchange: (e) => { for (const b of boxes) { b.checked = e.target.checked; if (b.checked) on.add(b.value); else on.delete(b.value); } paint(); } }), paint = () => { ok.disabled = !on.size; ok.textContent = on.size ? `Yes to ${on.size === 1 ? "this one" : "these " + on.size}` : "Yes"; every.checked = on.size > 0 && on.size === can.length; };
     const row = (i) => { const b = h("input", { type: "checkbox", class: "check", value: i.ref, onchange: () => { if (b.checked) on.add(i.ref); else on.delete(i.ref); paint(); } }); boxes.push(b); return h("li", { "data-ref": i.ref }, h("label", {}, b, h("span", {}, h("b", {}, i.say), i.brief && h("span", {}, i.brief), h("small", {}, i.yes.will.join(" "))))); };
     Co.add(box, [can.length ? [h("p", { class: "mute" }, "Read them, tick them, and say yes once. Each one is checked again before it is done."), can.length > 1 && h("label", { class: "ck-every" }, every, "Tick all " + can.length), h("ul", { class: "ck-pickme" }, can.map(row))] : h("p", {}, "None of these may go together."), not.length > 0 && h("details", { class: "ck-part" }, h("summary", {}, "Only one by one", h("small", {}, not.length), icon("chev")), h("ul", { class: "ck-list" }, not.map((i) => h("li", {}, h("b", {}, i.say), " ", i.why)))), xs.length > some_.length && h("p", { class: "mute" }, `These are the first ${some_.length} of ${some(xs.length, "thing")}. The rest comes after them.`)]);
-    const s = Look.sheet({ title: "Say yes to several", wide: true, body: box, actions: [btn("Cancel", () => s.close()), ok], onclose: () => Co.refresh() });
-    async function go() {
-      ok.disabled = true; every.disabled = true; boxes.forEach((b) => { b.disabled = true; }); let n = 0; const bad = [];
+    const s = Look.sheet({ title: "Say yes to several", wide: true, body: box, actions: [btn("Cancel", () => s.close()), ok], onclose: () => { if (went) Co.refresh(); } });
+    let went = false; async function go() {
+      went = true;       ok.disabled = true; every.disabled = true; boxes.forEach((b) => { b.disabled = true; }); let n = 0; const bad = [];
       for (const i of can.filter((x) => on.has(x.ref))) {
         const li = box.querySelector(`[data-ref="${CSS.escape(i.ref)}"]`), e = S.list.find((x) => x.ref === i.ref), note = (t, cls) => li.querySelector("label > span").append(h("em", { class: cls, role: "status" }, t));
-        try { const c = i.yes.call, r = await api(c.path, { method: c.method, json: c.body, headers: { "x-crew-shown": `yes ${i.ref} ${i.seal}` } }); n++; note("Done", "is-ok"); const row_ = { e, say: i.say, answer: "yes", words: "", next: i.yes.will[0], id: 0 }; try { row_.id = (await api("/check/said", { json: { ref: i.ref, answer: "yes", say: i.say, who: i.who, next: i.yes.will[0], came: came(r, c) } })).id; } catch { /* it is done; only the note about it is not there */ } if (e) { e.state = "yes"; e.said = row_; } }
+        try { const c = i.yes.call, r = await api(c.path, { method: c.method, json: c.body, headers: { "x-crew-shown": `yes ${i.ref} ${i.seal}` } }); n++; note("Done", "is-ok"); const row_ = { e, say: i.say, answer: "yes", words: "", next: i.yes.will[0], id: 0 }; try { const kept_ = await api("/check/said", { json: { ref: i.ref, answer: "yes", say: i.say, who: i.who, next: i.yes.will[0], came: came(r, c) } }); row_.id = kept_.id; row_.can = kept_.back; } catch { /* it is done; only the note about it is not there */ } if (e) { e.state = "yes"; e.said = row_; } }
         catch (x) { bad.push(i); note(x.message, "is-bad"); if (x.status === 0) break; }
       }
       Co.count(); ok.remove(); s.el.querySelector(".box__do .btn").textContent = "Close"; Co.said(`${some(n, "thing")} done${bad.length ? `, ${bad.length} not` : ""}`);
@@ -278,15 +280,15 @@
     if (want && i < 0) { const e = { ...entry({ id: "at" + want, title: "", line: "", open: "today", who: () => h("span", { class: "q__i" }, icon("check1")) }), ref: want }; S.list.unshift(e); S.at = 0; await show(0); return; }
     await show(i >= 0 ? i : jump ? S.at : seek(Math.min(S.at, Math.max(0, S.list.length - 1)), 1));
   }, async update(r, fresh) {
-    if (r.id === "all" || !ui?.root.isConnected) { const el = h("div", { class: "page__in page--check" }), old = document.querySelector("#page .page--check"); await Co.pages.check.render(el, r); old.replaceWith(el); return; }
-    const want = r.q.get("at"), i = want ? S.list.findIndex((e) => e.ref === want) : -1; if (i >= 0 && i !== S.at && !S.list[i].state) return show(i); if (fresh && !busy && !ui.end) { await build(); if (cur()?.look && !ui.foot.querySelector(".ck-ask")) await show(S.at, { again: true }); }
+    if (r.id === "all" || !ui?.root.isConnected) { const el = h("div", { class: "page__in page--check" }), me = ++turn; await Co.pages.check.render(el, r); if (me === turn) document.querySelector("#page .page--check")?.replaceWith(el); return; }
+    const want = r.q.get("at"), i = want ? S.list.findIndex((e) => e.ref === want) : -1; if (i >= 0 && i !== S.at && !S.list[i].state) return show(i); if (fresh && !busy && !ui.end) { await build(); const e = cur(), step = e?.look?.step; if (e?.look && !ui.foot.querySelector(".ck-ask")) await show(S.at, { again: true }); if (step && e.look.state === "over") { e.state = "answered"; e.said = { e, say: e.x.title, answer: "answered", words: "", next: e.look.over, id: 0 }; onward(e); } }
   }, keys(e) {
     if (!S || !ui || ui.end || !ui.root.isConnected || e.repeat) return false; const c = cur(), k = e.key.toLowerCase(), l = c?.look; if (!c) return false;
     if (k === "j" || e.key === "ArrowRight") { walk(1); return true; } if (k === "k" || e.key === "ArrowLeft") { walk(-1); return true; }
     if (k === "y" && ui.yes && !ui.yes.disabled) { if (!ready(c)) return true; if (l.twice && armed !== c.id) { armed = c.id; ui.yes.focus(); ui.yes.classList.add("is-armed"); Co.said(`Press Y once more to ${low(l.yes.text)}`); return true; } ui.yes.click(); return true; }
     if (k === "n" && l?.no && l.state !== "over") { ask(c, "no"); return true; } if (k === "c" && l?.change && l.state !== "over") { ask(c, "change"); return true; }
-    if (k === "e") { if (l && l.state !== "over") later(c); return true; } if (k === "z") { if (S.last) back(S.last); return true; }
-    if (k === "d") { const ds = [...ui.side.querySelectorAll("details.ck-part")], on = !ds.some((d) => d.open); ds.forEach((d) => { d.open = on; }); if (on && phone()) ui.side.scrollIntoView({ behavior: Look.calm() ? "auto" : "smooth" }); return true; }
+    if (k === "e") { if (l && l.state !== "over") later(c); return true; } if (k === "z") { if (S.last?.can || S.last?.undo) back(S.last); return true; }
+    if (k === "d") { const ds = [...ui.side.querySelectorAll("details.ck-part")], on = !ds.some((d) => d.open); ds.forEach((d) => { d.open = on; }); if (on && innerWidth <= 860) { const box = ui.side.parentNode; box.scrollTo({ top: ui.side.offsetTop - box.offsetTop, behavior: Look.calm() ? "auto" : "smooth" }); } return true; }
     if (/^[1-4]$/.test(e.key) && c.pressChoice && l?.choices) return ready(c) ? c.pressChoice(+e.key - 1) : true; if (e.key === "Enter" && l?.state === "over") { onward(c); return true; } return false;
   } });
   const low = (t) => t.charAt(0).toLowerCase() + t.slice(1);
@@ -295,6 +297,6 @@
 
   /* The same thing small, beside the list on Home. */
   async function peek(el, ref) { const l = await api("/check/one?ref=" + enc(ref)).catch((e) => ({ state: "over", over: e.message })); if (!el.isConnected) return; if (l.state === "over") { el.append(h("p", { class: "mute" }, l.over)); return; } el.append(h("h2", {}, l.say), l.why ? h("p", { class: "pre__l" }, l.why) : "", h("div", { class: "ck-peek" }, drawn(l.result)), h("div", { class: "acts" }, link("Look and answer", "#/check?at=" + enc(ref), "btn btn--main"))); }
-  Look.needs("suggested", async () => { const got = await api("/check/more").catch((e) => { if (e.status === 403 || e.status === 404) return { items: [], total: 0, lost: [] }; throw e; }), out = got.items.map((i) => ({ id: "k" + i.ref, ref: i.ref, order: i.order, who: () => Co.isHelper(i.who) ? Look.who({ id: i.who, name: bare(i.who) }, { size: 32, state: "waiting" }) : /^Netie$/.test(i.who) ? Look.face("ready", { size: 30 }) : h("span", { class: "q__i" }, icon({ table: "tables", doc: "docs", app: "apps", plan: "plan", skill: "skills", trail: "trail" }[i.kind] || "check1")), title: i.say, line: i.line, at: i.at, open: i.open, view: (el) => { peek(el, i.ref); } })); out.beyond = Math.max(0, got.total - got.items.length); return out; });
+  Look.needs("suggested", async () => { const got = await api("/check/more").catch((e) => { if (e.status === 403 || e.status === 404) return { items: [], total: 0, lost: [] }; throw e; }), out = got.items.map((i) => ({ id: "k" + i.ref, ref: i.ref, order: i.order, who: () => Co.isHelper(i.who) ? Look.who(Co.home.helper(bare(i.who)) || { id: i.who, name: bare(i.who) }, { size: 32, state: "waiting" }) : /^Netie$/.test(i.who) ? Look.face("ready", { size: 30 }) : h("span", { class: "q__i" }, icon({ table: "tables", doc: "docs", app: "apps", plan: "plan", skill: "skills", trail: "trail" }[i.kind] || "check1")), title: i.say, line: i.line, at: i.at, open: i.open, view: (el) => { peek(el, i.ref); } })); out.beyond = Math.max(0, got.total - got.items.length); return out; });
   Co.check = { peek };
 })();

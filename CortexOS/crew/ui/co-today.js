@@ -82,7 +82,7 @@
     const hid = new Set(away.get()), all = [...found, ...mine]; all.sort((a, b) => a.order - b.order || (a.at || "").localeCompare(b.at || "")); return { all: all.filter((x) => !hid.has(x.id)), hidden: all.filter((x) => hid.has(x.id)).length, beyond: got.reduce((n, xs) => n + (xs.beyond || 0), 0), cuts: got.flatMap((xs) => xs.cuts || []), lost: [...lost].map(([name, n]) => `${PARTS[name] || name}: ${n ? Co.some(n, "thing") : "this part"} could not be shown just now.`) };
   }
   /* The same list, for the page that goes through it one by one (co-check.js). */
-  Co.home = { away, list: async () => { const g = (await gather())(); g.all.beyond = g.beyond; g.all.lost = g.lost; return g.all; } };
+  Co.home = { away, helper: (name) => bots.find((b) => b.name === name), list: async () => { const g = (await gather())(); g.all.beyond = g.beyond; g.all.lost = g.lost; return g.all; } };
   Co.today = async () => { const g = (await gather())(); g.all.total = g.all.length + g.beyond; return g.all; };
 
   /* ---- the counter: who works here, and on what ---- */

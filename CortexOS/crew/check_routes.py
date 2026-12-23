@@ -127,7 +127,9 @@ def build_check_router(crew: CrewApp, *, figures: Callable[[], Mapping[str, Any]
         if body.get("tell") is True and words:
             told = await _tell(str(body.get("who") or ""), str(body.get("say") or "")[:200], answer, words)
         activity.record(me.name, "checked one by one", kind, "ok", {"answer": answer, "words": bool(words), "told": bool(told)})  # never what it was about
-        return {"id": number, "told": told}
+        row = check_proof.book().one(number, me.id)
+        way = await run_in_threadpool(check_kinds.back, here(me), row) if row else {}
+        return {"id": number, "told": told, "back": bool(way.get("call"))}
 
     def _partly(body: Mapping[str, Any], look: Mapping[str, Any]) -> bool:
         """Some rows were ticked and got their yes; the others still wait."""

@@ -21,6 +21,7 @@ from CortexOS.crew import (
     companies,
     company,
     computers,
+    day,
     docs_store,
     docs_text,
     flow_make,
@@ -192,6 +193,22 @@ def _draft(d: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [{**text(d.get("text") or d.get("body") or "", str(d.get("title") or "")), "note": note}]
 
 
+def _cut(words: str, most: int = 160) -> str:
+    """The first words, whole."""
+    flat = " ".join(words.split())
+    return flat if len(flat) <= most else flat[:most].rsplit(" ", 1)[0] + " ..."
+
+
+def _short(d: Mapping[str, Any]) -> str:
+    """A draft in one line, for the list where several get one yes."""
+    if d.get("form") == "table":
+        first = "; ".join(", ".join(str(v) for v in r[:4] if v) for r in d["rows"][:3])
+        return f"{some(d['total'], 'row')}: {first}{' and more' if d['total'] > 3 else ''}"
+    if d.get("form") == "slides":
+        return f"{some(len(d['slides']), 'slide')}: " + "; ".join(s["title"] for s in d["slides"][:3])
+    return _cut(str(d.get("text") or d.get("body") or d.get("title") or ""))
+
+
 def _card(at: At, rid: str) -> Seen:
     try:
         loop = netie_loop.current()
@@ -223,7 +240,7 @@ def _card(at: At, rid: str) -> Seen:
         f"Netie has {form} ready: {c['title']}" if form else c["title"], _draft(d), who="Netie", at=c["shown_at"] or c["at"], open="messages/netie",
         yes=press(words, will, call(to, {"answer": "good", **seen})), no=press("Not this", ["The draft is not used and nothing is learned from it." + twice], call(to, {"answer": "no", **seen}), why="words"),
         change=None if kind == "watch" else {"hint": {"table": "Such as: reorder level first", "slides": "Such as: shorter titles", "steps": "Such as: at 7:45, only on Mondays"}.get(str(d.get("form")), "Write what should be different"), "call": call(to, {"answer": "change", **seen}), "key": "words", "will": "Netie makes it again with your change and shows it to you here."},
-        alone="It would run by itself from then on." if kind == "routine" else "Netie would keep it." if kind == "note" else "", brief=d.get("title") or "",
+        alone="It would run by itself from then on." if kind == "routine" else "Netie would keep it." if kind == "note" else "", brief=_short(d),
     )  # fmt: skip
     if not at.deep:
         return look
@@ -416,7 +433,7 @@ def _doc(at: At, rid: str) -> Seen:
         f"{name(who)} wants to change {title}" if len(mine) == 1 else f"{name(who)} wants to make {len(mine)} changes in {title}", [{"form": "words", "title": title, "items": items, "pick": True, "note": ""}], who=who, at=mine[0]["at"], open=f"docs/{doc_id}",
         yes=press("Yes, put it in", [f"{some(len(mine) - lost, 'change')} {'goes' if len(mine) - lost == 1 else 'go'} into the doc as shown." if len(mine) > lost else "Nothing goes in: the lines are not in the doc any more.", "What somebody wrote in the same line since then stays too." if both else "", "The doc before it is kept, so it can be taken back."], call(f"/docs/{doc_id}/answer", {"changes": ids, "yes": True}), pick="changes"),
         no=press("No", ["The doc stays as it is."], call(f"/docs/{doc_id}/answer", {"changes": ids, "yes": False}), why="tell"), alone="It takes something out of the doc." if takes else "",
-        brief="; ".join((f'"{i["gone"][:80]}" becomes "{i["new"][:80]}"' if i["op"] == "replace" else f'Adds "{i["new"][:120]}"' if i["op"] == "add" else f'Takes out "{i["gone"][:120]}"') for i in items[:3]) + (f" and {len(items) - 3} more" if len(items) > 3 else ""), links=[{"text": title, "go": f"docs/{doc_id}"}],
+        brief="; ".join((f'"{_cut(i["gone"])}" becomes "{_cut(i["new"])}"' if i["op"] == "replace" else f'Adds "{_cut(i["new"])}"' if i["op"] == "add" else f'Takes out "{_cut(i["gone"])}"') for i in items[:3]) + (f" and {len(items) - 3} more" if len(items) > 3 else ""), links=[{"text": title, "go": f"docs/{doc_id}"}],
     )  # fmt: skip
     if lost == len(mine):
         look["stop"] = "These lines are not in the doc any more, so there is nothing to say yes to."
@@ -740,7 +757,7 @@ def _run(at: At, rid: str) -> Seen:
     to = f"/flows/runs/{rid}/answer"
     look = made(
         ask["question"], [table], who="Netie", at=r["at"], open=f"flows/{r['flow']}", alone=CHOICE,
-        yes=press(f"Yes, go on with {'these' if total != 1 else 'it'}", ["The work goes on with the rows you leave ticked.", *([f"Then: {'; then '.join(after)}."] if after else []), "It ends in a draft. Nothing is sent."], call(to, {"yes": True, "rows": None, "seen": r["tick"]}), pick="rows"),
+        yes=press(f"Yes, go on with {'these' if total != 1 else 'it'}", ["The work goes on with the rows you leave ticked.", *([f"Then: {'; then '.join(after)}."] if after else []), "It ends in a draft. Nothing is sent."], call(to, {"yes": True, "rows": None, "seen": r["tick"]}), pick="rows", after=(f"It goes on: {'; then '.join(after)}. " if after else "") + "What comes out is under Flows."),
         no=press("No, stop here", ["The work ends here. What was done so far is kept."], call(to, {"yes": False, "seen": r["tick"]})), links=[{"text": body["name"], "go": f"flows/{r['flow']}"}],
     )  # fmt: skip
     if at.deep:
@@ -941,14 +958,16 @@ def _deal(at: At, rid: str) -> Seen:
         raise Over from None
     if d["stage"] in {"won", "lost"}:
         raise Over(f"This deal is {d['stage']} already.")
+    if d.get("next_step") and (d.get("next_on") or "9") > day.today().isoformat():
+        raise Over(f"The next step is set: {d['next_step']}{', ' + _wall(d['next_on']) if d.get('next_on') else ''}.")
     customer = name_of(d["account_id"])
     worth = f"{d['currency']} {float(d['amount']):,.2f}".removesuffix(".00") if d.get("amount") not in (None, "") else "No amount yet"
-    pairs = [("Deal", d["title"], ""), ("Customer", customer, ""), ("Worth", worth, ""), ("Stage", {"lead": "New", "talking": "Talking", "quoted": "Quoted"}.get(d["stage"], d["stage"]), ""), ("Next step", d.get("next_step") or "None yet", ""), ("When", _wall(d["next_on"]) if d.get("next_on") else "", ""), ("Notes", d.get("about"), "")]
+    pairs = [("Customer", customer, ""), ("Worth", worth, ""), ("Stage", {"lead": "New", "talking": "Talking", "quoted": "Quoted"}.get(d["stage"], d["stage"]), ""), ("Next step", d.get("next_step") or "None yet", ""), ("When", _wall(d["next_on"]) if d.get("next_on") else "", ""), ("Notes", d.get("about"), "")]
     look = made(
         str(d.get("next_step") or f"What happens next with {d['title']}?"), [fields(d["title"], pairs)], who=str(d.get("owner") or ""), at=d.get("updated_at") or "", open=f"customers/{d['account_id']}" if d["account_id"] else "deals", alone="A deal needs a next step of its own.", rests=False,
         links=[{"text": customer, "go": f"customers/{d['account_id']}"}] if customer else [],
     )  # fmt: skip
-    look["step"] = {"version": d["version"], "id": rid}
+    look["step"] = {"id": rid, "text": "Set the next step"}
     look["changed"], look["asked"] = _story("deals", rid)
     return look
 
