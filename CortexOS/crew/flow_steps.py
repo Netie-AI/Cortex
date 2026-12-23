@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from CortexOS.crew import business_ask, company, netie_work, outputs
+from CortexOS.crew import business_ask, company, netie_work, outputs, outputs_deck
 from CortexOS.crew.netie_brain import ALONE, BrainError, clean, plain_key
 from CortexOS.crew.netie_work import (
     KEEP_ROWS,
@@ -456,6 +456,52 @@ def _check_parts(draft: Mapping[str, Any], proof: Mapping[str, Any], _ctx: Ctx) 
     return [] if draft["parts"] == proof["parts"] and len(proof["parts"]) > 1 else ["The parts are not the ones that were checked."]
 
 
+ROWS_A_SLIDE, LIST_SLIDES = 6, 5
+
+
+def _list_spec(table: Mapping[str, Any], title: str, today: date) -> dict[str, Any]:
+    """Slides of any rows: a front page, and the rows as they stand, six on a slide."""
+    style, _ = outputs_deck.brand_style(outputs.current().brand() or {})
+    company, whole = style.get("name", ""), len(table["rows"])
+    shown = [c for c in table["columns"] if c not in {"address", "task", "id"}][:5]
+    rows = [{c: clean(str(r.get(c) if r.get(c) is not None else ""), 170) for c in shown} for r in table["rows"][: ROWS_A_SLIDE * LIST_SLIDES]]
+    parts = [rows[i : i + ROWS_A_SLIDE] for i in range(0, len(rows), ROWS_A_SLIDE)]
+    dated = netie_work._dated(table["as_of"], today)
+    meta = [*([{"value": company[:40], "label": "Company"}] if company else []), {"value": day_name(today), "label": "Made on"}, {"value": f"{whole}", "label": "Row" if whole == 1 else "Rows"}]
+    slides: list[dict[str, Any]] = [{"layout": "cover", "kicker": "A list", "title": title, "subtitle": f'From "{clean(table["title"], 90)}", {dated}.', "meta": meta}]
+    # Words need more room than a date or a sum.
+    size = {c: min(60, max(8, max((len(r[c]) for r in rows), default=8))) for c in shown}
+    for n, part in enumerate(parts, 1):
+        slides.append({
+            "layout": "table", "kicker": f"{n} of {len(parts)}" if len(parts) > 1 else "The list", "title": title if len(parts) == 1 else f"{title}, part {n}", "source": f'"{clean(table["title"], 90)}", {dated}.',
+            "blocks": [{"type": "table", "columns": [{"key": c, "label": human(c)[:1].upper() + human(c)[1:], "width": round(size[c] / sum(size.values()), 3)} for c in shown], "rows": part}], "visual_exempt": "a list, row by row",
+        })  # fmt: skip
+    return {"kind": "deck", "meta": {"title": title, "org": company, "date": day_name(today), "lang": "en"}, "style": {"pack": outputs_deck.PACK, "seed": 3, **({"brand": style} if style else {})}, "slides": slides}
+
+
+def _list_slides(ctx: Ctx, w: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    table = w["table"]
+    title = clean(w.get("title") or table["title"], 80)
+    if not table["rows"] and not ctx.trying:
+        raise BrainError("Nothing was found, so there is nothing to put on a slide.")
+    spec = _list_spec(table, title, ctx.today)
+    if (more := len(table["rows"]) - ROWS_A_SLIDE * LIST_SLIDES) > 0:
+        ctx.notes.append(f"The slides hold the first {ROWS_A_SLIDE * LIST_SLIDES} rows. {more} more are in the list only.")
+    file = netie_work.NO_FILE
+    if not ctx.trying:
+        service = outputs.current()
+        data, _checks = outputs.render_deck(spec)
+        file = service._keep("pptx", f"{title} {ctx.today.isoformat()}", data, netie_work.WHO, ctx.space)
+        service._log(netie_work.WHO, "outputs.deck", file["id"], slides=len(spec["slides"]))
+    return {"form": "slides", "title": title, "slides": [netie_work._slide(s) for s in spec["slides"]], "file": netie_work._file(file), "source": f'"{table["title"]}", {netie_work._dated(table["as_of"], ctx.today)}'}, {"table": table, "title": title}
+
+
+def _check_list_slides(draft: Mapping[str, Any], proof: Mapping[str, Any], ctx: Ctx) -> list[str]:
+    """The slides are the rows, cell for cell."""
+    again = [netie_work._slide(s) for s in _list_spec(proof["table"], proof["title"], ctx.today)["slides"]]
+    return ([] if again == draft["slides"] else ["The slides are not the rows that were read."]) + netie_work._old_data(proof["table"]["as_of"], ctx.today, 3, f'"{proof["table"]["title"]}"')
+
+
 def _film_draft(ctx: Ctx, w: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     from CortexOS.crew import film
 
@@ -542,6 +588,7 @@ def register() -> None:
     add_step("ask_person", Step("Ask you first", {"table": "table", "question": "text"}, "table", _paused, lambda w: f'Ask you: "{clean(w.get("question", ""), 80)}"', in_try=_pass_on, picture="person", once=True))
     add_step("wait_day", Step("Wait for a day", {"table": "table", "day": "text"}, "table", _paused, lambda w: f"Wait: {netie_work.lower_first(DAYS_AWAY.get(str(w.get('day')), str(w.get('day'))))}, then read again", in_try=_pass_on, choices={"day": DAYS_AWAY}, picture="wait", once=True))
     add_step("show_rows", Step("Show you the list", {"table": "table", "title?": "text"}, "draft", _show_rows, lambda _w_: "Show you the list", check=_check_rows, picture="show"))
+    add_step("slides_of_list", Step("Put it on slides", {"table": "table", "title?": "text"}, "draft", _list_slides, lambda _w_: "Put it on slides", check=_check_list_slides, picture="slides"))
     add_step("write_lines", Step("Write one line each", {"table": "table", "about?": "text", "to?": "text"}, "draft", _write_lines, lambda w: f"Write one line to each {human(w.get('to') or 'of them')}" + (f" about {clean(w['about'], 60)}" if w.get("about") else ""), check=_check_lines, picture="lines"))
     add_step("put_together", Step("Put it together", {"first": "draft", "second": "draft", "third?": "draft"}, "draft", _put_together, lambda _w_: "Put it together for you", check=_check_parts, picture="together"))
     add_step("write_film", Step("Write a short film", {"slides": "draft"}, "draft", _film_draft, lambda _w_: "Write a short film from the slides", check=_check_film, missing=_no_films, in_try=_try_film, picture="film"))

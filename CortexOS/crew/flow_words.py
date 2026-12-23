@@ -823,6 +823,9 @@ def by_rules(sentence: str, world: World) -> tuple[Body, list[str]]:
     if any(d == "read_room" for d, _ in sources) or any(d == "read_doc" for d, _ in sources):
         does, given = next(x for x in sources if x[0] in {"read_room", "read_doc"})
         talk = put(does, **given)
+    if "make_slides" in kinds and sources and all(d in {"research", "ask_data", "read_table"} for d, _ in sources) and not world.can("slides_of_list"):  # slides of those rows
+        makes = [("slides_of_list", {}) if d == "make_slides" else (d, how) for d, how in makes]
+        kinds = [d for d, _ in makes]
     if any(d == "read_figures" for d, _ in sources):  # the whole business is asked about: that is what the slides are for
         sources, makes = [], [("make_slides", {})]
         kinds = ["make_slides"]
@@ -884,6 +887,14 @@ There is no step that sends, pays, buys, deletes, signs in or changes a record. 
 When nothing in the sentence can be done with these steps, answer {{"cannot": "one plain sentence why"}}."""
 
 
+#: What a model gets wrong when it reads only the name.
+_ABOUT = {
+    "make_slides": " Always about this company's own business figures, never about other rows: for those use slides_of_list.",
+    "research": " Each row is one thing that was found, with its page. It can go into show_rows, slides_of_list or write_note.",
+    "read_figures": " This company's own business figures, only for make_slides.",
+}
+
+
 def _menu(world: World) -> str:
     out = []
     for name, (says, given, kind) in ACTIONS.items():
@@ -891,7 +902,7 @@ def _menu(world: World) -> str:
             continue
         options = flow_steps.choices(name)
         shown = ", ".join(f"{k}: {'one of ' + '|'.join(x or 'empty' for x in options[k.rstrip('?')]) if k.rstrip('?') in options else v}" for k, v in given.items())
-        out.append(f"- {name}({shown}) gives {kind}. {says}.")
+        out.append(f"- {name}({shown}) gives {kind}. {says}.{_ABOUT.get(name, '')}")
     return "\n".join(out)
 
 

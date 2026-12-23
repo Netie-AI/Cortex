@@ -689,7 +689,8 @@ def _wrong_words(text: str, pool: set[Decimal], said: list[str], source: Any) ->
     # Not plain_key: that is for one name and keeps only its first letters, and a table has many.
     known = " ".join(re.sub(r"[\W_]+", " ", " ".join([*said, *(str(v) for v in _leaves(source) if isinstance(v, str))])).lower().split())
     for name in re.findall(r"(?<![.!?] )(?<!^)\b[A-Z][\w'-]+(?: [A-Z][\w'-]+)*", text):
-        words = [w for w in name.split() if w not in _NOT_NAMES]
+        # "I'll" and "We've" are no names either
+        words = [w for w in (re.sub(r"['\u2019](?:ll|ve|re|d|m|s|t)$", "", w) for w in name.split()) if w not in _NOT_NAMES]
         if words and plain_key(" ".join(words)) not in known:
             out.append(f"The name {name!r} is not in your data or the messages.")
     return out

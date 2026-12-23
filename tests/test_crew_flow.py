@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -224,6 +225,31 @@ def test_a_line_from_a_model_that_says_too_much_is_not_used(world: World) -> Non
     assert flow_steps._check_lines(draft, proof, ctx) == []
     proof["lines"][1]["text"] = draft["lines"][1]["text"] = "Hello, you get RM 900."
     assert flow_steps._check_lines(draft, proof, ctx)
+
+
+def test_slides_of_any_rows_hold_those_rows_and_never_the_companys_own_figures(world: World) -> None:
+    """A real model was asked for slides about competitors on 23 December, and got the company's own figures on them."""
+    from tests.crew_flow_set import world as made_up
+
+    body, _ = flow_make.flow_words.by_rules("Look up online what others ask for pallet storage and make slides", made_up())
+    assert [s["does"] for s in body["steps"]] == ["research", "slides_of_list"]
+    ctx = netie_work.Ctx("", world.flows.today(), lambda _d: [], None)
+    ctx.trying = True
+    table = flow_steps.rows_table("What others ask", [{"what": f"Firm {n} asks RM {n}0 a pallet", "page": "Prices", "address": "https://x.example"} for n in range(1, 34)], ("what", "page", "address"))
+    draft, proof = flow_steps._list_slides(ctx, {"table": table})
+    assert [s["layout"] for s in draft["slides"]] == ["cover"] + ["table"] * 5 and draft["slides"][1]["table"]["rows"][0] == ["Firm 1 asks RM 10 a pallet", "Prices"]
+    assert "first 30 rows. 3 more" in " ".join(ctx.notes) and flow_steps._check_list_slides(draft, proof, ctx) == []
+    draft["slides"][1]["table"]["rows"][0][0] = "Firm 1 asks RM 99 a pallet"
+    assert flow_steps._check_list_slides(draft, proof, ctx)
+    ctx.trying = False
+    with pytest.raises(BrainError, match="Nothing was found"):
+        flow_steps._list_slides(ctx, {"table": flow_steps.rows_table("What others ask", [], ("what",))})
+
+
+def test_a_short_form_is_not_a_name() -> None:
+    """A real model wrote "I'll" in a note, and the check took it for a person nobody knows."""
+    assert netie_work._wrong_words("Good morning, I'll be brief. Today We've two late jobs and It's fine.", {Decimal(2)}, [], {}) == []
+    assert netie_work._wrong_words("Good morning, and O'Brien is late.", set(), [], {})
 
 
 def test_undo_redo_and_versions(world: World) -> None:
