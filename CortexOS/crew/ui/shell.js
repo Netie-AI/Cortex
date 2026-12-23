@@ -176,7 +176,7 @@ const Look = globalThis.Look = (() => {
     if (!page) { if (tries < 60) setTimeout(tellHome, 250, tries + 1); return; }
     if (!tries || cards.some((c) => !page.querySelector(`[data-id="${CSS.escape("n" + c.id)}"]`))) Co.refresh();
   }
-  function ready(list) { const was = cards.map((c) => c.id + c.title).join(); cards = (list || []).filter((c) => c && c.title); if (was !== cards.map((c) => c.id + c.title).join()) tellHome(); if (cards.length) state("ready"); else if (mood === "ready") state("still"); }
+  function ready(list) { ready.heard = true; const was = cards.map((c) => c.id + c.title).join(); cards = (list || []).filter((c) => c && c.title); if (was !== cards.map((c) => c.id + c.title).join()) tellHome(); if (cards.length) state("ready"); else if (mood === "ready") state("still"); }
   function slide(p) {
     if (p?.kind === "image") return h("img", { src: p.src, alt: p.alt || "" });
     const el = h("div", { class: "slide" }, p?.title && h("b", {}, p.title));

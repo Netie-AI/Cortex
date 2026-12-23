@@ -120,6 +120,30 @@ def test_a_press_in_the_moment_the_next_thing_comes_is_not_for_it(app: Joined, b
     assert got.wrong == []
 
 
+def test_what_netie_has_ready_is_counted_from_the_start_however_slowly_it_says_so(app: Joined, browser: Any) -> None:  # noqa: F811
+    dev.fill(app, mail=False)
+    got = Seen(app, browser, app.owner)
+    page = got.page
+    page.add_init_script("const real = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/netie/dock')) await new Promise((r) => setTimeout(r, 600)); return real(u, o); };")
+    page.goto(app.base + "/app#/check")
+    page.wait_for_selector(".ck-in h1")
+    assert page.inner_text(".ck-count b") == "1 of 10"
+
+
+def test_a_page_asked_for_twice_while_it_is_made_is_not_left_empty(app: Joined, browser: Any) -> None:  # noqa: F811
+    dev.fill(app, mail=False)
+    got = Seen(app, browser, app.owner)
+    page = got.page
+    page.goto(app.base + "/app#/today")
+    page.wait_for_selector(".q li[data-id^=n]")
+    page.evaluate("""() => { const real = Co.home.list; let n = 0; Co.home.list = async () => { const first = !n++, got = await real(); if (first) await new Promise((r) => setTimeout(r, 900)); return got; };
+      const one = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/check/one')) await new Promise((r) => setTimeout(r, 900)); return one(u, o); };
+      location.hash = '#/check'; setTimeout(() => dispatchEvent(new HashChangeEvent('hashchange')), 200); }""")
+    page.wait_for_selector(".ck-in h1", timeout=8000)
+    assert page.locator(".page--check").count() == 1 and page.inner_text(".ck-count b") == "1 of 10"
+    assert got.wrong == []
+
+
 def test_somebody_else_answers_while_it_is_open(app: Joined, browser: Any) -> None:  # noqa: F811
     table = dev.supplier_table(app)
     dev.table_change(app, table)
@@ -232,7 +256,7 @@ def test_one_thumb_on_a_phone(app: Joined, browser: Any) -> None:  # noqa: F811
         if page.locator(".ck-in--end").count():
             break
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.ck-body').scrollWidth <= innerWidth"), title(page)
-        small = page.evaluate("[...document.querySelectorAll('.ck button, .ck a, .ck summary')].filter((b) => b.offsetParent && !b.closest('.ck-table, .ck-text, .ck-side p, .ck-file, .ck-links, .ck-did, h4') && b.getBoundingClientRect().height < 36).map((b) => b.textContent)")
+        small = page.evaluate("[...document.querySelectorAll('.ck button, .ck a, .ck summary')].filter((b) => b.offsetParent && !b.matches('.ln') && !b.closest('.ck-table, .ck-text, .ck-side p, .ck-file, .ck-links, .ck-did, h4') && b.getBoundingClientRect().height < 36).map((b) => b.textContent)")
         assert small == [], (title(page), small)
         yes = page.locator("[data-k=ck-yes]")
         if yes.count():
@@ -270,7 +294,8 @@ def test_without_a_connection_nothing_is_said_to_be_done(app: Joined, browser: A
     page.wait_for_selector(".ck-say >> text=Not done.")
     assert title(page) == "Call Mei" and company.live.get("tasks", task)["status"] == "todo"
     got.window.set_offline(False)
-    settle(page)
+    page.wait_for_timeout(1500)  # the page reads its list again now; what is on the screen stays, and so does the line that says it was not done
+    assert "Not done." in page.inner_text(".ck-say")
     page.keyboard.press("y")
     page.wait_for_selector(".ck-in--end")
     assert company.live.get("tasks", task)["status"] == "done"

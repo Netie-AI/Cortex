@@ -42,6 +42,7 @@ RULES = [
     ("Y twice for what goes out", "ui/co-check.js", "if (l.twice && armed !== c.id)", "if (false)", U, "twice"),
     ("the page asks by itself", "ui/co-check.js", "&& !s.same &&", "&& false &&", U, "while_it_is_open"),
     ("only those that may go together", "check_routes.py", 'why = look["alone"] or look["stop"]', 'why = look["stop"]', U, "several_at_once"),
+    ("what Netie has ready is waited for", "ui/co-check.js", "n < 24 &&", "n < 0 &&", U, "however_slowly"),
     ("a wide line on a phone", "ui/co-check.css", "grid-template-columns: minmax(0, 1fr); grid-template-rows", "grid-template-rows", U, "one_thumb"),
 ]  # fmt: skip
 
