@@ -363,6 +363,8 @@ class Browser:
                     tab.flying.pop(h.network, None)
 
     def _page_event(self, tab: Tab, method: str, p: Mapping[str, Any], sid: str) -> None:
+        if method.startswith("Page.") or method.startswith("Inspector"):
+            print("EV", round(time.monotonic() % 1000, 3), method, sid == tab.sid, str(p.get("frame", p))[:230].replace("\n", " "), flush=True)
         if method == "Page.frameNavigated" and sid == tab.sid and not p["frame"].get("parentId"):
             frame = p["frame"]
             broken = frame.get("unreachableUrl", "")
@@ -480,6 +482,7 @@ class Browser:
 
     def _hold(self, tab: Tab, p: Mapping[str, Any], method: str, url: str, kind: str, headers: Mapping[str, str], why: str, now: float) -> None:
         body, whole = _body(p["request"])
+        print("EV", round(time.monotonic() % 1000, 3), "HOLD", method, url, "page", repr(tab.url), "loads", tab.loads, flush=True)
         mark = gate.digest(method, url, body)
         waiting = [h for h in self.held.values() if h.state == "open"]
         pressed = now - tab.press_at < PRESS_S
@@ -1165,6 +1168,7 @@ class Browser:
         if h := self._stuck(tab):
             self.drop(h.id)
         before, tab.loading, tab.failed = tab.loads, True, ""
+        print("EV", round(time.monotonic() % 1000, 3), "GO", url, "was", tab.url, flush=True)
         self._cast("Page.navigate", {"url": url}, tab.sid)
         if not self._until(lambda: tab.loads != before or not tab.loading or self._stuck(tab) or tab.dead, 25):
             tab.loading = False

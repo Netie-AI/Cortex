@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        how: [alone, after]
+        how: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       PACK: dms
       PYTHONUTF8: "1"
@@ -28,6 +28,4 @@ jobs:
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: |
           which chromium google-chrome; google-chrome --version; chromium --version; date -u
-          before=""
-          if [ "${{ matrix.how }}" = after ]; then before="tests/test_crew_apps_ui.py tests/test_crew_care.py tests/test_crew_check_ui.py tests/test_crew_company_ui.py"; fi
-          for i in 1 2 3 4 5; do python -m pytest $before tests/test_crew_computers_app.py -q -s --tb=short 2>&1 | grep -E "SAID|passed|failed|^FAILED" ; [ -n "$before" ] && [ $i = 2 ] && break; done; true
+          for i in 1 2; do python -m pytest tests/test_crew_computers_app.py -q -s -k sentence > out.log 2>&1 || true; grep -E "^EV|EV |SAID|passed|failed" out.log | cut -c1-420; echo "END $i"; done
