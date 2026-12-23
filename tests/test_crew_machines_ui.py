@@ -102,7 +102,7 @@ def test_a_dead_line_is_said_once_and_everything_is_hollow(seen: Window) -> None
     page = seen.go("machines")
     assert page.inner_text(".mc-said") == "Nobody knows how the machines stand now."
     assert page.locator('.mc-tile[data-tone="old"]').count() == 6
-    page = seen.go("machines/press-1", ".mc-strip")
+    page = seen.go("machines/press-1", ".mc-chart .dot--old")
     assert page.locator('.mc-band i[data-s="unknown"]').count() >= 1 and page.locator(".dot--old").count() == 2
 
 
