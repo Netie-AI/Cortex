@@ -157,6 +157,19 @@ figures and the warehouse; `apps_formula.py` the sums; `apps_ready.py` eleven re
 - See it: `python -m tests.crew_apps_dev --port 18877 [--empty] [--many 500]`. Prove it: `python -m tests.crew_apps_rules` takes each of 53 guards out and shows that its test fails.
 - Not tried: a connected model (the answers in the tests are written by hand), Safari and Firefox, a real phone, a proxy in front, the open internet. Not in it: pages in the one search, a page that takes in answers, pictures out of a table.
 
+## Joined and checked
+
+What holds only since the parts are one program. The tests are `tests/test_crew_round_seven_join.py` and the last ones of `tests/test_crew_joined_ui.py`.
+- **A private thread** makes pages and drawings for that person alone. To change a page that the company may open, or work that is kept, it asks first and shows every word, like everything else the company sees (`shared.seen_by` looks at what is changed).
+  What a drawing did before it was kept stays with its maker: it may hold their private hours. The company has the work from the keeping on.
+- **A yes** is taken in one place for all parts (`companies._YES`): not while a helper has its hands on a mouse, and not for ten seconds after. That is for everybody, also when the laptop is somebody else's.
+- **A laptop** is only reached by a job in which its owner alone has written. A look has no card, so somebody else's line in the same chat would otherwise have been a look at their screen.
+- **A website's words** stay out of the message that tells a helper about a yes: a button is named there only when its name is up to four plain words, and no address is.
+- **Taken off its link** means the files too: a pass made at the link ends with it. The maker's look at a draft goes on.
+- **Another company opened** (only with `CREW_MANY_COMPANIES`): flows end first, with five seconds for the step they are in. A step or a model that takes longer brings nothing into either company; the run says so and goes on with "Go on".
+- **One version back** works: routines with steps that the version before does not know lie in a table of their own (`workflows_newer` in `netie.db`). That version does not see and does not run them, and goes on with the rest. Newer again, they are all there.
+- **In a chat** the computer, the drawing and the job share at most half of the height (a little more while the computer asks), and an older drawing is one line. Find or do reads the pages from the menu, so a new page needs no line there.
+
 ## Who edits what
 
 Each part owns its files above and `tests/test_crew_<computer|laptop|flow|stock|apps>*.py`, a dev server `tests/crew_<part>_dev.py`, and pictures in `/home/claude/r7-shots/<part>/`. Nobody edits `server.py`, `company_app.py`, `policy.py`, `bots.py`, `shared.py`, `signin.py`, `runtime.py`,
