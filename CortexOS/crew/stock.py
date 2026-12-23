@@ -88,6 +88,7 @@ CREATE INDEX IF NOT EXISTS moves_line ON moves (line) WHERE line IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS moves_fixes ON moves (fixes) WHERE fixes IS NOT NULL;
 CREATE TABLE IF NOT EXISTS held (place TEXT NOT NULL, lot TEXT NOT NULL, item TEXT NOT NULL, qty INTEGER NOT NULL CHECK (qty >= 0), PRIMARY KEY (place, lot)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS held_item ON held (item);
+CREATE INDEX IF NOT EXISTS held_lot ON held (lot);
 CREATE TRIGGER IF NOT EXISTS moves_add AFTER INSERT ON moves BEGIN
     INSERT INTO held SELECT NEW.src, NEW.lot, NEW.item, 0 WHERE NEW.src IS NOT NULL AND NOT EXISTS (SELECT 1 FROM held WHERE place = NEW.src AND lot = NEW.lot);
     UPDATE held SET qty = qty - NEW.qty WHERE place = NEW.src AND lot = NEW.lot;

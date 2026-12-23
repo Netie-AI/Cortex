@@ -178,19 +178,22 @@ void main() {}`;
     return { dark, sheet: get("--sheet", dark ? "#161918" : "#fbfcfb"), ink: get("--ink", dark ? "#eceeed" : "#131716"), mute: get("--mute", dark ? "#a5adab" : "#545c5a"), main: get("--main", dark ? "#5cc9b2" : "#0d6b5c"), lift: get("--lift", dark ? "#212524" : "#ffffff"), line: get("--line-2", dark ? "#434a47" : "#c1c8c5") };
   }
 
+  /* whether this computer draws without a graphics card. Then everything still works, only coarser while it moves */
+  let slow_ = null; const slow = () => { if (slow_ === null) { const g = doc.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true }); slow_ = !g; g?.getExtension("WEBGL_lose_context")?.loseContext(); } return slow_; };
+
   class Names {
-    constructor(el) { this.root = tag("div", { position: "absolute", inset: "0", overflow: "hidden", pointerEvents: "none", font: "600 12px/1 " + (getComputedStyle(el).fontFamily || "sans-serif") }, el); this.root.setAttribute("aria-hidden", "true"); this.pool = []; this.shown = 0; }
+    constructor(el) { this.root = tag("div", { position: "absolute", inset: "0", overflow: "hidden", pointerEvents: "none", font: "600 12px/1 " + (getComputedStyle(el).fontFamily || "sans-serif") }, el); this.root.setAttribute("aria-hidden", "true"); this.pool = []; this.shown = 0; this.wide = new Map(); }
     /* list: {text, x, y, kind, must}, the most important first. What does not fit is left out. */
     draw(list, look, w, h) {
       const taken = []; let n = 0; this.shown = 0; this.left = 0;
       for (const one of list) {
         const el = this.pool[n] || (this.pool[n] = tag("span", { position: "absolute", left: "0", top: "0", whiteSpace: "nowrap", borderRadius: "6px", willChange: "transform" }, this.root)), key = one.kind + "|" + one.text;
-        if (el.key !== key) { el.textContent = one.text; el.key = key; el.w = 0; }
-        if (el.mode !== one.kind + look.dark) { el.mode = one.kind + look.dark; css(el, one.kind === "aisle" ? { padding: "5px 7px", background: look.lift, color: look.ink, boxShadow: `0 0 0 1px ${look.line}`, fontSize: "13px", fontWeight: "600" } : one.kind === "building" ? { padding: "2px 4px", background: "none", color: look.mute, boxShadow: "none", fontSize: "13px", fontWeight: "600" } : one.kind === "hover" ? { padding: "7px 9px", background: look.ink, color: look.sheet, boxShadow: "none", fontSize: "13px", fontWeight: "500" } : { padding: "5px 7px", background: look.lift, color: look.ink, boxShadow: `0 0 0 1.5px ${look.main}, 0 3px 10px rgb(0 0 0 / .18)`, fontSize: "12px", fontWeight: "600" }); el.w = 0; }
-        el.style.display = "block"; if (!el.w) { el.w = el.offsetWidth; el.h = el.offsetHeight; }
+        if (el.key !== key) { el.textContent = one.text; el.key = key; }
+        if (el.mode !== one.kind + look.dark) { el.mode = one.kind + look.dark; css(el, one.kind === "aisle" ? { padding: "5px 7px", background: look.lift, color: look.ink, boxShadow: `0 0 0 1px ${look.line}`, fontSize: "13px", fontWeight: "600" } : one.kind === "building" ? { padding: "2px 4px", background: "none", color: look.mute, boxShadow: "none", fontSize: "13px", fontWeight: "600" } : one.kind === "hover" ? { padding: "7px 9px", background: look.ink, color: look.sheet, boxShadow: "none", fontSize: "13px", fontWeight: "500" } : { padding: "5px 7px", background: look.lift, color: look.ink, boxShadow: `0 0 0 1.5px ${look.main}, 0 3px 10px rgb(0 0 0 / .18)`, fontSize: "12px", fontWeight: "600" }); }
+        el.style.display = "block"; let size = this.wide.get(key); if (!size) { size = [el.offsetWidth, el.offsetHeight]; if (this.wide.size > 4000) this.wide.clear(); if (size[0]) this.wide.set(key, size); } [el.w, el.h] = size;
         let x = one.x - el.w / 2, y = one.y - el.h - (one.lift ?? 8); if (one.must) { x = clamp(x, 4, w - el.w - 4); y = clamp(y, 4, h - el.h - 4); }
         const out = x < 2 || y < 2 || x + el.w > w - 2 || y + el.h > h - 2, hit = !out && taken.some((t) => x < t[2] + 4 && t[0] < x + el.w + 4 && y < t[3] + 3 && t[1] < y + el.h + 3);
-        if (out || hit) { el.style.display = "none"; el.key = ""; if (hit && one.kind === "pin") this.left++; continue; }
+        if (out || hit) { el.style.display = "none"; if (hit && one.kind === "pin") this.left++; continue; }
         taken.push([x, y, x + el.w, y + el.h]); el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`; n++; if (one.kind === "pin") this.shown++;
       }
       for (let i = n; i < this.pool.length; i++) this.pool[i].style.display = "none";
@@ -201,7 +204,7 @@ void main() {}`;
   class Solid {
     constructor(el, opt) {
       this.kind = "solid"; this.el = el; this.opt = opt; this.D = { places: [], boxes: [], sides: "both" }; this.L = layout(this.D); this.canvas = tag("canvas", { display: "block", position: "absolute", inset: "0", width: "100%", height: "100%", touchAction: "none", outline: "none", cursor: "grab" }, el);
-      const gl = this.gl = this.canvas.getContext("webgl2", { alpha: false, antialias: true, stencil: true, powerPreference: "high-performance" }); if (!gl) { this.canvas.remove(); throw new Error("no WebGL2"); }
+      const gl = this.gl = this.canvas.getContext("webgl2", { alpha: false, antialias: !(this.soft = slow()), stencil: true, powerPreference: "high-performance" }); if (!gl) { this.canvas.remove(); throw new Error("no WebGL2"); }
       this.tag = new Names(el); this.cam = { x: 0, y: 1, z: 0, yaw: -.6, pitch: .6, dist: 20, fov: .6 }; this.goal = { ...this.cam }; this.v = { yaw: 0, pitch: 0, x: 0, z: 0 }; this.scale = 1; this.quiet = 0; this.quietTo = 0; this.mix = 1; this.pins = []; this.litPlaces = new Set(); this.mark = [-1, -1]; this.count = { frames: 0, draws: 0, cpu: 0, tris: 0 }; this.gaps = []; this.walkIn = null; this.fresh = true;
       this.build(); this.listen(); this.look = palette(el); this.size();
     }
@@ -321,7 +324,7 @@ void main() {}`;
       on(c, "webglcontextlost", (e) => { e.preventDefault(); this.lost = true; }); on(c, "webglcontextrestored", () => { this.lost = false; this.build(); this.upload(); this.ask(); });
       this.watch = new ResizeObserver(() => { this.size(); if (this.fresh && this.D.places.length) this.fly("whole", true); this.ask(); }); this.watch.observe(this.el); const theme = globalThis.matchMedia("(prefers-color-scheme: dark)"); on(theme, "change", () => { this.look = palette(this.el); this.ask(); });
     }
-    size() { const r = this.el.getBoundingClientRect(); this.w = Math.max(1, r.width); this.h = Math.max(1, r.height); this.dpr = Math.min(2, globalThis.devicePixelRatio || 1); this.idOld = true; }
+    size() { const r = this.el.getBoundingClientRect(); this.w = Math.max(1, r.width); this.h = Math.max(1, r.height); this.dpr = this.soft ? 1 : Math.min(2, globalThis.devicePixelRatio || 1); this.idOld = true; }
     over(p) { this.overAt = p; if (this.overWait) return; this.overWait = setTimeout(() => { this.overWait = 0; if (!this.canvas.isConnected || this.hold || this.busy) return; const hit = this.pick(this.overAt); this.hover(hit?.box ?? -1, hit); }, 60); }
     hover(box, hit) { const key = hit ? (box >= 0 ? box : "p" + hit.place) : ""; if (this.hoverKey === key) return; this.hoverKey = key; this.mark[1] = box; this.hint = hit ? this.opt.hover?.(hit) || "" : ""; this.hintAt = hit; this.canvas.style.cursor = hit && box >= 0 ? "pointer" : this.hold ? "grabbing" : "grab"; this.ask(); }
 
@@ -348,7 +351,7 @@ void main() {}`;
       const moving = going; if (this.mix < 1) { this.mix = Math.min(1, this.mix + dt / .24); going = true; } if (this.quiet !== this.quietTo) { const s = dt / .28; this.quiet = Math.abs(this.quietTo - this.quiet) < s ? this.quietTo : this.quiet + Math.sign(this.quietTo - this.quiet) * s; going = true; }
       this.busy = moving; if (moving) this.idOld = true;
       /* a slow computer gets a coarser picture while it moves, and the sharp one as soon as it stands still */
-      if (moving && gap < 250) { this.gaps.push(gap); if (this.gaps.length > 14) { const avg = this.gaps.reduce((a, b) => a + b) / this.gaps.length; if (avg > 30 && this.scale > .5) this.scale = Math.max(.5, this.scale * .8); this.gaps = []; } } const scale = moving ? this.scale : 1;
+      if (moving && gap < 4000 && gap !== 16) { this.gaps.push(gap); if (this.gaps.length > 14 || (gap > 120 && this.gaps.length > 2)) { const avg = this.gaps.reduce((a, b) => a + b) / this.gaps.length; if (avg > 30 && this.scale > .35) this.scale = Math.max(.35, this.scale * (avg > 120 ? .5 : .8)); this.gaps = []; } } const scale = moving ? this.scale : 1;
       const W = Math.round(this.w * this.dpr * scale), H = Math.round(this.h * this.dpr * scale); if (this.canvas.width !== W || this.canvas.height !== H) { this.canvas.width = W; this.canvas.height = H; }
       this.draw(W, H); this.over_(); const n = this.count; n.frames++; n.cpu = n.cpu ? mix(n.cpu, performance.now() - cpu, .1) : performance.now() - cpu; n.gap = n.gap ? mix(n.gap, gap, .1) : gap; if (going) this.ask(); else { this.last = 0; if (scale < 1) this.ask(); }
     }
@@ -376,7 +379,7 @@ void main() {}`;
       this.tag.draw(list, this.look, this.w, this.h); if (this.opt.named && (this.toldNames !== this.tag.left)) { this.toldNames = this.tag.left; this.opt.named(this.tag.shown, this.tag.left); }
     }
     above(i) { const s = this.L.spots[i]; return s && [s.x + s.face * .3, s.y + (s.floor ? .1 : .5), s.z]; }
-    stats() { const n = this.count; return { kind: this.kind, draws: n.draws, triangles: Math.round(n.tris), blocks: this.nBox, sticks: this.nStick, letters: this.nText, frames: n.frames, cpu: n.cpu, gap: n.gap, scale: this.scale, spots: this.D.places.length, boxes: this.D.boxes.length }; }
+    stats() { const n = this.count; return { kind: this.kind, draws: n.draws, triangles: Math.round(n.tris), blocks: this.nBox, sticks: this.nStick, letters: this.nText, frames: n.frames, cpu: n.cpu, gap: n.gap, scale: this.scale, soft: this.soft, spots: this.D.places.length, boxes: this.D.boxes.length }; }
     shot() { this.frame(performance.now()); return this.canvas.toDataURL("image/png"); }
     destroy() { if (this.dead) return; this.dead = true; this.off?.forEach((f) => f()); this.watch?.disconnect(); clearTimeout(this.overWait); this.gl.getExtension("WEBGL_lose_context")?.loseContext(); this.canvas.remove(); this.tag.root.remove(); }
   }
@@ -427,5 +430,5 @@ void main() {}`;
     view.data({ places: json.places, boxes: json.boxes.map((b) => [b[0], b[1], b[6]]), sides: json.sides }); view.paint(json.boxes.map((b) => b[2]), false); const lit = json.boxes.flatMap((b, i) => b[5] ? [i] : []); if (lit.length) view.light(lit);
     view.canvas.setAttribute("role", "img"); view.canvas.setAttribute("aria-label", `${json.name || "The shelves"}: ${json.places.length} spots, ${new Set(json.boxes.map((b) => b[0])).size} with something in them.`); view.canvas.tabIndex = 0; return view;
   }
-  return { mount, picture, layout, TONES, S };
+  return { mount, picture, layout, slow, TONES, S };
 })();

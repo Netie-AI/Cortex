@@ -49,7 +49,8 @@ ROLES: dict[str, tuple[str, str]] = {
 _KNOWN = {role: re.compile(how) for role, (_, how) in ROLES.items()}
 _LOOKS: OrderedDict[str, tuple[str, str, bytes]] = OrderedDict()
 _lock = threading.Lock()
-_PLACE = re.compile(r"(?:(?P<b>[^\d\s-][^-]*?)\s+)?(?P<a>[A-Za-z]{1,4}|\d{1,3}(?=[-./ ]\d+[-./ ]\d))[-./ ]?(?P<bay>\d{1,3})[-./ ](?P<l>\d{1,2})(?:[-./ ](?P<s>\d{1,2}))?")
+_PLACE = re.compile(r"(?P<a>[A-Za-z]{1,4}|\d{1,3}(?=[-./ ]\d+[-./ ]\d))[-./ ]?(?P<bay>\d{1,3})[-./ ](?P<l>\d{1,2})(?:[-./ ](?P<s>\d{1,2}))?")
+_BUILDING = re.compile(r"(?P<b>[^\d\s-][^-]*?)\s+(?P<rest>\S+)")
 
 
 def role_of(heading: str, taken: Sequence[str]) -> str:
@@ -169,9 +170,11 @@ def _told(store: Stock, sheet: Mapping[str, Any], roles: Mapping[int, str]) -> d
 
 def place_of(text: str) -> dict[str, Any]:
     """The parts of a code such as A-03-2-1. What has no such parts is a place on the floor with that name."""
-    m = _PLACE.fullmatch(text.strip())
+    m, building = _PLACE.fullmatch(text.strip()), ""
+    if m is None and (two := _BUILDING.fullmatch(text.strip())):  # Cold K-01-1-2
+        m, building = _PLACE.fullmatch(two["rest"]), two["b"]
     if m and int(m["bay"]) and 0 < int(m["l"]) <= 20 and int(m["s"] or 1) in range(1, 21):
-        return {"code": text.strip(), "building": m["b"] or "", "aisle": m["a"].upper(), "bay": int(m["bay"]), "level": int(m["l"]), "spot": int(m["s"] or 1)}
+        return {"code": text.strip(), "building": building, "aisle": m["a"].upper(), "bay": int(m["bay"]), "level": int(m["l"]), "spot": int(m["s"] or 1)}
     return {"code": text.strip()}
 
 
