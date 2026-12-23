@@ -189,3 +189,41 @@ def test_mail_is_found_from_the_search_and_opens(app: Joined, browser: Any) -> N
     page = got.go("#/" + where, ".ml-one .ml-text")
     assert "INV-2041" in page.inner_text(".ml-one")
     assert got.wrong == []
+
+
+@pytest.mark.parametrize("wide", [1366, 390])
+def test_a_drawing_and_a_computer_leave_the_talk_its_room(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, browser: Any, wide: int) -> None:
+    """Both stand over the talk. Once they had all of it, and the box to write in was below the window."""
+    from CortexOS.crew import computers
+    from tests.test_crew_computers import TOKEN, Stand
+
+    stand = Stand()
+    (tmp_path / "token").write_text(TOKEN)
+    monkeypatch.setenv(computers.LIST_ENV, f"One=http://127.0.0.1:{stand.port}")
+    monkeypatch.setenv(computers.TOKEN_ENV, str(tmp_path / "token"))
+    monkeypatch.setattr(computers, "_CURRENT", None)
+    app = Joined(tmp_path / "crew", monkeypatch)
+    try:
+        app.say(app.ann, "", "hello", "Hello Ann.")
+        seen = Seen(app, browser, app.ann, wide)
+        page = seen.go("#/netie", ".nt-log .nt-m")
+        app.say(app.ann, "", "look at the shop", call("computer_do", steps=[{"do": "open", "url": "https://shop.example.com/"}]), "It is open.")
+        stand.hold("h1")
+        stand.next = [{"did": "Pressed", "url": "https://shop.example.com/cart", "title": "Cart", "notes": ["HELD h1: this press sends something."], "text": ""}]
+        app.say(app.ann, "", "press it", call("computer_do", steps=[{"do": "press", "ref": "r1"}]), "I asked you.")
+        page.wait_for_selector(".cp-strip .cp-ask", timeout=20000)
+        app.say(app.ann, "", "draw it", call("flow_make", say="Every Friday, look at late jobs, write one line to each customer, and show me"), "I drew it.")
+        page.wait_for_selector(".ms-trail .fw-drawn[open] .fw-card", timeout=20000)  # it comes while the chat is open
+        tall = page.evaluate("innerHeight")
+        box, log = page.locator(".ms-chat textarea").bounding_box(), page.locator(".nt-log").bounding_box()
+        assert box["y"] + box["height"] <= tall and log["height"] >= tall * 0.15, (box, log)
+        yes = page.locator(".cp-strip .cp-ask .btn", has_text="Yes").bounding_box()
+        tray = page.locator(".ms-trail").bounding_box()
+        assert yes["y"] + yes["height"] <= tray["y"] + tray["height"], "the yes is seen without scrolling"
+        page.locator(".fw-drawn summary").click()
+        assert page.locator(".fw-drawn .fw-card:visible").count() == 0
+        assert seen.wrong == []
+    finally:
+        app.close()
+        stand.close()
+        computers._CURRENT = None

@@ -68,6 +68,8 @@
 
 /* ---- in a chat ---- */
 .fw-chat { max-width: 460px; margin: 8px 0; padding: 14px; border-radius: 14px; background: var(--sink); box-shadow: var(--well); } .fw-chat header { margin-bottom: 10px; } .fw-chat header small { display: block; font-size: var(--s-table); } .fw-chat p { margin: 0 0 8px; } .fw-chat .acts { justify-content: flex-end; margin-top: 10px; }
+.fw-inchat { max-width: 760px; margin: 0 auto; } .fw-drawn { padding-bottom: 6px; } .fw-drawn summary { display: flex; align-items: center; gap: 8px; min-height: 34px; cursor: pointer; list-style: none; } .fw-drawn summary::-webkit-details-marker { display: none; } .fw-drawn summary .ico { flex: none; width: 17px; height: 17px; color: var(--main); }
+.fw-drawn summary b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fw-drawn summary small { flex: none; color: var(--mute); font-size: var(--s-table); } .fw-drawn .fw-chat header { display: none; } .fw-drawn .fw-chat { margin: 2px 0 6px; }
 
 @media (max-width: 1240px) { .fw-things { grid-template-columns: minmax(0, 1fr) 290px; gap: 0 28px; } }
 @media (max-width: 1080px) { .page--flows .fw-top:first-child > .head:first-child { margin-top: 0; padding-right: 0; } }

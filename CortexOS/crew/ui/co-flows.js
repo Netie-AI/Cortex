@@ -319,11 +319,17 @@
     const watch = () => { clearTimeout(t); if (r?.state !== "going" || !el.isConnected) return; t = setTimeout(async () => { try { const now = await api(`/flows/runs/${r.id}?since=${r.tick}`); if (!now.same) { r = now; draw(); } } catch { /* the bar says offline */ } watch(); }, 600); };
     (async () => { try { f = typeof given === "string" ? await api("/flows/" + enc(given)) : given; r = f.run; draw(); setTimeout(watch, 50); } catch { el.remove(); } })(); return el;
   }
+  /* One line for each drawing of a chat. What was drawn a moment ago stands open under it; later it is a line, so that the talk keeps its room. */
+  function drawn(f) {
+    const el = h("details", { class: "fw-drawn" }, h("summary", {}, icon("flows"), h("b", {}, f.name), h("small", {}, f.when))), show = () => { if (el.open && el.children.length === 1) el.append(chatCard(f)); };
+    el.addEventListener("toggle", show); el.open = Date.now() - Co.stamp(f.changed_at) < 6e5; show(); return el;
+  }
   /* A chat draws itself again and again, so each has one element that is kept, asked about at most every three seconds and rebuilt only when something is new. */
   const CHATS = new Map();
   function inChat(room) {
-    const c = CHATS.get(room) || { el: h("div", { class: "fw-inchat", hidden: true }), at: 0, sig: "" }; CHATS.set(room, c); if (Date.now() - c.at < 3000) return c.el; c.at = Date.now();
-    api("/flows/in/" + enc(room)).then((got) => { const sig = JSON.stringify(got.items.map((f) => [f.id, f.tick])); if (sig !== c.sig) { c.sig = sig; c.el.replaceChildren(...got.items.map(chatCard)); c.el.hidden = !got.items.length; } }).catch(() => {}); return c.el;
+    const c = CHATS.get(room) || { el: h("div", { class: "fw-inchat", hidden: true }), at: 0, sig: "", later: 0 }, wait = 3000 - (Date.now() - c.at); CHATS.set(room, c);
+    if (wait > 0) { c.later ||= setTimeout(() => { c.later = 0; if (c.el.isConnected) inChat(room); }, wait); return c.el; } c.at = Date.now();
+    api("/flows/in/" + enc(room)).then((got) => { const sig = JSON.stringify(got.items.map((f) => [f.id, f.tick])); if (sig !== c.sig) { c.sig = sig; c.el.replaceChildren(...got.items.toReversed().map(drawn)); c.el.hidden = !got.items.length; } }).catch(() => {}); return c.el;
   }
   Co.flows = { card: chatCard, inChat, picture: pic };
 
