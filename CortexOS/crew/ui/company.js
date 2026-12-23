@@ -423,7 +423,9 @@ const Co = (() => {
   const FOLD = "co-rail-open";
   function fold(open) {
     $("rail").classList.toggle("is-open", open); $("railFold").setAttribute("aria-expanded", String(open)); $("railFold").querySelector("span").textContent = open ? "Less" : "More"; slide();
-    try { localStorage.setItem(FOLD, open ? "1" : ""); } catch { /* it is only remembered where that is allowed */ }
+  }
+  function foldKept(open) {   /* only what the person pressed is remembered */
+    fold(open); try { localStorage.setItem(FOLD, open ? "1" : ""); } catch { /* it is only remembered where that is allowed */ }
   }
   /* On a phone: every page of the rail that has no place of its own at the foot. */
   function more() { Look.menu($("railMore"), [...document.querySelectorAll("#rail a.rail__extra:not([hidden])")].map((a) => ({ text: a.querySelector("span").textContent, icon: a.dataset.page, on: route().page === a.dataset.page || undefined, run: () => go(a.dataset.page) })), { width: 220 }); }
@@ -437,7 +439,7 @@ const Co = (() => {
     document.querySelectorAll("#rail a[data-page]").forEach((a) => { a.hidden = !pages[a.dataset.page]; });
     Look.start(); $("railMore").onclick = more;
     let open = false; try { open = localStorage.getItem(FOLD) === "1"; } catch { /* folded, then */ }
-    $("railFold").hidden = !document.querySelector("#rail a.rail__rest:not([hidden])"); $("railFold").onclick = () => fold(!$("rail").classList.contains("is-open")); fold(open);
+    $("railFold").hidden = !document.querySelector("#rail a.rail__rest:not([hidden])"); $("railFold").onclick = () => foldKept(!$("rail").classList.contains("is-open")); fold(open);
     slide(); addEventListener("resize", slide);
     $("page").addEventListener("scroll", () => $("bar").classList.toggle("is-over", $("page").scrollTop > 34), { passive: true });
     $("railFind").onclick = $("barFind").onclick = () => Co.find();
