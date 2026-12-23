@@ -50,7 +50,7 @@
       const go = (to) => { at = (to + n) % n; img.alt = `Slide ${at + 1}: ${p.slides[at].title}`; img.src = `${p.file.picture}?n=${at}`; say.textContent = `${at + 1} of ${n}`; };
       img.addEventListener("error", () => { box.replaceChildren(drawn()); }, { once: true }); box.append(img, h("div", { class: "ck-deck__do" }, btn("Back", () => go(at - 1), { class: "btn--small" }), say, btn("Next", () => go(at + 1), { class: "btn--small" }))); go(0); return [box, fileLine(p.file)];
     },
-    image(p) { const img = h("img", { class: "ck-shot", src: p.src, alt: p.alt, onerror: (e) => e.target.replaceWith(h("p", { class: "mute" }, "The picture could not be loaded. Open the page to see it.")) }); return [img, p.shots?.length > 1 && h("div", { class: "acts" }, p.shots.map((s) => btn({ phone: "On a phone", wide: "On a screen" }[s.name] || cap(s.name), () => { img.src = s.src; }, { class: "btn--small" })))]; },
+    page(p) { const frame = h("iframe", { class: "ck-frame", src: p.src, title: `${p.title}, as it will look`, sandbox: "allow-scripts allow-forms allow-modals", referrerpolicy: "no-referrer" }); return [h("div", { class: "switch only-wide ck-size", role: "group", "aria-label": "Size" }, [["", "On a screen"], ["phone", "On a phone"]].map(([v, t]) => h("button", { type: "button", "aria-pressed": String(!v), onclick: (e) => { frame.dataset.size = v; for (const b of e.target.parentNode.children) b.setAttribute("aria-pressed", String(b === e.target)); } }, t))), frame]; },
     film(p) { return [h("video", { class: "ck-film", src: p.src, poster: p.still || null, controls: true, playsinline: true, preload: "metadata", "aria-label": p.title })]; },
   };
   const fileLine = (f) => h("p", { class: "ck-file" }, icon("file"), h("a", { href: f.url, download: f.name }, f.name));
@@ -181,7 +181,7 @@
       const opt = { method: call.method, headers: { "x-crew-shown": `${way} ${e.ref} ${e.look.seal}` } }; if (call.method !== "GET") opt.json = call.body;
       const got = await api(call.path, opt); busy = false; await then(got);
     } catch (x) {
-      busy = false; if (x.status === 409 || x.status === 404) { if (ui === me && cur() === e) await show(S.at, { again: true, note: x.message }); else Co.said(x.message); } else { e.note = (x.status === 0 ? "Not done. " : "") + x.message; if (ui === me && cur() === e) { draw(e, 0); } else Co.said(e.note); e.note = ""; }
+      busy = false; if (x.status) { if (ui === me && cur() === e) await show(S.at, { again: true, note: x.message }); else Co.said(x.message); } else { e.note = "Not done. " + x.message; if (ui === me && cur() === e) { draw(e, 0); } else Co.said(e.note); e.note = ""; }
     } finally { clearTimeout(slow); if (ui === me) { me.root.classList.remove("is-busy"); lock(false); me.foot.querySelector(".ck-wait")?.remove(); } }
   }
   function picked(e, call) {

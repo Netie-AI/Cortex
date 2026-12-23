@@ -779,9 +779,7 @@ def _app(at: At, rid: str) -> Seen:
     if not d or d["is_live"]:
         raise Over(f"Version {a['live']} of this page is live, and nothing changed since." if a["live"] else "There is no draft of this page.")
     checked, first = d["check"], a["live"] is None
-    result: list[dict[str, Any]] = []
-    if checked and checked["shots"]:
-        result.append({"form": "image", "src": f"/crew/apps/{rid}/shot/{d['hash']}/{checked['shots'][-1] if 'wide' not in checked['shots'] else 'wide'}", "alt": a["title"], "shots": [{"name": v, "src": f"/crew/apps/{rid}/shot/{d['hash']}/{v}"} for v in checked["shots"]]})
+    result = [{"form": "page", "src": f"/crew/apps/{rid}/look/draft/", "title": a["title"]}]  # the draft itself, shut in as the real one is; the yes is bound to its hash
     bad = [x for x in (checked or {}).get("lines", []) if x["ok"] is False]
     for_all = a["audience"] == apps.COMPANY
     look = made(
@@ -789,9 +787,7 @@ def _app(at: At, rid: str) -> Seen:
         yes=press("Ship it", [f"{'Everybody in the company' if for_all else 'Only you'} can open this version at its link from then on.", "This is its first version. The link can be closed again." if first else f"Version {a['live']} is kept, and going back to it is one press.", "Nobody outside the company can open it."], call(f"/apps/{rid}/ship", {"hash": d["hash"]})), no=None,
         change={"hint": "Such as: put the phone number on top", "call": call(f"/apps/{rid}", {"seen": d["n"]}, "PATCH"), "key": "ask", "will": "The page is made again with your change and shown to you here."}, links=[{"text": a["title"], "go": f"apps/{rid}"}], twice=True,
     )  # fmt: skip
-    if not checked:
-        look["stop"] = "This page was not looked at in a browser yet. Open it and press Check first."
-    elif bad and not all(x["may"] for x in bad):
+    if bad and not all(x["may"] for x in bad):
         look["stop"] = f"It cannot be shipped yet. {next(x['said'] for x in bad if not x['may'])}"
     elif bad:
         look["stop"] = f"{bad[0]['said']} Open the page to ship it all the same."
@@ -799,7 +795,7 @@ def _app(at: At, rid: str) -> Seen:
         look["asked"] = {"who": d["by"], "words": str(d.get("words") or ""), "at": d["at"], "itself": ""}
         look["changed"] = [str(x) for x in d["different"]] or ([] if not first else ["It was never shipped before."])
         look["steps"] = [{"text": x["said"], "ok": x["ok"] is not False, "why": "", "at": (checked or {}).get("at") or "", "read": [], "made": []} for x in (checked or {}).get("lines", [])]
-        look["unknown"] = [str(x) for x in d.get("left") or []] + ["Which AI model wrote it is not written down." if d.get("wrote") else "Whether an AI model wrote it is not written down."]
+        look["unknown"] = [str(x) for x in d.get("left") or []] + (["Nobody has looked at it in a browser yet. That is done when you ship it, and it stays here when something is wrong."] if not checked or not checked["ran"] else []) + ["Which AI model wrote it is not written down." if d.get("wrote") else "Whether an AI model wrote it is not written down."]
         look["numbers"] = [figure(at.view(), str(x["figure"])) for x in _figures_in(d.get("spec"))]
     return look
 

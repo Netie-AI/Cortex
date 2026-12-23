@@ -80,7 +80,7 @@ def test_a_line_somebody_wrote_in_meanwhile_is_shown_again(app: Joined) -> None:
     old, store = look(app.owner, ref), docs_store.current()
     kept = store.get(doc)
     blocks = [{**b, "t": b["t"] + " Ask Mei."} if "cold room" in docs_text.text_of(b) else b for b in kept["blocks"]]
-    got = app.ben.post(f"/crew/docs/{doc}/save", json={"nonce": "a1b2c3d4", "version": kept["version"], "title": kept["title"], "blocks": blocks})
+    got = app.ben.post(f"/crew/docs/{doc}/save", json={"nonce": "a1b2c3d4", "base": kept["blocks"], "base_title": kept["title"], "title": kept["title"], "blocks": blocks})
     assert got.status_code == 200, got.text
     assert press(app.owner, old).status_code == 409 and "4 degrees" not in store.get(doc)["blocks"][1]["t"]
     new = look(app.owner, ref)
@@ -384,7 +384,7 @@ def test_a_doc_that_somebody_wrote_in_since_is_not_put_back_over_their_words(app
     way = app.owner.get(f"/crew/check/said/{kept['id']}/back").json()
     assert way["call"]["path"].endswith("/restore")
     now = docs_store.current().get(doc)
-    app.ben.post(f"/crew/docs/{doc}/save", json={"nonce": "a1b2c3d5", "version": now["version"], "title": "New name", "blocks": now["blocks"]})
+    app.ben.post(f"/crew/docs/{doc}/save", json={"nonce": "a1b2c3d5", "base": now["blocks"], "base_title": now["title"], "title": "New name", "blocks": now["blocks"]})
     way = app.owner.get(f"/crew/check/said/{kept['id']}/back").json()
     assert way["call"] is None and "Somebody changed the doc since" in way["why"]
 
@@ -461,3 +461,60 @@ def test_a_part_that_cannot_be_read_is_named_and_the_others_stay(app: Joined, mo
     monkeypatch.setattr(tables_store, "current", broken)
     got = app.owner.get("/crew/check/more").json()
     assert got["lost"] == ["Suggestions in tables"] and [i["kind"] for i in got["items"]] == ["doc"]
+
+
+# -- the kinds that need more to be there ------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def more(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    from CortexOS.crew import computers
+    from tests.test_crew_computers import TOKEN, Stand
+
+    stand = Stand()
+    (tmp_path / "token").write_text(TOKEN)
+    monkeypatch.setenv(computers.LIST_ENV, f"One=http://127.0.0.1:{stand.port}")
+    monkeypatch.setenv(computers.TOKEN_ENV, str(tmp_path / "token"))
+    monkeypatch.setattr(computers, "_CURRENT", None)
+    made = Joined(tmp_path / "crew", monkeypatch)
+    pointer_hands._moved = 0.0
+    try:
+        yield made, dev.fill_more(made, stand)
+    finally:
+        made.close()
+        stand.close()
+        computers._CURRENT = None
+
+
+def test_the_yes_of_every_other_kind_is_taken_by_its_own_route_and_most_go_back(more: Any) -> None:
+    app, refs = more
+    assert set(refs) == {"question", "skill", "plan", "orders", "web", "booking", "app", "trail", "computer"}
+    back = {}
+    for kind, ref in refs.items():
+        seen = look(app.owner, ref)
+        assert seen["state"] == "waiting" and seen["result"] and "None" not in seen["say"], (kind, seen)
+        assert app.owner.get("/crew/check/still", params={"ref": ref, "seal": seen["seal"]}).json()["same"], kind
+        [one] = app.owner.get("/crew/check/together", params={"refs": ref}).json()["items"]
+        assert one["why"], kind
+        if kind == "app":  # no browser looked at it here, so it cannot be shipped from here
+            got = press(app.owner, seen)
+            assert got.status_code == 422 and "Nothing was shipped" in got.text, got.text
+            after = look(app.owner, ref)
+            assert after["state"] == "waiting" and any(not s["ok"] for s in after["steps"]) and after["stop"]
+            continue
+        if kind == "trail":
+            c = seen["choices"]
+            got = app.owner.post("/crew" + c["call"]["path"], json={"claim": c["options"][0]["id"], "words": ""}, headers={"x-crew-shown": f"yes {ref} {seen['seal']}"})
+        else:
+            assert seen["yes"]["will"] and not seen["stop"], (kind, seen["stop"])
+            got = press(app.owner, seen)
+        assert got.status_code == 200, (kind, got.text)
+        assert look(app.owner, ref)["state"] == "over", kind
+        kept = said(app.owner, {**seen, "yes": seen["yes"] or {"call": seen["choices"]["call"]}}, "yes", got)
+        assert kept.status_code == 201, (kind, kept.text)
+        back[kind] = kept.json()["back"]
+        if back[kind]:
+            c = app.owner.get(f"/crew/check/said/{kept.json()['id']}/back").json()["call"]
+            undone = app.owner.request(c["method"], "/crew" + c["path"], json=c["body"])
+            assert undone.status_code == 200, (kind, undone.text)
+    assert back == {"question": False, "skill": True, "plan": True, "orders": True, "web": False, "booking": True, "trail": False, "computer": False}

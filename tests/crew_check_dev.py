@@ -144,6 +144,50 @@ def fill(app: Joined, *, mail: bool = True) -> dict[str, Any]:
     return out
 
 
+def fill_more(app: Joined, stand: Any = None) -> dict[str, str]:
+    """The kinds that need more to be there: the name of one of each. ``stand`` is a stand-in for a helper's computer."""
+    from CortexOS.crew import company, netie_loop, plan_book, skills_store, tables_store, web_store
+    from CortexOS.crew.web_store import By
+
+    out: dict[str, str] = {}
+    space = app.private(app.owner)
+    app.say(app.owner, space, "please write this down", call("add_task", title="Order chairs", detail="Twelve"), "I asked you first.")
+    out["question"] = f"question/{app.owner.get('/crew/questions').json()[-1]['id']}"
+    store = skills_store.current()
+    sid = store.new({"title": "Monthly count", "what": "Counts the shelves", "when": "At the end of a month", "steps": ["Print the list", "Count"]}, "Olga Owner")["id"]
+    out["skill"] = f"skill/{sid}/{store.propose(sid, {'lesson': {'failed': 'The cold room was left out', 'cause': 'It is not on the list', 'rule': 'Count the cold room too'}}, 'The cold room was missing', 'helper:Stock clerk', '')}"
+    job = company.live.create("projects", {"title": "Shop refit"}, "Olga")["id"]
+    for t in ("Paint", "Lights"):
+        company.live.create("tasks", {"title": t, "project_id": job}, "Olga")
+    last = company.live.find("tasks", q="Lights", limit=1)["items"][0]["id"]
+    plan_book.run_tool("plan_propose", {"project": job, "why": "It takes longer", "changes": [{"id": last, "days": 4}]}, "Planner")
+    out["plan"] = f"plan/{app.owner.get('/crew/schedule/proposals').json()['items'][0]['id']}"
+    app.say(app.owner, "", "Remember that our warehouse is in Klang", "Noted.")
+    netie_loop.current().brain.propose_instructions()
+    out["orders"] = f"orders/{app.owner.get('/crew/netie/instructions').json()['proposal']['version']}"
+    out["web"] = f"web/{web_store.current().ask('search', 'Sinar Jaya chairs price', [{'kind': 'customer', 'text': 'Sinar Jaya'}], By('helper:Desk helper', '', helper(app, 'Desk helper')))['id']}"
+    page = app.owner.post("/crew/calendar/pages", json={"title": "Visit the showroom", "hours": {str(d): [["00:00", "23:30"]] for d in range(7)}}).json()
+    link = app.owner.post(f"/crew/calendar/pages/{page['id']}/link", json={"on": True}).json()["link"]
+    from CortexOS.crew import calendar_store
+
+    cal = calendar_store.current()
+    slot = next(v for v in cal.free(cal.page(page["id"]), date.today() + timedelta(days=2), date.today() + timedelta(days=9)).values() if v)[0]
+    app.owner.post(f"/book/{link}", data={"t": str(slot), "once": "a", "name": "Visitor One", "email": "one@example.com"}, follow_redirects=False)
+    out["booking"] = f"booking/{app.owner.get('/crew/calendar/bookings').json()['bookings'][0]['id']}"
+    made = app.owner.post("/crew/apps", json={"ask": "a price calculator"}).json()
+    out["app"] = f"app/{made['id']}"
+    tables_store.current()
+    app.owner.post("/crew/trail/campaign", json={"offer": "Free delivery until the end of the month"})
+    out["trail"] = "trail/" + app.until(lambda: next((t["id"] for t in app.owner.get("/crew/trail?kind=campaign").json()["items"] if t["ask"]), None))
+    if stand is not None:
+        app.say(app.owner, "", "look at the shop", call("computer_do", steps=[{"do": "open", "url": "https://shop.example.com/"}]), "It is open.")
+        stand.hold("h1")
+        stand.next = [{"did": "Pressed", "url": "https://shop.example.com/cart", "title": "Cart", "notes": ["HELD h1: this press sends something."], "text": ""}]
+        app.say(app.owner, "", "press it", call("computer_do", steps=[{"do": "press", "ref": "r1"}]), "I asked you.")
+        out["computer"] = f"computer/{app.owner.get('/crew/computers/asks').json()['asks'][0]['id']}"
+    return out
+
+
 def many(app: Joined, n: int) -> None:
     from CortexOS.crew import company
 
