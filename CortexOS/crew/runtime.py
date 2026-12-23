@@ -18,9 +18,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import os
 import re
 import sqlite3
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -55,6 +57,12 @@ from CortexOS.crew.store import CrewStore
 COMPARE_DIFF_PREVIEW = 1200
 
 # Colors follow the Constructor desk roster (CortexOS/connectors/agents.py).
+log = logging.getLogger(__name__)
+
+#: A line that dropped, by the names litellm gives it. A refusal, a wrong key or a limit is none.
+_LINE_DROPPED = re.compile(r"MidStreamFallbackError|APIConnectionError|ServiceUnavailableError|InternalServerError|Connection(?:Reset|Refused)?Error")
+RETRY_AFTER_S = 2.0
+
 AGENT_COLORS = ["#388bfd", "#f778ba", "#39d353", "#f85149", "#d29922", "#58a6ff", "#8b949e"]
 MANAGER_COLOR = "#4e6b16"
 
@@ -1371,6 +1379,37 @@ class CrewRuntime:
 
     # -- run lifecycle -----------------------------------------------------
 
+    async def _ask(
+        self,
+        model: str,
+        messages: list[dict[str, Any]],
+        *,
+        stream_cb: Callable[[str], Awaitable[None]] | None = None,
+        **how: Any,
+    ) -> LLMResult:
+        """One turn of the model. A line that drops before the first word is tried once more.
+
+        Nothing was said and no tool was asked for yet, so nothing can happen twice. After a
+        first word, and for every other refusal, the run fails as before and says so.
+        """
+        spoke = False
+
+        async def heard(text: str) -> None:
+            nonlocal spoke
+            spoke = True
+            if stream_cb is not None:
+                await stream_cb(text)
+
+        cb = heard if stream_cb is not None else None
+        try:
+            return await self._llm(model, messages, stream_cb=cb, **how)
+        except LLMError as exc:
+            if spoke or not _LINE_DROPPED.search(str(exc)):
+                raise
+            log.warning("crew: the line to the model dropped before a word, once more")
+            await asyncio.sleep(RETRY_AFTER_S)
+            return await self._llm(model, messages, stream_cb=cb, **how)
+
     async def _manager_run(
         self,
         ctx: RunContext,
@@ -1634,7 +1673,7 @@ class CrewRuntime:
 
                 stream_cb = _cb
 
-            result: LLMResult = await self._llm(
+            result = await self._ask(
                 model,
                 messages,
                 tools=self._toolspecs(is_manager, row),
