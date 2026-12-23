@@ -18,7 +18,8 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
 
-from CortexOS.crew import flow_steps, netie_work
+from CortexOS.crew import constructor, constructor_words, flow_steps, netie_work
+from CortexOS.crew.constructor import Onto
 from CortexOS.crew.netie_brain import BrainError, against_rules, clean, plain_key
 from CortexOS.crew.netie_work import ACTIONS, DAYS, MAKES, PASSED, Ask, find_column, human
 
@@ -45,6 +46,9 @@ class World:
     customers: Callable[[str], list[tuple[str, str]]] = lambda _t: []  # words -> (id, name) of those named in them
     can: Callable[[str], str] = flow_steps.missing  # why a step cannot be used now, or nothing
     model: bool = False
+    onto: Callable[[], Onto] = Onto  # the company's own map in DMS, asked for only when a step or a sentence needs it
+    things_first: bool = False  # on the Constructor page a word means a thing of that map before anything else
+    had: frozenset[str] = frozenset()  # steps on that map that stood here before this change: they are not judged again
 
 
 # -- small changes to a graph ------------------------------------------------------------------------
@@ -121,6 +125,21 @@ def also_make(body: Mapping[str, Any], sid: str, does: str, given: Mapping[str, 
     return _sorted(new)
 
 
+def add_source(body: Mapping[str, Any], does: str, given: Mapping[str, Any]) -> Body:
+    """One more thing to read beside what is there, shown as its own part."""
+    if gives(does) != "table" or any(v in PASSED for v, _ in takes(does).values()):
+        raise BrainError("That does not fit there.")
+    new = copy(body)
+    sid = new_id(new)
+    new["steps"].append({"id": sid, "does": does, "with": dict(given)})
+    return also_make(_sorted_loose(new), sid, "show_rows", {})
+
+
+def _sorted_loose(body: Body) -> Body:
+    """The new step first, so that the end of the work is still found at the end."""
+    return {**body, "steps": [body["steps"][-1], *body["steps"][:-1]]}
+
+
 def last_of(body: Mapping[str, Any]) -> dict[str, Any]:
     used = {r for s in body["steps"] for r in refs(s).values()}
     return next(s for s in reversed(body["steps"]) if s["id"] not in used)
@@ -139,7 +158,7 @@ def swap(body: Mapping[str, Any], sid: str, does: str, given: Mapping[str, Any])
             with_[k] = {"from": hit[1]}
             came.remove(hit)
     for k, v in step["with"].items():  # the same words in the same input are kept
-        if k in takes(does) and takes(does)[k][0] not in PASSED and not isinstance(v, Mapping) and k not in with_ and k not in {"which", "day", "title", "is", "column", "by"}:
+        if k in takes(does) and takes(does)[k][0] not in PASSED and not isinstance(v, Mapping) and k not in with_ and k not in {"which", "day", "title", "is", "column", "by", "called", "only"}:
             with_[k] = v
     step["does"], step["with"] = does, with_
     return _sorted(_without_loose(new, sid))
@@ -213,6 +232,8 @@ def columns(body: Mapping[str, Any], world: World) -> dict[str, list[str] | None
         elif does == "count_by":
             by = find_column(came, str(w.get("by") or "")) if came else None
             out[s["id"]] = [by, "how_many"] if by else None
+        elif does in constructor.STEPS:
+            out[s["id"]] = constructor_words.columns(s, world.onto())
         elif "table" in w:
             out[s["id"]] = came
         else:
@@ -398,6 +419,8 @@ def look(body: Body, world: World) -> list[str]:
             if not hit:
                 wrong.append(f'{named}: there is no doc "{clean(w["name"], 60)}".')
             w["name"] = world.docs.get(hit, w["name"])
+        elif s["does"] in constructor.STEPS:
+            wrong += [f"{named}: {why}" for why in constructor_words.settle(s, world.onto(), world.had)]
         elif s["does"] == "draft_email" and w.get("customer"):
             hits = world.customers(str(w["customer"]))
             if len(hits) != 1:
@@ -519,19 +542,21 @@ def _near(word: str, names: Iterable[str] = ()) -> str:
     return near if best >= 0.84 else word
 
 
-def plain(sentence: str, known: Iterable[str] = ()) -> str:
-    """One line in small letters, other languages and typing mistakes read as the words the rules know. ``known``: names that stay."""
+def plain(sentence: str, known: Iterable[str] = (), keep: Iterable[str] = ()) -> str:
+    """One line in small letters, other languages and typing mistakes read as the words the rules know. ``known``: names that stay, and that a typing
+    mistake may mean. ``keep``: names that only stay: nothing is read as one of them but itself."""
     text = re.sub(r"n['\u2019`]t\b", "nt", f" {sentence.casefold()} ").replace("\u2019", "'").replace("`", "'")
     text = re.sub(r"\beveryday\b", "every day", re.sub(r"\b(?:dont|do not)\b", "not", text))
-    keep = {w for n in known for w in plain_key(n).split()}
-    names = [w for w in keep if len(w) > 4 and w.isascii()]
+    stay = {w for n in known for w in plain_key(n).split()}
+    names = [w for w in stay if len(w) > 4 and w.isascii()]
+    stay |= {w for n in keep for w in plain_key(n).split()}
     for k in sorted(_OTHER, key=len, reverse=True):
         if not k.isascii():
             text = text.replace(k, _OTHER[k])
-        elif k in text and k not in keep:
+        elif k in text and k not in stay:
             text = re.sub(rf"\b{re.escape(k)}\b", _OTHER[k], text)
     text = re.sub(r"[^\w\s,.;:'\"%&?-]", " ", text)
-    return " ".join(re.sub(r"[a-z]+", lambda m: m[0] if m[0] in keep else _near(m[0], names), text).split())
+    return " ".join(re.sub(r"[a-z]+", lambda m: m[0] if m[0] in stay else _near(m[0], names), text).split())
 
 
 def _count(text: str) -> int:
@@ -595,7 +620,15 @@ def _figure(world: World, pattern: str, kinds: tuple[str, ...] = ("table", "tota
 
 
 def _sources(t: str, world: World) -> list[tuple[str, dict[str, Any]]]:
-    """What to read, in the order it is spoken of."""
+    """What to read, in the order it is spoken of. A thing of the company's own map comes first on the Constructor page, and elsewhere only where nothing else was meant."""
+    if world.things_first:
+        mine, rest = constructor_words.named_in(t, world.onto(), strict=True)
+        others = _own_sources(rest, world) if rest else []
+        return [*mine, *(o for o in others if o not in mine)][:3]
+    return _own_sources(t, world) or constructor_words.named_in(t, world.onto())[0][:3]
+
+
+def _own_sources(t: str, world: World) -> list[tuple[str, dict[str, Any]]]:
     out: list[tuple[int, str, dict[str, Any]]] = []
 
     def add(pattern: str, does: str, **given: Any) -> bool:
@@ -792,6 +825,8 @@ def _name(sources: list[tuple[str, dict[str, Any]]], makes: list[tuple[str, dict
         first = world.docs.get(given["name"], given["name"])
     elif does in {"ask_data", "research"}:
         first = clean(given["question"], 50).rstrip("?")
+    elif does in constructor.STEPS:
+        first = constructor_words.title({"does": does, "with": given}, world.onto())
     else:
         first = _NAMES.get((does, given.get("which", ""))) or _NAMES.get((does, "")) or ACTIONS[does][0]
     return first + (", one line each" if "write_lines" in kinds else ", in short" if "write_note" in kinds else "")
@@ -799,8 +834,7 @@ def _name(sources: list[tuple[str, dict[str, Any]]], makes: list[tuple[str, dict
 
 def by_rules(sentence: str, world: World) -> tuple[Body, list[str]]:
     """The workflow a plain sentence means, and what to say about it. Refused in plain words when nothing fits."""
-    names = [*(x["name"] for x in world.tables.values()), *world.docs.values()]
-    t = plain(sentence, names)
+    t = plain(sentence, [*(x["name"] for x in world.tables.values()), *world.docs.values()], constructor_words.names(world.onto()))
     never, t = stops(t)
     notes = [n for _, n, _, _ in never]
     at, days, more = when(t)
@@ -854,6 +888,8 @@ def by_rules(sentence: str, world: World) -> tuple[Body, list[str]]:
             drafts.append(put(make, about="what was said" if sources and sources[0][0] == "read_room" else "the main points", talk={"from": talk}))
     if talk and not drafts:
         drafts.append(put("write_note", about="what the team said" if any(d == "read_room" for d, _ in sources) else "the main points", talk={"from": talk}))
+    if not drafts and world.things_first:
+        raise NotDrawn(*constructor_words.not_there(t, world.onto()))
     if not drafts:
         raise NotDrawn("Netie did not understand what to look at. Name it, such as late jobs, customers, deals, the calendar, or one of your tables.", nearest(sentence))
     if len(drafts) > 1:
@@ -871,6 +907,8 @@ def _about(does: str, given: Mapping[str, Any], world: World) -> str:
         return str(world.tables[given["name"]]["name"])
     if does in {"ask_data", "research"}:
         return str(given["question"])
+    if does in constructor.STEPS:
+        return constructor_words.title({"does": does, "with": given}, world.onto())
     return {("read_tasks", "late"): "a job that is late", ("read_tasks", "today"): "what is due today", ("read_customers", "quiet"): "hearing from them again", ("read_deals", "stuck"): "the open quote", ("read_deals", ""): "the open quote", ("look_at_stock", "waiting"): "the goods they wait for"}.get((does, str(given.get("which") or "")), ACTIONS[does][0].lower().removeprefix("read "))
 
 
@@ -892,6 +930,8 @@ _ABOUT = {
     "make_slides": " Always about this company's own business figures, never about other rows: for those use slides_of_list.",
     "research": " Each row is one thing that was found, with its page. It can go into show_rows, slides_of_list or write_note.",
     "read_figures": " This company's own business figures, only for make_slides.",
+    "read_thing": " thing is an id of 'things confirmed in its data'. beside: a thing it is linked to. only: a few words that say which ones. When the wanted thing is not in that list, answer cannot and name it: never take another one.",
+    "read_measure": " measure is an id of 'figures confirmed in its data'. by: the id of a thing it can be split by. down: largest first. When the wanted figure is not in that list, answer cannot and name it.",
 }
 
 
@@ -911,6 +951,7 @@ def _have(sentence: str, world: World) -> dict[str, Any]:
         "figures": [{"id": i, "title": f["title"], "columns": f["columns"][:14]} for i, f in list(world.figures.items())[:40]],
         "tables": [{"name": t["name"], "columns": t["columns"][:14]} for t in list(world.tables.values())[:40]],
         "docs": list(world.docs.values())[:40], "customers named in it": [{"id": i, "name": n} for i, n in world.customers(sentence)[:5]],
+        **constructor_words.for_a_model(sentence, world.onto()),
     }  # fmt: skip
 
 
@@ -940,13 +981,15 @@ def draw(sentence: str, world: World, ask: Ask | None) -> tuple[Body, list[str],
         raise NotDrawn("Say in a sentence what to look at and what to make of it.", nearest(""))
     if against_rules(sentence):
         raise NotDrawn("Netie prepares and you decide: nobody can change that rule from here.", nearest(sentence))
-    t = plain(sentence, [x["name"] for x in world.tables.values()])
+    t = plain(sentence, [x["name"] for x in world.tables.values()], constructor_words.names(world.onto()))
     never, left = stops(t)
     if never and never[0][0] != "send" and not _sources(left, world) and not _makes(left, world):
         raise NotDrawn(never[0][2], never[0][3])  # only what must not happen was asked for: no model is asked about that
     if never and never[0][0] == "send" and not _sources(left, world) and not _makes(left, world) and len(left.split()) < 4:
         raise NotDrawn(never[0][2], never[0][3])
     why = ""
+    if world.things_first:  # what is named and not confirmed is refused here, before a model could take something else for it
+        constructor_words.named_in(left, world.onto(), strict=True)
     if ask is not None:
         made, why = _asked(ask, _RULES.format(steps=_menu(world), most=MOST_STEPS), {"sentence": sentence, "this company has": _have(sentence, world)}, world)
         if made is not None:
@@ -955,7 +998,7 @@ def draw(sentence: str, world: World, ask: Ask | None) -> tuple[Body, list[str],
                 made = {**made, "at": at, "days": days}
             elif not at and made["at"] and not re.search(r"\b(?:every|each|daily|weekly|always)\b|\d", t):
                 made = {**made, "at": "", "days": []}  # nobody asked for it to come back
-            return made, [*(n for _, n, _, _ in never), *(m for m in more if "month" in m or made["at"] == at)], "model"
+            return made, [*constructor_words.not_said(made, t, world.onto()), *(n for _, n, _, _ in never), *(m for m in more if "month" in m or made["at"] == at)], "model"
     try:
         body, notes = by_rules(sentence, world)
     except NotDrawn as exc:
@@ -1012,7 +1055,7 @@ def change(body: Mapping[str, Any], words: str, world: World, ask: Ask | None) -
         raise BrainError("Say what to change.")
     if why := against_rules(words):
         raise BrainError(why)
-    t = plain(words, [x["name"] for x in world.tables.values()])
+    t = plain(words, [x["name"] for x in world.tables.values()], constructor_words.names(world.onto()))
     never, left = stops(t)
     if never and (never[0][0] != "send" or len(left.split()) < 3):
         raise NotDrawn(never[0][1] if never[0][0] == "send" else never[0][2])
@@ -1099,6 +1142,9 @@ def _changed(body: Body, words: str, t: str, world: World) -> Body | None:
             body["at"], heard = said_time or body["at"] or at or "08:00", True
         elif said_time:
             body["at"], heard = said_time, True
+    if not less and not heard and body == was and (more := constructor_words.named_in(t, world.onto(), strict=world.things_first)[0]):
+        for does, given in more:  # a thing of the map that is not in it yet is read beside the rest
+            body = add_source(body, does, given)
     return None if not heard and {k: body[k] for k in ("name", "at", "days", "steps")} == {k: was[k] for k in ("name", "at", "days", "steps")} else body
 
 
@@ -1122,7 +1168,11 @@ def fields(body: Mapping[str, Any], sid: str, does: str, world: World, given: Ma
         row: dict[str, Any] = {"name": k, "label": _FIELD_WORDS.get(k, human(k).capitalize()), "kind": {"text": "words", "list": "columns", "yes or no": "yes"}.get(kind, kind), "must": must, "value": given.get(k, "")}
         if does == "keep_soon" and k == "days":
             row["label"] = "Within how many days"
-        if k in flow_steps.choices(does):
+        if does in constructor.STEPS:
+            if k == "called":  # the name it was drawn with is ours to keep
+                continue
+            row |= constructor_words.field(does, k, given, world.onto())
+        elif k in flow_steps.choices(does):
             row |= {"kind": "choice", "options": [{"value": v, "text": t[:1].upper() + t[1:]} for v, t in flow_steps.choices(does)[k].items()]}
         elif k == "figure":
             row |= {"kind": "choice", "options": [{"value": i, "text": f["title"]} for i, f in world.figures.items()]}
@@ -1159,6 +1209,8 @@ def _guess(does: str, came: list[str] | None, body: Mapping[str, Any], world: Wo
             out[k] = body["name"]
         elif does == "ask_person":
             out[k] = "Shall I go on with these?"
+        elif does in constructor.STEPS:
+            out[k] = next(iter(world.onto().usable(constructor.STEPS[does][0])), "")
         elif k == "figure" and world.figures:
             out[k] = next(iter(world.figures))
         elif k == "name" and (world.tables if does == "read_table" else world.docs):

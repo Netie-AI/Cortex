@@ -73,7 +73,8 @@ def _table(rows: list[Any]) -> str:
     return f"\n\n{note}\n{buf.getvalue()}"
 
 
-def run(question: str) -> str:
+def reply(question: str, space: str = "") -> dict[str, Any] | str:
+    """The whole answer as DMS sent it, or why there is none. ``space``: the company it is asked for, when that is not the open one."""
     text = (question or "").strip()
     if not text:
         return "DENIED: ask_business needs a question"
@@ -88,7 +89,7 @@ def run(question: str) -> str:
     where = urlsplit(base)
     if where.scheme != "http" or where.hostname not in {"127.0.0.1", "localhost", "::1"}:
         return "DENIED: CREW_DMS_URL must be an address on this computer"
-    body = {"question": text, "space_id": os.environ["CREW_DMS_SPACE"].strip()}
+    body = {"question": text, "space_id": space or os.environ["CREW_DMS_SPACE"].strip()}
     request = urllib.request.Request(  # noqa: S310 - checked above: http on this computer only
         base + "/v1/chat/ask",
         data=json.dumps(body).encode("utf-8"),
@@ -96,17 +97,24 @@ def run(question: str) -> str:
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
     try:
-        with opener.open(request, timeout=TIMEOUT_S) as reply:
-            got = json.loads(reply.read().decode("utf-8", "replace"))
+        with opener.open(request, timeout=TIMEOUT_S) as answer:
+            got = json.loads(answer.read().decode("utf-8", "replace"))
     except urllib.error.HTTPError as exc:
         return f"DENIED: the business data refused the question (code {exc.code})"
     except (OSError, ValueError) as exc:
         return f"DENIED: the business data did not answer ({type(exc).__name__})"
     if not isinstance(got, dict) or not str(got.get("text") or "").strip():
         return "DENIED: the business data sent no answer"
-    answer = str(got["text"]).strip()
     if got.get("demo_fallback_used"):
         return "DENIED: only sample data answered, not the company's own"
+    return got
+
+
+def run(question: str) -> str:
+    got = reply(question)
+    if isinstance(got, str):
+        return got
+    answer = str(got["text"]).strip()
     badge = str(got.get("badge") or "").strip().lower()
     if got.get("abstained") or badge in REFUSED:
         return f"NO ANSWER from the business data: {answer}"[:OUT_CHARS]
