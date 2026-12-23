@@ -227,7 +227,7 @@ def test_a_form_waits_and_one_yes_sends_exactly_that_once(box: TestBox) -> None:
     assert "HELD" in said(got) and "A person has to say yes" in said(got) and not box.site.sent()
     card = box.box.browser.waiting()[0]
     assert card["page"] == SHOP + "/contact" and card["to"] == SHOP + "/send" and card["button"] == "Next" and card["pressed"]
-    assert [(f["name"], f["value"], f["unseen"]) for f in card["fields"]] == [("Your name", "Ali", False), ("Email", "", False), ("Topic", "1", False), ("Message", "Hello there", False), ("campaign", "sneaky-42", True)]
+    assert [(f["name"], f["value"], f["unseen"]) for f in card["fields"]] == [("Your name", "Ali", False), ("Email", "", False), ("Topic", "A question (1)", False), ("Message", "Hello there", False), ("campaign", "sneaky-42", True)]
     assert "waits for a person" in refused(box, "press", ref="r1")
     assert box.box.answer({"hold": card["id"], "digest": "0" * 64, "yes": True})["why"] == "other" and not box.site.sent()
     assert box.box.answer({"hold": card["id"], "digest": card["digest"], "yes": True})["status"] == 200

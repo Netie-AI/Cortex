@@ -178,6 +178,9 @@ def shown(pairs: Iterable[tuple[str, str]], on_page: Mapping[str, Mapping[str, A
         seen = on_page.get(name) or {}
         secret = bool(seen.get("secret")) or is_secret({"name": name}, str(seen.get("label") or "")) or bool(re.fullmatch(r"[\d\s-]+", value) and is_card(value))
         said = "" if secret else clean(no_cards(hide(value)), VALUE)
+        chosen = str((seen.get("choices") or {}).get(value) or "")
+        if chosen and chosen != value and not secret:  # the page sends a number for what a person chose by its name
+            said = f"{clean(chosen, 80)} ({said})"
         out.append({"name": clean(seen.get("label") or name, 120), "field": clean(name, 120), "value": said, "cut": not secret and len(value) > VALUE, "secret": secret, "unseen": bool(on_page) and not seen.get("visible", False)})
     return out, more
 

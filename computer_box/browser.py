@@ -78,7 +78,7 @@ _FIELDS = """() => {
   const label = (i) => { const c = i.labels?.[0]?.cloneNode(true); c?.querySelectorAll("select,textarea,button,option").forEach((x) => x.remove()); return c?.textContent.trim() || i.getAttribute("aria-label") || i.placeholder || ""; };
   const out = {}, walk = (root) => { for (const i of root.querySelectorAll("*")) { if (i.shadowRoot) walk(i.shadowRoot); if (!i.matches("input,select,textarea") || !i.name) continue;
     const r = i.getBoundingClientRect(), s = getComputedStyle(i), group = i.type === "radio" || i.type === "checkbox";
-    out[i.name] = out[i.name] || { label: (group && i.type === "radio" ? "" : label(i)).replace(/\\s+/g, " ").slice(0, 120), secret: i.type === "password",
+    out[i.name] = out[i.name] || { label: (group && i.type === "radio" ? "" : label(i)).replace(/\\s+/g, " ").slice(0, 120), secret: i.type === "password", choices: i.tagName === "SELECT" ? Object.fromEntries([...i.options].slice(0, 300).map((o) => [o.value, (o.label || o.text).trim().slice(0, 80)])) : null,
       visible: i.type !== "hidden" && (group || r.width > 2 && r.height > 2) && s.visibility !== "hidden" && s.display !== "none" }; } };
   walk(document); return out; }"""
 _CHOOSE = """function (want) {
@@ -463,6 +463,8 @@ class Browser:
         """Why an address that is only opened would still do something. Nothing when it is a plain read."""
         fresh = now - tab.press_at < PRESS_S
         main = kind == "Document" and p.get("frameId") == tab.id
+        if tab.typed and (fresh or _site(url) != _site(tab.url)) and (words := gate.carries(url, tab.typed)):
+            return f'The address takes along what was typed: "{clean(words, 60)}".'
         if gate.is_static(url):
             return ""
         if (arm := tab.arm) and fresh and (not arm["url"] or url.split("?")[0].split("#")[0] == arm["url"]) and (kind in {"Document", "XHR", "Fetch", "EventSource"} or "?" in url):
@@ -472,8 +474,6 @@ class Browser:
             before = p.get("redirectedRequestId")
             if word and not (before and _site(url) == _site(tab.url)):
                 return f'It opens an address that says "{word}".'
-        if tab.typed and (fresh or _site(url) != _site(tab.url)) and (words := gate.carries(url, tab.typed)):
-            return f'The address takes along what was typed: "{clean(words, 60)}".'
         return ""
 
     def _hold(self, tab: Tab, p: Mapping[str, Any], method: str, url: str, kind: str, headers: Mapping[str, str], why: str, now: float) -> None:
@@ -647,6 +647,9 @@ class Browser:
             if (options := self._select_at(tab, x, y)) is not None:
                 return {"select": options}
             self._click(tab, x, y, int(_number(what.get("times"), 3, 1)))
+        elif kind in {"down", "up"}:  # to pull something, or to hold it
+            self._before_send()
+            self._call("Input.dispatchMouseEvent", {"type": "mousePressed" if kind == "down" else "mouseReleased", "x": x, "y": y, "button": "left", "buttons": 1 if kind == "down" else 0, "clickCount": 1}, tab.sid)
         elif kind == "choose":
             self._before_send()
             self._choose_at(tab, x, y, int(_number(what.get("n"), 5000)))
@@ -947,6 +950,9 @@ class Browser:
             did = how(tab, step)
         finally:
             self.answer = False
+        if step.get("quiet") is True and not self._stuck(self._tab()):  # more steps follow, and the last of them looks at the page
+            here = self._tab()
+            return {"did": did, "holds": [h.id for h in self.held.values() if h.state == "open"], "url": clean(self._safe_url(here.url), 300), "title": here.title, "notes": self._notes(here), "text": ""}
         try:
             seen = self.see()
         except Slow:
@@ -1112,6 +1118,8 @@ class Browser:
         if word := gate.words_of(url):
             tab.press_at, tab.arm = time.monotonic(), ({"why": f'It opens an address that says "{word}".', "url": url.split("?")[0].split("#")[0]})
             tab.on_page = {}
+        elif own := clean(step.get("own"), 200):  # Crew found something of the company's own in this address
+            tab.press_at, tab.arm, tab.on_page = time.monotonic(), {"why": own, "url": url.split("?")[0].split("#")[0]}, {}
         self._go(tab, url)
         if self._stuck(tab):
             return "The page is not open yet."
@@ -1284,7 +1292,7 @@ class Browser:
                 self._call("Input.insertText", {"text": text}, tab.sid)
         form = about.get("form") or {}
         me = {"name": "", "label": thing.name, "type": "search" if thing.kind == "search box" else "text"}
-        if len(text.strip()) >= 4 and not (thing.kind == "search box" or gate.is_search({"fields": [me]}) or (form and form["method"] != "post" and gate.is_search(form))):
+        if len(text.strip()) >= 4 and (step.get("own") or not (thing.kind == "search box" or gate.is_search({"fields": [me]}) or (form and form["method"] != "post" and gate.is_search(form)))):
             with self._lock:
                 tab.typed.append(text.strip())
         now = self._on(thing.sid, thing.frame, thing.bid, "function () { return 'value' in this ? String(this.value) : this.innerText; }")

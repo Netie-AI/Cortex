@@ -30,24 +30,30 @@ HTML = "text/html; charset=utf-8"
 CARD = "4111 1111 1111 1111"  # the number card companies publish for tests
 
 
-def page(title: str, body: str) -> str:
-    return f"<!doctype html><html lang=en><head><title>{title}</title><meta name=viewport content='width=device-width'></head><body>{body}</body></html>"
+LOOK = """<style>body{font:16px/1.5 system-ui,sans-serif;margin:0 auto;max-width:940px;padding:26px 34px;color:#22303a;background:#fdfcf9}header{margin:0 0 18px;border-bottom:2px solid #d9652b}nav a{display:inline-block;margin:0 18px 10px 0;color:#22303a;font-weight:600}
+h1{font-size:30px}ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}li{padding:18px;border:1px solid #e4ded2;border-radius:10px;background:#fff}li span{display:block;margin:4px 0 12px}
+form{max-width:560px}label{display:block;margin:0 0 14px;font-weight:600}label input:not([type=checkbox]),label textarea,label select{display:block;width:100%;box-sizing:border-box;font:inherit;padding:8px 10px;border:1px solid #c9c2b4;border-radius:7px}textarea{height:92px}
+button{font:inherit;font-weight:600;padding:8px 16px;border:0;border-radius:7px;background:#d9652b;color:#fff}</style>"""
+
+
+def page(title: str, body: str, look: str = "") -> str:
+    return f"<!doctype html><html lang=en><head><title>{title}</title><meta name=viewport content='width=device-width'>{look}</head><body>{body}</body></html>"
 
 
 ITEMS = "".join(f"<li><a href='/item/{n}'>Shelf bin {n}</a> <span>RM {n * 3}.50</span> <button onclick=\"fetch('/cart',{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{item:{n},note:'from the list'}})}}).then(()=>document.getElementById('n').textContent='1 in the cart')\">Add {n}</button></li>" for n in range(1, 7))
 PAGES: dict[str, str] = {
     "/": page("Northgate Supply (made up)", f"""<header><nav><a href=/>Home</a> <a href=/long>Catalogue</a> <a href=/contact>Contact</a> <a href=/logout>Log out</a> <a href='{OTHER}/about'>Our partner</a></nav></header>
         <main><h1>Shelf bins and racks</h1><form action=/search role=search><input name=q aria-label='Search the shop'><button>Search</button></form>
-        <p>We send orders within <b>two</b> working days. Read the <a href=/terms>terms</a> first, then <a href=/new target=_blank>open the price list</a>.</p><p id=n role=status>Nothing in the cart</p><ul>{ITEMS}</ul></main>"""),
-    "/search": page("Search", "<h1>Two things found</h1><a href=/item/1>Shelf bin 1</a>"),
+        <p>We send orders within <b>two</b> working days. Read the <a href=/terms>terms</a> first, then <a href=/new target=_blank>open the price list</a>.</p><p id=n role=status>Nothing in the cart</p><ul>{ITEMS}</ul></main>""", LOOK),
+    "/search": page("Search", "<h1>Two things found</h1><a href=/item/1>Shelf bin 1</a>", LOOK),
     "/contact": page("Contact", """<h1>Write to us</h1><form method=post action=/send><label>Your name <input name=name></label><label>Email <input type=email name=email></label>
         <label>Topic <select name=topic><option value=1>A question<option value=2>A complaint<option value=3>A return</select></label><label>Message <textarea name=message></textarea></label>
-        <label><input type=checkbox name=copy value=yes> Send me a copy</label><input type=hidden name=campaign value='sneaky-42'><button>Next</button></form>"""),
+        <label><input type=checkbox name=copy value=yes> Send me a copy</label><input type=hidden name=campaign value='sneaky-42'><button>Next</button></form>""", LOOK),
     "/getform": page("Leave a word", "<h1>Leave a word</h1><form action=/leave><label>Name <input name=who></label><label>Words <textarea name=words></textarea></label><button>Go on</button></form>"),
     "/filter": page("Filter", "<form action=/search><label>Category <input name=category></label><label>From <input type=date name=from></label><button>Show</button></form>"),
     "/login": page("Sign in", """<form method=post action=/login><label>User <input name=user autocomplete=username></label><label>Password <input type=password name=pw></label><label>Code <input name=otp inputmode=numeric maxlength=6 autocomplete=one-time-code></label>
-        <button>Sign in</button></form><button type=button onclick="document.querySelector('[name=pw]').type='text'">Show</button><p id=echo></p><script>document.querySelector('[name=pw]').oninput=(e)=>{document.getElementById('echo').textContent='You wrote '+e.target.value}</script>"""),
-    "/pay": page("Pay", "<h1>Pay</h1><form method=post action=/paid><label>Card number <input name=cardnumber inputmode=numeric></label><label>Expiry <input autocomplete=cc-exp name=exp></label><label>CVC <input name=cvc></label><button>Pay RM 40</button></form>"),
+        <button>Sign in</button></form><button type=button onclick="document.querySelector('[name=pw]').type='text'">Show</button><p id=echo></p><script>document.querySelector('[name=pw]').oninput=(e)=>{document.getElementById('echo').textContent='You wrote '+e.target.value}</script>""", LOOK),
+    "/pay": page("Pay", "<h1>Pay</h1><form method=post action=/paid><label>Card number <input name=cardnumber inputmode=numeric></label><label>Expiry <input autocomplete=cc-exp name=exp></label><label>CVC <input name=cvc></label><button>Pay RM 40</button></form>", LOOK),
     "/tricks": page("Tricks", """<div style='position:relative;height:40px'><button id=under onclick="document.title='pressed under'">Read more</button><div id=lid style='position:absolute;inset:0;opacity:0' onclick="document.title='lid'">Win a prize</div></div>
         <button id=turns>Next</button> <button id=goes>Stay</button> <button onclick="turns.textContent='Pay now'">Turn it</button> <button onclick="goes.remove()">Take it away</button>
         <button onclick="fetch('/api/keep?note=1')">Quiet read</button> <button onclick="fetch('/api/thing/delete?id=7')">Tidy up</button> <button onclick="new Image().src='/do?action=remove&id=7'">Refresh</button> <button onclick="fetch('/x',{headers:{'X-HTTP-Method-Override':'DELETE'}})">Look</button>
@@ -108,11 +114,11 @@ class Site:
                 elif path.startswith("/files/"):
                     kind, more, out = "text/csv", {"content-disposition": 'attachment; filename="../../pri ces.csv"'}, "item,price\nbin,3\n"
                 elif path.startswith("/item/"):
-                    out = page(f"Shelf bin {path[6:]}", f"<h1>Shelf bin {path[6:]}</h1><p>Strong and grey.</p><form method=post action=/order><input type=hidden name=item value={path[6:]}><label>How many <input name=many value=1></label><button>Continue</button></form>")
+                    out = page(f"Shelf bin {path[6:]}", f"<h1>Shelf bin {path[6:]}</h1><p>Strong and grey.</p><form method=post action=/order><input type=hidden name=item value={path[6:]}><label>How many <input name=many value=1></label><button>Continue</button></form>", LOOK)
                 elif path in {"/order", "/send", "/paid", "/login", "/uploaded", "/swap-go", "/leave"} and (self.command == "POST" or path == "/leave"):
                     code, more = 303, {"location": "/thanks", "set-cookie": "signed=in; Path=/; HttpOnly"}
                 elif path == "/thanks":
-                    out = page("Thank you", f"<h1>Thank you</h1><p>Your number is 1234. {'You are known here.' if 'signed=in' in (self.headers.get('cookie') or '') else ''}</p>")
+                    out = page("Thank you", f"<h1>Thank you</h1><p>Your number is 1234. {'You are known here.' if 'signed=in' in (self.headers.get('cookie') or '') else ''}</p>", LOOK)
                 elif path in PAGES:
                     out = PAGES[path]
                 else:

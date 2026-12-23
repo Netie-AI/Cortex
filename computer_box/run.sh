@@ -12,6 +12,7 @@
 #   COUNT      how many computers                                (1)
 #   NAME       the beginning of their names                      (netie-computer)
 #   BIND       the address of this server they answer on         (127.0.0.1)
+#              "house" is the one it has in your own network
 #   PORT       the first port, one for each computer             (8700)
 #   NET        a Docker network Crew is in. Then no port is opened at all, and Crew finds them by name.
 #   PUBLIC=1   answer on all addresses, with TLS. For a rented server without a VPN.
@@ -129,6 +130,10 @@ lines() {
 }
 
 up() {
+  if [ "$BIND" = house ]; then
+    BIND=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}')
+    [ -n "$BIND" ] || stop "The address of this server could not be found. Write it: BIND=192.168.1.10"
+  fi
   if [ -z "$PUBLIC" ] && [ -z "$NET" ]; then
     case "$BIND" in
       127.*|10.*|192.168.*|100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) ;;
@@ -155,5 +160,5 @@ case "${1:-}" in
   state) docker ps -a --filter "name=^$NAME-" --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}';;
   down) for c in $(there); do docker rm -f "$c" >/dev/null; done; echo "Stopped. The files are kept.";;
   remove) COUNT=${COUNT:-1}; for c in $(there); do docker rm -f "$c" >/dev/null; done; each erase_one; echo "Stopped and erased. The token stays in $DIR.";;
-  *) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 1;;
+  *) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 1;;
 esac
