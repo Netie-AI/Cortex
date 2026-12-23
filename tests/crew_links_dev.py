@@ -31,7 +31,7 @@ def fill(app: Joined, *, mail: bool = True) -> SimpleNamespace:
     """One of each kind, made by the routes a page uses, and a doc, a chat, notes and a letter that name them."""
     from CortexOS.crew import company, day, stock, tables_store
 
-    o, ben, live, today = app.owner, app.ben, company.live, day.today()
+    o, ben, live, today = app.owner, getattr(app, "ben", app.owner), company.live, day.today()
     on = lambda n: (today + timedelta(days=n)).isoformat()  # noqa: E731
     made = SimpleNamespace(cafe=live.create("accounts", {"name": "Harbour Cafe", "phone": "012 345 6789", "status": "customer"}, "Olga Owner")["id"])
     made.north = live.create("accounts", {"name": "Northgate", "status": "customer", "email": "hello@northgate.example"}, "Olga Owner")["id"]
