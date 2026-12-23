@@ -27,6 +27,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from CortexOS.crew import sqlite_columns
 from CortexOS.crew.mail_read import Mail
 
 KINDS = ("reply", "waiting", "info", "news")
@@ -131,8 +132,7 @@ class MailStore:
         self.db.execute("PRAGMA synchronous=FULL")  # "handed over" must survive a power cut
         self.db.executescript(_SCHEMA)
         for table, column, kind in (("messages", "auth", "''"), ("messages", "checked", "''"), ("threads", "warn", "'[]'"), ("drafts", "asks", "'[]'"), ("accounts", "by_person", "''"), ("threads", "found", "''")):  # a file from an earlier build
-            if column not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
-                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT {kind}")
+            sqlite_columns.add(self.db, table, column, f"TEXT NOT NULL DEFAULT {kind}")
         self.version = 0
         self.recover()
 

@@ -38,7 +38,7 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 from CortexOS.crew import day as company_day
-from CortexOS.crew import outputs_deck, outputs_forecast, secret_mask, trail
+from CortexOS.crew import outputs_deck, outputs_forecast, secret_mask, sqlite_columns, trail
 from CortexOS.crew.outputs_figures import (
     Figure,
     OutputError,
@@ -587,8 +587,7 @@ class Outputs:
                 "CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, "
                 "size INTEGER NOT NULL, who TEXT NOT NULL, space_id TEXT NOT NULL, created_at TEXT NOT NULL)"
             )
-            if "private_to" not in {r["name"] for r in db.execute("PRAGMA table_info(files)")}:
-                db.execute("ALTER TABLE files ADD COLUMN private_to TEXT NOT NULL DEFAULT ''")
+            sqlite_columns.add(db, "files", "private_to", "TEXT NOT NULL DEFAULT ''")
             db.execute("CREATE TABLE IF NOT EXISTS brand (one INTEGER PRIMARY KEY CHECK (one = 1), body TEXT NOT NULL)")
 
     @contextmanager

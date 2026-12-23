@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from CortexOS.crew import secret_mask
+from CortexOS.crew import secret_mask, sqlite_columns
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS spaces (
@@ -153,8 +153,6 @@ class CrewStore:
             self._db.commit()
 
     def _migrate_agents(self) -> None:
-        rows = self._db.execute("PRAGMA table_info(agents)").fetchall()
-        cols = {str(r[1]) for r in rows}
         extras = (
             ("allow_tools", "TEXT NOT NULL DEFAULT ''"),
             ("deny_tools", "TEXT NOT NULL DEFAULT ''"),
@@ -169,8 +167,7 @@ class CrewStore:
             ("alive", "INTEGER NOT NULL DEFAULT 1"),
         )
         for name, ddl in extras:
-            if name not in cols:
-                self._db.execute(f"ALTER TABLE agents ADD COLUMN {name} {ddl}")
+            sqlite_columns.add(self._db, "agents", name, ddl)
 
     def close(self) -> None:
         with self._lock:

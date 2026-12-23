@@ -36,6 +36,8 @@ from typing import Any, NamedTuple
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+from CortexOS.crew import sqlite_columns
+
 MAX_DAYS = 31
 MAX_IMPORT = 50 * 1024 * 1024
 AWAY_S = 600  # a break longer than this starts a new sitting
@@ -653,10 +655,8 @@ class WorkMap:
                 db.execute("PRAGMA secure_delete=ON")
                 db.execute("PRAGMA temp_store=MEMORY")
                 db.executescript(_SCHEMA)
-                have = {r["name"] for r in db.execute("PRAGMA table_info(people)")}
                 for column in ("work_apps", "work_sites"):  # a file from before these lists
-                    if column not in have:
-                        db.execute(f"ALTER TABLE people ADD COLUMN {column} TEXT NOT NULL DEFAULT '[]'")
+                    sqlite_columns.add(db, "people", column, "TEXT NOT NULL DEFAULT '[]'")
                 yield db
             finally:
                 db.close()
