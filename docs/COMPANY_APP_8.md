@@ -27,3 +27,21 @@ Look and words are ours (see COMPANY_APP_4.md and `look.css`). Nothing is copied
 ## Who edits what
 
 Part N owns `links*.py`, `co-links.*`, `tests/test_crew_links*.py`, `tests/crew_links_dev.py`. Part C owns `check*.py`, `co-check.*`, `tests/test_crew_check*.py`, `tests/crew_check_dev.py`. Both may make small changes in the pages that show text or cards, and in the tables of the app (server, signin, care, app.html), each in its own copy; the joiner merges. Part C works without part N (plain links) and uses `Co.chip` when it is there.
+
+## Part M: machines (`plant/` at the root for the plant side; `machines.py`, `machines_routes.py` prefix `/crew/machines`, `ui/co-machines.js`, `.css`)
+
+Ruling of the founder, 2026-12-23: Netie receives, analyses and explains in words of the business. It does not write to a machine. There is no code here that can: no write function code, no OPC UA write or method call, no route, no setting.
+
+- The plant side (`plant/`) is a separate program that stands at the customer: an existing collector (Telegraf, MIT, its own image, not vendored) reads OPC UA and Modbus TCP and writes one long table to PostgreSQL: `ts` (UTC), `site`, `device_id`, `metric`, `value`, `unit`, `quality`, and a devices table with names, line, area, scaling. Hourly summaries beside it. One sheet that a person can fill in (device, register or tag, scaling, unit) makes the collector's settings; a wrong sheet is refused with the line named. A simulator of a small plant (made up) that speaks both protocols, breaks down now and then, and counts every write that anybody tries.
+- DMS reads that PostgreSQL as a connected source, read only. Crew never opens a line to a machine and never reads the plant database itself: it asks DMS.
+- The page "Machines": the floor with each machine and its state now, in plain words first ("Press 2 stopped 40 minutes ago; order 118 is due tomorrow"), then the readings as calm charts. What it costs or holds up is said only when the figures for that are there. The time of the reading is always shown; an old reading looks old ("no news for 22 minutes") and is never drawn as live.
+- Joined to the rest: a machine is a thing that can be linked, asked about in chat, used as the start of a flow ("when a machine stops for 15 minutes, tell the maintenance helper and make a task"), and shown on the warehouse floor when it has a place there.
+- Works with no machine at all: the simulator, clearly marked as made up, one press to start looking and one to take away.
+
+## Part K: the Constructor over the customer's own ontology (`constructor.py`, `constructor_routes.py` prefix `/crew/constructor`, `ui/co-constructor.js`, `.css`)
+
+- A page in Crew. Left: what the company has, from its DMS Space: things, their links and figures, and which are confirmed. Only what DMS says is confirmed counts as confirmed; the rest is shown apart, or not at all when DMS cannot tell them apart. Never the example list of Cortex under the company's name.
+- The canvas: put things, figures and steps on it, or say it in words and Netie lays it out clean. It is stored as a flow of Crew (`flow_store`, `flow_plan`, `flow_run`): no second runner. "Try it" runs it dry, with real rows, sending nothing. "Turn it on" goes through the approval of flows as today.
+- An unknown thing is refused by name. It never becomes another thing. The same fault in Cortex's own skin (`constructor_skin/app.js`, `engine.js`: an unknown object becomes "inventory") is fixed with a test.
+- DMS down or no Space: says so plainly, and flows that need no DMS still work.
+- Uses the same way to DMS that Crew has today; needs no extra sign-in and opens nothing new to the outside.
