@@ -780,6 +780,10 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/laptop/{one}/use` | POST | `laptop_routes.py` |
 | `/crew/laptop/{one}` | DELETE | `laptop_routes.py` |
 | `/crew/laptop` | GET | `laptop_routes.py` |
+| `/crew/links/about` | GET | `links_routes.py` |
+| `/crew/links/back` | GET | `links_routes.py` |
+| `/crew/links/page` | POST | `links_routes.py` |
+| `/crew/links/pick` | GET | `links_routes.py` |
 | `/crew/mail/accounts/{account_id}` | DELETE | `mail_routes.py` |
 | `/crew/mail/accounts` | POST | `mail_routes.py` |
 | `/crew/mail/drafts/{draft_id}/away` | POST | `mail_routes.py` |
