@@ -85,13 +85,23 @@ def shelves() -> list[dict[str, Any]]:
     return out
 
 
+def tables() -> dict[str, str]:
+    """The tables of the made-up company. They were written for a copy without sign-in, so it is off while they are made."""
+    was = os.environ.pop("CREW_SIGNIN", None)
+    try:
+        return crew_tables_dev.seed()
+    finally:
+        if was is not None:
+            os.environ["CREW_SIGNIN"] = was
+
+
 def seed(many: int = 0) -> dict[str, str]:
     from CortexOS.crew import apps, apps_make, outputs
     from CortexOS.crew.netie_brain import Person
 
     me, maker, store = Person("person", "person"), apps_make.current(), apps.current()
     outputs.current().set_brand("Tembusu Cold (made up)", ["#0F6B5C"])
-    crew_tables_dev.seed()
+    tables()
     out = {"low": maker.make("a page where my buyer sees what runs low", me)["id"], "quote": maker.make("a price calculator for our salespeople", me)["id"]}
     out["contact"] = maker.make("a page with our contact: phone +60 3-5555 0101, hello@tembusu.example, open Mon-Fri 9:00-18:00, Sat 9:00-13:00, address: 12 Jalan Contoh, Shah Alam (made up)", me)["id"]
     out["drop"] = maker.drop(list({k: v.encode() for k, v in SHOP.items()}.items()), me)["id"]

@@ -298,12 +298,14 @@ def choose(ask: str, sources: Iterable[Source]) -> tuple[Start, Source | None]:
     if not found and len(prices_in(ask)[0]) >= 2:
         found = [next(s for s in STARTS if s.id == "prices")]
     low = ask.casefold()
-    for s in found:
-        best = _best(s, sources, low)
-        if best or s.fits is _no:
-            return s, best
-    if found:
+    if found and found[0].id in {"quote", "prices"} and len(prices_in(ask)[0]) >= 2:
         return found[0], None
+    for n, s in enumerate(found):
+        best = _best(s, sources, low)
+        if best or (s.fits is _no and n == 0):
+            return s, best
+    if found:  # nothing here fits the data: one that needs none, or the first with made-up lines
+        return next((s for s in found if s.fits is _no and s.id != "pack"), found[0]), None
     named = [x for x in sources if x.name.casefold() in low]
     return LOOKUP, (named or sources or [None])[0]
 

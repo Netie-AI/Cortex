@@ -41,7 +41,7 @@ _CLAIM = re.compile(
 )
 _CAPITAL = re.compile(r"(?<![.!?:\u2022]\s)(?<!^)(?<![\"'(])\b[A-Z][a-z]{2,}\b")
 _COMMON = set("monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december excel whatsapp english malay chinese ringgit".split())
-_WEB = re.compile(r"https?:|www\.|\b[\w-]+\.(?:com|net|org|my|sg|io|ai)\b", re.I)
+_WEB = re.compile(r"https?:\S*|www\.\S*|(?<![\w@.-])[A-Za-z0-9-]{2,}(?:\.[a-z]{2,})+\b")
 
 
 class Refused(ValueError):
@@ -389,7 +389,16 @@ _READ: dict[str, Callable[[Mapping[str, Any], Given], dict[str, Any]]] = {
 
 
 def part(raw: Any, given: Given, taken: set[str]) -> dict[str, Any]:
-    """One part of the page, or ``Refused``."""
+    """One part of the page, or ``Refused``. Whatever shape it has, it never stops the rest."""
+    try:
+        return _part(raw, given, taken)
+    except Refused:
+        raise
+    except (TypeError, ValueError, AttributeError, KeyError, ArithmeticError, RecursionError) as exc:
+        raise Refused("it is not written in a way that can be read") from exc
+
+
+def _part(raw: Any, given: Given, taken: set[str]) -> dict[str, Any]:
     if not isinstance(raw, Mapping) or raw.get("kind") not in _READ:
         kind = clean(raw.get("kind"), 20) if isinstance(raw, Mapping) else ""
         raise Refused(f"there is no part of the kind {kind!r}. There are: {', '.join(KINDS)}")
@@ -450,8 +459,8 @@ def tidy(raw: Any, given: Given) -> tuple[dict[str, Any], list[str]]:
     wrong: list[str] = []
     try:
         own = _own(raw.get("own"), given)
-    except Refused as exc:
-        own = {}
+    except (Refused, TypeError, ValueError, AttributeError, ArithmeticError) as raised:
+        own, exc = {}, raised if isinstance(raised, Refused) else Refused("the list typed in with it cannot be read")
         wrong.append(f"{str(exc)[:1].upper()}{str(exc)[1:]}.")
     given.sources = Sources(given.sources.view, own)
     out: dict[str, Any] = {"title": "", "lead": "", "look": raw.get("look") if raw.get("look") in LOOKS else "clear", "own": own, "parts": []}
@@ -634,7 +643,8 @@ def _fields(tree: Any, out: dict[str, set[str]]) -> None:
     if isinstance(tree, list) and tree:
         if tree[0] == "f":
             out.setdefault(tree[1], set()).add(tree[2])
-        for p in tree[1:]:
+            return
+        for p in tree:
             _fields(p, out)
 
 

@@ -433,7 +433,8 @@ def _moved(spec: Mapping[str, Any], moves: Any, given: Given) -> tuple[dict[str,
             after = m.get("after")
             where = next((i + 1 for i, b in enumerate(parts) if b["id"] == after), 0 if after == "" else len(parts))
             parts.insert(where, one)
-        except Refused as exc:
+        except (Refused, TypeError, ValueError, AttributeError, ArithmeticError) as raised:
+            exc = raised if isinstance(raised, Refused) else Refused("it is not written in a way that can be read")
             label = apps_spec.label_of(m["part"]) if isinstance(m.get("part"), Mapping) else apps_spec.label_of(parts[at]) if at >= 0 else "that"
             wrong.append(f"{label[:1].upper()}{label[1:]}: {exc}.")
     return new, told, wrong

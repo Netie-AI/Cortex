@@ -232,7 +232,7 @@ def see(get: Get, first: str = "") -> dict[str, Any]:
     if not path:
         return {"ran": False, "why": "There is no browser on this computer."}
     if not _one.acquire(timeout=90):
-        return {"ran": False, "why": "Other pages are being looked at. Try again in a minute."}
+        return {"ran": False, "busy": True, "why": "Other pages are being looked at. Try again in a minute."}
     began = time.monotonic()
     tab: _Browser | None = None
     out: dict[str, Any] = {"ran": True, "views": {}, "shots": {}, "stuck": ""}

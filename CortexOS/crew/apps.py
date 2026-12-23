@@ -309,10 +309,10 @@ class Apps:
         words = {} if page is not None else {p: self.file(f["sha"]).read_bytes() for p, f in files.items() if p.rsplit(".", 1)[-1].lower() in apps_files.WORDS}
         lines = apps_check.told(words, seen, page)
         shots = {view: self.keep(data) for view, data in (seen.get("shots") or {}).items()}
-        if seen["ran"] or "Other pages" not in str(seen.get("why")):
+        if not seen.get("busy"):
             with self._write() as db:
                 db.execute("INSERT INTO checks VALUES (?, ?, ?, ?, ?) ON CONFLICT (hash) DO UPDATE SET at = excluded.at, ran = excluded.ran, lines = excluded.lines, shots = excluded.shots", (body["hash"], _now(), int(seen["ran"]), _dump(lines), _dump(shots)))
-        return {"at": _now(), "ran": seen["ran"], "lines": lines, "shots": sorted(shots)}
+        return {"at": _now(), "ran": seen["ran"], "lines": lines, "shots": sorted(shots), "busy": bool(seen.get("busy"))}
 
     # -- shipping --------------------------------------------------------------------------------------------------------------------------------
 
@@ -338,6 +338,8 @@ class Apps:
         if digest != body["hash"]:
             raise AppError("The page changed since you looked at it, so nothing was shipped. Look at this one first.", 409)
         found = self.check(body)
+        if found.get("busy"):  # there is a browser, so nothing goes out that it did not see
+            raise AppError("Other pages are being looked at just now, so nothing was shipped. Press again in a minute.", 409)
         if not apps_check.passed(found["lines"], accept):
             bad = next(x for x in found["lines"] if x["ok"] is False and not (x["may"] and x["key"] in accept))
             raise AppError(f"Nothing was shipped. {bad['said']}", 422, check=found)
