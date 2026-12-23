@@ -668,12 +668,14 @@ def freeze(spec: Mapping[str, Any], src: Sources) -> tuple[dict[str, Any], list[
             wrong.append(f"{_first(label_of(b))}: {exc}.")
             continue
         sources = [s for k in dict.fromkeys([b.get("from"), *(i.get("from") for i in [*(b.get("items") or []), *(b.get("inputs") or [])] if isinstance(i, Mapping))]) if k and (s := src.get(k))]
+        if b["kind"] == "warehouse":
+            head |= {"day": day_of.today().isoformat(), "of": "The warehouse"}
         real = [s for s in sources if not s.key.startswith("own:")]
         if real:
             head["day"] = min(filter(None, (s.day for s in real)), default="")
             head["of"] = ", ".join(dict.fromkeys(s.name for s in real))
             odd += sum(s.odd for s in real)
-        if any(s.made_up for s in sources):
+        if any(s.made_up for s in sources) or (b["kind"] == "warehouse" and data.made_up_shelves()):
             head["made_up"] = True
         blocks.append({**head, **got})
     days = [b["day"] for b in blocks if b.get("day")]

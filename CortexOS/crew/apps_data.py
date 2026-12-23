@@ -2,11 +2,12 @@
 
 Everything comes out as one shape, ``Source``: a name, columns with a kind, and rows. A number stays the exact digits that
 stood there, a cell that cannot be worked out is empty, and nothing here turns a gap into 0. ``also`` and ``shelves`` are the
-two places where another part (the warehouse) hangs itself in.
+two places where another part hangs itself in; the warehouse is read by itself where it is there.
 """
 
 from __future__ import annotations
 
+import importlib
 import logging
 import re
 import sqlite3
@@ -198,7 +199,7 @@ def _figure_cell(c: Column, value: Any) -> Cell:
 
 # -- hung in by others ---------------------------------------------------------------------------------------------------------------------
 
-#: fn() -> sources of another part, such as the levels of the warehouse
+#: fn() -> sources of another part. The warehouse is read without it
 _ALSO: dict[str, Callable[[], Iterable[Source]]] = {}
 #: fn() -> one mapping for each spot: aisle, bay, level, spot, item, have, full (0 to 1), and tone (ok, low, late or empty)
 _SHELVES: list[Callable[[], Sequence[Mapping[str, Any]]]] = []
@@ -212,13 +213,73 @@ def shelves(fn: Callable[[], Sequence[Mapping[str, Any]]] | None) -> None:
     _SHELVES[:] = [fn] if fn else []
 
 
+def _stock() -> Any:
+    """What the warehouse part knows now, or None: this copy may not have that part, or nothing may lie in it."""
+    try:
+        store = importlib.import_module("CortexOS.crew.stock").current()
+        now = store.read()
+    except ModuleNotFoundError:
+        return None
+    except Exception:  # noqa: BLE001 - another part. Without it a page is made without the warehouse
+        log.exception("apps: the warehouse could not be read")
+        return None
+    return (now, bool(store.made_up)) if now.places and now.items else None
+
+
+def _amount(milli: int) -> str:
+    return digits(Decimal(milli) / 1000)  # the warehouse counts in thousandths
+
+
+def _low(now: Any, item: str) -> bool:
+    low = now.items[item]["low"]
+    return now.runs[item].state in {"out", "soon"} or (low is not None and now.on_hand.get(item, 0) <= low)
+
+
+def warehouse() -> list[Source]:
+    """The levels and the places of the warehouse part as two sources."""
+    if not (got := _stock()):
+        return []
+    now, made_up = got
+    day = now.today.isoformat()
+    levels = Source("stock:levels", "Stock in the warehouse", "Warehouse", [Column("Item", TEXT), Column("Code", TEXT), Column("Left", NUM), Column("Order again at", NUM), Column("Supplier", TEXT), Column("Runs out on", DATE), Column("Still to go out", NUM), Column("On its way in", NUM)], [
+        [clean(it["name"], 200), clean(it["code"], 60), _amount(now.on_hand.get(i, 0)), None if it["low"] is None else _amount(it["low"]), clean(it["supplier"], 120) or None, now.runs[i].on.isoformat() if now.runs[i].on else None, _amount(now.waiting.get(i, 0)), _amount(now.coming.get(i, 0))]
+        for i, it in now.items.items()], day, "", made_up)  # fmt: skip
+    places = Source("stock:places", "What lies where", "Warehouse", [Column("Place", TEXT), Column("Item", TEXT), Column("Pieces", NUM), Column("Best before", DATE)], [
+        [clean(now.places[p]["code"], 60), clean(now.items[i]["name"], 200), _amount(qty), now.lots.get(lot, {}).get("best") or None] for p, lot, i, qty in now.held], day, "", made_up)  # fmt: skip
+    return [levels, places]
+
+
+def _from_stock() -> list[dict[str, Any]]:
+    """Every place of the racks, also the empty ones. Where several things lie in one place the worst of them gives the colour."""
+    if not (got := _stock()):
+        return []
+    now, held = got[0], dict[str, list[tuple[str, str, int]]]()
+    for p, lot, i, qty in now.held:
+        held.setdefault(p, []).append((lot, i, qty))
+    many = len({p["building"] for p in now.places.values()}) > 1
+    out = []
+    for pid, p in now.places.items():
+        if p["kind"] != "rack":
+            continue
+        here = held.get(pid, [])
+        late = any((best := of.day(now.lots.get(lot, {}).get("best"))) and best < now.today for lot, _i, _q in here)
+        full = sum(q / now.fills[i][0] for _l, i, q in here if now.fills[i][0])
+        out.append({
+            "aisle": f"{p['building']} {p['aisle']}".strip() if many else p["aisle"], "bay": f"{p['bay']:02d}", "level": p["level"], "spot": p["spot"] or "", "item": ", ".join(dict.fromkeys(now.items[i]["name"] for _l, i, _q in here)),
+            "have": ", ".join(f"{_amount(q)} {now.items[i]['unit']}" for _l, i, q in here), "full": full if here else 0, "tone": "empty" if not here else "late" if late else "low" if any(_low(now, i) for _l, i, _q in here) else "ok",
+        })  # fmt: skip
+    return out
+
+
+def made_up_shelves() -> bool:
+    return not _SHELVES and bool((got := _stock()) and got[1])
+
+
 def spots() -> list[dict[str, Any]]:
     """Every spot of the warehouse. Empty when there is none here."""
-    if not _SHELVES:
-        return []
     out = []
     try:
-        for s in list(_SHELVES[0]())[:MOST_ROWS]:
+        for s in list(_SHELVES[0]() if _SHELVES else _from_stock())[:MOST_ROWS]:
             full = s.get("full")
             out.append({
                 **{k: clean(s.get(k), 40) for k in ("aisle", "bay", "level", "spot")}, "item": clean(s.get("item"), 80), "have": clean(s.get("have"), 24),
@@ -271,7 +332,7 @@ class Sources:
         return next((s for s in self._more() if s.key == key), None)
 
     def _more(self) -> list[Source]:
-        out: list[Source] = []
+        out: list[Source] = warehouse()
         for name, fn in _ALSO.items():
             try:
                 out += list(fn())

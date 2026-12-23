@@ -608,6 +608,31 @@ def test_without_a_browser_it_says_so_and_claims_nothing(made: Any, stock: Any) 
     assert "was not opened" in found["figures"]["said"]
 
 
+def test_the_warehouse_part_is_read_where_it_is_there(made: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stand-in that has what ``stock.current()`` has. Amounts are thousandths there."""
+    import sys
+    from datetime import date
+    from types import SimpleNamespace as N
+
+    item = lambda name, low: {"name": name, "code": name[:3], "low": low, "supplier": "", "unit": "box"}  # noqa: E731
+    place = lambda n, kind="rack": {"code": f"A-{n}", "building": "", "aisle": "A", "bay": n, "level": 1, "spot": 0, "kind": kind}  # noqa: E731
+    now = N(today=date(2026, 12, 23), items={"a": item("Oil", 5000), "b": item("Rice", None), "c": item("Milk", None)}, places={"1": place(1), "2": place(2), "3": place(3), "4": place(4), "5": place(5, "floor")}, lots={"m": {"best": "2026-12-01"}},
+            held=[("1", "x", "a", 4500), ("2", "y", "b", 20000), ("3", "m", "c", 1000)], on_hand={"a": 4500, "b": 20000, "c": 1000}, fills={"a": (9000, False), "b": (20000, False), "c": (0, True)}, runs={k: N(state="later", on=None) for k in "abc"}, waiting={}, coming={})  # fmt: skip
+    store = N(made_up=False, read=lambda: now)
+    monkeypatch.setitem(sys.modules, "CortexOS.crew.stock", N(current=lambda: store))
+    monkeypatch.setattr(apps_data, "_SHELVES", [])
+    assert [(s["item"], s["have"], s["full"], s["tone"]) for s in apps_data.spots()] == [("Oil", "4.5 box", 0.5, "low"), ("Rice", "20 box", 1.0, "ok"), ("Milk", "1 box", 0, "late"), ("", "", 0.0, "empty")]
+    got = maker().make("what runs low", ME)
+    page = json.loads(apps.current().file(apps.current().draft(got["id"])["page"]).read_text())
+    assert [r[0] for r in page["parts"][1]["rows"]] == ["Oil"] and page["parts"][1]["rows"][0][1] == "4.5"
+    # The made-up warehouse to try is made up here too, so a page of it stays in.
+    store.made_up = True
+    for ask in ("what runs low", "show our warehouse"):
+        made_up = maker().make(ask, ME)["id"]
+        with pytest.raises(apps.AppError, match="made-up figures"):
+            ship(made_up)
+
+
 # -- the sums ----------------------------------------------------------------------------------------------------------------------------------------
 
 

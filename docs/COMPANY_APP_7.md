@@ -72,6 +72,20 @@ his buyer can open. No manual.
 - Served with `Content-Security-Policy: sandbox allow-scripts allow-forms allow-modals; default-src 'none'; ...` on every file, so an app has no cookies, no Netie, no network. Figures are put in when it is shipped, with their day on the page; "Bring the figures up to date" makes a new version.
 - Tools: `app_make` (a draft), `app_state`. No tool ships.
 
+As built (part A). `apps.py` keeps pages, drafts, versions and the link, and holds the two tools; `apps_make.py` goes from words to a page and changes it; `apps_spec.py` says what a page may be and what is different; `apps_data.py` reads tables,
+figures and the warehouse; `apps_formula.py` the sums; `apps_ready.py` eleven ready pages and the changes that need no model; `apps_look.py` colours, the finished file and the headers; `apps_files.py` what is dropped in; `apps_check.py` the look in a browser; `apps_routes.py`.
+`ui/app-run.js` and `.css` are the runtime. They go into each page, so a shipped page keeps the runtime it was shipped with. It is one file of about 70 KB that opens anywhere.
+- **What goes out** has a sandbox without `allow-same-origin`, no network, nosniff, no referrer, no-store. A page made here runs only its own script, by its hash. A dropped page lies in a frame of ours, because a page on top can go to another address and take words along; `frame-src` forbids it.
+- **Its own files.** A sandbox sends no cookie, so a dropped page asks for its files with a pass in their address (`/apps/<name>/~<pass>/`). It is for one person, one page and one version, lives 12 hours at most, in memory only (after a restart the page is loaded again), and ends with the sign-in and with the right to open the page.
+- **Two things a browser does not shut off** were found by measuring: WebRTC goes past the header, and a blocked jump to another site still looks up that site's name. So the look finds a page that does either, and it cannot be shipped or waved through. A script that is written to hide it until later could still get a name or typed words out of its own page. It never gets anything of Netie.
+- **Versions.** Files lie under the hash of their bytes and are read against it. The database refuses to change or remove a version, or to point the link at one that is not there. Ship takes exactly the draft that was seen. A name in an address is looked up in the list of the version, never used as a path.
+- **Private.** Everybody else gets the answer of a name that never was. So every link ends in four random signs until the page is the company's, no name is given twice, and Activity says nothing of a private page.
+- **A model** chooses parts, columns and words. A figure in a text or a sum must have been said by the person (15% also as 0.15, 1.15 and 0.85); names, promises, addresses and phone numbers too. What does not hold goes back once, then it is left out and said. It does not see that a true word is used wrongly, so the page asks the person to read the words.
+- **The look** starts a Chromium of this computer through a pipe, without network, up to 25 s (`CREW_BROWSER` names one, `none` turns it off). It reads the finished page back: each figure must be in its data. No browser: those lines say "not looked at" and shipping stays possible. Windows and Mac have no look yet: only Linux was built and tried on.
+- **Limits.** 14 parts, 5,000 rows in a list, 500 pages, 2,000 files and 80 MB in a dropped page (60 MB sent), 40 pictures, 40 steps of undo. Made-up figures are marked on the page and never go out.
+- See it: `python -m tests.crew_apps_dev --port 18877 [--empty] [--many 500]`. Prove it: `python -m tests.crew_apps_rules` takes each of 53 guards out and shows that its test fails.
+- Not tried: a connected model (the answers in the tests are written by hand), Safari and Firefox, a real phone, a proxy in front, the open internet. Not in it: pages in the one search, a page that takes in answers, pictures out of a table.
+
 ## Who edits what
 
 Each part owns its files above and `tests/test_crew_<computer|laptop|flow|stock|apps>*.py`, a dev server `tests/crew_<part>_dev.py`, and pictures in `/home/claude/r7-shots/<part>/`. Nobody edits `server.py`, `company_app.py`, `policy.py`, `bots.py`, `shared.py`, `signin.py`, `runtime.py`,
@@ -80,3 +94,17 @@ Parts meet through plain calls only: `stock.current()`, `apps.current()`, `compu
 
 ## For the joiner
 
+### Part A (apps)
+
+- `company_app.py`: import `apps, apps_routes`; `TOOL_NAMES | apps.TOOL_NAMES`; `*apps.TOOLS` in `specs()`; in `_do`: `if name in apps.TOOL_NAMES: return apps.run_tool(name, args, who)`; in `open_company`: `pages = apps_routes.prepare(folder)` with the others that are made ready, `apps_routes.put(pages)` with the others that are put;
+  after the outputs, tables and (if joined) stock routers: `whole.include_router(apps_routes.build_apps_router(crew, view=figures))`. Nothing else is needed for the warehouse: `apps_data` reads `stock.current()` by itself.
+- Tools: `SEEN_BY`: `app_make app_state` as `THREAD` (a page made in a private thread is that person's alone). `INTERNAL_TOOLS`: both. `ROOM_TOOLS`: both. `WAYS`: `app_state` as `READ`, `app_make` as `HOLD`; `WOULD["app_make"] = "made a draft of a page"`. `USES`: `"apps": ("Make pages and small tools, as drafts", ("app_make", "app_state"))`.
+- `signin.py`: `PARTS` gets `"/crew/apps", "/apps"`. Beside `_FORM`: `_APP_FILE = re.compile(r"/apps/[a-z0-9-]{3,48}/~[A-Za-z0-9_-]{32}/.*")`. In `Gate._refusal`, as its first line after `no` is defined: `if method in SAFE and _APP_FILE.fullmatch(path) and not scope.get("root_path"): return None`.
+  And so that a link in a message leads to the page after the sign-in (the cookie is `strict`, so a first click from another site comes without it), before the redirect to `/signin`: `if method == "GET" and re.fullmatch(r"/apps/[a-z0-9-]+/", path): return RedirectResponse(f"/signin?to={path}", 303, {"Cache-Control": "no-store"})`.
+- `ui/signin.js`, first line of `into`: `const to = new URLSearchParams(location.search).get("to") || ""; if (/^\/apps\/[a-z0-9-]+\/$/.test(to)) return location.replace(to);`
+- `server.py`: `"apps"` in `COMPANY_PAGES`, `"co-apps"` in the list of styles. Not `app-run.js` and `app-run.css`: they are read by `apps_look` and served by nobody.
+- `app.html`: `<link rel="stylesheet" href="/co-apps.css" />`, `<script src="/co-apps.js"></script>` after `company.js`, and after Films in the rail:
+  `<a href="#/apps" data-page="apps" class="rail__extra" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5h15v14h-15zM4.5 9h15M7.5 7h.01M10 7h.01M8 12.5h5M8 15.5h8" /></svg><span>Apps</span></a>`
+- `care.py`, `DATABASES`: `"apps/apps.db": "pages you made and shipped"`. The files beside it, `apps/blobs/`, belong to it: a backup of the data folder takes them along.
+- Deploy: `apt install chromium` in the image for the look, or `CREW_BROWSER=/path`. Without it apps work and the look says what it could not see. As root Chromium runs without its own sandbox, so run Crew as a plain user. A proxy must pass `Host` on as it came (Caddy and Tailscale do).
+- After the join `tests/crew_apps_gate.py` finds `_APP_FILE` in `signin.py` and changes nothing any more.
