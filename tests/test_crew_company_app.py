@@ -10,7 +10,15 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from fastapi.testclient import TestClient
 
-from CortexOS.crew import bots, company_app, computers, connections, netie_loop, policy, skills_store
+from CortexOS.crew import (
+    bots,
+    company_app,
+    computers,
+    connections,
+    netie_loop,
+    policy,
+    skills_store,
+)
 
 
 class Dms(BaseHTTPRequestHandler):
