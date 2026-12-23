@@ -92,6 +92,9 @@ jobs:
       - name: ffmpeg and a Chinese font (without them the video tests of Crew are skipped or fail)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
 
+      - name: Let Chromium use its own lock (without it the look at a finished page cannot start)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
       - name: Pytest
         # Every test, in two halves side by side: the Crew tests, and all the others. One half
         # failing fails the step. The counts are compared first, so no test can fall between them.

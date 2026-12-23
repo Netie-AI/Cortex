@@ -142,6 +142,17 @@ INTERNAL_TOOLS = frozenset(
         "past_read",
         "table_list",
         "table_read",
+        "computer_see",  # these four send nothing: the computer holds it until a person says yes
+        "computer_do",
+        "computer_run",
+        "computer_files",
+        "flow_make",  # a drawing; a person runs it
+        "flow_state",
+        "app_make",  # a draft; a person ships it
+        "app_state",
+        "stock_find",
+        "stock_read",
+        "stock_suggest",  # waits for a yes in the warehouse; no tool changes stock
         "table_suggest",  # waits for a yes on the table; no tool changes a cell
         "calendar_read",
         "calendar_free",

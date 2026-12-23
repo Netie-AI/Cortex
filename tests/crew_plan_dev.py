@@ -18,7 +18,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from fastapi import FastAPI
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 
 UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
 TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".webmanifest": "application/manifest+json"}
@@ -125,6 +125,14 @@ def app(folder: Path, look: Path | None = None) -> FastAPI:
     @made.get("/crew/netie/dock")
     def dock() -> dict[str, Any]:
         return {"space_id": "", "state": "still", "doing": "", "cards": [], "more": 0, "suggestions": [], "proposal": False, "company": ""}
+
+    #: What Home's list and the shell ask of the parts that are not here.
+    others: dict[str, dict[str, Any] | list[Any]] = {
+        "calendar/bookings": {"bookings": []}, "calendar/start": {}, "calendar/suggestions": {"suggestions": []}, "company/numbers": {"tiles": []}, "computers/asks": {"asks": [], "can_change": True}, "film": {"items": []}, "flows": {"items": [], "needs_you": [], "can_change": True},
+        "netie/room": {}, "past/stopped": [], "stock/suggestions": {"suggestions": [], "can_change": True}, "web/research": {"items": []}, "web/state": {}, "when/notes": {"notes": []},
+    }  # fmt: skip
+    for path, empty in others.items():
+        made.get("/crew/" + path)(lambda empty=empty: JSONResponse(empty))
 
     @made.get("/art/{name}")
     def art(name: str) -> Response:

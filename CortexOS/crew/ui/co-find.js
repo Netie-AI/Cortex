@@ -5,7 +5,10 @@
   const recent = [];
   const open = (r) => { const i = recent.findIndex((x) => x.id === r.id); if (i >= 0) recent.splice(i, 1); recent.unshift(r); recent.length = Math.min(recent.length, 4); r.go(); };
   const PAGES = [["today", "Home", "H"], ["messages", "Messages", "M"], ["messages/netie", "Netie", "N"], ["mail", "Mail"], ["calendar", "Calendar"], ["docs", "Docs"], ["tables", "Tables"], ["past", "Past work"], ["films", "Films"], ["north-star", "North star"], ["web", "Online"], ["skills", "Skills"], ["trail", "Jobs"], ["vault", "Vault"], ["customers", "Customers", "C"], ["deals", "Deals", "D"], ["plan", "Plan", "P"], ["tasks", "Tasks", "K"], ["numbers", "Numbers", "U"], ["setup", "Set up", "S"], ["activity", "Activity", "A"], ["care", "Care"]];
-  const places = () => PAGES.filter(([p]) => Co.pages[p.split("/")[0]]).map(([p, name, k]) => ({ group: "Go to", name, icon: p === "messages/netie" ? "netie" : p, key: k && "G " + k, go: () => Co.go(p) }));
+  /* Every page in the menu is found by its name, also one that was added after this list was written. */
+  const menu = () => [...document.querySelectorAll("#rail a[data-page]")].map((a) => [a.dataset.page, a.querySelector("span")?.textContent.trim() || a.dataset.page]).filter(([p]) => !PAGES.some(([x]) => x === p));
+  const WORDS = { stock: "stock inventory shelves gudang", apps: "pages tools ship", flows: "workflow steps", computers: "browser", laptop: "my computer pointer" };
+  const places = () => [...PAGES, ...menu()].filter(([p]) => Co.pages[p.split("/")[0]]).map(([p, name, k]) => ({ group: "Go to", name, icon: p === "messages/netie" ? "netie" : p, words: WORDS[p], key: k && "G " + k, go: () => Co.go(p) }));
 
   /* What can be done. "rest" is what was typed after the command, and goes into the form. */
   const DO = [["New task", "tasks", "new task|task|add task|todo", (rest) => Co.act(() => { const t = Co.readDue(rest); return Co.taskForm(null, { title: t.title || undefined, due_on: t.due_on }); }), "N"], ["New deal", "deals", "new deal|deal|add deal", (rest) => Co.act(() => Co.dealForm(null, { title: rest || undefined }))], ["New customer", "customers", "new customer|customer|add customer", (rest) => Co.accountForm(null, { name: rest || undefined })],
@@ -34,7 +37,7 @@
   async function search(q, out, input) {
     const me = ++run, low = q.toLowerCase(), end_ = () => { busy = false; if (wants) { wants = false; choose(at); } }; at = 0;
     if (!q) { busy = false; return draw([...recent.map((x) => ({ ...x, group: "Opened lately" })), ask(""), ...actions(""), ...places()], out, input); }
-    const acts = actions(q), first = acts.filter((x) => x.first), pages = places().filter((x) => score(x.name, low)), near = [...first, ...pages, ...acts.filter((x) => !x.first)], extra = Look.COMMANDS.flatMap((fn) => { try { return (fn(q) || []).map((x) => ({ group: "Do", ...x })); } catch { return []; } }), own = extra.filter((x) => !x.last), late = extra.filter((x) => x.last);   /* "last": a wider search comes under what was found, so Enter opens the record */
+    const acts = actions(q), first = acts.filter((x) => x.first), pages = places().filter((x) => score(x.name, low) || (low.length > 2 && score(x.words, low) > 1)), near = [...first, ...pages, ...acts.filter((x) => !x.first)], extra = Look.COMMANDS.flatMap((fn) => { try { return (fn(q) || []).map((x) => ({ group: "Do", ...x })); } catch { return []; } }), own = extra.filter((x) => !x.last), late = extra.filter((x) => x.last);   /* "last": a wider search comes under what was found, so Enter opens the record */
     const wantsNetie = /^ask\b/i.test(q) || /\?$/.test(q), end = [...late, ask(q)], build = (found) => wantsNetie ? [end.at(-1), ...late, ...near, ...own, ...found] : [...near, ...own, ...found, ...end];
     draw(build([]), out, input, "Searching your records", low); if (first.length || wantsNetie) end_();
     const get = (k) => Co.list(k, { q, limit: 6 }).catch((e) => { if (e.status === 0) throw e; return []; });

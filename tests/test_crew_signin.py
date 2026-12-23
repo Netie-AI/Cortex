@@ -162,7 +162,7 @@ def open_doors(app: Any) -> set[tuple[str, str]]:
     return found
 
 
-ALLOWED = {(p, m) for m, p in signin.PUBLIC}
+ALLOWED = {(p, m) for m, p in signin.PUBLIC if not p.startswith("/crew/laptop/link/")}
 
 
 def test_every_route_asks_for_a_session(app: Any) -> None:

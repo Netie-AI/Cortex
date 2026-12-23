@@ -24,6 +24,7 @@ from CortexOS.crew import (
     care_faults,
     companies,
     hosts,
+    laptop_routes,
     netie_routes,
     pointer_bridge,
     pointer_hands,
@@ -60,7 +61,7 @@ CALLER_KEY_RULE = (
 _LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
 # The company pages: one script each, served beside app.js.
 COMPANY_PAGES = (
-    "today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "bots", "netie", "schedule", "care", "trail", "film", "docs-edit", "docs", "mail", "vault", "calendar", "tables", "when", "web", "skills", "past",
+    "today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "bots", "netie", "schedule", "care", "trail", "film", "docs-edit", "docs", "mail", "vault", "calendar", "tables", "when", "web", "skills", "past", "laptop", "stock3d", "stock", "apps", "computers", "flows",
 )  # fmt: skip
 
 
@@ -785,6 +786,8 @@ def build_router(crew: CrewApp) -> APIRouter:
     async def decide(confirm_id: str, body: ConfirmIn) -> dict[str, Any]:
         if body.approved and bots.customer_mode() and pointer_hands.moving():
             raise HTTPException(409, "A helper is moving the mouse just now, so this press may not be yours. Press again when it has stopped.")
+        if body.approved and not body.takeover and bots.customer_mode():
+            laptop_routes.before_yes(crew, confirm_id)
         row = crew.runtime.decide_confirm(
             confirm_id, body.approved, takeover=body.takeover
         )
@@ -1401,6 +1404,7 @@ def create_app(
     app.add_middleware(hosts.Hosts)
     app.include_router(build_router(crew))
     app.include_router(build_bots_router(crew))
+    app.include_router(laptop_routes.build_laptop_router(crew))
     app.include_router(build_company_app(crew, vault_client.Named(crew.settings.data_dir)))
 
     @app.get("/v1/belt")
@@ -1462,7 +1466,7 @@ def create_app(
     customer_file("app.js", "text/javascript")
     customer_file("shell.js", "text/javascript")
     customer_file("company.css", "text/css")
-    for style in ("co-team", "co-bots", "co-netie", "co-schedule", "co-care", "co-trail", "co-film", "co-docs", "co-mail", "co-vault", "co-calendar", "co-tables", "co-web", "co-skills", "co-past"):
+    for style in ("co-team", "co-bots", "co-netie", "co-schedule", "co-care", "co-trail", "co-film", "co-docs", "co-mail", "co-vault", "co-calendar", "co-tables", "co-web", "co-skills", "co-past", "co-laptop", "co-stock", "co-apps", "co-computers", "co-flows"):
         customer_file(f"{style}.css", "text/css")
     for page in ("company", *(f"co-{p}" for p in COMPANY_PAGES)):
         customer_file(f"{page}.js", "text/javascript")

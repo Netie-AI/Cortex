@@ -203,7 +203,7 @@
   let own = 0;
 
   /* Where the job of a chat is now (co-trail.js). It reads for itself, and hides when there is no job. */
-  const trailOf = (id) => [Co.trail ? Co.trail("room:" + id) : Look.slot("chat-trail")?.(id)].filter(Boolean);
+  const trailOf = (id) => [Co.computers?.strip(id), Co.flows?.inChat(id), Co.trail ? Co.trail("room:" + id) : Look.slot("chat-trail")?.(id)].filter(Boolean);
 
   /* ---- one chat with a helper ---- */
   class Chat {
@@ -241,7 +241,7 @@
     }
     line(id, was, make) { const old = this.lines.get(id); if (old && old.was === was) return old.el; const el = make(); this.lines.set(id, { was, el }); return el; }
     draw() {
-      const v = this.view || { items: [], asks: [] }, out = []; let day = ""; this.drawTop(); if (this.view && !this.trail.firstChild) this.trail.append(...trailOf(this.id));
+      const v = this.view || { items: [], asks: [] }, out = []; let day = ""; this.drawTop(); if (this.view) { if (!this.trail.firstChild) this.trail.append(...trailOf(this.id)); else Co.flows?.inChat(this.id); }
       if (v.cut) out.push(this.line("cut", "", () => h("p", { class: "ms-mid" }, "Older messages are kept, and not shown here.")));
       /* A message the server has sent back already is not shown twice. */
       const had = v.items.filter((i) => i.kind === "you").slice(-6).map((i) => i.text), mine = this.own.filter((m) => m.state !== "sent" || !had.includes(m.text || "Please look at this."));
@@ -301,7 +301,7 @@
   class Room {
     constructor(thread) {
       this.thread = thread; this.key = "netie" + (thread ? "/t/" + thread : ""); this.name = "Netie"; this.id = "netie";
-      this.talk = new Co.netie.Talk({ thread }); this.talk.changed = (v) => { this.view = v; this.drawTop(); if (v.space_id && !this.trail.firstChild) this.trail.append(...trailOf(v.space_id)); else Co.trailRing?.(); if (panel?.id === "netie") panel.load().catch(() => {}); };
+      this.talk = new Co.netie.Talk({ thread }); this.talk.changed = (v) => { this.view = v; this.drawTop(); if (v.space_id && !this.trail.firstChild) this.trail.append(...trailOf(v.space_id)); else { Co.trailRing?.(); if (v.space_id) Co.flows?.inChat(v.space_id); } if (panel?.id === "netie") panel.load().catch(() => {}); };
       this.el = h("section", { class: "ms-chat ms-chat--netie", "aria-label": "Chat with Netie" }, this.top = h("header", { class: "ms-top" }), this.trail = h("div", { class: "ms-trail" }), this.talk.el); this.drawTop();
     }
     drawTop() {

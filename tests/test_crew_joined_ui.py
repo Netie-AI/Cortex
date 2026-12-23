@@ -189,3 +189,81 @@ def test_mail_is_found_from_the_search_and_opens(app: Joined, browser: Any) -> N
     page = got.go("#/" + where, ".ml-one .ml-text")
     assert "INV-2041" in page.inner_text(".ml-one")
     assert got.wrong == []
+
+
+@pytest.mark.parametrize("wide", [1366, 390])
+def test_a_drawing_and_a_computer_leave_the_talk_its_room(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, browser: Any, wide: int) -> None:
+    """Both stand over the talk. Once they had all of it, and the box to write in was below the window."""
+    from CortexOS.crew import computers
+    from tests.test_crew_computers import TOKEN, Stand
+
+    stand = Stand()
+    (tmp_path / "token").write_text(TOKEN)
+    monkeypatch.setenv(computers.LIST_ENV, f"One=http://127.0.0.1:{stand.port}")
+    monkeypatch.setenv(computers.TOKEN_ENV, str(tmp_path / "token"))
+    monkeypatch.setattr(computers, "_CURRENT", None)
+    app = Joined(tmp_path / "crew", monkeypatch)
+    try:
+        app.say(app.ann, "", "hello", "Hello Ann.")
+        seen = Seen(app, browser, app.ann, wide)
+        page = seen.go("#/netie", ".nt-log .nt-m")
+        app.say(app.ann, "", "look at the shop", call("computer_do", steps=[{"do": "open", "url": "https://shop.example.com/"}]), "It is open.")
+        stand.hold("h1")
+        stand.next = [{"did": "Pressed", "url": "https://shop.example.com/cart", "title": "Cart", "notes": ["HELD h1: this press sends something."], "text": ""}]
+        app.say(app.ann, "", "press it", call("computer_do", steps=[{"do": "press", "ref": "r1"}]), "I asked you.")
+        page.wait_for_selector(".cp-strip .cp-ask", timeout=20000)
+        app.say(app.ann, "", "draw it", call("flow_make", say="Every Friday, look at late jobs, write one line to each customer, and show me"), "I drew it.")
+        page.wait_for_selector(".ms-trail .fw-drawn[open] .fw-card", timeout=20000)  # it comes while the chat is open
+        tall = page.evaluate("innerHeight")
+        box, log = page.locator(".ms-chat textarea").bounding_box(), page.locator(".nt-log").bounding_box()
+        assert box["y"] + box["height"] <= tall and log["height"] >= tall * 0.15, (box, log)
+        yes = page.locator(".cp-strip .cp-ask .btn", has_text="Yes").bounding_box()
+        tray = page.locator(".ms-trail").bounding_box()
+        assert yes["y"] + yes["height"] <= tray["y"] + tray["height"], "the yes is seen without scrolling"
+        page.locator(".fw-drawn summary").click()
+        assert page.locator(".fw-drawn .fw-card:visible").count() == 0
+        assert seen.wrong == []
+    finally:
+        app.close()
+        stand.close()
+        computers._CURRENT = None
+
+
+def test_every_page_of_the_menu_is_found_by_its_name(app: Joined, browser: Any) -> None:
+    seen = Seen(app, browser, app.owner)
+    page = seen.go("#/today", "#rail a[data-page=stock]")
+    names = page.evaluate("[...document.querySelectorAll('#rail a[data-page]')].map((a) => a.querySelector('span').textContent.trim())")
+    assert {"Warehouse", "Apps", "Flows", "Computers", "My laptop"} <= set(names)
+    page.keyboard.press("Control+k")
+    listed = page.evaluate("[...document.querySelectorAll('#finder [role=option] > span')].map((e) => e.textContent)")
+    assert not [n for n in names if n not in listed]
+    page.keyboard.type("warehouse")
+    page.wait_for_selector("#finder [role=option]:first-of-type >> text=Warehouse")
+    assert page.locator("#finder [role=option]", has_text="Ask Netie").count() == 1
+    page.keyboard.press("Enter")
+    page.wait_for_url("**/app#/stock")
+    assert seen.wrong == []
+
+
+def test_a_long_name_stays_in_its_column_when_a_flow_asks(app: Joined, browser: Any) -> None:
+    app.owner.post("/crew/company/accounts", json={"name": "Syarikat Perniagaan Sentosa Jaya Abadi Makmur Sejahtera Sdn Bhd (Cawangan Pelabuhan Klang Utara)", "status": "customer"})
+    made = app.owner.post("/crew/flows", json={"say": "Look at the customers, ask me first, and make an Excel list"}).json()
+    app.owner.post(f"/crew/flows/{made['id']}/run", json={})
+    page = Seen(app, browser, app.owner).go("#/flows/" + made["id"], ".fw-ask td")
+    assert page.evaluate("[...document.querySelectorAll('.fw-ask td')].filter((t) => t.scrollWidth > t.clientWidth + 1).map((t) => t.innerText)") == []
+
+
+def test_what_waits_for_a_yes_is_on_home_for_who_can_say_it(app: Joined, browser: Any) -> None:
+    app.ann.post("/crew/stock/try", json={})
+    item = next(iter(app.ann.get("/crew/stock").json()["items"]))
+    app.say(app.ann, "", "note it", call("stock_suggest", why="Northgate called for more", order={"way": "out", "party": "Northgate", "lines": [{"item": item, "qty": 2}]}), "Asked.")
+    work = app.ann.post("/crew/flows", json={"say": "Look at the customers, ask me first, and make an Excel list"}).json()
+    app.ann.post("/crew/company/accounts", json={"name": "Sinar Jaya", "status": "customer"})
+    app.ann.post(f"/crew/flows/{work['id']}/keep", json={"tick": work["tick"]})
+    app.ann.post(f"/crew/flows/{work['id']}/run", json={})
+    app.until(lambda: app.ben.get("/crew/flows").json()["needs_you"])
+    page = Seen(app, browser, app.ben).go("#/today", "text=Northgate called for more")
+    page.wait_for_selector("text=Shall I go on with these?")
+    page = Seen(app, browser, app.vic).go("#/today", "text=Netie")
+    page.wait_for_timeout(1500)
+    assert page.locator("text=Northgate called for more").count() == 0 == page.locator("text=Shall I go on with these?").count()

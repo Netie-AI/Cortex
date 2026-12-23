@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import cookie_parser
@@ -575,14 +575,19 @@ PUBLIC = frozenset(
     | {("POST", f"/crew/signin/{p}") for p in ("setup", "enter", "link", "join")}
     # Care's two doors have a lock of their own: a code that an owner made and that runs out.
     | {("POST", f"/crew/care/door/{p}") for p in ("support", "data")}
+    # A linked laptop calls in with a key of its own, and gets a 401 without one.
+    | {("POST", f"/crew/laptop/link/{p}") for p in ("pair", "poll", "tell", "take", "done", "bye")}
 )
 #: A form that somebody of the company gave the link of. The link is the key, and its answers wait for a yes.
 _FORM = re.compile(r"/form/[A-Za-z0-9_-]{16,}|/book/[A-Za-z0-9_-]{16,}(?:/done/[A-Za-z0-9_-]{16,}(?:\.ics)?)?")
+#: A file of a shipped page. The page runs without the cookie, so the address carries a pass that the page's own route checks: one
+#: person, one page, one version, and it ends.
+_APP_FILE = re.compile(r"/apps/[a-z0-9-]{3,48}/~[A-Za-z0-9_-]{32}/.*")
 #: What anybody signed in may change: their own account.
 OWN = frozenset({"/crew/signin/out", "/crew/signin/out-everywhere", "/crew/signin/password"})
 #: The parts of the company app. A viewer reads them, a member also changes them.
 PARTS = ("/crew/bots", "/crew/spaces", "/crew/confirms", "/crew/runs", "/crew/company", "/crew/gather", "/crew/outputs",
-         "/crew/team", "/crew/schedule", "/crew/netie", "/crew/docs", "/crew/trail", "/crew/questions", "/crew/calendar", "/crew/tables", "/crew/when", "/crew/web", "/crew/skills", "/crew/past", "/crew/north-star", "/crew/film")
+         "/crew/team", "/crew/schedule", "/crew/netie", "/crew/docs", "/crew/trail", "/crew/questions", "/crew/calendar", "/crew/tables", "/crew/when", "/crew/web", "/crew/skills", "/crew/past", "/crew/north-star", "/crew/film", "/crew/laptop", "/crew/stock", "/crew/apps", "/apps", "/crew/computers", "/crew/flows")
 #: Letters are for people who work with them. A viewer does not read them.
 MEMBER_PARTS = ("/crew/mail",)
 #: Everybody signed in may read these, and only an owner may change them.
@@ -738,6 +743,8 @@ class Gate:
         def no(code: int, why: str) -> Response:
             return JSONResponse({"detail": why}, code, headers={"Cache-Control": "no-store"})
 
+        if method in SAFE and _APP_FILE.fullmatch(path) and not scope.get("root_path"):
+            return None
         site = headers.get("sec-fetch-site", "")
         if method not in SAFE:
             origin = headers.get("origin")
@@ -750,6 +757,8 @@ class Gate:
         if ((method, path) in PUBLIC or (method in {"GET", "HEAD", "POST"} and _FORM.fullmatch(path))) and not scope.get("root_path"):
             return None
         if person is None:
+            if method == "GET" and re.fullmatch(r"/apps/[a-z0-9-]+/", path):
+                return RedirectResponse(f"/signin?to={quote(path, safe='')}", 303, {"Cache-Control": "no-store"})
             if method == "GET" and "text/html" in headers.get("accept", ""):
                 return RedirectResponse("/signin?to=desk" if path == "/" else "/signin", 303, {"Cache-Control": "no-store"})
             return no(401, "Please sign in.")

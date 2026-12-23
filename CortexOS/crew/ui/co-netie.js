@@ -100,6 +100,7 @@
     if (d.form === "slides") return slidesDraft(d);
     if (d.form === "steps") return [lineMap(d), h("p", { class: "nt-when" }, d.when)];
     if (d.form === "email") return h("div", { class: "nt-letter" }, h("p", {}, h("span", {}, "To"), d.to || "No address on record"), h("p", {}, h("span", {}, "Subject"), h("b", {}, d.subject)), h("div", {}, d.body));
+    if (d.parts) return d.parts.map((p) => h("section", {}, h("h4", {}, p.title), draftBody(p, card)));
     if (d.form === "text") return h("div", { class: "nt-letter" }, h("div", {}, d.text));
     if (d.form === "note") return h("blockquote", { class: "nt-quote" }, d.text);
     if (d.form === "page") return h("div", { class: "nt-diff" }, d.gone.map((t) => h("p", { class: "is-gone" }, h("span", { class: "sr" }, "Gone: "), t)), d.added.map((t) => h("p", { class: "is-new" }, h("span", { class: "sr" }, "New: "), t)), d.more > 0 && h("p", { class: "mute small" }, `${d.more} more lines changed.`));
@@ -332,7 +333,6 @@
   }
   if (Look.dock) {
     Look.dock.mount(dockPart); live.on(pulse); setTimeout(pulse, 600); setInterval(() => { if (!document.hidden) pulse(); }, 60000);
-    Look.command?.((w) => w.trim().length > 2 ? [{ name: `Ask Netie: ${w.trim()}`, kind: "Netie", go: () => { Look.dock.open(w.trim()); } }] : []);
   }
   /* For the Numbers page: a person looked at a figure. Its id and columns only. */
   Co.sawFigure = (id, columns) => { post("/step", { does: "figure", what: id, columns }).catch(() => {}); };

@@ -191,16 +191,19 @@ CALLS: dict[str, dict[str, Any]] = {
     "prepare_draft": {"what": "list", "figure": "low_stock"}, "ask_person": {"question": "Which one?", "options": [{"label": "A"}, {"label": "B"}]}, "spawn_agent": {"name": "Second", "role": "helps", "brief": "do it"}, "send_to_agent": {"name": "Second", "message": "x"}, "ask_agent": {"name": "Second", "question": "x"}, "broadcast": {"message": "x"},
     "wait_for_replies": {}, "stop_agent": {"name": "Second"}, "kill_agent": {"name": "Second"}, "rename_agent": {"old_name": "Second", "new_name": "Third"}, "set_agent_mode": {"name": "Second", "mode": "goal"},
     "calendar_read": {"from": "2026-12-01", "to": "2026-12-31"}, "calendar_free": {"from": "2026-12-01", "to": "2026-12-05", "minutes": 30}, "calendar_suggest": {"title": "Site visit", "start": "2026-12-28T10:00", "end": "2026-12-28T11:00", "why": "They asked for it"},
-    "film_state": {}, "make_film": {"title": "November figures"}, "table_list": {}, "table_read": {"table": "Vans"}, "table_suggest": {"table": "Vans", "why": "The van was sold", "changes": [{"set": {"Name": "Old van"}}]},
+    "film_state": {}, "make_film": {"title": "November figures"}, "table_list": {}, "app_state": {}, "flow_state": {}, "flow_make": {"say": "Every Friday list the late tasks"}, "stock_read": {}, "stock_find": {"question": "what runs out in 14 days"}, "stock_suggest": {"why": "They wait", "order": {"way": "out", "party": "Old Firm", "lines": []}}, "computer_see": {}, "computer_do": {"steps": [{"do": "open", "url": "https://example.com"}]}, "computer_run": {"code": "print(1)"}, "computer_files": {"do": "list"}, "app_make": {"ask": "a price list"}, "table_read": {"table": "Vans"}, "table_suggest": {"table": "Vans", "why": "The van was sold", "changes": [{"set": {"Name": "Old van"}}]},
 }  # fmt: skip
 #: Parts of round six that are joined later: held until they come with a way of their own.
 LATER = {"web_search", "web_read", "web_collect", "research", "past_find", "past_read"}
 
 
 @pytest.fixture(scope="module")
-def shop(app: Joined) -> dict[str, Any]:
+def shop(app: Joined) -> Iterator[dict[str, Any]]:
     """A company with something of everything in it, and one skill to try."""
     app.connect()
+    env = pytest.MonkeyPatch()  # a computer on the list, so its tools are offered; a try never calls it
+    env.setenv("CREW_COMPUTERS", "Computer 1=http://127.0.0.1:9")
+    env.setenv("CREW_COMPUTERS_TOKEN_FILE", "/nowhere/token")
     acc = app.owner.post("/crew/company/accounts", json={"name": "Brightleaf Florist", "email": "orders@brightleaf.example"}).json()
     app.owner.post("/crew/company/tasks", json={"title": "Order tape"})
     doc = app.owner.post("/crew/docs", json={"title": "Rules", "md": "one line"}).json()["id"]
@@ -220,7 +223,8 @@ def shop(app: Joined) -> dict[str, Any]:
     # Made by whoever looks first, with nothing new in it: the search catches up with what is there, and the list of jobs gets its empty file.
     app.owner.get("/crew/docs/find?q=rules")
     app.owner.get("/crew/trail")
-    return {"space": space, "room": room, "skill": skill, "names": names}
+    yield {"space": space, "room": room, "skill": skill, "names": names}
+    env.undo()
 
 
 def args_for(shop: dict[str, Any], tool: str) -> dict[str, Any]:

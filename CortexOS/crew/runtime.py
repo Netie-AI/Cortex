@@ -45,6 +45,7 @@ from CortexOS.crew.approvals import ApprovalBook
 from CortexOS.crew.config import CrewSettings, active_provider
 from CortexOS.crew.engine_bridge import EngineBridge
 from CortexOS.crew.events import EventBus
+from CortexOS.crew.laptop import LaptopTools
 from CortexOS.crew.llm import LLMError, LLMResult, ToolCall
 from CortexOS.crew.mcp_client import MCPManager
 from CortexOS.crew.sandbox_settings import TEAMMATE_WS_WORKTREE, load_sandbox_settings
@@ -2428,7 +2429,10 @@ class CrewRuntime:
         if name in self._mcp_names:
             server, real_tool = self._mcp_names[name]
             client = self.mcp.clients.get(server)
-            armed = bool(client and client.spec.armed)
+            armed = bool(client and (client.spec.armed or getattr(client, "armed_here", False) is True))
+            if isinstance(client, LaptopTools) and (why := client.not_for(self.run_writers.get(ctx.id, set()))):
+                self._persist_tool(ctx, row, f"{server}.{real_tool}", args, f"DENIED: {why}")
+                return f"DENIED: {why}"
             if server == "pointer" and real_tool == pointer_hands.DO:
                 try:
                     args = self._looks.card(args)  # names from the look, not from the agent
