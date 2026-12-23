@@ -183,6 +183,9 @@ def test_from_a_thing_to_work_that_runs(page: Any, knows: Knows) -> None:
     page.wait_for_selector(".cr-rail h3:text-is('Next steps')")
     page.locator(".cr-rail li button", has_text="Keep the first rows").first.click()
     page.until("document.querySelectorAll('.fw-card').length === 6")
+    page.locator(".fw-card", has_text="For each Item").or_(page.locator(".fw-card", has_text="Sales")).first.click()
+    page.wait_for_selector(".fw-step .fw-yes .check")
+    assert page.locator(".fw-step .fw-yes .check").bounding_box()["height"] < 24
     page.get_by_role("button", name="Keep it").click()
     page.until("!document.querySelector('.fw-top').textContent.includes('Only you see this')")
 

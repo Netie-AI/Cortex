@@ -331,7 +331,7 @@ def test_a_second_thing_is_read_beside_the_first(w: World) -> None:
 def test_what_a_card_may_be_set_to(w: World) -> None:
     flow = w.start(figure="m-sales", by="t-customer")
     fields = {f["name"]: f for f in w.flows.fitting(flow["id"], "s1", ME)["fields"]}
-    assert set(fields) == {"measure", "by", "down", "only"}
+    assert set(fields) == {"measure", "by", "down", "only"} and "down" not in {f["name"] for f in w.flows.fitting(w.start(figure="m-sales")["id"], "s1", ME)["fields"]}
     assert {o["text"] for o in fields["measure"]["options"]} == {"Sales", "Late orders", "Stock on hand"}
     assert [o["value"] for o in fields["by"]["options"]] == ["", "t-order", "t-item", "t-customer", "t-warehouse"]
     w.run(flow, trying=True)

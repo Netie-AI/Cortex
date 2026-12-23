@@ -1168,7 +1168,7 @@ def fields(body: Mapping[str, Any], sid: str, does: str, world: World, given: Ma
         if does == "keep_soon" and k == "days":
             row["label"] = "Within how many days"
         if does in constructor.STEPS:
-            if k == "called":  # the name it was drawn with is ours to keep
+            if k == "called" or k == "down" and not given.get("by"):  # the name it was drawn with is ours to keep, and one number has no order
                 continue
             row |= constructor_words.field(does, k, given, world.onto())
         elif k in flow_steps.choices(does):

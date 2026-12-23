@@ -394,8 +394,8 @@ maps = _Maps()
 
 
 def page(again: bool = False) -> Onto:
-    """``again``: a person asked to look now. Twice in two seconds is once."""
-    return maps.get(companies.current(), 2.0 if again else PAGE_S, WAIT_S)
+    """``again``: a person asked to look now. Many at one moment are one question."""
+    return maps.get(companies.current(), 0.3 if again else PAGE_S, WAIT_S)
 
 
 def peek() -> Onto:
