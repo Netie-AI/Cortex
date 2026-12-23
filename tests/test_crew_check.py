@@ -74,6 +74,15 @@ def test_a_cell_that_changed_meanwhile_is_shown_again_before_a_yes_counts(app: J
     assert cell(table, "Tan Fasteners", "Phone") == "03-555 0999" and str(cell(table, "Tan Fasteners", "Days to deliver")) == "9"
 
 
+def test_words_that_change_nothing_about_the_yes_still_change_what_was_shown() -> None:
+    """What a yes does is the same as before; only what stands on the screen is another. And each press is part of it."""
+    one = {"ref": "table/a/b", **check.made("Say", [{"form": "text", "text": "12"}], yes={"text": "Yes", "will": ["It is done."], "call": {"path": "/x"}}, no={"text": "No"})}
+    was = check.seal(one)
+    others = [{**one, "result": [{"form": "text", "text": "13"}]}, {**one, "say": "Said"}, {**one, "stop": "Not now"}, {**one, "no": None}, {**one, "yes": {**one["yes"], "will": ["It is sent."]}}, {**one, "yes": {**one["yes"], "call": {"path": "/y"}}}, {**one, "ref": "table/a/c"}]
+    assert len({was, *(check.seal(x) for x in others)}) == 8
+    assert check.seal({**one, "numbers": [{"rows": [1]}], "steps": [1], "beside": ["now 14"]}) == was  # details may move without a word
+
+
 def test_a_line_somebody_wrote_in_meanwhile_is_shown_again(app: Joined) -> None:
     doc = dev.doc_change(app)
     ref = app.owner.get("/crew/check/more").json()["items"][0]["ref"]
@@ -232,6 +241,18 @@ def test_a_draft_of_somebodys_thread_and_a_skill_of_their_own_are_not_seen_by_ot
     assert look(app.ann, ref)["state"] == "waiting" and look(app.ben, ref)["over"] == check.NOT_HERE == look(app.owner, ref)["over"]
 
 
+def test_a_search_asked_from_a_private_thread_does_not_tell_what_was_said_there(app: Joined) -> None:
+    from CortexOS.crew import web_store
+    from CortexOS.crew.web_store import By
+
+    space = app.private(app.ann)
+    app.say(app.ann, space, "secretword what do chairs cost", "I will look.")
+    ref = f"web/{web_store.current().ask('search', 'Sinar Jaya chairs price', [{'kind': 'customer', 'text': 'Sinar Jaya'}], By('Netie', '', space))['id']}"
+    assert "secretword" in json.dumps(look(app.ann, ref))
+    for other in (app.ben, app.owner):
+        assert "secretword" not in json.dumps(look(other, ref))
+
+
 def test_a_job_in_a_thread_that_somebody_else_may_not_open_is_not_told(app: Joined) -> None:
     """The helper works for the company, and its chat is one that Ben may not open: he gets no step of it and not one word."""
     from CortexOS.crew import bots
@@ -303,6 +324,17 @@ def test_a_thing_whose_job_is_not_known_says_so(app: Joined) -> None:
     assert got["unknown"] == ["Which job made this is not written down, so its steps are not here."] and got["change"] is None
 
 
+def test_when_it_could_be_two_jobs_neither_is_told(app: Joined) -> None:
+    """Two jobs wrote a suggestion for the same table in the same seconds: which of them made this one is not known, so it is said."""
+    table, _ref = the_table(app)
+    dev.does(app, "Stock clerk", "and the other one", call("table_suggest", table=table["id"], why="Lee told us", changes=[{"row": table["rows"]["Lee Packaging"], "set": {"Phone": "03-555 0888"}}]), "It waits for you.")
+    refs = [i["ref"] for i in app.owner.get("/crew/check/more").json()["items"]]
+    assert len(refs) == 2
+    for ref in refs:
+        got = look(app.owner, ref)
+        assert got["steps"] == [] and got["asked"] is None and any("not written down" in u for u in got["unknown"]), got["say"]
+
+
 def test_when_dms_says_something_else_now_that_is_said_and_the_seal_stays(app: Joined) -> None:
     app.dms.sql["low_stock"] = dev.SQL
     app.say(app.owner, "", "Netie, a list", call("prepare_draft", what="list", figure="low_stock", title="Reorder list"), "Here.")
@@ -350,6 +382,7 @@ def test_what_was_said_is_written_down_after_it_was_done_and_not_before(app: Joi
     got = press(app.owner, seen, "no")
     assert got.status_code == 200 and said(app.owner, seen, "no", got, words="We use Lee now").status_code == 201
     [row] = app.owner.get("/crew/check/said").json()["items"]
+    assert app.ann.get("/crew/check/said").json()["items"] == [] == app.ben.get("/crew/check/said").json()["items"]
     assert row["answer"] == "no" and row["words"] == "We use Lee now" and "came" not in row and "person" not in row
     for bad in ({"answer": "maybe"}, {"answer": "yes", "words": "x" * 1001}):
         assert app.owner.post("/crew/check/said", json={"ref": ref, **bad}).status_code == 422
@@ -495,7 +528,7 @@ def test_the_yes_of_every_other_kind_is_taken_by_its_own_route_and_most_go_back(
         assert seen["state"] == "waiting" and seen["result"] and "None" not in seen["say"], (kind, seen)
         assert app.owner.get("/crew/check/still", params={"ref": ref, "seal": seen["seal"]}).json()["same"], kind
         [one] = app.owner.get("/crew/check/together", params={"refs": ref}).json()["items"]
-        assert one["why"], kind
+        assert one["why"] and (seen["alone"] or seen["choices"]), kind
         if kind == "app":  # no browser looked at it here, so it cannot be shipped from here
             got = press(app.owner, seen)
             assert got.status_code == 422 and "Nothing was shipped" in got.text, got.text

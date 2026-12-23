@@ -99,6 +99,27 @@ def test_a_change_meanwhile_is_shown_again_and_a_second_quick_press_says_yes_to_
     assert not [w for w in got.wrong if "409" not in w]
 
 
+def test_a_press_in_the_moment_the_next_thing_comes_is_not_for_it(app: Joined, browser: Any) -> None:  # noqa: F811
+    for n in ("One", "Two", "Three"):
+        company.live.create("tasks", {"title": f"Call {n}", "due_on": "2020-01-01"}, "Olga")
+    got = opened(app, browser)
+    page = got.page
+    settle(page)
+    was = title(page)
+    page.evaluate("""() => { const at = () => document.querySelector('.ck-in h1')?.textContent, first = at();
+      const eye = new MutationObserver(() => { if (at() && at() !== first) { eye.disconnect(); requestAnimationFrame(() => { window.pressed = 1; document.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', bubbles: true })); document.querySelector('[data-k=ck-yes]').click(); }); } });
+      eye.observe(document.querySelector('.ck'), { childList: true, subtree: true }); }""")
+    page.keyboard.press("y")
+    page.wait_for_function("() => window.pressed === 1")
+    page.wait_for_timeout(900)
+    left = [t["title"] for t in company.live.find("tasks", limit=5)["items"] if t["status"] == "todo"]
+    assert len(left) == 2 and title(page) in left and title(page) != was
+    settle(page)
+    page.keyboard.press("y")  # and once it can have been read, it counts
+    page.wait_for_function("(t) => document.querySelector('.ck-in h1').textContent !== t", arg=title(page))
+    assert got.wrong == []
+
+
 def test_somebody_else_answers_while_it_is_open(app: Joined, browser: Any) -> None:  # noqa: F811
     table = dev.supplier_table(app)
     dev.table_change(app, table)

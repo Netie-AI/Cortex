@@ -101,6 +101,18 @@ def test_a_member_is_told_that_the_yes_to_somebody_elses_step_is_not_theirs(full
     assert "owner" in look(full.ben, ref)["cannot"] and look(full.ben, ref)["yes"] is None and look(full.owner, ref)["yes"]
 
 
+def test_what_only_an_owner_may_do_is_not_offered_to_a_member(full: Joined, monkeypatch: pytest.MonkeyPatch) -> None:
+    from CortexOS.crew import signin
+
+    ref = dev.refs(full.owner)["table"]
+    assert look(full.ben, ref)["yes"]
+    monkeypatch.setattr(signin, "OWNER_WRITES", (*signin.OWNER_WRITES, "/crew/tables"))
+    got = look(full.ben, ref)
+    assert got["yes"] is None and got["no"] is None and got["cannot"] == "Only an owner can answer this." and look(full.owner, ref)["yes"]
+    [one] = full.ben.get("/crew/check/together", params={"refs": ref}).json()["items"]
+    assert one["why"] == "There is no yes for it here."
+
+
 # -- several at once ------------------------------------------------------------------------------------------
 
 
@@ -111,16 +123,10 @@ def test_nothing_that_goes_out_buys_deletes_or_touches_a_computer_goes_with_othe
     assert may <= {"card", "event", "table", "doc", "task", "note", "report"} and {"card", "event", "table", "doc", "task"} <= may
     for kind in ("draft", "mail", "approval", "question", "stock", "run", "deal"):
         assert got[kind]["why"], kind
+    for kind in ("draft", "mail", "approval", "stock", "run"):
+        assert look(full.owner, kinds[kind])["alone"], kind  # by a reason of its own, and not only because something else is missing
     assert all(i["yes"]["will"] and i["say"] and i["seal"] for i in got.values() if not i["why"])
     assert full.owner.get("/crew/check/together", params={"refs": ",".join(f"task/T-{n}" for n in range(51))}).status_code == 422
-
-
-@pytest.mark.parametrize("kind", ["computer", "web", "draft", "mail", "approval", "app", "booking", "orders", "skill", "plan", "film"])
-def test_each_kind_that_leaves_the_house_says_that_it_stands_alone(kind: str) -> None:
-    import inspect
-
-    source = inspect.getsource(check.KINDS[kind].look)
-    assert "alone=" in source or "_mail_of(" in source and "alone=OUTSIDE" in inspect.getsource(check_kinds._mail_of)
 
 
 # -- what it rests on ------------------------------------------------------------------------------------------
