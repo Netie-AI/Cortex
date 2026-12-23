@@ -64,6 +64,25 @@ his buyer can open. No manual.
 - In: CSV or Excel with a look first (same way as tables), or a table that is already here, or "a made-up warehouse to try", marked and gone with one press. Out: CSV.
 - Tools: `stock_find`, `stock_read`, `stock_suggest` (moves, counts or an order that wait for a yes). No tool changes stock.
 
+As built (part W). Files: `stock.py` (the file, the sums, orders, runs out, what to buy, the three tools, `picture()`), `stock_ask.py`, `stock_files.py` (in and out), `stock_sample.py` (the made-up one), `stock_routes.py`;
+pages `co-stock.js`, `co-stock3d.js`, `co-stock.css`. All of it lies in `stock.db` in the company's folder. Nothing new is installed.
+
+- **The sum.** Triggers in the file add every move up and refuse less than nothing, a changed move and a move taken out. On every start the kept sums are checked against the moves; where they differ, the moves are right. Quantities are whole thousandths.
+  Each press carries a key and is written once. A count says what the page showed (`seen`): if something else is there, nothing is written and the second person reads who did what. A wrong move is put right once, by a move the other way that names it.
+- **Runs out** = what is there / (picked in the last 8 weeks / days on which there was any). Fewer than 3 whole weeks here, or picks in one week only: "not enough to say". Picks put right do not count. The busiest week gives the early date. Every date says how many weeks it rests on.
+- **For whom**: the order due first gets first, from the lot whose date ends first; a lot past its date is for nobody. An order is a note here: it sends and buys nothing. A new order to a customer with exactly one same name on record is linked to it (`account`). `deal` is kept when sent, but the page has no field for it.
+- **What to buy**: enough for 4 weeks after it comes (7 days when nobody said how long that takes), less what is there and on its way. "Write to them" and "Find prices" only put words into Netie's box; the person sends them.
+- **Asking** (`GET /crew/stock/ask?q=`): where, how many, runs out, expires, who waits, what is coming, aisle / building / place, room, not picked, picked, what to buy; English and simple Malay. What was not understood is named. The model comes only after that,
+  sees at most 60 items, and may name one of these questions or point at rows; a sentence with a figure that is in none of its rows is thrown away. That check is on figures only: a wrong word without a figure can still get through, so the rows always stand beside it.
+- **The picture**: 6 draw calls (one or two more while something is lit), 440,000 triangles for 5,000 spots. The page's own work in a frame is about 2 ms. Measured without a graphics card, on a busy machine: 3 frames a second with 5,000 spots, 4.7 s from the menu to the picture, 0.9 s to lay all out again after a move.
+  **Not measured: any real graphics card**, so "smooth on an ordinary laptop" is expected, not proven. Without one the page begins with the flat drawing from 1,500 spots on, with a button for both. Nothing is drawn while nothing moves.
+- **The made-up warehouse** is a file of its own (`stock-try.db`) and is only offered while there is no warehouse here. One press takes it away; for a day it can be brought back.
+- A file or a table is a count: it writes the difference to what the list says, so the same file twice changes nothing. What is not in the file stays. If something moved since the look, it asks to look again. Limits: 10 MB, 20,000 rows, items and places each.
+- Bays: one aisle has shelves on both sides, odd bays left and even bays right; "This warehouse" can say one side. The picture follows the codes, not a measured floor.
+- Not tried: a real phone, a camera (it needs https and a browser with `BarcodeDetector`; otherwise there is no scan button and the code is typed), a real model, a screen reader, Safari and Firefox, a real customer's file.
+- Not in it: prices and worth of stock, printing labels, serial numbers, two units for one item, moving a box by dragging it.
+- See it: `python -m tests.crew_stock_dev --port 18797 [--empty] [--many 5000]`. Prove it: `python -m tests.crew_stock_rules` takes each of 32 guards out and shows that its test fails.
+
 ## Part A: make it and ship it (`apps.py`, `apps_make.py`, `apps_routes.py` prefix `/crew/apps`, served under `/apps/<name>/`, `ui/co-apps.js`, `.css`)
 
 - Say what you want ("a page where my buyer sees what runs low", "a price calculator for our salespeople") or drop a folder, a zip or one HTML file. Netie makes it from a small spec that our fixed runtime draws (texts, figures, charts, lists with search, a form that calculates, a warehouse picture, a gallery): the model writes the spec, never code that runs. What is dropped is served as it is.
@@ -80,3 +99,21 @@ Parts meet through plain calls only: `stock.current()`, `apps.current()`, `compu
 
 ## For the joiner
 
+### From part W (the warehouse)
+
+- `server.py`: `"co-stock"` in the tuple of styles; `"stock3d", "stock"` in `COMPANY_PAGES` (files `co-stock3d.js` and `co-stock.js`).
+- `app.html`: `<link rel="stylesheet" href="/co-stock.css" />` after `co-past.css`; `<script src="/co-stock3d.js"></script>` and then `<script src="/co-stock.js"></script>` after `co-past.js`, in this order. Menu line after Tables:
+  `<a href="#/stock" data-page="stock" class="rail__extra" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.500V9l8-4.500L20 9v10.500M7.500 19.500v-8h9v8M7.500 15.500h9" /></svg><span>Warehouse</span></a>`
+- `company_app.py`: import `stock`; `| stock.TOOL_NAMES` in `TOOL_NAMES`; `*stock.TOOLS` in `specs()`; in `_do`: `if name in stock.TOOL_NAMES: return stock.run_tool(name, args, who)`;
+  in `open_company`: `goods = stock.prepare(folder)` beside the other `prepare` calls and `stock.put(goods)` beside `tables_store.put(tables)`;
+  in `build_company_app`: `from CortexOS.crew.stock_routes import build_stock_router` and `whole.include_router(build_stock_router(crew))`, after the tables router.
+- `signin.py`: `"/crew/stock"` in `PARTS`.
+- `policy.py`: `"stock_find", "stock_read", "stock_suggest"` in `INTERNAL_TOOLS`, beside `table_suggest`: none of them changes stock.
+- `helper_kinds.py` `USES`: `"stock": ("The warehouse, as suggestions", ("stock_find", "stock_read", "stock_suggest")),`
+- `shared.py` `SEEN_BY`: `stock_find stock_read` in the line of tools that only read (where `table_list table_read` stand), `stock_suggest` in the `COMPANY` line; and `"stock_suggest": "a suggestion for the warehouse"` in the words of what is asked.
+- `skill_try.py` `WAYS`: `stock_find stock_read` in `READ`, `stock_suggest` in `HOLD`; `WOULD`: `"stock_suggest": "suggested moves in the warehouse"`.
+- `netie_loop.py` `ROOM_TOOLS`: `| stock.TOOL_NAMES`.
+- `care.py` `DATABASES`: `"stock.db": "the warehouse"`, `"stock-try.db": "a made-up warehouse to try"`. The guide book is made again after that.
+- Environment variables: none. Deploy: nothing beyond the new files; the camera needs https.
+- For part A: `stock.picture(colour="runs|best|full|who", light=[ids], names=True)` gives JSON; `co-stock3d.js` alone draws it: `Shelves.picture(element, json)`. The element needs a height. Tested under `default-src 'none'` with only a script allowed.
+  Use `names=False` for a page that people outside the company may open. For part F: `stock_ask.answer(stock.current(), "what runs out this week")` gives `say`, `rows`, `light`.
