@@ -439,7 +439,7 @@
       p.lines.length > 0 && h("div", { class: "pl-ask__all", tabindex: "0", role: "region", "aria-label": "Every change in this proposal" }, h("ul", {}, p.lines.map((l) => h("li", {}, h("strong", {}, l.new ? "New task: " : "", l.name, l.id && h("small", {}, " " + l.id)), h("dl", {}, l.fields.map(row))))),
         others.length > 0 && h("details", {}, h("summary", {}, `${Co.some(others.length, "other task")} ${others.length === 1 ? "moves" : "move"} with it`), h("ul", {}, others.map((m) => h("li", {}, `${m.name}: finishes ${short(m.finish_after)}, was ${short(m.finish_before)}`)))),
         (p.problems || []).length > 0 && h("details", {}, h("summary", {}, Co.some(p.problems.length, "note") + " about the file"), h("ul", {}, p.problems.map((x) => h("li", {}, x))))),
-      p.kind !== "file" && (p.why || p.title) && h("p", { class: "pl-ask__say" }, `${Co.who(p.made_by)} wrote: "`, Co.linked(p.why || p.title), '"'));
+      p.kind !== "file" && (p.why || p.title) && h("p", { class: "pl-ask__say" }, Co.linked(`${Co.who(p.made_by)} wrote: "${p.why || p.title}"`)));
   }
 
   /* ---- the bar that says what a change does ---- */

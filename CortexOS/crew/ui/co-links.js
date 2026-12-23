@@ -26,7 +26,7 @@
   const key = (text, out) => (out ? "o" : "i") + text;
 
   async function ask() {
-    timer = 0; const some = [...refs].slice(0, 400), words = []; let size = 0;
+    timer = 0; sweep(); const some = [...refs].slice(0, 400), words = []; let size = 0;
     for (const [k, t] of texts) { size += t.t.length * 3; if (words.length && (words.length >= 600 || size > 180000)) break; words.push([k, t]); }
     if (!some.length && !words.length) return; some.forEach((r) => refs.delete(r)); words.forEach(([k]) => texts.delete(k)); if (refs.size || texts.size) soon();
     going++; let got = null; try { got = await api("/links/page", { json: { refs: some, texts: words.map(([, t]) => t) } }); } catch { /* the words stay as they are */ } finally { going--; }
