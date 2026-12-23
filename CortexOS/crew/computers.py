@@ -526,7 +526,9 @@ class Computers:
         self._note(person.name if not ask["owner"] else "person", "let a computer send something" if yes else "kept a computer from sending something", "a private thread" if ask["owner"] else clean(shows.get("host"), 100), "ok" if done else "failed")
         if yes and said.get("next"):
             self.look_for_asks(self._job(ask["job"]))
-        words = f"About the computer: {'yes' if yes else 'no'} to {what}. {clean(said.get('text'))}"
+        # This goes to the helper as the person's own message, and a website chose the words on its button. Only a short, plain name is told, and no address.
+        told = what if _PLAIN_NAME.fullmatch(str(shows.get("button") or "")) else f"what waited on {shows.get('page_host')} ({ask['hold']})"
+        words = f"About the computer: {'yes' if yes else 'no'} to {told}. {clean(re.sub(r" The page is now .*", "", str(said.get('text') or "")))}"
         return {"ok": done, "text": clean(said.get("text")), "space": ask["space"], "words": words, "waiting": bool(self.waits.get(ask["space"]))}
 
     # -- what a person does
@@ -623,6 +625,9 @@ class Computers:
 
     def again(self, space: str, person: Person) -> None:
         """A chat that was stopped may have a computer again."""
+        last = self.rows("SELECT company, owner FROM jobs WHERE company = ? AND space = ? ORDER BY id DESC LIMIT 1", companies.current(), space)
+        if last and not self.sees(last[0], person):
+            raise ComputerError("There is no such chat.", 404)
         with self.db() as db:
             db.execute("DELETE FROM stops WHERE company = ? AND space = ?", (companies.current(), space))
         self._note(person.name, "let a helper use a computer again", "")
@@ -758,6 +763,9 @@ class Computers:
             activity.record(who, action, subject, result)
         except (activity.ActivityError, sqlite3.Error):
             log.warning("the activity line %r was not written", action)
+
+
+_PLAIN_NAME = re.compile(r"[^\W_]+(?:[ &'/-]{1,3}[^\W_]+){0,3}")
 
 
 def file_name(raw: Any) -> str:
