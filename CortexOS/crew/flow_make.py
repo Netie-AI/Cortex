@@ -545,6 +545,7 @@ class Flows:
             with loop.brain.open(write=True) as db:
                 n = db.execute("SELECT MAX(version) + 1 FROM workflow_versions WHERE workflow_id = ?", (row["routine"],)).fetchone()[0]
                 db.execute("INSERT INTO workflow_versions VALUES (?, ?, ?, ?, 'proposed', ?, ?)", (row["routine"], n, json.dumps(inner), json.dumps(netie_work.what_changed(now["body"], inner, loop.titles())), loop.brain.now(), me.name))
+                loop.place(db, row["routine"], inner)
             loop.keep_version(row["routine"], n, True, me)
         if not now["on"]:
             loop.switch(row["routine"], True, me)

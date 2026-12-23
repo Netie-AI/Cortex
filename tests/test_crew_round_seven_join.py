@@ -16,6 +16,7 @@ from CortexOS.crew import (
     flow_make,
     laptop,
     laptop_link,
+    netie_loop,
     netie_work,
     pointer_hands,
 )
@@ -275,3 +276,31 @@ def test_a_step_that_outlasts_the_change_of_company_brings_nothing_along(two: Jo
     assert two.owner.post(f"/crew/flows/runs/{run}/go-on", json={}).status_code == 200
     done = two.until(lambda: (r := two.owner.get(f"/crew/flows/runs/{run}").json())["state"] != "going" and r)
     assert done["state"] == "done" and "Firstword" in str(done) and "Otherword" not in str(done)
+
+
+# -- one version back ---------------------------------------------------------------------------------------------------------
+
+
+def test_a_netie_from_before_never_meets_a_step_it_does_not_know(app: Joined) -> None:
+    """It reads ``workflows`` and stops at an unknown step, and then nothing it prepares comes any more."""
+    ids = {}
+    for name, say in {"new": "Every Friday at 9:00, look at the customers and show me the list", "old": "Every Monday at 9:00, make an Excel list of late jobs"}.items():
+        made = app.owner.post("/crew/flows", json={"say": say}).json()
+        kept = app.owner.post(f"/crew/flows/{made['id']}/keep", json={"tick": made["tick"]})
+        assert kept.status_code == 200, kept.text
+        ids[name] = made["id"]
+    brain = netie_loop.current().brain
+    before = {"read_figure", "read_figures", "read_tasks", "read_room", "keep_rows", "keep_columns", "sort_rows", "make_list", "make_slides", "write_note", "draft_email"}
+    read = brain.rows("SELECT v.body FROM workflows w JOIN workflow_versions v ON v.workflow_id = w.id")
+    assert len(read) == 1 and "read_customers" not in read[0]["body"] and all(s["does"] in before for s in netie_work.json.loads(read[0]["body"])["steps"])
+    assert {w["name"] for w in app.owner.get("/crew/netie/routines").json()["workflows"]} == {app.owner.get(f"/crew/flows/{i}").json()["name"] for i in ids.values()}
+    for on in (False, True):  # both are switched as before
+        for i in ids.values():
+            assert app.owner.post(f"/crew/flows/{i}/switch", json={"on": on}).json()["routine"]["on"] is on
+    # A later version with a newer step moves too.
+    seen = app.owner.get(f"/crew/flows/{ids['old']}").json()
+    step = seen["steps"][-1]["id"]
+    changed = app.owner.post(f"/crew/flows/{ids['old']}/press", json={"tick": seen["tick"], "how": "instead", "step": step, "does": "show_rows"})
+    assert changed.status_code == 200, changed.text
+    assert app.owner.post(f"/crew/flows/{ids['old']}/keep", json={"tick": changed.json()["tick"]}).status_code == 200
+    assert brain.rows("SELECT 1 FROM workflows") == [] and len(app.owner.get("/crew/netie/routines").json()["workflows"]) == 2

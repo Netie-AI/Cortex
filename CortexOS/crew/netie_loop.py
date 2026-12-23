@@ -81,6 +81,11 @@ MOVED_PCT = 20
 MAX_WATCHES = 10
 GOOD, CHANGE, NO = "good", "change", "no"
 
+#: The steps a Netie from before the flows knows. It stops at any other one, and with it at everything it prepares and at its page of
+#: routines. So work with another step lies in ``workflows_newer``: whoever goes back a version finds the rest running as before.
+_KNOWN_BEFORE = frozenset("read_figure read_figures read_tasks read_room keep_rows keep_columns sort_rows make_list make_slides write_note draft_email".split())
+_HOMES = ("workflows", "workflows_newer")
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS cards (
     id TEXT PRIMARY KEY, kind TEXT NOT NULL, key TEXT NOT NULL, title TEXT NOT NULL, why TEXT NOT NULL,
@@ -92,6 +97,10 @@ CREATE INDEX IF NOT EXISTS idx_cards_state ON cards (state, at);
 CREATE TABLE IF NOT EXISTS workflows (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, state TEXT NOT NULL, key TEXT NOT NULL, for_person TEXT NOT NULL, made_at TEXT NOT NULL, made_by TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS workflows_newer (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, state TEXT NOT NULL, key TEXT NOT NULL, for_person TEXT NOT NULL, made_at TEXT NOT NULL, made_by TEXT NOT NULL
+);
+CREATE VIEW IF NOT EXISTS every_workflow AS SELECT *, rowid AS n FROM workflows UNION ALL SELECT *, rowid AS n FROM workflows_newer;
 CREATE TABLE IF NOT EXISTS workflow_versions (
     workflow_id TEXT NOT NULL, version INTEGER NOT NULL, body TEXT NOT NULL, changed TEXT NOT NULL, state TEXT NOT NULL, at TEXT NOT NULL, by TEXT NOT NULL,
     PRIMARY KEY (workflow_id, version)
@@ -564,7 +573,8 @@ class Loop:
         with self.brain.open(write=True) as db:
             db.execute("INSERT OR REPLACE INTO stops VALUES (?, ?, ?, ?)", (card["key"], card["title"], self.brain.now(), person.name))
             if card["workflow_id"]:
-                db.execute("UPDATE workflows SET state = 'off' WHERE id = ?", (card["workflow_id"],))
+                for home in _HOMES:
+                    db.execute(f"UPDATE {home} SET state = 'off' WHERE id = ?", (card["workflow_id"],))
         self.brain.propose_instructions()
         return "You said no to this twice, so Netie will not prepare it again. You can turn it back on under Workflows"
 
@@ -588,7 +598,7 @@ class Loop:
     def _public(self, c: Mapping[str, Any]) -> dict[str, Any]:
         made = c["done"].get("prepare") or {}
         shown = c["state"] in {"ready", GOOD, "refused", "passed"}
-        flow = self.brain.rows("SELECT id, name, state FROM workflows WHERE id = ?", (c["workflow_id"],)) if c["workflow_id"] else []
+        flow = self.brain.rows("SELECT id, name, state FROM every_workflow WHERE id = ?", (c["workflow_id"],)) if c["workflow_id"] else []
         return {
             "id": c["id"], "kind": c["kind"], "title": c["title"], "why": c["why"], "based": c["based"], "state": c["state"], "for": c["for_person"], "at": c["at"], "shown_at": c["shown_at"],
             "draft": made.get("draft") if shown else None, "used": made.get("used", []) if shown else [], "notes": made.get("notes", []) if shown else [],
@@ -649,13 +659,21 @@ class Loop:
         with self.brain.open(write=True) as db:
             db.execute("INSERT INTO workflows VALUES (?, ?, 'on', ?, ?, ?, ?)", (flow_id, body["name"], card["key"], card["for_person"], self.brain.now(), person.name))
             db.execute("INSERT INTO workflow_versions VALUES (?, 1, ?, ?, 'live', ?, ?)", (flow_id, json.dumps(body), json.dumps(["First version"]), self.brain.now(), person.name))
+            self.place(db, flow_id, body)
             db.execute("UPDATE cards SET workflow_id = ?, version = 1 WHERE id = ?", (flow_id, card["id"]))
         self.brain.propose_instructions()
         when = work.when_words(body)
         return f"Netie will prepare this. {when}" if body["at"] else "Kept. Run it when you want it"
 
+    @staticmethod
+    def place(db: sqlite3.Connection, flow_id: str, body: Mapping[str, Any]) -> None:
+        """Called for every new version: with a newer step in it, this work moves to ``workflows_newer`` and stays there."""
+        if any(s["does"] not in _KNOWN_BEFORE for s in body["steps"]):
+            db.execute("INSERT INTO workflows_newer SELECT id, name, state, key, for_person, made_at, made_by FROM workflows WHERE id = ?", (flow_id,))
+            db.execute("DELETE FROM workflows WHERE id = ?", (flow_id,))
+
     def workflow(self, flow_id: str) -> dict[str, Any]:
-        found = self.brain.rows("SELECT * FROM workflows WHERE id = ?", (flow_id,))
+        found = self.brain.rows("SELECT * FROM every_workflow WHERE id = ?", (flow_id,))
         if not found:
             raise BrainError("There is no workflow with that id.", 404)
         flow, titles = found[0], self.titles()
@@ -674,7 +692,7 @@ class Loop:
         }  # fmt: skip
 
     def workflows(self) -> list[dict[str, Any]]:
-        return [self.workflow(r["id"]) for r in self.brain.rows("SELECT id FROM workflows ORDER BY made_at DESC, rowid DESC")]
+        return [self.workflow(r["id"]) for r in self.brain.rows("SELECT id FROM every_workflow ORDER BY made_at DESC, n DESC")]
 
     def _next(self, body: Mapping[str, Any]) -> str | None:
         if not body["at"]:
@@ -693,6 +711,7 @@ class Loop:
             db.execute("UPDATE workflow_versions SET state = 'dropped' WHERE workflow_id = ? AND state = 'proposed'", (flow_id,))
             version = db.execute("SELECT MAX(version) + 1 FROM workflow_versions WHERE workflow_id = ?", (flow_id,)).fetchone()[0]
             db.execute("INSERT INTO workflow_versions VALUES (?, ?, ?, ?, 'proposed', ?, ?)", (flow_id, version, json.dumps(new), json.dumps(work.what_changed(now["body"], new, self.titles())), self.brain.now(), person.name))
+            self.place(db, flow_id, new)
         return self.workflow(flow_id)
 
     def keep_version(self, flow_id: str, version: int, yes: bool, person: Person) -> dict[str, Any]:
@@ -704,7 +723,8 @@ class Loop:
                 raise BrainError("That version is not waiting for an answer.", 409)
             if yes:
                 db.execute("UPDATE workflow_versions SET state = 'old' WHERE workflow_id = ? AND state = 'live'", (flow_id,))
-                db.execute("UPDATE workflows SET name = ? WHERE id = ?", (json.loads(row["body"])["name"], flow_id))
+                for home in _HOMES:
+                    db.execute(f"UPDATE {home} SET name = ? WHERE id = ?", (json.loads(row["body"])["name"], flow_id))
             if yes or row["state"] == "proposed":
                 db.execute("UPDATE workflow_versions SET state = ? WHERE workflow_id = ? AND version = ?", ("live" if yes else "refused", flow_id, version))
         self.brain.propose_instructions()
@@ -716,7 +736,8 @@ class Loop:
         key = f"workflow:{flow_id}"
         self.workflow(flow_id)
         with self.brain.open(write=True) as db:
-            db.execute("UPDATE workflows SET state = ? WHERE id = ?", ("on" if on else "off", flow_id))
+            for home in _HOMES:
+                db.execute(f"UPDATE {home} SET state = ? WHERE id = ?", ("on" if on else "off", flow_id))
         if on:
             self.start_again(key, person)
             self.brain.set_meta(f"on:{flow_id}", self.brain.now())
@@ -808,7 +829,7 @@ class Loop:
 
     def _routines(self) -> dict[str, Any] | None:
         for r in find_routines(self.did()):
-            if self._open(r.id, 6) or self.brain.rows("SELECT 1 FROM workflows WHERE key = ?", (r.id,)):
+            if self._open(r.id, 6) or self.brain.rows("SELECT 1 FROM every_workflow WHERE key = ?", (r.id,)):
                 continue
             if not self.titles():
                 self._view()

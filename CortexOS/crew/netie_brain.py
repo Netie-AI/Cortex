@@ -460,14 +460,14 @@ class Brain:
         heads = {FACT: "About the company", PERSON: "Who does what", WORD: "Words we use", PREFERENCE: "How people like it"}
         out = [f"{heads[k]}: {line}" for k in (FACT, PERSON, WORD, PREFERENCE) for line in by[k]]
         try:
-            flows = self.rows("SELECT name, id FROM workflows WHERE state = 'on' ORDER BY made_at")
+            flows = self.rows("SELECT name, id FROM every_workflow WHERE state = 'on' ORDER BY made_at")
         except sqlite3.OperationalError:
             flows = []
         return out + [f"Work you prepare: {f['name']}" for f in flows]
 
     def scope_name(self, scope: str) -> str:
         try:
-            found = self.rows("SELECT name FROM workflows WHERE id = ?", (scope.removeprefix("workflow:"),))
+            found = self.rows("SELECT name FROM every_workflow WHERE id = ?", (scope.removeprefix("workflow:"),))
         except sqlite3.OperationalError:
             found = []
         return found[0]["name"] if found else "one kind of work"
