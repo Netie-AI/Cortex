@@ -237,16 +237,15 @@ class Door:
         said = {k.lower(): v for k, v in head}
         if "upgrade" in said:
             raise Refused("live")
+        size = said.get("content-length") or "0"
+        if said.get("transfer-encoding") or not size.isdigit() or int(size) > LARGEST_UP:
+            raise Refused("odd")  # a browser names the length of what it sends. Said before a word goes out
         up_reader, up = await self.dial(parts.hostname, parts.port or 80, 80)
         try:
             path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
             keep = [(k, v) for k, v in head if k.lower() not in {"connection", "proxy-connection", "keep-alive", "proxy-authorization", "te", "trailer"}]
             up.write(f"{method} {path} HTTP/1.1\r\n".encode("latin-1") + b"".join(f"{k}: {v}\r\n".encode("latin-1") for k, v in keep) + b"Connection: close\r\n\r\n")
-            if said.get("transfer-encoding"):
-                raise Refused("odd")  # a browser names the length of what it sends
-            left = int(said.get("content-length") or 0)
-            if left > LARGEST_UP:
-                raise Refused("odd")
+            left = int(size)
             while left > 0:
                 piece = await asyncio.wait_for(reader.read(min(left, 65536)), IDLE_S)
                 if not piece:

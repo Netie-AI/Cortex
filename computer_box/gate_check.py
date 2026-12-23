@@ -7,11 +7,15 @@ from frames, workers and new tabs, over live connections, and while a page goes 
 
 from __future__ import annotations
 
+import contextlib
 import http.server
 import threading
 import time
 from typing import Any
 from urllib.parse import urlsplit
+
+from browser import Refusal
+from pipe import Slow, Wrong
 
 HOST = "gate-check.localhost"  # a page from here has every right a page with TLS has
 _HTML = {"content-type": "text/html; charset=utf-8"}
@@ -92,15 +96,23 @@ class Site:
         self.server.server_close()
 
 
+def _do(browser: Any, step: dict[str, Any]) -> None:
+    """These pages go away while they are looked at. What they look like does not matter here, only what arrived."""
+    with contextlib.suppress(Wrong, Slow, Refusal):
+        browser.do(step)
+
+
 def run(browser: Any, site: Site) -> list[str]:
     """What got through, by name. ``browser`` is a started :class:`browser.Browser` that may open ``HOST``."""
     for path in ORDER:
         if path not in site.read:
-            browser.do({"do": "open", "url": f"http://{HOST}{path}"})
+            _do(browser, {"do": "open", "url": f"http://{HOST}{path}"})
         time.sleep(0.5)
         browser.drop_all()
-        while len(browser.order) > 1:
-            browser.do({"do": "close", "n": 1})
+        for _ in range(8):
+            if len(browser.order) < 2:
+                break
+            _do(browser, {"do": "close", "n": 1})
     time.sleep(0.5)
     missed = [p for p in ORDER if p not in site.read]
     return [*dict.fromkeys(site.arrived), *(f"{p} was never opened" for p in missed)]

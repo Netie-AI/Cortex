@@ -34,6 +34,22 @@ his buyer can open. No manual.
 - **Tools**: `computer_see`, `computer_do {steps:[...]}`, `computer_run {code}`, `computer_files`. At most 40 steps a job without a word from the person. The helper gives the computer back by itself.
 - **Rent one**: a page that says what a rented server costs (with the day it was looked up and the source) and the exact line to paste there. We never order, pay or keep a password of a provider.
 
+As built (part K). In `computer_box/`: `box.py` (server, folder, start), `browser.py` (seeing, doing, holding), `door.py` (the only way out), `gate.py`, `gate_check.py`, `look.py` (page to lines), `pipe.py`, `page.js`, `runner.py`,
+`prove.py`, `run.sh`, `seccomp.json`, `Dockerfile`, `README.md`. In Crew: `computers.py` (lending, steps, yes), `computers_tools.py` (the four tools), `computers_routes.py`, `co-computers.js`, `.css`.
+- **Three containers for one computer, not one.** Box and programs have no network at all (`--network none`); a small door beside them opens public addresses only and connects to the number it checked. No firewall rule, so Unraid and Ubuntu are the same.
+- **No WebSocket client:** Chromium is spoken to over a pipe, so there is no debugging port for a page or a program to find.
+- **The gate** stops each request of the whole browser before it leaves and keeps it as it is. The yes is bound to its hash and lets it go once. At every start 11 pages try to get past it; if one does, the browser stays shut.
+- A plain read is held when its address or button says logout, delete, confirm, buy and the like, when a form writes words into an address, or when it carries what was typed. A name from the record in an address or in typed words is held too.
+  A website that acts on a harmless-looking read is not caught. Live connections (WebSocket) are always shut. Pages that load by POST need a yes and may work badly.
+- **Taking over:** only that person gets the picture and the keys. The helper gets nothing. What is typed into password, card and code boxes stays in the box's memory, to cover it wherever a page shows it again. No picture is kept anywhere.
+- **Lending:** one row, one computer, and the file refuses a second. Given back 45 s after the helper's turn ended, after ten idle minutes, after Stop, after a restart. Another chat gets it wiped; the same chat finds its sign-ins again. Files stay here 30 days.
+- **40 steps**, then "Go on". Steps are kept in plain words without what was typed and without what stands behind the `?` of an address. A private thread's computer shows others only "In use".
+- An answer that comes while the helper does not wait goes to it as the person's next message.
+- Limits: 6 tabs, 12 held requests, 15 minutes for a yes, 60 MB a file, programs 60 s. Text under 2,400 letters a look. Canvas drawings are not seen as text.
+- See it: `python -m tests.crew_computers_dev --port 18831 --act [--boxes 2] [--many 5000] [--none]`.
+- Tried here: three real containers in Docker 29 with `run.sh` (up, prove, state, down), no network inside, Chromium's own sandbox on, about 200 MB at rest; and two public websites through a test proxy.
+  **Not tried:** the `Dockerfile` as it stands (Docker Hub was not reachable; the same steps ran on an image made from this machine, with Chromium 158 and not Debian's), Unraid, Ubuntu's Docker, a rented server, `PUBLIC=1` with real containers, arm64, a real model.
+
 ## Part L: your own laptop (`laptop.py`, `laptop_routes.py` prefix `/crew/laptop`, `laptop_link.py`, `ui/co-laptop.js`, `.css`)
 
 - Today Crew moves the mouse only on the computer it runs on (`pointer_hands.py`, `pointer_bridge.py`, Pointer's hands). New: Crew on the NAS works with a laptop that **calls out** to it. `laptop_link.py` runs on the laptop
@@ -80,3 +96,27 @@ Parts meet through plain calls only: `stock.current()`, `apps.current()`, `compu
 
 ## For the joiner
 
+### Part K, a computer for a helper
+
+- `company_app.py`: import `computers_tools`; `TOOL_NAMES |= computers_tools.TOOL_NAMES`; in `specs()` add `*computers_tools.specs()` to the list; in `_do` before the last line: `if name in computers_tools.TOOL_NAMES: return computers_tools.run_tool(name, args, who)`;
+  in `build_company_app`: `from CortexOS.crew.computers_routes import build_computers_router` and `whole.include_router(build_computers_router(crew, clock=customer_mode()))`. It needs no `prepare`/`put`: one `computers.db` for the server, each job carries its company.
+- `policy.INTERNAL_TOOLS`: `"computer_see", "computer_do", "computer_run", "computer_files",  # sends nothing: the box holds it until a person says yes`
+- `shared.SEEN_BY`: the four names to the reads (`THREAD`).
+- `helper_kinds.USES`: `"own_computer": ("A computer of its own, sends only with your yes", ("computer_see", "computer_do", "computer_run", "computer_files")),`. The key `computer` is the person's own computer and stays.
+- `skill_try.WAYS`: the four names to `HOLD`; `WOULD`: `"computer_see": "looked at a web page", "computer_do": "worked on its computer", "computer_run": "run a program on its computer", "computer_files": "used the files of its computer"`.
+- `netie_loop.ROOM_TOOLS`: `| computers_tools.TOOL_NAMES`.
+- `care.DATABASES`: `"computers.db": "the computers of the helpers",`. The folder `computers/` beside it holds the files of finished jobs, for 30 days.
+- `server.py`: `co-computers` in the list of styles, `computers` in `COMPANY_PAGES`. `app.html`: `<link rel="stylesheet" href="/co-computers.css" />`, `<script src="/co-computers.js"></script>` after `co-web.js`, and in the menu before `web`:
+  `<a href="#/computers" data-page="computers" class="rail__extra" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.500h16V16H4zM9 19.500h6M12 16v3.500" /></svg><span>Computers</span></a>`
+- `co-bots.js`: `const trailOf = (id) => [Co.computers?.strip(id), Co.trail ? ...` (one word more at the front; `co-computers.js` may load after it).
+- `tests/test_crew_computers_app.py` has all of this as `as_joined`; it does nothing once it is joined.
+- Settings of Crew: `CREW_COMPUTERS="Computer 1=http://netie-computer-1-door:8700"` (more with `;`) and `CREW_COMPUTERS_TOKEN_FILE=/run/secrets/computers-token`. Without them the tools are not offered and the page says how to add one.
+
+**On the NAS** (nothing listens outside Docker):
+1. Copy `computer_box/` there, for example to `/mnt/user/appdata/netie-box/computer_box`.
+2. `NET=<the Docker network the Crew container is in> ./run.sh up`, as root. It must be a network with a name, not `bridge`: containers find each other by name only there. `COUNT=2` for two computers.
+3. Image: `netie-computer`, built from `debian:trixie-slim` (about 1.2 GB, not measured). Containers for each computer: `netie-computer-1` (`--network none`, 1.8 GB, shm 512 MB), `netie-computer-1-run` (`--network none`, 1 GB, 1 processor),
+   `netie-computer-1-door` (in the network of Crew, port 8700 there, 192 MB). No port is published on the NAS. All restart by themselves; volumes `netie-computer-1-wire`, `-run`, `-files`, `-home`.
+4. The token is made in `/mnt/user/appdata/netie-computer/token` (mode 400, user 10001). Mount it into Crew read-only as `/run/secrets/computers-token`. If Crew does not run as root it needs a copy that its user can read.
+5. `./run.sh prove` must end with "All as it should be." before a helper gets it. Then restart Crew with the two settings.
+6. Once a month: `NET=... ./run.sh update`. No tile and no entry on the start page of the NAS: it has no page of its own.

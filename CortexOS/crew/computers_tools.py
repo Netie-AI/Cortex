@@ -119,7 +119,7 @@ def _see(book: computers.Computers, job: Mapping[str, Any], args: Mapping[str, A
     book.may_work(job["id"])
     got = book.wire(job["box"]).json("POST", "/see", {"find": clean(args.get("find"), 120), "again": args.get("again") is True, "long": args.get("long") is True})
     book.may_work(job["id"])  # a person may have taken over while the page was read
-    book._set(job["id"], seen=time.time(), url=clean(computers.cover(str(got.get("url") or "")), 300), doing="Reading the page")
+    book._set(job["id"], seen=time.time(), url=clean(computers.cover(computers.bare(str(got.get("url") or ""))), 300), doing="Reading the page")
     if any(str(n).startswith("HELD") for n in got.get("notes") or []):
         book.look_for_asks(job)
     return _say(got) or "Nothing on the page is new."

@@ -21,7 +21,16 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from CortexOS.crew import activity, companies, computers, computers_routes, computers_tools, shared, signin, trail
+from CortexOS.crew import (
+    activity,
+    companies,
+    computers,
+    computers_routes,
+    computers_tools,
+    shared,
+    signin,
+    trail,
+)
 from CortexOS.crew.computers import ComputerError, Computers
 from CortexOS.crew.netie_brain import Person
 from tests.crew_box_site import certificate
@@ -152,7 +161,7 @@ def stands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Sta
 OWNER = [""]
 
 
-def tool(name: str, space: str = "chat1", who: str = "Stock Helper", **args: Any) -> str:
+def tool(name: str, space: str = "chat1", who: str = "Stock Helper", /, **args: Any) -> str:
     with trail.in_room(space):
         return computers_tools.run_tool(name, args, who)
 
@@ -176,9 +185,9 @@ def client(tmp_path: Path, who: Person = ANN, monkeypatch: pytest.MonkeyPatch | 
 
 def test_a_list_says_what_is_wrong_with_it() -> None:
     mark = "a" * 64
-    good, wrong = computers.places(f"One=http://10.0.0.4:8700;Two=http://nas:8700; Three = https://203.0.113.9:8700#{mark};Four=http://box.x.ts.net:8700")
-    assert [(p.id, p.host, p.port, p.tls) for p in good] == [("one", "10.0.0.4", 8700, False), ("two", "nas", 8700, False), ("three", "203.0.113.9", 8700, True), ("four", "box.x.ts.net", 8700, False)] and not wrong
-    good, wrong = computers.places("One=http://203.0.113.9:8700;Two=https://203.0.113.9:8700;http://x:1;Three=ftp://x;Four=http://u:p@x:1;Five=http://x:1;five=http://y:1;Rent=http://x:1;Six=http://x:99999;Seven=http://shop.example.com:1")
+    good, wrong = computers.places(f"One=http://10.0.0.4:8700;Two=http://nas:8700; Three = https://8.8.4.4:8700#{mark};Four=http://box.x.ts.net:8700")
+    assert [(p.id, p.host, p.port, p.tls) for p in good] == [("one", "10.0.0.4", 8700, False), ("two", "nas", 8700, False), ("three", "8.8.4.4", 8700, True), ("four", "box.x.ts.net", 8700, False)] and not wrong
+    good, wrong = computers.places("One=http://8.8.4.4:8700;Two=https://8.8.4.4:8700;http://x:1;Three=ftp://x;Four=http://u:p@x:1;Five=http://x:1;five=http://y:1;Rent=http://x:1;Six=http://x:99999;Seven=http://shop.example.com:1")
     assert [p.id for p in good] == ["five"] and len(wrong) == 9
     assert "without TLS the token could be read" in wrong[0]
 
@@ -282,9 +291,7 @@ def test_it_comes_back_by_itself(stands: list[Stand]) -> None:
 
 
 def test_after_a_restart_nobody_holds_one(stands: list[Stand], tmp_path: Path) -> None:
-    stands[0].hold()
-    stands[0].next = [{"did": "Pressed r1 button \"Next\".", "url": "https://shop.example.com/cart", "notes": ["HELD h1: x"], "text": ""}]
-    do({"do": "press", "ref": "r1"})
+    held(stands[0])
     assert computers.current().asks()
     again = Computers(tmp_path / "crew")
     assert not again.asks() and not again.job_of("chat1") and again._job(1)["why"] == "Netie was started again."
@@ -392,6 +399,7 @@ def test_keys_and_company_names_do_not_just_go_out(stands: list[Stand], monkeypa
 
 
 def held(stand: Stand, n: str = "h1") -> str:
+    tool("computer_see")  # the computer is lent and wiped first
     stand.hold(n)
     stand.next = [{"did": "Pressed r1 button \"Next\".", "url": "https://shop.example.com/cart", "title": "Cart", "notes": [f"HELD {n}: this press sends something."], "text": ""}]
     return do({"do": "press", "ref": "r1"}, {"do": "scroll"})
@@ -459,6 +467,7 @@ def _answered_no(book: Computers) -> str:
 
 
 def test_what_a_page_wants_by_itself_is_shown_only_when_the_helper_asks(stands: list[Stand]) -> None:
+    tool("computer_see")
     stands[0].hold("h7", pressed=False, button="")
     stands[0].next = [{"did": "Opened x.", "url": "https://shop.example.com/", "notes": ["STOPPED h7: the page wants to send something by itself."], "text": "x"}]
     do({"do": "open", "url": "https://shop.example.com/"})

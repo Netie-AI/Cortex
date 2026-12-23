@@ -207,6 +207,11 @@ def clean(value: Any, limit: int = WORDS) -> str:
     return text if len(text) <= limit else text[: limit - 3].rstrip() + "..."
 
 
+def bare(url: str) -> str:
+    """An address without what stands behind the question mark: that can hold words, names and keys, and it is kept."""
+    return url.split("#", 1)[0].split("?", 1)[0]
+
+
 def cover(text: str) -> str:
     return str(secret_mask.mask(text).text)
 
@@ -433,7 +438,7 @@ class Computers:
         with self.db() as db:
             db.execute("INSERT INTO steps (job, at, by, words, host, ok, note) VALUES (?, ?, ?, ?, ?, ?, ?)", (job, time.time(), by, words, host, int(ok), clean(cover(note), WORDS)))
             if url:
-                db.execute("UPDATE jobs SET url = ? WHERE id = ?", (clean(cover(url), 300), job))
+                db.execute("UPDATE jobs SET url = ? WHERE id = ?", (clean(cover(bare(url)), 300), job))
             db.execute("UPDATE jobs SET seen = ? WHERE id = ?", (time.time(), job))
 
     def steps(self, job: int, after: int = 0, limit: int = 60) -> list[dict[str, Any]]:

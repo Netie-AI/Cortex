@@ -463,12 +463,12 @@ class Browser:
         """Why an address that is only opened would still do something. Nothing when it is a plain read."""
         fresh = now - tab.press_at < PRESS_S
         main = kind == "Document" and p.get("frameId") == tab.id
+        if (arm := tab.arm) and fresh and not gate.is_static(url) and (not arm["url"] or url.split("?")[0].split("#")[0] == arm["url"]) and (kind in {"Document", "XHR", "Fetch", "EventSource"} or "?" in url):
+            return str(arm["why"])
         if tab.typed and (fresh or _site(url) != _site(tab.url)) and (words := gate.carries(url, tab.typed)):
             return f'The address takes along what was typed: "{clean(words, 60)}".'
         if gate.is_static(url):
             return ""
-        if (arm := tab.arm) and fresh and (not arm["url"] or url.split("?")[0].split("#")[0] == arm["url"]) and (kind in {"Document", "XHR", "Fetch", "EventSource"} or "?" in url):
-            return str(arm["why"])
         if main or fresh:
             word = gate.words_of(url)
             before = p.get("redirectedRequestId")
@@ -800,7 +800,12 @@ class Browser:
                 budget[0] -= 1
                 if d is None or budget[0] < 0:
                     return
-                nodes = self._call("Accessibility.getFullAXTree", {"frameId": fid}, sid, wait=20)["nodes"]
+                try:
+                    nodes = self._call("Accessibility.getFullAXTree", {"frameId": fid}, sid, wait=20)["nodes"]
+                except Wrong:
+                    if t is tree and sid == tab.sid:
+                        raise
+                    return  # a frame that went away while the page was read
                 reader.read(sid, fid, nodes, d, owners.get(fid, {}))
 
             frames(tree)
@@ -840,7 +845,11 @@ class Browser:
             notes.append(f"This page has {size:,} parts, too many to number. This is its text" + (f', from "{clean(find, 60)}" on.' if find else ", from the beginning."))
             out["text"], out["title"] = self._head(tab) + "\n" + look.words(words, budget), tab.title
             return out
-        reader = self._read(tab)
+        try:
+            reader = self._read(tab)
+        except Wrong:  # the page turned into another one while it was read
+            self._settle(tab, 3)
+            reader = self._read(tab)
         lines = reader.lines
         head = self._head(tab)
         if find:

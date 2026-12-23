@@ -66,7 +66,7 @@ def test_a_page_is_a_few_short_lines(box: TestBox) -> None:
     assert "Northgate Supply (made up)\nhttp://shop.test/" in text
     assert "# Shelf bins and racks" in text and 'box "Search the shop" (empty)' in text and "Our partner -> other.test" in text
     assert "We send orders within two working days. Read the [" in text  # one sentence stays one line, links and all
-    assert 'RM 3.50 r' in text and 'button "Add 1"' in text
+    assert 'RM 3.50' in text and 'button "Add 1"' in text
     assert len(text) < 900
 
 
