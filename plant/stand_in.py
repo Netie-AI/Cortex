@@ -191,7 +191,8 @@ class Collector:
     async def _read(self, every: float, reader: Any) -> None:
         while True:
             await asyncio.sleep(every - time.time() % every)  # on the round second, as round_interval says
-            self.buffer = (self.buffer + await reader.gather())[-self.most :]
+            got = await reader.gather()  # first, and then the buffer as it is by now: another reader may have written meanwhile
+            self.buffer = (self.buffer + got)[-self.most :]
 
     async def flush_now(self) -> None:
         rows, self.buffer = self.buffer, []

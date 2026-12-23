@@ -139,6 +139,25 @@ def test_a_database_that_is_away_loses_nothing(dsn: str) -> None:
     asyncio.run(go())
 
 
+def test_the_readers_run_side_by_side(dsn: str) -> None:
+    """As it runs for real, on its own clocks: no reader writes over what another one just read."""
+    pytest.importorskip("asyncua")
+
+    async def go() -> None:
+        w = Whole(dsn)
+        await w.start()
+        try:
+            task = asyncio.create_task(w.collector.run())
+            await asyncio.sleep(5.2)
+            task.cancel()
+            counts = dict(w.all("SELECT machine_id || '/' || metric, sum(readings) FROM plant.machine_today GROUP BY 1"))
+            assert len(counts) == 18 and min(counts.values()) >= 3 and max(counts.values()) - min(counts.values()) <= 1, counts
+        finally:
+            await w.stop()
+
+    asyncio.run(go())
+
+
 def test_every_try_to_write_is_counted_and_refused() -> None:
     pytest.importorskip("asyncua")
 

@@ -64,7 +64,7 @@ class MadeUp:
     def value(self, machine: str, signal: tuple[Any, ...], at: datetime, runs: bool) -> float:
         _, _, _, _, _, on, off, swing, _ = signal
         turn = at.timestamp() / (900 if swing > 1 else 300) + len(machine)
-        warm = 5.6 if machine == "cold-room-1" and timedelta(0) < self.began - at < timedelta(minutes=25) else 0  # a door stood open
+        warm = 7.4 if machine == "cold-room-1" and timedelta(minutes=-30) < self.began - at < timedelta(minutes=25) else 0  # a door stood open
         return round((on if runs else off) + swing * 0.7 * math.sin(turn) + swing * 0.3 * math.sin(turn * 3.7) + warm, 2)
 
     def rows(self, view: str, now: datetime, machine: str = "") -> list[dict[str, Any]]:

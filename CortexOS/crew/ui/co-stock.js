@@ -198,6 +198,7 @@
     polling = (async () => { const got = await api("/stock" + (D ? Co.qs({ tick: D.tick, epoch: D.epoch }) : "")); if (got.same && got.today === D.today) return; if (got.same) { D = null; polling = null; return poll(true); } const old = D; take(got); if (live) live.fresh(old); })(); try { await polling; } finally { polling = null; }
   }
   setInterval(() => { if (live && document.querySelector(".stk")) poll().catch(() => {}); }, 5000);
+  setInterval(() => { if (live?.view && !document.hidden && document.querySelector(".stk")) live.machines().catch(() => {}); }, 20000);
 
   const more = (e) => Look.menu(e.currentTarget, [
     { text: "Bring in a file", icon: "down", run: () => bring() }, { text: "Use one of your tables", icon: "tables", run: () => Co.act(bringTable) }, "-", { text: "Add shelves", icon: "plus", run: placeForm }, { text: "New item", icon: "plus", run: () => itemForm() }, { text: "This warehouse", icon: "edit", run: settings }, "-", { text: "Save the stock as a file", icon: "file", run: () => save("stock") }, { text: "Save the items as a file", icon: "file", run: () => save("items") }, { text: "Save the moves as a file", icon: "file", run: () => save("moves") },
@@ -240,7 +241,7 @@
         this.canvas = h("div", { class: "stk-canvas" }); this.modes = h("div", { class: "stk-modes glass", role: "group", "aria-label": "What the colours say" }, MODES.map(([k, t]) => h("button", { type: "button", "aria-pressed": "false", value: k, onclick: () => this.setMode(k) }, t)));
         this.legend = h("div", { class: "stk-legend glass", role: "group", "aria-label": "What each colour means" }); this.aisleBtn = h("button", { type: "button", class: "btn btn--quiet btn--small", "aria-haspopup": "menu", onclick: (e) => this.aisles(e.currentTarget) }, icon("walk"), "Walk"); const tool = (name, label, run, more_ = {}) => h("button", { type: "button", class: "icon", title: label, "aria-label": label, onclick: run, ...more_ }, icon(name));
         this.tools = h("div", { class: "stk-tools glass", role: "group", "aria-label": "Move around" }, this.aisleBtn, tool("whole", "The whole warehouse", () => this.view.fly("whole")), this.aboveBtn = tool("down", "From above", () => this.view.fly("above")), tool("plus", "Nearer", () => this.view.walkIn ? this.view.walk(2) : this.view.zoom(.75)), tool("minus", "Further", () => this.view.walkIn ? this.view.walk(-2) : this.view.zoom(1.33)), this.flatBtn = tool("flat", "Flat drawing", () => this.swap()));
-        this.stage = h("section", { class: "stk-stage", "aria-label": "The shelves" }, this.canvas, this.modes, this.tools, this.legend); this.sideEl = h("section", { class: "stk-side", "aria-label": "The same as a list" }); this.work = h("div", { class: "stk-work" }, this.stage, this.sideEl);
+        this.stage = h("section", { class: "stk-stage", "aria-label": "The shelves" }, this.canvas, this.modes, this.tools, this.legend, this.plant = h("div", { class: "stk-plant", role: "group", "aria-label": "Machines that stand here", hidden: true })); this.sideEl = h("section", { class: "stk-side", "aria-label": "The same as a list" }); this.work = h("div", { class: "stk-work" }, this.stage, this.sideEl);
       }
       if (this.body.firstChild !== this.work) fill(this.body, this.work); if (!this.view) this.wake(); const q = this.r.q.get("q"); if (q && ASK?.q !== q) { this.ask(q); } else if (!q && ASK && !this.askEl.classList.contains("is-busy")) { Co.setQuery({ q: ASK.q }); this.input.value = ASK.q; this.clearBtn.hidden = false; } const at = this.r.q.get("at"); if (at && D.spots.has(at) && this.at !== at) { this.at = at; } this.side();
     }
@@ -255,7 +256,12 @@
     swap() { const flat = this.view.kind !== "flat"; try { localStorage.setItem("netie-stock-flat", flat ? "1" : "0"); } catch { /* it is asked again next time */ } this.view.destroy(); this.view = null; this.wake(); }
     feed() {
       const shape = JSON.stringify([D.epoch, D.sides, D.places, D.boxes.map((b) => [b.place, b.lot, b.qty]), D.ids.map((i) => D.items[i].fills)]); if (this.shape !== shape || !this.view.fed) { this.shape = shape; this.view.fed = true; this.view.data({ places: D.places.map((p) => p.slice(1)), boxes: D.boxes.map((b) => { const it = item(b.item); return [D.spots.get(b.place).i, it.fills ? b.qty / it.fills : 1, seedOf(b.item)]; }), sides: D.sides }); this.view.paint(D.boxes.map((b) => toneOf(this.mode, b)), false); }
-      this.setMode(this.mode, true); this.shine(); this.mark();
+      this.setMode(this.mode, true); this.shine(); this.mark(); this.machines();
+    }
+    /* Machines that a person said stand here (co-machines.js). A press shows the place, a second press opens the machine. */
+    async machines() {
+      const at = Co.machines && !D.made_up ? await Co.machines.places() : {}, here = Object.entries(at).filter(([p]) => D.spots.has(p)); if (!this.plant) return; this.plant.hidden = !here.length;
+      fill(this.plant, here.slice(0, 6).map(([p, m]) => h("button", { type: "button", class: "glass", "data-tone": m.tone, title: m.said, onclick: () => this.at === p ? Co.go("machines/" + enc(m.id)) : this.choose(p) }, h("i", { class: "mc-dot", "aria-hidden": "true" }), h("span", {}, m.name), h("small", {}, D.spots.get(p).code), h("span", { class: "sr" }, m.said))));
     }
     setMode(k, quiet) {
       this.mode = k; this.modes.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.value === k))); const one = k === "who" && ["waits", "risk"].includes(ASK?.kind) && new Set(ASK.rows.map((x) => x.party)).size === 1 ? "who" + D.parties.indexOf(ASK.rows[0].party) % 8 : "", mine = new Set(one ? ASK.light : []), tones = D.boxes.map((b) => mine.has(b.key) ? one : toneOf(k, b)), n = {};   /* asked about one customer: his boxes have his colour, also where another one takes more of it */
