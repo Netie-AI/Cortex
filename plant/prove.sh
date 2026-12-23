@@ -14,7 +14,7 @@ trap 'dc down -v --remove-orphans >/dev/null 2>&1' EXIT INT TERM
 python3 -m plant.sheet make plant/made_up.csv -o plant/out >/dev/null
 
 echo "1. Telegraf reads the settings"
-dc run --rm --no-deps collector telegraf config check --config /etc/telegraf/telegraf.conf || dc run --rm --no-deps collector telegraf --version
+dc run --rm --no-deps collector telegraf config check --config /etc/telegraf/telegraf.conf
 
 echo "2. Everything starts"
 dc up -d --build --quiet-pull
