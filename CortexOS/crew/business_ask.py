@@ -135,7 +135,7 @@ def run(question: str) -> str:
     said = said if len(said) <= OUT_CHARS else said[:OUT_CHARS] + "\n(cut here: ask for less)"
     for heard in list(HEARD):
         try:
-            heard(text, got, said)
+            heard((question or "").strip(), got, said)
         except Exception:  # noqa: BLE001 - an answer is not lost because it could not be written down
             log.exception("ask_business: a listener failed")
     return said
