@@ -299,7 +299,7 @@ def test_a_pass_ends_with_the_session_and_with_the_right(house: Any) -> None:
     # On top it leads to the front door, which asks who is there.
     top = plain.get(one, headers={"sec-fetch-dest": "document", "sec-fetch-mode": "navigate"})
     assert top.status_code == 303 and top.headers["location"] == page["address"]
-    assert house["nobody"].get(page["address"], headers={"accept": "text/html"}).headers["location"].startswith("/signin?to=%2Fapps%2F")
+    assert house["nobody"].get(page["address"], headers={"accept": "text/html"}).headers["location"].replace("%2F", "/") == "/signin?to=" + page["address"]
     # Ben signs out: his pass is over, Ann's is not. Ann closes the page: it is over for all but her.
     house["store"].close_session(signin.digest(house["cookies"]["ben"]))
     assert css(two).status_code == 404 and css(one).status_code == 200

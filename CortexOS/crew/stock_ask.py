@@ -30,6 +30,7 @@ TRY = ("What runs out this week?", "What expires in 30 days?", "Where is {item}?
 
 #: Cue -> what is asked. The first that is found in this order wins.
 CUES: list[tuple[str, str]] = [
+    ("risk", r"(?:most |more )?(?:at |in )?(?:risk\w*|danger|trouble)|(?:most )?urgent(?:ly)?|worst off|(?:paling )?berisiko|paling teruk|kritikal"),
     ("expires", r"expir\w*|best[- ]before|use[- ]by|out[- ]of[- ]date|past (?:its|their) dates?|go(?:es|ing)? off|luput|tamat(?: tempoh)?|tarikh"),
     ("still", r"(?:not|never|n't|hasn t|isn t|doesn t|tidak|tak) (?:been )?(?:mov\w+|picked|sell\w*|sold|bergerak|gerak|laku|diambil)|slow(?:est)?(?: mov\w+)?|dead stock|sits still"),
     ("buy", r"(?:to |should (?:we|i) )?(?:buy|purchase|reorder|order (?:again|more))|(?:should|must) (?:we|i) order|beli|get more|need to order"),
@@ -52,7 +53,7 @@ _SMALL = frozenset(
     "a an the of to in on at is are be was were will would shall do does did we i you us our my me it its they them their there here that this these those what which who whom whose when how and or for from by with"
     " have has had got get can could please tell show give list all any some now still left much many stock warehouse item items thing things goods product products box boxes bag bags tin tins crate crates carton cartons"
     " tray trays kotak guni yang apa siapa bila ada di ke dari pada untuk dan atau kita kami saya ini itu semua barang stok gudang tolong tunjuk senarai akan sudah dah nak hendak mahu dengan oleh s t re ll d right just about up"
-    " most first next last soon before after days day week weeks aisle aisles lorong rak shelf shelves row bay place places tempat customer date dates need needs needed new also more"
+    " most first next last soon why kenapa mengapa before after days day week weeks aisle aisles lorong rak shelf shelves row bay place places tempat customer date dates need needs needed new also more"
     .split()
 )  # fmt: skip
 _NOT = re.compile(r"\b(?:not|never|except|without|other than|but not|besides|tidak|tak|bukan|kecuali|selain)\b|n't\b")
@@ -229,6 +230,8 @@ def understand(q: str, now: Reading, know: Words) -> Asked:
         out.kind = "runs"
     if out.kind in {"where", "many"} and out.parties:
         out.kind = "waits"
+    if out.kind == "risk" and "waits" not in found and not out.parties and re.search(r"\b(?:items?|products?|goods|stock|barang|stok)\b", low):
+        out.kind = "runs"
     out.both = "waits" in found and out.kind == "runs"
     out.past = out.days is None and bool(re.search(r"\bexpired\b|\bpast\b|out[- ]of[- ]date|sudah luput|dah luput", low))
     if out.suppliers or out.kind in {"buy", "coming"}:
@@ -390,6 +393,22 @@ class Answers:
         short = [r for r in rows if r["short"]]
         say = f"{_and(parties)} wait{'s' if len(parties) == 1 else ''} for {_n(len({r['item'] for r in rows}), 'item', 'items')}." if len(parties) <= 3 else f"{len(parties)} customers wait for {_n(len({r['item'] for r in rows}), 'item', 'items')}."
         return say + (f" There is not enough of {_and(list(dict.fromkeys(r['name'] for r in short))[:4])}." if short else " All of it is here."), rows
+
+    def risk(self) -> tuple[str, list[dict[str, Any]]]:
+        """Whose order cannot be met. The one with the most missing lines first, then the one that is due first."""
+        _, rows = self.waits()
+        missing: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for r in rows:
+            if r["short"]:
+                missing[r["party"]].append(r)
+        if not missing:
+            return "Nobody is at risk: all that customers wait for is here." if rows else "No customer waits for anything.", rows
+        order = sorted(missing, key=lambda p: (-len(missing[p]), min(r["due"] or "9999" for r in missing[p]), p))
+        first, day = missing[order[0]], min((r["due"] for r in missing[order[0]] if r["due"]), default="")
+        lack = _and([f"{many(round(r['short'] * 1000), r['unit'])} of {r['name']}" for r in first[:3]])
+        say = f"{order[0]} is most at risk: {lack} {'is' if len(first) == 1 and first[0]['short'] == 1 else 'are'} missing" + (f", and the first is due {nice(day, self.now.today)}." if day else ".")
+        rest = order[1:4]
+        return say + (f" Then {_and(rest)}." if rest else ""), [r for p in order for r in missing[p]]
 
     def coming(self) -> tuple[str, list[dict[str, Any]]]:
         now = self.now

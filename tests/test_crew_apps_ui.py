@@ -13,7 +13,6 @@ import pytest
 
 from CortexOS.crew import (
     apps,
-    apps_check,
     apps_data,
     apps_formula,
     apps_look,
@@ -143,8 +142,8 @@ def test_nothing_runs_out_of_the_screen(browser: Any, house: Any, width: int, he
 
 
 def test_the_look_finds_what_is_wrong(house: Any) -> None:  # noqa: F811
-    if not apps_check.browser():
-        pytest.skip("no Chromium here")
+    if why := crew_apps_dev.can_look():
+        pytest.skip(why)
 
     def lines(files: dict[str, bytes]) -> dict[str, Any]:
         app_id = apps_make.current().drop(list(files.items()), ME)["id"]
@@ -169,8 +168,8 @@ def test_the_look_finds_what_is_wrong(house: Any) -> None:  # noqa: F811
 
 def test_a_figure_that_is_not_in_the_data_is_seen(house: Any) -> None:  # noqa: F811
     """The finished page is read back. A drawing fault that shows another number would be found here."""
-    if not apps_check.browser():
-        pytest.skip("no Chromium here")
+    if why := crew_apps_dev.can_look():
+        pytest.skip(why)
     crew_apps_dev.tables()
     app_id = apps_make.configure(view=lambda: crew_apps_dev.FIGURES).make("", ME, start="month")["id"]
     store, body = apps.current(), apps.current().draft(app_id)

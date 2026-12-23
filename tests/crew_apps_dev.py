@@ -8,6 +8,7 @@ Until the part is joined to the app, this puts Apps in the rail by itself. Every
 from __future__ import annotations
 
 import argparse
+import functools
 import io
 import json
 import os
@@ -23,6 +24,16 @@ from fastapi.responses import Response
 
 from tests import crew_docs_dev, crew_tables_dev
 from tests.crew_docs_dev import CSP, TYPES, UI
+
+
+@functools.cache
+def can_look() -> str:
+    """Empty when the browser that checks a page starts here, or why not. Chromium needs its own lock, and some machines do not allow it."""
+    from CortexOS.crew import apps_check
+
+    got = apps_check.see(lambda _path: (200, {"Content-Type": "text/html"}, b"<!doctype html><title>x</title><p>hello</p>"))
+    return "" if got["ran"] else str(got["why"])
+
 
 ICON = "M4.5 5h15v14h-15zM4.5 9h15M7.5 7h.01M10 7h.01M8 12.500h5M8 15.500h8"
 MONTHS = [131200, 128400, 149900.5, 152300, 160100, 158700, 171000, 166400, 171000, 184200, 203950.4, 91000]

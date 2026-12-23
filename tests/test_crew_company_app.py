@@ -90,6 +90,8 @@ def test_nothing_is_offered_outside_customer_mode(client, monkeypatch):
 
 def test_helpers_get_the_tools_and_the_gate_knows_every_one(client, monkeypatch):
     monkeypatch.setenv("CREW_SEARCH_URL", "http://127.0.0.1:9")  # search is offered only where there is a service
+    monkeypatch.setenv("CREW_COMPUTERS", "Computer 1=http://127.0.0.1:9")  # and a computer only where there is one
+    monkeypatch.setenv("CREW_COMPUTERS_TOKEN_FILE", "/nowhere/token")
     names = {s["function"]["name"] for s in bots.fit_specs([])}
     assert company_app.TOOL_NAMES - netie_loop.TOOL_NAMES - skills_store.TOOL_NAMES <= names  # Netie's own, in the room; a skill's only when one is on
     for name in company_app.TOOL_NAMES:

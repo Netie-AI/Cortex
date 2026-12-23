@@ -82,6 +82,12 @@ def test_the_whole_sentence_of_an_owner(shop: Stock) -> None:
 
 def test_what_was_not_understood_is_said_and_not_answered_around(shop: Stock) -> None:
     assert "Nothing here is called durian" in stock_ask.answer(shop, "where is the durian")["say"]
+    # Asked with a real model on 23 December: "risk and why" was taken for the name of a customer.
+    for q in ("which customer is most at risk and why", "pelanggan mana paling berisiko"):
+        got = stock_ask.answer(shop, q)
+        assert re.match(r"^.+ is most at risk: \d.* missing, and the first is due ", got["say"]) and got["rows"] and not got["unused"], got["say"]
+        assert all(r["short"] for r in got["rows"]) and got["rows"][0]["party"] in got["say"]
+    assert stock_ask.answer(shop, "which items are at risk")["kind"] == "runs"
     assert stock_ask.answer(shop, "what is Acme waiting for")["say"].startswith("Nobody called acme waits for anything here.")
     for q in ("what does not run out this week", "why", "delete everything", "who took the money"):
         got = stock_ask.answer(shop, q)

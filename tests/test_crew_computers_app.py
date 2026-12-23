@@ -115,7 +115,7 @@ def test_a_viewer_and_a_stranger_get_nowhere(app: Joined) -> None:
 
 
 def test_the_chat_shows_it_live(app: Joined) -> None:
-    from playwright.sync_api import sync_playwright
+    sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
 
     space = app.private(app.ann)
     app.say(app.ann, space, "look at the shop", call("computer_do", steps=[{"do": "open", "url": SHOP + "/contact"}]), "Here it is.")

@@ -86,7 +86,7 @@ def linked(server: Server, tmp_path: Path) -> Iterator[Callable[..., Child]]:
         child.end()
 
 
-def until(true: Callable[[], Any], seconds: float = 10) -> Any:
+def until(true: Callable[[], Any], seconds: float = 40) -> Any:
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         got = true()

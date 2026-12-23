@@ -20,7 +20,6 @@ import uvicorn
 from CortexOS.crew import (
     activity,
     apps,
-    apps_check,
     apps_data,
     apps_make,
     company,
@@ -31,7 +30,7 @@ from CortexOS.crew import (
     tables_store,
 )
 from CortexOS.crew.netie_brain import Person
-from tests import crew_apps_gate
+from tests import crew_apps_dev, crew_apps_gate
 from tests.crew_apps_dev import app
 from tests.test_crew_docs_ui import browser  # noqa: F401 - fixture
 
@@ -252,8 +251,8 @@ def test_a_link_of_a_colleague_leads_to_the_door_and_no_further(browser: Any, ho
 
 def test_the_look_sees_a_direct_line(house: Any) -> None:
     """The one thing the lock does not stop. A page that does it, also from a hidden frame, is never shipped."""
-    if not apps_check.browser():
-        pytest.skip("no Chromium here")
+    if why := crew_apps_dev.can_look():
+        pytest.skip(why)
     hidden = b"""<!doctype html><meta name=viewport content="width=device-width"><title>x</title><p>hello</p><script>const n = 'RTCPeer' + 'Connection'; const f = document.createElement('iframe'); f.srcdoc = '<script>new ' + n + '({})<\\/script>'; document.body.append(f)</script>"""
     me = Person("person", "person")
     for files in ({"index.html": hidden}, {"index.html": b"<!doctype html><meta name=viewport content='width=device-width'><p>x</p><script>if (0) new RTCPeerConnection()</script>"}):
