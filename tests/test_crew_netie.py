@@ -88,6 +88,7 @@ def test_the_morning_stock_check_from_by_hand_to_prepared(world: Any) -> None:
     assert w.turn(MORNINGS[2], "10:00") is None  # today's time was before the yes
 
     w.dms.stock[0] = ("M8 bolt", "Klang", 7, 80)  # the day's real numbers
+    outputs.recent.forget()
     assert w.turn("2026-12-17", "08:00") is None
     day4 = w.turn("2026-12-17", "08:16")
     assert day4["state"] == "ready" and day4["workflow"]["version"] == 1 and day4["used"] == []
@@ -101,6 +102,7 @@ def test_the_morning_stock_check_from_by_hand_to_prepared(world: Any) -> None:
     assert w.answer(again, "good")["state"] == "good"
 
     w.dms.stock[0] = ("M8 bolt", "Klang", 5, 80)
+    outputs.recent.forget()
     day5 = w.turn("2026-12-18", "08:16")
     assert cell_rows(day5)[:2] == [["reorder_level", "branch", "product", "quantity_on_hand"], [80, "Klang", "M8 bolt", 5]]
     assert [u["text"] for u in day5["used"]] == ["Reorder level first, then branch"] and day5["used"][0]["at"].startswith("2026-12-17")
@@ -259,6 +261,7 @@ def test_old_figures_are_not_passed_off_as_new(world: Any) -> None:
     w = world()
     approved(w)
     w.dms.as_of = "2026-12-05"
+    outputs.recent.forget()
     card = w.turn("2026-12-17", "08:16")
     assert card["state"] == "held" and "12 days ago" in card["reasons"][0]
 
@@ -604,9 +607,11 @@ def test_a_data_service_that_is_down_is_tried_again_and_nothing_wrong_is_shown(w
     w = world()
     approved(w)
     w.dms.down = True
+    outputs.recent.forget()
     assert w.turn("2026-12-17", "08:16")["state"] == "failed"
     assert w.turn("2026-12-17", "08:18") is None
     w.dms.down = False
+    outputs.recent.forget()
     assert w.turn("2026-12-17", "08:30")["state"] == "ready"
 
 
@@ -814,6 +819,7 @@ def test_late_work_and_a_figure_that_moved_are_noticed_by_rule(world: Any) -> No
     assert w.turn("2026-12-14", "10:05") is None  # the figures are read for the first time
     w.answer(late, "good")
     w.dms.owed[1] = "301200.00"
+    outputs.recent.forget()
     w.clock.at += timedelta(days=1)
     moved = w.turn("2026-12-15", "10:00")
     assert moved["kind"] in {"moved", "late_tasks"}

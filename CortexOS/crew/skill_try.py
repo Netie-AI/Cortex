@@ -347,7 +347,7 @@ def _forecast(args: Mapping[str, Any]) -> str:
     if not space:
         return "DENIED: no business data is connected yet"
     try:
-        figure = read(outputs.fetch_view(space)).get(str(args.get("tile_id") or ""))
+        figure = read(outputs.recent_view(space)).get(str(args.get("tile_id") or ""))
         if figure is None:
             return "DENIED: There is no figure with that id."
         return outputs._say_forecast(outputs_forecast.forecast(figure, args.get("periods") or 3))

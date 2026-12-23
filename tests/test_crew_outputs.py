@@ -570,6 +570,7 @@ def test_tools_have_the_openai_shape_and_answer_in_words(world) -> None:
     assert "Sheets: Sources, Sales by month" in outputs.run_tool("make_workbook", {}, "Mia")
     world.view = copy.deepcopy(world.view)
     world.view["tiles"][0]["rows"] = [{"month": step("2026-11", i - 19), "sales": str(1000 + 50 * i)} for i in range(20)]
+    outputs.recent.forget()  # a minute later
     said = outputs.run_tool("forecast", {"tile_id": "sales_by_month"}, "Mia")
     assert "month,estimate,low,high\n2026-12,2000.00," in said and "an estimate, not a promise" in said
     drafted = outputs.run_tool("draft_email", {"purpose": "payment_reminder", "facts": FACTS}, "Mia")

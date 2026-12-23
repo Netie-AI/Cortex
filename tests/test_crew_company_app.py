@@ -202,6 +202,27 @@ def test_a_helper_reads_the_ready_figures_without_a_model(client, monkeypatch):
     assert company_app.run_tool("business_figures", {"figure": "secret"}, "Ledger").startswith("DENIED")
 
 
+def test_the_list_brings_the_newest_rows_so_that_one_look_is_enough(client, monkeypatch):
+    weeks = [{"week": f"2026-{m:02d}-01", "done": str(100 + m)} for m in range(1, 13)]
+    wide = [{"customer": f"Made Up Customer Number {n} Of A Long List", "owed": str(n)} for n in range(8)]
+    tiles = [
+        {"id": "done_by_week", "title": "Work finished", "status": "ok", "kind": "series", "question": "How much?", "rows": weeks, "row_count": 12, "left_out": ["1 row has no day."]},
+        {"id": "top", "title": "Best customers", "status": "ok", "kind": "table", "question": "Who?", "rows": wide, "row_count": 8, "currency": "MYR"},
+        {"id": "gone", "title": "Late suppliers", "status": "missing", "kind": "table", "needs": "suppliers", "rows": []}]
+    monkeypatch.setattr(company_app.outputs, "fetch_view", lambda _s: {"insights": None, "tiles": tiles})
+    client.put("/crew/company/space", json={"space_id": "space-new"})
+    said = company_app.run_tool("business_figures", {}, "Ledger")
+    assert "2026-12-01,112" in said and "2026-04-01" not in said and "the last 8 of 12 rows, ask for done_by_week" in said
+    assert "in MYR" in said and "1 row has no day" in said and "Number 7 Of" in said and "rows, ask for top" not in said
+    both = company_app.run_tool("business_figures", {"figure": "done_by_week, top"}, "Ledger")
+    assert "2026-01-01,101" in both and "Number 0 Of" in both
+    assert company_app.run_tool("business_figures", {"figure": "top, nothing"}, "Ledger").startswith("DENIED")
+    # A figure that does not fit is left out whole: half a table reads like a whole one.
+    monkeypatch.setattr(company_app, "GLANCE_CHARS", 450)
+    small = company_app.run_tool("business_figures", {}, "Ledger")
+    assert "2026-12-01,112" in small and "Made Up Customer" not in small and "top: Best customers (ready)" in small
+
+
 @pytest.fixture
 def several(monkeypatch):
     monkeypatch.setenv("CREW_MANY_COMPANIES", "1")

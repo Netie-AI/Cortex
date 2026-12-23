@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sqlite3
 import threading
 import time
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -65,7 +67,7 @@ FIGURES_SPEC: dict[str, Any] = {
             "gross profit by month, money owed, who is overdue, best and quiet customers, open deals, "
             "stock to reorder, late suppliers. For a service or software company: work finished by week, open "
             "work, stuck reviews, checks, work by person, leads, money in and spending. Instant and exact, so look here before ask_business. "
-            "Leave figure empty for the list with its state, or give one id for its rows."
+            "Leave figure empty for the list with its state and the newest rows of each: that is enough for most questions. Give one id, or a few with commas, for all rows."
         ),
         "parameters": {"type": "object", "properties": {"figure": {"type": "string"}}, "required": []},
     },
@@ -88,7 +90,36 @@ def _say_figures(wanted: str) -> str:
             f"{i}: {t['title']} ({'ready' if t['status'] == 'ok' else 'not ready, needs ' + str(t.get('needs') or '')})"
             for i, t in tiles.items()
         ]
-        return "Figures, read " + view["read_at"][:10] + ":\n" + "\n".join(lines)
+        return "Figures, read " + view["read_at"][:10] + ":\n" + "\n".join(lines) + _at_a_glance(tiles.values())
+    several = [w for w in re.split(r"[,\s]+", wanted) if w]
+    if len(several) > 1 and len(several) <= 6 and all(w in tiles for w in several):
+        share = business_ask.OUT_CHARS // len(several) - 60
+        said = {w: _say_one(w, tiles, view) for w in several}
+        return "\n\n".join(t if len(t) <= share else f"{t[:share]}\n(cut here: ask for {w} alone)" for w, t in said.items())
+    return _say_one(wanted, tiles, view)
+
+
+#: Rows of each figure that come with the list, so that most questions need one look and not one for each figure.
+GLANCE_ROWS, GLANCE_CHARS = 8, 5000
+
+
+def _at_a_glance(tiles: Iterable[dict[str, Any]]) -> str:
+    out, left = "", GLANCE_CHARS
+    for tile in tiles:
+        rows = tile.get("rows") or []
+        if tile.get("status") != "ok" or not rows:
+            continue
+        some = rows[-GLANCE_ROWS:] if tile.get("kind") == "series" else rows[:GLANCE_ROWS]
+        cut = f" ({'the last' if tile.get('kind') == 'series' else 'the first'} {len(some)} of {tile.get('row_count') or len(rows)} rows, ask for {tile['id']} to see all)" if len(some) < int(tile.get("row_count") or len(rows)) else ""
+        currency = f", in {tile['currency']}" if tile.get("currency") else ""
+        notes = "".join(f"\nNote: {w}" for w in tile.get("left_out") or [])
+        text = f"\n\n{tile['id']}: {tile['title']}{currency}{cut}. What it counts: {tile.get('question')}{notes}{business_ask._table(some)}"
+        if len(text) <= left:  # a figure is given whole or not at all: half a table reads like a whole one
+            out, left = out + text, left - len(text)
+    return out
+
+
+def _say_one(wanted: str, tiles: dict[str, dict[str, Any]], view: dict[str, Any]) -> str:
     tile = tiles.get(wanted)
     if tile is None:
         return f"DENIED: no figure called {wanted[:60]}. Leave figure empty for the list."
