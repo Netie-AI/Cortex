@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
+from starlette.requests import HTTPConnection
 
 from CortexOS.crew import activity, bots, business_ask, check, check_kinds, check_proof
 from CortexOS.crew.activity_routes import customer_gate, json_object
@@ -27,10 +28,12 @@ _SENDS = frozenset({"POST", "PATCH", "PUT", "DELETE", "GET"})
 WORDS = 1000
 
 
-def stands_before(crew: CrewApp) -> Callable[[Request], Any]:
+def stands_before(crew: CrewApp) -> Callable[[HTTPConnection], Any]:
     """For every route of the app: a press from the page that checks counts only for what was on it."""
 
-    async def shown(request: Request) -> None:
+    async def shown(request: HTTPConnection) -> None:
+        if not isinstance(request, Request):
+            return  # a socket: nothing is answered there
         said = request.headers.get(check.SHOWN)
         if said is None or not bots.customer_mode() or request.method not in _SENDS:
             return

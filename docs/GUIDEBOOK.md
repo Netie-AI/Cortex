@@ -402,6 +402,7 @@ Files of saved work in the data folder:
 | `calendar.db` | the calendar and bookings |
 | `past.db` | past work |
 | `outputs/films/films.db` | films |
+| `outputs/check.db` | what was checked one by one, and the answers behind it |
 | `north.db` | the north star |
 | `tables.db` | your tables and automations |
 | `stock.db` | the warehouse |
@@ -662,6 +663,12 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/care/proposals/{number}` | POST | `care_routes.py` |
 | `/crew/care/versions/look` | POST | `care_routes.py` |
 | `/crew/care` | GET | `care_routes.py` |
+| `/crew/check/more` | GET | `check_routes.py` |
+| `/crew/check/one` | GET | `check_routes.py` |
+| `/crew/check/said/{number}/back` | GET, POST | `check_routes.py` |
+| `/crew/check/said` | GET, POST | `check_routes.py` |
+| `/crew/check/still` | GET | `check_routes.py` |
+| `/crew/check/together` | GET | `check_routes.py` |
 | `/crew/company/accounts/{record_id}/story` | GET | `company_routes.py` |
 | `/crew/company/history/{history_id}/undo` | POST | `company_routes.py` |
 | `/crew/company/history` | GET | `company_routes.py` |

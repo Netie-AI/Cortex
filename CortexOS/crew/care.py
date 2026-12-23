@@ -371,6 +371,7 @@ DATABASES = {
     "calendar.db": "the calendar and bookings",
     "past.db": "past work",
     "outputs/films/films.db": "films",
+    "outputs/check.db": "what was checked one by one, and the answers behind it",
     "north.db": "the north star",
     "tables.db": "your tables and automations",
     "stock.db": "the warehouse",
