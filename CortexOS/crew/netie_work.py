@@ -548,11 +548,12 @@ def _plain_note(table: Mapping[str, Any]) -> str:
 
 
 def _write_note(ctx: Ctx, about: str, table: dict[str, Any] | None, talk: list[dict[str, Any]] | None) -> tuple[dict[str, Any], dict[str, Any]]:
-    if ctx.ask is None and not (ctx.plain and table):
+    empty = table is not None and not table["rows"] and not talk  # nothing to write about: a model would only complain
+    if ctx.ask is None and not (ctx.plain and table) and not empty:
         raise BrainError("No AI model is connected, so nothing could be written.", 503)
     rows = [{c: r.get(c) for c in table["columns"]} for r in table["rows"][:60]] if table else []
     body = {"about": about, "rows": rows, "chat": [{"who": t["who"], "said": t["text"][:400]} for t in talk or []], "people asked for": ctx.wishes()}
-    said = ctx.ask(NOTE_RULES, json.dumps(body, ensure_ascii=False, default=str), 500) if ctx.ask else _plain_note(table or {})
+    said = ctx.ask(NOTE_RULES, json.dumps(body, ensure_ascii=False, default=str), 500) if ctx.ask and not empty else _plain_note(table or {})
     text = "\n".join(clean(p, 900) for p in said.split("\n") if p.strip())[:1500]
     if not text:
         raise BrainError("The model wrote nothing.", 502)

@@ -319,3 +319,19 @@ def test_one_part_that_breaks_does_not_stop_the_clock_of_the_others(app: Joined,
     monkeypatch.setattr(north_star, "tick", lambda: turned.append("star"))
     netie_loop.tick()
     assert turned == ["flows", "star"]
+
+
+# -- plain words -------------------------------------------------------------------------------------------------------------------
+
+
+def test_activity_has_words_for_everything_these_parts_write_down() -> None:
+    import re
+
+    from CortexOS.crew import stock
+
+    folder = Path(apps.__file__).parent
+    code = "".join((folder / f"{n}.py").read_text(encoding="utf-8") for n in ("stock", "stock_files", "stock_sample", "flow_make", "apps"))
+    wrote = set(re.findall(r'"((?:stock|flow|app)\.[a-z][a-z ]*[a-z])"', code)) - {"stock.suggestion", "stock.db"}
+    wrote |= {f"stock.{kind}" for kind in [*stock.KINDS, "counted", "moves"]} | {"stock.suggestion yes", "stock.suggestion no"}
+    page = (folder / "ui" / "co-activity.js").read_text(encoding="utf-8")
+    assert len(wrote) > 30 and [w for w in sorted(wrote) if f'"{w}":' not in page] == []

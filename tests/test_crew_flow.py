@@ -246,6 +246,16 @@ def test_slides_of_any_rows_hold_those_rows_and_never_the_companys_own_figures(w
         flow_steps._list_slides(ctx, {"table": flow_steps.rows_table("What others ask", [], ("what",))})
 
 
+def test_a_note_about_nothing_is_one_plain_line_and_no_model_is_asked(world: World) -> None:
+    """A real model was given no rows and wrote a complaint, which was shown as the note."""
+    def never(*_a: Any) -> str:
+        raise AssertionError("a model was asked")
+
+    ctx = netie_work.Ctx("", world.flows.today(), lambda _d: [], never)
+    draft, proof = netie_work._write_note(ctx, "late jobs", flow_steps.rows_table("Late tasks", [], ("what", "due on")), None)
+    assert draft["text"] == "Late tasks: nothing was found." and proof["text"] == draft["text"]
+
+
 def test_a_short_form_is_not_a_name() -> None:
     """A real model wrote "I'll" in a note, and the check took it for a person nobody knows."""
     assert netie_work._wrong_words("Good morning, I'll be brief. Today We've two late jobs and It's fine.", {Decimal(2)}, [], {}) == []
