@@ -82,7 +82,7 @@ def many(things: int = 400) -> Company:
     for n in range(1, things):
         if n % 3:
             c.link(f"l{n}", names[n], names[n % 9 if n % 9 != n else 0], "id", "", c.items[n]["status"])
-    for n in range(40):
+    for n in range(min(40, things)):
         c.figure(f"m{n}", f"Figure {n}", names[n], f"{n * 31:,}", "")
     return c
 

@@ -42,6 +42,9 @@ def _writer() -> Person:
 
 
 def build_flow_router(crew: CrewApp) -> APIRouter:
+    """The flows, and the map they can rest on: both ask the same model, so they are built together."""
+    from CortexOS.crew.constructor_routes import build_constructor_router
+
     loop = ask_model.Loop()
     router = APIRouter(prefix="/crew/flows", dependencies=[Depends(customer_gate), Depends(loop)])
     flow_make.configure(crew.settings.data_dir).ask = lambda: ask_model.model_of(crew, loop, MODEL_WAIT_S)
@@ -141,4 +144,7 @@ def build_flow_router(crew: CrewApp) -> APIRouter:
                 return flows.start(flow_id, me, trying=what == "try")
             raise HTTPException(404, "There is nothing to do with that name.")
 
-    return router
+    whole = APIRouter()
+    whole.include_router(router)
+    whole.include_router(build_constructor_router(loop))
+    return whole

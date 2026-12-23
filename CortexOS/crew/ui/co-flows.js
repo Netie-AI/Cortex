@@ -1,11 +1,12 @@
 "use strict";
-/* Flows: a sentence becomes a picture of the work, the picture can be changed, tried, run and kept. And the second tab,
-   Things: one map of what the company has.
+/* Flows: a sentence becomes a picture of the work, the picture can be changed, tried, run and kept. The map of what the
+   company has is the Constructor's (co-constructor.js), which puts the same picture beside it.
 
    The server says where each card stands and how the lines run (flow_draw.py), so the same work is always the same
    picture. This page only draws it, in the widest form that fits. Text goes in as text nodes only.
 
-   For other parts: Co.flows.card(flow or id) gives the picture for a chat, Co.flows.inChat(chat id) what was drawn there. */
+   For other parts: Co.flows.card(flow or id) gives the picture for a chat, Co.flows.inChat(chat id) what was drawn there,
+   Co.flows.open(el, id, seen) one piece of work to change, with seen({flow, run, chosen}) called after each change. */
 (() => {
   const { h, svg, btn, link, api } = Co, enc = encodeURIComponent, icon = Look.icon, some = Co.some;
   Object.assign(Look.ICONS, { flows: "M3.500 5h6v5h-6zM14.500 14h6v5h-6zM9.500 7.500H13a2 2 0 0 1 2 2V14", redo: "M16 5l4 4-4 4M20 9h-9a6 6 0 0 0 0 11h3", play: "M8 5.500l10 6.500-10 6.500z", history: "M5 12a7 7 0 1 0 2.300-5.200L5 9M5 4.500V9h4.500M12 8.500V12l2.500 1.500" });
@@ -25,7 +26,7 @@
     person: ["M20 14a6 6 0 1 0 0 12 6 6 0 0 0 0-12M8 40c1-7 6-10 12-10s11 3 12 10z", "M20 14a6 6 0 1 0 0 12 6 6 0 0 0 0-12M8 40c1-7 6-10 12-10s11 3 12 10M31 8h10v8h-4l-3 3v-3h-3z"], wait: ["M14 33a10 10 0 0 1 20 0z", "M7 33h34M14 33a10 10 0 0 1 20 0M24 13v5M10.500 19.500l3.500 3.500M37.500 19.500L34 23M13 39h22"],
     excel: ["M10 9h19l9 9v21H10z", "M10 9h19l9 9v21H10zM29 9v9h9M16 23h16M16 29h16M16 35h16M24 23v12"], slides: ["M8 10h32v21H8z", "M8 10h32v21H8zM24 31v4M17 40l7-5 7 5M15 26v-4M21 26v-9M27 26v-6M33 26V15"], note: ["M11 8h26v24l-8 8H11z", "M11 8h26v24l-8 8H11zM29 40v-8h8M17 17c2-3 4-3 5 0s3 3 5 0 3-2 4-1M17 25h9"],
     email: ["M7 12h34v25H7z", "M7 12h34v25H7zM7 13l17 14 17-14"], show: ["M24 18a6 6 0 1 0 0 12 6 6 0 0 0 0-12", "M6 24c5-8 11-12 18-12s13 4 18 12c-5 8-11 12-18 12S11 32 6 24zM24 18a6 6 0 1 0 0 12 6 6 0 0 0 0-12"], lines: ["M31 9l7 7-17 17-9 2 2-9z", "M31 9l7 7-17 17-9 2 2-9zM27 13l7 7M8 41h32"],
-    together: ["M9 15h20v25H9z", "M9 15h20v25H9zM16 15V8h23v25H29M14 23h10M14 28h10M14 33h6"], film: ["M8 19h32v20H8z", "M8 19h32v20H8zM8 19l-1.500-6 31-6.500 1.500 6L8 19M16 11l5 5.500M25 9l5 5.500M21 25.500l8 4-8 4z"], people: ["M24 10a7 7 0 1 0 0 14 7 7 0 0 0 0-14M10 40c1-8 6-12 14-12s13 4 14 12z", "M24 10a7 7 0 1 0 0 14 7 7 0 0 0 0-14M10 40c1-8 6-12 14-12s13 4 14 12z"],
+    together: ["M9 15h20v25H9z", "M9 15h20v25H9zM16 15V8h23v25H29M14 23h10M14 28h10M14 33h6"], film: ["M8 19h32v20H8z", "M8 19h32v20H8zM8 19l-1.500-6 31-6.500 1.500 6L8 19M16 11l5 5.500M25 9l5 5.500M21 25.500l8 4-8 4z"], thing: ["M8 12h32v9H8z", "M8 12h32v25H8zM8 21h32M14 28h10M14 32h16M33 16.500h.01"], people: ["M24 10a7 7 0 1 0 0 14 7 7 0 0 0 0-14M10 40c1-8 6-12 14-12s13 4 14 12z", "M24 10a7 7 0 1 0 0 14 7 7 0 0 0 0-14M10 40c1-8 6-12 14-12s13 4 14 12z"],
     projects: ["M13 10h22l-5 7 5 7H13z", "M13 41V8M13 10h22l-5 7 5 7H13"], papers: ["M8 11h32v9H8z", "M8 11h32v9H8zM11 20v19h26V20M19 27h10"], files: ["M7 13h12l4 5h18v20H7z", "M7 13h12l4 5h18v20H7z"], places: ["M10 22h28v7H10z", "M10 8v32M38 8v32M10 14h28M10 22h28M10 30h28M10 38h28M15 14v8M23 14v8M28 22v8"],
     orders: ["M12 9h24v31H12z", "M12 9h24v31H12zM18 17h12M18 23h12M20 31h9M26 28l3 3-3 3"], work: ["M7 11h13v10H7zM28 27h13v10H28z", "M7 11h13v10H7zM28 27h13v10H28zM20 16h7a7 7 0 0 1 7 7v4"], app: ["M8 11h32v7H8z", "M8 11h32v27H8zM8 18h32M12 14.500h.01M16 14.500h.01M15 25h8v7h-8zM28 26h6M28 31h6"],
   };
@@ -102,7 +103,7 @@
   }
 
   /* ---- one piece of work ---- */
-  const phone = () => innerWidth < 760, $page = () => document.getElementById("page"); let sheeted = false, F = null, run = null, chosen = "", B = null, box = null, below = null, tell_ = null, top_ = null, bar_ = null, poll = 0, fit = null, busy = "", unticked = new Set();
+  const phone = () => innerWidth < 760, $page = () => document.getElementById("page"); let told = null, sheeted = false, F = null, run = null, chosen = "", B = null, box = null, below = null, tell_ = null, top_ = null, bar_ = null, poll = 0, fit = null, busy = "", unticked = new Set();
   const can = () => F?.can_change !== false, going = () => run?.state === "going";
   function took(f) { const c = F?.can_change; F = { ...f, can_change: f.can_change ?? c, model: f.model ?? F?.model }; if (chosen && !F.picture.cards[chosen]) chosen = ""; fit = null; paint(); under(); }
   /* Every change goes through here: what the person saw goes with it, and a newer one is shown and not written over. */
@@ -123,7 +124,7 @@
     if (!box) return; const drawn = JSON.stringify([F.version, F.tick, F.kept, run?.state, run?.trying, busy]);
     if (top_.dataset.now !== drawn) { top_.dataset.now = drawn; top_.replaceChildren(...head()); }
     const at = run && F.steps.find((s) => !["done", "waiting"].includes(run.steps[s.id]?.state)), said = !run ? "" : run.state === "done" ? "Done. What came out is below." : at ? `${F.picture.cards[at.id].title}: ${SAYS[run.steps[at.id].state]?.(run.steps[at.id])}` : ""; if (tell_.textContent !== said) tell_.textContent = said;
-    B.draw(); if (!below.contains(document.activeElement) || !/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) under();
+    told?.({ flow: F, run, chosen }); B.draw(); if (!below.contains(document.activeElement) || !/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) under();
   }
   function head() {
     const r = F.routine, name = h("h1", { "data-record": F.id, class: can() ? "is-edit" : null }, F.name);
@@ -155,7 +156,7 @@
     below.replaceChildren(...kids);
   }
   function choose(id) {
-    chosen = chosen === id ? "" : id; fit = null; sheeted = !!chosen && phone(); B.draw(); under(); if (!chosen) return;
+    chosen = chosen === id ? "" : id; fit = null; sheeted = !!chosen && phone(); told?.({ flow: F, run, chosen }); B.draw(); under(); if (!chosen) return;
     if (sheeted) { const s = Look.sheet({ title: F.picture.cards[id].title, body: [card(id, run?.steps?.[id])], onclose: () => { sheeted = false; if (chosen === id) chosen = ""; B.draw(); under(); } }); s.el.classList.add("fw-sheet"); fill(id, () => s.el.querySelector(".fw-step"), s); }
     else { fill(id, () => below.querySelector(".fw-step")); requestAnimationFrame(() => below.firstElementChild?.scrollIntoView({ block: "nearest", behavior: Look.calm?.() ? "auto" : "smooth" })); }
   }
@@ -207,8 +208,8 @@
     area.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } }); form.set = (t) => { area.value = t; area.focus(); area.dispatchEvent(new Event("input")); }; return form;
   }
   /* Co.api gives only the words of a refusal, so the sentences that would work are asked for here. */
-  async function asked(path, body) {
-    const res = await fetch("/crew/flows" + path, { method: "POST", headers: { "content-type": "application/json", ...NetieCompany.head() }, body: JSON.stringify(body) }).catch(() => { throw Object.assign(new Error("Netie did not answer. Check that you are connected, then try again."), { status: 0 }); });
+  async function asked(path, body, root = "/flows") {
+    const res = await fetch("/crew" + root + path, { method: "POST", headers: { "content-type": "application/json", ...NetieCompany.head() }, body: JSON.stringify(body) }).catch(() => { throw Object.assign(new Error("Netie did not answer. Check that you are connected, then try again."), { status: 0 }); });
     if (res.ok) return res.json(); let d = {}; try { d = (await res.json()).detail; } catch { /* no words came */ } throw Object.assign(new Error(typeof d === "string" ? d : d?.message || "That did not work. Try again."), { status: res.status, offer: Co.rows(d?.offer) });
   }
   const HINTS = ["Ask me first", "Only the first 5", "Also make an Excel list", "Every Monday at 9:00"];
@@ -235,7 +236,6 @@
 
   /* ---- all work ---- */
   const WENT = { going: "Running now", asks: "Waits for you", waits: "Waits for a day", done: "Done", stopped: "Stopped on the way" };
-  const tabs = (now) => Co.tabs("Flows", [["work", "Work", "#/flows"], ["things", "Things", "#/flows/things"]], now);
   let Q = "", all = null, more_ = 0;
   async function list(el) {
     [all, more_] = [await api("/flows" + Co.qs({ q: Q, limit: 60 })), 60]; const ready = all.can_change ? await api("/flows/ready").then((r) => r.items).catch(() => []) : [];
@@ -243,73 +243,13 @@
     const kept = h("div", {}), rows = () => { const k = all.items.filter((x) => x.kept), d = all.items.filter((x) => !x.kept); kept.replaceChildren(...[(k.length > 0 || Q) && Co.section(["What this company does", all.total > 60 || Q ? "" : k.length].filter((x) => x !== ""), null, all.total > 12 || Q ? find() : null, k.length ? h("ul", { class: "fw-list" }, k.map(row)) : h("p", { class: "mute" }, "Nothing has those words.")), d.length > 0 && Co.section("Drawn, not kept yet", null, h("ul", { class: "fw-list" }, d.slice(0, 8).map(row))), all.total > all.items.length && btn(`Show more of ${all.total.toLocaleString("en-GB")}`, act(async () => { const got = await api("/flows" + Co.qs({ q: Q, offset: all.items.length, limit: 60 })); all.items.push(...got.items); rows(); }))].filter(Boolean)); };
     const find = () => h("input", { type: "search", class: "input fw-find", placeholder: "Find by name", "aria-label": "Find by name", value: Q, oninput: Co.later(async (v) => { Q = v; all = await api("/flows" + Co.qs({ q: Q, limit: 60 })); rows(); const f = kept.querySelector(".fw-find"); f?.focus(); f?.setSelectionRange(v.length, v.length); }) });
     rows();
-    Co.add(el, [Co.head("Flows", "Say it in a sentence, see it as a picture, let it run.", tabs("work")), form, all.needs_you.length > 0 && h("ul", { class: "fw-needs" }, all.needs_you.map((n) => h("li", {}, h("span", {}, h("b", {}, n.name), " asks: ", n.question), link(all.can_change ? "Answer" : "Look", "#/flows/" + n.flow, "btn btn--ask btn--small")))), kept,
+    Co.add(el, [Co.head("Flows", "Say it in a sentence, see it as a picture, let it run.", link("Your company's map", "#/constructor", "btn")), form, all.needs_you.length > 0 && h("ul", { class: "fw-needs" }, all.needs_you.map((n) => h("li", {}, h("span", {}, h("b", {}, n.name), " asks: ", n.question), link(all.can_change ? "Answer" : "Look", "#/flows/" + n.flow, "btn btn--ask btn--small")))), kept,
       ready.length > 0 && Co.section(all.items.length ? "Ready-made" : "Start from one of these", "Each is only a sentence. Take one and change it.", h("ul", { class: "fw-list" }, ready.map((r) => h("li", {}, h("button", { type: "button", class: "fw-row", "data-row": "", onclick: act(async () => { const f = await post("", { say: r.say, name: r.name }); Co.go("flows/" + f.id); }) }, strip(r.steps), h("span", { class: "fw-row__t" }, h("b", {}, r.name), h("small", {}, r.say)), h("span", { class: "fw-row__s" }, "Take it")))))),
       !all.can_change && !all.items.length && Co.empty("No work is drawn yet", "Somebody who may change things can draw it here.")]);
   }
   function row(x) {
     const when = x.last ? `${WENT[x.last.state]}${x.last.trying ? ", a try" : ""}, ${Co.niceDay(Co.iso(Co.stamp(x.last.at)))}` : x.kept ? "Not run yet" : "";
     return h("li", {}, h("a", { class: "fw-row", href: "#/flows/" + x.id, "data-row": "", "aria-label": `${x.name}. ${x.when}. ${strip_words(x.steps)}. ${when}` }, strip(x.steps), h("span", { class: "fw-row__t" }, h("b", { "data-record": x.id }, x.name), h("small", {}, x.when)), h("span", { class: "fw-row__s", "data-state": x.last?.state || null }, when)));
-  }
-
-  /* ---- Things: one map ---- */
-  const NODE_W = 124, NODE_H = 122; let M = null, T = null, seen = "";
-  /* Round the one that most others point to: places at even distances on an oval, those that hang together beside each other. */
-  function places(things, links, w, tall) {
-    const deg = new Map(things.map((t) => [t.id, 0])); for (const x of links) { deg.set(x.from, deg.get(x.from) + 1); deg.set(x.to, deg.get(x.to) + 1); }
-    const tied = things.filter((t) => deg.get(t.id)), hub = [...tied].sort((a, b) => deg.get(b.id) - deg.get(a.id) || a.id.localeCompare(b.id))[0], round = tied.filter((t) => t !== hub), loose = things.filter((t) => !deg.get(t.id)), at = {};
-    const pairs = links.filter((x) => x.from !== hub?.id && x.to !== hub?.id), far = (o) => pairs.reduce((s, x) => { const a = o.findIndex((t) => t.id === x.from), b = o.findIndex((t) => t.id === x.to), d = Math.abs(a - b); return s + Math.min(d, o.length - d); }, 0);
-    let order = round, best = far(round); for (let turn = 0; turn < 6; turn++) { let better = false; for (let i = 0; i < order.length; i++) for (let j = i + 1; j < order.length; j++) { const o = [...order]; [o[i], o[j]] = [o[j], o[i]]; const v = far(o); if (v < best) { best = v; order = o; better = true; } } if (!better) break; }
-    const rows = Math.ceil(loose.length / Math.max(1, Math.floor(w / NODE_W))), low = rows ? rows * NODE_H + 6 : 0, H = hub ? Math.max(order.length > 8 ? 470 : 388, Math.min(560, tall - low)) : 0, rx = Math.min(w / 2 - NODE_W / 2 - 4, 470), ry = H / 2 - NODE_H / 2 - 4, cx = w / 2, cy = H / 2;
-    if (hub) {
-      at[hub.id] = [cx, cy]; const n = order.length, way = [0]; let was = [0, -ry]; for (let k = 1; k <= 720; k++) { const a = k / 720 * 2 * Math.PI, p = [rx * Math.sin(a), -ry * Math.cos(a)]; way.push(way[k - 1] + Math.hypot(p[0] - was[0], p[1] - was[1])); was = p; }
-      order.forEach((t, i) => { const want = (i + (n % 2 ? 0 : .5)) / n * way[720], k = way.findIndex((d) => d >= want), a = k / 720 * 2 * Math.PI; at[t.id] = [cx + rx * Math.sin(a), cy - ry * Math.cos(a)]; });
-    }
-    const per = Math.max(1, Math.floor(w / NODE_W)); loose.forEach((t, i) => { const r = Math.floor(i / per), inRow = Math.min(per, loose.length - r * per), gap = Math.min(NODE_W + 26, w / inRow); at[t.id] = [cx + (i % per - (inRow - 1) / 2) * gap, H + (hub ? 6 : 4) + r * NODE_H + NODE_H / 2]; });
-    return { at, hub: hub?.id, h: H + low + (hub ? 0 : 0), loose: loose.length ? H + 16 : 0 };
-  }
-  const plate = (n) => Math.round(Math.min(74, 50 + 6 * Math.log10(1 + n)));
-  function map() {
-    const el = h("div", { class: "fw-map", role: "group", "aria-label": "What this company has" }); let was = 0;
-    el.draw = () => {
-      const w = el.clientWidth; if (!w || !M) return; was = w; const things = M.things, links = M.links, focus = el.contains(document.activeElement) ? document.activeElement.dataset.id : "", near = seen ? new Set(links.filter((x) => x.from === seen || x.to === seen).flatMap((x) => [x.from, x.to])) : null; el.classList.toggle("is-down", w < 620);
-      const tile = (t, style) => h("button", { type: "button", class: "fw-thing" + (near && !near.has(t.id) && t.id !== seen ? " is-far" : "") + (t.line ? "" : " is-bare"), "data-id": t.id, "data-row": w < 620 ? "" : null, "aria-pressed": String(seen === t.id), style, onclick: () => look(t.id), "aria-label": `${t.name}: ${t.count.toLocaleString("en-GB")}${t.line ? ", " + t.line : ""}` }, h("span", { class: "fw-thing__p", style: w < 620 ? null : `width:${plate(t.count)}px;height:${plate(t.count)}px` }, pic(t.picture, w < 620 ? 30 : Math.round(plate(t.count) * .62))), h("b", {}, t.count.toLocaleString("en-GB")), h("span", { class: "fw-thing__n" }, t.name), w < 620 && t.line && h("small", {}, t.line));
-      if (w < 620) { el.style.height = ""; el.replaceChildren(...[...things].sort((a, b) => b.count - a.count).map((t) => tile(t))); }
-      else {
-        const P = places(things, links, w, Math.max(388, innerHeight - 130)), lines = svg("svg", { class: "fw-ties", width: w, height: P.h, "aria-hidden": "true" }), tags = [];
-        for (const x of links) {
-          const a = P.at[x.from], b = P.at[x.to], up = -14, mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + up], c = P.at[P.hub], off = x.to === P.hub || x.from === P.hub ? 0 : .28, q = [mid[0] + (mid[0] - c[0]) * off, mid[1] + (mid[1] - c[1]) * off], on = seen && (x.from === seen || x.to === seen);
-          lines.append(svg("path", { d: `M${a[0]} ${a[1] + up}Q${q[0]} ${q[1]} ${b[0]} ${b[1] + up}`, "stroke-width": (1.2 + Math.min(4.5, Math.log10(1 + x.n) * 1.6)).toFixed(1), class: "fw-tie" + (on ? " is-on" : seen ? " is-far" : "") }));
-          if (on) { const other = x.from === seen ? b : a, here = x.from === seen ? a : b, near = other[1] < here[1] - 30 ? .3 : .5, t = x.from === seen ? near : 1 - near, z = (i) => (1 - t) ** 2 * (a[i] + (i ? up : 0)) + 2 * t * (1 - t) * q[i] + t * t * (b[i] + (i ? up : 0)); tags.push(h("span", { class: "fw-tag", style: `left:${z(0)}px;top:${z(1)}px` }, x.n.toLocaleString("en-GB"))); }
-        }
-        el.style.height = P.h + "px"; el.replaceChildren(lines, ...things.map((t) => tile(t, `left:${P.at[t.id][0] - NODE_W / 2}px;top:${P.at[t.id][1] - NODE_H / 2}px`)), ...tags);
-      }
-      if (focus) el.querySelector(`[data-id="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
-    };
-    el.addEventListener("keydown", (e) => { const at = e.target.closest?.(".fw-thing")?.dataset.id, way = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] }[e.key]; if (!at || !way || el.classList.contains("is-down")) return; e.preventDefault(); e.stopPropagation(); const mid = (b) => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, here = mid(e.target.closest(".fw-thing")); let best = null, worth = Infinity; for (const b of el.querySelectorAll(".fw-thing")) { const m = mid(b), dx = m[0] - here[0], dy = m[1] - here[1], along = dx * way[0] + dy * way[1], across = Math.abs(dx * way[1]) + Math.abs(dy * way[0]); if (along > 8 && along + across * 2 < worth) { worth = along + across * 2; best = b; } } best?.focus(); });
-    new ResizeObserver(() => { if (el.clientWidth !== was) el.draw(); }).observe(el); return el;
-  }
-  function thing(t) {
-    return h("div", { class: "fw-about" }, h("header", {}, pic(t.picture, 40), h("div", {}, h("h2", {}, t.name), h("p", { class: "mute" }, [t.count.toLocaleString("en-GB"), t.line].filter(Boolean).join(", ")))),
-      t.newest.length > 0 && h("section", {}, h("h3", {}, t.kind === "events" ? "Coming up" : t.kind === "items" ? "Runs out first" : "The newest"), h("ul", {}, t.newest.map((n) => h("li", {}, h("a", { href: n.file || "#/" + (n.go || t.go), download: n.file ? n.title : null }, n.title || "No name"), h("small", { class: "mute" }, [n.line, n.at && Co.niceDay(n.at.length > 16 ? Co.iso(Co.stamp(n.at)) : n.at)].filter(Boolean).join(", ")))))),
-      t.count === 0 && h("p", {}, "There is nothing here yet."), t.links.length > 0 && h("section", {}, h("h3", {}, "How it hangs together"), h("ul", {}, t.links.map((x) => h("li", {}, h("button", { type: "button", class: "plain", onclick: () => look(x.id) }, x.name), h("small", { class: "mute" }, x.text))))),
-      h("section", {}, h("h3", {}, "What you can do"), h("div", { class: "fw-do" }, btn("Ask about this", () => Co.askAbout(t.ask), { class: "btn--main" }), t.do.map((d) => d.go ? link(d.text, "#/" + d.go, "btn") : M.can_change !== false && h("button", { type: "button", class: "fw-idea", onclick: act(async () => { const f = await post("", { say: d.draw }); Co.go("flows/" + f.id); }) }, icon("flows"), d.draw)))));
-  }
-  let side = null, mapEl = null;
-  async function look(id) {
-    if (seen === id && innerWidth >= 1000) { seen = ""; mapEl.draw(); sideDraw(); return; } seen = id; mapEl.draw();
-    try { T = await api("/flows/things/" + enc(id)); } catch (e) { Co.said(e.message); return; } if (seen !== id) return;
-    if (innerWidth < 1000) { const s = Look.sheet({ body: [thing(T)], onclose: () => { if (seen === id) { seen = ""; mapEl.draw(); } } }); s.el.setAttribute("aria-label", T.name); s.el.classList.add("fw-sheet"); s.el.append(h("div", { class: "box__do" }, btn("Close", () => s.close()))); s.el.addEventListener("click", (e) => { if (e.target.closest("a, .fw-do .btn, .fw-idea")) s.close(); }); } else sideDraw();
-  }
-  function sideDraw() {
-    if (seen && T?.id === seen) { side.replaceChildren(thing(T)); return; }
-    const top = [...M.links].sort((a, b) => b.n - a.n).slice(0, 4), name = (i) => M.things.find((t) => t.id === i);
-    side.replaceChildren(h("div", { class: "fw-about" }, h("h2", {}, "Press one to look closer"), h("p", { class: "mute" }, "Each number is counted now, where it is kept. A line says how many hang together; the thicker, the more."), top.length > 0 && h("section", {}, h("h3", {}, "The strongest lines"), h("ul", {}, top.map((x) => h("li", {}, h("button", { type: "button", class: "plain", onclick: () => look(x.from) }, name(x.from).name), h("small", { class: "mute" }, x.text))))), M.missing.length > 0 && h("p", { class: "mute" }, `Could not be read just now: ${M.missing.join(", ")}.`)));
-  }
-  async function things(el) {
-    M = await api("/flows/things"); seen = ""; T = null; const body = Co.head("Flows", "What this company has, and how it hangs together.", tabs("things"));
-    if (M.empty) { Co.add(el, [body, Co.empty("Nothing is here yet", "Add a customer or bring in a file, and this becomes the map of your company.", link("Add a customer", "#/customers", "btn btn--main"), link("Bring in a file", "#/setup", "btn"))]); return; }
-    side = h("aside", { class: "fw-side", "aria-live": "polite" }); mapEl = map(); Co.add(el, [body, h("div", { class: "fw-things" }, mapEl, side)]); sideDraw(); requestAnimationFrame(() => mapEl.draw());
   }
 
   /* ---- in a chat ---- */
@@ -331,10 +271,13 @@
     if (wait > 0) { c.later ||= setTimeout(() => { c.later = 0; if (c.el.isConnected) inChat(room); }, wait); return c.el; } c.at = Date.now();
     api("/flows/in/" + enc(room)).then((got) => { const sig = JSON.stringify(got.items.map((f) => [f.id, f.tick])); if (sig !== c.sig) { c.sig = sig; c.el.replaceChildren(...got.items.toReversed().map(drawn)); c.el.hidden = !got.items.length; } }).catch(() => {}); return c.el;
   }
-  Co.flows = { card: chatCard, inChat, picture: pic };
+  /* The Constructor puts this same picture beside the map: one engine, one way to change a piece of work. */
+  const leave = () => { clearTimeout(poll); box = null; F = null; run = null; told = null; };
+  Co.flows = { card: chatCard, inChat, picture: pic, open: (el, id, seen) => { leave(); told = seen; return open(el, id); }, leave, change, add, fitting: (id) => api(`/flows/${F.id}/steps/${enc(id)}`), sayBox, asked, keys };
 
   Look.needs?.("flows", async () => { try { const got = await api("/flows" + Co.qs({ limit: 1 })); return (got.can_change ? got.needs_you : []).map((n) => ({ id: "flow-" + n.run, order: 1, who: () => pic("person", 32), title: n.question, line: n.name, at: n.at, open: "flows/" + n.flow, view: (el) => { el.append(h("h2", {}, n.question), h("p", { class: "mute" }, `"${n.name}" waits until you say which rows go on.`), link("Answer it", "#/flows/" + n.flow, "btn btn--main")); } })); } catch { return []; } });
   Look.command?.((text) => text.length > 12 && /^(?:draw|every|each|make|list|write|show me)\s/i.test(text) ? [{ name: `Draw it: ${text}`, more: "Flows", icon: "flows", last: true, go: () => Co.act(async () => { const f = await post("", { say: text }); Co.go("flows/" + f.id); }) }] : []);
 
-  Co.page("flows", { title: "Flows", icon: "flows", async render(el, r) { clearTimeout(poll); box = null; F = null; run = null; if (r.id === "things") return things(el); if (r.id) return open(el, r.id); return list(el); }, keys(e) { if (!F || !box) return false; if (e.key === "Escape" && chosen) { const id = chosen; choose(id); box.querySelector(`[data-id="${CSS.escape(id)}"]`)?.focus(); return true; } return false; } });
+  function keys(e) { if (!F || !box) return false; if (e.key === "Escape" && chosen) { const id = chosen; choose(id); box.querySelector(`[data-id="${CSS.escape(id)}"]`)?.focus(); return true; } return false; }
+  Co.page("flows", { title: "Flows", icon: "flows", async render(el, r) { leave(); if (r.id === "things") { location.replace("#/constructor"); return; } if (r.id) return open(el, r.id); return list(el); }, keys });
 })();

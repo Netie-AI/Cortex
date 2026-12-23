@@ -90,7 +90,7 @@ def _columns(group: Sequence[str], links: Links, near: Mapping[str, set[str]], s
                 far = abs(at[m] - c)
                 total += 400 if far == 0 else (far - 1) * 5
                 if (n, m) in right and c > at[m] or (m, n) in right and c < at[m]:
-                    total += 1.2
+                    total += 2.2
         return total + ((tall.get(c, 0) + size[n]) / 130) ** 2 * 0.35
 
     def span(c: int, at: Mapping[str, int], without: str = "") -> int:
