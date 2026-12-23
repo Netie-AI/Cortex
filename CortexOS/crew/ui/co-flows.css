@@ -27,7 +27,7 @@
 .fw-notes { display: flex; flex-wrap: wrap; gap: 3px 20px; margin: 0 0 12px; padding: 0; list-style: none; color: var(--mute); font-size: var(--s-table); }
 
 /* ---- the tray and the cards ---- */
-.fw-tray { padding: 26px 24px; border-radius: 16px; background: var(--sink); box-shadow: var(--well); } .fw-board { min-width: 0; } .fw-field { position: relative; margin: 0 auto; max-width: 100%; } .fw-board.is-down .fw-field { margin: 0 auto; }
+.fw-tray { padding: 26px 20px; border-radius: 16px; background: var(--sink); box-shadow: var(--well); } .fw-board { min-width: 0; } .fw-field { position: relative; margin: 0 auto; max-width: 100%; } .fw-board.is-down .fw-field { margin: 0 auto; }
 .fw-lines { position: absolute; inset: 0; overflow: visible; pointer-events: none; } .fw-line { fill: none; stroke: var(--line-2); stroke-width: 2; stroke-linecap: round; transition: stroke var(--t-open); } .fw-line.is-near { stroke: var(--mute); } .fw-line.is-done { stroke: var(--series); } .fw-line.is-live { stroke: var(--series); stroke-dasharray: 5 7; animation: fw-run .7s linear infinite; } @keyframes fw-run { to { stroke-dashoffset: -12; } }
 .fw-card { position: absolute; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; padding: 12px 13px 11px; border: 0; border-radius: 13px; background: var(--lift); box-shadow: var(--edge), var(--shade-1); color: var(--ink); text-align: left; transition: box-shadow var(--t-open), background var(--t-open), translate var(--t-open) var(--ease); }
 .fw-card:hover { box-shadow: var(--edge), var(--shade-2); translate: 0 -1px; } .fw-card[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--main), var(--shade-2); } .fw-card:focus-visible { outline-offset: 3px; }

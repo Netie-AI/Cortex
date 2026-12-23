@@ -726,7 +726,8 @@ def _choosing(t: str, came: list[str] | None, source: str) -> list[tuple[str, di
         if by or came is None or any(re.search(r"date|day|due|runs? out|expir|until|on$", human(c).lower()) for c in came):
             out.append(("keep_soon", {"days": soon, **({"column": by} if by else {})}))
     for column in sorted(came or [], key=len, reverse=True):
-        if m := re.search(rf"\b(?:where|whose|with|that have|only|in) (?:the |a )?{re.escape(human(column).lower())} (?:is |are |= ?|equals )?(\w[\w -]{{0,30}}?)(?=$|[,.;]| and | then )", t):
+        verb = "" if human(column).lower() in {"what", "where", "who", "when", "day", "time", "name", "text"} else "?"  # "with what the team said" names no column
+        if m := re.search(rf"\b(?:where|whose|with|that have|only|in) (?:the |a )?{re.escape(human(column).lower())} (?:is |are |= ?|equals ){verb}(\w[\w -]{{0,30}}?)(?=$|[,.;]| and | then )", t):
             out.append(("keep_rows", {"column": column, "is": m[1].strip()}))
             break
     most = re.search(rf"\b(?:top|first|biggest|largest|best|worst|highest|oldest|most \w+) {_N}\b|\b{_N} (?:biggest|largest|best|worst|highest|oldest|top|most)\b|\bonly {_N}\b", t)

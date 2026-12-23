@@ -141,6 +141,7 @@ LINES = "Every Friday, look at late jobs, write one line to each customer, and s
     (LINES, "only when i ask", ["read_tasks", "write_lines"], ("", [])),
     (LINES, "tanya saya dulu", ["read_tasks", "ask_person", "write_lines"], ("08:00", ["fri"])),
     ("make slides for the meeting", "with what the team said in the room", ["read_figures", "read_room", "make_slides"], ("", [])),
+    ("late jobs in excel and also slides", "with what the team said in the room", ["read_tasks", "make_list", "read_figures", "read_room", "make_slides", "put_together"], ("", [])),
     ("late jobs in excel and also a short summary", "without the summary", ["read_tasks", "make_list"], ("", [])),
     ("Look at the late jobs, let me choose, then write one line to each customer", "do not ask me", ["read_tasks", "write_lines"], ("", [])),
 ])  # fmt: skip

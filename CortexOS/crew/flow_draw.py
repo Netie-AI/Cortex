@@ -22,6 +22,7 @@ from typing import Any
 
 CARD_W, CARD_H = 176, 134
 GAP_X, GAP_Y = 48, 24
+TIGHT_W, TIGHT_X = 156, 36  # a little closer, before a picture goes on in a second band
 LANE = 14  # the height of a line's own way past a layer
 BAND_GAP = 64
 DOWN_H, DOWN_GAP, RAIL = 72, 28, 18
@@ -194,6 +195,18 @@ def _heights(rows: Sequence[Sequence[str]], hops: Sequence[tuple[str, str]], lan
             wish = [sum(y[m] for m in near[n]) / len(near[n]) if near.get(n) else y[n] for n in row]
             for n, at in zip(row, _spread(wish, apart(row)), strict=True):
                 y[n] = at
+    # A small step in a line looks like a mistake: a card that is nearly level with its neighbour is put level, where there is room.
+    row_of = {n: row for row in rows for n in row}
+    for _ in range(len(rows)):
+        for a, b in hops:
+            if 0.05 < abs(y[a] - y[b]) < 18:
+                for one, other in ((a, b), (b, a)):
+                    row = row_of[one]
+                    k = row.index(one)
+                    fits = all((y[other] - y[row[k - 1]] if j else y[row[k + 1]] - y[other]) >= (size(one) + size(row[k - 1 if j else k + 1])) / 2 + GAP_Y - 0.05 for j in (0, 1) if (k > 0 if j else k + 1 < len(row)))
+                    if len(row) < 3 and fits and not any(abs(y[one] - y[m]) < 0.05 for m in near[one]):
+                        y[one] = y[other]
+                        break
     # The cards of a layer stay evenly spaced: when a layer was pulled apart, the free room is shared out.
     for row in rows:
         cards = [n for n in row if n not in lanes]
@@ -246,11 +259,12 @@ def _cuts(count: int, spans: Sequence[tuple[int, int]], most: int) -> list[int]:
     return best[2] if best else []
 
 
-def wide(names: Sequence[str], links: Links, about: Mapping[str, Any] | None = None, most: int = 99) -> dict[str, Any]:
+def wide(names: Sequence[str], links: Links, about: Mapping[str, Any] | None = None, most: int = 99, *, tight: bool = False) -> dict[str, Any]:
     """Left to right. ``most``: how many layers fit beside each other."""
+    card, gap = (TIGHT_W, TIGHT_X) if tight else (CARD_W, GAP_X)
     links = list(dict.fromkeys(links))
     if not names:
-        return {"w": 0, "h": 0, "cards": [], "lines": [], "layers": 0}
+        return {"w": 0, "h": 0, "cards": [], "lines": [], "layers": 0, "bands": 1, "gap": gap, "across": 0}
     key = _keys(names, links, about or {})
     names = sorted(names, key=lambda n: key[n])
     links = sorted(links, key=lambda e: (key[e[0]], key[e[1]]))
@@ -285,19 +299,19 @@ def wide(names: Sequence[str], links: Links, about: Mapping[str, Any] | None = N
         high = max(y[n] + (LANE if n in lanes else CARD_H) / 2 for r in part for n in r)
         for i, r in enumerate(part):
             for n in r:
-                spot[n] = (i * (CARD_W + GAP_X), round(top + y[n] - low, 1))
+                spot[n] = (i * (card + gap), round(top + y[n] - low, 1))
         tops.append((top, top + high - low))
-        right = max(right, len(mine) * (CARD_W + GAP_X) - GAP_X)
+        right = max(right, len(mine) * (card + gap) - gap)
         top += high - low + BAND_GAP
-    pad = GAP_X / 2 if cuts else 0
+    pad = gap / 2 if cuts else 0
     lines = []
     for (a, b), way in ways.items():
         d = ""
         for one, two in pairwise(way):
             (x0, y0), (x1, y1) = spot[one], spot[two]
-            x0, x1 = x0 + CARD_W + pad, x1 + pad
+            x0, x1 = x0 + card + pad, x1 + pad
             if side[where[one]] == side[where[two]]:
-                mid = GAP_X / 2
+                mid = gap / 2
                 if not d:
                     d = f"M{_n(x0)} {_n(y0)}"
                 d += f"H{_n(x1)}" if abs(y0 - y1) < 0.05 else f"C{_n(x0 + mid)} {_n(y0)} {_n(x1 - mid)} {_n(y1)} {_n(x1)} {_n(y1)}"
@@ -306,11 +320,11 @@ def wide(names: Sequence[str], links: Links, about: Mapping[str, Any] | None = N
                 walk = _walk([(x0, y0), (x0 + pad, y0), (x0 + pad, turn), (0, turn), (0, y1), (x1, y1)])
                 d = d + walk.replace("M", "L", 1) if d else walk
             if two in lanes:
-                d += f"H{_n(x1 + CARD_W)}"
+                d += f"H{_n(x1 + card)}"
         lines.append({"from": a, "to": b, "d": d})
-    cards = [{"id": n, "x": _n(spot[n][0] + pad), "y": _n(spot[n][1] - CARD_H / 2), "w": CARD_W, "h": CARD_H, "layer": layer[n]} for n in names]
+    cards = [{"id": n, "x": _n(spot[n][0] + pad), "y": _n(spot[n][1] - CARD_H / 2), "w": card, "h": CARD_H, "layer": layer[n]} for n in names]
     return {
-        "w": _n(right + 2 * pad), "h": _n(top - BAND_GAP), "cards": sorted(cards, key=lambda c: (side[c["layer"]], c["layer"], c["y"])), "lines": lines, "layers": count, "bands": len(cuts) + 1,
+        "w": _n(right + 2 * pad), "h": _n(top - BAND_GAP), "cards": sorted(cards, key=lambda c: (side[c["layer"]], c["layer"], c["y"])), "lines": lines, "layers": count, "bands": len(cuts) + 1, "gap": gap,
         "across": max(sum(side[k] == b for k in range(count)) for b in range(len(cuts) + 1)),
     }  # fmt: skip
 
@@ -380,7 +394,7 @@ def down(names: Sequence[str], links: Links, about: Mapping[str, Any] | None = N
 
 
 def both(names: Sequence[str], links: Links, about: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """Every picture a page may need: down, and wide for each number of layers that can stand beside each other."""
+    """Every picture a page may need: down, and wide for each number of layers that can stand beside each other, the best first."""
     whole = wide(names, links, about)
     pictures, seen = [whole], {whole["across"]} if names else set()
     for most in range(whole["layers"] - 1, 1, -1):
@@ -388,4 +402,5 @@ def both(names: Sequence[str], links: Links, about: Mapping[str, Any] | None = N
         if one["across"] <= most and one["across"] not in seen:
             seen.add(one["across"])
             pictures.append(one)
-    return {"down": down(names, links, about), "wide": pictures}
+    pictures += [wide(names, links, about, p["across"], tight=True) for p in pictures if p["across"] > 3]
+    return {"down": down(names, links, about), "wide": sorted(pictures, key=lambda p: (p["bands"], -p["w"]))}

@@ -80,7 +80,7 @@ def test_three_thousand_workflows_are_tidy() -> None:
         for p in got["wide"]:
             look(p, links)
             lefts = sorted({c["x"] for c in p["cards"]})
-            assert {round(b - a, 1) for a, b in pairwise(lefts)} <= {draw.CARD_W + draw.GAP_X}, "layers at uneven distances"
+            assert {round(b - a, 1) for a, b in pairwise(lefts)} <= {p["cards"][0]["w"] + p["gap"]}, "layers at uneven distances"
             for a, b in links:
                 at = {c["id"]: c["layer"] for c in p["cards"]}
                 assert at[a] < at[b], "a line that runs back"
@@ -160,9 +160,10 @@ def test_a_chain_is_one_straight_line_and_goes_on_in_a_second_band() -> None:
     links = list(pairwise(names))
     got = draw.both(names, links)
     whole = got["wide"][0]
+    assert whole["w"] == 9 * draw.CARD_W + 8 * draw.GAP_X
     assert whole["bands"] == 1 and len({c["y"] for c in whole["cards"]}) == 1
     assert all("C" not in x["d"] for x in whole["lines"])
-    assert [p["across"] for p in got["wide"]] == [9, 5, 3, 2] and [p["bands"] for p in got["wide"]] == [1, 2, 3, 5]
+    assert [(p["across"], p["bands"], p["gap"] == draw.TIGHT_X) for p in got["wide"]] == [(9, 1, False), (9, 1, True), (5, 2, False), (5, 2, True), (3, 3, False), (2, 5, False)]
     assert got["down"]["lanes"] == 0
 
 
