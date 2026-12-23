@@ -94,8 +94,10 @@
   const OPEN = "netie:check-open", kept = () => { try { return new Set(JSON.parse(localStorage.getItem(OPEN) || "[]")); } catch { return new Set(); } };
   const open_ = kept(), flip = (key, on) => { if (open_.has(key) === on) return; if (on) open_.add(key); else open_.delete(key); try { localStorage.setItem(OPEN, JSON.stringify([...open_])); } catch { /* only remembered where that is allowed */ } };
   const entry = (x) => ({ id: x.id, ref: x.ref || "", x, state: "", look: null, off: new Set(), note: "", words: "" });
-  async function build(fresh) {
-    const xs = await Co.home.list(), company = NetieCompany.head()["x-netie-company"] || "";
+  async function build(fresh, last = () => true) {
+    /* What Netie has ready comes with its first word after the page was loaded: waited for a moment, so that the count is right from the start. */
+    for (let n = 0; n < 24 && Co.netie && !Look.ready.heard; n++) await new Promise((r) => setTimeout(r, 50)); Look.ready.heard = true;
+    const xs = await Co.home.list(), company = NetieCompany.head()["x-netie-company"] || ""; if (!last()) return;
     if (!S || fresh || S.company !== company) S = { list: [], at: 0, beyond: 0, company, began: new Date().toISOString(), before: [] };
     const known = new Map(S.list.map((e) => [e.id, e])), now = new Set(xs.map((x) => x.id));
     for (const x of xs) { const e = known.get(x.id); if (!e) S.list.push(entry(x)); else { e.x = x; if (e.state === "gone" && !e.look?.over) e.state = ""; } }
@@ -122,13 +124,13 @@
     const n = total(), done = S.list.filter((e) => e.state && e.state !== "later").length;
     ui.top.replaceChildren(link("Home", "#/today", "ck-home"), h("div", { class: "ck-count", role: "status" }, h("b", {}, `${Math.min(S.at + 1, n).toLocaleString("en-GB")} of ${n.toLocaleString("en-GB")}`), h("i", { class: "ck-line", "aria-hidden": "true" }, h("i", { style: `width:${n ? 100 * done / n : 100}%` }))), h("div", { class: "ck-top__do" }, h("button", { type: "button", class: "icon", "aria-label": "The one before (K)", title: "The one before (K)", onclick: () => walk(-1) }, icon("back")), h("button", { type: "button", class: "icon ck-next", "aria-label": "The next one (J)", title: "The next one (J)", onclick: () => walk(1) }, icon("back")), link("The whole list", "#/check/all", "btn btn--small")));
   }
-  const loading = () => { ui.main.replaceChildren(Look.skeleton(4)); ui.side.replaceChildren(); ui.foot.replaceChildren(); };
+  const loading = () => { ui.drawn = null; ui.main.replaceChildren(Look.skeleton(4)); ui.side.replaceChildren(); ui.foot.replaceChildren(); };
   async function show(i, { note = "", again = false, way = 1 } = {}) {
-    if (i < 0) return finish(); S.at = i; armed = ""; const e = cur(), me = ui; e.note = note || e.note; top(); if (!e.look || again || !e.look.plain) { const t = setTimeout(() => { if (ui === me && cur() === e && !e.look) loading(); }, 160); let l; try { l = await load(e, { again }); } catch (x) { clearTimeout(t); if (ui !== me || cur() !== e) return; ui.main.replaceChildren(h("div", { class: "blank" }, h("h2", {}, x.status === 0 ? "No connection" : "This could not be read just now"), h("p", { class: "mute" }, x.message), btn("Try again", () => show(S.at, { again: true }), { class: "btn--main" }))); ui.side.replaceChildren(); foot(e, null); return; } clearTimeout(t); if (ui !== me || cur() !== e) return; if (l.state === "over") e.state = "gone"; }
+    if (i < 0) return finish(); S.at = i; armed = ""; const e = cur(), me = ui, was = again && !note && ui.drawn === e ? e.look : null; e.note = note || e.note; top(); if (!e.look || again || !e.look.plain) { const t = setTimeout(() => { if (ui === me && cur() === e && !e.look) loading(); }, 160); let l; try { l = await load(e, { again }); } catch (x) { clearTimeout(t); if (ui !== me || cur() !== e) return; ui.drawn = null; ui.main.replaceChildren(h("div", { class: "blank" }, h("h2", {}, x.status === 0 ? "No connection" : "This could not be read just now"), h("p", { class: "mute" }, x.message), btn("Try again", () => show(S.at, { again: true }), { class: "btn--main" }))); ui.side.replaceChildren(); foot(e, null); return; } clearTimeout(t); if (ui !== me || cur() !== e) return; if (l.state === "over") e.state = "gone"; if (was?.seal && was.seal === l.seal && was.state === l.state) { look(); return; } /* read again and the same: what is on the screen stays, with its line and its place */ }
     draw(e, way); history.replaceState(null, "", "#/check" + (e.ref ? "?at=" + enc(e.ref) : "")); ahead(); look();
   }
   function draw(e, way = 1) {
-    const l = e.look, x = e.x; e.at_ = performance.now(); top(); ui.root.dataset.kind = l.kind || "plain"; ui.root.classList.toggle("is-over", l.state === "over");
+    const l = e.look, x = e.x; ui.drawn = e; e.at_ = performance.now(); top(); ui.root.dataset.kind = l.kind || "plain"; ui.root.classList.toggle("is-over", l.state === "over");
     const body = h("div", { class: "ck-in" }, h("div", { class: "ck-who" }, face(l, x), h("p", {}, h("b", {}, l.kind === "task" || l.kind === "deal" ? x.line || "Your own work" : l.asked?.outside || who(l.who || x.title)), l.at && h("span", {}, when(l.at)))), h("h1", { "data-record": "" }, l.say || x.title), e.note && h("p", { class: "ck-say", role: "alert" }, e.note));
     if (l.state === "over") body.append(h("p", { class: "ck-over" }, l.over));
     else if (l.plain) { const v = h("div", { class: "ck-plain pre__b" }); try { x.view(v); } catch { v.append(h("p", { class: "mute" }, "This cannot be shown here just now. Open its own page to see it.")); } body.append(v); }
@@ -274,12 +276,15 @@
   }
 
   /* ---- the page, its keys, and its place on Home ---- */
-  Co.page("check", { title: "Check", icon: "check1", under: "today", async render(el, r) {
+  let drawing = 0; // the shell may ask for the page twice while it is being made: only the last one gets it, or that one would stay empty
+  async function paint(el, r) {
+    const mine = ++drawing;
     if (r.id === "all") return all(el); if (r.id) throw new Co.Fail("There is nothing at this address.", 404);
-    const want = r.q.get("at"), jump = S?.jump; if (S) S.jump = false; await build(!S || !waits().length && !jump); el.append(frame()); const i = want ? S.list.findIndex((e) => e.ref === want) : -1;
+    const want = r.q.get("at"), jump = S?.jump; if (S) S.jump = false; await build(!S || !waits().length && !jump, () => mine === drawing); if (mine !== drawing) return; el.append(frame()); const i = want ? S.list.findIndex((e) => e.ref === want) : -1;
     if (want && i < 0) { const e = { ...entry({ id: "at" + want, title: "", line: "", open: "today", who: () => h("span", { class: "q__i" }, icon("check1")) }), ref: want }; S.list.unshift(e); S.at = 0; await show(0); return; }
     await show(i >= 0 ? i : jump ? S.at : seek(Math.min(S.at, Math.max(0, S.list.length - 1)), 1));
-  }, async update(r, fresh) {
+  }
+  Co.page("check", { title: "Check", icon: "check1", under: "today", render: paint, async update(r, fresh) {
     if (r.id === "all" || !ui?.root.isConnected) { const el = h("div", { class: "page__in page--check" }), me = ++turn; await Co.pages.check.render(el, r); if (me === turn) document.querySelector("#page .page--check")?.replaceWith(el); return; }
     const want = r.q.get("at"), i = want ? S.list.findIndex((e) => e.ref === want) : -1; if (i >= 0 && i !== S.at && !S.list[i].state) return show(i); if (fresh && !busy && !ui.end) { await build(); const e = cur(), step = e?.look?.step; if (e?.look && !ui.foot.querySelector(".ck-ask")) await show(S.at, { again: true }); if (step && e.look.state === "over") { e.state = "answered"; e.said = { e, say: e.x.title, answer: "answered", words: "", next: e.look.over, id: 0 }; onward(e); } }
   }, keys(e) {
