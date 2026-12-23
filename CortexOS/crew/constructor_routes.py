@@ -33,20 +33,22 @@ FIGURES = 3  # that stand on a card; the rest is one press away
 
 def _wide(text: str) -> float:
     """About how wide a few letters are on a card, a little more than less."""
-    return sum(15.0 if unicodedata.east_asian_width(c) in "WF" else 5.0 if c in "iljtfr.,:;'!| " else 11.5 if c.isupper() or c in "mw@%" else 8.4 for c in text)
+    return sum(15.6 if unicodedata.east_asian_width(c) in "WF" or c in "WM" else 5.0 if c in "iljtfr.,:;'!| " else 11.5 if c.isupper() or c in "mw@%" else 8.4 for c in text)
 
 
 def _tall(name: str, count: str, lines: int) -> int:
-    """The height of a card in the picture: its whole name on up to four lines, then a line for each figure. The page draws it at 184 wide."""
+    """The height of a card in the picture: its whole name, however long, then a line for each figure. The page draws it at 184 wide."""
     room = 158 - (len(count) * 8 + 10 if count else 0)
     rows, at = 1, 0.0
     for word in name.split():
         w = _wide(word)
         if at and at + 5 + w > room:
             rows, at = rows + 1, 0.0
-        rows += int(w // room)
-        at = at + (5 if at else 0) + (w % room if w > room else w)
-    return 21 * min(rows, 4) + 23 + (lines * 20 + 9 if lines else 0)
+        if w > room:  # one word that is wider than the card is broken, and a letter that does not fit goes down whole
+            rows += int(w // (room - 15))
+            w %= room - 15
+        at += (5 if at else 0) + w
+    return 21 * rows + 23 + (lines * 20 + 9 if lines else 0)
 
 
 def _picture(cards: Iterable[tuple[str, int]], links: Iterable[Mapping[str, Any]], across: int, focus: str = "") -> dict[str, Any]:
