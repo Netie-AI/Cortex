@@ -92,7 +92,7 @@ def findable(row: Mapping[str, Any]) -> dict[str, Any]:
 
     blocks = json.loads(row["blocks"])
     if refs := links_text.labels_in(_marked_text(blocks)):
-        blocks = _relabelled(blocks, links.shared_names(refs))
+        blocks = _relabelled(blocks, {**links.kept_labels(refs), **links.shared_names(refs)})
     return {
         "kind": "doc", "id": row["id"], "title": row["title"] or UNTITLED, "text": "\n".join(docs_text.text_of(b) for b in blocks), "where": "Docs", "go": f"docs/{row['id']}", "at": row["changed_at"],
         "said": links_text.refs_in(_marked_text(blocks)),
@@ -228,7 +228,11 @@ class DocsStore:
 
     @staticmethod
     def _start(md: str) -> str:
-        """The first words, for a list."""
+        """The first words, for a list. A doc of an earlier build may still have the name of something private in a link."""
+        if refs := links_text.labels_in(md):
+            from CortexOS.crew import links
+
+            md = links_text.relabel(md, links.kept_labels(refs))
         lines = [docs_text.text_of(b).replace("\n", " ") for b in docs_text.from_md(md) if b["k"] not in {"hr", "table", "code"}]
         return " ".join(" ".join(lines).split())[:180]
 

@@ -173,6 +173,16 @@ def test_a_doc_carries_no_name_of_a_private_thing_to_others_or_on_the_disk(app: 
     assert SECRET not in json.dumps(ok(app.owner.get("/crew/docs/find", params={"q": "Shared"})))
 
 
+def test_a_doc_of_an_earlier_build_tells_no_private_name_either(app: Joined, private: dict[str, str]) -> None:
+    made = ok(app.ben.post("/crew/docs", json={"title": "Older doc", "md": "x"}))["id"]
+    text = f"See [{SECRET} doctor](netie:{private['events']}) first"
+    with docs_store.current().db() as db:  # as a build before this one kept it
+        db.execute("UPDATE docs SET blocks = ?, md = ? WHERE id = ?", (json.dumps([{"id": "aaaa", "k": "p", "t": text}]), text, made))
+    docs_store.current()._after(made)
+    for path in (f"/crew/docs/{made}", "/crew/docs", "/crew/docs/find?q=older"):
+        assert SECRET not in app.owner.get(path).text, path
+
+
 def test_what_is_offered_for_a_private_thing_puts_no_name_into_the_text(app: Joined, private: dict[str, str]) -> None:
     got = ok(app.ben.get("/crew/links/pick", params={"q": f"{SECRET} doctor"}))["items"][0]
     assert got["ref"] == private["events"] and got["private"] and SECRET in got["name"]

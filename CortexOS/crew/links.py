@@ -437,7 +437,7 @@ def _asked(ids: Sequence[str], me: Person) -> Seen:
     if _crew is None or getattr(_crew, "store", None) is None:
         return {}
     found = questions.store_for(_crew.settings.data_dir).rows(f"id IN ({_marks(ids)}) AND company IN ('', ?)", (*ids, companies.current()))
-    chats = _spaces(list({q["space_id"] for q in found}), me, chats=True) if found else {}
+    chats = _spaces(list({q["space_id"] for q in found}) or ["-"], me, chats=True)  # also when there is none, so that both answers take the same time
     said = {"open": ("waits for an answer", "wait"), "skipped": ("skipped", "off")}
     out: Seen = {}
     for q in found:
