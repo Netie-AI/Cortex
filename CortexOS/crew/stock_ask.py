@@ -342,7 +342,7 @@ class Answers:
                 say = f"{r['name']} runs out {'today' if how.on <= now.today else 'about ' + nice(how.on, now.today)}, at {how.why}." + (f" In a week as busy as the busiest it would be {nice(how.early, now.today)}." if how.early and how.early < how.on else "")
         else:
             gone = sum(1 for r in rows if not r["qty"])
-            say = f"{_n(len(rows), 'item runs', 'items run')} out {'today' if days == 0 else f'up to {nice(until, now.today)}'}{self.scoped}" + (f"; {gone} of them {'is' if gone == 1 else 'are'} gone already." if gone else ".") if rows else f"Nothing runs out up to {nice(until, now.today)}{self.scoped}."
+            say = f"{_n(len(rows), 'item runs', 'items run')} out {'today' if days == 0 else f'by {nice(until, now.today)}'}{self.scoped}" + (f", {gone} of them {'is' if gone == 1 else 'are'} gone already." if gone else ".") if rows else f"Nothing runs out by {nice(until, now.today)}{self.scoped}."
             if unknown and not one:
                 say += f" For {_n(unknown, 'item', 'items')} there is not enough to say yet."
         if self.asked.both:
@@ -366,12 +366,12 @@ class Answers:
         rows.sort(key=lambda r: (r["on"], natural(r["at"])))
         past = sum(1 for r in rows if r["on"] < now.today.isoformat())
         if not rows:
-            return ("There is no date on it." if one else f"Nothing has passed its best-before date{self.scoped}." if self.asked.past else f"Nothing reaches its best-before date up to {nice(until, now.today)}{self.scoped}."), rows
+            return ("There is no date on it." if one else f"Nothing has passed its best-before date{self.scoped}." if self.asked.past else f"Nothing reaches its best-before date by {nice(until, now.today)}{self.scoped}."), rows
         if self.asked.past and not one:
             return f"{_n(len(rows), 'lot has', 'lots have')} passed the best-before date{self.scoped}.", rows
         if one:
             return f"The first of it is best before {nice(rows[0]['on'], now.today)}.", rows
-        return f"{_n(len(rows), 'lot reaches its date', 'lots reach their date')} up to {nice(until, now.today)}{self.scoped}" + (f"; {past} {'has' if past == 1 else 'have'} passed it already." if past else "."), rows
+        return f"{_n(len(rows), 'lot reaches its date', 'lots reach their date')} by {nice(until, now.today)}{self.scoped}" + (f"; {past} {'has' if past == 1 else 'have'} passed it already." if past else "."), rows
 
     def waits(self) -> tuple[str, list[dict[str, Any]]]:
         now, a = self.now, self.asked
