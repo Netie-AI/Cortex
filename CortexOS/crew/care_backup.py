@@ -4,6 +4,9 @@
     python -m CortexOS.crew.care_backup check   FILE.zip
     python -m CortexOS.crew.care_backup restore FILE.zip --data EMPTY_FOLDER
 
+``make`` without ``--data`` takes the folder that this Crew uses (``CREW_DATA_DIR``). ``--to`` may name a folder that is
+there: the file in it is then named after the moment, in UTC. ``restore`` always wants its folder said.
+
 ``make`` is safe while Crew runs: each database is copied with SQLite's own backup, never as a
 file that is being written. The copy holds everything, the saved keys too, so keep it like the
 folder itself. ``restore`` writes only into a folder that is empty or not there, and checks every
@@ -176,7 +179,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="care_backup", description=(__doc__ or "").split("\n\n")[0])
     does = parser.add_subparsers(dest="what", required=True)
     one = does.add_parser("make")
-    one.add_argument("--data", type=Path, required=True)
+    own = os.environ.get("CREW_DATA_DIR", "").strip()
+    one.add_argument("--data", type=Path, default=Path(own) if own else None, required=not own)
     one.add_argument("--to", type=Path, required=True)
     two = does.add_parser("check")
     two.add_argument("file", type=Path)
@@ -186,11 +190,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.what == "make":
-            told = make(args.data, args.to)
+            target = args.to
+            if target.is_dir():
+                target = target / f"netie-{datetime.now(timezone.utc):%Y-%m-%d-%H%M%S}.zip"
+            told = make(args.data, target)
             from CortexOS.crew.care import CareStore
 
             CareStore(args.data).keep("last_backup", told["made_at"])
             print(f"Copied {told['files']} files, {told['size']} bytes. The copy was read back and is whole.")
+            print(target)
             if told["links_left_out"]:
                 print(f"{told['links_left_out']} links were left out.")
         elif args.what == "check":

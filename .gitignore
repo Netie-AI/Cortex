@@ -104,3 +104,6 @@ data/dbos_agents.sqlite
 
 # What plant/sheet.py makes from the sheet of a plant.
 plant/out/
+
+# Backups of the one Netie app (compose.app.yml)
+/netie-backups

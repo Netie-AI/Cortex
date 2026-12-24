@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import ipaddress
+import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -1498,6 +1499,9 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=None)
     args = parser.parse_args()
 
+    # Care listens to these logs too, and Python shows a warning by itself only while nobody listens.
+    # Without this the first owner never sees the setup code where the sign-in page says it is.
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s:     %(message)s")
     settings = load_settings()
     port = args.port or settings.port
     # With sign-in on, only CREW_TRUSTED_PROXY says whose forwarded headers count.

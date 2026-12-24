@@ -1,0 +1,43 @@
+# The slide maker (deck-engine) beside the one Netie app, for a Linux computer without Docker.
+# Steps: docs/INSTALL_ONE_APP.md, part C. The app itself is cortex-crew.service.
+#
+# NOT TRIED under systemd yet: the command was run by hand, the unit was only read.
+#
+# Nothing in the repo installs this file. It needs:
+#   /opt/deck-engine    the deck-engine checkout at the commit in requirements/app-parts.txt, with its
+#                       packages in /opt/deck-engine/.venv and Chromium in /opt/deck-engine/.browsers
+#   User= / Group=      a dedicated account that can sign in nowhere
+# It holds no key and no company data, and listens on this computer only.
+
+[Unit]
+Description=Netie slide maker (loopback :8790)
+After=network.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=netie-deck
+Group=netie-deck
+WorkingDirectory=/opt/deck-engine
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/var/lib/netie-deck PLAYWRIGHT_BROWSERS_PATH=/opt/deck-engine/.browsers
+ExecStart=/opt/deck-engine/.venv/bin/python -m deck_engine serve --host 127.0.0.1 --port 8790
+Restart=on-failure
+RestartSec=5
+
+# Confinement
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+PrivateTmp=true
+StateDirectory=netie-deck
+StateDirectoryMode=0700
+
+# Caps
+MemoryMax=2G
+MemorySwapMax=0
+CPUQuota=200%
+TasksMax=512
+
+[Install]
+WantedBy=multi-user.target
