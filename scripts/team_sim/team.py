@@ -641,7 +641,7 @@ def leak_scan(everyone) -> list[dict]:
     for me in everyone:
         paths = ["/crew/netie/room", "/crew/netie/known", "/crew/netie/cards", "/crew/apps", "/crew/outputs/files", "/crew/docs", "/crew/company/tasks", "/crew/bots",
                  "/crew/activity", "/crew/trail", "/crew/questions", "/crew/tables", "/crew/netie/dock", "/crew/past/find?q=rambutan", "/crew/docs/find?q=rambutan", "/crew/search?q=rambutan", "/crew/spaces",
-                 "/crew/calendar?from=2027-01-01&to=2027-02-01", "/crew/schedule", "/crew/netie/instructions", "/crew/company/today"]  # fmt: skip
+                 "/crew/calendar?first=2027-01-01&last=2027-02-01", "/crew/schedule", "/crew/netie/instructions", "/crew/company/today"]  # fmt: skip
         for other in everyone:
             if other.key != me.key and other.thread:
                 paths += [f"/crew/netie/room?thread={other.thread}", f"/crew/spaces/{other.thread}/messages", f"/crew/netie/room?thread={other.thread}&x=1"]
