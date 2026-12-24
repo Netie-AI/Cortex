@@ -109,7 +109,16 @@ start script on that machine stops programs in its own folder at a start, so do 
 
 ## Tried, and not tried
 
-Tried on a Linux machine on 24 December 2026, x86_64: see the pull request or commit message for the numbers.
+Tried on a Linux machine, x86_64, on 24 December 2026, from a fresh copy of the code, with made-up files:
+
+- The app's image was built with its packages new from the index (107 seconds, 1.5 GB) and run from `compose.app.yml`, with a small
+  stand-in for the slide maker. Healthy after about 6 seconds. Memory: 116 MB after the start, 217 MB after reading six files and a photo.
+- First owner, a second person, English and Chinese files, tables to Excel, a scan and a photo read with no internet at all.
+- A crash of the app and three restarts of Docker: everything came back. Backup, restore into a new folder, update, and the way back.
+- The office address: only the app's port answered there. Joining the network of another container that plays the vault.
+- Without Docker: the same steps as user 1200, who could write to the data folder only, with the real slide maker beside it. That one
+  started and answered, but could not draw.
+- Data made by `main` at `a419d6d`: the new version opened it with every row there, and `main` could open it again afterwards.
 
 | What only these machines can show | How | State |
 |---|---|---|
