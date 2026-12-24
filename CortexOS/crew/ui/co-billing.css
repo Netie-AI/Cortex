@@ -35,3 +35,12 @@
 .bc-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; } .bc-chip { min-height: 32px; padding: 4px 12px; border: 0; border-radius: 16px; background: var(--sink); color: inherit; font: inherit; font-size: var(--s-table); cursor: pointer; } .bc-chip[aria-pressed="true"] { background: var(--soft); box-shadow: inset 0 0 0 1.5px var(--main); } .bc-chip b { font-variant-numeric: tabular-nums; }
 .bc-pair { margin: 0 0 12px; } .bc-showmore { margin: -16px 0 30px; }
 @media (max-width: 760px) { .bc-chip { min-height: 44px; } .bc-rate .field { max-width: none; } }
+.bc-hero .bc-total { padding: 0; border: 0; background: none; } .bc-total.is-big h2 { font-size: var(--s-body, 14px); } .bc-total.is-big .bc-total__v { margin: 2px 0; font-size: 46px; line-height: 1.15; letter-spacing: -.02em; }
+.bc-question { max-width: 760px; margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--line); border-left: 3px solid var(--ask); border-radius: var(--r-control); background: var(--raise); } .bc-question p { margin: 4px 0 8px; } .bc-question h2 { margin: 0 0 8px; font-size: var(--s-section); } .bc-question .acts { flex-wrap: wrap; align-items: center; } .bc-question .input { width: auto; max-width: 100%; min-height: 40px; }
+.bc-basis__who { display: block; margin: 0 0 6px; } .bc-code { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; margin: 0 0 8px; } .bc-other { font-size: 13px; }
+@media (max-width: 760px) { .bc-total.is-big .bc-total__v { font-size: 38px; } .bc-question .input { min-height: 44px; } }
+.home__bill { margin: 0 0 14px; } .home__bill a { display: inline-block; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--raise); color: inherit; text-decoration: none; } .home__bill b { font-size: 18px; margin-right: 4px; }
+.page--billing .bc-totals { display: flex; flex-wrap: wrap; gap: 10px; } .page--billing .bc-totals .bc-total { flex: 1 1 200px; max-width: 320px; padding: 9px 13px; } .page--billing .bc-totals .bc-total__v { font-size: 20px; }
+.bc-sst { margin: 0 0 14px; font-size: var(--s-table); color: var(--mute); }
+.bc-hero + .bc-said { max-width: 70ch; font: 500 16px/1.45 var(--sans); letter-spacing: 0; }
+.bc-drop .bc-other { margin: 10px 0 0; } .bc-other .plain { display: block; margin: 0 auto; }

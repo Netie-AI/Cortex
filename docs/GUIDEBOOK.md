@@ -629,6 +629,8 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/billing/finding` | GET | `billing_routes.py` |
 | `/crew/billing/names` | DELETE | `billing_routes.py` |
 | `/crew/billing/rate` | POST | `billing_routes.py` |
+| `/crew/billing/setting` | POST | `billing_routes.py` |
+| `/crew/billing/short` | GET | `billing_routes.py` |
 | `/crew/billing/slides` | POST | `billing_routes.py` |
 | `/crew/billing/try` | POST | `billing_routes.py` |
 | `/crew/billing` | DELETE, GET | `billing_routes.py` |

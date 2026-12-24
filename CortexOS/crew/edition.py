@@ -78,7 +78,7 @@ def build_edition_router(data_dir: Path) -> APIRouter:
                 others = [s for s in dict.fromkeys([owner, *made]) if s and s != here]
             return {
                 "space": here,
-                "ask": "edition" not in _read(_file(data_dir, here)) and person().role in {"owner", ""} and not any(company.live.list(k) for k in ("accounts", "tasks", "notes")),
+                "ask": "edition" not in _read(_file(data_dir, here)) and person().role in {"owner", ""} and not any(company.live.find(k, limit=1)["total"] for k in ("accounts", "tasks", "notes")),
                 "edition": of(data_dir, here),
                 "pins": pins.get(person().id) if isinstance(pins, dict) else None,
                 "others": [{"space": s, "edition": of(data_dir, s)} for s in others],

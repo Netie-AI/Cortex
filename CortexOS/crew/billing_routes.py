@@ -114,13 +114,55 @@ def build_billing_router(crew: CrewApp) -> APIRouter:
             return page("", who)
 
     @router.post("/try", status_code=201)
-    def start_try(who: Person = Depends(_writer)) -> dict[str, Any]:
-        with _plain():
+    async def start_try(request: Request, who: Person = Depends(_writer)) -> dict[str, Any]:
+        """The made-up guard and cleaning firm. ``kind``: "pay" for a building manager who pays such bills, "hour" for one charged by the hour."""
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+        kind = str(body.get("kind", "")) if isinstance(body, dict) else ""
+
+        def load() -> dict[str, Any]:
             made.clear()
-            for name, data in billing_sample.make(1)["files"]:
+            for name, data in (billing_sample.make if kind == "hour" else billing_sample.make_payer if kind == "pay" else billing_sample.make_heads)(1)["files"]:
                 made.add_file(name, data)
-            made.confirm({"names": made.state()["asks"]})  # the made-up names are joined as offered, and the page says so
+            state = made.state()
+            made.confirm({"names": state["asks"], "side": "pay" if kind == "pay" else "send", "basis": {k: g["guess"] for g in state["basis"] for k in g["keys"]}})  # the made-up names are joined as offered, and the page says so
             return page("", who)
+
+        with _plain():
+            return await run_in_threadpool(load)
+
+    @router.get("/short")
+    def short(who: Person = Depends(_me)) -> dict[str, Any]:
+        """One figure for the home page: what has not been billed in the month last checked. Nothing until a check has run."""
+        with _plain():
+            b = book()
+            if not b.any:
+                return {}
+            state = b.state()
+            if state["run"] is None:
+                return {}
+            got = billing.view(state)["result"]
+            return {"money": got["totals"]["bill"], "month_name": got["month_name"], "made_up": b is made}
+
+    @router.post("/setting")
+    def setting(body: dict[str, Any] = Depends(json_object), month: str = "", who: Person = Depends(_writer)) -> dict[str, Any]:
+        """The answers asked on the result: how a site is charged, what a missed shift costs, whether leave counts."""
+        with _plain():
+            b = book()
+            keys = body.get("keys", [])
+            if not isinstance(keys, list) or not all(isinstance(k, str) for k in keys) or not all(isinstance(body.get(k, ""), str) for k in ("basis", "deduct", "leave", "days")):
+                raise BillingError("That could not be read.")
+            if "basis" in body:
+                b.set_basis(keys, body["basis"])
+            if "deduct" in body:
+                b.set_deduct(body["deduct"])
+            if "days" in body:
+                b.set_days(body["days"])
+            if "leave" in body:
+                b.set_leave(body["leave"])
+            return page(month, who)
 
     @router.get("/finding")
     def one(id: str, who: Person = Depends(_me)) -> dict[str, Any]:  # noqa: A002

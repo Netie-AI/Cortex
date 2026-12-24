@@ -34,17 +34,22 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 
-from CortexOS.crew import billing_read
+from CortexOS.crew import billing_head, billing_read
+from CortexOS.crew.billing_head import BASES, WHOLE_MONTH
 from CortexOS.crew.billing_read import KINDS, LABEL, MAY, NEEDS, FileError, month_end
 
 ZERO = Decimal(0)
 CENT = Decimal("0.01")
 CHECKS = {
-    1: "Worked, not billed", 2: "Billed more than worked", 3: "Billed at another rate", 4: "Overtime billed as normal", 5: "No agreed rate", 6: "Subcontractor charged more hours",
+    1: "Worked, not billed", 2: "Billed more than worked", 3: "Billed at another rate", 4: "Overtime billed as normal", 5: "No agreed rate", 6: "Subcontractor charged more",
     7: "Charged twice", 8: "Subcontractor rate too high", 9: "Hours that cannot be", 10: "Hours not approved", 11: "Worker paid for fewer hours",
+    12: "Extra person not billed", 13: "Missed shifts not taken off", 14: "Charged for a post nobody filled", 15: "No invoice at all", 16: "Too much taken off", 17: "Overtime", 18: "Your call: leave", 19: "Penalties not taken off", 20: "Attendance missing or not signed",
 }  # fmt: skip
-SHEETS = {1: "1 Not billed", 2: "2 Billed too much", 3: "3 Other rate", 4: "4 Overtime", 5: "5 No rate", 6: "6 Sub hours", 7: "7 Twice", 8: "8 Sub rate", 9: "9 Impossible", 10: "10 Not approved", 11: "11 Pay"}
+SHEETS = {1: "1 Not billed", 2: "2 Billed too much", 3: "3 Other rate", 4: "4 Overtime", 5: "5 No rate", 6: "6 Sub hours", 7: "7 Twice", 8: "8 Sub rate", 9: "9 Impossible", 10: "10 Not approved", 11: "11 Pay", 12: "12 Extra person", 13: "13 Not taken off", 14: "14 Post not filled", 15: "15 No invoice", 16: "16 Too much off", 17: "17 Overtime", 18: "18 Leave", 19: "19 Penalties", 20: "20 Attendance"}
 BUCKETS = ("bill", "back", "hold")
+#: the same check read by the one who pays the bill
+PAY_CHECKS = {1: "Billed below the contract", 2: "Billed for guards or cleaners who were not there", 3: "More than the contract", 12: "Extra people, not billed", 13: "Billed for people who were not there", 14: "Billed for guards who were not there", 15: "No invoice yet", 16: "Taken off too much", 19: "Penalties not taken off"}
+SIDES = {"send": "I send these bills to my clients", "pay": "I pay them: guards or cleaners work for me"}
 OWN_WORDS = {"", "own", "own staff", "in house", "inhouse", "direct", "company", "self", "permanent", "-"}
 
 
@@ -54,6 +59,13 @@ class BillingError(ValueError):
     def __init__(self, text: str, code: int = 422) -> None:
         super().__init__(text)
         self.code = code
+
+
+def missing_file(have: Iterable[str]) -> str:
+    gone = [word for kind, word in (("attendance", "attendance"), ("invoices", "invoices")) if kind not in set(have)]
+    if not gone:
+        return "Choose the columns that are still open."
+    return f"The {' file and the '.join(gone)} file {'is' if len(gone) == 1 else 'are'} missing. Add {'it' if len(gone) == 1 else 'them'}, then check again."
 
 
 def q(x: Decimal) -> Decimal:
@@ -169,7 +181,7 @@ def _rows(*recs: Iterable[dict[str, Any]]) -> list[tuple[str, str, int, list[str
 class Run:
     """One pass over the rows. ``known`` maps (kind, written name) to the name it stands for."""
 
-    def __init__(self, data: dict[str, list[dict[str, Any]]], bad: list[dict[str, Any]], known: dict[tuple[str, str], str], *, open_names: Iterable[dict[str, Any]] = (), date_rule: str = "", columns: dict[str, set[str]] | None = None, typed: dict[tuple[str, str], dict[str, Any]] | None = None) -> None:
+    def __init__(self, data: dict[str, list[dict[str, Any]]], bad: list[dict[str, Any]], known: dict[tuple[str, str], str], *, open_names: Iterable[dict[str, Any]] = (), date_rule: str = "", columns: dict[str, set[str]] | None = None, typed: dict[tuple[str, str], dict[str, Any]] | None = None, basis: dict[str, str] | None = None, deduct: dict[str, Decimal] | None = None, leave: str = "", days: str = "", side: str = "") -> None:
         self.known, self.date_rule = known, date_rule
         self.typed = typed or {}
         self.approval_column = columns is None or "approved" in columns.get("attendance", ())
@@ -180,20 +192,152 @@ class Run:
         self.outside: list[dict[str, Any]] = []
         self.not_done: list[str] = []
         self.data = {kind: [self._named(kind, r) for r in data.get(kind, ())] for kind in KINDS}
+        self.leave, self.days, self.pay = leave, days, side == "pay"
+        self.tax: list[tuple[str, str, Decimal, bool]] = []
+        self.ask_days = False
+        self.stops: list[dict[str, Any]] = []
+        self.ask_deduct: dict[str, Decimal] = {}
+        self.ask_leave = False
         self.have = {kind for kind in KINDS if data.get(kind)}
         if not {"attendance", "invoices"} <= self.have:
-            raise BillingError("Add the attendance and the invoices. Both are needed.")
+            raise BillingError(missing_file(self.have))
         self.months: list[str] = sorted({month_of(r["date"]) for r in self.data["attendance"]})
         busy = Counter(month_of(r["date"]) for r in self.data["attendance"])
         self.main = max(busy, key=lambda m: (busy[m], m))
+        self._tax_lines()
+        for kind in ("invoices", "subs", "penalties"):
+            self.data[kind] = self._sited(kind)
+        by_key = basis or {}
+        sites = {r["site"] for k in ("rates", "attendance", "invoices", "subs") for r in self.data[k] if r.get("site")}
+        self.basis = {s: by_key.get(key(s), "hour") for s in sites}
+        self.monthly = {s for s, b in self.basis.items() if b in WHOLE_MONTH}
+        self.deduct = {s: deduct[key(s)] for s in sites if key(s) in (deduct or {})}
         self._rates()
+        self._shifts()
         self._attendance()
         self._invoices()
         self._subs()
         self._pay()
         self._skipped()
+        self._by_month()
+        self._signed()
+        self._units()
+        self._sanity()
         self._wrong_client()
+        self.not_done = list(dict.fromkeys(self.not_done))
         self.findings.sort(key=lambda f: (-f["money"], f["check"], f["site"], f["role"], f["month"], f["who"]))
+
+    def _tax_lines(self) -> None:
+        """A line that is only the tax is set aside and said on its own."""
+        kept = []
+        for r in self.data["invoices"]:
+            if re.match(r"(?i)\s*(add\s*:?\s*)?(sst|service tax|cukai)\b", r.get("desc", "") or r.get("uom", "")):
+                got = self._window(r) if r.get("period") or r.get("dated") else None
+                self.tax.append((r.get("client", ""), got[0][0] if got and got[0] else self.main, r["amount"], False))
+            else:
+                kept.append(r)
+        self.data["invoices"] = kept
+
+    def _signed(self) -> None:
+        unsigned = sorted({r["site"] for r in self.everyone if r.get("unsigned")})
+        if not unsigned:
+            return
+        if not self.pay:
+            self.not_done.append(f"The attendance for {', '.join(unsigned)} has a signature line that is empty in this file. Attach the signed copy to your claim.")
+            return
+        for site in unsigned:
+            rows = [r for r in self.everyone if r["site"] == site]
+            for month in sorted({month_of(r["date"]) for r in rows}):
+                self.add(20, (month,), f"{site}, {month_name(month)}: the attendance is not signed. Ask for the signed copy before you pay.", None, "", client=self.client.get(site, ""), site=site, label="not signed", look=["The signature line in this file is empty."], rows={"Attendance": billing_head.proof([r for r in rows if month_of(r["date"]) == month])[:60]})
+
+    def _sited(self, kind: str) -> list[dict[str, Any]]:
+        """An invoice with no site column: the site named in its words, or the only site of that client."""
+        known = {r["site"] for k in ("rates", "attendance") for r in self.data[k] if r.get("site")}
+        theirs: dict[str, set[str]] = defaultdict(set)
+        for r in self.data["rates"]:
+            if r.get("client"):
+                theirs[key(r["client"])].add(r["site"])
+        out = []
+        for r in self.data[kind]:
+            if not r.get("site", "").strip():
+                said = f" {key(r.get('desc', ''))} "
+                hits = sorted((s for s in known if key(s) and f" {key(s)} " in said), key=lambda s: -len(key(s)))
+                its = theirs.get(key(r.get("client", "")), set())
+                site = hits[0] if hits else next(iter(its)) if len(its) == 1 else ""
+                if not site:
+                    self.bad.append({"src": r["src"], "why": "It is not clear which site this line is for. Add a Site column.", "kind": kind, "site": ""})
+                    continue
+                file, sheet, n, columns, cells = r["src"]
+                r = {**r, "site": site, "src": (file, sheet, n, [*columns, "Site"], [*cells[: len(columns)], site])}
+            out.append(r)
+        return out
+
+    def _shifts(self) -> None:
+        """For the checks by hour or shift: only days at work, and a shift counts as one."""
+        self.everyone = self.data["attendance"]
+        kept = []
+        for r in self.everyone:
+            if r.get("mark", "present") != "present":
+                continue
+            if self.basis.get(r["site"]) == "shift":
+                r = {**r, "hours": Decimal(r.get("shifts", 1))}
+            elif r.get("no_hours") and self.basis.get(r["site"]) == "hour":
+                self.bad.append({"src": r["src"], "why": "This mark has no number of hours, and this site is charged by the hour.", "kind": "attendance", "site": r["site"]})
+                continue
+            kept.append(r)
+        self.data["attendance"] = kept
+
+    def _by_month(self) -> None:
+        """Sites charged per person or a fixed price per month."""
+        work: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+        seen: set[tuple[Any, ...]] = set()
+        for r in self.everyone:
+            same = (r["worker"].casefold(), r["date"], r["site"], r.get("role", ""), r.get("mark", "present"), r.get("hours"))
+            if r["site"] in self.monthly and same not in seen:
+                seen.add(same)
+                work[r["site"], month_of(r["date"])].append(r)
+        lines: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+        for r in self.month_lines:
+            if len(r["in"]) + len(r["missing"]) > 1:
+                self.outside.append({"src": r["src"], "why": "This line covers more than one month, so it was not compared."})
+                continue
+            lines[r["site"], r["in"][0]].append(r)
+        self.billed_months |= {m for _, m in lines}
+        for site, month in sorted(set(work) | set(lines)):
+            billing_head.month_checks(self, site, month, self.basis[site], work.get((site, month), []), lines.get((site, month), []))
+        for site, month, vendor, bills in self.month_bills:
+            here = work.get((site, month), [])
+            billing_head.sub_checks(self, site, month, vendor, [a for a in here if a.get("employer", "") == vendor], bills, here)
+
+    def _units(self) -> None:
+        for f in self.findings:
+            if self.basis.get(f["site"]) == "shift" and f["check"] < 12:
+                f["text"] = re.sub(r"\bhours\b", "shifts", f["text"]).replace("an hour", "a shift")
+                f["text"] = re.sub(r"\b1 (normal |overtime )?hour\b", r"1 \1shift", f["text"])
+                f["lines"] = [{**x, "unit": "shift" if x["what"] == "normal" else "hour"} for x in f["lines"]]
+
+    def _sanity(self) -> None:
+        """Work done and invoices of one client more than five times apart cannot both be right: ask, and show no money."""
+        billed: dict[tuple[str, str], Decimal] = defaultdict(Decimal)
+        for r in self.data["invoices"]:
+            got = self._window(r)
+            if got and got[0]:
+                billed[self.client.get(r["site"], ""), got[0][0]] += r["amount"]
+        gap: dict[tuple[str, str], Decimal] = defaultdict(Decimal)
+        for f in self.findings:
+            if f["bucket"] in ("bill", "back"):
+                gap[f["client"], f["month"]] += f["money"] if f["bucket"] == "bill" else -f["money"]
+        wrong = lambda paid, work: paid > 0 and (work > 5 * paid or work < paid / 5)  # noqa: E731
+        seen = {(self.client.get(r["site"], ""), month_of(r["date"])) for r in self.everyone}
+        stopped = {k for k, paid in billed.items() if k in seen and wrong(paid, paid + gap[k])}
+        for month in {m for _, m in billed}:
+            paid = sum((v for k, v in billed.items() if k[1] == month), ZERO)
+            if any(m == month for _, m in seen) and wrong(paid, paid + sum((v for k, v in gap.items() if k[1] == month), ZERO)):
+                stopped |= {k for k in set(billed) | set(gap) if k[1] == month}
+        for client, month in sorted(stopped):
+            sites = sorted({f["site"] for f in self.findings if f["client"] == client and f["month"] == month} | {s for s, c in self.client.items() if c == client})
+            self.stops.append({"client": client, "month": month, "sites": sites, "keys": [key(s) for s in sites], "basis": self.basis.get(sites[0], "hour") if sites else "hour"})
+        self.findings = [f for f in self.findings if (f["client"], f["month"]) not in stopped]
 
     def _wrong_client(self) -> None:
         """Exactly as many hours of one role missing at one site as too many at another, in the same period: probably one invoice
@@ -249,8 +393,9 @@ class Run:
         clients: dict[str, set[str]] = defaultdict(set)
         roles: dict[str, set[str]] = defaultdict(set)
         for r in self.data["rates"]:
-            self.rates[r["site"], r["role"]].append(r)
-            roles[r["site"]].add(r["role"])
+            self.rates[r["site"], r.get("role", "")].append(r)
+            if r.get("role"):
+                roles[r["site"]].add(r["role"])
             if r.get("client"):
                 clients[r["site"]].add(r["client"])
         for r in self.data["invoices"]:
@@ -282,7 +427,7 @@ class Run:
         if "rates" not in self.have:
             line = self.invoice_rate.get((site, role))
             return (line["rate"], None, line, "The price is the one on your invoice, because there is no rate file.") if line else (None, None, None, "")
-        fits = [r for r in self.rates.get((site, role), ()) if r["from"] <= on <= r["to"]]
+        fits = [r for r in self.rates.get((site, role)) or self.rates.get((site, ""), ()) if r["from"] <= on <= r["to"]]
         if not fits:
             return None, None, None, ""
         newest = max(r["from"] for r in fits)
@@ -313,7 +458,7 @@ class Run:
         self.odd_days: set[tuple[str, str, str]] = set()
         self.odd_workers: set[tuple[str, str]] = {(r["worker"].casefold(), month) for (_, _, month), twice in self.doubled.items() for r in twice}
         for (_, on), its in days.items():
-            total = sum((r["hours"] + r["ot_hours"] for r in its), ZERO)
+            total = sum((r["hours"] + (ZERO if r.get("grid") else r["ot_hours"]) for r in its), ZERO)  # a grid's overtime is the month's
             sites = sorted({r["site"] for r in its})
             if total <= 24 and not (len(sites) > 1 and total > 16):
                 continue
@@ -334,7 +479,8 @@ class Run:
         if not span and r["dated"]:
             d = r["dated"]
             before = f"{d.year - (d.month == 1):04d}-{(d.month - 2) % 12 + 1:02d}"
-            rule = self.date_rule or ("before" if d.day <= 15 and before in self.months else "same")
+            # "the month before" is only ever for a paper dated in the first half of a month
+            rule = "before" if self.date_rule != "same" and d.day <= 15 and before in self.months else "same"
             m = before if rule == "before" else month_of(d)
             first = date(int(m[:4]), int(m[5:]), 1)
             span = r["period"] = (first, month_end(first))
@@ -356,10 +502,13 @@ class Run:
         return True
 
     def _invoices(self) -> None:
-        lines = [r for r in self.data["invoices"] if self._place(r, "invoices")]
+        placed = [r for r in self.data["invoices"] if self._place(r, "invoices")]
+        self.month_lines = [r for r in placed if r["site"] in self.monthly]
+        lines = [r for r in placed if r["site"] not in self.monthly]
         att: dict[tuple[str, str], dict[str, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
         for r in self.att:
-            att[r["site"], r["role"]][month_of(r["date"])].append(r)
+            if r["site"] not in self.monthly:
+                att[r["site"], r["role"]][month_of(r["date"])].append(r)
         billed: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
         for r in lines:
             billed[r["site"], r["role"]].append(r)
@@ -555,6 +704,7 @@ class Run:
     # subcontractors
 
     def _subs(self) -> None:
+        self.month_bills: list[tuple[str, str, str, list[dict[str, Any]]]] = []
         if "subs" not in self.have:
             self.not_done.append("No subcontractor bills: their hours, their rates and bills sent twice were not checked.")
             return
@@ -573,11 +723,14 @@ class Run:
             if r["missing"]:
                 self.outside.append({"src": r["src"], "why": f"This bill also covers {when(tuple(r['missing']))}, and there is no attendance for that. It was not compared."})
                 continue
-            groups[r["vendor"], r["site"], r["role"], tuple(r["in"])].append(r)
+            groups[r["vendor"], r["site"], "" if r["site"] in self.monthly else r["role"], tuple(r["in"])].append(r)
         agreed_any = any(r["agreed"] is not None for r in self.data["subs"])
         if not agreed_any:
             self.not_done.append("The subcontractor bills carry no agreed rate, so their rates were not checked.")
         for (vendor, site, role, months), bills in sorted(groups.items()):
+            if site in self.monthly:
+                self.month_bills.append((site, months[0], vendor, bills))
+                continue
             work = [a for m in months for a in shown.get((vendor, site, role or "*", m), ())]
             have = sum((a["hours"] + a["ot_hours"] for a in work), ZERO)
             at = f"{vendor}, {site}, {role or 'no role named'}, {when(months)}"
@@ -635,8 +788,10 @@ class Run:
                 paid[r["worker"].casefold(), got[0][0]].append(r)
         months = {m for _, m in paid}
         worked: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+        if any(a.get("grid") or a["site"] in self.monthly or self.basis.get(a["site"]) == "shift" for a in self.att):
+            self.not_done.append("Pay was not checked for sites with an attendance grid or a price by shift or month: they have no hours to set against the pay list.")
         for a in self.att:
-            if a["approved"]:
+            if a["approved"] and not a.get("grid") and a["site"] not in self.monthly and self.basis.get(a["site"]) != "shift":
                 worked[a["worker"].casefold(), month_of(a["date"])].append(a)
         listed = {w for w, _ in paid}
         unread = [b for b in self.bad if b["kind"] == "pay"]
@@ -773,11 +928,13 @@ class Book:
             db.execute("DELETE FROM files")
             db.execute("DELETE FROM maps")
             self._set(db, "confirmed", "")
+            self._set(db, "leave", "")
             self._set(db, "date_rule", "")
         self._parsed.clear()
 
     def _tables(self, db: sqlite3.Connection) -> list[tuple[int, str, list[dict[str, Any]]]]:
         out = []
+        pays = bool(db.execute("SELECT 1 FROM settings WHERE name = 'side' AND value = 'pay'").fetchone())
         chosen = {(f, s): (k, json.loads(m)) for f, s, k, m in db.execute("SELECT file, sheet, kind, map FROM maps")}
         for fid, name in db.execute("SELECT id, name FROM files ORDER BY id").fetchall():
             if fid not in self._parsed:
@@ -788,6 +945,13 @@ class Book:
                 if (fid, t["sheet"]) in chosen:
                     kind, mapping = chosen[fid, t["sheet"]]
                     t = {**t, "kind": kind, "map": mapping, "unsure": []}
+                if pays and t["kind"] == "subs":  # for the one who pays, the guard firm's bill is the invoice
+                    renamed = {"vendor": "client", "bill_no": "invoice_no"}
+                    fields = {*NEEDS["invoices"], *MAY["invoices"]}
+                    head = [billing_read.head_key(c) for c in t["columns"]]
+                    guessed, unsure = billing_read.guess_map(head, "invoices")
+                    mine = {renamed.get(f, f): i for f, i in t["map"].items() if renamed.get(f, f) in fields}
+                    t = {**t, "kind": "invoices", "map": {**{f: i for f, i in guessed.items() if i not in mine.values()}, **mine}, "unsure": [u for u in unsure if u not in mine]}
                 tables.append(t)
             out.append((fid, name, tables))
         return out
@@ -810,6 +974,9 @@ class Book:
         bad: list[dict[str, Any]] = []
         columns: dict[str, set[str]] = defaultdict(set)
         files, skipped, asks_date, ready = [], [], False, True
+        side = settings.get("side", "")
+        codes: dict[str, str] = json.loads(settings.get("codes") or "{}")
+        unknown: dict[str, dict[str, Any]] = {}
         for fid, name, tables in self._tables(db):
             sheets = []
             for t in tables:
@@ -817,7 +984,7 @@ class Book:
                 sheets.append(
                     {
                         "sheet": t["sheet"], "kind": t["kind"], "header_row": t["header_row"], "rows": len(t["rows"]), "columns": t["columns"], "map": t["map"], "missing": missing, "unsure": t["unsure"],
-                        "example": [said_value(v) for v in (t["rows"][0][1] if t["rows"] else [])],
+                        "example": [said_value(v) for v in (t["rows"][0][1] if t["rows"] else [])], "grid": {k: v for k, v in t.get("grid", {}).items() if k != "legend"},
                     }
                 )  # fmt: skip
                 if not t["kind"]:
@@ -829,7 +996,13 @@ class Book:
                 if t["totals"]:
                     skipped.append(f"{name}, sheet {t['sheet']}: rows of totals were left out (row {', '.join(str(n) for n in t['totals'][:8])}{' and more' if len(t['totals']) > 8 else ''}).")
                 skipped += t.get("notes", [])
-                good, not_read = billing_read.rows(t, name)
+                if t.get("grid") and t["kind"] == "attendance":
+                    for n, cells in t["rows"]:
+                        code, meaning = billing_read.mark_of(cells[t["map"]["mark"]], {**t["grid"]["legend"], **codes})[:2]
+                        if not meaning:
+                            found = unknown.setdefault(code, {"code": code, "count": 0, "example": f"{t['sheet']}, row {n}, {cells[1]}"})
+                            found["count"] += 1
+                good, not_read = billing_read.rows(t, name, codes)
                 data[t["kind"]] += good
                 bad += not_read
                 columns[t["kind"]] |= set(t["map"])
@@ -838,14 +1011,20 @@ class Book:
             files.append({"id": fid, "name": name, "sheets": sheets})
         asked = proposals(data, known)
         have = sorted(k for k in KINDS if data.get(k))
-        ready = ready and "attendance" in have and "invoices" in have
+        ready = ready and "attendance" in have and "invoices" in have and not unknown
+        chosen: dict[str, str] = json.loads(settings.get("basis") or "{}")
+        sites = self._bases(data, known, chosen)
+        basis = {k: chosen.get(k) or v["guess"] for v in sites for k in v["keys"]}
+        answered = all(v["sure"] or v["chosen"] for v in sites)
         out: dict[str, Any] = {
-            "files": files, "have": have, "asks": asked, "ready": ready, "asks_date": asks_date, "date_rule": settings.get("date_rule", ""), "confirmed": bool(settings.get("confirmed")) and ready,
+            "files": files, "have": have, "asks": asked, "ready": ready, "asks_date": asks_date, "date_rule": settings.get("date_rule", ""), "confirmed": bool(settings.get("confirmed")) and ready and answered,
+            "side": side, "sides": SIDES, "basis": sites, "codes": list(unknown.values())[:20], "bases": BASES, "meanings": billing_read.MEANINGS, "leave": settings.get("leave", ""),
             "not_read": [{"file": b["src"][0], "sheet": b["src"][1], "row": b["src"][2], "why": b["why"]} for b in bad], "skipped": skipped,
             "remembered": sum(1 for (k, v), c in known.items() if c and v != c), "run": None, "answers": answers, "typed": [{"site": s, "role": r, "rate": str(t["rate"]), "ot_rate": str(t["ot_rate"] or ""), "by": t["by"]} for (s, r), t in sorted(typed.items())],
         }  # fmt: skip
         if out["confirmed"]:
-            run = Run(data, bad, known, open_names=asked, date_rule=settings.get("date_rule", ""), columns=columns, typed=typed)
+            deduct = {k: Decimal(v) for k, v in json.loads(settings.get("deduct") or "{}").items()}
+            run = Run(data, bad, known, open_names=asked, date_rule=settings.get("date_rule", ""), columns=columns, typed=typed, basis=basis, deduct=deduct, leave=settings.get("leave", ""), days=settings.get("days", ""), side=side)
             out["run"] = run
             history = json.loads(settings.get("runs") or "{}")
             for m in run.months:
@@ -853,6 +1032,66 @@ class Book:
             self._set(db, "runs", json.dumps(history))
             out["history"] = history
         return out
+
+    def _bases(self, data: dict[str, list[dict[str, Any]]], known: dict[tuple[str, str], str], chosen: dict[str, str]) -> list[dict[str, Any]]:
+        """How each site seems to be charged, sites with the same answer together."""
+        name = lambda r: known.get(("site", r.get("site", ""))) or r.get("site", "")  # noqa: E731
+        rates: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        lines: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        names: dict[str, str] = {}
+        theirs: dict[str, set[str]] = defaultdict(set)
+        for r in data.get("rates", ()):
+            rates[key(name(r))].append(r)
+            theirs[key(r.get("client", ""))].add(key(name(r)))
+        for r in data.get("attendance", ()):
+            names.setdefault(key(name(r)), " ".join(name(r).split()))
+        loose = []
+        for r in data.get("invoices", ()):
+            its = theirs.get(key(r.get("client", "")), set()) if r.get("client") else set()
+            said = f" {key(r.get('desc', ''))} "
+            k = key(name(r)) or next((n for n in sorted(names, key=len, reverse=True) if n and f" {n} " in said), "") or (next(iter(its)) if len(its) == 1 else "")
+            (lines[k] if k else loose).append(r)
+        for k, rows in rates.items():
+            names.setdefault(k, " ".join(name(rows[0]).split()))
+        for k, rows in lines.items():
+            names.setdefault(k, " ".join(name(rows[0]).split()) or k)
+        groups: dict[tuple[str, bool, str, str], list[str]] = defaultdict(list)
+        for k in sorted(names):
+            guess, sure, why = billing_head.guess(rates.get(k, []), lines.get(k) or ([] if rates.get(k) else loose))
+            groups[guess, sure, why, chosen.get(k, "")].append(k)
+        return [{"guess": g, "sure": s, "why": w, "chosen": c, "keys": keys, "sites": [names[k] for k in keys]} for (g, s, w, c), keys in sorted(groups.items())]
+
+    def set_basis(self, keys: list[str], basis: str) -> None:
+        if basis not in BASES:
+            raise BillingError("Choose per hour, per shift, per person or a fixed price.")
+        with self.db() as db:
+            had = json.loads(dict(db.execute("SELECT name, value FROM settings")).get("basis") or "{}")
+            self._set(db, "basis", json.dumps({**had, **dict.fromkeys(keys[:500], basis)}))
+
+    def set_deduct(self, value: str) -> None:
+        """What comes off for one missed shift, for the sites whose contract file does not say."""
+        try:
+            got = billing_read.number(value, "The amount")
+        except billing_read.Bad as exc:
+            raise BillingError(str(exc)) from None
+        run = self.state().get("run")
+        if run is None or got is None or not 0 <= got <= 100_000:
+            raise BillingError("Type the amount for one missed shift as a number, such as 100.")
+        with self.db() as db:
+            had = json.loads(dict(db.execute("SELECT name, value FROM settings")).get("deduct") or "{}")
+            self._set(db, "deduct", json.dumps({**had, **{key(s): str(got) for s in run.ask_deduct}}))
+
+    def set_days(self, value: str) -> None:
+        if value not in ("30.5", "real", ""):
+            raise BillingError("Choose 30.5 days or the days of the month.")
+        with self.db() as db:
+            self._set(db, "days", value)
+
+    def set_leave(self, value: str) -> None:
+        if value not in ("yes", "no", ""):
+            raise BillingError("Answer yes or no.")
+        with self.db() as db:
+            self._set(db, "leave", value)
 
     def confirm(self, body: dict[str, Any]) -> None:
         with self.db() as db:
@@ -864,7 +1103,7 @@ class Book:
                     raise BillingError("That file is not here any more. Reload the page.", 409)
                 fields = {*NEEDS.get(kind, ()), *MAY.get(kind, ())}
                 kept = {f: i for f, i in mapping.items() if f in fields and type(i) is int and 0 <= i < len(t["columns"])}
-                if len(set(kept.values())) != len(kept):
+                if len({i for f, i in kept.items() if f != "mark"}) != len(kept) - ("mark" in kept):  # a grid's mark is its hours
                     raise BillingError("One column was chosen for two things. Choose another for one of them.")
                 db.execute("INSERT OR REPLACE INTO maps VALUES (?, ?, ?, ?)", (one["file"], one["sheet"], kind, json.dumps(kept)))
             for one in sorted(body.get("names") or [], key=lambda o: bool(o.get("near"))):  # a joined pair has the last word
@@ -877,12 +1116,23 @@ class Book:
                     continue
                 for n in names[:100]:
                     db.execute("INSERT OR REPLACE INTO names VALUES (?, ?, ?)", (kind, n, to if one.get("join") is True else " ".join(n.split())))
+            if isinstance(body.get("basis"), dict):
+                had = json.loads(dict(db.execute("SELECT name, value FROM settings")).get("basis") or "{}")
+                self._set(db, "basis", json.dumps({**had, **{str(k)[:200]: v for k, v in body["basis"].items() if v in BASES}}))
+            if isinstance(body.get("codes"), dict):
+                had = json.loads(dict(db.execute("SELECT name, value FROM settings")).get("codes") or "{}")
+                self._set(db, "codes", json.dumps({**had, **{str(k)[:20].upper(): v for k, v in body["codes"].items() if v in billing_read.MEANINGS}}))
+            if body.get("side") in SIDES:
+                self._set(db, "side", body["side"])
             if body.get("date_rule") in ("before", "same"):
                 self._set(db, "date_rule", body["date_rule"])
             self._set(db, "confirmed", "1")
         state = self.state()
         if not state["ready"]:
-            raise BillingError("Choose the columns that are still open. Attendance and invoices are both needed.")
+            if state["codes"]:
+                raise BillingError(f"Say what these attendance marks mean: {', '.join(c['code'] for c in state['codes'])}.")
+            message = missing_file({sh["kind"] for f in state["files"] for sh in f["sheets"]})
+            raise BillingError(message if "missing" in message else "Choose the columns that are still open.")
 
     def type_rate(self, site: str, role: str, rate: str, ot: str, who: str) -> None:
         """A person says what a post costs where no rate is agreed in the files. An empty rate takes it away."""
@@ -938,6 +1188,12 @@ def before(answers: dict[str, Any], f: dict[str, Any]) -> str:
 
 def headline(run: Run, month: str, t: dict[str, Decimal], shown: list[dict[str, Any]], unread: int) -> str:
     name = month_name(month)
+    if run.pay and t["back"] + t["hold"] > 0:
+        return f"Do not pay {rm(t['back'] + t['hold'])} of the {name} bills yet"
+    if not (t["bill"] or t["back"] or t["hold"]) and any(s["month"] == month for s in run.stops):
+        return f"The figures for {name} need one answer first"
+    if t["bill"] > 0 and run.pay:
+        return f"Nothing to hold back in {name}. The bills are {rm(t['bill'])} below the contract"
     if t["bill"] > 0:
         return f"{rm(t['bill'])} of work done in {name} has not been billed"
     if t["back"] > 0:
@@ -969,13 +1225,16 @@ def view(state: dict[str, Any], month: str = "") -> dict[str, Any]:
     earlier = max((m for m in history if m < month), default="")
     unpriced = [f for f in mine if f["check"] == 5 and f["hours"]]
     out["result"] = {
+        "monthly": bool(run.monthly), "side": "pay" if run.pay else "send", "ask_days": run.ask_days and not run.days,
+        "sst": [{"client": c, "amount": str(q(sum((a for x, m, a, i in run.tax if (x, m, i) == (c, month, inside)), ZERO))), "inside": inside} for c, inside in sorted({(c, i) for c, m, _, i in run.tax if m == month})],
         "unpriced": [{"site": f["site"], "role": f["role"], "client": f["client"], "hours": str(sum(f["hours"].values(), ZERO))} for f in unpriced],
+        "stops": [s for s in run.stops if s["month"] == month], "ask_deduct": [{"site": s, "value": str(v)} for s, v in sorted(run.ask_deduct.items())], "ask_leave": run.ask_leave and not state["leave"],
         "month": month, "month_name": month_name(month), "months": [[m, month_name(m)] for m in run.months], "headline": headline(run, month, t, live, len(state["not_read"])),
         "totals": {k: str(v) for k, v in t.items()}, "look_money": str(look), "not_done": run.not_done, "outside": [{"file": o["src"][0], "sheet": o["src"][1], "row": o["src"][2], "why": o["why"]} for o in run.outside[:200]],
         "clients": sorted({f["client"] for f in mine if f["client"]}), "last": {"month_name": month_name(earlier), "totals": history[earlier]} if earlier else None,
         "findings": [
             {
-                **{k: f[k] for k in ("id", "check", "text", "bucket", "status", "why", "client", "site", "role", "pair", "typed")}, "money": str(f["money"]), "title": CHECKS[f["check"]], "unpaid": str(f["hours"].get("unpaid", "")),
+                **{k: f[k] for k in ("id", "check", "text", "bucket", "status", "why", "client", "site", "role", "pair", "typed")}, "money": str(f["money"]), "title": PAY_CHECKS.get(f["check"], CHECKS[f["check"]]) if run.pay else CHECKS[f["check"]], "unpaid": str(f["hours"].get("unpaid", "")),
                 "answer": (answers.get(f["id"]) or {}).get("answer", ""), "reason": (answers.get(f["id"]) or {}).get("reason", ""), "before": before(answers, f),
             }
             for f in mine
@@ -991,7 +1250,7 @@ def detail(state: dict[str, Any], finding: str, most: int = 100) -> dict[str, An
         raise BillingError("That finding is not here any more. Reload the page.", 404)
     return {
         "rows": [{"title": title, "count": len(rows), "rows": [source(s) for s in rows[:most]]} for title, rows in f["rows"].items() if rows],
-        "lines": [{"what": x["what"], "hours": None if x["hours"] is None else str(x["hours"]), "rate": None if x["rate"] is None else str(q(x["rate"])), "amount": str(x["amount"])} for x in f["lines"]],
+        "lines": [{"what": x["what"], "hours": None if x["hours"] is None else str(q(x["hours"])), "rate": None if x["rate"] is None else str(q(x["rate"])), "amount": str(x["amount"]), "unit": x.get("unit", "hour")} for x in f["lines"]],
     }
 
 
@@ -1063,11 +1322,13 @@ def excel(state: dict[str, Any], month: str = "", made_up: bool = False) -> byte
         ws.append([None if v is None else cell(ws, v, **how) for v in values])
 
     lines = [(f, x) for f in mine if f["bucket"] == "bill" and (answers.get(f["id"]) or {}).get("answer") != "no" for x in f["lines"]]
-    ws = sheet("Lines to invoice", [24, 34, 20, 16, 10, 12, 14, 60, 70])
-    row(ws, ["Client", "Site", "Role", "Period", "Hours", "Rate (RM)", "Amount (RM)", "Reason", "Source rows"], strong=True)
+    ws = sheet("Below contract" if run.pay else "Lines to invoice", [24, 34, 20, 16, 10, 12, 14, 60, 70])
+    qty = "Quantity" if any(x.get("unit", "hour") != "hour" for _, x in lines) else "Hours"
+    row(ws, ["Client", "Site", "Role", "Period", qty, "Rate (RM)", "Amount (RM)", "Reason", "Source rows"], strong=True)
     for i, (f, x) in enumerate(lines, 2):
         amount = f"=ROUND(E{i}*F{i},2)" if x["hours"] is not None and x["rate"] is not None and q(x["hours"] * x["rate"]) == x["amount"] else x["amount"]
-        why = CHECKS[f["check"]] + (f", {x['what']}" if x["what"] != "rate difference" else ", difference in price") + (". Please look first." if f["status"] == "look" else "") + (" Rate typed by a person." if f["typed"] else "") + (" MADE-UP, not real." if made_up else "")
+        unit = x.get("unit", "hour")
+        why = CHECKS[f["check"]] + (f", {x['what']}" if x["what"] != "rate difference" else ", difference in price") + (f" (per {unit})" if unit not in ("hour", "") else "") + (". Please look first." if f["status"] == "look" else "") + (" Rate typed by a person." if f["typed"] else "") + (" MADE-UP, not real." if made_up else "")
         row(ws, [f["client"], f["site"], f["role"], when(f["months"]), None if x["hours"] is None else float(x["hours"]), x["rate"], amount, why, row_ranges(f["rows"])])
 
     summary = sheet("Summary", [44, 18, 18, 18])
@@ -1075,7 +1336,7 @@ def excel(state: dict[str, Any], month: str = "", made_up: bool = False) -> byte
     title = f"Billing check, {month_name(month)}" + (" (MADE-UP COMPANY, not real figures)" if made_up else "")
     row(summary, [title], strong=True)
     row(summary, [])
-    row(summary, ["", "You can bill", "May give back", "Hold from subcontractors"], strong=True)
+    row(summary, ["", "Billed below the contract", "Do not pay, or ask back", "Hold from subcontractors"] if run.pay else ["", "You can bill", "May give back", "Hold from subcontractors"], strong=True)
 
     def total(col: str) -> str:
         return "=SUM(" + ",".join(f"'{SHEETS[n]}'!{col}{ends[n] + 1}" for n in checks) + ")" if checks else "=SUM(0)"
@@ -1086,10 +1347,17 @@ def excel(state: dict[str, Any], month: str = "", made_up: bool = False) -> byte
     for n in checks:
         row(summary, [CHECKS[n], f"='{SHEETS[n]}'!G{ends[n] + 1}", f"='{SHEETS[n]}'!H{ends[n] + 1}", f"='{SHEETS[n]}'!I{ends[n] + 1}"])
     row(summary, [])
-    row(summary, ["Lines to invoice, total", f"=SUM('Lines to invoice'!G2:G{1 + max(1, len(lines))})"])
+    first = "Below contract" if run.pay else "Lines to invoice"
+    row(summary, [f"{first}, total", f"=SUM('{first}'!G2:G{1 + max(1, len(lines))})"])
     row(summary, [])
     for line in run.not_done:
         row(summary, ["Not checked: " + line])
+    for c, m, amount, inside in run.tax:
+        if m == month:
+            row(summary, [f"SST {c}: {rm(amount)}, {'was inside the invoice amount and is taken out' if inside else 'on its own line and not compared'}."])
+    for s in run.stops:
+        if s["month"] == month:
+            row(summary, [f"Left out: {s['client'] or ', '.join(s['sites'])}. Work and invoices are too far apart. Say how it is charged on the page."])
     for line in state["skipped"]:
         row(summary, [line])
     for t in state["typed"]:
@@ -1099,7 +1367,7 @@ def excel(state: dict[str, Any], month: str = "", made_up: bool = False) -> byte
         ws = sheet(SHEETS[n], [6, 26, 8, 26, 10, 70, 14, 14, 14, 16, 34])
         its = [f for f in mine if f["check"] == n]
         row(ws, [CHECKS[n]], strong=True)
-        row(ws, ["No", "Client", "Month", "Site", "Role", "What was found", "Can bill", "Give back", "Hold", "How sure", "Your answer"], strong=True)
+        row(ws, ["No", "Guard or cleaning firm" if run.pay else "Client", "Month", "Site", "Role", "What was found", "Below contract" if run.pay else "Can bill", "Do not pay" if run.pay else "Give back", "Hold", "How sure", "Your answer"], strong=True)
         for i, f in enumerate(its, 1):
             a = answers.get(f["id"]) or {}
             out = a.get("answer") == "no"
@@ -1137,9 +1405,10 @@ def deck(state: dict[str, Any], month: str, company: str, made_up: bool) -> dict
     got = view(state, month)["result"]
     title = f"Billing check, {got['month_name']}"
     t = {k: rm(Decimal(v)) for k, v in got["totals"].items()}
+    words = ("Below the contract", "Do not pay yet", "Hold") if got["side"] == "pay" else ("You can bill", "May give back", "Hold")
     top = [f for f in got["findings"] if f["answer"] != "no"][:8]
     slides = [
-        {"layout": "cover", "kicker": "Made-up company" if made_up else "Month end", "title": title, "subtitle": got["headline"], "meta": [{"value": t["bill"], "label": "You can bill"}, {"value": t["back"], "label": "May give back"}, {"value": t["hold"], "label": "Hold"}]},
+        {"layout": "cover", "kicker": "Made-up company" if made_up else "Month end", "title": title, "subtitle": got["headline"], "meta": [{"value": t[k], "label": w} for k, w in zip(BUCKETS, words, strict=True)]},
     ]
     if top:
         slides.append(

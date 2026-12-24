@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from CortexOS.crew import billing_sample
+from tests import crew_billing_gen
 from tests.crew_joined import Joined
 from tests.test_crew_joined_ui import Seen, browser  # noqa: F401
 
@@ -24,6 +25,7 @@ FITS = """([phone]) => { const page = document.getElementById('page'), out = [];
 @pytest.fixture
 def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Joined]:
     made = Joined(tmp_path, monkeypatch)
+    made.owner.put("/crew/company/workspace", json={"edition": "business"}).raise_for_status()  # a new company is asked who it is first
     yield made
     made.close()
 
@@ -105,3 +107,41 @@ def test_the_made_up_company_many_findings_and_a_viewer(app: Joined, browser: An
     other.wait_for_timeout(500)
     print(refused)
     assert got.wrong == [] and not [u for u in refused if "billing" in u]
+
+
+@pytest.mark.parametrize("wide", [1280, 390])
+def test_the_guard_companies_and_the_question_instead_of_money(app: Joined, browser: Any, tmp_path: Path, wide: int) -> None:  # noqa: F811
+    got = Seen(app, browser, app.owner, wide)
+    page = got.go("#/billing", ".bc-drop")
+    page.click("text=Try it with a made-up company")
+    page.wait_for_selector(".bc-made", timeout=60000)
+    assert page.locator(".bc-total.is-big").count() == 1 and "has not been billed" in page.inner_text("[data-headline]")
+    fits(page, wide)
+    page.click("text=Take the made-up company away")
+    page.click("text=Try a building manager who pays them")
+    page.wait_for_selector(".bc-made", timeout=60000)
+    assert page.inner_text("[data-headline]").startswith("Do not pay RM ")
+    fits(page, wide)
+    page.click("text=Take the made-up company away")
+    page.wait_for_selector(".bc-drop")
+    company = crew_billing_gen.Company(3, [])
+    company.site("HALL", "Acme", "head", "none")
+    for name, data in company.files():
+        (tmp_path / name).write_bytes(data)
+    page.set_input_files("#bcPick", [str(tmp_path / name) for name, _ in company.files()])
+    page.wait_for_selector("text=Do you send these bills, or pay them?", timeout=60000)
+    page.click(".bc-basis summary")
+    page.select_option("#bcBasis0", "hour")
+    fits(page, wide)
+    page.click("text=Check the month")
+    page.wait_for_selector(".bc-stop", timeout=60000)
+    assert "These numbers cannot both be right." in page.inner_text(".bc-stop")
+    assert page.locator(".bc-total").count() == 0 and page.locator(".bc-item").count() == 0 and page.locator("text=Download Excel").count() == 0
+    fits(page, wide)
+    page.click(".bc-stop .btn >> text=Per person per month")
+    page.wait_for_selector(".bc-hero")
+    assert page.locator(".bc-stop").count() == 0
+    page.goto(app.base + "/app#/today")
+    page.wait_for_selector("#page .brief")
+    assert page.locator(".home__bill a").count() == 0, "nothing unbilled, so Home says nothing"
+    assert got.wrong == []

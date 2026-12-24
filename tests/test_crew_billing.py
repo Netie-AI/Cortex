@@ -480,7 +480,7 @@ def test_over_http_with_people_and_what_a_viewer_may_do(tmp_path: Path, monkeypa
         up = {"content-type": "application/octet-stream"}
         assert app.vic.post("/crew/billing/try", json={}).status_code == 403
         assert app.vic.post("/crew/billing/files?name=a.csv", content=b"x", headers=up).status_code == 403
-        got = app.ben.post("/crew/billing/try", json={}).json()
+        got = app.ben.post("/crew/billing/try", json={"kind": "hour"}).json()
         assert got["made_up"] and got["result"]["findings"] and app.vic.get("/crew/billing").json()["can_change"] is False
         one = got["result"]["findings"][0]
         rows = app.vic.get("/crew/billing/finding", params={"id": one["id"]}).json()["rows"]

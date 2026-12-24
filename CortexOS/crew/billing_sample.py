@@ -285,3 +285,213 @@ def _files(rnd: random.Random, groups: list[dict[str, Any]], att: list[dict[str,
         ("subcontractor bills (made up).xlsx", _book([("Bills", sub, [])])),
         ("pay list November (made up).csv", paid.getvalue().encode("utf-8")),
     ]
+
+
+# -- guards charged by the guard-hour and cleaners by the person --------------------------------------
+#
+# The guard contracts are priced as Malaysian tenders price them: guards a shift x 12 hours x 30.5 days x a price an hour, day and
+# night on their own lines. The cleaning contracts are a price a person a month with money off for a missed day.
+
+DAYS_IN_CONTRACT = D("30.5")
+GUARD_SITES = [  # site, client, guards by day, guards by night, price an hour
+    ("RESIDENSI MENARA SINAR", "JMB Residensi Menara Sinar", 3, 3, D("9.80")),
+    ("RIMBA DATA HALL", "Rimba Data Services", 2, 2, D("10.60")),
+    ("KENANGA LOGISTICS PARK", "Kenanga Logistics", 3, 2, D("9.50")),
+    ("NUSA COLD CHAIN", "Nusa Cold Chain", 0, 3, D("9.90")),
+]
+CLEAN_SITES = [  # site, client, people, price a person a month, off a missed day
+    ("HARBOURLIGHT MALL", "Harbourlight Retail", 12, 2500, 96),
+    ("KLINIK BUKIT EMBUN", "Bukit Embun Healthcare", 9, 2600, 100),
+    ("SEKOLAH SERI PELANGI", "Pelangi Education", 8, 2400, 92),
+    ("WISMA ANGGERIK", "Anggerik Property", 6, 2450, 94),
+]
+HEAD_VENDOR = "Arus Guard Agency"
+GIVEN = "Aminah Rohana Kumari Farah Rahim Lina Zainab Dewi Parames Hasnah Sumi Fatimah Mariam Govindan Azlan Siti Nurul Ravi Hafiz Aisyah Suresh Danial Hana Vijay Liyana Prakash".split()
+
+
+def _cents(x: Decimal) -> Decimal:
+    return x.quantize(D("0.01"))
+
+
+def _person(names: Any, marks: dict[int, Any]) -> dict[str, Any]:
+    return {"name": next(names), "marks": marks, "ot": 0, "employer": ""}
+
+
+def _guards(names: Any, site: str, client: str, day: int, night: int, rate: Decimal, firm: str = "") -> dict[str, Any]:
+    """One more guard than posts on each shift, so that somebody rests each day and every post is manned."""
+    people = []
+    for code, posts in (("D", day), ("N", night)):
+        for i in range(posts + 1 if posts else 0):
+            people.append(_person(names, {d.day: "OFF" if (d.day + i) % (posts + 1) == 0 else code for d in _days()}))
+    return {"site": site, "client": client, "kind": "guard", "day": day, "night": night, "rate": rate, "people": people, "firm": firm}
+
+
+def _cleaners(names: Any, site: str, client: str, heads: int, price: int, off: int, firm: str = "") -> dict[str, Any]:
+    people = [_person(names, {d.day: "OFF" if d.weekday() == 6 else "P" for d in _days()}) for _ in range(heads)]
+    return {"site": site, "client": client, "kind": "clean", "heads": heads, "price": price, "off": off, "ot": 0, "people": people, "firm": firm}
+
+
+def _on(p: dict[str, Any], code: str, at_least: int = 3) -> list[int]:
+    return [d for d, m in p["marks"].items() if m == code and d >= at_least]
+
+
+def _contract(s: dict[str, Any], shift: str) -> Decimal:
+    return _cents(s[shift] * 12 * DAYS_IN_CONTRACT * s["rate"])
+
+
+def _month(seed: int, sites: list[dict[str, Any]], names: Any, rnd: random.Random, plant: dict[str, dict[str, Any]], pay: bool) -> dict[str, Any]:
+    key: list[dict[str, Any]] = []
+    fines: list[list[Any]] = []
+
+    def fault(check: int, bucket: str, site: str, amount: Decimal | int, who: str = "") -> None:
+        key.append({"check": check, "bucket": bucket, "site": site, "amount": D(amount), "who": who})
+
+    def stand_in(s: dict[str, Any]) -> None:
+        """A cleaner is away and a reliever stands in: nothing comes off."""
+        p = s["people"][1]
+        day = rnd.choice(_on(p, "P"))
+        p["marks"][day] = "MC"
+        s["people"].append({**_person(names, {day: "P"}), "reliever": True})
+
+    if plant:
+        stand_in([s for s in sites if s["kind"] == "clean"][-1])
+        if s := plant.get("replaced"):  # a guard away, and the one who rests that day comes in
+            day = rnd.choice(_on(s["people"][0], "D"))
+            resting = next(p for p in s["people"] if p["marks"][day] == "OFF" and "D" in p["marks"].values())
+            s["people"][0]["marks"][day] = "A"
+            resting["marks"][day] = "D"
+        if s := plant.get("absent"):
+            days = rnd.sample(_on(s["people"][0], "D"), rnd.randrange(2, 5))
+            for day in days:
+                s["people"][0]["marks"][day] = "A"
+            fault(13, "back", s["site"], _cents(len(days) * 12 * s["rate"]))
+        if s := plant.get("late"):  # the replacement came three hours into the shift
+            p = next(p for p in s["people"] if "N" in p["marks"].values())
+            p["marks"][rnd.choice(_on(p, "N"))] = 9
+            fault(13, "back", s["site"], _cents(3 * s["rate"]))
+        if s := plant.get("extra_guard"):
+            s["people"].append(_person(names, {d.day: "N" for d in _days()}))
+            fault(12, "bill", s["site"], _cents(30 * 12 * s["rate"]))
+        if s := plant.get("fined"):
+            listed = [(3, "Late more than 10 minutes", 50), (11, "Asleep on duty", 50), (19, "Incident report sent late", 100)]
+            fines += [[f"{d}/11/2026", s["site"], s["people"][i]["name"], what, amount] for i, (d, what, amount) in enumerate(listed)]
+            fault(19, "back", s["site"], 200)
+        if s := plant.get("missed_day"):
+            p = s["people"][0]
+            days = rnd.sample(_on(p, "P"), rnd.randrange(3, 6))
+            for day in days:
+                p["marks"][day] = "A"
+            fault(13, "back", s["site"], len(days) * s["off"])
+        if s := plant.get("extra"):
+            s["people"].append(_person(names, {d.day: "OFF" if d.weekday() == 6 else "P" for d in _days()}))
+            fault(12, "bill", s["site"], s["price"])
+        if s := plant.get("vacant"):
+            s["people"].pop(0)
+            fault(14, "back", s["site"], s["price"])
+        if s := plant.get("deducted"):
+            p = s["people"][2]
+            p["marks"][rnd.choice(_on(p, "P"))] = "A"
+            s["credit"] = s["off"]
+        if s := plant.get("price"):
+            s["billed_price"] = s["price"] + (50 if pay else -50)
+            fault(3, "back" if pay else "bill", s["site"], 50 * s["heads"])
+        if s := plant.get("overtime"):
+            s["ot"] = 18
+            s["people"][0]["ot"] = hours = rnd.randrange(12, 40)
+            fault(17, "bill", s["site"], hours * 18)
+        if s := plant.get("sub"):
+            for p in s["people"][:3]:
+                p["employer"] = HEAD_VENDOR
+            fault(6, "hold", s["site"], 1900, HEAD_VENDOR)
+
+    none = plant.get("no_invoice")
+    if none:
+        fault(15, "bill", none["site"], _contract(none, "day") + _contract(none, "night"))
+
+    guard_rows: list[list[Any]] = [["NAMA PELANGGAN", "LOKASI", "SYIF", "BIL. PEKERJA (KONTRAK)", "JAM SESYIF", "HARI", "KADAR SEJAM (RM)"]]
+    clean_rows: list[list[Any]] = [["NAMA PELANGGAN", "LOKASI", "BIL. PEKERJA (KONTRAK)", "KADAR SEORANG / SEBULAN (RM)", "POTONGAN TIDAK HADIR SEHARI (RM)", "KADAR OT SEJAM (RM)"]]
+    for s in sites:
+        who = s["firm"] if pay else s["client"]
+        if s["kind"] == "guard":
+            guard_rows += [[who, s["site"], word, s[shift], 12, float(DAYS_IN_CONTRACT), float(s["rate"])] for shift, word in (("day", "Siang"), ("night", "Malam")) if s[shift]]
+        else:
+            clean_rows.append([who, s["site"], s["heads"], s["price"], s["off"], s["ot"] or None])
+    title = [["SENARAI KADAR KONTRAK (syarikat rekaan / made up)"], []]
+
+    sheets = []
+    for s in sites:
+        grid: list[list[Any]] = [["REKOD KEHADIRAN (made up)"], [f"JADUAL KEHADIRAN PEKERJA - {s['site']}"], ["BULAN: NOVEMBER 2026"], [], ["BIL", "NAMA PEKERJA", "MAJIKAN", *range(1, 31), "OT (JAM)"]]
+        grid += [[i, p["name"], p["employer"] or None, *[p["marks"].get(d) for d in range(1, 31)], p["ot"]] for i, p in enumerate(s["people"], 1)]
+        grid += [[], ["PETUNJUK: P=HADIR, D=SYIF SIANG, N=SYIF MALAM, A=TIDAK HADIR, MC=CUTI SAKIT, OFF=CUTI MINGGUAN"]]
+        if pay:
+            grid.append(["Disahkan oleh (Property Manager): ____________" if s is plant.get("unsigned") else "Disahkan oleh (Property Manager): signed, 2 Dec 2026"])
+        sheets.append((s["site"][:31], grid, ["A2:K2"]))
+
+    firm_head = "Supplier Name" if pay else "Debtor Name"
+    inv: list[list[Any]] = [["Invoices received (made up)" if pay else "Sales invoice listing (made up)"], ["Invoice No", "Date", firm_head, "Description", "Site", "Qty", "UOM", "Unit Price", "Amount (RM)"]]
+    number = 3100
+    taxed = plant.get("absent")
+    for s in sites:
+        if s is none:
+            continue
+        number += 1
+        no = f"INV-{number}"
+        who = s["firm"] if pay else s["client"]
+        if s["kind"] == "guard":
+            total = D(0)
+            for shift, word in (("day", "Day shift 7am to 7pm"), ("night", "Night shift 7pm to 7am")):
+                if s[shift]:
+                    amount = _contract(s, shift)
+                    total += amount
+                    inv.append([no, "30/11/2026", who, f"Security guards, {word} - Nov 2026", s["site"], float(s[shift] * 12 * DAYS_IN_CONTRACT), "HR", float(s["rate"]), float(amount)])
+            if s is taxed:
+                inv.append([no, "30/11/2026", who, "SST 8% - Nov 2026", s["site"], None, None, None, float(_cents(total * D("0.08")))])
+        else:
+            unit = s.get("billed_price", s["price"])
+            inv.append([no, "30/11/2026", who, "Cleaning services - Nov 2026", s["site"], s["heads"], "PAX", unit, s["heads"] * unit])
+            if s.get("credit"):
+                inv.append([f"CN-{number}", "30/11/2026", who, "Less: absent 1 day - Nov 2026", s["site"], None, None, None, -s["credit"]])
+    files = [
+        ("senarai kadar (made up).xlsx", _book([("Pengawal", title + guard_rows, []), ("Pembersihan", title + clean_rows, [])])),
+        ("kehadiran November (made up).xlsx", _book(sheets)),
+        ("invoices November (made up).xlsx", _book([("Invoices", inv, [])])),
+    ]
+    if fines:
+        files.append(("senarai denda (made up).xlsx", _book([("Denda", [["Date", "Site", "Guard Name", "Kesalahan", "Denda (RM)"], *fines], [])])))
+    if s := plant.get("sub"):  # the agency's three people, and a bill for one more person than came
+        files.append(("subcontractor bills (made up).xlsx", _book([("Bills", [["Vendor", "Bill No", "Period", "Site", "Hours", "Rate", "Amount"], [HEAD_VENDOR, "AR-551", "November 2026", s["site"], 4, 1900, 7600]], [])])))
+    return {"files": files, "key": key, "sites": sites, "people": sum(len(s["people"]) for s in sites), "side": "pay" if pay else "send"}
+
+
+def make_heads(seed: int = 1, *, faults: bool = True) -> dict[str, Any]:
+    """A guard and cleaning firm that sends the bills: about 60 people and 8 clients."""
+    rnd = random.Random(seed)
+    names = iter(rnd.sample([f"{a} {b}".upper() for a in GIVEN for b in LAST], 90))
+    guards = [_guards(names, *row) for row in GUARD_SITES]
+    cleans = [_cleaners(names, *row) for row in CLEAN_SITES]
+    plant: dict[str, dict[str, Any]] = {}
+    if faults:
+        condo, hall, park, cold = guards
+        a, b, c, d = rnd.sample(cleans, 4)
+        plant = {"absent": condo, "replaced": condo, "fined": park, "late": park, "extra_guard": hall, "no_invoice": cold, "missed_day": a, "deducted": a, "extra": b, "vacant": c, "overtime": c, "sub": d, "price": d}
+    return _month(seed, guards + cleans, names, rnd, plant, False)
+
+
+def make_payer(seed: int = 1, *, faults: bool = True) -> dict[str, Any]:
+    """A building manager with 6 buildings, 2 guard firms and 1 cleaning firm, who pays the bills."""
+    rnd = random.Random(seed)
+    names = iter(rnd.sample([f"{a} {b}".upper() for a in GIVEN for b in LAST], 90))
+    firms = ("Perisai Setia Security", "Gagah Bina Guards", "Kilat Bersih Services")
+    guards = [
+        _guards(names, "PANGSAPURI SERI MELUR", "", 2, 2, D("9.60"), firms[0]),
+        _guards(names, "RESIDENSI BAYU", "", 3, 2, D("9.80"), firms[0]),
+        _guards(names, "MENARA CEMPAKA", "", 2, 2, D("10.20"), firms[1]),
+        _guards(names, "PLAZA KEMBOJA", "", 2, 1, D("9.90"), firms[1]),
+    ]
+    cleans = [_cleaners(names, "DESA KENANGA", "", 6, 2300, 88, firms[2]), _cleaners(names, "VILLA TERATAI", "", 5, 2400, 92, firms[2])]
+    plant: dict[str, dict[str, Any]] = {}
+    if faults:
+        a, b, c, d = guards
+        x, y = cleans
+        plant = {"absent": a, "fined": b, "late": c, "replaced": d, "unsigned": d, "missed_day": x, "price": y}
+    return _month(seed, guards + cleans, names, rnd, plant, True)

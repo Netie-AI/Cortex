@@ -109,6 +109,13 @@
   }
   async function numbers() { const v = await api("/company/numbers").catch(() => null); figs = v ? Co.topFigures(v) : []; points = (v?.insights?.points || []).slice(0, 3); figsAt = Date.now(); }
 
+  /* What the billing check last found: one line with a link, and nothing at all before a check has run. */
+  function unbilled() {
+    const box = h("p", { class: "home__bill", hidden: true });
+    api("/billing/short").then((v) => { if (!Number(v.money)) return; box.append(h("a", { href: "#/billing" }, h("b", {}, Co.money(v.money, "MYR")), ` of work done in ${v.month_name} has not been billed${v.made_up ? " (made-up company)" : ""}`)); box.hidden = false; }, () => {});
+    return box;
+  }
+
   /* ---- since yesterday: changes people made and work helpers did, newest first ---- */
   function changes(d) {
     if (!d.log && !d.past) return h("p", { class: "mute" }, "What changed could not be read just now.");
@@ -165,6 +172,7 @@
     if (Co.edition !== "personal" && (bots.length || Co.netie)) el.append(part("Who works here", counter));
     if (d.isNew && Co.edition !== "personal") { el.append(h("div", { class: "first" }, h("div", {}, h("h2", {}, "Start with the files you already have"), h("p", {}, "Drop in your customer list, invoices or price list. Netie cleans them, shows you what it kept, and then you can ask questions about them."), h("div", { class: "acts" }, link("Set up", "#/setup", "btn btn--main"), btn("Add a customer by hand", () => Co.act(() => Co.accountForm(null))))), h("div", {}, h("h2", {}, "Or get help first"), h("p", {}, "A helper has one job, its own chat and its own files. Say what you need, and see who that would be."), h("div", { class: "acts" }, btn("New helper", () => Co.newHelper?.()))))); return; }
     const personal = Co.edition === "personal", ready = part("What Netie has ready", () => Look.slot("today-ready")?.()), stand = !personal && h("div", { class: "home__stand" }, part("What stands out", () => Co.standOut?.(points)) || null), figures_ = !personal && part("Figures", figures), news = part("Since yesterday", () => section("Since yesterday", "", changes(d))), next = part("Next", () => comes(d.tasks));
+    if (!personal) el.append(part("Billing", unbilled));
     if (d.lost.length) el.append(h("p", { class: "mute small home__lost", role: "status" }, d.lost.join(" "), " Everything else is here."));
     if (n) el.append(h("div", { class: "home" }, h("div", { class: "home__m" }, ready, queue(), next, d.hidden > 0 && h("p", { class: "mute small home__hid" }, `${Co.some(d.hidden, "thing")} put away until tomorrow. `, h("button", { type: "button", class: "plain small", onclick: () => { away.set([]); again(); } }, "Show again"))), h("aside", { class: "home__s" }, figures_, stand, news)));
     else el.append(h("div", { class: "home home--clear" }, h("div", { class: "home__m" }, ready, next, figures_, stand), h("aside", { class: "home__s" }, d.hidden > 0 && h("p", { class: "mute small home__hid" }, `${Co.some(d.hidden, "thing")} put away until tomorrow. `, h("button", { type: "button", class: "plain small", onclick: () => { away.set([]); again(); } }, "Show again")), news)));
