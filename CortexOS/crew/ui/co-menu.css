@@ -119,5 +119,6 @@ body[data-edition="personal"] a[href="#/calendar/pages"] { display: none; }
   .page .figs, .page .home__s .figs, .page--numbers .figs { grid-template-columns: minmax(0, 1fr); }
   .page .switch { flex-wrap: wrap; } .page .head .acts { flex-wrap: wrap; }
   .page__in { padding-left: 12px; padding-right: 12px; }
+  .page .counter { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; }
   .rail a { font-size: 10px; }
 }

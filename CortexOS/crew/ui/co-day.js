@@ -69,7 +69,7 @@
     const list = Array.isArray(all) ? all : all.items || all.tasks || [], today = Co.iso(), now = clockNow();
     const due = (t) => t.due_time && t.status !== "done" && t.due_on && (t.due_on < today || (t.due_on === today && t.due_time <= now));
     if (shown && !list.some((t) => due(t) && keyOf(t) === shown.key)) { shown.el.remove(); shown = null; }
-    const t = !shown && list.find((x) => due(x) && !told(keyOf(x)) && ["me", "person", "", null, undefined].includes(x.owner)); if (!t) return;
+    const t = !shown && list.find((x) => due(x) && !told(keyOf(x)) && ["me", "person", "", null, undefined, Co.me?.name].includes(x.owner)); if (!t) return;
     const key = keyOf(t), end = () => { told(key, true); shown?.el.remove(); shown = null; };
     const move = (fields, done) => Co.act(async () => { end(); await Co.quick("tasks", t, fields, done); remind(); });
     const later = () => { const d = new Date(Date.now() + 36e5); return move({ due_on: Co.iso(d), due_time: `${two(d.getHours())}:${two(d.getMinutes())}` }, "You will be told in an hour"); };

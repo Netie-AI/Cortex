@@ -124,8 +124,9 @@
   const seen = globalThis.visualViewport;
   seen?.addEventListener("resize", () => { if (seen.scale <= 1.01) document.documentElement.style.setProperty("--vvh", Math.round(seen.height) + "px"); });
   const typed = (el) => !!el?.matches?.("textarea, input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=button])");
-  document.addEventListener("focusin", (e) => document.body.classList.toggle("is-typing", typed(e.target)));
-  document.addEventListener("focusout", () => setTimeout(() => { if (!typed(document.activeElement)) document.body.classList.remove("is-typing"); }, 60));
+  /* The tabs come back a moment after the field is left, never at once: a press on Send would move from under the finger. */
+  document.addEventListener("focusin", (e) => { if (typed(e.target)) document.body.classList.add("is-typing"); });
+  document.addEventListener("focusout", () => setTimeout(() => { if (!typed(document.activeElement)) document.body.classList.remove("is-typing"); }, 300));
   document.addEventListener("touchstart", () => {}, { passive: true });   /* without this an iPhone shows no press state */
   /* On a screen that is pressed and not pointed at, a hover look would stick to the last thing pressed: the rules are taken out. */
   function noHover(rules, sheet) {

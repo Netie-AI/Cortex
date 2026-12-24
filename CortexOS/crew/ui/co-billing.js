@@ -91,7 +91,7 @@
     const sums = R.side === "pay" ? [["Do not pay yet, or ask for it back", t.back, "Billed for work or people the attendance does not show, or above the contract", "is-back"], ["Billed below the contract", t.bill, "They may send a further bill for this", "is-bill"], ["Also hold", t.hold, "Charged without work behind it", "is-hold"]]
       : [["You can bill", t.bill, "Work done that is not on an invoice", "is-bill"], ["You may have to give back", t.back, "Billed more than the work or the price", "is-back"], ["Hold from subcontractors", t.hold, "Charged without work or price behind it", "is-hold"]];
     const big = sums.find(([, v]) => Number(v)) || sums[0], stopped = R.stops.length > 0 && !sums.some(([, v]) => Number(v)) && !all.length;
-    const card = ([label, value, note, cls], large) => h("div", { class: `bc-total ${cls}${large ? " is-big" : ""}` }, h("h2", {}, label), h("p", { class: "bc-total__v" }, rm(value)), large && h("p", { class: "mute" }, note));
+    const card = ([label, value, note, cls], large) => h("div", { class: `bc-total ${cls}${large ? " is-big" : ""}` }, h("h2", {}, label), h("p", { class: "bc-total__v" }, rm(value)), large && !R.headline && h("p", { class: "mute" }, note));
     const last = R.last && R.side !== "pay" && `${R.last.month_name}: you could bill ${rm(R.last.totals.bill)}, ${R.month_name}: ${rm(t.bill)}.`;
     return [picker(), Co.head("Billing check", null, addButton("Add files"), startAgain()), said(),
       D.made_up && h("p", { class: "bc-made" }, h("b", {}, "A made-up company. "), "No name or figure here is real. Its names that were written two ways were joined, as you would with a tick."),
