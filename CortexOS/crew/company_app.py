@@ -24,6 +24,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from CortexOS.crew import (
+    access,
     activity,
     apps,
     apps_routes,
@@ -49,6 +50,7 @@ from CortexOS.crew import (
     past_work,
     plan_book,
     shared,
+    signin,
     skills_routes,
     skills_store,
     stock,
@@ -155,6 +157,8 @@ def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None =
     with companies.SWITCH:
         if company_id and company_id != companies.current():
             return f"DENIED: {companies.NOT_YOURS}"
+    if (person := signin.current()) is not None and not person.money:
+        return f"DENIED: {access.NO_MONEY}"
     if name in TOOL_NAMES and shared.seen_by(name, args) == shared.COMPANY and shared.owner_here():
         return shared.hold(name, args, who)
     return _do(name, args, who)

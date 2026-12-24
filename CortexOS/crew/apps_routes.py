@@ -200,7 +200,8 @@ def build_apps_router(crew: CrewApp, *, view: apps_data.View | None = None, mode
     apps_make.configure(view=view, model=asked)
 
     def still(session: str) -> bool:
-        return signin.SigninStore(crew.settings.data_dir).session_by_hash(session) is not None
+        here = signin.SigninStore(crew.settings.data_dir).session_by_hash(session)
+        return here is not None and here.money and not here.must_enrol
 
     whole = APIRouter()
     whole.include_router(_serve_router(alive or still))

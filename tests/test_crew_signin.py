@@ -673,7 +673,10 @@ def test_what_each_role_may_do_in_the_parts() -> None:
 def test_every_page_of_the_app_opens_for_a_member_and_a_viewer(app: Any) -> None:
     """The addresses that the app's own files ask for when a page opens."""
     owner = owner_of(app)
-    for who in (join(app, owner, "member", "Mei Tan"), join(app, owner, "viewer", "Ravi Nair")):
+    member, viewer = join(app, owner, "member", "Mei Tan"), join(app, owner, "viewer", "Ravi Nair")
+    # A viewer starts without Money and Activity log (test_crew_trust.py); with both on, every page opens.
+    assert owner.patch(f"/crew/signin/people/{me(viewer)['id']}", json={"money": True, "activity": True}).status_code == 200
+    for who in (member, viewer):
         for path in ("/app", "/app.js", "/shell.js", "/look.css", "/co-netie.js", "/signin-app.js", "/art/icon-192.png", "/crew/bots", "/crew/bots/status",
                      "/crew/bots/templates", "/crew/company/today", "/crew/company/accounts", "/crew/company/history", "/crew/schedule", "/crew/gather",
                      "/crew/gather/services", "/crew/netie/cards", "/crew/netie/known", "/crew/netie/limits", "/crew/netie/routines",
