@@ -794,6 +794,7 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/flows/runs/{run_id}` | GET | `flow_routes.py` |
 | `/crew/flows/things/{thing}` | GET | `flow_routes.py` |
 | `/crew/flows/things` | GET | `flow_routes.py` |
+| `/crew/flows/waiting` | GET | `flow_routes.py` |
 | `/crew/flows/{flow_id}/steps/{step}` | GET | `flow_routes.py` |
 | `/crew/flows/{flow_id}/{what}` | POST | `flow_routes.py` |
 | `/crew/flows/{flow_id}` | GET | `flow_routes.py` |

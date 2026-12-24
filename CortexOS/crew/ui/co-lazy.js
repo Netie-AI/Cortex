@@ -90,7 +90,7 @@
   });
   waits("stock", "stock", async () => { const got = await quiet("/stock/suggestions"); return !!got?.can_change && some(got.suggestions); });
   waits("films", "films", async () => !!(await quiet("/film?limit=20"))?.items.some((f) => f.day && f.day >= Co.plusDays(-1) && ["done", "held", "draft"].includes(f.state)));
-  waits("flows", "flows", async () => { const got = await quiet("/flows?limit=1"); return !!got?.can_change && some(got.needs_you); });
+  waits("flows", "flows", async () => { const got = await quiet("/flows/waiting"); return !!got?.can_change && some(got.needs_you); });
   if (CHUNKS.check) Co.check ||= { peek: async (el, ref) => { await load("check"); return Co.check.peek(el, ref); } };
 
   /* ---- what other parts reach for ---- */
