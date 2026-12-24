@@ -16,7 +16,7 @@ Checks, all offline:
    March 2026 compromise).
 5. Every package that ``uv.lock`` and an image lock both contain is the
    same version ``uv.lock`` resolves for the image target. The Python version
-   is ``ARG PYTHON_VERSION`` from the four shipped Dockerfiles; they must
+   is ``ARG PYTHON_VERSION`` from the shipped Dockerfiles; they must
    agree, each must have the arg, and ``uv.lock`` must have a resolution
    entry for that version. An entry is a top-level ``resolution-markers``
    line that, intersected with the lock's ``requires-python``, selects
@@ -48,7 +48,7 @@ Checks, all offline:
    container runs and is not baked into the image, which is why a named
    exemption was considered and is not used.
    Shipped Dockerfiles (``Dockerfile``, ``Dockerfile.constructor``,
-   ``Dockerfile.core``, ``Dockerfile.full``) must set ``DMS_REFUSE_DEMO_KEYS=1``.
+   ``Dockerfile.core``, ``Dockerfile.full``, ``Dockerfile.app``) must set ``DMS_REFUSE_DEMO_KEYS=1``.
    A tracked compose file or tracked ``env_file`` that sets that key to any
    other value, including empty, ``false``, ``0``, ``true``, or ``yes``, is
    ``DEMO_KEYS_IN_IMAGE`` and names the file. A compose file that does not
@@ -126,6 +126,7 @@ VARIANTS: dict[str, tuple[str, ...]] = {
     "constructor": ("dms",),
     "core": (),
     "full": ("full",),
+    "app": ("scans",),
 }
 
 #: shipped Dockerfile -> the lock variant it must install.
@@ -134,6 +135,7 @@ DOCKERFILES: dict[str, str] = {
     "Dockerfile.constructor": "constructor",
     "Dockerfile.core": "core",
     "Dockerfile.full": "full",
+    "Dockerfile.app": "app",
 }
 
 _REQ_LINE = re.compile(r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)==(?P<version>[^\s;\\]+)(?P<rest>.*)$")
@@ -153,6 +155,7 @@ _SHIPPED_DOCKERFILES = frozenset(
         "Dockerfile.constructor",
         "Dockerfile.core",
         "Dockerfile.full",
+        "Dockerfile.app",
     }
 )
 # (env name, finding, assignment regex). Lock comparison above does not read this.
@@ -364,7 +367,7 @@ def dockerfile_python_versions(root: Path) -> tuple[dict[str, str], list[str]]:
 
 
 def agreed_image_python(root: Path) -> tuple[str | None, list[str]]:
-    """The one Python version the four Dockerfiles name, or a named error."""
+    """The one Python version the shipped Dockerfiles name, or a named error."""
     found, problems = dockerfile_python_versions(root)
     if problems:
         return None, problems

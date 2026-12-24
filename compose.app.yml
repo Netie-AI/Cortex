@@ -1,0 +1,103 @@
+# The one Netie app: one thing to install, one address to open. Steps: docs/INSTALL_ONE_APP.md
+#
+#   docker compose -f compose.app.yml up -d --build        then open http://127.0.0.1:8020/app
+#
+# Only the app's own port can be reached. The slide maker, and the key vault when it is switched on, listen on
+# 127.0.0.1 inside one small network, so no other computer and no other container can reach them. "door" holds
+# that network and the published port and does nothing else: when the app stops and starts again, the other two
+# stay connected. After a restart of the door alone, run the command above once more.
+#
+# There is no key and no password in this file, and none belongs here. Settings go into a file named .env beside it.
+#
+# Where OpenVault already runs in a container of its own: one computer has one vault, and OpenVault answers only on
+# 127.0.0.1 of its own network, so the app has to join that network. Nothing about the other container changes. Take
+# ports that nothing in that network uses, and put this into .env:
+#   NETIE_NETWORK=container:<the container whose network OpenVault listens in>
+#   NETIE_INSIDE_PORT=8031
+#   NETIE_DECK_PORT=8791
+# The app is then at the addresses which that network has, at NETIE_INSIDE_PORT, and the door leads nowhere. When that
+# container was made anew or restarted, run the command above again with --force-recreate.
+name: netie-app
+
+x-careful: &careful
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
+
+x-app-image: &app-image
+  image: netie-app:${NETIE_TAG:-local}
+  build:
+    context: .
+    dockerfile: Dockerfile.app
+    args:
+      NETIE_REVISION: ${NETIE_REVISION:-}
+
+services:
+  door:
+    <<: [*careful, *app-image]
+    command: ["sleep", "infinity"]
+    healthcheck: {disable: true}
+    ports:
+      # This computer only. To let the office network open the app, put the address that this computer has
+      # there into .env and run the first command again. Read "Open it to the office" in the steps first.
+      #   NETIE_BIND=192.0.2.10
+      - "${NETIE_BIND:-127.0.0.1}:${NETIE_PORT:-8020}:${NETIE_INSIDE_PORT:-8020}"
+
+  app:
+    <<: [*careful, *app-image]
+    network_mode: "${NETIE_NETWORK:-service:door}"
+    depends_on: [door]
+    tmpfs: ["/tmp"]
+    volumes:
+      - data:/data
+      - ${NETIE_BACKUPS:-./netie-backups}:/backup
+    environment:
+      # A restored backup is a new folder in the same volume. This names the one in use.
+      CREW_DATA_DIR: /data/${NETIE_DATA:-crew}
+      CREW_PORT: "${NETIE_INSIDE_PORT:-8020}"
+      CREW_DECK_URL: http://127.0.0.1:${NETIE_DECK_PORT:-8790}
+      CREW_OPENVAULT_URL: http://127.0.0.1:5000
+      # Names with a dot that people type to reach the app, with commas. Addresses of an office network need nothing.
+      CREW_HOSTS: ${CREW_HOSTS:-}
+      # The address of the https proxy in front, when there is one.
+      CREW_TRUSTED_PROXY: ${CREW_TRUSTED_PROXY:-}
+    mem_limit: 3g
+
+  # Slides. Without it the app works and says that slides cannot be made.
+  deck:
+    <<: *careful
+    image: netie-deck-engine:${DECK_TAG:-local}
+    build:
+      context: ${DECK_ENGINE_DIR:-../deck-engine}
+    network_mode: "${NETIE_NETWORK:-service:door}"
+    depends_on: [door]
+    tmpfs: ["/tmp", "/home/deck:uid=1200,gid=1200,mode=700"]
+    environment:
+      DECK_ENGINE_HOST: 127.0.0.1
+      DECK_ENGINE_PORT: "${NETIE_DECK_PORT:-8790}"
+    mem_limit: 2g
+
+  # Keys. Only with: docker compose -f compose.app.yml --profile vault up -d --build
+  # One vault for each computer: leave this off where OpenVault already runs.
+  vault:
+    <<: *careful
+    profiles: [vault]
+    image: netie-openvault:${VAULT_TAG:-local}
+    build:
+      context: ${OPENVAULT_DIR:-../openvault}
+      dockerfile: deploy/Dockerfile
+    network_mode: "service:door"
+    depends_on: [door]
+    tmpfs: ["/tmp", "/home/openvault:uid=1200,gid=1200,mode=700"]
+    volumes:
+      - vault:/var/lib/openvault
+    mem_limit: 1g
+
+volumes:
+  data:
+  vault:

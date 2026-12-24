@@ -194,12 +194,13 @@ def _set_python_version(tree: Path, name: str, version: str) -> None:
 
 
 def test_dockerfile_python_versions_disagree(tree: Path) -> None:
-    """One image at 3.12 while the other three stay at 3.11 is a named error."""
+    """One image at 3.12 while the others stay at 3.11 is a named error."""
     _set_python_version(tree, "Dockerfile.full", "3.12")
     problems = sc.run(tree)
     assert problems == [
         "image Python version disagrees: "
-        "Dockerfile=3.11, Dockerfile.constructor=3.11, Dockerfile.core=3.11, Dockerfile.full=3.12"
+        "Dockerfile=3.11, Dockerfile.constructor=3.11, Dockerfile.core=3.11, Dockerfile.full=3.12, "
+        "Dockerfile.app=3.11"
     ]
 
 
@@ -408,7 +409,7 @@ def test_locks_record_the_dockerfile_python() -> None:
 
 
 def test_dockerfiles_moved_to_another_python_fail_the_locks(tree: Path) -> None:
-    """Must fail: all four Dockerfiles agree on 3.12, the locks were compiled for 3.11."""
+    """Must fail: all Dockerfiles agree on 3.12, the locks were compiled for 3.11."""
     for name in sc.DOCKERFILES:
         _set_python_version(tree, name, "3.12")
     problems = sc.run(tree)

@@ -18,6 +18,8 @@ the project's build backend so the ``--no-deps --no-build-isolation`` install of
 the project uses a hashed ``poetry-core`` too. An existing output file keeps
 its pins. To move one package, pass ``--upgrade-package <name>`` (repeatable).
 There is no blanket ``--upgrade``: that floats every pin in the file.
+A new variant starts as a copy of ``image-core.lock.txt`` and one run with
+``--align-uv-lock``, so it holds the versions the other images hold.
 
 ``--align-uv-lock`` is the other way to move pins. It constrains every package
 ``uv.lock`` resolves for the image target (the Dockerfiles' CPython on Linux
@@ -50,6 +52,7 @@ VARIANTS: dict[str, tuple[str, ...]] = {
     "constructor": ("dms",),
     "core": (),
     "full": ("full",),
+    "app": ("scans",),
 }
 
 
