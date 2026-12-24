@@ -1,0 +1,52 @@
+# Company app, round nine: one app
+
+Founder, 2026-12-24: AirGPT, Space, DropConvert and Crew become one product line in a single app, not many. Refs: his words of that day.
+
+## What was looked at, by running it
+
+| Tool | What it is today | What happens to it |
+|---|---|---|
+| Crew company app (`/app`) | Sign-in with roles, chat with helpers, mail, calendar, tasks, docs, tables, flows, approvals, vault. 1,300+ tests | **The one app.** Everything else joins it |
+| AirGPT | Chat with files and knowledge spaces, for one PC. Its menu is for developers | Its job comes in as **Ask**. The old app stays as the personal edition |
+| DropConvert | Any file to text, masked copy | Its job comes in as **Files**. The service stays for sound and video, behind the app |
+| Space | PDF and picture tools on Windows | The tools a business needs come in as **Files**. The preview key stays a Windows program |
+| deck-engine | Slides, documents, posters | Stays the engine behind Numbers, Netie and Ask (`CREW_DECK_URL`) |
+| netie-crew (:8022), netie-control | Operator boards | Not in the customer app |
+
+One menu, one sign-in, one vault, one place for files. A person never sees the name of an engine.
+
+## The one reader (`file_read.py`, `file_scan.py`), built
+
+`file_read.read(name, data)` gives `FileText(name, kind, pages[Page(n, text, label, how, unsure)], tables[gather_clean.Table], problems, children)`
+or raises `gather_read.ReadError` with one plain sentence. Same tables and rules as Set up. A page that is a picture is read on this
+computer by RapidOCR (Apache-2.0, its models come in the package), English, Malay and Chinese. What it is not sure of is in `unsure`.
+Without RapidOCR it says so. Kinds: PDF, Word, Excel, CSV, JSON, SQLite, mail, web page, text, PowerPoint, pictures, zip.
+
+## Part A: Ask (`ask_store.py`, `ask_read.py`, `ask_run.py`, `ask_routes.py` prefix `/crew/ask`, `ui/co-ask.js`, `.css`)
+
+A quick, private question about files, answered with sources that open. A helper does work; Ask answers. It is one short loop and not a
+run of a team, so it costs a fraction of the tokens. "Give this to a helper" turns a question into a job.
+
+- Chats belong to one person. Nobody else sees them, an owner neither. Rename, delete with undo, search.
+- Files: drop, paste or pick, also from Files. Read with `file_read`, kept for this chat. Each file shows what was read and what was not.
+- The model never does sums and never sees a cut file as if it were whole. It gets a list of the files with their columns and
+  sizes, and three tools: find words, open a place, calculate over **all** rows (one read-only SELECT). The web only when the switch is on.
+- Every fact has a small number. Pressing it opens the page, or the rows, beside the answer.
+- **Checked by code, not by the model:** each figure in the answer must stand in what the tools gave back or in the question. One that
+  does not is marked "not found in your files" where it stands. A source number that points nowhere is taken out.
+- No model connected: the best places in the files are shown as they stand, and it says that no model wrote anything.
+- Under an answer: Copy, Word, Excel, To Docs, Make tasks, Mail draft, Give to a helper. Each shows what it will make first. Nothing is sent.
+- Edit an earlier question: a second version starts there, and both stay.
+
+## Part F: Files (`file_tools.py`, `files_routes.py` prefix `/crew/files`, `ui/co-files.js`, `.css`)
+
+One page for every file, and what people open five other programs for: read a scan, get its table as Excel, make a clean text copy, cover
+personal details, join, split, turn and reorder PDF pages, add page numbers or a stamp, pictures to PDF, make a picture smaller. The
+original is never changed: the result is a new file beside it. "Ask about it" opens Ask with the file. The list is the one of Docs, Files.
+Helpers get the same reader: a PDF, scan or slides given to a helper has a text copy and a CSV of each table beside it, as Excel has.
+
+## Part R: the models (`llm.py`, `config.py`, `openvault.py`)
+
+DeepSeek works with tools and thinking as its documentation says. Cursor is an agent service for code, not a chat model: it is offered
+as a connection the company makes with its **own** key, never a key found on the computer. Cursor's terms do not let one person's plan serve
+customers. A stand-in model for tests says that it is one.
