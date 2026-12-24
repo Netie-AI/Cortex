@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import ipaddress
+import os
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -1498,7 +1499,10 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=None)
     args = parser.parse_args()
 
+    os.umask(0o077)  # the data folder holds people's work: this user only
+    signin.guard_host(args.host)
     settings = load_settings()
+    settings.data_dir.chmod(0o700)
     port = args.port or settings.port
     # With sign-in on, only CREW_TRUSTED_PROXY says whose forwarded headers count.
     proxied = not signin.enabled()
