@@ -1,0 +1,144 @@
+"""The app for a slow line: packed, compressed, cached by name, later pages apart, and reads sent together.
+
+Nothing of it may open a door: what one request may not read, the same request inside a pack may not read either.
+"""
+
+from __future__ import annotations
+
+import gzip
+import json
+import re
+import shutil
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlencode
+
+import pytest
+from fastapi.testclient import TestClient
+
+from CortexOS.crew import ui_bundle
+from tests.test_crew_signin import UI, env, join, make, owner_of, visitor  # noqa: F401  (env is a fixture)
+
+FIGURE = "918273.55"
+
+
+class World:
+    app: Any
+    owner: TestClient
+    viewer: TestClient
+    account: str
+    ui: Path
+
+
+def ok(r: Any) -> Any:
+    assert r.status_code < 300, f"{r.request.url}: {r.status_code} {r.text[:300]}"
+    return r.json()
+
+
+@pytest.fixture()
+def world(env: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[World]:  # noqa: F811
+    env.delenv("CREW_UI_PLAIN", raising=False)
+    w = World()
+    w.app = make(tmp_path)
+    with TestClient(w.app):
+        w.owner = owner_of(w.app)
+        w.viewer = join(w.app, w.owner, "viewer", "Mei Tan")
+        w.account = ok(w.owner.post("/crew/company/accounts", json={"name": "Axis", "about": "owes RM 918,273.55 " + "x" * 900}))["id"]
+        ok(w.owner.post("/crew/company/deals", json={"title": "Contract", "account_id": w.account, "amount": FIGURE, "currency": "MYR", "stage": "quoted"}))
+        yield w
+
+
+def pack(c: TestClient, *paths: str) -> list[dict[str, Any]]:
+    return ok(c.get("/crew/pack?" + urlencode([("p", p) for p in paths])))["items"]
+
+
+def assets(page: str) -> tuple[list[str], list[str]]:
+    return re.findall(r'<script src="([^"]+)"', page), re.findall(r'<link rel="stylesheet" href="([^"]+)"', page)
+
+
+def test_the_page_names_one_script_and_one_stylesheet_that_are_kept_for_good(world: World) -> None:
+    page = world.owner.get("/app")
+    scripts, styles = assets(page.text)
+    assert len(scripts) == 1 and len(styles) == 1, (scripts, styles)
+    assert page.headers["cache-control"] == "no-cache" and "script-src" not in page.headers["content-security-policy"]
+    assert "default-src 'self'" in page.headers["content-security-policy"]
+    assert world.owner.get("/app", headers={"if-none-match": page.headers["etag"]}).status_code == 304
+    for address in [*scripts, *styles]:
+        got = world.owner.get(address, headers={"accept-encoding": "gzip"})
+        assert got.status_code == 200 and got.headers["content-encoding"] == "gzip", address
+        assert "immutable" in got.headers["cache-control"]
+    whole = world.owner.get(scripts[0]).text
+    assert "const Co = (() =>" in whole and 'Co.page("today"' in whole and "Loaded into the app pages only when sign-in is on" in whole
+    assert 'Co.page("tables"' not in whole and 'Co.page("stock"' not in whole, "a later page came with the first load"
+    first = sum(len(gzip.compress(world.owner.get(a).content, 6)) for a in [*scripts, *styles])
+    assert first < 300_000, first
+
+
+def test_the_later_parts_are_named_in_the_page_and_served(world: World) -> None:
+    note = re.search(r'<meta name="netie-lazy" content="([^"]*)"', world.owner.get("/app").text)
+    assert note
+    parts = json.loads(note[1].replace("&quot;", '"'))
+    assert set(parts) == set(ui_bundle.PARTS)
+    for name, part in parts.items():
+        assert world.owner.get(part["js"]).status_code == 200, name
+        assert set(part["needs"]) <= set(parts), name
+    assert world.owner.get("/b-tables-0000000000000000.js").status_code == 404
+
+
+def test_every_later_page_has_a_stand_in_with_its_own_name(world: World) -> None:
+    stands = (UI / "co-lazy.js").read_text(encoding="utf-8")
+    written = {"PAST": "past", "STAR": "north-star"}
+    for part, (files, _) in ui_bundle.PARTS.items():
+        for file in files:
+            text = (UI / f"{file}.js").read_text(encoding="utf-8")
+            for quoted, constant, title in re.findall(r'Co\.page\((?:"([\w-]+)"|(PAST|STAR)), \{ title: "([^"]+)"', text):
+                name = quoted or written[constant]
+                assert re.search(r'(?<![\w-])"?%s"?: \["%s", "%s"' % (name, part, title), stands), f"co-lazy.js needs {name}: [{part}, {title}]"
+
+
+def test_an_updated_file_gets_a_new_name(world: World, tmp_path: Path) -> None:
+    ui = tmp_path / "ui-copy"
+    shutil.copytree(UI, ui)
+    bundles = ui_bundle.Bundles(ui)
+    before = bundles.current()
+    with (ui / "co-tables.js").open("a", encoding="utf-8") as f:
+        f.write("\n/* changed */\n")
+    after = bundles.current()
+    old, new = ({n for n in b.files if n.startswith("b-tables-")} for b in (before, after))
+    assert old and new and old != new and before.etag != after.etag
+
+
+def test_plain_serves_the_single_files(env: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    env.setenv("CREW_UI_PLAIN", "1")
+    app = make(tmp_path)
+    with TestClient(app):
+        page = owner_of(app).get("/app").text
+    assert '<script src="/co-tables.js"></script>' in page and "netie-lazy" not in page and "/signin-app.js" in page
+
+
+def test_a_pack_is_the_same_answers(world: World) -> None:
+    one, two = pack(world.owner, "/crew/company/accounts?limit=5", f"/crew/company/accounts/{world.account}")
+    assert one["status"] == 200 and json.loads(one["body"]) == world.owner.get("/crew/company/accounts?limit=5").json()
+    assert two["status"] == 200 and "application/json" in two["headers"]["content-type"]
+
+
+def test_a_pack_opens_no_door(world: World) -> None:
+    closed = ["/crew/company/deals", "/crew/activity", "/crew/data", "/crew/signin/people", f"/crew/company/accounts/{world.account}"]
+    items = pack(world.viewer, *closed)
+    for path, item in zip(closed[:4], items):
+        assert item["status"] == 403, (path, item)
+    assert FIGURE not in json.dumps(items) and "918,273" not in json.dumps(items)
+    assert items[4]["status"] == 200 and "Axis" in items[4]["body"]
+    assert visitor(world.app).get("/crew/pack?p=/crew/company/accounts").status_code == 401
+    assert pack(world.owner, "/app", "/crew/pack?p=/crew/activity", "/crew/trail/events") == [{"alone": True}] * 3
+
+
+def test_answers_are_compressed_and_a_trimmed_one_is_still_trimmed(world: World) -> None:
+    path = f"/crew/company/accounts/{world.account}"
+    for c in (world.owner, world.viewer):
+        got = c.get(path, headers={"accept-encoding": "gzip"})
+        assert got.status_code == 200 and got.headers.get("content-encoding") == "gzip"
+    assert "918,273.55" in world.owner.get(path).text
+    assert "918,273.55" not in world.viewer.get(path, headers={"accept-encoding": "gzip"}).text
+    assert "content-encoding" not in world.owner.get(path, headers={"accept-encoding": "identity"}).headers

@@ -17,7 +17,7 @@ from typing import Any, Literal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from CortexOS.crew import companies, company
+from CortexOS.crew import companies, company, outputs
 from CortexOS.crew.netie_routes import person
 
 EDITIONS = ("business", "personal")
@@ -57,6 +57,11 @@ class PinsIn(BaseModel):
     pins: list[str] = Field(max_length=40)
 
 
+def in_use() -> bool:
+    """Something is here already: a record, a file or a figure. A copy in use is not asked what it is for."""
+    return any(company.live.find(k, limit=1)["items"] for k in ("accounts", "tasks", "notes")) or bool(outputs.current().files(1))
+
+
 def build_edition_router(data_dir: Path) -> APIRouter:
     api = APIRouter(prefix="/crew/company")
 
@@ -78,7 +83,7 @@ def build_edition_router(data_dir: Path) -> APIRouter:
                 others = [s for s in dict.fromkeys([owner, *made]) if s and s != here]
             return {
                 "space": here,
-                "ask": "edition" not in _read(_file(data_dir, here)) and person().role in {"owner", ""} and not any(company.live.find(k, limit=1)["total"] for k in ("accounts", "tasks", "notes")),
+                "ask": "edition" not in _read(_file(data_dir, here)) and person().role in {"owner", ""} and not in_use(),
                 "edition": of(data_dir, here),
                 "pins": pins.get(person().id) if isinstance(pins, dict) else None,
                 "others": [{"space": s, "edition": of(data_dir, s)} for s in others],

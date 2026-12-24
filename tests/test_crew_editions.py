@@ -58,3 +58,15 @@ def test_only_the_owner_changes_the_edition_and_pins_are_a_persons_own(start: An
     assert app.ben.put("/crew/company/workspace", json={"edition": "personal"}).status_code == 403
     assert app.ben.put("/crew/company/pins", json={"pins": ["stock", "stock", "../x"]}).json() == {"pins": ["stock"]}
     assert said(app.ben)["pins"] == ["stock"] and said(app.owner)["pins"] is None
+
+
+def test_a_copy_in_use_is_not_asked_what_it_is_for(start: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Live on 25 Dec 2026: a workspace with 47 files was asked "for yourself or for a company?"."""
+    from CortexOS.crew import edition
+
+    app = start(None)
+    monkeypatch.setattr(edition.company.live, "find", lambda *_a, **_k: {"items": []})
+    monkeypatch.setattr(edition.outputs, "current", lambda: type("Out", (), {"files": staticmethod(lambda *_a: [])})())
+    assert said(app.owner)["ask"] is True
+    monkeypatch.setattr(edition.outputs, "current", lambda: type("Out", (), {"files": staticmethod(lambda *_a: [{"id": "f1"}])})())
+    assert said(app.owner)["ask"] is False

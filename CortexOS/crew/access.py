@@ -1,0 +1,112 @@
+"""Two rights beside the role: ``money`` and ``activity``. The gate (``signin.py``) asks here on every request.
+
+Off means the server does not say it, not that a menu hides it. Money is closed by default: a part that is not named in
+``_WITHOUT_MONEY`` is refused, so a page added later is closed to a person without Money until somebody opens it here.
+What does stay open is written again on the way out without its money fields, and with amounts inside written words
+covered. That second step reads words by their shape, so an amount written as a plain whole number or spelled out in a
+note gets through. Chats, files, documents and tables are words of that kind, which is why they are closed.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+SAFE = frozenset({"GET", "HEAD"})
+HIDDEN = "[amount hidden]"
+NO_MONEY = "Money is switched off for you, so this part is closed. An owner can switch it on."
+NO_ACTIVITY = "The activity log is switched off for you. An owner can switch it on."
+
+_KINDS = "accounts|people|tasks|projects|notes"
+#: What a person without Money may still ask for under ``/crew`` and ``/apps``. Everything else is refused.
+_WITHOUT_MONEY = re.compile(
+    rf"/crew/company/(?:today|workspace|pins|{_KINDS}|(?:{_KINDS})/[^/]+|accounts/[^/]+/story|history)"
+    r"|/crew/calendar(?:/.*)?|/crew/day|/crew/outputs/brand|/crew/signin(?:/.*)?|/crew/pack"
+    r"|/crew/activity(?:/|/verify)?"
+)
+#: The log of who did what, and every place that reads it out.
+_ACTIVITY = re.compile(r"/crew/(?:activity|trail|check|company/history|appshell/audit)(?:/.*)?")
+#: Lists the app asks for as it starts. Closed, and answered empty so that the rest of the app still opens.
+_EMPTY: dict[str, Any] = {
+    "/crew/bots": [],
+    "/crew/bots/templates": [],
+    "/crew/bots/kinds": [],
+    "/crew/bots/status": {"model_ok": True, "model_detail": "", "pointer": {"available": False}, "routines_on": False},
+    "/crew/questions": [],
+}
+
+
+def refusal(money: bool, activity: bool, method: str, path: str) -> str:
+    """Why this person may not, or nothing."""
+    if not activity and _ACTIVITY.fullmatch(path):
+        return NO_ACTIVITY
+    if money or not (path == "/crew" or path.startswith(("/crew/", "/apps/", "/v1/")) or path in {"/apps", "/v1"}):
+        return ""
+    return "" if _WITHOUT_MONEY.fullmatch(path) else NO_MONEY
+
+
+def empty_answer(method: str, path: str) -> tuple[bool, Any]:
+    return (True, _EMPTY[path]) if method in SAFE and path in _EMPTY else (False, None)
+
+
+# -- what goes out ------------------------------------------------------------
+
+_MONEY_KEYS = frozenset(
+    {"amount", "currency", "price", "cost", "cost_usd", "value", "total_amount", "money", "balance", "revenue", "salary",
+     "rate", "owed", "debt", "paid", "worth"}
+)
+_CODES = r"(?:RM|MYR|S\$|SGD|US\$|USD|HK\$|HKD|A\$|AUD|EUR|GBP|IDR|Rp\.?|THB|CNY|RMB|JPY|\$|\u20ac|\u00a3|\u00a5)"
+_NUMBER = r"\d(?:[\d,.\u00a0 ]*\d)?(?:\s?(?:k|m|bn|million|thousand|juta|ribu)\b)?"
+_AMOUNT = re.compile(
+    rf"(?<![A-Za-z]){_CODES}[\s\u00a0]?-?{_NUMBER}"
+    rf"|(?<![\w.-]){_NUMBER}[\s\u00a0]?(?:{_CODES}(?![A-Za-z])|ringgit|dollars?)"
+    r"|(?<![\w.,-])(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d{2})(?![\d]|[.,]\d)",
+    re.IGNORECASE,
+)
+
+
+def _words(text: str) -> str:
+    return _AMOUNT.sub(HIDDEN, text)
+
+
+def _clean(node: Any, money: bool, activity: bool, story: bool) -> Any:
+    if isinstance(node, list):
+        out = [_clean(x, money, activity, story) for x in node]
+        return out if money else [x for x in out if not (isinstance(x, dict) and x.get("kind") == "deals")]
+    if isinstance(node, str):
+        return node if money else _words(node)
+    if not isinstance(node, dict):
+        return node
+    made: dict[str, Any] = {}
+    changed_money = not money and str(node.get("field", "")) in _MONEY_KEYS
+    for key, value in node.items():
+        if not money and key in _MONEY_KEYS:
+            continue
+        if not money and key in {"deals", "deals_no_next_step"}:
+            made[key] = []
+        elif changed_money and key in {"before", "after"}:
+            made[key] = None
+        elif story and not activity and key == "events":
+            made[key] = []
+        else:
+            made[key] = _clean(value, money, activity, story)
+    if changed_money and "what" in made:
+        made["what"] = "Changed"
+    return made
+
+
+def rewrite(money: bool, activity: bool, path: str, kind: str, body: bytes) -> bytes:
+    """The answer as this person may have it. ``kind`` is its content type."""
+    story = path.endswith("/story")
+    if money and (activity or not story):
+        return body
+    if "json" in kind:
+        try:
+            got = json.loads(body)
+        except ValueError:
+            return b'{"detail": "That could not be shown."}'
+        return json.dumps(_clean(got, money, activity, story), ensure_ascii=False, separators=(",", ":")).encode()
+    if not money and kind.startswith("text/"):
+        return _words(body.decode("utf-8", "replace")).encode()
+    return body if money or not body else HIDDEN.encode()

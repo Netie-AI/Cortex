@@ -147,6 +147,16 @@ class _AgentFinished(Exception):
         self.summary = summary
 
 
+#: A reply that says nothing to a person: empty, or only the name of a call ("_calls:1").
+SCRAP = re.compile(r"\W*(?:(?:assistant\s+)?(?:(?:tool|function)?_?calls?|call_\d+)\s*[:=]?\s*\d*\W*)?", re.I)
+#: A call written as words ("Tool call: find_records(q=Tembusu)", "tool_name: x"). Nothing ran.
+CALL_AS_TEXT = re.compile(r"\W{0,3}(?:assistant\s+)?(?:tool|function)[ _]?(?:call|name|use)s?\s*[:=({\[]", re.I)
+
+
+def said_nothing(text: str) -> bool:
+    return bool(SCRAP.fullmatch(text) or CALL_AS_TEXT.match(text))
+
+
 @dataclass
 class AgentHandle:
     """Per-agent bookkeeping. The mailbox lives on the Switchboard, not here,
@@ -397,6 +407,8 @@ class CrewRuntime:
                 return {"error": note}
         elif active_provider() is None and not (space.get("model") or "").strip():
             note = (
+                "No AI model is connected, so nothing was answered. An owner can add a key on the Vault page."
+                if bots.customer_mode() else
                 "No model provider is configured. Start OpenVault on :5000 (keys stay there),"
                 " paste a key in Providers, or set CREW_MODEL / an *_API_KEY, then retry."
             )
@@ -1621,6 +1633,7 @@ class CrewRuntime:
         mailbox = self.switch.mailbox(row["id"])
 
         final_text: str | None = None
+        asked_again = 0
         ended = ""
         upstream = model
         # Checkpoints: the Manager records each model tool request and each
@@ -1723,6 +1736,13 @@ class CrewRuntime:
                 continue
 
             text = result.text.strip()
+            if said_nothing(text) and bots.customer_mode():
+                # A model that ends on nothing, or on a call written as words, is told so twice before the person hears about it.
+                if asked_again < 2:
+                    asked_again += 1
+                    messages.append({"role": "user", "content": "[That was not an answer, and no tool ran. If you still need a tool, call it properly now. If you are finished, say in one to three short sentences, in the language of the person's last message, what you did and what they can do next.]"})
+                    continue
+                text = "This is done as far as I could take it, but I could not write the summary. Please look at what I prepared, or ask me again."
             # Something may have arrived while this agent was producing its
             # answer. Finishing now would leave it unread in the mailbox, so
             # take it and keep going; the step budget still bounds the loop,

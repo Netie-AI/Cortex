@@ -41,6 +41,7 @@
   <link rel="stylesheet" href="/co-machines.css" />
   <link rel="stylesheet" href="/co-billing.css" />
   <link rel="stylesheet" href="/co-meetings.css" />
+  <link rel="stylesheet" href="/co-data.css" />
   <link rel="stylesheet" href="/co-menu.css" />
 </head>
 <body data-view="list" data-page="start">
@@ -79,6 +80,7 @@
     <a href="#/vault" data-page="vault" class="rail__extra" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10.5h14v9H5zM8 10.5V8a4 4 0 0 1 8 0v2.5M12 14v2.5" /></svg><span>Vault</span></a>
     <a href="#/activity" data-page="activity" class="rail__extra"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4.2l3 1.8" /></svg><span>Activity</span></a>
     <a href="#/care" data-page="care" class="rail__extra"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h3.5l2-5 4 10 2-5H20" /></svg><span>Care</span></a>
+    <a href="#/data" data-page="data" class="rail__extra"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500l7.5 3v5c0 4.5-3 7.5-7.5 9-4.5-1.5-7.5-4.5-7.5-9v-5zM9 12l2 2 4-4" /></svg><span>Your data</span></a>
     <a href="#/tools" data-page="tools" class="rail__all"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h5.5v5.5H5zM13.5 5H19v5.5h-5.5zM5 13.5h5.5V19H5zM13.5 13.5H19V19h-5.5z" /></svg><span>All tools</span><b class="rail__n" id="railTools" hidden></b></a>
   </nav>
   <header class="bar glass glass--deep" id="bar">
@@ -148,6 +150,7 @@
   <dialog class="box" id="coBox"></dialog>
   <dialog class="finder glass" id="finder" aria-label="Find or do something"></dialog>
   <div class="said" id="said" role="status" hidden></div>
+  <script src="/co-pack.js"></script>
   <script src="/app.js"></script>
   <script src="/shell.js"></script>
   <script src="/company.js"></script>
@@ -166,6 +169,8 @@
   <script src="/co-netie.js"></script>
   <script src="/co-schedule.js"></script>
   <script src="/co-care.js"></script>
+  <script src="/co-data.js"></script>
+  <script src="/co-access.js"></script>
   <script src="/co-trail.js"></script>
   <script src="/co-film.js"></script>
   <script src="/co-docs-edit.js"></script>
@@ -190,5 +195,6 @@
   <script src="/co-billing.js"></script>
   <script src="/co-meetings.js"></script>
   <script src="/co-menu.js"></script>
+  <script src="/co-lazy.js"></script>
 </body>
 </html>

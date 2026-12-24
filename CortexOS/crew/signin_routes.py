@@ -42,7 +42,10 @@ def _plain_errors() -> Iterator[None]:
     try:
         yield
     except signin.SigninError as exc:
-        raise HTTPException(exc.code, str(exc), {"Retry-After": str(exc.wait)} if exc.wait else None) from None
+        headers = {"Retry-After": str(exc.wait)} if exc.wait else {}
+        if exc.need:
+            headers["X-Crew-Need"] = exc.need
+        raise HTTPException(exc.code, str(exc), headers or None) from None
 
 
 def _me() -> signin.Person:
@@ -85,7 +88,10 @@ def build_signin_router(store: signin.SigninStore) -> APIRouter:
     @router.get("/me")
     def me() -> dict[str, Any]:
         person = signin.current()
-        who = {k: getattr(person, k) for k in ("id", "name", "email", "role")} if person else None
+        who = {k: getattr(person, k) for k in ("id", "name", "email", "role", "money", "activity", "two_step", "must_enrol")} if person else None
+        if who and person:
+            who["two_step_required"] = store.two_step_required()
+            who["recovery_left"] = store.recovery_left(person.id) if person.two_step else 0
         return {"needs_setup": person is None and store.needs_setup(), "person": who}
 
     @router.post("/setup")
@@ -105,6 +111,7 @@ def build_signin_router(store: signin.SigninStore) -> APIRouter:
                 body.get("password"),
                 signin.place_of(request.scope),
                 signin.cookie(request.scope, signin.BROWSER_COOKIE),
+                body.get("code"),
             )
         signin._record(person.name, "signed in", "")
         return start(request, person, known=known)
@@ -121,6 +128,8 @@ def build_signin_router(store: signin.SigninStore) -> APIRouter:
         with _plain_errors():
             person, reset = store.join(body.get("token"), body.get("name"), body.get("email"), body.get("password"))
         signin._record(person.name, "set a new password" if reset else "joined as", "" if reset else person.role)
+        if person.two_step:  # a link is one step only, so the code is still asked for
+            return JSONResponse({"name": person.name, "sign_in": True})
         return start(request, person)
 
     @router.post("/out")
@@ -143,6 +152,37 @@ def build_signin_router(store: signin.SigninStore) -> APIRouter:
         signin._record(person.name, "changed their password", "")
         return start(request, person)
 
+    # -- 2-step sign-in, your own -------------------------------------------
+
+    @router.post("/two-step/start")
+    def two_step_start(body: dict[str, Any] = Depends(json_object)) -> dict[str, str]:
+        with _plain_errors():
+            return store.two_step_start(_me(), body.get("password"))
+
+    @router.post("/two-step/confirm")
+    def two_step_confirm(body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
+        person = _me()
+        with _plain_errors():
+            codes = store.two_step_confirm(person, body.get("code"))
+        signin._record(person.name, "switched on 2-step sign-in", "")
+        return {"codes": codes}
+
+    @router.post("/two-step/codes")
+    def two_step_codes(body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
+        person = _me()
+        with _plain_errors():
+            codes = store.recovery_again(person, body.get("password"), body.get("code"))
+        signin._record(person.name, "made new recovery codes", "")
+        return {"codes": codes}
+
+    @router.post("/two-step/off")
+    def two_step_off(body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
+        person = _me()
+        with _plain_errors():
+            store.two_step_off(person, body.get("password"), body.get("code"))
+        signin._record(person.name, "switched off 2-step sign-in", "")
+        return {"ok": True}
+
     # -- owners only from here on. The gate holds the list; this is a second lock. --
 
     def owner() -> signin.Person:
@@ -153,16 +193,36 @@ def build_signin_router(store: signin.SigninStore) -> APIRouter:
 
     @router.get("/people")
     def people(_: signin.Person = Depends(owner)) -> dict[str, Any]:
-        return {"people": store.people(), "links": store.links()}
+        return {"people": store.people(), "links": store.links(), "two_step_required": store.two_step_required()}
 
     @router.patch("/people/{person_id}")
     def change(
         person_id: str, body: dict[str, Any] = Depends(json_object), by: signin.Person = Depends(owner)
     ) -> dict[str, Any]:
         with _plain_errors():
-            made = store.set_role(person_id, body.get("role"))
-        signin._record(by.name, f"made {made['role']}", made["name"])
+            if "role" in body:
+                made = store.set_role(person_id, body.get("role"))
+                signin._record(by.name, f"made {made['role']}", made["name"])
+                return made
+            made = store.set_rights(person_id, body.get("money"), body.get("activity"))
+        for key, what in (("money", "Money"), ("activity", "Activity log")):
+            if key in body:
+                signin._record(by.name, f"switched {what} {'on' if made[key] else 'off'} for", made["name"])
         return made
+
+    @router.post("/people/{person_id}/two-step-reset")
+    def two_step_reset(person_id: str, by: signin.Person = Depends(owner)) -> dict[str, Any]:
+        with _plain_errors():
+            name = store.two_step_reset(person_id)
+        signin._record(by.name, "reset 2-step sign-in for", name)
+        return {"ok": True}
+
+    @router.put("/require-two-step")
+    def require(body: dict[str, Any] = Depends(json_object), by: signin.Person = Depends(owner)) -> dict[str, Any]:
+        with _plain_errors():
+            store.require_two_step(body.get("on"), by.id)
+        signin._record(by.name, "required 2-step sign-in" if body.get("on") else "stopped requiring 2-step sign-in", "")
+        return {"required": store.two_step_required()}
 
     @router.delete("/people/{person_id}")
     def remove(person_id: str, by: signin.Person = Depends(owner)) -> dict[str, Any]:
@@ -255,8 +315,8 @@ def answers(crew: CrewApp) -> signin.Answers:
 def _knows_who(app: FastAPI, address: str) -> None:
     """The page at ``address``, with the script that knows who is signed in. Its own headers stay."""
     before = next((r for r in app.router.routes if getattr(r, "path", "") == address), None)
-    if before is None:
-        return
+    if before is None or (address == "/app" and getattr(app.state, "bundles", None) is not None):
+        return  # the packed app has the script in its bundle
 
     @app.get(address, include_in_schema=False)
     async def served() -> Response:
