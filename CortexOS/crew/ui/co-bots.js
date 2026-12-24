@@ -19,16 +19,17 @@
 
   /* ---- words: paragraphs, lists, bold and small tables, built as nodes ---- */
   /* still: words that are coming in at this moment. They are drawn again and again, so nothing in them is looked up yet. */
-  function rich(text, still = false) {
-    const say = (t) => Co.linked(t.replace(/`([^`]+)`/g, "$1"), { still }), bold = (s) => s.split(/\*\*([^*]+)\*\*/g).map((p, i) => i % 2 ? h("b", {}, say(p)) : say(p));
+  /* own: draws a piece of the words itself, for a page that puts marks of its own in them (Ask). bare: those words without the marks */
+  function rich(text, still = false, own = null, bare = (v) => v) {
+    const say = own || ((t) => Co.linked(t.replace(/`([^`]+)`/g, "$1"), { still })), bold = (s) => s.split(/\*\*([^*]+)\*\*/g).map((p, i) => i % 2 ? h("b", {}, say(p)) : say(p));
     const lines = String(text || "").replace(/\r/g, "").split("\n"), out = [], isNum = (v) => /^[A-Z$]{0,4}\s?-?[\d,]+(\.\d+)?%?$/.test(v) && /\d/.test(v);
     for (let i = 0; i < lines.length;) {
       const l = lines[i];
       if (/^\s*\|.*\|\s*$/.test(l) && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1] || "")) {
         const cells = (x) => x.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim()), head = cells(l), body = []; i += 2;
         while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) body.push(cells(lines[i++]));
-        const num = head.map((_, k) => body.length > 0 && body.every((r) => !r[k] || isNum(r[k])));
-        out.push(h("div", { class: "ms-table", tabindex: "0", role: "region", "aria-label": "Table" }, h("table", { class: "grid" }, h("thead", {}, h("tr", {}, head.map((c, k) => h("th", { class: num[k] ? "num" : null }, c)))), h("tbody", {}, body.map((r) => h("tr", {}, head.map((_, k) => h("td", { class: num[k] ? "num" : null }, bold(r[k] || ""))))))))); continue;
+        const num = head.map((_, k) => body.length > 0 && body.every((r) => !r[k] || isNum(bare(r[k]))));
+        out.push(h("div", { class: "ms-table", tabindex: "0", role: "region", "aria-label": "Table" }, h("table", { class: "grid" }, h("thead", {}, h("tr", {}, head.map((c, k) => h("th", { class: num[k] ? "num" : null }, own ? bold(c) : c)))), h("tbody", {}, body.map((r) => h("tr", {}, head.map((_, k) => h("td", { class: num[k] ? "num" : null }, bold(r[k] || ""))))))))); continue;
       }
       const m = /^\s*([-*]|\d+[.)])\s+/.exec(l);
       if (m) { const items = []; while (i < lines.length && /^\s*([-*]|\d+[.)])\s+/.test(lines[i])) items.push(h("li", {}, bold(lines[i++].replace(/^\s*([-*]|\d+[.)])\s+/, "")))); out.push(h(/\d/.test(m[1]) ? "ol" : "ul", {}, items)); continue; }
