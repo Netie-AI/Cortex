@@ -273,6 +273,7 @@ def test_a_reader_sees_and_presses_nothing_and_hostile_words_stay_words(app: Joi
     bad = "<img src=x onerror=\"window.hacked=1\">" + "W" * 400
     tables_store.current().suggest(table["id"], bad[:250], [{"row": table["rows"]["Lee Packaging"], "set": {"Name": bad}}], "helper:Stock clerk")
     vic = app.vic.get("/crew/signin/me").json()["person"]["id"]
+    assert app.owner.patch(f"/crew/signin/people/{vic}", json={"activity": False}).status_code == 200  # crew_joined gives Vic both
     assert app.vic.get("/crew/check").status_code == 403  # Check reads out what was done, so it goes with the activity log
     assert app.owner.patch(f"/crew/signin/people/{vic}", json={"activity": True}).status_code == 200
     got = opened(app, browser, app.vic)
