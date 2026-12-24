@@ -3,12 +3,12 @@
 (() => {
   const { h, btn } = Co;
   let all = [], now = [], picks = null, filtering = false, today = null;
-  /* One reader for "Buy milk on Friday", "Friday 3pm", "besok", "Jumaat", "星期五": the words that are left, the day and the time.
+  /* One reader for "Buy milk on Friday", "Friday 3pm", "besok", "Jumaat", "\u661f\u671f\u4e94": the words that are left, the day and the time.
      In Latin letters only the end counts, so "Read the Friday notes" stays whole. */
   const DAYS = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6, ahad: 0, isnin: 1, selasa: 2, rabu: 3, khamis: 4, jumaat: 5, sabtu: 6 };
   const DAY = new RegExp(`(?:^|\\s+)(?:(?:on|next|this|by|hari|pada)\\s+)?(today|tonight|hari ini|tomorrow|tmr|besok|esok|lusa|${Object.keys(DAYS).join("|")})$`, "i");
   const CLOCK = /(?:^|\s+)(?:(?:at|pukul|jam)\s+)?(?:(1[0-2]|0?[1-9])(?:[:.]([0-5]\d))?\s*(am|pm)|([01]?\d|2[0-3]):([0-5]\d))$/i;
-  const CJK_DAY = /(今天|明天|后天|後天|(?:下个?|下個)?(?:星期|周|週|礼拜|禮拜)([一二三四五六日天]))/, CJK_CLOCK = /(上午|早上|下午|晚上)?\s*(\d{1,2})[点點](半|\d{1,2}分?)?/;
+  const CJK_DAY = /(\u4eca\u5929|\u660e\u5929|\u540e\u5929|\u5f8c\u5929|(?:\u4e0b\u4e2a?|\u4e0b\u500b)?(?:\u661f\u671f|\u5468|\u9031|\u793c\u62dc|\u79ae\u62dc)([\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u65e5\u5929]))/, CJK_CLOCK = /(\u4e0a\u5348|\u65e9\u4e0a|\u4e0b\u5348|\u665a\u4e0a)?\s*(\d{1,2})[\u70b9\u9ede](\u534a|\d{1,2}\u5206?)?/;
   function readWhen(text, now = new Date()) {
     let rest = String(text || "").trim(), day = null, time = null, m;
     const add = (n) => { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n); return Co.iso(d); };
@@ -17,8 +17,8 @@
       if (!time && (m = CLOCK.exec(rest))) { const h24 = m[4] !== undefined ? +m[4] : (+m[1] % 12) + (m[3].toLowerCase() === "pm" ? 12 : 0); time = `${two(h24)}:${two(+(m[4] !== undefined ? m[5] : m[2] || 0))}`; rest = rest.slice(0, m.index).trim(); }
       if (!day && (m = DAY.exec(rest))) { const w = m[1].toLowerCase(); day = add(w in DAYS ? until(DAYS[w]) : /today|tonight|ini/.test(w) ? 0 : w === "lusa" ? 2 : 1); rest = rest.slice(0, m.index).trim(); }
     }
-    if (!time && (m = CJK_CLOCK.exec(rest)) && +m[2] < 24) { const h24 = /下午|晚上/.test(m[1] || "") && +m[2] < 12 ? +m[2] + 12 : +m[2]; time = `${two(h24)}:${m[3] === "半" ? "30" : two(parseInt(m[3] || "0", 10))}`; rest = rest.replace(m[0], "").trim(); }
-    if (!day && (m = CJK_DAY.exec(rest))) { const w = m[2] && "日一二三四五六".indexOf(m[2] === "天" ? "日" : m[2]); day = add(m[2] ? until(w) : m[1] === "今天" ? 0 : m[1] === "明天" ? 1 : 2); rest = rest.replace(m[0], "").trim(); }
+    if (!time && (m = CJK_CLOCK.exec(rest)) && +m[2] < 24) { const h24 = /\u4e0b\u5348|\u665a\u4e0a/.test(m[1] || "") && +m[2] < 12 ? +m[2] + 12 : +m[2]; time = `${two(h24)}:${m[3] === "\u534a" ? "30" : two(parseInt(m[3] || "0", 10))}`; rest = rest.replace(m[0], "").trim(); }
+    if (!day && (m = CJK_DAY.exec(rest))) { const w = m[2] && "\u65e5\u4e00\u4e8c\u4e09\u56db\u4e94\u516d".indexOf(m[2] === "\u5929" ? "\u65e5" : m[2]); day = add(m[2] ? until(w) : m[1] === "\u4eca\u5929" ? 0 : m[1] === "\u660e\u5929" ? 1 : 2); rest = rest.replace(m[0], "").trim(); }
     if (time && !day) day = add(0);
     if (!day) return { title: String(text || "").trim() };
     return { title: rest || String(text).trim(), due_on: day, ...(time && { due_time: time }) };
