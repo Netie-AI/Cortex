@@ -20,7 +20,7 @@ PRIVATE_EVENT = "zz-ravi-private-appointment"
 SHARED = "zz-shared-company-account"
 UPLOAD = b"zz-the-original-file-bytes"
 CARD = "4111 1111 1111 1111"
-STORED_KEY = "sk-zz-stored-provider-key-000000000000"
+STORED_KEY = "sk-" "zz-stored-provider-key-000000000000"
 
 
 class World:

@@ -518,7 +518,9 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
             if len(body) > MAX_UPLOAD:
                 raise HTTPException(413, TOO_BIG)
         made = await asyncio.to_thread(_added, ws, target, bytes(body))
-        from CortexOS.crew import docs_routes  # it asks who is at the door, which needs this module first
+        from CortexOS.crew import (
+            docs_routes,  # it asks who is at the door, which needs this module first
+        )
 
         try:  # what was sent in a chat is in Files too; the chat keeps working when Files cannot take it
             await asyncio.to_thread(docs_routes.keep_file, target.name, "", bytes(body), netie_routes.person().name)
