@@ -122,7 +122,8 @@ def _call(variable: str, path: str, what: str, body: dict[str, Any] | None = Non
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read(MAX_REPLY), exc.headers
     except OSError as exc:
-        raise OutputError(f"{what} did not answer ({type(exc).__name__}).", status=502) from exc
+        log.warning("%s did not answer: %s", what, type(exc).__name__)
+        raise OutputError(f"{what} does not answer now. Everything else goes on working, and Care says which part is missing.", status=502) from exc
     finally:
         if body is not None and variable == "CREW_DMS_URL":
             recent.forget()  # it may have changed what the figures say, also when no answer came back

@@ -36,26 +36,24 @@ def main(argv: list[str]) -> int:
     home = os.environ.get("OPENVAULT_ADMIN_TOKEN_PATH") or str(Path(os.environ.get("OPENVAULT_HOME") or "~/.openvault") / "admin_token")
     try:
         token = Path(home).expanduser().read_text(encoding="utf-8").strip()
-        waiting = [g for g in ask("/api/local/grants").get("grants") or [] if isinstance(g, dict) and g.get("scope") == "vault"]
+        waiting = [g for g in ask("/api/local/grants", token=token).get("grants") or [] if isinstance(g, dict) and g.get("scope") == "vault"]
         for grant in waiting:
             try:
                 ask(f"/api/vault/box/join/{grant['grant_id']}", {"user_code": argv[0], "approve": True}, token)
             except urllib.error.HTTPError as exc:
-                if exc.code != 403 or len(waiting) == 1:
+                if exc.code != 403:
                     raise
-                continue  # the code of another request
+                continue  # not the code of this request
             print("Yes was said. The Vault page of the app goes on by itself.")
             return 0
     except urllib.error.HTTPError as exc:
-        if exc.code == 403:
-            print("That is not the code of the request that waits. Ask again on the Vault page.", file=sys.stderr)
-        else:
-            print(f"OpenVault did not accept it (code {exc.code}). It may be too old for the Vault page.", file=sys.stderr)
+        print(f"OpenVault did not accept it (code {exc.code}). It may be too old for the Vault page.", file=sys.stderr)
         return 1
     except (OSError, ValueError) as exc:
         print(f"OpenVault could not be reached here ({type(exc).__name__}).", file=sys.stderr)
         return 1
-    print("No app is asking now. Press Join on the Vault page of the app first.", file=sys.stderr)
+    print("That is not the code of a request that waits. Look at the Vault page of the app, and ask again there." if waiting
+          else "No app is asking now. Ask on the Vault page of the app first.", file=sys.stderr)
     return 1
 
 

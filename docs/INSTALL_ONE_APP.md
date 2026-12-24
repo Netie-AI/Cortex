@@ -5,6 +5,8 @@ One thing to install, one address to open. The app is at `/app`, port 8020. The 
 
 You need read access to the two code repositories, and a computer with 4 GB of free memory and 5 GB of free disk.
 
+The computer must have an Intel or AMD processor (`uname -m` says `x86_64`). The image is not made for ARM.
+
 | You have | Use |
 |---|---|
 | A NAS or server with Docker | A |
@@ -131,8 +133,8 @@ Back up, also while it runs:
 Restore: stop the app, run `restore <file> --data <a new folder>` the same way, rename the old `data`, and give the new folder that
 name. Update: stop, back up, `git fetch origin`, `git checkout --detach <new version>`, start again.
 
-OpenVault runs by itself on the laptop at `http://127.0.0.1:5000`. The app finds it there, and the join link on the Vault page
-opens in the browser.
+OpenVault runs by itself on the laptop at `http://127.0.0.1:5000`, and the app finds it there. Join it on the Vault page. That the
+link there opens was not tried on Windows.
 
 ## C. A Linux computer, no Docker
 
@@ -176,7 +178,7 @@ The service listens on this computer only. For an office network put a proxy wit
 
 | You see | Do this |
 |---|---|
-| "The deck maker did not answer" | `docker compose -f compose.app.yml up -d deck`. Everything else goes on working |
+| "The deck maker does not answer now" | `docker compose -f compose.app.yml up -d deck`. Everything else goes on working |
 | "This is not a name Netie answers to" | Add the name to `CREW_HOSTS` |
 | The owner forgot the password | `docker compose -f compose.app.yml exec app python -m CortexOS.crew.signin owner-link --address <address people open>` |
 | "Netie cannot write to its folder" | The folder must belong to user 1200 |

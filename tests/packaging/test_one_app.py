@@ -127,6 +127,17 @@ def test_the_first_owner_reads_the_setup_code_in_the_window(tmp_path: Path) -> N
             crew.wait(timeout=30)
 
 
+def test_a_slide_maker_that_is_off_is_said_in_plain_words(monkeypatch: pytest.MonkeyPatch) -> None:
+    from CortexOS.crew import outputs
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        monkeypatch.setenv("CREW_DECK_URL", f"http://127.0.0.1:{s.getsockname()[1]}")
+        with pytest.raises(outputs.OutputError) as said:
+            outputs.render_deck({})
+    assert str(said.value).startswith("The deck maker does not answer now.") and "Error" not in str(said.value)
+
+
 def test_a_backup_needs_no_folder_name_where_crew_knows_it(tmp_path: Path) -> None:
     data, copies = tmp_path / "data", tmp_path / "copies"
     (data / "docs_files").mkdir(parents=True)
