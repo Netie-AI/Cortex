@@ -235,7 +235,8 @@ def test_every_page_of_the_menu_is_found_by_its_name(app: Joined, browser: Any) 
     names = page.evaluate("[...document.querySelectorAll('#rail a[data-page]')].map((a) => a.querySelector('span').textContent.trim())")
     assert {"Warehouse", "Apps", "Flows", "Computers", "My laptop"} <= set(names)
     page.keyboard.press("Control+k")
-    listed = page.evaluate("[...document.querySelectorAll('#finder [role=option] > span')].map((e) => e.textContent)")
+    # a line of the finder is the name, and under it what the tool is for
+    listed = page.evaluate("[...document.querySelectorAll('#finder [role=option] > span')].map((e) => [...e.childNodes].filter((n) => n.nodeName !== 'SMALL').map((n) => n.textContent).join(''))")
     assert not [n for n in names if n not in listed]
     page.keyboard.type("warehouse")
     page.wait_for_selector("#finder [role=option]:first-of-type >> text=Warehouse")
