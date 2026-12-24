@@ -27,6 +27,7 @@ from CortexOS.crew import (
     activity,
     apps,
     apps_routes,
+    ask_routes,
     bots,
     business_ask,
     calendar_store,
@@ -267,6 +268,7 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
         flows = flow_make.prepare(folder)
         plant = machines.prepare(folder)
         online = web_routes.prepare(folder)
+        asked = ask_routes.prepare(folder)
         past, star = past_work.prepare(folder), north_star.prepare(folder)
         flow_make.put(flows)  # first: a step that runs is let to its end while everything it reads and writes is still its own company's
         if not known:  # once: later chats say themselves which company they are for
@@ -279,6 +281,7 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
         outputs.put(files)
         docs_routes.put(docs)
         web_routes.put(online)
+        ask_routes.put(asked)
         past_work.put(past)
         north_star.put(star)
         tables_store.put(tables)
@@ -564,6 +567,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     when.hands(lambda: [{"id": b["id"], "name": b["name"]} for b in bots.BotStore(crew.store).bots()], _give_to(crew))
     whole.include_router(build_computers_router(crew, clock=customer_mode()))
     whole.include_router(web_routes.build_web_router(crew))
+    whole.include_router(ask_routes.build_ask_router(crew))
     whole.include_router(skills_routes.build_skills_router(crew))
     whole.include_router(build_past_router(crew, figures=figures))
     whole.include_router(gather_router)

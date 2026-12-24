@@ -381,6 +381,7 @@ DATABASES = {
     "machines.db": "what an hour of a machine costs, its hours, and what waits for it",
     "stock-try.db": "a made-up warehouse to try",
     "web.db": "what was looked up online, and the pages behind each claim",
+    "ask.db": "what people asked about their files, each for themselves",
     "skills.db": "skills",
     "signin.db": "who may sign in",
     "find.db": "the index of the one search",
