@@ -130,6 +130,8 @@ KINDS: dict[str, dict[str, Field]] = {
         "progress": Field("whole", limit=100),
         "milestone": Field("yes", default=False),
         "links": Field("links", default=()),
+        # One step a line, "[ ] words" or "[x] words". ``progress`` says how many are ticked.
+        "steps": Field("text", limit=4000),
         "source": _SOURCE,
     },
     "projects": {
