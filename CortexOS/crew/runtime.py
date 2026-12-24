@@ -62,6 +62,11 @@ log = logging.getLogger(__name__)
 #: A line that dropped, by the names litellm gives it. A refusal, a wrong key or a limit is none.
 _LINE_DROPPED = re.compile(r"MidStreamFallbackError|APIConnectionError|ServiceUnavailableError|InternalServerError|Connection(?:Reset|Refused)?Error")
 RETRY_AFTER_S = 2.0
+#: A turn with no words and no tool call is asked once more, and after that said, never posted empty.
+BLANK_AGAIN = "[your last reply was empty: answer the person now, or use a tool]"
+BLANK_SAID = "The model did not give an answer. Please ask again."
+#: What one tool result may put in front of the model.
+RESULT_CHARS = 8000
 
 AGENT_COLORS = ["#388bfd", "#f778ba", "#39d353", "#f85149", "#d29922", "#58a6ff", "#8b949e"]
 MANAGER_COLOR = "#4e6b16"
@@ -1622,6 +1627,7 @@ class CrewRuntime:
 
         final_text: str | None = None
         ended = ""
+        blank_asked = False
         upstream = model
         # Checkpoints: the Manager records each model tool request and each
         # finished tool, so a killed run resumes after the last finished one.
@@ -1723,6 +1729,13 @@ class CrewRuntime:
                 continue
 
             text = result.text.strip()
+            if not text:
+                if not blank_asked:
+                    blank_asked = True
+                    log.warning("crew: a blank turn, asked once more")
+                    messages.append({"role": "user", "content": BLANK_AGAIN})
+                    continue
+                text = final_text or BLANK_SAID
             # Something may have arrived while this agent was producing its
             # answer. Finishing now would leave it unread in the mailbox, so
             # take it and keep going; the step budget still bounds the loop,
@@ -1824,7 +1837,11 @@ class CrewRuntime:
                 outcome = "finished"
             finally:
                 handle.doing = None
-            content = outcome[: 8000 - len(note)] + note
+            room = RESULT_CHARS - len(note)
+            if len(outcome) > room:  # said, so that half a table is not read as the whole one
+                cut = "\n(cut here: the rest of this result is not shown; ask for a smaller part)"
+                outcome = outcome[: room - len(cut)] + cut
+            content = outcome + note
             messages.append({"role": "tool", "tool_call_id": tc.id, "content": content})
             if is_manager:
                 payload: dict[str, Any] = {"name": tc.name, "outcome": content}
