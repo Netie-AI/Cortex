@@ -125,7 +125,7 @@ const Co = (() => {
   /* ---- changing things, with undo ---- */
   let saidTimer;
   let lastUndo = null;   /* Ctrl Z takes back what the last toast offered to take back */
-  addEventListener("keydown", (e) => { if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== "z" || !lastUndo || e.target.closest?.("input, textarea, [contenteditable]") || document.querySelector("dialog[open]")) return; e.preventDefault(); const run = lastUndo; lastUndo = null; $("said").hidden = true; act(run); });
+  addEventListener("keydown", (e) => { if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== "z" || !lastUndo || e.target.closest?.("input, textarea, [contenteditable]") || document.querySelector("dialog[open]")) return; e.preventDefault(); const run = lastUndo; lastUndo = null; $("said").hidden = true; act(run); });
   function said(text, action) {
     const box = $("said"); box.hidden = true; void box.offsetWidth; box.replaceChildren(h("span", {}, text));
     if (action) box.append(h("button", { type: "button", onclick: async () => { box.hidden = true; await act(action.run); } }, action.text));
