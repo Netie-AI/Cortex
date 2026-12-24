@@ -346,8 +346,8 @@ class Shelf:
                 low = fold(text)
                 words = [w for w, _ in self._words(question)]
                 best = max((m.start() for w in words for m in re.finditer(re.escape(w), low)), key=lambda x: (len({w for w in words if w in low[max(0, x - 60) : x + 440]}), -x), default=0)
-                start = max(0, text.rfind("\n", 0, max(0, best - 40)) + 1 if best > 60 else 0)
-                out.append({**source, "text": ("... " if start else "") + text[start : start + 500].strip() + (" ..." if start + 500 < len(text) else "")})
+                start = max(0, text.rfind("\n", 0, max(0, best - 40)) + 1 if best > 60 and len(text) > 600 else 0)
+                out.append({**source, "text": ("... " if start else "") + text[start : start + 600].strip() + (" ..." if start + 600 < len(text) else "")})
             else:
                 table = book.read.tables[source["table"]]
                 out.append({**source, "columns": table.labels or table.columns, "cells": [table.rows[r] for r in source["rows"][:8]]})

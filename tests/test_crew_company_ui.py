@@ -17,8 +17,8 @@ from tests.crew_company_fake import serve
 UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
 OURS = sorted([UI / "company.js", UI / "company.css", UI / "look.css", UI / "shell.js", *UI.glob("co-*.js"), *UI.glob("co-*.css")])
 SCRIPTS = [p for p in OURS if p.suffix == ".js"]
-PAGES = ["today", "messages", "mail", "calendar", "tasks", "plan", "customers", "deals", "stock", "machines", "docs", "tables", "numbers", "flows", "constructor", "apps", "films", "web", "computers", "laptop", "skills", "past", "north-star", "trail", "setup", "vault", "activity", "care"]
-LATER = {"machines", "mail", "calendar", "stock", "docs", "tables", "flows", "constructor", "apps", "computers", "laptop", "web", "past", "north-star", "films", "trail", "vault"}  # in the rail, hidden until their page is there
+PAGES = ["today", "ask", "messages", "mail", "calendar", "tasks", "plan", "customers", "deals", "stock", "machines", "docs", "tables", "numbers", "flows", "constructor", "apps", "films", "web", "computers", "laptop", "skills", "past", "north-star", "trail", "setup", "vault", "activity", "care"]
+LATER = {"ask", "machines", "mail", "calendar", "stock", "docs", "tables", "flows", "constructor", "apps", "computers", "laptop", "web", "past", "north-star", "films", "trail", "vault"}  # in the rail, hidden until their page is there
 
 
 def test_every_new_file_is_ascii_without_long_dashes() -> None:

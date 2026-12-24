@@ -412,6 +412,7 @@ Files of saved work in the data folder:
 | `machines.db` | what an hour of a machine costs, its hours, and what waits for it |
 | `stock-try.db` | a made-up warehouse to try |
 | `web.db` | what was looked up online, and the pages behind each claim |
+| `ask.db` | what people asked about their files, each for themselves |
 | `skills.db` | skills |
 | `signin.db` | who may sign in |
 | `find.db` | the index of the one search |
@@ -612,6 +613,24 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/apps/{app_id}/{way}` | POST | `apps_routes.py` |
 | `/crew/apps/{app_id}` | DELETE, GET, PATCH | `apps_routes.py` |
 | `/crew/apps` | GET, POST | `apps_routes.py` |
+| `/crew/ask/answers/{answer}/make/{kind}` | GET, POST | `ask_routes.py` |
+| `/crew/ask/answers/{answer}/sources/{n}` | GET | `ask_routes.py` |
+| `/crew/ask/chats/{chat}/ask` | POST | `ask_routes.py` |
+| `/crew/ask/chats/{chat}/back` | POST | `ask_routes.py` |
+| `/crew/ask/chats/{chat}/files` | POST | `ask_routes.py` |
+| `/crew/ask/chats/{chat}/now` | GET | `ask_routes.py` |
+| `/crew/ask/chats/{chat}/own` | POST | `ask_routes.py` |
+| `/crew/ask/chats/{chat}/show` | POST | `ask_routes.py` |
+| `/crew/ask/chats/{chat}/stop` | POST | `ask_routes.py` |
+| `/crew/ask/chats/{chat}` | DELETE, GET, PATCH | `ask_routes.py` |
+| `/crew/ask/chats` | GET, POST | `ask_routes.py` |
+| `/crew/ask/files/{file}/back` | POST | `ask_routes.py` |
+| `/crew/ask/files/{file}/original` | GET | `ask_routes.py` |
+| `/crew/ask/files/{file}/picture` | GET | `ask_routes.py` |
+| `/crew/ask/files/{file}/place` | GET | `ask_routes.py` |
+| `/crew/ask/files/{file}` | DELETE, GET | `ask_routes.py` |
+| `/crew/ask/made/{made}` | GET | `ask_routes.py` |
+| `/crew/ask/state` | GET | `ask_routes.py` |
 | `/crew/bots/kinds` | GET | `bots_routes.py` |
 | `/crew/bots/propose` | POST | `bots_routes.py` |
 | `/crew/bots/status` | GET | `bots_routes.py` |

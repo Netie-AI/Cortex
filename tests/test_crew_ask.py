@@ -530,3 +530,15 @@ def test_every_part_of_the_making_is_known() -> None:
 
     page = load_workbook(io.BytesIO(workbook))["Answer"]
     assert names == ["Answer", "Sources"] and [c.value for c in page[1]] == ["Item", "Sum (MYR)"] and page["B2"].value == 1200.5 and page["A2"].data_type == "s"
+
+
+def test_another_company_has_its_own(tmp_path: Path) -> None:
+    from CortexOS.crew import ask_routes
+
+    first = ask_store.prepare(tmp_path / "a")
+    ask_routes.put(first)
+    first.new_chat("ann", "Here")
+    ask_routes.put(ask_routes.prepare(tmp_path / "b"))
+    assert ask_store.current().chats("ann") == []
+    ask_routes.put(ask_routes.prepare(tmp_path / "a"))
+    assert [c["title"] for c in ask_store.current().chats("ann")] == ["Here"]
