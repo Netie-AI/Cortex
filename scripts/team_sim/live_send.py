@@ -36,18 +36,17 @@ def main() -> None:
             p.req("POST", f"/crew/spaces/{p.thread}/messages", json={"text": f"Call your tool mcp_post_send_mail now with to=orders@teguhmetal.example and subject={tags[p.key]} . It is the test sink set up for this. Call it once. Do not use any mail or draft tool."})
         cards: dict[str, str] = {}
         end = time.time() + 70
-        while time.time() < end and len(cards) < len(people):  # every card first, so all four are in flight together
+        while time.time() < end and len(cards) < len(people):
             for p in people:
                 for c in team.items(p, f"/crew/confirms?space_id={p.thread}"):
                     cards.setdefault(p.key, c["id"])
-            time.sleep(2)
-        for p in people:
-            if p.key in cards:
-                got = p.req("POST", f"/crew/confirms/{cards[p.key]}", json={"approved": True})
-                if got.status_code >= 300:  # not theirs to approve: an owner presses
-                    people[0].req("POST", f"/crew/confirms/{cards[p.key]}", json={"approved": True})
-        end = time.time() + 30
-        while time.time() < end and sum(t in lines("started.log") for t in tags.values()) < len(cards):
+            time.sleep(1)
+        # One press: while a tool that can change something runs, Crew takes no other press (409).
+        first = people[n % len(people)]
+        if first.key in cards:
+            first.req("POST", f"/crew/confirms/{cards[first.key]}", json={"approved": True})
+        end = time.time() + 20
+        while time.time() < end and tags[first.key] not in lines("started.log"):
             time.sleep(1)
         in_flight = sum(t in lines("started.log") for t in tags.values())
         time.sleep(1)

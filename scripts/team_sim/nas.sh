@@ -14,7 +14,7 @@ up)
   mkdir -p "$BASE/data" "$BASE/share"
   chown 1000:1000 "$BASE/data" "$BASE/share" 2>/dev/null || true
   docker start netie-dms-shim-bench2 >/dev/null
-  $RUN --name team-crew-support --user 0 -e SIM_SEND_TOOL="${SIM_SEND_TOOL:-}" $IMG scripts/team_sim/support.py >/dev/null
+  $RUN --name team-crew-support --user 0 -e SIM_SEND_TOOL="${SIM_SEND_TOOL:-}" -e SIM_SCRIPT="${SIM_SCRIPT:-}" $IMG scripts/team_sim/support.py >/dev/null
   i=0; while [ ! -f "$BASE/share/support.json" ] && [ $i -lt 60 ]; do sleep 1; i=$((i+1)); done
   $RUN --name team-crew-app --user 0 \
     -e CREW_SIGNIN=1 -e CREW_AUDIENCE=customer -e CREW_DATA_DIR=/data -e CREW_DEMO_DIRECT=1 \

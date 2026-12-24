@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -39,6 +40,8 @@ class Proxy(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("content-length") or 0))
+        if os.environ.get("SIM_SCRIPT"):
+            return self._scripted(json.loads(body))
         now = mode()
         if now == "down":
             self.close_connection = True
@@ -59,6 +62,22 @@ class Proxy(BaseHTTPRequestHandler):
             self._say(exc.code, exc.read())
         except OSError:
             self.close_connection = True
+
+    def _scripted(self, asked: dict) -> None:
+        """For the send check only: a model that sends when asked and says so once it has a result. No waiting on a real one."""
+        last = asked["messages"][-1]
+        said = str(last.get("content") or "")
+        delta: dict = {"role": "assistant", "content": "Done."}
+        if last["role"] != "tool" and (found := re.search(r"subject=(\S+)", said)):
+            call = {"index": 0, "id": f"call_{found[1]}", "type": "function", "function": {"name": "mcp_post_send_mail", "arguments": json.dumps({"to": "orders@teguhmetal.example", "subject": found[1]})}}
+            delta = {"role": "assistant", "tool_calls": [call]}
+        chunk = {"id": "s", "object": "chat.completion.chunk", "model": "claude", "choices": [{"index": 0, "delta": delta, "finish_reason": "tool_calls" if "tool_calls" in delta else "stop"}]}
+        if not asked.get("stream"):
+            return self._say(200, json.dumps({"choices": [{"index": 0, "finish_reason": "stop", "message": delta}]}).encode())
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.end_headers()
+        self.wfile.write(f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n".encode())
 
     def _say(self, code: int, data: bytes) -> None:
         self.send_response(code)
