@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import pytest
+
 from CortexOS.crew.llm import LLMResult, ToolCall
 
 from .conftest import wait_run_done
+
+pytestmark = pytest.mark.asyncio
 
 
 async def _run(rig, text: str) -> str:
