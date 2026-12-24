@@ -74,7 +74,7 @@ def apply_saved(data_dir: Path) -> None:
     global _kept_in
     _kept_in = data_dir
     for key, value in load_saved(data_dir).items():
-        if not os.environ.get(key):
+        if not os.environ.get(key) and key != "CURSOR_API_KEY":  # nothing here may use a Cursor key that lies about
             os.environ[key] = value
 
 
@@ -118,6 +118,10 @@ def _ai_key(key: str, value: str) -> dict[str, Any]:
 
 
 def _to_vault(key: str, value: str, near: dict[str, str]) -> dict[str, Any]:
+    if key == "CURSOR_API_KEY":
+        from CortexOS.crew.config import CURSOR_IS_NO_MODEL
+
+        return {"ok": False, "detail": CURSOR_IS_NO_MODEL}
     if key != "GMAIL_APP_PASSWORD":
         from CortexOS.crew import bots, openvault
 
@@ -234,8 +238,6 @@ def public_fields() -> list[dict[str, str]]:
         {"key": "OPENAI_API_KEY", "label": "OpenAI / compatible", "hint": "sk-..."},
         {"key": "CREW_OPENAI_BASE_URL", "label": "OpenAI-compatible base URL", "hint": "http://host/v1"},
         {"key": "CREW_ANTHROPIC_BASE_URL", "label": "Anthropic-compatible base URL", "hint": "https://host/anthropic"},
-        {"key": "CURSOR_API_KEY", "label": "Cursor", "hint": "cursor api key (routes grok-4.6 high, not fast)"},
-        {"key": "CREW_CURSOR_MODEL", "label": "Cursor model", "hint": "grok-4.6"},
         {"key": "GMAIL_IMAP_USER", "label": "Gmail IMAP user", "hint": "you@gmail.com"},
         {"key": "GMAIL_APP_PASSWORD", "label": "Gmail app password", "hint": "IMAP read; Crew never sends"},
         {"key": "GROQ_API_KEY", "label": "Groq", "hint": "gsk_... (vaulted, used via OpenVault)"},
@@ -253,6 +255,8 @@ def pin_provider(
 ) -> dict[str, Any]:
     """Persist the operator's host pick. Empty unpins. Never stores secrets."""
     updates: dict[str, str | None] = {}
+    if (provider or "").strip().lower() == "cursor":  # no model host: what was chosen before stays
+        return status(data_dir)
     if provider is not None:
         updates["CREW_PROVIDER"] = (provider or "").strip() or None
     if model is not None:

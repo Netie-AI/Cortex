@@ -1404,6 +1404,10 @@ class Completion:
     # The provider's ``finish_reason`` for the first choice, as sent ("" when
     # absent). ``length`` means the reply was cut off at ``max_tokens``.
     finish_reason: str = ""
+    # When every hop failed: OpenVault's own line on each, redacted. And the wait
+    # it named, from the body or ``Retry-After``. Both empty on an answer.
+    hops: tuple[str, ...] = ()
+    retry_after_s: int | None = None
 
 
 @contextmanager
@@ -1513,6 +1517,16 @@ def _error_message(body: Any) -> str:
     return ""
 
 
+def _failed_hops(body: Any) -> tuple[str, ...]:
+    """``error.details``: one line for each key OpenVault tried. The end of a line says how it ended."""
+    err = body.get("error") if isinstance(body, dict) else None
+    lines = err.get("details") if isinstance(err, dict) else None
+    if not isinstance(lines, list):
+        return ()
+    said = [redact(line, limit=4000) for line in lines[:12] if isinstance(line, str)]
+    return tuple(t if len(t) <= 300 else f"{t[:200]} ... {t[-90:]}" for t in said)
+
+
 # -- complete -------------------------------------------------------------------
 
 
@@ -1566,6 +1580,19 @@ def _operator_model(pin: str) -> str:
     return ""
 
 
+def _is_deepseek_id(model: str) -> bool:
+    """An id of DeepSeek's own API. ``vendor/deepseek-x`` is somebody else's host."""
+    return (model or "").strip().lower().startswith("deepseek-")
+
+
+def _thinking_off() -> dict[str, str]:
+    """DeepSeek thinks by default, and with ``tools`` answers 400 to a request that leaves out
+    the ``reasoning_content`` of an earlier turn (api-docs.deepseek.com/guides/thinking_mode/).
+    Cortex keeps no model's private reasoning, so it does not ask for any.
+    """
+    return {"type": "disabled"}
+
+
 def complete(
     task: str,
     messages: list[dict[str, Any]],
@@ -1581,8 +1608,13 @@ def complete(
     bearer: str | None = None,
     split: str = "",
     role: str = "",
+    thinking: bool = True,
 ) -> Completion:
     """One FreeRoute call. Refusals are named and stamped.
+
+    ``thinking=False`` asks a DeepSeek model not to think before it answers. With
+    ``tools`` that is sent either way: see ``_thinking_off``. Any other model, and
+    ``auto``, gets no such field.
 
     A learning-only store write that fails after the answer exists still
     returns that answer and sets ``stamp.learn_row_failed``. Spend, budget,
@@ -1683,6 +1715,8 @@ def complete(
     if tools:
         body["tools"] = tools
         body["tool_choice"] = "auto"
+    if (tools or not thinking) and _is_deepseek_id(chosen.requested):
+        body["thinking"] = _thinking_off()
     if local_only_enabled():
         body.update(freeroute_ov_local.local_only_request_fields())
     # OpenVault #81. JSON true only. Omitted when the flag is off so the
@@ -1771,6 +1805,7 @@ def complete(
         try:
             choice = (data.get("choices") or [{}])[0] or {}
             message = dict(choice.get("message") or {})
+            message.pop("reasoning_content", None)  # private to the model: no caller shows, keeps or logs it
             finish_reason = str(choice.get("finish_reason") or "")
         except (IndexError, TypeError, AttributeError):
             message = {}
@@ -1885,6 +1920,8 @@ def complete(
         reason=reason,
         finish_reason=finish_reason,
         usage=usage,
+        hops=_failed_hops(data) if status != 200 else (),
+        retry_after_s=_retry_after_s(data, response_headers) if status != 200 else None,
     )
 
 

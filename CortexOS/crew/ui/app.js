@@ -98,8 +98,8 @@ function stepText(m) {
   return { text: bad ? "Not done: " + said.charAt(0).toLowerCase() + said.slice(1) : said, bad, more: bad ? m.content : t === "table_calc" ? a.sql || a.query || "" : t === "ask_business" ? a.question || "" : "" };
 }
 function notice(m) {
-  const raw = m.content || "";
-  const rule = [[/no model provider|not configured|not armed|unarmed/i, "No AI model is connected yet, so your helper cannot answer."], [/budget exhausted|step budget/i, "Your helper reached its work limit for one message. Tell it to carry on, or ask for something smaller."], [/cut off after/i, "A teammate ran out of time. Its part is missing from the answer above."], [/timed? ?out|timeout/i, "The AI model took too long to answer."], [/run (failed|crashed)|model call failed/i, "Something went wrong before your helper could finish."]].find(([r]) => r.test(raw));
+  const raw = m.content || "", own = /^Run failed: (The AI [^\n]+)\n/.exec(raw); // model_words.py: one sentence, then the technical line
+  const rule = own ? [0, own[1]] : [[/no model provider|not configured|not armed|unarmed/i, "No AI model is connected yet, so your helper cannot answer."], [/budget exhausted|step budget/i, "Your helper reached its work limit for one message. Tell it to carry on, or ask for something smaller."], [/cut off after/i, "A teammate ran out of time. Its part is missing from the answer above."], [/timed? ?out|timeout/i, "The AI model took too long to answer."], [/run (failed|crashed)|model call failed/i, "Something went wrong before your helper could finish."]].find(([r]) => r.test(raw));
   const retry = rule && /failed|crashed|time|budget/i.test(raw);
   return `<div class="note${rule ? " note--bad" : ""}"><p>${esc(rule ? rule[1] : raw)}</p>${rule ? `<details><summary>Details</summary>${esc(raw)}</details>` : ""}${retry ? `<button class="btn" type="button" data-retry>Try again</button>` : ""}</div>`;
 }
@@ -123,6 +123,7 @@ function askCard(c) {
   else if (t === "pointer_act") { title = "Plan this on your computer?"; body = `<p><q>${esc(a.instruction)}</q></p><p class="mute">Low-risk steps run now. Clicks and opening apps come back to you first.</p>`; }
   else if (t === "job_tokens") { title = `This job has used ${esc(Number(a.used).toLocaleString())} tokens. Go on?`; body = `<p class="mute">The whole team is paused until you answer. If you stop, saved files stay.</p>`; yes = `Go on, up to ${esc(Number(a.more).toLocaleString())} more`; no = "Stop the job here"; }
   else if (t === "desktop_do" && Array.isArray(a.plain)) { title = `Do ${a.plain.length === 1 ? "this" : "these " + a.plain.length + " steps"} on your computer?`; body = `${a.where ? `<p><b>${esc(a.where)}</b></p>` : ""}<ol>${a.plain.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>`; yes = a.plain.length === 1 ? "Allow this step" : `Allow these ${a.plain.length} steps`; }
+  else if (t === "coding_job_start") { title = "Start this coding job at Cursor?"; body = `<p><b>${esc(a.repository)}</b>, from the branch ${esc(a.from_branch)}</p><pre>${esc(a.task)}</pre><p class="mute">${esc(a.good_to_know)}</p>`; yes = "Start the job"; no = "Don't start"; }
   else if (t === "web_fetch") { title = "Open this web page?"; body = `<p>${esc(a.url)}</p>`; }
   return `<article class="ask"><h2>${title}</h2>${body}<div class="ask__do"><button class="btn btn--main" type="button" data-ask="${esc(c.id)}" data-do="yes">${yes}</button><button class="btn" type="button" data-ask="${esc(c.id)}" data-do="no">${no}</button>${login ? `<button class="btn" type="button" data-ask="${esc(c.id)}" data-do="me">I'll do it myself</button>` : ""}</div></article>`;
 }
@@ -145,7 +146,7 @@ function drawTop() {
 }
 function drawStatus() {
   const s = S.status; if (!s) return;
-  $("status").innerHTML = s.model_ok ? `AI model connected<br>${s.pointer?.available ? "Computer control ready" : "Computer control off"}` : `<b>AI model not connected</b><br>${esc(s.model_detail || "")}`;
+  $("status").innerHTML = s.model_ok ? `${s.simulated ? `<b>${esc(s.model_detail)}</b>` : "AI model connected"}<br>${s.pointer?.available ? "Computer control ready" : "Computer control off"}` : `<b>AI model not connected</b><br>${esc(s.model_detail || "")}`;
 }
 function near() { const l = $("log"); return l.scrollHeight - l.scrollTop - l.clientHeight < 120; }
 function drawLog(stick) {

@@ -57,3 +57,42 @@ private. Pictures of pages need the `scans` extra; the lock files still have to 
 DeepSeek works with tools and thinking as its documentation says. Cursor is an agent service for code, not a chat model: it is offered
 as a connection the company makes with its **own** key, never a key found on the computer. Cursor's terms do not let one person's plan serve
 customers. A stand-in model for tests says that it is one.
+
+### Part R, as built
+
+**DeepSeek.** Crew asks it not to think. Thinking is on by default there, and a request with tools must then carry the `reasoning_content` of
+every earlier turn, or it is a 400 ([thinking mode](https://api-docs.deepseek.com/guides/thinking_mode/)). Crew rebuilds earlier turns from the
+conversation a person sees, which never holds a model's private reasoning, so sending it back would mean storing it. Reasoning that comes anyway
+is dropped at once: not shown, not kept, not logged. Both ways to a model do this. A call that goes to `auto` relies on OpenVault for it
+(OpenVault #248).
+
+**When it does not answer**, a person reads one sentence, with the technical line under Details (`model_words.py`): no money left (402), too many
+requests with the wait when one was named (429), broken for now (500, 503), key, model, too slow, not reachable, empty, cut off. Busy, broken or
+empty is asked once more: the same model, before a word was heard, and only when the wait is 20 seconds or less. No other provider is tried by
+Crew. An answer that hits the length limit says so at its end. A tool call whose fields are not valid JSON does not run; the model is told and
+writes it again.
+
+**Cursor** is out of the list of models, because `api.cursor.com` starts agents and has no chat address. A setting that still names it gets a
+sentence. `CURSOR_API_KEY` is not read from the environment or from Crew's own file any more, and no longer copied into OpenVault. What it is now:
+coding jobs (`connections_cursor.py`, owner routes under `/crew/cursor`), off unless `CREW_CURSOR_JOBS=1`. An owner gives the company's own key,
+which goes to OpenVault, and names the repositories. A helper may ask for a job; a person sees the task, the repository and that it costs money,
+and says yes each time. An approval that is remembered for other tools does not count here. The job comes back with its state, link and branches,
+and opens no pull request by itself. **Not tried with a real key.** There is no page for connecting it yet, only the routes.
+
+**Stand-in** (`python -m tests.stand_in_model --port 8199`, settings in its first lines): `stand-in-simulated`, simple rules, no AI. The app names it
+where it says that a model is connected, and each of its answers ends with a line that says so.
+
+**What a job costs.** The eval in PR #589 used about 33,000 to 42,000 tokens for one helper task, in 3 to 4 calls (counted as characters / 4, so an
+estimate, and too low for Chinese). It gives no split. Below, 2,000 of them are taken as written and the rest as read, with nothing from the cache, so a real
+loop, which sends the same beginning again, should cost less. Prices from [DeepSeek's page](https://api-docs.deepseek.com/quick_start/pricing), read
+24 December 2026, in USD per million tokens (read without cache / written).
+
+| Route | Price off-peak | Price peak | One task off-peak | One task peak | 1,000 tasks, peak |
+|---|---|---|---|---|---|
+| DeepSeek Flash (`deepseek-flash`, the default) | 0.15 / 0.60 | 0.30 / 1.20 | $0.006 to $0.007 | $0.012 to $0.014 | $12 to $14 |
+| DeepSeek Pro (`deepseek-v4-pro`) | 0.66 / 1.98 | 1.32 / 3.96 | $0.024 to $0.030 | $0.049 to $0.061 | $49 to $61 |
+| Cursor coding job | the company's own Cursor plan | the same | not comparable: another kind of work, billed by Cursor | | |
+| Stand-in | nothing | nothing | nothing | nothing | nothing |
+
+Through OpenVault or directly, DeepSeek charges the same. Peak is 01:00 to 04:00 and 06:00 to 10:00 UTC, Monday to Friday, except Chinese public
+holidays: 09:00 to 12:00 and 14:00 to 18:00 in Malaysia and Singapore. That is most of a working day, so quote peak prices.

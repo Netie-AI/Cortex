@@ -13,7 +13,6 @@ rows, they never spend.
 
 from __future__ import annotations
 
-import json
 import os
 import time
 from pathlib import Path
@@ -21,7 +20,9 @@ from typing import Any
 
 import httpx
 
-from CortexOS.crew.llm import LLMError, LLMResult, ToolCall, _parse_args
+from CortexOS.crew import model_words
+from CortexOS.crew.config import CURSOR_IS_NO_MODEL
+from CortexOS.crew.llm import LLMError, LLMResult, ToolCall, _call, checked, failed
 from CortexOS.integrations import freeroute as core
 from CortexOS.integrations import openvault_client
 
@@ -41,8 +42,14 @@ def cursor_model() -> str:
 
 
 def cursor_key_status() -> dict[str, Any]:
-    """Public Cursor key presence. Never returns the secret."""
-    secret = os.environ.get("CURSOR_API_KEY", "").strip()
+    """For the operator's own desk: is there a Cursor key in this process. Never returns the secret.
+
+    Nothing in Crew uses that key. In the customer app it is not even looked at: a key that happens
+    to be on the computer belongs to somebody, and that is not the company.
+    """
+    from CortexOS.crew import bots
+
+    secret = "" if bots.customer_mode() else os.environ.get("CURSOR_API_KEY", "").strip()
     return {
         "configured": bool(secret),
         "chars": len(secret),
@@ -103,18 +110,35 @@ def require_live(timeout: float = 1.5) -> dict[str, Any]:
     return snap
 
 
-def _tools_from_choice(message: dict[str, Any]) -> list[ToolCall]:
+def _tools_from_choice(message: dict[str, Any], finish_reason: str = "") -> list[ToolCall]:
     calls: list[ToolCall] = []
     for i, tc in enumerate(message.get("tool_calls") or []):
         fn = tc.get("function") or {}
         calls.append(
-            ToolCall(
-                id=str(tc.get("id") or f"call_{i}"),
-                name=str(fn.get("name") or ""),
-                args=_parse_args(fn.get("arguments")),
-            )
+            _call(str(tc.get("id") or f"call_{i}"), str(fn.get("name") or ""), fn.get("arguments"), finish_reason)
         )
     return calls
+
+
+def _refusal(completion: core.Completion, requested: str) -> LLMError:
+    """What OpenVault answered, as a sentence for the person and its own reason below it.
+
+    Its reason stays the only text where the sentence would be about the wrong thing: OpenVault
+    is locked, not reachable, not armed, or its own policy or budget said no.
+    """
+    status = completion.stamp.status if completion.stamp else None
+    detail = "; ".join([completion.reason, *completion.hops])
+    if status == 200:
+        kind = model_words.empty_kind(completion.finish_reason)
+    elif status in {429, 500, 502, 503, 504} and not completion.reason.startswith(core.LOCAL_ONLY_ENV):
+        kind = model_words.kind_of_hops(completion.hops) or (model_words.BUSY if status == 429 else "")
+        if not kind and status in {500, 502, 504}:
+            kind = model_words.DOWN
+    else:
+        kind = model_words.REQUEST if status == 400 else ""
+    if not kind:
+        return LLMError(completion.reason)
+    return failed(kind, detail, model="openvault/" + requested, wait_s=completion.retry_after_s)
 
 
 async def chat(
@@ -149,9 +173,10 @@ async def chat(
         tools=tools,
         pin=pin,
         pin_source=pin_source if pin else "",
+        thinking=False,
     )
     if not completion.ok:
-        raise LLMError(completion.reason)
+        raise _refusal(completion, requested)
     usage = completion.usage
     cost = usage.get("cost") or usage.get("total_cost") or usage.get("cost_usd")
     try:
@@ -159,14 +184,17 @@ async def chat(
     except (TypeError, ValueError):
         cost_usd = None
     message = completion.message
-    return LLMResult(
-        text=completion.text,
-        tool_calls=_tools_from_choice(message),
-        finish_reason="tool_calls" if message.get("tool_calls") else "stop",
-        prompt_tokens=usage.get("prompt_tokens"),
-        completion_tokens=usage.get("completion_tokens"),
-        cost_usd=cost_usd,
-        model=completion.stamp.served if completion.stamp else "",
+    finish = completion.finish_reason or ("tool_calls" if message.get("tool_calls") else "stop")
+    return checked(
+        LLMResult(
+            text=completion.text,
+            tool_calls=_tools_from_choice(message, finish),
+            finish_reason=finish,
+            prompt_tokens=usage.get("prompt_tokens"),
+            completion_tokens=usage.get("completion_tokens"),
+            cost_usd=cost_usd,
+            model=completion.stamp.served if completion.stamp else "",
+        )
     )
 
 
@@ -175,7 +203,7 @@ _ENV_TO_PROVIDER: dict[str, str] = {
     "OPENROUTER_API_KEY": "openrouter",
     "DEEPSEEK_API_KEY": "deepseek",
     "OPENAI_API_KEY": "openai",
-    "CURSOR_API_KEY": "custom",
+    # CURSOR_API_KEY is not here: api.cursor.com is no model host, so FreeRoute could only fail on it.
     "XAI_API_KEY": "custom",
     "GROQ_API_KEY": "groq",
     "GOOGLE_API_KEY": "google",
@@ -387,6 +415,8 @@ def arm_source(label: str, armed: bool, *, slug: str | None = None) -> dict[str,
         needle = "openai-compatible"
     if needle in {"ov", "vault"}:
         needle = "openvault"
+    if needle == "cursor" and armed:
+        return {"ok": False, "detail": CURSOR_IS_NO_MODEL, "armed": False}
     if needle == "openvault":
         return {
             "ok": False,
@@ -444,15 +474,14 @@ def upsert_env_key(env_key: str, secret: str) -> dict[str, Any]:
     secret = secret.strip()
     if not secret:
         return {"ok": False, "detail": "empty secret"}
+    if env_key == "CURSOR_API_KEY":
+        return {"ok": False, "detail": CURSOR_IS_NO_MODEL}
     provider = _ENV_TO_PROVIDER.get(env_key, "custom")
     payload: dict[str, Any] = {
         "env_key": env_key,
         "secret": secret,
         "label": env_key,
     }
-    if env_key == "CURSOR_API_KEY":
-        payload["base_url"] = os.environ.get("CREW_CURSOR_BASE_URL", "https://api.cursor.com/v1")
-        payload["provider"] = "custom"
     try:
         with httpx.Client(timeout=8.0) as client:
             resp = client.post(f"{base_url()}/api/keyvault/upsert", json=payload)
@@ -491,48 +520,6 @@ def push_env_keys() -> dict[str, Any]:
         else:
             errors.append(f"{env_key}:{result.get('detail')}")
     return {"ok": not errors, "pushed": pushed, "errors": errors}
-
-
-def ingest_cursor_from_files(root: Path | None = None) -> dict[str, Any]:
-    """Find CURSOR_API_KEY on disk or env and vault it. Never returns the secret."""
-    secret = os.environ.get("CURSOR_API_KEY", "").strip()
-    source = "env" if secret else ""
-    root = root or Path(os.environ.get("CREW_ROOT") or Path(__file__).resolve().parents[2])
-    if not secret:
-        keys_path = root / "data" / "crew" / "keys.json"
-        if keys_path.is_file():
-            try:
-                blob = json.loads(keys_path.read_text(encoding="utf-8"))
-                cand = blob.get("CURSOR_API_KEY") if isinstance(blob, dict) else None
-                if isinstance(cand, str) and cand.strip():
-                    secret, source = cand.strip(), "keys.json"
-            except (OSError, ValueError):
-                pass
-    if not secret:
-        for rel in (".env", ".env.local", "cursor.env"):
-            path = root / rel
-            if not path.is_file():
-                continue
-            try:
-                text = path.read_text(encoding="utf-8")
-            except OSError:
-                continue
-            for line in text.splitlines():
-                stripped = line.strip()
-                if stripped.startswith("CURSOR_API_KEY="):
-                    cand = stripped.split("=", 1)[1].strip().strip("'\"")
-                    if cand:
-                        secret, source = cand, rel
-                        break
-            if secret:
-                break
-    if not secret:
-        return {"ok": False, "detail": "CURSOR_API_KEY not found on disk or env"}
-    os.environ["CURSOR_API_KEY"] = secret
-    result = upsert_env_key("CURSOR_API_KEY", secret)
-    result["source"] = source
-    result["chars"] = len(secret)
-    return result
 
 
 def ingest_csv_drop(path: Path) -> dict[str, Any]:

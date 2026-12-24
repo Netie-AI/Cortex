@@ -30,8 +30,10 @@ from CortexOS.crew import (
     a2a,
     bots,
     companies,
+    connections_cursor,
     detect,
     life,
+    model_words,
     pointer_bridge,
     pointer_hands,
     policy,
@@ -44,7 +46,8 @@ from CortexOS.crew import (
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew import memory as crew_memory
 from CortexOS.crew.approvals import ApprovalBook
-from CortexOS.crew.config import CrewSettings, active_provider
+from CortexOS.crew.config import CrewSettings, active_provider, why_no_model
+from CortexOS.crew.connections import ConnectionProblem
 from CortexOS.crew.engine_bridge import EngineBridge
 from CortexOS.crew.events import EventBus
 from CortexOS.crew.laptop import LaptopTools
@@ -396,7 +399,7 @@ class CrewRuntime:
                 self.bus.emit(space_id, "message", {"message": sysmsg})
                 return {"error": note}
         elif active_provider() is None and not (space.get("model") or "").strip():
-            note = (
+            note = why_no_model() or (
                 "No model provider is configured. Start OpenVault on :5000 (keys stay there),"
                 " paste a key in Providers, or set CREW_MODEL / an *_API_KEY, then retry."
             )
@@ -1404,7 +1407,7 @@ class CrewRuntime:
         try:
             return await self._llm(model, messages, stream_cb=cb, **how)
         except LLMError as exc:
-            if spoke or not _LINE_DROPPED.search(str(exc)):
+            if spoke or exc.kind or not _LINE_DROPPED.search(str(exc)):  # with a kind, ``llm.chat`` has already tried again
                 raise
             log.warning("crew: the line to the model dropped before a word, once more")
             await asyncio.sleep(RETRY_AFTER_S)
@@ -1525,7 +1528,7 @@ class CrewRuntime:
         except LLMError as exc:
             self._fail_agent(row["id"], str(exc))
             self._deliver_a2a(
-                ctx, row, "Manager", f"I failed: {exc}", kind=a2a.REPORT, ended="failed"
+                ctx, row, "Manager", f"I failed: {exc.plain}", kind=a2a.REPORT, ended="failed"
             )
         except Exception as exc:  # noqa: BLE001
             self._fail_agent(row["id"], f"{type(exc).__name__}: {exc}")
@@ -1706,7 +1709,7 @@ class CrewRuntime:
                         payload={
                             "text": result.text or "",
                             "tool_calls": [
-                                {"id": tc.id, "name": tc.name, "args": tc.args}
+                                {"id": tc.id, "name": tc.name, "args": tc.args, **({"problem": tc.problem} if tc.problem else {})}
                                 for tc in result.tool_calls
                             ],
                             "provider": ctx.turn_provider,
@@ -1723,6 +1726,8 @@ class CrewRuntime:
                 continue
 
             text = result.text.strip()
+            if text and result.finish_reason == "length":
+                text += "\n\n" + model_words.CUT_OFF
             # Something may have arrived while this agent was producing its
             # answer. Finishing now would leave it unread in the mailbox, so
             # take it and keep going; the step budget still bounds the loop,
@@ -1806,6 +1811,17 @@ class CrewRuntime:
         """
         finished: str | None = None
         for tc in calls:
+            if tc.problem:
+                # The model wrote fields that cannot be read. Running it without them could do something else.
+                content = f"TOOL ERROR: {tc.name or 'this tool'} did not run: {tc.problem}"
+                self._persist_tool(ctx, row, tc.name or "tool", {}, content)
+                messages.append({"role": "tool", "tool_call_id": tc.id, "content": content})
+                if is_manager:
+                    self.store.add_run_step(
+                        ctx.id, ctx.space_id, row["id"], step=step_no, kind="result", tool_call_id=tc.id,
+                        payload={"name": tc.name, "outcome": content},
+                    )  # fmt: skip
+                continue
             note = ""
             if bots.customer_mode():
                 args, extra = bots.fit_args(self._toolspecs(is_manager, row), tc.name, tc.args)
@@ -2539,6 +2555,9 @@ class CrewRuntime:
             if name in policy.GATED_TOOLS:
                 self._persist_tool(ctx, row, name, args, f"DENIED: {reason}")
             return f"DENIED: {reason}"
+
+        if name in {connections_cursor.START, connections_cursor.LOOK}:
+            return await self._coding_job(ctx, row, name, args)
 
         if name == "netie_board":
             agent = row
@@ -3424,6 +3443,24 @@ class CrewRuntime:
         ctx.tasks.add(task)
         task.add_done_callback(ctx.tasks.discard)
 
+    async def _coding_job(self, ctx: RunContext, row: dict[str, Any], name: str, args: dict[str, Any]) -> str:
+        """A job at Cursor. A start always waits for a person: there is no grant to look at here, on purpose."""
+        try:
+            if not bots.customer_mode():
+                raise ConnectionProblem("Coding jobs with Cursor belong to the customer app.")
+            if name == connections_cursor.LOOK:
+                text = connections_cursor.told(await asyncio.to_thread(connections_cursor.look, str(args.get("job") or "")))
+            else:
+                args = connections_cursor.card(args)  # the card shows this, and only this is sent
+                if await self._await_confirm(ctx, row, name, args) != "approved":
+                    text = "DENIED: the person did not say yes, so no job was started. Do not ask again unless they bring it up."
+                else:
+                    text = connections_cursor.told(await asyncio.to_thread(connections_cursor.start, args, row["name"]))
+        except (ConnectionProblem, vault_client.VaultProblem) as exc:
+            text = f"DENIED: {exc}"
+        self._persist_tool(ctx, row, name, args, text)
+        return text
+
     # -- confirm gate ------------------------------------------------------
 
     async def _await_confirm(
@@ -4015,6 +4052,7 @@ def _replay_steps(
                     id=str(c.get("id")),
                     name=str(c.get("name")),
                     args=dict(c.get("args") or {}),
+                    problem=str(c.get("problem") or ""),
                 )
                 for c in payload.get("tool_calls") or []
             ]

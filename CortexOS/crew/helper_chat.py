@@ -44,6 +44,8 @@ _DID: dict[str, tuple[str, bool]] = {
     "flow_state": ("Looked at how the work is drawn", False),
     "computer_see": ("Looked at a web page", False),
     "computer_do": ("Worked on its computer", True),
+    "coding_job_start": ("Asked for a coding job", True),
+    "coding_job_look": ("Looked at a coding job", False),
     "computer_run": ("Ran a program on its computer", True),
     "computer_files": ("Used the files of its computer", False),
     "stock_find": ("Asked the warehouse", False),
@@ -214,7 +216,7 @@ class Chat:
                 close({"kind": "said", "id": m["id"], "seq": m["seq"], "at": at, "text": team_room._said(m["content"])[0], "good": m["id"] in good, "real": True})
             elif role == "system":
                 raw = str(m["content"] or "")
-                words = next((w for pattern, w in team_room._NOTES if pattern.search(raw)), "")
+                words = team_room.note_words(raw)
                 if words:
                     close()
                     out.append({"kind": "note", "id": m["id"], "at": at, "text": words, "retry": bool(re.search(r"failed|crashed|no model provider|not configured|picked up", raw, re.I))})

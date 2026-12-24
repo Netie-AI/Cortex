@@ -39,7 +39,6 @@ def test_no_keys_means_no_active_provider_and_says_so(clean_env: pytest.MonkeyPa
         "explicit",
         "openvault",
         "anthropic",
-        "cursor",
         "openrouter",
         "xai",
         "deepseek",
@@ -134,13 +133,12 @@ def test_login_wall_is_takeover_not_silent_type() -> None:
     assert policy.needs_takeover("click", {"x": 10, "y": 20}) is False
 
 
-def test_cursor_key_defaults_to_grok_46_not_fast(clean_env: pytest.MonkeyPatch) -> None:
+def test_a_cursor_key_arms_no_model(clean_env: pytest.MonkeyPatch) -> None:
     clean_env.setenv("CURSOR_API_KEY", "x")
-    active = config.active_provider()
-    assert active is not None
-    assert active.label == "cursor"
-    assert active.model == "openai/grok-4.6"
-    assert "fast" not in active.model
+    assert config.active_provider() is None
+    assert config.why_no_model() == ""
+    clean_env.setenv("CREW_PROVIDER", "cursor")
+    assert "it is not one" in config.why_no_model()
 
 
 def test_provider_pin_does_not_fall_through(clean_env: pytest.MonkeyPatch) -> None:

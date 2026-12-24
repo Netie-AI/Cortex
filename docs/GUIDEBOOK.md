@@ -490,8 +490,9 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_COMPUTERS_TOKEN_FILE` | `computers.py` |
 | `CREW_CONTEXT_BUDGET_TOKENS` | `compact.py` |
 | `CREW_CONTROL_URL` | `appshell.py` |
-| `CREW_CURSOR_BASE_URL` | `config.py`, `keys.py`, `openvault.py` |
-| `CREW_CURSOR_MODEL` | `config.py`, `keys.py`, `openvault.py` |
+| `CREW_CURSOR_BASE_URL` | `keys.py` |
+| `CREW_CURSOR_JOBS` | `connections_cursor.py` |
+| `CREW_CURSOR_MODEL` | `keys.py`, `openvault.py` |
 | `CREW_DATA_DIR` | `config.py` |
 | `CREW_DECK_URL` | `care.py`, `outputs.py` |
 | `CREW_DEEPSEEK_BASE_URL` | `config.py`, `keys.py` |
@@ -537,7 +538,6 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_PORT` | `config.py`, `pointer_hands.py` |
 | `CREW_PROVIDER` | `config.py`, `keys.py` |
 | `CREW_RESUME_RUNS` | `runtime.py` |
-| `CREW_ROOT` | `openvault.py` |
 | `CREW_ROUTINES` | `bots.py` |
 | `CREW_RUNTIME` | `board.py` |
 | `CREW_RUNTIME_BACKEND` | `config.py` |
@@ -555,7 +555,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_VIDEO_WORKERS` | `video.py` |
 | `CREW_VOICE_DIR` | `film_voice.py` |
 | `CREW_XAI_MODEL` | `config.py`, `keys.py` |
-| `CURSOR_API_KEY` | `config.py`, `keys.py`, `openvault.py` |
+| `CURSOR_API_KEY` | `keys.py`, `openvault.py` |
 | `DEEPSEEK_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
 | `DMS_API_KEY` | `engine_bridge.py` |
 | `DMS_L2_ENABLED` | `l2_serve.py` |
@@ -726,6 +726,10 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/constructor/say` | POST | `constructor_routes.py` |
 | `/crew/constructor/start` | POST | `constructor_routes.py` |
 | `/crew/constructor` | GET | `constructor_routes.py` |
+| `/crew/cursor/connect` | POST | `cursor_routes.py` |
+| `/crew/cursor/forget` | POST | `cursor_routes.py` |
+| `/crew/cursor/jobs/{job_id}/look` | POST | `cursor_routes.py` |
+| `/crew/cursor` | GET | `cursor_routes.py` |
 | `/crew/docs/figures` | GET | `docs_routes.py` |
 | `/crew/docs/files/{file_id}/back` | POST | `docs_routes.py` |
 | `/crew/docs/files/{file_id}/doc` | POST | `docs_routes.py` |

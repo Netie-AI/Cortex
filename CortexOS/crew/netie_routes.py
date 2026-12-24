@@ -267,7 +267,7 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
                 text, _cut = team_room._said(m["content"])
                 row |= {"kind": "netie", "who": NETIE, "text": _FILE.sub("", text).strip(), "files": list(dict.fromkeys(_FILE.findall(m["content"])))}
             elif m["role"] == "system":
-                words = next((w for pattern, w in team_room._NOTES if pattern.search(m["content"] or "")), "")
+                words = team_room.note_words(m["content"])
                 if not words:
                     continue
                 row |= {"kind": "note", "who": "", "text": words}
