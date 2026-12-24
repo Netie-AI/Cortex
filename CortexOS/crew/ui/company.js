@@ -350,7 +350,7 @@ const Co = (() => {
     document.querySelectorAll("#rail a").forEach((a) => a === to ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")); slide();
   }
   function bar(r, inner) {
-    const deep = !!r.id && !["setup", "helpers", "messages"].includes(r.page) && !(r.page === "docs" && ["files", "snippets", "forms"].includes(r.id)), name = inner?.querySelector(deep ? "[data-record]" : "h1[data-record]")?.textContent || pages[r.page]?.title || "Helpers";
+    const deep = !!r.id && !["setup", "helpers", "messages"].includes(r.page) && !(r.page === "docs" && ["files", "snippets", "forms"].includes(r.id)), name = inner?.querySelector(deep ? "[data-record]" : "h1[data-record]")?.textContent || (r.page === "docs" && Co.menu?.nameOf(r.id === "files" ? "docs/files" : "docs")) || pages[r.page]?.title || "Helpers";
     $("barName").textContent = name; $("barBack").hidden = !deep; document.body.classList.toggle("has-title", !deep && !["today", "calendar"].includes(r.page) && !inner?.querySelector("h1[data-record]")); const up = pages[r.page]?.up?.(r) || pages[r.page]?.under || r.page; $("barBack").href = "#/" + up; $("barBack").setAttribute("aria-label", "Back to " + (pages[up.split("/")[0]]?.title || "the list")); $("bar").classList.remove("is-over");
   }
   async function show(fresh_) {

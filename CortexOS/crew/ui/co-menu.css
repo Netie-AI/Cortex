@@ -23,7 +23,7 @@
 button.chip { border: 0; cursor: pointer; }
 
 /* ---- the Netie chat of a personal workspace: large and calm ---- */
-body[data-edition="personal"] .nt-write textarea { min-height: 64px; font-size: 16px; }
+body[data-edition="personal"] .nt-write textarea { font-size: 16px; }
 .nt-hello { grid-template-columns: minmax(0, 1fr); } .nt-ideas { min-width: 0; max-width: 100%; } .nt-ideas .btn { max-width: 100%; height: auto; white-space: normal; text-align: left; }
 
 /* ---- the sheet of a phone comes up from the foot ---- */

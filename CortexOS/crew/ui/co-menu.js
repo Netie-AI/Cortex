@@ -36,7 +36,7 @@
     if (!rail.querySelector('a[data-go="docs/files"]')) { const a = rail.querySelector('a[data-page="docs"]').cloneNode(true); delete a.dataset.page; a.dataset.go = "docs/files"; a.href = "#/docs/files"; a.hidden = false; a.querySelector("span").textContent = "Files"; a.querySelector("path").setAttribute("d", "M4 6.5h5.500l2 2.500H20v10H4z"); rest.before(a); }
     for (const a of rail.querySelectorAll("a[data-page], a[data-go]")) {
       const p = a.dataset.page || a.dataset.go, span = a.querySelector("span"); if (p === "tools") continue;
-      span.dataset.name ??= span.textContent; span.textContent = NAMED[Co.edition]?.[p] || span.dataset.name; a.classList.add("rail__off"); a.classList.toggle("rail__tab", TABS[Co.edition].includes(p));
+      span.dataset.name ??= span.textContent; span.textContent = (Object.hasOwn(NAMED[Co.edition] || {}, p) && NAMED[Co.edition][p]) || span.dataset.name; a.classList.add("rail__off"); a.classList.toggle("rail__tab", TABS[Co.edition].includes(p));
     }
     for (const p of [...MAIN[Co.edition], ...ws.pins.filter((x) => !inMenu(x))]) if (there(p)) { const a = link(p); a.classList.remove("rail__off"); rest.before(a); }
     Co.mark(); Co.count();
