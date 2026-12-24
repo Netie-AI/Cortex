@@ -44,7 +44,6 @@ def _writer() -> Person:
     return who
 
 
-_kit = json_with_words("part", "name", "address")
 _body = json_with_words("kind", "ref", "cost", "currency", "from_at", "to_at", "place", "version", "on")
 
 
@@ -85,11 +84,11 @@ def build_machines_router(crew: CrewApp) -> APIRouter:
         """The sensors whose wiring is known here."""
         return {"parts": sensors.offered()}
 
-    @router.post("/sensors")
-    def sensor(body: dict[str, Any] = Depends(_kit), who: Person = Depends(_writer)) -> dict[str, Any]:
+    @router.get("/sensors/kit")
+    def sensor(part: str = "", name: str = "", address: str = "", who: Person = Depends(_writer)) -> dict[str, Any]:
         """The wiring, the program and the lines of the sheet for one new sensor. Nothing is kept and nothing is sent anywhere."""
         with _plain():
-            return sensors.kit(body.get("part"), body.get("name"), body.get("address"))
+            return sensors.kit(part, name, address)
 
     @router.post("/try", status_code=201)
     def start_try(who: Person = Depends(_writer)) -> dict[str, Any]:

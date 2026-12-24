@@ -74,7 +74,7 @@
     const form = Co.form({
       title: "Add a sensor", intro: "Type the part number printed on it. You get the wiring, the program for a small ESP32 board, and the line that Netie reads it with.", ok: "Show me how",
       fields: [{ name: "part", label: "Part number", hint: "Such as DHT22, HX711 or 4-20 mA", max: 80 }, { name: "name", label: "What you call it", hint: "Such as Cold room 1", max: 60 }, { name: "address", label: "Its address in your network", hint: "Such as 192.168.1.50. Keep this address for the board in your router", max: 120 }],
-      submit: async (_, now) => { const k = await api("/machines/sensors", { json: now }); document.getElementById("coBox").close(); sensorKit(k); return false; },
+      submit: async (_, now) => { const k = await api("/machines/sensors/kit" + Co.qs(now)); document.getElementById("coBox").close(); sensorKit(k); return false; },
     });
     form.append(list); form.elements.part.setAttribute("list", "mcParts");
   }
