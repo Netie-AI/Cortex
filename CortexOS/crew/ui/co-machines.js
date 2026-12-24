@@ -53,7 +53,7 @@
     const at = document.activeElement?.id === "mcFind" ? document.activeElement.selectionStart : null, top = D.machines.filter((c) => c.order < 2), shown = all ? top : top.slice(0, 6), many = D.machines.length > 24, low = find.trim().toLowerCase();
     const lanes = new Map(); for (const c of D.machines) { if (low && !`${c.name} ${c.line} ${c.area} ${c.id}`.toLowerCase().includes(low)) continue; const k = (D.sites > 1 ? c.site + ", " : "") + (c.line || c.area || "The floor"); if (!lanes.has(k)) lanes.set(k, []); lanes.get(k).push(c); }
     const name = new Intl.Collator("en", { numeric: true }).compare;
-    fill(el, Co.head("Machines", null, btn("Ask about the machines", () => Co.askAbout("the machines"), { class: "btn--quiet only-wide" })), lines(), top.length === 1 ? hero(top[0]) : h("p", { class: "mc-said" }, D.said),
+    fill(el, Co.head("Machines", null, D.can_change && btn("Add a sensor", () => Co.act(newSensor)), btn("Ask about the machines", () => Co.askAbout("the machines"), { class: "btn--quiet only-wide" })), lines(), top.length === 1 ? hero(top[0]) : h("p", { class: "mc-said" }, D.said),
       top.length > 1 && h("ul", { class: "mc-need", "aria-label": "What needs somebody" }, shown.map(needs), top.length > shown.length && h("li", { class: "mc-more" }, btn(`Show all ${top.length}`, () => { all = true; floor(el); }, { class: "btn--small btn--quiet" }))),
       many && h("input", { id: "mcFind", class: "input mc-find", type: "search", placeholder: "Find a machine or a line", "aria-label": "Find a machine or a line", value: find, oninput: (e) => { find = e.target.value; floor(el); } }),
       h("div", { class: "mc-floor" }, [...lanes].sort((a, b) => name(a[0], b[0])).map(([k, cs]) => h("section", { class: "mc-lane", "aria-label": k }, h("h2", {}, k, cs[0].area && cs[0].area !== k && cs.every((c) => c.area === cs[0].area) && h("small", {}, cs[0].area)), h("div", { class: "mc-row" }, cs.sort((a, b) => name(a.name, b.name)).map(tile)))), low && !lanes.size && h("p", { class: "mute" }, `Nothing here is called ${find.trim()}.`)),
@@ -68,11 +68,33 @@
   const rest = (c) => { const n = D.machines.filter((x) => x.id !== c.id && ["quiet", "never"].includes(x.state)); return n.length ? ` There is no news from ${n.length === 1 ? n[0].name : n.length + " others"}.` : ""; };
   const task = (c) => Co.act(() => Co.taskForm(null, { title: (c.state === "stopped" ? `${c.name} stands still${c.reason ? ": " + c.reason : ""}` : `Look at ${c.name}`).slice(0, 200), due_on: Co.iso() }));
 
+  /* ---- a new sensor: its part number in, the wiring and the program for the board out. A person wires it; nothing goes to a board from here ---- */
+  async function newSensor() {
+    const { parts } = await api("/machines/sensors"), list = h("datalist", { id: "mcParts" }, parts.map((p) => h("option", { value: p.part }, p.what)));
+    const form = Co.form({
+      title: "Add a sensor", intro: "Type the part number printed on it. You get the wiring, the program for a small ESP32 board, and the line that Netie reads it with.", ok: "Show me how",
+      fields: [{ name: "part", label: "Part number", hint: "Such as DHT22, HX711 or 4-20 mA", max: 80 }, { name: "name", label: "What you call it", hint: "Such as Cold room 1", max: 60 }, { name: "address", label: "Its address in your network", hint: "Such as 192.168.1.50. Keep this address for the board in your router", max: 120 }],
+      submit: async (_, now) => { const k = await api("/machines/sensors", { json: now }); document.getElementById("coBox").close(); sensorKit(k); return false; },
+    });
+    form.append(list); form.elements.part.setAttribute("list", "mcParts");
+  }
+  function sensorKit(k) {
+    const copy = (text, what) => btn("Copy", () => Co.act(async () => { await navigator.clipboard.writeText(text); Co.said(`${what} copied`); }), { class: "btn--small" });
+    const save = (name, text) => btn(`Save ${name}`, () => { const a = h("a", { href: URL.createObjectURL(new Blob([text], { type: "text/plain" })), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, { class: "btn--small" });
+    const block = (label, text) => h("pre", { class: "mc-code", tabindex: 0, "aria-label": label }, text);
+    const s = Look.sheet({ wide: true, title: `${k.name}: ${k.part}`, body: h("div", { class: "mc-kit" }, h("p", { class: "mute" }, `${k.what}. Netie will read ${k.reads.map((r) => r.label.toLowerCase() + (r.unit ? ` in ${r.unit}` : "")).join(", ")}.`),
+      h("h3", {}, "1. Wire it to the ESP32"), h("table", { class: "grid" }, h("tbody", {}, k.wires.map(([a, b]) => h("tr", {}, h("th", { scope: "row" }, a), h("td", {}, b))))), k.note && h("p", { class: "mc-note" }, k.note),
+      h("h3", {}, "2. Put the program on the board"), h("p", { class: "mute" }, "Save it in a folder of the same name. Beside it make a file secrets.h with your Wi-Fi name and password. They stay on your computer and never come here."), block("The program", k.sketch), h("div", { class: "acts" }, copy(k.sketch, "The program"), save(k.file, k.sketch)),
+      h("p", { class: "mute" }, "Then, with the board on a USB cable. COM3 is the port, look up yours:"), block("What to type", k.send.join("\n")), h("div", { class: "acts" }, copy(k.send.join("\n"), "The lines")),
+      h("h3", {}, "3. Add it to the sheet of the plant"), block("The lines of the sheet", k.sheet), h("div", { class: "acts" }, copy(k.sheet, "The lines"), save(`${k.id}.csv`, k.sheet)), h("p", { class: "mute" }, "After that it stands on this page with its readings. Compare the first one with something you trust.")),
+      actions: [btn("Close", () => s.close())] });
+  }
+
   function nothing(el) {
     const away = D.state === "away";
     fill(el, Co.head("Machines"), h("div", { class: "blank mc-hello" }, h("div", { class: "mc-row mc-row--hello" }, ["press", "packer", "compressor", "oven"].map((kind) => h("span", { class: "mc-tile", "data-tone": "old" }, picture({ kind }, 72)))), h("h2", {}, away ? "Nobody knows how the machines stand" : "See what stands still, and what it holds up"),
       h("p", { class: "mute" }, away ? D.said : "Netie reads your machines and says in plain words what stopped, for how long, and what waits for it. It only reads: it can never start, stop or set a machine."),
-      h("div", { class: "acts" }, away ? btn("Try again", () => Co.refresh(), { class: "btn--main" }) : D.can_change && btn("Look at made-up machines", () => Co.act(async () => { await api("/machines/try", { json: {} }); await Co.refresh(); }), { class: "btn--main" }))),
+      h("div", { class: "acts" }, away ? btn("Try again", () => Co.refresh(), { class: "btn--main" }) : D.can_change && btn("Look at made-up machines", () => Co.act(async () => { await api("/machines/try", { json: {} }); await Co.refresh(); }), { class: "btn--main" }), !away && D.can_change && btn("Add a sensor", () => Co.act(newSensor)))),
       !away && Co.section("To see your own", null, h("ol", { class: "mc-steps" }, h("li", {}, h("b", {}, "At the plant. "), "Whoever looks after the machines fills in one sheet: each machine, where its values are read, and in which unit. A small program beside the machines then reads them and keeps the readings in a database of yours."), h("li", {}, h("b", {}, "In your business data. "), "Connect that database there, to read only and live. Nothing else has to be set here."), h("li", {}, h("b", {}, "Here. "), "Say what an hour of standing still costs, when a machine is meant to run, and which order or task waits for it.")), h("p", { class: "mute" }, "The steps for the plant are in plant/README.md of this program.")));
   }
 
