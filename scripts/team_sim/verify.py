@@ -10,6 +10,8 @@ import team
 def main() -> None:
     team.shim("ok")
     boss = team.set_up()[0]
+    for _ in range(4):
+        team.one_task(boss, [boss], "doc", team.KINDS["doc"], "verify")
     for op in ("restart", "kill"):
         have = {m["id"] for m in team.room(boss, boss.thread).get("messages", [])}
         boss.req("POST", "/crew/netie/room", json={"text": "Who owes us the most, and what should we do about it?", "thread": boss.thread})

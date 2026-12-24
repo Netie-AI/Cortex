@@ -166,8 +166,8 @@ def wait(me: Person, thread: str, before: set) -> tuple[str, str, list]:
     return "stuck", "still running", []
 
 
-def answer_all(me: Person, thread: str, asked: list, yes: bool) -> str:
-    """Press the card. A share card is a yes or a no; another question gets its first choice."""
+def answer_all(me: Person, thread: str, asked: list, yes: bool, rounds: int = 3) -> str:
+    """Press the cards, and the ones that follow. A share card is a yes or a no; another question gets its first choice."""
     said = ""
     for q in asked:
         pick = ["1" if yes else "2"] if q["kind"] == "share" else [q["options"][0]["id"]]
@@ -175,8 +175,10 @@ def answer_all(me: Person, thread: str, asked: list, yes: bool) -> str:
         got = me.req("POST", f"/crew/questions/{q['id']}/answer", json={"picks": pick})
         if got.status_code >= 300:
             return f"answer refused {got.status_code} {got.text[:150]}"
-        _, reply, _ = wait(me, thread, before)
+        _, reply, more = wait(me, thread, before)
         said += "\n" + reply
+        if more and rounds > 1:
+            said += answer_all(me, thread, more, yes, rounds - 1)
     return said
 
 
