@@ -1605,13 +1605,14 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _spec(
         "add_task",
-        "Add one task. Without an owner it is yours. To give it to a person, use their name; to "
-        "give it to a helper, use helper:Name.",
+        "Add one task. When a person asks for a task or a reminder for themselves, the owner is that person, "
+        "by name. Without an owner it is yours, for work you will do. For a helper, use helper:Name.",
         ["title"],
         title=_S,
         detail=_S,
         owner=_S,
         due_on={"type": "string", "description": "YYYY-MM-DD"},
+        due_time={"type": "string", "description": "HH:MM, 24 hours, with due_on: the person is reminded then while the app is open"},
         priority={"type": "integer", "minimum": 0, "maximum": 3, "description": "3 is most urgent"},
         account_id=_S,
         deal_id=_S,

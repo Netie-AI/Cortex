@@ -775,3 +775,14 @@ def test_nothing_of_crew_asks_the_machine_which_day_it_is() -> None:
     asks = re.compile(r"\bdate\.today\(\)|now\((?:timezone\.utc|UTC)?\)\.date\(\)|utcnow\(\)")
     found = [f"{f.name}: {line.strip()}" for f in sorted(folder.glob("*.py")) for line in f.read_text(encoding="utf-8").splitlines() if asks.search(line)]
     assert found == []
+
+
+def test_a_helper_can_give_a_task_a_time_and_an_owner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Seen live on 25 Dec 2026: 'tomorrow 3pm' went into the title, because the tool did not offer the time."""
+    from CortexOS.crew import company
+
+    spec = next(t["function"] for t in company.TOOLS if t["function"]["name"] == "add_task")
+    assert "due_time" in spec["parameters"]["properties"] and "the owner is that person" in spec["description"]
+    store = company.CompanyStore(tmp_path / "company.sqlite")
+    saved = company._run(store, "add_task", {"title": "Call Hock Seng", "due_on": "2026-12-26", "due_time": "15:00", "owner": "Olga", "steps": "[ ] find the number"}, "helper:Netie")["saved"]
+    assert (saved["due_on"], saved["due_time"], saved["owner"]) == ("2026-12-26", "15:00", "Olga")
