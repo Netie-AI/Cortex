@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from CortexOS.crew import machines
+from CortexOS.crew import machines, sensors
 from CortexOS.crew.activity_routes import customer_gate, json_with_words
 from CortexOS.crew.machines import MachineError
 from CortexOS.crew.netie_brain import Person
@@ -78,6 +78,17 @@ def build_machines_router(crew: CrewApp) -> APIRouter:
     def on_places(who: Person = Depends(_me)) -> dict[str, Any]:
         with _plain():
             return {"places": now().on_places()}
+
+    @router.get("/sensors")
+    def parts(who: Person = Depends(_me)) -> dict[str, Any]:
+        """The sensors whose wiring is known here."""
+        return {"parts": sensors.offered()}
+
+    @router.get("/sensors/kit")
+    def sensor(part: str = "", name: str = "", address: str = "", who: Person = Depends(_writer)) -> dict[str, Any]:
+        """The wiring, the program and the lines of the sheet for one new sensor. Nothing is kept and nothing is sent anywhere."""
+        with _plain():
+            return sensors.kit(part, name, address)
 
     @router.post("/try", status_code=201)
     def start_try(who: Person = Depends(_writer)) -> dict[str, Any]:
