@@ -29,7 +29,7 @@
      picture: {kind: "slide", title, points: [{label, value}], note} | {kind: "rows", title, columns, rows, note} | {kind: "text", title, text} | {kind: "image", src, alt}
    Look.tally(el, key, text)              writes a figure; its digits run only when it differs from last time
    Look.context({kind, id, name})         says which record is open, for the dock
-   Look.dock.mount(fn)                    fn(root, dock) fills the dock and may give back {field, context(c), opened(), closed(), ask(text)}; field is where the keyboard goes
+   Look.dock.mount(fn)                    fn(root, dock) fills the dock and may give back {field, context(c), opened(), closed(), ask(text)}; field is where the keyboard goes. attach(file) puts a file beside it
    Look.dock.open(text), .close(), .toggle(), .isOpen, .now  now is {page, id, title, kind, name}
    Text goes in as text nodes only. This file never writes markup. */
 const Look = globalThis.Look = (() => {
@@ -272,6 +272,8 @@ const Look = globalThis.Look = (() => {
     $("dockBtn")?.setAttribute("aria-expanded", "true"); remember("1"); part?.opened?.(); if (text !== undefined) part?.ask?.(text); else (part?.field || [...root.querySelectorAll("textarea,input")].find((x) => x.offsetParent))?.focus({ preventScroll: true });
     if (!root.contains(doc.activeElement)) { root.tabIndex = -1; root.focus({ preventScroll: true }); } // so that Escape and Tab start from here
   };
+  /* A file to go with what is typed next. Only a dock that takes files has it. */
+  dock.attach = (file) => part?.attach?.(file);
   dock.close = () => { const root = $("dock"); if (!root || !dock.isOpen) return; dock.isOpen = false; const inside = root.contains(doc.activeElement); doc.body.classList.remove("has-dock"); $("dockBtn")?.setAttribute("aria-expanded", "false"); remember("0"); part?.closed?.(); setTimeout(() => { if (!dock.isOpen) root.hidden = true; }, calm() ? 0 : 230); if (inside) ($(first) || $("page"))?.focus({ preventScroll: true }); };
   dock.toggle = () => dock.isOpen ? dock.close() : dock.open();
   const remember = (v) => { try { localStorage.setItem("netie:dock", v); } catch { /* private window */ } };
