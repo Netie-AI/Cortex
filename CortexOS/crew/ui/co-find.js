@@ -8,14 +8,14 @@
   /* Every page in the menu is found by its name, also one that was added after this list was written. */
   const menu = () => [...document.querySelectorAll("#rail a[data-page]")].map((a) => [a.dataset.page, a.querySelector("span")?.textContent.trim() || a.dataset.page]).filter(([p]) => !PAGES.some(([x]) => x === p));
   const WORDS = { stock: "stock inventory shelves gudang", apps: "pages tools ship", flows: "workflow steps", computers: "browser", laptop: "my computer pointer" };
-  const places = () => [...PAGES, ...menu()].filter(([p]) => Co.pages[p.split("/")[0]]).map(([p, name, k]) => ({ group: "Go to", name, icon: p === "messages/netie" ? "netie" : p, words: WORDS[p], key: k && "G " + k, go: () => Co.go(p) }));
+  const places = () => [...PAGES, ...menu(), ["tools", "All tools", "O"]].filter(([p]) => Co.pages[p.split("/")[0]]).map(([p, name, k]) => { const own = document.querySelector(`#rail a[data-page="${p}"] span`)?.textContent.trim(); return { group: "Go to", name: own || name, more: Co.menu?.about(p), icon: p === "messages/netie" ? "netie" : p === "tools" ? "list" : p, words: `${WORDS[p] || ""} ${name}`, key: k && "G " + k, go: () => Co.go(p) }; });
 
   /* What can be done. "rest" is what was typed after the command, and goes into the form. */
   const DO = [["New task", "tasks", "new task|task|add task|todo", (rest) => Co.act(() => { const t = Co.readDue(rest); return Co.taskForm(null, { title: t.title || undefined, due_on: t.due_on }); }), "N"], ["New deal", "deals", "new deal|deal|add deal", (rest) => Co.act(() => Co.dealForm(null, { title: rest || undefined }))], ["New customer", "customers", "new customer|customer|add customer", (rest) => Co.accountForm(null, { name: rest || undefined })],
     ["Make slides", "file", "make slides|slides|deck|powerpoint|presentation", () => Co.act(() => Co.make("deck"))], ["Make a workbook", "file", "make a workbook|workbook|excel|spreadsheet", () => Co.act(() => Co.make("workbook"))], ["Bring in customers from your files", "setup", "bring in customers|import customers", () => Co.act(Co.bringIn)], ["Show the keys", "keys", "keys|shortcuts|keyboard|help", () => Look.showKeys(), "?"]];
   function actions(q) {
     const low = q.toLowerCase();
-    return DO.map(([name, icon, words, go, key]) => {
+    return DO.filter(([name]) => Co.edition !== "personal" || !/deal|customer/i.test(name)).map(([name, icon, words, go, key]) => {
       if (!q) return { group: "Do", name, icon, key, go: () => go("") };
       const said = words.split("|").sort((a, b) => b.length - a.length).find((w) => low === w || low.startsWith(w + " ")), rest = said ? q.slice(said.length).trim() : "", takes = /^New/.test(name);
       if (said && (!rest || takes)) return { group: "Do", name: rest ? `${name}: ${rest}` : name, icon, key: rest ? "" : key, first: true, go: () => go(rest) };
@@ -50,7 +50,7 @@
   }
   Co.find = () => {
     if (box.open) return box.close(); if (document.querySelector("dialog[open]") || document.body.classList.contains("no-company")) return;
-    const out = h("div", { role: "listbox", id: "finderList", class: "finder__list", "aria-label": "Results" }), input = h("input", { type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "finderList", "aria-label": "Find or do something", placeholder: "Find a customer, or type what to do", autocomplete: "off", spellcheck: "false", oninput: () => { busy = true; wants = false; clearTimeout(timer); timer = setTimeout(() => search(input.value.trim(), out, input), 90); },
+    const out = h("div", { role: "listbox", id: "finderList", class: "finder__list", "aria-label": "Results" }), input = h("input", { type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "finderList", "aria-label": "Find or do something", placeholder: Co.edition === "personal" ? "Find anything, or type what to do" : "Find a customer, or type what to do", autocomplete: "off", spellcheck: "false", oninput: () => { busy = true; wants = false; clearTimeout(timer); timer = setTimeout(() => search(input.value.trim(), out, input), 90); },
       onkeydown: (e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (all.length) { at = (at + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length; paint(out, input); } } else if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (busy) wants = true; else choose(at); } } });
     box.replaceChildren(h("div", { class: "finder__top" }, Look.icon("find"), input, h("button", { type: "button", class: "icon", "aria-label": "Close", onclick: () => box.close() }, Look.icon("close"))), out); const f = document.getElementById("railFind").getBoundingClientRect(), s = box.style, phone = innerWidth <= 760; s.setProperty("--fw", f.width + "px"); s.setProperty("--fy", Math.max(6, f.top - 6) + "px"); s.setProperty("--fl", (phone ? 8 : f.left) + "px"); search("", out, input); box.showModal(); input.focus();
   };
