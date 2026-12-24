@@ -638,7 +638,9 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/ask/made/{made}` | GET | `ask_routes.py` |
 | `/crew/ask/state` | GET | `ask_routes.py` |
 | `/crew/bills/example` | POST | `bills_routes.py` |
+| `/crew/bills/{check_id}/findings` | GET | `bills_routes.py` |
 | `/crew/bills/{check_id}/lines` | GET | `bills_routes.py` |
+| `/crew/bills/{check_id}/messages` | GET | `bills_routes.py` |
 | `/crew/bills/{check_id}/{what}` | POST | `bills_routes.py` |
 | `/crew/bills/{check_id}` | DELETE, GET | `bills_routes.py` |
 | `/crew/bills` | GET, POST | `bills_routes.py` |

@@ -12,7 +12,7 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from difflib import SequenceMatcher
@@ -56,6 +56,7 @@ class Table:
     questions: list[dict[str, Any]] = field(default_factory=list)
     derived: bool = False  # found in text; the same table from many files is joined
     at: list[int] = field(default_factory=list)  # the row of the sheet that each of ``rows`` stood on
+    totals: list[tuple[int, list[str]]] = field(default_factory=list)  # the total rows as read, to add up again when the rows change
 
     @property
     def skip_counts(self) -> dict[str, int]:
@@ -511,6 +512,23 @@ def _drop_repeats(t: Table, body: list[tuple[int, list[str]]], keep_repeats: boo
     return unique
 
 
+def with_repeats(t: Table) -> Table:
+    """The table with the rows that repeat another one put back where they stood. ``clean`` leaves them out, which is right for a list
+    that was joined twice. On an invoice, an order or a delivery two rows that look the same are two lines, so Match bills counts them."""
+    row_of = dict(zip(t.at, t.rows, strict=False))
+    back = [(s["row"], list(row_of[s["same_as"]])) for s in t.skipped if s["reason"] == "repeated row" and s.get("same_as") in row_of]
+    if not back:
+        return t
+    body = sorted([*zip(t.at, t.rows, strict=True), *back], key=lambda x: x[0])
+    mine = {n for n, _ in back}
+    out = replace(t, rows=[r for _, r in body], at=[n for n, _ in body], skipped=[s for s in t.skipped if s["row"] not in mine])
+    out.problems = [p for p in t.problems if not p.endswith("repeated rows were left out.")]
+    out.rules = [r for r in t.rules if not r.startswith("rows that repeat another row exactly are left out")]
+    _check_totals(out, [(n, r) for n, r in t.totals], body, 0)
+    out.problems = list(dict.fromkeys(out.problems))
+    return out
+
+
 def _sample(row: list[str]) -> str:
     return " | ".join(c for c in row if c)[:160]
 
@@ -619,7 +637,7 @@ def clean(
 
     _convert(t, body, totals, answers or {})
     _check_totals(t, totals, body, before - len(body))
-    t.rows, t.at = [row for _, row in body], [n for n, _ in body]
+    t.rows, t.at, t.totals = [row for _, row in body], [n for n, _ in body], totals
     if t.rows_in != len(t.rows) + len(t.skipped):  # the promise of this module
         raise AssertionError(f"{name}: rows do not add up")
     return t

@@ -71,6 +71,27 @@ def test_a_number_written_once_for_its_group_goes_down_and_a_missing_one_does_no
     assert "po" not in gap["lines"][1], "that number is missing, and nobody fills it in"
 
 
+def test_a_missing_number_is_left_empty_and_said_and_only_a_group_is_filled() -> None:
+    head = "Invoice No,PO No,Supplier,Item code,Qty,Unit price,Amount\n"
+    mixed = one("invoices.csv", head + "K-1,PO-1,S One,A-1,1,1.00,1.00\nK-2,,S Two,B-1,1,1.00,1.00\n,,,B-2,1,1.00,1.00\nK-3,PO-3,S One,A-1,1,1.00,1.00\n")
+    assert [(x["invoice"], x.get("po", ""), x["supplier"]) for x in mixed["lines"]] == [("K-1", "PO-1", "S One"), ("K-2", "", "S Two"), ("K-2", "", "S Two"), ("K-3", "PO-3", "S One")]
+    assert any(p.startswith("Order number is empty on 1 row. It was left empty") for p in mixed["problems"])
+    every_row = one("invoices.csv", head + "K-1,PO-1,S One,A-1,1,1.00,1.00\nK-1,PO-1,S One,A-2,1,1.00,1.00\n,,,A-3,1,1.00,1.00\n")
+    assert "po" not in every_row["lines"][2], "this list writes its numbers on every row, so an empty one is missing"
+
+
+def test_match_bills_keeps_equal_rows_and_set_up_goes_on_leaving_them_out() -> None:
+    from CortexOS.crew import gather_clean
+
+    grid = [["DO No", "Item code", "Qty received"], ["D1", "A-1", "100"], ["D1", "A-1", "100"], ["D2", "B-1", "5"], ["Total", "", "205"]]
+    t = gather_clean.clean(grid, "deliveries")
+    assert t.at == [2, 4] and sorted(s["reason"] for s in t.skipped) == ["repeated row", "total row"]
+    assert any("1 repeated rows were left out" in p for p in t.problems)
+    whole = gather_clean.with_repeats(t)
+    assert whole.at == [2, 3, 4] and [r[2] for r in whole.rows] == ["100", "100", "5"] and whole.problems == [], "with both rows the total is right"
+    assert t.at == [2, 4], "the table of Set up is as it was"
+
+
 def test_three_invoices_in_one_pdf_are_three_and_a_long_one_is_one() -> None:
     def page(no: str, item: str) -> list[str]:
         return ["Klang Polymer Sdn Bhd", "TAX INVOICE", f"Invoice No: {no}", "Item code Description Qty Unit Unit price Amount", f"{item} Resin 10 kg 6.00 60.00", "Total RM 60.00"]
