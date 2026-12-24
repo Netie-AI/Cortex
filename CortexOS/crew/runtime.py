@@ -62,6 +62,9 @@ log = logging.getLogger(__name__)
 #: A line that dropped, by the names litellm gives it. A refusal, a wrong key or a limit is none.
 _LINE_DROPPED = re.compile(r"MidStreamFallbackError|APIConnectionError|ServiceUnavailableError|InternalServerError|Connection(?:Reset|Refused)?Error")
 RETRY_AFTER_S = 2.0
+#: A full queue or a limit usually clears in seconds: the job waits this long, then this long, before it is given up.
+_BUSY = re.compile(r"RateLimitError")
+BUSY_WAITS_S = (5.0, 15.0)
 #: A turn with no words and no tool call is asked once more, and after that said, never posted empty.
 BLANK_AGAIN = "[your last reply was empty: answer the person now, or use a tool]"
 BLANK_SAID = "The model did not give an answer. Please ask again."
@@ -1397,7 +1400,8 @@ class CrewRuntime:
         stream_cb: Callable[[str], Awaitable[None]] | None = None,
         **how: Any,
     ) -> LLMResult:
-        """One turn of the model. A line that drops before the first word is tried once more.
+        """One turn of the model. A line that drops before the first word is tried once more,
+        and a model that is busy is waited for.
 
         Nothing was said and no tool was asked for yet, so nothing can happen twice. After a
         first word, and for every other refusal, the run fails as before and says so.
@@ -1411,14 +1415,22 @@ class CrewRuntime:
                 await stream_cb(text)
 
         cb = heard if stream_cb is not None else None
-        try:
-            return await self._llm(model, messages, stream_cb=cb, **how)
-        except LLMError as exc:
-            if spoke or not _LINE_DROPPED.search(str(exc)):
-                raise
-            log.warning("crew: the line to the model dropped before a word, once more")
-            await asyncio.sleep(RETRY_AFTER_S)
-            return await self._llm(model, messages, stream_cb=cb, **how)
+        waits, dropped = list(BUSY_WAITS_S), False
+        while True:
+            try:
+                return await self._llm(model, messages, stream_cb=cb, **how)
+            except LLMError as exc:
+                if spoke:
+                    raise
+                if _BUSY.search(str(exc)) and waits:
+                    log.warning("crew: the model is busy, asking again")
+                    await asyncio.sleep(waits.pop(0))
+                elif _LINE_DROPPED.search(str(exc)) and not dropped:
+                    dropped = True
+                    log.warning("crew: the line to the model dropped before a word, once more")
+                    await asyncio.sleep(RETRY_AFTER_S)
+                else:
+                    raise
 
     async def _manager_run(
         self,

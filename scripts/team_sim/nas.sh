@@ -26,7 +26,7 @@ up)
   ;;
 run)
   docker rm -f team-crew-driver >/dev/null 2>&1 || true
-  $RUN --name team-crew-driver --user 0 -e SIM_SOAK_S="${2:-3600}" $IMG scripts/team_sim/team.py >/dev/null
+  $RUN --name team-crew-driver --user 0 -e SIM_SOAK_S="${2:-3600}" $IMG "scripts/team_sim/${3:-team}.py" >/dev/null
   ;;
 ops)  # the only docker work the driver can ask for, on team-crew-app alone; also a line of numbers a minute
   n=0
