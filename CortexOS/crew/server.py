@@ -31,6 +31,7 @@ from CortexOS.crew import (
     pointer_hands,
     signin,
     signin_routes,
+    ui_bundle,
     vault_client,
     vault_routes,
 )
@@ -62,7 +63,7 @@ CALLER_KEY_RULE = (
 _LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
 # The company pages: one script each, served beside app.js.
 COMPANY_PAGES = (
-    "links", "today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "bots", "netie", "schedule", "care", "trail", "film", "docs-edit", "docs", "mail", "vault", "calendar", "tables", "when", "web", "skills", "past", "laptop", "stock3d", "stock", "apps", "computers", "flows", "constructor", "check", "machines", "billing", "day", "meetings", "menu", "data", "access",
+    "links", "today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "bots", "netie", "schedule", "care", "trail", "film", "docs-edit", "docs", "mail", "vault", "calendar", "tables", "when", "web", "skills", "past", "laptop", "stock3d", "stock", "apps", "computers", "flows", "constructor", "check", "machines", "billing", "day", "meetings", "menu", "data", "access", "pack", "lazy",
 )  # fmt: skip
 
 
@@ -1460,6 +1461,7 @@ def create_app(
                 },
             )
 
+    ui_bundle.install(app, crew.settings.ui_dir)  # before the single files: the first route that matches answers
     customer_file("app.html", "text/html")
     customer_file("app.webmanifest", "application/manifest+json")
     customer_file("sw.js", "text/javascript")
@@ -1484,7 +1486,9 @@ def create_app(
             410,
         )
 
+    ui_bundle.install_pack(app)
     vault_routes.install(app, crew)
+    app.add_middleware(ui_bundle.Compress)  # inside the gate: what it trims it gets unpacked, and packs itself
     signin_routes.install(app, crew)  # last, so sign-in stands in front of everything above
     return app
 

@@ -22,6 +22,7 @@ Off unless ``CREW_SIGNIN`` is set; off means Crew behaves as it did before. The 
 from __future__ import annotations
 
 import contextlib
+import gzip
 import hashlib
 import hmac
 import ipaddress
@@ -1007,6 +1008,11 @@ class Gate:
 
         trimmed = person is not None and not (person.money and person.activity) and scope["type"] == "http" and str(scope["path"]).startswith("/crew/") and scope["path"] != PACK and not str(scope["path"]).startswith("/crew/signin/")
 
+        packable = False
+        if trimmed:  # what is trimmed must arrive as words; it is packed again here
+            packable = "gzip" in Headers(scope=scope).get("accept-encoding", "")
+            scope["headers"] = [(k, v) for k, v in scope["headers"] if k != b"accept-encoding"]
+
         async def out(message: Message) -> None:
             nonlocal begun, sized, ended, held
             if ended:
@@ -1026,6 +1032,9 @@ class Gate:
                 assert person is not None
                 headers = MutableHeaders(scope=held)
                 body = access.rewrite(person.money, person.activity, scope["path"], headers.get("content-type", ""), bytes(parts))
+                if packable and len(body) > 600:
+                    body = gzip.compress(body, 5, mtime=0)
+                    headers["content-encoding"] = "gzip"
                 headers["content-length"] = str(len(body))
                 await send(held)
                 held = None

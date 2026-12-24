@@ -106,6 +106,7 @@ def _paths(app: Any) -> set[str]:
 
 def test_off_is_as_before(env: pytest.MonkeyPatch, tmp_path: Path) -> None:
     env.setenv("CREW_SIGNIN", "0")
+    env.setenv("CREW_UI_PLAIN", "1")  # the files as written; the packed page has its own tests
     app = make(tmp_path)
     assert not any("signin" in p or p == "/healthz" for p in _paths(app))
     assert all(m.cls is not signin.Gate for m in app.user_middleware)

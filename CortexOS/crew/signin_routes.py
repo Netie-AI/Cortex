@@ -315,8 +315,8 @@ def answers(crew: CrewApp) -> signin.Answers:
 def _knows_who(app: FastAPI, address: str) -> None:
     """The page at ``address``, with the script that knows who is signed in. Its own headers stay."""
     before = next((r for r in app.router.routes if getattr(r, "path", "") == address), None)
-    if before is None:
-        return
+    if before is None or (address == "/app" and getattr(app.state, "bundles", None) is not None):
+        return  # the packed app has the script in its bundle
 
     @app.get(address, include_in_schema=False)
     async def served() -> Response:
