@@ -298,7 +298,7 @@ def test_an_open_quote_does_not_swallow_the_rows_after_it(store: gather.GatherSt
 def test_a_formula_with_no_saved_result_is_missing_not_zero(store: gather.GatherStore, setup_id: str) -> None:
     got = one(store, setup_id, "a.xlsx", xlsx(["Item", "Amount"], ["a", 5], ["b", "=1+1"], ["c", 6]))
     assert [r[1] for r in got["tables"][0]["sample"]] == ["5", "", "6"]
-    assert any("1 formulas have no saved result (row 3 column 2)" in p for p in got["problems"])
+    assert any("1 formula has no saved result (row 3 column 2)" in p for p in got["problems"])
 
 
 def test_sqlite_gives_tables_not_views(store: gather.GatherStore, setup_id: str, tmp_path: Path) -> None:

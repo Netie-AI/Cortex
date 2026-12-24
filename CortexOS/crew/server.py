@@ -17,7 +17,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
 from CortexOS.crew import (
@@ -1419,13 +1419,18 @@ def create_app(
     tokens = crew.settings.ui_dir / "tokens.css"
     manifest = crew.settings.ui_dir / "appshell.webmanifest"
 
-    @app.get("/")
+    @app.get("/desk")
     async def root() -> Any:
         if index.is_file():
             return FileResponse(index)
         return JSONResponse(
             {"ok": False, "detail": "UI file missing (CortexOS/crew/ui/index.html)"}, 503
         )
+
+    @app.get("/")
+    async def front() -> Any:
+        """One address, one app: a customer opens the app here, and the operator's desk stays at /desk."""
+        return RedirectResponse("/app", 303, {"Cache-Control": "no-store"}) if bots.customer_mode() else await root()
 
     @app.get("/crew.css")
     async def crew_css() -> Any:

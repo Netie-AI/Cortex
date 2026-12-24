@@ -762,7 +762,9 @@ class Gate:
             if method == "GET" and re.fullmatch(r"/apps/[a-z0-9-]+/", path):
                 return RedirectResponse(f"/signin?to={quote(path, safe='')}", 303, {"Cache-Control": "no-store"})
             if method == "GET" and "text/html" in headers.get("accept", ""):
-                return RedirectResponse("/signin?to=desk" if path == "/" else "/signin", 303, {"Cache-Control": "no-store"})
+                from CortexOS.crew import bots  # it needs this file first
+
+                return RedirectResponse("/signin?to=desk" if path == "/desk" or (path == "/" and not bots.customer_mode()) else "/signin", 303, {"Cache-Control": "no-store"})
             return no(401, "Please sign in.")
         if may(person.role, method, path):
             return None

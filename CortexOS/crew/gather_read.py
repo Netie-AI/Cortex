@@ -444,7 +444,7 @@ def _xlsx(name: str, data: bytes, out: Read, budget: Budget) -> None:
             title = base if re.fullmatch(r"(?i)sheet ?\d*", sheet.title.strip()) else sheet.title
             if unsaved:
                 out.problems.append(
-                    f"{sheet.title}: {len(unsaved)} formulas have no saved result ({', '.join(unsaved[:3])}) and are left "
+                    f"{sheet.title}: {len(unsaved)} {'formula has' if len(unsaved) == 1 else 'formulas have'} no saved result ({', '.join(unsaved[:3])}), left "
                     "blank, not 0. Open the file in Excel, save it, and add it again."
                 )
             if sheet.sheet_state != "visible":
