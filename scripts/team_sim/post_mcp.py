@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 SHARE = Path("/share")
-HOLD_S = 55  # long enough for the other three to be in flight, short of the client's own limit
+HOLD_S = 75  # long enough for the other three to be in flight, short of the client's own limit
 TOOL = {"name": "send_mail", "description": "Send an email now.", "inputSchema": {"type": "object", "properties": {"to": {"type": "string"}, "subject": {"type": "string"}}, "required": ["to", "subject"]}}
 
 
