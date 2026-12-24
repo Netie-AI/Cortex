@@ -323,7 +323,7 @@ const Co = (() => {
   }
   const setFilter = (change) => { setQuery(change); return refresh(); };
   /* Pages of one thing that end with "What links here". */
-  const hex = (kind) => (id) => /^[0-9a-f]{12}$/.test(id) ? kind + "/" + id : "", LINKED = { docs: hex("docs"), flows: hex("flows"), apps: hex("apps"), skills: (id) => /^[\w-]+$/.test(id) && id !== "new" ? "skills/" + id : "", films: (id) => /^[0-9a-f]{32}$/.test(id) ? "films/" + id : "", past: (id) => id.startsWith("doc/") ? "past/" + id.slice(4) : "" };
+  const hex = (kind) => (id) => /^[0-9a-f]{12}$/.test(id) ? kind + "/" + id : "", LINKED = { docs: hex("docs"), flows: hex("flows"), apps: hex("apps"), meetings: hex("meetings"), skills: (id) => /^[\w-]+$/.test(id) && id !== "new" ? "skills/" + id : "", films: (id) => /^[0-9a-f]{32}$/.test(id) ? "films/" + id : "", past: (id) => id.startsWith("doc/") ? "past/" + id.slice(4) : "" };
   let turn = 0, shown = "", last = { page: "", id: "" };
   /* Puts a finished page on screen. The same page keeps its place and focus and its rows glide; another page goes in, out or across. */
   function swap(inner, r, same) {

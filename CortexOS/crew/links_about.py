@@ -31,6 +31,7 @@ from CortexOS.crew import (
     links_text,
     machines,
     mail,
+    meetings,
     netie_work,
     outputs,
     past_work,
@@ -274,6 +275,11 @@ def _question(rid: str, _me: Person) -> Told:
     return [_fact("Asked by", "", who=f"helper:{q['who']}"), _fact("Asked", links._at(q["asked_at"])), _fact("Choices", said)], "", (), {}
 
 
+def _meeting(rid: str, me: Person) -> Told:
+    m = meetings.current().get(rid, me.id)
+    return [_fact("Day", nice(links._day(m["day"]))), _fact("By", m["owner_name"])], (m["minutes"] or {}).get("summary", ""), (), {}
+
+
 # -- a place in code -------------------------------------------------------------------------------------------
 
 MAX_LINES, KEEP_S, MOST_KEPT = 60, 300, 100
@@ -355,7 +361,7 @@ def _code(rid: str, me: Person) -> Told:
 _ABOUT: dict[str, Callable[[str, Person], Told]] = {
     "accounts": _account, "people": _person, "deals": _deal, "tasks": _task, "projects": _project, "notes": _note, "docs": _doc, "tables": _table, "rows": _row, "mail": _letter, "drafts": _draft, "events": _event,
     "items": _item, "places": _place, "orders": _order, "machines": _machine, "flows": _flow, "jobs": _job, "web": _online, "apps": _app, "films": _film, "files": _file, "figures": _figure, "helpers": _helper, "chats": _chat, "skills": _skill,
-    "past": _past, "questions": _question, "code": _code,
+    "past": _past, "questions": _question, "meetings": _meeting, "code": _code,
 }  # fmt: skip
 #: These change something. Somebody who only reads is not offered them.
 _WRITES = frozenset({"new_task", "new_deal", "next_step", "edit_deal", "edit_task", "done", "undone", "due"})

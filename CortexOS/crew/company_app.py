@@ -447,12 +447,14 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     from CortexOS.crew.check_routes import build_check_router
     from CortexOS.crew.company_routes import build_company_router
     from CortexOS.crew.computers_routes import build_computers_router
+    from CortexOS.crew.day_routes import build_day_router
     from CortexOS.crew.film_routes import build_film_router
     from CortexOS.crew.flow_routes import build_flow_router
     from CortexOS.crew.gather_routes import build_gather_router
     from CortexOS.crew.links_routes import build_links_router
     from CortexOS.crew.machines_routes import build_machines_router
     from CortexOS.crew.mail_routes import build_mail_router
+    from CortexOS.crew.meetings_routes import build_meetings_router
     from CortexOS.crew.netie_routes import build_netie_router
     from CortexOS.crew.outputs_routes import build_outputs_router
     from CortexOS.crew.past_routes import build_past_router
@@ -567,6 +569,8 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     whole.include_router(build_stock_router(crew))
     whole.include_router(build_machines_router(crew))
     whole.include_router(build_billing_router(crew))
+    whole.include_router(build_meetings_router(crew))
+    whole.include_router(build_day_router(crew))
     whole.include_router(build_flow_router(crew))
     when.hands(lambda: [{"id": b["id"], "name": b["name"]} for b in bots.BotStore(crew.store).bots()], _give_to(crew))
     whole.include_router(build_computers_router(crew, clock=customer_mode()))
