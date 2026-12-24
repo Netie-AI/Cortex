@@ -2,7 +2,8 @@
 
 ``Book`` is one file that was read, ready to be searched and counted. ``Shelf`` holds the books of a chat for one
 question and gives each place it shows a number, ``[1]``, ``[2]``: the sources. Everything a tool says is also given
-to ``ask_figures.Known``, so what the answer may state is exactly what was shown.
+to ``ask_figures.Known``, with the file it stands in and what its column says of it, so what the answer may state is
+exactly what was shown. What a calculation may prove is decided in ``ask_calc``.
 
 Nothing is cut in silence. A list that is longer than its room says how much is left and how to get it, and a sum runs
 over every row, through the same strict SELECT that helpers use (``table_calc.select``).
@@ -15,16 +16,20 @@ import re
 import threading
 import unicodedata
 from bisect import bisect_right
-from collections import OrderedDict
-from collections.abc import Callable, Mapping, Sequence
+from collections import Counter, OrderedDict
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any
 
-import sqlglot
-from sqlglot import exp
-
-from CortexOS.crew import ask_figures, find_index, table_calc
+from CortexOS.crew import (
+    ask_calc,
+    ask_figures,
+    ask_private,
+    ask_words,
+    find_index,
+    table_calc,
+)
 from CortexOS.crew.file_read import FileText
 
 OUT = 6000  # letters in what one tool says
@@ -52,6 +57,11 @@ def fold(text: str) -> str:
 def real(read: FileText) -> list[int]:
     """The tables that are in the file. One that was only made out of the words of its pages says nothing new."""
     return [n for n, t in enumerate(read.tables) if not (t.derived and read.pages)]
+
+
+def repeated(read: FileText) -> int:
+    """Rows that repeat another row of their table exactly. They are counted like any other."""
+    return sum(n - 1 for t in real(read) for n in Counter(map(tuple, read.tables[t].rows)).values())
 
 
 def shown(value: Any) -> str:
@@ -91,6 +101,8 @@ class Book:
         self.solid = "\n".join(lines)
         self._typed: dict[int, tuple[table_calc._Table, list[list[Any]]]] = {}
         self._vocabulary: set[str] | None = None
+        self._private: ask_private.Private | None = None
+        self._says: dict[int, list[tuple[str, str, int]]] = {}
         self._lock = threading.Lock()
 
     def typed(self, n: int) -> tuple[table_calc._Table, list[list[Any]]]:
@@ -100,6 +112,18 @@ class Book:
                 made = table_calc._Table(table.name, self.name)
                 self._typed[n] = (made, table_calc.fill(made, list(table.columns), table.rows))
             return self._typed[n]
+
+    def says(self, n: int) -> list[tuple[str, str, int]]:
+        """(money, percent, times) for each column of a table: what its heading says of its cells."""
+        if n not in self._says:
+            self._says[n] = ask_calc.of_table(self.read.tables[n])
+        return self._says[n]
+
+    def private(self) -> ask_private.Private:
+        """What of it may not go out in a search. Looked up at the first search only."""
+        if self._private is None:
+            self._private = ask_private.of(self)
+        return self._private
 
     def find(self, pattern: re.Pattern[str]) -> dict[int, int]:
         """Which places hold it, and how often."""
@@ -148,7 +172,7 @@ def about(read: FileText) -> dict[str, Any]:
     tables = [read.tables[n] for n in real(read)]
     scans = [p for p in read.pages if p.how == "scan"]
     return {
-        "kind": read.kind, "rows": sum(len(t.rows) for t in tables), "tables": len(tables), "pages": len(read.pages) if read.kind in {"pdf", "slides", "picture"} else 0, "parts": 0 if read.kind in {"pdf", "slides", "picture"} else len(read.pages),
+        "kind": read.kind, "rows": sum(len(t.rows) for t in tables), "repeated": repeated(read), "tables": len(tables), "pages": len(read.pages) if read.kind in {"pdf", "slides", "picture"} else 0, "parts": 0 if read.kind in {"pdf", "slides", "picture"} else len(read.pages),
         "scans": len(scans), "unsure": sum(len(p.unsure) for p in scans), "problems": [p for p in read.problems if not p.startswith("Read from a picture of the page")][:20],
     }  # fmt: skip
 
@@ -184,6 +208,7 @@ class Shelf:
     def __init__(self, books: Sequence[Book], known: ask_figures.Known) -> None:
         self.books, self.known = list(books), known
         self.sources: list[dict[str, Any]] = []
+        self.behind: dict[int, frozenset[str]] = {}  # the files that a source stands on
         self._by_place: dict[str, int] = {}
         self.names: dict[str, tuple[Book, int]] = {}
         self.tables: list[table_calc._Table] = []
@@ -202,20 +227,35 @@ class Shelf:
     def _name_of(self, book: Book, n: int) -> str:
         return next(k for k, v in self.names.items() if v == (book, n))
 
-    def _source(self, key: str, **source: Any) -> int:
+    def _source(self, key: str, files: Iterable[str], **source: Any) -> int:
         if key not in self._by_place:
             self.sources.append({"n": len(self.sources) + 1, **source})
             self._by_place[key] = len(self.sources)
+            self.behind[len(self.sources)] = frozenset(files)
         return self._by_place[key]
 
     def add_web(self, url: str, title: str, words: str, date: str = "") -> int:
-        return self._source("web:" + url, kind="web", name=title, label=title, url=url, text=words, date=date)
+        return self._source("web:" + url, [url], kind="web", name=title, label=title, url=url, text=words, date=date)
+
+    def _know(self, book: Book, t: int, rows: Iterable[int]) -> None:
+        """These rows may back an answer: each cell with what its heading says of it."""
+        table, says = book.read.tables[t], book.says(t)
+        self.known.add(" | ".join(table.labels or table.columns), files=[book.id])
+        for r in rows:
+            row = table.rows[r]
+            words = " ".join(" ".join(c for c in row if not _DIGIT.search(c)).split())
+            loss = ask_words.a_loss(words)  # "Net loss | 450.00": the words of the row go with its figures
+            self.known.say(_row_text(row), [book.id])
+            for cell, (money, pct, times) in zip(row, says, strict=False):
+                if _DIGIT.search(cell) or ask_words.spoken(cell):
+                    self.known.add(f"{words} {cell}" if loss else cell, files=[book.id], money=money, pct=pct, scale=times, words=False)
 
     # the list of the files
 
     def summary(self) -> str:
         """Every file with its tables, their columns and how long they are. Given with the question."""
         out = [f"Files: {len(self.books)}"]
+        self.known.add(str(len(self.books)), bare=True)
         for i, book in enumerate(self.books, 1):
             read, pages = book.read, book.read.pages
             unit = "page" if read.kind == "pdf" else "slide" if read.kind == "slides" else "piece of text"
@@ -227,17 +267,22 @@ class Shelf:
                 unsure = sum(len(p.unsure) for p in pages)
                 line += f". Read from a picture{f', {unsure} pieces not certain' if unsure else ''}" if len(scans) == len(pages) else f". Read from a picture: page {', '.join(map(str, scans[:20]))}"
             out.append(line)
+            self.known.add(book.name, files=[book.id])
+            self.known.add(f"{len(pages)} {len(tables)}", bare=True)
             for n in tables:
                 table = read.tables[n]
                 kinds, _ = book.typed(n)
                 columns = ", ".join(f'"{c}" {"number" if t == "REAL" else "text"}' + (f" ({label})" if label and _bare(label) != _bare(c) else "") for c, t, label in zip(table.columns, kinds.types, table.labels or table.columns, strict=False))
                 out.append(f"  table {self._name_of(book, n)}, {len(table.rows)} rows: {columns}")
+                self.known.add(f"{len(table.rows)}", bare=True)
+                self._know(book, n, range(min(1, len(table.rows))))
                 if table.rows:
                     out.append(f"    row 1: {_row_text(table.rows[0])[:300]}")
                 gone = [f"{r} {what}{'s' if r != 1 else ''}" for what, r in table.skip_counts.items() if what != "blank row"]
                 totals = [f"a total row of the file says: {x['text']}" for x in table.skipped if x["reason"] == "total row"][:2]
                 notes = [*([f"left out of the rows: {', '.join(gone)}"] if gone else []), *totals, *table.problems[:4], *(n for n in kinds.notes[:3])]
                 out += [f"    note: {n[:240]}" for n in notes]
+                self.known.add("\n".join(n[:240] for n in notes), files=[book.id])
             out += [f"  note: {p[:240]}" for p in read.problems[:4] if not p.startswith("Read from a picture of the page")]
         text = "\n".join(out)
         if len(text) > LIST:
@@ -313,7 +358,7 @@ class Shelf:
             places.append(n)
             room -= len(text)
         head = f"places that hold these words: {len(found)}" + (f". The best {len(out)} are shown; calc counts over all rows, other words find other places." if len(found) > len(out) else "")
-        self.known.add(head)
+        self.known.add(str(len(found)), bare=True)
         return Told("\n\n".join([head, *out]), places, step)
 
     def _grouped(self, found: list[tuple[float, Book, int]], query: str) -> list[tuple[str, int]]:
@@ -369,9 +414,10 @@ class Shelf:
             text = text[start : start + most]
             cut = f" (letters {start + 1} to {start + len(text)} of {whole}; open it from {start + len(text)} for more)"
         label = page.label or ("the picture" if book.read.kind == "picture" else "the text")
-        n = self._source(f"{book.id}:p{at}", kind="page", file=book.id, name=book.name, label=page.label, page=at, scan=page.how == "scan")
+        n = self._source(f"{book.id}:p{at}", [book.id], kind="page", file=book.id, name=book.name, label=page.label, page=at, scan=page.how == "scan")
         notes = f"\nRead from a picture. Not certain: {'; '.join(page.unsure[:20])}" if page.unsure else "\nRead from a picture." if page.how == "scan" else ""
-        self.known.add(f"{book.name} {label}\n{text}")
+        self.known.add(f"{book.name}\n{text}", files=[book.id])
+        self.known.places.add(page.n)
         return f'[{n}] "{book.name}", {label}{cut}\n{text}{notes}', n
 
     def _rows(self, book: Book, t: int, rows: list[int], note: str = "") -> tuple[str, int]:
@@ -386,11 +432,12 @@ class Shelf:
         rows = rows[: len(kept)]
         span = _span(rows)
         label = f"{'row' if len(rows) == 1 else 'rows'} {span} of {name.replace('_', ' ')}"
-        n = self._source(f"{book.id}:t{t}:{span}", kind="rows", file=book.id, name=book.name, label=label, table=t, rows=rows)
+        n = self._source(f"{book.id}:t{t}:{span}", [book.id], kind="rows", file=book.id, name=book.name, label=label, table=t, rows=rows)
         heads = " | ".join(table.labels or table.columns)
         body = "\n".join(kept)
-        self.known.add(f"{book.name}\n{heads}\n" + re.sub(r"(?m)^row \d+: ", "", body))
-        self.known.add(f"{len(rows)} rows of {len(table.rows)}. rows {span}")
+        self._know(book, t, rows)
+        self.known.add(f"{len(rows)} {len(table.rows)}", bare=True)
+        self.known.places.update(r + 1 for r in rows)
         more = f"\n({note})" if note else ""
         return f'[{n}] "{book.name}", table {name}, {len(rows)} of its {len(table.rows)} rows\ncolumns: {heads}\n{body}{more}', n
 
@@ -457,7 +504,9 @@ class Shelf:
         columns = [c[:80] for c in got.columns]
         rows = [[shown(v) for v in row] for row in got.rows]
         over = [{"name": t.name, "file": t.path, "rows": len(self.names[t.name][0].read.tables[self.names[t.name][1]].rows)} for t in got.tables]
-        span = " and ".join((f"all {o['rows']:,} rows" if o["rows"] != 1 else "the 1 row") + (f" of {o['name'].replace('_', ' ')}" if len(over) > 1 else "") for o in over)
+        # A file that was read before every row was kept says so, until it is added again.
+        less = {t.name: n for t in got.tables if (n := (at := self.names[t.name])[0].read.tables[at[1]].skip_counts.get("repeated row", 0))}
+        span = " and ".join((f"all {o['rows']:,} rows" if o["rows"] != 1 else "the 1 row") + (f" of {o['name'].replace('_', ' ')}" if len(over) > 1 else "") + (f", without {less[o['name']]} that repeat another" if o["name"] in less else "") for o in over)
         what = ", ".join(c.replace("_", " ") for c in columns if re.fullmatch(r"\w{1,24}", c))[:40]  # so that two calculations over one table have two names
         label = f"{what or 'figures'} worked out over {span}" if over else ""
         lines, room = [], OUT - 900
@@ -468,20 +517,36 @@ class Shelf:
                 break
             lines.append(line)
         many = f"{len(rows)}{' or more' if got.more else ''}"
-        n = self._source("calc:" + " ".join(sql.split()), kind="calc", name=" and ".join(dict.fromkeys(o["file"] for o in over)) or "Calculation", label=label, columns=columns, rows=rows[:KEPT_ROWS], count=len(rows), more=got.more, sql=sql[:2000], over=over)
-        made_up = strange(sql, self.known)
+        used = [self.names[t.name] for t in got.tables]
+        weight = ask_calc.weigh(sql, self.known, ask_calc.headings_of([(book.read.tables[k], book.says(k)) for book, k in used]))
+        files = weight.files | {book.id for book, _ in used}
+        n = self._source("calc:" + " ".join(sql.split()), files, kind="calc", name=" and ".join(dict.fromkeys(o["file"] for o in over)) or "Calculation", label=label, columns=columns, rows=rows[:KEPT_ROWS], count=len(rows), more=got.more, sql=sql[:2000], over=over)
         notes = [x for t in got.tables for x in t.notes][:6]
         for t in got.tables:
             book, k = self.names[t.name]
             notes += [p for p in book.read.tables[k].problems if "currency" in p.lower()][:2]
-        if made_up:
-            notes.append(f"the calculation uses {', '.join(made_up)}, which no tool has shown and which is not in the question, so its result does not count as found. Find such a number in the files first, or ask the person for it")
+        if weight.strange:
+            notes.append(f"the calculation uses {', '.join(weight.strange)}, which no tool has shown and which is not in the question, so its result does not count as found. Find such a number in the files first, or ask the person for it")
         else:
-            for line in lines:
-                self.known.add(line, counted=True)
-        self.known.add(" ".join(f"{o['rows']} rows" for o in over) + ("" if got.more else f" {len(rows)} rows"))
+            self._count(rows[: len(lines)], weight, files)
+            if weight.labels:
+                notes.append("figures in words that you wrote into the calculation yourself do not count as found")
+        self.known.add(" ".join(str(o["rows"]) for o in over) + ("" if got.more else f" {len(rows)}"), bare=True)
         text = f"[{n}] {label or 'worked out'}\ncolumns: {' | '.join(columns)}\n" + "\n".join(lines) + f"\nrows in the result: {many}" + ("" if len(lines) == len(rows) and not got.more else f", {len(lines)} shown. Ask for fewer, or add them up in the SELECT")
         return Told(text + "".join(f"\nnote: {x}" for x in notes), [n], f"Working it out over {sum(o['rows'] for o in over):,} rows" if over else step)
+
+
+    def _count(self, rows: Sequence[Sequence[str]], weight: ask_calc.Weight, files: frozenset[str]) -> None:
+        """The results of a calculation may back an answer, without what the model wrote into them."""
+        for row in rows:
+            kinds = weight.columns if weight.columns and len(weight.columns) == len(row) else [ask_calc.Column()] * len(row)
+            for value, kind in zip(row, kinds, strict=True):
+                if not kind.made and _DIGIT.search(left := weight.cell(value, kind)):
+                    where = () if kind.asked else files
+                    self.known.add(left, counted=True, asked=kind.asked, files=where, pct=kind.pct, money=kind.money, scale=kind.scale, bare=kind.rows)
+
+
+_DIGIT = re.compile(r"\d")
 
 
 def _span(rows: Sequence[int]) -> str:
@@ -493,39 +558,6 @@ def _span(rows: Sequence[int]) -> str:
         else:
             out.append([r, r])
     return ", ".join(str(a + 1) if a == z else f"{a + 1} to {z + 1}" for a, z in out)
-
-
-#: Numbers that any calculation may hold: parts of a whole, a week, a year.
-_PLAIN = frozenset(map(Decimal, (0, 1, 2, 7, 10, 12, 30, 31, 52, 60, 100, 360, 365, 366, 1000)))
-
-
-def strange(sql: str, known: ask_figures.Known) -> list[str]:
-    """Numbers a calculation works with that come from nowhere. A model could put any figure into a result that way."""
-    try:
-        tree = sqlglot.parse_one(sql, read="sqlite")
-    except (sqlglot.errors.SqlglotError, RecursionError):
-        return []
-    has_table = tree.find(exp.Table) is not None
-    out = []
-    rates = {Decimal(1) + s * v / 100 for v, seen in known.numbers.items() if "%" in seen for s in (1, -1, 0)} | {v / 100 for v, seen in known.numbers.items() if "%" in seen}
-    for literal in tree.find_all(exp.Literal):
-        if literal.is_string and not (re.fullmatch(r"\s*[\d.,]+\s*", str(literal.this)) and literal.find_ancestor(exp.Select)):
-            continue
-        parent = literal.parent
-        while isinstance(parent, exp.Paren | exp.Neg | exp.Cast):
-            parent = parent.parent
-        used = isinstance(parent, exp.Add | exp.Sub | exp.Mul | exp.Div | exp.Select | exp.Alias | exp.Coalesce | exp.If | exp.Case | exp.Tuple | exp.Union | exp.Sum | exp.Avg | exp.Max | exp.Min | exp.Round)
-        if isinstance(parent, exp.Round) and literal is parent.args.get("decimals"):
-            continue
-        if has_table and not used:  # WHERE amount > 5000 picks rows and makes no figure
-            continue
-        try:
-            value = abs(Decimal(str(literal.this).replace(",", "").strip()))
-        except InvalidOperation:
-            continue
-        if value not in _PLAIN and value.normalize() not in known.numbers and value not in rates:
-            out.append(str(literal.this).strip())
-    return list(dict.fromkeys(out))[:5]
 
 
 # -- a source, opened on the page -------------------------------------------------------------

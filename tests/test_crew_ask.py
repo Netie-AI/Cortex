@@ -227,7 +227,7 @@ class Room:
         for name, data in files.items():
             row = self.store.add_file(self.chat, "person", name, data)
             try:
-                got = read(name, data)
+                got = read(name, data, keep_repeats=True)
                 self.store.was_read(row["id"], got, ask_read.about(got))
             except ValueError as exc:
                 self.store.was_read(row["id"], None, {}, str(exc))

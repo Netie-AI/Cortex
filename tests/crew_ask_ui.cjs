@@ -45,6 +45,22 @@ const QUESTION = "Compare these three supplier quotes: price, delivery and payme
       }
       return out;
     },
+    async marks() {   /* every reason for a mark, in words and in a table, at two widths in light and dark */
+      const out = { seen: {} }; let id = "";
+      for (const colorScheme of ["light", "dark"]) for (const [w, h] of [[1440, 900], [390, 844]]) {
+        const p = await open(w, h, { colorScheme }); await go(p, id ? "ask/" + id : "ask/new");
+        if (!id) {
+          await p.waitForSelector(".ak-hello"); await add(p, at.rows); out.chip = await p.innerText('.ak-file:has-text("sales.csv") small'); await ask(p, "Were sales RM 5,000,000?"); id = p.url().split("/").pop();
+          out.marks = await p.locator(".ak-no").evaluateAll((x) => x.map((e) => [e.textContent, e.getAttribute("aria-label"), e.className])); out.lines = await p.locator(".ak-a > .ak-warn, .ak-a > .ak-asked").allInnerTexts();
+          out.looks = await p.evaluate(() => { const by = (s) => { const c = getComputedStyle(document.querySelector(s)); return [c.backgroundColor, c.textDecorationStyle, c.color]; }; return { asked: by(".ak-no.is-asked"), wrong: by(".ak-no:not(.is-asked)"), plain: getComputedStyle(document.querySelector(".ak-a .ms-said__t")).color }; });
+          await p.click('.ak-file:has-text("sales.csv") .ak-file__b'); await p.waitForSelector(".ak-side .ak-asked"); out.card = await p.innerText(".ak-side"); await p.keyboard.press("Escape"); await p.click('label[for="akWeb"]'); out.web = await p.innerText(".ak-web");
+        }
+        await p.waitForSelector(".ak-do"); await p.waitForTimeout(150); out.seen[`${colorScheme} ${w}`] = await p.evaluate(() => [document.documentElement.scrollWidth <= innerWidth, document.querySelectorAll(".ak-no").length, [...document.querySelectorAll(".ak-a > .ak-warn, .ak-a > .ak-asked, .ak-web")].every((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1 && e.scrollWidth <= e.clientWidth + 1; })]);
+        if (at.shots) { await p.screenshot({ path: `${at.shots}/ask-marks-${colorScheme}-${w}.png` }); await p.locator(".ms-log").evaluate((e) => { e.scrollTop = e.scrollHeight; }); await p.waitForTimeout(100); await p.screenshot({ path: `${at.shots}/ask-marks-${colorScheme}-${w}-end.png` }); await p.locator(".ak-no.is-asked").first().focus(); await p.waitForTimeout(150); await p.screenshot({ path: `${at.shots}/ask-marks-${colorScheme}-${w}-tip.png` }); await p.click('.ak-file:has-text("sales.csv") .ak-file__b'); await p.waitForSelector(".ak-side .ak-asked"); await p.waitForTimeout(150); await p.screenshot({ path: `${at.shots}/ask-marks-${colorScheme}-${w}-card.png` }); }
+        await p.context().close();
+      }
+      return out;
+    },
     async bare() { const p = await open(), out = {}; await go(p, "ask/new"); await p.waitForSelector(".ak-hello"); out.top = await p.innerText(".ms-top p"); await add(p, at.files); await p.fill(".ms-write textarea", "Bestari delivery"); await p.keyboard.press("Enter"); await p.waitForSelector(".ak-pass"); out.answer = await p.innerText(".ak-a"); out.makes = await p.locator(".ak-do").count(); if (at.shots) await p.screenshot({ path: at.shots + "/ask-ui-no-model.png" }); return out; },
     async shut() { const p = await open(); await p.goto(at.base + "/app#/ask"); await p.waitForSelector(".page--ask .blank"); if (at.shots) await p.screenshot({ path: at.shots + "/ask-ui-viewer.png" }); return { said: await p.innerText(".page--ask") }; },
   };

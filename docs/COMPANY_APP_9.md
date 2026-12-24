@@ -33,15 +33,24 @@ run of a team, so it costs a fraction of the tokens. "Give this to a helper" tur
 - The model never does sums and never sees a cut file as if it were whole. It gets a list of the files with their columns and
   sizes, and three tools: find words, open a place, calculate over **all** rows (one read-only SELECT). The web only when the switch is on.
 - Every fact has a small number. Pressing it opens the page, or the rows, beside the answer.
-- **Checked by code, not by the model:** each figure in the answer must stand in what the tools gave back or in the question. One that
-  does not is marked "not found in your files" where it stands. A source number that points nowhere is taken out.
+- **Every row counts.** Rows that repeat another one exactly are kept (`file_read.read(..., keep_repeats=True)`), and the card of the file says how many
+  there are. A chat from before this holds its tables without them: its sums say "without 1 that repeat another" until the file is added again.
+- **Checked by code, not by the model** (`ask_figures.py`, `ask_words.py`, `ask_calc.py`): each figure must stand in what the tools gave back. One that needs a
+  mark gets it where it stands, with the reason: not found; from your question, not in your files (dotted, not a warning); a minus that was dropped, unless
+  a word beside it says loss, credit, less, down, in English, Malay or Chinese; another currency; in your files, but not in the file named after it. Headings
+  count: "Amount (USD)", "RM '000", "%". "About 2,100" may stand on 2,098.40. Figures in words ("fifty thousand") are checked too.
+- A number that the model wrote into a calculation itself, in a label, a CASE or a constant, does not count. Only cells of the files and true results do.
+- The check knows figures, not what a sentence claims: a right figure under a wrong name, and a plus that is told as a fall, are not seen.
+  `tests/crew_ask_marks.py` holds 166 answers judged by hand, wrong and right ones; `python -m tests.crew_ask_marks` counts how many agree.
 - No model connected: the best places in the files are shown as they stand, and it says that no model wrote anything.
 - Under an answer: Copy, Word, Excel, To Docs, Make tasks, Mail draft, Give to a helper. Each shows what it will make first. Nothing is sent.
 - Edit an earlier question: a second version starts there, and both stay.
 
 Built. `ask_figures.py` is the check, `ask_make.py` what an answer becomes, `ask_picture.py` draws a scanned page. Members and owners only.
-`#/ask?file=own-<id>` begins a chat with a file of Files. A search for the web that holds a name, an address or an amount of the files is held back
-unless the person typed it. A sum with a number that no tool has shown does not count as found. The words are not in the company's one search.
+`#/ask?file=<id>` begins a chat with a file of Files, also with one's own private file, and never with somebody else's. The words are not in the company's one search.
+What a search for the web may not carry out (`ask_private.py`): names of people and companies (columns such as name, staff, customer, supplier and what
+`file_private.py` finds in text), emails, phones, ID and order numbers, addresses, and amounts compared as numbers. What stands in the question itself may go.
+These are fixed rules and they miss things. Other words, percentages, dates and small counts may go out, and the page says that other words may.
 
 ## Part F: Files (`file_tools.py`, `files_routes.py` prefix `/crew/files`, `ui/co-files.js`, `.css`), built
 

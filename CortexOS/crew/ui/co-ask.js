@@ -12,19 +12,27 @@
   const when = (v) => { const d = Co.stamp(v); if (!d) return ""; const n = Co.daysFrom(Co.iso(d)); return n === 0 ? Co.clock(d) : n === -1 ? "Yesterday" : Co.niceDay(Co.iso(d)); };
   const size = (n) => n < 1000 ? n + " B" : n < 1e6 ? Math.round(n / 1000) + " KB" : (n / 1e6).toFixed(1) + " MB";
   const IDEAS = ["Compare these three supplier quotes: price, delivery and payment terms", "Who has not paid yet, and how much is it in total?", "What does this Chinese invoice say? List every line in English"];
-  const KEEP = { a: "\ue000", z: "\ue001" };   /* put round a figure that was not found; they are no letters of any language */
+  /* Why a figure is marked (ask_figures.py): what a screen reader says after it, the note on the mark, and the line under the answer. */
+  const CHECK = " Check it before you use it.", WHY = {
+    missing: ["not found in your files", "Not found in your files." + CHECK],
+    question: ["from your question, not in your files", "From your question, not in your files.", "From your question, not in your files: "],
+    sign: ["with the opposite sign in your files", "Your files have it with the opposite sign, so this may be a loss and not a gain, or the other way round." + CHECK, "In your files with the opposite sign, plus for minus: "],
+    money: ["in another currency in your files", "Your files have it in another currency." + CHECK, "In your files in another currency: "],
+    source: ["not in the file named here", "It is in your files, but not in the file named here." + CHECK, "In your files, but not in the file named beside it: "],
+  }, REASONS = Object.keys(WHY), whyOf = (b) => WHY[b.why] ? b.why : "missing";
+  const KEEP = { a: "\ue000", z: "\ue001" };   /* put round a figure with a mark, and the first with one more letter for the reason; they are no letters of any language */
 
   let S = null;   /* the page that is open now */
   const DRAFTS = new Map();
 
   /* ---- words with their marks ---- */
   const place = (s) => s.name + (s.label && s.label !== s.name ? ", " + s.label : "");
-  const plain = (t) => t.replace(/[\ue000\ue001]|\[\d{1,3}\]/g, "").trim();
+  const plain = (t) => t.replace(/[\ue000-\ue009]|\[\d{1,3}\]/g, "").trim();
   function words(note, open) {
     const list = Array.from(note.text), at = (note.body.unbacked || []).slice().sort((x, y) => y.start - x.start), sources = note.body.sources || [];
-    for (const b of at) { list.splice(b.end, 0, KEEP.z); list.splice(b.start, 0, KEEP.a); }
+    for (const b of at) { list.splice(b.end, 0, KEEP.z); list.splice(b.start, 0, KEEP.a + String.fromCharCode(0xe002 + REASONS.indexOf(whyOf(b)))); }
     const say = (t) => t.split(/(\ue000[^\ue001]*\ue001|\[\d{1,3}\])/).map((p) => {
-      if (p.startsWith(KEEP.a)) { const said = p.slice(1, -1); return h("mark", { class: "ak-no", tabindex: "0", role: "note", "aria-label": said + ", not found in your files", "data-tip": "Not found in your files. Check it before you use it." }, said); }
+      if (p.startsWith(KEEP.a)) { const said = p.slice(2, -1), why = REASONS[p.charCodeAt(1) - 0xe002] || "missing"; return h("mark", { class: "ak-no" + (why === "question" ? " is-asked" : ""), tabindex: "0", role: "note", "aria-label": said + ", " + WHY[why][0], "data-tip": WHY[why][1] }, said); }
       const m = /^\[(\d+)\]$/.exec(p), s = m && sources.find((x) => x.n === +m[1]);
       return s ? h("button", { type: "button", class: "ak-src", "data-n": s.n, "aria-label": `Source ${s.n}: ${place(s)}`, title: place(s), onclick: (e) => open(s, e.currentTarget) }, s.n) : p.replace(/`([^`]+)`/g, "$1").replace(/(RM|S\$|US\$|MYR|SGD|USD|EUR|CNY) (?=\d)/g, "$1\u00a0");
     });
@@ -61,6 +69,7 @@
     if (f.state === "failed") return f.say || "Not read";
     const n = (x) => x.toLocaleString("en-GB"), out = [];
     if (f.rows) out.push(`${n(f.rows)} ${f.rows === 1 ? "row" : "rows"}`);
+    if (f.repeated) out.push(`${n(f.repeated)} repeated`);
     if (f.pages > (f.kind === "picture" ? 1 : 0)) out.push(`${f.pages} ${f.kind === "slides" ? "slide" : "page"}${f.pages === 1 ? "" : "s"}`);
     if (f.scans) out.push("read from a picture" + (f.unsure ? `, ${f.unsure} ${f.unsure === 1 ? "piece" : "pieces"} to check` : ""));
     if (f.holds) out.push(`${f.holds} ${f.holds === 1 ? "file" : "files"} inside`);
@@ -124,9 +133,11 @@
     if (n.state !== "done") return Co.add(el, [h("div", { class: "ms-note ak-note" }, h("p", {}, b.why || "This was not finished."), again(n))]);
     const open = (s, from) => openSource(n, s, from), missing = (b.missing || []).length > 0 && h("ul", { class: "ak-left" }, h("li", {}, h("b", {}, "Not in this answer: "), b.missing.join(" ")));
     if (b.by === "search") return Co.add(el, [h("p", { class: "ak-why" }, icon("find"), b.why), b.sources.map((s) => passage(s, open)), missing, h("footer", {}, h("span", {}, "Found by search, not written by a model"), again(n))]);
-    const lost = [...new Set((b.unbacked || []).map((x) => x.said))];
+    const of = (why) => [...new Set((b.unbacked || []).filter((x) => whyOf(x) === why).map((x) => x.said))], lost = of("missing"), odd = ["sign", "money", "source"].filter((w) => of(w).length), asked = of("question");
     return Co.add(el, [h("div", { class: "ms-said__t" }, words(n, open)),
-      lost.length > 0 && h("p", { class: "ak-warn" }, icon("alert"), h("span", {}, `${lost.length === 1 ? "One figure was" : lost.length + " figures were"} not found in your files: `, h("b", {}, lost.join(", ")), ". Check before you use " + (lost.length === 1 ? "it." : "them."))),
+      lost.length + odd.length > 0 && h("div", { class: "ak-warn" }, icon("alert"), h("div", {}, lost.length > 0 && h("p", {}, `${lost.length === 1 ? "One figure was" : lost.length + " figures were"} not found in your files: `, h("b", {}, lost.join(", ")), ". Check before you use " + (lost.length === 1 ? "it." : "them.")),
+        odd.map((w) => h("p", {}, WHY[w][2], h("b", {}, of(w).join(", ")), ".")))),
+      asked.length > 0 && h("p", { class: "ak-asked" }, icon("ask"), h("span", {}, WHY.question[2], h("b", {}, asked.join(", ")), ".")),
       b.bare && !lost.length && h("p", { class: "ak-warn" }, icon("alert"), h("span", {}, "This answer names no source. Check it in your files before you use it.")),
       b.waits?.length > 0 && h("p", { class: "ak-warn" }, icon("globe"), h("span", {}, "A web search waits for your yes, because it holds something of your company. ", h("a", { href: "#/web" }, "Look at it on Online"))), missing,
       b.sources.length > 0 && h("ol", { class: "ak-sources", "aria-label": "Sources" }, b.sources.map((s) => h("li", {}, h("button", { type: "button", onclick: (e) => open(s, e.currentTarget) }, h("i", {}, s.n), h("span", {}, h("b", {}, s.name), s.kind !== "web" && s.label && " " + s.label))))),
@@ -225,7 +236,8 @@
     if (f.state !== "ready") return pane(f.name, size(f.size), h("p", { class: f.state === "failed" ? "ak-warn" : "mute" }, f.state === "failed" ? [icon("alert"), h("span", {}, f.say || "This file could not be read.")] : "This file is still being read. A scan takes a few seconds for each page."), from);
     const d = (await api("/ask/files/" + f.id)).inside_it, to = (q) => Co.act(async () => draw({ ...(await api(`/ask/files/${f.id}/place` + qs(q))), read: true }, null, null));
     if (d.pages.length === 1 && !d.tables.length) return to({ page: 0 });
-    pane(f.name, `${size(f.size)}, ${state(f)}`, [d.problems.length > 0 && h("ul", { class: "ak-left" }, d.problems.map((p) => h("li", {}, p))),
+    pane(f.name, `${size(f.size)}, ${state(f)}`, [f.repeated > 0 && h("p", { class: "ak-asked" }, icon("ask"), h("span", {}, `${some(f.repeated, "repeated row")}: the same as another row in every cell. All rows are counted. Take the extra ones out of the file if they are there by mistake.`)),
+      d.problems.length > 0 && h("ul", { class: "ak-left" }, d.problems.map((p) => h("li", {}, p))),
       d.tables.length > 0 && [h("h3", {}, d.tables.length === 1 ? "Table" : "Tables"), h("ul", { class: "ak-in" }, d.tables.map((t) => h("li", {}, h("button", { type: "button", onclick: () => to({ table: t.at }) }, h("b", {}, t.name), h("small", {}, some(t.rows, "row") + (Object.keys(t.left).length ? ", left out: " + Object.entries(t.left).map(([k, v]) => `${v} ${k}${v === 1 ? "" : "s"}`).join(", ") : "")), h("small", {}, t.columns.join(", "))))))],
       d.pages.length > 0 && [h("h3", {}, d.pages.length === 1 ? "Text" : d.type === "slides" ? "Slides" : d.type === "pdf" ? "Pages" : "Text"), h("ul", { class: "ak-in" }, d.pages.map((p) => h("li", {}, h("button", { type: "button", onclick: () => to({ page: p.at }) }, h("b", {}, p.label || "The text"), p.scan && h("small", {}, "read from a picture" + (p.unsure ? `, ${p.unsure} to check` : "")), h("small", {}, p.start || "No words")))))],
       h("p", {}, h("a", { class: "btn btn--small", href: `/crew/ask/files/${f.id}/original`, download: "" }, icon("down"), "Download the file"))], from);
@@ -261,7 +273,7 @@
     S.picker = h("input", { type: "file", multiple: true, hidden: true, onchange: (e) => { add(e.target.files); e.target.value = ""; } });
     S.send = h("button", { type: "submit", class: "icon ms-send", "aria-label": "Ask", title: "Ask" }, icon("send")); S.stop = h("button", { type: "button", class: "btn ak-stop", hidden: true, onclick: halt }, icon("stop"), "Stop");
     S.web = h("input", { type: "checkbox", class: "flip", id: "akWeb", disabled: !w.ready, "aria-describedby": "akWebSay", onchange: () => { S.chat.web = S.web.checked; tell(); if (S.id) Co.act(() => api("/ask/chats/" + S.id, { method: "PATCH", json: { web: S.web.checked } })); } });
-    S.webSay = h("span", { id: "akWebSay" }); const tell = () => { S.webSay.textContent = !w.ready ? "No search is set up here" : S.web.checked ? "May look things up online. Words of your files are held back" : "Off: only your files"; }; S.tell = tell;
+    S.webSay = h("span", { id: "akWebSay" }); const tell = () => { S.webSay.textContent = !w.ready ? "No search is set up here" : S.web.checked ? "May look things up online. Names of people and companies, emails, phones, ID and order numbers, addresses and amounts that it finds in your files stay here, unless your question has them. Other words may go out" : "Off: only your files"; }; S.tell = tell;
     S.form = h("form", { class: "ms-write", onsubmit: (e) => { e.preventDefault(); const t = S.write.value.trim(); if (t && !S.chat.now) ask(t); } }, h("div", { class: "ms-write__r" }, tool("clip", "Add files", (e) => addMenu(e.currentTarget), { "aria-haspopup": "menu" }), S.picker, S.write, S.stop, S.send));
     const el = h("section", { class: "ms-chat ak-chat", "aria-label": "Chat" },
       h("header", { class: "ms-top" }, h("button", { type: "button", class: "icon ms-back", "aria-label": "Back to your chats", onclick: () => go("") }, icon("back")), h("div", {}, S.name, h("p", { title: m.ready ? "The places it looks at in your files are sent to this model" : null }, m.ready ? `${m.name} answers, code does the sums` : "No model connected. Ask shows the places in your files")), S.more),

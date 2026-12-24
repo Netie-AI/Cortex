@@ -61,9 +61,22 @@ def _source_lines(body: Mapping[str, Any]) -> list[str]:
     return out
 
 
+_OPEN = {
+    "missing": "Not found in the files, so check before you use it",
+    "sign": "In the files with the opposite sign, so check before you use it",
+    "money": "In the files in another currency, so check before you use it",
+    "source": "In the files, but not in the one named beside it, so check before you use it",
+    "question": "From the question, not in the files",
+}
+
+
 def _open_points(body: Mapping[str, Any]) -> str:
-    said = list(dict.fromkeys(b["said"] for b in body.get("unbacked") or []))
-    return f"Not found in the files, so check before you use it: {', '.join(said)}." if said else ""
+    """The figures that carry a mark on the page, said in words, because a mark does not go along."""
+    out = []
+    for why, says in _OPEN.items():
+        said = list(dict.fromkeys(b["said"] for b in body.get("unbacked") or [] if (b.get("why") or "missing") == why))
+        out += [f"{says}: {', '.join(said)}."] if said else []
+    return " ".join(out)
 
 
 def tables(text: str) -> list[tuple[list[str], list[list[str]]]]:

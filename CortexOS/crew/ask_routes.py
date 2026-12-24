@@ -94,7 +94,7 @@ def _read(store: Store, file: str, owner: str) -> None:
             if row["state"] != ask_store.READING:
                 return
             try:
-                got = file_read.read(row["name"], store.data(file))
+                got = file_read.read(row["name"], store.data(file), keep_repeats=True)
             except (gather_read.ReadError, AskError) as exc:
                 store.was_read(file, None, {}, str(exc))
                 return
@@ -211,7 +211,7 @@ def build_ask_router(crew: CrewApp) -> APIRouter:
         """``file`` is the id of a file in Files, for "Ask about it"."""
         with _plain_errors():
             who = me()
-            name, data = _own_file(body["file"]) if body.get("file") else ("", b"")
+            name, data = _own_file(body["file"], who) if body.get("file") else ("", b"")
             chat = here().new_chat(who.id, body.get("title"))
             if data:
                 _add(chat, who, name, data)
@@ -262,21 +262,12 @@ def build_ask_router(crew: CrewApp) -> APIRouter:
 
     # -- files
 
-    def _own_file(file: Any) -> tuple[str, bytes]:
-        """One of the company's own files, by its id on the Files page."""
-        from CortexOS.crew import docs_routes
+    def _own_file(file: Any, who: Person) -> tuple[str, bytes]:
+        """One file of the page Files, by its id there: the company's, or this person's own private one. Somebody else's is not there."""
+        from CortexOS.crew import files_routes
 
-        kit = docs_routes._KIT
-        given = str(file or "")
-        if given.startswith("made-"):
-            if not outputs.current().seen_by(given[5:], me().id):
-                raise AskError(ask_store.NOT_HERE, 404)
-            path = outputs.current().path(given[5:])
-            return outputs.current().file(given[5:])["name"], path.read_bytes()
-        if kit is None or not given.startswith("own-"):
-            raise AskError(ask_store.NOT_HERE, 404)
-        path, name = kit.files.path(given[4:])
-        return name, path.read_bytes()
+        name, data, _ = files_routes.file_of(str(file or ""), who)
+        return name, data
 
     def _add(chat: str, who: Person, name: Any, data: bytes) -> dict[str, Any]:
         store = here()
@@ -305,7 +296,7 @@ def build_ask_router(crew: CrewApp) -> APIRouter:
         with _plain_errors():
             who = me()
             here().chat(chat, who.id)
-            return _add(chat, who, *_own_file(body.get("file")))
+            return _add(chat, who, *_own_file(body.get("file"), who))
 
     @router.get("/files/{file}")
     def one_file(file: str) -> dict[str, Any]:

@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 import pytest
 
-from tests.crew_ask_fake import QUOTES, script
+from tests.crew_ask_fake import QUOTES, call, script, table
 from tests.crew_joined import Joined
 
 HERE = Path(__file__).resolve().parent
@@ -35,12 +35,19 @@ PLAYWRIGHT = _first(os.environ.get("CREW_TEST_PLAYWRIGHT", ""), "/opt/node-tools
 browser = pytest.mark.skipif(not (shutil.which("node") and CHROME and PLAYWRIGHT), reason="no Node, Playwright or Chromium here")
 
 
+SOLD = table([["Invoice No", "Customer", "Amount RM"], ["INV-1", "Acme Tools", "1200.50"], ["INV-1", "Acme Tools", "1200.50"], ["INV-2", "Bina Jaya", "900.00"], ["CN-9", "City Paint", "-450.00"]])
+MARKED = [
+    [call("open", file="F1"), call("open", file="F2"), call("calc", sql="SELECT SUM(amount_rm) AS total FROM sales")],
+    *2 * ["Yes, sales were **RM 5,000,000** this year [3]. All rows add up to RM 2,851.00 [3], and City Paint brought a profit of RM 450.00 [1].\n\n| Customer | Amount (RM) | Amount (USD) |\n|---|---|---|\n| Acme Tools | 1,200.50 | 268.30 |\n| Bina Jaya | 900.00 | 900.00 |\n\nThe old target was RM 5,000,000 [3], and Bina Jaya owes RM 900.00 [2]."],
+]
+
+
 @pytest.fixture
 def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Joined]:
     made = Joined(tmp_path, monkeypatch)
     model = script()
     model.wait = 0.25
-    model.steps = {"markup": ["<img src=x onerror=window.bad=1> **<b>RM 5</b>** [1] and <script>window.bad=1</script>"], "one line": ["Bestari Print is the cheapest."], **model.steps}
+    model.steps = {"markup": ["<img src=x onerror=window.bad=1> **<b>RM 5</b>** [1] and <script>window.bad=1</script>"], "one line": ["Bestari Print is the cheapest."], "Were sales": MARKED, **model.steps}
     monkeypatch.setattr(made.crew.runtime, "_llm", model)
     yield made
     made.close()
@@ -54,9 +61,13 @@ def drive(app: Joined, tmp_path: Path) -> Drive:
         (tmp_path / "in" / name).write_text(text, encoding="utf-8")
         files.append(str(tmp_path / "in" / name))
 
+    (tmp_path / "in" / "sales.csv").write_bytes(SOLD)
+    (tmp_path / "in" / "note.txt").write_text("Bring the ladder.", encoding="utf-8")
+    rows = [str(tmp_path / "in" / n) for n in ("sales.csv", "note.txt")]
+
     def go(what: str, who: httpx.Client) -> dict[str, Any]:
         cookies = [{"name": c.name, "value": c.value, "url": app.base} for c in who.cookies.jar]
-        told = {"do": what, "base": app.base, "cookies": cookies, "files": files, "playwright": PLAYWRIGHT, "chromium": CHROME, "shots": os.environ.get("CREW_TEST_SHOTS", "")}
+        told = {"do": what, "base": app.base, "cookies": cookies, "files": files, "rows": rows, "playwright": PLAYWRIGHT, "chromium": CHROME, "shots": os.environ.get("CREW_TEST_SHOTS", "")}
         done = subprocess.run(["node", str(HERE / "crew_ask_ui.cjs"), json.dumps(told)], capture_output=True, text=True, timeout=170, check=False)
         assert done.returncode == 0, done.stderr[-3000:]
         got: dict[str, Any] = json.loads(done.stdout.strip().splitlines()[-1])
@@ -87,6 +98,24 @@ def test_from_the_files_to_a_checked_answer(app: Joined, drive: Drive) -> None:
     assert "BP-2026-119" in got["side"] and got["lit"] == ["5,000.00"] and got["focusIn"] and got["closed"] == [True, True]
     assert "2 of 2" in got["versions"] and got["first"].startswith("Compare these three")
     assert "everybody in the company sees them" in got["sheet"] and got["tasks"] == ["Ask Bestari Print for 14 days to pay", "Ask Cahaya Office until when the price holds"] and got["left"] == ""
+
+
+@browser
+def test_each_reason_for_a_mark_is_said_where_the_figure_stands(app: Joined, drive: Drive, monkeypatch: pytest.MonkeyPatch) -> None:
+    from CortexOS.crew import web_find
+
+    monkeypatch.setenv(web_find.URL_ENV, "http://search.example")
+    got = drive("marks", app.ben)
+    assert [(m[0], m[1].split(", ", 1)[1] if m[0][:1] != "R" else m[1][len(m[0]) + 2 :]) for m in got["marks"]] == [
+        ("RM 5,000,000", "from your question, not in your files"), ("RM 450.00", "with the opposite sign in your files"), ("268.30", "not found in your files"), ("900.00", "in another currency in your files"),
+        ("RM 5,000,000", "from your question, not in your files"), ("RM 900.00", "not in the file named here"),
+    ]  # fmt: skip
+    assert "From your question, not in your files: RM 5,000,000." in got["lines"] and all(x in got["lines"][0] for x in ("One figure was not found in your files: 268.30", "opposite sign, plus for minus: RM 450.00", "another currency: 900.00", "not in the file named beside it: RM 900.00")) and len(got["lines"]) == 2
+    looks = got["looks"]  # one of the question looks like neither a checked figure nor a wrong one
+    assert looks["asked"][1] == "dotted" and looks["wrong"][1] == "wavy" and looks["asked"][0] != looks["wrong"][0] and looks["asked"][2] == looks["plain"] != looks["wrong"][2]
+    assert got["chip"] == "4 rows, 1 repeated" and "1 repeated row: the same as another row in every cell. All rows are counted." in got["card"]
+    assert "Names of people and companies, emails, phones, ID and order numbers, addresses and amounts that it finds in your files stay here, unless your question has them. Other words may go out" in got["web"]
+    assert got["seen"] == {f"{c} {w}": [True, 6, True] for c in ("light", "dark") for w in (1440, 390)}
 
 
 @browser
