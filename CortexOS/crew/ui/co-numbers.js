@@ -141,13 +141,15 @@
   /* Makes slides or a workbook from anywhere, such as the command bar. */
   Co.make = async (kind) => { if (!view.space_id) view = await api("/company/numbers"); return made(kind); };
   const tileMenu = (t) => [{ text: "Ask Netie about this", icon: "netie", run: () => Co.askAbout(t.title.charAt(0).toLowerCase() + t.title.slice(1)) }, { text: "Make a task", icon: "tasks", run: () => Co.act(() => Co.taskForm(null, { title: "Look into " + t.title.charAt(0).toLowerCase() + t.title.slice(1), source: "numbers" })) }, "-", { text: "Make slides", icon: "file", run: () => made("deck") }, { text: "Make a workbook", icon: "file", run: () => made("workbook") }];
+  const filesMade = (files) => section("Files you made", "", h("ul", { class: "plainlist" }, files.slice(0, 8).map((f) => h("li", {}, h("a", { href: "/crew/outputs/files/" + encodeURIComponent(f.id), download: "" }, f.name), h("span", { class: "mute" }, " " + (Co.at(f) ? Co.niceDay(Co.iso(Co.at(f))) : ""))))));
   Co.page("numbers", { title: "Numbers", icon: "numbers", async render(el, r) {
-    let files; [view, files] = await Promise.all([api("/company/numbers").catch((e) => { if (e.status === 409) return { none: e.message }; throw e; }), api("/outputs/files").then((x) => rows(x, "files"), () => [])]);
+    let files; [view, files] = await Promise.all([api("/company/numbers").catch((e) => { if (e.status === 409 || e.status === 404) return { none: e.message }; if (e.status >= 500) return { down: e.message }; throw e; }), api("/outputs/files").then((x) => rows(x, "files"), () => [])]);
     LINKED = []; pointed = ""; const tiles = view.tiles || [], good = tiles.filter(ready).map((t) => prepare(t, view.currency)), rest = tiles.filter((t) => !ready(t));
     const building = view.building || {}, waiting = rest.some((t) => t.status === "unfitted" || t.status === "refit"), build = () => Co.act(async () => { await api("/company/numbers/build", { json: {} }); await Co.refresh(); });
     Co.add(el, [Co.head("Numbers", "", good.length > 0 && waiting && !building.running && btn("Work out the rest", build), good.length > 0 && btn("Make a workbook", () => made("workbook")), good.length > 0 && btn("Make slides", () => made("deck"), { class: "btn--main" }))]);
     if (building.running) el.append(Co.buildLine(building, Co.refresh));
     if (!building.running && building.why) el.append(Co.whyNot(building));
+    if (view.down) { el.append(Co.empty("Your numbers cannot be read just now", view.down + " Nothing is lost.", h("div", { class: "acts" }, btn("Try again", () => Co.refresh(), { class: "btn--main" }), Co.link("Files", "#/files", "btn"), Co.link("Tables", "#/tables", "btn")))); if (files.length) el.append(filesMade(files)); return; }
     if (!tiles.length) { el.append(Co.empty("No numbers yet", view.none || "Bring in your invoices, orders or customer list, and your sales, money owed and best customers show here.", Co.link("Set up", "#/setup", "btn btn--main"))); return; }
     if (!good.length && !building.running) el.append(waiting ? Co.empty("Your data is loaded", "Next, work out your sales, money owed, best customers and more. It takes a few minutes, and you can leave this page.", btn("Work out my numbers", build, { class: "btn--main" })) : Co.empty("No number could be worked out", "See below what each one needs, then add those files.", Co.link("Set up", "#/setup", "btn btn--main")));
     if (good.length) el.append(figures(good));
@@ -161,6 +163,6 @@
     const want = r.q.get("figure"); if (want) { Co.setQuery({ figure: "" }); setTimeout(() => openFigure(want), 420); }
     if (rest.length) el.append(section("Not available yet", "", h("ul", { class: "plainlist" }, rest.map((t) => h("li", {}, h("b", {}, t.title), t.status === "empty" ? ": nothing to show right now" : t.status === "refit" ? ": your data changed, so it must be worked out again" : t.status === "unfitted" ? ": not worked out yet" + (t.needs ? ", needs " + t.needs : "") : t.needs ? ": needs " + t.needs : ": your data does not hold this")))));
     const choice = !building.running && pageChoice(view.template); if (choice) el.append(choice);
-    if (files.length) el.append(section("Files you made", "", h("ul", { class: "plainlist" }, files.slice(0, 8).map((f) => h("li", {}, h("a", { href: "/crew/outputs/files/" + encodeURIComponent(f.id), download: "" }, f.name), h("span", { class: "mute" }, " " + (Co.at(f) ? Co.niceDay(Co.iso(Co.at(f))) : "")))))));
+    if (files.length) el.append(filesMade(files));
   } });
 })();

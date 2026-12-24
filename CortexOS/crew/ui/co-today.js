@@ -99,15 +99,15 @@
     if (!xs || xs.length < 3) return null; const lo = Math.min(...xs), hi = Math.max(...xs), pts = xs.map((v, i) => [2 + i * 116 / (xs.length - 1), 34 - (v - lo) / (hi - lo || 1) * 28]), line = "M" + pts.map((p) => p.map((n) => n.toFixed(1)).join(" ")).join("L");
     return Co.svg("svg", { class: "spark", viewBox: "0 0 122 38", "aria-hidden": "true" }, Co.svg("path", { class: "spark__u", d: `${line}L118 38L2 38Z` }), Co.svg("path", { d: line }), Co.svg("circle", { cx: pts.at(-1)[0].toFixed(1), cy: pts.at(-1)[1].toFixed(1), r: 3 }));
   }
-  let figs = null, figsAt = 0, points = [];
+  let figs = null, figsAt = 0, points = [], figsWhy = "";
   function figures() {
     const box = h("div", { class: "figs", "aria-label": "Figures", role: "group" });
-    const put = () => box.replaceChildren(...(figs.length ? figs.map((f) => h("a", { class: "fig", href: "#/numbers?figure=" + enc(f.tile.id), "data-k": "fig" + f.title, "data-beside": "numbers?figure=" + enc(f.tile.id) }, h("h2", { title: f.title }, f.title), h("div", { class: "fig__s" }, Look.tally(h("p", { class: "fig__v" }), f.title, f.value), spark(f.line)), h("p", { class: "fig__n" }, f.note || f.when))) : [h("p", { class: "figs__none mute" }, "Your figures show here once your files are in. ", link("Set up", "#/setup"))]));
+    const put = () => box.replaceChildren(...(figs.length ? figs.map((f) => h("a", { class: "fig", href: "#/numbers?figure=" + enc(f.tile.id), "data-k": "fig" + f.title, "data-beside": "numbers?figure=" + enc(f.tile.id) }, h("h2", { title: f.title }, f.title), h("div", { class: "fig__s" }, Look.tally(h("p", { class: "fig__v" }), f.title, f.value), spark(f.line)), h("p", { class: "fig__n" }, f.note || f.when))) : [h("p", { class: "figs__none mute" }, figsWhy || "Your figures show here once your files are in.", " ", figsWhy ? link("Numbers", "#/numbers") : link("Set up", "#/setup"))]));
     if (figs) put(); else box.replaceChildren(...[0, 1, 2, 3].map(() => h("div", { class: "fig" }, h("div", { class: "bone" }), h("div", { class: "bone" }))));
     if (!figs || Date.now() - figsAt > 60000) numbers().then(() => { put(); const s = document.querySelector("#page .home__stand"); if (s) s.replaceChildren(...[Co.standOut?.(points)].filter(Boolean)); });
     return box;
   }
-  async function numbers() { const v = await api("/company/numbers").catch(() => null); figs = v ? Co.topFigures(v) : []; points = (v?.insights?.points || []).slice(0, 3); figsAt = Date.now(); }
+  async function numbers() { figsWhy = ""; const v = await api("/company/numbers").catch((e) => { if (e.status !== 409) figsWhy = e.message; return null; }); if (v) figsWhy = v.building?.why || (v.building?.running ? "Your numbers are being worked out." : "Your files are in. Work out your numbers next."); figs = v ? Co.topFigures(v) : []; points = (v?.insights?.points || []).slice(0, 3); figsAt = Date.now(); }
 
   /* ---- since yesterday: changes people made and work helpers did, newest first ---- */
   function changes(d) {
@@ -168,7 +168,7 @@
     const [list, log, past, acc, room] = await Promise.all([gather(), api("/activity" + Co.qs({ since: start, limit: 200 })).then((r) => rows(r, "entries", "activity"), () => null), api("/company/history?limit=200").then((r) => rows(r, "history"), () => null), Co.accounts().catch(() => []), Co.netie ? Co.netie.api("/room").catch(() => null) : null]);
     if (!list().all.length && !figs) await numbers();
     const got = list();
-    data = { items: got.all, hidden: got.hidden, beyond: got.beyond, cuts: got.cuts, lost: got.lost, log, past, me: room && !room.me.alone ? room.me.name : "", isNew: !got.all.length && !got.hidden && !got.lost.length && !acc.length && !figs?.length }; draw(el);
+    data = { items: got.all, hidden: got.hidden, beyond: got.beyond, cuts: got.cuts, lost: got.lost, log, past, me: room && !room.me.alone ? room.me.name : "", isNew: !got.all.length && !got.hidden && !got.lost.length && !acc.length && !figs?.length && !figsWhy }; draw(el);
   }, keys(e) {
     if (!data?.items.length) return false; const k = e.key.toLowerCase(), pre = document.querySelector("#page .pre");
     if (k === "j" || e.key === "ArrowDown") { step(1); return true; } if (k === "k" || e.key === "ArrowUp") { step(-1); return true; }

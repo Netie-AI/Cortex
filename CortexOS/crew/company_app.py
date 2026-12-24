@@ -451,6 +451,8 @@ def _customer_only() -> None:
 
 def _space() -> str:
     space = os.environ.get(SPACE_ENV, "").strip()
+    if not os.environ.get("CREW_DMS_URL", "").strip():
+        raise HTTPException(503, gather.NO_SERVICE)
     if not space or not business_ask.configured():
         raise HTTPException(409, "No company data is loaded yet. Open Set up first.")
     return space

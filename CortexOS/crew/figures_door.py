@@ -33,7 +33,7 @@ MAX_BODY = 8 * 1024 * 1024
 MAX_TOKENS = 8192
 WAIT_S = 180
 
-NO_MODEL = "No AI model is connected, and the figures are worked out with one. Connect it on the Vault page, then try again."
+NO_MODEL = "No AI model is connected, and the figures are worked out with one. Connect one on the Vault page, then try again. Files and Tables work without it."
 
 Chat = Callable[..., Awaitable[llm_mod.LLMResult]]
 

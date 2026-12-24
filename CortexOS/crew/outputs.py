@@ -231,7 +231,7 @@ def _read_view(space: str) -> dict[str, Any]:
     trail.here().reached()
     got = _json(data)
     if code == 404:
-        raise OutputError("There is no business data with that id, or its business page is off.", status=404)
+        raise OutputError("The business data does not know this company. Open Set up and load your files again: they are still kept there.", status=404)
     if code != 200 or not isinstance(got, dict) or not isinstance(got.get("tiles"), list):
         raise OutputError(f"The business data could not be read (code {code}).", status=502)
     return {**got, "tiles": [with_quiet_weeks(t) for t in got["tiles"]]}

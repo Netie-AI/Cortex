@@ -41,7 +41,7 @@ FILES = "files"
 TABLES = "tables"
 LIST = "figures.json"
 SAVED = "saved"
-_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,40}")
+NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,40}")
 
 
 class PartError(RuntimeError):
@@ -78,7 +78,7 @@ def key(name: str) -> str:
 
 def name() -> str:
     said = os.environ.get("NETIE_DATA", "").strip() or "crew"
-    if not _NAME.fullmatch(said) or said in {"postgres", "template0", "template1", SAVED}:
+    if not NAME.fullmatch(said) or said in {"postgres", "template0", "template1", SAVED}:
         raise PartError("NETIE_DATA has to be a name of small letters, digits, - and _.")
     return said
 

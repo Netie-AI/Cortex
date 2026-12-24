@@ -42,6 +42,7 @@ MAX_SOURCES = 500
 SAMPLE_ROWS = 5
 NAME_CHARS = 120
 DMS_TIMEOUT_S = 300
+NO_SERVICE = "This copy of Netie runs without its business data part, so there are no numbers and no slides from them. Whoever set Netie up can add it. Files, Tables and Docs work without it."
 BUSY_TRIES = 4
 BUSY_WAIT_S = 2.0
 OUT_CHARS = 7000  # the runtime cuts tool text at 8000
@@ -154,7 +155,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 def _dms(path: str, data: bytes, content_type: str, timeout: float) -> tuple[int, Any]:
     base = os.environ.get("CREW_DMS_URL", "").strip().rstrip("/")
     if not base:
-        raise GatherError("The business data service is not connected yet.", 503)
+        raise GatherError(NO_SERVICE, 503)
     where = urlsplit(base)
     if where.scheme != "http" or where.hostname not in {"127.0.0.1", "localhost", "::1"}:
         raise GatherError("CREW_DMS_URL must be an address on this computer.", 503)
@@ -187,6 +188,16 @@ def _make_space(company: str) -> str:
             return str(space["id"])
         raise GatherError(f"The business data service could not make a space (code {code}).", 502)
     raise GatherError("There are already several spaces with this company name. Use another name.", 409)
+
+
+def _knows(space_id: str) -> bool:
+    """False when the business data was made anew or left behind in a move, so that it holds nothing of this company."""
+    from CortexOS.crew import outputs
+
+    try:
+        return outputs._call("CREW_DMS_URL", f"/v1/spaces/{space_id}", "The business data", timeout=30)[0] != 404
+    except outputs.OutputError as exc:
+        raise GatherError("The business data service did not answer. Try again in a minute.", 503) from exc
 
 
 def _multipart(space_id: str, files: list[tuple[str, bytes]]) -> tuple[bytes, str]:
@@ -814,7 +825,8 @@ class GatherStore:
             send = [t for t in tables if t.rows]
             if not send:
                 raise GatherError("There is no table to load yet.")
-            body, kind = _multipart(setup["space_id"], [(f"{t.name}.csv", to_csv(t.columns, t.rows)) for t in send])
+            space_id = self._space_for(setup)
+            body, kind = _multipart(space_id, [(f"{t.name}.csv", to_csv(t.columns, t.rows)) for t in send])
             code, got = 0, None
             for k in range(BUSY_TRIES):
                 code, got = _dms("/v1/studio/ingest-batch", body, kind, DMS_TIMEOUT_S)
@@ -848,7 +860,22 @@ class GatherStore:
                     (json.dumps(receipt), self._mark(tables), setup_id),
                 )
         self._log("gather.load", setup_id, "ok" if ok else "partly", f"{sum(f['taken'] for f in taken)} of {len(taken)} tables")
-        return {"setup_id": setup_id, "space_id": setup["space_id"], **receipt}
+        return {"setup_id": setup_id, "space_id": space_id, **receipt}
+
+    def _space_for(self, setup: sqlite3.Row) -> str:
+        """Where this company's tables go. DMS takes tables for a space that it does not have, and nobody would ever see them."""
+        old, home = str(setup["space_id"]), self.path.parent
+        if _knows(old):
+            return old
+        if companies.many_allowed():
+            raise GatherError("The business data does not know this company any more. Start its set up again.", 409)
+        new = _make_space(setup["company"])
+        with self._db() as db:
+            db.execute("UPDATE setups SET space_id = ? WHERE space_id = ?", (new, old))
+        if companies.saved_space(home) == old:
+            companies.write_json(companies.space_file(home), {"space_id": new})
+        self._log("gather.space", setup["id"], "ok", "the business data had nothing of this company, so it was begun again there")
+        return new
 
 
 # -- helpers' tools -------------------------------------------------------------
