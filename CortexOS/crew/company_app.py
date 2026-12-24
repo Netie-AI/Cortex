@@ -364,19 +364,27 @@ class _Views:
 _views = _Views()
 
 
-class _Build:
-    """Works each figure out once, a few at a time. One build runs at a time."""
+NO_ANSWER = "The AI model that works the figures out did not answer. Try again in a few minutes."
+NOT_NOW = "The business data could not work the figures out now. Try again in a few minutes. If it stays like this, look at Care."
 
-    def __init__(self, views: _Views) -> None:
-        self.views = views
+
+class _Build:
+    """Works each figure out once, a few at a time. One build runs at a time.
+
+    ``why_silent`` says why the AI model gave no answer, or '' when it does not know.
+    """
+
+    def __init__(self, views: _Views, why_silent: Callable[[], str] = str) -> None:
+        self.views, self.why_silent = views, why_silent
         self.lock = threading.Lock()
-        self.state: dict[str, Any] = {"running": False, "done": 0, "total": 0, "problems": 0, "space_id": ""}
+        #: ``why`` is one sentence for the person when figures are missing for a reason that is not in their files.
+        self.state: dict[str, Any] = {"running": False, "done": 0, "total": 0, "problems": 0, "why": "", "space_id": ""}
 
     def start(self, space_id: str, tiles: list[str]) -> dict[str, Any]:
         with self.lock:
             if self.state["running"]:
                 return dict(self.state)
-            self.state = {"running": True, "done": 0, "total": len(tiles), "problems": 0, "space_id": space_id}
+            self.state = {"running": True, "done": 0, "total": len(tiles), "problems": 0, "why": "", "space_id": space_id}
         threading.Thread(target=self._run, args=(space_id, tiles), daemon=True).start()
         return self.now()
 
@@ -385,7 +393,7 @@ class _Build:
             return dict(self.state)
 
     def _one(self, space_id: str, tile_id: str) -> None:
-        ok = False
+        ok, why = False, ""
         for _ in range(2):  # the model can slip once on a question it can answer
             try:
                 code, data, _kind = outputs._call(
@@ -393,19 +401,25 @@ class _Build:
                 )
             except OutputError as exc:
                 log.warning("figure %s: %s", tile_id, exc)
+                why = str(exc)
                 continue
-            ok = code < 300
-            if ok and (outputs._json(data) or {}).get("status") not in {"misfit", "model_unavailable"}:
+            said = (outputs._json(data) or {}).get("status")
+            silent = code < 300 and said == "model_unavailable"
+            ok, why = code < 300 and not silent, (self.why_silent() or NO_ANSWER) if silent else NOT_NOW
+            if ok and said != "misfit":
                 break
         with self.lock:
             self.state["done"] += 1
-            self.state["problems"] += not ok
+            if not ok:
+                self.state["problems"] += 1
+                self.state["why"] = why
 
     def _run(self, space_id: str, tiles: list[str]) -> None:
         try:
             with ThreadPoolExecutor(3) as pool:
                 list(pool.map(lambda t: self._one(space_id, t), tiles))
-            outputs._call("CREW_DMS_URL", f"/v1/business/{space_id}/insights", "The business data", {}, 240)
+            if not tiles or self.now()["problems"] < len(tiles):  # nobody to ask, so there is nothing to say about the figures
+                outputs._call("CREW_DMS_URL", f"/v1/business/{space_id}/insights", "The business data", {}, 240)
             self.views.get(space_id, now=True)
         except Exception as exc:  # the page shows the count; a dead thread must not leave it "running"
             log.warning("figures: %s", exc)
@@ -470,7 +484,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     data_dir = crew.settings.data_dir
     store = _gather = gather.GatherStore(data_dir, _audit, vault)
     views = _views = _Views()
-    build = _Build(views)
+    build = _Build(views, lambda: crew.figures_door.problem if crew.figures_door else "")
     whole = APIRouter()
     own = APIRouter(prefix="/crew", dependencies=[Depends(_customer_only)])
 

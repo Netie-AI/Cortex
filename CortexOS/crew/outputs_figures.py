@@ -11,7 +11,7 @@ import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 MONTHS = (
@@ -143,11 +143,15 @@ class Scale:
         sign = _SIGNS.get(self.currency, self.currency)
         return " ".join(p for p in (sign, "million" if self.divide > 1 else "") if p)
 
+    def _cut(self, value: Decimal) -> Decimal:
+        """A half goes up, as people and Excel round: 8,950.50 is 8,951. Python alone would say 8,950."""
+        return (value / self.divide).quantize(Decimal(1).scaleb(-self.places), ROUND_HALF_UP)
+
     def plot(self, value: Decimal) -> float:
-        return float(round(value / self.divide, self.places))
+        return float(self._cut(value))
 
     def text(self, value: Decimal) -> str:
-        shown = round(value / self.divide, self.places)
+        shown = self._cut(value)
         sign = _SIGNS.get(self.currency, self.currency)
         body = f"{abs(shown):,.{self.places}f}" + (" million" if self.divide > 1 else "")
         return ("-" if shown < 0 else "") + (f"{sign} " if sign else "") + body

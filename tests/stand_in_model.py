@@ -28,6 +28,9 @@ What it can drive:
   request), uses them, and answers from what they gave back, with their ``[n]`` numbers.
 * **A helper job**: it lists the files, calculates a total for each group with ``table_calc``, writes
   that as a CSV file and reports.
+* **The figures on Numbers** (what DMS asks): one SELECT for sales by month, by customer and by item, customers
+  gone quiet, money owed, and stock to reorder, from the column names. Any other figure it cannot do, and says so.
+  Give Crew and DMS the same ``CREW_FIGURES_DOOR``, and the figures come from here too.
 * Anything else: one sentence.
 
 ``--like-deepseek`` makes it as strict as DeepSeek's API: it thinks unless told not to, sends
@@ -152,6 +155,8 @@ Answer = tuple[str, tuple[str, dict[str, Any]] | None]
 def think(messages: list[dict[str, Any]], tools: list[dict[str, Any]], wants_json: bool = False) -> Answer:
     """(words, None) for an answer, or ('', (tool, arguments)) for the next step."""
     turn = Turn(messages)
+    if business := {str((t.get("function") or {}).get("name")) for t in tools} & {"run_sql", "return_answer", "list_quantities", "give_insights"}:
+        return _figures(messages, business)
     if wants_json:
         return "{}", None
     list_files = _tool(tools, r"(^|_)ls$|list_files")
@@ -164,6 +169,74 @@ def think(messages: list[dict[str, Any]], tools: list[dict[str, Any]], wants_jso
         return _ask(turn, find, calc)
     asked = " ".join(turn.asked.split())[:120]
     return f'I read: "{asked}". I have no tool for that here. {LABEL}', None
+
+
+_SCHEMA = re.compile(r"<schema>\n(.*?)</schema>", re.S)
+_MONEY = re.compile(r"amount|sales|total|value|金额", re.I)
+_AGO = "INTERVAL {} {}"
+
+
+def _pick(columns: list[tuple[str, str]], names: str, kinds: str = "") -> str:
+    return next((c for c, kind in columns if re.search(names, c, re.I) and re.match(kinds, kind)), "")
+
+
+def _figure(schema: str, question: str) -> str:
+    """The SELECT for one figure of Numbers, or '' when the columns do not hold it. Made for simple files, not clever."""
+    q = question.lower()
+    for block in schema.strip().split("\n\n"):
+        table, *lines = block.strip().split("\n")
+        columns = [(m[1], m[2]) for m in (re.match(r"\s+(\S+) ([A-Z]+)", x) for x in lines) if m]
+        due, day = _pick(columns, r"due", "DATE"), _pick([c for c in columns if "due" not in c[0]], r"date|_on$|日期", "DATE")
+        who, what = _pick(columns, r"customer|client|客户", "VARCHAR"), _pick(columns, r"categor|item|product|产品", "VARCHAR")
+        money = _pick(columns, _MONEY.pattern, r"DECIMAL|DOUBLE|BIGINT|INTEGER")
+        have, least = _pick(columns, r"on_hand|quantity|qty|stock"), _pick(columns, r"reorder")
+        # Two currencies in one column are never added up: only the one the company sells in most is, with the rows that name none.
+        coin = _pick(columns, rf"^{money}_currency$") if money else ""
+        only = f"(\"{coin}\" IS NULL OR \"{coin}\" = (SELECT MODE(\"{coin}\") FROM {table}))" if coin else "TRUE"
+        year = f'"{day}" > (SELECT MAX("{day}") FROM {table}) - {_AGO.format(12, "MONTH")}'
+        top = 'GROUP BY LOWER("{0}") ORDER BY sales DESC LIMIT 10'
+        if "reorder level" in q and have and least:
+            return f'SELECT "{what}" AS product, "{have}", "{least}" FROM {table} WHERE "{have}" <= "{least}" ORDER BY "{have}" - "{least}" LIMIT 10'
+        if not (day and money) or re.search(r"expense|purchase|payment|spend|target|invoices_found", table):
+            continue  # money that is not a sale
+        if "total sales in each calendar month" in q:
+            return f"SELECT STRFTIME(\"{day}\", '%Y-%m') AS month, SUM(\"{money}\") AS sales FROM {table} WHERE {only} GROUP BY 1 ORDER BY 1"
+        if "top 10 customers" in q and who:
+            return f'SELECT MAX("{who}") AS customer, SUM("{money}") AS sales FROM {table} WHERE {only} AND {year} ' + top.format(who)
+        if "product category" in q and what:
+            return f'SELECT MAX("{what}") AS category, SUM("{money}") AS sales FROM {table} WHERE {only} AND {year} ' + top.format(what)
+        if "last 90 days" in q and who:
+            return (
+                f'SELECT MAX("{who}") AS customer, MAX("{day}") AS last_purchase, SUM("{money}") AS sales FROM {table} WHERE {only} '
+                f'GROUP BY LOWER("{who}") HAVING MAX("{day}") < (SELECT MAX("{day}") FROM {table}) - {_AGO.format(90, "DAY")} ORDER BY sales DESC LIMIT 10'
+            )
+        paid = _pick(columns, r"paid|settled", "VARCHAR")
+        if due and paid and re.search(r"owe us in total|owe the most", q):
+            open_, late = f"LOWER(COALESCE(\"{paid}\", '')) NOT IN ('y', 'yes', 'paid')", f'"{due}" < (SELECT MAX("{day}") FROM {table})'
+            if "in total" in q:
+                return f'SELECT SUM("{money}") AS outstanding_amount, SUM("{money}") FILTER (WHERE {late}) AS overdue_amount FROM {table} WHERE {only} AND {open_}'
+            if who:
+                return (
+                    f'SELECT MAX("{who}") AS customer, SUM("{money}") AS overdue_amount, COUNT(*) AS overdue_invoices, MIN("{due}") AS earliest_due '
+                    f'FROM {table} WHERE {only} AND {open_} AND {late} GROUP BY LOWER("{who}") ORDER BY 2 DESC LIMIT 10'
+                )
+    return ""
+
+
+def _figures(messages: list[dict[str, Any]], names: set[str]) -> Answer:
+    """What DMS asks in turn: the SELECT, a sentence about its rows, and which numbers that sentence states."""
+    said = "\n".join(_text(m.get("content")) for m in messages)
+    if "list_quantities" in names:
+        return "", ("list_quantities", {"quantities": []})
+    if "give_insights" in names:
+        return "", ("give_insights", {"insights": []})
+    if "return_answer" in names:
+        return "", ("return_answer", {"direct_answer": "The rows are in the table.", "explanation": LABEL, "chart_hint": "none", "caveats": "none", "figures": []})
+    schema = _SCHEMA.search(said)
+    sql = _figure(schema[1], said.rsplit("<question>", 1)[-1].split("</question>")[0]) if schema else ""
+    if sql and not any(m.get("role") == "tool" for m in messages):
+        return "", ("run_sql", {"sql": sql})
+    return f"The tables here do not hold that. {LABEL}", None
 
 
 def _job(turn: Turn, list_files: dict[str, Any], write: dict[str, Any], calc: dict[str, Any]) -> Answer:

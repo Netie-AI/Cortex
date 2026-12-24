@@ -135,6 +135,9 @@
   }
   const pointTask = (p) => Co.act(() => Co.taskForm(null, { title: p.do_next || p.headline, source: "numbers" }));
 
+  /* Figures that are missing for a reason that is not in the files, such as no AI model. */
+  Co.whyNot = (b) => h("div", { class: "note note--ask part" }, h("p", {}, h("b", {}, b.problems < b.total ? "Some numbers could not be worked out" : "The numbers could not be worked out")), h("p", {}, b.why), /Vault/.test(b.why) && h("p", {}, Co.link("Open Vault", "#/vault", "btn")));
+
   /* Makes slides or a workbook from anywhere, such as the command bar. */
   Co.make = async (kind) => { if (!view.space_id) view = await api("/company/numbers"); return made(kind); };
   const tileMenu = (t) => [{ text: "Ask Netie about this", icon: "netie", run: () => Co.askAbout(t.title.charAt(0).toLowerCase() + t.title.slice(1)) }, { text: "Make a task", icon: "tasks", run: () => Co.act(() => Co.taskForm(null, { title: "Look into " + t.title.charAt(0).toLowerCase() + t.title.slice(1), source: "numbers" })) }, "-", { text: "Make slides", icon: "file", run: () => made("deck") }, { text: "Make a workbook", icon: "file", run: () => made("workbook") }];
@@ -144,7 +147,7 @@
     const building = view.building || {}, waiting = rest.some((t) => t.status === "unfitted" || t.status === "refit"), build = () => Co.act(async () => { await api("/company/numbers/build", { json: {} }); await Co.refresh(); });
     Co.add(el, [Co.head("Numbers", "", good.length > 0 && waiting && !building.running && btn("Work out the rest", build), good.length > 0 && btn("Make a workbook", () => made("workbook")), good.length > 0 && btn("Make slides", () => made("deck"), { class: "btn--main" }))]);
     if (building.running) el.append(Co.buildLine(building, Co.refresh));
-    if (!building.running && rows(building.problems).length) el.append(h("div", { class: "note note--ask part" }, h("p", {}, h("b", {}, "Some numbers could not be worked out")), rows(building.problems).map((p) => h("p", {}, typeof p === "string" ? p : [p.title || p.id, p.why || p.message].filter(Boolean).join(": ")))));
+    if (!building.running && building.why) el.append(Co.whyNot(building));
     if (!tiles.length) { el.append(Co.empty("No numbers yet", view.none || "Bring in your invoices, orders or customer list, and your sales, money owed and best customers show here.", Co.link("Set up", "#/setup", "btn btn--main"))); return; }
     if (!good.length && !building.running) el.append(waiting ? Co.empty("Your data is loaded", "Next, work out your sales, money owed, best customers and more. It takes a few minutes, and you can leave this page.", btn("Work out my numbers", build, { class: "btn--main" })) : Co.empty("No number could be worked out", "See below what each one needs, then add those files.", Co.link("Set up", "#/setup", "btn btn--main")));
     if (good.length) el.append(figures(good));

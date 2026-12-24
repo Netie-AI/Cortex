@@ -25,6 +25,7 @@ from CortexOS.crew import (
     care_faults,
     check_routes,
     companies,
+    figures_door,
     hosts,
     laptop_routes,
     netie_routes,
@@ -166,6 +167,7 @@ class CrewApp:
         self.queue = JobQueue()
         self.leases = TicketLeaseLedger()
         self._fetch_warm: asyncio.Task[None] | None = None
+        self.figures_door: figures_door.Door | None = None
         self.routines = RoutineLoop(self)
 
     def mailbox_nonempty(self) -> bool:
@@ -238,8 +240,11 @@ class CrewApp:
         # continues from its last finished tool step (HARNESS-02).
         self.runtime.resume_interrupted()
         self.routines.start()
+        self.figures_door = figures_door.open_door(self.runtime._llm)
 
     async def shutdown(self) -> None:
+        if self.figures_door is not None:
+            await asyncio.to_thread(self.figures_door.close)
         await self.routines.stop()
         if self._fetch_warm is not None:
             self._fetch_warm.cancel()

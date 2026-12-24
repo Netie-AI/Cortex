@@ -94,10 +94,10 @@
   /* After a load: point the company at this data, then have its numbers worked out. */
   async function use(space) { await api("/company/space", { method: "PUT", json: { space_id: space } }); await api("/company/numbers/build", { json: {} }); }
   function numbersStep(s, n) {
-    const mine = n?.space_id === s.space_id, b = n?.building || {}, ready = mine && rows(n.tiles).some((t) => t.status === "ok"), again = mine && rows(b.problems).length > 0;
+    const mine = n?.space_id === s.space_id, b = n?.building || {}, ready = mine && rows(n.tiles).some((t) => t.status === "ok"), again = mine && !!b.why;
     if (mine && b.running) return ["now", [Co.buildLine(b, Co.refresh), h("p", { class: "mute" }, "This takes a few minutes. You can leave this page or ask a question now.")]];
     if (ready) return ["done", h("div", { class: "acts" }, Co.link("See your numbers", "#/numbers", "btn"), btn("Bring in your customers", () => Co.act(Co.bringIn)))];
-    return ["now", [h("p", { class: "mute" }, again ? "The numbers could not be worked out last time." : "Sales, money owed, best customers and more, worked out from what you loaded."), btn(again ? "Try again" : "Work out my numbers", () => Co.act(async () => { await use(s.space_id); await Co.refresh(); }), { class: "btn--main" })]];
+    return ["now", [again ? Co.whyNot(b) : h("p", { class: "mute" }, "Sales, money owed, best customers and more, worked out from what you loaded."), btn(again ? "Try again" : "Work out my numbers", () => Co.act(async () => { await use(s.space_id); await Co.refresh(); }), { class: "btn--main" })]];
   }
 
   Co.page("setup", { title: "Set up", icon: "setup", async render(el, r) {
