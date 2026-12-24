@@ -475,7 +475,7 @@ class Shelf:
             book, k = self.names[t.name]
             notes += [p for p in book.read.tables[k].problems if "currency" in p.lower()][:2]
         if made_up:
-            notes.append(f"the calculation uses {', '.join(made_up)}, which is in no file and not in the question, so its result does not count as found. Take such a number from the files, or ask the person for it")
+            notes.append(f"the calculation uses {', '.join(made_up)}, which no tool has shown and which is not in the question, so its result does not count as found. Find such a number in the files first, or ask the person for it")
         else:
             for line in lines:
                 self.known.add(line, counted=True)

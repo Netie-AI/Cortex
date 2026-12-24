@@ -288,12 +288,12 @@ def private_in(query: str, shelf: ask_read.Shelf, asked: str) -> list[str]:
             bare = re.sub(r"\D", "", digits)
             if len(bare) >= 9:
                 record.phones[bare[-8:]] = digits
-    hits = {h["text"] for h in record.look(query)}
+    by_hand = {h["text"] for h in record.look(asked)}
+    hits = [h["text"] for h in record.look(query) if h["text"] not in by_hand]
     figures = [f for f in ask_figures.figures(query) if f.kind in {"number", "code"} and sum(c.isdigit() for c in f.said) >= 4]
     typed = ask_figures.Known()
     typed.add(asked)
-    low = " ".join(web_find._key(asked))
-    return [h for h in hits if " ".join(web_find._key(h)) not in low] + [f.said for f in figures if not typed.has(f) and any(re.search(re.escape(ask_read.fold(f.said)), b.solid) for b in shelf.books)]
+    return hits + [f.said for f in figures if not typed.has(f) and any(re.search(re.escape(ask_read.fold(f.said)), b.solid) for b in shelf.books)]
 
 
 _FIRM = re.compile("(?:[A-Z][\\w&'.-]*\\s+){1,5}(?i:sdn\\.?\\s*bhd|berhad|pte\\.?\\s*ltd|enterprise|trading|limited|ltd)\\b|[\u4e00-\u9fff]{2,14}(?:\u6709\u9650\u516c\u53f8|\u516c\u53f8|\u5546\u884c|\u5382)")
