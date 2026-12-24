@@ -39,8 +39,6 @@ program and another one for the data.
        systemctl enable --now cortex-crew
        curl -fsS http://127.0.0.1:8020/crew/bots/status
 
-   The note in that file names `/health`. Crew does not have that address; use the one above.
-
 4. Do not open the port to the network. People reach it over Tailscale or another private network, with a proxy in front that
    speaks https, and only with sign-in on (`CREW_SIGNIN=1`, when this version has it). Care says whether sign-in is on.
 
@@ -52,13 +50,8 @@ program and another one for the data.
 
    A name that is not on the list gets the answer 421. The log then says which name it was.
 
-From an image: CI builds `ghcr.io/netie-ai/cortex` with the tags `main` and the full commit. That image starts
-Cortex on port 8010, not Crew. The same image can run Crew when the command is replaced. Use the commit as the tag, so that
-you know what runs, and tell Crew the commit, because it cannot read its own tag:
+With Docker or on a NAS: `docs/INSTALL_ONE_APP.md` in the code. `Dockerfile.app` and `compose.app.yml` make one app of Crew and the
+slide maker, with sign-in on, port 8020 on this computer only, and everything of the company in one volume. The same page has the
+backup, the update and the way back for it, and the steps without Docker.
 
-       docker run -d --name netie-crew --network host -v /srv/netie/data:/data \
-         -e CREW_AUDIENCE=customer -e CREW_DATA_DIR=/data -e NETIE_REVISION=<full commit> \
-         ghcr.io/netie-ai/cortex:<full commit> python -m CortexOS.crew --host 127.0.0.1 --port 8021
-
-The image runs as user 1200, so that user must own `/srv/netie/data`. Its built-in health check looks at port 8010 and will say
-unhealthy here; add `--no-healthcheck`. This way was written from the Dockerfile and was not run when this guide was made.
+The image `ghcr.io/netie-ai/cortex`, which CI builds, starts Cortex on port 8010 and not Crew.
