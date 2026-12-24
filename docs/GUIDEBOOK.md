@@ -801,6 +801,7 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/machines/choices` | GET | `machines_routes.py` |
 | `/crew/machines/needs` | GET | `machines_routes.py` |
 | `/crew/machines/places` | GET | `machines_routes.py` |
+| `/crew/machines/sensors` | GET, POST | `machines_routes.py` |
 | `/crew/machines/try` | DELETE, POST | `machines_routes.py` |
 | `/crew/machines/{machine}/waits` | POST | `machines_routes.py` |
 | `/crew/machines/{machine}` | GET, PUT | `machines_routes.py` |
