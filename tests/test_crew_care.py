@@ -11,10 +11,12 @@ import os
 import random
 import re
 import sqlite3
+import struct
 import subprocess
 import sys
 import threading
 import time
+import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -570,8 +572,12 @@ def test_a_backup_of_a_running_crew_comes_back_whole(http: TestClient, data: Pat
         assert db.execute("SELECT name FROM accounts").fetchall() == [("Kept",)]
     assert care.run_check(care.CareStore(data), "backup")["state"] == "ok"
     assert care_backup.main(["restore", str(copy), "--data", str(back)]) == 1  # never over something
+    with zipfile.ZipFile(copy) as pack:
+        part = max(pack.infolist(), key=lambda i: i.compress_size)
     raw = bytearray(copy.read_bytes())
-    raw[len(raw) // 3] ^= 0xFF
+    # Inside a file's own packed bytes: a flip in a zip header nobody reads is rightly still "whole".
+    named, extra = struct.unpack_from("<HH", raw, part.header_offset + 26)
+    raw[part.header_offset + 30 + named + extra + part.compress_size // 2] ^= 0xFF
     copy.write_bytes(raw)
     assert care_backup.main(["check", str(copy)]) == 1
     if os.name == "posix":
