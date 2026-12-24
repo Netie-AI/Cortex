@@ -4,7 +4,7 @@
    permission. Also here: the workspace switcher, the + of a phone, and how to put Netie on a device. */
 (() => {
   const { h, btn, api } = Co, $ = (id) => document.getElementById(id), mine = () => Co.edition === "personal";
-  const MAIN = { business: ["today", "messages", "mail", "tasks", "customers", "billing", "numbers", "docs"], personal: ["messages", "today", "tasks", "calendar", "docs", "meetings", "docs/files"] };
+  const MAIN = { business: ["today", "messages", "mail", "tasks", "customers", "stock", "machines", "numbers", "docs"], personal: ["messages", "today", "tasks", "calendar", "docs", "meetings", "docs/files"] };
   const TABS = { business: ["today", "messages", "mail", "tasks"], personal: ["messages", "today", "tasks", "calendar"] };
   const NAMED = { personal: { today: "Today", docs: "Notes", "docs/files": "Files" } };
   const FOR_BUSINESS = ["customers", "deals", "numbers", "billing", "stock", "machines", "constructor"];

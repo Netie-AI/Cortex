@@ -118,7 +118,7 @@ def test_every_page_is_reachable_and_fits(open_: Any, edition: str, width: int) 
     if width == 390:
         assert len(menu) == 5 and menu[-1] == "All tools", menu
     elif edition == "business":
-        assert menu == ["Home", "Chat", "Mail", "Tasks", "Customers", "Billing check", "Numbers", "Files and docs", "All tools"], menu
+        assert menu == ["Home", "Chat", "Mail", "Tasks", "Customers", "Warehouse", "Machines", "Numbers", "Files and docs", "All tools"], menu
     else:
         assert menu == ["Chat", "Today", "Tasks", "Calendar", "Notes", "Meetings", "Files", "All tools"], menu
     pages = every(page)
