@@ -97,6 +97,16 @@ def test_a_press_sends_exactly_what_was_shown_and_reads_it_back_in_sent(world: W
     assert len(page.get(f"/crew/mail/threads/{draft['thread']}").json()["messages"]) == 2
 
 
+def test_a_sender_left_running_by_another_test_does_not_send_first(tmp_path: Path) -> None:
+    mail.start(9999)
+    left = mail._worker
+    world = World(tmp_path)
+    try:
+        assert left is not None and not left.is_alive()
+    finally:
+        world.close()
+
+
 def test_a_server_that_fills_sent_by_itself_gets_no_second_copy(world: World, page: TestClient) -> None:
     world.host.keeps_sent = True
     press(page, draft_of(page, world))
