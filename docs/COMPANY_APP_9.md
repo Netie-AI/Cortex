@@ -38,12 +38,15 @@ run of a team, so it costs a fraction of the tokens. "Give this to a helper" tur
 - Under an answer: Copy, Word, Excel, To Docs, Make tasks, Mail draft, Give to a helper. Each shows what it will make first. Nothing is sent.
 - Edit an earlier question: a second version starts there, and both stay.
 
-## Part F: Files (`file_tools.py`, `files_routes.py` prefix `/crew/files`, `ui/co-files.js`, `.css`)
+## Part F: Files (`file_tools.py`, `files_routes.py` prefix `/crew/files`, `ui/co-files.js`, `.css`), built
 
 One page for every file, and what people open five other programs for: read a scan, get its table as Excel, make a clean text copy, cover
 personal details, join, split, turn and reorder PDF pages, add page numbers or a stamp, pictures to PDF, make a picture smaller. The
 original is never changed: the result is a new file beside it. "Ask about it" opens Ask with the file. The list is the one of Docs, Files.
 Helpers get the same reader: a PDF, scan or slides given to a helper has a text copy and a CSV of each table beside it, as Excel has.
+A covered copy is made of pictures of the pages, is read back before it is given, and is thrown away if a covered detail can still be
+read. What points to a person is found by rules (`file_private.py`), so the person looks at the list first. A private file's copies stay
+private. Pictures of pages need the `scans` extra; the lock files still have to be made again for it.
 
 ## Part R: the models (`llm.py`, `config.py`, `openvault.py`)
 
