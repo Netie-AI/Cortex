@@ -92,7 +92,7 @@ def main() -> None:
     ]):
         box.put("INBOX", mail(who, subject, text, to=MAIL_USER, at=datetime.now(timezone.utc) - timedelta(days=1 + n), mid=f"t{n}"), False)
     (SHARE / "ca.pem").write_bytes(Path(host.ca).read_bytes())
-    link = Path("/data/openvault-join.json")
+    link = Path(os.environ.get("SIM_DATA", "/data")) / "openvault-join.json"
     link.write_text(json.dumps({"token": vault.token}))
     link.chmod(0o600)
     threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", DMS), co._Dms).serve_forever, daemon=True).start()

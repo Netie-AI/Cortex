@@ -16,7 +16,6 @@ import secrets
 import socket
 import sqlite3
 import statistics
-import sys
 import threading
 import time
 import traceback
@@ -26,7 +25,7 @@ from pathlib import Path
 import httpx
 
 SHARE = Path(os.environ.get("SIM_SHARE", "/share"))
-DATA = Path("/data")
+DATA = Path(os.environ.get("SIM_DATA", "/data"))
 CREW = "http://127.0.0.1:18970"
 LANE = os.environ.get("SIM_LANE", "http://127.0.0.1:8120")
 TURN_S = 300
@@ -79,7 +78,7 @@ class Person:
         self.email = f"{key}@harimau.example"
         self.password = secrets.token_urlsafe(18)
         self.canary = f"rambutan{random.randint(10**5, 10**6 - 1)}{key}"
-        self.http = httpx.Client(base_url=CREW, headers={"Origin": CREW, "Sec-Fetch-Site": "same-origin"}, timeout=200)
+        self.http = httpx.Client(base_url=CREW, headers={"Origin": CREW, "Sec-Fetch-Site": "same-origin", "X-Netie-Company": "harimau"}, timeout=200)
         self.thread = ""
         self.app = ""
 
@@ -315,7 +314,7 @@ def do_tracker(me, words, tag, _all):
     looked = me.req("POST", "/crew/tables/look", params={"filename": f"{tag}.xlsx"}, content=data)
     if looked.status_code != 201:
         return "wrong", f"upload {looked.status_code} {looked.text[:150]}"
-    brought = me.req("POST", "/crew/tables/bring", json={"look": looked.json()["look"], "name": f"{tag} list"})
+    brought = me.req("POST", "/crew/tables/bring", json={"look": looked.json()["look"], "name": f"{tag} list", "columns": [{"i": c["i"]} for c in looked.json()["sheets"][0]["columns"]]})
     if brought.status_code != 201:
         return "wrong", f"bring {brought.status_code} {brought.text[:150]}"
     made = me.req("POST", "/crew/apps", json={"ask": f"{words} A tracker page of the list {tag} list with a search and a count of open items.", "use": [f"{tag} list"]})
@@ -539,7 +538,7 @@ def set_up() -> list[Person]:
         if p.role == "viewer":
             continue
         p.thread = p.req("POST", "/crew/netie/threads", json={}).json()["id"]
-        if p.key in MAILBOX:
+        if p.key == MAILBOX[0]:  # one company mailbox: who connected it may change it
             got = p.req("POST", "/crew/mail/accounts", json={"address": "sales@harimau.example", "name": p.name, "password": "sim-mailbox-only", "imap_host": "localhost", "imap_port": ports["imap_port"], "smtp_host": "localhost", "smtp_port": ports["smtp_port"]})
             log("mailbox", p.key, got.status_code, "" if got.status_code == 200 else got.text[:200])
             if got.status_code == 200:
@@ -600,9 +599,7 @@ def chaos(everyone, total: int, stop: threading.Event) -> None:
                 running = boss.req("GET", "/crew/netie/room").json().get("doing")
                 began = time.time()
                 host_op(op)
-                took = wait_up()
-                for p in everyone:
-                    p.http.cookies.get("crew_session")
+                wait_up()
                 after = snapshot(boss)
                 lost = {k: before[k] - after[k] for k in before if after[k] < before[k]}
                 note_chaos(op, recovery_s=round(time.time() - began, 1), lost=lost, was_doing=running or "", signed_in=boss.req("GET", "/crew/signin/me").json().get("person") is not None)
