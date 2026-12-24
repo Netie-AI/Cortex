@@ -60,13 +60,27 @@ decide, and what the rules are unsure of is shown to a person and stays out of t
 
 - **Match bills.** Orders, deliveries and supplier invoices in, the money that looks wrong out: billed twice, more than came, more than ordered,
   another price, never ordered, wrong sums. `bills_lines.py` finds what each file is and which column is what (English, Malay, Chinese).
-  `bills_match.py` holds the lines against each other in exact decimals. Money is counted once, currencies are never added together, and the
+  `bills_match.py` holds the lines against each other in exact decimals. Money is counted once, each line in its own currency, and the
   tolerance is on the screen and starts at 0.
+- **Proven, or to look at.** Accusing an honest supplier is worse than leaving a finding open. In the total and in a message is only what the papers
+  here prove. The rest stands under "To look at" with its amount and the reason: no order named, a delivery paper that is missing, a supplier
+  who is not named, a number that reads two ways, a picture that was not clear, a rounded price, tax that nobody wrote. A person can take one in.
+- **Read as people write.** Equal rows are two rows: they are counted, and the page says so. (Set up leaves out a row that repeats another one when
+  the table has a number of its own for each row. `gather_clean.with_repeats` puts them back here.) An order number is filled down only in merged
+  or grouped lists, and a missing one is said. `1.500` beside `2,60` is 1500. Discount, tax and freight in rows of the table are the foot of the invoice.
+  Two suppliers may share a number of an order, a delivery or an invoice. One item at two prices is weighed at both. Freight and handling under
+  the table are held against the order. A total that also says its worth in other money is read in the money of the lines.
 - **Origin file.** `origin.py` is the cost analysis of the sales demo, held equal to it by `tests/fixtures/origin_core.json`, which
   `scripts/origin_fixture.mjs` writes. The rules, the exchange rates and the parts are on the sheet. A person at the factory checks and signs. Netie does not certify.
 - Both papers stand side by side under a finding, with the file, the page and the row. A person agrees, or says why it is fine.
 - Made from it: one Excel with the answer on its first sheet, and a message for each supplier in English and Chinese. Nothing is sent.
 - A check is kept. New files can be added to it, and what is new since then is marked. It reads files that its person may read, and is private when one of them is.
+- Two people can work on one check. A change waits its turn and is written in one go, so a program that is stopped leaves the check as it was; a check
+  of older rules, or one left half made, is worked out again when it is opened. Reading a file holds nobody up.
+- Long checks: findings come 200 at a time and messages when asked for, all of them are in the Excel, and the work runs in a program of its own
+  (`bills_work.py`). 220,000 lines: the page went from 259 MB to 0.5 MB, the list of checks from 15 s to under 0.1 s, and the longest
+  wait of other people from 13 s to 0.4 s. The check itself takes 80 s, its Excel 100 s, on 4 cores.
+- `tests/test_crew_bills_hard.py` holds 148 hard cases with their answers worked out by hand, and invented honest companies that must never be accused.
 - Helpers have the tool `match_bills`: it takes the new files, leaves the Excel in Files and the findings in the check. It cannot tick a finding.
 - "Try with an example" uses invented files that `scripts/make_bills_example.py` makes.
 
