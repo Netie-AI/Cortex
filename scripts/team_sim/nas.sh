@@ -14,14 +14,14 @@ up)
   mkdir -p "$BASE/data" "$BASE/share"
   chown 1000:1000 "$BASE/data" "$BASE/share" 2>/dev/null || true
   docker start netie-dms-shim-bench2 >/dev/null
-  $RUN --name team-crew-support --user 0 $IMG scripts/team_sim/support.py >/dev/null
+  $RUN --name team-crew-support --user 0 -e SIM_SEND_TOOL="${SIM_SEND_TOOL:-}" $IMG scripts/team_sim/support.py >/dev/null
   i=0; while [ ! -f "$BASE/share/support.json" ] && [ $i -lt 60 ]; do sleep 1; i=$((i+1)); done
   $RUN --name team-crew-app --user 0 \
     -e CREW_SIGNIN=1 -e CREW_AUDIENCE=customer -e CREW_DATA_DIR=/data -e CREW_DEMO_DIRECT=1 \
     -e CREW_PROVIDER=openai-compatible -e CREW_OPENAI_BASE_URL=http://127.0.0.1:18971/v1 -e CREW_OPENAI_MODEL=claude \
     -e OPENAI_API_KEY=team-sim-needs-no-key -e CREW_DMS_URL=http://127.0.0.1:18972 -e CREW_DMS_SPACE=harimau \
     -e CREW_MAIL_TEST_HOSTS=1 -e CREW_MAIL_CA=/share/ca.pem -e CREW_OPENVAULT=1 -e CREW_OPENVAULT_URL=http://127.0.0.1:18973 \
-    -e CREW_ROUTINES=1 -e CREW_LIVE_PROBES=0 -e CREW_ALLOW_OLLAMA=0 \
+    -e CORTEX_COMPUTER_CONTROL="${SIM_SEND_TOOL:-}" -e CREW_ROUTINES=1 -e CREW_LIVE_PROBES=0 -e CREW_ALLOW_OLLAMA=0 \
     $IMG -m CortexOS.crew.server --host 127.0.0.1 --port 18970 >/dev/null
   ;;
 run)

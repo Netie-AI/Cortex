@@ -111,6 +111,33 @@ async def test_a_kill_at_any_point_sends_at_most_once(rig, point: str, sends: in
         assert all("NOT RUN AGAIN" in r for r in results)
 
 
+async def test_asking_again_in_other_words_does_not_get_round_it(rig) -> None:
+    world, space, _ = await _die_at(rig, "after_effect")
+    second, _llm, _store = await _resume(rig, world, _send("LIM@x.example", "s2"), LLMResult(text="Left it."))
+    await wait_run_done(second, space)
+    assert world.sent == ["lim@x.example"]
+
+
+async def test_a_call_of_the_same_batch_that_never_started_still_runs(rig) -> None:
+    world = Outside()
+    first = CrewRuntime(rig.store, rig.bus, rig.settings, rig.mcp, rig.bridge, llm_chat=FakeLLM())
+    _wire(first, world)
+    hang = first._run_tool
+
+    async def only_the_first_hangs(ctx: Any, row: Any, tc: ToolCall, *, is_manager: bool) -> str:
+        world.die = "after_effect" if tc.id == "s1" else ""
+        return await hang(ctx, row, tc, is_manager=is_manager)
+
+    first._run_tool = only_the_first_hangs  # type: ignore[method-assign]
+    first._llm.manager.append(LLMResult(tool_calls=[*_send("a@x.example").tool_calls, *_send("b@x.example", "s2").tool_calls]))  # type: ignore[attr-defined]
+    space = rig.store.create_space("Two")["id"]
+    await first.on_user_message(space, "send both")
+    await asyncio.wait_for(world.dead.wait(), timeout=5)
+    second, _llm, _store = await _resume(rig, world, LLMResult(text="One left."))
+    await wait_run_done(second, space)
+    assert world.sent == ["a@x.example", "b@x.example"]
+
+
 async def test_after_done_the_same_call_gives_its_result_and_does_nothing(rig) -> None:
     world, space, _ = await _die_at(rig, "after_done")
     second, llm, _store = await _resume(rig, world, LLMResult(text="It was sent."))

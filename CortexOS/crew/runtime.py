@@ -203,6 +203,8 @@ class RunContext:
     budget_ask: asyncio.Task[None] | None = None
     #: Helpers the person stopped in this job. Only the person can start them again.
     held: set[str] = field(default_factory=set)
+    #: Calls asked for before a restart and run again from the checkpoint, by their id.
+    replayed: set[str] = field(default_factory=set)
 
 
 #: A run that keeps dying on restart is failed after this many resumes, so a
@@ -1661,6 +1663,7 @@ class CrewRuntime:
         finished_on_resume: str | None = None
         if is_manager and resume_steps:
             step_no, pending_calls, finished_on_resume = _replay_steps(messages, resume_steps)
+            ctx.replayed = {tc.id for tc in pending_calls}
         if pending_calls and finished_on_resume is None:
             # The process died inside this batch: the finished tools are
             # replayed above, the rest run now (at-least-once for the one that
@@ -2504,7 +2507,7 @@ class CrewRuntime:
         if not self._has_effect(tc.name, is_manager, row):
             return await self._execute_tool(ctx, row, tc, is_manager=is_manager)
         args = json.dumps(tc.args, sort_keys=True, default=str)
-        earlier = self.store.earlier_tool_mark(ctx.id, tc.name, args, self._life)
+        earlier = self.store.earlier_tool_mark(ctx.id, tc.name, args, self._life, new=tc.id not in ctx.replayed)
         if earlier is not None:
             return str(earlier["outcome"]) if earlier["state"] == "done" else effects.NOT_AGAIN
         mark: dict[str, Any] = {"run": ctx.id, "space": ctx.space_id, "name": tc.name, "args": args, "asked": False}

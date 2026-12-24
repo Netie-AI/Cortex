@@ -69,6 +69,9 @@ class Proxy(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    if os.environ.get("SIM_SEND_TOOL"):
+        spec = [{"name": "post", "command": ["python", "/sim/scripts/team_sim/post_mcp.py"], "armed": True}]
+        (Path(os.environ.get("SIM_DATA", "/data")) / "mcp_servers.json").write_text(json.dumps(spec))
     import threading
 
     import company as co
