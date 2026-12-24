@@ -786,3 +786,6 @@ def test_a_helper_can_give_a_task_a_time_and_an_owner(tmp_path: Path, monkeypatc
     store = company.CompanyStore(tmp_path / "company.sqlite")
     saved = company._run(store, "add_task", {"title": "Call Hock Seng", "due_on": "2026-12-26", "due_time": "15:00", "owner": "Olga", "steps": "[ ] find the number"}, "helper:Netie")["saved"]
     assert (saved["due_on"], saved["due_time"], saved["owner"]) == ("2026-12-26", "15:00", "Olga")
+    mine = company._run(store, "add_task", {"title": "Call Mei", "owner": "person"}, "helper:Netie")["saved"]
+    assert mine["owner"] in (None, "")
+    assert company._run(store, "add_task", {"title": "Count stock"}, "helper:Netie")["saved"]["owner"] == "helper:Netie"

@@ -1606,7 +1606,8 @@ TOOLS: list[dict[str, Any]] = [
     _spec(
         "add_task",
         "Add one task. When a person asks for a task or a reminder for themselves, the owner is that person, "
-        "by name. Without an owner it is yours, for work you will do. For a helper, use helper:Name.",
+        "by name, or the word person when you do not know the name. Without an owner it is yours, for work you will do. "
+        "For a helper, use helper:Name.",
         ["title"],
         title=_S,
         detail=_S,
@@ -1682,7 +1683,10 @@ def _run(store: CompanyStore, name: str, args: Mapping[str, Any], who: str) -> d
         items = store.open_tasks(who)
         return {"total": len(items), "items": items[:MAX_LIMIT]}
     if name == "add_task":
-        kind, given = "tasks", {**args, "owner": args.get("owner") or who}
+        owner = args.get("owner") or who
+        if isinstance(owner, str) and owner.strip().lower() in {"person", "the person", "me", "you", "user"}:
+            owner = None  # a copy with one person in it: a task without a name is theirs
+        kind, given = "tasks", {**args, "owner": owner}
     else:
         kind, given = _kind(args.get("kind")), args.get("fields")
     if not isinstance(given, Mapping):

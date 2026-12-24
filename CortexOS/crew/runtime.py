@@ -147,8 +147,14 @@ class _AgentFinished(Exception):
         self.summary = summary
 
 
-#: A reply that says nothing to a person: empty, or only the name of a call.
+#: A reply that says nothing to a person: empty, or only the name of a call ("_calls:1").
 SCRAP = re.compile(r"\W*(?:(?:assistant\s+)?(?:(?:tool|function)?_?calls?|call_\d+)\s*[:=]?\s*\d*\W*)?", re.I)
+#: A call written as words ("Tool call: find_records(q=Tembusu)", "tool_name: x"). Nothing ran.
+CALL_AS_TEXT = re.compile(r"\W{0,3}(?:assistant\s+)?(?:tool|function)[ _]?(?:call|name|use)s?\s*[:=({\[]", re.I)
+
+
+def said_nothing(text: str) -> bool:
+    return bool(SCRAP.fullmatch(text) or CALL_AS_TEXT.match(text))
 
 
 @dataclass
@@ -1627,7 +1633,7 @@ class CrewRuntime:
         mailbox = self.switch.mailbox(row["id"])
 
         final_text: str | None = None
-        asked_again = False
+        asked_again = 0
         ended = ""
         upstream = model
         # Checkpoints: the Manager records each model tool request and each
@@ -1730,11 +1736,11 @@ class CrewRuntime:
                 continue
 
             text = result.text.strip()
-            if SCRAP.fullmatch(text) and bots.customer_mode():
-                # A model that ends on nothing, or on a scrap of its own call syntax ("_calls:1"), is asked once to say it in words.
-                if not asked_again:
-                    asked_again = True
-                    messages.append({"role": "user", "content": "[Your last reply had no words in it. In one to three short sentences, in the language of the last message, say what you did and what the person can do next.]"})
+            if said_nothing(text) and bots.customer_mode():
+                # A model that ends on nothing, or on a call written as words, is told so twice before the person hears about it.
+                if asked_again < 2:
+                    asked_again += 1
+                    messages.append({"role": "user", "content": "[That was not an answer, and no tool ran. If you still need a tool, call it properly now. If you are finished, say in one to three short sentences, in the language of the person's last message, what you did and what they can do next.]"})
                     continue
                 text = "This is done as far as I could take it, but I could not write the summary. Please look at what I prepared, or ask me again."
             # Something may have arrived while this agent was producing its
