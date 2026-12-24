@@ -272,6 +272,9 @@ def test_a_reader_sees_and_presses_nothing_and_hostile_words_stay_words(app: Joi
     table = dev.supplier_table(app)
     bad = "<img src=x onerror=\"window.hacked=1\">" + "W" * 400
     tables_store.current().suggest(table["id"], bad[:250], [{"row": table["rows"]["Lee Packaging"], "set": {"Name": bad}}], "helper:Stock clerk")
+    # A viewer starts without the activity log, which closes this check to them (access.py). Vic is given it here.
+    vic = app.vic.get("/crew/signin/me").json()["person"]["id"]
+    assert app.owner.patch(f"/crew/signin/people/{vic}", json={"activity": True}).status_code == 200
     got = opened(app, browser, app.vic)
     page = got.page
     wait_title(page, "Stock clerk")

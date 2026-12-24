@@ -340,6 +340,8 @@ def build_app(data: Path, deck: str = "") -> Any:
 
     @app.get("/crew/{rest:path}")
     def nothing(rest: str) -> Any:
+        if rest == "company/workspace":  # the menu asks which edition this is
+            return {"space": "", "edition": "business", "ask": False, "pins": None, "others": []}
         return {"ok": True} if rest.endswith("status") else {"items": [], "total": 0} if rest == "company/accounts" else []
 
     @app.get("/{name:path}")

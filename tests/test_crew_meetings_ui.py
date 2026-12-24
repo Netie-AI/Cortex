@@ -182,6 +182,7 @@ def test_today_three_steps_and_the_look_back(seen: Any) -> None:
     page.wait_for_selector("text=moved to tomorrow")
     moved = lambda: [t["due_on"] for t in page.app.owner.get("/crew/company/tasks?limit=50").json()["items"] if t["title"] == "Call the printer"]  # noqa: E731
     assert moved() != ["2020-01-06"]
+    page.wait_for_timeout(600)  # the page is drawn once more as the packed reads come in; this is only for the picture
     page.locator(".dy-review").scroll_into_view_if_needed()
     shot(page, "10-review")
     page.click("#said button")  # Undo

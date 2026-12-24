@@ -48,7 +48,7 @@ const Look = globalThis.Look = (() => {
     find: "M10.5 4.5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15 15l4.5 4.5", plus: "M12 5v14M5 12h14", more: "M6 12h.01M12 12h.01M18 12h.01", close: "M6.5 6.5l11 11M17.5 6.5l-11 11", back: "M14.5 5.5L8 12l6.5 6.5", list: "M5 7h14M5 12h14M5 17h14",
     open: "M9 5H5v14h14v-4M13 5h6v6M19 5l-8 8", edit: "M5 19l1-4L16 5l3 3L9 18zM14 7l3 3", bin: "M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7", check: "M5 12.5l4.5 4.5L19 7.5", mail: "M4 6h16v12H4zM4 7l8 6 8-6", date: "M4 6.5h16v13H4zM4 10.5h16M8 4v4M16 4v4", person: "M12 5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7M5.5 19c.7-3 3-4.3 6.5-4.3s5.8 1.3 6.5 4.3", move: "M5 12h13M13 7l5 5-5 5", send: "M12 19V5M6 11l6-6 6 6", file: "M7 4h7l4 4v12H7zM14 4v4h4", undo: "M8 5L4 9l4 4M4 9h9a6 6 0 0 1 0 11h-3", keys: "M4 7h16v10H4zM8 14h8M7.5 10.5h.01M11 10.5h.01M14.5 10.5h.01",
   };
-  const icon = (name) => svg("svg", { viewBox: "0 0 24 24", class: "ico", "aria-hidden": "true" }, svg("path", { d: ICONS[name] || ICONS.list }));
+  const icon = (name) => svg("svg", { viewBox: "0 0 24 24", class: "ico", "aria-hidden": "true" }, svg("path", { d: (Object.hasOwn(ICONS, name) && ICONS[name]) || ICONS.list }));
 
   /* ---- the tile. The n is traced from art/icon-512.png ---- */
   const N = "M176 352V160H220V194.4C235.5 168 263 154 293.4 154C345.8 154 376 188 376 246.1V352H330V252.3C330 214.9 312 196 282.1 196C244.4 196 222 224 222 262V352Z";

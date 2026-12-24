@@ -204,7 +204,8 @@ def test_what_to_ask_comes_from_the_company_s_own_figures(tab: Any, office: tupl
 
 def test_the_trail_of_a_job_stands_once_at_the_top_of_its_chat_and_hears_of_changes(tab: Any, office: tuple[Office, str]) -> None:
     space, netie = office[0].ids["Accounts"], office[0].w.ask("GET", "/netie/room")["space_id"]
-    tab.add_init_script("""window.rung = 0; addEventListener('DOMContentLoaded', () => { Co.trail = (id) => { const p = document.createElement('p'); p.className = 'trail'; p.textContent = id; return p; }; Co.trailRing = () => { window.rung += 1; }; });""")
+    # the trail page is fetched when the chat is opened and sets these two again, so the stand-ins refuse to be replaced
+    tab.add_init_script("""window.rung = 0; addEventListener('DOMContentLoaded', () => { const stand = { trail: (id) => { const p = document.createElement('p'); p.className = 'trail'; p.textContent = id; return p; }, trailRing: () => { window.rung += 1; } }; for (const [k, v] of Object.entries(stand)) Object.defineProperty(Co, k, { get: () => v, set: () => {} }); });""")
     for to, id in ((space, space), ("netie", netie)):
         go(tab, office, "messages/" + to, ".ms-trail .trail")
         assert tab.locator(".ms-trail .trail").all_inner_texts() == ["room:" + id]

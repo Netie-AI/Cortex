@@ -27,10 +27,11 @@
   /* A file that is not there any more means the app was updated under this page. Load it afresh, once. */
   async function stale() {
     const res = await fetch("/app", { cache: "no-store" }).catch(() => null), text = res?.ok ? await res.text() : "";
-    const now = /<meta name="netie-lazy" content="([^"]*)"/.exec(text)?.[1];
+    const raw = /<meta name="netie-lazy" content="([^"]*)"/.exec(text)?.[1];
+    /* the server wrote it with html.escape; "&amp;" is turned back last */
+    const now = raw?.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
     if (!now || sessionStorage.getItem("netie:fresh") === now) return;
-    const shown = document.createElement("textarea"); shown.innerHTML = now;
-    if (shown.value !== note.content) { sessionStorage.setItem("netie:fresh", now); location.reload(); }
+    if (now !== note.content) { sessionStorage.setItem("netie:fresh", now); location.reload(); }
   }
   function load(name) {
     let got = loading.get(name);
