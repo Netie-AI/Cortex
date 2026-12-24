@@ -47,6 +47,7 @@ FIELDS: dict[str, tuple[str, str]] = {
     "po": ("Order number", "po no|po number|po|p o no|p o|purchase order|purchase order no|purchase order number|order no|order number|our order no|your order no|customer po|customer po no|no pesanan|no pesanan belian|nombor pesanan|no po|采购单号|采购订单号|采购订单|订单号|订单编号|po号|客户订单号|合同号"),
     "do": ("Delivery number", "do no|do number|do|d o no|delivery order no|delivery order|delivery note no|delivery no|delivery note|grn no|grn|goods received no|no do|no penghantaran|no pesanan penghantaran|no nota hantaran|送货单号|交货单号|出货单号|收货单号|入库单号"),
     "invoice": ("Invoice number", "invoice no|invoice number|invoice|inv no|inv|bill no|tax invoice no|supplier invoice no|no invois|nombor invois|no invoice|invois|发票号码|发票号|发票编号"),
+    "credit": ("Credit note number", "credit note no|credit note number|credit note|credit memo no|cn no|cn number|no nota kredit|贷记单号|红字发票号码|红字发票号"),
     "date": ("Date", "date|invoice date|order date|po date|delivery date|received date|date received|do date|grn date|tarikh|tarikh invois|tarikh terima|tarikh pesanan|tarikh hantar|日期|开票日期|订单日期|采购日期|送货日期|收货日期|入库日期"),
     "supplier": ("Supplier", "supplier|supplier name|vendor|vendor name|seller|pembekal|nama pembekal|供应商|供应商名称|厂商|厂家|卖方|销售方"),
     "customer": ("Customer", "customer|customer name|client|buyer|sold to|pelanggan|nama pelanggan|客户|客户名称"),
@@ -149,13 +150,19 @@ def country(text: str) -> str:
     return _COUNTRY.get(" ".join(re.sub(r"[\W_]+", " ", text.lower()).split()), "")
 
 
+_CLEAN_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
+
+
 def decimal(text: Any) -> Decimal | None:
     """The exact amount, or nothing. Text of a number column is clean already; other text goes through the reader of amounts."""
-    t = str(text or "").strip()
-    if not t:
-        return None
+    return _decimal(str(text)) if text else None
+
+
+@lru_cache(maxsize=200_000)
+def _decimal(text: str) -> Decimal | None:
+    t = text.strip()
     try:
-        if re.fullmatch(r"-?\d+(?:\.\d+)?", t):
+        if _CLEAN_NUMBER.fullmatch(t):
             return Decimal(t)
         found = gather_clean.money(t)
         return found.value(False) if found else None
@@ -238,15 +245,43 @@ _TITLES: list[tuple[str, str, re.Pattern[str]]] = [
     (DELIVERY, "a delivery", re.compile(r"delivery (?:order|note)s?|deliver(?:y|ies)\b|goods? (?:received?|receipts?)(?: note)?|\bgrn\b|packing list|\bnota (?:hantaran|serahan)|pe[nr]\w* penghantaran|pesanan penghantaran|penerimaan(?: barang)?|送货单|交货单|出货单|收货单|入库单|收货", re.I)),
     (ORDER, "an order", re.compile(r"purchase orders?|pesanan (?:belian|pembelian)|\borders?\b|\bpo\b(?!-?\d)|pesanan|采购订?单|订购单|订单", re.I)), (INVOICE, "an invoice", re.compile(r"(?:tax |commercial |sales |e-)?invoices?\b|\binvois\b|\bbills?\b|\bbil\b|发票", re.I)),
 ]  # fmt: skip
+_TAX = r"(?:\b(?:sst|gst|vat)\b(?!-?\d)|service tax|sales tax|\btax\b|cukai|税额|增值税|销售税|服务税)"
+_WHOLE = r"(?:\btotals?\b|\bjumlah\b|\bamount (?:due|payable)\b|\bbalance due\b|合计|总计|总额|总金额|应付)"
+#: What a line under the table is, by its words. The first that fits counts.
 _SUMS: list[tuple[str, re.Pattern[str]]] = [
-    ("subtotal", re.compile(r"sub[- ]?total|total (?:before|excl)|jumlah kecil|小计|不含税", re.I)),
-    ("tax", re.compile(r"(?:sst|gst|vat|service tax|sales tax|\btax\b|cukai|税额|增值税)", re.I)),
-    ("discount", re.compile(r"discount|diskaun|折扣", re.I)), ("rounding", re.compile(r"rounding|pembundaran|舍入", re.I)),
-    ("extra", re.compile(r"freight|transport|delivery charge|handling|insurance|pengangkutan|运费|手续费", re.I)),
-    ("best", re.compile(r"grand total|total (?:amount )?(?:due|payable)|amount due|total incl|invoice total|net total|jumlah (?:besar|keseluruhan|perlu dibayar|bayaran)|价税合计|应付|总计|总金额|合计金额", re.I)),
+    ("", re.compile(r"\btaxable\b|\bsubject to\b|\bexempt|\bif paid\b|\bwithin \d+ days\b|\bearly (?:payment|settlement)|\bprompt payment|\bsettlement discount|jika dibayar|提前付款", re.I)),  # says something about the sums and is none
+    ("subtotal", re.compile(rf"sub[- ]?total|{_WHOLE}[^\d]*\b(?:before|excl\w*|without|sebelum|tidak termasuk)\b|(?:before|excl\w*) (?:tax|sst|gst|vat)|jumlah kecil|小计|不含税", re.I)),
+    ("best", re.compile(rf"{_WHOLE}[^\d]*(?:\bincl\w*|\bwith (?:tax|sst|gst)|\bafter (?:tax|sst|gst)|termasuk)|价税合计", re.I)),
+    ("total", re.compile(rf"{_WHOLE}[^\d]*\b(?:after|less|selepas)\b", re.I)),
+    ("tax", re.compile(_TAX, re.I)),
+    ("discount", re.compile(r"discount|\brebate\b|diskaun|折扣|优惠", re.I)), ("rounding", re.compile(r"rounding|pembundaran|舍入", re.I)),
+    ("extra", re.compile(r"freight|transport|delivery|handling|insurance|surcharge|\bcharges?\b|\bfees?\b|courier|postage|shipping|packing|packaging|pengangkutan|penghantaran|\bcaj\b|insurans|运费|手续费|包装费|保险费|服务费|附加费", re.I)),
+    ("best", re.compile(r"grand total|total (?:amount )?(?:due|payable)|amount (?:due|payable)|invoice total|net total|jumlah (?:besar|keseluruhan|perlu dibayar|bayaran)|应付|总计|总金额|合计金额", re.I)),
     ("total", re.compile(r"\btotal\b|\bjumlah\b|合计|总额", re.I)),
 ]  # fmt: skip
-_LAST = re.compile(r"((?:RM|MYR|USD|US\$|SGD|S\$|CNY|RMB|EUR|GBP|[$€£¥￥])?\s?-?\(?-?\d[\d,]*(?:\.\d+)?\)?-?)\s*(?:RM|MYR|USD|SGD|CNY|RMB|EUR|GBP|元)?\s*$", re.I)
+_AMOUNT = r"-?\(?-?\d[\d,.]*\)?-?"
+_SIGNS = r"RM|MYR|USD|US\$|SGD|S\$|CNY|RMB|EUR|GBP|IDR|THB|VND|JPY|HKD|AUD|TWD|[$€£¥￥]"
+_LAST = re.compile(rf"((?:{_SIGNS})?\s?{_AMOUNT})\s*(?:RM|MYR|USD|SGD|CNY|RMB|EUR|GBP|IDR|THB|VND|JPY|HKD|AUD|TWD|元)?\s*\)?\s*$", re.I)
+_PAIR = re.compile(rf"(?<![A-Za-z])(RM|MYR|USD|US\$|SGD|S\$|CNY|RMB|EUR|GBP|IDR|THB|VND|JPY|HKD|AUD|TWD|€|£)\s?({_AMOUNT})|({_AMOUNT})\s?(RM|MYR|USD|SGD|CNY|RMB|EUR|GBP|IDR|THB|VND|JPY|HKD|AUD|TWD)(?![A-Za-z])", re.I)
+#: A total that only says what the sum is worth in other money.
+_ASIDE = re.compile(r"equivalent|equiv\b|approx|for (?:your )?(?:reference|information)|exchange rate|setara|bersamaan|约合|折合|相当于|汇率", re.I)
+#: Money from before that some suppliers write above the last total.
+OLD_DEBT = re.compile(r"previous|brought forward|\bb/?f\b|outstanding|opening balance|last (?:bill|invoice)|baki|tertunggak|上期|前欠|结欠", re.I)
+_PLAIN_NUMBER = re.compile(r"(?<![\w.,%-])\d[\d,.]*(?![\w%]|\s*%)")
+_RATE = re.compile(r"(\d{1,2}(?:\.\d{1,2})?)\s*%")
+
+
+def _sum_kind(line: str) -> str:
+    """What a line says about the sums, or nothing. A row of an item is none, whatever its words: Transport bracket 5 pc 10.00 50.00."""
+    kind = next((k for k, find in _SUMS if find.search(line)), "")
+    if not kind or not re.match(r"\W*(?:[A-Za-z\u4e00-\u9fff]|\d{1,2}(?:\.\d+)?\s*%)", line):
+        return ""
+    numbers = len(_PLAIN_NUMBER.findall(_PAIR.sub(lambda m: " " + (m[2] or m[3]), line)))
+    if kind in {"total", "best", "subtotal"}:
+        return kind
+    if numbers > 1 and not (numbers == 2 and re.search(r"(?:\bon\b|\bof\b|@|\bx\b|\batas\b|%)[^\d%]*\d", line, re.I)):
+        return ""
+    return "" if kind == "tax" and re.search(r"\b(?:no|reg|id)\b", line, re.I) else kind
 
 
 def _numbers(kind: str, text: str) -> list[str]:
@@ -281,25 +316,53 @@ def facts(text: str, *, scan: bool, digits: bool = False) -> dict[str, Any]:
     said = re.search(r"(?:\bcurrency\b|\bmata ?wang\b|币种|币别|货币)\s*[:：|]?\s*([^|\n]{1,20})", text, re.I)
     named = currency_in(said[1]) if said else ""
     sums: dict[str, tuple[Decimal, str]] = {}
+    several: dict[str, list[list[str]]] = {"extras": [], "taxes": [], "others": []}
+    totals: list[list[Any]] = []
+    done: set[str] = set()
     for line in lines:
-        kind = next((k for k, find in _SUMS if find.search(line)), "")
-        m = _LAST.search(line) if kind else None
-        if not m or not re.match(r"\W*(?:[A-Za-z\u4e00-\u9fff])", line) or (kind == "tax" and re.search(r"\b(?:no|reg|id)\b", line, re.I)):
+        kind = _sum_kind(line)
+        m = _LAST.search(line)
+        if not m or not re.match(r"\W*(?:[A-Za-z\u4e00-\u9fff]|\d{1,2}(?:\.\d+)?\s*%)", line) or line in done:
             continue
-        if not (digits or re.search(r"\.\d\d\b", m[1]) or _CUR_WORD.search(m[1]) or re.search(r"[$¥￥]", m[1])):
+        if not (digits or re.search(r"[.,]\d\d\b", m[1]) or _CUR_WORD.search(m[1]) or re.search(r"[$¥￥]", m[1])):
             continue
-        raw = re.sub(r"[¥￥]", "", m[1])
-        value = decimal(raw)
-        if value is None or (kind == "total" and sums.get("best")):
+        value = decimal(re.sub(r"[¥￥]", "", m[1]).strip().rstrip(")") if m[1].count(")") > m[1].count("(") else re.sub(r"[¥￥]", "", m[1]))
+        if value is None:
             continue
-        sums["total" if kind == "best" else kind] = (value, line)
-        if kind == "best":
-            sums["best"] = (value, line)
-    sums.pop("best", None)
-    out |= {k: plain(v) for k, (v, _) in sums.items()}
-    out["currency"] = named or currency_in(sums["total"][1] if "total" in sums else "") or currency_in(text)
+        done.add(line)  # the foot of the first page often stands on the second one too
+        label = re.sub(rf"(?:{_SIGNS})\s*$", "", line[: m.start(1)].strip(" :：|"), flags=re.I).strip(" :：|(")
+        if not kind:
+            if len(_PLAIN_NUMBER.findall(line)) == 1 and label and len(label.split()) <= 7 and not any(find.search(line) for _, find in _SUMS):
+                several["others"].append([label, plain(value)])
+            continue
+        if kind in {"total", "best"}:
+            pairs = [(_CURRENCY[(p[1] or p[4]).upper()], v) for p in _PAIR.finditer(line) if (v := decimal(p[2] or p[3])) is not None]
+            for n, (c, v) in enumerate(pairs if len({c for c, _ in pairs}) > 1 else [(currency_in(line), value)]):
+                totals.append([plain(v), c, bool(n or _ASIDE.search(line)), kind == "best"])
+            continue
+        if kind in {"tax", "extra"}:
+            rate = _RATE.search(line)
+            several["taxes" if kind == "tax" else "extras"].append([rate[1] if rate and kind == "tax" else label, plain(value)] if kind == "extra" or rate else ["", plain(value)])
+        if kind in {"extra", "discount", "rounding"} and kind in sums:
+            value += sums[kind][0]
+        sums[kind] = (value, line)
+    out |= {k: plain(v) for k, (v, _) in sums.items()} | several
+    out["totals"], out["named"] = totals, named
+    out |= dict(zip(("total", "total_currency"), _pick_total(totals, named), strict=True))
+    out["currency"] = named or out["total_currency"] or currency_in(text)
     out["scan"] = scan
     return out
+
+
+def _pick_total(totals: Sequence[Sequence[Any]], currency: str) -> tuple[str, str]:
+    """The total to hold the lines against, and its currency. One in the currency of the lines goes before one that only says what that is
+    worth in other money, a grand total before others, and the last before the first."""
+    mine = [t for t in totals if not t[2]] or list(totals)
+    mine = [t for t in mine if currency and t[1] == currency] or [t for t in mine if not t[1]] or mine if currency else mine
+    if not mine:
+        return "", ""
+    best = [t for t in mine if t[3]] or mine
+    return best[-1][0], best[-1][1]
 
 
 def _seller(lines: Sequence[str], page: bool) -> dict[str, str]:
@@ -315,7 +378,7 @@ def _seller(lines: Sequence[str], page: bool) -> dict[str, str]:
             continue
         if _FORM.search(bare):
             return {"supplier": re.split(r"\. ", bare)[0].strip(), "supplier_why": "it is the first company named on the page"}
-        if page and n == 0 and len(bare.split()) <= 8 and not any(find.search(bare) for _, find in _SUMS) and not re.search(r"\d{3}", bare) and ":" not in bare:
+        if page and n == 0 and len(bare.split()) <= 8 and not any(find.search(bare) for _, find in _SUMS[1:]) and not re.search(r"\d{3}", bare) and ":" not in bare:
             return {"supplier": bare, "supplier_why": "it is the first line of the page"}
     return {}
 
@@ -356,6 +419,8 @@ def _kind(name: str, title: str, text: str, columns: Mapping[str, int], labels: 
                     return UNSURE, f'{where} "{m[0].strip()}", so it is {word}.'
                 add(kind, 1.5, f'{where} "{m[0].strip()}".')
                 break
+    if "credit" in have:
+        add(CREDIT, 4, f"It has the column {shown('credit')}.")
     if "got" in have or ("do" in have and not have & {"price", "amount", "invoice"}):
         add(DELIVERY, 2.5, f"It has the column {shown('got') or shown('do')}.")
     if "invoice" in have and "got" not in have:
@@ -380,31 +445,79 @@ def _say(kind: str) -> str:
 
 # -- lines --------------------------------------------------------------------------------------
 
-_DOWN = ("po", "do", "invoice", "date", "supplier", "currency", "parent")  # written once for a group of rows, and empty under it
+_DOWN = ("po", "do", "invoice", "credit", "date", "supplier", "currency", "parent")  # written once for a group of rows, and empty under it
+_HEADS = ("po", "invoice", "do", "credit", "parent", "supplier")  # those of them that say which group a row belongs to
 _AMOUNTS = ("qty", "got", "rejected", "per", "price", "amount", "gross", "tax", "rate", "labour", "overhead", "other", "profit", "fob")
-_COPY = ("item", "alt", "what", "unit", "po", "do", "invoice", "date", "supplier", "hs", "paper", "parent", "to", "rule", "approved_on", "until")
+_COPY = ("item", "alt", "what", "unit", "po", "do", "invoice", "credit", "date", "supplier", "hs", "paper", "parent", "to", "rule", "approved_on", "until")
 
 
-def _down(columns: Mapping[str, int], rows: list[list[str]]) -> tuple[list[list[str]], list[str]]:
-    """Fills an order number that is written once for its group. Only when the other headings of the group are empty on the same rows."""
-    mine = [f for f in _DOWN if f in columns and rows and rows[0][columns[f]]]
-    blank = [f for f in mine if any(not r[columns[f]] for r in rows)]
-    key = next((f for f in ("po", "invoice", "do", "parent") if f in blank), "")
-    if not key or not all(any(r[columns[f]] for f in columns if f not in _DOWN) for r in rows):
-        return rows, []
-    others = [f for f in mine if f != key and f in blank]
-    if [f for f in mine if f != key] and not others:  # the day and the supplier go on while the number stops: then it is missing, not grouped
-        return rows, []
-    out, last = [], dict.fromkeys(blank, "")
-    for r in rows:
+def _down(columns: Mapping[str, int], rows: list[list[str]]) -> tuple[list[list[str]], list[str], set[int]]:
+    """Fills an order number that is written once for its group, as in merged cells. A row belongs to the group above it only when all that
+    names a group is empty on it. A row that names an invoice or a supplier of its own and no order just has none, and is left so.
+    (rows, what to say, the rows that were filled)"""
+    heads = [f for f in _HEADS if f in columns and rows and rows[0][columns[f]]]
+    blank = [f for f in heads if any(not r[columns[f]] for r in rows)]
+    if not blank:
+        return rows, [], set()
+    named = [tuple(r[columns[f]] for f in heads) for r in rows]
+    # Two rows under each other with the same names: this list writes them on every row, so an empty one is missing and not grouped.
+    grouped = any(not any(n) for n in named) and not any(a == b and any(a) for a, b in zip(named, named[1:], strict=False)) and all(any(r[columns[f]] for f in columns if f not in _DOWN) for r in rows)
+    fill = [f for f in _DOWN if f in columns and rows[0][columns[f]] and any(not r[columns[f]] for r in rows)]
+    out, filled, last = [], set(), dict.fromkeys(fill, "")
+    missing: Counter[str] = Counter()
+    for n, (r, names) in enumerate(zip(rows, named, strict=True)):
         r = list(r)
-        if r[columns[key]]:
-            last = {f: r[columns[f]] for f in blank}
+        if any(names) or not grouped:
+            last = {f: r[columns[f]] for f in fill}
+            missing.update(f for f in blank if not r[columns[f]])
         else:
-            for f in blank:
+            for f in fill:
                 r[columns[f]] = r[columns[f]] or last[f]
+            filled.add(n)
         out.append(r)
-    return out, [f"{_LABELS[key]} is written once for each group, so it was filled in for the rows under it."]
+    key = next(f for f in _HEADS if f in blank)
+    told = [f"{_LABELS[key]} is written once for each group, so it was filled in for the rows under it."] if filled else []
+    told += [f"{_LABELS[f]} is empty on {n} {'row' if n == 1 else 'rows'}. It was left empty and not taken from the row above." for f, n in missing.items()]
+    return out, told, filled
+
+
+_DOT3, _DOTTED = re.compile(r"-?[1-9]\d{0,2}\.\d{3}"), re.compile(r"-?\d*\.(?:\d{1,2}|\d{4,})")
+_ONE_KIND = re.compile(r"-?[1-9]\d{3,5}")
+
+
+def _thousands(t: gather_clean.Table, rows: list[list[str]], columns: Mapping[str, int]) -> tuple[list[list[str]], dict[int, re.Pattern[str]], list[str]]:
+    """1.500 in a column by itself is one and a half or fifteen hundred, and so is 1,500. The other columns of the table say which: with 2,60
+    beside it the comma is the decimal sign, so 1.500 is 1500. When no column says it, the sums of the lines do.
+    (rows, the columns that stay open with what is open in them, what to say)"""
+    numbers = [i for i, kind in enumerate(t.types) if kind == "number"]
+    comma = {i for i in numbers if any(r == f"{t.labels[i]}: 1.234,56 read as 1234.56" for r in t.rules)}
+    point = {i for i in numbers if i not in comma and any(_DOTTED.fullmatch(r[i]) for r in rows)}
+    mine = [i for f, i in columns.items() if f in {"qty", "got", "rejected", "price", "amount", "gross", "tax"} and i in numbers and i not in comma | point]
+    dots = {i for i in mine if any(_DOT3.fullmatch(r[i]) for r in rows)}  # read as a decimal, may be thousands
+    commas = {i for i in mine if i not in dots and comma and f"{t.labels[i]}: thousands marks taken off" in t.rules and any(_ONE_KIND.fullmatch(r[i]) for r in rows)}  # read as thousands, may be a decimal
+    if not dots | commas:
+        return rows, {}, []
+
+    def other(v: str, i: int) -> str:
+        if i in dots and _DOT3.fullmatch(v):
+            return plain(Decimal(v) * 1000)
+        return plain(Decimal(v) / 1000) if i in commas and _ONE_KIND.fullmatch(v) else v
+
+    q, p, a = (columns.get(f, -1) for f in ("qty", "price", "amount"))
+    votes: Counter[str] = Counter()
+    if min(q, p, a) >= 0:
+        for r in rows:
+            cells = [(r[i], other(r[i], i)) for i in (q, p, a)]
+            if all(v for v, _ in cells) and any(v != w for v, w in cells):
+                fits = [abs((decimal(x) or 0) * (decimal(y) or 0) - (decimal(z) or 0)) < Decimal("0.01") for x, y, z in zip(*cells, strict=True)]
+                votes.update(["other"] if fits == [False, True] else ["read"] if fits == [True, False] else [])
+    names = ", ".join(t.labels[i] for i in sorted(dots | commas))
+    said = next(iter(votes)) if len(votes) == 1 else "" if votes else "read" if point and not comma else "other" if comma and not point and not commas else ""
+    if said == "read":
+        return rows, {}, []
+    if said:
+        return [[other(v, i) for i, v in enumerate(r)] for r in rows], {}, [f"{names}: the comma is the decimal sign in this file, so a number such as 1.500 was read as 1500 and 1,500 as 1.5."]
+    return rows, {i: _DOT3 if i in dots else _ONE_KIND for i in dots | commas}, [f"{names}: a number such as {next(r[i] for i in sorted(dots | commas) for r in rows if other(r[i], i) != r[i])} can be a decimal or a thousand. Check how it was read."]
 
 
 def _amount_and_unit(cell: str) -> tuple[str, str]:
@@ -428,7 +541,9 @@ def _line(doc: Doc, row: Sequence[str], columns: Mapping[str, int], n: int, page
             elif unit and not line.get("unit"):
                 line["unit"] = unit
     if "discount" in cell:
-        line["discount"] = cell["discount"]
+        line["discount"] = cell["discount"] + ("%" if doc.get("percent") and re.fullmatch(r"-?\d+(?:\.\d+)?", cell["discount"]) else "")
+    if doc.get("by"):
+        line["by"] = doc["by"]
     if "tax_rate" in cell:
         line["tax_rate"] = cell["tax_rate"].replace("%", "").strip()
     if "currency" in cell:
@@ -452,6 +567,19 @@ def _line(doc: Doc, row: Sequence[str], columns: Mapping[str, int], n: int, page
 _UNIT_WORD = re.compile("|".join(sorted(map(re.escape, UNITS), key=len, reverse=True)), re.I)
 
 
+def _three(cells: Sequence[str]) -> tuple[Decimal, Decimal, Decimal] | None:
+    """Quantity, price and amount when the first two give the third, with the point as the decimal sign or, when that fails, the comma."""
+    found = [gather_clean.money(c) for c in cells]
+    for comma in (False, True):
+        try:
+            q, p, a = (m.value(comma) if m else Decimal(0) for m in found)
+        except InvalidOperation:
+            continue
+        if q and p and abs(q * p - a) < Decimal("0.01"):
+            return q, p, a
+    return None
+
+
 def _from_words(doc: Doc, text: str, page: int, unsure: set[str]) -> tuple[list[Line], int]:
     """Lines of a page whose table was not found: ``MOT-16 AC motor 500 pc 28.00 14,000.00``. Only taken when quantity times price
     gives the amount to the cent, or, for a delivery, when a number stands before a word for a unit. (lines, how many were not clear)"""
@@ -459,19 +587,21 @@ def _from_words(doc: Doc, text: str, page: int, unsure: set[str]) -> tuple[list[
     unclear = 0
     for n, raw in enumerate(text.split("\n"), 1):
         parts = re.sub(r"\s*\|\s*", " ", raw).split()
-        if any(find.search(raw) for _, find in _SUMS) or len(parts) < 3:
+        said = _sum_kind(raw.replace("|", " ").strip())
+        if said in {"total", "best", "subtotal"} or said and doc["kind"] != DELIVERY or len(parts) < 3:
             continue
         got: dict[str, str] = {}
         at = len(parts)
         if doc["kind"] in {DELIVERY}:
             if unit_key(parts[-1]) in UNITS.values() and (q := decimal(parts[-2])) is not None:
                 got, at = {"got": plain(q), "unit": parts[-1]}, len(parts) - 2
-        elif len(parts) >= 4 and (a := decimal(parts[-1])) is not None and (p := decimal(parts[-2])) is not None:
+        elif len(parts) >= 4 and (a := decimal(parts[-1])) is not None and decimal(parts[-2]) is not None:
             unit = parts[-3] if unit_key(parts[-3]) in UNITS.values() else ""
-            q = decimal(parts[-4 if unit else -3])
-            if q is not None and q and p and abs(q * p - a) < Decimal("0.01"):
+            three = [parts[-4 if unit else -3], parts[-2], parts[-1]]
+            if fits := _three(three):
+                q, p, a = fits
                 got, at = {"qty": plain(q), "price": plain(p), "amount": plain(a), **({"unit": unit} if unit else {})}, len(parts) - (4 if unit else 3)
-            elif q is not None and "." in parts[-1]:
+            elif decimal(three[0]) is not None and re.search(r"[.,]", parts[-1]):
                 unclear += 1
         if not got or at < 1:
             continue
@@ -493,7 +623,7 @@ def _from_words(doc: Doc, text: str, page: int, unsure: set[str]) -> tuple[list[
 
 
 def _new(file_id: str, name: str, at: str, how: str) -> Doc:
-    return {"id": f"{file_id}|{at}", "file": file_id, "name": name, "place": "", "kind": UNSURE, "why": "", "how": how, "lang": "en", "number": "", "po": "", "pos": [], "do": "", "supplier": "", "supplier_why": "", "date": "", "currency": "", "total": "", "subtotal": "", "tax": "", "discount": "", "rounding": "", "extra": "", "list": False, "labels": [], "columns": {}, "sample": [], "pages": [], "problems": [], "lines": []}
+    return {"id": f"{file_id}|{at}", "file": file_id, "name": name, "place": "", "kind": UNSURE, "why": "", "how": how, "lang": "en", "number": "", "po": "", "pos": [], "do": "", "supplier": "", "supplier_why": "", "date": "", "currency": "", "total": "", "subtotal": "", "tax": "", "discount": "", "rounding": "", "extra": "", "total_currency": "", "extras": [], "taxes": [], "others": [], "lost": 0, "list": False, "labels": [], "columns": {}, "sample": [], "pages": [], "problems": [], "lines": []}
 
 
 def _language(text: str) -> str:
@@ -519,8 +649,11 @@ def _take_facts(doc: Doc, text: str, scan: bool, digits: bool, unsure: set[str])
     if kind == ORDER and got.get("supplier_why") != BESIDE:  # the head of an order is the name of the one who buys
         to = re.search(r"^(?:to|kepada|致)\b\s*[:：|]?\s*([^|\n]{3,80})", text, re.I | re.M)
         got["supplier"], got["supplier_why"] = (to[1].strip(), BESIDE) if to else ("", "")
-    for k in ("supplier", "supplier_why", "date", "currency", "total", "subtotal", "tax", "discount", "rounding", "extra"):
+    for k in ("supplier", "supplier_why", "date", "currency", "total", "total_currency", "subtotal", "tax", "discount", "rounding", "extra"):
         doc[k] = got.get(k, "")
+    for k in ("extras", "taxes", "others"):
+        doc[k] = got[k][:20]
+    doc["_totals"], doc["_named"] = got["totals"], got["named"]
     if kind == CREDIT and got["invoice"]:
         doc["for_invoice"] = got["invoice"][0]
     doc["unsure"] = [k for k in ("number", "po", "date", "total") if doc[k] and unsure and file_tools._squeezed(str(doc[k])) in unsure]
@@ -595,14 +728,21 @@ def _of_pages(file_id: str, name: str, read: file_read.FileText, tables: Sequenc
         doc["pages"] = [p.n for p in pages]
         doc["place"] = (pages[0].label if len(pages) == 1 else f"pages {pages[0].n} to {pages[-1].n}") if len(read.pages) > 1 else ""
         best: tuple[int, gather_clean.Table, dict[str, int]] | None = None
+        more = 0
         for t in tables:
             on = t.columns.index(gather_read.PDF_PAGE) if gather_read.PDF_PAGE in t.columns else -1
             count = sum(1 for r in t.rows if on < 0 or r[on] in numbers)
             columns = columns_of(t.labels, t.types, t.rows)
-            if count and _is_items(columns) and (best is None or count > best[0]):
-                best = (count, t, columns)
+            if count and _is_items(columns):
+                more += 1
+                if best is None or count > best[0]:
+                    best = (count, t, columns)
         if best:
-            out.append(_from_table(doc, best[1], best[2], text, fixes, unsure, name, "", numbers))
+            made = _from_table(doc, best[1], best[2], text, fixes, unsure, name, "", numbers)
+            if more > 1:
+                made["lost"] += 1
+                made["problems"].append("There is another table of items on these pages that was not used. Look at the page.")
+            out.append(made)
             continue
         doc["kind"], doc["why"] = _kind(name, "", text, {}, [])
         doc["lang"] = _language(text)
@@ -615,6 +755,8 @@ def _of_pages(file_id: str, name: str, read: file_read.FileText, tables: Sequenc
             unclear += n
         if doc["lines"]:
             doc["problems"].append("Its table was not clear, so its lines were taken from the words of the page. " + ("Each has a number before its unit." if doc["kind"] == DELIVERY else "For each, quantity times price gives the amount."))
+        doc["lost"] += unclear
+        _settle(doc, "")
         if unclear:
             doc["problems"].append(f"{unclear} lines hold amounts that could not be read as an item, a quantity and a price. They were left out. Look at the page.")
         if not doc["lines"]:
@@ -639,38 +781,93 @@ def _from_table(doc: Doc, t: gather_clean.Table, columns: dict[str, int], text: 
     if kind in {ORDER, INVOICE, CREDIT} and "qty" not in columns and "got" in columns:
         columns["qty"] = columns.pop("got")
     doc["lang"] = _language(text + "\n" + "\n".join(t.labels))
-    _take_facts(doc, text, doc["how"] == "scan", pages is None, unsure)
     doc["labels"], doc["columns"] = [x if x != gather_read.PDF_PAGE else "Page" for x in t.labels], columns
-    numbered = list(zip(t.at or range(2, len(t.rows) + 2), t.rows, strict=False))
-    by_row = dict(numbered)
-    numbered += [(s["row"], by_row[s["same_as"]]) for s in t.skipped if s["reason"] == "repeated row" and s.get("same_as") in by_row]
-    numbered.sort(key=lambda x: x[0])
+    whole = gather_clean.with_repeats(t)
+    numbered = list(zip(whole.at or range(2, len(whole.rows) + 2), whole.rows, strict=False))
     if pages is not None and on >= 0:
         numbered = [(n, r) for n, r in numbered if r[on] in pages]
-    again = {s["row"]: s["same_as"] for s in t.skipped if s["reason"] == "repeated row" and "same_as" in s}
-    rows, told = _down(columns, [r for _, r in numbered])
+    rows, told, filled = _down(columns, [r for _, r in numbered])
+    rows, open_, more = _thousands(t, rows, columns)
+    told += more
+    mine = "credit" if kind == CREDIT and "credit" in columns else "invoice"
+    several = kind in {INVOICE, CREDIT} and mine in columns and len({r[columns[mine]] for r in rows}) > 1
+    foot = {k: said for k, r in enumerate(rows) if (said := _foot(r, columns))} if kind in {ORDER, INVOICE, CREDIT} else {}
+    if foot and not several:  # discount, tax and freight that stand in rows of the table are what stands under the lines
+        if pages is None:
+            text += "\n" + "\n".join(foot.values())
+        keep = [k for k in range(len(rows)) if k not in foot]
+        numbered, rows, filled = [numbered[k] for k in keep], [rows[k] for k in keep], {n for n, k in enumerate(keep) if k in filled}
+    _take_facts(doc, text, doc["how"] == "scan", pages is None, unsure)
+    if "discount" in columns:
+        label_ = t.labels[columns["discount"]]
+        doc["percent"] = re.search(r"%|percent|peratus|百分|率", label_, re.I) is not None or f"{label_}: 12% kept as 12" in t.rules
+    if "price" in columns and (by := re.search(r"(?:\bper|/|每)\s*(1[, ]?000|100|千|百)(?![\d])", t.labels[columns["price"]], re.I)):
+        doc["by"] = 100 if by[1] in {"100", "百"} else 1000
     doc["sample"] = [list(r) for r in rows[:4]]
-    empty = 0
-    for (n, _), row in zip(numbered, rows, strict=True):
+    empty, seen = 0, dict[tuple[str, ...], int]()
+    for k, ((n, _), row) in enumerate(zip(numbered, rows, strict=True)):
         line = _line(doc, row, columns, n, row[on] if on >= 0 else "", unsure)
         if line is None:
             empty += 1
             continue
-        if n in again:
-            line["again"] = again[n]
+        if k in filled:
+            line["filled"] = True
+        if open_:
+            line["open"] = [f for f, i in columns.items() if i in open_ and open_[i].fullmatch(row[i])]
+        if several and k in foot:
+            line["foot"] = _sum_kind(foot[k])
+        if seen.setdefault(tuple(row), n) != n:
+            line["again"] = seen[tuple(row)]
+        if line.get("discount") and "amount" in line and (net := _net_beside(line, row, columns, t.types)):
+            line["amount"] = net
         doc["lines"].append(line)
     label = currency_in(" ".join(t.labels[columns[f]] for f in ("price", "amount") if f in columns))
     doc["currency"] = label or doc["currency"]
-    doc["problems"] += [*told, *(p for p in file_tools.notes_of(t) if not re.search(r"is on more than one row|is blank on|more than one currency|repeat another row|have only one value|Read from a picture|The printed ", p))]
+    _settle(doc, label)
+    doc["problems"] += [*told, *(p for p in file_tools.notes_of(whole) if not (foot and p.startswith("The total on row")) and not re.search(r"is on more than one row|is blank on|more than one currency|repeat another row|repeated rows were left out|have only one value|was read as a decimal, not as thousands|Read from a picture|The printed ", p))]
     doc["problems"] += [q["ask"] for q in t.questions if "date" in columns and t.columns[columns["date"]] == q["column"]]
     if empty:
         doc["problems"].append(f"{empty} rows name no item with an amount and were left out.")
     if lost := Counter(f for x in doc["lines"] for f in x.get("unread", {})):
         doc["problems"].append("Could not be read, so left empty: " + ", ".join(f"{_LABELS[f].lower()} on {n} {'line' if n == 1 else 'lines'}" for f, n in lost.items()) + ".")
-    doc["list"] = kind in {INVOICE, CREDIT} and "invoice" in columns and len({x.get("invoice") for x in doc["lines"]}) > 1
-    if "invoice" in columns and kind in {INVOICE, CREDIT} and not doc["list"] and doc["lines"]:
-        doc["number"] = doc["number"] or doc["lines"][0].get("invoice", "")
+    doc["list"] = kind in {INVOICE, CREDIT} and mine in columns and len({x.get(mine) for x in doc["lines"]}) > 1
+    if mine in columns and kind in {INVOICE, CREDIT} and not doc["list"] and doc["lines"]:
+        doc["number"] = (doc["lines"][0].get(mine, "") if mine == "credit" else "") or doc["number"] or doc["lines"][0].get(mine, "")
     return _fixed(doc, fixes)
+
+
+def _foot(row: Sequence[str], columns: Mapping[str, int]) -> str:
+    """The words of a row that is no item: a name such as Discount, SST 8% or Freight with an amount, and neither quantity nor price."""
+    cell = {f: row[i] for f, i in columns.items() if row[i]}
+    much = cell.get("amount") or cell.get("gross")
+    if not much or cell.keys() & {"qty", "got", "price", "per"}:
+        return ""
+    said = f"{cell.get('item', '')} {cell.get('what', '')} {much}".strip()
+    return said if _sum_kind(said) or OLD_DEBT.search(said) else ""
+
+
+def _net_beside(line: Line, row: Sequence[str], columns: Mapping[str, int], types: Sequence[str]) -> str:
+    """The amount after the discount when it stands in a column that no word points to, beside the amount before it."""
+    q, p, a, d = (decimal(line.get(f)) for f in ("qty", "price", "amount", "discount"))
+    if not q or not p or not d or a is None or abs(q * p - a) >= Decimal("0.01"):
+        return ""
+    after = {q * p - abs(d), q * p * (100 - abs(d)) / 100}
+    return next((plain(v) for i, v in ((i, decimal(row[i])) for i, kind in enumerate(types) if kind == "number" and i not in columns.values() and i < len(row)) if v is not None and any(abs(v - x) < Decimal("0.01") for x in after)), "")
+
+
+def _settle(doc: Doc, label: str) -> None:
+    """Which total counts, now that the lines are known: the one in their currency, or without a word for it the one they add up to."""
+    totals, named = doc.pop("_totals", []), doc.pop("_named", "")
+    if not totals:
+        return
+    of_lines = {x["currency"] for x in doc["lines"] if x.get("currency")}
+    currency = label or named or (of_lines.pop() if len(of_lines) == 1 else "")
+    if not currency and len({t[1] for t in totals}) > 1:
+        amounts = [decimal(x.get("amount")) for x in doc["lines"]]
+        whole = sum((a for a in amounts if a is not None), Decimal(0))
+        currency = next((t[1] for t in totals if t[1] and Decimal(t[0]) == whole), "")
+    doc["total"], doc["total_currency"] = _pick_total(totals, currency)
+    doc["currency"] = currency or doc["total_currency"] or doc["currency"]
 
 
 def _fixed(doc: Doc, fixes: Mapping[str, Any]) -> Doc:
@@ -679,6 +876,8 @@ def _fixed(doc: Doc, fixes: Mapping[str, Any]) -> Doc:
     for k in ("number", "po", "supplier", "date", "currency", "total"):
         if k in fix:
             doc[k] = fix[k]
+            if k in {"total", "currency"}:  # they wrote it for this paper, so it is in the currency of this paper
+                doc["total_currency"] = ""
             doc.setdefault("unsure", [])
             doc["unsure"] = [u for u in doc["unsure"] if u != k]
             if k == "po":
@@ -697,6 +896,7 @@ def _fixed(doc: Doc, fixes: Mapping[str, Any]) -> Doc:
             else:
                 line[f] = v
             line["unsure"] = [u for u in line.get("unsure", []) if u != f]
+            line["open"] = [u for u in line.get("open", []) if u != f]
             line.setdefault("yours", []).append(f)
     return doc
 

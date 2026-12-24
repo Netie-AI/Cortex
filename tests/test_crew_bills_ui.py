@@ -84,6 +84,47 @@ def test_a_suggestion_is_taken_by_a_press_and_never_before(seen: Seen) -> None: 
     assert "2 of 2 invoice lines found on an order" in page.inner_text(".bi-sum")
 
 
+RENT = "R-1,1/12/2026,,Landlord Bhd,,Rent,1,lot,5000.00,5000.00,RM\n"
+
+
+def test_what_is_not_proven_stands_apart_and_is_taken_in_by_a_press(seen: Seen) -> None:  # noqa: F811
+    c = check(seen, bill=BILL + RENT, name="look")
+    page = seen.go(f"bills/{c}", ".bi-look")
+    assert page.inner_text(".bi-sum__m") == "RM\u00a090.00 looks wrong" and "1 more finding is to look at" in page.inner_text(".bi-sum")
+    assert page.locator(".bi-found").first.locator("> li").count() == 1 and page.inner_text("#biLook") == "To look at"
+    rent = page.locator(".bi-look .bi-found > li", has_text="Landlord Bhd")
+    assert "RM\u00a05,000.00" in rent.inner_text() and "not in the total" in rent.inner_text() and "names no order, so the order for it may be missing" in rent.locator(".bi-why").inner_text()
+    page.goto(page.url + "/messages")
+    page.wait_for_selector(".bi-mails")
+    assert page.locator(".bi-mails h2").all_inner_texts() == ["Klang Polymer"]
+    page = seen.go(f"bills/{c}", ".bi-look")
+    page.locator(".bi-look .bi-open", has_text="Landlord Bhd").click()
+    page.get_by_role("button", name="It is wrong, take it in").click()
+    page.wait_for_function('() => document.querySelector(".bi-sum__m").innerText.includes("5,090.00")')
+    page.locator(".switch").get_by_role("link", name="Messages").click()
+    page.wait_for_selector(".bi-mails")
+    assert sorted(page.locator(".bi-mails h2").all_inner_texts()) == ["Klang Polymer", "Landlord Bhd"]
+
+
+def test_a_long_check_comes_in_pieces(seen: Seen) -> None:  # noqa: F811
+    """450 findings: 200 come at once, the rest and the messages when somebody asks."""
+    order = ORDERS + "".join(f"PO-1,Firm {i % 3},I-{i},Part {i},10,pc,1.00,RM\n" for i in range(450))
+    bill = BILLS + "".join(f"K-{i},1/12/2026,PO-1,Firm {i % 3},I-{i},Part {i},{'12,pc,1.00,12.00' if i % 9 == 0 else '10,pc,1.10,11.00'},RM\n" for i in range(450))
+    c = check(seen, order, bill, name="long")
+    page = seen.go(f"bills/{c}", ".bi-found")
+    rows = page.locator(".bi-found > li")
+    assert rows.count() == 60 and page.locator(".bi-kinds button").first.inner_text().replace("\n", "") == "All450"
+    for n in (120, 180, 240, 300):  # the third press asks the server for the next 200
+        page.locator(".bi-further .btn").click()
+        page.wait_for_function("(n) => document.querySelectorAll('.bi-found > li').length === n", arg=n)
+    assert len(set(page.eval_on_selector_all(".bi-found > li", "(all) => all.map((e) => e.dataset.m)"))) == rows.count()
+    page.locator(".bi-kinds").get_by_role("button", name="Billed more than ordered").click()
+    page.wait_for_function('() => { const all = [...document.querySelectorAll(".bi-found > li b")]; return all.length === 50 && all.every((b) => b.innerText.startsWith("Billed more")); }')
+    page.locator(".switch").get_by_role("link", name="Messages").click()
+    page.wait_for_selector(".bi-mails")
+    assert page.locator(".bi-mails > li").count() == 3 and "are in the Excel. It holds your other suppliers too" in page.locator(".bi-mails > li").first.inner_text()
+
+
 def test_a_wrong_kind_a_column_and_a_cell_are_put_right(seen: Seen) -> None:  # noqa: F811
     c = check(seen, order="Ref,Thing,How many,Each\nPO-1,ABS-W,900,6.00\n", name="fix")
     page = seen.go(f"bills/{c}/files", ".bi-docs")
@@ -164,7 +205,7 @@ def test_the_example_in_two_presses(seen: Seen, job: str) -> None:  # noqa: F811
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_it_fits_every_screen(app: Joined, browser: Any, size: tuple[int, int], scheme: str) -> None:  # noqa: F811
     look = Seen(app, browser, viewport={"width": size[0], "height": size[1]}, color_scheme=scheme)
-    c = check(look, name=f"fit {size[0]} {scheme} with a rather long name to see what it does on a small screen")
+    c = check(look, bill=BILL + RENT + BILL.splitlines()[1] + "\n", name=f"fit {size[0]} {scheme} with a rather long name to see what it does on a small screen")
     for to, wait in ((f"bills/{c}/files", ".bi-docs"), (f"bills/{c}", ".bi-found"), (f"bills/{c}/messages", ".bi-mails"), ("files", ".bi-saved")):
         page = look.go(to, wait)
         if wait == ".bi-found":

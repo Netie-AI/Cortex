@@ -192,12 +192,15 @@ def test_a_negative_line_takes_its_quantity_back() -> None:
     assert found(check({"orders.csv": ONE, "deliveries.csv": CAME + "DO-1,PO-1,ABS-W,900,kg\n", "invoices.csv": bills})) == []
 
 
-def test_a_row_that_stands_twice() -> None:
+def test_a_row_that_stands_twice_is_counted_twice_and_named() -> None:
+    """Two pallets on one delivery, or an item twice on one invoice, look like that. It was left out once, and the supplier was accused for it."""
     row = "K-1,1/12/2026,PO-1,Klang Polymer,ABS-W,ABS resin,400,kg,6.00,2400.00,RM\n"
     got = check({"orders.csv": ONE, "invoices.csv": BILLS + row + row + "K-2,2/12/2026,PO-1,Klang Polymer,ABS-W,ABS resin,1,kg,6.00,6.00,RM\n"})
-    assert found(got) == [("twice", "2400.00", "MYR")] and "2 and 3" in got["findings"][0]["say"]
+    assert found(got) == [] and "rows 2 and 3 are exactly the same. Both were counted" in got["repeats"][0], "801 kg billed, 900 kg ordered"
+    dear = check({"orders.csv": ONE.replace("6.00", "5.50"), "invoices.csv": BILLS + row + row})
+    assert stake(dear) == {"MYR": "400.00"} and "exactly the same" in " ".join(dear["findings"][0]["notes"] + dear["findings"][1]["notes"])
     came = check({"orders.csv": ONE, "deliveries.csv": CAME + "DO-1,PO-1,ABS-W,450,kg\nDO-1,PO-1,ABS-W,450,kg\n", "a.pdf": invoice("K-1")})
-    assert found(came) == [("over_delivered", "2700.00", "MYR")] and "row 3 repeats row 2" in came["once"][0], "one delivery written down twice is one delivery"
+    assert found(came) == [] and "rows 2 and 3" in came["repeats"][0]
 
 
 def test_the_limit_is_seen_and_what_it_hides_is_counted() -> None:
