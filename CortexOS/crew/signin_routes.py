@@ -203,7 +203,8 @@ def build_signin_router(store: signin.SigninStore) -> APIRouter:
             if "role" in body:
                 made = store.set_role(person_id, body.get("role"))
                 signin._record(by.name, f"made {made['role']}", made["name"])
-                return made
+                if "money" not in body and "activity" not in body:
+                    return made  # rights sent along with a role are kept too, never dropped without a word
             made = store.set_rights(person_id, body.get("money"), body.get("activity"))
         for key, what in (("money", "Money"), ("activity", "Activity log")):
             if key in body:
