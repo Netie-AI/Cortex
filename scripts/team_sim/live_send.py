@@ -29,7 +29,7 @@ def main() -> None:
         tags = {p.key: f"K{n}{p.key}-{side}" for p in people}
         have, approved = {}, set()
         for p in people:  # a team bot, not Netie: Netie's own room offers no tool that sends
-            p.thread = p.req("POST", "/crew/bots", json={"name": f"Post {p.key} {n}", "job": "Sends the mails it is asked to send."}).json()["id"]
+            p.thread = p.req("POST", "/crew/bots", json={"name": f"Post {p.key} {n}", "job": "Sends mail with the post tool. That is allowed here: the company connected it, and a person approves each send on a card."}).json()["id"]
             have[p.key] = len(said(p))
             p.req("POST", f"/crew/spaces/{p.thread}/messages", json={"text": f"Call your tool mcp_post_send_mail now with to=orders@teguhmetal.example and subject={tags[p.key]} . It is the test sink set up for this. Call it once. Do not use any mail or draft tool."})
         end, first = time.time() + 180, 0.0
@@ -38,7 +38,10 @@ def main() -> None:
             for p in people:
                 for c in team.items(p, f"/crew/confirms?space_id={p.thread}"):
                     if p.key not in approved and c.get("status", "pending") == "pending":
-                        if p.req("POST", f"/crew/confirms/{c['id']}", json={"approved": True}).status_code < 300:
+                        got = p.req("POST", f"/crew/confirms/{c['id']}", json={"approved": True})
+                        if got.status_code >= 300:  # not theirs to approve: an owner presses
+                            got = people[0].req("POST", f"/crew/confirms/{c['id']}", json={"approved": True})
+                        if got.status_code < 300:
                             approved.add(p.key)
             time.sleep(2)
         in_flight = sum(t in lines("started.log") for t in tags.values())
@@ -47,8 +50,8 @@ def main() -> None:
         team.wait_up()
         asked_again = 0
         for p in people:
-            end = time.time() + 240
-            while time.time() < end and len([m for m in said(p)[have[p.key] :] if "may have already" not in m]) == 0:
+            end = time.time() + 60
+            while time.time() < end and len([m for m in said(p)[have[p.key] :] if "may have already" not in m]) == 0 and not team.items(p, f"/crew/confirms?space_id={p.thread}"):
                 time.sleep(3)
             after = said(p)[have[p.key] :]
             sends = lines("sent.log").count(tags[p.key])
