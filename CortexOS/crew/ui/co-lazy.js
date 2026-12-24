@@ -27,9 +27,8 @@
   /* A file that is not there any more means the app was updated under this page. Load it afresh, once. */
   async function stale() {
     const res = await fetch("/app", { cache: "no-store" }).catch(() => null), text = res?.ok ? await res.text() : "";
-    const raw = /<meta name="netie-lazy" content="([^"]*)"/.exec(text)?.[1];
-    /* the server wrote it with html.escape; "&amp;" is turned back last */
-    const now = raw?.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    // the packed names are plain addresses, so the quote mark is the only thing the page escaped
+    const now = /<meta name="netie-lazy" content="([^"]*)"/.exec(text)?.[1].replaceAll("&quot;", '"');
     if (!now || sessionStorage.getItem("netie:fresh") === now) return;
     if (now !== note.content) { sessionStorage.setItem("netie:fresh", now); location.reload(); }
   }

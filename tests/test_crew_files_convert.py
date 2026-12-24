@@ -440,6 +440,9 @@ def test_signed_out_sees_nothing_and_a_viewer_only_looks(signed_app: Any) -> Non
         assert stranger.get(path).status_code == 401, path
     assert stranger.post(f"/crew/docs/files/{key}/text").status_code == 401
     viewer = join(signed_app, owner, "viewer", "Vee")
+    assert viewer.get(f"/crew/docs/files/{key}/view").status_code == 403  # no files without the right to see money
+    me = viewer.get("/crew/signin/me").json()["person"]["id"]
+    assert owner.patch(f"/crew/signin/people/{me}", json={"money": True}).status_code == 200
     got = viewer.get(f"/crew/docs/files/{key}/view")
     assert got.status_code == 200 and got.json()["can_change"] is False
     for method, path in (("post", "text"), ("delete", "text"), ("post", "doc")):

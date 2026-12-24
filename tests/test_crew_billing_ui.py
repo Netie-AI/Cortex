@@ -36,6 +36,7 @@ def fits(page: Any, wide: int) -> None:
 
 @pytest.mark.parametrize("wide", [1280, 390])
 def test_from_nothing_through_your_own_files_to_the_money(app: Joined, browser: Any, tmp_path: Path, wide: int) -> None:  # noqa: F811
+    assert app.owner.put("/crew/company/workspace", json={"edition": "business"}).status_code == 200  # or the first-start question stands over the buttons
     got = Seen(app, browser, app.owner, wide)
     page = got.go("#/billing", ".bc-drop")
     fits(page, wide)

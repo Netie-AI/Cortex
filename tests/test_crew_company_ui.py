@@ -68,13 +68,13 @@ def test_the_key_of_an_online_service_is_never_kept_on_the_page() -> None:
 
 
 def test_the_real_server_serves_every_file_the_page_loads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CREW_UI_PLAIN", "1")  # this asks for the files one by one; the packed page has its own tests
     from fastapi.testclient import TestClient
 
     from CortexOS.crew.config import CrewSettings
     from CortexOS.crew.server import create_app
     from tests.test_crew.conftest import FakeBridge, FakeLLM
 
-    monkeypatch.setenv("CREW_UI_PLAIN", "1")  # the files one by one; the packed ones are in test_crew_ui_bundle.py
     settings = CrewSettings(data_dir=tmp_path, port=0, engine_url="http://127.0.0.1:9", engine_session="t", master_computer_control=False)
     with TestClient(create_app(settings, llm_chat=FakeLLM(), bridge=FakeBridge())) as http:
         page = http.get("/app").text
