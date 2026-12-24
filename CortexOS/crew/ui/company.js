@@ -488,8 +488,9 @@ const Co = (() => {
     $("findKey").textContent = CTRL + " K";
     addEventListener("hashchange", () => show());
     /* A server without the company parts shows the helpers screen just as before. */
+    const asked = [Co.menu?.load(), Co.lookAccess?.()];   /* asked together with the next line: one wait on a slow line, not three */
     try { await api("/company/today"); } catch (e) { if (e.status === 404) { document.body.classList.add("no-company"); $("sideName").textContent = "Netie"; document.body.dataset.page = "helpers"; window.showHelpers?.(); return; } }
-    await Co.menu?.load();
+    await Promise.all(asked);
     if (!location.hash) history.replaceState(null, "", "#/" + (Co.menu?.home() || "today"));
     await show(); if (Look.inside) return; count(); setInterval(() => { if (!document.hidden) count(); }, 60000);
   }

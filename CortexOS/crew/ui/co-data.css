@@ -1,0 +1,15 @@
+/* Your data. */
+.data-page { max-width: 720px; }
+.data-path { overflow-wrap: anywhere; }
+.data-list { margin: 4px 0 10px; padding-left: 18px; } .data-list li { margin: 3px 0; overflow-wrap: anywhere; } .data-list small { color: var(--mute); }
+.data-sent p { margin: 4px 0; }
+.data-people { width: 100%; border-collapse: collapse; margin: 8px 0; } .data-people th, .data-people td { padding: 5px 10px 5px 0; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.data-more { margin-top: 10px; }
+.data-label { display: block; font-weight: 600; margin-bottom: 4px; }
+.data-preview h3 { margin: 16px 0 4px; font-size: 15px; } .data-preview h4 { margin: 8px 0 0; font-size: 13px; }
+.data-delete { display: grid; gap: 8px; justify-items: start; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.data-delete p { margin: 0; }
+.data-page .input, .data-preview .input { min-height: 36px; padding: 6px 10px; max-width: 100%; border: 1px solid var(--line-2); border-radius: var(--r-control); background: var(--sheet); color: var(--ink); }
+@media (pointer: coarse) { .data-page .input { min-height: 44px; font-size: 16px; } .data-page .btn { min-height: 44px; } }
+/* A person without Money is not shown the places where figures would stand. The server refuses them on its own. */
+body.no-money .figs, body.no-money .home__stand, body.no-money .counter { display: none; }

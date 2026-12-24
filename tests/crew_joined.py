@@ -60,6 +60,9 @@ class Joined:
             code = (folder / "signin-setup-code.txt").read_text(encoding="utf-8").strip()
             assert self.owner.post("/crew/signin/setup", json={"code": code, "name": "Olga Owner", "email": "olga@x.example", "password": WORDS}).status_code == 200
             self.ben, self.ann, self.vic = self.join("member", "Ben Member"), self.join("member", "Ann Member"), self.join("viewer", "Vic Viewer")
+            # A viewer starts without Money, which closes files, docs and links (test_crew_trust). Vic was given it here.
+            vic = self.vic.get("/crew/signin/me").json()["person"]["id"]
+            assert self.owner.patch(f"/crew/signin/people/{vic}", json={"money": True}).status_code == 200
 
     def client(self) -> httpx.Client:
         made = httpx.Client(base_url=self.base, timeout=60, trust_env=False, headers={"origin": self.base, "sec-fetch-site": "same-origin", "x-netie-company": SPACE})

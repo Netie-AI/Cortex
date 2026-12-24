@@ -24,6 +24,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from CortexOS.crew import (
+    access,
     activity,
     apps,
     apps_routes,
@@ -49,6 +50,7 @@ from CortexOS.crew import (
     past_work,
     plan_book,
     shared,
+    signin,
     skills_routes,
     skills_store,
     stock,
@@ -155,6 +157,8 @@ def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None =
     with companies.SWITCH:
         if company_id and company_id != companies.current():
             return f"DENIED: {companies.NOT_YOURS}"
+    if (person := signin.current()) is not None and not person.money:
+        return f"DENIED: {access.NO_MONEY}"
     if name in TOOL_NAMES and shared.seen_by(name, args) == shared.COMPANY and shared.owner_here():
         return shared.hold(name, args, who)
     return _do(name, args, who)
@@ -466,6 +470,8 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
 
     global _gather, _views
     shared.configure(crew)
+    from CortexOS.crew import yourdata_routes
+
     data_dir = crew.settings.data_dir
     edition.born(data_dir, not (data_dir / "company.db").exists())  # asked before anything makes the record
     store = _gather = gather.GatherStore(data_dir, _audit, vault)
@@ -552,6 +558,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
 
     whole.include_router(own)
     whole.include_router(edition.build_edition_router(data_dir))
+    whole.include_router(yourdata_routes.build_data_router(data_dir, _audit))
     whole.include_router(build_care_router(crew))
     whole.include_router(build_team_router(crew))
     whole.include_router(activity_router)

@@ -47,4 +47,6 @@ def people(folder: Path, patch: Any) -> tuple[signin.SigninStore, dict[str, str]
     for name, role in (("ben", "member"), ("ann", "member"), ("vic", "viewer")):
         link = store.make_link(first.id, role)
         out[name] = store.join(link["token"], f"{name.title()} {role.title()}", f"{name}@x.example", WORDS)[0]
+    # A viewer starts without Money and then has no apps at all (test_crew_trust). Vic was given it, so the viewer's other rules are what is asked.
+    store.set_rights(out["vic"].id, money=True)
     return store, {k: store.open_session(p)[0] for k, p in out.items()}

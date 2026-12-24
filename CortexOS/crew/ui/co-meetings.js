@@ -259,5 +259,6 @@
   Co.page("meetings", { title: "Meetings", icon: "mic", async render(el, r) { if (r.id) await onePage(el, r.id); else await listPage(el); } });
   Look.command((q) => /^(record|meeting)/i.test(q) ? [{ name: "Record a meeting", icon: "mic", go: () => Co.go("meetings") }] : []);
   /* What a reload or a lost connection left behind is sent from whichever page is open. */
-  addEventListener("DOMContentLoaded", () => setTimeout(async () => { try { if (!(await recs()).length) return; me = (await api("/meetings")).me; send(); } catch { /* nothing kept, or no company app */ } }, 500));
+  const resend = () => setTimeout(async () => { try { if (!(await recs()).length) return; me = (await api("/meetings")).me; send(); } catch { /* nothing kept, or no company app */ } }, 500);
+  if (document.readyState === "loading") addEventListener("DOMContentLoaded", resend); else resend();
 })();

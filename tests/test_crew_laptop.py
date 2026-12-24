@@ -546,7 +546,7 @@ def test_without_pointer_cortex_is_asked_by_netie(alone: Any) -> None:
     alone.fake.kind = "host"
     seen(alone)
     for gate in ("", None, "yes", True):
-        with pytest.raises(Refused, match="Cortex did not clear"):
+        with pytest.raises(Refused, match="The safety check did not clear"):
             alone.handle(job(card(), gate=gate), Moment())
     assert alone.fake.did == []
     assert alone.handle(job(card(), gate="cortex"), Moment())["ok"]
@@ -828,6 +828,8 @@ def behind(app: Any, monkeypatch: pytest.MonkeyPatch) -> Any:  # noqa: F811
 def test_everybody_has_their_own(behind: Any) -> None:
     jia = owner_of(behind)
     mei, tom = join(behind, jia, "member", "Mei Tan"), join(behind, jia, "viewer", "Tom Lee")
+    assert tom.get("/crew/laptop").status_code == 403  # a viewer without Money has no laptop page (test_crew_trust)
+    assert jia.patch(f"/crew/signin/people/{me(tom)['id']}", json={"money": True}).status_code == 200
     program = visitor(behind)  # no session: its key is its proof
     code = mei.post("/crew/laptop/code").json()["code"]
     got = json.loads(ask(program, "pair", "", {"code": code, "key": KEY, "bye": laptop_link.goodbye(KEY), "name": "Mei's laptop"}).json()["body"])
