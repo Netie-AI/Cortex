@@ -380,6 +380,8 @@ DATABASES = {
     "flows.db": "work that is drawn, and its runs",
     "machines.db": "what an hour of a machine costs, its hours, and what waits for it",
     "stock-try.db": "a made-up warehouse to try",
+    "billing.db": "the files of the billing check, and what was said about its findings",
+    "billing-try.db": "a made-up company for the billing check",
     "web.db": "what was looked up online, and the pages behind each claim",
     "skills.db": "skills",
     "signin.db": "who may sign in",

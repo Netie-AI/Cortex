@@ -438,6 +438,7 @@ def _space() -> str:
 def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None) -> APIRouter:
     """``vault`` keeps the keys of online services that stay connected. Without it they are read once."""
     from CortexOS.crew.activity_routes import build_activity_router
+    from CortexOS.crew.billing_routes import build_billing_router
     from CortexOS.crew.calendar_routes import build_calendar_router
     from CortexOS.crew.care_routes import build_care_router
     from CortexOS.crew.check_routes import build_check_router
@@ -560,6 +561,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     whole.include_router(build_tables_router(crew))
     whole.include_router(build_stock_router(crew))
     whole.include_router(build_machines_router(crew))
+    whole.include_router(build_billing_router(crew))
     whole.include_router(build_flow_router(crew))
     when.hands(lambda: [{"id": b["id"], "name": b["name"]} for b in bots.BotStore(crew.store).bots()], _give_to(crew))
     whole.include_router(build_computers_router(crew, clock=customer_mode()))
