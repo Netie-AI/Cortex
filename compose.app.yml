@@ -2,12 +2,13 @@
 #
 #   docker compose -f compose.app.yml up -d --build        then open http://127.0.0.1:8020/app
 #
-# Only the app's own port can be reached. The slide maker, and the key vault when it is switched on, listen on
-# 127.0.0.1 inside one small network, so no other computer and no other container can reach them. "door" holds
-# that network and the published port and does nothing else: when the app stops and starts again, the other two
-# stay connected. After a restart of the door alone, run the command above once more.
+# Only the app's own port can be reached. The slide maker, the business data (figures and gate), and the key vault when
+# it is switched on, listen on 127.0.0.1 inside one small network, so no other computer and no other container can reach
+# them. The database of the business data has no network at all. "door" holds that network and the published port and does
+# nothing else: when the app stops and starts again, the others stay connected. After a restart of the door alone, run the command above once more.
 #
-# There is no key and no password in this file, and none belongs here. Settings go into a file named .env beside it.
+# There is no key and no password in this file, and none belongs here. The words that the parts show each other are made up
+# at the first start and stay in the volume "between". Settings go into a file named .env beside it.
 #
 # Where OpenVault already runs in a container of its own: one computer has one vault, and OpenVault answers only on
 # 127.0.0.1 of its own network, so the app has to join that network. Nothing about the other container changes. Take
@@ -15,6 +16,7 @@
 #   NETIE_NETWORK=container:<the container whose network OpenVault listens in>
 #   NETIE_INSIDE_PORT=8031
 #   NETIE_DECK_PORT=8791
+# and, only when 8011, 8012 or 8013 is taken in that network: NETIE_GATE_PORT, NETIE_FIGURES_PORT, NETIE_ASK_PORT.
 # The app is then at the addresses which that network has, at NETIE_INSIDE_PORT, and the door leads nowhere. When that
 # container was made anew or restarted, run the command above again with --force-recreate.
 name: netie-app
@@ -37,6 +39,13 @@ x-app-image: &app-image
     args:
       NETIE_REVISION: ${NETIE_REVISION:-}
 
+# What the parts of the business data know about each other. NETIE_DATA is the same name everywhere: a restored backup
+# has its own folder, its own figures and its own database.
+x-parts: &parts
+  NETIE_DATA: ${NETIE_DATA:-crew}
+  NETIE_BETWEEN: /between
+  NETIE_FIGURES: /figures
+
 services:
   door:
     <<: [*careful, *app-image]
@@ -55,13 +64,18 @@ services:
     tmpfs: ["/tmp"]
     volumes:
       - data:/data
+      - between:/between
       - ${NETIE_BACKUPS:-./netie-backups}:/backup
     environment:
+      <<: *parts
       # A restored backup is a new folder in the same volume. This names the one in use.
       CREW_DATA_DIR: /data/${NETIE_DATA:-crew}
       CREW_PORT: "${NETIE_INSIDE_PORT:-8020}"
       CREW_DECK_URL: http://127.0.0.1:${NETIE_DECK_PORT:-8790}
       CREW_OPENVAULT_URL: http://127.0.0.1:5000
+      CREW_DMS_URL: http://127.0.0.1:${NETIE_FIGURES_PORT:-8012}
+      # Here the business data asks the AI model, with the key that the company gave the app. This network only.
+      CREW_FIGURES_DOOR: "${NETIE_ASK_PORT:-8013}"
       # Names with a dot that people type to reach the app, with commas. Addresses of an office network need nothing.
       CREW_HOSTS: ${CREW_HOSTS:-}
       # The address of the https proxy in front, when there is one.
@@ -82,6 +96,80 @@ services:
       DECK_ENGINE_PORT: "${NETIE_DECK_PORT:-8790}"
     mem_limit: 2g
 
+  # The business data: Numbers, and what slides and workbooks are made of. Without these three the app works and says
+  # that the figures cannot be read.
+  figures:
+    <<: *careful
+    image: netie-figures:${NETIE_TAG:-local}
+    build:
+      context: .
+      dockerfile: Dockerfile.figures
+      additional_contexts:
+        dms: ${DMS_DIR:-../dms}
+    network_mode: "${NETIE_NETWORK:-service:door}"
+    depends_on: [door, figures-db]
+    command: ["figures", "--port", "${NETIE_FIGURES_PORT:-8012}", "--engine", "${NETIE_GATE_PORT:-8011}", "--door", "${NETIE_ASK_PORT:-8013}"]
+    tmpfs: ["/tmp"]
+    volumes:
+      - figures:/figures
+      - between:/between
+      - figures-socket:/var/run/postgresql
+    environment:
+      <<: *parts
+      NETIE_FIGURES_DB: postgresql://dms@/%s?host=/var/run/postgresql
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${NETIE_FIGURES_PORT:-8012}/health', timeout=8)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 90s
+      retries: 3
+    mem_limit: 2g
+
+  # It says yes to each change of the business data and writes it down. The app's own image, started another way.
+  gate:
+    <<: [*careful, *app-image]
+    network_mode: "${NETIE_NETWORK:-service:door}"
+    depends_on: [door]
+    command: ["python", "-m", "CortexOS.crew.app_parts", "engine", "--port", "${NETIE_GATE_PORT:-8011}"]
+    tmpfs: ["/tmp"]
+    volumes:
+      - figures:/figures
+      - between:/between
+    environment:
+      <<: *parts
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${NETIE_GATE_PORT:-8011}/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    mem_limit: 1g
+
+  # Its database. No network: only a container that has the volume figures-socket can speak to it, and that is
+  # figures alone. So it asks for no password, and there is none to keep or to lose.
+  figures-db:
+    <<: *careful
+    image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    user: "70:70"
+    network_mode: none
+    command: ["postgres", "-c", "listen_addresses=", "-c", "shared_buffers=32MB", "-c", "max_connections=40"]
+    tmpfs: ["/tmp"]
+    volumes:
+      - figures-db:/var/lib/postgresql/data
+      - figures-socket:/var/run/postgresql
+    environment:
+      POSTGRES_USER: dms
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C.UTF-8
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "dms"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    stop_grace_period: 60s
+    mem_limit: 512m
+
   # Keys. Only with: docker compose -f compose.app.yml --profile vault up -d --build
   # One vault for each computer: leave this off where OpenVault already runs.
   vault:
@@ -100,4 +188,8 @@ services:
 
 volumes:
   data:
+  between:
+  figures:
+  figures-db:
+  figures-socket:
   vault:

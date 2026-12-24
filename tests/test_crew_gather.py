@@ -28,7 +28,7 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
 from bench.new_company import make, run
-from CortexOS.crew import gather, gather_clean, gather_page, gather_read
+from CortexOS.crew import companies, gather, gather_clean, gather_page, gather_read
 from CortexOS.crew.gather_routes import build_gather_router
 
 
@@ -39,6 +39,7 @@ class FakeDms:
         self.busy = 0
         self.refuse: set[str] = set()
         self.answers: dict[str, dict[str, Any]] = {}
+        self.lost: set[str] = set()
         self.url = ""
 
 
@@ -80,6 +81,13 @@ def dms(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeDms]:
             self.send_header("content-length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+
+        def do_GET(self) -> None:
+            there = self.path.rsplit("/", 1)[-1] not in fake.lost
+            self.send_response(200 if there else 404)
+            self.send_header("content-length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
 
         def log_message(self, *_a: object) -> None:
             return
@@ -907,3 +915,17 @@ def test_a_blank_code_is_filled_only_when_the_name_proves_it(store: gather.Gathe
     # I6 has a name with two codes, I7 a name never seen, I8 no name: none of these is a guess we make.
     assert rows == {"I1": "C1", "I2": "C1", "I3": "C2", "I4": "C3", "I5": "C2", "I6": "", "I7": "", "I8": ""}
     assert any("filled 1 blank cust_code" in n for n in notes) and any("3 rows still have no cust_code" in n for n in notes)
+
+
+def test_files_go_into_a_new_space_when_the_business_data_has_lost_the_company(store: gather.GatherStore, dms: FakeDms) -> None:
+    """DMS takes a table for a space it does not have, and then nobody can see it."""
+    mine = store.start("Zorbina")
+    store.add_file(mine["setup_id"], "stock.csv", b"sku,qty\nA1,3\nA2,4\n")
+    assert store.load(mine["setup_id"])["space_id"] == "space-1"
+    companies.write_json(companies.space_file(store.path.parent), {"space_id": "space-1"})
+    dms.lost.add("space-1")
+    dms.spaces.clear()
+    dms.spaces.append("somebody else")
+    again = store.load(mine["setup_id"])
+    assert again["ok"] and again["space_id"] == "space-2" and dms.batches[-1][0] == "space-2"
+    assert companies.saved_space(store.path.parent) == "space-2" and store.start("Zorbina")["space_id"] == "space-2"

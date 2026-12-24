@@ -161,9 +161,10 @@ def restore(source: Path, data_dir: Path, figures: Path | None = None) -> dict[s
         if folder.exists() and any(folder.iterdir()):
             raise BackupError("That folder is not empty. Restore into a new folder, then point Crew at it.")
     told = check(source)
-    data_dir.mkdir(parents=True, exist_ok=True)
-    if os.name == "posix":
-        data_dir.chmod(0o700)
+    for folder in filter(None, (data_dir, figures)):
+        folder.mkdir(parents=True, exist_ok=True)
+        if os.name == "posix":
+            folder.chmod(0o700)
     with _pack(source) as pack:
         for name, wanted in _listed(pack)["files"].items():
             path = figures / name.removeprefix(FIGURES + "/") if figures and name.startswith(FIGURES + "/") else data_dir / name
@@ -225,6 +226,8 @@ def main(argv: list[str] | None = None) -> int:
             if shared and (called == app_parts.SAVED or not app_parts.NAME.fullmatch(called)):
                 raise BackupError("Name the new folder with small letters, digits, - and _ only. The figures get the same name.")
             told = restore(args.file, args.data, shared / called if shared else None)
+            if shared and not any((shared / called).iterdir()):
+                (shared / called).rmdir()  # a backup without figures
             print(f"Put back {told['files']} files from {told['made_at']}.")
             if shared and (shared / called / app_parts.LIST).is_file():
                 print(f"The figures wait under the name {called}: start with NETIE_DATA={called}.")

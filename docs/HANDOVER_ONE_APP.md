@@ -57,7 +57,8 @@ stopping it is the owner's decision.
        docker compose -f compose.app.yml ps
        curl -fsS http://127.0.0.1:8031/healthz
 
-   `host_ip` must be `127.0.0.1`. The first build takes some minutes and about 5 GB.
+   `host_ip` must be `127.0.0.1`, once. The first build takes some minutes and about 7 GB. `ps` must show `app`, `figures`, `gate` and
+   `figures-db` as healthy within two minutes. An older DMS that runs on the NAS is not touched and not used.
 4. Run the `docker ps` of part 1 again. Every container of before must be there, with an uptime that went on.
 5. The owner opens it through `ssh -L 8031:127.0.0.1:8031 <NAS>` and becomes the owner with the setup code. Give the code to the owner
    only. It changes at every start until it is used.
@@ -70,7 +71,8 @@ One computer has one vault. Where one runs already, do not use `--profile vault`
     NETIE_INSIDE_PORT=8031
     NETIE_DECK_PORT=8791
 
-Both ports must be free **inside that network**: `docker exec <container> cat /proc/net/tcp` shows them in hexadecimal (8031 is `1F5F`).
+These ports, and 8011, 8012 and 8013 for the business data, must be free **inside that network**: `docker exec <container> cat
+/proc/net/tcp` shows them in hexadecimal (8031 is `1F5F`). `NETIE_GATE_PORT`, `NETIE_FIGURES_PORT` and `NETIE_ASK_PORT` change the three.
 Joining changes nothing about that container. But the app is then reachable at every address that network has, on
 `NETIE_INSIDE_PORT`, also from the office or the private network, and no longer on the NAS's own `127.0.0.1`. So do this only after part 3,
 when there is an owner. When that container was restarted or made anew, run `up -d --force-recreate` for this app again.
@@ -88,6 +90,8 @@ Never point the new app at the old folder: two programs on one database. Use the
 1. Put `before.zip` into `netie-backups`, readable for user 1200.
 2. Follow "Restore" in `docs/INSTALL_ONE_APP.md`, with a new name.
 3. The older Crew goes on as it was. What is typed there from now on does not come over.
+4. The figures of an older DMS do not come over. Numbers then says that the business data does not know this company. Open **Set up** and
+   press **Load my data again**: the files are in the copy, and the figures are worked out anew. That needs the AI model.
 
 ## 6. The Home launcher
 
@@ -99,12 +103,13 @@ its health address `/healthz`. Push, then open Home and press the entry.
 
     docker compose -f compose.app.yml down
 
-This takes away only the containers of the new app. Its data stays in the volume `netie-app_data`. Then take the entry out of
+This takes away only the containers of the new app. Its data stays in the volumes `netie-app_data`, `netie-app_figures`,
+`netie-app_figures-db` and `netie-app_between`. Then take the entry out of
 `home/apps.json`. Going back to an older version of the app itself: "The way back" under Update in `docs/INSTALL_ONE_APP.md`.
 
 ## 8. The laptop
 
-Part B of `docs/INSTALL_ONE_APP.md`. First look at what listens on 8020, 8790 and 5000: `Get-NetTCPConnection -State Listen`. An older
+Part B of `docs/INSTALL_ONE_APP.md`. First look at what listens on 8011 to 8014, 8020, 8790 and 5000: `Get-NetTCPConnection -State Listen`. An older
 start script on that machine stops programs in its own folder at a start, so do not use the same folder. If 8020 is taken, use `-Port 8031`.
 
 ## Tried, and not tried
@@ -120,17 +125,29 @@ Tried on a Linux machine, x86_64, on 24 December 2026, from a fresh copy of the 
   started and answered, but could not draw.
 - Data made by `main` at `a419d6d`: the new version opened it with every row there, and `main` could open it again afterwards.
 
+- The business data, in containers and built new from the index (57 seconds, 1.1 GB): from made-up files in English and Chinese to figures,
+  slides, an Excel file and a forecast, in a browser with sign-in on. Each number in the slides and the Excel file was held against the
+  source files, worked out apart: all were right. The model was the stand-in (`tests/stand_in_model.py`), which is no AI.
+  Its slides were made by the real slide maker, started by hand in the same network.
+- Its hidden ports did not answer from outside. Killed hard, and Docker started again: the figures were there. Backup with the two halves
+  of the one command, restore under a new name, and back.
+- Memory at rest, in containers: app 118 MB, business data 133 MB, gate 68 MB, its database 47 MB. The slide maker adds about 90 MB. After
+  the work above the app stood at 294 MB and the business data at 164 MB.
+- Without Docker: the three commands of the new services as an account that is not root, with a database of its own without a port,
+  and once more with a port and a password as Windows does it.
+
 | What only these machines can show | How | State |
 |---|---|---|
 | A real AI key, saved in the vault, answers in Ask and for a helper | Vault page, then a question about a file | Not verified |
+| Figures worked out by a real AI model, and compared with the company's own papers | Set up, Numbers, then three figures by hand | Not verified |
 | A coding job with the company's own Cursor key (`CREW_CURSOR_JOBS=1`) | One small job, one yes | Not verified |
 | The app's image built on the NAS | Part 3 | Not verified there. Built and run elsewhere |
-| The slide maker's image built from this compose file | Part 3 | Not verified. Its base packages could not be downloaded in the test |
-| A real slide deck from the app, in both ways to install | Numbers, make slides, open the file | Not verified in this work: the test machine has no browser for the slide maker |
+| The slide maker's image built from this compose file | Part 3 | Not verified. Debian's package servers could not be reached in the test |
+| A real slide deck from the app, with the slide maker's own image | Numbers, make slides, open the file | Not verified with that image. With the slide maker from its checkout: made, opened and looked at |
 | OpenVault's image in this compose file | `--profile vault`, only where no vault runs | Not verified. The join was tried with OpenVault pull request 247, not in a container |
-| The Windows script, start to stop | Part 8 | Not verified |
+| The Windows script, start to stop, now also with PostgreSQL 16 and the business data | Part 8 | Not verified. Read by a parser |
 | The join link on the laptop's Vault page | Press it | Not verified |
-| The two services under systemd | Part C on a Linux machine | Not verified |
+| The five services under systemd | Part C on a Linux machine | Not verified |
 | A phone on the office network: sign in, read a file, photo to table | `NETIE_BIND`, after the owner's yes | Not verified |
 | `https` in front (Tailscale or a proxy), with `CREW_TRUSTED_PROXY` | Sign in from the phone over `https` | Not verified |
 | After a restart of the NAS all containers come back | At the next planned restart | Not verified there |

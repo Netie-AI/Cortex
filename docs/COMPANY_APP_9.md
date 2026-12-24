@@ -10,6 +10,7 @@ Founder, 2026-12-24: AirGPT, Space, DropConvert and Crew become one product line
 | AirGPT | Chat with files and knowledge spaces, for one PC. Its menu is for developers | Its job comes in as **Ask**. The old app stays as the personal edition |
 | DropConvert | Any file to text, masked copy | Its job comes in as **Files**. The service stays for sound and video, behind the app |
 | Space | PDF and picture tools on Windows | The tools a business needs come in as **Files**. The preview key stays a Windows program |
+| DMS | The company's figures, with a page of its own | The engine behind Numbers, hidden in the bundle (part N) |
 | deck-engine | Slides, documents, posters | Stays the engine behind Numbers, Netie and Ask (`CREW_DECK_URL`) |
 | netie-crew (:8022), netie-control | Operator boards | Not in the customer app |
 
@@ -70,6 +71,26 @@ decide, and what the rules are unsure of is shown to a person and stays out of t
 - "Try with an example" uses invented files that `scripts/make_bills_example.py` makes.
 
 A photo that is a little tilted is levelled before its table is read. Handwriting is not read well, so a person checks those lines.
+
+## Part N: the numbers in the bundle (`app_parts.py`, `figures_door.py`), built
+
+A new customer's first button is Set up, and Numbers, slides, workbooks and forecasts all rest on DMS. So DMS is a hidden part of the one
+app now, in every way to install it, and nobody sets an address or an id of a space.
+
+- **What it needs, found by trying.** Without Postgres DMS works until its next start and then does not know the company any more, so
+  there is a Postgres, of its own and with no port. Every change in DMS asks Cortex first and is refused without an answer, so there is
+  a small Cortex ("gate"), from the app's own image. OpenVault is not needed by DMS itself: it asks for a model through the app.
+- **The door.** DMS asks a model at one address. That is a door of Crew on 127.0.0.1 which opens to one random word and asks the model
+  Crew uses, through `llm.chat`. One AI key serves everything, DMS never sees it, and its cost is counted with the rest.
+- **No model, no figures.** DMS lets a model find the way to each figure once and then reads the figure from all rows without a model. So
+  a customer without an AI key gets clean files, and no Numbers and no slides. The pages say so in one sentence.
+- **When it is silent.** Not connected, not answering, no model, or made anew: each has a sentence of its own on Numbers, Set up and Home,
+  with what still works. In the last case Set up loads the files that it kept once more, into a new space.
+- **Backup.** `app_parts save` copies DMS's files and tables while they are in use, `care_backup` packs that copy, and a start under a new
+  name puts it back into a database of its own. The former one stays.
+- The stand-in model writes the SELECT for six of the figures by simple rules, so the whole way can be tried and shown without a key.
+
+Still to do: the Constructor page names DMS to the customer.
 
 ## Part R: the models (`llm.py`, `config.py`, `openvault.py`)
 

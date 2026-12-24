@@ -267,3 +267,15 @@ def test_what_waits_for_a_yes_is_on_home_for_who_can_say_it(app: Joined, browser
     page = Seen(app, browser, app.vic).go("#/today", "text=Netie")
     page.wait_for_timeout(1500)
     assert page.locator("text=Northgate called for more").count() == 0 == page.locator("text=Shall I go on with these?").count()
+
+
+def test_without_the_business_data_the_pages_say_so_and_offer_what_works(app: Joined, browser: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CREW_DMS_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("CREW_DMS_SPACE", "mine")
+    got = Seen(app, browser, app.owner)
+    page = got.go("#/numbers", "#page .blank")
+    said = page.inner_text("#page")
+    assert "Your numbers cannot be read just now" in said and "does not answer now" in said and "Make slides" not in said
+    assert page.locator("#page a", has_text="Files").count() and page.locator("#page a", has_text="Tables").count()
+    page = got.go("#/today", ".figs__none")
+    assert "does not answer now" in page.inner_text(".figs") and "Let us set up your company" not in page.inner_text("#page")

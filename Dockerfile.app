@@ -58,11 +58,11 @@ WORKDIR /app
 COPY --from=build /usr/local /usr/local
 COPY --from=build /app /app
 
-RUN mkdir -p /data /backup \
+RUN mkdir -p /data /backup /between /figures \
     && groupadd --gid ${APP_GID} netie \
     && useradd --uid ${APP_UID} --gid ${APP_GID} --create-home --shell /usr/sbin/nologin netie \
-    && chown -R ${APP_UID}:${APP_GID} /data /backup /home/netie \
-    && chmod 700 /data /backup
+    && chown -R ${APP_UID}:${APP_GID} /data /backup /home/netie /between /figures \
+    && chmod 700 /data /backup /between /figures
 
 USER ${APP_UID}:${APP_GID}
 

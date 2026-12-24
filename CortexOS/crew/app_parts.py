@@ -5,7 +5,7 @@ the way to work a figure out. None of them can be reached from another computer,
 
 * ``key("engine")`` is what DMS shows to Cortex, ``key("model")`` what it shows to the app (``figures_door``).
   Each is made up at random by whoever needs it first, and kept in a folder that only these parts share.
-* ``engine`` and ``figures`` start one part each, in the place of this process.
+* ``engine``, ``figures`` and ``db`` start one part each, in the place of this process.
 * ``save`` copies the company's figures into that folder while they are in use. ``care_backup`` takes that copy along.
 * A start with a new name finds a copy under that name and puts it back first. Nothing that is there is written over.
 
@@ -15,9 +15,13 @@ the way to work a figure out. None of them can be reached from another computer,
     python app_parts.py figures --port 8022 --engine 8021 --door 8023        in DMS's own Python, DMS checkout in DMS_HOME
     python app_parts.py save
 
+Without Docker also ``db --bin <the folder with initdb and postgres>``: a Postgres of its own, never the one that a computer may
+have already. On Linux it has no port, only a socket in a folder that nobody else can open. Windows gets ``--port``, on this
+computer only, and a random password that nobody has to know.
+
 ``NETIE_BETWEEN`` is the shared folder, ``NETIE_FIGURES`` the folder for the figures, ``NETIE_DATA`` the name of the company's
-folder in it, ``NETIE_FIGURES_DB`` how to reach Postgres, as ``postgresql://user@/%s?host=/run/postgresql`` with ``%s`` for
-the name of the database. A password, when there is one, comes in ``PGPASSWORD``.
+folder in it. ``NETIE_DB_PORT`` is the port of ``db`` when it has one. A Postgres that somebody else starts is named in
+``NETIE_FIGURES_DB``, as ``postgresql://user@/%s?host=/run/postgresql`` with ``%s`` for the name of the database.
 
 Standard library only at the top: this one file is also copied into DMS's image, where nothing of CortexOS is.
 """
@@ -35,6 +39,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 #: The company's own copy of the figures: files of DMS beside its database.
 FILES = "files"
@@ -91,7 +96,12 @@ def home() -> Path:
 
 
 def database(which: str) -> str:
-    said = os.environ.get("NETIE_FIGURES_DB", "").strip()
+    said, port = os.environ.get("NETIE_FIGURES_DB", "").strip(), os.environ.get("NETIE_DB_PORT", "").strip()
+    if not said and port:
+        os.environ["PGPASSWORD"] = key("db")
+        said = f"postgresql://dms@127.0.0.1:{int(port)}/%s"
+    elif not said:
+        said = f"postgresql://dms@/%s?host={quote(str(home().parent / 'socket'), safe='/')}"
     if said.count("%s") != 1:
         raise PartError("NETIE_FIGURES_DB has to hold %s once, for the name of the database.")
     return said.replace("%s", which)
@@ -124,6 +134,33 @@ def start_engine(port: int) -> None:
         "DMS_OPS_DB": str(folder / "ops.db"),
     }  # fmt: skip
     _become(_serve("CortexOS.api.main:app", port), env)
+
+
+# -- Postgres --------------------------------------------------------------------
+
+
+def start_db(programs: Path, port: int | None) -> None:
+    folder = home().parent
+    data, socket, end = folder / "db", folder / "socket", ".exe" if os.name == "nt" else ""
+    folder.mkdir(parents=True, exist_ok=True)
+    socket.mkdir(exist_ok=True, mode=0o700)
+    if not (programs / f"postgres{end}").is_file():
+        raise PartError(f"There is no Postgres in {programs}.")
+    if not (data / "PG_VERSION").is_file():
+        import subprocess
+
+        make = [str(programs / f"initdb{end}"), "-D", str(data), "-U", "dms", "-E", "UTF8", "--locale=C"]
+        if port:
+            key("db")
+            make += ["--auth=scram-sha-256", "--pwfile", str((between() or Path()) / "db.key")]
+        else:
+            make += ["--auth=trust"]  # who can open the socket's folder is this account alone
+        if subprocess.run(make, stdout=subprocess.DEVNULL, check=False).returncode:
+            raise PartError("The database for the figures could not be made.")
+    listens = ["-c", "listen_addresses=127.0.0.1", "-p", str(port)] if port else ["-c", "listen_addresses="]
+    where = "" if os.name == "nt" else str(socket)
+    env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY")}
+    _become([str(programs / f"postgres{end}"), "-D", str(data), *listens, "-c", f"unix_socket_directories={where}", "-c", "shared_buffers=32MB", "-c", "max_connections=40"], env)
 
 
 # -- DMS -------------------------------------------------------------------------
@@ -319,6 +356,10 @@ def main(argv: list[str] | None = None) -> int:
     two = does.add_parser("figures")
     for word in ("--port", "--engine", "--door"):
         two.add_argument(word, type=int, required=True)
+    three = does.add_parser("db")
+    three.add_argument("--bin", type=Path, required=True)
+    three.add_argument("--port", type=int)
+    does.add_parser("keys", help="make the words the parts show each other, for a set-up where one of them may not write there")
     does.add_parser("save")
     args = parser.parse_args(argv)
     os.umask(0o077)
@@ -327,6 +368,11 @@ def main(argv: list[str] | None = None) -> int:
             start_engine(args.port)
         elif args.what == "figures":
             start_figures(args.port, args.engine, args.door)
+        elif args.what == "db":
+            start_db(args.bin.resolve(), args.port)
+        elif args.what == "keys":
+            for word in ("engine", "model"):
+                key(word)
         else:
             print(save())
     except PartError as exc:

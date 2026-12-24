@@ -17,6 +17,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "compose.app.yml"
+FIGURE_UNITS = [f"scripts/linux/{n}.service" for n in ("netie-figures", "netie-figures-db", "netie-gate")]
 SECRET = re.compile(r"(KEY|TOKEN|PASSWORD|SECRET)\w*\s*[:=]\s*\S", re.IGNORECASE)
 
 
@@ -42,8 +43,10 @@ def test_only_the_app_can_be_reached() -> None:
     services = _services()
     assert {n for n, s in services.items() if s.get("ports")} == {"door"}
     assert services["door"]["ports"] == ["${NETIE_BIND:-127.0.0.1}:${NETIE_PORT:-8020}:${NETIE_INSIDE_PORT:-8020}"]
-    for name in ("app", "deck"):
+    for name in ("app", "deck", "figures", "gate"):
         assert services[name]["network_mode"] == "${NETIE_NETWORK:-service:door}", name
+    assert services["figures-db"]["network_mode"] == "none", "it asks for no password, so nothing but its socket may lead to it"
+    assert [n for n, s in services.items() if any(str(v).startswith("figures-socket:") for v in s.get("volumes", []))] == ["figures", "figures-db"]
     assert services["vault"]["network_mode"] == "service:door", "OpenVault answers only on 127.0.0.1"
     assert services["deck"]["environment"]["DECK_ENGINE_HOST"] == "127.0.0.1"
     assert services["vault"]["profiles"] == ["vault"], "the vault is a choice"
@@ -57,13 +60,59 @@ def test_every_container_is_confined_and_comes_back_after_a_restart() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["compose.app.yml", "Dockerfile.app", "scripts/laptop/start-netie-app.ps1", "scripts/linux/netie-deck.service"],
+    ["compose.app.yml", "Dockerfile.app", "Dockerfile.figures", "scripts/laptop/start-netie-app.ps1", "scripts/linux/netie-deck.service", *FIGURE_UNITS],
 )
 def test_no_key_and_no_password_in_the_files(name: str) -> None:
     allowed = {"DMS_REFUSE_DEMO_KEYS=1"}
     for line in _code(name).splitlines():
         found = SECRET.search(line)
         assert found is None or any(a in line for a in allowed), line
+
+
+def test_the_app_finds_the_business_data_and_nobody_sets_an_id_by_hand() -> None:
+    services, text = _services(), COMPOSE.read_text(encoding="utf-8")
+    app, figures, gate = (services[n] for n in ("app", "figures", "gate"))
+    port, door = app["environment"]["CREW_DMS_URL"].rsplit("127.0.0.1:", 1)[1], app["environment"]["CREW_FIGURES_DOOR"]
+    said = dict(zip(figures["command"][1::2], figures["command"][2::2], strict=True))
+    assert said == {"--port": port, "--door": door, "--engine": gate["command"][-1]}
+    assert "CREW_DMS_SPACE" not in text, "Set up makes the space and keeps it"
+    for part in (app, figures, gate):
+        assert part["environment"]["NETIE_DATA"] == "${NETIE_DATA:-crew}" and "between:/between" in part["volumes"]
+    assert "figures" not in app["depends_on"], "the app works without it"
+    for name in ("figures", "gate", "figures-db"):
+        assert services[name]["healthcheck"]["test"] and services[name]["mem_limit"], name
+    kept = {v.split(":")[0] for n in ("figures", "gate", "figures-db") for v in services[n]["volumes"]}
+    assert kept == {"figures", "between", "figures-db", "figures-socket"} <= set(yaml.safe_load(text)["volumes"])
+
+
+def test_the_business_data_is_built_from_exact_versions() -> None:
+    assert re.fullmatch(r"postgres:16\.\d+-alpine@sha256:[0-9a-f]{64}", _services()["figures-db"]["image"])
+    image = _code("Dockerfile.figures")
+    assert "--require-hashes" in image and "@sha256:" in image and "USER ${APP_UID}:${APP_GID}" in image
+    assert "COPY CortexOS/crew/app_parts.py" in image and image.count("CortexOS") == 1, "nothing of the engine but the file that starts it"
+    lock = (ROOT / "requirements" / "figures.lock.txt").read_text(encoding="utf-8")
+    pinned = {m[1].lower().replace("_", "-") for m in re.finditer(r"^([A-Za-z0-9_.-]+)==\S+(?: ;.*)? \\$", lock, re.M)}
+    asked = [x for x in (ROOT / "requirements" / "figures.in").read_text(encoding="utf-8").splitlines() if x and x[0] != "#"]
+    for line in asked:
+        assert re.split(r"[\[<>=]", line)[0].lower().replace("_", "-") in pinned, line
+    assert lock.count("--hash=sha256:") > len(pinned)
+
+
+def test_the_file_that_starts_a_part_needs_nothing_of_cortexos() -> None:
+    """It is copied alone into the image of the business data."""
+    text = (ROOT / "CortexOS" / "crew" / "app_parts.py").read_text(encoding="utf-8")
+    assert not re.search(r"^\s*(from|import) (CortexOS|packs)", text, re.M)
+    done = subprocess.run([sys.executable, "-I", str(ROOT / "CortexOS" / "crew" / "app_parts.py"), "--help"], capture_output=True, text=True, check=False)
+    assert done.returncode == 0 and "figures" in done.stdout
+
+
+@pytest.mark.parametrize("name", FIGURE_UNITS)
+def test_the_figure_services_are_confined_and_cannot_see_the_apps_data(name: str) -> None:
+    lines = _code(name).splitlines()
+    for line in ("NoNewPrivileges=true", "ProtectSystem=strict", "ProtectHome=true", "PrivateTmp=true", "User=cortex-crew",
+                 "InaccessiblePaths=-/var/lib/cortex-crew", "StateDirectory=netie-figures netie-between", "StateDirectoryMode=0700"):
+        assert line in lines, line
+    assert "0.0.0.0" not in "\n".join(lines)
 
 
 def test_sign_in_cannot_be_switched_off_from_the_compose_file() -> None:
@@ -77,7 +126,8 @@ def test_the_windows_script_stays_on_this_computer_and_on_one_version() -> None:
     assert "reset" not in text and "Win32_Process" not in text, "it changes no checkout and stops only what it started"
     parts = [x.split() for x in (ROOT / "requirements" / "app-parts.txt").read_text(encoding="utf-8").splitlines() if x and x[0] != "#"]
     assert parts and all(re.fullmatch(r"[0-9a-f]{40}", p[2]) for p in parts)
-    assert parts[0][2] in (ROOT / "docs" / "INSTALL_ONE_APP.md").read_text(encoding="utf-8"), "the steps name the same version"
+    steps = (ROOT / "docs" / "INSTALL_ONE_APP.md").read_text(encoding="utf-8")
+    assert [p[0] for p in parts] == ["deck-engine", "dms"] and all(p[2] in steps for p in parts), "the steps name the same versions"
 
 
 def test_the_deck_service_is_loopback_and_confined() -> None:
