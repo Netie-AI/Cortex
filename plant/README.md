@@ -44,6 +44,12 @@ Above the columns: `Site`, `Time zone` (such as Asia/Kuala_Lumpur), and `Made up
 
 Ask for a login on the OPC UA server that may only read. Modbus has no logins: keep it inside the machine network.
 
+## A new sensor from its part number
+
+On the page Machines in Netie: **Add a sensor**. Type the part number, a name and the address the board will have. It gives the wiring, a program for an ESP32 and the lines for this sheet (`CortexOS/crew/sensors.py` holds the parts). The board answers Modbus TCP with input registers only, so nobody can write to it, and it joins the sheet like any other machine. A part that is not known is said so and never guessed. A sensor that falls silent gives -1000000000, which is outside `least` and `most`, so it is marked doubtful and not used.
+
+The programs are compiled and run in the tests against pretend sensors. **Not tried:** a real board, real sensors, the ESP32 compiler with the real libraries. Compare the first reading with something you trust.
+
 ## What the database does
 
 - Times are UTC. A day and an hour are those of the site.
