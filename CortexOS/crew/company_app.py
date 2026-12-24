@@ -35,6 +35,7 @@ from CortexOS.crew import (
     computers_tools,
     connections,
     docs_routes,
+    edition,
     docs_store,
     film,
     flow_make,
@@ -259,6 +260,7 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
     with companies.SWITCH:
         known = companies.first(data_dir)
         folder = companies.folder(data_dir, space_id)
+        new = not (folder / "company.db").exists()
         record, files, docs = company.prepare(folder), outputs.prepare(folder), docs_routes.prepare(folder)
         calendar = calendar_store.prepare(folder)
         tables = tables_store.prepare(folder)
@@ -268,6 +270,7 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
         plant = machines.prepare(folder)
         online = web_routes.prepare(folder)
         past, star = past_work.prepare(folder), north_star.prepare(folder)
+        edition.born(folder, new)
         flow_make.put(flows)  # first: a step that runs is let to its end while everything it reads and writes is still its own company's
         if not known:  # once: later chats say themselves which company they are for
             companies.stamp_chats(crew.store, companies.first(data_dir))
@@ -461,6 +464,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     global _gather, _views
     shared.configure(crew)
     data_dir = crew.settings.data_dir
+    edition.born(data_dir, not (data_dir / "company.db").exists())  # asked before anything makes the record
     store = _gather = gather.GatherStore(data_dir, _audit, vault)
     views = _views = _Views()
     build = _Build(views)
@@ -544,6 +548,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
         return got
 
     whole.include_router(own)
+    whole.include_router(edition.build_edition_router(data_dir))
     whole.include_router(build_care_router(crew))
     whole.include_router(build_team_router(crew))
     whole.include_router(activity_router)

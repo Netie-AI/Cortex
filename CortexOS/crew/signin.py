@@ -595,7 +595,7 @@ MEMBER_PARTS = ("/crew/mail",)
 #: Everybody signed in may read these, and only an owner may change them.
 READ_PARTS = ("/crew/activity", "/crew/health", "/crew/signin/me")
 #: Inside a part, and still only an owner's: money, which company, how the figures look, and keys.
-OWNER_WRITES = ("/crew/company/space", "/crew/company/numbers/template", "/crew/netie/limits")
+OWNER_WRITES = ("/crew/company/space", "/crew/company/workspace", "/crew/company/numbers/template", "/crew/netie/limits")
 _KEY_ROUTES = re.compile(r"/crew/gather/[^/]+/service(?:/.*)?")
 #: The app's own files: one name at the top, or a picture.
 _FILES = re.compile(r"/(?:app|art/[A-Za-z0-9._-]+|[A-Za-z0-9_-]+\.(?:js|css|webmanifest|svg|png|ico))")
