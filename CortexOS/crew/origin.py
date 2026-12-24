@@ -334,7 +334,7 @@ def workbook(r: Mapping[str, Any], company: Mapping[str, Any], today: str, *, ex
 
     from CortexOS.crew import outputs
 
-    book, bold, thin = Workbook(), Font(bold=True), Side(style="thin", color="FFBFC5C9")
+    book, bold, thin = Workbook(), Font(name="Calibri", bold=True), Side(style="thin", color="FFBFC5C9")
     box, wrap, results = Border(top=thin, left=thin, bottom=thin, right=thin), Alignment(wrap_text=True, vertical="top"), {}
     page = book.active
     page.title = "Cost analysis"
@@ -361,8 +361,8 @@ def workbook(r: Mapping[str, Any], company: Mapping[str, Any], today: str, *, ex
 
     for letter, wide in zip("ABCDEFGH", (5, 32, 13, 34, 26, 14, 9, 28), strict=True):
         page.column_dimensions[letter].width = wide
-    put(page, 1, 1, "Cost analysis of one unit", font=Font(bold=True, size=14))
-    put(page, 2, 1, f"Working file, not an official form and not signed yet. {SIGNED}", font=Font(italic=True, color="FF6A5A00"))
+    put(page, 1, 1, "Cost analysis of one unit", font=Font(name="Calibri", bold=True, size=14))
+    put(page, 2, 1, f"Working file, not an official form and not signed yet. {SIGNED}", font=Font(name="Calibri", italic=True, color="FF6A5A00"))
     row = 3
     if example:
         put(page, row, 1, "Invented example. No real company, price or invoice.", font=bold)
@@ -373,7 +373,7 @@ def workbook(r: Mapping[str, Any], company: Mapping[str, Any], today: str, *, ex
         row += 1
     row += 1
     for i, head in enumerate(("Material", "HS code", "Supplier", "Where it comes from", "Value RM", "%", "Evidence"), 2):
-        put(page, row, i, head, font=Font(bold=True, color="FFFFFFFF"), fill="FF17454A", box_=True)
+        put(page, row, i, head, font=Font(name="Calibri", bold=True, color="FFFFFFFF"), fill="FF17454A", box_=True)
     first, n = row + 1, len(r["lines"])
     last = first + n - 1
     at = {k: last + i for i, k in enumerate(("mat", "labour", "overhead", "other", "profit", "fob"), 1)}

@@ -72,16 +72,17 @@ def sheet(book: Any, name: str, rows: list[list[Any]], bold: int = 1) -> None:
     for cell in made[bold]:
         cell.font = Font(bold=True)
     for i, column in enumerate(made.columns):
-        made.column_dimensions["ABCDEFGHIJKL"[i]].width = min(42, 3 + max(len(str(c.value or "")) for c in column))
+        made.column_dimensions["ABCDEFGHIJKL"[i]].width = min(42, 3 + max(len(str(c.value or "")) for c in column if c.value != MADE))
 
 
-def book(sheets: dict[str, list[list[Any]]], bold: int = 1) -> bytes:
+def book(sheets: dict[str, list[list[Any]]], bold: int = 0) -> bytes:
+    """``bold``: the row of the headings. Without it the first row says that the file is invented, and the headings are under it."""
     made, out = Workbook(), io.BytesIO()
     made.remove(made.active)
     made.properties.creator, made.properties.title = "Netie example", MADE
     made.properties.created = made.properties.modified = datetime(2026, 12, 25)
     for name, rows in sheets.items():
-        sheet(made, name, rows, bold)
+        sheet(made, name, rows if bold else [[MADE], *rows], bold or 2)
     made.save(out)
     return out.getvalue()
 

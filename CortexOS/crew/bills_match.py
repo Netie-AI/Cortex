@@ -16,6 +16,7 @@ Credit notes are taken off what they belong to. Currencies are never added toget
 from __future__ import annotations
 
 import hashlib
+import re
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -140,6 +141,7 @@ class Match:
         self.linked: dict[str, tuple[str, str]] = {}  # line id -> group
         self._orders()
         self.has_orders = bool(self.groups)
+        self._codes_in_words()
         self.known = self._suppliers()
         self._came()
         self.has_came = any(d["kind"] == bl.DELIVERY and d["lines"] for d in self.docs)
@@ -202,6 +204,17 @@ class Match:
             if len(on_page) == 1:
                 return on_page[0]
         return str(name or "")
+
+    def _codes_in_words(self) -> None:
+        """An invoice without a column for codes often begins its description with one. Only a code that an order has, letter for letter, and only when there is one."""
+        for _doc, line in bl.lines_of(self.docs, bl.INVOICE, bl.CREDIT, bl.DELIVERY):
+            if line.get("item") or not line.get("what"):
+                continue
+            words = line["what"].split()
+            hits = [n for n, w in enumerate(words) if len(w) > 2 and re.search(r"[\d-]", w) and bl.code_key(w.strip(",;:()")) in self.by_item]
+            if len(hits) == 1:
+                line["item"] = words[hits[0]].strip(",;:()")
+                line["what"] = " ".join(words[: hits[0]] + words[hits[0] + 1 :]) or line["what"]
 
     # deliveries
 
@@ -405,7 +418,8 @@ class Match:
                 self._find("not_ordered", key, f"{bill.called} has {name_of(line)}, which is not on {listed(pos) or 'any order in these files'}.", stake=whole, po=listed(pos), notes=[via], **say)  # type: ignore[arg-type]
 
     def _same_lines(self) -> None:
-        """Another number, the same supplier, the same lines and the same money. Two deliveries that both came and were both ordered are two."""
+        """Another number, the same supplier, the same lines and the same money. Part deliveries look the same too, so it only counts
+        when nothing that was ordered and came is left for the second one."""
         seen: dict[Any, Bill] = {}
         for bill in self.bills:
             if bill.out or bill.credit or not bill.lines or not bill.supplier or (_total(bill) or ZERO) <= 0:
@@ -415,7 +429,7 @@ class Match:
             if first is bill or first.no == bill.no and first.doc["id"] == bill.doc["id"]:
                 continue
             groups = [self.groups[self.linked[x["id"]]] for x in bill.lines if x["id"] in self.linked]
-            if groups and all(_covered(g, self.has_came) for g in groups):
+            if groups and not all(_all_above(g, bill, self.has_came) for g in groups):
                 continue
             bill.out = True
             for group in groups:
@@ -616,9 +630,11 @@ def _came_sum(g: Group) -> Decimal:
     return sum(((number(x, "got") or ZERO) - (number(x, "rejected") or ZERO) for _, x in g.came), ZERO)
 
 
-def _covered(g: Group, came: bool) -> bool:
-    billed = sum((number(x, "qty") or ZERO for _, x in g.billed), ZERO)
-    return billed <= sum((number(x, "qty") or ZERO for _, x in g.orders), ZERO) and (not came or billed <= _came_sum(g))
+def _all_above(g: Group, bill: Bill, came: bool) -> bool:
+    """The other invoices take all that was ordered, or all that came."""
+    others = sum((number(x, "qty") or ZERO for b, x in g.billed if b is not bill), ZERO)
+    ordered = sum((number(x, "qty") or ZERO for _, x in g.orders), ZERO)
+    return others >= (min(ordered, _came_sum(g)) if came else ordered)
 
 
 def _last(rows: Sequence[tuple[Bill, bl.Line]], above: Decimal) -> list[tuple[tuple[Bill, bl.Line], Decimal]]:

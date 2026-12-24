@@ -209,6 +209,9 @@ def columns_of(labels: Sequence[str], types: Sequence[str], rows: Sequence[Seque
         cells = [r[out["what"]] for r in rows[:200] if r[out["what"]]]
         if cells and sum(1 for c in cells if " " not in c and re.search(r"\d", c)) > 0.7 * len(cells):
             out["item"] = out.pop("what")  # a column "Item" full of MOT-16 is the code
+    if "item" not in out and "what" in out:  # "Item" beside "Description" is the code
+        code = next((i for i, label in enumerate(labels) if i not in out.values() and words(label) in {"item", "product", "material", "barang", "产品", "物料"}), None)
+        out |= {} if code is None else {"item": code}
     return out
 
 
@@ -226,13 +229,14 @@ _MORE_IDS = re.compile(rf"\s*(?:,|&|/|;|、|\band\b|\bdan\b|和)\s*{_ID}")
 _DATE = re.compile(r"(?:\b(?:invoice |order |delivery |credit note )?date\b|\btarikh(?: \w+)?\b|日期)\s*[:：|.\s]*([^|\n]{6,24})", re.I)
 _DUE = re.compile(r"\b(?:due|expiry|required|payment)\b|akhir|到期", re.I)
 _SELLER = re.compile(r"(?:\b(?:supplier|vendor|seller|sold by|pembekal|penjual)(?: name)?\b|供应商|销售方|卖方|销方)\s*(?:名称)?\s*[:：|]\s*([^|\n]{3,80})|^(?:supplier|vendor|seller|pembekal|供应商|销售方|卖方)\s+([^|\n]{3,80})", re.I | re.M)
+BESIDE = "it stands beside the word for supplier"
 _BUYER = re.compile(r"\b(?:bill(?:ed)? to|sold to|ship to|deliver(?:ed)? to|customer|buyer|attention|attn|kepada|pelanggan)\b|购买方|买方|客户|收货", re.I)
 _FORM = re.compile(r"\b(?:sdn\.? ?bhd|berhad|bhd|plt|pte|ltd|limited|enterprise|trading|co\.|corp|inc|gmbh|industries|industrial|manufacturing)\b|公司|厂|商行|集团", re.I)
 _TITLES: list[tuple[str, str, re.Pattern[str]]] = [
-    (UNSURE, "a proforma, a quotation or a statement, and not a bill", re.compile(r"pro-?\s?forma|quotation|sebut ?harga|statement of account|penyata akaun|形式发票|报价单|对账单", re.I)),
+    (UNSURE, "a proforma, a quotation or a statement, and not a bill", re.compile(r"pro-?\s?forma(?: invoice)?|quotation|sebut ?harga|statement of account|penyata akaun|形式发票|报价单|对账单", re.I)),
     (CREDIT, "a credit note", re.compile(r"credit (?:note|memo)|nota kredit|贷记单|红字", re.I)), (PARTS, "a parts list", re.compile(r"bill of materials?|\bbom\b|parts? list|senarai bahan|物料清单", re.I)), (PRICES, "a price list", re.compile(r"price ?list|senarai harga|价格表|价目表", re.I)),
     (DELIVERY, "a delivery", re.compile(r"delivery (?:order|note)s?|deliver(?:y|ies)\b|goods? (?:received?|receipts?)(?: note)?|\bgrn\b|packing list|\bnota (?:hantaran|serahan)|pe[nr]\w* penghantaran|pesanan penghantaran|penerimaan(?: barang)?|送货单|交货单|出货单|收货单|入库单|收货", re.I)),
-    (ORDER, "an order", re.compile(r"purchase orders?|pesanan (?:belian|pembelian)|\borders?\b|\bpo\b|pesanan|采购订?单|订购单|订单", re.I)), (INVOICE, "an invoice", re.compile(r"(?:tax |commercial |sales |e-)?invoices?\b|\binvois\b|\bbills?\b|\bbil\b|发票", re.I)),
+    (ORDER, "an order", re.compile(r"purchase orders?|pesanan (?:belian|pembelian)|\borders?\b|\bpo\b(?!-?\d)|pesanan|采购订?单|订购单|订单", re.I)), (INVOICE, "an invoice", re.compile(r"(?:tax |commercial |sales |e-)?invoices?\b|\binvois\b|\bbills?\b|\bbil\b|发票", re.I)),
 ]  # fmt: skip
 _SUMS: list[tuple[str, re.Pattern[str]]] = [
     ("subtotal", re.compile(r"sub[- ]?total|total (?:before|excl)|jumlah kecil|小计|不含税", re.I)),
@@ -265,7 +269,7 @@ def facts(text: str, *, scan: bool, digits: bool = False) -> dict[str, Any]:
     lines = [line.strip() for line in text.split("\n") if line.strip()]
     out: dict[str, Any] = {k: _numbers(k, text) for k in _NO}
     for m in _DATE.finditer(text):
-        before = text[max(0, m.start() - 14) : m.end(0)]
+        before = text[max(0, m.start() - 14) : m.start(1)]
         parts = m[1].split()
         found = next((d for n in (4, 3, 2, 1) if (d := gather_clean.day(" ".join(parts[:n]).strip(" .,;"))) and d.value(True)), None)
         if found and not _DUE.search(before):
@@ -273,7 +277,7 @@ def facts(text: str, *, scan: bool, digits: bool = False) -> dict[str, Any]:
             assert when is not None
             out["date"] = when.date().isoformat()
             break
-    out |= _seller(lines)
+    out |= _seller(lines, page=not digits)
     said = re.search(r"(?:\bcurrency\b|\bmata ?wang\b|币种|币别|货币)\s*[:：|]?\s*([^|\n]{1,20})", text, re.I)
     named = currency_in(said[1]) if said else ""
     sums: dict[str, tuple[Decimal, str]] = {}
@@ -298,18 +302,20 @@ def facts(text: str, *, scan: bool, digits: bool = False) -> dict[str, Any]:
     return out
 
 
-def _seller(lines: Sequence[str]) -> dict[str, str]:
+def _seller(lines: Sequence[str], page: bool) -> dict[str, str]:
     if m := _SELLER.search("\n".join(lines)):
-        return {"supplier": (m[1] or m[2]).strip(), "supplier_why": "it stands beside the word for supplier"}
+        return {"supplier": (m[1] or m[2]).strip(), "supplier_why": BESIDE}
     for n, line in enumerate(lines[:12]):
-        if _BUYER.search(line):
-            break
         bare = line.split(" | ")[0].strip()
+        if buyer := _BUYER.search(bare):  # what comes after it is the one who pays
+            bare = bare[: buyer.start()].strip(" .,;")
+            if not _FORM.search(bare):
+                break
         if any(find.search(bare) and len(bare) < 40 for _, _, find in _TITLES) or len(bare) > 90 or re.match(r"[\d\W]*$", bare):
             continue
         if _FORM.search(bare):
             return {"supplier": re.split(r"\. ", bare)[0].strip(), "supplier_why": "it is the first company named on the page"}
-        if n == 0 and len(bare.split()) <= 8 and not re.search(r"\d{3}", bare) and ":" not in bare:
+        if page and n == 0 and len(bare.split()) <= 8 and not any(find.search(bare) for _, find in _SUMS) and not re.search(r"\d{3}", bare) and ":" not in bare:
             return {"supplier": bare, "supplier_why": "it is the first line of the page"}
     return {}
 
@@ -510,6 +516,9 @@ def _take_facts(doc: Doc, text: str, scan: bool, digits: bool, unsure: set[str])
             doc["problems"].append(f"It names {len(got['po'])} orders: {', '.join(got['po'][:6])}. Each line is matched by its item.")
     if kind != DELIVERY and got["do"]:
         doc["do"] = got["do"][0] if len(got["do"]) == 1 else ""
+    if kind == ORDER and got.get("supplier_why") != BESIDE:  # the head of an order is the name of the one who buys
+        to = re.search(r"^(?:to|kepada|致)\b\s*[:：|]?\s*([^|\n]{3,80})", text, re.I | re.M)
+        got["supplier"], got["supplier_why"] = (to[1].strip(), BESIDE) if to else ("", "")
     for k in ("supplier", "supplier_why", "date", "currency", "total", "subtotal", "tax", "discount", "rounding", "extra"):
         doc[k] = got.get(k, "")
     if kind == CREDIT and got["invoice"]:
@@ -548,19 +557,20 @@ def _of_sheets(file_id: str, name: str, read: file_read.FileText, tables: Sequen
     for sheet, mine in sheets.items():
         maps = {n: columns_of(t.labels, t.types, t.rows) for n, t in mine}
         items = [(n, t) for n, t in mine if _is_items(maps[n]) or fixes.get(f"{file_id}|t{n}", {}).get("columns")]
+        about = not items and len(mine) == 1 and {words(x) for x in mine[0][1].labels} == {"field", "value"}
+        if not items and not about:  # nothing fits by its words: a person can still say which column is what
+            items = [max(mine, key=lambda x: len(x[1].rows))]
         said = [read.text] if len(sheets) == 1 else []
         for n, t in mine:
             said += [s["text"].replace(" | ", ": ", 1) for s in t.skipped if s.get("text") and s["reason"] in {"title row", "total row", "note"}]
             if (n, t) not in items:
-                said += [": ".join(filter(None, t.labels)), *(": ".join(filter(None, r)) for r in t.rows[:60])]
+                said += [": ".join(x for x in t.labels if not re.fullmatch(r"col_\d+", x)), *(": ".join(filter(None, r)) for r in t.rows[:60])]
         text = "\n".join(x for x in said if x)
-        if not items and len(mine) == 1 and {words(x) for x in mine[0][1].labels} == {"field", "value"}:
+        if about:
             n, t = mine[0]
             doc = {**_new(file_id, name, f"t{n}", "text"), "kind": COMPANY, "why": "It has the columns Field and Value.", "labels": t.labels, "place": f"sheet {sheet.replace('_', ' ')}", "sample": t.rows[:3], "lines": [{"id": f"{file_id}|t{n}|{r}", "row": r, "what": row[0], "value": row[1]} for r, row in zip(t.at, t.rows, strict=False)]}
             out.append(_fixed(doc, fixes))
             continue
-        if not items and mine and any(len(t.rows) for _, t in mine):  # nothing fits by its words: a person can still say which column is what
-            items = [max(mine, key=lambda x: len(x[1].rows))]
         for n, t in items:
             doc = _new(file_id, name, f"t{n}", "text")
             doc["place"] = "" if read.kind == "csv" else f"sheet {re.sub(r'_part[0-9]+$', '', t.name).replace('_', ' ')}"
@@ -677,6 +687,8 @@ def _fixed(doc: Doc, fixes: Mapping[str, Any]) -> Doc:
                 doc["supplier_why"] = "you wrote it"
     if fix.get("kind"):
         doc["kind"], doc["why"] = fix["kind"], "You said so."
+    elif not doc["lines"] and doc["kind"] in {ORDER, DELIVERY, PARTS, PRICES}:  # an invoice without lines is a finding, the others are nothing
+        doc["kind"], doc["why"] = UNSURE, "No line with an item and an amount was found in it."
     cells = fix.get("cells") or {}
     for line in doc["lines"]:
         for f, v in (cells.get(str(line["row"])) or {}).items():

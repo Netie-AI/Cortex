@@ -52,6 +52,25 @@ A covered copy is made of pictures of the pages, is read back before it is given
 read. What points to a person is found by rules (`file_private.py`), so the person looks at the list first. A private file's copies stay
 private. Pictures of pages need the `scans` extra; the lock files still have to be made again for it.
 
+## Part B: jobs with files (`bills_*.py`, `origin.py` prefix `/crew/bills`, `ui/co-bills.js`, `.css`), built
+
+Two jobs a factory pays for, on the page Files, with no menu item of their own. No AI model reads or decides anything here: fixed rules
+decide, and what the rules are unsure of is shown to a person and stays out of the money until that person says what it is.
+
+- **Match bills.** Orders, deliveries and supplier invoices in, the money that looks wrong out: billed twice, more than came, more than ordered,
+  another price, never ordered, wrong sums. `bills_lines.py` finds what each file is and which column is what (English, Malay, Chinese).
+  `bills_match.py` holds the lines against each other in exact decimals. Money is counted once, currencies are never added together, and the
+  tolerance is on the screen and starts at 0.
+- **Origin file.** `origin.py` is the cost analysis of the sales demo, held equal to it by `tests/fixtures/origin_core.json`, which
+  `scripts/origin_fixture.mjs` writes. The rules, the exchange rates and the parts are on the sheet. A person at the factory checks and signs. Netie does not certify.
+- Both papers stand side by side under a finding, with the file, the page and the row. A person agrees, or says why it is fine.
+- Made from it: one Excel with the answer on its first sheet, and a message for each supplier in English and Chinese. Nothing is sent.
+- A check is kept. New files can be added to it, and what is new since then is marked. It reads files that its person may read, and is private when one of them is.
+- Helpers have the tool `match_bills`: it takes the new files, leaves the Excel in Files and the findings in the check. It cannot tick a finding.
+- "Try with an example" uses invented files that `scripts/make_bills_example.py` makes.
+
+A photo that is a little tilted is levelled before its table is read. Handwriting is not read well, so a person checks those lines.
+
 ## Part R: the models (`llm.py`, `config.py`, `openvault.py`)
 
 DeepSeek works with tools and thinking as its documentation says. Cursor is an agent service for code, not a chat model: it is offered

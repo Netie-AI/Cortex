@@ -14,6 +14,7 @@ from CortexOS.crew.file_tools import _Book, _widths
 
 AGREED, IGNORED = "agreed", "ignore"
 TICKS = {AGREED: "Agreed, to be put right", IGNORED: "Fine as it is", "": "Not looked at yet"}
+MOST_LINES = 5000  #: more lines than this, and the Excel lists only the orders that an invoice names
 EXAMPLE = "Invented example. No real company, price or invoice."
 
 
@@ -39,17 +40,26 @@ def by_kind(findings: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def _wide(sheet: Any) -> Any:
+    """Printed lying down, as wide as the paper."""
+    sheet.page_setup.orientation, sheet.page_setup.paperSize, sheet.page_setup.fitToHeight, sheet.sheet_properties.pageSetUpPr.fitToPage = "landscape", 9, 0, True
+    return sheet
+
+
 # -- the Excel --------------------------------------------------------------------------------------
 
 
 def workbook(check: Mapping[str, Any], docs: Sequence[bl.Doc], result: Mapping[str, Any], ticks: Mapping[str, Mapping[str, Any]], day: str) -> bytes:
     """First the answer, then each finding, all lines with the place they came from, and what was read and not read."""
+    from openpyxl.styles import Font
+
     book = _Book(None)
+    book.bold = Font(name="Calibri", size=11, bold=True)
     findings = result["findings"]
     left = open_findings(findings, ticks)
 
     def sheet(title: str, heads: Sequence[str], rows: Sequence[Sequence[Any]], numbers: Sequence[int] = (), marked: Iterable[int] = (), places: int = 2) -> None:
-        page, _ = book.sheet(title)
+        page = _wide(book.sheet(title)[0])
         page.freeze_panes = "A2"
         _widths(page, heads, rows)
         page.append([book.cell(page, h, bold=True) for h in heads])
@@ -61,8 +71,8 @@ def workbook(check: Mapping[str, Any], docs: Sequence[bl.Doc], result: Mapping[s
 
             page.auto_filter.ref = f"A1:{get_column_letter(len(heads))}{len(rows) + 1}"
 
-    front, _ = book.sheet("Answer")
-    for column, wide in zip("ABCDE", (34, 12, 16, 11, 78), strict=True):
+    front = _wide(book.sheet("Answer")[0])
+    for column, wide in zip("ABCDE", (50, 12, 16, 11, 78), strict=True):
         front.column_dimensions[column].width = wide
     put = lambda *cells: front.append([book.cell(front, v, **more) for v, more in cells])  # noqa: E731
     put((check["title"], {"bold": True}))
@@ -94,10 +104,17 @@ def workbook(check: Mapping[str, Any], docs: Sequence[bl.Doc], result: Mapping[s
         [n, bm.KINDS[f["kind"]][0], f["say"], bm.SIGN.get(f["currency"], f["currency"]), f["money"], "yes" if f["risk"] and ticks.get(f["id"], {}).get("state") != IGNORED else "no", f["supplier"], f["invoice"], f["po"], f["item"], f["what"], said(f["sides"]["invoice"]), said(f["sides"]["order"]), said(f["sides"]["delivery"]), " ".join(f["notes"]), TICKS[ticks.get(f["id"], {}).get("state", "")], ticks.get(f["id"], {}).get("reason", ""), ticks.get(f["id"], {}).get("who", "")]
         for n, f in enumerate(findings, 1)], numbers=(4,), marked=[n for n, f in enumerate(findings) if f["check"]])  # fmt: skip
     rows, unsure = [], []
+    long = sum(len(d["lines"]) for d in docs) > MOST_LINES
+    billed = [(po_, bm.item_of(x)) for d, x in bl.lines_of(docs, bl.INVOICE, bl.CREDIT) for po_ in [bm.po_key(x.get("po") or d["po"])]] if long else []
+    named, loose = {po_ for po_, _ in billed} | {bm.po_key(f["po"]) for f in findings if f["kind"] != "not_billed"}, {i for po_, i in billed if not po_}
+    away: dict[str, int] = defaultdict(int)
     for d in docs:
         if d["kind"] in {bl.UNSURE, bl.COMPANY, bl.PRODUCTS, bl.APPROVED, bl.PARTS}:
             continue
         for x in d["lines"]:
+            if long and d["kind"] in {bl.ORDER, bl.DELIVERY} and bm.po_key(x.get("po") or d["po"]) not in named and bm.item_of(x) not in loose:
+                away[d["id"]] += 1
+                continue
             e = dict(bm.evidence(d, x)["cells"])
             if x.get("unsure"):
                 unsure.append(len(rows))
@@ -106,7 +123,7 @@ def workbook(check: Mapping[str, Any], docs: Sequence[bl.Doc], result: Mapping[s
     files = []
     for d in docs:
         files.append([d["name"], d["place"], bl.KINDS[d["kind"]], d["why"], d["number"], d["supplier"], d["po"], d["date"], d["total"], len(d["lines"]), "Read from a picture" if d["how"] == "scan" else ""])
-        files += [["", "", "", "", "", "", "", "", "", "", p] for p in [*d["problems"], *([d["rounded"]] if d.get("rounded") else [])]]
+        files += [["", "", "", "", "", "", "", "", "", "", p] for p in [*d["problems"], *([d["rounded"]] if d.get("rounded") else []), *([f"{away[d['id']]:,} lines of it belong to orders that no invoice names. They were checked, and to keep this file quick they are not on the sheet All lines."] if away[d["id"]] else [])]]
     sheet("What was read", ["File", "Place", "What it is", "Why", "Number", "Supplier", "Order", "Date", "Total", "Lines", "To know"], files, numbers=(8,))
     return book.done()
 
