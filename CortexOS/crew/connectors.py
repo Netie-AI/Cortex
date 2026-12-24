@@ -23,7 +23,7 @@ _ROWS: tuple[dict[str, str], ...] = (
     {"slug": "github", "name": "GitHub", "layer": "gh pr list in chat; no auto-merge", "probe": ""},
     {"slug": "slack", "name": "Slack", "layer": "not a second board", "probe": ""},
     {"slug": "notion", "name": "Notion", "layer": "operator paste", "probe": ""},
-    {"slug": "cursor", "name": "Cursor", "layer": "this IDE; no infinite cloud swarm", "probe": ""},
+    {"slug": "cursor", "name": "Cursor", "layer": "coding jobs in a repository, with the company's own key; not a model", "probe": ""},
     {"slug": "grok", "name": "Grok Bot", "layer": "OFFLOADED to Crew :8020; watchdog must not auto-start", "probe": ""},
     {"slug": "mcp", "name": "MCP", "layer": "lazy tools; arm per server", "probe": ""},
 )
@@ -124,8 +124,10 @@ def catalog(*, uacc_enabled: bool = False, uacc_armed: bool = False) -> list[dic
         elif row["probe"]:
             connected, detail = _probe(row["probe"])
         elif row["slug"] == "cursor":
-            connected = True
-            detail = "this IDE"
+            from CortexOS.crew import connections_cursor
+
+            connected = connections_cursor.connected()
+            detail = "connected" if connected else connections_cursor.state()["text"]
         elif row["slug"] == "grok":
             connected = False
             detail = "OFFLOADED; watchdog must not auto-start"

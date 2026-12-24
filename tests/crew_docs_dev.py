@@ -107,6 +107,7 @@ def app(folder: Path) -> FastAPI:
     from CortexOS.crew.bots import BotStore
     from CortexOS.crew.company_routes import build_company_router
     from CortexOS.crew.docs_routes import build_docs_router
+    from CortexOS.crew.files_routes import build_files_router
     from CortexOS.crew.store import CrewStore
 
     made = FastAPI()
@@ -132,7 +133,7 @@ def app(folder: Path) -> FastAPI:
     def files() -> list[Any]:
         return outputs.current().files()
 
-    for router in (build_activity_router(crew), build_company_router(crew), build_docs_router(crew, figures=lambda: FIGURES)):
+    for router in (build_activity_router(crew), build_company_router(crew), build_docs_router(crew, figures=lambda: FIGURES), build_files_router(crew)):
         made.include_router(router)
 
     @made.get("/art/{name}")

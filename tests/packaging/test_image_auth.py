@@ -81,6 +81,7 @@ _SHIPPED_DOCKERFILES = (
     "Dockerfile.constructor",
     "Dockerfile.core",
     "Dockerfile.full",
+    "Dockerfile.app",
 )
 
 

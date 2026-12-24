@@ -41,7 +41,6 @@ def _mute_key_api(monkeypatch) -> None:
     not the spend path under test; with CREW_OPENVAULT=1 they would otherwise
     open real sockets to :5000 (the conftest guard fails the test if they do).
     """
-    monkeypatch.setattr(openvault, "ingest_cursor_from_files", lambda root=None: {"ok": False})
     monkeypatch.setattr(openvault, "push_env_keys", lambda: {"ok": True, "skipped": True})
     monkeypatch.setattr(openvault, "disable_seeded_cortex_primary", lambda: {"ok": True})
     monkeypatch.setattr(openvault, "list_vault_keys", lambda **kw: [])

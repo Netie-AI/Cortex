@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from datetime import date, datetime, timezone
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from CortexOS.crew import day as company_day
@@ -851,7 +851,7 @@ def _backed(text: str, figure: Figure) -> bool:
             pool += [Decimal(p) for p in re.findall(r"\d+", str(value or "")) if len(p) < 16]
     for said in _IN_TEXT.findall(text):
         value = _plain(said)
-        if not any(abs(value) == abs(p) or abs(value) == abs(round(p)) for p in pool):
+        if not any(abs(value) == abs(p) or abs(value) in {abs(round(p)), abs(p).quantize(Decimal(1), ROUND_HALF_UP)} for p in pool):
             return False
     return True
 

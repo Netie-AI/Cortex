@@ -1,0 +1,44 @@
+# syntax=docker/dockerfile:1
+# netie-figures: the business data part of the one Netie app, which works out the figures behind Numbers, slides and workbooks.
+# It is DMS at the commit in requirements/app-parts.txt, without its own web page, sign-in and connectors. compose.app.yml builds it with
+# two folders: this checkout, and the DMS checkout beside it as "dms".
+# It listens on 127.0.0.1 only and holds no key. The company's data is in /figures: without a volume there it is gone with the container.
+ARG PYTHON_VERSION=3.11
+ARG BASE_IMAGE=python:3.11.14-slim-bookworm@sha256:65a93d69fa75478d554f4ad27c85c1e69fa184956261b4301ebaf6dbb0a3543d
+
+FROM ${BASE_IMAGE} AS build
+WORKDIR /build
+COPY requirements/figures.lock.txt ./
+# Every package at one exact version, checked by its hash.
+RUN pip install --no-cache-dir --disable-pip-version-check --only-binary :all: --require-hashes --prefix /packages -r figures.lock.txt
+
+FROM ${BASE_IMAGE} AS runtime
+ARG APP_UID=1200
+ARG APP_GID=1200
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/dms/contract-models \
+    DMS_HOME=/dms \
+    HOME=/tmp
+
+COPY --from=build /packages /usr/local
+COPY --from=dms alembic.ini pyproject.toml /dms/
+COPY --from=dms alembic /dms/alembic
+COPY --from=dms apps/api /dms/apps/api
+COPY --from=dms packages /dms/packages
+COPY --from=dms prompts /dms/prompts
+COPY --from=dms contract /dms/contract
+# The models that both sides of the wire share. They hold nothing of the engine, by a rule of their own.
+COPY packages/cortex_contract /dms/contract-models/cortex_contract
+COPY CortexOS/crew/app_parts.py scripts/app/figures.py /start/
+
+RUN mkdir -p /figures /between \
+    && groupadd --gid ${APP_GID} netie \
+    && useradd --uid ${APP_UID} --gid ${APP_GID} --no-create-home --shell /usr/sbin/nologin netie \
+    && chown ${APP_UID}:${APP_GID} /figures /between \
+    && chmod 700 /figures /between
+
+USER ${APP_UID}:${APP_GID}
+WORKDIR /dms
+ENTRYPOINT ["python", "/start/figures.py"]

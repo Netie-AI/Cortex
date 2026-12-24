@@ -119,6 +119,7 @@ INTERNAL_TOOLS = frozenset(
         "plan_propose",
         "make_deck",
         "make_workbook",
+        "match_bills",  # holds files against each other and saves what it found; people answer it
         "forecast",
         "draft_email",
         "gathered_data",
@@ -142,6 +143,8 @@ INTERNAL_TOOLS = frozenset(
         "past_read",
         "table_list",
         "table_read",
+        "coding_job_start",  # the runtime shows the job and waits for a yes every time; no grant stands in for it
+        "coding_job_look",
         "computer_see",  # these four send nothing: the computer holds it until a person says yes
         "computer_do",
         "computer_run",

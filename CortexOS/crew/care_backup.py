@@ -4,10 +4,16 @@
     python -m CortexOS.crew.care_backup check   FILE.zip
     python -m CortexOS.crew.care_backup restore FILE.zip --data EMPTY_FOLDER
 
+``make`` without ``--data`` takes the folder that this Crew uses (``CREW_DATA_DIR``). ``--to`` may name a folder that is
+there: the file in it is then named after the moment, in UTC. ``restore`` always wants its folder said.
+
 ``make`` is safe while Crew runs: each database is copied with SQLite's own backup, never as a
 file that is being written. The copy holds everything, the saved keys too, so keep it like the
 folder itself. ``restore`` writes only into a folder that is empty or not there, and checks every
 file against the list made with the copy.
+
+Where the business data runs beside Crew (``app_parts``, ``NETIE_BETWEEN``), its last copy goes into the same file. Make that copy
+first: ``scripts/app/figures.py save``. ``restore`` puts it where that part finds it at its next start under the name of the restored folder.
 """
 
 from __future__ import annotations
@@ -26,7 +32,11 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from CortexOS.crew import app_parts
+
 LIST = "netie-backup.json"
+#: Where the figures' own copy stands in the backup.
+FIGURES = "_figures"
 LEAVE_OUT = ("-wal", "-shm", "-journal")
 SQLITE = b"SQLite format 3\x00"
 
@@ -66,7 +76,7 @@ def _is_db(path: Path) -> bool:
         return f.read(16) == SQLITE
 
 
-def make(data_dir: Path, target: Path) -> dict[str, Any]:
+def make(data_dir: Path, target: Path, figures: Path | None = None) -> dict[str, Any]:
     data_dir, target = data_dir.resolve(), target.resolve()
     if not data_dir.is_dir():
         raise BackupError("There is no data folder there.")
@@ -82,13 +92,14 @@ def make(data_dir: Path, target: Path) -> dict[str, Any]:
         with tempfile.TemporaryDirectory(dir=target.parent) as temp:
             with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as raw:
                 with zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED) as out:
-                    for path in sorted(data_dir.rglob("*")):
+                    beside = [(p, f"{FIGURES}/{p.relative_to(figures).as_posix()}") for p in sorted(figures.rglob("*"))] if figures else []
+                    for path, name in [*((p, p.relative_to(data_dir).as_posix()) for p in sorted(data_dir.rglob("*"))), *beside]:
                         if path.is_symlink():
                             links += 1
                             continue
                         if not path.is_file() or path.name.endswith(LEAVE_OUT):
                             continue
-                        name, source = path.relative_to(data_dir).as_posix(), path
+                        source = path
                         if _is_db(path):
                             source = Path(temp) / "copy.db"
                             source.unlink(missing_ok=True)
@@ -145,16 +156,18 @@ def check(source: Path) -> dict[str, Any]:
     return {"made_at": told["made_at"], "files": len(told["files"])}
 
 
-def restore(source: Path, data_dir: Path) -> dict[str, Any]:
-    if data_dir.exists() and any(data_dir.iterdir()):
-        raise BackupError("That folder is not empty. Restore into a new folder, then point Crew at it.")
+def restore(source: Path, data_dir: Path, figures: Path | None = None) -> dict[str, Any]:
+    for folder in filter(None, (data_dir, figures)):
+        if folder.exists() and any(folder.iterdir()):
+            raise BackupError("That folder is not empty. Restore into a new folder, then point Crew at it.")
     told = check(source)
-    data_dir.mkdir(parents=True, exist_ok=True)
-    if os.name == "posix":
-        data_dir.chmod(0o700)
+    for folder in filter(None, (data_dir, figures)):
+        folder.mkdir(parents=True, exist_ok=True)
+        if os.name == "posix":
+            folder.chmod(0o700)
     with _pack(source) as pack:
         for name, wanted in _listed(pack)["files"].items():
-            path = data_dir / name
+            path = figures / name.removeprefix(FIGURES + "/") if figures and name.startswith(FIGURES + "/") else data_dir / name
             data = pack.read(name)
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -176,29 +189,48 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="care_backup", description=(__doc__ or "").split("\n\n")[0])
     does = parser.add_subparsers(dest="what", required=True)
     one = does.add_parser("make")
-    one.add_argument("--data", type=Path, required=True)
+    own = os.environ.get("CREW_DATA_DIR", "").strip()
+    one.add_argument("--data", type=Path, default=Path(own) if own else None, required=not own)
     one.add_argument("--to", type=Path, required=True)
     two = does.add_parser("check")
     two.add_argument("file", type=Path)
     three = does.add_parser("restore")
     three.add_argument("file", type=Path)
     three.add_argument("--data", type=Path, required=True)
+    three.add_argument("--figures", default="", help="the name for the figures, when it is not the one of the folder")
     args = parser.parse_args(argv)
+    shared = app_parts.between()
     try:
         if args.what == "make":
-            told = make(args.data, args.to)
+            target = args.to
+            if target.is_dir():
+                target = target / f"netie-{datetime.now(timezone.utc):%Y-%m-%d-%H%M%S}.zip"
+            saved = shared / app_parts.SAVED if shared and (shared / app_parts.SAVED / app_parts.LIST).is_file() else None
+            told = make(args.data, target, saved)
             from CortexOS.crew.care import CareStore
 
             CareStore(args.data).keep("last_backup", told["made_at"])
             print(f"Copied {told['files']} files, {told['size']} bytes. The copy was read back and is whole.")
+            print(target)
+            if saved:
+                print(f"With the figures as they were copied at {json.loads((saved / app_parts.LIST).read_text(encoding='utf-8'))['made_at']}.")
+            elif shared:
+                print("Without the figures: they were not copied yet (figures.py save).")
             if told["links_left_out"]:
                 print(f"{told['links_left_out']} links were left out.")
         elif args.what == "check":
             told = check(args.file)
             print(f"Whole. {told['files']} files, made {told['made_at']}.")
         else:
-            told = restore(args.file, args.data)
+            called = args.figures or args.data.name
+            if shared and (called == app_parts.SAVED or not app_parts.NAME.fullmatch(called)):
+                raise BackupError("Name the new folder with small letters, digits, - and _ only. The figures get the same name.")
+            told = restore(args.file, args.data, shared / called if shared else None)
+            if shared and not any((shared / called).iterdir()):
+                (shared / called).rmdir()  # a backup without figures
             print(f"Put back {told['files']} files from {told['made_at']}.")
+            if shared and (shared / called / app_parts.LIST).is_file():
+                print(f"The figures wait under the name {called}: start with NETIE_DATA={called}.")
     except (BackupError, OSError, sqlite3.Error) as exc:
         print(exc if isinstance(exc, BackupError) else f"Stopped ({type(exc).__name__}).", file=sys.stderr)
         return 1

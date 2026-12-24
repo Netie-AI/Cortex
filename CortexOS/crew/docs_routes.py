@@ -264,21 +264,21 @@ def build_docs_router(
             return await run_in_threadpool(files.add, filename, data, who.name)
 
     @router.get("/files/{file_id}")
-    def file(file_id: str) -> FileResponse:
+    def file(file_id: str, who: Person = Depends(me)) -> FileResponse:
         with _plain_errors():
-            path, name = files.path(file_id)
+            path, name = files.path(file_id, who.id)
         return FileResponse(path, media_type="application/octet-stream", headers={"content-disposition": outputs.disposition(name), "x-content-type-options": "nosniff"})
 
     @router.delete("/files/{file_id}")
     def drop_file(file_id: str, who: Person = Depends(me)) -> dict[str, Any]:
         with _plain_errors():
-            files.drop(file_id, who.name)
+            files.drop(file_id, who.name, viewer=who.id)
         return {"ok": True}
 
     @router.post("/files/{file_id}/back")
     def file_back(file_id: str, who: Person = Depends(me)) -> dict[str, Any]:
         with _plain_errors():
-            files.drop(file_id, who.name, back=True)
+            files.drop(file_id, who.name, back=True, viewer=who.id)
         return {"ok": True}
 
     @router.post("/files/{file_id}/doc", status_code=201)

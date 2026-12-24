@@ -42,6 +42,7 @@ MAX_SOURCES = 500
 SAMPLE_ROWS = 5
 NAME_CHARS = 120
 DMS_TIMEOUT_S = 300
+NO_SERVICE = "The business data is not connected yet in this copy of Netie, so there are no numbers and no slides from them. Whoever set Netie up can add it. Files, Tables and Docs work without it."
 BUSY_TRIES = 4
 BUSY_WAIT_S = 2.0
 OUT_CHARS = 7000  # the runtime cuts tool text at 8000
@@ -154,7 +155,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 def _dms(path: str, data: bytes, content_type: str, timeout: float) -> tuple[int, Any]:
     base = os.environ.get("CREW_DMS_URL", "").strip().rstrip("/")
     if not base:
-        raise GatherError("The business data service is not connected yet.", 503)
+        raise GatherError(NO_SERVICE, 503)
     where = urlsplit(base)
     if where.scheme != "http" or where.hostname not in {"127.0.0.1", "localhost", "::1"}:
         raise GatherError("CREW_DMS_URL must be an address on this computer.", 503)
@@ -187,6 +188,16 @@ def _make_space(company: str) -> str:
             return str(space["id"])
         raise GatherError(f"The business data service could not make a space (code {code}).", 502)
     raise GatherError("There are already several spaces with this company name. Use another name.", 409)
+
+
+def _knows(space_id: str) -> bool:
+    """False when the business data was made anew or left behind in a move, so that it holds nothing of this company."""
+    from CortexOS.crew import outputs
+
+    try:
+        return outputs._call("CREW_DMS_URL", f"/v1/spaces/{space_id}", "The business data", timeout=30)[0] != 404
+    except outputs.OutputError as exc:
+        raise GatherError("The business data service did not answer. Try again in a minute.", 503) from exc
 
 
 def _multipart(space_id: str, files: list[tuple[str, bytes]]) -> tuple[bytes, str]:
@@ -386,6 +397,44 @@ def _related(column: str, table: str, key: str) -> bool:
 # -- the store ----------------------------------------------------------------
 
 
+def tables_of(
+    name: str, data: bytes, budget: gather_read.Budget, answers: dict[tuple[str, str], bool], *, keep_repeats: bool = False
+) -> tuple[gather_read.Read | None, list[Table], list[str]]:
+    """What is in a file, its clean tables, and what to tell the person. (None, [], [why]) when it cannot be read."""
+    try:
+        read = gather_read.read(name, data, budget)
+        tables = []
+        names: set[str] = set()
+        for sheet in read.sheets:
+            sheet.name = base = gather_clean.slug(sheet.name, "table")
+            k = 2
+            while sheet.name in names:
+                sheet.name, k = f"{base}_{k}", k + 1
+            names.add(sheet.name)
+            if sheet.derived:
+                tables.append(_derived(sheet))
+                continue
+            blocks = [(0, len(sheet.rows))]
+            if not sheet.has_header:
+                blocks = gather_clean.split_blocks([[gather_clean.plain(c) for c in r] for r in sheet.rows])
+            for part, (a, b) in enumerate(blocks, 1):
+                title = sheet.name if part == 1 else f"{sheet.name}_part{part}"
+                tables.append(
+                    gather_clean.clean(
+                        sheet.rows[a:b], title, has_header=sheet.has_header, answers=answers, first_row=a + 1, keep_repeats=keep_repeats
+                    )
+                )
+            if sheet.aside or sheet.good or sheet.bad:
+                _beside(tables[-1], sheet)
+            if len(blocks) > 1:
+                read.problems.append(f"{sheet.name}: this sheet holds {len(blocks)} tables, so they were taken apart.")
+    except gather_read.ReadError as exc:
+        return None, [], [str(exc)]
+    except ValueError as exc:
+        return None, [], [str(exc)]
+    return read, tables, list(read.problems)
+
+
 class GatherStore:
     def __init__(self, data_dir: Path, audit: Audit | None = None, vault: Vault | None = None) -> None:
         self.path = Path(data_dir) / "gather.db"
@@ -510,7 +559,7 @@ class GatherStore:
         budget: gather_read.Budget, made: list[str],
     ) -> None:
         source_id = secrets.token_hex(8)
-        read, tables, problems = self._read(name, data, budget, {})
+        read, tables, problems = tables_of(name, data, budget, {})
         if parent:
             with self._db() as db:
                 twin = db.execute(
@@ -530,42 +579,6 @@ class GatherStore:
             except GatherError:
                 child_name = "unnamed"
             self._add(setup_id, child_name, raw, source_id, origin, depth + 1, budget, made)
-
-    def _read(
-        self, name: str, data: bytes, budget: gather_read.Budget, answers: dict[tuple[str, str], bool]
-    ) -> tuple[gather_read.Read | None, list[Table], list[str]]:
-        try:
-            read = gather_read.read(name, data, budget)
-            tables = []
-            names: set[str] = set()
-            for sheet in read.sheets:
-                sheet.name = base = gather_clean.slug(sheet.name, "table")
-                k = 2
-                while sheet.name in names:
-                    sheet.name, k = f"{base}_{k}", k + 1
-                names.add(sheet.name)
-                if sheet.derived:
-                    tables.append(_derived(sheet))
-                    continue
-                blocks = [(0, len(sheet.rows))]
-                if not sheet.has_header:
-                    blocks = gather_clean.split_blocks([[gather_clean.plain(c) for c in r] for r in sheet.rows])
-                for part, (a, b) in enumerate(blocks, 1):
-                    title = sheet.name if part == 1 else f"{sheet.name}_part{part}"
-                    tables.append(
-                        gather_clean.clean(
-                            sheet.rows[a:b], title, has_header=sheet.has_header, answers=answers, first_row=a + 1
-                        )
-                    )
-                if sheet.aside or sheet.good or sheet.bad:
-                    _beside(tables[-1], sheet)
-                if len(blocks) > 1:
-                    read.problems.append(f"{sheet.name}: this sheet holds {len(blocks)} tables, so they were taken apart.")
-        except gather_read.ReadError as exc:
-            return None, [], [str(exc)]
-        except ValueError as exc:
-            return None, [], [str(exc)]
-        return read, tables, list(read.problems)
 
     def _save(
         self, setup_id: str, source_id: str, name: str, data: bytes, parent: str, origin: str,
@@ -654,7 +667,7 @@ class GatherStore:
             kept: dict[str, bool] = json.loads(row["answers"])
             kept[f"{inner[table]}\n{column}"] = day_first
             answers = {(k.split("\n")[0], k.split("\n")[1]): v for k, v in kept.items()}
-            read, tables, problems = self._read(row["name"], row["raw"], gather_read.Budget(), answers)
+            read, tables, problems = tables_of(row["name"], row["raw"], gather_read.Budget(), answers)
             self._save(
                 setup_id, source_id, row["name"], row["raw"], row["parent_id"], row["origin"], read, tables, problems, kept
             )
@@ -812,7 +825,8 @@ class GatherStore:
             send = [t for t in tables if t.rows]
             if not send:
                 raise GatherError("There is no table to load yet.")
-            body, kind = _multipart(setup["space_id"], [(f"{t.name}.csv", to_csv(t.columns, t.rows)) for t in send])
+            space_id = self._space_for(setup)
+            body, kind = _multipart(space_id, [(f"{t.name}.csv", to_csv(t.columns, t.rows)) for t in send])
             code, got = 0, None
             for k in range(BUSY_TRIES):
                 code, got = _dms("/v1/studio/ingest-batch", body, kind, DMS_TIMEOUT_S)
@@ -846,7 +860,22 @@ class GatherStore:
                     (json.dumps(receipt), self._mark(tables), setup_id),
                 )
         self._log("gather.load", setup_id, "ok" if ok else "partly", f"{sum(f['taken'] for f in taken)} of {len(taken)} tables")
-        return {"setup_id": setup_id, "space_id": setup["space_id"], **receipt}
+        return {"setup_id": setup_id, "space_id": space_id, **receipt}
+
+    def _space_for(self, setup: sqlite3.Row) -> str:
+        """Where this company's tables go. DMS takes tables for a space that it does not have, and nobody would ever see them."""
+        old, home = str(setup["space_id"]), self.path.parent
+        if _knows(old):
+            return old
+        if companies.many_allowed():
+            raise GatherError("The business data does not know this company any more. Start its set up again.", 409)
+        new = _make_space(setup["company"])
+        with self._db() as db:
+            db.execute("UPDATE setups SET space_id = ? WHERE space_id = ?", (new, old))
+        if companies.saved_space(home) == old:
+            companies.write_json(companies.space_file(home), {"space_id": new})
+        self._log("gather.space", setup["id"], "ok", "the business data had nothing of this company, so it was begun again there")
+        return new
 
 
 # -- helpers' tools -------------------------------------------------------------

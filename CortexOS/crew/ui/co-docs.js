@@ -1,5 +1,5 @@
 "use strict";
-/* Docs: the list, one doc, files, snippets, forms, and one search over everything.
+/* Docs: the list, one doc, snippets, forms, and one search over everything.
 
    A doc saves itself. What is typed is kept on this computer at once and sent after a short pause; the server makes
    one doc of it and what others wrote (docs_store.save). The line at the top says the true state.
@@ -12,7 +12,7 @@
   const icon = Look.icon, iconBtn = (name, text, run, more = {}) => h("button", { type: "button", "aria-label": text, title: text, ...more, class: "icon " + (more.class || ""), onclick: run }, icon(name));
   const when = (v) => { const d = Co.stamp(v); if (!d) return ""; const day = Co.iso(d); return day === Co.iso() ? Co.clock(d) : day === Co.plusDays(-1) ? "Yesterday" : Co.niceDay(day); }, fullWhen = (v) => { const d = Co.stamp(v); return d ? `${Co.niceDay(Co.iso(d))} at ${Co.clock(d)}` : ""; };
   const by = (w) => Co.who(w) || "Somebody", named = (t) => t || "Untitled", post = (path, json = {}, method = "POST") => api("/docs" + path, { method, json });
-  const TABS = [["", "Docs", "#/docs"], ["files", "Files", "#/docs/files"], ["snippets", "Snippets", "#/docs/snippets"], ["forms", "Forms", "#/docs/forms"]];
+  const TABS = [["", "Docs", "#/docs"], ["snippets", "Snippets", "#/docs/snippets"], ["forms", "Forms", "#/docs/forms"]];
   function lit(text, marks) { const out = []; let at = 0; for (const [a, b] of marks || []) { out.push(text.slice(at, a), h("mark", {}, text.slice(a, b))); at = b; } out.push(text.slice(at)); return out; }
   /* The top of the four lists: which one, a search over everything, and what to add. */
   function top(now, ...actions) {
@@ -247,21 +247,8 @@
     el.append(h("p", { class: "mute small", role: "status" }, [hits.partly ? "Nothing has all of these words. These have some." : `${list.length}${list.length >= 60 ? " or more" : ""} found`, hits.still_reading ? "Older things are still being read, so more may come." : ""].filter(Boolean).join(" ")), h("ol", { class: "ds-hits" }, list.map((x) => h("li", {}, h("a", { href: "#/" + x.go.replace(/\?q=(.*)$/, (_, v) => "?q=" + enc(v)), "data-row": x.kind + x.id, "data-k": "h" + x.kind + x.id }, icon(KIND[x.kind]?.[1] || "file"), h("span", {}, x.title && h("b", {}, lit(x.title, x.title_marks)), x.text && h("span", { class: "ds-snip" }, lit(x.text, x.marks)), h("small", {}, [x.place, when(x.at)].filter(Boolean).join(", "))))))));
   }
 
-  /* ---- files ---- */
-  let files = []; const shown = { files: 200 }, ORIGIN = { made: "Made here", added: "Added", setup: "From Set up" }, size = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " bytes", ext = (n) => (/\.([a-z0-9]{1,5})$/i.exec(n) || [0, "file"])[1].toLowerCase();
+  /* ---- files: the page is co-files.js. Here only what is dropped into a doc ---- */
   async function addFiles(list) { const got = []; for (const f of [...list].slice(0, 30)) { try { got.push(await api("/docs/files" + Co.qs({ filename: f.name }), { method: "POST", body: f })); } catch (e) { Co.said(`${f.name} was not added. ${e.message}`); } } if (got.length) Co.said(got.length === 1 ? (got[0].again ? `${got[0].name} is here already` : `${got[0].name} added`) : `${got.length} files added`); return got; }
-  const bringFiles = () => { const i = h("input", { type: "file", multiple: true, onchange: () => Co.act(async () => { await addFiles(i.files); await Co.refresh(); }) }); i.click(); };
-  const fileFrom = (f) => f.origin === "made" ? `Made by ${by(f.who) === "You" ? "you" : by(f.who)}` : f.origin === "setup" ? "From Set up" + (f.note ? `, ${f.note[0].toLowerCase() + f.note.slice(1)}` : "") : `Added by ${by(f.who) === "You" ? "you" : by(f.who)}`;
-  const fileMenu = (f) => [f.url && { text: "Download", icon: "file", run: () => { const a = h("a", { href: f.url, download: "" }); document.body.append(a); a.click(); a.remove(); } }, f.own && /\.(md|txt|markdown)$/i.test(f.name) && { text: "Make a doc of it", icon: "docs", run: () => Co.act(async () => { const d = await post(`/files/${f.own}/doc`); Co.go("docs/" + d.id); }) }, f.origin === "setup" && { text: "Open Set up", icon: "setup", run: () => Co.go("setup") }, f.own && "-", f.own && { text: "Delete", icon: "bin", bad: true, run: () => Co.act(async () => { await post("/files/" + f.own, undefined, "DELETE"); Co.said("File deleted", { text: "Undo", run: async () => { await post(`/files/${f.own}/back`); await Co.refresh(); } }); await Co.refresh(); }) }];
-  function drawFiles(el, r) {
-    el.append(top("files", btn([icon("plus"), "Add files"], bringFiles, { class: "btn--main" }))); const q = r.q.get("q") || "", from = r.q.get("from") || "", low = q.toLowerCase();
-    el.ondragover = (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); el.classList.add("is-over"); } }; el.ondragleave = (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove("is-over"); }; el.ondrop = (e) => { e.preventDefault(); el.classList.remove("is-over"); if (e.dataTransfer.files.length) Co.act(async () => { await addFiles(e.dataTransfer.files); await Co.refresh(); }); };
-    if (!files.length) { el.append(Co.empty("No files yet", "Slides, workbooks and drafts made here show up by themselves. Drop your own files on this page to keep them with the rest.", btn("Add files", bringFiles, { class: "btn--main" }))); return; }
-    const list = files.filter((f) => (!from || f.origin === from) && (!q || f.name.toLowerCase().includes(low))); el.append(h("div", { class: "filters" }, h("label", { class: "grow" }, h("span", { class: "sr" }, "Name of the file"), h("input", { type: "search", "data-k": "fq", placeholder: "Name of the file", value: q, oninput: Co.later((v) => { Co.setQuery({ q: v }); Co.redraw(); }, 100) })), h("select", { "aria-label": "Where it came from", "data-k": "ff", onchange: (e) => { Co.setQuery({ from: e.target.value }); Co.redraw(); } }, [["", "From everywhere"], ...Object.entries(ORIGIN)].map(([k, t]) => h("option", { value: k, selected: k === from }, t))), h("span", { class: "mute count" }, Co.some(list.length, "file"))));
-    if (!list.length) { el.append(Co.empty("No file has that name", "The search at the top also looks inside files.", btn("Search inside files", () => Co.go("docs/find?q=" + enc(q))))); return; }
-    const ul = h("ul", { class: "ds-files", "aria-label": "Files" }, list.slice(0, shown.files).map((f) => h("li", { "data-id": f.id, "data-m": f.id }, h("a", { href: f.url || (f.origin === "setup" ? "#/setup" : null), download: f.url ? "" : null, "data-row": f.id, "data-k": f.id }, h("i", { class: "ds-ext" }, ext(f.name)), h("span", { class: "ds-name" }, h("b", {}, f.name), h("small", {}, fileFrom(f))), h("span", { class: "ds-size" }, size(f.size)), h("span", { class: "ds-when" }, h("span", {}, when(f.at)))), Co.moreBtn(f.name, () => fileMenu(f)))));
-    Look.onMenu(ul, (row) => fileMenu(files.find((f) => f.id === row.dataset.id)), "li"); el.append(ul); if (list.length > shown.files) el.append(btn(`Show ${Math.min(200, list.length - shown.files)} more`, () => { shown.files += 200; Co.redraw(); }));
-  }
 
   /* ---- snippets ---- */
   const snipForm = (s) => Co.form({ title: s ? ";" + s.name : "New snippet", intro: "Type ; and the name in a doc or a message to put the text in. Words in { } are blanks you fill in each time.", ok: s ? "Save" : "Add snippet", values: s || null, fields: [{ name: "name", label: "Name", required: true, max: 40, placeholder: "thanks" }, { name: "text", label: "Text", type: "area", required: true, max: 5000, placeholder: "Thank you for your order, {name}. We deliver on {day}." }], submit: async (f, all) => { if (s) await post("/snippets/" + s.id, { ...all, version: s.version }, "PATCH"); else await post("/snippets", all); SNIPS = null; Co.said(s ? "Snippet saved" : "Snippet added"); } });
@@ -301,10 +288,11 @@
   }
 
   /* ---- the page ---- */
-  function draw(el, r) { if (r.id === "files") drawFiles(el, r); else if (r.id === "snippets") drawSnips(el); else if (r.id === "forms") drawForms(el); else if (r.id === "find") drawFind(el, r); else if (r.id.startsWith("form/")) { const [, id, edit] = r.id.split("/"); if (id === "new" || edit) drawBuilder(el, id === "new" ? "" : id); else drawForm(el); } else if (!r.id) drawDocs(el); }
+  function draw(el, r) { if (r.id === "snippets") drawSnips(el); else if (r.id === "forms") drawForms(el); else if (r.id === "find") drawFind(el, r); else if (r.id.startsWith("form/")) { const [, id, edit] = r.id.split("/"); if (id === "new" || edit) drawBuilder(el, id === "new" ? "" : id); else drawForm(el); } else if (!r.id) drawDocs(el); }
   Co.page("docs", { title: "Docs", icon: "docs", get draw() { return live ? undefined : draw; }, async render(el, r) {
     if (DOC.test(r.id)) return onePage(el, r); shut();
-    if (!r.id) { gone = !!r.q.get("gone"); const got = await api("/docs" + Co.qs({ gone: gone || "" })); docs = got.items; total = got.total; } else if (r.id === "files") files = (await api("/docs/files")).files; else if (r.id === "snippets") await snippets(true); else if (r.id === "find") { const q = r.q.get("q") || ""; hits = q ? await api("/docs/find" + Co.qs({ q, limit: 60 })).then((x) => ({ ...x, all: x.items })) : { all: [] }; }
+    if (r.id === "files") { const q = r.q.toString(); location.replace("#/files" + (q ? "?" + q : "")); return; }   /* where the files were before they got a page of their own */
+    if (!r.id) { gone = !!r.q.get("gone"); const got = await api("/docs" + Co.qs({ gone: gone || "" })); docs = got.items; total = got.total; } else if (r.id === "snippets") await snippets(true); else if (r.id === "find") { const q = r.q.get("q") || ""; hits = q ? await api("/docs/find" + Co.qs({ q, limit: 60 })).then((x) => ({ ...x, all: x.items })) : { all: [] }; }
     else if (r.id === "forms" || r.id.startsWith("form/")) { forms = await api("/docs/forms"); const [, id, edit] = r.id.split("/"); if (id === "new") { if (!draft || draft.id) draft = { title: "", intro: "", target: "customers", questions: [{ ...blankQ(), label: "Name", to: "name", required: true }, { ...blankQ("phone"), label: "Phone", to: "phone" }] }; } else if (id) { one = await api("/docs/forms/" + enc(id)); if (edit && draft?.id !== id) draft = structuredClone(one.form); Look.context({ kind: "forms", id, name: one.form.title }); } } else throw new Co.Fail("There is no doc with that address.", 404);
     draw(el, r);
   } });

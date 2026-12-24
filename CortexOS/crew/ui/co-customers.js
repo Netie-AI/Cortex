@@ -72,7 +72,8 @@
   }
 
   async function bringIn() {
-    const n = await api("/company/numbers").catch(() => null), space = n?.space_id;
+    let why = ""; const n = await api("/company/numbers").catch((e) => { if (e.status !== 409) why = e.message; return null; }), space = n?.space_id;
+    if (why) { Co.said(why); return; }
     if (!space) { Co.said("No business data is loaded yet. Start on the Set up page.", { text: "Set up", run: () => Co.go("setup") }); return; }
     const got = await api("/company/import", { json: { space_id: space } }), found = rows(got, "proposals").filter((c) => c.action === "add"), box = document.getElementById("coBox");
     if (!found.length) { Co.said("No new customers were found in your business data."); return; }

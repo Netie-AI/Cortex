@@ -7,6 +7,7 @@ belongs to one person, and a chat that was cleared or put away is not found at a
 
 from __future__ import annotations
 
+import html
 import io
 import json
 import re
@@ -84,19 +85,29 @@ def docs_again(files: Files) -> find_index.Source:
     return source
 
 
+def slides_in(data: bytes) -> tuple[list[str], str]:
+    """(the words of each slide, why there are none). Each paragraph is a line of its own."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as pack:
+            slides = [i for i in pack.infolist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", i.filename)]
+            if sum(i.file_size for i in slides) > 30_000_000:
+                return [], "Too large to read the words in it."
+            slides.sort(key=lambda i: int(re.sub(r"\D", "", i.filename)))
+            raw = [pack.read(i).decode("utf-8", "replace") for i in slides]
+    except (zipfile.BadZipFile, OSError, ValueError, RuntimeError, NotImplementedError):
+        return [], "This file is damaged and could not be read."
+    pages = []
+    for page in raw:
+        lines = ("".join(re.findall(r"<a:t(?:\s[^>]*)?>([^<]*)</a:t>", para)).strip() for para in re.findall(r"<a:p\b.*?</a:p>", page, re.S))
+        pages.append(html.unescape("\n".join(x for x in lines if x)))
+    return pages, ""
+
+
 def words_in(name: str, data: bytes) -> tuple[str, str]:
     """(the words in a file, why there are none). The reading itself is ``gather_read``'s, with its limits."""
     if name.lower().endswith((".pptx", ".pptm")):
-        try:
-            with zipfile.ZipFile(io.BytesIO(data)) as pack:
-                slides = [i for i in pack.infolist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", i.filename)]
-                if sum(i.file_size for i in slides) > 30_000_000:
-                    return "", "Too large to read the words in it."
-                slides.sort(key=lambda i: int(re.sub(r"\D", "", i.filename)))
-                pages = [" ".join(re.findall(r"<a:t>([^<]*)</a:t>", pack.read(i).decode("utf-8", "replace"))) for i in slides]
-            return "\n".join(pages).replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">"), ""
-        except (zipfile.BadZipFile, OSError, ValueError, RuntimeError, NotImplementedError):
-            return "", "This file is damaged and could not be read."
+        pages, why = slides_in(data)
+        return "\n".join(pages), why
     try:
         got = gather_read.read(name, data)
     except gather_read.ReadError as exc:
@@ -127,7 +138,7 @@ def made_files(cursor: str) -> find_index.Batch:
             words = words_in(r["name"], service.path(r["id"]).read_bytes())[0]
         except (outputs.OutputError, OSError):
             words = ""
-        fresh.append({"kind": "file", "id": f"made-{r['id']}", "title": r["name"], "text": words, "where": "Files", "go": "docs/files?q=" + r["name"], "at": r["created_at"], "who_may_see": [r["private_to"]] if r["private_to"] else None})
+        fresh.append({"kind": "file", "id": f"made-{r['id']}", "title": r["name"], "text": words, "where": "Files", "go": f"files/made-{r['id']}", "at": r["created_at"], "who_may_see": [r["private_to"]] if r["private_to"] else None})
     at["n"] = rows[-1]["n"] if rows else at["n"]
     return fresh, [], json.dumps(at), len(rows) == 20
 
@@ -146,7 +157,7 @@ def gathered_files(gathered: Callable[[], Any]) -> find_index.Source:
             return [], [], cursor, False
         with store._db() as db:
             rows = db.execute("SELECT n, id, name, text, created FROM sources WHERE n > ? ORDER BY n LIMIT 50", (at["n"],)).fetchall()
-        fresh = [{"kind": "file", "id": f"set-{r['id']}", "title": r["name"], "text": r["text"], "where": "Files, from Set up", "go": "docs/files?q=" + r["name"], "at": r["created"]} for r in rows]
+        fresh = [{"kind": "file", "id": f"set-{r['id']}", "title": r["name"], "text": r["text"], "where": "Files, from Set up", "go": f"files/set-{r['id']}", "at": r["created"]} for r in rows]
         at["n"] = rows[-1]["n"] if rows else at["n"]
         return fresh, [], json.dumps(at), len(rows) == 50
 

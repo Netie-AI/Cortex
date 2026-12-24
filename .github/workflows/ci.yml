@@ -29,7 +29,7 @@ jobs:
       - name: Install (full + dev)
         run: |
           python -m pip install --upgrade pip wheel
-          pip install -e ".[full,dev]"
+          pip install -e ".[full,dev,scans]"
 
       - name: Ruff
         run: ruff check CortexOS packages/cortex_contract scripts tests/packaging tests/contract
@@ -108,13 +108,14 @@ jobs:
 
   crew-tests:
     # The tests of Crew, dealt out over four machines: file 1 to the first, file 2 to the second, and so on.
+    # The folder tests/test_crew is a part of its own: a list of *.py leaves it out, so until 2026-12-25 it ran nowhere.
     # They ran beside the others until 2026-12-23, when both together no longer fitted into 40 minutes.
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3]
+        part: [0, 1, 2, 3, folder]
     env:
       PACK: dms
       PYTHONUTF8: "1"
@@ -129,7 +130,7 @@ jobs:
       - name: Install (full + dev)
         run: |
           python -m pip install --upgrade pip wheel
-          pip install -e ".[full,dev]"
+          pip install -e ".[full,dev,scans]"
 
       - name: ffmpeg and a Chinese font (without them the video tests of Crew are skipped or fail)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
@@ -137,10 +138,11 @@ jobs:
       - name: Let Chromium use its own lock (without it the look at a finished page cannot start)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
-      - name: Pytest, part ${{ matrix.part }} of 0 to 3
+      - name: Pytest, part ${{ matrix.part }}
         run: |
           set -euo pipefail
-          mapfile -t files < <(ls tests/test_crew*.py | awk -v part=${{ matrix.part }} '(NR - 1) % 4 == part')
+          if [ "${{ matrix.part }}" = folder ]; then files=(tests/test_crew)
+          else mapfile -t files < <(ls tests/test_crew*.py | awk -v part=${{ matrix.part }} '(NR - 1) % 4 == part'); fi
           test "${#files[@]}" -gt 0 || { echo "::error::no files in this part"; exit 1; }
           echo "${#files[@]} of $(ls tests/test_crew*.py | wc -l) files"
           python -m pytest "${files[@]}" -q --tb=short

@@ -326,7 +326,6 @@ def test_crew_freeroute_header_is_ignored_until_the_flag(
     from CortexOS.crew.config import CrewSettings
     from CortexOS.crew.server import create_app
 
-    monkeypatch.setattr(openvault, "ingest_cursor_from_files", lambda root=None: {"ok": False})
     monkeypatch.setattr(openvault, "push_env_keys", lambda: {"ok": True, "skipped": True})
     monkeypatch.setattr(openvault, "disable_seeded_cortex_primary", lambda: {"ok": True})
     monkeypatch.setattr(openvault, "list_vault_keys", lambda **kw: [])

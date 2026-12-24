@@ -25,9 +25,11 @@ from CortexOS.crew import (
     care_faults,
     docs_find,
     file_peek,
+    file_tools,
     helper_chat,
     helper_kinds,
     laptop,
+    model_words,
     netie_routes,
     outputs,
     pointer_bridge,
@@ -37,7 +39,7 @@ from CortexOS.crew import (
     table_calc,
 )
 from CortexOS.crew.activity_routes import customer_gate
-from CortexOS.crew.config import active_provider
+from CortexOS.crew.config import active_provider, why_no_model
 from CortexOS.crew.workspace import MAX_BYTES, SpaceWorkspace, WorkspaceError, workspace_for
 
 if TYPE_CHECKING:
@@ -187,12 +189,16 @@ def _free_name(path: Path) -> Path:
 
 
 def _save_readable(ws: SpaceWorkspace, path: Path, data: bytes) -> dict[str, Any]:
-    """Save, and give an Excel workbook CSV copies that a helper can read.
+    """Save, and give what is no plain text a copy that a helper can read: Excel a CSV of each sheet, and a PDF, a scan, a
+    picture, slides, Word and mail a text copy and a CSV of each table. A file that cannot be read is kept all the same, with the reason.
 
     Which files are copies is written down beside the workspace. A new copy of the workbook
     takes its old sheet copies away first, whether or not it can be read. A file that a
     person or a helper made or changed is not a copy: it is never removed or written over.
     """
+    suffix = path.suffix.lower()
+    # Read before the lock: a scan takes a while, and other people add files meanwhile.
+    read = file_tools.for_helper(path.name, data, TEXT_PART) if suffix in READ_WORDS or file_tools.kind_of(path.name, data) in READ_KINDS else None
     with _COPIES_LOCK:
         saved = _save(ws, path, data)
         record = ws.root.parent / "sheet_copies.json"
@@ -201,8 +207,10 @@ def _save_readable(ws: SpaceWorkspace, path: Path, data: bytes) -> dict[str, Any
         copies.pop(saved["path"], None)  # uploaded under a copy's name: now the person's own
         out = saved
         try:
-            if path.suffix.lower() in {".xlsx", ".xlsm"}:
-                out = {**saved, **_make_copies(ws, path, saved["path"], copies)}
+            if suffix in {".xlsx", ".xlsm"} or read is not None or any(c["book"] == saved["path"] for c in copies.values()):
+                out = {**saved, **_make_copies(ws, path, saved["path"], copies, read)}
+                if read is not None:
+                    out["tell"] = _tell(saved["path"], out)
         finally:
             if copies != before:
                 handle, tmp = tempfile.mkstemp(dir=record.parent, prefix="copies-")
@@ -210,6 +218,17 @@ def _save_readable(ws: SpaceWorkspace, path: Path, data: bytes) -> dict[str, Any
                     json.dump(copies, put)
                 os.replace(tmp, record)
         return out
+
+
+#: No plain text. A web page and a text file can be read as they are.
+READ_KINDS, READ_WORDS = frozenset({"pdf", "picture", "slides", "mail"}), frozenset({".docx", ".doc", ".rtf"})
+TEXT_PART = 200 * 1024  # a helper opens files up to MAX_BYTES; a longer text comes in several
+
+
+def _tell(path: str, saved: dict[str, Any]) -> str:
+    """One line for the message that goes to the helper: the file, what to read in its place, and what is wrong with it."""
+    copies = f"to read: {', '.join(saved['made'][:12])}" if saved["made"] else "no copy to read"
+    return f"{path} ({copies}{'. ' + saved['note'][:600] if saved['note'] else ''})"
 
 
 def _added(ws: SpaceWorkspace, path: Path, data: bytes) -> dict[str, Any]:
@@ -221,7 +240,7 @@ def _added(ws: SpaceWorkspace, path: Path, data: bytes) -> dict[str, Any]:
 
 
 def _make_copies(
-    ws: SpaceWorkspace, path: Path, book: str, copies: dict[str, dict[str, str]]
+    ws: SpaceWorkspace, path: Path, book: str, copies: dict[str, dict[str, str]], read: tuple[dict[str, bytes], list[str]] | None = None
 ) -> dict[str, Any]:
     old = [rel for rel, c in copies.items() if c["book"] == book]
     gone, notes = [], []
@@ -237,24 +256,27 @@ def _make_copies(
         except FileNotFoundError:
             continue
         except (WorkspaceError, OSError):
-            notes.append(f"The old sheet copy {rel} could not be removed. Do not use it.")
+            notes.append(f"The old copy {rel} could not be removed. Do not use it.")
     made: list[str] = []
-    try:
-        texts = sheets.to_csv(path)
-    except sheets.SheetError as exc:
-        texts = {}
-        notes.insert(0, str(exc))
-    for name, text in texts.items():
+    raws: dict[str, bytes] = {}
+    if read is not None:
+        raws, told = read
+        notes[:0] = told
+    elif path.suffix.lower() in {".xlsx", ".xlsm"}:
+        try:
+            raws = {name: text.encode("utf-8") for name, text in sheets.to_csv(path).items()}
+        except sheets.SheetError as exc:
+            notes.insert(0, str(exc))
+    for name, raw in raws.items():
         want = path.with_name(name)
         target = _free_name(want)
-        raw = text.encode("utf-8")
         rel = _save(ws, target, raw)["path"]
         copies[rel] = {"book": book, "sha": hashlib.sha256(raw).hexdigest()}
         made.append(rel)
         if target != want:
-            notes.append(f"There is already another file called {name}, so this sheet was saved as {target.name}.")
+            notes.append(f"There is already another file called {name}, so {'this copy' if read is not None else 'this sheet'} was saved as {target.name}.")
     if left := [rel for rel in gone if rel not in made]:
-        notes.append(f"Old sheet copies removed: {', '.join(left)}.")
+        notes.append(f"Old {'copies' if read is not None else 'sheet copies'} removed: {', '.join(left)}.")
     return {"made": made, "note": " ".join(notes)}
 
 
@@ -290,11 +312,14 @@ def _model_status() -> dict[str, Any]:
         return {
             "model": None,
             "model_ok": False,
-            "model_detail": "No AI model is connected yet, so bots cannot answer.",
+            "model_detail": why_no_model() or "No AI model is connected yet, so bots cannot answer.",
         }
     # A model id is a name, never an address. Show the label if someone set a URL.
     odd = "://" in provider.model or "@" in provider.model
     name = provider.label if odd else provider.model
+    if model_words.STAND_IN in provider.model:
+        said = f"Simulated: {model_words.STAND_IN} answers by simple rules. It is no AI."
+        return {"model": name, "model_ok": True, "model_detail": said, "simulated": True}
     return {"model": name, "model_ok": True, "model_detail": f"Bots are set to use {name}."}
 
 

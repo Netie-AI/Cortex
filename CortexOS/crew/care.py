@@ -381,6 +381,7 @@ DATABASES = {
     "machines.db": "what an hour of a machine costs, its hours, and what waits for it",
     "stock-try.db": "a made-up warehouse to try",
     "web.db": "what was looked up online, and the pages behind each claim",
+    "ask.db": "what people asked about their files, each for themselves",
     "skills.db": "skills",
     "signin.db": "who may sign in",
     "find.db": "the index of the one search",
@@ -467,9 +468,13 @@ def _answers_at_default() -> dict[str, str]:
 
 
 def _model(store: CareStore, deep: bool) -> dict[str, str]:
+    from CortexOS.crew import model_words
     from CortexOS.crew.config import resolve_providers
 
-    if any(p.active for p in resolve_providers()):
+    active = next((p for p in resolve_providers() if p.active), None)
+    if active is not None and model_words.STAND_IN in active.model:
+        return _said("warn", f"{model_words.STAND_IN} is set up. It answers by simple rules and is no AI.", "It is for tests and for showing the app. Add the company's key for real work.")
+    if active is not None:
         return _said("ok", "An AI model is set up. This page does not call it, because a call costs money.")
     return _said("bad", "No AI model is set up, so helpers cannot answer.", "Add the company's key, or start the model service.")
 

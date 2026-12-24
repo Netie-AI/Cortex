@@ -35,7 +35,7 @@ def test_upsert_skipped_when_openvault_disabled(monkeypatch) -> None:
             raise AssertionError("must not hit the vault when CREW_OPENVAULT=0")
 
     monkeypatch.setattr(openvault.httpx, "Client", Boom)
-    out = openvault.upsert_env_key("CURSOR_API_KEY", "sk-test-not-real")
+    out = openvault.upsert_env_key("XAI_API_KEY", "sk-test-not-real")
     assert out["ok"] is False
     assert out["detail"] == "CREW_OPENVAULT=0"
     assert called == []
@@ -65,39 +65,30 @@ def test_upsert_uses_keyvault_endpoint(monkeypatch) -> None:
                         {
                             "ok": True,
                             "action": "created",
-                            "key": {"id": "k1", "provider": "custom", "label": "CURSOR_API_KEY"},
+                            "key": {"id": "k1", "provider": "custom", "label": "XAI_API_KEY"},
                         }
                     ],
                 },
             )
 
     monkeypatch.setattr(openvault.httpx, "Client", Client)
-    out = openvault.upsert_env_key("CURSOR_API_KEY", "sk-test-not-real")
+    out = openvault.upsert_env_key("XAI_API_KEY", "sk-test-not-real")
     assert out["ok"] is True
     assert out["id"] == "k1"
     assert out["provider"] == "custom"
     assert seen[0][0].endswith("/api/keyvault/upsert")
-    assert seen[0][1]["env_key"] == "CURSOR_API_KEY"
+    assert seen[0][1]["env_key"] == "XAI_API_KEY"
     assert "sk-test-not-real" not in str(out)
 
 
-def test_ingest_cursor_from_keys_json(tmp_path, monkeypatch) -> None:
+def test_a_cursor_key_is_never_stored_as_a_model_key(monkeypatch) -> None:
+    """It used to be found on disk and put in the vault with a chat address that does not exist."""
     monkeypatch.setenv("CREW_OPENVAULT", "1")
-    monkeypatch.delenv("CURSOR_API_KEY", raising=False)
-    (tmp_path / "data" / "crew").mkdir(parents=True)
-    (tmp_path / "data" / "crew" / "keys.json").write_text(
-        '{"CURSOR_API_KEY": "sk-from-file"}', encoding="utf-8"
-    )
-    monkeypatch.setattr(
-        openvault,
-        "upsert_env_key",
-        lambda key, secret: {"ok": True, "id": "k2", "label": key, "chars_in": len(secret)},
-    )
-    out = openvault.ingest_cursor_from_files(tmp_path)
-    assert out["ok"] is True
-    assert out["source"] == "keys.json"
-    assert out["chars"] == len("sk-from-file")
-    assert "sk-from-file" not in str(out)
+    monkeypatch.setattr(openvault.httpx, "Client", None)  # any request would fail here
+    out = openvault.upsert_env_key("CURSOR_API_KEY", "sk-test-not-real")
+    assert out["ok"] is False and "coding jobs" in out["detail"]
+    assert "sk-test-not-real" not in str(out)
+    assert not hasattr(openvault, "ingest_cursor_from_files")
 
 
 def test_disable_seeded_cortex_primary(monkeypatch) -> None:

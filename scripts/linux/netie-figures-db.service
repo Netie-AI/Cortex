@@ -1,0 +1,48 @@
+# The database for the figures, for a Linux computer without Docker.
+# Steps: docs/INSTALL_ONE_APP.md, part C. The app itself is cortex-crew.service.
+#
+# NOT TRIED under systemd yet: the command was run by hand, the unit was only read and checked by systemd-analyze.
+#
+# Nothing in the repo installs this file. It needs PostgreSQL 16 (Debian and Ubuntu: apt install postgresql-16). It is a database of
+# its own in /var/lib/netie-figures/db. It has no port, and never touches a Postgres that this computer runs already.
+#
+# It runs under the app's account, because both read the words that the parts show each other in /var/lib/netie-between,
+# and it cannot see the app's own data. /etc/cortex-crew/parts.env is only there after a restore: it names NETIE_DATA.
+
+[Unit]
+Description=The database for the figures (business data of the one Netie app)
+After=network.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+KillSignal=SIGINT
+User=cortex-crew
+Group=cortex-crew
+WorkingDirectory=/opt/cortex
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/tmp
+Environment=NETIE_BETWEEN=/var/lib/netie-between NETIE_FIGURES=/var/lib/netie-figures
+EnvironmentFile=-/etc/cortex-crew/parts.env
+ExecStart=/opt/cortex/.venv/bin/python -m CortexOS.crew.app_parts db --bin /usr/lib/postgresql/16/bin
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=60
+
+# Confinement
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+PrivateTmp=true
+InaccessiblePaths=-/var/lib/cortex-crew
+StateDirectory=netie-figures netie-between
+StateDirectoryMode=0700
+
+# Caps
+MemoryMax=1G
+MemorySwapMax=0
+CPUQuota=200%
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target

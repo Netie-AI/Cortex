@@ -85,8 +85,6 @@ program and another one for the data.
        systemctl enable --now cortex-crew
        curl -fsS http://127.0.0.1:8020/crew/bots/status
 
-   The note in that file names `/health`. Crew does not have that address; use the one above.
-
 4. Do not open the port to the network. People reach it over Tailscale or another private network, with a proxy in front that
    speaks https, and only with sign-in on (`CREW_SIGNIN=1`, when this version has it). Care says whether sign-in is on.
 
@@ -98,16 +96,11 @@ program and another one for the data.
 
    A name that is not on the list gets the answer 421. The log then says which name it was.
 
-From an image: CI builds `ghcr.io/netie-ai/cortex` with the tags `main` and the full commit. That image starts
-Cortex on port 8010, not Crew. The same image can run Crew when the command is replaced. Use the commit as the tag, so that
-you know what runs, and tell Crew the commit, because it cannot read its own tag:
+With Docker or on a NAS: `docs/INSTALL_ONE_APP.md` in the code. `Dockerfile.app` and `compose.app.yml` make one app of Crew and the
+slide maker, with sign-in on, port 8020 on this computer only, and everything of the company in one volume. The same page has the
+backup, the update and the way back for it, and the steps without Docker.
 
-       docker run -d --name netie-crew --network host -v /srv/netie/data:/data \
-         -e CREW_AUDIENCE=customer -e CREW_DATA_DIR=/data -e NETIE_REVISION=<full commit> \
-         ghcr.io/netie-ai/cortex:<full commit> python -m CortexOS.crew --host 127.0.0.1 --port 8021
-
-The image runs as user 1200, so that user must own `/srv/netie/data`. Its built-in health check looks at port 8010 and will say
-unhealthy here; add `--no-healthcheck`. This way was written from the Dockerfile and was not run when this guide was made.
+The image `ghcr.io/netie-ai/cortex`, which CI builds, starts Cortex on port 8010 and not Crew.
 
 ## Install on a Windows laptop
 
@@ -189,7 +182,9 @@ right. For the model, write one message to a helper.
 
 ## Back up and restore
 
-Everything of the company in Crew is in `CREW_DATA_DIR`. The loaded tables are in DMS and need a backup of their own.
+Everything of the company in Crew is in `CREW_DATA_DIR`. The loaded tables are in DMS. Where DMS runs hidden
+beside the app (`docs/INSTALL_ONE_APP.md`), `scripts/app/figures.py save` first copies them and the backup below takes that copy along: the command is
+in that page. A DMS that somebody runs by itself needs a backup of its own.
 
 Back up, also while Crew runs:
 
@@ -412,6 +407,7 @@ Files of saved work in the data folder:
 | `machines.db` | what an hour of a machine costs, its hours, and what waits for it |
 | `stock-try.db` | a made-up warehouse to try |
 | `web.db` | what was looked up online, and the pages behind each claim |
+| `ask.db` | what people asked about their files, each for themselves |
 | `skills.db` | skills |
 | `signin.db` | who may sign in |
 | `find.db` | the index of the one search |
@@ -472,6 +468,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `ANTHROPIC_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
 | `CEREBRAS_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
 | `CORTEX_COMPUTER_CONTROL` | `config.py` |
+| `CORTEX_PROFILE` | `app_parts.py` |
 | `CREW_AIRGPT_URL` | `appshell.py`, `assign_router.py` |
 | `CREW_ALLOW_OLLAMA` | `config.py` |
 | `CREW_ANTHROPIC_BASE_URL` | `config.py`, `keys.py` |
@@ -489,9 +486,10 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_COMPUTERS_TOKEN_FILE` | `computers.py` |
 | `CREW_CONTEXT_BUDGET_TOKENS` | `compact.py` |
 | `CREW_CONTROL_URL` | `appshell.py` |
-| `CREW_CURSOR_BASE_URL` | `config.py`, `keys.py`, `openvault.py` |
-| `CREW_CURSOR_MODEL` | `config.py`, `keys.py`, `openvault.py` |
-| `CREW_DATA_DIR` | `config.py` |
+| `CREW_CURSOR_BASE_URL` | `keys.py` |
+| `CREW_CURSOR_JOBS` | `connections_cursor.py` |
+| `CREW_CURSOR_MODEL` | `keys.py`, `openvault.py` |
+| `CREW_DATA_DIR` | `care_backup.py`, `config.py` |
 | `CREW_DECK_URL` | `care.py`, `outputs.py` |
 | `CREW_DEEPSEEK_BASE_URL` | `config.py`, `keys.py` |
 | `CREW_DEEPSEEK_MODEL` | `config.py`, `keys.py` |
@@ -505,6 +503,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_ENGINE_URL` | `appshell.py`, `care.py`, `config.py` |
 | `CREW_FACTS_PROVE_URL` | `facts_prove.py` |
 | `CREW_FFMPEG` | `video.py` |
+| `CREW_FIGURES_DOOR` | `figures_door.py` |
 | `CREW_FILM_FONT` | `film_draw.py`, `video.py` |
 | `CREW_FREEROUTE_WORKERS` | `freeroute.py` |
 | `CREW_GH_ORG` | `estate.py`, `github.py` |
@@ -536,7 +535,6 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_PORT` | `config.py`, `pointer_hands.py` |
 | `CREW_PROVIDER` | `config.py`, `keys.py` |
 | `CREW_RESUME_RUNS` | `runtime.py` |
-| `CREW_ROOT` | `openvault.py` |
 | `CREW_ROUTINES` | `bots.py` |
 | `CREW_RUNTIME` | `board.py` |
 | `CREW_RUNTIME_BACKEND` | `config.py` |
@@ -554,20 +552,29 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_VIDEO_WORKERS` | `video.py` |
 | `CREW_VOICE_DIR` | `film_voice.py` |
 | `CREW_XAI_MODEL` | `config.py`, `keys.py` |
-| `CURSOR_API_KEY` | `config.py`, `keys.py`, `openvault.py` |
+| `CURSOR_API_KEY` | `keys.py`, `openvault.py` |
 | `DEEPSEEK_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
 | `DMS_API_KEY` | `engine_bridge.py` |
+| `DMS_API_KEYS` | `app_parts.py` |
 | `DMS_L2_ENABLED` | `l2_serve.py` |
+| `DMS_OPS_DB` | `app_parts.py` |
+| `DMS_REFUSE_DEMO_KEYS` | `app_parts.py` |
 | `GOOGLE_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
 | `GROQ_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
 | `MISTRAL_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
+| `NETIE_BETWEEN` | `app_parts.py` |
 | `NETIE_CARE_CODE` | `care_mcp.py` |
 | `NETIE_CARE_URL` | `care_mcp.py` |
+| `NETIE_DATA` | `app_parts.py` |
 | `NETIE_DAY_TOKENS` | `netie_loop.py` |
+| `NETIE_DB_PORT` | `app_parts.py` |
+| `NETIE_FIGURES` | `app_parts.py` |
+| `NETIE_FIGURES_DB` | `app_parts.py` |
 | `NETIE_HANDS_DIR` | `laptop_link.py` |
 | `NETIE_REVISION` | `care.py` |
 | `OPENAI_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
 | `OPENROUTER_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
+| `PACK` | `app_parts.py` |
 | `XAI_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
 
 ## Limits
@@ -612,6 +619,31 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/apps/{app_id}/{way}` | POST | `apps_routes.py` |
 | `/crew/apps/{app_id}` | DELETE, GET, PATCH | `apps_routes.py` |
 | `/crew/apps` | GET, POST | `apps_routes.py` |
+| `/crew/ask/answers/{answer}/make/{kind}` | GET, POST | `ask_routes.py` |
+| `/crew/ask/answers/{answer}/sources/{n}` | GET | `ask_routes.py` |
+| `/crew/ask/chats/{chat}/ask` | POST | `ask_routes.py` |
+| `/crew/ask/chats/{chat}/back` | POST | `ask_routes.py` |
+| `/crew/ask/chats/{chat}/files` | POST | `ask_routes.py` |
+| `/crew/ask/chats/{chat}/now` | GET | `ask_routes.py` |
+| `/crew/ask/chats/{chat}/own` | POST | `ask_routes.py` |
+| `/crew/ask/chats/{chat}/show` | POST | `ask_routes.py` |
+| `/crew/ask/chats/{chat}/stop` | POST | `ask_routes.py` |
+| `/crew/ask/chats/{chat}` | DELETE, GET, PATCH | `ask_routes.py` |
+| `/crew/ask/chats` | GET, POST | `ask_routes.py` |
+| `/crew/ask/files/{file}/back` | POST | `ask_routes.py` |
+| `/crew/ask/files/{file}/original` | GET | `ask_routes.py` |
+| `/crew/ask/files/{file}/picture` | GET | `ask_routes.py` |
+| `/crew/ask/files/{file}/place` | GET | `ask_routes.py` |
+| `/crew/ask/files/{file}` | DELETE, GET | `ask_routes.py` |
+| `/crew/ask/made/{made}` | GET | `ask_routes.py` |
+| `/crew/ask/state` | GET | `ask_routes.py` |
+| `/crew/bills/example` | POST | `bills_routes.py` |
+| `/crew/bills/{check_id}/findings` | GET | `bills_routes.py` |
+| `/crew/bills/{check_id}/lines` | GET | `bills_routes.py` |
+| `/crew/bills/{check_id}/messages` | GET | `bills_routes.py` |
+| `/crew/bills/{check_id}/{what}` | POST | `bills_routes.py` |
+| `/crew/bills/{check_id}` | DELETE, GET | `bills_routes.py` |
+| `/crew/bills` | GET, POST | `bills_routes.py` |
 | `/crew/bots/kinds` | GET | `bots_routes.py` |
 | `/crew/bots/propose` | POST | `bots_routes.py` |
 | `/crew/bots/status` | GET | `bots_routes.py` |
@@ -707,6 +739,10 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/constructor/say` | POST | `constructor_routes.py` |
 | `/crew/constructor/start` | POST | `constructor_routes.py` |
 | `/crew/constructor` | GET | `constructor_routes.py` |
+| `/crew/cursor/connect` | POST | `cursor_routes.py` |
+| `/crew/cursor/forget` | POST | `cursor_routes.py` |
+| `/crew/cursor/jobs/{job_id}/look` | POST | `cursor_routes.py` |
+| `/crew/cursor` | GET | `cursor_routes.py` |
 | `/crew/docs/figures` | GET | `docs_routes.py` |
 | `/crew/docs/files/{file_id}/back` | POST | `docs_routes.py` |
 | `/crew/docs/files/{file_id}/doc` | POST | `docs_routes.py` |
@@ -735,6 +771,13 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/docs/{doc_id}/versions` | GET | `docs_routes.py` |
 | `/crew/docs/{doc_id}` | DELETE, GET | `docs_routes.py` |
 | `/crew/docs` | GET, POST | `docs_routes.py` |
+| `/crew/files/{file_id}/back` | POST | `files_routes.py` |
+| `/crew/files/{file_id}/page/{n}` | GET | `files_routes.py` |
+| `/crew/files/{file_id}/private` | GET | `files_routes.py` |
+| `/crew/files/{file_id}/read` | GET | `files_routes.py` |
+| `/crew/files/{file_id}` | DELETE, GET | `files_routes.py` |
+| `/crew/files/{tool}` | POST | `files_routes.py` |
+| `/crew/files` | GET | `files_routes.py` |
 | `/crew/film/decks` | GET | `film_routes.py` |
 | `/crew/film/series` | GET, PUT | `film_routes.py` |
 | `/crew/film/shapes` | GET | `film_routes.py` |

@@ -173,8 +173,9 @@ _RULES = """\
 was done, saved, sent or checked unless a tool result here shows it.
 - Before you answer about an uploaded file, look with ws_ls and read it with ws_read. \
 CSV files, large ones too, can be calculated with table_calc. An Excel file has a CSV copy of \
-each sheet beside it, named "book_sheet.csv": use those. PDF and picture files cannot be read \
-here: say so and ask for a CSV or text copy.
+each sheet beside it, named "book_sheet.csv": use those. A PDF, scan, photo, slides, \
+Word file or mail has a text copy beside it, "name_text.md", and a CSV of each table, "name_table.csv": read those, and \
+say which figures it marks to check. With no copy it could not be read: say why and ask for another version.
 - For questions about the company's own sales, invoices, customers or stock, look in \
 business_figures first. Use ask_business for what is not there. If ask_business has no answer, \
 ask it once more in simpler words before you tell the person.
@@ -350,10 +351,10 @@ def fit_specs(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "Comes back early when one of them asks you something."
             )
         out.append(spec)
-    from CortexOS.crew import company_app, netie_loop, questions
+    from CortexOS.crew import company_app, connections_cursor, netie_loop, questions
 
     asks = [business_ask.SPEC] if business_ask.configured() else []
-    out = [*out, table_calc.SPEC, *asks, *company_app.specs(), *([questions.SPEC] if leads else [])]
+    out = [*out, table_calc.SPEC, *asks, *company_app.specs(), *connections_cursor.specs(), *([questions.SPEC] if leads else [])]
     return netie_loop.fit_room(out, leads=leads) if netie_loop.in_room() else out
 
 

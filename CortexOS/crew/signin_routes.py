@@ -291,7 +291,7 @@ def install(app: FastAPI, crew: CrewApp) -> None:
 
     for address, name in FILES.items():
         serve(address, name)
-    for address in ("/", "/app"):
+    for address in ("/", "/desk", "/app"):
         _knows_who(app, address)
     app.add_middleware(signin.Gate, store=store, answers=answers(crew))
     if code := store.new_setup_code():

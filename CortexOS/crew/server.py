@@ -11,12 +11,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import ipaddress
+import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
 from CortexOS.crew import (
@@ -24,6 +25,7 @@ from CortexOS.crew import (
     care_faults,
     check_routes,
     companies,
+    figures_door,
     hosts,
     laptop_routes,
     netie_routes,
@@ -40,6 +42,7 @@ from CortexOS.crew.bots import RoutineLoop
 from CortexOS.crew.bots_routes import build_bots_router
 from CortexOS.crew.company_app import build_company_app
 from CortexOS.crew.config import CrewSettings, load_settings, resolve_providers
+from CortexOS.crew.cursor_routes import build_cursor_router
 from CortexOS.crew.engine_bridge import EngineBridge
 from CortexOS.crew.events import EventBus
 from CortexOS.crew.keys import public_fields
@@ -62,7 +65,7 @@ CALLER_KEY_RULE = (
 _LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
 # The company pages: one script each, served beside app.js.
 COMPANY_PAGES = (
-    "links", "today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "bots", "netie", "schedule", "care", "trail", "film", "docs-edit", "docs", "mail", "vault", "calendar", "tables", "when", "web", "skills", "past", "laptop", "stock3d", "stock", "apps", "computers", "flows", "constructor", "check", "machines",
+    "links", "today", "ask", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "bots", "netie", "schedule", "care", "trail", "film", "docs-edit", "docs", "files", "bills", "mail", "vault", "calendar", "tables", "when", "web", "skills", "past", "laptop", "stock3d", "stock", "apps", "computers", "flows", "constructor", "check", "machines",
 )  # fmt: skip
 
 
@@ -164,6 +167,7 @@ class CrewApp:
         self.queue = JobQueue()
         self.leases = TicketLeaseLedger()
         self._fetch_warm: asyncio.Task[None] | None = None
+        self.figures_door: figures_door.Door | None = None
         self.routines = RoutineLoop(self)
 
     def mailbox_nonempty(self) -> bool:
@@ -214,11 +218,9 @@ class CrewApp:
     async def startup(self) -> None:
         from CortexOS.crew.openvault import (
             disable_seeded_cortex_primary,
-            ingest_cursor_from_files,
             push_env_keys,
         )
 
-        ingest_cursor_from_files(self.settings.data_dir.parent.parent)
         push_env_keys()
         disable_seeded_cortex_primary()
         from CortexOS.crew.board import ensure_skill_packs
@@ -238,8 +240,11 @@ class CrewApp:
         # continues from its last finished tool step (HARNESS-02).
         self.runtime.resume_interrupted()
         self.routines.start()
+        self.figures_door = figures_door.open_door(self.runtime._llm)
 
     async def shutdown(self) -> None:
+        if self.figures_door is not None:
+            await asyncio.to_thread(self.figures_door.close)
         await self.routines.stop()
         if self._fetch_warm is not None:
             self._fetch_warm.cancel()
@@ -1406,6 +1411,7 @@ def create_app(
     app.include_router(build_router(crew))
     app.include_router(build_bots_router(crew))
     app.include_router(laptop_routes.build_laptop_router(crew))
+    app.include_router(build_cursor_router(crew))
     app.include_router(build_company_app(crew, vault_client.Named(crew.settings.data_dir)))
 
     @app.get("/v1/belt")
@@ -1418,13 +1424,18 @@ def create_app(
     tokens = crew.settings.ui_dir / "tokens.css"
     manifest = crew.settings.ui_dir / "appshell.webmanifest"
 
-    @app.get("/")
+    @app.get("/desk")
     async def root() -> Any:
         if index.is_file():
             return FileResponse(index)
         return JSONResponse(
             {"ok": False, "detail": "UI file missing (CortexOS/crew/ui/index.html)"}, 503
         )
+
+    @app.get("/")
+    async def front() -> Any:
+        """One address, one app: a customer opens the app here, and the operator's desk stays at /desk."""
+        return RedirectResponse("/app", 303, {"Cache-Control": "no-store"}) if bots.customer_mode() else await root()
 
     @app.get("/crew.css")
     async def crew_css() -> Any:
@@ -1467,7 +1478,7 @@ def create_app(
     customer_file("app.js", "text/javascript")
     customer_file("shell.js", "text/javascript")
     customer_file("company.css", "text/css")
-    for style in ("co-team", "co-bots", "co-netie", "co-schedule", "co-care", "co-trail", "co-film", "co-docs", "co-mail", "co-vault", "co-calendar", "co-tables", "co-web", "co-skills", "co-past", "co-laptop", "co-stock", "co-apps", "co-computers", "co-flows", "co-constructor", "co-links", "co-check", "co-machines"):
+    for style in ("co-team", "co-bots", "co-netie", "co-schedule", "co-care", "co-trail", "co-film", "co-docs", "co-files", "co-bills", "co-mail", "co-vault", "co-calendar", "co-tables", "co-web", "co-ask", "co-skills", "co-past", "co-laptop", "co-stock", "co-apps", "co-computers", "co-flows", "co-constructor", "co-links", "co-check", "co-machines"):
         customer_file(f"{style}.css", "text/css")
     for page in ("company", *(f"co-{p}" for p in COMPANY_PAGES)):
         customer_file(f"{page}.js", "text/javascript")
@@ -1498,6 +1509,9 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=None)
     args = parser.parse_args()
 
+    # Care listens to these logs too, and Python shows a warning by itself only while nobody listens.
+    # Without this the first owner never sees the setup code where the sign-in page says it is.
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s:     %(message)s")
     settings = load_settings()
     port = args.port or settings.port
     # With sign-in on, only CREW_TRUSTED_PROXY says whose forwarded headers count.

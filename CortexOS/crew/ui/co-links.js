@@ -207,7 +207,7 @@
   doc.addEventListener("focusin", (e) => { if (e.target.matches?.("textarea[data-links]")) at(e.target); });
 
   /* ---- the page of a thing that has no page of its own ---- */
-  const LISTS = { tasks: "tasks", deals: "deals", people: "customers", notes: "customers", accounts: "customers", projects: "plan", orders: "stock/orders", items: "stock/items", places: "stock", files: "docs/files", docs: "docs", questions: "messages", figures: "numbers" };
+  const LISTS = { tasks: "tasks", deals: "deals", people: "customers", notes: "customers", accounts: "customers", projects: "plan", orders: "stock/orders", items: "stock/items", places: "stock", files: "files", docs: "docs", questions: "messages", figures: "numbers" };
   Co.page("thing", { title: "Details", icon: "list", up: (r) => LISTS[r.id.split("/")[0]] || "today", async render(el, r) {
     const ref = r.id; if (!REF.test(ref)) throw new Co.Fail("There is nothing at this address.", 404); const d = await api("/links/about" + Co.qs({ ref }));
     if (d.hidden || d.lost) throw new Co.Fail(d.lost ? "It could not be read just now. Try again in a moment." : "It is somebody's own, or it is not here.", 404);

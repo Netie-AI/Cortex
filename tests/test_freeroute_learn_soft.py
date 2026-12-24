@@ -897,7 +897,6 @@ def _crew_settings(tmp_path: Path) -> CrewSettings:
 
 
 def _mute_key_api(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(openvault, "ingest_cursor_from_files", lambda root=None: {"ok": False})
     monkeypatch.setattr(openvault, "push_env_keys", lambda: {"ok": True, "skipped": True})
     monkeypatch.setattr(openvault, "disable_seeded_cortex_primary", lambda: {"ok": True})
     monkeypatch.setattr(openvault, "list_vault_keys", lambda **kw: [])

@@ -1,6 +1,8 @@
 # Back up and restore
 
-Everything of the company in Crew is in `CREW_DATA_DIR`. The loaded tables are in DMS and need a backup of their own.
+Everything of the company in Crew is in `CREW_DATA_DIR`. The loaded tables are in DMS. Where DMS runs hidden
+beside the app (`docs/INSTALL_ONE_APP.md`), `scripts/app/figures.py save` first copies them and the backup below takes that copy along: the command is
+in that page. A DMS that somebody runs by itself needs a backup of its own.
 
 Back up, also while Crew runs:
 

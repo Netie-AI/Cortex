@@ -167,10 +167,11 @@ async def test_claude_code_declares_lane_and_refuses_live_ssh(
 async def test_cursor_cloud_handoff_and_human_stop_execute(
     rig, monkeypatch: pytest.MonkeyPatch, armed_openvault
 ) -> None:
-    _live_vault(
-        monkeypatch,
-        {"cursor": _vault_row("cursor", "CURSOR_API_KEY")},
-    )
+    # A key row in the vault arms nothing any more; the company's own connection does.
+    _live_vault(monkeypatch, {"cursor": _vault_row("cursor", "CURSOR_API_KEY")})
+    row_only = await dispatch(rig.runtime, {"destination": "cursor_cloud", "brief": "review the PR"})
+    assert row_only["ok"] is False and "switched off" in row_only["detail"]
+    monkeypatch.setattr("CortexOS.crew.connections_cursor.connected", lambda: True)
     handoff = await dispatch(
         rig.runtime,
         {"destination": "cursor_cloud", "brief": "review the PR"},

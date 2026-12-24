@@ -42,7 +42,7 @@
   }
   const into = () => {
     const to = new URLSearchParams(location.search).get("to") || ""; if (/^\/apps\/[a-z0-9-]+\/$/.test(to)) return location.replace(to);
-    const desk = new URLSearchParams(location.search).get("to") === "desk"; location.replace((desk ? "/" : "/app") + (location.hash.startsWith("#/") ? location.hash : "")); };
+    const desk = new URLSearchParams(location.search).get("to") === "desk"; location.replace((desk ? "/desk" : "/app") + (location.hash.startsWith("#/") ? location.hash : "")); };
 
   function door(title, lead, ...kids) {
     const now = new Date(); document.body.classList.add("door--one"); document.title = `${title} - Netie Crew`;
@@ -89,7 +89,7 @@
   async function account(me) {
     document.body.classList.remove("door--one"); document.title = "Your account - Netie Crew";
     const folk = h("div", {}, h("p", { class: "mute" }, "Reading")), ai = h("div", {}, h("p", { class: "mute" }, "Reading")), owner = me.role === "owner";
-    leaf.replaceChildren(h("div", { class: "leaf__top" }, h("div", { class: "leaf__m" }, h("b", {}, "Netie Crew")), h("div", { class: "leaf__b" }, h("a", { class: "back", href: "/app" }, "Back to Crew"), h("h1", {}, me.name), h("p", { class: "lead" }, `${ROLE[me.role]}. ${CAN[me.role]}.`), h("div", { class: "acts" }, btn("Sign out", () => act(async () => { await api("/out", "POST"); location.replace("/signin"); })), btn("Sign out everywhere", () => sure("Sign out everywhere?", "Every browser and phone where you are signed in has to sign in again, this one too.", "Sign out everywhere", async () => { await api("/out-everywhere", "POST"); location.replace("/signin"); }))),
+    leaf.replaceChildren(h("div", { class: "leaf__top" }, h("div", { class: "leaf__m" }, h("b", {}, "Netie Crew")), h("div", { class: "leaf__b" }, h("a", { class: "back", href: "/app" }, "Back to Netie"), h("h1", {}, me.name), h("p", { class: "lead" }, `${ROLE[me.role]}. ${CAN[me.role]}.`), h("div", { class: "acts" }, h("a", { class: "btn btn--main", href: "/app" }, "Open Netie"), btn("Sign out", () => act(async () => { await api("/out", "POST"); location.replace("/signin"); })), btn("Sign out everywhere", () => sure("Sign out everywhere?", "Every browser and phone where you are signed in has to sign in again, this one too.", "Sign out everywhere", async () => { await api("/out-everywhere", "POST"); location.replace("/signin"); }))),
       h("details", {}, h("summary", {}, "Change password"), form([h("input", { type: "email", value: me.email, autocomplete: "username", hidden: true }), secret("old", "Password now"), secret("new", "New password", true)], "Change password", async (v) => { await api("/password", "POST", v); said("Password changed. Your other browsers are signed out."); })))),
       ...(owner ? [line("People", folk), line("AI for helpers", ai)] : []));
     if (owner) await Promise.all([people(folk, me), brain(ai)].map((p) => p.catch((e) => said(e.message))));

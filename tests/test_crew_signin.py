@@ -263,7 +263,8 @@ def test_a_person_opening_a_page_is_shown_the_door_and_a_script_gets_a_code(app:
     c = visitor(app)
     page = c.get("/app", headers={"accept": "text/html"})
     assert page.status_code == 303 and page.headers["location"] == "/signin"
-    assert c.get("/", headers={"accept": "text/html"}).headers["location"] == "/signin?to=desk"
+    assert c.get("/", headers={"accept": "text/html"}).headers["location"] == "/signin"
+    assert c.get("/desk", headers={"accept": "text/html"}).headers["location"] == "/signin?to=desk"
     assert c.get("/crew/bots").json() == {"detail": "Please sign in."}
     assert c.get("/healthz").json() == {"ok": True}
 
@@ -680,7 +681,7 @@ def test_every_page_of_the_app_opens_for_a_member_and_a_viewer(app: Any) -> None
                      "/crew/outputs/files", "/crew/activity"):
             assert who.get(path).status_code == 200, path
         assert who.get("/", headers={"accept": "text/html"}).headers["location"] == "/app"
-    assert "signin-app.js" in owner.get("/").text and "frame-ancestors" in owner.get("/app").headers["content-security-policy"]
+    assert "signin-app.js" in owner.get("/desk").text and "frame-ancestors" in owner.get("/app").headers["content-security-policy"]
 
 
 def test_a_care_door_is_reached_with_its_code_and_no_session(app: Any) -> None:
@@ -949,7 +950,7 @@ def test_the_pages_are_ascii_and_never_write_markup() -> None:
 
 def test_the_app_pages_learn_who_is_signed_in_only_when_it_is_on(app: Any) -> None:
     owner = owner_of(app)
-    for path in ("/app", "/"):
+    for path in ("/app", "/desk"):
         assert '<script src="/signin-app.js"></script>' in owner.get(path).text
     assert owner.get("/signin-app.js").status_code == 200
     for asset in re.findall(r'(?:src|href)="(/[^"]+)"', visitor(app).get("/signin").text):
@@ -959,3 +960,15 @@ def test_the_app_pages_learn_who_is_signed_in_only_when_it_is_on(app: Any) -> No
 def test_install_is_what_covers_the_app(env: pytest.MonkeyPatch, tmp_path: Path) -> None:
     env.setattr(signin_routes, "install", lambda app, crew: None)
     assert TestClient(make(tmp_path)).get("/crew/bots").status_code == 200
+
+
+def test_the_bare_address_opens_the_one_app_and_the_desk_has_its_own(env: pytest.MonkeyPatch, app: Any) -> None:
+    page, owner = {"accept": "text/html"}, owner_of(app)
+    ben, stranger = join(app, owner, "member", "Ben Ong"), visitor(app)
+    assert stranger.get("/", headers=page).headers["location"] == "/signin"
+    assert stranger.get("/desk", headers=page).headers["location"] == "/signin?to=desk"
+    assert [c.get("/", headers=page).headers["location"] for c in (owner, ben)] == ["/app", "/app"]
+    assert "operator" not in ben.get("/desk", headers=page).text and ben.get("/desk", headers=page).status_code == 403
+    assert owner.get("/desk", headers=page).status_code == 200
+    env.delenv("CREW_AUDIENCE")
+    assert owner.get("/", headers=page).status_code == 200

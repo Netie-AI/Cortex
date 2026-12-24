@@ -1,0 +1,26 @@
+# What the business data part (DMS, Netie-AI/dms at the commit in app-parts.txt) installs, with the bounds of its own Dockerfile and
+# packages. DMS has no lock file of its own, so the exact versions and hashes stand in figures.lock.txt, for Linux and Windows. Make it with:
+#   uv pip compile requirements/figures.in --generate-hashes --only-binary :all: --python-version 3.11 --universal -o requirements/figures.lock.txt
+# Versions stay when it is made again. When app-parts.txt names a newer DMS, compare this list with its Dockerfile first.
+alembic>=1.13
+attrs>=23.0
+cryptography>=42
+duckdb>=1.0,<2
+fastapi>=0.110
+httpx>=0.27
+numpy>=1.26,<3
+openpyxl>=3.1
+opentelemetry-api<1.46
+pillow>=10,<12
+psycopg[binary]>=3.1
+pyarrow>=14
+pydantic>=2.6
+pydantic-settings>=2.2
+PyMySQL>=1.1
+python-multipart>=0.0.9
+pytz>=2024.1
+PyYAML>=6.0
+scikit-learn>=1.4,<1.8
+sqlalchemy>=2.0
+sqlglot>=27.0.0,<28
+uvicorn[standard]>=0.27

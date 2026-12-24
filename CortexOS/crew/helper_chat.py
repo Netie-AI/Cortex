@@ -29,7 +29,7 @@ _DID: dict[str, tuple[str, bool]] = {
     "find_records": ("Looked in the company record", False), "read_customer": ("Read about a customer", False),
     "save_record": ("Saved to the company record", True), "add_task": ("Added a task", True), "my_tasks": ("Looked at the tasks", False),
     "plan_read": ("Read the plan", False), "plan_propose": ("Proposed a change to the plan", True),
-    "make_deck": ("Made slides", True), "make_workbook": ("Made a workbook", True), "forecast": ("Worked out a forecast", True),
+    "make_deck": ("Made slides", True), "make_workbook": ("Made a workbook", True), "forecast": ("Worked out a forecast", True), "match_bills": ("Matched orders, deliveries and bills", True),
     "draft_email": ("Wrote an email draft, not sent", True), "gathered_data": ("Looked at the data you loaded", False),
     "search_gathered_text": ("Searched the documents you loaded", False), "read_services_again": ("Read your online services again", True),
     "web_search": ("Searched the internet", False), "web_read": ("Read a web page", True), "web_collect": ("Collected a table from a website", True), "research": ("Researched a question", True),
@@ -44,6 +44,8 @@ _DID: dict[str, tuple[str, bool]] = {
     "flow_state": ("Looked at how the work is drawn", False),
     "computer_see": ("Looked at a web page", False),
     "computer_do": ("Worked on its computer", True),
+    "coding_job_start": ("Asked for a coding job", True),
+    "coding_job_look": ("Looked at a coding job", False),
     "computer_run": ("Ran a program on its computer", True),
     "computer_files": ("Used the files of its computer", False),
     "stock_find": ("Asked the warehouse", False),
@@ -214,7 +216,7 @@ class Chat:
                 close({"kind": "said", "id": m["id"], "seq": m["seq"], "at": at, "text": team_room._said(m["content"])[0], "good": m["id"] in good, "real": True})
             elif role == "system":
                 raw = str(m["content"] or "")
-                words = next((w for pattern, w in team_room._NOTES if pattern.search(raw)), "")
+                words = team_room.note_words(raw)
                 if words:
                     close()
                     out.append({"kind": "note", "id": m["id"], "at": at, "text": words, "retry": bool(re.search(r"failed|crashed|no model provider|not configured|picked up", raw, re.I))})

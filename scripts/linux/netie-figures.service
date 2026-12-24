@@ -1,0 +1,49 @@
+# What works out the figures, for a Linux computer without Docker.
+# Steps: docs/INSTALL_ONE_APP.md, part C. The app itself is cortex-crew.service.
+#
+# NOT TRIED under systemd yet: the command was run by hand, the unit was only read and checked by systemd-analyze.
+#
+# Nothing in the repo installs this file. It needs the DMS checkout /opt/dms at the commit in requirements/app-parts.txt, with the
+# packages of requirements/figures.lock.txt in /opt/dms/.venv. It listens on this computer only.
+#
+# It runs under the app's account, because both read the words that the parts show each other in /var/lib/netie-between,
+# and it cannot see the app's own data. /etc/cortex-crew/parts.env is only there after a restore: it names NETIE_DATA.
+
+[Unit]
+Description=What works out the figures (business data of the one Netie app)
+After=network.target netie-figures-db.service netie-gate.service
+Wants=netie-figures-db.service netie-gate.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=cortex-crew
+Group=cortex-crew
+WorkingDirectory=/opt/dms
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/tmp
+Environment=NETIE_BETWEEN=/var/lib/netie-between NETIE_FIGURES=/var/lib/netie-figures
+Environment=DMS_HOME=/opt/dms PYTHONPATH=/opt/cortex/packages
+EnvironmentFile=-/etc/cortex-crew/parts.env
+ExecStart=/opt/dms/.venv/bin/python /opt/cortex/scripts/app/figures.py start --port 8012 --engine 8011 --door 8013
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=60
+
+# Confinement
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+PrivateTmp=true
+InaccessiblePaths=-/var/lib/cortex-crew
+StateDirectory=netie-figures netie-between
+StateDirectoryMode=0700
+
+# Caps
+MemoryMax=2G
+MemorySwapMax=0
+CPUQuota=200%
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target

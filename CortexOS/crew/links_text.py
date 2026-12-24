@@ -101,7 +101,7 @@ def ref_of(address: str) -> str:
         return _id("places", q["at"]) if q.get("at") else ""
     if page == "plan":
         return _id("tasks", q["task"]) if q.get("task") else _id("projects", q.get("project", ""))
-    kind = {"customers": "accounts", "docs": "docs", "tables": "tables", "mail": "mail", "calendar": "events", "flows": "flows", "machines": "machines", "trail": "jobs", "apps": "apps", "films": "films", "messages": "helpers", "helpers": "helpers", "skills": "skills", "web": "web"}.get(page, "")
+    kind = {"customers": "accounts", "docs": "docs", "files": "files", "tables": "tables", "mail": "mail", "calendar": "events", "flows": "flows", "machines": "machines", "trail": "jobs", "apps": "apps", "films": "films", "messages": "helpers", "helpers": "helpers", "skills": "skills", "web": "web"}.get(page, "")
     if kind == "skills" and rest == "new" or kind == "films" and not rest or kind == "tables" and rest == "when":
         return ""
     return _id(kind, rest) if kind and rest else ""

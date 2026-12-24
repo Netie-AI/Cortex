@@ -27,6 +27,8 @@ from CortexOS.crew import (
     activity,
     apps,
     apps_routes,
+    ask_routes,
+    bills_routes,
     bots,
     business_ask,
     calendar_store,
@@ -36,6 +38,7 @@ from CortexOS.crew import (
     connections,
     docs_routes,
     docs_store,
+    files_routes,
     film,
     flow_make,
     gather,
@@ -80,7 +83,7 @@ FIGURES_SPEC: dict[str, Any] = {
         "parameters": {"type": "object", "properties": {"figure": {"type": "string"}}, "required": []},
     },
 }
-TOOL_NAMES = frozenset({FIGURES}) | stock.TOOL_NAMES | apps.TOOL_NAMES | computers_tools.TOOL_NAMES | flow_make.TOOL_NAMES | machines.TOOL_NAMES | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES | plan_book.TOOL_NAMES | netie_loop.TOOL_NAMES | docs_store.TOOL_NAMES | mail.TOOL_NAMES | calendar_store.TOOL_NAMES | tables_store.TOOL_NAMES | web_find.TOOL_NAMES | skills_store.TOOL_NAMES | past_work.TOOL_NAMES | film.TOOL_NAMES
+TOOL_NAMES = frozenset({FIGURES}) | stock.TOOL_NAMES | apps.TOOL_NAMES | computers_tools.TOOL_NAMES | flow_make.TOOL_NAMES | machines.TOOL_NAMES | bills_routes.TOOL_NAMES | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES | plan_book.TOOL_NAMES | netie_loop.TOOL_NAMES | docs_store.TOOL_NAMES | mail.TOOL_NAMES | calendar_store.TOOL_NAMES | tables_store.TOOL_NAMES | web_find.TOOL_NAMES | skills_store.TOOL_NAMES | past_work.TOOL_NAMES | film.TOOL_NAMES
 _gather: gather.GatherStore | None = None
 
 
@@ -146,7 +149,7 @@ def specs() -> list[dict[str, Any]]:
     if _gather is None:
         return []
     figures = [FIGURES_SPEC, *outputs.TOOLS, *film.TOOLS] if business_ask.configured() else []
-    return [*company.TOOLS, *plan_book.TOOLS, *docs_store.TOOLS, *mail.TOOLS, *calendar_store.TOOLS, *tables_store.TOOLS, *stock.TOOLS, *apps.TOOLS, *computers_tools.specs(), *flow_make.TOOLS, *machines.offered(), *web_find.specs(), *past_work.TOOLS, *gather.SPECS, *figures]
+    return [*company.TOOLS, *plan_book.TOOLS, *docs_store.TOOLS, *mail.TOOLS, *calendar_store.TOOLS, *tables_store.TOOLS, *stock.TOOLS, *apps.TOOLS, *computers_tools.specs(), *flow_make.TOOLS, *machines.offered(), *bills_routes.TOOLS, *web_find.specs(), *past_work.TOOLS, *gather.SPECS, *figures]
 
 
 def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None = None) -> str:
@@ -187,6 +190,8 @@ def _do(name: str, args: dict[str, Any], who: str) -> str:
         return flow_make.run_tool(name, args, who)
     if name in machines.TOOL_NAMES:
         return machines.run_tool(name, args, who)
+    if name in bills_routes.TOOL_NAMES:
+        return bills_routes.run_tool(name, args, who, private_to="" if outputs.giver() else netie_loop.owner_here())
     if name in computers_tools.TOOL_NAMES:
         return computers_tools.run_tool(name, args, who)
     if name in apps.TOOL_NAMES:
@@ -267,6 +272,7 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
         flows = flow_make.prepare(folder)
         plant = machines.prepare(folder)
         online = web_routes.prepare(folder)
+        asked = ask_routes.prepare(folder)
         past, star = past_work.prepare(folder), north_star.prepare(folder)
         flow_make.put(flows)  # first: a step that runs is let to its end while everything it reads and writes is still its own company's
         if not known:  # once: later chats say themselves which company they are for
@@ -279,6 +285,7 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
         outputs.put(files)
         docs_routes.put(docs)
         web_routes.put(online)
+        ask_routes.put(asked)
         past_work.put(past)
         north_star.put(star)
         tables_store.put(tables)
@@ -357,19 +364,27 @@ class _Views:
 _views = _Views()
 
 
-class _Build:
-    """Works each figure out once, a few at a time. One build runs at a time."""
+NO_ANSWER = "The AI model that works the figures out did not answer. Try again in a few minutes."
+NOT_NOW = "The business data could not work the figures out now. Try again in a few minutes. If it stays like this, look at Care."
 
-    def __init__(self, views: _Views) -> None:
-        self.views = views
+
+class _Build:
+    """Works each figure out once, a few at a time. One build runs at a time.
+
+    ``why_silent`` says why the AI model gave no answer, or '' when it does not know.
+    """
+
+    def __init__(self, views: _Views, why_silent: Callable[[], str] = str) -> None:
+        self.views, self.why_silent = views, why_silent
         self.lock = threading.Lock()
-        self.state: dict[str, Any] = {"running": False, "done": 0, "total": 0, "problems": 0, "space_id": ""}
+        #: ``why`` is one sentence for the person when figures are missing for a reason that is not in their files.
+        self.state: dict[str, Any] = {"running": False, "done": 0, "total": 0, "problems": 0, "why": "", "space_id": ""}
 
     def start(self, space_id: str, tiles: list[str]) -> dict[str, Any]:
         with self.lock:
             if self.state["running"]:
                 return dict(self.state)
-            self.state = {"running": True, "done": 0, "total": len(tiles), "problems": 0, "space_id": space_id}
+            self.state = {"running": True, "done": 0, "total": len(tiles), "problems": 0, "why": "", "space_id": space_id}
         threading.Thread(target=self._run, args=(space_id, tiles), daemon=True).start()
         return self.now()
 
@@ -378,7 +393,7 @@ class _Build:
             return dict(self.state)
 
     def _one(self, space_id: str, tile_id: str) -> None:
-        ok = False
+        ok, why = False, ""
         for _ in range(2):  # the model can slip once on a question it can answer
             try:
                 code, data, _kind = outputs._call(
@@ -386,19 +401,25 @@ class _Build:
                 )
             except OutputError as exc:
                 log.warning("figure %s: %s", tile_id, exc)
+                why = str(exc)
                 continue
-            ok = code < 300
-            if ok and (outputs._json(data) or {}).get("status") not in {"misfit", "model_unavailable"}:
+            said = (outputs._json(data) or {}).get("status")
+            silent = code < 300 and said == "model_unavailable"
+            ok, why = code < 300 and not silent, (self.why_silent() or NO_ANSWER) if silent else NOT_NOW
+            if ok and said != "misfit":
                 break
         with self.lock:
             self.state["done"] += 1
-            self.state["problems"] += not ok
+            if not ok:
+                self.state["problems"] += 1
+                self.state["why"] = why
 
     def _run(self, space_id: str, tiles: list[str]) -> None:
         try:
             with ThreadPoolExecutor(3) as pool:
                 list(pool.map(lambda t: self._one(space_id, t), tiles))
-            outputs._call("CREW_DMS_URL", f"/v1/business/{space_id}/insights", "The business data", {}, 240)
+            if not tiles or self.now()["problems"] < len(tiles):  # nobody to ask, so there is nothing to say about the figures
+                outputs._call("CREW_DMS_URL", f"/v1/business/{space_id}/insights", "The business data", {}, 240)
             self.views.get(space_id, now=True)
         except Exception as exc:  # the page shows the count; a dead thread must not leave it "running"
             log.warning("figures: %s", exc)
@@ -430,6 +451,8 @@ def _customer_only() -> None:
 
 def _space() -> str:
     space = os.environ.get(SPACE_ENV, "").strip()
+    if not os.environ.get("CREW_DMS_URL", "").strip():
+        raise HTTPException(503, gather.NO_SERVICE)
     if not space or not business_ask.configured():
         raise HTTPException(409, "No company data is loaded yet. Open Set up first.")
     return space
@@ -463,7 +486,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     data_dir = crew.settings.data_dir
     store = _gather = gather.GatherStore(data_dir, _audit, vault)
     views = _views = _Views()
-    build = _Build(views)
+    build = _Build(views, lambda: crew.figures_door.problem if crew.figures_door else "")
     whole = APIRouter()
     own = APIRouter(prefix="/crew", dependencies=[Depends(_customer_only)])
 
@@ -556,6 +579,8 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     whole.include_router(build_links_router(crew, figures=lambda: views.peek(os.environ.get(SPACE_ENV, "").strip()) if business_ask.configured() else None, gathered=lambda: store))
     whole.include_router(build_check_router(crew, figures=figures))
     whole.include_router(docs_routes.build_docs_router(crew, figures=figures, gathered=lambda: store))
+    whole.include_router(files_routes.build_files_router(crew))
+    whole.include_router(bills_routes.build_bills_router())
     whole.include_router(build_calendar_router(crew))
     whole.include_router(build_tables_router(crew))
     whole.include_router(build_stock_router(crew))
@@ -564,6 +589,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     when.hands(lambda: [{"id": b["id"], "name": b["name"]} for b in bots.BotStore(crew.store).bots()], _give_to(crew))
     whole.include_router(build_computers_router(crew, clock=customer_mode()))
     whole.include_router(web_routes.build_web_router(crew))
+    whole.include_router(ask_routes.build_ask_router(crew))
     whole.include_router(skills_routes.build_skills_router(crew))
     whole.include_router(build_past_router(crew, figures=figures))
     whole.include_router(gather_router)

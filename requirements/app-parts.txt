@@ -1,0 +1,4 @@
+# The parts of the one Netie app that live in repositories of their own, each at the commit it was tried with.
+# name, address, commit. scripts/laptop/start-netie-app.ps1 reads this file; docs/INSTALL_ONE_APP.md names it.
+deck-engine https://github.com/Netie-AI/deck-engine 46d474b1c71018f40113e22dcab2de428a6a9748
+dms https://github.com/Netie-AI/dms a55d41b00ce8d8932e88460e9a4bd44960095728
