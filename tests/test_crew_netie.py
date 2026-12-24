@@ -834,3 +834,19 @@ def test_every_file_is_ascii_and_the_space_is_the_invented_one() -> None:
     for path in [*root.glob("netie_*.py"), *root.glob("ui/co-netie.*"), Path(__file__)]:
         assert path.read_text(encoding="utf-8").isascii(), path.name
     assert SPACE == "tembusu_warehouse"
+
+
+@pytest.mark.parametrize("scrap", ["_calls:1", "tool_calls: 2", "", "assistant tool_calls:"])
+def test_a_scrap_of_call_syntax_is_never_an_answer(world: Any, scrap: str) -> None:
+    """Seen live on 25 Dec 2026: the draft was made and the person read '_calls:1'."""
+    w = world()
+    w.model.room = [scrap, "The draft is in Mail. Read it, then press Send."]
+    w.say("Netie, write the reminder")
+    assert w.ask("GET", "/netie/room")["messages"][-1]["text"] == "The draft is in Mail. Read it, then press Send."
+    w.model.room = [scrap, scrap]
+    w.say("Netie, and again")
+    last = w.ask("GET", "/netie/room")["messages"][-1]
+    assert last["kind"] == "netie" and "could not write the summary" in last["text"]
+    w.model.room = ["OK"]
+    w.say("Netie, thanks")
+    assert w.ask("GET", "/netie/room")["messages"][-1]["text"] == "OK"

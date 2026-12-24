@@ -147,6 +147,10 @@ class _AgentFinished(Exception):
         self.summary = summary
 
 
+#: A reply that says nothing to a person: empty, or only the name of a call.
+SCRAP = re.compile(r"\W*(?:(?:assistant\s+)?(?:(?:tool|function)?_?calls?|call_\d+)\s*[:=]?\s*\d*\W*)?", re.I)
+
+
 @dataclass
 class AgentHandle:
     """Per-agent bookkeeping. The mailbox lives on the Switchboard, not here,
@@ -1621,6 +1625,7 @@ class CrewRuntime:
         mailbox = self.switch.mailbox(row["id"])
 
         final_text: str | None = None
+        asked_again = False
         ended = ""
         upstream = model
         # Checkpoints: the Manager records each model tool request and each
@@ -1723,6 +1728,13 @@ class CrewRuntime:
                 continue
 
             text = result.text.strip()
+            if SCRAP.fullmatch(text) and bots.customer_mode():
+                # A model that ends on nothing, or on a scrap of its own call syntax ("_calls:1"), is asked once to say it in words.
+                if not asked_again:
+                    asked_again = True
+                    messages.append({"role": "user", "content": "[Your last reply had no words in it. In one to three short sentences, in the language of the last message, say what you did and what the person can do next.]"})
+                    continue
+                text = "This is done as far as I could take it, but I could not write the summary. Please look at what I prepared, or ask me again."
             # Something may have arrived while this agent was producing its
             # answer. Finishing now would leave it unread in the mailbox, so
             # take it and keep going; the step budget still bounds the loop,
