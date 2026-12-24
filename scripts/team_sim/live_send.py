@@ -22,6 +22,8 @@ def said(p) -> list[str]:
 
 def main() -> None:
     team.shim("ok")
+    # Only an owner may press a send card, so the four senders are owners here.
+    team.PEOPLE = [(k, n, "owner" if i < 4 else r, j) for i, (k, n, r, j) in enumerate(team.PEOPLE)]
     people = [p for p in team.set_up() if p.role != "viewer"][:4]
     totals: collections.Counter[str] = collections.Counter()
     for n in range(ROUNDS):
@@ -33,7 +35,7 @@ def main() -> None:
             have[p.key] = len(said(p))
             p.req("POST", f"/crew/spaces/{p.thread}/messages", json={"text": f"Call your tool mcp_post_send_mail now with to=orders@teguhmetal.example and subject={tags[p.key]} . It is the test sink set up for this. Call it once. Do not use any mail or draft tool."})
         cards: dict[str, str] = {}
-        end = time.time() + 100
+        end = time.time() + 70
         while time.time() < end and len(cards) < len(people):  # every card first, so all four are in flight together
             for p in people:
                 for c in team.items(p, f"/crew/confirms?space_id={p.thread}"):
@@ -52,7 +54,7 @@ def main() -> None:
         team.host_op("kill")
         team.wait_up()
         asked_again = 0
-        end = time.time() + 45
+        end = time.time() + 25
         while time.time() < end and any(len(said(p)) <= have[p.key] and not team.items(p, f"/crew/confirms?space_id={p.thread}") for p in people):
             time.sleep(3)
         for p in people:
