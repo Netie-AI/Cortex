@@ -263,7 +263,8 @@ def test_a_person_opening_a_page_is_shown_the_door_and_a_script_gets_a_code(app:
     c = visitor(app)
     page = c.get("/app", headers={"accept": "text/html"})
     assert page.status_code == 303 and page.headers["location"] == "/signin"
-    assert c.get("/", headers={"accept": "text/html"}).headers["location"] == "/signin?to=desk"
+    assert c.get("/", headers={"accept": "text/html"}).headers["location"] == "/signin"
+    assert c.get("/desk", headers={"accept": "text/html"}).headers["location"] == "/signin?to=desk"
     assert c.get("/crew/bots").json() == {"detail": "Please sign in."}
     assert c.get("/healthz").json() == {"ok": True}
 

@@ -230,6 +230,7 @@ class World:
         outputs.live.set_brand("Tembusu Office Supply", ["#0D6B5B"])
         mail._parts.model, mail._parts.model_ready = (script if model else None), None
         self.mail, self.bots, self.company = mail, bots, company
+        mail.stop()  # a worker that an app of an earlier test left running would send before the test does
         self.ids = seed_record() if seed else {}
         if seed:
             seed_mail(self.host, self.now)
