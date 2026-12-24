@@ -199,14 +199,14 @@ def status(app: Any, task: str) -> str:
 
 def test_pins_stay_after_a_reload(open_: Any) -> None:
     page = open_("business", 1280, "tools")
-    pin = page.locator(".tool", has_text="Warehouse").locator(".tool__pin")
+    pin = page.locator(".tool", has_text="Deals").locator(".tool__pin")
     pin.click()
-    page.wait_for_function("() => [...document.querySelectorAll('#rail a')].some((a) => a.checkVisibility() && a.dataset.page === 'stock')")
+    page.wait_for_function("() => [...document.querySelectorAll('#rail a')].some((a) => a.checkVisibility() && a.dataset.page === 'deals')")
     page.reload()
-    page.wait_for_selector("#rail a[data-page=stock]")
-    assert "Warehouse" in in_menu(page)
-    page.locator(".tool", has_text="Warehouse").locator(".tool__pin").click()
-    page.wait_for_function("() => ![...document.querySelectorAll('#rail a')].some((a) => a.checkVisibility() && a.dataset.page === 'stock')")
+    page.wait_for_selector("#rail a[data-page=deals]")
+    assert "Deals" in in_menu(page)
+    page.locator(".tool", has_text="Deals").locator(".tool__pin").click()
+    page.wait_for_function("() => ![...document.querySelectorAll('#rail a')].some((a) => a.checkVisibility() && a.dataset.page === 'deals')")
 
 
 @pytest.mark.parametrize("width", [390, 1280])
