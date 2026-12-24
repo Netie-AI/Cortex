@@ -467,9 +467,13 @@ def _answers_at_default() -> dict[str, str]:
 
 
 def _model(store: CareStore, deep: bool) -> dict[str, str]:
+    from CortexOS.crew import model_words
     from CortexOS.crew.config import resolve_providers
 
-    if any(p.active for p in resolve_providers()):
+    active = next((p for p in resolve_providers() if p.active), None)
+    if active is not None and model_words.STAND_IN in active.model:
+        return _said("warn", f"{model_words.STAND_IN} is set up. It answers by simple rules and is no AI.", "It is for tests and for showing the app. Add the company's key for real work.")
+    if active is not None:
         return _said("ok", "An AI model is set up. This page does not call it, because a call costs money.")
     return _said("bad", "No AI model is set up, so helpers cannot answer.", "Add the company's key, or start the model service.")
 

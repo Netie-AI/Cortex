@@ -33,13 +33,15 @@ leaves the crew, and it picks one of two paths:
 
 from __future__ import annotations
 
-import json
+import asyncio
 import logging
 import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
+
+from CortexOS.crew import model_words
 
 log = logging.getLogger(__name__)
 
@@ -49,7 +51,20 @@ PATH_DIRECT = "direct"
 
 
 class LLMError(RuntimeError):
-    pass
+    """The model did not answer. The first line is for the person, the rest for whoever looks into it.
+
+    ``kind`` is one of ``model_words``' kinds, or '' for a refusal that names its own reason.
+    ``wait_s`` is how long the service asked us to wait, when it said so.
+    """
+
+    def __init__(self, text: str = "", *, kind: str = "", wait_s: float | None = None) -> None:
+        super().__init__(text)
+        self.kind = kind
+        self.wait_s = wait_s
+
+    @property
+    def plain(self) -> str:
+        return str(self).split("\n", 1)[0]
 
 
 @dataclass
@@ -57,10 +72,14 @@ class ToolCall:
     id: str
     name: str
     args: dict[str, Any]
+    #: What is wrong with the arguments the model wrote. A call with a problem is never run.
+    problem: str = ""
 
 
 @dataclass
 class LLMResult:
+    """One answer. A model's private reasoning is left out on purpose: see ``_without_thinking``."""
+
     text: str = ""
     tool_calls: list[ToolCall] = field(default_factory=list)
     finish_reason: str = ""
@@ -242,7 +261,7 @@ def record_usage(result: LLMResult, *, route: str = "") -> dict[str, Any]:
 def _rewrite_grok_fast(model: str) -> str:
     raw = (model or "").strip()
     if "grok" in raw.lower() and "fast" in raw.lower():
-        return "openai/grok-4.6"
+        return "xai/grok-4.6"
     return raw
 
 
@@ -257,8 +276,8 @@ def _label_for_model(model: str) -> str:
         return ""
     if raw.startswith("openvault/"):
         return "openvault"
-    if "grok" in raw.lower():
-        return "cursor"
+    if raw.lower().startswith("grok"):
+        return "xai"
     prefix = raw.split("/", 1)[0].lower()
     return _MODEL_PREFIX_TO_LABEL.get(prefix, "")
 
@@ -278,6 +297,10 @@ def _refuse_unconfigured(row: Any, pick: str) -> None:
 
         detail = str(freeroute_arming().get("detail") or "not armed")
         raise LLMError(f"OpenVault connector refused: {detail} (no silent fallback)")
+    from CortexOS.crew.config import why_no_model
+
+    if row.label == "openai-compatible" and (why := why_no_model()):
+        raise LLMError(why)
     raise LLMError(
         f"provider '{pick}' is not configured ({row.source or 'unarmed'}); no silent fallback"
     )
@@ -306,12 +329,7 @@ def _route_from_row(row: Any, model_s: str) -> Route:
     connector = _connector_for(row)
     chosen = model_s or row.model
     if connector == "openvault" and not chosen.startswith("openvault/"):
-        if row.label == "cursor" and not model_s:
-            from CortexOS.crew.openvault import cursor_model
-
-            chosen = "openvault/" + cursor_model()
-        else:
-            chosen = "openvault/" + chosen.removeprefix("openvault/")
+        chosen = "openvault/" + chosen
     return Route(
         label=row.label,
         model=chosen,
@@ -329,10 +347,17 @@ def resolve_route(*, provider: str | None = None, model: str | None = None) -> R
     an optional litellm / OpenVault model string. A selected host that is unset
     or whose connector is down raises :class:`LLMError` with the reason.
     """
-    from CortexOS.crew.config import active_provider, resolve_providers
+    from CortexOS.crew.config import (
+        CURSOR_IS_NO_MODEL,
+        active_provider,
+        resolve_providers,
+        why_no_model,
+    )
 
     pick = _norm_provider(provider or "")
     model_s = _rewrite_grok_fast(model or "")
+    if pick == "cursor":
+        raise LLMError(CURSOR_IS_NO_MODEL)
     chain = resolve_providers()
 
     if not pick and model_s:
@@ -358,7 +383,8 @@ def resolve_route(*, provider: str | None = None, model: str | None = None) -> R
     active = active_provider(chain)
     if active is None:
         raise LLMError(
-            "no model provider configured (set CREW_PROVIDER / CREW_MODEL, an *_API_KEY,"
+            why_no_model()
+            or "no model provider configured (set CREW_PROVIDER / CREW_MODEL, an *_API_KEY,"
             " start OpenVault on :5000, or run Ollama); no silent fallback"
         )
     _assert_connector(active)
@@ -391,14 +417,37 @@ def _litellm() -> Any:
     return litellm
 
 
-def _parse_args(raw: str | None) -> dict[str, Any]:
-    if not raw:
-        return {}
-    try:
-        parsed = json.loads(raw)
-        return parsed if isinstance(parsed, dict) else {}
-    except (TypeError, ValueError):
-        return {}
+def _call(call_id: str, name: str, raw: Any, finish_reason: str) -> ToolCall:
+    args, problem = model_words.tool_args(raw, finish_reason)
+    return ToolCall(id=call_id, name=name, args=args, problem=problem)
+
+
+def failed(kind: str, detail: str, *, model: str = "", api_base: str | None = None, wait_s: float | None = None) -> LLMError:
+    """The sentence for the person, and under it the technical line, without a key in it."""
+    said = model_words.sentence(kind, model=model, api_base=api_base, wait_s=wait_s)
+    return LLMError(f"{said}\n{_redact(detail)}", kind=kind, wait_s=wait_s)
+
+
+def checked(result: LLMResult, *, api_base: str | None = None) -> LLMResult:
+    """An answer without a word and without a tool call is no answer."""
+    if result.text.strip() or result.tool_calls:
+        return result
+    kind = model_words.empty_kind(result.finish_reason)
+    detail = f"empty answer ({result.model or 'unknown model'}, finish_reason={result.finish_reason or 'none'})"
+    raise failed(kind, detail, model=result.model, api_base=api_base)
+
+
+def _without_thinking(model: str, api_base: str | None) -> dict[str, Any]:
+    """Extra body fields that turn DeepSeek's thinking off.
+
+    It is on by default there. With tools, every later request must then carry the
+    ``reasoning_content`` of all earlier turns, or it is a 400
+    (https://api-docs.deepseek.com/guides/thinking_mode/). Crew rebuilds earlier turns from the
+    conversation the person sees, and that never holds a model's private reasoning. So keeping it
+    would mean storing it. Thinking also spends the same ``max_tokens`` as the answer, and Crew's
+    limits are made for answers.
+    """
+    return {"thinking": {"type": "disabled"}} if model_words.is_deepseek(model, api_base) else {}
 
 
 async def chat(
@@ -411,7 +460,11 @@ async def chat(
     timeout: int = 180,
     stream_cb: Callable[[str], Awaitable[None]] | None = None,
 ) -> LLMResult:
-    """The one model call. FreeRoute unless ``CREW_DEMO_DIRECT=1`` (module doc)."""
+    """The one model call. FreeRoute unless ``CREW_DEMO_DIRECT=1`` (module doc).
+
+    A service that is busy or broken for a moment, or sends back nothing at all, is asked once
+    more: the same one, and only before a word was heard.
+    """
     path = call_path(model)
     log.info(
         "crew llm call path=%s model=%s base=%s",
@@ -419,40 +472,117 @@ async def chat(
         model,
         _base_host(api_base) if path == PATH_DIRECT else "openvault",
     )
-    try:
+    spoke = False
+
+    async def heard(text: str) -> None:
+        nonlocal spoke
+        spoke = True
+        if stream_cb is not None:
+            await stream_cb(text)
+
+    async def once() -> LLMResult:
         if path == PATH_FREEROUTE:
             from CortexOS.crew import openvault as ov
 
-            return await ov.chat(
-                messages,
-                tools=tools,
-                max_tokens=max_tokens,
-                timeout=timeout,
-                model=freeroute_model(model),
-            )
-        litellm = _litellm()
-        kwargs: dict[str, Any] = {
-            "model": model,
-            "messages": messages,
-            "max_tokens": max_tokens,
-            "timeout": timeout,
-            "num_retries": 1,
-        }
-        if tools:
-            kwargs["tools"] = tools
-        if api_base:
-            kwargs["api_base"] = api_base
-        if stream_cb is None:
-            response = await litellm.acompletion(**kwargs)
-            return _from_response(litellm, response, model)
-        return await _streamed(litellm, kwargs, model, stream_cb)
+            try:
+                return await ov.chat(
+                    messages,
+                    tools=tools,
+                    max_tokens=max_tokens,
+                    timeout=timeout,
+                    model=freeroute_model(model),
+                )
+            except LLMError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - a transport must not end a run without words
+                detail = f"model call failed ({model}, {path}): {type(exc).__name__}: {exc}"
+                raise failed(
+                    model_words.kind_of_exception(exc), detail, model=freeroute_model(model), wait_s=getattr(exc, "retry_after_s", None)
+                ) from None
+        return await _direct(
+            model, messages, tools, api_base, max_tokens, timeout, heard if stream_cb is not None else None
+        )
+
+    try:
+        return await once()
     except LLMError as exc:
-        raise LLMError(_redact(exc)) from exc
+        pause = _pause(exc, path)
+        if spoke or pause is None:
+            raise _clean(exc) from None
+    # Nothing was said and no tool was asked for, so nothing can happen twice. The same model again.
+    log.warning("crew llm: the same model once more in %.0fs (%s)", pause, path)
+    await asyncio.sleep(pause)
+    try:
+        return await once()
+    except LLMError as exc:
+        raise _clean(exc) from None
+
+
+AGAIN_AFTER_S = 2.0
+
+
+def _pause(exc: LLMError, path: str) -> float | None:
+    """How long to wait before the one more try, or None when there is none.
+
+    OpenVault has already tried every key it may use, so there only a wait that it named counts.
+    """
+    if exc.kind == model_words.EMPTY:
+        return 0.0
+    if exc.kind not in model_words.AGAIN:
+        return None
+    if exc.wait_s is not None:
+        return exc.wait_s if exc.wait_s <= model_words.LONGEST_WAIT_S else None
+    return AGAIN_AFTER_S if path == PATH_DIRECT else None
+
+
+def _clean(exc: LLMError) -> LLMError:
+    return LLMError(_redact(exc), kind=exc.kind, wait_s=exc.wait_s)
+
+
+async def _direct(
+    model: str,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None,
+    api_base: str | None,
+    max_tokens: int,
+    timeout: int,
+    stream_cb: Callable[[str], Awaitable[None]] | None,
+) -> LLMResult:
+    """The test and demo path (``CREW_DEMO_DIRECT=1``): one call to one provider, through litellm."""
+    kwargs: dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "max_tokens": max_tokens,
+        "timeout": timeout,
+        "num_retries": 0,  # ``chat`` tries once more itself, so that a wait we were given is kept
+        "max_retries": 0,
+    }
+    if tools:
+        kwargs["tools"] = tools
+    if api_base:
+        kwargs["api_base"] = api_base
+    if extra := _without_thinking(model, api_base):
+        # litellm drops the field for a model it does not know to think, so each format needs its own way in.
+        in_anthropics = {**extra, "allowed_openai_params": ["thinking"]}
+        kwargs.update(in_anthropics if model.startswith("anthropic/") else {"extra_body": extra})
+    try:
+        litellm = _litellm()
+        if stream_cb is None:
+            result = _from_response(litellm, await litellm.acompletion(**kwargs), model)
+        else:
+            result = await _streamed(litellm, kwargs, model, stream_cb)
     except Exception as exc:  # noqa: BLE001 - every provider fails differently
+        answered = getattr(getattr(exc, "response", None), "headers", None)
+        wait_s = model_words.wait_from(getattr(exc, "litellm_response_headers", None) or answered)
         # ``from None``: a provider exception can carry the request headers.
-        raise LLMError(
-            _redact(f"model call failed ({model}, {path}): {type(exc).__name__}: {exc}")
+        raise failed(
+            model_words.kind_of_exception(exc),
+            f"model call failed ({model}, {PATH_DIRECT}): {type(exc).__name__}: {exc}",
+            model=model,
+            api_base=api_base,
+            wait_s=wait_s,
         ) from None
+    return checked(result, api_base=api_base)
 
 
 def _from_response(litellm: Any, response: Any, model: str) -> LLMResult:
@@ -461,10 +591,11 @@ def _from_response(litellm: Any, response: Any, model: str) -> LLMResult:
     calls: list[ToolCall] = []
     for tc in getattr(message, "tool_calls", None) or []:
         calls.append(
-            ToolCall(
-                id=tc.id or f"call_{len(calls)}",
-                name=tc.function.name or "",
-                args=_parse_args(tc.function.arguments),
+            _call(
+                tc.id or f"call_{len(calls)}",
+                tc.function.name or "",
+                tc.function.arguments,
+                choice.finish_reason or "",
             )
         )
     usage = getattr(response, "usage", None)
@@ -525,7 +656,7 @@ async def _streamed(
                     slot["args"] += fn.arguments
 
     calls = [
-        ToolCall(id=slot["id"] or f"call_{i}", name=slot["name"], args=_parse_args(slot["args"]))
+        _call(slot["id"] or f"call_{i}", slot["name"], slot["args"], finish)
         for i, slot in sorted(pending.items())
     ]
     return LLMResult(

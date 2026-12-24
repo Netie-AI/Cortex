@@ -30,6 +30,7 @@ USES: dict[str, tuple[str, tuple[str, ...]]] = {
     "calendar": ("The calendar, as suggestions", ("calendar_read", "calendar_free", "calendar_suggest")),
     "tables": ("Your tables, as suggestions", ("table_list", "table_read", "table_suggest")),
     "own_computer": ("A computer of its own, sends only with your yes", ("computer_see", "computer_do", "computer_run", "computer_files")),
+    "coding": ("Coding jobs at Cursor, asks you each time", ("coding_job_start", "coding_job_look")),
     "flows": ("Draw work as steps, run by you", ("flow_make", "flow_state")),
     "apps": ("Make pages and small tools, as drafts", ("app_make", "app_state")),
     "stock": ("The warehouse, as suggestions", ("stock_find", "stock_read", "stock_suggest")),

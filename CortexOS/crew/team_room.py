@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from CortexOS.crew import a2a, activity, bots, life
+from CortexOS.crew import a2a, activity, bots, life, model_words
 from CortexOS.crew.config import active_provider
 from CortexOS.crew.store import CrewStore
 
@@ -78,6 +78,8 @@ _DOING = {
     "app_state": "Looking at the pages",
     "flow_make": "Drawing the work",
     "flow_state": "Looking at how the work is drawn",
+    "coding_job_start": "Asking for a coding job",
+    "coding_job_look": "Looking at a coding job",
     "computer_see": "Looking at a web page",
     "computer_do": "Working on its computer",
     "computer_run": "Running a program on its computer",
@@ -131,6 +133,14 @@ _NOTES = (
     (re.compile(r"resumed after a restart", re.I), "The server restarted. The job goes on where it was."),
     (re.compile(r"stopped by a restart", re.I), "The server restarted and this job was not picked up again."),
 )
+
+
+def note_words(text: Any) -> str:
+    """What a customer reads of a system note, or '' for one that is not for them."""
+    raw = str(text or "")
+    return model_words.said_in(raw) or next((words for rule, words in _NOTES if rule.search(raw)), "")
+
+
 _LOGIN = re.compile(r"password|passwd|otp|2fa|totp|login|sign-?in", re.I)
 
 
@@ -210,6 +220,10 @@ def ask_view(row: dict[str, Any], who: str) -> dict[str, Any]:
     elif tool == "pointer_act":
         title = f"{who} wants to plan this on your computer"
         lines = [str(args.get("instruction") or ""), "Clicks and opening apps come back to you first."]
+    elif tool == "coding_job_start":
+        title = f"{who} wants to start a coding job at Cursor"
+        lines = [str(args.get("task") or ""), f"In {args.get('repository')}, from the branch: {args.get('from_branch')}", str(args.get("good_to_know") or "")]
+        yes, no = "Start this job", "Do not start it"
     elif tool == "web_fetch":
         title, lines = f"{who} wants to open this web page", [str(args.get("url") or "")]
     else:
@@ -473,7 +487,7 @@ class Room:
             kind, frm, frm_id, to = "note", "", None, ""
             text = f"{self.name(m.get('agent_id'))} did not answer {self.name(m.get('to_agent_id'))}."
         elif role == "system":
-            said = next((words for rule, words in _NOTES if rule.search(str(m["content"] or ""))), "")
+            said = note_words(m["content"])
             if not said:
                 return None
             kind, frm, frm_id, to, text = "note", "", None, "", said

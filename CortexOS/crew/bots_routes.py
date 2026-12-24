@@ -28,6 +28,7 @@ from CortexOS.crew import (
     helper_chat,
     helper_kinds,
     laptop,
+    model_words,
     netie_routes,
     outputs,
     pointer_bridge,
@@ -37,7 +38,7 @@ from CortexOS.crew import (
     table_calc,
 )
 from CortexOS.crew.activity_routes import customer_gate
-from CortexOS.crew.config import active_provider
+from CortexOS.crew.config import active_provider, why_no_model
 from CortexOS.crew.workspace import MAX_BYTES, SpaceWorkspace, WorkspaceError, workspace_for
 
 if TYPE_CHECKING:
@@ -290,11 +291,14 @@ def _model_status() -> dict[str, Any]:
         return {
             "model": None,
             "model_ok": False,
-            "model_detail": "No AI model is connected yet, so bots cannot answer.",
+            "model_detail": why_no_model() or "No AI model is connected yet, so bots cannot answer.",
         }
     # A model id is a name, never an address. Show the label if someone set a URL.
     odd = "://" in provider.model or "@" in provider.model
     name = provider.label if odd else provider.model
+    if model_words.STAND_IN in provider.model:
+        said = f"Simulated: {model_words.STAND_IN} answers by simple rules. It is no AI."
+        return {"model": name, "model_ok": True, "model_detail": said, "simulated": True}
     return {"model": name, "model_ok": True, "model_detail": f"Bots are set to use {name}."}
 
 

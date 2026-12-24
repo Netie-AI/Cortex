@@ -142,6 +142,8 @@ INTERNAL_TOOLS = frozenset(
         "past_read",
         "table_list",
         "table_read",
+        "coding_job_start",  # the runtime shows the job and waits for a yes every time; no grant stands in for it
+        "coding_job_look",
         "computer_see",  # these four send nothing: the computer holds it until a person says yes
         "computer_do",
         "computer_run",

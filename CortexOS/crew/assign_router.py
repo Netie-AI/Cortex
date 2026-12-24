@@ -58,7 +58,7 @@ _DESTINATIONS: tuple[dict[str, str], ...] = (
         "title": "Cursor Cloud Agent",
         "status": "preview",
         "adapter": "handoff shape only",
-        "needs": "cursor via OpenVault-armed router",
+        "needs": "the company's own Cursor key (connections_cursor)",
         "honesty": "Preview: declares handoff. Does not spawn a cloud agent.",
     },
     {
@@ -217,7 +217,10 @@ def _arm_for(dest_id: str) -> dict[str, Any]:
     if dest_id in {"claude_code", "claude_app"}:
         return _router_armed("anthropic")
     if dest_id == "cursor_cloud":
-        return _router_armed("cursor")
+        from CortexOS.crew import connections_cursor
+
+        there = connections_cursor.connected()
+        return {"armed": there, "armed_via": "openvault" if there else "", "label": "cursor", "refused": None if there else f"unarmed: {connections_cursor.state()['text']}"}
     if dest_id == "airgpt":
         probe = airgpt_probe()
         return {

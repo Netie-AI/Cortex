@@ -14,7 +14,7 @@ def test_connector_catalog_names_netie_owners() -> None:
     uacc = next(r for r in rows if r["slug"] == "uacc")
     assert uacc["connected"] is True
     cursor = next(r for r in rows if r["slug"] == "cursor")
-    assert cursor["connected"] is True
+    assert cursor["connected"] is False and "not a model" in cursor["layer"]
     groq = next(r for r in rows if r["slug"] == "groq")
     assert groq["armable"] is True
 

@@ -2,12 +2,15 @@
 
 The crew layer never requires one specific model host. Resolution walks a
 chain (explicit ``CREW_MODEL``, then live OpenVault FreeRoute, then Anthropic,
-Cursor, OpenRouter, DeepSeek, any OpenAI-compatible endpoint, Groq / Google /
+OpenRouter, DeepSeek, any OpenAI-compatible endpoint, Groq / Google /
 Cerebras / Mistral, and last a locally reachable Ollama).
 
 ``CREW_PROVIDER`` pins one label. A pin does not fall through to the next
 configured host if that label is unset or down. The winner is stamped on
 every reply envelope.
+
+Cursor is not in the chain. ``api.cursor.com`` starts coding jobs in a repository and has no chat
+address, so as a model it could only fail (``connections_cursor`` offers it for what it is).
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ import urllib.request
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from CortexOS.crew import model_words
 from CortexOS.paths import data_path
 
 DEFAULT_PORT = 8020  # 8010 is the engine, 8765 is reserved for AirGPT.
@@ -181,11 +185,24 @@ def _wrap_freeroute(label: str, model: str, connector: str) -> str:
         return model
     if model.startswith("openvault/"):
         return model
-    if label == "cursor":
-        from CortexOS.crew.openvault import cursor_model
-
-        return "openvault/" + cursor_model()
     return "openvault/" + model
+
+
+CURSOR_IS_NO_MODEL = (
+    "Cursor is chosen as the AI model, but it is not one: it does coding jobs in a repository and cannot answer here. "
+    "Choose another AI service. For coding jobs, an owner can connect Cursor with the company's own key."
+)
+
+
+def _is_cursor_host(base: str | None) -> bool:
+    host = model_words.host_of(base)
+    return host == "cursor.com" or host.endswith(".cursor.com")
+
+
+def why_no_model() -> str:
+    """The sentence for settings from before that still name Cursor as the model, or ''."""
+    chosen = os.environ.get("CREW_PROVIDER", "").strip().lower() == "cursor"
+    return CURSOR_IS_NO_MODEL if chosen or _is_cursor_host(os.environ.get("CREW_OPENAI_BASE_URL")) else ""
 
 
 def resolve_providers() -> list[Provider]:
@@ -279,14 +296,6 @@ def resolve_providers() -> list[Provider]:
         # Any Anthropic-compatible host (e.g. https://api.deepseek.com/anthropic).
         env.get("CREW_ANTHROPIC_BASE_URL", "").strip() or None,
     )
-    cursor_base = env.get("CREW_CURSOR_BASE_URL", "https://api.cursor.com/v1").strip() or None
-    add(
-        "cursor",
-        "openai/" + env.get("CREW_CURSOR_MODEL", "grok-4.6"),
-        "CURSOR_API_KEY",
-        bool(env.get("CURSOR_API_KEY")),
-        cursor_base,
-    )
     add(
         "openrouter",
         "openrouter/" + env.get("CREW_OPENROUTER_MODEL", "deepseek/deepseek-chat"),
@@ -311,7 +320,7 @@ def resolve_providers() -> list[Provider]:
         "openai-compatible",
         "openai/" + env.get("CREW_OPENAI_MODEL", "gpt-4o-mini"),
         "OPENAI_API_KEY / CREW_OPENAI_BASE_URL",
-        bool(env.get("OPENAI_API_KEY") or openai_base),
+        bool(env.get("OPENAI_API_KEY") or openai_base) and not _is_cursor_host(openai_base),
         openai_base,
     )
     add(

@@ -350,10 +350,10 @@ def fit_specs(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "Comes back early when one of them asks you something."
             )
         out.append(spec)
-    from CortexOS.crew import company_app, netie_loop, questions
+    from CortexOS.crew import company_app, connections_cursor, netie_loop, questions
 
     asks = [business_ask.SPEC] if business_ask.configured() else []
-    out = [*out, table_calc.SPEC, *asks, *company_app.specs(), *([questions.SPEC] if leads else [])]
+    out = [*out, table_calc.SPEC, *asks, *company_app.specs(), *connections_cursor.specs(), *([questions.SPEC] if leads else [])]
     return netie_loop.fit_room(out, leads=leads) if netie_loop.in_room() else out
 
 

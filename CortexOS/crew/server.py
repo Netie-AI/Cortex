@@ -40,6 +40,7 @@ from CortexOS.crew.bots import RoutineLoop
 from CortexOS.crew.bots_routes import build_bots_router
 from CortexOS.crew.company_app import build_company_app
 from CortexOS.crew.config import CrewSettings, load_settings, resolve_providers
+from CortexOS.crew.cursor_routes import build_cursor_router
 from CortexOS.crew.engine_bridge import EngineBridge
 from CortexOS.crew.events import EventBus
 from CortexOS.crew.keys import public_fields
@@ -214,11 +215,9 @@ class CrewApp:
     async def startup(self) -> None:
         from CortexOS.crew.openvault import (
             disable_seeded_cortex_primary,
-            ingest_cursor_from_files,
             push_env_keys,
         )
 
-        ingest_cursor_from_files(self.settings.data_dir.parent.parent)
         push_env_keys()
         disable_seeded_cortex_primary()
         from CortexOS.crew.board import ensure_skill_packs
@@ -1406,6 +1405,7 @@ def create_app(
     app.include_router(build_router(crew))
     app.include_router(build_bots_router(crew))
     app.include_router(laptop_routes.build_laptop_router(crew))
+    app.include_router(build_cursor_router(crew))
     app.include_router(build_company_app(crew, vault_client.Named(crew.settings.data_dir)))
 
     @app.get("/v1/belt")
