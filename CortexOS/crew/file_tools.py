@@ -364,6 +364,11 @@ def tables_in(read: file_read.FileText) -> list[gather_clean.Table]:
     return [t for t in read.tables if t.columns and t.rows and not (t.derived and len(t.rows) < 2)]
 
 
+def notes_of(table: gather_clean.Table) -> list[str]:
+    """What to know about one table, without its inner name in front: it stands under that table."""
+    return [p[:1].upper() + p[1:] for p in (re.sub(rf"^{re.escape(table.name)}[,:] ", "", p) for p in table.problems)]
+
+
 def problems_of(read: file_read.FileText) -> list[str]:
     """What to know about the reading. A line about a table that is not shown would only puzzle."""
     gone = {t.name for t in read.tables} - {t.name for t in tables_in(read)}
@@ -407,7 +412,7 @@ def text_copy(read: file_read.FileText, cover: file_private.Cover | None = None)
         if len(rows) > MD_ROWS:
             out += ["", f"These are the first {MD_ROWS:,} of {len(rows):,} rows. All of them are in the Excel copy."]
         if table.problems:
-            out += ["", *(f"- {p}" for p in table.problems)]
+            out += ["", *(f"- {p}" for p in notes_of(table))]
     if read.children:
         out += ["", "Files inside: " + ", ".join(n for n, _ in read.children[:100])]
     text = "\n".join(out) + "\n"
@@ -518,7 +523,7 @@ def tables_book(read: file_read.FileText, cover: file_private.Cover | None = Non
         lines.append((title, "Rows", len(rows)))
         if pages:
             lines.append(("", "From page", ", ".join(pages[:60])))
-        lines += [("", "Done to it", r) for r in table.rules] + [("", "To know", p) for p in table.problems]
+        lines += [("", "Done to it", r) for r in table.rules] + [("", "To know", p) for p in notes_of(table)]
         lines += [("", "Left out", f"row {s['row']}, {s['reason']}" + (f": {s['text']}" if s.get("text") else "")) for s in table.skipped[:200]]
         if len(table.skipped) > 200:
             lines.append(("", "Left out", f"and {len(table.skipped) - 200:,} more rows like these"))

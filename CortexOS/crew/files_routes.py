@@ -153,7 +153,7 @@ def report(read: file_read.FileText) -> dict[str, Any]:
         tables.append({
             "name": t.name.replace("_", " "), "columns": heads, "types": types, "rows": shown, "total": len(rows), "pages": [int(p) for p in on if p.isdigit()],
             "check": [[i, k] for i, r in enumerate(shown) for k, c in enumerate(r) if check and file_tools._squeezed(c) in check],
-            "problems": t.problems, "rules": t.rules[:40], "left_out": [{"row": s["row"], "why": s["reason"], "text": s.get("text") or ""} for s in t.skipped[:60]], "left_out_total": len(t.skipped),
+            "problems": file_tools.notes_of(t), "rules": t.rules[:40], "left_out": [{"row": s["row"], "why": s["reason"], "text": s.get("text") or ""} for s in t.skipped[:60]], "left_out_total": len(t.skipped),
         })  # fmt: skip
     return {"kind": read.kind, "pages": pages, "tables": tables, "problems": file_tools.problems_of(read), "inside": [n for n, _ in read.children[:100]], "unsure": sum(len(p.unsure) for p in read.pages)}
 
