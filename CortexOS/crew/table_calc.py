@@ -22,6 +22,7 @@ import re
 import sqlite3
 import time
 from collections import Counter
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -181,6 +182,11 @@ def _read(ws: SpaceWorkspace, table: _Table) -> list[list[Any]]:
     columns, rows = read_csv(decode(path.read_bytes()), path.suffix.lower())
     if not columns:
         raise TableCalcError(f"{table.path} is empty")
+    return fill(table, columns, rows)
+
+
+def fill(table: _Table, columns: list[str], rows: Sequence[Sequence[str]]) -> list[list[Any]]:
+    """What each column holds, by the rules above. Gives the values by column."""
     table.columns, table.types, table.notes, table.mixed = columns, [], [], set()
     parsed: list[list[Any]] = []
     blanks: list[str] = []
@@ -298,7 +304,14 @@ def _strict_aggregate(kind: str, problems: list[str]) -> type:
     class Aggregate:
         def __init__(self) -> None:
             self.total = 0.0
+            self.lost = 0.0  # what rounding dropped (Neumaier), so that 200,000 amounts of cents end on a cent
             self.count = 0
+
+        def _put(self, found: float) -> None:
+            total = self.total + found
+            if math.isfinite(total):
+                self.lost += (self.total - total) + found if abs(self.total) >= abs(found) else (found - total) + self.total
+            self.total = total
 
         def _value(self, value: Any) -> float | None:
             if value is None:
@@ -312,21 +325,22 @@ def _strict_aggregate(kind: str, problems: list[str]) -> type:
         def step(self, value: Any) -> None:
             found = self._value(value)
             if found is not None:
-                self.total += found
+                self._put(found)
                 self.count += 1
 
         def inverse(self, value: Any) -> None:
             found = self._value(value)
             if found is not None:
-                self.total -= found
+                self._put(-found)
                 self.count -= 1
 
         def value(self) -> float | None:
+            total = self.total + self.lost
             if kind == "total":
-                return self.total
+                return total
             if not self.count:
                 return None
-            return self.total / self.count if kind == "avg" else self.total
+            return total / self.count if kind == "avg" else total
 
         finalize = value
 
@@ -409,16 +423,25 @@ def _list(ws: SpaceWorkspace, tables: list[_Table]) -> str:
     return "\n".join([_schema_text(fine), *notes[:10]])
 
 
-def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float) -> str:
-    tables = _tables(ws)
-    if not tables:
-        raise TableCalcError("there are no CSV files in this workspace")
-    if not sql:
-        return _list(ws, tables)
+@dataclass
+class Answer:
+    """What one SELECT gave: the rows, whether there are more than shown, and the tables it was counted over."""
+
+    columns: list[str]
+    rows: list[tuple[Any, ...]]
+    more: bool
+    tables: list[_Table]
+
+
+def select(
+    tables: list[_Table], sql: str, read: Callable[[_Table], list[list[Any]]], size: Callable[[_Table], int],
+    *, time_limit_s: float = TIME_LIMIT_S, over: str = "the workspace CSV files",
+) -> Answer:  # fmt: skip
+    """One read-only SELECT over ``tables``. ``read`` fills one table and gives its values, ``size`` its bytes. Raises TableCalcError."""
     by_name = {t.name: t for t in tables}
     wanted: list[_Table] = []
     problems: list[str] = []
-    size = 0
+    loaded = 0
     loading, deadline = False, math.inf
     conn = sqlite3.connect(":memory:")
 
@@ -448,12 +471,12 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float) -> str:
                     table = by_name.pop(miss.group(1).lower(), None) if miss else None
                     if table is None:
                         raise
-                size += ws.resolve(table.path).stat().st_size
-                if size > MAX_LOAD_BYTES:
+                loaded += size(table)
+                if loaded > MAX_LOAD_BYTES:
                     raise _too_big(tables)
                 loading, deadline = True, math.inf
                 conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, room)
-                _load(conn, table, _read(ws, table))
+                _load(conn, table, read(table))
                 conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_VALUE_BYTES)
                 loading = False
                 wanted.append(table)
@@ -462,7 +485,7 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float) -> str:
             columns = [str(d[0]) for d in cursor.description]
             rows = cursor.fetchmany(ROW_CAP + 1)
         except (sqlite3.Error, sqlite3.Warning) as exc:
-            raise TableCalcError(_explain(exc, problems, tables, wanted, time_limit_s)) from exc
+            raise TableCalcError(_explain(exc, problems, tables, wanted, time_limit_s, over)) from exc
     finally:
         conn.close()
 
@@ -476,12 +499,22 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float) -> str:
             f'"{name}" mixes numbers with other text, so it cannot be used in a calculation as it is. '
             "Take the text out first, for example CAST(REPLACE(REPLACE(x, 'RM', ''), ',', '') AS REAL)."
         )
+    return Answer(columns, rows[:ROW_CAP], len(rows) > ROW_CAP, wanted)
+
+
+def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float) -> str:
+    tables = _tables(ws)
+    if not tables:
+        raise TableCalcError("there are no CSV files in this workspace")
+    if not sql:
+        return _list(ws, tables)
+    got = select(tables, sql, lambda t: _read(ws, t), lambda t: ws.resolve(t.path).stat().st_size, time_limit_s=time_limit_s)
+    wanted, columns, rows, more = got.tables, got.columns, got.rows, got.more
     notes = [f"note: {n}" for t in wanted for n in t.notes][:10]
 
     top = _schema_text(wanted) + ("\n" + "\n".join(notes)[:SCHEMA_CHARS] if notes else "")
-    more = len(rows) > ROW_CAP
     body, shown = _line(columns)[:SCHEMA_CHARS], 0
-    for row in rows[:ROW_CAP]:
+    for row in rows:
         line = _line(list(row))
         if len(top) + len(body) + len(line) > OUT_CHARS:
             more = True
@@ -495,7 +528,7 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float) -> str:
 
 
 def _explain(
-    exc: Exception, problems: list[str], tables: list[_Table], wanted: list[_Table], limit_s: float
+    exc: Exception, problems: list[str], tables: list[_Table], wanted: list[_Table], limit_s: float, over: str
 ) -> str:
     text = str(exc)
     if problems:
@@ -503,7 +536,7 @@ def _explain(
     if text == "interrupted":
         return f"the calculation took longer than {limit_s:g} seconds and was stopped"
     if "not authorized" in text or "authorization denied" in text or "prohibited" in text:
-        return "only a read-only SELECT over the workspace CSV files is allowed"
+        return f"only a read-only SELECT over {over} is allowed"
     if "one statement at a time" in text:
         return "send one SELECT statement at a time"
     known = _schema_text(wanted) or "tables: " + ", ".join(t.name for t in tables)

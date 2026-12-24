@@ -26,6 +26,7 @@
   <link rel="stylesheet" href="/co-calendar.css" />
   <link rel="stylesheet" href="/co-tables.css" />
   <link rel="stylesheet" href="/co-web.css" />
+  <link rel="stylesheet" href="/co-ask.css" />
   <link rel="stylesheet" href="/co-skills.css" />
   <link rel="stylesheet" href="/co-past.css" />
   <link rel="stylesheet" href="/co-laptop.css" />
@@ -45,6 +46,7 @@
     <a class="brand" id="brand" href="#/today" aria-label="Netie, go to Home"><span class="tile" data-tile="28" data-state="still" style="width:28px;height:28px"><svg viewBox="0 0 512 512" aria-hidden="true"><path class="tile__field" d="M0 0H512V512H0Z" /><path class="tile__n" d="M176 352V160H220V194.4C235.5 168 263 154 293.4 154C345.8 154 376 188 376 246.1V352H330V252.3C330 214.9 312 196 282.1 196C244.4 196 222 224 222 262V352Z" /></svg></span><span>Netie</span></a>
     <button class="rail__find" id="railFind" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4.5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15 15l4.5 4.5" /></svg><span>Find or do</span><kbd id="findKey">Ctrl K</kbd></button>
     <a href="#/today" data-page="today"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 11L12 4.5l7.5 6.5M6.5 9.5V19.5h11V9.5M10 19.5v-5h4v5" /></svg><span>Home</span><b class="rail__n" id="railToday" hidden></b></a>
+    <a href="#/ask" data-page="ask" class="rail__extra" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h8l4 4v5M14 4v4h4M6 4v16h5M9 12h4M15.500 14a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5M17.300 18.300L19.500 20.500" /></svg><span>Ask</span></a>
     <a href="#/messages" data-page="messages"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v11H11l-4 3.5v-3.5H4z" /></svg><span>Messages</span><b class="rail__n" id="railMessages" hidden></b></a>
     <a href="#/mail" data-page="mail" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4zM4 7l8 6 8-6" /></svg><span>Mail</span></a>
     <a href="#/calendar" data-page="calendar" class="rail__extra" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16v13H4zM4 10.5h16M8 4v4M16 4v4M8 14.5h3" /></svg><span>Calendar</span></a>
@@ -148,6 +150,7 @@
   <script src="/co-links.js"></script>
   <script src="/co-bots.js"></script>
   <script src="/co-today.js"></script>
+  <script src="/co-ask.js"></script>
   <script src="/co-customers.js"></script>
   <script src="/co-deals.js"></script>
   <script src="/co-tasks.js"></script>
