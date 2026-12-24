@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterator
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from CortexOS.crew import laptop, laptop_link, laptop_routes, pointer_hands, signin
+from CortexOS.crew import day, laptop, laptop_link, laptop_routes, pointer_hands, signin
 from CortexOS.crew.approvals import ApprovalBook
 from CortexOS.crew.events import EventBus
 from CortexOS.crew.laptop import LaptopError, Laptops, LaptopTools
@@ -276,6 +277,16 @@ def test_five_thousand_and_the_day_after(hub: Laptops) -> None:
         db.execute("UPDATE jobs SET at = at - ?", (31 * 86400,))
     hub._sweep()
     assert hub.state(ME)["today"] == []
+
+
+@pytest.mark.parametrize("after", [1, 600, 9_900, 10_001])
+def test_today_holds_all_of_it_however_early_it_is(hub: Laptops, monkeypatch: pytest.MonkeyPatch, after: int) -> None:
+    """Seconds after midnight in Singapore. Two seconds apart, 5000 jobs reached into yesterday until 02:47 (#587)."""
+    midnight = datetime(2026, 12, 24, tzinfo=timezone(timedelta(hours=8)))
+    monkeypatch.setattr(day, "today", midnight.date)
+    monkeypatch.setattr(time, "time", lambda: midnight.timestamp() + after)
+    past_day(hub, pair(hub), 5000)
+    assert sum(hub.state(ME)["counts"].values()) == 5000
 
 
 def test_what_is_kept_of_a_look(hub: Laptops) -> None:
