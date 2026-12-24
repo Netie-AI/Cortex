@@ -713,6 +713,8 @@ def test_with_sign_in_a_private_film_is_nobody_elses_and_a_draft_is_asked_about(
     app.app.router.routes.insert(0, app.app.router.routes.pop())
     olga = app.owner()
     mei, vic = app.join(olga, "Mei Lin"), app.join(olga, "Vic Tan", "viewer")
+    who = vic.get("/crew/signin/me").json()["person"]["id"]
+    assert olga.patch(f"/crew/signin/people/{who}", json={"money": True}).status_code == 200  # a viewer starts without it
     try:
         made = mei.post("/crew/film", json={"story": "object", "title": "Raise for Farid", "private": True}).json()
         assert made["private"] and made["who"] == "Mei Lin"
