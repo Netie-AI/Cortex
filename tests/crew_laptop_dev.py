@@ -18,6 +18,7 @@ import sys
 import tempfile
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -141,16 +142,20 @@ def app(folder: Path) -> FastAPI:
 
 
 def past_day(laptops: Any, laptop: str, n: int) -> None:
-    """``n`` things a laptop did today."""
+    """``n`` things a laptop did today: two seconds apart, or closer when today is too young for that."""
+    from CortexOS.crew import bots, day
+
     steps = [["Replace what is in the list item \"B2\" with \"14\"", "Press the button \"Save\""], ["Open Notepad and type \"Call the oil supplier before noon\""]]
     now = time.time()
+    midnight = datetime.combine(day.today(), datetime.min.time(), bots.zone(bots.DEFAULT_TZ)).timestamp()
+    apart = min(2.0, (now - midnight) / max(n, 1))
     with laptops._db(write=True) as db:
         for k in range(n):
             do = k % 3 == 1
             said = steps[k // 3 % 2] if do else []
             bad = do and k % 5 == 1
             result = {"ok": not bad, "reason": "step 1: the control is disabled" if bad else "", "done": 0 if bad else len(said), "steps": [{"ok": not bad, "note": "the window changed" if not bad else "the control is disabled"}] * (1 if bad else len(said))}
-            db.execute("INSERT INTO jobs VALUES (?, ?, 'person', ?, ?, ?, ?, ?, 'done', ?, ?)", (secrets.token_hex(8), laptop, "do" if do else "see", now - k * 2, ["Stock helper", "Price watch"][k % 2], "In Stock count.xlsx - Excel (excel):" if do and k // 3 % 2 == 0 else "" if do else "Stock count.xlsx - Excel", json.dumps(said), json.dumps(result), now))
+            db.execute("INSERT INTO jobs VALUES (?, ?, 'person', ?, ?, ?, ?, ?, 'done', ?, ?)", (secrets.token_hex(8), laptop, "do" if do else "see", now - k * apart, ["Stock helper", "Price watch"][k % 2], "In Stock count.xlsx - Excel (excel):" if do and k // 3 % 2 == 0 else "" if do else "Stock count.xlsx - Excel", json.dumps(said), json.dumps(result), now))
 
 
 def link(made: FastAPI, base: str, folder: Path, *more: str, programs: tuple[str, ...] = ("excel", "notepad")) -> Child:
