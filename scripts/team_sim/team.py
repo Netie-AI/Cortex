@@ -87,9 +87,9 @@ class Person:
         for attempt in range(40):
             try:
                 got = self.http.request(method, path, **kw)
-            except httpx.TransportError:
-                if method != "GET" and attempt:
-                    raise
+            except httpx.TransportError as exc:
+                if method != "GET" and not isinstance(exc, httpx.ConnectError):
+                    raise  # it may have arrived: pressing again could do it twice
                 time.sleep(3)
                 continue
             if got.status_code == 401 and path != "/crew/signin/enter" and attempt < 3:
