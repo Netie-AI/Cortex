@@ -25,7 +25,7 @@ from datetime import date, datetime, time
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from CortexOS.crew import file_private, file_read, file_scan, gather_clean, gather_read
+from CortexOS.crew import day, file_private, file_read, file_scan, gather_clean, gather_read
 
 TIME_S = 120
 LONG_S = 280  # a covered copy of many pages
@@ -388,7 +388,7 @@ def sheet_of(table: gather_clean.Table) -> tuple[list[str], list[str], list[list
 
 
 def _today() -> str:
-    return date.today().isoformat()
+    return day.today().isoformat()
 
 
 def text_copy(read: file_read.FileText, cover: file_private.Cover | None = None) -> bytes:
