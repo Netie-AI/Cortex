@@ -134,7 +134,7 @@ def app(folder: Path, look: Path | None = None) -> FastAPI:
     others: dict[str, dict[str, Any] | list[Any]] = {
         "calendar/bookings": {"bookings": []}, "calendar/start": {}, "calendar/suggestions": {"suggestions": []}, "company/numbers": {"tiles": []}, "computers/asks": {"asks": [], "can_change": True}, "film": {"items": []}, "flows": {"items": [], "needs_you": [], "can_change": True},
         "check/more": {"items": [], "total": 0, "lost": []}, "company/workspace": {"space": "", "edition": "business", "ask": False, "pins": None, "others": []},
-        "machines/needs": {"machines": []}, "outputs/brand": {"name": "", "colors": [], "logo": ""},
+        "machines/needs": {"machines": []}, "signin/me": {"needs_setup": False, "person": None}, "outputs/brand": {"name": "", "colors": [], "logo": ""},
         "netie/room": {}, "past/stopped": [], "stock/suggestions": {"suggestions": [], "can_change": True}, "web/research": {"items": []}, "web/state": {}, "when/notes": {"notes": []},
     }  # fmt: skip
     for path, empty in others.items():

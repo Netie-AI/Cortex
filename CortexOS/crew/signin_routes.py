@@ -335,6 +335,8 @@ def install(app: FastAPI, crew: CrewApp) -> None:
     """Call this last in ``create_app``: the gate must be the outermost layer."""
     vault_client.configure(crew.settings.data_dir)
     if not signin.enabled():
+        # the page asks who is here, to hide what that person may not open: nobody is, so it is told so
+        app.add_api_route("/crew/signin/me", lambda: {"needs_setup": False, "person": None}, methods=["GET"])
         return
     store = signin.SigninStore(crew.settings.data_dir)
     app.state.signin = store
