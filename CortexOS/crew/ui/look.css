@@ -30,9 +30,8 @@
   /* shape */
   --r-work: 6px; --r-control: 8px; --r-lift: 12px; --r-glass: 16px;
   /* motion */
-  --t-press: 120ms; --t-open: 220ms; --t-page: 360ms; --ease: cubic-bezier(.2, .7, .2, 1);
-  --spring: linear(0, .048, .158, .293, .429, .555, .664, .754, .825, .88, .921, .951, .972, .986, .995, 1, 1.003, 1.005, 1.005, 1.005, 1.004, 1.004, 1.003, 1.002, 1);
-  --bounce: linear(0, .086, .279, .502, .706, .868, .981, 1.048, 1.078, 1.083, 1.073, 1.055, 1.037, 1.021, 1.008, 1, .995, .993, .993, .994, .996, .997, .999, 1, 1);
+  --t-press: 120ms; --t-open: 180ms; --t-page: 240ms; --ease: cubic-bezier(.2, .7, .2, 1);   /* one set: press, open, move. One ease out. Only transform and opacity move */
+  --spring: var(--ease); --bounce: var(--ease);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -112,9 +111,13 @@ h1, h2, h3 { font-family: var(--show); font-weight: 600; text-wrap: balance; }
 .field-light { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(70vmax 46vmax at 12% -14%, var(--lit-1), transparent 72%), linear-gradient(transparent 40%, var(--lit-3)); }
 @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) { .field-light { display: none; } }
 
+/* every control answers a press at once */
+:where(button, a, summary, [role="button"], [role="option"], label.pick) { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+:is(button, a, summary, [role="button"], [role="option"], label.pick):active:not(:disabled, [aria-disabled="true"]) { scale: .97; transition-duration: 0s; }
+
 /* ---- buttons ---- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 32px; padding: 0 14px; border: 0; border-radius: var(--r-control); background: var(--key); box-shadow: var(--edge), var(--shade-1); color: var(--ink); font-size: var(--s-body); font-weight: 600; line-height: 1.2; text-decoration: none; white-space: nowrap; transition: background var(--t-press), box-shadow var(--t-press), transform var(--t-press) var(--ease); }
-.btn:hover { background: color-mix(in srgb, var(--key) 93%, var(--ink)); } .btn:active { transform: translateY(.5px) scale(.985); box-shadow: var(--edge); }
+.btn:hover { background: color-mix(in srgb, var(--key) 93%, var(--ink)); } .btn:active { box-shadow: var(--edge); }
 .btn--main, a.btn--main { background: var(--fill); box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 0 0 .5px rgb(0 0 0 / .2), var(--shade-1); color: var(--on-fill); } .btn--main:hover { background: var(--fill-2); }
 .btn--bad { color: var(--bad); } .btn--ask, a.btn--ask { background: var(--ask-soft); box-shadow: inset 0 0 0 1px var(--ask-line); color: var(--ask); }
 .btn--quiet, .btn--quiet:active { background: none; box-shadow: none; } .btn--quiet:hover { background: var(--glass-hover); }

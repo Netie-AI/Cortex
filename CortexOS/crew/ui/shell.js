@@ -140,16 +140,38 @@ const Look = globalThis.Look = (() => {
   const skeleton = (n = 7) => h("div", { class: "bones", role: "status", "aria-label": "Loading" }, h("div", { class: "bone bone--h" }), Array.from({ length: n }, () => h("div", { class: "bones__r" }, h("div", { class: "bone" }), h("div", { class: "bone" }), h("div", { class: "bone" }))));
 
   /* ---- motion ---- */
-  let springs = null; const spring = () => springs ??= getComputedStyle(doc.documentElement).getPropertyValue("--spring").trim() || "ease-out";
+  let springs = null; const spring = () => springs ??= getComputedStyle(doc.documentElement).getPropertyValue("--ease").trim() || "ease-out";
   const named = (e) => e.dataset.m ?? e.dataset.k, places = (box, sel) => new Map([...box.querySelectorAll(sel)].map((e) => [named(e), Object.assign(e.getBoundingClientRect(), { tilt: Number(e.dataset.tilt) || 0 })]));
+  const EASE = () => spring();
   async function move(box, change, sel = "[data-k]") {
-    const from = calm() ? null : places(box, sel); await change(); if (!from?.size) return; let n = 0;
+    const from = calm() ? null : places(box, sel), olds = from && [...box.querySelectorAll(sel)]; await change(); if (!from?.size) return; let n = 0, gone = 0;
+    const here = new Set([...box.querySelectorAll(sel)].map(named));
+    for (const e of olds) {   /* what was taken away fades where it stood */
+      const a = from.get(named(e)); if (here.has(named(e)) || !a.width || a.bottom < 0 || a.top > innerHeight || gone++ > 11) continue;
+      const ghost = e.cloneNode(true); for (const x of [ghost, ...ghost.querySelectorAll("*")]) for (const k of Object.keys(x.dataset)) delete x.dataset[k];
+      Object.assign(ghost.style, { position: "fixed", left: a.left + "px", top: a.top + "px", width: a.width + "px", height: a.height + "px", margin: "0", pointerEvents: "none", zIndex: "4" }); ghost.inert = true; ghost.setAttribute("aria-hidden", "true"); ghost.classList.add("is-gone-ghost");
+      doc.body.append(ghost); ghost.animate([{ opacity: 1 }, { opacity: 0, transform: "translateX(24px)" }], { duration: 180, easing: EASE(), fill: "forwards" }).finished.finally(() => ghost.remove());
+    }
     for (const e of box.querySelectorAll(sel)) {
       const a = from.get(named(e)), b = e.getBoundingClientRect(); if (b.bottom < -200 || b.top > innerHeight + 200 || n > 80) continue;
-      if (!a) { n++; e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220 }); continue; }
-      const x = a.left - b.left, y = a.top - b.top; if (Math.abs(x) + Math.abs(y) < 1) continue; n++; if (a.tilt) { e.style.zIndex = 5; setTimeout(() => { e.style.zIndex = ""; }, 420); }
-      try { e.animate([{ transform: `translate(${x}px, ${y}px) rotate(${a.tilt}deg)` }, { transform: "none" }], { duration: a.tilt ? 460 : 360, easing: spring() }); } catch { e.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], { duration: 300, easing: "ease-out" }); }
+      if (!a) { n++; e.animate([{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: EASE() }); continue; }
+      const x = a.left - b.left, y = a.top - b.top; if (Math.abs(x) + Math.abs(y) < 1) continue; n++; if (a.tilt) { e.style.zIndex = 5; setTimeout(() => { e.style.zIndex = ""; }, 260); }
+      e.animate([{ transform: `translate(${x}px, ${y}px) rotate(${a.tilt}deg)` }, { transform: "none" }], { duration: 240, easing: EASE() });
     }
+  }
+  /* A finger on a row: to the right and to the left each do one thing, and holding it opens its menu. */
+  function swipe(list, sel, { right, left, hold }) {
+    let s = null;
+    const end = () => { if (!s) return; clearTimeout(s.t); s.el.style.transform = ""; delete s.el.dataset.swipe; s = null; };
+    const mute = () => { const block = (e) => { e.preventDefault(); e.stopPropagation(); }; list.addEventListener("click", block, { capture: true, once: true }); setTimeout(() => list.removeEventListener("click", block, true), 350); };
+    list.addEventListener("pointerdown", (e) => { const el = e.pointerType === "touch" && e.isPrimary && !e.target.closest("input, .more") && e.target.closest(sel); if (!el) return; end(); s = { el, x: e.clientX, y: e.clientY, dx: 0, on: false, held: false }; s.t = setTimeout(() => { if (s && !s.on) { s.held = true; hold?.(s.el); } }, 500); });
+    list.addEventListener("pointermove", (e) => {
+      if (!s || e.pointerType !== "touch" || s.held) return; const dx = e.clientX - s.x, dy = e.clientY - s.y;
+      if (!s.on) { if (Math.abs(dy) > 10) return end(); if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 1.5) return; s.on = true; clearTimeout(s.t); }
+      s.dx = dx; s.el.style.transform = `translateX(${Math.max(-120, Math.min(120, dx))}px)`; s.el.dataset.swipe = dx > 72 ? "right" : dx < -72 ? "left" : dx > 0 ? "r" : "l";
+    });
+    list.addEventListener("pointerup", () => { if (!s) return; const { el, on, dx, held } = s; end(); if (on || held) mute(); if (on && dx > 72) right?.(el); else if (on && dx < -72) left?.(el); });
+    list.addEventListener("pointercancel", end); list.addEventListener("contextmenu", end);
   }
   let going = null;
   function go(change, way = "") {
@@ -211,7 +233,7 @@ const Look = globalThis.Look = (() => {
     if (el.dataset.editing) return; el.dataset.editing = "1"; const was = [...el.childNodes]; let over = false;
     const input = h("input", { type, value, class: "input edit", "aria-label": label, maxlength: type === "date" ? null : max });
     const end = async (keep) => { if (over) return; over = true; const v = input.value.trim(); delete el.dataset.editing; if (keep && v !== String(value ?? "") && (v || type === "date")) { el.replaceChildren(type === "date" ? Co.due(v).text : v); await save(v); } else el.replaceChildren(...was); };
-    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); end(true); } else if (e.key === "Escape") { e.preventDefault(); end(false); } }); input.addEventListener("blur", () => end(true)); input.addEventListener("click", (e) => e.stopPropagation());
+    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); end(true); } else if (e.key === "Escape") { e.preventDefault(); end(false); } }); input.addEventListener("blur", () => end(true)); input.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); });
     el.replaceChildren(input); input.focus(); if (type === "text") input.select(); else try { input.showPicker(); } catch { /* the field itself is enough */ }
   }
 
@@ -250,7 +272,7 @@ const Look = globalThis.Look = (() => {
     $("dockBtn")?.setAttribute("aria-expanded", "true"); remember("1"); part?.opened?.(); if (text !== undefined) part?.ask?.(text); else (part?.field || [...root.querySelectorAll("textarea,input")].find((x) => x.offsetParent))?.focus({ preventScroll: true });
     if (!root.contains(doc.activeElement)) { root.tabIndex = -1; root.focus({ preventScroll: true }); } // so that Escape and Tab start from here
   };
-  dock.close = () => { const root = $("dock"); if (!root || !dock.isOpen) return; dock.isOpen = false; const inside = root.contains(doc.activeElement); doc.body.classList.remove("has-dock"); $("dockBtn")?.setAttribute("aria-expanded", "false"); remember("0"); part?.closed?.(); setTimeout(() => { if (!dock.isOpen) root.hidden = true; }, calm() ? 0 : 230); if (inside) ($(first) || $("dockBtn"))?.focus({ preventScroll: true }); };
+  dock.close = () => { const root = $("dock"); if (!root || !dock.isOpen) return; dock.isOpen = false; const inside = root.contains(doc.activeElement); doc.body.classList.remove("has-dock"); $("dockBtn")?.setAttribute("aria-expanded", "false"); remember("0"); part?.closed?.(); setTimeout(() => { if (!dock.isOpen) root.hidden = true; }, calm() ? 0 : 230); if (inside) ($(first) || $("page"))?.focus({ preventScroll: true }); };
   dock.toggle = () => dock.isOpen ? dock.close() : dock.open();
   const remember = (v) => { try { localStorage.setItem("netie:dock", v); } catch { /* private window */ } };
   function context(c) { Object.assign(dock.now, { kind: "", name: "" }, c); part?.context?.(dock.now); }
@@ -290,5 +312,5 @@ const Look = globalThis.Look = (() => {
     if ($("dockBtn")) $("dockBtn").onclick = dock.toggle; if (inside) { doc.body.classList.add("is-inside"); return; }
     let was = ""; try { was = localStorage.getItem("netie:dock"); } catch { /* private window */ } if (was === "1" && innerWidth >= 1280) { const at = doc.activeElement; dock.open(); at?.focus?.({ preventScroll: true }); if (at === doc.body) doc.activeElement?.blur(); }
   }
-  return { face, who, faceOf, state, icon, needs, NEEDS, beside, inside, news: (fn) => { NEWS.add(fn); return () => NEWS.delete(fn); }, CUT, PAINT, hash, menu, onMenu, sheet, toast, skeleton, move, go, picks, edit, key, command, slot, ready, tally, context, dock, arrive, helpers, standIn, showKeys, calm, start, KEYS, COMMANDS, ICONS, get mood() { return mood; } };
+  return { face, who, faceOf, state, icon, needs, NEEDS, beside, inside, news: (fn) => { NEWS.add(fn); return () => NEWS.delete(fn); }, CUT, PAINT, hash, menu, onMenu, sheet, toast, skeleton, move, swipe, go, picks, edit, key, command, slot, ready, tally, context, dock, arrive, helpers, standIn, showKeys, calm, start, KEYS, COMMANDS, ICONS, get mood() { return mood; } };
 })();
