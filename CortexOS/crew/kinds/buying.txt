@@ -1,5 +1,5 @@
 name: Buying
-uses: records, figures, files, loaded, papers, mail, web, tables, past
+uses: records, figures, files, loaded, papers, mail, web, tables, past, bills
 words: buy, buying, purchase, purchasing, purchaser, supplier, suppliers, price list, prices, order, orders, reorder, compare, beli, pembekal, harga
 starter: What do we have to order this week?
 starter: Compare the last three price lists, like for like.

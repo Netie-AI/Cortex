@@ -55,6 +55,7 @@ class Table:
     problems: list[str] = field(default_factory=list)
     questions: list[dict[str, Any]] = field(default_factory=list)
     derived: bool = False  # found in text; the same table from many files is joined
+    at: list[int] = field(default_factory=list)  # the row of the sheet that each of ``rows`` stood on
 
     @property
     def skip_counts(self) -> dict[str, int]:
@@ -505,7 +506,7 @@ def _drop_repeats(t: Table, body: list[tuple[int, list[str]]]) -> list[tuple[int
         )
         return body
     for n, row in again:
-        t.skipped.append({"row": n, "reason": "repeated row", "text": _sample(row)})
+        t.skipped.append({"row": n, "reason": "repeated row", "text": _sample(row), "same_as": first[tuple(row)]})
     t.rules.append(f"rows that repeat another row exactly are left out ({t.labels[key]} shows they are the same)")
     return unique
 
@@ -617,7 +618,7 @@ def clean(
 
     _convert(t, body, totals, answers or {})
     _check_totals(t, totals, body, before - len(body))
-    t.rows = [row for _, row in body]
+    t.rows, t.at = [row for _, row in body], [n for n, _ in body]
     if t.rows_in != len(t.rows) + len(t.skipped):  # the promise of this module
         raise AssertionError(f"{name}: rows do not add up")
     return t

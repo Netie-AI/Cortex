@@ -212,23 +212,30 @@ TOOLS: dict[str, tuple[Tool, int]] = {  # what it does, and how many files it ta
 }
 
 
+reads = _Kept(KEEP_READS)
+room = threading.Semaphore(3)  # what is worked on at once; the others wait
+
+
+def key(file_id: str) -> tuple[str, str]:
+    return str(_kit().folder), file_id
+
+
+def read_of(file_id: str, file: File, who: Person) -> file_read.FileText:
+    """What stands in a file, read once for the page, the tools and the jobs. ``file`` comes from ``file_of``, which says who may see it."""
+
+    def make() -> file_read.FileText:
+        with room:
+            got = file_read.read(file[0], file[1])
+        if file_id.startswith("own-") and any(p.how == "scan" for p in got.pages):
+            _kit().files.words(file_id[4:], who.id, got.text)
+        return got
+
+    return reads.get(key(file_id), make)  # type: ignore[no-any-return]
+
+
 def build_files_router(crew: CrewApp) -> APIRouter:
     router = APIRouter(prefix="/crew/files", dependencies=[Depends(customer_gate)])
-    reads, pages, facts = _Kept(KEEP_READS), _Kept(KEEP_PAGES), _Kept(400)
-    room = threading.Semaphore(3)  # what is worked on at once; the others wait
-
-    def key(file_id: str) -> tuple[str, str]:
-        return str(_kit().folder), file_id
-
-    def read_of(file_id: str, file: File, who: Person) -> file_read.FileText:
-        def make() -> file_read.FileText:
-            with room:
-                got = file_read.read(file[0], file[1])
-            if file_id.startswith("own-") and any(p.how == "scan" for p in got.pages):
-                _kit().files.words(file_id[4:], who.id, got.text)
-            return got
-
-        return reads.get(key(file_id), make)  # type: ignore[no-any-return]
+    pages, facts = _Kept(KEEP_PAGES), _Kept(400)
 
     def shown(f: dict[str, Any]) -> dict[str, Any]:
         return {**f, "kind": file_tools.kind_by_name(f["name"])}

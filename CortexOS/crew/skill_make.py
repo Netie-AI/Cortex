@@ -243,7 +243,7 @@ _STEP: dict[str, str] = {
     "business_figures": "Look up the company figure that fits.", "ask_business": "Ask the company data: {question}", "table_calc": "Work out the totals with the table tool, never by hand.", "forecast": "Work out the forecast, with its range and its past error.",
     "gathered_data": "See which loaded data there is.", "search_gathered_text": "Search the loaded documents for {query}.", "read_services_again": "Read the online services again, so the data is new.",
     "ws_ls": "See which files there are.", "ws_glob": "See which files there are.", "ws_read": "Read {path}.", "ws_write": "Save the result as a file.", "ws_edit": "Correct the file.",
-    "make_deck": "Make the slides with the slide tool.", "make_workbook": "Make the workbook with the workbook tool.", "draft_email": "Write the email as a draft: {purpose}. A person sends it.", "start_campaign": "Start the campaign. A person says yes to its message.", "make_video": "Make a short video from the slides.",
+    "make_deck": "Make the slides with the slide tool.", "make_workbook": "Make the workbook with the workbook tool.", "match_bills": "Match the orders, deliveries and bills on the page Files with the tool for it. A person answers what it finds.", "draft_email": "Write the email as a draft: {purpose}. A person sends it.", "start_campaign": "Start the campaign. A person says yes to its message.", "make_video": "Make a short video from the slides.",
     "where_is": "See how far the job is.", "mail_find": "Find the mail about {q}.", "mail_read": "Read the whole thread, oldest mail first.", "mail_draft": "Write the mail as a draft. A person reads and sends it.",
     "doc_find": "Look for a doc about {q}.", "doc_read": "Read the doc to its end.", "doc_new": "Write a new doc: {title}.", "doc_suggest": "Suggest the change in the doc. A person accepts it.",
     "plan_read": "Read the plan and its dates.", "plan_propose": "Propose the change to the plan. A person accepts it.", "web_fetch": "Open {url} and note its address and date.", "web_search": "Search the web for {query}.", "web_read": "Open {url} and note its address and date.", "web_collect": "Collect the table from {start}.", "research": "Look into {question}, with a page behind every claim.",
@@ -253,7 +253,7 @@ _STEP: dict[str, str] = {
 }  # fmt: skip
 _NOT_STEPS = frozenset({"finish", "skill_use", "skill_find", "skill_suggest", "skill_check", "remember", "forget", "send_to_agent", "ask_agent", "broadcast", "stop_agent", "kill_agent", "rename_agent", "set_agent_mode"})
 _LOOKS = frozenset({"business_figures", "ws_ls", "ws_glob", "recall", "my_tasks", "gathered_data", "where_is", "netie_recall"})
-_TITLE = {"draft_email": "Email draft", "mail_draft": "Mail reply", "make_deck": "Slides", "make_workbook": "Workbook", "doc_new": "New doc", "make_video": "Short video", "start_campaign": "Campaign", "forecast": "Forecast", "add_task": "Tasks", "ws_write": "List", "prepare_draft": "Draft"}
+_TITLE = {"draft_email": "Email draft", "mail_draft": "Mail reply", "make_deck": "Slides", "make_workbook": "Workbook", "match_bills": "Bills that do not match", "doc_new": "New doc", "make_video": "Short video", "start_campaign": "Campaign", "forecast": "Forecast", "add_task": "Tasks", "ws_write": "List", "prepare_draft": "Draft"}
 
 
 @dataclass(frozen=True)

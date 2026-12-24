@@ -119,6 +119,7 @@ INTERNAL_TOOLS = frozenset(
         "plan_propose",
         "make_deck",
         "make_workbook",
+        "match_bills",  # holds files against each other and saves what it found; people answer it
         "forecast",
         "draft_email",
         "gathered_data",

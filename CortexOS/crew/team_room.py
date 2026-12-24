@@ -52,6 +52,7 @@ _DOING = {
     "my_tasks": "Looking at the tasks",
     "make_deck": "Making slides",
     "make_workbook": "Making a workbook",
+    "match_bills": "Matching orders, deliveries and bills",
     "forecast": "Working out a forecast",
     "draft_email": "Writing an email draft",
     "gathered_data": "Looking at the data you loaded",

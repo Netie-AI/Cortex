@@ -589,7 +589,7 @@ OWN = frozenset({"/crew/signin/out", "/crew/signin/out-everywhere", "/crew/signi
 ASKS = frozenset({("POST", "/crew/links/page")})
 #: The parts of the company app. A viewer reads them, a member also changes them.
 PARTS = ("/crew/bots", "/crew/spaces", "/crew/confirms", "/crew/runs", "/crew/company", "/crew/gather", "/crew/outputs",
-         "/crew/team", "/crew/schedule", "/crew/netie", "/crew/docs", "/crew/files", "/crew/trail", "/crew/questions", "/crew/calendar", "/crew/tables", "/crew/when", "/crew/web", "/crew/skills", "/crew/past", "/crew/north-star", "/crew/film", "/crew/laptop", "/crew/stock", "/crew/apps", "/apps", "/crew/computers", "/crew/flows", "/crew/constructor", "/crew/links", "/crew/check", "/crew/machines")
+         "/crew/team", "/crew/schedule", "/crew/netie", "/crew/docs", "/crew/files", "/crew/bills", "/crew/trail", "/crew/questions", "/crew/calendar", "/crew/tables", "/crew/when", "/crew/web", "/crew/skills", "/crew/past", "/crew/north-star", "/crew/film", "/crew/laptop", "/crew/stock", "/crew/apps", "/apps", "/crew/computers", "/crew/flows", "/crew/constructor", "/crew/links", "/crew/check", "/crew/machines")
 #: Letters are for people who work with them, and Ask is each person's own. A viewer has neither.
 MEMBER_PARTS = ("/crew/mail", "/crew/ask")
 #: Everybody signed in may read these, and only an owner may change them.

@@ -24,6 +24,7 @@ USES: dict[str, tuple[str, tuple[str, ...]]] = {
     "figures": ("Your company figures", ("business_figures", "ask_business")),
     "loaded": ("The files you loaded in Set up", ("gathered_data", "search_gathered_text", "read_services_again")),
     "papers": ("Make slides, workbooks and email drafts", ("make_deck", "make_workbook", "forecast", "draft_email")),
+    "bills": ("Match orders, deliveries and bills in Files", ("match_bills",)),
     "plan": ("The plan, as proposals", ("plan_read", "plan_propose")),
     "mail": ("Read mail and draft replies, never send", ("mail_find", "mail_read", "mail_draft")),
     "docs": ("Docs, as suggestions", ("doc_find", "doc_read", "doc_new", "doc_suggest")),

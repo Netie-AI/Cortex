@@ -143,7 +143,7 @@ def _take_scan(out: FileText, got: dict[str, object]) -> None:
         page.text, page.how, page.unsure = raw["text"], "scan", raw["unsure"]
     pages = [
         gather_pdf_tables.Page(raw["n"], [
-            gather_pdf_tables.Word(w["x0"], w["x1"], w["y1"], 0.8 * (w["y1"] - w["y0"]), w["text"], "scan") for line in file_scan._lines(raw["words"]) for w in _level(line)
+            gather_pdf_tables.Word(w["x0"], w["x1"], w["y1"], 0.8 * (w["y1"] - w["y0"]), w["text"], "scan") for line in file_scan._lines(file_scan.level(raw["words"])) for w in _level(line)
         ], [], [])
         for raw in scanned
     ]

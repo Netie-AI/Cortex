@@ -58,7 +58,7 @@ WAYS: dict[str, str] = {
     # The folder of the try, and what leaves a trace of its own when it runs as usual.
     **dict.fromkeys(["ws_ls", "ws_glob", "ws_read", "ws_write", "ws_edit", "table_calc", "forecast", USE, FIND, CHECK, "finish"], OWN),
     # What others see, what goes on by itself, what teaches, what asks, and what brings in or speaks to others.
-    **dict.fromkeys("save_record add_task plan_propose calendar_suggest table_suggest stock_suggest app_make flow_make computer_see computer_do computer_run computer_files doc_new doc_suggest mail_draft start_campaign make_video make_film make_deck make_workbook draft_email propose_workflow prepare_draft read_services_again remember forget netie_remember".split(), HOLD),
+    **dict.fromkeys("save_record add_task plan_propose calendar_suggest table_suggest stock_suggest app_make flow_make computer_see computer_do computer_run computer_files doc_new doc_suggest mail_draft start_campaign make_video make_film make_deck make_workbook match_bills draft_email propose_workflow prepare_draft read_services_again remember forget netie_remember".split(), HOLD),
     **dict.fromkeys(["ask_person", "spawn_agent", "send_to_agent", "ask_agent", "broadcast", "wait_for_replies", "stop_agent", "kill_agent", "rename_agent", "set_agent_mode", SUGGEST], HOLD),
     # The other parts of round six: each keeps what it read, or lists what went out. They are held until they give a way that keeps nothing (``QUIET``).
     **dict.fromkeys("web_search web_read web_collect research past_find past_read".split(), HOLD),
@@ -68,7 +68,7 @@ QUIET: dict[str, Callable[[Mapping[str, Any]], str]] = {}
 
 WOULD: dict[str, str] = {
     "save_record": "saved to the company record", "add_task": "added a task", "plan_propose": "proposed a change to the plan", "doc_new": "written a new doc", "doc_suggest": "suggested a change in a doc", "mail_draft": "written a mail draft",
-    "start_campaign": "started a campaign", "make_video": "made a video", "make_deck": "made slides from the company figures", "make_workbook": "made a workbook of the company figures", "draft_email": "written an email draft", "propose_workflow": "offered to take over work",
+    "start_campaign": "started a campaign", "make_video": "made a video", "make_deck": "made slides from the company figures", "make_workbook": "made a workbook of the company figures", "match_bills": "matched orders, deliveries and bills", "draft_email": "written an email draft", "propose_workflow": "offered to take over work",
     "prepare_draft": "prepared a draft on a card", "read_services_again": "read your online services again", "remember": "made a note for itself", "forget": "removed a note", "netie_remember": "noted something about the company", "ask_person": "asked you",
     "spawn_agent": "brought in another helper", "send_to_agent": "written to another helper", "ask_agent": "asked another helper", "broadcast": "written to every helper", "wait_for_replies": "waited for the others", "stop_agent": "stopped a helper", "kill_agent": "stopped a helper",
     "rename_agent": "renamed a helper", "set_agent_mode": "changed how a helper works", SUGGEST: "proposed a change to a skill", "web_search": "searched the web", "web_read": "opened a web page", "web_collect": "collected pages from a site",

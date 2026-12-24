@@ -91,6 +91,35 @@ def _pictures(kind: str, data: bytes, pages: list[int]) -> Iterable[tuple[int, A
             yield n, page.render(scale=min(4.0, SIDE / max(page.get_size()))).to_numpy()
 
 
+def _tilt(boxes: list[Any]) -> float:
+    """How far the paper is turned in the photo, in radians, from the long pieces of words. 0 when it lies straight."""
+    import math
+
+    slopes = []
+    for a, b, _, d in boxes:
+        wide, tall = math.dist(a, b), math.dist(a, d)
+        if wide > 4 * tall:
+            slopes.append((math.atan2(b[1] - a[1], b[0] - a[0]), wide))
+    half, seen = sum(w for _, w in slopes) / 2, 0.0
+    for slope, wide in sorted(slopes):
+        seen += wide
+        if seen >= half:
+            return slope if 0.005 < abs(slope) < 0.35 else 0.0
+    return 0.0
+
+
+def _levelled(box: Any, tilt: float) -> list[float]:
+    import math
+
+    points = [(x * math.cos(tilt) + y * math.sin(tilt), y * math.cos(tilt) - x * math.sin(tilt)) for x, y in ((float(p[0]), float(p[1])) for p in box)]
+    return [min(p[0] for p in points), min(p[1] for p in points), max(p[0] for p in points), max(p[1] for p in points)]
+
+
+def level(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The pieces where they would stand if the paper lay straight. Lines and tables are found there; ``x0`` to ``y1`` stay places in the picture."""
+    return [{**w, **dict(zip(("x0", "y0", "x1", "y1"), w["flat"], strict=True))} if "flat" in w else w for w in words]
+
+
 def _lines(words: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     """Pieces that stand beside each other, top to bottom, each line from left to right."""
     lines: list[list[dict[str, Any]]] = []
@@ -128,13 +157,14 @@ def _child(kind: str, pages: list[int]) -> dict[str, Any]:
     for n, picture in _pictures(kind, sys.stdin.buffer.read(), pages):
         got = reader(picture)
         words = []
+        tilt = _tilt(list(got.boxes)) if got.boxes is not None else 0.0
         for box, text, score in zip(got.boxes if got.boxes is not None else [], got.txts or [], got.scores or [], strict=True):
             xs, ys = [float(p[0]) for p in box], [float(p[1]) for p in box]
             if str(text).strip():
-                words.append({"x0": min(xs), "x1": max(xs), "y0": min(ys), "y1": max(ys), "text": str(text).strip(), "score": round(float(score), 3)})
+                words.append({"x0": min(xs), "x1": max(xs), "y0": min(ys), "y1": max(ys), "text": str(text).strip(), "score": round(float(score), 3), **({"flat": _levelled(box, tilt)} if tilt else {})})
         out.append({
             "n": n, "width": int(picture.shape[1]), "height": int(picture.shape[0]), "words": words,
-            "text": "\n".join(_said(line) for line in _lines(words)),
+            "text": "\n".join(_said(line) for line in _lines(level(words))),
             "unsure": [w["text"] for w in words if w["score"] < SURE],
         })
     return {"pages": out}
