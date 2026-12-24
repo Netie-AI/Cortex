@@ -600,9 +600,10 @@ def chaos(everyone, total: int, stop: threading.Event) -> None:
                 began = time.time()
                 host_op(op)
                 wait_up()
+                back = round(time.time() - began, 1)
                 after = snapshot(boss)
                 lost = {k: before[k] - after[k] for k in before if after[k] < before[k]}
-                note_chaos(op, recovery_s=round(time.time() - began, 1), lost=lost, was_doing=running or "", signed_in=boss.req("GET", "/crew/signin/me").json().get("person") is not None)
+                note_chaos(op, recovery_s=back, first_reads_s=round(time.time() - began - back, 1), lost=lost, was_doing=running or "", signed_in=boss.req("GET", "/crew/signin/me").json().get("person") is not None)
             elif op in {"down", "slow", "full"}:
                 shim(op)
                 note_chaos(op + " start")

@@ -33,10 +33,12 @@ ops)  # the only docker work the driver can ask for, on team-crew-app alone; als
   while docker ps -q -f name=team-crew-driver | grep -q .; do
     if [ -f "$BASE/share/op" ]; then
       op=$(cat "$BASE/share/op"); rm -f "$BASE/share/op"
+      t0=$(date +%s)
       case "$op" in
         restart) docker restart team-crew-app >/dev/null ;;
         kill) docker kill -s KILL team-crew-app >/dev/null; sleep 3; docker start team-crew-app >/dev/null ;;
       esac
+      echo "$(date +%H:%M:%S) docker $op took $(( $(date +%s) - t0 ))s" >> "$BASE/share/soak.log"
       touch "$BASE/share/op.done"
     fi
     n=$((n+1))
