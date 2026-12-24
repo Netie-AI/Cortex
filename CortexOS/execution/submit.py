@@ -551,6 +551,7 @@ def _execute_sql(
         explain_dry_run,
         redact_db_error,
     )
+    from CortexOS.execution.stored_macros import refuse_stored_macros
 
     safe_sql = enforce_manifest(sql, verified)
     use_explain = (
@@ -573,6 +574,8 @@ def _execute_sql(
         deadline = StatementDeadline(con, timeout_s) if timeout_s > 0 else None
         try:
             try:
+                # Before EXPLAIN, the page count and the statement: all of them bind it.
+                refuse_stored_macros(con, safe_sql)
                 if use_explain:
                     ok, detail = explain_dry_run(con, safe_sql, params=params)
                     if not ok:
@@ -673,6 +676,7 @@ def _execute_sql(
                     # The streamed order is not the tie-broken order. Read the page again.
                     page_hit = None
                     safe_sql = enforce_manifest(tied, verified)
+                    refuse_stored_macros(con, safe_sql)
                     if use_explain:
                         ok, detail = explain_dry_run(con, safe_sql, params=params)
                         if not ok:
