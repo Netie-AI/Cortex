@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
+from xml.sax.saxutils import escape
 
 import pytest
 from fastapi.testclient import TestClient
@@ -124,20 +125,24 @@ def _read(http: TestClient, key: str) -> dict[str, Any]:
     return now
 
 
-def _docx() -> bytes:
-    from docx import Document
-
-    d = Document()
-    d.add_heading("Quotation", 1)
-    d.add_paragraph("Write to aina@northgate.example about invoice 00123456. <script>alert(1)</script>")
-    t = d.add_table(rows=2, cols=2)
-    for r, row in enumerate([["Item", "Price"], ["Pallet rack", "RM 900"]]):
-        for c, v in enumerate(row):
-            t.cell(r, c).text = v
-    d.add_paragraph("After the table")
+def _packed(parts: dict[str, str]) -> bytes:
+    """A Word or PowerPoint file made by hand: the tests need no library that makes them."""
     out = io.BytesIO()
-    d.save(out)
+    with zipfile.ZipFile(out, "w") as pack:
+        for name, xml in parts.items():
+            pack.writestr(name, xml)
     return out.getvalue()
+
+
+def _docx() -> bytes:
+    def p(text: str, style: str = "") -> str:
+        kind = f'<w:pPr><w:pStyle w:val="{style}"/></w:pPr>' if style else ""
+        return f"<w:p>{kind}<w:r><w:t>{escape(text)}</w:t></w:r></w:p>"
+
+    rows = "".join(f"<w:tr><w:tc>{p(a)}</w:tc><w:tc>{p(b)}</w:tc></w:tr>" for a, b in [("Item", "Price"), ("Pallet rack", "RM 900")])
+    body = p("Quotation", "Heading1") + p("Write to aina@northgate.example about invoice 00123456. <script>alert(1)</script>")
+    w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    return _packed({"word/document.xml": f"<w:document {w}><w:body>{body}<w:tbl>{rows}</w:tbl>{p('After the table')}</w:body></w:document>"})
 
 
 def _xlsx() -> bytes:
@@ -152,15 +157,9 @@ def _xlsx() -> bytes:
 
 
 def _pptx() -> bytes:
-    from pptx import Presentation
-
-    p = Presentation()
-    slide = p.slides.add_slide(p.slide_layouts[1])
-    slide.shapes.title.text = "Cold store plan"
-    slide.placeholders[1].text = "Open in January"
-    out = io.BytesIO()
-    p.save(out)
-    return out.getvalue()
+    ns = 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+    shapes = "".join(f"<p:sp><p:txBody><a:p><a:r><a:t>{t}</a:t></a:r></a:p></p:txBody></p:sp>" for t in ("Cold store plan", "Open in January"))
+    return _packed({"ppt/presentation.xml": f"<p:presentation {ns}/>", "ppt/slides/slide1.xml": f"<p:sld {ns}><p:cSld><p:spTree>{shapes}</p:spTree></p:cSld></p:sld>"})
 
 
 def _pdf(text: str = "Delivery order DO-1042") -> bytes:
