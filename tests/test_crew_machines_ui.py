@@ -176,3 +176,25 @@ def test_nothing_is_too_small_or_runs_out_of_the_page(seen: Window, scheme: str)
             small = page.evaluate("[...document.querySelectorAll('#page *')].filter((e) => e.childNodes.length && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && e.getClientRects().length && parseFloat(getComputedStyle(e).fontSize) < 12).map((e) => e.className + ':' + e.textContent.slice(0, 20))")
             assert small == [], (to, width)
             assert page.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_a_new_sensor_from_its_part_number(seen: Window, size: tuple[int, int]) -> None:
+    page = seen.go("machines")
+    page.set_viewport_size({"width": size[0], "height": size[1]})
+    page.click("text=Add a sensor")
+    page.fill("[name=part]", "XJ-900")
+    page.fill("[name=name]", "Cold room 1")
+    page.fill("[name=address]", "192.168.1.50")
+    page.click("text=Show me how")
+    page.wait_for_selector("#coBox .err:not(:empty)")
+    assert "no wiring here for XJ-900" in page.inner_text("#coBox .err")
+    page.fill("[name=part]", "dht-22")
+    page.click("text=Show me how")
+    page.wait_for_selector(".mc-kit")
+    text = page.inner_text(".mc-kit")
+    assert "10 kOhm" in text and "Save netie_cold_room_1.ino" in text and "cold-room-1,Cold room 1,sensor,temperature" in text
+    with page.expect_download() as got:
+        page.click("text=Save netie_cold_room_1.ino")
+    assert "DHT dht(4, DHT22);" in Path(got.value.path()).read_text()
+    assert page.evaluate("document.querySelector('dialog[open]').scrollWidth <= innerWidth && document.documentElement.scrollWidth <= innerWidth")
