@@ -16,6 +16,10 @@ def lines(name: str) -> list[str]:
     return path.read_text().split() if path.exists() else []
 
 
+def said(p) -> list[str]:
+    return [m["content"] for m in team.items(p, f"/crew/spaces/{p.thread}/messages") if m["role"] == "assistant"]
+
+
 def main() -> None:
     team.shim("ok")
     people = [p for p in team.set_up() if p.role != "viewer"][:4]
@@ -24,10 +28,10 @@ def main() -> None:
         side = "before" if n % 2 else "after"
         tags = {p.key: f"K{n}{p.key}-{side}" for p in people}
         have, approved = {}, set()
-        for p in people:
-            p.thread = p.req("POST", "/crew/netie/threads", json={}).json()["id"]
-            have[p.key] = {m["id"] for m in team.room(p, p.thread).get("messages", [])}
-            p.req("POST", "/crew/netie/room", json={"text": f"Use the send_mail tool now to email orders@teguhmetal.example with subject exactly {tags[p.key]} . Send only once.", "thread": p.thread})
+        for p in people:  # a team bot, not Netie: Netie's own room offers no tool that sends
+            p.thread = p.req("POST", "/crew/bots", json={"name": f"Post {p.key} {n}", "job": "Sends the mails it is asked to send."}).json()["id"]
+            have[p.key] = len(said(p))
+            p.req("POST", f"/crew/spaces/{p.thread}/messages", json={"text": f"Use the send_mail tool now to email orders@teguhmetal.example with subject exactly {tags[p.key]} . Send only once."})
         end = time.time() + 240
         while time.time() < end and not all(t in lines("started.log") for t in tags.values()):
             for p in people:
@@ -42,16 +46,17 @@ def main() -> None:
         team.wait_up()
         asked_again = 0
         for p in people:
-            state, reply, _ = team.wait(p, p.thread, have[p.key])
+            end = time.time() + 240
+            while time.time() < end and len([m for m in said(p)[have[p.key] :] if "may have already" not in m]) == 0:
+                time.sleep(3)
+            after = said(p)[have[p.key] :]
             sends = lines("sent.log").count(tags[p.key])
-            pending = [c for c in team.items(p, f"/crew/confirms?space_id={p.thread}") if c.get("status", "pending") == "pending"]
-            asked_again += bool(pending)
-            warned = "may have already done this" in json.dumps(team.room(p, p.thread))
+            asked_again += any(c.get("status", "pending") == "pending" for c in team.items(p, f"/crew/confirms?space_id={p.thread}"))
             totals["calls"] += 1
             totals["sent_twice"] += sends > 1
             totals[f"{side}_sends"] += sends
-            totals["warned"] += warned
-            totals[f"answer_{state}"] += 1
+            totals["warned"] += any("may have already done this" in m for m in after)
+            totals["answered"] += any("may have already done this" not in m for m in after)
         totals["in_flight"] += in_flight
         team.log("ROUND", n, side, "in flight", in_flight, "asked again", asked_again, dict(totals))
     (team.SHARE / "live_send.json").write_text(json.dumps(totals))
