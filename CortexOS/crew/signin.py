@@ -506,6 +506,15 @@ class SigninStore:
                         "created": _iso(r["created"]), "seen": _iso(r["seen"]) if r["seen"] else None})
         return out
 
+    def everybody(self) -> list[dict[str, Any]]:
+        """People who are here and people who were removed, without the ones already deleted."""
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT id, name, email, role, money, activity, totp IS NOT NULL AS two_step, created, removed FROM people"
+                " WHERE removed IS NULL OR email != '' ORDER BY created"
+            ).fetchall()
+        return [{**dict(r), "created": _iso(r["created"]), "removed": _iso(r["removed"]) if r["removed"] else None} for r in rows]
+
     @staticmethod
     def _one(db: sqlite3.Connection, person_id: str) -> sqlite3.Row:
         row = db.execute("SELECT * FROM people WHERE id = ? AND removed IS NULL", (person_id,)).fetchone()

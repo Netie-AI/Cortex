@@ -470,6 +470,8 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
 
     global _gather, _views
     shared.configure(crew)
+    from CortexOS.crew import yourdata_routes
+
     data_dir = crew.settings.data_dir
     edition.born(data_dir, not (data_dir / "company.db").exists())  # asked before anything makes the record
     store = _gather = gather.GatherStore(data_dir, _audit, vault)
@@ -556,6 +558,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
 
     whole.include_router(own)
     whole.include_router(edition.build_edition_router(data_dir))
+    whole.include_router(yourdata_routes.build_data_router(data_dir, _audit))
     whole.include_router(build_care_router(crew))
     whole.include_router(build_team_router(crew))
     whole.include_router(activity_router)

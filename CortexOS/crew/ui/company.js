@@ -490,6 +490,7 @@ const Co = (() => {
     /* A server without the company parts shows the helpers screen just as before. */
     try { await api("/company/today"); } catch (e) { if (e.status === 404) { document.body.classList.add("no-company"); $("sideName").textContent = "Netie"; document.body.dataset.page = "helpers"; window.showHelpers?.(); return; } }
     await Co.menu?.load();
+    await Co.lookAccess?.();
     if (!location.hash) history.replaceState(null, "", "#/" + (Co.menu?.home() || "today"));
     await show(); if (Look.inside) return; count(); setInterval(() => { if (!document.hidden) count(); }, 60000);
   }
