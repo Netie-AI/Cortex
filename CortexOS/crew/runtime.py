@@ -253,6 +253,7 @@ class CrewRuntime:
         llm_chat: Any = None,
         approvals: ApprovalBook | None = None,
     ) -> None:
+        self._closing = False
         self.store = store
         self.bus = bus
         self.settings = settings
@@ -1378,9 +1379,13 @@ class CrewRuntime:
         return {"ok": True, "agent": teammate}
 
     async def shutdown(self) -> None:
-        for ctx in list(self._runs.values()):
-            for task in list(ctx.tasks):
-                task.cancel()
+        """Stop for a restart. A run under way stays 'running', so the next start finishes it."""
+        self._closing = True
+        tasks = [task for ctx in list(self._runs.values()) for task in list(ctx.tasks)]
+        for task in tasks:
+            task.cancel()
+        # Waited for, so that each run has written what it has to before the store closes.
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     # -- run lifecycle -----------------------------------------------------
 
@@ -1427,7 +1432,8 @@ class CrewRuntime:
         try:
             await self._agent_loop(ctx, manager, is_manager=True, resume_steps=resume_steps)
         except asyncio.CancelledError:
-            status = "cancelled"
+            # Somebody's stop ends the run. The service stopping does not: the question is still owed an answer.
+            status = "running" if self._closing else "cancelled"
         except LLMError as exc:
             status = "failed"
             msg = self.store.add_message(space_id, "system", f"Run failed: {exc}")
@@ -1451,7 +1457,7 @@ class CrewRuntime:
                     task.cancel()
                 await asyncio.gather(*parked, return_exceptions=True)
             if working:
-                if status in {"cancelled", "failed"}:
+                if status != "done":
                     for task in working:
                         task.cancel()
                     await asyncio.gather(*working, return_exceptions=True)

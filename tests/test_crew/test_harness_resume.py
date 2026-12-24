@@ -230,6 +230,27 @@ async def test_killed_run_resumes_from_last_completed_tool_step(rig) -> None:
     await _abandon(first)
 
 
+async def test_an_orderly_stop_leaves_the_answer_to_be_finished_after_it(rig) -> None:
+    """A deploy stops the service with SIGTERM. The question asked just before it was never answered
+    and nothing said so: the stop marked the run cancelled, and only running ones are picked up."""
+    hanging = HangingLLM()
+    first = CrewRuntime(rig.store, rig.bus, rig.settings, rig.mcp, rig.bridge, llm_chat=hanging)
+    space = rig.store.create_space("Deploy")
+    hanging.manager.append(_Hang())  # type: ignore[arg-type]
+    run_id = (await first.on_user_message(space["id"], "who owes us the most?"))["run_id"]
+    await asyncio.wait_for(hanging.hung.wait(), timeout=5)
+
+    await first.shutdown()
+    await asyncio.sleep(0.05)  # as the rest of a shutdown does, which lets a cancelled run write its end
+
+    second, llm2, store2 = _second_process(rig)
+    llm2.manager.append(LLMResult(text="Serimelur, RM 18,450."))
+    assert [r["resumed"] for r in second.resume_interrupted()] == [True]
+    await wait_run_done(second, space["id"])
+    assert store2.list_messages(space["id"])[-1]["content"] == "Serimelur, RM 18,450."
+    assert store2.get_run(run_id)["status"] == "done"
+
+
 async def test_kill_inside_a_batch_reruns_only_the_unfinished_calls(rig) -> None:
     space = rig.store.create_space("Batch")
     first = CrewRuntime(
