@@ -474,7 +474,7 @@ def _clean_numbers(t: Table, i: int, cells: list[str]) -> tuple[Callable[[str], 
     return write, len(money_marks) > 1
 
 
-def _drop_repeats(t: Table, body: list[tuple[int, list[str]]]) -> list[tuple[int, list[str]]]:
+def _drop_repeats(t: Table, body: list[tuple[int, list[str]]], keep_repeats: bool = False) -> list[tuple[int, list[str]]]:
     first: dict[tuple[str, ...], int] = {}
     again: list[tuple[int, list[str]]] = []
     unique: list[tuple[int, list[str]]] = []
@@ -498,11 +498,11 @@ def _drop_repeats(t: Table, body: list[tuple[int, list[str]]]) -> list[tuple[int
             break
     if not again:
         return body
-    if key is None:
+    if key is None or keep_repeats:
         rows = ", ".join(str(n) for n, _ in again[:SHOWN])
         t.problems.append(
-            f"{t.name}: {len(again)} rows repeat another row exactly (row {rows}). They are kept, because the table "
-            "has no number that makes each row its own. Check them."
+            f"{t.name}: {len(again)} rows repeat another row exactly (row {rows}). They are kept"
+            + (". Check them." if key is not None else ", because the table has no number that makes each row its own. Check them.")
         )
         return body
     for n, row in again:
@@ -541,6 +541,7 @@ def clean(
     has_header: bool = False,
     answers: dict[tuple[str, str], bool] | None = None,
     first_row: int = 1,
+    keep_repeats: bool = False,
 ) -> Table:
     """``answers`` maps (table, column) to True for day first, False for month first."""
     t = Table(name=name)
@@ -614,7 +615,7 @@ def clean(
         if reason not in {"title row"}:
             t.rules.append(f"{reason}: {count} left out")
     before = len(body)
-    body = _drop_repeats(t, body)
+    body = _drop_repeats(t, body, keep_repeats)
 
     _convert(t, body, totals, answers or {})
     _check_totals(t, totals, body, before - len(body))

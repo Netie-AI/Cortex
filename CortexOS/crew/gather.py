@@ -398,7 +398,7 @@ def _related(column: str, table: str, key: str) -> bool:
 
 
 def tables_of(
-    name: str, data: bytes, budget: gather_read.Budget, answers: dict[tuple[str, str], bool]
+    name: str, data: bytes, budget: gather_read.Budget, answers: dict[tuple[str, str], bool], *, keep_repeats: bool = False
 ) -> tuple[gather_read.Read | None, list[Table], list[str]]:
     """What is in a file, its clean tables, and what to tell the person. (None, [], [why]) when it cannot be read."""
     try:
@@ -421,7 +421,7 @@ def tables_of(
                 title = sheet.name if part == 1 else f"{sheet.name}_part{part}"
                 tables.append(
                     gather_clean.clean(
-                        sheet.rows[a:b], title, has_header=sheet.has_header, answers=answers, first_row=a + 1
+                        sheet.rows[a:b], title, has_header=sheet.has_header, answers=answers, first_row=a + 1, keep_repeats=keep_repeats
                     )
                 )
             if sheet.aside or sheet.good or sheet.bad:

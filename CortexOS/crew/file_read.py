@@ -56,18 +56,19 @@ def picture_kind(data: bytes) -> str:
     return next((kind for start, kind in PICTURES.items() if data.startswith(start)), "")
 
 
-def read(name: str, data: bytes) -> FileText:
-    """Raises ``gather_read.ReadError`` with one plain sentence when nothing can be taken from it."""
+def read(name: str, data: bytes, *, keep_repeats: bool = False) -> FileText:
+    """``keep_repeats``: rows that repeat another row exactly stay and are counted; else they are left out where a number shows that they are the same.
+    Raises ``gather_read.ReadError`` with one plain sentence when nothing can be taken from it."""
     if not data.strip():
         raise gather_read.ReadError("This file is empty.")
     kind = picture_kind(data)
     if kind:
-        return _picture(name, kind, data)
+        return _picture(name, kind, data, keep_repeats)
     if data[:1024].lstrip().startswith(b"%PDF-"):
-        return _pdf(name, data)
+        return _pdf(name, data, keep_repeats)
     if data[:4] == b"PK\x03\x04" and _is_slides(data):
         return _slides(name, data)
-    read_, tables, problems = gather.tables_of(name, data, gather_read.Budget(), {})
+    read_, tables, problems = gather.tables_of(name, data, gather_read.Budget(), {}, keep_repeats=keep_repeats)
     if read_ is None:
         raise gather_read.ReadError(problems[0])
     out = FileText(name, read_.kind, [], tables, problems, read_.children)
@@ -91,7 +92,7 @@ def _pieces(text: str) -> list[Page]:
     return [Page(n, p, f"part {n}" if len(pieces) > 1 else "") for n, p in enumerate(pieces, 1)]
 
 
-def _picture(name: str, kind: str, data: bytes) -> FileText:
+def _picture(name: str, kind: str, data: bytes, keep_repeats: bool = False) -> FileText:
     try:
         got = file_scan.image(data)
     except file_scan.ScanProblem as exc:
@@ -100,25 +101,25 @@ def _picture(name: str, kind: str, data: bytes) -> FileText:
     suffix = PurePosixPath(name.lower()).suffix.lstrip(".")
     if suffix not in {kind, "jpeg", "tiff", ""}:
         out.problems.append(f"The name ends in .{suffix}, but this is a {kind.upper()} picture. It was read as a picture.")
-    _take_scan(out, got)
+    _take_scan(out, got, keep_repeats)
     if not out.pages or not out.pages[0].text:
         raise gather_read.ReadError("No words were found in this picture.")
     return out
 
 
-def _pdf(name: str, data: bytes) -> FileText:
+def _pdf(name: str, data: bytes, keep_repeats: bool = False) -> FileText:
     try:
         pages, problems = gather_pdf.pages(data)
     except gather_pdf.PdfProblem as exc:
         raise gather_read.ReadError(str(exc)) from None
     out = FileText(name, "pdf", [Page(n, t, f"page {n}") for n, t in enumerate(pages, 1)], [], problems)
     if any(t.strip() for t in pages):
-        read_, out.tables, more = gather.tables_of(name, data, gather_read.Budget(), {})
+        read_, out.tables, more = gather.tables_of(name, data, gather_read.Budget(), {}, keep_repeats=keep_repeats)
         out.problems += [p for p in more if "are pictures, so nothing was read" not in p] if read_ else more
     blank = [p.n for p in out.pages if not p.text.strip()]
     if blank:
         try:
-            _take_scan(out, file_scan.pdf(data, blank))
+            _take_scan(out, file_scan.pdf(data, blank), keep_repeats)
             if len(blank) > file_scan.MAX_PAGES:
                 out.problems.append(f"{len(blank)} pages are pictures. The first {file_scan.MAX_PAGES} of them were read.")
         except file_scan.ScanProblem as exc:
@@ -130,7 +131,7 @@ def _pdf(name: str, data: bytes) -> FileText:
     return out
 
 
-def _take_scan(out: FileText, got: dict[str, object]) -> None:
+def _take_scan(out: FileText, got: dict[str, object], keep_repeats: bool = False) -> None:
     """The words of the pictures, and their tables found by the same rules as those of other PDFs."""
     scanned = got["pages"]
     assert isinstance(scanned, list)
@@ -153,7 +154,7 @@ def _take_scan(out: FileText, got: dict[str, object]) -> None:
         found = {"tables": [], "unclear": [p.number for p in pages]}
     for t in found["tables"]:
         rows = [[*t["columns"], gather_read.PDF_PAGE]] + [[*r, p] for r, p in zip(t["rows"], t["pages"], strict=True)]
-        table = gather_clean.clean(rows, gather_clean.slug(gather_read.stem(out.name), "table"), has_header=True)
+        table = gather_clean.clean(rows, gather_clean.slug(gather_read.stem(out.name), "table"), has_header=True, keep_repeats=keep_repeats)
         table.problems += [*t["bad"], "Read from a picture. Check the figures against it before you use them."]
         out.tables.append(table)
     if any(p.how == "scan" for p in out.pages):
