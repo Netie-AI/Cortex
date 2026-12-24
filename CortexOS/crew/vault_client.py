@@ -55,11 +55,11 @@ _ID = re.compile(r"[A-Za-z0-9_-]{6,80}")
 _WHO = re.compile(r"\w[\w ._:@-]{0,79}")
 
 OFF = "The vault is locked: it is not switched on for this copy of Netie. Ask whoever set Netie up to switch it on."
-DOWN = "The vault is locked: OpenVault is not running on this computer. Start it, then try again."
-SEALED = "The vault is locked. Open OpenVault and unlock it, then try again."
-NOT_JOINED = "The vault is locked: this app is not joined to OpenVault yet. Join it on the Vault page."
-FAR = "The vault is locked: OpenVault has to run on this computer, and the setting points somewhere else."
-OLD = "The vault is locked: this OpenVault is too old for the Vault page. Update it, then try again."
+DOWN = "The vault is locked: the vault program is not running on this computer. Start it, then try again."
+SEALED = "The vault is locked. Open the vault program and unlock it, then try again."
+NOT_JOINED = "The vault is locked: this app is not joined to the vault yet. Join it on the Vault page."
+FAR = "The vault is locked: the vault program has to run on this computer, and the setting points somewhere else."
+OLD = "The vault is locked: the vault program is too old for the Vault page. Update it, then try again."
 
 
 class VaultProblem(ValueError):
@@ -186,7 +186,7 @@ def _call(
         raise VaultLocked(NOT_JOINED, "not_joined")
     if code in {404, 405} and not kind:
         raise VaultLocked(OLD, "old")
-    text = re.sub(r"^([^:]{1,40}):\w{1,12}(?= may not )", r"\1", str(said.get("text") or "OpenVault did not accept that."))
+    text = re.sub(r"^([^:]{1,40}):\w{1,12}(?= may not )", r"\1", str(said.get("text") or "The vault did not accept that."))
     raise VaultProblem(text, code if 400 <= code < 500 else 502, kind)
 
 

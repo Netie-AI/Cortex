@@ -474,6 +474,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | Name | Read in |
 |---|---|
 | `ANTHROPIC_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
+| `BRAVE_API_KEY` | `yourdata.py` |
 | `CEREBRAS_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
 | `CORTEX_COMPUTER_CONTROL` | `config.py` |
 | `CREW_AIRGPT_URL` | `appshell.py`, `assign_router.py` |
@@ -494,17 +495,17 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_CONTEXT_BUDGET_TOKENS` | `compact.py` |
 | `CREW_CONTROL_URL` | `appshell.py` |
 | `CREW_CONVERT_TOKEN_FILE` | `docs_read.py` |
-| `CREW_CONVERT_URL` | `docs_read.py` |
+| `CREW_CONVERT_URL` | `docs_read.py`, `yourdata.py` |
 | `CREW_CURSOR_BASE_URL` | `config.py`, `keys.py`, `openvault.py` |
 | `CREW_CURSOR_MODEL` | `config.py`, `keys.py`, `openvault.py` |
 | `CREW_DATA_DIR` | `config.py` |
-| `CREW_DECK_URL` | `billing_routes.py`, `care.py`, `outputs.py` |
+| `CREW_DECK_URL` | `billing_routes.py`, `care.py`, `outputs.py`, `yourdata.py` |
 | `CREW_DEEPSEEK_BASE_URL` | `config.py`, `keys.py` |
 | `CREW_DEEPSEEK_MODEL` | `config.py`, `keys.py` |
 | `CREW_DEMO_COMPANY` | `company.py` |
 | `CREW_DEMO_DIRECT` | `llm.py` |
 | `CREW_DMS_SPACE` | `business_ask.py`, `campaign.py`, `companies.py`, `machines.py`, `outputs.py`, `trail_routes.py` |
-| `CREW_DMS_URL` | `appshell.py`, `business_ask.py`, `care.py`, `company.py`, `company_app.py`, `constructor.py`, `gather.py`, `machines.py`, `outputs.py` |
+| `CREW_DMS_URL` | `appshell.py`, `business_ask.py`, `care.py`, `company.py`, `company_app.py`, `constructor.py`, `gather.py`, `machines.py`, `outputs.py`, `yourdata.py` |
 | `CREW_DOCKER_SANDBOX` | `sandbox_settings.py` |
 | `CREW_EDITION` | `edition.py` |
 | `CREW_ENGINE_KEY` | `engine_bridge.py` |
@@ -551,12 +552,13 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_RUNTIME_BACKEND` | `config.py` |
 | `CREW_SANDBOX_IMAGE` | `sandbox_settings.py` |
 | `CREW_SANDBOX_PROVIDER` | `sandbox_settings.py` |
-| `CREW_SEARCH_URL` | `web_find.py` |
+| `CREW_SEARCH_URL` | `web_find.py`, `yourdata.py` |
 | `CREW_SIGNIN` | `signin.py` |
 | `CREW_SPACE_URL` | `appshell.py` |
 | `CREW_TEAMMATE_WORKSPACE` | `sandbox_settings.py` |
 | `CREW_TESSERACT` | `film_check.py` |
 | `CREW_TRUSTED_PROXY` | `signin.py` |
+| `CREW_UI_PLAIN` | `ui_bundle.py` |
 | `CREW_URL` | `facts_prove.py` |
 | `CREW_VAULT_LAST_ERROR` | `keys.py` |
 | `CREW_VAULT_LINK_FILE` | `vault_client.py` |
@@ -577,6 +579,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `NETIE_REVISION` | `care.py` |
 | `OPENAI_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
 | `OPENROUTER_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
+| `TAVILY_API_KEY` | `yourdata.py` |
 | `XAI_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
 
 ## Limits
@@ -727,6 +730,11 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/constructor/say` | POST | `constructor_routes.py` |
 | `/crew/constructor/start` | POST | `constructor_routes.py` |
 | `/crew/constructor` | GET | `constructor_routes.py` |
+| `/crew/data/export` | GET | `yourdata_routes.py` |
+| `/crew/data/people/{person_id}/delete` | POST | `yourdata_routes.py` |
+| `/crew/data/people/{person_id}/export` | GET | `yourdata_routes.py` |
+| `/crew/data/people/{person_id}` | GET | `yourdata_routes.py` |
+| `/crew/data` | GET | `yourdata_routes.py` |
 | `/crew/day` | GET, PUT | `day_routes.py` |
 | `/crew/docs/figures` | GET | `docs_routes.py` |
 | `/crew/docs/files/mark` | GET | `docs_routes.py` |
@@ -951,9 +959,15 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/signin/password` | POST | `signin_routes.py` |
 | `/crew/signin/people/{person_id}/reset` | POST | `signin_routes.py` |
 | `/crew/signin/people/{person_id}/sign-out` | POST | `signin_routes.py` |
+| `/crew/signin/people/{person_id}/two-step-reset` | POST | `signin_routes.py` |
 | `/crew/signin/people/{person_id}` | DELETE, PATCH | `signin_routes.py` |
 | `/crew/signin/people` | GET | `signin_routes.py` |
+| `/crew/signin/require-two-step` | PUT | `signin_routes.py` |
 | `/crew/signin/setup` | POST | `signin_routes.py` |
+| `/crew/signin/two-step/codes` | POST | `signin_routes.py` |
+| `/crew/signin/two-step/confirm` | POST | `signin_routes.py` |
+| `/crew/signin/two-step/off` | POST | `signin_routes.py` |
+| `/crew/signin/two-step/start` | POST | `signin_routes.py` |
 | `/crew/skills/all` | GET | `skills_routes.py` |
 | `/crew/skills/find` | GET | `skills_routes.py` |
 | `/crew/skills/from-job` | POST | `skills_routes.py` |

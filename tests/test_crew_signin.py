@@ -644,7 +644,7 @@ def test_roles_on_every_route(app: Any) -> None:
             member.add("/".join(real.split("/")[:3]))
     parts = {"/crew/bots", "/crew/spaces", "/crew/confirms", "/crew/company", "/crew/gather", "/crew/outputs", "/crew/team",
              "/crew/schedule", "/crew/netie"}
-    assert parts <= viewer and viewer <= {*signin.PARTS, "/crew/activity", "/crew/health", "/crew/signin"}
+    assert parts <= viewer and viewer <= {*signin.PARTS, "/crew/activity", "/crew/health", "/crew/signin", "/crew/pack"}  # pack asks each address in it through this same gate
     assert parts <= member and member <= {*signin.PARTS, *signin.MEMBER_PARTS, "/crew/signin"}
 
 
@@ -951,7 +951,9 @@ def test_the_pages_are_ascii_and_never_write_markup() -> None:
             assert bad not in text, f"{name} uses {bad}"
 
 
-def test_the_app_pages_learn_who_is_signed_in_only_when_it_is_on(app: Any) -> None:
+def test_the_app_pages_learn_who_is_signed_in_only_when_it_is_on(env: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    env.setenv("CREW_UI_PLAIN", "1")  # the files as written; the packed page has its own tests
+    app = make(tmp_path)
     owner = owner_of(app)
     for path in ("/app", "/"):
         assert '<script src="/signin-app.js"></script>' in owner.get(path).text

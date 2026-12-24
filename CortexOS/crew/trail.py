@@ -37,8 +37,8 @@ OPEN = RUNNING | {WAITING, NEEDS_YOU}
 STATES = OPEN | {DONE, FAILED, STOPPED, UNKNOWN}
 #: What the person is told about each engine. A step names the one that really did it.
 ENGINES = {
-    "DMS": "your company data (DMS)",
-    "deck-engine": "the slide maker (deck-engine)",
+    "DMS": "your company data",
+    "deck-engine": "the slide maker",
     "video": "the video maker",
     "web": "the internet",
     "mail draft": "the email draft",

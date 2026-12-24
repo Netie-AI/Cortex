@@ -51,7 +51,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 MOST_PICTURE = 25 * 1024 * 1024
-INTERNET = "Not possible yet. A page goes on the open internet only through the gate of OpenVault, and that is not joined to this copy. Until then it opens for people who are signed in here."
+INTERNET = "Not possible yet. This copy cannot put a page on the open internet. Until then it opens for people who are signed in here."
 _HOST = re.compile(r"[A-Za-z0-9._-]+(?::\d{1,5})?")
 #: Ways to write a path so that two programs read it differently. No link of ours has them.
 _ODD = re.compile(rb"%(?:2f|5c|00|2e|25(?:2f|5c|2e))|\\|//|/\.\.?(?:/|$)|;", re.I)

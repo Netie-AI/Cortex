@@ -48,7 +48,7 @@
     const ticks = s.kind !== "ai" && h("fieldset", { class: "ticks vault-who" }, h("legend", {}, "Who may use it"), page.helpers.map((p) => h("label", {}, h("input", { type: "checkbox", name: "who", value: p.id, checked: p.id === own }), h("span", {}, p.name))));
     box(s.name, [s.steps.length > 0 && h("ol", { class: "vault-steps" }, s.steps.map((t) => h("li", {}, t))), s.link && h("p", {}, h("a", { href: s.link, target: "_blank", rel: "noreferrer noopener" }, `Open ${s.name}`)),
       s.fields.map((f) => secretField(f)), h("div", { class: "field" }, h("label", { for: "vName" }, "Name in your list"), h("input", { id: "vName", name: "label", value: s.name, maxlength: "80", autocomplete: "off" })), ticks,
-      s.kind === "ai" && h("p", { class: "mute small" }, "OpenVault pays with this key when a helper asks an AI. Nobody is handed the key.", s.id === "anthropic" && " Claude is used only where the routing of OpenVault names it.")],
+      s.kind === "ai" && h("p", { class: "mute small" }, "The vault pays with this key when a helper asks an AI. Nobody is handed the key.", s.id === "anthropic" && " Claude is used only where the vault's own routing names it.")],
     s.tested ? "Test and save" : "Save", async (v, untested) => {
       const fields = Object.fromEntries(s.fields.map((f) => [f.id, v[f.id]]).filter(([, x]) => x)), who = ticks ? [...ticks.querySelectorAll("input:checked")].map((i) => i.value) : [];
       const made = (await api("/vault/add", { json: { service: s.id, label: v.label || s.name, fields, helpers: who, untested } })).item;
@@ -76,10 +76,10 @@
     const about = [x.service_name !== x.label && x.service_name, x.account].filter(Boolean).join(", ") || x.service_name;
     const el = h("details", { class: "vault-row", open: open === x.id, ontoggle: (e) => { if (e.target.open) { if (open !== x.id) said = ""; open = x.id; } else if (open === x.id) open = ""; } },
       h("summary", {}, h("span", { class: "vault-row__n" }, h("b", {}, x.label), h("span", { class: "mute" }, about, x.last4 && h("span", { class: "vault-4" }, `, ends in ${x.last4}`))), h("span", { class: "vault-row__w" }, h("span", {}, who), h("span", { class: "mute" }, used)), h("span", { class: "mark " + cls }, word)),
-      h("div", { class: "vault-row__in" }, !x.yours && h("p", { class: "mute" }, "This was added in OpenVault. Change it on OpenVault's own page."),
+      h("div", { class: "vault-row__in" }, !x.yours && h("p", { class: "mute" }, "This was added in the vault itself. Change it on the vault's own page."),
         x.yours && h("div", { class: "acts" }, known?.tested && btn("Test", (e) => test(x, e), { class: "btn--small" }), known && x.can_replace !== false && btn("Replace", () => replace(x), { class: "btn--small" }), handed(x) && btn("Let a helper use it", () => allow(x), { class: "btn--small" }), btn("Take away", () => takeAway(x), { class: "btn--small btn--bad" })),
         said && open === x.id && h("p", { class: "err", role: "alert" }, said),
-        x.kind === "ai" ? h("p", { class: "mute" }, "OpenVault pays with this key when a helper asks an AI. Nobody is handed the key.") : handed(x) && h("ul", { class: "plainlist vault-who2", role: "list", "aria-label": "Who may use it" }, x.helpers.length ? x.helpers.map((g) => h("li", {}, h("span", {}, h("b", {}, g.name), " ", h("span", { class: "mute" }, g.over ? "ended" : g.until ? "until " + Co.niceDay(g.until) : "until you stop it")), btn("Stop", () => Co.act(async () => { await api(`/vault/${x.id}/allow/${g.id}`, { method: "DELETE" }); Co.said(`${g.name} may not use ${x.label} any more`); await Co.refresh(); }), { class: "btn--small btn--quiet" }))) : h("li", { class: "mute" }, "Nobody may use it yet."))));
+        x.kind === "ai" ? h("p", { class: "mute" }, "The vault pays with this key when a helper asks an AI. Nobody is handed the key.") : handed(x) && h("ul", { class: "plainlist vault-who2", role: "list", "aria-label": "Who may use it" }, x.helpers.length ? x.helpers.map((g) => h("li", {}, h("span", {}, h("b", {}, g.name), " ", h("span", { class: "mute" }, g.over ? "ended" : g.until ? "until " + Co.niceDay(g.until) : "until you stop it")), btn("Stop", () => Co.act(async () => { await api(`/vault/${x.id}/allow/${g.id}`, { method: "DELETE" }); Co.said(`${g.name} may not use ${x.label} any more`); await Co.refresh(); }), { class: "btn--small btn--quiet" }))) : h("li", { class: "mute" }, "Nobody may use it yet."))));
     return el;
   }
 
@@ -89,10 +89,10 @@
   const SHUT = {
     off: { title: "The vault is not switched on yet", say: "It keeps your keys and passwords, so that helpers can use them without seeing them. This copy of Netie was set up without it.", steps: ["Ask the person who set up Netie to switch it on.", "Come back to this page and add your first key."],
       note: "Please switch on the vault for Netie. Take CREW_OPENVAULT=0 out of its settings, start OpenVault on the same computer, then start Netie again." },
-    down: { title: "The vault is not running", say: "Your keys are safe in it, but it was not started on the computer Netie runs on.", steps: ["Start OpenVault on that computer.", "Press Try again."], note: "Please start OpenVault on the computer Netie runs on. Netie looks for it at CREW_OPENVAULT_URL." },
-    sealed: { title: "The vault is locked", say: "It locks itself when the computer starts again. Only you can open it.", steps: ["Open OpenVault on the computer Netie runs on and unlock it.", "Press Try again."] },
+    down: { title: "The vault is not running", say: "Your keys are safe in it, but it was not started on the computer Netie runs on.", steps: ["Start the vault program on that computer.", "Press Try again."], note: "Please start OpenVault on the computer Netie runs on. Netie looks for it at CREW_OPENVAULT_URL." },
+    sealed: { title: "The vault is locked", say: "It locks itself when the computer starts again. Only you can open it.", steps: ["Open the vault program on the computer Netie runs on and unlock it.", "Press Try again."] },
     far: { title: "The vault is on another computer", say: "For safety it has to run on the same computer as Netie.", steps: ["Ask the person who set up Netie to start it there."], note: "Please run OpenVault on the same computer as Netie. CREW_OPENVAULT_URL points to another one." },
-    old: { title: "The vault needs an update", say: "The one that runs here is too old for this page.", steps: ["Ask the person who set up Netie to update OpenVault."], note: "Please update OpenVault on the computer Netie runs on. It is too old for Netie's Vault page." },
+    old: { title: "The vault needs an update", say: "The one that runs here is too old for this page.", steps: ["Ask the person who set up Netie to update the vault program."], note: "Please update OpenVault on the computer Netie runs on. It is too old for Netie's Vault page." },
     elsewhere: { title: "Open the vault at the other computer", say: "Nobody signs in to this Netie, so it cannot know who is asking. That is why keys and passwords can only be reached at the computer Netie runs on.", steps: ["Go to that computer, open Netie there and choose Vault.", "Or ask the person who set up Netie to turn sign-in on. Then you open the vault from here too, with your own password."],
       note: "Please turn sign-in on for Netie: set CREW_SIGNIN=1 and start it again. The first owner then signs up with the code in signin-setup-code.txt, in Netie's data folder.", still: "Everything else works from here as before." },
     owner: { title: "Only an owner opens the vault", say: "It holds the keys and passwords of the company.", steps: ["Ask an owner to add or change what you need. Helpers can use it at once."], still: " " },
@@ -106,15 +106,15 @@
   let waiting = 0;
   function locked(s) {
     if (s.why !== "not_joined") return shutFor(s.why, s.text);
-    const where = h("div", {}), start = btn("Join OpenVault", () => Co.act(async () => {
+    const where = h("div", {}), start = btn("Join the vault", () => Co.act(async () => {
       const got = await api("/vault/join", { json: {} }); start.hidden = true;
-      where.replaceChildren(h("p", {}, "1. Open the page below. It is on the computer Netie runs on."), h("p", {}, h("a", { class: "btn btn--main", href: got.open, target: "_blank", rel: "noreferrer noopener" }, "Open OpenVault")), h("p", {}, "2. Type this code there and press Approve."), h("p", { class: "vault-code", "aria-label": "Code " + [...got.code].join(" ") }, got.code), h("p", { class: "mute", role: "status" }, "Waiting for your yes. This page goes on by itself."));
+      where.replaceChildren(h("p", {}, "1. Open the page below. It is on the computer Netie runs on."), h("p", {}, h("a", { class: "btn btn--main", href: got.open, target: "_blank", rel: "noreferrer noopener" }, "Open the vault")), h("p", {}, "2. Type this code there and press Approve."), h("p", { class: "vault-code", "aria-label": "Code " + [...got.code].join(" ") }, got.code), h("p", { class: "mute", role: "status" }, "Waiting for your yes. This page goes on by itself."));
       clearInterval(waiting); waiting = setInterval(async () => {
         if (!where.isConnected) { clearInterval(waiting); return; }
         try { const now = await api("/vault/join/check", { json: {} }); if (now.status === "pending") return; clearInterval(waiting); if (now.joined) { Co.said("Joined. The vault is open"); await Co.refresh(); } else { start.hidden = false; where.replaceChildren(h("p", { class: "err" }, "That request was refused or is too old. Ask again.")); } } catch { /* the next look says more */ }
       }, 2500);
     }), { class: "btn--main" });
-    return h("div", { class: "vault-shut" }, Look.icon("vault"), h("h2", {}, "Join OpenVault once"), h("p", {}, "Your keys and sign-ins are kept by OpenVault on this computer. Say yes there one time, and Netie can use what you allow."), start, where);
+    return h("div", { class: "vault-shut" }, Look.icon("vault"), h("h2", {}, "Join the vault once"), h("p", {}, "Your keys and sign-ins are kept by the vault on this computer. Say yes there one time, and Netie can use what you allow."), start, where);
   }
 
   Co.page("vault", { title: "Vault", async render(el) {

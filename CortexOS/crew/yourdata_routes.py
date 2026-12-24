@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import tempfile
 from collections.abc import Callable
-from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +13,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
-from CortexOS.crew import signin, yourdata
+from CortexOS.crew import day, signin, yourdata
 from CortexOS.crew.netie_brain import ALONE
 
 
@@ -68,7 +67,7 @@ def build_data_router(data_dir: Path, audit: Callable[..., None]) -> APIRouter:
     @router.get("/export")
     def export() -> FileResponse:
         audit(who(), "exported all data", "your data", "ok")
-        return zipped(lambda t: yourdata.export_all(data_dir, me(), everybody(), t), f"your-data-{date.today().isoformat()}.zip")
+        return zipped(lambda t: yourdata.export_all(data_dir, me(), everybody(), t), f"your-data-{day.today().isoformat()}.zip")
 
     @router.get("/people/{person_id}")
     def preview(person_id: str) -> dict[str, Any]:
@@ -78,7 +77,7 @@ def build_data_router(data_dir: Path, audit: Callable[..., None]) -> APIRouter:
     def export_one(person_id: str) -> FileResponse:
         one = person(person_id)
         audit(who(), "exported a person's data", one["name"], "ok")
-        return zipped(lambda t: yourdata.export_person(data_dir, one, me(), t), f"person-{person_id[:6]}-{date.today().isoformat()}.zip")
+        return zipped(lambda t: yourdata.export_person(data_dir, one, me(), t), f"person-{person_id[:6]}-{day.today().isoformat()}.zip")
 
     @router.post("/people/{person_id}/delete")
     def delete(person_id: str, body: Typed) -> dict[str, Any]:

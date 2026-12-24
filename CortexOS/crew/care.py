@@ -439,7 +439,7 @@ def _answers(name: str, path: str, title: str, off: str) -> dict[str, str]:
         if exc.code >= 500:
             return _said("bad", f"{title} answers with an error.", "Look at its own log, then start it again.")
     except (OSError, ValueError):
-        return _said("bad", f"{title} does not answer.", f"Ask whoever set Netie up to start it, then look here again (setting {name}).")
+        return _said("bad", f"{title} does not answer.", "Ask whoever set Netie up to start it, then look here again.")
     return _said("ok", f"{title} answers.")
 
 
@@ -459,15 +459,15 @@ def _slides(store: CareStore, deep: bool) -> dict[str, str]:
 def _engine(store: CareStore, deep: bool) -> dict[str, str]:
     if not os.environ.get("CREW_ENGINE_URL", "").strip():
         return _answers_at_default()
-    return _answers("CREW_ENGINE_URL", "/health", "Cortex", "")
+    return _answers("CREW_ENGINE_URL", "/health", "The program engine", "")
 
 
 def _answers_at_default() -> dict[str, str]:
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://127.0.0.1:8010/health", timeout=3):
-            return _said("ok", "Cortex answers.")
+            return _said("ok", "The program engine answers.")
     except (OSError, ValueError):
-        return _said("warn", "Cortex does not answer at its usual place.", "Only work on this computer's own programs needs it. Ask whoever set Netie up to start it (setting CREW_ENGINE_URL).")
+        return _said("warn", "The program engine does not answer.", "Only work on this computer's own programs needs it. Ask whoever set Netie up to start it.")
 
 
 def _model(store: CareStore, deep: bool) -> dict[str, str]:
@@ -527,9 +527,9 @@ def _signin(store: CareStore, deep: bool) -> dict[str, str]:
 def _activity(store: CareStore, deep: bool) -> dict[str, str]:
     said = activity.ActivityLog(store.data_dir).verify()
     if not said["checked"]:
-        return _said("off", "The activity list was not compared: no Cortex ledger is connected here.", "")
+        return _said("off", "The activity list was not compared: no second record is connected here.", "")
     if said["ok"]:
-        return _said("ok", "The activity list matches the Cortex ledger.")
+        return _said("ok", "The activity list matches its second record.")
     return _said("bad", f"The activity list and the ledger differ in {int(said['problem_count'])} places.",
                  "Keep a copy of the folder as it is, then ask Netie support.")
 

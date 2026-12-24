@@ -109,7 +109,7 @@
   async function brain(el) {
     const a = await api("/ai"), go = h("a", { class: "btn", href: "/app#/vault" }, a.keys.length ? "Change it in the Vault" : "Add a key in the Vault");
     el.replaceChildren(...[!a.ready ? h("p", { class: "note note--ask" }, a.text) : a.keys.length ? h("ul", { class: "folk" }, a.keys.map((k) => h("li", {}, h("div", {}, h("b", {}, k.label), h("small", {}, `${k.service_name}${k.last4 ? ", ends in " + k.last4 : ""}`))))) : h("p", { class: "note note--ask" }, h("b", {}, "No AI key is in the vault. "), "Helpers cannot answer until you add one."),
-      h("p", { class: "small mute" }, "The key stays in OpenVault, which pays for each question with it. Helpers never see it."), go].filter(Boolean));
+      h("p", { class: "small mute" }, "The key stays in the vault on this computer, which uses it for each question. Helpers never see it."), go].filter(Boolean));
   }
   async function account(me) {
     document.body.classList.remove("door--one"); document.title = "Your account - Netie Crew";

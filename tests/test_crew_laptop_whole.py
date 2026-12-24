@@ -418,11 +418,11 @@ def test_without_cortex_or_without_hands_nothing_happens(linked: Any) -> None:
     args = card([SAVE])
     laptop.current().gate = laptop._no_gate
     yes(args)
-    with pytest.raises(LaptopError, match="Cortex is not connected"):
+    with pytest.raises(LaptopError, match="The safety check is not connected"):
         do(args)
     laptop.current().gate = laptop.cortex_gate("http://127.0.0.1:9")
     yes(args)
-    with pytest.raises(LaptopError, match="Cortex did not answer"):
+    with pytest.raises(LaptopError, match="The safety check did not answer"):
         do(args)
     assert child.acts() == []
 
@@ -537,7 +537,7 @@ def test_with_the_real_rules_of_pointer(through: str, tmp_path: Path, monkeypatc
         start = _job(made, LookBook().card({"steps": [{"app": "notepad", "act": "start", "text": "hello"}]}))
         assert start["ok"] and '="hello"' in start["hands"]["text"]
         if through == "host":  # without Pointer it is Netie that asks Cortex, and its word has to be there
-            with pytest.raises(laptop_link.Refused, match="Cortex did not clear"):
+            with pytest.raises(laptop_link.Refused, match="The safety check did not clear"):
                 _job(made, args, gate="")
         bank = book.card({"look": seen.split(" ")[1], "steps": [{"ref": ref["Popup bank"], "act": "press"}]})
         assert "CIMB" not in json.dumps(_job(made, bank))

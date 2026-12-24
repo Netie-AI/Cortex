@@ -162,14 +162,14 @@ def cortex_gate(url: str, headers: Mapping[str, str] | None = None) -> Gate:
         except (httpx.HTTPError, ValueError):
             got = {}
         if not isinstance(got, dict) or got.get("ok") is not True or not isinstance(got.get("blocked"), bool):
-            return False, "Cortex did not answer, and without its check nothing is pressed on the laptop."
-        return (False, "Cortex did not allow these steps.") if got["blocked"] else (True, "")
+            return False, "The safety check did not answer, and without it nothing is pressed on the laptop."
+        return (False, "The safety check did not allow these steps.") if got["blocked"] else (True, "")
 
     return ask
 
 
 async def _no_gate(_text: str) -> tuple[bool, str]:
-    return False, "Cortex is not connected, and without its check nothing is pressed on the laptop."
+    return False, "The safety check is not connected, and without it nothing is pressed on the laptop."
 
 
 class Laptops:
