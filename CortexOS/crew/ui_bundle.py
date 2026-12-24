@@ -16,13 +16,15 @@ import json
 import os
 import re
 import threading
+import zlib
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -237,8 +239,29 @@ def install_pack(app: FastAPI) -> None:
     @app.get(signin.PACK)
     async def pack(request: Request) -> Response:
         asked = request.query_params.getlist("p")[:MOST]
-        items = await asyncio.gather(*(_read(request, a) for a in asked))
-        return JSONResponse({"items": items}, headers={"Cache-Control": "no-store"})
+        small = "gzip" in request.headers.get("accept-encoding", "")
+
+        async def lines() -> AsyncIterator[bytes]:
+            """One line for each answer, sent when it is ready: a slow figure does not hold back the page."""
+            pack_ = zlib.compressobj(5, zlib.DEFLATED, 31) if small else None
+
+            async def one(n: int, address: str) -> tuple[int, dict[str, Any]]:
+                return n, await _read(request, address)
+
+            jobs = [asyncio.create_task(one(n, a)) for n, a in enumerate(asked)]
+            try:
+                for done in asyncio.as_completed(jobs):
+                    n, item = await done
+                    line = json.dumps([n, item]).encode() + b"\n"
+                    yield pack_.compress(line) + pack_.flush(zlib.Z_SYNC_FLUSH) if pack_ else line
+                if pack_:
+                    yield pack_.flush()
+            finally:
+                for job in jobs:
+                    job.cancel()
+
+        headers = {"Cache-Control": "no-store", "Vary": "Accept-Encoding", "X-Accel-Buffering": "no"} | ({"Content-Encoding": "gzip"} if small else {})
+        return StreamingResponse(lines(), media_type="application/x-ndjson", headers=headers)
 
 
 # -- compression --------------------------------------------------------------

@@ -9,6 +9,7 @@ import gzip
 import json
 import re
 import shutil
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from CortexOS.crew import ui_bundle
-from tests.test_crew_signin import UI, env, join, make, owner_of, visitor  # noqa: F401  (env is a fixture)
+from tests.test_crew_signin import (  # noqa: F401  (env is a fixture)
+    UI,
+    env,
+    join,
+    make,
+    owner_of,
+    visitor,
+)
 
 FIGURE = "918273.55"
 
@@ -50,7 +58,10 @@ def world(env: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[World]:  # noqa: 
 
 
 def pack(c: TestClient, *paths: str) -> list[dict[str, Any]]:
-    return ok(c.get("/crew/pack?" + urlencode([("p", p) for p in paths])))["items"]
+    got = c.get("/crew/pack?" + urlencode([("p", p) for p in paths]))
+    assert got.status_code == 200, got.text
+    items = dict(json.loads(line) for line in got.text.splitlines())
+    return [items[n] for n in range(len(paths))]
 
 
 def assets(page: str) -> tuple[list[str], list[str]]:
@@ -142,3 +153,26 @@ def test_answers_are_compressed_and_a_trimmed_one_is_still_trimmed(world: World)
     assert "918,273.55" in world.owner.get(path).text
     assert "918,273.55" not in world.viewer.get(path, headers={"accept-encoding": "gzip"}).text
     assert "content-encoding" not in world.owner.get(path, headers={"accept-encoding": "identity"}).headers
+
+
+def test_a_slow_answer_does_not_hold_back_the_others(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Live on 25 Dec 2026: one slow figure kept Home and All tools empty for 3.7 seconds."""
+    from tests.crew_joined import Joined
+
+    app = Joined(tmp_path, monkeypatch, people=False)
+    try:
+        @app.app.get("/crew/company/slow-one")
+        def slow() -> dict[str, bool]:
+            time.sleep(2)
+            return {"slow": True}
+
+        app.app.router.routes.insert(0, app.app.router.routes.pop())
+        began, seen = time.monotonic(), []
+        with app.owner.stream("GET", "/crew/pack", params=[("p", "/crew/company/slow-one"), ("p", "/crew/company/workspace")]) as got:
+            assert got.headers["content-encoding"] == "gzip"
+            for line in got.iter_lines():
+                seen.append((json.loads(line)[0], time.monotonic() - began))
+        assert [n for n, _ in seen] == [1, 0]
+        assert seen[0][1] < 1.2 and seen[1][1] >= 1.9
+    finally:
+        app.close()

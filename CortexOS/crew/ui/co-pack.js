@@ -12,19 +12,26 @@
   async function send(urls, byUrl) {
     const all = urls.flatMap((u) => byUrl.get(u));
     if (urls.length === 1) return ask(all[0].url, all[0].opt).then((res) => all.map((j, i) => [j, i ? res.clone() : res]).forEach(([j, r]) => j.ok(r)), (e) => all.forEach((j) => j.no(e)));
-    let got;
-    try {
-      const res = await ask("/crew/pack?" + urls.map((u) => "p=" + encodeURIComponent(u)).join("&"), all[0].opt);
-      if (res.status === 401) return all.forEach((j) => j.ok(new Response('{"detail":"Please sign in."}', { status: 401 })));
-      got = res.ok ? (await res.json()).items : null;
-    } catch (e) { return all.forEach((j) => j.no(e)); }
-    urls.forEach((u, i) => {
-      const item = got?.[i];
+    const open = new Set(urls), give = (i, item) => {
+      const u = urls[i]; if (!open.delete(u)) return;
       for (const job of byUrl.get(u)) {
         if (!item || item.alone) alone(job);
         else job.ok(new Response([204, 304].includes(item.status) ? null : item.body, { status: item.status, headers: item.headers }));
       }
-    });
+    };
+    let res;
+    try { res = await ask("/crew/pack?" + urls.map((u) => "p=" + encodeURIComponent(u)).join("&"), all[0].opt); } catch (e) { return all.forEach((j) => j.no(e)); }
+    if (res.status === 401) return all.forEach((j) => j.ok(new Response('{"detail":"Please sign in."}', { status: 401 })));
+    try {
+      if (res.ok) {   /* a line for each answer, as soon as the server has it */
+        const from = res.body.pipeThrough(new TextDecoderStream()).getReader(); let rest = "";
+        for (let got = await from.read(); !got.done; got = await from.read()) {
+          const lines = (rest + got.value).split("\n"); rest = lines.pop();
+          for (const line of lines) if (line) give(...JSON.parse(line));
+        }
+      }
+    } catch { /* cut off half way: what is still open is asked for by itself */ }
+    urls.forEach((_, i) => give(i, null));
   }
   function flush() {
     const jobs = waiting; waiting = []; timer = 0;
