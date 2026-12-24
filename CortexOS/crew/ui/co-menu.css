@@ -94,7 +94,7 @@ body[data-edition="personal"] .nt-write textarea { font-size: 16px; }
 .more-fields > summary { display: flex; align-items: center; min-height: 44px; margin-bottom: 6px; color: var(--main); cursor: pointer; font-weight: 600; }
 .remind { position: fixed; z-index: 65; right: 16px; bottom: 16px; display: grid; gap: 10px; width: min(360px, calc(100vw - 24px)); padding: 14px; border-radius: 14px; background: var(--lift); color: var(--ink); box-shadow: 0 0 0 1px var(--line-2), var(--shade-3); }
 .remind p { margin: 0; } .remind small { display: block; color: var(--mute); } .remind div { display: flex; flex-wrap: wrap; gap: 8px; } .remind .btn { flex: 1; min-height: 44px; }
-.next { margin: 0; padding: 0; list-style: none; } .next li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; min-height: 44px; border-bottom: 1px solid var(--line); } .page .next .plain { color: var(--ink); text-decoration: none; }
+.next { margin: 0; padding: 0; list-style: none; } .next li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; min-height: 44px; border-bottom: 1px solid var(--line); } .page .next .plain { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink); text-decoration: none; }
 .tools__rest > summary { display: flex; align-items: center; min-height: 44px; color: var(--mute); cursor: pointer; }
 body[data-edition="personal"] a[href="#/calendar/pages"] { display: none; }
 .r.is-ticking .name, .dy-row.is-ticking .name { text-decoration: line-through; color: var(--mute); transition: color var(--t-open) var(--ease); }
@@ -122,3 +122,5 @@ body[data-edition="personal"] a[href="#/calendar/pages"] { display: none; }
   .page .counter { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; }
   .rail a { font-size: 10px; }
 }
+/* never over the place where a person writes: beside a chat the card stands at the top */
+body.has-dock .remind, body[data-page="messages"] .remind { top: calc(64px + env(safe-area-inset-top)); bottom: auto; }
