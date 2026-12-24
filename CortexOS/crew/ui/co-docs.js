@@ -304,7 +304,7 @@
 
   /* ---- one file, looked at in place ---- */
   let looked = null, lookTab = "", following = 0;
-  const textBlocks = (blocks) => h("div", { class: "ds-read" }, blocks.map((b) => b.k === "table" ? h("div", { class: "scroll ds-rows", tabindex: "0", role: "region", "aria-label": "Table" }, h("table", { class: "grid" }, h("tbody", {}, b.rows.map((r) => h("tr", {}, r.map((c) => h("td", {}, c))))))) : b.k === "hr" ? h("hr") : h(b.k === "h1" ? "h2" : b.k === "h2" ? "h3" : b.k === "h3" ? "h4" : b.k === "code" ? "pre" : "p", { class: ["ul", "ol", "check"].includes(b.k) ? "ds-li" : null }, b.t)));
+  const textBlocks = (blocks) => h("div", { class: "ds-read" }, blocks.map((b) => b.k === "table" ? h("div", { class: "scroll ds-rows", tabindex: "0", role: "region", "aria-label": "Table" }, h("table", { class: "grid" }, h("tbody", {}, b.rows.map((r, i) => h("tr", {}, plain(r, i).map((c) => h(i ? "td" : "th", {}, c))))))) : b.k === "hr" ? h("hr") : h(b.k === "h1" ? "h2" : b.k === "h2" ? "h3" : b.k === "h3" ? "h4" : b.k === "code" ? "pre" : "p", { class: ["ul", "ol", "check"].includes(b.k) ? "ds-li" : null }, b.t)));
   const cutNote = (cut) => cut && h("p", { class: "ds-note" }, "Only the start is shown here. Download the file to see all of it.");
   function theFile(v) {
     const raw = `/crew/docs/files/${enc(v.id)}/raw`, out = [v.why && h("p", { class: "ds-note" }, v.why)];
@@ -314,7 +314,7 @@
     if (v.kind === "video" && !v.why) out.push(h("video", { class: "ds-pic", src: raw, controls: true, playsinline: true, preload: "metadata", onerror: broke }));
     if (v.pages) out.push(h("div", { class: "ds-pages" }, Array.from({ length: v.pages }, (_, i) => h("img", { src: `/crew/docs/files/${enc(v.id)}/page/${i + 1}`, alt: `Page ${i + 1}`, loading: "lazy", onerror: broke }))), v.pages === 200 && cutNote(true));
     if (v.blocks) out.push(textBlocks(v.blocks), cutNote(v.cut));
-    for (const s of v.sheets || []) out.push(v.sheets.length > 1 && h("h3", {}, s.name), h("div", { class: "scroll ds-rows", tabindex: "0", role: "region", "aria-label": s.name }, h("table", { class: "grid" }, h("tbody", {}, s.rows.map((row) => h("tr", {}, row.map((c) => h("td", {}, c))))))), s.total > s.rows.length && h("p", { class: "ds-note" }, `The first ${s.rows.length} of ${s.total.toLocaleString("en-GB")} rows.`));
+    for (const s of v.sheets || []) out.push(v.sheets.length > 1 && h("h3", {}, s.name), h("div", { class: "scroll ds-rows", tabindex: "0", role: "region", "aria-label": s.name }, h("table", { class: "grid" }, s.rows.length > 0 && h("thead", {}, h("tr", {}, plain(s.rows[0], 0).map((c) => h("th", {}, c)))), h("tbody", {}, s.rows.slice(1).map((row) => h("tr", {}, row.map((c) => h("td", {}, c))))))), s.total > s.rows.length && h("p", { class: "ds-note" }, `The first ${s.rows.length} of ${s.total.toLocaleString("en-GB")} rows.`));
     return out.filter(Boolean);
   }
   async function asFile(v, clean) {
@@ -328,6 +328,15 @@
     let file; if (v.clean) file = new File([v.clean.map((b) => b.k === "table" ? b.rows.map((r) => r.join(" | ")).join("\n") : b.t || "").join("\n\n")], v.name.replace(/\.[^.]*$/, "") + " (clean text).md"); else { if (v.size > NETIE_MOST) throw new Error("This file is too large to hand to Netie. Make it readable first."); file = await asFile(v, false); }
     Look.dock.open(`About the file ${v.name}: `); Look.dock.attach(file);
   });
+  /* A task from a file: the amounts and dates its text holds are offered, to be put in with one press. */
+  const wordsOf = (v) => [v.name, ...[...(v.clean || []), ...(v.blocks || [])].map((b) => b.k === "table" ? b.rows.flat().join(" ") : b.t || ""), ...(v.sheets || []).flatMap((s) => s.rows.map((r) => r.join(" ")))].join(" ");
+  function found(text) {
+    const amounts = [...new Set(text.match(/(?:RM|MYR|SGD|USD|US\$|\$)\s?\d[\d,]*(?:\.\d{2})?/g) || [])].slice(0, 3);
+    const two = (n) => String(n).padStart(2, "0"), days = [...new Set([...[...text.matchAll(/\b(20\d\d)-(\d\d)-(\d\d)\b/g)].map((m) => `${m[1]}-${m[2]}-${m[3]}`), ...[...text.matchAll(/\b(\d{1,2})\/(\d{1,2})\/(20\d\d)\b/g)].map((m) => `${m[3]}-${two(m[2])}-${two(m[1])}`)])].filter((d) => !Number.isNaN(Date.parse(d))).slice(0, 3);
+    return [...amounts.map((a) => ({ label: a, put: (f) => { f.title.value = `${f.title.value.trim()}, ${a}`; } })), ...days.map((d) => ({ label: "Due " + Co.niceDay(d), put: (f) => { f.due_on.value = d; } }))];
+  }
+  const taskFrom = (v) => Co.act(() => Co.taskForm(null, { title: "About " + v.name.replace(/\.[^.]*$/, ""), detail: "", found: found(wordsOf(v)) }));
+  const plain = (row, i) => i ? row : row.map((c) => /^[a-z0-9]+([_.][a-z0-9]+)+$/i.test(String(c)) ? Co.sentence(c) : c);   /* invoice_no reads as Invoice no */
   const read = (v) => Co.act(async () => { await post(`/files/${enc(v.id)}/text`); await Co.refresh(); });
   function follow(v) {
     clearTimeout(following); if (v.readable.state !== "working") return;
@@ -336,7 +345,7 @@
   function drawFile(el) {
     const v = looked, r = v.readable, can = v.can_change, done = r.state === "done", own = v.id.startsWith("own-"), words = /\.(md|txt|markdown)$/i.test(v.name);
     const needs = ["image", "audio", "video", "other"].includes(v.kind) && v.converter !== "ok", mayRead = can && !done && r.state !== "working" && !needs;
-    const acts = [mayRead && btn(r.state === "failed" ? "Try again" : "Make it readable", () => read(v), { class: "btn--main" }), can && (done || words) && btn("Make a doc", () => docOf(v.id)), can && (v.kind === "table" || (done && r.tables > 0)) && btn("Make a table", () => makeTable(v)), can && Look.dock?.attach && btn("Ask about it", () => askNetie(v)), h("a", { class: "btn btn--quiet", href: own ? `/crew/docs/files/${enc(v.id.slice(4))}` : `/crew/outputs/files/${enc(v.id.slice(5))}`, download: "" }, "Download")];
+    const acts = [can && btn("Make a task", () => taskFrom(v), { class: "btn--main" }), mayRead && btn(r.state === "failed" ? "Try again" : "Make it readable", () => read(v), { class: "btn--quiet" }), can && (done || words) && btn("Make a doc", () => docOf(v.id)), can && (v.kind === "table" || (done && r.tables > 0)) && btn("Make a table", () => makeTable(v)), can && Look.dock?.attach && btn("Ask about it", () => askNetie(v)), h("a", { class: "btn btn--quiet", href: own ? `/crew/docs/files/${enc(v.id.slice(4))}` : `/crew/outputs/files/${enc(v.id.slice(5))}`, download: "" }, "Download")];
     const state = r.state === "working" ? h("p", { class: "ds-now", role: "status" }, h("span", {}, "Reading it. A long file can take a few minutes. You can leave this page."), btn("Stop", () => Co.act(async () => { await post(`/files/${enc(v.id)}/text`, undefined, "DELETE"); await Co.refresh(); }), { class: "btn--small" }))
       : r.state === "failed" ? h("p", { class: "ds-bad", role: "alert" }, `It could not be made readable. ${r.why}`) : done ? h("p", { class: "ds-note" }, [r.how === "converter" ? "Read by the converter. You can find these words in the search." : "Read. You can find these words in the search.", ...r.notes].join(" ")) : needs && h("p", { class: "ds-note" }, `${v.kind === "image" ? "Words in a picture" : v.kind === "other" ? "This kind of file" : "Words in a recording"} can only be read by the converter. ${noConverter(v.converter)}`);
     const tab = v.clean && lookTab !== "file" ? "clean" : "file";
@@ -385,7 +394,7 @@
 
   /* ---- the page ---- */
   function draw(el, r) { if (r.id === "files") drawFiles(el, r); else if (r.id.startsWith("file/")) drawFile(el); else if (r.id === "snippets") drawSnips(el); else if (r.id === "forms") drawForms(el); else if (r.id === "find") drawFind(el, r); else if (r.id.startsWith("form/")) { const [, id, edit] = r.id.split("/"); if (id === "new" || edit) drawBuilder(el, id === "new" ? "" : id); else drawForm(el); } else if (!r.id) drawDocs(el); }
-  Co.page("docs", { title: "Docs", icon: "docs", get draw() { return live ? undefined : draw; }, async render(el, r) {
+  Co.page("docs", { title: "Docs", icon: "docs", up: (r) => r.id.startsWith("file/") ? "docs/files" : "docs", get draw() { return live ? undefined : draw; }, async render(el, r) {
     if (DOC.test(r.id)) return onePage(el, r); shut();
     if (!r.id) { gone = !!r.q.get("gone"); const got = await api("/docs" + Co.qs({ gone: gone || "" })); docs = got.items; total = got.total; } else if (r.id === "files") { filesGot = await api("/docs/files"); files = filesGot.files; seen = filesGot.mark; } else if (r.id.startsWith("file/")) { const key = r.id.slice(5); if (looked?.id !== key) lookTab = ""; looked = await api(`/docs/files/${enc(key)}/view`); } else if (r.id === "snippets") await snippets(true); else if (r.id === "find") { const q = r.q.get("q") || ""; hits = q ? await api("/docs/find" + Co.qs({ q, limit: 60 })).then((x) => ({ ...x, all: x.items })) : { all: [] }; }
     else if (r.id === "forms" || r.id.startsWith("form/")) { forms = await api("/docs/forms"); const [, id, edit] = r.id.split("/"); if (id === "new") { if (!draft || draft.id) draft = { title: "", intro: "", target: "customers", questions: [{ ...blankQ(), label: "Name", to: "name", required: true }, { ...blankQ("phone"), label: "Phone", to: "phone" }] }; } else if (id) { one = await api("/docs/forms/" + enc(id)); if (edit && draft?.id !== id) draft = structuredClone(one.form); Look.context({ kind: "forms", id, name: one.form.title }); } } else throw new Co.Fail("There is no doc with that address.", 404);

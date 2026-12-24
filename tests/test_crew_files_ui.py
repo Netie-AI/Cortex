@@ -156,7 +156,8 @@ def test_pdf_word_and_text_are_looked_at_and_nothing_runs_or_spills(browser: Any
         assert one.ask(WIDE) <= 0, name
         assert size is DESK or one.ask(SMALL) == [], name
         assert one.ask("window.hit") is None
-        one.page.get_by_role("link", name="Back to the files").click()
+        assert one.ask("document.getElementById('barBack').hash") == "#/docs/files"
+        one.page.locator("#barBack").click()
         one.until("!!document.querySelector('.ds-files')")
     assert one.wrong == []
 
@@ -170,11 +171,12 @@ def test_a_hundred_files_and_one_too_big_leave_the_page_working_and_can_be_stopp
     one.ask("1")
     assert time.monotonic() - began < 1  # the page still answers while it sends
     assert "larger than 30 MB" in one.ask("document.querySelector('.ds-failed').innerText")
-    one.until("!/Sending 1 of/.test(document.querySelector('.ds-now').textContent)", 40)  # at least one is in before Stop
+    one.until("/Sending ([3-9]|\\d\\d) of/.test(document.querySelector('.ds-now').textContent)", 60)  # some are in before Stop
     stop = one.page.locator(".ds-now button")
     assert stop.bounding_box()["height"] >= 44
     stop.click()
     one.until("!document.querySelector('.ds-now:not([hidden])')")
+    one.until("document.querySelectorAll('.ds-files li').length > 0")
     sent = one.ask("document.querySelectorAll('.ds-files li').length")
     assert 0 < sent < 100
     assert one.wrong == []

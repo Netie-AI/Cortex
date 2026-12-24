@@ -163,6 +163,10 @@ def keep_file(name: str, _kind: str, data: bytes, who: str) -> Any:
     return _KIT.files.add(name, data, who)
 
 
+def files_named(names: list[str]) -> list[dict[str, str]]:
+    return _KIT.files.ids_named(names) if _KIT is not None else [{"name": n, "id": ""} for n in names]
+
+
 class _Live:
     """One part of the kit of whichever company is open now."""
 

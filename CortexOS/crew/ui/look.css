@@ -185,7 +185,7 @@ html[data-go] .page { view-transition-name: page; } html[data-go] .rail { view-t
 ::view-transition { pointer-events: none; }
 ::view-transition-group(*) { animation-duration: var(--t-page); animation-timing-function: var(--spring); }
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; } ::view-transition-old(root) { display: none; }
-::view-transition-group(page) { background: var(--sheet); border-radius: 14px; } ::view-transition-old(page) { animation: page-out 110ms linear both; } ::view-transition-new(page) { animation: page-in var(--t-open) 40ms linear both, page-near var(--t-page) var(--spring) both; }
+::view-transition-group(page) { background: var(--sheet); border-radius: 14px; } ::view-transition-old(page) { animation: page-out 90ms linear both; } ::view-transition-new(page) { animation: page-in var(--t-open) 90ms linear both, page-near var(--t-page) 90ms var(--spring) both; }
 html[data-go="next"]::view-transition-new(page) { --from: 14px; } html[data-go="prev"]::view-transition-new(page) { --from: -14px; }
 /* a row opens into its record: the box grows, the words inside keep their size */
 ::view-transition-group(grow) { overflow: clip; border-radius: 12px; background: var(--sheet); box-shadow: 0 0 0 1px var(--glass-rim), var(--shade-3); } ::view-transition-old(grow), ::view-transition-new(grow) { height: auto; width: auto; max-width: none; object-fit: none; object-position: 0 0; mix-blend-mode: normal; } ::view-transition-old(grow) { animation: page-out 90ms linear both; } ::view-transition-new(grow) { animation: page-in var(--t-open) 50ms linear both; }

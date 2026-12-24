@@ -44,12 +44,18 @@
   const home = () => mine() ? "messages/netie" : "today";
 
   async function load() {
-    try { const got = await api("/company/workspace"); Co.edition = got.edition; ws.pins = got.pins || kept.get(); ws.others = got.others; ws.space = got.space; }
+    try { const got = await api("/company/workspace"); Co.edition = got.edition; ws.pins = got.pins || kept.get(); ws.others = got.others; ws.space = got.space; ws.ask = got.ask; }
     catch { ws.pins = kept.get(); /* a server without editions: business, as it was */ }
-    apply(); api("/outputs/brand").then((b) => { brand = b?.name || ""; $("brandName").textContent = brand || "Netie"; }, () => {});
+    apply(); if (ws.ask) ask(); api("/outputs/brand").then((b) => { brand = b?.name || ""; $("brandName").textContent = brand || "Netie"; }, () => {});
     landing();
   }
 
+  /* The first start of an empty copy asks one thing. It stands at the foot and stops nothing. */
+  function ask() {
+    const answer = (edition) => Co.act(async () => { el.remove(); await api("/company/workspace", { method: "PUT", json: { edition } }); Co.edition = edition; apply(); await Co.go(home()); });
+    const el = h("section", { class: "remind ask-ws", role: "dialog", "aria-label": "For yourself or for a company?" }, h("p", {}, h("b", {}, "For yourself or for a company?"), h("small", {}, "You can change this at any time, at the top.")), h("div", {}, btn("For myself", () => answer("personal"), { class: "btn--main" }), btn("For a company", () => answer("business"))));
+    document.body.append(el);
+  }
   async function choose(edition) {
     if (edition === Co.edition) return;
     await Co.act(async () => { await api("/company/workspace", { method: "PUT", json: { edition } }); Co.edition = edition; apply(); await Co.go(home()); Co.said(edition === "personal" ? "This is now a personal workspace" : "This is now a business workspace", { text: "Undo", run: () => choose(edition === "personal" ? "business" : "personal") }); });
@@ -92,8 +98,8 @@
     const list = all(), group = (title, xs) => xs.length > 0 && h("section", { class: "part tools__g" }, title && h("h2", {}, title), h("ul", { class: "tools" }, xs.map(row)));
     const none = h("p", { class: "mute", role: "status", hidden: true }, "No tool is called that.");
     Co.add(el, [Co.head("All tools", ""), h("button", { type: "button", class: "btn tools__ws only-phone", onclick: (e) => switcher(e.currentTarget) }, Look.icon(mine() ? "person" : "customers"), `${brand || "Netie"}: ${mine() ? "Personal" : "Business"}`),
-      h("input", { type: "search", class: "input tools__find", "data-k": "toolq", "aria-label": "Search tools", placeholder: "Search tools", autocomplete: "off", oninput: (e) => { const q = e.target.value.trim().toLowerCase(); let n = 0; for (const [li, words] of rows) { li.hidden = !words.includes(q); n += !li.hidden; } for (const g of el.querySelectorAll(".tools__g")) g.hidden = !g.querySelector("li:not([hidden])"); none.hidden = n > 0; } }),
-      ...(mine() ? [group("", list.filter((p) => !FOR_BUSINESS.includes(p))), group("For a business", list.filter((p) => FOR_BUSINESS.includes(p)))] : [group("", list)]), none].filter(Boolean));
+      h("input", { type: "search", class: "input tools__find", "data-k": "toolq", "aria-label": "Search tools", placeholder: "Search tools", autocomplete: "off", oninput: (e) => { const q = e.target.value.trim().toLowerCase(); let n = 0; for (const [li, words] of rows) { li.hidden = !words.includes(q); n += !li.hidden; } const rest = el.querySelector(".tools__rest"); if (rest) rest.open = !!q; for (const g of el.querySelectorAll(".tools__g")) g.hidden = !g.querySelector("li:not([hidden])"); none.hidden = n > 0; } }),
+      ...(mine() ? [group("", list.filter((p) => !FOR_BUSINESS.includes(p))), h("details", { class: "tools__rest" }, h("summary", {}, "Every other tool"), group("", list.filter((p) => FOR_BUSINESS.includes(p))))] : [group("", list)]), none].filter(Boolean));
   }
   Co.page("tools", { title: "All tools", icon: "list", draw, async render(el) { await Co.count(); draw(el); } });
 
@@ -105,6 +111,7 @@
     Look.menu(e.currentTarget, [{ text: "New task", icon: "tasks", run: ADD.tasks }, Co.pages.docs && { text: "New note", icon: "docs", run: newNote }, !mine() && { text: "New customer", icon: "customers", run: ADD.customers }, !mine() && { text: "New deal", icon: "deals", run: ADD.deals }], { title: "New" });
   };
   $("brand").onclick = () => switcher($("brand"));
+  $("barWs").onclick = () => switcher($("barWs"));
 
   /* ---- the shortcuts of the installed app ---- */
   function landing() {
@@ -120,5 +127,14 @@
   document.addEventListener("focusin", (e) => document.body.classList.toggle("is-typing", typed(e.target)));
   document.addEventListener("focusout", () => setTimeout(() => { if (!typed(document.activeElement)) document.body.classList.remove("is-typing"); }, 60));
   document.addEventListener("touchstart", () => {}, { passive: true });   /* without this an iPhone shows no press state */
+  /* On a screen that is pressed and not pointed at, a hover look would stick to the last thing pressed: the rules are taken out. */
+  function noHover(rules, sheet) {
+    for (let i = rules.length - 1; i >= 0; i--) {
+      const r = rules[i]; if (r.media && /hover:\s*hover/.test(r.media.mediaText)) continue; if (r.cssRules?.length) noHover(r.cssRules, r);
+      if (!r.selectorText?.includes(":hover")) continue;
+      const keep = r.selectorText.split(/,(?![^()]*\))/).filter((s) => !s.includes(":hover")); if (keep.length) r.selectorText = keep.join(","); else sheet.deleteRule(i);
+    }
+  }
+  if (matchMedia("(hover: none)").matches) for (const s of document.styleSheets) noHover(s.cssRules, s);
   navigator.serviceWorker?.register("/sw.js").catch(() => {});
 })();

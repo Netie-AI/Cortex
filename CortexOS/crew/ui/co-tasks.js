@@ -3,14 +3,35 @@
 (() => {
   const { h, btn } = Co;
   let all = [], now = [], picks = null, filtering = false, today = null;
-  const WEEK = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-  /* "Call Mei tomorrow" becomes "Call Mei", due tomorrow. Only a last word counts. */
-  function readDue(text) {
-    const m = /^(.*\S)\s+(today|tomorrow|sunday|monday|tuesday|wednesday|thursday|friday|saturday)$/i.exec(text); if (!m) return { title: text };
-    const w = m[2].toLowerCase(), i = WEEK.indexOf(w), n = w === "today" ? 0 : w === "tomorrow" ? 1 : ((i - new Date().getDay() + 7) % 7) || 7;
-    return { title: m[1], due_on: Co.plusDays(n) };
+  /* One reader for "Buy milk on Friday", "Friday 3pm", "besok", "Jumaat", "星期五": the words that are left, the day and the time.
+     In Latin letters only the end counts, so "Read the Friday notes" stays whole. */
+  const DAYS = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6, ahad: 0, isnin: 1, selasa: 2, rabu: 3, khamis: 4, jumaat: 5, sabtu: 6 };
+  const DAY = new RegExp(`(?:^|\\s+)(?:(?:on|next|this|by|hari|pada)\\s+)?(today|tonight|hari ini|tomorrow|tmr|besok|esok|lusa|${Object.keys(DAYS).join("|")})$`, "i");
+  const CLOCK = /(?:^|\s+)(?:(?:at|pukul|jam)\s+)?(?:(1[0-2]|0?[1-9])(?:[:.]([0-5]\d))?\s*(am|pm)|([01]?\d|2[0-3]):([0-5]\d))$/i;
+  const CJK_DAY = /(今天|明天|后天|後天|(?:下个?|下個)?(?:星期|周|週|礼拜|禮拜)([一二三四五六日天]))/, CJK_CLOCK = /(上午|早上|下午|晚上)?\s*(\d{1,2})[点點](半|\d{1,2}分?)?/;
+  function readWhen(text, now = new Date()) {
+    let rest = String(text || "").trim(), day = null, time = null, m;
+    const add = (n) => { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n); return Co.iso(d); };
+    const until = (w) => ((w - now.getDay() + 7) % 7) || 7, two = (n) => String(n).padStart(2, "0");
+    for (let i = 0; i < 2; i++) {
+      if (!time && (m = CLOCK.exec(rest))) { const h24 = m[4] !== undefined ? +m[4] : (+m[1] % 12) + (m[3].toLowerCase() === "pm" ? 12 : 0); time = `${two(h24)}:${two(+(m[4] !== undefined ? m[5] : m[2] || 0))}`; rest = rest.slice(0, m.index).trim(); }
+      if (!day && (m = DAY.exec(rest))) { const w = m[1].toLowerCase(); day = add(w in DAYS ? until(DAYS[w]) : /today|tonight|ini/.test(w) ? 0 : w === "lusa" ? 2 : 1); rest = rest.slice(0, m.index).trim(); }
+    }
+    if (!time && (m = CJK_CLOCK.exec(rest)) && +m[2] < 24) { const h24 = /下午|晚上/.test(m[1] || "") && +m[2] < 12 ? +m[2] + 12 : +m[2]; time = `${two(h24)}:${m[3] === "半" ? "30" : two(parseInt(m[3] || "0", 10))}`; rest = rest.replace(m[0], "").trim(); }
+    if (!day && (m = CJK_DAY.exec(rest))) { const w = m[2] && "日一二三四五六".indexOf(m[2] === "天" ? "日" : m[2]); day = add(m[2] ? until(w) : m[1] === "今天" ? 0 : m[1] === "明天" ? 1 : 2); rest = rest.replace(m[0], "").trim(); }
+    if (time && !day) day = add(0);
+    if (!day) return { title: String(text || "").trim() };
+    return { title: rest || String(text).trim(), due_on: day, ...(time && { due_time: time }) };
   }
-  Co.readDue = readDue;
+  /* Under a field that names a task: what was read, to be taken off before saving. */
+  function dated(input) {
+    const chip = h("button", { type: "button", class: "when-chip", hidden: true, title: "Take the day off" }); let off = "";
+    const key = (r) => r.due_on ? r.due_on + (r.due_time || "") : "", read = () => { const r = readWhen(input.value); return key(r) && key(r) !== off ? r : { title: input.value.trim() }; };
+    const draw = () => { const r = read(); if (!input.value) off = ""; chip.hidden = !r.due_on; if (r.due_on) chip.replaceChildren(`Due ${Co.niceDay(r.due_on, true)}${r.due_time ? ", " + r.due_time : ""}`, Look.icon("close")); };
+    chip.onclick = () => { off = key(readWhen(input.value)); draw(); input.focus(); }; input.addEventListener("input", draw);
+    return { chip, read, draw };
+  }
+  Co.readWhen = readWhen; Co.readDue = readWhen; Co.dated = dated;
   const mark = (t) => { const p = Number(t.priority) || 0; return p > 0 && h("span", { class: "mark mark--" + p }, Co.word(Co.PRIORITY, p)); };
   const blocked = (t) => [].concat(t.blocked_by || []).filter(Boolean);
   const ownerName = (o) => o ? Co.who(o) + (Co.isHelper(o) ? " (helper)" : "") : "Nobody yet";
@@ -60,8 +81,8 @@
     tasks.sort((a, b) => (a.status === "done") - (b.status === "done") || (a.due_on || "9999").localeCompare(b.due_on || "9999") || (Number(b.priority) || 0) - (Number(a.priority) || 0)); now = tasks;
     const at = (v) => { const p = new URLSearchParams(r.q); p.delete("col"); if (v) p.set("view", v); else p.delete("view"); const s = p.toString(); return "#/tasks" + (s ? "?" + s : ""); };
     Co.add(el, [Co.head("Tasks", "", Co.tabs("How to show tasks", [["today", "Today", at("today")], ["", "List", at("")], ["board", "Board", at("board")]], f.view), h("button", { type: "button", class: "btn only-phone tk__filter", "data-k": "tfilter", "aria-pressed": String(filtering || !!(f.q || f.status || f.owner || f.due)), onclick: () => { filtering = !filtering; Co.redraw(); } }, "Filter"), btn("New task", () => Co.act(() => Co.taskForm(null)), { class: "btn--new" }))]); el.classList.toggle("is-filtering", filtering || !!(f.q || f.status || f.owner || f.due));
-    const add = h("input", { id: "quick", "data-k": "quick", placeholder: "Such as: Call Mei tomorrow", "aria-label": "Add a task", maxlength: "300", autocomplete: "off" });
-    el.append(h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); const text = add.value.trim(); if (!text) return; Co.act(async () => { const t = readDue(text); await Co.save("tasks", null, { ...t, status: "todo", owner: "me" }, t.due_on ? "Task added, due " + Co.due(t.due_on).text.toLowerCase().replace(/^[a-z]+day$/, (w) => w[0].toUpperCase() + w.slice(1)) : "Task added"); add.value = ""; await Co.refresh(); }); } }, add, h("button", { type: "submit", class: "btn btn--main" }, "Add")));
+    const add = h("input", { id: "quick", "data-k": "quick", placeholder: "Such as: Call Mei tomorrow", "aria-label": "Add a task", maxlength: "300", autocomplete: "off" }), when = dated(add);
+    el.append(h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); const text = add.value.trim(); if (!text) return; Co.act(async () => { const t = when.read(); Co.askToTell(t); await Co.save("tasks", null, { ...t, status: "todo", owner: "me" }, t.due_on ? "Task added, due " + Co.due(t.due_on).text.toLowerCase().replace(/^[a-z]+day$/, (w) => w[0].toUpperCase() + w.slice(1)) : "Task added"); add.value = ""; when.draw(); await Co.refresh(); }); } }, add, h("button", { type: "submit", class: "btn btn--main" }, "Add"), when.chip));
     if (f.view === "today" && today) { now = all; Co.dayView(el, all, today, r); return; }
     if (!all.length) { el.append(Co.empty("No tasks yet", Co.edition === "personal" ? "Write down what needs doing, with a day if it has one." : "A task can be yours, a colleague's or a helper's.", btn("Add a task", () => Co.act(() => Co.taskForm(null)), { class: "btn--main" }))); return; }
     const set = (o) => { Co.setQuery(o); Co.redraw(); };

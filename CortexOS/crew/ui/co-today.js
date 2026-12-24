@@ -73,7 +73,7 @@
   const sound = (x, lost, name) => { try { if (!x.id || !x.open || typeof x.view !== "function") throw new TypeError("a piece is missing"); faceOf(x); return true; } catch (e) { broke(name, e); lost.set(name, (lost.get(name) || 0) + 1); return false; } };
   async function gather() {
     try { bots = (await api("/bots")).map((b) => ({ team: [], ...b })); } catch { bots = []; } await Co.accounts().catch(() => []);
-    const lost = new Map(), got = await Promise.all([...Look.NEEDS].map(async ([name, fn]) => { try { const xs = (await fn()) || [], good = xs.filter((x) => sound(x, lost, name)); good.beyond = xs.beyond; good.cuts = xs.cuts; return good; } catch (e) { if (e.status === 0) throw e; broke(name, e); lost.set(name, 0); return []; } })), all = got.flat();
+    const lost = new Map(), got = await Promise.all([...Look.NEEDS].filter(([name]) => !(Co.edition === "personal" && name === "mail")).map(async ([name, fn]) => { try { const xs = (await fn()) || [], good = xs.filter((x) => sound(x, lost, name)); good.beyond = xs.beyond; good.cuts = xs.cuts; return good; } catch (e) { if (e.status === 0) throw e; broke(name, e); lost.set(name, 0); return []; } })), all = got.flat();
     return () => settle(all, got, new Map(lost));
   }
   /* Without a wait in it: what Netie has ready can come in while the rest is still being read. */
@@ -150,6 +150,12 @@
   const takeBack = async () => { const f = back; back = null; if (!f) return; await f(); document.querySelector(`#page [data-k="q${CSS.escape(at)}"]`)?.focus({ preventScroll: true }); };
   const again = async () => { if (Co.route().page === "today") await Co.refresh(); };
 
+  /* What comes next, so a quiet day still shows what is ahead. */
+  function comes(tasks) {
+    const list = (tasks || []).filter((t) => t.status !== "done" && t.due_on && (Co.daysFrom(t.due_on) > 0 || (Co.daysFrom(t.due_on) === 0 && t.due_time))).sort((a, b) => `${a.due_on} ${a.due_time || ""}`.localeCompare(`${b.due_on} ${b.due_time || ""}`)).slice(0, 5);
+    return list.length > 0 && section("Next", "", h("ul", { class: "next" }, list.map((t) => h("li", {}, h("button", { type: "button", class: "plain name", onclick: () => Co.act(() => Co.taskForm(t)) }, Co.title(t)), h("small", { class: "mute" }, Co.due(t.due_on).text + (t.due_time ? ", " + t.due_time : ""))))));
+  }
+
   /* ---- the page ---- */
   function draw(el) {
     const d = data, n = d.items.length + d.beyond, hour = new Date().getHours(), name = d.me ? ", " + d.me.split(" ")[0] : "", answers = d.items.filter((x) => x.order === 1).length;
@@ -158,17 +164,17 @@
     el.append(h("header", { class: "head brief" }, h("h1", {}, h("span", {}, `Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}${name}. `), say), h("div", { class: "acts" }, n > 0 && !d.isNew && Co.check && link(n === 1 ? "Check it" : "Check them", "#/check", "btn btn--main brief__check"), Co.edition !== "personal" && btn("New deal", () => Co.act(() => Co.dealForm(null))), btn("New task", () => Co.act(() => Co.taskForm(null))))));
     if (Co.edition !== "personal" && (bots.length || Co.netie)) el.append(part("Who works here", counter));
     if (d.isNew && Co.edition !== "personal") { el.append(h("div", { class: "first" }, h("div", {}, h("h2", {}, "Start with the files you already have"), h("p", {}, "Drop in your customer list, invoices or price list. Netie cleans them, shows you what it kept, and then you can ask questions about them."), h("div", { class: "acts" }, link("Set up", "#/setup", "btn btn--main"), btn("Add a customer by hand", () => Co.act(() => Co.accountForm(null))))), h("div", {}, h("h2", {}, "Or get help first"), h("p", {}, "A helper has one job, its own chat and its own files. Say what you need, and see who that would be."), h("div", { class: "acts" }, btn("New helper", () => Co.newHelper?.()))))); return; }
-    const personal = Co.edition === "personal", ready = part("What Netie has ready", () => Look.slot("today-ready")?.()), stand = !personal && h("div", { class: "home__stand" }, part("What stands out", () => Co.standOut?.(points)) || null), figures_ = !personal && part("Figures", figures), news = part("Since yesterday", () => section("Since yesterday", "", changes(d)));
+    const personal = Co.edition === "personal", ready = part("What Netie has ready", () => Look.slot("today-ready")?.()), stand = !personal && h("div", { class: "home__stand" }, part("What stands out", () => Co.standOut?.(points)) || null), figures_ = !personal && part("Figures", figures), news = part("Since yesterday", () => section("Since yesterday", "", changes(d))), next = part("Next", () => comes(d.tasks));
     if (d.lost.length) el.append(h("p", { class: "mute small home__lost", role: "status" }, d.lost.join(" "), " Everything else is here."));
-    if (n) el.append(h("div", { class: "home" }, h("div", { class: "home__m" }, ready, queue(), d.hidden > 0 && h("p", { class: "mute small home__hid" }, `${Co.some(d.hidden, "thing")} put away until tomorrow. `, h("button", { type: "button", class: "plain small", onclick: () => { away.set([]); again(); } }, "Show again"))), h("aside", { class: "home__s" }, figures_, stand, news)));
-    else el.append(h("div", { class: "home home--clear" }, h("div", { class: "home__m" }, ready, figures_, stand), h("aside", { class: "home__s" }, d.hidden > 0 && h("p", { class: "mute small home__hid" }, `${Co.some(d.hidden, "thing")} put away until tomorrow. `, h("button", { type: "button", class: "plain small", onclick: () => { away.set([]); again(); } }, "Show again")), news)));
+    if (n) el.append(h("div", { class: "home" }, h("div", { class: "home__m" }, ready, queue(), next, d.hidden > 0 && h("p", { class: "mute small home__hid" }, `${Co.some(d.hidden, "thing")} put away until tomorrow. `, h("button", { type: "button", class: "plain small", onclick: () => { away.set([]); again(); } }, "Show again"))), h("aside", { class: "home__s" }, figures_, stand, news)));
+    else el.append(h("div", { class: "home home--clear" }, h("div", { class: "home__m" }, ready, next, figures_, stand), h("aside", { class: "home__s" }, d.hidden > 0 && h("p", { class: "mute small home__hid" }, `${Co.some(d.hidden, "thing")} put away until tomorrow. `, h("button", { type: "button", class: "plain small", onclick: () => { away.set([]); again(); } }, "Show again")), news)));
   }
   Co.page("today", { title: "Home", icon: "today", draw, async render(el) {
     const start = Co.day(Co.plusDays(-1)).toISOString();
-    const [list, log, past, acc, room] = await Promise.all([gather(), api("/activity" + Co.qs({ since: start, limit: 200 })).then((r) => rows(r, "entries", "activity"), () => null), api("/company/history?limit=200").then((r) => rows(r, "history"), () => null), Co.accounts().catch(() => []), Co.netie ? Co.netie.api("/room").catch(() => null) : null]);
+    const [list, log, past, acc, room] = await Promise.all([gather(), api("/activity" + Co.qs({ since: start, limit: 200 })).then((r) => rows(r, "entries", "activity"), () => null), api("/company/history?limit=200").then((r) => rows(r, "history"), () => null), Co.accounts().catch(() => []), Co.netie ? Co.netie.api("/room").catch(() => null) : null]), tasks = await Co.list("tasks").catch(() => []);
     if (!list().all.length && !figs) await numbers();
     const got = list();
-    data = { items: got.all, hidden: got.hidden, beyond: got.beyond, cuts: got.cuts, lost: got.lost, log, past, me: room && !room.me.alone ? room.me.name : "", isNew: !got.all.length && !got.hidden && !got.lost.length && !acc.length && !figs?.length }; draw(el);
+    data = { tasks, items: got.all, hidden: got.hidden, beyond: got.beyond, cuts: got.cuts, lost: got.lost, log, past, me: room && !room.me.alone ? room.me.name : "", isNew: !got.all.length && !got.hidden && !got.lost.length && !acc.length && !figs?.length }; draw(el);
   }, keys(e) {
     if (!data?.items.length) return false; const k = e.key.toLowerCase(), pre = document.querySelector("#page .pre");
     if (k === "j" || e.key === "ArrowDown") { step(1); return true; } if (k === "k" || e.key === "ArrowUp") { step(-1); return true; }

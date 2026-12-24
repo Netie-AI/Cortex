@@ -153,6 +153,12 @@ class Files:
             find_index.remove("file", f"own-{file_id}")
         self.docs.told(who, "files.back" if back else "files.delete", f"file {file_id}")
 
+    def ids_named(self, names: list[str]) -> list[dict[str, str]]:
+        """The newest file of each name: what a chat line "Files: a, b" points to."""
+        with self.docs.db() as db:
+            rows = [(n, db.execute("SELECT id FROM files WHERE name = ? AND gone_at IS NULL ORDER BY at DESC LIMIT 1", (n,)).fetchone()) for n in names[:20]]
+        return [{"name": n, "id": f"own-{r['id']}" if r else ""} for n, r in rows]
+
     def listing(self) -> list[dict[str, Any]]:
         """Newest first. A part that cannot be read leaves the others."""
         with self.docs.db() as db:

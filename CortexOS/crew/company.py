@@ -118,6 +118,7 @@ KINDS: dict[str, dict[str, Field]] = {
         "status": Field("choice", choices=TASK_STATES, default="todo"),
         "priority": Field("level", default=0),
         "due_on": Field("date"),
+        "due_time": Field("time"),
         "owner": _LINE,
         "account_id": _ACCOUNT,
         "deal_id": Field("link", to="deals"),
@@ -305,6 +306,10 @@ def _clean(name: str, field: Field, value: Any) -> Any:
     if field.type == "choice":
         if value not in field.choices:
             raise CompanyError(f"{what} must be one of: {', '.join(field.choices)}.")
+        return value
+    if field.type == "time":
+        if not isinstance(value, str) or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
+            raise CompanyError(f"{what} must be a time such as 15:30.")
         return value
     if field.type == "date":
         return _day(value, what)

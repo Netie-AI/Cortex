@@ -86,3 +86,38 @@ body[data-edition="personal"] .nt-write textarea { font-size: 16px; }
   button.chip, .is-editable { min-height: 44px; display: inline-flex; align-items: center; }
 }
 @media (prefers-reduced-motion: reduce) { .r:not([data-swipe]) { transition: none; } .is-gone-ghost { display: none; } }
+
+/* ---- what people tripped on ---- */
+.nt-files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin: 4px 0 0; } a.nt-file, span.nt-file { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 10px; border-radius: 9px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink); font-size: var(--s-table); text-decoration: none; overflow-wrap: break-word; } .nt-file .ico { width: 15px; height: 15px; flex: none; }
+.when-chip, .found-chip { display: inline-flex; align-items: center; gap: 6px; justify-self: start; width: fit-content; min-height: 32px; margin-top: 6px; padding: 3px 10px; border: 0; border-radius: 99px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink); font-size: var(--s-table); cursor: pointer; } .when-chip[hidden] { display: none; } .when-chip .ico { width: 14px; height: 14px; }
+.found { display: flex; flex-wrap: wrap; gap: 6px; }
+.more-fields > summary { display: flex; align-items: center; min-height: 44px; margin-bottom: 6px; color: var(--main); cursor: pointer; font-weight: 600; }
+.remind { position: fixed; z-index: 65; right: 16px; bottom: 16px; display: grid; gap: 10px; width: min(360px, calc(100vw - 24px)); padding: 14px; border-radius: 14px; background: var(--lift); color: var(--ink); box-shadow: 0 0 0 1px var(--line-2), var(--shade-3); }
+.remind p { margin: 0; } .remind small { display: block; color: var(--mute); } .remind div { display: flex; flex-wrap: wrap; gap: 8px; } .remind .btn { flex: 1; min-height: 44px; }
+.next { margin: 0; padding: 0; list-style: none; } .next li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; min-height: 44px; border-bottom: 1px solid var(--line); } .page .next .plain { color: var(--ink); text-decoration: none; }
+.tools__rest > summary { display: flex; align-items: center; min-height: 44px; color: var(--mute); cursor: pointer; }
+body[data-edition="personal"] a[href="#/calendar/pages"] { display: none; }
+.r.is-ticking .name, .dy-row.is-ticking .name { text-decoration: line-through; color: var(--mute); transition: color var(--t-open) var(--ease); }
+.r.is-ticking .dotbtn svg, .dy-row.is-ticking .dotbtn svg { border-radius: 50%; background: var(--main); }
+.box h2 { position: sticky; top: -22px; z-index: 2; margin-top: -22px; padding: 22px 0 8px; background: var(--lift); }
+.box__do { position: sticky; bottom: -22px; z-index: 2; margin-bottom: -22px; padding: 10px 0 22px; background: var(--lift); }
+.dock .nt-m--me .nt-m__t { background: var(--mine); color: var(--ink); }
+.bar__ws { display: none; }
+@media (max-width: 760px) {
+  .menu { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: 100vw; min-width: 0 !important; max-width: none; max-height: 70dvh; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; transform-origin: 50% 100% !important; } .menu__i { min-height: 44px; }
+  .box h2 { top: -20px; margin-top: -20px; padding-top: 20px; } .box__do { bottom: calc(-20px - env(safe-area-inset-bottom)); margin-bottom: calc(-20px - env(safe-area-inset-bottom)); padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+  body[data-page] .bar__ws { display: grid; place-items: center; flex: none; order: -1; width: 36px; height: 44px; margin-left: -8px; padding: 0; border: 0; background: none; } .bar__ws span { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; background: var(--main); color: #fff; font-weight: 700; }
+  body[data-page] .bar__back:not([hidden]) ~ .bar__ws { display: none; }
+  .remind { left: 12px; right: 12px; bottom: calc(68px + env(safe-area-inset-bottom)); width: auto; }
+}
+/* 150% on a phone: words stay whole, the date goes under the name, one column of figures */
+@media (max-width: 340px) {
+  .page, .box, .page .head h1, .page .since li { overflow-wrap: break-word; word-break: normal; }
+  .page .r.r--pick { grid-template-columns: 22px minmax(0, 1fr) 44px; grid-template-areas: "dot name more" ". date more"; }
+  .r--pick > .dotbtn { grid-area: dot; } .r--pick > .r__t { grid-area: name; flex-wrap: wrap; row-gap: 0; } .r--pick > .r__t .name { white-space: normal; text-align: left; } .r--pick > [data-k^="u"] { grid-area: date; justify-self: start; } .r--pick > .more { grid-area: more; }
+  .r--pick > .check, .r--pick > .r__acc, .r--pick > .r__owner { display: none; }
+  .page .figs, .page .home__s .figs, .page--numbers .figs { grid-template-columns: minmax(0, 1fr); }
+  .page .switch { flex-wrap: wrap; } .page .head .acts { flex-wrap: wrap; }
+  .page__in { padding-left: 12px; padding-right: 12px; }
+  .rail a { font-size: 10px; }
+}

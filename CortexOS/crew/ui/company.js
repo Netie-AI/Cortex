@@ -124,9 +124,12 @@ const Co = (() => {
 
   /* ---- changing things, with undo ---- */
   let saidTimer;
+  let lastUndo = null;   /* Ctrl Z takes back what the last toast offered to take back */
+  addEventListener("keydown", (e) => { if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== "z" || !lastUndo || e.target.closest?.("input, textarea, [contenteditable]") || document.querySelector("dialog[open]")) return; e.preventDefault(); const run = lastUndo; lastUndo = null; $("said").hidden = true; act(run); });
   function said(text, action) {
     const box = $("said"); box.hidden = true; void box.offsetWidth; box.replaceChildren(h("span", {}, text));
     if (action) box.append(h("button", { type: "button", onclick: async () => { box.hidden = true; await act(action.run); } }, action.text));
+    lastUndo = action?.text === "Undo" ? action.run : null;
     box.hidden = false; clearTimeout(saidTimer); saidTimer = setTimeout(() => { box.hidden = true; }, action ? 10000 : 5000);
   }
   async function undo(change) { await api(`/company/history/${encodeURIComponent(change)}/undo`, { json: {} }); known = null; said("Put back as it was"); await refresh(); }
@@ -183,6 +186,16 @@ const Co = (() => {
     return h("div", { class: "field" + (f.half ? " field--half" : "") }, h("label", { for: id }, f.label), f.hint && h("small", { class: "mute" }, f.hint), input);
   }
   /* spec: {title, intro, fields, values, ok, submit, remove} ; submit gets only what the person changed when editing. */
+  /* The steps of a task as a list to tick. They are kept as lines: "[x] done" and "[ ] still to do". */
+  function stepsField(f, value) {
+    const list = String(value || "").split("\n").filter((l) => l.trim()).map((l) => { const m = /^\[( |x)\] ?(.*)$/.exec(l); return m ? { done: m[1] === "x", text: m[2] } : { done: false, text: l.trim() }; });
+    const kept = h("input", { type: "hidden", name: f.name }), ul = h("ul", { class: "dy-steps" }), add = h("input", { class: "input", maxlength: "200", placeholder: "Add a step, then press Enter", "aria-label": "Add a step", enterkeyhint: "done" });
+    const keep = () => { kept.value = list.map((x) => `[${x.done ? "x" : " "}] ${x.text}`).join("\n"); };
+    const draw = () => { keep(); ul.replaceChildren(...list.map((x, i) => h("li", {}, h("label", {}, h("input", { type: "checkbox", class: "check", checked: x.done, onchange: (e) => { x.done = e.target.checked; keep(); } }), h("span", {}, x.text)), h("button", { type: "button", class: "icon", "aria-label": "Take out: " + x.text, onclick: () => { list.splice(i, 1); draw(); } }, Look.icon("close"))))); };
+    const take = () => { const v = add.value.replace(/\s+/g, " ").trim(); if (!v) return; list.push({ done: false, text: v }); add.value = ""; draw(); };
+    add.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); take(); } }); add.addEventListener("blur", take);
+    draw(); kept.value = value || ""; return h("div", { class: "field" }, h("span", {}, f.label), kept, ul, add);
+  }
   function form(spec) {
     const box = $("coBox"), err = h("p", { class: "err", role: "alert" }), okBtn = h("button", { class: "btn btn--main", type: "submit" }, spec.ok || "Save");
     const read = () => Object.fromEntries(spec.fields.map((f) => [f.name, String(el.elements[f.name].value).trim()]));
@@ -190,9 +203,9 @@ const Co = (() => {
     const el = h("form", { method: "dialog", onsubmit: async (e) => {
       e.preventDefault(); okBtn.disabled = true; err.textContent = "";
       try { const now = read(), changed = spec.values ? Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== first[k])) : now; const stay = await spec.submit(changed, now); if (stay !== false) { box.close(); await refresh(); } } catch (x) { fail(x); } finally { okBtn.disabled = false; }
-    } }, h("h2", {}, spec.title), spec.intro && h("p", { class: "mute" }, spec.intro), h("div", { class: "fields" }, spec.fields.map((f) => field(f, spec.values?.[f.name]))), err,
+    } }, h("h2", {}, spec.title), spec.intro && h("p", { class: "mute" }, spec.intro), h("div", { class: "fields" }, spec.fields.filter((f) => !f.more).map((f) => field(f, spec.values?.[f.name]))), spec.fields.some((f) => f.more) && h("details", { class: "more-fields", open: !!spec.open }, h("summary", {}, "More"), h("div", { class: "fields" }, spec.fields.filter((f) => f.more).map((f) => f.type === "steps" ? stepsField(f, spec.values?.[f.name]) : field(f, spec.values?.[f.name])))), err,
       h("div", { class: "box__do" }, spec.remove && btn(spec.remove.text || "Delete", async () => { try { await spec.remove.run(); box.close(); await (spec.remove.after || refresh)(); } catch (x) { fail(x); } }, { class: "btn--bad far" }), btn("Cancel", () => box.close()), okBtn));
-    const first = read(); box.replaceChildren(el); box.showModal(); const start = el.querySelector("input,textarea,select"); start?.focus(); if (start?.select && !spec.values) start.select();
+    const first = read(); box.replaceChildren(el); box.showModal(); const start = el.querySelector("input,textarea,select"); start?.focus({ preventScroll: true }); if (start?.select && !spec.values) start.select(); box.scrollTop = 0;
     return el;
   }
   const orNull = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === "" ? null : v]));
@@ -203,16 +216,29 @@ const Co = (() => {
     return [["", "Nobody yet"], ["me", "You"], ...people.map((p) => [p, p]), ...(await helpers()).map((b) => ["helper:" + b.name, b.name + " (helper)"])];
   }
   const accountOptions = async () => [["", "No customer"], ...(await accounts()).map((a) => [a.id, a.name])];
+  /* A new task asks for its name and its day. Everything else is one press away, under More. */
   async function taskForm(task, preset = {}) {
     const [who_, acc] = await Promise.all([ownerOptions([task?.owner, ...(lastOwners || [])]), accountOptions()]);
-    return form({
+    let when = null;
+    const el = form({
       title: task ? `${shortId(task)} ${title(task)}` : "New task", ok: task ? "Save" : "Add task", values: task ? { ...task, priority: String(task.priority ?? 0), blocked_by: [].concat(task.blocked_by || []).join(", ") } : null,
-      fields: [{ name: "title", label: "What needs doing", required: true, value: preset.title }, { name: "status", label: "Where it is", options: STATUS, value: preset.status || "todo", half: true }, { name: "priority", label: "How pressing", options: PRIORITY, value: preset.priority || "0", half: true },
-        { name: "due_on", label: "Due", type: "date", value: preset.due_on, half: true }, { name: "owner", label: "Who does it", options: who_, value: preset.owner ?? "me", half: true }, ...(Co.edition === "personal" && acc.length < 2 ? [] : [{ name: "account_id", label: "Customer", options: acc, value: preset.account_id }]),
-        { name: "blocked_by", label: "Waiting for another task", hint: "Its short number, such as T-12", max: 80 }, { name: "detail", label: "Notes", type: "area", max: 4000, links: true }],
-      submit: async (f) => { const v = orNull(f); if ("priority" in v) v.priority = Number(v.priority); if ("blocked_by" in v) v.blocked_by = v.blocked_by ? v.blocked_by.split(/[,\s]+/).filter(Boolean) : []; if (task && !Object.keys(v).length) return; if (!task) { if (!v.blocked_by.length) delete v.blocked_by; for (const k of Object.keys(v)) if (v[k] === null) delete v[k]; if (preset.source) v.source = preset.source; } await save("tasks", task, v, task ? "Task saved" : "Task added"); },
+      fields: [{ name: "title", label: "What needs doing", required: true, value: preset.title }, { name: "due_on", label: "Day", type: "date", value: preset.due_on },
+        { name: "due_time", label: "Remind me at", type: "time", value: preset.due_time, half: true, more: true }, { name: "status", label: "Where it is", options: STATUS, value: preset.status || "todo", half: true, more: true }, { name: "priority", label: "How pressing", options: PRIORITY, value: preset.priority || "0", half: true, more: true },
+        { name: "owner", label: "Who does it", options: who_, value: preset.owner ?? "me", half: true, more: true }, ...(Co.edition === "personal" ? [] : [{ name: "account_id", label: "Customer", options: acc, value: preset.account_id, more: true }]),
+        { name: "steps", label: "Steps", type: "steps", more: true }, { name: "blocked_by", label: "Waiting for another task", hint: "Its short number, such as T-12", max: 80, more: true }, { name: "detail", label: "Notes", type: "area", max: 4000, links: true, more: true }],
+      open: !!task,
+      submit: async (f) => {
+        const v = orNull(f); if (when) { const r = when.read(); if (r.due_on && !el.elements.due_on.value) { v.title = r.title; v.due_on = r.due_on; if (r.due_time) v.due_time = r.due_time; } }
+        if (v.due_time && !v.due_on && !task) v.due_on = iso();
+        if ("priority" in v) v.priority = Number(v.priority); if ("blocked_by" in v) v.blocked_by = v.blocked_by ? v.blocked_by.split(/[,\s]+/).filter(Boolean) : []; if (task && !Object.keys(v).length) return;
+        if (!task) { if (!v.blocked_by?.length) delete v.blocked_by; for (const k of Object.keys(v)) if (v[k] === null) delete v[k]; if (preset.source) v.source = preset.source; }
+        Co.askToTell?.(v); await save("tasks", task, v, task ? "Task saved" : "Task added");
+      },
       remove: task && { run: () => save("tasks", task, null, "Task deleted") },
     });
+    if (!task && Co.dated) { when = Co.dated(el.elements.title); el.elements.title.closest(".field").append(when.chip); when.draw(); }
+    if (preset.found?.length) el.elements.title.closest(".field").append(h("div", { class: "found", role: "group", "aria-label": "Found in the file" }, preset.found.map((x) => h("button", { type: "button", class: "found-chip", onclick: (e) => { x.put(el.elements); e.currentTarget.remove(); } }, x.label))));
+    return el;
   }
   const CURRENCIES = ["MYR", "SGD", "USD", "EUR", "GBP", "IDR", "THB", "CNY", "HKD", "AUD", "JPY"].map((c) => [c, SIGN[c] && SIGN[c] !== c ? `${SIGN[c]} (${c})` : c]);
   let lastCurrency = "MYR", lastOwners = [];
@@ -256,7 +282,13 @@ const Co = (() => {
     return h("button", { type: "button", class: "dotbtn" + (isNew ? " is-new" : ""), "data-s": s, "aria-label": `${word(STATUS, s)}. Mark ${next.toLowerCase()}: ${title(t)}`, title: "Mark " + next.toLowerCase(), onclick },
       glyph(s));
   }
-  const setStatus = (t, status) => { fresh = t.id; return act(() => quick("tasks", t, { status }, `${shortId(t)} ${status === "done" ? "done" : "moved to " + word(STATUS, status)}`)); };
+  const setStatus = async (t, status) => {
+    fresh = t.id;
+    if (status === "done" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {   /* the circle fills and the name is struck, then the row leaves */
+      const rows = document.querySelectorAll(`#page [data-id="${CSS.escape(t.id)}"]`); if (rows.length) { for (const r of rows) r.classList.add("is-ticking"); await new Promise((ok) => setTimeout(ok, 220)); }
+    }
+    return act(() => quick("tasks", t, { status }, status === "done" ? `\u201c${title(t)}\u201d done` : `${shortId(t)} moved to ${word(STATUS, status)}`));
+  };
   const askAbout = (what) => Look.dock.open(`About ${what}: `);
   const NEXT = () => [["Today", iso()], ["Tomorrow", plusDays(1)], ["Next Monday", plusDays(((8 - new Date().getDay()) % 7) || 7)], ["No date", null]];
   /* The same actions as the buttons, for a right click or the menu key. */

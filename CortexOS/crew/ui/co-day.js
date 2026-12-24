@@ -58,4 +58,32 @@
       rest.length ? [h("p", {}, `${Co.some(rest.length, "task")} still open: ${rest.map((t) => Co.title(t)).join("; ")}.`), btn("Move the rest to tomorrow", tomorrow, { class: "btn--main" })] : h("p", { class: "mute" }, "Nothing is left over. Good evening.")));
   }
   Co.dayView = view; Co.breakSteps = steps; Co.stepsSaid = said;
+
+  /* ---- at its time a task is told. In the app always; by the device's own notice too when the app is open behind other things ---- */
+  const two = (n) => String(n).padStart(2, "0"), clockNow = () => `${two(new Date().getHours())}:${two(new Date().getMinutes())}`;
+  const keyOf = (t) => `netie:told:${t.id}:${t.due_on} ${t.due_time}`;
+  const told = (k, set) => { try { if (set) localStorage.setItem(k, "1"); return !!localStorage.getItem(k); } catch { return false; /* a private window */ } };
+  let shown = null;
+  async function remind() {
+    let all; try { all = await Co.api("/company/tasks"); } catch { return; }
+    const list = Array.isArray(all) ? all : all.items || all.tasks || [], today = Co.iso(), now = clockNow();
+    const due = (t) => t.due_time && t.status !== "done" && t.due_on && (t.due_on < today || (t.due_on === today && t.due_time <= now));
+    if (shown && !list.some((t) => due(t) && keyOf(t) === shown.key)) { shown.el.remove(); shown = null; }
+    const t = !shown && list.find((x) => due(x) && !told(keyOf(x)) && ["me", "person", "", null, undefined].includes(x.owner)); if (!t) return;
+    const key = keyOf(t), end = () => { told(key, true); shown?.el.remove(); shown = null; };
+    const move = (fields, done) => Co.act(async () => { end(); await Co.quick("tasks", t, fields, done); remind(); });
+    const later = () => { const d = new Date(Date.now() + 36e5); return move({ due_on: Co.iso(d), due_time: `${two(d.getHours())}:${two(d.getMinutes())}` }, "You will be told in an hour"); };
+    const el = h("section", { class: "remind", role: "alertdialog", "aria-label": "Reminder: " + Co.title(t) }, h("p", {}, h("b", {}, Co.title(t)), h("small", {}, `${t.due_on === today ? "Today" : Co.niceDay(t.due_on)}, ${t.due_time}`)),
+      h("div", {}, btn("Done", () => { end(); Co.setStatus(t, "done"); }, { class: "btn--main" }), btn("In an hour", later), btn("Tomorrow", () => move({ due_on: Co.plusDays(1) }, "You will be told tomorrow"))));
+    shown = { el, key }; document.body.append(el);
+    if (document.hidden && globalThis.Notification?.permission === "granted") navigator.serviceWorker?.ready.then((r) => r.showNotification(Co.title(t), { body: "It is time", tag: key })).catch(() => {});
+  }
+  /* The device is asked only when the person first sets a time. */
+  Co.askToTell = (fields) => {
+    if (!fields?.due_time) return;
+    const phone = /iPhone|iPad|iPod/.test(navigator.userAgent) && !matchMedia("(display-mode: standalone)").matches;
+    if (phone) setTimeout(() => Co.said("On an iPhone, add Netie to the Home Screen first, to be told when it is shut"), 1200);
+    else if (globalThis.Notification?.permission === "default") Notification.requestPermission().catch(() => {});
+  };
+  Co.remind = remind; setInterval(remind, 20000); document.addEventListener("visibilitychange", () => remind()); addEventListener("hashchange", () => remind()); setTimeout(remind, 1500);
 })();
