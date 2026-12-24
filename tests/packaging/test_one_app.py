@@ -89,7 +89,7 @@ def test_the_business_data_is_built_from_exact_versions() -> None:
     assert re.fullmatch(r"postgres:16\.\d+-alpine@sha256:[0-9a-f]{64}", _services()["figures-db"]["image"])
     image = _code("Dockerfile.figures")
     assert "--require-hashes" in image and "@sha256:" in image and "USER ${APP_UID}:${APP_GID}" in image
-    assert "COPY CortexOS/crew/app_parts.py" in image and image.count("CortexOS") == 1, "nothing of the engine but the file that starts it"
+    assert "COPY CortexOS/crew/app_parts.py" in image and image.count("CortexOS") == 1, "nothing of the engine but the file with the words"
     lock = (ROOT / "requirements" / "figures.lock.txt").read_text(encoding="utf-8")
     pinned = {m[1].lower().replace("_", "-") for m in re.finditer(r"^([A-Za-z0-9_.-]+)==\S+(?: ;.*)? \\$", lock, re.M)}
     asked = [x for x in (ROOT / "requirements" / "figures.in").read_text(encoding="utf-8").splitlines() if x and x[0] != "#"]
@@ -98,12 +98,21 @@ def test_the_business_data_is_built_from_exact_versions() -> None:
     assert lock.count("--hash=sha256:") > len(pinned)
 
 
-def test_the_file_that_starts_a_part_needs_nothing_of_cortexos() -> None:
-    """It is copied alone into the image of the business data."""
+def test_the_files_that_start_a_part_need_nothing_of_cortexos(tmp_path: Path) -> None:
+    """They are copied alone into the image of the business data."""
     text = (ROOT / "CortexOS" / "crew" / "app_parts.py").read_text(encoding="utf-8")
     assert not re.search(r"^\s*(from|import) (CortexOS|packs)", text, re.M)
     done = subprocess.run([sys.executable, "-I", str(ROOT / "CortexOS" / "crew" / "app_parts.py"), "--help"], capture_output=True, text=True, check=False)
-    assert done.returncode == 0 and "figures" in done.stdout
+    assert done.returncode == 0 and "engine" in done.stdout
+    for folder in ("scripts/app", "start"):  # from the checkout, and beside the other file as in the image
+        there = tmp_path / folder / "figures.py"
+        there.parent.mkdir(parents=True, exist_ok=True)
+        there.write_text((ROOT / "scripts" / "app" / "figures.py").read_text(encoding="utf-8"), encoding="utf-8")
+        home = there.parent if folder == "start" else tmp_path / "CortexOS" / "crew"
+        home.mkdir(parents=True, exist_ok=True)
+        (home / "app_parts.py").write_text(text, encoding="utf-8")
+        done = subprocess.run([sys.executable, "-I", str(there), "--help"], capture_output=True, text=True, check=False)
+        assert done.returncode == 0 and "save" in done.stdout, done.stderr
 
 
 @pytest.mark.parametrize("name", FIGURE_UNITS)

@@ -126,14 +126,14 @@ try {
     if (-not $NoFigures) {
         $env:NETIE_FIGURES = Join-Path $Folder "figures"
         $env:NETIE_DB_PORT = "$DbPort"
-        $parts = Join-Path $program "CortexOS\crew\app_parts.py"
+        $parts = Join-Path $program "scripts\app\figures.py"
         [void](Start-Part "Database" $py @("-m", "CortexOS.crew.app_parts", "db", "--bin", "`"$PgBin`"", "--port", "$DbPort") $program)
         $dbRuns = $true
         $p = Start-Part "Gate" $py @("-m", "CortexOS.crew.app_parts", "engine", "--port", "$GatePort") $program
         Wait-For "Gate" "http://127.0.0.1:$GatePort/health" $p 120
         $env:DMS_HOME = $dms
         $env:PYTHONPATH = Join-Path $program "packages"
-        $p = Start-Part "Figures" $dmsPy @("`"$parts`"", "figures", "--port", "$FiguresPort", "--engine", "$GatePort", "--door", "$AskPort") $dms
+        $p = Start-Part "Figures" $dmsPy @("`"$parts`"", "start", "--port", "$FiguresPort", "--engine", "$GatePort", "--door", "$AskPort") $dms
         Remove-Item Env:PYTHONPATH
         Wait-For "Figures" "http://127.0.0.1:$FiguresPort/health" $p 180
         $env:CREW_DMS_URL = "http://127.0.0.1:$FiguresPort"

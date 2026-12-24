@@ -72,7 +72,7 @@ decide, and what the rules are unsure of is shown to a person and stays out of t
 
 A photo that is a little tilted is levelled before its table is read. Handwriting is not read well, so a person checks those lines.
 
-## Part N: the numbers in the bundle (`app_parts.py`, `figures_door.py`), built
+## Part N: the numbers in the bundle (`app_parts.py`, `figures_door.py`, `scripts/app/figures.py`), built
 
 A new customer's first button is Set up, and Numbers, slides, workbooks and forecasts all rest on DMS. So DMS is a hidden part of the one
 app now, in every way to install it, and nobody sets an address or an id of a space.
@@ -86,7 +86,7 @@ app now, in every way to install it, and nobody sets an address or an id of a sp
   a customer without an AI key gets clean files, and no Numbers and no slides. The pages say so in one sentence.
 - **When it is silent.** Not connected, not answering, no model, or made anew: each has a sentence of its own on Numbers, Set up and Home,
   with what still works. In the last case Set up loads the files that it kept once more, into a new space.
-- **Backup.** `app_parts save` copies DMS's files and tables while they are in use, `care_backup` packs that copy, and a start under a new
+- **Backup.** `figures.py save` copies DMS's files and tables while they are in use, `care_backup` packs that copy, and a start under a new
   name puts it back into a database of its own. The former one stays.
 - The stand-in model writes the SELECT for six of the figures by simple rules, so the whole way can be tried and shown without a key.
 

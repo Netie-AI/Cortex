@@ -13,7 +13,7 @@ folder itself. ``restore`` writes only into a folder that is empty or not there,
 file against the list made with the copy.
 
 Where the business data runs beside Crew (``app_parts``, ``NETIE_BETWEEN``), its last copy goes into the same file. Make that copy
-first: ``app_parts save``. ``restore`` puts it where that part finds it at its next start under the name of the restored folder.
+first: ``scripts/app/figures.py save``. ``restore`` puts it where that part finds it at its next start under the name of the restored folder.
 """
 
 from __future__ import annotations
@@ -215,7 +215,7 @@ def main(argv: list[str] | None = None) -> int:
             if saved:
                 print(f"With the figures as they were copied at {json.loads((saved / app_parts.LIST).read_text(encoding='utf-8'))['made_at']}.")
             elif shared:
-                print("Without the figures: they were not copied yet (app_parts save).")
+                print("Without the figures: they were not copied yet (figures.py save).")
             if told["links_left_out"]:
                 print(f"{told['links_left_out']} links were left out.")
         elif args.what == "check":

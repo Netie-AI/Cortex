@@ -183,7 +183,7 @@ right. For the model, write one message to a helper.
 ## Back up and restore
 
 Everything of the company in Crew is in `CREW_DATA_DIR`. The loaded tables are in DMS. Where DMS runs hidden
-beside the app (`docs/INSTALL_ONE_APP.md`), `app_parts save` first copies them and the backup below takes that copy along: the command is
+beside the app (`docs/INSTALL_ONE_APP.md`), `scripts/app/figures.py save` first copies them and the backup below takes that copy along: the command is
 in that page. A DMS that somebody runs by itself needs a backup of its own.
 
 Back up, also while Crew runs:
@@ -467,11 +467,8 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 |---|---|
 | `ANTHROPIC_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
 | `CEREBRAS_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
-| `CORTEX_API_KEY` | `app_parts.py` |
 | `CORTEX_COMPUTER_CONTROL` | `config.py` |
 | `CORTEX_PROFILE` | `app_parts.py` |
-| `CORTEX_URL` | `app_parts.py` |
-| `CORTEX_WAREHOUSE_DB` | `app_parts.py` |
 | `CREW_AIRGPT_URL` | `appshell.py`, `assign_router.py` |
 | `CREW_ALLOW_OLLAMA` | `config.py` |
 | `CREW_ANTHROPIC_BASE_URL` | `config.py`, `keys.py` |
@@ -559,16 +556,9 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `DEEPSEEK_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
 | `DMS_API_KEY` | `engine_bridge.py` |
 | `DMS_API_KEYS` | `app_parts.py` |
-| `DMS_ASK_ENGINE_LAKE` | `app_parts.py` |
-| `DMS_ASK_MODE` | `app_parts.py` |
-| `DMS_BUSINESS_VIEW` | `app_parts.py` |
-| `DMS_DEMO_FALLBACK` | `app_parts.py` |
-| `DMS_HOME` | `app_parts.py` |
 | `DMS_L2_ENABLED` | `l2_serve.py` |
 | `DMS_OPS_DB` | `app_parts.py` |
-| `DMS_PLAIN_FIRST_CALL_S` | `app_parts.py` |
 | `DMS_REFUSE_DEMO_KEYS` | `app_parts.py` |
-| `DMS_WAREHOUSE_DB` | `app_parts.py` |
 | `GOOGLE_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
 | `GROQ_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
 | `MISTRAL_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
@@ -584,8 +574,6 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `NETIE_REVISION` | `care.py` |
 | `OPENAI_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
 | `OPENROUTER_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
-| `OPENVAULT_API_KEY` | `app_parts.py` |
-| `OPENVAULT_URL` | `app_parts.py` |
 | `PACK` | `app_parts.py` |
 | `XAI_API_KEY` | `config.py`, `connectors.py`, `keys.py`, `openvault.py` |
 

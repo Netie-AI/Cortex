@@ -66,7 +66,7 @@ From another computer, before the port is open: `ssh -L 8020:127.0.0.1:8020 <ser
 Also while people work. It is one command in two halves: the first copies the figures, the second packs everything into one file in
 `netie-backups` and reads it back before it says that it is whole.
 
-    docker compose -f compose.app.yml exec figures python /start/app_parts.py save && docker compose -f compose.app.yml exec app python -m CortexOS.crew.care_backup make --to /backup
+    docker compose -f compose.app.yml exec figures python /start/figures.py save && docker compose -f compose.app.yml exec app python -m CortexOS.crew.care_backup make --to /backup
 
 Copy it to another disk. It holds everything the company has, so keep it as safe as the app. The vault is not in it: see AI key.
 Of the business data everything is in it but the list of the yeses that were asked for (`engine/ops.db`).
@@ -145,7 +145,7 @@ Back up, also while it runs:
 
     cd netie
     $app = "$env:USERPROFILE\NetieApp"; $env:NETIE_BETWEEN = "$app\between"; $env:NETIE_FIGURES = "$app\figures"; $env:NETIE_DATA = "data"; $env:NETIE_DB_PORT = "8014"
-    & "$app\dms-env\Scripts\python.exe" CortexOS\crew\app_parts.py save
+    & "$app\dms-env\Scripts\python.exe" scripts\app\figures.py save
     & "$app\app-env\Scripts\python.exe" -m CortexOS.crew.care_backup make --data "$app\data" --to D:\
 
 Restore: stop the app. In a window with the same first two lines run the last one with `restore <file> --data "$app\restored-1"`. Then
@@ -200,7 +200,7 @@ The five service files were not started by systemd yet. Their commands were run 
 
 Back up, also while people work, into a folder that `cortex-crew` may write to:
 
-       cd /opt/cortex && sudo -u cortex-crew env NETIE_BETWEEN=/var/lib/netie-between NETIE_FIGURES=/var/lib/netie-figures sh -c '/opt/dms/.venv/bin/python CortexOS/crew/app_parts.py save && .venv/bin/python -m CortexOS.crew.care_backup make --data /var/lib/cortex-crew --to /backup'
+       cd /opt/cortex && sudo -u cortex-crew env NETIE_BETWEEN=/var/lib/netie-between NETIE_FIGURES=/var/lib/netie-figures sh -c '/opt/dms/.venv/bin/python scripts/app/figures.py save && .venv/bin/python -m CortexOS.crew.care_backup make --data /var/lib/cortex-crew --to /backup'
 
 Restore, update and way back: `CortexOS/crew/care_guide/guide-06-backup.md` and `guide-07-update.md`, with `uv sync` as in
 step 1 in place of `uv pip install`. Add `--figures restored-1` to the restore, with the same `NETIE_BETWEEN`, write `NETIE_DATA=restored-1`

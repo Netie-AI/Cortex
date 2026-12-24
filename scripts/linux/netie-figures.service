@@ -25,7 +25,7 @@ Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/tmp
 Environment=NETIE_BETWEEN=/var/lib/netie-between NETIE_FIGURES=/var/lib/netie-figures
 Environment=DMS_HOME=/opt/dms PYTHONPATH=/opt/cortex/packages
 EnvironmentFile=-/etc/cortex-crew/parts.env
-ExecStart=/opt/dms/.venv/bin/python /opt/cortex/CortexOS/crew/app_parts.py figures --port 8012 --engine 8011 --door 8013
+ExecStart=/opt/dms/.venv/bin/python /opt/cortex/scripts/app/figures.py start --port 8012 --engine 8011 --door 8013
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=60

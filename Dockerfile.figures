@@ -31,7 +31,7 @@ COPY --from=dms prompts /dms/prompts
 COPY --from=dms contract /dms/contract
 # The models that both sides of the wire share. They hold nothing of the engine, by a rule of their own.
 COPY packages/cortex_contract /dms/contract-models/cortex_contract
-COPY CortexOS/crew/app_parts.py /start/app_parts.py
+COPY CortexOS/crew/app_parts.py scripts/app/figures.py /start/
 
 RUN mkdir -p /figures /between \
     && groupadd --gid ${APP_GID} netie \
@@ -41,4 +41,4 @@ RUN mkdir -p /figures /between \
 
 USER ${APP_UID}:${APP_GID}
 WORKDIR /dms
-ENTRYPOINT ["python", "/start/app_parts.py"]
+ENTRYPOINT ["python", "/start/figures.py"]

@@ -240,6 +240,8 @@ def test_a_backup_takes_the_copy_of_the_figures_along_and_puts_it_where_they_loo
     assert care_backup.main(["restore", str(tmp_path / "x.zip"), "--data", str(tmp_path / "restored-1")]) == 0
     assert "NETIE_DATA=restored-1" in capsys.readouterr().out
     assert (shared / "restored-1" / "files" / "dms.duckdb").read_bytes() == b"rows"
+    if os.name == "posix":
+        assert (shared / "restored-1").stat().st_mode & 0o777 == 0o700
     assert sorted(p.name for p in (tmp_path / "restored-1").iterdir()) == ["a.txt", "care.db"], "the app's own folder holds only its own"
     assert care_backup.main(["restore", str(tmp_path / "x.zip"), "--data", str(tmp_path / "other"), "--figures", "restored-1"]) == 1, "never over something"
     assert care_backup.main(["restore", str(tmp_path / "x.zip"), "--data", str(tmp_path / "Not a name")]) == 1

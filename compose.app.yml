@@ -108,7 +108,7 @@ services:
         dms: ${DMS_DIR:-../dms}
     network_mode: "${NETIE_NETWORK:-service:door}"
     depends_on: [door, figures-db]
-    command: ["figures", "--port", "${NETIE_FIGURES_PORT:-8012}", "--engine", "${NETIE_GATE_PORT:-8011}", "--door", "${NETIE_ASK_PORT:-8013}"]
+    command: ["start", "--port", "${NETIE_FIGURES_PORT:-8012}", "--engine", "${NETIE_GATE_PORT:-8011}", "--door", "${NETIE_ASK_PORT:-8013}"]
     tmpfs: ["/tmp"]
     volumes:
       - figures:/figures
