@@ -121,6 +121,7 @@ def test_rest_on_it_for_three_facts_and_do_something(app: Joined, see: Any) -> N
     company.live.create("notes", {"text": f"Then {task['id']} is next.", "account_id": app.has.cafe}, "Olga")
     s = see()
     p = s.go(f"customers/{app.has.cafe}", ".story .ln")
+    p.locator(".cl-of li").first.wait_for()  # the calendar part arrives after the story and moves it down
     chip = p.locator(".story .ln").get_by_text("Wash the blue van").first
     chip.hover()
     card = p.locator(".ln-card")
