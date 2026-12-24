@@ -657,8 +657,11 @@ def letters(files: list[bytes], _o: dict[str, Any]) -> dict[str, Any]:
             code = raw.FPDFText_GetUnicode(got, k)
             text.append(chr(code) if code and not 0xD800 <= code <= 0xDFFF else " ")
             if not raw.FPDFText_GetCharBox(got, k, a, b, c, d) or a.value == b.value or d.value - c.value < 0.4:  # a space has no height
-                places.append(None)
-                continue
+                loose = raw.FS_RECTF()  # nor have the unseen letters over a scan, but they have a place
+                if text[-1].isspace() or not raw.FPDFText_GetLooseCharBox(got, k, loose) or loose.left == loose.right:
+                    places.append(None)
+                    continue
+                a.value, b.value, c.value, d.value = loose.left, loose.right, loose.bottom, loose.top
             (x0, y0), (x1, y1) = spot(a.value, d.value), spot(b.value, c.value)
             places.append([min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)])
         w, h = page.get_size()

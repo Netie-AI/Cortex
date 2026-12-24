@@ -323,14 +323,15 @@ class Cover:
     def __init__(self, picks: Sequence[tuple[str, str]]) -> None:
         self.rules: list[tuple[re.Pattern[str], str, str, bool]] = []  # shape, what it says, a piece that must be there, whether that is digits
         self.count = 0
+        asked = [p for p in dict.fromkeys(picks) if p[0] in SAYS and p[1].strip()]
         numbers: dict[str, int] = {}
-        for kind, value in sorted(dict.fromkeys(picks), key=lambda p: -len(p[1])):  # the longest first: "Tan Wei Ming" before "Tan"
-            if kind not in SAYS or not value.strip():
-                continue
-            numbers[kind] = numbers.get(kind, 0) + 1
+        says: dict[tuple[str, str], int] = {}
+        for pick in asked:  # numbered in the order they stand in the file
+            says[pick] = numbers[pick[0]] = numbers.get(pick[0], 0) + 1
+        for kind, value in sorted(asked, key=lambda p: -len(p[1])):  # looked for with the longest first: "Tan Wei Ming" before "Tan"
             number = kind in {"phone", "id", "bank", "card"}
             sign = _core(value) if kind == "phone" else _digits(value) if number else value.translate(_SAME).split()[0].casefold()
-            self.rules.append((_look_for(kind, value), f"[{SAYS[kind]} {numbers[kind]}]", sign, number))
+            self.rules.append((_look_for(kind, value), f"[{SAYS[kind]} {says[kind, value]}]", sign, number))
 
     def spans(self, text: str) -> list[tuple[int, int, str]]:
         out: list[tuple[int, int, str]] = []

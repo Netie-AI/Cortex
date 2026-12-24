@@ -478,6 +478,7 @@ class _Book:
             except ValueError:
                 pass
         if isinstance(value, str):
+            value = value[1:] if re.match(r"'[=+@-]", value) else value  # the mark that keeps a CSV harmless; here the cell itself is words
             value = _NOT_IN_XML.sub("", value)[:32767]
         elif not isinstance(value, int | float | datetime | date | time | bool):
             value = str(value)
