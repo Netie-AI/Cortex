@@ -488,5 +488,5 @@
   addEventListener("hashchange", () => { if (live && !location.hash.startsWith("#/tables/" + live.id)) shut(); });
   for (const [k, t] of [["Enter", "Go to the row below"], ["F2", "Write in the cell"], ["Ctrl Z", "Undo"], ["Ctrl Y", "Do it again"], ["Ctrl D", "Fill down"], ["Ctrl F", "Find in the table"], ["Ctrl Enter", "Open the row"], ["Ctrl Space", "Select the column"], ["Shift Space", "Select the row"], ["Space", "Tick a box"], ["Ctrl -", "Put rows away"], ["Alt Enter", "New line in long text"]]) Look.key(k, t, null, "Tables");
   Look.command((q) => { const m = /^(?:new table)\b\s*(.*)$/i.exec(q); return [...(m ? [{ name: m[1] ? "New table: " + m[1] : "New table", icon: "tables", go: () => m[1] ? start({ name: m[1] }) : empty() }] : []), ...(/^(automation|when)/i.test(q) ? [{ name: "When this happens, do that", icon: "when", go: () => Co.go("tables/when") }] : [])]; });
-  Co.tables = { fill, fits, words, show, sheet, TYPE, kindOf, ruleRow, firstRule, pickCol, iconBtn, when, by, people, digits, big, open: () => live };
+  Co.tables = { bringFile, fill, fits, words, show, sheet, TYPE, kindOf, ruleRow, firstRule, pickCol, iconBtn, when, by, people, digits, big, open: () => live };
 })();

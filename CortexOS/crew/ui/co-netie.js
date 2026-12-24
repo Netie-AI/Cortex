@@ -329,7 +329,7 @@
     talk.form.before(ideas); let on = false;
     talk.say.addEventListener("focus", () => Look.mood === "still" && Look.state("listening")); talk.say.addEventListener("blur", () => Look.mood === "listening" && Look.state(state?.state || "still"));
     dock = { draw(s) { ideas.replaceChildren(...(talk.say.value ? [] : s.suggestions.map((t) => btn(t, () => { talk.say.value = t; talk.send(); }, { class: "btn--small" })))); } };
-    return { field: talk.say, opened: () => { if (!on) { on = true; talk.load().then(() => talk.start(), () => {}); } pulse(); }, closed: () => { if (on) { on = false; talk.off?.(); clearInterval(talk.beat); } }, context(c) { talk.about(c); about.textContent = c.name ? "About " + c.name : ""; pulse(); }, ask(t) { talk.say.value = t; talk.say.focus(); talk.grow(); } };
+    return { field: talk.say, opened: () => { if (!on) { on = true; talk.load().then(() => talk.start(), () => {}); } pulse(); }, closed: () => { if (on) { on = false; talk.off?.(); clearInterval(talk.beat); } }, attach(file) { talk.files = [file]; talk.drawFiles(); }, context(c) { talk.about(c); about.textContent = c.name ? "About " + c.name : ""; pulse(); }, ask(t) { talk.say.value = t; talk.say.focus(); talk.grow(); } };
   }
   if (Look.dock) {
     Look.dock.mount(dockPart); live.on(pulse); setTimeout(pulse, 600); setInterval(() => { if (!document.hidden) pulse(); }, 60000);
