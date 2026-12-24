@@ -71,8 +71,11 @@ def build_machines_router(crew: CrewApp) -> APIRouter:
             store = now()
             if not store.any or store.setting("try"):
                 return {"machines": []}
-            whole_ = store.view()
-            return {"machines": [c for c in whole_["machines"] if c["order"] == 0][:5]}
+            look, fresh = store.last()  # the business data can take seconds: Home does not wait, and asks again
+            if look is None:
+                return {"machines": []} if fresh else {"machines": [], "looking": True}
+            whole_ = store.view(last=look)
+            return {"machines": [c for c in whole_["machines"] if c["order"] == 0][:5], **({} if fresh else {"looking": True})}
 
     @router.get("/places")
     def on_places(who: Person = Depends(_me)) -> dict[str, Any]:

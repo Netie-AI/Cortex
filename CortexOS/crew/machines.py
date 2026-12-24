@@ -42,6 +42,7 @@ FILE = "machines.db"
 TIMEOUT_S = 20
 MAX_REPLY = 8 * 1024 * 1024
 FRESH_S = 8.0  # one look serves everybody who asks within it
+LAST_S = 900.0  # Home shows a look this old while a new one is on its way
 AGAIN_S = 20.0  # and a source that failed is left alone for this long
 COPY_S = 120  # a source that was asked longer ago than this is a copy
 MOST = 500  # machines
@@ -309,6 +310,7 @@ class Machines:
         self._look: Look | None = None
         self._why: MachineError | None = None
         self._tried = 0.0
+        self._looking = threading.Lock()
         self._of = ""
         self._turn = threading.Lock()
         with self.db() as db:
@@ -380,6 +382,28 @@ class Machines:
             finally:
                 self._tried = time.monotonic()
             return self._look
+
+    def last(self) -> tuple[Look | None, bool]:
+        """The last look and whether it is a fresh one, without a wait. If it is not, a new look starts by itself."""
+        mine = self._of == os.environ.get("CREW_DMS_SPACE", "")
+        since = time.monotonic() - self._tried
+        if mine and since < FRESH_S and (self._look or self._why):
+            return self._look, True
+        if not self._looking.locked():
+            threading.Thread(target=self._look_by_itself, name="machines-look", daemon=True).start()
+        return (self._look if mine and since < LAST_S else None), False
+
+    def _look_by_itself(self) -> None:
+        if not self._looking.acquire(blocking=False):
+            return
+        try:
+            self.look()
+        except MachineError:
+            pass  # kept in ``_why`` and said to whoever opens the page
+        except Exception:  # noqa: BLE001 - nobody waits for this thread
+            log.exception("machines: the look in the background failed")
+        finally:
+            self._looking.release()
 
     def forget(self) -> None:
         with self._turn:
@@ -501,10 +525,10 @@ class Machines:
             raise MachineError("There is no such machine any more.", 404)
         return row
 
-    def view(self) -> dict[str, Any]:
+    def view(self, *, last: Look | None = None) -> dict[str, Any]:
         """Everything the floor shows: each machine with how it stands now, in words, the ones that need somebody first."""
         try:
-            look = self.look()
+            look = last or self.look()
         except NotThere as exc:
             return {"state": "none", "said": str(exc), "machines": [], "made_up": False}
         except MachineError as exc:

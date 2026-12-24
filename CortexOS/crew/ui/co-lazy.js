@@ -72,7 +72,12 @@
   waits("calendar", "calendar", async () => { const [b, s] = await Promise.all([quiet("/calendar/bookings"), quiet("/calendar/suggestions")]); return some(b?.bookings) || some(s?.suggestions); });
   waits("suggested", "check", async () => { const got = await quiet("/check/more"); return some(got?.items) || got?.total > 0 || some(got?.lost); });
   waits("computers", "computers", async () => { const got = await quiet("/computers/asks"); return !!got?.can_change && some(got.asks); });
-  waits("machines", "machines", async () => some((await quiet("/machines/needs"))?.machines));
+  let looks = 0;
+  waits("machines", "machines", async () => {
+    const got = await quiet("/machines/needs");
+    if (got?.looking && looks++ < 3) setTimeout(() => { if (Co.route().page === "today" && !document.hidden) Co.refresh(); }, 5000);   /* not known yet: Home looks again by itself */
+    return some(got?.machines);
+  });
   waits("stopped", "past", async () => some(await quiet("/past/stopped")));
   waits("web", "web", async () => {
     const [s, got] = await Promise.all([quiet("/web/state"), quiet("/web/research?limit=20")]);
