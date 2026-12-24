@@ -25,6 +25,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Joined, An
     patch = pytest.MonkeyPatch()
     with chromium() as browser:
         app = joined(Joined, tmp_path_factory.mktemp("skillsui") / "data", patch)
+        assert app.owner.put("/crew/company/workspace", json={"edition": "business"}).status_code == 200  # or the first-start question stands over the buttons
         app.sales = app.owner.post("/crew/bots", json={"name": "Sales", "job": "Sells.", "uses": ["records"]}).json()["id"]
         yield app, browser
         app.close()

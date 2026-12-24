@@ -27,10 +27,10 @@
   /* A file that is not there any more means the app was updated under this page. Load it afresh, once. */
   async function stale() {
     const res = await fetch("/app", { cache: "no-store" }).catch(() => null), text = res?.ok ? await res.text() : "";
-    const now = /<meta name="netie-lazy" content="([^"]*)"/.exec(text)?.[1];
+    // the packed names are plain addresses, so the quote mark is the only thing the page escaped
+    const now = /<meta name="netie-lazy" content="([^"]*)"/.exec(text)?.[1].replaceAll("&quot;", '"');
     if (!now || sessionStorage.getItem("netie:fresh") === now) return;
-    const shown = document.createElement("textarea"); shown.innerHTML = now;
-    if (shown.value !== note.content) { sessionStorage.setItem("netie:fresh", now); location.reload(); }
+    if (now !== note.content) { sessionStorage.setItem("netie:fresh", now); location.reload(); }
   }
   function load(name) {
     let got = loading.get(name);

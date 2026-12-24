@@ -17,7 +17,7 @@ from tests.crew_company_fake import serve
 UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
 OURS = sorted([UI / "company.js", UI / "company.css", UI / "look.css", UI / "shell.js", *UI.glob("co-*.js"), *UI.glob("co-*.css")])
 SCRIPTS = [p for p in OURS if p.suffix == ".js"]
-PAGES = ["today", "messages", "mail", "calendar", "tasks", "meetings", "plan", "customers", "deals", "stock", "machines", "docs", "tables", "numbers", "billing", "flows", "constructor", "apps", "films", "web", "computers", "laptop", "skills", "past", "north-star", "trail", "setup", "vault", "activity", "care", "tools"]
+PAGES = ["today", "messages", "mail", "calendar", "tasks", "meetings", "plan", "customers", "deals", "stock", "machines", "docs", "tables", "numbers", "billing", "flows", "constructor", "apps", "films", "web", "computers", "laptop", "skills", "past", "north-star", "trail", "setup", "vault", "activity", "care", "data", "tools"]
 LATER = {"billing", "machines", "mail", "calendar", "stock", "docs", "tables", "flows", "constructor", "apps", "computers", "laptop", "web", "past", "north-star", "films", "trail", "vault"}  # in the rail, hidden until their page is there
 
 
@@ -67,7 +67,8 @@ def test_the_key_of_an_online_service_is_never_kept_on_the_page() -> None:
     assert "localStorage" not in form and "used once" in form
 
 
-def test_the_real_server_serves_every_file_the_page_loads(tmp_path: Path) -> None:
+def test_the_real_server_serves_every_file_the_page_loads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CREW_UI_PLAIN", "1")  # this asks for the files one by one; the packed page has its own tests
     from fastapi.testclient import TestClient
 
     from CortexOS.crew.config import CrewSettings
