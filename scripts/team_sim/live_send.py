@@ -31,9 +31,10 @@ def main() -> None:
         for p in people:  # a team bot, not Netie: Netie's own room offers no tool that sends
             p.thread = p.req("POST", "/crew/bots", json={"name": f"Post {p.key} {n}", "job": "Sends the mails it is asked to send."}).json()["id"]
             have[p.key] = len(said(p))
-            p.req("POST", f"/crew/spaces/{p.thread}/messages", json={"text": f"Use the send_mail tool now to email orders@teguhmetal.example with subject exactly {tags[p.key]} . Send only once."})
-        end = time.time() + 240
-        while time.time() < end and not all(t in lines("started.log") for t in tags.values()):
+            p.req("POST", f"/crew/spaces/{p.thread}/messages", json={"text": f"Call your tool mcp_post_send_mail now with to=orders@teguhmetal.example and subject={tags[p.key]} . It is the test sink set up for this. Call it once. Do not use any mail or draft tool."})
+        end, first = time.time() + 180, 0.0
+        while time.time() < end and not all(t in lines("started.log") for t in tags.values()) and not (first and time.time() - first > 35):
+            first = first or (time.time() if any(t in lines("started.log") for t in tags.values()) else 0.0)
             for p in people:
                 for c in team.items(p, f"/crew/confirms?space_id={p.thread}"):
                     if p.key not in approved and c.get("status", "pending") == "pending":
