@@ -38,6 +38,10 @@ run of a team, so it costs a fraction of the tokens. "Give this to a helper" tur
 - Under an answer: Copy, Word, Excel, To Docs, Make tasks, Mail draft, Give to a helper. Each shows what it will make first. Nothing is sent.
 - Edit an earlier question: a second version starts there, and both stay.
 
+Built. `ask_figures.py` is the check, `ask_make.py` what an answer becomes, `ask_picture.py` draws a scanned page. Members and owners only.
+`#/ask?file=own-<id>` begins a chat with a file of Files. A search for the web that holds a name, an address or an amount of the files is held back
+unless the person typed it. A sum with a number that no tool has shown does not count as found. The words are not in the company's one search.
+
 ## Part F: Files (`file_tools.py`, `files_routes.py` prefix `/crew/files`, `ui/co-files.js`, `.css`)
 
 One page for every file, and what people open five other programs for: read a scan, get its table as Excel, make a clean text copy, cover

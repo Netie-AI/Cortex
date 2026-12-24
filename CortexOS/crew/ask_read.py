@@ -303,7 +303,7 @@ class Shelf:
         step = f"Looking for {query[:80]}"
         found = self.look(query)
         if not found:
-            return Told(f"Nothing in the {len(self.books)} files holds these words. Try others, or look at the list of the files.", step=step)
+            return Told("Nothing in the files holds these words. Try others, or look at the list of the files.", step=step)
         out, places, room = [], [], OUT
         for group in self._grouped(found, query):
             text, n = group

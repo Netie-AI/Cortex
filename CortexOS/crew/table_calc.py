@@ -304,7 +304,14 @@ def _strict_aggregate(kind: str, problems: list[str]) -> type:
     class Aggregate:
         def __init__(self) -> None:
             self.total = 0.0
+            self.lost = 0.0  # what rounding dropped (Neumaier), so that 200,000 amounts of cents end on a cent
             self.count = 0
+
+        def _put(self, found: float) -> None:
+            total = self.total + found
+            if math.isfinite(total):
+                self.lost += (self.total - total) + found if abs(self.total) >= abs(found) else (found - total) + self.total
+            self.total = total
 
         def _value(self, value: Any) -> float | None:
             if value is None:
@@ -318,21 +325,22 @@ def _strict_aggregate(kind: str, problems: list[str]) -> type:
         def step(self, value: Any) -> None:
             found = self._value(value)
             if found is not None:
-                self.total += found
+                self._put(found)
                 self.count += 1
 
         def inverse(self, value: Any) -> None:
             found = self._value(value)
             if found is not None:
-                self.total -= found
+                self._put(-found)
                 self.count -= 1
 
         def value(self) -> float | None:
+            total = self.total + self.lost
             if kind == "total":
-                return self.total
+                return total
             if not self.count:
                 return None
-            return self.total / self.count if kind == "avg" else self.total
+            return total / self.count if kind == "avg" else total
 
         finalize = value
 

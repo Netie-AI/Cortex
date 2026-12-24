@@ -114,6 +114,11 @@ def test_a_sum_runs_over_all_rows_and_equals_the_one_made_by_hand() -> None:
     assert check(f"RM {whole + 1:,.2f}", s.known)
 
 
+def test_a_long_sum_of_cents_ends_on_a_cent() -> None:
+    rows = table([["Amount"], *(["27.9" if n % 2 else "0.1"] for n in range(60_001))])
+    assert "\n840000.1\n" in shelf(("a.csv", rows)).calc("SELECT SUM(amount) FROM a").text
+
+
 def test_a_table_that_is_too_long_to_show_says_so() -> None:
     s = shelf(("orders.csv", big()[0]))
     opened, all_rows = s.open("F1", "rows 1 to 4000").text, s.calc("SELECT * FROM orders").text
@@ -510,6 +515,15 @@ def test_a_source_opens_the_rows_with_those_around_them(app: App) -> None:
     assert app.ben.get(f"/crew/ask/answers/{note['id']}/sources/1").status_code == 200  # what an answer stands on stays
     broken = next(f for f in app.ben.get(f"/crew/ask/chats/{chat}").json()["files"])
     assert broken["state"] == "failed" and broken["say"]
+
+
+def test_a_file_of_files_begins_a_chat(app: App) -> None:
+    """What "Ask about it" on another page opens: #/ask?file=own-..."""
+    own = app.owner.post("/crew/docs/files", params={"filename": "owed.csv"}, content=OWED).json()["id"]
+    got = app.ben.post("/crew/ask/chats", json={"file": own})
+    assert got.status_code == 201 and [f["name"] for f in got.json()["files"]] == ["owed.csv"]
+    assert app.ann.get("/crew/ask/chats").json() == {"chats": []}
+    assert app.ben.post(f"/crew/ask/chats/{got.json()['id']}/own", json={"file": "made-" + "0" * 32}).status_code == 404
 
 
 def test_strange_input_gets_a_sentence(app: App) -> None:
