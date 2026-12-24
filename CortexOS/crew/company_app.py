@@ -36,6 +36,7 @@ from CortexOS.crew import (
     connections,
     docs_routes,
     docs_store,
+    files_routes,
     film,
     flow_make,
     gather,
@@ -556,6 +557,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     whole.include_router(build_links_router(crew, figures=lambda: views.peek(os.environ.get(SPACE_ENV, "").strip()) if business_ask.configured() else None, gathered=lambda: store))
     whole.include_router(build_check_router(crew, figures=figures))
     whole.include_router(docs_routes.build_docs_router(crew, figures=figures, gathered=lambda: store))
+    whole.include_router(files_routes.build_files_router(crew))
     whole.include_router(build_calendar_router(crew))
     whole.include_router(build_tables_router(crew))
     whole.include_router(build_stock_router(crew))

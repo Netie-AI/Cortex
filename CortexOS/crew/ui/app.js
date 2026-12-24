@@ -229,7 +229,7 @@ function drawPending() { $("pending").innerHTML = S.pending.map((f, i) => `<butt
 async function upload(id, f) {
   const res = await fetch(`/crew/bots/${id}/files?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f, headers: Company.head() });
   if (!res.ok) { let d = ""; try { d = (await res.json()).detail; } catch { /* no reason */ } throw new Error(typeof d === "string" && d ? d : `${f.name} could not be added.`); }
-  const r = await res.json(); if (r.note) toast(`${f.name}: ${r.note}`); return r.path;
+  const r = await res.json(); if (r.note) toast(`${f.name}: ${r.note}`); return r.tell || r.path;
 }
 let sending = false;
 async function sendText(text) {

@@ -56,9 +56,7 @@ _UNIT = re.compile(r"\s*(?:pcs|pieces?|units?|unit|kg|kwh|km|mm|cm|ml|litres?|bo
 def _said(text: str, at: int, label: str) -> str:
     """The kind of the nearest word before this place in the same line, or of the heading of its column."""
     before = text[max(0, at - 34) : at].rsplit("\n", 1)[-1]
-    last = None
-    for last in _ANY.finditer(before):
-        pass
+    last = next(reversed(list(_ANY.finditer(before))), None)
     if last is not None:
         between = before[last.end() :]
         if len(between) <= 20 and not re.search(r"\d{4}|[;|]", between):
@@ -75,9 +73,11 @@ def _heading(label: str) -> str:
 def _free(text: str, start: int, end: int) -> bool:
     """Whether it stands alone and is not the middle of a longer code, an amount or an address on the net."""
     a, b = text[max(0, start - 2) : start], text[end : end + 2]
-    if re.search(r"[A-Za-z0-9]$|[A-Za-z0-9][-_/\\]$|\d[.,:]$", a) and not re.search(r"(?i)(?:tel|hp|fax|ph)[-/]$", text[max(0, start - 5) : start]):
-        return False
-    return not re.match(r"[A-Za-z0-9]|[.,:]\d|[-_][A-Za-z0-9]", b)
+    if re.search(r"[A-Za-z0-9]$|[A-Za-z0-9][-_/\\]$|\d[.,:]$", a):
+        before = text[max(0, start - 14) : start]
+        if not re.search(r"(?i)(?:tel|hp|fax|ph)[-/]$|\d{7}[,:]$|(?:\d[ -]?){7}/$", before):  # Tel/012..., or a number right after another
+            return False
+    return not re.match(r"[A-Za-z0-9]|[.,:]\d|[-_][A-Za-z0-9]", b) or re.match(r"[,:]\+?\d[\d -]{6}", text[end : end + 10]) is not None
 
 
 # -- shapes ----------------------------------------------------------------------
@@ -182,7 +182,10 @@ def _a_person(text: str) -> bool:
 
 def _names(text: str, label: str, people: Iterable[str]) -> list[tuple[int, int]]:
     out: list[tuple[int, int]] = []
+    low = text.casefold()
     for name in people:
+        if name.split()[:1] and name.split()[0].casefold() not in low:
+            continue
         words = name.split()
         if len("".join(words)) >= (2 if re.search(r"[\u4e00-\u9fff]", name) else 4):
             out += [m.span() for m in _look_for("name", " ".join(words)).finditer(text)]
@@ -213,9 +216,12 @@ def _names(text: str, label: str, people: Iterable[str]) -> list[tuple[int, int]
 # -- all of it ---------------------------------------------------------------------
 
 
+_DULL = re.compile(r"(?!(?:\D*\d){7})[\d.,:/ -]{1,20}")  # most cells of a table: a small number, an amount
+
+
 def find(text: str, label: str = "", people: Iterable[str] = ()) -> list[Found]:
     """What points to one person, in order. ``label`` is the heading of the column when ``text`` is a cell."""
-    if not text or len(text) > MAX:
+    if not text or len(text) > MAX or _DULL.fullmatch(text):
         return []
     seen = text.translate(_SAME)
     taken: list[tuple[int, int, str]] = []
@@ -261,7 +267,7 @@ def _numbers(seen: str, label: str, put: Callable[[str, int, int], None]) -> Non
     for m, said in each(_BANK_SAID):
         if said == "bank" and not _a_day(_digits(m[0])) or (said == "card" and len(_digits(m[0])) >= 13):
             put("bank" if said == "bank" else "card", *m.span())
-    for m, said in each(_PLUS):
+    for m, _ in each(_PLUS):
         if 8 <= len(_digits(m[0])) <= 15:
             put("phone", *m.span())
     for m, said in each(_MYKAD):
@@ -315,19 +321,25 @@ class Cover:
     """What a person chose to cover, ready to be used on any text of the file. The same thing gets the same label everywhere."""
 
     def __init__(self, picks: Sequence[tuple[str, str]]) -> None:
-        self.rules: list[tuple[re.Pattern[str], str]] = []
+        self.rules: list[tuple[re.Pattern[str], str, str, bool]] = []  # shape, what it says, a piece that must be there, whether that is digits
         self.count = 0
         numbers: dict[str, int] = {}
         for kind, value in sorted(dict.fromkeys(picks), key=lambda p: -len(p[1])):  # the longest first: "Tan Wei Ming" before "Tan"
             if kind not in SAYS or not value.strip():
                 continue
             numbers[kind] = numbers.get(kind, 0) + 1
-            self.rules.append((_look_for(kind, value), f"[{SAYS[kind]} {numbers[kind]}]"))
+            number = kind in {"phone", "id", "bank", "card"}
+            sign = _core(value) if kind == "phone" else _digits(value) if number else value.translate(_SAME).split()[0].casefold()
+            self.rules.append((_look_for(kind, value), f"[{SAYS[kind]} {numbers[kind]}]", sign, number))
 
     def spans(self, text: str) -> list[tuple[int, int, str]]:
-        seen, out = text.translate(_SAME), []
-        for shape, says in self.rules:
-            out += [(*m.span(), says) for m in shape.finditer(seen) if not any(a < m.end() and m.start() < b for a, b, _ in out)]
+        out: list[tuple[int, int, str]] = []
+        seen = text.translate(_SAME)
+        low, digits = seen.casefold(), _digits(seen)
+        for shape, says, sign, number in self.rules:
+            if sign not in (digits if number else low):  # a list of customers has thousands of both
+                continue
+            out += [(*m.span(), says) for m in shape.finditer(seen) if not (number and not _free(seen, *m.span())) and not any(a < m.end() and m.start() < b for a, b, _ in out)]
         return sorted(out)
 
     def text(self, text: str) -> str:

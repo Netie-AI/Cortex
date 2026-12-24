@@ -75,6 +75,8 @@ postgres = ["sqlalchemy[asyncio]>=2", "asyncpg>=0.29", "psycopg[binary]>=3.1"]
 agents = ["dbos>=3.0.0,<4"]
 tokens = ["tiktoken>=0.7"]
 api = ["fastapi>=0.141", "starlette>=1.3.1", "uvicorn[standard]>=0.30"]
+# Reading pictures of pages (scans, photos) on this computer, and drawing pages: Apache-2.0, MIT, BSD-3-Clause
+scans = ["rapidocr==3.10.1", "onnxruntime==1.29.0", "pypdfium2==5.15.2"]
 dms = ["duckdb>=1.1,<2", "sqlglot>=25", "openpyxl>=3.1", "qrcode>=7.4", "pillow>=13.0.0", "pytz>=2024.1"]
 
 [tool.poetry]
@@ -105,6 +107,7 @@ personality = []
 postgres = ["sqlalchemy", "asyncpg", "psycopg"]
 agents = ["dbos"]
 tokens = ["tiktoken"]
+scans = ["rapidocr", "onnxruntime", "pypdfium2"]
 api = []
 dms = []
 

@@ -173,8 +173,9 @@ _RULES = """\
 was done, saved, sent or checked unless a tool result here shows it.
 - Before you answer about an uploaded file, look with ws_ls and read it with ws_read. \
 CSV files, large ones too, can be calculated with table_calc. An Excel file has a CSV copy of \
-each sheet beside it, named "book_sheet.csv": use those. PDF and picture files cannot be read \
-here: say so and ask for a CSV or text copy.
+each sheet beside it, named "book_sheet.csv": use those. A PDF, scan, photo, slides, \
+Word file or mail has a text copy beside it, "name_text.md", and a CSV of each table, "name_table.csv": read those, and \
+say which figures it marks to check. With no copy it could not be read: say why and ask for another version.
 - For questions about the company's own sales, invoices, customers or stock, look in \
 business_figures first. Use ask_business for what is not there. If ask_business has no answer, \
 ask it once more in simpler words before you tell the person.

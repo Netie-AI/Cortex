@@ -13,7 +13,15 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
-from CortexOS.crew import docs_find, file_scan, gather, gather_clean, gather_pdf, gather_pdf_tables, gather_read
+from CortexOS.crew import (
+    docs_find,
+    file_scan,
+    gather,
+    gather_clean,
+    gather_pdf,
+    gather_pdf_tables,
+    gather_read,
+)
 
 PICTURES = {b"\x89PNG\r\n\x1a\n": "png", b"\xff\xd8\xff": "jpg", b"BM": "bmp", b"II*\x00": "tif", b"MM\x00*": "tif", b"GIF8": "gif"}
 CHUNK = 1800  # letters in a piece of a file that has no pages

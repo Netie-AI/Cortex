@@ -18,7 +18,7 @@ import sys
 import threading
 import unicodedata
 import zipfile
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
@@ -33,6 +33,7 @@ MAX_IN = 90 * 1024 * 1024
 MAX_PARTS = 40  # files in one job
 FEW = 20  # more results than this come in one zip
 MAX_RANGES = 600
+MOST_LOOKS = 300_000_000  # cells times things to cover
 MD_ROWS = 2000
 CHECKED = file_scan.MAX_PAGES
 
@@ -363,6 +364,12 @@ def tables_in(read: file_read.FileText) -> list[gather_clean.Table]:
     return [t for t in read.tables if t.columns and t.rows and not (t.derived and len(t.rows) < 2)]
 
 
+def problems_of(read: file_read.FileText) -> list[str]:
+    """What to know about the reading. A line about a table that is not shown would only puzzle."""
+    gone = {t.name for t in read.tables} - {t.name for t in tables_in(read)}
+    return [p for p in read.problems if not ("invoices_found" in gone and re.match(r"Invoice .{1,60} is named in ", p))]
+
+
 def sheet_of(table: gather_clean.Table) -> tuple[list[str], list[str], list[list[str]], list[str]]:
     """(headings, kinds, rows, pages). The page a row stood on is told once, and is a column only when there are several."""
     if gather_read.PDF_PAGE not in table.columns:
@@ -382,8 +389,8 @@ def _today() -> str:
 def text_copy(read: file_read.FileText, cover: file_private.Cover | None = None) -> bytes:
     """Everything that was read, as Markdown: each page under its number, then the tables, and first of all what was not read."""
     out = [f"# {read.name}", "", f"Copy made on {_today()} from the file {read.name}."]
-    if read.problems:
-        out += ["", "To know:", *(f"- {p}" for p in read.problems)]
+    if told := problems_of(read):
+        out += ["", "To know:", *(f"- {p}" for p in told)]
     for page in read.pages:
         if not page.text.strip():
             out += ["", f"## {(page.label or 'Page').capitalize()}", "", "(No words were read on this page.)"]
@@ -421,6 +428,7 @@ def unsure_in(read: file_read.FileText) -> set[str]:
 
 _NUMBER = re.compile(r"-?(?:0|[1-9]\d{0,14})(?:\.\d{1,10})?")
 _DAY = re.compile(r"\d{4}-\d\d-\d\d")
+_NOT_IN_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 _QUIET = re.compile(r"[^\W\d_][^\x00-\x1f]*|\d[\w .,/()-]*")  # starts with a letter or a digit, so Excel sees nothing but words
 
 
@@ -429,7 +437,10 @@ class _Book:
 
     def __init__(self, cover: file_private.Cover | None) -> None:
         from openpyxl import Workbook
+        from openpyxl.cell import WriteOnlyCell
+        from openpyxl.styles import Font, PatternFill
 
+        self.new, self.bold, self.yellow = WriteOnlyCell, Font(bold=True), PatternFill("solid", start_color="FFFBE3A8")
         self.book, self.cover, self.names = Workbook(write_only=True), cover, set[str]()
 
     def sheet(self, name: str) -> tuple[Any, str]:
@@ -445,10 +456,6 @@ class _Book:
             return None
         if kind == "text" and not (bold or check or self.cover) and isinstance(value, str) and _QUIET.fullmatch(value) and len(value) < 30000:
             return value  # most cells of a long table: no dress, so it is quick
-        from openpyxl.cell import WriteOnlyCell
-        from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
-        from openpyxl.styles import Font, PatternFill
-
         form = "General"
         text = value if isinstance(value, str) else str(value)
         if self.cover and (covered := self.cover.text(text)) != text:
@@ -466,18 +473,18 @@ class _Book:
             except ValueError:
                 pass
         if isinstance(value, str):
-            value = ILLEGAL_CHARACTERS_RE.sub("", value)[:32767]
+            value = _NOT_IN_XML.sub("", value)[:32767]
         elif not isinstance(value, int | float | datetime | date | time | bool):
             value = str(value)
-        cell = WriteOnlyCell(sheet, value=value)
+        cell = self.new(sheet, value=value)
         if isinstance(value, str):
             cell.data_type = "s"  # openpyxl would read a leading "=" as a formula
             cell.quotePrefix = value[:1] in "=+-@\t"
         cell.number_format = form
         if bold:
-            cell.font = Font(bold=True)
+            cell.font = self.bold
         if check:
-            cell.fill = PatternFill("solid", start_color="FFFBE3A8")
+            cell.fill = self.yellow
         return cell
 
     def done(self) -> bytes:
@@ -504,7 +511,7 @@ def tables_book(read: file_read.FileText, cover: file_private.Cover | None = Non
     book, check = _Book(cover), unsure_in(read)
     front, _ = book.sheet("From")
     front.column_dimensions["A"].width, front.column_dimensions["B"].width, front.column_dimensions["C"].width = 26, 16, 90
-    lines: list[tuple[Any, ...]] = [("File", "", read.name), ("Read on", "", _today()), *(("To know", "", p) for p in read.problems), ()]
+    lines: list[tuple[Any, ...]] = [("File", "", read.name), ("Read on", "", _today()), *(("To know", "", p) for p in problems_of(read)), ()]
     for table in tables:
         heads, types, rows, pages = sheet_of(table)
         sheet, title = book.sheet(re.sub(r"_+", " ", table.name))
@@ -602,19 +609,22 @@ def _layers(data: bytes) -> tuple[list[list[_Run]], list[str]]:
 
 def private_in(read: file_read.FileText, data: bytes, people: Iterable[str] = ()) -> tuple[list[dict[str, Any]], list[str]]:
     """What points to one person in this file, each thing once: ``{kind, text, says, places, where, tick}``, and what to tell."""
-    people = list(people)
+    tables = tables_in(read)
+    everything = " ".join([read.text, read.name, *(c for t in tables for r in t.rows for c in r)]).casefold()
+    everything += " ".join(everything.split())
+    layers, told = _layers(data) if is_pdf(data) or file_read.picture_kind(data) else ([], [])
+    everything += " ".join(run.text for runs in layers for run in runs).casefold()
+    people = [p for p in people if p.split() and p.split()[0].casefold() in everything]
     found: OrderedDict[str, dict[str, Any]] = OrderedDict()
 
-    def add(kind: str, text: str, where: str) -> None:
+    def add(kind: str, text: str, where: str, times: int = 1) -> None:
         text = " ".join(text.split())
         one = found.setdefault(file_private.same(kind, text), {"kind": kind, "text": text, "says": file_private.SAYS[kind], "places": 0, "where": [], "tick": kind != "name"})
-        one["places"] += 1
+        one["places"] += times
         if where and where not in one["where"] and len(one["where"]) < 12:
             one["where"].append(where)
 
-    told: list[str] = []
-    if is_pdf(data) or file_read.picture_kind(data):
-        layers, told = _layers(data)
+    if layers:
         for n, runs in enumerate(layers, 1):
             seen = [f for run in runs for f in file_private.find(run.text, people=people)]
             for f in seen:
@@ -623,13 +633,13 @@ def private_in(read: file_read.FileText, data: bytes, people: Iterable[str] = ()
         for page in read.pages:
             for f in file_private.find(page.text, people=people):
                 add(f.kind, f.text, page.label)
-    for table in tables_in(read):
+    for table in tables:
         heads, _types, rows, _pages = sheet_of(table)
-        for row in rows:
-            for head, value in zip(heads, row, strict=False):
+        for i, head in enumerate(heads):
+            for value, times in Counter(r[i] for r in rows if len(r[i]) > 1).items():
                 for f in file_private.find(value, head, people):
-                    if file_private.same(f.kind, " ".join(f.text.split())) not in found or read.kind not in {"pdf", "picture"}:
-                        add(f.kind, f.text, table.name)
+                    if file_private.same(f.kind, " ".join(f.text.split())) not in found or not layers:
+                        add(f.kind, f.text, table.name, times)
     for f in file_private.find(stem(read.name), people=people):
         add(f.kind, f.text, "the name of the file")
     order = list(file_private.SAYS)
@@ -650,7 +660,7 @@ def _picks(raw: Any, also: Any) -> list[tuple[str, str]]:
             out.append(("word", text.strip()[:200]))
     if not out:
         raise ToolError("Choose at least one thing to cover.")
-    if len(out) > 5000:
+    if len(out) > 20_000:
         raise ToolError("That is too much to cover at once.")
     return out
 
@@ -659,6 +669,8 @@ def covered(read: file_read.FileText, data: bytes, options: dict[str, Any]) -> M
     """``picks``: what to cover, from ``private_in``; ``also``: more words, one on a line; ``to``: same, text or tables."""
     cover = file_private.Cover(_picks(options.get("picks"), options.get("also")))
     kind = kind_of(read.name, data)
+    if sum(len(t.rows) * len(t.columns) for t in tables_in(read)) * len(cover.rules) > MOST_LOOKS:
+        raise ToolError("That is too much to cover at once in so long a file. Send a smaller part of it.")
     to = _choice(options, "to", ("same", "text", "tables"), "same")
     name = " ".join(cover.text(stem(read.name)).replace("[", "").replace("]", "").split()) + " covered"
     cover.count = 0
@@ -724,7 +736,7 @@ def _boxes(run: _Run, cover: file_private.Cover, whole: bool = False) -> list[li
             if place is None:
                 continue
             x0, y0, x1, y1 = place
-            if now and y0 < now[3] and y1 > now[1] and x0 > now[0] - 0.01:
+            if now and y0 < now[3] and y1 > now[1]:
                 now = [min(now[0], x0), min(now[1], y0), max(now[2], x1), max(now[3], y1)]
                 continue
             if now:
@@ -769,7 +781,7 @@ def for_helper(name: str, data: bytes, most: int) -> tuple[dict[str, bytes], lis
         buf = io.StringIO()
         csv.writer(buf, lineterminator="\n").writerows([heads, *rows])
         out[f"{base}_table{'' if n == 1 else f' {n}'}.csv"] = buf.getvalue().encode()
-    told = [p for p in read.problems if p != "Read from a picture of the page."]
+    told = [p for p in problems_of(read) if p != "Read from a picture of the page."]
     if read.children:
         told.append(f"The files inside it were not read: {', '.join(n for n, _ in read.children[:8])}. Add them one by one.")
     return out, told

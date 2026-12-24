@@ -138,7 +138,7 @@ def made_files(cursor: str) -> find_index.Batch:
             words = words_in(r["name"], service.path(r["id"]).read_bytes())[0]
         except (outputs.OutputError, OSError):
             words = ""
-        fresh.append({"kind": "file", "id": f"made-{r['id']}", "title": r["name"], "text": words, "where": "Files", "go": "docs/files?q=" + r["name"], "at": r["created_at"], "who_may_see": [r["private_to"]] if r["private_to"] else None})
+        fresh.append({"kind": "file", "id": f"made-{r['id']}", "title": r["name"], "text": words, "where": "Files", "go": f"files/made-{r['id']}", "at": r["created_at"], "who_may_see": [r["private_to"]] if r["private_to"] else None})
     at["n"] = rows[-1]["n"] if rows else at["n"]
     return fresh, [], json.dumps(at), len(rows) == 20
 
@@ -157,7 +157,7 @@ def gathered_files(gathered: Callable[[], Any]) -> find_index.Source:
             return [], [], cursor, False
         with store._db() as db:
             rows = db.execute("SELECT n, id, name, text, created FROM sources WHERE n > ? ORDER BY n LIMIT 50", (at["n"],)).fetchall()
-        fresh = [{"kind": "file", "id": f"set-{r['id']}", "title": r["name"], "text": r["text"], "where": "Files, from Set up", "go": "docs/files?q=" + r["name"], "at": r["created"]} for r in rows]
+        fresh = [{"kind": "file", "id": f"set-{r['id']}", "title": r["name"], "text": r["text"], "where": "Files, from Set up", "go": f"files/set-{r['id']}", "at": r["created"]} for r in rows]
         at["n"] = rows[-1]["n"] if rows else at["n"]
         return fresh, [], json.dumps(at), len(rows) == 50
 

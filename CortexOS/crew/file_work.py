@@ -58,8 +58,7 @@ def _reader(data: bytes) -> Any:
     try:
         book = PdfReader(io.BytesIO(data))
         if book.is_encrypted:
-            _pdfium(data).close()  # says it is locked, when it is
-            raise Wrong(NO_CHANGES)
+            raise Wrong(NO_CHANGES if book.decrypt("") else LOCKED)
         n = len(book.pages)
     except (PyPdfError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise Wrong("This PDF is damaged, so nothing was made from it.") from None
@@ -344,7 +343,11 @@ def about(files: list[bytes], _o: dict[str, Any]) -> dict[str, Any]:
     """How many pages, and how large each is as a person sees it."""
     data = files[0]
     if _is_pdf(data):
-        book = _pdfium(data)
+        try:
+            book = _pdfium(data)
+        except ImportError:  # joining and splitting do not need it
+            pages = _reader(data).pages
+            return {"kind": "pdf", "pages": len(pages), "sizes": [[round(v, 1) for v in _view(p)[:2]] for p in pages]}
         sizes = [book.get_page_size(i) for i in range(min(len(book), MAX_PAGES))]
         return {"kind": "pdf", "pages": len(book), "sizes": [[round(w, 1), round(h, 1)] for w, h in sizes]}
     got = _picture(data)
@@ -653,7 +656,7 @@ def letters(files: list[bytes], _o: dict[str, Any]) -> dict[str, Any]:
         for k in range(min(got.count_chars(), 60_000)):
             code = raw.FPDFText_GetUnicode(got, k)
             text.append(chr(code) if code and not 0xD800 <= code <= 0xDFFF else " ")
-            if not raw.FPDFText_GetCharBox(got, k, a, b, c, d) or a.value == b.value:
+            if not raw.FPDFText_GetCharBox(got, k, a, b, c, d) or a.value == b.value or d.value - c.value < 0.4:  # a space has no height
                 places.append(None)
                 continue
             (x0, y0), (x1, y1) = spot(a.value, d.value), spot(b.value, c.value)
@@ -734,7 +737,14 @@ class _Unseen:
         return f"BT 3 Tr {100 * w / max(natural, 0.1):.1f} Tz 1 0 0 1 {x:.2f} {y:.2f} Tm {' '.join(parts)} <{run}> Tj ET"
 
     def made(self) -> dict[str, Any]:
-        from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, FloatObject, NameObject, NumberObject
+        from pypdf.generic import (
+            ArrayObject,
+            DecodedStreamObject,
+            DictionaryObject,
+            FloatObject,
+            NameObject,
+            NumberObject,
+        )
 
         out = {}
         for n, chars in enumerate(self.fonts):

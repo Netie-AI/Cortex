@@ -222,7 +222,7 @@
     async say(m) {
       if (!this.own.includes(m)) this.own.push(m); m.state = "sending"; m.why = ""; this.draw();
       try {
-        let text = m.text; const names = m.names ||= []; for (const f of m.files.slice(names.length)) { const r = await api(`/bots/${enc(this.id)}/files?name=${enc(f.name)}`, { method: "POST", body: f }); names.push(r.path); if (r.note) Co.said(`${f.name}: ${r.note}`); }
+        let text = m.text; const names = m.names ||= []; for (const f of m.files.slice(names.length)) { const r = await api(`/bots/${enc(this.id)}/files?name=${enc(f.name)}`, { method: "POST", body: f }); names.push(r.tell || r.path); if (r.note) Co.said(`${f.name}: ${r.note}`); }
         if (names.length) text = `${text || "Please look at this."}\n\nFiles added: ${names.join(", ")}`;
         const r = await post(`/spaces/${enc(this.id)}/messages`, { text }); m.state = "sent"; m.busy = !r.error && !!r.run_id; if (r.error) Co.said("Your message is in the chat, but no AI model is connected, so nobody can answer yet."); this.draw();
         await this.load().catch(() => {}); this.own = this.own.filter((x) => x !== m); this.draw(); refreshBots().catch(() => {});

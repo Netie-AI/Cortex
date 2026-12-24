@@ -26,6 +26,29 @@ def _is_git_dir(part: str) -> bool:
     return part.rstrip(". ").lower() == ".git"
 
 
+_BINARY = (
+    (b"%PDF-", "a PDF"), (b"\x89PNG", "a PNG picture"), (b"\xff\xd8\xff", "a JPG picture"), (b"GIF8", "a GIF picture"), (b"II*\x00", "a TIFF picture"), (b"MM\x00*", "a TIFF picture"),
+    (b"\xd0\xcf\x11\xe0", "an old Office file"), (b"SQLite format 3\x00", "a database"), (b"\x1f\x8b", "a packed file"), (b"ID3", "a sound file"),
+)  # fmt: skip
+_PACKED = {".docx": "a Word file", ".xlsx": "an Excel workbook", ".xlsm": "an Excel workbook", ".pptx": "slides"}
+
+
+def kind_of_binary(path: Path) -> str:
+    """What a file is when it holds no text, from its first bytes. Empty for text."""
+    with path.open("rb") as src:
+        head = src.read(4096)
+    if head.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return ""  # text in two bytes for each letter
+    if head.startswith(b"PK\x03\x04"):
+        return _PACKED.get(path.suffix.lower(), "a zip file")
+    if head[:4] == b"RIFF":
+        return "a WebP picture" if head[8:12] == b"WEBP" else "a sound or film file"
+    if head[4:8] == b"ftyp":
+        return "an iPhone picture" if head[8:12] in {b"heic", b"heix", b"mif1", b"hevc"} else "a film or sound file"
+    known = next((what for start, what in _BINARY if head.startswith(start)), "")
+    return known or ("a file with no text in it" if b"\0" in head else "")
+
+
 class SpaceWorkspace:
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
@@ -74,14 +97,27 @@ class SpaceWorkspace:
         path = self.resolve(rel)
         if not path.is_file():
             raise WorkspaceError(f"not a file: {rel}")
+        if what := kind_of_binary(path):
+            return self._instead(rel, path, what)
         if path.stat().st_size > MAX_BYTES:
             raise WorkspaceError(f"file exceeds {MAX_BYTES} bytes; glob or split it")
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        raw = path.read_bytes()
+        lines = raw.decode("utf-16" if raw[:2] in {b"\xff\xfe", b"\xfe\xff"} else "utf-8", errors="replace").splitlines()
         start = max(0, int(offset))
         stop = start + max(1, min(int(limit), 2000))
         chunk = lines[start:stop]
         header = f"# {rel} lines {start + 1}-{start + len(chunk)} of {len(lines)}\n"
         return header + "\n".join(chunk)
+
+    def _instead(self, rel: str, path: Path, what: str) -> str:
+        """Letters made out of a picture would only be noise. Say what it is and what to read in its place."""
+        copies = sorted(
+            p.relative_to(self.root).as_posix() for p in path.parent.iterdir()
+            if p.is_file() and p != path and p.suffix in {".md", ".csv"} and p.stem.startswith(f"{path.stem}_")
+        )[:20]  # fmt: skip
+        if copies:
+            return f"# {rel} is {what}, not text. Read its copy instead: {', '.join(copies)}"
+        return f"# {rel} is {what}, not text, and it has no text copy here, because it could not be read. Tell the person, and ask for a text, CSV or clearer version."
 
     def write(self, rel: str, content: str) -> str:
         if not (rel or "").strip() or (rel or "").strip() in {".", "./"}:
@@ -109,6 +145,8 @@ class SpaceWorkspace:
         path = self.resolve(rel)
         if not path.is_file():
             raise WorkspaceError(f"not a file: {rel}")
+        if what := kind_of_binary(path):
+            raise WorkspaceError(f"{rel} is {what}, not text, so it cannot be changed this way")
         body = path.read_text(encoding="utf-8", errors="replace")
         if old not in body:
             raise WorkspaceError("old_string not found")

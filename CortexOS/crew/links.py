@@ -366,11 +366,11 @@ def _files(ids: Sequence[str], me: Person) -> Seen:
             rows += [(f"made-{r['id']}", r["name"], False, f"/crew/outputs/files/{r['id']}") for r in db.execute(f"SELECT id, name FROM files WHERE private_to IN ('', ?) AND id IN ({_marks(want)})", [me.id, *want])]  # noqa: S608
     if want := by.get("own"):
         with docs_store.current().db() as db:
-            rows += [(f"own-{r['id']}", r["name"], bool(r["gone_at"]), f"/crew/docs/files/{r['id']}") for r in db.execute(f"SELECT id, name, gone_at FROM files WHERE id IN ({_marks(want)})", want)]  # noqa: S608
+            rows += [(f"own-{r['id']}", r["name"], bool(r["gone_at"]), f"/crew/docs/files/{r['id']}") for r in db.execute(f"SELECT id, name, gone_at FROM files WHERE private_to IN ('', ?) AND id IN ({_marks(want)})", [me.id, *want])]  # noqa: S608
     if (want := by.get("set")) and (kept := _gathered()) is not None:
         with kept._db() as db:
             rows += [(f"set-{r['id']}", r["name"], False, "") for r in db.execute(f"SELECT id, name FROM sources WHERE id IN ({_marks(want)})", want)]  # noqa: S608
-    return {i: {"name": name, "state": _FILE.get(name.rsplit(".", 1)[-1].lower(), "file"), "gone": gone, "url": url} for i, name, gone, url in rows}
+    return {i: {"name": name, "state": _FILE.get(name.rsplit(".", 1)[-1].lower(), "file"), "gone": gone, "url": url, "go": f"files/{i}"} for i, name, gone, url in rows}
 
 
 _lines: tuple[Any, dict[str, Any]] = (None, {})
