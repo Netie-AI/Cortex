@@ -609,8 +609,11 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
         return await asyncio.to_thread(_preview, ws, _existing(ws, path))
 
     @router.post("/bots/{bot_id}/files")
-    async def upload(bot_id: str, request: Request, name: str = "") -> dict[str, Any]:
+    async def upload(bot_id: str, request: Request, name: str = "", alone: bool = False) -> dict[str, Any]:
+        """``alone``: whoever sends it was the only one who read this chat when their page asked last. Others may have come since."""
         ws = files(bot_id)
+        if alone and data.room_of(bot_id) == "company" and netie_routes.several(crew.settings.data_dir):
+            raise HTTPException(409, "Others can read this chat now, so the file was not put here.")
         target = _inside(ws, name)
         body = bytearray()
         async for chunk in request.stream():

@@ -1,8 +1,8 @@
 "use strict";
 /* The page of Chat: the list, one talk at a time, and the way to what stands behind a name (co-beside.js). What Home and the
    menu need of the helpers is in co-bots.js, the parts of a talk are in co-say.js, Netie's own talk is in co-netie.js.
-   Where one person works, #/messages/netie is the chat with Netie. Where more can sign in, #/messages/netie/me is my own and
-   #/messages/netie the room of everyone. Then #/messages/netie/t/<private thread> and #/messages/<helper>, each also with /about. */
+   #/messages/netie/me is where I am alone with Netie, with one person as with ten, and #/messages/netie the room of everyone. While
+   nobody else is here that is the same chat, and it is open as "me": when somebody comes, whoever writes goes on in a chat of their own. Then #/messages/netie/t/<private thread> and #/messages/<helper>, each also with /about. */
 (() => {
   const { h, btn, api } = Co, T = Co.say, C = Co.chat, { tool, put, coarse, viewer } = T, { NOW, first, when, post, DOES, stateOf, crowd, faceFor, fileCard, chip, isNew, mineSeen, count } = C, { questionCard } = Co, enc = encodeURIComponent, icon = Look.icon;
   const narrow = () => innerWidth <= 1000;   /* a phone, and a tablet held upright: each column is a page of its own. The same width is in co-bots.css */
@@ -17,7 +17,7 @@
   const keyOf = (to) => { const m = /^(.*?)(\/about)?$/.exec(to || ""); return { key: m[1], about: !!m[2] }; };
 
   /* Netie's chats that stand over the helpers. Where more than one person works, that is my own chat with it and the room of everyone. */
-  const keyFor = (thread) => "netie" + (!thread ? "" : thread === "me" ? "/me" : "/t/" + thread), tops = () => [...new Set([Co.myNetie().slice(9), "netie"])], nameOf = (key) => key === "netie" && Co.several ? "Everyone" : "Netie";
+  const keyFor = (thread) => "netie" + (!thread ? "" : thread === "me" ? "/me" : "/t/" + thread), tops = () => [!viewer() && "netie/me", (Co.several || viewer()) && "netie"].filter(Boolean), nameOf = (key) => key === "netie" ? "Everyone" : "Netie";
   /* Who reads the room of everyone. First names, unless two people have the same. */
   const readers = (v) => { if (!v) return ""; const all = [v.me.name, ...v.people.filter((n) => n !== v.me.name)], short = all.map((n) => n.split(" ")[0]), names = ["You", ...(new Set(short).size === all.length ? short : all).slice(1)], most = names.length > 5 ? 4 : names.length; return names.length > most ? `${names.slice(0, most).join(", ")} and ${names.length - most} more` : names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : "Only you for now"; };
 
@@ -74,11 +74,11 @@
     set(out) { const keep = new Set(out); for (const el of [...this.box.children]) if (!keep.has(el)) el.remove(); let at = this.box.firstChild; for (const el of out) { if (el === at) at = at.nextSibling; else this.box.insertBefore(el, at); } }
     /* Netie's own chat and the room of everyone, over the helpers. */
     top(key) {
-      const all = nameOf(key) === "Everyone", n = Co.netie.chats.find((c) => keyFor(c.thread) === key), st = n?.asks ? "needs_you" : n?.doing ? "working" : "", nw = Co.several && !!n?.new && open?.key !== key && !viewer(), last = n?.last, by = !last || (!all && last.who === "Netie") ? "" : last.me ? "You:" : last.who.split(" ")[0] + ":";
-      return this.row(key, { href: "#/messages/" + key, face: () => all ? h("span", { class: "ms-all" }, icon("helpers")) : Look.face("still", { size: 36, live: true }), name: nameOf(key), sees: [st, n, nw, Co.several], time: last ? when(last.at) : "", cls: [nw && "is-new", key === tops().at(-1) && "ms-row--netie"].filter(Boolean).join(" "), tag: nw && h("i", { class: "ms-dot" }, h("span", { class: "sr" }, "New message")),
-        says: () => st ? [stateWord(st), st === "working" ? n.doing : n.asks] : n?.cards ? [Co.jobs.state("ready"), `${Co.some(n.cards, "draft")} for you`] : last ? [by && h("i", {}, by), plain(last.text)] : [null, Co.edition === "personal" ? "Your assistant" : !Co.several ? Co.several === false && "Only you and Netie" : all ? "Write to all who work here" : "Only you see this"] });
+      const all = key === "netie", n = Co.netie.chats.find((c) => keyFor(c.thread) === key), st = n?.asks ? "needs_you" : n?.doing ? "working" : "", nw = Co.several && !!n?.new && open?.key !== key && !viewer(), last = n?.last, by = !last || (!all && last.who === "Netie") ? "" : last.me ? "You:" : last.who.split(" ")[0] + ":";
+      return this.row(key, { href: "#/" + (all ? "messages/netie" : Co.myNetie()), face: () => all ? h("span", { class: "ms-all" }, icon("helpers")) : Look.face("still", { size: 36, live: true }), name: nameOf(key), sees: [st, n, nw, Co.several], time: last ? when(last.at) : "", cls: [nw && "is-new", key === tops().at(-1) && "ms-row--netie"].filter(Boolean).join(" "), tag: nw && h("i", { class: "ms-dot" }, h("span", { class: "sr" }, "New message")),
+        says: () => st ? [stateWord(st), st === "working" ? n.doing : n.asks] : n?.cards ? [Co.jobs.state("ready"), `${Co.some(n.cards, "draft")} for you`] : last ? [by && h("i", {}, by), plain(last.text)] : [null, all ? "Write to everyone here" : Co.several ? "Only you see this" : Co.several === false && "Only you and Netie"] });
     }
-    mark() { const key = open?.key.startsWith("netie/") && !tops().includes(open.key) ? tops()[0] : open?.key || ""; for (const a of this.box.querySelectorAll("a")) a.getAttribute("href") === "#/messages/" + (key.startsWith("netie") ? key : enc(key)) ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current"); }
+    mark() { const key = open?.key.startsWith("netie/t/") ? tops()[0] : open?.key || ""; for (const a of this.box.querySelectorAll("a")) a.dataset.k === "ms" + key ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current"); }
   }
 
   /* ---- a job in the talk: the plan with Start and Change, then the running job, then what came out, all in one place ---- */
@@ -261,13 +261,13 @@
   class Room {
     constructor(thread) {
       this.thread = thread; this.key = keyFor(thread); this.name = nameOf(this.key); this.id = "netie"; this.trail = h("div", { class: "ms-trail" });
-      this.talk = new Co.netie.Talk({ thread }); this.write = this.talk.write; this.talk.changed = (v) => { this.view = v; this.drawTop(); if (v.space_id && !this.trail.firstChild) this.trail.append(...trailOf(v.space_id)); else { Co.trailRing?.(); if (v.space_id) Co.flows?.inChat(v.space_id); } if (side?.id === "netie") side.load().catch(() => {}); };
+      this.talk = new Co.netie.Talk({ thread }); this.write = this.talk.write; this.talk.changed = (v) => { if (this.view && this.view.space_id !== v.space_id) this.trail.replaceChildren(); this.view = v; this.drawTop(); if (v.space_id && !this.trail.firstChild) this.trail.append(...trailOf(v.space_id)); else { Co.trailRing?.(); if (v.space_id) Co.flows?.inChat(v.space_id); } if (side?.id === "netie") side.load().catch(() => {}); };
       this.el = h("section", { class: "ms-chat ms-chat--netie", "aria-label": this.name }, this.top = h("header", { class: "ms-top" }), this.trail, this.talk.el); this.write.takes(this.el); this.drawTop();
     }
     drawTop() {
-      const v = this.view, all = nameOf(this.key) === "Everyone", st = v?.asks?.length ? "needs_you" : v?.doing ? "working" : "";
-      const line = st ? "" : (v ? v.private : this.thread) ? "Only you see this" : all ? readers(v) : "Asks before anything leaves " + (Co.edition === "personal" ? "your computer" : "the company");
-      const was = JSON.stringify([st, line, !!side, all]); if (this.was === was) return; this.was = was; this.name = nameOf(this.key); this.el.setAttribute("aria-label", all ? "Everyone" : "Chat with Netie"); this.face = all ? h("span", { class: "ms-all" }, icon("helpers")) : this.tile ||= Look.face("still", { size: 32, live: true });
+      const v = this.view, all = this.key === "netie", st = v?.asks?.length ? "needs_you" : v?.doing ? "working" : "";
+      const line = st ? "" : (v ? v.private : this.thread === "me" ? Co.several : this.thread) ? "Only you see this" : all ? readers(v) : "Asks before anything leaves " + (Co.edition === "personal" ? "your computer" : "the company");
+      const was = JSON.stringify([st, line, !!side]); if (this.was === was) return; this.was = was; this.el.setAttribute("aria-label", all ? "Everyone" : "Chat with Netie"); this.face = all ? h("span", { class: "ms-all" }, icon("helpers")) : this.tile ||= Look.face("still", { size: 32, live: true });
       this.top.replaceChildren(h("a", { class: "icon ms-back", href: "#/messages", "aria-label": "Back to the chats" }, icon("back")), nameBtn(this, this.face, this.key.startsWith("netie/t/") ? "Netie, private" : this.name, st, line));
     }
     get log() { return this.talk.log; } get own() { return this.talk.own; }
@@ -292,7 +292,7 @@
   }
 
   /* ---- the page ---- */
-  function pick(key) { if (key === "netie" || key.startsWith("netie/")) return Co.netie ? key : ""; if (key) return bots.some((b) => b.id === key) ? key : null; return narrow() ? "" : Co.netie ? tops()[0] : bots[0]?.id || ""; }
+  function pick(key) { if (key === "netie" || key.startsWith("netie/")) return !Co.netie ? "" : key.startsWith("netie/t/") || tops().includes(key) ? key : tops()[0]; if (key) return bots.some((b) => b.id === key) ? key : null; return narrow() ? "" : Co.netie ? tops()[0] : bots[0]?.id || ""; }
   /* The number of a chat that is no helper's: one of Netie's, or the room of a job. The server says where a person meets it. */
   async function place(id) { const at = await api("/links/about" + Co.qs({ ref: "chats/" + id })).catch(() => null), go = !at?.gone && at?.go || ""; return go && go !== "messages/" + id ? go : ""; }
   /* What the app says for a moment stands over the box and what waits above it, however high that is, and over a keyboard. */
@@ -329,6 +329,8 @@
     news() { bots = C.all(); if (open) { const b = bots.find((x) => x.id === open.id); if (b && b.unread && open.told_ >= b.last_seq) b.unread = false; } list?.draw(); open?.drawTop?.(); },
     /* Something is new in one of Netie's chats (co-netie.js). */
     rooms() { list?.draw(); open?.drawTop?.(); },
+    /* Somebody else came, or the last one left. Whoever is alone with Netie in the chat that is open stays alone with it, with all that stands in the box: an address that meant this chat means the room of everyone from now on. */
+    others() { const at = keyOf(Co.route().id); if (open?.key === "netie/me" && at.key) history.replaceState(history.state, "", "#/messages/netie/me" + (at.about ? "/about" : "")); Co.refresh(); },
     write(key, text) { if (open?.key === key) { open.write.fill(text); return true; } const c = CHATS.get(key); if (c) c.write.text.value = text; return false; },
   };
   Co.page("messages", { title: "Chat", icon: "messages",
