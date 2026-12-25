@@ -1,0 +1,229 @@
+"""My own chat with Netie and the room of everyone, in a real browser (playwright): two people beside each other, each signed in to the
+whole app. Skipped without Chromium. Pictures go to CREW_TEST_SHOTS when it is set."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.crew_joined import Joined
+from tests.crew_netie_fake import call
+from tests.test_crew_links_ui import browser  # noqa: F401
+from tests.test_crew_own_chat import ok, person_id, room, said, write
+
+pytest_plugins = ["tests.test_crew.conftest"]
+SHOTS = os.environ.get("CREW_TEST_SHOTS", "")
+PHONE = {"wide": 390, "high": 844, "has_touch": True, "is_mobile": True}
+BOX = ".ms-chat .nt-write textarea"
+
+
+class Window:
+    def __init__(self, app: Joined, browser: Any, who: Any, wide: int = 1440, high: int = 900, **more: Any) -> None:  # noqa: F811
+        self.app, self.wrong = app, []
+        self.context = browser.new_context(viewport={"width": wide, "height": high}, reduced_motion="reduce", **more)
+        self.context.add_cookies([{"name": c.name, "value": c.value, "url": app.base} for c in who.cookies.jar])
+        self.page = self.context.new_page()
+        self.page.on("pageerror", lambda e: self.wrong.append(str(e)))
+
+    def go(self, route: str, wait: str = BOX) -> Any:
+        self.page.goto(f"{self.app.base}/app#/{route}")
+        self.page.wait_for_selector(wait, timeout=20000)
+        return self.page
+
+    def write(self, text: str) -> None:
+        self.page.fill(BOX, text)
+        self.page.locator(".ms-chat .ms-send").click()
+
+    def rows(self) -> list[tuple[str, str]]:
+        return [(r["b"], r["l"]) for r in self.page.evaluate("[...document.querySelectorAll('.ms-list a')].map((a) => ({ b: a.querySelector('b').textContent, l: a.querySelector('.ms-row__l').textContent.trim() }))")]
+
+    def head(self) -> tuple[str, str]:
+        return self.page.inner_text(".ms-chat .ms-name h2"), self.page.inner_text(".ms-chat .ms-name__s")
+
+    def until(self, true: str) -> None:
+        self.page.wait_for_function(f"() => ({true})", timeout=20000)
+
+    def talk(self) -> str:
+        return str(self.page.inner_text(".ms-chat .say-in"))
+
+    def shot(self, name: str) -> None:
+        if SHOTS:
+            self.page.wait_for_timeout(400)
+            self.page.screenshot(path=str(Path(SHOTS) / f"{name}.png"))
+
+
+@pytest.fixture()
+def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Joined]:
+    made = Joined(tmp_path / "own", monkeypatch)
+    yield made
+    made.close()
+
+
+@pytest.fixture()
+def win(app: Joined, browser: Any) -> Iterator[Callable[..., Window]]:  # noqa: F811
+    open_: list[Window] = []
+
+    def make(who: Any, **more: Any) -> Window:
+        open_.append(Window(app, browser, who, **more))
+        return open_[-1]
+
+    yield make
+    for w in open_:
+        w.context.close()
+        assert w.wrong == [], w.wrong
+
+
+def test_two_people_beside_each_other(app: Joined, win: Any) -> None:
+    app.model.room = ["Kasturi pays 41 days late, Quokka."]
+    olga, ben = win(app.owner), win(app.ben, **PHONE)
+    olga.go("messages")
+    assert [n for n, _ in olga.rows()][:2] == ["Netie", "Everyone"] and olga.head() == ("Netie", "Only you see this")
+    assert olga.page.get_attribute(BOX, "placeholder") == "Write to Netie"
+    olga.write("Which customers pay late, and how much, Zanzibar?")
+    olga.until("document.querySelector('.ms-chat .say-in').innerText.includes('Quokka')")
+    olga.shot("own-olga-1440")
+
+    ben.go("messages", ".ms-list a")
+    assert ben.rows()[:2] == [("Netie", "Only you see this"), ("Everyone", "Write to all who work here")]
+    ben.page.locator('.ms-list a:has-text("Everyone")').tap()
+    ben.until("document.querySelector('.ms-chat .ms-name__s')?.textContent.includes('Olga')")
+    assert ben.head() == ("Everyone", "You, Olga, Ann and Vic") and ben.page.get_attribute(BOX, "placeholder").endswith("everyone, @Netie to ask")
+    ben.write("Good morning")
+    ben.until("document.querySelector('.ms-chat .nt-m--me .nt-m__s .plain')")
+    ben.shot("own-ben-390")
+    olga.until("[...document.querySelectorAll('.ms-list a')].some((a) => a.classList.contains('is-new') && a.textContent.includes('Ben: Good morning'))")  # it is there without a press
+    assert olga.page.inner_text("#railMessages") == "1"
+    olga.page.click('.ms-list a:has-text("Everyone")')
+    olga.until("document.querySelector('.ms-chat .say-in')?.innerText.includes('Good morning')")
+    assert "Quokka" not in olga.talk() and olga.head() == ("Everyone", "You, Ben, Ann and Vic")
+    olga.until("document.getElementById('railMessages').hidden")
+
+    own = room(app.owner, "me")["space_id"]
+    for to in ("messages/netie/me", "messages/netie", f"messages/netie/t/{own}", f"messages/{own}", "jobs", "today"):
+        ben.page.goto(f"{app.base}/app#/{to}")
+        ben.page.wait_for_timeout(700)
+        assert not {"Quokka", "Zanzibar"} & set(ben.page.inner_text("body").replace(",", " ").replace("?", " ").replace(".", " ").split()), to
+
+
+def test_every_door_to_ask_netie_leads_to_my_own_chat(app: Joined, win: Any) -> None:
+    cafe = ok(app.owner.post("/crew/company/accounts", json={"name": "Harbour Cafe"}), 201)["id"]
+    ok(app.owner.post("/crew/company/deals", json={"title": "Two chest freezers", "stage": "quoted", "account_id": cafe}), 201)
+    app.model.room = ["Send the quote again.", "Nothing is low."]
+    olga = win(app.owner)
+    olga.go("today", ".q__b")
+    olga.page.locator(".pre button", has_text="Ask Netie").click()  # what stands on Home
+    olga.until("document.querySelector('#dock textarea')?.value.startsWith('About the deal')")
+    assert olga.page.inner_text("#dock .dock__top h2").split("\n") == ["Netie", "Only you see this"]
+    olga.page.keyboard.type("what next?")
+    olga.page.keyboard.press("Enter")
+    olga.until("document.querySelector('#dock .say-in').innerText.includes('Send the quote again')")
+    olga.shot("own-panel-1440")
+    assert olga.page.get_attribute("#dock .dock__top a", "href") == "#/messages/netie/me"
+    olga.page.keyboard.press("Escape")
+    olga.page.keyboard.press("Control+k")  # search
+    olga.page.locator("#finder input").type("ask what is low?")
+    olga.until("document.querySelector('#finder [aria-selected=true]')?.textContent.startsWith('Ask Netie')")
+    olga.page.keyboard.press("Enter")
+    olga.until("document.querySelector('#dock textarea')?.value === 'what is low?'")
+    olga.page.keyboard.press("Enter")
+    olga.until("document.querySelector('#dock .say-in').innerText.includes('Nothing is low')")
+    assert said(room(app.owner, "me"))[1::2] == ["Send the quote again.", "Nothing is low."] and said(room(app.ben)) == []
+
+    olga.page.keyboard.press("Escape")
+    olga.page.locator("#page").focus()
+    for key in "gn":  # the keys of the menu
+        olga.page.keyboard.press(key)
+    olga.until("location.hash === '#/messages/netie/me' && document.querySelector('.ms-chat .ms-name h2')?.textContent.trim() === 'Netie'")
+    olga.page.evaluate("Co.askHelper('Handed over')")  # what another app hands over, and the first question of Set up
+    olga.until("document.querySelector('#dock textarea')?.value === 'Handed over'")
+    phone = win(app.owner, **PHONE)
+    phone.go("customers", "#page h1")
+    phone.page.evaluate("Co.askAbout('Harbour Cafe')")
+    phone.until("document.querySelector('#dock textarea')?.value.startsWith('About Harbour Cafe')")
+    assert "Only you see this" in phone.page.inner_text("#dock .dock__top")
+
+
+def test_ask_netie_stands_under_my_newest_line_and_one_press_asks_it(app: Joined, win: Any) -> None:
+    ben = win(app.ben, **PHONE)
+    ben.go("messages/netie")
+    ben.write("Good morning")
+    ben.until("document.querySelectorAll('.ms-chat .nt-m__s .plain').length === 1")
+    ben.write("Which customers pay late?")
+    ben.until("[...document.querySelectorAll('.ms-chat .nt-m--me')].at(-1).innerText.includes('Ask Netie') && document.querySelectorAll('.ms-chat .nt-m__s .plain').length === 1")
+    size = ben.page.evaluate("(() => { const r = document.querySelector('.ms-chat .nt-m__s .plain').getBoundingClientRect(); return [r.width, r.height]; })()")
+    assert size[0] >= 44 and size[1] >= 44, size
+    write(app, app.ann, "No idea")
+    app.model.room = ["Kasturi does, since May."]
+    ben.page.locator(".ms-chat .nt-m__s .plain").tap()
+    ben.until("document.querySelector('.ms-chat .say-in').innerText.includes('Kasturi does')")
+    assert ben.page.locator(".ms-chat .nt-m__s .plain").count() == 0
+    assert [t for t in ben.talk().split("\n") if t in {"Which customers pay late?", "No idea", "Kasturi does, since May."}] == ["Which customers pay late?", "No idea", "Kasturi does, since May."]
+    vic = win(app.vic)
+    vic.go("messages", ".ms-list a")
+    vic.until("document.querySelector('.ms-chat .say-in')?.innerText.includes('Kasturi does')")
+    assert [n for n, _ in vic.rows()][:1] == ["Everyone"] and vic.page.locator(".ms-chat .nt-m__s .plain").count() == 0  # who only reads has the one room
+
+
+def test_one_person_alone_sees_one_row_until_a_second_one_comes(app: Joined, win: Any) -> None:
+    for who in (app.ben, app.ann, app.vic):
+        app.owner.delete(f"/crew/signin/people/{person_id(who)}")
+    app.model.room = ["Bolts are low."]
+    olga = win(app.owner)
+    olga.go("messages")
+    assert [n for n, _ in olga.rows()] == ["Netie"] and olga.head() == ("Netie", "Asks before anything leaves the company")
+    assert "Everyone" not in olga.page.inner_text("body") and olga.page.get_attribute(BOX, "placeholder") == "Write to Netie"
+    olga.write("What is low?")
+    olga.until("document.querySelector('.ms-chat .say-in').innerText.includes('Bolts are low')")
+    olga.shot("own-alone-1440")
+    olga.page.keyboard.press("Control+j")
+    olga.until("document.querySelector('#dock .say-in')?.innerText.includes('Bolts are low')")
+    assert olga.page.inner_text("#dock .dock__top h2") == "Netie"
+
+    app.ben = app.join("member", "Ben Member")
+    olga.page.evaluate("Co.netie.pulse()")  # it asks each minute, and whenever something happens
+    olga.until("[...document.querySelectorAll('.ms-list a b')].map((b) => b.textContent).join() === 'Netie,Everyone'")
+    olga.until("document.querySelector('#dock .dock__top h2').textContent.includes('Only you see this')")
+    write(app, app.ben, "Good morning all")
+    olga.until("document.querySelector('.ms-chat .ms-name h2').textContent.trim() === 'Everyone' && document.querySelector('.ms-chat .ms-name__s').textContent === 'You and Ben'")  # the room that is open says who reads it now
+    assert olga.page.get_attribute(BOX, "placeholder").endswith("everyone, @Netie to ask")
+    assert "Bolts are low" not in olga.page.inner_text("#dock .say-in")
+
+
+def test_what_waits_opens_the_chat_where_it_stands(app: Joined, win: Any) -> None:
+    for at, words in (("me", "Which branch, for me?"), ("", "Which branch, for all?")):
+        write(app, app.ben, "Netie, look", [call("ask_person", question=words, options=["Klang", "Ipoh"])], "I wait.", thread=at)
+    ben = win(app.ben)
+    ben.go("today", ".q__b")
+    for words, title, address in (("Which branch, for me?", "Netie", "#/messages/netie/me"), ("Which branch, for all?", "Everyone", "#/netie")):
+        ben.go("today", ".q__b")
+        ben.page.locator(".q__b", has_text=words).click()
+        ben.page.locator(".pre header a.icon").click()
+        ben.until(f"document.querySelector('.ms-chat .ms-name h2')?.textContent.trim() === '{title}' && document.querySelector('.ms-chat .say-in')?.innerText.includes('{words}')")
+        assert ben.page.evaluate("location.hash") in {address, address.replace("messages/", "")}
+    own = room(app.ben, "me")["space_id"]
+    ben.go(f"messages/{own}")  # an address with the number of the chat, as a job and an approval have it
+    ben.until("location.hash === '#/messages/netie/me' && document.querySelector('.ms-chat .say-in')?.innerText.includes('for me')")
+
+
+def test_old_private_threads_are_behind_the_name(app: Joined, win: Any) -> None:
+    thread = app.private(app.ben)
+    write(app, app.ben, "The old one", "Yes.", thread=thread)
+    ben = win(app.ben)
+    ben.go("messages/netie/me")
+    ben.page.click(".ms-chat .ms-name")
+    ben.until("document.querySelector('.ms-side [data-part=private] a')")
+    links = ben.page.eval_on_selector_all(".ms-side [data-part=private] a", "(xs) => xs.map((x) => x.getAttribute('href'))")
+    assert links == [f"#/messages/netie/t/{thread}"]
+    ben.page.click(".ms-side [data-part=private] a")
+    ben.until("document.querySelector('.ms-chat .say-in')?.innerText.includes('The old one')")
+    assert ben.head() == ("Netie, private", "Only you see this")
+    ben.page.locator(".ms-side a", has_text="Back to Netie").click()
+    ben.until("location.hash === '#/messages/netie/me'")
+    ben.page.click('.ms-list a:has-text("Everyone")')
+    ben.until("document.querySelector('.ms-side h2')?.textContent === 'Everyone'")
+    assert ben.page.eval_on_selector_all(".ms-side .ms-all__who li > :first-child", "(xs) => xs.map((x) => x.textContent)") == ["Olga Owner", "Ben Member", "Ann Member", "Vic Viewer"]
+    assert ben.page.locator(".ms-side [data-part=private]").count() == 0

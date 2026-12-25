@@ -1,8 +1,10 @@
 """HTTP routes for Netie, the one agent of the company. Prefix ``/crew/netie``, customer mode only.
 
-The company room is one Crew chat everybody shares, so approvals, helpers, files and the event stream
-work as they do everywhere. What is added here is who said what, when Netie answers and when it stays
-quiet, private threads, and the pages over ``netie_brain`` and ``netie_loop``.
+Where one person works there is one chat with Netie, the company room. Where more can sign in, everybody has a chat of
+their own with Netie that nobody else reads (``thread=me``), and the company room is the room of everyone beside it. Both
+are Crew chats, so approvals, helpers, files and the event stream work as they do everywhere. What is added here is who
+said what, when Netie answers and when it stays quiet, private threads, and the pages over ``netie_brain`` and
+``netie_loop``.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs
 
@@ -28,6 +31,7 @@ from CortexOS.crew import (
     netie_brain,
     netie_loop,
     questions,
+    secret_mask,
     team_room,
 )
 from CortexOS.crew import llm as llm_mod
@@ -48,6 +52,8 @@ TEXT_CHARS = 8000
 SHOWN = 200
 ANSWER_AFTER = timedelta(minutes=10)
 MODEL_WAIT_S = 200
+MINE = "me"  # names the own chat of whoever asks
+ASIDE = "the room"  # who a line is for that Netie stayed out of
 _SENT = re.compile(r"\n\nFiles: ([^\n]+)")
 _FILE = re.compile(r"\(?(/crew/outputs/files/[0-9a-f]{32})\)?")
 
@@ -58,6 +64,27 @@ def _signin() -> Any:
         return importlib.import_module("CortexOS.crew.signin")
     except ImportError:
         return None
+
+
+_kept: dict[Path, Any] = {}  # making the store of the people takes a moment, so it is kept
+
+
+def people(data_dir: Path) -> list[dict[str, Any]]:
+    """Who can sign in here, the first one first. Nobody while sign-in is off."""
+    gate = _signin()
+    if gate is None or not gate.enabled():
+        return []
+    if data_dir not in _kept:
+        _kept[data_dir] = gate.SigninStore(data_dir)
+    return list(_kept[data_dir].people())
+
+
+def several(data_dir: Path) -> bool:
+    """More than one person can sign in here. Then each has a chat of their own with Netie, and beside it is the room of
+    everyone. One person alone, and a personal space, have the one chat with Netie."""
+    from CortexOS.crew import edition  # it imports this module
+
+    return len(people(data_dir)) > 1 and edition.of(data_dir, companies.current()) != "personal"
 
 
 def person() -> Person:
@@ -86,18 +113,27 @@ def _plain_errors() -> Iterator[None]:
 # -- when to answer ---------------------------------------------------------------------
 
 
+def _calls(text: str, name: str) -> bool:
+    """Whether a line begins with this name. "Annual list" does not begin with Ann."""
+    after = text[len(name) : len(name) + 1]
+    return bool(name) and text.startswith(name) and not (after.isalnum() and after.isascii())
+
+
+def aside(message: dict[str, Any]) -> bool:
+    """Somebody wrote this to the others, and Netie was not asked."""
+    return message["role"] == "user" and ((message.get("meta") or {}).get("a2a") or {}).get("to") == ASIDE
+
+
 def wants_netie(text: str, me: str, names: list[str], last: dict[str, Any] | None, now: datetime) -> bool:
-    """Whoever writes in Netie's chat writes to Netie. It stays out only where people talk to each other: a line that begins with
-    somebody's name, or one that comes right after somebody else's."""
+    """In the room of everyone people talk to each other. Netie answers when it is named, or right after its own answer."""
     others = [n for n in names if n not in {me, ALONE}]
     if not others or re.search(r"(?<![\w@.])@?netie\b", text, re.I):
         return True
-    first = text.strip().lstrip("@").lower()
-    for name in others:
-        for form in {name.lower(), name.split()[0].lower()}:
-            if first.startswith(form) or f"@{form}" in text.lower():
-                return False
-    return last is None or last["kind"] == "netie" or last["who"] == me or now - datetime.fromisoformat(last["at"]) > ANSWER_AFTER
+    low = text.strip().lower()
+    for form in {f for n in others for f in (n.lower(), n.split()[0].lower())}:
+        if _calls(low.lstrip("@"), form) or any(_calls(low[m.end() :], form) for m in re.finditer("@", low)):
+            return False
+    return last is not None and last["kind"] == "netie" and now - datetime.fromisoformat(last["at"]) <= ANSWER_AFTER
 
 
 # -- the prompt for a job in the room ------------------------------------------------------
@@ -113,11 +149,15 @@ def fit_room_prompt(messages: list[dict[str, Any]], store: CrewStore, space_id: 
         return
     brain, writers = loop.brain, loop.brain.writers(space_id)
     private = bots.BotStore(store).room_of(space_id) != COMPANY_ROOM
+    rows = store.list_messages(space_id, limit=10_000)
     talk = [
         {"who": writers[m["id"]]["name"] if m["id"] in writers else NETIE, "said": m["content"][:600]}
-        for m in store.list_messages(space_id, limit=10_000)
+        for m in rows
         if m["role"] == "assistant" or m["id"] in writers
     ][-30:]
+    # What it is asked for last. When that is a line from before, others have written since, so it is told which one.
+    asked = max((m for m in rows if m["id"] in writers and not aside(m)), key=lambda m: (int((m["meta"] or {}).get("asked") or m["seq"]), "asked" in (m["meta"] or {})), default=None)
+    late = asked if asked and "asked" in (asked["meta"] or {}) and asked["id"] != rows[-1]["id"] else None
     lines = brain.live_lines()[: netie_brain.IN_PROMPT]
     mine: list[str] = []
     if private and writers:
@@ -130,6 +170,7 @@ def fit_room_prompt(messages: list[dict[str, Any]], store: CrewStore, space_id: 
         "how this person likes it": mine,
         "cards waiting for an answer": ready,
         "who wrote what, oldest first": talk,
+        "answer this line now": {"who": writers[late["id"]]["name"], "said": late["content"][:2000]} if late else None,
         "this is": "a private thread with one person. Nothing here goes to the company" if private else "the company room",
     }
     messages[1]["content"] = (
@@ -202,6 +243,7 @@ class PrivateGuard:
 
 # -- the routes -----------------------------------------------------------------------------------
 
+NO_MODEL = "No AI model is connected, so Netie cannot answer yet."
 STEPS = {"figure": netie_loop.LOOKED}
 _SUGGEST = {
     "today": ["What should I do first?", "What changed since yesterday?"],
@@ -246,7 +288,14 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
         rows = data.rooms(COMPANY_ROOM)
         return str(rows[0]["id"]) if rows else data.make_room(NETIE, COMPANY_ROOM)
 
+    def apart(me: Person) -> bool:
+        """This person has a chat of their own with Netie, beside the room of everyone. Who only reads has nothing to ask it."""
+        return me.role != "viewer" and several(crew.settings.data_dir)
+
     def space_for(thread: str, me: Person) -> tuple[str, bool]:
+        """The chat that is meant, and whether it is private."""
+        if thread == MINE:
+            thread = data.own_chat(me.id, NETIE) if apart(me) else ""
         if not thread:
             return the_room(), False
         if data.room_of(thread) != me.id:
@@ -255,10 +304,14 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
 
     chat = helper_chat.Chat(crew)
 
+    def unread(space: str) -> list[dict[str, Any]]:
+        """A line that was asked for later stands where it was said, also while it waits."""
+        return [m for m in chat.next.rows(space) if "asked" not in (m["meta"] or {})]
+
     def waiting(space: str, me: Person) -> list[dict[str, Any]]:
         """What was written while Netie works and it has not read yet: see ``chat_next.py``."""
         out = []
-        for m in chat.next.rows(space):
+        for m in unread(space):
             by, sent = m.get("meta") or {}, _SENT.search(m["content"] or "")
             out.append({"id": m["id"], "at": m["created_at"], "text": _SENT.sub("", m["content"] or "").strip(), "files": [{"name": p.strip().split("/")[-1], "path": p.strip()} for p in sent[1].split(", ")] if sent else [], "by": str(by.get("by_name") or "") if by.get("by") and by["by"] != me.id else ""})
         return out
@@ -266,7 +319,7 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
     def messages(space: str, me: Person) -> list[dict[str, Any]]:
         brain = netie_loop.current().brain
         writers = brain.writers(space)
-        unread = {m["id"] for m in chat.next.rows(space)}
+        later, talks = {m["id"] for m in unread(space)}, several(crew.settings.data_dir)
         noted: dict[str, list[dict[str, Any]]] = {}
         for r in brain.rows("SELECT id, text, source_ref, state FROM known WHERE source = 'said' AND state = 'live'"):
             noted.setdefault(r["source_ref"], []).append({"id": r["id"], "text": r["text"]})
@@ -274,7 +327,7 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
         done: list[dict[str, Any]] = []
         began: Any = None
         for m in crew.store.list_messages(space, limit=10_000)[-SHOWN * 6 :]:
-            if m["id"] in unread:
+            if m["id"] in later:
                 continue
             row = {"id": m["id"], "seq": m["seq"], "at": m["created_at"], "text": m["content"], "me": False}
             if m["role"] == "tool":
@@ -288,6 +341,8 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
                     from CortexOS.crew import docs_routes  # it imports this module
 
                     row |= {"text": (row["text"][: sent.start()] + row["text"][sent.end() :]).strip(), "sent": docs_routes.files_named(sent.group(1).split(", "))}
+                if talks and aside(m):
+                    row["quiet"] = True  # Netie stayed out of it, and whoever wrote it may ask it after all
             elif m["role"] == "assistant":
                 text, _cut = team_room._said(m["content"])
                 start, end = team_room._when(began), team_room._when(m["created_at"])
@@ -334,6 +389,20 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
                 _add(out, m)
         return out[-20:]
 
+    def glance(thread: str, space: str, me: Person, ready: list[dict[str, Any]]) -> dict[str, Any]:
+        """One of Netie's chats as a line in the list: what it waits for, what it does, and what was said last."""
+        found = data._read("SELECT id, seq, role, content, created_at FROM messages WHERE space_id = ? AND role IN ('user', 'assistant') ORDER BY seq DESC LIMIT 1", (space,))
+        last = found[0] if found else None
+        by = netie_loop.current().brain.rows("SELECT person_id, name FROM said WHERE id = ?", (last["id"],)) if last else []
+        words = "" if not last else _SENT.sub("", last["content"]) if last["role"] == "user" else _FILE.sub("", team_room._said(last["content"])[0])
+        mine = bool(by) and by[0]["person_id"] == me.id
+        asks = [team_room.ask_view(c, NETIE, NETIE)["title"] for c in crew.store.pending_confirms(space)] + [q["question"] for q in questions.store_for(crew.settings.data_dir).of(space) if q["state"] == "open"]
+        return {
+            "thread": thread, "space_id": space, "asks": asks[0] if asks else "", "doing": doing(space), "cards": len(ready),
+            "last": {"who": NETIE if last["role"] == "assistant" else by[0]["name"] if by else "", "me": mine, "text": words.strip()[:200], "at": last["created_at"]} if last else None,
+            "new": bool(last) and not mine and last["seq"] > chat.seen(me.id, space),
+        }  # fmt: skip
+
     # -- the room
 
     @router.get("/room")
@@ -341,7 +410,8 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
         with _plain_errors():
             me = person()
             space, private = space_for(thread, me)
-            loop = netie_loop.current()
+            loop, here = netie_loop.current(), people(crew.settings.data_dir) if several(crew.settings.data_dir) else []
+            own = private and apart(me) and space == data.own_chat(me.id, make=False)
             since = (loop.brain.clock().astimezone(timezone.utc) - timedelta(days=7)).isoformat()
             cards = [c for c in loop.cards(me) if c["private"] == private and (c["state"] == "ready" or (c["ended_at"] or "") > since) and c["shown_at"]]
             names = {a["id"]: NETIE if a["name"] == team_room.LEAD else team_room.shown_name(a["name"]) for a in crew.store.list_agents(space)}
@@ -351,14 +421,15 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             return {
                 "run_id": run_id, "elapsed": helper_chat.elapsed(run), "next": waiting(space, me), "seen": chat.seen(me.id, space), "seq": crew.store.max_seq(space),
                 "asks": [team_room.ask_view(c, names.get(str(c.get("agent_id")), NETIE), NETIE) for c in crew.store.pending_confirms(space)],
-                "space_id": space, "private": private, "me": {"name": me.name, "alone": me.id == ALONE}, "people": [n for n in loop.brain.names() if n != ALONE],
+                "space_id": space, "private": private, "own": own, "several": bool(here), "me": {"name": me.name, "alone": me.id == ALONE},
+                "people": [p["name"] for p in here] or [n for n in loop.brain.names() if n != ALONE],
                 "messages": messages(space, me), "cards": [] if private and not cards else cards, "doing": doing(space) or (f"Preparing {loop.doing}" if loop.busy(me) and bool(loop.doing_for) == private else ""), "steps": steps(space), "helpers": helpers, "questions": questions.store_for(crew.settings.data_dir).of(space),
-                "threads": data.rooms(me.id), "model_ok": active_provider() is not None,
+                "threads": [t for t in data.rooms(me.id) if not (t["own"] and apart(me))], "model_ok": active_provider() is not None,
             }  # fmt: skip
 
     @router.post("/room", status_code=201)
     async def write(body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
-        text = str(body.get("text") or "").strip()
+        text = secret_mask.mask(str(body.get("text") or "").strip()).text  # before anything keeps it
         if not text:
             raise HTTPException(422, "Please type a message.")
         if len(text) > TEXT_CHARS:
@@ -369,25 +440,41 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             loop = netie_loop.current()
             before = messages(space, me)
             last = next((m for m in reversed(before) if m["kind"] in {"person", "netie"}), None)
-            answering = private or wants_netie(text, me.name, loop.brain.names(), last, loop.brain.clock())
+            answering = private or not several(crew.settings.data_dir) or wants_netie(text, me.name, [p["name"] for p in people(crew.settings.data_dir)], last, loop.brain.clock())
             seq, problem = crew.store.max_seq(space), ""
             if answering:
                 got = await crew.runtime.on_user_message(space, text)
                 problem = str(got.get("error") or "")
                 kept = next(m for m in crew.store.list_messages(space, after=seq) if m["role"] == "user")
             else:
-                kept = crew.store.add_message(space, "user", text, meta={"a2a": {"kind": "user", "from": "operator", "to": "the room"}})
+                kept = crew.store.add_message(space, "user", text, meta={"a2a": {"kind": "user", "from": "operator", "to": ASIDE}, "by": me.id, "by_name": me.name})
                 crew.bus.emit(space, "message", {"message": kept})
             # Nothing waited between the two lines, so the job cannot have started without knowing who wrote this.
             loop.brain.heard(kept["id"], me, text, room=PRIVATE if private else COMPANY_ROOM, space_id=space)
             taught = loop.hear(kept["id"], me, text, private=private)
             crew.bus.emit(space, "netie", {"what": "said"})
-            return {"id": kept["id"], "answering": answering and not problem, "problem": "No AI model is connected, so Netie cannot answer yet." if problem else "", "kept": taught["kept"], "refused": taught["refused"]}
+            return {"id": kept["id"], "answering": answering and not problem, "problem": NO_MODEL if problem else "", "kept": taught["kept"], "refused": taught["refused"]}
+
+    @router.post("/room/ask", status_code=201)
+    async def ask_after_all(body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
+        """Netie stayed out of this line in the room of everyone. Whoever wrote it asks it with one press."""
+        with _plain_errors():
+            me, line = person(), crew.store.get_message(str(body.get("id") or ""))
+            wrote = line and netie_loop.current().brain.rows("SELECT 1 FROM said WHERE id = ? AND person_id = ?", (line["id"], me.id))
+            if not line or line["space_id"] != the_room() or not wrote:
+                raise HTTPException(404, "There is no line of yours with that id.")
+            if not aside(line):
+                raise HTTPException(409, "Netie was asked this already.")
+            if active_provider() is None:
+                return {"id": line["id"], "answering": False, "problem": NO_MODEL}
+            chat.next.ask(line)
+            crew.bus.emit(line["space_id"], "netie", {"what": "asked"})
+            return {"id": line["id"], "answering": True, "problem": ""}
 
     @router.post("/threads", status_code=201)
     def new_thread() -> dict[str, Any]:
         me = person()
-        mine = data.rooms(me.id)
+        mine = [t for t in data.rooms(me.id) if not t["own"]]
         empty = next((t for t in reversed(mine) if crew.store.max_seq(t["id"]) < 1), None)
         return {"id": empty["id"] if empty else data.make_room("Private thread", me.id)}
 
@@ -550,10 +637,12 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
         with _plain_errors():
             loop, me = netie_loop.current(), person()
             waiting = loop.cards(me, state="ready")
-            space = the_room()
-            busy = doing(space) or loop.busy(me)
+            space, mine = the_room(), data.own_chat(me.id, make=False) if apart(me) else ""
+            chats = [glance(MINE, mine, me, [c for c in waiting if c["private"]])] if apart(me) else []
+            chats.append(glance("", space, me, [c for c in waiting if not c["private"] or not chats]))
+            busy = next((c["doing"] for c in chats if c["doing"]), "") or loop.busy(me)
             return {
-                "space_id": space, "state": "thinking" if busy else "ready" if waiting else "still", "doing": busy,
+                "space_id": space, "mine": mine, "several": several(crew.settings.data_dir), "chats": chats, "state": "thinking" if busy else "ready" if waiting else "still", "doing": busy,
                 "cards": waiting[:3], "more": max(0, len(waiting) - 3), "suggestions": ["Tell me about them", "What should we do next with them?"] if record else _SUGGEST.get(page, _SUGGEST["today"]),
                 "proposal": bool(loop.brain.instructions()["proposal"]), "company": companies.current(),
             }  # fmt: skip

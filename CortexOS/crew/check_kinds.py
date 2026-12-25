@@ -243,7 +243,7 @@ def _card(at: At, rid: str) -> Seen:
     twice = "" if kind in {"asked", "note", "watch"} else " When you say no to it twice in a row, Netie stops preparing it."
     form = {"table": "a list", "slides": "slides", "email": "a mail draft", "text": "a note"}.get(str(d.get("form")), "") if kind not in {"routine", "note", "watch"} else ""
     look = made(
-        f"Netie has {form} ready: {c['title']}" if form else c["title"], _draft(d), who="Netie", at=c["shown_at"] or c["at"], open="messages/netie",
+        f"Netie has {form} ready: {c['title']}" if form else c["title"], _draft(d), who="Netie", at=c["shown_at"] or c["at"], open="messages/netie/me" if c["private"] else "messages/netie",
         yes=press(words, will, call(to, {"answer": "good", **seen})), no=press("Not this", ["The draft is not used and nothing is learned from it." + twice], call(to, {"answer": "no", **seen}), why="words"),
         change=None if kind == "watch" else {"hint": {"table": "Such as: reorder level first", "slides": "Such as: shorter titles", "steps": "Such as: at 7:45, only on Mondays"}.get(str(d.get("form")), "Write what should be different"), "call": call(to, {"answer": "change", **seen}), "key": "words", "will": "Netie makes it again with your change and shows it to you here."},
         alone="It would run by itself from then on." if kind == "routine" else "Netie would keep it." if kind == "note" else "", brief=_short(d),
@@ -858,7 +858,7 @@ def _trail(at: At, rid: str) -> Seen:
     if at.deep:
         look["steps"] = [{"text": s["title"], "ok": s["state"] not in {trail.FAILED, trail.UNKNOWN}, "why": s["note"], "at": s["ended_at"] or "", "read": [{"text": s["engine_name"], "go": ""}] if s["engine_name"] else [], "made": [c["file"]["name"] for c in s["came"] if c["kind"] == "file"], "soon": s["state"] == trail.WAITING} for s in t["steps"]]
         look["asked"] = {"who": t["who"], "words": t["title"], "at": t["made_at"], "itself": ""}
-        look["links"] = [{"text": "The chat it was asked in", "go": f"messages/{t['room']}"}] if t["room"] and may_know(at.crew.store, t["room"]) else []
+        look["links"] = [{"text": "The chat it was asked in", "go": place(at.crew, t["room"])}] if t["room"] and may_know(at.crew.store, t["room"]) else []
         ids = [str(o.get("figure")) for o in trail.current().body(rid).get("offered") or [] if o.get("figure")]
         look["numbers"] = [figure(at.view(), i) for i in dict.fromkeys(ids)]
         look["model"] = {"names": [], "calls": 0, "known": True}

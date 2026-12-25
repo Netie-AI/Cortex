@@ -336,10 +336,8 @@ class Brain:
         if why:
             raise BrainError(why)
         private_to = ""
-        if room == PRIVATE:  # a private thread may shape how Netie works with that person, and nothing else
-            if kind != PREFERENCE or (about and about != person.name):
-                raise BrainError("This is a private thread. Say it in the company room if the whole company should know it.")
-            about, private_to = person.name, person.id
+        if room == PRIVATE:  # what is said where nobody else reads is kept for that person alone, and the company never learns it here
+            about, private_to = about or (person.name if kind == PREFERENCE else ""), person.id
         if kind == PREFERENCE and about and about != person.name and source.kind != YES:
             raise NeedsYes(f"Only {about} can say how {about} likes things.", 403)
         slot = plain_key(key or _topic(kind, said))
@@ -371,7 +369,7 @@ class Brain:
 
     @staticmethod
     def _public(row: Mapping[str, Any]) -> dict[str, Any]:
-        where = {SAID: "said in a private thread" if row["private_to"] else "said in the room", YES: "an answer to a card"}.get(row["source"], row["source"])
+        where = {SAID: "said to Netie alone" if row["private_to"] else "said in the room", YES: "an answer to a card"}.get(row["source"], row["source"])
         return {
             "id": row["id"], "kind": row["kind"], "text": row["text"], "about": row["about"], "scope": row["scope"], "value": json.loads(row["value"]),
             "private": bool(row["private_to"]), "from": where, "by": row["by_name"], "at": row["at"], "state": row["state"],

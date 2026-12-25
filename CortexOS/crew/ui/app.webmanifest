@@ -15,7 +15,7 @@
     { "src": "/art/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Chat", "url": "/app#/messages/netie", "icons": [{ "src": "/art/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Chat", "url": "/app#/messages/netie/me", "icons": [{ "src": "/art/icon-192.png", "sizes": "192x192" }] },
     { "name": "New task", "url": "/app#/tasks?new=1", "icons": [{ "src": "/art/icon-192.png", "sizes": "192x192" }] },
     { "name": "Record", "url": "/app#/meetings?record=1", "icons": [{ "src": "/art/icon-192.png", "sizes": "192x192" }] }
   ]

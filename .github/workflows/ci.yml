@@ -215,7 +215,7 @@ jobs:
       - name: The pages people use on a phone
         run: |
           python -m pytest -p tests.crew_webkit -p tests.crew_pages --part ${{ matrix.part }}/4 -q -rs --tb=short --durations=8 \
-            tests/test_crew_users_ui.py tests/test_crew_frame_ui.py tests/test_crew_jobs_ui.py tests/test_crew_editions_ui.py tests/test_crew_links_ui.py
+            tests/test_crew_users_ui.py tests/test_crew_first_start_ui.py tests/test_crew_frame_ui.py tests/test_crew_jobs_ui.py tests/test_crew_editions_ui.py tests/test_crew_links_ui.py
 
   base-install:
     runs-on: ubuntu-latest

@@ -18,7 +18,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from CortexOS.crew import companies, company, outputs
-from CortexOS.crew.netie_routes import person
+from CortexOS.crew.netie_routes import person, several
 
 EDITIONS = ("business", "personal")
 _PAGE = re.compile(r"[a-z0-9-]{1,40}")
@@ -86,6 +86,7 @@ def build_edition_router(data_dir: Path) -> APIRouter:
                 "ask": "edition" not in _read(_file(data_dir, here)) and person().role in {"owner", ""} and not in_use(),
                 "edition": of(data_dir, here),
                 "pins": pins.get(person().id) if isinstance(pins, dict) else None,
+                "several": several(data_dir),
                 "others": [{"space": s, "edition": of(data_dir, s)} for s in others],
             }
 
