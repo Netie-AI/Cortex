@@ -122,7 +122,9 @@ def test_the_apps_come_first_and_the_rest_of_the_menu_stays(world: World) -> Non
         questions.store_for(world.whole.folder).ask(helper, "Stock", {"question": text, "options": [{"label": "A"}, {"label": "B"}]})
     page = world.open(world.owner)
     show(page)
-    assert lines(page) == ["Crew 2 2 need you", "DMS", "AirGPT", "Deck Studio Not answering", "Edit apps", "-", "Business", "Personal", "-", "Install Netie", "Your account, Olga Owner"]
+    got = lines(page)
+    assert got[:10] == ["Crew 2 2 need you", "DMS", "AirGPT", "Deck Studio Not answering", "Edit apps", "-", "Business", "Personal", "-", "Install Netie"]
+    assert got[-1] == "Your account, Olga Owner" and "-" not in got[10:], f"what other parts add stands with the rest, after the apps: {got}"
     assert page.evaluate("() => [...document.querySelectorAll('.menu a')].map((a) => a.href)") == [world.dms.base + "/", world.air.base + "/", world.deck.base + "/"], "grey, not gone"
     heard = page.locator(".menu").aria_snapshot()
     assert '- menuitemradio "Crew 2 need you" [checked]' in heard and '- menuitem "Deck Studio Not answering"' in heard and '- menuitem "DMS"' in heard
@@ -180,6 +182,18 @@ def test_a_phone_has_the_tile_at_the_top_left_everywhere(world: World, theme: st
     assert min(page.evaluate("() => [...document.querySelectorAll('.menu__i')].map((x) => x.getBoundingClientRect().height)")) >= 44
     assert page.evaluate("getComputedStyle(document.querySelector('.menu'), '::backdrop').backgroundColor") != "rgba(0, 0, 0, 0)"
     assert not page.errors
+
+
+@pytest.mark.parametrize("wide", [390, 820])
+def test_under_a_finger_the_app_you_are_in_keeps_its_green_tile(world: World, wide: int) -> None:
+    """A row that was reached by touch is not filled, so its tile must not dress for a filled row."""
+    page = world.open(world.owner, **{**PHONE, "viewport": {"width": wide, "height": 1000}})
+    page.tap("#barWs" if wide <= 760 else "#brand")
+    page.wait_for_selector(".menu.is-open")
+    got = page.evaluate("""() => { const of = (e, k) => getComputedStyle(e)[k], row = document.querySelector('.menu__i[aria-checked=true]'), tile = row.querySelector('.sw__i'), probe = document.body.appendChild(document.createElement('i'));
+      const token = (t) => { probe.style.color = `var(--${t})`; return of(probe, 'color'); };
+      return { row: of(row, 'backgroundColor'), tile: [of(tile, 'backgroundColor'), of(tile.querySelector('svg'), 'color')], green: [token('fill'), token('on-fill')] }; }""")
+    assert got["row"] == "rgba(0, 0, 0, 0)" and got["tile"] == got["green"], got
 
 
 def test_an_open_chat_and_an_open_mail_keep_their_back_arrow(world: World) -> None:

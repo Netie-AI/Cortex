@@ -48,7 +48,7 @@
 
     /* ---- live ---- */
     start() {
-      this.bell = new EventSource(`/crew/spaces/${encodeURIComponent(this.space)}/events`);
+      this.bell = Co.stream(`/crew/spaces/${encodeURIComponent(this.space)}/events`);
       for (const name of ["message", "agent", "confirm", "run", "resync", "open"]) this.bell.addEventListener(name, () => this.soon());
       this.beat = setInterval(() => this.tick(), 1000);
       this.size = new ResizeObserver(() => this.draw()); this.size.observe(this.lanes);

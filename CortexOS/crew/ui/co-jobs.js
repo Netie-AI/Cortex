@@ -95,19 +95,18 @@
   const SEEN = "netie:jobs-seen", seen = { all() { try { return JSON.parse(localStorage.getItem(SEEN) || "{}"); } catch { return {}; } }, has: (j) => (seen.all()[j.id] || "") >= (j.changed_at || ""), add(j) { if (seen.has(j)) return; try { localStorage.setItem(SEEN, JSON.stringify(Object.fromEntries([...Object.entries(seen.all()).filter(([k]) => k !== j.id).slice(-150), [j.id, j.changed_at]]))); } catch { /* a private window */ } } };
 
   /* ---- one bell for the whole page. Nothing is asked while the page is hidden ---- */
-  const EARS = new Set(); let bell = null, slow = 0, wait = 1000, missed = false;
+  const EARS = new Set(); let bell = null, slow = 0;
   const ring = (x) => { for (const fn of [...EARS]) fn(x); };
   function tune() {
     const want = EARS.size > 0 && !doc.hidden; if (!want) { bell?.close(); bell = null; clearInterval(slow); slow = 0; return; } if (bell) return;
-    let rang = false; const born = performance.now(), mine = bell = new EventSource("/crew/jobs/events"); slow ||= setInterval(() => ring({}), 25000);   /* in case the bell broke */
-    mine.addEventListener("job", (e) => { let x = {}; try { x = JSON.parse(e.data); } catch { /* then everything is looked at */ } ring(x); }); mine.addEventListener("resync", () => ring({}));
-    /* What happened before the line stood was heard by nobody. When it took a while, or was broken, everybody looks once. */
-    mine.onopen = () => { rang = true; wait = 1000; if (missed) ring({ back: true }); else if (performance.now() - born > 200) ring({}); missed = false; };
-    /* A line that broke, or a server that is just starting, is tried again. Who may not hear jobs at all does not knock again and again:
-       the bell gives no reason when it is refused, so the same address is asked once for its answer. */
-    mine.onerror = async () => { if (bell !== mine) return; missed = true; const shut = !rang && mine.readyState === 2; mine.close(); bell = null; if (shut && await refused()) return; setTimeout(tune, wait); wait = Math.min(wait * 2, 30000); };
+    const born = performance.now(), mine = bell = Co.stream("/crew/jobs/events"); slow ||= setInterval(() => ring({}), 25000);   /* in case the bell broke */
+    mine.addEventListener("job", (e) => { let x = {}; try { x = JSON.parse(e.data); } catch { /* then everything is looked at */ } ring(x); });
+    /* What happened before the line stood was heard by nobody. When it took a while everybody looks once. A line that broke comes back by
+       itself and says "resync" (co-bell.js). */
+    mine.addEventListener("resync", () => ring({ back: true })); mine.onopen = (e) => { if (!e.data && performance.now() - born > 200) ring({}); };
+    /* Who may not hear jobs at all does not knock again and again. */
+    mine.onerror = () => { if (bell !== mine || mine.readyState !== 2 || mine.status === 403) return; bell = null; setTimeout(tune, 30000); };
   }
-  async function refused() { const stop = new AbortController(); try { return (await fetch("/crew/jobs/events", { signal: stop.signal })).status === 403; } catch { return false; } finally { stop.abort(); } }
   const on = (fn) => { EARS.add(fn); tune(); return () => { EARS.delete(fn); tune(); }; };
   doc.addEventListener("visibilitychange", () => { tune(); if (!doc.hidden && EARS.size) ring({ back: true }); });
 

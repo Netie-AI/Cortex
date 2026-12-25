@@ -11,7 +11,8 @@ Look at it: `python -m http.server 8899 -d packages/netie_bar`, then open `http:
 
    `here`: crew, dms, airgpt, deck, meet, track or vault. `name`: words beside the tile, may be left out. What is inside the
    element stands there while the list has fewer than two apps, so keep your own mark there. `look="light"` or `look="dark"` when
-   your app has a look of its own, else it follows the system. Size: `netie-switch { --netie-switch-size: 24px; }`.
+   your app has a look of its own, else it follows the system. Size: `netie-switch { --netie-switch-size: 24px; }`. On a phone:
+   `netie-switch::part(name), netie-switch::part(arrow) { display: none; }` leaves the tile alone, as in Crew.
    A session that goes in a header, not in a cookie: leave `src` out, set `el.read = () => <a promise of the list>`, call `el.refresh()`.
 3. Serve the list at `src`, from your own server (another one is refused): the shape is
    `{"apps": [{"id": "crew", "name": "Crew", "url": "https://host:8806/app", "about": "", "up": true, "needs": null}]}`.
@@ -24,7 +25,6 @@ Look at it: `python -m http.server 8899 -d packages/netie_bar`, then open `http:
        assert hashlib.sha256((UI / "netie-bar.js").read_bytes()).hexdigest() == want
 
 5. Give work to Crew: `location.assign(el.jobAddress(text, ref))`. It opens Crew's box with the text in it and a link back to `ref`;
-   the person reads it and presses. `""`: there is no Crew in the list. The address by hand is in `docs/SUITE.md`.
+   the person reads it and presses. `""`: there is no Crew in the list. The event `change` says when the list came or changed.
 
-It works under `default-src 'self'`, in its own shadow root, with keyboard, touch, screen reader, light and dark, English and Chinese
-(`lang="zh"` on the page). It passes on no session.
+It works under `default-src 'self'`, by keyboard, touch and screen reader, and in Chinese (`lang="zh"` on the page). It passes on no session.

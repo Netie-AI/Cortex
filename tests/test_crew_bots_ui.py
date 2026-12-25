@@ -1,4 +1,4 @@
-"""Messages and Home in a real browser, against the real server with a scripted model."""
+"""Messages and Home in a real browser (playwright), against the real server with a scripted model."""
 
 from __future__ import annotations
 
@@ -84,10 +84,10 @@ def test_a_message_that_did_not_go_says_so_and_can_be_tried_again(tab: Any, offi
     o, _ = office
     go(tab, office, "messages/" + o.ids["Marketing"], ".ms-you")
     n = tab.locator(".ms-you").count()
-    tab.evaluate("window.f0 = window.fetch; window.fetch = async (u, o) => { if (o && o.method === 'POST') throw new TypeError('gone'); return f0(u, o); }")
+    tab.evaluate("window.f0 = window.fetch; window.fetch = async (u, o) => o && o.method === 'POST' && /messages$/.test(u) ? new Response('{\"detail\": \"The disk is full.\"}', { status: 507, headers: { 'content-type': 'application/json' } }) : f0(u, o)")
     tab.fill(".ms-write textarea", "And Sunday")
     tab.keyboard.press("Enter")
-    tab.wait_for_selector(".ms-you.is-failed >> text=Not sent.")
+    tab.wait_for_selector(".ms-you.is-failed >> text=Not sent. The disk is full.")
     tab.evaluate("window.fetch = f0")
     o.w.model.room = ["Sunday too."]
     tab.click(".is-failed >> text=Try again")

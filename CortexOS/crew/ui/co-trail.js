@@ -21,7 +21,7 @@
   function ring(id) { for (const s of strips) if (!id || s.room || s.id === id) s.soon(); }
   function listen() {
     if (strips.size && !bell) {
-      bell = new EventSource("/crew/trail/events");
+      bell = Co.stream("/crew/trail/events");
       bell.addEventListener("trail", (e) => { try { ring(JSON.parse(e.data).id); } catch { ring(); } });
       for (const n of ["resync", "open"]) bell.addEventListener(n, () => ring());
     } else if (!strips.size && bell) { bell.close(); bell = null; }

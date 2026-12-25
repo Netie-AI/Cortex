@@ -288,6 +288,8 @@ def build_suite_router(crew: CrewApp) -> APIRouter:
             say = "It is not on this machine or a private network, so it was not asked."
         elif opens is False and runs:
             say = "It runs, but nothing answers at its address."
+        elif opens is False and suite_list.by_own_name(App("", "", url, "", there), mine):
+            return {"up": None, "say": "The server gets no answer at this name. That can be so for the server only: open it to see, or give a health address."}
         elif opens is False or runs is False:
             say = "It does not answer."
         else:

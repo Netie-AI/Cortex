@@ -11,6 +11,8 @@ a.menu__i { text-decoration: none; }
 .menu__i:focus .sw__i { background: rgb(255 255 255 / .16); color: inherit; }
 .sw__w { display: flex; align-items: center; gap: 10px; } .sw__t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sw__w small { flex: none; color: var(--mute); font-size: 12px; font-weight: 400; } .sw__w.is-down { color: var(--mute); } .menu__i:focus :is(.sw__w, .sw__w small) { color: inherit; }
+/* look.css fills no row under a finger, so there its tile stays as it was: green for the app you are in */
+@media (pointer: coarse), (max-width: 760px) { .menu__i:focus:not(:focus-visible) .sw__i { background: var(--raise); color: var(--ink); } .menu__i:focus:not(:focus-visible) .sw__i.is-here { background: var(--fill); color: var(--on-fill); } .menu__i:focus:not(:focus-visible) :is(.sw__w.is-down, .sw__w small, .sw__i.is-down) { color: var(--mute); } }
 .sw__n { flex: none; min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--ask-dot); color: #2a1a00; font-size: 12px; font-weight: 500; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* ---- the owner's page ---- */

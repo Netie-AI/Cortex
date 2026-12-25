@@ -199,8 +199,9 @@ class Led(Protocol):
     """Code that leads a run in place of the Manager's model (``start_led``): a job, with its plan and its checker.
 
     The helpers are the same ones, with the same approvals, token limit, stop and files. What is asked here is only what
-    differs from a chat: which tools a helper gets, where it works, how long an approval waits, and whether a helper that is about
-    to end with ``text`` still owes something: the words to say to it, and the one tool it gets now, or "" for all it has.
+    differs from a chat: which tools a helper gets, where it works, how long an approval waits, and what is open in front of it when
+    it begins (``first``: what to call ``ws_read`` with). A helper with few turns ``left``, and one that is about to end with
+    ``text``, may be told something: the words, and the one tool it gets now, or "" for all it has.
     """
 
     #: Model calls the whole run may make.
@@ -214,6 +215,8 @@ class Led(Protocol):
     def desk(self, agent_id: str) -> Path | None: ...
     def patience(self, tool: str) -> float | None: ...
     def hear(self, row: dict[str, Any], name: str, args: dict[str, Any]) -> tuple[str, bool] | None: ...
+    def first(self, row: dict[str, Any]) -> list[dict[str, Any]]: ...
+    def last(self, row: dict[str, Any], left: int) -> tuple[str, str] | None: ...
     async def owes(self, row: dict[str, Any], text: str) -> tuple[str, str] | None: ...
     def over(self, status: str) -> None: ...
 
@@ -1758,6 +1761,13 @@ class CrewRuntime:
         mailbox = self.switch.mailbox(row["id"])
         self._read_now(row["id"], floor)
 
+        if ctx.led is not None and not is_manager and (reads := ctx.led.first(row)):
+            # What it will read anyway is open when it begins. The same tool, the same walls and the same record as when it asks by itself,
+            # and what stands in a file comes as what a file says.
+            calls = [ToolCall(id=f"open-{n}", name="ws_read", args=args) for n, args in enumerate(reads, 1)]
+            messages.append(_assistant_tool_msg(LLMResult(text="", tool_calls=calls)))
+            await self._run_tool_batch(ctx, row, calls, messages, is_manager=False, step_no=0)
+
         final_text: str | None = None
         asked_again = 0
         ended = ""
@@ -1805,6 +1815,10 @@ class CrewRuntime:
             for env in self._note_questions(row["id"], mailbox.drain(floor)):
                 floor = max(floor, env.seq)
                 messages.append({"role": "user", "content": env.render()})
+
+            if ctx.led is not None and not must and (said := ctx.led.last(row, self.settings.max_steps_per_agent - _step)) is not None:
+                messages.append({"role": "user", "content": said[0]})
+                must = {"name": said[1], "say": True} if said[1] else {}
 
             stream_cb = None
             # litellm cannot parse ollama NDJSON chunks; streaming that path

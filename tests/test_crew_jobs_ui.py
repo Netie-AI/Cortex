@@ -14,7 +14,7 @@ import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 import pytest
 
@@ -711,6 +711,26 @@ def test_scrolling_stays_where_the_person_left_it(world: World, open_: Any) -> N
     assert page.evaluate("document.querySelector('#page').scrollTop") == 200
 
 
+def test_a_press_beside_the_words_opens_the_card_and_the_row(world: World, open_: Any) -> None:
+    """The link of a card is stretched over all of it. On 2026-12-25 the press itself made it small again (`scale` on every link that is
+    held down), so a press anywhere but on the title did nothing, on a phone and with a mouse."""
+    s = open_()
+    page = s.go("jobs")
+    box = page.locator(f'.jb-card:has(.jb-card__t[href$="{world.made.month}"])').bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.55, box["y"] + box["height"] - 6)
+    page.mouse.down()
+    page.wait_for_timeout(120)
+    page.mouse.up()
+    page.wait_for_function(f"location.hash === '#/jobs/{world.made.month}'", timeout=4000)
+    page.wait_for_selector(".jb-row")
+    box = page.locator('.jb-row[data-key="stock"]').bounding_box()
+    page.mouse.move(box["x"] + box["width"] - 14, box["y"] + box["height"] - 5)
+    page.mouse.down()
+    page.wait_for_timeout(120)
+    page.mouse.up()
+    page.wait_for_selector(".jb-panel:not([hidden])", timeout=4000)
+
+
 def test_a_step_opens_beside_the_job_and_can_be_told_something(world: World, open_: Any) -> None:
     s = open_()
     page = s.job("month", ".jb-row")
@@ -879,6 +899,7 @@ def test_comments_are_put_on_places_and_sent_together(world: World, open_: Any) 
     assert page.locator(".jb-foot").is_hidden()
 
 
+@pytest.mark.only_chromium("a phone in WebKit has no wheel")
 def test_the_page_stays_where_it_is_while_somebody_types_in_the_foot(world: World, open_: Any) -> None:
     """A browser scrolls to where a sticky field would stand if it did not stick, which is the end of the page."""
     long = "Make it bigger, use the colours of the shop, and write the second line so that it can be read from the back of the room. "
@@ -1102,15 +1123,17 @@ def test_nothing_is_asked_while_the_page_is_hidden(world: World, open_: Any, way
 
 
 def test_who_may_not_hear_jobs_does_not_knock_again_and_again(world: World, open_: Any) -> None:
-    """Without Money the server gives an empty list and refuses the bell. A browser does not say why a bell failed."""
+    """Without Money the server gives an empty list and refuses the bell. The line of the tab stays, without that bell on it."""
     who = world.viewer.get("/crew/signin/me").json()["person"]["id"]
     assert world.owner.patch(f"/crew/signin/people/{who}", json={"money": False}).status_code == 200
     try:
         s = open_(who=world.viewer)
         s.may_fail = True  # the browser writes a line for what was refused
+        knocks: list[str] = []
+        s.page.on("request", lambda r: knocks.append(r.url) if "/crew/bells" in r.url and "/crew/jobs/events" in unquote(r.url) + (r.post_data or "") else None)
         s.go("today", ".page--today")
         s.page.wait_for_timeout(5000)
-        assert 1 <= s.asked.count("/jobs/events") <= 2, s.asked
+        assert 1 <= len(knocks) <= 2, knocks
     finally:
         world.owner.patch(f"/crew/signin/people/{who}", json={"money": True})
 
@@ -1122,7 +1145,7 @@ def test_what_changes_while_the_bell_still_connects_is_not_missed(world: World, 
     """The page reads the job, then the line for the bell opens. On a slow line much can happen in between."""
     s = open_()
     line: list[Any] = []
-    s.page.route("**/crew/jobs/events", lambda r: line.append(r))
+    s.page.route("**/crew/bells?*", lambda r: line.append(r))
     page = s.job("month", ".jb-row")
     route = s.held(line, 1)
     page.wait_for_timeout(500)
@@ -1137,7 +1160,7 @@ def test_a_bell_that_broke_is_heard_again_with_what_happened_meanwhile(world: Wo
     s = open_()
     s.may_fail = True
     broken: list[str] = []
-    s.page.route("**/crew/jobs/events", lambda r: (broken.append(r.request.url), r.fulfill(status=502, body="starting"))[1] if len(broken) < 2 else r.continue_())
+    s.page.route("**/crew/bells?*", lambda r: (broken.append(r.request.url), r.fulfill(status=502, body="starting"))[1] if len(broken) < 2 else r.continue_())
     page = s.job("month", ".jb-row")
     for _ in range(100):
         if broken:

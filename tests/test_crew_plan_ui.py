@@ -146,7 +146,8 @@ def test_a_link_is_drawn_from_edge_to_edge_and_a_loop_is_named(browser: Any, ser
     seed()
     page, wrong = _open(browser, serve, "network")
     page.keyboard.press("0")
-    page.locator('[data-id="T-9"] .pl-n__b').click(force=True)
+    # Pressed as the box and not by force: it waits until the drawing stands still and the box is what the press lands on.
+    page.locator('.pl-n[data-id="T-9"]').click()
     page.wait_for_selector('[data-id="T-9"] .pl-n__hit')
     aim = page.locator('[data-id="T-8"] .pl-n__b').bounding_box()
     _drag(page, _mid(page, '[data-id="T-9"] .pl-n__hit[data-side="F"]'), (aim["x"] + 6, aim["y"] + aim["height"] / 2))
@@ -155,7 +156,7 @@ def test_a_link_is_drawn_from_edge_to_edge_and_a_loop_is_named(browser: Any, ser
     page.keyboard.press("Escape")
     page.wait_for_selector(".pl-try", state="hidden")
     # The other way round, by keyboard and the side panel: walls before the floor is a loop.
-    page.locator('[data-id="T-4"] .pl-n__b').click(force=True)
+    page.locator('.pl-n[data-id="T-4"]').click()
     box = page.get_by_label("Add a task it waits for")
     box.fill("T-10")
     box.press("Enter")

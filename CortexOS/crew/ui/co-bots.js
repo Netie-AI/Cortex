@@ -14,7 +14,7 @@
   const { h, btn, api } = Co, T = Co.say, { viewer } = T, enc = encodeURIComponent, $ = (id) => document.getElementById(id), icon = Look.icon;
   const when = (t) => { const d = Co.stamp(t); if (!d) return ""; const n = Co.daysFrom(Co.iso(d)); return n === 0 ? Co.clock(d) : n === -1 ? "Yesterday" : n > -7 && n < 0 ? d.toLocaleDateString("en-GB", { weekday: "short" }) : Co.niceDay(Co.iso(d)); };
   const post = (path, json, method = "POST") => api(path, { method, json });
-  const first = (job) => String(job || "").split(/(?<=[.\u3002])\s*/)[0];
+  const first = (job) => /^[^.\u3002]*[.\u3002]?/.exec(String(job || ""))[0];   /* no look back in it: on an older iPhone that one sign stops the whole app */
 
   /* ---- what to ask Netie first: only what this company's own figures can answer ---- */
   let asks = null, asksAt = 0;
@@ -89,6 +89,7 @@
       const choice = (o, i) => { const b = h("button", { type: "button", class: "choice", "aria-pressed": q.many ? "false" : null, onclick: () => { if (!q.many) { answer({ picks: [o.id] }); return; } if (picks.has(o.id)) picks.delete(o.id); else picks.add(o.id); b.setAttribute("aria-pressed", String(picks.has(o.id))); } }, h("span", { class: "choice__n", "aria-hidden": "true" }, q.many ? icon("check") : i + 1), h("span", {}, h("b", {}, o.label), o.hint && h("small", {}, o.hint))); return b; };
       /* All of what would go out, in full: a long text scrolls, nothing is cut. */
       const all = q.shows?.length > 0 && h("dl", { class: "ask-q__all", tabindex: "0", "aria-label": "What everybody will see" }, q.shows.map((s) => h("div", {}, h("dt", {}, s.label), h("dd", {}, s.url ? h("a", { href: s.url, target: s.url.startsWith("#") ? null : "_blank", rel: "noopener" }, s.text) : s.text))));
+      if (viewer()) { el.replaceChildren(...[!bare && h("h3", {}, Co.linked(q.question)), all, h("ul", { class: "ask-y__steps" }, q.options.map((o) => h("li", {}, o.label))), h("p", { class: "ask-y__why" }, "Waits for an answer")].filter(Boolean)); return; }
       el.replaceChildren(...[!bare && h("h3", {}, Co.linked(q.question)), all, h("div", { class: "choices", role: "group", "aria-label": q.question }, q.options.map(choice)), h("div", { class: "ask-q__foot" }, own, (q.many || own) && btn("Send answer", give, { class: q.many ? "btn--main" : "" }), q.kind !== "share" && btn("Skip this", () => answer({ skip: true }), { class: "btn--quiet" }))].filter(Boolean));
     }
     if (q.state === "open") open_(); else closed(q);
@@ -106,15 +107,17 @@
   const crowd = (b, state, size = 38, look = "right") => h("span", { class: "crowd", style: `width:${size}px;height:${size}px` }, Look.who(b.team[0], { size: Math.round(size * .66), look: "left" }), Look.who(b, { size: Math.round(size * .82), state, look }));
   const faceFor = (b, size, look) => b.team?.length ? crowd(b, stateOf(b), size, look) : Look.who(b, { size, state: stateOf(b), look });
   Co.helperFace = faceFor;
+  /* What a bell says is new is asked for by itself, and never answered from what the app read while it started (co-pack.js). */
+  const NOW = { cache: "no-store" };
   let bots = [], here = null;   /* here: the page of Chat while it is on the screen: {id, news(), write(id, text)} */
   const isNew = (b) => b.id !== here?.id && (viewer() ? b.unread && b.last_seq > mineSeen.get(b.id) : !!b.unread);
   function put_(got) { bots = got.map((b) => ({ team: [], ...b })); here?.news(); count(); return bots; }
-  async function refresh() { const got = put_(await api("/bots")); S.bots = bots; return got; }
-  function count() { const n = bots.filter((b) => b.state === "needs_you" || (isNew(b) && !b.hidden)).length, b = $("railMessages"), ask = bots.some((x) => x.state === "needs_you"); if (!b) return; b.textContent = n; b.hidden = !n; b.classList.toggle("is-ask", ask); b.setAttribute("aria-label", n + (ask ? " need you" : " new")); }
+  async function refresh(now) { const got = put_(await api("/bots", now ? NOW : {})); S.bots = bots; return got; }
+  function count() { const asks = (b) => b.state === "needs_you" && !viewer(), n = bots.filter((b) => asks(b) || (isNew(b) && !b.hidden)).length, b = $("railMessages"), ask = bots.some(asks); if (!b) return; b.textContent = n; b.hidden = !n; b.classList.toggle("is-ask", ask); b.setAttribute("aria-label", n + (ask ? " need you" : " new")); }
   Look.news(put_);
   const page = async () => { if (!Co.beside) await Co.load?.("chat"); return Co.beside; };
   Co.newHelper = (need = "") => Co.act(async () => (await page()).hire(need));
   Co.write = (id, text) => { const key = id || (Co.netie ? "netie" : bots[0]?.id || ""); if (key === "netie") { Look.dock.open(text); return; } if (!key) { Co.newHelper(text); return; } T.Drafts.set(key, text); if (!here?.write(key, text)) Co.go("messages/" + key); };
-  Co.chat = { first, when, post, stateOf, DOES, crowd, faceFor, fileCard, openFile, chip, isNew, mineSeen, refresh, count, page, all: () => bots, get here() { return here; }, set here(v) { here = v; }, get open() { return here?.open || null; } };
+  Co.chat = { NOW, first, when, post, stateOf, DOES, crowd, faceFor, fileCard, openFile, chip, isNew, mineSeen, refresh, count, page, all: () => bots, get here() { return here; }, set here(v) { here = v; }, get open() { return here?.open || null; } };
   addEventListener("load", () => setTimeout(() => (globalThis.requestIdleCallback || setTimeout)(() => Co.load?.("chat").catch(() => {})), 1800), { once: true });
 })();

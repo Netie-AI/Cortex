@@ -87,7 +87,8 @@ def _plain_errors() -> Iterator[None]:
 
 
 def wants_netie(text: str, me: str, names: list[str], last: dict[str, Any] | None, now: datetime) -> bool:
-    """Named, asked, or answered. When people talk to each other Netie stays out of it."""
+    """Whoever writes in Netie's chat writes to Netie. It stays out only where people talk to each other: a line that begins with
+    somebody's name, or one that comes right after somebody else's."""
     others = [n for n in names if n not in {me, ALONE}]
     if not others or re.search(r"(?<![\w@.])@?netie\b", text, re.I):
         return True
@@ -96,9 +97,7 @@ def wants_netie(text: str, me: str, names: list[str], last: dict[str, Any] | Non
         for form in {name.lower(), name.split()[0].lower()}:
             if first.startswith(form) or f"@{form}" in text.lower():
                 return False
-    if last is None or last["kind"] != "netie" or now - datetime.fromisoformat(last["at"]) > ANSWER_AFTER:
-        return False
-    return last["text"].rstrip().endswith("?") or text.rstrip().endswith("?")
+    return last is None or last["kind"] == "netie" or last["who"] == me or now - datetime.fromisoformat(last["at"]) > ANSWER_AFTER
 
 
 # -- the prompt for a job in the room ------------------------------------------------------

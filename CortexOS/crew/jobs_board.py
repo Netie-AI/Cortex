@@ -177,7 +177,7 @@ class Board:
         hands = [a for a in run.hands.get(key, set()) if self.runtime.is_running(a)]
         for agent in sorted(hands):
             handle = self.runtime._handles.get(agent)
-            if (doing := (handle.doing if handle else None) or run.last.get(agent)) is not None:
+            if (doing := (handle.doing if handle else None) or run.latest.get(agent)) is not None:
                 return team_room.step_line(*doing)
         return "Reading the result" if step["state"] == CHECKING else "Reading the brief"
 

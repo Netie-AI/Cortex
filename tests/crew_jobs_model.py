@@ -3,8 +3,8 @@
     CREW_SIGNIN=0 python -m tests.crew_jobs_model --port 18970 [--slow 3] [--empty] [--job-tokens 60000]
 
 The server, the runtime, the store and the files are the real ones, and so is everything the engine does. Only the model is a script. It
-reads who it is from its rules and what to do from its brief: it opens the files under "Read:", saves the one under "Save:", and the
-checker opens the result before it says anything. So a job you make on the page runs from the plan to the end, with any goal and any files.
+reads who it is from its rules and what to do from its brief: it opens the files under "Read:" that are not open yet, saves the one under
+"Save:", and the checker does not say anything before the result is open. So a job you make on the page runs from the plan to the end, with any goal and any files.
 
 ``--slow`` is about the seconds between two things a helper does. The server starts with jobs in every state, and with a chat, Office Manager, whose
 files (stock.csv, sales.csv, late.csv) a job can use. In a goal of your own these words make something happen: "ask me" (a helper
@@ -99,6 +99,11 @@ def after(label: str, text: str) -> str:
     return found[-1].strip() if found else ""
 
 
+def open_now(messages: list[dict[str, Any]]) -> set[str]:
+    """The files that lie open in front of a helper."""
+    return {json.loads(c["function"]["arguments"])["path"] for m in messages for c in m.get("tool_calls") or [] if c["function"]["name"] == "ws_read"}
+
+
 def names(line: str) -> list[str]:
     return [n.strip() for n in line.split(",") if n.strip()]
 
@@ -179,18 +184,18 @@ class JobsModel:
         key = (id(asyncio.current_task()), brief)
         if key not in self._playing:
             own = self.turns.get(who)
-            script: Any = own.pop(0) if own else {"checker": self._check, "judge": self._judge}.get(who, self._work)(brief)
+            script: Any = own.pop(0) if own else {"checker": self._check, "judge": self._judge}.get(who, self._work)(brief, open_now(messages))
             self._playing[key] = iter(script)
         return next(self._playing[key], "That is all from me.")
 
     # -- what they do when nobody wrote a script for them
 
-    def _work(self, brief: str) -> Iterator[Any]:
+    def _work(self, brief: str, seen: set[str]) -> Iterator[Any]:
         goal, out = after("The whole job, in the person's words:", brief), re.sub(r" \(made with.*", "", after("Save:", brief))
         reads = names(after("Read:", brief))
         first = out in {"what-is-there.md", "line.md"}  # only one of them has something to ask
-        if reads:
-            yield [call("ws_read", path=n) for n in reads[:3]]
+        if shut := [n for n in reads if n not in seen]:
+            yield [call("ws_read", path=n) for n in shut[:3]]
         if first and "tariff" in goal.lower():
             yield call("web_fetch", url="https://port.example/tariff-2027")
         if first and "ask me" in goal.lower():
@@ -204,20 +209,21 @@ class JobsModel:
         yield call("ws_write", path=out, content=content)
         yield words
 
-    def _check(self, brief: str) -> Iterator[Any]:
+    def _check(self, brief: str, seen: set[str]) -> Iterator[Any]:
         made = next((names(re.sub(r",? which they read first, with ", ", ", line)) for line in [after("The result is", brief) or after("The result:", brief)]), [])
         made, sources = [n.rstrip(".") for n in made if n != "no file."], [s for s in names(after("The sources:", brief)) if s.startswith("sources/")]
-        yield [call("ws_read", path=n) for n in made[:3]]
-        if sources:
-            yield [call("ws_read", path=n) for n in sources[:3]]
+        for shut in ([n for n in names_ if n not in seen] for names_ in (made, sources)):
+            if shut:
+                yield [call("ws_read", path=n) for n in shut[:3]]
         if self.verdicts:
             yield self.verdicts.pop(0)
             return
         yield lambda messages: call("verdict", **verdict_for(brief, made, text_of(messages)))
 
-    def _judge(self, brief: str) -> Iterator[Any]:
+    def _judge(self, brief: str, seen: set[str]) -> Iterator[Any]:
         rows = re.findall(r"^(?:\| )?(\d+): (.+)$", brief, re.M)
-        yield [call("ws_read", path=n) for _, line in rows for n in names(line)[:1]]
+        if shut := [n for _, line in rows for n in names(line)[:1] if n not in seen]:
+            yield [call("ws_read", path=n) for n in shut]
         yield self.picks.pop(0) if self.picks else call("pick_best", n=int(rows[len(rows) // 2][0]), why="It says what happens in the shop, and it works in all three languages.")
 
 

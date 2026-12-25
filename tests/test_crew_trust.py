@@ -98,7 +98,7 @@ def plant(o: TestClient) -> dict[str, list[str]]:
 
 def addresses(app: Any, ids: dict[str, list[str]]) -> Iterator[str]:
     for path in sorted({p for p, m in walk(app.routes) if m == "GET"}):
-        if path in {"/crew/spaces/{space_id}/events", "/crew/trail/events"}:
+        if path in {"/crew/spaces/{space_id}/events", "/crew/trail/events", "/crew/jobs/events"}:
             continue  # a stream that never ends; refused for a viewer, see its own test
         names = re.findall(r"\{([^}:]+)[^}]*\}", path)
         choices = [ids.get(n) or ["x"] for n in names]
@@ -138,7 +138,7 @@ def test_a_viewer_gets_no_money_from_any_route(world: World) -> None:
     assert task == f"Collect Axis owes {access.HIDDEN}"
     assert viewer.get("/crew/company/today").json()["deals_no_next_step"] == []
     for closed in ("/crew/company/deals", "/crew/company/numbers", "/crew/billing", "/crew/search", "/crew/docs", "/crew/activity",
-                   f"/crew/spaces/{world.ids['space_id'][0]}/events", "/crew/trail/events", "/crew/company/history"):
+                   f"/crew/spaces/{world.ids['space_id'][0]}/events", "/crew/trail/events", "/crew/jobs/events", "/crew/company/history"):
         assert viewer.get(closed).status_code == 403, closed
     assert viewer.get("/crew/bots").json() == []
 
