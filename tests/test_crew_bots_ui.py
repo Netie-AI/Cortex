@@ -13,8 +13,8 @@ import pytest
 
 from tests.crew_bots_fake import Office, busy_office, wire
 from tests.crew_netie_fake import World, call, fill
-from tests.test_crew_shell import browser  # noqa: F401  the same headless Chrome
 from tests.test_crew_plan_ui import _until
+from tests.test_crew_shell import browser  # noqa: F401  the same headless Chrome
 
 UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
 HOSTILE = "<img src=x onerror=\"window.broken=1\"><script>window.broken=1</script>"
