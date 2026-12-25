@@ -972,6 +972,7 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/signin/links/{link_id}` | DELETE | `signin_routes.py` |
 | `/crew/signin/links` | POST | `signin_routes.py` |
 | `/crew/signin/me` | GET | `signin_routes.py` |
+| `/crew/signin/names` | GET | `signin_routes.py` |
 | `/crew/signin/out-everywhere` | POST | `signin_routes.py` |
 | `/crew/signin/out` | POST | `signin_routes.py` |
 | `/crew/signin/password` | POST | `signin_routes.py` |
@@ -1089,6 +1090,7 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/when/options` | GET | `tables_routes.py` |
 | `/crew/when/people` | GET | `tables_routes.py` |
 | `/crew/when/would` | POST | `tables_routes.py` |
+| `/crew/when/{table_id}/aged` | GET | `tables_routes.py` |
 | `/crew/when/{table_id}/answer` | POST | `tables_routes.py` |
 | `/crew/when/{table_id}/back` | POST | `tables_routes.py` |
 | `/crew/when/{table_id}/columns/{column_id}/back` | POST | `tables_routes.py` |
