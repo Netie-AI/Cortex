@@ -3,6 +3,7 @@ a personal workspace that does not talk business, menus and sheets on a small sc
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -48,6 +49,32 @@ def test_a_file_sent_in_a_chat_is_in_files_and_opens_from_the_chat(app: Joined, 
     assert any(f["name"] == "from-phone.txt" for f in app.owner.get("/crew/docs/files").json()["files"])
     chip.click()
     page.wait_for_function("() => location.hash.startsWith('#/docs/file/own-')")
+
+
+def test_a_message_sent_before_the_chat_was_read_goes_out(open_: Any) -> None:
+    """On a slow line the box is there before what was said. What you write and attach in that moment is sent, not lost."""
+    page = open_("personal", 390, "tasks")
+    page.wait_for_selector("#page .page--tasks")
+    held: list[Any] = []
+    through: list[bool] = []
+    # what a page asks for together goes in one request, /crew/pack
+    page.route(re.compile(r"/crew/(netie/room$|pack\?.*netie%2Froom)"), lambda r: r.continue_() if through or r.request.method != "GET" else held.append(r))
+    page.evaluate("location.hash = '#/messages/netie'")
+    page.wait_for_selector("#page textarea")
+    for _ in range(60):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    assert held, "the page did not ask for the room"
+    page.locator("#page input[type=file]").first.set_input_files({"name": "early.txt", "mimeType": "text/plain", "buffer": b"Total RM 12.40"})
+    page.locator("#page textarea").first.fill("Look at this early one")
+    page.locator("#page .ms-send").click()
+    page.wait_for_timeout(300)
+    through.append(True)
+    for r in list(held):
+        r.continue_()
+    page.locator("a.nt-file", has_text="early.txt").first.wait_for(timeout=10000)
+    assert "Not sent" not in page.inner_text("#page")
 
 
 def test_a_page_drawn_again_while_it_comes_in_is_the_one_you_get(open_: Any) -> None:

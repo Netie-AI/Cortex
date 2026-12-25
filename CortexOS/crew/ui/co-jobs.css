@@ -65,6 +65,7 @@
 
 /* what needs an answer stands first */
 .jb-asks { display: grid; gap: 14px; } .jb-ask__w { display: flex; align-items: center; gap: 9px; margin: 0 0 10px; } .jb-ask__w b { font-weight: 500; } .jb-ask__w span:last-child { color: var(--mute); } .jb-ask :is(.ask-q, .ask-y) { max-width: 760px; }
+@media (max-width: 760px) { .jb-ask__w { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 9px; } .jb-ask__w > :first-child:not(:only-child) { grid-row: span 2; } }   /* who asks, and under it for which step */
 .jb-odds { display: grid; gap: 14px; } .jb-odd { max-width: 760px; padding: 16px 18px 18px; border-radius: 6px 16px 16px 6px; background: var(--ask-soft); box-shadow: inset 4px 0 0 var(--ask-dot); } .jb-one .jb-odd h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; color: var(--ink); font-size: var(--s-talk); } .jb-odd h3 small { color: var(--ask); font-size: var(--s-table); font-weight: 400; } .jb-odd__s { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 0 0 6px; } .jb-odd__s b { font-weight: 500; } .jb-odd__s .plain { text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; } .jb-odd ul { margin: 0 0 16px; padding-left: 20px; } .jb-odd li { padding: 2px 0; overflow-wrap: anywhere; }
 
 /* ---- the plan. What stands side by side runs side by side; a thread leads to what waits for it ---- */
