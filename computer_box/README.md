@@ -58,6 +58,11 @@ that would hurt. Many pages load their content by POST; those need a yes too, so
 - Frames of other websites and shadow DOM work. Pages with more than 40,000 parts are shown as text without refs. Drawings on a canvas are not seen as text.
 - Password, card and code boxes: only a person fills them. What was typed there is remembered in memory only, to cover it wherever it shows up later. A box
   that looks like none of these and is one is not known as secret.
+- `{"do": "fill_secret", "ref", "site", "value"}` types a secret Crew already approved: the element (iframe or shadow root), its frame's
+  live https host must equal `site` exactly, checked at fill time, after any redirect. It types only, never submits, and answers
+  `{"did": "filled"}` or `{"did": "refused, because ..."}` - never a Refusal, so the value is never on an error path. The value joins the
+  covered set at once and is dropped once typed.
+- `POST /forget {"site": "..."}` clears that host's cookies and storage from this one profile, and nothing else.
 - While a person has the computer, their own presses are sent at once, for 20 seconds after each press.
 - A box must not run as root, and starts only with a token file of 32 letters or more.
 - Chromium's own sandbox is on when the server allows user namespaces (`"sandbox": true` in `/state`). Some Ubuntu versions forbid them; then the container alone holds it.
