@@ -98,7 +98,7 @@ def test_home_stands_with_an_item_of_every_part_at_once(app: Joined, browser: An
 
 
 BREAK = {
-    "questions": "Which supplier first?", "approvals": "Desk Helper needs your yes", "work": "Late thing", "mail": "News for you",
+    "questions": "Which supplier first?", "approvals": "Desk Helper needs your OK", "work": "Late thing", "mail": "News for you",
 }  # fmt: skip
 
 
