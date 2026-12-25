@@ -31,6 +31,7 @@ from CortexOS.crew import (
     netie_brain,
     netie_loop,
     questions,
+    suite,
     team_room,
 )
 from CortexOS.crew import llm as llm_mod
@@ -321,16 +322,17 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             noted.setdefault(r["source_ref"], []).append({"id": r["id"], "text": r["text"]})
         out: list[dict[str, Any]] = []
         done: list[dict[str, Any]] = []
+        used: list[tuple[str, dict[str, Any]]] = []
         began: Any = None
         for m in crew.store.list_messages(space, limit=10_000)[-SHOWN * 6 :]:
             if m["id"] in later:
                 continue
             row = {"id": m["id"], "seq": m["seq"], "at": m["created_at"], "text": m["content"], "me": False}
             if m["role"] == "tool":
-                _add(done, m)
+                _add(done, m, used)
                 continue
             if m["role"] == "user":
-                done, began = [], m["created_at"]
+                done, used, began = [], [], m["created_at"]
                 by = writers.get(m["id"], {"person_id": ALONE, "name": ALONE})
                 row |= {"kind": "person", "who": by["name"], "me": by["person_id"] == me.id, "noted": noted.get(m["id"], [])}
                 if sent := _SENT.search(row["text"]):
@@ -345,8 +347,8 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             elif m["role"] == "assistant":
                 text, _cut = team_room._said(m["content"])
                 start, end = team_room._when(began), team_room._when(m["created_at"])
-                row |= {"kind": "netie", "who": NETIE, "text": _FILE.sub("", text).strip(), "files": list(dict.fromkeys(_FILE.findall(m["content"]))), "did": done[-20:], "seconds": max(0, int((end - start).total_seconds())) if start and end else 0}
-                done = []
+                row |= {"kind": "netie", "who": NETIE, "text": _FILE.sub("", text).strip(), "files": list(dict.fromkeys(_FILE.findall(m["content"]))), "did": done[-20:], "asked": suite.asked(used, text), "seconds": max(0, int((end - start).total_seconds())) if start and end else 0}
+                done, used = [], []
             elif m["role"] == "system":
                 words = next((w for pattern, w in team_room._NOTES if pattern.search(m["content"] or "")), "")
                 if not words:
@@ -357,11 +359,13 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             out.append(row)
         return out[-SHOWN:]
 
-    def _add(done: list[dict[str, Any]], m: dict[str, Any]) -> None:
-        """One finished step, with a tick or a cross. The same one twice in a row is one."""
+    def _add(done: list[dict[str, Any]], m: dict[str, Any], used: list[tuple[str, dict[str, Any]]] | None = None) -> None:
+        """One finished step, with a tick or a cross. The same one twice in a row is one. ``used`` keeps each that worked, with what it was given."""
         meta = m.get("meta") or {}
-        tool = str(meta.get("tool") or "").split(".")[-1]
-        line = helper_chat.did(tool, meta.get("args") if isinstance(meta.get("args"), dict) else {}, str(m["content"] or ""))
+        tool, args = str(meta.get("tool") or "").split(".")[-1], meta.get("args") if isinstance(meta.get("args"), dict) else {}
+        line = helper_chat.did(tool, args, str(m["content"] or ""))
+        if used is not None and line and line["ok"]:
+            used.append((tool, args))
         if line and not (done and done[-1]["text"] == line["text"] and done[-1]["ok"] == line["ok"]):
             done.append(line)
 

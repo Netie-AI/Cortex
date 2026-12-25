@@ -15,6 +15,11 @@ a.menu__i { text-decoration: none; }
 @media (pointer: coarse), (max-width: 760px) { .menu__i:focus:not(:focus-visible) .sw__i { background: var(--raise); color: var(--ink); } .menu__i:focus:not(:focus-visible) .sw__i.is-here { background: var(--fill); color: var(--on-fill); } .menu__i:focus:not(:focus-visible) :is(.sw__w.is-down, .sw__w small, .sw__i.is-down) { color: var(--mute); } }
 .sw__n { flex: none; min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--ask-dot); color: #2a1a00; font-size: 12px; font-weight: 500; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
 
+/* ---- from a figure to its question in DMS: quiet, beside where the figure is from ---- */
+.in-dms { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; color: var(--mute); font-size: var(--s-table); text-decoration: none; } .in-dms .ico { width: 13px; height: 13px; } .in-dms:hover { color: var(--ink); text-decoration: underline; } .in-dms[data-late] { visibility: hidden; }
+.fig__foot > .in-dms { margin-right: auto; } .figs > :is(.fig__foot, .in-dms) { grid-column: 1 / -1; justify-self: start; margin: 0; } .nt-m .in-dms { display: flex; width: fit-content; }
+@media (pointer: coarse), (max-width: 760px) { .in-dms { min-height: 44px; } }
+
 /* ---- the owner's page ---- */
 .page--suite { max-width: 980px; }
 .sw__r, .sw__top { position: relative; display: grid; grid-template-columns: 24px 32px minmax(0, 1fr) 130px 64px 32px; align-items: center; gap: 0 12px; min-height: 60px; border-bottom: 1px solid var(--line); background: var(--sheet); }

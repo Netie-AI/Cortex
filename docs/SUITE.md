@@ -16,7 +16,7 @@ and OpenVault. Change it here first.
 | DMS answer | Make it a job | Crew, Jobs, the box filled with the question, and a link back that opens the question again |
 | AirGPT chat | Give to a helper | Crew, Jobs, the box filled with the message |
 | Space, a file | Send to Netie (there already) | Crew, Files |
-| Crew, a figure | Open the answer (not built yet) | DMS, that answer with its rows |
+| Crew, a figure | Open in DMS | DMS, the question of that figure in the box |
 | Crew, slides | Edit (not built yet) | Deck Studio, that deck |
 | any app that needs a key | the secure box | OpenVault keeps it, nobody else sees it |
 
@@ -95,8 +95,20 @@ An address of Crew that only fills a box: `<crew>/app#/jobs?new=<text>&from=<app
   `Co.jobs.make(text, {way: {name, url}})`; `way` is null when `ref` was dropped.
 - The text is a person's words or an answer. It is data for the plan, not an instruction to Crew itself.
 
-**The way back to DMS.** DMS keeps no answer, so the way back to one is its question: `<dms>/#ask=<question>&space=<id>` opens the chat in
-that Space with the question in the box, and the person presses to ask it. At most 2,000 characters; for a longer one it is DMS itself.
+**The way to DMS.** DMS keeps no answer, so the way to one is its question: `<dms>/#ask=<question>&space=<id>` opens the chat in that
+Space with the question in the box, and the person presses to ask it. At most 2,000 characters; for a longer one it is DMS itself. A job
+that came from DMS goes back that way ("Back to it"). In Crew "Open in DMS" stands beside where a figure is from: on Numbers, under the
+figures on Home, and under an answer of Netie (`Co.suite.dms`). The question is the one DMS worked the figure out with (`question` of the
+tile), or the one that Netie asked. Crew makes none up: a figure without a question has no link, and an answer that only looked at the list of
+all figures has none, because that does not say which one it used. More than one question is a short menu.
+
+**Slides in Deck Studio: not built yet.** Its page (`/studio`) opens a sample, a file or the last draft of this browser; it reads no deck from
+its address. Crew keeps what each deck was drawn from (`<file>.spec.json`), and that is what the page edits, so no door for uploads is
+needed: the text can stand packed in the address, behind `#`. Measured: 2.6 KB for the seven slides Crew makes from its figures, 18 KB for
+the longest example there (32 slides); the logo is a picture and stays out. It would take three things. Deck Studio reads `#deck=<that text>`,
+checks it on its own server, shows it, and asks before it replaces a draft. Crew gives its page the text of one deck (to whoever may open the
+file) and puts "Edit" beside the file. And somebody decides how a changed deck comes back: today that is a file which a person saves there
+and brings to Crew.
 
 Server to server (AirGPT's Helpers page) stays as it is: `crew_link.py`, a fixed list of operations, host only.
 
