@@ -270,7 +270,7 @@ const Look = globalThis.Look = (() => {
   }
   /* Filled anew while it stands open, it goes on where it was: what is in it is read again, and half a sentence stays in the box. */
   dock.mount = (fn) => {
-    const was = dock.isOpen ? part : null, words = was?.field?.value || "", held = !!was?.field && doc.activeElement === was.field; was?.closed?.(); fill = fn; part = null; own = fn !== plainDock; if (!dock.isOpen) return;
+    const was = dock.isOpen ? part : null, words = was?.field?.value || "", held = !!was && doc.activeElement === (was.field || $("dock")); was?.closed?.(); fill = fn; part = null; own = fn !== plainDock; if (!dock.isOpen) return;
     build(); part?.opened?.(); if (words) part?.ask?.(words); else if (held) part?.field?.focus({ preventScroll: true });
   };
   dock.open = (text) => {

@@ -12,7 +12,7 @@
       document.body.append(bar);
       document.body.style.height = `calc(100dvh - ${bar.offsetHeight}px)`;   /* the app ends where the line begins, so it covers nothing */
     }
-    if (!me) return;
+    if (!me) { if (said) Co.access = null; return; }   /* sign-in is off. While it is undefined, the page was not told who this is */
     Co.access = me;
     if (me.role === "viewer") { document.body.classList.add("read-only"); document.getElementById("barAdd")?.classList.add("writes"); }
     const hidden = (page) => (!me.money && !MONEY_PAGES.includes(page) && !(page === "activity" && me.activity)) || (!me.activity && LOG_PAGES.includes(page));

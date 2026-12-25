@@ -7,9 +7,11 @@ import os
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import pytest
 
+from CortexOS.crew import edition
 from tests.crew_joined import Joined
 from tests.crew_netie_fake import call
 from tests.test_crew_links_ui import browser  # noqa: F401
@@ -19,6 +21,7 @@ pytest_plugins = ["tests.test_crew.conftest"]
 SHOTS = os.environ.get("CREW_TEST_SHOTS", "")
 PHONE = {"wide": 390, "high": 844, "has_touch": True, "is_mobile": True}
 BOX = ".ms-chat .nt-write textarea"
+PAYROLL = {"name": "payroll.txt", "mimeType": "text/plain", "buffer": b"Ben Member RM 4,000"}
 
 
 class Window:
@@ -192,9 +195,10 @@ def test_one_person_alone_sees_one_row_until_a_second_one_comes(app: Joined, win
     assert olga.page.inner_text("#dock .dock__top h2") == "Netie"
 
     app.ben = app.join("member", "Ben Member")
+    olga.page.locator(".ms-chat input[type=file]").first.set_input_files(PAYROLL)
     olga.write("How much do we pay Ben?")  # the page does not know of Ben yet, and he would read it
     olga.until("document.querySelector('.ms-chat .nt-m--me.is-failed')?.innerText.includes('Others can read this chat now')")
-    assert "How much" not in str(said(room(app.ben)))
+    assert "How much" not in str(said(room(app.ben))) and "payroll" not in app.ben.get("/crew/docs/files").text
     olga.page.fill("#dock textarea", "Half written")
     olga.page.evaluate("Co.netie.pulse()")  # it asks each minute, and whenever something happens
     olga.until("[...document.querySelectorAll('.ms-list a b')].map((b) => b.textContent).join() === 'Netie,Everyone'")
@@ -212,6 +216,27 @@ def test_one_person_alone_sees_one_row_until_a_second_one_comes(app: Joined, win
     olga.go("messages/netie")
     olga.until("document.querySelector('.ms-chat .ms-name h2').textContent.trim() === 'Everyone'")
     assert olga.page.input_value(BOX) == ""
+
+
+def test_what_goes_into_the_panel_is_never_for_everyone(app: Joined, win: Any) -> None:
+    """Ben comes while Olga writes to Netie in the panel, and her page does not know of him yet."""
+    for who in (app.ben, app.ann, app.vic):
+        app.owner.delete(f"/crew/signin/people/{person_id(who)}")
+    olga = win(app.owner)
+    olga.go("tasks", ".page--tasks")
+    olga.page.keyboard.press("Control+j")
+    olga.page.wait_for_selector("#dock .ms-hello")
+    app.ben = app.join("member", "Ben Member")
+    app.model.room = ["I read it."]
+    olga.page.locator("#dock input[type=file]").first.set_input_files(PAYROLL)
+    olga.page.fill("#dock textarea", "What do we pay Ben?")
+    olga.page.locator("#dock .ms-send").click()
+    olga.until("document.querySelector('#dock .say-in').innerText.includes('I read it') && document.querySelector('#dock .dock__top h2').textContent.includes('Only you see this')")
+    assert "pay Ben" in str(said(room(app.owner, "me")))
+    assert said(room(app.ben)) == [] and "payroll" not in app.ben.get("/crew/docs/files").text
+    olga.shot("own-file-1440")
+    olga.page.locator("#dock button.nt-file", has_text="payroll.txt").click()  # it stands in this chat only, and opens from it
+    olga.page.wait_for_selector("dialog >> text=RM 4,000")
 
 
 def test_what_waits_opens_the_chat_where_it_stands(app: Joined, win: Any) -> None:
@@ -253,3 +278,61 @@ def test_old_private_threads_are_behind_the_name(app: Joined, win: Any) -> None:
     ben.until("document.querySelector('.ms-side h2')?.textContent === 'Everyone'")
     assert ben.page.eval_on_selector_all(".ms-side .ms-all__who li > :first-child", "(xs) => xs.map((x) => x.textContent)") == ["Olga Owner", "Ben Member", "Ann Member", "Vic Viewer"]
     assert ben.page.locator(".ms-side [data-part=private]").count() == 0
+
+
+# -- the page learns who is here a moment after it begins ------------------------------------------------
+
+
+SEEN = """(() => { window.panelSaid = []; new MutationObserver(() => { const t = document.querySelector('#dock .say-in')?.innerText || ''; if (t && window.panelSaid.at(-1) !== t) window.panelSaid.push(t); })
+    .observe(document, { subtree: true, childList: true, characterData: true }); })()"""
+
+
+def late(page: Any, *words: str) -> tuple[list[Any], Callable[[], None]]:
+    """Holds the answers to these questions until the second thing it gives is called."""
+    held: list[Any] = []
+    free: list[bool] = []
+    page.route(lambda url: any(w in unquote(url) for w in words), lambda r: r.continue_() if free else held.append(r))
+
+    def go() -> None:
+        free.append(True)
+        for r in held:
+            r.continue_()
+
+    return held, go
+
+
+def test_the_panel_waits_until_it_is_known_who_is_here(app: Joined, win: Any) -> None:
+    """On a computer it stands open when the page begins. It is my own chat from its first word, and half a sentence is still in it."""
+    write(app, app.owner, "For me alone", "Quokka.", thread="me")
+    write(app, app.ben, "Ann, this is for all of us")
+    olga = win(app.owner)
+    olga.go("tasks", ".page--tasks")
+    olga.page.keyboard.press("Control+j")
+    olga.until("document.querySelector('#dock .say-in')?.innerText.includes('Quokka')")
+    olga.page.fill("#dock textarea", "Half a sentence")
+    olga.page.wait_for_timeout(500)
+    olga.page.add_init_script(SEEN)
+    held, go = late(olga.page, "/company/workspace", "/signin/me")
+    olga.page.reload()
+    olga.page.wait_for_selector("#dock .dock__top")
+    olga.page.wait_for_timeout(1500)
+    assert held and olga.page.locator("#dock textarea").count() == 0, "nobody writes before it is known who reads it"
+    go()
+    olga.until("document.querySelector('#dock .say-in')?.innerText.includes('Quokka')")
+    assert olga.page.input_value("#dock textarea") == "Half a sentence"
+    olga.page.wait_for_timeout(900)
+    assert not [t for t in olga.page.evaluate("window.panelSaid") if "for all of us" in t]
+    assert "Only you see this" in olga.page.inner_text("#dock .dock__top h2")
+
+
+def test_a_start_that_was_not_told_who_is_here_promises_nothing(app: Joined, win: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    write(app, app.owner, "For me alone", "Quokka.", thread="me")
+    write(app, app.ben, "Ann, this is for all of us")
+    olga = win(app.owner)
+    asked: list[Path] = []
+    monkeypatch.setattr(edition, "several", lambda folder: asked.append(folder) or 1 / 0)  # only the first question of the page fails
+    olga.page.add_init_script("new MutationObserver(() => { if (/Only you and Netie/.test(document.querySelector('.ms-list')?.innerText)) window.promised = true; }).observe(document, { subtree: true, childList: true })")
+    olga.go("messages")
+    olga.until("[...document.querySelectorAll('.ms-list a b')].map((b) => b.textContent).join() === 'Netie,Everyone'")
+    olga.until("document.querySelector('.ms-chat .say-in').innerText.includes('Quokka')")
+    assert asked and olga.head() == ("Netie", "Only you see this") and not olga.page.evaluate("window.promised")

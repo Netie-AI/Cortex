@@ -127,14 +127,17 @@
   /* ---- the talk: my own chat, the room, a private thread, or the dock. One class, two sizes. Its parts are those of every chat (co-say.js) ---- */
   class Talk {
     constructor({ thread = "", small = false } = {}) {
-      /* What was half written to Netie stays with my own chat, also from the time when nobody else worked here. */
-      const T = Co.say, key = !thread && Co.several ? "netie/all" : thread && thread !== "me" ? "netie/t/" + thread : "netie"; Object.assign(this, { T, key, thread, small, lines: new Map(), cards: new Map(), view: null, own: [], words: "", mark: "", came: false });
+      const T = Co.say, talk = this; Object.assign(this, { T, room: thread, small, lines: new Map(), cards: new Map(), view: null, of: null, own: [], words: "", mark: "", came: false }); this.box = this.key;
       this.log = new T.Log({ cls: "nt-log", label: this.title, end: () => this.saw() });
       this.next = new T.Next({ base: () => "/bots/" + enc(this.view.space_id), busy: () => this.busy, back: (t) => this.write.fill(t, { add: true }), told: () => this.load().catch(() => {}) });
-      this.write = new T.Box({ key, k: small ? "dock-say" : "room-say", cls: "nt-write", place: this.hint, next: this.next, send: (m) => this.send(m), works: () => this.busy && !!(this.view?.run_id || this.own.some((m) => m.asks)), stop: () => this.halt(), can: () => this.can() });
+      this.write = new T.Box({ get key() { return talk.box; }, k: small ? "dock-say" : "room-say", cls: "nt-write", place: this.hint, next: this.next, send: (m) => this.send(m), works: () => this.busy && !!(this.view?.run_id || this.own.some((m) => m.asks)), stop: () => this.halt(), can: () => this.can() });
       this.el = h("section", { class: "nt-talk" + (small ? " nt-talk--small" : "") }, this.log.el, h("div", { class: "nt-foot" }, this.next.el, this.write.el)); Look.onMenu(this.log.in, (el) => el.menu?.(), "[data-say]");
     }
     get say() { return this.write.text; }
+    /* The panel is where I am alone with Netie: my own chat, where others work here too. */
+    get thread() { return this.small && Co.myNetie().endsWith("/me") ? "me" : this.room; }
+    /* Whose half-written words these are. What was written to Netie alone stays with my own chat, also when a second person comes. */
+    get key() { return this.all ? "netie/all" : this.thread && this.thread !== "me" ? "netie/t/" + this.thread : "netie"; }
     /* The room of everyone: people write to each other, and Netie answers when it is asked. */
     get all() { return !this.thread && !!(this.view ? this.view.several : Co.several); }
     get title() { return this.all ? "Everyone" : this.thread ? "Only you and Netie" : "Chat with Netie"; }
@@ -147,12 +150,13 @@
     load() { return this.busy_ ? this.next_ ??= this.busy_.catch(() => {}).then(() => { this.next_ = null; return this.load(); }) : this.busy_ = this.read().finally(() => { this.busy_ = null; }); }
     async read() {
       try {
-        const v = await api("/netie/room" + (this.thread ? "?thread=" + enc(this.thread) : ""), this.view ? { cache: "no-store" } : {}), other = this.view && this.view.space_id !== v.space_id;
+        const to = this.thread, v = await api("/netie/room" + (to ? "?thread=" + enc(to) : ""), this.view ? { cache: "no-store" } : {}), other = this.view && this.view.space_id !== v.space_id;
+        who(v.several, this); if (this.thread !== to) return await this.read();
         if (other) { this.lines.clear(); this.cards.clear(); this.view = null; }   /* a second person came to work here, so "me" is a chat of my own now */
-        const had = this.view, knew = new Set((had?.messages || []).map((m) => m.id)), fresh = v.messages.filter((m) => m.kind !== "note" && !m.me && (had ? !knew.has(m.id) : v.seen && m.seq > v.seen)); this.view = v; if (!v.doing) this.words = ""; this.say.placeholder = this.hint; this.log.box.setAttribute("aria-label", this.title); if (other && this.off) this.hear();
+        const had = this.view, knew = new Set((had?.messages || []).map((m) => m.id)), fresh = v.messages.filter((m) => m.kind !== "note" && !m.me && (had ? !knew.has(m.id) : v.seen && m.seq > v.seen)); this.view = v; this.of = to; if (this.box !== this.key) { this.box = this.key; this.write.turn(); } if (!v.doing) this.words = ""; this.say.placeholder = this.hint; this.log.box.setAttribute("aria-label", this.title); if (other && this.off) this.hear();
         if (fresh.length && !this.mark && (!had || this.came || document.hidden || !(this.log.pinned || this.log.waits))) this.mark = fresh[0].id; this.came = false; if (had && !this.log.pinned) this.log.fresh += fresh.length; this.draw();
         if (!had) { const at = this.mark && this.lines.get("new")?.el; if (at && !this.small) this.log.show(at); else this.log.follow(); } else if (fresh.length && this.log.pinned) { this.log.tail = (this.mark === fresh[0].id && !this.small && this.lines.get("new") || this.lines.get(fresh[0].id))?.el; this.log.settle(); } this.changed?.(v); this.saw();
-      } catch (e) { if (!this.view) throw e; }
+      } catch (e) { if (!this.view || this.of !== this.thread) throw e; }
     }
     saw() { const v = this.view; if (!v || document.hidden || !this.log.box.isConnected || !(this.log.pinned || this.log.atEnd()) || (this.told || 0) >= v.seq || v.seen >= v.seq || this.T.viewer()) return; this.told = v.seq; post_(`/bots/${enc(v.space_id)}/seen`, { seq: v.seq }).catch(() => {}); }
     show(id) { const el = document.getElementById(id)?.closest(".say-in > *"); if (el) this.log.show(el); }
@@ -208,24 +212,27 @@
     }
     about(c) { this.where = c?.name ? { kind: c.kind, name: c.name, id: c.id } : null; }
     send({ text, files }) {
-      const m = { id: "own" + ++ownN, text, files, where: this.where, state: "", why: "", names: [] }; m.asks = !this.all || /\bnetie\b/i.test(text); m.knew = this.view && new Set([...this.view.messages, ...this.view.next].map((x) => x.id)); this.mark = ""; this.own.push(m); return this.give(m, true);
+      const m = { id: "own" + ++ownN, text, files, where: this.where, state: "", why: "", names: [], alone: !this.all };   /* alone: written where nobody else reads, and it goes nowhere else */
+      m.asks = !this.all || /\bnetie\b/i.test(text); m.knew = this.view && new Set([...this.view.messages, ...this.view.next].map((x) => x.id)); this.mark = ""; this.own.push(m); return this.give(m, true);
     }
     async give(m, first) {
       m.lost = this.own.slice(0, this.own.indexOf(m)).some((x) => x.lost); m.next = !m.lost && this.busy && m.asks; this.halted = false; m.state = m.lost ? "failed" : "sending"; m.why = ""; this.draw();
       if (first) { if (this.lines.has(m.id)) this.log.lead(this.lines.get(m.id).el); else this.log.follow(); } if (m.lost) { this.T.lost(this, true); return; }
+      let to = this.thread;
       try {
-        let text = m.text; if (!this.view) await this.load();
-        for (const f of m.files.slice(m.names.length)) m.names.push((await api(`/bots/${enc(this.view.space_id)}/files?name=${enc(f.name)}`, { method: "POST", body: f })).path);
+        let text = m.text; if (this.of !== this.thread || m.files.length) await this.load(); to = this.thread;   /* a file goes only where it is known who reads it */
+        if (!m.alone || !this.all) for (const f of m.files.slice(m.names.length)) m.names.push((await api(`/bots/${enc(this.view.space_id)}/files?name=${enc(f.name)}`, { method: "POST", body: f })).path);
         if (m.names.length) text = `${text || this.bare}\n\nFiles: ${m.names.join(", ")}`;
         if (m.where) text += `\n\n(About ${m.where.name}${m.where.id ? ", " + m.where.id : ""})`;
-        const got = await post("/room", { text, thread: this.thread, alone: !this.view?.several }); m.state = "sent"; m.sent = got.id; m.asks = got.answering; this.draw();
+        const got = await post("/room", { text, thread: to, alone: m.alone }); m.state = "sent"; m.sent = got.id; m.asks = got.answering; this.draw();
         if (got.refused.length) said(`Not remembered. ${got.refused[0]} Your message still stands here.`); else if (got.problem) said(got.problem);
         await this.load().catch(() => {}); if (this.halted && this.view?.run_id) await this.halt(); this.own = this.own.filter((x) => x !== m); this.draw();
-      } catch (e) { if (m.state === "sent") { this.own = this.own.filter((x) => x !== m); this.draw(); return; } m.state = "failed"; m.next = false; m.lost = e.status === 0; m.why = e.message; this.draw(); if (m.lost) this.T.lost(this); }
+      } catch (e) { if (m.state === "sent") { this.own = this.own.filter((x) => x !== m); this.draw(); return; } if (e.status === 409) { await this.load().catch(() => {}); if (this.thread !== to) { m.names = []; return this.give(m); } }   /* others work here now, and the panel is my own chat */
+        m.state = "failed"; m.next = false; m.lost = e.status === 0; m.why = e.message; this.draw(); if (m.lost) this.T.lost(this); }
     }
     async halt() { const id = this.view?.run_id; this.halted = true; this.draw(); if (!id) return; try { await api(`/runs/${enc(id)}/cancel`, { json: {} }); } catch (e) { said(e.message); } await this.load(); this.halted = false; this.draw(); }
-    hear() { this.off?.(); const space_ = this.view?.space_id; this.off = live.on(Object.assign(() => this.load(), { space: space_, words: (space, t) => { if (space !== this.view?.space_id || !this.view.doing) return; this.words += t; this.paint ||= requestAnimationFrame(() => { this.paint = 0; if (this.live?.el.isConnected) this.now(); }); }, spoke: (space) => { if (space === this.view?.space_id) this.words = ""; } }), space_); }
-    start() { this.hear(); this.beat = setInterval(() => { if (!document.hidden && this.view?.doing) this.load(); }, 1500); this.look = this.T.back(this); document.addEventListener("visibilitychange", this.look); }
+    hear() { this.off?.(); const space_ = this.view?.space_id; this.off = live.on(Object.assign(() => this.load().catch(() => {}), { space: space_, words: (space, t) => { if (space !== this.view?.space_id || !this.view.doing) return; this.words += t; this.paint ||= requestAnimationFrame(() => { this.paint = 0; if (this.live?.el.isConnected) this.now(); }); }, spoke: (space) => { if (space === this.view?.space_id) this.words = ""; } }), space_); }
+    start() { this.hear(); this.beat = setInterval(() => { if (!document.hidden && this.view?.doing) this.load().catch(() => {}); }, 1500); this.look = this.T.back(this); document.addEventListener("visibilitychange", this.look); }
     /* Left, not thrown away: it is there at once the next time, where you were in it. */
     end() { this.off?.(); this.off = null; clearInterval(this.beat); document.removeEventListener("visibilitychange", this.look); this.write.end(); this.log.leave(); this.mark = ""; }
     come() { this.draw(); if (!this.view) return; this.came = true; this.log.come(); }
@@ -244,7 +251,7 @@
 
   /* ---- the pages under Netie ---- */
   const TABS = [["", "Chat"], ["work", "Workflows"], ["known", "What it knows"], ["rules", "Instructions"], ["limits", "Limits"]];
-  const tabs = (now) => Co.tabs("Netie", TABS.map(([k, t]) => [k, t, "#/" + (k ? "netie/" + k : Co.myNetie())]), now);
+  const tabs = (now) => Co.tabs("Netie", TABS.map(([k, t]) => [k, t, "#/" + (k ? "netie/" + k : "messages/netie/me")]), now);
   const top = (now, ...more) => h("header", { class: "nt-top" }, tabs(now), more);
   /* On a phone the tabs scroll sideways: the one that is open must be in sight. */
   new MutationObserver(() => { const t = document.querySelector(".nt-top .switch"), a = t?.querySelector("[aria-current]"); if (a && t.scrollWidth > t.clientWidth && !t.dataset.set) { t.dataset.set = "1"; t.scrollLeft = a.offsetLeft - t.offsetLeft - 60; } }).observe(document.documentElement, { childList: true, subtree: true });
@@ -321,29 +328,38 @@
   Co.netie = { drawn: { slides: slidesDraft, steps: lineMap }, Talk, live, pulse, get chats() { return state?.chats || []; }, api: (path, opt) => api("/netie" + path, opt), post, pages: TABS.slice(1) };
 
   /* ---- the dock, Today and the tile ---- */
-  let dock = null, dockFor = "", state = null, asking = null, again_ = null;
+  let dock = null, state = null, asking = null, again_ = null;
+  /* Every answer about Netie's chats says whether others work here too. When the second person came, or the last other one left, the
+     chat on the page and the one in the panel are read again. A page that was not told at its start looks where it is anew. */
+  function who(several, by) {
+    if (Co.several === several) return; const told = Co.several !== null, on = Co.chat.open?.talk; Co.several = several; if (dock?.talk !== by) dock?.again();
+    if (Co.route().page === "messages" && !told) Co.refresh(); else if (on && on !== by) on.load().catch(() => {}); Co.chat.here?.rooms();
+  }
   /* What the menu, Home and the list of Chat show of Netie. Who asks while one answer is on its way gets the next one. */
   function pulse() { return asking ? again_ ??= asking.then(() => { again_ = null; return pulse(); }) : asking = look_().finally(() => { asking = null; }); }
   async function look_() {
     if (document.body.classList.contains("no-company") || (Look.inside && Co.route().page !== "messages")) return;
     const now = Look.dock?.now || {};
     try { state = await api("/netie/dock" + Co.qs({ page: now.page, record: now.name ? now.id : "" })); } catch { return; }
-    for (const c of state.chats) live.open(c.space_id); if (Co.several !== state.several) { Co.several = state.several; Co.chat.open?.talk?.load().catch(() => {}); } if (dockFor !== Co.myNetie()) Look.dock?.mount(dockPart); Co.chat.here?.rooms(); Co.chat.count();   /* the second person came, or left, or the panel stood open before that was known */
+    for (const c of state.chats) live.open(c.space_id); who(state.several); Co.chat.here?.rooms(); Co.chat.count();
     if (Look.inside) return; Look.ready?.(state.cards.map(ready)); if (Look.mood !== "listening") Look.state?.(state.state); dock?.draw(state);
   }
   const picture = (c) => { const d = c.draft; if (!d) return null; if (d.form === "table") return { kind: "rows", title: d.title, columns: d.columns.slice(0, 4).map((x) => cap(x.name)), rows: d.rows.slice(0, 4).map((r) => r.slice(0, 4).map(nice)), note: `${d.total} rows` }; if (d.form === "slides") { const s = d.slides.find((x) => x.bars) || d.slides[0]; return { kind: "slide", title: s.title, points: (s.bars?.values || []).map((v, i) => ({ label: s.bars.names[i] || "", value: v })), note: `${d.slides.length} slides` }; } return { kind: "text", title: d.title, text: d.body || d.text || (d.nodes || []).map((n) => n.text).join(". ") || [...(d.added || [])].join(". ") }; };
   const ready = (c) => ({ id: c.id, title: c.title, why: c.why, basis: c.draft?.source || c.based.join(", "), learned: c.used.map((u) => u.text).join(", "), picture: picture(c), to: c.private ? Co.myNetie() : "messages/netie", open: () => { Co.go(c.private ? Co.myNetie() : "messages/netie"); setTimeout(() => document.getElementById("card-" + c.id)?.scrollIntoView({ block: "start" }), 500); }, good: () => post(`/cards/${c.id}/answer`, { answer: "good" }), change: (words) => post(`/cards/${c.id}/answer`, { answer: "change", words }), not: () => post(`/cards/${c.id}/answer`, { answer: "no" }) });
 
+  const dockTop = (d, own) => h("header", { class: "dock__top" }, tileOf("still", 26, true), h("h2", {}, "Netie", own), h("a", { class: "icon", href: "#/messages/netie/me", "aria-label": "Open the chat", title: "Open the chat" }, Look.icon("open")), h("button", { type: "button", class: "icon", "aria-label": "Close Netie", title: "Close", onclick: d.close }, Look.icon("close")));
+  /* It may stand open from the start. Until it is known who works here nobody can say whose chat this is, so it holds its place and takes no words. */
+  function dockSoon(root, d) { root.append(dockTop(d), h("div", { class: "nt-talk nt-talk--small" }, h("div", { class: "say-wrap" }, Co.say.bones()))); return { ask: (t) => Co.known.then(() => d.open(t)) }; }
   function dockPart(root, d) {
-    const mine = dockFor = Co.myNetie(), own = mine.endsWith("/me"), talk = new Talk({ small: true, thread: own ? "me" : "" }), about = h("p", { class: "dock__about mute" }), ideas = h("div", { class: "nt-ideas" });
-    root.append(h("header", { class: "dock__top" }, tileOf("still", 26, true), h("h2", {}, "Netie", own && h("small", {}, "Only you see this")), h("a", { class: "icon", href: "#/" + mine, "aria-label": "Open the chat", title: "Open the chat" }, Look.icon("open")), h("button", { type: "button", class: "icon", "aria-label": "Close Netie", title: "Close", onclick: d.close }, Look.icon("close"))), about, talk.el);
+    const talk = new Talk({ small: true }), own = h("small", { hidden: talk.thread !== "me" }, "Only you see this"), about = h("p", { class: "dock__about mute" }), ideas = h("div", { class: "nt-ideas" });
+    root.append(dockTop(d, own), about, talk.el); talk.changed = (v) => { own.hidden = !v.private; };
     talk.next.el.before(ideas); talk.write.takes(root); talk.drawn = () => { ideas.hidden = talk.busy; }; let on = false;
     talk.say.addEventListener("focus", () => Look.mood === "still" && Look.state("listening")); talk.say.addEventListener("blur", () => Look.mood === "listening" && Look.state(state?.state || "still"));
-    dock = { draw(s) { ideas.replaceChildren(...(talk.say.value ? [] : s.suggestions.map((t) => btn(t, () => talk.send({ text: t, files: [] }), { class: "btn--small" })))); } };
+    dock = { talk, again() { if (on) talk.load().catch(() => {}); }, draw(s) { ideas.replaceChildren(...(talk.say.value ? [] : s.suggestions.map((t) => btn(t, () => talk.send({ text: t, files: [] }), { class: "btn--small" })))); } };
     return { field: talk.say, opened: () => { if (!on) { on = true; talk.come(); talk.load().then(() => on && talk.start(), () => {}); } pulse(); }, closed: () => { if (on) { on = false; talk.end(); } }, attach: (file) => talk.write.add([file]), context(c) { talk.about(c); about.textContent = c.name ? "About " + c.name : ""; pulse(); }, ask: (t) => talk.write.fill(t) };
   }
   if (Look.dock) {
-    Look.dock.mount(dockPart); live.on(pulse); setTimeout(pulse, 600); setInterval(() => { if (!document.hidden) pulse(); }, 60000);
+    Look.dock.mount(dockSoon); Co.known.then(() => Look.dock.mount(dockPart)); live.on(pulse); setTimeout(pulse, 600); setInterval(() => { if (!document.hidden) pulse(); }, 60000);
   }
   /* For the Numbers page: a person looked at a figure. Its id and columns only. */
   Co.sawFigure = (id, columns) => { post("/step", { does: "figure", what: id, columns }).catch(() => {}); };

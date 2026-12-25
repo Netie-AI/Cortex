@@ -67,8 +67,8 @@
   const HELD = "!";   /* after a key: words that waited for the connection when the app was closed. They come back in the box */
   const Drafts = (() => {
     const KEY = "netie:drafts", me = () => String(Co.access?.id || ""), store = (v) => { try { if (v) localStorage.setItem(KEY, v); else localStorage.removeItem(KEY); } catch { /* a private window keeps them until it is closed */ } }; let all = null, whose = null, wait = 0;
-    const read = () => { if (all && whose === me()) return all; whose = me(); all = {}; try { const v = JSON.parse(localStorage.getItem(KEY) || "null"); if (v?.who === whose) all = v.of || {}; else if (v) store(""); } catch { /* unreadable, so there are none */ } for (const k of Object.keys(all).filter((x) => x.endsWith(HELD))) { const to = k.slice(0, -1); all[to] = [all[k], all[to]].filter(Boolean).join("\n\n"); delete all[k]; } return all; };
-    const keep = () => { clearTimeout(wait); wait = 0; const of = Object.entries(read()).slice(-40); store(of.length ? JSON.stringify({ who: whose, of: Object.fromEntries(of) }) : ""); };
+    const read = () => { if (all && whose === me()) return all; whose = me(); all = {}; try { const v = JSON.parse(localStorage.getItem(KEY) || "null"); if (v?.who === whose) all = v.of || {}; else if (v && Co.access !== undefined) store(""); } catch { /* unreadable, so there are none */ } for (const k of Object.keys(all).filter((x) => x.endsWith(HELD))) { const to = k.slice(0, -1); all[to] = [all[k], all[to]].filter(Boolean).join("\n\n"); delete all[k]; } return all; };
+    const keep = () => { clearTimeout(wait); wait = 0; if (Co.access === undefined) return; const of = Object.entries(read()).slice(-40); store(of.length ? JSON.stringify({ who: whose, of: Object.fromEntries(of) }) : ""); };
     addEventListener("pagehide", () => { if (wait) keep(); });
     return { get: (k) => read()[k] || "", set(k, v) { const a = read(); if ((a[k] || "") === v) return; delete a[k]; if (v.trim()) a[k] = v; clearTimeout(wait); wait = setTimeout(keep, 300); } };
   })();
@@ -300,6 +300,8 @@
       this.halt.hidden = !works; this.halt.classList.toggle("is-small", full); this.go.hidden = works && !full; this.go.classList.toggle("is-on", full); this.go.setAttribute("aria-label", works ? "Send, it reads it next" : "Send"); if (this.mic) this.mic.hidden = full && phone() && !this.ear;
     }
     keep() { Drafts.set(this.o.key, this.text.value); }
+    /* Another chat has this box now: its own half-written words come into it. */
+    turn() { this.text.value = Drafts.get(this.o.key); this.grow(); }
     fill(text, { add = false } = {}) { const had = this.text.value.trimEnd(); this.text.value = add && had ? had + "\n" + text : text; this.keep(); this.grow(); this.text.focus({ preventScroll: true }); this.text.setSelectionRange(this.text.value.length, this.text.value.length); this.text.dispatchEvent(new Event("input", { bubbles: true })); }
     quote(text) { this.about = text; this.with_(); if (text) this.text.focus({ preventScroll: true }); }
     add(files) {

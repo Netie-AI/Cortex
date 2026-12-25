@@ -19,7 +19,7 @@
   /* Netie's chats that stand over the helpers. Where more than one person works, that is my own chat with it and the room of everyone. */
   const keyFor = (thread) => "netie" + (!thread ? "" : thread === "me" ? "/me" : "/t/" + thread), tops = () => [...new Set([Co.myNetie().slice(9), "netie"])], nameOf = (key) => key === "netie" && Co.several ? "Everyone" : "Netie";
   /* Who reads the room of everyone. First names, unless two people have the same. */
-  const readers = (v) => { if (!v) return ""; const all = [v.me.name, ...v.people.filter((n) => n !== v.me.name)], short = all.map((n) => n.split(" ")[0]), names = ["You", ...(new Set(short).size === all.length ? short : all).slice(1)], most = names.length > 5 ? 4 : names.length; return names.length > most ? `${names.slice(0, most).join(", ")} and ${names.length - most} more` : names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]; };
+  const readers = (v) => { if (!v) return ""; const all = [v.me.name, ...v.people.filter((n) => n !== v.me.name)], short = all.map((n) => n.split(" ")[0]), names = ["You", ...(new Set(short).size === all.length ? short : all).slice(1)], most = names.length > 5 ? 4 : names.length; return names.length > most ? `${names.slice(0, most).join(", ")} and ${names.length - most} more` : names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : "Only you for now"; };
 
   class List {
     constructor() {
@@ -75,10 +75,10 @@
     /* Netie's own chat and the room of everyone, over the helpers. */
     top(key) {
       const all = nameOf(key) === "Everyone", n = Co.netie.chats.find((c) => keyFor(c.thread) === key), st = n?.asks ? "needs_you" : n?.doing ? "working" : "", nw = Co.several && !!n?.new && open?.key !== key && !viewer(), last = n?.last, by = !last || (!all && last.who === "Netie") ? "" : last.me ? "You:" : last.who.split(" ")[0] + ":";
-      return this.row(key, { href: "#/messages/" + key, face: () => all ? h("span", { class: "ms-all" }, icon("helpers")) : Look.face("still", { size: 36, live: true }), name: nameOf(key), sees: [st, n, nw], time: last ? when(last.at) : "", cls: [nw && "is-new", key === tops().at(-1) && "ms-row--netie"].filter(Boolean).join(" "), tag: nw && h("i", { class: "ms-dot" }, h("span", { class: "sr" }, "New message")),
-        says: () => st ? [stateWord(st), st === "working" ? n.doing : n.asks] : n?.cards ? [Co.jobs.state("ready"), `${Co.some(n.cards, "draft")} for you`] : last ? [by && h("i", {}, by), plain(last.text)] : [null, Co.edition === "personal" ? "Your assistant" : !Co.several ? "Only you and Netie" : all ? "Write to all who work here" : "Only you see this"] });
+      return this.row(key, { href: "#/messages/" + key, face: () => all ? h("span", { class: "ms-all" }, icon("helpers")) : Look.face("still", { size: 36, live: true }), name: nameOf(key), sees: [st, n, nw, Co.several], time: last ? when(last.at) : "", cls: [nw && "is-new", key === tops().at(-1) && "ms-row--netie"].filter(Boolean).join(" "), tag: nw && h("i", { class: "ms-dot" }, h("span", { class: "sr" }, "New message")),
+        says: () => st ? [stateWord(st), st === "working" ? n.doing : n.asks] : n?.cards ? [Co.jobs.state("ready"), `${Co.some(n.cards, "draft")} for you`] : last ? [by && h("i", {}, by), plain(last.text)] : [null, Co.edition === "personal" ? "Your assistant" : !Co.several ? Co.several === false && "Only you and Netie" : all ? "Write to all who work here" : "Only you see this"] });
     }
-    mark() { const key = open?.key.startsWith("netie/t/") ? tops()[0] : open?.key || ""; for (const a of this.box.querySelectorAll("a")) a.getAttribute("href") === "#/messages/" + (key.startsWith("netie") ? key : enc(key)) ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current"); }
+    mark() { const key = open?.key.startsWith("netie/") && !tops().includes(open.key) ? tops()[0] : open?.key || ""; for (const a of this.box.querySelectorAll("a")) a.getAttribute("href") === "#/messages/" + (key.startsWith("netie") ? key : enc(key)) ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current"); }
   }
 
   /* ---- a job in the talk: the plan with Start and Change, then the running job, then what came out, all in one place ---- */
@@ -266,7 +266,7 @@
     }
     drawTop() {
       const v = this.view, all = nameOf(this.key) === "Everyone", st = v?.asks?.length ? "needs_you" : v?.doing ? "working" : "";
-      const line = st ? "" : this.thread ? "Only you see this" : all ? readers(v) : "Asks before anything leaves " + (Co.edition === "personal" ? "your computer" : "the company");
+      const line = st ? "" : (v ? v.private : this.thread) ? "Only you see this" : all ? readers(v) : "Asks before anything leaves " + (Co.edition === "personal" ? "your computer" : "the company");
       const was = JSON.stringify([st, line, !!side, all]); if (this.was === was) return; this.was = was; this.name = nameOf(this.key); this.el.setAttribute("aria-label", all ? "Everyone" : "Chat with Netie"); this.face = all ? h("span", { class: "ms-all" }, icon("helpers")) : this.tile ||= Look.face("still", { size: 32, live: true });
       this.top.replaceChildren(h("a", { class: "icon ms-back", href: "#/messages", "aria-label": "Back to the chats" }, icon("back")), nameBtn(this, this.face, this.key.startsWith("netie/t/") ? "Netie, private" : this.name, st, line));
     }
