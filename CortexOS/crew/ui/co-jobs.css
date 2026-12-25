@@ -44,18 +44,13 @@
 .jb-seg { display: inline-flex; flex: none; padding: 2px; border-radius: 9px; background: var(--raise); } .jb-seg button { min-height: 28px; padding: 0 12px; border: 0; border-radius: 7px; background: none; color: var(--mute); font-size: var(--s-table); font-weight: 500; transition: color var(--t-press), background var(--t-press); } .jb-seg button:hover { color: var(--ink); } .jb-seg button[aria-pressed="true"] { background: var(--lift); box-shadow: 0 0 0 1px var(--line); color: var(--ink); }
 
 /* ---- the list ---- */
-.jb-body { position: relative; } .jb-list { container: jb-list / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; padding: 0; list-style: none; } .jb-list > li { min-width: 0; padding: 2px; margin: -2px; content-visibility: auto; contain-intrinsic-size: auto 62px; } .jb-list > li:hover, .jb-list > li:focus-within { content-visibility: visible; }
+.jb-body { position: relative; } .jb-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; padding: 0; list-style: none; } .jb-list > li { min-width: 0; padding: 2px; margin: -2px; }
 .jb-h { display: flex; align-items: center; justify-content: space-between; min-height: 24px; margin: 0 0 8px; } .jb-h h2 { margin: 0; font-size: var(--s-section); } .jb-h small { margin-left: 4px; color: var(--mute); font-size: var(--s-table); font-weight: 500; font-variant-numeric: tabular-nums; } .jb-group { margin-bottom: 28px; } .jb-more { margin: 8px 0 0 -4px; color: var(--main); }
 .jb-find { margin-bottom: 20px; } .filters.jb-find :is(input, select) { height: 36px; min-height: 0; } .jb-none { max-width: 760px; } .jb-none > p { margin: 0 4px 10px; } .jb-none .ms-ideas button { grid-template-columns: minmax(0, 1fr) 18px; min-height: 44px; padding: 8px 4px; font-size: var(--s-talk); }
 
 /* ---- the board: the same cards, in the order a job goes through ---- */
 .jb-lanes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; align-items: stretch; } .jb-lane { min-width: 0; min-height: 52vh; padding: 10px 8px 14px; border-radius: var(--r-lift); background: var(--raise); } .jb-lane .jb-h { margin: 0 6px 8px; } .jb-lane__0 { margin: 4px 6px; color: var(--mute); font-size: var(--s-table); }
-.jb-lane .jb-list > li { contain-intrinsic-size: auto 165px; } .jb-over { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0 0; } .jb-over .btn { color: var(--mute); } .jb-tabrow { display: none; }
-/* A card that nobody has seen yet is as high as most of its kind. With one guess for all of them what stands under 80 cards went down by
-   1,400 px when they were drawn, after a jump to the end. */
-@container jb-list (min-width: 301px) and (max-width: 679.9px) {
-  .jb-list > li { contain-intrinsic-size: auto 140px; } [data-lane="run"] > .jb-list > li { contain-intrinsic-size: auto 122px; } [data-lane="over"] > .jb-list > li { contain-intrinsic-size: auto 86px; } .jb-lane .jb-list > li { contain-intrinsic-size: auto 138px; }
-}
+.jb-over { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0 0; } .jb-over .btn { color: var(--mute); } .jb-tabrow { display: none; }
 /* the column or the group has the name of the state: a card says it only when it is another one */
 :is([data-lane="plan"] [data-st="plan"], [data-lane="you"] [data-st="needs_you"], [data-lane="run"] [data-st="working"], [data-lane="over"] [data-st="done"], [data-lane="working"] [data-st="working"], [data-lane="checking"] [data-st="checking"], [data-lane="needs_you"] [data-st="needs_you"], [data-lane="ready"] [data-st="ready"]) > .jb-card__in > .jb-card__n > span:first-child { display: none; }
 
