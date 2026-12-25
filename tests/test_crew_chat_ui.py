@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
 import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
 from datetime import datetime
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -33,13 +33,14 @@ class Town(Chats):
 
     base = ""
     jobs: Any = None
+    free = True  # false: a test holds back what the page asks for
     count = itertools.count(1)
 
     def new(self, *said: Any, name: str = "", job: str = "Does what this test needs.") -> str:
         """A helper of its own. ``said``: pairs of what a person wrote and what came back."""
         name = name or f"Helper {next(self.count)}"
         self.helper(name, job)
-        for text, answer in zip(said[::2], said[1::2]):
+        for text, answer in zip(said[::2], said[1::2], strict=True):
             self.say(name, text, *(answer if isinstance(answer, list) else [answer]))
         return name
 
@@ -94,7 +95,7 @@ def open_(browser: Any, town: Town) -> Iterator[Callable[..., Any]]:  # noqa: F8
 
     def go(name: str = "", size: str = "laptop", *, before: str = "", still: bool = True) -> Any:
         wide, high = SIZES[size]
-        ctx = browser.new_context(viewport={"width": wide, "height": high}, is_mobile=size == "phone", has_touch=size == "phone", reduced_motion="reduce" if still else "no-preference", permissions=["clipboard-read", "clipboard-write"], service_workers="block")
+        ctx = browser.new_context(viewport={"width": wide, "height": high}, is_mobile=size == "phone", has_touch=size == "phone", reduced_motion="reduce" if still else "no-preference", service_workers="block")
         if before:
             ctx.add_init_script(before)
         page = ctx.new_page()
@@ -153,7 +154,7 @@ def test_the_list_has_who_needs_you_first_then_who_works_then_the_rest_by_time(o
     order = [{"needs_you": 0, "working": 1}.get(state, 2) for state, _ in seen]
     assert order == sorted(order) and order.count(0) >= 3 and seen[order.index(1)][1] == works
     known = {b["name"]: b["last_at"] or "" for b in town.w.ask("GET", "/bots")}
-    rest = [known[name] for (_, name), n in zip(seen, order) if n == 2]
+    rest = [known[name] for (_, name), n in zip(seen, order, strict=True) if n == 2]
     assert rest == sorted(rest, reverse=True)
     words = page.inner_text(".ms-list")
     assert "Needs you" in words and "Stopped" in words and "Not finished" in words and "not done anything" not in words
@@ -184,6 +185,7 @@ def finger(page: Any, at: str, by: int) -> None:
     cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
 
 
+@pytest.mark.only_chromium("a finger that pulls is made with the DevTools protocol")
 def test_a_chat_is_pinned_and_hidden_with_a_finger_and_with_the_mouse(open_: Any, town: Town) -> None:
     one, two = town.new("Hello", "Good morning.", name="Pin me"), town.new("Hello", "Good morning.", name="Hide me")
     state = lambda name: next(b for b in town.w.ask("GET", "/bots") if b["name"] == name)  # noqa: E731
@@ -227,7 +229,7 @@ def test_what_you_began_to_write_is_kept_for_each_chat(open_: Any, town: Town) -
 def test_the_box_takes_files_and_says_what_this_chat_can_do(open_: Any, town: Town) -> None:
     name = town.new("Hello", "Hi.")
     page = open_(name)
-    drop = "([at, kind]) => { const d = new DataTransfer(); d.items.add(new File(['a,b\\n1,2'], kind + '.csv', { type: 'text/csv' })); const el = document.querySelector(at); for (const e of kind === 'pasted' ? ['paste'] : ['dragenter', 'dragover', 'drop']) el.dispatchEvent(e === 'paste' ? new ClipboardEvent(e, { clipboardData: d, bubbles: true, cancelable: true }) : new DragEvent(e, { dataTransfer: d, bubbles: true, cancelable: true })); }"
+    drop = "([at, kind]) => { const d = new DataTransfer(); d.items.add(new File(['a,b\\n1,2'], kind + '.csv', { type: 'text/csv' })); const el = document.querySelector(at); for (const e of kind === 'pasted' ? ['paste'] : ['dragenter', 'dragover', 'drop']) el.dispatchEvent(e === 'paste' ? Object.defineProperty(new Event(e, { bubbles: true, cancelable: true }), 'clipboardData', { value: d }) : new DragEvent(e, { dataTransfer: d, bubbles: true, cancelable: true })); }"
     page.evaluate(drop, [".ms-log", "dropped"])
     page.evaluate(drop, [BOX, "pasted"])
     holds(page, "document.querySelectorAll('.say-with .ms-chip').length === 2")
@@ -461,8 +463,9 @@ def test_a_message_is_copied_answered_and_made_a_job(open_: Any, town: Town) -> 
     name = town.new("How was the month?", WORDS)
     page = open_(name)
     page.wait_for_selector(".ms-said.is-last")
+    page.evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.copied = t; } }, configurable: true })")
     page.click(".ms-said.is-last [aria-label=Copy]")
-    holds(page, "(async () => (await navigator.clipboard.readText()).includes('RM 30,000'))()")
+    holds(page, "(window.copied || '').includes('RM 30,000')")
     page.click(".ms-said.is-last [aria-label='Answer this']")
     page.wait_for_selector(".say-quote")
     town.model.scripts[name] = ["Because of the rain."]
@@ -541,7 +544,7 @@ def test_your_words_and_the_answer_stay_where_they_are_while_it_writes(open_: An
     page.wait_for_selector(".ms-said")
     page.evaluate(LOOK)
     write(page, "Once more, for Ipoh.")
-    page.wait_for_selector(".ms-said.is-last >> text=Line 8 says")
+    holds(page, "!document.querySelector('.ms-live') && /Ipoh sold[^]*Line 8 says/.test(document.querySelector('.ms-said.is-last').innerText)")
     page.wait_for_timeout(300)
     tops = page.evaluate("window.tops")
     yours, theirs = {t[0] for t in tops}, [t for t in tops if t[1] is not None]
@@ -562,7 +565,7 @@ def test_a_table_that_comes_in_letter_by_letter_never_blinks(open_: Any, town: T
 def test_a_page_that_is_asked_for_twice_at_once_is_there(open_: Any, town: Town) -> None:
     name = town.new("Hello", "Good morning.")
     page = open_(name)
-    page.evaluate("Co.refresh(); Co.refresh(); Co.go('messages'); Co.go('messages/%s')" % town.ids[name])
+    page.evaluate("(id) => { Co.refresh(); Co.refresh(); Co.go('messages'); Co.go('messages/' + id); }", town.ids[name])
     page.wait_for_selector(".ms-said >> text=Good morning.")
     assert page.locator(".ms").count() == 1 and page.locator(".ms-row").count() > 1
 
@@ -601,6 +604,31 @@ def test_without_a_line_a_message_waits_and_goes_by_itself_once_and_in_order(ope
     town.idle(name)
     assert town.yours(name) == ["Hello", "First things first", "Then the second"]
     holds(page, "!document.querySelector('.say-cut').offsetHeight && !/First things/.test(localStorage.getItem('netie:drafts') || '')")
+
+
+def test_what_you_send_before_the_chat_was_read_goes_out_with_its_file(open_: Any, town: Town) -> None:
+    name = town.new("Hello", "Hi.")
+    page, held = open_("New start"), []
+    page.route(re.compile(r"/chat\?n=60&unread|/pack\?.*chat%3Fn%3D60%26unread"), lambda r: held.append(r) if not town.free else r.continue_())
+    town.free = False
+    page.evaluate("(to) => Co.go('messages/' + to)", town.ids[name])
+    page.wait_for_function("(id) => Co.chat.open?.id === id", arg=town.ids[name])
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    assert held, "the chat was not asked for"
+    town.model.scripts[name] = ["I see it."]
+    page.locator(".ms-write input[type=file]").first.set_input_files({"name": "early.txt", "mimeType": "text/plain", "buffer": b"Total RM 12.40"})
+    write(page, "Look at this early one")
+    page.wait_for_selector(".ms-you >> text=Look at this early one")
+    page.wait_for_timeout(300)
+    town.free = True
+    for r in held:
+        r.continue_()
+    page.wait_for_selector(".ms-said >> text=I see it.")
+    assert page.locator(".ms-you >> text=Look at this early one").count() == 1 and page.locator(".ms-you .ms-chip >> text=early.txt").count() == 1
+    assert "Not sent" not in page.inner_text(".ms-log")
 
 
 def test_words_that_never_went_out_are_in_the_box_when_the_app_is_opened_again(open_: Any, town: Town) -> None:

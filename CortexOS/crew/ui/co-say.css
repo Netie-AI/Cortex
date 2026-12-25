@@ -4,6 +4,8 @@
 /* ---- the paper ---- */
 .say-wrap { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; } .say-log { position: relative; flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; } .say-log:focus-visible { outline-offset: -3px; }
 .say-in { display: flex; flex-direction: column; min-height: 100%; max-width: 800px; margin: 0 auto; padding: 22px 30px 26px; font-size: var(--s-talk); line-height: 1.6; } .say-in > * { flex: none; min-width: 0; } .say-in > :first-child { margin-top: auto; }
+/* With less motion every change of the app takes one moment of its own (look.css). Here the paper would then stand wrong for one picture. */
+.say-pad, .say-box textarea { transition: none !important; }
 .say-down { position: absolute; left: 50%; bottom: 10px; translate: -50% 0; min-height: 34px; padding: 0 14px 0 9px; border-radius: 99px; background: var(--lift); box-shadow: var(--shade-3); font-size: var(--s-table); animation: say-in var(--t-press) linear; } .say-down.is-bare { width: 36px; padding: 0; } .say-down.btn--ask { background: var(--ask-soft); color: var(--ask); } .say-down .ico { width: 16px; height: 16px; } @keyframes say-in { from { opacity: 0; } }
 /* No line: said in a row of its own over the talk, so it covers nothing. On this page it stands for the card of the app. */
 .say-cut { display: none; flex: none; margin: 0; padding: 5px 16px; background: var(--ask-soft); color: var(--ask); font-size: var(--s-table); text-align: center; } :is(.no-line, .is-offline) .ms-chat .say-cut { display: block; } body[data-page="messages"][data-chat="1"] .co-offline { display: none; }

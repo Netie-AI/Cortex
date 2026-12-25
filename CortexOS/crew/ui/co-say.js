@@ -237,7 +237,7 @@
     draw(items, own) {
       if (!own && (this.sends || this.held)) { this.later = items; return; } this.items = items; this.el.hidden = !items.length; this.now.hidden = !items.length || this.busy() || viewer() || items.every((x) => x.state); const ids = new Set(items.map((x) => x.id));
       for (const [id, r] of this.rows) if (!ids.has(id)) { if (r.field && r.field.value.trim() !== r.x.text) { this.back(r.field.value); Co.said("It has read this already. Your change is in the box."); } r.el.remove(); this.rows.delete(id); }
-      let at = this.list.firstChild; for (const x of items) { let r = this.rows.get(x.id); if (!r) this.rows.set(x.id, r = { el: h("li", { class: "say-next__i", "data-k": "nx" + x.id }) }); r.x = x; const key = JSON.stringify([x, items.length > 1]); if (r.key !== key && !r.field) { r.key = key; this.row(r); } if (r.el === at) at = at.nextSibling; else this.list.insertBefore(r.el, at); }
+      let at = this.list.firstChild; for (const x of items) { let r = this.rows.get(x.id); if (!r) this.rows.set(x.id, r = { el: h("li", { class: "say-next__i", "data-k": "nx" + x.id }) }); r.x = x; const key = JSON.stringify([x.text, x.files?.map((f) => f.name), x.by, x.state, items.length > 1]);   /* its number changes when others are moved: that is no reason to take it out of a hand */ if (r.key !== key && !r.field) { r.key = key; this.row(r); } if (r.el === at) at = at.nextSibling; else this.list.insertBefore(r.el, at); }
     }
     row(r) {
       const x = r.x, mine = !x.by && !x.state && !viewer(), many = this.items.length > 1, had = r.el.contains(doc.activeElement) && doc.activeElement.dataset.do;
