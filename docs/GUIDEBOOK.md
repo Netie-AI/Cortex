@@ -559,7 +559,6 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_POINTER_URL` | `appshell.py`, `pointer_bridge.py` |
 | `CREW_PORT` | `config.py`, `pointer_hands.py` |
 | `CREW_PROVIDER` | `config.py`, `jobs_check.py`, `keys.py` |
-| `CREW_PUSH` | `phone_push.py` |
 | `CREW_RESUME_RUNS` | `runtime.py` |
 | `CREW_ROOT` | `openvault.py` |
 | `CREW_ROUTINES` | `bots.py` |
