@@ -6,6 +6,8 @@
   const kept = { get: () => { try { return localStorage.getItem("co:setup") || ""; } catch { return ""; } }, set: (v) => { try { localStorage.setItem("co:setup", v); } catch { /* private window */ } } };
   const sending = new Map(), id_ = encodeURIComponent;
   const questions = (s) => (s.sources || []).flatMap((x) => (x.tables || []).flatMap((t) => rows(t.questions).map((q) => ({ source_id: x.id, ...q }))));
+  /* a summary a finger can press: 44 px high, in the line it was */
+  const TAP = "display:flex;align-items:center;min-height:44px";
   const loadedYet = (s) => s.status === "loaded" || s.status === "partly_loaded";
 
   const step = (n, title, state, ...kids) => h("li", { class: "step step--" + state }, h("div", { class: "step__n", "aria-hidden": "true" }, state === "done" ? Look.icon("check") : n), h("div", { class: "step__b" }, h("h2", {}, title), kids));
@@ -63,9 +65,9 @@
       s.rows_in > 0 && h("div", { class: "keep", role: "img", "aria-label": `${s.rows_kept} of ${s.rows_in} rows kept` }, h("i", { style: `width:${Math.min(100, s.rows_kept / s.rows_in * 100)}%` })),
       skipped > 0 && h("p", { class: "src__n" }, "Skipped: ", Object.entries(counts).map(([k, n]) => say(k, n)).join(", ") || "see below"),
       problems.length > 0 && h("ul", { class: "why" }, problems.map((p) => h("li", {}, p))),
-      left.length > 0 && h("details", { class: "steps" }, h("summary", {}, "See the skipped rows"), Co.table(["Row", "Why", "What it said"], left.map((r) => [r.row, r.reason, r.text]))),
-      rules.length > 0 && h("details", { class: "steps" }, h("summary", {}, "What was tidied up"), h("ul", {}, rules.map((p) => h("li", {}, p)))),
-      tables.map((t) => h("details", { class: "steps" }, h("summary", {}, many ? `Look at ${t.name}: ${Co.some(Number(t.rows) || 0, "row")}` : "Look at the first rows"), Co.table(t.columns, rows(t.sample), undefined, (c) => (t.types || [])[t.columns.indexOf(c)] === "number"))),
+      left.length > 0 && h("details", { class: "steps" }, h("summary", { style: TAP }, "See the skipped rows"), Co.table(["Row", "Why", "What it said"], left.map((r) => [r.row, r.reason, r.text]))),
+      rules.length > 0 && h("details", { class: "steps" }, h("summary", { style: TAP }, "What was tidied up"), h("ul", {}, rules.map((p) => h("li", {}, p)))),
+      tables.map((t) => h("details", { class: "steps" }, h("summary", { style: TAP }, many ? `Look at ${t.name}: ${Co.some(Number(t.rows) || 0, "row")}` : "Look at the first rows"), Co.table(t.columns, rows(t.sample), undefined, (c) => (t.types || [])[t.columns.indexOf(c)] === "number"))),
       h("button", { type: "button", class: "plain small", "aria-label": "Take out " + s.name, onclick: () => Co.act(async () => { await api(`/gather/${id_(id)}/source/${id_(s.id)}`, { method: "DELETE" }); Co.said(`${s.name} was taken out. Your own file is not changed.`); await Co.refresh(); }) }, "Take this out"));
   }
 
@@ -123,6 +125,6 @@
     const [state, body] = loaded ? numbersStep(s, figures) : ["later", null]; steps.append(step(5, "Work out your numbers", state, body));
     const ask = h("input", { "data-k": "ask", "aria-label": "Your question", placeholder: "Your question", maxlength: "500" });
     steps.append(step(6, "Ask your first question", loaded ? "now" : "later", loaded && [h("form", { class: "quick", style: "max-width:560px", onsubmit: (e) => { e.preventDefault(); if (ask.value.trim()) Co.askHelper(ask.value.trim()); } }, ask, h("button", { type: "submit", class: state === "now" ? "btn" : "btn btn--main" }, "Ask a helper")), h("div", { class: "acts" }, (figures?.space_id === s.space_id && figures?.template?.id === "service" ? [["work_by_week", "What did we finish last week?"], ["stuck_reviews", "Which reviews are stuck?"], ["open_work", "How much work is open?"], ["spending_by_month", "What did we spend last month?"]].filter(([t]) => (figures.tiles || []).some((x) => x.id === t && x.status === "ok")).map(([, q]) => q) : ["What were sales last month?", "Who are my best customers?", "Who owes me money?"]).map((q) => btn(q, () => Co.askHelper(q), { class: "btn--small" })))]));
-    if (brand) { const set = !!(brand.name || brand.logo || brand.colors?.length); steps.append(step(7, "Your look on slides (optional)", set ? "done" : "later", h("details", { class: "steps" }, h("summary", {}, set ? "Change the name, colours or logo" : "Add your name, colours and logo"), brandForm(brand, s.company)))); }
+    if (brand) { const set = !!(brand.name || brand.logo || brand.colors?.length); steps.append(step(7, "Your look on slides (optional)", set ? "done" : "later", h("details", { class: "steps" }, h("summary", { style: TAP }, set ? "Change the name, colours or logo" : "Add your name, colours and logo"), brandForm(brand, s.company)))); }
   } });
 })();
