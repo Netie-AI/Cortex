@@ -456,6 +456,26 @@ def test_enter_takes_the_customer_that_was_typed(browser: Any, serve: Any, name:
     p.close()
 
 
+def test_enter_is_for_the_letters_that_stood_there(browser: Any, serve: Any) -> None:
+    """Pressed before the list came, and then typed on: the first line of the next list went in by itself, while the person still typed."""
+    company.default_store().create("accounts", {"name": "Northgate"}, "person")
+    p = Page(browser, serve.state.base)
+    p.page.evaluate("() => { const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/calendar/about')) await new Promise((r) => setTimeout(r, 300)); return f(u, o); }; }")
+    p.page.locator("[aria-label='New event']").click()
+    form = p.page.locator(".cl-form")
+    box = form.locator("[role=combobox]")
+    box.focus()
+    form.locator(".cl-pick li", has_text="Northgate").wait_for()
+    p.page.keyboard.type("nor")
+    p.page.keyboard.press("Enter")
+    p.page.keyboard.type("th")
+    p.page.wait_for_timeout(900)
+    assert box.input_value() == "north" and not form.locator("[aria-label^='Take out ']").count()
+    p.page.keyboard.press("Enter")
+    form.locator("[aria-label='Take out Northgate']").wait_for()
+    p.close()
+
+
 def test_the_form_keeps_what_was_chosen(browser: Any, serve: Any) -> None:
     rid = company.default_store().create("accounts", {"name": "Northgate"}, "person")["id"]
     p = Page(browser, serve.state.base)

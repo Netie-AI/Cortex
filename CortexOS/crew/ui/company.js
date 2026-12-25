@@ -545,11 +545,12 @@ const Co = (() => {
   /* Waits for a pause in typing. */
   const later = (fn, ms = 250) => { let t; return (e) => { clearTimeout(t); const v = e.target.value.trim(); t = setTimeout(() => fn(v), ms); }; };
   /* A list that follows what is typed. ask(words) reads it, show(answer) draws it, take() picks from it. Only the answer for the words that
-     stand there now counts, and Enter that was pressed before it came waits for it: else it would pick from the list of the letters before. */
+     stand there now counts, and Enter that was pressed before it came waits for it: else it would pick from the list of the letters before.
+     Who types on after Enter, or gets no answer, presses it again. */
   function follow(input, ask, show, take) {
     let me = 0, seen = null, wants = false; const now = () => input.value.trim();
-    const look = async () => { const q = now(), n = ++me, got = await ask(q).catch(() => null); if (n !== me || !got || document.activeElement !== input) return; show(got); seen = q; if (wants && q === now()) { wants = false; take(); } };
-    input.addEventListener("focus", look); input.addEventListener("input", later(look, 160));
+    const look = async () => { const q = now(), n = ++me, got = await ask(q).catch(() => null); if (n !== me) return; const press = wants; wants = false; if (!got || document.activeElement !== input) return; show(got); seen = q; if (press && q === now()) take(); };
+    input.addEventListener("focus", look); input.addEventListener("input", () => { wants = false; }); input.addEventListener("input", later(look, 160));
     return { look, enter() { if (seen === now()) take(); else wants = true; }, end() { me++; seen = null; wants = false; } };
   }
   return { myNetie, known: known_, details, h, add, svg, btn, link, api, later, follow, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, address, from, sent, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,

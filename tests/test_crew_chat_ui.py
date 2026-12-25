@@ -257,6 +257,7 @@ def test_on_a_phone_enter_is_a_new_line(open_: Any, town: Town) -> None:
     name = town.new("Hello", "Hi.")
     page = open_(name, "phone")
     page.tap(BOX)
+    page.wait_for_function("(box) => document.activeElement === document.querySelector(box)", arg=BOX)  # a script types before the tap has opened the field
     page.keyboard.type("Two things:")
     page.keyboard.press("Enter")
     page.keyboard.type("tape and boxes")
