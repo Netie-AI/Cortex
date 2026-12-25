@@ -45,7 +45,7 @@ PARTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "mail": (("co-mail",), ()),
     "past": (("co-past",), ()),
     "skills": (("co-skills",), ()),
-    "beside": (("co-beside",), ()),
+    "chat": (("co-chat", "co-beside"), ("skills", "flows", "computers", "trail")),
     "flows": (("co-flows", "co-constructor"), ()),
     "machines": (("co-machines",), ()),
     "computers": (("co-computers",), ()),

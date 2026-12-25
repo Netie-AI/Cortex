@@ -412,6 +412,7 @@ Files of saved work in the data folder:
 | `netie.db` | what Netie knows and prepared |
 | `trail.db` | campaigns and videos |
 | `jobs.db` | jobs |
+| `push.db` | phones that get a message |
 | `questions.db` | questions to you |
 | `calendar.db` | the calendar and bookings |
 | `past.db` | past work |
@@ -987,6 +988,7 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/past/stopped` | GET | `past_routes.py` |
 | `/crew/past/take-out` | POST | `past_routes.py` |
 | `/crew/past` | GET | `past_routes.py` |
+| `/crew/push` | GET, PUT | `phone_push_routes.py` |
 | `/crew/schedule/baselines/{baseline_id}` | DELETE | `plan_routes.py` |
 | `/crew/schedule/baselines` | POST | `plan_routes.py` |
 | `/crew/schedule/calendar` | PUT | `plan_routes.py` |

@@ -41,6 +41,7 @@ _EMPTY: dict[str, Any] = {
     "/crew/questions": [],
     "/crew/jobs": {"jobs": [], "counts": {}, "read_at": ""},
     "/crew/jobs/next": None,
+    "/crew/push": {"can": False},
 }
 
 
