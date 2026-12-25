@@ -284,6 +284,7 @@ def test_a_finger_leaves_no_row_filled(open_: Any) -> None:
     page = open_(phone=True)
     show(page, tap=True)
     assert page.evaluate(look) == [True, nothing, True, green, white]
+    assert page.evaluate("() => { const row = document.querySelector('#sw').shadowRoot.querySelector('.is-here'); return getComputedStyle(row.lastElementChild).color === getComputedStyle(row).color; }"), "the tick has the colour of the words"
     page.keyboard.press("ArrowDown")
     page.keyboard.press("ArrowUp")
     assert page.evaluate(look)[:3] == [True, green, False], "a keyboard beside a tablet"

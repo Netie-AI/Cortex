@@ -119,7 +119,7 @@
     .row:focus { outline: 2px solid transparent; outline-offset: -2px; }
     .box { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 7px; background: var(--nb-raise); } .box .ico { width: 17px; height: 17px; }
     .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-    .say { flex: none; color: var(--nb-mute); font-size: 12px; } .row > .ico { width: 16px; height: 16px; color: var(--nb-main); stroke-width: 2; }
+    .say { flex: none; color: var(--nb-mute); font-size: 12px; } .row > .ico { width: 16px; height: 16px; }
     .count { flex: none; min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--nb-ask-dot); color: #2a1a00; font-size: 12px; font-weight: 500; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
     .is-here .box { background: var(--nb-fill); color: var(--nb-on-fill); } .is-down, .is-down .box { color: var(--nb-mute); }
     ${lit(".row:focus-visible")} @media (pointer: fine) { ${lit(".row:focus")} }
