@@ -183,6 +183,14 @@ def test_each_thing_the_checker_is_not_sure_about_is_one_press_and_the_whole_com
     assert shop.until(job["id"], "needs_you")["result"], "it was put together once more, and the checker is still not sure"
 
 
+def test_a_job_that_was_stopped_waits_for_nobody_whatever_the_checker_said(shop: Shop) -> None:
+    old = shop.look(job := shop.run("What the van costs, not sure at all", "needs_you"))
+    assert shop.ben.post(f"/crew/jobs/{job['id']}/stop").status_code == 200
+    assert shop.look(job)["over"].startswith("This was stopped") and "What was made is kept." in shop.look(job)["over"]
+    late = press(shop.owner, old)
+    assert late.status_code == 409 and shop.job(job["id"])["state"] == "stopped"
+
+
 def test_what_is_sent_back_runs_again_with_the_press_of_the_job_page(shop: Shop) -> None:
     shop.model.plans += ["no plan", "still none"]  # so it is one step
     shop.model.verdicts = [call("verdict", passed=False, looked="each line", reasons=["One line has no source."])] * 3
@@ -202,7 +210,7 @@ def test_what_broke_off_says_why_once_and_all_of_it_runs_again_with_one_press(sh
     bad = [s for s in job["steps"] if s["state"] == "failed"]
     seen = shop.look(job)
     assert len(bad) == 2 and seen["job"] == "failed" and seen["page"] == "Open the job" and seen["no"] is None
-    assert piece(seen, "steps")["title"] == "Not finished" and piece(seen, "steps")["lines"] == [f"Read what is there and Work it out: {bad[0]['why']}"]
+    assert piece(seen, "broke")["lines"] == [{"text": bad[0]["why"], "of": "Read what is there and Work it out"}]
     assert seen["yes"]["text"] == "Try again" and seen["yes"]["call"]["path"] == f"/jobs/{job['id']}/again"
     assert press(shop.owner, seen).status_code == 200
     now = shop.until(job["id"], "failed")

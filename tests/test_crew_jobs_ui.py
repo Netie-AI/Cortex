@@ -95,6 +95,8 @@ class Screen:
 
     def go(self, route: str, wait: str = ".jb-card") -> Any:
         self.page.goto(f"{self.world.base}/app#/{route}")
+        if route.startswith("jobs/"):  # a slow machine still shows the job before
+            self.until("(id) => typeof Co === 'undefined' || !Co.jobs?.kit?.here || (Co.jobs.kit.here.id === id && Co.jobs.kit.here.head.isConnected)", route.split("/")[1])
         self.page.wait_for_selector(wait)
         return self.page
 

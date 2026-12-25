@@ -59,6 +59,7 @@
     race(p) { return [h("p", { class: "jb-race__w" }, h("b", {}, `${p.tried} tried. ${p.who ? p.who + " was picked. " : ""}`), p.why)]; },
     checked(p) { return [Co.jobs.kit.checks(p.looked && { state: "passed", looked: p.looked }, p.back, p.last)]; },
     odd(p) { return [Co.jobs.kit.odd(p, p.step && h("p", { class: "jb-odd__s" }, h("b", {}, p.step)))]; },
+    broke(p) { return p.lines.map((x) => h("p", { class: "ck-broke" }, x.text, x.of && h("small", {}, x.of))); },
     /* What stands in one box runs side by side; a thread leads to what comes after it. */
     plan(p) {
       const K = Co.jobs.kit, li = (s) => h("li", {}, p.race ? h("span", { class: "q__i" }, icon("trail")) : K.face(s.who, 32, "still", "down"), h("div", {}, h("b", {}, s.title), h("small", {}, p.race ? "Two or three try" : s.who.name), s.brief && s.brief !== s.title && h("p", {}, s.brief)));

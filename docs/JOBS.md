@@ -149,7 +149,8 @@ Helper tools (customer mode): `plan_job(title, goal, steps)` puts a plan before 
   the checker is not sure about, what did not finish. The same calls as on the page of the job. A question or an approval of a job stands
   there by itself, so its job does not stand there too.
 - `ui/co-today.js`, `co-find.js`, `co-menu.js`, `shell.js`: Home shows what runs, Search makes a job, the menu has Jobs, `N` goes
-  to the next that needs you.
+  to the next that needs you. On the list of Home stand a plan, a result, what the checker is not sure about, a question, a yes, and
+  what did not finish until somebody looked at it. Each of them once.
 
 Sizes: 390 x 844, 820 x 1180, 1440 x 900, 1920 x 1080. Six text sizes and three weights (`test_crew_look_sizes.py`). Every
 press on a phone is 44 px. One green button on a screen. Nothing moves by itself but the mark of work that runs.

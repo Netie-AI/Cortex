@@ -32,8 +32,8 @@ def _last(step: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _files(j: Mapping[str, Any], found: list[dict[str, Any]], steps: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    """The files themselves, for the viewer of the job page. ``at`` is when they were finished: a file that was made again may
-    have the same name and the same size, and what was looked at is then not what is there."""
+    """The files themselves, for the viewer of the job page. ``at`` is when they were finished. With the folder of the try in each
+    path it says which result this is: one that was made again may have the same words, names and sizes."""
     return {"form": "files", "title": "", "room": j["room"], "files": found, "at": max((s["ended_at"] or "" for s in steps), default="")} if found else {}
 
 
@@ -117,11 +117,11 @@ def _broke(j: Mapping[str, Any], to: str) -> dict[str, Any]:
     bad, why = [s for s in j["steps"] if s["state"] == "failed"], dict[str, list[str]]()
     for s in bad:
         why.setdefault(s["why"] or "It broke off.", []).append(s["title"])
-    lines = [f"{_and(titles)}: {words}" if len(j["steps"]) > 1 else words for words, titles in why.items()]
+    lines = [{"text": words, "of": _and(titles) if len(j["steps"]) > 1 else ""} for words, titles in why.items()]
     titles, kept = _and(s["title"] for s in bad), any(s["state"] == "done" for s in j["steps"])
     will = [f"{titles} {'begins' if len(bad) == 1 else 'begin'} again, with a new helper{'' if len(bad) == 1 else ' each'}.", "What is done already stays." if kept else ""]
     return {
-        "result": [_asked(j), {"form": "steps", "title": "", "lines": lines, "numbered": False}], "team": [s["who"] for s in bad], "at": j["ended_at"] or j["changed_at"],
+        "result": [_asked(j), {"form": "broke", "lines": lines}], "team": [s["who"] for s in bad], "at": j["ended_at"] or j["changed_at"],
         "yes": _press("Try again", will, call(f"{to}/again"), after="It runs again."), "page": OPEN,
     }  # fmt: skip
 
@@ -142,7 +142,7 @@ def look(at: At, rid: str) -> Seen:
     state, to, odd = j["state"], f"/jobs/{j['id']}", [s for s in j["steps"] if _doubted(s)]
     if state == "plan":
         got = _plan(j, to)
-    elif odd:
+    elif state == "needs_you" and odd:
         got = _doubt(j, odd, to)
     elif state in {"ready", "needs_you"} and j["result"]:
         got = _result(at, j, to)
@@ -154,7 +154,7 @@ def look(at: At, rid: str) -> Seen:
         raise _over(j)
     look_ = made(j["title"], got.pop("result"), who=j["lead"]["name"], open=j["open"], job=state, alone="Each job is looked at by itself.", rests=False, **got)
     if at.me.role == "viewer":
-        look_["page"] = OPEN
+        look_.update(page=OPEN, stop="")
     if at.deep:
         look_["asked"] = {"who": j["by"]["name"], "words": "", "at": j["made_at"], "itself": ""}
         look_["steps"] = [] if state == "plan" else [_did(s) for s in j["steps"]]

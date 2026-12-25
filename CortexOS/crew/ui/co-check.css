@@ -2,7 +2,7 @@
 body[data-page="check"] .page { overflow: hidden; } .page--check { height: 100%; min-height: 0; padding-bottom: 0; }
 .page--check:has(.ck-all), .page--check:has(.blank) { height: auto; padding-bottom: 80px; } body[data-page="check"] .page:has(.ck-all) { overflow: auto; }
 .ck { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; height: 100%; min-height: 0; }
-.ck-top { display: flex; align-items: center; gap: 14px; min-height: 34px; margin: -49px 0 12px; padding-right: 128px; } .has-dock .ck-top { padding-right: 0; } .ck-home { color: var(--mute) !important; text-decoration: none; font-weight: 500; } .ck-home:hover { color: var(--ink) !important; text-decoration: underline; }
+.ck-top { display: flex; align-items: center; gap: 14px; min-height: 34px; margin: -49px 0 12px; } .ck-home { color: var(--mute) !important; text-decoration: none; font-weight: 500; } .ck-home:hover { color: var(--ink) !important; text-decoration: underline; }
 .ck-count { flex: 1; display: flex; align-items: center; justify-content: center; gap: 14px; font-variant-numeric: tabular-nums; } .ck-count b { font-weight: 500; } .ck-line { width: min(260px, 26vw); height: 4px; border-radius: 2px; background: var(--sink); box-shadow: var(--well); overflow: hidden; } .ck-line i { display: block; height: 100%; border-radius: 2px; background: var(--series); transition: width var(--t-page) var(--ease); }
 .ck-top__do { display: flex; align-items: center; gap: 2px; } .ck-next svg { transform: scaleX(-1); } .ck-top__do .btn { margin-left: 8px; }
 
@@ -27,6 +27,7 @@ body[data-page="check"] .page { overflow: hidden; } .page--check { height: 100%;
 /* a job: what was asked, its plan, its files. The rest has the look of its own page (co-jobs.css) */
 .ck-asked { max-width: 72ch; margin: 0; padding-left: 14px; border-left: 2px solid var(--line-2); color: var(--mute); white-space: pre-wrap; overflow-wrap: anywhere; } .ck-asked.is-long { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; } .ck-with { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; } .ck-with .ico { flex: none; width: 15px; height: 15px; }
 .ck-plan { max-width: 640px; } .ck-plan ul { margin: 0; padding: 0; list-style: none; border-radius: var(--r-glass); background: var(--lift); box-shadow: var(--edge); } .ck-plan li { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 0 12px; padding: 12px 16px 12px 14px; } .ck-plan li + li { border-top: 1px solid var(--line); } .ck-plan li > :first-child { margin-top: 2px; } .ck-plan b { display: block; font-weight: 500; overflow-wrap: anywhere; } .ck-plan small { display: block; color: var(--mute); font-size: var(--s-table); } .ck-plan p { display: -webkit-box; margin: 4px 0 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; color: var(--mute); overflow-wrap: anywhere; } .ck-plan > i { display: block; width: 2px; height: 16px; margin-left: 29px; background: var(--line-2); }
+.ck-broke { margin: 0 0 10px; font-size: var(--s-talk); line-height: 1.5; overflow-wrap: anywhere; } .ck-broke small { display: block; color: var(--mute); font-size: var(--s-table); }
 .ck-files { max-width: 860px; min-height: 160px; } .ck-who .jb-faces { gap: 2px; } .ck-who .jb-state { flex: none; margin-left: 4px; } .ck-in .jb-odd > :last-child { margin-bottom: 0; }
 
 /* before and after. What was is quiet, what comes is dark */
@@ -56,7 +57,7 @@ body[data-page="check"] .page { overflow: hidden; } .page--check { height: 100%;
 .ck-peek { margin: 14px 0 18px; } .ck-peek .ck-piece { margin-bottom: 14px; } .ck-peek .ck-lines, .ck-peek .ck-item dd { font-size: 14px; } .pre__b .ck-item h3 { font-size: 14px; }
 
 @media (max-width: 1080px) {
-  .ck-top { margin-top: 0; padding-right: 0; } .ck-body, .ck-do, .ck-last { margin-left: -30px; margin-right: -30px; } .ck-last { padding-left: 30px; padding-right: 30px; } .ck-do { padding-left: 30px; padding-right: 30px; } .ck-main { padding: 20px 28px 34px 30px; } .ck-body { grid-template-columns: minmax(0, 1fr) 300px; } .ck-side { padding: 20px 20px 34px; }
+  .ck-body, .ck-do, .ck-last { margin-left: -30px; margin-right: -30px; } .ck-last { padding-left: 30px; padding-right: 30px; } .ck-do { padding-left: 30px; padding-right: 30px; } .ck-main { padding: 20px 28px 34px 30px; } .ck-body { grid-template-columns: minmax(0, 1fr) 300px; } .ck-side { padding: 20px 20px 34px; }
 }
 /* One column: what a yes does comes right under the result, then the folded parts; the answer stays at the thumb. */
 @media (max-width: 860px) {
