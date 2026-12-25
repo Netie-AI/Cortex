@@ -849,6 +849,7 @@ def test_comments_are_put_on_places_and_sent_together(world: World, open_: Any) 
     assert page.locator(".jb-foot").is_hidden()
 
 
+@pytest.mark.only_chromium("a phone in WebKit has no wheel")
 def test_the_page_stays_where_it_is_while_somebody_types_in_the_foot(world: World, open_: Any) -> None:
     """A browser scrolls to where a sticky field would stand if it did not stick, which is the end of the page."""
     long = "Make it bigger, use the colours of the shop, and write the second line so that it can be read from the back of the room. "

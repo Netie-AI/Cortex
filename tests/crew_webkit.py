@@ -1,8 +1,16 @@
 """The page tests of Crew in the engine of Safari: python -m pytest -p tests.crew_webkit tests/test_crew_users_ui.py ...
 
 Many people open Crew on an iPhone, and every browser there is Safari inside. The tests start Chromium by name; with this plugin the
-same tests get WebKit, so there is one set of tests and not two. A path to a Chrome and its switches mean nothing to WebKit and are left
-out. A test that needs something only Chromium can do carries the mark ``only_chromium`` with the reason.
+same tests get WebKit, so there is one set of tests and not two. A test that needs something only Chromium can do in a test carries the
+mark ``only_chromium`` with the reason. What differs, and is no fault of a page:
+
+* A path to a Chrome and its switches mean nothing to WebKit and are left out.
+* A test that answers for the server (``page.route``) is not asked in WebKit when the app's service worker fetches, so there is none.
+  The worker has its tests in Chromium.
+* Playwright's own questions with words of code are refused by the page's rules (no eval). They are let through; that the rules hold is
+  tested in Chromium.
+* WebKit writes two notes as errors: a word in the viewport line that only other browsers know, and a ResizeObserver that goes on in
+  the next frame, which is how it is meant to work.
 """
 
 from __future__ import annotations
@@ -10,9 +18,10 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from playwright.sync_api import Playwright
+from playwright.sync_api import Browser, BrowserContext, Page, Playwright
 
 NOT_FOR_IT = ("executable_path", "channel", "args", "chromium_sandbox")
+NOTES = ('Viewport argument key "interactive-widget"', "ResizeObserver loop")
 
 
 class Webkit:
@@ -28,7 +37,26 @@ class Webkit:
         return getattr(self.kind, name)
 
 
+def _opened(was: Any) -> Any:
+    def opened(self: Any, **how: Any) -> Any:
+        return was(self, **{"service_workers": "block", "bypass_csp": True, **how})
+
+    return opened
+
+
+def _heard(was: Any) -> Any:
+    def on(self: Any, event: str, hear: Any) -> Any:
+        words = {"console": lambda m: m.text, "pageerror": str}.get(event)
+        return was(self, event, hear if words is None else lambda x: None if words(x).startswith(NOTES) else hear(x))
+
+    return on
+
+
 Playwright.chromium = property(lambda self: Webkit(self.webkit))  # type: ignore[method-assign, assignment]
+Browser.new_context = _opened(Browser.new_context)  # type: ignore[method-assign]
+Browser.new_page = _opened(Browser.new_page)  # type: ignore[method-assign]
+Page.on = _heard(Page.on)  # type: ignore[method-assign]
+BrowserContext.on = _heard(BrowserContext.on)  # type: ignore[method-assign]
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

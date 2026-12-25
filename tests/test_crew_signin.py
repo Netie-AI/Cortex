@@ -965,6 +965,19 @@ def test_the_app_pages_learn_who_is_signed_in_only_when_it_is_on(env: pytest.Mon
         assert visitor(app).get(asset).status_code == 200, asset
 
 
+def test_a_phone_can_put_the_app_on_its_home_screen_before_anybody_signed_in(app: Any) -> None:
+    """The phone asks for the name and the pictures without the session. With a 401 there, an iPhone keeps a bare bookmark: no screen
+    of its own and no messages. There is nothing of the company in them."""
+    door = visitor(app)
+    got = door.get("/app.webmanifest")
+    assert got.status_code == 200 and got.json()["display"] == "standalone" and got.json()["name"] == "Netie"
+    for icon in {i["src"] for i in got.json()["icons"]} | {"/art/icon-180.png"}:
+        assert door.get(icon).status_code == 200 and door.get(icon).headers["content-type"] == "image/png", icon
+    page = door.get("/signin").text
+    assert 'rel="manifest" href="/app.webmanifest"' in page and 'rel="apple-touch-icon"' in page
+    assert door.get("/app").status_code in {302, 303, 307, 401} and door.get("/art/../app.js").status_code in {302, 303, 307, 401, 404}
+
+
 def test_install_is_what_covers_the_app(env: pytest.MonkeyPatch, tmp_path: Path) -> None:
     env.setattr(signin_routes, "install", lambda app, crew: None)
     open_ = TestClient(make(tmp_path))
