@@ -1148,6 +1148,7 @@ def test_the_page_stays_where_it_is_while_somebody_types_in_the_foot(world: Worl
     page = s.job("ready", ".jb-slides img")
     page.evaluate("() => { document.querySelector('#page').scrollTop = 90; }")
     s.finger('[data-k="jb-say"]')
+    s.until("() => document.activeElement.dataset.k === 'jb-comment'")  # no finger types before there is a field, a script does, and then the space bar scrolls
     page.keyboard.type(long)
     page.wait_for_timeout(150)
     assert page.evaluate("document.querySelector('#page').scrollTop") == 90 and page.locator('[data-k="jb-comment"]').bounding_box()["height"] > 60
@@ -1156,6 +1157,7 @@ def test_the_page_stays_where_it_is_while_somebody_types_in_the_foot(world: Worl
     s.until("() => document.querySelector('#page').scrollTop > 100")
     page = s.job("month", ".jb-panel:not([hidden])", step="stock")
     s.finger('[data-k="p-say"]')
+    s.until("() => document.activeElement.dataset.k === 'p-say'")
     page.keyboard.type(long)
     page.wait_for_timeout(150)
     assert page.evaluate("document.querySelector('#page').scrollTop") == 0
@@ -1226,6 +1228,7 @@ def test_accepting_ends_in_the_next_thing_or_in_all_clear(world: World, open_: A
     page.keyboard.press("n")
     page.wait_for_selector(".jb-odd")
     assert page.inner_text(".jb-title") == "Price list for 2027"
+    s.may_fail = True  # the job on the screen is gone from here on, and the page may ask for it once more
     world.jobs.rows = {k: v for k, v in world.jobs.rows.items() if k in {world.made.race, world.made.month}}
     page = s.job("race", '[data-k="jb-yes"]')
     page.click('[data-k="jb-yes"]')
