@@ -88,6 +88,6 @@
     const c = await api("/care");
     Co.add(el, [Co.head("Care", c.health.say)]);
     el.append(h("div", { class: "one" }, h("div", {}, checks(c.health), proposals(c.proposals), faults(c.faults)),
-      h("div", { class: "one__facts" }, Co.access?.role !== "member" && Co.access?.role !== "viewer" && section("Your data", "Where it is kept, what leaves this computer, export and delete.", h("a", { class: "btn btn--small", href: "#/data" }, "Open Your data")), section("Who may look", "", c.doors.map((d) => door(d, c))), version(c.versions), section("Guide", "For whoever looks after this computer.", h("ul", { class: "plainlist", role: "list" }, Object.entries(c.topics).map(([k, t]) => h("li", {}, h("button", { type: "button", class: "plain", onclick: () => Co.act(() => guide(k)) }, t))))))));
+      h("div", { class: "one__facts" }, Co.access?.role !== "member" && Co.access?.role !== "viewer" && section("Your data", "Where it is kept, what leaves this computer, export and delete.", h("a", { class: "btn btn--small", href: "#/data" }, "Open Your data")), Co.suite?.care(), section("Who may look", "", c.doors.map((d) => door(d, c))), version(c.versions), section("Guide", "For whoever looks after this computer.", h("ul", { class: "plainlist", role: "list" }, Object.entries(c.topics).map(([k, t]) => h("li", {}, h("button", { type: "button", class: "plain", onclick: () => Co.act(() => guide(k)) }, t))))))));
   } });
 })();

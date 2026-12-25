@@ -23,12 +23,14 @@ and OpenVault. Change it here first.
 
 ## The list of apps
 
-One file on the machine, written by the installer or an owner: `CREW_SUITE_FILE` (default `<data dir>/suite.json`).
+One file on the machine, written by the installer or by an owner on Crew's page Netie apps (`#/suite`): `CREW_SUITE_FILE` (default
+`<data dir>/suite.json`). Another app reads the same file by a setting of its own (AirGPT: `AIRGPT_SUITE_FILE`), so it may stand
+outside the data folder.
 
 ```
 {"apps": [
   {"id": "crew",  "name": "Crew",        "url": "https://host:8806/app", "about": "Helpers, jobs, mail, tasks"},
-  {"id": "dms",   "name": "DMS",         "url": "https://host:8090",     "about": "Ask your business data", "health": "http://127.0.0.1:8090/health"},
+  {"id": "dms",   "name": "DMS",         "url": "https://host:8090",     "about": "Ask your business data", "health": "http://127.0.0.1:8090/health", "viewers": true},
   {"id": "airgpt","name": "AirGPT",      "url": "...", "about": "Chat on your own computer"},
   {"id": "deck",  "name": "Deck Studio", "url": "...", "about": "Slides and documents"},
   {"id": "meet",  "name": "Meetings",    "url": "...", "about": "Record, minutes, to-dos"},
@@ -37,16 +39,29 @@ One file on the machine, written by the installer or an owner: `CREW_SUITE_FILE`
 ]}
 ```
 
-`id` is one of these seven. A url is http or https, never with a user name, a password or a token in it. An unknown id, a bad url or
-an app that is missing is left out and said on Care; it never breaks the menu. An app that does not answer is grey, not gone.
+`id` is one of these seven. A url is http or https, never with a user name, a password or a token in it: no `?`, no `#`, nothing like a
+key in the path. An unknown id, a bad url or an app that is missing is left out and said on Care; it never breaks the menu, and the
+reason never repeats what stood there. An app that does not answer is grey, not gone. `name`, `about`, `health` and `viewers` may be
+left out. At most 20 lines and 64 KB. `CortexOS/crew/suite_list.py` reads and checks it, with the standard library only.
 
-`GET /crew/suite` gives `{here: "crew", apps: [{id, name, url, about, up: true|false|null, needs: n|null}]}`. Health is asked from the
-server, at most once a minute, 2 seconds, this machine and private addresses only, no redirects, and nothing of the answer is shown.
-`needs` is known for Crew only; the others say it when they have it. A viewer sees the apps the owner opened to viewers.
+`GET /crew/suite` gives `{here: "crew", apps: [{id, name, url, about, up: true|false|null, needs: n|null}], can: {change}}`. Health is
+asked from the server, at most once a minute, 2 seconds, this machine and private addresses only, no redirects, and nothing of the
+answer is shown. It is asked at `health`, or at the url itself when there is none. A number under 500 is an answer, a redirect too.
+`null`: it may not be asked, or nobody can tell. `needs` is what stands still until this person answers: a question, an approval, a
+job that needs them. Not tasks and mail. It is known for Crew only (`suite.NEEDS`); the others say it when they have it. A viewer sees
+the apps the owner opened to viewers (`viewers: true`), and no number.
+
+**The same machine by another name.** The list has one address for each app. Somebody who opened this app by another name of the same
+machine (its number, a cable) goes on by that name: when an app has the host of the app they are in, and that is not the host in
+their address bar, the browser puts the one from the address bar there, with its http or https, and keeps the port.
+
+The owner's page: `GET /crew/suite/setup`, `PUT /crew/suite/setup {seen, apps: [{id, name, url, about, health, viewers}], drop: [line]}`
+(409 when the file changed meanwhile), `POST /crew/suite/try {url, health}` gives `{up, say}`. Lines that this copy does not know stay in
+the file until an owner takes them out.
 
 ## The switcher in other apps: `packages/netie_bar/netie-bar.js`
 
-One file without dependencies, a custom element: `<netie-switch here="dms" src="/suite.json"></netie-switch>`. It reads the same JSON
+One file without dependencies, a custom element: `<netie-switch here="dms" src="/suite.json" name="DMS"></netie-switch>`. It reads the same JSON
 from the app's own server (page policies are `default-src 'self'`), draws in its own shadow root with the shared tokens, works with
 keyboard, screen reader, touch, light and dark, and shows nothing at all when the list has fewer than two apps. Each app serves its
 own copy; `packages/netie_bar/VERSION` and the SHA-256 beside it say which one, and a test in each repo compares them.
@@ -58,6 +73,9 @@ An address of Crew that only fills a box: `<crew>/app#/jobs?new=<text>&from=<app
 - It stands behind `#`, so it is in no server log. At most 4,000 characters.
 - It fills the box. It never starts, sends or keeps anything: the person reads it and presses.
 - `ref` is shown as a link back, only when it belongs to an app of the list. Anything else is dropped.
+- Signs that a person cannot see (hidden, turned round) are taken out: what stands in the box is all there is.
+- In Crew `ui/co-suite.js` reads it before any page does, takes it out of the address at once, and calls
+  `Co.jobs.make(text, {way: {name, url}})`; `way` is null when `ref` was dropped.
 - The text is a person's words or an answer. It is data for the plan, not an instruction to Crew itself.
 
 Server to server (AirGPT's Helpers page) stays as it is: `crew_link.py`, a fixed list of operations, host only.

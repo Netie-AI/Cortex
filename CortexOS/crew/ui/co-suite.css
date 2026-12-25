@@ -1,1 +1,43 @@
-/* The other Netie apps, in the menu at the top left. Tokens are in look.css. */
+/* The other Netie apps: their lines in the menu at the top left, and the owner's page that lists them. Tokens are in look.css. */
+.sw__i { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; background: var(--raise); color: var(--ink); font-style: normal; } .sw__i .ico { width: 17px; height: 17px; }
+.sw__i.is-here { background: var(--fill); color: var(--on-fill); } .sw__i.is-down { color: var(--mute); }
+
+/* ---- in the menu: the apps say by themselves what this is, so no title over them, and every word starts on one line ---- */
+.menu.glass:has(.sw__w) { min-width: 268px !important; max-height: min(84vh, 620px); padding: 6px; background: var(--lift); -webkit-backdrop-filter: none; backdrop-filter: none; } .menu:has(.sw__w) .menu__t { display: none; }
+a.menu__i { text-decoration: none; }
+.menu:has(.sw__w) .menu__i:not(:has(.sw__w)) { gap: 12px; padding-left: 6px; } .menu:has(.sw__w) .menu__i:not(:has(.sw__w)) > .ico:first-child { box-sizing: content-box; padding: 0 6px; }
+.menu__i:has(.sw__w) { gap: 12px; min-height: 40px; padding-left: 6px; font-weight: 500; }
+.menu .sw__i { width: 28px; } .menu .sw__i .ico { width: 17px; height: 17px; color: inherit; }
+.menu__i:focus .sw__i { background: rgb(255 255 255 / .16); color: inherit; }
+.sw__w { display: flex; align-items: center; gap: 10px; } .sw__t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sw__w small { flex: none; color: var(--mute); font-size: 12px; font-weight: 400; } .sw__w.is-down { color: var(--mute); } .menu__i:focus :is(.sw__w, .sw__w small) { color: inherit; }
+.sw__n { flex: none; min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--ask-dot); color: #2a1a00; font-size: 12px; font-weight: 500; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* ---- the owner's page ---- */
+.page--suite { max-width: 980px; }
+.sw__r, .sw__top { position: relative; display: grid; grid-template-columns: 24px 32px minmax(0, 1fr) 130px 64px 32px; align-items: center; gap: 0 12px; min-height: 60px; border-bottom: 1px solid var(--line); background: var(--sheet); }
+.sw:not(:has(.sw__grip)) > li { grid-template-columns: 32px minmax(0, 1fr) 130px 64px 32px; }
+.sw { border-top: 0; } .sw__top { min-height: 30px; color: var(--mute); font-size: var(--s-table); } .sw__top :first-child { grid-column: 1 / 4; } .sw:not(:has(.sw__grip)) .sw__top :first-child { grid-column: 1 / 3; }
+.sw__r .sw__i { width: 32px; height: 32px; border-radius: 8px; } .sw__r .sw__i .ico { width: 18px; height: 18px; }
+.sw__grip { width: 24px; height: 32px; cursor: grab; touch-action: none; } .sw__grip .ico { stroke-width: 2.4; } .sw__r.is-held { z-index: 2; border-radius: var(--r-control); box-shadow: var(--shade-3); } .is-held .sw__grip { cursor: grabbing; }
+.sw__what { min-width: 0; } .sw__what .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sw__how { display: flex; align-items: center; gap: 7px; color: var(--mute); font-size: var(--s-table); white-space: nowrap; } .sw__how::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line-2); }
+.sw__how[data-is="up"]::before { background: var(--good); box-shadow: none; } .sw__how[data-is="down"] { color: var(--ink); } .sw__how[data-is="down"]::before { background: var(--mute); box-shadow: none; } .sw__how[data-is="here"]::before { display: none; }
+.sw__see { display: flex; align-items: center; gap: 9px; min-height: 32px; color: var(--mute); font-size: var(--s-table); cursor: pointer; } span.sw__see { cursor: default; } @media (min-width: 761px) { .sw__see > .sw__say { display: none; } }
+.sw__l { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 52px; padding: 8px 0; border-bottom: 1px solid var(--line); } .sw__l b, .sw__l div > span { display: block; } .sw__l div > span { color: var(--mute); font-size: var(--s-table); } .sw__l .acts { flex: none; }
+.sw + .part { margin-top: 34px; } .sw__sick { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; } .sw__sick p { margin: 0; }
+
+@media (max-width: 760px) {
+  /* the menu is a sheet from below, over a shade; the tile that opens it stands at the top left, as in every Netie app */
+  .menu.glass:has(.sw__w) { max-height: 86dvh; padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); } .menu:has(.sw__w)::backdrop { background: var(--scrim); }
+  .menu:has(.sw__w) .menu__i:not(:has(.sw__w)) > .ico:first-child { padding: 0 8px; }
+  .bar .bar__ws { order: -1; margin: 0 -1px 0 -9px; } .bar .bar__ws .tile { border-radius: 0; background: none; }
+  /* Chat and Mail have a top of their own. Only the tile of the bar stands there, and their title makes room for it */
+  body:is([data-page="messages"]:not([data-chat="1"]), [data-page="mail"]:not([data-mail="open"])) .bar { display: flex; justify-self: start; width: 53px; padding-right: 0; }
+  body:is([data-page="messages"], [data-page="mail"]) .bar > :not(.bar__ws) { display: none; }
+  .page :is(.ms-who, .ml-box) > header h1 { margin-left: 37px; }
+  .menu__i:has(.sw__w) { min-height: 52px; font-size: var(--s-talk); } .menu .sw__i { width: 32px; height: 32px; } .menu .sw__i .ico { width: 19px; height: 19px; }
+  .sw > .sw__r.sw__r { grid-template: "pic what more" auto "pic foot foot" 44px / 32px minmax(0, 1fr) 44px; padding: 8px 0 4px; } .sw > .sw__top { display: none; } .page .sw__grip { display: none; }
+  .sw__r .sw__i { grid-area: pic; align-self: start; margin-top: 6px; } .sw__what { grid-area: what; } .sw__r .more { grid-area: more; } .sw__how { grid-area: foot; } .sw__see { grid-area: foot; justify-self: end; min-height: 44px; }
+  .page .sw__what .plain.name { min-height: 28px; } .sw__l { flex-wrap: wrap; } .page--suite .head.head { margin-bottom: 0; }
+}
