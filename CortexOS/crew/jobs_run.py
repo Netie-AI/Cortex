@@ -506,9 +506,14 @@ class Run:
                 parts[free(name, parts)] = path
         return parts
 
-    def _agreed(self, helpers: Iterable[str]) -> list[str]:
-        """What these helpers sent or did outside, with the yes of a person."""
-        return jobs_asks.with_a_yes(self.jobs.crew, self.room, [str((self.rt.store.get_agent(a) or {}).get("name")) for a in helpers if a])
+    def _makers(self, key: str | None = None) -> set[str]:
+        """Everybody who worked on this step, or on any, also whoever had it before somebody else began it anew."""
+        return {t["agent"] for k, tries in self.db.tries(self.id).items() for t in tries if key in {None, k}} - {""}
+
+    def _agreed(self, key: str | None = None) -> list[str]:
+        """What was sent or done outside for this step, or for the whole job, with the yes of a person. What went out once is out, whatever
+        became of the helper."""
+        return jobs_asks.with_a_yes(self.jobs.crew, self.room, [str((self.rt.store.get_agent(a) or {}).get("name")) for a in self._makers(key)])
 
     def _log_of(self, helpers: Iterable[str]) -> list[str]:
         """What these helpers did, from what is written down and not from them: each thing once, and how often. Nothing for a step that only
@@ -545,7 +550,7 @@ class Run:
     def _person_said(self, key: str | None = None) -> list[str]:
         """What the person said about this step since the plan, or about anything in the job: comments, answers, and words to a helper.
         It counts more than the brief, so whoever checks the result has to know it too."""
-        makers = {t["agent"] for k, tries in self.db.tries(self.id).items() for t in tries if key in {None, k}} - {""}
+        makers = self._makers(key)
         said = [m["content"] for m in self.rt.store.list_messages(self.room, limit=100_000) if m["role"] == "user" and m.get("to_agent_id") in makers]
         return [clean(x, 600) for x in [*said, *(n["text"] for n in self.db.notes(self.id) if n["told"] and key in {None, n["step"]})]]
 
@@ -750,7 +755,7 @@ class Run:
         last, back = mine[-1], self._back(mine[:-1])
         files, sources = self.files.paths(last["files"]), self._parts(job, step)
         before = mine[-2]["checked"]["reasons"] if back else []
-        did, out = self._log_of([last["agent"]]), await self._code(self._agreed, [last["agent"]])
+        did, out = self._log_of([last["agent"]]), await self._code(self._agreed, key)
         more = [*jobs_check.done_for_it(did), *jobs_check.agreed(out), *jobs_check.came_back(before), *self._part(job, key)]
         asked = jobs_check.asked_for(f"{step['title']}\n{step['brief']}\nThe file it had to make: {step['out']}", self._person_said(key))
         seen = await self._look(job, step, files, last["words"])
@@ -902,7 +907,7 @@ class Run:
         notes = self.db.open_notes(self.id, "")
         self.db.mark_notes([x["id"] for x in notes], "told")
         words, wrong, lost = job["words"], [x["text"] for x in notes], self._lost(steps)
-        out = jobs_check.agreed(await self._code(self._agreed, [s["agent"] for s in steps]))
+        out = jobs_check.agreed(await self._code(self._agreed))
         goal = jobs_check.asked_for(job["goal"], self._person_said())
         found: dict[str, Any] | None = None
         seen = jobs_check.Look()
@@ -941,7 +946,7 @@ class Run:
             for s in steps
         ]  # fmt: skip
         body: dict[str, Any] = {"goal": goal, "steps": came}
-        if agreed := await self._code(self._agreed, [s["agent"] for s in steps]):
+        if agreed := await self._code(self._agreed):
             body["done with a yes"] = agreed
         if had and wrong:
             body |= {"your last words": had, "what has to change in them": wrong}
