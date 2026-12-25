@@ -8,6 +8,8 @@ building has two ways of charging. The bill names the building only inside the d
 from __future__ import annotations
 
 import random
+import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -467,3 +469,195 @@ def drawn(seed: int, contract: bool = True) -> Papers:
         prefix=rnd.choice(["", "Pangsapuri ", "Residensi "]), contract=contract, site_column=rnd.random() < 0.3, stray=rnd.random() < 0.2, rebate=rebate,
         sst=rnd.choice(["SST 8%", "Add: SST 8%", "Service tax @ 8%", "8% SST on the above", "Cukai perkhidmatan 8%"]), rnd=rnd,
     )  # fmt: skip
+
+
+# -- the same papers as another firm would write them ------------------------------------------------
+
+#: headings of a bill: number, building, service, quantity, unit, price, amount
+BILL_HEADS = [
+    ("Invoice No", "Building", "Service", "Quantity", "", "Unit Rate", "Line Total"),
+    ("Invoice No", "Site", "Role", "Qty", "", "Rate", "Amount"),
+    ("Inv No.", "Property", "Particulars", "Qty", "Unit", "Price (RM)", "Amount (RM)"),
+    ("Tax Invoice No", "Premises", "Service Description", "No. of units", "UOM", "Unit Price RM", "Total (RM)"),
+    ("No. Invois", "Bangunan", "Butiran", "Kuantiti", "Unit", "Harga (RM)", "Jumlah (RM)"),
+    ("No Inbois", "Lokasi", "Jawatan", "Bilangan", "", "Kadar (RM)", "Amaun (RM)"),
+    ("Ref No", "Location", "Description of services", "Qty", "Unit", "Price RM", "Value RM"),
+]  # fmt: skip
+#: headings of a price list: building, service, guards or cleaners, price, charged per, taken off
+PRICE_HEADS = [
+    ("Building", "Service", "", "Price RM", "Unit", "Less per missed day RM"),
+    ("Site", "Particulars", "No. of persons", "Price (RM)", "Unit", "Less per missed day (RM)"),
+    ("Property", "Description", "Pax", "Rate RM", "Charged by", "Deduct per no-show RM"),
+    ("Bangunan", "Jawatan", "Bilangan", "Harga (RM)", "Unit", "Tolak setiap hari tidak hadir (RM)"),
+    ("Lokasi", "Butiran", "", "Kadar RM", "Setiap", "Potongan (RM)"),
+    ("Premises", "Type of service", "Strength", "Contract price RM", "Basis", "Penalty per absence RM"),
+]  # fmt: skip
+#: headings of a list of days: date, building, name, service, then in and out
+ROSTER_HEADS = [
+    ("Date", "Building", "Name", "Role", "Time in", "Time out"),
+    ("Tarikh", "Bangunan", "Nama", "Jawatan", "Masa masuk", "Masa keluar"),
+    ("Duty date", "Site", "Guard name", "Position", "Clock in", "Clock out"),
+    ("Date", "Location", "Staff name", "Post", "In", "Out"),
+]
+DATED = ("column", "period", "above", "above, cell beside", "first line", "sheet", "file", "nowhere")
+ROSTERS = ("grid", "status", "hours", "times")
+CLOCKS = [("07:00", "19:00", "19:00", "07:00", "08:00", "17:00"), ("7.00 am", "7.00 pm", "7.00 pm", "7.00 am", "8.00 am", "5.00 pm"), ("0700", "1900", "1900", "0700", "0800", "1700")]
+
+
+@dataclass
+class Look:
+    """How one firm writes its files. The figures and the mistakes stay those of the ``Papers`` it is made from."""
+
+    bill: tuple[str, ...] = BILL_HEADS[0]
+    price: tuple[str, ...] = PRICE_HEADS[0]
+    roster: tuple[str, ...] = ROSTER_HEADS[0]
+    dated: str = "column"
+    clocks: tuple[str, ...] = CLOCKS[0]
+    kind: str = "grid"
+    call_out: bool = False  # one more line for RM 350 that no price list knows, and it stands twice
+
+
+def other_firm(p: Papers, look: Look) -> tuple[list[tuple[str, bytes]], list[tuple[int, str, str, Decimal]]]:
+    """The files and the answer key. A day guard and a night guard are two services here, as many firms write them."""
+    clean = p.words[1][0]
+    assert p.roster == "status" and p.words[0] == GUARD[0], "made from the plain papers"
+    key = list(p.key)
+    service = lambda role, shift: f"{shift} Guard" if "uard" in role else clean  # noqa: E731
+    keep = [i for i, h in enumerate(look.price) if h]
+    prices = []
+    for site, _firm, role, shift, heads, rate, per, off in p.price:
+        prices.append([[site, service(role, shift), heads, rate, f"per {per}" if per in ("shift", "month") else per, off][i] for i in keep])
+
+    lines: list[list[Any]] = []
+    for number, day, _firm, words, qty, unit, rate, amount in p.bill:
+        at = next((b.name for b in p.buildings if b.name in words), "")
+        tax = not at
+        what = words
+        if at:
+            shift = "Night" if "night" in words else "Day"
+            what = service("Guard" if "uard" in words else clean, shift)
+            if "extra for open day" in words:
+                what += ", extra for open day " + words.split("open day ")[1]
+        lines.append([number, day, at, what, None if tax else qty, unit if not tax else None, rate, amount])
+    if look.call_out:
+        first = p.buildings[0].name
+        at = next(i for i, x in enumerate(lines) if not x[2])
+        lines[at:at] = [[lines[0][0], "30/11/2026", first, "Deep cleaning of the lift lobby, 14 Nov 2026", 1, "job", 350.0, 350.0] for _ in range(2)]
+        lines[at + 2][7] = round(lines[at + 2][7] + 56, 2)
+        key.append((7, first, "clean", D("350.00")))
+
+    if look.kind == "hours" and not look.price[2]:  # nobody says how many guards there should be, so a missed shift is a shift too many
+        price = {b.name: b.guard_price for b in p.buildings}
+        key = [(2, b, role, price[b]) if (check, role) == (13, "guard") else (check, b, role, money) for check, b, role, money in key]
+
+    head, rows = [h for h in look.bill if h], []
+    for x in lines:
+        rows.append([v for h, v in zip(look.bill, [x[0], *x[2:]], strict=True) if h])
+    name, sheet = "bills.xlsx", "Bills"
+    sheets: list[tuple[str, list[list[Any]]]]
+    if look.dated == "column":
+        head.insert(1, "Invoice Date")
+        rows = [[r[0], "30/11/2026", *r[1:]] for r in rows]
+    elif look.dated == "period":
+        head.insert(1, "Period")
+        rows = [[r[0], "Nov 2026", *r[1:]] for r in rows]
+    elif look.dated == "first line":  # the number and the date on the first line of each bill only
+        head.insert(1, "Date")
+        seen: set[str] = set()
+        out = []
+        for r in rows:
+            out.append([None, None, *r[1:]] if r[0] in seen else [r[0], "30/11/2026", *r[1:]])
+            seen.add(r[0])
+        rows = out
+    sheets = [(sheet, [head, *rows])]
+    if look.dated in ("above", "above, cell beside"):
+        # one sheet for each bill, with its number and its date written once above the table
+        sheets = []
+        for number in dict.fromkeys(r[0] for r in rows):
+            top: list[list[Any]] = [["TAX INVOICE"], [f"Invoice No: {number}"], ["Invoice Date: 30/11/2026"], []] if look.dated == "above" else [["TAX INVOICE"], ["Invoice No", number], ["Invoice Date", date(2026, 11, 30)], ["Due date", date(2026, 12, 30)], []]
+            sheets.append((number, [*top, head[1:], *[r[1:] for r in rows if r[0] == number], [], ["Thank you for your business"]]))
+    elif look.dated == "sheet":
+        sheets = [("Nov 2026", sheets[0][1])]
+    elif look.dated == "file":
+        name = "bills Nov 2026.xlsx"
+
+    files = [("price list.xlsx", book([("Prices", [[look.price[i] for i in keep], *prices])])), (name, book(sheets))]
+    if look.kind == "grid":
+        grids = []
+        for site in dict.fromkeys(r[1] for r in p.list):
+            people: dict[tuple[str, str], dict[int, str]] = {}
+            for day, where, who, role, shift, said in p.list:
+                if where == site:
+                    people.setdefault((who, service(role, shift)), {})[int(day.split("/")[0])] = {"Present": "P", "Absent": "A", "Off": "OFF"}[said]
+            grids.append((site[:31], [[f"Attendance - {site}"], ["Month: November 2026"], [], ["No", "Name", "Role", *DAYS], *[[i, who, role, *[marks.get(d) for d in DAYS]] for i, ((who, role), marks) in enumerate(people.items(), 1)]]))
+        files.insert(0, ("attendance.xlsx", book(grids)))
+    else:
+        out = []
+        for day, where, who, role, shift, said in p.list:
+            mine = service(role, shift)
+            at = 0 if mine.startswith("Day") else 2 if mine.startswith("Night") else 4
+            if look.kind == "status":
+                out.append([day, where, who, mine, said])
+            elif look.kind == "hours":
+                if said == "Present":
+                    out.append([day, where, who, mine, 8 if at == 4 else 12])
+            else:
+                out.append([day, where, who, mine, *(look.clocks[at : at + 2] if said == "Present" else [said, None])])
+        last = {"status": ["Status"], "hours": ["Hours"], "times": list(look.roster[4:])}[look.kind]
+        files.insert(0, ("attendance.xlsx", book([("Attendance", [[*look.roster[:4], *last], *out])])))
+    return files, key
+
+
+def two_buildings() -> Papers:
+    """RM 5,410 billed wrongly: 1,850 + 690 + 420 at one building, 1,600 + 500 + 350 at the other, whose guard costs less than RM 100."""
+    one = Building("Cempaka Indah", 2, D(118), D(690), 4, D(1850), D(300), ("vacant", "absent_guard", "rate"))
+    two = Building("Teratai Emas", 2, D(95), D(285), 3, D(1600), D(200), ("vacant",))
+
+    class Seven(random.Random):
+        def randrange(self, *a: Any) -> int:  # type: ignore[override]
+            return 7
+
+    return Papers([one, two], rnd=Seven(4), prefix="")
+
+
+def looks(seed: int) -> tuple[Papers, Look]:
+    """One manager with papers of another firm: headings, dates and roster drawn, and mistakes drawn too."""
+    rnd = random.Random(70_000 + seed)
+    buildings = []
+    for name in rnd.sample(NAMES, rnd.randrange(1, 4)):
+        price = D(rnd.choice([84, 95, 98, 112, 118, 140]))
+        faults = tuple(f for f in FAULTS if rnd.random() < 0.35)
+        buildings.append(Building(name, rnd.randrange(1, 4), price, price * rnd.choice([1, 3]), rnd.randrange(3, 7), D(rnd.choice([1600, 1800, 1850, 2100])), D(rnd.choice([70, 100, 300])), faults))
+    look = Look(rnd.choice(BILL_HEADS), rnd.choice(PRICE_HEADS), rnd.choice(ROSTER_HEADS), rnd.choice(DATED), rnd.choice(CLOCKS), rnd.choice(ROSTERS), rnd.random() < 0.3)
+    return Papers(buildings, prefix="", rnd=rnd), look
+
+
+def tally(key: list[tuple[int, str, str, Decimal]], got: dict[str, Any]) -> tuple[Counter[str], list[str]]:
+    """planted, found, named (the page says that this line was not checked, or asks about it), silent (missed without a word) and
+    wrong (money the page asks for and nobody planted), and the words for the last two."""
+    family = lambda text: "guard" if re.search(r"(?i)guard|pengawal", text) else "clean" if re.search(r"(?i)clean|pembersih", text) else ""  # noqa: E731
+    short = lambda name: re.sub(r"^(Pangsapuri|Residensi) ", "", name)  # noqa: E731
+    want = Counter((site, role, money) for _, site, role, money in key)
+    have = Counter((short(f["site"]), family(f["role"]), D(f["money"])) for f in got["findings"] if D(f["money"]))
+    n: Counter[str] = Counter(planted=sum(want.values()))
+    words: list[str] = []
+    spare = have - want
+    for (site, role, money), k in (want - have).items():
+        # the same money on a line of which the page could not say the building: found, and shown without a place
+        loose = min(k, spare["", "", money] + spare[site, "", money])
+        for one in (("", "", money), (site, "", money)):
+            take = min(loose, spare[one])
+            spare[one] -= take
+        n["found"] += loose
+        if k == loose:
+            continue
+        mine = lambda text, what=role, where=site: where in text and family(text.replace(where, "")) in ("", what)  # noqa: E731
+        said = [u["what"] for u in got["unchecked"] if mine(u["what"])] + [u["text"] for u in got["unplaced"] if site in u["text"] + u["site"] and family(u["text"]) in ("", role)]
+        said += [x for s in got["stops"] for x in s["sites"] if mine(x)] + [f["text"] for f in got["findings"] if not D(f["money"]) and short(f["site"]) == site and family(f["role"]) in ("", role)]
+        n["named" if said else "silent"] += k - loose
+        if not said:
+            words.append(f"silent: {site}, {role}, {money}. {got['headline']}")
+    n["found"] += sum((want & have).values())
+    n["wrong"] = sum(spare.values())
+    words += [f"wrong: {x}" for x in spare.elements()]
+    return n, words

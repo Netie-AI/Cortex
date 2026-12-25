@@ -225,8 +225,10 @@ def tidy(data: dict[str, list[dict[str, Any]]], known: dict[tuple[str, str], str
 class Run:
     """One pass over the rows. ``known`` maps (kind, written name) to the name it stands for."""
 
-    def __init__(self, data: dict[str, list[dict[str, Any]]], bad: list[dict[str, Any]], known: dict[tuple[str, str], str], *, open_names: Iterable[dict[str, Any]] = (), date_rule: str = "", columns: dict[str, set[str]] | None = None, typed: dict[tuple[str, str], dict[str, Any]] | None = None, basis: dict[str, str] | None = None, deduct: dict[str, Decimal] | None = None, leave: str = "", days: str = "", side: str = "") -> None:
+    def __init__(self, data: dict[str, list[dict[str, Any]]], bad: list[dict[str, Any]], known: dict[tuple[str, str], str], *, open_names: Iterable[dict[str, Any]] = (), date_rule: str = "", columns: dict[str, set[str]] | None = None, typed: dict[tuple[str, str], dict[str, Any]] | None = None, basis: dict[str, str] | None = None, deduct: dict[str, Decimal] | None = None, leave: str = "", days: str = "", side: str = "", undated: dict[str, str] | None = None) -> None:
         self.known, self.date_rule = known, date_rule
+        self.undated = undated or {}
+        self.no_date: dict[str, dict[int, str]] = defaultdict(dict)  # file and sheet: the rows without a date, and the month they were taken for
         self.typed = typed or {}
         self.approval_column = columns is None or "approved" in columns.get("attendance", ())
         self.overtime_column = columns is None or "ot_hours" in columns.get("attendance", ())
@@ -272,6 +274,7 @@ class Run:
         self._units()
         self._withheld()
         self._sanity()
+        self._no_hours()
         self._wrong_client()
         self.not_done = list(dict.fromkeys(self.not_done))
         self.findings.sort(key=lambda f: (-f["money"], f["check"], f["site"], f["role"], f["month"], f["who"]))
@@ -281,7 +284,7 @@ class Run:
         kept = []
         for r in self.data["invoices"]:
             if r.get("tax_line"):
-                got = self._window(r) if r.get("period") or r.get("dated") else None
+                got = self._window(r)
                 self.tax.append((r.get("client", ""), got[0][0] if got and got[0] else self.main, r["amount"], False))
             else:
                 kept.append(r)
@@ -399,6 +402,8 @@ class Run:
             return self.gated[site, role]
         if self.blank[real] and label:
             return f"{self.blank[real]:,} rows of the attendance do not say who is who (guard, cleaner) at this building."
+        if not work and (n := sum(v for (s, r), v in self.no_hours.items() if s == site and r in ("", role) or s == site and not role)):
+            return f"The attendance has {n:,} {'row' if n == 1 else 'rows'} for this, with marks and no hours, and it is set to be charged per hour. Say below how it is charged."
         if self.pay and work and (days := self.part_only(real, work)):
             return days
         if not work and label and self.other_roles.get(real):
@@ -410,6 +415,12 @@ class Run:
         if not work and (names := [s for s in sorted(self.only_worked) if other(s)]):
             return f"The attendance has nothing under this name, and it has {', '.join(names[:3])}, which is in no other file. Is it the same building?"
         if self.pay and lines and not work:
+            here = sum(1 for r in self.everyone if self.real(r["site"]) == real)
+            unread = sum(1 for b in self.bad if b["kind"] == "attendance" and self.name("site", b.get("site", "")) == real)
+            if unread:
+                return f"{unread:,} {'row' if unread == 1 else 'rows'} of the attendance at this building could not be read, so it was not compared. See the rows below."
+            if here:
+                return f"The attendance has {here:,} {'row' if here == 1 else 'rows'} at this building, and none of somebody at work as {label or 'this service'} in this month."
             return "The attendance has nothing at all for this. A sheet may be missing."
         if not lines and (names := [s for s in sorted(self.only_billed) if other(s)]):
             return f"No bill has this name, and there is a bill for {', '.join(names[:3])}, which is in no other file. Is it the same building?"
@@ -485,14 +496,19 @@ class Run:
     def _shifts(self) -> None:
         """For the checks by hour or shift: only days at work, and a shift counts as one."""
         self.everyone = self.data["attendance"]
+        self.no_hours: Counter[tuple[str, str]] = Counter()
+        timed = {(r["site"], r.get("role", "")) for r in self.everyone if r.get("mark", "present") == "present" and not r.get("no_hours")}
         kept = []
         for r in self.everyone:
             if r.get("mark", "present") != "present":
                 continue
             if self.basis.get(r["site"]) == "shift":
                 r = {**r, "hours": Decimal(r.get("shifts", 1))}
+            elif r.get("no_hours") and self.basis.get(r["site"]) == "hour" and (r["site"], r.get("role", "")) not in timed:
+                self.no_hours[r["site"], r.get("role", "")] += 1  # they were read. It is the way of charging that does not fit
+                continue
             elif r.get("no_hours") and self.basis.get(r["site"]) == "hour":
-                self.bad.append({"src": r["src"], "why": "This mark has no number of hours, and this site is charged by the hour.", "kind": "attendance", "site": self.real(r["site"])})
+                self.bad.append({"src": r["src"], "why": "It has no number of hours, and this is charged by the hour.", "kind": "attendance", "site": self.real(r["site"])})
                 continue
             kept.append(r)
         self.data["attendance"] = kept
@@ -521,6 +537,14 @@ class Run:
         for site, month, vendor, bills in self.month_bills:
             here = work.get((site, month), [])
             billing_head.sub_checks(self, site, month, vendor, [a for a in here if a.get("employer", "") == vendor], bills, here)
+
+    def _no_hours(self) -> None:
+        """Marks and no hours at a price by the hour: the way of charging is asked, with the same buttons as for figures far apart."""
+        for (site, role), n in sorted(self.no_hours.items()):
+            keys = [self.lines.key_of(site, role, key)] if role and site not in self.virtual else self.keys.get(site, [])
+            months = sorted({month_of(r["date"]) for r in self.everyone if r["site"] == site and r.get("role", "") == role})
+            for month in months:
+                self.stops.append({"client": "", "month": month, "sites": [self.at(site, role)], "keys": keys, "basis": "hour", "why": f"The attendance has {n:,} {'mark' if n == 1 else 'marks'} here and no hours, so nothing can be compared per hour."})
 
     def _units(self) -> None:
         for f in self.findings:
@@ -606,6 +630,8 @@ class Run:
             for was, now in PAY_WORDS:
                 text, look = text.replace(was, now), [w.replace(was, now) for w in look]
         why = list(dict.fromkeys(look))
+        if self.no_date and any(n in self.no_date.get(f"{file}|{sheet}", ()) for file, sheet, n, *_ in (rows or {}).get("Invoice lines", ())):
+            why.append(f"There is no date on this bill. It was taken as {when(months)}.")
         typed = self.typed.get((site, role)) if check in (1, 2, 3, 4) else None
         if typed:
             why.append(f"The rate was typed here by {typed['by']}. It is not from your rate file.")
@@ -721,7 +747,18 @@ class Run:
             first = date(int(m[:4]), int(m[5:]), 1)
             span = r["period"] = (first, month_end(first))
         if not span:
-            return None
+            file, sheet, n, *_ = r["src"]
+            place = f"{file}|{sheet}"
+            m = self.undated.get(place) or self.main
+            if word := r.get("month_word"):  # "November": the year is the one of the attendance
+                m = max((x for x in self.months if int(x[5:]) == word), default=f"{self.main[:4]}-{word:02d}")
+            else:
+                self.no_date[place][n] = m
+            if m == "none":
+                return None
+            first = date(int(m[:4]), int(m[5:]), 1)
+            span = r["period"] = (first, month_end(first))
+            r["guessed_month"] = not word
         covered = months_between(*span)
         return [m for m in covered if m in self.months], [m for m in covered if m not in self.months]
 
@@ -729,7 +766,7 @@ class Run:
         r["role"] = r.get("role") or self.only_role.get(r["site"], "")
         got = self._window(r)
         if got is None:
-            self.bad.append({"src": r["src"], "why": "There is no period or date on this line.", "kind": what, "site": self.real(r["site"])})
+            self.bad.append({"src": r["src"], "why": "There is no date on this line, and you said it is not for a month of this attendance.", "kind": what, "site": self.real(r["site"])})
             return False
         if not got[0]:
             self.outside.append({"src": r["src"], "why": f"This is for {when(tuple(got[1]))}, and there is no attendance for that. It was not compared."})
@@ -913,6 +950,11 @@ class Run:
         said = lambda items: " and ".join(hrs(sum((i['hours'] for i in items if i['what'] == w), ZERO)).replace(" ", f" {w} ") for w in ("normal", "overtime") if any(i["what"] == w for i in items))  # noqa: E731
         sums = lambda items: sum((i["amount"] for i in items), ZERO)  # noqa: E731
         by_word = lambda items: {w: sum((i["hours"] for i in items if i["what"] == w), ZERO) for w in {i["what"] for i in items}}  # noqa: E731
+        short_hours = sum((i["hours"] for i in missing), ZERO)
+        stood = sum(1 for a in work if a.get("clocked"))
+        if missing and used and stood and self.basis.get(site) == "hour" and short_hours <= stood * 2:
+            self.leave_out(self.at(site, role), f"Time in to time out is {hrs(short_hours)} more than what was billed, about {hrs(q(short_hours / stood))} for each of {stood:,} shifts. The file does not say how long the breaks were, so this may be breaks, and no money is worked out for it.", months[-1])
+            missing = []
         if missing:
             none = not used
             self.add(1, months, f"{at}: {said(missing)} worked and not billed{', nothing at all was invoiced' if none else ''}.", sums(missing), "bill", look=for_missing, lines=missing, hours=by_word(missing), **more)
@@ -931,8 +973,10 @@ class Run:
         if rest:
             back = max(ZERO, sums(rest) - taken)
             taken = max(ZERO, taken - sums(rest))
+            due = max((s["row"]["deduct"] for s in order if s["row"] and s["row"].get("deduct")), default=ZERO)
+            dear = [f"If somebody was missing, the contract takes off {rm(due)} for each missed shift. The attendance does not say who was away, so only the price of the shift is counted."] if self.basis.get(site) == "shift" and any(i["rate"] is not None and due > i["rate"] for i in rest) else []
             if back or not sums(rest):
-                self.add(2, months, f"{at}: {said(rest)} billed more than was worked. The client may dispute it.", back, "back", look=for_extra, hours=by_word(rest), **more)
+                self.add(2, months, f"{at}: {said(rest)} billed more than was worked. The client may dispute it.", back, "back", look=[*for_extra, *dear], hours=by_word(rest), **more)
         if taken >= 1:
             self.add(16, months, f"{at}: {rm(taken)} was taken off, and the attendance does not show for what.", taken, "bill", look=[*for_missing, "It may be a discount or a penalty."], lines=[{"what": "taken off", "hours": None, "rate": None, "amount": q(taken)}], **more)
         moved_hours = total("x")
@@ -973,7 +1017,8 @@ class Run:
         heads = max((r["heads"] or ZERO for r in priced), default=ZERO)
         its = lambda a: a.get("role") or self.only_role.get(site, "")  # noqa: E731
         marked = [a for a in self.everyone if a["site"] == site and its(a) == (work[0]["role"] if work else "") and a.get("mark") == "absent" and (a.get("grid") or a.get("marked"))]
-        there: dict[date, Decimal] = defaultdict(Decimal)
+        # a day on which only this post was empty has no row for it at all, and rows for the others in the building
+        there: dict[date, Decimal] = dict.fromkeys((a["date"] for a in self.everyone if self.real(a["site"]) == self.real(site) and month_of(a["date"]) in {month_of(w["date"]) for w in work}), ZERO)
         for a in work:
             there[a["date"]] += a["hours"]
         missed = max(sum((max(ZERO, heads - n) for n in there.values()), ZERO), Decimal(len(marked)))
@@ -1230,6 +1275,8 @@ class Run:
             self.add(11, (m,), f"{name} worked {hrs(did)} in {month_name(m)} and was paid for {hrs(was_paid)}. {hrs(did - was_paid)} not paid.", None, "", hours={"unpaid": did - was_paid}, client=self.client.get(site, ""), site=site, who=name, label="pay", look=look, rows={"Pay list": _rows(its), "Attendance": _rows(work)})
 
     def _skipped(self) -> None:
+        if any(a.get("clocked") for a in self.att) and any(b == "hour" for b in self.basis.values()):
+            self.not_done.append("The hours were worked out from time in and time out. The file does not say how long the breaks were, so they are counted as hours worked.")
         if not self.overtime_column:
             self.not_done.append("The attendance has no overtime column, so overtime was not checked.")
 
@@ -1293,6 +1340,17 @@ def guess_side(tables: list[dict[str, Any]]) -> str:
 def may_be_asked(t: dict[str, Any]) -> bool:
     """A table whose headings we do not know, but which can be one of the papers: the person is asked instead of refused."""
     return bool(t["rows"]) and len(t["columns"]) >= 4
+
+
+def unread_rows(bad: list[dict[str, Any]], of: int) -> dict[str, Any]:
+    """How many rows of a sheet could not be read, and why, with one example for each reason."""
+    kinds: dict[str, dict[str, Any]] = {}
+    for b in bad:
+        _, _, n, columns, cells = b["src"]
+        why = b["why"].rstrip(".")
+        one = kinds.setdefault(re.sub(r"['\"\d].*", "", why), {"why": why, "count": 0, "row": n, "example": ", ".join(f"{c} {said_value(v)}" for c, v in zip(columns, cells, strict=False) if said_value(v).strip())[:140]})
+        one["count"] += 1
+    return {"count": len(bad), "of": of, "why": sorted(kinds.values(), key=lambda k: -k["count"])[:4]}
 
 
 class Book:
@@ -1368,6 +1426,7 @@ class Book:
             self._set(db, "confirmed", "")
             self._set(db, "leave", "")
             self._set(db, "date_rule", "")
+            self._set(db, "undated", "")
             self._set(db, "no_use", "")
         self._parsed.clear()
 
@@ -1415,6 +1474,7 @@ class Book:
         bad: list[dict[str, Any]] = []
         columns: dict[str, set[str]] = defaultdict(set)
         files, skipped, asks_date, ready = [], [], False, True
+        dates_from: Counter[str] = Counter()
         codes: dict[str, str] = json.loads(settings.get("codes") or "{}")
         unknown: dict[str, dict[str, Any]] = {}
         read = self._tables(db)
@@ -1423,7 +1483,7 @@ class Book:
             sheets = []
             strange = not any(t["kind"] or t.get("said") for t in tables)
             for t in tables:
-                missing = billing_read.missing(t["kind"], t["map"])
+                missing = billing_read.missing(t["kind"], t["map"], t.get("above", ()))
                 sheets.append(
                     {
                         "sheet": t["sheet"], "kind": t["kind"], "header_row": t["header_row"], "rows": len(t["rows"]), "columns": t["columns"], "map": t["map"], "missing": missing, "unsure": t["unsure"], "ask": strange and may_be_asked(t),
@@ -1453,20 +1513,28 @@ class Book:
                         if not meaning:
                             found = unknown.setdefault(code, {"code": code, "count": 0, "example": f"{t['sheet']}, row {n}, {cells[t['map']['worker']]}"})
                             found["count"] += 1
-                good, not_read = billing_read.rows(t, name, codes)
+                aside: list[str] = []
+                good, not_read = billing_read.rows(t, name, codes, aside)
+                skipped += aside
+                sheets[-1]["unread"] = unread_rows(not_read, len(t["rows"]))
+                for r in good:
+                    if r.get("taken") and not r.get("tax_line"):
+                        dates_from[f"{name}, sheet {t['sheet']}: the lines have no date of their own. It was taken from {r['taken']}."] += 1
                 data[t["kind"]] += good
                 bad += not_read
                 columns[t["kind"]] |= set(t["map"])
                 if t["kind"] in ("invoices", "subs") and any(not r["period"] and r["dated"] for r in good):
                     asks_date = True
             files.append({"id": fid, "name": name, "sheets": sheets})
+        skipped += list(dates_from)[:20]
         asked = proposals(data, known)
         have = sorted(k for k in KINDS if data.get(k))
         ready = ready and "attendance" in have and "invoices" in have and not unknown
-        chosen: dict[str, str] = json.loads(settings.get("basis") or "{}")
-        sites = self._bases(data, known, chosen)
+        chosen: dict[str, str] = json.loads(settings.get("ways") or "{}")
+        left = {**json.loads(settings.get("basis") or "{}"), **json.loads(settings.get("ways_left") or "{}")}
+        sites = self._bases(data, known, chosen, left)
         basis = {k: v["chosen"] or v["guess"] for v in sites for k in v["keys"]}
-        answered = all(v["sure"] or v["chosen"] for v in sites)
+        answered = all(v["sure"] or v["chosen"] or v["left"] for v in sites)
         out: dict[str, Any] = {
             "files": files, "have": have, "asks": asked, "ready": ready, "asks_date": asks_date, "date_rule": settings.get("date_rule", ""), "confirmed": bool(settings.get("confirmed")) and ready and answered,
             "side": side, "side_said": bool(settings.get("side")), "sides": SIDES, "basis": sites, "codes": list(unknown.values())[:20], "bases": BASES, "meanings": billing_read.MEANINGS, "leave": settings.get("leave", ""),
@@ -1475,7 +1543,7 @@ class Book:
         }  # fmt: skip
         if out["confirmed"]:
             deduct = {k: Decimal(v) for k, v in json.loads(settings.get("deduct") or "{}").items()}
-            run = Run(data, bad, known, open_names=asked, date_rule=settings.get("date_rule", ""), columns=columns, typed=typed, basis=basis, deduct=deduct, leave=settings.get("leave", ""), days=settings.get("days", ""), side=side)
+            run = Run(data, bad, known, open_names=asked, date_rule=settings.get("date_rule", ""), columns=columns, typed=typed, basis=basis, deduct=deduct, leave=settings.get("leave", ""), days=settings.get("days", ""), side=side, undated=json.loads(settings.get("undated") or "{}"))
             out["run"] = run
             history = json.loads(settings.get("runs") or "{}")
             for m in run.months:
@@ -1484,8 +1552,11 @@ class Book:
             out["history"] = history
         return out
 
-    def _bases(self, data: dict[str, list[dict[str, Any]]], known: dict[tuple[str, str], str], chosen: dict[str, str]) -> list[dict[str, Any]]:
-        """How each line (a service at a building) seems to be charged, lines with the same answer together."""
+    def _bases(self, data: dict[str, list[dict[str, Any]]], known: dict[tuple[str, str], str], chosen: dict[str, str], left: dict[str, str]) -> list[dict[str, Any]]:
+        """How each line (a service at a building) seems to be charged, lines with the same answer together.
+
+        ``chosen`` is what a person picked, and it wins. ``left`` is a suggestion a person saw and did not touch: it only counts as
+        long as the suggestion is still the same. When the columns are read better and the suggestion changes, it is gone."""
         ticked = {(a["kind"], n): a["to"] for a in proposals(data, known) if a["join"] for n in a["names"]}  # as the page offers them
         rows = tidy(data, {**known, **ticked})
         rows["invoices"] = [r for r in rows["invoices"] if not r.get("tax_line")]
@@ -1497,7 +1568,11 @@ class Book:
         for r in placed.data["invoices"]:
             lines[r["site"], r.get("role", "")].append(r)
         loose = [u["r"] for u in placed.unplaced if u["kind"] == "invoices" and not u["site"]]
-        groups: dict[tuple[str, bool, str, str], list[tuple[str, str, str]]] = defaultdict(list)
+        groups: dict[tuple[str, bool, str, str, bool], list[tuple[str, str, str]]] = defaultdict(list)
+        marks, timed = set(), set()
+        for r in placed.data["attendance"]:
+            if r.get("mark", "present") == "present":
+                (marks if r.get("no_hours") else timed).add(r["site"])
         for site, roles in sorted(placed.roles.items()):
             for role in roles:
                 k = placed.key_of(site, role, key)
@@ -1505,23 +1580,23 @@ class Book:
                 its = lines.get((site, role)) or lines.get((site, ""), []) if len(roles) > 1 else [r for (s, _), v in lines.items() if s == site for r in v]
                 if not price and not its and (rates or not loose) and len(placed.roles) > 1:
                     continue  # it stands in the attendance only: there is nothing to say how it is charged
-                guess, sure, why = billing_head.guess(price, its or ([] if price else loose))
-                groups[guess, sure, why, chosen.get(k) or chosen.get(key(site), "")].append((site, role, k))
+                guess, sure, why = billing_head.guess(price, its or ([] if price else loose), site in marks - timed)
+                groups[guess, sure, why, chosen.get(k) or chosen.get(key(site), ""), (left.get(k) or left.get(key(site))) == guess].append((site, role, k))
         out = []
-        for (guess, sure, why, said), same_way in sorted(groups.items()):
+        for (guess, sure, why, said, seen_), same_way in sorted(groups.items()):
             count = Counter(site for site, _, _ in same_way)
             whole = {site for site, n in count.items() if n == len(placed.roles[site])}  # every service of the building is charged this way
             names = [site if len(placed.roles[site]) == 1 else f"{site}, {role}" for site, role, _ in same_way]
             shown = list(dict.fromkeys(site if site in whole else name for (site, _, _), name in zip(same_way, names, strict=True)))
-            out.append({"guess": guess, "sure": sure, "why": why, "chosen": said, "keys": [k for *_, k in same_way], "sites": shown, "lines": [{"key": k, "name": n} for (*_, k), n in zip(same_way, names, strict=True)]})
+            out.append({"guess": guess, "sure": sure, "why": why, "chosen": said, "left": seen_, "keys": [k for *_, k in same_way], "sites": shown, "lines": [{"key": k, "name": n} for (*_, k), n in zip(same_way, names, strict=True)]})
         return out
 
     def set_basis(self, keys: list[str], basis: str) -> None:
         if basis not in BASES:
             raise BillingError("Choose per hour, per shift, per person or a fixed price.")
         with self.db() as db:
-            had = json.loads(dict(db.execute("SELECT name, value FROM settings")).get("basis") or "{}")
-            self._set(db, "basis", json.dumps({**had, **dict.fromkeys(keys[:500], basis)}))
+            had = json.loads(dict(db.execute("SELECT name, value FROM settings")).get("ways") or "{}")
+            self._set(db, "ways", json.dumps({**had, **dict.fromkeys(keys[:500], basis)}))
 
     def set_deduct(self, value: str) -> None:
         """What comes off for one missed shift, for the sites whose contract file does not say."""
@@ -1542,6 +1617,14 @@ class Book:
         with self.db() as db:
             self._set(db, "days", value)
 
+    def set_undated(self, places: dict[str, str]) -> None:
+        """The month of the lines that carry no date: a month of the attendance, or "none" for another month."""
+        if not places or not all(re.fullmatch(r"none|\d{4}-(0[1-9]|1[0-2])", v) for v in places.values()):
+            raise BillingError("Choose the month of these lines.")
+        with self.db() as db:
+            had = json.loads(dict(db.execute("SELECT name, value FROM settings")).get("undated") or "{}")
+            self._set(db, "undated", json.dumps({**had, **{k[:400]: v for k, v in list(places.items())[:100]}}))
+
     def set_leave(self, value: str) -> None:
         if value not in ("yes", "no", ""):
             raise BillingError("Answer yes or no.")
@@ -1549,8 +1632,11 @@ class Book:
             self._set(db, "leave", value)
 
     def confirm(self, body: dict[str, Any]) -> None:
+        shown = {k: g["guess"] for g in self.state()["basis"] if not g["chosen"] for k in g["keys"]}
         with self.db() as db:
-            files = {fid: {t["sheet"]: t for t in tables} for fid, _, tables in self._tables(db)}
+            read = self._tables(db)
+            files = {fid: {t["sheet"]: t for t in tables} for fid, _, tables in read}
+            files_named = {fid: name for fid, name, _ in read}
             for one in body.get("sheets") or []:
                 t = files.get(one.get("file"), {}).get(one.get("sheet"))
                 kind, mapping = one.get("kind"), one.get("map")
@@ -1560,12 +1646,13 @@ class Book:
                     raise BillingError("That file is not here any more. Reload the page.", 409)
                 fields = {*NEEDS.get(kind, ()), *MAY.get(kind, ())}
                 kept = {f: i for f, i in mapping.items() if f in fields and type(i) is int and 0 <= i < len(t["columns"])}
-                if t.get("grid") and "mark" in kept and kept.get("hours") == kept["mark"]:  # a grid's mark is its hours
-                    twice = len({i for f, i in kept.items() if f != "mark"}) != len(kept) - 1
-                else:
-                    twice = len(set(kept.values())) != len(kept)
-                if twice:
-                    raise BillingError("One column was chosen for two things. Choose another for one of them.")
+                used: dict[int, list[str]] = defaultdict(list)
+                for f, i in kept.items():
+                    used[i].append(f)
+                for i, fs in used.items():
+                    # a grid's mark is its hours, and one column often says both the service and the rest
+                    if len(fs) > 1 and not (t.get("grid") and set(fs) == {"mark", "hours"}) and set(fs) != {"role", "desc"}:
+                        raise BillingError(f'In {files_named[one["file"]]}, the column "{t["columns"][i]}" was chosen for {" and for ".join(billing_read.LABEL[f] for f in fs)}. Choose another column for one of them, or "Not in this file".')
                 db.execute("INSERT OR REPLACE INTO maps VALUES (?, ?, ?, ?)", (one["file"], one["sheet"], kind, json.dumps(kept)))
             for one in sorted(body.get("names") or [], key=lambda o: bool(o.get("near"))):  # a joined pair has the last word
                 kind, names, to = one.get("kind"), one.get("names"), one.get("to")
@@ -1577,9 +1664,15 @@ class Book:
                     continue
                 for n in names[:100]:
                     db.execute("INSERT OR REPLACE INTO names VALUES (?, ?, ?)", (kind, n, to if one.get("join") is True else " ".join(n.split())))
-            if isinstance(body.get("basis"), dict):
-                had = json.loads(dict(db.execute("SELECT name, value FROM settings")).get("basis") or "{}")
-                self._set(db, "basis", json.dumps({**had, **{str(k)[:200]: v for k, v in body["basis"].items() if v in BASES}}))
+            for sent, name in (("basis", "ways"), ("basis_left", "ways_left")):
+                if isinstance(body.get(sent), dict):
+                    said = {str(k)[:200]: v for k, v in body[sent].items() if v in BASES}
+                    if sent == "basis":  # the same as the suggestion on the page is no choice of the person, whoever sends it
+                        left = {k: v for k, v in said.items() if shown.get(k) == v}
+                        said = {k: v for k, v in said.items() if k not in left}
+                        body = {**body, "basis_left": {**(body.get("basis_left") if isinstance(body.get("basis_left"), dict) else {}), **left}}
+                    had = json.loads(dict(db.execute("SELECT name, value FROM settings")).get(name) or "{}")
+                    self._set(db, name, json.dumps({**had, **said}))
             if isinstance(body.get("codes"), dict):
                 had = json.loads(dict(db.execute("SELECT name, value FROM settings")).get("codes") or "{}")
                 self._set(db, "codes", json.dumps({**had, **{str(k)[:20].upper(): v for k, v in body["codes"].items() if v in billing_read.MEANINGS}}))
@@ -1597,7 +1690,10 @@ class Book:
                 raise BillingError(f"Say what {' and '.join(strange)} {'is' if len(strange) == 1 else 'are'}, or choose not to use {'it' if len(strange) == 1 else 'them'}.")
             message = missing_file({sh["kind"] for f in state["files"] for sh in f["sheets"]})
             open_ = [f"{billing_read.LABEL[c]} in {f['name']}" for f in state["files"] for sh in f["sheets"] for c in dict.fromkeys([*sh["missing"], *sh["unsure"]])]
-            raise BillingError(message if "missing" in message else f"Choose the columns that are still open: {', '.join(open_[:4])}." if open_ else "Choose the columns that are still open.")
+            if "missing" in message or open_:
+                raise BillingError(message if "missing" in message else f"Choose the columns that are still open: {', '.join(open_[:4])}{f' and {len(open_) - 4} more' if len(open_) > 4 else ''}.")
+            empty = [f"{f['name']}: none of its {sh['unread']['of']:,} rows could be read. {sh['unread']['why'][0]['why']}, as in row {sh['unread']['why'][0]['row']} ({sh['unread']['why'][0]['example']})." for f in state["files"] for sh in f["sheets"] if sh.get("unread") and sh["unread"]["count"] == sh["unread"]["of"]]
+            raise BillingError(" ".join(empty[:3]) + " Check which column is which." if empty else "No row of the attendance or of the bills could be read. Check which column is which.")
         # a sheet that was only understood now brings names and ways of charging nobody has seen yet
         new = bool(state["asks"]) and "names" in body
         if body.get("sheets") and (new or state["run"] is None):
@@ -1741,6 +1837,7 @@ def view(state: dict[str, Any], month: str = "") -> dict[str, Any]:
         "monthly": bool(run.monthly), "side": "pay" if run.pay else "send", "ask_days": run.ask_days and not run.days,
         "sst": [{"client": c, "amount": str(q(sum((a for x, m, a, i in run.tax if (x, m, i) == (c, month, inside)), ZERO))), "inside": inside} for c, inside in sorted({(c, i) for c, m, _, i in run.tax if m == month})],
         "unpriced": [{"site": f["site"], "role": f["role"], "client": f["client"], "hours": str(sum(f["hours"].values(), ZERO))} for f in unpriced],
+        "no_date": [{"place": place, "file": place.split("|")[0], "sheet": place.split("|")[1], "lines": len(rows), "month": run.undated.get(place) or run.main, "month_name": "another month" if run.undated.get(place) == "none" else month_name(run.undated.get(place) or run.main)} for place, rows in sorted(run.no_date.items())],
         "stops": [s for s in run.stops if s["month"] == month], "ask_deduct": [{"site": s, "value": str(v)} for s, v in sorted(run.ask_deduct.items())], "ask_leave": run.ask_leave and not state["leave"],
         "month": month, "month_name": month_name(month), "months": [[m, month_name(m)] for m in run.months], "headline": headline(run, month, t, live, len(state["not_read"])),
         "totals": {k: str(v) for k, v in t.items()}, "look_money": str(look), "not_done": run.not_done, "outside": [{"file": o["src"][0], "sheet": o["src"][1], "row": o["src"][2], "why": o["why"]} for o in run.outside[:200]],

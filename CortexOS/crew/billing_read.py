@@ -10,7 +10,7 @@ import io
 import re
 import zipfile
 from collections.abc import Iterable, Sequence
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from xml.etree import ElementTree
@@ -54,20 +54,57 @@ _SAYS = {
     "dated": "invoice date|bill date|doc date|document date|date|tarikh invois|tarikh|发票日期",
     "amount": "amount|line amount|amount rm|net amount|line total|amount excl tax|sub total|jumlah|amaun|金额|denda|penalty|penalty amount",
     "agreed": "agreed rate|agreed vendor rate|contract rate|po rate|agreed rate rm",
+    "time_in": "time in|clock in|check in|punch in|in time|start time|shift start|time start|masa masuk|waktu masuk|jam masuk|masuk|masa mula|in|start",
+    "time_out": "time out|clock out|check out|punch out|out time|end time|shift end|time end|finish time|masa keluar|waktu keluar|jam keluar|keluar|masa tamat|out|finish|end",
     "paid": "hours paid|paid hours|total hours paid|jam dibayar|已付工时",
 }
-SAYS = {k: v.split("|") for k, v in _SAYS.items()}
+#: weaker headings, looked at only when no heading above was found. Before the dot: the kind of file they hold for.
+_ALSO = {
+    "desc": "details|service description|description of service|description of services|services|service rendered|services rendered|work description|nature of service|type of service|butiran perkhidmatan|penerangan|huraian|keterangan perkhidmatan|jenis perkhidmatan",
+    "site": "site location|building site|residence|place|area|client site|nama lokasi|alamat|kediaman|kawasan|tempat|job site",
+    "role": "job title|staff category|type of service|service type|jenis perkhidmatan|kategori|duty|position held|worker type|personnel|jenis pekerja|nama jawatan",
+    "rates.role": "particulars|description|butiran|keterangan|perkara|item|service description|description of service|description of services|services|butiran perkhidmatan|type",
+    "invoices.rate": "price|harga|unit cost|price each|price per unit|rate per unit|charge per unit|unit charge|cost|harga seunit|harga unit|kadar seunit|kos seunit|kos",
+    "invoices.hours": "no of units|units|number of units|no of shifts|number of shifts|qty shifts|shift count|total shifts|bilangan|bilangan syif|bil syif|jumlah syif|volume|total hours|man hours|manhours|man days|mandays|jumlah jam|no of days|bilangan unit|quantity shifts",
+    "attendance.hours": "total hours|working hours|work hours|hours on duty|jumlah jam|jam bertugas|no of hours",
+    "invoices.amount": "total|total amount|total price|jumlah harga|jumlah bayaran|nilai|value|line value|charges|charge|amount payable|net|nett|net total|extended amount|amount before tax|amount excl sst|amount before sst|jumlah sebelum cukai|harga jumlah|rm",
+    "attendance.date": "duty day|working date|tarikh kerja|tarikh bertugas|tarikh syif|tarikh tugas",
+    "shift": "shift time|turn|waktu|giliran|day night|masa syif",
+    "attendance.worker": "guard|cleaner|person|officer|officer name|personnel name|full name|nama penuh|nama pengawal|nama kakitangan|nama staf|kakitangan|name of guard|name of staff|staff member|cleaner name|pengawal",
+    "invoice_no": "inv|invoice ref|bill no|bill number|no bil|ref no|ref|reference|reference no|tax invoice no|tax invoice number|no inbois|nombor invois|nombor inbois|document number|doc number|bill ref",
+    "dated": "inv date|date of invoice|issue date|date issued|billing date|tarikh inbois|tarikh bil|tarikh dikeluarkan",
+    "period": "period covered|service dates|month of service|for the month|for the month of|tempoh perkhidmatan|bulan perkhidmatan|billing month|claim month|bagi bulan|untuk bulan",
+    "rates.heads": "persons|people|team size|no of persons|number of persons|guards per shift|staff per shift|manning|bilangan orang|jumlah pengawal|crew|jumlah kakitangan|quantity",
+    "rates.per": "charging unit|how charged|billed per|unit of charge|cara caj|kaedah caj|terma caj|charged",
+}
+_ALONE = {"rm", "myr"}  # a heading may be nothing but the currency
+
+
+def head_key(text: Any) -> str:
+    """The words of a heading. "Price (RM)", "Price RM" and "Price" are one."""
+    said = re.sub(r"[^a-z0-9\u4e00-\u9fff]+", " ", str(text or "").lower()).split()
+    return " ".join([w for w in said if w not in _ALONE] or said)
+
+
+SAYS = {k: list(dict.fromkeys(head_key(x) for x in v.split("|"))) for k, v in _SAYS.items()}
+ALSO = {k: list(dict.fromkeys(head_key(x) for x in v.split("|"))) for k, v in _ALSO.items()}
+
+
+def _also(field: str, kind: str) -> list[str]:
+    return ALSO.get(f"{'invoices' if kind == 'subs' else kind}.{field}", []) + ALSO.get(field, [])
+
+
 #: headings that mean the price in a price list only: a bill may carry both its own price and "Contract rate"
 _PRICE = ("contract rate", "contract price", "agreed rate", "price", "kadar kontrak", "harga", "harga kontrak")
 LABEL = {
     "client": "Client", "site": "Site", "role": "Role", "rate": "Price or rate", "heads": "People in the contract", "deduct": "Taken off for one missed shift", "desc": "Description", "uom": "Unit", "mark": "At work or absent", "per": "Charged per (hour, shift or month)", "shift": "Shift (day or night)", "shift_hours": "Hours in one shift", "days": "Days in a month", "offence": "What happened", "tax": "SST", "ot_rate": "Overtime rate or multiplier", "from": "Rate starts", "to": "Rate ends", "date": "Date worked",
     "worker": "Worker", "hours": "Normal hours", "ot_hours": "Overtime hours", "approved": "Approved (yes or no)", "employer": "Employer", "vendor": "Subcontractor", "invoice_no": "Invoice number",
-    "bill_no": "Bill number", "period": "Period", "period_from": "Period starts", "period_to": "Period ends", "dated": "Date of the paper", "amount": "Amount", "agreed": "Agreed rate with the subcontractor", "paid": "Hours paid",
+    "bill_no": "Bill number", "period": "Period", "period_from": "Period starts", "period_to": "Period ends", "dated": "Date of the paper", "amount": "Amount", "agreed": "Agreed rate with the subcontractor", "paid": "Hours paid", "time_in": "Time in", "time_out": "Time out",
 }  # fmt: skip
 #: what a kind must have, and what it may have
 NEEDS = {"rates": ("site", "rate"), "attendance": ("date", "worker", "site", "hours"), "invoices": ("hours", "amount"), "subs": ("vendor", "site", "hours"), "pay": ("worker", "paid"), "penalties": ("site", "amount")}
 MAY = {
-    "rates": ("client", "role", "shift", "shift_hours", "days", "heads", "per", "deduct", "ot_rate", "from", "to"), "attendance": ("role", "shift", "ot_hours", "approved", "employer", "mark"),
+    "rates": ("client", "role", "shift", "shift_hours", "days", "heads", "per", "deduct", "ot_rate", "from", "to"), "attendance": ("role", "shift", "ot_hours", "approved", "employer", "mark", "time_in", "time_out"),
     "invoices": ("site", "invoice_no", "client", "role", "shift", "ot_hours", "rate", "period", "period_from", "period_to", "dated", "desc", "uom", "days", "tax"), "penalties": ("dated", "offence", "worker", "client"),
     "subs": ("bill_no", "role", "ot_hours", "rate", "amount", "agreed", "period", "period_from", "period_to", "dated"), "pay": ("period", "period_from", "period_to"),
 }  # fmt: skip
@@ -83,10 +120,6 @@ class FileError(ValueError):
 
 class Bad(ValueError):
     """Why one row cannot be read."""
-
-
-def head_key(text: Any) -> str:
-    return " ".join(re.sub(r"[^a-z0-9\u4e00-\u9fff]+", " ", str(text or "").lower().replace("(rm)", " ")).split())
 
 
 def _merges(data: bytes) -> list[list[tuple[int, int, int, int]]]:
@@ -147,7 +180,7 @@ def tables(name: str, data: bytes) -> list[dict[str, Any]]:
     return out
 
 
-_ALL = {s for v in SAYS.values() for s in v} | set(_PRICE)
+_ALL = {s for v in (*SAYS.values(), *ALSO.values()) for s in v} | set(_PRICE)
 
 
 def _table(name: str, rows: Sequence[Sequence[Any]]) -> dict[str, Any] | None:
@@ -164,22 +197,134 @@ def _table(name: str, rows: Sequence[Sequence[Any]]) -> dict[str, Any] | None:
     while head and not head[-1]:
         head.pop()
     width = len(head)
+    names = [head_key(h) for h in head]
+    again = [i for i in range(best + 1, len(rows)) if [head_key(c) for c in rows[i][:width]] == names]  # one sheet with a bill under a bill
+    aside: set[int] = set()
+    parts = [(best, heading_lines(rows[:best]))]
+    for i in again:
+        top = i
+        while top - 1 > parts[-1][0] and top > i - 14 and _title_line(rows[top - 1]):
+            top -= 1
+        aside |= set(range(top, i))
+        parts.append((i, heading_lines([rows[n] for n in range(top, i)])))
     body = []
     totals = []
-    for n, row in enumerate(rows[best + 1 :], best + 2):
+    for i, row in enumerate(rows[best + 1 :], best + 1):
         cells = list(row[:width]) + [None] * (width - len(row))
         texts = ["" if c is None else str(c).strip() for c in cells]
-        if not any(texts) or [head_key(t) for t in texts] == [head_key(h) for h in head]:
+        if not any(texts) or i in again or i in aside:
             continue
         if gather_clean._is_total(texts, width):
-            totals.append(n)
+            totals.append(i + 1)
             continue
-        body.append((n, cells))
+        body.append((i + 1, cells))
     kind = guess_kind(head)
     mapping, unsure = guess_map(head, kind)
     if kind == "attendance":
         _status(mapping, unsure, body)
-    return {"sheet": name, "header_row": best + 1, "columns": [h or f"Column {i + 1}" for i, h in enumerate(head)], "rows": body, "kind": kind, "map": mapping, "unsure": unsure, "totals": totals}
+    return {"sheet": name, "header_row": best + 1, "columns": [h or f"Column {i + 1}" for i, h in enumerate(head)], "rows": body, "kind": kind, "map": mapping, "unsure": unsure, "totals": totals, "above": [(i + 1, said) for i, said in parts]}
+
+
+def _title_line(row: Sequence[Any]) -> bool:
+    """An empty line, or words above a table. A line with an amount, such as the tax, belongs to the table before it."""
+    cells = _filled(row)
+    if not cells or heading_lines([row]):
+        return True
+    return len(cells) <= 3 and not any(isinstance(c, int | float) or isinstance(c, str) and gather_clean.money(c) for c in cells)
+
+
+def _filled(row: Sequence[Any]) -> list[Any]:
+    return [c for c in dict.fromkeys(row) if c is not None and str(c).strip()]
+
+
+_FULL_DAY = re.compile(r"(?i)(?<!\d)(\d{1,2})(?:st|nd|rd|th)?[\s./-]+(\d{1,2}|[a-z]{3,9})[\s.,/-]+(20\d\d|\d\d)(?!\d)|(?<!\d)(20\d\d)-(\d{1,2})-(\d{1,2})(?!\d)")
+#: labels of a line above the table. "Due date" is none of them.
+_LABELS = {
+    "dated": {*SAYS["dated"], *ALSO["dated"]},
+    "period": {*SAYS["period"], *ALSO["period"], "month of", "service for the month of", "billing for", "for"},
+    "invoice_no": {*SAYS["invoice_no"], *ALSO["invoice_no"], "no"},
+    "site": {"site", "site name", "building", "location", "premises", "property", "nama tapak", "tapak", "lokasi", "bangunan", "premis", "project", "service location", "building name", "nama bangunan", "work site"},
+}
+
+
+def heading_lines(rows: Sequence[Sequence[Any]]) -> dict[str, Any]:
+    """The date, the month, the number and the building written once above a table, each with the words it was read from."""
+    out: dict[str, Any] = {}
+
+    def keep(field: str, value: Any, said: str) -> None:
+        if value not in (None, "", False) and field not in out:
+            out[field] = value
+            out[field + "_said"] = " ".join(said.split())[:80]
+
+    loose = []
+    for row in rows[-40:]:
+        cells = _filled(row)
+        for i, c in enumerate(cells):
+            text = words(c).strip() if not isinstance(c, date) else ""
+            label, colon, rest = text.partition(":")
+            field = next((f for f, known in _LABELS.items() if head_key(label) in known), "")
+            if not field or not colon and i + 1 == len(cells):
+                if text and not (colon and re.search(r"(?i)\b(due|print|valid|expir|delivery|p ?o)\b", label)):
+                    loose.append(text)
+                continue
+            value = rest.strip() if rest.strip() else cells[i + 1] if i + 1 < len(cells) else None
+            said = f"{label.strip()}: {said_day(value)}"
+            if field == "invoice_no":
+                keep(field, words(value).strip() if value is not None and re.search(r"\d", str(value)) else None, said)
+            elif field == "site":
+                keep(field, words(value).strip(), said)
+            else:
+                on, span = _loose_day(value), _loose_period(value)
+                if field == "period" or not on:
+                    keep("period", span, said)
+                keep("dated", on if field == "dated" else None, said)
+    spans = {s: t for t in loose if (s := _loose_period(t))}
+    if len(spans) == 1 and "period" not in out:
+        keep("period", *next(iter(spans.items())))
+    days = {d: t for t in loose if not re.search(r"(?i)\b(due|print|valid|expir|contract|p ?o|agreement)", t) and (d := _loose_day(t))}
+    if len(days) == 1 and "dated" not in out:
+        keep("dated", *next(iter(days.items())))
+    return out
+
+
+def said_day(value: Any) -> str:
+    return f"{value.day} {value.strftime('%b %Y')}" if isinstance(value, date) else words(value).strip()
+
+
+def _loose_day(value: Any) -> date | None:
+    """The one full date in a cell or a line of words, or nothing."""
+    if isinstance(value, date):
+        return a_day(value, "Date")
+    found = [m[0] for m in _FULL_DAY.finditer(_cjk(str(value or "")))]
+    if len(found) != 1:
+        return None
+    try:
+        return a_day(re.sub(r"(?i)(?<=\d)(st|nd|rd|th)\b", "", found[0]).replace(",", " "), "Date")
+    except Bad:
+        return None
+
+
+def _loose_period(value: Any) -> tuple[date, date] | None:
+    """The one month or the from and to in a line of words. A full date is no month."""
+    if value is None or isinstance(value, date):
+        return None
+    text = _cjk(str(value))
+    first_word = re.match(r"[a-z]*", text.strip().lower())
+    try:
+        if text[:1].isdigit() or first_word and first_word[0] in _MONTH_WORDS:  # "Mayfair 21" is no month
+            return period(text)
+    except Bad:
+        pass
+    if len(_FULL_DAY.findall(text)) == 2:
+        a, b = [_loose_day(m[0]) for m in _FULL_DAY.finditer(text)]
+        if a and b and a <= b and (b - a).days < 400:
+            return a, b
+    bare = _FULL_DAY.sub(" ", text)
+    named = month_in(bare) if len(_months_in(bare)) == 1 else None
+    if not named:
+        return None
+    first = date(named[0], named[1], 1)
+    return first, month_end(first)
 
 
 def _strange_head(rows: Sequence[Sequence[Any]]) -> int:
@@ -252,6 +397,13 @@ def _day_no(c: Any) -> int:
     text = str(c).strip() if c is not None else ""
     m = re.fullmatch(r"(\d{1,2})(?:\.0)?", text)
     return int(m[1]) if m and 1 <= int(m[1]) <= 31 else 0
+
+
+def _months_in(text: str) -> set[tuple[int, int]]:
+    """Every month with its year named in the words."""
+    found = re.findall(r"(?<![a-z])([a-z]{3,9})[\s\-'/.,_]*(20\d\d|\d\d(?!\d))", str(text).lower())
+    out = {(int(y) + (2000 if len(y) == 2 else 0), _MONTH_WORDS[w]) for w, y in found if w in _MONTH_WORDS}
+    return out or ({m} if (m := month_in(text)) else set())
 
 
 def month_in(text: str) -> tuple[int, int] | None:
@@ -359,17 +511,24 @@ def mark_of(value: Any, key: dict[str, str]) -> tuple[str, str, int, Decimal | N
 
 def _priced(k: str) -> bool:
     """"Kadar seorang sebulan", "Price per guard per month": a price heading with its unit in words."""
-    return bool(re.search(r"\b(kadar|rate|harga|price)\b", k) and re.search(r"sebulan|bulanan|month|sejam|hour|sehari|shift|per day", k) and not re.search(r"\bot\b|overtime|lebih masa|potongan|deduct|agreed", k))
+    return bool(re.search(r"\b(kadar|rate|harga|price)\b", k) and re.search(r"sebulan|bulanan|month|sejam|hour|sehari|shift|per day", k) and not re.search(r"\bot\b|overtime|lebih masa|agreed", k) and not _off(k))
+
+
+def _off(k: str) -> bool:
+    """"Less per missed day", "Penalty per absence", "Tolak setiap hari tidak hadir": what comes off, and never a price."""
+    return bool(re.search(r"potongan|deduct|penalt|\btolak|\bless\b|missed|absen|no show|tidak hadir", k))
 
 
 def guess_kind(head: Sequence[str]) -> str:
     keys = {head_key(h) for h in head}
     has = lambda field: bool(keys & set(SAYS[field]))  # noqa: E731
-    if has("offence") and has("site") and (has("amount") or keys & {"penalty", "penalty rm", "denda", "denda rm"}):
+    may = lambda field, kind: has(field) or bool(keys & set(_also(field, kind)))  # noqa: E731
+    if has("offence") and has("site") and (has("amount") or keys & {"penalty", "denda"}):
         return "penalties"
     if has("paid") and has("worker"):
         return "pay"
-    if has("worker") and has("date") and (has("hours") or has("mark") and not has("amount")):
+    clocked = has("time_in") and has("time_out")
+    if may("worker", "attendance") and may("date", "attendance") and (may("hours", "attendance") or clocked or has("mark") and not has("amount")):
         return "attendance"
     if keys & {"vendor", "vendor name", "supplier", "supplier name", "subcontractor", "sub contractor", "creditor", "pembekal", "\u4f9b\u5e94\u5546"} and has("hours"):
         return "subs"
@@ -378,16 +537,22 @@ def guess_kind(head: Sequence[str]) -> str:
     if has("amount") and has("invoice_no") and has("desc") and not has("worker"):  # a bill with no quantity we know: the page asks
         return "invoices"
     priced = has("rate") or any(_priced(k) or k in _PRICE for k in keys)
-    if priced and has("site") and not has("amount") and (has("role") or has("heads") or has("client") or has("deduct")) and not has("worker") and not has("date"):
+    off = any(_off(k) for k in keys)
+    if priced and may("amount", "invoices") and may("hours", "invoices") and not may("worker", "attendance") and (not off or may("invoice_no", "invoices")):  # "Price", "No. of units" and "Total"
+        return "invoices"
+    whose = has("site") or bool(keys & set(_also("site", "rates")))
+    if priced and whose and not has("amount") and (may("role", "rates") or may("heads", "rates") or has("client") or off) and not has("worker") and not has("date"):
         return "rates"
     if priced and not has("amount") and not has("worker") and not has("date") and sum(has(f) for f in ("client", "role", "heads", "deduct", "per", "shift")) >= 3:
         return "rates"  # a price list whose column for the building has a name we do not know: the page asks which it is
     return ""
 
 
-def missing(kind: str, mapping: dict[str, int]) -> list[str]:
-    """The columns that must be chosen before the sheet can be read. A roster that says who was at work needs no hours."""
-    return [f for f in NEEDS.get(kind, ()) if f not in mapping and not (f == "hours" and kind == "attendance" and "mark" in mapping)]
+def missing(kind: str, mapping: dict[str, int], above: Sequence[tuple[int, dict[str, Any]]] = ()) -> list[str]:
+    """The columns that must be chosen before the sheet can be read. A roster that says who was at work, or when they came and went,
+    needs no hours, and one with its building written above the table needs no column for it."""
+    given = kind == "attendance" and bool(above) and all("site" in said for _, said in above)
+    return [f for f in NEEDS.get(kind, ()) if f not in mapping and not (f == "site" and given) and not (f == "hours" and kind == "attendance" and ("mark" in mapping or {"time_in", "time_out"} <= mapping.keys()))]
 
 
 def known_heads(head: Sequence[str]) -> int:
@@ -406,8 +571,12 @@ def guess_map(head: Sequence[str], kind: str) -> tuple[dict[str, int], list[str]
         if field == "site" and len(hits) > 1:  # a project beside a site is something else; a block beside a building is asked
             hits = [x for x in hits if not keys[x[1]].startswith(("project", "projek", "nama projek"))] or hits
         if not hits and kind == "rates":
-            test = {"rate": lambda k: _priced(k) or k in _PRICE, "heads": lambda k: bool(re.search(r"bil pekerja|bilangan|headcount|no of (guard|cleaner|worker)", k)), "deduct": lambda k: bool(re.search(r"potongan|deduct|penalt", k))}.get(field)
+            test = {"rate": lambda k: _priced(k) or k in _PRICE, "heads": lambda k: bool(re.search(r"bil pekerja|bilangan|headcount|no of (guard|cleaner|worker)", k)), "deduct": _off}.get(field)
             hits = [(0, i) for i, k in enumerate(keys) if test and i not in out.values() and test(k)][:1]
+        if not hits:
+            weak = _also(field, kind)
+            taken = {i for i, k in enumerate(keys) if any(k in SAYS[f] for f in (*NEEDS[kind], *MAY[kind]) if f != field and f not in out)}
+            hits = sorted((weak.index(k), i) for i, k in enumerate(keys) if k in weak and i not in out.values() and i not in taken)
         if not hits:
             continue
         # Two columns that could both be meant are the person's to choose, unless one is the plain name of the thing.
@@ -472,6 +641,34 @@ def a_day(value: Any, what: str) -> date | None:
     return when.date()
 
 
+def clock(value: Any, what: str) -> int | None:
+    """Minutes after midnight: 07:00, 7.00 am, 0700, 19:00:00, 7 malam, or the way Excel keeps a time. None for an empty cell."""
+    if value is None or isinstance(value, str) and value.strip() in ("", "-"):
+        return None
+    if isinstance(value, datetime | time):
+        return value.hour * 60 + value.minute
+    if isinstance(value, float) and 0 <= value < 1:
+        return round(value * 1440) % 1440
+    text = " ".join(str(int(value) if isinstance(value, float) and value.is_integer() else value).lower().replace(".", ":").split())
+    m = re.fullmatch(r"(?:\d{4}-\d\d-\d\d )?(\d{1,2})(?::(\d\d))?(?::\d\d(?::\d+)?)?\s*(am|pm|a:m:?|p:m:?|pagi|petang|ptg|malam|tengah hari|h|hrs|hours)?", text) or re.fullmatch(r"(\d{1,2})(\d\d)\s*(am|pm|h|hrs|hours)?", text)
+    hour, minute = (int(m[1]), int(m[2] or 0)) if m else (99, 0)
+    said = (m[3] or "")[:2] if m else ""
+    if said in ("am", "a:", "pa") or said == "ma" and hour == 12:
+        hour = hour % 12 if hour <= 12 else hour
+    elif said in ("pm", "p:", "pe", "pt", "ma", "te") and hour <= 12:
+        hour = hour % 12 + 12
+    if hour > 24 or minute > 59 or hour == 24 and minute:
+        raise Bad(f"{what} is not a time: {text[:30]!r}")
+    return hour % 24 * 60 + minute
+
+
+def between(start: int, end: int) -> Decimal:
+    """Hours from in to out. An earlier time out is on the next day."""
+    if start == end:
+        raise Bad("Time in and time out are the same. Write am or pm, or 24 hours")
+    return (Decimal((end - start) % 1440) / 60).quantize(Decimal("0.01")).normalize()
+
+
 def _cjk(text: str) -> str:
     """2026\u5e7411\u67083\u65e5 as 2026-11-3, and 2026\u5e7411\u6708 as 2026-11."""
     text = re.sub(r"(\d{4})\s*\u5e74\s*(\d{1,2})\s*\u6708\s*(\d{1,2})\s*\u65e5", r"\1-\2-\3", text)
@@ -503,7 +700,17 @@ def period(value: Any) -> tuple[date, date] | None:
             raise Bad(f"Period is not a month: {text[:40]!r}")
         first = date(year + (2000 if year < 100 else 0), month, 1)
         return first, month_end(first)
-    parts = re.split(r"\s+(?:to|till|until|hingga|[\u2013\u2014\-~])\s+|\s*[\u2013\u2014~]\s*", text)
+    m = re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th)?\s*(?:to|till|until|hingga|[\u2013\u2014\-~])\s*(\d{1,2})(?:st|nd|rd|th)?[\s./-]*([a-z]{3,9}|\d{1,2})[\s.,/'-]*(20\d\d|\d\d)", text)
+    if m:  # "1-30 Nov 2026", "01 to 30/11/2026"
+        month = int(m[3]) if m[3].isdigit() else _MONTH_WORDS.get(m[3], 0)
+        try:
+            a, b = (date(int(m[4]) + (2000 if len(m[4]) == 2 else 0), month, int(d)) for d in (m[1], m[2]))
+        except ValueError:
+            raise Bad(f"Period cannot be read: {text[:40]!r}") from None
+        if a <= b:
+            return a, b
+    m = re.fullmatch(r"(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})\s*-\s*(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})", text)
+    parts = [m[1], m[2]] if m else re.split(r"\s+(?:to|till|until|hingga|[\u2013\u2014\-~])\s+|\s*[\u2013\u2014~]\s*", text)
     if len(parts) == 2:
         a, b = a_day(parts[0], "Period"), a_day(parts[1], "Period")
         if a and b and a <= b and (b - a).days < 400:
@@ -511,16 +718,29 @@ def period(value: Any) -> tuple[date, date] | None:
     raise Bad(f"Period cannot be read: {text[:40]!r}")
 
 
-def rows(table: dict[str, Any], file: str, codes: dict[str, str] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """(rows read, rows not read with why). Each keeps where it came from."""
+def rows(table: dict[str, Any], file: str, codes: dict[str, str] | None = None, aside: list[str] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(rows read, rows not read with why). Each keeps where it came from. ``aside`` gets the lines that are words and no bill line."""
     kind, mapping = table["kind"], table["map"]
     good: list[dict[str, Any]] = []
     bad: list[dict[str, Any]] = []
+    bill = kind in ("invoices", "subs")
+    figures = [mapping[f] for f in ("hours", "ot_hours", "rate", "amount", "agreed") if f in mapping]
+    section = ""
+    notes: list[tuple[int, str]] = []
+    said_no = [i for i, h in enumerate(table["columns"]) if re.search(r"\b(sst|gst|tax|cukai)\b", head_key(h))]
+    before: dict[str, Any] = {}
     for n, cells in table["rows"]:
         src = (file, table["sheet"], n, table["columns"], cells)
-        get = lambda f: cells[mapping[f]] if f in mapping and mapping[f] < len(cells) else None  # noqa: B023, E731
+        above = next((said for top, said in reversed(table.get("above", ())) if top < n), {})
+        get = lambda f: cells[mapping[f]] if f in mapping and mapping[f] < len(cells) else above.get("site") if f == "site" and kind == "attendance" else None  # noqa: B023, E731
+        if bill and figures and all(cells[i] is None or not str(cells[i]).strip() for i in figures):
+            texts = [words(c).strip() for c in _filled(cells)]
+            if not any(gather_clean.money(t) for t in texts):  # a title or a note between the lines, with no figure at all
+                section = " ".join(texts)
+                notes.append((n, section))
+                continue
         try:
-            if kind == "invoices" and is_tax(f"{words(get('desc'))}", words(get("uom"))):
+            if kind == "invoices" and (is_tax(f"{words(get('desc'))}", words(get("uom"))) or _tax_said(cells, get, mapping, said_no)):
                 r = _tax_row(get)
             elif table.get("grid") and kind == "attendance":
                 r = {**_grid_row(get, {**table["grid"]["legend"], **(codes or {})}), "unsigned": table["grid"]["unsigned"]}
@@ -534,8 +754,61 @@ def rows(table: dict[str, Any], file: str, codes: dict[str, str] | None = None) 
             for field, as_ in (("rate", "rate_head"), ("hours", "hours_head")):
                 if kind in ("rates", "invoices") and field in mapping:
                     r[as_] = table["columns"][mapping[field]]
+            if bill:
+                _filled_down(r, before, mapping)
+                _from_above(r, above, table["sheet"], file)
+                r["section"] = section
+                before = r
             good.append(r)
+    if aside is not None and notes:
+        aside.append(f"{file}, sheet {table['sheet']}: {len(notes)} {'line' if len(notes) == 1 else 'lines'} with words and no figures {'was' if len(notes) == 1 else 'were'} left out ({'; '.join(f'row {n}: {t[:40]}' for n, t in notes[:4])}{' and more' if len(notes) > 4 else ''}).")
+    if bill:  # a date written on one line of an invoice is the date of the whole invoice
+        known: dict[str, dict[str, Any]] = {}
+        for r in good:
+            no = r.get("invoice_no", "") or r.get("bill_no", "")
+            if no and not r.get("taken") and (r["dated"] or r["period"] and not r.get("named")):
+                known.setdefault(no, r)
+        for r in good:
+            one = known.get(r.get("invoice_no", "") or r.get("bill_no", ""))
+            if one and (r.get("taken") or not r["period"] and not r["dated"]):
+                r["dated"], r["period"], r["taken"] = one["dated"], None if one.get("named") else one["period"], ""
     return good, bad
+
+
+def _filled_down(r: dict[str, Any], before: dict[str, Any], mapping: dict[str, int]) -> None:
+    """Many bills write the number, the date and the firm on the first line only. An empty cell under one of them is the same."""
+    number = "invoice_no" if "invoice_no" in mapping else "bill_no" if "bill_no" in mapping else ""
+    if not before or number and r.get(number, "").strip() and r[number] != before.get(number):
+        return
+    if number and not r.get(number, "").strip():
+        r[number] = before.get(number, "")
+    for f in ("client", "vendor"):
+        if f in r and not r[f].strip():
+            r[f] = before.get(f, "")
+    if not r["dated"] and not r["period"] and not before.get("taken"):
+        r["dated"], r["period"] = before["dated"], before["period"] if not before.get("named") else None
+
+
+def _from_above(r: dict[str, Any], above: dict[str, Any], sheet: str, file: str) -> None:
+    """What the line does not say itself: the lines above the table, then the name of the sheet, then the name of the file."""
+    if "invoice_no" in above and not (r.get("invoice_no") or r.get("bill_no")):
+        r["invoice_no"] = above["invoice_no"]
+    if "site" in above and not r.get("site", "").strip():
+        r["above_site"] = above["site"]
+    if r["period"] or r["dated"] or r.get("month_word"):
+        return
+    if "period" in above or "dated" in above:
+        r["period"], r["dated"] = above.get("period"), above.get("dated")
+        r["taken"] = f'the line "{above.get("period_said") or above["dated_said"]}" above the table'
+        return
+    for name, what in ((sheet, "sheet"), (re.sub(r"\.[A-Za-z0-9]{2,5}$", "", file), "file")):
+        span = _loose_period(name.replace("_", " "))
+        if span:
+            r["period"], r["taken"] = span, f'the name of the {what}, "{name}"'
+            return
+        if what == "sheet" and (month := _MONTH_WORDS.get(name.strip().lower())):
+            r["month_word"], r["taken"] = month, f'the name of the sheet, "{name}"'
+            return
 
 
 def _grid_row(get: Any, key: dict[str, str]) -> dict[str, Any]:
@@ -563,22 +836,33 @@ def is_tax(desc: str, uom: str = "") -> bool:
     return bool(re.match(rf"(?:(?:add|plus|tambah|campur)\s*[:\-]?\s*)?(?:\d+(?:\.\d+)?\s*%\s*)?{_TAX}\b", text))
 
 
+def _tax_said(cells: Sequence[Any], get: Any, mapping: dict[str, int], not_here: list[int]) -> bool:
+    """The tax line, whatever was chosen for its column: "SST 8%" stands in some cell, and the line has no price and no real quantity."""
+    qty = get("hours")
+    if get("rate") not in (None, "") and str(get("rate")).strip() not in ("", "-") and "%" not in str(get("rate")) or qty not in (None, "") and "%" not in str(qty) and str(qty).strip() not in ("", "-", "0", "1", "1.0"):
+        return False
+    skip = {*not_here, *(mapping[f] for f in ("client", "invoice_no", "amount") if f in mapping)}
+    return any(isinstance(c, str) and i not in skip and is_tax(c) and re.fullmatch(r"(?i)[\W\d]*(?:(?:sst|gst|service|sales|tax|and|cukai|perkhidmatan|jualan|dan|add|plus|tambah|campur|on|the|above|of|amount|total|at|rm|jumlah|atas|di|kena|charge|rate|kadar|pada)[\W\d]*)+", c) for i, c in enumerate(cells))
+
+
 def _tax_row(get: Any) -> dict[str, Any]:
     """Only the amount and the date are read: the quantity of a tax line is often written "8%"."""
     r: dict[str, Any] = {f: words(get(f)) for f in ("client", "site", "role", "invoice_no", "desc", "uom")}
     amount = number(get("amount"), "Amount")
     if amount is None:
         raise Bad("Amount is empty")
-    span = None
-    try:
-        span = period(get("period"))
-    except Bad:
-        pass
+    span = _loose_period(get("period")) if not isinstance(get("period"), date) else period(get("period"))
     return {**r, "amount": amount, "hours": Decimal(0), "ot_hours": Decimal(0), "rate": None, "period": span, "dated": a_day(get("dated"), "Date"), "tax_line": True}
 
 
 def _row(kind: str, get: Any, mapping: dict[str, int], codes: dict[str, str]) -> dict[str, Any] | None:
     r: dict[str, Any] = {f: words(get(f)) for f in ("client", "site", "role", "worker", "employer", "vendor", "invoice_no", "bill_no", "desc", "uom", "shift", "per", "offence") if f in mapping}
+    if kind == "attendance" and "site" not in mapping:
+        r["site"] = words(get("site"))
+    if kind == "invoices" and "role" in mapping and ("desc" not in mapping and "site" not in mapping or mapping.get("desc") == mapping["role"]):
+        r["desc"], r["role"], r["one_column"] = r["role"], "", True  # one column names the service and all the rest: it is read as words
+    elif kind == "invoices" and "role" in mapping and "desc" not in mapping:
+        r["desc"], r["worded"] = r["role"], True
     for f in NEEDS[kind]:
         if f in ("site", "worker", "vendor", "role") and not r.get(f, "").strip():
             raise Bad(f"{LABEL[f]} is empty")
@@ -608,11 +892,21 @@ def _row(kind: str, get: Any, mapping: dict[str, int], codes: dict[str, str]) ->
             raise Bad("The rate ends before it starts")
         return r
     away = ""
-    if kind == "attendance" and "mark" not in mapping and isinstance(get("hours"), str) and re.search(r"[A-Za-z]{2}", get("hours")):
-        away = mark_of(get("hours"), codes)[1]  # "Absent" or "MC" written where the hours stand
+    clocked = None
+    if kind == "attendance":
+        for f in ("hours", "time_in", "time_out"):
+            if "mark" not in mapping and not away and isinstance(get(f), str) and re.search(r"[A-Za-z]{2}|^[A-Z]$", get(f).strip()) and (said := mark_of(get(f), codes)[1]) and (f == "hours" or said != "present"):
+                away = said  # "Absent" or "MC" written where the hours or the times stand
+        if "time_in" in mapping and "time_out" in mapping and get("hours") in (None, "") and away not in ("absent", "leave", "off"):
+            clocked = clock(get("time_in"), "Time in"), clock(get("time_out"), "Time out")
     if away in ("absent", "leave", "off"):
         r["mark"], r["shifts"], r["marked"] = away, 0, True
     r["hours"] = Decimal(0) if "mark" in r else number(get("paid" if kind == "pay" else "hours"), "Hours")
+    if clocked and clocked != (None, None):
+        if None in clocked:
+            r["mark"], r["shifts"], r["marked"], r["no_hours"], r["hours"] = "present", 1, True, True, Decimal(0)  # came, and one of the two times is missing
+        else:
+            r["hours"], r["clocked"] = between(*clocked), True  # type: ignore[arg-type]
     r["ot_hours"] = number(get("ot_hours"), "Overtime hours")
     if kind == "attendance":
         r["date"] = a_day(get("date"), "Date")
@@ -627,6 +921,8 @@ def _row(kind: str, get: Any, mapping: dict[str, int], codes: dict[str, str]) ->
             r["mark"], r["shifts"], r["marked"] = meaning, shifts if meaning == "present" else 0, True
             r["no_hours"] = r["hours"] is None and meaning == "present"
             r["hours"] = (r["hours"] or Decimal(0)) if meaning == "present" else Decimal(0)
+        if r["hours"] is None and not r["ot_hours"] and clocked:
+            raise Bad("Time in and time out are both empty, and it does not say whether this person was at work")
         if r["hours"] is None and not r["ot_hours"]:
             raise Bad("Hours are empty (a formula that was never calculated also shows like this)")
         r["hours"], r["ot_hours"] = r["hours"] or Decimal(0), r["ot_hours"] or Decimal(0)
@@ -660,14 +956,27 @@ def _row(kind: str, get: Any, mapping: dict[str, int], codes: dict[str, str]) ->
             if r["rate"] is None or r["ot_hours"] and kind == "invoices":
                 raise Bad("Amount is empty")
             r["amount"] = ((r["hours"] + r["ot_hours"]) * r["rate"]).quantize(Decimal("0.01"))
-    r["dated"] = a_day(get("dated"), "Date")
+    try:
+        r["dated"] = a_day(get("dated"), "Date")
+    except Bad:
+        r["dated"] = None
+        if kind == "pay" or not _loose_period(get("dated")) or get("period") not in (None, ""):
+            raise
     a, b = a_day(get("period_from"), "Period start"), a_day(get("period_to"), "Period end")
-    r["period"] = (a, b) if a and b else period(get("period"))
+    try:
+        r["period"] = (a, b) if a and b else period(get("period"))
+    except Bad:
+        r["period"] = _loose_period(get("period"))  # "Services for November 2026", "1st to 30th Nov 2026"
+        r["month_word"] = _MONTH_WORDS.get(words(get("period")).strip().lower(), 0)  # "November": the year is the one of the attendance
+        if not r["period"] and not r["dated"] and not r["month_word"] and not month_in(r.get("desc", "")):
+            raise
+    if not r["period"] and not r["dated"] and get("dated") not in (None, "") and kind != "pay":
+        r["period"] = _loose_period(get("dated"))  # "Nov 2026" in the column of the date
     if not r["period"] and kind in ("invoices", "subs"):
         named = month_in(r.get("desc", ""))
         if named:  # a month named in the words of the line wins over its date
             first = date(named[0], named[1], 1)
-            r["period"] = (first, month_end(first))
+            r["period"], r["named"] = (first, month_end(first)), True
     if r["period"] and r["period"][1] < r["period"][0]:
         raise Bad("The period ends before it starts")
     return r

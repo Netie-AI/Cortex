@@ -35,15 +35,25 @@ ONE = {"hour": "hour", "shift": "shift", "head": "person", "fixed": "month"}
 # -- how is this site charged? ----------------------------------------------------
 
 
-def guess(rates: list[dict[str, Any]], lines: list[dict[str, Any]]) -> tuple[str, bool, str]:
-    """(basis, certain, why). Certain only when a heading or a unit says it in words."""
+def guess(rates: list[dict[str, Any]], lines: list[dict[str, Any]], marks_only: bool = False) -> tuple[str, bool, str]:
+    """(basis, certain, why). Certain only when a heading or a unit says it in words. ``marks_only``: the attendance has no hours."""
+    basis, sure, why = _guess(rates, lines)
+    if basis == "hour" and marks_only and (not sure or "says" not in why):  # a mark for a day is no hour
+        price = max((r["rate"] for r in [*rates, *lines] if r.get("rate")), default=ZERO)
+        return ("shift", False, "The attendance has a mark for each day and no hours, so it seems to be a price for a shift or day.") if price > 50 or not price else ("hour", False, why)
+    return basis, sure, why
+
+
+def _guess(rates: list[dict[str, Any]], lines: list[dict[str, Any]]) -> tuple[str, bool, str]:
     heads = sum((r["heads"] or ZERO for r in rates), ZERO)
     said = " ".join(dict.fromkeys(str(r.get("rate_head", "")) for r in rates)).lower()
     said = " ".join(re.sub(r"[^a-z\u4e00-\u9fff]+", " ", said).split())
     price = max((r["rate"] for r in [*rates, *lines] if r.get("rate")), default=ZERO)
     qty_head = " ".join(dict.fromkeys(str(x.get("hours_head", "")) for x in lines)).lower()
     qtys = [x["hours"] for x in lines if x["hours"] > 0]
-    one_line = next((x for x in lines if x.get("rate") and x["hours"] > 0), None)
+    # the line that is about this price: a call-out for RM 350 on the same bill says nothing about it
+    its = [x for x in lines if x.get("rate") and x["hours"] > 0]
+    one_line = next((x for x in its if price and price < x["rate"] * 2 and x["rate"] < price * 2), max(its, key=lambda x: x["amount"], default=None))
     ways = [(billing_lines.way(r.get("per", ""), r.get("role", "")), str(r["per"]).strip()) for r in rates if r.get("per", "").strip()]
     if ways and len({w for (w, _), _ in ways}) == 1 and ways[0][0][0]:
         (basis, certain), word = ways[0]
@@ -236,6 +246,9 @@ def one(run: Run, site: str, role: str, month: str, basis: str, work: list[dict[
         look.append("Some attendance rows could not be read.")
     if any(b["kind"] == "invoices" for b in unread):
         look.append("Some invoice rows could not be read.")
+    if basis == "fixed" and priced and (one_ := next((x for x in bills if x["rate"] and x["hours"] > 1 and abs(x["rate"] - price) * 5 < price), None)):
+        run.stops.append({"client": "", "month": month, "sites": [run.at(site, role)], "keys": run.keys.get(site, []), "basis": basis, "why": f"The bill counts {some(one_['hours'])} at {rm(one_['rate'])} each, and the price list has {rm(price)}. That looks like a price for each person, not one price for the month."})
+        return
     if not work:
         if paid > 0:
             run.add(2, months, f"{at}: {rm(paid)} was billed, and there is no attendance at all.", paid, "back", look=[*look, "There is no attendance at all. A sheet may be missing."], **base)
