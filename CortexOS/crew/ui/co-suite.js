@@ -149,7 +149,8 @@
     const r = Co.route(); if (r.page !== "jobs" || !r.q.has("new")) return;
     const text = seen(r.q.get("new")), from = r.q.get("from") || "", ref = r.q.get("ref") || ""; Co.setQuery({ new: "", from: "", ref: "" });   /* a reload or Back does not fill it again */
     if (!text) return; await Promise.all([load(), Co.known]);   /* who this is decides what is said next, and on a slow line that takes its time */
-    while (!document.querySelector("#page .page--jobs")) { if (Co.route().page !== "jobs") return; await new Promise((ok) => setTimeout(ok, 100)); }
+    const here = () => Co.route().page === "jobs"; while (here() && !document.querySelector("#page .page--jobs")) await new Promise((ok) => setTimeout(ok, 100));
+    if (!here()) return;   /* somebody who went on meanwhile stays where they are */
     if (Co.access?.role === "viewer") return Co.said("You can read here but not give work");
     if (Co.jobs?.make) Co.jobs.make(text, { way: back(from, ref) }); else Co.askHelper(text);
   }

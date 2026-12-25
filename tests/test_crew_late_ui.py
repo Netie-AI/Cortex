@@ -71,6 +71,28 @@ def test_check_does_not_write_its_address_over_another_page(app: Joined, browser
     page.wait_for_selector(".page--check")  # and the way back leads to where one was
 
 
+@pytest.mark.parametrize("there", [False, True], ids=["on the way", "arrived"])
+def test_what_another_app_handed_over_does_not_fetch_back_whoever_left(app: Joined, browser: Any, there: bool) -> None:  # noqa: F811
+    """Until the next page is read the last one still stands there, so that it stands there says nothing about where the person is."""
+    seen = Seen(app, browser, app.owner)
+    slow = Slow(seen.page, "/crew/suite")
+    page = seen.go("#/jobs?new=Write%20the%20offer", ".jb-box")
+    slow.asked()
+    if there:
+        leave(page)
+        slow.go()
+    else:
+        tasks = Slow(page, "/company/tasks")
+        page.evaluate("location.hash = '#/tasks'")
+        slow.free = True
+        for r in slow.held:
+            r.continue_()
+        page.wait_for_timeout(700)
+        tasks.go()
+    page.wait_for_selector(".page--tasks", timeout=3000)
+    assert page.evaluate("location.hash") == "#/tasks"
+
+
 def test_a_flow_that_is_drawn_after_one_left_is_told_and_opens_with_a_press(app: Joined, browser: Any) -> None:  # noqa: F811
     page = Seen(app, browser, app.owner).go("#/flows", ".page--flows textarea")
     slow = Slow(page, "/crew/flows", "POST")
