@@ -165,7 +165,20 @@ def restore(source: Path, data_dir: Path) -> dict[str, Any]:
                 path.chmod(0o600)
             if _digest(path) != wanted["sha256"]:
                 raise BackupError("A file did not arrive whole. Is the disk full?")
+    _shut_doors(data_dir / "care.db")
     return told
+
+
+def _shut_doors(path: Path) -> None:
+    """A door that was open when the copy was made does not open again with it: its owner opens a new one."""
+    if not path.is_file():
+        return
+    try:
+        with closing(sqlite3.connect(path, timeout=30)) as db, db:
+            db.execute("UPDATE doors SET ends_at = 0")
+    except sqlite3.OperationalError as exc:
+        if "no such table" not in str(exc):
+            raise BackupError("The doors in the restored copy could not be shut. Do not start it.") from None
 
 
 def _now() -> str:

@@ -1,6 +1,6 @@
 """Who may use this Crew: people, sessions, one-time links, and the gate in front of every route.
 
-Off unless ``CREW_SIGNIN`` is set; off means Crew behaves as it did before. The routes are in
+On in customer mode unless ``CREW_SIGNIN`` says no; elsewhere off unless it is set. Off means no sign-in at all. The routes are in
 ``signin_routes.py``. Three rules hold this together:
 
 - The gate refuses by default. It wraps the whole application, so a route, a mounted folder or
@@ -48,7 +48,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import cookie_parser
 from starlette.responses import JSONResponse, RedirectResponse, Response
 
-from CortexOS.crew import access, totp
+from CortexOS.crew import access, revoke, totp
 
 log = logging.getLogger(__name__)
 
@@ -80,8 +80,30 @@ Send = Callable[[Message], Awaitable[None]]
 
 
 def enabled() -> bool:
-    """On for anything but a clear no, so a slip in the setting does not open the door."""
-    return os.environ.get(FLAG, "").strip().lower() not in {"", "0", "false", "no", "off"}
+    """On for anything but a clear no, so a slip in the setting does not open the door.
+
+    Not set at all, a customer's copy is on and the operator's own desk is off.
+    """
+    said = os.environ.get(FLAG, "").strip().lower()
+    if not said:
+        return os.environ.get("CREW_AUDIENCE", "").strip().lower() == "customer"
+    return said not in {"0", "false", "no", "off"}
+
+
+def standing(data_dir: Path, person_id: str) -> str:
+    """The role this person has now, read fresh from the file, or nothing when they are not here."""
+    folder = Path(data_dir)
+    if folder.parent.name == "companies":  # a further company's own folder: the people are one level up
+        folder = folder.parent.parent
+    path = folder / "signin.db"
+    if not person_id or not path.is_file():
+        return ""
+    with contextlib.closing(sqlite3.connect(path, timeout=20)) as db:
+        try:
+            row = db.execute("SELECT role FROM people WHERE id = ? AND removed IS NULL", (person_id,)).fetchone()
+        except sqlite3.Error:
+            return ""  # unreadable means nobody: a key is then shut, never left open
+    return str(row[0]) if row else ""
 
 
 def guard_host(host: str) -> None:
@@ -555,6 +577,8 @@ class SigninStore:
             # A new role starts from what that role usually has, so nobody keeps a right by accident.
             keep = "" if role == row["role"] else ", money = NULL, activity = NULL"
             db.execute(f"UPDATE people SET role = ?{keep} WHERE id = ?", (role, person_id))
+        if role != row["role"]:
+            revoke.shut(self.dir, person_id, row["name"], role=role)
         return {"id": person_id, "name": row["name"], "role": role}
 
     def set_rights(self, person_id: str, money: Any = None, activity: Any = None) -> dict[str, Any]:
@@ -691,6 +715,7 @@ class SigninStore:
             db.execute("DELETE FROM recovery WHERE person_id = ?", (person_id,))
             db.execute("DELETE FROM links WHERE made_by = ? OR person_id = ? OR note = ?", (person_id, person_id, row["name"]))
             self._sign_out_all(db, person_id)
+        revoke.shut(self.dir, person_id, row["name"])
         return str(row["name"])
 
     def remove(self, person_id: str) -> str:
@@ -701,6 +726,7 @@ class SigninStore:
             db.execute("UPDATE people SET removed = ?, password = '' WHERE id = ?", (_now(), person_id))
             db.execute("DELETE FROM links WHERE (made_by = ? OR person_id = ?) AND used IS NULL", (person_id, person_id))
             self._sign_out_all(db, person_id)
+        revoke.shut(self.dir, person_id, row["name"])
         return str(row["name"])
 
     def make_link(self, made_by: str, role: Any = MEMBER, note: Any = "", person_id: str = "") -> dict[str, Any]:
@@ -1054,6 +1080,8 @@ class Gate:
                     body = gzip.compress(body, 5, mtime=0)
                     headers["content-encoding"] = "gzip"
                 headers["content-length"] = str(len(body))
+                if not person.money and "content-disposition" in headers:
+                    headers["content-disposition"] = access.file_name(headers["content-disposition"])
                 await send(held)
                 held = None
                 await send({"type": "http.response.body", "body": body})

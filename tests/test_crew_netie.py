@@ -30,8 +30,9 @@ FRIDAYS = ("2026-11-27", "2026-12-04", "2026-12-11")
 
 @pytest.fixture()
 def world(tmp_path: Path, crew_env: None, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., World]]:
-    for name in ("CREW_AUDIENCE", "CREW_DMS_SPACE", "CREW_DMS_URL", "CREW_DECK_URL", "CREW_MANY_COMPANIES", "NETIE_DAY_TOKENS", "CREW_ROUTINES", "CREW_SIGNIN"):
+    for name in ("CREW_AUDIENCE", "CREW_DMS_SPACE", "CREW_DMS_URL", "CREW_DECK_URL", "CREW_MANY_COMPANIES", "NETIE_DAY_TOKENS", "CREW_ROUTINES"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CREW_SIGNIN", "0")
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
     opened: list[tuple[World, TestClient]] = []
 
