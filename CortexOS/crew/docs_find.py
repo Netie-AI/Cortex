@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from CortexOS.crew import companies, company, find_index, gather_read, outputs
-from CortexOS.crew.bots import BotStore
+from CortexOS.crew.bots import BotStore, page_of_chat
 
 if TYPE_CHECKING:
     from CortexOS.crew.docs_files import Files
@@ -178,7 +178,7 @@ def messages(store: CrewStore) -> tuple[find_index.Source, find_index.Still]:
             if at["n"] and store._db.execute("SELECT 1 FROM messages WHERE rowid = ? AND id = ?", (at["n"], at["id"])).fetchone() is None:
                 at = {"n": 0, "id": ""}  # a chat was cleared and its numbers are used again
             rows = store._db.execute(
-                "SELECT m.rowid AS n, m.id, m.space_id, m.role, m.content, m.created_at, s.title, COALESCE(p.room, '') AS room, COALESCE(p.page, '') AS page FROM messages m"
+                "SELECT m.rowid AS n, m.id, m.space_id, m.role, m.content, m.created_at, s.title, COALESCE(p.room, '') AS room, COALESCE(p.page, '') AS page, COALESCE(p.own, '') AS own FROM messages m"
                 " JOIN spaces s ON s.id = m.space_id LEFT JOIN bot_profiles p ON p.space_id = m.space_id WHERE m.rowid > ? ORDER BY m.rowid LIMIT ?",
                 (at["n"], BATCH),
             ).fetchall()
@@ -187,10 +187,10 @@ def messages(store: CrewStore) -> tuple[find_index.Source, find_index.Still]:
             if r["role"] not in {"user", "assistant"} or not str(r["content"]).strip() or r["page"]:  # helpers at work on a job are no chat
                 continue
             private = r["room"] not in OPEN_ROOMS
-            place = "Private thread with Netie" if private else "Message to Netie" if r["room"] else f"Message in {r['title']}"
+            place = "Private thread with Netie" if private and not r["own"] else "Message to Netie" if r["room"] else f"Message in {r['title']}"
             fresh.append({
                 "kind": "message", "id": r["id"], "title": "", "text": r["content"], "where": place, "at": r["created_at"],
-                "who_may_see": [r["room"]] if private else None, "go": f"netie/t/{r['space_id']}" if private else "netie" if r["room"] else f"helpers/{r['space_id']}",
+                "who_may_see": [r["room"]] if private else None, "go": page_of_chat(r["space_id"], dict(r)) if r["room"] else f"helpers/{r['space_id']}",
             })  # fmt: skip
         if rows:
             at = {"n": rows[-1]["n"], "id": rows[-1]["id"]}

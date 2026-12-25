@@ -12,6 +12,7 @@ After a stop, what waited still waits: a stop means that nothing more happens. `
 from __future__ import annotations
 
 import dataclasses
+import json
 import re
 from typing import TYPE_CHECKING, Any
 
@@ -136,6 +137,21 @@ class Next:
         if run_id:
             runtime._note_writer(run_id)
         return run_id
+
+    def ask(self, line: dict[str, Any]) -> str:
+        """A line in the room of everyone that Netie stayed out of is given to it after all. It stays where it was said, and
+        ``asked`` is the place in the talk where that happened."""
+        runtime, space_id = self.crew.runtime, line["space_id"]
+        lead = runtime.ensure_manager(space_id)
+        meta = {**(line["meta"] or {}), "a2a": {"kind": a2a.USER, "from": "operator", "to": lead["name"]}, "asked": self.store.max_seq(space_id)}
+        self._write(("UPDATE messages SET to_agent_id = ?, meta = ? WHERE id = ?", (lead["id"], json.dumps(meta), line["id"])))
+        run_id = runtime._space_run.get(space_id)
+        if run_id:  # no ``seq``: the job that runs has read past the place where this stands, and it was not told that it is for Netie
+            runtime.switch.deliver(a2a.Envelope(id=line["id"], kind=a2a.USER, from_id="operator", from_name="operator", to_id=lead["id"], to_name=lead["name"], text=line["content"]))
+        else:
+            run_id = runtime._start_run(space_id, lead)
+        runtime._note_writer(run_id)
+        return str(run_id)
 
     # -- Netie's rooms: what a message taught goes with it ---------------------------------
 

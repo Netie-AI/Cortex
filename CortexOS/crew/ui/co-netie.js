@@ -1,5 +1,6 @@
 "use strict";
-/* Netie: the company room, the drafts it has ready, what it knows, its workflows and its instructions.
+/* Netie: its chats, the drafts it has ready, what it knows, its workflows and its instructions. Where more than one person can sign
+   in, each has a chat of their own with it (thread "me"), and the room of the company is the room of everyone beside it.
    The server sends plain words. Everything goes in as text nodes; nothing here writes markup.
    Pages: #/netie, #/netie/known, #/netie/work, #/netie/rules, #/netie/limits, #/netie/t/<private thread>. */
 (() => {
@@ -123,16 +124,19 @@
   }
 
   let ownN = 0;
-  /* ---- the talk: the room, a private thread, or the dock. One class, two sizes. Its parts are those of every chat (co-say.js) ---- */
+  /* ---- the talk: my own chat, the room, a private thread, or the dock. One class, two sizes. Its parts are those of every chat (co-say.js) ---- */
   class Talk {
     constructor({ thread = "", small = false } = {}) {
-      const T = Co.say, key = "netie" + (thread ? "/t/" + thread : ""); Object.assign(this, { T, key, thread, small, lines: new Map(), cards: new Map(), view: null, own: [], words: "", mark: "", came: false });
-      this.log = new T.Log({ cls: "nt-log", label: thread ? "Private thread" : "Company room", end: () => this.saw() });
+      const T = Co.say, key = "netie" + (!thread ? "" : thread === "me" ? "/me" : "/t/" + thread), all = !thread && Co.several; Object.assign(this, { T, key, thread, small, lines: new Map(), cards: new Map(), view: null, own: [], words: "", mark: "", came: false });
+      this.log = new T.Log({ cls: "nt-log", label: all ? "Everyone" : thread ? "Only you and Netie" : "Chat with Netie", end: () => this.saw() });
       this.next = new T.Next({ base: () => "/bots/" + enc(this.view.space_id), busy: () => this.busy, back: (t) => this.write.fill(t, { add: true }), told: () => this.load().catch(() => {}) });
-      this.write = new T.Box({ key, k: small ? "dock-say" : "room-say", cls: "nt-write", place: thread ? "Only Netie sees this" : small ? "Ask Netie" : "Write to Netie", next: this.next, send: (m) => this.send(m), works: () => this.busy && !!(this.view?.run_id || this.own.some((m) => m.asks)), stop: () => this.halt(), can: () => this.can() });
+      this.write = new T.Box({ key, k: small ? "dock-say" : "room-say", cls: "nt-write", place: this.hint, next: this.next, send: (m) => this.send(m), works: () => this.busy && !!(this.view?.run_id || this.own.some((m) => m.asks)), stop: () => this.halt(), can: () => this.can() });
       this.el = h("section", { class: "nt-talk" + (small ? " nt-talk--small" : "") }, this.log.el, h("div", { class: "nt-foot" }, this.next.el, this.write.el)); Look.onMenu(this.log.in, (el) => el.menu?.(), "[data-say]");
     }
     get say() { return this.write.text; }
+    /* The room of everyone: people write to each other, and Netie answers when it is asked. */
+    get all() { return !this.thread && !!(this.view ? this.view.several : Co.several); }
+    get hint() { return this.all && !this.small ? `${this.T.phone() ? "To" : "Write to"} everyone, @Netie to ask` : this.small ? "Ask Netie" : "Write to Netie"; }
     /* Several people write here, so each line says whose it is. */
     get many() { const v = this.view; return !this.thread && !!v && v.people.some((n) => n !== v.me.name); }
     get busy() { return !!(this.view?.doing || this.own.some((m) => m.asks && (m.state === "sending" || m.state === "sent"))) && !this.halted; }
@@ -141,34 +145,38 @@
     load() { return this.busy_ ? this.next_ ??= this.busy_.catch(() => {}).then(() => { this.next_ = null; return this.load(); }) : this.busy_ = this.read().finally(() => { this.busy_ = null; }); }
     async read() {
       try {
-        const v = await api("/netie/room" + (this.thread ? "?thread=" + enc(this.thread) : ""), this.view ? { cache: "no-store" } : {}), had = this.view, knew = new Set((had?.messages || []).map((m) => m.id)), fresh = v.messages.filter((m) => m.kind !== "note" && !m.me && (had ? !knew.has(m.id) : v.seen && m.seq > v.seen)); this.view = v; if (!v.doing) this.words = "";
+        const v = await api("/netie/room" + (this.thread ? "?thread=" + enc(this.thread) : ""), this.view ? { cache: "no-store" } : {}), had = this.view, knew = new Set((had?.messages || []).map((m) => m.id)), fresh = v.messages.filter((m) => m.kind !== "note" && !m.me && (had ? !knew.has(m.id) : v.seen && m.seq > v.seen)); this.view = v; if (!v.doing) this.words = ""; this.say.placeholder = this.hint; if (had && had.space_id !== v.space_id) { this.lines.clear(); this.cards.clear(); if (this.off) this.hear(); }
         if (fresh.length && !this.mark && (!had || this.came || document.hidden || !(this.log.pinned || this.log.waits))) this.mark = fresh[0].id; this.came = false; if (had && !this.log.pinned) this.log.fresh += fresh.length; this.draw();
         if (!had) { const at = this.mark && this.lines.get("new")?.el; if (at && !this.small) this.log.show(at); else this.log.follow(); } else if (fresh.length && this.log.pinned) { this.log.tail = (this.mark === fresh[0].id && !this.small && this.lines.get("new") || this.lines.get(fresh[0].id))?.el; this.log.settle(); } this.changed?.(v); this.saw();
       } catch (e) { if (!this.view) throw e; }
     }
     saw() { const v = this.view; if (!v || document.hidden || !this.log.box.isConnected || !(this.log.pinned || this.log.atEnd()) || (this.told || 0) >= v.seq || v.seen >= v.seq || this.T.viewer()) return; this.told = v.seq; post_(`/bots/${enc(v.space_id)}/seen`, { seq: v.seq }).catch(() => {}); }
     show(id) { const el = document.getElementById(id)?.closest(".say-in > *"); if (el) this.log.show(el); }
-    line(m, before) {
+    line(m, before, last) {
       const near = before && before.who === m.who && before.kind === m.kind && Co.stamp(m.at) - Co.stamp(before.at) < 3e5, many = this.many, T = this.T, el = h("div", { "data-say": "" }), can = !T.viewer();
       if (m.kind === "note") return h("p", { class: "ms-mid ms-over" }, m.text);
-      const acts = () => [{ icon: "copy", text: "Copy", run: (t) => T.copy(t || m.text) }, can && { icon: "answer", text: "Answer this", run: (t) => this.write.quote(t || (m.text.length > 320 ? m.text.slice(0, 300) + " ..." : m.text)) }, can && Co.jobs && { icon: "board", text: "Make it a job", far: true, run: (t) => Co.jobs.make(t || m.text, { room: this.view?.space_id || "" }) }, can && m.kind === "netie" && Co.skills?.fromJob && { icon: "skills", text: "Do it like this every time", far: true, run: () => Co.skills.fromJob(this.view.space_id, m.id) }].filter(Boolean);
-      const noted = (m.noted || []).map((k) => h("p", { class: "nt-noted" }, "Netie will remember: ", h("b", {}, k.text), " ", h("button", { type: "button", class: "plain", onclick: () => Co.act(async () => { await post(`/known/${k.id}/undo`); said("Taken out again"); this.load(); }) }, "Undo"))), foot = T.foot(Co.stamp(m.at), acts, el);
+      const acts = () => [{ icon: "copy", text: "Copy", run: (t) => T.copy(t || m.text) }, can && { icon: "answer", text: "Answer this", run: (t) => this.write.quote(t || (m.text.length > 320 ? m.text.slice(0, 300) + " ..." : m.text)) }, can && m.quiet && m.me && !last && { icon: "netie", text: "Ask Netie", run: () => this.ask(m) }, can && Co.jobs && { icon: "board", text: "Make it a job", far: true, run: (t) => Co.jobs.make(t || m.text, { room: this.view?.space_id || "" }) }, can && m.kind === "netie" && Co.skills?.fromJob && { icon: "skills", text: "Do it like this every time", far: true, run: () => Co.skills.fromJob(this.view.space_id, m.id) }].filter(Boolean);
+      const noted = (m.noted || []).map((k) => h("p", { class: "nt-noted" }, this.view.own ? "Netie remembers for you: " : "Netie will remember: ", h("b", {}, k.text), " ", h("button", { type: "button", class: "plain", onclick: () => Co.act(async () => { await post(`/known/${k.id}/undo`); said("Taken out again"); this.load(); }) }, "Undo"))), foot = T.foot(Co.stamp(m.at), acts, el);
       const files = (m.files || []).map((f) => link("Open the file", f, "btn btn--small")), head = many && !m.me && !near && h("p", { class: "nt-m__h" }, h("b", {}, m.kind === "netie" ? "Netie" : name(m.who)));
       el.className = "nt-m" + (m.kind === "netie" ? " nt-m--netie" : m.me ? " nt-m--me" : "") + (near ? " is-near" : "") + (many || m.me ? "" : " is-bare");
       if (m.kind === "netie") return Co.add(el, [many && (near ? h("i") : tileOf("still", 26)), h("div", {}, head, T.steps(m.did, m.seconds), h("div", { class: "ms-said__t" }, T.rich(m.text)), files.length > 0 && h("div", { class: "acts" }, files), foot, !this.small && Co.skills?.under(this.view?.space_id, m.id))]);
-      return Co.add(el, [m.me ? null : near ? h("i") : face(m.who), h("div", {}, head, m.text && h("div", { class: "nt-m__t" }, T.mine(m.text)), m.sent?.length > 0 && h("p", { class: "nt-files" }, m.sent.map((f) => f.id ? h("a", { class: "nt-file", href: "#/docs/file/" + enc(f.id) }, Look.icon("file"), f.name) : h("span", { class: "nt-file" }, f.name))), foot, noted)]);
+      return Co.add(el, [m.me ? null : near ? h("i") : face(m.who), h("div", {}, head, m.text && h("div", { class: "nt-m__t" }, T.mine(m.text)), m.sent?.length > 0 && h("p", { class: "nt-files" }, m.sent.map((f) => f.id ? h("a", { class: "nt-file", href: "#/docs/file/" + enc(f.id) }, Look.icon("file"), f.name) : h("span", { class: "nt-file" }, f.name))), can && m.me && (m.waits ? h("p", { class: "nt-m__s" }, "Netie reads it next") : last && m.quiet && h("p", { class: "nt-m__s" }, h("button", { type: "button", class: "plain", onclick: (e) => { e.currentTarget.disabled = true; this.ask(m); } }, "Ask Netie"))), foot, noted)]);
     }
+    /* Netie stayed out of a line of mine in the room of everyone. One press asks it, and the line stays where it is. */
+    async ask(m) { await Co.act(async () => { const got = await post("/room/ask", { id: m.id }); if (got.problem) said(got.problem); }); this.log.follow(); await this.load().catch(() => {}); }
+    /* What a file without words says. */
+    get bare() { return this.all ? "Please look at this." : "Netie, please look at this."; }
     /* A message is on screen before the server has it: "Sending", then "Sent", or why not and a way to try again. */
-    ours(m) { return this.keep(m.id, m.state + m.why + !!m.lost, () => h("div", { class: "nt-m nt-m--me is-" + (m.lost ? "lost" : m.state) }, h("div", {}, h("div", { class: "nt-m__t" }, this.T.mine(m.text || "Netie, please look at this.")), m.files.length > 0 && h("p", { class: "nt-m__s" }, m.files.map((f) => f.name).join(", ")), h("p", { class: "nt-m__s", role: "status" }, this.T.way(m, this))))); }
+    ours(m) { return this.keep(m.id, m.state + m.why + !!m.lost, () => h("div", { class: "nt-m nt-m--me is-" + (m.lost ? "lost" : m.state) }, h("div", {}, h("div", { class: "nt-m__t" }, this.T.mine(m.text || this.bare)), m.files.length > 0 && h("p", { class: "nt-m__s" }, m.files.map((f) => f.name).join(", ")), h("p", { class: "nt-m__s", role: "status" }, this.T.way(m, this))))); }
     has(m) { const v = this.view; return this.T.there(m, [...v.messages.filter((x) => x.me), ...v.next.filter((x) => !x.by)]); }
     draw() {
       if (!this.view) { this.log.put(this.own.length ? this.own.map((m) => this.ours(m)) : [this.keep("bones", "", this.T.bones)]); return; } const v = this.view, list = [...v.messages.map((m) => ({ at: +Co.stamp(m.at), m })), ...v.cards.map((c) => ({ at: +Co.stamp(c.shown_at), c })), ...(Co.questionCard ? v.questions || [] : []).map((q) => ({ at: +Co.stamp(q.asked_at), q }))].sort((a, b) => a.at - b.at), out = []; let before = null, day = "", last = null; this.write.draw();
-      const tail = this.small ? list.slice(-14) : list, whose = this.many;
+      const tail = this.small ? list.slice(-14) : list, whose = this.many, newest = [...v.messages].reverse().find((m) => m.me)?.id;
       for (const x of tail) {
         const d = Co.iso(new Date(x.at)); if (d !== day && !this.small) { day = d; out.push(this.keep("d" + d, d + Co.iso(), () => h("p", { class: "ms-mid ms-day" }, Co.daysFrom(d) === 0 ? "Today" : Co.daysFrom(d) === -1 ? "Yesterday" : Co.niceDay(d, true)))); before = null; }
         if (x.c) { const old = this.cards.get(x.c.id); if (!old) this.cards.set(x.c.id, new Card(x.c, () => this.load(), this.small)); else if (JSON.stringify(old.c) !== JSON.stringify(x.c) && !old.el.contains(document.activeElement)) { old.c = x.c; old.draw(); } out.push(this.wrap(x.c.id)); before = null; }
         else if (x.q) { out.push(this.keep("q" + x.q.id, x.q.state + !!x.q.result + x.q.told, () => h("div", { class: "nt-m nt-m--netie nt-m--card is-bare" }, Co.questionCard(x.q, () => this.load())))); before = null; }
-        else { if (this.mark === x.m.id && !this.small) { out.push(this.keep("new", this.mark, () => h("p", { class: "ms-new" }, h("span", {}, "New")))); before = null; } const prior = before, el = this.keep(x.m.id, JSON.stringify([x.m, prior?.id, whose]), () => this.line(x.m, prior)); if (x.m.kind === "netie") last = el; out.push(el); before = x.m; }
+        else { if (this.mark === x.m.id && !this.small) { out.push(this.keep("new", this.mark, () => h("p", { class: "ms-new" }, h("span", {}, "New")))); before = null; } const prior = before, el = this.keep(x.m.id, JSON.stringify([x.m, prior?.id, whose, x.m.id === newest]), () => this.line(x.m, prior, x.m.id === newest)); if (x.m.kind === "netie") last = el; out.push(el); before = x.m; }
       }
       const mine = this.own.filter((m) => !(m.sent && (v.messages.some((x) => x.id === m.sent) || v.next.some((x) => x.id === m.sent)))), talk = mine.filter((m) => !m.next);
       for (const m of this.own) if (m.sent && this.lines.has(m.id) && this.lines.has(m.sent)) { this.log.swap(this.lines.get(m.id).el, this.lines.get(m.sent).el); this.lines.delete(m.id); }
@@ -178,7 +186,7 @@
       if (this.busy || v.doing) out.push(this.now());
       for (const a of v.asks) out.push(this.keep("ask" + a.id, JSON.stringify(a), () => h("div", { class: "nt-m nt-m--card is-bare" }, Co.approvalCard(a, () => this.load().catch(() => {}), { space: v.space_id }))));
       if (last !== this.last) { this.last?.classList.remove("is-last"); last?.classList.add("is-last"); this.last = last; }
-      this.log.put(out); this.next.draw([...v.next, ...mine.filter((m) => m.next).map((m) => ({ id: m.id, text: m.text || "Netie, please look at this.", files: m.files.map((f) => ({ name: f.name })), by: "", state: m.state }))]); this.drawn?.();
+      this.log.put(out); this.next.draw([...v.next, ...mine.filter((m) => m.next).map((m) => ({ id: m.id, text: m.text || this.bare, files: m.files.map((f) => ({ name: f.name })), by: "", state: m.state }))]); this.drawn?.();
     }
     now() {
       const v = this.view; this.live ||= new this.T.Live({ cls: "nt-m nt-m--netie nt-doing", face: tileOf("thinking", 22), mate: (t) => Look.who(t, { size: 20, look: "down" }) });
@@ -190,13 +198,13 @@
     hello() {
       return this.keep("hello", this.thread, () => {
         const personal = Co.edition === "personal", ideas = h("div", { class: "ms-ideas" }), show = (xs) => ideas.replaceChildren(...xs.map((x) => h("button", { type: "button", onclick: () => this.send({ text: x.text, files: [] }) }, Look.icon(x.icon), h("span", {}, h("b", {}, x.text), x.from && h("small", {}, x.from)), Look.icon("send"))));
-        if (!this.small && !this.T.viewer()) { if (personal) show([["Help me plan today", "date"], ["Add a task for tomorrow", "tasks"], ["Write a note from what I say next", "note"]].map(([text, icon]) => ({ text, icon }))); else { let tries = 0; const ask = async () => { const got = await api(`/bots/${enc(this.view.space_id)}/ideas`).catch(() => ({ ideas: [] })); show(got.ideas); if (got.soon && tries++ < 6 && !this.view.messages.length) setTimeout(ask, 1500 + tries * 700); }; ask(); } }
-        return h("div", { class: "ms-hello" }, tileOf("still", 44), h("h3", {}, this.thread ? "Only you and Netie are here" : this.small ? "What do you need?" : personal ? "What is on your mind?" : this.view.me.alone ? "What should we start with?" : "Everybody and Netie"), h("p", { class: "mute" }, this.thread ? "What you write here goes to the rest of the company only when you say yes to it." : personal ? "Ask, plan or note something down. Netie never sends anything by itself." : "Netie prepares work it has seen you do, and never sends anything by itself."), ideas);
+        if (!this.small && !this.all && !this.T.viewer()) { if (personal) show([["Help me plan today", "date"], ["Add a task for tomorrow", "tasks"], ["Write a note from what I say next", "note"]].map(([text, icon]) => ({ text, icon }))); else { let tries = 0; const ask = async () => { const got = await api(`/bots/${enc(this.view.space_id)}/ideas`).catch(() => ({ ideas: [] })); show(got.ideas); if (got.soon && tries++ < 6 && !this.view.messages.length) setTimeout(ask, 1500 + tries * 700); }; ask(); } }
+        return h("div", { class: "ms-hello" }, this.all ? h("span", { class: "ms-all ms-all--big" }, Look.icon("helpers")) : tileOf("still", 44), h("h3", {}, this.small || this.view.own ? "What do you need?" : this.thread ? "Only you and Netie are here" : personal ? "What is on your mind?" : this.all ? "Everyone reads this" : this.view.me.alone ? "What should we start with?" : "Everybody and Netie"), h("p", { class: "mute" }, this.all ? "Write to the people who work here. Netie answers when you name it." : this.view.own ? "Only you see this chat. Netie never sends anything by itself." : this.thread ? "What you write here goes to the rest of the company only when you say yes to it." : personal ? "Ask, plan or note something down. Netie never sends anything by itself." : "Netie prepares work it has seen you do, and never sends anything by itself."), ideas);
       });
     }
     about(c) { this.where = c?.name ? { kind: c.kind, name: c.name, id: c.id } : null; }
     send({ text, files }) {
-      const m = { id: "own" + ++ownN, text, files, where: this.where, state: "", why: "", names: [] }; m.asks = (this.view?.people.length || 0) < 2 || /\bnetie\b/i.test(text); m.knew = this.view && new Set([...this.view.messages, ...this.view.next].map((x) => x.id)); this.mark = ""; this.own.push(m); return this.give(m, true);
+      const m = { id: "own" + ++ownN, text, files, where: this.where, state: "", why: "", names: [] }; m.asks = !this.all || /\bnetie\b/i.test(text); m.knew = this.view && new Set([...this.view.messages, ...this.view.next].map((x) => x.id)); this.mark = ""; this.own.push(m); return this.give(m, true);
     }
     async give(m, first) {
       m.lost = this.own.slice(0, this.own.indexOf(m)).some((x) => x.lost); m.next = !m.lost && this.busy && m.asks; this.halted = false; m.state = m.lost ? "failed" : "sending"; m.why = ""; this.draw();
@@ -204,32 +212,35 @@
       try {
         let text = m.text; if (!this.view) await this.load();
         for (const f of m.files.slice(m.names.length)) m.names.push((await api(`/bots/${enc(this.view.space_id)}/files?name=${enc(f.name)}`, { method: "POST", body: f })).path);
-        if (m.names.length) text = `${text || "Netie, please look at this."}\n\nFiles: ${m.names.join(", ")}`;
+        if (m.names.length) text = `${text || this.bare}\n\nFiles: ${m.names.join(", ")}`;
         if (m.where) text += `\n\n(About ${m.where.name}${m.where.id ? ", " + m.where.id : ""})`;
-        if (this.small && !this.thread && this.view?.people.length > 1 && !/\bnetie\b/i.test(text)) text = "Netie, " + text;
         const got = await post("/room", { text, thread: this.thread }); m.state = "sent"; m.sent = got.id; m.asks = got.answering; this.draw();
-        if (got.refused.length) said(`Not remembered. ${got.refused[0]} Your message still stands in the ${this.thread ? "thread" : "room"}.`); else if (got.problem) said(got.problem);
+        if (got.refused.length) said(`Not remembered. ${got.refused[0]} Your message still stands here.`); else if (got.problem) said(got.problem);
         await this.load().catch(() => {}); if (this.halted && this.view?.run_id) await this.halt(); this.own = this.own.filter((x) => x !== m); this.draw();
       } catch (e) { if (m.state === "sent") { this.own = this.own.filter((x) => x !== m); this.draw(); return; } m.state = "failed"; m.next = false; m.lost = e.status === 0; m.why = e.message; this.draw(); if (m.lost) this.T.lost(this); }
     }
     async halt() { const id = this.view?.run_id; this.halted = true; this.draw(); if (!id) return; try { await api(`/runs/${enc(id)}/cancel`, { json: {} }); } catch (e) { said(e.message); } await this.load(); this.halted = false; this.draw(); }
-    start() { this.off = live.on(Object.assign(() => this.load(), { words: (space, t) => { if (space !== this.view?.space_id || !this.view.doing) return; this.words += t; this.paint ||= requestAnimationFrame(() => { this.paint = 0; if (this.live?.el.isConnected) this.now(); }); }, spoke: (space) => { if (space === this.view?.space_id) this.words = ""; } }), this.thread && this.view?.space_id); this.beat = setInterval(() => { if (!document.hidden && this.view?.doing) this.load(); }, 1500); this.look = this.T.back(this); document.addEventListener("visibilitychange", this.look); }
+    hear() { this.off?.(); const space_ = this.view?.space_id; this.off = live.on(Object.assign(() => this.load(), { space: space_, words: (space, t) => { if (space !== this.view?.space_id || !this.view.doing) return; this.words += t; this.paint ||= requestAnimationFrame(() => { this.paint = 0; if (this.live?.el.isConnected) this.now(); }); }, spoke: (space) => { if (space === this.view?.space_id) this.words = ""; } }), space_); }
+    start() { this.hear(); this.beat = setInterval(() => { if (!document.hidden && this.view?.doing) this.load(); }, 1500); this.look = this.T.back(this); document.addEventListener("visibilitychange", this.look); }
     /* Left, not thrown away: it is there at once the next time, where you were in it. */
-    end() { this.off?.(); clearInterval(this.beat); document.removeEventListener("visibilitychange", this.look); this.write.end(); this.log.leave(); this.mark = ""; }
+    end() { this.off?.(); this.off = null; clearInterval(this.beat); document.removeEventListener("visibilitychange", this.look); this.write.end(); this.log.leave(); this.mark = ""; }
     come() { this.draw(); if (!this.view) return; this.came = true; this.log.come(); }
   }
 
-  /* One stream for the company room, shared by the page, the dock and the tile. A stream is a bell, and it brings the words of an answer as they come. */
+  /* One line for each of Netie's chats, shared by the page, the dock and the tile. It is a bell, and it brings the words of an answer as
+     they come. My own chat and the room are heard all the time, a private thread while it is open. */
   const live = (() => {
-    const ears = new Set(); let bell = null, wait = 0;
-    const ring = () => { if (wait) return; wait = setTimeout(() => { wait = 0; for (const f of ears) f(); }, 250); };
-    const listen = (space) => { const s = Co.stream(`/crew/spaces/${enc(space)}/events`); for (const e of ["message", "agent", "run", "netie", "confirm", "question", "read", "resync"]) s.addEventListener(e, () => { if (e === "message") for (const f of ears) f.spoke?.(space); ring(); }); s.addEventListener("delta", (e) => { const t = JSON.parse(e.data).text || ""; for (const f of ears) f.words?.(space, t); }); return s; };
-    return { ears, open(space) { if (!bell && space) bell = listen(space); }, on(f, own) { const mine = own ? listen(own) : null; ears.add(f); return () => { ears.delete(f); mine?.close(); }; } };
+    const ears = new Set(), lines = new Map(), stay = new Set(), rang = new Set(); let wait = 0;
+    const ring = (space) => { rang.add(space); if (wait) return; wait = setTimeout(() => { const now = new Set(rang); wait = 0; rang.clear(); for (const f of [...ears]) if (!f.space || now.has(f.space)) f(); }, 250); };
+    const listen = (space) => { const s = Co.stream(`/crew/spaces/${enc(space)}/events`); for (const e of ["message", "agent", "run", "netie", "confirm", "question", "read", "resync"]) s.addEventListener(e, () => { if (e === "message") for (const f of ears) f.spoke?.(space); ring(space); }); s.addEventListener("delta", (e) => { const t = JSON.parse(e.data).text || ""; for (const f of ears) f.words?.(space, t); }); return s; };
+    const open = (space) => { if (space && !lines.has(space)) lines.set(space, listen(space)); };
+    const on = (f, space) => { open(space); ears.add(f); return () => { ears.delete(f); if (space && !stay.has(space) && ![...ears].some((x) => x.space === space)) { lines.get(space)?.close(); lines.delete(space); } }; };
+    return { ears, on, open(space) { if (space) stay.add(space); open(space); } };
   })();
 
   /* ---- the pages under Netie ---- */
   const TABS = [["", "Chat"], ["work", "Workflows"], ["known", "What it knows"], ["rules", "Instructions"], ["limits", "Limits"]];
-  const tabs = (now) => Co.tabs("Netie", TABS.map(([k, t]) => [k, t, "#/netie" + (k ? "/" + k : "")]), now);
+  const tabs = (now) => Co.tabs("Netie", TABS.map(([k, t]) => [k, t, "#/" + (k ? "netie/" + k : Co.myNetie())]), now);
   const top = (now, ...more) => h("header", { class: "nt-top" }, tabs(now), more);
   /* On a phone the tabs scroll sideways: the one that is open must be in sight. */
   new MutationObserver(() => { const t = document.querySelector(".nt-top .switch"), a = t?.querySelector("[aria-current]"); if (a && t.scrollWidth > t.clientWidth && !t.dataset.set) { t.dataset.set = "1"; t.scrollLeft = a.offsetLeft - t.offsetLeft - 60; } }).observe(document.documentElement, { childList: true, subtree: true });
@@ -303,22 +314,25 @@
   const PAGES = { known: knownPage, work: workPage, rules: rulesPage, limits: limitsPage };
   /* The room itself is the first chat in Messages. These pages open from it and lead back to it. */
   Co.page("netie", { title: "Netie", icon: "netie", under: "messages", render: (el, r) => (PAGES[r.id] || knownPage)(el, r) });
-  Co.netie = { drawn: { slides: slidesDraft, steps: lineMap }, Talk, live, api: (path, opt) => api("/netie" + path, opt), post, pages: TABS.slice(1) };
+  Co.netie = { drawn: { slides: slidesDraft, steps: lineMap }, Talk, live, pulse, get chats() { return state?.chats || []; }, api: (path, opt) => api("/netie" + path, opt), post, pages: TABS.slice(1) };
 
   /* ---- the dock, Today and the tile ---- */
-  let dock = null, state = null;
-  async function pulse() {
-    if (Look.inside || document.body.classList.contains("no-company")) return;
+  let dock = null, state = null, asking = null, again_ = null;
+  /* What the menu, Home and the list of Chat show of Netie. Who asks while one answer is on its way gets the next one. */
+  function pulse() { return asking ? again_ ??= asking.then(() => { again_ = null; return pulse(); }) : asking = look_().finally(() => { asking = null; }); }
+  async function look_() {
+    if (document.body.classList.contains("no-company") || (Look.inside && Co.route().page !== "messages")) return;
     const now = Look.dock?.now || {};
     try { state = await api("/netie/dock" + Co.qs({ page: now.page, record: now.name ? now.id : "" })); } catch { return; }
-    live.open(state.space_id); Look.ready?.(state.cards.map(ready)); if (Look.mood !== "listening") Look.state?.(state.state); dock?.draw(state);
+    for (const c of state.chats) live.open(c.space_id); if (Co.several !== state.several) { Co.several = state.several; Look.dock?.mount(dockPart); } Co.chat.here?.rooms(); Co.chat.count();   /* the second person came, or left */
+    if (Look.inside) return; Look.ready?.(state.cards.map(ready)); if (Look.mood !== "listening") Look.state?.(state.state); dock?.draw(state);
   }
   const picture = (c) => { const d = c.draft; if (!d) return null; if (d.form === "table") return { kind: "rows", title: d.title, columns: d.columns.slice(0, 4).map((x) => cap(x.name)), rows: d.rows.slice(0, 4).map((r) => r.slice(0, 4).map(nice)), note: `${d.total} rows` }; if (d.form === "slides") { const s = d.slides.find((x) => x.bars) || d.slides[0]; return { kind: "slide", title: s.title, points: (s.bars?.values || []).map((v, i) => ({ label: s.bars.names[i] || "", value: v })), note: `${d.slides.length} slides` }; } return { kind: "text", title: d.title, text: d.body || d.text || (d.nodes || []).map((n) => n.text).join(". ") || [...(d.added || [])].join(". ") }; };
-  const ready = (c) => ({ id: c.id, title: c.title, why: c.why, basis: c.draft?.source || c.based.join(", "), learned: c.used.map((u) => u.text).join(", "), picture: picture(c), open: () => { Co.go("messages/netie"); setTimeout(() => document.getElementById("card-" + c.id)?.scrollIntoView({ block: "start" }), 500); }, good: () => post(`/cards/${c.id}/answer`, { answer: "good" }), change: (words) => post(`/cards/${c.id}/answer`, { answer: "change", words }), not: () => post(`/cards/${c.id}/answer`, { answer: "no" }) });
+  const ready = (c) => ({ id: c.id, title: c.title, why: c.why, basis: c.draft?.source || c.based.join(", "), learned: c.used.map((u) => u.text).join(", "), picture: picture(c), to: c.private ? Co.myNetie() : "messages/netie", open: () => { Co.go(c.private ? Co.myNetie() : "messages/netie"); setTimeout(() => document.getElementById("card-" + c.id)?.scrollIntoView({ block: "start" }), 500); }, good: () => post(`/cards/${c.id}/answer`, { answer: "good" }), change: (words) => post(`/cards/${c.id}/answer`, { answer: "change", words }), not: () => post(`/cards/${c.id}/answer`, { answer: "no" }) });
 
   function dockPart(root, d) {
-    const talk = new Talk({ small: true }), about = h("p", { class: "dock__about mute" }), ideas = h("div", { class: "nt-ideas" });
-    root.append(h("header", { class: "dock__top" }, tileOf("still", 26, true), h("h2", {}, "Netie"), h("a", { class: "icon", href: "#/messages/netie", "aria-label": "Open the whole room", title: "Open the whole room" }, Look.icon("open")), h("button", { type: "button", class: "icon", "aria-label": "Close Netie", title: "Close", onclick: d.close }, Look.icon("close"))), about, talk.el);
+    const mine = Co.myNetie(), own = mine.endsWith("/me"), talk = new Talk({ small: true, thread: own ? "me" : "" }), about = h("p", { class: "dock__about mute" }), ideas = h("div", { class: "nt-ideas" });
+    root.append(h("header", { class: "dock__top" }, tileOf("still", 26, true), h("h2", {}, "Netie", own && h("small", {}, "Only you see this")), h("a", { class: "icon", href: "#/" + mine, "aria-label": "Open the chat", title: "Open the chat" }, Look.icon("open")), h("button", { type: "button", class: "icon", "aria-label": "Close Netie", title: "Close", onclick: d.close }, Look.icon("close"))), about, talk.el);
     talk.next.el.before(ideas); talk.write.takes(root); talk.drawn = () => { ideas.hidden = talk.busy; }; let on = false;
     talk.say.addEventListener("focus", () => Look.mood === "still" && Look.state("listening")); talk.say.addEventListener("blur", () => Look.mood === "listening" && Look.state(state?.state || "still"));
     dock = { draw(s) { ideas.replaceChildren(...(talk.say.value ? [] : s.suggestions.map((t) => btn(t, () => talk.send({ text: t, files: [] }), { class: "btn--small" })))); } };

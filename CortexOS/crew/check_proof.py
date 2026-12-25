@@ -372,9 +372,8 @@ def data_room(crew: CrewApp, space_id: str) -> str:
 
 
 def place(crew: CrewApp, space_id: str) -> str:
-    """The page that holds this chat: a job, the room with Netie, a private thread, or the chat itself."""
-    room = data_room(crew, space_id)
-    return bots.page_of(crew.store, space_id) or (f"messages/{space_id}" if not room else "netie" if room == "company" else f"netie/t/{space_id}")
+    """The page where a person meets what goes on in this chat."""
+    return bots.BotStore(crew.store).where(space_id)
 
 
 def name_of(account_id: Any) -> str:

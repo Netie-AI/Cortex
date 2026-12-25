@@ -21,7 +21,7 @@
   /* More, in four groups with names people know. A tool that is in none of them goes in the last. */
   const GROUPS = [["Work", ["today", "messages", "jobs", "tasks", "plan", "calendar", "meetings", "mail", "flows", "trail", "north-star"]], ["Business", ["customers", "deals", "stock", "machines", "numbers", "billing", "bills", "constructor", "demo"]], ["Files", ["docs", "docs/files", "tables", "past", "films", "apps", "skills", "web"]], ["Settings", ["setup", "vault", "activity", "care", "data", "computers", "laptop"]]];
   const ws = { pins: [], others: [], space: "" }; let brand = "", prompt_ = null;
-  Co.edition = "business";
+  Co.edition = "business"; Co.several = false;   /* more than one person can sign in here */
 
   const link = (p) => document.querySelector(p === "docs/files" ? '#rail a[data-go="docs/files"]' : `#rail a[data-page="${CSS.escape(p)}"]`);
   const there = (p) => { const a = link(p); return !!a && !a.hidden && !!Co.pages[p.split("/")[0]]; };
@@ -49,7 +49,7 @@
   const home = () => mine() ? "messages/netie" : "today";
 
   async function load() {
-    try { const got = await api("/company/workspace"); Co.edition = got.edition; ws.pins = got.pins || kept.get(); ws.others = got.others; ws.space = got.space; ws.ask = got.ask; }
+    try { const got = await api("/company/workspace"); Co.edition = got.edition; Co.several = !!got.several; ws.pins = got.pins || kept.get(); ws.others = got.others; ws.space = got.space; ws.ask = got.ask; }
     catch { ws.pins = kept.get(); /* a server without editions: business, as it was */ }
     apply(); pushState().then((x) => { ws.push = !!x; }); api("/outputs/brand").then((b) => { brand = b?.name || ""; $("brandName").textContent = brand || "Netie"; }, () => {});
     landing();

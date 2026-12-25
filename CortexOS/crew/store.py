@@ -186,10 +186,11 @@ class CrewStore:
 
     # -- spaces ------------------------------------------------------------
 
-    def create_space(self, title: str = "General") -> dict[str, Any]:
+    def create_space(self, title: str = "General", space_id: str = "") -> dict[str, Any]:
+        """``space_id``: an id somebody keeps something under already."""
         with self._lock:
             row = self._db.execute("SELECT COALESCE(MAX(ord), 0) + 1 FROM spaces").fetchone()
-            space_id = _new_id()
+            space_id = space_id or _new_id()
             self._db.execute(
                 "INSERT INTO spaces (id, title, ord, created_at) VALUES (?, ?, ?, ?)",
                 (space_id, title, int(row[0]), _now()),
