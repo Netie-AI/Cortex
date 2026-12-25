@@ -10,11 +10,7 @@
                               GET /crew/secure-box/requests?space=<space> on its own, the same way
                               Co.computers.strip(space) reads the live picture for a chat.
 
-   Wiring note: every chat's own strip is built once, in co-bots.js's `trailOf()`, from a fixed
-   list (`Co.computers.strip`, `Co.flows.inChat`, `Co.trail`). That file is not a path this lane
-   owns, so `Co.secureBox.strip` could not be added to that list from here. The function below is
-   ready and self-contained; wiring it in needs one line in `co-bots.js` (`trailOf`), added by
-   whichever lane owns that file.
+   Every chat's strip is built in co-bots.js's trailOf(), which calls Co.secureBox.strip.
 
    "Forget this sign-in" (section 5 of the contract) belongs on the computer view, drawn by
    co-computers.js, which this lane also does not own. It is added here instead, mounted onto
@@ -27,6 +23,7 @@
   const ACTION_LABEL = { save_and_fill: "Save and fill", use_once: "Use once", take_over: "Take over the screen", cancel: "Cancel" };
   const API_KEY_LABEL = { save_and_fill: "Save", take_over: "Take over the screen", cancel: "Cancel" };
   const VAULT_SAY = { locked: "The vault is locked. Unlock it on the Vault page.", down: "The vault is not answering." };
+  const KIND_SAY = { login: "a sign-in", password: "a password", api_key: "an API key", otp: "a one-time code", card: "a card number" };
   const RESULT_SAY = { saved: "Saved", filled: "Filled in", taken_over: "You have the screen now", cancelled: "Cancelled" };
 
   /* ---- one card ---- */
@@ -59,8 +56,8 @@
       const disabled = vaultBad && (name === "save_and_fill" || name === "use_once");
       acts.append(h("button", { type: "button", class: "btn" + (name === "save_and_fill" ? " btn--main" : name === "cancel" ? " btn--quiet" : ""), disabled, onclick: () => send(name) }, labels[name] || name));
     }
-    const root = h("section", { class: "sb-card", "aria-label": `${req.helper} asks for ${req.kind === "login" ? "a sign-in" : req.kind}`, onkeydown: (e) => { if (e.key === "Escape") { e.preventDefault(); send("cancel"); } } },
-      h("h2", {}, req.helper, " asks for a ", req.kind === "login" ? "sign-in" : req.kind),
+    const root = h("section", { class: "sb-card", "aria-label": `${req.helper} asks for ${KIND_SAY[req.kind] || req.kind}`, onkeydown: (e) => { if (e.key === "Escape") { e.preventDefault(); send("cancel"); } } },
+      h("h2", {}, req.helper, " asks for ", KIND_SAY[req.kind] || req.kind),
       h("p", { class: "sb-site" }, h("a", { href: req.site_url, target: "_blank", rel: "noreferrer noopener" }, req.site)),
       h("p", { class: "sb-reason" }, req.reason),
       vaultBad && h("p", { class: "sb-vault", role: "status" }, VAULT_SAY[vaultState] || VAULT_SAY.down),
