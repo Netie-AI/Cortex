@@ -217,10 +217,10 @@
     const turn = more.length > 0 && h("button", { type: "button", class: "plain", "aria-expanded": "false", onclick: () => { rest.hidden = !rest.hidden; turn.setAttribute("aria-expanded", String(!rest.hidden)); } }, `${more.length} earlier`);
     return h("li", { "data-k": t.id }, h("div", { class: "jobs__row", "data-s": t.state }, dot(t.state), h("div", { class: "jobs__what" }, h("a", { href: "#/trail/" + enc(t.id) }, titled(t)), h("p", {}, purpose(t))), h("div", { class: "jobs__out" }, result(t)), h("div", { class: "jobs__when" }, h("time", {}, day(t)), turn)), rest);
   }
-  Co.page("trail", { title: "Jobs", icon: "activity", async render(el, r) {
+  Co.page("trail", { title: "Campaigns", icon: "activity", async render(el, r) {
     if (r.id) { const t = await api("/trail/" + enc(r.id)); Co.add(el, [Co.head(titled(t), purpose(t), Co.link("All jobs", "#/trail", "btn")), Co.trail(r.id, { open: true })]); return; }
     const all = Co.rows(await api("/trail" + Co.qs({ limit: 200 }))), now = all.filter((t) => OPEN.includes(t.state)), old = all.filter((t) => !OPEN.includes(t.state));
-    Co.add(el, [Co.head("Jobs", "Who has what now, and what came out", btn("New video", () => Co.act(newVideo)), btn("New campaign", () => Co.act(newCampaign), { class: "btn--main" }))]);
+    Co.add(el, [Co.head("Campaigns", "", btn("New video", () => Co.act(newVideo)), btn("New campaign", () => Co.act(newCampaign), { class: "btn--main" }))]);
     if (!all.length) { Co.add(el, [Co.empty("No jobs yet", "Start a campaign, or ask Netie for slides, a workbook or a video. Each step shows here while it runs.")]); return; }
     if (now.length) Co.add(el, [Co.section("Now", "", h("ul", { class: "trails", role: "list" }, now.map((t) => h("li", {}, Co.trail(t.id)))))]);
     if (old.length) Co.add(el, [Co.section("Before", all.length === 200 ? "The newest 200 are shown." : "", h("ul", { class: "plainlist jobs", role: "list" }, alike(old).map(jobRow)))]);

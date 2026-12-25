@@ -1,0 +1,67 @@
+# One Netie: every app looks the same, knows the others, and hands work over
+
+Written before the build. The contract between Crew, DMS Studio, AirGPT, the Crew app for people, Meetings, Tracker, Deck Studio
+and OpenVault. Change it here first.
+
+## What a person sees
+
+1. **One switcher.** The Netie tile at the top left of every app opens the same menu: the Netie apps of this install, by name
+   and icon, with how many things need this person in each. The app you are in is marked. A phone shows the same as a sheet.
+2. **One look.** The same tokens (`CortexOS/crew/ui/look.css`: grounds, ink, one green, six text sizes, three weights, Inter),
+   the same buttons, fields, states and words.
+3. **Work moves with you.** A press in one app opens the other with the thing already there:
+
+| From | Press | Opens |
+|---|---|---|
+| DMS answer | Make it a job | Crew, Jobs, the box filled with the question and a link back to the answer |
+| AirGPT chat | Give to a helper | Crew, Jobs, the box filled with the message |
+| Space, a file | Send to Netie (there already) | Crew, Files |
+| Meetings, a decision | Make it a job | Crew, Jobs |
+| Crew, a figure | Open the answer | DMS, that answer with its rows |
+| Crew, slides | Edit | Deck Studio, that deck |
+| any app that needs a key | the secure box | OpenVault keeps it, nobody else sees it |
+
+## The list of apps
+
+One file on the machine, written by the installer or an owner: `CREW_SUITE_FILE` (default `<data dir>/suite.json`).
+
+```
+{"apps": [
+  {"id": "crew",  "name": "Crew",        "url": "https://host:8806/app", "about": "Helpers, jobs, mail, tasks"},
+  {"id": "dms",   "name": "DMS",         "url": "https://host:8090",     "about": "Ask your business data", "health": "http://127.0.0.1:8090/health"},
+  {"id": "airgpt","name": "AirGPT",      "url": "...", "about": "Chat on your own computer"},
+  {"id": "deck",  "name": "Deck Studio", "url": "...", "about": "Slides and documents"},
+  {"id": "meet",  "name": "Meetings",    "url": "...", "about": "Record, minutes, to-dos"},
+  {"id": "track", "name": "Tracker",     "url": "...", "about": "Projects and goals"},
+  {"id": "vault", "name": "OpenVault",   "url": "...", "about": "Keys and passwords"}
+]}
+```
+
+`id` is one of these seven. A url is http or https, never with a user name, a password or a token in it. An unknown id, a bad url or
+an app that is missing is left out and said on Care; it never breaks the menu. An app that does not answer is grey, not gone.
+
+`GET /crew/suite` gives `{here: "crew", apps: [{id, name, url, about, up: true|false|null, needs: n|null}]}`. Health is asked from the
+server, at most once a minute, 2 seconds, this machine and private addresses only, no redirects, and nothing of the answer is shown.
+`needs` is known for Crew only; the others say it when they have it. A viewer sees the apps the owner opened to viewers.
+
+## The switcher in other apps: `packages/netie_bar/netie-bar.js`
+
+One file without dependencies, a custom element: `<netie-switch here="dms" src="/suite.json"></netie-switch>`. It reads the same JSON
+from the app's own server (page policies are `default-src 'self'`), draws in its own shadow root with the shared tokens, works with
+keyboard, screen reader, touch, light and dark, and shows nothing at all when the list has fewer than two apps. Each app serves its
+own copy; `packages/netie_bar/VERSION` and the SHA-256 beside it say which one, and a test in each repo compares them.
+
+## Handing over
+
+An address of Crew that only fills a box: `<crew>/app#/jobs?new=<text>&from=<app>&ref=<their address>`.
+
+- It stands behind `#`, so it is in no server log. At most 4,000 characters.
+- It fills the box. It never starts, sends or keeps anything: the person reads it and presses.
+- `ref` is shown as a link back, only when it belongs to an app of the list. Anything else is dropped.
+- The text is a person's words or an answer. It is data for the plan, not an instruction to Crew itself.
+
+Server to server (AirGPT's Helpers page) stays as it is: `crew_link.py`, a fixed list of operations, host only.
+
+## Sign-in
+
+Each app keeps its own sign-in. The switcher passes no session and no token. One sign-in for all is a decision of its own.

@@ -456,6 +456,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     from CortexOS.crew.film_routes import build_film_router
     from CortexOS.crew.flow_routes import build_flow_router
     from CortexOS.crew.gather_routes import build_gather_router
+    from CortexOS.crew.jobs_routes import build_jobs_router
     from CortexOS.crew.links_routes import build_links_router
     from CortexOS.crew.machines_routes import build_machines_router
     from CortexOS.crew.mail_routes import build_mail_router
@@ -465,6 +466,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     from CortexOS.crew.past_routes import build_past_router
     from CortexOS.crew.plan_routes import build_plan_router
     from CortexOS.crew.stock_routes import build_stock_router
+    from CortexOS.crew.suite import build_suite_router
     from CortexOS.crew.tables_routes import build_tables_router
     from CortexOS.crew.team_room import build_team_router
     from CortexOS.crew.trail_routes import build_trail_router
@@ -591,6 +593,8 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     whole.include_router(build_outputs_router(crew, audit=_audit, account=account_facts))
     whole.include_router(apps_routes.build_apps_router(crew, view=figures))
     whole.include_router(build_trail_router(crew))
+    whole.include_router(build_jobs_router(crew))
+    whole.include_router(build_suite_router(crew))
     whole.include_router(build_film_router(crew, daily=customer_mode()))
     whole.include_router(build_mail_router(crew, view=lambda: views.get(_space()), gather=lambda: store, docs=docs_routes.keep_file))
     if customer_mode():
