@@ -64,7 +64,7 @@ class Server:
 @pytest.fixture()
 def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Server]:
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
-    monkeypatch.delenv("CREW_SIGNIN", raising=False)
+    monkeypatch.setenv("CREW_SIGNIN", "0")
     monkeypatch.setattr(pointer_hands, "_moved", 0.0)
     made = Server(tmp_path / "crew")
     yield made

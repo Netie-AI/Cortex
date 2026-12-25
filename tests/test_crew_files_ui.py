@@ -52,8 +52,9 @@ def browser() -> Iterator[Any]:
 
 @pytest.fixture()
 def base(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stand: Any) -> Iterator[str]:  # noqa: F811
-    for name in ("ANTHROPIC_API_KEY", "CREW_PROVIDER", "CREW_DMS_SPACE", "CREW_DMS_URL", "CREW_SIGNIN"):
+    for name in ("ANTHROPIC_API_KEY", "CREW_PROVIDER", "CREW_DMS_SPACE", "CREW_DMS_URL"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CREW_SIGNIN", "0")
     for name, value in {"CREW_AUDIENCE": "customer", "CREW_MODEL": "test/fake-model", "CREW_ALLOW_OLLAMA": "0", "CREW_OPENVAULT": "0", "CREW_LIVE_PROBES": "0", "CREW_DATA_DIR": str(tmp_path)}.items():
         monkeypatch.setenv(name, value)
     for module, attr in ((company, "_store"), (activity, "_log"), (docs_store, "_CURRENT"), (find_index, "_CURRENT"), (outputs, "_CURRENT"), (tables_store, "_CURRENT"), (docs_routes, "_KIT")):
