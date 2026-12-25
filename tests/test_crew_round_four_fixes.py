@@ -255,10 +255,16 @@ def small(tmp_path: Path) -> Iterator[Path]:
     """A disk of 24 MB, where this computer lets a test mount one."""
     at = tmp_path / "small"
     at.mkdir()
-    if subprocess.run(["mount", "-t", "tmpfs", "-o", "size=24m", "tmpfs", str(at)], capture_output=True, check=False).returncode:
-        pytest.skip("no small disk can be made here")
-    yield at
-    subprocess.run(["umount", "-l", str(at)], check=False)
+    for root in ([], ["sudo", "-n"]):  # a machine of CI is not root, but may become it
+        try:
+            made = subprocess.run([*root, "mount", "-t", "tmpfs", "-o", "size=24m,mode=0777", "tmpfs", str(at)], capture_output=True, check=False).returncode == 0
+        except OSError:
+            made = False
+        if made:
+            yield at
+            subprocess.run([*root, "umount", "-l", str(at)], check=False)
+            return
+    pytest.skip("no small disk can be made here")
 
 
 def fill(folder: Path) -> None:
@@ -409,6 +415,8 @@ def _trail(**more: Any) -> dict[str, Any]:
 
 
 def _answers(page: Any, path: str, body: Any) -> None:
+    """``body`` for what the page asks at ``path``. Reads asked for at the same moment go out as one, /crew/pack, and so past this: refused, each goes alone."""
+    page.route("**/crew/pack?*", lambda r: r.fulfill(status=503))
     page.route(path, lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(body)))
 
 

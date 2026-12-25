@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from CortexOS.crew import ui_bundle
@@ -132,6 +133,15 @@ def test_a_pack_is_the_same_answers(world: World) -> None:
     one, two = pack(world.owner, "/crew/company/accounts?limit=5", f"/crew/company/accounts/{world.account}")
     assert one["status"] == 200 and json.loads(one["body"]) == world.owner.get("/crew/company/accounts?limit=5").json()
     assert two["status"] == 200 and "application/json" in two["headers"]["content-type"]
+    # why a page is shut stands in a header, and the page says it in its own words
+
+    @world.app.get("/crew/company/shut-for-now")
+    def shut_for_now() -> None:
+        raise HTTPException(409, "Not now.", {"x-crew-why": "elsewhere"})
+
+    world.app.router.routes.insert(0, world.app.router.routes.pop())
+    alone, (shut,) = world.owner.get("/crew/company/shut-for-now"), pack(world.owner, "/crew/company/shut-for-now")
+    assert (alone.status_code, alone.headers["x-crew-why"]) == (409, "elsewhere") == (shut["status"], shut["headers"].get("x-crew-why"))
 
 
 def test_a_pack_opens_no_door(world: World) -> None:

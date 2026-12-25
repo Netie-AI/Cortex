@@ -107,7 +107,7 @@ class Screen:
         self.page.wait_for_function(js, arg=arg)
 
     def texts(self, selector: str) -> list[str]:
-        return self.page.eval_on_selector_all(selector, "xs => xs.filter((x) => x.offsetParent).map((x) => x.innerText.trim())")
+        return self.page.eval_on_selector_all(selector, "xs => xs.filter((x) => x.offsetParent).map((x) => (x.innerText || x.textContent).trim())")  # Safari has no innerText for a card that it has not drawn yet
 
     def quiet(self) -> None:
         """Until the page has asked for nothing for a while: the start, or what a bell began, is over. On a busy machine that takes long."""

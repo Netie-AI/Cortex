@@ -90,6 +90,24 @@ def record(page: Any) -> None:
     page.wait_for_selector("#mtLive.is-on")
 
 
+def test_a_slow_start_begins_one_recorder_and_not_two(seen: Any) -> None:
+    """The page looks every second whether a recorder runs. On a slow phone it looked before the first one ran, and began another beside
+    it: both wrote their pieces under the same numbers, and the recording could not be played."""
+    page = seen
+    page.context.add_init_script("Object.defineProperty(navigator, 'wakeLock', { value: { request: () => new Promise((ok) => setTimeout(() => ok({ release: async () => {} }), 3000)) } });")
+    go(page, "meetings", ".mt-rec")
+    page.click(".mt-rec")
+    page.check("#coBox input[name=agreed]")
+    page.click("#coBox .btn--main")
+    page.wait_for_selector("#mtLive.is-on", timeout=20_000)
+    page.wait_for_timeout(4500)
+    page.click(".mt-stop")
+    page.wait_for_selector("text=Saved. The server has the whole recording.", timeout=20_000)
+    meeting = next(iter(page.fake.meetings.values()))
+    got = [[seg, len(piece)] for seg, pieces in sorted(meeting["segs"].items()) for piece in pieces]
+    assert page.evaluate("localStorage.segs") == "1" and got == json.loads(page.evaluate("localStorage.emitted")) and len(got) > 1
+
+
 def test_a_lost_network_and_a_reload_lose_nothing_and_send_nothing_twice(seen: Any) -> None:
     page = seen
     go(page, "meetings", ".mt-rec")

@@ -61,7 +61,8 @@ def test_from_the_drop_to_the_yes(tab: Any, tmp_path: Path) -> None:
     chooser.value.set_files(str(folder))
     tab.wait_for_selector("[data-k=keep]", timeout=60_000)
     look = tab.inner_text(".pw-look")
-    assert "This is what you brought" in look and "Nothing is kept yet" in look and "2 ID numbers and 1 password covered." in look
+    for words in ("This is what you brought", "Nothing is kept yet", "2 ID numbers and 1 password covered."):
+        assert words in look, look
     assert past_work.current().folders("person")["documents"] == 0
     tab.click("[data-k=trayunread]")
     tab.wait_for_selector("text=locked with a password")

@@ -76,7 +76,11 @@ States, the same words on every page. An icon and a word, never only a colour.
   What stands in a file comes as what a file says, never as part of the brief.
 - A helper starts with the tools for files and tables and takes out the others by kind (`more_tools`), because every tool that is
   offered goes out again with each call. What it may use is not less, and what is switched off for the lead is not on the list.
-- A step is sent back at most twice. Then it is `needs_you` with the reasons, never quietly passed.
+- A step is sent back at most twice, and not again for a reason that it came back for already. Then it is `needs_you` with the
+  reasons, never quietly passed.
+- What was looked for and could not be found is a result when the step says so. The checker sees in the log what was done for it, and
+  the step then says `why`: "Not found: a clear price at two shops." The steps after it and the last words are told.
+- Each helper knows which parts are done by others, and leaves them, also when a reason it got back asks for one.
 - What a helper wrote, a file or a page is data. It cannot start, accept, approve or change a plan.
 - A job asked for in a private thread is seen by that person only. Others get 404, and it is in no count.
 - After a restart a job goes on: finished steps stay, a step that was running starts again, and the job says that it did.

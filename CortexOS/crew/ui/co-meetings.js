@@ -64,18 +64,22 @@
   async function begin(mid, stream) {
     if (!await rec_(mid)) await tx("recs", "readwrite", (s) => s.put({ mid, who: me, segs: 0, sent: {}, wrote: {}, ms: 0, stopped: false }));
     const kept = await rec_(mid);
-    R = { mid, stream, base: kept.ms, writes: Promise.resolve(), from: Date.now() };
+    R = { mid, stream, base: kept.ms, writes: Promise.resolve(), from: Date.now(), coming: true };
     navigator.locks.request("netie-meetings-live-" + mid, () => new Promise((free) => { if (R?.mid === mid) R.free = free; else free(); }));
     try { R.wake = await navigator.wakeLock?.request("screen"); } catch { /* the screen may sleep; a break starts a new segment */ }
     try { const ac = new AudioContext(), an = ac.createAnalyser(); an.fftSize = 256; ac.createMediaStreamSource(stream).connect(an); R.ac = ac; R.an = an; } catch { /* no level bar, then */ }
-    await segment();
+    const r = R; try { await segment(); } finally { r.coming = false; }
   }
-  async function segment() {
-    const r = R; if (!r || r.stopping) return;
+  /* One beginning at a time. The clock looks every second whether a recorder runs, also while one is about to begin; two at once
+     would write their pieces over each other. */
+  function segment() { const r = R; return !r || r.stopping ? undefined : r.begins ??= segment_(r).finally(() => { r.begins = null; }); }
+  async function segment_(r) {
     if (r.stream.getAudioTracks().every((t) => t.readyState === "ended")) r.stream = await microphone();
     r.stream.getAudioTracks().forEach((t) => { t.onended = () => breakOff(); });
     const seg = (await rec_(r.mid)).segs, type = mime(), ext = type.includes("mp4") ? "m4a" : "webm";
+    if (r.stopping) return;
     await patch(r.mid, (x) => { x.segs = seg + 1; });
+    if (r.stopping) return;
     const rec = new MediaRecorder(r.stream, type ? { mimeType: type, audioBitsPerSecond: 48000 } : {});
     let n = 0, last = Date.now();
     rec.ondataavailable = (e) => {
@@ -90,7 +94,7 @@
   }
   function breakOff() { if (R && !R.stopping && R.rec?.state !== "inactive") try { R.rec.stop(); } catch { /* already over */ } }
   async function resume() {
-    if (!R || R.stopping || R.coming || document.hidden) return;
+    if (!R || R.stopping || R.coming || R.begins || document.hidden) return;
     if (R.rec && R.rec.state !== "inactive" && R.stream.getAudioTracks().some((t) => t.readyState !== "ended")) return;
     R.coming = true; try { await segment(); Co.said("The recording was interrupted and has gone on."); } catch (e) { Co.said(e.message); } finally { if (R) R.coming = false; }
   }

@@ -28,7 +28,7 @@ from CortexOS.crew.outputs_figures import clean
 STEP, CHECK, JUDGE = "job:step", "job:check", "job:judge"
 VERDICT, PICK = "verdict", "pick_best"
 TOOL_NAMES = frozenset({VERDICT, PICK})
-MOST_REASONS, REASON_CHARS, LOOKED_CHARS = 6, 300, 60
+MOST_REASONS, REASON_CHARS, LOOKED_CHARS, MISSING_CHARS = 6, 300, 60, 160
 #: The checker and the judge read, and nothing else: their own desk and what the company has. Nothing here writes, asks or goes online.
 READS = frozenset(
     "ws_ls ws_glob ws_read table_calc ask_business business_figures find_records read_customer my_tasks plan_read gathered_data search_gathered_text"
@@ -49,6 +49,8 @@ VERDICT_SPEC = _tool(
     passed={"type": "boolean", "description": "True only when it does what was asked and holds against the sources."},
     looked={"type": "string", "description": "What you compared, in 8 words at most, for example: each row against stock.csv"},
     reasons={"type": "array", "items": {"type": "string"}, "description": "One line for each thing that is wrong: where, and what it should be. Empty when it passes."},
+    missing={"type": "string", "description": "Only when it passes although something could not be found: what, in a few words, for example: a clear price at two shops"},
+    again={"type": "boolean", "description": "Only when it came back before: true when what is wrong now is still what it came back for."},
 )
 PICK_SPEC = _tool(
     PICK,
@@ -258,7 +260,14 @@ def verdict(args: Mapping[str, Any], *, opened: bool) -> tuple[dict[str, Any] | 
         return None, "DENIED: say in looked what you compared."
     if not passed and not reasons:
         return None, "DENIED: say in reasons what is wrong, one line for each thing, so that it can be put right."
-    return {"passed": passed, "looked": looked, "reasons": reasons}, "Written down."
+    missing = short(args.get("missing"), MISSING_CHARS).strip(" .") if passed else ""
+    return {"passed": passed, "looked": looked, "reasons": reasons, "missing": missing, "again": not passed and args.get("again") is True}, "Written down."
+
+
+def same(reasons: Iterable[str], before: Iterable[str]) -> bool:
+    """Whether one of these reasons was given before, word for word. That it is the same in other words, the checker says (``again``)."""
+    plain = lambda rows: {" ".join(re.findall(r"\w+", r.casefold())) for r in rows}  # noqa: E731
+    return bool(plain(reasons) & plain(before))
 
 
 def pick(args: Mapping[str, Any], *, numbers: Iterable[int], opened: int) -> tuple[dict[str, Any] | None, str]:
@@ -314,18 +323,31 @@ def part_of(goal: str, titles: list[str], n: int) -> list[str]:
     ]  # fmt: skip
 
 
-def checker_brief(asked: str, result: list[str], sources: list[str], part: Iterable[str] = ()) -> str:
+def done_for_it(lines: Iterable[str]) -> list[str]:
+    """What the log says that was done for a result. Our own words for each tool and the name of a site, and never what the helper wrote."""
+    lines = list(lines)
+    return ["", "What was done for it, from the log:", *(f"- {one}" for one in lines)] if lines else []
+
+
+def came_back(reasons: Iterable[str]) -> list[str]:
+    lines = [f"- {r}" for r in reasons]
+    return ["", "It came back before, for this:", *lines, "Look first whether that is put right now. When it is still what is wrong, say so with again."] if lines else []
+
+
+def checker_brief(asked: str, result: list[str], sources: list[str], more: Iterable[str] = ()) -> str:
     """All that the checker of a step is told. Whoever made the result has no word in it."""
-    return "\n".join(["What was asked for:", asked, "", f"The result: {', '.join(result) or 'no file'}", f"The sources: {', '.join(sources) or 'what the company has, through your tools'}", *part])
+    return "\n".join(["What was asked for:", asked, "", f"The result: {', '.join(result) or 'no file'}", f"The sources: {', '.join(sources) or 'what the company has, through your tools'}", *more])
 
 
-def whole_brief(goal: str, words: str, result: list[str], sources: list[str]) -> str:
+def whole_brief(goal: str, words: str, result: list[str], sources: list[str], missing: Iterable[str] = ()) -> str:
     """The last check: what the person will read and open, against what they asked for."""
+    lost = [f"- {one}" for one in missing]
     return "\n".join([
         "What the person asked for:", goal, "",
         f"The result is {words}, which they read first, with {', '.join(result) or 'no file'}.",
         f"The sources: {', '.join(sources) or 'what the company has, through your tools'}",
         "Each part was checked before. Look whether the whole answers the person, whether the words say what the files say, and whether the parts fit each other.",
+        *(["This was looked for and could not be found, and that was accepted. The words have to say it:", *lost] if lost else []),
     ])  # fmt: skip
 
 
