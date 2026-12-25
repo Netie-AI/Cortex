@@ -15,7 +15,7 @@ import os
 import stat
 import tempfile
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -107,6 +107,12 @@ def _with_here(got: Listed, request: Request) -> list[App]:
     return apps if any(a.id == HERE for a in apps) else [_own(request), *apps]
 
 
+def _look(apps: Iterable[App]) -> dict[str, bool | None]:
+    """Who of the others answers."""
+    apps = list(apps)
+    return health.look([a for a in apps if a.id != HERE], here=next((a for a in apps if a.id == HERE), None))
+
+
 def _may_change(path: Path) -> bool:
     real = Path(os.path.realpath(path))
     return os.access(real, os.W_OK) if real.exists() else os.access(real.parent, os.W_OK)
@@ -181,7 +187,7 @@ def care_line(data_dir: Path) -> dict[str, str]:
     others = [a for a in got.apps if a.id != HERE]
     if not others:
         return said("off", "No other Netie app is in the menu.", page)
-    up = health.look(others)
+    up = _look(got.apps)
     if down := [a for a in others if up[a.id] is False]:
         names = ", ".join(suite_list.IDS[a.id][0] for a in down)
         return said("warn", f"{names} {'does' if len(down) == 1 else 'do'} not answer.", "Ask whoever looks after it to start it.")
@@ -229,7 +235,7 @@ def build_suite_router(crew: CrewApp) -> APIRouter:
     def listing(request: Request) -> dict[str, Any]:
         role = _role()
         apps = [a for a in _with_here(suite_list.read(path), request) if a.id == HERE or a.viewers or role != signin.VIEWER]
-        up = health.look([a for a in apps if a.id != HERE])
+        up = _look(apps)
         return {
             "here": HERE,
             "apps": suite_list.public(apps, up, here=HERE, needs={HERE: needs(crew)}, viewer=role == signin.VIEWER),
@@ -238,7 +244,7 @@ def build_suite_router(crew: CrewApp) -> APIRouter:
 
     def page(request: Request, got: Listed) -> dict[str, Any]:
         apps = _with_here(got, request)
-        up = health.look([a for a in apps if a.id != HERE])
+        up = _look(apps)
         return {
             "here": HERE,
             "state": got.state,
@@ -268,12 +274,15 @@ def build_suite_router(crew: CrewApp) -> APIRouter:
         return page(request, got)
 
     @router.post("/try", dependencies=[Depends(_owner_only)])
-    def try_it(body: TryIn) -> dict[str, Any]:
+    def try_it(body: TryIn, request: Request) -> dict[str, Any]:
         """Asked now, because a person pressed. What comes back is one word of ours, never one of the answer."""
         try:
             url, there = suite_list.clean_url(body.url), suite_list.clean_health(body.health)
         except ListError as exc:
             raise HTTPException(422, str(exc)) from None
+        mine = next(a for a in _with_here(suite_list.read(path), request) if a.id == HERE)
+        if not suite_list.asked_at(App("", "", url, "", there), mine):
+            return {"up": None, "say": "It is on the computer of whoever opens it, so it was not asked."}
         opens, runs = health.now(url), health.now(there) if there else None
         if opens is None and runs is None:
             say = "It is not on this machine or a private network, so it was not asked."

@@ -371,10 +371,11 @@ const Co = (() => {
   const setFilter = (change) => { setQuery(change); return refresh(); };
   /* Pages of one thing that end with "What links here". */
   const hex = (kind) => (id) => /^[0-9a-f]{12}$/.test(id) ? kind + "/" + id : "", LINKED = { docs: hex("docs"), flows: hex("flows"), apps: hex("apps"), meetings: hex("meetings"), skills: (id) => /^[\w-]+$/.test(id) && id !== "new" ? "skills/" + id : "", films: (id) => /^[0-9a-f]{32}$/.test(id) ? "films/" + id : "", past: (id) => id.startsWith("doc/") ? "past/" + id.slice(4) : "" };
-  let turn = 0, shown = "", last = { page: "", id: "" };
-  /* Puts a finished page on screen. The same page keeps its place and focus and its rows glide; another page goes in, out or across. */
+  let turn = 0, shown = "", last = { page: "", id: "" }, newest = null;
+  /* Puts a finished page on screen. The same page keeps its place and focus and its rows glide; another page goes in, out or across.
+     A page change waits for the next frame, so a page can be drawn again before the first one is in. The newest always wins. */
   function swap(inner, r, same) {
-    const box = $("page"), top = box.scrollTop, was = same && box.contains(document.activeElement) ? document.activeElement : null, twin = was?.dataset.k && inner.querySelector(`[data-k="${CSS.escape(was.dataset.k)}"]`);
+    newest = { inner, r }; const box = $("page"), top = box.scrollTop, was = same && box.contains(document.activeElement) ? document.activeElement : null, twin = was?.dataset.k && inner.querySelector(`[data-k="${CSS.escape(was.dataset.k)}"]`);
     if (twin && /^(INPUT|TEXTAREA)$/.test(twin.tagName) && twin.dataset.k !== "quick") twin.value = was.value;
     if (same) {
       Look.move(box, () => { box.replaceChildren(inner); box.scrollTop = top; }, "[data-m]");
@@ -383,7 +384,7 @@ const Co = (() => {
     }
     const kin = last.page === r.page, id = r.id || last.id, way = !kin ? "" : r.id && !last.id ? "in" : !r.id && last.id ? "out" : "", hero = (root) => { const e = way && root.querySelector(`[data-record="${CSS.escape(id)}"]`); if (!e) return []; const wide = e.closest("li") || inner_(root); e.style.viewTransitionName = "record"; if (wide) wide.style.viewTransitionName = "grow"; return [e, wide].filter(Boolean); }, inner_ = (root) => root.classList.contains("page__in") ? root : root.querySelector(".page__in"), clear = (els) => els.forEach((e) => { e.style.viewTransitionName = ""; });
     const old = hero(box), first = !shown, order = [...document.querySelectorAll("#rail a[data-page]")].map((a) => a.dataset.page), from = order.indexOf(last.page), to = order.indexOf(r.page), side = way || (from < 0 || to < 0 || from === to ? "" : to > from ? "next" : "prev");
-    return Look.go(() => { clear(old); const now = hero(inner); box.hidden = false; document.body.dataset.page = r.page; box.replaceChildren(inner); box.scrollTop = 0; mark(r); bar(r, inner); setTimeout(() => clear(now), 650); if (!first) box.focus({ preventScroll: true }); }, side);
+    return Look.go(() => { const { inner, r } = newest; clear(old); const now = hero(inner); box.hidden = false; document.body.dataset.page = r.page; if (box.firstElementChild !== inner) { box.replaceChildren(inner); box.scrollTop = 0; } mark(r); bar(r, inner); setTimeout(() => clear(now), 650); if (!first) box.focus({ preventScroll: true }); }, side);
   }
   /* The marker is one element: it slides from the page that was open to the one that is. */
   function slide() {

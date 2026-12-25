@@ -133,6 +133,7 @@ class Run:
         self.waited_for = asyncio.Event()
         self.sees: dict[str, dict[str, bool]] = {}  # checker or judge -> what it has to open, and whether it did
         self.heard: dict[str, dict[str, Any]] = {}  # checker or judge -> what it said in the fields of its tool
+        self.told: set[str] = set()  # whoever was told, since its last brief, what it still owes
         self.last: dict[str, tuple[str, dict[str, Any]]] = {}  # helper -> its last tool, for the line on the page
         self.thinking, self.reading, self.busy = 0, 0, 0.0
 
@@ -209,19 +210,45 @@ class Run:
                 if one in see:
                     see[one] = True
             return None
+        shut = self._shut(row)
         if name == jobs_check.VERDICT and row.get("capability") == jobs_check.CHECK:
-            got, told = jobs_check.verdict(args, opened=not see or any(see.values()))
+            got, told = jobs_check.verdict(args, opened=not shut)
         elif name == jobs_check.PICK and row.get("capability") == jobs_check.JUDGE:
-            by_number: dict[int, bool] = {}
-            for one, opened in see.items():
-                n = int(one.split("/", 1)[0])
-                by_number[n] = by_number.get(n, False) or opened
-            got, told = jobs_check.pick(args, numbers=by_number, opened=sum(by_number.values()))
+            numbers = {int(one.split("/", 1)[0]) for one in see}
+            got, told = jobs_check.pick(args, numbers=numbers, opened=len(numbers) - len(shut))
         else:
             return None
         if got is not None:
             self.heard[me] = got
         return told, got is not None
+
+    def _shut(self, row: Mapping[str, Any]) -> list[str]:
+        """What this checker or judge has to open and did not: one file of the result at least, and one of each result for a judge."""
+        see = self.sees[str(row["id"])]
+        parts: dict[str, list[str]] = {}
+        for one in see:
+            parts.setdefault(one.split("/", 1)[0] if row.get("capability") == jobs_check.JUDGE else "", []).append(one)
+        return [names[0] for names in parts.values() if not any(see[n] for n in names)]
+
+    async def owes(self, row: dict[str, Any], text: str) -> tuple[str, str] | None:
+        """A helper is about to end its turn. A checker or a judge that did not use its tool, and whoever made something that code can see to
+        be wrong, is told so where all that it has read still stands. Once for each brief."""
+        me, owed = str(row["id"]), None
+        if me in self.told or me in self.heard:
+            return None
+        if me in self.sees:
+            owed = jobs_check.call_it(jobs_check.VERDICT if row.get("capability") == jobs_check.CHECK else jobs_check.PICK, self._shut(row))
+        elif (key := next((k for k, hands in self.hands.items() if me in hands), "")) and not self._asked(me):
+            seen = await self._look(self._job(), self._step(key), self.files.made(me) | self.files.paths(self._made(me)), text)
+            owed = (jobs_check.not_yet(seen.wrong), "") if seen.wrong else None
+        if owed:
+            self.told.add(me)
+        return owed
+
+    async def _look(self, job: Mapping[str, Any], step: Mapping[str, Any], files: Mapping[str, Path], words: str) -> jobs_check.Look:
+        """What code can see to be wrong with the result of a step."""
+        asked = "\n".join([step["brief"], job["goal"], *self._person_said(step["key"])])
+        return await self._code(jobs_check.look, files, words, out=step["out"], sources=list(self._parts(job, step).values()), asked=asked)
 
     def _opens(self, helper: str, name: str, args: Mapping[str, Any]) -> list[str]:
         """The files that this call looks into. A table is named in the question the way the tool names it."""
@@ -280,6 +307,7 @@ class Run:
         self._on()
         self._sort(self.rt.switch.mailbox(self.lead["id"]).drain())
         self.early.pop(helper["id"], None)  # what it said before this brief is not the answer to it
+        self.told.discard(helper["id"])
         self.ctx.held.discard(helper["id"])  # it was stopped because of something that has changed since
         self.hands.setdefault(key, set()).add(helper["id"])
         try:
@@ -609,9 +637,8 @@ class Run:
         mine = self._tries_of(step)
         last, back = mine[-1], self._back(mine[:-1])
         files, sources = self.files.paths(last["files"]), self._parts(job, step)
-        said = self._person_said(key)
-        asked = jobs_check.asked_for(f"{step['title']}\n{step['brief']}\nThe file it had to make: {step['out']}", said)
-        seen = await self._code(jobs_check.look, files, last["words"], out=step["out"], sources=list(sources.values()), asked="\n".join([step["brief"], job["goal"], *said]))
+        asked = jobs_check.asked_for(f"{step['title']}\n{step['brief']}\nThe file it had to make: {step['out']}", self._person_said(key))
+        seen = await self._look(job, step, files, last["words"])
         if seen.wrong:
             found: dict[str, Any] | None = {"passed": False, "looked": "", "reasons": seen.wrong}
         else:
@@ -711,7 +738,7 @@ class Run:
             if not await self._try(step, n, helper, brief):
                 return
             now_ = next(x for x in self.db.tries(self.id)[key] if x["n"] == n)
-            seen = await self._code(jobs_check.look, self.files.paths(now_["files"]), now_["words"], out=step["out"], sources=list(parts.values()), asked=f"{step['brief']}\n{job['goal']}")
+            seen = await self._look(job, step, self.files.paths(now_["files"]), now_["words"])
             if not seen.wrong:
                 return
             if not left:

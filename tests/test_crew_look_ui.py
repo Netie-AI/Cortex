@@ -92,5 +92,5 @@ def test_every_phone_page_has_one_title_size_and_one_left_edge(browser: Any, bas
         page.wait_for_selector(wait)
         page.wait_for_timeout(300)
         seen[at] = page.evaluate("(s) => { const e = [...document.querySelectorAll(s)].find((x) => x.checkVisibility()), c = getComputedStyle(e), r = document.createRange(); r.selectNodeContents(e); return [Math.round(r.getBoundingClientRect().left), c.fontSize, c.fontWeight]; }", title)
-    assert set(map(tuple, seen.values())) == {(16, "20px", "600")}, seen
+    assert set(map(tuple, seen.values())) == {(52, "20px", "600")}, seen  # beside the tile that opens the other Netie apps, which stands at 16
     page.context.close()

@@ -97,6 +97,8 @@ _ROUND = re.compile(r"(?<![\w.,])(\d[\d,]*(?:\.\d+)?)\s?(k|thousand|ribu|m|mil|m
 _TIMES = {"k": 10**3, "thousand": 10**3, "ribu": 10**3, "m": 10**6, "mil": 10**6, "million": 10**6, "juta": 10**6, "bn": 10**9, "billion": 10**9, "\u4e07": 10**4, "\u842c": 10**4, "\u4ebf": 10**8, "\u5104": 10**8}
 #: A whole number under this is a count in a sentence ("two files"), and the checker's to judge.
 SMALL = 10
+#: In a table of up to so many rows, what two of its figures come to together, or differ by, may be said. In a longer one nearly any figure would be.
+SHORT_TABLE, GROUPS = 12, 60
 
 
 @dataclass
@@ -156,7 +158,8 @@ def _near(numbers: Iterable[Decimal]) -> set[Decimal]:
 
 
 def figures_in(path: Path) -> set[Decimal]:
-    """Every figure of a file. Of a table also how many rows it has, and what each column of numbers comes to."""
+    """Every figure of a file. Of a table also what follows from it at a glance: how many rows it has, what each column of numbers comes to,
+    in all, for each group and on average, and in a short one what two figures of a column come to together or differ by."""
     end = path.suffix.lower()
     if end not in table_calc.TABLE_SUFFIXES:
         return _near(_numbers(words_of(path)))
@@ -166,10 +169,19 @@ def figures_in(path: Path) -> set[Decimal]:
         return set()
     out = _cells({"rows": [dict(zip(columns, r, strict=True)) for r in rows]}) | {Decimal(len(rows))}
     for i in range(len(columns)):
-        values = [v for r in rows if (v := table_calc.number(r[i])) is not None]
-        if len(values) > 1:
-            whole = sum(Decimal(str(v)) for v in values)
-            out |= _near([whole, whole / len(values)])
+        values = [(r, Decimal(str(v))) for r in rows if (v := table_calc.number(r[i])) is not None]
+        if len(values) < 2:
+            continue
+        whole = sum(v for _, v in values)
+        out |= _near([whole, whole / len(values)])
+        for by in range(len(columns)):
+            groups: dict[str, Decimal] = {}
+            for r, v in values if by != i else []:
+                groups[r[by]] = groups.get(r[by], Decimal(0)) + v
+            if len(groups) <= min(GROUPS, len(values) - 1):
+                out |= _near(groups.values())
+        if len(values) <= SHORT_TABLE:
+            out |= _near(x for n, (_, a) in enumerate(values) for _, b in values[n + 1 :] for x in (a + b, a - b))
     return out
 
 
@@ -259,6 +271,20 @@ def pick(args: Mapping[str, Any], *, numbers: Iterable[int], opened: int) -> tup
     if not why:
         return None, "DENIED: say why in one short line."
     return {"n": n, "why": why}, "Written down."
+
+
+def call_it(tool: str, shut: list[str]) -> tuple[str, str]:
+    """For a checker or a judge that ends its turn in words: what it is told, once, and the one tool it gets now. What it wrote is never read
+    as a verdict. One that has not opened what it has to (``shut``) keeps all its tools, because it has to look first."""
+    if shut:
+        return f"[Nothing is decided. You did not open {', '.join(shut[:MOST_REASONS])}. Open it now, compare it with the sources, and then call {tool}.]", ""
+    return f"[Nothing is decided yet: nobody reads what you wrote here. Call {tool} now with what you found. You need not look anything up again.]", tool
+
+
+def not_yet(wrong: Iterable[str]) -> str:
+    """For whoever made it, when code can see at once that something is not right."""
+    lines = "\n".join(f"- {w}" for w in wrong)
+    return f"[Before this counts as done:\n{lines}\nPut it right in the file or in your reply, and then give your whole reply again. A figure that you worked out belongs in the file too. If you cannot do it, say why.]"
 
 
 def asked_for(asked: str, said: Iterable[str]) -> str:

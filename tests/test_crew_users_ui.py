@@ -50,6 +50,22 @@ def test_a_file_sent_in_a_chat_is_in_files_and_opens_from_the_chat(app: Joined, 
     page.wait_for_function("() => location.hash.startsWith('#/docs/file/own-')")
 
 
+def test_a_page_drawn_again_while_it_comes_in_is_the_one_you_get(open_: Any) -> None:
+    """A page change waits for the next frame. A page drawn again before that frame has to win, or the older one, which
+    nobody fills any more, takes its place: an empty Chat."""
+    page = open_("personal", 390, "tasks")
+    page.wait_for_selector("#page .page--tasks")
+    page.evaluate("""async () => {
+        const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+        document.startViewTransition = (change) => {   // a slow frame
+            const done = wait(400).then(change); return { ready: done, finished: done, updateCallbackDone: done, skipTransition() {} };
+        };
+        await Co.load("chat"); location.hash = "#/messages/netie"; await wait(150); Co.refresh(); await wait(600);
+    }""")
+    page.wait_for_selector("#page textarea", timeout=5000)
+    assert page.evaluate("document.body.dataset.page") == "messages" and page.locator("#page > .page__in").count() == 1
+
+
 # -- 2 ------------------------------------------------------------------------------------------------------------
 
 # Friday 25 December 2026
