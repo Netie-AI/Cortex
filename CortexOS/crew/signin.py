@@ -74,6 +74,21 @@ def enabled() -> bool:
     return os.environ.get(FLAG, "").strip().lower() not in {"", "0", "false", "no", "off"}
 
 
+def guard_host(host: str) -> None:
+    """Off this machine, sign-in is on. Unset turns it on; off is no start."""
+    try:
+        local = ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        local = host.strip().lower() == "localhost"
+    if local:
+        return
+    if not os.environ.get(FLAG, "").strip():
+        os.environ[FLAG] = "1"
+        log.warning("Listening beyond this machine: sign-in is turned on (%s=1).", FLAG)
+    elif not enabled():
+        raise SystemExit(f"Crew will not listen on {host} with {FLAG} off. Set {FLAG}=1 or use 127.0.0.1.")
+
+
 class SigninError(ValueError):
     """One plain sentence, with the HTTP code to send."""
 

@@ -20,6 +20,8 @@ from urllib.parse import urlsplit
 
 from cortex_contract.answer import Badge
 
+from CortexOS.crew import effects
+
 log = logging.getLogger(__name__)
 
 TIMEOUT_S = 150
@@ -53,6 +55,7 @@ SPEC: dict[str, Any] = {
         },
     },
 }
+effects.stays("ask_business")  # it only asks: crew/effects.py
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
