@@ -263,6 +263,31 @@ def test_what_came_back_twice_is_sent_back_by_keys_with_a_line_or_without(shop: 
         assert not line or line in heard(shop)[-1]
 
 
+def test_what_is_opened_from_the_end_is_answered_by_keys_again(shop: Shop, open_: Any) -> None:
+    """After "That was everything" the keys were dead for good, and N, which is "no" here, led away to another page."""
+    s = open_()
+    late("Call the bank")
+    page = s.go("check", ".ck-main h1")
+    for bring in ("take back", "by its address"):
+        shown(s, "Call the bank")
+        page.keyboard.press("y")
+        page.wait_for_selector(".ck-in--end")
+        if bring == "take back":
+            page.click(".ck-end button:has-text('Take back')")
+    second = late("Pay the port")
+    page = s.go(f"check?at=task/{second}", ".ck-main h1")
+    shown(s, "Pay the port")
+    assert page.locator(".ck.is-end").count() == 0
+    page.keyboard.press("y")
+    page.wait_for_selector(".ck-in--end:has-text('Pay the port')")
+    job = twice(shop, "One line for the sign at the stairs, please")
+    page = s.go(f"check?at=job/{job['id']}", ".ck-main h1")
+    shown(s, job["title"])
+    page.keyboard.press("n")
+    page.wait_for_selector(".ck-ask textarea")
+    assert page.evaluate("location.hash").startswith("#/check")
+
+
 def test_who_has_gone_on_is_not_taken_back_by_a_late_answer(shop: Shop, open_: Any) -> None:
     """A yes is given, and before the server has written it down the address asks for something else, from the chat beside it. That
     stays, and so does the field that was opened there."""
