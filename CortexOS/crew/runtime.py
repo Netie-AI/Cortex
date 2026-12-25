@@ -23,7 +23,7 @@ import os
 import re
 import sqlite3
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -204,6 +204,8 @@ class Led(Protocol):
 
     #: Model calls the whole run may make.
     calls: int
+    #: It has nothing more to do and only puts things away.
+    ending: bool
 
     async def drive(self, ctx: RunContext, lead: dict[str, Any]) -> None: ...
     def fit(self, specs: list[dict[str, Any]], row: dict[str, Any]) -> list[dict[str, Any]]: ...
@@ -240,6 +242,8 @@ class RunContext:
     replayed: set[str] = field(default_factory=set)
     #: The code that leads this run, or nothing when the Manager's model does.
     led: Led | None = None
+    #: The task of the lead itself. Every other one in ``tasks`` works for it.
+    main: asyncio.Task[None] | None = None
 
 
 #: A run that keeps dying on restart is failed after this many resumes, so a
@@ -261,6 +265,30 @@ def _age_s(started_at: object) -> float:
     if when.tzinfo is None:
         when = when.replace(tzinfo=timezone.utc)
     return (datetime.now(timezone.utc) - when).total_seconds()
+
+
+async def end_tasks(tasks: Iterable[asyncio.Task[Any]], *, within: float = 10.0) -> bool:
+    """Stop these tasks and wait until they have. Never for ever, and it never raises: true when whoever waits here was stopped meanwhile.
+
+    One cancel can get lost. ``asyncio.wait_for`` in Python 3.11 gives its result and forgets the cancel when both come at the
+    same moment. So each task is told again until it is done, and one that will not end is logged and left.
+    """
+    loop, told = asyncio.get_running_loop(), False
+    whole = {t for t in tasks if t is not asyncio.current_task()}
+    left, until = {t for t in whole if not t.done()}, loop.time() + within
+    while left and loop.time() < until:
+        for task in left:
+            task.cancel()
+        try:
+            _done, left = await asyncio.wait(left, timeout=1.0)
+        except asyncio.CancelledError:
+            told, left = True, {t for t in left if not t.done()}
+    if left:
+        log.error("crew: %d task(s) did not end in %.0f seconds and were left behind", len(left), within)
+    for task in whole - left:
+        if not task.cancelled():
+            task.exception()  # looked at, so that nobody complains about it later
+    return told
 
 
 def _resume_enabled() -> bool:
@@ -329,6 +357,8 @@ class CrewRuntime:
         self._file_claims: dict[tuple[str, str], str] = {}
         #: Whoever leads runs by code goes on with its own after a restart: called once, after the chats.
         self.after_restart: list[Callable[[], Any]] = []
+        #: Tasks that belong to no run and end with the service.
+        self.aside: set[asyncio.Task[Any]] = set()
 
     # -- public entry points ----------------------------------------------
 
@@ -1130,7 +1160,7 @@ class CrewRuntime:
         self.store.update_run(run["id"], stats=ctx.stats)
         self._runs[run["id"]] = ctx
         self._space_run[space_id] = run["id"]
-        task = asyncio.create_task(self._manager_run(ctx, manager))
+        task = ctx.main = asyncio.create_task(self._manager_run(ctx, manager))
         ctx.tasks.add(task)
         task.add_done_callback(ctx.tasks.discard)
         return run["id"]
@@ -1201,6 +1231,24 @@ class CrewRuntime:
             },
         )
         self.bus.emit(space_id, "message", {"message": msg})
+
+    def leads(self, run_id: str) -> bool:
+        """Whether somebody still leads this run."""
+        ctx = self._runs.get(run_id)
+        return ctx is not None and ctx.main is not None and not ctx.main.done()
+
+    def let_go(self, space_id: str) -> None:
+        """Whoever has this room has nothing more to do in it, and at most puts things away. It is free now, and not when that is done."""
+        ctx = self._runs.get(self._space_run.pop(space_id, ""))
+        if ctx is None:
+            return
+        ctx.closed = True
+        for agent_id, handle in list(self._handles.items()):
+            if handle.task in ctx.tasks:  # whoever rests in it starts anew in the next one
+                del self._handles[agent_id]
+        for task in list(ctx.tasks):
+            if task is not ctx.main or ctx.led is None or not ctx.led.ending:
+                task.cancel()
 
     def cancel_run(self, run_id: str) -> bool:
         ctx = self._runs.get(run_id)
@@ -1448,10 +1496,8 @@ class CrewRuntime:
         """Stop for a restart. A run under way stays 'running', so the next start finishes it."""
         self._closing = True
         tasks = [task for ctx in list(self._runs.values()) for task in list(ctx.tasks)]
-        for task in tasks:
-            task.cancel()
         # Waited for, so that each run has written what it has to before the store closes.
-        await asyncio.gather(*tasks, return_exceptions=True)
+        await end_tasks([*tasks, *self.aside])
 
     # -- run lifecycle -----------------------------------------------------
 
@@ -1531,14 +1577,10 @@ class CrewRuntime:
             if parked:
                 # Smart-idle waiters are the same run task, not a daemon.
                 # Persist idle/goal via CancelledError and do not grace-wait.
-                for task in parked:
-                    task.cancel()
-                await asyncio.gather(*parked, return_exceptions=True)
+                await end_tasks(parked)
             if working:
                 if status != "done" or ctx.led is not None:  # code that leads has waited for whoever it needed
-                    for task in working:
-                        task.cancel()
-                    await asyncio.gather(*working, return_exceptions=True)
+                    await end_tasks(working)
                 else:
                     # The Manager already wrote the user-facing answer; teammates
                     # get a beat to land their report in the transcript. Anything
@@ -1551,9 +1593,7 @@ class CrewRuntime:
                     )
                     if straggling:
                         stuck = self._busy_names(space_id, manager["id"])
-                        for task in straggling:
-                            task.cancel()
-                        await asyncio.gather(*straggling, return_exceptions=True)
+                        await end_tasks(straggling)
                         note = (
                             "Cut off after the grace window: "
                             + (", ".join(stuck) if stuck else f"{len(straggling)} teammate task(s)")
@@ -1565,11 +1605,10 @@ class CrewRuntime:
                 t for t in list(ctx.tasks) if t is not asyncio.current_task() and not t.done()
             ]
             if still:
-                for task in still:
-                    task.cancel()
-                await asyncio.gather(*still, return_exceptions=True)
+                await end_tasks(still)
             ctx.closed = True
-            self._space_run.pop(space_id, None)
+            if self._space_run.get(space_id) == ctx.id:  # the next run may have the room already: ``let_go``
+                del self._space_run[space_id]
             run = self.store.update_run(ctx.id, status=status, stats=ctx.stats)
             self._set_status(manager["id"], "idle")
             if run is not None:
@@ -1737,6 +1776,8 @@ class CrewRuntime:
         for _step in range(step_no, self.settings.max_steps_per_agent):
             if finished_on_resume is not None:
                 break
+            if row["id"] in ctx.held or (ctx.closed and not is_manager):
+                raise asyncio.CancelledError  # stopped, and the stop got lost on the way
             if ctx.stats["llm_calls"] >= (ctx.led.calls if ctx.led is not None else self.settings.max_llm_calls_per_run):
                 note = (
                     f"Run budget exhausted ({ctx.stats['llm_calls']} model calls);"
@@ -3691,9 +3732,9 @@ class CrewRuntime:
         self.bus.emit(ctx.space_id, "confirm", {"confirm": confirm})
         try:
             patience = ctx.led.patience(tool) if ctx.led is not None else None
-            await asyncio.wait_for(
-                event.wait(), timeout=None if wait_forever else patience or self.settings.confirm_timeout_s
-            )
+            # Not ``wait_for``: there a stop that comes together with the answer is lost, and the action would still be done.
+            async with asyncio.timeout(None if wait_forever else patience or self.settings.confirm_timeout_s):
+                await event.wait()
         except asyncio.CancelledError:
             # The helper was stopped: its question must not stay on the screen.
             with contextlib.suppress(sqlite3.Error):  # the store may already be closed

@@ -155,10 +155,8 @@ class Mailbox:
         or the waiter is cancelled - that is smart-idle, not a second loop."""
         if not self._items:
             try:
-                if timeout is None:
+                async with asyncio.timeout(timeout):  # not ``wait_for``, which can lose a stop (runtime.end_tasks)
                     await self._ready.wait()
-                else:
-                    await asyncio.wait_for(self._ready.wait(), timeout=timeout)
             except (TimeoutError, asyncio.TimeoutError):
                 return None
         if not self._items:

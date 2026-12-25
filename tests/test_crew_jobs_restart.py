@@ -45,7 +45,7 @@ def cut(shop: Shop, how: str) -> None:
     left = shop.folder.with_name("left")
     shutil.copytree(shop.folder, left)
     shop.close()
-    shutil.rmtree(shop.folder)
+    shop.folder.rename(shop.folder.with_name(f"dead-{len(list(shop.folder.parent.iterdir()))}"))  # a thread of it may still write there
     left.rename(shop.folder)
     shop.open()
 

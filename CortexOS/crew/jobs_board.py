@@ -58,6 +58,11 @@ class Board:
         rows = self.jobs.questions.of(job["room"]) if waiting is None else [q for q in waiting if q["space_id"] == job["room"]]
         return self.store.pending_confirms(job["room"]), [q for q in rows if q["state"] == "open" or not q["told"]]
 
+    def open_for(self, job: Mapping[str, Any]) -> bool:
+        """Whether something waits for a person. An answer that its helper has not read yet does not."""
+        approvals, asked = self._open(job)
+        return bool(approvals) or any(q["state"] == "open" for q in asked)
+
     def _asks(self, job: Mapping[str, Any], tries: Mapping[str, list[dict[str, Any]]], open_: tuple[list[dict[str, Any]], list[dict[str, Any]]]) -> list[dict[str, Any]]:
         """Each question and approval with the step it belongs to. "" is about the whole, such as the limit of tokens."""
         approvals, asked = open_
