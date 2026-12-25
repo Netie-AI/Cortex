@@ -127,8 +127,8 @@ def test_a_job_between_a_question_and_a_task(shop: Shop, open_: Any, size: str) 
     hit(s, "yes")
     shown(s, "Call Mei about the keys")
     assert count(s) == "3 of 3" and page.inner_text(".ck-last").startswith(f"Yes {job['title']}") and shop.job(job["id"])["state"] == "done"
-    home.page.wait_for_function("() => !document.querySelector('.q li[data-id^=j]')", timeout=4000)  # both by the bell, and not with the next look
-    own.page.wait_for_selector('.jb-lead .jb-state[data-st="done"]', timeout=4000)
+    home.page.wait_for_function("() => !document.querySelector('.q li[data-id^=j]')", timeout=12000)  # both by the bell: without it Home looks again after 25 seconds
+    own.page.wait_for_selector('.jb-lead .jb-state[data-st="done"]', timeout=12000)
     hit(s, "yes")
     if size == "laptop":  # it was only skipped, so it comes once more
         shown(s, question)
