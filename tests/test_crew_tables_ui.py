@@ -27,7 +27,7 @@ from tests.test_crew_tables import ME, T
 @pytest.fixture()
 def serve(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
-    monkeypatch.delenv("CREW_SIGNIN", raising=False)
+    monkeypatch.setenv("CREW_SIGNIN", "0")
     for module, name in ((company, "_store"), (activity, "_log"), (docs_store, "_CURRENT"), (find_index, "_CURRENT"), (outputs, "_CURRENT"), (tables_store, "_CURRENT")):
         monkeypatch.setattr(module, name, None)
     with socket.socket() as s:

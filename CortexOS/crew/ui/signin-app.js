@@ -1,7 +1,7 @@
 "use strict";
 /* Loaded into the app pages only when sign-in is on: who is here, and back to the door when the session ends. */
 (() => {
-  const ask = window.fetch.bind(window), out = () => { if (!leaving) { leaving = true; location.assign("/signin" + (location.pathname === "/" ? "?to=desk" : "") + (location.hash.startsWith("#/") ? location.hash : "")); } };
+  const ask = window.fetch.bind(window), out = () => { if (!leaving) { leaving = true; location.assign("/signin" + ({ "/": "?to=desk", "/desk": "?to=owner" }[location.pathname] || "") + (location.hash.startsWith("#/") ? location.hash : "")); } };
   let leaving = false;
   window.fetch = async (...a) => { const res = await ask(...a); if (res.status === 401) out(); return res; };
   async function look() { const res = await window.fetch("/crew/signin/me"); if (!res.ok) return null; const me = (await res.json()).person; if (!me) out(); return me; }

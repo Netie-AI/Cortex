@@ -354,7 +354,8 @@ def _month(seed: int, sites: list[dict[str, Any]], names: Any, rnd: random.Rando
         s["people"].append({**_person(names, {day: "P"}), "reliever": True})
 
     if plant:
-        stand_in([s for s in sites if s["kind"] == "clean"][-1])
+        if cleaned := [s for s in sites if s["kind"] == "clean"]:
+            stand_in(cleaned[-1])
         if s := plant.get("replaced"):  # a guard away, and the one who rests that day comes in
             day = rnd.choice(_on(s["people"][0], "D"))
             resting = next(p for p in s["people"] if p["marks"][day] == "OFF" and "D" in p["marks"].values())
@@ -495,3 +496,11 @@ def make_payer(seed: int = 1, *, faults: bool = True) -> dict[str, Any]:
         x, y = cleans
         plant = {"absent": a, "fined": b, "late": c, "replaced": d, "unsigned": d, "missed_day": x, "price": y}
     return _month(seed, guards + cleans, names, rnd, plant, True)
+
+
+def make_factory(seed: int = 1) -> dict[str, Any]:
+    """The made-up factory's one supplier bill: its guard firm charges for shifts when nobody stood at the gate."""
+    rnd = random.Random(seed)
+    names = iter(rnd.sample([f"{a} {b}".upper() for a in GIVEN for b in LAST], 90))
+    gate = _guards(names, "TANJUNG RUBBER PARTS GATE", "", 1, 1, D("9.80"), "Perisai Setia Security")
+    return _month(seed, [gate], names, rnd, {"absent": gate}, True)

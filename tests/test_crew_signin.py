@@ -121,6 +121,7 @@ def test_off_is_as_before(env: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(("value", "on"), [("", False), ("0", False), ("off", False), ("No", False), ("1", True), ("ture", True)])
 def test_a_slip_in_the_setting_closes_the_door(env: pytest.MonkeyPatch, value: str, on: bool) -> None:
+    env.delenv("CREW_AUDIENCE")  # not set and a customer's copy is on: tests/test_crew_access_holes.py
     env.setenv("CREW_SIGNIN", value)
     assert signin.enabled() is on
 
@@ -265,7 +266,8 @@ def test_a_person_opening_a_page_is_shown_the_door_and_a_script_gets_a_code(app:
     c = visitor(app)
     page = c.get("/app", headers={"accept": "text/html"})
     assert page.status_code == 303 and page.headers["location"] == "/signin"
-    assert c.get("/", headers={"accept": "text/html"}).headers["location"] == "/signin?to=desk"
+    assert c.get("/", headers={"accept": "text/html"}).headers["location"] == "/signin"  # a customer's plain address is the app
+    assert c.get("/desk", headers={"accept": "text/html"}).headers["location"] == "/signin?to=owner"
     assert c.get("/crew/bots").json() == {"detail": "Please sign in."}
     assert c.get("/healthz").json() == {"ok": True}
 
@@ -685,7 +687,7 @@ def test_every_page_of_the_app_opens_for_a_member_and_a_viewer(app: Any) -> None
                      "/crew/outputs/files", "/crew/activity"):
             assert who.get(path).status_code == 200, path
         assert who.get("/", headers={"accept": "text/html"}).headers["location"] == "/app"
-    assert "signin-app.js" in owner.get("/").text and "frame-ancestors" in owner.get("/app").headers["content-security-policy"]
+    assert "signin-app.js" in owner.get("/desk").text and "frame-ancestors" in owner.get("/app").headers["content-security-policy"]
 
 
 def test_a_care_door_is_reached_with_its_code_and_no_session(app: Any) -> None:
@@ -956,7 +958,7 @@ def test_the_app_pages_learn_who_is_signed_in_only_when_it_is_on(env: pytest.Mon
     env.setenv("CREW_UI_PLAIN", "1")  # the files as written; the packed page has its own tests
     app = make(tmp_path)
     owner = owner_of(app)
-    for path in ("/app", "/"):
+    for path in ("/app", "/desk"):
         assert '<script src="/signin-app.js"></script>' in owner.get(path).text
     assert owner.get("/signin-app.js").status_code == 200
     for asset in re.findall(r'(?:src|href)="(/[^"]+)"', visitor(app).get("/signin").text):

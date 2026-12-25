@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 from typing import Any
+from urllib.parse import unquote
 
 SAFE = frozenset({"GET", "HEAD"})
 HIDDEN = "[amount hidden]"
@@ -25,6 +26,10 @@ _WITHOUT_MONEY = re.compile(
     r"|/crew/calendar(?:/.*)?|/crew/day|/crew/outputs/brand|/crew/signin(?:/.*)?|/crew/pack"
     r"|/crew/activity(?:/|/verify)?"
 )
+#: What may also be read, never changed, without Money. The part leaves the amounts out itself (machines.py).
+_READ_WITHOUT_MONEY = re.compile(r"/crew/machines(?:/(?!choices$)[^/]+)?")
+#: Readings of a machine are numbers, "1,250" and "4.25" among them. There only an amount that names its money is covered.
+_READINGS = re.compile(r"/crew/machines(?:/.*)?")
 #: The log of who did what, and every place that reads it out.
 _ACTIVITY = re.compile(r"/crew/(?:activity|trail|check|company/history|appshell/audit)(?:/.*)?")
 #: Lists the app asks for as it starts. Closed, and answered empty so that the rest of the app still opens.
@@ -43,11 +48,18 @@ def refusal(money: bool, activity: bool, method: str, path: str) -> str:
         return NO_ACTIVITY
     if money or not (path == "/crew" or path.startswith(("/crew/", "/apps/", "/v1/")) or path in {"/apps", "/v1"}):
         return ""
-    return "" if _WITHOUT_MONEY.fullmatch(path) else NO_MONEY
+    reading = method in SAFE and _READ_WITHOUT_MONEY.fullmatch(path)
+    return "" if reading or _WITHOUT_MONEY.fullmatch(path) else NO_MONEY
 
 
 def empty_answer(method: str, path: str) -> tuple[bool, Any]:
-    return (True, _EMPTY[path]) if method in SAFE and path in _EMPTY else (False, None)
+    if method not in SAFE or path not in _EMPTY:
+        return False, None
+    if path == "/crew/bots/status":  # whether an AI is connected is not money, and Home says so to everybody
+        from CortexOS.crew.config import active_provider
+
+        return True, {**_EMPTY[path], "model_ok": active_provider() is not None}
+    return True, _EMPTY[path]
 
 
 # -- what goes out ------------------------------------------------------------
@@ -58,24 +70,25 @@ _MONEY_KEYS = frozenset(
 )
 _CODES = r"(?:RM|MYR|S\$|SGD|US\$|USD|HK\$|HKD|A\$|AUD|EUR|GBP|IDR|Rp\.?|THB|CNY|RMB|JPY|\$|\u20ac|\u00a3|\u00a5)"
 _NUMBER = r"\d(?:[\d,.\u00a0 ]*\d)?(?:\s?(?:k|m|bn|million|thousand|juta|ribu)\b)?"
-_AMOUNT = re.compile(
+_NAMED = (
     rf"(?<![A-Za-z]){_CODES}[\s\u00a0]?-?{_NUMBER}"
     rf"|(?<![\w.-]){_NUMBER}[\s\u00a0]?(?:{_CODES}(?![A-Za-z])|ringgit|dollars?)"
-    r"|(?<![\w.,-])(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d{2})(?![\d]|[.,]\d)",
-    re.IGNORECASE,
 )
+_NAMED_AMOUNT = re.compile(_NAMED, re.IGNORECASE)
+_AMOUNT = re.compile(_NAMED + r"|(?<![\w.,-])(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d{2})(?![\d]|[.,]\d)", re.IGNORECASE)
 
 
-def _words(text: str) -> str:
-    return _AMOUNT.sub(HIDDEN, text)
+def _words(text: str, *, readings: bool = False) -> str:
+    """``text`` with its amounts covered. ``readings``: a plain number is a measurement there, not money."""
+    return (_NAMED_AMOUNT if readings else _AMOUNT).sub(HIDDEN, text)
 
 
-def _clean(node: Any, money: bool, activity: bool, story: bool) -> Any:
+def _clean(node: Any, money: bool, activity: bool, story: bool, readings: bool = False) -> Any:
     if isinstance(node, list):
-        out = [_clean(x, money, activity, story) for x in node]
+        out = [_clean(x, money, activity, story, readings) for x in node]
         return out if money else [x for x in out if not (isinstance(x, dict) and x.get("kind") == "deals")]
     if isinstance(node, str):
-        return node if money else _words(node)
+        return node if money else _words(node, readings=readings)
     if not isinstance(node, dict):
         return node
     made: dict[str, Any] = {}
@@ -90,10 +103,50 @@ def _clean(node: Any, money: bool, activity: bool, story: bool) -> Any:
         elif story and not activity and key == "events":
             made[key] = []
         else:
-            made[key] = _clean(value, money, activity, story)
+            made[key] = _clean(value, money, activity, story, readings)
     if changed_money and "what" in made:
         made["what"] = "Changed"
     return made
+
+
+#: Lines of a calendar file that hold moments, rules and ids. Every other line holds words.
+_ICS_PLAIN = re.compile(r"(?:BEGIN|END|VERSION|PRODID|CALSCALE|METHOD|UID|DTSTAMP|DTSTART|DTEND|DURATION|RRULE|RDATE|EXDATE|RECURRENCE-ID|CREATED|LAST-MODIFIED|SEQUENCE|TZ[A-Z]+)[:;]")
+
+
+def _ics_line(line: str) -> str:
+    """A calendar file writes "17,013" as "17\\,013" and a new line as two signs, so read it as words first."""
+    if _ICS_PLAIN.match(line):
+        return line
+    head = re.match(r'(?:[^:"]|"[^"]*")*:', line)
+    name, value = (line[: head.end()], line[head.end() :]) if head else ("", line)
+    plain = re.sub(r"\\(.)", lambda m: "\n" if m[1] in "nN" else m[1], value)
+    covered = _words(plain)
+    if covered != plain:
+        value = covered.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+    return _words(name) + value
+
+
+def _fold(line: str) -> str:
+    """At most 75 bytes on one line of a calendar file, and no sign cut in two."""
+    out, part, size = [], "", 0
+    for sign in line:
+        more = len(sign.encode())
+        if size + more > 75:
+            out.append(part)
+            part, size = " ", 1
+        part, size = part + sign, size + more
+    return "\r\n".join([*out, part])
+
+
+def _ics(text: str) -> str:
+    lines = re.sub(r"\r?\n[ \t]", "", text).splitlines()
+    return "".join(f"{_fold(_ics_line(line))}\r\n" for line in lines)
+
+
+def file_name(disposition: str) -> str:
+    """A download's name is made from a title, so it can say an amount too."""
+    name = unquote(disposition)
+    return 'attachment; filename="calendar.ics"' if _words(name) != name else disposition
 
 
 def rewrite(money: bool, activity: bool, path: str, kind: str, body: bytes) -> bytes:
@@ -106,7 +159,9 @@ def rewrite(money: bool, activity: bool, path: str, kind: str, body: bytes) -> b
             got = json.loads(body)
         except ValueError:
             return b'{"detail": "That could not be shown."}'
-        return json.dumps(_clean(got, money, activity, story), ensure_ascii=False, separators=(",", ":")).encode()
+        return json.dumps(_clean(got, money, activity, story, bool(_READINGS.fullmatch(path))), ensure_ascii=False, separators=(",", ":")).encode()
+    if not money and kind.startswith("text/calendar"):
+        return _ics(body.decode("utf-8", "replace")).encode()
     if not money and kind.startswith("text/"):
         return _words(body.decode("utf-8", "replace")).encode()
     return body if money or not body else HIDDEN.encode()

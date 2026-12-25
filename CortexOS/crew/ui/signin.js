@@ -43,7 +43,7 @@
   const into = () => {
     if (/^#(account|two-step)$/.test(location.hash)) return open();
     const to = new URLSearchParams(location.search).get("to") || ""; if (/^\/apps\/[a-z0-9-]+\/$/.test(to)) return location.replace(to);
-    const desk = new URLSearchParams(location.search).get("to") === "desk"; location.replace((desk ? "/" : "/app") + (location.hash.startsWith("#/") ? location.hash : "")); };
+    location.replace((to === "owner" ? "/desk" : to === "desk" ? "/" : "/app") + (location.hash.startsWith("#/") ? location.hash : "")); };
 
   function door(title, lead, ...kids) {
     const now = new Date(); document.body.classList.add("door--one"); document.title = `${title} - Netie Crew`;
@@ -98,7 +98,7 @@
 
   async function people(el, me, made) {
     const { people: all, links, two_step_required: required } = await api("/people"), again = (m) => people(el, me, m);
-    el.replaceChildren(...[made, h("p", { class: "small mute" }, "Money covers figures, debts, invoices, billing and everything that can quote them: chats, files, documents and tables. Activity log covers who did what."),
+    el.replaceChildren(...[made, h("p", { class: "small mute" }, "Money covers figures, debts, invoices, billing, chats, files, documents and tables. A plain number typed into a task or a note, with no RM beside it, can still be seen. Activity log covers who did what."),
       h("label", { class: "may" }, h("input", { type: "checkbox", checked: required ? "checked" : null, onchange: async (e) => { try { await api("/require-two-step", "PUT", { on: e.target.checked }); said(e.target.checked ? "Everyone has to set up 2-step sign-in" : "2-step sign-in is no longer required"); } catch (x) { said(x.message); } again(); } }), "Require 2-step sign-in from everyone"),
       h("ul", { class: "folk" }, all.map((p) => h("li", {}, h("div", {}, h("b", {}, p.name, p.id === me.id && " (you)"), h("small", {}, `${p.email}, ${since(p.seen).toLowerCase()}, 2-step ${p.two_step ? "on" : "off"}`), p.role !== "owner" && h("div", { class: "mays", role: "group", "aria-label": "What " + p.name + " may see" }, may(p, "money", "Money", again), may(p, "activity", "Activity log", again))),
       roles(p.role, { "aria-label": "Role of " + p.name, onchange: async (e) => { try { await api("/people/" + p.id, "PATCH", { role: e.target.value }); said(`${p.name} is now ${e.target.value}`); if (p.id === me.id) return open(); } catch (x) { said(x.message); } again(); } }),

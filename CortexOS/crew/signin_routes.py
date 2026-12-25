@@ -1,7 +1,7 @@
 """Sign-in routes, and the few places the rest of Crew asks about people.
 
 ``install`` is the only wiring: it adds the routes and puts the gate in front of the whole
-application. With ``CREW_SIGNIN`` off it does nothing at all.
+application. With sign-in off it adds no gate and only says that it is off.
 
 The company's own AI key is not kept here. It is a key in OpenVault, added on the Vault page
 and spent by OpenVault through FreeRoute like every other model call.
@@ -10,6 +10,7 @@ and spent by OpenVault through FreeRoute like every other model call.
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -93,6 +94,12 @@ def build_signin_router(store: signin.SigninStore) -> APIRouter:
             who["two_step_required"] = store.two_step_required()
             who["recovery_left"] = store.recovery_left(person.id) if person.two_step else 0
         return {"needs_setup": person is None and store.needs_setup(), "person": who}
+
+    @router.get("/names")
+    def names() -> dict[str, list[str]]:
+        """Who has an account, by name only: for "Who does it". Nothing else about them."""
+        _me()
+        return {"names": sorted(p["name"] for p in store.people())}
 
     @router.post("/setup")
     def setup(request: Request, body: dict[str, Any] = Depends(json_object)) -> JSONResponse:
@@ -336,7 +343,10 @@ def install(app: FastAPI, crew: CrewApp) -> None:
     vault_client.configure(crew.settings.data_dir)
     if not signin.enabled():
         # the page asks who is here, to hide what that person may not open: nobody is, so it is told so
-        app.add_api_route("/crew/signin/me", lambda: {"needs_setup": False, "person": None}, methods=["GET"])
+        customer = os.environ.get("CREW_AUDIENCE", "").strip().lower() == "customer"
+        if customer:
+            log.warning("SIGN-IN IS OFF because %s says so. Whoever can open this address sees and changes everything.", signin.FLAG)
+        app.add_api_route("/crew/signin/me", lambda: {"needs_setup": False, "person": None, "off": customer}, methods=["GET"])
         return
     store = signin.SigninStore(crew.settings.data_dir)
     app.state.signin = store
@@ -355,7 +365,7 @@ def install(app: FastAPI, crew: CrewApp) -> None:
 
     for address, name in FILES.items():
         serve(address, name)
-    for address in ("/", "/app"):
+    for address in ("/", "/desk", "/app"):
         _knows_who(app, address)
     app.add_middleware(signin.Gate, store=store, answers=answers(crew))
     if code := store.new_setup_code():

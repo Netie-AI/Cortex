@@ -25,7 +25,7 @@ GUARDS = [
     ("a copied attendance row is counted once", CHECKS, "                continue\n            seen[same] = r", "            seen[same] = r", "copied_attendance"),
     ("part of a period without attendance is not compared", CHECKS, "        if partial:\n", "        if False:\n", "covers_two_months"),
     ("an unread row makes the finding please look", CHECKS, 'for_extra.append("Some attendance rows could not be read, and one of them may show these hours.")', "pass", "cannot_be_read"),
-    ("nothing is worked out before the person has confirmed", CHECKS, '"confirmed": bool(settings.get("confirmed")) and ready,', '"confirmed": ready,', "never_joined_silently"),
+    ("nothing is worked out before the person has confirmed", CHECKS, '"confirmed": bool(settings.get("confirmed")) and ready and answered,', '"confirmed": ready and answered,', "never_joined_silently"),
     ("the wrong client is only said when the hours are equal", CHECKS, 'return f["role"], f["months"], tuple(sorted(f["hours"].items()))', 'return f["role"], f["months"]', "wrong_client"),
     ("a typed rate is marked as typed", CHECKS, "        if typed:\n            why.append", "        if False:\n            why.append", "typed_by_a_person"),
     ("a site with no attendance says so", CHECKS, "        if not work:\n            paid", "        if False:\n            paid", "in_no_attendance"),

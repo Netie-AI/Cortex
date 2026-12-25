@@ -98,11 +98,14 @@ def shelves() -> list[dict[str, Any]]:
 
 def tables() -> dict[str, str]:
     """The tables of the made-up company. They were written for a copy without sign-in, so it is off while they are made."""
-    was = os.environ.pop("CREW_SIGNIN", None)
+    was = os.environ.get("CREW_SIGNIN")
+    os.environ["CREW_SIGNIN"] = "0"  # not set would be on in customer mode
     try:
         return crew_tables_dev.seed()
     finally:
-        if was is not None:
+        if was is None:
+            del os.environ["CREW_SIGNIN"]
+        else:
             os.environ["CREW_SIGNIN"] = was
 
 

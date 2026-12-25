@@ -31,6 +31,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -52,8 +53,10 @@ SOON, EXPIRES_SOON = 14, 30
 OUT_CHARS = 7000  # the runtime cuts tool text at 8000
 
 RECEIVED, PUT_AWAY, MOVED, PICKED, COUNTED, WRITTEN_OFF, PUT_RIGHT = "received", "put away", "moved", "picked", "counted", "written off", "put right"
+#: A move to this place on the floor. Kept as a move, so a file made before needs nothing new. What lies there is held and never picked.
+DAMAGED, ASIDE = "damaged", "Damaged"
 #: kind -> (needs a place it comes from, needs a place it goes to)
-KINDS: dict[str, tuple[bool, bool]] = {RECEIVED: (False, True), PUT_AWAY: (True, True), MOVED: (True, True), PICKED: (True, False), WRITTEN_OFF: (True, False)}
+KINDS: dict[str, tuple[bool, bool]] = {RECEIVED: (False, True), PUT_AWAY: (True, True), MOVED: (True, True), PICKED: (True, False), WRITTEN_OFF: (True, False), DAMAGED: (True, False)}
 
 _KEY = re.compile(r"[A-Za-z0-9_-]{8,40}")
 _ID = re.compile(r"[a-z]{1,2}[0-9a-f]{10}")
@@ -107,6 +110,10 @@ CREATE TABLE IF NOT EXISTS orders (
 CREATE TABLE IF NOT EXISTS lines (id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES orders (id), place INTEGER NOT NULL, item TEXT NOT NULL REFERENCES items (id), qty INTEGER NOT NULL CHECK (qty > 0));
 CREATE INDEX IF NOT EXISTS lines_order ON lines (order_id);
 CREATE INDEX IF NOT EXISTS lines_item ON lines (item);
+CREATE TABLE IF NOT EXISTS shorts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, job TEXT NOT NULL, order_id TEXT NOT NULL REFERENCES orders (id), line TEXT NOT NULL, item TEXT NOT NULL REFERENCES items (id),
+    ordered INTEGER NOT NULL, came INTEGER NOT NULL, short INTEGER NOT NULL, who TEXT NOT NULL, at TEXT NOT NULL, day TEXT NOT NULL, note TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS suggestions (
     id INTEGER PRIMARY KEY AUTOINCREMENT, who TEXT NOT NULL, at TEXT NOT NULL, why TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL,
     state TEXT NOT NULL DEFAULT 'waiting', ended_by TEXT, ended_at TEXT
@@ -241,9 +248,84 @@ class Runs:
     a_week: int = 0
     weeks: int = 0
     why: str = ""
+    idle: bool = False  # not picked in all those weeks, whatever is ordered
+
+    @property
+    def said(self) -> str:
+        """What follows a date: ``at 14 a week, ...``, or only the orders it rests on."""
+        return f"at {self.why}" if self.a_week else self.why
 
     def public(self) -> dict[str, Any]:
         return {"state": self.state, "on": self.on.isoformat() if self.on else None, "early": self.early.isoformat() if self.early else None, "a_week": plain(self.a_week), "weeks": self.weeks, "why": self.why}
+
+
+def first_dry(have: int, num: int, den: int, goes: Mapping[int, int], comes: Mapping[int, int], horizon: int = 3650) -> int | None:
+    """The first day, counted from today, on which nothing is left. None when that day is not within ``horizon``.
+
+    ``num / den`` is what is picked in a day on average. A day takes what is ordered for it or the average, whichever is more:
+    an order is part of the picking, so the two are never added. A delivery is there on the morning of its day.
+    """
+    left, prev = (have + comes.get(0, 0) - goes.get(0, 0)) * den, 0
+    if left <= 0 and (have or goes.get(0)):
+        return 0
+    for k in [*sorted(d for d in {*goes, *comes} if 0 < d <= horizon), None]:
+        gap = (horizon if k is None else k - 1) - prev
+        if num and gap > 0:
+            if left <= gap * num:
+                return prev + left // num
+            left -= gap * num
+        if k is None:
+            break
+        left += comes.get(k, 0) * den
+        ordered = goes.get(k, 0) * den
+        takes = max(ordered, num)
+        if takes and left <= takes:
+            return k if ordered > num or left == takes else k - 1
+        left, prev = left - takes, k
+    return None
+
+
+def _when(k: int, today: date) -> str:
+    return "today" if k == 0 else "tomorrow" if k == 1 else f"on {nice(today + timedelta(days=k), today)}"
+
+
+def _known(on: int, goes: Mapping[int, int], comes: Mapping[int, int], no_day: int, late: int, today: date) -> list[str]:
+    """The orders and deliveries a date rests on, in words."""
+    out: list[str] = []
+    for days, verb, head in ((goes, "going out", "with "), (comes, "coming in", "with ")):
+        rows = sorted((k, q) for k, q in days.items() if k <= on and q)
+        if not rows:
+            continue
+        lead = "and " if out else head
+        if len(rows) > 2:
+            last = _when(rows[-1][0], today).removeprefix("on ")
+            out.append(f"{lead}{shown(sum(q for _, q in rows))} {verb} by {last}")
+        else:
+            (k, q), rest = rows[0], rows[1:]
+            out.append(f"{lead}{shown(q)} {verb} {_when(k, today)}" + "".join(f" and {shown(q2)} {_when(k2, today)}" for k2, q2 in rest))
+    if no_day:
+        out.append(f"{shown(no_day)} wanted with no day not counted")
+    if late:
+        out.append(f"{shown(late)} on order with no day or a day that has passed not counted")
+    return out
+
+
+def _dated(
+    today: date, have: int, goes: Mapping[int, int], comes: Mapping[int, int], no_day: int, late: int,
+    num: int, den: int, *, rate: int = 0, weeks: int = 0, basis: str = "", busiest: int = 0, idle: bool = False,
+) -> Runs | None:  # fmt: skip
+    """The date and what it rests on. None when nothing is picked and the orders never take it all."""
+    k = first_dry(have, num, den, goes, comes)
+    if k is None:
+        if not num:
+            return None
+        k = 3650
+    early = first_dry(have, busiest, 7, goes, comes) if busiest else None
+    words = ([basis] if basis else []) + _known(k, goes, comes, no_day, late, today)
+    return Runs(
+        "soon" if k <= SOON else "later", on=today + timedelta(days=k), early=today + timedelta(days=min(early, k)) if early is not None else None,
+        a_week=rate, weeks=weeks, why=", ".join(words), idle=idle,
+    )  # fmt: skip
 
 
 @dataclass
@@ -277,6 +359,8 @@ class Reading:
     waiting: dict[str, int]  # item -> still wanted by customers
     coming: dict[str, int]  # item -> still to come from suppliers
     left_over: dict[tuple[str, str], int]  # place, lot -> what will not be used up before its date
+    aside: set[str] = field(default_factory=set)  # where damaged goods lie
+    damaged: dict[str, int] = field(default_factory=dict)  # item -> held there, not to be picked
 
     def party(self, order_id: str) -> str:
         return str(self.orders[order_id]["party"])
@@ -603,7 +687,11 @@ class Stock:
             if before is not None:
                 return before
             notes: list[str] = []
-            seqs = [self._one_move(m, who, key, notes) for m in moves]
+            none = [m for m in moves if _none_came(m)]  # a line of a delivery of which nothing came: no move, but it is short
+            if len(none) == len(moves):
+                raise StockError("Say how many came.")
+            seqs = [self._one_move(m, who, key, notes) for m in moves if not _none_came(m)]
+            self._shorts([m for m in moves if m.get("kind") == RECEIVED and m.get("line")], who, key, notes)
             answer = self._did(key, said, {"moves": seqs, "notes": notes})
         kinds = sorted({str(m["kind"]) for m in moves})
         self.told(who, f"stock.{kinds[0] if len(kinds) == 1 else 'moves'}", "stock", moves=len(seqs), first=seqs[0])
@@ -615,7 +703,7 @@ class Stock:
         if kind == COUNTED:
             return self._count(m, who, key, why, notes)
         if not isinstance(kind, str) or kind not in KINDS:
-            raise StockError("Say what happened: received, put away, moved, picked, counted or written off.")
+            raise StockError("Say what happened: received, put away, moved, picked, counted, written off or damaged.")
         needs_src, needs_dst = KINDS[kind]
         qty = milli(m.get("qty"))
         src = self.place(m.get("from")) if needs_src else None
@@ -635,6 +723,16 @@ class Stock:
                 notes.append(f"Somebody was at {src['code']} just before you.{self._last(src['id'], lot['id'])} {many(now - qty, item['unit'])} left there now.")
             if kind == WRITTEN_OFF and not why:
                 raise StockError("Say why it is written off.")
+            aside = src["kind"] == "floor" and src["code"].casefold() == DAMAGED
+            if aside and kind == PICKED:
+                raise StockError(f"That {item['name']} is damaged and cannot be picked. Nothing was written.", 409)
+            if kind == DAMAGED:
+                if aside:
+                    raise StockError("It is marked as damaged already.")
+                if not why:
+                    raise StockError("Say what is damaged about it.")
+                found = self.one("SELECT id FROM places WHERE code = ? COLLATE NOCASE AND kind = 'floor' AND gone_at IS NULL", (ASIDE,))
+                dst, kind = self.place(found["id"] if found else self.add_place({"code": ASIDE})), MOVED
         else:
             item = self.item(m.get("item"))
             lot = {"id": self.lot_of(item["id"], m.get("lot_code"), m.get("best")), "best": _date(m.get("best"), "Best before")}
@@ -642,6 +740,50 @@ class Stock:
                 notes.append(f"{item['name']}: the best-before date {nice(lot['best'], self.today())} has passed already.")
         line = self._line(m.get("line"), kind, item["id"], qty) if m.get("line") else None
         return self._put(kind=kind, who=who, job=key, item=item["id"], lot=lot["id"], qty=qty, src=src["id"] if src else None, dst=dst["id"] if dst else None, why=why, line=line)
+
+    def _shorts(self, received: Sequence[Mapping[str, Any]], who: str, key: str, notes: list[str]) -> None:
+        """What a delivery left open on its lines, written down once for this delivery."""
+        done = self._done()
+        for lid in dict.fromkeys(str(m["line"]) for m in received):
+            row = self.one("SELECT l.*, o.way, o.party, o.closed_at FROM lines l JOIN orders o ON o.id = l.order_id WHERE l.id = ?", (lid,))
+            if row is None or row["way"] != "in" or row["closed_at"]:
+                raise StockError("There is no such line in an order.", 404)
+            came = done.get(lid, 0)
+            if came >= row["qty"]:
+                continue
+            note = next((n for m in received if str(m["line"]) == lid and (n := _word(m.get("why"), 300, "The note"))), "")
+            self._db.execute(
+                "INSERT INTO shorts (job, order_id, line, item, ordered, came, short, who, at, day, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (key, row["order_id"], lid, row["item"], row["qty"], came, row["qty"] - came, who, activity.now(), self.today().isoformat(), note),
+            )
+            item = self.item(row["item"])
+            notes.append(f"{item['name']}: {many(row['qty'] - came, item['unit'])} short from {row['party']}. It is kept under Orders.")
+
+    def shorts(self, limit: int = 100) -> list[dict[str, Any]]:
+        """Short deliveries, newest first. They stay when nobody waits for the rest. One that was put right is left out."""
+        rows = self.all(
+            "SELECT s.*, o.n, o.party, o.closed_at, i.name, i.code, i.unit FROM shorts s JOIN orders o ON o.id = s.order_id JOIN items i ON i.id = s.item"
+            " WHERE NOT EXISTS (SELECT 1 FROM moves m JOIN moves f ON f.fixes = m.seq WHERE m.job = s.job AND m.line = s.line) ORDER BY s.id DESC LIMIT ?",
+            (limit,),
+        )
+        done, today = self._done(), self.today()
+        out = []
+        for r in rows:
+            name = "" if r["who"] == "person" else str(r["who"]).removeprefix("helper:")
+            say = f"{many(r['short'], r['unit'])} short: {many(r['ordered'], r['unit'])} ordered, {shown(r['came'])} came, on {nice(r['day'], today)}" + (f", taken in by {name}" if name else "") + "."
+            since = "The rest came later." if done.get(r["line"], 0) >= r["ordered"] else "Nobody waits for the rest." if r["closed_at"] else ""
+            mine = [x for x in rows if x["job"] == r["job"]]
+            text = "\n".join(
+                [f"To {r['party']}", f"Our order {r['n']}, delivery of {nice(r['day'])} {r['day'][:4]}:"]
+                + [f"- {x['name']} ({x['code']}): ordered {many(x['ordered'], x['unit'])}, came {shown(x['came'])}, {many(x['short'], x['unit'])} short" for x in reversed(mine)]
+                + [f"Note: {n}" for n in dict.fromkeys(x["note"] for x in mine if x["note"])]
+                + ["Please tell us when the rest is coming."]
+            )
+            out.append({
+                "id": r["id"], "order": r["order_id"], "n": r["n"], "supplier": r["party"], "item": r["item"], "name": r["name"], "code": r["code"], "unit": r["unit"], "ordered": plain(r["ordered"]), "came": plain(r["came"]),
+                "short": plain(r["short"]), "who": name, "at": r["at"], "day": r["day"], "note": r["note"], "say": say, "since": since, "text": text,
+            })  # fmt: skip
+        return out
 
     def _lot(self, lot_id: Any) -> dict[str, Any]:
         row = self.one("SELECT * FROM lots WHERE id = ?", (str(lot_id),))
@@ -729,7 +871,7 @@ class Stock:
         )
         out = [
             {
-                "seq": r["seq"], "at": r["at"], "who": r["who"], "kind": r["kind"], "item": r["item"], "name": r["name"], "unit": r["unit"], "lot": r["lot"], "lot_code": r["lot_code"], "best": r["best"],
+                "seq": r["seq"], "at": r["at"], "who": r["who"], "kind": DAMAGED if r["kind"] in (MOVED, PUT_AWAY) and str(r["dst_code"] or "").casefold() == DAMAGED else r["kind"], "item": r["item"], "name": r["name"], "unit": r["unit"], "lot": r["lot"], "lot_code": r["lot_code"], "best": r["best"],
                 "qty": plain(r["qty"]), "from": r["src"], "from_code": r["src_code"], "to": r["dst"], "to_code": r["dst_code"], "why": r["why"], "party": r["party"] or "",
                 "fixes": r["fixes"], "fixed_by": r["fixed_by"], "said": None if r["said"] is None else plain(r["said"]), "was": None if r["was"] is None else plain(r["was"]),
             }
@@ -835,17 +977,44 @@ class Stock:
         lots = {r["id"]: dict(r) for r in self.all("SELECT l.* FROM lots l WHERE EXISTS (SELECT 1 FROM held h WHERE h.lot = l.id)")}
         on_hand: dict[str, int] = defaultdict(int)
         fullest: dict[str, int] = defaultdict(int)
+        aside = {i for i, p in places.items() if p["kind"] == "floor" and p["code"].casefold() == DAMAGED}
+        damaged: dict[str, int] = defaultdict(int)
         for place, _lot, item, qty in held:
+            if place in aside:
+                damaged[item] += qty
+                continue
             on_hand[item] += qty
             if places[place]["kind"] == "rack":
                 fullest[item] = max(fullest[item], qty)
         fills = {i: (it["fills"], False) if it["fills"] else (fullest[i], True) for i, it in items.items()}
-        runs = self._runs(items, on_hand, today)
-        orders, needs, waiting, coming = self._orders(items, places, lots, held, today)
-        return Reading(tick, today, items, places, lots, held, dict(on_hand), fills, runs, orders, needs, waiting, coming, self._left_over(lots, held, runs, today))
+        good = [h for h in held if h[0] not in aside]
+        orders, needs, waiting, coming = self._orders(items, places, lots, good, today)
+        runs = self._runs(items, on_hand, today, orders, damaged)
+        return Reading(tick, today, items, places, lots, held, dict(on_hand), fills, runs, orders, needs, waiting, coming, self._left_over(lots, good, runs, today), aside, dict(damaged))
 
-    def _runs(self, items: Mapping[str, Any], on_hand: Mapping[str, int], today: date) -> dict[str, Runs]:
-        """From what was picked in the last weeks. A day on which nothing was there says nothing about how fast it goes, so it is not counted."""
+    def _runs(self, items: Mapping[str, Any], on_hand: Mapping[str, int], today: date, orders: Mapping[str, Any], damaged: Mapping[str, int]) -> dict[str, Runs]:
+        """Orders on their days first, deliveries on theirs, and between them what was picked in the last weeks.
+
+        A day on which nothing was there says nothing about how fast it goes, so it is not counted.
+        """
+        goes: dict[str, dict[int, int]] = defaultdict(lambda: defaultdict(int))
+        comes: dict[str, dict[int, int]] = defaultdict(lambda: defaultdict(int))
+        no_day: dict[str, int] = defaultdict(int)
+        late: dict[str, int] = defaultdict(int)
+        for o in orders.values():
+            k = (date.fromisoformat(o["due"]) - today).days if o["due"] else None
+            for x in o["lines"]:
+                if not x["left"]:
+                    continue
+                if o["way"] == "out":
+                    if k is None:
+                        no_day[x["item"]] += x["left"]
+                    else:
+                        goes[x["item"]][max(0, k)] += x["left"]
+                elif k is None or k < 0:
+                    late[x["item"]] += x["left"]
+                else:
+                    comes[x["item"]][k] += x["left"]
         window = [today - timedelta(days=n) for n in range(WEEKS * 7, 0, -1)]
         start = window[0].isoformat()
         picked: dict[str, dict[str, int]] = defaultdict(dict)
@@ -859,11 +1028,15 @@ class Stock:
         out: dict[str, Runs] = {}
         for i in items:
             now = on_hand.get(i, 0)
+            out_, in_ = goes.get(i, {}), comes.get(i, {})
+
+            dated = partial(_dated, today, now, out_, in_, no_day.get(i, 0), late.get(i, 0))
+
             if i not in first:
-                out[i] = Runs("unknown", why="never here yet")
+                out[i] = (dated(0, 1) if out_ else None) or Runs("unknown", why="never here yet")
                 continue
             took, moved = picked.get(i, {}), net.get(i, {})
-            open_, there = now - moved.get(today.isoformat(), 0), 0
+            open_, there = now + damaged.get(i, 0) - moved.get(today.isoformat(), 0), 0
             for d in reversed(days):  # open_ is what was there at the end of day d
                 began = open_ - moved.get(d, 0)
                 if d >= first[i] and (began > 0 or took.get(d)):
@@ -876,18 +1049,17 @@ class Stock:
             if now <= 0:
                 out[i] = Runs("out", on=today, a_week=rate if weeks >= LEAST_WEEKS and busy > 1 else 0, weeks=weeks, why="nothing left")
             elif weeks < LEAST_WEEKS:
-                out[i] = Runs("unknown", weeks=weeks, why="here for less than a week" if not weeks else f"here for {weeks} week{'s' if weeks != 1 else ''} only")
+                why = "here for less than a week" if not weeks else f"here for {weeks} week{'s' if weeks != 1 else ''} only"
+                out[i] = dated(0, 1, weeks=weeks) or Runs("unknown", weeks=weeks, why=why)
             elif not total:
-                out[i] = Runs("still", weeks=weeks, why=f"not picked in {weeks} weeks")
+                out[i] = dated(0, 1, weeks=weeks, idle=True) or Runs("still", weeks=weeks, why=f"not picked in {weeks} weeks", idle=True)
             elif busy < 2:
-                out[i] = Runs("unknown", weeks=weeks, why=f"picked in one of the last {weeks} weeks only")
+                out[i] = dated(0, 1, weeks=weeks) or Runs("unknown", weeks=weeks, why=f"picked in one of the last {weeks} weeks only")
             else:
-                left = now * there // total
-                early = now * 7 // max(by_week)
-                out[i] = Runs(
-                    "soon" if left <= SOON else "later", on=today + timedelta(days=min(left, 3650)), early=today + timedelta(days=min(early, left, 3650)), a_week=rate, weeks=weeks,
-                    why=f"{shown(round(rate, -3) if rate >= 10_000 else round(rate, -2))} a week, from the last {weeks} weeks",
-                )  # fmt: skip
+                basis = f"{shown(round(rate, -3) if rate >= 10_000 else round(rate, -2))} a week, from the last {weeks} weeks"
+                got = dated(total, there, rate=rate, weeks=weeks, basis=basis, busiest=max(by_week))
+                assert got is not None
+                out[i] = got
         return out
 
     def _orders(self, items: Mapping[str, Any], places: Mapping[str, Any], lots: Mapping[str, Any], held: Sequence[tuple[str, str, str, int]], today: date) -> tuple[dict[str, Any], list[Need], dict[str, int], dict[str, int]]:
@@ -942,7 +1114,7 @@ class Stock:
                 left = (date.fromisoformat(best) - today).days
                 if left < 0:
                     out[place, lot] = qty
-                elif how.state in {"soon", "later"}:
+                elif how.state in {"soon", "later"} and how.a_week:
                     goes = min(qty, max(0, how.a_week * left // 7 - used))
                     used += goes
                     if (rest := (qty - goes) // 1000 * 1000) > 0:  # an estimate, so whole ones
@@ -971,6 +1143,9 @@ class Stock:
             qty = max(0, how.a_week * (lead + COVER_DAYS) // 7 + wait - there - comes) if how.a_week else max(0, wait - there - comes)
             if not qty and comes:
                 continue  # what comes covers it
+            if comes:
+                due = next((o["due"] for o in now.orders.values() if o["way"] == "in" and o["due"] and any(x["item"] == i and x["left"] for x in o["lines"])), "")
+                why.append(f"{many(comes, it['unit'])} {'is' if comes == 1000 else 'are'} already on the way" + (f", due {nice(due, now.today)}" if due else ""))
             pack = it["pack"] or 1000
             qty = -(-qty // pack) * pack
             out.append({
@@ -993,7 +1168,7 @@ class Stock:
             full, guess = now.fills[i]
             items[i] = {
                 "code": it["code"], "name": it["name"], "unit": it["unit"], "units": units(it["unit"]), "supplier": it["supplier"], "scan": it["scan"], "low": None if it["low"] is None else plain(it["low"]), "pack": plain(it["pack"]), "lead": it["lead"],
-                "fills": plain(full), "fills_guess": guess, "there": plain(now.on_hand.get(i, 0)), "waiting": plain(now.waiting.get(i, 0)), "coming": plain(now.coming.get(i, 0)), "runs": now.runs[i].public(), "version": it["version"],
+                "fills": plain(full), "fills_guess": guess, "there": plain(now.on_hand.get(i, 0)), "waiting": plain(now.waiting.get(i, 0)), "coming": plain(now.coming.get(i, 0)), "damaged": plain(now.damaged.get(i, 0)), "runs": now.runs[i].public(), "version": it["version"],
             }  # fmt: skip
         needs = {n.line: n for n in now.needs}
         orders = []
@@ -1006,7 +1181,7 @@ class Stock:
         return {
             "tick": now.tick, "epoch": self.epoch, "today": now.today.isoformat(), "made_up": self.made_up, "name": self.about("name"), "sides": self.about("sides", "both"), "items": items,
             "places": [[p["id"], p["code"], p["building"], p["aisle"], p["bay"], p["level"], p["spot"], p["kind"]] for p in sorted(now.places.values(), key=lambda p: natural(p["code"]))],
-            "lots": {k: [v["code"], v["best"]] for k, v in now.lots.items()}, "boxes": boxes, "orders": orders, "suggestions": self.suggestions(), "moves": (self.one("SELECT COALESCE(MAX(seq), 0) AS n FROM moves") or {"n": 0})["n"],
+            "lots": {k: [v["code"], v["best"]] for k, v in now.lots.items()}, "boxes": boxes, "orders": orders, "shorts": self.shorts(), "suggestions": self.suggestions(), "moves": (self.one("SELECT COALESCE(MAX(seq), 0) AS n FROM moves") or {"n": 0})["n"],
         }  # fmt: skip
 
     def item_story(self, item_id: str) -> dict[str, Any]:
@@ -1155,6 +1330,10 @@ def _zone() -> Any:
     return bots.zone(bots.DEFAULT_TZ)
 
 
+def _none_came(m: Mapping[str, Any]) -> bool:
+    return m.get("kind") == RECEIVED and bool(m.get("line")) and str(m.get("qty")).strip() == "0"
+
+
 # -- customers and deals, when the company record is there -----------------------------------
 
 
@@ -1252,8 +1431,8 @@ def _rename(a: Path, b: Path) -> None:
     b.touch()  # the day it can be brought back begins now
 
 
-def start_try(who: str) -> Stock:
-    """A made-up warehouse to try, only while there is none of your own."""
+def start_try(who: str, fill: Callable[[Stock], None] | None = None) -> Stock:
+    """A made-up warehouse to try, only while there is none of your own. ``fill`` writes another one than the food firm's."""
     from CortexOS.crew import stock_sample
 
     with _guard:
@@ -1266,7 +1445,7 @@ def start_try(who: str) -> Stock:
         _forget(folder / "stock-try-new.db")
         half = Stock(folder, "stock-try-new.db")  # under another name until it is whole: a stop in the middle leaves nothing behind
         try:
-            stock_sample.fill(half)
+            (fill or stock_sample.fill)(half)
         finally:
             half.close()
         made = _swap(folder, lambda: _rename(folder / "stock-try-new.db", folder / TRY))
@@ -1371,6 +1550,7 @@ def _read(store: Stock, args: Mapping[str, Any]) -> dict[str, Any]:
         return {
             "id": i, "code": it["code"], "name": it["name"], "there": plain(now.on_hand.get(i, 0)), "unit": it["unit"], "runs_out": how.on.isoformat() if how.on else how.why, "rests_on": how.why,
             **({"customers_wait_for": plain(now.waiting[i])} if now.waiting.get(i) else {}), **({"coming": plain(now.coming[i])} if now.coming.get(i) else {}),
+            **({"damaged_not_pickable": plain(now.damaged[i])} if now.damaged.get(i) else {}),
         }  # fmt: skip
 
     want = str(args.get("item") or "").strip().casefold()

@@ -42,6 +42,7 @@ from CortexOS.crew import (
     roles,
     secret_mask,
     signin,
+    team_room,
     trail,
     vault_client,
 )
@@ -428,7 +429,7 @@ class CrewRuntime:
                 return {"error": note}
         elif active_provider() is None and not (space.get("model") or "").strip():
             note = (
-                "No AI model is connected, so nothing was answered. An owner can add a key on the Vault page."
+                team_room.NO_AI
                 if bots.customer_mode() else
                 "No model provider is configured. Start OpenVault on :5000 (keys stay there),"
                 " paste a key in Providers, or set CREW_MODEL / an *_API_KEY, then retry."
