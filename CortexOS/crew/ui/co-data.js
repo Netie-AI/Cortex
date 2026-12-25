@@ -28,7 +28,7 @@
   }
   function all(d) {
     return section("Export everything", "One zip: every record as CSV and JSON, and the original files. No passwords or keys. Other people's private threads stay out.",
-      download("/crew/data/export", "Download everything", "btn--main"), h("details", { class: "data-more" }, h("summary", {}, "What is not in it"), lines(d.left_out)));
+      h("details", { class: "data-more" }, h("summary", {}, "What is not in it"), lines(d.left_out)));
   }
   function person(d) {
     const others = d.people.filter((p) => p.id !== d.me);
@@ -53,7 +53,7 @@
   Co.page("data", { title: "Your data", icon: "list", async render(el) {
     let d;
     try { d = await api("/data"); } catch (x) { Co.add(el, [Co.head("Your data", ""), Co.empty("Not open here", x.message)]); return; }
-    Co.add(el, [Co.head("Your data", "Where it is, what leaves, and how to take it out")]);
+    Co.add(el, [Co.head("Your data", "Where it is, what leaves, and how to take it out", download("/crew/data/export", "Download everything", "btn--main"))]);   /* taking it all out is the one thing to press, so it stands on the title line */
     el.append(h("div", { class: "data-page" }, where(d.where), leaves(d), sees(d.who), all(d), person(d),
       section("How long things are kept", "These clean-ups are built in. There is nothing to set.", facts(d.kept.map((k) => [k.what, k.how_long]))),
       section("What does not exist yet", "", lines(d.not_there))));

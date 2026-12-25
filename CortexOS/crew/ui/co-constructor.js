@@ -93,7 +93,7 @@
   function about() {
     if (!seen) {
       const tops = M.figures.filter((f) => f.use && f.now).slice(0, 5);
-      return h("div", { class: "cr-about" }, h("h2", {}, "Press one to look closer"), h("p", { class: "mute" }, "You see what it hangs together with, what is newest or how much there is, and what work fits it.", M.map.lines.length > 0 && " A dot on a line stands at the one that each of the others has one of, such as the customer of an order."), tops.length > 0 && fact("Figures now", h("ul", {}, tops.map((f) => row(cap(f.name), `Counted on ${f.on_name}`, () => look("figure", f.id), f.now)))));
+      return h("div", { class: "cr-about" }, h("h2", {}, "Press one to look closer"), h("p", { class: "mute" }, "What it hangs together with, how much there is, and what work fits it.", M.map.lines.length > 0 && " A dot on a line stands at the one that each of the others has one of, such as the customer of an order."), tops.length > 0 && fact("Figures now", h("ul", {}, tops.map((f) => row(cap(f.name), `Counted on ${f.on_name}`, () => look("figure", f.id), f.now)))));
     }
     const x = seen.kind === "here" ? seen.row || mine(seen.id) : seen.kind === "figure" ? figure(seen.id) : thing(seen.id);
     return h("div", { class: "cr-about" }, seen.kind === "here" ? aboutMine(x) : seen.kind === "figure" ? aboutFigure(x) : aboutThing(x));
@@ -144,8 +144,8 @@
     seen = null; focus = ""; words = ""; page_ = h("div", { class: "cr-page" });
     const room = document.getElementById("page").clientWidth - 64 - (innerWidth >= SHEET ? 340 : 0); across = fits(Math.max(LIST, room - 40));
     M = await api("/constructor" + Co.qs({ across })); const names = M.things.filter((t) => t.use), f = M.figures.find((x) => x.use && x.by.length && (x.name + thing(x.by.at(-1)).name).length < 36), hint = f ? `Show me ${f.name} for each ${thing(f.by.at(-1)).name}, largest first` : names.length && names[0].name.length < 36 ? `Every Monday at 8:00, list every ${names[0].name}` : "Every Friday, look at late jobs and write one line to each customer";
-    const box = M.can_change && F().sayBox({ big: true, label: "Say what should happen", hint: `Say what should happen. ${hint}`, ok: "Draw it", go: async (text) => open(await F().asked("/say", { say: text }, "/constructor")) });
-    Co.add(el, [Co.head("Constructor", "What your company has, how it hangs together, and work that runs on it.", link("All work", "#/flows", "btn")), box, page_]); body();
+    const box = M.can_change && F().sayBox({ big: true, label: "Say what should happen", hint, ok: "Draw it", go: async (text) => open(await F().asked("/say", { say: text }, "/constructor")) });
+    Co.add(el, [Co.head("Constructor", "", link("All flows", "#/flows", "btn")), box, page_]); body();
   }
 
   /* ---- the bench: what there is on the left, the work on the right ---- */
@@ -174,8 +174,9 @@
     const find = M.things.filter((t) => t.use).length + M.figures.filter((f) => f.use).length > 14 && h("input", { type: "search", class: "input", placeholder: "Find by name", "aria-label": "Find a thing or a figure by name", oninput: () => { q = find.value.trim(); draw(); } });
     const aside = h("aside", { class: "cr-rail", "aria-label": "What you can put on the canvas" }, h("h2", {}, "Put on the canvas"), find, rail), narrow = innerWidth < SHEET;
     if (can && !narrow) el.append(h("div", { class: "cr-bench" }, aside, canvas)); else el.append(canvas);
-    if (can && narrow) canvas.append(h("p", { class: "cr-more" }, btn("Put something on the canvas", () => { const s = Look.sheet({ body: [aside] }); s.el.classList.add("cr-sheet"); s.el.append(h("div", { class: "box__do" }, btn("Close", () => s.close()))); s.el.addEventListener("click", (e) => { if (e.target.closest(".cr-rail li button") && !e.target.closest(".cr-rail li button[aria-haspopup]")) setTimeout(() => { if (!document.querySelector(".menu")) s.close(); }, 60); }); }, { class: "btn--small" })));
-    const into = h("div", { class: "cr-work" }); canvas.append(into); draw();
+    const into = h("div", { class: "cr-work" }); canvas.append(into);   /* the title of the work first, then what adds to it */
+    if (can && narrow) canvas.append(h("p", { class: "cr-more" }, btn("Add a step", () => { const s = Look.sheet({ body: [aside] }); s.el.classList.add("cr-sheet"); s.el.append(h("div", { class: "box__do" }, btn("Close", () => s.close()))); s.el.addEventListener("click", (e) => { if (e.target.closest(".cr-rail li button") && !e.target.closest(".cr-rail li button[aria-haspopup]")) setTimeout(() => { if (!document.querySelector(".menu")) s.close(); }, 60); }); }, { class: "btn--small" })));
+    draw();
     await F().open(into, id, (at) => { now.flow = at.flow; now.chosen = at.chosen; if (can) steps(); });
   }
 

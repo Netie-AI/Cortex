@@ -121,7 +121,7 @@
     const top = (add) => Co.head("Vault", "Keys and sign-ins, saved once. Helpers use them without seeing them.", add);
     try { page = await api("/vault"); } catch (e) { if (e.status !== 403) throw e; Co.add(el, [top()]); el.append(shutFor(e.why, e.message)); return; }
     const ready = page.state.ready, old = page.old_keys.length;
-    Co.add(el, [top(ready && btn("Add", add, { class: "btn--main" }))]);
+    Co.add(el, [top(ready && page.items.length > 0 && btn("Add", add, { class: "btn--main" }))]);   /* empty, the one way in is "Add the first one" */
     if (!ready) { el.append(locked(page.state)); return; }
     if (old) el.append(h("div", { class: "note note--ask vault-old" }, h("p", {}, h("b", {}, `${Co.some(old, "key")} from before ${old === 1 ? "is" : "are"} still in a file of this app. `), "Move them, so that only the vault holds them."), btn("Move to the vault", () => Co.act(async () => { const got = await api("/vault/old-keys/move", { json: {} }), left = Object.values(got.refused); Co.said(left.length ? `Moved ${got.moved.length}. ${left[0]}` : `Moved ${Co.some(got.moved.length, "key")}`); await Co.refresh(); }), { class: "btn--small" })));
     const log = page.uses.length ? h("ul", { class: "plainlist vault-log", role: "list" }, page.uses.slice(0, 14).map((u) => h("li", {}, h("span", {}, h("b", {}, u.label), h("span", { class: u.result === "refused" ? "vault-no" : "mute" }, `${u.name ? u.name + " " : ""}${WHAT[u.result] || u.result}${u.why && u.result === "used" ? ", " + u.why : ""}`)), h("time", { class: "mute" }, ago(u.at))))) : h("p", { class: "mute" }, "Nothing yet.");
