@@ -105,7 +105,7 @@
   Co.page("setup", { title: "Set up", icon: "setup", async render(el, r) {
     const id = r.id || kept.get(); let s = null;
     if (id) { try { s = await api("/gather/" + encodeURIComponent(id)); } catch (e) { if (e.status !== 404) throw e; kept.set(""); } }
-    if (s) { kept.set(id); if (!r.id) history.replaceState(null, "", "#/setup/" + encodeURIComponent(id)); }
+    if (s) { kept.set(id); if (!r.id) Co.address("setup/" + encodeURIComponent(id)); }
     Co.add(el, [Co.head("Set up", "6 steps to your first answer. Stop and come back any time.", s && btn("Start another", () => { kept.set(""); sending.clear(); Co.go("setup"); }))]);
     const steps = h("ol", { class: "stepper" }), sources = s?.sources || [], qs = s ? questions(s) : [], working = [...sending.values()].includes("sending"), loaded = !!s && loadedYet(s), some = sources.some((x) => (x.tables || []).some((t) => t.rows > 0)), can = some && !working && !qs.length; el.append(steps);
     if (!s) {

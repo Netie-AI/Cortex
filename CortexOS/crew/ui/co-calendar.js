@@ -447,7 +447,7 @@
   async function render(el, r) {
     end(); drag = null; closeCard(); ui.fit?.disconnect(); await start(); if (r.id === "pages") { ui = {}; await pagesView(el); return; } if (r.id.startsWith("pages/")) { ui = {}; await pageForm(el, r.id.slice(6)); return; }
     let open = null; if (r.id) { open = await api("/calendar/events/" + encodeURIComponent(r.id)); st.day = num(open.start); st.view = st.view || (phone() ? "day" : "week"); if (st.view === "month" || st.view === "list") st.view = phone() ? "day" : "week"; } else address(r);
-    build(el); scrolled = null; await load(true); paint(); waiting().catch(() => {}); if (r.id) { history.replaceState(null, "", "#/calendar"); setTimeout(async () => { const at = await jump(r.id, mins(open.start)); if (at) openCard(at.ev || seen().find((e) => e.key === at.dataset.k), at); }, 420); }
+    build(el); scrolled = null; await load(true); paint(); waiting().catch(() => {}); if (r.id && Co.address("calendar")) { setTimeout(async () => { const at = await jump(r.id, mins(open.start)); if (at) openCard(at.ev || seen().find((e) => e.key === at.dataset.k), at); }, 420); }
     /* the page comes in after this: only then are there sizes to work with */
     const me = ui; let tries = 0; const settle = () => { if (ui !== me || tries++ > 90) return; if (!ui.main.isConnected || !ui.main.clientHeight) { requestAnimationFrame(settle); return; } ui.w = ui.main.clientWidth; ui.t = ui.main.clientHeight; scrolled = null; paint(); }; requestAnimationFrame(settle);
   }

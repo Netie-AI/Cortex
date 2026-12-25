@@ -272,6 +272,7 @@ def test_a_press_shows_at_once(open_: Any) -> None:
     page.mouse.up()
 
 
+@pytest.mark.only_chromium("the service worker is left out in WebKit, and this waits for it")
 def test_the_app_can_be_installed_and_says_so_without_a_network(app: Any, open_: Any) -> None:
     manifest = app.owner.get("/app.webmanifest").json()
     assert manifest["display"] == "standalone" and [s["name"] for s in manifest["shortcuts"]] == ["Chat", "New task", "Record"]
