@@ -331,7 +331,11 @@ class Run:
                 known = str(self.body.get("trail") or "")
                 if not known or trails.get(known) is None:
                     known = trails.open("research", self.store.job(self.id)["title"], self.by.who, [("research", "Search, read, check and write", "web")], room=self.by.room)
-                    self.write(lambda b: b.update(trail=known))
+                    try:
+                        self.write(lambda b: b.update(trail=known))
+                    except Stopped:  # in this very moment: nobody knows of the line, and it would wait there for ever
+                        trails.move(known, "research", trail.STOPPED, note="You stopped it.", ended_at=time.time())
+                        raise
             except Stopped:
                 raise
             except Exception:
@@ -346,6 +350,8 @@ class Run:
                     yield
             except web_find.NeedsYes:
                 trails.move(known, "research", trail.NEEDS_YOU, note="Something of the company's own would go out. Say yes or no on the Online page.")
+                if self.store.job(self.id)["state"] not in _ONLY:  # stopped just before that, and ``stop`` did not see yet that it waits
+                    trails.move(known, "research", trail.STOPPED, note="You stopped it.", ended_at=time.time())
                 raise
 
     def split(self, body: dict[str, Any]) -> None:
