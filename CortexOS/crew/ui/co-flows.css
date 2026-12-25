@@ -65,6 +65,7 @@
 @media (max-width: 1080px) { .page--flows .fw-top:first-child > .head:first-child { margin-top: 0; padding-right: 0; } }
 @media (max-width: 999px) { .fw-step { grid-template-columns: minmax(0, 1fr); } .fw-row { grid-template-columns: 168px minmax(0, 1fr); } .fw-row__s { grid-column: 2; } }
 @media (max-width: 760px) {
+  .fw-when { min-height: 44px; } .fw-say .btn { min-height: 44px; }
   .fw-tray { margin: 0 -16px; padding: 18px 16px 20px; border-radius: 0; } .fw-say--big .fw-say__in { flex-direction: column; align-items: stretch; } .fw-say--big textarea { min-height: 72px; } .fw-row { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 13px 2px; } .fw-row__s { grid-column: 1; } .fw-days button { min-height: 44px; } .fw-grid td { white-space: nowrap; max-width: 240px; overflow: hidden; text-overflow: ellipsis; } .fw-hints .plain, .fw-offer .plain { min-height: 36px; } .fw-ask .acts { width: 100%; } .fw-ask .acts .btn { flex: 1; } .fw-slide { width: 262px; } .fw-top .head .acts .icon { flex: none; }
 }
 @media (prefers-contrast: more) { .fw-card { outline: 1px solid var(--line-2); } .fw-line { stroke: var(--ink); opacity: 1; } }

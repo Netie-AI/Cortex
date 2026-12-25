@@ -109,7 +109,7 @@
   let book = null, newest = [], found = null, folder = null, archive = null; const more = { n: 60 };
   const TABS = [["", "Folders", "#/past"], ["archive", "What it says", "#/past/archive"]];
   const doFind = Co.later((v) => { Co.setQuery({ q: v }); Co.refresh(); }, 220);
-  function top(now, ...acts) { return h("header", { class: "ds-top" }, h("h1", { class: "sr" }, now === "archive" ? "What it says" : "Past work"), Co.tabs("Past work", TABS, now), acts.length > 0 && h("div", { class: "acts" }, acts)); }
+  function top(now, ...acts) { return h("header", { class: "ds-top" }, h("h1", { class: "pw-title" }, "Past work"), Co.tabs("Past work", TABS, now), acts.length > 0 && h("div", { class: "acts" }, acts)); }
   const bringBtn = () => h("button", { type: "button", class: "btn btn--main", "data-k": "bring", "aria-haspopup": "menu", onclick: (e) => !whole ? pickFiles() : Look.menu(e.currentTarget, [{ text: "Files or a zip", icon: "file", run: () => pickFiles() }, { text: "A whole folder", icon: "folder", run: () => pickFiles(true) }]) }, icon("plus"), "Bring in work");
   function drops(el) { el.ondragover = (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); el.classList.add("is-over"); } }; el.ondragleave = (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove("is-over"); }; el.ondrop = (e) => { e.preventDefault(); el.classList.remove("is-over"); const got = fromDrop(e); bring(() => got); }; }
   /* Folders inside folders: a page shows one level, with everything below it counted in. */

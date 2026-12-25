@@ -110,6 +110,36 @@ def test_the_made_up_company_many_findings_and_a_viewer(app: Joined, browser: An
     assert got.wrong == [] and not [u for u in refused if "billing" in u]
 
 
+#: the page's own title (h1 in the first .head), whether it is seen, how far down it stands, and the green buttons seen
+LOOK = """() => { const h1 = document.querySelector('#page .page__in > .head:first-child h1'), r = h1?.getBoundingClientRect();
+  return { title: h1?.textContent, seen: !!r && r.width > 1, top: r && Math.round(r.top), bar: document.getElementById('barName').checkVisibility() ? document.getElementById('barName').textContent : '',
+    green: [...document.querySelectorAll('#page .btn--main')].filter((b) => b.checkVisibility()).map((b) => b.textContent) }; }"""
+
+
+@pytest.mark.parametrize("wide", [1280, 390])
+def test_one_title_at_the_edge_of_every_page_and_one_green_button(app: Joined, browser: Any, wide: int) -> None:  # noqa: F811
+    """Crew issue #11: the title is the first thing on the page, as on Customers: on a phone it is the bar and once only,
+    on a laptop it stands level with the bar. The made-up company is taken away with Start again, and the result has one
+    green button."""
+    got = Seen(app, browser, app.owner, wide)
+    page = got.go("#/billing", ".bc-drop")
+    page.wait_for_timeout(300)
+    seen = page.evaluate(LOOK)
+    assert seen["title"] == "Billing check" and seen["green"] == ["Choose files"], seen
+    if wide < 760:
+        assert not seen["seen"] and seen["bar"] == "Billing check", seen
+    else:
+        assert seen["seen"] and seen["top"] < 60, seen
+    page.click("text=Try it with a made-up company")
+    page.wait_for_selector(".bc-made", timeout=60000)
+    seen = page.evaluate(LOOK)
+    assert seen["green"] == ["Download Excel"], seen
+    assert page.locator("text=Take the made-up company away").count() == 0
+    page.click("text=Start again")
+    page.wait_for_selector(".bc-drop")
+    assert got.wrong == []
+
+
 @pytest.mark.parametrize("wide", [1280, 390])
 def test_the_guard_companies_and_the_question_instead_of_money(app: Joined, browser: Any, tmp_path: Path, wide: int) -> None:  # noqa: F811
     got = Seen(app, browser, app.owner, wide)
@@ -118,12 +148,12 @@ def test_the_guard_companies_and_the_question_instead_of_money(app: Joined, brow
     page.wait_for_selector(".bc-made", timeout=60000)
     assert page.locator(".bc-total.is-big").count() == 1 and "has not been billed" in page.inner_text("[data-headline]")
     fits(page, wide)
-    page.click("text=Take the made-up company away")
+    page.click("text=Start again")
     page.click("text=Try a building manager who pays them")
     page.wait_for_selector(".bc-made", timeout=60000)
     assert page.inner_text("[data-headline]").startswith("Do not pay RM ")
     fits(page, wide)
-    page.click("text=Take the made-up company away")
+    page.click("text=Start again")
     page.wait_for_selector(".bc-drop")
     company = crew_billing_gen.Company(3, [])
     company.site("HALL", "Acme", "head", "none")
