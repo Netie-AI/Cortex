@@ -145,6 +145,46 @@ jobs:
           echo "${#files[@]} of $(ls tests/test_crew*.py | wc -l) files"
           python -m pytest "${files[@]}" -q --tb=short
 
+  crew-screens:
+    # The pages of Crew in a real browser, dealt out over three machines. Until 2026-12-25 these tests needed a package that
+    # no job installed, so all of them were skipped and the run was green. Here a skipped test fails the job.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2]
+    env:
+      PACK: dms
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install (full + dev, and the browser)
+        run: |
+          python -m pip install --upgrade pip wheel
+          pip install -e ".[full,dev]" playwright
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
+
+      - name: Let Chromium use its own lock (without it the look at a finished page cannot start)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Pytest, part ${{ matrix.part }} of 0 to 2
+        run: |
+          set -euo pipefail
+          mapfile -t all < <(grep -l "playwright" tests/test_crew*.py | sort)
+          test "${#all[@]}" -ge 17 || { echo "::error::only ${#all[@]} files with a browser in them"; exit 1; }
+          files=(); for i in "${!all[@]}"; do if [ "$((i % 3))" -eq "${{ matrix.part }}" ]; then files+=("${all[$i]}"); fi; done
+          printf '%s\n' "${files[@]}"
+          python -m pytest "${files[@]}" -q -rs --tb=short | tee out.txt
+          if tail -1 out.txt | grep -q "skipped"; then echo "::error::a skipped test is a failing test"; exit 1; fi
+
   base-install:
     runs-on: ubuntu-latest
     timeout-minutes: 15
