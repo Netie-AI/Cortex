@@ -537,6 +537,22 @@ def test_a_chat_of_fifteen_hundred_messages_opens_at_once_and_older_ones_come_wi
     assert held[:2] == [60, 120] and held[2] < 2, held
 
 
+@pytest.mark.parametrize("when", ["while only the last lines are drawn", "when all sixty are drawn"])
+def test_whoever_goes_to_the_very_top_keeps_the_line_and_gets_the_older_ones(open_: Any, town: Town, when: str) -> None:
+    """At the top stands "Older messages", and over it nothing can be scrolled. The line under it stays where it is, and the older ones come over it."""
+    page = open_("New start", before="const wait = window.setTimeout; window.rest = []; window.setTimeout = (f, t, ...a) => t === 40 ? (rest.push(f), 0) : wait(f, t, ...a);")
+    visit(page, town, "Archive")
+    holds(page, "Co.chat.open.few > 0 && window.rest.length > 0")
+    if when.startswith("when"):
+        page.evaluate("rest.splice(0).forEach((f) => f())")
+    held = page.evaluate("""async () => { const c = Co.chat.open, frame = () => new Promise(requestAnimationFrame), first = () => [...c.log.in.querySelectorAll('[data-say]')].find((x) => x.getBoundingClientRect().bottom > c.log.box.getBoundingClientRect().top), many = () => c.log.in.querySelectorAll('[data-say]').length;
+        while (c.log.pinned) { c.log.box.scrollTop = 0; await frame(); } const el = first(), top = el.getBoundingClientRect().top, was = many(); rest.splice(0).forEach((f) => f());
+        for (let i = 0; i < 600 && many() === was; i++) await frame(); await frame(); await frame(); return [many() > was, Math.abs(el.getBoundingClientRect().top - top), c.log.box.scrollTop > 900]; }""")
+    assert held[0] and held[1] < 2 and held[2], held
+    page.wait_for_timeout(400)
+    assert page.evaluate("Co.chat.open.all.length") <= 120  # and not all fifteen hundred, one page after the other
+
+
 LOOK = """() => { window.tops = []; const wire = new MessageChannel();
     wire.port1.onmessage = () => { const you = [...document.querySelectorAll('.ms-you')].at(-1), live = document.querySelector('.ms-live .ms-said__t') || document.querySelector('.ms-said.is-last .ms-said__t'), box = live?.getBoundingClientRect();
       if (/Once more/.test(you.innerText)) window.tops.push([Math.round(you.getBoundingClientRect().top), box?.height && /Ipoh/.test(live.innerText) ? Math.round(box.top) : null, box ? Math.round(box.height) : 0]); };

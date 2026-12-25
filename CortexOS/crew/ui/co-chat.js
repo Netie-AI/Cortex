@@ -161,11 +161,11 @@
       const had = this.view, knew = new Set(this.all.map((i) => i.id)), at = this.all.findIndex((i) => i.seq && i.seq >= v.from); if (had && at > 0) this.all = [...this.all.slice(0, at), ...v.items]; else { this.all = v.items; this.more = v.cut; this.from = v.from; }
       this.view = v; if (!v.busy) this.live = ""; if (viewer()) v.seen = Math.max(v.seen, mineSeen.get(this.id));
       const fresh = v.items.filter((i) => i.kind === "said" && i.real && (had ? !knew.has(i.id) : v.seen && i.seq > v.seen)); if (fresh.length && !this.line && (!had || this.came || document.hidden || !(this.log.pinned || this.log.waits))) this.line = "said" + fresh[0].id; this.came = false;
-      if (!had && !this.line && v.items.length > 2 * FEW) { this.few = FEW; const rest = () => { this.few = 0; this.draw(); }; if (document.hidden) setTimeout(rest); else requestAnimationFrame(() => setTimeout(rest, 40)); }   /* the last ones first: they are the ones you see */
+      if (!had && !this.line && v.items.length > 2 * FEW) { this.few = FEW; const rest = () => { this.few = 0; this.draw(); this.log.near(); }; if (document.hidden) setTimeout(rest); else requestAnimationFrame(() => setTimeout(rest, 40)); }   /* the last ones first: they are the ones you see */
       if (had && fresh.length && !this.log.pinned) this.log.fresh += fresh.length; this.draw(); if (had && fresh.length && this.log.pinned) { const id = "said" + fresh[0].id; this.log.tail = (this.line === id && this.lines.get("new") || this.lines.get(id))?.el; this.log.settle(); } this.saw();
     }
     async older() {
-      if (!this.more || !this.view || this.few) return; const v = await api(`/bots/${enc(this.id)}/chat?n=${PAGE}&before=${this.from}`), knew = new Set(this.all.map((i) => i.kind + i.id)); this.all = [...v.items.filter((i) => !knew.has(i.kind + i.id)), ...this.all]; this.more = v.cut && v.from < this.from; this.from = v.from; this.draw();
+      if (!this.more || !this.view || this.few) return false; const v = await api(`/bots/${enc(this.id)}/chat?n=${PAGE}&before=${this.from}`), knew = new Set(this.all.map((i) => i.kind + i.id)); this.all = [...v.items.filter((i) => !knew.has(i.kind + i.id)), ...this.all]; this.more = v.cut && v.from < this.from; this.from = v.from; this.draw(); return true;
     }
     /* Read, as soon as its last line is on the screen and somebody can see it. */
     saw() {
