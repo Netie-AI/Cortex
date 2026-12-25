@@ -415,6 +415,22 @@ def test_the_list_is_asked_again_when_it_opens(app: App, open_: Any) -> None:
     assert len(rows(page)) == 3, "an app that is starting again does not empty the menu"
 
 
+def test_the_page_is_told_when_the_list_came_and_when_it_changed(app: App, open_: Any) -> None:
+    """For a page that draws something of its own from ``el.apps`` or ``el.jobAddress``, like a button for Crew."""
+    page = open_()
+    page.evaluate("""() => { window.heard = []; const el = document.createElement('netie-switch'); el.id = 'late'; el.setAttribute('here', 'dms'); el.setAttribute('src', '/suite.json');
+      for (const where of [el, document]) where.addEventListener('change', () => heard.push(where === el ? el.apps.length : 'the page')); document.body.append(el); }""")
+    page.wait_for_function("() => heard.length === 1")
+    again = "() => document.querySelector('#late').refresh()"
+    page.evaluate(again)
+    app.put("/suite.json", "", status=500)
+    page.evaluate(again)
+    assert page.evaluate("heard") == [4], "once for a list, not for each look, and only on the element itself"
+    app.put("/suite.json", {"apps": FULL[1:]})
+    page.evaluate(again)
+    assert page.evaluate("heard") == [4, 3] and page.evaluate("document.querySelector('#late').jobAddress('Do it')") == ""
+
+
 # -- a list that wants to hurt -------------------------------------------------------------------
 
 MARKUP = '<img src=x onerror="window.pwned=1"><script>window.pwned=1</script>'

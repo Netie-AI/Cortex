@@ -16,16 +16,19 @@ and OpenVault. Change it here first.
 | DMS answer | Make it a job | Crew, Jobs, the box filled with the question and a link back to the answer |
 | AirGPT chat | Give to a helper | Crew, Jobs, the box filled with the message |
 | Space, a file | Send to Netie (there already) | Crew, Files |
-| Meetings, a decision | Make it a job | Crew, Jobs |
 | Crew, a figure | Open the answer | DMS, that answer with its rows |
 | Crew, slides | Edit | Deck Studio, that deck |
 | any app that needs a key | the secure box | OpenVault keeps it, nobody else sees it |
 
+**Meetings and Tracker have the switcher and hand nothing over.** What was said in a meeting, or stands in a task, may belong to somebody
+else, and a helper in Crew may use an AI outside this machine. So there is no "Make it a job" in those two, and nothing else that carries
+their words to another app.
+
 ## The list of apps
 
 One file on the machine, written by the installer or by an owner on Crew's page Netie apps (`#/suite`): `CREW_SUITE_FILE` (default
-`<data dir>/suite.json`). Another app reads the same file by a setting of its own (AirGPT: `AIRGPT_SUITE_FILE`), so it may stand
-outside the data folder.
+`<data dir>/suite.json`). Another app reads the same file by a setting of its own (AirGPT `AIRGPT_SUITE_FILE`, DMS
+`DMS_SUITE_FILE`, Deck Studio `DECK_SUITE_FILE`, Meetings and Tracker `SUITE_FILE`), so it may stand outside the data folder.
 
 ```
 {"apps": [
@@ -73,7 +76,8 @@ keyboard, screen reader, touch, light and dark, and shows nothing at all when th
 own copy; `packages/netie_bar/VERSION` and the SHA-256 beside it say which one, and a test in each repo compares them.
 
 An app whose session goes in a header gives the element a reader of its own: `el.read = () => <a promise of the list>`. `el.apps` are the
-apps that are shown, checked. `el.jobAddress(text, ref)` makes the address of the next part, so that no app builds it by hand.
+apps that are shown, checked, and its event `change` says that they are there or have changed. `el.jobAddress(text, ref)` makes the
+address of the next part, so that no app builds it by hand.
 
 ## Handing over
 

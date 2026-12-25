@@ -1,4 +1,4 @@
-/*! Netie bar 1.1.1 | SPDX-License-Identifier: Apache-2.0
+/*! Netie bar 1.2.0 | SPDX-License-Identifier: Apache-2.0
  *  The Netie tile at the top left of every app, and the menu of the other apps behind it.
  *
  *    <script src="/netie-bar.js" defer></script>
@@ -13,6 +13,7 @@
  *  el.apps                     the apps that are shown, checked
  *  el.jobAddress(text, ref)    the address that opens Crew's box with this text in it and a link back to ref (left out: this page
  *                              without its ?). "" when there is no Crew. It only makes an address.
+ *  "change"                    this event says that el.apps is there or has changed
  *
  *  The list is docs/SUITE.md of Netie Crew: {"apps": [{id, name, url, about, up, needs}]}. With fewer than two apps
  *  nothing is drawn and what is inside the element stands there. Text goes in as text nodes only, an address is http or
@@ -21,7 +22,7 @@
  */
 (() => {
   "use strict";
-  const VERSION = "1.1.1", TAG = "netie-switch", KEPT = "netie:switch";
+  const VERSION = "1.2.0", TAG = "netie-switch", KEPT = "netie:switch";
   if (!globalThis.customElements || customElements.get(TAG)) return;
 
   /* ---- the seven apps. An id that is not here is not shown ---- */
@@ -142,7 +143,7 @@
   class NetieSwitch extends HTMLElement {
     static observedAttributes = ["here", "src", "name", "look", "lang"];
     static version = VERSION;
-    #root; #button; #layer; #menu; #slot; #apps = []; #at = 0; #busy = null; #ready = false; #typed = ""; #typedAt = 0; #live = false; #wide = 0; #drawn = "";
+    #root; #button; #layer; #menu; #slot; #apps = []; #at = 0; #busy = null; #ready = false; #typed = ""; #typedAt = 0; #live = false; #wide = 0; #drawn = ""; #told = "[]";
 
     constructor() {
       super();
@@ -179,7 +180,8 @@
     refresh() {
       const src = this.getAttribute("src"), own = typeof this.read === "function" ? this.read : null; if (!src && !own) return Promise.resolve();
       return this.#busy ??= (own ? Promise.resolve().then(own) : read(src)).then((list) => { this.#apps = checked(list, this.getAttribute("here")); this.#at = Date.now(); }, (e) => { console.warn("netie-switch: " + e.message); if (!this.#at) this.#apps = []; })
-        .then(() => { this.#busy = null; if (!this.#live) return; const many = this.#apps.length > 1; this.#show(many); try { if (many) localStorage.setItem(KEPT, "1"); else if (this.#at) localStorage.removeItem(KEPT); } catch { /* a private window */ } if (this.#isOpen) this.#rows(); });
+        .then(() => { this.#busy = null; if (!this.#live) return; const many = this.#apps.length > 1; this.#show(many); try { if (many) localStorage.setItem(KEPT, "1"); else if (this.#at) localStorage.removeItem(KEPT); } catch { /* a private window */ } if (this.#isOpen) this.#rows();
+          const now = JSON.stringify(this.#apps); if (now !== this.#told) { this.#told = now; this.dispatchEvent(new Event("change")); } });
     }
     get apps() { return this.#apps.map((a) => ({ ...a })); }
     jobAddress(text, ref) {

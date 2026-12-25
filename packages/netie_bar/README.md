@@ -24,7 +24,7 @@ Look at it: `python -m http.server 8899 -d packages/netie_bar`, then open `http:
        assert hashlib.sha256((UI / "netie-bar.js").read_bytes()).hexdigest() == want
 
 5. Give work to Crew: `location.assign(el.jobAddress(text, ref))`. It opens Crew's box with the text in it and a link back to `ref`;
-   the person reads it and presses. `""`: there is no Crew in the list. The address by hand is in `docs/SUITE.md`.
+   the person reads it and presses. `""`: there is no Crew in the list. The event `change` says when the list came or changed.
 
 It works under `default-src 'self'`, in its own shadow root, with keyboard, touch, screen reader, light and dark, English and Chinese
 (`lang="zh"` on the page). It passes on no session.
