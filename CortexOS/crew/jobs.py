@@ -18,6 +18,7 @@ import logging
 import re
 import sqlite3
 import threading
+import time
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -28,6 +29,7 @@ from CortexOS.crew import (
     characters,
     companies,
     effects,
+    jobs_asks,
     jobs_plan,
     life,
     questions,
@@ -69,6 +71,8 @@ MOST_PLANS = 3
 MOST_RESTARTS = 2
 #: So often is looked whether a job has something to do that nobody does, and so long may nobody be at work in one.
 WATCH_S, STILL_S = 5.0, 90.0
+#: A call that was on its way when its helper was let go, such as a page that opens slowly, may still ask something so much later.
+LATE_S = 180.0
 
 CHANGED = "The plan was changed meanwhile. Look at it again."
 MOVED = "The job has moved on meanwhile."
@@ -101,6 +105,7 @@ class Jobs:
         self.questions = questions.store_for(crew.settings.data_dir)
         self.runs: dict[str, Run] = {}
         self.healed: dict[str, int] = {}  # job -> how often it stood still since somebody pressed something
+        self.left: dict[str, tuple[float, str]] = {}  # helper that was let go -> until when its last call may still be on its way, and since when
         self.counting = threading.Lock()  # a run that ends is counted in the job or by itself, never in both or in none
         self.loop: asyncio.AbstractEventLoop | None = None
         self.board = Board(self)
@@ -320,6 +325,7 @@ class Jobs:
         for step in self.db.steps(job_id):
             self.db.set_step(job_id, step["key"], frm=[WORKING, CHECKING], state=STOPPED, ended_at=now())
         self.hush(self._job(job_id))
+        self._gone(t["agent"] for tries in self.db.tries(job_id).values() for t in tries)
         self.healed.pop(job_id, None)
         if (run := self.runs.get(job_id)) is not None:
             run.ending = True  # a Start that comes right after this gets a run of its own
@@ -334,12 +340,29 @@ class Jobs:
         self._note(me, "stopped a job", job)
 
     def hush(self, job: Mapping[str, Any], who: Iterable[str] | None = None) -> None:
-        """A question of somebody who does not work any more is taken back. ``who``: these helpers, or everybody in the job."""
-        names = None if who is None else {team_room.shown_name((self.crew.store.get_agent(a) or {}).get("name")) for a in who}
-        for q in self.questions.of(job["room"]):
-            if q["state"] == "open" and (names is None or team_room.shown_name(q["who"]) in names):
-                self.questions.answer(q["id"], [], "", "", skip=True)
-                self.questions.told(q["id"], "stopped")
+        """What somebody asked who does not work any more is taken back, wherever it stands. ``who``: these helpers, or everybody in the job."""
+        jobs_asks.take_back(self.crew, job["room"], None if who is None else [str((self.crew.store.get_agent(a) or {}).get("name")) for a in who])
+
+    def _gone(self, agents: Iterable[str]) -> None:
+        self.left.update(dict.fromkeys(filter(None, agents), (time.monotonic() + LATE_S, now())))
+
+    def _late(self) -> None:
+        """What was asked after whoever asked it was let go is taken back as well."""
+        rooms: dict[tuple[str, str], list[str]] = {}
+        for agent, (until, since) in list(self.left.items()):
+            row = self.crew.store.get_agent(agent)
+            if row is None or time.monotonic() > until:
+                del self.left[agent]
+            if row is not None:
+                rooms.setdefault((row["space_id"], since), []).append(row["name"])
+        for (room, since), names in rooms.items():
+            jobs_asks.take_back(self.crew, room, names, since=since)
+
+    def back(self, agent: str) -> None:
+        """This helper gets a new brief. From here on what it asks counts again."""
+        if agent in self.left:
+            self._late()
+            self.left.pop(agent, None)
 
     # -- one step -----------------------------------------------------------------------------------------------
 
@@ -356,6 +379,7 @@ class Jobs:
         if run is not None:
             run.drop(step["key"])
         self.hush(self._job(job_id), makers)
+        self._gone(makers)
 
     def stop_step(self, job: Mapping[str, Any], me: Person, key: str) -> None:
         step = self._step_of(job, key)
@@ -458,7 +482,7 @@ class Jobs:
             key = step["key"]
             if key not in keys | after:
                 continue
-            if step["state"] in {WORKING, CHECKING}:
+            if step["state"] in {WORKING, CHECKING} or fresh and key in keys:  # whoever had it is done with it, and with what still runs for it
                 self._drop(job_id, step)
             self.db.set_step(job_id, key, state=WAITING, picked=None, files=[], why="", started_at=None, ended_at=None, restarts=0, **({"fresh": 1, "agent": ""} if fresh and key in keys else {}), **({"changed": 1} if key in after and step["agent"] else {}))
         self._same_switches(job)
@@ -632,6 +656,7 @@ class Jobs:
     def _look_round(self, before: set[str]) -> set[str]:
         """The jobs that nobody leads. One that was found so ``before`` too is begun again. The first time somebody may be on the way."""
         alone = set()
+        self._late()
         for job in self.db.at(PLANNING, GOING):
             try:
                 if self._waits(job) and self._alone(job["id"]):
@@ -663,9 +688,8 @@ class Jobs:
         """Whoever led it is gone. What was being done is begun again, and ``again`` is the run to go on with."""
         from CortexOS.crew.runtime import _resume_enabled
 
-        store, runtime, job_id = self.crew.store, self.crew.runtime, job["id"]
-        for ask in store.pending_confirms(job["room"]):  # nobody listens to it any more. Whoever asked asks again
-            runtime.bus.emit(job["room"], "confirm", {"confirm": store.decide_confirm(ask["id"], False)})
+        store, job_id = self.crew.store, job["id"]
+        jobs_asks.take_back(self.crew, job["room"], standing=True)  # nobody listens to that any more. Whoever asked asks again
         unsure = [effects.told(m["name"], _args(m["args"])) for m in store.tell_tool_marks(job["run"])] if job["run"] else []
         for agent in store.list_agents(job["room"]):
             if life.canonical_status(agent.get("status")) in life.WORKING:

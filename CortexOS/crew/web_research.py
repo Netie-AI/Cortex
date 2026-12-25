@@ -631,14 +631,25 @@ def start(question: Any, depth: Any, by: By) -> dict[str, Any]:
     return view(job, by.owner)
 
 
-def stop(job: str, viewer: str | None) -> None:
+def stop(job: str, viewer: str | None, why: str = "You stopped it.") -> None:
     store = web_store.current()
-    store.job(job, viewer, "research")
-    done = store.change(job, lambda b: b.update(why="You stopped it. What it found is kept."), state=STOPPED, only=frozenset({RUNNING, NEEDS_YOU, PAUSED}))
+    row = store.job(job, viewer, "research")
+    done = store.change(job, lambda b: b.update(why=f"{why} What it found is kept."), state=STOPPED, only=frozenset({RUNNING, NEEDS_YOU, PAUSED}))
     if run := _running.get(job):
         run.cut()
     if done:
         store.drop_asks(job)
+        _over(row, why)
+
+
+def _over(row: Mapping[str, Any], why: str) -> None:
+    """One that waited for a yes waits no more, on the list of jobs either. One at work says so itself."""
+    known = str(row["body"].get("trail") or "")
+    try:
+        if known and (seen := trail.current().get(known)) is not None and seen["state"] == trail.NEEDS_YOU:
+            trail.current().move(known, "research", trail.STOPPED, note=why, ended_at=time.time())
+    except Exception:
+        log.exception("web research: the list of jobs could not be told")
 
 
 def go_on(job: str, viewer: str | None, *, wrap: bool = False) -> None:
@@ -674,7 +685,7 @@ def answered(ask: Mapping[str, Any]) -> None:
     if job["state"] != NEEDS_YOU:
         return
     if ask["state"] == "no" and not job["body"]["parts"]:
-        store.change(job["id"], lambda b: b.update(why="You said no, so nothing was looked up."), state=STOPPED)
+        store.change(job["id"], lambda b: b.update(why="You said no, so nothing was looked up."), state=STOPPED, only=frozenset({NEEDS_YOU}))
         return
 
     def put(body: dict[str, Any]) -> None:
@@ -685,8 +696,8 @@ def answered(ask: Mapping[str, Any]) -> None:
             if p["state"] == "waiting" and ask["text"] in {" ".join(p["query"].split()), " ".join(p["ask"].split())}:
                 p.update(state="skipped", why="You said no to this search.")
 
-    store.change(job["id"], put, state=RUNNING, only=frozenset({NEEDS_YOU}))
-    _begin(store, job["id"])
+    if store.change(job["id"], put, state=RUNNING, only=frozenset({NEEDS_YOU})):  # it may have been stopped in this very moment
+        _begin(store, job["id"])
 
 
 def wake(store: Store) -> None:
@@ -716,7 +727,7 @@ def view(job: str, viewer: str | None) -> dict[str, Any]:
     money = {"amount": f"{used['money']:.4f}", "currency": "USD"} if used["money"] else parts.price(used["tokens_in"], used["tokens_out"])
     return {
         **{k: row[k] for k in ("id", "title", "who", "state", "made_at", "changed_at", "ended_at", "seen")}, "private": bool(row["owner"]),
-        "question": b["question"], "depth": b["depth"], "phase": b["phase"], "limits": b["limits"], "limit": b["limit"], "why": b["why"], "doc": b.get("doc") or "",
+        "question": b["question"], "depth": b["depth"], "phase": b["phase"], "limits": b["limits"], "limit": b["limit"], "why": b["why"] or store.asked_elsewhere(job), "doc": b.get("doc") or "",
         "parts": [{**{k: p[k] for k in ("n", "ask", "query", "state", "why", "found")}, "results": len(p["results"])} for p in b["parts"]],
         "pages": b["pages"], "notes": b["notes"], "report": b["report"], "ask": next((a for a in store.asks(row["owner"]) if a["job"] == job), None),
         "used": {

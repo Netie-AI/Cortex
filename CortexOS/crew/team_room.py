@@ -222,6 +222,10 @@ def ask_view(row: dict[str, Any], who: str, lead: str = "") -> dict[str, Any]:
         lines = [str(args.get("instruction") or ""), "Clicks and opening apps come back to you first."]
     elif tool == "web_fetch":
         title, lines = f"{who} wants to open this web page", [str(args.get("url") or "")]
+    elif tool == "web_out":  # something of the company's own is in it (``jobs_asks.online``)
+        from CortexOS.crew import web_find
+
+        title, lines, yes, no = f"{who} wants to {web_find.wants(str(args.get('kind') or ''))}", [str(args.get("text") or ""), *(args.get("holds") or [])], "Let it out", "Keep it here"
     elif always := approvals.always_for(row.get("tool"), lead or who):
         from CortexOS.crew import shared  # it imports this module's neighbours
 

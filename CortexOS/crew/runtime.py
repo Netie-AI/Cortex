@@ -215,6 +215,7 @@ class Led(Protocol):
     def desk(self, agent_id: str) -> Path | None: ...
     def patience(self, tool: str) -> float | None: ...
     def hear(self, row: dict[str, Any], name: str, args: dict[str, Any]) -> tuple[str, bool] | None: ...
+    async def around(self, row: dict[str, Any], name: str, args: dict[str, Any], do: Callable[[dict[str, Any]], Awaitable[str]]) -> str: ...
     def first(self, row: dict[str, Any]) -> list[dict[str, Any]]: ...
     def last(self, row: dict[str, Any], left: int) -> tuple[str, str] | None: ...
     async def owes(self, row: dict[str, Any], text: str) -> tuple[str, str] | None: ...
@@ -2975,10 +2976,14 @@ class CrewRuntime:
             if name in company_app.TOOL_NAMES:
                 # The person knows the bot by its own name, not as "Manager".
                 who = (self.store.get_space(ctx.space_id) or {}).get("title") if is_manager else row.get("name")
-                with trail.in_room(ctx.space_id):
-                    text = await asyncio.to_thread(
-                        company_app.run_tool, name, args, str(who or "helper"), companies.working_for(self.store, ctx.space_id)
-                    )
+
+                async def do(given: dict[str, Any]) -> str:
+                    with trail.in_room(ctx.space_id):
+                        return await asyncio.to_thread(
+                            company_app.run_tool, name, given, str(who or "helper"), companies.working_for(self.store, ctx.space_id)
+                        )
+
+                text = await (ctx.led.around(row, name, args, do) if ctx.led is not None else do(args))
                 self._persist_tool(ctx, row, name, args, text)
                 return text
 

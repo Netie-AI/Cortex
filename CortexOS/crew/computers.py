@@ -28,7 +28,7 @@ import ssl
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -402,11 +402,29 @@ class Computers:
     def end(self, job: int, state: str, why: str = "") -> None:
         """Give it back. The files are fetched and the held requests let go; that may fail, and is tried again by the clock."""
         with self.lock, self.db() as db:
-            now = time.time()
-            if not db.execute("UPDATE jobs SET ended = ?, state = ?, why = ?, tidy = 1, taken_by = '', paused = 0, doing = '' WHERE id = ? AND ended IS NULL", (now, state, clean(why), job)).rowcount:
+            if not self._over(db, job, state, why):
                 return
-            db.execute("UPDATE asks SET state = 'gone', shows = '{}', answered = ? WHERE job = ? AND state = 'open'", (now, job))
         self._tidy(self._job(job))
+
+    @staticmethod
+    def _over(db: sqlite3.Connection, job: int, state: str, why: str) -> bool:
+        now = time.time()
+        if not db.execute("UPDATE jobs SET ended = ?, state = ?, why = ?, tidy = 1, taken_by = '', paused = 0, doing = '' WHERE id = ? AND ended IS NULL", (now, state, clean(why), job)).rowcount:
+            return False
+        db.execute("UPDATE asks SET state = 'gone', shows = '{}', answered = ? WHERE job = ? AND state = 'open'", (now, job))
+        return True
+
+    def leave(self, space: str, whose: Callable[[str], bool], why: str) -> None:
+        """Whoever worked in this chat was let go. What waits for a yes waits no more, and the clock tidies the computer. This asks no
+        computer and waits for nobody, so it may be called from the server's own loop."""
+        company = companies.current()
+        with self.db() as db:
+            for job in db.execute("SELECT id, who FROM jobs WHERE company = ? AND space = ? AND ended IS NULL", (company, space)).fetchall():
+                if whose(job["who"]):
+                    self._over(db, job["id"], STOPPED, why)
+            for row in db.execute("SELECT rowid, who FROM line WHERE company = ? AND space = ?", (company, space)).fetchall():
+                if whose(row["who"]):
+                    db.execute("DELETE FROM line WHERE rowid = ?", (row["rowid"],))
 
     def _tidy(self, job: Mapping[str, Any]) -> None:
         """After a job: nothing waits on the computer any more, and its files are here."""
@@ -537,12 +555,26 @@ class Computers:
                 ],
             }  # fmt: skip
             with self.db() as db:
-                db.execute("INSERT INTO asks (id, job, box, hold, digest, at, shows) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", (uuid.uuid4().hex, job["id"], job["box"], hold, str(h.get("digest") or ""), time.time(), json.dumps(shows)))
+                # Not for a job that was stopped while its last step was still on the way: nobody would ever close that.
+                db.execute(
+                    "INSERT INTO asks (id, job, box, hold, digest, at, shows) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM jobs WHERE id = ? AND ended IS NULL) ON CONFLICT DO NOTHING",
+                    (uuid.uuid4().hex, job["id"], job["box"], hold, str(h.get("digest") or ""), time.time(), json.dumps(shows), job["id"]),
+                )
         return self.asks(job=int(job["id"]))
 
     def asks(self, *, job: int = 0) -> list[dict[str, Any]]:
         got = self.rows("SELECT a.*, j.who AS helper, j.owner, j.space, j.company FROM asks a JOIN jobs j ON j.id = a.job WHERE a.state = 'open' AND (? = 0 OR a.job = ?) ORDER BY a.at", job, job)
         return [{**{k: g[k] for k in ("id", "job", "box", "hold", "at", "helper", "owner", "space", "company")}, **json.loads(g["shows"])} for g in got]
+
+    def waiting(self, spaces: Iterable[str] = ()) -> list[dict[str, Any]]:
+        """What helpers wait for: a yes or no that did not come, or one that nobody has told them yet. ``spaces``: only in these chats."""
+        got = self.rows("SELECT a.id, a.state, a.at, j.who, j.space FROM asks a JOIN jobs j ON j.id = a.job WHERE j.company = ? AND j.ended IS NULL AND (a.state IN ('open', 'going') OR a.state IN ('yes', 'no') AND a.told = 0) ORDER BY a.at", companies.current())
+        only = set(spaces)
+        return [g for g in got if not only or g["space"] in only]
+
+    def told(self, ask: str) -> None:
+        with self.db() as db:
+            db.execute("UPDATE asks SET told = 1 WHERE id = ?", (ask,))
 
     def _closed(self, ask: str, state: str, who: str, result: str) -> bool:
         with self.db() as db:
@@ -579,7 +611,7 @@ class Computers:
         told = what if _PLAIN_NAME.fullmatch(str(shows.get("button") or "")) else f"what waited on {shows.get('page_host')} ({ask['hold']})"
         came = clean(re.sub(r" The page is now .*", "", str(said.get("text") or "")))
         words = f"About the computer: {'yes' if yes else 'no'} to {told}. {came}"
-        return {"ok": done, "text": clean(said.get("text")), "space": ask["space"], "words": words, "waiting": bool(self.waits.get(ask["space"]))}
+        return {"ok": done, "text": clean(said.get("text")), "space": ask["space"], "helper": ask["helper"], "words": words, "waiting": bool(self.waits.get(ask["space"]))}
 
     # -- what a person does
 

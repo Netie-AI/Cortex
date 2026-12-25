@@ -309,6 +309,18 @@ def run_tool(crew: CrewApp, space_id: str, who: str, args: Any) -> str:
     )
 
 
+def asker(crew: CrewApp, space_id: str, who: str) -> dict[str, Any]:
+    """Who gets the answer to what ``who`` asked. In a chat that is the one who leads it. In a job nobody leads but code, so it is the
+    helper that asked."""
+    from CortexOS.crew.team_room import shown_name
+
+    if bots.BotStore(crew.store).page_of(space_id):
+        name = shown_name(who.removeprefix("helper:"))
+        if (found := next((a for a in crew.store.list_agents(space_id) if shown_name(a["name"]) == name), None)) is not None:
+            return found
+    return crew.runtime.ensure_manager(space_id)
+
+
 # -- routes -----------------------------------------------------------------------
 
 
@@ -340,16 +352,6 @@ def build_questions_router(crew: CrewApp) -> APIRouter:
             raise QuestionError("There is no question with that id.", 404)
         return row
 
-    def asker(row: dict[str, Any]) -> dict[str, Any]:
-        """Who gets the answer. In a chat that is the one who leads it. In a job nobody leads but code, so it is the helper that asked."""
-        if data.page_of(row["space_id"]):
-            from CortexOS.crew.team_room import shown_name
-
-            found = next((a for a in crew.store.list_agents(row["space_id"]) if shown_name(a["name"]) == shown_name(row["who"])), None)
-            if found is not None:
-                return found
-        return crew.runtime.ensure_manager(row["space_id"])
-
     async def tell(row: dict[str, Any]) -> dict[str, Any]:
         """Give the answer to the helper as the person's own message, so it goes on from there."""
         space, text = row["space_id"], answer_words(row)
@@ -357,7 +359,7 @@ def build_questions_router(crew: CrewApp) -> APIRouter:
         own = text if row["kind"] == "ask" else "Yes." if SHARE_YES in row["picks"] else "No."
         person, room = me(), data.room_of(row["space_id"])
         before = crew.store.max_seq(space)
-        got = await crew.runtime.on_user_message(space, text, to_agent=asker(row))
+        got = await crew.runtime.on_user_message(space, text, to_agent=asker(crew, space, row["who"]))
         message = next((m for m in crew.store.list_messages(space, after=before) if m["role"] == "user"), None)
         if room and message:
             from CortexOS.crew import netie_loop
