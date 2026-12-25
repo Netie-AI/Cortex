@@ -37,6 +37,10 @@
     return h("div", {}, h("p", { class: "origin" }, `From ${t.source || view.source || "your loaded business data"}, ${date}`), out);
   }
 
+  /* What DMS asked itself for a figure, and the way there beside where the figure is from. */
+  const asks = (t) => ({ name: t.title, question: t.question, space: view.space_id });
+  const foot = (t, more) => { const go = Co.suite.dms([asks(t)]); return go || more ? h("div", { class: "fig__foot" }, origin(t), go, more) : origin(t); };
+
   /* One line. The part ahead is a shaded range with a broken line, always named in words too. */
   /* Every chart on the page listens for the month that is pointed at in one of them. */
   let LINKED = [], pointed = "";
@@ -91,13 +95,13 @@
       catch (e) { if (e.status === 0) throw e; words = h("div", { class: "note" }, h("p", {}, e.message)); }
     }
     const full12 = points.filter((p) => !isOpen(t, p.x)).length >= 12;
-    return section(t.title, "", chart(t, name, ahead.length ? points.filter((p) => p.x.slice(0, ahead[0].x.length) < ahead[0].x) : points, ahead, half), words, h("div", { class: "fig__foot" }, origin(t), full12 ? btn(want ? "Hide the forecast" : `Show the next 3 ${step(t)}s`, () => Co.setFilter({ ahead: want ? "" : t.id }), { "data-k": "ahead" + t.id, class: "btn--small" }) : h("p", { class: "mute small" }, `A forecast needs 12 full ${step(t)}s.`)), asTable(t));
+    return section(t.title, "", chart(t, name, ahead.length ? points.filter((p) => p.x.slice(0, ahead[0].x.length) < ahead[0].x) : points, ahead, half), words, foot(t, full12 ? btn(want ? "Hide the forecast" : `Show the next 3 ${step(t)}s`, () => Co.setFilter({ ahead: want ? "" : t.id }), { "data-k": "ahead" + t.id, class: "btn--small" }) : h("p", { class: "mute small" }, `A forecast needs 12 full ${step(t)}s.`)), asTable(t));
   }
   function rankPart(t) {
     const x = labelOf(t), name = values(t)[0]; if (!name) return tablePart(t); const max = Math.max(...t.rows.map((r) => num(get(t, r, name)) || 0), 0) || 1;
-    return section(t.title, "", h("ol", { class: "bars" }, t.rows.map((r) => { const v = get(t, r, name); return h("li", {}, h("span", { class: "bars__n" }, String(get(t, r, x) ?? "No name")), h("span", { class: "bars__v" }, full(name, v, t)), h("span", { class: "bars__t", "aria-hidden": "true" }, h("i", { style: `width:${Math.max(0, (num(v) || 0) / max * 100)}%` }))); })), origin(t));
+    return section(t.title, "", h("ol", { class: "bars" }, t.rows.map((r) => { const v = get(t, r, name); return h("li", {}, h("span", { class: "bars__n" }, String(get(t, r, x) ?? "No name")), h("span", { class: "bars__v" }, full(name, v, t)), h("span", { class: "bars__t", "aria-hidden": "true" }, h("i", { style: `width:${Math.max(0, (num(v) || 0) / max * 100)}%` }))); })), foot(t));
   }
-  const tablePart = (t) => section(t.title, "", Co.table(t.columns, t.rows.map((r) => t.columns.map((c) => get(t, r, c))), (c, v) => full(c, v, t), (c) => values(t).includes(c)), origin(t));
+  const tablePart = (t) => section(t.title, "", Co.table(t.columns, t.rows.map((r) => t.columns.map((c) => get(t, r, c))), (c, v) => full(c, v, t), (c) => values(t).includes(c)), foot(t));
 
   /* The four figures at the top: the newest month or week of each line, and the totals. */
   function top4(tiles) {
@@ -113,17 +117,17 @@
   const ready = (t) => t.status === "ok" && t.rows?.length > 0 && t.columns?.length > 0;
   const lead = (good) => top4([...good.filter((t) => t.kind === "series").slice(0, 2), ...good.filter((t) => t.kind === "totals")]);
   /* Where the four figures are from: said once under them when it is the same for all, else under each. A figure left out of a total keeps its own warning. */
-  const figures = (good) => { const four = lead(good), from = four.map((f) => origin(f.tile)), said = from.map((o) => o.querySelector(".origin").textContent), one = said.length > 1 && said.every((t) => t === said[0]) && from.every((o) => !o.querySelector(".origin--warn"));
+  const figures = (good) => { const four = lead(good), go = Co.suite.dms(four.map((f) => asks(f.tile))), from = four.map((f) => origin(f.tile)), said = from.map((o) => o.querySelector(".origin").textContent), one = said.length > 1 && said.every((t) => t === said[0]) && from.every((o) => !o.querySelector(".origin--warn"));
     return h("div", { class: "figs" }, four.map((f, i) => {
     const name = h("h2", { title: f.title }, f.title), value = Look.tally(h("p", { class: "fig__v" }), f.title, f.value), note = h("p", { class: "fig__n" }, f.note || "\u00a0"), t = f.tile, col = values(t)[0], x = labelOf(t);
     /* While a month is pointed at in any chart, a figure that has months shows that month. */
     if (t.kind === "series") LINKED.push((at) => { const row = at && t.rows.find((r) => String(get(t, r, x)) === at); name.textContent = row ? `${t.title.replace(/ by (month|week)$/i, "")}, ${month(at, true)}` : f.title; value.textContent = row ? full(col, get(t, row, col), t) : f.value; note.textContent = row ? "\u00a0" : f.note || "\u00a0"; });
     return h("a", { class: "fig", href: "#/numbers?figure=" + encodeURIComponent(t.id), onclick: (e) => { e.preventDefault(); openFigure(t.id, true); } }, name, value, note, one ? null : from[i]);
-  }), one && h("p", { class: "origin", style: "grid-column:1/-1;margin:0" }, said[0])); };
+  }), (one || go) && h("div", { class: "fig__foot" }, one && h("p", { class: "origin" }, said[0]), go)); };
   function openFigure(id, smooth) { const el = document.querySelector(`#page [data-tile-id="${CSS.escape(id)}"]`); if (!el) return; el.scrollIntoView({ block: "center", behavior: smooth && !Look.calm() ? "smooth" : "auto" }); el.classList.remove("is-open"); void el.offsetWidth; el.classList.add("is-open"); }
   /* The same four for Today, where one small line says how it moved or how fresh it is. */
   Co.standOut = (points) => points.length > 0 && section("What stands out", "", h("ul", { class: "points" }, points.map((p) => h("li", {}, h("div", {}, h("b", {}, p.headline), h("p", {}, p.because), p.do_next && h("p", { class: "mute" }, "Do next: " + p.do_next)), btn("Make a task", () => pointTask(p), { class: "btn--small", "aria-label": "Make a task: " + p.headline })))));
-  Co.topFigures = (v) => { view = v; return lead((v.tiles || []).filter(ready).map((t) => prepare(t, v.currency))).map((f) => { const at = f.tile.as_of || v.as_of; return { ...f, when: at ? "As of " + Co.niceDay(Co.iso(Co.stamp(at))) : "" }; }); };
+  Co.topFigures = (v) => { view = v; return lead((v.tiles || []).filter(ready).map((t) => prepare(t, v.currency))).map((f) => { const at = f.tile.as_of || v.as_of; return { ...f, asks: asks(f.tile), when: at ? "As of " + Co.niceDay(Co.iso(Co.stamp(at))) : "" }; }); };
 
   function made(kind) {
     return Co.form({ title: kind === "deck" ? "Make slides" : "Make a workbook", intro: kind === "deck" ? "PowerPoint slides with the figures on this page. Every slide says where its numbers come from and their date." : "An Excel file with one sheet for each figure on this page.", ok: "Make it", fields: kind === "deck" ? [{ name: "title", label: "Title", required: true, value: "Business review, " + new Date().toLocaleDateString("en-GB", { month: "long", year: "numeric" }) }] : [],
