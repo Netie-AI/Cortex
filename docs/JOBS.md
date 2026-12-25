@@ -78,6 +78,8 @@ States, the same words on every page. An icon and a word, never only a colour.
   offered goes out again with each call. What it may use is not less, and what is switched off for the lead is not on the list.
 - A step is sent back at most twice, and not again for a reason that it came back for already. Then it is `needs_you` with the
   reasons, never quietly passed.
+- Whoever makes a step again, the same helper or a new one, hears the person's line first and then what the checker wrote last: six lines at
+  most, as what somebody found and not as an order. What passed since, and what the person called fine, is not told again.
 - What was looked for and could not be found is a result when the step says so. The checker sees in the log what was done for it, and
   the step then says `why`: "Not found: a clear price at two shops." The steps after it and the last words are told.
 - Each helper knows which parts are done by others, and leaves them, also when a reason it got back asks for one.

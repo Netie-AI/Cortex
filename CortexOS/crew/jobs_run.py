@@ -680,6 +680,16 @@ class Run:
             n += 1
         return n
 
+    @staticmethod
+    def _found(tries: list[dict[str, Any]]) -> list[str]:
+        """What was wrong with the last result, whoever made it, for whoever makes the step now. Nothing when it passed, when nobody could
+        check it, and when the person has settled it since. In a race the one that was picked counts, before those that code sent back."""
+        checked = [t for t in tries if t["checked"]][-len(WAYS) :]
+        last = next((t for t in reversed(checked) if t["state"] != FAILED), checked[-1] if checked else None)
+        if last is None or last["checked"]["state"] == "passed" or last["checked"].get("settled"):
+            return []
+        return [r for r in last["checked"]["reasons"] if r != NOT_CHECKED]
+
     async def _make(self, step: dict[str, Any], mine: list[dict[str, Any]]) -> bool:
         """The helper of this step makes it, or goes on with it. True when there is something to check."""
         job, key, store = self._job(), step["key"], self.rt.store
@@ -699,7 +709,7 @@ class Run:
         there = await self._code(self.files.lay, helper["id"], self._parts(job, step))
         self.has.setdefault(helper["id"], set()).update(() if there else jobs_tools.FACTS)
         again = jobs_plan.again(
-            reasons=last["checked"]["reasons"] if last and self._back(mine) else [], notes=notes,
+            reasons=self._found(self.db.tries(self.id)[key]), notes=notes, own=last is not None,
             changed=_flat(there) if last and step["changed"] else [], cut=last is not None and last["state"] in {WORKING, STOPPED},
         )  # fmt: skip
         self._open(helper["id"], [step["out"], *jobs_plan.to_read(step, there, self._before(step))[0]])  # its own file is there when it goes on
@@ -847,7 +857,8 @@ class Run:
         return True
 
     async def _racer(self, step: Mapping[str, Any], t: Mapping[str, Any]) -> None:
-        """One of the three. What code can see to be wrong it may put right once; nobody else says a word to it."""
+        """One of the three. What code can see to be wrong it may put right once. Nobody else says a word to it, but when the race before
+        this one was sent back it hears why, as the other two do."""
         key, n, job = step["key"], t["n"], self._job()
         helper = self.rt.store.get_agent(t["agent"]) if t["agent"] else None
         cut = helper is not None
@@ -859,7 +870,8 @@ class Run:
         there = await self._code(self.files.lay, helper["id"], parts)
         self.has.setdefault(helper["id"], set()).update(self._used([helper["id"]]) if cut else (), () if there else jobs_tools.FACTS)
         whole = jobs_plan.brief_for(job, step, there=there, before={}, way=WAYS[t["way"]])
-        brief = "" if cut and self._asked(helper["id"]) else jobs_plan.again(cut=cut) + whole
+        before = self._found(self.db.tries(self.id)[key][: -len(WAYS)])
+        brief = "" if cut and self._asked(helper["id"]) else jobs_plan.again(cut=cut, reasons=before, own=False) + whole
         for left in (1, 0):
             self._open(helper["id"], [step["out"], *jobs_plan.to_read(step, there, ())[0]])
             if not await self._try(step, n, helper, brief):

@@ -357,7 +357,7 @@ def test_what_went_out_before_a_step_was_done_again_is_not_forgotten(shop: Shop)
     card = shop.until(job["id"], lambda j: bool(j["asks"]))["asks"][0]["card"]
     shop.http.post(f"/crew/confirms/{card['id']}", json={"approved": True})
     shop.until(job["id"], lambda j: one(j, "a")["state"] == "done")
-    shop.model.turns["Ann_2"] = [[SAVED, "It is written."]]
+    shop.model.turns["Ann 2"] = [[SAVED, "It is written."]]
     shop.post(f"/{job['id']}/steps/a/again")
     shop.ben.go()  # type: ignore[attr-defined]
     shop.until(job["id"], "ready")
