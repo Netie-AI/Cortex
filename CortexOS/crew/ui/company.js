@@ -77,7 +77,8 @@ const Co = (() => {
   const at = (r) => stamp(r?.at ?? r?.ts ?? r?.when ?? r?.created_at ?? r?.time);
   const clock = (d) => d ? d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "";
   const some = (n, one, many = one + "s") => `${n.toLocaleString("en-GB")} ${n === 1 ? one : many}`;
-  const sentence = (s) => { const t = String(s || "").replace(/[._]+/g, " ").trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
+  /* Also for the name of a column, which is one word with what is short in small letters: price_rm is Price RM. */
+  const SHORT = /\b(rm|url|id|sku|gst|sst|vat|usd|sgd|myr|eur|gbp|cny|eta)\b/g, sentence = (s) => { const one = !/\s/.test(String(s || "").trim()), t = String(s || "").replace(/[._]+/g, " ").trim(), said = one ? t.replace(SHORT, (w) => w.toUpperCase()) : t; return said.charAt(0).toUpperCase() + said.slice(1); };
   const isHelper = (who) => /^helper:/.test(who || "");
   /* "person" is whoever worked here before sign-in was on. Alone that is you; to a colleague it would be somebody else. */
   const who = (w) => isHelper(w) ? w.slice(7) : w === "me" || (w === "person" && !Co.several) ? "You" : w === "person" ? "Somebody before sign-in" : w || "";

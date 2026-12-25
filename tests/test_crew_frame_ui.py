@@ -118,6 +118,12 @@ def test_all_clear_has_one_box_that_opens_jobs_with_the_words(opened: Any) -> No
     page.wait_for_function("document.querySelector('[data-k=jb-goal]').value === 'Find who has not paid since October'")
 
 
+def test_the_name_of_a_column_becomes_words(opened: Any) -> None:
+    page = opened()
+    said = page.evaluate("() => ['price_rm', 'customer_id', 'url', 'order.date', 'What an id is', ''].map(Co.sentence)")
+    assert said == ["Price RM", "Customer ID", "URL", "Order date", "What an id is", ""]
+
+
 def test_home_with_sixty_things_keeps_them_all_counted(opened: Any) -> None:
     page = opened(jobs=[], work=60, quiet=True)
     page.wait_for_selector(".q__b")
