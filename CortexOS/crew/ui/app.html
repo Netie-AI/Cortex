@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="/co-team.css" />
   <link rel="stylesheet" href="/co-jobs.css" />
   <link rel="stylesheet" href="/co-suite.css" />
+  <link rel="stylesheet" href="/co-say.css" />
   <link rel="stylesheet" href="/co-netie.css" />
   <link rel="stylesheet" href="/co-schedule.css" />
   <link rel="stylesheet" href="/co-care.css" />
@@ -88,10 +89,12 @@
     <a href="#/care" data-page="care" class="rail__extra"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h3.5l2-5 4 10 2-5H20" /></svg><span>Care</span></a>
     <a href="#/data" data-page="data" class="rail__extra"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500l7.5 3v5c0 4.5-3 7.5-7.5 9-4.5-1.5-7.5-4.5-7.5-9v-5zM9 12l2 2 4-4" /></svg><span>Your data</span></a>
     <a href="#/tools" data-page="tools" class="rail__all"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h5.5v5.5H5zM13.5 5H19v5.5h-5.5zM5 13.5h5.5V19H5zM13.5 13.5H19V19h-5.5z" /></svg><span>More</span><b class="rail__n" id="railTools" hidden></b></a>
+    <button class="rail__fold" id="railFold" type="button" aria-pressed="false" aria-label="Narrow menu" title="Narrow menu ([)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v13H4zM9.5 5.5v13M15.5 10l-2 2 2 2" /></svg><span>Narrow</span></button>
   </nav>
   <header class="bar glass glass--deep" id="bar">
     <a class="icon bar__back" id="barBack" href="#/today" aria-label="Back" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5" /></svg></a>
     <p class="bar__name" id="barName" aria-hidden="true"></p>
+    <button class="btn btn--small bar__next" id="barNext" type="button" title="Next that needs you (N)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg><span>Next</span></button>
     <button class="bar__find only-phone" id="barFind" type="button" aria-label="Search"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4.5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15 15l4.5 4.5" /></svg></button>
     <button class="bar__ws" id="barWs" aria-label="Personal or business" aria-haspopup="menu"><span aria-hidden="true">n</span></button><button class="bar__add only-phone" id="barAdd" type="button" aria-label="New"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
     <button class="bar__netie" id="dockBtn" type="button" hidden aria-label="Netie" aria-expanded="false" aria-controls="dock" title="Netie (Ctrl J)"><span class="tile" data-tile="24" data-state="still" style="width:24px;height:24px"><svg viewBox="0 0 512 512" aria-hidden="true"><path class="tile__field" d="M0 0H512V512H0Z" /><path class="tile__n" d="M176 352V160H220V194.4C235.5 168 263 154 293.4 154C345.8 154 376 188 376 246.1V352H330V252.3C330 214.9 312 196 282.1 196C244.4 196 222 224 222 262V352Z" /></svg></span><span>Ask Netie</span></button>
@@ -164,7 +167,9 @@
   <script src="/co-jobs.js"></script>
   <script src="/co-jobs-page.js"></script>
   <script src="/co-suite.js"></script>
+  <script src="/co-say.js"></script>
   <script src="/co-bots.js"></script>
+  <script src="/co-beside.js"></script>
   <script src="/co-today.js"></script>
   <script src="/co-customers.js"></script>
   <script src="/co-deals.js"></script>

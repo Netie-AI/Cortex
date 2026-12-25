@@ -59,6 +59,7 @@ class ChatModel:
         self.calls: list[dict[str, Any]] = []
         self.room: list[Any] = []
         self.gate: dict[str, threading.Event] = {}  # a helper that waits until a test lets it go on
+        self.always: dict[str, Any] = {}  # name -> the steps it takes whenever it has nothing else to do
 
     def heard(self, name: str) -> list[str]:
         """Everything a person wrote that this helper was given, once for each call."""
@@ -69,6 +70,8 @@ class ChatModel:
         who = next((n for n in sorted(self.scripts, key=len, reverse=True) if f'"name": {json.dumps(n, ensure_ascii=False)}' in head), "")
         self.calls.append({"who": who, "messages": [dict(m) for m in messages], "tools": [t["function"]["name"] for t in tools or []]})
         steps = self.scripts.get(who) if who else self.room
+        if not steps and who in self.always and messages[-1]["role"] == "user":
+            steps = self.scripts[who] = self.always[who]()
         step = steps.pop(0) if steps else "That is all from me."
         wait = self.slow.get(who, 0.0)
         if isinstance(step, tuple):
@@ -153,6 +156,14 @@ def month_end() -> dict[str, list[Any]]:
     return {"Month End": steps.pop("lead"), **steps}
 
 
+def at_work() -> list[Any]:
+    """What Reports does with anything you write to it: enough steps and words to watch it work, stop it and write meanwhile."""
+    return [
+        call("ws_ls"), call("ws_read", path="branches.csv"), call("find_records", kind="accounts", q="Penang"), call("ws_write", path="penang.md", content="# Penang\n\nOwes RM 9,150.75, 18 days late.\n"),
+        "Penang owes **RM 9,150.75**, and all of it is late.\n\n| Invoice | Amount | Days late |\n|---|---|---|\n| INV-2257 | 6,150.75 | 18 |\n| INV-2261 | 3,000.00 | 11 |\n\nThe first one was promised for Friday.\n\n- Call them today.\n- Ask for a date, and write it down.",
+    ]  # fmt: skip
+
+
 def fill(c: Chats, *, many: int = 1500, slow: float = 3.0) -> Chats:
     """One helper for each state, oldest first."""
     say, m = c.say, c.model
@@ -181,6 +192,10 @@ def fill(c: Chats, *, many: int = 1500, slow: float = 3.0) -> Chats:
     say("Sales", "Which quotes have gone quiet?", "Three quotes have no answer. Q-118 is the largest: RM 64,200.00, sent 18 days ago.")
     lead = c.w.crew.runtime.ensure_manager(c.ids["Sales"])
     c.w.crew.store.create_confirm(c.ids["Sales"], run_id="made-up", agent_id=lead["id"], tool="pointer.pointer_act", args={"actions": [{"type": "open", "target": "Quote book.xlsx"}, {"type": "click", "x": 412, "y": 233}, {"type": "type", "value": "Follow up 23 December"}]})
+    m.slow["Reports"], m.always["Reports"] = slow / 3, at_work
+    c.helper("Office", "Keeps the lists.")
+    c.w.ask("PUT", f"/bots/{c.ids['Office']}/asks", {"kind": "add_task", "first": True})
+    say("Office", "Put on my list what I must not forget about Penang.", call("find_records", kind="accounts", q="Penang"), call("add_task", title="Call Penang about INV-2257", about="It was promised for Friday. Ask for a date and write it down."), "It is on your list.", wait=False)
     c.helper("Month End", "Closes the month: sales, stock and late payments.")
     for name, text in (("sales.csv", SALES), ("stock.csv", STOCK), ("late.csv", OWED)):
         c.file("Month End", name, text)

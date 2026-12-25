@@ -50,7 +50,7 @@
     Co.page(name, stand);
   }
   /* Pages of the first load that borrow from a later one. */
-  for (const [name, needs] of Object.entries({ messages: ["skills", "flows", "computers", "trail"], netie: ["skills"], customers: ["mail", "calendar"] })) {
+  for (const [name, needs] of Object.entries({ messages: ["skills", "flows", "computers", "trail", "beside"], netie: ["skills"], customers: ["mail", "calendar"] })) {
     const page = Co.pages[name]; if (!page) continue;
     const render = page.render;
     page.render = async function (...a) { await Promise.all(needs.map(load)); return render.apply(this, a); };

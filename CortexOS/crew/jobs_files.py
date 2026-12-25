@@ -109,18 +109,18 @@ class Files:
     def desk(self, helper: str) -> Path:
         return self.base / "desks" / helper
 
-    def lay(self, helper: str, parts: Mapping[str, Path | bytes]) -> list[str]:
-        """Copies of these files on the desk, each with its words when it is no text. Gives the names that a helper can read.
+    def lay(self, helper: str, parts: Mapping[str, Path | bytes]) -> dict[str, list[str]]:
+        """Copies of these files on the desk, each with its words when it is no text. For each file the names that a helper can read.
 
         What was laid is written down beside the desk, so that afterwards everything else on it is what the helper made.
         """
-        ws, names, was = SpaceWorkspace(self.desk(helper)), [], self._laid(helper)
+        ws, names, was = SpaceWorkspace(self.desk(helper)), {}, self._laid(helper)
         for name, part in parts.items():
             more = readable(part, name) if isinstance(part, Path) else {}
             for one, data in ({name: part.read_bytes() if isinstance(part, Path) else part} | more).items():
                 put(ws.resolve(one), data)
                 was[one] = _sha(data)
-            names += list(more) or [name]
+            names[name] = list(more) or [name]
         put(self.base / "desks" / f"{helper}.json", json.dumps(was).encode())
         return names
 

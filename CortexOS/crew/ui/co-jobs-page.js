@@ -31,7 +31,7 @@
     fill(focus = DRAFT.focus) { DRAFT.focus = false; this.text.value = DRAFT.text; this.mode.set(DRAFT.mode); this.draw(); once(this.el, () => { grow(this.text); if (focus) { this.text.focus(); this.text.setSelectionRange(DRAFT.text.length, DRAFT.text.length); } }); }
     add(files) { DRAFT.files.push(...files.map((f) => ({ name: f.name, file: f }))); this.draw(); this.text.focus(); }
     draw() {
-      const w = DRAFT.way; this.way.replaceChildren(...(w ? [`From ${w.name}`, h("a", { href: w.url, target: "_blank", rel: "noopener noreferrer" }, "Back to it")] : []));
+      const w = DRAFT.way; this.way.replaceChildren(...(w ? [`From ${w.name}`, h("a", { href: w.url, rel: "noreferrer" }, "Back to it")] : []));
       put(this.hint, DRAFT.mode === "race" ? "Two or three try. The best is picked." : "");
       this.files.replaceChildren(...DRAFT.files.map((f, i) => h("button", { type: "button", class: "ms-chip", title: "Leave it out", "aria-label": `Leave out ${f.name}`, onclick: () => { DRAFT.files.splice(i, 1); this.draw(); } }, icon("file"), h("span", {}, f.name), icon("close"))));
     }

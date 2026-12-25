@@ -144,7 +144,9 @@ def test_the_version_and_the_sum_beside_it_are_those_of_the_file() -> None:
     js = JS.read_text(encoding="utf-8")
     version = (BAR / "VERSION").read_text(encoding="utf-8").strip()
     assert re.search(r'const VERSION = "([\d.]+)"', js)[1] == version and f"Netie bar {version} " in js[:80]
-    assert (BAR / "netie-bar.js.sha256").read_text(encoding="utf-8") == f"{hashlib.sha256(JS.read_bytes()).hexdigest()}  netie-bar.js\n", "run: cd packages/netie_bar && sha256sum netie-bar.js > netie-bar.js.sha256"
+    reader = ROOT / "CortexOS" / "crew" / "suite_list.py"
+    want = "".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n" for f in (JS, reader))
+    assert (BAR / "netie-bar.js.sha256").read_text(encoding="utf-8") == want, "another app compares its copies with these two lines"
 
 
 def test_it_needs_nothing_and_writes_no_markup() -> None:
@@ -192,6 +194,7 @@ def test_what_a_screen_reader_hears(open_: Any) -> None:
     assert button.get_attribute("aria-expanded") == "true"
     heard = page.locator("header").aria_snapshot()
     assert '- menu "Netie apps"' in heard
+    assert page.evaluate("document.querySelector('#sw').shadowRoot.querySelector('.menu').firstElementChild.dataset.id") == "crew", "its name is heard, not written over it"
     assert '- menuitem "Crew 3 need you"' in heard and '- menuitem "AirGPT"' in heard and '- menuitem "Deck Studio Not answering"' in heard
     assert '- menuitemradio "DMS" [checked]' in heard
 
@@ -335,6 +338,25 @@ def test_with_fewer_than_two_apps_nothing_is_drawn(app: App, open_: Any, answer:
     assert not page.errors
 
 
+def test_an_app_whose_session_is_not_a_cookie_reads_the_list_itself(app: App, open_: Any) -> None:
+    own = "const sw = document.querySelector('#sw'); window.asks = 0; sw.read = async () => { asks++; const r = await fetch('/own.json', { headers: { 'x-session': 'mine' } }); if (!r.ok) throw new Error('no'); return r.json(); };"
+    app.put("/own.json", {"apps": [*FULL, {"id": "vault", "url": "javascript:window.pwned=1"}, {"id": "bank", "url": "https://evil.example/"}]})
+    app.put("/page.js", PAGE_JS + own + "sw.refresh();", kind="text/javascript")
+    page = open_(app.page('here="airgpt"'))
+    show(page)
+    assert [r["id"] for r in rows(page)] == ["crew", "dms", "airgpt", "deck"], "what it hands over is checked like any list"
+    assert app.asked[-1][1]["x-session"] == "mine" and not [a for a in app.asked if a[0] == "/suite.json"]
+    asked = page.evaluate("asks")
+    page.keyboard.press("Escape")
+    show(page)
+    assert page.evaluate("asks") == asked + 1, "and it is asked again when the menu opens"
+    app.paths["/page.js"] = (200, {"content-type": "text/javascript"}, ("document.querySelector('#sw').read = () => fetch('/own.json').then((r) => r.json());" + PAGE_JS).encode(), 0.0)
+    app.put("/", PAGE.format(lang="en", body=HEAD.replace("{more}", 'here="airgpt"').replace("{kids}", "")).replace('<script src="/netie-bar.js" defer></script><script src="/page.js" defer></script>', '<script src="/page.js" defer></script><script src="/netie-bar.js" defer></script>'), kind="text/html")
+    early = open_(app.base + "/")
+    show(early)
+    assert len(rows(early)) == 4 and not early.errors, "told before the element was ready"
+
+
 def test_a_list_from_somewhere_else_is_not_even_asked_for(open_: Any, app: App) -> None:
     other = App()
     try:
@@ -431,6 +453,33 @@ def test_the_same_machine_by_another_name(app: App, open_: Any) -> None:
     page = open_(app.page('here="airgpt" src="/suite.json"'))
     show(page)
     assert [r["href"] for r in rows(page)][:2] == ["https://nas.example:8090/", "https://nas.example:8806/app"], "this app is on another machine: nothing is guessed"
+
+
+# -- work for Crew ----------------------------------------------------------------------------------
+
+
+def test_the_address_that_gives_work_to_crew(app: App, open_: Any) -> None:
+    """``jobAddress`` only makes an address. What it says back is what Crew accepts: the front of an app of the list."""
+    app.put("/suite.json", {"apps": [{"id": "dms", "name": "DMS", "url": "http://nas.example:8090/"}, {"id": "crew", "url": "http://nas.example:8806/app"}]})
+    page = open_()
+    page.evaluate("history.replaceState(null, '', '/spaces/3?token=abc#row')")
+    ask = "(a) => { const to = document.querySelector('#sw').jobAddress(...a); const at = to && new URL(to), q = at && new URLSearchParams(at.hash.split('?')[1]); return at && [at.origin + at.pathname + at.hash.split('?')[0], ...['new', 'from', 'ref'].map((k) => q.get(k))]; }"
+    here = app.base
+    crew = "http://127.0.0.1:8806/app#/jobs"
+    assert page.evaluate(ask, ["Order 40 tins & \u6e05\u5355 + 100% #1?\nnow"]) == [crew, "Order 40 tins & \u6e05\u5355 + 100% #1?\nnow", "dms", "http://127.0.0.1:8090/spaces/3#row"], "without what stands behind ?: a session could be in it"
+    assert page.evaluate(ask, ["x", "/spaces/3?answer=12"])[3] == "http://127.0.0.1:8090/spaces/3?answer=12", "unless the app gives it"
+    assert page.evaluate(ask, ["\U0001f9f1" * 5000])[1] == "\U0001f9f1" * 4000, "cut at 4,000 signs, never through one"
+    assert page.evaluate(ask, ["   \n "]) == "" and page.evaluate("document.querySelector('#sw').jobAddress()") == "", "nothing to give"
+    app.put("/suite.json", {"apps": [{"id": "dms", "url": "http://nas.example:8090/"}, {"id": "crew", "url": "https://other.example:8806/app"}]})
+    page.evaluate("document.querySelector('#sw').refresh()")
+    assert page.evaluate(ask, ["x"]) == ["https://other.example:8806/app#/jobs", "x", "dms", "http://nas.example:8090/spaces/3#row"], "Crew on another machine knows this app by the name in the list"
+    assert page.evaluate("document.querySelector('#sw').apps.map((a) => a.id + ' ' + a.url)") == ["dms http://127.0.0.1:8090/", "crew https://other.example:8806/app"]
+    page.evaluate("document.querySelector('#sw').apps[1].url = 'javascript:1'")
+    assert page.evaluate(ask, ["x"])[0] == "https://other.example:8806/app#/jobs", "what is handed out is a copy"
+    app.put("/suite.json", {"apps": [{"id": "dms", "url": "http://nas.example:8090/"}, {"id": "meet", "url": "https://other.example:8806/"}]})
+    page.evaluate("document.querySelector('#sw').refresh()")
+    assert page.evaluate(ask, ["x"]) == "", "no Crew, no address"
+    assert here and not page.errors
 
 
 # -- it touches nothing, and nothing touches it ----------------------------------------------------

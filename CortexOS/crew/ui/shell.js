@@ -6,7 +6,7 @@
    Look.who(helper, {size, state, look})  a helper's own face, a block of wood with two eyes. helper: {id, name, face}. state: still, working,
                                           waiting, done. look: right, left, up, down. el.set(state), el.gaze(look). Netie is never one of these
    Look.icon(name)                        a line icon as an svg element, class "ico"
-   Look.menu(at, items, {title})          at: an event, an element or {x, y}. items: {text, key, icon, run, bad, off, on} or "-"
+   Look.menu(at, items, {title})          at: an event, an element or {x, y}. items: {text, key, icon, run, bad, off, on, href} or "-"
    Look.onMenu(el, fn, sel)               right click and the menu key inside el; fn(match, event) gives the items
    Look.sheet({title, body, actions, wide, side, onclose})  a dialog; gives {el, close}
    Look.toast(text, {text, run})          one line at the foot, with one action if given
@@ -31,6 +31,8 @@
    Look.context({kind, id, name})         says which record is open, for the dock
    Look.dock.mount(fn)                    fn(root, dock) fills the dock and may give back {field, context(c), opened(), closed(), ask(text)}; field is where the keyboard goes. attach(file) puts a file beside it
    Look.dock.open(text), .close(), .toggle(), .isOpen, .now  now is {page, id, title, kind, name}
+   Look.finger                            a phone: from the left edge to the right goes back, a pull at the top of a page reads it again.
+                                          body.has-next is set on Home and on a job, where the Next button of the bar stands
    Text goes in as text nodes only. This file never writes markup. */
 const Look = globalThis.Look = (() => {
   const doc = globalThis.document, $ = (id) => doc.getElementById(id), NS = "http://www.w3.org/2000/svg";
@@ -102,14 +104,14 @@ const Look = globalThis.Look = (() => {
     const icons = items.some((x) => x.icon);
     for (const it of items) {
       if (it === "-") { el.append(h("hr", { role: "separator" })); continue; }
-      el.append(h("button", { type: "button", class: "menu__i" + (it.bad ? " is-bad" : ""), role: it.on === undefined ? "menuitem" : "menuitemradio", tabindex: "-1", "aria-checked": it.on === undefined ? null : String(!!it.on), "aria-disabled": it.off ? "true" : null, onpointerenter: (e) => e.currentTarget.focus({ preventScroll: true }), onclick: () => { if (it.off) return; close(); it.run?.(); } },
+      el.append(h(it.href ? "a" : "button", { type: it.href ? null : "button", href: it.href, rel: it.href ? "noreferrer" : null, class: "menu__i" + (it.bad ? " is-bad" : ""), role: it.on === undefined ? "menuitem" : "menuitemradio", tabindex: "-1", "aria-checked": it.on === undefined ? null : String(!!it.on), "aria-disabled": it.off ? "true" : null, onpointerenter: (e) => e.currentTarget.focus({ preventScroll: true }), onclick: () => { if (it.off) return; close(); it.run?.(); } },
         it.icon instanceof Node ? it.icon : it.icon ? icon(it.icon) : icons ? h("i") : null, h("span", {}, it.text), it.on ? icon("check") : null, it.key && h("kbd", {}, it.key)));
     }
     const all = () => [...el.querySelectorAll(".menu__i")], step = (n) => { const a = all(), i = a.indexOf(doc.activeElement); a[(i + n + a.length) % a.length]?.focus(); };
     let typed = "", typedAt = 0;
     el.addEventListener("keydown", (e) => {
       const k = e.key; e.stopPropagation();
-      if (k === "ArrowDown") step(1); else if (k === "ArrowUp") step(doc.activeElement === el ? 0 : -1); else if (k === "Home") all()[0].focus(); else if (k === "End") all().at(-1).focus(); else if (k === "Escape" || k === "Tab") close();
+      if (k === "ArrowDown") step(1); else if (k === "ArrowUp") step(doc.activeElement === el ? 0 : -1); else if (k === "Home") all()[0].focus(); else if (k === "End") all().at(-1).focus(); else if (k === "Escape" || k === "Tab") close(); else if (k === " " && doc.activeElement.href) doc.activeElement.click();
       else if (k.length === 1 && k !== " " && !e.ctrlKey && !e.metaKey) { typed = e.timeStamp - typedAt > 700 ? k : typed + k; typedAt = e.timeStamp; all().find((b) => b.textContent.toLowerCase().startsWith(typed.toLowerCase()))?.focus(); } else return;
       e.preventDefault();
     });
@@ -238,7 +240,8 @@ const Look = globalThis.Look = (() => {
 
   /* ---- keys, the command bar and places for other parts ---- */
   const KEYS = [], COMMANDS = [], SLOTS = new Map();
-  const key = (keys, text, run, where = "Everywhere") => { KEYS.push({ keys, text, run, where }); };
+  /* A later key with the same keys in the same place takes the place of the earlier one, in the list and on the keyboard. */
+  const key = (keys, text, run, where = "Everywhere") => { const i = KEYS.findIndex((k) => k.keys === keys && k.where === where), k = { keys, text, run, where }; if (i >= 0) KEYS[i] = k; else KEYS.push(k); };
   const command = (fn) => { COMMANDS.push(fn); };
   const slot = (name, fn) => { if (fn) { SLOTS.set(name, fn); return null; } return SLOTS.get(name); };
   const NEEDS = new Map(), needs = (name, fn) => { NEEDS.set(name, fn); };
@@ -278,7 +281,32 @@ const Look = globalThis.Look = (() => {
   const remember = (v) => { try { localStorage.setItem("netie:dock", v); } catch { /* private window */ } };
   function context(c) { Object.assign(dock.now, { kind: "", name: "" }, c); part?.context?.(dock.now); }
   /* Called by company.js when a page is about to show. */
-  function arrive(page, id, title) { shut?.(false); Object.assign(dock.now, { page, id, title, kind: "", name: "" }); part?.context?.(dock.now); }
+  function arrive(page, id, title) { shut?.(false); Object.assign(dock.now, { page, id, title, kind: "", name: "" }); part?.context?.(dock.now); doc.body.classList.toggle("has-next", page === "today" || (page === "jobs" && !!id)); }
+
+  /* ---- a finger on a phone. From the left edge to the right is back; down at the top of a page reads it again ---- */
+  const finger = { EDGE: 24, BACK: 80, PULL: 72 };
+  function fingers() {
+    let t = null; const page = $("page"); if (!page) return;
+    const pull = h("div", { class: "pull", "aria-hidden": "true" }, icon("down")), edge = h("div", { class: "edge", "aria-hidden": "true" }, icon("back")); doc.body.append(pull, edge);
+    const reset = () => { pull.style.transform = edge.style.transform = ""; pull.classList.remove("is-on", "is-far"); edge.classList.remove("is-on", "is-far"); t = null; };
+    addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 1 || doc.querySelector("dialog[open], .menu")) { t = null; return; } const p = e.touches[0], x = p.clientX, y = p.clientY;
+      const top = page.contains(e.target) && page.scrollTop <= 0 && !e.target.closest("textarea, input, .board__lanes, [data-swipe], .r--pick");
+      t = { x, y, dx: 0, dy: 0, back: x <= finger.EDGE && !e.target.closest("input, textarea"), top, way: "" };
+    }, { passive: true });
+    addEventListener("touchmove", (e) => {
+      if (!t) return; const p = e.touches[0]; t.dx = p.clientX - t.x; t.dy = p.clientY - t.y;
+      if (!t.way) { if (Math.abs(t.dx) < 8 && Math.abs(t.dy) < 8) return; t.way = t.back && t.dx > Math.abs(t.dy) ? "back" : t.top && t.dy > Math.abs(t.dx) && page.scrollTop <= 0 ? "pull" : "none"; }
+      if (t.way === "back") { const d = Math.min(t.dx, 120); edge.classList.add("is-on"); edge.classList.toggle("is-far", t.dx > finger.BACK); edge.style.transform = `translateX(${d * .5}px)`; }
+      else if (t.way === "pull") { const d = Math.min(t.dy, 120); pull.classList.add("is-on"); pull.classList.toggle("is-far", t.dy > finger.PULL); pull.style.transform = `translateY(${d * .6}px) rotate(${t.dy > finger.PULL ? 180 : 0}deg)`; }
+    }, { passive: true });
+    addEventListener("touchend", () => {
+      if (!t) return; const { way, dx, dy } = t; reset();
+      if (way === "back" && dx > finger.BACK) { const up = $("barBack"); if (history.length > 1) history.back(); else if (up && !up.hidden) location.hash = up.getAttribute("href"); }
+      else if (way === "pull" && dy > finger.PULL && typeof Co !== "undefined") Co.refresh();
+    }, { passive: true });
+    addEventListener("touchcancel", reset, { passive: true });
+  }
 
   /* Until part N mounts its own: the helper chats, and a box that writes to the first one. */
   function plainDock(root) {
@@ -311,7 +339,8 @@ const Look = globalThis.Look = (() => {
     for (const el of doc.querySelectorAll("[data-tile]")) el.replaceWith(face("still", { size: Number(el.dataset.tile), live: true }));
     for (const el of doc.querySelectorAll("[data-ico]")) el.prepend(icon(el.dataset.ico));
     if ($("dockBtn")) $("dockBtn").onclick = dock.toggle; if (inside) { doc.body.classList.add("is-inside"); return; }
+    fingers();
     let was = ""; try { was = localStorage.getItem("netie:dock"); } catch { /* private window */ } if (was === "1" && innerWidth >= 1280) { const at = doc.activeElement; dock.open(); at?.focus?.({ preventScroll: true }); if (at === doc.body) doc.activeElement?.blur(); }
   }
-  return { face, who, faceOf, state, icon, needs, NEEDS, beside, inside, news: (fn) => { NEWS.add(fn); return () => NEWS.delete(fn); }, CUT, PAINT, hash, menu, onMenu, sheet, toast, skeleton, move, swipe, go, picks, edit, key, command, slot, ready, tally, context, dock, arrive, helpers, standIn, showKeys, calm, start, KEYS, COMMANDS, ICONS, get mood() { return mood; } };
+  return { face, who, faceOf, state, icon, needs, NEEDS, beside, inside, news: (fn) => { NEWS.add(fn); return () => NEWS.delete(fn); }, CUT, PAINT, hash, menu, onMenu, sheet, toast, skeleton, move, swipe, go, picks, edit, key, command, slot, ready, tally, context, dock, arrive, helpers, standIn, showKeys, calm, start, finger, KEYS, COMMANDS, ICONS, get mood() { return mood; } };
 })();

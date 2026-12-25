@@ -29,6 +29,7 @@ from CortexOS.crew import (
     bots,
     computers,
     config,
+    jobs,
     jobs_check,
     laptop,
     secret_mask,
@@ -529,6 +530,8 @@ def _scrub(path: Path) -> bool:
 def erase(data_dir: Path, store: signin.SigninStore, person_id: str) -> str:
     """Delete what is theirs alone, then take the name and address off the account. Their old name."""
     name = store.forget(person_id)  # first: it refuses the last owner, and signs them out so nothing new is made
+    if (work := jobs.current()) is not None:
+        work.person_gone(person_id)
     threads = own_spaces(data_dir, person_id)
     files = [data_dir / "outputs" / f"{r['id']}.{r['kind']}" for r in (_rows(data_dir / "outputs/outputs.db", "files", "") or []) if r.get("private_to") == person_id]
     meetings = [str(r["id"]) for r in (_rows(data_dir / "meetings.db", "meetings", "") or []) if r.get("owner") == person_id and not r.get("shared")]

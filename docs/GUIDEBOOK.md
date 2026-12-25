@@ -391,6 +391,7 @@ Checks for `care check <name>` and the tool `run_check`:
 | `business_data` | Business data |
 | `slides` | Slides |
 | `cortex` | Cortex |
+| `netie_apps` | Netie apps |
 | `faults` | Faults |
 | `backup` | Backup |
 | `sign_in` | Sign-in |
@@ -568,6 +569,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_SEARCH_URL` | `web_find.py`, `yourdata.py` |
 | `CREW_SIGNIN` | `signin.py` |
 | `CREW_SPACE_URL` | `appshell.py` |
+| `CREW_SUITE_FILE` | `suite.py` |
 | `CREW_TEAMMATE_WORKSPACE` | `sandbox_settings.py` |
 | `CREW_TESSERACT` | `film_check.py` |
 | `CREW_TRUSTED_PROXY` | `signin.py` |

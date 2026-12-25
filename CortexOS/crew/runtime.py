@@ -478,7 +478,7 @@ class CrewRuntime:
         if active_run:
             self._note_writer(active_run)
             self._route_operator(space_id, manager, env, to_id)
-            return {"run_id": active_run, "queued": True}
+            return {"run_id": active_run, "queued": True, "id": msg["id"]}
 
         run_id = self._start_run(
             space_id, manager, provider=turn_provider, model=turn_model
@@ -486,7 +486,7 @@ class CrewRuntime:
         self._note_writer(run_id)
         if to_id != manager["id"]:
             self._route_operator(space_id, manager, env, to_id, notify_manager=False)
-        return {"run_id": run_id, "command": (parsed.command or {}).get("slash")}
+        return {"run_id": run_id, "command": (parsed.command or {}).get("slash"), "id": msg["id"]}
 
     def _note_writer(self, run_id: str) -> None:
         """Who wrote into a job, so sign-in can tell whose question it asks. "" is nobody."""
@@ -4361,7 +4361,7 @@ def _grants(row: dict[str, Any] | None) -> tuple[frozenset[str] | None, frozense
     if deny and bots.customer_mode():
         from CortexOS.crew import helper_kinds
 
-        deny = helper_kinds.whole(deny)
+        deny = helper_kinds.refused(deny)
     deny |= bots.denied_tools()
     return (allow or None, deny or None)
 

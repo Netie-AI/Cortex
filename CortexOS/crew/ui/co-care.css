@@ -16,3 +16,4 @@
 .care-code { width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--raise); color: var(--ink); font: 12px/1.5 ui-monospace, Consolas, monospace; resize: none; word-break: break-all; }
 @media (max-width: 1080px) { .page--care .one { grid-template-columns: minmax(0, 1fr); } .page--care .one > .one__facts { order: 1; } }
 @media (max-width: 480px) { .care-check { grid-template-columns: minmax(0, 1fr); } }
+@media (pointer: coarse), (max-width: 760px) { .care-more summary { padding: 12px 0; } .care-fault summary { min-height: 44px; } .page--care .plainlist .plain { min-height: 44px; text-align: left; } }
