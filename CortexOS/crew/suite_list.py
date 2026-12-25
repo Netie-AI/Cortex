@@ -303,9 +303,18 @@ def asked_at(app: App, here: App | None) -> str:
 
 
 def by_own_name(app: App, here: App | None) -> bool:
-    """An app beside this one, asked at the name people use for this machine because the list gives no health address. A machine often
-    cannot reach itself by that name (from inside a container, or behind a tunnel that only lets others in), so a "no" there proves nothing."""
-    return here is not None and not app.health and urlsplit(app.url).hostname == urlsplit(here.url).hostname and not on_this_computer(app.url)
+    """An app beside this one, asked at the name people use for this machine because the list gives
+    no health address.
+
+    A machine often cannot reach itself by that name (from inside a container, or behind a tunnel
+    that only lets others in), so a "no" there proves nothing.
+    """
+    return (
+        here is not None
+        and not app.health
+        and urlsplit(app.url).hostname == urlsplit(here.url).hostname
+        and not on_this_computer(app.url)
+    )
 
 
 def answers(address: str, seconds: float = WAIT_S) -> bool | None:
