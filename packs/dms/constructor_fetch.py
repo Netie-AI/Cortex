@@ -91,8 +91,11 @@ def fetch_slice(
     stream: bool = False,
     limit: int = 20,
 ) -> dict[str, Any]:
-    table = resolve_table(object_type, fetch_from)
     by_id = {obj.id: obj for obj in load_object_types(PACK_DIR)}
+    # An object nobody declared is refused by its name. ``fetch_from`` often still says
+    # warehouse.inventory from the sample, and its rows would pass for the unknown thing.
+    unknown = bool(object_type) and object_type not in by_id and object_type not in KNOWN_TABLES
+    table = None if unknown else resolve_table(object_type, fetch_from)
     cols: list[str] | None = None
     if table and table in by_id:
         visible = [p.name for p in by_id[table].properties if p.agent_visible]
@@ -109,7 +112,7 @@ def fetch_slice(
     rows: list[dict[str, Any]] = []
     total = 0
     all_cols: list[str] = []
-    error: str | None = None
+    error: str | None = f"There is no object {str(object_type)[:80]!r} in this ontology." if unknown else None
     if table:
         try:
             rows, total, all_cols = preview_table(table, from_row=0, to_row=max(1, min(limit, 100)), cols=cols)

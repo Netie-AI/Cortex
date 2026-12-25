@@ -58,7 +58,7 @@ def test_first_configured_key_wins_and_is_stamped(clean_env: pytest.MonkeyPatch)
     active = config.active_provider()
     assert active is not None
     assert active.label == "deepseek"
-    assert active.model == "deepseek/deepseek-chat"
+    assert active.model == "deepseek/deepseek-flash"
 
     clean_env.setenv("ANTHROPIC_API_KEY", "z")
     active = config.active_provider()
@@ -105,6 +105,9 @@ def test_policy_master_switch_and_arming_fail_closed() -> None:
     assert policy.decide("request_close", server=None, armed=False, master_on=False)[0] == policy.ALLOW
     assert policy.decide("ws_ls", server=None, armed=False, master_on=False)[0] == policy.ALLOW
     assert policy.decide("ws_write", server=None, armed=False, master_on=False)[0] == policy.ALLOW
+    assert policy.decide("run_waves", server=None, armed=False, master_on=False)[0] == policy.ALLOW
+    assert policy.decide("web_fetch", server=None, armed=False, master_on=False)[0] == policy.CONFIRM
+    assert policy.decide("run_tests", server=None, armed=False, master_on=False)[0] == policy.CONFIRM
     assert policy.decide("rm_rf", server=None, armed=False, master_on=False)[0] == policy.DENY
     denied, reason = policy.decide(
         "click",

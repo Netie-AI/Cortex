@@ -1,0 +1,42 @@
+{
+ "order": 3,
+ "words": [
+  "weekly report",
+  "week",
+  "weekly",
+  "this week",
+  "friday report",
+  "status",
+  "laporan mingguan"
+ ],
+ "examples": [
+  {
+   "title": "A small workshop's week",
+   "ask": "Write the weekly report for the week that ended on 11 December 2026.",
+   "files": [
+    {
+     "name": "figures.csv",
+     "text": "week_ending,orders,sales_rm,late_deliveries\n2026-12-04,31,18450.00,4\n2026-12-11,36,21020.00,2\n"
+    },
+    {
+     "name": "notes.txt",
+     "text": "Mon: new saw arrived, not yet installed.\nTue: finished the shelves for the school.\nThu: the paint supplier is late again, no date given. Mira asks if we change supplier.\nFri: trained two people on the packing bench. Finished.\n"
+    }
+   ]
+  },
+  {
+   "title": "A quiet week",
+   "ask": "Weekly report please, from the list.",
+   "files": [
+    {
+     "name": "tasks.csv",
+     "text": "task,owner,status,note\nRenew the lease,Dana,waiting,Landlord answers by 18 December\nCount the stock,Hafiz,done,14 items short\nNew price labels,Hafiz,doing,half of the shelves\n"
+    },
+    {
+     "name": "figures.csv",
+     "text": "week_ending,visitors\n2026-12-04,212\n2026-12-11,187\n"
+    }
+   ]
+  }
+ ]
+}

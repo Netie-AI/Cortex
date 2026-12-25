@@ -373,7 +373,7 @@ async function handleChat(raw) {
   }
   const setObj = t.match(/^set object (\S+)$/);
   if (setObj) {
-    if (!C.OBJECTS[setObj[1]]) {
+    if (Object.keys(C.OBJECTS).indexOf(setObj[1]) < 0) {
       return "Object must be a Cortex ontology table: " + Object.keys(C.OBJECTS).join(", ") + ".";
     }
     return C.patchSelected("object_type", setObj[1])
@@ -384,10 +384,14 @@ async function handleChat(raw) {
   if (setPoint) {
     const node = C.selected && C.selected();
     if (!node) return "Select a node first.";
-    const obj = node.object_type && C.OBJECTS[node.object_type] ? node.object_type : "inventory";
-    if (!C.OBJECTS[obj] || !C.OBJECTS[obj].points[setPoint[1]]) {
-      return "Point not on " + obj + ". " + Object.keys((C.OBJECTS[obj] && C.OBJECTS[obj].points) || {}).join(", ");
+    const obj = node.object_type || "";
+    const have = Object.keys(C.OBJECTS);
+    if (!obj) return "Set an object first: " + have.join(", ") + ".";
+    if (have.indexOf(obj) < 0) {
+      return "There is no object " + obj + " in this ontology. It has: " + have.join(", ") + ".";
     }
+    const points = Object.keys(C.pointsOf(obj));
+    if (points.indexOf(setPoint[1]) < 0) return "Point not on " + obj + ". " + points.join(", ");
     return C.patchSelected("data_point", setPoint[1]) ? "Data point " + setPoint[1] + "." : "Select a node first.";
   }
   const setType = t.match(/^set type (\S+)$/);

@@ -27,7 +27,7 @@ class StubAdapter(LLMAdapter):
 
 def _stub_registry() -> dict[str, LLMAdapter]:
     stub = StubAdapter()
-    return {"anthropic": stub, "openai": stub, "self_hosted": stub}
+    return {"freeroute": stub}
 
 
 @pytest.mark.asyncio
@@ -83,10 +83,9 @@ async def test_enforce_ceiling_with_projection():
 @pytest.mark.asyncio
 async def test_executor_blocks_before_adapter_when_projection_exceeds():
     pricey = StubAdapter(projected_rate=10.0)
-    reg = {"anthropic": pricey, "openai": pricey, "self_hosted": pricey}
+    reg = {"freeroute": pricey}
     router = ModelRouter(
         adapter_registry=reg,
-        provider_aliases={BIG_API_PLACEHOLDER: "anthropic"},
     )
     ledger = CostLedger()
     req = ModelRequest(
@@ -114,7 +113,6 @@ async def test_executor_blocks_before_adapter_when_projection_exceeds():
 async def test_executor_persists_ok_record_via_ledger_cache():
     router = ModelRouter(
         adapter_registry=_stub_registry(),
-        provider_aliases={BIG_API_PLACEHOLDER: "anthropic"},
     )
     ledger = CostLedger()
     req = ModelRequest(
@@ -180,12 +178,7 @@ async def test_t0_skips_adapter_and_records_zero_cost():
             return 99.0
 
     router = ModelRouter(
-        adapter_registry={
-            "anthropic": FailAdapter(),
-            "openai": FailAdapter(),
-            "self_hosted": FailAdapter(),
-        },
-        provider_aliases={BIG_API_PLACEHOLDER: "anthropic"},
+        adapter_registry={"freeroute": FailAdapter()},
     )
     ledger = CostLedger()
     req = ModelRequest(

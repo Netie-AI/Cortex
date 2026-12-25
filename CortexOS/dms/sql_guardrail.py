@@ -21,7 +21,15 @@ FORBIDDEN = (
     exp.Alter,
     exp.TruncateTable,
 )
+# Display/preview page only. Listings compute and return the complete set;
+# the chat UI slices this many rows. Do not use this as a compute cap.
 MAX_LIMIT = 1000
+PREVIEW_LIMIT = MAX_LIMIT
+# Hard compute bound. A listing larger than this asks back; it is never
+# truncated and scored as the answer. Preview stays MAX_LIMIT.
+COMPUTE_CEILING = 10_000
+COMPUTE_CEILING_VIOLATION = "COMPUTE_CEILING_EXCEEDED"
+CEILING_CLOSEST = "How many rows match this listing?"
 
 # The pre-enforce statement a caller passed, and the total-order page actually
 # fetched. ``ValidateGateResult.safe_sql`` reads this so a seat-locked caller
@@ -43,11 +51,22 @@ def served_page_sql(sql: str | None) -> str | None:
     return (_SERVED_PAGE.get() or {}).get(sql, sql)
 
 
+def executable_sql(result: Any) -> str | None:
+    """SQL that computes the complete listing (not the preview page)."""
+    compute = getattr(result, "compute_sql", None)
+    if compute:
+        return compute
+    return getattr(result, "safe_sql", None)
+
+
 @dataclass(slots=True)
 class GuardrailResult:
     passed: bool
     violations: list[str] = field(default_factory=list)
     safe_sql: str | None = None
+    # Complete listing SQL: no injected MAX_LIMIT. A caller LIMIT is kept.
+    # safe_sql is the preview statement (LIMIT <= MAX_LIMIT).
+    compute_sql: str | None = None
 
 
 def _allowed_tables(semantic: dict[str, Any]) -> set[str]:
@@ -324,6 +343,70 @@ def _limit_value(stmt: exp.Select) -> int | None:
         return None
 
 
+def listing_exceeds_ceiling(*, stmt_limit: int | None, total: int | None) -> str | None:
+    """Violation token when this listing must not be materialized.
+
+    A caller LIMIT at or under the ceiling is the complete answer for that
+    question, even when the unlimited population is larger. No LIMIT, or a
+    LIMIT above the ceiling, asks back instead of truncating.
+    """
+    if stmt_limit is not None:
+        if stmt_limit < 0 or stmt_limit > COMPUTE_CEILING:
+            return f"{COMPUTE_CEILING_VIOLATION}:{stmt_limit}"
+        return None
+    if total is not None and total > COMPUTE_CEILING:
+        return f"{COMPUTE_CEILING_VIOLATION}:{total}"
+    return None
+
+
+def is_compute_ceiling_violation(violations: list[str] | None) -> bool:
+    for item in violations or []:
+        if item == COMPUTE_CEILING_VIOLATION or item.startswith(
+            COMPUTE_CEILING_VIOLATION + ":"
+        ):
+            return True
+    return False
+
+
+def ceiling_violation_count(violations: list[str] | None) -> int | None:
+    for item in violations or []:
+        if not item.startswith(COMPUTE_CEILING_VIOLATION + ":"):
+            continue
+        tail = item.split(":", 1)[1]
+        if tail.endswith("+"):
+            tail = tail[:-1]
+        try:
+            return int(tail)
+        except ValueError:
+            return None
+    return None
+
+
+def ceiling_reconfirm_why(n: int | None = None) -> str:
+    if n is None:
+        return (
+            f"The complete result is above the compute ceiling of {COMPUTE_CEILING} rows. "
+            "A truncated page is not an answer. Add a filter so the full set fits."
+        )
+    return (
+        f"The complete result has {n} rows, above the compute ceiling of {COMPUTE_CEILING}. "
+        "A truncated page is not an answer. Add a filter so the full set fits."
+    )
+
+
+def _bounded_rows(rel: Any, cap: int) -> tuple[list[dict[str, Any]], bool]:
+    """Fetch at most ``cap`` rows. ``over`` is True when a further row exists."""
+    columns = [d[0] for d in rel.description] if rel.description else []
+    rows: list[dict[str, Any]] = []
+    while True:
+        row = rel.fetchone()
+        if row is None:
+            return rows, False
+        if len(rows) >= cap:
+            return rows, True
+        rows.append(dict(zip(columns, row, strict=False)))
+
+
 def _unlimited(sql: str) -> str:
     """The statement with ORDER BY and LIMIT removed, for a page count."""
     tree = sqlglot.parse_one(sql, read="duckdb")
@@ -448,22 +531,35 @@ def validate_sql(sql: str, semantic: dict[str, Any]) -> GuardrailResult:
     if violations:
         return GuardrailResult(False, violations, None)
 
-    # Enforce LIMIT
-    limit_node = stmt.args.get("limit")
-    if limit_node is None:
-        stmt.set("limit", exp.Limit(expression=exp.Literal.number(MAX_LIMIT)))
-    else:
-        try:
-            val = int(limit_node.expression.this)
-            if val > MAX_LIMIT:
-                stmt.set("limit", exp.Limit(expression=exp.Literal.number(MAX_LIMIT)))
-        except (TypeError, ValueError, AttributeError):
-            stmt.set("limit", exp.Limit(expression=exp.Literal.number(MAX_LIMIT)))
+    # Preview SQL keeps LIMIT <= MAX_LIMIT (display / DoS). Compute SQL is the
+    # complete listing: no injected cap. A caller LIMIT is the complete answer
+    # for that question and is kept when it is at or under COMPUTE_CEILING.
+    # A LIMIT above the ceiling asks back; it is never run as written.
+    had_limit = stmt.args.get("limit") is not None
+    user_limit = _limit_value(stmt)
+    ceiling_hit = listing_exceeds_ceiling(stmt_limit=user_limit, total=None)
+    if ceiling_hit:
+        return GuardrailResult(False, [ceiling_hit], None)
+    compute_stmt = stmt.copy()
+    if not had_limit or user_limit is None:
+        compute_stmt.set("limit", None)
+    elif user_limit > MAX_LIMIT:
+        compute_stmt.set(
+            "limit", exp.Limit(expression=exp.Literal.number(user_limit))
+        )
+
+    preview_stmt = stmt.copy()
+    if (
+        preview_stmt.args.get("limit") is None
+        or user_limit is None
+        or user_limit > MAX_LIMIT
+    ):
+        preview_stmt.set("limit", exp.Limit(expression=exp.Literal.number(MAX_LIMIT)))
 
     # No comments in served SQL: see execution.manifest._served (JOIN-GRANT-ZW part 2).
-    safe = stmt.sql(dialect="duckdb", comments=False)
-
-    return GuardrailResult(True, [], safe)
+    safe = preview_stmt.sql(dialect="duckdb", comments=False)
+    compute = compute_stmt.sql(dialect="duckdb", comments=False)
+    return GuardrailResult(True, [], safe, compute)
 
 
 @dataclass(slots=True)
@@ -538,29 +634,60 @@ def guard_and_execute(sql: str, semantic: dict[str, Any], con) -> tuple[Guardrai
                 log_audit(entry)
                 return stale, [], entry
 
-            # The statement is about to run. Count first so a result that already
-            # fits in the LIMIT keeps its SQL bytes.
+            # Fetch the complete compute statement. Preview LIMIT is display-only.
             if deadline is not None:
                 deadline.restart()
+            from CortexOS.execution.warehouse import bind_clock
+
+            exec_sql = executable_sql(result) or result.safe_sql
             try:
                 counted = con.execute(
-                    "SELECT COUNT(*) FROM (" + _unlimited(result.safe_sql) + ") _page"
+                    bind_clock(
+                        "SELECT COUNT(*) FROM (" + _unlimited(exec_sql) + ") _page"
+                    )
                 ).fetchone()
                 total = int(counted[0]) if counted else None
             except Exception:  # noqa: BLE001
                 total = None
             if deadline is not None:
                 deadline.restart()
-            tied = apply_page_tiebreak(result.safe_sql, semantic, total)
-            if tied != result.safe_sql:
-                result = GuardrailResult(True, [], tied)
+            try:
+                exec_stmt = sqlglot.parse_one(exec_sql, read="duckdb")
+                stmt_limit = (
+                    _limit_value(exec_stmt) if isinstance(exec_stmt, exp.Select) else None
+                )
+            except Exception:  # noqa: BLE001
+                stmt_limit = None
+            ceiling_hit = listing_exceeds_ceiling(
+                stmt_limit=stmt_limit,
+                total=total if stmt_limit is None else None,
+            )
+            if ceiling_hit:
+                exceeded = GuardrailResult(False, [ceiling_hit], None)
+                entry.safe_sql = None
+                entry.violations = [ceiling_hit]
+                entry.passed = False
+                log_audit(entry)
+                return exceeded, [], entry
+            tied = apply_page_tiebreak(exec_sql, semantic, total)
+            if tied != exec_sql:
+                result = GuardrailResult(True, [], result.safe_sql, tied)
                 entry.safe_sql = tied
+                exec_sql = tied
 
             if deadline is not None:
                 deadline.restart()
-            rel = con.execute(result.safe_sql)
-            rows_raw = rel.fetchall()
-            columns = [d[0] for d in rel.description] if rel.description else []
+            rel = con.execute(bind_clock(exec_sql))
+            cap = stmt_limit if stmt_limit is not None else COMPUTE_CEILING
+            rows, over = _bounded_rows(rel, cap)
+            if stmt_limit is None and over:
+                overflow = f"{COMPUTE_CEILING_VIOLATION}:{COMPUTE_CEILING}+"
+                exceeded = GuardrailResult(False, [overflow], None)
+                entry.safe_sql = None
+                entry.violations = [overflow]
+                entry.passed = False
+                log_audit(entry)
+                return exceeded, [], entry
         except Exception:
             if deadline is not None and deadline.fired:
                 return _timed_out(entry, timeout_s)
@@ -570,7 +697,6 @@ def guard_and_execute(sql: str, semantic: dict[str, Any], con) -> tuple[Guardrai
     finally:
         if deadline is not None:
             deadline.stop()
-    rows = [dict(zip(columns, row, strict=False)) for row in rows_raw]
     entry.row_count = len(rows)
     log_audit(entry)
     return result, rows, entry
