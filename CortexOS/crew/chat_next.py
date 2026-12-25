@@ -126,10 +126,15 @@ class Next:
         self._told(space_id)
 
     def go(self, space_id: str) -> str | None:
-        """Read it now: after a stop, or when the job before it broke off."""
-        run_id = self.crew.runtime.read_waiting(space_id)
+        """Read it now: after a stop, or when the job before it broke off. With nothing waiting, a job that broke off is
+        tried again: it begins with the same words, so nobody has to say them twice."""
+        runtime = self.crew.runtime
+        run_id = runtime.read_waiting(space_id)
+        last = next(iter(self.store.list_runs(space_id, 1)), None)
+        if run_id is None and last and last["status"] == "failed" and not runtime._space_run.get(space_id):
+            run_id = runtime._start_run(space_id, runtime.ensure_manager(space_id))
         if run_id:
-            self.crew.runtime._note_writer(run_id)
+            runtime._note_writer(run_id)
         return run_id
 
     # -- Netie's rooms: what a message taught goes with it ---------------------------------

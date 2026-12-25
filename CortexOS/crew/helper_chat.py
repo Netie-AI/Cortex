@@ -28,6 +28,7 @@ from CortexOS.crew import (
     questions,
     team_room,
 )
+from CortexOS.crew import store as store_clock
 
 if TYPE_CHECKING:
     from CortexOS.crew.netie_brain import Person
@@ -136,6 +137,12 @@ CREATE TABLE IF NOT EXISTS chat_marks (
 def broke(raw: str) -> str:
     """Why a job did not finish, in one line."""
     return next((words for sign, words in _BROKE if sign.search(raw)), "The AI model or a tool stopped answering.")
+
+
+def elapsed(run: dict[str, Any] | None) -> int | None:
+    """For how long a job has run, in seconds. Counted here, because the clock of somebody's phone may be wrong."""
+    began, now = team_room._when((run or {}).get("started_at")), team_room._when(store_clock._now())
+    return max(0, int((now - began).total_seconds())) if began and now else None
 
 
 def _low(text: str) -> str:
@@ -371,13 +378,23 @@ class Chat:
                 out.append({**row, "results": bare(), "files": list(files.values()), "seconds": max(0, int((end - start).total_seconds())) if start and end else 0})
             results, files, handed, theirs = [], {}, [], {}
 
+        runs = [(int((r["stats"] or {}).get("from_seq") or 0), team_room._when(r["finished_at"])) for r in self.store.list_runs(space_id, 200)]
+
+        def midway(m: dict[str, Any]) -> bool:
+            """Written while a job ran, and read by it. It does not cut the job in two: what was done before it and after it
+            belongs to the one answer. A message that a job began with is where that job starts."""
+            begun, over = max(((s, e) for s, e in runs if s <= m["seq"]), key=lambda x: x[0], default=(m["seq"], None))
+            when = team_room._when(m["created_at"])
+            return begun < m["seq"] and began is not None and (over is None or (when is not None and when < over))
+
         for m in rows:
             role, at, meta = m["role"], m["created_at"], m.get("meta") or {}
             if m["id"] in waiting:
                 continue
             if role == "user":
-                close()
-                began = at
+                if not midway(m):
+                    close()
+                    began = at
                 if m["id"] in hidden:
                     continue
                 added = FILES_ADDED.search(m["content"] or "")
@@ -392,10 +409,10 @@ class Chat:
                 if tool == "memory_list" and meta.get("slash"):  # "/memory": the notes themselves are the answer
                     close({"kind": "said", "id": m["id"], "seq": m["seq"], "at": at, "text": self._notes_text(space_id), "good": False, "real": False})
                     continue
+                made = team_room._made(m)
                 line = did(tool, args, str(m["content"] or ""))
                 if line and not (results and results[-1]["text"] == line["text"] and results[-1]["ok"] == line["ok"]):
-                    results.append({**line, "at": at})
-                made = team_room._made(m)
+                    results.append({**line, "file": bool(made), "at": at})  # file: it stands under the answer as a file, so its line may fold
                 if made:
                     files[made.get("path") or made["url"]] = made
                     theirs.setdefault(str(m.get("agent_id")), []).append(made)
@@ -479,7 +496,7 @@ class Chat:
         return {
             "id": space_id, "name": name, "items": items, "cut": cut, "busy": bool(now), "now": now["text"] if now else "",
             "from": next((i["seq"] for i in items if i.get("seq")), 0), "seen": seen, "next": waiting,
-            "run_id": run_id, "started_at": run["started_at"] if run else None, "seq": self.store.max_seq(space_id),
+            "run_id": run_id, "started_at": run["started_at"] if run else None, "elapsed": elapsed(run), "seq": self.store.max_seq(space_id),
             "asks": [team_room.ask_view(c, names.get(str(c.get("agent_id")), name), name) for c in self.store.pending_confirms(space_id)],
             "team": [{"id": a["id"], "name": team_room.shown_name(a["name"]), "busy": a["id"] in works, "now": works[a["id"]]["text"] if a["id"] in works else ""} for a in self._team(space_id)],
         }  # fmt: skip
