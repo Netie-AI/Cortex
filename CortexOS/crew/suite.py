@@ -191,7 +191,7 @@ def change(path: Path, seen: str, lines: list[dict[str, Any]], drop: list[int]) 
             was.pop("health", None)
             wanted.append({**was, **checked, **({"health": there} if there else {})})
         wrong = {x.line for x in now.left_out if not x.kept}
-        kept = [raw for n, raw in enumerate(now.lines, 1) if n in wrong and n not in drop and not (isinstance(raw, dict) and raw.get("id") in {w["id"] for w in wanted})]
+        kept = [raw for n, raw in enumerate(now.lines, 1) if n in wrong and n not in drop and not (isinstance(raw, dict) and raw.get("id") in [w["id"] for w in wanted])]
         rest = [raw for n, raw in enumerate(now.lines, 1) if n > suite_list.MOST_LINES]
         real = Path(os.path.realpath(path))
         if now.state in {"broken", "big"} and os.access(real.parent, os.W_OK):  # nobody knows what was in it, so it is not thrown away

@@ -515,6 +515,16 @@ def test_what_this_copy_does_not_know_stays_until_an_owner_takes_it_out(alone: W
     assert page["left_out"] == [] and [a["id"] for a in json.loads(path.read_text())["apps"]] == ["crew", "airgpt", "dms"]
 
 
+@pytest.mark.parametrize("wrong", [["x"], {"a": 1}, None, 3], ids=["a list", "an object", "nothing", "a number"])
+def test_a_line_whose_id_is_no_word_stops_nobody(alone: Whole, quiet: list[str], wrong: Any) -> None:
+    odd = {"id": wrong, "url": "http://a"}
+    one, path = alone.owner(), put(alone.folder, {"apps": [odd]})
+    page = one.get("/crew/suite/setup").json()
+    got = one.put("/crew/suite/setup", json={"seen": page["seen"], "apps": [{"id": "dms", "url": "https://nas.example:8090"}]})
+    assert got.status_code == 200, got.text
+    assert odd in json.loads(path.read_text())["apps"], "what nobody here knows stays until an owner takes it out"
+
+
 @pytest.mark.parametrize(("text", "state"), [("{oh no", "broken"), ('{"apps": [], "pad": "' + "x" * 70_000 + '"}', "big")])
 def test_a_broken_file_is_said_and_can_be_begun_again(alone: Whole, quiet: list[str], text: str, state: str) -> None:
     one, path = alone.owner(), put(alone.folder, text)
