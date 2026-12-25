@@ -13,3 +13,7 @@
 @media (pointer: coarse) { .data-page .input { min-height: 44px; font-size: 16px; } .data-page .btn { min-height: 44px; } }
 /* A person without Money is not shown the places where figures would stand. The server refuses them on its own. */
 body.no-money .figs, body.no-money .home__stand, body.no-money .counter { display: none; }
+/* Not offered to who would be refused: money without Money, and any change by a viewer. */
+body.no-money .money-only, body.read-only .writes { display: none !important; }
+.home__noai { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 16px; padding: 10px 14px; border: 1px solid; border-radius: 10px; }
+.home__noai .btn { min-height: 40px; }

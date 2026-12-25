@@ -37,6 +37,14 @@ def _me() -> Person:
     return person()
 
 
+def _can(who: Person) -> bool:
+    """A change needs a role that writes, and Money: the gate refuses a write without it, so the page offers none."""
+    from CortexOS.crew import signin
+
+    person = signin.current()
+    return who.role != "viewer" and (person is None or person.money)
+
+
 def _writer() -> Person:
     who = _me()
     if who.role == "viewer":
@@ -56,7 +64,7 @@ def build_machines_router(crew: CrewApp) -> APIRouter:
     @router.get("")
     def whole(who: Person = Depends(_me)) -> dict[str, Any]:
         with _plain():
-            return {**now().view(), "can_change": who.role != "viewer"}
+            return {**now().view(), "can_change": _can(who)}
 
     @router.get("/choices")
     def choices(who: Person = Depends(_writer)) -> dict[str, Any]:
@@ -107,7 +115,7 @@ def build_machines_router(crew: CrewApp) -> APIRouter:
     @router.get("/{machine}")
     def one(machine: str, who: Person = Depends(_me)) -> dict[str, Any]:
         with _plain():
-            return {**now().one(machine), "can_change": who.role != "viewer"}
+            return {**now().one(machine), "can_change": _can(who)}
 
     @router.put("/{machine}")
     def keep(machine: str, body: dict[str, Any] = Depends(_body), who: Person = Depends(_writer)) -> dict[str, Any]:

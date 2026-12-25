@@ -685,7 +685,7 @@ def test_every_page_of_the_app_opens_for_a_member_and_a_viewer(app: Any) -> None
                      "/crew/outputs/files", "/crew/activity"):
             assert who.get(path).status_code == 200, path
         assert who.get("/", headers={"accept": "text/html"}).headers["location"] == "/app"
-    assert "signin-app.js" in owner.get("/").text and "frame-ancestors" in owner.get("/app").headers["content-security-policy"]
+    assert "signin-app.js" in owner.get("/desk").text and "frame-ancestors" in owner.get("/app").headers["content-security-policy"]
 
 
 def test_a_care_door_is_reached_with_its_code_and_no_session(app: Any) -> None:
