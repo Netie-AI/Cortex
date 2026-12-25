@@ -84,11 +84,10 @@ const Look = globalThis.Look = (() => {
     return el.gaze(look).set(state);
   }
 
-  /* ---- glass: the light on the edge follows the pointer ---- */
+  /* ---- a dialog grows from where it was pressed ---- */
   function light() {
     if (!matchMedia("(hover: hover)").matches) return;
-    let last = null, wait = 0; addEventListener("pointerdown", (e) => { const s = doc.documentElement.style; s.setProperty("--at-x", e.clientX + "px"); s.setProperty("--at-y", e.clientY + "px"); }, { passive: true, capture: true });
-    addEventListener("pointermove", (e) => { last = e; if (wait) return; wait = requestAnimationFrame(() => { wait = 0; const g = last.target.closest?.(".glass"); if (g) g.style.setProperty("--mx", Math.round(last.clientX - g.getBoundingClientRect().left) + "px"); }); }, { passive: true });
+    addEventListener("pointerdown", (e) => { const s = doc.documentElement.style; s.setProperty("--at-x", e.clientX + "px"); s.setProperty("--at-y", e.clientY + "px"); }, { passive: true, capture: true });
   }
 
   /* ---- menu ---- */

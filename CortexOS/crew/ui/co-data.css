@@ -5,7 +5,7 @@
 .data-sent p { margin: 4px 0; }
 .data-people { width: 100%; border-collapse: collapse; margin: 8px 0; } .data-people th, .data-people td { padding: 5px 10px 5px 0; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .data-more { margin-top: 10px; }
-.data-label { display: block; font-weight: 600; margin-bottom: 4px; }
+.data-label { display: block; font-weight: 500; margin-bottom: 4px; }
 .data-preview h3 { margin: 16px 0 4px; font-size: 15px; } .data-preview h4 { margin: 8px 0 0; font-size: 13px; }
 .data-delete { display: grid; gap: 8px; justify-items: start; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .data-delete p { margin: 0; }
