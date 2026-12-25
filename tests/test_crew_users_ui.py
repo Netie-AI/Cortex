@@ -50,6 +50,22 @@ def test_a_file_sent_in_a_chat_is_in_files_and_opens_from_the_chat(app: Joined, 
     page.wait_for_function("() => location.hash.startsWith('#/docs/file/own-')")
 
 
+def test_a_page_drawn_again_while_it_comes_in_is_the_one_you_get(open_: Any) -> None:
+    """A page change waits for the next frame. A page drawn again before that frame has to win, or the older one, which
+    nobody fills any more, takes its place: an empty Chat."""
+    page = open_("personal", 390, "tasks")
+    page.wait_for_selector("#page .page--tasks")
+    page.evaluate("""async () => {
+        const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+        document.startViewTransition = (change) => {   // a slow frame
+            const done = wait(400).then(change); return { ready: done, finished: done, updateCallbackDone: done, skipTransition() {} };
+        };
+        await Co.load("chat"); location.hash = "#/messages/netie"; await wait(150); Co.refresh(); await wait(600);
+    }""")
+    page.wait_for_selector("#page textarea", timeout=5000)
+    assert page.evaluate("document.body.dataset.page") == "messages" and page.locator("#page > .page__in").count() == 1
+
+
 # -- 2 ------------------------------------------------------------------------------------------------------------
 
 # Friday 25 December 2026
@@ -174,13 +190,13 @@ def test_first_start_asks_for_yourself_or_a_company(browser: Any, tmp_path: Any,
         context.add_cookies([{"name": c.name, "value": c.value, "url": fresh.base} for c in fresh.owner.cookies.jar])
         page = context.new_page()
         page.goto(fresh.base + "/app")
-        page.get_by_text("For yourself or for a company?").wait_for(timeout=10000)
-        page.get_by_role("button", name="For myself").click()
+        page.get_by_text("For yourself or a company?").wait_for(timeout=10000)
+        page.get_by_role("button", name="Use for myself").click()
         page.wait_for_function("() => document.body.dataset.edition === 'personal'")
         page.reload()
         page.wait_for_selector("body[data-edition=personal]")
         page.wait_for_timeout(600)
-        assert not page.get_by_text("For yourself or for a company?").count()
+        assert not page.get_by_text("For yourself or a company?").count()
         context.close()
     finally:
         fresh.close()

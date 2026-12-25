@@ -11,7 +11,7 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, unquote, urlencode
 
 import pytest
 
@@ -321,6 +321,25 @@ def test_order_viewers_and_out(world: World) -> None:
     page.click(".sw__r[data-id=crew] .more")
     assert "Take out" not in page.inner_text(".menu"), "Crew is always in its own menu"
     assert not page.errors
+
+
+def test_airgpt_on_another_computer_gets_the_list_by_its_address(world: World) -> None:
+    world.put([{**a, "health": world.dms.base + "/health"} if a["id"] == "dms" else a for a in world.apps])
+    page = world.open(world.owner, "suite")
+    page.click(".sw__r[data-id=dms] .more")
+    assert "Give it this list" not in page.inner_text(".menu"), "only AirGPT has a list of its own"
+    page.keyboard.press("Escape")
+    page.click(".sw__r[data-id=airgpt] .more")
+    link = page.locator(".menu a:has-text('Give it this list')")
+    front, _, behind = link.get_attribute("href").partition("#apps=")
+    assert front == world.air.base + "/"
+    given = json.loads(unquote(behind))["apps"]
+    assert [(a["id"], a["url"], a["viewers"]) for a in given] == [(a["id"], a["url"], a.get("viewers", False)) for a in world.apps]
+    assert all(set(a) == {"id", "name", "url", "about", "viewers"} for a in given), "where Crew's server asks means nothing on another computer"
+    asked = len(world.air.asked)
+    link.click()
+    page.wait_for_url(world.air.base + "/**")
+    assert "apps" not in " ".join(str(x) for x in world.air.asked[asked:]), "what stands behind # reaches no server"
 
 
 def test_what_was_left_out_is_said_and_put_right(world: World) -> None:

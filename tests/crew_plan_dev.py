@@ -132,7 +132,7 @@ def app(folder: Path, look: Path | None = None) -> FastAPI:
 
     #: What Home's list and the shell ask of the parts that are not here.
     others: dict[str, dict[str, Any] | list[Any]] = {
-        "calendar/bookings": {"bookings": []}, "calendar/start": {}, "calendar/suggestions": {"suggestions": []}, "company/numbers": {"tiles": []}, "computers/asks": {"asks": [], "can_change": True}, "film": {"items": []}, "flows": {"items": [], "needs_you": [], "can_change": True}, "flows/waiting": {"needs_you": [], "can_change": True}, "jobs": {"jobs": [], "counts": {}}, "suite": {"apps": []},
+        "calendar/bookings": {"bookings": []}, "calendar/start": {}, "calendar/suggestions": {"suggestions": []}, "company/numbers": {"tiles": []}, "computers/asks": {"asks": [], "can_change": True}, "film": {"items": []}, "flows": {"items": [], "needs_you": [], "can_change": True}, "flows/waiting": {"needs_you": [], "can_change": True}, "jobs": {"jobs": [], "counts": {}}, "suite": {"apps": []}, "push": {"can": False},
         "check/more": {"items": [], "total": 0, "lost": []}, "company/workspace": {"space": "", "edition": "business", "ask": False, "pins": None, "others": []},
         "machines/needs": {"machines": []}, "signin/me": {"needs_setup": False, "person": None}, "outputs/brand": {"name": "", "colors": [], "logo": ""},
         "netie/room": {}, "past/stopped": [], "stock/suggestions": {"suggestions": [], "can_change": True}, "web/research": {"items": []}, "web/state": {}, "when/notes": {"notes": []},

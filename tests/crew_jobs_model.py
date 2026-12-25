@@ -120,6 +120,7 @@ class JobsModel:
         self.lead: list[Any] = []
         self.calls: list[tuple[str, list[dict[str, Any]], dict[str, Any]]] = []
         self.at_once = self.most_at_once = 0
+        self.cannot_force = False  # a provider that refuses to be told which tool to call
         self._playing: dict[tuple[int, str], Iterator[Any]] = {}
 
     # -- who speaks
@@ -142,6 +143,8 @@ class JobsModel:
     async def __call__(self, model: str, messages: list[dict[str, Any]], **how: Any) -> LLMResult:
         who = self.who(messages)
         self.calls.append((who, [dict(m) for m in messages], {**how, "model": model}))
+        if how.get("tool") and self.cannot_force:
+            raise LLMError("BadRequestError: tool_choice is not supported by this model")
         works = who not in {"plan", "end", "lead"}
         self.at_once += works
         self.most_at_once = max(self.most_at_once, self.at_once)

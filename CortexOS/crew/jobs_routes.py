@@ -7,12 +7,15 @@ helper has its hands on a mouse they do not count a press (``companies.py``).
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Iterator
+import logging
+import sqlite3
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.routing import APIRoute
 
 from CortexOS.crew import companies, jobs, jobs_plan
 from CortexOS.crew.activity_routes import json_object
@@ -22,9 +25,28 @@ from CortexOS.crew.outputs_routes import _customer_only
 if TYPE_CHECKING:
     from CortexOS.crew.server import CrewApp
 
+log = logging.getLogger(__name__)
+
 KEEPALIVE_S = 20
 NO_AI = "No AI is connected yet, so nobody can work on this."
 LOOKS_ONLY = "You can look at this. Ask an owner if you need to change it."
+CANNOT_OPEN = "Jobs cannot be opened. Its file on this computer is damaged or in use. Everything else works."
+
+
+class _Route(APIRoute):
+    """When the file of the jobs cannot be read, whoever asks gets one plain sentence, on every route here."""
+
+    def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
+        handle = super().get_route_handler()
+
+        async def careful(request: Request) -> Response:
+            try:
+                return await handle(request)
+            except sqlite3.Error as exc:
+                log.exception("jobs: the file cannot be used")
+                raise HTTPException(503, CANNOT_OPEN) from exc
+
+        return careful
 
 
 @contextmanager
@@ -46,7 +68,7 @@ def build_jobs_router(crew: CrewApp) -> APIRouter:
     async def here() -> None:
         engine.here()
 
-    router = APIRouter(prefix="/crew/jobs", dependencies=[Depends(_customer_only), Depends(here)])
+    router = APIRouter(prefix="/crew/jobs", dependencies=[Depends(_customer_only), Depends(here)], route_class=_Route)
 
     def writer() -> Person:
         me = person()
@@ -91,7 +113,8 @@ def build_jobs_router(crew: CrewApp) -> APIRouter:
                 yield ": connected\n\n"
                 while True:
                     try:
-                        _event, data = await asyncio.wait_for(sub.queue.get(), timeout=KEEPALIVE_S)
+                        async with asyncio.timeout(KEEPALIVE_S):
+                            _event, data = await sub.queue.get()
                     except TimeoutError:
                         yield ": ping\n\n"
                         continue

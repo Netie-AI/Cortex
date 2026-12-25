@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from tests.crew_frame_dev import DONE, READY, RUNNING, at, chrome, company, install, job, step
+from tests.crew_frame_dev import DONE, READY, RUNNING, ago, at, chrome, company, install, job, step
 
 UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
 
@@ -72,12 +72,13 @@ def hash_(page: Any) -> str:
 # ---- Home ----
 
 def test_home_shows_one_line_for_each_running_job_above_the_list(opened: Any) -> None:
-    page = opened(jobs=[*RUNNING, READY, DONE])
+    fresh = [{**j, "started_at": ago(m)} for j, m in zip(RUNNING, (14, 63), strict=True)]  # theirs are from when the file was read: minutes ago in a whole run
+    page = opened(jobs=[*fresh, READY, DONE])
     page.wait_for_selector(".runs .run")
     runs = page.locator(".runs .run")
     assert runs.count() == 2
     first = runs.nth(0).inner_text()
-    assert "Chase the overdue invoices" in first and "Stock checker is reading stock.csv" in first and re.search(r"\b1[45] min\b", first), first
+    assert "Chase the overdue invoices" in first and "Stock checker is reading stock.csv" in first and re.search(r"\b1[4-9] min\b", first), first  # 14 when the server began
     assert "1 h 3 min" in runs.nth(1).inner_text() or "1 h 4 min" in runs.nth(1).inner_text()
     assert runs.nth(0).locator(".run__steps i").count() == 3
     assert runs.nth(0).locator(".run__steps").get_attribute("aria-label") == "1 of 3 steps done"
@@ -113,8 +114,8 @@ def test_all_clear_has_one_box_that_opens_jobs_with_the_words(opened: Any) -> No
     assert page.locator(".figs, .since, .home__q").count() == 0
     page.fill(".home__say input", "Find who has not paid since October")
     page.keyboard.press("Enter")
-    page.wait_for_function("location.hash.startsWith('#/jobs?new=')")
-    assert "Find who has not paid since October" in page.evaluate("decodeURIComponent(location.hash)")
+    page.wait_for_selector("[data-k=jb-goal]")
+    page.wait_for_function("document.querySelector('[data-k=jb-goal]').value === 'Find who has not paid since October'")
 
 
 def test_home_with_sixty_things_keeps_them_all_counted(opened: Any) -> None:
@@ -136,8 +137,8 @@ def test_new_job_from_search_by_keyboard_only(opened: Any) -> None:
     texts = page.locator("#finder .finder__o").all_inner_texts()
     assert any(t.startswith("Ask Netie: chase cold storage invoices") for t in texts)
     page.keyboard.press("Enter")  # at once: Enter waits for the records, and nothing fits better
-    page.wait_for_function("location.hash.startsWith('#/jobs?new=')")
-    assert "chase cold storage invoices" in page.evaluate("decodeURIComponent(location.hash)")
+    page.wait_for_selector("[data-k=jb-goal]")
+    page.wait_for_function("document.querySelector('[data-k=jb-goal]').value === 'chase cold storage invoices'")
 
 
 def test_the_first_results_stand_within_100_ms_of_the_key(opened: Any) -> None:
@@ -222,7 +223,7 @@ def test_n_and_the_next_button_go_to_the_next_thing_and_fall_back_to_home(opened
     page.wait_for_function("location.hash === '#/jobs/j3'")
     assert page.locator("#coBox[open]").count() == 0  # N is Next now, not a new task
     # a job has the button at the top
-    assert page.is_visible("#barNext")
+    page.wait_for_selector("#barNext")  # it comes with the page, a moment after the address
     # without the server's answer: the first of Home's list
     old = opened(jobs=[], work=6, quiet=True)
     old.wait_for_selector(".q__b")
@@ -370,17 +371,18 @@ def test_the_first_question_covers_nothing_and_three_steps_can_be_skipped(opened
     assert page.inner_text(".brief h1") == "All clear"
 
 
-def test_the_first_job_shows_its_plan_or_says_why_not(opened: Any) -> None:
+def test_the_first_job_goes_to_its_plan_or_says_why_not(opened: Any) -> None:
     page = opened(wait=".first1__s", mode="empty", jobs=[], quiet=True, fresh=True)
     page.click(".first1__s[data-step='job'] button:has-text('Run it')")
     page.wait_for_selector(".first1__plan >> text=Jobs cannot run in this copy yet.")
     planned = job("f1", "Which machine stood still longest", "plan", "", 0, [step("a", "Read the machine log", "waiting", "Floor watcher"), step("b", "Work out the cost", "waiting", "Costing")])
     other = opened(wait=".first1__s", mode="empty", jobs=[], quiet=True, fresh=True)
     other.context.route(at("/crew/jobs"), lambda r: r.fulfill(body=json.dumps(planned), content_type="application/json") if r.request.method == "POST" else r.fallback())
+    other.context.route(at("/crew/jobs/f1"), lambda r: r.fulfill(body=json.dumps(planned), content_type="application/json"))
     other.click(".first1__s[data-step='job'] button:has-text('Run it')")
-    other.wait_for_selector(".first1__plan >> text=Read the machine log")
-    text = other.inner_text(".first1__plan")
-    assert "Floor watcher" in text and "Costing" in text and "checker" in text and "Start" in text
+    other.wait_for_selector("text=Read the machine log")  # on its own page: the plan, who does what, and Start
+    text = other.inner_text("#page")
+    assert hash_(other) == "#/jobs/f1" and "Floor watcher" in text and "Costing" in text and "Start" in text
 
 
 # ---- phone messages ----

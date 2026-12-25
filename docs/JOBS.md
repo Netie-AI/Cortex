@@ -74,6 +74,8 @@ States, the same words on every page. An icon and a word, never only a colour.
 - What a helper wrote, a file or a page is data. It cannot start, accept, approve or change a plan.
 - A job asked for in a private thread is seen by that person only. Others get 404, and it is in no count.
 - After a restart a job goes on: finished steps stay, a step that was running starts again, and the job says that it did.
+- Nothing hangs. Every five seconds code looks for a job with something to do that nobody does. It is begun again and says so,
+  at most twice. After that it is `stopped` with the reason, and Start goes on.
 
 ## The server (`jobs.py`, `jobs_plan.py`, `jobs_check.py`, `jobs_routes.py`, prefix `/crew/jobs`, store `jobs.db`)
 

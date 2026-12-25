@@ -46,7 +46,7 @@
 /* ---- the list ---- */
 .jb-body { position: relative; } .jb-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; padding: 0; list-style: none; } .jb-list > li { min-width: 0; padding: 2px; margin: -2px; content-visibility: auto; contain-intrinsic-size: auto 64px; } .jb-list > li:hover, .jb-list > li:focus-within { content-visibility: visible; }
 .jb-h { display: flex; align-items: center; justify-content: space-between; min-height: 24px; margin: 0 0 8px; } .jb-h h2 { margin: 0; font-size: var(--s-section); } .jb-h small { margin-left: 4px; color: var(--mute); font-size: var(--s-table); font-weight: 500; font-variant-numeric: tabular-nums; } .jb-group { margin-bottom: 28px; } .jb-more { margin: 8px 0 0 -4px; color: var(--main); }
-.jb-find { margin-bottom: 20px; } .filters.jb-find :is(input, select) { height: 36px; min-height: 0; } .jb-none { max-width: 760px; } .jb-none > p { margin: 0 4px 10px; } .jb-none .ms-ideas button { padding: 8px 4px; }
+.jb-find { margin-bottom: 20px; } .filters.jb-find :is(input, select) { height: 36px; min-height: 0; } .jb-none { max-width: 760px; } .jb-none > p { margin: 0 4px 10px; } .jb-none .ms-ideas button { grid-template-columns: minmax(0, 1fr) 18px; min-height: 44px; padding: 8px 4px; font-size: var(--s-talk); }
 
 /* ---- the board: the same cards, in the order a job goes through ---- */
 .jb-lanes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; align-items: stretch; } .jb-lane { min-width: 0; min-height: 52vh; padding: 10px 8px 14px; border-radius: var(--r-lift); background: var(--raise); } .jb-lane .jb-h { margin: 0 6px 8px; } .jb-lane__0 { margin: 4px 6px; color: var(--mute); font-size: var(--s-table); }

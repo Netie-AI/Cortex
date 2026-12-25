@@ -82,10 +82,12 @@ class Screen:
 
     def __init__(self, world: World, browser: Any, who: Any = None, size: dict[str, Any] | None = None, **more: Any) -> None:
         self.world, self.jobs, self.wrong, self.may_fail = world, world.jobs, [], False
+        self.asked: list[str] = []  # everything the page asked the server for, in order
         self.window = browser.new_context(**{**(size or LAPTOP), "reduced_motion": "reduce", **more})
         self.window.set_default_timeout(8000)
         self.window.add_cookies([{"name": c.name, "value": c.value, "url": world.base} for c in (who or world.owner).cookies.jar])
         self.page = self.window.new_page()
+        self.page.on("request", lambda r: self.asked.append(r.url.split("/crew", 1)[1]) if "/crew/" in r.url else None)
         self.page.on("pageerror", lambda e: self.wrong.append(str(e)))
         self.page.on("console", lambda m: self.wrong.append(m.text) if m.type == "error" else None)
 
@@ -102,6 +104,34 @@ class Screen:
 
     def texts(self, selector: str) -> list[str]:
         return self.page.eval_on_selector_all(selector, "xs => xs.filter((x) => x.offsetParent).map((x) => x.innerText.trim())")
+
+    def quiet(self) -> None:
+        """Until the page has asked for nothing for a while: the start, or what a bell began, is over. On a busy machine that takes long."""
+        had, still = -1, 0
+        while still < 6:
+            self.page.wait_for_timeout(100)
+            now = len(self.asked)
+            had, still = now, still + 1 if now == had else 0
+
+    def slow_line(self, job: str, *, packed: bool = False) -> list[Any]:
+        """From now on what the page asks about this job waits here, until the test lets it go or answers it. ``packed``: also what
+        is asked for together with other things in one request."""
+        held: list[Any] = []
+        self.page.route(re.compile(rf"/crew/(jobs/{job}$" + (rf"|pack\?.*{job})" if packed else ")")), lambda r: held.append(r) if r.request.method == "GET" else r.continue_())
+        return held
+
+    def held(self, held: list[Any], n: int) -> Any:
+        """The n-th question that waits."""
+        for _ in range(100):
+            if len(held) >= n:
+                return held[n - 1]
+            self.page.wait_for_timeout(30)
+        raise AssertionError(f"the page asked {len(held)} times, not {n}")
+
+    def finger(self, selector: str) -> None:
+        """A touch where the thing stands now. ``page.tap`` scrolls the page before it touches, which no finger does."""
+        box = self.page.locator(selector).bounding_box()
+        self.page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
 
     def shot(self, name: str) -> None:
         if SHOTS:
@@ -289,20 +319,45 @@ def test_the_starters_fill_the_box_and_start_nothing(world: World, open_: Any) -
     assert "No jobs yet" in page.inner_text(".page__in") and page.locator(".jb-box, .ms-ideas").count() == 0
 
 
+@pytest.mark.parametrize("size", [PHONE, LAPTOP], ids=["phone", "laptop"])
+def test_a_starter_is_a_line_and_not_a_column_of_words(world: World, open_: Any, size: dict[str, Any]) -> None:
+    """The class is shared with the chat, where a picture stands in front. Laid out for that, the words had the room of the picture."""
+    world.jobs.rows.clear()
+    s = open_(size=size)
+    page = s.go("jobs", ".ms-ideas button")
+    lines = page.eval_on_selector_all(".ms-ideas button", """xs => xs.map((b) => { const r = document.createRange(), box = b.getBoundingClientRect(), style = getComputedStyle(b); r.selectNodeContents(b.firstChild);
+      const rows = new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size, room = box.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 18 - 14;
+      return { words: b.innerText.trim(), rows, wide: Math.round(r.getBoundingClientRect().width), room: Math.round(room), high: Math.round(box.height) }; })""")
+    assert len(lines) == 4
+    for x in lines:
+        assert x["rows"] == 1 or x["wide"] > x["room"] * 0.6, x  # one line, or it really needs two
+        assert x["high"] < 70, x
+
+
 def test_an_address_from_another_app_fills_the_box_only(world: World, open_: Any) -> None:
     s = open_()
     ref = "https://netie.example:8090/spaces/shop?a=1"
     page = s.go(f"jobs?new=Look%20at%20this%20%3Cb%3Efigure%3C/b%3E&from=dms&ref={ref.replace('?', '%3F').replace('=', '%3D')}", ".jb-box__w a")
     assert page.input_value('[data-k="jb-goal"]') == "Look at this <b>figure</b>"
     assert page.inner_text(".jb-box__w").startswith("From DMS")
-    assert page.get_attribute(".jb-box__w a", "href") == ref and page.get_attribute(".jb-box__w a", "rel") == "noopener noreferrer"
+    back = page.locator(".jb-box__w a")
+    assert back.get_attribute("href") == ref and back.get_attribute("rel") == "noreferrer" and back.get_attribute("target") is None, "back in the same tab, and the other app is not told from where"
     assert page.evaluate("location.hash") == "#/jobs" and not world.sent("make")
-    for bad in ("from=dms&ref=https://evil.example/x", "from=nobody&ref=https://netie.example:8090/", "from=dms&ref=javascript:alert(1)", "from=dms&ref=https://a:b@netie.example:8090/", "from=crew&ref=https://netie.example:8806/app"):
-        page.evaluate("(h) => { location.hash = h; }", f"#/jobs?new=Other&{bad}")
-        s.until("() => document.querySelector('[data-k=jb-goal]').value === 'Other' && location.hash === '#/jobs'")
-        page.wait_for_timeout(120)
-        assert page.locator(".jb-box__w a").count() == 0, bad
-        page.fill('[data-k="jb-goal"]', "")
+
+    def ways(words: str, rest: str) -> int:
+        """How many ways back stand there, once the page has heard which apps there are."""
+        page.evaluate("(h) => { location.hash = h; }", f"#/jobs?new={words}&{rest}")
+        s.until("(w) => document.querySelector('[data-k=jb-goal]').value === w && location.hash === '#/jobs'", words)
+        page.evaluate("async () => { await Co.api('/suite'); await new Promise((done) => setTimeout(done, 80)); }")
+        return int(page.locator(".jb-box__w a").count())
+
+    good = "from=dms&ref=https://netie.example:8090/x"
+    assert ways("Good", good) == 1, "the wait is too short to see a way back at all"
+    for n, bad in enumerate(("from=dms&ref=https://evil.example/x", "from=nobody&ref=https://netie.example:8090/", "from=dms&ref=javascript:alert(1)", "from=dms&ref=https://a:b@netie.example:8090/", "from=crew&ref=https://netie.example:8806/app")):
+        assert ways(f"Bad{n}", bad) == 0, bad
+    page.evaluate("(h) => { location.hash = h; }", f"#/jobs?new=First&{good}")
+    s.until("() => document.querySelector('[data-k=jb-goal]').value === 'First'")
+    assert ways("Second", "from=dms&ref=https://evil.example/x") == 0, "a late answer put the way back of one on the next"
     assert not world.sent("make")
 
 
@@ -517,14 +572,70 @@ def test_a_plan_that_changed_meanwhile_is_shown_and_typed_words_stay(world: Worl
     assert "Our prices of today" in s.texts(".jb-st__t") and page.input_value('[data-k="ed-title"]') == "My own words"
     page.click('[data-k="ed-done"]')  # now it fits
     page.wait_for_selector(".jb-st__t:has-text('My own words')")
+    assert page.locator(".jb-told").is_hidden(), "it has said what it had to say"
+    s.quiet()  # after a save it looks once more by itself
     with world.jobs.lock:
         row["seal"] = "changed again"
     page.click(".jb-start")
     page.wait_for_selector(".jb-told:not([hidden])")
-    assert row["state"] == "plan" and page.locator(".jb-start").is_enabled()
+    s.until("() => !document.querySelector('.jb-start').disabled")
+    assert row["state"] == "plan"
     page.click(".jb-start")
     page.wait_for_selector(".jb-row")
     assert row["state"] == "working" and page.locator(".jb-told").is_hidden()
+
+
+def test_her_own_start_is_never_called_somebody_elses(world: World, open_: Any) -> None:
+    """The plan changed, she starts the new one, and only then the last answer of a slow line comes in."""
+    s = open_()
+    s.may_fail = True
+    page, row = s.job("plan", ".jb-st"), world.row(world.made.plan)
+    with world.jobs.lock:
+        row.update(seal="new", title="Compare five suppliers")
+    held = s.slow_line(row["id"], packed=True)
+    page.click(".jb-start")
+    first = s.held(held, 1)
+    world.jobs.ring(row)
+    page.wait_for_timeout(400)
+    first.continue_()
+    page.wait_for_selector(".jb-title:has-text('Compare five suppliers')")
+    second = s.held(held, 2)
+    assert page.inner_text(".jb-told") == "The plan changed. This is the new one.", "it is said when the new one is shown, not when the line is quiet"
+    page.click(".jb-start")
+    page.wait_for_selector(".jb-row")
+    second.continue_()
+    page.wait_for_timeout(500)
+    assert row["state"] == "working" and page.locator(".jb-told").is_hidden(), page.inner_text(".jb-told")
+
+
+def test_an_old_answer_never_takes_a_press_back(world: World, open_: Any) -> None:
+    s, plan = open_(), world.made.plan
+    page, row = s.job("plan", ".jb-st"), world.row(plan)
+    s.quiet()  # nothing else is asked with it
+    old, held = world.owner.get(f"/crew/jobs/{plan}").json(), s.slow_line(plan)
+    world.jobs.ring(row)
+    question = s.held(held, 1)  # asked before the press, answered after it
+    page.click(".jb-start")
+    page.wait_for_selector(".jb-row")
+    page.evaluate("() => { window.back = 0; new MutationObserver(() => { back += document.querySelectorAll('.jb-steps .jb-st').length; }).observe(document.querySelector('.jb-steps'), { childList: true, subtree: true }); }")
+    question.fulfill(json=old)
+    page.wait_for_timeout(400)
+    assert page.evaluate("window.back") == 0, "the plan came back after it was started"
+    s.held(held, 2)  # and it asks again, so nothing new is missed
+    # the same from the list
+    world.fresh()
+    other = open_()
+    page, row = other.go("jobs"), world.row(plan)
+    other.quiet()
+    old, held = world.owner.get(f"/crew/jobs/{plan}").json(), other.slow_line(plan)
+    world.jobs.ring(row)
+    question = other.held(held, 1)
+    page.click(f'[data-k="do{plan}"]')
+    running = "() => [...document.querySelectorAll('.jb-group[data-lane=run] .jb-card__t')].some((a) => a.textContent.startsWith('Compare tile'))"
+    other.until(running)
+    question.fulfill(json=old)
+    page.wait_for_timeout(500)
+    assert page.evaluate(running), "the card went back to the plans"
 
 
 def test_a_plan_is_changed_in_words(world: World, open_: Any) -> None:
@@ -724,6 +835,26 @@ def test_comments_are_put_on_places_and_sent_together(world: World, open_: Any) 
     assert page.locator(".jb-foot").is_hidden()
 
 
+def test_the_page_stays_where_it_is_while_somebody_types_in_the_foot(world: World, open_: Any) -> None:
+    """A browser scrolls to where a sticky field would stand if it did not stick, which is the end of the page."""
+    long = "Make it bigger, use the colours of the shop, and write the second line so that it can be read from the back of the room. "
+    s = open_(size=SHORT)
+    page = s.job("ready", ".jb-slides img")
+    page.evaluate("() => { document.querySelector('#page').scrollTop = 90; }")
+    s.finger('[data-k="jb-say"]')
+    page.keyboard.type(long)
+    page.wait_for_timeout(150)
+    assert page.evaluate("document.querySelector('#page').scrollTop") == 90 and page.locator('[data-k="jb-comment"]').bounding_box()["height"] > 60
+    page.mouse.move(190, 200)
+    page.mouse.wheel(0, 60)  # her own hand still moves it
+    s.until("() => document.querySelector('#page').scrollTop > 100")
+    page = s.job("month", ".jb-panel:not([hidden])", step="stock")
+    s.finger('[data-k="p-say"]')
+    page.keyboard.type(long)
+    page.wait_for_timeout(150)
+    assert page.evaluate("document.querySelector('#page').scrollTop") == 0
+
+
 def test_a_comment_on_all_of_it_and_one_taken_back(world: World, open_: Any) -> None:
     s = open_()
     page = s.job("race", ".jb-text")
@@ -773,6 +904,39 @@ def test_accepting_ends_in_the_next_thing_or_in_all_clear(world: World, open_: A
     page.click('[data-k="jb-yes"]')
     page.wait_for_selector(".jb-clear:has-text('All clear')")
     assert page.locator('[data-k="jb-next"]').count() == 0
+
+
+def test_next_is_never_the_job_that_is_open(world: World, open_: Any) -> None:
+    """The server names what waits longest. When that is on the screen already, Next goes to the one after it."""
+    first = world.made.unsure
+    assert world.owner.get("/crew/jobs/next").json()["open"] == f"jobs/{first}"
+    away = "(id) => location.hash.startsWith('#/') && !location.hash.includes(id)"
+    s = open_()
+    page = s.job("unsure", ".jb-odd")
+    page.keyboard.press("n")
+    s.until(away, first)
+    page = s.job("unsure", ".jb-panel:not([hidden])", step="list")  # one step of it is that job too
+    page.keyboard.press("n")
+    s.until(away, first)
+    page = s.job("unsure", ".jb-odd")
+    page.click("#barNext")
+    s.until(away, first)
+
+
+def test_next_knows_more_than_jobs(world: World, open_: Any) -> None:
+    """Home said "1 to review" and its Next said "Nothing needs you", because the server was asked for jobs only."""
+    with world.jobs.lock:
+        world.jobs.rows = {k: v for k, v in world.jobs.rows.items() if k == world.made.done}
+    task = world.owner.post("/crew/company/tasks", json={"title": "Call the bank", "due_on": "2020-01-01"}).json()["id"]
+    try:
+        assert world.owner.get("/crew/jobs/next").json() is None
+        s = open_()
+        page = s.go("today", ".page--today .q li[data-id]")
+        page.click(".brief__next")
+        s.until("() => location.hash !== '#/today'")
+        assert "Nothing needs you" not in s.page.inner_text("body")
+    finally:
+        assert world.owner.delete(f"/crew/company/tasks/{task}").status_code == 200
 
 
 def test_what_broke_off_waits_for_a_look_once_and_can_run_again(world: World, open_: Any) -> None:
@@ -867,17 +1031,83 @@ def test_a_viewer_sees_everything_and_presses_nothing(world: World, open_: Any) 
     assert {name for name, _id, _sent in world.jobs.calls} <= {"list", "read"}
 
 
-def test_nothing_is_asked_while_the_page_is_hidden(world: World, open_: Any) -> None:
+HIDE = """(away) => { window.away = away; if (!window.mayHide) { window.mayHide = true; Object.defineProperty(document, 'hidden', { get: () => window.away, configurable: true }); }
+  document.dispatchEvent(new Event('visibilitychange')); }"""
+
+
+@pytest.mark.parametrize("way", ["straight", "through Home"])
+def test_nothing_is_asked_while_the_page_is_hidden(world: World, open_: Any, way: str) -> None:
+    """Home listens too. With a line of its own to the server it went on asking behind every other page, seen or not."""
     s = open_()
-    page = s.job("month", ".jb-row")
-    page.evaluate("() => { Object.defineProperty(document, 'hidden', { get: () => window.away ?? false, configurable: true }); window.away = true; document.dispatchEvent(new Event('visibilitychange')); }")
-    page.wait_for_timeout(150)
-    world.jobs.calls.clear()
+    if way == "through Home":
+        page = s.go("today", ".page--today")
+        page.evaluate("(id) => { location.hash = '#/jobs/' + id; }", world.made.month)
+        page.wait_for_selector(".jb-row")
+    else:
+        page = s.job("month", ".jb-row")
+    s.quiet()
+    assert len(world.jobs.bells) == 1, "one bell for the whole app"
+    page.evaluate(HIDE, True)
+    s.quiet()
+    s.asked.clear()
     world.jobs.run(12)
     page.wait_for_timeout(700)
-    assert not world.jobs.calls, "a page that nobody sees asked for something"
-    page.evaluate("() => { window.away = false; document.dispatchEvent(new Event('visibilitychange')); }")
+    assert s.asked == [] and not world.jobs.bells, "a page that nobody sees asked for something"
+    page.evaluate(HIDE, False)
     s.until("() => document.querySelector('.jb-row[data-key=stock]').dataset.st !== 'working' || !document.querySelector('.jb-row[data-key=stock]').innerText.includes('Comparing')")
+
+
+def test_who_may_not_hear_jobs_does_not_knock_again_and_again(world: World, open_: Any) -> None:
+    """Without Money the server gives an empty list and refuses the bell. A browser does not say why a bell failed."""
+    who = world.viewer.get("/crew/signin/me").json()["person"]["id"]
+    assert world.owner.patch(f"/crew/signin/people/{who}", json={"money": False}).status_code == 200
+    try:
+        s = open_(who=world.viewer)
+        s.may_fail = True  # the browser writes a line for what was refused
+        s.go("today", ".page--today")
+        s.page.wait_for_timeout(5000)
+        assert 1 <= s.asked.count("/jobs/events") <= 2, s.asked
+    finally:
+        world.owner.patch(f"/crew/signin/people/{who}", json={"money": True})
+
+
+def test_a_bell_that_broke_is_heard_again(world: World, open_: Any) -> None:
+    s = open_()
+    s.may_fail = True
+    broken: list[str] = []
+    s.page.route("**/crew/jobs/events", lambda r: (broken.append(r.request.url), r.fulfill(status=502, body="starting"))[1] if len(broken) < 2 else r.continue_())
+    page = s.job("month", ".jb-row")
+    for _ in range(80):
+        if world.jobs.bells:
+            break
+        page.wait_for_timeout(100)
+    assert len(broken) == 2 and len(world.jobs.bells) == 1, "it gave up when the server was only starting"
+    world.jobs.run(8)
+    s.until("() => !document.querySelector('.jb-row[data-key=stock]').innerText.includes('Comparing')")
+
+
+def test_the_menu_counts_again_when_a_job_changes_its_state_and_not_at_every_beat(world: World, open_: Any) -> None:
+    for other in (world.made.long, world.made.own):  # only one is at work, so that only one comes to its end
+        del world.jobs.rows[other]
+    s = open_()
+    s.go("today", ".page--today")
+    s.quiet()
+    s.page.evaluate("() => { location.hash = '#/tasks'; }")
+    s.page.wait_for_selector(".page--tasks")
+    s.quiet()
+    had, job = int(s.page.inner_text("#railToday")), world.row(world.made.month)
+    world.jobs.ring(job)  # the first time it hears of this job
+    s.quiet()
+    s.asked.clear()
+    for _ in range(4):  # a helper that works rings at each thing it does
+        world.jobs.ring(job)
+        s.page.wait_for_timeout(120)
+    s.page.wait_for_timeout(2000)  # longer than beats are gathered on Home (1.5 s)
+    assert s.asked == [], "each beat of a helper asked every part of the app"
+    for _ in range(12):
+        world.jobs.run(3)
+    assert job["state"] == "ready"
+    s.until("(n) => Number(document.querySelector('#railToday').textContent) === n", had + 1)
 
 
 def test_without_a_connection_what_is_there_stays_and_words_are_kept(world: World, open_: Any) -> None:
@@ -942,7 +1172,7 @@ def test_the_keys(world: World, open_: Any) -> None:
     page.wait_for_selector(".jb-row")
     assert len(world.sent("start")) == 1
     page.keyboard.press("?")
-    page.wait_for_selector("dialog[open]:has-text('The next that needs you')")
+    page.wait_for_selector("dialog[open]:has-text('Next that needs you')")
 
 
 def test_what_others_wrote_stays_words(world: World, open_: Any) -> None:
