@@ -169,13 +169,18 @@ def test_ask_netie_stands_under_my_newest_line_and_one_press_asks_it(app: Joined
 
 
 def test_one_person_alone_sees_one_row_until_a_second_one_comes(app: Joined, win: Any) -> None:
+    write(app, app.ben, "Something of my own", "Yes.", thread="me")
     for who in (app.ben, app.ann, app.vic):
         app.owner.delete(f"/crew/signin/people/{person_id(who)}")
     app.model.room = ["Bolts are low."]
     olga = win(app.owner)
-    olga.go("messages")
-    assert [n for n, _ in olga.rows()] == ["Netie"] and olga.head() == ("Netie", "Asks before anything leaves the company")
-    assert "Everyone" not in olga.page.inner_text("body") and olga.page.get_attribute(BOX, "placeholder") == "Write to Netie"
+    olga.go("messages", ".ms-hello h3")
+    assert olga.rows() == [("Netie", "Only you and Netie")] and olga.head() == ("Netie", "Asks before anything leaves the company")
+    assert olga.page.inner_text(".ms-hello h3") == "What should we start with?" and olga.page.get_attribute(BOX, "placeholder") == "Write to Netie"
+    olga.page.click(".ms-chat .ms-name")
+    olga.until("document.querySelector('.ms-side [data-part=private] h3')?.textContent === 'Private threads'")
+    words = olga.page.inner_text("body")
+    assert [w for w in ("Everyone", "Everybody", "Ben") if w in words] == [], "nobody else is here, also nobody who was"
     olga.write("What is low?")
     olga.until("document.querySelector('.ms-chat .say-in').innerText.includes('Bolts are low')")
     olga.shot("own-alone-1440")
@@ -197,9 +202,10 @@ def test_one_person_alone_sees_one_row_until_a_second_one_comes(app: Joined, win
     account.page.reload()
     account.page.get_by_role("button", name="Make an invitation link").wait_for()
     assert "until now" not in account.page.inner_text("body")
-    write(app, app.ben, "Good morning all")
     olga.until("document.querySelector('.ms-chat .ms-name h2').textContent.trim() === 'Everyone' && document.querySelector('.ms-chat .ms-name__s').textContent === 'You and Ben'")  # the room that is open says who reads it now
-    assert olga.page.get_attribute(BOX, "placeholder").endswith("everyone, @Netie to ask")
+    olga.until("document.querySelector('.ms-chat .nt-write textarea').placeholder.endsWith('everyone, @Netie to ask')")  # also while nobody writes
+    write(app, app.ben, "Good morning all")
+    olga.until("document.querySelector('.ms-chat .say-in').innerText.includes('Good morning all')")
     assert "Bolts are low" not in olga.page.inner_text("#dock .say-in")
     assert olga.page.input_value("#dock textarea") == "Half written"  # it goes with Netie, and not into the room that others read
     olga.page.reload()
