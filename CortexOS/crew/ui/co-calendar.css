@@ -112,3 +112,4 @@
 }
 @media (prefers-contrast: more) { .cl-ev, .cl-mark { box-shadow: 0 0 0 1.5px currentColor !important; } .cl-ev.is-past { color: var(--ink); } }
 @media print { .cl-side, .cl-top > :not(h1) { display: none; } }
+@media (max-width: 760px) { .page--calendar:has(> .cl-body) .cl-top > h1 { padding-left: 36px; } }
