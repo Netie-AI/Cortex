@@ -105,9 +105,10 @@ def build_machines_router(crew: CrewApp) -> APIRouter:
             now().end_try(who.name)
 
     @router.get("/{machine}")
-    def one(machine: str, who: Person = Depends(_me)) -> dict[str, Any]:
+    def one(machine: str, stops: str = "", who: Person = Depends(_me)) -> dict[str, Any]:
+        """``stops=all``: every stop that is kept, not only the newest."""
         with _plain():
-            return {**now().one(machine), "can_change": who.role != "viewer"}
+            return {**now().one(machine, all_stops=stops == "all"), "can_change": who.role != "viewer"}
 
     @router.put("/{machine}")
     def keep(machine: str, body: dict[str, Any] = Depends(_body), who: Person = Depends(_writer)) -> dict[str, Any]:
