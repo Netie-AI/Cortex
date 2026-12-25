@@ -346,6 +346,11 @@ class _Views:
                 threading.Thread(target=self._renew, args=(space_id,), daemon=True).start()
         return view if view and age < self.OLD_S else None
 
+    def held(self, space_id: str) -> dict[str, Any]:
+        """The last copy, however old, and nothing is read for it: enough for what stays the same, such as what a figure asks."""
+        with self.lock:
+            return self.kept.get(space_id, (0.0, {}))[1]
+
     def _read(self, space_id: str) -> dict[str, Any]:
         at = time.time()
         view = {**outputs.fetch_view(space_id), "read_at": datetime.fromtimestamp(at, timezone.utc).isoformat()}
@@ -365,6 +370,11 @@ class _Views:
 
 
 _views = _Views()
+
+
+def held(space_id: str) -> dict[str, Any]:
+    """The figures as they were read last. Never waits and never asks DMS."""
+    return _views.held(space_id)
 
 
 class _Build:

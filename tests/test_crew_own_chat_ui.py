@@ -4,6 +4,7 @@ whole app. Skipped without Chromium. Pictures go to CREW_TEST_SHOTS when it is s
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -91,7 +92,7 @@ def test_two_people_beside_each_other(app: Joined, win: Any) -> None:
     olga.shot("own-olga-1440")
 
     ben.go("messages", ".ms-list a")
-    assert ben.rows()[:2] == [("Netie", "Only you see this"), ("Everyone", "Write to all who work here")]
+    assert ben.rows()[:2] == [("Netie", "Only you see this"), ("Everyone", "Write to everyone here")]
     ben.page.locator('.ms-list a:has-text("Everyone")').tap()
     ben.until("document.querySelector('.ms-chat .ms-name__s')?.textContent.includes('Olga')")
     assert ben.head() == ("Everyone", "You, Olga, Ann and Vic") and ben.page.get_attribute(BOX, "placeholder").endswith("everyone, @Netie to ask")
@@ -171,22 +172,28 @@ def test_ask_netie_stands_under_my_newest_line_and_one_press_asks_it(app: Joined
     assert [n for n, _ in vic.rows()][:1] == ["Everyone"] and vic.page.locator(".ms-chat .nt-m__s .plain").count() == 0  # who only reads has the one room
 
 
-def test_one_person_alone_sees_one_row_until_a_second_one_comes(app: Joined, win: Any) -> None:
-    write(app, app.ben, "Something of my own", "Yes.", thread="me")
+def alone(app: Joined) -> None:
     for who in (app.ben, app.ann, app.vic):
         app.owner.delete(f"/crew/signin/people/{person_id(who)}")
-    app.model.room = ["Bolts are low."]
+
+
+@pytest.mark.parametrize("edition", ["business", "personal"])
+def test_one_person_alone_sees_one_row_until_a_second_one_comes(app: Joined, win: Any, edition: str) -> None:
+    write(app, app.ben, "Something of my own", "Yes.", thread="me")
+    alone(app)
+    ok(app.owner.put("/crew/company/workspace", json={"edition": edition}))
     olga = win(app.owner)
     olga.go("messages", ".ms-hello h3")
-    assert olga.rows() == [("Netie", "Only you and Netie")] and olga.head() == ("Netie", "Asks before anything leaves the company")
-    assert olga.page.inner_text(".ms-hello h3") == "What should we start with?" and olga.page.get_attribute(BOX, "placeholder") == "Write to Netie"
+    leaves = "Asks before anything leaves " + ("your computer" if edition == "personal" else "the company")
+    assert olga.rows() == [("Netie", "Only you and Netie")] and olga.head() == ("Netie", leaves)
+    assert olga.page.inner_text(".ms-hello h3") in {"What should we start with?", "What is on your mind?"} and olga.page.get_attribute(BOX, "placeholder") == "Write to Netie"
     olga.page.click(".ms-chat .ms-name")
     olga.until("document.querySelector('.ms-side [data-part=private] h3')?.textContent === 'Private threads'")
     words = olga.page.inner_text("body")
     assert [w for w in ("Everyone", "Everybody", "Ben") if w in words] == [], "nobody else is here, also nobody who was"
-    olga.write("What is low?")
+    write(app, app.owner, "What is low?", "Bolts are low.", thread="me")
     olga.until("document.querySelector('.ms-chat .say-in').innerText.includes('Bolts are low')")
-    olga.shot("own-alone-1440")
+    olga.shot(f"own-alone-{edition}-1440")
     account = win(app.owner)
     account.page.goto(f"{app.base}/signin#account")  # what was written alone stands in the room, so whoever lets somebody in is told
     account.page.get_by_text("Whoever joins can read what you and Netie wrote in Chat until now.").wait_for()
@@ -195,33 +202,97 @@ def test_one_person_alone_sees_one_row_until_a_second_one_comes(app: Joined, win
     assert olga.page.inner_text("#dock .dock__top h2").split("\n") == ["Netie", "Only you and Netie"]
 
     app.ben = app.join("member", "Ben Member")
-    olga.page.locator(".ms-chat input[type=file]").first.set_input_files(PAYROLL)
-    olga.write("How much do we pay Ben?")  # the page does not know of Ben yet, and he would read it
-    olga.until("document.querySelector('.ms-chat .nt-m--me.is-failed')?.innerText.includes('Others can read this chat now')")
-    assert "How much" not in str(said(room(app.ben))) and "payroll" not in app.ben.get("/crew/docs/files").text
-    olga.page.fill("#dock textarea", "Half written")
+    olga.page.evaluate("(() => { const was = Co.trail; window.strips = []; Co.trail = (what, more) => { strips.push(what); return was(what, more); }; })()")
     olga.page.evaluate("Co.netie.pulse()")  # it asks each minute, and whenever something happens
     olga.until("[...document.querySelectorAll('.ms-list a b')].map((b) => b.textContent).join() === 'Netie,Everyone'")
-    olga.until("document.querySelector('#dock .dock__top h2').textContent.includes('Only you see this')")
+    olga.until("[...document.querySelectorAll('.ms-chat .ms-name__s, #dock .dock__top small')].map((e) => e.textContent).join() === 'Only you see this,Only you see this'")
+    olga.until("!document.querySelector('.ms-chat .say-in').innerText.includes('Bolts') && !document.querySelector('#dock .say-in').innerText.includes('Bolts')")
+    assert olga.page.evaluate("strips") == ["room:" + room(app.owner, "me")["space_id"]]  # what runs in the room of everyone does not stand over my own chat
     account.page.reload()
     account.page.get_by_role("button", name="Make an invitation link").wait_for()
     assert "until now" not in account.page.inner_text("body")
-    olga.until("document.querySelector('.ms-chat .ms-name h2').textContent.trim() === 'Everyone' && document.querySelector('.ms-chat .ms-name__s').textContent === 'You and Ben'")  # the room that is open says who reads it now
-    olga.until("document.querySelector('.ms-chat .nt-write textarea').placeholder.endsWith('everyone, @Netie to ask')")  # also while nobody writes
-    write(app, app.ben, "Good morning all")
-    olga.until("document.querySelector('.ms-chat .say-in').innerText.includes('Good morning all')")
-    assert "Bolts are low" not in olga.page.inner_text("#dock .say-in")
-    assert olga.page.input_value("#dock textarea") == "Half written"  # it goes with Netie, and not into the room that others read
-    olga.page.reload()
+    olga.page.click("#said >> text=Open")  # what was said before is in the room that Ben reads too, and she is told
+    olga.until("document.querySelector('.ms-chat .ms-name__s').textContent === 'You and Ben' && document.querySelector('.ms-chat .say-in').innerText.includes('Bolts are low')")
+    assert olga.head()[0] == "Everyone" and olga.page.get_attribute(BOX, "placeholder").endswith("everyone, @Netie to ask")
+
+
+@pytest.mark.parametrize("when", ["before the page hears of it", "while the page reads the chat again", "after that"])
+def test_what_is_written_to_netie_alone_never_reaches_somebody_who_comes_meanwhile(app: Joined, win: Any, when: str) -> None:
+    """Half a sentence and a file stand in the box when Ben joins. Olga types on and presses Enter, whatever the page knows by then."""
+    alone(app)
+    write(app, app.owner, "Plan my week", "Here it is.", thread="me")
+    olga = win(app.owner)
     olga.go("messages/netie")
-    olga.until("document.querySelector('.ms-chat .ms-name h2').textContent.trim() === 'Everyone'")
-    assert olga.page.input_value(BOX) == ""
+    olga.until("document.querySelector('.ms-chat .say-in').innerText.includes('Here it is')")
+    olga.page.locator(".ms-chat input[type=file]").first.set_input_files(PAYROLL)
+    olga.page.click(BOX)
+    olga.page.keyboard.type("How much do we ")
+    held, go = late(olga.page, "/netie/dock" if when.startswith("before") else "/netie/room" if when.startswith("while") else "nothing")
+    app.ben = app.join("member", "Ben Member")
+    app.model.room = ["4,000."]
+    olga.page.evaluate("void Co.netie.pulse()")
+    if when == "after that":
+        olga.until("document.querySelector('.ms-chat .ms-name__s').textContent === 'Only you see this'")
+    else:
+        for _ in range(100):
+            if held:
+                break
+            olga.page.wait_for_timeout(50)
+        assert held
+    olga.page.keyboard.type("pay Ben?")  # the box, the file in it and the keyboard are where they were
+    assert olga.page.input_value(BOX) == "How much do we pay Ben?" and olga.page.locator(".ms-chat .say-with .ms-chip").count() == 1
+    olga.page.keyboard.press("Enter")
+    olga.page.wait_for_timeout(300)
+    go()
+    olga.until("document.querySelector('.ms-chat .say-in').innerText.includes('4,000.') && document.querySelector('.ms-chat .ms-name__s').textContent === 'Only you see this'")
+    assert "Here it is" not in olga.talk() and "How much do we pay Ben?" in olga.talk() and olga.page.locator(".ms-chat button.nt-file", has_text="payroll.txt").count() == 1
+    assert said(room(app.ben)) == ["Plan my week", "Here it is."] and "payroll" not in app.ben.get("/crew/docs/files").text
+    assert olga.page.evaluate("location.hash") == "#/messages/netie/me"
+
+
+def test_a_personal_space_that_others_open_too_has_both_chats(app: Joined, win: Any) -> None:
+    ok(app.owner.put("/crew/company/workspace", json={"edition": "personal"}))
+    ben = win(app.ben, **PHONE)
+    ben.go("messages", ".ms-list a")
+    assert ben.rows()[:2] == [("Netie", "Only you see this"), ("Everyone", "Write to everyone here")]
+    ben.page.locator('.ms-list a:has-text("Everyone")').tap()
+    ben.until("document.querySelector('.ms-chat .ms-name__s')?.textContent === 'You, Olga, Ann and Vic'")
+    ben.shot("own-personal-390")
+    words = ben.page.inner_text(".ms-chat") + ben.page.get_attribute(BOX, "placeholder")
+    assert not re.search(r"company|work", words, re.I), words
+    olga = win(app.owner)
+    olga.page.goto(f"{app.base}/app")  # a personal space begins with the chat
+    olga.until("document.querySelector('.ms-chat .ms-name__s')?.textContent === 'Only you see this'")
+
+
+def test_when_the_last_other_one_leaves_there_is_one_chat_again(app: Joined, win: Any) -> None:
+    for who in (app.ann, app.vic):
+        app.owner.delete(f"/crew/signin/people/{person_id(who)}")
+    write(app, app.ben, "Good morning all")
+    olga, other = win(app.owner), win(app.owner)
+    olga.go("messages")
+    other.go("messages/netie")
+    olga.until("document.querySelector('.ms-chat .ms-name__s').textContent === 'Only you see this'")
+    other.until("document.querySelector('.ms-chat .ms-name__s').textContent === 'You and Ben'")
+    olga.page.fill(BOX, "What do we pay")
+    olga.page.keyboard.press("Control+j")  # the panel is the same chat, so it has the same words, and none when they are sent
+    assert olga.page.input_value("#dock textarea") == "What do we pay"
+    app.owner.delete(f"/crew/signin/people/{person_id(app.ben)}")
+    for page in (olga, other):  # my own chat was open in one, the room of everyone in the other
+        page.page.evaluate("Co.netie.pulse()")
+        page.until("document.querySelectorAll('.ms-list a').length === 1 && document.querySelector('.ms-list a').getAttribute('aria-current') === 'true'")
+        page.until("document.querySelector('.ms-chat .ms-name__s').textContent === 'Asks before anything leaves the company' && document.querySelector('.ms-chat .say-in').innerText.includes('Good morning all')")
+        assert "Ben Member" in page.talk()  # whose line it was still stands there
+    assert olga.page.input_value(BOX) == "What do we pay"
+    app.model.room = ["4,000."]
+    olga.write("What do we pay the driver?")
+    assert olga.page.input_value("#dock textarea") == ""
+    olga.until("document.querySelector('.ms-chat .say-in').innerText.includes('4,000.')")
 
 
 def test_what_goes_into_the_panel_is_never_for_everyone(app: Joined, win: Any) -> None:
     """Ben comes while Olga writes to Netie in the panel, and her page does not know of him yet."""
-    for who in (app.ben, app.ann, app.vic):
-        app.owner.delete(f"/crew/signin/people/{person_id(who)}")
+    alone(app)
     olga = win(app.owner)
     olga.go("tasks", ".page--tasks")
     olga.page.keyboard.press("Control+j")
@@ -237,33 +308,6 @@ def test_what_goes_into_the_panel_is_never_for_everyone(app: Joined, win: Any) -
     olga.shot("own-file-1440")
     olga.page.locator("#dock button.nt-file", has_text="payroll.txt").click()  # it stands in this chat only, and opens from it
     olga.page.wait_for_selector("dialog >> text=RM 4,000")
-
-
-def test_half_a_sentence_and_its_file_do_not_go_to_everyone_when_somebody_comes(app: Joined, win: Any) -> None:
-    for who in (app.ann, app.vic):
-        app.owner.delete(f"/crew/signin/people/{person_id(who)}")
-    write(app, app.ben, "Good morning all")
-    olga = win(app.owner)
-    olga.go("messages")
-    olga.until("document.querySelector('.ms-chat .ms-name__s').textContent === 'Only you see this'")
-    assert app.vic.get("/crew/netie/room").status_code == 401
-    app.owner.delete(f"/crew/signin/people/{person_id(app.ben)}")
-    olga.page.evaluate("Co.netie.pulse()")
-    olga.until("document.querySelectorAll('.ms-list a').length === 1 && document.querySelector('.ms-list a').getAttribute('aria-current') === 'true'")
-    olga.until("document.querySelector('.ms-chat .ms-name__s').textContent === 'Asks before anything leaves the company' && document.querySelector('.ms-chat .say-in').innerText.includes('Good morning all')")
-    olga.go("messages/netie")
-    olga.page.locator(".ms-chat input[type=file]").first.set_input_files(PAYROLL)
-    olga.page.fill(BOX, "What do we pay")
-    app.ben = app.join("member", "Ben Again")
-    olga.page.evaluate("Co.netie.pulse()")
-    olga.until("document.querySelector('.ms-chat .ms-name h2').textContent.trim() === 'Everyone' && !document.querySelector('.ms-chat .nt-write textarea').value && !document.querySelector('.ms-chat .say-with .ms-chip')")
-    olga.page.click('.ms-list a:has-text("Netie")')
-    olga.until("document.querySelector('.ms-chat .ms-name__s').textContent === 'Only you see this'")
-    assert olga.page.input_value(BOX) == "What do we pay"
-    olga.page.keyboard.press("Control+j")  # the panel is the same chat, so it has the same words, and none when they are sent
-    assert olga.page.input_value("#dock textarea") == "What do we pay"
-    olga.write("What do we pay Ben?")
-    assert olga.page.input_value("#dock textarea") == ""
 
 
 def test_what_waits_opens_the_chat_where_it_stands(app: Joined, win: Any) -> None:
@@ -350,6 +394,18 @@ def test_the_panel_waits_until_it_is_known_who_is_here(app: Joined, win: Any) ->
     olga.page.wait_for_timeout(900)
     assert not [t for t in olga.page.evaluate("window.panelSaid") if "for all of us" in t]
     assert "Only you see this" in olga.page.inner_text("#dock .dock__top h2")
+
+
+def test_what_is_said_before_the_page_listens_is_there_when_it_does(app: Joined, win: Any) -> None:
+    olga = win(app.owner)
+    held, go = late(olga.page, "/crew/bells")
+    olga.go("messages/netie")
+    olga.until("document.querySelector('.ms-chat .ms-name__s').textContent.startsWith('You')")
+    olga.page.wait_for_timeout(1500)
+    write(app, app.ben, "Quokka, the van is here")
+    assert held and "Quokka" not in olga.talk()
+    go()
+    olga.until("document.querySelector('.ms-chat .say-in').innerText.includes('Quokka')")
 
 
 def test_a_start_that_was_not_told_who_is_here_promises_nothing(app: Joined, win: Any, monkeypatch: pytest.MonkeyPatch) -> None:

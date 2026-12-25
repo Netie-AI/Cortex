@@ -31,6 +31,7 @@ from CortexOS.crew import (
     netie_brain,
     netie_loop,
     questions,
+    suite,
     team_room,
 )
 from CortexOS.crew import llm as llm_mod
@@ -80,10 +81,9 @@ def people(data_dir: Path) -> list[dict[str, Any]]:
 
 def several(data_dir: Path) -> bool:
     """More than one person can sign in here. Then each has a chat of their own with Netie, and beside it is the room of
-    everyone. One person alone, and a personal space, have the one chat with Netie."""
-    from CortexOS.crew import edition  # it imports this module
-
-    return len(people(data_dir)) > 1 and edition.of(data_dir, companies.current()) != "personal"
+    everyone. One person alone has the one chat with Netie. Who can open the space decides, not whether it is called
+    business or personal: that is only how it looks (``edition.py``)."""
+    return len(people(data_dir)) > 1
 
 
 def person() -> Person:
@@ -287,7 +287,9 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
         return str(rows[0]["id"]) if rows else data.make_room(NETIE, COMPANY_ROOM)
 
     def space_for(thread: str, me: Person) -> tuple[str, bool]:
-        """The chat that is meant, and whether it is private. Who only reads has nothing to ask Netie, so there is no chat of their own."""
+        """The chat that is meant, and whether it is private. ``me`` is where this person is alone with Netie: a chat of their own,
+        or the one chat there is while nobody else is here. That is decided now, whatever the page still shows. Who only reads has
+        nothing to ask Netie, so there is no chat of their own."""
         if thread == MINE:
             thread = data.own_chat(me.id, NETIE) if me.role != "viewer" and several(crew.settings.data_dir) else ""
         if not thread:
@@ -320,16 +322,17 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             noted.setdefault(r["source_ref"], []).append({"id": r["id"], "text": r["text"]})
         out: list[dict[str, Any]] = []
         done: list[dict[str, Any]] = []
+        used: list[tuple[str, dict[str, Any]]] = []
         began: Any = None
         for m in crew.store.list_messages(space, limit=10_000)[-SHOWN * 6 :]:
             if m["id"] in later:
                 continue
             row = {"id": m["id"], "seq": m["seq"], "at": m["created_at"], "text": m["content"], "me": False}
             if m["role"] == "tool":
-                _add(done, m)
+                _add(done, m, used)
                 continue
             if m["role"] == "user":
-                done, began = [], m["created_at"]
+                done, used, began = [], [], m["created_at"]
                 by = writers.get(m["id"], {"person_id": ALONE, "name": ALONE})
                 row |= {"kind": "person", "who": by["name"], "me": by["person_id"] == me.id, "noted": noted.get(m["id"], [])}
                 if sent := _SENT.search(row["text"]):
@@ -344,8 +347,8 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             elif m["role"] == "assistant":
                 text, _cut = team_room._said(m["content"])
                 start, end = team_room._when(began), team_room._when(m["created_at"])
-                row |= {"kind": "netie", "who": NETIE, "text": _FILE.sub("", text).strip(), "files": list(dict.fromkeys(_FILE.findall(m["content"]))), "did": done[-20:], "seconds": max(0, int((end - start).total_seconds())) if start and end else 0}
-                done = []
+                row |= {"kind": "netie", "who": NETIE, "text": _FILE.sub("", text).strip(), "files": list(dict.fromkeys(_FILE.findall(m["content"]))), "did": done[-20:], "asked": suite.asked(used, text), "seconds": max(0, int((end - start).total_seconds())) if start and end else 0}
+                done, used = [], []
             elif m["role"] == "system":
                 words = next((w for pattern, w in team_room._NOTES if pattern.search(m["content"] or "")), "")
                 if not words:
@@ -356,11 +359,13 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             out.append(row)
         return out[-SHOWN:]
 
-    def _add(done: list[dict[str, Any]], m: dict[str, Any]) -> None:
-        """One finished step, with a tick or a cross. The same one twice in a row is one."""
+    def _add(done: list[dict[str, Any]], m: dict[str, Any], used: list[tuple[str, dict[str, Any]]] | None = None) -> None:
+        """One finished step, with a tick or a cross. The same one twice in a row is one. ``used`` keeps each that worked, with what it was given."""
         meta = m.get("meta") or {}
-        tool = str(meta.get("tool") or "").split(".")[-1]
-        line = helper_chat.did(tool, meta.get("args") if isinstance(meta.get("args"), dict) else {}, str(m["content"] or ""))
+        tool, args = str(meta.get("tool") or "").split(".")[-1], meta.get("args") if isinstance(meta.get("args"), dict) else {}
+        line = helper_chat.did(tool, args, str(m["content"] or ""))
+        if used is not None and line and line["ok"]:
+            used.append((tool, args))
         if line and not (done and done[-1]["text"] == line["text"] and done[-1]["ok"] == line["ok"]):
             done.append(line)
 
@@ -437,8 +442,6 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             me = person()
             space, private = space_for(str(body.get("thread") or ""), me)
             loop = netie_loop.current()
-            if body.get("alone") is True and not private and several(crew.settings.data_dir):  # the page was drawn while one person worked here
-                raise HTTPException(409, "Others can read this chat now, so your message was not sent. Your own chat with Netie stands over it.")
             before = messages(space, me)
             last = next((m for m in reversed(before) if m["kind"] in {"person", "netie"}), None)
             answering = private or not several(crew.settings.data_dir) or wants_netie(text, [p["name"] for p in people(crew.settings.data_dir) if p["id"] != me.id], last, loop.brain.clock())
@@ -637,11 +640,11 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
         """For the panel beside every page: Netie's state, what waits, and what to ask here."""
         with _plain_errors():
             loop, me = netie_loop.current(), person()
-            waiting, here = loop.cards(me, state="ready"), several(crew.settings.data_dir)
-            apart = here and me.role != "viewer"  # a chat of their own beside the room of everyone
-            space, mine = the_room(), data.own_chat(me.id, make=False) if apart else ""
-            chats = [glance(MINE, mine, me, [c for c in waiting if c["private"]])] if apart else []
-            chats.append(glance("", space, me, [c for c in waiting if not c["private"] or not chats]))
+            waiting, here, writes = loop.cards(me, state="ready"), several(crew.settings.data_dir), me.role != "viewer"
+            space, mine = the_room(), data.own_chat(me.id, make=False) if here and writes else ""
+            chats = [glance(MINE, mine if here else space, me, [c for c in waiting if c["private"] or not here])] if writes else []
+            if here:  # the room of everyone
+                chats.append(glance("", space, me, [c for c in waiting if not c["private"]]))
             busy = next((c["doing"] for c in chats if c["doing"]), "") or loop.busy(me)
             return {
                 "space_id": space, "mine": mine, "several": here, "chats": chats, "state": "thinking" if busy else "ready" if waiting else "still", "doing": busy,

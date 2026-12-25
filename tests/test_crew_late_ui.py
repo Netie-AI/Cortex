@@ -121,3 +121,71 @@ def test_a_panel_that_stays_open_is_filled_again_and_keeps_half_a_sentence(app: 
     slow.go()
     page.wait_for_selector("#dock >> text=Kasturi pays late.")
     assert page.input_value("#dock textarea") == "And who pays"
+
+
+# -- words that somebody is writing -------------------------------------------------------------------------------
+
+
+def test_the_next_task_can_be_written_while_the_first_is_saved(app: Joined, browser: Any) -> None:  # noqa: F811
+    """The box was emptied when the answer came, together with what had been written into it by then."""
+    page = Seen(app, browser, app.owner).go("#/tasks", ".page--tasks")
+    slow = Slow(page, "/crew/company/tasks", "POST")
+    page.fill("#quick", "Order the lamps")
+    page.press("#quick", "Enter")
+    slow.asked()
+    assert page.input_value("#quick") == ""
+    page.locator("#quick").press_sequentially("Pay the electrician tomor")
+    slow.go()
+    page.wait_for_selector("#page >> text=Order the lamps")
+    page.wait_for_timeout(600)
+    assert page.input_value("#quick") == "Pay the electrician tomor"
+    page.locator("#quick").press_sequentially("row")
+    page.locator(".when-chip:visible").wait_for()
+
+
+def test_a_task_that_was_not_saved_is_in_its_box_again(app: Joined, browser: Any) -> None:  # noqa: F811
+    page = Seen(app, browser, app.owner).go("#/tasks", ".page--tasks")
+    page.route("**/crew/company/tasks", lambda r: r.fulfill(status=503, json={"detail": "Not now."}) if r.request.method == "POST" else r.continue_())
+    page.fill("#quick", "Order the lamps")
+    page.press("#quick", "Enter")
+    page.wait_for_selector("text=Not now.")
+    assert page.input_value("#quick") == "Order the lamps"
+
+
+def test_half_a_note_stays_when_the_page_is_drawn_again(app: Joined, browser: Any) -> None:  # noqa: F811
+    """Ticking a task on the same page drew it anew, and the note that was not added yet was gone."""
+    customer = company.live.create("accounts", {"name": "Kasturi Trading"}, "Olga")
+    company.live.create("tasks", {"title": "Send the offer", "account_id": customer["id"]}, "Olga")
+    page = Seen(app, browser, app.owner).go("#/customers/" + customer["id"], "[data-k=note]")
+    page.fill("[data-k=note]", "They want to pay in")
+    page.locator("#page .dotbtn").first.click()
+    page.wait_for_timeout(1200)
+    assert page.input_value("[data-k=note]") == "They want to pay in"
+    page.locator("[data-k=note]").press_sequentially(" March")
+    page.get_by_role("button", name="Add note").click()
+    page.wait_for_selector(".story >> text=They want to pay in March")
+    assert page.input_value("[data-k=note]") == ""
+
+
+def test_what_netie_was_taught_leaves_the_box(app: Joined, browser: Any) -> None:  # noqa: F811
+    page = Seen(app, browser, app.owner).go("#/netie/known", "[data-k=teach]")
+    page.fill("[data-k=teach]", "Ben Ooi looks after the stock")
+    page.press("[data-k=teach]", "Enter")
+    page.wait_for_selector(".nt-k__t >> text=Ben Ooi looks after the stock")
+    page.wait_for_timeout(400)
+    assert page.input_value("[data-k=teach]") == ""
+
+
+# -- a page that stands before other programs have answered -------------------------------------------------------
+
+
+def test_care_stands_before_its_checks(app: Joined, browser: Any) -> None:  # noqa: F811
+    page = Seen(app, browser, app.owner).go("#/tasks", ".page--tasks")
+    slow = Slow(page, "/care/health")
+    page.evaluate("location.hash = '#/care'")
+    slow.asked()
+    page.wait_for_selector(".page--care >> text=Your data", timeout=4000)
+    assert "Looking at every part" in page.inner_text(".page--care .head")
+    slow.go()
+    page.wait_for_selector(".care-check")
+    assert not page.locator(".care-bones").count()

@@ -4,6 +4,8 @@
 
    Co.suite.menu()           lines for Look.menu, the apps first
    Co.suite.url              (id, path): the address of another app, by the name this person came in by; "" when it is not in the list
+   Co.suite.dms(figures)     "Open in DMS" for figures, each {name, question, space}: null when there is no question, or no DMS in the list.
+                             Without figures: the same words unseen, to keep their place while the figures are on their way
    Co.suite.care()           a section for the Care page, for an owner */
 (() => {
   const { h, btn, api, svg } = Co;
@@ -20,14 +22,27 @@
   const tile = (id, cls = "") => h("i", { class: "sw__i" + cls, "aria-hidden": "true" }, svg("svg", { viewBox: "0 0 24 24", class: "ico" }, svg("path", { d: ICON[id] })));
 
   /* ---- the list ---- */
-  const S = { here: "crew", apps: [], can: {} }; let busy = null;
-  const load = () => busy ??= api("/suite").then((got) => { Object.assign(S, got); for (const a of S.apps) fill(a); }, () => { /* what was known stays */ }).finally(() => { busy = null; });
+  const S = { here: "crew", apps: [], can: {} }, LATE = new Set(); let busy = null, known = false;
+  const load = () => busy ??= api("/suite").then((got) => { Object.assign(S, got); for (const a of S.apps) fill(a); }, () => { /* what was known stays */ }).finally(() => { busy = null; known = true; for (const show of LATE) show(); LATE.clear(); });
   const other = (id) => S.apps.find((a) => a.id === id && a.id !== S.here);
   /* Somebody who came in by another name of the same machine (its number, a cable) goes on by that name. */
   function way(url) {
     const mine = S.apps.find((a) => a.id === S.here), to = new URL(url), home = mine && new URL(mine.url).hostname;
     if (home && to.hostname === home && home !== location.hostname) { to.protocol = location.protocol; to.hostname = location.hostname; }
     return to.href;
+  }
+
+  /* ---- from a figure to its question in DMS: <dms>/#ask=<question>&space=<id>. Only a link: the person presses there to ask ---- */
+  const LONGEST = 2000, enc = encodeURIComponent, beside = (href) => ({ href, target: "_blank", rel: "noopener noreferrer" });   /* Crew stays open next to it */
+  function asking(f) { const dms = way(other("dms").url), all = new URL(`#ask=${enc(f.question.trim())}${f.space ? "&space=" + enc(f.space) : ""}`, dms).href; return all.length > LONGEST ? dms : all; }
+  function dms(figures) {
+    if (known && !other("dms")) return null; if (!figures) return h("span", { class: "in-dms", "data-late": "" }, "Open in DMS");
+    const some = [...new Map(figures.filter((f) => f.question?.trim()).map((f) => [f.question.trim(), f])).values()]; if (!some.length) return null;
+    const one = some.length === 1 && some[0], words = h("span"), ask = () => Look.menu(el, some.map((f) => ({ text: f.name, run: () => h("a", beside(asking(f))).click() })), { title: words.textContent });
+    const el = one ? h("a", { class: "in-dms", title: one.question }, words, Look.icon("open")) : h("button", { type: "button", class: "plain in-dms", "aria-haspopup": "menu", onclick: ask }, words, Look.icon("open"));
+    /* While the list is on its way the words keep their place and are not seen, so nothing moves when it comes. */
+    const show = () => { const there = other("dms"); el.toggleAttribute("data-late", !there); words.textContent = "Open in " + (there?.name || "DMS"); if (one && there) for (const [k, v] of Object.entries({ ...beside(asking(one)), "aria-label": `${words.textContent}: ${one.name}` })) el.setAttribute(k, v); };
+    show(); if (!known) LATE.add(show); return el;
   }
 
   /* ---- the menu ---- */
@@ -145,5 +160,5 @@
     load(); handed();
   });
 
-  Co.suite = { menu, load, care, tile, url: (id, path = "") => { const a = other(id); return a ? new URL(path, way(a.url)).href : ""; }, get apps() { return S.apps; } };
+  Co.suite = { menu, load, care, tile, dms, url: (id, path = "") => { const a = other(id); return a ? new URL(path, way(a.url)).href : ""; }, get apps() { return S.apps; } };
 })();

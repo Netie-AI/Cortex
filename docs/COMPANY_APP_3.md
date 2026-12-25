@@ -78,7 +78,9 @@ One set of work, three views that share selection and edits: **Network**, **Gant
   (`thread=me`, `bot_profiles.own`, made when it is first opened). Nobody else reads it, and every way to ask Netie leads there. The
   company room is called "Everyone": everybody writes there and sees who said what. Netie answers there when it is named or
   right after its own answer. Under a line it stayed out of, whoever wrote it can press "Ask Netie" (`POST /crew/netie/room/ask`). One person
-  alone, and a personal space, have the company room as the one chat "Netie". Private threads stay behind Netie's name. It
+  alone has the company room as the one chat "Netie". Who can open the space decides, not whether it is called business or personal.
+  The page always asks for `me`, and the server says at each question which chat that is, so nothing that is on its way when somebody
+  joins reaches them. A file sent in a private chat stays in it and is not put into Files. Private threads stay behind Netie's name. It
   brings in helpers (the team room) when the work is big.
 - **What Netie knows** is a page the person can read, correct and delete: facts about the company, how this person likes things,
   words they use, who does what. Each has where it came from, when, and is replaced when it becomes wrong. Never passwords,

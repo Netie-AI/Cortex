@@ -720,6 +720,7 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/care/door/support` | POST | `care_routes.py` |
 | `/crew/care/doors/{profile}` | DELETE, POST | `care_routes.py` |
 | `/crew/care/guide/{topic}` | GET | `care_routes.py` |
+| `/crew/care/health` | GET | `care_routes.py` |
 | `/crew/care/proposals/{number}` | POST | `care_routes.py` |
 | `/crew/care/versions/look` | POST | `care_routes.py` |
 | `/crew/care` | GET | `care_routes.py` |

@@ -1,6 +1,7 @@
 "use strict";
-/* Netie: its chats, the drafts it has ready, what it knows, its workflows and its instructions. Where more than one person can sign
-   in, each has a chat of their own with it (thread "me"), and the room of the company is the room of everyone beside it.
+/* Netie: its chats, the drafts it has ready, what it knows, its workflows and its instructions. Everybody is alone with it in one
+   chat (thread "me"), and the server decides at each question which one that is: the one chat there is while nobody else can sign in,
+   and from then on one of their own. Then the room of the company (no thread) is the room of everyone beside it.
    The server sends plain words. Everything goes in as text nodes; nothing here writes markup.
    Pages: #/netie, #/netie/known, #/netie/work, #/netie/rules, #/netie/limits, #/netie/t/<private thread>. */
 (() => {
@@ -127,36 +128,31 @@
   /* ---- the talk: my own chat, the room, a private thread, or the dock. One class, two sizes. Its parts are those of every chat (co-say.js) ---- */
   class Talk {
     constructor({ thread = "", small = false } = {}) {
-      const T = Co.say, talk = this; Object.assign(this, { T, room: thread, small, lines: new Map(), cards: new Map(), view: null, of: null, own: [], words: "", mark: "", came: false }); this.box = this.key;
+      const T = Co.say, key = !thread ? "netie/all" : thread === "me" ? "netie" : "netie/t/" + thread; Object.assign(this, { T, key, thread, small, lines: new Map(), cards: new Map(), view: null, own: [], words: "", mark: "", came: false });
       this.log = new T.Log({ cls: "nt-log", label: this.title, end: () => this.saw() });
       this.next = new T.Next({ base: () => "/bots/" + enc(this.view.space_id), busy: () => this.busy, back: (t) => this.write.fill(t, { add: true }), told: () => this.load().catch(() => {}) });
-      this.write = new T.Box({ get key() { return talk.box; }, k: small ? "dock-say" : "room-say", cls: "nt-write", place: this.hint, next: this.next, send: (m) => this.send(m), works: () => this.busy && !!(this.view?.run_id || this.own.some((m) => m.asks)), stop: () => this.halt(), can: () => this.can() });
+      this.write = new T.Box({ key, k: small ? "dock-say" : "room-say", cls: "nt-write", place: this.hint, next: this.next, send: (m) => this.send(m), works: () => this.busy && !!(this.view?.run_id || this.own.some((m) => m.asks)), stop: () => this.halt(), can: () => this.can() });
       this.el = h("section", { class: "nt-talk" + (small ? " nt-talk--small" : "") }, this.log.el, h("div", { class: "nt-foot" }, this.next.el, this.write.el)); Look.onMenu(this.log.in, (el) => el.menu?.(), "[data-say]");
     }
     get say() { return this.write.text; }
-    /* The panel is where I am alone with Netie: my own chat, where others work here too. */
-    get thread() { return this.small && Co.myNetie().endsWith("/me") ? "me" : this.room; }
-    /* Whose half-written words these are. What was written to Netie alone stays with my own chat, also when a second person comes. */
-    get key() { return this.all ? "netie/all" : this.thread && this.thread !== "me" ? "netie/t/" + this.thread : "netie"; }
     /* The room of everyone: people write to each other, and Netie answers when it is asked. */
-    get all() { return !this.thread && !!(this.view ? this.view.several : Co.several); }
-    get title() { return this.all ? "Everyone" : this.thread ? "Only you and Netie" : "Chat with Netie"; }
+    get all() { return !this.thread; }
+    get title() { return this.all ? "Everyone" : "Only you and Netie"; }
     get hint() { return this.all && !this.small ? `${this.T.phone() ? "To" : "Write to"} everyone, @Netie to ask` : this.small ? "Ask Netie" : "Write to Netie"; }
-    /* Several people write here, so each line says whose it is. */
-    get many() { const v = this.view; return !this.thread && !!v && v.people.some((n) => n !== v.me.name); }
+    /* Several people write here, or did, so each line says whose it is. */
+    get many() { const v = this.view; return this.all || !!v && !v.private && v.messages.some((m) => m.kind === "person" && !m.me); }
     get busy() { return !!(this.view?.doing || this.own.some((m) => m.asks && (m.state === "sending" || m.state === "sent"))) && !this.halted; }
     can() { return [Co.jobs && { title: "Make a job", what: "A plan first, then a few helpers at once", icon: "board", run: () => { const t = this.say.value.replace(/^\/\S*\s*/, ""); this.write.fill(""); Co.jobs.make(t, { room: this.view?.space_id || "" }); } }].filter(Boolean); }
     /* One reading at a time. Who asks while one runs gets the next one: it holds what is true from now on, and nobody goes on without a room. */
     load() { return this.busy_ ? this.next_ ??= this.busy_.catch(() => {}).then(() => { this.next_ = null; return this.load(); }) : this.busy_ = this.read().finally(() => { this.busy_ = null; }); }
     async read() {
       try {
-        const to = this.thread, v = await api("/netie/room" + (to ? "?thread=" + enc(to) : ""), this.view ? { cache: "no-store" } : {}), other = this.view && this.view.space_id !== v.space_id;
-        who(v.several, this); if (this.thread !== to) return await this.read();
-        if (other) { this.lines.clear(); this.cards.clear(); this.view = null; }   /* a second person came to work here, so "me" is a chat of my own now */
-        const had = this.view, knew = new Set((had?.messages || []).map((m) => m.id)), fresh = v.messages.filter((m) => m.kind !== "note" && !m.me && (had ? !knew.has(m.id) : v.seen && m.seq > v.seen)); this.view = v; this.of = to; if (this.box !== this.key) { this.box = this.key; this.write.turn(); } if (!v.doing) this.words = ""; this.say.placeholder = this.hint; this.log.box.setAttribute("aria-label", this.title); if (other && this.off) this.hear();
+        const v = await api("/netie/room" + (this.thread ? "?thread=" + enc(this.thread) : ""), this.view ? { cache: "no-store" } : {}), other = this.view && this.view.space_id !== v.space_id; who(v.several, this);
+        if (other) { this.lines.clear(); this.cards.clear(); this.view = null; }   /* somebody else came, so "me" is a chat of my own now, or the last one left */
+        const had = this.view, knew = new Set((had?.messages || []).map((m) => m.id)), fresh = v.messages.filter((m) => m.kind !== "note" && !m.me && (had ? !knew.has(m.id) : v.seen && m.seq > v.seen)); this.view = v; if (!v.doing) this.words = ""; this.say.placeholder = this.hint; this.log.box.setAttribute("aria-label", this.title); if (other && this.off) this.hear();
         if (fresh.length && !this.mark && (!had || this.came || document.hidden || !(this.log.pinned || this.log.waits))) this.mark = fresh[0].id; this.came = false; if (had && !this.log.pinned) this.log.fresh += fresh.length; this.draw();
         if (!had) { const at = this.mark && this.lines.get("new")?.el; if (at && !this.small) this.log.show(at); else this.log.follow(); } else if (fresh.length && this.log.pinned) { this.log.tail = (this.mark === fresh[0].id && !this.small && this.lines.get("new") || this.lines.get(fresh[0].id))?.el; this.log.settle(); } this.changed?.(v); this.saw();
-      } catch (e) { if (!this.view || this.of !== this.thread) throw e; }
+      } catch (e) { if (!this.view) throw e; }
     }
     saw() { const v = this.view; if (!v || document.hidden || !this.log.box.isConnected || !(this.log.pinned || this.log.atEnd()) || (this.told || 0) >= v.seq || v.seen >= v.seq || this.T.viewer()) return; this.told = v.seq; post_(`/bots/${enc(v.space_id)}/seen`, { seq: v.seq }).catch(() => {}); }
     show(id) { const el = document.getElementById(id)?.closest(".say-in > *"); if (el) this.log.show(el); }
@@ -167,7 +163,7 @@
       const noted = (m.noted || []).map((k) => h("p", { class: "nt-noted" }, this.view.private ? "Netie remembers for you: " : "Netie will remember: ", h("b", {}, k.text), " ", h("button", { type: "button", class: "plain", onclick: () => Co.act(async () => { await post(`/known/${k.id}/undo`); said("Taken out again"); this.load(); }) }, "Undo"))), foot = T.foot(Co.stamp(m.at), acts, el);
       const files = (m.files || []).map((f) => link("Open the file", f, "btn btn--small")), head = many && !m.me && !near && h("p", { class: "nt-m__h" }, h("b", {}, m.kind === "netie" ? "Netie" : name(m.who)));
       el.className = "nt-m" + (m.kind === "netie" ? " nt-m--netie" : m.me ? " nt-m--me" : "") + (near ? " is-near" : "") + (many || m.me ? "" : " is-bare");
-      if (m.kind === "netie") return Co.add(el, [many && (near ? h("i") : tileOf("still", 26)), h("div", {}, head, T.steps(m.did, m.seconds), h("div", { class: "ms-said__t" }, T.rich(m.text)), files.length > 0 && h("div", { class: "acts" }, files), foot, !this.small && Co.skills?.under(this.view?.space_id, m.id))]);
+      if (m.kind === "netie") return Co.add(el, [many && (near ? h("i") : tileOf("still", 26)), h("div", {}, head, T.steps(m.did, m.seconds), h("div", { class: "ms-said__t" }, T.rich(m.text)), files.length > 0 && h("div", { class: "acts" }, files), Co.suite.dms(m.asked || []), foot, !this.small && Co.skills?.under(this.view?.space_id, m.id))]);
       return Co.add(el, [m.me ? null : near ? h("i") : face(m.who), h("div", {}, head, m.text && h("div", { class: "nt-m__t" }, T.mine(m.text)), m.sent?.length > 0 && h("p", { class: "nt-files" }, m.sent.map((f) => f.id ? h("a", { class: "nt-file", href: "#/docs/file/" + enc(f.id) }, Look.icon("file"), f.name) : f.path ? h("button", { type: "button", class: "nt-file", onclick: () => Co.act(() => Co.chat.openFile(this.view.space_id, f)) }, Look.icon("file"), f.name) : h("span", { class: "nt-file" }, f.name))), can && m.me && (m.waits ? h("p", { class: "nt-m__s" }, "Netie reads it next") : last && m.quiet && h("p", { class: "nt-m__s" }, h("button", { type: "button", class: "plain", onclick: (e) => { e.currentTarget.disabled = true; this.ask(m); } }, "Ask Netie"))), foot, noted)]);
     }
     /* Netie stayed out of a line of mine in the room of everyone. One press asks it, and the line stays where it is. */
@@ -207,27 +203,25 @@
       return this.keep("hello", this.title, () => {
         const personal = Co.edition === "personal", ideas = h("div", { class: "ms-ideas" }), show = (xs) => ideas.replaceChildren(...xs.map((x) => h("button", { type: "button", onclick: () => this.send({ text: x.text, files: [] }) }, Look.icon(x.icon), h("span", {}, h("b", {}, x.text), x.from && h("small", {}, x.from)), Look.icon("send"))));
         if (!this.small && !this.all && !this.T.viewer()) { if (personal) show([["Help me plan today", "date"], ["Add a task for tomorrow", "tasks"], ["Write a note from what I say next", "note"]].map(([text, icon]) => ({ text, icon }))); else { let tries = 0; const ask = async () => { const got = await api(`/bots/${enc(this.view.space_id)}/ideas`).catch(() => ({ ideas: [] })); show(got.ideas); if (got.soon && tries++ < 6 && !this.view.messages.length) setTimeout(ask, 1500 + tries * 700); }; ask(); } }
-        return h("div", { class: "ms-hello" }, this.all ? h("span", { class: "ms-all ms-all--big" }, Look.icon("helpers")) : tileOf("still", 44), h("h3", {}, this.small || this.view.own ? "What do you need?" : this.thread ? "Only you and Netie are here" : personal ? "What is on your mind?" : this.all ? "Everyone reads this" : "What should we start with?"), h("p", { class: "mute" }, this.all ? "Write to the people who work here. Netie answers when you name it." : this.view.own ? "Only you see this chat. Netie never sends anything by itself." : this.thread ? "What you write here goes to the rest of the company only when you say yes to it." : personal ? "Ask, plan or note something down. Netie never sends anything by itself." : "Netie prepares work it has seen you do, and never sends anything by itself."), ideas);
+        return h("div", { class: "ms-hello" }, this.all ? h("span", { class: "ms-all ms-all--big" }, Look.icon("helpers")) : tileOf("still", 44), h("h3", {}, this.all ? "Everyone reads this" : this.small || this.view.own ? "What do you need?" : this.view.private ? "Only you and Netie are here" : personal ? "What is on your mind?" : "What should we start with?"), h("p", { class: "mute" }, this.all ? "Write to the people here. Netie answers when you name it." : this.view.own ? "Only you see this chat. Netie never sends anything by itself." : this.view.private ? "What you write here goes to others only when you say yes to it." : personal ? "Ask, plan or note something down. Netie never sends anything by itself." : "Netie prepares work it has seen you do, and never sends anything by itself."), ideas);
       });
     }
     about(c) { this.where = c?.name ? { kind: c.kind, name: c.name, id: c.id } : null; }
     send({ text, files }) {
-      const m = { id: "own" + ++ownN, text, files, where: this.where, state: "", why: "", names: [], alone: !this.all };   /* alone: written where nobody else reads, and it goes nowhere else */
-      m.asks = !this.all || /\bnetie\b/i.test(text); m.knew = this.view && new Set([...this.view.messages, ...this.view.next].map((x) => x.id)); this.mark = ""; this.own.push(m); return this.give(m, true);
+      const m = { id: "own" + ++ownN, text, files, where: this.where, state: "", why: "", names: [] }; m.asks = !this.all || /\bnetie\b/i.test(text); m.knew = this.view && new Set([...this.view.messages, ...this.view.next].map((x) => x.id)); this.mark = ""; this.own.push(m); return this.give(m, true);
     }
     async give(m, first) {
       m.lost = this.own.slice(0, this.own.indexOf(m)).some((x) => x.lost); m.next = !m.lost && this.busy && m.asks; this.halted = false; m.state = m.lost ? "failed" : "sending"; m.why = ""; this.draw();
       if (first) { if (this.lines.has(m.id)) this.log.lead(this.lines.get(m.id).el); else this.log.follow(); } if (m.lost) { this.T.lost(this, true); return; }
-      let to = this.thread;
       try {
-        let text = m.text; if (this.of !== this.thread || m.files.length) await this.load(); to = this.thread;   /* a file goes only where it is known who reads it */
-        if (!m.alone || !this.all) for (const f of m.files.slice(m.names.length)) m.names.push((await api(`/bots/${enc(this.view.space_id)}/files?name=${enc(f.name)}`, { method: "POST", body: f })).path);
+        let text = m.text; if (!this.view) await this.load();
+        for (const f of m.files.slice(m.names.length)) m.names.push((await api(`/bots/${enc(this.view.space_id)}/files?name=${enc(f.name)}${this.all || this.view.private ? "" : "&alone=true"}`, { method: "POST", body: f })).path);
         if (m.names.length) text = `${text || this.bare}\n\nFiles: ${m.names.join(", ")}`;
         if (m.where) text += `\n\n(About ${m.where.name}${m.where.id ? ", " + m.where.id : ""})`;
-        const got = await post("/room", { text, thread: to, alone: m.alone }); m.state = "sent"; m.sent = got.id; m.asks = got.answering; this.draw();
+        const got = await post("/room", { text, thread: this.thread }); m.state = "sent"; m.sent = got.id; m.asks = got.answering; this.draw();
         if (got.refused.length) said(`Not remembered. ${got.refused[0]} Your message still stands here.`); else if (got.problem) said(got.problem);
         await this.load().catch(() => {}); if (this.halted && this.view?.run_id) await this.halt(); this.own = this.own.filter((x) => x !== m); this.draw();
-      } catch (e) { if (m.state === "sent") { this.own = this.own.filter((x) => x !== m); this.draw(); return; } if (e.status === 409) { await this.load().catch(() => {}); if (this.thread !== to) { m.names = []; return this.give(m); } }   /* others work here now, and the panel is my own chat */
+      } catch (e) { if (m.state === "sent") { this.own = this.own.filter((x) => x !== m); this.draw(); return; } if (e.status === 409 && !m.again) { m.again = true; m.names = []; await this.load().catch(() => {}); return this.give(m); }   /* somebody came while a file was on its way: it goes to the chat that is mine alone */
         m.state = "failed"; m.next = false; m.lost = e.status === 0; m.why = e.message; this.draw(); if (m.lost) this.T.lost(this); }
     }
     async halt() { const id = this.view?.run_id; this.halted = true; this.draw(); if (!id) return; try { await api(`/runs/${enc(id)}/cancel`, { json: {} }); } catch (e) { said(e.message); } await this.load(); this.halted = false; this.draw(); }
@@ -243,7 +237,8 @@
   const live = (() => {
     const ears = new Set(), lines = new Map(), stay = new Set(), rang = new Set(); let wait = 0;
     const ring = (space) => { rang.add(space); if (wait) return; wait = setTimeout(() => { const now = new Set(rang); wait = 0; rang.clear(); for (const f of [...ears]) if (!f.space || now.has(f.space)) f(); }, 250); };
-    const listen = (space) => { const s = Co.stream(`/crew/spaces/${enc(space)}/events`); for (const e of ["message", "agent", "run", "netie", "confirm", "question", "read", "resync"]) s.addEventListener(e, () => { if (e === "message") for (const f of ears) f.spoke?.(space); ring(space); }); s.addEventListener("delta", (e) => { const t = JSON.parse(e.data).text || ""; for (const f of ears) f.words?.(space, t); }); return s; };
+    /* What was said before the line stood was heard by nobody. When it took a while the chat is read once more. */
+    const listen = (space) => { const born = performance.now(), s = Co.stream(`/crew/spaces/${enc(space)}/events`); s.onopen = (e) => { if (!e.data && performance.now() - born > 200) ring(space); }; for (const e of ["message", "agent", "run", "netie", "confirm", "question", "read", "resync"]) s.addEventListener(e, () => { if (e === "message") for (const f of ears) f.spoke?.(space); ring(space); }); s.addEventListener("delta", (e) => { const t = JSON.parse(e.data).text || ""; for (const f of ears) f.words?.(space, t); }); return s; };
     const open = (space) => { if (space && !lines.has(space)) lines.set(space, listen(space)); };
     const on = (f, space) => { open(space); ears.add(f); return () => { ears.delete(f); if (space && !stay.has(space) && ![...ears].some((x) => x.space === space)) { lines.get(space)?.close(); lines.delete(space); } }; };
     return { ears, on, open(space) { if (space) stay.add(space); open(space); } };
@@ -257,6 +252,7 @@
   new MutationObserver(() => { const t = document.querySelector(".nt-top .switch"), a = t?.querySelector("[aria-current]"); if (a && t.scrollWidth > t.clientWidth && !t.dataset.set) { t.dataset.set = "1"; t.scrollLeft = a.offsetLeft - t.offsetLeft - 60; } }).observe(document.documentElement, { childList: true, subtree: true });
   const again = () => Co.refresh();
   const change = (fn, words) => Co.act(async () => { const r = await fn(); if (words) said(words); await again(); return r; });
+  const send = (box, fn, words) => { const text = box.value.trim(); if (!text) return; const back = Co.sent(box); change(() => fn(text).catch((x) => { back(); throw x; }), words); };
 
   const KIND = { fact: ["About the company", "Where the warehouse is, when you close, what you sell"], person: ["Who does what", "Ben looks after the stock"], word: ["Words you use", "PO means purchase order"], preference: ["How people like it", "Amounts in RM first"] };
   async function knownPage(el, r) {
@@ -270,7 +266,7 @@
         h("div", { class: "nt-k__do" }, past ? btn("Put back", () => change(() => post(`/known/${k.id}/undo`), "Put back"), { class: "btn--small btn--quiet" }) : [!k.private && !shaped && btn("Correct", fix, { class: "btn--small btn--quiet" }), btn("Take out", () => Co.act(async () => { await api("/netie/known/" + k.id, { method: "DELETE" }); said("Taken out", { text: "Undo", run: () => change(() => post(`/known/${k.id}/undo`)) }); await again(); }), { class: "btn--small btn--quiet" })]));
     };
     el.append(top("known"), h("div", { class: "nt-doc" }, Co.head("What Netie knows", "Everything here was said by a person. Correct it or take it out, and the next draft follows."),
-      h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); if (input.value.trim()) change(() => post("/known", { text: input.value.trim() }), "Netie will remember that"); } }, input, h("button", { type: "submit", class: "btn btn--main" }, "Remember")),
+      h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); send(input, (text) => post("/known", { text }), "Netie will remember that"); } }, input, h("button", { type: "submit", class: "btn btn--main" }, "Remember")),
       Object.entries(KIND).map(([k, [head, hint]]) => { const mine = all.filter((x) => x.kind === k); return h("section", { class: "part" }, h("h2", {}, head), mine.length ? h("ul", { class: "nt-list" }, mine.map(row)) : h("p", { class: "mute nt-hint" }, `Nothing yet. For example: ${hint}.`)); }),
       h("p", { class: "nt-end" }, h("button", { type: "button", class: "plain", onclick: () => Co.setFilter({ old: old ? "" : "1" }) }, old ? "Hide what was replaced" : "Show what was replaced"), now.length > 0 && h("span", { class: "mute" }, " Passwords, keys, health and private life are never kept."))));
   }
@@ -285,7 +281,7 @@
         lineMap(f.picture),
         p && h("div", { class: "nt-offer" }, h("h3", {}, "Your change"), h("ul", {}, p.changed.map((x) => h("li", {}, x))), h("div", { class: "acts" }, btn("Keep the change", () => keep(true), { class: "btn--main" }), btn("Leave it as it was", () => keep(false), { class: "btn--quiet" }))),
         f.preferences.length > 0 && h("p", { class: "nt-uses" }, "Learned from your answers: ", f.preferences.map((k, i) => [i > 0 && ", ", h("b", {}, k.text), ` (${date(k.at)})`])),
-        h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); if (words.value.trim()) Co.act(async () => { await post("/routines/" + f.id, { words: words.value.trim() }, "PATCH"); words.value = ""; await again(); }); } }, words, h("button", { type: "submit", class: "btn" }, "Change in words")),
+        h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); send(words, (text) => post("/routines/" + f.id, { words: text }, "PATCH")); } }, words, h("button", { type: "submit", class: "btn" }, "Change in words")),
         h("details", { class: "nt-past" }, h("summary", {}, `Version ${f.version} of ${f.versions.length}, ${f.runs.length ? Co.some(f.runs.length, "run") : "not run yet"}`),
           h("ul", { class: "nt-list" }, f.versions.map((v) => h("li", { class: "nt-k" }, h("div", {}, h("span", {}, `Version ${v.version}: ${v.changed.join(". ")}`), h("small", {}, `${name(v.by)}, ${date(v.at)}${v.state === "live" ? ". In use" : v.state === "refused" ? ". Not kept" : ""}`)), h("div", { class: "nt-k__do" }, v.state === "old" && btn("Use this one", () => change(() => post(`/routines/${f.id}/versions/${v.version}`, { yes: true }), "Back to version " + v.version), { class: "btn--small btn--quiet" }))))),
           f.runs.length > 0 && Co.table(["When", "Version", "Started", "Result"], f.runs.slice(0, 8).map((x) => [`${date(x.at)}, ${Co.clock(Co.stamp(x.at))}`, String(x.version), cap(x.why), { ready: "Shown", held: "Not shown, the check failed", failed: "Could not be prepared" }[x.result] || x.result]))));
@@ -319,7 +315,7 @@
       g.stopped.length > 0 && h("section", { class: "part" }, h("h2", {}, "Stopped after two times no"), h("ul", { class: "nt-list" }, g.stopped.map((s) => h("li", { class: "nt-k" }, h("div", {}, h("span", {}, s.title), h("small", {}, `${name(s.by)}, ${date(s.at)}`)), btn("Start again", () => put({ start_again: s.key }, "Netie may prepare this again"), { class: "btn--small" }))))),
       h("section", { class: "part" }, h("h2", {}, "Pages it reads each day"), h("p", { class: "mute part__note" }, "A supplier's price list or a list of tenders. You hear about it only when something on the page changed."),
         w.watches.length > 0 && h("ul", { class: "nt-list" }, w.watches.map((x) => h("li", { class: "nt-k" }, h("div", {}, h("span", {}, x.title), h("small", {}, x.problem ? "Could not be read: " + x.problem : `${x.url}. Read ${date(x.read_at)}`)), btn("Stop reading", () => change(() => api("/netie/watches/" + x.id, { method: "DELETE" }), "Netie does not read it any more"), { class: "btn--small btn--quiet" })))),
-        h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); if (url.value) change(() => post("/watches", { url: url.value }), "Netie reads it each morning"); } }, url, h("button", { type: "submit", class: "btn" }, "Read this page each day")))));
+        h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); send(url, (text) => post("/watches", { url: text }), "Netie reads it each morning"); } }, url, h("button", { type: "submit", class: "btn" }, "Read this page each day")))));
   }
 
   const PAGES = { known: knownPage, work: workPage, rules: rulesPage, limits: limitsPage };
@@ -329,11 +325,11 @@
 
   /* ---- the dock, Today and the tile ---- */
   let dock = null, state = null, asking = null, again_ = null;
-  /* Every answer about Netie's chats says whether others work here too. When the second person came, or the last other one left, the
-     chat on the page and the one in the panel are read again. A page that was not told at its start looks where it is anew. */
+  /* Every answer about Netie's chats says whether others can open them too. When the second person came, or the last other one left,
+     the chat on the page and the one in the panel are read again, and what was said until now is easy to find. */
   function who(several, by) {
-    if (Co.several === several) return; const told = Co.several !== null, on = Co.chat.open?.talk; Co.several = several; if (dock?.talk !== by) dock?.again();
-    if (Co.route().page === "messages" && !told) Co.refresh(); else if (on && on !== by) on.load().catch(() => {}); Co.chat.here?.rooms();
+    if (Co.several === several) return; const told = Co.several !== null; Co.several = several; if (dock?.talk !== by) dock?.again(); Co.chat.here?.others(); Co.chat.here?.rooms();
+    if (told && several && state?.chats.at(-1)?.last) said("Somebody else is here now. What you wrote before is in Everyone.", { text: "Open", run: () => Co.go("messages/netie") });
   }
   /* What the menu, Home and the list of Chat show of Netie. Who asks while one answer is on its way gets the next one. */
   function pulse() { return asking ? again_ ??= asking.then(() => { again_ = null; return pulse(); }) : asking = look_().finally(() => { asking = null; }); }
@@ -351,9 +347,9 @@
   /* It may stand open from the start. Until it is known who works here nobody can say whose chat this is, so it holds its place and takes no words. */
   function dockSoon(root, d) { root.append(dockTop(d), h("div", { class: "nt-talk nt-talk--small" }, h("div", { class: "say-wrap" }, Co.say.bones()))); return { ask: (t) => Co.known.then(() => d.open(t)) }; }
   function dockPart(root, d) {
-    const talk = new Talk({ small: true }), reads = h("small"), about = h("p", { class: "dock__about mute" }), ideas = h("div", { class: "nt-ideas" });
+    const talk = new Talk({ small: true, thread: Co.say.viewer() ? "" : "me" }), reads = h("small"), about = h("p", { class: "dock__about mute" }), ideas = h("div", { class: "nt-ideas" });
     /* Who reads it stands under the name from the first moment, so the name stays where it is. */
-    const say = (v) => { reads.textContent = (v ? v.private : talk.thread) ? "Only you see this" : talk.all ? "Everyone reads this" : !v && Co.several === null ? "\u00a0" : Co.edition === "personal" ? "Your assistant" : "Only you and Netie"; };
+    const say = (v) => { reads.textContent = talk.all ? "Everyone reads this" : (v ? v.private : Co.several) ? "Only you see this" : v || Co.several === false ? "Only you and Netie" : "\u00a0"; };
     root.append(dockTop(d, reads), about, talk.el); talk.changed = say; say();
     talk.next.el.before(ideas); talk.write.takes(root); talk.drawn = () => { ideas.hidden = talk.busy; }; let on = false;
     talk.say.addEventListener("focus", () => Look.mood === "still" && Look.state("listening")); talk.say.addEventListener("blur", () => Look.mood === "listening" && Look.state(state?.state || "still"));

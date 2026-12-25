@@ -145,6 +145,14 @@ def test_what_is_wanted_anew_comes_in_and_what_is_not_is_let_go(town: Town) -> N
     ear.until(lambda: count(other) == 0)
 
 
+def test_the_bell_of_everything_is_not_a_chat(town: Town) -> None:
+    """Jobs and the trail ring for whoever may hear it, on addresses of their own. As the id of a chat both were open to everybody who
+    signed in: whose job it is, where it stands and when, also of a private one."""
+    names = [f"/crew/spaces/{n}/events" for n in ("jobs:all", "trail:all", "jobs%3Aall", "nobody")]
+    ear = town.ear(town.vic, *names, town.chat)
+    assert [ear.state(n) for n in (*names, town.chat)] == [404, 404, 404, 404, 200]
+
+
 def test_a_stream_that_is_refused_says_so_for_itself_and_the_others_go_on(town: Town) -> None:
     thread = town.app.private(town.ben)
     private = f"/crew/spaces/{thread}/events"

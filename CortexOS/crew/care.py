@@ -32,7 +32,9 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
+from contextvars import copy_context
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -608,7 +610,9 @@ def run_check(store: CareStore, name: str, *, deep: bool = True) -> dict[str, An
 
 
 def health(store: CareStore) -> dict[str, Any]:
-    checks = [run_check(store, name, deep=False) for name in CHECKS]
+    """Every check, side by side: most of them wait for another program, and one that is slow holds up nobody else."""
+    with ThreadPoolExecutor(max_workers=len(CHECKS), thread_name_prefix="care") as pool:
+        checks = [job.result() for job in [pool.submit(copy_context().run, run_check, store, name, deep=False) for name in CHECKS]]
     bad, warn = (sum(c["state"] == s for c in checks) for s in ("bad", "warn"))
     say = (f"{bad} thing{'s do' if bad > 1 else ' does'} not work." if bad
            else f"Netie works. {warn} thing{'s need' if warn > 1 else ' needs'} a look." if warn else "Netie is well.")

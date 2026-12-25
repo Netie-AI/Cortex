@@ -1,7 +1,7 @@
 """The other Netie apps of this install, for the one switcher that all of them show. Contract: ``docs/SUITE.md``.
 
 ``suite_list.py`` reads and checks the list and asks who answers. Here is what is Crew's own: the answer for the person who
-asks, how many things wait for them here, the owner's page that writes the list, and its line on Care.
+asks, how many things wait for them here, the owner's page that writes the list, its line on Care, and what an answer of Netie asked DMS.
 
 Who writes the file takes nothing away that this copy does not know: a line of a newer app stays as it was.
 """
@@ -12,10 +12,11 @@ import errno
 import json
 import logging
 import os
+import re
 import stat
 import tempfile
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -91,6 +92,34 @@ def needs(crew: CrewApp) -> int | None:
     except Exception:  # noqa: BLE001 - a count that breaks leaves the menu as it is, without a number
         log.exception("what waits could not be counted")
         return None
+
+
+# -- the way to DMS --------------------------------------------------------------------------
+
+MOST_ASKED = 6
+
+
+def asked(steps: Iterable[tuple[str, Mapping[str, Any]]], text: str) -> list[dict[str, str]]:
+    """The questions behind the figures of one answer, for "Open in DMS" under it: what a step asked DMS in words, and what DMS
+    asks itself for a figure that a step read by its id or that the words name with a mark.
+
+    Only what was really asked. The list of all figures does not say which of them the answer used, so it gives none, and a
+    figure whose question is not at hand is left out."""
+    from CortexOS.crew import company_app, links_text
+
+    space = os.environ.get(company_app.SPACE_ENV, "").strip()
+    own, wanted = [], []
+    for tool, args in steps:
+        if tool == "ask_business":
+            own.append(str(args.get("question") or "").strip())
+        elif tool == company_app.FIGURES:
+            wanted += re.split(r"[,\s]+", str(args.get("figure") or "").strip())
+    if "figure" in text:  # most answers name none, and a long chat is read again and again
+        wanted += [ref.partition("/")[2] for ref in links_text.refs_in(text) if ref.startswith("figures/")]
+    tiles = {t.get("id"): t for t in company_app.held(space).get("tiles") or []} if any(wanted) else {}
+    named = [(str(t.get("title") or ""), str(t.get("question") or "").strip()) for w in wanted if (t := tiles.get(w))]
+    found = {q: name for name, q in [*named, *((q, q) for q in own)] if q}
+    return [{"name": name, "question": q, "space": space} for q, name in list(found.items())[:MOST_ASKED]]
 
 
 # -- the list ------------------------------------------------------------------------------

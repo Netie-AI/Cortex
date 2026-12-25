@@ -13,6 +13,7 @@
 .care-guide table { width: 100%; margin: 4px 0 14px; border-collapse: collapse; font-size: 13px; } .care-guide th, .care-guide td { padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); min-width: 92px; text-align: left; vertical-align: top; white-space: normal; overflow-wrap: break-word; } .care-guide th { color: var(--mute); font-weight: 500; }
 .care-item { display: grid; grid-template-columns: 24px minmax(0, 1fr); } .care-n { color: var(--mute); font-variant-numeric: tabular-nums; } .care-guide pre { margin-left: 24px; }
 .care-line { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+.care-bones { gap: 12px; } .care-bones .bone { height: 44px; border-radius: 8px; }
 .care-code { width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--raise); color: var(--ink); font: 12px/1.5 ui-monospace, Consolas, monospace; resize: none; word-break: break-all; }
 @media (max-width: 1080px) { .page--care .one { grid-template-columns: minmax(0, 1fr); } .page--care .one > .one__facts { order: 1; } }
 @media (max-width: 480px) { .care-check { grid-template-columns: minmax(0, 1fr); } }

@@ -422,7 +422,7 @@ def _spaces(ids: Sequence[str], me: Person, *, chats: bool) -> Seen:
         if not chats and room:
             continue
         go = re.sub(r"^netie", "messages/netie", bots.page_of_chat(r["id"], r))
-        name = r["title"] if not chats or room != COMPANY_ROOM else "Everyone" if several(_crew.settings.data_dir) else "Netie, the room of the company"
+        name = r["title"] if not chats or room != COMPANY_ROOM else "Everyone" if several(_crew.settings.data_dir) else "Netie"
         out[r["id"]] = {"name": (f"Chat with {name}" if chats and not room else name), "state": "working" if busy else "", "tone": "busy" if busy else "", "gone": bool(r["archived"]), "go": go}
     return out
 

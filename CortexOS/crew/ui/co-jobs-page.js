@@ -541,7 +541,7 @@
       if (this.begin.disabled || this.busy) return; this.busy = true; this.begin.disabled = true;
       try { if (this.plan.open && await this.plan.done() === false) return; if (this.plan.last && !await this.plan.last) return; await Co.act(() => begin(this.job, (got) => { this.tell(""); this.put(got); if (!coarse()) this.steps.querySelector("[data-row]")?.focus({ preventScroll: true }); this.top_(); })); } finally { this.busy = false; this.footer(); }
     }
-    async change() { const words = this.ask_.value.trim(); if (!words || this.ask_.disabled) return; if (this.plan.last) await this.plan.last; const got = await this.act("change", { text: words }); if (got) { this.ask_.value = ""; grow(this.ask_); this.planFoot.classList.remove("has-words"); } }
+    async change() { const words = this.ask_.value.trim(); if (!words || this.ask_.disabled) return; const back = Co.sent(this.ask_); if (this.plan.last) await this.plan.last; if (!await this.act("change", { text: words })) back(); }
     async send() { const got = await this.act("notes", { notes: this.notes.map(({ step, file, where, text }) => ({ step, file, where, text })) }); if (!got) return; this.notes = []; this.list = false; this.keep(); this.paper.marks([]); this.footer(); const n = got.steps.filter((s) => s.state !== "done").length; this.tell(`Sent. ${Co.some(n, "step")} ${n === 1 ? "runs" : "run"} again, the rest stays.`); this.top_(); }
     /* A small good moment: the marks close into one tick. Then what comes next. */
     async accept() {

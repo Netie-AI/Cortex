@@ -762,6 +762,9 @@ def build_router(crew: CrewApp) -> APIRouter:
         the bus to drop events it is sent ``resync`` and refetches, rather than
         being left with a silently incomplete transcript.
         """
+        # Other parts ring on the same bus under names of their own, such as every job of everybody. Those are not chats.
+        if crew.store.get_space(space_id) is None:
+            raise HTTPException(404, "unknown space")
 
         async def stream() -> AsyncIterator[str]:
             sub = crew.bus.subscribe(space_id)

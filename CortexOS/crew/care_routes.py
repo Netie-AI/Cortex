@@ -82,9 +82,10 @@ def build_care_router(crew: CrewApp) -> APIRouter:
             raise HTTPException(503, "The activity list cannot be written, so nothing was done.") from exc
 
     @router.get("")
-    def page(who: str = Depends(_owner)) -> dict[str, Any]:
+    def page(who: str = Depends(_owner), health: bool = True) -> dict[str, Any]:
+        """``health``: false for the page itself, which stands at once and asks for the checks after."""
         return {
-            "health": care.health(store),
+            "health": care.health(store) if health else None,
             "versions": {**care.versions(store), "new": (store.kept("available") or {}).get("new") or []},
             "doors": store.doors(),
             "sends_away": SENDS_AWAY,
@@ -93,6 +94,10 @@ def build_care_router(crew: CrewApp) -> APIRouter:
             "topics": care.topics(),
             "signin": care.signin_on(),
         }
+
+    @router.get("/health")
+    def well(who: str = Depends(_owner)) -> dict[str, Any]:
+        return care.health(store)
 
     @router.post("/versions/look")
     def look(who: str = Depends(_owner)) -> dict[str, Any]:

@@ -3,7 +3,7 @@
 A copy without sign-in has one person, "person", and everything of its own is kept under that name: private threads, past
 work, drawings, booking pages. Once sign-in is on nobody is called that, so it would be out of everyone's reach. The first
 owner is that person. Every value that is changed is noted, so ``unclaim`` puts it all back for a return
-to a release or a setting without sign-in:
+to a release or a setting without sign-in, together with what the owner made since:
 
     python -m CortexOS.crew.before_signin unclaim <data folder>
 """
@@ -25,8 +25,8 @@ from CortexOS.crew.netie_brain import ALONE
 NOTES = "before_signin.db"
 #: Columns that say whose a thing is, by their name, in every database. By name and not table by table: the list of tables was
 #: written once, and what came after it (past work, flows, jobs, booking pages) stayed out of everyone's reach.
-IDS = frozenset({"owner", "private_to", "for_person", "person", "person_id", "by_person", "by_id", "started_by", "star", "host", "who_id", "last_owner", "taken_by"})
-NAMES = frozenset({"owner_name", "host_name", "taken_name"})
+IDS = frozenset({"owner", "private_to", "person", "person_id", "by_person", "by_id", "started_by", "star", "host", "who_id", "last_owner", "taken_by"})
+NAMES = frozenset({"owner_name", "host_name", "taken_name", "by_name", "for_person"})
 #: The same in a column that is called something else.
 ALSO = {("netie.db", "said", "room"): "id", ("netie.db", "said", "name"): "name", ("crew.db", "bot_profiles", "room"): "id"}
 #: A customer, a deal or a task is somebody's by name, and "me" would be somebody else to the next person who reads it.
@@ -84,7 +84,7 @@ def waiting(folder: Path) -> dict[str, int]:
     """How much still belongs to nobody who can sign in: private chats, files, and other things kept for one person."""
     out, rows = {"chats": 0, "files": 0, "more": 0}, set()
     for path, table, column, what in _places(folder):
-        got = _theirs(path, table, column, what) if column in {"owner", "private_to", "for_person", "room"} and what == "id" else []
+        got = _theirs(path, table, column, what) if column == "for_person" or column in {"owner", "private_to", "room"} and what == "id" else []
         if (table, column) == ("bot_profiles", "room"):
             out["chats"] += len(got)
         elif (table, column) == ("files", "private_to"):
@@ -104,29 +104,42 @@ def claim(folder: Path, person_id: str, name: str) -> dict[str, int]:
         # Noted first: a stop between the two lines leaves a note that undoes nothing, never a change with none.
         with _open(folder / NOTES) as notes:
             notes.execute("CREATE TABLE IF NOT EXISTS taken (db TEXT, tbl TEXT, col TEXT, row INTEGER)")
-            if "was" not in {r[1] for r in notes.execute("PRAGMA table_info(taken)")}:
-                notes.execute("ALTER TABLE taken ADD COLUMN was TEXT")
-            notes.executemany("INSERT INTO taken (db, tbl, col, row, was) VALUES (?, ?, ?, ?, ?)", [(str(path.relative_to(folder)), table, column, r, was) for r, was in rows])
+            for more in {"was", "now"} - {r[1] for r in notes.execute("PRAGMA table_info(taken)")}:
+                notes.execute(f"ALTER TABLE taken ADD COLUMN {more} TEXT")
+            notes.executemany("INSERT INTO taken (db, tbl, col, row, was, now) VALUES (?, ?, ?, ?, ?, ?)",
+                              [(str(path.relative_to(folder)), table, column, r, was, new(was)) for r, was in rows])  # fmt: skip
         with _open(path) as db:  # what the owner has already under their own name stays, such as a mark on a chat they have opened since
             db.executemany(f'UPDATE OR IGNORE "{table}" SET "{column}" = ? WHERE rowid = ?', [(new(was), r) for r, was in rows])
     return got
 
 
 def unclaim(folder: Path) -> int:
-    """Put back every value ``claim`` changed. Returns how many."""
-    folder = Path(folder)
-    if not (folder / NOTES).is_file():
-        return 0
-    with _open(folder / NOTES) as notes:
-        rows = notes.execute("SELECT * FROM taken").fetchall()
-    for name, table, column, row, *was in rows:
-        if not _what(Path(name).name, table, column) or not (folder / name).is_file():
+    """Put back every value ``claim`` changed, where it still stands as it was written then: the number of a row that was taken out
+    goes to the next one that comes, and that one may be somebody else's. What the first owner made since is the one person's too,
+    and would be out of reach. Returns how many values."""
+    folder, count = Path(folder), 0
+    if (folder / NOTES).is_file():
+        with _open(folder / NOTES) as notes:
+            notes.row_factory = sqlite3.Row
+            rows = [dict(r) for r in notes.execute("SELECT * FROM taken")]
+        for r in rows:
+            if not _what(Path(r["db"]).name, r["tbl"], r["col"]) or not (folder / r["db"]).is_file():
+                continue
+            with _open(folder / r["db"]) as db:
+                count += db.execute(
+                    f'UPDATE OR IGNORE "{r["tbl"]}" SET "{r["col"]}" = ? WHERE rowid = ? AND (? IS NULL OR "{r["col"]}" = ?)',
+                    (r.get("was") or ALONE, r["row"], r.get("now"), r.get("now")),
+                ).rowcount
+        with _open(folder / NOTES) as notes:
+            notes.execute("DELETE FROM taken")
+    first = signin.SigninStore(folder).first_id() if (folder / "signin.db").is_file() else ""
+    for path, table, column, what in list(_places(folder)) if first else []:
+        if what not in {"id", "marks"}:
             continue
-        with _open(folder / name) as db:
-            db.execute(f'UPDATE OR IGNORE "{table}" SET "{column}" = ? WHERE rowid = ?', ((was[0] if was else None) or ALONE, row))
-    with _open(folder / NOTES) as notes:
-        notes.execute("DELETE FROM taken")
-    return len(rows)
+        put, where, args = (f'replace("{column}", ?, ?)', f'instr("{column}", ?)', (f"|{first}|", f"|{ALONE}|", f"|{first}|")) if what == "marks" else ("?", f'"{column}" = ?', (ALONE, first))
+        with _open(path) as db:
+            count += db.execute(f'UPDATE OR IGNORE "{table}" SET "{column}" = {put} WHERE {where}', args).rowcount
+    return count
 
 
 def build_router(store: signin.SigninStore, folder: Path) -> APIRouter:

@@ -173,8 +173,8 @@
   let figs = null, figsAt = 0, points = [];
   function figures() {
     const box = h("div", { class: "figs", "aria-label": "Figures", role: "group" });
-    const put = () => box.replaceChildren(...(figs.length ? figs.map((f) => h("a", { class: "fig", href: "#/numbers?figure=" + enc(f.tile.id), "data-k": "fig" + f.title, "data-beside": "numbers?figure=" + enc(f.tile.id) }, h("h2", { title: f.title }, f.title), h("div", { class: "fig__s" }, Look.tally(h("p", { class: "fig__v" }), f.title, f.value), spark(f.line)), h("p", { class: "fig__n" }, f.note || f.when))) : [h("p", { class: "figs__none mute" }, "No figures yet. ", link("Set up", "#/setup"))]));
-    if (figs) put(); else box.replaceChildren(...[0, 1, 2, 3].map(() => h("div", { class: "fig" }, h("div", { class: "bone" }), h("div", { class: "bone" }))));
+    const put = () => box.replaceChildren(...(figs.length ? figs.map((f) => h("a", { class: "fig", href: "#/numbers?figure=" + enc(f.tile.id), "data-k": "fig" + f.title, "data-beside": "numbers?figure=" + enc(f.tile.id) }, h("h2", { title: f.title }, f.title), h("div", { class: "fig__s" }, Look.tally(h("p", { class: "fig__v" }), f.title, f.value), spark(f.line)), h("p", { class: "fig__n" }, f.note || f.when))).concat(Co.suite.dms(figs.map((f) => f.asks)) || []) : [h("p", { class: "figs__none mute" }, "No figures yet. ", link("Set up", "#/setup"))]));
+    if (figs) put(); else Co.add(box, [...[0, 1, 2, 3].map(() => h("div", { class: "fig fig--soon" }, h("h2", {}, h("span", { class: "bone" })), h("div", { class: "fig__s" }, h("p", { class: "fig__v" }, h("span", { class: "bone" }))), h("p", { class: "fig__n" }, h("span", { class: "bone" })))), Co.suite.dms()]);
     if (!figs || Date.now() - figsAt > 60000) numbers().then(() => { put(); const s = document.querySelector("#page .home__stand"); if (s) s.replaceChildren(...[Co.standOut?.(points)].filter(Boolean)); });
     return box;
   }
