@@ -220,14 +220,12 @@
         return h("div", { class: "ms-hello" }, Look.who(b, { size: 56, look: "down" }), h("h3", {}, b.name || "New helper"), b.job && h("p", { class: "mute" }, b.job), ideas, file); });
     }
     start() {
-      let wait = 1000, timer = 0; const ring = () => { if (timer) return; timer = setTimeout(() => { timer = 0; this.load().catch(() => {}); refreshBots(true).catch(() => {}); if (side?.id === this.id) side.load().catch(() => {}); }, 160); };
-      const listen = () => {
-        let cut = false; const s = this.bell = new EventSource(`/crew/spaces/${enc(this.id)}/events`); s.onopen = () => { wait = 1000; this.el.classList.remove("is-cut"); T.online(); };
-        for (const e of ["message", "agent", "run", "confirm", "question", "read", "resync"]) s.addEventListener(e, () => { if (e === "message") this.live = ""; ring(); Co.trailRing?.(); });
-        s.addEventListener("delta", (e) => { this.live += JSON.parse(e.data).text || ""; this.paint ||= requestAnimationFrame(() => { this.paint = 0; if (this.view?.busy && this.live_?.el.isConnected) { this.live_.set({ text: this.view.now || "Thinking", did: this.live_.did, elapsed: this.view.elapsed, words: this.live, team: [] }); } }); });
-        s.onerror = () => { if (this.bell !== s || cut) return; cut = true; s.close(); this.el.classList.add("is-cut"); setTimeout(() => { if (this.bell === s) { this.load().catch(() => {}); listen(); } }, wait); wait = Math.min(wait * 2, 15000); };
-      };
-      listen(); this.beat = setInterval(() => { if (!document.hidden && this.view?.busy) this.load().catch(() => {}); }, 3000); this.look = () => { if (!document.hidden) this.saw(); }; document.addEventListener("visibilitychange", this.look);
+      let timer = 0; const ring = () => { if (timer) return; timer = setTimeout(() => { timer = 0; this.load().catch(() => {}); refreshBots(true).catch(() => {}); if (side?.id === this.id) side.load().catch(() => {}); }, 160); };
+      /* after: what was said between the reading and the listening is said again. A line that broke comes back by itself (co-bell.js). */
+      const s = this.bell = Co.stream(`/crew/spaces/${enc(this.id)}/events?after=${this.view?.seq || 0}`); s.onopen = () => T.online();
+      for (const e of ["message", "agent", "run", "confirm", "question", "read", "resync"]) s.addEventListener(e, () => { if (e === "message") this.live = ""; ring(); Co.trailRing?.(); });
+      s.addEventListener("delta", (e) => { this.live += JSON.parse(e.data).text || ""; this.paint ||= requestAnimationFrame(() => { this.paint = 0; if (this.view?.busy && this.live_?.el.isConnected) { this.live_.set({ text: this.view.now || "Thinking", did: this.live_.did, elapsed: this.view.elapsed, words: this.live, team: [] }); } }); });
+      this.beat = setInterval(() => { if (!document.hidden && this.view?.busy) this.load().catch(() => {}); }, 3000); this.look = T.back(this); document.addEventListener("visibilitychange", this.look);
       if (!this.cmds) api(`/bots/${enc(this.id)}/can`).then((c) => { this.cmds = c; }, () => {});
     }
     /* Back again: what was read before is there at once, and where you were in it. Then what is new comes in. */

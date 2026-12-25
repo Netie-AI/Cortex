@@ -61,7 +61,7 @@
   addEventListener("DOMContentLoaded", () => setTimeout(started, 8000));
 
   window.fetch = (url, opt) => {
-    if (opt?.method && opt.method !== "GET") forget();
+    if (opt?.method && opt.method !== "GET" && !String(url).startsWith("/crew/bells/")) forget();
     if (typeof url !== "string" || !url.startsWith("/crew/") || url.length > 1500 || SKIP.test(url) || !plain(opt)) return ask(url, opt);
     if (starting) noted.add(url);
     const got = early.get(url);

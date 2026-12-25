@@ -13,6 +13,7 @@ import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import pytest
 
@@ -1058,15 +1059,17 @@ def test_nothing_is_asked_while_the_page_is_hidden(world: World, open_: Any, way
 
 
 def test_who_may_not_hear_jobs_does_not_knock_again_and_again(world: World, open_: Any) -> None:
-    """Without Money the server gives an empty list and refuses the bell. A browser does not say why a bell failed."""
+    """Without Money the server gives an empty list and refuses the bell. The line of the tab stays, without that bell on it."""
     who = world.viewer.get("/crew/signin/me").json()["person"]["id"]
     assert world.owner.patch(f"/crew/signin/people/{who}", json={"money": False}).status_code == 200
     try:
         s = open_(who=world.viewer)
         s.may_fail = True  # the browser writes a line for what was refused
+        knocks: list[str] = []
+        s.page.on("request", lambda r: knocks.append(r.url) if "/crew/bells" in r.url and "/crew/jobs/events" in unquote(r.url) + (r.post_data or "") else None)
         s.go("today", ".page--today")
         s.page.wait_for_timeout(5000)
-        assert 1 <= s.asked.count("/jobs/events") <= 2, s.asked
+        assert 1 <= len(knocks) <= 2, knocks
     finally:
         world.owner.patch(f"/crew/signin/people/{who}", json={"money": True})
 
@@ -1075,7 +1078,7 @@ def test_a_bell_that_broke_is_heard_again(world: World, open_: Any) -> None:
     s = open_()
     s.may_fail = True
     broken: list[str] = []
-    s.page.route("**/crew/jobs/events", lambda r: (broken.append(r.request.url), r.fulfill(status=502, body="starting"))[1] if len(broken) < 2 else r.continue_())
+    s.page.route("**/crew/bells?*", lambda r: (broken.append(r.request.url), r.fulfill(status=502, body="starting"))[1] if len(broken) < 2 else r.continue_())
     page = s.job("month", ".jb-row")
     for _ in range(80):
         if world.jobs.bells:

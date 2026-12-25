@@ -308,7 +308,7 @@
     more(at) { const can = this.can(); Look.menu(at, [this.o.files !== false && coarse() && { text: "Take a photo", icon: "camera", run: () => this.snap.click() }, this.o.files !== false && { text: coarse() ? "Add photos or files" : "Add files", icon: "clip", run: () => this.pick.click() }, can.length > 0 && this.o.files !== false && "-", ...can.map((c) => ({ text: c.title, icon: c.icon, run: c.run }))]); }
     /* The whole chat takes what is dropped on it. Elsewhere on the page a file that slips is not opened over everything. */
     takes(el) {
-      let deep = 0; const has = (e) => [...e.dataTransfer?.types || []].includes("Files"), over = (on) => { if (!on) deep = 0; el.classList.toggle("is-over", on); };
+      let deep = 0; const has = (e) => [...e.dataTransfer?.types || []].includes("Files"), over = (on) => { if (!on) deep = 0; el.classList.toggle("takes-file", on); };
       el.addEventListener("dragenter", (e) => { if (has(e) && !viewer()) { e.preventDefault(); deep++; over(true); } }); el.addEventListener("dragover", (e) => { if (has(e)) { e.preventDefault(); e.dataTransfer.dropEffect = viewer() ? "none" : "copy"; } });
       el.addEventListener("dragleave", (e) => { if (has(e) && --deep < 1) over(false); }); el.addEventListener("drop", (e) => { if (!has(e)) return; e.preventDefault(); over(false); if (!viewer()) this.add([...e.dataTransfer.files]); });
     }
@@ -328,6 +328,9 @@
     end() { this.ear?.stop(); for (const u of this.urls || []) URL.revokeObjectURL(u); }
   }
 
+  /* Back in a tab that nobody saw for a while: what came meanwhile gets the line "New". A talk has came and saw(). */
+  const back = (talk) => { let away = 0; return () => { if (doc.hidden) { away = Date.now(); return; } if (away && Date.now() - away > 1000) talk.came = true; away = 0; talk.saw(); }; };
+
   /* A talk that is still coming. */
   const bones = () => h("div", { class: "ms-bones", role: "status", "aria-label": "Loading" }, [58, 82, 44, 70].map((w, i) => h("div", { class: "bone" + (i % 3 ? "" : " is-mine"), style: `width:${w}%` })));
 
@@ -338,5 +341,5 @@
     return [about && h("blockquote", {}, about), rest && body, long && h("button", { type: "button", class: "plain say-all", onclick: (e) => { body.classList.remove("is-long"); e.currentTarget.remove(); } }, "Show all")];
   }
 
-  Co.say = { rich, write, copy, bones, lost, online: now_, there, way, Drafts, Log, Live, Next, Box, steps, foot, mine, took, tool, put, fit, coarse, phone, viewer, can: (t) => BOXES.get(t)?.can() || [] };
+  Co.say = { rich, write, copy, back, bones, lost, online: now_, there, way, Drafts, Log, Live, Next, Box, steps, foot, mine, took, tool, put, fit, coarse, phone, viewer, can: (t) => BOXES.get(t)?.can() || [] };
 })();

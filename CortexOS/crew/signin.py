@@ -840,6 +840,10 @@ OWN = frozenset(
 )
 #: Several reads in one trip (``ui_bundle.py``). Each read inside it passes this gate again, on its own.
 PACK = "/crew/pack"
+#: One line for all that a tab listens to (``bells.py``). Each stream on it passes this gate again, on its own. Naming them changes
+#: nothing, so who only reads may do it too.
+BELLS = "/crew/bells"
+_LINE = re.compile(rf"{BELLS}/[A-Za-z0-9_-]{{16,64}}")
 #: Asked with a body because it holds the words of a page, and it changes nothing: also for who only reads.
 ASKS = frozenset({("POST", "/crew/links/page")})
 #: The parts of the company app. A viewer reads them, a member also changes them.
@@ -866,7 +870,9 @@ def may(role: str, method: str, path: str) -> bool:
     Whatever is not named here is an owner's: the vault, people, care, the operator's desk, and
     every part that nobody has thought about yet.
     """
-    if role == OWNER or path in OWN or (method, path) in ASKS or (path == PACK and method in SAFE):
+    if role == OWNER or path in OWN or (method, path) in ASKS or (path in (PACK, BELLS) and method in SAFE):
+        return True
+    if method == "PUT" and _LINE.fullmatch(path):
         return True
     reading = method in SAFE
     if reading and (_FILES.fullmatch(path) or _under(path, READ_PARTS)):
@@ -1058,7 +1064,7 @@ class Gate:
                 return False
             return scope["type"] == "http" or may(now.role, "WEBSOCKET", scope["path"])
 
-        trimmed = person is not None and not (person.money and person.activity) and scope["type"] == "http" and str(scope["path"]).startswith("/crew/") and scope["path"] != PACK and not str(scope["path"]).startswith("/crew/signin/")
+        trimmed = person is not None and not (person.money and person.activity) and scope["type"] == "http" and str(scope["path"]).startswith("/crew/") and scope["path"] not in (PACK, BELLS) and not str(scope["path"]).startswith("/crew/signin/")
 
         packable = False
         if trimmed:  # what is trimmed must arrive as words; it is packed again here

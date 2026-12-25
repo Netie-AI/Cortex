@@ -647,7 +647,9 @@ def test_roles_on_every_route(app: Any) -> None:
             member.add("/".join(real.split("/")[:3]))
     parts = {"/crew/bots", "/crew/spaces", "/crew/confirms", "/crew/company", "/crew/gather", "/crew/outputs", "/crew/team",
              "/crew/schedule", "/crew/netie"}
-    assert parts <= viewer and viewer <= {*signin.PARTS, "/crew/activity", "/crew/health", "/crew/signin", "/crew/pack"}  # pack asks each address in it through this same gate
+    assert parts <= viewer and viewer <= {*signin.PARTS, "/crew/activity", "/crew/health", "/crew/signin", "/crew/pack", "/crew/bells"}  # pack and bells ask each address in them through this same gate
+    line = f"/crew/bells/{'a' * 24}"  # what a tab listens to is said anew with a PUT, and changes nothing
+    assert signin.may("viewer", "PUT", line) and not signin.may("viewer", "POST", line) and not signin.may("viewer", "PUT", line + "/x")
     assert parts <= member and member <= {*signin.PARTS, *signin.MEMBER_PARTS, "/crew/signin"}
 
 

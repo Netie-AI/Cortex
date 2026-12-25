@@ -214,7 +214,7 @@
       } catch (e) { if (m.state === "sent") { this.own = this.own.filter((x) => x !== m); this.draw(); return; } m.state = "failed"; m.next = false; m.lost = e.status === 0; m.why = e.message; this.draw(); if (m.lost) this.T.lost(this); }
     }
     async halt() { const id = this.view?.run_id; this.halted = true; this.draw(); if (!id) return; try { await api(`/runs/${enc(id)}/cancel`, { json: {} }); } catch (e) { said(e.message); } await this.load(); this.halted = false; this.draw(); }
-    start() { this.off = live.on(Object.assign(() => this.load(), { words: (space, t) => { if (space !== this.view?.space_id || !this.view.doing) return; this.words += t; this.paint ||= requestAnimationFrame(() => { this.paint = 0; if (this.live?.el.isConnected) this.now(); }); }, spoke: (space) => { if (space === this.view?.space_id) this.words = ""; } }), this.thread && this.view?.space_id); this.beat = setInterval(() => { if (!document.hidden && this.view?.doing) this.load(); }, 1500); this.look = () => { if (!document.hidden) this.saw(); }; document.addEventListener("visibilitychange", this.look); }
+    start() { this.off = live.on(Object.assign(() => this.load(), { words: (space, t) => { if (space !== this.view?.space_id || !this.view.doing) return; this.words += t; this.paint ||= requestAnimationFrame(() => { this.paint = 0; if (this.live?.el.isConnected) this.now(); }); }, spoke: (space) => { if (space === this.view?.space_id) this.words = ""; } }), this.thread && this.view?.space_id); this.beat = setInterval(() => { if (!document.hidden && this.view?.doing) this.load(); }, 1500); this.look = this.T.back(this); document.addEventListener("visibilitychange", this.look); }
     /* Left, not thrown away: it is there at once the next time, where you were in it. */
     end() { this.off?.(); clearInterval(this.beat); document.removeEventListener("visibilitychange", this.look); this.write.end(); this.log.leave(); this.mark = ""; }
     come() { this.draw(); if (!this.view) return; this.came = true; this.log.come(); }
@@ -224,7 +224,7 @@
   const live = (() => {
     const ears = new Set(); let bell = null, wait = 0;
     const ring = () => { if (wait) return; wait = setTimeout(() => { wait = 0; for (const f of ears) f(); }, 250); };
-    const listen = (space) => { const s = new EventSource(`/crew/spaces/${enc(space)}/events`); for (const e of ["message", "agent", "run", "netie", "confirm", "question", "read", "resync"]) s.addEventListener(e, () => { if (e === "message") for (const f of ears) f.spoke?.(space); ring(); }); s.addEventListener("delta", (e) => { const t = JSON.parse(e.data).text || ""; for (const f of ears) f.words?.(space, t); }); return s; };
+    const listen = (space) => { const s = Co.stream(`/crew/spaces/${enc(space)}/events`); for (const e of ["message", "agent", "run", "netie", "confirm", "question", "read", "resync"]) s.addEventListener(e, () => { if (e === "message") for (const f of ears) f.spoke?.(space); ring(); }); s.addEventListener("delta", (e) => { const t = JSON.parse(e.data).text || ""; for (const f of ears) f.words?.(space, t); }); return s; };
     return { ears, open(space) { if (!bell && space) bell = listen(space); }, on(f, own) { const mine = own ? listen(own) : null; ears.add(f); return () => { ears.delete(f); mine?.close(); }; } };
   })();
 
