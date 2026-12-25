@@ -74,7 +74,6 @@ MOST_BACK = 2
 CHECK_S = 900.0
 #: An approval inside a job waits for somebody who may be asleep. On a screen that changes meanwhile it does not.
 PATIENCE_S = 12 * 3600.0
-ON_SCREEN = frozenset({"pointer_act", "desktop_do"})
 #: What happens inside a step rings at most so often.
 BELL_S = 0.7
 #: A helper that is at work and gives no sign for so long is not at work.
@@ -225,7 +224,7 @@ class Run:
     def patience(self, tool: str) -> float | None:
         if tool == jobs_asks.COMPUTER_OUT:
             return computers.ASK_S  # the page may change, and somebody else may need the computer
-        return None if tool.rsplit(".", 1)[-1] in ON_SCREEN else PATIENCE_S
+        return None if tool.rsplit(".", 1)[-1] in jobs_asks.ON_SCREEN else PATIENCE_S
 
     async def around(self, row: dict[str, Any], name: str, args: dict[str, Any], do: jobs_asks.Do) -> str:
         """A tool of the company app. What it has to ask a person on its way is asked on the job."""
@@ -507,6 +506,10 @@ class Run:
                 parts[free(name, parts)] = path
         return parts
 
+    def _agreed(self, helpers: Iterable[str]) -> list[str]:
+        """What these helpers sent or did outside, with the yes of a person."""
+        return jobs_asks.with_a_yes(self.jobs.crew, self.room, [str((self.rt.store.get_agent(a) or {}).get("name")) for a in helpers if a])
+
     def _log_of(self, helpers: Iterable[str]) -> list[str]:
         """What these helpers did, from what is written down and not from them: each thing once, and how often. Nothing for a step that only
         had its files."""
@@ -747,7 +750,8 @@ class Run:
         last, back = mine[-1], self._back(mine[:-1])
         files, sources = self.files.paths(last["files"]), self._parts(job, step)
         before = mine[-2]["checked"]["reasons"] if back else []
-        more = [*jobs_check.done_for_it(self._log_of([last["agent"]])), *jobs_check.came_back(before), *self._part(job, key)]
+        did, out = self._log_of([last["agent"]]), await self._code(self._agreed, [last["agent"]])
+        more = [*jobs_check.done_for_it(did), *jobs_check.agreed(out), *jobs_check.came_back(before), *self._part(job, key)]
         asked = jobs_check.asked_for(f"{step['title']}\n{step['brief']}\nThe file it had to make: {step['out']}", self._person_said(key))
         seen = await self._look(job, step, files, last["words"])
         if seen.wrong:
@@ -898,6 +902,7 @@ class Run:
         notes = self.db.open_notes(self.id, "")
         self.db.mark_notes([x["id"] for x in notes], "told")
         words, wrong, lost = job["words"], [x["text"] for x in notes], self._lost(steps)
+        out = jobs_check.agreed(await self._code(self._agreed, [s["agent"] for s in steps]))
         goal = jobs_check.asked_for(job["goal"], self._person_said())
         found: dict[str, Any] | None = None
         seen = jobs_check.Look()
@@ -913,7 +918,7 @@ class Run:
             if seen.wrong:
                 found = {"passed": False, "looked": "", "reasons": seen.wrong}
             else:
-                found = await self._ask_checker("", {ANSWER: words.encode("utf-8"), **result}, sources, lambda made, where: jobs_check.whole_brief(goal, ANSWER, [n for n in made if n != ANSWER], where, lost))
+                found = await self._ask_checker("", {ANSWER: words.encode("utf-8"), **result}, sources, lambda made, where: jobs_check.whole_brief(goal, ANSWER, [n for n in made if n != ANSWER], where, lost, out))
             if self._at_limit():
                 return
             if found is None or found["passed"]:
@@ -936,6 +941,8 @@ class Run:
             for s in steps
         ]  # fmt: skip
         body: dict[str, Any] = {"goal": goal, "steps": came}
+        if agreed := await self._code(self._agreed, [s["agent"] for s in steps]):
+            body["done with a yes"] = agreed
         if had and wrong:
             body |= {"your last words": had, "what has to change in them": wrong}
         pool = await self._code(jobs_check.pool_of, files, goal)

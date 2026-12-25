@@ -262,12 +262,12 @@
     constructor(thread) {
       this.thread = thread; this.key = keyFor(thread); this.name = nameOf(this.key); this.id = "netie"; this.trail = h("div", { class: "ms-trail" });
       this.talk = new Co.netie.Talk({ thread }); this.write = this.talk.write; this.talk.changed = (v) => { this.view = v; this.drawTop(); if (v.space_id && !this.trail.firstChild) this.trail.append(...trailOf(v.space_id)); else { Co.trailRing?.(); if (v.space_id) Co.flows?.inChat(v.space_id); } if (side?.id === "netie") side.load().catch(() => {}); };
-      this.el = h("section", { class: "ms-chat ms-chat--netie", "aria-label": this.name === "Everyone" ? this.name : "Chat with Netie" }, this.top = h("header", { class: "ms-top" }), this.trail, this.talk.el); this.write.takes(this.el); this.drawTop();
+      this.el = h("section", { class: "ms-chat ms-chat--netie", "aria-label": this.name }, this.top = h("header", { class: "ms-top" }), this.trail, this.talk.el); this.write.takes(this.el); this.drawTop();
     }
     drawTop() {
       const v = this.view, all = nameOf(this.key) === "Everyone", people = v && !v.me.alone ? [...new Set([v.me.name, ...v.people])].filter((n) => n !== "person") : [], st = v?.asks?.length ? "needs_you" : v?.doing ? "working" : "", some = people.length > 4 ? `${people.slice(0, 3).join(", ")} and ${people.length - 3} more` : people.join(", ");
       const line = st ? "" : this.thread ? "Only you see this" : all ? readers(v) : people.length > 1 && Co.edition !== "personal" ? some : "Asks before anything leaves " + (Co.edition === "personal" ? "your computer" : "the company");
-      const was = JSON.stringify([st, line, !!side, all]); if (this.was === was) return; this.was = was; this.name = nameOf(this.key); this.face = all ? h("span", { class: "ms-all" }, icon("helpers")) : Look.face("still", { size: 32, live: true });
+      const was = JSON.stringify([st, line, !!side, all]); if (this.was === was) return; this.was = was; this.name = nameOf(this.key); this.el.setAttribute("aria-label", all ? "Everyone" : "Chat with Netie"); this.face = all ? h("span", { class: "ms-all" }, icon("helpers")) : this.tile ||= Look.face("still", { size: 32, live: true });
       this.top.replaceChildren(h("a", { class: "icon ms-back", href: "#/messages", "aria-label": "Back to the chats" }, icon("back")), nameBtn(this, this.face, this.key.startsWith("netie/t/") ? "Netie, private" : this.name, st, line));
     }
     get log() { return this.talk.log; } get own() { return this.talk.own; }
@@ -301,7 +301,7 @@
   const drop = () => { if (side) { side.el.remove(); side = null; } root.classList.remove("has-side"); };
   const lone = (el) => { open?.end(); open = null; drop(); middle(h("section", { class: "ms-chat ms-chat--none" }, h("a", { class: "icon ms-back", href: "#/messages", "aria-label": "Back to the chats" }, icon("back")), h("div", { class: "ms-hello" }, el))); list.draw(); };
   async function show(r) {
-    const want = keyOf(r.id); let key = pick(want.key); if (key === null) { await refreshBots(); key = pick(want.key); } if (key === null) { const to = await place(want.key); if (to) { history.replaceState(null, "", "#/" + to); Co.refresh(); return; } } const was = root.dataset.at; root.dataset.at = key === "" ? "list" : "chat"; document.body.dataset.chat = key === "" ? "" : "1";
+    const want = keyOf(r.id); let key = pick(want.key); if (key === null) { await refreshBots(); key = pick(want.key); } if (key === null) { const to = await place(want.key); if (to) { if (Co.route().page === "messages") { history.replaceState(null, "", "#/" + to); Co.refresh(); } return; } } const was = root.dataset.at; root.dataset.at = key === "" ? "list" : "chat"; document.body.dataset.chat = key === "" ? "" : "1";
     if (key === null) return lone([h("h3", {}, "Not found"), h("p", { class: "mute" }, "This helper was removed, or the link is old."), btn("New helper", () => Co.newHelper(), { class: "btn--main" })]);
     if (!key) return lone([h("h3", {}, "Who do you need?"), h("p", { class: "mute" }, "A helper does one job, with its own chat and files."), !viewer() && btn("New helper", () => Co.newHelper(), { class: "btn--main" })]);
     if (want.about && went) history.replaceState({ about: 1 }, ""); went = false;   /* came from the chat, so closing it goes back there */ if (open?.key === key) { if (narrow() || want.about) setSide(want.about); return open.load(); }

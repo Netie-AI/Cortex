@@ -399,6 +399,19 @@ def test_a_restart_in_the_middle(world: World, tmp_path: Path) -> None:
         flow_make._CURRENT = old
 
 
+def test_the_list_does_not_wait_for_the_business_data(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The page showed ten seconds of grey bars: every look at the list asked DMS for each figure of the company first."""
+    f = world.draw("Every Friday, look at late jobs, write one line to each customer, and show me")
+
+    def slow() -> dict[str, Any]:
+        raise AssertionError("the list asked for the figures")
+
+    monkeypatch.setattr(world.flows, "_figures", slow)
+    mine = next(x for x in world.ask("GET", "")["items"] if x["id"] == f["id"])
+    cards = f["picture"]["cards"]
+    assert mine["steps"] == [{"title": cards[s["id"]]["title"], "picture": cards[s["id"]]["picture"]} for s in f["steps"]]
+
+
 def test_only_its_maker_sees_a_drawing_until_it_is_kept(world: World) -> None:
     ann, ben = Person("p1", "Ann"), Person("p2", "Ben")
     f = world.flows.draw("Show me the late tasks", ann)

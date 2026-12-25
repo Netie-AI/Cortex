@@ -30,7 +30,7 @@ class Joined:
         from CortexOS.crew.server import create_app
         from tests.test_crew.conftest import FakeBridge
 
-        self.folder, self.model, self.host, self.vault = folder, Model(), MailHost(), FakeVault()
+        self.folder, self.model, self.host, self.vault, self.people = folder, Model(), MailHost(), FakeVault(), people
         self.model.other = {"You sort business mail": "info", "You write one reply": "{}", **dict.fromkeys(("You plan a small web page", "You change a small web page", "You turn one sentence", "You change one piece of work"), "{}")}  # what the parts ask by themselves takes no step of a chat
         self.dms = Dms(Clock(datetime.now(SGT)))
         self.box = self.host.box(ME, PASSWORD)
@@ -102,7 +102,10 @@ class Joined:
         return str(who.post("/crew/netie/threads", json={}).json()["id"])
 
     def say(self, who: httpx.Client, thread: str, text: str, *steps: Any) -> None:
-        """Write in Netie's room, or in a private thread, and wait until the model has done ``steps``."""
+        """Write in the company room, or in a private thread, and wait until the model has done ``steps``. Where several people
+        work that room is everyone's, and Netie is named there, because it answers only then."""
+        if self.people and not thread and "netie" not in text.lower():
+            text = f"Netie, {text}"
         self.model.room = list(steps)
         got = who.post("/crew/netie/room", json={"text": text, "thread": thread})
         assert got.status_code == 201, got.text

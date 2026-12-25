@@ -1774,6 +1774,30 @@ class CrewRuntime:
         ended = ""
         blank_asked = False
         upstream = model
+
+        def say(words: str) -> None:
+            """An answer of the lead, as a line in the chat."""
+            msg = self.store.add_message(
+                ctx.space_id,
+                "assistant",
+                words,
+                agent_id=row["id"],
+                meta={
+                    "model": upstream,
+                    "route": model,
+                    "provider": label,
+                    "source": route.source,
+                    "connector": route.connector,
+                    "armed_via": route.armed_via,
+                    "run_id": ctx.id,
+                    "cost_usd": ctx.stats.get("cost_usd"),
+                    "prompt_tokens": ctx.stats.get("prompt_tokens"),
+                    "completion_tokens": ctx.stats.get("completion_tokens"),
+                    "llm_calls": ctx.stats.get("llm_calls"),
+                },
+            )
+            self.bus.emit(ctx.space_id, "message", {"message": msg})
+
         must: dict[str, Any] = {}  # the one tool that whoever leads by code still has to get, and whether the provider is told so
         # Checkpoints: the Manager records each model tool request and each
         # finished tool, so a killed run resumes after the last finished one.
@@ -1929,6 +1953,13 @@ class CrewRuntime:
                     floor = max(floor, env.seq)
                     messages.append({"role": "user", "content": env.render()})
                 final_text = text
+                if is_manager and ctx.led is None and bots.customer_mode() and any(env.kind == a2a.USER for env in pending):
+                    # This answers what was asked before. The person who wrote meanwhile gets an answer of their own after it.
+                    say(text)
+                    final_text = None
+                    for env in pending:
+                        if env.kind == a2a.USER and env.seq:  # in the chat lines stand in the order they were read
+                            self.store.read_now(env.id)
                 continue
             final_text = text
             break
@@ -1940,26 +1971,7 @@ class CrewRuntime:
             ended = "failed"
 
         if is_manager:
-            msg = self.store.add_message(
-                ctx.space_id,
-                "assistant",
-                final_text,
-                agent_id=row["id"],
-                meta={
-                    "model": upstream,
-                    "route": model,
-                    "provider": label,
-                    "source": route.source,
-                    "connector": route.connector,
-                    "armed_via": route.armed_via,
-                    "run_id": ctx.id,
-                    "cost_usd": ctx.stats.get("cost_usd"),
-                    "prompt_tokens": ctx.stats.get("prompt_tokens"),
-                    "completion_tokens": ctx.stats.get("completion_tokens"),
-                    "llm_calls": ctx.stats.get("llm_calls"),
-                },
-            )
-            self.bus.emit(ctx.space_id, "message", {"message": msg})
+            say(final_text)
             self._park_life(row)
         else:
             from CortexOS.execution.subagent_contract import sanitize_subagent_final

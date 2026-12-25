@@ -1120,7 +1120,7 @@ def _tool_recall(loop: Loop, args: Mapping[str, Any], person: Person, space: str
 
 def _tool_workflow(loop: Loop, args: Mapping[str, Any], person: Person, space: str, private: bool) -> str:
     if private:
-        return "DENIED: workflows are for the whole company. Propose it in the company room."
+        return "DENIED: workflows are for the whole company. Propose it in the company room, called Everyone in Chat."
     if not loop.titles():
         loop._view()
     body = work.check_workflow({k: args.get(k) for k in ("name", "at", "days", "steps")})

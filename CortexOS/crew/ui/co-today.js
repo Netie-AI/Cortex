@@ -127,7 +127,7 @@
   }
   Co.next = {
     find: nextOne,
-    async go() { const n = await nextOne().catch(() => null); if (n?.open) Co.go(n.open); else Co.said("Nothing needs you"); return n; },
+    async go() { const on = Co.from(), n = await nextOne().catch(() => null); if (n?.open) on(n.open, "Next: " + n.title); else Co.said("Nothing needs you"); return n; },
     async offer() { const n = await nextOne().catch(() => null); if (n?.open) Co.said("Next: " + n.title, { text: "Open", run: () => Co.go(n.open) }); else Co.said("All clear"); return n; },
   };
   Look.key("N", "Next that needs you", () => Co.next.go());   /* a page that has its own N keeps it there (company.js) */

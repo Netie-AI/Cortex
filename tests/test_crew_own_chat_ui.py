@@ -179,14 +179,23 @@ def test_one_person_alone_sees_one_row_until_a_second_one_comes(app: Joined, win
     olga.write("What is low?")
     olga.until("document.querySelector('.ms-chat .say-in').innerText.includes('Bolts are low')")
     olga.shot("own-alone-1440")
+    account = win(app.owner)
+    account.page.goto(f"{app.base}/signin#account")  # what was written alone stands in the room, so whoever lets somebody in is told
+    account.page.get_by_text("Whoever joins can read what you and Netie wrote in Chat until now.").wait_for()
     olga.page.keyboard.press("Control+j")
     olga.until("document.querySelector('#dock .say-in')?.innerText.includes('Bolts are low')")
     assert olga.page.inner_text("#dock .dock__top h2") == "Netie"
 
     app.ben = app.join("member", "Ben Member")
+    olga.write("How much do we pay Ben?")  # the page does not know of Ben yet, and he would read it
+    olga.until("document.querySelector('.ms-chat .nt-m--me.is-failed')?.innerText.includes('Others can read this chat now')")
+    assert "How much" not in str(said(room(app.ben)))
     olga.page.evaluate("Co.netie.pulse()")  # it asks each minute, and whenever something happens
     olga.until("[...document.querySelectorAll('.ms-list a b')].map((b) => b.textContent).join() === 'Netie,Everyone'")
     olga.until("document.querySelector('#dock .dock__top h2').textContent.includes('Only you see this')")
+    account.page.reload()
+    account.page.get_by_role("button", name="Make an invitation link").wait_for()
+    assert "until now" not in account.page.inner_text("body")
     write(app, app.ben, "Good morning all")
     olga.until("document.querySelector('.ms-chat .ms-name h2').textContent.trim() === 'Everyone' && document.querySelector('.ms-chat .ms-name__s').textContent === 'You and Ben'")  # the room that is open says who reads it now
     assert olga.page.get_attribute(BOX, "placeholder").endswith("everyone, @Netie to ask")

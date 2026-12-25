@@ -66,7 +66,7 @@ def build_flow_router(crew: CrewApp) -> APIRouter:
 
     @router.get("/waiting")
     def waiting() -> dict[str, Any]:
-        """Only the runs that wait for an answer, for Home. The list itself reads the business data, which can take seconds."""
+        """Only the runs that wait for an answer, for Home."""
         with _plain():
             me, flows = person(), now()
             flows.tick_waits()

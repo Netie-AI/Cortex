@@ -159,6 +159,8 @@ def _approval(at: At, rid: str) -> Seen:
     if hands and isinstance(args.get("plain"), list):  # the exact steps, as the card in the chat has them
         ask["title"], lines = f"{helper} wants to do this on your laptop", [str(x) for x in args["plain"]]
     result = {"form": "steps", "title": str(args.get("where") or "") if hands else "", "lines": lines, "numbered": len(lines) > 1 and ask["kind"] == "action"}
+    if ask["shows"]:  # parts with names, and no steps
+        result = fields("", [(s["label"], s["text"], "") for s in ask["shows"]])
     if hands or tool.startswith("pointer."):
         will = ["Exactly these steps are done on the computer, once, in this order. Nothing else.", "You see each step while it runs, and Esc stops it."]
     elif ask["kind"] == "budget":
@@ -239,7 +241,7 @@ def _card(at: At, rid: str) -> Seen:
     elif kind == "watch":
         words, will = "Seen", ["Nothing happens. This only told you what changed on a page you watch."]
     else:
-        words, will = "Good", [f"{file['name']} stays with your files." if file else "The draft stays in the room with Netie.", "Netie prepares the next one like this.", "Nothing is sent to anybody."]
+        words, will = "Good", [f"{file['name']} stays with your files." if file else "The draft stays in the chat with Netie.", "Netie prepares the next one like this.", "Nothing is sent to anybody."]
     twice = "" if kind in {"asked", "note", "watch"} else " When you say no to it twice in a row, Netie stops preparing it."
     form = {"table": "a list", "slides": "slides", "email": "a mail draft", "text": "a note"}.get(str(d.get("form")), "") if kind not in {"routine", "note", "watch"} else ""
     look = made(

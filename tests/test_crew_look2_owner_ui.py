@@ -73,7 +73,7 @@ def test_your_data_puts_the_one_thing_to_press_on_the_title_line(world: tuple[Jo
     assert page.locator(".page__in > .head .btn--main").get_attribute("href") == "/crew/data/export"
     assert page.evaluate("document.querySelector('.page__in > .head .btn--main').getBoundingClientRect().bottom") < 200
     text = page.inner_text(".data-page")
-    assert "No passwords or keys. Other people's private threads stay out." in text, "the data warning stays whole"
+    assert "No passwords or keys. Other people's own chats with Netie stay out." in text, "the data warning stays whole"
     if width == 1440:
         rows = page.evaluate("(() => { const dt = document.querySelector('.data-page .facts dt'), dd = dt.nextElementSibling; return Math.abs(dt.getBoundingClientRect().top - dd.getBoundingClientRect().top); })()")
         assert rows < 4, "a fact and its value stand on one line"
