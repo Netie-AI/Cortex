@@ -483,6 +483,10 @@ def test_the_real_box_has_the_words_and_the_way_back(world: World, phone: bool) 
     page.evaluate("(q) => { location.hash = '#/jobs?' + q; }", urlencode({"new": "Another one"}, quote_via=quote))  # Crew is open already
     page.wait_for_function("() => [...document.querySelectorAll('#page textarea')].some((x) => x.value === 'Another one')")
     page.wait_for_selector("#page a:has-text('Back to it')", state="detached")
+    page.evaluate("(q) => { location.hash = '#/jobs?' + q; }", query)
+    (page.tap if phone else page.click)("#page a:has-text('Back to it')")
+    page.wait_for_url(world.dms.base + "/spaces/3?answer=12")   # the same tab: it is the one that came from there
+    assert len(page.context.pages) == 1
 
 
 # -- one look -----------------------------------------------------------------------------------------------
