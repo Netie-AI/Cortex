@@ -789,6 +789,8 @@ def build_router(crew: CrewApp) -> APIRouter:
     async def decide(confirm_id: str, body: ConfirmIn) -> dict[str, Any]:
         if body.approved and bots.customer_mode() and pointer_hands.moving():
             raise HTTPException(409, "A helper is moving the mouse just now, so this press may not be yours. Press again when it has stopped.")
+        if body.approved and bots.customer_mode() and pointer_hands.busy(str((crew.store.get_confirm(confirm_id) or {}).get("space_id") or "")):
+            raise HTTPException(409, "A tool is still working in this room. Press again when it has finished.")
         if body.approved and not body.takeover and bots.customer_mode():
             laptop_routes.before_yes(crew, confirm_id)
         row = crew.runtime.decide_confirm(

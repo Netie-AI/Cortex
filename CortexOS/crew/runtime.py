@@ -64,7 +64,6 @@ COMPARE_DIFF_PREVIEW = 1200
 log = logging.getLogger(__name__)
 
 #: Servers that drive a desktop. Nothing they are configured with can say they do not.
-SCREEN_SERVERS = frozenset({"pointer", "uacc"})
 
 #: The mark of the effect this task is inside, so that a question to the person can lift it while it waits.
 _MARK: ContextVar[dict[str, Any] | None] = ContextVar("crew_tool_mark", default=None)
@@ -2621,8 +2620,14 @@ class CrewRuntime:
             await self.mcp.ensure_ready(server)
             try:
                 # A press on our own page is not taken for the person's while a tool that could have made it runs.
-                no_screen = server not in SCREEN_SERVERS and getattr(getattr(client, "spec", None), "screen", True) is False
-                with nullcontext() if no_screen else pointer_hands.hands_for(real_tool):
+                spec = getattr(client, "spec", None)
+                if pointer_hands.drives_screen(server, spec, getattr(client, "tools", [])):
+                    held = pointer_hands.hands_for(real_tool)
+                elif getattr(spec, "screen", None) is False:
+                    held = nullcontext()
+                else:
+                    held = pointer_hands.in_room(ctx.space_id)
+                with held:
                     outcome = await client.call(real_tool, args)
             except (RuntimeError, TimeoutError, OSError) as exc:
                 outcome = f"TOOL ERROR: {exc}"
