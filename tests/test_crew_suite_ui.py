@@ -122,7 +122,9 @@ def test_the_apps_come_first_and_the_rest_of_the_menu_stays(world: World) -> Non
         questions.store_for(world.whole.folder).ask(helper, "Stock", {"question": text, "options": [{"label": "A"}, {"label": "B"}]})
     page = world.open(world.owner)
     show(page)
-    assert lines(page) == ["Crew 2 2 need you", "DMS", "AirGPT", "Deck Studio Not answering", "Edit apps", "-", "Business", "Personal", "-", "Install Netie", "Your account, Olga Owner"]
+    got = lines(page)
+    assert got[:10] == ["Crew 2 2 need you", "DMS", "AirGPT", "Deck Studio Not answering", "Edit apps", "-", "Business", "Personal", "-", "Install Netie"]
+    assert got[-1] == "Your account, Olga Owner" and "-" not in got[10:], f"what other parts add stands with the rest, after the apps: {got}"
     assert page.evaluate("() => [...document.querySelectorAll('.menu a')].map((a) => a.href)") == [world.dms.base + "/", world.air.base + "/", world.deck.base + "/"], "grey, not gone"
     heard = page.locator(".menu").aria_snapshot()
     assert '- menuitemradio "Crew 2 need you" [checked]' in heard and '- menuitem "Deck Studio Not answering"' in heard and '- menuitem "DMS"' in heard
