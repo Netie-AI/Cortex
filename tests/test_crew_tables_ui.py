@@ -144,6 +144,42 @@ def test_written_in_with_the_keyboard_like_a_sheet(browser: Any, serve: Any) -> 
     p.close()
 
 
+def test_enter_takes_who_was_typed_and_not_who_stood_first(browser: Any, serve: Any) -> None:  # noqa: F811
+    """The list follows what is typed, a moment later. Whoever typed a name and pressed Enter at once got the first line of the list
+    before: another customer."""
+    ids = {n: company.default_store().create("accounts", {"name": n}, "person")["id"] for n in ("Alpha Foods", "Beta Tools", "Northgate")}
+    t = T(tables_store.current(), "Visits", [{"name": "Name", "type": "text"}, {"name": "Who", "type": "link", "to": "accounts", "single": True}, {"name": "Also", "type": "link", "to": "accounts"}])
+    for n in range(3):
+        t.add(Name=f"Visit {n}")
+    p = Page(browser, serve.state.base, t.id).ready()
+    p.ask("(() => { const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/linkable')) await new Promise((r) => setTimeout(r, 300)); return f(u, o); }; })()")
+    p.go(0, 1)
+    p.keys.type("north")
+    p.press("Enter")
+    p.keys.type("beta")  # on, as in a sheet: into the cell under it
+    p.until("Co.tables.open().sel.r === 1 && Co.tables.open().input.value === 'beta'")
+    p.press("Enter")
+    p.until("Co.tables.open().sel.r === 2")
+    p.go(2, 2)
+    p.keys.type("north")
+    p.press("Enter")
+    p.until("Co.tables.open().ed?.picked.length === 1")
+    p.press("Tab")
+    p.saved()
+    assert [(r.get("Who"), r.get("Also")) for r in _kept(t)] == [([ids["Northgate"]], None), ([ids["Beta Tools"]], None), (None, [ids["Northgate"]])]
+
+    p.ask("Co.tables.open().panel(Co.tables.open().lines[2].r.i)")
+    field = p.page.locator("dialog .tb-links input").first
+    field.focus()
+    p.page.wait_for_selector(".tg-opt >> text=Alpha Foods")
+    p.keys.type("beta")
+    p.press("Enter")
+    p.until("document.querySelectorAll('dialog .tb-link').length === 2")
+    p.saved()
+    assert _kept(t)[2]["Who"] == [ids["Beta Tools"]]
+    p.close()
+
+
 def test_undo_and_again_step_by_step(browser: Any, serve: Any) -> None:  # noqa: F811
     t = _vans()
     p = Page(browser, serve.state.base, t.id).ready()

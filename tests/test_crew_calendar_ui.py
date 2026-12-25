@@ -437,6 +437,25 @@ def test_a_name_made_of_markup_stays_text(browser: Any, serve: Any) -> None:
     p.close()
 
 
+@pytest.mark.parametrize("name", ["Alpha Foods", "Northgate"])
+def test_enter_takes_the_customer_that_was_typed(browser: Any, serve: Any, name: str) -> None:
+    """Typed, and Enter at once: it took the first line of the list of the letters before, which is another customer."""
+    for one in ("Alpha Foods", "Northgate"):
+        company.default_store().create("accounts", {"name": one}, "person")
+    p = Page(browser, serve.state.base)
+    p.page.evaluate("() => { const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/calendar/about')) await new Promise((r) => setTimeout(r, 300)); return f(u, o); }; }")
+    p.page.locator("[aria-label='New event']").click()
+    form = p.page.locator(".cl-form")
+    form.locator(".cl-f__title").fill("Visit")
+    form.locator("[role=combobox]").focus()
+    form.locator(".cl-pick li", has_text="Alpha Foods").wait_for()
+    p.page.keyboard.type(name[:5].lower())
+    p.page.keyboard.press("Enter")
+    form.locator("[aria-label^='Take out ']").wait_for()
+    assert form.locator("[aria-label^='Take out ']").get_attribute("aria-label") == f"Take out {name}"
+    p.close()
+
+
 def test_the_form_keeps_what_was_chosen(browser: Any, serve: Any) -> None:
     rid = company.default_store().create("accounts", {"name": "Northgate"}, "person")["id"]
     p = Page(browser, serve.state.base)
