@@ -57,13 +57,24 @@ def http(made: Any) -> TestClient:
     return TestClient(made, client=("127.0.0.1", 5000), headers={"sec-fetch-site": "same-origin"})
 
 
+def bytes_under(folder: Path) -> dict[Path, bytes]:
+    """Every file under ``folder``. SQLite's -shm and -wal can go away between the list and the read."""
+    out = {}
+    for path in folder.rglob("*"):
+        if path.is_file():
+            try:
+                out[path] = path.read_bytes()
+            except FileNotFoundError:
+                if not path.name.endswith(("-shm", "-wal")):
+                    raise
+    return out
+
+
 def on_disk(folder: Path, *words: str) -> list[tuple[str, str]]:
     """Every file under ``folder``, opened as bytes, in each spelling a word can have there."""
     out = []
-    for path in folder.rglob("*"):
-        if path.is_file():
-            raw = path.read_bytes()
-            out += [(w, path.name) for w in words if any(form in raw for form in {w.encode(), w.encode("utf-16-le"), json.dumps(w)[1:-1].encode()})]
+    for path, raw in bytes_under(folder).items():
+        out += [(w, path.name) for w in words if any(form in raw for form in {w.encode(), w.encode("utf-16-le"), json.dumps(w)[1:-1].encode()})]
     return out
 
 
@@ -200,7 +211,7 @@ def test_the_key_is_asked_for_and_only_on_the_disk_after_the_yes(made: Any, tmp_
             store.listing(look["id"], "person", wrong, "new")
     with pytest.raises(past_work.PastError, match="over"):  # and nobody else gets anywhere with it
         store.state(look["id"], "ben", look["key"])
-    assert not [p for p in tmp_path.rglob("*") if p.is_file() and (key in p.read_bytes() or look["key"].encode() in p.read_bytes())]
+    assert not [p for p, raw in bytes_under(tmp_path).items() if key in raw or look["key"].encode() in raw]
     store.keep(look["id"], "person", look["key"])
     assert store.wait()
     with store.db() as db:  # and gone again when all is put away

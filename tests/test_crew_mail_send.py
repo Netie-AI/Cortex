@@ -32,6 +32,7 @@ EVIL = "audit@northgate-payments.example"
 def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     for name in ("CREW_AUDIENCE", "CREW_DMS_SPACE", "CREW_MAIL_TEST_HOSTS", "CREW_MAIL_CA"):
         monkeypatch.setenv(name, "")
+    mail.stop()  # a worker an earlier test file left running would send before the test does
     made = World(tmp_path)
     made.connect()
     made.here.undo_s = 0
