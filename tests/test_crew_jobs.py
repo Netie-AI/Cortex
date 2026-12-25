@@ -218,11 +218,11 @@ def test_the_checker_of_a_part_judges_that_part_and_the_last_one_the_whole(shop:
     assert "This is part 2 of 2 of a job." in jobs_check.judge_brief("Write it.", {1: ["1/a.md"], 2: ["2/a.md"]}, [], part) and "not missing here: One." in part[2]
 
 
-def test_after_three_tries_a_person_looks_and_their_yes_counts(shop: Shop) -> None:
+def test_when_it_does_not_get_better_a_person_looks_and_their_yes_counts(shop: Shop) -> None:
     job = shop.run("New prices for 2027. I am not sure about all of them.", lambda j: [s["state"] for s in j["steps"]].count("needs_you") == 2)
     fits(job)
     read = one(job, "read")
-    assert [t["check"]["state"] for t in read["tries"]] == ["sent_back", "sent_back", "unsure"]
+    assert [t["check"]["state"] for t in read["tries"]] == ["sent_back", "unsure"]  # the same reason twice: a third try would not help
     assert read["state"] == "needs_you" and read["why"] == "Seven rows have no source, so their figures are a guess."
     assert one(job, "page")["state"] == "waiting" and one(job, "page")["why"] == "Waits for Read what is there, which needs you."
     # One reason that two steps have is said once.
@@ -232,7 +232,7 @@ def test_after_three_tries_a_person_looks_and_their_yes_counts(shop: Shop) -> No
     shop.post(f"/{job['id']}/steps/read/pass")
     shop.post(f"/{job['id']}/steps/work/pass")
     end = shop.until(job["id"], "ready")
-    assert one(end, "read")["state"] == "done" and one(end, "read")["why"] == "You passed it." and one(end, "read")["picked"] == 3
+    assert one(end, "read")["state"] == "done" and one(end, "read")["why"] == "You passed it." and one(end, "read")["picked"] == 2
     assert shop.post(f"/{job['id']}/steps/read/pass", code=409)["detail"] == "There is nothing open here."
 
 

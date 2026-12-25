@@ -115,7 +115,7 @@ _DOING = {
     "read_services_again": "Reading your online services again",
     "research": "Researching a question",
     "web_collect": "Collecting a table from a website",
-    "web_read": "Reading a web page",
+    "web_read": "Reading {site}",
     "web_search": "Searching the internet",
     "ask_person": "Asking you",
     "plan_job": "Writing a plan",
@@ -161,7 +161,7 @@ def step_line(tool: Any, args: Any) -> str:
     if name.startswith("mcp_pointer_"):
         name = name[len("mcp_pointer_") :]
     site = ""
-    if name == "web_fetch":
+    if name in {"web_fetch", "web_read"}:
         try:
             site = (urlsplit(str(given.get("url") or "")).hostname or "")[:80]
         except ValueError:

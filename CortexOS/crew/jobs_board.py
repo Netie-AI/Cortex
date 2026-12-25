@@ -129,7 +129,7 @@ class Board:
             return {"id": one["id"], "name": one["name"], "face": faces.get(str(one["id"]))}
 
         def check(one: Mapping[str, Any] | None) -> dict[str, Any] | None:
-            return {**one, "by": who(one["by"])} if one else None
+            return {k: who(one[k]) if k == "by" else one[k] for k in ("state", "by", "looked", "reasons", "at")} if one else None
 
         full, run = notes is not None, self.jobs.runs.get(job["id"])
         asks = self._asks(job, tries, open_)
