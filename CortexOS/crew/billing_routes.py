@@ -144,6 +144,8 @@ def build_billing_router(crew: CrewApp) -> APIRouter:
             if state["run"] is None:
                 return {}
             got = billing.view(state)["result"]
+            if got["side"] == "pay":  # Home says "has not been billed", and that is not for the one who pays
+                return {}
             return {"money": got["totals"]["bill"], "month_name": got["month_name"], "made_up": b is made}
 
     @router.post("/setting")
@@ -152,10 +154,12 @@ def build_billing_router(crew: CrewApp) -> APIRouter:
         with _plain():
             b = book()
             keys = body.get("keys", [])
-            if not isinstance(keys, list) or not all(isinstance(k, str) for k in keys) or not all(isinstance(body.get(k, ""), str) for k in ("basis", "deduct", "leave", "days")):
+            if not isinstance(keys, list) or not all(isinstance(k, str) for k in keys) or not all(isinstance(body.get(k, ""), str) for k in ("basis", "deduct", "leave", "days", "side")):
                 raise BillingError("That could not be read.")
             if "basis" in body:
                 b.set_basis(keys, body["basis"])
+            if "side" in body:
+                b.set_side(body["side"])
             if "deduct" in body:
                 b.set_deduct(body["deduct"])
             if "days" in body:

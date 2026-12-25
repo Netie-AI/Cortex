@@ -21,6 +21,8 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, Any
 
+from CortexOS.crew import billing_lines
+
 if TYPE_CHECKING:
     from CortexOS.crew.billing import Run
 
@@ -42,6 +44,15 @@ def guess(rates: list[dict[str, Any]], lines: list[dict[str, Any]]) -> tuple[str
     qty_head = " ".join(dict.fromkeys(str(x.get("hours_head", "")) for x in lines)).lower()
     qtys = [x["hours"] for x in lines if x["hours"] > 0]
     one_line = next((x for x in lines if x.get("rate") and x["hours"] > 0), None)
+    ways = [(billing_lines.way(r.get("per", ""), r.get("role", "")), str(r["per"]).strip()) for r in rates if r.get("per", "").strip()]
+    if ways and len({w for (w, _), _ in ways}) == 1 and ways[0][0][0]:
+        (basis, certain), word = ways[0]
+        many = [x for x in lines if x["hours"] > 1 and x.get("rate") and price < x["rate"] * 2 and x["rate"] < price * 2]
+        if basis == "head" and not certain and price <= 500 and re.search(r"(?i)guard|pengawal", str(rates[0].get("role", ""))) is None and not many:
+            return "head", False, f'The price list says "{word}".'
+        if basis == "head" and not certain and heads > 1 and one_line and one_line["hours"] == 1 and one_line["amount"] < price * Decimal("1.5"):
+            return "fixed", False, f'The price list says "{word}", and the bill has one price for the month.'
+        return basis, certain or bool(many) or basis == "head" and heads == 1, f'The price list says "{word}"' + (" and the bill counts people." if basis == "head" and not certain and many else ".")
     quoted = f'"{next(str(r["rate_head"]) for r in rates if r.get("rate_head"))}"' if said else ""
     if heads and price <= 500 and any(r.get("shift_hours") for r in rates):
         return "post", True, "The contract gives the guards in each shift, the hours in a shift and a price per hour."
@@ -68,6 +79,8 @@ def guess(rates: list[dict[str, Any]], lines: list[dict[str, Any]]) -> tuple[str
         return "shift", False, "Your invoice counts days or shifts."
     if re.search(r"hour|hrs|\bjam\b|\u5de5\u65f6", qty_head):  # the column is headed hours
         return "hour", True, "Your invoice counts hours."
+    if units & {"month", "months", "bulan", "mth"} and price > 500 and qtys and max(qtys) > 1:
+        return "head", False, "Your invoice has a price for a month and a quantity above 1, so it seems to count people."
     if units & {"lot", "month", "bulan", "ls", "job"}:
         return "fixed", False, "Your invoice charges one amount for the month."
     if price > 500:
@@ -91,7 +104,7 @@ def people(rows: list[dict[str, Any]], month: str, contracted: Decimal | None) -
     by: dict[str, dict[int, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
     for r in rows:
         by[r["worker"].casefold()][r["date"].day].append(r)
-    grid = any(r.get("grid") for r in rows)
+    grid = any(r.get("grid") or r.get("marked") for r in rows)
     mark = lambda recs: "present" if any(x.get("mark", "present") == "present" for x in recs) else recs[0]["mark"]  # noqa: E731
     marks = {w: {d: mark(recs) for d, recs in days.items()} for w, days in by.items()}
     working = sorted({d for m in marks.values() for d, k in m.items() if k != "off"})
@@ -181,7 +194,7 @@ def month_checks(run: Run, site: str, month: str, basis: str, work: list[dict[st
             one(run, site, role, month, basis, [a for a in work if a["role"] == role], [x for x in lines if x["role"] == role], [row])
         return
     if len({r["rate"] for r in priced.values()}) > 1 and basis == "head":
-        run.add(5, (month,), f"{site}, {_month(month)}: there are several prices for this site, and the attendance or the invoice does not say who is which. Not compared.", None, "", client=run.client.get(site, ""), site=site, label="several prices", rows={"Agreed price": [r["src"] for r in priced.values()]})
+        run.add(5, (month,), f"{run.at(site)}, {_month(month)}: there are several prices for this site, and the attendance or the invoice does not say who is which. Not compared.", None, "", client=run.client.get(site, ""), site=site, label="several prices", rows={"Agreed price": [r["src"] for r in priced.values()]})
         return
     one(run, site, "", month, basis, work, lines, list(priced.values()))
 
@@ -193,10 +206,10 @@ def _month(month: str) -> str:
 def one(run: Run, site: str, role: str, month: str, basis: str, work: list[dict[str, Any]], lines: list[dict[str, Any]], priced: list[dict[str, Any]]) -> None:
     from CortexOS.crew.billing import rm
 
-    at = f"{site}{', ' + role if role else ''}, {_month(month)}"
+    at = f"{run.at(site, role)}, {_month(month)}"
     client = run.client.get(site, "")
     months = (month,)
-    rows = {"Attendance": proof(work), "Invoice lines": [x["src"] for x in lines], "Agreed price": [r["src"] for r in priced]}
+    rows = {"Attendance": proof(work), "Invoice lines": [x["src"] for x in lines], "Agreed price": [x for r in priced for x in (r["src"], *r.get("also", ()))]}
     base: dict[str, Any] = {"client": client, "site": site, "role": role, "rows": rows}
     lines = without_sst(run, site, month, lines, priced, basis)
     rows["Invoice lines"] = [x["src"] for x in lines]
@@ -211,13 +224,13 @@ def one(run: Run, site: str, role: str, month: str, basis: str, work: list[dict[
     look: list[str] = []
     if price is None:  # no rate file: the price on your own invoice
         seen = {x["rate"] for x in bills if x["rate"]}
-        price = seen.pop() if len(seen) == 1 else None
+        price = min(seen) if len(seen) == 1 or seen and run.pay else None  # the lowest, so that no figure is larger than it can be
         if price is None:
             if work or paid:
                 run.add(5, months, f"{at}: there is no agreed price for this site, so it was not compared.", None, "", client=client, site=site, role=role, label="no price", rows=rows)
             return
         look.append("The price is the one on your invoice, because there is no rate file.")
-    unread = [b for b in run.bad if run.name("site", b.get("site", "")) in (site, "")]
+    unread = [b for b in run.bad if run.name("site", b.get("site", "")) in (run.real(site), "")]
     if any(b["kind"] == "attendance" for b in unread):
         look.append("Some attendance rows could not be read.")
     if any(b["kind"] == "invoices" for b in unread):
@@ -227,6 +240,7 @@ def one(run: Run, site: str, role: str, month: str, basis: str, work: list[dict[
             run.add(2, months, f"{at}: {rm(paid)} was billed, and there is no attendance at all.", paid, "back", look=[*look, "There is no attendance at all. A sheet may be missing."], **base)
         return
 
+    run.compared.add((site, month))
     got = people(work, month, agreed_heads)
     dim = got["dim"]
     contract = agreed_heads or sum((x["hours"] for x in bills), ZERO) or Decimal(max(got["heads"].values()))
@@ -247,7 +261,7 @@ def one(run: Run, site: str, role: str, month: str, basis: str, work: list[dict[
         ded = q(each / dim)
         assumed = f"The contract file does not say what comes off for a missed shift. We took the monthly price divided by {dim} days, {rm(ded)}. That is our assumption."
         if got["missed"]:
-            run.ask_deduct[site] = ded
+            run.ask_deduct[run.real(site)] = ded
     absent = sum(n for _, n, _ in got["missed"])
     leave = sum(n for _, _, n in got["missed"])
     if leave and run.leave == "yes":
@@ -280,10 +294,10 @@ def one(run: Run, site: str, role: str, month: str, basis: str, work: list[dict[
         drop: list[dict[str, Any]] = []
         copies: dict[tuple[Any, ...], list[dict[str, Any]]] = defaultdict(list)
         for x in bills:
-            copies[x.get("invoice_no", ""), x["hours"], x["amount"]].append(x)
+            copies[x.get("invoice_no", ""), x["hours"], x["amount"], " ".join(f"{x.get('desc', '')} {x.get('shift', '')}".lower().split())].append(x)
         billed_q = sum((x["hours"] for x in bills), ZERO)
         limit = contract if basis == "head" else Decimal(1)
-        for (number, qty, amount), same in copies.items():
+        for (number, qty, amount, _), same in copies.items():
             spare = billed_q - max(limit, supplied) if basis == "head" else Decimal(len(bills)) - 1
             step = qty if basis == "head" else Decimal(1)
             n = min(len(same) - 1, int(spare // step)) if step > 0 and spare > 0 else 0
@@ -342,7 +356,10 @@ def one(run: Run, site: str, role: str, month: str, basis: str, work: list[dict[
         why = look + listed + ([assumed] if assumed else [])
         if off - netted >= 1:
             said = f"{absent} {'shift was' if absent == 1 else 'shifts were'} missed with nobody standing in (day {days})" if absent else "nothing was missed"
-            run.add(13, months, f"{at}: {said}. {rm(off)} should come off at {rm(ded)} a shift, and {rm(netted) if netted else 'nothing'} did.", off - netted, "back", look=why, **base)
+            if assumed and "rates" not in run.have:  # no contract at all: the shifts are a fact, the money is not
+                run.add(13, months, f"{at}: {said}. Without the contract nobody can say what comes off for that.", None, "", look=[*look, *listed, "It is in no total. Type what the contract takes off, or add the contract price list."], **base)
+            else:
+                run.add(13, months, f"{at}: {said}. {rm(off)} should come off at {rm(ded)} a shift, and {rm(netted) if netted else 'nothing'} did.", off - netted, "back", look=why, **base)
         elif netted - off >= 1:
             run.add(16, months, f"{at}: {rm(netted)} was taken off and {rm(off)} is due for {absent} missed {'shift' if absent == 1 else 'shifts'}. {rm(netted - off)} too much was taken off.", netted - off, "bill", look=why, lines=[line("taken off too much", None, None, netted - off, "")], **base)
         if ot_price and ot_due - ot_paid >= 1:
@@ -366,7 +383,7 @@ def _noted(priced: Iterable[dict[str, Any]]) -> bool:
 def sub_checks(run: Run, site: str, month: str, vendor: str, work: list[dict[str, Any]], bills: list[dict[str, Any]], everyone: list[dict[str, Any]]) -> None:
     from CortexOS.crew.billing import rm
 
-    at = f"{vendor}, {site}, {_month(month)}"
+    at = f"{vendor}, {run.at(site)}, {_month(month)}"
     rows = {"Subcontractor bill": [b["src"] for b in bills], "Attendance": proof(work)}
     base: dict[str, Any] = {"client": run.client.get(site, ""), "site": site, "who": vendor}
     dearest = max((b["amount"] / b["hours"] for b in bills if b["hours"] > 0), default=ZERO)
@@ -474,7 +491,7 @@ def posts(run: Run, site: str, month: str, work: list[dict[str, Any]], lines: li
 
     year, mon = int(month[:4]), int(month[5:])
     dim = calendar.monthrange(year, mon)[1]
-    at = f"{site}, {_month(month)}"
+    at = f"{run.at(site)}, {_month(month)}"
     client = run.client.get(site, "")
     fits: dict[tuple[str, str], dict[str, Any]] = {}
     for (s, role), rows_ in run.rates.items():
@@ -504,7 +521,7 @@ def posts(run: Run, site: str, month: str, work: list[dict[str, Any]], lines: li
         look.append(f"Neither the contract nor the invoice says how many days a month is. We used the {dim} days of this month. That is our assumption.")
     if any(not c["row"].get("shift_hours") for c in contract):
         look.append("The contract does not say how long a shift is. We took 12 hours. That is our assumption.")
-    unread = [b for b in run.bad if run.name("site", b.get("site", "")) in (site, "")]
+    unread = [b for b in run.bad if run.name("site", b.get("site", "")) in (run.real(site), "")]
     if any(b["kind"] == "attendance" for b in unread):
         look.append("Some attendance rows could not be read.")
     paid = sum((x["amount"] for x in lines), ZERO)
@@ -514,6 +531,7 @@ def posts(run: Run, site: str, month: str, work: list[dict[str, Any]], lines: li
             run.add(2, months, text, paid, "back", look=[*look, "There is no attendance at all. A sheet may be missing."], **base)
         return
 
+    run.compared.add((site, month))
     # which shift each person stood
     codes: dict[str, list[str]] = defaultdict(list)
     for r in work:
