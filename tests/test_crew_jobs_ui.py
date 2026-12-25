@@ -745,10 +745,10 @@ def test_the_answer_for_the_job_before_comes_last_and_takes_nothing(world: World
 
 @pytest.mark.parametrize("stays", [True, False], ids=["who is still there", "who went elsewhere"])
 def test_next_moves_only_who_is_still_there_when_the_answer_comes(world: World, open_: Any, stays: bool) -> None:
-    s, held = open_(), []
+    s = open_()
     page = s.job("month", ".jb-row")
     s.quiet()
-    page.route("**/crew/jobs/next", lambda r: held.append(r))
+    held = s.slow_line("next")
     page.keyboard.press("n")
     question = s.held(held, 1)
     if not stays:
@@ -800,7 +800,7 @@ def test_a_start_that_came_too_late_takes_nobody_along_who_went_elsewhere(world:
 def test_a_file_that_comes_late_moves_nothing_that_can_be_seen(world: World, open_: Any, size: dict[str, Any], name: str) -> None:
     """Under the result stand the steps, on a phone and on a tablet. They went down by the height of the table when it came."""
     s, held, free = open_(size=size), [], []
-    s.page.route(re.compile(r"/crew/(pack|bots|docs).*(preview|slides|view)"), lambda r: r.continue_() if free else held.append(r))
+    s.page.route(re.compile(r"/crew/(pack|bots|docs).*(/|%2F)(preview|slides|view)(\?|%3F|&|$)"), lambda r: r.continue_() if free else held.append(r))
     page = s.job(name, ".jb-paper__h")
     s.held(held, 1)
     page.wait_for_timeout(400)
