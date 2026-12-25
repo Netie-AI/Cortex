@@ -91,7 +91,7 @@ def other_model(used: str) -> str:
 
 # -- what code sees by itself ------------------------------------------------------------------------------
 
-_TEXT = frozenset({"md", "txt", "csv", "tsv", "json", "html", "ics", "log"})
+TEXT = frozenset({"md", "txt", "csv", "tsv", "json", "html", "ics", "log"})
 _YEAR = re.compile(r"(?<![\d.,])(?:19|20)\d\d(?![\d%]|[.,]\d)")
 _ROUND = re.compile(r"(?<![\w.,])(\d[\d,]*(?:\.\d+)?)\s?(k|thousand|ribu|m|mil|million|juta|bn|billion|\u4e07|\u842c|\u4ebf|\u5104)(?![A-Za-z])", re.I)
 _TIMES = {"k": 10**3, "thousand": 10**3, "ribu": 10**3, "m": 10**6, "mil": 10**6, "million": 10**6, "juta": 10**6, "bn": 10**9, "billion": 10**9, "\u4e07": 10**4, "\u842c": 10**4, "\u4ebf": 10**8, "\u5104": 10**8}
@@ -118,7 +118,7 @@ def words_of(path: Path) -> str:
     """The words in a file, whatever kind it is, or nothing."""
     from CortexOS.crew import docs_find
 
-    if path.suffix.lower().lstrip(".") in _TEXT:
+    if path.suffix.lower().lstrip(".") in TEXT:
         return table_calc.decode(path.read_bytes()[:2_000_000])
     return docs_find.words_in(path.name, path.read_bytes())[0]
 
@@ -132,7 +132,7 @@ def opens(name: str, path: Path) -> str:
         if end in {"csv", "tsv"}:
             columns, _rows = table_calc.read_csv(table_calc.decode(path.read_bytes()), "." + end)
             return "" if columns else f"{name} is empty."
-        if end in _TEXT:
+        if end in TEXT:
             said = path.read_bytes().decode("utf-8-sig")
             if "\0" in said:
                 return f"{name} does not open."
@@ -223,7 +223,7 @@ def look(files: Mapping[str, Path], words: str, *, out: str = "", sources: Itera
     """The check that needs no model. ``out``: the file a step had to make. ``asked``: its brief, whose figures may be said again."""
     seen = Look(files=len(files))
     end = "." + out.rpartition(".")[2].lower()
-    there = any(n.casefold() == out.casefold() for n in files) or (end[1:] not in _TEXT and any(p.suffix.lower() == end for p in files.values()))
+    there = any(n.casefold() == out.casefold() for n in files) or (end[1:] not in TEXT and any(p.suffix.lower() == end for p in files.values()))
     if out and not there:
         seen.wrong.append(f"{out} was not saved.")
     seen.wrong += [why for name, path in files.items() if (why := opens(name, path))]
@@ -252,7 +252,7 @@ def verdict(args: Mapping[str, Any], *, opened: bool) -> tuple[dict[str, Any] | 
     passed, looked, reasons = args.get("passed"), short(args.get("looked"), LOOKED_CHARS), _lines(args.get("reasons"))
     if not isinstance(passed, bool):
         return None, "DENIED: say passed as true or false."
-    if passed and not opened:
+    if not opened:
         return None, "DENIED: you did not open the result. Read it and compare it with the sources first."
     if passed and not looked:
         return None, "DENIED: say in looked what you compared."
@@ -279,6 +279,15 @@ def call_it(tool: str, shut: list[str]) -> tuple[str, str]:
     if shut:
         return f"[Nothing is decided. You did not open {', '.join(shut[:MOST_REASONS])}. Open it now, compare it with the sources, and then call {tool}.]", ""
     return f"[Nothing is decided yet: nobody reads what you wrote here. Call {tool} now with what you found. You need not look anything up again.]", tool
+
+
+def few_turns(left: int, words: str) -> str:
+    return f"[{'This is your last turn' if left == 1 else f'You have {left} turns left'}, so finish now.] {words}"
+
+
+def save_now(left: int, out: str) -> str:
+    """For a step that comes to the end of its turns. What it has is worth more than nothing, and it says what is missing."""
+    return few_turns(left, f"[Save {out} with what you have, unless it is saved already. Then reply, and say what is missing.]")
 
 
 def not_yet(wrong: Iterable[str]) -> str:

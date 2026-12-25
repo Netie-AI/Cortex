@@ -77,7 +77,8 @@ def test_words_are_never_a_verdict(shop: Shop, words: str) -> None:
     assert sum(how.get("tool") == "verdict" for _, how in asked(shop, "checker")) >= 2 and len(asked(shop, "checker")) <= 10
 
 
-def test_a_checker_that_looked_at_nothing_is_sent_to_look_first(shop: Shop) -> None:
+def test_a_checker_that_looked_at_nothing_is_sent_to_look_first(shop: Shop, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(jobs_run, "OPEN_ALL", 0)  # as with a result that is too big to lie open
     job = small(shop, ["I am sure it is fine.", READ, PASS])
     assert job["state"] == "ready" and helpers(shop, job, "check") == ["Checker"]
     first, told, last = asked(shop, "checker")

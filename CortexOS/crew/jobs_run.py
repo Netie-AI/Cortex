@@ -39,7 +39,7 @@ from CortexOS.crew import (
     team_room,
 )
 from CortexOS.crew.config import active_provider
-from CortexOS.crew.jobs_files import Files, free
+from CortexOS.crew.jobs_files import Files, ending, free
 from CortexOS.crew.jobs_store import (
     CHECKING,
     DONE,
@@ -75,6 +75,8 @@ ON_SCREEN = frozenset({"pointer_act", "desktop_do"})
 BELL_S = 0.7
 #: A helper that is at work and gives no sign for so long is not at work.
 SILENT_S = 45 * 60.0
+#: What a helper has open when it begins: small files as they are, so many letters in all. A turn for each file was most of a checker's time.
+OPEN_ALL, OPEN_ONE, OPEN_LINES = 30_000, 7_500, 2000
 WORDS_CHARS = 2000
 #: The three of a race. Their names say how each works, and the judge is not told them.
 WAYS = {
@@ -137,7 +139,8 @@ class Run:
         self.told: set[str] = set()  # whoever was told, since its last brief, what it still owes
         self.could: dict[str, set[str]] = {}  # helper -> every tool it may use
         self.has: dict[str, set[str]] = {}  # helper -> what it has beside its desk: what it began with, and what it took out since
-        self.last: dict[str, tuple[str, dict[str, Any]]] = {}  # helper -> its last tool, for the line on the page
+        self.opening: dict[str, list[dict[str, Any]]] = {}  # helper -> what is open in front of it when its brief comes
+        self.latest: dict[str, tuple[str, dict[str, Any]]] = {}  # helper -> its last tool, for the line on the page
         self.thinking, self.reading, self.busy = 0, 0, 0.0
 
     # -- what the runtime asks -----------------------------------------------------------------
@@ -225,7 +228,7 @@ class Run:
             come, told = jobs_tools.take(args, self.could.get(me, set()) - jobs_tools.DESK - self.has.get(me, set()))
             self.has.setdefault(me, set()).update(come)
             return told, False
-        self.last[me] = (name, args)
+        self.latest[me] = (name, args)
         see = self.sees.get(me)
         if see is None:
             return None
@@ -246,6 +249,36 @@ class Run:
             self.heard[me] = got
         return told, got is not None
 
+    def _open(self, helper: str, names: Iterable[str]) -> None:
+        """These files of its desk are open when this helper begins, in this order, as far as they are text and small. Each is whole or not
+        open at all."""
+        desk, left, out = self.files.desk(helper), OPEN_ALL, []
+        for name in dict.fromkeys(names):
+            path = desk / name
+            if ending(name) not in jobs_check.TEXT or not path.is_file() or not 0 < (size := path.stat().st_size) <= min(OPEN_ONE, left):
+                continue
+            if (lines := path.read_bytes().count(b"\n") + 1) <= OPEN_LINES:
+                out.append({"path": name} | ({"limit": OPEN_LINES} if lines > 200 else {}))
+                left -= size
+        self.opening[helper] = out
+
+    def first(self, row: dict[str, Any]) -> list[dict[str, Any]]:
+        return self.opening.pop(str(row["id"]), [])
+
+    def last(self, row: dict[str, Any], left: int) -> tuple[str, str] | None:
+        """Nobody runs out of turns without an answer. A checker or a judge that comes to the end of them gets nothing but its tool, and a
+        step is told to save what it has."""
+        me = str(row["id"])
+        if me in self.sees and left <= 2:
+            words, tool = jobs_check.call_it(_own(row), self._shut(row) if left > 1 else [])
+            return jobs_check.few_turns(left, words), tool
+        if left == 3 and me not in self.sees and (key := self._step_of(me)):
+            return jobs_check.save_now(left, self._step(key)["out"]), ""
+        return None
+
+    def _step_of(self, helper: str) -> str:
+        return next((k for k, hands in self.hands.items() if helper in hands), "")
+
     def _shut(self, row: Mapping[str, Any]) -> list[str]:
         """What this checker or judge has to open and did not: one file of the result at least, and one of each result for a judge."""
         see = self.sees[str(row["id"])]
@@ -261,8 +294,8 @@ class Run:
         if me in self.told or me in self.heard:
             return None
         if me in self.sees:
-            owed = jobs_check.call_it(jobs_check.VERDICT if row.get("capability") == jobs_check.CHECK else jobs_check.PICK, self._shut(row))
-        elif (key := next((k for k, hands in self.hands.items() if me in hands), "")) and not self._asked(me):
+            owed = jobs_check.call_it(_own(row), self._shut(row))
+        elif (key := self._step_of(me)) and not self._asked(me):
             _task.set(self.work.get(key))  # this is the helper's own task, and it may have begun for an earlier go at the step
             try:
                 seen = await self._look(self._job(), self._step(key), self.files.made(me) | self.files.paths(self._made(me)), text)
@@ -282,8 +315,9 @@ class Run:
         """The files that this call looks into. A table is named in the question the way the tool names it."""
         if name == "ws_read":
             return ["/".join(p for p in str(args.get("path") or "").replace("\\", "/").split("/") if p not in {"", "."})]
-        words = set(re.findall(r"\w+", str(args.get("sql") or "").lower()))
-        return [t.path for t in table_calc._tables(SpaceWorkspace(self.files.desk(helper))) if t.name in words]
+        sql, tables = str(args.get("sql") or "").lower(), table_calc._tables(SpaceWorkspace(self.files.desk(helper)))
+        names = [(t.name, t.path) for t in tables] + [(name, t.path) for name, t in table_calc.file_names(tables).items()]
+        return [path for name, path in names if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", sql)]
 
     # -- the mail of the lead ------------------------------------------------------------------------
 
@@ -624,6 +658,7 @@ class Run:
             reasons=last["checked"]["reasons"] if last and self._back(mine) else [], notes=notes,
             changed=_flat(there) if last and step["changed"] else [], cut=last is not None and last["state"] in {WORKING, STOPPED},
         )  # fmt: skip
+        self._open(helper["id"], [step["out"], *jobs_plan.to_read(step, there, self._before(step))[0]])  # its own file is there when it goes on
         self.db.mark_notes([x["id"] for x in notes], "told")
         self.db.set_step(self.id, key, changed=0)
         return await self._try(step, n, helper, again + jobs_plan.brief_for(job, step, there=there, before=self._before(step), way=WAYS.get(last["way"] if last else "", "")))
@@ -708,6 +743,7 @@ class Run:
             self.has[helper["id"]] = jobs_tools.near(looked_at, jobs_check.READS)
             result = _flat(await self._code(self.files.lay, helper["id"], files))
             where = _flat(await self._code(self.files.lay, helper["id"], {f"sources/{name}": path for name, path in sources.items()}))
+            self._open(helper["id"], [*result, *where])
             if (got := await self._ask_reader(key, helper, brief(result, where), result)) is not None:
                 return got
         return None
@@ -773,6 +809,7 @@ class Run:
         whole = jobs_plan.brief_for(job, step, there=there, before={}, way=WAYS[t["way"]])
         brief = "" if cut and self._asked(helper["id"]) else jobs_plan.again(cut=cut) + whole
         for left in (1, 0):
+            self._open(helper["id"], [step["out"], *jobs_plan.to_read(step, there, ())[0]])
             if not await self._try(step, n, helper, brief):
                 return
             now_ = next(x for x in self.db.tries(self.id)[key] if x["n"] == n)
@@ -795,6 +832,7 @@ class Run:
                 laid = {f"{t['n']}/{name}": path for name, path in self.files.paths(t["files"]).items()}
                 results[t["n"]] = _flat(await self._code(self.files.lay, helper["id"], laid))
             where = _flat(await self._code(self.files.lay, helper["id"], sources))
+            self._open(helper["id"], [*(name for names in results.values() for name in names), *where])
             brief = jobs_check.judge_brief(jobs_check.asked_for(f"{step['title']}\n{step['brief']}", self._person_said(step["key"])), results, where, self._part(job, step["key"]))
             if (got := await self._ask_reader(step["key"], helper, brief, [name for names in results.values() for name in names])) is not None:
                 return got
@@ -868,6 +906,11 @@ class Run:
 
 #: The words of the whole lie on the last checker's desk under this name.
 ANSWER = "answer.md"
+
+
+def _own(row: Mapping[str, Any]) -> str:
+    """The one tool in which this checker or judge answers."""
+    return jobs_check.VERDICT if row.get("capability") == jobs_check.CHECK else jobs_check.PICK
 
 
 def _name(spec: Mapping[str, Any]) -> str:

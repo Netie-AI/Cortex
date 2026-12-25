@@ -73,7 +73,7 @@ def test_more_tools_are_there_from_the_next_turn_on_and_work(here: People) -> No
     assert first == DESK and {"web_fetch", "web_read", "mail_find", "mail_draft"} <= second and "calendar_read" not in second
     told = text_of(next(m for name, m, _ in here.model.calls[::-1] if name == "Ann"))
     assert "You have them now: " in told and "40 foot container, RM 720" in told
-    assert [d["text"] for d in done["steps"][0]["did"]][:2] == ["Getting more tools", "Opening port.example"]
+    assert [d["text"] for d in done["steps"][0]["did"]][:3] == ["Reading owed.csv", "Getting more tools", "Opening port.example"]
 
 
 def test_a_tool_it_may_use_works_when_it_names_it_straight_away(here: People) -> None:
@@ -127,7 +127,7 @@ def test_the_same_thing_done_again_is_one_line_with_a_count(here: People) -> Non
     sums = [call("table_calc", sql=f"SELECT {n} AS n FROM owed") for n in range(4)]
     job = run(here, [*sums, SAVED, "It is written."])
     step_ = here.until(here.ben, job["id"], "ready")["steps"][0]
-    assert [d["text"] for d in step_["did"]] == ["Working out numbers, 4 times", "Writing a.md"] and step_["did_total"] == 2
+    assert [d["text"] for d in step_["did"]] == ["Reading owed.csv", "Working out numbers, 4 times", "Writing a.md"] and step_["did_total"] == 3
     assert {tuple(sorted(d)) for d in step_["did"]} == {("at", "bad", "text")}
 
 
