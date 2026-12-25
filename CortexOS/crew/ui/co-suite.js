@@ -75,8 +75,10 @@
     const got = await api("/suite/try", { json: { url: a.url || own(), health: a.health || "" } }); Co.said(before + (before ? got.say : `${a.name}: ${got.say}`));
     if (Co.route().page === "suite") await Co.refresh();
   }
+  /* AirGPT stands on a person's own computer and has a list of its own. It gets this one by its address, shows it, and keeps it when they press. */
+  const over = (a) => way(a.url) + "#apps=" + encodeURIComponent(JSON.stringify({ apps: D.apps.map((x) => ({ id: x.id, name: x.name, url: x.url || own(), about: x.about, viewers: x.viewers })) }));
   const takeOut = (a) => Co.act(() => keep(D.apps.filter((x) => x !== a), `${a.name} is out of the menu`));
-  const doings = (a) => { const i = D.apps.indexOf(a), here = a.id === D.here; return [!here && { text: "Open", icon: "open", href: way(a.url) }, { text: "Edit", icon: "edit", run: () => edit(a) }, !here && { text: "Test", icon: "care", run: () => Co.act(() => test(a)) }, D.apps.length > 1 && "-", D.apps.length > 1 && { text: "Move up", icon: "up", off: !i, run: () => shift(a, -1) }, D.apps.length > 1 && { text: "Move down", icon: "dn", off: i === D.apps.length - 1, run: () => shift(a, 1) }, !here && "-", !here && { text: "Take out", icon: "bin", bad: true, run: () => takeOut(a) }]; };
+  const doings = (a) => { const i = D.apps.indexOf(a), here = a.id === D.here; return [!here && { text: "Open", icon: "open", href: way(a.url) }, { text: "Edit", icon: "edit", run: () => edit(a) }, !here && { text: "Test", icon: "care", run: () => Co.act(() => test(a)) }, a.id === "airgpt" && { text: "Give it this list", icon: "suite", href: over(a) }, D.apps.length > 1 && "-", D.apps.length > 1 && { text: "Move up", icon: "up", off: !i, run: () => shift(a, -1) }, D.apps.length > 1 && { text: "Move down", icon: "dn", off: i === D.apps.length - 1, run: () => shift(a, 1) }, !here && "-", !here && { text: "Take out", icon: "bin", bad: true, run: () => takeOut(a) }]; };
 
   /* A row goes with the hand on its grip, and the others make room. It is they who move in the list: a row that is taken out loses the hand. */
   function lift(e, row, a) {
@@ -98,7 +100,7 @@
     const el = h("li", { class: "sw__r", "data-id": a.id, "data-m": "sw" + a.id },
       may && D.apps.length > 1 && h("button", { type: "button", class: "icon sw__grip", "data-k": "swg" + a.id, "aria-label": `Move ${a.name}: up and down keys`, title: "Drag to move", onpointerdown: (e) => lift(e, el, a), onkeydown: (e) => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); shift(a, e.key === "ArrowUp" ? -1 : 1); } } }, svg("svg", { viewBox: "0 0 24 24", class: "ico" }, svg("path", { d: "M9 7h.01M15 7h.01M9 12h.01M15 12h.01M9 17h.01M15 17h.01" }))),
       tile(a.id, here ? " is-here" : a.up === false ? " is-down" : ""), h("div", { class: "sw__what" }, may ? h("button", { type: "button", class: "plain name", "data-k": "swn" + a.id, "data-row": a.id, onclick: () => edit(a) }, a.name) : h("b", {}, a.name), h("span", { class: "r__m" }, (a.url || own()).replace(/^https?:\/\//, "").replace(/\/$/, ""))),
-      h("span", { class: "sw__how", "data-is": mark, title: mark ? null : "It is not on this machine or a private network" }, word),
+      h("span", { class: "sw__how", "data-is": mark, title: mark ? null : "Netie cannot see it from here" }, word),
       here ? h("span", { class: "sw__see" }, h("span", { class: "sw__say" }, "Viewers"), "Always") : h("label", { class: "sw__see" }, h("span", { class: "sw__say" }, "Viewers"), h("input", { type: "checkbox", class: "flip", role: "switch", checked: a.viewers, disabled: !may, "aria-label": `Viewers see ${a.name}`, "data-k": "swv" + a.id, onchange: (e) => Co.act(() => keep(put(a, { viewers: e.target.checked }), `${a.name}: ${e.target.checked ? "viewers see it" : "hidden from viewers"}`)) })),
       may && Co.moreBtn(a.name, () => doings(a)));
     return el;

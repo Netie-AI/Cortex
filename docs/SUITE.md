@@ -47,7 +47,8 @@ left out. At most 20 lines and 64 KB. `CortexOS/crew/suite_list.py` reads and ch
 `GET /crew/suite` gives `{here: "crew", apps: [{id, name, url, about, up: true|false|null, needs: n|null}], can: {change}}`. Health is
 asked from the server, at most once a minute, 2 seconds, this machine and private addresses only, no redirects, and nothing of the
 answer is shown. It is asked at `health`, or at the url itself when there is none. A number under 500 is an answer, a redirect too.
-`null`: it may not be asked, or nobody can tell. `needs` is what stands still until this person answers: a question, an approval, a
+`null`: it may not be asked, or nobody can tell: an app at `127.0.0.1` in the list of a Crew that people open from elsewhere stands on the
+computer of whoever looks, and only its browser can reach it. `needs` is what stands still until this person answers: a question, an approval, a
 job that needs them. Not tasks and mail. It is known for Crew only (`suite.NEEDS`); the others say it when they have it. A viewer sees
 the apps the owner opened to viewers (`viewers: true`), and no number.
 
@@ -58,6 +59,11 @@ their address bar, the browser puts the one from the address bar there, with its
 The owner's page: `GET /crew/suite/setup`, `PUT /crew/suite/setup {seen, apps: [{id, name, url, about, health, viewers}], drop: [line]}`
 (409 when the file changed meanwhile), `POST /crew/suite/try {url, health}` gives `{up, say}`. Lines that this copy does not know stay in
 the file until an owner takes them out.
+
+**The list on another computer.** AirGPT stands on a person's own computer, where this file is not. On the page Netie apps its row has
+"Give it this list": `<AirGPT>/#apps=<the list as JSON, percent-encoded>`. The list stands behind `#`, so it is in no server log. It has no
+`health`, which means something on Crew's server only. AirGPT checks it like a file, shows the names with their addresses, and keeps it when
+the person presses there, on the computer itself only.
 
 ## The switcher in other apps: `packages/netie_bar/netie-bar.js`
 

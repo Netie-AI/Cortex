@@ -231,6 +231,25 @@ def _near_name(host: str) -> bool:
     return "." not in host or host.endswith(_NEAR_NAMES)
 
 
+def on_this_computer(address: str) -> bool:
+    """127.0.0.1 and its other names: whoever reads such an address is sent to the computer they sit at."""
+    host = (urlsplit(address).hostname or "").lower()
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def asked_at(app: App, here: App | None) -> str:
+    """Where the server asks if an app runs, or nothing. An app on a person's own computer (127.0.0.1) in the list of an app that
+    people open from elsewhere cannot be seen from the server: that address there is the server itself."""
+    if not app.health and here is not None and on_this_computer(app.url) and not on_this_computer(here.url):
+        return ""
+    return app.health or app.url
+
+
 def answers(address: str, seconds: float = WAIT_S) -> bool | None:
     """Whether something answers there. None: it is not near, or nobody can tell, so it was not asked."""
     end = time.monotonic() + seconds
@@ -299,14 +318,14 @@ class Health:
         self._kept: dict[str, tuple[float, bool | None]] = {}
         self._busy: dict[str, threading.Event] = {}
 
-    def look(self, apps: Iterable[App], wait: float = WAIT_S + 0.5) -> dict[str, bool | None]:
-        """``{id: True, False or None}``."""
-        where = {a.id: a.health or a.url for a in apps}
+    def look(self, apps: Iterable[App], wait: float = WAIT_S + 0.5, here: App | None = None) -> dict[str, bool | None]:
+        """``{id: True, False or None}``. ``here`` is the app that asks, as the list names it."""
+        where = {a.id: asked_at(a, here) for a in apps}
         now = self._clock()
         with self._lock:
             if len(self._kept) > 100:  # addresses of lists that were changed since
                 self._kept = {k: v for k, v in self._kept.items() if k in where.values()}
-            for address in set(where.values()):
+            for address in {w for w in where.values() if w}:
                 kept = self._kept.get(address)
                 if address in self._busy or (kept and now - kept[0] < self._every):
                     continue
