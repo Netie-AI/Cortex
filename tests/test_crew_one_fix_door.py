@@ -114,6 +114,16 @@ def test_a_viewer_without_money_sees_the_stop_and_no_amount(plant: Joined) -> No
     assert "RM" in next(c for c in plant.owner.get("/crew/machines").json()["machines"] if c["id"] == "press-2")["cost"]
 
 
+def test_the_week_is_worked_out_without_a_cost_for_a_person_without_money(plant: Joined, monkeypatch: pytest.MonkeyPatch) -> None:
+    """At the source, not only in the gate in front of it: the week was added later, with a cost of its own."""
+    filled(plant)
+    seen = plant.owner.get("/crew/machines/press-2").json()["week"]
+    assert seen["stopped_s"] > 0 and "RM" in seen["cost"]
+    monkeypatch.setattr(machines, "_may_see_money", lambda: False)
+    week = machines.current().one("press-2")["week"]
+    assert week["stopped_s"] == seen["stopped_s"] and not week.get("cost")
+
+
 def test_a_reading_is_not_covered_as_if_it_were_an_amount(plant: Joined) -> None:
     def big(view: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if view == "machine_signals":

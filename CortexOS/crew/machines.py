@@ -581,6 +581,8 @@ class Machines:
         rows = (lambda view: sample.rows(view, now, machine)) if sample else (lambda view: self.source.rows(view, machine))
         out: dict[str, Any] = {**whole, "machines": None, "machine": card, "stops": [], "stretches": [], "days": [], "charts": [], "week": None, "missing": ""}
         about = self.about().get(machine) if not sample else _sample_about().get(machine)
+        if about and not _may_see_money():  # before anything is worked out from it: the week has a cost of its own
+            about = {**about, "cost": "", "currency": ""}
         out["about"] = {k: (about or {}).get(k, [] if k == "days" else "") for k in ("cost", "currency", "from_at", "to_at", "days", "place")} | {"version": (about or {}).get("version", 0), "by": (about or {}).get("by", "")}
         if not _may_see_money():
             del out["about"]["cost"], out["about"]["currency"]
