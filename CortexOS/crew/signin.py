@@ -947,7 +947,9 @@ Answers = Callable[[str], tuple[str, Callable[[], None]]]
 
 
 class _Ended(Exception):
-    """The session ended while an answer was still going out."""
+    """The session ended while an answer was still going out. That is as it should be, so Care does not count it as a fault."""
+
+    _netie_noted = True
 
 
 class Gate:
