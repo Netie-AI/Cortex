@@ -48,9 +48,14 @@ def _writer() -> Person:
     return who
 
 
-def build_billing_router(crew: CrewApp) -> APIRouter:
-    folder = crew.settings.data_dir
-    yours, made = billing.Book(folder), billing.Book(folder, "billing-try.db")
+def books(crew: CrewApp) -> tuple[billing.Book, billing.Book]:
+    """Yours, and the made-up one to try."""
+    return billing.Book(crew.settings.data_dir), billing.Book(crew.settings.data_dir, "billing-try.db")
+
+
+def build_billing_router(crew: CrewApp, both: tuple[billing.Book, billing.Book] | None = None) -> APIRouter:
+    """``both``: the two books, when another part has to fill the made-up one too."""
+    yours, made = both or books(crew)
     router = APIRouter(prefix="/crew/billing", dependencies=[Depends(customer_gate)])
 
     def book() -> billing.Book:
