@@ -323,6 +323,7 @@ class Jobs:
         self.healed.pop(job_id, None)
         if (run := self.runs.get(job_id)) is not None:
             run.ending = True  # a Start that comes right after this gets a run of its own
+            run.nudge.set()
             self.crew.runtime.cancel_run(run.number)
         self.ring(job_id)
         return True
@@ -588,6 +589,10 @@ class Jobs:
     def after_restart(self) -> None:
         """Called once, when the server is up again: every job that was under way goes on."""
         self.here()
+        self.crew.runtime.aside.add(asyncio.create_task(self._watch()))
+        if not self.db.usable():
+            log.error("jobs: %s cannot be opened, so there are no jobs until it can be", self.db.path)
+            return
         for job in self.db.at(PLANNING, GOING):
             try:
                 if self._waits(job):
@@ -595,17 +600,18 @@ class Jobs:
                     self._resume(job, RESTARTED, job["run"] if run and run["status"] == "running" else "")
             except Exception:
                 log.exception("jobs: a job could not go on after the restart")
-        self.crew.runtime.aside.add(asyncio.create_task(self._watch()))
 
     async def _watch(self) -> None:
         """Nothing hangs: a job with something to do that nobody does, for whatever reason, is begun again."""
-        alone: set[str] = set()
+        alone, said = set[str](), ""
         while True:
             await asyncio.sleep(WATCH_S)
             try:
-                alone = self._look_round(alone)
-            except Exception:
-                log.exception("jobs: nobody could look after the jobs")
+                alone, said = self._look_round(alone), ""
+            except Exception as exc:
+                if said != str(exc):  # once, and not every five seconds
+                    log.exception("jobs: nobody could look after the jobs")
+                said = str(exc)
 
     def _look_round(self, before: set[str]) -> set[str]:
         """The jobs that nobody leads. One that was found so ``before`` too is begun again. The first time somebody may be on the way."""
@@ -683,6 +689,9 @@ class Jobs:
 
     def chat_gone(self, chat: str) -> None:
         """A chat was deleted. What came out of a private thread goes with it. A job of the company stays: others work from it."""
+        if not self.db.usable():
+            log.error("jobs: a chat was deleted while the jobs could not be opened")
+            return
         for job in self.db.jobs(companies.current(), self.data.room_of(chat), chat=chat):
             if job["private_to"]:
                 self.halt(job["id"])
@@ -795,7 +804,7 @@ def current() -> Jobs | None:
 
 
 def specs() -> list[dict[str, Any]]:
-    return TOOLS if _current is not None and bots.customer_mode() else []
+    return TOOLS if _current is not None and bots.customer_mode() and _current.db.usable() else []
 
 
 def run_tool(name: str, args: Mapping[str, Any], who: str) -> str:

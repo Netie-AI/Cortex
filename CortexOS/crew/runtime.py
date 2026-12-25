@@ -2127,7 +2127,10 @@ class CrewRuntime:
                 }
             )
         for go_on in self.after_restart:
-            go_on()
+            try:
+                go_on()
+            except Exception:  # one part that cannot go on must not keep the app from starting
+                log.exception("crew: a part could not go on after the start")
         return out
 
     # -- tools -------------------------------------------------------------

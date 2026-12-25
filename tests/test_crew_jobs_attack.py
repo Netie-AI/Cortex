@@ -326,8 +326,10 @@ def test_a_stop_during_a_check_holds_when_the_verdict_comes_late(shop: Shop, mon
     makers = len(shop.model.said_to("Ann"))
     shop.start(job, "ready")
     assert len(shop.model.said_to("Ann")) == makers
+    # Also when the stop reaches nobody who is at work: whoever comes back later has no step any more, and the run ends by itself.
     monkeypatch.setattr(shop.crew.runtime, "cancel_run", lambda run_id: True)
-    assert one(stopped_in_the_check(), "a")["state"] == "done"  # so it is the end of the run that holds
+    job = stopped_in_the_check()
+    assert one(job, "a")["state"] == "stopped" and one(job, "a")["tries"][0]["check"] is None and not shop.crew.runtime._space_run.get(job["room"])
 
 
 # -- files ------------------------------------------------------------------------------------------------------------------
