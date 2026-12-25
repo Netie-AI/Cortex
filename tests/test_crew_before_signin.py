@@ -103,6 +103,40 @@ def test_whatever_was_kept_for_one_person_comes_along(env: pytest.MonkeyPatch, t
         assert [t["owner"] for t in c.get("/crew/company/tasks").json()["items"]] == ["me"]
 
 
+def test_a_name_becomes_a_name_and_an_id_an_id(env: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """A job said it was asked for by "person", and a draft was for sixteen letters and digits."""
+    from CortexOS.crew import before_signin
+
+    with sqlite3.connect(tmp_path / "jobs.db") as db:
+        db.execute("CREATE TABLE jobs (id TEXT, by_id TEXT, by_name TEXT)")
+        db.execute("INSERT INTO jobs VALUES ('j', 'person', 'person')")
+    with sqlite3.connect(tmp_path / "netie.db") as db:
+        db.execute("CREATE TABLE cards (id TEXT, for_person TEXT, private_to TEXT)")
+        db.execute("INSERT INTO cards VALUES ('c', 'person', 'person')")
+    before_signin.claim(tmp_path, "0123456789abcdef", "Jia Oh")
+    with sqlite3.connect(tmp_path / "jobs.db") as db:
+        assert db.execute("SELECT * FROM jobs").fetchall() == [("j", "0123456789abcdef", "Jia Oh")]
+    with sqlite3.connect(tmp_path / "netie.db") as db:
+        assert db.execute("SELECT * FROM cards").fetchall() == [("c", "Jia Oh", "0123456789abcdef")]
+
+
+def test_the_way_back_leaves_alone_what_others_wrote_meanwhile(env: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """SQLite gives the number of a row that was taken out to the next one that comes. That one was Ben's."""
+    from CortexOS.crew import before_signin
+
+    with sqlite3.connect(tmp_path / "netie.db") as db:
+        db.execute("CREATE TABLE said (message_id TEXT, room TEXT, person_id TEXT, name TEXT)")
+        db.executemany("INSERT INTO said VALUES (?, 'person', 'person', 'person')", [("m1",), ("m2",)])
+    before_signin.claim(tmp_path, "owner1", "Jia Oh")
+    with sqlite3.connect(tmp_path / "netie.db") as db:
+        db.execute("DELETE FROM said WHERE message_id = 'm2'")
+        db.execute("INSERT INTO said VALUES ('m3', 'ben1', 'ben1', 'Ben Lim')")
+        assert [r for r, in db.execute("SELECT rowid FROM said")] == [1, 2]
+    before_signin.unclaim(tmp_path)
+    with sqlite3.connect(tmp_path / "netie.db") as db:
+        assert db.execute("SELECT * FROM said").fetchall() == [("m1", "person", "person", "person"), ("m3", "ben1", "ben1", "Ben Lim")]
+
+
 def test_every_column_that_keeps_things_apart_is_known_to_the_claim() -> None:
     """The export knows for each store who may take a row. Whatever it asks for that names a person must be claimed too."""
     from CortexOS.crew import before_signin, yourdata

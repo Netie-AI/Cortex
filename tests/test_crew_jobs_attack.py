@@ -108,6 +108,21 @@ def test_a_press_does_not_count_while_a_helper_has_its_hands_on_a_mouse(shop: Sh
     assert "may not be yours" not in shop.http.post(f"/crew/jobs/{job['id']}/{what}", json={"seal": job["seal"], "n": 1}).text
 
 
+def test_a_plan_that_was_put_away_runs_only_after_start(shop: Shop) -> None:
+    """Stopped before anybody pressed Start, it looked like a job at rest: a comment or "again" set its helpers to work."""
+    job = small(shop)
+    shop.post(f"/{job['id']}/stop")
+    ways = {"/notes": {"notes": [{"step": "a", "text": "Make it longer."}]}, "/steps/a/again": {}, "/steps/a/tell": {"text": "Make it longer."}, "/again": {}, "/steps/a/pick": {"n": 1}, "/steps/a/pass": {}}
+    for way, body in ways.items():
+        res = shop.http.post(f"/crew/jobs/{job['id']}{way}", json=body)
+        assert res.status_code in {400, 404, 409, 422}, (way, res.text)
+    said = shop.http.post(f"/crew/jobs/{job['id']}/notes", json=ways["/notes"]).json()["detail"]
+    now = shop.get(job["id"])
+    assert "Press Start" in said and now["state"] == "stopped" and now["started_at"] is None and not one(now, "a")["notes"]
+    assert not shop.model.said_to("Ann") and now["can"]["start"] and not now["can"]["notes"]
+    assert shop.start(now, "ready")["state"] == "ready"
+
+
 def until(true: Any, seconds: float = 20) -> None:
     end = time.monotonic() + seconds
     while not true():

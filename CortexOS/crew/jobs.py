@@ -76,6 +76,7 @@ LATE_S = 180.0
 
 CHANGED = "The plan was changed meanwhile. Look at it again."
 MOVED = "The job has moved on meanwhile."
+NEVER = "Nothing of it has run yet. Press Start first."
 NOT_HERE = "There is no job with that address."
 RESTARTED = "The server restarted."
 RESTARTED_TOO_OFTEN = "This was cut off three times, so it was not begun again."
@@ -473,14 +474,22 @@ class Jobs:
             said.append({"step": key or (keys[0] if len(keys) == 1 else ""), "file": clean(row.get("file"), 200), "where": clean(row.get("where"), 300), "text": text})
         if not said or len(said) > MOST_NOTES:
             raise JobError("There is no comment to send." if not said else f"Send at most {MOST_NOTES} comments together.")
+        self._begun(job)
         if not self.board.at_rest(job):
             raise JobError("It is still being worked on. Tell the helper instead." if job["stage"] == GOING else MOVED, 409)
         self.db.add_notes(job["id"], said, me.id, me.name)
         self._note(me, f"sent {len(said)} comment{'' if len(said) == 1 else 's'} on a job", job)
         self._redo(job, me, {n["step"] for n in said if n["step"]})
 
+    @staticmethod
+    def _begun(job: Mapping[str, Any]) -> None:
+        """A plan that was stopped before Start waits for Start, as any plan does: nothing else sets its helpers to work."""
+        if job["stage"] == STOPPED and not job["started_at"]:
+            raise JobError(NEVER, 409)
+
     def _redo(self, job: Mapping[str, Any], me: Person, keys: set[str], *, fresh: bool = False, rests_on: str = "") -> None:
         """These steps run again, and after them everything that rests on them. The rest stays as it is."""
+        self._begun(job)
         steps, job_id = self.db.steps(job["id"]), job["id"]
         first = keys | ({rests_on} if rests_on else set())
         after = resting(steps, first) - first
