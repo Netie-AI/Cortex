@@ -300,6 +300,19 @@ def test_all_are_asked_side_by_side_and_once_a_minute(page: Any) -> None:
     assert health.look(apps[-1:]) == {"track": False} and len(quick.asked) == 2
 
 
+def test_an_app_beside_this_one_is_called_down_only_when_that_is_known(tmp_path: Path) -> None:
+    """From inside a container a machine often cannot reach itself by the name people use. On 2026-12-25 three apps that worked
+    stood there as "Not answering" for that reason."""
+    host = "https://netie.example"
+    apps = {a.id: a for a in suite_list.read(put(tmp_path, {"apps": [
+        {"id": "crew", "url": f"{host}:8806/app"}, {"id": "meet", "url": f"{host}:8793/"}, {"id": "track", "url": f"{host}:8791/", "health": "http://127.0.0.1:8791/"},
+        {"id": "deck", "url": "https://other.example/"}]})).apps}
+    others = [apps[i] for i in ("meet", "track", "deck")]
+    assert suite_list.Health(lambda a: False).look(others, here=apps["crew"]) == {"meet": None, "track": False, "deck": False}
+    assert suite_list.Health(lambda a: True).look(others, here=apps["crew"]) == {"meet": True, "track": True, "deck": True}
+    assert suite_list.Health(lambda a: False).look(others) == {"meet": False, "track": False, "deck": False}, "nobody says who looks"
+
+
 @pytest.mark.parametrize("own", ["http://127.0.0.1:8765/", "http://localhost:8765", "http://[::1]:8765/", "http://air.localhost:8765/"])
 def test_an_app_on_the_computer_of_whoever_looks_is_not_called_down(tmp_path: Path, quiet: list[str], own: str) -> None:
     """AirGPT runs on a person's own computer. In the list of a Crew that stands on a server its address means that computer, not the server."""

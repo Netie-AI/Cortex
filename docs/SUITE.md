@@ -48,7 +48,8 @@ left out. At most 20 lines and 64 KB. `CortexOS/crew/suite_list.py` reads and ch
 asked from the server, at most once a minute, 2 seconds, this machine and private addresses only, no redirects, and nothing of the
 answer is shown. It is asked at `health`, or at the url itself when there is none. A number under 500 is an answer, a redirect too.
 `null`: it may not be asked, or nobody can tell: an app at `127.0.0.1` in the list of a Crew that people open from elsewhere stands on the
-computer of whoever looks, and only its browser can reach it. `needs` is what stands still until this person answers: a question, an approval, a
+computer of whoever looks, and only its browser can reach it. The same for an app on this very machine that is asked by the name people use
+(no `health` in the list): a machine often cannot reach itself by that name, so a "no" there is not known, and only a "yes" counts. `needs` is what stands still until this person answers: a question, an approval, a
 job that needs them. Not tasks and mail. It is known for Crew only (`suite.NEEDS`); the others say it when they have it. A viewer sees
 the apps the owner opened to viewers (`viewers: true`), and no number.
 
