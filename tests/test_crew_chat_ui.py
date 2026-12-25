@@ -276,8 +276,8 @@ def test_on_an_iphone_the_box_stands_on_the_keyboard(open_: Any, town: Town) -> 
     page.focus(BOX)
     page.evaluate("Object.assign(visualViewport, { height: 508, offsetTop: 40 }); visualViewport.dispatchEvent(new Event('resize'))")
     page.wait_for_selector(".ms.has-keys")
-    box, top = page.locator(".ms-write").bounding_box(), page.locator(".ms-top").bounding_box()
-    assert box["y"] + box["height"] <= 548 and box["y"] + box["height"] > 520 and 40 <= top["y"] < 44  # between the top of what is seen and the keys
+    # Between the top of what is seen and the keys.
+    holds(page, "((foot, top) => foot <= 548 && foot > 520 && top >= 40 && top < 44)(document.querySelector('.ms-write').getBoundingClientRect().bottom, document.querySelector('.ms-top').getBoundingClientRect().top)")
     holds(page, "Co.chat.open.log.atEnd()")  # and the newest line is still the one in sight
     page.fill(BOX, "A long one.\n" * 14)  # the box grows, and stops before nothing is left for the talk
     page.evaluate("Object.assign(visualViewport, { height: 380 }); visualViewport.dispatchEvent(new Event('resize'))")
