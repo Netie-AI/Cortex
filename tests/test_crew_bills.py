@@ -184,3 +184,25 @@ def test_without_the_money_right_neither_the_checks_nor_the_files_open(app: Join
     finally:
         assert app.owner.patch(f"/crew/signin/people/{ann}", json={"money": True}).status_code == 200
     assert app.ann.get(f"/crew/bills/{c['id']}").status_code == 200
+
+
+def test_a_new_viewer_gets_no_bill_and_no_amount_from_any_raw_answer(app: Joined) -> None:
+    """On the one-app branch every Viewer saw every invoice. A Viewer here starts without the Money right."""
+    c = new(app.ben, ("orders v.csv", ORDER.replace("PO-1", "PO-61")), ("invoices v.csv", BILL.replace("PO-1", "PO-61")))
+    made = do(app.ben, c, "excel")["file"]
+    assert "90.00" in app.ben.get(f"/crew/bills/{c['id']}").text, "the amounts are there to be leaked"
+    viewer = app.join("viewer", "Nia Newviewer")
+    reads = [
+        "/crew/bills", f"/crew/bills/{c['id']}", f"/crew/bills/{c['id']}/findings", f"/crew/bills/{c['id']}/messages",
+        f"/crew/bills/{c['id']}/lines?doc={c['docs'][0]['id']}", "/crew/docs/files", made["url"], f"/crew/docs/files/{made['id']}/view",
+        *(f"/crew/docs/files/{f['id'].removeprefix('own-')}" for f in c["files"]), *(f"/crew/docs/files/{f['id']}/view" for f in c["files"]),
+        "/crew/find?q=Klang", "/crew/outputs", "/crew/activity?limit=500",
+    ]  # fmt: skip
+    for path in reads:
+        got = viewer.get(path)
+        assert got.status_code == 403, (path, got.status_code, got.text[:200])
+        assert not any(said in got.text for said in ("5490", "5,490", "6.10", "90.00", "Klang")), (path, got.text[:200])
+    for path in ("", "/example", f"/{c['id']}/excel", f"/{c['id']}/mail", f"/{c['id']}/tick"):
+        assert viewer.post("/crew/bills" + path, json={}).status_code == 403, path
+    assert viewer.delete(f"/crew/bills/{c['id']}").status_code == 403
+    assert app.ben.get(f"/crew/bills/{c['id']}").status_code == 200

@@ -230,7 +230,7 @@ _NO = {
     "invoice": re.compile(rf"(?:\b(?:tax |commercial |sales )?inv(?:oice)?\b|\bno\.? inv(?:ois|oice)\b|\binvois\b|\bbill no\b|发票)(?! date){_GAP}{_ID}", re.I),
     "credit": re.compile(rf"(?:\bcredit (?:note|memo)\b|\bnota kredit\b|\bCN\b(?= ?(?:no|:|#))|贷记单|红字发票){_GAP}{_ID}", re.I),
     "do": re.compile(rf"(?:\bdelivery (?:order|note)\b|\bd\.?/?o\.?(?= ?(?:no|number|ref|[:#|]|do[- ]?\d|\d))|\bgrn\b|\bno\.? (?:do|penghantaran)\b|送货单|交货单|出货单|收货单|入库单){_GAP}{_ID}", re.I),
-    "po": re.compile(rf"(?:\b(?:your |our |customer )?p\.?/?o\.?(?! ?box)(?= ?(?:no|number|ref|[:#|]|po[- ]?\d|\d))|\bpurchase order\b|(?<!delivery )(?<!penghantaran )\border (?=no|number|ref|#|:)|\bno\.? pesanan\b|\bpesanan belian\b|采购单|采购订单|订单|合同){_GAP}{_ID}", re.I),
+    "po": re.compile(rf"(?:\b(?:your |our |customer )?p\.?/?o\.?(?! ?box)(?= ?(?:no|number|ref|[:#|]|po[- ]?\d|\d))|\bpurchase order\b|(?<!delivery )(?<!penghantaran )\border (?=no|number|ref|#|:)|\byour order(?= ?[:#])|\bno\.? pesanan\b|\bpesanan belian\b|采购单|采购订单|订单|合同){_GAP}{_ID}", re.I),
 }  # fmt: skip
 _MORE_IDS = re.compile(rf"\s*(?:,|&|/|;|、|\band\b|\bdan\b|和)\s*{_ID}")
 _DATE = re.compile(r"(?:\b(?:invoice |order |delivery |credit note )?date\b|\btarikh(?: \w+)?\b|日期)\s*[:：|.\s]*([^|\n]{6,24})", re.I)

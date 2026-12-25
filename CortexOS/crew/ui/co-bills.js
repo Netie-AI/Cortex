@@ -58,6 +58,7 @@
   function drawList(el) {
     const can = home.can_change, saved = home.checks;
     el.append(Co.head("Match bills", "Holds your orders, deliveries and supplier invoices against each other, and shows what is wrong and what to pay.", can && btn("Choose files", pickThen, { class: "btn--main" }), can && btn("Try the made-up example", example)));
+    el.append(h("p", { class: "mute" }, "For goods from suppliers. For guards, cleaning and other work against the attendance, use ", link("Billing check", "#/billing"), "."));
     if (!saved.length) { el.append(Co.empty("No check yet", can ? "Choose the files of one month, or try the made-up example first." : "Somebody who may change things can start one.")); return; }
     el.append(h("ul", { class: "bi-saved", "aria-label": "Saved checks" }, saved.slice(0, more ? 200 : 20).map((c) => h("li", {}, h("a", { href: "#/bills/" + c.id, "data-row": c.id, "data-k": "bi" + c.id }, icon("bills"), h("span", { class: "bi-saved__n" }, h("b", {}, c.title), h("small", {}, c.example && h("em", {}, "Made up"), `${some(c.files.length, "file")}, ${say(c.changed_at)}`)), h("span", { class: "bi-saved__s" }, state(c), waits(c) && h("small", {}, waits(c))))))), saved.length > 20 && !more && btn(`Show all ${saved.length}`, () => { more = true; Co.redraw(); }, { class: "btn--small btn--quiet" }));
   }

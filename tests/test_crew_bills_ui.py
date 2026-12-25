@@ -28,7 +28,8 @@ def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Joined]:
 def test_from_files_on_this_device_to_what_to_pay(app: Joined, browser: Any, tmp_path: Path, wide: int) -> None:  # noqa: F811
     got = Seen(app, browser, app.owner, wide)
     page = got.go("#/bills", ".page--bills h1")
-    assert "No check yet" in page.inner_text("#page")
+    said = page.inner_text("#page")
+    assert "No check yet" in said and "For goods from suppliers." in said and page.locator('#page a[href="#/billing"]').count() == 1
     fits(page, wide)
     got.shot(f"bills-1-empty-{wide}")
 
@@ -79,6 +80,23 @@ def test_from_files_on_this_device_to_what_to_pay(app: Joined, browser: Any, tmp
     assert page.locator(".bi-paper a").count() == 0, "a paper of the example is no file of the company, so nothing links to one"
     fits(page, wide)
     got.shot(f"bills-7-example-{wide}")
+    assert got.wrong == []
+
+
+@pytest.mark.parametrize("wide", [1280, 390])
+def test_the_two_bill_checks_stand_side_by_side_and_say_which_is_for_what(app: Joined, browser: Any, wide: int) -> None:  # noqa: F811
+    got = Seen(app, browser, app.owner, wide)
+    page = got.go("#/tools", "#page h1")
+    page.wait_for_selector("#page >> text=Goods from suppliers, against orders and deliveries")
+    said = page.inner_text("#page")
+    assert "Guards, cleaning and other work, against the attendance" in said
+    assert 0 < said.index("Match bills") - said.index("Billing check") < 120, "one beside the other"
+    fits(page, wide)
+    page.locator("#page >> text=Match bills").first.scroll_into_view_if_needed()
+    got.shot(f"bills-8-tools-{wide}")
+    page = got.go("#/billing", ".bc-drop")
+    assert page.locator('#page a[href="#/bills"]').count() == 1
+    got.shot(f"bills-9-billing-{wide}")
     assert got.wrong == []
 
 
