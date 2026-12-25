@@ -75,8 +75,10 @@
     const got = await api("/suite/try", { json: { url: a.url || own(), health: a.health || "" } }); Co.said(before + (before ? got.say : `${a.name}: ${got.say}`));
     if (Co.route().page === "suite") await Co.refresh();
   }
+  /* AirGPT stands on a person's own computer and has a list of its own. It gets this one by its address, shows it, and keeps it when they press. */
+  const over = (a) => way(a.url) + "#apps=" + encodeURIComponent(JSON.stringify({ apps: D.apps.map((x) => ({ id: x.id, name: x.name, url: x.url || own(), about: x.about, viewers: x.viewers })) }));
   const takeOut = (a) => Co.act(() => keep(D.apps.filter((x) => x !== a), `${a.name} is out of the menu`));
-  const doings = (a) => { const i = D.apps.indexOf(a), here = a.id === D.here; return [!here && { text: "Open", icon: "open", href: way(a.url) }, { text: "Edit", icon: "edit", run: () => edit(a) }, !here && { text: "Test", icon: "care", run: () => Co.act(() => test(a)) }, D.apps.length > 1 && "-", D.apps.length > 1 && { text: "Move up", icon: "up", off: !i, run: () => shift(a, -1) }, D.apps.length > 1 && { text: "Move down", icon: "dn", off: i === D.apps.length - 1, run: () => shift(a, 1) }, !here && "-", !here && { text: "Take out", icon: "bin", bad: true, run: () => takeOut(a) }]; };
+  const doings = (a) => { const i = D.apps.indexOf(a), here = a.id === D.here; return [!here && { text: "Open", icon: "open", href: way(a.url) }, { text: "Edit", icon: "edit", run: () => edit(a) }, !here && { text: "Test", icon: "care", run: () => Co.act(() => test(a)) }, a.id === "airgpt" && { text: "Give it this list", icon: "suite", href: over(a) }, D.apps.length > 1 && "-", D.apps.length > 1 && { text: "Move up", icon: "up", off: !i, run: () => shift(a, -1) }, D.apps.length > 1 && { text: "Move down", icon: "dn", off: i === D.apps.length - 1, run: () => shift(a, 1) }, !here && "-", !here && { text: "Take out", icon: "bin", bad: true, run: () => takeOut(a) }]; };
 
   /* A row goes with the hand on its grip, and the others make room. It is they who move in the list: a row that is taken out loses the hand. */
   function lift(e, row, a) {

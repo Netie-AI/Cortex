@@ -60,6 +60,11 @@ The owner's page: `GET /crew/suite/setup`, `PUT /crew/suite/setup {seen, apps: [
 (409 when the file changed meanwhile), `POST /crew/suite/try {url, health}` gives `{up, say}`. Lines that this copy does not know stay in
 the file until an owner takes them out.
 
+**The list on another computer.** AirGPT stands on a person's own computer, where this file is not. On the page Netie apps its row has
+"Give it this list": `<AirGPT>/#apps=<the list as JSON, percent-encoded>`. The list stands behind `#`, so it is in no server log. It has no
+`health`, which means something on Crew's server only. AirGPT checks it like a file, shows the names with their addresses, and keeps it when
+the person presses there, on the computer itself only.
+
 ## The switcher in other apps: `packages/netie_bar/netie-bar.js`
 
 One file without dependencies, a custom element: `<netie-switch here="dms" src="/suite.json" name="DMS"></netie-switch>`. It reads the same JSON
