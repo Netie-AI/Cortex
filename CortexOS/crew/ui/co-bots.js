@@ -153,7 +153,7 @@
     constructor() {
       this.find = h("input", { class: "input", type: "search", placeholder: "Search", "aria-label": "Find a chat", autocomplete: "off", oninput: () => this.draw(), onkeydown: (e) => { if (e.key === "ArrowDown") { e.preventDefault(); this.box.querySelector("a")?.focus(); } } });
       this.box = h("nav", { class: "ms-list", "aria-label": "Chats" }); this.rows = new Map();
-      this.el = h("aside", { class: "ms-who" }, h("header", {}, h("h1", {}, "Chat"), (() => { const b = tool("find", "Find or do something", () => Co.find()); b.classList.add("only-phone", "ms-findany"); return b; })(), tool("plus", "New helper", () => newHelper())), h("div", { class: "ms-find" }, icon("find"), this.find), this.box, h("footer", {}, h("button", { type: "button", class: "plain", onclick: () => Co.act(() => mapHome()) }, "Find work to hand over")));
+      this.el = h("aside", { class: "ms-who" }, h("header", {}, h("h1", {}, "Chat"), (() => { const b = tool("find", "Search", () => Co.find()); b.classList.add("only-phone", "ms-findany"); return b; })(), tool("plus", "New helper", () => newHelper())), h("div", { class: "ms-find" }, icon("find"), this.find), this.box, h("footer", {}, h("button", { type: "button", class: "plain", onclick: () => Co.act(() => mapHome()) }, "Find work to hand over")));
       this.box.addEventListener("keydown", (e) => { if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return; const all = [...this.box.querySelectorAll("a")], i = all.indexOf(document.activeElement), to = all[i + (e.key === "ArrowDown" ? 1 : -1)]; e.preventDefault(); e.stopPropagation(); (to || (i === 0 ? this.find : null))?.focus(); });
     }
     row(key, r) {
@@ -165,7 +165,7 @@
       const q = this.find.value.trim().toLowerCase(), shown = bots.filter((b) => !q || `${b.name} ${b.job} ${b.last_message}`.toLowerCase().includes(q)), out = [];
       if (Co.netie && (!q || "netie".includes(q))) out.push(this.row("netie", { href: "#/messages/netie", face: () => Look.face("still", { size: 36, live: true }), name: "Netie", last: netie?.doing || netie?.last || (Co.edition === "personal" ? "Your assistant" : "The company room"), time: netie?.at ? when(netie.at) : "", tag: netie?.cards ? ["ready", netie.cards + " ready"] : null, cls: "ms-row--netie" + (netie?.doing ? " is-busy" : "") }));
       for (const b of shown) out.push(this.row(b.id, { href: "#/messages/" + enc(b.id), face: () => faceFor(b, 38), name: b.name, last: b.busy ? b.now || "Working" : plain(b.last_message) || "Has not done anything yet", time: b.busy ? "Now" : when(b.last_at), tag: b.questions ? ["ask", "Asks you"] : b.needs_you ? ["ask", "Needs a yes"] : isNew(b) ? ["new", "New message"] : null, cls: [b.busy && "is-busy", isNew(b) && "is-new"].filter(Boolean).join(" ") }));
-      if (!shown.length && (!q || !out.length)) out.push(h("p", { class: "ms-none mute" }, q ? `Nobody called "${this.find.value.trim()}".` : "No helpers yet. Press the plus and say what you need."));
+      if (!shown.length && (!q || !out.length)) out.push(h("p", { class: "ms-none mute" }, q ? `Nobody called "${this.find.value.trim()}".` : "No helpers yet"));
       const now = [...this.box.children]; if (now.length !== out.length || out.some((el, i) => el !== now[i])) { const had = document.activeElement?.dataset?.k; Look.move(this.box, () => this.box.replaceChildren(...out), "[data-m]"); if (had?.startsWith("ms")) this.box.querySelector(`[data-k="${CSS.escape(had)}"]`)?.focus({ preventScroll: true }); }
       this.mark();
     }
@@ -243,7 +243,7 @@
     line(id, was, make) { const old = this.lines.get(id); if (old && old.was === was) return old.el; const el = make(); this.lines.set(id, { was, el }); return el; }
     draw() {
       const v = this.view || { items: [], asks: [] }, out = []; let day = ""; this.drawTop(); if (this.view) { if (!this.trail.firstChild) this.trail.append(...trailOf(this.id)); else Co.flows?.inChat(this.id); }
-      if (v.cut) out.push(this.line("cut", "", () => h("p", { class: "ms-mid" }, "Older messages are kept, and not shown here.")));
+      if (v.cut) out.push(this.line("cut", "", () => h("p", { class: "ms-mid" }, "Older messages are kept but hidden.")));
       /* A message the server has sent back already is not shown twice. */
       const had = v.items.filter((i) => i.kind === "you").slice(-6).map((i) => i.text), mine = this.own.filter((m) => m.state !== "sent" || !had.includes(m.text || "Please look at this."));
       const live = v.items.find((i) => i.kind === "live");
@@ -283,7 +283,7 @@
     hello() {
       const b = this.bot || {}, kind = KINDS.find((k) => b.job && b.job.endsWith(k.job)) || KINDS.find((k) => k.name === b.name);
       return this.line("hello", b.job || "", () => { const ideas = h("div", { class: "ms-ideas" }); const put = (xs) => ideas.replaceChildren(...xs.map((t) => h("button", { type: "button", onclick: () => this.write.fill(t) }, t, icon("chev")))); if (kind) put(kind.starters); else Co.starters().then((xs) => put(xs.slice(0, 3)));
-        return h("div", { class: "ms-hello" }, h("div", { class: "shelf" }, Look.who(b, { size: 104, look: "down" })), h("h3", {}, `What should ${b.name || "it"} do first?`), h("p", { class: "mute" }, b.job || "Write below, or add a file to work on."), ideas); });
+        return h("div", { class: "ms-hello" }, h("div", { class: "shelf" }, Look.who(b, { size: 104, look: "down" })), h("h3", {}, `What should ${b.name || "it"} do first?`), h("p", { class: "mute" }, b.job || "Write a message or add a file."), ideas); });
     }
     start() {
       let wait = 1000, timer = 0; const ring = () => { if (timer) return; timer = setTimeout(() => { timer = 0; this.load().catch(() => {}); refreshBots().catch(() => {}); if (panel?.id === this.id) panel.load().catch(() => {}); }, 160); };
@@ -342,7 +342,7 @@
       const v = this.chat.view, [flows, known] = await Promise.all([Co.netie.api("/routines").catch(() => null), Co.netie.api("/known").catch(() => null)]); if (panel !== this || !v) return; const was = JSON.stringify([v.cards.map((c) => [c.id, c.state]), flows, known, v.threads, v.model_ok]); if (this.was === was) return; this.was = was;
       const wait = v.cards.filter((c) => c.state === "ready"), go = (c) => { if (phone()) showPanel(false); this.chat.talk.pinned = false; $("card-" + c.id)?.scrollIntoView({ block: "start", behavior: smooth() }); }, live = known?.items.filter((k) => k.state === "live") || [];
       this.put(!v.model_ok && h("p", { class: "ms-hint" }, "No AI model is connected, so Netie cannot answer yet. The drafts it makes by rule still work."),
-        part("ready", "Ready for you", wait.length ? h("ul", { class: "ms-set" }, wait.map((c) => setRow(c.title, c.asked_for ? "You asked for it" : "Netie noticed", icon("chev"), () => go(c)))) : h("p", { class: "ms-hint" }, "Nothing waits for an answer.")),
+        part("ready", "Ready for you", wait.length ? h("ul", { class: "ms-set" }, wait.map((c) => setRow(c.title, c.asked_for ? "You asked for it" : "Netie noticed", icon("chev"), () => go(c)))) : h("p", { class: "ms-hint" }, "Nothing to reply to")),
         flows && part("routines", "Workflows", flows.workflows.length ? h("ul", { class: "ms-set" }, flows.workflows.map((f) => setRow(f.name, f.on ? f.picture.when : "Off", flip("Workflow " + f.name, f.on, async (on) => { await Co.netie.post("/workflows/" + f.id, { on }, "PATCH"); Co.said(`${f.name} is ${on ? "on" : "off"}`); }), () => Co.go("netie/work")))) : h("p", { class: "ms-hint" }, "When Netie has seen the same steps three times, it offers to prepare them.")),
         known && part("remembers", "Knows", live.length ? h("ul", { class: "ms-mem" }, live.slice(-6).reverse().map((k) => h("li", {}, h("span", {}, k.text)))) : h("p", { class: "ms-hint" }, "Nothing yet. Tell it how your company works, and it keeps that here.")),
         part("pages", "", h("ul", { class: "ms-links" }, Co.netie.pages.map(([k, t]) => h("li", {}, h("a", { href: "#/netie/" + k }, t, icon("chev")))))),
@@ -394,8 +394,8 @@
   const lone = (key, el) => { open?.end(); open = null; if (panel) { panel.el.remove(); panel = null; } root.classList.remove("has-side"); middle(el); list.mark(); };
   async function show(r) {
     let key = pick(r); if (key === null) { await refreshBots(); key = pick(r); } root.dataset.at = key === "" ? "list" : "chat"; document.body.dataset.chat = key === "" ? "" : "1";
-    if (key === null) return lone(key, h("section", { class: "ms-chat ms-chat--none" }, h("div", { class: "ms-hello" }, h("h3", {}, "This helper is not here any more"), h("p", { class: "mute" }, "It was removed, or the address is old."), btn("New helper", () => newHelper(), { class: "btn--main" }))));
-    if (!key) return lone(key, h("section", { class: "ms-chat ms-chat--none" }, h("div", { class: "ms-hello" }, h("h3", {}, "Who do you need?"), h("p", { class: "mute" }, "A helper has one job, its own chat and its own files. Say what you need, and see who that would be."), btn("New helper", () => newHelper(), { class: "btn--main" }))));
+    if (key === null) return lone(key, h("section", { class: "ms-chat ms-chat--none" }, h("div", { class: "ms-hello" }, h("h3", {}, "Not found"), h("p", { class: "mute" }, "This helper was removed, or the link is old."), btn("New helper", () => newHelper(), { class: "btn--main" }))));
+    if (!key) return lone(key, h("section", { class: "ms-chat ms-chat--none" }, h("div", { class: "ms-hello" }, h("h3", {}, "Who do you need?"), h("p", { class: "mute" }, "A helper does one job, with its own chat and files."), btn("New helper", () => newHelper(), { class: "btn--main" }))));
     if (open?.key === key) return open.load();
     open?.end(); const side = !!panel && !phone(); if (panel) { panel.el.remove(); panel = null; }
     const chat = open = key.startsWith("netie") ? new Room(key.startsWith("netie/t/") ? key.slice(8) : "") : new Chat(key); middle(chat.el); list.mark(); if (!side && !roomy()) root.classList.remove("has-side");

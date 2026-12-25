@@ -41,7 +41,7 @@
     const row = (t, extra) => h("li", { class: "dy-row" + (t.status === "done" ? " is-done" : ""), "data-id": t.id, "data-m": "d" + t.id },
       Co.dot(t, () => Co.setStatus(t, t.status === "done" ? "todo" : "done")),
       h("div", { class: "dy-t" }, h("button", { type: "button", class: "plain name", "data-row": t.id, "data-k": "d" + t.id, onclick: () => Co.act(() => Co.taskForm(t)) }, Co.title(t)),
-        h("small", {}, [Co.shortId(t), Co.due(t.due_on).text, said(t)].filter(Boolean).join(", "), waits(t).length > 0 && [", waits for ", waits(t).map((w) => Co.chip("tasks/" + w, { label: w }))])),
+        h("small", {}, [Co.shortId(t), Co.due(t.due_on).text, said(t)].filter(Boolean).join(", "), waits(t).length > 0 && [", blocked by ", waits(t).map((w) => Co.chip("tasks/" + w, { label: w }))])),
       extra, Co.moreBtn(Co.title(t), () => { const m = Co.taskMenu(t); m.splice(1, 0, { text: "Break into steps", icon: "list", run: () => steps(t) }); return m; }));
     const picker = (t) => !three.includes(t) && three.length < 3 && btn("Pick for today", () => pick(t), { class: "btn--small btn--quiet" });
     const part = (head, list, none) => Co.section([head, list.length], null, list.length ? h("ul", { class: "dy-list" }, list.map((t) => row(t, picker(t)))) : h("p", { class: "mute" }, none));

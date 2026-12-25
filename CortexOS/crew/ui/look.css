@@ -167,7 +167,7 @@ kbd { font: 500 12px/1 var(--sans); color: var(--mute); }
 @keyframes said { from { opacity: 0; transform: translateY(14px); } }
 
 /* ---- skeleton: the shape of what is coming ---- */
-.bones { display: grid; gap: 0; } .bone { height: 12px; border-radius: 3px; background: var(--sink); animation: bone 1.4s ease-in-out infinite; } .bone--h { width: 34%; height: 22px; margin-bottom: 26px; }
+.bones { display: grid; gap: 0; } .bone { height: 12px; border-radius: 3px; background: var(--raise); animation: bone 1.4s ease-in-out infinite; } .bone--h { width: 34%; height: 22px; margin-bottom: 26px; }
 .bones__r { display: grid; grid-template-columns: 1.4fr 1fr .6fr; gap: 22px; padding: 14px 0; border-bottom: 1px solid var(--line); } .bones__r .bone:nth-child(2) { width: 70%; animation-delay: .1s; } .bones__r .bone:nth-child(3) { justify-self: end; width: 60%; animation-delay: .2s; }
 @keyframes bone { 50% { opacity: .5; } }
 

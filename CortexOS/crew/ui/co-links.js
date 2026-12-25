@@ -178,13 +178,13 @@
   /* ---- what links here ---- */
   /* lists: false on a page that shows its own tasks, deals and people already. */
   function back(ref, { none = "", lists = true } = {}) {
-    const el = h("section", { class: "ln-back", hidden: !none, "aria-label": "What links here" }); let n = 0;
+    const el = h("section", { class: "ln-back", hidden: !none, "aria-label": "Linked" }); let n = 0;
     const row = (x) => h("li", {}, h("a", { href: "#/" + x.go, "data-beside": x.go, onclick: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; if (Look.beside(x.go)) e.preventDefault(); } }, h("span", { class: "ln-back__i", style: `--i:${picture(x.icon)}` }), h("span", { class: "ln-back__b" }, h("b", {}, x.title), h("small", {}, [x.place, when(x.at)].filter(Boolean).join(", ")), x.text && h("span", { class: "ln-back__t" }, x.text))));
     const more = async (list, b) => { const r = await api("/links/back" + Co.qs({ ref, after: n || "", lists: lists ? "" : "0" })); n += r.items.length; list.append(...r.items.map(row)); b.hidden = !r.more; return r; };
     (async () => {
       const list = h("ul"), b = btn("Show more", () => Co.act(() => more(list, b)), { class: "btn--small btn--quiet", hidden: true }); let r = null; try { r = await more(list, b); } catch { return; }
-      if (!r.items.length) { if (none) el.replaceChildren(h("h2", {}, "What links here"), h("p", { class: "mute" }, none)); return; }
-      el.hidden = false; el.replaceChildren(h("h2", {}, "What links here"), list, b);
+      if (!r.items.length) { if (none) el.replaceChildren(h("h2", {}, "Linked"), h("p", { class: "mute" }, none)); return; }
+      el.hidden = false; el.replaceChildren(h("h2", {}, "Linked"), list, b);
     })();
     return el;
   }
