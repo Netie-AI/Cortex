@@ -13,7 +13,7 @@
     flows: ["flows", "Flows", "flows"], constructor: ["flows", "Constructor", "constructor"], machines: ["machines", "Machines", "machines"], computers: ["computers", "Computers", "computers"],
     web: ["web", "Online", "web"], check: ["check", "Check", "check1", "today"], films: ["films", "Films", "films"], meetings: ["meetings", "Meetings", "mic"], apps: ["apps", "Apps", "apps"],
     billing: ["billing", "Billing check", "billing"], bills: ["bills", "Match bills", "bills"], demo: ["demo", "Made-up factory", "demo"], setup: ["setup", "Set up", "setup"], trail: ["trail", "Campaigns", "activity"], vault: ["vault", "Vault"], laptop: ["laptop", "My laptop", "laptop"],
-    team: ["team", "Team room", undefined, "messages"], care: ["care", "Care"], plan: ["plan", "Plan", "plan"], data: ["data", "Your data", "list"], jobs: ["jobs", "Jobs", "trail"],
+    team: ["team", "Team room", undefined, "messages"], care: ["care", "Care"], plan: ["plan", "Plan", "plan"], data: ["data", "Your data", "list"], jobs: ["jobs", "Jobs", "trail"], messages: ["chat", "Chat", "messages"],
   };
 
   function script(src) {
@@ -50,7 +50,7 @@
     Co.page(name, stand);
   }
   /* Pages of the first load that borrow from a later one. */
-  for (const [name, needs] of Object.entries({ messages: ["skills", "flows", "computers", "trail", "beside"], netie: ["skills"], customers: ["mail", "calendar"] })) {
+  for (const [name, needs] of Object.entries({ netie: ["skills"], customers: ["mail", "calendar"] })) {
     const page = Co.pages[name]; if (!page) continue;
     const render = page.render;
     page.render = async function (...a) { await Promise.all(needs.map(load)); return render.apply(this, a); };
