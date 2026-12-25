@@ -11,7 +11,7 @@
                                      box is opened as it was left, for a plus or a "New job"
      Co.jobs.next()                  goes to the next thing that needs this person, or says "All clear"
      Co.jobs.on(fn)                  fn({id, state}) when the bell rings, fn({}) when anything may have changed, fn({back: true}) when
-                                     somebody looks at the app again; gives back how to stop. It is one bell for the whole app: open
+                                     somebody looks at the app again or the line to the server was broken; gives back how to stop. It is one bell for the whole app: open
                                      no second one. It rings at each thing a helper does, so ask for little then
 
    The same marks stand on a card, at the head of a job and in its plan: the plan is the progress. A tick is earned. A step has
@@ -90,15 +90,17 @@
   const SEEN = "netie:jobs-seen", seen = { all() { try { return JSON.parse(localStorage.getItem(SEEN) || "{}"); } catch { return {}; } }, has: (j) => (seen.all()[j.id] || "") >= (j.changed_at || ""), add(j) { if (seen.has(j)) return; try { localStorage.setItem(SEEN, JSON.stringify(Object.fromEntries([...Object.entries(seen.all()).filter(([k]) => k !== j.id).slice(-150), [j.id, j.changed_at]]))); } catch { /* a private window */ } } };
 
   /* ---- one bell for the whole page. Nothing is asked while the page is hidden ---- */
-  const EARS = new Set(); let bell = null, slow = 0, wait = 1000;
+  const EARS = new Set(); let bell = null, slow = 0, wait = 1000, missed = false;
   const ring = (x) => { for (const fn of [...EARS]) fn(x); };
   function tune() {
     const want = EARS.size > 0 && !doc.hidden; if (!want) { bell?.close(); bell = null; clearInterval(slow); slow = 0; return; } if (bell) return;
-    let rang = false; const mine = bell = new EventSource("/crew/jobs/events"); slow ||= setInterval(() => ring({}), 25000);   /* in case the bell broke */
-    mine.addEventListener("job", (e) => { let x = {}; try { x = JSON.parse(e.data); } catch { /* then everything is looked at */ } ring(x); }); mine.addEventListener("resync", () => ring({})); mine.onopen = () => { rang = true; wait = 1000; };
+    let rang = false; const born = performance.now(), mine = bell = new EventSource("/crew/jobs/events"); slow ||= setInterval(() => ring({}), 25000);   /* in case the bell broke */
+    mine.addEventListener("job", (e) => { let x = {}; try { x = JSON.parse(e.data); } catch { /* then everything is looked at */ } ring(x); }); mine.addEventListener("resync", () => ring({}));
+    /* What happened before the line stood was heard by nobody. When it took a while, or was broken, everybody looks once. */
+    mine.onopen = () => { rang = true; wait = 1000; if (missed) ring({ back: true }); else if (performance.now() - born > 200) ring({}); missed = false; };
     /* A line that broke, or a server that is just starting, is tried again. Who may not hear jobs at all does not knock again and again:
        the bell gives no reason when it is refused, so the same address is asked once for its answer. */
-    mine.onerror = async () => { if (bell !== mine) return; const shut = !rang && mine.readyState === 2; mine.close(); bell = null; if (shut && await refused()) return; setTimeout(tune, wait); wait = Math.min(wait * 2, 30000); };
+    mine.onerror = async () => { if (bell !== mine) return; missed = true; const shut = !rang && mine.readyState === 2; mine.close(); bell = null; if (shut && await refused()) return; setTimeout(tune, wait); wait = Math.min(wait * 2, 30000); };
   }
   async function refused() { const stop = new AbortController(); try { return (await fetch("/crew/jobs/events", { signal: stop.signal })).status === 403; } catch { return false; } finally { stop.abort(); } }
   const on = (fn) => { EARS.add(fn); tune(); return () => { EARS.delete(fn); tune(); }; };
