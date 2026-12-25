@@ -60,7 +60,8 @@ CASES: dict[str, list[str]] = {
     "clear": [
         f"{GATES}::test_must_fail_no_clear",
         f"{GATES}::test_must_fail_clear_on_older_head",
-        f"{GATES}::test_must_fail_head_moved_after_clear_and_agree",
+        f"{GATES}::test_must_fail_head_moved_after_clear",
+        f"{GATES}::test_main_never_merges_when_refused",
     ],
     "clear_exact_head": [
         f"{GATES}::test_must_fail_clear_on_older_head",
@@ -68,25 +69,7 @@ CASES: dict[str, list[str]] = {
         f"{GATES}::test_must_fail_head_field_conflicts_with_other_head",
     ],
     "clear_authors": [f"{GATES}::test_must_fail_clear_from_untrusted_login"],
-    "agree": [
-        f"{GATES}::test_must_fail_agree_missing",
-        f"{GATES}::test_must_fail_agree_same_family",
-        f"{GATES}::test_must_fail_agree_on_older_head",
-        f"{GATES}::test_must_fail_head_moved_after_agree",
-        f"{GATES}::test_main_never_merges_when_refused",
-    ],
-    "agree_exact_head": [
-        f"{GATES}::test_must_fail_agree_on_older_head",
-        f"{GATES}::test_must_fail_head_moved_after_agree",
-    ],
-    "agree_family": [f"{GATES}::test_must_fail_agree_same_family"],
-    "agree_model_declared": [f"{GATES}::test_must_fail_agree_without_model"],
-    "author_family_known": [
-        f"{GATES}::test_must_fail_author_family_unknown",
-        f"{GATES}::test_must_fail_author_family_conflicting",
-    ],
-    "agree_authors": [f"{GATES}::test_must_fail_agree_from_untrusted_login"],
-    "veto": [f"{GATES}::test_must_fail_void_after_agree"],
+    "veto": [f"{GATES}::test_must_fail_void_after_clear"],
     "match_head_commit": [
         f"{GATES}::test_merge_cmd_pins_head_sha[merge]",
         f"{GATES}::test_merge_cmd_pins_head_sha[queue]",
