@@ -234,6 +234,29 @@ async def test_a_line_that_stays_down_is_said_after_the_second_try(rig, monkeypa
     assert len(asked) == 2 and rig.store.list_messages(space["id"])[-1]["role"] == "system"
 
 
+BUSY = "model call failed (openai/x, direct): RateLimitError: queue full"
+
+
+@pytest.mark.parametrize(("busy_for", "calls", "said"), [(2, 3, "assistant"), (9, 3, "system")])
+async def test_a_busy_model_is_asked_again_before_the_job_is_given_up(rig, monkeypatch: pytest.MonkeyPatch, busy_for: int, calls: int, said: str) -> None:
+    """Eight people at once filled the queue for a minute: each job under way was ended at the first 429."""
+    monkeypatch.setattr("CortexOS.crew.runtime.BUSY_WAITS_S", (0, 0))
+    asked: list[int] = []
+
+    async def busy(*_a, **_k):
+        asked.append(1)
+        if len(asked) <= busy_for:
+            raise LLMError(BUSY)
+        return LLMResult(text="Here it is.")
+
+    rig.runtime._llm = busy
+    space = rig.store.create_space("HQ")
+    await rig.runtime.on_user_message(space["id"], "hello?")
+    await wait_run_done(rig.runtime, space["id"])
+    assert len(asked) == calls
+    assert rig.store.list_messages(space["id"])[-1]["role"] == said
+
+
 async def test_no_provider_tells_the_operator_what_to_set(
     monkeypatch: pytest.MonkeyPatch, rig
 ) -> None:

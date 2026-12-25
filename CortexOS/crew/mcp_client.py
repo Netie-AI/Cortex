@@ -91,6 +91,8 @@ class MCPServerSpec:
     cwd: str | None = None
     env: dict[str, str] = field(default_factory=dict)
     armed: bool = False
+    #: False says it has no screen, mouse or keyboard, so what it does cannot be a press on our page.
+    screen: bool = True
 
     def public(self) -> dict[str, Any]:
         return {"name": self.name, "command": self.command, "armed": self.armed}
@@ -114,6 +116,7 @@ def load_specs(path: Path) -> list[MCPServerSpec]:
                     cwd=item.get("cwd"),
                     env={str(k): str(v) for k, v in (item.get("env") or {}).items()},
                     armed=bool(item.get("armed", False)),
+                    screen=item.get("screen") is not False,
                 )
             )
         except (KeyError, TypeError):
@@ -128,7 +131,7 @@ def load_specs(path: Path) -> list[MCPServerSpec]:
 def save_specs(path: Path, specs: list[MCPServerSpec]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = [
-        {"name": s.name, "command": s.command, "cwd": s.cwd, "env": s.env, "armed": s.armed}
+        {"name": s.name, "command": s.command, "cwd": s.cwd, "env": s.env, "armed": s.armed, **({} if s.screen else {"screen": False})}
         for s in specs
     ]
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
