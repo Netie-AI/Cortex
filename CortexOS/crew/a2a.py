@@ -101,7 +101,7 @@ class Envelope:
             head = f"[{lead} from {self.from_name}]"
         if self.reply_to:
             head = head[:-1] + f", answering {self.reply_to}]"
-        return f"{head} {self.text}"
+        return f"{head} {quoted(self.kind, self.text)}"
 
     def public(self) -> dict[str, Any]:
         return {
@@ -112,6 +112,12 @@ class Envelope:
             "seq": self.seq,
             "reply_to": self.reply_to,
         }
+
+
+def quoted(kind: str, text: str) -> str:
+    """What a helper writes stays inside its own message: later lines are marked, so none can
+    pass as a new message from the person. The person's own words are left as they are."""
+    return text if kind == USER else text.replace("\r", "\n").replace("\n", "\n| ")
 
 
 class Mailbox:
