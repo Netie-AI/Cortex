@@ -1775,6 +1775,8 @@ class CrewRuntime:
 
         final_text: str | None = None
         asked_again = 0
+        owing = False  # told that somebody still waits for its answer
+        before: list[str] = []  # its report, when a question or other mail came before it could end with it
         ended = ""
         blank_asked = False
         upstream = model
@@ -1940,18 +1942,29 @@ class CrewRuntime:
             pending = self._note_questions(row["id"], mailbox.drain(floor))
             owed = self.switch.pending_on(row["id"]) if bots.customer_mode() else []
             if owed and not pending:
-                who = ", ".join(self._names([str(o["asker_id"]) for o in owed]))
-                messages.append({"role": "assistant", "content": text})
-                messages.append(
-                    {"role": "user", "content": f"[{who} still waits for your answer: use send_to_agent]"}
-                )
-                final_text = text
-                continue
+                askers = self._names([str(o["asker_id"]) for o in owed])
+                if not owing:
+                    owing = True
+                    messages.append({"role": "assistant", "content": text})
+                    messages.append(
+                        {"role": "user", "content": f"[{', '.join(askers)} still waits for your answer: use send_to_agent]"}
+                    )
+                    final_text = text
+                    continue
+                # Told once, and these are words again: then they are its answer. Told on and on it says them once more for
+                # every step it has left, a call each time, and whoever asked waits until the clock runs out.
+                for asker in askers:
+                    self._deliver_a2a(ctx, row, asker, text)
+                if before:
+                    text = ""
             if not pending and is_manager and bots.customer_mode():
                 # The lead answered while helpers still work. Their part belongs in the
                 # answer, so wait for it here instead of cutting them off.
                 pending = self._note_questions(row["id"], await self._collect(ctx, row))
             if pending:
+                owing = False
+                if text and not is_manager and ctx.led is None and bots.customer_mode():
+                    before.append(text)
                 messages.append({"role": "assistant", "content": text})
                 for env in pending:
                     floor = max(floor, env.seq)
@@ -1980,10 +1993,14 @@ class CrewRuntime:
         else:
             from CortexOS.execution.subagent_contract import sanitize_subagent_final
 
-            final_text = sanitize_subagent_final(final_text)["content"]
+            final_text = sanitize_subagent_final("\n\n".join(dict.fromkeys(t for t in [*before, final_text] if t)))["content"]
             if bots.customer_mode():
                 final_text = self._short_report(ctx, row, final_text)
             self._deliver_a2a(ctx, row, "Manager", final_text, kind=a2a.REPORT, ended=ended)
+            if bots.customer_mode() and not mailbox.has_kind(a2a.ASK):
+                # It has read the question and nothing wakes it for that again, so whoever asked goes on now.
+                for wait in self.switch.abandon(row["id"], "it has finished"):
+                    self._note_ask_closed(ctx, wait, dead_name=row["name"], status=a2a.TIMEOUT, text=f"{row['name']} finished without an answer.")
             self._park_life(row)
             if int(row.get("verify") or 0) and str(row.get("verify_criteria") or "").strip():
                 await self._spawn_verifier(ctx, row, final_text)
