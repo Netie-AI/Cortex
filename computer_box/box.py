@@ -182,6 +182,10 @@ class Box:
     def answer(self, body: dict[str, Any]) -> dict[str, Any]:
         return self.browser.say(str(body.get("hold") or ""), body.get("yes") is True, str(body.get("digest") or ""))
 
+    def forget(self, body: dict[str, Any]) -> dict[str, Any]:
+        with self._hold():
+            return self.browser.forget_site(str(body.get("site") or ""))
+
     def hand(self, body: dict[str, Any]) -> dict[str, Any]:
         to = body.get("to")
         if to not in {HELPER, PERSON}:
@@ -333,7 +337,7 @@ def handler(box: Box) -> type[http.server.BaseHTTPRequestHandler]:
                 return self._picture()
             if path.startswith("/files"):
                 return self._files(path)
-            posts = {"/see": box.see, "/do": box.do, "/answer": box.answer, "/hand": box.hand, "/input": box.input, "/run": box.run}
+            posts = {"/see": box.see, "/do": box.do, "/answer": box.answer, "/hand": box.hand, "/input": box.input, "/run": box.run, "/forget": box.forget}
             if self.command == "POST" and (path in posts or path == "/clean"):
                 raw = self._body(MOST_BODY)
                 if raw is None:

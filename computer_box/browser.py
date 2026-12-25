@@ -28,7 +28,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import gate
 import look
-from door import WHY, refuse_host
+from door import WHY, clean_host, refuse_host
 from look import Line, Reader, Thing, clean
 from pipe import Chromium, Lost, Slow, Wrong
 
@@ -1010,8 +1010,8 @@ class Browser:
         self._no_person()
         what = str(step.get("do") or "")
         how = getattr(self, f"_do_{what}", None)
-        if how is None or not re.fullmatch(r"[a-z]+", what):
-            raise Refusal(f"There is no step called {clean(what, 40)!r}. There are: open, press, type, choose, key, scroll, hover, back, forward, reload, tab, close, wait, save, upload, drop.")
+        if how is None or not re.fullmatch(r"[a-z_]+", what):
+            raise Refusal(f"There is no step called {clean(what, 40)!r}. There are: open, press, type, fill_secret, choose, key, scroll, hover, back, forward, reload, tab, close, wait, save, upload, drop.")
         tab = self._tab()
         if (h := self._stuck(tab)) and what not in {"drop", "tab", "open", "wait"}:
             raise Refusal(f'This tab stands still: {h.id} waits for a person. Let it go with {{"do": "drop", "hold": "{h.id}"}}, or go to another tab.')
@@ -1397,6 +1397,79 @@ class Browser:
         else:
             self._settle(tab, 1.5)
         return did
+
+    def _frame_origin(self, sid: str, frame_id: str) -> tuple[str, str]:
+        """The scheme and host of the document that owns ``frame_id`` right now, read fresh so a redirect since the look is seen."""
+        try:
+            tree = self._call("Page.getFrameTree", {}, sid, wait=5)["frameTree"]
+        except (Wrong, Slow, Lost):
+            return "", ""
+        stack = [tree]
+        while stack:
+            node = stack.pop()
+            frame = node["frame"]
+            if frame["id"] == frame_id:
+                parts = urlsplit(frame.get("url") or "")
+                return parts.scheme.lower(), clean_host(parts.hostname or "")
+            stack.extend(node.get("childFrames") or [])
+        return "", ""
+
+    def _do_fill_secret(self, tab: Tab, step: Mapping[str, Any]) -> str:
+        """Fill a value Crew already approved, bound to the exact https host of the frame that holds it now.
+
+        Never a Refusal: the helper is told only "filled" or "refused, because ...", the same two words Crew passes on.
+        The value is covered the moment it arrives and is never put in a step, a log, an error, a trace or a file.
+        """
+        secret = str(step.get("value") if step.get("value") is not None else "")
+        if secret:
+            self.hidden.add(secret)
+        try:
+            site = clean_host(str(step.get("site") or ""))
+            if not site:
+                return "refused, because no site was given"
+            if not secret:
+                return "refused, because there is no value to type"
+            ref, thing = self._thing(tab, step)
+            if thing.kind not in look.FILLS:
+                return f"refused, because {ref} is a {thing.kind}, and a value cannot be typed there"
+            scheme, host = self._frame_origin(thing.sid, thing.frame)
+            if scheme != "https":
+                return f"refused, because the field is on {host or 'a page'} over {scheme or 'an unreadable scheme'}, not https"
+            if host != site:
+                return f"refused, because the field is on {host or 'a page with no address'}, not {site}"
+        except Refusal as exc:
+            return f"refused, because {exc}"
+        tab.secrets.add((thing.sid, thing.bid))
+        self._pressing(tab, f'filling "{thing.name}"')
+        self._call("DOM.focus", {"backendNodeId": thing.bid}, thing.sid, wait=5)
+        if not self._on(thing.sid, thing.frame, thing.bid, _FOCUSED):
+            return "refused, because the page moved the cursor away from the field"
+        self._combo(tab, "a")
+        self._key(tab, "Backspace")
+        if not self._on(thing.sid, thing.frame, thing.bid, _FOCUSED):
+            return "refused, because the page moved the cursor away from the field"
+        self._call("Input.insertText", {"text": secret}, tab.sid)
+        self._settle(tab, 1.5)
+        return "filled"
+
+    def forget_site(self, site: str) -> dict[str, Any]:
+        """Clear one host's sign-in (cookies and storage) from this profile, and nothing else."""
+        host = clean_host(site)
+        if not host:
+            raise Refusal("Give the site whose sign-in should be forgotten.")
+        if self.chrome is None:
+            return {"ok": True}
+        tab = next(iter(self.tabs.values()), None)
+        if tab is not None:
+            with contextlib.suppress(Wrong, Slow, Lost, KeyError):
+                for cookie in self._call("Network.getCookies", {"urls": [f"https://{host}/", f"http://{host}/"]}, tab.sid, wait=10).get("cookies", []):
+                    if cookie.get("domain", "").lstrip(".") == host:
+                        with contextlib.suppress(Wrong, Slow, Lost):
+                            self._call("Network.deleteCookies", {"name": cookie["name"], "domain": cookie["domain"], "path": cookie.get("path", "/")}, tab.sid, wait=5)
+        for scheme in ("https", "http"):
+            with contextlib.suppress(Wrong, Slow, Lost):
+                self._call("Storage.clearDataForOrigin", {"origin": f"{scheme}://{host}", "storageTypes": "all"}, wait=10)
+        return {"ok": True}
 
     def _enter(self, tab: Tab, thing: Thing) -> str:
         self._pressing(tab, f'Enter in "{thing.name}"', self._arm(thing, thing.name, enter=True))

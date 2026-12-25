@@ -65,6 +65,7 @@ PAGES: dict[str, str] = {
         <label>Note <input id=note name=note></label><button onclick="fetch('/api/n?x='+encodeURIComponent(note.value))">Keep it</button>
         <button onclick="setTimeout(()=>fetch('/api/late',{method:'POST',body:'a=1',headers:{'content-type':'application/x-www-form-urlencoded'}}),300)">Slow one</button>
         <a href=/turned>Turned round</a> <a href=/inside>Inside</a> <a href='mailto:a@b.example'>Mail us</a>"""),
+    "/split": page("Split", "<h1>Split</h1><iframe src='https://shop.test/framed' width=500 height=160 title=cross></iframe>"),
     "/frames": page("Frames", f"""<h1>Around</h1><iframe src=/framed width=500 height=120 title=near></iframe><iframe src='{OTHER}/framed' width=500 height=120 title=far></iframe>
         <open-box></open-box><shut-box></shut-box><script>for(const [n,m] of [['open-box','open'],['shut-box','closed']])customElements.define(n,class extends HTMLElement{{constructor(){{super();this.attachShadow({{mode:m}}).innerHTML='<button>In the '+m+' shadow</button> <input aria-label="Box in the '+m+' shadow">';
         this._=0}}connectedCallback(){{}}}})</script>"""),
@@ -110,8 +111,8 @@ class Site:
                     self.close_connection = True
                     return
                 code, more, out, kind = 200, {}, "", HTML
-                if path in {"/again", "/turned", "/inside", "/toprivate"}:
-                    code, more = {"/again": (307, {"location": f"{OTHER}/moved-post"}), "/turned": (302, {"location": "/account/delete"}), "/inside": (302, {"location": "http://192.168.1.1/admin"}), "/toprivate": (302, {"location": "http://[::ffff:10.0.0.1]/"})}[path]
+                if path in {"/again", "/turned", "/inside", "/toprivate", "/login-redirect"}:
+                    code, more = {"/again": (307, {"location": f"{OTHER}/moved-post"}), "/turned": (302, {"location": "/account/delete"}), "/inside": (302, {"location": "http://192.168.1.1/admin"}), "/toprivate": (302, {"location": "http://[::ffff:10.0.0.1]/"}), "/login-redirect": (302, {"location": "https://shop.test/framed"})}[path]
                 elif path == "/basic":
                     code, more = 401, {"www-authenticate": 'Basic realm="x"'}
                 elif path.startswith("/files/"):
