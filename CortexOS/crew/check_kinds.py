@@ -858,7 +858,7 @@ def _trail(at: At, rid: str) -> Seen:
     if at.deep:
         look["steps"] = [{"text": s["title"], "ok": s["state"] not in {trail.FAILED, trail.UNKNOWN}, "why": s["note"], "at": s["ended_at"] or "", "read": [{"text": s["engine_name"], "go": ""}] if s["engine_name"] else [], "made": [c["file"]["name"] for c in s["came"] if c["kind"] == "file"], "soon": s["state"] == trail.WAITING} for s in t["steps"]]
         look["asked"] = {"who": t["who"], "words": t["title"], "at": t["made_at"], "itself": ""}
-        look["links"] = [{"text": "The chat it was asked in", "go": bots.BotStore(at.crew.store).where(t["room"])}] if t["room"] and may_know(at.crew.store, t["room"]) else []
+        look["links"] = [{"text": "The chat it was asked in", "go": place(at.crew, t["room"])}] if t["room"] and may_know(at.crew.store, t["room"]) else []
         ids = [str(o.get("figure")) for o in trail.current().body(rid).get("offered") or [] if o.get("figure")]
         look["numbers"] = [figure(at.view(), i) for i in dict.fromkeys(ids)]
         look["model"] = {"names": [], "calls": 0, "known": True}
