@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -106,6 +107,48 @@ def test_a_slow_start_begins_one_recorder_and_not_two(seen: Any) -> None:
     meeting = next(iter(page.fake.meetings.values()))
     got = [[seg, len(piece)] for seg, pieces in sorted(meeting["segs"].items()) for piece in pieces]
     assert page.evaluate("localStorage.segs") == "1" and got == json.loads(page.evaluate("localStorage.emitted")) and len(got) > 1
+
+
+#: A microphone that goes away, and one that takes its time to come back.
+MIC = """window.streams = []; window.waiting = []; window.slow = false; window.asked = 0;
+const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices), real = (w) => get(w).then((s) => { streams.push(s); return s; });
+navigator.mediaDevices.getUserMedia = (w) => { asked += 1; return slow ? new Promise((ok, no) => waiting.push(() => real(w).then(ok, no))) : real(w); };"""
+OPEN = "streams.flatMap((s) => s.getTracks()).filter((t) => t.readyState === 'live').length"
+
+
+def until(page: Any, test: str, seconds: float = 15) -> None:
+    end = time.monotonic() + seconds
+    while not page.evaluate(test):
+        assert time.monotonic() < end, test
+        page.wait_for_timeout(100)
+
+
+def test_a_microphone_that_comes_back_late_is_asked_for_once_and_shut_after_stop(seen: Any) -> None:
+    """A headset that was off for a while: until 25 Dec 2026 each second of waiting asked for one more microphone, and one that came after
+    Stop stayed open."""
+    page = seen
+    page.context.add_init_script(MIC)
+    go(page, "meetings", ".mt-rec")
+    record(page)
+    page.wait_for_timeout(2500)
+    page.evaluate("() => { slow = true; streams.at(-1).getTracks().forEach((t) => t.stop()); }")
+    until(page, "waiting.length === 1")
+    page.wait_for_timeout(3500)
+    assert page.evaluate("asked") == 2  # the first one, and one more
+    page.evaluate("() => { waiting.splice(0).forEach((g) => g()); }")
+    until(page, f"{OPEN} === 1 && localStorage.segs === '2'")
+    page.wait_for_timeout(2500)
+    assert page.evaluate(f"[asked, {OPEN}, localStorage.segs]") == [2, 1, "2"], "it goes on, with one microphone and one recorder"
+    page.evaluate("() => { streams.at(-1).getTracks().forEach((t) => t.stop()); }")
+    until(page, "waiting.length === 1")
+    page.click(".mt-stop")
+    page.wait_for_selector("text=Saved. The server has the whole recording.", timeout=20_000)
+    page.evaluate("() => { waiting.splice(0).forEach((g) => g()); }")
+    page.wait_for_timeout(1500)
+    assert page.evaluate(OPEN) == 0 and "undefined" not in page.inner_text("body")
+    meeting = next(iter(page.fake.meetings.values()))
+    got = [[seg, len(piece)] for seg, pieces in sorted(meeting["segs"].items()) for piece in pieces]
+    assert got == json.loads(page.evaluate("localStorage.emitted")) and meeting["status"] == "done"
 
 
 def test_a_lost_network_and_a_reload_lose_nothing_and_send_nothing_twice(seen: Any) -> None:

@@ -458,10 +458,10 @@ def start(start_at: Any, what: Any, most: Any, by: By) -> dict[str, Any]:
     return view(job, by.owner)
 
 
-def stop(job: str, viewer: str | None) -> None:
+def stop(job: str, viewer: str | None, why: str = "You stopped it.") -> None:
     store = web_store.current()
     store.job(job, viewer, "collect")
-    done = store.change(job, lambda b: b.update(why="You stopped it. The table so far is kept.", now=""), state=STOPPED, only=frozenset({RUNNING, NEEDS_YOU}))
+    done = store.change(job, lambda b: b.update(why=f"{why} The table so far is kept.", now=""), state=STOPPED, only=frozenset({RUNNING, NEEDS_YOU}))
     if run := _running.get(job):
         run.cut()
     if done:
@@ -569,6 +569,7 @@ def view(job: str, viewer: str | None, *, rows: bool = True) -> dict[str, Any]:
         **{k: b[k] for k in ("start", "host", "columns", "most", "run", "why", "note", "now", "phase", "used")}, "count": {**count, "left": left}, "every_s": max(web_read.GAP_S, _running[job].gap if job in _running else 0),
         "ask": next((a for a in store.asks(row["owner"]) if a["job"] == job), None),
     }  # fmt: skip
+    out["why"] = out["why"] or store.asked_elsewhere(job)
     if rows:
         found = _rows_of(store, job, b["run"])
         out |= {"rows": [{"id": r["id"], "cells": r["cells"]} for r in found], "pages": [p for p in pages if p["state"] != "todo"], "changes": None}

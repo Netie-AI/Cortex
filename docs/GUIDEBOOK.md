@@ -849,6 +849,7 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/jobs/events` | GET | `jobs_routes.py` |
 | `/crew/jobs/next` | GET | `jobs_routes.py` |
 | `/crew/jobs/{job_id}/accept` | POST | `jobs_routes.py` |
+| `/crew/jobs/{job_id}/again` | POST | `jobs_routes.py` |
 | `/crew/jobs/{job_id}/change` | POST | `jobs_routes.py` |
 | `/crew/jobs/{job_id}/notes` | POST | `jobs_routes.py` |
 | `/crew/jobs/{job_id}/plan` | PUT | `jobs_routes.py` |
