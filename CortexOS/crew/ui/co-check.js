@@ -119,11 +119,10 @@
     const xs = await Co.home.list(), company = NetieCompany.head()["x-netie-company"] || ""; if (!last()) return;
     if (!S || fresh || S.company !== company) S = { list: [], at: 0, beyond: 0, company, began: new Date().toISOString(), before: [] };
     /* A job has another name on the list for each state, so its result comes again after its plan was answered here. While it is not answered it keeps its place. */
-    const known = new Map(S.list.map((e) => [e.id, e])), open = new Map(S.list.filter((e) => e.ref && !e.state).map((e) => [e.ref, e])), now = new Set(xs.map((x) => x.id));
+    const here = cur(), known = new Map(S.list.map((e) => [e.id, e])), open = new Map(S.list.filter((e) => e.ref && !e.state).map((e) => [e.ref, e])), now = new Set(xs.map((x) => x.id));
     for (const x of xs) { const e = known.get(x.id) || open.get(x.ref); if (!e) S.list.push(entry(x)); else { e.id = x.id; e.x = x; if (e.state === "gone" && !e.look?.over) e.state = ""; } }
     /* what somebody else answered meanwhile is not waiting any more; what was answered here stays, for the end */
-    S.list = S.list.filter((e) => e.state || now.has(e.id) || e === cur()); S.beyond = xs.beyond || 0; S.lost = xs.lost || [];
-    if (S.at >= S.list.length) S.at = Math.max(0, S.list.length - 1);
+    S.list = S.list.filter((e) => e.state || now.has(e.id) || e === here); S.beyond = xs.beyond || 0; S.lost = xs.lost || []; S.at = Math.max(0, S.list.indexOf(here));
   }
   const cur = () => S?.list[S.at], waits = () => S.list.filter((e) => !e.state), total = () => S.list.length + S.beyond;
   const placed = (ref) => { const i = S.list.findIndex((e) => e.ref === ref && !e.state); return i < 0 ? S.list.findIndex((e) => e.ref === ref) : i; };
@@ -168,7 +167,7 @@
   }
   function side(e) {
     const l = e.look; ui.side.replaceChildren(); if (l.state === "over" || l.plain) { ui.side.hidden = !l.plain || true; return; } ui.side.hidden = false;
-    const will = h("section", { class: "ck-will" }); e.picked = () => { const y = l.yes, off = e.off.size, of = l.result.find((p) => p.pick), n = (of?.items || of?.rows || []).filter((p) => !p.gone && !p.lost).length; const t = l.stop ? [h("h2", {}, "Not yet"), h("p", { class: "ask-ink" }, l.stop)] : l.cannot ? [h("h2", {}, "Not yours to answer"), h("p", {}, l.cannot)] : y || l.choices ? [h("h2", {}, l.choices ? "What your answer does" : "What a yes does"), h("ul", {}, (y || l.choices).will.map((w) => h("li", {}, w))), l.no?.now && h("p", { class: "ck-else" }, h("b", {}, l.no.text + ":"), ` ${l.no.will[0]}`), off > 0 && h("p", { class: "ask-ink", role: "status" }, l.kind === "run" ? `${some(n - off, "row goes", "rows go")} on. The others stay behind.` : `Only ${n - off} of ${n}. The others wait on.`)] : []; will.replaceChildren(...t.filter(Boolean)); will.hidden = !t.length; if (ui.yes) ui.yes.disabled = !!off && off >= n; }; e.picked();
+    const will = h("section", { class: "ck-will" }); e.picked = () => { const y = l.yes, off = e.off.size, of = l.result.find((p) => p.pick), n = (of?.items || of?.rows || []).filter((p) => !p.gone && !p.lost).length; const t = l.stop ? [h("h2", {}, "Not yet"), h("p", { class: "ask-ink" }, l.stop)] : l.cannot ? [h("h2", {}, "Not yours to answer"), h("p", {}, l.cannot)] : y || l.choices ? [h("h2", {}, l.choices ? "What your answer does" : "What a yes does"), h("ul", {}, (y || l.choices).will.map((w) => h("li", {}, w))), (l.no?.now || l.no?.line) && h("p", { class: "ck-else" }, h("b", {}, l.no.text + ":"), ` ${l.no.will[0]}`), off > 0 && h("p", { class: "ask-ink", role: "status" }, l.kind === "run" ? `${some(n - off, "row goes", "rows go")} on. The others stay behind.` : `Only ${n - off} of ${n}. The others wait on.`)] : []; will.replaceChildren(...t.filter(Boolean)); will.hidden = !t.length; if (ui.yes) ui.yes.disabled = !!off && off >= n; }; e.picked();
     ui.side.append(will, ...details(l, open_, flip));
   }
   /* A gap in a letter that only the person can fill: the same choice as on the Mail page. */
@@ -197,9 +196,9 @@
   /* No, with one line why, or a change in words. Both say where the line goes. */
   function ask(e, what) {
     const l = e.look, c = what === "no" ? l.no : l.change; if (!c || busy) return; const helper = l.who && Co.isHelper(l.who) && bare(l.who);
-    const where = what === "change" ? c.will : c.why === "tell" && helper ? `${helper} gets this line as your next message.` : c.why === "words" ? "Netie keeps this line with your answer." : "This line is kept with your answer, for you.";
-    const field = h("textarea", { class: "input", rows: 1, maxlength: what === "no" ? 300 : 1000, placeholder: what === "no" ? "Why not? You may leave this empty" : c.hint, "aria-label": what === "no" ? "Why not" : "What to change", oninput: () => { field.style.height = "auto"; field.style.height = Math.min(field.scrollHeight + 2, 140) + "px"; }, onkeydown: (x) => { x.stopPropagation(); if (x.key === "Enter" && !x.shiftKey && !x.isComposing) { x.preventDefault(); form.requestSubmit(); } if (x.key === "Escape") { x.preventDefault(); foot(e, l); ui.main.focus({ preventScroll: true }); } } });
-    const form = h("form", { class: "ck-ask", onsubmit: (x) => { x.preventDefault(); const t = field.value.trim(); if (what === "change" && !t) { field.focus(); return; } if (what === "no") say(e, "no", t); else change(e, t); } }, h("label", {}, h("span", {}, what === "no" ? l.no.will[0] : "Say it in your own words."), field), h("small", {}, where), h("div", {}, h("button", { type: "submit", class: "btn btn--main" }, what === "no" ? l.no.text : "Change it"), btn("Cancel", () => foot(e, l), { class: "btn--quiet" })));
+    const where = what === "change" ? c.will : c.line ? "" : c.why === "tell" && helper ? `${helper} gets this line as your next message.` : c.why === "words" ? "Netie keeps this line with your answer." : "This line is kept with your answer, for you.";
+    const field = h("textarea", { class: "input", rows: 1, maxlength: what === "no" && !c.line ? 300 : 1000, placeholder: c.hint || "Why not? You may leave this empty", "aria-label": what === "change" ? "What to change" : c.hint || "Why not", oninput: () => { field.style.height = "auto"; field.style.height = Math.min(field.scrollHeight, 140) + "px"; }, onkeydown: (x) => { x.stopPropagation(); if (x.key === "Enter" && !x.shiftKey && !x.isComposing) { x.preventDefault(); form.requestSubmit(); } if (x.key === "Escape") { x.preventDefault(); foot(e, l); ui.main.focus({ preventScroll: true }); } } });
+    const form = h("form", { class: "ck-ask", onsubmit: (x) => { x.preventDefault(); const t = field.value.trim(); if (what === "change" && !t) { field.focus(); return; } if (what === "no") say(e, "no", t); else change(e, t); } }, h("label", {}, h("span", {}, what === "no" ? l.no.will[0] : "Say it in your own words."), field), where && h("small", {}, where), h("div", {}, h("button", { type: "submit", class: "btn btn--main" }, what === "no" ? l.no.text : "Change it"), btn("Cancel", () => foot(e, l), { class: "btn--quiet" })));
     ui.foot.replaceChildren(form); field.focus({ preventScroll: true });
   }
 
@@ -222,10 +221,12 @@
   const came = (r, call) => { const s = r?.items?.[0]?.send, out = { path: call.path }; for (const k of ["group", "change", "version", "history_ids", "moves"]) if (r?.[k] !== undefined) out[k] = r[k]; if (s?.id) out.send = s.id; return out; };
   function say(e, way, why = "") {
     const l = e.look, c = way === "yes" ? l.yes : l.no; if (!c) return; const body = way === "yes" ? picked(e, c.call) : c.why === "words" && why ? { ...c.call.body, words: why } : c.call.body, part = way === "yes" && e.off.size > 0 && c.pick !== "rows";
-    return send(e, way, { ...c.call, body }, async (r) => {
+    /* A line that has a call of its own goes where that one has an empty text. */
+    const line = way === "no" && why && c.line, to = line ? { ...line, body: JSON.parse(JSON.stringify(line.body), (k, v) => k === "text" && v === "" ? why : v) } : { ...c.call, body };
+    return send(e, way, to, async (r) => {
       if (c.again) { await show(S.at, { again: true, note: c.again === true ? "" : c.again }); return; }
       const odd = [r?.lost > 0 && "A line was not in the doc any more, so it was left.", ...(r?.clashes?.length ? [`${some(r.clashes.length, "cell")} had been changed by somebody else and stayed.`] : []), ...(r?.problems || []).map((p) => p.why || p.text || String(p)).slice(0, 2), ...(r?.notes || []).slice(0, 1)].filter(Boolean);
-      const did = r?.text && l.kind === "computer" ? r.text : r?.said || "", next = way === "yes" ? [did || c.after || c.will[0], ...odd].join(" ") : c.will[0]; await over(e, c.as || way, { words: why, next, came: came(r, c.call), tell: way === "no" && c.why === "tell" && !!why, partly: part });
+      const did = r?.text && l.kind === "computer" ? r.text : r?.said || "", next = way === "yes" ? [did || c.after || c.will[0], ...odd].join(" ") : line?.after || c.after || c.will[0]; await over(e, c.as || way, { words: why, next, came: came(r, to), tell: way === "no" && c.why === "tell" && !!why, partly: part });
     });
   }
   async function change(e, text) {
@@ -239,7 +240,7 @@
     try { kept_ = await api("/check/said", { json: { ref: e.ref, answer, say: l.say, who: l.who, words: text, next, came: got, tell, partly } }); row.id = kept_.id; row.told = kept_.told; row.can = kept_.back; } catch (x) { row.lost = x.message; }
     if (tell && !row.told) row.next += ` ${bare(l.who)} could not be told, so write to it yourself.`;
     e.said = row; if (partly) { e.off.clear(); S.last = row; await show(S.at, { again: true, note: "Done. The ones you left out still wait." }); return; }
-    e.state = answer; S.last = row; Co.count(); if (Co.route().page === "check" && ui) onward(e);
+    e.state = answer; S.last = row; Co.count(); if (Co.route().page === "check" && ui && cur() === e) onward(e);   /* who has gone on already stays there */
   }
   const DID = { yes: "Yes", no: "No", answered: "Answered", changed: "Sent back", later: "Later" };
   /* What was just answered, in a line of its own above the next thing. It covers nothing, and it holds the way back. */
@@ -307,16 +308,19 @@
 
   /* ---- the page, its keys, and its place on Home ---- */
   let drawing = 0; // the shell may ask for the page twice while it is being made: only the last one gets it, or that one would stay empty
+  /* What the address asks for and is not on the list comes before it. */
+  const first = (want) => { S.list.unshift({ ...entry({ id: "at" + want, title: "", line: "", open: "today", who: () => h("span", { class: "q__i" }, icon("check1")) }), ref: want }); return 0; };
   async function paint(el, r) {
     const mine = ++drawing;
     if (r.id === "all") return all(el); if (r.id) throw new Co.Fail("There is nothing at this address.", 404);
     const want = r.q.get("at"), jump = S?.jump; if (S) S.jump = false; await build(!S || !waits().length && !jump, () => mine === drawing); if (mine !== drawing) return; el.append(frame()); const i = want ? placed(want) : -1;
-    if (want && i < 0) { const e = { ...entry({ id: "at" + want, title: "", line: "", open: "today", who: () => h("span", { class: "q__i" }, icon("check1")) }), ref: want }; S.list.unshift(e); S.at = 0; await show(0); return; }
+    if (want && i < 0) { S.at = first(want); await show(0); return; }
     await show(i >= 0 ? i : jump ? S.at : seek(Math.min(S.at, Math.max(0, S.list.length - 1)), 1));
   }
   Co.page("check", { title: "Check", icon: "check1", under: "today", render: paint, async update(r, fresh) {
     if (r.id === "all" || !ui?.root.isConnected) { const el = h("div", { class: "page__in page--check" }), me = ++turn; await Co.pages.check.render(el, r); if (me === turn) document.querySelector("#page .page--check")?.replaceWith(el); return; }
-    const want = r.q.get("at"), i = want ? placed(want) : -1; if (i >= 0 && i !== S.at && !S.list[i].state) return show(i); if (fresh && !busy && !ui.end) { await build(); const e = cur(), step = e?.look?.step; if (e?.look && !ui.foot.querySelector(".ck-ask")) await show(S.at, { again: true }); if (step && e.look.state === "over") { e.state = "answered"; e.said = { e, say: e.x.title, answer: "answered", words: "", next: e.look.over, id: 0 }; onward(e); } }
+    const want = r.q.get("at"); let i = want ? placed(want) : -1; if (want && i < 0 && !fresh && !busy) { await build(); i = placed(want); return show(i < 0 ? first(want) : i); }   /* it came in after the list was read */
+    if (i >= 0 && i !== S.at && !S.list[i].state) return show(i); if (fresh && !busy && !ui.end) { await build(); const e = cur(), step = e?.look?.step; if (e?.look && !ui.foot.querySelector(".ck-ask")) await show(S.at, { again: true }); if (step && e.look.state === "over") { e.state = "answered"; e.said = { e, say: e.x.title, answer: "answered", words: "", next: e.look.over, id: 0 }; onward(e); } }
   }, keys(e) {
     if (!S || !ui || ui.end || !ui.root.isConnected || e.repeat || e.defaultPrevented) return false;   /* an arrow in a row of files or slides is for that row */ const c = cur(), k = e.key.toLowerCase(), l = c?.look; if (!c) return false;
     if (k === "j" || e.key === "ArrowRight") { walk(1); return true; } if (k === "k" || e.key === "ArrowLeft") { walk(-1); return true; }

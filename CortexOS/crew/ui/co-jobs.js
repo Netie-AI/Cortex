@@ -9,7 +9,7 @@
      Co.jobs.line(steps)             the steps as small marks, wave by wave: what stands close together runs side by side
      Co.jobs.make(text, {files, mode, room, about})   opens Jobs with the box filled. Nothing starts. Without a text the
                                      box is opened as it was left, for a plus or a "New job"
-     Co.jobs.next()                  goes to the next thing that needs this person, or says "All clear"
+     Co.jobs.next()                  goes to the next thing that needs this person, as the key N does (Co.next in co-today.js)
      Co.jobs.on(fn)                  fn({id, state}) when the bell rings, fn({}) when anything may have changed, fn({back: true}) when
                                      somebody looks at the app again or the line to the server was broken; gives back how to stop. It is one bell for the whole app: open
                                      no second one. It rings at each thing a helper does, so ask for little then
@@ -74,8 +74,10 @@
   /* What the checker did, in a line or two: what it compared, and what it sent back before that. */
   const times = (n) => n === 1 ? "once" : n === 2 ? "twice" : `${n} times`;
   const checks = (c, back, why) => h("ul", { class: "jb-checks" }, c && h("li", { class: "is-" + c.state }, mark(c.state === "passed" ? "done" : "needs_you"), h("span", {}, h("b", {}, c.state === "passed" ? "Checked" : "Not sure"), " ", c.looked)), back > 0 && h("li", { class: "is-back" }, icon("undo"), h("span", {}, h("b", {}, `Sent back ${times(back)}`), back > 1 ? ", last: " : ": ", why)));
+  /* How often its helper had a step in a row: the last time, and each one before it that came back. */
+  const tried = (s) => { const mine = (s.tries || []).filter((t) => t.who?.id === s.who?.id); let n = 1; while (n < mine.length && mine.at(-n - 1).check?.state === "sent_back") n++; return n; };
   /* What it could not settle, and why. The page that shows it has the presses. */
-  const odd = (c, about, acts) => h("section", { class: "jb-odd", "aria-label": "The checker is not sure" }, h("h3", {}, face(c.by, 28, "waiting"), h("span", {}, "Not sure"), h("small", {}, c.looked)), about, h("ul", {}, c.reasons.map((t) => h("li", {}, t))), acts);
+  const odd = (c, about, acts) => h("section", { class: "jb-odd", "aria-label": "The checker is not sure" }, h("h3", {}, face(c.by, 28, "waiting"), h("span", {}, c.tried > 1 ? `Not sure after ${c.tried} tries` : "Not sure"), h("small", {}, c.looked)), about, h("ul", {}, c.reasons.map((t) => h("li", {}, t))), acts);
   const order = (steps) => waves(steps).map((w, i) => and(w.map((s, k) => i || k ? low(s.title) : s.title))).join(", then ");
   function says(j) {
     const ask = j.asks?.[0]?.card;
@@ -112,8 +114,10 @@
 
   /* ---- a job as a card ---- */
   const at = (j) => "#/" + (j.open || "jobs/" + enc(j.id)), CHANGED = "The plan changed. This is the new one.", TOLD = new Map();
+  /* An answer takes a moment. It takes along who is still where the press was; who has gone somewhere else gets a line with a way there. */
+  const staying = () => { const from = location.hash; return (id, words) => { if (location.hash === from) Co.go("jobs/" + enc(id)); else Co.said(words, { text: "Open", run: () => Co.go("jobs/" + enc(id)) }); }; };
   /* A start is for the plan that was shown. When it is not that one any more, the job opens and shows the new one. */
-  async function begin(job, then) { try { then(await post(`${enc(job.id)}/start`, { seal: job.seal })); } catch (e) { if (e.status !== 409) throw e; TOLD.set(job.id, CHANGED); Co.go("jobs/" + enc(job.id)); } }
+  async function begin(job, then) { const lead = staying(); try { then(await post(`${enc(job.id)}/start`, { seal: job.seal })); } catch (e) { if (e.status !== 409) throw e; TOLD.set(job.id, CHANGED); lead(job.id, CHANGED); } }
   const LIVE = new Set(); let deaf = null;
   function heard(x) {
     for (const c of [...LIVE]) { if (!c.el.isConnected) { if (Date.now() - c.born > 15000) LIVE.delete(c); } else if (x.id ? x.id === c.id : !["done", "stopped"].includes(c.job?.state)) c.load(); }
@@ -150,14 +154,14 @@
   /* When the server names the job that is open, the one after it is taken from the list. */
   async function following(id) { const x = await upNext(); if (!x || x.open !== "jobs/" + id) return x; const all = (await api("/jobs")).jobs.filter((j) => j.id !== id && ["needs_you", "ready", "plan"].includes(j.state)); all.sort((a, b) => rank(a) - rank(b) || ms(a.changed_at) - ms(b.changed_at)); return all[0] ? { title: all[0].title, open: all[0].open || "jobs/" + all[0].id } : null; }
   const rank = (j) => ({ needs_you: 0, failed: 1, ready: 2, plan: 3, planning: 4 }[j.state] ?? 5);
-  const next = () => Co.act(async () => { const x = await following(kit.here?.id); if (x) Co.go(x.open); else Co.said("All clear"); });
+  const next = () => Co.next.go();
 
   /* ---- what the box holds, before it is sent. Any page can fill it, and nothing starts by that ---- */
   const EMPTY = () => ({ text: "", files: [], mode: "team", room: "", about: "", way: null, hand: null, focus: false }), DRAFT = EMPTY();
   function make(text = "", { files = [], mode = "team", room = "", about = "", way = null } = {}) { if (text || files.length) Object.assign(DRAFT, EMPTY(), { text: String(text).slice(0, 4000), files: files.map((f) => ({ ...f })), mode, room, about, way }); DRAFT.focus = true; if (!kit.here?.refill?.()) Co.go("jobs"); }
 
   /* here: what stands on the page of Jobs, the list or one job, while it is open */
-  const kit = { here: null, hear: (read_at) => { skew = ms(read_at) - Date.now(); }, phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, checks, times, odd, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn };
+  const kit = { here: null, hear: (read_at) => { skew = ms(read_at) - Date.now(); }, phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, checks, times, tried, odd, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, staying, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn };
   Co.jobs = { state: stateOf, line, next, on, make, WORD, kit };
   for (const [k, t] of [["J", "The next one"], ["K", "The one before"], ["Enter", "Open it"], ["S", "Start"], ["A", "Answer"], ["C", "Comment"], ["B", "Board or list"]]) Look.key(k, t, null, "Jobs");
   /* The pages are fetched while nothing else happens, so the first press on Jobs does not wait for them. */

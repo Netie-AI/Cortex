@@ -12,7 +12,7 @@ import pytest
 
 from CortexOS.crew import check, company
 from tests.crew_jobs_model import MONTH, RACE_GOAL, Hold, step
-from tests.test_crew_check_jobs import FILES, Shop
+from tests.test_crew_check_jobs import FILES, Shop, heard, twice
 from tests.test_crew_jobs_ui import (  # noqa: F401 - browser is a fixture
     LAPTOP,
     PHONE,
@@ -36,9 +36,12 @@ def shared(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Shop]:
 @pytest.fixture
 def shop(shared: Shop) -> Shop:
     """The shop with nothing that waits: what the test before left is accepted, stopped or done."""
-    for j in shared.owner.get("/crew/jobs").json()["jobs"]:
-        for what in ("accept", "stop") if j["state"] not in {"done", "stopped"} else ():
-            shared.owner.post(f"/crew/jobs/{j['id']}/{what}")
+    end = time.monotonic() + 20
+    while left := [j["id"] for j in shared.owner.get("/crew/jobs").json()["jobs"] if j["state"] not in {"done", "stopped"}]:
+        assert time.monotonic() < end, left
+        for job in left:  # one that is being finished at this moment takes neither, so it is asked again
+            for what in ("accept", "stop"):
+                shared.owner.post(f"/crew/jobs/{job}/{what}")
     for t in company.live.find("tasks", limit=50)["items"]:
         if t["status"] != "done":
             assert shared.owner.patch(f"/crew/company/tasks/{t['id']}", json={"status": "done", "version": t["version"]}).status_code == 200
@@ -222,7 +225,8 @@ def test_what_the_checker_is_not_sure_about_comes_one_after_the_other(shop: Shop
     page.click(".pre >> text=Review")
     text = shown(s, job["title"])
     assert "Seven rows have no source" in text and page.inner_text(".jb-odd__s") == "Read what is there" and page.inner_text(".ck-who b >> nth=0") == "Sales reader"
-    assert "A new helper does it again" in page.inner_text(".ck-will"), "what sending back does is said before it is pressed"
+    assert "Send back: Sales reader goes on with your line. Without one a new helper begins again." in page.inner_text(".ck-will"), "what sending back does is said before it is pressed"
+    assert "Not sure after" in page.inner_text(".jb-odd h3")
     fits(s, True)
     s.shot("check-doubt-phone")
     hit(s, "yes")
@@ -230,9 +234,77 @@ def test_what_the_checker_is_not_sure_about_comes_one_after_the_other(shop: Shop
     assert page.inner_text(".ck-say") == "Kept. There is one more." and count(s) == "1 of 1"
     page.wait_for_timeout(420)
     hit(s, "no")
+    page.wait_for_selector('.ck-ask textarea[placeholder="What should it do?"]')
+    assert page.evaluate("document.activeElement.matches('.ck-ask textarea')") and page.locator(".ck-ask small").count() == 0
+    assert page.inner_text(".ck-ask label").strip() == f"{shop.job(job['id'])['steps'][1]['who']['name']} goes on with your line. Without one a new helper begins again."
+    high = page.locator(".ck-ask textarea").bounding_box()["height"]
+    s.shot("check-doubt-line-phone")
+    page.keyboard.type("Leave the seven out.")
+    assert high >= 44 and page.locator(".ck-ask textarea").bounding_box()["height"] == high, "the first letter moves nothing"
+    page.click(".ck-ask button:has-text('Send back')")
     page.wait_for_selector(".ck-in--end")
-    assert "You sent back" in page.inner_text(".ck-main") and [x["state"] for x in shop.job(job["id"])["steps"]] in (["done", "working", "waiting"], ["done", "checking", "waiting"])
+    assert "You sent back" in page.inner_text(".ck-main") and "Leave the seven out." in page.inner_text(".ck-main") and [x["state"] for x in shop.job(job["id"])["steps"]] in (["done", "working", "waiting"], ["done", "checking", "waiting"])
     hold.go()
+
+
+def test_what_came_back_twice_is_sent_back_by_keys_with_a_line_or_without(shop: Shop, open_: Any) -> None:
+    """The same reason twice: a person is asked, and sees that it was tried and what to do now. N, a line, Enter."""
+    s = open_()
+    for goal, line in (("One line for the sign at the door, please", "Leave the second line out."), ("One line for the sign at the till, please", "")):
+        job = twice(shop, goal)
+        page = s.go(f"check?at=job/{job['id']}", ".ck-main h1")
+        assert "Not sure after 2 tries" in shown(s, job["title"]) and page.inner_text(".jb-odd li") == "One line has no source."
+        page.keyboard.press("n")
+        page.wait_for_selector(".ck-ask textarea")
+        page.keyboard.type(line)
+        page.keyboard.press("Enter")
+        now = shop.until(job["id"], "ready")
+        assert len(now["steps"][0]["tries"]) == 3 and (len(heard(shop)) == 3 if line else len(heard(shop)) == 1), "who did it goes on with a line; without one a new helper begins"
+        assert not line or line in heard(shop)[-1]
+
+
+def test_who_has_gone_on_is_not_taken_back_by_a_late_answer(shop: Shop, open_: Any) -> None:
+    """A yes is given, and before the server has written it down the address asks for something else, from the chat beside it. That
+    stays, and so does the field that was opened there."""
+    first, held = late("Pay the port"), []
+    job = twice(shop, "One line for the sign at the lift, please")
+    s = open_()
+    page = s.go(f"check?at=task/{first}", ".ck-main h1")
+    shown(s, "Pay the port")
+    page.route("**/crew/check/said", lambda r: held.append(r) if r.request.method == "POST" else r.continue_())
+    page.keyboard.press("y")
+    for _ in range(200):
+        if held:
+            break
+        page.wait_for_timeout(30)
+    page = s.go(f"check?at=job/{job['id']}", ".ck-main h1")
+    shown(s, job["title"])
+    page.keyboard.press("n")
+    page.wait_for_selector(".ck-ask textarea")
+    page.keyboard.type("Leave it")
+    held[0].continue_()
+    page.wait_for_timeout(900)
+    assert page.inner_text(".ck-in h1") == job["title"] and page.input_value(".ck-ask textarea") == "Leave it"
+
+
+def test_what_somebody_else_answered_before_it_moves_nobody(shop: Shop, open_: Any) -> None:
+    """The first of three is passed over. Then somebody else answers it: the second one stays on the screen."""
+    ids = [late(t) for t in ("Call Mei", "Pay the port", "Order grout")]
+    s = open_()
+    page = s.go("check", ".ck-main h1")
+    names = []
+    for _ in ids:
+        names.append(page.inner_text(".ck-in h1"))
+        page.keyboard.press("ArrowRight")
+        s.until("(t) => document.querySelector('.ck-in h1').textContent !== t", names[-1])
+    page.keyboard.press("ArrowRight")
+    shown(s, names[1])
+    row = next(t for t in company.live.find("tasks", limit=50)["items"] if t["title"] == names[0])
+    assert shop.ben.patch(f"/crew/company/tasks/{row['id']}", json={"status": "done", "version": row["version"]}).status_code == 200
+    page.evaluate("Co.refresh()")  # as when Netie changes something in the chat beside it: the list is read again
+    s.until("() => document.querySelector('.ck-count b').textContent.endsWith('of 2')")
+    page.wait_for_timeout(300)
+    assert page.inner_text(".ck-in h1") == names[1] and count(s) == "1 of 2"
 
 
 def test_what_did_not_finish_is_on_the_list_until_somebody_looked(shop: Shop, open_: Any) -> None:

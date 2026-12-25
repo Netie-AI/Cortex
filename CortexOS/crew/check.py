@@ -129,7 +129,8 @@ def seal(look: Mapping[str, Any]) -> str:
 
 
 def made(say: str, result: list[dict[str, Any]], **more: Any) -> Seen:
-    """One look. ``yes`` and ``no``: {text, will, call}. ``alone``: why it never goes together with others. ``twice``: the key Y must be pressed twice.
+    """One look. ``yes`` and ``no``: {text, will, call}, and a ``no`` may have a ``line``: the call when the person writes one with it, which goes
+    where its body has an empty ``text``. ``alone``: why it never goes together with others. ``twice``: the key Y must be pressed twice.
     ``page``: the words of the press that opens its own page, when that is the other thing to do with it. ``team``: who did it, when it was not one."""
     out: Seen = {
         "say": say, "result": [r for r in result if r], "who": "", "at": "", "open": "", "yes": None, "no": None, "change": None, "choices": None, "alone": "", "stop": "", "cannot": "", "brief": "",
@@ -183,7 +184,7 @@ def one(at: At, ref: str) -> Seen:
 def paths(look: Mapping[str, Any], answer: str) -> set[str]:
     """The calls that this look offers for a yes, or for a no."""
     if answer == "no":
-        return {x["call"]["path"] for x in (look["no"], look["choices"]) if x and x.get("call")}
+        return {x["path"] for one in (look["no"], look["choices"]) if one for x in (one.get("call"), one.get("line")) if x}
     return {x["call"]["path"] for x in (look["yes"], look["choices"], look["change"]) if x and x.get("call")}
 
 

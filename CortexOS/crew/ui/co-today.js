@@ -127,7 +127,8 @@
   }
   Co.next = {
     find: nextOne,
-    async go() { const n = await nextOne().catch(() => null); if (n?.open) Co.go(n.open); else Co.said("Nothing needs you"); return n; },
+    /* The answer takes a moment. Who has gone somewhere else since the press stays there, and hears nothing of it. */
+    async go() { const at = location.hash, n = await nextOne().catch(() => null); if (location.hash !== at) return null; if (n?.open) Co.go(n.open); else Co.said("Nothing needs you"); return n; },
     async offer() { const n = await nextOne().catch(() => null); if (n?.open) Co.said("Next: " + n.title, { text: "Open", run: () => Co.go(n.open) }); else Co.said("All clear"); return n; },
   };
   Look.key("N", "Next that needs you", () => Co.next.go());   /* a page that has its own N keeps it there (company.js) */

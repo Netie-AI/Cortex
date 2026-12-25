@@ -6,7 +6,7 @@
    What a helper, a file or another app wrote goes in as text nodes only. */
 (() => {
   const { h, svg, btn, api } = Co, enc = encodeURIComponent, doc = document, $ = (id) => doc.getElementById(id), icon = Look.icon;
-  const { state: stateOf, line, on, make, WORD, kit } = Co.jobs, { phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, times, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn } = kit;
+  const { state: stateOf, line, on, make, WORD, kit } = Co.jobs, { phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, times, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, staying, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn } = kit;
   /* What needs a width or a scroll waits until the shell has put the page on the screen. */
   const once = (el, fn, tries = 240) => requestAnimationFrame(() => el.isConnected ? fn() : tries && once(el, fn, tries - 1));
 
@@ -36,11 +36,11 @@
       this.files.replaceChildren(...DRAFT.files.map((f, i) => h("button", { type: "button", class: "ms-chip", title: "Leave it out", "aria-label": `Leave out ${f.name}`, onclick: () => { DRAFT.files.splice(i, 1); this.draw(); } }, icon("file"), h("span", {}, f.name), icon("close"))));
     }
     async send() {
-      const goal = this.text.value.trim(); if (!goal) { this.text.focus(); return; } if (this.go.disabled) return; this.go.disabled = true; put(this.go, DRAFT.files.length ? "Adding files" : "Plan");
+      const goal = this.text.value.trim(); if (!goal) { this.text.focus(); return; } if (this.go.disabled) return; this.go.disabled = true; put(this.go, DRAFT.files.length ? "Adding files" : "Plan"); const lead = staying();
       await Co.act(async () => {
         for (const f of DRAFT.files) if (!f.url && !f.path) f.url = (await api("/docs/files" + Co.qs({ filename: f.name }), { method: "POST", body: f.file })).url;   /* they are kept with the files of the company, and the job is told where */
         const job = await api("/jobs", { json: { goal, mode: DRAFT.mode, files: DRAFT.files.map(({ name, url, path }) => path ? { name, path } : { name, url }), room: DRAFT.room, about: DRAFT.about, start: false } });
-        Object.assign(DRAFT, EMPTY()); Co.go("jobs/" + enc(job.id));
+        Object.assign(DRAFT, EMPTY()); lead(job.id, `${job.lead?.name || "Netie"} writes the plan`);
       });
       this.go.disabled = false; put(this.go, "Plan");
     }
@@ -180,8 +180,8 @@
       this.file = f; for (const b of this.tabs.children) { const is = b.dataset.f === keyOf(f); b.setAttribute("aria-selected", String(is)); b.tabIndex = is ? 0 : -1; }
       const key = [keyOf(f), f.size, stamps].join("|"); if (this.key === key) return; clearTimeout(this.s); const other = this.key?.split("|")[0] !== keyOf(f); this.key = key;
       part(this.head, [f.name, f.size, this.files.length], () => [h("span", { class: "jb-paper__n" }, this.files.length < 2 && h("b", {}, f.name), h("small", {}, [KIND[f.kind] || "File", size(f.size)].filter(Boolean).join(", "))), tool("open", `Open ${f.name}`, () => openFile(this.room, f, stamps)), h("a", { class: "icon", href: from(this.room, f), download: f.name, title: "Download", "aria-label": `Download ${f.name}` }, icon("down"))]);
-      const slow = other && setTimeout(() => { if (this.key === key) this.sheet.replaceChildren(Look.skeleton(4)); }, 160);
-      let d; try { d = await read(this.room, f); } catch (e) { d = { kind: "lost", why: e.message }; } clearTimeout(slow); if (this.key !== key) return; this.spot = null; this.pill.hidden = true; this.sheet.dataset.kind = d.kind; this.sheet.replaceChildren(); Co.add(this.sheet, [this.draw(d, f, stamps)]); this.marks(this.has || []); this.picked?.(this.spot);
+      const slow = other && setTimeout(() => { if (this.key === key) this.sheet.replaceChildren(Look.skeleton(4)); }, 160); if (other) this.sheet.classList.add("is-coming");
+      let d; try { d = await read(this.room, f); } catch (e) { d = { kind: "lost", why: e.message }; } clearTimeout(slow); if (this.key !== key) return; this.spot = null; this.pill.hidden = true; this.sheet.dataset.kind = d.kind; this.sheet.replaceChildren(); Co.add(this.sheet, [this.draw(d, f, stamps)]); this.sheet.classList.remove("is-coming"); this.marks(this.has || []); this.picked?.(this.spot);
     }
     draw(d, f, stamps) {
       if (d.kind === "slides") return this.slides(f, d.count); if (d.kind === "table") return this.table(d); if (d.kind === "image") return h("img", { class: "jb-pic", src: show_(this.room, f), alt: f.name }); if (d.kind === "video") return h("video", { class: "jb-pic", src: show_(this.room, f), controls: true, playsinline: true, preload: "metadata", "aria-label": f.name });
@@ -235,6 +235,7 @@
     if (s.state === "working") return s.now || "Begins"; if (s.state === "checking") return s.now || "The checker reads it"; if (s.state === "needs_you") return ask ? `Waits for ${viewer() ? "an" : "your"} answer` : c?.state === "unsure" ? "The checker is not sure" : j.mode === "race" ? "None was picked" : s.why || checked(c); if (s.state === "failed") return whys(j).length > 1 ? s.why || "Broke off" : "Broke off"; if (s.state === "stopped") return s.why || "Stopped";
     return !c ? "Not checked" : c.state === "unsure" ? "You said it is fine" : checked(c);
   }
+  const HOW = "What should it do?", broad = () => matchMedia("(min-width: 1181px)").matches;
   const doubt = (s) => s.state === "needs_you" && last(s)?.check?.state === "unsure" ? last(s).check : null;
 
   /* One row for each step: who, what happens now, the files as they come, the time. The row stays, only its words change. */
@@ -366,7 +367,7 @@
   /* ---- one step: beside the job on a wide screen, a page of its own on a phone ---- */
   class Panel {
     constructor(one) {
-      this.one = one; const box = (cls = "") => h("div", { class: "jb-p " + cls }); this.top = h("header", { class: "jb-p__top" }); this.say = h("p", { class: "jb-p__now" }); this.odd = box(); this.made = box(); this.words = box("jb-words"); this.seen = box(); this.notes = box(); this.did = box(); this.asked = box(); this.past = box();
+      this.one = one; const box = (cls = "") => h("div", { class: "jb-p " + cls }); this.top = h("header", { class: "jb-p__top" }); this.say = h("p", { class: "jb-p__now" }); this.odd = box("jb-p__odd"); this.made = box(); this.words = box("jb-words"); this.seen = box(); this.notes = box(); this.did = box(); this.asked = box(); this.past = box();
       this.text = h("textarea", { class: "input", rows: 1, maxlength: 4000, "data-k": "p-say", oninput: () => grow(this.text, 160), onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !coarse()) { e.preventDefault(); this.form.requestSubmit(); } } }); this.go = h("button", { type: "submit", class: "btn", "data-k": "p-go" }); this.stop = btn("Stop", () => this.one.step_("stop", {}, "Stopped. What was made is kept."), { class: "btn--small", "data-k": "p-stop" });
       this.form = h("form", { class: "jb-p__say", onsubmit: (e) => { e.preventDefault(); this.send(); } }, this.text, this.go);
       this.el = h("aside", { class: "jb-panel", tabindex: "-1", hidden: true, "aria-label": "Step" }, this.top, h("div", { class: "jb-p__in" }, this.say, this.odd, this.made, this.words, this.seen, this.notes, this.did, this.asked, this.past), this.form);
@@ -374,17 +375,17 @@
     put(j, s) {
       this.el.hidden = !s; if (!s) return; const other = this.s?.key !== s.key; this.s = s; if (other) { this.text.value = ""; this.text.style.height = ""; this.all = false; this.el.querySelector(".jb-p__in").scrollTop = 0; } const t = last(s), c = t?.check, run = ["working", "checking"].includes(s.state), ended = ["done", "stopped", "failed", "needs_you"].includes(s.state), mine = !viewer() && !["planning", "plan"].includes(j.state);
       part(this.top, [s.title, s.who?.id, s.who?.name, s.state, shown(s)], () => [face(s.who, 40, DOES[s.state]), h("div", {}, h("h2", {}, s.title), h("p", {}, h("span", {}, s.who?.name || "Netie"), stateOf(s.state))), h("div", { class: "jb-p__do" }, this.stop, tool("close", "Close", () => this.one.shut(), { class: "jb-p__x" }))]);
-      put(this.say, s.state === "done" || doubt(s) ? "" : stepSays(s, j)); part(this.odd, doubt(s), () => doubt(s) && this.one.doubtBox(s, doubt(s))); part(this.made, [s.files.map((f) => [keyOf(f), f.size]), s.ended_at], () => s.files.length > 0 && [h("h3", {}, "Made"), h("div", { class: "jb-files" }, s.files.map((f) => fileCard(j.room, f, s.ended_at)))]);
+      put(this.say, s.state === "done" || doubt(s) ? "" : stepSays(s, j)); part(this.odd, doubt(s), () => doubt(s) && this.one.doubtBox(s, doubt(s), true)); part(this.made, [s.files.map((f) => [keyOf(f), f.size]), s.ended_at], () => s.files.length > 0 && [h("h3", {}, "Made"), h("div", { class: "jb-files" }, s.files.map((f) => fileCard(j.room, f, s.ended_at)))]);
       part(this.words, [t?.words], () => t?.words && Co.rich(t.words)); part(this.seen, [c], () => c && c.state !== "sent_back" && !doubt(s) && this.one.checkLines(c, []));
       part(this.notes, s.notes, () => s.notes?.length > 0 && [h("h3", {}, "Comments"), h("ul", { class: "jb-said" }, s.notes.map((x) => h("li", {}, x.where && h("small", {}, x.where), h("p", {}, x.text), h("small", {}, [x.by?.name && x.by.name !== "person" ? x.by.name : "You", when(x.at), x.done ? "done" : ""].filter(Boolean).join(", ")))))]);
       part(this.did, [s.did, s.did_total, this.all], () => { const xs = this.all ? s.did || [] : (s.did || []).slice(-6), more = (s.did_total || xs.length) - xs.length; return xs.length > 0 && [h("h3", {}, "What it did"), more > 0 && (s.did.length > xs.length ? h("button", { type: "button", class: "plain", "data-k": "p-all", onclick: () => { this.all = true; this.put(this.one.job, this.s); } }, `${more} before this`) : h("p", { class: "mute small" }, `${more} before this`)), h("ol", { class: "jb-did" }, xs.map((x) => h("li", { class: x.bad ? "is-bad" : null }, h("time", {}, Co.clock(Co.stamp(x.at))), h("span", {}, x.bad && h("span", { class: "sr" }, "Not done: "), x.text))))]; });
       part(this.asked, [s.brief, s.out, s.needs], () => [h("h3", {}, "Asked for"), h("p", { class: "jb-brief" }, s.brief), h("p", { class: "mute small" }, `Comes out: ${s.out}`)]);
       const old = (s.tries || []).filter((x) => x !== t && (x.files.length || x.words)); part(this.past, [old, s.picked, j.can.notes], () => old.length > 0 && [h("h3", {}, "Earlier"), h("ul", { class: "jb-past" }, old.map((x) => h("li", {}, h("p", {}, h("b", {}, `Version ${x.n}`), " ", x.check && h("span", {}, checked(x.check))), h("div", { class: "jb-row__f" }, x.files.map((f) => chip(j.room, f, x.ended_at)), mine && j.can.notes && x.files.length > 0 && btn("Use this one", () => this.one.step_("pick", { n: x.n }, `Version ${x.n} is used now`), { class: "btn--small", "data-k": "pick" + x.n })))))]);
-      this.form.hidden = !mine || !(run || ended) || (j.state === "done" && !j.can.notes); this.stop.hidden = !run || !mine; const name = s.who?.name || "Netie", say = run ? `Tell ${name} something` : "What should change?"; this.text.placeholder = run ? "Tell it something" : say; this.text.setAttribute("aria-label", say); put(this.go, run ? "Tell" : "Do it again");
+      this.form.hidden = !mine || !(run || ended) || (j.state === "done" && !j.can.notes); this.stop.hidden = !run || !mine; const name = s.who?.name || "Netie", say = run ? `Tell ${name} something` : doubt(s) ? HOW : "What should change?"; this.text.placeholder = run ? "Tell it something" : say; this.text.setAttribute("aria-label", say); put(this.go, run ? "Tell" : doubt(s) ? "Send back" : "Do it again");
     }
     async send() {
       const s = this.s, words = this.text.value.trim(), run = ["working", "checking"].includes(s.state); if (run && !words) { this.text.focus(); return; } this.go.disabled = true;
-      const j = this.one.job, got = run ? await this.one.step_("tell", { text: words }, "It reads this before its next step") : words && j.can.notes ? await this.one.act("notes", { notes: [{ step: s.key, file: "", where: "", text: words }] }, "Sent. The step runs again") : await this.one.step_("again", {}, words ? "" : "The step runs again") && (!words || await this.one.step_("tell", { text: words }, "Sent. The step runs again")); this.go.disabled = false; if (got) { this.text.value = ""; this.text.style.height = ""; }
+      const j = this.one.job, got = run ? await this.one.step_("tell", { text: words }, "It reads this before its next step") : doubt(s) ? await this.one.sendBack(s, doubt(s), words) : words && j.can.notes ? await this.one.act("notes", { notes: [{ step: s.key, file: "", where: "", text: words }] }, "Sent. The step runs again") : await this.one.step_("again", {}, words ? "" : "The step runs again") && (!words || await this.one.step_("tell", { text: words }, "Sent. The step runs again")); this.go.disabled = false; if (got) { this.text.value = ""; this.text.style.height = ""; }
     }
   }
   const fileCard = (room, f, stamps) => h("button", { type: "button", class: "jb-file", "data-k": "card-" + keyOf(f), "aria-label": `Open ${f.name}`, onclick: () => openFile(room, f, stamps) }, f.picture ? h("img", { src: f.picture, alt: "", loading: "lazy" }) : Co.firstPage(room, { ...f, at: stamps }), h("span", {}, f.name));
@@ -422,7 +423,7 @@
     late() { const told = TOLD.get(this.id); if (!told) return; TOLD.delete(this.id); this.tell(this.job.state === "plan" ? told : "It has started already."); }
     start() {
       this.off = on((x) => { if (!x.id || x.id === this.id) { clearTimeout(this.soon); this.soon = setTimeout(() => this.load().catch(() => {}), 160); } }); this.beat = setInterval(() => { if (doc.hidden || !this.job) return; this.rows.tick(); this.clock(); }, 10000); this.paper.start(); const free = [$("page"), this.main].map((x) => still(x, [this.foot, this.panel.form])); this.free = () => free.forEach((off) => off()); this.shape();
-      this.wide = matchMedia("(max-width: 760px)"); this.high = new ResizeObserver(() => this.room()); for (const el of [this.foot, this.panel.form, this.head, $("page")]) this.high.observe(el); this.onWide = () => { this.bar(); this.box.dataset.step = this.step; }; this.wide.addEventListener("change", this.onWide); this.box.classList.add("page--job"); this.box.dataset.step = this.step; this.named(); Look.context({ kind: "job", id: this.id, name: this.job.title });
+      this.wide = matchMedia("(max-width: 760px)"); this.high = new ResizeObserver(() => { this.room(); this.green(); }); for (const el of [this.foot, this.panel.form, this.head, $("page")]) this.high.observe(el); this.onWide = () => { this.bar(); this.box.dataset.step = this.step; }; this.wide.addEventListener("change", this.onWide); this.box.classList.add("page--job"); this.box.dataset.step = this.step; this.named(); Look.context({ kind: "job", id: this.id, name: this.job.title });
       once(this.head, () => { if (kit.here !== this) return; this.bar(); this.plan.wire(); this.aside(); this.room(); });
     }
     end() { this.off?.(); this.free?.(); clearInterval(this.beat); clearTimeout(this.soon); this.paper.end(); this.plan.end(); this.high?.disconnect(); doc.body.style.removeProperty("--jb-foot"); this.wide?.removeEventListener("change", this.onWide); }
@@ -455,7 +456,7 @@
       put(this.now, j.state === "planning" ? `${j.lead?.name || "Netie"} writes the plan. Nothing has started.` : j.state === "plan" ? "Nothing has started yet." : j.state === "done" ? "Accepted" : j.state === "ready" || j.asks.length || this.doubts(j).length ? "" : says(j)); this.stop.hidden = !j.can.stop || j.state === "plan";
       part(this.line, j.steps.map((s) => [s.key, s.wave]), () => j.steps.length > 1 && (this.marks = line(j.steps))); if (this.marks && j.steps.length > 1) line(j.steps, this.marks);
       const mode = (x) => !x ? "" : ["planning", "plan"].includes(x.state) ? "plan" : "run", draw = () => {
-        this.keyed(this.asks, j.asks, (a) => a.card.id, (a) => this.ask(a)); const odd = this.doubts(j); part(this.odd, odd.map(([s, c]) => [s?.key, s?.title, s?.files.map(keyOf), c]), () => odd.map(([s, c]) => this.doubtBox(s, c))); this.green(); this.result(j, odd); this.raced(j);
+        this.keyed(this.asks, j.asks, (a) => a.card.id, (a) => this.ask(a)); const odd = this.doubts(j); this.keyed(this.odd, odd, ([s, c]) => JSON.stringify([s?.key, s?.title, s?.files.map(keyOf), c]), ([s, c]) => this.doubtBox(s, c)); this.result(j, odd); this.raced(j);
         if (mode(j) === "plan") { if (!j.steps.length) part(this.steps, "none", () => h("div", { class: "jb-plan is-coming", role: "status", "aria-label": "The plan is being written" }, [1, 2, 3].map(() => h("div", { class: "jb-st" }, h("div", { class: "bone" }), h("div", { class: "bone" }))))); else { part(this.steps, "plan", () => this.plan.el); this.plan.put(j); } this.plan.el.classList.toggle("is-late", j.state === "planning"); } else { this.rows.put(j); part(this.steps, "rows", () => this.rows.el); }
         this.panel.put(j, j.steps.find((s) => s.key === this.step)); this.place(j); this.told_(j);
       };
@@ -464,23 +465,31 @@
     /* Where each part stands. The steps come first while they run, and beside the result when it is there. */
     place(j) {
       const plan = ["planning", "plan"].includes(j.state), run = ["working", "checking", "waiting"].includes(j.state), has = !this.res.hidden, left = [this.told, this.asks, this.odd, ...(plan || !has || run ? [this.steps] : []), this.race, ...(has ? [this.res] : [])], right = plan ? [this.about] : [this.panel.el, ...(has && !run ? [this.steps] : []), this.about];
-      const at_ = doc.activeElement; for (const [el, want] of [[this.left, left], [this.right, right]]) { const is = [...el.children]; if (is.length !== want.length || want.some((x, i) => x !== is[i])) el.replaceChildren(...want); } if (at_ !== doc.activeElement && this.main.contains(at_)) at_.focus({ preventScroll: true }); this.main.classList.toggle("is-plan", plan); this.shape(); this.main.classList.toggle("is-step", !!this.step && !this.panel.el.hidden);
+      const at_ = doc.activeElement; for (const [el, want] of [[this.left, left], [this.right, right]]) { const is = [...el.children]; if (is.length !== want.length || want.some((x, i) => x !== is[i])) el.replaceChildren(...want); } if (at_ !== doc.activeElement && this.main.contains(at_)) at_.focus({ preventScroll: true }); this.main.classList.toggle("is-plan", plan); this.shape(); this.main.classList.toggle("is-step", !!this.step && !this.panel.el.hidden); this.green();
     }
-    keyed(el, items, key, make_) { const had = el.kept || new Map(), now = new Map(items.map((x) => [key(x), had.get(key(x)) || make_(x)])), want = [...now.values()]; el.kept = now; if (want.length !== el.children.length || want.some((x, i) => x !== el.children[i])) el.replaceChildren(...want); }
+    keyed(el, items, key, make_) { const had = el.kept || new Map(), now = new Map(items.map((x) => [key(x), had.get(key(x)) || make_(x)])), want = [...now.values()]; el.kept = now; if (want.length === el.children.length && want.every((x, i) => x === el.children[i])) return; const at_ = doc.activeElement; el.replaceChildren(...want); if (at_ !== doc.activeElement && el.contains(at_)) at_.focus({ preventScroll: true }); }
     told_(j) {
       part(this.about, [j.goal, j.given, j.by, j.made_at, j.title], () => [(j.goal && j.goal !== j.title || j.given?.length > 0) && [h("h3", {}, "Asked for"), h("p", { class: "jb-goal" }, j.goal), j.given?.length > 0 && h("div", { class: "jb-row__f" }, j.given.map((f) => chip(j.room, f, "")))], h("p", { class: "mute small" }, j.by?.name && j.by.name !== "person" ? `Asked by ${j.by.name}, ${ago(j.made_at)}` : `Asked ${ago(j.made_at)}`, j.private && ". Only you see it.")]);
     }
-    /* One green button on the screen: the first thing that waits has it, the others look like any button. */
-    green() { [...this.asks.children, ...this.odd.children].forEach((el, i) => { el.main ||= el.querySelector(".btn--main"); el.main?.classList.toggle("btn--main", !i); }); }
+    /* One green button on the screen: the first thing that waits has it, the others look like any button. A drawer over the page comes first. */
+    green() { [...(this.step && !broad() ? this.panel.odd.children : []), ...this.asks.children, ...this.odd.children].forEach((el, i) => { el.main ||= el.querySelector(".btn--main"); el.main?.classList.toggle("btn--main", !i); }); }
     ask(a) {
       const s = this.job.steps.find((x) => x.key === a.step), w = s?.who || this.job.lead, then = (r) => this.answered(r), card = viewer() ? h("div", { class: "ask-q" }, h("h3", {}, a.card.question || a.card.title), h("p", { class: "mute" }, "Waits for an answer")) : a.kind === "question" ? Co.questionCard(a.card, then) : Co.approvalCard(a.card, then);
       const el = h("div", { class: "jb-ask" }, h("p", { class: "jb-ask__w" }, face(w, 28, "waiting", "down"), h("b", {}, w?.name || "Netie"), s && h("span", {}, s.title)), card); el.press = card.press; return el;
     }
     async answered() { await this.load().catch(() => {}); this.offer(); }
-    /* What the checker could not settle is settled here, by the person: it is fine, or it goes back. */
-    doubtBox(s, c) {
-      const next_ = () => this.offer(), files = s?.files || [], fine = () => s ? this.step_("pass", {}, "Kept as it is", s.key) : this.accept(), again = () => s ? this.step_("again", {}, "Sent back", s.key) : this.act("notes", { notes: [{ step: "", file: "", where: "", text: c.reasons.join(" ") }] }, "Sent back");
-      return kit.odd(c, s && h("p", { class: "jb-odd__s" }, h("b", {}, s.title), files.map((f) => h("button", { type: "button", class: "plain", "data-k": "odd-" + keyOf(f), title: `Show ${f.name}`, onclick: () => this.shows(f) }, f.name))), !viewer() && h("div", { class: "acts" }, btn("It is fine", (e) => this.once(e, fine, next_), { class: "btn--main" }), btn("Send back", (e) => this.once(e, again, next_))));
+    /* What the checker could not settle is settled here, by the person: it is fine, or it goes back, best with a line how. The drawer has
+       that line at its foot, and says already which step it is. */
+    doubtBox(s, c, inside) {
+      const next_ = () => this.offer(), files = s?.files || [], fine = () => s ? this.step_("pass", {}, "Kept as it is", s.key) : this.accept(), back_ = btn("Send back", (e) => this.once(e, () => this.sendBack(s, c, say.value.trim()), next_));
+      const say = h("textarea", { class: "input", rows: 1, maxlength: 2000, placeholder: HOW, "aria-label": HOW, "data-k": "odd-say", oninput: () => grow(say, 140), onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !coarse()) { e.preventDefault(); back_.click(); } } });
+      const about = s && !inside && this.job.steps.length > 1 && h("p", { class: "jb-odd__s" }, h("b", {}, s.title), files.map((f) => h("button", { type: "button", class: "plain", "data-k": "odd-" + keyOf(f), title: `Show ${f.name}`, onclick: () => this.shows(f) }, f.name)));
+      return kit.odd({ ...c, tried: s ? kit.tried(s) : 0 }, about, !viewer() && [!inside && say, h("div", { class: "acts" }, btn("It is fine", (e) => this.once(e, fine, next_), { class: "btn--main" }), !inside && back_)]);
+    }
+    /* With a line whoever did it goes on with that. Without one a new helper begins again. */
+    sendBack(s, c, words) {
+      if (s) return this.step_(words ? "tell" : "again", words ? { text: words } : {}, "Sent back", s.key);
+      return this.act("notes", { notes: [c.reasons.join(" "), words].filter(Boolean).map((text) => ({ step: "", file: "", where: "", text })) }, "Sent back");
     }
     async once(e, fn, then) { const b = e.currentTarget.parentNode.querySelectorAll("button"); for (const x of b) x.disabled = true; try { await fn(); } finally { for (const x of b) x.disabled = false; } then?.(); }
     checkLines(c, n) { return kit.checks(c?.state === "sent_back" ? null : c, n.length, n.at(-1)?.check.reasons[0]); }
