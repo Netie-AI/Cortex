@@ -180,11 +180,11 @@ def test_image_uv_version_skew_fails(tree: Path) -> None:
 
 
 def test_unlisted_boto3_pin_fails(tree: Path) -> None:
-    """A boto3 pin that is not uv.lock 1.43.108 fails outright."""
-    _plant_image_pin(tree, "boto3", "1.43.109")
+    """A boto3 pin that is not uv.lock 1.45.8 fails outright."""
+    _plant_image_pin(tree, "boto3", "1.45.9")
     problems = sc.run(tree)
     assert any(
-        "image-core.lock.txt: boto3==1.43.109 disagrees with uv.lock boto3==1.43.108" in p
+        "image-core.lock.txt: boto3==1.45.9 disagrees with uv.lock boto3==1.45.8" in p
         for p in problems
     )
 
@@ -263,8 +263,8 @@ def test_skew_line_does_not_hide_a_mismatch(tree: Path) -> None:
     The frozen baseline in ``tests/invariants/test_lock_skew_baseline.py``
     names the added line, which is outside the ceiling.
     """
-    _plant_image_pin(tree, "boto3", "1.43.109", variant="core")
-    line = "image-core.lock.txt: boto3==1.43.109 disagrees with uv.lock boto3==1.43.108"
+    _plant_image_pin(tree, "boto3", "1.45.9", variant="core")
+    line = "image-core.lock.txt: boto3==1.45.9 disagrees with uv.lock boto3==1.45.8"
     path = tree / "requirements" / "lock_skew" / "image-core.txt"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(line + "\n", encoding="utf-8")
