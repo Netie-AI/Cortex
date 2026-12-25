@@ -518,7 +518,7 @@ class Chat:
         offered = {s["function"]["name"].split("_", 2)[-1] if s["function"]["name"].startswith("mcp_") else s["function"]["name"] for s in self.crew.runtime._toolspecs(True, row)}
         if not self.crew.approvals.covers("web_fetch", "web_fetch"):
             offered.discard("web_fetch")  # offered to the model, and refused until the server allows it
-        return offered, helper_kinds.whole(_str_list(row.get("deny_tools")))
+        return offered, helper_kinds.refused(_str_list(row.get("deny_tools")))
 
     def uses(self, space_id: str) -> list[dict[str, Any]]:
         offered, off = self._tools(space_id)

@@ -100,7 +100,7 @@ def file_name(value: Any, title: str) -> str:
     stem, dot, end = name.rpartition(".")
     if not dot or not re.fullmatch(r"[A-Za-z0-9]{1,5}", end):
         stem, end = name, "md"
-    return f"{stem[: FILE_CHARS - 6].strip()}.{end.lower()}"
+    return f"{stem[: FILE_CHARS - 6].strip(' .-') or 'result'}.{end.lower()}"
 
 
 def kinds(tools: Iterable[str]) -> dict[str, str]:

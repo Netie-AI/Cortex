@@ -140,6 +140,9 @@ class Run:
     def over(self, status: str) -> None:
         self.jobs.over(self, status)
 
+    def tokens(self) -> int:
+        return bots.tokens_used(self.ctx.stats) if self.ctx is not None else 0
+
     def drop(self, key: str) -> None:
         """Whoever works on this step stops now. What becomes of the step is said by whoever asked for it."""
         if key in self.work:

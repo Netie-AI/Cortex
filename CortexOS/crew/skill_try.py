@@ -42,6 +42,7 @@ from CortexOS.crew import (
     skills_store,
     table_calc,
     team_room,
+    trail,
 )
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew.netie_brain import HERE
@@ -563,4 +564,5 @@ class Try:
             from CortexOS.crew import harness
 
             return await asyncio.to_thread(harness.web_fetch, str(args.get("url") or ""), max_chars=int(args.get("max_chars") or 12000))
-        return await asyncio.to_thread(company_app.run_tool, name, args, self.who, companies.working_for(self.crew.store, self.space_id) if self.space_id else None)
+        with trail.in_room(self.space_id):  # a job belongs to the chat that asks for it
+            return await asyncio.to_thread(company_app.run_tool, name, args, self.who, companies.working_for(self.crew.store, self.space_id) if self.space_id else None)
