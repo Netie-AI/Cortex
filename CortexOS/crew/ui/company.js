@@ -404,7 +404,7 @@ const Co = (() => {
     newest = { inner, r }; const box = $("page"), top = box.scrollTop, was = same && box.contains(document.activeElement) ? document.activeElement : null, twin = was?.dataset.k && inner.querySelector(`[data-k="${CSS.escape(was.dataset.k)}"]`);
     if (same) handOn(box, inner); if (twin && /^(INPUT|TEXTAREA)$/.test(twin.tagName)) twin.value = was.value;
     if (same) {
-      Look.move(box, () => { box.replaceChildren(inner); box.scrollTop = top; }, "[data-m]");
+      const lost = box.firstElementChild?.dataset.lost; Look.move(box, () => { box.replaceChildren(inner); box.scrollTop = top; }, "[data-m]"); if (lost) bar(r, inner);
       if (twin) { twin.focus({ preventScroll: true }); if (/^(search|text)$/.test(twin.type) && twin.tagName === "INPUT") { const n = twin.value.length; twin.setSelectionRange(n, n); } }
       return Promise.resolve();
     }
@@ -427,6 +427,8 @@ const Co = (() => {
     const deep = !!r.id && !["setup", "helpers", "messages"].includes(r.page) && !(r.page === "docs" && ["files", "snippets", "forms"].includes(r.id)), name = inner?.querySelector(deep ? "[data-record]" : "h1[data-record]")?.textContent || (r.page === "docs" && Co.menu?.nameOf(r.id === "files" ? "docs/files" : "docs")) || pages[r.page]?.title || "Helpers";
     $("barName").textContent = name; $("barBack").hidden = !deep; document.body.classList.toggle("has-title", !deep && !["today", "calendar"].includes(r.page) && !inner?.querySelector("h1[data-record]")); const up = pages[r.page]?.up?.(r) || pages[r.page]?.under || r.page; $("barBack").href = "#/" + up; $("barBack").setAttribute("aria-label", "Back to " + (pages[up.split("/")[0]]?.title || "the list")); $("bar").classList.remove("is-over");
   }
+  /* The page itself on the screen: not its bones, and not the note that it could not be opened. */
+  const drawn = (name) => $("page").querySelector(`.page--${name}:not([data-lost])`);
   async function show(fresh_) {
     const r = route(), me = ++turn, box = $("page"), here = r.page + "/" + r.id, same = here === shown;
     if (!same) Look.arrive(r.page, r.id, pages[r.page]?.title || "Helpers");
@@ -434,7 +436,7 @@ const Co = (() => {
     if (isHelpers) { if (!same) await Look.go(() => { document.body.dataset.page = "helpers"; box.hidden = true; mark(r); bar(r); }); shown = here; last = r; document.title = "Helpers - Netie"; window.showHelpers?.(); return; }
     document.title = pages[r.page].title + " - Netie"; if (!same) mark(r);
     /* A page that lives on (Messages) is told where to go; its columns, streams and half-written words stay as they are. */
-    if (last.page === r.page && pages[r.page].update && box.querySelector(".page--" + r.page)) { shown = here; last = r; await act(() => pages[r.page].update(r, fresh_)); return; }
+    if (last.page === r.page && pages[r.page].update && drawn(r.page)) { shown = here; last = r; await act(() => pages[r.page].update(r, fresh_)); return; }
     const wait = same ? 0 : setTimeout(() => { if (me === turn) { box.hidden = false; document.body.dataset.page = r.page; bar(r); box.replaceChildren(h("div", { class: "loading" }, Look.skeleton())); } }, 200);
     const inner = h("div", { class: "page__in page--" + r.page });
     try { await pages[r.page].render(inner, r, fresh_); }
@@ -442,9 +444,9 @@ const Co = (() => {
       if (me !== turn) return;
       if (same && e.status === 0 && box.childElementCount) { clearTimeout(wait); return; }   /* keep what is on screen; the bar says offline */
       if (!e.status && e.status !== 0) console.error(e);
-      inner.replaceChildren(empty(e.status === 0 ? "No connection" : e.status === 404 ? "Nothing at this address" : e.status === 403 ? "Not open here" : "This page could not be loaded", e.message, btn("Try again", () => show(), { class: "btn--main" }), e.status === 404 && r.id ? link("Back to " + pages[r.page].title, "#/" + r.page, "btn") : null));
+      inner.dataset.lost = "1"; inner.replaceChildren(empty(e.status === 0 ? "No connection" : e.status === 404 ? "Nothing at this address" : e.status === 403 ? "Not open here" : "This page could not be loaded", e.message, btn("Try again", () => show(), { class: "btn--main" }), e.status === 404 && r.id ? link("Back to " + pages[r.page].title, "#/" + r.page, "btn") : null));
     }
-    clearTimeout(wait); if (me !== turn) return;
+    clearTimeout(wait); if (me !== turn || !inner.childElementCount) return;   /* a page that drew nothing gave way: the address is another one already, and the word of it is on its way */
     const about = LINKED[r.page]?.(r.id); if (about && inner.querySelector("[data-record]")) inner.append(Co.links.back(about));
     const done = swap(inner, r, same), now = route(); shown = now.page === r.page ? now.page + "/" + now.id : here; last = r; await done; fresh = null;   /* Set up writes its own id into the address while it draws */
   }
@@ -500,7 +502,7 @@ const Co = (() => {
     const r = route(), said = (where) => { const x = Look.KEYS.find((y) => y.run && y.keys.length === 1 && y.keys.toLowerCase() === k && y.where === where); if (x) { e.preventDefault(); x.run(); } return !!x; };
     if (pages[r.page] && said(pages[r.page].title)) return;
     if (e.key === "?") { e.preventDefault(); Look.showKeys(); return; }
-    if (pages[r.page]?.keys?.(e)) { e.preventDefault(); return; }
+    if (drawn(r.page) && pages[r.page]?.keys?.(e)) { e.preventDefault(); return; }
     if (said("Everywhere")) return;
     if (e.key === "Escape" && Look.dock.isOpen) { Look.dock.close(); return; }
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey && r.page !== "helpers") { const all = [...document.querySelectorAll("#page [data-row]")].filter((x) => x.offsetParent), i = all.indexOf(document.activeElement.closest?.("[data-row]")); if (all.length && (i >= 0 || document.activeElement === document.body || document.activeElement === $("page"))) { all[i < 0 ? 0 : Math.max(0, Math.min(all.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))].focus(); e.preventDefault(); return; } }

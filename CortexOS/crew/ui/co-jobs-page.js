@@ -572,7 +572,7 @@
      takes the place: else the one on screen would hear no bell, and the one that hears it would be seen by nobody. */
   let asked = 0;
   Co.page("jobs", { title: "Jobs", icon: "trail", up: (r) => stepOf(r.id) ? "jobs/" + enc(jobOf(r.id)) : "jobs",
-    get update() { return kit.here?.fits(Co.route()) ? (r, fresh) => kit.here.update(r, fresh) : undefined; },
+    get update() { return kit.here?.parts[0].isConnected && kit.here.fits(Co.route()) ? (r, fresh) => kit.here.update(r, fresh) : undefined; },
     async render(el, r) { handed(r); const me = ++asked, mine = r.id ? new One(jobOf(r.id), stepOf(r.id)) : new All(r); await mine.load(true); if (me !== asked || !open_(mine)) return; kit.here?.end(); kit.here = mine; Co.add(el, [mine.parts]); mine.start(); },
     keys: (e) => kit.here?.keys(e) || false,
   });

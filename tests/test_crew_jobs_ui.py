@@ -811,7 +811,17 @@ def test_a_start_that_came_too_late_takes_nobody_along_who_went_elsewhere(world:
 def test_a_file_that_comes_late_moves_nothing_that_can_be_seen(world: World, open_: Any, size: dict[str, Any], name: str) -> None:
     """Under the result stand the steps, on a phone and on a tablet. They went down by the height of the table when it came."""
     s, held, free = open_(size=size), [], []
-    s.page.route(re.compile(r"/crew/(pack|bots|docs).*(/|%2F)(preview|slides|view)(\?|%3F|&|$)"), lambda r: r.continue_() if free else held.append(r))
+    s.may_fail = True  # a packet that asks for the job as well is refused: then each is asked by itself, and only the file waits
+
+    def hold(r: Any) -> None:
+        if free:
+            r.continue_()
+        elif "/crew/pack" in r.request.url:
+            r.fulfill(status=503, body="")
+        else:
+            held.append(r)
+
+    s.page.route(re.compile(r"/crew/.*(/|%2F)(preview|slides|view)(\?|%3F|&|%26|$)"), hold)
     page = s.job(name, ".jb-paper__h")
     s.held(held, 1)
     page.wait_for_timeout(400)
@@ -1471,6 +1481,40 @@ def test_without_a_connection_what_is_there_stays_and_words_are_kept(world: Worl
     page.click('[data-k="jb-send"]')
     page.wait_for_selector(".jb-told:has-text('Sent.')")
     assert world.sent("notes")[0]["notes"][0]["text"] == "Written on the train"
+
+
+def test_an_answer_between_an_address_and_its_event_leaves_no_empty_page(world: World, open_: Any) -> None:
+    """The address changes at once, and the browser says so a moment later. A job whose answer came just between the two saw that nobody
+    wanted it any more and drew nothing. That nothing was put on the screen and stayed: once in 25 times on a quick machine."""
+    s = open_()
+    page = s.job("unsure")
+    name = page.inner_text(".jb-title")
+    page.evaluate(
+        """(x) => { const ask = window.fetch; window.fetch = async (to, how) => { const got = await ask(to, how); if (!String(to).endsWith('/jobs/' + x)) return got;
+          const words = await got.json(); return { ok: true, status: 200, headers: got.headers, json: () => new Promise((ok) => { window.free = () => ok(words); }) }; }; location.hash = '#/jobs/' + x; }""",
+        world.made.ready,
+    )
+    s.until("() => window.free")
+    page.evaluate("(id) => { location.hash = '#/jobs/' + id; free(); }", world.made.unsure)
+    page.wait_for_timeout(400)
+    assert page.locator("#page .jb-title").all_inner_texts() == [name]
+
+
+def test_a_job_that_could_not_be_opened_leaves_the_way_back(world: World, open_: Any) -> None:
+    """The note "No connection" stood where the second job should have been, and was taken for the first one when the person went back: it
+    stayed for ever. Meanwhile the keys still went to the first job, which nobody saw any more, and S would have started it."""
+    s = open_()
+    s.may_fail = True
+    page = s.job("plan")
+    name, other = page.inner_text(".jb-title"), world.made.ready
+    page.route(re.compile(rf"/crew/(jobs/{other}$|pack\?.*{other})"), lambda r: r.abort())
+    page.evaluate("(id) => { location.hash = '#/jobs/' + id; }", other)
+    page.get_by_role("button", name="Try again").first.wait_for()
+    page.keyboard.press("s")
+    page.go_back()
+    s.until("(name) => document.querySelector('.page--job .jb-title')?.textContent === name", name)
+    assert not page.locator("#page").get_by_role("button", name="Try again").count()
+    assert world.sent("start") == []
 
 
 def test_two_hundred_jobs_are_a_page_and_not_a_wall(world: World, open_: Any) -> None:

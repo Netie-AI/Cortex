@@ -231,3 +231,25 @@ def test_the_box_for_a_job_says_that_others_can_open_it(app: Joined, browser: An
     page.wait_for_selector(".home__say")
     page.wait_for_timeout(500)
     assert "Everybody" not in page.inner_text("#page")
+
+
+@pytest.mark.parametrize("name", ["calendar", "check", "jobs", "mail", "stock"])
+def test_a_page_that_could_not_be_opened_comes_when_it_can(app: Joined, browser: Any, name: str) -> None:  # noqa: F811
+    """These pages live on while their address changes. The note "No connection" in their place was taken for the page itself, was told where to
+    go, and stayed. Only somebody who had been on the page before saw it, because then its code is here already."""
+    app.connect()
+    page = Seen(app, browser, app.owner).go(f"#/{name}", f"#page .page--{name} > *")
+    page.wait_for_timeout(600)
+    first = page.evaluate("(name) => document.querySelector(`#page .page--${name}`).firstElementChild.className", name)
+    leave(page)
+    page.route("**/crew/**", lambda r: r.abort())
+    page.evaluate("(name) => { location.hash = '#/' + name; }", name)
+    page.locator("#page").get_by_role("button", name="Try again").wait_for()
+    page.unroute("**/crew/**")
+    page.locator("#page").get_by_role("button", name="Try again").click()
+    for _ in range(100):
+        now = page.evaluate("(name) => document.querySelector(`#page .page--${name}`)?.firstElementChild?.className", name)
+        if now == first:
+            break
+        page.wait_for_timeout(100)
+    assert now == first, (now, page.inner_text("#page")[:200])
