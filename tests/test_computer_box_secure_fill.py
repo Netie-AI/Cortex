@@ -8,7 +8,9 @@ different https hosts to bind a fill to.
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -194,3 +196,39 @@ def test_forget_is_a_box_route(box: TestBox, whole: TestBox) -> None:
     assert resp.status == 200 and json.loads(resp.read()) == {"ok": True}
     conn.close()
     assert "known here" not in box.open(SAFE + "/thanks")["text"]
+
+
+# -- the helper side asks which site a box is on; a profile is kept per key
+
+
+def test_frame_host_names_the_frame_that_holds_the_box(box: TestBox) -> None:
+    box.open(SAFE + "/login")
+    assert box.do("frame_host", ref=box.ref("Password")) == {"host": "safe.test", "scheme": "https", "kind": ""}
+    box.open(SAFE + "/split")
+    assert box.do("frame_host", ref=box.ref("In frame"))["host"] == "shop.test"
+
+
+def _cookies(box: TestBox) -> set[str]:
+    b = box.box.browser
+    return {c["name"] for c in b._call("Storage.getCookies")["cookies"]}
+
+
+def test_a_kept_profile_holds_its_sign_in_and_no_other_profile_sees_it(tmp_path: Path) -> None:
+    from browser import Refusal
+
+    made = TestBox(tmp_path / "profiles-box")
+    try:
+        one, two = "a" * 32, "b" * 32
+        made.box.profile({"key": one})
+        made.box.browser._call("Storage.setCookies", {"cookies": [{"name": "kept", "value": "x", "domain": "safe.test", "path": "/", "secure": True, "expires": time.time() + 3600}]})
+        made.box.clean()  # the computer changes hands
+        assert "kept" not in _cookies(made)
+        made.box.profile({"key": two})
+        assert "kept" not in _cookies(made)
+        made.box.clean()
+        made.box.profile({"key": one})
+        assert "kept" in _cookies(made)
+        with pytest.raises(Refusal):
+            made.box.profile({"key": "../profile"})
+    finally:
+        made.close()

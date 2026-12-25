@@ -18,6 +18,7 @@ import http.server
 import json
 import logging
 import os
+import re
 import shutil
 import signal
 import socket
@@ -182,6 +183,20 @@ class Box:
     def answer(self, body: dict[str, Any]) -> dict[str, Any]:
         return self.browser.say(str(body.get("hold") or ""), body.get("yes") is True, str(body.get("digest") or ""))
 
+    def profile(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Open the browser profile of one helper and person. A profile is only ever opened under its own key."""
+        key = str(body.get("key") or "")
+        if key and not re.fullmatch(r"[0-9a-f]{32}", key):
+            raise Refusal("That is not a profile.")
+        with self._hold():
+            b = self.browser
+            if key != b.profile:
+                b.close()
+                b.profile, b.held, b.dropped = key, {}, 0
+                if self.gate in {"shut", "open"}:
+                    b.start()
+        return {"ok": True}
+
     def forget(self, body: dict[str, Any]) -> dict[str, Any]:
         with self._hold():
             return self.browser.forget_site(str(body.get("site") or ""))
@@ -218,9 +233,14 @@ class Box:
     def clean(self) -> dict[str, Any]:
         """As new: the browser with all it knew, the folder, and everything remembered."""
         with self._hold():
+            if self.browser.profile:
+                self.browser.close()
+                self.browser.profile = ""
             self.browser.stop()
             for folder in (self.home, self.files):
                 for one in folder.iterdir() if folder.is_dir() else ():
+                    if one == self.home / "profiles":  # kept sign-ins, each opened only under its own key
+                        continue
                     shutil.rmtree(one, ignore_errors=True) if one.is_dir() and not one.is_symlink() else one.unlink(missing_ok=True)
             b = self.browser
             b.hidden, b.held, b.saved, b.coming, b.dropped, b.mode, b.typed_since = set(), {}, [], {}, 0, HELPER, False
@@ -337,7 +357,7 @@ def handler(box: Box) -> type[http.server.BaseHTTPRequestHandler]:
                 return self._picture()
             if path.startswith("/files"):
                 return self._files(path)
-            posts = {"/see": box.see, "/do": box.do, "/answer": box.answer, "/hand": box.hand, "/input": box.input, "/run": box.run, "/forget": box.forget}
+            posts = {"/see": box.see, "/do": box.do, "/answer": box.answer, "/hand": box.hand, "/input": box.input, "/run": box.run, "/forget": box.forget, "/profile": box.profile}
             if self.command == "POST" and (path in posts or path == "/clean"):
                 raw = self._body(MOST_BODY)
                 if raw is None:

@@ -17,6 +17,7 @@ import json
 import logging
 import re
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -183,6 +184,7 @@ class Browser:
         self.saved: list[str] = []
         self.coming: dict[str, dict[str, Any]] = {}
         self.hidden: set[str] = set()
+        self.profile = ""  # which kept profile; empty is the one that /clean wipes
         self.touched = 0.0  # when the person last pressed something
         self.typed_since = False
         self.fell = False
@@ -198,8 +200,9 @@ class Browser:
         self.files.mkdir(parents=True, exist_ok=True)
         (self.home / "coming").mkdir(exist_ok=True)
         for lock in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
-            (self.home / "profile" / lock).unlink(missing_ok=True)
-        command = [self.program, "--remote-debugging-pipe", f"--user-data-dir={self.home / 'profile'}", f"--proxy-server={self.proxy}", *FLAGS, *self.more_flags]
+            (self._profile_dir() / lock).unlink(missing_ok=True)
+        self._keeps_nothing_typed()
+        command = [self.program, "--remote-debugging-pipe", f"--user-data-dir={self._profile_dir()}", f"--proxy-server={self.proxy}", *FLAGS, *self.more_flags]
         with contextlib.suppress(OSError):
             if shutil.disk_usage("/dev/shm").free < 200 * 1024 * 1024:  # what pages are drawn in; too little of it and they fall over
                 command.append("--disable-dev-shm-usage")
@@ -242,6 +245,34 @@ class Browser:
             for h in self.held.values():
                 if h.state == "open":
                     h.state = "gone"
+
+    def _profile_dir(self) -> Path:
+        return self.home / "profiles" / self.profile if self.profile else self.home / "profile"
+
+    def _keeps_nothing_typed(self) -> None:
+        """Tell the browser to keep no record of what was typed into forms: a profile keeps a sign-in (cookies), not the words.
+
+        Without this Chromium files a user name in its autofill database when a form is sent.
+        """
+        path = self._profile_dir() / "Default" / "Preferences"
+        try:
+            prefs = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            prefs = {}
+        prefs.setdefault("autofill", {}).update({"enabled": False, "profile_enabled": False, "credit_card_enabled": False})
+        prefs["credentials_enable_service"] = False
+        prefs.setdefault("profile", {})["password_manager_enabled"] = False
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(prefs), encoding="utf-8")
+
+    def close(self) -> None:
+        """Stop, but let the browser write its cookies first: a kept sign-in must still be there next time."""
+        if self.chrome is not None and self.chrome.alive:
+            with contextlib.suppress(Wrong, Slow, Lost):
+                self._call("Browser.close", wait=10)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                self.chrome.process.wait(10)
+        self.stop()
 
     @property
     def alive(self) -> bool:
@@ -1009,6 +1040,8 @@ class Browser:
         """One step. What comes back says what it did and what is different on the page now."""
         self._no_person()
         what = str(step.get("do") or "")
+        if what == "frame_host":  # asked by Crew, not by a helper: no look at the page goes back with it
+            return self.frame_host(step)
         how = getattr(self, f"_do_{what}", None)
         if how is None or not re.fullmatch(r"[a-z_]+", what):
             raise Refusal(f"There is no step called {clean(what, 40)!r}. There are: open, press, type, fill_secret, choose, key, scroll, hover, back, forward, reload, tab, close, wait, save, upload, drop.")
@@ -1451,6 +1484,17 @@ class Browser:
         self._call("Input.insertText", {"text": secret}, tab.sid)
         self._settle(tab, 1.5)
         return "filled"
+
+    def frame_host(self, step: Mapping[str, Any]) -> dict[str, Any]:
+        """The scheme and host of the frame that holds the ref, and whether only a person can do this sign-in."""
+        _ref, thing = self._thing(self._tab(), step)
+        scheme, host = self._frame_origin(thing.sid, thing.frame)
+        said = ""
+        with contextlib.suppress(Wrong, Slow, Lost):
+            said = str(self._on(thing.sid, thing.frame, thing.bid, "function () { return [this.name, this.id, this.getAttribute('aria-label'), this.getAttribute('autocomplete')].join(' '); }") or "").lower()
+        captcha = "captcha" in said or host in {"challenges.cloudflare.com", "newassets.hcaptcha.com", "www.recaptcha.net"}
+        passkey = said.split()[-1:] == ["webauthn"] and "username" not in said
+        return {"host": host, "scheme": scheme, "kind": "captcha" if captcha else "passkey" if passkey else ""}
 
     def forget_site(self, site: str) -> dict[str, Any]:
         """Clear one host's sign-in (cookies and storage) from this profile, and nothing else."""
