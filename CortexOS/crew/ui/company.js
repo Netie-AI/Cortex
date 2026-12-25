@@ -504,6 +504,8 @@ const Co = (() => {
   }
   let today = async () => [];
 
+  /* Kept when the page knows who is signed in and who else works here. What would say or do something else for others waits for it. */
+  let knows = null; const known_ = new Promise((ok) => { knows = ok; });
   async function start() {
     document.body.dataset.page = route().page;
     for (const p of ["netie", "plan", "care"]) if (!pages[p]) page(p, Look.standIn(p));
@@ -517,13 +519,13 @@ const Co = (() => {
     /* A server without the company parts shows the helpers screen just as before. */
     const asked = [Co.menu?.load(), Co.lookAccess?.()];   /* asked together with the next line: one wait on a slow line, not three */
     try { await api("/company/today"); } catch (e) { if (e.status === 404) { document.body.classList.add("no-company"); $("sideName").textContent = "Netie"; document.body.dataset.page = "helpers"; window.showHelpers?.(); return; } }
-    await Promise.all(asked);
+    await Promise.all(asked); knows();
     if (!location.hash) history.replaceState(null, "", "#/" + (Co.menu?.home() || "today"));
     await show(); if (Look.inside) return; count(); setInterval(() => { if (!document.hidden) count(); }, 60000);
   }
   /* Waits for a pause in typing. */
   const later = (fn, ms = 250) => { let t; return (e) => { clearTimeout(t); const v = e.target.value.trim(); t = setTimeout(() => fn(v), ms); }; };
-  return { myNetie, details, h, add, svg, btn, link, api, later, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, address, from, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
+  return { myNetie, known: known_, details, h, add, svg, btn, link, api, later, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, address, from, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
     set today(fn) { today = fn; }, set owners(v) { lastOwners = v; }, find: () => {} };
 })();
 addEventListener("DOMContentLoaded", () => Co.start());

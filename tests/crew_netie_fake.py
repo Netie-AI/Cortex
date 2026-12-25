@@ -159,7 +159,7 @@ def fake_signin() -> Any:
     who: ContextVar[Any] = ContextVar("fake_signed_in", default=None)
     state = {"now": None}
     names = ["Aina Rahman", "Ben Ooi"]  # both can sign in from the start
-    row = lambda name: {"id": f"p-{name.lower().replace(' ', '-')}", "name": name, "role": "member"}  # noqa: E731
+    row = lambda name: {"id": f"p-{name.lower().replace(' ', '-')}", "name": name, "role": "member", "money": True}  # noqa: E731
     mod.SigninStore = lambda _dir: SimpleNamespace(people=lambda: [row(n) for n in dict.fromkeys([*names, *([state["now"].name] if state["now"] else [])])])  # type: ignore[attr-defined]
     mod.enabled = lambda: True  # type: ignore[attr-defined]
     mod.current = lambda: who.get() or state["now"]  # type: ignore[attr-defined]

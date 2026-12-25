@@ -31,6 +31,11 @@ PORT_RANGE = (8800, 8899)
 
 EXCLUDE_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".next"}
 MAX_SCAN_BYTES = 1_000_000
+#: Limits on an imported archive (#263 T2-RESP). They match the folder import's
+#: own limits (``app_store.MAX_FOLDER_FILES`` / ``MAX_FOLDER_BYTES``), so a
+#: folder that is accepted still imports.
+MAX_ARCHIVE_ENTRIES = 2000
+MAX_ARCHIVE_BYTES = 200 * 1024 * 1024
 
 _SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("openai_key", re.compile(r"sk-[A-Za-z0-9_\-]{20,}")),
@@ -205,9 +210,18 @@ def safe_extract(zip_path: str | Path, dest: str | Path) -> list[str]:
     dest_dir.mkdir(parents=True, exist_ok=True)
     unsafe: list[str] = []
     with zipfile.ZipFile(zip_path) as zf:
-        for member in zf.infolist():
+        members = zf.infolist()
+        # #263 T2-RESP: refuse before one byte is written. ``file_size`` is the
+        # most zipfile will read for a member, so the sum bounds what lands on disk.
+        if len(members) > MAX_ARCHIVE_ENTRIES:
+            raise ValueError(f"archive_too_many_entries:{len(members)}")
+        total = sum(m.file_size for m in members)
+        if total > MAX_ARCHIVE_BYTES:
+            raise ValueError(f"archive_too_large:{total}")
+        for member in members:
             target = (dest_dir / member.filename).resolve()
-            if not str(target).startswith(str(dest_dir)):
+            # A string prefix also matches a sibling ("<dest>-x"), so compare paths.
+            if not target.is_relative_to(dest_dir):
                 unsafe.append(member.filename)
                 continue
             zf.extract(member, dest_dir)

@@ -36,11 +36,11 @@
       this.files.replaceChildren(...DRAFT.files.map((f, i) => h("button", { type: "button", class: "ms-chip", title: "Leave it out", "aria-label": `Leave out ${f.name}`, onclick: () => { DRAFT.files.splice(i, 1); this.draw(); } }, icon("file"), h("span", {}, f.name), icon("close"))));
     }
     async send() {
-      const goal = this.text.value.trim(); if (!goal) { this.text.focus(); return; } if (this.go.disabled) return; this.go.disabled = true; put(this.go, DRAFT.files.length ? "Adding files" : "Plan");
+      const goal = this.text.value.trim(); if (!goal) { this.text.focus(); return; } if (this.go.disabled) return; this.go.disabled = true; put(this.go, DRAFT.files.length ? "Adding files" : "Plan"); const lead = Co.from();
       await Co.act(async () => {
         for (const f of DRAFT.files) if (!f.url && !f.path) f.url = (await api("/docs/files" + Co.qs({ filename: f.name }), { method: "POST", body: f.file })).url;   /* they are kept with the files of the company, and the job is told where */
         const job = await api("/jobs", { json: { goal, mode: DRAFT.mode, files: DRAFT.files.map(({ name, url, path }) => path ? { name, path } : { name, url }), room: DRAFT.room, about: DRAFT.about, start: false } });
-        Object.assign(DRAFT, EMPTY()); Co.go("jobs/" + enc(job.id));
+        Object.assign(DRAFT, EMPTY()); lead("jobs/" + enc(job.id), `${job.lead?.name || "Netie"} writes the plan`);
       });
       this.go.disabled = false; put(this.go, "Plan");
     }
@@ -180,8 +180,8 @@
       this.file = f; for (const b of this.tabs.children) { const is = b.dataset.f === keyOf(f); b.setAttribute("aria-selected", String(is)); b.tabIndex = is ? 0 : -1; }
       const key = [keyOf(f), f.size, stamps].join("|"); if (this.key === key) return; clearTimeout(this.s); const other = this.key?.split("|")[0] !== keyOf(f); this.key = key;
       part(this.head, [f.name, f.size, this.files.length], () => [h("span", { class: "jb-paper__n" }, this.files.length < 2 && h("b", {}, f.name), h("small", {}, [KIND[f.kind] || "File", size(f.size)].filter(Boolean).join(", "))), tool("open", `Open ${f.name}`, () => openFile(this.room, f, stamps)), h("a", { class: "icon", href: from(this.room, f), download: f.name, title: "Download", "aria-label": `Download ${f.name}` }, icon("down"))]);
-      const slow = other && setTimeout(() => { if (this.key === key) this.sheet.replaceChildren(Look.skeleton(4)); }, 160);
-      let d; try { d = await read(this.room, f); } catch (e) { d = { kind: "lost", why: e.message }; } clearTimeout(slow); if (this.key !== key) return; this.spot = null; this.pill.hidden = true; this.sheet.dataset.kind = d.kind; this.sheet.replaceChildren(); Co.add(this.sheet, [this.draw(d, f, stamps)]); this.marks(this.has || []); this.picked?.(this.spot);
+      const slow = other && setTimeout(() => { if (this.key === key) this.sheet.replaceChildren(Look.skeleton(4)); }, 160); if (other) this.sheet.classList.add("is-coming");
+      let d; try { d = await read(this.room, f); } catch (e) { d = { kind: "lost", why: e.message }; } clearTimeout(slow); if (this.key !== key) return; this.spot = null; this.pill.hidden = true; this.sheet.dataset.kind = d.kind; this.sheet.replaceChildren(); Co.add(this.sheet, [this.draw(d, f, stamps)]); this.sheet.classList.remove("is-coming"); this.marks(this.has || []); this.picked?.(this.spot);
     }
     draw(d, f, stamps) {
       if (d.kind === "slides") return this.slides(f, d.count); if (d.kind === "table") return this.table(d); if (d.kind === "image") return h("img", { class: "jb-pic", src: show_(this.room, f), alt: f.name }); if (d.kind === "video") return h("video", { class: "jb-pic", src: show_(this.room, f), controls: true, playsinline: true, preload: "metadata", "aria-label": f.name });
@@ -235,6 +235,7 @@
     if (s.state === "working") return s.now || "Begins"; if (s.state === "checking") return s.now || "The checker reads it"; if (s.state === "needs_you") return ask ? `Waits for ${viewer() ? "an" : "your"} answer` : c?.state === "unsure" ? "The checker is not sure" : j.mode === "race" ? "None was picked" : s.why || checked(c); if (s.state === "failed") return whys(j).length > 1 ? s.why || "Broke off" : "Broke off"; if (s.state === "stopped") return s.why || "Stopped";
     return !c ? "Not checked" : c.state === "unsure" ? "You said it is fine" : checked(c);
   }
+  const HOW = "What should it do?", broad = () => matchMedia("(min-width: 1181px)").matches;
   const doubt = (s) => s.state === "needs_you" && last(s)?.check?.state === "unsure" ? last(s).check : null;
 
   /* One row for each step: who, what happens now, the files as they come, the time. The row stays, only its words change. */
@@ -347,10 +348,12 @@
       const page = $("page"), x0 = e.clientX, y0 = e.clientY, top0 = page.scrollTop; let on_ = false, px = x0, py = y0, to = null, turn = 0;
       const aim = () => { const ws = [...this.el.querySelectorAll(".jb-wave[data-wave]")].map((w) => [Number(w.dataset.wave), w.getBoundingClientRect()]); let hit = null; for (const [i, r] of ws) { if (py < r.top + 6) { hit = { gap: i }; break; } if (py <= r.bottom - 6) { hit = { join: i }; break; } } return hit || { gap: ws.length }; };
       const paint = () => { for (const x of this.el.querySelectorAll(".is-aim")) x.classList.remove("is-aim"); if (to) this.el.querySelector(to.gap !== undefined ? `[data-gap="${to.gap}"]` : `[data-wave="${to.join}"]`)?.classList.add("is-aim"); };
-      const run = () => { if (!on_) return; const by = py > innerHeight - 90 ? 8 : py < 90 ? -8 : 0; if (by) page.scrollTop += by; el.style.transform = `translate(${px - x0}px, ${py - y0 + page.scrollTop - top0}px)`; const now = aim(); if (JSON.stringify(now) !== JSON.stringify(to)) { to = now; paint(); } turn = requestAnimationFrame(run); };
-      const move = (ev) => { px = ev.clientX; py = ev.clientY; if (!on_ && Math.hypot(px - x0, py - y0) > 6) { on_ = true; el.classList.add("is-held"); this.el.classList.add("is-moving"); run(); } if (on_) ev.preventDefault(); };
+      /* The step follows the hand at each move, and it lands where the hand lets go. A frame is only needed to scroll at the edges. */
+      const follow = () => { el.style.transform = `translate(${px - x0}px, ${py - y0 + page.scrollTop - top0}px)`; const now = aim(); if (JSON.stringify(now) !== JSON.stringify(to)) { to = now; paint(); } };
+      const run = () => { if (!on_) return; const by = py > innerHeight - 90 ? 8 : py < 90 ? -8 : 0; if (by) { page.scrollTop += by; follow(); } turn = requestAnimationFrame(run); };
+      const move = (ev) => { px = ev.clientX; py = ev.clientY; if (!on_ && Math.hypot(px - x0, py - y0) > 6) { on_ = true; el.classList.add("is-held"); this.el.classList.add("is-moving"); run(); } if (on_) { ev.preventDefault(); follow(); } };
       const end = (drop) => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", off); removeEventListener("keydown", esc, true); cancelAnimationFrame(turn); if (!on_) return; on_ = false; const block = (ev) => { ev.preventDefault(); ev.stopPropagation(); }; addEventListener("click", block, { capture: true, once: true }); setTimeout(() => removeEventListener("click", block, true), 0); this.el.classList.remove("is-moving"); const aimed = to; to = null; paint(); const done = drop && aimed ? this.place(key, aimed) : null; if (!done) { const was = el.style.transform; el.style.transform = ""; if (!Look.calm()) el.animate([{ transform: was }, { transform: "none" }], { duration: 200, easing: "ease-out" }); } el.classList.remove("is-held"); };
-      const up = () => end(true), off = () => end(false), esc = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); end(false); } }; addEventListener("pointermove", move, { passive: false }); addEventListener("pointerup", up); addEventListener("pointercancel", off); addEventListener("keydown", esc, true);
+      const up = (ev) => { px = ev.clientX; py = ev.clientY; if (on_) follow(); end(true); }, off = () => end(false), esc = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); end(false); } }; addEventListener("pointermove", move, { passive: false }); addEventListener("pointerup", up); addEventListener("pointercancel", off); addEventListener("keydown", esc, true);
     }
     /* A thread from each step to those that wait for it, where there is room to draw them. */
     wire() {
@@ -364,7 +367,7 @@
   /* ---- one step: beside the job on a wide screen, a page of its own on a phone ---- */
   class Panel {
     constructor(one) {
-      this.one = one; const box = (cls = "") => h("div", { class: "jb-p " + cls }); this.top = h("header", { class: "jb-p__top" }); this.say = h("p", { class: "jb-p__now" }); this.odd = box(); this.made = box(); this.words = box("jb-words"); this.seen = box(); this.notes = box(); this.did = box(); this.asked = box(); this.past = box();
+      this.one = one; const box = (cls = "") => h("div", { class: "jb-p " + cls }); this.top = h("header", { class: "jb-p__top" }); this.say = h("p", { class: "jb-p__now" }); this.odd = box("jb-p__odd"); this.made = box(); this.words = box("jb-words"); this.seen = box(); this.notes = box(); this.did = box(); this.asked = box(); this.past = box();
       this.text = h("textarea", { class: "input", rows: 1, maxlength: 4000, "data-k": "p-say", oninput: () => grow(this.text, 160), onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !coarse()) { e.preventDefault(); this.form.requestSubmit(); } } }); this.go = h("button", { type: "submit", class: "btn", "data-k": "p-go" }); this.stop = btn("Stop", () => this.one.step_("stop", {}, "Stopped. What was made is kept."), { class: "btn--small", "data-k": "p-stop" });
       this.form = h("form", { class: "jb-p__say", onsubmit: (e) => { e.preventDefault(); this.send(); } }, this.text, this.go);
       this.el = h("aside", { class: "jb-panel", tabindex: "-1", hidden: true, "aria-label": "Step" }, this.top, h("div", { class: "jb-p__in" }, this.say, this.odd, this.made, this.words, this.seen, this.notes, this.did, this.asked, this.past), this.form);
@@ -372,17 +375,17 @@
     put(j, s) {
       this.el.hidden = !s; if (!s) return; const other = this.s?.key !== s.key; this.s = s; if (other) { this.text.value = ""; this.text.style.height = ""; this.all = false; this.el.querySelector(".jb-p__in").scrollTop = 0; } const t = last(s), c = t?.check, run = ["working", "checking"].includes(s.state), ended = ["done", "stopped", "failed", "needs_you"].includes(s.state), mine = !viewer() && !["planning", "plan"].includes(j.state);
       part(this.top, [s.title, s.who?.id, s.who?.name, s.state, shown(s)], () => [face(s.who, 40, DOES[s.state]), h("div", {}, h("h2", {}, s.title), h("p", {}, h("span", {}, s.who?.name || "Netie"), stateOf(s.state))), h("div", { class: "jb-p__do" }, this.stop, tool("close", "Close", () => this.one.shut(), { class: "jb-p__x" }))]);
-      put(this.say, s.state === "done" || doubt(s) ? "" : stepSays(s, j)); part(this.odd, doubt(s), () => doubt(s) && this.one.doubtBox(s, doubt(s))); part(this.made, [s.files.map((f) => [keyOf(f), f.size]), s.ended_at], () => s.files.length > 0 && [h("h3", {}, "Made"), h("div", { class: "jb-files" }, s.files.map((f) => fileCard(j.room, f, s.ended_at)))]);
+      put(this.say, s.state === "done" || doubt(s) ? "" : stepSays(s, j)); part(this.odd, doubt(s), () => doubt(s) && this.one.doubtBox(s, doubt(s), true)); part(this.made, [s.files.map((f) => [keyOf(f), f.size]), s.ended_at], () => s.files.length > 0 && [h("h3", {}, "Made"), h("div", { class: "jb-files" }, s.files.map((f) => fileCard(j.room, f, s.ended_at)))]);
       part(this.words, [t?.words], () => t?.words && Co.rich(t.words)); part(this.seen, [c], () => c && c.state !== "sent_back" && !doubt(s) && this.one.checkLines(c, []));
       part(this.notes, s.notes, () => s.notes?.length > 0 && [h("h3", {}, "Comments"), h("ul", { class: "jb-said" }, s.notes.map((x) => h("li", {}, x.where && h("small", {}, x.where), h("p", {}, x.text), h("small", {}, [x.by?.name && x.by.name !== "person" ? x.by.name : "You", when(x.at), x.done ? "done" : ""].filter(Boolean).join(", ")))))]);
       part(this.did, [s.did, s.did_total, this.all], () => { const xs = this.all ? s.did || [] : (s.did || []).slice(-6), more = (s.did_total || xs.length) - xs.length; return xs.length > 0 && [h("h3", {}, "What it did"), more > 0 && (s.did.length > xs.length ? h("button", { type: "button", class: "plain", "data-k": "p-all", onclick: () => { this.all = true; this.put(this.one.job, this.s); } }, `${more} before this`) : h("p", { class: "mute small" }, `${more} before this`)), h("ol", { class: "jb-did" }, xs.map((x) => h("li", { class: x.bad ? "is-bad" : null }, h("time", {}, Co.clock(Co.stamp(x.at))), h("span", {}, x.bad && h("span", { class: "sr" }, "Not done: "), x.text))))]; });
       part(this.asked, [s.brief, s.out, s.needs], () => [h("h3", {}, "Asked for"), h("p", { class: "jb-brief" }, s.brief), h("p", { class: "mute small" }, `Comes out: ${s.out}`)]);
       const old = (s.tries || []).filter((x) => x !== t && (x.files.length || x.words)); part(this.past, [old, s.picked, j.can.notes], () => old.length > 0 && [h("h3", {}, "Earlier"), h("ul", { class: "jb-past" }, old.map((x) => h("li", {}, h("p", {}, h("b", {}, `Version ${x.n}`), " ", x.check && h("span", {}, checked(x.check))), h("div", { class: "jb-row__f" }, x.files.map((f) => chip(j.room, f, x.ended_at)), mine && j.can.notes && x.files.length > 0 && btn("Use this one", () => this.one.step_("pick", { n: x.n }, `Version ${x.n} is used now`), { class: "btn--small", "data-k": "pick" + x.n })))))]);
-      this.form.hidden = !mine || !(run || ended) || (j.state === "done" && !j.can.notes); this.stop.hidden = !run || !mine; const name = s.who?.name || "Netie", say = run ? `Tell ${name} something` : "What should change?"; this.text.placeholder = run ? "Tell it something" : say; this.text.setAttribute("aria-label", say); put(this.go, run ? "Tell" : "Do it again");
+      this.form.hidden = !mine || !(run || ended) || (j.state === "done" && !j.can.notes); this.stop.hidden = !run || !mine; const name = s.who?.name || "Netie", say = run ? `Tell ${name} something` : doubt(s) ? HOW : "What should change?"; this.text.placeholder = run ? "Tell it something" : say; this.text.setAttribute("aria-label", say); put(this.go, run ? "Tell" : doubt(s) ? "Send back" : "Do it again");
     }
     async send() {
       const s = this.s, words = this.text.value.trim(), run = ["working", "checking"].includes(s.state); if (run && !words) { this.text.focus(); return; } this.go.disabled = true;
-      const j = this.one.job, got = run ? await this.one.step_("tell", { text: words }, "It reads this before its next step") : words && j.can.notes ? await this.one.act("notes", { notes: [{ step: s.key, file: "", where: "", text: words }] }, "Sent. The step runs again") : await this.one.step_("again", {}, words ? "" : "The step runs again") && (!words || await this.one.step_("tell", { text: words }, "Sent. The step runs again")); this.go.disabled = false; if (got) { this.text.value = ""; this.text.style.height = ""; }
+      const j = this.one.job, got = run ? await this.one.step_("tell", { text: words }, "It reads this before its next step") : doubt(s) ? await this.one.sendBack(s, doubt(s), words) : words && j.can.notes ? await this.one.act("notes", { notes: [{ step: s.key, file: "", where: "", text: words }] }, "Sent. The step runs again") : await this.one.step_("again", {}, words ? "" : "The step runs again") && (!words || await this.one.step_("tell", { text: words }, "Sent. The step runs again")); this.go.disabled = false; if (got) { this.text.value = ""; this.text.style.height = ""; }
     }
   }
   const fileCard = (room, f, stamps) => h("button", { type: "button", class: "jb-file", "data-k": "card-" + keyOf(f), "aria-label": `Open ${f.name}`, onclick: () => openFile(room, f, stamps) }, f.picture ? h("img", { src: f.picture, alt: "", loading: "lazy" }) : Co.firstPage(room, { ...f, at: stamps }), h("span", {}, f.name));
@@ -405,7 +408,7 @@
       this.head = h("header", { class: "head jb-head" }, h("div", {}, this.title, h("p", { class: "lead jb-lead" }, this.state, this.now, this.time), this.line), h("div", { class: "acts" }, this.stop, this.more));
       this.told = h("p", { class: "jb-told", role: "status", hidden: true }); this.heard = h("p", { class: "sr", role: "status" }); this.asks = h("div", { class: "jb-asks" }); this.odd = h("div", { class: "jb-odds" }); this.race = h("section", { class: "jb-racebox", "aria-label": "Tries" }); this.seen = h("div", { class: "jb-seen" }); this.words = h("div", { class: "jb-words" }); this.paper = new Paper((spot, now) => { this.spot = spot; if (now) this.comment(); else this.footer(); }); this.hint = h("p", { class: "mute small jb-hint" });
       this.res = h("section", { class: "jb-res", "aria-label": "Result" }, this.seen, this.words, this.paper.el, this.hint); this.plan = new Plan(this); this.rows = new Rows(this); this.steps = h("section", { class: "jb-steps", "aria-label": "Steps" }); this.about = h("section", { class: "jb-about" }); this.panel = new Panel(this);
-      this.left = h("div", { class: "jb-left" }); this.right = h("div", { class: "jb-right" }); this.main = h("div", { class: "jb-one" }, this.left, this.right); this.foot = h("footer", { class: "jb-foot", hidden: true }); this.parts = [this.head, this.heard, this.main, this.foot]; this.changeForm();
+      this.left = h("div", { class: "jb-left" }); this.right = h("div", { class: "jb-right" }); this.main = h("div", { class: "jb-one", onscroll: () => this.main.classList.toggle("is-over", this.main.scrollTop > 4) }, this.left, this.right); this.foot = h("footer", { class: "jb-foot", hidden: true }); this.parts = [this.head, this.heard, this.main, this.foot]; this.changeForm();
     }
     fits(r) { return jobOf(r.id) === this.id; }
     kept() { try { return JSON.parse(localStorage.getItem(KEPT + this.id) || "[]"); } catch { return []; } }
@@ -414,21 +417,25 @@
     async load(first) {
       if (this.reading) { this.again = true; return this.reading; }
       this.reading = (async () => { do { this.again = false; const n = this.pressed, j = await api("/jobs/" + enc(this.id)); if (n !== this.pressed) this.again = true; else { this.put(j, true); this.late(); } } while (this.again); })();
-      try { await this.reading; } catch (e) { if (first || e.status !== 404) throw e; this.end(); Co.said("This job is not here any more"); Co.go("jobs"); return; } finally { this.reading = null; }
+      try { await this.reading; } catch (e) { if (first || e.status !== 404) throw e; if (kit.here !== this || !open_(this)) return; this.end(); Co.said("This job is not here any more"); Co.go("jobs"); return; } finally { this.reading = null; }
     }
     /* A press that came too late says so together with the new plan, and once. */
     late() { const told = TOLD.get(this.id); if (!told) return; TOLD.delete(this.id); this.tell(this.job.state === "plan" ? told : "It has started already."); }
     start() {
-      this.off = on((x) => { if (!x.id || x.id === this.id) { clearTimeout(this.soon); this.soon = setTimeout(() => this.load().catch(() => {}), 160); } }); this.beat = setInterval(() => { if (doc.hidden || !this.job) return; this.rows.tick(); this.clock(); }, 10000); this.paper.start(); this.free = still($("page"), [this.foot, this.panel.form]);
-      this.wide = matchMedia("(max-width: 760px)"); this.high = new ResizeObserver(() => this.room()); for (const el of [this.foot, this.panel.form, this.head, $("page")]) this.high.observe(el); this.onWide = () => { this.bar(); this.box.dataset.step = this.step; }; this.wide.addEventListener("change", this.onWide); this.box.classList.add("page--job"); this.box.dataset.step = this.step; this.named(); Look.context({ kind: "job", id: this.id, name: this.job.title });
+      this.off = on((x) => { if (!x.id || x.id === this.id) { clearTimeout(this.soon); this.soon = setTimeout(() => this.load().catch(() => {}), 160); } }); this.beat = setInterval(() => { if (doc.hidden || !this.job) return; this.rows.tick(); this.clock(); }, 10000); this.paper.start(); const free = [$("page"), this.main].map((x) => still(x, [this.foot, this.panel.form])); this.free = () => free.forEach((off) => off()); this.shape();
+      this.wide = matchMedia("(max-width: 760px)"); this.high = new ResizeObserver(() => { this.room(); this.green(); }); for (const el of [this.foot, this.panel.form, this.head, $("page")]) this.high.observe(el); this.onWide = () => { this.bar(); this.box.dataset.step = this.step; }; this.wide.addEventListener("change", this.onWide); this.box.classList.add("page--job"); this.box.dataset.step = this.step; this.named(); Look.context({ kind: "job", id: this.id, name: this.job.title });
       once(this.head, () => { if (kit.here !== this) return; this.bar(); this.plan.wire(); this.aside(); this.room(); });
     }
-    end() { this.off?.(); this.free?.(); clearInterval(this.beat); clearTimeout(this.soon); this.paper.end(); this.plan.end(); this.high?.disconnect(); for (const k of ["--jb-foot", "--jb-top"]) doc.body.style.removeProperty(k); this.wide?.removeEventListener("change", this.onWide); }
+    end() { this.off?.(); this.free?.(); clearInterval(this.beat); clearTimeout(this.soon); this.paper.end(); this.plan.end(); this.high?.disconnect(); doc.body.style.removeProperty("--jb-foot"); this.wide?.removeEventListener("change", this.onWide); }
     get box() { return this.head.parentNode || this.main; }
-    /* The room between the head and the foot, for the drawer of a step and for a line that pops up: a title can have one line or five. */
+    /* Past its plan a job on a wide screen has a head and a foot that stand, and between them a place that scrolls (co-jobs.css). */
+    shape() { this.head.parentNode?.classList.toggle("is-run", !["planning", "plan"].includes(this.job.state)); }
+    get pane() { return getComputedStyle(this.main).overflowY === "auto" ? this.main : $("page"); }
+    top_() { this.pane.scrollTo({ top: 0, behavior: Look.calm() ? "auto" : "smooth" }); }
+    /* How high the foot is, for a line that pops up over it. */
     room() {
-      if (!this.main.isConnected) return; const el = [this.foot, phone() && this.panel.form].find((x) => x && x.offsetHeight), page = $("page"), end = page.getBoundingClientRect().bottom, set = (k, n) => doc.body.style.setProperty(k, Math.max(0, Math.round(n)) + "px");
-      set("--jb-foot", innerHeight - (el ? Math.min(end, el.getBoundingClientRect().top) : end)); set("--jb-top", this.main.getBoundingClientRect().top + page.scrollTop);
+      if (!this.main.isConnected) return; const el = [this.foot, phone() && this.panel.form].find((x) => x && x.offsetHeight), end = $("page").getBoundingClientRect().bottom;
+      doc.body.style.setProperty("--jb-foot", Math.max(0, Math.round(innerHeight - (el ? Math.min(end, el.getBoundingClientRect().top) : end))) + "px");
     }
     named() { doc.title = `${this.job.title} - Netie`; }
     async update(r, fresh) { this.named(); const s = stepOf(r.id); if (s !== this.step) this.open(s); if (fresh) await this.load(); }
@@ -449,7 +456,7 @@
       put(this.now, j.state === "planning" ? `${j.lead?.name || "Netie"} writes the plan. Nothing has started.` : j.state === "plan" ? "Nothing has started yet." : j.state === "done" ? "Accepted" : j.state === "ready" || j.asks.length || this.doubts(j).length ? "" : says(j)); this.stop.hidden = !j.can.stop || j.state === "plan";
       part(this.line, j.steps.map((s) => [s.key, s.wave]), () => j.steps.length > 1 && (this.marks = line(j.steps))); if (this.marks && j.steps.length > 1) line(j.steps, this.marks);
       const mode = (x) => !x ? "" : ["planning", "plan"].includes(x.state) ? "plan" : "run", draw = () => {
-        this.keyed(this.asks, j.asks, (a) => a.card.id, (a) => this.ask(a)); const odd = this.doubts(j); part(this.odd, odd.map(([s, c]) => [s?.key, s?.title, s?.files.map(keyOf), c]), () => odd.map(([s, c]) => this.doubtBox(s, c))); this.green(); this.result(j, odd); this.raced(j);
+        this.keyed(this.asks, j.asks, (a) => a.card.id, (a) => this.ask(a)); const odd = this.doubts(j); this.keyed(this.odd, odd, ([s, c]) => JSON.stringify([s?.key, s?.title, s?.files.map(keyOf), c]), ([s, c]) => this.doubtBox(s, c)); this.result(j, odd); this.raced(j);
         if (mode(j) === "plan") { if (!j.steps.length) part(this.steps, "none", () => h("div", { class: "jb-plan is-coming", role: "status", "aria-label": "The plan is being written" }, [1, 2, 3].map(() => h("div", { class: "jb-st" }, h("div", { class: "bone" }), h("div", { class: "bone" }))))); else { part(this.steps, "plan", () => this.plan.el); this.plan.put(j); } this.plan.el.classList.toggle("is-late", j.state === "planning"); } else { this.rows.put(j); part(this.steps, "rows", () => this.rows.el); }
         this.panel.put(j, j.steps.find((s) => s.key === this.step)); this.place(j); this.told_(j);
       };
@@ -458,23 +465,31 @@
     /* Where each part stands. The steps come first while they run, and beside the result when it is there. */
     place(j) {
       const plan = ["planning", "plan"].includes(j.state), run = ["working", "checking", "waiting"].includes(j.state), has = !this.res.hidden, left = [this.told, this.asks, this.odd, ...(plan || !has || run ? [this.steps] : []), this.race, ...(has ? [this.res] : [])], right = plan ? [this.about] : [this.panel.el, ...(has && !run ? [this.steps] : []), this.about];
-      const at_ = doc.activeElement; for (const [el, want] of [[this.left, left], [this.right, right]]) { const is = [...el.children]; if (is.length !== want.length || want.some((x, i) => x !== is[i])) el.replaceChildren(...want); } if (at_ !== doc.activeElement && this.main.contains(at_)) at_.focus({ preventScroll: true }); this.main.classList.toggle("is-plan", plan); this.main.classList.toggle("is-step", !!this.step && !this.panel.el.hidden);
+      const at_ = doc.activeElement; for (const [el, want] of [[this.left, left], [this.right, right]]) { const is = [...el.children]; if (is.length !== want.length || want.some((x, i) => x !== is[i])) el.replaceChildren(...want); } if (at_ !== doc.activeElement && this.main.contains(at_)) at_.focus({ preventScroll: true }); this.main.classList.toggle("is-plan", plan); this.shape(); this.main.classList.toggle("is-step", !!this.step && !this.panel.el.hidden); this.green();
     }
-    keyed(el, items, key, make_) { const had = el.kept || new Map(), now = new Map(items.map((x) => [key(x), had.get(key(x)) || make_(x)])), want = [...now.values()]; el.kept = now; if (want.length !== el.children.length || want.some((x, i) => x !== el.children[i])) el.replaceChildren(...want); }
+    keyed(el, items, key, make_) { const had = el.kept || new Map(), now = new Map(items.map((x) => [key(x), had.get(key(x)) || make_(x)])), want = [...now.values()]; el.kept = now; if (want.length === el.children.length && want.every((x, i) => x === el.children[i])) return; const at_ = doc.activeElement; el.replaceChildren(...want); if (at_ !== doc.activeElement && el.contains(at_)) at_.focus({ preventScroll: true }); }
     told_(j) {
       part(this.about, [j.goal, j.given, j.by, j.made_at, j.title], () => [(j.goal && j.goal !== j.title || j.given?.length > 0) && [h("h3", {}, "Asked for"), h("p", { class: "jb-goal" }, j.goal), j.given?.length > 0 && h("div", { class: "jb-row__f" }, j.given.map((f) => chip(j.room, f, "")))], h("p", { class: "mute small" }, j.by?.name && j.by.name !== "person" ? `Asked by ${j.by.name}, ${ago(j.made_at)}` : `Asked ${ago(j.made_at)}`, j.private && ". Only you see it.")]);
     }
-    /* One green button on the screen: the first thing that waits has it, the others look like any button. */
-    green() { [...this.asks.children, ...this.odd.children].forEach((el, i) => { el.main ||= el.querySelector(".btn--main"); el.main?.classList.toggle("btn--main", !i); }); }
+    /* One green button on the screen: the first thing that waits has it, the others look like any button. A drawer over the page comes first. */
+    green() { [...(this.step && !broad() ? this.panel.odd.children : []), ...this.asks.children, ...this.odd.children].forEach((el, i) => { el.main ||= el.querySelector(".btn--main"); el.main?.classList.toggle("btn--main", !i); }); }
     ask(a) {
       const s = this.job.steps.find((x) => x.key === a.step), w = s?.who || this.job.lead, then = (r) => this.answered(r), card = viewer() ? h("div", { class: "ask-q" }, h("h3", {}, a.card.question || a.card.title), h("p", { class: "mute" }, "Waits for an answer")) : a.kind === "question" ? Co.questionCard(a.card, then) : Co.approvalCard(a.card, then);
       const el = h("div", { class: "jb-ask" }, h("p", { class: "jb-ask__w" }, face(w, 28, "waiting", "down"), h("b", {}, w?.name || "Netie"), s && h("span", {}, s.title)), card); el.press = card.press; return el;
     }
     async answered() { await this.load().catch(() => {}); this.offer(); }
-    /* What the checker could not settle is settled here, by the person: it is fine, or it goes back. */
-    doubtBox(s, c) {
-      const next_ = () => this.offer(), files = s?.files || [], fine = () => s ? this.step_("pass", {}, "Kept as it is", s.key) : this.accept(), again = () => s ? this.step_("again", {}, "Sent back", s.key) : this.act("notes", { notes: [{ step: "", file: "", where: "", text: c.reasons.join(" ") }] }, "Sent back");
-      return kit.odd(c, s && h("p", { class: "jb-odd__s" }, h("b", {}, s.title), files.map((f) => h("button", { type: "button", class: "plain", "data-k": "odd-" + keyOf(f), title: `Show ${f.name}`, onclick: () => this.shows(f) }, f.name))), !viewer() && h("div", { class: "acts" }, btn("It is fine", (e) => this.once(e, fine, next_), { class: "btn--main" }), btn("Send back", (e) => this.once(e, again, next_))));
+    /* What the checker could not settle is settled here, by the person: it is fine, or it goes back, best with a line how. The drawer has
+       that line at its foot, and says already which step it is. */
+    doubtBox(s, c, inside) {
+      const next_ = () => this.offer(), files = s?.files || [], fine = () => s ? this.step_("pass", {}, "Kept as it is", s.key) : this.accept(), back_ = btn("Send back", (e) => this.once(e, () => this.sendBack(s, c, say.value.trim()), next_));
+      const say = h("textarea", { class: "input", rows: 1, maxlength: 2000, placeholder: HOW, "aria-label": HOW, "data-k": "odd-say", oninput: () => grow(say, 140), onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !coarse()) { e.preventDefault(); back_.click(); } } });
+      const about = s && !inside && this.job.steps.length > 1 && h("p", { class: "jb-odd__s" }, h("b", {}, s.title), files.map((f) => h("button", { type: "button", class: "plain", "data-k": "odd-" + keyOf(f), title: `Show ${f.name}`, onclick: () => this.shows(f) }, f.name)));
+      return kit.odd({ ...c, tried: s ? kit.tried(s) : 0 }, about, !viewer() && [!inside && say, h("div", { class: "acts" }, btn("It is fine", (e) => this.once(e, fine, next_), { class: "btn--main" }), !inside && back_)]);
+    }
+    /* With a line whoever did it goes on with that. Without one a new helper begins again. */
+    sendBack(s, c, words) {
+      if (s) return this.step_(words ? "tell" : "again", words ? { text: words } : {}, "Sent back", s.key);
+      return this.act("notes", { notes: [c.reasons.join(" "), words].filter(Boolean).map((text) => ({ step: "", file: "", where: "", text })) }, "Sent back");
     }
     async once(e, fn, then) { const b = e.currentTarget.parentNode.querySelectorAll("button"); for (const x of b) x.disabled = true; try { await fn(); } finally { for (const x of b) x.disabled = false; } then?.(); }
     checkLines(c, n) { return kit.checks(c?.state === "sent_back" ? null : c, n.length, n.at(-1)?.check.reasons[0]); }
@@ -524,17 +539,17 @@
     async changed() { await this.load(); this.tell(this.job.state === "plan" ? CHANGED : "It has started already."); }
     async go() {
       if (this.begin.disabled || this.busy) return; this.busy = true; this.begin.disabled = true;
-      try { if (this.plan.open && await this.plan.done() === false) return; if (this.plan.last && !await this.plan.last) return; await Co.act(() => begin(this.job, (got) => { this.tell(""); this.put(got); if (!coarse()) this.steps.querySelector("[data-row]")?.focus({ preventScroll: true }); $("page").scrollTo({ top: 0, behavior: Look.calm() ? "auto" : "smooth" }); })); } finally { this.busy = false; this.footer(); }
+      try { if (this.plan.open && await this.plan.done() === false) return; if (this.plan.last && !await this.plan.last) return; await Co.act(() => begin(this.job, (got) => { this.tell(""); this.put(got); if (!coarse()) this.steps.querySelector("[data-row]")?.focus({ preventScroll: true }); this.top_(); })); } finally { this.busy = false; this.footer(); }
     }
     async change() { const words = this.ask_.value.trim(); if (!words || this.ask_.disabled) return; if (this.plan.last) await this.plan.last; const got = await this.act("change", { text: words }); if (got) { this.ask_.value = ""; grow(this.ask_); this.planFoot.classList.remove("has-words"); } }
-    async send() { const got = await this.act("notes", { notes: this.notes.map(({ step, file, where, text }) => ({ step, file, where, text })) }); if (!got) return; this.notes = []; this.list = false; this.keep(); this.paper.marks([]); this.footer(); const n = got.steps.filter((s) => s.state !== "done").length; this.tell(`Sent. ${Co.some(n, "step")} ${n === 1 ? "runs" : "run"} again, the rest stays.`); $("page").scrollTo({ top: 0, behavior: Look.calm() ? "auto" : "smooth" }); }
+    async send() { const got = await this.act("notes", { notes: this.notes.map(({ step, file, where, text }) => ({ step, file, where, text })) }); if (!got) return; this.notes = []; this.list = false; this.keep(); this.paper.marks([]); this.footer(); const n = got.steps.filter((s) => s.state !== "done").length; this.tell(`Sent. ${Co.some(n, "step")} ${n === 1 ? "runs" : "run"} again, the rest stays.`); this.top_(); }
     /* A small good moment: the marks close into one tick. Then what comes next. */
     async accept() {
       const got = await Co.act(() => post(`${enc(this.id)}/accept`)); if (!got) return; await this.close(); this.tell(""); this.put(got); this.state.querySelector(".jb-m")?.classList.add("is-new"); this.offer(true);
     }
     async close() {
       const ms_ = this.marks?.isConnected && !Look.calm() ? [...this.marks.querySelectorAll(".jb-m")] : [], to = this.state.querySelector(".jb-m")?.getBoundingClientRect(); if (!ms_.length || !to) return; const run = { duration: 240, easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" }; this.marks.classList.add("is-closing");
-      await Promise.all(ms_.map((m, i) => { const r = m.getBoundingClientRect(); return m.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${to.left + to.width / 2 - r.left - r.width / 2}px, ${to.top + to.height / 2 - r.top - r.height / 2}px)`, opacity: .2 }], { ...run, delay: i * 22 }).finished; })).catch(() => {}); this.marks = null; this.line.sees = null;
+      await Promise.race([new Promise((go) => setTimeout(go, 700)), Promise.all(ms_.map((m, i) => { const r = m.getBoundingClientRect(); return m.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${to.left + to.width / 2 - r.left - r.width / 2}px, ${to.top + to.height / 2 - r.top - r.height / 2}px)`, opacity: .2 }], { ...run, delay: i * 22 }).finished; }))]).catch(() => {}); this.marks = null;   /* a phone that goes dark ends no movement */ this.line.sees = null;
     }
     async offer(always) { const x = await following(this.id); if (kit.here !== this) return; this.then = x ? { title: x.title, open: x.open } : always ? { title: "" } : null; this.footer(); }
     menu() {
@@ -545,15 +560,20 @@
       if (e.key === "Escape") { if (this.saying) { this.saying = null; this.paper.hold(false); this.footer(); return true; } if (this.step) { this.shut(); return true; } if (this.spot?.el) { this.paper.choose(null); return true; } return false; }
       if (e.shiftKey && card && (e.key === "ArrowUp" || e.key === "ArrowDown")) { this.plan.shift(card.dataset.key, e.key === "ArrowUp" ? -1 : 1); return true; }
       if (/^[1-4]$/.test(e.key) && this.asks.firstChild?.press) return this.asks.firstChild.press(Number(e.key) - 1); if (k === "j" || k === "k") return walk(k === "j" ? 1 : -1);
+      /* The browser gives the keys that scroll to the page, and on a wide screen that one stands still. */
+      const by = { PageDown: .9, PageUp: -.9, " ": e.shiftKey ? -.9 : .9, Home: -1e4, End: 1e4 }[e.key]; if (by && this.pane === this.main && [doc.body, $("page")].includes(el)) { this.main.scrollTop += by * this.main.clientHeight; return true; }
       if (k === "s" && j.can.start) { this.go(); return true; } if (k === "a") { const b = (this.asks.firstChild || this.odd.firstChild)?.querySelector(".choice, .btn"); b?.focus(); b?.scrollIntoView({ block: "center" }); return !!b; } if (k === "c" && j.can.notes) { this.comment(); return true; } return false;
     }
   }
 
   /* ---- the page. What stands on it lives on while its own address changes ---- */
-  const jobOf = (id) => id.split("/")[0], stepOf = (id) => id.split("/").slice(1).join("/");
+  const jobOf = (id) => id.split("/")[0], stepOf = (id) => id.split("/").slice(1).join("/"), open_ = (page) => { const r = Co.route(); return r.page === "jobs" && page.fits(r); };
+  /* The shell can ask for a page twice while it opens, and the older answer can come last. Only the newest that is still meant
+     takes the place: else the one on screen would hear no bell, and the one that hears it would be seen by nobody. */
+  let asked = 0;
   Co.page("jobs", { title: "Jobs", icon: "trail", up: (r) => stepOf(r.id) ? "jobs/" + enc(jobOf(r.id)) : "jobs",
     get update() { return kit.here?.fits(Co.route()) ? (r, fresh) => kit.here.update(r, fresh) : undefined; },
-    async render(el, r) { handed(r); const mine = r.id ? new One(jobOf(r.id), stepOf(r.id)) : new All(r); await mine.load(true); if (Co.route().page !== "jobs") return; kit.here?.end(); kit.here = mine; Co.add(el, [mine.parts]); mine.start(); },
+    async render(el, r) { handed(r); const me = ++asked, mine = r.id ? new One(jobOf(r.id), stepOf(r.id)) : new All(r); await mine.load(true); if (me !== asked || !open_(mine)) return; kit.here?.end(); kit.here = mine; Co.add(el, [mine.parts]); mine.start(); },
     keys: (e) => kit.here?.keys(e) || false,
   });
   addEventListener("hashchange", () => { if (kit.here && Co.route().page !== "jobs") { kit.here.end(); kit.here = null; } });

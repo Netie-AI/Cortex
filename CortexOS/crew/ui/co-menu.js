@@ -21,7 +21,7 @@
   /* More, in four groups with names people know. A tool that is in none of them goes in the last. */
   const GROUPS = [["Work", ["today", "messages", "jobs", "tasks", "plan", "calendar", "meetings", "mail", "flows", "trail", "north-star"]], ["Business", ["customers", "deals", "stock", "machines", "numbers", "billing", "bills", "constructor", "demo"]], ["Files", ["docs", "docs/files", "tables", "past", "films", "apps", "skills", "web"]], ["Settings", ["setup", "vault", "activity", "care", "data", "computers", "laptop"]]];
   const ws = { pins: [], others: [], space: "" }; let brand = "", prompt_ = null;
-  Co.edition = "business"; Co.several = false;   /* more than one person can sign in here */
+  Co.edition = "business"; Co.several = null;   /* whether more than one person can sign in here. Null: not known */
 
   const link = (p) => document.querySelector(p === "docs/files" ? '#rail a[data-go="docs/files"]' : `#rail a[data-page="${CSS.escape(p)}"]`);
   const there = (p) => { const a = link(p); return !!a && !a.hidden && !!Co.pages[p.split("/")[0]]; };

@@ -168,6 +168,16 @@ def open_doors(app: Any) -> set[tuple[str, str]]:
 ALLOWED = {(p, m) for m, p in signin.PUBLIC if not p.startswith("/crew/laptop/link/")}
 
 
+def test_reading_who_works_here_costs_no_password(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ten parts open the store only to read a name, and each time a whole password was worked out: two seconds on a small server."""
+    signin.SigninStore(tmp_path)
+    with monkeypatch.context() as m:
+        m.setattr(signin.hashlib, "scrypt", lambda *_a, **_k: pytest.fail("a password was worked out"))
+        assert signin.SigninStore(tmp_path).people() == []
+    monkeypatch.setattr(signin, "SCRYPT_N", signin.SCRYPT_N * 2)  # a dearer password: the stand-in costs as much, or a miss would be told by its time
+    assert signin.SigninStore(tmp_path)._nobody.split("$")[1] == str(signin.SCRYPT_N)
+
+
 def test_every_route_asks_for_a_session(app: Any) -> None:
     everything = set(walk(app.routes))
     assert len(everything) > 120 and ("/crew/spaces/{space_id}/events", "GET") in everything

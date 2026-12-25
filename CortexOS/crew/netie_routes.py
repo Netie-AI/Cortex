@@ -31,7 +31,6 @@ from CortexOS.crew import (
     netie_brain,
     netie_loop,
     questions,
-    secret_mask,
     team_room,
 )
 from CortexOS.crew import llm as llm_mod
@@ -315,7 +314,7 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
         """``talks``: the room of everyone, where Netie stays out of what people write to each other."""
         brain = netie_loop.current().brain
         writers = brain.writers(space)
-        later, soon = {m["id"] for m in unread(space)}, {m["id"] for m in chat.next.rows(space)}
+        later, soon, shared = {m["id"] for m in unread(space)}, {m["id"] for m in chat.next.rows(space)}, data.room_of(space) == "company"
         noted: dict[str, list[dict[str, Any]]] = {}
         for r in brain.rows("SELECT id, text, source_ref, state FROM known WHERE source = 'said' AND state = 'live'"):
             noted.setdefault(r["source_ref"], []).append({"id": r["id"], "text": r["text"]})
@@ -336,7 +335,8 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
                 if sent := _SENT.search(row["text"]):
                     from CortexOS.crew import docs_routes  # it imports this module
 
-                    row |= {"text": (row["text"][: sent.start()] + row["text"][sent.end() :]).strip(), "sent": docs_routes.files_named(sent.group(1).split(", "))}
+                    names = sent.group(1).split(", ")  # a file sent in a private chat is in that chat only
+                    row |= {"text": (row["text"][: sent.start()] + row["text"][sent.end() :]).strip(), "sent": docs_routes.files_named(names) if shared else [{"name": n.split("/")[-1], "id": "", "path": n} for n in names]}
                 if talks and aside(m):
                     row["quiet"] = True  # Netie stayed out of it, and whoever wrote it may ask it after all
                 if m["id"] in soon:
@@ -408,7 +408,7 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
         with _plain_errors():
             me = person()
             space, private = space_for(thread, me)
-            loop, here = netie_loop.current(), people(crew.settings.data_dir) if several(crew.settings.data_dir) else []
+            loop, here = netie_loop.current(), several(crew.settings.data_dir)
             mine = data.own_chat(me.id, make=False) if here and me.role != "viewer" else ""
             since = (loop.brain.clock().astimezone(timezone.utc) - timedelta(days=7)).isoformat()
             cards = [c for c in loop.cards(me) if c["private"] == private and (c["state"] == "ready" or (c["ended_at"] or "") > since) and c["shown_at"]]
@@ -419,15 +419,16 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             return {
                 "run_id": run_id, "elapsed": helper_chat.elapsed(run), "next": waiting(space, me), "seen": chat.seen(me.id, space), "seq": crew.store.max_seq(space),
                 "asks": [team_room.ask_view(c, names.get(str(c.get("agent_id")), NETIE), NETIE) for c in crew.store.pending_confirms(space)],
-                "space_id": space, "private": private, "own": space == mine, "several": bool(here), "me": {"name": me.name, "alone": me.id == ALONE},
-                "people": [p["name"] for p in here] or [n for n in loop.brain.names() if n != ALONE],
-                "messages": messages(space, me, bool(here) and not private), "cards": [] if private and not cards else cards, "doing": doing(space) or (f"Preparing {loop.doing}" if loop.busy(me) and bool(loop.doing_for) == private else ""), "steps": steps(space), "helpers": helpers, "questions": questions.store_for(crew.settings.data_dir).of(space),
+                "space_id": space, "private": private, "own": space == mine, "several": here, "me": {"name": me.name, "alone": me.id == ALONE},
+                # Who can open the room of everyone: without the Money right all of Chat is closed (access.py).
+                "people": [p["name"] for p in people(crew.settings.data_dir) if p["money"]] if here else [n for n in loop.brain.names() if n != ALONE],
+                "messages": messages(space, me, here and not private), "cards": [] if private and not cards else cards, "doing": doing(space) or (f"Preparing {loop.doing}" if loop.busy(me) and bool(loop.doing_for) == private else ""), "steps": steps(space), "helpers": helpers, "questions": questions.store_for(crew.settings.data_dir).of(space),
                 "threads": [t for t in data.rooms(me.id) if t["id"] != mine], "model_ok": active_provider() is not None,
             }  # fmt: skip
 
     @router.post("/room", status_code=201)
     async def write(body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
-        text = secret_mask.mask(str(body.get("text") or "").strip()).text  # before anything keeps it
+        text = str(body.get("text") or "").strip()
         if not text:
             raise HTTPException(422, "Please type a message.")
         if len(text) > TEXT_CHARS:

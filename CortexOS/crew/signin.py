@@ -40,6 +40,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -257,6 +258,13 @@ def hash_password(password: str) -> str:
     return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${salt.hex()}${made.hex()}"
 
 
+@lru_cache(maxsize=4)
+def _nobodys_password(*_cost: int) -> str:
+    """Checked when no such person exists, so both answers take the same time. Made once for each cost of a password, because it
+    costs as much as a sign-in, and many parts open the store only to read a name. On a small server that was two seconds for each look."""
+    return hash_password(secrets.token_hex(16))
+
+
 def check_password(password: str, kept: str) -> bool:
     _, n, r, p, salt, made = kept.split("$")
     with _HASHING:
@@ -339,8 +347,7 @@ class SigninStore:
         self.slow = Slowdown()
         #: Goes up with every change here, so an open stream knows to look again.
         self.changes = 0
-        # Checked when no such person exists, so both answers take the same time.
-        self._nobody = hash_password(secrets.token_hex(16))
+        self._nobody = _nobodys_password(SCRYPT_N, SCRYPT_R, SCRYPT_P)
         if not self.path.exists():
             self.dir.mkdir(parents=True, exist_ok=True)
             try:

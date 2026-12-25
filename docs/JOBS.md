@@ -113,7 +113,7 @@ POST   /crew/jobs/{id}/notes           {notes: [{step, file, where, text}]} -> J
 POST   /crew/jobs/{id}/accept          -> Job
 POST   /crew/jobs/{id}/again           -> Job       every step that did not finish, once more, with one press
 POST   /crew/jobs/{id}/steps/{key}/stop | again | pass     -> Job       pass: "it is fine", when the checker is not sure
-POST   /crew/jobs/{id}/steps/{key}/tell                    {text} -> Job
+POST   /crew/jobs/{id}/steps/{key}/tell                    {text} -> Job       at work: heard at once. After that, or when the checker is not sure about it: the same helper goes on with it
 POST   /crew/jobs/{id}/steps/{key}/pick                    {n} -> Job       race, or an earlier version
 GET    /crew/jobs/next                 {ref, title, kind, open} | null       the next thing that needs this person
 GET    /crew/jobs/events               a bell: event `job`, data {id, state}. Never the content

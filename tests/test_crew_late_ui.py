@@ -29,8 +29,16 @@ class Slow:
     """Holds the answer to one question until ``go``."""
 
     def __init__(self, page: Any, words: str, method: str = "GET") -> None:
-        self.page, self.held, self.free = page, [], False
-        page.route(lambda url: words in url.replace("%2F", "/"), lambda r: r.continue_() if self.free or r.request.method != method else self.held.append(r))
+        self.page, self.held, self.free, self.method = page, [], False, method
+        page.route(lambda url: words in url.replace("%2F", "/"), self.take)
+
+    def take(self, route: Any) -> None:
+        if self.free or route.request.method != self.method:
+            route.continue_()
+        elif "/crew/pack" in route.request.url:  # several questions in one packet: refused, so that each is asked by itself and only this one waits
+            route.fulfill(status=503, body="")
+        else:
+            self.held.append(route)
 
     def asked(self) -> None:
         for _ in range(100):
@@ -75,6 +83,21 @@ def test_a_flow_that_is_drawn_after_one_left_is_told_and_opens_with_a_press(app:
     page.click("#said >> text=Open")
     page.wait_for_selector(".page--flows .fw-card")
     assert page.evaluate("location.hash").startswith("#/flows/")
+
+
+def test_the_page_of_flows_stands_before_the_ready_made_ones_come(app: Joined, browser: Any) -> None:  # noqa: F811
+    """They are worked out from the business data. The whole page waited for them, seconds of grey bars."""
+    seen = Seen(app, browser, app.owner)
+    page = seen.go("#/today", ".q li[data-id]")
+    slow = Slow(page, "/flows/ready")
+    page.evaluate("location.hash = '#/flows'")
+    page.wait_for_selector(".page--flows textarea")
+    slow.asked()
+    top = page.locator(".page--flows textarea").bounding_box()
+    assert page.locator(".page--flows .fw-row").count() == 0
+    slow.go()
+    page.wait_for_selector(".page--flows .fw-row >> text=Take it")
+    assert page.locator(".page--flows textarea").bounding_box() == top and seen.wrong == [], "nothing moves away for them"
 
 
 def test_whoever_stays_is_taken_to_what_came_of_it(app: Joined, browser: Any) -> None:  # noqa: F811

@@ -67,8 +67,8 @@
   const HELD = "!";   /* after a key: words that waited for the connection when the app was closed. They come back in the box */
   const Drafts = (() => {
     const KEY = "netie:drafts", me = () => String(Co.access?.id || ""), store = (v) => { try { if (v) localStorage.setItem(KEY, v); else localStorage.removeItem(KEY); } catch { /* a private window keeps them until it is closed */ } }; let all = null, whose = null, wait = 0;
-    const read = () => { if (all && whose === me()) return all; whose = me(); all = {}; try { const v = JSON.parse(localStorage.getItem(KEY) || "null"); if (v?.who === whose) all = v.of || {}; else if (v) store(""); } catch { /* unreadable, so there are none */ } for (const k of Object.keys(all).filter((x) => x.endsWith(HELD))) { const to = k.slice(0, -1); all[to] = [all[k], all[to]].filter(Boolean).join("\n\n"); delete all[k]; } return all; };
-    const keep = () => { clearTimeout(wait); wait = 0; const of = Object.entries(read()).slice(-40); store(of.length ? JSON.stringify({ who: whose, of: Object.fromEntries(of) }) : ""); };
+    const read = () => { if (all && whose === me()) return all; whose = me(); all = {}; try { const v = JSON.parse(localStorage.getItem(KEY) || "null"); if (v?.who === whose) all = v.of || {}; else if (v && Co.access !== undefined) store(""); } catch { /* unreadable, so there are none */ } for (const k of Object.keys(all).filter((x) => x.endsWith(HELD))) { const to = k.slice(0, -1); all[to] = [all[k], all[to]].filter(Boolean).join("\n\n"); delete all[k]; } return all; };
+    const keep = () => { clearTimeout(wait); wait = 0; if (Co.access === undefined) return; const of = Object.entries(read()).slice(-40); store(of.length ? JSON.stringify({ who: whose, of: Object.fromEntries(of) }) : ""); };
     addEventListener("pagehide", () => { if (wait) keep(); });
     return { get: (k) => read()[k] || "", set(k, v) { const a = read(); if ((a[k] || "") === v) return; delete a[k]; if (v.trim()) a[k] = v; clearTimeout(wait); wait = setTimeout(keep, 300); } };
   })();
@@ -99,7 +99,7 @@
   /* ---- the paper ---- */
   const GAP = 14, WAITS = '.ask-y:not([data-state]), .ask-q[data-state="open"]';
   class Log {
-    /* older(): called when the person comes near the top. end(): the newest line is in sight */
+    /* older(): called when the person comes near the top, and says whether something came. end(): the newest line is in sight */
     constructor({ cls, label, older, end }) {
       Object.assign(this, { older, end, pinned: true, head: null, tail: null, fresh: 0, mark: null, back: null, waits: false, was: 0, high: 0, sized: 0, put_: -1 });
       this.pad = h("i", { class: "say-pad", "aria-hidden": "true" }); this.in = h("div", { class: "say-in" }, this.pad);
@@ -136,13 +136,15 @@
       else if (this.mark?.el.isConnected) { const by = this.mark.el.offsetTop - this.mark.top; if (by) { this.to(this.box.scrollTop + by); this.mark.top += by; } }
       this.note();
     }
-    /* The first line in sight, to come back to it when something above it grows. */
-    hold() { const top = this.box.scrollTop, kids = this.in.children; let a = 0, b = kids.length - 2; if (b < 0) { this.mark = null; return; } while (a < b) { const m = (a + b) >> 1; if (kids[m].offsetTop + kids[m].offsetHeight > top) b = m; else a = m + 1; } this.mark = { el: kids[a], top: kids[a].offsetTop, in: top - kids[a].offsetTop }; }
+    /* The first line in sight, to come back to it when something above it grows. A day and "Older messages" are no line: they move up when older ones come. */
+    hold() { const top = this.box.scrollTop, kids = this.in.children; let a = 0, b = kids.length - 2; if (b < 0) { this.mark = null; return; } while (a < b) { const m = (a + b) >> 1; if (kids[m].offsetTop + kids[m].offsetHeight > top) b = m; else a = m + 1; } while (a < kids.length - 2 && kids[a].matches(".ms-day, .ms-older")) a++; this.mark = { el: kids[a], top: kids[a].offsetTop, in: top - kids[a].offsetTop }; }
     moved(own) {
       if (!own && this.box.scrollTop < this.was - 4) this.waits = false; this.was = this.box.scrollTop;   /* waits: sent something and stayed to read the answer */
       if (!own) { this.put_ = -1; this.pinned = this.atEnd(); } if (this.back && Math.abs(this.box.scrollTop - this.back.at) > 60) this.back = null; if (this.pinned) { this.fresh = 0; this.end?.(); } this.hold(); this.note();
-      if (this.box.scrollTop < 900 && this.older && !this.busy) { this.busy = true; Promise.resolve(this.older()).catch(() => {}).finally(() => { this.busy = false; }); }
+      this.near();
     }
+    /* Near the top, what was said before is fetched. older() says whether something came, and then it is asked again: at the top nothing can be scrolled, so nobody else asks. */
+    near() { if (this.box.scrollTop >= 900 || !this.older || this.busy) return; this.busy = true; Promise.resolve(this.older()).catch(() => false).then((came) => { this.busy = false; if (came) this.near(); }); }
     follow() { this.pinned = true; this.tail = null; this.settle(); }
     /* To a line of the talk, such as where the unread part begins. */
     show(el) { const top = el.offsetTop - GAP; this.pinned = false; this.head = null; this.to(Math.min(top, this.last)); this.moved(); }
@@ -297,7 +299,11 @@
       const full = !!this.text.value.trim() || this.files.length > 0, works = !!this.o.works?.();
       this.halt.hidden = !works; this.halt.classList.toggle("is-small", full); this.go.hidden = works && !full; this.go.classList.toggle("is-on", full); this.go.setAttribute("aria-label", works ? "Send, it reads it next" : "Send"); if (this.mic) this.mic.hidden = full && phone() && !this.ear;
     }
-    keep() { Drafts.set(this.o.key, this.text.value); }
+    keep() { Drafts.set(this.o.key, this.text.value); for (const t of doc.querySelectorAll(".say-box textarea")) { const b = BOXES.get(t); if (b && b !== this && b.o.key === this.o.key) b.same(); } }
+    /* The page and the panel can be the same chat, and then the same half-written words are in both. */
+    same() { const words = Drafts.get(this.o.key); if (words === this.text.value) return; this.text.value = words; this.grow(); }
+    /* Another chat has this box now: its own half-written words come into it, and a file that was put here for the chat before does not go along. */
+    turn() { this.files = []; this.about = ""; this.same(); this.with_(); }
     fill(text, { add = false } = {}) { const had = this.text.value.trimEnd(); this.text.value = add && had ? had + "\n" + text : text; this.keep(); this.grow(); this.text.focus({ preventScroll: true }); this.text.setSelectionRange(this.text.value.length, this.text.value.length); this.text.dispatchEvent(new Event("input", { bubbles: true })); }
     quote(text) { this.about = text; this.with_(); if (text) this.text.focus({ preventScroll: true }); }
     add(files) {

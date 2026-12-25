@@ -455,8 +455,11 @@ class Jobs:
                 if (helper := self.crew.store.get_agent(agent)) is not None:
                     await self.crew.runtime.on_user_message(job["room"], said, to_agent=helper)
             self.ring(job["id"])
-        elif job["stage"] == GOING and step["state"] in {WAITING, WORKING, CHECKING}:
+        elif job["stage"] == GOING and step["state"] in {WAITING, WORKING, CHECKING, NEEDS_YOU}:
             self.db.add_notes(job["id"], [{"step": key, "file": "", "where": "", "text": said}], me.id, me.name)
+            if step["state"] == NEEDS_YOU:  # it waited for this, also while others are at work
+                self._note(me, "sent a step of a job back", job)
+                self._redo(job, me, {key})
             self.ring(job["id"])
         else:
             self.notes(job, me, [{"step": key, "text": said}])
