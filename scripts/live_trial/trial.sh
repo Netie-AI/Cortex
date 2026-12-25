@@ -54,9 +54,10 @@ echo "== back to the old image on the same data"
 docker run --rm --name team-crew-driver --network none --user 1200:1200 -v $BASE/livecopy:/data --entrypoint python $NEW -c 'import json,pathlib; p=pathlib.Path("/data/mcp_servers.json"); p.write_text(json.dumps([x for x in json.loads(p.read_text()) if x["name"]!="post"]))'
 app $OLD 1; browse old
 echo "== old image, sign-in off (the live rollback)"; app $OLD 0; browse off
-docker run --rm --name team-crew-driver --network none -v $BASE/livecopy:/data:ro --entrypoint python $NEW -c '
+docker stop team-crew-live >/dev/null  # a database in use cannot be checked through a read-only mount
+docker run --rm --name team-crew-driver --network none --user 1200:1200 -v $BASE/livecopy:/data --entrypoint python $NEW -c '
 import sqlite3,glob
-bad=[p for p in glob.glob("/data/**/*.db",recursive=True) if sqlite3.connect("file:%s?mode=ro"%p,uri=True).execute("pragma quick_check").fetchone()[0]!="ok"]
+bad=[p for p in glob.glob("/data/**/*.db",recursive=True) if sqlite3.connect(p).execute("pragma quick_check").fetchone()[0]!="ok"]
 print("integrity: %d databases, bad %s" % (len(glob.glob("/data/**/*.db",recursive=True)), bad))'
 docker logs team-crew-live 2>&1 | grep -ciE "traceback" || true
 clean
