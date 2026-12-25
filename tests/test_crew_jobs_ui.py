@@ -533,9 +533,17 @@ def test_a_step_is_added_taken_out_and_brought_back(world: World, open_: Any) ->
     assert page.locator(".jb-add").count() == 0, "a plan has six steps at most"
 
 
+HAND = """() => { window.hand = {}; for (const k of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'dragstart', 'selectstart', 'lostpointercapture'])
+  addEventListener(k, (e) => { const x = window.hand[k] ||= [0]; x[0]++; x[1] = `${e.pointerType || ''} ${Math.round(e.clientX)},${Math.round(e.clientY)} on ${e.target.className || e.target.nodeName}`; }, true); }"""
+HELD = """() => { const of = (q) => [...document.querySelectorAll(q)].map((x) => x.className + ' ' + Math.round(x.getBoundingClientRect().top)); return JSON.stringify({ hand: window.hand, held: of('.is-held'), aim: of('.is-aim'),
+  waves: of('.jb-wave'), gaps: of('.jb-gap'), moving: !!document.querySelector('.is-moving') }); }"""
+
+
 def test_a_step_is_moved_by_keys_and_by_hand(world: World, open_: Any) -> None:
+    """HELD says what the hand did when a browser that is not here holds nothing."""
     s = open_()
     page = s.job("plan", ".jb-st")
+    page.evaluate(HAND)
     page.focus('[data-k="num-web"]')
     page.keyboard.press("ArrowDown")  # beside the table: at the same time
     s.until("() => document.querySelectorAll('.jb-wave')[1]?.querySelectorAll('.jb-st').length === 2")
@@ -551,7 +559,8 @@ def test_a_step_is_moved_by_keys_and_by_hand(world: World, open_: Any) -> None:
     page.mouse.down()
     page.mouse.move(grip["x"] + 40, grip["y"] - 60, steps=4)
     page.mouse.move(top["x"] + 40, top["y"] - 6, steps=8)
-    assert page.locator(".jb-gap.is-aim").count() == 1 and page.locator(".jb-st.is-held").count() == 1
+    page.wait_for_timeout(100)
+    assert page.locator(".jb-gap.is-aim").count() == 1 and page.locator(".jb-st.is-held").count() == 1, page.evaluate(HELD)
     page.mouse.up()
     s.until("() => document.querySelectorAll('.jb-wave').length === 3 && document.querySelector('.jb-st__t').textContent === 'A letter to our supplier'")
     # as quickly as a hand can, and in a browser that has drawn nothing meanwhile: what counts is where the hand let go
@@ -561,7 +570,8 @@ def test_a_step_is_moved_by_keys_and_by_hand(world: World, open_: Any) -> None:
     page.mouse.down()
     page.mouse.move(grip["x"] + 30, grip["y"] + 30)
     page.mouse.move(low["x"] + 40, low["y"] + low["height"] + 9)
-    assert page.locator('.jb-gap.is-aim[data-gap="3"]').count() == 1
+    page.wait_for_timeout(100)
+    assert page.locator('.jb-gap.is-aim[data-gap="3"]').count() == 1, page.evaluate(HELD)
     page.mouse.up()
     s.until("() => [...document.querySelectorAll('.jb-st__t')].at(-1).textContent === 'A letter to our supplier'")
     # and Escape puts it back
@@ -1459,6 +1469,9 @@ def test_two_hundred_jobs_are_a_page_and_not_a_wall(world: World, open_: Any) ->
     assert sum(counts.values()) == 211 and page.locator(".jb-card").count() <= 30 * 3 + 10
     more = page.locator('.jb-group[data-lane="over"] .jb-more')
     assert more.inner_text() == "Show 30 more"
+    tops = page.evaluate("""async () => { const m = document.querySelector('.jb-group[data-lane="over"] .jb-more'), out = []; m.scrollIntoView({ block: 'center' });
+      for (let i = 0; i < 15; i++) { out.push(Math.round(m.getBoundingClientRect().top)); await new Promise((r) => setTimeout(r, 40)); } return out; }""")
+    assert max(tops) - min(tops) < 160, f"after a jump to the end the cards on the way got another height, and the button went away under the finger: {tops}"
     more.click()
     s.until("() => document.querySelectorAll('.jb-group[data-lane=over] .jb-card').length === 40")
     page.fill('[data-k="jb-q"]', "row 137")
@@ -1600,7 +1613,8 @@ def test_the_shared_pieces_stand_on_any_page(world: World, open_: Any) -> None:
     page.evaluate("""(id) => { const box = document.createElement('div'); box.id = 'mine'; box.style.width = '320px'; document.querySelector('.page__in').prepend(box);
       box.append(Co.jobCard(id, { small: true }), Co.jobs.state('ready')); window.got = [Co.jobs.state('failed').word, Co.jobs.state('ready').icon.dataset.st]; }""", world.made.month)
     page.wait_for_selector("#mine .jb-card__t:has-text('Close November for the shop')")
-    assert page.evaluate("window.got") == ["Not finished", "ready"] and "Stock Checker is comparing each product with its level" in page.inner_text("#mine")
+    assert page.evaluate("window.got") == ["Not finished", "ready"]
+    assert "Stock Checker is comparing each product with its level" in page.text_content("#mine")  # a small card shows one line of it, and Safari's innerText is only what is shown
     world.jobs.run(8)
     s.until("() => !document.querySelector('#mine .jb-card__now').textContent.includes('comparing')")  # it keeps itself up to date
     page.evaluate("Co.jobs.make('Order the grout', { mode: 'race' })")
