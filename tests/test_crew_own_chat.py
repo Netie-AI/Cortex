@@ -240,8 +240,19 @@ def test_a_line_asked_while_netie_works_waits_in_its_place(fresh: Joined) -> Non
     ok(app.ann.post("/crew/netie/room", json={"text": "Netie, good morning"}), 201)
     ok(app.ben.post("/crew/netie/room/ask", json={"id": line}), 201)
     view = room(app.ben)
-    assert said(view)[0] == "Which customers pay late?" and view["next"] == []  # it stands where it was said
+    assert said(view)[0] == "Which customers pay late?" and view["messages"][0]["waits"] and view["next"] == []  # it stands where it was said
     app.until(lambda: "Kasturi does." in said(room(app.ben)))
+    view = room(app.ben)
+    assert said(view)[1:] == ["Netie, good morning", "Good morning.", "Kasturi does."] and not any(m.get("waits") for m in view["messages"])
+
+
+def test_two_people_who_ask_at_once_both_get_their_answer(fresh: Joined) -> None:
+    app = fresh
+    app.model.slow, app.model.room = 0.6, ["Kasturi pays late.", "Bolts are low."]
+    ok(app.ann.post("/crew/netie/room", json={"text": "Netie, who pays late?"}), 201)
+    ok(app.ben.post("/crew/netie/room", json={"text": "@Netie what is low?"}), 201)  # it writes the first answer just now
+    app.until(lambda: "Bolts are low." in said(room(app.ben)))
+    assert said(room(app.ann)) == ["Netie, who pays late?", "Kasturi pays late.", "@Netie what is low?", "Bolts are low."]
 
 
 def test_a_password_in_a_line_to_everyone_is_covered_too(fresh: Joined) -> None:

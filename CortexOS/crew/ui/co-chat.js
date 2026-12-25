@@ -267,7 +267,7 @@
     drawTop() {
       const v = this.view, all = nameOf(this.key) === "Everyone", people = v && !v.me.alone ? [...new Set([v.me.name, ...v.people])].filter((n) => n !== "person") : [], st = v?.asks?.length ? "needs_you" : v?.doing ? "working" : "", some = people.length > 4 ? `${people.slice(0, 3).join(", ")} and ${people.length - 3} more` : people.join(", ");
       const line = st ? "" : this.thread ? "Only you see this" : all ? readers(v) : people.length > 1 && Co.edition !== "personal" ? some : "Asks before anything leaves " + (Co.edition === "personal" ? "your computer" : "the company");
-      const was = JSON.stringify([st, line, !!side, all]); if (this.was === was) return; this.was = was; this.name = nameOf(this.key); this.el.setAttribute("aria-label", all ? "Everyone" : "Chat with Netie"); this.face = all ? h("span", { class: "ms-all" }, icon("helpers")) : Look.face("still", { size: 32, live: true });
+      const was = JSON.stringify([st, line, !!side, all]); if (this.was === was) return; this.was = was; this.name = nameOf(this.key); this.el.setAttribute("aria-label", all ? "Everyone" : "Chat with Netie"); this.face = all ? h("span", { class: "ms-all" }, icon("helpers")) : this.tile ||= Look.face("still", { size: 32, live: true });
       this.top.replaceChildren(h("a", { class: "icon ms-back", href: "#/messages", "aria-label": "Back to the chats" }, icon("back")), nameBtn(this, this.face, this.key.startsWith("netie/t/") ? "Netie, private" : this.name, st, line));
     }
     get log() { return this.talk.log; } get own() { return this.talk.own; }
