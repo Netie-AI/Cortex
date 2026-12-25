@@ -222,7 +222,8 @@ def test_the_list_begins_with_what_needs_this_person(world: World, open_: Any) -
     assert lines["Compare tile prices with three suppliers"] == ["Our own prices and prices of the three, then one table, side by side, then a letter to our supplier", "Start"]
     assert lines["Close November for the shop"] == ["Stock Checker is comparing each product with its level", ""]
     assert lines["Slides for Monday's sales meeting"] == ["Checked, 12 figures, 2 files", "Look"]
-    assert lines["Read the old invoices"][1] == "Look" and lines["The safety sheet in Malay"] == ["keselamatan.md", ""]
+    assert lines["Read the old invoices"] == ["scan-04.pdf could not be read. It is a picture without words.", "Try again"]
+    assert lines["The safety sheet in Malay"] == ["keselamatan.md", ""] and lines["A list of all suppliers"] == ["What was made is kept", "Go on"]
     # the steps as marks: a ground under what runs at the same time, and words for who listens
     month = page.locator(".jb-card", has_text="Close November for the shop")
     assert month.locator(".jb-line__w").evaluate_all("xs => xs.map((w) => [w.className.includes('is-many'), [...w.children].map((m) => m.dataset.st)])") == [[True, ["done", "working", "checking"]], [False, ["waiting"]]]
@@ -602,10 +603,9 @@ def test_a_question_and_an_approval_are_answered_on_the_job(world: World, open_:
     s = open_()
     page = s.go(f"jobs/{job['id']}", ".jb-ask")
     assert page.locator(".jb-ask").count() == 2 and page.inner_text(".jb-lead").startswith("Needs you") and "Which date counts?" not in page.inner_text(".jb-lead")
-    assert s.texts(".jb-ask__w") == ["Writer\nAsk around", "Stock Checker\nOpen the page"] or [x.replace("\n", " ") for x in s.texts(".jb-ask__w")] == ["Writer Ask around", "Stock Checker Open the page"]
+    assert words(s.texts(".jb-ask__w")) == ["Writer Ask around", "Stock Checker Open the page"]
     page.keyboard.press("2")  # the second choice of the one on top
     s.until("() => document.querySelectorAll('.jb-ask').length === 1")
-    assert world.owner.get("/crew/questions?limit=5").status_code in {200, 404, 422}
     page.click(".jb-ask .btn--main:has-text('Allow')")
     s.until("() => document.querySelectorAll('.jb-ask').length === 0")
     page.wait_for_selector('.jb-row[data-key="a"][data-st="working"]')
@@ -758,20 +758,70 @@ def test_accepting_ends_in_the_next_thing_or_in_all_clear(world: World, open_: A
 def test_what_broke_off_waits_for_a_look_once_and_can_run_again(world: World, open_: Any) -> None:
     s = open_()
     page = s.go("jobs")
-    page.click(f'[data-k="do{world.made.failed}"]')
+    page.click(".jb-card__t:has-text('Read the old invoices')")
     page.wait_for_selector(".jb-foot:not([hidden])")
-    assert "scan-04.pdf could not be read." in page.inner_text(".jb-lead") and page.locator(".btn--main:visible").all_inner_texts() == ["Try again"]
+    assert page.inner_text(".jb-lead").count("scan-04.pdf could not be read.") == 1 and "Broke off" in page.inner_text(".jb-row") and "scan-04" not in page.inner_text(".jb-row")
+    assert page.locator(".btn--main:visible").all_inner_texts() == ["Try again"]
     page.go_back()
     page.wait_for_selector(".jb-card")
     over = page.eval_on_selector_all(".jb-group", GROUPS)
     assert "Read the old invoices" not in over[0][1] and "Read the old invoices" in over[-1][1], "it was looked at and still asks"
-    page = s.job("failed", '[data-k="jb-again"]')
+    page.click(f'[data-k="do{world.made.failed}"]')  # from the list too
+    s.until("() => [...document.querySelectorAll('.jb-group[data-lane=run] .jb-card__t')].some((a) => a.textContent === 'Read the old invoices')")
+    assert world.sent("again") == [{"step": "scan"}] and page.evaluate("location.hash") == "#/jobs"
+
+
+def test_a_stopped_job_goes_on_from_where_it_was(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.job("month", ".jb-row")
+    page.click(".jb-head .btn:has-text('Stop')")
+    page.wait_for_selector('.jb-foot[data-mode="again"]')
+    assert len(world.sent("stop")) == 1 and page.inner_text(".jb-lead").startswith("Stopped") and page.get_attribute('.jb-row[data-key="sales"]', "data-st") == "done"
+    assert page.locator(".btn--main:visible").all_inner_texts() == ["Go on"]
     page.click('[data-k="jb-again"]')
-    page.wait_for_selector('.jb-row[data-st="working"]')
-    page = s.job("stopped", '[data-k="jb-again"]:has-text("Go on")')
+    page.wait_for_selector('.jb-row[data-key="stock"][data-st="working"]')
+    assert world.sent("start") == [{"seal": world.row(world.made.month)["seal"]}] and page.get_attribute('.jb-row[data-key="sales"]', "data-st") == "done" and page.locator(".jb-foot").is_hidden()
+
+
+def words(texts: list[str]) -> list[str]:
+    return [" ".join(x.split()) for x in texts]
+
+
+def test_two_steps_that_broke_off_for_one_reason_say_it_once(world: World, open_: Any) -> None:
+    jobs, gone = world.jobs, "The AI model or a tool stopped answering."
+    job = jobs.add("The old invoices", "failed", [jobs.step("a", "Read them", "Writer", "a.md", "Read.", state="failed", why=gone, at=(4, 3)), jobs.step("b", "Add them up", "Stock Checker", "b.csv", "Add.", state="failed", why=gone, at=(4, 3))])
+    s = open_()
+    page = s.go(f"jobs/{job['id']}", ".jb-row")
+    assert page.inner_text(".page--job").count(gone) == 1 and words(s.texts(".jb-row__n")) == ["Writer Broke off", "Stock Checker Broke off"]
     page.click('[data-k="jb-again"]')
-    page.wait_for_selector('.jb-row[data-key="a"][data-st="working"]')
-    assert world.sent("again") == [{"step": "scan"}, {"step": "a"}]
+    page.wait_for_selector('.jb-row[data-key="b"][data-st="working"]')
+    assert world.sent("again") == [{"step": "a"}, {"step": "b"}]
+    with jobs.lock:
+        for one, why in zip(job["steps"], ("The first reason.", "The second reason."), strict=True):
+            one.update(state="failed", why=why)
+        job.update(state="failed")
+    page.reload()
+    page.wait_for_selector(".jb-row")
+    assert "2 steps broke off" in page.inner_text(".jb-lead") and "The first reason." in page.inner_text('.jb-row[data-key="a"]') and "The second reason." in page.inner_text('.jb-row[data-key="b"]')
+
+
+def test_two_doubts_say_which_step_they_are_about(world: World, open_: Any) -> None:
+    jobs = world.jobs
+    shelf = jobs.shelf("Two doubts")
+    job = jobs.add("New prices", "working", [
+        jobs.step("a", "Read what is there", "Writer", "there.md", "Read.", state="needs_you", files=[shelf.text("there.md", "# What is there\n\nSeven rows.\n")], unsure=("Seven rows have no source.",), at=(4, 3)),
+        jobs.step("b", "Work it out", "Stock Checker", "prices.csv", "Work.", state="needs_you", files=[shelf.text("prices.csv", "code,price\nA,1.50\nB,2.50\n")], unsure=("Seven rows have no source.",), at=(4, 3)),
+    ], shelf.room)  # fmt: skip
+    s = open_()
+    page = s.go(f"jobs/{job['id']}", ".jb-odd")
+    assert words(s.texts(".jb-odd__s")) == ["Read what is there there.md", "Work it out prices.csv"]
+    assert page.locator(".btn--main:visible").all_inner_texts() == ["It is fine"], "one of them is green"
+    page.wait_for_selector(".jb-text h3:has-text('What is there')")  # a heading of the file looks like one
+    page.click(".jb-odd__s button:has-text('prices.csv')")
+    page.wait_for_selector(".jb-table td:has-text('2.50')")
+    page.click(".jb-odd >> nth=1 >> button:has-text('It is fine')")
+    s.until("() => document.querySelectorAll('.jb-odd').length === 1")
+    assert world.sent("pass") == [{"step": "b"}] and page.locator(".btn--main:visible").all_inner_texts() == ["It is fine"]
 
 
 # -- who, and how -----------------------------------------------------------------------------
@@ -785,7 +835,7 @@ def test_a_viewer_sees_everything_and_presses_nothing(world: World, open_: Any) 
         page = s.job(name)
         page.wait_for_selector(".jb-st, .jb-row")
         assert page.locator(".jb-foot").is_hidden(), name
-        assert not [x for x in s.texts(".page--job button") if x in {"Start", "Stop", "Accept", "Comment", "It is fine", "Send back", "Use this one", "Try again", "Add a step", "Allow", "Send answer"}], name
+        assert not [x for x in s.texts(".page--job button") if x in {"Start", "Stop", "Accept", "Comment", "It is fine", "Send back", "Use this one", "Try again", "Go on", "Add a step", "Allow", "Send answer"}], name
     page = s.job("plan", ".jb-st")
     assert page.locator("button.jb-num, button.jb-who, button.jb-st__t").count() == 0
     page = s.job("month", ".jb-panel:not([hidden])", step="stock")

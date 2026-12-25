@@ -6,7 +6,7 @@
    What a helper, a file or another app wrote goes in as text nodes only. */
 (() => {
   const { h, svg, btn, api } = Co, enc = encodeURIComponent, doc = document, $ = (id) => doc.getElementById(id), icon = Look.icon;
-  const { state: stateOf, line, next, on, make, WORD, kit } = Co.jobs, { phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, begin, Card, EMPTY, DRAFT } = kit;
+  const { state: stateOf, line, next, on, make, WORD, kit } = Co.jobs, { phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn } = kit;
   /* What needs a width or a scroll waits until the shell has put the page on the screen. */
   const once = (el, fn, tries = 240) => requestAnimationFrame(() => el.isConnected ? fn() : tries && once(el, fn, tries - 1));
 
@@ -153,6 +153,13 @@
     if (f.path) { const d = await api(`/bots/${enc(room)}/preview?path=${enc(f.path)}`); return d.kind === "table" ? { ...d, total: d.rows.length } : d.kind === "text" ? d : { kind: "page" }; }
     const id = f.url.split("/").pop(), d = await api(`/docs/files/${f.url.startsWith("/crew/docs/") ? "own" : "made"}-${enc(id)}/view`).catch(() => null), s = d?.sheets?.[0]; return s?.rows?.length ? { kind: "table", columns: s.rows[0], rows: s.rows.slice(1), total: s.total - 1, truncated: s.total > s.rows.length } : { kind: "page" };
   }
+  /* A text file as a page: a heading looks like one, the rest as in a chat. It is shown as it was written, so no name in it turns
+     into a link later, under the finger that marks it. */
+  function leaf(text) {
+    const out = [], had = []; let code = false; const flush = () => { if (had.some((l) => l.trim())) out.push(...Co.rich(had.join("\n"), true)); had.length = 0; };
+    for (const l of String(text || "").replace(/\r/g, "").split("\n")) { if (/^\s*```/.test(l)) code = !code; const m = !code && /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(l); if (!m) { had.push(l); continue; } flush(); out.push(h(m[1].length < 2 ? "h3" : "h4", {}, [...(Co.rich(m[2], true)[0]?.childNodes || [])])); }
+    flush(); return out;
+  }
   class Paper {
     /* picked(spot): somebody chose a place in it. Without it the file can only be read. */
     constructor(picked) {
@@ -169,7 +176,7 @@
     }
     async open(f, stamps = "") {
       this.file = f; for (const b of this.tabs.children) { const is = b.dataset.f === keyOf(f); b.setAttribute("aria-selected", String(is)); b.tabIndex = is ? 0 : -1; }
-      const key = [keyOf(f), f.size, stamps].join("|"); if (this.key === key) return; const other = this.key?.split("|")[0] !== keyOf(f); this.key = key;
+      const key = [keyOf(f), f.size, stamps].join("|"); if (this.key === key) return; clearTimeout(this.s); const other = this.key?.split("|")[0] !== keyOf(f); this.key = key;
       part(this.head, [f.name, f.size, this.files.length], () => [h("span", { class: "jb-paper__n" }, this.files.length < 2 && h("b", {}, f.name), h("small", {}, [KIND[f.kind] || "File", size(f.size)].filter(Boolean).join(", "))), tool("open", `Open ${f.name}`, () => openFile(this.room, f, stamps)), h("a", { class: "icon", href: from(this.room, f), download: f.name, title: "Download", "aria-label": `Download ${f.name}` }, icon("down"))]);
       const slow = other && setTimeout(() => { if (this.key === key) this.sheet.replaceChildren(Look.skeleton(4)); }, 160);
       let d; try { d = await read(this.room, f); } catch (e) { d = { kind: "lost", why: e.message }; } clearTimeout(slow); if (this.key !== key) return; this.spot = null; this.pill.hidden = true; this.sheet.dataset.kind = d.kind; this.sheet.replaceChildren(); Co.add(this.sheet, [this.draw(d, f, stamps)]); this.marks(this.has || []); this.picked?.(this.spot);
@@ -177,9 +184,9 @@
     draw(d, f, stamps) {
       if (d.kind === "slides") return this.slides(f, d.count); if (d.kind === "table") return this.table(d); if (d.kind === "image") return h("img", { class: "jb-pic", src: show_(this.room, f), alt: f.name }); if (d.kind === "video") return h("video", { class: "jb-pic", src: show_(this.room, f), controls: true, playsinline: true, preload: "metadata", "aria-label": f.name });
       if (d.kind === "lost") return h("p", { class: "mute" }, "This file could not be opened. ", d.why); if (d.kind === "page") return [Co.firstPage(this.room, { ...f, at: stamps }, true), h("p", { class: "mute small" }, "This is its first page. Download it to see all of it.")];
-      const words = h("div", { class: "jb-text", tabindex: "0", role: "region", "aria-label": f.name }, /\.(md|markdown)$/i.test(f.name) ? Co.rich(d.text) : d.text.split("\n").map((t) => h("p", {}, t || "\u00a0"))); this.spots(words); return [words, d.truncated && h("p", { class: "mute small" }, "This is the first part. Download it for the rest.")];
+      const words = h("div", { class: "jb-text", tabindex: "0", role: "region", "aria-label": f.name }, /\.(md|markdown)$/i.test(f.name) ? leaf(d.text) : d.text.split("\n").map((t) => h("p", {}, t || "\u00a0"))); this.spots(words); return [words, d.truncated && h("p", { class: "mute small" }, "This is the first part. Download it for the rest.")];
     }
-    spots(root) { if (this.picked) for (const el of root.querySelectorAll(":scope > p, :scope > ul > li, :scope > ol > li, :scope > * tbody tr")) if (el.textContent.trim()) el.dataset.spot = el.tagName === "TR" ? "row" : "text"; }
+    spots(root) { if (this.picked) for (const el of root.querySelectorAll(":scope > :is(p, h3, h4), :scope > ul > li, :scope > ol > li, :scope > * tbody tr")) if (el.textContent.trim()) el.dataset.spot = el.tagName === "TR" ? "row" : "text"; }
     table({ columns, rows, total, truncated }) {
       const nums = columns.map((_, i) => rows.length > 0 && rows.every((r) => !r[i] || isNum(r[i]))), body = h("tbody"); let n = 0;
       const more = h("button", { type: "button", class: "btn btn--small btn--quiet", hidden: true, onclick: () => add(200) }), add = (k) => { body.append(...rows.slice(n, n + k).map((r, i) => h("tr", { "data-spot": this.picked ? "row" : null, "data-n": n + i + 1 }, r.map((v, c) => h("td", { class: nums[c] ? "num" : null }, v))))); n = Math.min(rows.length, n + k); more.hidden = n >= rows.length; put(more, `Show ${Math.min(200, rows.length - n)} more of ${rows.length.toLocaleString("en-GB")}`); this.marks(this.has || []); };
@@ -212,11 +219,10 @@
   const back = (s) => (s.tries || []).filter((t) => t.check?.state === "sent_back"), times = (n) => n === 1 ? "once" : n === 2 ? "twice" : `${n} times`;
   function stepSays(s, j) {
     const c = last(s)?.check, ask = j.asks.some((a) => a.step === s.key), over = ["stopped", "failed", "done"].includes(j.state);
-    if (s.state === "waiting") { const names = s.needs.map((k) => j.steps.find((x) => x.key === k)).filter((x) => x && x.state !== "done").map((x) => x.title); return over ? "Not started" : names.length ? `Waits for ${and(names.map((t, i) => i ? low(t) : low(t)))}` : "Starts in a moment"; }
-    if (s.state === "working") return s.now || "Begins"; if (s.state === "checking") return s.now || "The checker reads it"; if (s.state === "needs_you") return ask ? "Waits for your answer" : s.why || (c?.state === "unsure" ? "The checker is not sure" : checked(c)); if (s.state === "failed") return s.why && s.why !== j.why ? s.why : "Not finished"; if (s.state === "stopped") return s.why || "Stopped";
+    if (s.state === "waiting" && s.why) return s.why; if (s.state === "waiting") { const names = s.needs.map((k) => j.steps.find((x) => x.key === k)).filter((x) => x && x.state !== "done").map((x) => x.title); return over ? "Not started" : names.length ? `Waits for ${and(names.map((t, i) => i ? low(t) : low(t)))}` : "Starts in a moment"; }
+    if (s.state === "working") return s.now || "Begins"; if (s.state === "checking") return s.now || "The checker reads it"; if (s.state === "needs_you") return ask ? "Waits for your answer" : c?.state === "unsure" ? "The checker is not sure" : s.why || checked(c); if (s.state === "failed") return whys(j).length > 1 ? s.why || "Broke off" : "Broke off"; if (s.state === "stopped") return s.why || "Stopped";
     return !c ? "Not checked" : c.state === "unsure" ? "You said it is fine" : checked(c);
   }
-  const broken = (j) => ["stopped", "failed"].includes(j.state) ? j.steps.filter((s) => ["stopped", "failed"].includes(s.state)) : [];
   const doubt = (s) => s.state === "needs_you" && last(s)?.check?.state === "unsure" ? last(s).check : null;
 
   /* One row for each step: who, what happens now, the files as they come, the time. The row stays, only its words change. */
@@ -224,7 +230,7 @@
     constructor(one, s) {
       this.one = one; this.key = s.key; this.a = h("a", { class: "jb-row__t", href: `#/jobs/${enc(one.id)}/${enc(s.key)}`, "data-row": s.key, "data-k": "row-" + s.key }); this.mark = mark(shown(s)); this.face = h("span", { class: "jb-row__w" });
       this.who = h("b"); this.now = h("span"); this.back = h("p", { class: "jb-row__s" }); this.files = h("div", { class: "jb-row__f" }); this.time = h("time");
-      this.el = h("li", { class: "jb-row", "data-m": "s" + s.key, "data-key": s.key }, this.mark, this.face, h("div", { class: "jb-row__b" }, this.a, h("p", { class: "jb-row__n" }, this.who, this.now), this.back, this.files), this.time);
+      this.el = h("li", { class: "jb-row", "data-m": "s" + s.key, "data-key": s.key }, this.mark, this.face, h("div", { class: "jb-row__b" }, this.a, h("p", { class: "jb-row__n" }, this.who, " ", this.now), this.back, this.files), this.time);
     }
     put(s, j) {
       this.s = s; const n = back(s), race = j.mode === "race" && s.tries?.length > 1, at_ = s.state; this.mark.set(shown(s)); this.el.dataset.st = at_; put(this.a, s.title); put(this.who, race && !s.picked ? `${s.tries.length} try it` : s.who?.name || "Netie"); put(this.now, stepSays(s, j));
@@ -256,7 +262,7 @@
     draw() {
       const j = this.one.job, may = j.can.edit, all = waves(ownWave(this.steps)); let n = 0; this.nums = new Map(all.flat().map((s) => [s.key, ++n])); const had = doc.activeElement?.dataset?.k, inside = this.el.contains(doc.activeElement);
       const kids = [this.wires, h("i", { class: "jb-gap", "data-gap": 0 }), ...all.flatMap((w, i) => [...(i ? [h("i", { class: "jb-then", "data-gap": i, "aria-hidden": "true" }, h("span", {}, "then"))] : []), h("div", { class: "jb-wave" + (w.length > 1 ? " is-many" : ""), "data-wave": i, role: "group", "aria-label": w.length > 1 ? `${w.length} at the same time` : `Step ${this.nums.get(w[0].key)}` }, w.length > 1 && h("p", { class: "jb-wave__h" }, `${w.length} at the same time`), w.map((s) => this.open === s.key ? this.form(s) : this.card(s, all, i, may)))]), h("i", { class: "jb-gap", "data-gap": all.length }), ...(this.open === "new" ? [h("i", { class: "jb-then", "aria-hidden": "true" }, h("span", {}, "then")), h("div", { class: "jb-wave" }, this.form(this.new))] : []),
-        may && this.open !== "new" && this.steps.length < 6 && h("button", { type: "button", class: "btn btn--quiet jb-add", "data-k": "step-add", onclick: () => this.add() }, icon("plus"), "Add a step")].filter(Boolean);
+        may && j.mode !== "race" && this.open !== "new" && this.steps.length < 6 && h("button", { type: "button", class: "btn btn--quiet jb-add", "data-k": "step-add", onclick: () => this.add() }, icon("plus"), "Add a step")].filter(Boolean);
       Look.move(this.el, () => this.el.replaceChildren(...kids), "[data-m]"); if (inside && had) this.el.querySelector(`[data-k="${CSS.escape(had)}"]`)?.focus({ preventScroll: true }); this.wire();
     }
     /* What a step waits for. When it is simply all that stands above it, the thread says so and the words are only for who listens. */
@@ -264,8 +270,8 @@
     card(s, all, i, may) {
       const n = this.nums.get(s.key), edit = (where) => may ? () => this.edit(s.key, where) : null, wait_ = this.after(s, all, i), num = h(may ? "button" : "span", { type: may ? "button" : null, class: "jb-num", "data-k": "num-" + s.key, "aria-label": may ? `Move step ${n}: ${s.title}` : null, title: may ? "Drag to move it" : null, onkeydown: (e) => { const to = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key]; if (to) { e.preventDefault(); e.stopPropagation(); this.shift(s.key, to); } } }, n);
       const el = h("article", { class: "jb-st" + (this.fresh.has(s.key) ? " is-fresh" : "") + (may ? " can-move" : ""), "data-m": "s" + s.key, "data-key": s.key, "aria-label": [`Step ${n}: ${s.title}`, wait_.names].filter(Boolean).join(". "), onpointerdown: may ? (e) => this.lift(e, s.key, el) : null, onpointerenter: () => this.lit(s.key), onpointerleave: () => this.lit("") }, num,
-        h("div", { class: "jb-st__b" }, h(may ? "button" : "b", { type: may ? "button" : null, class: "jb-st__t", "data-row": may ? s.key : null, "data-k": "st-" + s.key, onclick: edit("title"), onfocus: () => this.lit(s.key), onblur: () => this.lit("") }, s.title), h("p", { class: "jb-st__p", onclick: edit("brief") }, s.brief)),
-        h("div", { class: "jb-st__f" }, h(may ? "button" : "span", { type: may ? "button" : null, class: "jb-who", "data-k": "who-" + s.key, "aria-label": `Who does it: ${s.who?.name || "Netie"}${may ? ". Change" : ""}`, onclick: may ? (e) => this.whoMenu(e.currentTarget, s.who, (w) => this.save(this.steps.map((x) => x.key === s.key ? { ...x, who: w } : x), `${w.name || w} does it`)) : null }, face(s.who, 22), h("span", {}, s.who?.name || "Netie")), h("span", { class: "jb-out", title: "What comes out" }, icon("file"), h("span", {}, s.out)), !wait_.plain && h("span", { class: "jb-after" }, wait_.names)),
+        h("div", { class: "jb-st__b" }, h(may ? "button" : "b", { type: may ? "button" : null, class: "jb-st__t", "data-row": may ? s.key : null, "data-k": "st-" + s.key, onclick: edit("title"), onfocus: () => this.lit(s.key), onblur: () => this.lit("") }, s.title), s.brief !== s.title && h("p", { class: "jb-st__p", onclick: edit("brief") }, s.brief)),
+        h("div", { class: "jb-st__f" }, h(may ? "button" : "span", { type: may ? "button" : null, class: "jb-who", "data-k": "who-" + s.key, "aria-label": `Who does it: ${s.who?.name || "Netie"}${may ? ". Change" : ""}`, onclick: may ? (e) => this.whoMenu(e.currentTarget, s.who, (w) => this.save(this.steps.map((x) => x.key === s.key ? { ...x, who: w } : x), `${w.name || w} does it`)) : null }, face(s.who, 22), h("span", {}, s.who?.name || "Netie")), h("span", { class: "jb-out", title: "What comes out" }, icon("file"), h("span", {}, s.out)), (!wait_.plain || this.one.job.mode === "race") && h("span", { class: "jb-after" }, !wait_.plain ? wait_.names : "A few try it, each its own way. The best is picked.")),
         may && tool("more", `Actions for step ${n}`, (e) => Look.menu(e.currentTarget, this.menu(s, all, i), { title: s.title }), { class: "more", "aria-haspopup": "menu", "data-k": "more-" + s.key })); return el;
     }
     menu(s, all, i) { return [{ text: "Edit", icon: "edit", key: "Enter", run: () => this.edit(s.key, "title") }, { text: "Earlier", icon: "upward", key: "Shift Up", off: !i && all[0].length < 2, run: () => this.shift(s.key, -1) }, { text: "Later", icon: "downward", key: "Shift Down", off: i === all.length - 1 && all[i].length < 2, run: () => this.shift(s.key, 1) }, "-", { text: "Take out", icon: "bin", bad: true, off: this.steps.length < 2, run: () => this.drop(s.key) }]; }
@@ -357,7 +363,7 @@
     }
     async send() {
       const s = this.s, words = this.text.value.trim(), run = ["working", "checking"].includes(s.state); if (run && !words) { this.text.focus(); return; } this.go.disabled = true;
-      const got = run ? await this.one.step_("tell", { text: words }, "It reads this before its next step") : words ? await this.one.act("notes", { notes: [{ step: s.key, file: "", where: "", text: words }] }, "Sent. The step runs again") : await this.one.step_("again", {}, "The step runs again"); this.go.disabled = false; if (got) { this.text.value = ""; this.text.style.height = ""; }
+      const j = this.one.job, got = run ? await this.one.step_("tell", { text: words }, "It reads this before its next step") : words && j.can.notes ? await this.one.act("notes", { notes: [{ step: s.key, file: "", where: "", text: words }] }, "Sent. The step runs again") : await this.one.step_("again", {}, words ? "" : "The step runs again") && (!words || await this.one.step_("tell", { text: words }, "Sent. The step runs again")); this.go.disabled = false; if (got) { this.text.value = ""; this.text.style.height = ""; }
     }
   }
   const fileCard = (room, f, stamps) => h("button", { type: "button", class: "jb-file", "data-k": "card-" + keyOf(f), "aria-label": `Open ${f.name}`, onclick: () => openFile(room, f, stamps) }, f.picture ? h("img", { src: f.picture, alt: "", loading: "lazy" }) : Co.firstPage(room, { ...f, at: stamps }), h("span", {}, f.name));
@@ -409,7 +415,7 @@
       put(this.now, j.state === "planning" ? `${j.lead?.name || "Netie"} writes the plan. Nothing has started.` : j.state === "plan" ? "Nothing has started yet." : j.state === "done" ? "Accepted" : j.state === "ready" || j.asks.length || this.doubts(j).length ? "" : says(j)); this.stop.hidden = !j.can.stop || j.state === "plan";
       part(this.line, j.steps.map((s) => [s.key, s.wave]), () => j.steps.length > 1 && (this.marks = line(j.steps))); if (this.marks && j.steps.length > 1) line(j.steps, this.marks);
       const mode = (x) => !x ? "" : ["planning", "plan"].includes(x.state) ? "plan" : "run", draw = () => {
-        this.keyed(this.asks, j.asks, (a) => a.card.id, (a) => this.ask(a)); const odd = this.doubts(j); part(this.odd, odd.map(([s, c]) => [s?.key, c]), () => odd.map(([s, c]) => this.doubtBox(s, c))); this.result(j, odd); this.raced(j);
+        this.keyed(this.asks, j.asks, (a) => a.card.id, (a) => this.ask(a)); const odd = this.doubts(j); part(this.odd, odd.map(([s, c]) => [s?.key, s?.title, s?.files.map(keyOf), c]), () => odd.map(([s, c]) => this.doubtBox(s, c))); this.green(); this.result(j, odd); this.raced(j);
         if (mode(j) === "plan") { if (!j.steps.length) part(this.steps, "none", () => h("div", { class: "jb-plan is-coming", role: "status", "aria-label": "The plan is being written" }, [1, 2, 3].map(() => h("div", { class: "jb-st" }, h("div", { class: "bone" }), h("div", { class: "bone" }))))); else { part(this.steps, "plan", () => this.plan.el); this.plan.put(j); } this.plan.el.classList.toggle("is-late", j.state === "planning"); } else { this.rows.put(j); part(this.steps, "rows", () => this.rows.el); }
         this.place(j); this.told_(j);
       };
@@ -424,6 +430,8 @@
     told_(j) {
       part(this.about, [j.goal, j.given, j.by, j.made_at, j.title], () => [(j.goal && j.goal !== j.title || j.given?.length > 0) && [h("h3", {}, "Asked for"), h("p", { class: "jb-goal" }, j.goal), j.given?.length > 0 && h("div", { class: "jb-row__f" }, j.given.map((f) => chip(j.room, f, "")))], h("p", { class: "mute small" }, [j.by?.name && j.by.name !== "person" ? `Asked by ${j.by.name}` : "Asked", when(j.made_at) === "Now" ? "just now" : /min$/.test(when(j.made_at)) ? `${when(j.made_at)} ago` : when(j.made_at)].join(", "), j.private && ". Only you see it.")]);
     }
+    /* One green button on the screen: the first thing that waits has it, the others look like any button. */
+    green() { [...this.asks.children, ...this.odd.children].forEach((el, i) => { el.main ||= el.querySelector(".btn--main"); el.main?.classList.toggle("btn--main", !i); }); }
     ask(a) {
       const s = this.job.steps.find((x) => x.key === a.step), w = s?.who || this.job.lead, then = (r) => this.answered(r), card = viewer() ? h("div", { class: "ask-q" }, h("h3", {}, a.card.question || a.card.title), h("p", { class: "mute" }, "Waits for an answer")) : a.kind === "question" ? Co.questionCard(a.card, then) : Co.approvalCard(a.card, then);
       const el = h("div", { class: "jb-ask" }, h("p", { class: "jb-ask__w" }, face(w, 28, "waiting", "down"), h("b", {}, w?.name || "Netie"), s && h("span", {}, s.title)), card); el.press = card.press; return el;
@@ -431,15 +439,17 @@
     async answered() { await this.load().catch(() => {}); this.offer(); }
     /* What the checker could not settle is settled here, by the person: it is fine, or it goes back. */
     doubtBox(s, c) {
-      const fine = () => s ? this.step_("pass", {}, "Kept as it is") : this.accept(), again = () => s ? this.step_("again", {}, "Sent back") : this.act("notes", { notes: [{ step: "", file: "", where: "", text: c.reasons.join(" ") }] }, "Sent back");
-      return h("section", { class: "jb-odd", "aria-label": "The checker is not sure" }, h("h3", {}, face(c.by, 28, "waiting"), h("span", {}, "Not sure"), h("small", {}, c.looked)), h("ul", {}, c.reasons.map((t) => h("li", {}, t))), !viewer() && h("div", { class: "acts" }, btn("It is fine", (e) => this.once(e, fine), { class: "btn--main" }), btn("Send back", (e) => this.once(e, again))));
+      const next_ = () => this.offer(), files = s?.files || [], fine = () => s ? this.step_("pass", {}, "Kept as it is", s.key) : this.accept(), again = () => s ? this.step_("again", {}, "Sent back", s.key) : this.act("notes", { notes: [{ step: "", file: "", where: "", text: c.reasons.join(" ") }] }, "Sent back");
+      return h("section", { class: "jb-odd", "aria-label": "The checker is not sure" }, h("h3", {}, face(c.by, 28, "waiting"), h("span", {}, "Not sure"), h("small", {}, c.looked)), s && h("p", { class: "jb-odd__s" }, h("b", {}, s.title), files.map((f) => h("button", { type: "button", class: "plain", "data-k": "odd-" + keyOf(f), title: `Show ${f.name}`, onclick: () => this.shows(f) }, f.name))), h("ul", {}, c.reasons.map((t) => h("li", {}, t))), !viewer() && h("div", { class: "acts" }, btn("It is fine", (e) => this.once(e, fine, next_), { class: "btn--main" }), btn("Send back", (e) => this.once(e, again, next_))));
     }
-    async once(e, fn) { const b = e.currentTarget.parentNode.querySelectorAll("button"); for (const x of b) x.disabled = true; try { await fn(); } finally { for (const x of b) x.disabled = false; } this.offer(); }
+    async once(e, fn, then) { const b = e.currentTarget.parentNode.querySelectorAll("button"); for (const x of b) x.disabled = true; try { await fn(); } finally { for (const x of b) x.disabled = false; } then?.(); }
     checkLines(c, n) { return h("ul", { class: "jb-checks" }, c && c.state !== "sent_back" && h("li", { class: "is-" + c.state }, mark(c.state === "passed" ? "done" : "needs_you"), h("span", {}, h("b", {}, c.state === "passed" ? "Checked" : "Not sure"), " ", c.looked)), n.length > 0 && h("li", { class: "is-back" }, icon("undo"), h("span", {}, h("b", {}, `Sent back ${times(n.length)}`), n.length > 1 ? ", last: " : ": ", low(n.at(-1).check.reasons[0] || "")))); }
     result(j, odd) {
-      const s = odd[0]?.[0], r = j.result || (s ? { words: last(s)?.words, files: s.files, check: null } : null), plan = ["planning", "plan"].includes(j.state); this.res.hidden = !r || plan; if (this.res.hidden) return; const n = j.steps.flatMap(back), stamps = j.steps.map((x) => x.ended_at || "").sort().at(-1) || "";
-      part(this.seen, [r.check?.state === "unsure" ? null : r.check, n.map((t) => t.check.reasons)], () => (r.check || n.length > 0) && r.check?.state !== "unsure" && this.checkLines(r.check, n)); const same = j.mode === "race" && j.steps.some((x) => x.tries?.length > 1 && last(x)?.words === r.words); part(this.words, [r.words, same], () => r.words && !same && Co.rich(r.words)); this.paper.has = this.notes; this.paper.put(j.room, r.files, stamps); this.paper.marks(this.notes); this.res.classList.toggle("is-old", RUNS.includes(j.state));
+      const open = odd.map(([s]) => s).filter(Boolean), r = j.result || (open.length ? { words: open.length < 2 ? last(open[0])?.words : "", files: open.flatMap((s) => s.files), check: null } : null), plan = ["planning", "plan"].includes(j.state); this.res.hidden = !r || plan; if (this.res.hidden) return; const n = j.steps.flatMap(back), stamps = j.steps.map((x) => x.ended_at || "").sort().at(-1) || "";
+      part(this.seen, [odd.length, r.check, n.map((t) => t.check.reasons)], () => !odd.length && (r.check || n.length > 0) && this.checkLines(r.check, n)); const same = j.mode === "race" && j.steps.some((x) => x.tries?.length > 1 && last(x)?.words === r.words); part(this.words, [r.words, same], () => r.words && !same && Co.rich(r.words)); this.paper.has = this.notes; this.paper.put(j.room, r.files, stamps); this.paper.marks(this.notes); this.res.classList.toggle("is-old", RUNS.includes(j.state));
     }
+    /* A file of the result, chosen from a place above it. */
+    shows(f) { this.paper.choose(null); this.paper.open(f, this.paper.stamps); this.paper.el.scrollIntoView({ block: "start", behavior: Look.calm() ? "auto" : "smooth" }); }
     raced(j) {
       const s = j.mode === "race" && j.steps.find((x) => x.tries?.length > 1); this.race.hidden = !s; if (!s) return;
       const fresh = part(this.race, [s.picked, s.why, s.tries, j.can.notes], () => [s.picked && h("p", { class: "jb-race__w" }, h("b", {}, `${s.tries.find((t) => t.n === s.picked)?.who?.name || "One"} was picked. `), s.why), h("div", { class: "jb-race", tabindex: "0", role: "group", "aria-label": `${s.tries.length} tries` }, s.tries.map((t) => { const is = t.n === s.picked, f = t.files[0]; return h("article", { class: "jb-try" + (is ? " is-picked" : ""), "aria-label": `Try ${t.n}, by ${t.who?.name}` }, h("header", {}, face(t.who, 28, t.state === "working" ? "working" : is ? "done" : "still"), h("b", {}, t.who?.name)), f ? h("button", { type: "button", class: "jb-try__p", "aria-label": `Open ${f.name}`, onclick: () => openFile(j.room, f, t.ended_at) }, f.picture ? h("img", { src: f.picture, alt: "" }) : Co.firstPage(j.room, { ...f, at: t.ended_at })) : h("div", { class: "jb-try__p is-coming" }, stateOf(t.state)), h("p", {}, t.words), t.check && h("small", {}, checked(t.check)), is ? h("p", { class: "jb-try__y" }, icon("check"), "Picked") : t.files.length > 0 && j.can.notes && btn("Use this one", () => this.step_("pick", { n: t.n }, `${t.who?.name}'s is used now`, s.key), { "data-k": "use" + t.n })); }))]);
@@ -454,11 +464,11 @@
       this.begin = h("button", { type: "button", class: "btn btn--main jb-start", "data-k": "jb-start", onclick: () => this.go() }, "Start"); this.planFoot = h("form", { class: "jb-change", onsubmit: (e) => { e.preventDefault(); this.change(); } }, h("div", { class: "jb-change__t" }, this.ask_, h("button", { type: "submit", class: "icon", "aria-label": "Change the plan", title: "Change the plan (Enter)" }, icon("send"))), this.begin);
     }
     footer() {
-      put(this.hint, this.job.can.notes ? { table: "Press a row to comment on it.", text: "Mark words to comment on them." }[this.paper.sheet.dataset.kind] || "" : ""); const j = this.job, n = this.notes.length, odd = this.doubts(j).length > 0, late = j.state === "planning" && j.steps.length > 0, mode = this.saying ? "say" : (j.state === "plan" && (j.can.edit || j.can.start)) || (late && !viewer()) ? "plan" : n && j.can.notes ? "send" : j.can.accept && !odd ? "accept" : broken(j).length && j.can.notes ? "again" : (this.spot?.el || this.spot?.range) && j.can.notes ? "spot" : this.then ? "then" : "";
+      put(this.hint, this.job.can.notes ? { table: "Press a row to comment on it.", text: "Mark words to comment on them." }[this.paper.sheet.dataset.kind] || "" : ""); const j = this.job, n = this.notes.length, odd = this.doubts(j).length > 0, late = j.state === "planning" && j.steps.length > 0, mode = this.saying ? "say" : (j.state === "plan" && (j.can.edit || j.can.start)) || (late && !viewer()) ? "plan" : n && j.can.notes ? "send" : j.can.accept && !odd ? "accept" : wayOn(j) ? "again" : (this.spot?.el || this.spot?.range) && j.can.notes ? "spot" : this.then ? "then" : "";
       this.foot.hidden = !mode; this.foot.dataset.mode = mode; const on_ = this.spot?.label ? `Comment on ${this.spot.label}` : "Comment"; if (!mode) return;
       if (mode === "plan") { this.begin.disabled = late || !j.can.start; this.ask_.disabled = late || !j.can.edit; this.ask_.placeholder = late ? "Changing the plan" : "Change it in words"; } this.rest ||= h("div", { class: "jb-foot__in" }); const el = mode === "plan" ? this.planFoot : mode === "say" ? this.saying.el : this.rest; if (this.foot.firstChild !== el) this.foot.replaceChildren(el); if (el !== this.rest) return;
       const say = () => btn(on_, () => this.comment(), { "data-k": "jb-say" });
-      part(this.rest, [mode, mode === "again" && j.state, on_, this.notes, this.list, this.then], () => mode === "accept" ? [say(), h("span", { class: "jb-gap_" }), btn("Accept", () => this.accept(), { class: "btn--main jb-yes", "data-k": "jb-yes" })] : mode === "spot" ? [say()] : mode === "again" ? [say(), h("span", { class: "jb-gap_" }), btn(j.state === "stopped" ? "Go on" : "Try again", () => this.redo(), { class: "btn--main jb-yes", "data-k": "jb-again" })]
+      part(this.rest, [mode, mode === "again" && [j.state, j.can.notes], on_, this.notes, this.list, this.then], () => mode === "accept" ? [say(), h("span", { class: "jb-gap_" }), btn("Accept", () => this.accept(), { class: "btn--main jb-yes", "data-k": "jb-yes" })] : mode === "spot" ? [say()] : mode === "again" ? [j.can.notes && say(), h("span", { class: "jb-gap_" }), btn(wayOn(j), (e) => this.once(e, () => this.redo()), { class: "btn--main jb-yes", "data-k": "jb-again" })]
         : mode === "then" ? [h("p", { class: "jb-then_" }, this.then.open ? [h("span", {}, "Next"), h("b", {}, this.then.title)] : [mark("done"), h("b", {}, "All clear")]), this.then.open && h("a", { class: "btn", href: "#/" + this.then.open, "data-k": "jb-next" }, "Open")]
         : [this.list && h("ol", { class: "jb-tray" }, this.notes.map((x, i) => h("li", {}, h("div", {}, h("small", {}, [x.name, x.where].filter(Boolean).join(", ") || "All of it"), h("p", {}, x.text)), tool("close", "Take this comment out", () => { this.notes.splice(i, 1); this.keep(); if (!this.notes.length) this.list = false; this.paper.marks(this.notes); this.footer(); })))), h("button", { type: "button", class: "btn btn--quiet jb-count", "aria-expanded": String(!!this.list), "data-k": "jb-count", onclick: () => { this.list = !this.list; this.footer(); } }, Co.some(n, "comment"), icon("chev")), say(), h("span", { class: "jb-gap_" }), btn("Send", () => this.send(), { class: "btn--main jb-yes", "data-k": "jb-send", "aria-label": `Send ${Co.some(n, "comment")}` })]);
     }
@@ -473,7 +483,7 @@
     /* ---- pressing ---- */
     act(what, json, said) { return Co.act(async () => { const got = await post(`${enc(this.id)}/${what}`, json); this.tell(""); this.then = null; this.put(got); if (said) Co.said(said); return got; }); }
     step_(what, json, said, key = this.step || this.job.steps.find(doubt)?.key) { return this.act(`steps/${enc(key)}/${what}`, json, said); }
-    async redo() { for (const s of broken(this.job)) if (!await this.act(`steps/${enc(s.key)}/again`, {})) return; Co.said("It runs again"); }
+    redo() { return Co.act(async () => { this.tell(""); this.then = null; this.put(await goOn(this.job)); }); }
     halt() { return this.act("stop", {}, "Stopped. What was made is kept."); }
     async changed() { await this.load(); this.tell(this.job.state === "plan" ? CHANGED : "It has started already."); }
     async go() {

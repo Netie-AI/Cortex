@@ -105,6 +105,11 @@ def wrong(job: Row, *, card: bool = False) -> list[str]:
     return out
 
 
+def _refused(*reasons: str) -> HTTPException:
+    """A plan that breaks a rule, as the engine says it: all in one, and one by one."""
+    return HTTPException(422, {"message": " ".join(reasons), "reasons": list(reasons)})
+
+
 def waves(steps: list[Row]) -> None:
     """The wave of each step from what it needs, 0 for those that begin at once. A loop is refused."""
     left: dict[str, set[str]] = {s["key"]: set(s["needs"]) for s in steps}
@@ -113,7 +118,7 @@ def waves(steps: list[Row]) -> None:
     while left:
         now = [k for k, needs in left.items() if needs <= done]
         if not now:
-            raise HTTPException(422, "Two steps wait for each other. Change what one of them waits for.")
+            raise _refused(f"These steps wait for each other in a circle: {', '.join(s['title'] for s in steps if s['key'] in left)}.")
         for s in steps:
             if s["key"] in now:
                 s["wave"] = n
@@ -410,7 +415,8 @@ class Jobs:
             job["now"] = f"Checker reads {live['title']}"
         stuck = next((s for s in steps if s["state"] in {"needs_you", "failed"}), None)
         if job["state"] in {"needs_you", "failed"}:
-            job["why"] = (stuck["why"] or (stuck["_unsure"] or [""])[0]) if stuck else (job["result"]["check"]["reasons"] or [""])[0] if job["result"] else ""
+            said = (stuck["why"] or (stuck["_unsure"] or [""])[0]) if stuck else (job["result"]["check"]["reasons"] or [""])[0] if job["result"] else ""
+            job["why"] = f"{stuck['title']}: {said}" if stuck and said and len(steps) > 1 else said
         job["progress"] = {"done": sum(s["state"] == "done" for s in steps), "all": len(steps)}
         if face() != was and not quiet:
             job["changed_at"] = iso()
@@ -429,7 +435,8 @@ class Jobs:
     def view(self, job: Row, me: Any, *, card: bool = False) -> Row:
         may, state, result = me.role != "viewer", job["state"], job["result"]
         busy = state in {"planning", "plan", "working", "checking", "needs_you"}
-        can = {"edit": state == "plan", "start": state == "plan", "stop": busy, "notes": state in {"ready", "done", "stopped", "failed"} or (state == "needs_you" and bool(result)), "accept": state == "ready" or (state == "needs_you" and bool(result))}
+        rest = state in {"ready", "done", "stopped", "failed"} or (state == "needs_you" and not any(s["state"] in {"working", "checking"} for s in job["steps"]) and not job["asks"])
+        can = {"edit": state == "plan", "start": state in {"plan", "stopped"}, "stop": busy, "notes": rest and any(s["files"] for s in job["steps"]), "accept": state == "ready" or (state == "needs_you" and bool(result))}
         out = {k: copy.deepcopy(v) for k, v in job.items() if not k.startswith("_")}
         out["can"] = {k: bool(may and v and job["kind"] == "job") for k, v in can.items()}
         out["steps"] = [{k: v for k, v in s.items() if not k.startswith("_") and not (card and k in NOT_ON_A_CARD)} for s in out["steps"]]
@@ -586,10 +593,10 @@ class Jobs:
             raise HTTPException(409, "The plan was changed meanwhile.")
         given = [dict(s) for s in body.get("steps") or []]
         if not 1 <= len(given) <= MOST_STEPS:
-            raise HTTPException(422, f"A plan has 1 to {MOST_STEPS} steps.")
+            raise _refused(f"A plan has at most {MOST_STEPS} steps. This one has {len(given)}.")
         for s in given:
             if not str(s.get("title") or "").strip() or not str(s.get("brief") or "").strip():
-                raise HTTPException(422, "Each step needs a name and what to do.")
+                raise _refused(f"Step {len([x for x in given if x.get('key')]) or 1} needs a title and a brief.")
             if not s.get("key"):
                 self.asked += 1
                 s["key"] = f"own{self.asked}"
@@ -597,7 +604,8 @@ class Jobs:
             s["out"] = str(s.get("out") or "").strip() or f"{s['key']}.md"
         keys = [str(s["key"]) for s in given]
         if len(set(keys)) != len(keys) or len({s["out"].lower() for s in given}) != len(given):
-            raise HTTPException(422, "Two steps make the same thing. Give each one its own.")
+            twice = next((s["out"] for s in given if [x["out"].lower() for x in given].count(s["out"].lower()) > 1), "")
+            raise _refused(f'Two steps make "{twice}". Each step makes a file of its own.')
         had, new = {s["key"]: s for s in job["steps"]}, []
         for s in given:
             one = had.get(s["key"]) or self.step(s["key"], "", "", "", "")
@@ -629,9 +637,12 @@ class Jobs:
 
     def start(self, job: Row, seal: str, me: Any) -> Row:
         self._may(me, job)
-        if job["state"] != "plan" or seal != job["seal"]:
+        if job["state"] not in {"plan", "stopped"} or seal != job["seal"]:
             raise HTTPException(409, "The plan was changed meanwhile.")
-        job.update(state="working", started_at=iso(), changed_at=iso())
+        for s in job["steps"]:  # one that was stopped goes on from where it was
+            if s["state"] == "stopped":
+                s.update(state="waiting", why="", ended_at=None, _beat=0)
+        job.update(state="working", started_at=job["started_at"] or iso(), ended_at=None, changed_at=iso())
         self._work(job, self.clock())
         self._settle(job, quiet=True)
         self.ring(job)
