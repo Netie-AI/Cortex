@@ -280,6 +280,13 @@ class Brain:
                 (message_id, room, space_id, person.id, person.name, own_words(text)[:4000], self.now()),
             )
 
+    def unsay(self, message_id: str, person: Person) -> None:
+        """The message was taken back or changed before Netie read it, so what it taught goes too, and what that had replaced returns."""
+        for row in self.rows("SELECT id FROM known WHERE source = ? AND source_ref = ? AND state = 'live' ORDER BY id DESC", (SAID, message_id)):
+            self.put_back(row["id"], person)
+        with self.open(write=True) as db:
+            db.execute("DELETE FROM said WHERE id = ?", (message_id,))
+
     def writers(self, space_id: str) -> dict[str, dict[str, str]]:
         return {r["id"]: r for r in self.rows("SELECT id, person_id, name, room FROM said WHERE space_id = ?", (space_id,))}
 

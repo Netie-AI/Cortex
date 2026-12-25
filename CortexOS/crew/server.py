@@ -37,7 +37,7 @@ from CortexOS.crew import (
     vault_client,
     vault_routes,
 )
-from CortexOS.crew.approvals import ApprovalBook
+from CortexOS.crew.approvals import ApprovalBook, RuleError
 from CortexOS.crew.belt import TicketLeaseLedger
 from CortexOS.crew.bots import RoutineLoop
 from CortexOS.crew.bots_routes import build_bots_router
@@ -276,6 +276,7 @@ class ProviderPin(BaseModel):
 class ConfirmIn(BaseModel):
     approved: bool = False
     takeover: bool = False
+    always: bool = False  # with approved: this helper need not ask about this kind of action again
 
 
 class ApprovalIn(BaseModel):
@@ -797,9 +798,15 @@ def build_router(crew: CrewApp) -> APIRouter:
             raise HTTPException(409, "A tool is still working in this room. Press again when it has finished.")
         if body.approved and not body.takeover and bots.customer_mode():
             laptop_routes.before_yes(crew, confirm_id)
-        row = crew.runtime.decide_confirm(
-            confirm_id, body.approved, takeover=body.takeover
-        )
+        if body.always and body.approved and not body.takeover and bots.customer_mode():
+            try:
+                row = crew.runtime.allow_always(confirm_id, netie_routes.person())
+            except RuleError as exc:  # nothing was allowed, not even this once
+                raise HTTPException(422, str(exc)) from None
+        else:
+            row = crew.runtime.decide_confirm(
+                confirm_id, body.approved, takeover=body.takeover
+            )
         if row is None:
             raise HTTPException(404, "unknown confirm")
         return {"ok": True, "confirm": row, "approvals": crew.approvals.snapshot()}

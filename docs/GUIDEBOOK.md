@@ -557,7 +557,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_OPENVAULT_URL` | `appshell.py`, `config.py`, `openvault.py`, `vault_client.py` |
 | `CREW_POINTER_URL` | `appshell.py`, `pointer_bridge.py` |
 | `CREW_PORT` | `config.py`, `pointer_hands.py` |
-| `CREW_PROVIDER` | `config.py`, `keys.py` |
+| `CREW_PROVIDER` | `config.py`, `jobs_check.py`, `keys.py` |
 | `CREW_RESUME_RUNS` | `runtime.py` |
 | `CREW_ROOT` | `openvault.py` |
 | `CREW_ROUTINES` | `bots.py` |
@@ -662,16 +662,25 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/bots/status` | GET | `bots_routes.py` |
 | `/crew/bots/templates` | GET | `bots_routes.py` |
 | `/crew/bots/{bot_id}/about` | GET | `bots_routes.py` |
+| `/crew/bots/{bot_id}/asks` | PUT | `bots_routes.py` |
+| `/crew/bots/{bot_id}/can` | GET | `bots_routes.py` |
 | `/crew/bots/{bot_id}/chat` | GET | `bots_routes.py` |
 | `/crew/bots/{bot_id}/file` | GET | `bots_routes.py` |
 | `/crew/bots/{bot_id}/files` | GET, POST | `bots_routes.py` |
 | `/crew/bots/{bot_id}/good` | POST | `bots_routes.py` |
+| `/crew/bots/{bot_id}/ideas` | GET | `bots_routes.py` |
+| `/crew/bots/{bot_id}/mark` | PUT | `bots_routes.py` |
+| `/crew/bots/{bot_id}/next/go` | POST | `bots_routes.py` |
+| `/crew/bots/{bot_id}/next/{message_id}` | DELETE, PATCH | `bots_routes.py` |
+| `/crew/bots/{bot_id}/next` | PUT | `bots_routes.py` |
 | `/crew/bots/{bot_id}/peek` | GET | `bots_routes.py` |
 | `/crew/bots/{bot_id}/preview` | GET | `bots_routes.py` |
 | `/crew/bots/{bot_id}/remembers/{name}` | DELETE | `bots_routes.py` |
+| `/crew/bots/{bot_id}/remembers` | POST | `bots_routes.py` |
 | `/crew/bots/{bot_id}/routines/{routine_id}/run` | POST | `bots_routes.py` |
 | `/crew/bots/{bot_id}/routines/{routine_id}` | DELETE, PATCH | `bots_routes.py` |
 | `/crew/bots/{bot_id}/routines` | GET, POST | `bots_routes.py` |
+| `/crew/bots/{bot_id}/seen` | POST | `bots_routes.py` |
 | `/crew/bots/{bot_id}/show` | GET | `bots_routes.py` |
 | `/crew/bots/{bot_id}/uses` | PUT | `bots_routes.py` |
 | `/crew/bots/{bot_id}` | DELETE, PATCH | `bots_routes.py` |
@@ -833,7 +842,21 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/gather/{setup_id}/source/{source_id}` | DELETE | `gather_routes.py` |
 | `/crew/gather/{setup_id}` | GET | `gather_routes.py` |
 | `/crew/gather` | GET | `gather_routes.py` |
-| `/crew/jobs` | GET | `jobs_routes.py` |
+| `/crew/jobs/events` | GET | `jobs_routes.py` |
+| `/crew/jobs/next` | GET | `jobs_routes.py` |
+| `/crew/jobs/{job_id}/accept` | POST | `jobs_routes.py` |
+| `/crew/jobs/{job_id}/change` | POST | `jobs_routes.py` |
+| `/crew/jobs/{job_id}/notes` | POST | `jobs_routes.py` |
+| `/crew/jobs/{job_id}/plan` | PUT | `jobs_routes.py` |
+| `/crew/jobs/{job_id}/start` | POST | `jobs_routes.py` |
+| `/crew/jobs/{job_id}/steps/{key}/again` | POST | `jobs_routes.py` |
+| `/crew/jobs/{job_id}/steps/{key}/pass` | POST | `jobs_routes.py` |
+| `/crew/jobs/{job_id}/steps/{key}/pick` | POST | `jobs_routes.py` |
+| `/crew/jobs/{job_id}/steps/{key}/stop` | POST | `jobs_routes.py` |
+| `/crew/jobs/{job_id}/steps/{key}/tell` | POST | `jobs_routes.py` |
+| `/crew/jobs/{job_id}/stop` | POST | `jobs_routes.py` |
+| `/crew/jobs/{job_id}` | GET | `jobs_routes.py` |
+| `/crew/jobs` | GET, POST | `jobs_routes.py` |
 | `/crew/laptop/Connect-Netie.cmd` | GET | `laptop_routes.py` |
 | `/crew/laptop/code` | POST | `laptop_routes.py` |
 | `/crew/laptop/link/bye` | POST | `laptop_routes.py` |
