@@ -225,7 +225,7 @@
         m.state = "failed"; m.next = false; m.lost = e.status === 0; m.why = e.message; this.draw(); if (m.lost) this.T.lost(this); }
     }
     async halt() { const id = this.view?.run_id; this.halted = true; this.draw(); if (!id) return; try { await api(`/runs/${enc(id)}/cancel`, { json: {} }); } catch (e) { said(e.message); } await this.load(); this.halted = false; this.draw(); }
-    hear() { this.off?.(); const space_ = this.view?.space_id; this.off = live.on(Object.assign(() => this.load().catch(() => {}), { space: space_, words: (space, t) => { if (space !== this.view?.space_id || !this.view.doing) return; this.words += t; this.paint ||= requestAnimationFrame(() => { this.paint = 0; if (this.live?.el.isConnected) this.now(); }); }, spoke: (space) => { if (space === this.view?.space_id) this.words = ""; } }), space_); }
+    hear() { this.off?.(); const space_ = this.view?.space_id; this.off = live.on(Object.assign(() => this.load().catch(() => {}), { space: space_, words: (space, t) => { if (space !== this.view?.space_id || !this.view.doing) return; this.words += t; this.paint ||= requestAnimationFrame(() => { this.paint = 0; if (this.live?.el.isConnected) this.now(); }); }, spoke: (space) => { if (space === this.view?.space_id) this.words = ""; } }), space_, this.view?.seq); }
     start() { this.hear(); this.beat = setInterval(() => { if (!document.hidden && this.view?.doing) this.load().catch(() => {}); }, 1500); this.look = this.T.back(this); document.addEventListener("visibilitychange", this.look); }
     /* Left, not thrown away: it is there at once the next time, where you were in it. */
     end() { this.off?.(); this.off = null; clearInterval(this.beat); document.removeEventListener("visibilitychange", this.look); this.write.end(); this.log.leave(); this.mark = ""; }
@@ -237,11 +237,12 @@
   const live = (() => {
     const ears = new Set(), lines = new Map(), stay = new Set(), rang = new Set(); let wait = 0;
     const ring = (space) => { rang.add(space); if (wait) return; wait = setTimeout(() => { const now = new Set(rang); wait = 0; rang.clear(); for (const f of [...ears]) if (!f.space || now.has(f.space)) f(); }, 250); };
-    /* What was said before the line stood was heard by nobody. When it took a while the chat is read once more. */
-    const listen = (space) => { const born = performance.now(), s = Co.stream(`/crew/spaces/${enc(space)}/events`); s.onopen = (e) => { if (!e.data && performance.now() - born > 200) ring(space); }; for (const e of ["message", "agent", "run", "netie", "confirm", "question", "read", "resync"]) s.addEventListener(e, () => { if (e === "message") for (const f of ears) f.spoke?.(space); ring(space); }); s.addEventListener("delta", (e) => { const t = JSON.parse(e.data).text || ""; for (const f of ears) f.words?.(space, t); }); return s; };
-    const open = (space) => { if (space && !lines.has(space)) lines.set(space, listen(space)); };
-    const on = (f, space) => { open(space); ears.add(f); return () => { ears.delete(f); if (space && !stay.has(space) && ![...ears].some((x) => x.space === space)) { lines.get(space)?.close(); lines.delete(space); } }; };
-    return { ears, on, open(space) { if (space) stay.add(space); open(space); } };
+    /* What was said after the chat was read (seq) and before the line stood was heard by nobody. The server says when there is something
+       newer, and when the line took a while the chat is read once more, for what is no message. */
+    const listen = (space, seq) => { const born = performance.now(), s = Co.stream(`/crew/spaces/${enc(space)}/events` + Co.qs({ since: seq })); s.onopen = (e) => { if (!e.data && performance.now() - born > 200) ring(space); }; for (const e of ["message", "agent", "run", "netie", "confirm", "question", "read", "resync"]) s.addEventListener(e, () => { if (e === "message") for (const f of ears) f.spoke?.(space); ring(space); }); s.addEventListener("delta", (e) => { const t = JSON.parse(e.data).text || ""; for (const f of ears) f.words?.(space, t); }); return s; };
+    const open = (space, seq) => { if (space && !lines.has(space)) lines.set(space, listen(space, seq)); };
+    const on = (f, space, seq) => { open(space, seq); ears.add(f); return () => { ears.delete(f); if (space && !stay.has(space) && ![...ears].some((x) => x.space === space)) { lines.get(space)?.close(); lines.delete(space); } }; };
+    return { ears, on, open(space, seq) { if (space) stay.add(space); open(space, seq); } };
   })();
 
   /* ---- the pages under Netie ---- */
@@ -337,7 +338,7 @@
     if (document.body.classList.contains("no-company") || (Look.inside && Co.route().page !== "messages")) return;
     const now = Look.dock?.now || {};
     try { state = await api("/netie/dock" + Co.qs({ page: now.page, record: now.name ? now.id : "" })); } catch { return; }
-    for (const c of state.chats) live.open(c.space_id); who(state.several); Co.chat.here?.rooms(); Co.chat.count();
+    for (const c of state.chats) live.open(c.space_id, c.seq); who(state.several); Co.chat.here?.rooms(); Co.chat.count();
     if (Look.inside) return; Look.ready?.(state.cards.map(ready)); if (Look.mood !== "listening") Look.state?.(state.state); dock?.draw(state);
   }
   const picture = (c) => { const d = c.draft; if (!d) return null; if (d.form === "table") return { kind: "rows", title: d.title, columns: d.columns.slice(0, 4).map((x) => cap(x.name)), rows: d.rows.slice(0, 4).map((r) => r.slice(0, 4).map(nice)), note: `${d.total} rows` }; if (d.form === "slides") { const s = d.slides.find((x) => x.bars) || d.slides[0]; return { kind: "slide", title: s.title, points: (s.bars?.values || []).map((v, i) => ({ label: s.bars.names[i] || "", value: v })), note: `${d.slides.length} slides` }; } return { kind: "text", title: d.title, text: d.body || d.text || (d.nodes || []).map((n) => n.text).join(". ") || [...(d.added || [])].join(". ") }; };

@@ -394,6 +394,7 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
 
     def glance(thread: str, space: str, me: Person, ready: list[dict[str, Any]]) -> dict[str, Any]:
         """One of Netie's chats as a line in the list: what it waits for, what it does, and what was said last."""
+        seq = crew.store.max_seq(space)  # first of all: what comes while this is put together counts as newer
         found = data._read("SELECT id, seq, role, content, created_at FROM messages WHERE space_id = ? AND role IN ('user', 'assistant') ORDER BY seq DESC LIMIT 1", (space,))
         last = found[0] if found else None
         by = netie_loop.current().brain.rows("SELECT person_id, name FROM said WHERE id = ?", (last["id"],)) if last else []
@@ -401,7 +402,7 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
         mine = bool(by) and by[0]["person_id"] == me.id
         asks = [team_room.ask_view(c, NETIE, NETIE)["title"] for c in crew.store.pending_confirms(space)] + [q["question"] for q in questions.store_for(crew.settings.data_dir).of(space) if q["state"] == "open"]
         return {
-            "thread": thread, "space_id": space, "asks": asks[0] if asks else "", "doing": doing(space), "cards": len(ready),
+            "thread": thread, "space_id": space, "seq": seq, "asks": asks[0] if asks else "", "doing": doing(space), "cards": len(ready),
             "last": {"who": NETIE if last["role"] == "assistant" else by[0]["name"] if by else "", "me": mine, "text": words.strip()[:200], "at": last["created_at"]} if last else None,
             "new": bool(last) and not mine and last["seq"] > chat.seen(me.id, space),
         }  # fmt: skip

@@ -753,7 +753,7 @@ def build_router(crew: CrewApp) -> APIRouter:
         return facts_prove_mod.probe_live()
 
     @router.get("/spaces/{space_id}/events")
-    async def events(space_id: str, after: int = -1) -> StreamingResponse:
+    async def events(space_id: str, after: int = -1, since: int = -1) -> StreamingResponse:
         """Live events for one space, resumable by message seq.
 
         ``after`` is the highest seq the client already holds. On connect the
@@ -761,6 +761,9 @@ def build_router(crew: CrewApp) -> APIRouter:
         hole in the transcript. If the client then falls behind far enough for
         the bus to drop events it is sent ``resync`` and refetches, rather than
         being left with a silently incomplete transcript.
+
+        ``since`` is for a page that reads the whole chat anyway: when something
+        is newer than what it has read, it is sent ``resync`` once, and no message.
         """
         # Other parts ring on the same bus under names of their own, such as every job of everybody. Those are not chats.
         if crew.store.get_space(space_id) is None:
@@ -771,8 +774,11 @@ def build_router(crew: CrewApp) -> APIRouter:
             # No await between subscribe and the backlog read, so nothing can
             # land in the gap: an event is in the backlog or in the queue.
             backlog = crew.store.list_messages(space_id, after=after) if after >= 0 else []
+            newer = 0 <= since < crew.store.max_seq(space_id)
             try:
                 yield ": connected" + SSE_BREAK
+                if newer:
+                    yield crew.bus.sse("resync", {})
                 for msg in backlog:
                     yield crew.bus.sse("message", {"message": msg, "replay": True})
                 while True:

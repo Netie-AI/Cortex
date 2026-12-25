@@ -145,6 +145,15 @@ def test_what_is_wanted_anew_comes_in_and_what_is_not_is_let_go(town: Town) -> N
     ear.until(lambda: count(other) == 0)
 
 
+def test_who_read_the_chat_before_the_line_stood_is_told_that_something_is_newer(town: Town) -> None:
+    seq = town.crew.store.max_seq(town.bot)
+    quiet = town.ear(town.ben, f"{town.chat}?since={seq}")
+    town.crew.store.add_message(town.bot, "assistant", "It came while the page was reading.")
+    late = town.ear(town.ben, f"{town.chat}?since={seq}")
+    late.until(lambda: late.heard(f"{town.chat}?since={seq}"))
+    assert late.heard(f"{town.chat}?since={seq}") == [("resync", {})] and quiet.heard(f"{town.chat}?since={seq}") == []
+
+
 def test_the_bell_of_everything_is_not_a_chat(town: Town) -> None:
     """Jobs and the trail ring for whoever may hear it, on addresses of their own. As the id of a chat both were open to everybody who
     signed in: whose job it is, where it stands and when, also of a private one."""

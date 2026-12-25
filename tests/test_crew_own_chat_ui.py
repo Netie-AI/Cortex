@@ -216,6 +216,24 @@ def test_one_person_alone_sees_one_row_until_a_second_one_comes(app: Joined, win
     assert olga.head()[0] == "Everyone" and olga.page.get_attribute(BOX, "placeholder").endswith("everyone, @Netie to ask")
 
 
+def test_an_answer_that_came_while_the_page_was_reading_is_there(app: Joined, win: Any) -> None:
+    """It was said after the server had read the chat and before the page listened, so nobody told the page, and it stood there without
+    the answer for up to a minute."""
+    alone(app)
+    olga, once = win(app.owner), []
+
+    def old(route: Any) -> None:
+        got = route.fetch()
+        if not once:
+            once.append(write(app, app.owner, "What is low?", "Bolts are low.", thread="me"))
+        route.fulfill(response=got)
+
+    olga.page.route(lambda url: "/netie/room" in url.replace("%2F", "/"), old)
+    olga.go("messages", ".ms-chat .say-in")
+    olga.until("document.querySelector('.ms-chat .say-in').innerText.includes('Bolts are low')")
+    assert once
+
+
 @pytest.mark.parametrize("when", ["before the page hears of it", "while the page reads the chat again", "after that"])
 def test_what_is_written_to_netie_alone_never_reaches_somebody_who_comes_meanwhile(app: Joined, win: Any, when: str) -> None:
     """Half a sentence and a file stand in the box when Ben joins. Olga types on and presses Enter, whatever the page knows by then."""
