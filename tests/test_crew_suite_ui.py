@@ -184,6 +184,18 @@ def test_a_phone_has_the_tile_at_the_top_left_everywhere(world: World, theme: st
     assert not page.errors
 
 
+@pytest.mark.parametrize("wide", [390, 820])
+def test_under_a_finger_the_app_you_are_in_keeps_its_green_tile(world: World, wide: int) -> None:
+    """A row that was reached by touch is not filled, so its tile must not dress for a filled row."""
+    page = world.open(world.owner, **{**PHONE, "viewport": {"width": wide, "height": 1000}})
+    page.tap("#barWs" if wide <= 760 else "#brand")
+    page.wait_for_selector(".menu.is-open")
+    got = page.evaluate("""() => { const of = (e, k) => getComputedStyle(e)[k], row = document.querySelector('.menu__i[aria-checked=true]'), tile = row.querySelector('.sw__i'), probe = document.body.appendChild(document.createElement('i'));
+      const token = (t) => { probe.style.color = `var(--${t})`; return of(probe, 'color'); };
+      return { row: of(row, 'backgroundColor'), tile: [of(tile, 'backgroundColor'), of(tile.querySelector('svg'), 'color')], green: [token('fill'), token('on-fill')] }; }""")
+    assert got["row"] == "rgba(0, 0, 0, 0)" and got["tile"] == got["green"], got
+
+
 def test_an_open_chat_and_an_open_mail_keep_their_back_arrow(world: World) -> None:
     page = world.open(world.owner, "messages/netie", **PHONE)
     page.wait_for_timeout(500)
