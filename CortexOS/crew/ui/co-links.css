@@ -1,8 +1,9 @@
 /* Links everywhere. A chip is letters in a line and nothing else: no box, no height of its own, so a line with one is as
-   high as a line without. The icon and the state are drawn by the style, so they are never copied or read as part of the text. */
+   high as a line without. The icon and the state are drawn by the style, so they are never copied or read as part of the text.
+   The colour behind the icon is only as big as the icon: Safari draws a strip above and below it otherwise. */
 .ln, .dx-at.is-known { padding: 1px 5px 1px 4px; border-radius: 5px; background: color-mix(in srgb, var(--main) 9%, transparent); color: var(--main); font-weight: 500; text-decoration: none; cursor: pointer; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: background var(--t-press); }
 .ln:hover, .dx-at.is-known:hover { background: color-mix(in srgb, var(--main) 18%, transparent); }
-.ln::before, .dx-at.is-known::before { content: "\2060"; margin-right: .26em; padding-left: 1.02em; background: currentColor; -webkit-mask: var(--i) center / 1.02em 1.02em no-repeat; mask: var(--i) center / 1.02em 1.02em no-repeat; opacity: .82; }
+.ln::before, .dx-at.is-known::before { content: "\2060"; margin-right: .26em; padding-left: 1.02em; background: linear-gradient(currentColor, currentColor) center / 1.02em 1.02em no-repeat; -webkit-mask: var(--i) center / 1.02em 1.02em no-repeat; mask: var(--i) center / 1.02em 1.02em no-repeat; opacity: .82; }
 /* the state: a word first, a small sign with it, and only then a colour */
 .ln[data-s]::after, .dx-at.is-known[data-s]::after { content: "\200b" attr(data-s); margin-left: .42em; color: var(--mute); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ln[data-t="good"]::after, .dx-at.is-known[data-t="good"]::after { content: "\200b\2713\fe0e\00a0" attr(data-s); color: var(--good); }

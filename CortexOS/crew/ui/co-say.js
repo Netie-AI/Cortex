@@ -279,7 +279,7 @@
     more(at) { const can = this.can(); Look.menu(at, [this.o.files !== false && coarse() && { text: "Take a photo", icon: "camera", run: () => this.snap.click() }, this.o.files !== false && { text: coarse() ? "Add photos or files" : "Add files", icon: "clip", run: () => this.pick.click() }, can.length > 0 && this.o.files !== false && "-", ...can.map((c) => ({ text: c.title, icon: c.icon, run: c.run }))]); }
     /* The whole chat takes what is dropped on it. Elsewhere on the page a file that slips is not opened over everything. */
     takes(el) {
-      let deep = 0; const has = (e) => [...e.dataTransfer?.types || []].includes("Files"), over = (on) => { if (!on) deep = 0; el.classList.toggle("is-over", on); };
+      let deep = 0; const has = (e) => [...e.dataTransfer?.types || []].includes("Files"), over = (on) => { if (!on) deep = 0; el.classList.toggle("takes-file", on); };
       el.addEventListener("dragenter", (e) => { if (has(e) && !viewer()) { e.preventDefault(); deep++; over(true); } }); el.addEventListener("dragover", (e) => { if (has(e)) { e.preventDefault(); e.dataTransfer.dropEffect = viewer() ? "none" : "copy"; } });
       el.addEventListener("dragleave", (e) => { if (has(e) && --deep < 1) over(false); }); el.addEventListener("drop", (e) => { if (!has(e)) return; e.preventDefault(); over(false); if (!viewer()) this.add([...e.dataTransfer.files]); });
     }
