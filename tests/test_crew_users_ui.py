@@ -331,7 +331,10 @@ def test_every_bubble_and_chip_can_be_read(app: Joined, open_: Any, theme: str) 
     page = open_("business", 1280, "tasks", color_scheme=theme)
     page.wait_for_selector(".r--pick")
     page.keyboard.press("Control+j")
-    page.wait_for_selector("#dock .nt-m__t")
+    try:
+        page.wait_for_selector("#dock .nt-m__t", timeout=15000)
+    except Exception as exc:  # Safari's engine stops here in CI and nowhere else, so it says what it sees
+        raise AssertionError(page.evaluate("[Look.dock.isOpen, document.getElementById('dock').hidden, document.getElementById('dock').innerText.slice(0, 300), Co.several, document.activeElement?.outerHTML.slice(0, 120)]")) from exc
     page.wait_for_timeout(600)
     assert page.evaluate(CONTRAST) == []
     go(page, "messages/netie")
