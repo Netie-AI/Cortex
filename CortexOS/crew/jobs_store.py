@@ -163,6 +163,12 @@ class JobStore:
         with self.db() as db:
             return [_row(r) for r in db.execute(f"SELECT * FROM jobs WHERE gone = 0 AND stage IN ({', '.join('?' * len(stages))}) ORDER BY made_at, rowid", stages)]  # noqa: S608 - only question marks
 
+    def in_room(self, room: str) -> dict[str, Any] | None:
+        """The job that this room belongs to."""
+        with self.db() as db:
+            row = db.execute("SELECT * FROM jobs WHERE room = ?", (room,)).fetchone()
+        return _row(row) if row else None
+
     def set(self, job_id: str, **what: Any) -> None:
         names, values = _sets({"changed_at": now(), **what})
         with self.db(write=True) as db:
