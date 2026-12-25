@@ -22,8 +22,9 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from CortexOS.crew import activity, bots, questions, signin, suite_list
-from CortexOS.crew.netie_brain import ALONE
+from CortexOS.crew import activity, bots, jobs, questions, signin, suite_list
+from CortexOS.crew.jobs_board import NEEDS_YOU
+from CortexOS.crew.netie_brain import ALONE, Person
 from CortexOS.crew.outputs_routes import _customer_only
 from CortexOS.crew.suite_list import App, Listed, ListError
 
@@ -54,23 +55,29 @@ def file_of(data_dir: Path) -> Path:
 # -- what waits here for this person ------------------------------------------------------
 
 
-def _questions(crew: CrewApp, who: str) -> int:
+def _questions(crew: CrewApp, who: Person) -> int:
     rooms = bots.BotStore(crew.store)
 
     def mine(row: dict[str, Any]) -> bool:
         space = crew.store.get_space(row["space_id"])
-        return space is not None and not space["archived"] and rooms.room_of(row["space_id"]) in {"", "company", who}
+        return space is not None and not space["archived"] and rooms.room_of(row["space_id"]) in {"", "company", who.id} and not rooms.page_of(row["space_id"])
 
     return sum(mine(row) for row in questions.store_for(crew.settings.data_dir).waiting())
 
 
-def _approvals(crew: CrewApp, who: str) -> int:
+def _approvals(crew: CrewApp, who: Person) -> int:
     return sum(int(b["needs_you"]) for b in bots.BotStore(crew.store).bots())
+
+
+def _jobs(crew: CrewApp, who: Person) -> int:
+    """A job counts once, however many things in it wait. What its helpers ask is not counted again above."""
+    engine = jobs.current()
+    return int(engine.board.listing(who)["counts"].get(NEEDS_YOU, 0)) if engine else 0
 
 
 #: What stands still until this person answers. Tasks and mail are on Home and not in here: a number in the switcher means that
 #: somebody waits. Another part adds its own by name.
-NEEDS: dict[str, Callable[[CrewApp, str], int]] = {"questions": _questions, "approvals": _approvals}
+NEEDS: dict[str, Callable[[CrewApp, Person], int]] = {"questions": _questions, "approvals": _approvals, "jobs": _jobs}
 
 
 def needs(crew: CrewApp) -> int | None:
@@ -78,7 +85,7 @@ def needs(crew: CrewApp) -> int | None:
     here = signin.current()
     if here is not None and (here.role == signin.VIEWER or not here.money):
         return None
-    who = here.id if here else ALONE
+    who = Person(here.id, here.name, here.role) if here else Person(ALONE, ALONE)
     try:
         return sum(count(crew, who) for count in NEEDS.values())
     except Exception:  # noqa: BLE001 - a count that breaks leaves the menu as it is, without a number

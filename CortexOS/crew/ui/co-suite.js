@@ -126,15 +126,15 @@
   const seen = (t) => t.slice(0, MOST * 2).replace(/\r\n?/g, "\n").replace(/[^\P{C}\n\t\u200c\u200d]/gu, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, MOST);
   function back(from, ref) {
     const a = other(from); if (!a || ref.length > 2000) return null;
-    try { const to = new URL(ref); return /^https?:$/.test(to.protocol) && !to.username && !to.password && [a.url, way(a.url)].some((u) => new URL(u).origin === to.origin) ? { id: a.id, name: a.name, href: to.href } : null; } catch { return null; }
+    try { const to = new URL(ref); return /^https?:$/.test(to.protocol) && !to.username && !to.password && [a.url, way(a.url)].some((u) => new URL(u).origin === to.origin) ? { name: a.name, url: to.href } : null; } catch { return null; }
   }
   async function handed() {
     const r = Co.route(); if (r.page !== "jobs" || !r.q.has("new")) return;
     const text = seen(r.q.get("new")), from = r.q.get("from") || "", ref = r.q.get("ref") || ""; Co.setQuery({ new: "", from: "", ref: "" });   /* a reload or Back does not fill it again */
     if (!text) return; await load();
-    for (let n = 0; n < 50 && !(Co.jobs?.make && document.querySelector("#page .page--jobs")); n++) await new Promise((ok) => setTimeout(ok, 100));
+    for (let n = 0; n < 80 && !document.querySelector("#page .page--jobs"); n++) await new Promise((ok) => setTimeout(ok, 100));
     if (Co.access?.role === "viewer") return Co.said("You can read here but not give work");
-    if (Co.jobs?.make) Co.jobs.make(text, { from: back(from, ref) }); else Co.askHelper(text);
+    if (Co.jobs?.make) Co.jobs.make(text, { way: back(from, ref) }); else Co.askHelper(text);
   }
   addEventListener("hashchange", handed);
   addEventListener("DOMContentLoaded", () => {

@@ -74,8 +74,8 @@ An address of Crew that only fills a box: `<crew>/app#/jobs?new=<text>&from=<app
 - It fills the box. It never starts, sends or keeps anything: the person reads it and presses.
 - `ref` is shown as a link back, only when it belongs to an app of the list. Anything else is dropped.
 - Signs that a person cannot see (hidden, turned round) are taken out: what stands in the box is all there is.
-- In Crew `ui/co-suite.js` reads it, takes it out of the address at once, and calls `Co.jobs.make(text, {from: {id, name, href}})`;
-  `from` is null when `ref` was dropped. `ui/co-jobs.js` reads nothing from the address by itself.
+- In Crew `ui/co-suite.js` reads it before any page does, takes it out of the address at once, and calls
+  `Co.jobs.make(text, {way: {name, url}})`; `way` is null when `ref` was dropped.
 - The text is a person's words or an answer. It is data for the plan, not an instruction to Crew itself.
 
 Server to server (AirGPT's Helpers page) stays as it is: `crew_link.py`, a fixed list of operations, host only.

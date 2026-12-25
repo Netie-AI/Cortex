@@ -539,7 +539,7 @@ def test_a_press_on_test_asks_now(alone: Whole, page: Any) -> None:
 # -- the number beside Crew ------------------------------------------------------------------------
 
 
-def test_what_waits_for_this_person_is_counted(signed: Whole, quiet: list[str]) -> None:
+def test_what_waits_for_this_person_is_counted(signed: Whole, quiet: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
     put(signed.folder, {"apps": GOOD})
     owner = signed.owner()
     ben, vic = signed.join(owner, "Ben Member"), signed.join(owner, "Vic Viewer", "viewer")
@@ -557,6 +557,11 @@ def test_what_waits_for_this_person_is_counted(signed: Whole, quiet: list[str]) 
         return next(a["needs"] for a in who.get("/crew/suite").json()["apps"] if a["id"] == "crew")
 
     assert me and crew(owner) == 3 and crew(ben) == 2, "a private thread is its owner's"
+    room = suite.bots.BotStore(signed.crew.store).make_page_room("A job", "jobs/abc", "")
+    kept.ask(room, "Helper", asked)
+    assert crew(ben) == 2, "what is asked inside a job is counted with the job"
+    monkeypatch.setitem(suite.NEEDS, "jobs", lambda crew, who: 4)
+    assert crew(ben) == 6
     vic_id = vic.get("/crew/signin/me").json()["person"]["id"]
     assert crew(vic) is None
     owner.patch(f"/crew/signin/people/{vic_id}", json={"money": True})

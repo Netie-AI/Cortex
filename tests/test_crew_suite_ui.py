@@ -419,7 +419,7 @@ def hand(world: World, who: Any, wait: bool = True, **query: str) -> Any:
 def test_what_is_handed_over_only_fills_the_box(plain: World) -> None:
     text = f"Reorder what is under 3 weeks.\n{MARKUP}\n\u4f60\u597d & 100% \U0001f600"
     page = hand(plain, plain.owner, new=text, **{"from": "dms"}, ref=plain.dms.base + "/spaces/3?answer=12#row")
-    assert page.evaluate("got") == [[text, {"from": {"id": "dms", "name": "DMS", "href": plain.dms.base + "/spaces/3?answer=12#row"}}]]
+    assert page.evaluate("got") == [[text, {"way": {"name": "DMS", "url": plain.dms.base + "/spaces/3?answer=12#row"}}]]
     assert page.evaluate("location.hash") == "#/jobs", "it is out of the address at once"
     page.wait_for_load_state("networkidle")
     assert [w for w in page.wrote if "/jobs" in w[1]] == [] and page.evaluate("window.pwned") is None, "nothing is started, sent or kept"
@@ -436,7 +436,7 @@ def test_what_is_handed_over_only_fills_the_box(plain: World) -> None:
 def test_a_link_back_to_somewhere_else_is_dropped(plain: World, from_: str, ref: str) -> None:
     there = ref.format(dms=plain.dms.base, air=plain.air.base, crew=plain.base, dms_host=plain.dms.base.removeprefix("http://"))
     page = hand(plain, plain.owner, new="Do it", **{"from": from_}, ref=there)
-    assert page.evaluate("got") == [["Do it", {"from": None}]]
+    assert page.evaluate("got") == [["Do it", {"way": None}]]
 
 
 def test_the_box_shows_all_there_is(plain: World) -> None:
@@ -468,8 +468,21 @@ def test_it_waits_while_a_person_signs_in(plain: World) -> None:
     page.fill("input[type=password]", PASSWORD)
     page.keyboard.press("Enter")
     page.wait_for_function("() => window.got")
-    assert page.evaluate("[got[0][0], got[0][1].from.name]") == ["Order 40 tins", "DMS"]
+    assert page.evaluate("[got[0][0], got[0][1].way.name]") == ["Order 40 tins", "DMS"]
     assert not any("Order" in w[1] for w in page.wrote), "it stands behind # and is in no address the server sees"
+
+
+@pytest.mark.parametrize("phone", [False, True])
+def test_the_real_box_has_the_words_and_the_way_back(world: World, phone: bool) -> None:
+    query = urlencode({"new": f"Order 40 tins {MARKUP}", "from": "dms", "ref": world.dms.base + "/spaces/3?answer=12"}, quote_via=quote)
+    page = world.open(world.owner, "jobs?" + query, **(PHONE if phone else {}))
+    page.wait_for_selector("#page a:has-text('Back to it')")
+    assert page.evaluate("() => [...document.querySelectorAll('#page textarea')].filter((x) => x.checkVisibility()).map((x) => x.value)") == [f"Order 40 tins {MARKUP}"]
+    assert page.get_attribute("#page a:has-text('Back to it')", "href") == world.dms.base + "/spaces/3?answer=12" and page.is_visible("text=From DMS")
+    assert page.evaluate("location.hash") == "#/jobs" and [w for w in page.wrote if "/jobs" in w[1]] == [] and page.evaluate("window.pwned") is None
+    page.evaluate("(q) => { location.hash = '#/jobs?' + q; }", urlencode({"new": "Another one"}, quote_via=quote))  # Crew is open already
+    page.wait_for_function("() => [...document.querySelectorAll('#page textarea')].some((x) => x.value === 'Another one')")
+    page.wait_for_selector("#page a:has-text('Back to it')", state="detached")
 
 
 # -- one look -----------------------------------------------------------------------------------------------
