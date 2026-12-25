@@ -214,7 +214,7 @@ const Co = (() => {
   /* Each person once: you, everybody with an account, names already given work, helpers, and a name that is typed. */
   const OTHER = "__other", self = () => Co.access?.name || "me";
   async function ownerOptions(more) {
-    const known = (await api("/signin/names").catch(() => null))?.names || [], taken = new Set([self(), "me", ...(Co.access ? ["person"] : [])].map((x) => x.toLowerCase()));
+    const known = Co.access ? (await api("/signin/names").catch(() => null))?.names || [] : [], taken = new Set([self(), "me", ...(Co.access ? ["person"] : [])].map((x) => x.toLowerCase()));
     const people = [...known, ...more].filter((x) => x && !isHelper(x) && !taken.has(x.toLowerCase()) && taken.add(x.toLowerCase())).sort((a, b) => a.localeCompare(b));
     return [["", "Nobody yet"], [self(), "You"], ...people.map((p) => [p, p]), ...(await helpers()).map((b) => ["helper:" + b.name, b.name + " (helper)"]), [OTHER, "Somebody else, type a name"]];
   }

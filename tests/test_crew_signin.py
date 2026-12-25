@@ -265,7 +265,8 @@ def test_a_person_opening_a_page_is_shown_the_door_and_a_script_gets_a_code(app:
     c = visitor(app)
     page = c.get("/app", headers={"accept": "text/html"})
     assert page.status_code == 303 and page.headers["location"] == "/signin"
-    assert c.get("/", headers={"accept": "text/html"}).headers["location"] == "/signin?to=desk"
+    assert c.get("/", headers={"accept": "text/html"}).headers["location"] == "/signin"  # a customer's plain address is the app
+    assert c.get("/desk", headers={"accept": "text/html"}).headers["location"] == "/signin?to=owner"
     assert c.get("/crew/bots").json() == {"detail": "Please sign in."}
     assert c.get("/healthz").json() == {"ok": True}
 
@@ -956,7 +957,7 @@ def test_the_app_pages_learn_who_is_signed_in_only_when_it_is_on(env: pytest.Mon
     env.setenv("CREW_UI_PLAIN", "1")  # the files as written; the packed page has its own tests
     app = make(tmp_path)
     owner = owner_of(app)
-    for path in ("/app", "/"):
+    for path in ("/app", "/desk"):
         assert '<script src="/signin-app.js"></script>' in owner.get(path).text
     assert owner.get("/signin-app.js").status_code == 200
     for asset in re.findall(r'(?:src|href)="(/[^"]+)"', visitor(app).get("/signin").text):

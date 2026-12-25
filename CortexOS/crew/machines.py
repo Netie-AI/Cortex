@@ -897,7 +897,7 @@ def _unpriced(thing: Mapping[str, Any]) -> dict[str, Any]:
     """A task or an order that waits, for who has no Money: the amounts in its words covered, and no way into Warehouse."""
     from CortexOS.crew import access
 
-    name, said = access.words(str(thing["name"])), access.words(str(thing["said"]))
+    name, said = access._words(str(thing["name"])), access._words(str(thing["said"]))
     return {**thing, "name": name, "said": said, "go": "" if thing["kind"] == "order" else thing["go"]}
 
 
