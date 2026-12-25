@@ -271,15 +271,15 @@
   }
 
   /* ---- "/" in a message box ---- */
-  const BOXES = '[data-k="ms-say"], [data-k="room-say"], [data-k="dock-say"], textarea[name="instruction"]'; let slash = null;
+  const BOXES = '[data-k="ms-say"], [data-k="room-say"], [data-k="dock-say"], textarea[name="instruction"]'; let slash = null, asked = 0;
   const spaceOf = (t) => { if (t.dataset.k === "ms-say") return Co.route().id.split("/")[0]; if (t.name === "instruction") return Co.route().page === "messages" ? Co.route().id.split("/")[0] : ""; const m = /^netie\/t\/([^/]+)/.exec(Co.route().id); return t.dataset.k === "room-say" && m ? m[1] : "netie"; };
-  function shut() { slash?.el.remove(); if (slash) { slash.at.removeAttribute("aria-activedescendant"); slash = null; } }
+  function shut() { asked++; slash?.el.remove(); if (slash) { slash.at.removeAttribute("aria-activedescendant"); slash = null; } }   /* an answer that is still on its way opens nothing any more */
   async function offerSlash(t) {
-    const m = /^\/([a-z0-9-]*)$/i.exec(t.value); if (!m || t.selectionStart !== t.value.length) { shut(); return; } let got; try { got = await api(`/skills/find?q=${enc(m[1])}&space=${enc(spaceOf(t))}`); } catch { return; }
-    if (t.value !== m[0] || !t.isConnected) return; const items = [...got.items, ...(Co.say?.can(t) || []).filter((x) => x.title.toLowerCase().split(" ").some((w) => w.startsWith(m[1].toLowerCase()))).map((x) => ({ ...x, on: true, blanks: [] }))]; shut();   /* and what this chat can do besides (co-say.js) */ if (!items.length) return;
+    const m = /^\/([a-z0-9-]*)$/i.exec(t.value); if (!m || t.selectionStart !== t.value.length) { shut(); return; } const me = ++asked, word = m[1].toLowerCase(); let got; try { got = await api(`/skills/find?q=${enc(m[1])}&space=${enc(spaceOf(t))}`); } catch { return; }
+    if (me !== asked || t.value !== m[0] || !t.isConnected) return; const items = [...got.items, ...(Co.say?.can(t) || []).filter((x) => x.title.toLowerCase().split(" ").some((w) => w.startsWith(m[1].toLowerCase()))).map((x) => ({ ...x, on: true, blanks: [] }))]; shut();   /* and what this chat can do besides (co-say.js) */ if (!items.length) return;
     const pick = (s) => { if (s.run) { shut(); s.run(); return; } t.value = `/${s.slug} `; shut(); t.focus(); t.dispatchEvent(new Event("input", { bubbles: true })); };
     const el = h("div", { class: "sk-slash glass", role: "listbox", id: "sk-slash", "aria-label": "What this chat can do" }, items.map((s, i) => h("button", { type: "button", role: "option", id: "sk-slash-" + i, tabindex: "-1", "aria-selected": String(!i), class: s.on ? null : "is-out", onpointerdown: (e) => { e.preventDefault(); pick(s); } }, s.icon && icon(s.icon), h("b", {}, s.title), h("small", {}, s.on ? s.what : "Not switched on here"), s.on && s.blanks.length > 0 && h("small", { class: "sk-slash__b" }, "Say: " + s.blanks.slice(0, 4).join(", ")))));
-    (t.closest("dialog") || document.body).append(el); const r = t.getBoundingClientRect(), up = r.top > innerHeight / 2; Object.assign(el.style, { left: Math.max(8, Math.min(r.left - 6, innerWidth - el.offsetWidth - 8)) + "px", top: (up ? Math.max(8, r.top - el.offsetHeight - 10) : r.bottom + 8) + "px" }); slash = { el, at: t, items, n: 0, pick }; t.setAttribute("aria-activedescendant", "sk-slash-0");
+    (t.closest("dialog") || document.body).append(el); const r = t.getBoundingClientRect(), up = r.top > innerHeight / 2; Object.assign(el.style, { left: Math.max(8, Math.min(r.left - 6, innerWidth - el.offsetWidth - 8)) + "px", top: (up ? Math.max(8, r.top - el.offsetHeight - 10) : r.bottom + 8) + "px" }); slash = { el, at: t, items, n: 0, pick, word }; t.setAttribute("aria-activedescendant", "sk-slash-0");
   }
   document.addEventListener("input", (e) => { if (e.target.matches?.(BOXES)) offerSlash(e.target); });
   document.addEventListener("focusout", (e) => { if (slash?.at === e.target) setTimeout(() => { if (document.activeElement !== slash?.at) shut(); }, 120); });
@@ -287,7 +287,10 @@
   document.addEventListener("keydown", (e) => {
     if (!slash || e.target !== slash.at || e.isComposing) return; const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (step) { const all_ = [...slash.el.children]; all_[slash.n].setAttribute("aria-selected", "false"); slash.n = (slash.n + step + all_.length) % all_.length; all_[slash.n].setAttribute("aria-selected", "true"); all_[slash.n].scrollIntoView({ block: "nearest" }); slash.at.setAttribute("aria-activedescendant", "sk-slash-" + slash.n); }
-    else if (e.key === "Enter" || e.key === "Tab") slash.pick(slash.items[slash.n]); else if (e.key === "Escape") shut(); else return;
+    else if (e.key === "Enter" || e.key === "Tab") {
+      /* The list may still be the one of the first letters. Then it is what was typed since that counts. */
+      const word = slash.at.value.slice(1).toLowerCase(), one = word === slash.word ? slash.items[slash.n] : slash.items.find((x) => [x.slug || "", ...x.title.toLowerCase().split(" ")].some((w) => w.startsWith(word))); if (!one) { shut(); return; } slash.pick(one);
+    } else if (e.key === "Escape") shut(); else return;
     e.preventDefault(); e.stopPropagation();
   }, true);
 

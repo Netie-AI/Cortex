@@ -223,6 +223,32 @@ def test_a_slash_finds_a_skill_by_keyboard(world: tuple[Joined, Any], tab: Tab) 
     assert page.locator(".sk-slash").count() == 0 and page.input_value("[data-k=ms-say]") == "/zeb"
 
 
+def test_on_a_slow_line_the_slash_does_what_was_typed(world: tuple[Joined, Any], tab: Tab) -> None:
+    """Escape shut the list of the first letter, and the answer for the last letter opened it again. And Enter took the first line of the
+    list of the first letter, whatever had been typed since."""
+    app = world[0]
+    for name in ("Yak letter", "Yak list"):
+        app.owner.put(f"/crew/skills/{new(app, title=name)['id']}/on", json={"helper": app.sales, "on": True})
+    page = tab.go("messages/" + app.sales, "[data-k=ms-say]")
+    page.focus("[data-k=ms-say]")
+    page.evaluate("() => { const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/skills/find')) await new Promise((r) => setTimeout(r, 500)); return f(u, o); }; }")
+    page.keyboard.type("/ya")
+    page.wait_for_selector(".sk-slash")
+    page.keyboard.type("k")
+    page.keyboard.press("Escape")
+    time.sleep(0.9)
+    page.wait_for_timeout(50)
+    assert page.locator(".sk-slash").count() == 0 and page.input_value("[data-k=ms-say]") == "/yak"
+    page.fill("[data-k=ms-say]", "")
+    page.keyboard.type("/ya")
+    page.wait_for_selector(".sk-slash")
+    page.keyboard.type("k-li")
+    page.keyboard.press("Enter")
+    assert page.input_value("[data-k=ms-say]") == "/yak-list "
+    page.wait_for_timeout(900)
+    assert page.locator(".sk-slash").count() == 0
+
+
 def test_a_file_with_an_order_and_a_script_shows_both(world: tuple[Joined, Any], tab: Tab) -> None:
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as made:
