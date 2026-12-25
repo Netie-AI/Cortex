@@ -221,7 +221,7 @@ const Co = (() => {
   /* The box for a typed name, there only while "Somebody else" is picked. */
   const ownerName = { name: "owner_name", label: "Their name", max: 120, hint: "For somebody without an account" };
   function otherName(el) {
-    const pick = el.elements.owner, box = el.elements.owner_name, show = () => { const on = pick.value === OTHER; box.closest(".field").style.display = on ? "" : "none"; box.required = on; };
+    const pick = el.elements.owner, box = el.elements.owner_name, show = () => { const on = pick.value === OTHER; box.closest(".field").style.display = on ? "" : "none"; box.required = on; if (on) requestAnimationFrame(() => box.closest(".field").scrollIntoView({ block: "center" })); };
     pick.addEventListener("change", () => { show(); if (pick.value === OTHER) box.focus(); }); show();
   }
   const withName = (v, now) => { if ("owner_name" in v || v.owner === OTHER) { if (now.owner === OTHER) v.owner = now.owner_name; delete v.owner_name; } return v; };

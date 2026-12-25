@@ -253,6 +253,11 @@ def test_the_operator_opens_machines_and_sees_no_money(company: Joined, browser:
     page.goto(company.base + "/app#/machines")
     page.wait_for_selector(".mc-said")
     assert "Press 2 stopped" in page.inner_text("#page")
+    page.goto(company.base + "/app#/today")
+    page.wait_for_selector("#page .q__b")
+    assert "Press 2 stopped" in page.inner_text("#page") and not shown(page, "Make a task")
+    page.goto(company.base + "/app#/machines")
+    page.wait_for_selector(".mc-said")
     assert not shown(page, "Add a sensor") and not shown(page, "Ask about the machines")
     page.goto(company.base + "/app#/machines/press-2")
     page.wait_for_selector(".mc-why")
@@ -340,6 +345,7 @@ def test_a_viewer_is_not_offered_what_is_refused(company: Joined, browser: Any, 
     account = company.owner.post("/crew/company/accounts", json={"name": "Golden Crest"}).json()["id"]
     page.goto(company.base + f"/app#/customers/{account}")
     page.wait_for_selector(f"h1[data-record='{account}']")
-    for text in ("Add a deal", "Add a task", "Add a person", "Edit", "Draft an email"):
+    for text in ("Add a deal", "Add a task", "Add a person", "Edit", "Draft an email", "Add note"):
         assert not shown(page, text), text
+    assert not page.locator("#page button[aria-label='Change the name']:visible").count()
     fits(page)
