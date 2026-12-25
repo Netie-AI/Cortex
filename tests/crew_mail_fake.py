@@ -213,6 +213,9 @@ class World:
         from CortexOS.crew.company_routes import build_company_router
         from CortexOS.crew.mail_routes import build_mail_router
 
+        # An app made in customer mode starts the program's one mail worker, and nothing stops it when the app ends. Left
+        # over from an earlier test it sends what is pressed here before the test can, so a world starts with none.
+        mail.stop()
         self.look = look
         self.env = {"CREW_AUDIENCE": "customer", "CREW_DMS_SPACE": SPACE, "CREW_MAIL_TEST_HOSTS": "1"}
         os.environ.update(self.env)
