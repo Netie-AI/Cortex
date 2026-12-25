@@ -94,6 +94,8 @@ def test_what_i_ask_in_my_own_chat_is_nowhere_for_anybody_else(app: Joined) -> N
     assert write(app, app.ben, question, answer, thread="me")["answering"] is True
     mine = room(app.ben, "me")
     assert (mine["own"], mine["private"], said(mine)) == (True, True, [question, answer])
+    ok(app.ben.post(f"/crew/bots/{mine['space_id']}/files", params={"name": "Zanzibar pay.txt"}, content=b"Quokka, 4,200 a month"))
+    write(app, app.ben, "Please read this.\n\nFiles: Zanzibar pay.txt", "I read it.", thread="me")
     job = ok(app.ben.post("/crew/jobs", json={"goal": "The Quokka letter", "room": mine["space_id"]}))["id"]
     ids = {"chat": mine["space_id"], "question": mine["messages"][0]["id"], "answer": mine["messages"][1]["id"], "job": job, "person": person_id(app.ben)}
     assert "Quokka" in app.ben.get("/crew/docs/find", params={"q": "Quokka"}).text and "Quokka" in app.ben.get("/crew/jobs").text  # it is there to be found
@@ -202,6 +204,10 @@ def test_the_room_of_everyone_says_who_reads_it(app: Joined) -> None:
         assert view["people"] == ["Olga Owner", "Ben Member", "Ann Member", "Vic Viewer"]
     assert room(app.vic, "me")["space_id"] == room(app.vic)["space_id"]  # who only reads has nobody to ask, so nothing is made for them
     assert bots.BotStore(app.crew.store).rooms(person_id(app.vic)) == []
+    ann = f"/crew/signin/people/{person_id(app.ann)}"
+    ok(app.owner.patch(ann, json={"money": False}))
+    assert app.ann.get("/crew/netie/room").status_code == 403 and "Ann Member" not in room(app.owner)["people"]  # all of Chat is closed to her
+    ok(app.owner.patch(ann, json={"money": True}))
 
 
 def test_netie_answers_everyone_when_it_is_named_or_just_answered(fresh: Joined) -> None:

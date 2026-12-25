@@ -618,6 +618,8 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
             if len(body) > MAX_UPLOAD:
                 raise HTTPException(413, TOO_BIG)
         made = await asyncio.to_thread(_added, ws, target, bytes(body))
+        if data.room_of(bot_id) not in docs_find.OPEN_ROOMS:  # everybody finds what is in Files, and only one person reads this chat
+            return made
         from CortexOS.crew import (
             docs_routes,  # it asks who is at the door, which needs this module first
         )
