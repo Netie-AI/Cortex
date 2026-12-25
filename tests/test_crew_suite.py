@@ -640,6 +640,8 @@ def test_care_says_it_in_one_line(tmp_path: Path, quiet: list[str], monkeypatch:
     put(tmp_path, {"apps": GOOD})
     assert said() == ("ok", "2 other Netie apps in the menu.")
     monkeypatch.setattr(suite, "health", suite_list.Health(lambda a: "8090" not in a))
+    assert said() == ("ok", "2 other Netie apps in the menu."), "asked at the name of this machine, which it often cannot reach itself"
+    put(tmp_path, {"apps": [a | {"health": "http://127.0.0.1:8090/health"} if a["id"] == "dms" else a for a in GOOD]})
     assert said() == ("warn", "DMS does not answer.")
     put(tmp_path, {"apps": [GOOD[0], {"id": "scan", "url": "https://x.example"}]})
     assert said() == ("warn", "Line 2: This copy does not know this app.")
