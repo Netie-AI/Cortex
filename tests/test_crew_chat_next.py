@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -57,6 +58,23 @@ def test_a_message_waits_beside_the_talk_until_it_is_read(c: Chats) -> None:
     c.idle("Ops")
     assert c.chat("Ops")["next"] == [] and said(c) == ["Make the delivery list.", "Also the Penang branch", "Penang is on it too."]
     assert any("Also the Penang branch" in t for t in c.model.heard("Ops"))
+
+
+def test_what_is_written_meanwhile_does_not_cut_the_job_in_two(c: Chats) -> None:
+    """One answer, with every step of the job and the time from its beginning."""
+    c.file("Ops", "a.csv", "x\n1\n")
+    clock = c.w.clock
+    gate = held(c, [call("ws_read", path="a.csv")], [call("ws_write", path="b.md", content="B")], "Penang is on it too.")
+    clock.at += timedelta(seconds=20)
+    write(c, "Also Penang")
+    clock.at += timedelta(seconds=22)
+    gate.set()
+    c.idle("Ops")
+    got = [i for i in c.chat("Ops")["items"] if i["kind"] in {"you", "said"}]
+    assert [i["kind"] for i in got] == ["you", "you", "said"] and [r["text"] for r in got[-1]["results"]] == ["Read a.csv", "Saved b.md"]
+    assert got[-1]["seconds"] == 42 and [r["file"] for r in got[-1]["results"]] == [False, True]
+    c.say("Ops", "And Ipoh?", call("ws_read", path="a.csv"), "Ipoh is fine.")  # the next job is one of its own
+    assert [r["text"] for r in c.chat("Ops")["items"][-1]["results"]] == ["Read a.csv"]
 
 
 def test_what_is_taken_back_never_reaches_the_helper(c: Chats) -> None:
@@ -138,6 +156,17 @@ def test_after_a_job_that_broke_off_it_waits_too(c: Chats) -> None:
     assert [m["text"] for m in got["next"]] == ["Also Penang"]
     note = next(i for i in got["items"] if i["kind"] == "note")
     assert note["failed"] and note["retry"] and note["text"] == "The AI service is busy."
+
+
+def test_a_job_that_broke_off_is_tried_again_without_saying_it_twice(c: Chats) -> None:
+    c.say("Ops", "Make the delivery list.", LLMError("the provider said 503 overloaded"))
+    assert c.w.ask("GET", "/bots")[0]["state"] == "failed" and c.w.ask("GET", "/bots")[0]["line"] == "The AI service is busy."
+    c.model.scripts["Ops"] = ["The list is ready."]
+    assert c.w.ask("POST", f"/bots/{c.ids['Ops']}/next/go", {})["run_id"]
+    c.idle("Ops")
+    assert said(c) == ["Make the delivery list.", "The list is ready."] and c.w.ask("GET", "/bots")[0]["state"] == ""
+    assert c.model.heard("Ops").count("Make the delivery list.") == 2  # once for each try
+    assert c.w.ask("POST", f"/bots/{c.ids['Ops']}/next/go", {})["run_id"] is None  # it is done, so there is nothing to try again
 
 
 def test_nothing_can_be_taken_back_between_the_end_of_one_job_and_the_start_of_the_next(c: Chats, monkeypatch: pytest.MonkeyPatch) -> None:

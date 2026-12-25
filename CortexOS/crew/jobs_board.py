@@ -58,6 +58,11 @@ class Board:
         rows = self.jobs.questions.of(job["room"]) if waiting is None else [q for q in waiting if q["space_id"] == job["room"]]
         return self.store.pending_confirms(job["room"]), [q for q in rows if q["state"] == "open" or not q["told"]]
 
+    def open_for(self, job: Mapping[str, Any]) -> bool:
+        """Whether something waits for a person. An answer that its helper has not read yet does not."""
+        approvals, asked = self._open(job)
+        return bool(approvals) or any(q["state"] == "open" for q in asked)
+
     def _asks(self, job: Mapping[str, Any], tries: Mapping[str, list[dict[str, Any]]], open_: tuple[list[dict[str, Any]], list[dict[str, Any]]]) -> list[dict[str, Any]]:
         """Each question and approval with the step it belongs to. "" is about the whole, such as the limit of tokens."""
         approvals, asked = open_
@@ -92,12 +97,11 @@ class Board:
         approvals, asked = self._open(job)
         return self._whole(job, (s["state"] for s in self.db.steps(job["id"])), bool(approvals or asked))
 
-    def at_rest(self, job: Mapping[str, Any]) -> bool:
+    def at_rest(self, job: Mapping[str, Any], steps: Iterable[Mapping[str, Any]] | None = None) -> bool:
         """Nobody works on it and nobody will, before a person does something."""
         if job["stage"] != GOING:
             return job["stage"] in {READY, DONE, STOPPED}
-        states = {s["state"] for s in self.db.steps(job["id"])}
-        return job["part"] in {"", "unsure"} and not states & {WORKING, CHECKING}
+        return job["part"] in {"", "unsure"} and not {s["state"] for s in (self.db.steps(job["id"]) if steps is None else steps)} & {WORKING, CHECKING}
 
     # -- one job --------------------------------------------------------------------------------------
 
@@ -110,8 +114,8 @@ class Board:
         ids: dict[str, None] = {}
         for job in rows:
             ids.update(dict.fromkeys([job["lead"]["id"], *(s["who"]["id"] for s in steps.get(job["id"], []))]))
-            if tries is not None:
-                ids.update(dict.fromkeys([self.jobs.checker(job["id"])["id"], *(t["who"]["id"] for one in tries.values() for t in one)]))
+            if tries is not None or job["checked"] or job["stage"] in {READY, DONE}:
+                ids.update(dict.fromkeys([self.jobs.checker(job["id"])["id"], *(t["who"]["id"] for one in (tries or {}).values() for t in one)]))
         ids.pop("netie", None)
         return self.jobs.faces.of(ids)
 
@@ -152,14 +156,15 @@ class Board:
                 one |= {"did": lines[-DID:], "did_total": len(lines), "notes": [_note(n) for n in notes or [] if n["step"] == key]}
             shown.append(one)
         state = self._whole(job, (s["state"] for s in steps), bool(asks))
+        chat = self.store.get_space(job["chat"]) if job["chat"] else None
         ended = job["ended_at"] or (max(filter(None, (s["ended_at"] for s in steps)), default=None) if state in {FAILED, STOPPED} else None)
         return {
-            "id": job["id"], "title": job["title"], "goal": job["goal"], "mode": job["mode"], "state": state, "room": job["room"], "chat": job["chat"], "private": bool(job["private_to"]), "seal": job["seal"],
+            "id": job["id"], "title": job["title"], "goal": job["goal"], "mode": job["mode"], "state": state, "room": job["room"], "chat": job["chat"] if chat and not chat["archived"] else "", "private": bool(job["private_to"]), "seal": job["seal"],
             "now": self._line(job, state, shown), "why": self._why(job, state, shown), "by": {"id": job["by_id"], "name": job["by_name"]}, "lead": who(job["lead"]),
             "made_at": job["made_at"], "started_at": job["started_at"], "ended_at": ended, "changed_at": job["changed_at"],
             "steps": shown, "progress": {"done": sum(s["state"] == DONE for s in shown), "all": len(shown)}, "asks": asks, "given": [_file(f) for f in job["given"]],
             "result": self._result(job, steps, tries, check), "can": self._can(job, me, state, steps),
-            "cost": {"tokens": job["tokens"] + (bots.tokens_used(run.ctx.stats) if run and run.ctx else 0), "seconds": int(job["busy"] + (run.busy if run else 0))},
+            "cost": self.jobs.cost(job, now_=full),
             "kind": "job", "open": f"jobs/{job['id']}",
         }  # fmt: skip
 
@@ -206,11 +211,12 @@ class Board:
 
     @staticmethod
     def _why(job: Mapping[str, Any], state: str, shown: list[dict[str, Any]]) -> str:
-        if state in {FAILED, NEEDS_YOU}:
-            stuck = next((s for s in shown if s["state"] == state), None)
-            if stuck and stuck["why"]:
-                return f"{stuck['title']}: {stuck['why']}" if len(shown) > 1 else str(stuck["why"])
-        return str(job["why"])
+        """One line. A reason that several steps have is said once, and which steps they are stands at the steps."""
+        said: dict[str, str] = {}
+        for s in shown if state in {FAILED, NEEDS_YOU} else []:
+            if s["state"] == state and s["why"]:
+                said[s["why"]] = "" if s["why"] in said or len(shown) == 1 else f"{s['title']}: "
+        return " ".join(title + why for why, title in list(said.items())[:2]) or str(job["why"])
 
     def _did(self, job: Mapping[str, Any], tries: Mapping[str, list[dict[str, Any]]]) -> dict[str, list[dict[str, Any]]]:
         """What the helpers of each step did, and what the person said to them, in the order it happened."""
@@ -245,7 +251,7 @@ class Board:
     def _can(self, job: Mapping[str, Any], me: Person, state: str, steps: list[dict[str, Any]]) -> dict[str, bool]:
         if me.role == "viewer":
             return dict(_NO)
-        stage, rest = job["stage"], self.at_rest(job)
+        stage, rest = job["stage"], self.at_rest(job, steps)
         return {
             "edit": stage == PLAN, "start": stage in {PLAN, STOPPED}, "stop": stage in {PLANNING, PLAN, GOING} and state not in {FAILED, STOPPED},
             "notes": rest and any(s["files"] for s in steps), "accept": stage == READY or (stage == GOING and job["part"] == "unsure"),
@@ -256,7 +262,7 @@ class Board:
     def _cards(self, me: Person, chat: str = "") -> list[dict[str, Any]]:
         rows = self.db.jobs(companies.current(), me.id, chat=chat, limit=LISTED)
         steps, waiting = self.db.steps_of([j["id"] for j in rows]), self.jobs.questions.waiting()
-        faces, nobody = self._faces(rows, steps), {}
+        faces, acts, nobody = self._faces(rows, steps), self._acts(rows), {}
         out = []
         for job in rows:
             open_ = self._open(job, waiting)
@@ -265,9 +271,20 @@ class Board:
             card = self._shape(job, me, steps[job["id"]], tries, open_, faces)
             for s in card["steps"]:
                 del s["brief"]
-            if (check := (card["result"] or {}).get("check")) and not check["by"]["face"]:
-                check["by"]["face"] = self.jobs.faces.of([check["by"]["id"]])[check["by"]["id"]]
+                s["did_total"] = acts[(job["id"], s["key"])]
             out.append(card)
+        return out
+
+    def _acts(self, rows: list[dict[str, Any]]) -> Counter[tuple[str, str]]:
+        """How many things the helpers of each step did and were told, for all these jobs in one look."""
+        whose, rooms, out = {agent: (job, key) for job, key, agent in self.db.hands([j["id"] for j in rows])}, [j["room"] for j in rows], Counter()
+        with self.store._lock:
+            for n in range(0, len(rooms), 400):
+                part = rooms[n : n + 400]
+                sql = f"SELECT CASE role WHEN 'tool' THEN agent_id ELSE to_agent_id END AS who, COUNT(*) AS n FROM messages WHERE space_id IN ({', '.join('?' * len(part))}) AND role IN ('tool', 'user') GROUP BY 1"  # noqa: S608 - only question marks
+                for r in self.store._db.execute(sql, part):
+                    if r["who"] in whose:
+                        out[whose[r["who"]]] += r["n"]
         return out
 
     def listing(self, me: Person, *, state: str = "", q: str = "", chat: str = "") -> dict[str, Any]:
@@ -393,7 +410,7 @@ def _seconds(since: Any, until: Any) -> int:
 def _foreign(one: Mapping[str, Any], open_: str, room: str, private: bool) -> dict[str, Any]:
     """A campaign, a video or a team as a card. Nothing can be pressed on it here: that is on its own page."""
     who = lambda name: {"id": "", "name": name or "", "face": None}  # noqa: E731
-    title = str(one["title"])
+    title = jobs_plan.short(one["title"], jobs_plan.TITLE_CHARS)
     steps = [
         {
             "key": s["key"], "title": s["title"], "out": "", "needs": [], "wave": 0 if one["kind"] == "team" else n, "who": who(s.get("who")), "state": s["state"] if s["state"] in STATES else WAITING,
@@ -402,12 +419,14 @@ def _foreign(one: Mapping[str, Any], open_: str, room: str, private: bool) -> di
         }
         for n, s in enumerate(one["steps"])
     ]  # fmt: skip
+    for s in steps:
+        s["did_total"] = 0
     state = one["state"] if one["state"] in STATES else WAITING
     has = one.get("now") or {}
     over = state in {READY, DONE, STOPPED, FAILED}
     live = state in {WORKING, CHECKING}
     return {
-        "id": str(one["id"]), "title": title, "goal": title, "mode": jobs_plan.TEAM, "state": state, "room": room, "chat": room, "private": private, "seal": "",
+        "id": str(one["id"]), "title": title, "goal": str(one["title"]), "mode": jobs_plan.TEAM, "state": state, "room": room, "chat": room, "private": private, "seal": "",
         "now": re.sub(r"\s+", " ", f"{has.get('who') or ''}: {has.get('title') or ''}").strip(" :") if live and has else "", "why": "", "by": {"id": "", "name": str(one.get("who") or "")}, "lead": who(one.get("who")),
         "made_at": one["made_at"], "started_at": one["made_at"], "ended_at": one["changed_at"] if over else None, "changed_at": one["changed_at"],
         "steps": steps, "progress": {"done": sum(s["state"] == DONE for s in steps), "all": len(steps)}, "asks": [], "given": [], "result": None, "can": dict(_NO),

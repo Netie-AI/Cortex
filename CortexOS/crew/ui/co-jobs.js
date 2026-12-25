@@ -7,7 +7,8 @@
                                      state and the one thing to press
      Co.jobs.state(state)            an element with the icon and the word. Its .word and its .icon give each of them alone
      Co.jobs.line(steps)             the steps as small marks, wave by wave: what stands close together runs side by side
-     Co.jobs.make(text, {files, mode, room, about})   opens Jobs with the box filled. Nothing starts
+     Co.jobs.make(text, {files, mode, room, about})   opens Jobs with the box filled. Nothing starts. Without a text the
+                                     box is opened as it was left, for a plus or a "New job"
      Co.jobs.next()                  goes to the next thing that needs this person, or says "All clear"
      Co.jobs.on(fn)                  fn({id, state}) when the bell rings, fn({}) when anything may have changed; gives back how to stop
 
@@ -74,8 +75,13 @@
     if (j.state === "planning") return `${j.lead?.name || "Netie"} writes the plan`; if (j.state === "plan") return order(j.steps);
     if (j.state === "needs_you") return ask?.question || ask?.title || j.why || checked(j.result?.check); if (j.state === "ready") return checked(j.result?.check) || "Finished, for you to look at";
     if (j.state === "done") return j.result?.files?.length ? and(j.result.files.slice(0, 2).map((f) => f.name)) + (j.result.files.length > 2 ? ` and ${j.result.files.length - 2} more` : "") : ""; if (j.state === "stopped") return j.why || "What was made is kept";
-    return j.state === "failed" ? j.why : j.now || j.why || "";
+    return j.state === "failed" ? brokeOff(j) : j.now || j.why || "";
   }
+  /* Why it broke off, once for all steps that did for the same reason. */
+  const whys = (j) => [...new Set(j.steps.filter((s) => s.state === "failed").map((s) => s.why))], brokeOff = (j) => { const n = j.steps.filter((s) => s.state === "failed").length, all = whys(j); return n < 2 ? j.why : all.length > 1 ? `${n} steps broke off` : all[0] || j.why; };
+  /* The way on of a job that stands still: Start again from where it was, or the steps that broke off once more. "" when there is none for this person. */
+  const wayOn = (j) => j.kind !== "job" || viewer() ? "" : j.state === "stopped" && j.can?.start ? "Go on" : j.state === "failed" && j.steps.some((s) => s.state === "failed") ? "Try again" : "";
+  async function goOn(j) { if (j.state === "stopped") return post(`${enc(j.id)}/start`, { seal: j.seal }); let got = j; for (const s of j.steps) if (s.state === "failed") got = await post(`${enc(j.id)}/steps/${enc(s.key)}/again`); return got; }
   const RUNS = ["planning", "waiting", "working", "checking"], stamp = (j) => ["working", "checking"].includes(j.state) && j.started_at ? since(j.started_at) : when(j.changed_at || j.made_at);
 
   /* A job that broke off waits for a look, once. What was seen is remembered in this browser. */
@@ -107,7 +113,7 @@
       this.id = typeof job === "string" ? job : job.id; this.small = small;
       this.name = h("a", { class: "jb-card__t", "data-row": this.id, "data-k": "jb" + this.id, "data-record": record ? this.id : null }); this.tags = h("span", { class: "jb-card__g" }); this.time = h("time", { class: "jb-card__w" });
       this.state = h("span"); this.now = h("span", { class: "jb-card__now" }); this.line = h("span"); this.who = h("span"); this.do = h("div", { class: "jb-card__d" });
-      this.el = h("article", { class: "jb-card" + (small ? " jb-card--small" : "") }, h("div", { class: "jb-card__in" }, h("div", { class: "jb-card__a" }, this.name), this.time, h("p", { class: "jb-card__n" }, this.state, this.now), h("div", { class: "jb-card__m" }, this.line, this.who, this.tags), this.do)); this.el.card = this;
+      this.el = h("article", { class: "jb-card" + (small ? " jb-card--small" : "") }, h("div", { class: "jb-card__in" }, h("div", { class: "jb-card__a" }, this.name), this.time, h("p", { class: "jb-card__n" }, this.state, " ", this.now), h("div", { class: "jb-card__m" }, this.line, this.who, this.tags), this.do)); this.el.card = this;
       if (typeof job === "string") { this.name.href = "#/jobs/" + enc(job); put(this.name, "A job"); this.load(); } else this.put(job);
       if (live) { this.born = Date.now(); LIVE.add(this); deaf ||= on(heard); }
     }
@@ -116,12 +122,13 @@
       this.job = j; this.el.dataset.st = j.state; this.name.href = at(j); put(this.name, j.title).title = j.title; put(this.now, says(j)); put(this.time, stamp(j));
       part(this.tags, [j.mode, j.private, j.kind], () => [j.mode === "race" && h("span", { class: "chip" }, "Race"), j.kind !== "job" && h("span", { class: "chip" }, Co.sentence(j.kind)), j.private && h("span", { class: "jb-lock", role: "img", "aria-label": "Only you see this", title: "Only you see this" }, icon("lock"))]);
       part(this.state, j.state, () => stateOf(j.state)); if (j.steps.length > 1) { if (!this.marks) this.line.replaceWith(this.line = this.marks = line(j.steps)); else line(j.steps, this.marks); }
-      if (!this.small) part(this.who, j.steps.map((s) => [s.who?.id, s.who?.name, s.state]), () => j.steps.length > 0 && faces(j)); part(this.do, [j.state, j.seal, j.can?.start, viewer(), seen.has(j)], () => this.press(j)); return this;
+      if (!this.small) part(this.who, j.steps.map((s) => [s.who?.id, s.who?.name, s.state]), () => j.steps.length > 0 && faces(j)); part(this.do, [j.state, j.seal, j.can?.start, viewer(), seen.has(j), wayOn(j)], () => this.press(j)); return this;
     }
     /* The one thing to press now. A job that runs by itself has none. */
     press(j) {
       const go = (text, cls = "") => h("a", { class: "btn " + cls, href: at(j), "data-k": "do" + j.id, "aria-label": `${text}: ${j.title}` }, text); if (viewer()) return null;
-      if (j.state === "plan" && j.can?.start) return h("button", { type: "button", class: "btn", "data-k": "do" + j.id, "aria-label": `Start: ${j.title}`, onclick: (e) => { const b = e.currentTarget; b.disabled = true; Co.act(() => begin(j, (got) => { this.put(got); this.changed?.(got); })).finally(() => { b.disabled = false; }); } }, "Start");
+      const run = (text, fn) => h("button", { type: "button", class: "btn", "data-k": "do" + j.id, "aria-label": `${text}: ${j.title}`, onclick: (e) => { const b = e.currentTarget; b.disabled = true; Co.act(fn).finally(() => { b.disabled = false; }); } }, text), now = (got) => { this.put(got); this.changed?.(got); };
+      if (j.state === "plan" && j.can?.start) return run("Start", () => begin(j, now)); if (wayOn(j)) return run(wayOn(j), async () => now(await goOn(j)));
       return j.state === "needs_you" ? go("Answer", "btn--ask") : j.state === "ready" || (j.state === "failed" && !seen.has(j)) ? go("Look") : null;
     }
   }
@@ -136,10 +143,10 @@
 
   /* ---- what the box holds, before it is sent. Any page can fill it, and nothing starts by that ---- */
   const EMPTY = () => ({ text: "", files: [], mode: "team", room: "", about: "", way: null, focus: false }), DRAFT = EMPTY();
-  function make(text = "", { files = [], mode = "team", room = "", about = "", way = null } = {}) { Object.assign(DRAFT, EMPTY(), { text: String(text || "").slice(0, 4000), files: files.map((f) => ({ ...f })), mode, room, about, way, focus: true }); if (!kit.here?.refill?.()) Co.go("jobs"); }
+  function make(text = "", { files = [], mode = "team", room = "", about = "", way = null } = {}) { if (text || files.length) Object.assign(DRAFT, EMPTY(), { text: String(text).slice(0, 4000), files: files.map((f) => ({ ...f })), mode, room, about, way }); DRAFT.focus = true; if (!kit.here?.refill?.()) Co.go("jobs"); }
 
   /* here: what stands on the page of Jobs, the list or one job, while it is open */
-  const kit = { here: null, hear: (read_at) => { skew = ms(read_at) - Date.now(); }, phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, begin, Card, EMPTY, DRAFT };
+  const kit = { here: null, hear: (read_at) => { skew = ms(read_at) - Date.now(); }, phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn };
   Co.jobs = { state: stateOf, line, next, on, make, WORD, kit };
   for (const [k, t] of [["J", "The next one"], ["K", "The one before"], ["Enter", "Open it"], ["S", "Start"], ["A", "Answer"], ["C", "Comment"], ["N", "The next that needs you"], ["B", "Board or list"]]) Look.key(k, t, null, "Jobs");
   /* The pages are fetched while nothing else happens, so the first press on Jobs does not wait for them. */

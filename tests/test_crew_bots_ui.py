@@ -13,8 +13,8 @@ import pytest
 
 from tests.crew_bots_fake import Office, busy_office, wire
 from tests.crew_netie_fake import World, call, fill
-from tests.test_crew_shell import browser  # noqa: F401  the same headless Chrome
 from tests.test_crew_plan_ui import _until
+from tests.test_crew_shell import browser  # noqa: F401  the same headless Chrome
 
 UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
 HOSTILE = "<img src=x onerror=\"window.broken=1\"><script>window.broken=1</script>"
@@ -74,7 +74,7 @@ def test_a_message_is_on_screen_before_the_server_has_it(tab: Any, office: tuple
     tab.keyboard.press("Enter")
     tab.wait_for_selector(".ms-you.is-sending >> text=One more for Saturday")
     assert time.time() - at < 1.2 and tab.input_value(".ms-write textarea") == ""
-    assert "about to read it" in tab.inner_text(".ms-live")
+    assert "Reading it" in tab.inner_text(".ms-live") and tab.is_visible(".say-halt")  # and it can be stopped from the first moment
     tab.wait_for_selector(".ms-said >> text=Here it is.")
     assert tab.locator(".ms-you").count() == n + 1 and tab.locator(".is-sending, .is-sent").count() == 0  # once, not twice
     o.w.model.slow = 0
@@ -105,6 +105,8 @@ def test_netie_is_working_at_once_and_its_steps_show_as_they_finish(tab: Any, of
     tab.keyboard.press("Enter")
     tab.wait_for_selector(".nt-m.is-sending")
     assert time.time() - at < 1.2 and "Netie is reading it" in tab.inner_text(".nt-doing")
+    tab.wait_for_selector(".nt-doing .say-now__n >> text=1 step")  # one line, with the steps behind it
+    tab.click(".nt-doing .say-now")
     tab.wait_for_selector(".nt-doing .ms-did >> text=Looked in what it knows")
     tab.wait_for_selector(".nt-m--netie >> text=Bolts first.")
     assert tab.locator(".nt-doing").count() == 0 and tab.locator(".nt-m--me >> text=what is short?").count() == 1
@@ -127,9 +129,15 @@ def test_the_number_beside_home_is_the_same_on_every_page(tab: Any, office: tupl
     _until(tab, f"document.querySelector('#railToday').textContent === '{here}'")
 
 
+def all_there(tab: Any) -> None:
+    """What waits comes in from several parts, one after the other. A count means something when it has stood for a while."""
+    tab.wait_for_selector(".q__g >> text=Ready to send")
+    tab.wait_for_function("() => { const n = document.querySelectorAll('.q__b').length, t = performance.now(); if (window.qN !== n) { window.qN = n; window.qT = t; } return t - window.qT > 900; }")
+
+
 def test_home_walks_does_and_takes_back(tab: Any, office: tuple[Office, str]) -> None:
     go(tab, office, "today", ".home__q")
-    tab.wait_for_selector(".q__g >> text=Ready to send")
+    all_there(tab)
     rows = tab.locator(".q__b").count()
     names = tab.locator(".q__b b").all_inner_texts()
     at = names.index("Send Bayu Resort the revised quote")
@@ -145,10 +153,11 @@ def test_home_walks_does_and_takes_back(tab: Any, office: tuple[Office, str]) ->
     # A deal is not finished by a key: it is put away for today, and says that it still waits.
     tab.click(".q__b >> text=Send three colour samples")
     tab.keyboard.press("e")
-    tab.wait_for_selector("#said >> text=It still waits for you")
+    tab.wait_for_selector("#said >> text=Hidden until tomorrow")
     tab.wait_for_function("n => document.querySelectorAll('.q__b').length === n", arg=rows - 1)
     tab.reload()
-    tab.wait_for_selector(".home__hid >> text=1 thing put away until tomorrow")
+    all_there(tab)
+    tab.wait_for_selector(".home__hid >> text=1 thing hidden until tomorrow")
     tab.wait_for_function("n => document.querySelectorAll('.q__b').length === n", arg=rows - 1)
     tab.click(".home__hid >> text=Show")
     tab.wait_for_function("n => document.querySelectorAll('.q__b').length === n", arg=rows)
@@ -183,7 +192,7 @@ def test_a_new_helper_from_a_sentence_waits_for_a_yes(tab: Any, office: tuple[Of
     assert tab.input_value(".hire__two input >> nth=0") == "Operations 2" and len(o.w.ask("GET", "/bots")) == before
     assert "Mondays at 08:00" in tab.inner_text(".hire")
     tab.click("text=Yes, add this helper")
-    tab.wait_for_selector(".ms-hello >> text=What should Operations 2 do first?")
+    tab.wait_for_selector(".ms-hello h3 >> text=Operations 2")
     made = next(b for b in o.w.ask("GET", "/bots") if b["name"] == "Operations 2")
     routines = o.w.ask("GET", f"/bots/{made['id']}/routines")
     assert [r["enabled"] for r in routines] == [True, False]  # the person's own, and the ready-made one

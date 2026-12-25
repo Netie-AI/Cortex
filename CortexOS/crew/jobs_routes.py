@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from CortexOS.crew import companies, jobs, jobs_plan
 from CortexOS.crew.activity_routes import json_object
@@ -64,8 +64,8 @@ def build_jobs_router(crew: CrewApp) -> APIRouter:
         return engine.board.view(engine.one(job_id, me), me)
 
     @router.get("")
-    def listing(state: str = "", q: str = "", chat: str = "") -> dict[str, Any]:
-        return engine.board.listing(person(), state=state, q=q, chat=chat)
+    def listing(state: str = "", q: str = "", chat: str = "") -> JSONResponse:
+        return JSONResponse(engine.board.listing(person(), state=state, q=q, chat=chat))  # plain already, and it can be long
 
     @router.post("")
     async def make(body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:

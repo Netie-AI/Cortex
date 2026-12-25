@@ -60,10 +60,33 @@ def text(value: Any, limit: int) -> str:
     return re.sub(r"\n{3,}", "\n\n", said).strip()[:limit]
 
 
+#: Words that lead on to the next one. A line that was cut does not end with them.
+_LEADS_ON = frozenset(
+    "a an the and or but nor so of to in on at for with from by as into than that which who if when while is are was be it its your our my their his her this these those not no we you i do does can will"
+    " dan atau yang di ke dari pada untuk dengan oleh kepada jika bila adalah ini itu serta".split()
+)
+
+
+def short(value: Any, limit: int, *, dots: bool = True) -> str:
+    """One line for a person, in at most ``limit`` signs. It is cut after a word that can stand at the end. Chinese has no spaces
+    between its words, so there it is cut where the room ends."""
+    said = clean(value, 100_000)
+    if len(said) <= limit:
+        return said
+    room = limit - 3 if dots else limit
+    kept = said[:room]
+    if not said[room].isspace() and (space := kept.rfind(" ")) > room // 2:  # further back is no word of ours, but a long run without spaces
+        kept = kept[:space]
+    while (parts := kept.rsplit(" ", 1))[-1].strip(".,;:!?()'\"").casefold() in _LEADS_ON and len(parts) == 2:
+        kept = parts[0]
+    kept = kept.rstrip(" ,;:.-(\u3001\uff0c\uff1b\uff1a\u3002")
+    return kept + ("..." if dots else "")
+
+
 def short_title(goal: str) -> str:
     """A name for a job out of its first sentence."""
-    first = re.split(r"(?<=[.!?\u3002\uff01\uff1f])\s|\n", goal.strip(), maxsplit=1)[0].strip(" .\u3002")
-    return clean(first, 60) or "A job"
+    first = re.split(r"(?<=[.!?\u3002\uff01\uff1f])\s|(?<=[\u3002\uff01\uff1f])|\n", goal.strip(), maxsplit=1)[0].strip(" .\u3002")
+    return short(first, 60) or "A job"
 
 
 def _slug(value: str, limit: int, *, plain: bool = False) -> str:
@@ -77,7 +100,7 @@ def file_name(value: Any, title: str) -> str:
     stem, dot, end = name.rpartition(".")
     if not dot or not re.fullmatch(r"[A-Za-z0-9]{1,5}", end):
         stem, end = name, "md"
-    return f"{stem[: FILE_CHARS - 6].strip()}.{end.lower()}"
+    return f"{stem[: FILE_CHARS - 6].strip(' .-') or 'result'}.{end.lower()}"
 
 
 def kinds(tools: Iterable[str]) -> dict[str, str]:
@@ -101,24 +124,33 @@ def waves(steps: list[dict[str, Any]]) -> dict[str, int]:
 # -- the rules ---------------------------------------------------------------------------------------
 
 
-class Rules:
-    """What one job holds its plan to. ``people``: helpers the company has, by name. ``taken``: names of files that are there."""
+def says(words: str, name: str) -> bool:
+    """Whether these words name this file, by its whole name."""
+    return re.search(rf"(?<![\w.-]){re.escape(name.casefold())}(?![\w-])", words.casefold()) is not None
 
-    def __init__(self, job_id: str, mode: str, lead: Mapping[str, Any], *, taken: Iterable[str] = (), endings: Mapping[str, str] = WRITTEN, people: Mapping[str, str] | None = None) -> None:
-        self.job_id, self.mode, self.lead = job_id, mode, dict(lead)
-        self.taken = {t.casefold() for t in taken}
+
+class Rules:
+    """What one job holds its plan to. ``people``: helpers the company has, by name. ``taken``: names of files that came with
+    the job. ``near``: files of the chat, which come along when the ``goal`` or a brief names them."""
+
+    def __init__(
+        self, job_id: str, mode: str, lead: Mapping[str, Any], *, goal: str = "", taken: Iterable[str] = (), near: Iterable[str] = (),
+        endings: Mapping[str, str] = WRITTEN, people: Mapping[str, str] | None = None,
+    ) -> None:  # fmt: skip
+        self.job_id, self.mode, self.lead, self.goal = job_id, mode, dict(lead), goal
+        self.taken, self.near = {t.casefold() for t in taken}, {t.casefold() for t in near}
         self.endings, self.people = dict(endings), {k.casefold(): (k, v) for k, v in (people or {}).items()}
 
     def who(self, value: Any, n: int) -> dict[str, str]:
         """The helper of a step. A name that reads as the person or as everybody is nobody's, so it gets another."""
-        name = clean(value.get("name") if isinstance(value, Mapping) else value, NAME_CHARS)
+        name = short(value.get("name") if isinstance(value, Mapping) else value, NAME_CHARS, dots=False)
         plain = " ".join(re.sub(r"[\W_]+", " ", name).split()).casefold()
         if plain and plain in {"lead", "netie", str(self.lead["name"]).casefold()}:
             return {k: str(self.lead[k]) for k in ("id", "name", "bot") if self.lead.get(k)}
         if plain in self.people or name.casefold() in self.people:
             known, bot = self.people.get(name.casefold()) or self.people[plain]
             return {"id": bot, "name": known, "bot": bot}
-        if not plain or bots.taken_name(name):
+        if not plain or plain in {"checker", "judge"} or bots.taken_name(name):  # nobody checks or picks what they made
             name = f"Helper {n}"
         return {"id": f"{self.job_id}.{characters.number(name.casefold()):08x}", "name": name}
 
@@ -136,7 +168,7 @@ class Rules:
         for n, one in enumerate(raw, 1):
             if not isinstance(one, Mapping):
                 raise PlanError([f"Step {n} is not a step."])
-            title, brief = clean(one.get("title"), TITLE_CHARS), text(one.get("brief"), BRIEF_CHARS)
+            title, brief = short(one.get("title"), TITLE_CHARS), text(one.get("brief"), BRIEF_CHARS)
             if not title or not brief:
                 wrong.append(f"Step {n} needs a title and a brief.")
             key = _slug(str(one.get("key") or ""), 24, plain=True)
@@ -152,10 +184,11 @@ class Rules:
             out = file_name(one.get("out"), title)
             if out.rsplit(".", 1)[1] not in self.endings:
                 wrong.append(f'"{out}" cannot be made here. Use one of: {", ".join("." + e for e in self.endings)}.')
-            if out.casefold() in self.taken:
-                wrong.append(f'"{out}" is the name of a file that is there already. Give what comes out another name.')
             steps.append({"key": key, "title": title, "brief": brief, "who": self.who(one.get("who"), n), "needs": list(dict.fromkeys(_slug(x, 24, plain=True) for x in asked if x)), "out": out})
-        outs = [s["out"].casefold() for s in steps]
+        outs, said = [s["out"].casefold() for s in steps], "\n".join([self.goal, *(s["brief"] for s in steps)])
+        for step in steps:  # else nobody could tell the file that is read from the one that is made
+            if (name := step["out"].casefold()) in self.taken or (name in self.near and says(said, name)):
+                wrong.append(f'"{step["out"]}" is the name of a file that is there already. Give what comes out another name.')
         for twice in dict.fromkeys(s["out"] for s in steps if outs.count(s["out"].casefold()) > 1):
             wrong.append(f'Two steps make "{twice}". Each step makes a file of its own.')
         for step in steps:
@@ -177,7 +210,7 @@ class Rules:
     def one_step(self, goal: str) -> list[dict[str, Any]]:
         """All of it by the lead: what is left when no plan can be had."""
         name, k = "result.md", 2
-        while name.casefold() in self.taken:
+        while name.casefold() in self.taken | self.near:
             name, k = f"result-{k}.md", k + 1
         return self.read([{"key": "all", "title": short_title(goal), "brief": goal, "who": self.lead["name"], "needs": [], "out": name}])
 
@@ -227,7 +260,7 @@ async def write(
         except PlanError as exc:
             wrong = exc.reasons
             continue
-        return clean(got.get("title"), TITLE_CHARS) or title or short_title(goal), made, ""
+        return short(got.get("title"), TITLE_CHARS) or title or short_title(goal), made, ""
     return (title, None, NOT_CHANGED) if steps else (short_title(goal), rules.one_step(goal), NOT_SPLIT)
 
 
@@ -248,13 +281,20 @@ def again(*, reasons: Iterable[str] = (), notes: Iterable[Mapping[str, Any]] = (
     return "\n\n".join(parts) + "\n\nThe brief:\n" if parts else ""
 
 
-def brief_for(job: Mapping[str, Any], step: Mapping[str, Any], *, reads: list[str], before: list[tuple[str, str]], way: str = "") -> str:
-    """The brief a person can read in the plan, and under it what code knows: the files, what came before, and what to save."""
+def brief_for(job: Mapping[str, Any], step: Mapping[str, Any], *, there: Mapping[str, list[str]], before: Mapping[str, str], way: str = "") -> str:
+    """The brief a person can read in the plan, and under it what code knows: the files, what came before, and what to save.
+
+    ``there``: each file on the desk with the names it can be read by. ``before``: what the steps it rests on made, with their titles.
+    """
+    named = [n for n in there if n.casefold() in step["brief"].casefold() or n in before]
+    reads, more = named or list(there), [n for n in there if named and n not in named]
     lines = [step["brief"], ""]
     if before:
-        lines.append("Made by the steps before this one: " + "; ".join(f"{name} ({title})" for name, title in before) + ".")
+        lines.append("Made by the steps before this one: " + "; ".join(f"{name} ({title})" for name, title in before.items()) + ".")
     if reads:
-        lines.append(f"Read: {', '.join(reads)}")
+        lines.append("Read: " + ", ".join(one for n in reads for one in there[n]))
+    if more:
+        lines.append("Also on your desk, if you need it: " + ", ".join(one for n in more for one in there[n]))
     tool = next((t for end, (t, _w) in MADE.items() if step["out"].endswith("." + end)), "")
     lines.append(f"Save: {step['out']}" + (f" (made with {tool}, under the name it gives)" if tool else ""))
     if way:

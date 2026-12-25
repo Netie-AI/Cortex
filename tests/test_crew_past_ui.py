@@ -163,3 +163,24 @@ def test_a_stopped_job_stands_on_home(tab: Any, made: Any) -> None:  # noqa: F81
     tab.goto(f"{tab.base}/app#/today")
     tab.wait_for_selector("text=Send the stock count")
     assert "Stopped, waiting for you since" in tab.inner_text("#page") and "It asked 3 times and nobody answered" in tab.inner_text("#page")
+
+
+def test_the_title_stands_on_the_line_of_every_page_and_a_finger_finds_the_folder_menu(browser: Any, base: str, made: Any) -> None:  # noqa: F811
+    """Crew issue #11: on a laptop Past work had no title you could see, and its question was set as large as one; on a phone the
+    menu of a folder was 28 px."""
+    bring(sample()[:5])
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    page = context.new_page()
+    page.goto(f"{base}/app#/past")
+    page.wait_for_selector(".pw-shelf")
+    title = page.evaluate("(() => { const e = document.querySelector('.ds-top h1'), c = getComputedStyle(e), r = e.getBoundingClientRect(); return [e.textContent, c.fontSize, r.width > 1]; })()")
+    assert title == ["Past work", "20px", True]
+    assert page.evaluate("getComputedStyle(document.querySelector('.pw-ask label')).fontSize") == "14px", "one heading on a page: the title"
+    context.close()
+    context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    page = context.new_page()
+    page.goto(f"{base}/app#/past")
+    page.wait_for_selector(".pw-shelf")
+    sizes = page.evaluate("[...document.querySelectorAll('.pw-shelf .more')].map((b) => { const r = b.getBoundingClientRect(); return Math.min(r.width, r.height); })")
+    assert sizes and min(sizes) >= 44, sizes
+    context.close()

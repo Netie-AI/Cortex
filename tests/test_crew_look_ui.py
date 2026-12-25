@@ -67,8 +67,8 @@ def test_home_is_the_list_and_more_is_one_line_a_tool(browser: Any, base: str) -
     title = page.inner_text(".brief h1")
     assert title.endswith(" to review") and title.split()[0].isdigit(), title
     # Before: about 360 px of greeting, a button and the helpers above it. The made-up server leaves one part out and
-    # says so in a line of its own (.home__lost), which is not counted.
-    first = page.evaluate("(() => { const top = (s) => document.querySelector(s)?.getBoundingClientRect().top, lost = top('.home__lost'); return top('.q__b') - (lost === undefined ? 0 : top('.home') - lost); })()")
+    # says so in a line of its own (.home__lost), which is not counted. Since the frame of Jobs that line stands under the list.
+    first = page.evaluate("(() => { const top = (s) => document.querySelector(s)?.getBoundingClientRect().top, lost = top('.home__lost'); return top('.q__b') - (lost === undefined || lost > top('.home') ? 0 : top('.home') - lost); })()")
     assert first < 190, f"the first item on a phone is {first} px down"
     page.evaluate("location.hash = '#/tools'")
     page.wait_for_selector(".tool a")

@@ -169,6 +169,8 @@ def keep_the_room(store: CrewStore, space_id: str) -> None:
     """The room of the whole company is not one person's to archive, delete or empty, by any route."""
     if bots.BotStore(store).room_of(space_id) == COMPANY_ROOM:
         raise HTTPException(409, "This is the room of the whole company. It cannot be deleted or emptied.")
+    if bots.page_of(store, space_id):
+        raise HTTPException(409, "This room belongs to a job. Stop the job on its own page.")
 
 
 class PrivateGuard:
@@ -269,12 +271,18 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
         noted: dict[str, list[dict[str, Any]]] = {}
         for r in brain.rows("SELECT id, text, source_ref, state FROM known WHERE source = 'said' AND state = 'live'"):
             noted.setdefault(r["source_ref"], []).append({"id": r["id"], "text": r["text"]})
-        out = []
+        out: list[dict[str, Any]] = []
+        done: list[dict[str, Any]] = []
+        began: Any = None
         for m in crew.store.list_messages(space, limit=10_000)[-SHOWN * 6 :]:
             if m["id"] in unread:
                 continue
             row = {"id": m["id"], "seq": m["seq"], "at": m["created_at"], "text": m["content"], "me": False}
+            if m["role"] == "tool":
+                _add(done, m)
+                continue
             if m["role"] == "user":
+                done, began = [], m["created_at"]
                 by = writers.get(m["id"], {"person_id": ALONE, "name": ALONE})
                 row |= {"kind": "person", "who": by["name"], "me": by["person_id"] == me.id, "noted": noted.get(m["id"], [])}
                 if sent := _SENT.search(row["text"]):
@@ -283,7 +291,9 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
                     row |= {"text": (row["text"][: sent.start()] + row["text"][sent.end() :]).strip(), "sent": docs_routes.files_named(sent.group(1).split(", "))}
             elif m["role"] == "assistant":
                 text, _cut = team_room._said(m["content"])
-                row |= {"kind": "netie", "who": NETIE, "text": _FILE.sub("", text).strip(), "files": list(dict.fromkeys(_FILE.findall(m["content"])))}
+                start, end = team_room._when(began), team_room._when(m["created_at"])
+                row |= {"kind": "netie", "who": NETIE, "text": _FILE.sub("", text).strip(), "files": list(dict.fromkeys(_FILE.findall(m["content"]))), "did": done[-20:], "seconds": max(0, int((end - start).total_seconds())) if start and end else 0}
+                done = []
             elif m["role"] == "system":
                 words = next((w for pattern, w in team_room._NOTES if pattern.search(m["content"] or "")), "")
                 if not words:
@@ -293,6 +303,14 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
                 continue
             out.append(row)
         return out[-SHOWN:]
+
+    def _add(done: list[dict[str, Any]], m: dict[str, Any]) -> None:
+        """One finished step, with a tick or a cross. The same one twice in a row is one."""
+        meta = m.get("meta") or {}
+        tool = str(meta.get("tool") or "").split(".")[-1]
+        line = helper_chat.did(tool, meta.get("args") if isinstance(meta.get("args"), dict) else {}, str(m["content"] or ""))
+        if line and not (done and done[-1]["text"] == line["text"] and done[-1]["ok"] == line["ok"]):
+            done.append(line)
 
     def doing(space: str) -> str:
         """What Netie is busy with, in one line, from its last tool."""
@@ -313,13 +331,8 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
         run = crew.store.get_run(crew.runtime._space_run[space]) or {}
         # From where this job began. What somebody writes meanwhile does not wipe out what was done before it.
         for m in crew.store.list_messages(space, after=int((run.get("stats") or {}).get("from_seq") or 0), limit=10_000):
-            if m["role"] != "tool":
-                continue
-            meta = m.get("meta") or {}
-            tool = str(meta.get("tool") or "").split(".")[-1]
-            line = helper_chat.did(tool, meta.get("args") if isinstance(meta.get("args"), dict) else {}, str(m["content"] or ""))
-            if line and not (out and out[-1]["text"] == line["text"] and out[-1]["ok"] == line["ok"]):
-                out.append(line)
+            if m["role"] == "tool":
+                _add(out, m)
         return out[-20:]
 
     # -- the room
@@ -337,7 +350,7 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             run_id = crew.runtime._space_run.get(space)
             run = crew.store.get_run(run_id) if run_id else None
             return {
-                "run_id": run_id, "started_at": run["started_at"] if run else None, "next": waiting(space, me), "seen": chat.seen(me.id, space), "seq": crew.store.max_seq(space),
+                "run_id": run_id, "elapsed": helper_chat.elapsed(run), "next": waiting(space, me), "seen": chat.seen(me.id, space), "seq": crew.store.max_seq(space),
                 "asks": [team_room.ask_view(c, names.get(str(c.get("agent_id")), NETIE), NETIE) for c in crew.store.pending_confirms(space)],
                 "space_id": space, "private": private, "me": {"name": me.name, "alone": me.id == ALONE}, "people": [n for n in loop.brain.names() if n != ALONE],
                 "messages": messages(space, me), "cards": [] if private and not cards else cards, "doing": doing(space) or (f"Preparing {loop.doing}" if loop.busy(me) and bool(loop.doing_for) == private else ""), "steps": steps(space), "helpers": helpers, "questions": questions.store_for(crew.settings.data_dir).of(space),
