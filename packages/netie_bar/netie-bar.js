@@ -1,4 +1,4 @@
-/*! Netie bar 1.0.0 | SPDX-License-Identifier: Apache-2.0
+/*! Netie bar 1.1.0 | SPDX-License-Identifier: Apache-2.0
  *  The Netie tile at the top left of every app, and the menu of the other apps behind it.
  *
  *    <script src="/netie-bar.js" defer></script>
@@ -9,6 +9,11 @@
  *  name   words beside the tile (may be left out)
  *  look   light or dark (left out: as the system says)
  *
+ *  An app whose session goes in a header leaves src out and reads the list itself: el.read = () => a promise of the list; el.refresh().
+ *  el.apps                     the apps that are shown, checked
+ *  el.jobAddress(text, ref)    the address that opens Crew's box with this text in it and a link back to ref (left out: this page
+ *                              without its ?). "" when there is no Crew. It only makes an address.
+ *
  *  The list is docs/SUITE.md of Netie Crew: {"apps": [{id, name, url, about, up, needs}]}. With fewer than two apps
  *  nothing is drawn and what is inside the element stands there. Text goes in as text nodes only, an address is http or
  *  https without a sign-in, a ? or a #, and no session or token is passed on.
@@ -16,7 +21,7 @@
  */
 (() => {
   "use strict";
-  const VERSION = "1.0.0", TAG = "netie-switch", KEPT = "netie:switch";
+  const VERSION = "1.1.0", TAG = "netie-switch", KEPT = "netie:switch";
   if (!globalThis.customElements || customElements.get(TAG)) return;
 
   /* ---- the seven apps. An id that is not here is not shown ---- */
@@ -33,7 +38,7 @@
     en: { apps: "Netie apps", down: "Not answering", needs: (n) => (n === 1 ? "1 needs you" : `${n} need you`), wait: "Loading" },
     zh: { apps: "Netie \u5e94\u7528", down: "\u6ca1\u6709\u56de\u5e94", needs: (n) => `${n} \u4ef6\u7b49\u4f60\u5904\u7406`, wait: "\u6b63\u5728\u8bfb\u53d6" },
   };
-  const MOST_BYTES = 65536, MOST_APPS = 20, FRESH_MS = 60000;
+  const MOST_BYTES = 65536, MOST_APPS = 20, MOST_TEXT = 4000, FRESH_MS = 60000;
 
   /* ---- the list, checked again here: a list is only data ---- */
   const words = (value, most) => typeof value !== "string" ? "" : [...value.slice(0, 400).replace(/[\p{C}\p{Zl}\p{Zp}\s]+/gu, " ").trim()].slice(0, most).join("");
@@ -53,7 +58,7 @@
     const mine = out.find((a) => a.here), home = mine && new URL(mine.url).hostname;
     if (home && home !== location.hostname && /^https?:$/.test(location.protocol)) for (const app of out) {
       const to = new URL(app.url); if (to.hostname !== home) continue;
-      to.protocol = location.protocol; to.hostname = location.hostname; app.url = to.href;
+      to.protocol = location.protocol; to.hostname = location.hostname; app.listed = app.url; app.url = to.href;
     }
     return out;
   }
@@ -108,7 +113,6 @@
     .layer { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: hidden; touch-action: none; z-index: 2147483647; }
     .menu { position: absolute; width: 268px; max-width: calc(100vw - 16px); max-height: min(80vh, 560px); padding: 6px; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; border-radius: 12px; background: var(--nb-lift); box-shadow: 0 0 0 1px var(--nb-line-2), 0 12px 32px -8px var(--nb-shade); opacity: 0; transform: scale(.97); transform-origin: 0 0; transition: opacity 120ms linear, transform 180ms cubic-bezier(.2, .7, .2, 1); scrollbar-width: thin; }
     .is-open .menu { opacity: 1; transform: none; } .menu:focus { outline: 0; }
-    .title { margin: 0; padding: 6px 10px 4px; color: var(--nb-mute); font-size: 13px; }
     .row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; margin: 0; padding: 5px 10px 5px 6px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
     .row:focus { outline: 2px solid transparent; outline-offset: -2px; background: var(--nb-fill); color: var(--nb-on-fill); }
     .box { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 7px; background: var(--nb-raise); } .box .ico { width: 17px; height: 17px; }
@@ -171,9 +175,19 @@
 
     /* Reads the list again. The apps that are shown stay when it cannot be read. */
     refresh() {
-      const src = this.getAttribute("src"); if (!src) return Promise.resolve();
-      return this.#busy ??= read(src).then((list) => { this.#apps = checked(list, this.getAttribute("here")); this.#at = Date.now(); }, (e) => { console.warn("netie-switch: " + e.message); if (!this.#at) this.#apps = []; })
+      const src = this.getAttribute("src"), own = typeof this.read === "function" ? this.read : null; if (!src && !own) return Promise.resolve();
+      return this.#busy ??= (own ? Promise.resolve().then(own) : read(src)).then((list) => { this.#apps = checked(list, this.getAttribute("here")); this.#at = Date.now(); }, (e) => { console.warn("netie-switch: " + e.message); if (!this.#at) this.#apps = []; })
         .then(() => { this.#busy = null; if (!this.#live) return; const many = this.#apps.length > 1; this.#show(many); try { if (many) localStorage.setItem(KEPT, "1"); else if (this.#at) localStorage.removeItem(KEPT); } catch { /* a private window */ } if (this.#isOpen) this.#rows(); });
+    }
+    get apps() { return this.#apps.map((a) => ({ ...a })); }
+    jobAddress(text, ref) {
+      const crew = this.#apps.find((a) => a.id === "crew"), mine = this.#apps.find((a) => a.here), what = typeof text === "string" ? [...text.trim()].slice(0, MOST_TEXT).join("") : "";
+      if (!crew || crew.here || !what) return "";
+      let back = ""; try {   /* Crew takes a link back to an app of its list only, so this app goes by the name that Crew knows */
+        const at = new URL(ref ?? location.pathname + location.hash, location.href), known = at.origin === location.origin && mine ? new URL((!crew.listed && mine.listed) || mine.url).origin : at.origin;
+        if (/^https?:$/.test(at.protocol)) back = known + at.pathname + at.search + at.hash;
+      } catch { /* no way back */ }
+      return crew.url + "#/jobs?new=" + encodeURIComponent(what) + "&from=" + encodeURIComponent(this.getAttribute("here") || "") + (back ? "&ref=" + encodeURIComponent(back) : "");
     }
     #show(on) {
       if (!on && this.#isOpen) this.close(false);
@@ -197,7 +211,7 @@
     }
     #rows() {
       const had = this.shadowRoot.activeElement, now = JSON.stringify(this.#apps) + this.#say.apps; if (now === this.#drawn) return; this.#drawn = now;
-      this.#menu.replaceChildren(make("p", { class: "title", role: "presentation" }, this.#say.apps), ...(this.#apps.length ? this.#apps.map((a) => this.#row(a)) : [make("div", { role: "status", "aria-label": this.#say.wait }, make("div", { class: "bone" }), make("div", { class: "bone" }), make("div", { class: "bone" }))]));
+      this.#menu.replaceChildren(...(this.#apps.length ? this.#apps.map((a) => this.#row(a)) : [make("div", { role: "status", "aria-label": this.#say.wait }, make("div", { class: "bone" }), make("div", { class: "bone" }), make("div", { class: "bone" }))]));
       if (had && had !== this.#button) (this.#all().find((r) => r.dataset.id === had.dataset.id) || this.#first()).focus({ preventScroll: true });
     }
     #all() { return [...this.#menu.querySelectorAll(".row")]; }
