@@ -416,6 +416,7 @@ def test_the_job_of_a_chat_takes_half_of_it_at_most_and_scrolls_inside(whole: An
     app = whole()
     with app.serve() as base, chromium() as browser:
         helper = app.owner().post("/crew/bots", json={"name": "Sales"}).json()["id"]
+        app.owner().put("/crew/company/workspace", json={"edition": "business"})  # or the first question of all stands over the top of the chat
         for width, height in ((1366, 773), (390, 844), (1366, 620)):
             page = browser.new_page(viewport={"width": width, "height": height})
             _answers(page, "**/crew/trail/room/*", {"trail": _trail(), "more": 0})
