@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from tests.crew_frame_dev import DONE, READY, RUNNING, at, chrome, company, install, job, step
+from tests.crew_frame_dev import DONE, READY, RUNNING, ago, at, chrome, company, install, job, step
 
 UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
 
@@ -72,7 +72,8 @@ def hash_(page: Any) -> str:
 # ---- Home ----
 
 def test_home_shows_one_line_for_each_running_job_above_the_list(opened: Any) -> None:
-    page = opened(jobs=[*RUNNING, READY, DONE])
+    fresh = [{**j, "started_at": ago(m)} for j, m in zip(RUNNING, (14, 63), strict=True)]  # theirs are from when the file was read: minutes ago in a whole run
+    page = opened(jobs=[*fresh, READY, DONE])
     page.wait_for_selector(".runs .run")
     runs = page.locator(".runs .run")
     assert runs.count() == 2
@@ -222,7 +223,7 @@ def test_n_and_the_next_button_go_to_the_next_thing_and_fall_back_to_home(opened
     page.wait_for_function("location.hash === '#/jobs/j3'")
     assert page.locator("#coBox[open]").count() == 0  # N is Next now, not a new task
     # a job has the button at the top
-    assert page.is_visible("#barNext")
+    page.wait_for_selector("#barNext")  # it comes with the page, a moment after the address
     # without the server's answer: the first of Home's list
     old = opened(jobs=[], work=6, quiet=True)
     old.wait_for_selector(".q__b")

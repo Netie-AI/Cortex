@@ -18,6 +18,7 @@ from CortexOS.crew.llm import LLMError
 from tests import crew_whole
 from tests.crew_jobs_fake import wrong
 from tests.crew_jobs_model import Hold, JobsModel, asks_first, office
+from tests.crew_team_fake import call
 from tests.test_crew_jobs_ui import (  # noqa: F401 - browser is a fixture
     PHONE,
     Screen,
@@ -170,8 +171,26 @@ def test_a_question_and_a_yes(real: Real, open_: Any) -> None:
     page.wait_for_selector('.jb-foot[data-mode="accept"]')
     job = real.run("What the port charges. Look up the tariff", "needs_you")
     page = s.go(f"jobs/{job['id']}", ".jb-ask .btn")
-    assert "port.example/tariff-2027" in page.inner_text(".jb-asks") and page.locator(".btn--main:visible").count() == 1
-    assert press(real, page, job["id"], ".jb-ask button:text-is('Allow')") >= 2
+    assert words(s.texts(".jb-ask__w")) == ["Sales reader Read what is there"], "one thing is asked once, with who asks and for which step"
+    assert "wants to open this web page" in page.inner_text(".jb-ask") and "https://port.example/tariff-2027" in page.inner_text(".jb-ask")
+    assert page.locator(".btn--main:visible").all_inner_texts() == ["Allow"]
+    assert press(real, page, job["id"], ".jb-ask button:text-is('Allow')") == 1
+    page.wait_for_selector('.jb-foot[data-mode="accept"]')
+
+
+def test_two_helpers_that_each_need_a_yes_are_both_shown(real: Real, open_: Any) -> None:
+    """Two pages are two things to allow. Nobody waits for a yes that is not on the page."""
+    for who, out, url in (("Sales reader", "what-is-there.md", "https://port.example/klang"), ("Stock checker", "worked-out.csv", "https://port.example/penang")):
+        real.model.turns[who] = [[call("web_fetch", url=url), call("ws_write", path=out, content="port,what\nboth,read\n"), "It is written down."]]
+    job = real.run("What two ports charge", "needs_you")
+    end = time.monotonic() + 15
+    while time.monotonic() < end and len(real.ask(f"/{job['id']}")["asks"]) < 2:
+        time.sleep(0.05)
+    s = open_()
+    page = s.go(f"jobs/{job['id']}", ".jb-ask .btn")
+    assert words(s.texts(".jb-ask__w")) == ["Sales reader Read what is there", "Stock checker Work it out"]
+    assert ["klang" in x or "penang" in x for x in s.texts(".jb-ask")] == [True, True] and page.locator(".btn--main:visible").all_inner_texts() == ["Allow"], "one of them is green"
+    assert press(real, page, job["id"], ".jb-ask button:text-is('Allow')") == 2
     page.wait_for_selector('.jb-foot[data-mode="accept"]')
 
 
