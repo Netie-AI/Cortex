@@ -8,11 +8,13 @@ moved by the test, so nothing here waits for time to pass. CI fails when a test 
 from __future__ import annotations
 
 import copy
+import json
 import os
 import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
@@ -113,20 +115,39 @@ class Screen:
             now = len(self.asked)
             had, still = now, still + 1 if now == had else 0
 
-    def slow_line(self, job: str, *, packed: bool = False) -> list[Any]:
-        """From now on what the page asks about this job waits here, until the test lets it go or answers it. ``packed``: also what
-        is asked for together with other things in one request."""
+    def slow_line(self, job: str) -> list[Any]:
+        """From now on what the page asks about this job waits here, until the test lets it go or answers it. It is asked alone or, when
+        something else is asked at the same moment, in one packet with that: on a slow machine nobody knows which."""
         held: list[Any] = []
-        self.page.route(re.compile(rf"/crew/(jobs/{job}$" + (rf"|pack\?.*{job})" if packed else ")")), lambda r: held.append(r) if r.request.method == "GET" else r.continue_())
+        self.page.route(re.compile(rf"/crew/(jobs/{job}$|pack\?.*{job})"), lambda r: held.append(r) if r.request.method == "GET" else r.continue_())
         return held
+
+    def together(self, job: str) -> None:
+        """From now on the page asks about this job never alone, always in one packet with something else."""
+        self.page.evaluate(
+            "(job) => { const ask = window.fetch; window.fetch = (to, how) => {"
+            " if (to === `/crew/jobs/${job}` && (how?.method || 'GET') === 'GET') ask('/crew/jobs/next', how).catch(() => {}); return ask(to, how); }; }",
+            job,
+        )
 
     def held(self, held: list[Any], n: int) -> Any:
         """The n-th question that waits."""
-        for _ in range(100):
+        for _ in range(300):
             if len(held) >= n:
                 return held[n - 1]
             self.page.wait_for_timeout(30)
         raise AssertionError(f"the page asked {len(held)} times, not {n}")
+
+    @staticmethod
+    def answer(question: Any, job: str, body: dict[str, Any]) -> None:
+        """Answers what was asked about this job, the way it was asked. What came in the same packet is asked again alone."""
+        asked = urlsplit(question.request.url)
+        if not asked.path.endswith("/crew/pack"):
+            question.fulfill(json=body)
+            return
+        mine = {"status": 200, "body": json.dumps(body), "headers": {"content-type": "application/json"}}
+        lines = [json.dumps([n, mine if path.endswith(f"/jobs/{job}") else {"alone": True}]) for n, (_p, path) in enumerate(parse_qsl(asked.query))]
+        question.fulfill(status=200, content_type="application/x-ndjson", body="\n".join(lines) + "\n")
 
     def finger(self, selector: str) -> None:
         """A touch where the thing stands now. ``page.tap`` scrolls the page before it touches, which no finger does."""
@@ -592,7 +613,7 @@ def test_her_own_start_is_never_called_somebody_elses(world: World, open_: Any) 
     page, row = s.job("plan", ".jb-st"), world.row(world.made.plan)
     with world.jobs.lock:
         row.update(seal="new", title="Compare five suppliers")
-    held = s.slow_line(row["id"], packed=True)
+    held = s.slow_line(row["id"])
     page.click(".jb-start")
     first = s.held(held, 1)
     world.jobs.ring(row)
@@ -608,17 +629,22 @@ def test_her_own_start_is_never_called_somebody_elses(world: World, open_: Any) 
     assert row["state"] == "working" and page.locator(".jb-told").is_hidden(), page.inner_text(".jb-told")
 
 
-def test_an_old_answer_never_takes_a_press_back(world: World, open_: Any) -> None:
+@pytest.mark.parametrize("way", ["alone", "together"])
+def test_an_old_answer_never_takes_a_press_back(world: World, open_: Any, way: str) -> None:
+    """The page asks about a job alone or in one packet with other questions, as it happens. Both are held here on purpose."""
     s, plan = open_(), world.made.plan
     page, row = s.job("plan", ".jb-st"), world.row(plan)
-    s.quiet()  # nothing else is asked with it
+    s.quiet()
     old, held = world.owner.get(f"/crew/jobs/{plan}").json(), s.slow_line(plan)
+    if way == "together":
+        s.together(plan)
     world.jobs.ring(row)
     question = s.held(held, 1)  # asked before the press, answered after it
+    assert way == "alone" or "/crew/pack?" in question.request.url
     page.click(".jb-start")
     page.wait_for_selector(".jb-row")
     page.evaluate("() => { window.back = 0; new MutationObserver(() => { back += document.querySelectorAll('.jb-steps .jb-st').length; }).observe(document.querySelector('.jb-steps'), { childList: true, subtree: true }); }")
-    question.fulfill(json=old)
+    s.answer(question, plan, old)
     page.wait_for_timeout(400)
     assert page.evaluate("window.back") == 0, "the plan came back after it was started"
     s.held(held, 2)  # and it asks again, so nothing new is missed
@@ -628,12 +654,14 @@ def test_an_old_answer_never_takes_a_press_back(world: World, open_: Any) -> Non
     page, row = other.go("jobs"), world.row(plan)
     other.quiet()
     old, held = world.owner.get(f"/crew/jobs/{plan}").json(), other.slow_line(plan)
+    if way == "together":
+        other.together(plan)
     world.jobs.ring(row)
     question = other.held(held, 1)
     page.click(f'[data-k="do{plan}"]')
     running = "() => [...document.querySelectorAll('.jb-group[data-lane=run] .jb-card__t')].some((a) => a.textContent.startsWith('Compare tile'))"
     other.until(running)
-    question.fulfill(json=old)
+    s.answer(question, plan, old)
     page.wait_for_timeout(500)
     assert page.evaluate(running), "the card went back to the plans"
 
