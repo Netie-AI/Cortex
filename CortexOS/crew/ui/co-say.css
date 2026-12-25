@@ -2,10 +2,13 @@
    A helper's words are the page itself, yours stand in a soft bubble. Only a question, an approval and a job look like things. */
 
 /* ---- the paper ---- */
-.say-wrap { position: relative; flex: 1; min-height: 0; } .say-log { position: relative; height: 100%; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; } .say-log:focus-visible { outline-offset: -3px; }
+.say-wrap { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; } .say-log { position: relative; flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; } .say-log:focus-visible { outline-offset: -3px; }
 .say-in { display: flex; flex-direction: column; min-height: 100%; max-width: 800px; margin: 0 auto; padding: 22px 30px 26px; font-size: var(--s-talk); line-height: 1.6; } .say-in > * { flex: none; min-width: 0; } .say-in > :first-child { margin-top: auto; }
+/* With less motion every change of the app takes one moment of its own (look.css). Here the paper would then stand wrong for one picture. */
+.say-pad, .say-box textarea { transition: none !important; }
 .say-down { position: absolute; left: 50%; bottom: 10px; translate: -50% 0; min-height: 34px; padding: 0 14px 0 9px; border-radius: 99px; background: var(--lift); box-shadow: var(--shade-3); font-size: var(--s-table); animation: say-in var(--t-press) linear; } .say-down.is-bare { width: 36px; padding: 0; } .say-down.btn--ask { background: var(--ask-soft); color: var(--ask); } .say-down .ico { width: 16px; height: 16px; } @keyframes say-in { from { opacity: 0; } }
-.is-cut .say-wrap::after { content: "Connection lost. Trying again."; position: absolute; left: 50%; top: 10px; translate: -50% 0; padding: 4px 12px; border-radius: 99px; background: var(--ask-soft); color: var(--ask); font-size: var(--s-table); white-space: nowrap; } body.is-offline .is-cut .say-wrap::after { display: none; }
+/* No line: said in a row of its own over the talk, so it covers nothing. On this page it stands for the card of the app. */
+.say-cut { display: none; flex: none; margin: 0; padding: 5px 16px; background: var(--ask-soft); color: var(--ask); font-size: var(--s-table); text-align: center; } :is(.no-line, .is-offline) .ms-chat .say-cut { display: block; } body[data-page="messages"][data-chat="1"] .co-offline { display: none; }
 
 /* ---- words ---- */
 .ms-said__t { overflow-wrap: anywhere; } .ms-said__t > *, .ms-handed__t > * { margin: 0 0 10px; } .ms-said__t > :last-child, .ms-handed__t > :last-child { margin-bottom: 0; } :is(.ms-said__t, .ms-read, .ms-handed__t) :is(ul, ol) { padding-left: 22px; } :is(.ms-said__t, .ms-read) li + li { margin-top: 3px; } .ms-said__t li[data-in="1"] { margin-left: 20px; } .ms-said__t li[data-in="2"] { margin-left: 40px; } .ms-said__t b { font-weight: 600; }
@@ -15,7 +18,7 @@
 
 /* yours, and what somebody else wrote here */
 .ms-you__b, .nt-m--me .nt-m__t { padding: 9px 15px 10px; border-radius: 17px 17px 5px 17px; background: var(--mine); color: var(--ink); line-height: 1.5; } .ms-you__b, .nt-m__t { overflow-wrap: anywhere; } .ms-you__b > div, .nt-m__t > div { white-space: pre-wrap; } .is-long { max-height: 15em; overflow: hidden; -webkit-mask: linear-gradient(#000 70%, transparent); mask: linear-gradient(#000 70%, transparent); } .say-all { margin-top: 4px; font-size: var(--s-table); }
-.is-sending > .ms-you__b, .nt-m--me.is-sending .nt-m__t { opacity: .7; } .is-failed > .ms-you__b, .nt-m--me.is-failed .nt-m__t { background: var(--bad-soft); }
+:is(.is-sending, .is-lost) > .ms-you__b, .nt-m--me:is(.is-sending, .is-lost) .nt-m__t { opacity: .7; } .is-failed > .ms-you__b, .nt-m--me.is-failed .nt-m__t { background: var(--bad-soft); }
 
 /* the line under a message: the time, and what can be done with it */
 .say-foot { display: flex; align-items: center; gap: 1px; min-height: 28px; margin-top: 3px; color: var(--mute); font-size: 12px; } .say-foot time { margin-right: 5px; font-variant-numeric: tabular-nums; } .say-foot .icon { width: 28px; height: 26px; opacity: 0; transition: opacity var(--t-press), background var(--t-press); } .say-foot .ico { width: 16px; height: 16px; } .say-acts { display: inline-flex; gap: 1px; }
@@ -55,6 +58,8 @@
 
 @media (min-width: 1680px) { .say-in { max-width: 880px; } }
 @media (pointer: coarse) {
+  /* a small button in a line of words has room for a finger, and the line stays as high as the others */
+  .page :is(.nt-over, .nt-noted, .ms-you__s, .nt-m__s, .ask-q__untold) .plain, .dock :is(.nt-over, .nt-noted, .nt-m__s) .plain { margin-block: -12px; }
   .say-foot { min-height: 34px; margin-top: 0; } .say-foot .icon { width: 40px; height: 40px; margin: -3px 0; } .say-foot .say-more { opacity: 1; margin-left: -6px; } [data-say]:not(.is-last) > .say-foot .say-acts, [data-say]:not(.is-last) > div > .say-foot .say-acts { display: none; } .is-last .say-more { margin-left: 0 !important; } .ms-steps, .say-now, .say-team li { min-height: 34px; }
   .say-next__i { min-height: 44px; } .say-next__i .icon { width: 44px; height: 44px; } .say-next__g { width: 32px !important; } .say-next__t { padding: 11px 4px; } .say-next__l { max-height: 190px; } .say-down { min-height: 44px; } .say-down.is-bare { width: 44px; }
   .say-box textarea { min-height: 44px; padding: 10px 4px; font-size: 16px; } .say-box .icon { width: 44px; height: 44px; } .say-halt { min-height: 44px; } .say-halt.is-small { width: 44px; } .say-box .say-quote .icon { width: 40px; height: 40px; margin: -4px 0; } .ms-chip { min-height: 36px; } .ask-y .btn { flex: 1 1 auto; }
