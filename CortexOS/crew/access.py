@@ -77,7 +77,7 @@ _NAMED_AMOUNT = re.compile(_NAMED, re.IGNORECASE)
 _AMOUNT = re.compile(_NAMED + r"|(?<![\w.,-])(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d{2})(?![\d]|[.,]\d)", re.IGNORECASE)
 
 
-def words(text: str, *, readings: bool = False) -> str:
+def _words(text: str, *, readings: bool = False) -> str:
     """``text`` with its amounts covered. ``readings``: a plain number is a measurement there, not money."""
     return (_NAMED_AMOUNT if readings else _AMOUNT).sub(HIDDEN, text)
 
@@ -87,7 +87,7 @@ def _clean(node: Any, money: bool, activity: bool, story: bool, readings: bool =
         out = [_clean(x, money, activity, story, readings) for x in node]
         return out if money else [x for x in out if not (isinstance(x, dict) and x.get("kind") == "deals")]
     if isinstance(node, str):
-        return node if money else words(node, readings=readings)
+        return node if money else _words(node, readings=readings)
     if not isinstance(node, dict):
         return node
     made: dict[str, Any] = {}
@@ -120,5 +120,5 @@ def rewrite(money: bool, activity: bool, path: str, kind: str, body: bytes) -> b
             return b'{"detail": "That could not be shown."}'
         return json.dumps(_clean(got, money, activity, story, bool(_READINGS.fullmatch(path))), ensure_ascii=False, separators=(",", ":")).encode()
     if not money and kind.startswith("text/"):
-        return words(body.decode("utf-8", "replace")).encode()
+        return _words(body.decode("utf-8", "replace")).encode()
     return body if money or not body else HIDDEN.encode()

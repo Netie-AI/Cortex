@@ -343,7 +343,6 @@ def install(app: FastAPI, crew: CrewApp) -> None:
     if not signin.enabled():
         # the page asks who is here, to hide what that person may not open: nobody is, so it is told so
         app.add_api_route("/crew/signin/me", lambda: {"needs_setup": False, "person": None}, methods=["GET"])
-        app.add_api_route("/crew/signin/names", lambda: {"names": []}, methods=["GET"])
         return
     store = signin.SigninStore(crew.settings.data_dir)
     app.state.signin = store
