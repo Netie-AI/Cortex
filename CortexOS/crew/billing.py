@@ -31,6 +31,7 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -256,7 +257,8 @@ class Run:
         self._folded()
         sites = {r["site"] for k in ("rates", "attendance", "invoices", "subs") for r in self.data[k] if r.get("site")}
         self.monthly = {s for s, b in self.basis.items() if b in WHOLE_MONTH}
-        self.deduct = {s: deduct[key(self.real(s))] for s in sites if key(self.real(s)) in (deduct or {})}
+        off = deduct or {}
+        self.deduct = {s: off[key(self.real(s))] for s in sites if key(self.real(s)) in off}
         self._strangers()
         self._rates()
         self._shifts()
@@ -316,31 +318,31 @@ class Run:
             if self.basis.get(s) == "head" and len({r["rate"] for r in self.data["rates"] if r["site"] == s}) == 1:
                 whole.add(s)
         for kind in ("invoices", "subs"):
-            kept = []
-            for r in self.data[kind]:
-                if r.get("loose") and r["site"] not in whole:
-                    self.lines.no_place(r, kind, r["site"], r["loose"])
+            kept: list[dict[str, Any]] = []
+            for x in self.data[kind]:
+                if x.get("loose") and x["site"] not in whole:
+                    self.lines.no_place(x, kind, x["site"], x["loose"])
                 else:
-                    kept.append(r)
+                    kept.append(x)
             self.data[kind] = kept
         if not split:
             return
         for kind in ("rates", "attendance", "invoices", "subs", "penalties"):
-            out = []
-            for r in self.data[kind]:
-                roles = split.get(r["site"])
-                if roles is None:
-                    out.append(r)
+            out: list[dict[str, Any]] = []
+            for x in self.data[kind]:
+                mine = split.get(x["site"])
+                if mine is None:
+                    out.append(x)
                     continue
-                role = r.get("role", "")
+                role = x.get("role", "")
                 if kind == "penalties":
-                    role = next((x for x in roles if self.basis[roles[x]] == "post"), "")
-                if role not in roles:
+                    role = next((w for w in mine if self.basis[mine[w]] == "post"), "")
+                if role not in mine:
                     if not role.strip():
                         continue  # counted in ``blank``: those places are said not to be checked
-                    roles[role] = f"{r['site']}, {role}"
-                    self.virtual[roles[role]], self.basis[roles[role]], self.keys[roles[role]] = (r["site"], role), "shift", []
-                out.append({**r, "site": roles[role], "role": ""})
+                    mine[role] = f"{x['site']}, {role}"
+                    self.virtual[mine[role]], self.basis[mine[role]], self.keys[mine[role]] = (x["site"], role), "shift", []
+                out.append({**x, "site": mine[role], "role": ""})
             self.data[kind] = out
 
     def _folded(self) -> None:
@@ -383,6 +385,7 @@ class Run:
     def _strangers(self) -> None:
         """Names that stand in one kind of file only. They may be another spelling, so nothing is concluded from their absence."""
         there = {k: {self.real(r["site"]) for r in self.data[k] if r.get("site")} for k in ("rates", "attendance", "invoices")}
+        self._days_seen: dict[str, set[date]] = {}
         self.only_worked = there["attendance"] - there["rates"] - there["invoices"]
         self.only_billed = there["invoices"] - there["rates"] - there["attendance"]
         told = self.lines
@@ -396,6 +399,8 @@ class Run:
             return self.gated[site, role]
         if self.blank[real] and label:
             return f"{self.blank[real]:,} rows of the attendance do not say who is who (guard, cleaner) at this building."
+        if self.pay and work and (days := self.part_only(real, work)):
+            return days
         if not work and label and self.other_roles.get(real):
             return f"The attendance has {', '.join(self.other_roles[real])} here and no {label}. Is it the same work under another name?"
         if label and work and not lines and label in self.other_roles.get(real, ()) and (self.pay or site in self.virtual):
@@ -408,6 +413,27 @@ class Run:
             return "The attendance has nothing at all for this. A sheet may be missing."
         if not lines and (names := [s for s in sorted(self.only_billed) if other(s)]):
             return f"No bill has this name, and there is a bill for {', '.join(names[:3])}, which is in no other file. Is it the same building?"
+        return ""
+
+    def part_only(self, real: str, work: Iterable[dict[str, Any]]) -> str:
+        """A roster that stops in the middle of the month, or has a hole of days with no row for anybody, shows nobody away."""
+        if real not in self._days_seen:
+            self._days_seen[real] = {r["date"] for r in self.data["attendance"] if self.real(r["site"]) == real}
+        for month in sorted({month_of(r["date"]) for r in work}):
+            first = date(int(month[:4]), int(month[5:]), 1)
+            seen = [0, *sorted(d.day for d in self._days_seen[real] if month_of(d) == month), month_end(first).day + 1]
+            for a, b in pairwise(seen):
+                if b - a > 5:
+                    return f"The attendance has no row at all for day {a + 1} to {b - 1} of {month_name(month)} at this building. Add those days to compare."
+        return ""
+
+    def stand_in(self, f: dict[str, Any]) -> str:
+        """People at the same building under a role that no price list and no bill has, and who may have stood in: "Relief Guard"."""
+        mine = billing_lines.role_core(f["role"]) & billing_lines.SERVICES
+        for other in self.other_roles.get(f["site"], ()):
+            said = billing_lines.role_core(other)
+            if other != f["role"] and (said & mine or said & {"relief", "reliever", "replacement", "ganti", "gantian", "supervisor", "penyelia"}):
+                return other
         return ""
 
     def leave_out(self, what: str, why: str, month: str) -> None:
@@ -430,6 +456,9 @@ class Run:
             mine = [u for u in open_ if u["month"] in ("", *f["months"]) and (u["site"] == f["site"] or not u["site"] and (not u["client"] or not f["client"] or key(u["client"]) in key(f["client"]) or u["client"] not in self.known_clients))]
             missing = f["check"] in (1, 12, 15, 17) and f["bucket"] == "bill" and any(u["amount"] > 0 for u in mine)
             credit = f["check"] in (2, 13, 14, 19) and f["bucket"] == "back" and any(u["amount"] < 0 for u in mine)
+            if self.pay and f["check"] in (2, 13, 14) and f["bucket"] == "back" and (other := self.stand_in(f)):
+                self.leave_out(self.at(f["line"], f["role"] if f["line"] not in self.virtual else ""), f"The attendance also has {other} here, who may have stood in for somebody away. Join the two names to compare.", f["month"])
+                continue
             if not (missing or credit):
                 kept.append(f)
                 continue
@@ -481,7 +510,7 @@ class Run:
             lines[r["site"], r["in"][0]].append(r)
         self.billed_months |= {m for _, m in lines}
         for site, month in sorted(set(work) | set(lines)):
-            if why := self.doubt(site, "", work.get((site, month)), lines.get((site, month))):
+            if why := self.doubt(site, "", work.get((site, month), []), lines.get((site, month), [])):
                 self.price_only(site, "", (month,), lines.get((site, month), []), why)
                 continue
             billing_head.month_checks(self, site, month, self.basis[site], work.get((site, month), []), lines.get((site, month), []))
@@ -503,10 +532,6 @@ class Run:
             got = self._window(r)
             if got and got[0]:
                 billed[self.client.get(r["site"], ""), got[0][0]] += r["amount"]
-        gap: dict[tuple[str, str], Decimal] = defaultdict(Decimal)
-        for f in self.findings:
-            if f["bucket"] in ("bill", "back"):
-                gap[f["client"], f["month"]] += f["money"] if f["bucket"] == "bill" else -f["money"]
         wrong = lambda paid, work: paid > 0 and (work > 5 * paid or work < paid / 5)  # noqa: E731
         # one line far apart, while the rest of the same firm is right: only that line is asked
         role_of = lambda place, role: role if self.basis.get(place) in ("hour", "shift") else ""  # noqa: E731
@@ -531,24 +556,6 @@ class Run:
         for f in self.findings:
             if f["bucket"] in ("bill", "back"):
                 gap[f["client"], f["month"]] += f["money"] if f["bucket"] == "bill" else -f["money"]
-        wrong = lambda paid, work: paid > 0 and (work > 5 * paid or work < paid / 5)  # noqa: E731
-        # one line far apart, while the rest of the same firm is right: only that line is asked
-        its_bill: dict[tuple[str, str], Decimal] = defaultdict(Decimal)
-        its_gap: dict[tuple[str, str], Decimal] = defaultdict(Decimal)
-        for r in self.data["invoices"]:
-            got = self._window(r)
-            if got and got[0]:
-                its_bill[r["site"], got[0][0]] += r["amount"]
-        for f in self.findings:
-            if f["bucket"] in ("bill", "back"):
-                its_gap[f["line"], f["month"]] += f["money"] if f["bucket"] == "bill" else -f["money"]
-        there = {(r["site"], month_of(r["date"])) for r in self.everyone if r.get("mark", "present") == "present"}
-        for (place, month), paid in sorted(its_bill.items()):
-            if (place in self.virtual or self.pay) and (place, month) in there and wrong(paid, paid + its_gap[place, month]):
-                self.stops.append({"client": "", "month": month, "sites": [place], "keys": self.keys.get(place, []), "basis": self.basis[place]})
-                self.findings = [f for f in self.findings if (f["line"], f["month"]) != (place, month)]
-                self.compared.discard((place, month))
-                billed[self.client.get(place, ""), month] -= paid
         seen = {(self.client.get(r["site"], ""), month_of(r["date"])) for r in self.everyone}
         stopped = {k for k, paid in billed.items() if k in seen and wrong(paid, paid + gap[k])}
         for month in {m for _, m in billed}:
@@ -978,8 +985,19 @@ class Run:
         month_sum: dict[str, Decimal] = defaultdict(Decimal)
         for r in lines:
             month_sum[r["site"]] += max(ZERO, r["amount"])
+        heads: dict[tuple[str, str], Decimal] = defaultdict(Decimal)
+        for r in self.data["rates"]:
+            heads[r["site"], r.get("role", "")] += r["heads"] or ZERO
         for r in lines:
             basis, size = self.basis.get(r["site"], "hour"), r["hours"] + r["ot_hours"]
+            many = heads.get((r["site"], r["role"]), ZERO)
+            price = agreed.get((r["site"], r["role"]), [ZERO])[0]
+            if basis == "head" and size in (0, 1) and many > 1 and price and many * price * 4 <= r["amount"] * 5 <= many * price * 6:
+                r = {**r, "hours": many, "rate": r["amount"] / many}  # one price for all the cleaners: 1 x 7,200 is 4 x 1,800
+                size = many
+            if basis in ("hour", "shift", "head") and not size and r["amount"] > 0 and not billing_head.is_ot(r):
+                self.lines.no_place(r, "invoices", self.real(r["site"]), "It has no quantity, so it cannot be set against the attendance.")
+                continue
             prices = agreed.get((r["site"], r["role"])) or agreed.get((r["site"], "")) or []
             if basis == "head" and not r["role"]:
                 prices = [x for (s, _), v in agreed.items() if s == r["site"] for x in v]
@@ -999,10 +1017,11 @@ class Run:
     def _add_up(self, lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Quantity x price against the amount of the same line. It needs no contract and no attendance, so lines without a place are
         looked at too. Afterwards the line goes on with quantity x price, so that no ringgit is counted again."""
-        out = []
+        out: list[dict[str, Any]] = []
         loose = [u["r"] for u in self.lines.unplaced if u["kind"] == "invoices"]
         for i, r in enumerate([*lines, *loose]):
-            keep = out.append if i < len(lines) else lambda _: None
+            aside: list[dict[str, Any]] = []
+            keep = (out if i < len(lines) else aside).append
             site = r.get("site", "")
             if not r["rate"] or r["hours"] <= 0 or r["ot_hours"] or r["amount"] <= 0 or self.basis.get(site) == "post" and "rates" in self.have:
                 keep(r)
@@ -1048,7 +1067,15 @@ class Run:
             gone |= {id(r) for r in its[1:]}
             name = self.at(site, role) if site else its[0].get("desc", "").strip() or "A line"
             extra = (len(its) - 1) * its[0]["amount"]
-            self.add(7, (month,), f"{name}, {month_name(month)}: the same line stands {len(its)} times on invoice {number}. The client was charged {rm(extra)} twice.", extra, "back", look=[why, "Ask whether both are meant."], client=self.client.get(site, "") or its[0].get("client", ""), site=site, role=role, label=f"same {number} {its[0]['src'][2]}", rows={"Invoice lines": _rows(its)})
+            words = its[0].get("desc", "")
+            # "Security guards, Hall" twice may be the day and the night. With a shift or a day in its words it is one thing.
+            told = billing_lines.shift_said(f"{its[0].get('shift', '')} {words}") or re.search(r"(?i)\b\d{1,2}\s*(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|mei|jun|jul|aug|ogos|sep|oct|okt|nov|dec|dis)|\b\d{1,2}[/.-]\d{1,2}\b", words)
+            more: dict[str, Any] = {"client": self.client.get(site, "") or its[0].get("client", ""), "site": site, "role": role, "label": f"same {number} {its[0]['src'][2]}", "rows": {"Invoice lines": _rows(its)}}
+            same_said = f"{name}, {month_name(month)}: the same line stands {len(its)} times on invoice {number}."
+            if told:
+                self.add(7, (month,), f"{same_said} The client was charged {rm(extra)} twice.", extra, "back", look=[why, "Ask whether both are meant."], **more)
+            else:
+                self.add(7, (month,), f"{same_said} It is {rm(its[0]['amount'])} each time. Ask whether they are for different shifts or places.", None, "", look=[why, "It is in no total."], **more)
         return [r for r in lines if id(r) not in gone]
 
     def price_only(self, site: str, role: str, months: tuple[str, ...], lines: list[dict[str, Any]], why: str) -> None:
@@ -1463,12 +1490,12 @@ class Book:
                 guess, sure, why = billing_head.guess(price, its or ([] if price else loose))
                 groups[guess, sure, why, chosen.get(k) or chosen.get(key(site), "")].append((site, role, k))
         out = []
-        for (guess, sure, why, said), its in sorted(groups.items()):
-            count = Counter(site for site, _, _ in its)
+        for (guess, sure, why, said), same_way in sorted(groups.items()):
+            count = Counter(site for site, _, _ in same_way)
             whole = {site for site, n in count.items() if n == len(placed.roles[site])}  # every service of the building is charged this way
-            names = [site if len(placed.roles[site]) == 1 else f"{site}, {role}" for site, role, _ in its]
-            shown = list(dict.fromkeys(site if site in whole else name for (site, _, _), name in zip(its, names, strict=True)))
-            out.append({"guess": guess, "sure": sure, "why": why, "chosen": said, "keys": [k for *_, k in its], "sites": shown, "lines": [{"key": k, "name": n} for (*_, k), n in zip(its, names, strict=True)]})
+            names = [site if len(placed.roles[site]) == 1 else f"{site}, {role}" for site, role, _ in same_way]
+            shown = list(dict.fromkeys(site if site in whole else name for (site, _, _), name in zip(same_way, names, strict=True)))
+            out.append({"guess": guess, "sure": sure, "why": why, "chosen": said, "keys": [k for *_, k in same_way], "sites": shown, "lines": [{"key": k, "name": n} for (*_, k), n in zip(same_way, names, strict=True)]})
         return out
 
     def set_basis(self, keys: list[str], basis: str) -> None:
@@ -1821,8 +1848,8 @@ def excel(state: dict[str, Any], month: str = "", made_up: bool = False) -> byte
             row(summary, [f"Not checked: {u['what']}. {u['why']}"])
     for u in run.unplaced:
         if u["month"] in ("", month):
-            got = shown_line(u)
-            row(summary, [f"Could not place: {got['text']}, {rm(u['amount'])} ({got['file']} row {got['row']}). {u['why']}"])
+            loose = shown_line(u)
+            row(summary, [f"Could not place: {loose['text']}, {rm(Decimal(u['amount']))} ({loose['file']} row {loose['row']}). {u['why']}"])
     for c, m, amount, inside in run.tax:
         if m == month:
             row(summary, [f"SST {c}: {rm(amount)}, {'was inside the invoice amount and is taken out' if inside else 'on its own line and not compared'}."])

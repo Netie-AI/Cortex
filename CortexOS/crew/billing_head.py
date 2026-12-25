@@ -47,6 +47,7 @@ def guess(rates: list[dict[str, Any]], lines: list[dict[str, Any]]) -> tuple[str
     ways = [(billing_lines.way(r.get("per", ""), r.get("role", "")), str(r["per"]).strip()) for r in rates if r.get("per", "").strip()]
     if ways and len({w for (w, _), _ in ways}) == 1 and ways[0][0][0]:
         (basis, certain), word = ways[0]
+        price = max(r["rate"] for r in rates)
         many = [x for x in lines if x["hours"] > 1 and x.get("rate") and price < x["rate"] * 2 and x["rate"] < price * 2]
         if basis == "head" and not certain and price <= 500 and re.search(r"(?i)guard|pengawal", str(rates[0].get("role", ""))) is None and not many:
             return "head", False, f'The price list says "{word}".'

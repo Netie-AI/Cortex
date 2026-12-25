@@ -165,12 +165,10 @@ def find_site(desc: str, sites: Iterable[str], key: Any) -> tuple[str, str]:
     """(building, why not). The whole name first; then the name without its kind of building, when only one building has it."""
     text = words(desc)
     held = [(s, words(key(s))) for s in sites if key(s)]
-    ended = lambda i: (
-        i >= len(text)
-        or text[i] in _AFTER
-        or text[i].isdigit()
-        or stems(text[i])[0] in {"guard", "clean", "day", "night"}
-    )  # noqa: E731
+
+    def ended(i: int) -> bool:
+        return i >= len(text) or text[i] in _AFTER or text[i].isdigit() or stems(text[i])[0] in {"guard", "clean", "day", "night"}
+
     whole = [(s, k) for s, k in held if any(len(k) > 1 or ended(i + 1) for i in _at(k, text))]
     if whole:
         whole = [

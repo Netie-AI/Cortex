@@ -483,6 +483,96 @@ def test_the_excel_file_says_what_was_not_placed_and_not_checked(tmp_path: Path)
     assert made.sheetnames[0] == "Below contract"
 
 
+def lump(row: list[Any], words: str, amount: Any) -> list[Any]:
+    return [*row[:3], words, 1, "month", amount, amount]
+
+
+def odd_layouts() -> dict[str, Any]:
+    """Clean papers, each written in a way that could look like a mistake."""
+
+    def day_and_night_price(p: papers.Papers) -> None:
+        for r in p.price:
+            if r[3] == "Night":
+                r[5] += 10
+        for r in p.bill:
+            if "night" in r[3]:
+                r[6], r[7] = r[6] + 10, r[7] + 10 * r[4]
+
+    def two_prices_and_no_shift_on_the_bill(p: papers.Papers) -> None:
+        day_and_night_price(p)
+        for r in p.bill:
+            r[3] = r[3].replace("day shift, ", "").replace("night shift, ", "")
+
+    def guards_in_one_line(p: papers.Papers) -> None:
+        for r in [r for r in p.bill if "night" in r[3]]:
+            p.bill.remove(r)
+        for r in p.bill:
+            if "day shift" in r[3]:
+                r[3], r[4], r[7] = r[3].replace("day shift", "all shifts"), r[4] * 2, r[7] * 2
+
+    def one_sum_for_the_cleaners(p: papers.Papers) -> None:
+        p.bill = [lump(r, r[3], r[7]) if r[3].startswith("Cleaners") else r for r in p.bill]
+
+    def one_sum_for_the_guards(p: papers.Papers) -> None:
+        guards_in_one_line(p)
+        p.bill = [lump(r, r[3], r[7]) if r[3].startswith("Security") else r for r in p.bill]
+
+    def half_a_roster(p: papers.Papers) -> None:
+        p.list = [r for r in p.list if int(r[0].split("/")[0]) <= 15]
+
+    def a_hole_in_the_roster(p: papers.Papers) -> None:
+        p.list = [r for r in p.list if not 8 <= int(r[0].split("/")[0]) <= 14]
+
+    def cleaners_not_on_the_roster(p: papers.Papers) -> None:
+        p.list = [r for r in p.list if r[3] != "Cleaner"]
+
+    def a_relief_guard_stood_in(p: papers.Papers) -> None:
+        for r in p.list:
+            if r[2] == "Person 001" and r[0].startswith(("3/", "4/")):
+                r[5] = "Absent"
+                p.list.append([r[0], r[1], "Rahim", "Relief Guard", "Day", "Present"])
+
+    def tax_inside_every_line(p: papers.Papers) -> None:
+        p.bill = [[*r[:7], round(r[7] * 1.08, 2)] for r in p.bill if "SST" not in r[3]]
+
+    def the_firm_only(p: papers.Papers) -> None:
+        for r in p.bill:
+            r[3] = "Services rendered, Nov 2026"
+
+    def no_position_in_the_price_list(p: papers.Papers) -> None:
+        for r in p.price:
+            r[2] = None
+
+    def double_shift(p: papers.Papers) -> None:
+        for r in p.list:  # one guard stands a day and a night for another, with the same words
+            if r[2] == "Person 003" and r[0].startswith("5/"):
+                r[2] = "Person 001"
+
+    def a_second_building_name(p: papers.Papers) -> None:
+        for r in p.bill:
+            r[3] = r[3].replace("Cempaka Indah", "Cempaka Indah and Teratai Emas")
+
+    def amounts_as_text(p: papers.Papers) -> None:
+        for r in p.bill:
+            r[7] = f"RM {r[7]:,.2f}"
+
+    return {k: v for k, v in locals().items()}
+
+
+@pytest.mark.parametrize("name", sorted(odd_layouts()))
+@pytest.mark.parametrize("contract", [True, False])
+def test_clean_papers_in_an_odd_layout_accuse_nobody(tmp_path: Path, name: str, contract: bool) -> None:
+    clean = papers.her_own(faults=False, contract=contract)
+    odd_layouts()[name](clean)
+    got = result(load(tmp_path, clean.files()))
+    print(got["headline"], [(f["check"], f["money"], f["text"]) for f in got["findings"]], got["unplaced"], got["unchecked"], got["stops"])
+    assert accused(got) == Counter() and set(got["totals"].values()) == {"0"}
+    if contract and name in {"day_and_night_price", "guards_in_one_line", "one_sum_for_the_cleaners", "tax_inside_every_line", "double_shift", "amounts_as_text"}:
+        assert got["checked"] == "all" and got["findings"] == [], "these can all be read"
+    elif contract:
+        assert got["checked"] != "all" and "Nothing is wrong" not in got["headline"]
+
+
 # -- many managers -----------------------------------------------------------------------------------
 
 
