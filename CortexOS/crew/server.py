@@ -1511,7 +1511,11 @@ def main() -> None:
     port = args.port or settings.port
     # With sign-in on, only CREW_TRUSTED_PROXY says whose forwarded headers count.
     proxied = not signin.enabled()
-    uvicorn.run(create_app(settings), host=args.host, port=port, log_level="info", proxy_headers=proxied)
+    app = create_app(settings)
+    from CortexOS.crew import llm
+
+    llm.warm()  # before the port opens, so the app is not healthy while it cannot answer
+    uvicorn.run(app, host=args.host, port=port, log_level="info", proxy_headers=proxied)
 
 
 if __name__ == "__main__":

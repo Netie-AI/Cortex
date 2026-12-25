@@ -381,6 +381,8 @@ _configured = False
 
 def _litellm() -> Any:
     global _configured
+    # Its price list ships with it. Without this the import asks GitHub for a newer one and waits.
+    os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
     import litellm
 
     if not _configured:
@@ -389,6 +391,15 @@ def _litellm() -> Any:
         litellm.suppress_debug_info = True
         _configured = True
     return litellm
+
+
+def warm() -> None:
+    """Load the model library now. A first call did this on the serving loop, and nothing answered meanwhile."""
+    try:
+        # A made-up reply: it loads what a real call loads, and sends nothing.
+        _litellm().completion(model="openai/warm", messages=[{"role": "user", "content": "warm"}], mock_response="ok")
+    except Exception as exc:  # noqa: BLE001 - a slow first chat is better than no start
+        log.warning("The model library was not loaded in advance: %s", type(exc).__name__)
 
 
 def _parse_args(raw: str | None) -> dict[str, Any]:
