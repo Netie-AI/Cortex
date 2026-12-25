@@ -42,7 +42,7 @@ def test_a_file_sent_in_a_chat_is_in_files_and_opens_from_the_chat(app: Joined, 
     page.locator("input[type=file]").first.set_input_files({"name": "from-phone.txt", "mimeType": "text/plain", "buffer": b"Total RM 96.80, due 24/12/2026"})
     box = page.locator("textarea:visible").first
     box.fill("Look at this")
-    page.locator("#page .dock__send").click()
+    page.locator("#page .ms-send").click()
     chip = page.locator("a.nt-file", has_text="from-phone.txt").first
     chip.wait_for(timeout=15000)
     assert any(f["name"] == "from-phone.txt" for f in app.owner.get("/crew/docs/files").json()["files"])
@@ -276,7 +276,7 @@ CONTRAST = """() => {
   const lum = (x) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(x[0]) + 0.7152 * f(x[1]) + 0.0722 * f(x[2]); };
   const behind = (e) => { const stack = []; for (let n = e; n; n = n.parentElement) stack.push(rgba(getComputedStyle(n).backgroundColor)); const dark = matchMedia("(prefers-color-scheme: dark)").matches; return stack.reverse().reduce((under, top) => over(top, under), dark ? [20, 22, 22, 1] : [255, 255, 255, 1]); };
   const out = [];
-  for (const e of document.querySelectorAll(".nt-m__t, .nt-m__t a, .nt-m__s, .nt-chip, a.nt-file, .msg, .mine, .mine *, .chip, .ln, .when-chip, .said, .said button")) {
+  for (const e of document.querySelectorAll(".nt-m__t, .nt-m__t a, .nt-m__s, .ms-you__b, .ms-chip, .say-foot time, a.nt-file, .msg, .mine, .mine *, .chip, .ln, .when-chip, .said, .said button")) {
     if (!e.checkVisibility() || !e.textContent.trim()) continue; const bg = behind(e), fg = over(rgba(getComputedStyle(e).color), bg), a = lum(fg), b = lum(bg), ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
     if (ratio < 4.5) out.push(`${e.className} ${ratio.toFixed(2)} "${e.textContent.trim().slice(0, 30)}"`);
   }
