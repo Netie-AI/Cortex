@@ -12,7 +12,7 @@
     mail: ["mail", "Mail", "mail"], past: ["past", "Past work", "past"], "north-star": ["past", "North star", "north-star"], skills: ["skills", "Skills", "skills"],
     flows: ["flows", "Flows", "flows"], constructor: ["flows", "Constructor", "constructor"], machines: ["machines", "Machines", "machines"], computers: ["computers", "Computers", "computers"],
     web: ["web", "Online", "web"], check: ["check", "Check", "check1", "today"], films: ["films", "Films", "films"], meetings: ["meetings", "Meetings", "mic"], apps: ["apps", "Apps", "apps"],
-    billing: ["billing", "Billing check", "billing"], demo: ["demo", "Made-up factory", "demo"], setup: ["setup", "Set up", "setup"], trail: ["trail", "Campaigns", "activity"], vault: ["vault", "Vault"], laptop: ["laptop", "My laptop", "laptop"],
+    billing: ["billing", "Billing check", "billing"], bills: ["bills", "Match bills", "bills"], demo: ["demo", "Made-up factory", "demo"], setup: ["setup", "Set up", "setup"], trail: ["trail", "Campaigns", "activity"], vault: ["vault", "Vault"], laptop: ["laptop", "My laptop", "laptop"],
     team: ["team", "Team room", undefined, "messages"], care: ["care", "Care"], plan: ["plan", "Plan", "plan"], data: ["data", "Your data", "list"],
   };
 
