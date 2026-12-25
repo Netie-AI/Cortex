@@ -43,7 +43,7 @@ UNSAFE = {
 @pytest.fixture()
 def made(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
-    monkeypatch.delenv("CREW_SIGNIN", raising=False)
+    monkeypatch.setenv("CREW_SIGNIN", "0")
     for module, name in ((company, "_store"), (activity, "_log"), (docs_store, "_CURRENT"), (find_index, "_CURRENT"), (outputs, "_CURRENT"), (docs_routes, "_KIT"), (past_work, "_CURRENT"), (north_star, "_CURRENT")):
         monkeypatch.setattr(module, name, None)
     yield app(tmp_path)

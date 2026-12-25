@@ -22,8 +22,9 @@ pytest_plugins = ["tests.test_crew.conftest"]
 
 @pytest.fixture()
 def live(tmp_path: Path, crew_env: None, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[World, str]]:
-    for name in ("CREW_DMS_SPACE", "CREW_DMS_URL", "CREW_DECK_URL", "CREW_ROUTINES", "CREW_SIGNIN", "CREW_MANY_COMPANIES"):
+    for name in ("CREW_DMS_SPACE", "CREW_DMS_URL", "CREW_DECK_URL", "CREW_ROUTINES", "CREW_MANY_COMPANIES"):
         monkeypatch.setenv(name, "")
+    monkeypatch.setenv("CREW_SIGNIN", "0")
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
     w = World(tmp_path / "c")
     with socket.socket() as s:

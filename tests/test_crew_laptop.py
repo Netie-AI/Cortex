@@ -43,7 +43,14 @@ from tests.test_crew.conftest import (  # noqa: F401 - two are fixtures
     wait_run_done,
 )
 from tests.test_crew.test_pointer_bridge_attack import _pending, _tc
-from tests.test_crew_signin import app, env, join, me, owner_of, visitor  # noqa: F401 - fixtures and their helpers
+from tests.test_crew_signin import (  # noqa: F401 - fixtures and their helpers
+    app,
+    env,
+    join,
+    me,
+    owner_of,
+    visitor,
+)
 
 ME, OTHER = Person("person", "person"), Person("p2", "Farid (made up)")
 KEY = "K" * 43
@@ -54,7 +61,7 @@ IN = {"window": "w1", "title": "Stock count.xlsx - Excel", "proc": "excel"}
 @pytest.fixture()
 def hub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Laptops]:
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
-    monkeypatch.delenv("CREW_SIGNIN", raising=False)
+    monkeypatch.setenv("CREW_SIGNIN", "0")
     monkeypatch.setattr(pointer_hands, "_moved", 0.0)
     monkeypatch.setattr(laptop, "_current", None)
     yield laptop.configure(tmp_path / "crew")

@@ -51,7 +51,7 @@ JSON = {"content-type": "application/json"}
 def made(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
     monkeypatch.setenv("CREW_BROWSER", "none")  # the browser has a test file of its own
-    monkeypatch.delenv("CREW_SIGNIN", raising=False)
+    monkeypatch.setenv("CREW_SIGNIN", "0")
     for module, name in ((company, "_store"), (activity, "_log"), (docs_store, "_CURRENT"), (find_index, "_CURRENT"), (outputs, "_CURRENT"), (tables_store, "_CURRENT"), (apps, "_CURRENT"), (apps_make, "_CURRENT")):
         monkeypatch.setattr(module, name, None)
     monkeypatch.setattr(apps_data, "_SHELVES", [])

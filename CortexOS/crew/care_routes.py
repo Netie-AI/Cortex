@@ -116,8 +116,13 @@ def build_care_router(crew: CrewApp) -> APIRouter:
         """The code is in this one answer and nowhere else. Only its hash is kept."""
         if profile == care.DATA and body.get("understood") is not True:
             raise HTTPException(422, SENDS_AWAY)
+        holder = None
+        if care.signin_on():
+            from CortexOS.crew import signin  # type: ignore[attr-defined,unused-ignore]
+
+            holder = signin.current()  # _owner has seen that there is one
         with _plain_errors():
-            made = store.open_door(profile, body.get("hours"), who)
+            made = store.open_door(profile, body.get("hours"), holder.name if holder else who, holder.id if holder else care.AT_THIS_COMPUTER)
         try:
             note(who, "care.open door", f"{profile} door", "ok", {"until": made["ends_at"]})
         except HTTPException:
