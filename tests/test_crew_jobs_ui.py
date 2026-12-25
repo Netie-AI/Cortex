@@ -1494,7 +1494,7 @@ def test_an_answer_between_an_address_and_its_event_leaves_no_empty_page(world: 
           const words = await got.json(); return { ok: true, status: 200, headers: got.headers, json: () => new Promise((ok) => { window.free = () => ok(words); }) }; }; location.hash = '#/jobs/' + x; }""",
         world.made.ready,
     )
-    s.until("() => window.free")
+    s.until("() => !!window.free")
     page.evaluate("(id) => { location.hash = '#/jobs/' + id; free(); }", world.made.unsure)
     page.wait_for_timeout(400)
     assert page.locator("#page .jb-title").all_inner_texts() == [name]

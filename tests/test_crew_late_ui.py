@@ -253,3 +253,20 @@ def test_a_page_that_could_not_be_opened_comes_when_it_can(app: Joined, browser:
             break
         page.wait_for_timeout(100)
     assert now == first, (now, page.inner_text("#page")[:200])
+
+
+def test_a_list_that_comes_while_one_of_it_is_opened_does_not_take_its_strip(app: Joined, browser: Any) -> None:  # noqa: F811
+    """The address changes at once, and the browser says so a moment later. A list whose answer came just between the two was drawn as if it
+    were the customer: then the customer came in as "the same page again", and a phone had neither the name nor the way back at the top."""
+    who = company.live.create("accounts", {"name": "Harbour Cafe"}, "Olga")["id"]
+    page = Seen(app, browser, app.owner, 390).go("#/tasks", ".page--tasks")
+    page.evaluate(
+        """() => { const ask = window.fetch; window.fetch = async (to, how) => { const got = await ask(to, how); if (!String(to).includes('/company/accounts?') || window.free) return got;
+          const words = await got.json(); return { ok: true, status: 200, headers: got.headers, json: () => new Promise((ok) => { window.free = () => ok(words); }) }; }; location.hash = '#/customers'; }"""
+    )
+    page.wait_for_function("() => !!window.free")
+    page.wait_for_timeout(300)
+    page.evaluate("(id) => { location.hash = '#/customers/' + id; free(); }", who)
+    page.wait_for_selector(".page--customers h1:has-text('Harbour Cafe')")
+    page.wait_for_timeout(300)
+    assert (page.inner_text("#barName"), page.locator("#barBack").is_visible()) == ("Harbour Cafe", True)

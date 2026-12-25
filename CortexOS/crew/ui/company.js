@@ -429,8 +429,8 @@ const Co = (() => {
   }
   /* The page itself on the screen: not its bones, and not the note that it could not be opened. */
   const drawn = (name) => $("page").querySelector(`.page--${name}:not([data-lost])`);
-  async function show(fresh_) {
-    const r = route(), me = ++turn, box = $("page"), here = r.page + "/" + r.id, same = here === shown;
+  async function show(fresh_, went) {
+    const r = route(), me = ++turn, box = $("page"), here = r.page + "/" + r.id, same = here === shown && !(went && here !== last.page + "/" + last.id);   /* the page before was drawn while the address was this one already */
     if (!same) Look.arrive(r.page, r.id, pages[r.page]?.title || "Helpers");
     const isHelpers = r.page === "helpers";
     if (isHelpers) { if (!same) await Look.go(() => { document.body.dataset.page = "helpers"; box.hidden = true; mark(r); bar(r); }); shown = here; last = r; document.title = "Helpers - Netie"; window.showHelpers?.(); return; }
@@ -534,7 +534,7 @@ const Co = (() => {
     $("page").addEventListener("scroll", () => $("bar").classList.toggle("is-over", $("page").scrollTop > 34), { passive: true });
     $("railFind").onclick = $("barFind").onclick = () => Co.find();
     $("findKey").textContent = CTRL + " K";
-    addEventListener("hashchange", () => show());
+    addEventListener("hashchange", () => show(false, true));
     /* A server without the company parts shows the helpers screen just as before. */
     const asked = [Co.menu?.load(), Co.lookAccess?.()];   /* asked together with the next line: one wait on a slow line, not three */
     try { await api("/company/today"); } catch (e) { if (e.status === 404) { document.body.classList.add("no-company"); $("sideName").textContent = "Netie"; document.body.dataset.page = "helpers"; window.showHelpers?.(); return; } }
