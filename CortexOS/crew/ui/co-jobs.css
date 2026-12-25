@@ -1,1 +1,35 @@
-/* Jobs: the board, one job, its steps and its result. Tokens are in look.css. */
+/* Jobs: the list and the board, one job from its plan to its result. Tokens and shared parts are in look.css.
+   The one thing to remember here is the line: a mark for each step, close together when they run side by side. It is on every
+   card, at the head of a job and in its plan, and it closes into one tick when a person accepts. All the rest is quiet. */
+
+/* ---- the marks ---- */
+.jb-m { display: inline-block; flex: none; width: 16px; height: 16px; color: var(--mute); font-style: normal; line-height: 0; } .jb-m svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.jb-m .l { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; } .jb-m .f { fill: currentColor; } .jb-m .c { fill: none; stroke: var(--sheet); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } .jb-m .is-faint { opacity: .28; }
+.jb-m[data-st="waiting"] { opacity: .7; } .jb-m:is([data-st="planning"], [data-st="working"], [data-st="checking"], [data-st="ready"]) { color: var(--main); } .jb-m[data-st="plan"] { color: var(--ink); } .jb-m[data-st="done"] { color: var(--good); } .jb-m[data-st="failed"] { color: var(--bad); }
+.jb-m[data-st="needs_you"] { color: var(--ask-dot); } .jb-m[data-st="needs_you"] .c { stroke: color-mix(in srgb, var(--ask-dot) 16%, black); }
+.jb-turn { transform-origin: 9px 9px; animation: jb-turn 1.8s linear infinite; } @keyframes jb-turn { to { transform: rotate(1turn); } } .jb-read { animation: jb-read 2.6s ease-in-out infinite; } @keyframes jb-read { 0%, 100% { transform: translateX(-2.200px); } 50% { transform: translateX(2.200px); } }
+.jb-state { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; } .jb-state b { font-weight: 500; } .jb-state[data-st="needs_you"] b { color: var(--ask); } .jb-state[data-st="failed"] b { color: var(--bad); }
+
+/* the line: a ground under what runs at the same time, a thread between what waits for what */
+.jb-line { display: inline-flex; align-items: center; flex: none; } .jb-line .jb-m { width: 14px; height: 14px; } .jb-line__w { display: inline-flex; gap: 3px; } .jb-line__w.is-many { padding: 3px 4px; border-radius: 99px; background: var(--raise); } .jb-line__t { width: 9px; height: 1.5px; margin: 0 2px; background: var(--line-2); }
+.jb-faces { display: inline-flex; align-items: center; gap: 3px; } .jb-faces small { margin-left: 2px; color: var(--mute); font-size: 12px; } .jb-lock { display: inline-grid; color: var(--mute); } .jb-lock .ico { width: 15px; height: 15px; }
+
+/* ---- a job as a card. It looks at the room it gets, not at the window ---- */
+.jb-card { container: jb-card / inline-size; position: relative; min-width: 0; border-radius: var(--r-glass); background: var(--lift); box-shadow: var(--edge); transition: background var(--t-press); }
+.jb-card__in { display: grid; grid-template: "a w" auto "n n" auto "m d" auto / minmax(0, 1fr) auto; gap: 3px 12px; padding: 12px 14px; } .jb-card__a { grid-area: a; min-width: 0; } .jb-card__n { grid-area: n; } .jb-card__m { grid-area: m; } .jb-card__d { grid-area: d; }
+.page .jb-card__t, .jb-card__t { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; color: var(--ink); font-size: var(--s-talk); font-weight: 500; line-height: 1.35; text-decoration: none; overflow-wrap: anywhere; }
+.jb-card__t::after { content: ""; position: absolute; inset: 0; border-radius: inherit; } .jb-card__t:focus-visible { outline: 0; } .jb-card:has(.jb-card__t:focus-visible) { outline: 2px solid var(--main); outline-offset: 2px; }
+.jb-card__w { grid-area: w; justify-self: end; padding-top: 2px; color: var(--mute); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.jb-card__n { display: -webkit-box; margin: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; color: var(--mute); line-height: 1.45; overflow-wrap: anywhere; } .jb-card__n .jb-state { margin-right: 8px; color: var(--ink); vertical-align: bottom; }
+.jb-card__m { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0; margin-top: 7px; } .jb-card__m:not(:has(.jb-line, .jb-card__g:not(:empty))) { display: none; } .jb-card__g { display: inline-flex; align-items: center; gap: 8px; } .jb-card__g:empty { display: none; }
+.jb-card__d { position: relative; z-index: 1; align-self: end; margin-top: 4px; } .jb-card__d:empty { display: none; } .jb-card__d .btn { min-width: 76px; }
+@media (hover: hover) { .jb-card:hover { background: color-mix(in srgb, var(--lift) 97%, var(--ink)); } }
+/* with the room of a page it is one row: each part has its own column, so the eye runs down */
+@container jb-card (min-width: 680px) {
+  .jb-card__in { grid-template: "a m w d" auto "n m w d" auto / minmax(0, 1fr) minmax(230px, 268px) 76px 84px; align-items: center; gap: 1px 18px; min-height: 62px; padding: 10px 14px; } .jb-card__a { align-self: end; } .jb-card__n { align-self: start; font-size: var(--s-table); }
+  .jb-card__t, .page .jb-card__t { font-size: var(--s-body); } .jb-card__t, .page .jb-card__t, .jb-card__n { -webkit-line-clamp: 1; line-clamp: 1; } .jb-card__m { flex-wrap: nowrap; margin: 0; } .jb-card__w { padding: 0; font-size: var(--s-table); } .jb-card__d { align-self: center; justify-self: end; margin: 0; }
+}
+.jb-card--small .jb-card__in { padding: 10px 12px; } .jb-card--small .jb-card__in :is(.jb-card__t, .jb-card__n) { -webkit-line-clamp: 1; line-clamp: 1; }
+
+/* ---- the list ---- */
+.jb-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
