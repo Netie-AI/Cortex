@@ -52,9 +52,9 @@
     },
     page(p) { const frame = h("iframe", { class: "ck-frame", src: p.src, title: `${p.title}, as it will look`, sandbox: "allow-scripts allow-forms allow-modals", referrerpolicy: "no-referrer" }); return [h("div", { class: "switch only-wide ck-size", role: "group", "aria-label": "Size" }, [["", "On a screen"], ["phone", "On a phone"]].map(([v, t]) => h("button", { type: "button", "aria-pressed": String(!v), onclick: (e) => { frame.dataset.size = v; for (const b of e.target.parentNode.children) b.setAttribute("aria-pressed", String(b === e.target)); } }, t))), frame]; },
     /* ---- a job (check_job.py), in the words and the shapes of its own page ---- */
-    asked(p) {
-      const long = p.text.length > 260, q = p.text && h("blockquote", { class: "ck-asked" + (long ? " is-long" : "") }, p.text), all = long && h("button", { type: "button", class: "plain small", onclick: () => { q.classList.remove("is-long"); all.remove(); } }, "Show all of it");
-      return [q, all, p.files.length > 0 && h("p", { class: "mute small ck-with" }, icon("clip"), " ", and(p.files))];
+    asked(p) {   /* three lines of it, in any script; how many that is only the page knows */
+      const q = p.text && h("blockquote", { class: "ck-asked is-cut" }, p.text), all = h("button", { type: "button", class: "plain small", hidden: true, onclick: () => { q.classList.remove("is-cut"); all.remove(); } }, "Show all of it");
+      if (q) requestAnimationFrame(() => { all.hidden = q.scrollHeight <= q.clientHeight + 2; }); return [q, all, p.files.length > 0 && h("p", { class: "mute small ck-with" }, icon("clip"), " ", and(p.files))];
     },
     race(p) { return [h("p", { class: "jb-race__w" }, h("b", {}, `${p.tried} tried. ${p.who ? p.who + " was picked. " : ""}`), p.why)]; },
     checked(p) { return [Co.jobs.kit.checks(p.looked && { state: "passed", looked: p.looked }, p.back, p.last)]; },

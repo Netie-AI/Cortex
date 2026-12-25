@@ -16,7 +16,6 @@ from CortexOS.crew.check import At, Over, Seen, call, ended, made, name
 from CortexOS.crew.check_proof import data_room, place
 
 OPEN = "Open the job"
-NOTHING_OUT = "Nothing is sent to anybody."
 _RUNS = frozenset({"planning", "waiting", "working", "checking", "needs_you"})
 
 
@@ -78,7 +77,7 @@ def _accept(at: At, j: Mapping[str, Any]) -> list[str]:
     n, chat = len(j["result"]["files"]), at.crew.store.get_space(j["chat"]) if j["chat"] else None
     where = "Netie" if chat and data_room(at.crew, j["chat"]) else str((chat or {}).get("title") or "")
     went = f"{'The file goes' if n == 1 else f'The {n} files go'} into the chat with {where}." if n and where else f"The {'file stays' if n == 1 else 'files stay'} with the job." if n else ""
-    return [went, NOTHING_OUT, "A comment on the job opens it again."]
+    return [went, "Nothing is sent to anybody.", "A comment on the job opens it again."]
 
 
 def _result(at: At, j: Mapping[str, Any], to: str) -> dict[str, Any]:
@@ -190,5 +189,3 @@ def back(at: At, rid: str, came: Mapping[str, Any], answer: str) -> dict[str, An
             return {"why": str(exc)}
         return {"call": call(f"/jobs/{rid}/stop")} if runs else {"why": "It does not run any more."}
     return {"why": "It is done. A comment on the job opens it again." if path.endswith("/accept") else "The job went on from there."}
-
-

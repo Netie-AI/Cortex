@@ -567,6 +567,13 @@ def test_a_table_that_comes_in_letter_by_letter_never_blinks(open_: Any, town: T
     assert lines == sorted(lines) and lines[-1] == 3 and high == sorted(high)  # a row is there when it is whole, and stays
 
 
+def test_bold_words_stay_bold_while_more_words_come_in(open_: Any, town: Town) -> None:
+    """The mark that ends them was taken for one that is still open, and the first one stood there as two stars."""
+    page = open_("Reports")
+    seen = page.evaluate("""(text) => { const out = [], end = text.lastIndexOf('**') + 2; for (let n = end; n <= text.length; n++) { const el = document.createElement('div'); el.append(...Co.rich(text.slice(0, n), true)); out.push([el.textContent.includes('*'), el.querySelector('b')?.textContent]); } return out; }""", "Klang sold **RM 30,000**, and Penang fell.")
+    assert len(seen) > 10 and {tuple(x) for x in seen} == {(False, "RM 30,000")}
+
+
 def test_a_page_that_is_asked_for_twice_at_once_is_there(open_: Any, town: Town) -> None:
     name = town.new("Hello", "Good morning.")
     page = open_(name)

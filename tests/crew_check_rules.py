@@ -52,7 +52,7 @@ RULES = [
     ("a job after its plan", "ui/co-today.js", 'id: "j" + j.id + ":" + now_(j)', 'id: "j" + j.id', V, "same_round"),
     ("a job that is a campaign", "ui/co-today.js", "!x.also || !own.has(x.open)", "true", U, "campaign"),
     ("the files of a job and the arrows", "ui/co-check.js", " || e.defaultPrevented)", ")", V, "keys_stay"),
-    ("a job under the strip of a phone", "ui/co-menu.css", ':not([data-page="calendar"], :has(.ck-top)) .bar.glass {', ':not([data-page="calendar"]) .bar.glass {', V, "between_a_question and phone"),
+    ("a job under the strip of a phone", "ui/co-check.css", '.bar.glass { background: none !important; }', "", V, "between_a_question and phone"),
     ("a wide line on a phone", "ui/co-check.css", "grid-template-columns: minmax(0, 1fr); grid-template-rows", "grid-template-rows", U, "one_thumb"),
 ]  # fmt: skip
 

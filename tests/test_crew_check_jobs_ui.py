@@ -161,6 +161,21 @@ def test_a_plan_started_here_comes_back_as_a_result_in_the_same_round(shop: Shop
     assert page.locator(".ck-in--end > .part .ck-end li").count() == 3 and shop.job(plan["id"])["state"] == "done"
 
 
+def test_a_long_wish_takes_three_lines_until_somebody_wants_all_of_it(shop: Shop, open_: Any) -> None:
+    """In Chinese a line holds fewer letters, so letters are not counted."""
+    long, short = shop.plan("十一月门店结算：把三家分店的销售、库存和欠款核对清楚，列出必须马上补的货，给拖欠的客户各写一封客气的提醒信，最后整理成老板一分钟就能看完的一页纸。" * 2), shop.plan("The prices of the port. We need them on Monday.")
+    s = open_(size=PHONE)
+    page = s.go(f"check?at=job/{long['id']}", ".ck-asked")
+    shown(s, long["title"])
+    lines = "() => { const q = document.querySelector('.ck-asked'); return Math.round(q.clientHeight / parseFloat(getComputedStyle(q).lineHeight)); }"
+    assert page.evaluate(lines) == 3
+    page.click("text=Show all of it")
+    assert page.evaluate(lines) > 5 and page.locator("text=Show all of it").count() == 0
+    s.go(f"check?at=job/{short['id']}", ".ck-asked")
+    shown(s, short["title"])
+    assert page.evaluate(lines) <= 2 and page.locator("text=Show all of it").is_hidden()
+
+
 def test_a_start_is_taken_back_and_the_job_stops(shop: Shop, open_: Any) -> None:
     plan = shop.plan("A page about the old shop")
     late("Call Mei about the keys")
@@ -262,7 +277,7 @@ def test_a_race_and_several_files_and_the_keys_stay_with_what_has_them(shop: Sho
     shop.model.plans.append({"title": "Two lists", "steps": [step("a", "The first list", "Sales reader", "first.md", "Write the first."), step("b", "The second list", "Writer", "second.md", "Write the second.")]})
     two = shop.run("Two lists for the van, one for each trip", "ready")
     s = open_(size=TABLET)
-    page = s.go("check", ".ck-in h1")
+    page = s.go(f"check?at=job/{race['id']}", ".ck-in h1")
     best = next(t for t in race["steps"][0]["tries"] if t["n"] == race["steps"][0]["picked"])
     text = shown(s, race["title"])
     assert f"3 tried. {best['who']['name']} was picked." in text and best["words"] in text
@@ -271,10 +286,11 @@ def test_a_race_and_several_files_and_the_keys_stay_with_what_has_them(shop: Sho
     shown(s, two["title"])
     page.wait_for_selector(".ck-files [role=tab]")
     assert s.texts(".ck-files [role=tab]") == ["first.md", "second.md"]
+    at = count(s)
     page.focus(".ck-files [role=tab][aria-selected=true]")
     page.keyboard.press("ArrowRight")
     page.wait_for_selector(".ck-files .jb-text h3:has-text('Second')")
-    assert page.inner_text(".ck-in h1") == two["title"] and count(s) == "2 of 2", "the arrow was for the row of files"
+    assert page.inner_text(".ck-in h1") == two["title"] and count(s) == at, "the arrow was for the row of files"
     page.click(".ck-files [aria-label='Open second.md']")
     page.wait_for_selector(".jb-big .jb-text h3:has-text('Second')")
 
