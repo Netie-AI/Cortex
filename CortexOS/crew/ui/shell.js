@@ -177,8 +177,8 @@ const Look = globalThis.Look = (() => {
   let going = null;
   function go(change, way = "") {
     going?.skipTransition(); if (!doc.startViewTransition || calm() || doc.hidden) { change(); return Promise.resolve(); }
-    doc.documentElement.dataset.go = way; const t = going = doc.startViewTransition(change);
-    t.ready.catch(() => {}); t.finished.finally(() => { if (going === t) { going = null; delete doc.documentElement.dataset.go; } }).catch(() => {}); return t.updateCallbackDone.catch(() => {});
+    doc.documentElement.dataset.go = way; const t = going = doc.startViewTransition(change), late = setTimeout(() => t.skipTransition(), 900);   /* a slow phone does not wait for a movement */
+    t.ready.catch(() => {}); t.finished.finally(() => { clearTimeout(late); if (going === t) { going = null; delete doc.documentElement.dataset.go; } }).catch(() => {}); return t.updateCallbackDone.catch(() => {});
   }
 
   /* A figure that changed runs to its new value. The first time, and when nothing changed, it is just there. */
