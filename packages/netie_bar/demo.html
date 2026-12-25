@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<!-- To look at the bar by itself:  python -m http.server 8899 -d packages/netie_bar   then open http://127.0.0.1:8899/demo.html
+     The page is rough on purpose: a bar that keeps its look here keeps it in any app. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Netie bar</title>
+  <script src="netie-bar.js" defer></script>
+  <style>
+    :root { --ink: hotpink; --line: red; --sheet: lime; font-size: 62.5%; }
+    * { letter-spacing: .12em; line-height: 2.4; text-transform: uppercase; }
+    body { margin: 0; font: italic 700 1.4rem/2 Georgia, serif; }
+    a, button { display: block; padding: 2rem; border: 4px dashed hotpink; background: gold; color: hotpink; }
+    span, svg { margin: 1rem; } svg { fill: hotpink; stroke: gold; }
+    header { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px; overflow: hidden; background: light-dark(#f6f7f6, #111413); }
+    header + header { background: #111413; }
+    main { padding: 16px; } b { font-size: 2.2rem; }
+  </style>
+</head>
+<body>
+  <header><netie-switch here="dms" src="demo.json" name="DMS"></netie-switch></header>
+  <header><netie-switch here="airgpt" src="demo.json" look="dark"></netie-switch></header>
+  <main>
+    <p><b>A rough page.</b> Its own type, colours and buttons stay as they are.</p>
+    <a href="#own">Its own link</a>
+    <p>Alone, the app keeps its own mark: <netie-switch here="deck" src="demo-one.json"><i>own mark</i></netie-switch></p>
+  </main>
+</body>
+</html>
