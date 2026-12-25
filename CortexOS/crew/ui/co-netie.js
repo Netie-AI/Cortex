@@ -235,7 +235,7 @@
     start() { this.hear(); this.beat = setInterval(() => { if (!document.hidden && this.view?.doing) this.load().catch(() => {}); }, 1500); this.look = this.T.back(this); document.addEventListener("visibilitychange", this.look); }
     /* Left, not thrown away: it is there at once the next time, where you were in it. */
     end() { this.off?.(); this.off = null; clearInterval(this.beat); document.removeEventListener("visibilitychange", this.look); this.write.end(); this.log.leave(); this.mark = ""; }
-    come() { this.draw(); if (!this.view) return; this.came = true; this.log.come(); }
+    come() { this.write.same(); this.draw(); if (!this.view) return; this.came = true; this.log.come(); }
   }
 
   /* One line for each of Netie's chats, shared by the page, the dock and the tile. It is a bell, and it brings the words of an answer as
@@ -347,12 +347,14 @@
   const picture = (c) => { const d = c.draft; if (!d) return null; if (d.form === "table") return { kind: "rows", title: d.title, columns: d.columns.slice(0, 4).map((x) => cap(x.name)), rows: d.rows.slice(0, 4).map((r) => r.slice(0, 4).map(nice)), note: `${d.total} rows` }; if (d.form === "slides") { const s = d.slides.find((x) => x.bars) || d.slides[0]; return { kind: "slide", title: s.title, points: (s.bars?.values || []).map((v, i) => ({ label: s.bars.names[i] || "", value: v })), note: `${d.slides.length} slides` }; } return { kind: "text", title: d.title, text: d.body || d.text || (d.nodes || []).map((n) => n.text).join(". ") || [...(d.added || [])].join(". ") }; };
   const ready = (c) => ({ id: c.id, title: c.title, why: c.why, basis: c.draft?.source || c.based.join(", "), learned: c.used.map((u) => u.text).join(", "), picture: picture(c), to: c.private ? Co.myNetie() : "messages/netie", open: () => { Co.go(c.private ? Co.myNetie() : "messages/netie"); setTimeout(() => document.getElementById("card-" + c.id)?.scrollIntoView({ block: "start" }), 500); }, good: () => post(`/cards/${c.id}/answer`, { answer: "good" }), change: (words) => post(`/cards/${c.id}/answer`, { answer: "change", words }), not: () => post(`/cards/${c.id}/answer`, { answer: "no" }) });
 
-  const dockTop = (d, own) => h("header", { class: "dock__top" }, tileOf("still", 26, true), h("h2", {}, "Netie", own), h("a", { class: "icon", href: "#/messages/netie/me", "aria-label": "Open the chat", title: "Open the chat" }, Look.icon("open")), h("button", { type: "button", class: "icon", "aria-label": "Close Netie", title: "Close", onclick: d.close }, Look.icon("close")));
+  const dockTop = (d, reads = h("small", {}, "\u00a0")) => h("header", { class: "dock__top" }, tileOf("still", 26, true), h("h2", {}, "Netie", reads), h("a", { class: "icon", href: "#/messages/netie/me", "aria-label": "Open the chat", title: "Open the chat" }, Look.icon("open")), h("button", { type: "button", class: "icon", "aria-label": "Close Netie", title: "Close", onclick: d.close }, Look.icon("close")));
   /* It may stand open from the start. Until it is known who works here nobody can say whose chat this is, so it holds its place and takes no words. */
   function dockSoon(root, d) { root.append(dockTop(d), h("div", { class: "nt-talk nt-talk--small" }, h("div", { class: "say-wrap" }, Co.say.bones()))); return { ask: (t) => Co.known.then(() => d.open(t)) }; }
   function dockPart(root, d) {
-    const talk = new Talk({ small: true }), own = h("small", { hidden: talk.thread !== "me" }, "Only you see this"), about = h("p", { class: "dock__about mute" }), ideas = h("div", { class: "nt-ideas" });
-    root.append(dockTop(d, own), about, talk.el); talk.changed = (v) => { own.hidden = !v.private; };
+    const talk = new Talk({ small: true }), reads = h("small"), about = h("p", { class: "dock__about mute" }), ideas = h("div", { class: "nt-ideas" });
+    /* Who reads it stands under the name from the first moment, so the name stays where it is. */
+    const say = (v) => { reads.textContent = (v ? v.private : talk.thread) ? "Only you see this" : talk.all ? "Everyone reads this" : !v && Co.several === null ? "\u00a0" : Co.edition === "personal" ? "Your assistant" : "Only you and Netie"; };
+    root.append(dockTop(d, reads), about, talk.el); talk.changed = say; say();
     talk.next.el.before(ideas); talk.write.takes(root); talk.drawn = () => { ideas.hidden = talk.busy; }; let on = false;
     talk.say.addEventListener("focus", () => Look.mood === "still" && Look.state("listening")); talk.say.addEventListener("blur", () => Look.mood === "listening" && Look.state(state?.state || "still"));
     dock = { talk, again() { if (on) talk.load().catch(() => {}); }, draw(s) { ideas.replaceChildren(...(talk.say.value ? [] : s.suggestions.map((t) => btn(t, () => talk.send({ text: t, files: [] }), { class: "btn--small" })))); } };

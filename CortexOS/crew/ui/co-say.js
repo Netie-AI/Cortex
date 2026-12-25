@@ -299,9 +299,11 @@
       const full = !!this.text.value.trim() || this.files.length > 0, works = !!this.o.works?.();
       this.halt.hidden = !works; this.halt.classList.toggle("is-small", full); this.go.hidden = works && !full; this.go.classList.toggle("is-on", full); this.go.setAttribute("aria-label", works ? "Send, it reads it next" : "Send"); if (this.mic) this.mic.hidden = full && phone() && !this.ear;
     }
-    keep() { Drafts.set(this.o.key, this.text.value); }
-    /* Another chat has this box now: its own half-written words come into it. */
-    turn() { this.text.value = Drafts.get(this.o.key); this.grow(); }
+    keep() { Drafts.set(this.o.key, this.text.value); for (const t of doc.querySelectorAll(".say-box textarea")) { const b = BOXES.get(t); if (b && b !== this && b.o.key === this.o.key) b.same(); } }
+    /* The page and the panel can be the same chat, and then the same half-written words are in both. */
+    same() { const words = Drafts.get(this.o.key); if (words === this.text.value) return; this.text.value = words; this.grow(); }
+    /* Another chat has this box now: its own half-written words come into it, and a file that was put here for the chat before does not go along. */
+    turn() { this.files = []; this.about = ""; this.same(); this.with_(); }
     fill(text, { add = false } = {}) { const had = this.text.value.trimEnd(); this.text.value = add && had ? had + "\n" + text : text; this.keep(); this.grow(); this.text.focus({ preventScroll: true }); this.text.setSelectionRange(this.text.value.length, this.text.value.length); this.text.dispatchEvent(new Event("input", { bubbles: true })); }
     quote(text) { this.about = text; this.with_(); if (text) this.text.focus({ preventScroll: true }); }
     add(files) {

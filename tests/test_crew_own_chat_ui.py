@@ -192,7 +192,7 @@ def test_one_person_alone_sees_one_row_until_a_second_one_comes(app: Joined, win
     account.page.get_by_text("Whoever joins can read what you and Netie wrote in Chat until now.").wait_for()
     olga.page.keyboard.press("Control+j")
     olga.until("document.querySelector('#dock .say-in')?.innerText.includes('Bolts are low')")
-    assert olga.page.inner_text("#dock .dock__top h2") == "Netie"
+    assert olga.page.inner_text("#dock .dock__top h2").split("\n") == ["Netie", "Only you and Netie"]
 
     app.ben = app.join("member", "Ben Member")
     olga.page.locator(".ms-chat input[type=file]").first.set_input_files(PAYROLL)
@@ -237,6 +237,33 @@ def test_what_goes_into_the_panel_is_never_for_everyone(app: Joined, win: Any) -
     olga.shot("own-file-1440")
     olga.page.locator("#dock button.nt-file", has_text="payroll.txt").click()  # it stands in this chat only, and opens from it
     olga.page.wait_for_selector("dialog >> text=RM 4,000")
+
+
+def test_half_a_sentence_and_its_file_do_not_go_to_everyone_when_somebody_comes(app: Joined, win: Any) -> None:
+    for who in (app.ann, app.vic):
+        app.owner.delete(f"/crew/signin/people/{person_id(who)}")
+    write(app, app.ben, "Good morning all")
+    olga = win(app.owner)
+    olga.go("messages")
+    olga.until("document.querySelector('.ms-chat .ms-name__s').textContent === 'Only you see this'")
+    assert app.vic.get("/crew/netie/room").status_code == 401
+    app.owner.delete(f"/crew/signin/people/{person_id(app.ben)}")
+    olga.page.evaluate("Co.netie.pulse()")
+    olga.until("document.querySelectorAll('.ms-list a').length === 1 && document.querySelector('.ms-list a').getAttribute('aria-current') === 'true'")
+    olga.until("document.querySelector('.ms-chat .ms-name__s').textContent === 'Asks before anything leaves the company' && document.querySelector('.ms-chat .say-in').innerText.includes('Good morning all')")
+    olga.go("messages/netie")
+    olga.page.locator(".ms-chat input[type=file]").first.set_input_files(PAYROLL)
+    olga.page.fill(BOX, "What do we pay")
+    app.ben = app.join("member", "Ben Again")
+    olga.page.evaluate("Co.netie.pulse()")
+    olga.until("document.querySelector('.ms-chat .ms-name h2').textContent.trim() === 'Everyone' && !document.querySelector('.ms-chat .nt-write textarea').value && !document.querySelector('.ms-chat .say-with .ms-chip')")
+    olga.page.click('.ms-list a:has-text("Netie")')
+    olga.until("document.querySelector('.ms-chat .ms-name__s').textContent === 'Only you see this'")
+    assert olga.page.input_value(BOX) == "What do we pay"
+    olga.page.keyboard.press("Control+j")  # the panel is the same chat, so it has the same words, and none when they are sent
+    assert olga.page.input_value("#dock textarea") == "What do we pay"
+    olga.write("What do we pay Ben?")
+    assert olga.page.input_value("#dock textarea") == ""
 
 
 def test_what_waits_opens_the_chat_where_it_stands(app: Joined, win: Any) -> None:
@@ -331,8 +358,9 @@ def test_a_start_that_was_not_told_who_is_here_promises_nothing(app: Joined, win
     olga = win(app.owner)
     asked: list[Path] = []
     monkeypatch.setattr(edition, "several", lambda folder: asked.append(folder) or 1 / 0)  # only the first question of the page fails
-    olga.page.add_init_script("new MutationObserver(() => { if (/Only you and Netie/.test(document.querySelector('.ms-list')?.innerText)) window.promised = true; }).observe(document, { subtree: true, childList: true })")
+    olga.page.add_init_script("new MutationObserver(() => { if (/Only you and Netie/.test([...document.querySelectorAll('.ms-list, .ms-top, #dock')].map((e) => e.innerText).join())) window.promised = true; }).observe(document, { subtree: true, childList: true })")
+    olga.page.add_init_script("localStorage.setItem('netie:dock', '1')")  # the panel stands open
     olga.go("messages")
     olga.until("[...document.querySelectorAll('.ms-list a b')].map((b) => b.textContent).join() === 'Netie,Everyone'")
-    olga.until("document.querySelector('.ms-chat .say-in').innerText.includes('Quokka')")
+    olga.until("document.querySelector('.ms-chat .say-in').innerText.includes('Quokka') && document.querySelector('#dock .say-in')?.innerText.includes('Quokka')")
     assert asked and olga.head() == ("Netie", "Only you see this") and not olga.page.evaluate("window.promised")
