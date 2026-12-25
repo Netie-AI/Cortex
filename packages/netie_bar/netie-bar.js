@@ -1,4 +1,4 @@
-/*! Netie bar 1.1.1 | SPDX-License-Identifier: Apache-2.0
+/*! Netie bar 1.2.1 | SPDX-License-Identifier: Apache-2.0
  *  The Netie tile at the top left of every app, and the menu of the other apps behind it.
  *
  *    <script src="/netie-bar.js" defer></script>
@@ -13,6 +13,7 @@
  *  el.apps                     the apps that are shown, checked
  *  el.jobAddress(text, ref)    the address that opens Crew's box with this text in it and a link back to ref (left out: this page
  *                              without its ?). "" when there is no Crew. It only makes an address.
+ *  "change"                    this event says that el.apps is there or has changed
  *
  *  The list is docs/SUITE.md of Netie Crew: {"apps": [{id, name, url, about, up, needs}]}. With fewer than two apps
  *  nothing is drawn and what is inside the element stands there. Text goes in as text nodes only, an address is http or
@@ -21,7 +22,7 @@
  */
 (() => {
   "use strict";
-  const VERSION = "1.1.1", TAG = "netie-switch", KEPT = "netie:switch";
+  const VERSION = "1.2.1", TAG = "netie-switch", KEPT = "netie:switch";
   if (!globalThis.customElements || customElements.get(TAG)) return;
 
   /* ---- the seven apps. An id that is not here is not shown ---- */
@@ -107,9 +108,10 @@
     .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     button, a { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 
-    .open { position: relative; display: inline-flex; align-items: center; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 15px; font-weight: 500; line-height: 1.2; letter-spacing: -.01em; cursor: pointer; }
+    .open { position: relative; display: inline-flex; align-items: center; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 15px; font-weight: 500; line-height: 1.2; letter-spacing: -.01em; cursor: pointer; }
     .open:focus-visible { outline: 2px solid var(--nb-main); outline-offset: 3px; } .open:active .tile { transform: scale(.96); }
-    .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .open > .ico { width: 14px; height: 14px; margin-left: -4px; color: var(--nb-mute); }
+    /* In a tight row the tile stays whole and the rest is cut off here: nothing lies on what stands beside it. */
+    .rest { display: flex; align-items: center; min-width: 0; overflow: hidden; } .name { min-width: 0; margin-left: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rest .ico { width: 14px; height: 14px; margin-left: 6px; color: var(--nb-mute); }
     .mark { position: relative; flex: none; } .dot { position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--nb-ask-dot); }
 
     .layer { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: hidden; touch-action: none; z-index: 2147483647; }
@@ -142,7 +144,7 @@
   class NetieSwitch extends HTMLElement {
     static observedAttributes = ["here", "src", "name", "look", "lang"];
     static version = VERSION;
-    #root; #button; #layer; #menu; #slot; #apps = []; #at = 0; #busy = null; #ready = false; #typed = ""; #typedAt = 0; #live = false; #wide = 0; #drawn = "";
+    #root; #button; #layer; #menu; #slot; #apps = []; #at = 0; #busy = null; #ready = false; #typed = ""; #typedAt = 0; #live = false; #wide = 0; #drawn = ""; #told = "[]";
 
     constructor() {
       super();
@@ -179,7 +181,8 @@
     refresh() {
       const src = this.getAttribute("src"), own = typeof this.read === "function" ? this.read : null; if (!src && !own) return Promise.resolve();
       return this.#busy ??= (own ? Promise.resolve().then(own) : read(src)).then((list) => { this.#apps = checked(list, this.getAttribute("here")); this.#at = Date.now(); }, (e) => { console.warn("netie-switch: " + e.message); if (!this.#at) this.#apps = []; })
-        .then(() => { this.#busy = null; if (!this.#live) return; const many = this.#apps.length > 1; this.#show(many); try { if (many) localStorage.setItem(KEPT, "1"); else if (this.#at) localStorage.removeItem(KEPT); } catch { /* a private window */ } if (this.#isOpen) this.#rows(); });
+        .then(() => { this.#busy = null; if (!this.#live) return; const many = this.#apps.length > 1; this.#show(many); try { if (many) localStorage.setItem(KEPT, "1"); else if (this.#at) localStorage.removeItem(KEPT); } catch { /* a private window */ } if (this.#isOpen) this.#rows();
+          const now = JSON.stringify(this.#apps); if (now !== this.#told) { this.#told = now; this.dispatchEvent(new Event("change")); } });
     }
     get apps() { return this.#apps.map((a) => ({ ...a })); }
     jobAddress(text, ref) {
@@ -197,7 +200,8 @@
     }
     #face() {
       const name = words(this.getAttribute("name"), 40), waits = this.#apps.reduce((n, a) => n + (a.here ? 0 : a.needs), 0), say = this.#say;
-      this.#button.replaceChildren(make("span", { class: "mark" }, tile(), waits ? make("i", { class: "dot" }) : null), ...(name ? [make("span", { class: "name", part: "name" }, name)] : []), line("M8 10l4 4 4-4", "ico"));
+      const arrow = line("M8 10l4 4 4-4"); arrow.setAttribute("part", "arrow");
+      this.#button.replaceChildren(make("span", { class: "mark" }, tile(), waits ? make("i", { class: "dot" }) : null), make("span", { class: "rest" }, name ? make("span", { class: "name", part: "name" }, name) : null, arrow));
       this.#button.setAttribute("aria-label", [name, say.apps, waits ? say.needs(waits) : ""].filter(Boolean).join(", ")); if (!name) this.#button.setAttribute("title", say.apps); else this.#button.removeAttribute("title");
       this.#menu.setAttribute("aria-label", say.apps);
     }

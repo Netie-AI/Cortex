@@ -415,6 +415,22 @@ def test_the_list_is_asked_again_when_it_opens(app: App, open_: Any) -> None:
     assert len(rows(page)) == 3, "an app that is starting again does not empty the menu"
 
 
+def test_the_page_is_told_when_the_list_came_and_when_it_changed(app: App, open_: Any) -> None:
+    """For a page that draws something of its own from ``el.apps`` or ``el.jobAddress``, like a button for Crew."""
+    page = open_()
+    page.evaluate("""() => { window.heard = []; const el = document.createElement('netie-switch'); el.id = 'late'; el.setAttribute('here', 'dms'); el.setAttribute('src', '/suite.json');
+      for (const where of [el, document]) where.addEventListener('change', () => heard.push(where === el ? el.apps.length : 'the page')); document.body.append(el); }""")
+    page.wait_for_function("() => heard.length === 1")
+    again = "() => document.querySelector('#late').refresh()"
+    page.evaluate(again)
+    app.put("/suite.json", "", status=500)
+    page.evaluate(again)
+    assert page.evaluate("heard") == [4], "once for a list, not for each look, and only on the element itself"
+    app.put("/suite.json", {"apps": FULL[1:]})
+    page.evaluate(again)
+    assert page.evaluate("heard") == [4, 3] and page.evaluate("document.querySelector('#late').jobAddress('Do it')") == ""
+
+
 # -- a list that wants to hurt -------------------------------------------------------------------
 
 MARKUP = '<img src=x onerror="window.pwned=1"><script>window.pwned=1</script>'
@@ -526,6 +542,24 @@ def test_it_changes_nothing_of_the_page(app: App, open_: Any) -> None:
     without = open_(app.page('here="dms" src="/suite.json" hidden'), wait=None).evaluate(styles)
     assert with_it == without
     assert page.evaluate("Object.keys(window).filter((k) => /netie|nb_/i.test(k))") == [], "no name of its own on the window"
+
+
+def test_in_a_tight_row_it_draws_nothing_outside_itself(app: App, open_: Any) -> None:
+    """A phone's top bar with a lot in it: the tile stays whole, and no arrow lies on the field beside it."""
+    row = '<header id="row"><netie-switch id="sw" here="dms" src="/suite.json" name="DMS"></netie-switch><p id="field">Space</p></header>'
+    for wide in (126, 136, 150, 160):
+        app.put("/page.css", PAGE_CSS + f"#row {{ display: flex; gap: 8px; width: {wide}px; }} #field {{ flex: none; width: 90px; height: 40px; margin: 0; }}", kind="text/css")
+        page = open_(app.page(body=row))
+        tile, field = page.locator("#sw >> .tile").bounding_box(), page.locator("#field").bounding_box()
+        assert tile["width"] == 28 and tile["x"] + 28 <= field["x"], wide
+        beside = {**field, "x": field["x"] - 4}
+        with_it = page.screenshot(clip=beside)
+        page.evaluate("document.querySelector('#sw').style.visibility = 'hidden'")
+        assert page.screenshot(clip=beside) == with_it, f"something of it lies on the field at {wide}"
+    app.put("/page.css", PAGE_CSS + "#sw::part(arrow), #sw::part(name) { display: none; }", kind="text/css")
+    page = open_()
+    assert round(page.locator("#sw >> button.open").bounding_box()["width"]) == 28, "an app may leave out the words and the arrow"
+    assert page.locator("#sw >> button.open").get_attribute("aria-label") == "DMS, Netie apps, 3 need you"
 
 
 def test_it_hides_with_what_it_stands_in(app: App, open_: Any) -> None:
