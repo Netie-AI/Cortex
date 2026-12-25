@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from CortexOS.crew import chat_next
+from CortexOS.crew import a2a, chat_next
 from CortexOS.crew.llm import LLMError
 from tests.crew_chat_fake import Chats, call
 from tests.crew_netie_fake import World
@@ -328,3 +328,60 @@ def test_what_a_message_taught_netie_goes_with_it(tmp_path: Path) -> None:
         gate.set()
         c.until(lambda: not w.crew.runtime._space_run.get(room))
     w.close()
+
+
+def test_a_job_belongs_to_whoever_wrote_what_it_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A member may answer the questions of a job that only they asked for. For a line that had waited the job was whoever's who pressed
+    "Read it now", so a member could say yes to what the words of an owner wanted; and nobody's when it went on by itself."""
+    from CortexOS.crew import runtime
+
+    w = World(tmp_path / "data", people=True)
+    monkeypatch.setattr(runtime, "signin", w.signin)
+    with TestClient(w.app) as http:
+        w.http = http
+        c, ids = Chats(w), {}
+        for name in ("Ben Ooi", "Aina Rahman"):
+            w.signin.sign_in(name)
+            ids[name] = w.signin.current().id
+        c.helper("Ops")
+        space, aina = c.ids["Ops"], {ids["Aina Rahman"]}
+
+        def stopped(line: str) -> None:
+            """A line of hers that waits after a stop."""
+            w.signin.sign_in("Aina Rahman")
+            held(c, "never said")
+            write(c, line)
+            w.ask("POST", f"/runs/{c.chat('Ops')['run_id']}/cancel", {})
+            c.idle("Ops")
+            c.model.gate.pop("Ops")
+
+        def press(*steps: Any) -> set[str]:
+            c.model.scripts["Ops"] = list(steps)
+            run = w.ask("POST", f"/bots/{space}/next/go", {})["run_id"]
+            c.idle("Ops")
+            return set(w.crew.runtime.run_writers[run])
+
+        stopped("Also Penang")
+        assert press("Penang too.") == aina, "her words, her press"
+        stopped("Also Ipoh")
+        w.signin.sign_in("Ben Ooi")
+        assert press(LLMError("the provider said 503 overloaded")) == set(ids.values()), "her words, his press"
+        assert press("Ipoh too.") == set(ids.values()), "the same words once more"
+
+        w.signin.sign_in("Aina Rahman")
+        w.crew.runtime.switch.deliver(a2a.Envelope(id=late(w, space), kind=a2a.USER, from_id="operator", from_name="operator", to_id=lead(w, space), to_name="Manager", text="Also Muar"))
+        w.signin.sign_in("Ben Ooi")
+        c.model.scripts["Ops"] = ["Muar too."]
+        run = http.portal.call(w.crew.runtime.read_waiting, space)  # as at the end of a job: nobody pressed
+        c.idle("Ops")
+        assert w.crew.runtime.run_writers[run] == aina
+    w.close()
+
+
+def lead(w: World, space: str) -> str:
+    return str(w.crew.store.get_agent_by_name(space, "Manager")["id"])
+
+
+def late(w: World, space: str) -> str:
+    """A line that came as the job before it ended."""
+    return str(w.crew.store.add_message(space, "user", "Also Muar", to_agent_id=lead(w, space), meta={"by": w.signin.current().id, "by_name": "Aina Rahman"})["id"])

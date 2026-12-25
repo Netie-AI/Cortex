@@ -23,7 +23,7 @@ import os
 import re
 import sqlite3
 import uuid
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -529,6 +529,10 @@ class CrewRuntime:
         """Who wrote into a job, so sign-in can tell whose question it asks. "" is nobody."""
         writer = signin.current()
         self.run_writers.setdefault(run_id, set()).add(writer.id if writer else "")
+
+    def note_authors(self, run_id: str, lines: Iterable[Mapping[str, Any] | None]) -> None:
+        """The same for lines that were there before the job: it is whose words it reads that counts, and not who pressed."""
+        self.run_writers.setdefault(run_id, set()).update(str((row["meta"] or {}).get("by") or "") for row in lines if row)
 
     def _mention_target(
         self,
@@ -3905,10 +3909,14 @@ class CrewRuntime:
         can be taken back in between and leave it with no question to answer.
         """
         manager = self.ensure_manager(space_id)
-        if self._space_run.get(space_id) or not self.switch.mailbox(manager["id"]).has_kind(a2a.USER):
+        box = self.switch.mailbox(manager["id"])
+        if self._space_run.get(space_id) or not box.has_kind(a2a.USER):
             return None
+        lines = [self.store.get_message(env.id) for env in box.snapshot() if env.kind == a2a.USER]
         self._read_now(manager["id"], self.store.max_seq(space_id))
-        return self._start_run(space_id, manager)
+        run_id = self._start_run(space_id, manager)
+        self.note_authors(run_id, lines)
+        return run_id
 
     def _busy_names(self, space_id: str, me: str) -> list[str]:
         """Teammates that are still expected to say something.
