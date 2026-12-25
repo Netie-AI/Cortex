@@ -48,7 +48,7 @@ ROOT = Path(__file__).resolve().parents[1]
 #: repo-root ``Dockerfile`` (an identical copy of ``Dockerfile.constructor``).
 VARIANTS: dict[str, tuple[str, ...]] = {
     "constructor": ("dms",),
-    "core": (),
+    "core": ("postgres",),
     "full": ("full",),
 }
 
