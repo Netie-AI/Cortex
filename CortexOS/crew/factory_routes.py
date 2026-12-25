@@ -59,7 +59,7 @@ def build_factory_router(crew: CrewApp, books: tuple[billing.Book, billing.Book]
         store = stock.current()
         if store.made_up:
             return "factory" if store.about("name") == factory_sample.NAME else "other"
-        return "own" if store.one("SELECT 1 FROM moves LIMIT 1") or store.one("SELECT 1 FROM places LIMIT 1") else ""
+        return "own" if any(store.one(f"SELECT 1 FROM {t} LIMIT 1") for t in ("moves", "places", "items", "orders")) else ""
 
     def bills() -> bool:
         return made.any and any(str(f["name"]).startswith(MARK) for f in made.state()["files"])
@@ -70,7 +70,8 @@ def build_factory_router(crew: CrewApp, books: tuple[billing.Book, billing.Book]
         own = [word for word, has in (("machines", not began and plant.view()["state"] == "ready"), ("a warehouse", held == "own"), ("bills", yours.any)) if has]
         whole = bool(began) and held == "factory" and bills()
         until = (datetime.fromisoformat(began) + STOPPED_FOR).isoformat() if whole else ""
-        return {"name": factory_sample.NAME, "open": whole, "own": own, "until": until, "can_change": who.role != "viewer"}
+        left = [word for word, has in (("machines", began), ("the warehouse", held == "factory"), ("the billing check", bills())) if has]
+        return {"name": factory_sample.NAME, "open": whole, "left": left, "own": own, "until": until, "can_change": who.role != "viewer"}
 
     @router.get("")
     def show(who: Person = Depends(_me)) -> dict[str, Any]:

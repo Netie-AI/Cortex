@@ -96,6 +96,36 @@ def test_it_is_not_offered_beside_bills_of_your_own(app: Joined) -> None:
     app.owner.delete("/crew/billing")
 
 
+def test_a_bill_of_your_own_does_not_leave_the_made_up_part_stuck(app: Joined) -> None:
+    from CortexOS.crew import billing_sample
+
+    assert app.owner.post("/crew/factory", json={}).status_code == 201
+    name, data = billing_sample.make_factory()["files"][0]
+    assert app.owner.post(f"/crew/billing/files?name={name}", content=data, headers={"content-type": "application/octet-stream"}).status_code == 201
+    now = get(app.owner, "/crew/factory")
+    assert now["own"] == ["bills"] and "machines" in now["left"] and "the warehouse" in now["left"]
+    after = app.owner.delete("/crew/factory").json()
+    assert after["left"] == [] and get(app.owner, "/crew/machines")["made_up"] is False and get(app.owner, "/crew/stock")["made_up"] is False
+    assert [f["name"] for f in get(app.owner, "/crew/billing")["files"]] == [name]  # yours is still there
+    app.owner.delete("/crew/billing")
+
+
+def test_an_item_of_your_own_is_a_warehouse_of_your_own(app: Joined) -> None:
+    from CortexOS.crew import stock
+
+    with stock.current().change():
+        item = stock.current()._insert_item({"name": "Our own bolt", "code": "OB-1", "unit": "pcs"})
+    assert app.owner.post("/crew/factory", json={}).status_code == 409
+    with stock.current().change() as db:
+        db.execute("DELETE FROM items WHERE id = ?", (item,))
+
+
+def test_a_member_may_open_and_start_it(app: Joined) -> None:
+    assert get(app.ben, "/crew/factory")["can_change"] is True
+    assert app.ben.post("/crew/factory", json={}).status_code == 201
+    assert app.ben.delete("/crew/factory").json()["left"] == []
+
+
 @pytest.mark.parametrize("width,height", [(390, 844), (1280, 850)])
 def test_the_walk_in_a_browser(app: Joined, width: int, height: int) -> None:
     sync_api = pytest.importorskip("playwright.sync_api")
@@ -119,6 +149,13 @@ def test_the_walk_in_a_browser(app: Joined, width: int, height: int) -> None:
                 page.locator("#page").get_by_text(words).first.wait_for()
                 assert page.evaluate("() => document.documentElement.scrollWidth") <= width, href
             page.goto(f"{app.base}/app#/demo")
+            page.get_by_role("link", name="Show it").nth(2).click()
+            page.get_by_text("Rubber compound NR 60").first.wait_for()
+            page.go_back()
+            page.locator('[data-step="3"]').wait_for()
+            page.wait_for_timeout(300)
+            top = page.locator('[data-step="3"]').bounding_box()
+            assert top and 0 <= top["y"] < height  # back on the step that was shown, not at the top of the walk
             page.get_by_role("button", name="Take it away").click()
             page.get_by_role("button", name="Start the made-up factory").wait_for()
             assert errors == []
