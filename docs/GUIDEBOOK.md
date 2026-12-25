@@ -772,6 +772,7 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/docs/{doc_id}/versions` | GET | `docs_routes.py` |
 | `/crew/docs/{doc_id}` | DELETE, GET | `docs_routes.py` |
 | `/crew/docs` | GET, POST | `docs_routes.py` |
+| `/crew/factory` | DELETE, GET, POST | `factory_routes.py` |
 | `/crew/film/decks` | GET | `film_routes.py` |
 | `/crew/film/series` | GET, PUT | `film_routes.py` |
 | `/crew/film/shapes` | GET | `film_routes.py` |

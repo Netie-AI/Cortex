@@ -211,10 +211,22 @@ const Co = (() => {
   const orNull = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === "" ? null : v]));
 
   /* ---- the forms more than one page opens ---- */
+  /* Each person once: you, everybody with an account, names already given work, helpers, and a name that is typed. */
+  const OTHER = "__other", self = () => Co.access?.name || "me";
   async function ownerOptions(more) {
-    const people = [...new Set(more.filter((x) => x && !isHelper(x) && x !== "me"))].sort();
-    return [["", "Nobody yet"], ["me", "You"], ...people.map((p) => [p, p]), ...(await helpers()).map((b) => ["helper:" + b.name, b.name + " (helper)"])];
+    const known = Co.access ? (await api("/signin/names").catch(() => null))?.names || [] : [], taken = new Set([self(), "me", ...(Co.access ? ["person"] : [])].map((x) => x.toLowerCase()));
+    const people = [...known, ...more].filter((x) => x && !isHelper(x) && !taken.has(x.toLowerCase()) && taken.add(x.toLowerCase())).sort((a, b) => a.localeCompare(b));
+    return [["", "Nobody yet"], [self(), "You"], ...people.map((p) => [p, p]), ...(await helpers()).map((b) => ["helper:" + b.name, b.name + " (helper)"]), [OTHER, "Somebody else, type a name"]];
   }
+  /* The box for a typed name, there only while "Somebody else" is picked. */
+  const ownerName = { name: "owner_name", label: "Their name", max: 120, hint: "For somebody without an account" };
+  function otherName(el) {
+    const pick = el.elements.owner, box = el.elements.owner_name, show = () => { const on = pick.value === OTHER; box.closest(".field").style.display = on ? "" : "none"; box.required = on; if (on) requestAnimationFrame(() => box.closest(".field").scrollIntoView({ block: "center" })); };
+    pick.addEventListener("change", () => { show(); if (pick.value === OTHER) box.focus(); }); show();
+  }
+  const withName = (v, now) => { if ("owner_name" in v || v.owner === OTHER) { if (now.owner === OTHER) v.owner = now.owner_name; delete v.owner_name; } return v; };
+  /* For a menu: a name, or the little box that asks for one. */
+  const givenTo = (v, n, then) => v === OTHER ? form({ title: "Who does it", ok: "Give it to them", fields: [{ ...ownerName, name: "name", required: true }], submit: async (f, now) => { await then(now.name, now.name); } }) : then(v || null, n);
   const accountOptions = async () => [["", "No customer"], ...(await accounts()).map((a) => [a.id, a.name])];
   /* A new task asks for its name and its day. Everything else is one press away, under More. */
   async function taskForm(task, preset = {}) {
@@ -224,11 +236,11 @@ const Co = (() => {
       title: task ? `${shortId(task)} ${title(task)}` : "New task", ok: task ? "Save" : "Add task", values: task ? { ...task, priority: String(task.priority ?? 0), blocked_by: [].concat(task.blocked_by || []).join(", ") } : null,
       fields: [{ name: "title", label: "What needs doing", required: true, value: preset.title }, { name: "due_on", label: "Day", type: "date", value: preset.due_on },
         { name: "due_time", label: "Remind me at", type: "time", value: preset.due_time, half: true, more: true }, { name: "status", label: "Where it is", options: STATUS, value: preset.status || "todo", half: true, more: true }, { name: "priority", label: "How pressing", options: PRIORITY, value: preset.priority || "0", half: true, more: true },
-        { name: "owner", label: "Who does it", options: who_, value: preset.owner ?? "me", half: true, more: true }, ...(Co.edition === "personal" ? [] : [{ name: "account_id", label: "Customer", options: acc, value: preset.account_id, more: true }]),
+        { name: "owner", label: "Who does it", options: who_, value: [undefined, null, "me"].includes(preset.owner) ? self() : preset.owner, half: true, more: true }, { ...ownerName, more: true }, ...(Co.edition === "personal" ? [] : [{ name: "account_id", label: "Customer", options: acc, value: preset.account_id, more: true }]),
         { name: "steps", label: "Steps", type: "steps", more: true }, { name: "blocked_by", label: "Waiting for another task", hint: "Its short number, such as T-12", max: 80, more: true }, { name: "detail", label: "Notes", type: "area", max: 4000, links: true, more: true }],
       open: !!task,
       submit: async (f) => {
-        const v = orNull(f); if (when) { const r = when.read(); if (r.due_on && !el.elements.due_on.value) { v.title = r.title; v.due_on = r.due_on; if (r.due_time) v.due_time = r.due_time; } }
+        const v = withName(orNull(f), Object.fromEntries(new FormData(el))); if (when) { const r = when.read(); if (r.due_on && !el.elements.due_on.value) { v.title = r.title; v.due_on = r.due_on; if (r.due_time) v.due_time = r.due_time; } }
         if (v.due_time && !v.due_on && !task) v.due_on = iso();
         if ("priority" in v) v.priority = Number(v.priority); if ("blocked_by" in v) v.blocked_by = v.blocked_by ? v.blocked_by.split(/[,\s]+/).filter(Boolean) : []; if (task && !Object.keys(v).length) return;
         if (!task) { if (!v.blocked_by?.length) delete v.blocked_by; for (const k of Object.keys(v)) if (v[k] === null) delete v[k]; if (preset.source) v.source = preset.source; }
@@ -236,6 +248,7 @@ const Co = (() => {
       },
       remove: task && { run: () => save("tasks", task, null, "Task deleted") },
     });
+    otherName(el);
     if (!task && Co.dated) { when = Co.dated(el.elements.title); el.elements.title.closest(".field").append(when.chip); when.draw(); }
     if (preset.found?.length) el.elements.title.closest(".field").append(h("div", { class: "found", role: "group", "aria-label": "Found in the file" }, preset.found.map((x) => h("button", { type: "button", class: "found-chip", onclick: (e) => { x.put(el.elements); e.currentTarget.remove(); } }, x.label))));
     return el;
@@ -244,13 +257,15 @@ const Co = (() => {
   let lastCurrency = "MYR", lastOwners = [];
   async function dealForm(deal, preset = {}) {
     const [who_, acc] = await Promise.all([ownerOptions([deal?.owner, ...lastOwners]), accountOptions()]);
-    return form({
+    const el = form({
       title: deal ? title(deal) : "New deal", ok: deal ? "Save" : "Add deal", values: deal ? { ...deal, title: title(deal) } : null,
       fields: [{ name: "title", label: "What it is", required: true, placeholder: "50 office chairs", value: preset.title }, { name: "account_id", label: "Customer", options: acc, value: preset.account_id }, { name: "amount", label: "Worth", mode: "decimal", half: true, max: 20 }, { name: "currency", label: "Currency", options: CURRENCIES, value: lastCurrency, half: true },
-        { name: "next_step", label: "Next step", placeholder: "Call to agree the date" }, { name: "next_on", label: "When", type: "date", half: true }, { name: "stage", label: "Stage", options: STAGES, value: preset.stage || "lead", half: true }, { name: "owner", label: "Who looks after it", options: who_, value: "me" }, { name: "about", label: "Notes", type: "area", max: 4000, links: true }],
-      submit: async (f, now) => { if (f.amount && !f.currency) f.currency = now.currency; if (f.amount) { if (units(f.amount) === null) throw new Fail("Write the amount in digits, such as 1250.50", 422); f.amount = f.amount.replace(/,/g, ""); } if (f.currency) lastCurrency = f.currency; const v = orNull(f); if (deal && !Object.keys(v).length) return; if (!deal) for (const k of Object.keys(v)) if (v[k] === null) delete v[k]; await save("deals", deal, v, deal ? "Deal saved" : "Deal added"); },
+        { name: "next_step", label: "Next step", placeholder: "Call to agree the date" }, { name: "next_on", label: "When", type: "date", half: true }, { name: "stage", label: "Stage", options: STAGES, value: preset.stage || "lead", half: true }, { name: "owner", label: "Who looks after it", options: who_, value: self() }, ownerName, { name: "about", label: "Notes", type: "area", max: 4000, links: true }],
+      submit: async (f, now) => { if (f.amount && !f.currency) f.currency = now.currency; if (f.amount) { if (units(f.amount) === null) throw new Fail("Write the amount in digits, such as 1250.50", 422); f.amount = f.amount.replace(/,/g, ""); } if (f.currency) lastCurrency = f.currency; const v = withName(orNull(f), now); if (deal && !Object.keys(v).length) return; if (!deal) for (const k of Object.keys(v)) if (v[k] === null) delete v[k]; await save("deals", deal, v, deal ? "Deal saved" : "Deal added"); },
       remove: deal && { run: () => save("deals", deal, null, "Deal deleted") },
     });
+    otherName(el);
+    return el;
   }
   function accountForm(acc, preset = {}) {
     return form({
@@ -496,7 +511,7 @@ const Co = (() => {
   }
   /* Waits for a pause in typing. */
   const later = (fn, ms = 250) => { let t; return (e) => { clearTimeout(t); const v = e.target.value.trim(); t = setTimeout(() => fn(v), ms); }; };
-  return { details, h, add, svg, btn, link, api, later, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
+  return { details, h, add, svg, btn, link, api, later, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
     set today(fn) { today = fn; }, set owners(v) { lastOwners = v; }, find: () => {} };
 })();
 addEventListener("DOMContentLoaded", () => Co.start());

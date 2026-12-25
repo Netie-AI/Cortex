@@ -31,6 +31,9 @@ RUN pip install --no-cache-dir --only-binary :all: --require-hashes \
         -r requirements/image-core.lock.txt \
     && pip install --no-cache-dir --no-deps --no-build-isolation .
 
+# Nothing writes bytecode at run time, so it is made here. Without it each restart compiles the engine again.
+RUN python -m compileall -q /app/CortexOS /app/packages /app/packs
+
 FROM ${BASE_IMAGE} AS runtime
 ARG APP_UID=1200
 ARG APP_GID=1200
@@ -54,6 +57,10 @@ RUN mkdir -p /app/data/engine \
     && chown -R ${APP_UID}:${APP_GID} /app/data/engine /home/cortex
 
 USER ${APP_UID}:${APP_GID}
+
+# A stack that sets NETIE_DATABASE_URL imports these at startup. Fail the build,
+# not the container, when the lock stops carrying the postgres extra.
+RUN python -c "import sqlalchemy, asyncpg, psycopg"
 
 EXPOSE 8010
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \

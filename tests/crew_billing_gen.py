@@ -3,6 +3,9 @@
 Nothing is taken from ``billing.py`` or ``billing_sample.py``: each figure in the key is plain arithmetic on what was planted.
 A company is some sites, each charged one of five ways: by the hour, by the shift, per person a month, a fixed price a month,
 or guard posts (guards a shift x hours x days x price an hour).
+
+Other layouts (the building in the description, two ways of charging in one building, day and night lines, other headings, no price
+list) are drawn by ``crew_billing_manager``, which uses ``book`` from here.
 """
 
 from __future__ import annotations

@@ -84,6 +84,21 @@ def enabled() -> bool:
     return os.environ.get(FLAG, "").strip().lower() not in {"", "0", "false", "no", "off"}
 
 
+def guard_host(host: str) -> None:
+    """Off this machine, sign-in is on. Unset turns it on; off is no start."""
+    try:
+        local = ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        local = host.strip().lower() == "localhost"
+    if local:
+        return
+    if not os.environ.get(FLAG, "").strip():
+        os.environ[FLAG] = "1"
+        log.warning("Listening beyond this machine: sign-in is turned on (%s=1).", FLAG)
+    elif not enabled():
+        raise SystemExit(f"Crew will not listen on {host} with {FLAG} off. Set {FLAG}=1 or use 127.0.0.1.")
+
+
 class SigninError(ValueError):
     """One plain sentence, with the HTTP code to send."""
 
@@ -795,11 +810,11 @@ PACK = "/crew/pack"
 ASKS = frozenset({("POST", "/crew/links/page")})
 #: The parts of the company app. A viewer reads them, a member also changes them.
 PARTS = ("/crew/bots", "/crew/spaces", "/crew/confirms", "/crew/runs", "/crew/company", "/crew/gather", "/crew/outputs",
-         "/crew/team", "/crew/schedule", "/crew/netie", "/crew/docs", "/crew/trail", "/crew/questions", "/crew/calendar", "/crew/tables", "/crew/when", "/crew/web", "/crew/skills", "/crew/past", "/crew/north-star", "/crew/film", "/crew/laptop", "/crew/stock", "/crew/apps", "/apps", "/crew/computers", "/crew/flows", "/crew/constructor", "/crew/links", "/crew/check", "/crew/machines", "/crew/billing", "/crew/meetings", "/crew/day")
+         "/crew/team", "/crew/schedule", "/crew/netie", "/crew/docs", "/crew/trail", "/crew/questions", "/crew/calendar", "/crew/tables", "/crew/when", "/crew/web", "/crew/skills", "/crew/past", "/crew/north-star", "/crew/film", "/crew/laptop", "/crew/stock", "/crew/apps", "/apps", "/crew/computers", "/crew/flows", "/crew/constructor", "/crew/links", "/crew/check", "/crew/machines", "/crew/billing", "/crew/factory", "/crew/meetings", "/crew/day")
 #: Letters are for people who work with them. A viewer does not read them.
 MEMBER_PARTS = ("/crew/mail",)
 #: Everybody signed in may read these, and only an owner may change them.
-READ_PARTS = ("/crew/activity", "/crew/health", "/crew/signin/me")
+READ_PARTS = ("/crew/activity", "/crew/health", "/crew/signin/me", "/crew/signin/names")
 #: Inside a part, and still only an owner's: money, which company, how the figures look, and keys.
 OWNER_WRITES = ("/crew/company/space", "/crew/company/workspace", "/crew/company/numbers/template", "/crew/netie/limits")
 _KEY_ROUTES = re.compile(r"/crew/gather/[^/]+/service(?:/.*)?")
@@ -968,7 +983,10 @@ class Gate:
             if method == "GET" and re.fullmatch(r"/apps/[a-z0-9-]+/", path):
                 return RedirectResponse(f"/signin?to={quote(path, safe='')}", 303, {"Cache-Control": "no-store"})
             if method == "GET" and "text/html" in headers.get("accept", ""):
-                return RedirectResponse("/signin?to=desk" if path == "/" else "/signin", 303, {"Cache-Control": "no-store"})
+                from CortexOS.crew import bots
+
+                to = "?to=owner" if path == "/desk" else "?to=desk" if path == "/" and not bots.customer_mode() else ""
+                return RedirectResponse("/signin" + to, 303, {"Cache-Control": "no-store"})
             return no(401, "Please sign in.")
         if person.must_enrol and path not in OWN and path != "/crew/signin/me" and not (method in SAFE and _FILES.fullmatch(path) and path != "/app"):
             if method == "GET" and "text/html" in headers.get("accept", ""):

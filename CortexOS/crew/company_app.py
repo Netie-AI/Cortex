@@ -445,13 +445,14 @@ def _space() -> str:
 def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None) -> APIRouter:
     """``vault`` keeps the keys of online services that stay connected. Without it they are read once."""
     from CortexOS.crew.activity_routes import build_activity_router
-    from CortexOS.crew.billing_routes import build_billing_router
+    from CortexOS.crew.billing_routes import books, build_billing_router
     from CortexOS.crew.calendar_routes import build_calendar_router
     from CortexOS.crew.care_routes import build_care_router
     from CortexOS.crew.check_routes import build_check_router
     from CortexOS.crew.company_routes import build_company_router
     from CortexOS.crew.computers_routes import build_computers_router
     from CortexOS.crew.day_routes import build_day_router
+    from CortexOS.crew.factory_routes import build_factory_router
     from CortexOS.crew.film_routes import build_film_router
     from CortexOS.crew.flow_routes import build_flow_router
     from CortexOS.crew.gather_routes import build_gather_router
@@ -575,7 +576,9 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     whole.include_router(build_tables_router(crew))
     whole.include_router(build_stock_router(crew))
     whole.include_router(build_machines_router(crew))
-    whole.include_router(build_billing_router(crew))
+    both = books(crew)
+    whole.include_router(build_billing_router(crew, both))
+    whole.include_router(build_factory_router(crew, both))  # after the three it fills: each has its folder by now
     whole.include_router(build_meetings_router(crew))
     whole.include_router(build_day_router(crew))
     whole.include_router(build_flow_router(crew))

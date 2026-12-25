@@ -168,3 +168,11 @@ body.no-company :is(.rail, .bar, .dock) { display: none; } body.no-company .side
 @media (max-width: 719px) { .r__m:has(.ln) { white-space: normal; } }
 /* a tablet: five lanes keep a width a title can be read in, and move sideways */
 @media (min-width: 761px) and (max-width: 1180px) { .board__lanes { grid-template-columns: repeat(var(--lanes), minmax(204px, 1fr)); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding-bottom: 6px; } .lane { scroll-snap-align: start; } }
+
+/* the made-up factory and its five minute walk */
+.demo { list-style: none; margin: 1.5rem 0 0; padding: 0; max-width: 40rem; }
+.demo li { display: flex; gap: 1rem; padding: 1rem 0; border-top: 1px solid var(--line); }
+.demo__at { flex: 0 0 2.5rem; font-variant-numeric: tabular-nums; }
+.demo h2 { font-size: 1rem; margin: 0 0 .25rem; }
+.demo p { margin: 0 0 .5rem; }
+.demo__made { max-width: 40rem; }

@@ -44,3 +44,6 @@
 .bc-sst { margin: 0 0 14px; font-size: var(--s-table); color: var(--mute); }
 .bc-hero + .bc-said { max-width: 70ch; font: 500 16px/1.45 var(--sans); letter-spacing: 0; }
 .bc-drop .bc-other { margin: 10px 0 0; } .bc-other .plain { display: block; margin: 0 auto; }
+.bc-side { display: flex; flex-wrap: wrap; gap: 8px; max-width: 760px; margin: 0 0 16px; } .bc-side .btn { flex: 1 1 260px; }
+.bc-each { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 14px; padding: 6px 0; border-bottom: 1px solid var(--line); } .bc-each label { flex: 1 1 220px; min-width: 0; }
+.bc-cannot { max-width: 760px; margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--r-work); } .bc-cannot h2 { margin: 0 0 4px; font-size: var(--s-section); } .bc-cannot p { margin: 0 0 6px; } .bc-cannot ul { margin: 0; padding: 0; list-style: none; } .bc-cannot li { padding: 7px 0; border-top: 1px solid var(--line); } .bc-cannot li small { display: block; } .bc-cannot__m { font-variant-numeric: tabular-nums; white-space: nowrap; }

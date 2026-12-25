@@ -11,12 +11,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import ipaddress
+import os
 from collections.abc import AsyncIterator
 from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
 from CortexOS.crew import (
@@ -63,7 +64,7 @@ CALLER_KEY_RULE = (
 _LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
 # The company pages: one script each, served beside app.js.
 COMPANY_PAGES = (
-    "links", "today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "bots", "netie", "schedule", "care", "trail", "film", "docs-edit", "docs", "mail", "vault", "calendar", "tables", "when", "web", "skills", "past", "laptop", "stock3d", "stock", "apps", "computers", "flows", "constructor", "check", "machines", "billing", "day", "meetings", "menu", "data", "access", "pack", "lazy",
+    "links", "today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "bots", "netie", "schedule", "care", "trail", "film", "docs-edit", "docs", "mail", "vault", "calendar", "tables", "when", "web", "skills", "past", "laptop", "stock3d", "stock", "apps", "computers", "flows", "constructor", "check", "machines", "billing", "demo", "day", "meetings", "menu", "data", "access", "pack", "lazy",
 )  # fmt: skip
 
 
@@ -1419,13 +1420,18 @@ def create_app(
     tokens = crew.settings.ui_dir / "tokens.css"
     manifest = crew.settings.ui_dir / "appshell.webmanifest"
 
-    @app.get("/")
-    async def root() -> Any:
+    @app.get("/desk")
+    async def desk() -> Any:
+        """The operator's desk. In customer mode this is its address: the plain one opens the app."""
         if index.is_file():
             return FileResponse(index)
         return JSONResponse(
             {"ok": False, "detail": "UI file missing (CortexOS/crew/ui/index.html)"}, 503
         )
+
+    @app.get("/")
+    async def root() -> Any:
+        return RedirectResponse("/app", 303, {"Cache-Control": "no-store"}) if bots.customer_mode() else await desk()
 
     @app.get("/crew.css")
     async def crew_css() -> Any:
@@ -1503,7 +1509,10 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=None)
     args = parser.parse_args()
 
+    os.umask(0o077)  # the data folder holds people's work: this user only
+    signin.guard_host(args.host)
     settings = load_settings()
+    settings.data_dir.chmod(0o700)
     port = args.port or settings.port
     # With sign-in on, only CREW_TRUSTED_PROXY says whose forwarded headers count.
     proxied = not signin.enabled()

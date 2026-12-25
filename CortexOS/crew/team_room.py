@@ -123,7 +123,9 @@ _TOOL_NAMES = re.compile(r"\b(" + "|".join(sorted(k for k in _DOING if "_" in k)
 _FAILED = re.compile(r"^(denied|tool error|error|refused|no answer)", re.I)
 _MADE_LINK = re.compile(r"^(?:Made|Draft only, not sent:) (.+?) \((/crew/outputs/files/[A-Za-z0-9_-]+)\)")
 # System notes are written for whoever runs the server. Only these have words for a customer.
+NO_AI = "No AI is connected, so this was not answered. The owner connects one on the Vault page. If that is not you, ask an owner."
 _NOTES = (
+    (re.compile(re.escape(NO_AI)), NO_AI),
     (re.compile(r"no model provider|not configured", re.I), "No AI model is connected, so nobody can work."),
     (re.compile(r"budget exhausted", re.I), "The team reached the work limit for one job and stopped."),
     (re.compile(r"cut off after", re.I), "A helper ran out of time. Its part is missing from the answer."),
