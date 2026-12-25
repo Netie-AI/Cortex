@@ -83,8 +83,14 @@ def xlsx() -> bytes:
 
 
 def wait_said(page, space: str, have: int, seconds: int = 200) -> list[str]:
-    for _ in range(seconds // 3):
-        said = [m["content"] for m in page.request.get(f"{APP}/crew/spaces/{space}/messages").json() if m["role"] == "assistant"]
+    end, stuck = time.monotonic() + seconds, 0
+    while time.monotonic() < end:
+        try:
+            said = [m["content"] for m in page.request.get(f"{APP}/crew/spaces/{space}/messages", timeout=10000).json() if m["role"] == "assistant"]
+        except Exception:  # noqa: BLE001 - a server that stops answering is what the trial looks for
+            stuck += 1
+            log("NO ANSWER from the server for 10 s, time", stuck)
+            continue
         if len(said) > have:
             return said[have:]
         time.sleep(3)

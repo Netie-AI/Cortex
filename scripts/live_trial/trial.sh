@@ -24,7 +24,7 @@ app() { # image signin
     -e CREW_SIGNIN=$2 -e CREW_AUDIENCE=customer -e CREW_DATA_DIR=/data -e CREW_DEMO_DIRECT=1 -e CREW_PROVIDER=openai-compatible \
     -e CREW_OPENAI_BASE_URL=http://127.0.0.1:8120/v1 -e CREW_OPENAI_MODEL=claude -e OPENAI_API_KEY=trial-needs-no-key \
     -e CREW_DMS_URL=http://127.0.0.1:18972 -e CREW_DMS_SPACE=$SPACE -e CREW_MANY_COMPANIES=1 -e CREW_ROUTINES=0 -e CREW_LIVE_PROBES=0 \
-    -e CREW_ALLOW_OLLAMA=0 -e CORTEX_COMPUTER_CONTROL=1 $1 python -m CortexOS.crew.server --host 127.0.0.1 --port 8021 >/dev/null
+    -e CREW_ALLOW_OLLAMA=0 -e CORTEX_COMPUTER_CONTROL=1 -e PYTHONASYNCIODEBUG=1 $1 python -m CortexOS.crew.server --host 127.0.0.1 --port 8021 >/dev/null
 }
 browse() { # mode
   rm -f "$BASE/share/op" "$BASE/share/op.done"
@@ -49,6 +49,7 @@ echo "== old image, sign-in off (live today)"; app $OLD 0; browse off
 echo "== new image, sign-in off"; app $NEW 0; browse off
 docker run --rm --name team-crew-driver --network none --user 1200:1200 -v $BASE/livecopy:/data --entrypoint python $NEW -c "$python_edit"
 echo "== new image, sign-in on"; app $NEW 1; browse new
+echo "== what held the server"; docker logs team-crew-live 2>&1 | grep -E "took [0-9.]+ seconds" | grep -oE "(coro=<[^>]{0,200}|took [0-9.]+ seconds)" | head -16 || true
 echo "== back to the old image on the same data"
 docker run --rm --name team-crew-driver --network none --user 1200:1200 -v $BASE/livecopy:/data --entrypoint python $NEW -c 'import json,pathlib; p=pathlib.Path("/data/mcp_servers.json"); p.write_text(json.dumps([x for x in json.loads(p.read_text()) if x["name"]!="post"]))'
 app $OLD 1; browse old
