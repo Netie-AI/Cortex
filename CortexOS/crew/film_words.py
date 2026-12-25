@@ -60,9 +60,9 @@ _SIZES = {"hundred": 100, "thousand": 1000, "million": 10**6, "billion": 10**9}
 _TIMES = re.compile(r"\b(doubl(?:e[ds]?|ing)|tripl(?:e[ds]?|ing)|halv(?:e[ds]?|ing)|half|twice|thrice|dozens?|hundreds|thousands|millions|quarter of|third of|two[- ]thirds|tenfold)\b", re.I)
 _PERCENT = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s?(?:%|per ?cent\b|peratus\b)", re.I)
 _MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
-#: The day and the month of a date. The year stays: "in 2026" is said without them.
+#: The day and the month of a date, also "until the 26th", but not "our 26th shop". The year stays: "in 2026" is said without them.
 _DATE = re.compile(
-    rf"\b\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTH}\b|\b{_MONTH}\s+\d{{1,2}}(?:st|nd|rd|th)?\b(?!,?\d)"
+    rf"\b\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTH}\b|\b{_MONTH}\.?\s+\d{{1,2}}(?:st|nd|rd|th)?\b(?!,?\d)|\b\d{{1,2}}(?:st|nd|rd|th)\b(?!\s+(?!of\b)[a-z])"
     r"|(?<=\b\d{4})-\d\d-\d\d\b|\b\d{1,2}[/.]\d{1,2}(?=[/.]\d{4}\b)|\d{1,2}\u6708\d{1,2}\u65e5",
     re.I,
 )

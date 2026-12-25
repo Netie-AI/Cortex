@@ -121,17 +121,16 @@ def test_a_number_from_the_slides_is_not_a_share_when_the_slides_do_not_say_so(w
     assert said and "not as a percentage" in said[0]
 
 
-@pytest.mark.parametrize("day", ["26 December 2026", "December 26, 2026", "26th of the month, 26 Dec", "2026-12-26", "26/12/2026"])
+@pytest.mark.parametrize("day", ["26 December 2026", "December 26, 2026", "Dec. 26, 2026", "the 26th of December", "2026-12-26", "26/12/2026"])
 def test_the_day_of_a_date_is_no_count_of_anything(day: str) -> None:
     """On the 26th every deck says 26 somewhere, and "twenty six percent more" went through. The test of it failed on that day only."""
     deck = {"slides": [{"title": f"Sales until {day}", "text": "14 shops in 2026, up 9%"}], "meta": {}}
-    if "of the month" in day:
-        assert film_words.wrong("We have 26 shops.", deck) == []  # it stands there outside of a date as well
-        return
-    for line in ("We have 26 shops.", "Twenty six shops are open.", "Twenty six percent more.", "26% more."):
+    for line in ("We have 26 shops.", "Twenty six shops are open.", "Twenty six percent more.", "26% more.", "This is our 26th shop."):
         assert "26 is not on your slides" in film_words.wrong(line, deck)[0], line
-    for line in ("Fourteen shops.", "Nine percent more.", "Come by until 26 December.") + (("Open since 2026.",) if "2026" in day else ()):
+    for line in ("Fourteen shops in 2026.", "Nine percent more.", "Come by until 26 December.", "Only until the 26th.", "On the 26th of December we close."):
         assert film_words.wrong(line, deck) == [], line
+    deck["slides"].append({"title": "26 shops"})  # and when it stands there as a count too, it is one
+    assert film_words.wrong("We have 26 shops.", deck) == []
 
 
 def test_the_month_of_a_chinese_date_is_no_count_either() -> None:
