@@ -219,8 +219,12 @@ def test_the_trail_of_a_job_stands_once_at_the_top_of_its_chat_and_hears_of_chan
         go(tab, office, "messages/" + to, ".ms-trail .trail")
         assert tab.locator(".ms-trail .trail").all_inner_texts() == ["room:" + id]
         was = tab.evaluate("window.rung")
-        office[0].w.crew.bus.emit(id, "run", {})
-        _until(tab, f"window.rung > {was}")
+        for _ in range(200):  # the page listens a moment after it is drawn
+            office[0].w.crew.bus.emit(id, "run", {})
+            tab.wait_for_timeout(50)
+            if tab.evaluate("window.rung") > was:
+                break
+        assert tab.evaluate("window.rung") > was
         assert tab.locator(".ms-trail .trail").count() == 1
 
 
