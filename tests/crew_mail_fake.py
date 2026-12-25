@@ -131,9 +131,14 @@ NEWS = """<html><head><style>@import url(https://evil.example/x.css); .a{color:r
 def seed_mail(host: MailHost, now: datetime) -> None:
     box = host.box(ME, PASSWORD)
 
+    def clock_on(days: float, clock: str) -> datetime:
+        return datetime.fromisoformat(f"{(now - timedelta(days=days)).astimezone(MYT).date()}T{clock}:00").replace(tzinfo=MYT)
+
+    # The last one comes at 09:12. Before that hour this morning has not been yet: then it ends now, and all keep their order.
+    early = max(timedelta(0), clock_on(0, "09:12") - now)
+
     def at(days: float, clock: str) -> datetime:
-        d = (now - timedelta(days=days)).astimezone(MYT)
-        return min(datetime.fromisoformat(f"{d.date()}T{clock}:00").replace(tzinfo=MYT), now)
+        return clock_on(days, clock) - early
 
     mei, farid, wei = "Mei Lim <mei@limandsons.example>", "Farid Osman <farid@sinarjaya.example>", "\u9648\u4f1f <chen.wei@huamei.example>"
     box.put("INBOX", mail("Dewan Printing <hello@dewanprint.example>", "Business cards are ready", "Hello Ani,\n\nYour business cards are ready to collect at our counter.\n\nThank you,\nDewan Printing", at=at(6, "11:20"), mid="d1"), True)

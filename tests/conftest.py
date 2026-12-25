@@ -2,6 +2,7 @@ import importlib.util
 import os
 import socket
 import sys
+import time
 import types
 from pathlib import Path
 
@@ -31,6 +32,24 @@ def _runtime_log_state() -> dict[str, tuple[int, int] | None]:
         else:
             state[name] = (stat.st_size, stat.st_mtime_ns)
     return state
+
+
+@pytest.fixture(scope="module", autouse=True)
+def the_day_of_the_company(request):
+    """Crew counts its days in Singapore (CortexOS/crew/day.py). A CI machine is in UTC, where it is still yesterday until 08:00 there:
+    the browser and what a test counts itself were a day behind the app, so page tests failed at one hour and not at another."""
+    if not request.module.__name__.rpartition(".")[2].startswith("test_crew") or not hasattr(time, "tzset"):
+        yield
+        return
+    was = os.environ.get("TZ")
+    os.environ["TZ"] = "Asia/Singapore"
+    time.tzset()
+    yield
+    if was is None:
+        del os.environ["TZ"]
+    else:
+        os.environ["TZ"] = was
+    time.tzset()
 
 
 @pytest.fixture(scope="session", autouse=True)
