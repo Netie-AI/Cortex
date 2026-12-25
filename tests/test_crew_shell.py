@@ -92,7 +92,7 @@ def test_the_dock_takes_what_a_part_gives_it(tab: Any) -> None:
     tab.keyboard.press("Escape")
     tab.wait_for_selector("#dock", state="hidden")
     assert tab.evaluate("[told.at(-1), document.activeElement.id, Look.dock.isOpen]") == ["closed", "page", False]
-    tab.click("text=Ask Netie about them")
+    tab.click("#page .head .acts button:has-text('Ask Netie')")
     assert tab.input_value("#mine") == "About Kedai Kopi Seri Pagi: "
 
 

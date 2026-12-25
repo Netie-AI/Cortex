@@ -71,7 +71,7 @@
     return box;
   }
 
-  const asTable = (t) => h("details", { class: "steps" }, h("summary", {}, "Show as a table"), Co.table(t.columns, t.rows.map((r) => t.columns.map((c) => get(t, r, c))), (c, v) => c === labelOf(t) && t.kind === "series" ? month(v, true) : full(c, v, t), (c) => values(t).includes(c)));
+  const asTable = (t) => h("details", { class: "steps" }, h("summary", { style: "display:flex;align-items:center;min-height:44px" }, "Show as a table"), Co.table(t.columns, t.rows.map((r) => t.columns.map((c) => get(t, r, c))), (c, v) => c === labelOf(t) && t.kind === "series" ? month(v, true) : full(c, v, t), (c) => values(t).includes(c)));
 
   function normal(f) {
     return rows(f.months).map((p) => ({ x: String(p.month), y: num(p.estimate), low: num(p.low), high: num(p.high) })).filter((p) => p.y !== null && p.low !== null && p.high !== null);
@@ -112,12 +112,14 @@
   }
   const ready = (t) => t.status === "ok" && t.rows?.length > 0 && t.columns?.length > 0;
   const lead = (good) => top4([...good.filter((t) => t.kind === "series").slice(0, 2), ...good.filter((t) => t.kind === "totals")]);
-  const figures = (good) => h("div", { class: "figs" }, lead(good).map((f) => {
+  /* Where the four figures are from: said once under them when it is the same for all, else under each. A figure left out of a total keeps its own warning. */
+  const figures = (good) => { const four = lead(good), from = four.map((f) => origin(f.tile)), said = from.map((o) => o.querySelector(".origin").textContent), one = said.length > 1 && said.every((t) => t === said[0]) && from.every((o) => !o.querySelector(".origin--warn"));
+    return h("div", { class: "figs" }, four.map((f, i) => {
     const name = h("h2", { title: f.title }, f.title), value = Look.tally(h("p", { class: "fig__v" }), f.title, f.value), note = h("p", { class: "fig__n" }, f.note || "\u00a0"), t = f.tile, col = values(t)[0], x = labelOf(t);
     /* While a month is pointed at in any chart, a figure that has months shows that month. */
     if (t.kind === "series") LINKED.push((at) => { const row = at && t.rows.find((r) => String(get(t, r, x)) === at); name.textContent = row ? `${t.title.replace(/ by (month|week)$/i, "")}, ${month(at, true)}` : f.title; value.textContent = row ? full(col, get(t, row, col), t) : f.value; note.textContent = row ? "\u00a0" : f.note || "\u00a0"; });
-    return h("a", { class: "fig", href: "#/numbers?figure=" + encodeURIComponent(t.id), onclick: (e) => { e.preventDefault(); openFigure(t.id, true); } }, name, value, note, origin(t));
-  }));
+    return h("a", { class: "fig", href: "#/numbers?figure=" + encodeURIComponent(t.id), onclick: (e) => { e.preventDefault(); openFigure(t.id, true); } }, name, value, note, one ? null : from[i]);
+  }), one && h("p", { class: "origin", style: "grid-column:1/-1;margin:0" }, said[0])); };
   function openFigure(id, smooth) { const el = document.querySelector(`#page [data-tile-id="${CSS.escape(id)}"]`); if (!el) return; el.scrollIntoView({ block: "center", behavior: smooth && !Look.calm() ? "smooth" : "auto" }); el.classList.remove("is-open"); void el.offsetWidth; el.classList.add("is-open"); }
   /* The same four for Today, where one small line says how it moved or how fresh it is. */
   Co.standOut = (points) => points.length > 0 && section("What stands out", "", h("ul", { class: "points" }, points.map((p) => h("li", {}, h("div", {}, h("b", {}, p.headline), h("p", {}, p.because), p.do_next && h("p", { class: "mute" }, "Do next: " + p.do_next)), btn("Make a task", () => pointTask(p), { class: "btn--small", "aria-label": "Make a task: " + p.headline })))));
@@ -158,6 +160,6 @@
     const want = r.q.get("figure"); if (want) { Co.setQuery({ figure: "" }); setTimeout(() => openFigure(want), 420); }
     if (rest.length) el.append(section("Not available yet", "", h("ul", { class: "plainlist" }, rest.map((t) => h("li", {}, h("b", {}, t.title), t.status === "empty" ? ": nothing to show right now" : t.status === "refit" ? ": your data changed, so it must be worked out again" : t.status === "unfitted" ? ": not worked out yet" + (t.needs ? ", needs " + t.needs : "") : t.needs ? ": needs " + t.needs : ": your data does not hold this")))));
     const choice = !building.running && pageChoice(view.template); if (choice) el.append(choice);
-    if (files.length) el.append(section("Files you made", "", h("ul", { class: "plainlist" }, files.slice(0, 8).map((f) => h("li", {}, h("a", { href: "/crew/outputs/files/" + encodeURIComponent(f.id), download: "" }, f.name), h("span", { class: "mute" }, " " + (Co.at(f) ? Co.niceDay(Co.iso(Co.at(f))) : "")))))));
+    if (files.length) el.append(section("Files you made", "", h("ul", { class: "plainlist" }, files.slice(0, 8).map((f) => h("li", {}, h("a", { href: "/crew/outputs/files/" + encodeURIComponent(f.id), download: "", style: "display:inline-block;max-width:100%;padding:12px 0;margin:-12px 0;overflow-wrap:anywhere" }, f.name), h("span", { class: "mute" }, " " + (Co.at(f) ? Co.niceDay(Co.iso(Co.at(f))) : "")))))));
   } });
 })();
