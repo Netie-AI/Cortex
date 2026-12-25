@@ -166,7 +166,11 @@ def test_what_comes_under_an_answer_later_leaves_the_chat_at_its_newest_line(wor
         app.owner.post(f"/crew/spaces/{app.sales}/messages", json={"text": "Save a list"})
         app.idle(app.sales)
     tab = Tab(app, browser, app.owner, 390, 844)
-    page = tab.go("messages/" + app.sales, ".sk-again >> nth=4")
+    page = tab.go("messages/" + app.sales, ".is-last .sk-again")  # it stands under the newest answer only
+    page.evaluate("Co.chat.open.log.follow()")  # with new answers the chat opens where the first of them begins
+    page.wait_for_timeout(700)
+    page.reload()  # all of it is read now, so it opens at its newest line
+    page.wait_for_selector(".is-last .sk-again")
     page.wait_for_timeout(700)
     assert page.evaluate("(() => { const l = document.querySelector('.ms-log'); return l.scrollHeight - l.scrollTop - l.clientHeight })()") < 4
     assert page.evaluate("document.getElementById('page').scrollTop") == 0
