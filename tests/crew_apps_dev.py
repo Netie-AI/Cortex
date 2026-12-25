@@ -32,7 +32,7 @@ def can_look() -> str:
     from CortexOS.crew import apps_check
 
     got = apps_check.see(lambda _path: (200, {"Content-Type": "text/html"}, b"<!doctype html><title>x</title><p>hello</p>"))
-    return "" if got["ran"] else str(got["why"])
+    return "" if got["ran"] else f"{got['why']} ({got.get('because', '')})"
 
 
 ICON = "M4.5 5h15v14h-15zM4.5 9h15M7.5 7h.01M10 7h.01M8 12.500h5M8 15.500h8"

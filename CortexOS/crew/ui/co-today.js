@@ -32,11 +32,11 @@
   }
   const roundIcon = (name) => h("span", { class: "q__i" }, icon(name)), facts = (xs) => h("dl", { class: "facts" }, xs.filter(([, v]) => v).map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))));
   const head = (title, line) => [h("h2", {}, title), line && h("p", { class: "pre__l" }, line)].filter(Boolean);
-  Look.needs("questions", async () => (await api("/questions").catch(() => [])).map((q) => {
-    const b = bots.find((x) => x.id === q.space_id) || { id: q.space_id, name: q.who, team: [] }, go = q.go || "messages/" + enc(q.space_id), netie = go.startsWith("netie"), share = q.kind === "share", face = (size, more) => netie ? Look.face("ready", { size }) : Look.who(b, { size, state: "waiting", ...more });
+  Look.needs("questions", async () => { const [qs, all] = await Promise.all([api("/questions").catch(() => []), readJobs().catch(() => [])]); return qs.map((q) => {
+    const go = q.go || "messages/" + enc(q.space_id), b = bots.find((x) => x.id === q.space_id) || asker(all, q) || { id: q.space_id, name: q.who, team: [] }, netie = go.startsWith("netie"), share = q.kind === "share", face = (size, more) => netie || b.id === "netie" ? Look.face("ready", { size }) : Look.who(b, { size, state: "waiting", ...more });
     return { id: "q" + q.id, ref: "question/" + q.id, order: 1, who: () => face(32), title: share ? (q.shows.find((s) => /^(Title|Name|Subject)$/.test(s.label)) || q.shows[0])?.text.split("\n")[0] || q.question : q.question, line: share ? `${b.name} asks before the company sees it` : `${b.name} asks`, at: q.asked_at, open: go,
-      view: (el) => { const card = Co.questionCard(q, answered, { bare: true }); el.append(h("div", { class: "pre__who" }, face(netie ? 40 : 48, { look: "down" }), h("p", {}, h("b", {}, b.name), " asks you to choose.")), ...head(Co.linked(q.question)), card); el.press = card.press; if (!netie) behind(el, b); } };
-  }));
+      view: (el) => { const card = Co.questionCard(q, answered, { bare: true }); el.append(h("div", { class: "pre__who" }, face(netie ? 40 : 48, { look: "down" }), h("p", {}, h("b", {}, b.name), b.job ? ` works on ${b.job}.` : " asks you to choose.")), ...head(Co.linked(q.question)), card); el.press = card.press; if (!netie && !b.job) behind(el, b); } };
+  }); });
   Look.needs("approvals", async () => (await Promise.all(bots.filter((b) => b.needs_you).map((b) => api(`/bots/${enc(b.id)}/chat`).then((v) => v.asks.map((a) => ({ a, b })), () => [])))).flat().map(({ a, b }) => ({
     id: "a" + a.id, ref: "approval/" + a.id, order: 1, who: () => Look.who(b, { size: 32, state: "waiting" }), title: a.title, line: `${b.name} needs your OK`, at: a.at, open: "messages/" + enc(b.id),
     view: (el) => { el.append(...head(a.title, `Nothing happens until you allow it.`), Co.approvalCard(a, answered, { bare: true })); behind(el, b); } })));
@@ -70,16 +70,31 @@
   /* "4 min", "1 h 20 min": how long it has run. */
   const took = (from) => { const m = Math.max(0, Math.floor((Date.now() - Co.stamp(from)) / 6e4)); return !from ? "" : m < 1 ? "now" : m < 60 ? m + " min" : Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) + " min" : ""); };
   const leadOf = (j, size) => j.lead?.id && j.lead.id !== "netie" ? Look.who(j.lead, { size, state: RUNS.has(j.state) ? "working" : "waiting", look: "down" }) : Look.face(RUNS.has(j.state) ? "thinking" : "ready", { size });
-  async function readJobs() { try { const v = await api("/jobs"); jobs = rows(v, "jobs"); } catch (e) { if (e.status === 0) throw e; jobs = []; } return jobs; }
-  Look.needs("jobs", async () => (await readJobs()).filter((j) => j.state === "ready" || j.state === "plan" || (j.state === "needs_you" && !j.asks?.length)).map((j) => ({
-    id: "j" + j.id, ref: "job/" + j.id, order: j.state === "ready" ? 2.5 : 1, who: () => leadOf(j, 32), title: j.title || j.goal, line: j.state === "needs_you" ? j.why || word(j.state) : word(j.state), at: j.ended_at || j.changed_at || j.made_at, open: j.open || "jobs/" + enc(j.id),
+  /* Two parts of the list read them at the same moment: once is enough. */
+  let reading = null;
+  const readJobs = () => reading ||= (async () => { try { const v = await api("/jobs"); jobs = rows(v, "jobs"); } catch (e) { if (e.status === 0) throw e; jobs = []; } return jobs; })().finally(() => { reading = null; });
+  /* Who asks in a job, with their own face: the helper of that step. */
+  const asker = (all, q) => { for (const j of all) { const a = j.asks?.find((x) => x.card?.id === q.id); if (a) return { team: [], ...(j.steps?.find((s) => s.key === a.step)?.who || j.lead), job: j.title || j.goal }; } return null; };
+  /* A plan to start, a result to look at, what the checker is not sure about, and what did not finish until somebody looked. What a
+     helper of a job asks stands by itself: its question with the other questions, its yes here. A campaign and a chat of several
+     helpers are on the same board but are no job of ours, so Check has no look for them: ``also`` says that the row goes when another
+     part has the same page on the list. */
+  const waits = (j) => j.kind && j.kind !== "job" ? j.kind !== "team" && j.state === "needs_you" : ["ready", "plan"].includes(j.state) || (j.state === "needs_you" && !j.asks?.length) || (j.state === "failed" && !Co.jobs?.kit?.seen.has(j));
+  /* What waits now: a job that waits for something else later is another thing on the list, so "later" and "done" are for this one only. */
+  const now_ = (j) => j.state + (j.steps || []).filter((s) => s.state === "needs_you").map((s) => "." + s.key).join("");
+  const yeses = (j) => (j.asks || []).filter((a) => a.kind === "approval").map(({ card: a, step }) => {
+    const w = j.steps?.find((s) => s.key === step)?.who || j.lead, by = w?.name || "Netie", face = (size) => w?.face ? Look.who(w, { size, state: "waiting", look: "down" }) : leadOf(j, size);
+    return { id: "a" + a.id, ref: "approval/" + a.id, order: 1, who: () => face(32), title: a.title, line: `${by} needs your OK`, at: a.at, open: j.open || "jobs/" + enc(j.id), view: (el) => { el.append(h("div", { class: "pre__who" }, face(40), h("p", {}, h("b", {}, by), ` works on ${j.title || j.goal}.`)), ...head(a.title, "Nothing happens until you allow it."), Co.approvalCard(a, answered, { bare: true })); } };
+  });
+  Look.needs("jobs", async () => { const all = await readJobs(); return [...all.flatMap(yeses), ...all.filter(waits).map((j) => ({
+    id: "j" + j.id + ":" + now_(j), ref: !j.kind || j.kind === "job" ? "job/" + j.id : "", also: !!j.kind && j.kind !== "job", order: j.state === "ready" ? 2.5 : 1, who: () => leadOf(j, 32), title: j.title || j.goal, line: j.state === "needs_you" ? j.why || word(j.state) : word(j.state), at: j.ended_at || j.changed_at || j.made_at, open: j.open || "jobs/" + enc(j.id),
     view: (el) => {
       let card = null; try { card = Co.jobCard?.(j, {}) || null; } catch (e) { broke("the job card", e); }
       if (card) { el.append(card); return; }   /* it says the title and the reason, and has the one button that goes on */
       el.append(...head(j.title || j.goal, j.state === "needs_you" ? j.why : word(j.state)));
       el.append(facts([["State", word(j.state)], ["Steps", j.progress ? `${j.progress.done} of ${j.progress.all}` : ""], ["Lead", j.lead?.name], ["Check", j.result?.check?.looked], ["Result", j.result?.words]]));
       el.append(h("div", { class: "acts" }, link("Open job", "#/" + (j.open || "jobs/" + enc(j.id)), "btn btn--main")));
-    } })));
+    } }))]; });
   /* One line for each job that runs, at most three, then All jobs. Nothing at all when nothing runs. */
   function running() {
     const now = jobs.filter((j) => RUNS.has(j.state)); if (!now.length) return null;
@@ -137,12 +152,12 @@
   /* Without a wait in it: what Netie has ready can come in while the rest is still being read. */
   function settle(found, got, lost) {
     let mine = []; try { mine = Look.ready.items().filter((x) => sound(x, lost, "ready")); } catch (e) { broke("ready", e); lost.set("ready", 0); }
-    const hid = new Set(away.get()), all = [...found, ...mine]; all.sort((a, b) => a.order - b.order || (a.at || "").localeCompare(b.at || "")); return { all: all.filter((x) => !hid.has(x.id)), hidden: all.filter((x) => hid.has(x.id)).length, beyond: got.reduce((n, xs) => n + (xs.beyond || 0), 0), cuts: got.flatMap((xs) => xs.cuts || []), lost: [...lost].map(([name, n]) => `${PARTS[name] || name}: ${n ? Co.some(n, "thing") : "this part"} could not be shown just now.`) };
+    const own = new Set(found.filter((x) => !x.also).map((x) => x.open)), hid = new Set(away.get()), all = [...found.filter((x) => !x.also || !own.has(x.open)), ...mine]; all.sort((a, b) => a.order - b.order || (a.at || "").localeCompare(b.at || "")); return { all: all.filter((x) => !hid.has(x.id)), hidden: all.filter((x) => hid.has(x.id)).length, beyond: got.reduce((n, xs) => n + (xs.beyond || 0), 0), cuts: got.flatMap((xs) => xs.cuts || []), lost: [...lost].map(([name, n]) => `${PARTS[name] || name}: ${n ? Co.some(n, "thing") : "this part"} could not be shown just now.`) };
   }
   /* The same list, for the page that goes through it one by one (co-check.js). */
   Co.home = { away, helper: (name) => bots.find((b) => b.name === name), list: async () => { const g = (await gather())(); g.all.beyond = g.beyond; g.all.lost = g.lost; return g.all; } };
-  /* The count beside Jobs is only what needs this person there: a plan to start, a question, a result to look at. */
-  Co.today = async () => { const g = (await gather())(); g.all.total = g.all.length + g.beyond; Co.badge(document.getElementById("railJobs"), g.all.filter((x) => String(x.ref || "").startsWith("job/")).length); return g.all; };
+  /* The count beside Jobs is only what needs this person there: a plan to start, a question, a yes, a result to look at. */
+  Co.today = async () => { const g = (await gather())(); g.all.total = g.all.length + g.beyond; Co.badge(document.getElementById("railJobs"), g.all.filter((x) => /^(jobs|trail|team)\//.test(x.open)).length); return g.all; };
 
   /* With no AI, a question to Netie or a helper gets no answer: Home says so and who can change it. */
   let noAI = false;

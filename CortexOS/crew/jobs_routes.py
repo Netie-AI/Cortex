@@ -180,6 +180,15 @@ def build_jobs_router(crew: CrewApp) -> APIRouter:
             engine.accept(engine.one(job_id, me), me)
             return seen(job_id, me)
 
+    @router.post("/{job_id}/again")
+    async def all_again(job_id: str) -> dict[str, Any]:
+        me = writer()
+        with _plain_errors():
+            job = engine.one(job_id, me)
+            model_ready(job)
+            engine.all_again(job, me)
+            return seen(job_id, me)
+
     @router.post("/{job_id}/steps/{key}/stop")
     async def stop_step(job_id: str, key: str) -> dict[str, Any]:
         me = writer()

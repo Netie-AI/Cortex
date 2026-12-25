@@ -248,11 +248,14 @@ def test_an_order_is_picked_with_one_press(browser: Any, serve: Any) -> None:  #
     store = stock.start_try("person")
     p = Page(browser, serve.state.base, "stock/orders")
     p.until("document.querySelectorAll('.stk-order').length === 5")
+    was = store.read()
+    short = {n.item: n.short for n in was.needs if was.party(n.order).startswith("Hillside") and n.short}
     p.page.click(".stk-order >> nth=2 >> text=Pick it")
     p.page.click("dialog[open] .btn--main")
     p.until("!document.querySelector('dialog[open]')")
     now = store.read()
-    assert not [n for n in now.needs if now.party(n.order).startswith("Hillside")] and store.kept() == store.summed()
+    # What was there is picked. The made-up warehouse is counted from today, so on some days a line of this order is short, and that stays open.
+    assert {n.item: n.left for n in now.needs if now.party(n.order).startswith("Hillside")} == short and store.kept() == store.summed()
     p.close()
 
 

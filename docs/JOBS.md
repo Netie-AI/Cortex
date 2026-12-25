@@ -76,7 +76,11 @@ States, the same words on every page. An icon and a word, never only a colour.
   What stands in a file comes as what a file says, never as part of the brief.
 - A helper starts with the tools for files and tables and takes out the others by kind (`more_tools`), because every tool that is
   offered goes out again with each call. What it may use is not less, and what is switched off for the lead is not on the list.
-- A step is sent back at most twice. Then it is `needs_you` with the reasons, never quietly passed.
+- A step is sent back at most twice, and not again for a reason that it came back for already. Then it is `needs_you` with the
+  reasons, never quietly passed.
+- What was looked for and could not be found is a result when the step says so. The checker sees in the log what was done for it, and
+  the step then says `why`: "Not found: a clear price at two shops." The steps after it and the last words are told.
+- Each helper knows which parts are done by others, and leaves them, also when a reason it got back asks for one.
 - What a helper wrote, a file or a page is data. It cannot start, accept, approve or change a plan.
 - A job asked for in a private thread is seen by that person only. Others get 404, and it is in no count.
 - After a restart a job goes on: finished steps stay, a step that was running starts again, and the job says that it did.
@@ -98,6 +102,7 @@ POST   /crew/jobs/{id}/start           {seal} -> Job
 POST   /crew/jobs/{id}/stop            -> Job
 POST   /crew/jobs/{id}/notes           {notes: [{step, file, where, text}]} -> Job       runs those steps and what rests on them again
 POST   /crew/jobs/{id}/accept          -> Job
+POST   /crew/jobs/{id}/again           -> Job       every step that did not finish, once more, with one press
 POST   /crew/jobs/{id}/steps/{key}/stop | again | pass     -> Job       pass: "it is fine", when the checker is not sure
 POST   /crew/jobs/{id}/steps/{key}/tell                    {text} -> Job
 POST   /crew/jobs/{id}/steps/{key}/pick                    {n} -> Job       race, or an earlier version
@@ -147,8 +152,12 @@ Helper tools (customer mode): `plan_job(title, goal, steps)` puts a plan before 
 - `ui/co-jobs.js`, `.css`: `#/jobs` (board or list), `#/jobs/<id>`. Shared: `Co.jobCard(job, {small})` for a chat and Home,
   `Co.jobs.state(state)` gives the icon and the word, `Co.jobs.make(text, opts)` opens the box with text in it.
 - `ui/co-bots.js`: a plan and a job stand in the chat as a card. Approvals have the three answers.
+- `ui/co-check.js`, `check_kinds.py`: what waits is gone through one by one, and a job is one of these things: its plan, its result, what
+  the checker is not sure about, what did not finish. The same calls as on the page of the job. A question or an approval of a job stands
+  there by itself, so its job does not stand there too.
 - `ui/co-today.js`, `co-find.js`, `co-menu.js`, `shell.js`: Home shows what runs, Search makes a job, the menu has Jobs, `N` goes
-  to the next that needs you.
+  to the next that needs you. On the list of Home stand a plan, a result, what the checker is not sure about, a question, a yes, and
+  what did not finish until somebody looked at it. Each of them once.
 
 Sizes: 390 x 844, 820 x 1180, 1440 x 900, 1920 x 1080. Six text sizes and three weights (`test_crew_look_sizes.py`). Every
 press on a phone is 44 px. One green button on a screen. Nothing moves by itself but the mark of work that runs.

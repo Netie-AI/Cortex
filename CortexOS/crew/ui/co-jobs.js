@@ -51,7 +51,7 @@
   }
   function stateOf(s) { const word = WORD[s] || Co.sentence(s), el = h("span", { class: "jb-state", "data-st": s }, mark(s), h("b", {}, word)); el.word = word; Object.defineProperty(el, "icon", { get: () => mark(s) }); return el; }
   /* A finished step that nobody checked has a full disc, not a tick. A card does not say who checked: there a step that is done was. */
-  const last = (s) => s.tries?.find((t) => t.n === s.picked) || s.tries?.at(-1), shown = (s) => s.state === "done" && s.tries && !last(s)?.check ? "ready" : s.state;
+  const last = (s) => s.tries?.find((t) => t.n === s.picked) || s.tries?.findLast((t) => t.who?.id === s.who?.id) || s.tries?.at(-1), shown = (s) => s.state === "done" && s.tries && !last(s)?.check ? "ready" : s.state;
   const waves = (steps) => { const by = new Map(); for (const s of steps) by.set(s.wave || 0, [...(by.get(s.wave || 0) || []), s]); return [...by].sort((a, b) => a[0] - b[0]).map(([, xs]) => xs); };
   const counted = (steps) => { const by = new Map(); for (const s of steps) by.set(s.state, (by.get(s.state) || 0) + 1); return `${Co.some(steps.length, "step")}: ${[...by].map(([s, n]) => `${n} ${low(WORD[s] || s)}`).join(", ")}`; };
   function line(steps, el = h("span", { class: "jb-line", role: "img" })) {
@@ -71,6 +71,11 @@
 
   /* ---- the one line of a job ---- */
   const checked = (c) => !c ? "" : c.state === "passed" ? `Checked, ${c.looked}` : c.state === "unsure" ? c.reasons[0] || `Not sure, ${c.looked}` : `Sent back: ${low(c.reasons[0] || c.looked)}`;
+  /* What the checker did, in a line or two: what it compared, and what it sent back before that. */
+  const times = (n) => n === 1 ? "once" : n === 2 ? "twice" : `${n} times`;
+  const checks = (c, back, why) => h("ul", { class: "jb-checks" }, c && h("li", { class: "is-" + c.state }, mark(c.state === "passed" ? "done" : "needs_you"), h("span", {}, h("b", {}, c.state === "passed" ? "Checked" : "Not sure"), " ", c.looked)), back > 0 && h("li", { class: "is-back" }, icon("undo"), h("span", {}, h("b", {}, `Sent back ${times(back)}`), back > 1 ? ", last: " : ": ", why)));
+  /* What it could not settle, and why. The page that shows it has the presses. */
+  const odd = (c, about, acts) => h("section", { class: "jb-odd", "aria-label": "The checker is not sure" }, h("h3", {}, face(c.by, 28, "waiting"), h("span", {}, "Not sure"), h("small", {}, c.looked)), about, h("ul", {}, c.reasons.map((t) => h("li", {}, t))), acts);
   const order = (steps) => waves(steps).map((w, i) => and(w.map((s, k) => i || k ? low(s.title) : s.title))).join(", then ");
   function says(j) {
     const ask = j.asks?.[0]?.card;
@@ -83,7 +88,7 @@
   const whys = (j) => [...new Set(j.steps.filter((s) => s.state === "failed").map((s) => s.why))], brokeOff = (j) => { const n = j.steps.filter((s) => s.state === "failed").length, all = whys(j); return n < 2 ? j.why : all.length > 1 ? `${n} steps broke off` : all[0] || j.why; };
   /* The way on of a job that stands still: Start again from where it was, or the steps that broke off once more. "" when there is none for this person. */
   const wayOn = (j) => j.kind !== "job" || viewer() ? "" : j.state === "stopped" && j.can?.start ? "Go on" : j.state === "failed" && j.steps.some((s) => s.state === "failed") ? "Try again" : "";
-  async function goOn(j) { if (j.state === "stopped") return post(`${enc(j.id)}/start`, { seal: j.seal }); let got = j; for (const s of j.steps) if (s.state === "failed") got = await post(`${enc(j.id)}/steps/${enc(s.key)}/again`); return got; }
+  const goOn = (j) => j.state === "stopped" ? post(`${enc(j.id)}/start`, { seal: j.seal }) : post(`${enc(j.id)}/again`);
   const RUNS = ["planning", "waiting", "working", "checking"], stamp = (j) => ["working", "checking"].includes(j.state) && j.started_at ? since(j.started_at) : when(j.changed_at || j.made_at);
 
   /* A job that broke off waits for a look, once. What was seen is remembered in this browser. */
@@ -152,7 +157,7 @@
   function make(text = "", { files = [], mode = "team", room = "", about = "", way = null } = {}) { if (text || files.length) Object.assign(DRAFT, EMPTY(), { text: String(text).slice(0, 4000), files: files.map((f) => ({ ...f })), mode, room, about, way }); DRAFT.focus = true; if (!kit.here?.refill?.()) Co.go("jobs"); }
 
   /* here: what stands on the page of Jobs, the list or one job, while it is open */
-  const kit = { here: null, hear: (read_at) => { skew = ms(read_at) - Date.now(); }, phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn };
+  const kit = { here: null, hear: (read_at) => { skew = ms(read_at) - Date.now(); }, phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, checks, times, odd, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn };
   Co.jobs = { state: stateOf, line, next, on, make, WORD, kit };
   for (const [k, t] of [["J", "The next one"], ["K", "The one before"], ["Enter", "Open it"], ["S", "Start"], ["A", "Answer"], ["C", "Comment"], ["B", "Board or list"]]) Look.key(k, t, null, "Jobs");
   /* The pages are fetched while nothing else happens, so the first press on Jobs does not wait for them. */

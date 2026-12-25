@@ -95,6 +95,8 @@ class Screen:
 
     def go(self, route: str, wait: str = ".jb-card") -> Any:
         self.page.goto(f"{self.world.base}/app#/{route}")
+        if route.startswith("jobs/"):  # a slow machine still shows the job before
+            self.until("(id) => typeof Co === 'undefined' || !Co.jobs?.kit?.here || (Co.jobs.kit.here.id === id && Co.jobs.kit.here.head.isConnected)", route.split("/")[1])
         self.page.wait_for_selector(wait)
         return self.page
 
@@ -105,7 +107,7 @@ class Screen:
         self.page.wait_for_function(js, arg=arg)
 
     def texts(self, selector: str) -> list[str]:
-        return self.page.eval_on_selector_all(selector, "xs => xs.filter((x) => x.offsetParent).map((x) => x.innerText.trim())")
+        return self.page.eval_on_selector_all(selector, "xs => xs.filter((x) => x.offsetParent).map((x) => (x.innerText || x.textContent).trim())")  # Safari has no innerText for a card that it has not drawn yet
 
     def quiet(self) -> None:
         """Until the page has asked for nothing for a while: the start, or what a bell began, is over. On a busy machine that takes long."""
@@ -686,7 +688,7 @@ def test_a_running_job_moves_without_a_flicker_and_leaves_the_scroll_alone(world
     page = s.job("month", ".jb-row")
     assert s.texts(".jb-row__t") == ["Sales by month", "What to order", "Who pays late", "One page for the owner"]
     row = page.locator('.jb-row[data-key="stock"]')
-    assert "Comparing each product with its level" in row.inner_text() and "Sent back once: grout was under its level and was not listed" in row.inner_text()
+    assert "Comparing each product with its level" in row.inner_text() and "Sent back once: Grout was under its level and was not listed" in row.inner_text()
     assert "Waits for what to order and who pays late" in page.inner_text('.jb-row[data-key="page"]')
     page.evaluate("() => { for (const r of document.querySelectorAll('.jb-row')) r.mine = r.dataset.key; document.querySelector('#page').scrollTop = 140; window.top0 = document.querySelector('#page').scrollTop; }")
     page.focus('[data-k="row-late"]')
@@ -1015,7 +1017,7 @@ def test_what_broke_off_waits_for_a_look_once_and_can_run_again(world: World, op
     assert "Read the old invoices" not in over[0][1] and "Read the old invoices" in over[-1][1], "it was looked at and still asks"
     page.click(f'[data-k="do{world.made.failed}"]')  # from the list too
     s.until("() => [...document.querySelectorAll('.jb-group[data-lane=run] .jb-card__t')].some((a) => a.textContent === 'Read the old invoices')")
-    assert world.sent("again") == [{"step": "scan"}] and page.evaluate("location.hash") == "#/jobs"
+    assert len(world.sent("retry")) == 1 and page.evaluate("location.hash") == "#/jobs"
 
 
 def test_a_stopped_job_goes_on_from_where_it_was(world: World, open_: Any) -> None:
@@ -1042,7 +1044,7 @@ def test_two_steps_that_broke_off_for_one_reason_say_it_once(world: World, open_
     assert page.inner_text(".page--job").count(gone) == 1 and words(s.texts(".jb-row__n")) == ["Writer Broke off", "Stock Checker Broke off"]
     page.click('[data-k="jb-again"]')
     page.wait_for_selector('.jb-row[data-key="b"][data-st="working"]')
-    assert world.sent("again") == [{"step": "a"}, {"step": "b"}]
+    assert len(world.sent("retry")) == 1 and world.sent("again") == [], "one press for both of them"
     with jobs.lock:
         for one, why in zip(job["steps"], ("The first reason.", "The second reason."), strict=True):
             one.update(state="failed", why=why)

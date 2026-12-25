@@ -16,9 +16,9 @@ from typing import Any
 
 from CortexOS.crew import (
     apps,
-    bots,
     calendar_store,
     campaign,
+    check_job,
     companies,
     company,
     computers,
@@ -61,6 +61,7 @@ from CortexOS.crew.check_proof import (
     figure,
     may_read,
     name_of,
+    place,
     space_of,
     tile,
 )
@@ -106,19 +107,24 @@ def _may_room(at: At, space_id: str) -> str:
     return str(space["title"])
 
 
+def _job_of(go: str, title: str) -> list[dict[str, str]]:
+    """What a helper of a job asks is about that job, and the job is one press away."""
+    return [{"text": f"The job: {title}", "go": go}] if go.startswith("jobs/") else []
+
+
 def _question(at: At, rid: str) -> Seen:
     try:
         q = questions.store_for(at.crew.settings.data_dir).get(rid)
     except questions.QuestionError:
         raise Over from None
-    _may_room(at, q["space_id"])
+    title = _may_room(at, q["space_id"])
     if q["company"] not in {"", companies.current()}:
         raise Over
     if q["state"] != "open" and q["told"]:
         raise ended(q["answered_by"], q["answered_at"], "answered this")
     work = at.job(q["space_id"], seq=int(q["after_seq"])) if q["after_seq"] else None
     to = f"/questions/{rid}/answer"
-    go = bots.BotStore(at.crew.store).where(q["space_id"])
+    go = place(at.crew, q["space_id"])
     if q["kind"] == "share":
         look = made(
             q["question"], [fields("What everybody in the company will see", [(s["label"], s["text"], "") for s in q["shows"]])], who=q["who"], at=q["asked_at"], open=go,
@@ -131,6 +137,7 @@ def _question(at: At, rid: str) -> Seen:
     look = made(
         q["question"], [], beside=[text(said, "What it said last")] if said else [], who=q["who"], at=q["asked_at"], open=go, alone=CHOICE,
         choices={"many": q["many"], "other": q["other"], "options": q["options"], "id": rid, "skip": True, "will": [f"Your answer goes to {name(q['who'])} as your next message, and it goes on from there."], "call": call(to)},
+        links=_job_of(go, title),
     )  # fmt: skip
     return from_job(look, work)
 
@@ -147,7 +154,7 @@ def _approval(at: At, rid: str) -> Seen:
     who = at.crew.store.get_agent(str(c.get("agent_id") or "")) or {}
     helper = team_room.shown_name(title if who.get("name") in {None, team_room.LEAD} else who["name"])
     ask, args, tool = team_room.ask_view(c, helper), c.get("args") or {}, str(c.get("tool") or "")
-    hands = tool.endswith("." + pointer_hands.DO)
+    hands, go = tool.endswith("." + pointer_hands.DO), place(at.crew, c["space_id"])
     lines = ask["lines"]
     if hands and isinstance(args.get("plain"), list):  # the exact steps, as the card in the chat has them
         ask["title"], lines = f"{helper} wants to do this on your laptop", [str(x) for x in args["plain"]]
@@ -159,7 +166,7 @@ def _approval(at: At, rid: str) -> Seen:
     else:
         will = ["This is done once, exactly as it stands here."]
     look = made(
-        ask["title"], [result], who=helper, at=c["created_at"], open=bots.BotStore(at.crew.store).where(str(c["space_id"])), alone="It touches a computer." if hands or tool.startswith("pointer.") else "Each step of a helper is looked at by itself.",
+        ask["title"], [result], who=helper, at=c["created_at"], open=go, links=_job_of(go, title), alone="It touches a computer." if hands or tool.startswith("pointer.") else "Each step of a helper is looked at by itself.",
         yes=press(ask["yes"], will, call(f"/confirms/{rid}", {"approved": True})), no=press(ask["no"], [f"It is not done, and {helper} is told so."], call(f"/confirms/{rid}", {"approved": False})), twice=True,
     )  # fmt: skip
     me = signin.current()
@@ -851,7 +858,7 @@ def _trail(at: At, rid: str) -> Seen:
     if at.deep:
         look["steps"] = [{"text": s["title"], "ok": s["state"] not in {trail.FAILED, trail.UNKNOWN}, "why": s["note"], "at": s["ended_at"] or "", "read": [{"text": s["engine_name"], "go": ""}] if s["engine_name"] else [], "made": [c["file"]["name"] for c in s["came"] if c["kind"] == "file"], "soon": s["state"] == trail.WAITING} for s in t["steps"]]
         look["asked"] = {"who": t["who"], "words": t["title"], "at": t["made_at"], "itself": ""}
-        look["links"] = [{"text": "The chat it was asked in", "go": bots.BotStore(at.crew.store).where(t["room"])}] if t["room"] and may_know(at.crew.store, t["room"]) else []
+        look["links"] = [{"text": "The chat it was asked in", "go": place(at.crew, t["room"])}] if t["room"] and may_know(at.crew.store, t["room"]) else []
         ids = [str(o.get("figure")) for o in trail.current().body(rid).get("offered") or [] if o.get("figure")]
         look["numbers"] = [figure(at.view(), i) for i in dict.fromkeys(ids)]
         look["model"] = {"names": [], "calls": 0, "known": True}
@@ -982,6 +989,7 @@ for word, look_, reads in (
     ("event", _event, "/crew/calendar/suggestions"), ("booking", _booking, "/crew/calendar/bookings"), ("stock", _stock, "/crew/stock/suggestions"), ("skill", _skill, "/crew/skills/all"), ("plan", _plan, "/crew/schedule/proposals"),
     ("computer", _computer, "/crew/computers/asks"), ("web", _web, "/crew/web/asks"), ("draft", _letter, "/crew/mail/drafts"), ("mail", _thread, "/crew/mail/threads"), ("run", _run, "/crew/flows"), ("app", _app, "/crew/apps"), ("film", _film, "/crew/film"),
     ("trail", _trail, "/crew/trail"), ("note", _note, "/crew/when/notes"), ("report", _report, "/crew/web/research"), ("task", _task, "/crew/company/tasks"), ("deal", _deal, "/crew/company/deals"), ("stopped", _stopped, "/crew/past/stopped"),
+    ("job", check_job.look, "/crew/jobs"),
 ):  # fmt: skip
     KINDS[word] = Kind(look_, reads)
 
@@ -1060,6 +1068,8 @@ def back(at: At, said: Mapping[str, Any]) -> dict[str, Any]:
     came, yes = said["came"], said["answer"] == "yes"
     if said["state"] == "back":
         return {"why": "This was taken back already."}
+    if kind == "job":
+        return check_job.back(at, rest, came, said["answer"])
     if kind == "task" and yes:
         got = (company.live.history(kind="tasks", record_id=rest, limit=1).get("items") or [None])[0]
         return {"call": call(f"/company/history/{got['id']}/undo")} if got and got.get("can_undo") else {"why": "The task was changed since, so open it to put it back."}

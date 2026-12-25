@@ -247,6 +247,26 @@ def test_nothing_one_and_two_thousand(app: Joined, browser: Any) -> None:  # noq
     assert got.wrong == []
 
 
+def test_a_campaign_that_waits_is_one_thing_on_the_list_and_never_a_dead_end(app: Joined, browser: Any) -> None:  # noqa: F811
+    """It stands on the board of Jobs too. Its question has a place of its own on the list; what else it waits for is shown as its card."""
+    from CortexOS.crew import trail
+
+    app.owner.post("/crew/trail/campaign", json={"offer": "Free delivery until the end of the month"})
+    one = app.until(lambda: next((t for t in app.owner.get("/crew/trail?kind=campaign").json()["items"] if t["ask"]), None))
+    assert [(j["kind"], j["state"]) for j in app.owner.get("/crew/jobs").json()["jobs"]] == [("campaign", "needs_you")]
+    got = opened(app, browser)
+    page = got.page
+    waits = "async () => (await Co.home.list()).map((x) => [x.ref, x.open])"
+    assert page.evaluate(waits) == [[f"trail/{one['id']}", f"trail/{one['id']}"]] and page.inner_text(".ck-count b") == "1 of 1"
+    trail.current().move(one["id"], "message", trail.DONE)
+    trail.current().move(one["id"], "send", trail.NEEDS_YOU, note="The draft is ready.")
+    assert page.evaluate(waits) == [["", f"trail/{one['id']}"]]
+    page.goto("about:blank")
+    got.go("#/check", ".ck-plain .jb-card")
+    assert title(page) == one["title"] and "not here any more" not in page.inner_text(".ck") and page.get_attribute(".ck-do a", "href") == f"#/trail/{one['id']}"
+    assert got.wrong == []
+
+
 def test_one_thumb_on_a_phone(app: Joined, browser: Any) -> None:  # noqa: F811
     dev.fill(app, mail=False)
     got = opened(app, browser, wide=390)
@@ -258,6 +278,7 @@ def test_one_thumb_on_a_phone(app: Joined, browser: Any) -> None:  # noqa: F811
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.ck-body').scrollWidth <= innerWidth"), title(page)
         small = page.evaluate("[...document.querySelectorAll('.ck button, .ck a, .ck summary')].filter((b) => b.offsetParent && !b.matches('.ln') && !b.closest('.ck-table, .ck-text, .ck-side p, .ck-file, .ck-links, .ck-did, h4') && b.getBoundingClientRect().height < 36).map((b) => b.textContent)")
         assert small == [], (title(page), small)
+        assert page.evaluate("getComputedStyle(document.getElementById('bar')).backgroundColor") == "rgba(0, 0, 0, 0)", "the strip at the top lies over where one is, and over the way home"
         yes = page.locator("[data-k=ck-yes]")
         if yes.count():
             box = yes.bounding_box()

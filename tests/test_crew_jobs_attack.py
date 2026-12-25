@@ -216,7 +216,7 @@ def test_a_helper_without_a_result_is_never_passed(shop: Shop, script: list[Any]
     shop.model.turns["Ann"] = [list(script) for _ in range(3)]
     job = shop.start(small(shop), "needs_you")
     a = one(job, "a")
-    assert [t["check"]["state"] for t in a["tries"]] == ["sent_back", "sent_back", "unsure"] and a["why"] in {"a.md was not saved.", "a.md is empty."}
+    assert [t["check"]["state"] for t in a["tries"]] == ["sent_back", "unsure"] and a["why"] in {"a.md was not saved.", "a.md is empty."}
     assert not shop.model.said_to("checker")  # what code can see costs no checker
 
 

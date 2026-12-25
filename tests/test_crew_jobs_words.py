@@ -141,7 +141,7 @@ def test_a_figure_that_no_file_has_is_put_right_in_one_more_turn_and_not_in_a_ne
     turns = asked(shop, "Ann")
     assert len(turns) == 3 and "61,300 is in the words and in no file." in turns[-1][0][-1]["content"]
     assert len(turns[-1][1]["tools"]) == len(turns[0][1]["tools"])  # it may have to change the file, so it keeps its tools
-    assert len(asked(shop, "checker")) == 2  # and nobody checked the wrong one
+    assert len(asked(shop, "checker")) == 1 and tries[0]["check"]["state"] == "passed"  # and nobody checked the wrong one
 
 
 def test_a_file_that_is_not_there_is_asked_for_before_the_step_ends(shop: Shop) -> None:

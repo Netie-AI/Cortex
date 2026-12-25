@@ -495,6 +495,30 @@ class Run:
                 parts[free(name, parts)] = path
         return parts
 
+    def _log_of(self, helpers: Iterable[str]) -> list[str]:
+        """What these helpers did, from what is written down and not from them: each thing once, and how often. Nothing for a step that only
+        had its files."""
+        who, seen, beyond = set(helpers), dict[tuple[str, bool], int](), False
+        for m in self.rt.store.list_messages(self.room, limit=100_000):
+            if m["role"] == "tool" and m.get("agent_id") in who:
+                name, args = team_room._tool(m)
+                if name == jobs_tools.MORE:
+                    continue
+                beyond = beyond or name not in jobs_tools.DESK
+                one = (team_room.step_line(name, args), bool(team_room._FAILED.match(str(m["content"] or ""))))
+                seen[one] = seen.get(one, 0) + 1
+        return [line + (f", {n} times" if n > 1 else "") + (" (it did not work)" if bad else "") for (line, bad), n in seen.items()][:20] if beyond else []
+
+    def _not_found(self, steps: Iterable[Mapping[str, Any]]) -> dict[str, str]:
+        """step -> what it looked for and could not find, as its checker accepted it."""
+        tries = self.db.tries(self.id)
+        return {s["key"]: said for s in steps for t in tries.get(s["key"], []) if t["n"] == s["picked"] and (said := (t["checked"] or {}).get("missing"))}
+
+    def _lost(self, steps: Iterable[Mapping[str, Any]]) -> list[str]:
+        steps = list(steps)
+        found = self._not_found(steps)
+        return [f"{s['title']}: not found: {found[s['key']]}" for s in steps if s["key"] in found]
+
     def _part(self, job: Mapping[str, Any], key: str) -> list[str]:
         steps = self.db.steps(self.id)
         return jobs_check.part_of(job["goal"], [s["title"] for s in steps], [s["key"] for s in steps].index(key))
@@ -661,7 +685,9 @@ class Run:
         self._open(helper["id"], [step["out"], *jobs_plan.to_read(step, there, self._before(step))[0]])  # its own file is there when it goes on
         self.db.mark_notes([x["id"] for x in notes], "told")
         self.db.set_step(self.id, key, changed=0)
-        return await self._try(step, n, helper, again + jobs_plan.brief_for(job, step, there=there, before=self._before(step), way=WAYS.get(last["way"] if last else "", "")))
+        steps = self.db.steps(self.id)
+        more = {"missing": self._lost(s for s in steps if s["key"] in step["needs"]), "titles": [s["title"] for s in steps], "at": [s["key"] for s in steps].index(key)}
+        return await self._try(step, n, helper, again + jobs_plan.brief_for(job, step, there=there, before=self._before(step), way=WAYS.get(last["way"] if last else "", ""), **more))
 
     async def _try(self, step: Mapping[str, Any], n: int, helper: Mapping[str, Any], brief: str) -> bool:
         """One try: the brief goes out, and what comes back goes on the shelf. Without a brief: it only waits for an answer of the person."""
@@ -698,8 +724,9 @@ class Run:
 
     # -- whether it holds -------------------------------------------------------------------------------------
 
-    def _check(self, state: str, looked: str, reasons: list[str]) -> dict[str, Any]:
-        return {"state": state, "by": self.jobs.checker(self.id), "looked": looked, "reasons": reasons, "at": now()}
+    def _check(self, state: str, looked: str, reasons: list[str], missing: str = "") -> dict[str, Any]:
+        lost = {"missing": missing} if missing else {}  # for the steps after it and for the end
+        return {"state": state, "by": self.jobs.checker(self.id), "looked": f"{looked}. Not found: {missing}" if missing else looked, "reasons": reasons, "at": now(), **lost}
 
     async def _judged(self, key: str) -> bool:
         """The last try is looked at. False when its helper has to go on."""
@@ -707,26 +734,30 @@ class Run:
         mine = self._tries_of(step)
         last, back = mine[-1], self._back(mine[:-1])
         files, sources = self.files.paths(last["files"]), self._parts(job, step)
+        before = mine[-2]["checked"]["reasons"] if back else []
+        more = [*jobs_check.done_for_it(self._log_of([last["agent"]])), *jobs_check.came_back(before), *self._part(job, key)]
         asked = jobs_check.asked_for(f"{step['title']}\n{step['brief']}\nThe file it had to make: {step['out']}", self._person_said(key))
         seen = await self._look(job, step, files, last["words"])
         if seen.wrong:
             found: dict[str, Any] | None = {"passed": False, "looked": "", "reasons": seen.wrong}
         else:
-            found = await self._ask_checker(key, files, sources, lambda result, where: jobs_check.checker_brief(asked, result, where, self._part(job, key)))
+            found = await self._ask_checker(key, files, sources, lambda result, where: jobs_check.checker_brief(asked, result, where, more))
         if self._at_limit():
             return True
         looked = jobs_check.looked(seen, found["looked"] if found else "")
         if found and found["passed"]:
-            self.db.set_try(self.id, key, last["n"], state=DONE, ended_at=now(), checked=self._check("passed", looked, []))
+            missing = found.get("missing") or ""
+            self.db.set_try(self.id, key, last["n"], state=DONE, ended_at=now(), checked=self._check("passed", looked, [], missing))
             notes = self.db.open_notes(self.id, key)
             self.db.mark_notes([x["id"] for x in notes if x["told"]], "done")
             if any(not x["told"] for x in notes):  # something was said while it was being checked
                 self.db.set_step(self.id, key, state=WORKING)
                 return False
-            self.db.set_step(self.id, key, state=DONE, picked=last["n"], files=last["files"], why=step["chose"], ended_at=now())
+            self.db.set_step(self.id, key, state=DONE, picked=last["n"], files=last["files"], why=f"Not found: {missing}." if missing else step["chose"], ended_at=now())
             return True
         reasons = found["reasons"] if found else [NOT_CHECKED]
-        send = found is not None and back < MOST_BACK
+        stuck = back > 0 and found is not None and (found.get("again") or jobs_check.same(reasons, before))  # a third go at the same thing helps nobody
+        send = found is not None and back < MOST_BACK and not stuck
         self.db.set_try(self.id, key, last["n"], state=DONE, ended_at=now(), checked=self._check("sent_back" if send else "unsure", looked, reasons))
         if send:
             self.db.set_step(self.id, key, state=WORKING)
@@ -854,7 +885,7 @@ class Run:
                     sources[free(name, sources)] = path
         notes = self.db.open_notes(self.id, "")
         self.db.mark_notes([x["id"] for x in notes], "told")
-        words, wrong = job["words"], [x["text"] for x in notes]
+        words, wrong, lost = job["words"], [x["text"] for x in notes], self._lost(steps)
         goal = jobs_check.asked_for(job["goal"], self._person_said())
         found: dict[str, Any] | None = None
         seen = jobs_check.Look()
@@ -870,7 +901,7 @@ class Run:
             if seen.wrong:
                 found = {"passed": False, "looked": "", "reasons": seen.wrong}
             else:
-                found = await self._ask_checker("", {ANSWER: words.encode("utf-8"), **result}, sources, lambda made, where: jobs_check.whole_brief(goal, ANSWER, [n for n in made if n != ANSWER], where))
+                found = await self._ask_checker("", {ANSWER: words.encode("utf-8"), **result}, sources, lambda made, where: jobs_check.whole_brief(goal, ANSWER, [n for n in made if n != ANSWER], where, lost))
             if self._at_limit():
                 return
             if found is None or found["passed"]:
@@ -887,7 +918,11 @@ class Run:
     async def _words(self, goal: str, steps: list[dict[str, Any]], had: str, wrong: list[str], files: list[Path]) -> str:
         """The lead puts the end together from what the steps said. When it does not, their own words stand there."""
         tries = self.db.tries(self.id)
-        came = [{"step": s["title"], "what came out": next((t["words"] for t in tries.get(s["key"], []) if t["n"] == s["picked"]), ""), "files": [f["name"] for f in s["files"]]} for s in steps]
+        lost = self._not_found(steps)
+        came = [
+            {"step": s["title"], "what came out": next((t["words"] for t in tries.get(s["key"], []) if t["n"] == s["picked"]), ""), "files": [f["name"] for f in s["files"]], **({"not found": lost[s["key"]]} if s["key"] in lost else {})}
+            for s in steps
+        ]  # fmt: skip
         body: dict[str, Any] = {"goal": goal, "steps": came}
         if had and wrong:
             body |= {"your last words": had, "what has to change in them": wrong}
