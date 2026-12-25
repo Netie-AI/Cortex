@@ -15,6 +15,7 @@ import asyncio
 import contextlib
 import copy
 import dataclasses
+import hashlib
 import json
 import logging
 import os
@@ -316,10 +317,18 @@ def fit_commands(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [r for r in rows if r.get("kind") in CUSTOMER_COMMANDS] if customer_mode() else rows
 
 
+def note_name(line: str) -> str:
+    """The file name of a note that a person wrote, in any language. Nobody reads it; the same line is the same note."""
+    return "note-" + hashlib.sha256(line.encode("utf-8")).hexdigest()[:12]
+
+
 def fit_command(parsed: Parsed) -> Parsed:
-    """Customer mode: a slash that is not on offer is ordinary text, not a command."""
+    """Customer mode: a slash that is not on offer is ordinary text, not a command. "/remember" takes a plain sentence."""
     if parsed.command and not fit_commands([parsed.command]):
         return dataclasses.replace(parsed, command=None, rest=parsed.text)
+    if customer_mode() and parsed.command and parsed.command.get("action") == "remember" and parsed.rest.strip():
+        line = " ".join(parsed.rest.replace("|", "/").split())
+        return dataclasses.replace(parsed, rest=f"{note_name(line)} | {line[:160]} | {line}")
     return parsed
 
 

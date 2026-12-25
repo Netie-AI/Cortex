@@ -655,16 +655,25 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/bots/status` | GET | `bots_routes.py` |
 | `/crew/bots/templates` | GET | `bots_routes.py` |
 | `/crew/bots/{bot_id}/about` | GET | `bots_routes.py` |
+| `/crew/bots/{bot_id}/asks` | PUT | `bots_routes.py` |
+| `/crew/bots/{bot_id}/can` | GET | `bots_routes.py` |
 | `/crew/bots/{bot_id}/chat` | GET | `bots_routes.py` |
 | `/crew/bots/{bot_id}/file` | GET | `bots_routes.py` |
 | `/crew/bots/{bot_id}/files` | GET, POST | `bots_routes.py` |
 | `/crew/bots/{bot_id}/good` | POST | `bots_routes.py` |
+| `/crew/bots/{bot_id}/ideas` | GET | `bots_routes.py` |
+| `/crew/bots/{bot_id}/mark` | PUT | `bots_routes.py` |
+| `/crew/bots/{bot_id}/next/go` | POST | `bots_routes.py` |
+| `/crew/bots/{bot_id}/next/{message_id}` | DELETE, PATCH | `bots_routes.py` |
+| `/crew/bots/{bot_id}/next` | PUT | `bots_routes.py` |
 | `/crew/bots/{bot_id}/peek` | GET | `bots_routes.py` |
 | `/crew/bots/{bot_id}/preview` | GET | `bots_routes.py` |
 | `/crew/bots/{bot_id}/remembers/{name}` | DELETE | `bots_routes.py` |
+| `/crew/bots/{bot_id}/remembers` | POST | `bots_routes.py` |
 | `/crew/bots/{bot_id}/routines/{routine_id}/run` | POST | `bots_routes.py` |
 | `/crew/bots/{bot_id}/routines/{routine_id}` | DELETE, PATCH | `bots_routes.py` |
 | `/crew/bots/{bot_id}/routines` | GET, POST | `bots_routes.py` |
+| `/crew/bots/{bot_id}/seen` | POST | `bots_routes.py` |
 | `/crew/bots/{bot_id}/show` | GET | `bots_routes.py` |
 | `/crew/bots/{bot_id}/uses` | PUT | `bots_routes.py` |
 | `/crew/bots/{bot_id}` | DELETE, PATCH | `bots_routes.py` |

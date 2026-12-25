@@ -48,7 +48,7 @@ from CortexOS.crew import (
 )
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew import memory as crew_memory
-from CortexOS.crew.approvals import ApprovalBook
+from CortexOS.crew.approvals import ApprovalBook, AskFirst, decide_with_approvals
 from CortexOS.crew.config import CrewSettings, active_provider
 from CortexOS.crew.engine_bridge import EngineBridge
 from CortexOS.crew.events import EventBus
@@ -286,6 +286,7 @@ class CrewRuntime:
         self.mcp = mcp
         self.bridge = bridge
         self.approvals = approvals or ApprovalBook()
+        self.ask_first = AskFirst(store)
         self._llm = secret_mask.covered_calls(llm_chat or llm_mod.chat, bots.customer_mode)
         self.run_writers: dict[str, set[str]] = {}
         #: Tests inject a worker; production uses a one-shot model call.
@@ -1540,7 +1541,7 @@ class CrewRuntime:
                 # An operator message that landed while this run was finishing
                 # was acknowledged as queued. Without this, no run would ever
                 # read it and the acknowledgement would have been a lie.
-                self._start_run(space_id, manager)
+                self.read_waiting(space_id)
 
     async def _teammate_run(self, ctx: RunContext, row: dict[str, Any], brief: str) -> None:
         name = row["name"]
@@ -1667,6 +1668,7 @@ class CrewRuntime:
         # envelope queued before the rebuild would otherwise be read twice.
         floor = self.store.max_seq(ctx.space_id)
         mailbox = self.switch.mailbox(row["id"])
+        self._read_now(row["id"], floor)
 
         final_text: str | None = None
         asked_again = 0
@@ -2651,6 +2653,10 @@ class CrewRuntime:
             if name in policy.GATED_TOOLS:
                 self._persist_tool(ctx, row, name, args, f"DENIED: {reason}")
             return f"DENIED: {reason}"
+        if bots.customer_mode() and (await self._asks_first(ctx, row, name, args)) != "approved":
+            text = "DENIED: operator denied. Do not try it another way. Go on with what does not need it, and say what was left out."
+            self._persist_tool(ctx, row, name, args, text)
+            return text
 
         if name == "netie_board":
             agent = row
@@ -3538,6 +3544,36 @@ class CrewRuntime:
 
     # -- confirm gate ------------------------------------------------------
 
+    async def _asks_first(self, ctx: RunContext, row: dict[str, Any], tool: str, args: dict[str, Any]) -> str:
+        """What a person wants to be asked about before this helper does it. Everything else is a yes already.
+
+        The rule belongs to the chat, so whoever the helper brings in asks too. It waits as long as it takes: the
+        person may read this on the phone an hour later.
+        """
+        decision, _why = decide_with_approvals((policy.ALLOW, ""), tool, approvals=self.ask_first.policy(ctx.space_id))
+        if decision == policy.ALLOW:
+            return "approved"
+        for old in self.store.pending_confirms(ctx.space_id):
+            # The same question from before a restart: nobody listens to it any more.
+            if old["id"] not in self._confirms and (old["run_id"], old["agent_id"], old["tool"], old["args"]) == (ctx.id, row["id"], tool, args):
+                self.bus.emit(ctx.space_id, "confirm", {"confirm": self.store.decide_confirm(old["id"], False)})
+        return await self._await_confirm(ctx, row, tool, args, wait_forever=True)
+
+    def allow_always(self, confirm_id: str, by: Any) -> dict[str, Any] | None:
+        """The third answer on a card: yes, and this helper need not ask about this kind of action again.
+
+        What else of the same kind waits in this chat goes on too: a second later it would not have been asked.
+        """
+        asked = self.store.get_confirm(confirm_id)
+        if asked is None or asked["status"] != "pending":
+            return asked
+        self.ask_first.put(asked["space_id"], asked["tool"], False, by)
+        row = self.decide_confirm(confirm_id, True)
+        for other in self.store.pending_confirms(asked["space_id"]):
+            if other["tool"] == asked["tool"]:
+                self.decide_confirm(other["id"], True)
+        return row
+
     async def _await_confirm(
         self,
         ctx: RunContext,
@@ -3673,7 +3709,33 @@ class CrewRuntime:
         for env in envs:
             if env.kind == a2a.ASK:
                 self._open_questions.setdefault(agent_id, {})[env.from_id] = env.id
+        self._say_read(agent_id, envs)
         return envs
+
+    def _say_read(self, agent_id: str, envs: list[a2a.Envelope]) -> None:
+        """The page shows what a person wrote as waiting until it is read, so it hears when that is."""
+        ids = [env.id for env in envs if env.kind == a2a.USER]
+        row = self.store.get_agent(agent_id) if ids else None
+        if row is not None:
+            self.bus.emit(row["space_id"], "read", {"ids": ids})
+
+    def _read_now(self, agent_id: str, seq: int) -> None:
+        box = self.switch.mailbox(agent_id)
+        had = box.snapshot()
+        box.covered(seq)
+        self._say_read(agent_id, [env for env in had if not box.holds(env.id)])
+
+    def read_waiting(self, space_id: str) -> str | None:
+        """Start a job for what a person wrote and nobody has read yet: at the end of a job, or by a press after a stop.
+
+        The new job reads it with the history. That is settled here, before the job has its first turn, so that nothing
+        can be taken back in between and leave it with no question to answer.
+        """
+        manager = self.ensure_manager(space_id)
+        if self._space_run.get(space_id) or not self.switch.mailbox(manager["id"]).has_kind(a2a.USER):
+            return None
+        self._read_now(manager["id"], self.store.max_seq(space_id))
+        return self._start_run(space_id, manager)
 
     def _busy_names(self, space_id: str, me: str) -> list[str]:
         """Teammates that are still expected to say something.
