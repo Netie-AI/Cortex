@@ -127,9 +127,9 @@ def test_two_jobs_on_one_site_share_its_pause(web: Net, monkeypatch: pytest.Monk
     monkeypatch.setattr(web_read.pace, "_last", turns)
     jobs = [web_collect.start(START, "product, price", 5, ME)["id"] for _ in range(2)]
     until(lambda: len(web.asked) >= 8)
+    asked, given = len(web.asked), list(turns.given)  # before the stop: a job that is told to stop does not wait
     for j in jobs:
         web_collect.stop(j, "person")
-    asked, given = len(web.asked), list(turns.given)
     assert asked <= len(given), "a request went out without its turn"
     assert min(b - a for a, b in zip(given, given[1:], strict=False)) >= 0.299
 
