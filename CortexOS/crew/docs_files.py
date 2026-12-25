@@ -17,6 +17,7 @@ import threading
 import uuid
 from collections.abc import Callable
 from pathlib import Path
+from collections.abc import Mapping
 from typing import Any
 
 from CortexOS.crew import activity, docs_find, docs_read, find_index, gather, outputs, secret_mask
@@ -159,15 +160,22 @@ class Files:
             rows = [(n, db.execute("SELECT id FROM files WHERE name = ? AND gone_at IS NULL ORDER BY at DESC LIMIT 1", (n,)).fetchone()) for n in names[:20]]
         return [{"name": n, "id": f"own-{r['id']}" if r else ""} for n, r in rows]
 
-    def listing(self) -> list[dict[str, Any]]:
-        """Newest first. A part that cannot be read leaves the others."""
+    def listing(self, viewer: str = "", names: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
+        """Newest first. A part that cannot be read leaves the others. With ``viewer``, also the files of
+        their own private threads and the ones somebody gave them."""
         with self.docs.db() as db:
             out = [self._shown(r) for r in db.execute("SELECT * FROM files WHERE gone_at IS NULL ORDER BY at DESC LIMIT 5000")]
         try:
             out += [
-                {"id": f"made-{f['id']}", "name": f["name"], "size": f["size"], "who": f["who"], "at": f["created_at"], "origin": "made", "note": "", "url": f["url"]}
-                for f in outputs.current().files(1000)
-            ]
+                {"id": f"made-{f['id']}", "name": f["name"], "size": f["size"], "who": f["who"], "at": f["created_at"], "origin": "made",
+                 "note": "Only you" if f["private"] else "", "url": f["url"], **({"mine_alone": True} if f["private"] else {})}
+                for f in outputs.current().files(1000, viewer)
+            ]  # fmt: skip
+            out += [
+                {"id": f"made-{f['id']}", "name": f["name"], "size": f["size"], "who": f["who"], "at": f["created_at"], "origin": "made",
+                 "note": f"From {(names or {}).get(f['owner'], 'somebody')}, for you", "url": f["url"], "given": True}
+                for f in (outputs.current().shared_to(viewer) if viewer else [])
+            ]  # fmt: skip
         except (sqlite3.Error, OSError):
             log.exception("files: the made files could not be listed")
         store = self.gathered() if self.gathered else None

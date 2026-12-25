@@ -259,9 +259,11 @@ def build_docs_router(
     # -- files
 
     @router.get("/files")
-    def all_files(who: Person = Depends(me)) -> dict[str, Any]:
+    def all_files(request: Request, who: Person = Depends(me)) -> dict[str, Any]:
         mark = files.mark()  # before the list, so a file added in between is asked for again
-        return {"files": files.listing(), "converter": docs_read.converter(), "mark": mark, "can_change": who.role != "viewer"}
+        store = getattr(request.app.state, "signin", None)
+        names = {p["id"]: p["name"] for p in store.people()} if store else {}
+        return {"files": files.listing(who.id, names), "converter": docs_read.converter(), "mark": mark, "can_change": who.role != "viewer"}
 
     @router.get("/files/mark")
     def files_mark() -> dict[str, Any]:
