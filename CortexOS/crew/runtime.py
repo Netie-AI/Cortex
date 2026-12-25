@@ -534,6 +534,11 @@ class CrewRuntime:
         """The same for lines that were there before the job: it is whose words it reads that counts, and not who pressed."""
         self.run_writers.setdefault(run_id, set()).update(str((row["meta"] or {}).get("by") or "") for row in lines if row)
 
+    def _unread(self, space_id: str) -> list[dict[str, Any] | None]:
+        """What people wrote in this room and none of its helpers has read yet. The next job reads it, whoever starts that."""
+        boxes = [self.switch.mailbox(agent["id"]) for agent in self.store.list_agents(space_id)]
+        return [self.store.get_message(env.id) for box in boxes for env in box.snapshot() if env.kind == a2a.USER]
+
     def _mention_target(
         self,
         mentions: tuple[Any, ...],
@@ -1171,6 +1176,8 @@ class CrewRuntime:
         self.store.update_run(run["id"], stats=ctx.stats)
         self._runs[run["id"]] = ctx
         self._space_run[space_id] = run["id"]
+        if led is None:
+            self.note_authors(run["id"], self._unread(space_id))
         task = ctx.main = asyncio.create_task(self._manager_run(ctx, manager))
         ctx.tasks.add(task)
         task.add_done_callback(ctx.tasks.discard)
@@ -3929,7 +3936,7 @@ class CrewRuntime:
         box = self.switch.mailbox(manager["id"])
         if self._space_run.get(space_id) or not box.has_kind(a2a.USER):
             return None
-        lines = [self.store.get_message(env.id) for env in box.snapshot() if env.kind == a2a.USER]
+        lines = self._unread(space_id)
         self._read_now(manager["id"], self.store.max_seq(space_id))
         run_id = self._start_run(space_id, manager)
         self.note_authors(run_id, lines)

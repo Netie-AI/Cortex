@@ -134,7 +134,7 @@ class Next:
         last = next(iter(self.store.list_runs(space_id, 1)), None)
         if run_id is None and last and last["status"] == "failed" and not runtime._space_run.get(space_id):
             run_id = runtime._start_run(space_id, runtime.ensure_manager(space_id))
-            runtime.run_writers[run_id] = set(runtime.run_writers.get(last["id"]) or {""})  # the same words: whose they were, or nobody knows any more
+            runtime.run_writers[run_id].update(runtime.run_writers.get(last["id"]) or {""})  # the same words: whose they were, or nobody knows any more
         if run_id:
             runtime._note_writer(run_id)
         return run_id

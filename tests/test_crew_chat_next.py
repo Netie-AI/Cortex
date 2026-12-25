@@ -368,6 +368,27 @@ def test_a_job_belongs_to_whoever_wrote_what_it_reads(tmp_path: Path, monkeypatc
         assert press(LLMError("the provider said 503 overloaded")) == set(ids.values()), "her words, his press"
         assert press("Ipoh too.") == set(ids.values()), "the same words once more"
 
+        def says(line: str) -> set[str]:
+            """He writes something new instead of pressing, and his job reads hers with it."""
+            w.signin.sign_in("Ben Ooi")
+            c.model.scripts["Ops"] = ["Both."]
+            run = w.ask("POST", f"/spaces/{space}/messages", {"text": line})["run_id"]
+            c.idle("Ops")
+            assert c.chat("Ops")["next"] == [], "nothing waits any more"
+            return set(w.crew.runtime.run_writers[run])
+
+        stopped("Also Taiping")
+        assert says("Carry on") == set(ids.values()), "her words and his, in one job"
+        assert says("Anything else?") == {ids["Ben Ooi"]}, "his alone"
+        ops = w.crew.store.upsert_agent(space, "Packer")
+        w.signin.sign_in("Aina Rahman")
+        w.crew.runtime.switch.deliver(a2a.Envelope(id=late(w, space), kind=a2a.USER, from_id="operator", from_name="operator", to_id=ops["id"], to_name="Packer", text="Also Muar"))
+        w.signin.sign_in("Ben Ooi")
+        run = w.ask("POST", f"/spaces/{space}/messages", {"text": "Go on"})["run_id"]
+        assert w.crew.runtime.run_writers[run] == set(ids.values()), "hers waits with one of the helpers"
+        c.idle("Ops")
+        w.crew.runtime.switch.mailbox(ops["id"]).covered(10**9)
+
         w.signin.sign_in("Aina Rahman")
         w.crew.runtime.switch.deliver(a2a.Envelope(id=late(w, space), kind=a2a.USER, from_id="operator", from_name="operator", to_id=lead(w, space), to_name="Manager", text="Also Muar"))
         w.signin.sign_in("Ben Ooi")
