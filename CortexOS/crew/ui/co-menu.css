@@ -153,7 +153,7 @@ body:has(#page .first1, #page .first1__ask) .bar__next { display: none; }   /* t
 @media (min-width: 761px) {
   body.is-narrow { --rail: 64px; }
   body.is-narrow .rail { padding-inline: 8px; } body.is-narrow .rail :is(a, button) { justify-content: center; gap: 0; padding: 0; min-height: 36px; } body.is-narrow .rail :is(a, button) > span, body.is-narrow .rail kbd, body.is-narrow .brand__v { display: none; }
-  body.is-narrow .rail .rail__n { position: absolute; top: 2px; right: 6px; min-width: 16px; padding: 0 4px; font-size: 11px; line-height: 16px; } body.is-narrow .rail__fold .ico { transform: scaleX(-1); }
+  body.is-narrow .rail .rail__n { position: absolute; top: 2px; right: 6px; min-width: 16px; padding: 0 4px; font-size: 12px; line-height: 16px; } body.is-narrow .rail__fold .ico { transform: scaleX(-1); }
 }
 @media (max-width: 760px) { .rail .rail__fold { display: none; } }
 
