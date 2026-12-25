@@ -347,7 +347,7 @@ def test_only_an_owner_may_open_a_door_when_people_sign_in(http: TestClient, mon
 
     fake = types.ModuleType("CortexOS.crew.signin")
     fake.OWNER, fake.enabled = "owner", lambda: True
-    fake.current = lambda: types.SimpleNamespace(role="member")
+    fake.current = lambda: types.SimpleNamespace(role="member", id="p-ann", name="Ann")
     import CortexOS.crew as package
 
     monkeypatch.setitem(sys.modules, "CortexOS.crew.signin", fake)
@@ -356,7 +356,7 @@ def test_only_an_owner_may_open_a_door_when_people_sign_in(http: TestClient, mon
     calls = [("GET", ""), ("POST", "/doors/support"), ("DELETE", "/doors/support"), ("POST", "/proposals/1"), ("GET", "/guide/start"), ("POST", "/versions/look")]
     for method, path in calls:
         assert http.request(method, "/crew/care" + path, json={} if method == "POST" else None).status_code == 403, path
-    fake.current = lambda: types.SimpleNamespace(role="owner")
+    fake.current = lambda: types.SimpleNamespace(role="owner", id="p-jia", name="Jia")
     assert http.post("/crew/care/doors/support", json={}).status_code == 200
 
 

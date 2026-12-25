@@ -8,8 +8,9 @@
     if (said?.off && !document.getElementById("signinOff")) {
       const bar = Object.assign(document.createElement("p"), { id: "signinOff", textContent: "Sign-in is off. Anyone who can open this address sees and changes everything." });
       bar.setAttribute("role", "alert");
-      bar.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:1000;margin:0;padding:6px 12px;text-align:center;background:#8a1c1c;color:#fff;font-size:13px";
+      bar.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:1000;margin:0;padding:4px 12px;text-align:center;background:#8a1c1c;color:#fff;font:12px/16px system-ui,sans-serif;pointer-events:none";
       document.body.append(bar);
+      document.body.style.height = `calc(100dvh - ${bar.offsetHeight}px)`;   /* the app ends where the line begins, so it covers nothing */
     }
     if (!me) return;
     Co.access = me;

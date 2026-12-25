@@ -121,6 +121,7 @@ def test_off_is_as_before(env: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(("value", "on"), [("", False), ("0", False), ("off", False), ("No", False), ("1", True), ("ture", True)])
 def test_a_slip_in_the_setting_closes_the_door(env: pytest.MonkeyPatch, value: str, on: bool) -> None:
+    env.delenv("CREW_AUDIENCE")  # not set and a customer's copy is on: tests/test_crew_access_holes.py
     env.setenv("CREW_SIGNIN", value)
     assert signin.enabled() is on
 

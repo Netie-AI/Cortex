@@ -16,7 +16,7 @@ program and another one for the data.
 
    In a second window:
 
-       curl -fsS http://127.0.0.1:8021/healthz
+       curl -fsS http://127.0.0.1:8021/crew/signin/me
 
    An answer in braces means that it runs. Sign-in is on in customer mode. The window shows a setup code for the first
    owner; you do not need it for this trial. Stop it with Ctrl C.
@@ -38,7 +38,7 @@ program and another one for the data.
 
        systemctl daemon-reload
        systemctl enable --now cortex-crew
-       curl -fsS http://127.0.0.1:8020/healthz
+       curl -fsS http://127.0.0.1:8020/crew/signin/me
 
    **Make the first owner now.** Until there is one, Netie writes a setup code at every start. Read it with:
 

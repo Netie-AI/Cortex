@@ -54,7 +54,7 @@ IN = {"window": "w1", "title": "Stock count.xlsx - Excel", "proc": "excel"}
 @pytest.fixture()
 def hub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Laptops]:
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
-    monkeypatch.delenv("CREW_SIGNIN", raising=False)
+    monkeypatch.setenv("CREW_SIGNIN", "0")
     monkeypatch.setattr(pointer_hands, "_moved", 0.0)
     monkeypatch.setattr(laptop, "_current", None)
     yield laptop.configure(tmp_path / "crew")
