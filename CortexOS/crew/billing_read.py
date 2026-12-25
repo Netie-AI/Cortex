@@ -607,7 +607,12 @@ def _row(kind: str, get: Any, mapping: dict[str, int], codes: dict[str, str]) ->
         if r["to"] < r["from"]:
             raise Bad("The rate ends before it starts")
         return r
-    r["hours"] = number(get("paid" if kind == "pay" else "hours"), "Hours")
+    away = ""
+    if kind == "attendance" and "mark" not in mapping and isinstance(get("hours"), str) and re.search(r"[A-Za-z]{2}", get("hours")):
+        away = mark_of(get("hours"), codes)[1]  # "Absent" or "MC" written where the hours stand
+    if away in ("absent", "leave", "off"):
+        r["mark"], r["shifts"], r["marked"] = away, 0, True
+    r["hours"] = Decimal(0) if "mark" in r else number(get("paid" if kind == "pay" else "hours"), "Hours")
     r["ot_hours"] = number(get("ot_hours"), "Overtime hours")
     if kind == "attendance":
         r["date"] = a_day(get("date"), "Date")

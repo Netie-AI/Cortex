@@ -357,8 +357,9 @@ def one(run: Run, site: str, role: str, month: str, basis: str, work: list[dict[
         why = look + listed + ([assumed] if assumed else [])
         if off - netted >= 1:
             said = f"{absent} {'shift was' if absent == 1 else 'shifts were'} missed with nobody standing in (day {days})" if absent else "nothing was missed"
-            if assumed and "rates" not in run.have:  # no contract at all: the shifts are a fact, the money is not
-                run.add(13, months, f"{at}: {said}. Without the contract nobody can say what comes off for that.", None, "", look=[*look, *listed, "It is in no total. Type what the contract takes off, or add the contract price list."], **base)
+            if assumed and (run.pay or not priced):  # the shifts are a fact, the money is not: it is asked, and no figure is made up
+                gone = "The price list does not say what comes off for that." if priced else "Without the contract nobody can say what comes off for that."
+                run.add(13, months, f"{at}: {said}. {gone}", None, "", look=[*look, *listed, "It is in no total. Type what the contract takes off for one missed shift."], **base)
             else:
                 run.add(13, months, f"{at}: {said}. {rm(off)} should come off at {rm(ded)} a shift, and {rm(netted) if netted else 'nothing'} did.", off - netted, "back", look=why, **base)
         elif netted - off >= 1:

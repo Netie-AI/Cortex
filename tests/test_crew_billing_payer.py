@@ -453,6 +453,38 @@ def test_a_sum_that_is_a_round_percentage_more_is_a_question_and_no_money(tmp_pa
     ] == [(21, "0", "look")]
 
 
+def test_a_wrong_sum_with_the_tax_inside_is_the_wrong_part_only(tmp_path: Path) -> None:
+    hers = papers.her_own()
+    odd_layouts()["tax_inside_every_line"](hers)
+    assert accused(result(load(tmp_path, hers.files())))[21, "Teratai Emas", "clean", D("270.00")] == 1
+
+
+def test_a_price_list_without_a_deduction_is_asked_and_no_figure_is_made_up(tmp_path: Path) -> None:
+    hers = papers.her_own()
+    for row in hers.price:
+        row[7] = None
+    book = load(tmp_path, hers.files())
+    got = result(book)
+    assert not any(f["check"] == 13 and D(f["money"]) for f in got["findings"]) and got["ask_deduct"]
+    book.set_deduct("300")
+    assert accused(result(book))[13, "Teratai Emas", "clean", D("300.00")] == 1
+
+
+def test_absent_written_where_the_hours_stand_is_read(tmp_path: Path) -> None:
+    hers = papers.her_own(roster="hours")
+    away = next(f"{d}/11/2026" for d in range(1, 31) if not any(r[2] == "Person 001" and r[0] == f"{d}/11/2026" for r in hers.list))
+    hers.list.append([away, "Pangsapuri Cempaka Indah", "Person 001", "Guard", "Day", "Absent"])
+    book = load(tmp_path, hers.files())
+    assert book.state()["not_read"] == [] and accused(result(book)) == Counter(hers.key)
+
+
+def test_rows_of_the_roster_that_cannot_be_read_accuse_nobody(tmp_path: Path) -> None:
+    hers = papers.her_own(faults=False, roster="hours")
+    hers.list[4][5] = "twelve"
+    got = result(load(tmp_path, hers.files()))
+    assert accused(got) == Counter() and "could not be read" in said(got) and got["checked"] == "part"
+
+
 def test_a_guard_the_firm_took_off_itself_is_not_charged_again(tmp_path: Path) -> None:
     assert (
         result(load(tmp_path, papers.her_own(faults=False, rebate=True).files()))["findings"] == []

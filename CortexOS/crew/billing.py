@@ -459,6 +459,10 @@ class Run:
             if self.pay and f["check"] in (2, 13, 14) and f["bucket"] == "back" and (other := self.stand_in(f)):
                 self.leave_out(self.at(f["line"], f["role"] if f["line"] not in self.virtual else ""), f"The attendance also has {other} here, who may have stood in for somebody away. Join the two names to compare.", f["month"])
                 continue
+            unread = [b for b in self.bad if b["kind"] == "attendance" and self.name("site", b.get("site", "")) in (f["site"], "")]
+            if self.pay and unread and f["check"] in (2, 13, 14) and f["bucket"] == "back":
+                self.leave_out(self.at(f["line"], f["role"] if f["line"] not in self.virtual else ""), f"{len(unread):,} {'row' if len(unread) == 1 else 'rows'} of the attendance here could not be read, and may show the people who seem to be away. See the rows below.", f["month"])
+                continue
             if not (missing or credit):
                 kept.append(f)
                 continue
@@ -1007,7 +1011,9 @@ class Run:
                     whole = sum(prices, ZERO)
                     odd = r["amount"] * 3 < whole and month_sum[r["site"]] > whole + 1 and month_sum[r["site"]] - r["amount"] >= whole * Decimal("0.7")
                 elif basis != "post" and size > 0 and not r["ot_hours"]:
-                    odd = billing_lines.far_off(r["rate"] or r["amount"] / size, prices, 3 if basis == "hour" else 2)
+                    each = r["rate"] or r["amount"] / size
+                    # 1 x 230 at a price of 115 is one sum for two shifts, and not one shift at twice the price
+                    odd = billing_lines.far_off(each, prices, 3 if basis == "hour" else 2) or size == 1 and any(each >= 2 * x and each % x == 0 for x in prices)
             if odd:
                 self.lines.no_place(r, "invoices", self.real(r["site"]), "Its price is nowhere near the agreed one, so it is for something else or charged in another way.")
             else:
@@ -1019,6 +1025,11 @@ class Run:
         looked at too. Afterwards the line goes on with quantity x price, so that no ringgit is counted again."""
         out: list[dict[str, Any]] = []
         loose = [u["r"] for u in self.lines.unplaced if u["kind"] == "invoices"]
+        apart = {c for c, _, _, inside in self.tax if not inside}  # the firms whose tax stands on a line of its own
+        inside: dict[str, set[Decimal]] = defaultdict(set)  # and those whose lines carry it
+        for r in (*lines, *loose):
+            if r["rate"] and r["hours"] > 0 and not r["ot_hours"]:
+                inside[r.get("client", "")] |= {k for k in billing_head.SST_RATES if abs(q(r["hours"] * r["rate"] * k) - r["amount"]) <= 1}
         for i, r in enumerate([*lines, *loose]):
             aside: list[dict[str, Any]] = []
             keep = (out if i < len(lines) else aside).append
@@ -1030,7 +1041,10 @@ class Run:
             month = r["in"][0] if r.get("in") else got[0][0] if got and got[0] else self.main
             if i < len(lines):
                 r = {**billing_head.without_sst(self, site, month, [r], [], "")[0], "tax": None}
-            units, over = q(r["hours"] * r["rate"]), r["amount"] - q(r["hours"] * r["rate"])
+            units, firm = q(r["hours"] * r["rate"]), r.get("client", "")
+            if len(inside[firm]) == 1 and r["amount"] > units + 1:  # the other lines of this firm have the tax inside, so this one has too
+                r = {**r, "amount": q(r["amount"] / next(iter(inside[firm])))}
+            over = r["amount"] - units
             if over <= max(Decimal(1), units / 5000):
                 keep(r)
                 continue
@@ -1039,14 +1053,15 @@ class Run:
                 continue
             percent = over * 100 / units
             whole = q(units * percent.to_integral_value() / 100)
-            plain = percent < 50 and abs(over - whole) > Decimal("0.5")
+            taxed = percent > Decimal("5.9") and firm not in apart and not inside[firm]
+            plain = percent < 50 and abs(over - whole) > Decimal("0.5") and not taxed
             name = f"{self.at(site, r.get('role', ''))}, {month_name(month)}" if site else r.get("desc", "").strip() or "A line"
             sum_said = f"{billing_head.some(r['hours'])} x {rm(r['rate'])} is {rm(units)}, and the line says {rm(r['amount'])}"
             base: dict[str, Any] = {"client": self.client.get(site, "") or r.get("client", ""), "site": site, "role": r.get("role", ""), "label": f"{r.get('invoice_no', '')} {r['src'][2]}", "rows": {"Invoice lines": [r["src"]]}}
             if plain:
                 self.add(21, (month,), f"{name}: {sum_said}. {rm(over)} too much.", over, "back", **base)
             else:
-                why = "The difference is an exact percentage. It may be a charge both sides know." if percent < 50 else "The line may count something more, such as hours or days."
+                why = "Tax may be inside this amount. No other line of the bill shows it." if taxed and percent < 50 else "The difference is an exact percentage. It may be a charge both sides know." if percent < 50 else "The line may count something more, such as hours or days."
                 self.add(21, (month,), f"{name}: {sum_said}. Ask what the other {rm(over)} is for.", None, "", look=[why, "It is in no total."], **base)
             keep({**r, "amount": units})
         self._copies_of(loose, "", "", "It could not be placed, so it was not set against the attendance.")
@@ -1059,13 +1074,16 @@ class Run:
             if r["amount"] > 0 and r.get("invoice_no", "").strip():
                 same[r["invoice_no"], str(r["period"]), str(r["dated"]), r["hours"], r["ot_hours"], r["rate"], r["amount"], wording(r)].append(r)
         gone: set[int] = set()
+        given = site
         for (number, *_), its in same.items():
             if len(its) < 2:
                 continue
+            site = given
             got = self._window(its[0])
             month = got[0][0] if got and got[0] else self.main
             gone |= {id(r) for r in its[1:]}
             name = self.at(site, role) if site else its[0].get("desc", "").strip() or "A line"
+            site = site or its[0].get("site", "")
             extra = (len(its) - 1) * its[0]["amount"]
             words = its[0].get("desc", "")
             # "Security guards, Hall" twice may be the day and the night. With a shift or a day in its words it is one thing.
@@ -1580,8 +1598,12 @@ class Book:
             message = missing_file({sh["kind"] for f in state["files"] for sh in f["sheets"]})
             open_ = [f"{billing_read.LABEL[c]} in {f['name']}" for f in state["files"] for sh in f["sheets"] for c in dict.fromkeys([*sh["missing"], *sh["unsure"]])]
             raise BillingError(message if "missing" in message else f"Choose the columns that are still open: {', '.join(open_[:4])}." if open_ else "Choose the columns that are still open.")
-        if state["run"] is None and body.get("sheets"):
-            raise BillingError("Now say how each service is charged, then check the month again.")
+        # a sheet that was only understood now brings names and ways of charging nobody has seen yet
+        new = bool(state["asks"]) and "names" in body
+        if body.get("sheets") and (new or state["run"] is None):
+            with self.db() as db:
+                self._set(db, "confirmed", "")
+            raise BillingError(f"Thank you, the files are clear now. Look at {'the names and at ' if new else ''}how each service is charged, then go on.")
 
     def set_side(self, side: str) -> None:
         if side not in SIDES:

@@ -296,7 +296,7 @@ class Papers:
         if "sum" in b.faults:
             wrong = D(270) if amount == 9250 else D(self.rnd.choice([270, 180, 45, 630]))
             wrong += (
-                D(1) if (wrong * 100) % amount == 0 else D(0)
+                D(17) if (wrong * 100) % amount == 0 else D(0)
             )  # an exact percentage is a question of its own, with its own test
             amount += wrong
             self.fault(21, b, "clean", wrong)
