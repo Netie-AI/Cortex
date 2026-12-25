@@ -14,7 +14,15 @@ If a per-agent ``auto_tools`` list could turn CONFIRM or DENY into ALLOW, any
 model that can call ``spawn_agent`` could mint itself an unattended
 computer-control agent. So ``auto_tools`` is read only where the base
 decision was already ALLOW. Refusals name the layer that produced them, so a
-transcript says which gate fired (KB R-0011). Not wired into a caller yet.
+transcript says which gate fired (KB R-0011).
+
+``AskFirst`` is where a customer's helper gets its policy from: what a person
+wants to be asked about before this helper does it. A person makes such a rule
+behind the helper's name, and "Always allow" on a card takes it away again for
+this helper and this kind of action. So "Always" can only ever lift a question
+that a person asked for: a computer, a laptop, a new website, sending, paying
+and deleting have their question from ``policy.decide``, and no rule here is
+read before that one has said ALLOW.
 """
 
 from __future__ import annotations
@@ -24,10 +32,15 @@ import os
 import threading
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from CortexOS.crew.policy import ALLOW, CONFIRM, DENY, TAKEOVER
+
+if TYPE_CHECKING:
+    from CortexOS.crew.netie_brain import Person
+    from CortexOS.crew.store import CrewStore
 
 MODE_ONE_OFF = "one-off"
 MODE_SESSION = "session"
@@ -369,3 +382,107 @@ def decide_with_approvals(
     if names & pol.auto_tools:
         return ALLOW, f"{LAYER_AGENT}: '{tool}' auto-approved within a policy ALLOW"
     return ALLOW, f"{LAYER_POLICY}: {reason}"
+
+
+# --- What one helper asks about first, as a person set it -----------------
+
+
+@dataclass(frozen=True)
+class Kind:
+    """One kind of action that a person can take back."""
+
+    label: str  # on the page, behind the helper's name
+    does: str  # in a sentence: "Accounts may add tasks without asking"
+    back: str  # how it is taken back
+
+
+#: Only what is taken back with one press. The key is the tool's own name, whole: a tool of a connected server is called
+#: "server.name" and never matches. Something that sends, pays, deletes, moves a computer or opens a new website has no
+#: place here, so its card has no "Always", and asking for one is refused.
+UNDOABLE: dict[str, Kind] = {
+    "save_record": Kind("Save to your company record", "save to your company record", "Each change can be undone in Activity."),
+    "add_task": Kind("Add tasks", "add tasks", "A task can be undone or deleted."),
+    "doc_new": Kind("Write new docs", "write new docs", "A doc can be deleted and brought back."),
+}
+ONCE_ONLY = "This can only be allowed each time. It cannot be taken back afterwards."
+
+
+class RuleError(ValueError):
+    """Refused, in one plain sentence."""
+
+
+def always_for(tool: Any, helper: str) -> dict[str, str] | None:
+    """What "Always allow" on this card would cover, in words. Nothing when it may not be offered.
+
+    ``helper`` is whose chat it is, also when somebody it brought in asks: the rule holds for all of them.
+    """
+    kind = UNDOABLE.get(str(tool or ""))
+    return {"kind": str(tool), "words": f"{helper} may {kind.does} without asking. {kind.back}"} if kind else None
+
+
+_RULES = """
+CREATE TABLE IF NOT EXISTS ask_first (
+    space_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    first INTEGER NOT NULL,
+    by_id TEXT NOT NULL,
+    by_name TEXT NOT NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (space_id, kind)
+);
+"""
+
+
+class AskFirst:
+    """What a person wants to be asked about, for each helper. In the chat's own database, so a restart keeps it.
+
+    Only ``put`` writes, only a page calls it, and it wants the person. No tool, no argument of a tool and no message
+    leads there. Whoever a helper brings in asks about the same things: the rule belongs to the chat they work in.
+    """
+
+    def __init__(self, store: CrewStore) -> None:
+        self.store = store
+        with store._lock:
+            store._db.executescript(_RULES)
+
+    def _rows(self, space_id: str) -> dict[str, dict[str, Any]]:
+        with self.store._lock:
+            return {r["kind"]: dict(r) for r in self.store._db.execute("SELECT * FROM ask_first WHERE space_id = ?", (space_id,))}
+
+    def policy(self, space_id: str) -> ApprovalPolicy:
+        """A row that nobody could have pressed, for a kind that is not on the list, says nothing."""
+        return ApprovalPolicy(approve_tools=frozenset(k for k, r in self._rows(space_id).items() if r["first"] and k in UNDOABLE))
+
+    def listing(self, space_id: str, offered: Iterable[str]) -> list[dict[str, Any]]:
+        """For the page behind the name: each kind this helper has a tool for, and whether it asks first."""
+        rows, has = self._rows(space_id), set(offered)
+        return [
+            {"id": k, "label": kind.label, "back": kind.back, "first": bool(rows.get(k, {}).get("first")), "by": rows.get(k, {}).get("by_name", ""), "at": rows.get(k, {}).get("at")}
+            for k, kind in UNDOABLE.items()
+            if k in has
+        ]
+
+    def put(self, space_id: str, kind: Any, first: bool, by: Person) -> None:
+        """``first`` True: ask from now on. False: "Always allow", for this helper and this kind of action only.
+
+        Each one stands in the activity log, with who did it.
+        """
+        from CortexOS.crew import activity, bots
+        from CortexOS.crew.netie_brain import Brain, BrainError
+
+        if str(kind or "") not in UNDOABLE:
+            raise RuleError(ONCE_ONLY)
+        try:
+            Brain._real(by)  # Netie, a helper and nobody are not a person
+        except BrainError as exc:
+            raise RuleError(str(exc)) from exc
+        with self.store._lock:
+            self.store._db.execute(
+                "INSERT INTO ask_first (space_id, kind, first, by_id, by_name, at) VALUES (?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (space_id, kind) DO UPDATE SET first = excluded.first, by_id = excluded.by_id, by_name = excluded.by_name, at = excluded.at",
+                (space_id, str(kind), int(first), by.id, by.name, datetime.now(timezone.utc).isoformat(timespec="seconds")),
+            )
+            self.store._db.commit()
+        hidden = bots.BotStore(self.store).room_of(space_id) not in {"", "company"}
+        whose = "a private thread" if hidden else str((self.store.get_space(space_id) or {}).get("title") or "a helper")
+        activity.record("person", "switched on asking for" if first else "switched off asking for", f"{whose}: {UNDOABLE[str(kind)].label}", "ok", {})

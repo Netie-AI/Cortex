@@ -410,7 +410,7 @@ def _spaces(ids: Sequence[str], me: Person, *, chats: bool) -> Seen:
     if _crew is None or getattr(_crew, "store", None) is None:
         return {}
     data = bots.BotStore(_crew.store)
-    rows = data._read(f"SELECT s.id, s.title, s.archived, COALESCE(p.room, '') AS room FROM spaces s LEFT JOIN bot_profiles p ON p.space_id = s.id WHERE s.id IN ({_marks(ids)})", tuple(ids))  # noqa: S608
+    rows = data._read(f"SELECT s.id, s.title, s.archived, COALESCE(p.room, '') AS room, COALESCE(p.page, '') AS page FROM spaces s LEFT JOIN bot_profiles p ON p.space_id = s.id WHERE s.id IN ({_marks(ids)})", tuple(ids))  # noqa: S608
     out: Seen = {}
     for r in rows:
         room = r["room"]
@@ -419,7 +419,7 @@ def _spaces(ids: Sequence[str], me: Person, *, chats: bool) -> Seen:
         busy = not r["archived"] and _busy(r["id"])
         if not chats and room:
             continue
-        go = f"messages/{r['id']}" if not room else "messages/netie" if room == COMPANY_ROOM else f"messages/netie/t/{r['id']}"
+        go = r["page"] or f"messages/{r['id']}" if r["page"] or not room else "messages/netie" if room == COMPANY_ROOM else f"messages/netie/t/{r['id']}"
         name = r["title"] if not chats or room != COMPANY_ROOM else "Netie, the room of the company"
         out[r["id"]] = {"name": (f"Chat with {name}" if chats and not room else name), "state": "working" if busy else "", "tone": "busy" if busy else "", "gone": bool(r["archived"]), "go": go}
     return out

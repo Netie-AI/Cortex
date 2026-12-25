@@ -25,7 +25,16 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from CortexOS.crew import bots, computers, config, laptop, secret_mask, signin, web_store
+from CortexOS.crew import (
+    bots,
+    computers,
+    config,
+    jobs_check,
+    laptop,
+    secret_mask,
+    signin,
+    web_store,
+)
 from CortexOS.crew.netie_brain import ALONE, COMPANY_ROOM
 
 log = logging.getLogger(__name__)
@@ -160,6 +169,12 @@ STORES: dict[str, dict[str, Table]] = {
         "jobs": Table(keep=_mine_or_nobodys("owner")),
     },
     "billing.db": {"files": Table(files=("data", "name")), "maps": _all(), "names": _all(), "answers": _all(), "typed": _all(), "settings": _all()},
+    "jobs.db": {
+        "jobs": Table(keep=_mine_or_nobodys("private_to")),
+        "steps": _of("job", "jobs"),
+        "tries": _of("job", "jobs"),
+        "notes": _of("job", "jobs"),
+    },
     "outputs/outputs.db": {
         "files": Table(keep=lambda r, w: (r.get("private_to") or "") in ("", w.me) and (r.get("space_id") or "") not in w.hidden),
         "brand": _all(),
@@ -387,6 +402,8 @@ THEIRS: list[tuple[str, str, str, str]] = [
     ("web.db", "asks", "owner = ?", "their online questions"),
     ("web.db", "jobs", "owner = ?", "their research jobs"),
     ("web.db", "page_who", "owner = ?", "their link to pages read online"),
+    *[("jobs.db", t, "job IN (SELECT id FROM jobs WHERE private_to = ?)", f"{t} of their private jobs") for t in ("steps", "tries", "notes")],
+    ("jobs.db", "jobs", "private_to = ?", "jobs out of their private threads"),
     ("laptop.db", "jobs", "owner = ?", "jobs on their own computer"),
     ("laptop.db", "codes", "owner = ?", "codes to add their computer"),
     ("laptop.db", "laptops", "owner = ?", "their own computers"),
@@ -617,6 +634,8 @@ def where_it_goes() -> dict[str, Any]:
         }
     ai["covered"] = bots.customer_mode()
     services = []
+    if active and (second := jobs_check.other_model(active.model)):
+        services.append({"name": f"A second AI, {second}", "what": "checks the work of a job: what a helper made, and the files it rests on", "host": "", "on_this_machine": False})
     for setting, label, what in _OTHERS:
         address = os.environ.get(setting, "").strip()
         if address:

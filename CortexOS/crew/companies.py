@@ -38,7 +38,7 @@ SWITCH = threading.RLock()
 _CHAT = re.compile(r"/crew/(?:spaces|bots|team)/([^/]+)")
 #: A press that puts what a helper made in front of the company, or lets it out. It counts only when no helper has its hands on a mouse.
 _YES = re.compile(
-    r"/crew/(?:(?:stock|calendar)/suggestions/[^/]+|(?:docs|tables|trail|netie/cards|flows/runs)/[^/]+/answer|(?:schedule/proposals/[^/]+/accept)|skills/[^/]+/proposals/[^/]+|apps/[^/]+/(?:ship|back|audience)|flows/[^/]+/keep)/?"
+    r"/crew/(?:(?:stock|calendar)/suggestions/[^/]+|(?:docs|tables|trail|netie/cards|flows/runs)/[^/]+/answer|(?:schedule/proposals/[^/]+/accept)|skills/[^/]+/proposals/[^/]+|apps/[^/]+/(?:ship|back|audience)|flows/[^/]+/keep|jobs/[^/]+/(?:start|accept|steps/[^/]+/(?:pass|pick)))/?"
 )
 MOVED = "Another company was opened since this page loaded. Load the page again."
 WENT = "Another company was opened while this was made, so nothing was kept. Open the one before and ask again."

@@ -17,8 +17,8 @@ from tests.crew_company_fake import serve
 UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
 OURS = sorted([UI / "company.js", UI / "company.css", UI / "look.css", UI / "shell.js", *UI.glob("co-*.js"), *UI.glob("co-*.css")])
 SCRIPTS = [p for p in OURS if p.suffix == ".js"]
-PAGES = ["today", "messages", "mail", "calendar", "tasks", "meetings", "plan", "customers", "deals", "stock", "machines", "demo", "docs", "tables", "numbers", "billing", "flows", "constructor", "apps", "films", "web", "computers", "laptop", "skills", "past", "north-star", "trail", "setup", "vault", "activity", "care", "data", "tools"]
-LATER = {"billing", "demo", "machines", "mail", "calendar", "stock", "docs", "tables", "flows", "constructor", "apps", "computers", "laptop", "web", "past", "north-star", "films", "trail", "vault"}  # in the rail, hidden until their page is there
+PAGES = ["today", "messages", "jobs", "mail", "calendar", "tasks", "meetings", "plan", "customers", "deals", "stock", "machines", "demo", "docs", "tables", "numbers", "billing", "bills", "flows", "constructor", "apps", "films", "web", "computers", "laptop", "skills", "past", "north-star", "trail", "setup", "vault", "activity", "care", "data", "tools"]
+LATER = {"billing", "bills", "demo", "machines", "mail", "calendar", "stock", "docs", "tables", "flows", "constructor", "apps", "computers", "laptop", "web", "past", "north-star", "films", "trail", "vault"}  # in the rail, hidden until their page is there
 
 
 def test_every_new_file_is_ascii_without_long_dashes() -> None:
@@ -40,7 +40,7 @@ def test_no_outside_address_in_any_company_file_or_the_page() -> None:
         text = path.read_text(encoding="utf-8")
         found = {u for u in re.findall(r"(?:https?:)?//[A-Za-z0-9][^\s\"'`)<>]*\.[^\s\"'`)<>]+", text) if "://" in u}
         assert found <= allowed, f"{path.name}: {found - allowed}"
-        assert "@import" not in text and "url(" not in text.replace("url(#${id})", "").replace('url("data:image/svg+xml,${enc(', "")  # a shape inside the page itself, and our own icons as a mask
+        assert "@import" not in text and "url(" not in text.replace("url(#${id})", "").replace('url("data:image/svg+xml,${enc(', "").replace('url("/fonts/', "")  # a shape inside the page itself, our own icons as a mask, and the letters this server sends itself
 
 
 def test_every_page_in_the_rail_exists() -> None:

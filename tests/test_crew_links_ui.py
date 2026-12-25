@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -184,6 +185,24 @@ def test_at_in_a_note_writes_words_that_anybody_can_read(app: Joined, see: Any) 
     assert note.input_value() == f"Ask them about Two chest freezers ({app.has.freezer}) "
     p.locator("form.note-in button[type=submit]").click()
     p.locator(".story .ln").get_by_text("Two chest freezers").first.wait_for()
+
+
+def test_the_at_list_comes_also_when_its_code_arrives_after_the_words(app: Joined, see: Any) -> None:
+    """The list is fetched when a note is first pressed. Somebody quick, or on a slow line, has typed the name before it is there."""
+    s, held = see(), []
+    s.page.route(re.compile(r"/b-docs-[0-9a-f]+\.js"), lambda r: held.append(r))
+    p = s.go(f"customers/{app.has.north}", "[data-k=note]")
+    note = p.locator("[data-k=note]")
+    note.focus()
+    p.keyboard.type("Ask them about @chest")
+    p.wait_for_timeout(400)
+    assert held, "the list's code was not asked for, so this test shows nothing"
+    assert not p.locator(".dx-pop").count()
+    for r in held:
+        r.continue_()
+    p.locator(".dx-pop").get_by_text("Two chest freezers").first.wait_for(timeout=8000)
+    p.keyboard.press("Enter")
+    assert note.input_value() == f"Ask them about Two chest freezers ({app.has.freezer}) "
 
 
 def test_a_rename_and_a_change_come_to_a_page_that_is_open(app: Joined, see: Any) -> None:

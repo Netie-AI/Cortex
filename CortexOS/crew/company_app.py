@@ -42,6 +42,7 @@ from CortexOS.crew import (
     flow_make,
     gather,
     gather_services,
+    jobs,
     machines,
     mail,
     netie_loop,
@@ -83,7 +84,7 @@ FIGURES_SPEC: dict[str, Any] = {
         "parameters": {"type": "object", "properties": {"figure": {"type": "string"}}, "required": []},
     },
 }
-TOOL_NAMES = frozenset({FIGURES}) | stock.TOOL_NAMES | apps.TOOL_NAMES | computers_tools.TOOL_NAMES | flow_make.TOOL_NAMES | machines.TOOL_NAMES | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES | plan_book.TOOL_NAMES | netie_loop.TOOL_NAMES | docs_store.TOOL_NAMES | mail.TOOL_NAMES | calendar_store.TOOL_NAMES | tables_store.TOOL_NAMES | web_find.TOOL_NAMES | skills_store.TOOL_NAMES | past_work.TOOL_NAMES | film.TOOL_NAMES
+TOOL_NAMES = frozenset({FIGURES}) | stock.TOOL_NAMES | apps.TOOL_NAMES | computers_tools.TOOL_NAMES | flow_make.TOOL_NAMES | machines.TOOL_NAMES | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES | plan_book.TOOL_NAMES | netie_loop.TOOL_NAMES | docs_store.TOOL_NAMES | mail.TOOL_NAMES | calendar_store.TOOL_NAMES | tables_store.TOOL_NAMES | web_find.TOOL_NAMES | skills_store.TOOL_NAMES | past_work.TOOL_NAMES | film.TOOL_NAMES | jobs.TOOL_NAMES
 _gather: gather.GatherStore | None = None
 
 
@@ -179,6 +180,8 @@ def _do(name: str, args: dict[str, Any], who: str) -> str:
             return _with_offer(outputs.run_tool(name, args, who), line)
     if name in mail.TOOL_NAMES:
         return mail.run_tool(name, args, who)
+    if name in jobs.TOOL_NAMES:
+        return jobs.run_tool(name, args, who)
     if name in film.TOOL_NAMES:
         with outputs.private("" if outputs.giver() else netie_loop.owner_here()):
             return film.run_tool(name, args, who)
@@ -446,6 +449,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     """``vault`` keeps the keys of online services that stay connected. Without it they are read once."""
     from CortexOS.crew.activity_routes import build_activity_router
     from CortexOS.crew.billing_routes import books, build_billing_router
+    from CortexOS.crew.bills_routes import build_bills_router
     from CortexOS.crew.calendar_routes import build_calendar_router
     from CortexOS.crew.care_routes import build_care_router
     from CortexOS.crew.check_routes import build_check_router
@@ -580,6 +584,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     whole.include_router(build_machines_router(crew))
     both = books(crew)
     whole.include_router(build_billing_router(crew, both))
+    whole.include_router(build_bills_router())
     whole.include_router(build_factory_router(crew, both))  # after the three it fills: each has its folder by now
     whole.include_router(build_meetings_router(crew))
     whole.include_router(build_day_router(crew))

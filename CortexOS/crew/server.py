@@ -37,7 +37,7 @@ from CortexOS.crew import (
     vault_client,
     vault_routes,
 )
-from CortexOS.crew.approvals import ApprovalBook
+from CortexOS.crew.approvals import ApprovalBook, RuleError
 from CortexOS.crew.belt import TicketLeaseLedger
 from CortexOS.crew.bots import RoutineLoop
 from CortexOS.crew.bots_routes import build_bots_router
@@ -65,7 +65,7 @@ CALLER_KEY_RULE = (
 _LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
 # The company pages: one script each, served beside app.js.
 COMPANY_PAGES = (
-    "links", "jobs", "suite", "today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "bots", "netie", "schedule", "care", "trail", "film", "docs-edit", "docs", "mail", "vault", "calendar", "tables", "when", "web", "skills", "past", "laptop", "stock3d", "stock", "apps", "computers", "flows", "constructor", "check", "machines", "billing", "demo", "day", "meetings", "menu", "data", "access", "pack", "lazy",
+    "links", "jobs", "jobs-page", "suite", "today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "bots", "netie", "schedule", "care", "trail", "film", "docs-edit", "docs", "mail", "vault", "calendar", "tables", "when", "web", "skills", "past", "laptop", "stock3d", "stock", "apps", "computers", "flows", "constructor", "check", "machines", "billing", "bills", "demo", "day", "meetings", "menu", "data", "access", "pack", "lazy",
 )  # fmt: skip
 
 
@@ -276,6 +276,7 @@ class ProviderPin(BaseModel):
 class ConfirmIn(BaseModel):
     approved: bool = False
     takeover: bool = False
+    always: bool = False  # with approved: this helper need not ask about this kind of action again
 
 
 class ApprovalIn(BaseModel):
@@ -797,9 +798,15 @@ def build_router(crew: CrewApp) -> APIRouter:
             raise HTTPException(409, "A tool is still working in this room. Press again when it has finished.")
         if body.approved and not body.takeover and bots.customer_mode():
             laptop_routes.before_yes(crew, confirm_id)
-        row = crew.runtime.decide_confirm(
-            confirm_id, body.approved, takeover=body.takeover
-        )
+        if body.always and body.approved and not body.takeover and bots.customer_mode():
+            try:
+                row = crew.runtime.allow_always(confirm_id, netie_routes.person())
+            except RuleError as exc:  # nothing was allowed, not even this once
+                raise HTTPException(422, str(exc)) from None
+        else:
+            row = crew.runtime.decide_confirm(
+                confirm_id, body.approved, takeover=body.takeover
+            )
         if row is None:
             raise HTTPException(404, "unknown confirm")
         return {"ok": True, "confirm": row, "approvals": crew.approvals.snapshot()}
@@ -1482,7 +1489,7 @@ def create_app(
     customer_file("app.js", "text/javascript")
     customer_file("shell.js", "text/javascript")
     customer_file("company.css", "text/css")
-    for style in ("co-jobs", "co-suite", "co-team", "co-bots", "co-netie", "co-schedule", "co-care", "co-trail", "co-film", "co-docs", "co-mail", "co-vault", "co-calendar", "co-tables", "co-web", "co-skills", "co-past", "co-laptop", "co-stock", "co-apps", "co-computers", "co-flows", "co-constructor", "co-links", "co-check", "co-machines", "co-billing", "co-meetings", "co-data", "co-menu"):
+    for style in ("co-jobs", "co-suite", "co-team", "co-bots", "co-netie", "co-schedule", "co-care", "co-trail", "co-film", "co-docs", "co-mail", "co-vault", "co-calendar", "co-tables", "co-web", "co-skills", "co-past", "co-laptop", "co-stock", "co-apps", "co-computers", "co-flows", "co-constructor", "co-links", "co-check", "co-machines", "co-billing", "co-bills", "co-meetings", "co-data", "co-menu"):
         customer_file(f"{style}.css", "text/css")
     for page in ("company", *(f"co-{p}" for p in COMPANY_PAGES)):
         customer_file(f"{page}.js", "text/javascript")

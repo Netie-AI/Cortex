@@ -13,7 +13,7 @@ from tests.test_crew_signin import env, join, make, owner_of  # noqa: F401 - env
 
 def written_before(tmp_path: Path, env: pytest.MonkeyPatch) -> str:  # noqa: F811
     """A private thread and a file of a copy that had no sign-in."""
-    env.delenv("CREW_SIGNIN")
+    env.setenv("CREW_SIGNIN", "0")
     with TestClient(make(tmp_path)) as c:
         thread = c.post("/crew/netie/threads").json()["id"]
         assert c.post("/crew/netie/room", json={"text": "my old note", "thread": thread}).status_code == 201
@@ -61,7 +61,7 @@ def test_the_claim_can_be_undone_for_a_return_to_the_old_release(env: pytest.Mon
     with TestClient(app):
         assert owner_of(app).post("/crew/signin/before").status_code == 200
     assert before_signin.unclaim(tmp_path) > 0
-    env.delenv("CREW_SIGNIN")
+    env.setenv("CREW_SIGNIN", "0")
     with TestClient(make(tmp_path)) as c:
         said = [m for m in c.get(f"/crew/netie/room?thread={thread}").json()["messages"] if m["kind"] == "person"]
         assert [(m["text"], m["me"]) for m in said] == [("my old note", True)]

@@ -27,7 +27,8 @@ from collections.abc import Awaitable, Callable
 from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
-from typing import Any
+from pathlib import Path
+from typing import Any, Protocol
 
 from CortexOS.crew import (
     a2a,
@@ -48,7 +49,7 @@ from CortexOS.crew import (
 )
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew import memory as crew_memory
-from CortexOS.crew.approvals import ApprovalBook
+from CortexOS.crew.approvals import ApprovalBook, AskFirst, decide_with_approvals
 from CortexOS.crew.config import CrewSettings, active_provider
 from CortexOS.crew.engine_bridge import EngineBridge
 from CortexOS.crew.events import EventBus
@@ -194,6 +195,24 @@ class AgentHandle:
     doing: tuple[str, dict[str, Any]] | None = None
 
 
+class Led(Protocol):
+    """Code that leads a run in place of the Manager's model (``start_led``): a job, with its plan and its checker.
+
+    The helpers are the same ones, with the same approvals, token limit, stop and files. What is asked here is only what
+    differs from a chat: which tools a helper gets, where it works, and how long an approval waits.
+    """
+
+    #: Model calls the whole run may make.
+    calls: int
+
+    async def drive(self, ctx: RunContext, lead: dict[str, Any]) -> None: ...
+    def fit(self, specs: list[dict[str, Any]], row: dict[str, Any]) -> list[dict[str, Any]]: ...
+    def desk(self, agent_id: str) -> Path | None: ...
+    def patience(self, tool: str) -> float | None: ...
+    def hear(self, row: dict[str, Any], name: str, args: dict[str, Any]) -> tuple[str, bool] | None: ...
+    def over(self, status: str) -> None: ...
+
+
 @dataclass
 class RunContext:
     id: str
@@ -219,6 +238,8 @@ class RunContext:
     held: set[str] = field(default_factory=set)
     #: Calls asked for before a restart and run again from the checkpoint, by their id.
     replayed: set[str] = field(default_factory=set)
+    #: The code that leads this run, or nothing when the Manager's model does.
+    led: Led | None = None
 
 
 #: A run that keeps dying on restart is failed after this many resumes, so a
@@ -286,6 +307,7 @@ class CrewRuntime:
         self.mcp = mcp
         self.bridge = bridge
         self.approvals = approvals or ApprovalBook()
+        self.ask_first = AskFirst(store)
         self._llm = secret_mask.covered_calls(llm_chat or llm_mod.chat, bots.customer_mode)
         self.run_writers: dict[str, set[str]] = {}
         #: Tests inject a worker; production uses a one-shot model call.
@@ -305,6 +327,8 @@ class CrewRuntime:
         self._mcp_names: dict[str, tuple[str, str]] = {}
         #: (space, file) -> the helper that writes it. Counts only while that helper runs.
         self._file_claims: dict[tuple[str, str], str] = {}
+        #: Whoever leads runs by code goes on with its own after a restart: called once, after the chats.
+        self.after_restart: list[Callable[[], Any]] = []
 
     # -- public entry points ----------------------------------------------
 
@@ -333,6 +357,8 @@ class CrewRuntime:
         if space is None:
             return {"error": "unknown space"}
         text = secret_mask.mask(text).text  # before anything keeps it or sends it on
+        if not self._space_run.get(space_id) and bots.page_of(self.store, space_id):
+            return {"error": "Nobody works here now. Go on from the page this room belongs to."}  # no model leads in such a room
 
         manager = self.ensure_manager(space_id)
         agents = self.store.list_agents(space_id)
@@ -1072,6 +1098,13 @@ class CrewRuntime:
         )
         self.bus.emit(space_id, "message", {"message": msg})
 
+    def start_led(self, space_id: str, led: Led, *, run_id: str = "") -> str:
+        """Begin a run that ``led`` leads. ``run_id`` goes on with one that a restart cut off, under its own marks, so
+        that what a tool did before the restart is not done a second time."""
+        if self._space_run.get(space_id):
+            raise RuntimeError("this room is busy")
+        return self._start_run(space_id, self.ensure_manager(space_id), led=led, again=self.store.get_run(run_id) if run_id else None)
+
     def _start_run(
         self,
         space_id: str,
@@ -1079,14 +1112,19 @@ class CrewRuntime:
         *,
         provider: str | None = None,
         model: str | None = None,
+        led: Led | None = None,
+        again: dict[str, Any] | None = None,
     ) -> str:
-        run = self.store.create_run(space_id)
+        run = again or self.store.create_run(space_id)
         ctx = RunContext(
             id=run["id"],
             space_id=space_id,
             turn_provider=provider,
             turn_model=model,
+            led=led,
         )
+        if led is not None:
+            ctx.stats.update({**(run["stats"] if again else {}), "led": True})
         # Where this job starts in the transcript, so its talk and files can be told apart.
         ctx.stats["from_seq"] = self.store.last_user_seq(space_id)
         self.store.update_run(run["id"], stats=ctx.stats)
@@ -1467,7 +1505,10 @@ class CrewRuntime:
         space_id = ctx.space_id
         status = "done"
         try:
-            await self._agent_loop(ctx, manager, is_manager=True, resume_steps=resume_steps)
+            if ctx.led is not None:
+                await ctx.led.drive(ctx, manager)
+            else:
+                await self._agent_loop(ctx, manager, is_manager=True, resume_steps=resume_steps)
         except asyncio.CancelledError:
             # Somebody's stop ends the run. The service stopping does not: the question is still owed an answer.
             status = "running" if self._closing else "cancelled"
@@ -1494,7 +1535,7 @@ class CrewRuntime:
                     task.cancel()
                 await asyncio.gather(*parked, return_exceptions=True)
             if working:
-                if status != "done":
+                if status != "done" or ctx.led is not None:  # code that leads has waited for whoever it needed
                     for task in working:
                         task.cancel()
                     await asyncio.gather(*working, return_exceptions=True)
@@ -1536,11 +1577,13 @@ class CrewRuntime:
             # Popped last: while the context is still registered, cancel_run and
             # shutdown can reach every task this run created.
             self._runs.pop(ctx.id, None)
-            if status == "done" and self.switch.mailbox(manager["id"]).has_kind(a2a.USER):
+            if ctx.led is not None:
+                ctx.led.over(status)
+            elif status == "done" and self.switch.mailbox(manager["id"]).has_kind(a2a.USER):
                 # An operator message that landed while this run was finishing
                 # was acknowledged as queued. Without this, no run would ever
                 # read it and the acknowledgement would have been a lie.
-                self._start_run(space_id, manager)
+                self.read_waiting(space_id)
 
     async def _teammate_run(self, ctx: RunContext, row: dict[str, Any], brief: str) -> None:
         name = row["name"]
@@ -1667,6 +1710,7 @@ class CrewRuntime:
         # envelope queued before the rebuild would otherwise be read twice.
         floor = self.store.max_seq(ctx.space_id)
         mailbox = self.switch.mailbox(row["id"])
+        self._read_now(row["id"], floor)
 
         final_text: str | None = None
         asked_again = 0
@@ -1693,7 +1737,7 @@ class CrewRuntime:
         for _step in range(step_no, self.settings.max_steps_per_agent):
             if finished_on_resume is not None:
                 break
-            if ctx.stats["llm_calls"] >= self.settings.max_llm_calls_per_run:
+            if ctx.stats["llm_calls"] >= (ctx.led.calls if ctx.led is not None else self.settings.max_llm_calls_per_run):
                 note = (
                     f"Run budget exhausted ({ctx.stats['llm_calls']} model calls);"
                     " stopping here."
@@ -1919,6 +1963,8 @@ class CrewRuntime:
         """
         from CortexOS.crew import compact as compact_mod
 
+        if self._led_in(space_id) is not None:
+            return  # each helper there reads its own last lines only, and what is put away would be the brief of another
         try:
             done = compact_mod.compact_space(
                 self.store,
@@ -1955,8 +2001,8 @@ class CrewRuntime:
         # Newest first: if a space somehow has two, the newest one is the live one.
         for run in reversed(self.store.runs_with_status("running")):
             run_id, space_id = run["id"], run["space_id"]
-            if run_id in self._runs:
-                continue
+            if run_id in self._runs or (run.get("stats") or {}).get("led"):
+                continue  # what code leads, that code goes on with: below
             for mark in self.store.tell_tool_marks(run_id):
                 note = self.store.add_message(space_id, "assistant", effects.told(mark["name"], _parse_mark(mark["args"])))
                 self.bus.emit(space_id, "message", {"message": note})
@@ -2039,6 +2085,8 @@ class CrewRuntime:
                     "woken": [a["name"] for a in woken],
                 }
             )
+        for go_on in self.after_restart:
+            go_on()
         return out
 
     # -- tools -------------------------------------------------------------
@@ -2513,9 +2561,15 @@ class CrewRuntime:
         fitted = bots.fit_specs(specs)
         if not bots.customer_mode():
             return fitted
+        if row is not None and (led := self._led_in(str(row.get("space_id") or ""))) is not None:
+            return led.fit(fitted, row)
         from CortexOS.crew import skills_store
 
         return skills_store.fit_specs(fitted, row, is_manager) if skills_store.serves(self.store) else fitted
+
+    def _led_in(self, space_id: str) -> Led | None:
+        ctx = self._runs.get(self._space_run.get(space_id, ""))
+        return ctx.led if ctx is not None else None
 
     def _has_effect(self, name: str, is_manager: bool, row: dict[str, Any]) -> bool:
         """Whether running it twice could matter. A tool that declares nothing has an effect."""
@@ -2651,6 +2705,10 @@ class CrewRuntime:
             if name in policy.GATED_TOOLS:
                 self._persist_tool(ctx, row, name, args, f"DENIED: {reason}")
             return f"DENIED: {reason}"
+        if bots.customer_mode() and (await self._asks_first(ctx, row, name, args)) != "approved":
+            text = "DENIED: operator denied. Do not try it another way. Go on with what does not need it, and say what was left out."
+            self._persist_tool(ctx, row, name, args, text)
+            return text
 
         if name == "netie_board":
             agent = row
@@ -2761,12 +2819,19 @@ class CrewRuntime:
             text = str(closed[-1]["content"]) if closed else f"Closed {canon}."
             return text
 
+        if ctx.led is not None and (heard := ctx.led.hear(row, name, args)) is not None:
+            text, over = heard
+            self._persist_tool(ctx, row, name, args, text)
+            if over:  # what it had to say is said in the fields: one more turn would only cost
+                raise _AgentFinished(text)
+            return text
+
         if name in {"ws_ls", "ws_read", "ws_write", "ws_edit", "ws_glob"}:
             from CortexOS.crew import workspace as ws_mod
 
             try:
                 ws = self._workspace_for(ctx, row, is_manager=is_manager)
-                if name in {"ws_write", "ws_edit"} and bots.customer_mode():
+                if name in {"ws_write", "ws_edit"} and bots.customer_mode() and not self._own_desk(ctx, row):
                     taken = self._claim_file(ctx.space_id, row["id"], str(args.get("path") or ""))
                     if taken:
                         raise ws_mod.WorkspaceError(
@@ -2803,7 +2868,7 @@ class CrewRuntime:
         if name == "table_calc" and bots.customer_mode():
             from CortexOS.crew import table_calc, workspace
 
-            ws = workspace.workspace_for(self.settings.data_dir, ctx.space_id)
+            ws = self._own_desk(ctx, row) or workspace.workspace_for(self.settings.data_dir, ctx.space_id)
             text = await asyncio.to_thread(table_calc.run, ws, str(args.get("sql") or ""))
             self._persist_tool(ctx, row, name, args, text)
             return text
@@ -2813,7 +2878,7 @@ class CrewRuntime:
 
             from CortexOS.crew import questions
 
-            who = (self.store.get_space(ctx.space_id) or {}).get("title") if is_manager else row.get("name")
+            who = (self.store.get_space(ctx.space_id) or {}).get("title") if is_manager else team_room.shown_name(row.get("name"))
             here = SimpleNamespace(settings=self.settings, store=self.store, bus=self.bus)
             text = questions.run_tool(here, ctx.space_id, str(who or "Helper"), args)
             self._persist_tool(ctx, row, name, args, text)
@@ -3167,6 +3232,18 @@ class CrewRuntime:
         text = (result.text or "").strip()
         return text or f"(empty result for {item.id})"
 
+    async def ask_once(self, ctx: RunContext, messages: list[dict[str, Any]], *, most: int = 4096) -> str:
+        """One question to the lead's model inside a run, without tools. It counts, and stops at the limit, like a helper's turn."""
+        if not await self._within_budget(ctx):
+            raise LLMError("the token limit of this job was reached")
+        lead = self.ensure_manager(ctx.space_id)
+        route = self._provider(ctx, self.store.get_space(ctx.space_id) or {}, lead)
+        got = await self._ask(route.model, messages, tools=None, api_base=route.api_base, timeout=self.settings.llm_timeout_s, max_tokens=most)
+        if got.prompt_tokens is None and got.completion_tokens is None:
+            got = replace(got, prompt_tokens=len(json.dumps(messages, default=str)) // 4, completion_tokens=len(got.text or "") // 4 + 1)
+        self._bump_stats(ctx, got, lead["id"])
+        return (got.text or "").strip()
+
     # -- customer coordination: one wait, one writer for a file, one budget ---------
 
     def _others_running(self, ctx: RunContext, row: dict[str, Any]) -> list[str]:
@@ -3177,9 +3254,9 @@ class CrewRuntime:
         return [str(r["name"]) for r in rows if r]
 
     async def _collect(
-        self, ctx: RunContext, row: dict[str, Any], timeout: float | None = None
+        self, ctx: RunContext, row: dict[str, Any], timeout: float | None = None, *, first: bool = False
     ) -> list[a2a.Envelope]:
-        """Wait until every running helper has reported, or one asks or the person writes."""
+        """Wait until every running helper has reported, or one asks or the person writes. ``first``: until anything is there."""
         box = self.switch.mailbox(row["id"])
         got = box.drain()
         loop = asyncio.get_running_loop()
@@ -3187,7 +3264,7 @@ class CrewRuntime:
         prev = (self.store.get_agent(row["id"]) or row).get("status")
         waiting = False
         try:
-            while not any(e.kind in {a2a.ASK, a2a.USER} for e in got):
+            while not any(first or e.kind in {a2a.ASK, a2a.USER} for e in got):
                 if not self._others_running(ctx, row) and box.empty():
                     break
                 if end is not None and loop.time() >= end:
@@ -3296,10 +3373,19 @@ class CrewRuntime:
     def _worktree_mode(self) -> bool:
         return self.sandbox_settings.teammate_workspace == TEAMMATE_WS_WORKTREE
 
+    def _own_desk(self, ctx: RunContext, row: dict[str, Any]) -> Any:
+        """The folder of its own that this helper works in, when the code that leads laid one out. Nobody else writes there."""
+        from CortexOS.crew import workspace as ws_mod
+
+        folder = ctx.led.desk(str(row["id"])) if ctx.led is not None else None
+        return ws_mod.SpaceWorkspace(folder) if folder is not None else None
+
     def _workspace_for(self, ctx: RunContext, row: dict[str, Any], *, is_manager: bool) -> Any:
         """The Manager writes the space base; in worktree mode a teammate writes its own worktree (#507)."""
         from CortexOS.crew import workspace as ws_mod
 
+        if (desk := self._own_desk(ctx, row)) is not None:
+            return desk
         if is_manager or not self._worktree_mode():
             return ws_mod.workspace_for(self.settings.data_dir, ctx.space_id)
         from CortexOS.crew import worktrees as wt_mod
@@ -3538,6 +3624,36 @@ class CrewRuntime:
 
     # -- confirm gate ------------------------------------------------------
 
+    async def _asks_first(self, ctx: RunContext, row: dict[str, Any], tool: str, args: dict[str, Any]) -> str:
+        """What a person wants to be asked about before this helper does it. Everything else is a yes already.
+
+        The rule belongs to the chat, so whoever the helper brings in asks too. It waits as long as it takes: the
+        person may read this on the phone an hour later.
+        """
+        decision, _why = decide_with_approvals((policy.ALLOW, ""), tool, approvals=self.ask_first.policy(ctx.space_id))
+        if decision == policy.ALLOW:
+            return "approved"
+        for old in self.store.pending_confirms(ctx.space_id):
+            # The same question from before a restart: nobody listens to it any more.
+            if old["id"] not in self._confirms and (old["run_id"], old["agent_id"], old["tool"], old["args"]) == (ctx.id, row["id"], tool, args):
+                self.bus.emit(ctx.space_id, "confirm", {"confirm": self.store.decide_confirm(old["id"], False)})
+        return await self._await_confirm(ctx, row, tool, args, wait_forever=True)
+
+    def allow_always(self, confirm_id: str, by: Any) -> dict[str, Any] | None:
+        """The third answer on a card: yes, and this helper need not ask about this kind of action again.
+
+        What else of the same kind waits in this chat goes on too: a second later it would not have been asked.
+        """
+        asked = self.store.get_confirm(confirm_id)
+        if asked is None or asked["status"] != "pending":
+            return asked
+        self.ask_first.put(asked["space_id"], asked["tool"], False, by)
+        row = self.decide_confirm(confirm_id, True)
+        for other in self.store.pending_confirms(asked["space_id"]):
+            if other["tool"] == asked["tool"]:
+                self.decide_confirm(other["id"], True)
+        return row
+
     async def _await_confirm(
         self,
         ctx: RunContext,
@@ -3574,8 +3690,9 @@ class CrewRuntime:
         self._confirms[confirm["id"]] = (event, holder)
         self.bus.emit(ctx.space_id, "confirm", {"confirm": confirm})
         try:
+            patience = ctx.led.patience(tool) if ctx.led is not None else None
             await asyncio.wait_for(
-                event.wait(), timeout=None if wait_forever else self.settings.confirm_timeout_s
+                event.wait(), timeout=None if wait_forever else patience or self.settings.confirm_timeout_s
             )
         except asyncio.CancelledError:
             # The helper was stopped: its question must not stay on the screen.
@@ -3673,7 +3790,33 @@ class CrewRuntime:
         for env in envs:
             if env.kind == a2a.ASK:
                 self._open_questions.setdefault(agent_id, {})[env.from_id] = env.id
+        self._say_read(agent_id, envs)
         return envs
+
+    def _say_read(self, agent_id: str, envs: list[a2a.Envelope]) -> None:
+        """The page shows what a person wrote as waiting until it is read, so it hears when that is."""
+        ids = [env.id for env in envs if env.kind == a2a.USER]
+        row = self.store.get_agent(agent_id) if ids else None
+        if row is not None:
+            self.bus.emit(row["space_id"], "read", {"ids": ids})
+
+    def _read_now(self, agent_id: str, seq: int) -> None:
+        box = self.switch.mailbox(agent_id)
+        had = box.snapshot()
+        box.covered(seq)
+        self._say_read(agent_id, [env for env in had if not box.holds(env.id)])
+
+    def read_waiting(self, space_id: str) -> str | None:
+        """Start a job for what a person wrote and nobody has read yet: at the end of a job, or by a press after a stop.
+
+        The new job reads it with the history. That is settled here, before the job has its first turn, so that nothing
+        can be taken back in between and leave it with no question to answer.
+        """
+        manager = self.ensure_manager(space_id)
+        if self._space_run.get(space_id) or not self.switch.mailbox(manager["id"]).has_kind(a2a.USER):
+            return None
+        self._read_now(manager["id"], self.store.max_seq(space_id))
+        return self._start_run(space_id, manager)
 
     def _busy_names(self, space_id: str, me: str) -> list[str]:
         """Teammates that are still expected to say something.
@@ -4088,6 +4231,7 @@ class CrewRuntime:
         agents = {a["id"]: a["name"] for a in self.store.list_agents(space_id)}
         out: list[dict[str, Any]] = []
         owed: dict[str, str] = {}
+        briefed = -1
         floor = self.store.compaction_floor(space_id)
         for m in self.store.list_messages(space_id, after=floor, limit=10_000):
             meta = m.get("meta") or {}
@@ -4105,6 +4249,8 @@ class CrewRuntime:
                     lead = a2a.lead_for(kind)
                     if kind == a2a.ASK:
                         owed[m["agent_id"]] = str(m["id"])
+                    if kind == a2a.BRIEF:
+                        briefed = len(out)
                     out.append({"role": "user", "content": f"[{lead} from {frm}] {a2a.quoted(kind, m['content'])}"})
                 elif m["agent_id"] == me:
                     owed.pop(m["to_agent_id"], None)
@@ -4117,6 +4263,8 @@ class CrewRuntime:
         if owed:
             self._open_questions.setdefault(me, {}).update(owed)
         tail = _openable(out[-limit:])
+        if bots.customer_mode() and 0 <= briefed < len(out) - limit:
+            tail = [out[briefed], *tail]  # after a long piece of work it still knows what it was asked for
         if not tail:
             stored_goal = str(row.get("goal_text") or "").strip()
             tail = [{"role": "user", "content": brief or stored_goal or "Report in."}]

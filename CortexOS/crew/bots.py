@@ -15,6 +15,7 @@ import asyncio
 import contextlib
 import copy
 import dataclasses
+import hashlib
 import json
 import logging
 import os
@@ -225,6 +226,10 @@ def fit_teammate(system: str, row: dict[str, Any]) -> str:
     # Inside a Netie room the task already carries the room (``netie_brain.HERE``) from its lead.
     if not customer_mode():
         return system
+    from CortexOS.crew import jobs_check
+
+    if own := jobs_check.charter(row):  # a step of a job, its checker or its judge
+        return own
     return (
         CUSTOMER_TEAMMATE_CHARTER
         + "\n\n"
@@ -239,6 +244,11 @@ def _north_star() -> str:
 
     star = north_star.for_helper()
     return "\n\n" + star if star else ""
+
+
+def page_of(store: CrewStore, space_id: str) -> str:
+    """The page a room belongs to when it is no chat. Empty for every chat, and outside customer mode."""
+    return BotStore(store).page_of(space_id) if customer_mode() else ""
 
 
 def taken_name(name: str, lead: str = "") -> bool:
@@ -288,10 +298,10 @@ def fit_specs(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "Comes back early when one of them asks you something."
             )
         out.append(spec)
-    from CortexOS.crew import company_app, netie_loop, questions
+    from CortexOS.crew import company_app, jobs, netie_loop, questions
 
     asks = [business_ask.SPEC] if business_ask.configured() else []
-    out = [*out, table_calc.SPEC, *asks, *company_app.specs(), *([questions.SPEC] if leads else [])]
+    out = [*out, table_calc.SPEC, *asks, *company_app.specs(), *([questions.SPEC, *jobs.specs()] if leads else [])]
     return netie_loop.fit_room(out, leads=leads) if netie_loop.in_room() else out
 
 
@@ -316,10 +326,18 @@ def fit_commands(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [r for r in rows if r.get("kind") in CUSTOMER_COMMANDS] if customer_mode() else rows
 
 
+def note_name(line: str) -> str:
+    """The file name of a note that a person wrote, in any language. Nobody reads it; the same line is the same note."""
+    return "note-" + hashlib.sha256(line.encode("utf-8")).hexdigest()[:12]
+
+
 def fit_command(parsed: Parsed) -> Parsed:
-    """Customer mode: a slash that is not on offer is ordinary text, not a command."""
+    """Customer mode: a slash that is not on offer is ordinary text, not a command. "/remember" takes a plain sentence."""
     if parsed.command and not fit_commands([parsed.command]):
         return dataclasses.replace(parsed, command=None, rest=parsed.text)
+    if customer_mode() and parsed.command and parsed.command.get("action") == "remember" and parsed.rest.strip():
+        line = " ".join(parsed.rest.replace("|", "/").split())
+        return dataclasses.replace(parsed, rest=f"{note_name(line)} | {line[:160]} | {line}")
     return parsed
 
 
@@ -411,7 +429,7 @@ class BotStore:
         self.store = store
         with store._lock:
             store._db.executescript(_SCHEMA)
-            for column in ("company", "room"):
+            for column in ("company", "room", "page"):
                 if sqlite_columns.add(store._db, "bot_profiles", column, "TEXT NOT NULL DEFAULT ''"):
                     store._db.commit()
 
@@ -446,7 +464,7 @@ class BotStore:
     def rooms(self, room: str) -> list[dict[str, Any]]:
         return self._read(
             "SELECT s.id, s.title, s.created_at FROM spaces s JOIN bot_profiles p ON p.space_id = s.id"
-            " WHERE p.room = ? AND s.archived = 0 AND p.company IN ('', ?) ORDER BY s.created_at, s.rowid",
+            " WHERE p.room = ? AND p.page = '' AND s.archived = 0 AND p.company IN ('', ?) ORDER BY s.created_at, s.rowid",
             (room, companies.current()),
         )
 
@@ -454,6 +472,18 @@ class BotStore:
         space_id = str(self.store.create_space(title)["id"])
         self.set_job(space_id, "")
         self._write("UPDATE bot_profiles SET room = ? WHERE space_id = ?", (room, space_id))
+        return space_id
+
+    # Rooms that are no chat: the helpers of a job work in one. ``page`` is where a person meets them, such as "jobs/ab12".
+
+    def page_of(self, space_id: str) -> str:
+        return str(self.profile(space_id).get("page") or "")
+
+    def make_page_room(self, title: str, page: str, room: str = "") -> str:
+        """``room``: the person it belongs to when it comes out of a private thread, or nothing."""
+        space_id = str(self.store.create_space(title)["id"])
+        self.set_job(space_id, "")
+        self._write("UPDATE bot_profiles SET room = ?, page = ? WHERE space_id = ?", (room, page, space_id))
         return space_id
 
     def bots(self) -> list[dict[str, Any]]:
@@ -467,7 +497,7 @@ class BotStore:
             " FROM spaces s LEFT JOIN bot_profiles p ON p.space_id = s.id"
             " LEFT JOIN messages m ON m.space_id = s.id AND m.seq = (SELECT MAX(seq) FROM messages"
             " x WHERE x.space_id = s.id AND x.role IN ('user', 'assistant'))"
-            " WHERE s.archived = 0 AND COALESCE(p.room, '') = '' AND (? OR COALESCE(p.company, '') IN ('', ?))",
+            " WHERE s.archived = 0 AND COALESCE(p.room, '') = '' AND COALESCE(p.page, '') = '' AND (? OR COALESCE(p.company, '') IN ('', ?))",
             (not customer_mode() or not companies.many_allowed(), companies.current()),
         )
         rows.sort(key=lambda r: (r["said_at"] or r["created_at"], r["ord"]), reverse=True)
