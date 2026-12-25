@@ -347,10 +347,12 @@
       const page = $("page"), x0 = e.clientX, y0 = e.clientY, top0 = page.scrollTop; let on_ = false, px = x0, py = y0, to = null, turn = 0;
       const aim = () => { const ws = [...this.el.querySelectorAll(".jb-wave[data-wave]")].map((w) => [Number(w.dataset.wave), w.getBoundingClientRect()]); let hit = null; for (const [i, r] of ws) { if (py < r.top + 6) { hit = { gap: i }; break; } if (py <= r.bottom - 6) { hit = { join: i }; break; } } return hit || { gap: ws.length }; };
       const paint = () => { for (const x of this.el.querySelectorAll(".is-aim")) x.classList.remove("is-aim"); if (to) this.el.querySelector(to.gap !== undefined ? `[data-gap="${to.gap}"]` : `[data-wave="${to.join}"]`)?.classList.add("is-aim"); };
-      const run = () => { if (!on_) return; const by = py > innerHeight - 90 ? 8 : py < 90 ? -8 : 0; if (by) page.scrollTop += by; el.style.transform = `translate(${px - x0}px, ${py - y0 + page.scrollTop - top0}px)`; const now = aim(); if (JSON.stringify(now) !== JSON.stringify(to)) { to = now; paint(); } turn = requestAnimationFrame(run); };
-      const move = (ev) => { px = ev.clientX; py = ev.clientY; if (!on_ && Math.hypot(px - x0, py - y0) > 6) { on_ = true; el.classList.add("is-held"); this.el.classList.add("is-moving"); run(); } if (on_) ev.preventDefault(); };
+      /* The step follows the hand at each move, and it lands where the hand lets go. A frame is only needed to scroll at the edges. */
+      const follow = () => { el.style.transform = `translate(${px - x0}px, ${py - y0 + page.scrollTop - top0}px)`; const now = aim(); if (JSON.stringify(now) !== JSON.stringify(to)) { to = now; paint(); } };
+      const run = () => { if (!on_) return; const by = py > innerHeight - 90 ? 8 : py < 90 ? -8 : 0; if (by) { page.scrollTop += by; follow(); } turn = requestAnimationFrame(run); };
+      const move = (ev) => { px = ev.clientX; py = ev.clientY; if (!on_ && Math.hypot(px - x0, py - y0) > 6) { on_ = true; el.classList.add("is-held"); this.el.classList.add("is-moving"); run(); } if (on_) { ev.preventDefault(); follow(); } };
       const end = (drop) => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", off); removeEventListener("keydown", esc, true); cancelAnimationFrame(turn); if (!on_) return; on_ = false; const block = (ev) => { ev.preventDefault(); ev.stopPropagation(); }; addEventListener("click", block, { capture: true, once: true }); setTimeout(() => removeEventListener("click", block, true), 0); this.el.classList.remove("is-moving"); const aimed = to; to = null; paint(); const done = drop && aimed ? this.place(key, aimed) : null; if (!done) { const was = el.style.transform; el.style.transform = ""; if (!Look.calm()) el.animate([{ transform: was }, { transform: "none" }], { duration: 200, easing: "ease-out" }); } el.classList.remove("is-held"); };
-      const up = () => end(true), off = () => end(false), esc = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); end(false); } }; addEventListener("pointermove", move, { passive: false }); addEventListener("pointerup", up); addEventListener("pointercancel", off); addEventListener("keydown", esc, true);
+      const up = (ev) => { px = ev.clientX; py = ev.clientY; if (on_) follow(); end(true); }, off = () => end(false), esc = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); end(false); } }; addEventListener("pointermove", move, { passive: false }); addEventListener("pointerup", up); addEventListener("pointercancel", off); addEventListener("keydown", esc, true);
     }
     /* A thread from each step to those that wait for it, where there is room to draw them. */
     wire() {
@@ -405,7 +407,7 @@
       this.head = h("header", { class: "head jb-head" }, h("div", {}, this.title, h("p", { class: "lead jb-lead" }, this.state, this.now, this.time), this.line), h("div", { class: "acts" }, this.stop, this.more));
       this.told = h("p", { class: "jb-told", role: "status", hidden: true }); this.heard = h("p", { class: "sr", role: "status" }); this.asks = h("div", { class: "jb-asks" }); this.odd = h("div", { class: "jb-odds" }); this.race = h("section", { class: "jb-racebox", "aria-label": "Tries" }); this.seen = h("div", { class: "jb-seen" }); this.words = h("div", { class: "jb-words" }); this.paper = new Paper((spot, now) => { this.spot = spot; if (now) this.comment(); else this.footer(); }); this.hint = h("p", { class: "mute small jb-hint" });
       this.res = h("section", { class: "jb-res", "aria-label": "Result" }, this.seen, this.words, this.paper.el, this.hint); this.plan = new Plan(this); this.rows = new Rows(this); this.steps = h("section", { class: "jb-steps", "aria-label": "Steps" }); this.about = h("section", { class: "jb-about" }); this.panel = new Panel(this);
-      this.left = h("div", { class: "jb-left" }); this.right = h("div", { class: "jb-right" }); this.main = h("div", { class: "jb-one" }, this.left, this.right); this.foot = h("footer", { class: "jb-foot", hidden: true }); this.parts = [this.head, this.heard, this.main, this.foot]; this.changeForm();
+      this.left = h("div", { class: "jb-left" }); this.right = h("div", { class: "jb-right" }); this.main = h("div", { class: "jb-one", onscroll: () => this.main.classList.toggle("is-over", this.main.scrollTop > 4) }, this.left, this.right); this.foot = h("footer", { class: "jb-foot", hidden: true }); this.parts = [this.head, this.heard, this.main, this.foot]; this.changeForm();
     }
     fits(r) { return jobOf(r.id) === this.id; }
     kept() { try { return JSON.parse(localStorage.getItem(KEPT + this.id) || "[]"); } catch { return []; } }
@@ -414,21 +416,25 @@
     async load(first) {
       if (this.reading) { this.again = true; return this.reading; }
       this.reading = (async () => { do { this.again = false; const n = this.pressed, j = await api("/jobs/" + enc(this.id)); if (n !== this.pressed) this.again = true; else { this.put(j, true); this.late(); } } while (this.again); })();
-      try { await this.reading; } catch (e) { if (first || e.status !== 404) throw e; this.end(); Co.said("This job is not here any more"); Co.go("jobs"); return; } finally { this.reading = null; }
+      try { await this.reading; } catch (e) { if (first || e.status !== 404) throw e; if (kit.here !== this || !open_(this)) return; this.end(); Co.said("This job is not here any more"); Co.go("jobs"); return; } finally { this.reading = null; }
     }
     /* A press that came too late says so together with the new plan, and once. */
     late() { const told = TOLD.get(this.id); if (!told) return; TOLD.delete(this.id); this.tell(this.job.state === "plan" ? told : "It has started already."); }
     start() {
-      this.off = on((x) => { if (!x.id || x.id === this.id) { clearTimeout(this.soon); this.soon = setTimeout(() => this.load().catch(() => {}), 160); } }); this.beat = setInterval(() => { if (doc.hidden || !this.job) return; this.rows.tick(); this.clock(); }, 10000); this.paper.start(); this.free = still($("page"), [this.foot, this.panel.form]);
+      this.off = on((x) => { if (!x.id || x.id === this.id) { clearTimeout(this.soon); this.soon = setTimeout(() => this.load().catch(() => {}), 160); } }); this.beat = setInterval(() => { if (doc.hidden || !this.job) return; this.rows.tick(); this.clock(); }, 10000); this.paper.start(); const free = [$("page"), this.main].map((x) => still(x, [this.foot, this.panel.form])); this.free = () => free.forEach((off) => off()); this.shape();
       this.wide = matchMedia("(max-width: 760px)"); this.high = new ResizeObserver(() => this.room()); for (const el of [this.foot, this.panel.form, this.head, $("page")]) this.high.observe(el); this.onWide = () => { this.bar(); this.box.dataset.step = this.step; }; this.wide.addEventListener("change", this.onWide); this.box.classList.add("page--job"); this.box.dataset.step = this.step; this.named(); Look.context({ kind: "job", id: this.id, name: this.job.title });
       once(this.head, () => { if (kit.here !== this) return; this.bar(); this.plan.wire(); this.aside(); this.room(); });
     }
-    end() { this.off?.(); this.free?.(); clearInterval(this.beat); clearTimeout(this.soon); this.paper.end(); this.plan.end(); this.high?.disconnect(); for (const k of ["--jb-foot", "--jb-top"]) doc.body.style.removeProperty(k); this.wide?.removeEventListener("change", this.onWide); }
+    end() { this.off?.(); this.free?.(); clearInterval(this.beat); clearTimeout(this.soon); this.paper.end(); this.plan.end(); this.high?.disconnect(); doc.body.style.removeProperty("--jb-foot"); this.wide?.removeEventListener("change", this.onWide); }
     get box() { return this.head.parentNode || this.main; }
-    /* The room between the head and the foot, for the drawer of a step and for a line that pops up: a title can have one line or five. */
+    /* Past its plan a job on a wide screen has a head and a foot that stand, and between them a place that scrolls (co-jobs.css). */
+    shape() { this.head.parentNode?.classList.toggle("is-run", !["planning", "plan"].includes(this.job.state)); }
+    get pane() { return getComputedStyle(this.main).overflowY === "auto" ? this.main : $("page"); }
+    top_() { this.pane.scrollTo({ top: 0, behavior: Look.calm() ? "auto" : "smooth" }); }
+    /* How high the foot is, for a line that pops up over it. */
     room() {
-      if (!this.main.isConnected) return; const el = [this.foot, phone() && this.panel.form].find((x) => x && x.offsetHeight), page = $("page"), end = page.getBoundingClientRect().bottom, set = (k, n) => doc.body.style.setProperty(k, Math.max(0, Math.round(n)) + "px");
-      set("--jb-foot", innerHeight - (el ? Math.min(end, el.getBoundingClientRect().top) : end)); set("--jb-top", this.main.getBoundingClientRect().top + page.scrollTop);
+      if (!this.main.isConnected) return; const el = [this.foot, phone() && this.panel.form].find((x) => x && x.offsetHeight), end = $("page").getBoundingClientRect().bottom;
+      doc.body.style.setProperty("--jb-foot", Math.max(0, Math.round(innerHeight - (el ? Math.min(end, el.getBoundingClientRect().top) : end))) + "px");
     }
     named() { doc.title = `${this.job.title} - Netie`; }
     async update(r, fresh) { this.named(); const s = stepOf(r.id); if (s !== this.step) this.open(s); if (fresh) await this.load(); }
@@ -458,7 +464,7 @@
     /* Where each part stands. The steps come first while they run, and beside the result when it is there. */
     place(j) {
       const plan = ["planning", "plan"].includes(j.state), run = ["working", "checking", "waiting"].includes(j.state), has = !this.res.hidden, left = [this.told, this.asks, this.odd, ...(plan || !has || run ? [this.steps] : []), this.race, ...(has ? [this.res] : [])], right = plan ? [this.about] : [this.panel.el, ...(has && !run ? [this.steps] : []), this.about];
-      const at_ = doc.activeElement; for (const [el, want] of [[this.left, left], [this.right, right]]) { const is = [...el.children]; if (is.length !== want.length || want.some((x, i) => x !== is[i])) el.replaceChildren(...want); } if (at_ !== doc.activeElement && this.main.contains(at_)) at_.focus({ preventScroll: true }); this.main.classList.toggle("is-plan", plan); this.main.classList.toggle("is-step", !!this.step && !this.panel.el.hidden);
+      const at_ = doc.activeElement; for (const [el, want] of [[this.left, left], [this.right, right]]) { const is = [...el.children]; if (is.length !== want.length || want.some((x, i) => x !== is[i])) el.replaceChildren(...want); } if (at_ !== doc.activeElement && this.main.contains(at_)) at_.focus({ preventScroll: true }); this.main.classList.toggle("is-plan", plan); this.shape(); this.main.classList.toggle("is-step", !!this.step && !this.panel.el.hidden);
     }
     keyed(el, items, key, make_) { const had = el.kept || new Map(), now = new Map(items.map((x) => [key(x), had.get(key(x)) || make_(x)])), want = [...now.values()]; el.kept = now; if (want.length !== el.children.length || want.some((x, i) => x !== el.children[i])) el.replaceChildren(...want); }
     told_(j) {
@@ -524,17 +530,17 @@
     async changed() { await this.load(); this.tell(this.job.state === "plan" ? CHANGED : "It has started already."); }
     async go() {
       if (this.begin.disabled || this.busy) return; this.busy = true; this.begin.disabled = true;
-      try { if (this.plan.open && await this.plan.done() === false) return; if (this.plan.last && !await this.plan.last) return; await Co.act(() => begin(this.job, (got) => { this.tell(""); this.put(got); if (!coarse()) this.steps.querySelector("[data-row]")?.focus({ preventScroll: true }); $("page").scrollTo({ top: 0, behavior: Look.calm() ? "auto" : "smooth" }); })); } finally { this.busy = false; this.footer(); }
+      try { if (this.plan.open && await this.plan.done() === false) return; if (this.plan.last && !await this.plan.last) return; await Co.act(() => begin(this.job, (got) => { this.tell(""); this.put(got); if (!coarse()) this.steps.querySelector("[data-row]")?.focus({ preventScroll: true }); this.top_(); })); } finally { this.busy = false; this.footer(); }
     }
     async change() { const words = this.ask_.value.trim(); if (!words || this.ask_.disabled) return; if (this.plan.last) await this.plan.last; const got = await this.act("change", { text: words }); if (got) { this.ask_.value = ""; grow(this.ask_); this.planFoot.classList.remove("has-words"); } }
-    async send() { const got = await this.act("notes", { notes: this.notes.map(({ step, file, where, text }) => ({ step, file, where, text })) }); if (!got) return; this.notes = []; this.list = false; this.keep(); this.paper.marks([]); this.footer(); const n = got.steps.filter((s) => s.state !== "done").length; this.tell(`Sent. ${Co.some(n, "step")} ${n === 1 ? "runs" : "run"} again, the rest stays.`); $("page").scrollTo({ top: 0, behavior: Look.calm() ? "auto" : "smooth" }); }
+    async send() { const got = await this.act("notes", { notes: this.notes.map(({ step, file, where, text }) => ({ step, file, where, text })) }); if (!got) return; this.notes = []; this.list = false; this.keep(); this.paper.marks([]); this.footer(); const n = got.steps.filter((s) => s.state !== "done").length; this.tell(`Sent. ${Co.some(n, "step")} ${n === 1 ? "runs" : "run"} again, the rest stays.`); this.top_(); }
     /* A small good moment: the marks close into one tick. Then what comes next. */
     async accept() {
       const got = await Co.act(() => post(`${enc(this.id)}/accept`)); if (!got) return; await this.close(); this.tell(""); this.put(got); this.state.querySelector(".jb-m")?.classList.add("is-new"); this.offer(true);
     }
     async close() {
       const ms_ = this.marks?.isConnected && !Look.calm() ? [...this.marks.querySelectorAll(".jb-m")] : [], to = this.state.querySelector(".jb-m")?.getBoundingClientRect(); if (!ms_.length || !to) return; const run = { duration: 240, easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" }; this.marks.classList.add("is-closing");
-      await Promise.all(ms_.map((m, i) => { const r = m.getBoundingClientRect(); return m.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${to.left + to.width / 2 - r.left - r.width / 2}px, ${to.top + to.height / 2 - r.top - r.height / 2}px)`, opacity: .2 }], { ...run, delay: i * 22 }).finished; })).catch(() => {}); this.marks = null; this.line.sees = null;
+      await Promise.race([new Promise((go) => setTimeout(go, 700)), Promise.all(ms_.map((m, i) => { const r = m.getBoundingClientRect(); return m.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${to.left + to.width / 2 - r.left - r.width / 2}px, ${to.top + to.height / 2 - r.top - r.height / 2}px)`, opacity: .2 }], { ...run, delay: i * 22 }).finished; }))]).catch(() => {}); this.marks = null;   /* a phone that goes dark ends no movement */ this.line.sees = null;
     }
     async offer(always) { const x = await following(this.id); if (kit.here !== this) return; this.then = x ? { title: x.title, open: x.open } : always ? { title: "" } : null; this.footer(); }
     menu() {
@@ -545,15 +551,20 @@
       if (e.key === "Escape") { if (this.saying) { this.saying = null; this.paper.hold(false); this.footer(); return true; } if (this.step) { this.shut(); return true; } if (this.spot?.el) { this.paper.choose(null); return true; } return false; }
       if (e.shiftKey && card && (e.key === "ArrowUp" || e.key === "ArrowDown")) { this.plan.shift(card.dataset.key, e.key === "ArrowUp" ? -1 : 1); return true; }
       if (/^[1-4]$/.test(e.key) && this.asks.firstChild?.press) return this.asks.firstChild.press(Number(e.key) - 1); if (k === "j" || k === "k") return walk(k === "j" ? 1 : -1);
+      /* The browser gives the keys that scroll to the page, and on a wide screen that one stands still. */
+      const by = { PageDown: .9, PageUp: -.9, " ": e.shiftKey ? -.9 : .9, Home: -1e4, End: 1e4 }[e.key]; if (by && this.pane === this.main && [doc.body, $("page")].includes(el)) { this.main.scrollTop += by * this.main.clientHeight; return true; }
       if (k === "s" && j.can.start) { this.go(); return true; } if (k === "a") { const b = (this.asks.firstChild || this.odd.firstChild)?.querySelector(".choice, .btn"); b?.focus(); b?.scrollIntoView({ block: "center" }); return !!b; } if (k === "c" && j.can.notes) { this.comment(); return true; } return false;
     }
   }
 
   /* ---- the page. What stands on it lives on while its own address changes ---- */
-  const jobOf = (id) => id.split("/")[0], stepOf = (id) => id.split("/").slice(1).join("/");
+  const jobOf = (id) => id.split("/")[0], stepOf = (id) => id.split("/").slice(1).join("/"), open_ = (page) => { const r = Co.route(); return r.page === "jobs" && page.fits(r); };
+  /* The shell can ask for a page twice while it opens, and the older answer can come last. Only the newest that is still meant
+     takes the place: else the one on screen would hear no bell, and the one that hears it would be seen by nobody. */
+  let asked = 0;
   Co.page("jobs", { title: "Jobs", icon: "trail", up: (r) => stepOf(r.id) ? "jobs/" + enc(jobOf(r.id)) : "jobs",
     get update() { return kit.here?.fits(Co.route()) ? (r, fresh) => kit.here.update(r, fresh) : undefined; },
-    async render(el, r) { handed(r); const mine = r.id ? new One(jobOf(r.id), stepOf(r.id)) : new All(r); await mine.load(true); if (Co.route().page !== "jobs") return; kit.here?.end(); kit.here = mine; Co.add(el, [mine.parts]); mine.start(); },
+    async render(el, r) { handed(r); const me = ++asked, mine = r.id ? new One(jobOf(r.id), stepOf(r.id)) : new All(r); await mine.load(true); if (me !== asked || !open_(mine)) return; kit.here?.end(); kit.here = mine; Co.add(el, [mine.parts]); mine.start(); },
     keys: (e) => kit.here?.keys(e) || false,
   });
   addEventListener("hashchange", () => { if (kit.here && Co.route().page !== "jobs") { kit.here.end(); kit.here = null; } });

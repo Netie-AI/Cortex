@@ -104,7 +104,7 @@ class Screen:
         return self.go(f"jobs/{getattr(self.world.made, name)}{'/' + step if step else ''}", wait)
 
     def until(self, js: str, arg: Any = None) -> None:
-        self.page.wait_for_function(js, arg=arg)
+        self.page.wait_for_function(js, arg=arg, polling=60)  # by the clock: a test can take the frames away
 
     def texts(self, selector: str) -> list[str]:
         return self.page.eval_on_selector_all(selector, "xs => xs.filter((x) => x.offsetParent).map((x) => (x.innerText || x.textContent).trim())")  # Safari has no innerText for a card that it has not drawn yet
@@ -141,13 +141,13 @@ class Screen:
         raise AssertionError(f"the page asked {len(held)} times, not {n}")
 
     @staticmethod
-    def answer(question: Any, job: str, body: dict[str, Any]) -> None:
+    def answer(question: Any, job: str, body: dict[str, Any], status: int = 200) -> None:
         """Answers what was asked about this job, the way it was asked. What came in the same packet is asked again alone."""
         asked = urlsplit(question.request.url)
         if not asked.path.endswith("/crew/pack"):
-            question.fulfill(json=body)
+            question.fulfill(status=status, json=body)
             return
-        mine = {"status": 200, "body": json.dumps(body), "headers": {"content-type": "application/json"}}
+        mine = {"status": status, "body": json.dumps(body), "headers": {"content-type": "application/json"}}
         lines = [json.dumps([n, mine if path.endswith(f"/jobs/{job}") else {"alone": True}]) for n, (_p, path) in enumerate(parse_qsl(asked.query))]
         question.fulfill(status=200, content_type="application/x-ndjson", body="\n".join(lines) + "\n")
 
@@ -554,6 +554,16 @@ def test_a_step_is_moved_by_keys_and_by_hand(world: World, open_: Any) -> None:
     assert page.locator(".jb-gap.is-aim").count() == 1 and page.locator(".jb-st.is-held").count() == 1
     page.mouse.up()
     s.until("() => document.querySelectorAll('.jb-wave').length === 3 && document.querySelector('.jb-st__t').textContent === 'A letter to our supplier'")
+    # as quickly as a hand can, and in a browser that has drawn nothing meanwhile: what counts is where the hand let go
+    page.evaluate("() => { " + NO_FRAME + " }")
+    grip, low = page.locator('[data-key="letter"] .jb-num').bounding_box(), page.locator('.jb-wave[data-wave="2"]').bounding_box()
+    page.mouse.move(grip["x"] + 12, grip["y"] + 12)
+    page.mouse.down()
+    page.mouse.move(grip["x"] + 30, grip["y"] + 30)
+    page.mouse.move(low["x"] + 40, low["y"] + low["height"] + 9)
+    assert page.locator('.jb-gap.is-aim[data-gap="3"]').count() == 1
+    page.mouse.up()
+    s.until("() => [...document.querySelectorAll('.jb-st__t')].at(-1).textContent === 'A letter to our supplier'")
     # and Escape puts it back
     grip = page.locator('[data-key="table"] .jb-num').bounding_box()
     sent = len(world.sent("plan"))
@@ -668,6 +678,54 @@ def test_an_old_answer_never_takes_a_press_back(world: World, open_: Any, way: s
     assert page.evaluate(running), "the card went back to the plans"
 
 
+#: A browser that draws nothing for a while: no frame comes, and nothing that was observed is told. So it was in Safari's engine.
+NO_FRAME = "window.requestAnimationFrame = () => 0; window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };"
+
+
+def test_an_older_answer_for_the_same_page_leaves_the_page_on_screen_alive(world: World, open_: Any) -> None:
+    """The shell can ask for a page twice while it opens, and the answers can come the other way round. The page that nobody sees
+    took the place of the one on screen, which heard no bell any more and was never fitted to its room."""
+    s, job = open_(), world.made.month
+    page = s.go("today", ".page--today")
+    s.quiet()
+    held = s.slow_line(job)
+    page.evaluate("(to) => { location.hash = to; }", f"#/jobs/{job}")
+    first = s.held(held, 1)
+    page.evaluate("() => { Co.refresh(); }")
+    second = s.held(held, 2)
+    second.continue_()
+    page.wait_for_selector(".jb-row")
+    first.continue_()
+    page.wait_for_timeout(300)
+    assert page.evaluate("Co.jobs.kit.here.head.isConnected"), "the one that is asked and told is not the one on screen"
+    page.unroute_all()
+    world.jobs.run(8)
+    s.until("() => !document.querySelector('.jb-row[data-key=stock]').innerText.includes('Comparing')")
+
+
+def test_a_job_that_is_gone_leads_nobody_away_from_the_one_they_opened_since(world: World, open_: Any) -> None:
+    s, gone = open_(), world.made.unsure
+    s.may_fail = True  # the browser writes a line for what is not there
+    page = s.job("unsure", ".jb-odd")
+    s.quiet()
+    held = s.slow_line(gone)
+    world.jobs.ring(world.row(gone))
+    question = s.held(held, 1)
+    s.job("race", '[data-k="jb-yes"]')
+    s.answer(question, gone, {"detail": "There is no job with that address."}, 404)
+    page.wait_for_timeout(500)
+    assert page.evaluate("location.hash") == f"#/jobs/{world.made.race}" and page.locator('[data-k="jb-yes"]').is_visible()
+
+
+def test_a_yes_never_waits_for_a_movement(world: World, open_: Any) -> None:
+    """A browser that draws nothing just now, such as a phone that went dark, does not end an animation either."""
+    s = open_(reduced_motion="no-preference")
+    s.page.add_init_script("Element.prototype.animate = () => ({ finished: new Promise(() => {}), cancel() {}, addEventListener() {} });")
+    page = s.job("ready", '[data-k="jb-yes"]')
+    page.click('[data-k="jb-yes"]')
+    page.wait_for_selector('.jb-foot[data-mode="then"]', timeout=5000)
+
+
 def test_a_plan_is_changed_in_words(world: World, open_: Any) -> None:
     s = open_()
     page = s.job("plan", ".jb-st")
@@ -690,7 +748,7 @@ def test_a_running_job_moves_without_a_flicker_and_leaves_the_scroll_alone(world
     row = page.locator('.jb-row[data-key="stock"]')
     assert "Comparing each product with its level" in row.inner_text() and "Sent back once: Grout was under its level and was not listed" in row.inner_text()
     assert "Waits for what to order and who pays late" in page.inner_text('.jb-row[data-key="page"]')
-    page.evaluate("() => { for (const r of document.querySelectorAll('.jb-row')) r.mine = r.dataset.key; document.querySelector('#page').scrollTop = 140; window.top0 = document.querySelector('#page').scrollTop; }")
+    page.evaluate("() => { for (const r of document.querySelectorAll('.jb-row')) r.mine = r.dataset.key; }")
     page.focus('[data-k="row-late"]')
     for _ in range(12):
         world.jobs.run(3)
@@ -701,14 +759,38 @@ def test_a_running_job_moves_without_a_flicker_and_leaves_the_scroll_alone(world
     assert page.inner_text(".jb-lead").startswith("Ready") and page.locator(".jb-res").is_visible()
 
 
-def test_scrolling_stays_where_the_person_left_it(world: World, open_: Any) -> None:
-    s = open_(size=SHORT)
+LOW = {"viewport": {"width": 1200, "height": 420}}
+
+
+@pytest.mark.parametrize(("size", "pane", "far"), [(SHORT, "#page", 200), (LOW, ".jb-one", 90)], ids=["phone", "laptop"])
+def test_scrolling_stays_where_the_person_left_it(world: World, open_: Any, size: dict[str, Any], pane: str, far: int) -> None:
+    """A phone scrolls the page. On a laptop the title and the foot stand, and what is between them scrolls."""
+    s = open_(size=size)
     page = s.job("month", ".jb-row")
-    page.evaluate("() => { document.querySelector('#page').scrollTop = 200; }")
+    page.evaluate("([pane, far]) => { document.querySelector(pane).scrollTop = far; }", [pane, far])
+    assert page.evaluate("(pane) => document.querySelector(pane).scrollTop", pane) == far
     for _ in range(5):
         world.jobs.run(3)
     page.wait_for_selector('.jb-row[data-key="stock"][data-st="done"], .jb-row[data-key="stock"][data-st="checking"]')
-    assert page.evaluate("document.querySelector('#page').scrollTop") == 200
+    assert page.evaluate("(pane) => document.querySelector(pane).scrollTop", pane) == far
+
+
+def test_the_keys_that_scroll_a_page_scroll_a_job_on_a_laptop(world: World, open_: Any) -> None:
+    """A browser gives them to the page that has the focus after a change of address, and that page stands still."""
+    s = open_(size=LOW)
+    s.go("jobs")
+    page = s.job("month", ".jb-row")
+    top = "document.querySelector('.jb-one').scrollTop"
+    s.until("() => document.activeElement.id === 'page'")
+    end = page.evaluate("(() => { const m = document.querySelector('.jb-one'); return m.scrollHeight - m.clientHeight; })()")
+    assert end > 100
+    for key, there in (("PageDown", f"{top} > 60"), ("PageUp", f"{top} === 0"), ("End", f"{top} > {end - 2}"), ("Home", f"{top} === 0"), (" ", f"{top} > 60"), ("Shift+ ", f"{top} === 0")):
+        page.keyboard.press(key.replace(" ", "Space"))
+        s.until(f"() => {there}")
+    page.focus('.jb-head button:has-text("Stop")')  # a button that has the focus keeps its keys
+    page.keyboard.press("Space")
+    page.wait_for_selector('.jb-row[data-key="stock"][data-st="stopped"]')
+    assert page.evaluate(top) == 0
 
 
 def test_a_press_beside_the_words_opens_the_card_and_the_row(world: World, open_: Any) -> None:
@@ -753,11 +835,14 @@ def test_a_step_opens_beside_the_job_and_can_be_told_something(world: World, ope
     assert page.evaluate("document.activeElement.dataset.k") == "row-stock" and page.evaluate("location.hash") == f"#/jobs/{world.made.month}"
 
 
+@pytest.mark.parametrize("drawn", [True, False], ids=["drawn", "nothing drawn yet"])
 @pytest.mark.parametrize("high", [900, 700])
-def test_the_drawer_of_a_step_ends_above_the_foot(world: World, open_: Any, high: int) -> None:
-    """Also under a title of several lines. The box to write in is at its end, and has to be seen."""
+def test_the_drawer_of_a_step_ends_above_the_foot(world: World, open_: Any, high: int, drawn: bool) -> None:
+    """Also under a title of several lines, and before the page could measure anything. The box to write in is at its end, and has to be seen."""
     world.row(world.made.ready)["title"] = "Slides for the sales meeting on Monday, with the figures of all three shops, what we have to order this week, who pays late, and what we do about it until the end of the month"
     s = open_(size={"viewport": {"width": 1200, "height": high}})
+    if not drawn:
+        s.page.add_init_script(NO_FRAME)
     for name, step in (("ready", "deck"), ("month", "stock")):
         page = s.job(name, ".jb-panel:not([hidden])", step=step)
         page.wait_for_timeout(200)
@@ -918,6 +1003,26 @@ def test_the_page_stays_where_it_is_while_somebody_types_in_the_foot(world: Worl
     page.keyboard.type(long)
     page.wait_for_timeout(150)
     assert page.evaluate("document.querySelector('#page').scrollTop") == 0
+
+
+def test_the_job_stays_where_it_is_while_somebody_types_beside_it(world: World, open_: Any) -> None:
+    """The same on a laptop, where the drawer of a step sticks to the top of what scrolls."""
+    s = open_(size={"viewport": {"width": 1200, "height": 560}})
+    top = "document.querySelector('.jb-one').scrollTop"
+    page = s.job("ready", ".jb-slides img", step="deck")
+    page.wait_for_selector(".jb-panel:not([hidden])")
+    for field in ('[data-k="p-say"]', '[data-k="jb-comment"]'):
+        if field == '[data-k="jb-comment"]':
+            page.click('[data-k="jb-say"]')
+            page.wait_for_selector(field)
+        stands = page.locator(".jb-panel").bounding_box()["y"]
+        page.evaluate("() => { document.querySelector('.jb-one').scrollTop = 90; }")
+        page.focus(field)
+        page.keyboard.type("Make it bigger, use the colours of the shop, and write the second line so that it can be read from the back of the room. ")
+        page.wait_for_timeout(150)
+        assert page.evaluate(top) == 90 and page.locator(".jb-panel").bounding_box()["y"] == stands, field
+        ends = page.evaluate("(x) => { const of = (s) => document.querySelector(s).getBoundingClientRect(); return [of(x).bottom, of('#page').bottom, of('.jb-panel').bottom, of('.jb-foot').top]; }", field)
+        assert ends[0] <= ends[1] and ends[2] <= ends[3], (field, ends)
 
 
 def test_a_comment_on_all_of_it_and_one_taken_back(world: World, open_: Any) -> None:
