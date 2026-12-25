@@ -6,7 +6,7 @@
    What a helper, a file or another app wrote goes in as text nodes only. */
 (() => {
   const { h, svg, btn, api } = Co, enc = encodeURIComponent, doc = document, $ = (id) => doc.getElementById(id), icon = Look.icon;
-  const { state: stateOf, line, next, on, make, WORD, kit } = Co.jobs, { phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn } = kit;
+  const { state: stateOf, line, on, make, WORD, kit } = Co.jobs, { phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn } = kit;
   /* What needs a width or a scroll waits until the shell has put the page on the screen. */
   const once = (el, fn, tries = 240) => requestAnimationFrame(() => el.isConnected ? fn() : tries && once(el, fn, tries - 1));
 
@@ -139,7 +139,7 @@
     steady(change) { const page = $("page"), top = page.getBoundingClientRect().top + 60, li = page.scrollTop > 60 && [...this.body.querySelectorAll("li[data-m]")].find((x) => x.getBoundingClientRect().bottom > top), was = li && li.getBoundingClientRect().top; change(); if (li?.isConnected) page.scrollTop += li.getBoundingClientRect().top - was; }
     keys(e) {
       const k = e.key.toLowerCase(), id = doc.activeElement?.closest?.("li[data-id]")?.dataset.id, press = (state) => { const j = (id && this.jobs.get(id)) || null, xs = [...this.jobs.values()].filter((x) => x.state === state), it = j?.state === state ? j : xs.length ? this.sorted("you", xs)[0] : null; if (!it) return false; const b = this.li.get(it.id)?.el.querySelector(".jb-card__d .btn"); b?.focus({ preventScroll: true }); b?.click(); return !!b; };
-      if (k === "b") { this.turn(); return true; } if (k === "j" || k === "k") return walk(k === "j" ? 1 : -1); if (k === "s") return press("plan"); if (k === "a") return press("needs_you"); if (k === "n") { next(); return true; } if (k === "/" && !this.bar.hidden) { this.find.focus(); return true; } return false;
+      if (k === "b") { this.turn(); return true; } if (k === "j" || k === "k") return walk(k === "j" ? 1 : -1); if (k === "s") return press("plan"); if (k === "a") return press("needs_you"); if (k === "/" && !this.bar.hidden) { this.find.focus(); return true; } return false;
     }
   }
   function walk(n, sel = "#page [data-row]") { const all = [...doc.querySelectorAll(sel)].filter((x) => x.offsetParent), i = all.indexOf(doc.activeElement?.closest?.("[data-row]")), to = all[i < 0 ? (n > 0 ? 0 : all.length - 1) : Math.max(0, Math.min(all.length - 1, i + n))]; to?.focus({ preventScroll: true }); (to?.closest("li, article") || to)?.scrollIntoView({ block: "nearest" }); return !!to; }
@@ -539,7 +539,7 @@
       if (e.key === "Escape") { if (this.saying) { this.saying = null; this.paper.hold(false); this.footer(); return true; } if (this.step) { this.shut(); return true; } if (this.spot?.el) { this.paper.choose(null); return true; } return false; }
       if (e.shiftKey && card && (e.key === "ArrowUp" || e.key === "ArrowDown")) { this.plan.shift(card.dataset.key, e.key === "ArrowUp" ? -1 : 1); return true; }
       if (/^[1-4]$/.test(e.key) && this.asks.firstChild?.press) return this.asks.firstChild.press(Number(e.key) - 1); if (k === "j" || k === "k") return walk(k === "j" ? 1 : -1);
-      if (k === "s" && j.can.start) { this.go(); return true; } if (k === "a") { const b = (this.asks.firstChild || this.odd.firstChild)?.querySelector(".choice, .btn"); b?.focus(); b?.scrollIntoView({ block: "center" }); return !!b; } if (k === "c" && j.can.notes) { this.comment(); return true; } if (k === "n") { next(); return true; } return false;
+      if (k === "s" && j.can.start) { this.go(); return true; } if (k === "a") { const b = (this.asks.firstChild || this.odd.firstChild)?.querySelector(".choice, .btn"); b?.focus(); b?.scrollIntoView({ block: "center" }); return !!b; } if (k === "c" && j.can.notes) { this.comment(); return true; } return false;
     }
   }
 

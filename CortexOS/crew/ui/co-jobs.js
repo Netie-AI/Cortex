@@ -10,7 +10,9 @@
      Co.jobs.make(text, {files, mode, room, about})   opens Jobs with the box filled. Nothing starts. Without a text the
                                      box is opened as it was left, for a plus or a "New job"
      Co.jobs.next()                  goes to the next thing that needs this person, or says "All clear"
-     Co.jobs.on(fn)                  fn({id, state}) when the bell rings, fn({}) when anything may have changed; gives back how to stop
+     Co.jobs.on(fn)                  fn({id, state}) when the bell rings, fn({}) when anything may have changed, fn({back: true}) when
+                                     somebody looks at the app again; gives back how to stop. It is one bell for the whole app: open
+                                     no second one. It rings at each thing a helper does, so ask for little then
 
    The same marks stand on a card, at the head of a job and in its plan: the plan is the progress. A tick is earned. A step has
    it from the checker, a job only from the person. What a helper, a file or another app wrote goes in as text nodes only. */
@@ -92,12 +94,15 @@
   const ring = (x) => { for (const fn of [...EARS]) fn(x); };
   function tune() {
     const want = EARS.size > 0 && !doc.hidden; if (!want) { bell?.close(); bell = null; clearInterval(slow); slow = 0; return; } if (bell) return;
-    const mine = bell = new EventSource("/crew/jobs/events"); slow ||= setInterval(() => ring({}), 25000);   /* in case the bell broke */
-    mine.addEventListener("job", (e) => { let x = {}; try { x = JSON.parse(e.data); } catch { /* then everything is looked at */ } ring(x); }); mine.addEventListener("resync", () => ring({})); mine.onopen = () => { wait = 1000; };
-    mine.onerror = () => { if (bell !== mine) return; mine.close(); bell = null; setTimeout(tune, wait); wait = Math.min(wait * 2, 30000); };
+    let rang = false; const mine = bell = new EventSource("/crew/jobs/events"); slow ||= setInterval(() => ring({}), 25000);   /* in case the bell broke */
+    mine.addEventListener("job", (e) => { let x = {}; try { x = JSON.parse(e.data); } catch { /* then everything is looked at */ } ring(x); }); mine.addEventListener("resync", () => ring({})); mine.onopen = () => { rang = true; wait = 1000; };
+    /* A line that broke, or a server that is just starting, is tried again. Who may not hear jobs at all does not knock again and again:
+       the bell gives no reason when it is refused, so the same address is asked once for its answer. */
+    mine.onerror = async () => { if (bell !== mine) return; const shut = !rang && mine.readyState === 2; mine.close(); bell = null; if (shut && await refused()) return; setTimeout(tune, wait); wait = Math.min(wait * 2, 30000); };
   }
+  async function refused() { const stop = new AbortController(); try { return (await fetch("/crew/jobs/events", { signal: stop.signal })).status === 403; } catch { return false; } finally { stop.abort(); } }
   const on = (fn) => { EARS.add(fn); tune(); return () => { EARS.delete(fn); tune(); }; };
-  doc.addEventListener("visibilitychange", () => { tune(); if (!doc.hidden && EARS.size) ring({}); });
+  doc.addEventListener("visibilitychange", () => { tune(); if (!doc.hidden && EARS.size) ring({ back: true }); });
 
   /* ---- a job as a card ---- */
   const at = (j) => "#/" + (j.open || "jobs/" + enc(j.id)), CHANGED = "The plan changed. This is the new one.", TOLD = new Map();
@@ -148,7 +153,7 @@
   /* here: what stands on the page of Jobs, the list or one job, while it is open */
   const kit = { here: null, hear: (read_at) => { skew = ms(read_at) - Date.now(); }, phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn };
   Co.jobs = { state: stateOf, line, next, on, make, WORD, kit };
-  for (const [k, t] of [["J", "The next one"], ["K", "The one before"], ["Enter", "Open it"], ["S", "Start"], ["A", "Answer"], ["C", "Comment"], ["N", "The next that needs you"], ["B", "Board or list"]]) Look.key(k, t, null, "Jobs");
+  for (const [k, t] of [["J", "The next one"], ["K", "The one before"], ["Enter", "Open it"], ["S", "Start"], ["A", "Answer"], ["C", "Comment"], ["B", "Board or list"]]) Look.key(k, t, null, "Jobs");
   /* The pages are fetched while nothing else happens, so the first press on Jobs does not wait for them. */
   addEventListener("load", () => setTimeout(() => (globalThis.requestIdleCallback || setTimeout)(() => Co.load?.("jobs").catch(() => {})), 2500), { once: true });
 })();

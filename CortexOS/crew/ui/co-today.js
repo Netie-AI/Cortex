@@ -90,21 +90,24 @@
         h("small", { class: "run__now" }, j.now || word(j.state)), h("time", { class: "run__at" }, took(j.started_at || j.made_at)));
     }), link(now.length > 3 ? `All jobs (${now.length})` : "All jobs", "#/jobs", "run__all"));
   }
-  /* A bell from the server says that a job changed. Home that is on screen reads it again; the bell carries no content. */
-  let bell = null;
+  /* The one bell of the app (Co.jobs.on) says that a job changed, and it is still while nobody looks. Home that is on screen reads
+     it again. Elsewhere only the numbers in the menu can differ, and only when a job came to another state: a helper at work rings
+     every few seconds, and each count asks every part. */
+  let bell = null, soon = 0; const was = new Map();
   function listen() {
-    if (bell || typeof EventSource === "undefined") return;
-    try { bell = new EventSource("/crew/jobs/events"); } catch { return; }
-    bell.addEventListener("job", () => { if (Co.route().page === "today") again(); else Co.count(); });
-    bell.onerror = () => { if (bell?.readyState === 2) bell = null; };
+    bell ||= Co.jobs?.on?.((x) => {
+      const other = x.id ? was.get(x.id) !== x.state : !!x.back; if (x.id) was.set(x.id, x.state); if (!other && !(x.id && Co.route().page === "today")) return;
+      if (other) { clearTimeout(soon); soon = 0; } soon ||= setTimeout(() => { soon = 0; if (Co.route().page === "today") again(); else Co.count(); }, other ? 250 : 1500);
+    });
   }
 
-  /* ---- Next: the next thing that needs this person, whatever kind it is. The server knows it (GET /crew/jobs/next); until it
-     answers, it is the first of Home's list. It is opened only when asked: after an answer it is offered, never opened. ---- */
-  const here = () => location.hash.replace(/^#\/?/, "").split("?")[0];
+  /* ---- Next: the next thing that needs this person, whatever kind it is. The server knows the jobs (GET /crew/jobs/next). When it
+     names none, or the one that is open already, it is the first of Home's list that leads elsewhere. It is opened only when
+     asked: after an answer it is offered, never opened. ---- */
+  const here = () => location.hash.replace(/^#\/?/, "").split("?")[0], isHere = (open) => (here() + "/").startsWith(open + "/");   /* a step of a job is that job */
   async function nextOne() {
-    try { const n = await api("/jobs/next"); if (n === null || n?.open) return n; } catch (e) { if (e.status === 0) throw e; }
-    const xs = await Co.today(), x = xs.find((y) => y.open && y.open !== here()) || null;
+    try { const n = await api("/jobs/next"); if (n?.open && !isHere(n.open)) return n; } catch (e) { if (e.status === 0) throw e; }
+    const xs = await Co.home.list(), x = xs.find((y) => y.open && !isHere(y.open)) || null;
     return x && { ref: x.ref, title: x.title, kind: String(x.ref || "").split("/")[0], open: x.open };
   }
   Co.next = {
