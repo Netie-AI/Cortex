@@ -193,7 +193,8 @@ def test_a_job_that_was_stopped_waits_for_nobody_whatever_the_checker_said(shop:
 
 def test_what_is_sent_back_runs_again_with_the_press_of_the_job_page(shop: Shop) -> None:
     shop.model.plans += ["no plan", "still none"]  # so it is one step
-    shop.model.verdicts = [call("verdict", passed=False, looked="each line", reasons=["One line has no source."])] * 3
+    # Three different reasons: with the same one twice it would be a person's turn after the second.
+    shop.model.verdicts = [call("verdict", passed=False, looked="each line", reasons=[r]) for r in ("The date is missing.", "The name is wrong.", "One line has no source.")]
     seen = shop.look(job := shop.run("One line for the sign at the door, please", "needs_you"))
     assert piece(seen, "odd")["reasons"] == ["One line has no source."] and piece(seen, "odd")["step"] == "", "one step is the whole job, so it is not named"
     got = press(shop.owner, seen, "no")

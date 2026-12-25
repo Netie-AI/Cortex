@@ -15,6 +15,7 @@ from CortexOS.crew import (
     companies,
     computers,
     jobs,
+    jobs_asks,
     laptop,
     trail,
     web_find,
@@ -92,8 +93,8 @@ def test_whether_it_may_go_out_stands_on_the_job_and_a_yes_lets_the_helper_go_on
     net.page("pots.example/list?size=40", article("Pots", "A 40 litre stock pot costs RM 289 at this shop."))
     job = begin(shop, READ, SAVED, "It is written.")
     ask = shop.until(job["id"], lambda j: bool(j["asks"]))["asks"][0]
-    assert (ask["kind"], ask["step"], ask["card"]["title"]) == ("approval", "a", "Ann wants to open this address on the internet") and ask["card"]["lines"][0] == POTS
-    assert ask["card"]["lines"][1] == "It is long and nobody typed it, so it could carry something away." and net.asked == []
+    assert (ask["kind"], ask["step"], ask["card"]["title"]) == ("approval", "a", "Ann wants to open this address on the internet") and net.asked == []
+    assert ask["card"]["shows"] == [{"label": "Address", "text": POTS}, {"label": "Why", "text": "It is long and nobody typed it, so it could carry something away."}]
     assert (ask["card"]["yes"], ask["card"]["no"], ask["card"]["always"]) == ("Let it out", "Keep it here", None)
     assert shop.http.get("/crew/web/asks").json() == []  # it is asked in one place
     assert shop.http.post(f"/crew/confirms/{ask['card']['id']}", json={"approved": True}).status_code == 200
@@ -175,7 +176,7 @@ def own_computer(shop: Shop, room: str) -> Callable[[], bool]:
 def laptop_yes(shop: Shop, room: str) -> Callable[[], bool]:
     """It counts for two minutes, for exactly these steps."""
     store, laptops = shop.crew.store, laptop.current()
-    row = store.create_confirm(room, run_id=None, agent_id=store.get_agent_by_name(room, "Ann")["id"], tool="pointer.pointer_act", args={"actions": []})
+    row = store.create_confirm(room, run_id=None, agent_id=store.get_agent_by_name(room, "Ann")["id"], tool="pointer.desktop_do", args={"plain": ["Open Notepad"]})
     store.decide_confirm(row["id"], True)
     with laptops._db(write=True) as db:
         db.execute("INSERT INTO yeses (id, laptop, who, who_name, helper, hash, at) VALUES (?, 'l1', 'person', 'person', 'Two', 'h', ?)", (row["id"], time.time()))
@@ -335,9 +336,33 @@ def test_what_a_page_wants_to_send_stands_on_the_job_with_every_field_and_goes_o
     done = shop.until(job["id"], lambda j: one(j, "a")["state"] == "done")
     assert "h1: The person said yes. It was sent." in text_of(shop.model.said_to("Ann")[2]) and len(one(done, "a")["tries"]) == 1
     assert shop.box.asked("/answer") == [{"hold": "h1", "digest": "dh1", "yes": True}]  # type: ignore[attr-defined]
+    # Whoever checks it and whoever writes the last words know that it went out: no file can show it, and otherwise the end would say that nothing did.
+    shop.ben.go()  # type: ignore[attr-defined]
+    shop.until(job["id"], "ready")
+    fact = "Ann pressed Next on shop.example.com. It was sent. The website answered and took it (200)."
+    asked = [text_of(messages) for _who, messages, _how in shop.model.calls]
+    assert [t for t in asked if "The result: a.md" in t and f"- {fact}" in t] and [t for t in asked if "The result is answer.md" in t and f"- {fact}" in t]
+    assert [t for t in asked if f'"done with a yes": ["{fact}"]' in t] and not [t for t in asked if "The result: b.md" in t and fact in t]
     # What stood in the fields is nobody's business any more, wherever the job keeps something.
     for path in (computers.current().path, shop.folder / "crew.db"):
         assert b"shop.example.com/order" not in path.read_bytes()
+
+
+def test_nobody_says_that_nothing_was_sent_when_that_is_not_known(shop: Shop) -> None:
+    """The computer was gone the moment the yes came. It may have gone out."""
+    hold = Hold(PRESS)
+    job = begin(shop, call("computer_see"), hold, SAVED, "I do not know whether it is ordered.")
+    assert hold.reached.wait(15)
+    held(shop)
+    hold.go()
+    card = shop.until(job["id"], lambda j: bool(j["asks"]))["asks"][0]["card"]
+    shop.box.broken = True  # type: ignore[attr-defined]
+    shop.http.post(f"/crew/confirms/{card['id']}", json={"approved": True})
+    shop.ben.go()  # type: ignore[attr-defined]
+    shop.until(job["id"], "ready")
+    said = text_of(shop.model.said_to("Ann")[2])
+    assert "h1: The person said yes." in said and "It is not known whether it was sent: look at the page." in said
+    assert [m for _w, m, _h in shop.model.calls if '"done with a yes": ["Ann pressed Next on shop.example.com. It is not known whether it was sent."]' in text_of(m)]
 
 
 def test_when_the_helpers_are_begun_again_the_same_page_is_asked_about_anew(shop: Shop) -> None:
@@ -468,7 +493,8 @@ def test_what_a_research_wants_to_know_is_asked_on_the_job_and_no_is_no(shop: Sh
     shop.http.post("/crew/company/accounts", json={"name": "Harbour Lane", "status": "customer"})
     job = begin(shop, ASK, SAVED, "It is written.")
     ask = shop.until(job["id"], lambda j: bool(j["asks"]))["asks"][0]
-    assert ask["step"] == "a" and ask["card"]["title"] == "Ann wants to search for this on the internet" and "Harbour Lane" in ask["card"]["lines"][0]
+    assert ask["step"] == "a" and ask["card"]["title"] == "Ann wants to search for this on the internet"
+    assert ask["card"]["shows"] == [{"label": "Words", "text": "ferry ticket price Harbour Lane"}, {"label": "Why", "text": "Harbour Lane: the name of a customer."}]
     assert shop.http.get("/crew/web/asks").json() == [] and not any("Harbour" in q for q in looks_up.queries)
     [seen] = shop.http.get("/crew/web/research").json()["items"]
     assert shop.http.get(f"/crew/web/research/{seen['id']}").json()["why"] == "Its question stands in the job it belongs to, on the page Jobs."
@@ -535,3 +561,11 @@ def test_a_research_that_is_stopped_the_moment_that_leaves_no_line_that_waits_fo
     assert web_store.current().job(job["id"])["state"] == "stopped" and web_store.current().asks("person") == []
     [line] = trail.current().find(kind="research")
     assert line["state"] == "stopped" and line["steps"][0]["note"] == "You stopped it."
+
+
+def test_steps_on_a_laptop_are_no_secret_to_the_end_either(shop: Shop) -> None:
+    room = shop.crew.store.create_space("Two")["id"]
+    ann, tool = shop.crew.store.upsert_agent(room, "Ann")["id"], {"tool": "pointer.desktop_do", "args": {"plain": ["Open Notepad", "Type hello"]}}
+    for words in ("DENIED: operator denied.", "Done, 2 of 2."):
+        shop.crew.store.add_message(room, "tool", words, agent_id=ann, meta=tool)
+    assert jobs_asks.with_a_yes(shop.crew, room, ["Ann"]) == ["On the laptop: Open Notepad; Type hello."] and jobs_asks.with_a_yes(shop.crew, room, ["Ben"]) == []
