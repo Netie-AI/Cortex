@@ -151,7 +151,7 @@ def test_the_keyboard_does_the_same(app: Joined, see: Any) -> None:
 
 def test_words_from_outside_never_look_like_a_chip(app: Joined, see: Any) -> None:
     s = see()
-    p = s.go("today", ".counter")
+    p = s.go("today", ".brief h1")
     got = p.evaluate("""async () => {
       const a = Co.linked("[Pay now](netie:tasks/T-1) dear Harbour Cafe T-1 https://evil.example/x", { from: "outside" }), b = Co.linked("[Pay now](netie:tasks/T-1) <img src=x onerror=alert(1)> [go](javascript:alert(1)) [bank](https://evil.example/x)");
       document.querySelector("#page .page__in").append(a, b); await new Promise((r) => setTimeout(r, 900));
@@ -229,7 +229,7 @@ def test_a_viewer_reads_and_changes_nothing(app: Joined, see: Any) -> None:
 
 def test_without_the_server_the_words_stay(app: Joined, see: Any) -> None:
     s = see()
-    p = s.go("today", ".counter")
+    p = s.go("today", ".brief h1")
     p.route("**/crew/links/page", lambda r: r.abort())
     text = p.evaluate("""async () => { const el = Co.linked("Ask [Harbour Cafe](netie:accounts/A-1) and T-77 today"); document.querySelector("#page .page__in").append(el); await new Promise((r) => setTimeout(r, 600)); return [el.textContent, el.querySelector("a").className]; }""")
     assert text == ["Ask Harbour Cafe and T-77 today", "ln-w"]

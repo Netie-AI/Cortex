@@ -117,11 +117,11 @@ def test_a_draft_that_comes_while_home_is_drawn_is_not_lost(tab: Any, office: tu
       late.items = real.items; Look.ready = late; Look.go = (...x) => { if (done) return go(...x); done = true;
         return new Promise((k) => { const wait = () => cards ? k() : setTimeout(wait, 50); wait(); }).then(() => { real(cards); return go(...x); }); }; });""")
     go(tab, office, "today", ".home__q")
-    tab.wait_for_selector(".q__g >> text=Ready for you", timeout=8000)
+    tab.wait_for_selector(".q__g >> text=Ready to send", timeout=8000)
 
 
 def test_the_number_beside_home_is_the_same_on_every_page(tab: Any, office: tuple[Office, str]) -> None:
-    go(tab, office, "today", ".q__g >> text=Ready for you")
+    go(tab, office, "today", ".q__g >> text=Ready to send")
     here = tab.locator(".q__b").count()
     go(tab, office, "customers", "#page .page--customers")
     _until(tab, f"document.querySelector('#railToday').textContent === '{here}'")
@@ -129,7 +129,7 @@ def test_the_number_beside_home_is_the_same_on_every_page(tab: Any, office: tupl
 
 def test_home_walks_does_and_takes_back(tab: Any, office: tuple[Office, str]) -> None:
     go(tab, office, "today", ".home__q")
-    tab.wait_for_selector(".q__g >> text=Ready for you")
+    tab.wait_for_selector(".q__g >> text=Ready to send")
     rows = tab.locator(".q__b").count()
     names = tab.locator(".q__b b").all_inner_texts()
     at = names.index("Send Bayu Resort the revised quote")
@@ -150,7 +150,7 @@ def test_home_walks_does_and_takes_back(tab: Any, office: tuple[Office, str]) ->
     tab.reload()
     tab.wait_for_selector(".home__hid >> text=1 thing put away until tomorrow")
     tab.wait_for_function("n => document.querySelectorAll('.q__b').length === n", arg=rows - 1)
-    tab.click(".home__hid >> text=Show again")
+    tab.click(".home__hid >> text=Show")
     tab.wait_for_function("n => document.querySelectorAll('.q__b').length === n", arg=rows)
 
 
@@ -237,7 +237,7 @@ def test_names_and_words_stay_text(tab: Any, office: tuple[Office, str]) -> None
     tab.wait_for_selector(".leafy--table")
     tab.wait_for_selector('.ms-part[data-part="uses"]')
     assert tab.locator(".ms img, .ms script").count() == 0 and tab.evaluate("window.broken") is None and HOSTILE in tab.inner_text(".ms-log")
-    go(tab, office, "today", ".counter")
+    go(tab, office, "today", ".q__b")  # the helpers are in Chat now; their questions are on Home
     tab.wait_for_timeout(300)
     assert tab.locator("#page img, #page script").count() == 0 and tab.evaluate("window.broken") is None
     o.w.ask("DELETE", f"/bots/{o.ids['bad']}")
@@ -279,7 +279,7 @@ def test_nothing_runs_off_a_smaller_screen(browser: Any, office: tuple[Office, s
 
 
 def test_less_motion_is_honoured_by_the_helpers_too(tab: Any, office: tuple[Office, str]) -> None:
-    go(tab, office, "today", ".counter .mate")
+    go(tab, office, "messages", ".ms-list .mate")  # the helpers stand in Chat, not on Home
     tab.evaluate("document.querySelectorAll('.mate').forEach((m) => m.set('working'))")
     tab.wait_for_timeout(200)
     # With less motion every change takes 1 ms. One of those can be caught while it runs; nobody sees it.

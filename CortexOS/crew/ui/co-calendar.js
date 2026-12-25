@@ -122,7 +122,7 @@
     ui.now(); ui.scroll = root.firstChild; if (!st.seq && st.may) root.append(hello()); return root;
   }
   /* The first time, when there is nothing at all. */
-  const hello = () => h("div", { class: "cl-hello" }, h("h2", {}, "Press a time to add the first event"), h("p", {}, coarse() ? "Or bring in what you have in another calendar." : "Drag down to make it longer. Or bring in what you have in another calendar."), h("div", { class: "acts" }, btn("Bring in a calendar file", bring), link("Let customers book", "#/calendar/pages", "btn")));
+  const hello = () => h("div", { class: "cl-hello" }, h("h2", {}, "Press a time to add the first event"), h("p", {}, coarse() ? "Or bring in what you have in another calendar." : "Drag down to make it longer, or import another calendar."), h("div", { class: "acts" }, btn("Bring in a calendar file", bring), link("Let customers book", "#/calendar/pages", "btn")));
   function many(at, list, title) { Look.menu(at, list.slice(0, 60).map((e) => ({ text: `${e.all_day ? "" : clock(e.a) + "  "}${e.hidden ? "Busy" : e.title}`, run: () => openCard(e, at) })), { title }); }
   function zoneBtn() {
     const own = Intl.DateTimeFormat().resolvedOptions().timeZone, home = st.set.zone; return h("button", { type: "button", class: "cl-zone", title: `Times are for ${city(st.tz)}`, "aria-label": `Times are for ${city(st.tz)}. Choose another clock`, onclick: async (e) => {

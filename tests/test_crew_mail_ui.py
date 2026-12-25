@@ -202,7 +202,7 @@ def test_several_at_once_shows_each_mail_and_sends_the_ticked_ones(site: Site) -
     page.wait_for_selector(".ml-row")
     has = lambda: page.evaluate("[...document.querySelectorAll('.ml-row')].map((r) => [r.querySelector('b').textContent, !!r.querySelector('.check'), r.querySelector('.ml-row__f em')?.textContent || ''])")  # noqa: E731
     before = {n: (c, t) for n, c, t in has()}
-    assert before["Priya Nair"] == (False, "Your choice") and before["Accounts"] == (False, "Check first") and before["Farid Osman"][0] is True
+    assert before["Priya Nair"] == (False, "Decide") and before["Accounts"] == (False, "Check first") and before["Farid Osman"][0] is True
     page.keyboard.press("x")  # the first one still has decisions, so the key does nothing
     page.click("text=Priya Nair")
     choose(page, "Yes, 30 Dec 10:30")

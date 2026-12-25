@@ -1,4 +1,4 @@
-"""One app, two editions, on a phone, a tablet and a desk: the short menu, All tools, the frame of a phone, a finger.
+"""One app, two editions, on a phone, a tablet and a desk: the short menu, More, the frame of a phone, a finger.
 
 The server is the whole real one (``crew_joined``) with one of everything in it. Every name is made up.
 """
@@ -116,11 +116,11 @@ def test_every_page_is_reachable_and_fits(open_: Any, edition: str, width: int) 
     page = open_(edition, width)
     menu = in_menu(page)
     if width == 390:
-        assert len(menu) == 5 and menu[-1] == "All tools", menu
+        assert len(menu) == 5 and menu[-1] == "More", menu
     elif edition == "business":
-        assert menu == ["Home", "Chat", "Mail", "Tasks", "Customers", "Warehouse", "Machines", "Numbers", "Files and docs", "All tools"], menu
+        assert menu == ["Home", "Chat", "Mail", "Tasks", "Customers", "Warehouse", "Machines", "Numbers", "Files and docs", "More"], menu
     else:
-        assert menu == ["Chat", "Today", "Tasks", "Calendar", "Notes", "Meetings", "Files", "All tools"], menu
+        assert menu == ["Chat", "Today", "Tasks", "Calendar", "Notes", "Meetings", "Files", "More"], menu
     pages = every(page)
     assert len(pages) > 20
     go(page, "tools")
