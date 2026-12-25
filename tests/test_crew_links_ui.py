@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -121,6 +122,7 @@ def test_rest_on_it_for_three_facts_and_do_something(app: Joined, see: Any) -> N
     company.live.create("notes", {"text": f"Then {task['id']} is next.", "account_id": app.has.cafe}, "Olga")
     s = see()
     p = s.go(f"customers/{app.has.cafe}", ".story .ln")
+    p.locator(".cl-of li").first.wait_for()  # the calendar part arrives after the story and moves it down
     chip = p.locator(".story .ln").get_by_text("Wash the blue van").first
     chip.hover()
     card = p.locator(".ln-card")
@@ -128,10 +130,10 @@ def test_rest_on_it_for_three_facts_and_do_something(app: Joined, see: Any) -> N
     assert card.locator(".ln-facts > div").count() == 3 and "Ben Member" in card.inner_text()
     s.shot("card-1366")
     card.get_by_role("button", name="Mark done").click()
-    p.locator(".story .ln[data-t='good']").first.wait_for()  # the chip on the page follows by itself
+    p.locator(".story .ln[data-t='good']", has_text="Wash the blue van").first.wait_for()  # the chip on the page follows by itself
     assert company.live.get("tasks", task["id"])["status"] == "done"
     p.evaluate("async (id) => { const t = await Co.api('/company/tasks/' + id); await Co.save('tasks', t, { status: 'waiting' }, 'x'); }", task["id"])  # any change of any part of the page
-    p.locator(".story .ln[data-t='wait']").first.wait_for(timeout=5000)
+    p.locator(".story .ln[data-t='wait']", has_text="Wash the blue van").first.wait_for(timeout=5000)
 
 
 def test_the_keyboard_does_the_same(app: Joined, see: Any) -> None:
@@ -150,7 +152,7 @@ def test_the_keyboard_does_the_same(app: Joined, see: Any) -> None:
 
 def test_words_from_outside_never_look_like_a_chip(app: Joined, see: Any) -> None:
     s = see()
-    p = s.go("today", ".counter")
+    p = s.go("today", ".brief h1")
     got = p.evaluate("""async () => {
       const a = Co.linked("[Pay now](netie:tasks/T-1) dear Harbour Cafe T-1 https://evil.example/x", { from: "outside" }), b = Co.linked("[Pay now](netie:tasks/T-1) <img src=x onerror=alert(1)> [go](javascript:alert(1)) [bank](https://evil.example/x)");
       document.querySelector("#page .page__in").append(a, b); await new Promise((r) => setTimeout(r, 900));
@@ -183,6 +185,71 @@ def test_at_in_a_note_writes_words_that_anybody_can_read(app: Joined, see: Any) 
     assert note.input_value() == f"Ask them about Two chest freezers ({app.has.freezer}) "
     p.locator("form.note-in button[type=submit]").click()
     p.locator(".story .ln").get_by_text("Two chest freezers").first.wait_for()
+
+
+def test_enter_takes_the_one_that_was_typed(app: Joined, see: Any) -> None:
+    """The list follows the letters a moment later. Enter pressed at once took the first one of the list before, and left the letters behind it."""
+    s = see()
+    p = s.go(f"customers/{app.has.north}", "[data-k=note]")
+    p.evaluate("(() => { const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/links/pick')) await new Promise((r) => setTimeout(r, 300)); return f(u, o); }; })()")
+    note = p.locator("[data-k=note]")
+    note.focus()
+    p.keyboard.type("Ask them about @")
+    p.locator(".dx-pop .dx-opt").first.wait_for()
+    assert "chest" not in p.locator(".dx-pop .dx-opt").first.inner_text(), "the first one is the right one already, so this shows nothing"
+    p.keyboard.type("chest")
+    p.keyboard.press("Enter")
+    app.until(lambda: note.input_value().endswith(") "))
+    assert note.input_value() == f"Ask them about Two chest freezers ({app.has.freezer}) "
+
+
+def test_the_at_list_comes_also_when_its_code_arrives_after_the_words(app: Joined, see: Any) -> None:
+    """The list is fetched when a note is first pressed. Somebody quick, or on a slow line, has typed the name before it is there."""
+    s, held = see(), []
+    s.page.route(re.compile(r"/b-docs-[0-9a-f]+\.js"), lambda r: held.append(r))
+    p = s.go(f"customers/{app.has.north}", "[data-k=note]")
+    note = p.locator("[data-k=note]")
+    note.focus()
+    p.keyboard.type("Ask them about @chest")
+    p.wait_for_timeout(400)
+    assert held, "the list's code was not asked for, so this test shows nothing"
+    assert not p.locator(".dx-pop").count()
+    for r in held:
+        r.continue_()
+    p.locator(".dx-pop").get_by_text("Two chest freezers").first.wait_for(timeout=8000)
+    p.keyboard.press("Enter")
+    assert note.input_value() == f"Ask them about Two chest freezers ({app.has.freezer}) "
+
+
+def test_a_snippet_goes_into_a_message_and_a_mail(app: Joined, see: Any) -> None:
+    """The page of the snippets says "in a doc or a message". No message and no mail took one."""
+    for name, text in (("opening", "We open at 8."), ("thanks", "Thank you, {name}.")):
+        ok(app.owner.post("/crew/docs/snippets", json={"name": name, "text": text}))
+    s = see()
+    p = s.go("messages/netie", ".ms-chat .nt-write textarea")
+    box = p.locator(".ms-chat .nt-write textarea")
+    box.click()
+    p.keyboard.type("Hello. ;tha")
+    p.locator(".dx-pop").get_by_text(";thanks").wait_for()
+    p.keyboard.press("Enter")
+    p.get_by_role("textbox", name="Name").fill("Aina")
+    p.get_by_role("button", name="Put it in").click()
+    app.until(lambda: box.input_value() == "Hello. Thank you, Aina.")
+    p.keyboard.type(" ;open")
+    p.locator(".dx-pop").get_by_text(";opening").wait_for()
+    p.keyboard.press("Enter")
+    app.until(lambda: box.input_value() == "Hello. Thank you, Aina. We open at 8.")
+    box.fill("")
+    s.go("mail/draft-" + str(ok(app.owner.post("/crew/mail/drafts", json={}))["id"]), "[data-k=change], .ml-area")
+    if not p.locator(".ml-area").count():
+        p.locator("[data-k=change]").click()
+    mail = p.locator(".ml-area")
+    mail.click()
+    p.keyboard.type("Good morning. ;open")
+    p.locator(".dx-pop").get_by_text(";opening").wait_for()
+    p.keyboard.press("Enter")
+    app.until(lambda: mail.input_value() == "Good morning. We open at 8.")
+    assert s.wrong == []
 
 
 def test_a_rename_and_a_change_come_to_a_page_that_is_open(app: Joined, see: Any) -> None:
@@ -228,7 +295,7 @@ def test_a_viewer_reads_and_changes_nothing(app: Joined, see: Any) -> None:
 
 def test_without_the_server_the_words_stay(app: Joined, see: Any) -> None:
     s = see()
-    p = s.go("today", ".counter")
+    p = s.go("today", ".brief h1")
     p.route("**/crew/links/page", lambda r: r.abort())
     text = p.evaluate("""async () => { const el = Co.linked("Ask [Harbour Cafe](netie:accounts/A-1) and T-77 today"); document.querySelector("#page .page__in").append(el); await new Promise((r) => setTimeout(r, 600)); return [el.textContent, el.querySelector("a").className]; }""")
     assert text == ["Ask Harbour Cafe and T-77 today", "ln-w"]

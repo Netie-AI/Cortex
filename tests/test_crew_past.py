@@ -43,7 +43,7 @@ UNSAFE = {
 @pytest.fixture()
 def made(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
-    monkeypatch.delenv("CREW_SIGNIN", raising=False)
+    monkeypatch.setenv("CREW_SIGNIN", "0")
     for module, name in ((company, "_store"), (activity, "_log"), (docs_store, "_CURRENT"), (find_index, "_CURRENT"), (outputs, "_CURRENT"), (docs_routes, "_KIT"), (past_work, "_CURRENT"), (north_star, "_CURRENT")):
         monkeypatch.setattr(module, name, None)
     yield app(tmp_path)
@@ -503,6 +503,7 @@ def people(made: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterat
     for name, role in (("ann", "member"), ("ben", "member"), ("vic", "viewer")):
         token = store.make_link(owner.id, role, name)["token"]
         who[name] = store.join(token, name.title(), f"{name}@x.example", "four plain words here")[0]
+    store.set_rights(who["vic"].id, money=True, activity=True)  # a viewer starts without them (test_crew_trust)
     for name, person in who.items():
         client = TestClient(gate, client=("127.0.0.1", 5000), base_url="http://127.0.0.1", headers={"sec-fetch-site": "same-origin"})
         client.cookies.set("crew_session", store.open_session(person)[0])

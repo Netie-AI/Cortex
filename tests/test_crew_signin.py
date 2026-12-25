@@ -106,8 +106,10 @@ def _paths(app: Any) -> set[str]:
 
 def test_off_is_as_before(env: pytest.MonkeyPatch, tmp_path: Path) -> None:
     env.setenv("CREW_SIGNIN", "0")
+    env.setenv("CREW_UI_PLAIN", "1")  # the files as written; the packed page has its own tests
     app = make(tmp_path)
-    assert not any("signin" in p or p == "/healthz" for p in _paths(app))
+    # only the line that says nobody is signed in, so the page need not ask twice
+    assert [p for p in _paths(app) if "signin" in p or p == "/healthz"] == ["/crew/signin/me"]
     assert all(m.cls is not signin.Gate for m in app.user_middleware)
     with TestClient(app) as c:
         assert c.get("/app").text == (UI / "app.html").read_text(encoding="utf-8")
@@ -119,6 +121,7 @@ def test_off_is_as_before(env: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(("value", "on"), [("", False), ("0", False), ("off", False), ("No", False), ("1", True), ("ture", True)])
 def test_a_slip_in_the_setting_closes_the_door(env: pytest.MonkeyPatch, value: str, on: bool) -> None:
+    env.delenv("CREW_AUDIENCE")  # not set and a customer's copy is on: tests/test_crew_access_holes.py
     env.setenv("CREW_SIGNIN", value)
     assert signin.enabled() is on
 
@@ -163,6 +166,16 @@ def open_doors(app: Any) -> set[tuple[str, str]]:
 
 
 ALLOWED = {(p, m) for m, p in signin.PUBLIC if not p.startswith("/crew/laptop/link/")}
+
+
+def test_reading_who_works_here_costs_no_password(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ten parts open the store only to read a name, and each time a whole password was worked out: two seconds on a small server."""
+    signin.SigninStore(tmp_path)
+    with monkeypatch.context() as m:
+        m.setattr(signin.hashlib, "scrypt", lambda *_a, **_k: pytest.fail("a password was worked out"))
+        assert signin.SigninStore(tmp_path).people() == []
+    monkeypatch.setattr(signin, "SCRYPT_N", signin.SCRYPT_N * 2)  # a dearer password: the stand-in costs as much, or a miss would be told by its time
+    assert signin.SigninStore(tmp_path)._nobody.split("$")[1] == str(signin.SCRYPT_N)
 
 
 def test_every_route_asks_for_a_session(app: Any) -> None:
@@ -263,7 +276,8 @@ def test_a_person_opening_a_page_is_shown_the_door_and_a_script_gets_a_code(app:
     c = visitor(app)
     page = c.get("/app", headers={"accept": "text/html"})
     assert page.status_code == 303 and page.headers["location"] == "/signin"
-    assert c.get("/", headers={"accept": "text/html"}).headers["location"] == "/signin?to=desk"
+    assert c.get("/", headers={"accept": "text/html"}).headers["location"] == "/signin"  # a customer's plain address is the app
+    assert c.get("/desk", headers={"accept": "text/html"}).headers["location"] == "/signin?to=owner"
     assert c.get("/crew/bots").json() == {"detail": "Please sign in."}
     assert c.get("/healthz").json() == {"ok": True}
 
@@ -643,7 +657,9 @@ def test_roles_on_every_route(app: Any) -> None:
             member.add("/".join(real.split("/")[:3]))
     parts = {"/crew/bots", "/crew/spaces", "/crew/confirms", "/crew/company", "/crew/gather", "/crew/outputs", "/crew/team",
              "/crew/schedule", "/crew/netie"}
-    assert parts <= viewer and viewer <= {*signin.PARTS, "/crew/activity", "/crew/health", "/crew/signin"}
+    assert parts <= viewer and viewer <= {*signin.PARTS, "/crew/activity", "/crew/health", "/crew/signin", "/crew/pack", "/crew/bells"}  # pack and bells ask each address in them through this same gate
+    line = f"/crew/bells/{'a' * 24}"  # what a tab listens to is said anew with a PUT, and changes nothing
+    assert signin.may("viewer", "PUT", line) and not signin.may("viewer", "POST", line) and not signin.may("viewer", "PUT", line + "/x")
     assert parts <= member and member <= {*signin.PARTS, *signin.MEMBER_PARTS, "/crew/signin"}
 
 
@@ -673,14 +689,17 @@ def test_what_each_role_may_do_in_the_parts() -> None:
 def test_every_page_of_the_app_opens_for_a_member_and_a_viewer(app: Any) -> None:
     """The addresses that the app's own files ask for when a page opens."""
     owner = owner_of(app)
-    for who in (join(app, owner, "member", "Mei Tan"), join(app, owner, "viewer", "Ravi Nair")):
+    member, viewer = join(app, owner, "member", "Mei Tan"), join(app, owner, "viewer", "Ravi Nair")
+    # A viewer starts without Money and Activity log (test_crew_trust.py); with both on, every page opens.
+    assert owner.patch(f"/crew/signin/people/{me(viewer)['id']}", json={"money": True, "activity": True}).status_code == 200
+    for who in (member, viewer):
         for path in ("/app", "/app.js", "/shell.js", "/look.css", "/co-netie.js", "/signin-app.js", "/art/icon-192.png", "/crew/bots", "/crew/bots/status",
                      "/crew/bots/templates", "/crew/company/today", "/crew/company/accounts", "/crew/company/history", "/crew/schedule", "/crew/gather",
                      "/crew/gather/services", "/crew/netie/cards", "/crew/netie/known", "/crew/netie/limits", "/crew/netie/routines",
                      "/crew/outputs/files", "/crew/activity"):
             assert who.get(path).status_code == 200, path
         assert who.get("/", headers={"accept": "text/html"}).headers["location"] == "/app"
-    assert "signin-app.js" in owner.get("/").text and "frame-ancestors" in owner.get("/app").headers["content-security-policy"]
+    assert "signin-app.js" in owner.get("/desk").text and "frame-ancestors" in owner.get("/app").headers["content-security-policy"]
 
 
 def test_a_care_door_is_reached_with_its_code_and_no_session(app: Any) -> None:
@@ -947,15 +966,33 @@ def test_the_pages_are_ascii_and_never_write_markup() -> None:
             assert bad not in text, f"{name} uses {bad}"
 
 
-def test_the_app_pages_learn_who_is_signed_in_only_when_it_is_on(app: Any) -> None:
+def test_the_app_pages_learn_who_is_signed_in_only_when_it_is_on(env: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    env.setenv("CREW_UI_PLAIN", "1")  # the files as written; the packed page has its own tests
+    app = make(tmp_path)
     owner = owner_of(app)
-    for path in ("/app", "/"):
+    for path in ("/app", "/desk"):
         assert '<script src="/signin-app.js"></script>' in owner.get(path).text
     assert owner.get("/signin-app.js").status_code == 200
     for asset in re.findall(r'(?:src|href)="(/[^"]+)"', visitor(app).get("/signin").text):
         assert visitor(app).get(asset).status_code == 200, asset
 
 
+def test_a_phone_can_put_the_app_on_its_home_screen_before_anybody_signed_in(app: Any) -> None:
+    """The phone asks for the name and the pictures without the session. With a 401 there, an iPhone keeps a bare bookmark: no screen
+    of its own and no messages. There is nothing of the company in them."""
+    door = visitor(app)
+    got = door.get("/app.webmanifest")
+    assert got.status_code == 200 and got.json()["display"] == "standalone" and got.json()["name"] == "Netie"
+    for icon in {i["src"] for i in got.json()["icons"]} | {"/art/icon-180.png"}:
+        assert door.get(icon).status_code == 200 and door.get(icon).headers["content-type"] == "image/png", icon
+    page = door.get("/signin").text
+    assert 'rel="manifest" href="/app.webmanifest"' in page and 'rel="apple-touch-icon"' in page
+    assert door.get("/app").status_code in {302, 303, 307, 401} and door.get("/art/../app.js").status_code in {302, 303, 307, 401, 404}
+
+
 def test_install_is_what_covers_the_app(env: pytest.MonkeyPatch, tmp_path: Path) -> None:
     env.setattr(signin_routes, "install", lambda app, crew: None)
-    assert TestClient(make(tmp_path)).get("/crew/bots").status_code == 200
+    open_ = TestClient(make(tmp_path))
+    assert open_.get("/crew/spaces").status_code == 200
+    # a page that shows each person their own things asks for the person itself, so it stays shut even then
+    assert open_.get("/crew/bots").status_code == 401

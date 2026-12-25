@@ -51,6 +51,25 @@
       img.addEventListener("error", () => { box.replaceChildren(drawn()); }, { once: true }); box.append(img, h("div", { class: "ck-deck__do" }, btn("Back", () => go(at - 1), { class: "btn--small" }), say, btn("Next", () => go(at + 1), { class: "btn--small" }))); go(0); return [box, fileLine(p.file)];
     },
     page(p) { const frame = h("iframe", { class: "ck-frame", src: p.src, title: `${p.title}, as it will look`, sandbox: "allow-scripts allow-forms allow-modals", referrerpolicy: "no-referrer" }); return [h("div", { class: "switch only-wide ck-size", role: "group", "aria-label": "Size" }, [["", "On a screen"], ["phone", "On a phone"]].map(([v, t]) => h("button", { type: "button", "aria-pressed": String(!v), onclick: (e) => { frame.dataset.size = v; for (const b of e.target.parentNode.children) b.setAttribute("aria-pressed", String(b === e.target)); } }, t))), frame]; },
+    /* ---- a job (check_job.py), in the words and the shapes of its own page ---- */
+    asked(p) {   /* three lines of it, in any script; how many that is only the page knows */
+      const q = p.text && h("blockquote", { class: "ck-asked is-cut" }, p.text), all = h("button", { type: "button", class: "plain small", hidden: true, onclick: () => { q.classList.remove("is-cut"); all.remove(); } }, "Show all of it");
+      if (q) requestAnimationFrame(() => { all.hidden = q.scrollHeight <= q.clientHeight + 2; }); return [q, all, p.files.length > 0 && h("p", { class: "mute small ck-with" }, icon("clip"), " ", and(p.files))];
+    },
+    race(p) { return [h("p", { class: "jb-race__w" }, h("b", {}, `${p.tried} tried. ${p.who ? p.who + " was picked. " : ""}`), p.why)]; },
+    checked(p) { return [Co.jobs.kit.checks(p.looked && { state: "passed", looked: p.looked }, p.back, p.last)]; },
+    odd(p) { return [Co.jobs.kit.odd(p, p.step && h("p", { class: "jb-odd__s" }, h("b", {}, p.step)))]; },
+    broke(p) { return p.lines.map((x) => h("p", { class: "ck-broke" }, x.text, x.of && h("small", {}, x.of))); },
+    /* What stands in one box runs side by side; a thread leads to what comes after it. */
+    plan(p) {
+      const K = Co.jobs.kit, li = (s) => h("li", {}, p.race ? h("span", { class: "q__i" }, icon("trail")) : K.face(s.who, 32, "still", "down"), h("div", {}, h("b", {}, s.title), h("small", {}, p.race ? "Two or three try" : s.who.name), s.brief && s.brief !== s.title && h("p", {}, s.brief)));
+      return [h("div", { class: "ck-plan" }, K.waves(p.steps).flatMap((w, i) => [i > 0 && h("i", { "aria-hidden": "true" }), h("ul", { "aria-label": i ? "Then" : "First" }, w.map(li))]))];
+    },
+    /* The files themselves, in the viewer of the job page. Its code comes later than this page; without it there are the names. */
+    files(p) {
+      const box = h("div", { class: "ck-files" }, Look.skeleton(4)), names = () => box.replaceChildren(...p.files.map((f) => fileLine({ name: f.name, url: f.url || `/crew/bots/${enc(p.room)}/file?path=${enc(f.path)}` })));
+      Promise.resolve(Co.load?.("jobs")).then(() => { const paper = new Co.jobs.kit.Paper(null); paper.put(p.room, p.files, p.at); box.replaceChildren(paper.el); }).catch(names); return [box];
+    },
     film(p) { return [h("video", { class: "ck-film", src: p.src, poster: p.still || null, controls: true, playsinline: true, preload: "metadata", "aria-label": p.title })]; },
   };
   const fileLine = (f) => h("p", { class: "ck-file" }, icon("file"), h("a", { href: f.url, download: f.name }, f.name));
@@ -99,13 +118,14 @@
     for (let n = 0; n < 24 && Co.netie && !Look.ready.heard; n++) await new Promise((r) => setTimeout(r, 50)); Look.ready.heard = true;
     const xs = await Co.home.list(), company = NetieCompany.head()["x-netie-company"] || ""; if (!last()) return;
     if (!S || fresh || S.company !== company) S = { list: [], at: 0, beyond: 0, company, began: new Date().toISOString(), before: [] };
-    const known = new Map(S.list.map((e) => [e.id, e])), now = new Set(xs.map((x) => x.id));
-    for (const x of xs) { const e = known.get(x.id); if (!e) S.list.push(entry(x)); else { e.x = x; if (e.state === "gone" && !e.look?.over) e.state = ""; } }
+    /* A job has another name on the list for each state, so its result comes again after its plan was answered here. While it is not answered it keeps its place. */
+    const here = cur(), known = new Map(S.list.map((e) => [e.id, e])), open = new Map(S.list.filter((e) => e.ref && !e.state).map((e) => [e.ref, e])), now = new Set(xs.map((x) => x.id));
+    for (const x of xs) { const e = known.get(x.id) || open.get(x.ref); if (!e) S.list.push(entry(x)); else { e.id = x.id; e.x = x; if (e.state === "gone" && !e.look?.over) e.state = ""; } }
     /* what somebody else answered meanwhile is not waiting any more; what was answered here stays, for the end */
-    S.list = S.list.filter((e) => e.state || now.has(e.id) || e === cur()); S.beyond = xs.beyond || 0; S.lost = xs.lost || [];
-    if (S.at >= S.list.length) S.at = Math.max(0, S.list.length - 1);
+    S.list = S.list.filter((e) => e.state || now.has(e.id) || e === here); S.beyond = xs.beyond || 0; S.lost = xs.lost || []; S.at = Math.max(0, S.list.indexOf(here));
   }
   const cur = () => S?.list[S.at], waits = () => S.list.filter((e) => !e.state), total = () => S.list.length + S.beyond;
+  const placed = (ref) => { const i = S.list.findIndex((e) => e.ref === ref && !e.state); return i < 0 ? S.list.findIndex((e) => e.ref === ref) : i; };
   function seek(from, by) { const n = S.list.length; for (let k = 0, i = from; k < n; k++, i = (i + by + n) % n) if (!S.list[i].state) return i; return -1; }
   async function load(e, { again } = {}) {
     if (!e.ref) { e.look = { ref: "", plain: true, say: e.x.title, state: "waiting" }; return e.look; }
@@ -116,6 +136,12 @@
 
   /* ---- drawing ---- */
   const face = (l, x) => { const w = l?.who || "", b = Co.isHelper(w) && Co.home.helper(bare(w)); if (l && w === "Netie" && l.kind !== "run") return Look.face("ready", { size: 30 }); if (b) return Look.who(b, { size: 32, state: "waiting" }); try { return typeof x.who === "function" ? x.who() : x.who; } catch { return h("span", { class: "q__i" }, icon("check1")); } };
+  const and = (xs) => Co.jobs.kit.and(xs);
+  /* Several who did it: their faces and their names. */
+  function team(l) {
+    const xs = [...new Map(l.team.map((w) => [w.id || w.name, w])).values()], some_ = xs.length > 3 ? 2 : 3;
+    return [h("span", { class: "jb-faces", "aria-hidden": "true" }, xs.slice(0, some_).map((w) => Co.jobs.kit.face(w, 32, "still", "down"))), and([...xs.slice(0, some_).map((w) => w.name), ...(xs.length > some_ ? [`${xs.length - some_} more`] : [])])];
+  }
   function frame() {
     ui = { top: h("header", { class: "ck-top" }), main: h("section", { class: "ck-main", tabindex: "-1", "aria-live": "polite" }), side: h("aside", { class: "ck-side", "aria-label": "Details" }), foot: h("footer", { class: "ck-do" }), last: h("p", { class: "ck-last", role: "status", hidden: true }) };
     ui.root = h("div", { class: "ck" }, ui.top, ui.last, h("div", { class: "ck-body" }, ui.main, ui.side), ui.foot); return ui.root;
@@ -126,12 +152,13 @@
   }
   const loading = () => { ui.drawn = null; ui.main.replaceChildren(Look.skeleton(4)); ui.side.replaceChildren(); ui.foot.replaceChildren(); };
   async function show(i, { note = "", again = false, way = 1 } = {}) {
-    if (i < 0) return finish(); S.at = i; armed = ""; const e = cur(), me = ui, was = again && !note && ui.drawn === e ? e.look : null; e.note = note || e.note; top(); if (!e.look || again || !e.look.plain) { const t = setTimeout(() => { if (ui === me && cur() === e && !e.look) loading(); }, 160); let l; try { l = await load(e, { again }); } catch (x) { clearTimeout(t); if (ui !== me || cur() !== e) return; ui.drawn = null; ui.main.replaceChildren(h("div", { class: "blank" }, h("h2", {}, x.status === 0 ? "No connection" : "This could not be read just now"), h("p", { class: "mute" }, x.message), btn("Try again", () => show(S.at, { again: true }), { class: "btn--main" }))); ui.side.replaceChildren(); foot(e, null); return; } clearTimeout(t); if (ui !== me || cur() !== e) return; if (l.state === "over") e.state = "gone"; if (was?.seal && was.seal === l.seal && was.state === l.state) { look(); return; } /* read again and the same: what is on the screen stays, with its line and its place */ }
-    draw(e, way); history.replaceState(null, "", "#/check" + (e.ref ? "?at=" + enc(e.ref) : "")); ahead(); look();
+    if (i < 0) return finish(); ui.end = false; ui.root.classList.remove("is-end"); S.at = i; armed = ""; const e = cur(), me = ui, was = again && !note && ui.drawn === e ? e.look : null; e.note = note || e.note; top(); if (!e.look || again || !e.look.plain) { const t = setTimeout(() => { if (ui === me && cur() === e && !e.look) loading(); }, 160); let l; try { l = await load(e, { again }); } catch (x) { clearTimeout(t); if (ui !== me || cur() !== e) return; ui.drawn = null; ui.main.replaceChildren(h("div", { class: "blank" }, h("h2", {}, x.status === 0 ? "No connection" : "This could not be read just now"), h("p", { class: "mute" }, x.message), btn("Try again", () => show(S.at, { again: true }), { class: "btn--main" }))); ui.side.replaceChildren(); foot(e, null); return; } clearTimeout(t); if (ui !== me || cur() !== e) return; if (l.state === "over") e.state = "gone"; if (was?.seal && was.seal === l.seal && was.state === l.state) { look(); return; } /* read again and the same: what is on the screen stays, with its line and its place */ }
+    draw(e, way); Co.address("check" + (e.ref ? "?at=" + enc(e.ref) : "")); ahead(); look();
   }
   function draw(e, way = 1) {
     const l = e.look, x = e.x; ui.drawn = e; e.at_ = performance.now(); top(); ui.root.dataset.kind = l.kind || "plain"; ui.root.classList.toggle("is-over", l.state === "over");
-    const body = h("div", { class: "ck-in" }, h("div", { class: "ck-who" }, face(l, x), h("p", {}, h("b", {}, l.kind === "task" || l.kind === "deal" ? x.line || "Your own work" : l.asked?.outside || who(l.who || x.title)), l.at && h("span", {}, when(l.at)))), h("h1", { "data-record": "" }, l.say || x.title), e.note && h("p", { class: "ck-say", role: "alert" }, e.note));
+    const by = l.team?.length ? team(l) : [face(l, x), l.kind === "task" || l.kind === "deal" ? x.line || "Your own work" : l.asked?.outside || who(l.who || x.title)];
+    const body = h("div", { class: "ck-in" }, h("div", { class: "ck-who" }, by[0], h("p", {}, h("b", {}, by[1]), l.at && h("span", {}, when(l.at))), l.job && Co.jobs.state(l.job)), h("h1", { "data-record": "" }, l.say || x.title), e.note && h("p", { class: "ck-say", role: "alert" }, e.note));
     if (l.state === "over") body.append(h("p", { class: "ck-over" }, l.over));
     else if (l.plain) { const v = h("div", { class: "ck-plain pre__b" }); try { x.view(v); } catch { v.append(h("p", { class: "mute" }, "This cannot be shown here just now. Open its own page to see it.")); } body.append(v); }
     else { if (l.asks.length) body.append(...l.asks.map((a) => choice(e, a))); body.append(...drawn(l.result, l.yes?.pick ? e : null, l.say)); if (l.beside.length) body.append(h("div", { class: "ck-beside" }, drawn(l.beside))); if (l.choices) { const c = options(e, l.choices); if (c) body.append(c); } }
@@ -140,7 +167,7 @@
   }
   function side(e) {
     const l = e.look; ui.side.replaceChildren(); if (l.state === "over" || l.plain) { ui.side.hidden = !l.plain || true; return; } ui.side.hidden = false;
-    const will = h("section", { class: "ck-will" }); e.picked = () => { const y = l.yes, off = e.off.size, of = l.result.find((p) => p.pick), n = (of?.items || of?.rows || []).filter((p) => !p.gone && !p.lost).length; const t = l.stop ? [h("h2", {}, "Not yet"), h("p", { class: "ask-ink" }, l.stop)] : l.cannot ? [h("h2", {}, "Not yours to answer"), h("p", {}, l.cannot)] : y || l.choices ? [h("h2", {}, l.choices ? "What your answer does" : "What a yes does"), h("ul", {}, (y || l.choices).will.map((w) => h("li", {}, w))), off > 0 && h("p", { class: "ask-ink", role: "status" }, l.kind === "run" ? `${some(n - off, "row goes", "rows go")} on. The others stay behind.` : `Only ${n - off} of ${n}. The others wait on.`)] : []; will.replaceChildren(...t.filter(Boolean)); will.hidden = !t.length; if (ui.yes) ui.yes.disabled = !!off && off >= n; }; e.picked();
+    const will = h("section", { class: "ck-will" }); e.picked = () => { const y = l.yes, off = e.off.size, of = l.result.find((p) => p.pick), n = (of?.items || of?.rows || []).filter((p) => !p.gone && !p.lost).length; const t = l.stop ? [h("h2", {}, "Not yet"), h("p", { class: "ask-ink" }, l.stop)] : l.cannot ? [h("h2", {}, "Not yours to answer"), h("p", {}, l.cannot)] : y || l.choices ? [h("h2", {}, l.choices ? "What your answer does" : "What a yes does"), h("ul", {}, (y || l.choices).will.map((w) => h("li", {}, w))), (l.no?.now || l.no?.line) && h("p", { class: "ck-else" }, h("b", {}, l.no.text + ":"), ` ${l.no.will[0]}`), off > 0 && h("p", { class: "ask-ink", role: "status" }, l.kind === "run" ? `${some(n - off, "row goes", "rows go")} on. The others stay behind.` : `Only ${n - off} of ${n}. The others wait on.`)] : []; will.replaceChildren(...t.filter(Boolean)); will.hidden = !t.length; if (ui.yes) ui.yes.disabled = !!off && off >= n; }; e.picked();
     ui.side.append(will, ...details(l, open_, flip));
   }
   /* A gap in a letter that only the person can fill: the same choice as on the Mail page. */
@@ -157,19 +184,21 @@
   function foot(e, l) {
     ui.yes = null; const over_ = l?.state === "over", live = l && !over_, plain = l?.plain, go = l?.open || e.x.open, on = (fn) => () => { if (ready(e)) fn(); };
     const yes = live && (plain ? e.x.done && ["Done", on(() => plainDone(e))] : l.step ? !l.cannot && [l.step.text, () => Co.act(async () => Co.nextStep(await api("/company/deals/" + enc(l.step.id))))] : l.yes && !l.stop && [l.yes.text, on(() => say(e, "yes"))]);
+    /* What has another thing to do on its own page has that as its second press; the others only a quiet link. */
+    const page = live && l.page && h("a", { class: "btn ck-page" + (yes || l.cannot ? "" : " btn--main"), href: "#/" + go, "data-k": "ck-page" }, l.page);
     ui.foot.replaceChildren(h("div", { class: "ck-do__in" }, ...[
       over_ && btn("Next", () => onward(e), { class: "btn--main", "data-k": "ck-next" }), yes && (ui.yes = h("button", { type: "button", class: "btn btn--main ck-yes", "data-k": "ck-yes", onclick: yes[1] }, yes[0], key("Y"))),
-      live && l.no && h("button", { type: "button", class: "btn ck-no", "data-k": "ck-no", onclick: () => ask(e, "no") }, l.no.text, key("N")), live && l.choices?.skip && btn("Skip this question", on(() => send(e, "no", { ...l.choices.call, body: { skip: true } }, () => over(e, "no", { next: "It goes on without an answer." })))),
-      live && l.change && h("button", { type: "button", class: "btn", "data-k": "ck-change", onclick: () => ask(e, "change") }, "Change it", key("C")), live && h("button", { type: "button", class: "btn btn--quiet", "data-k": "ck-later", onclick: () => later(e) }, "Later", key("E")),
-      h("span", { class: "ck-gap" }), go && link("Open it", "#/" + go, "btn btn--quiet"),
+      live && l.no && h("button", { type: "button", class: "btn ck-no", "data-k": "ck-no", onclick: l.no.now ? on(() => say(e, "no")) : () => ask(e, "no") }, l.no.text, key("N")), live && l.choices?.skip && btn("Skip this question", on(() => send(e, "no", { ...l.choices.call, body: { skip: true } }, () => over(e, "no", { next: "It goes on without an answer." })))),
+      page, live && l.change && h("button", { type: "button", class: "btn", "data-k": "ck-change", onclick: () => ask(e, "change") }, "Change it", key("C")), live && h("button", { type: "button", class: "btn btn--quiet", "data-k": "ck-later", onclick: () => later(e) }, "Later", key("E")),
+      h("span", { class: "ck-gap" }), go && !page && link("Open it", "#/" + go, "btn btn--quiet"),
     ].filter(Boolean)));
   }
   /* No, with one line why, or a change in words. Both say where the line goes. */
   function ask(e, what) {
     const l = e.look, c = what === "no" ? l.no : l.change; if (!c || busy) return; const helper = l.who && Co.isHelper(l.who) && bare(l.who);
-    const where = what === "change" ? c.will : c.why === "tell" && helper ? `${helper} gets this line as your next message.` : c.why === "words" ? "Netie keeps this line with your answer." : "This line is kept with your answer, for you.";
-    const field = h("textarea", { class: "input", rows: 1, maxlength: what === "no" ? 300 : 1000, placeholder: what === "no" ? "Why not? You may leave this empty" : c.hint, "aria-label": what === "no" ? "Why not" : "What to change", oninput: () => { field.style.height = "auto"; field.style.height = Math.min(field.scrollHeight + 2, 140) + "px"; }, onkeydown: (x) => { x.stopPropagation(); if (x.key === "Enter" && !x.shiftKey && !x.isComposing) { x.preventDefault(); form.requestSubmit(); } if (x.key === "Escape") { x.preventDefault(); foot(e, l); ui.main.focus({ preventScroll: true }); } } });
-    const form = h("form", { class: "ck-ask", onsubmit: (x) => { x.preventDefault(); const t = field.value.trim(); if (what === "change" && !t) { field.focus(); return; } if (what === "no") say(e, "no", t); else change(e, t); } }, h("label", {}, h("span", {}, what === "no" ? l.no.will[0] : "Say it in your own words."), field), h("small", {}, where), h("div", {}, h("button", { type: "submit", class: "btn btn--main" }, what === "no" ? l.no.text : "Change it"), btn("Cancel", () => foot(e, l), { class: "btn--quiet" })));
+    const where = what === "change" ? c.will : c.line ? "" : c.why === "tell" && helper ? `${helper} gets this line as your next message.` : c.why === "words" ? "Netie keeps this line with your answer." : "This line is kept with your answer, for you.";
+    const field = h("textarea", { class: "input", rows: 1, maxlength: what === "no" && !c.line ? 300 : 1000, placeholder: c.hint || "Why not? You may leave this empty", "aria-label": what === "change" ? "What to change" : c.hint || "Why not", oninput: () => { field.style.height = "auto"; field.style.height = Math.min(field.scrollHeight, 140) + "px"; }, onkeydown: (x) => { x.stopPropagation(); if (x.key === "Enter" && !x.shiftKey && !x.isComposing) { x.preventDefault(); form.requestSubmit(); } if (x.key === "Escape") { x.preventDefault(); foot(e, l); ui.main.focus({ preventScroll: true }); } } });
+    const form = h("form", { class: "ck-ask", onsubmit: (x) => { x.preventDefault(); const t = field.value.trim(); if (what === "change" && !t) { field.focus(); return; } if (what === "no") say(e, "no", t); else change(e, t); } }, h("label", {}, h("span", {}, what === "no" ? l.no.will[0] : "Say it in your own words."), field), where && h("small", {}, where), h("div", {}, h("button", { type: "submit", class: "btn btn--main" }, what === "no" ? l.no.text : "Change it"), btn("Cancel", () => foot(e, l), { class: "btn--quiet" })));
     ui.foot.replaceChildren(form); field.focus({ preventScroll: true });
   }
 
@@ -192,10 +221,12 @@
   const came = (r, call) => { const s = r?.items?.[0]?.send, out = { path: call.path }; for (const k of ["group", "change", "version", "history_ids", "moves"]) if (r?.[k] !== undefined) out[k] = r[k]; if (s?.id) out.send = s.id; return out; };
   function say(e, way, why = "") {
     const l = e.look, c = way === "yes" ? l.yes : l.no; if (!c) return; const body = way === "yes" ? picked(e, c.call) : c.why === "words" && why ? { ...c.call.body, words: why } : c.call.body, part = way === "yes" && e.off.size > 0 && c.pick !== "rows";
-    return send(e, way, { ...c.call, body }, async (r) => {
-      if (c.again) { await show(S.at, { again: true }); return; }
+    /* A line that has a call of its own goes where that one has an empty text. */
+    const line = way === "no" && why && c.line, to = line ? { ...line, body: JSON.parse(JSON.stringify(line.body), (k, v) => k === "text" && v === "" ? why : v) } : { ...c.call, body };
+    return send(e, way, to, async (r) => {
+      if (c.again) { await show(S.at, { again: true, note: c.again === true ? "" : c.again }); return; }
       const odd = [r?.lost > 0 && "A line was not in the doc any more, so it was left.", ...(r?.clashes?.length ? [`${some(r.clashes.length, "cell")} had been changed by somebody else and stayed.`] : []), ...(r?.problems || []).map((p) => p.why || p.text || String(p)).slice(0, 2), ...(r?.notes || []).slice(0, 1)].filter(Boolean);
-      const did = r?.text && l.kind === "computer" ? r.text : r?.said || "", next = way === "yes" ? [did || c.after || c.will[0], ...odd].join(" ") : c.will[0]; await over(e, way, { words: why, next, came: came(r, c.call), tell: way === "no" && c.why === "tell" && !!why, partly: part });
+      const did = r?.text && l.kind === "computer" ? r.text : r?.said || "", next = way === "yes" ? [did || c.after || c.will[0], ...odd].join(" ") : line?.after || c.after || c.will[0]; await over(e, c.as || way, { words: why, next, came: came(r, to), tell: way === "no" && c.why === "tell" && !!why, partly: part });
     });
   }
   async function change(e, text) {
@@ -209,7 +240,7 @@
     try { kept_ = await api("/check/said", { json: { ref: e.ref, answer, say: l.say, who: l.who, words: text, next, came: got, tell, partly } }); row.id = kept_.id; row.told = kept_.told; row.can = kept_.back; } catch (x) { row.lost = x.message; }
     if (tell && !row.told) row.next += ` ${bare(l.who)} could not be told, so write to it yourself.`;
     e.said = row; if (partly) { e.off.clear(); S.last = row; await show(S.at, { again: true, note: "Done. The ones you left out still wait." }); return; }
-    e.state = answer; S.last = row; Co.count(); if (Co.route().page === "check" && ui) onward(e);
+    e.state = answer; S.last = row; Co.count(); if (Co.route().page === "check" && ui && cur() === e) onward(e);   /* who has gone on already stays there */
   }
   const DID = { yes: "Yes", no: "No", answered: "Answered", changed: "Sent back", later: "Later" };
   /* What was just answered, in a line of its own above the next thing. It covers nothing, and it holds the way back. */
@@ -244,7 +275,7 @@
     clearTimeout(poll); const me = ui; ui.end = true; ui.root.classList.add("is-end"); const did = S.list.filter((e) => e.said && !e.said.back).map((e) => e.said), group = (t, a) => { const rows = did.filter((r) => a.includes(r.answer)); return rows.length > 0 && h("section", { class: "part" }, h("h2", {}, t, h("small", {}, rows.length)), h("ul", { class: "ck-end" }, rows.map((r) => h("li", {}, h("div", {}, h("b", {}, r.say), r.words && h("q", {}, r.words), r.next && h("p", {}, r.next)), (r.can || r.undo) && h("button", { type: "button", class: "plain small", onclick: () => back(r) }, r.answer === "later" ? "Look at it now" : "Take back"))))); };
     const gone = S.list.filter((e) => e.state === "gone" && e.look?.over && !e.said), n = did.filter((r) => r.answer !== "later").length; let before = []; try { before = (await api("/check/said?since=" + enc(Co.day(Co.iso()).toISOString()))).items.filter((r) => r.state === "said" && !did.some((d) => d.id === r.id)); } catch { /* only what this page knows, then */ } if (ui !== me) return;
     ui.top.replaceChildren(link("Home", "#/today", "ck-home")); ui.side.replaceChildren(); ui.side.hidden = true; ui.foot.replaceChildren(); ui.last.hidden = true; $("said").hidden = true;
-    const left = did.filter((r) => r.answer === "later").length; history.replaceState(null, "", "#/check");
+    const left = did.filter((r) => r.answer === "later").length; Co.address("check");
     ui.main.replaceChildren(h("div", { class: "ck-in ck-in--end" }, Look.face("still", { size: 46 }), h("h1", { tabindex: "-1" }, n ? "That was everything." : left ? "The rest waits until tomorrow." : "Nothing waits for you."), h("p", { class: "lead" }, n ? `You went through ${some(n, "thing")}.${S.beyond ? ` ${some(S.beyond, "more waits", "more wait")} on their own pages.` : left ? ` ${some(left, "waits", "wait")} until tomorrow.` : " Nothing else waits for you now."}` : "When a helper has something for you, it is here and on Home."), S.lost.length > 0 && h("p", { class: "ask-ink" }, S.lost.join(" ")),
       group("You said yes to", ["yes"]), group("You said no to", ["no"]), group("You sent back", ["changed"]), group("You answered", ["answered"]), group("For later", ["later"]), gone.length > 0 && h("section", { class: "part" }, h("h2", {}, "Settled without you", h("small", {}, gone.length)), h("ul", { class: "ck-end" }, gone.map((e) => h("li", {}, h("div", {}, h("b", {}, e.x.title), h("p", {}, e.look.over)))))),
       before.length > 0 && h("details", { class: "ck-part" }, h("summary", {}, "Earlier today", h("small", {}, before.length), icon("chev")), h("ul", { class: "ck-end" }, before.map((r) => h("li", {}, h("div", {}, h("b", {}, r.say || "Something you checked"), r.words && h("q", {}, r.words), h("p", {}, `${{ yes: "Yes", no: "No", changed: "Sent back", answered: "Answered" }[r.answer]}, ${when(r.at)}. ${r.next}`)))))), h("div", { class: "acts" }, link("Back to Home", "#/today", "btn btn--main"))));
@@ -254,8 +285,8 @@
   const NAMES = { 1: "Waiting for your answer", 2: "Ready for you", 3: "Late", 4: "Today", 5: "Needs a next step" };
   async function all(el) {
     clearTimeout(poll); ui = null; await build(); const xs = waits(), n = xs.length + S.beyond; let got = 0; const list = h("ol", { class: "ck-all" }), more = btn("Show more", () => add()), several = xs.filter((e) => e.ref).length > 1;
-    const add = () => { let g = got ? xs[got - 1].x.order : 0; for (const e of xs.slice(got, got + 100)) { if (e.x.order !== g) { g = e.x.order; list.append(h("li", { class: "ck-all__g" }, NAMES[g] || "Later")); } list.append(h("li", {}, h("button", { type: "button", "data-row": e.id, onclick: () => { S.at = S.list.indexOf(e); S.jump = true; Co.go("check"); } }, face(null, e.x), h("b", {}, e.x.title), h("small", {}, e.x.line)))); } got = Math.min(xs.length, got + 100); more.hidden = got >= xs.length; };
-    el.append(Co.head("The whole list", n ? `${some(n, "thing waits", "things wait")} for you.` : "Nothing waits for you.", several && btn("Say yes to several", () => Co.act(together)), link(n ? "One by one" : "Back to Home", n ? "#/check" : "#/today", "btn btn--main"))); add(); el.append(list, more, S.beyond > 0 && h("p", { class: "mute" }, `${some(S.beyond, "more is", "more are")} on their own pages: ${S.list.length.toLocaleString("en-GB")} are here at once.`));
+    const part_ = (e) => Math.floor(e.x.order), add = () => { let g = got ? part_(xs[got - 1]) : 0; for (const e of xs.slice(got, got + 100)) { if (part_(e) !== g) { g = part_(e); list.append(h("li", { class: "ck-all__g" }, NAMES[g] || "Later")); } list.append(h("li", {}, h("button", { type: "button", "data-row": e.id, onclick: () => { S.at = S.list.indexOf(e); S.jump = true; Co.go("check"); } }, face(null, e.x), h("b", {}, e.x.title), h("small", {}, e.x.line)))); } got = Math.min(xs.length, got + 100); more.hidden = got >= xs.length; };
+    el.append(Co.head("The whole list", n ? `${some(n, "thing waits", "things wait")} for you.` : "Nothing waits for you.", several && btn("Say yes to several", () => Co.act(together)), link(n ? "One by one" : "Back to Home", n ? "#/check" : "#/today", "btn btn--main"))); add(); Co.add(el, [list, more, S.beyond > 0 && h("p", { class: "mute" }, `${some(S.beyond, "more is", "more are")} on their own pages: ${S.list.length.toLocaleString("en-GB")} are here at once.`)]);
   }
   /* Only what may go together, each with all of what it does in view, and each with the seal of what is shown. */
   async function together() {
@@ -277,21 +308,24 @@
 
   /* ---- the page, its keys, and its place on Home ---- */
   let drawing = 0; // the shell may ask for the page twice while it is being made: only the last one gets it, or that one would stay empty
+  /* What the address asks for and is not on the list comes before it. */
+  const first = (want) => { S.list.unshift({ ...entry({ id: "at" + want, title: "", line: "", open: "today", who: () => h("span", { class: "q__i" }, icon("check1")) }), ref: want }); return 0; };
   async function paint(el, r) {
     const mine = ++drawing;
     if (r.id === "all") return all(el); if (r.id) throw new Co.Fail("There is nothing at this address.", 404);
-    const want = r.q.get("at"), jump = S?.jump; if (S) S.jump = false; await build(!S || !waits().length && !jump, () => mine === drawing); if (mine !== drawing) return; el.append(frame()); const i = want ? S.list.findIndex((e) => e.ref === want) : -1;
-    if (want && i < 0) { const e = { ...entry({ id: "at" + want, title: "", line: "", open: "today", who: () => h("span", { class: "q__i" }, icon("check1")) }), ref: want }; S.list.unshift(e); S.at = 0; await show(0); return; }
+    const want = r.q.get("at"), jump = S?.jump; if (S) S.jump = false; await build(!S || !waits().length && !jump, () => mine === drawing); if (mine !== drawing) return; el.append(frame()); const i = want ? placed(want) : -1;
+    if (want && i < 0) { S.at = first(want); await show(0); return; }
     await show(i >= 0 ? i : jump ? S.at : seek(Math.min(S.at, Math.max(0, S.list.length - 1)), 1));
   }
   Co.page("check", { title: "Check", icon: "check1", under: "today", render: paint, async update(r, fresh) {
     if (r.id === "all" || !ui?.root.isConnected) { const el = h("div", { class: "page__in page--check" }), me = ++turn; await Co.pages.check.render(el, r); if (me === turn) document.querySelector("#page .page--check")?.replaceWith(el); return; }
-    const want = r.q.get("at"), i = want ? S.list.findIndex((e) => e.ref === want) : -1; if (i >= 0 && i !== S.at && !S.list[i].state) return show(i); if (fresh && !busy && !ui.end) { await build(); const e = cur(), step = e?.look?.step; if (e?.look && !ui.foot.querySelector(".ck-ask")) await show(S.at, { again: true }); if (step && e.look.state === "over") { e.state = "answered"; e.said = { e, say: e.x.title, answer: "answered", words: "", next: e.look.over, id: 0 }; onward(e); } }
+    const want = r.q.get("at"); let i = want ? placed(want) : -1; if (want && i < 0 && !fresh && !busy) { await build(); i = placed(want); return show(i < 0 ? first(want) : i); }   /* it came in after the list was read */
+    if (i >= 0 && i !== S.at && !S.list[i].state) return show(i); if (fresh && !busy && !ui.end) { await build(); const e = cur(), step = e?.look?.step; if (e?.look && !ui.foot.querySelector(".ck-ask")) await show(S.at, { again: true }); if (step && e.look.state === "over") { e.state = "answered"; e.said = { e, say: e.x.title, answer: "answered", words: "", next: e.look.over, id: 0 }; onward(e); } }
   }, keys(e) {
-    if (!S || !ui || ui.end || !ui.root.isConnected || e.repeat) return false; const c = cur(), k = e.key.toLowerCase(), l = c?.look; if (!c) return false;
+    if (!S || !ui || ui.end || !ui.root.isConnected || e.repeat || e.defaultPrevented) return false;   /* an arrow in a row of files or slides is for that row */ const c = cur(), k = e.key.toLowerCase(), l = c?.look; if (!c) return false;
     if (k === "j" || e.key === "ArrowRight") { walk(1); return true; } if (k === "k" || e.key === "ArrowLeft") { walk(-1); return true; }
     if (k === "y" && ui.yes && !ui.yes.disabled) { if (!ready(c)) return true; if (l.twice && armed !== c.id) { armed = c.id; ui.yes.focus(); ui.yes.classList.add("is-armed"); Co.said(`Press Y once more to ${low(l.yes.text)}`); return true; } ui.yes.click(); return true; }
-    if (k === "n" && l?.no && l.state !== "over") { ask(c, "no"); return true; } if (k === "c" && l?.change && l.state !== "over") { ask(c, "change"); return true; }
+    if (k === "n" && l?.no && l.state !== "over") { if (!l.no.now) ask(c, "no"); else if (ready(c)) say(c, "no"); return true; } if (k === "c" && l?.change && l.state !== "over") { ask(c, "change"); return true; }
     if (k === "e") { if (l && l.state !== "over") later(c); return true; } if (k === "z") { if (S.last?.can || S.last?.undo) back(S.last); return true; }
     if (k === "d") { const ds = [...ui.side.querySelectorAll("details.ck-part")], on = !ds.some((d) => d.open); ds.forEach((d) => { d.open = on; }); if (on && innerWidth <= 860) { const box = ui.side.parentNode; box.scrollTo({ top: ui.side.offsetTop - box.offsetTop, behavior: Look.calm() ? "auto" : "smooth" }); } return true; }
     if (/^[1-4]$/.test(e.key) && c.pressChoice && l?.choices) return ready(c) ? c.pressChoice(+e.key - 1) : true; if (e.key === "Enter" && l?.state === "over") { onward(c); return true; } return false;

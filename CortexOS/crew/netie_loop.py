@@ -1024,7 +1024,7 @@ TOOLS: list[dict[str, Any]] = [
 TOOL_NAMES = frozenset(t["function"]["name"] for t in TOOLS)
 #: Everything Netie and the helpers it brings in may use. A tool that is added later is not on it by itself.
 ROOM_TOOLS = (
-    frozenset("ws_ls ws_glob ws_read ws_write ws_edit table_calc ask_business business_figures spawn_agent send_to_agent ask_agent wait_for_replies stop_agent finish plan_read plan_propose ask_person".split())
+    frozenset("ws_ls ws_glob ws_read ws_write ws_edit table_calc ask_business business_figures spawn_agent send_to_agent ask_agent wait_for_replies stop_agent finish plan_read plan_propose ask_person plan_job job_state".split())
     | frozenset(company.TOOL_NAMES)
     | frozenset(outputs.TOOL_NAMES)
     | docs_store.TOOL_NAMES
@@ -1120,7 +1120,7 @@ def _tool_recall(loop: Loop, args: Mapping[str, Any], person: Person, space: str
 
 def _tool_workflow(loop: Loop, args: Mapping[str, Any], person: Person, space: str, private: bool) -> str:
     if private:
-        return "DENIED: workflows are for the whole company. Propose it in the company room."
+        return "DENIED: workflows are for the whole company. Propose it in the company room, called Everyone in Chat."
     if not loop.titles():
         loop._view()
     body = work.check_workflow({k: args.get(k) for k in ("name", "at", "days", "steps")})

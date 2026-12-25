@@ -6,7 +6,7 @@
    Look.who(helper, {size, state, look})  a helper's own face, a block of wood with two eyes. helper: {id, name, face}. state: still, working,
                                           waiting, done. look: right, left, up, down. el.set(state), el.gaze(look). Netie is never one of these
    Look.icon(name)                        a line icon as an svg element, class "ico"
-   Look.menu(at, items, {title})          at: an event, an element or {x, y}. items: {text, key, icon, run, bad, off, on} or "-"
+   Look.menu(at, items, {title})          at: an event, an element or {x, y}. items: {text, key, icon, run, bad, off, on, href} or "-"
    Look.onMenu(el, fn, sel)               right click and the menu key inside el; fn(match, event) gives the items
    Look.sheet({title, body, actions, wide, side, onclose})  a dialog; gives {el, close}
    Look.toast(text, {text, run})          one line at the foot, with one action if given
@@ -29,8 +29,10 @@
      picture: {kind: "slide", title, points: [{label, value}], note} | {kind: "rows", title, columns, rows, note} | {kind: "text", title, text} | {kind: "image", src, alt}
    Look.tally(el, key, text)              writes a figure; its digits run only when it differs from last time
    Look.context({kind, id, name})         says which record is open, for the dock
-   Look.dock.mount(fn)                    fn(root, dock) fills the dock and may give back {field, context(c), opened(), closed(), ask(text)}; field is where the keyboard goes
+   Look.dock.mount(fn)                    fn(root, dock) fills the dock and may give back {field, context(c), opened(), closed(), ask(text)}; field is where the keyboard goes. attach(file) puts a file beside it
    Look.dock.open(text), .close(), .toggle(), .isOpen, .now  now is {page, id, title, kind, name}
+   Look.finger                            a phone: from the left edge to the right goes back, a pull at the top of a page reads it again.
+                                          body.has-next is set on Home and on a job, where the Next button of the bar stands
    Text goes in as text nodes only. This file never writes markup. */
 const Look = globalThis.Look = (() => {
   const doc = globalThis.document, $ = (id) => doc.getElementById(id), NS = "http://www.w3.org/2000/svg";
@@ -43,12 +45,12 @@ const Look = globalThis.Look = (() => {
     today: "M4.5 11L12 4.5l7.5 6.5M6.5 9.5V19.5h11V9.5M10 19.5v-5h4v5", messages: "M4 5.5h16v11H11l-4 3.5v-3.5H4z", docs: "M6 4h8l4 4v12H6zM14 4v4h4M9 12h6M9 15.5h6", trail: "M6 5.5a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6M6 9.1V20M6 15h5M13 7.3h7M14 15h6", vault: "M5 10.5h14v9H5zM8 10.5V8a4 4 0 0 1 8 0v2.5M12 14v2.5", calendar: "M4 6.5h16v13H4zM4 10.5h16M8 4v4M16 4v4M8 14.5h3",
     clock: "M12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M12 8v4.2l2.8 1.6", mic: "M12 4a2.6 2.6 0 0 0-2.6 2.6v4.8a2.6 2.6 0 0 0 5.2 0V6.6A2.6 2.6 0 0 0 12 4M6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v3", thumb: "M8 11v8H5v-8zM8 11l3.5-6.5c1.4 0 2.1 1 1.8 2.4L12.6 10H18c1 0 1.7.9 1.5 1.9l-1.2 5.6c-.2.9-.9 1.5-1.8 1.5H8", panel: "M4 5.5h16v13H4zM14.5 5.5v13", down: "M12 5v10M8 11.5l4 4 4-4M5 19.5h14", stop: "M7 7h10v10H7z", cross: "M7 7l10 10M17 7L7 17", split: "M4 5.5h16v13H4zM12 5.5v13", chev: "M9.5 6l6 6-6 6", customers: "M12 4.5a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2M5 19.5c.7-3.4 3.4-4.9 7-4.9s6.3 1.5 7 4.9", deals: "M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v5h-4z",
     plan: "M4 6h7M8 12h8M13 18h7M11 6v3a3 3 0 0 0 1 3M16 12v3a3 3 0 0 0 1 3", tasks: "M4 7l2 2 3.5-4M13 7h7M4 16l2 2 3.5-4M13 16h7", numbers: "M4 20h16M6 16.5V13M11 16.5V9M16 16.5V5", setup: "M12 4v9M8.5 9.5L12 13l3.5-3.5M4 14v5.5h16V14", activity: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4.2l3 1.8",
-    netie: "M6.5 19V6M6.5 11.2c0-3 2.2-5.2 5.4-5.2s5.6 2.2 5.6 5.6V19",
+    netie: "M6.5 19V6M6.5 11.2c0-3 2.2-5.2 5.4-5.2s5.6 2.2 5.6 5.6V19", pin: "M9 4.5h6l-.8 5.2 2.8 3H7l2.8-3zM12 12.7v6.8",
     care: "M4 12h3.5l2-5 4 10 2-5H20", helpers: "M8.5 6a2.7 2.7 0 1 0 0 5.4a2.7 2.7 0 0 0 0-5.4M3.5 18.5c.4-2.8 2.3-4.2 5-4.2s4.6 1.4 5 4.2M16 7.2a2.3 2.3 0 0 1 0 4.5M16.8 14.6c2 .3 3.3 1.6 3.7 3.9",
     find: "M10.5 4.5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15 15l4.5 4.5", plus: "M12 5v14M5 12h14", more: "M6 12h.01M12 12h.01M18 12h.01", close: "M6.5 6.5l11 11M17.5 6.5l-11 11", back: "M14.5 5.5L8 12l6.5 6.5", list: "M5 7h14M5 12h14M5 17h14",
     open: "M9 5H5v14h14v-4M13 5h6v6M19 5l-8 8", edit: "M5 19l1-4L16 5l3 3L9 18zM14 7l3 3", bin: "M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7", check: "M5 12.5l4.5 4.5L19 7.5", mail: "M4 6h16v12H4zM4 7l8 6 8-6", date: "M4 6.5h16v13H4zM4 10.5h16M8 4v4M16 4v4", person: "M12 5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7M5.5 19c.7-3 3-4.3 6.5-4.3s5.8 1.3 6.5 4.3", move: "M5 12h13M13 7l5 5-5 5", send: "M12 19V5M6 11l6-6 6 6", file: "M7 4h7l4 4v12H7zM14 4v4h4", undo: "M8 5L4 9l4 4M4 9h9a6 6 0 0 1 0 11h-3", keys: "M4 7h16v10H4zM8 14h8M7.5 10.5h.01M11 10.5h.01M14.5 10.5h.01",
   };
-  const icon = (name) => svg("svg", { viewBox: "0 0 24 24", class: "ico", "aria-hidden": "true" }, svg("path", { d: ICONS[name] || ICONS.list }));
+  const icon = (name) => svg("svg", { viewBox: "0 0 24 24", class: "ico", "aria-hidden": "true" }, svg("path", { d: (Object.hasOwn(ICONS, name) && ICONS[name]) || ICONS.list }));
 
   /* ---- the tile. The n is traced from art/icon-512.png ---- */
   const N = "M176 352V160H220V194.4C235.5 168 263 154 293.4 154C345.8 154 376 188 376 246.1V352H330V252.3C330 214.9 312 196 282.1 196C244.4 196 222 224 222 262V352Z";
@@ -84,11 +86,10 @@ const Look = globalThis.Look = (() => {
     return el.gaze(look).set(state);
   }
 
-  /* ---- glass: the light on the edge follows the pointer ---- */
+  /* ---- a dialog grows from where it was pressed ---- */
   function light() {
     if (!matchMedia("(hover: hover)").matches) return;
-    let last = null, wait = 0; addEventListener("pointerdown", (e) => { const s = doc.documentElement.style; s.setProperty("--at-x", e.clientX + "px"); s.setProperty("--at-y", e.clientY + "px"); }, { passive: true, capture: true });
-    addEventListener("pointermove", (e) => { last = e; if (wait) return; wait = requestAnimationFrame(() => { wait = 0; const g = last.target.closest?.(".glass"); if (g) g.style.setProperty("--mx", Math.round(last.clientX - g.getBoundingClientRect().left) + "px"); }); }, { passive: true });
+    addEventListener("pointerdown", (e) => { const s = doc.documentElement.style; s.setProperty("--at-x", e.clientX + "px"); s.setProperty("--at-y", e.clientY + "px"); }, { passive: true, capture: true });
   }
 
   /* ---- menu ---- */
@@ -98,19 +99,22 @@ const Look = globalThis.Look = (() => {
     const back = doc.activeElement, el = h("div", { class: "menu glass", role: "menu", popover: "manual", tabindex: "-1", "aria-label": title || "Actions" }); let gone = false;
     if (width) el.style.minWidth = width + "px";
     const close = (focus = true) => { if (gone) return; gone = true; shut = null; removeEventListener("pointerdown", away, true); removeEventListener("resize", drop); removeEventListener("scroll", scrolled, true); el.classList.remove("is-open"); if (focus && back?.isConnected) back.focus({ preventScroll: true }); setTimeout(() => el.remove(), calm() ? 0 : 130); };
-    const drop = () => close(false), away = (e) => { if (!el.contains(e.target)) close(false); }, scrolled = (e) => { if (!el.contains(e.target)) close(false); };
+    /* It goes when what it belongs to moves away from it, and stays while something else moves: words that come in beside it, or the last glide
+       of the finger that had scrolled to the button. */
+    const mark = at instanceof Element ? at : at.target instanceof Element ? at.target : null, stood = mark?.getBoundingClientRect(), moved = () => { const r = mark?.getBoundingClientRect(); return !r || Math.abs(r.top - stood.top) > 2 || Math.abs(r.left - stood.left) > 2; };
+    const drop = () => close(false), away = (e) => { if (!el.contains(e.target)) close(false); }, scrolled = (e) => { if (!el.contains(e.target) && moved()) close(false); };
     if (title) el.append(h("p", { class: "menu__t", role: "presentation" }, title));
     const icons = items.some((x) => x.icon);
     for (const it of items) {
       if (it === "-") { el.append(h("hr", { role: "separator" })); continue; }
-      el.append(h("button", { type: "button", class: "menu__i" + (it.bad ? " is-bad" : ""), role: it.on === undefined ? "menuitem" : "menuitemradio", tabindex: "-1", "aria-checked": it.on === undefined ? null : String(!!it.on), "aria-disabled": it.off ? "true" : null, onpointerenter: (e) => e.currentTarget.focus({ preventScroll: true }), onclick: () => { if (it.off) return; close(); it.run?.(); } },
+      el.append(h(it.href ? "a" : "button", { type: it.href ? null : "button", href: it.href, rel: it.href ? "noreferrer" : null, class: "menu__i" + (it.bad ? " is-bad" : ""), role: it.on === undefined ? "menuitem" : "menuitemradio", tabindex: "-1", "aria-checked": it.on === undefined ? null : String(!!it.on), "aria-disabled": it.off ? "true" : null, onpointerenter: (e) => e.currentTarget.focus({ preventScroll: true }), onclick: () => { if (it.off) return; close(); it.run?.(); } },
         it.icon instanceof Node ? it.icon : it.icon ? icon(it.icon) : icons ? h("i") : null, h("span", {}, it.text), it.on ? icon("check") : null, it.key && h("kbd", {}, it.key)));
     }
     const all = () => [...el.querySelectorAll(".menu__i")], step = (n) => { const a = all(), i = a.indexOf(doc.activeElement); a[(i + n + a.length) % a.length]?.focus(); };
     let typed = "", typedAt = 0;
     el.addEventListener("keydown", (e) => {
       const k = e.key; e.stopPropagation();
-      if (k === "ArrowDown") step(1); else if (k === "ArrowUp") step(doc.activeElement === el ? 0 : -1); else if (k === "Home") all()[0].focus(); else if (k === "End") all().at(-1).focus(); else if (k === "Escape" || k === "Tab") close();
+      if (k === "ArrowDown") step(1); else if (k === "ArrowUp") step(doc.activeElement === el ? 0 : -1); else if (k === "Home") all()[0].focus(); else if (k === "End") all().at(-1).focus(); else if (k === "Escape" || k === "Tab") close(); else if (k === " " && doc.activeElement.href) doc.activeElement.click();
       else if (k.length === 1 && k !== " " && !e.ctrlKey && !e.metaKey) { typed = e.timeStamp - typedAt > 700 ? k : typed + k; typedAt = e.timeStamp; all().find((b) => b.textContent.toLowerCase().startsWith(typed.toLowerCase()))?.focus(); } else return;
       e.preventDefault();
     });
@@ -140,22 +144,44 @@ const Look = globalThis.Look = (() => {
   const skeleton = (n = 7) => h("div", { class: "bones", role: "status", "aria-label": "Loading" }, h("div", { class: "bone bone--h" }), Array.from({ length: n }, () => h("div", { class: "bones__r" }, h("div", { class: "bone" }), h("div", { class: "bone" }), h("div", { class: "bone" }))));
 
   /* ---- motion ---- */
-  let springs = null; const spring = () => springs ??= getComputedStyle(doc.documentElement).getPropertyValue("--spring").trim() || "ease-out";
+  let springs = null; const spring = () => springs ??= getComputedStyle(doc.documentElement).getPropertyValue("--ease").trim() || "ease-out";
   const named = (e) => e.dataset.m ?? e.dataset.k, places = (box, sel) => new Map([...box.querySelectorAll(sel)].map((e) => [named(e), Object.assign(e.getBoundingClientRect(), { tilt: Number(e.dataset.tilt) || 0 })]));
+  const EASE = () => spring();
   async function move(box, change, sel = "[data-k]") {
-    const from = calm() ? null : places(box, sel); await change(); if (!from?.size) return; let n = 0;
+    const from = calm() ? null : places(box, sel), olds = from && [...box.querySelectorAll(sel)]; await change(); if (!from?.size) return; let n = 0, gone = 0;
+    const here = new Set([...box.querySelectorAll(sel)].map(named));
+    for (const e of olds) {   /* what was taken away fades where it stood */
+      const a = from.get(named(e)); if (here.has(named(e)) || !a.width || a.bottom < 0 || a.top > innerHeight || gone++ > 11) continue;
+      const ghost = e.cloneNode(true); for (const x of [ghost, ...ghost.querySelectorAll("*")]) for (const k of Object.keys(x.dataset)) delete x.dataset[k];
+      Object.assign(ghost.style, { position: "fixed", left: a.left + "px", top: a.top + "px", width: a.width + "px", height: a.height + "px", margin: "0", pointerEvents: "none", zIndex: "4" }); ghost.inert = true; ghost.setAttribute("aria-hidden", "true"); ghost.classList.add("is-gone-ghost");
+      doc.body.append(ghost); ghost.animate([{ opacity: 1 }, { opacity: 0, transform: "translateX(24px)" }], { duration: 180, easing: EASE(), fill: "forwards" }).finished.finally(() => ghost.remove());
+    }
     for (const e of box.querySelectorAll(sel)) {
       const a = from.get(named(e)), b = e.getBoundingClientRect(); if (b.bottom < -200 || b.top > innerHeight + 200 || n > 80) continue;
-      if (!a) { n++; e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220 }); continue; }
-      const x = a.left - b.left, y = a.top - b.top; if (Math.abs(x) + Math.abs(y) < 1) continue; n++; if (a.tilt) { e.style.zIndex = 5; setTimeout(() => { e.style.zIndex = ""; }, 420); }
-      try { e.animate([{ transform: `translate(${x}px, ${y}px) rotate(${a.tilt}deg)` }, { transform: "none" }], { duration: a.tilt ? 460 : 360, easing: spring() }); } catch { e.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], { duration: 300, easing: "ease-out" }); }
+      if (!a) { n++; e.animate([{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: EASE() }); continue; }
+      const x = a.left - b.left, y = a.top - b.top; if (Math.abs(x) + Math.abs(y) < 1) continue; n++; if (a.tilt) { e.style.zIndex = 5; setTimeout(() => { e.style.zIndex = ""; }, 260); }
+      e.animate([{ transform: `translate(${x}px, ${y}px) rotate(${a.tilt}deg)` }, { transform: "none" }], { duration: 240, easing: EASE() });
     }
   }
-  let going = null;
+  /* A finger on a row: to the right and to the left each do one thing, and holding it opens its menu. */
+  function swipe(list, sel, { right, left, hold }) {
+    let s = null;
+    const end = () => { if (!s) return; clearTimeout(s.t); s.el.style.transform = ""; delete s.el.dataset.swipe; s = null; };
+    const mute = () => { const block = (e) => { e.preventDefault(); e.stopPropagation(); }; list.addEventListener("click", block, { capture: true, once: true }); setTimeout(() => list.removeEventListener("click", block, true), 350); };
+    list.addEventListener("pointerdown", (e) => { const el = e.pointerType === "touch" && e.isPrimary && !e.target.closest("input, .more") && e.target.closest(sel); if (!el) return; end(); s = { el, x: e.clientX, y: e.clientY, dx: 0, on: false, held: false }; s.t = setTimeout(() => { if (s && !s.on) { s.held = true; hold?.(s.el); } }, 500); });
+    list.addEventListener("pointermove", (e) => {
+      if (!s || e.pointerType !== "touch" || s.held) return; const dx = e.clientX - s.x, dy = e.clientY - s.y;
+      if (!s.on) { if (Math.abs(dy) > 10) return end(); if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 1.5) return; s.on = true; clearTimeout(s.t); }
+      s.dx = dx; s.el.style.transform = `translateX(${Math.max(-120, Math.min(120, dx))}px)`; s.el.dataset.swipe = dx > 72 ? "right" : dx < -72 ? "left" : dx > 0 ? "r" : "l";
+    });
+    list.addEventListener("pointerup", () => { if (!s) return; const { el, on, dx, held } = s; end(); if (on || held) mute(); if (on && dx > 72) right?.(el); else if (on && dx < -72) left?.(el); });
+    list.addEventListener("pointercancel", end); list.addEventListener("contextmenu", end);
+  }
+  let going = null, slow = false;   /* slow: a movement did not end in time on this device. From then on pages change without one */
   function go(change, way = "") {
-    going?.skipTransition(); if (!doc.startViewTransition || calm() || doc.hidden) { change(); return Promise.resolve(); }
-    doc.documentElement.dataset.go = way; const t = going = doc.startViewTransition(change);
-    t.ready.catch(() => {}); t.finished.finally(() => { if (going === t) { going = null; delete doc.documentElement.dataset.go; } }).catch(() => {}); return t.updateCallbackDone.catch(() => {});
+    going?.skipTransition(); if (slow || !doc.startViewTransition || calm() || doc.hidden) { change(); return Promise.resolve(); }
+    doc.documentElement.dataset.go = way; const t = going = doc.startViewTransition(change), late = setTimeout(() => { slow = true; t.skipTransition(); }, 900);
+    t.ready.catch(() => {}); t.finished.finally(() => { clearTimeout(late); if (going === t) { going = null; delete doc.documentElement.dataset.go; } }).catch(() => {}); return t.updateCallbackDone.catch(() => {});
   }
 
   /* A figure that changed runs to its new value. The first time, and when nothing changed, it is just there. */
@@ -187,7 +213,7 @@ const Look = globalThis.Look = (() => {
     if (p?.note) el.append(h("small", { style: "margin-top:auto" }, p.note)); return el;
   }
   /* What Netie has ready, as things in the one list on Home. Nothing happens to a draft until one of the three answers is pressed. */
-  ready.items = () => cards.map((c) => ({ id: "n" + c.id, ref: "card/" + c.id, order: 2, who: () => face("ready", { size: 30 }), title: c.title, line: "Netie has this ready", open: "messages/netie", view: (el) => draft(el, c) }));
+  ready.items = () => cards.map((c) => ({ id: "n" + c.id, ref: "card/" + c.id, order: 2, who: () => face("ready", { size: 30 }), title: c.title, line: "Netie has this ready", open: c.to || "messages/netie", view: (el) => draft(el, c) }));
   function draft(el, c) {
     const drop = async (run, words) => { await Co.act(async () => { await run?.(); cards = cards.filter((x) => x !== c); if (!cards.length) state("still"); if (words) Co.said(words); await Co.refresh(); }); };
     const say = h("textarea", { rows: 1, class: "input", "aria-label": "What to change", "data-k": "hero-say", placeholder: "Such as: shorter titles, RM first", maxlength: 2000, onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.target.form.requestSubmit(); } } });
@@ -211,13 +237,14 @@ const Look = globalThis.Look = (() => {
     if (el.dataset.editing) return; el.dataset.editing = "1"; const was = [...el.childNodes]; let over = false;
     const input = h("input", { type, value, class: "input edit", "aria-label": label, maxlength: type === "date" ? null : max });
     const end = async (keep) => { if (over) return; over = true; const v = input.value.trim(); delete el.dataset.editing; if (keep && v !== String(value ?? "") && (v || type === "date")) { el.replaceChildren(type === "date" ? Co.due(v).text : v); await save(v); } else el.replaceChildren(...was); };
-    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); end(true); } else if (e.key === "Escape") { e.preventDefault(); end(false); } }); input.addEventListener("blur", () => end(true)); input.addEventListener("click", (e) => e.stopPropagation());
+    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); end(true); } else if (e.key === "Escape") { e.preventDefault(); end(false); } }); input.addEventListener("blur", () => end(true)); input.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); });
     el.replaceChildren(input); input.focus(); if (type === "text") input.select(); else try { input.showPicker(); } catch { /* the field itself is enough */ }
   }
 
   /* ---- keys, the command bar and places for other parts ---- */
   const KEYS = [], COMMANDS = [], SLOTS = new Map();
-  const key = (keys, text, run, where = "Everywhere") => { KEYS.push({ keys, text, run, where }); };
+  /* A later key with the same keys in the same place takes the place of the earlier one, in the list and on the keyboard. */
+  const key = (keys, text, run, where = "Everywhere") => { const i = KEYS.findIndex((k) => k.keys === keys && k.where === where), k = { keys, text, run, where }; if (i >= 0) KEYS[i] = k; else KEYS.push(k); };
   const command = (fn) => { COMMANDS.push(fn); };
   const slot = (name, fn) => { if (fn) { SLOTS.set(name, fn); return null; } return SLOTS.get(name); };
   const NEEDS = new Map(), needs = (name, fn) => { NEEDS.set(name, fn); };
@@ -244,18 +271,49 @@ const Look = globalThis.Look = (() => {
   function build() {
     const root = $("dock"); if (!root || part || !fill) return; root.replaceChildren(); const body = h("div", { class: "dock__in" }); root.append(body); part = fill(body, dock) || {}; part.context?.(dock.now);
   }
-  dock.mount = (fn) => { fill = fn; part = null; own = fn !== plainDock; if (dock.isOpen) build(); };
+  /* Filled anew while it stands open, it goes on where it was: what is in it is read again, and half a sentence stays in the box. */
+  dock.mount = (fn) => {
+    const was = dock.isOpen ? part : null, words = was?.field?.value || "", held = !!was && doc.activeElement === (was.field || $("dock")); was?.closed?.(); fill = fn; part = null; own = fn !== plainDock; if (!dock.isOpen) return;
+    build(); part?.opened?.(); if (words) part?.ask?.(words); else if (held) part?.field?.focus({ preventScroll: true });
+  };
   dock.open = (text) => {
     const root = $("dock"); if (!root) return; if (!dock.isOpen) { dock.isOpen = true; first = doc.activeElement?.id || ""; build(); root.hidden = false; root.getBoundingClientRect(); doc.body.classList.add("has-dock"); }
     $("dockBtn")?.setAttribute("aria-expanded", "true"); remember("1"); part?.opened?.(); if (text !== undefined) part?.ask?.(text); else (part?.field || [...root.querySelectorAll("textarea,input")].find((x) => x.offsetParent))?.focus({ preventScroll: true });
     if (!root.contains(doc.activeElement)) { root.tabIndex = -1; root.focus({ preventScroll: true }); } // so that Escape and Tab start from here
   };
-  dock.close = () => { const root = $("dock"); if (!root || !dock.isOpen) return; dock.isOpen = false; const inside = root.contains(doc.activeElement); doc.body.classList.remove("has-dock"); $("dockBtn")?.setAttribute("aria-expanded", "false"); remember("0"); part?.closed?.(); setTimeout(() => { if (!dock.isOpen) root.hidden = true; }, calm() ? 0 : 230); if (inside) ($(first) || $("dockBtn"))?.focus({ preventScroll: true }); };
+  /* A file to go with what is typed next. Only a dock that takes files has it. */
+  dock.attach = (file) => part?.attach?.(file);
+  dock.close = () => { const root = $("dock"); if (!root || !dock.isOpen) return; dock.isOpen = false; const inside = root.contains(doc.activeElement); doc.body.classList.remove("has-dock"); $("dockBtn")?.setAttribute("aria-expanded", "false"); remember("0"); part?.closed?.(); setTimeout(() => { if (!dock.isOpen) root.hidden = true; }, calm() ? 0 : 230); if (inside) ($(first) || $("page"))?.focus({ preventScroll: true }); };
   dock.toggle = () => dock.isOpen ? dock.close() : dock.open();
   const remember = (v) => { try { localStorage.setItem("netie:dock", v); } catch { /* private window */ } };
   function context(c) { Object.assign(dock.now, { kind: "", name: "" }, c); part?.context?.(dock.now); }
   /* Called by company.js when a page is about to show. */
-  function arrive(page, id, title) { shut?.(false); Object.assign(dock.now, { page, id, title, kind: "", name: "" }); part?.context?.(dock.now); }
+  function arrive(page, id, title) { shut?.(false); Object.assign(dock.now, { page, id, title, kind: "", name: "" }); part?.context?.(dock.now); doc.body.classList.toggle("has-next", page === "today" || (page === "jobs" && !!id)); }
+
+  /* ---- a finger on a phone. From the left edge to the right is back; down at the top of a page reads it again ---- */
+  const finger = { EDGE: 24, BACK: 80, PULL: 72 };
+  function fingers() {
+    let t = null; const page = $("page"); if (!page) return;
+    const pull = h("div", { class: "pull", "aria-hidden": "true" }, icon("down")), edge = h("div", { class: "edge", "aria-hidden": "true" }, icon("back")); doc.body.append(pull, edge);
+    const reset = () => { pull.style.transform = edge.style.transform = ""; pull.classList.remove("is-on", "is-far"); edge.classList.remove("is-on", "is-far"); t = null; };
+    addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 1 || doc.querySelector("dialog[open], .menu")) { t = null; return; } const p = e.touches[0], x = p.clientX, y = p.clientY;
+      const top = page.contains(e.target) && page.scrollTop <= 0 && !e.target.closest("textarea, input, .board__lanes, [data-swipe], .r--pick");
+      t = { x, y, dx: 0, dy: 0, back: x <= finger.EDGE && !e.target.closest("input, textarea"), top, way: "" };
+    }, { passive: true });
+    addEventListener("touchmove", (e) => {
+      if (!t) return; const p = e.touches[0]; t.dx = p.clientX - t.x; t.dy = p.clientY - t.y;
+      if (!t.way) { if (Math.abs(t.dx) < 8 && Math.abs(t.dy) < 8) return; t.way = t.back && t.dx > Math.abs(t.dy) ? "back" : t.top && t.dy > Math.abs(t.dx) && page.scrollTop <= 0 ? "pull" : "none"; }
+      if (t.way === "back") { const d = Math.min(t.dx, 120); edge.classList.add("is-on"); edge.classList.toggle("is-far", t.dx > finger.BACK); edge.style.transform = `translateX(${d * .5}px)`; }
+      else if (t.way === "pull") { const d = Math.min(t.dy, 120); pull.classList.add("is-on"); pull.classList.toggle("is-far", t.dy > finger.PULL); pull.style.transform = `translateY(${d * .6}px) rotate(${t.dy > finger.PULL ? 180 : 0}deg)`; }
+    }, { passive: true });
+    addEventListener("touchend", () => {
+      if (!t) return; const { way, dx, dy } = t; reset();
+      if (way === "back" && dx > finger.BACK) { const up = $("barBack"); if (history.length > 1) history.back(); else if (up && !up.hidden) location.hash = up.getAttribute("href"); }
+      else if (way === "pull" && dy > finger.PULL && typeof Co !== "undefined") Co.refresh();
+    }, { passive: true });
+    addEventListener("touchcancel", reset, { passive: true });
+  }
 
   /* Until part N mounts its own: the helper chats, and a box that writes to the first one. */
   function plainDock(root) {
@@ -288,7 +346,8 @@ const Look = globalThis.Look = (() => {
     for (const el of doc.querySelectorAll("[data-tile]")) el.replaceWith(face("still", { size: Number(el.dataset.tile), live: true }));
     for (const el of doc.querySelectorAll("[data-ico]")) el.prepend(icon(el.dataset.ico));
     if ($("dockBtn")) $("dockBtn").onclick = dock.toggle; if (inside) { doc.body.classList.add("is-inside"); return; }
+    fingers();
     let was = ""; try { was = localStorage.getItem("netie:dock"); } catch { /* private window */ } if (was === "1" && innerWidth >= 1280) { const at = doc.activeElement; dock.open(); at?.focus?.({ preventScroll: true }); if (at === doc.body) doc.activeElement?.blur(); }
   }
-  return { face, who, faceOf, state, icon, needs, NEEDS, beside, inside, news: (fn) => { NEWS.add(fn); return () => NEWS.delete(fn); }, CUT, PAINT, hash, menu, onMenu, sheet, toast, skeleton, move, go, picks, edit, key, command, slot, ready, tally, context, dock, arrive, helpers, standIn, showKeys, calm, start, KEYS, COMMANDS, ICONS, get mood() { return mood; } };
+  return { face, who, faceOf, state, icon, needs, NEEDS, beside, inside, news: (fn) => { NEWS.add(fn); return () => NEWS.delete(fn); }, CUT, PAINT, hash, menu, onMenu, sheet, toast, skeleton, move, swipe, go, picks, edit, key, command, slot, ready, tally, context, dock, arrive, helpers, standIn, showKeys, calm, start, finger, KEYS, COMMANDS, ICONS, get mood() { return mood; } };
 })();

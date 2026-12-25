@@ -371,6 +371,11 @@ def data_room(crew: CrewApp, space_id: str) -> str:
     return bots.BotStore(crew.store).room_of(space_id)
 
 
+def place(crew: CrewApp, space_id: str) -> str:
+    """The page where a person meets what goes on in this chat."""
+    return bots.BotStore(crew.store).where(space_id)
+
+
 def name_of(account_id: Any) -> str:
     try:
         return str(company.live.get("accounts", account_id)["name"]) if account_id else ""

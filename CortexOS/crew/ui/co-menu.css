@@ -1,0 +1,179 @@
+/* The menu, More (all tools), and what a phone needs. Last of the styles, so it has the last word on the frame. */
+.rail .brand { width: 100%; border: 0; background: none; text-align: left; } .rail .brand span#brandName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .brand__v { flex: none; width: 14px; height: 14px; color: var(--mute); }
+.rail .rail__off { display: none; } .rail .rail__all { margin-top: 8px; }
+/* Netie's side panel is still Ctrl J and "Ask Netie about this". Its button is gone: Chat is the one door. */
+@media (min-width: 1081px) { .page__in > .head:first-child, .page__in > .cl-top:first-child { padding-right: 0; } }
+.bar__add { display: none; }
+
+/* ---- More: every tool on one line, icon and name. What it does is its tooltip, and the search finds it ---- */
+.page--tools { max-width: 1060px; } .tools__find { max-width: 420px; margin-bottom: 18px; } .tools__ws { flex-direction: row; justify-content: flex-start; gap: 10px; width: 100%; margin-bottom: 12px; }
+.tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 0 24px; margin: 0; padding: 0; list-style: none; }
+.tool { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 0; }
+.page .tool a { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 44px; padding: 0 8px; margin-left: -8px; color: var(--ink); text-decoration: none; border-radius: var(--r-control); transition: background var(--t-press); } .page .tool a:hover { background: var(--raise); } .tool a .ico { width: 18px; height: 18px; color: var(--mute); }
+.tool a > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tool b { font-weight: 500; }
+.tool__n { flex: none; min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--ask-soft); color: var(--ask); font-size: 12px; font-style: normal; font-weight: 500; line-height: 18px; text-align: center; }
+.tool__pin { color: var(--mute); } .tool__pin .ico { width: 16px; height: 16px; } .tool__pin[aria-pressed="true"] { color: var(--main); } .tool__pin[aria-pressed="true"] .ico { fill: currentColor; } .tool__in { flex: none; min-width: 66px; text-align: center; }
+.install { margin: 0; padding-left: 22px; } .install li { padding: 4px 0; }
+
+/* ---- written in place ---- */
+.r__edit { width: 26px; height: 26px; margin: -3px 0; opacity: 0; } .r__edit .ico { width: 15px; height: 15px; } .r:hover .r__edit, .card:hover .r__edit, .r__edit:focus-visible { opacity: 1; }
+.card__edit { position: absolute; top: 5px; right: 33px; margin: 0; } .card .r__cell.card__owner, .card .r__cell.card__date { display: inline; margin: 0; padding: 1px 4px; }
+.is-editable { cursor: pointer; border-radius: 4px; } .is-editable:hover { text-decoration: underline; text-underline-offset: 3px; }
+.page--tasks .r__t { flex-wrap: wrap; } .page--tasks .r__t .ln { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+button.chip { border: 0; cursor: pointer; }
+
+/* ---- the Netie chat of a personal workspace: large and calm ---- */
+body[data-edition="personal"] .nt-write textarea { font-size: 16px; }
+.nt-hello { grid-template-columns: minmax(0, 1fr); } .nt-ideas { min-width: 0; max-width: 100%; } .nt-ideas .btn { max-width: 100%; height: auto; white-space: normal; text-align: left; }
+
+/* ---- the sheet of a phone comes up from the foot ---- */
+@media (max-width: 760px) {
+  .box, .box.box--side, .box.box--wide { width: 100vw; max-width: 100vw; height: auto; max-height: calc(var(--vvh, 100dvh) - 24px); margin: auto 0 0; padding: 20px 18px calc(20px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; opacity: 1; transform: translateY(100%); transform-origin: 50% 100%; }
+  .box[open] { transform: none; } @starting-style { .box[open], .box--side[open] { opacity: 1; transform: translateY(100%); } }
+}
+
+/* ---- a phone: one row on top, the pages in a row of their own at the foot, so nothing lies under them ---- */
+@media (max-width: 760px) {
+  :root { --bar: 52px; }
+  body, body.has-panel { grid-template: var(--bar) minmax(0, 1fr) auto / minmax(0, 1fr); height: var(--vvh, 100dvh); }
+  body > .side, body > .chat, body > .page { grid-area: 1 / 1 / 3 / 2; min-height: 0; }
+  body > .rail.glass { position: relative; z-index: 12; grid-area: 3 / 1 / 4 / 2; inset: auto; margin: 0; padding: 3px 6px calc(3px + env(safe-area-inset-bottom)); border-radius: 0; background: var(--sheet); box-shadow: 0 -1px 0 var(--line); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .rail a:not(.rail__tab, .rail__all) { display: none; } .rail a.rail__tab, .rail a.rail__all { display: flex; margin: 0; min-height: 52px; font-size: 11px; }
+  .rail a, .rail a:hover { background: none; box-shadow: none; } .rail a[aria-current], .rail a[aria-current] .ico { color: var(--main); } .rail__mark { display: none; }
+  body[data-edition="personal"][data-page="messages"][data-chat="1"] > .rail { display: flex; } body.is-typing > .rail { display: none !important; }
+  body[data-page] .bar { height: var(--bar); margin: 0; padding: env(safe-area-inset-top) 6px 0 16px; gap: 2px; border-radius: 0; }
+  body[data-page]:not([data-page="calendar"]) .bar.glass { background: var(--sheet) !important; box-shadow: none; } body[data-page] .bar.glass::before, body[data-page] .bar.glass::after { display: none; }
+  body[data-page]:not([data-page="calendar"]) .bar.glass.is-over { box-shadow: 0 1px 0 var(--line); }
+  /* one title on every phone page: the same size, the same left edge (16 px) */
+  body.has-title .bar__name, .side .side__top h1, .ms-list__top h1 { opacity: 1; transform: none; font-size: var(--s-page); font-weight: 600; letter-spacing: -.018em; } .bar__name { margin-right: auto; }
+  .ms-chat--none .ms-hello { padding-inline: 16px; }
+  body.has-title .page__in > .head:first-child > div:first-child h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  body.has-title .page__in > .head:first-child > div:first-child:not(:has(.lead:not(:empty))) { flex: 0 0 0; min-width: 0; } body.has-title .page__in > .head:first-child { gap: 8px; min-height: 0; margin-bottom: 10px; }
+  .page::before { display: none; }
+  .bar__add { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--main); } .bar__add .ico { width: 23px; height: 23px; } body[data-page="calendar"] .bar__add { display: none; }
+  .page__in { padding-bottom: 24px; } .page--calendar:has(> .cl-body) { padding-bottom: 0; }
+  .side { padding-bottom: 0; } .ms-list { padding-bottom: 12px; }
+  .head .acts .btn--new { display: none; }
+  .said { bottom: calc(68px + env(safe-area-inset-bottom)); } .picked { bottom: calc(68px + env(safe-area-inset-bottom)); } body.is-typing .said { bottom: 10px; }
+  .ms-findany { margin-left: auto; }
+  .tools__ws.only-phone { display: flex; }
+  /* tasks: the list first. The filters open from one button */
+  .page--tasks .quick { display: none; } .page--tasks:not(.is-filtering) .filters { display: none; }
+  .page--tasks .head .acts { flex-wrap: nowrap; } .page--tasks .head .switch { flex: 1; } .page--tasks .head .acts .tk__filter { flex: none; } .tk__filter[aria-pressed="true"] { background: var(--soft); }
+  .page--tasks .r__g { padding: 8px 0 4px; }
+}
+/* a finger on a row: no small pencil, the long press and the row menu do it */
+@media (pointer: coarse), (max-width: 760px) {
+  .r__edit, .card__edit { display: none !important; } .card .plain.name { margin-right: 40px; }
+}
+@media (pointer: coarse) {
+  .r--pick { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .r[data-swipe]::after { content: ""; position: absolute; top: 0; bottom: 0; display: grid; align-items: center; width: 120px; font-size: var(--s-table); font-weight: 500; white-space: nowrap; }
+  .r[data-swipe="r"]::after, .r[data-swipe="right"]::after { content: "Done"; right: 100%; justify-content: end; padding-right: 14px; color: var(--mute); }
+  .r[data-swipe="l"]::after, .r[data-swipe="left"]::after { content: "Date"; left: 100%; justify-content: start; padding-left: 14px; color: var(--mute); }
+  .r[data-swipe="right"]::after { background: var(--good-soft); color: var(--good); } .r[data-swipe="left"]::after { background: var(--soft); color: var(--ink); }
+  .page--tasks { overflow-x: clip; }
+}
+.r:not([data-swipe]) { transition: transform var(--t-open) var(--ease), background var(--t-press); }
+
+/* ---- 44 px for a finger, 16 px so that an iPhone does not zoom in on a field ---- */
+@media (pointer: coarse), (max-width: 760px) {
+  input, select, textarea { font-size: 16px !important; }
+  #rail a, #rail button, .page textarea, .chat textarea, .page .switch a, .page .ds-tabs a { min-height: 44px; }
+  .btn, .btn--small, .switch a, .filters select, .filters input, .quick input, .card__pick button, select.input { min-height: 44px; }
+  .btn--small { padding: 0 12px; } .icon, .more, .r .more, .card .more, .people .more { width: 44px; height: 44px; }
+  .page .plain:not(.name), .page .up { display: inline-flex; align-items: center; min-height: 44px; }
+  .dotbtn::after { width: 44px; height: 44px; }
+  .r .plain.name, .card .plain.name { min-height: 44px; display: inline-flex; align-items: center; text-align: left; }
+  .r__cell, .card .r__cell.card__owner, .card .r__cell.card__date { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; margin-left: 0; }
+  button.chip, .is-editable { min-height: 44px; display: inline-flex; align-items: center; }
+}
+@media (prefers-reduced-motion: reduce) { .r:not([data-swipe]) { transition: none; } .is-gone-ghost { display: none; } }
+
+/* ---- what people tripped on ---- */
+.nt-files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin: 4px 0 0; } :is(a, span, button).nt-file { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 10px; border-radius: 9px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line-2); border: 0; color: var(--ink); font: inherit; font-size: var(--s-table); text-align: start; text-decoration: none; overflow-wrap: break-word; } button.nt-file { cursor: pointer; } .nt-file .ico { width: 15px; height: 15px; flex: none; }
+.when-chip, .found-chip { display: inline-flex; align-items: center; gap: 6px; justify-self: start; width: fit-content; min-height: 32px; margin-top: 6px; padding: 3px 10px; border: 0; border-radius: 99px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink); font-size: var(--s-table); cursor: pointer; } .when-chip[hidden] { display: none; } .when-chip .ico { width: 14px; height: 14px; }
+.found { display: flex; flex-wrap: wrap; gap: 6px; }
+.more-fields > summary { display: flex; align-items: center; min-height: 44px; margin-bottom: 6px; color: var(--main); cursor: pointer; font-weight: 500; }
+.remind { position: fixed; z-index: 65; right: 16px; bottom: 16px; display: grid; gap: 10px; width: min(360px, calc(100vw - 24px)); padding: 14px; border-radius: 14px; background: var(--lift); color: var(--ink); box-shadow: 0 0 0 1px var(--line-2), var(--shade-3); }
+.remind p { margin: 0; } .remind small { display: block; color: var(--mute); } .remind div { display: flex; flex-wrap: wrap; gap: 8px; } .remind .btn { flex: 1; min-height: 44px; }
+.next { margin: 0; padding: 0; list-style: none; } .next li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; min-height: 44px; border-bottom: 1px solid var(--line); } .page .next .plain { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink); text-decoration: none; }
+.tools__rest > summary { display: flex; align-items: center; min-height: 44px; color: var(--mute); cursor: pointer; }
+body[data-edition="personal"] a[href="#/calendar/pages"] { display: none; }
+.r.is-ticking .name, .dy-row.is-ticking .name { text-decoration: line-through; color: var(--mute); transition: color var(--t-open) var(--ease); }
+.r.is-ticking .dotbtn svg, .dy-row.is-ticking .dotbtn svg { border-radius: 50%; background: var(--main); }
+.box h2 { position: sticky; top: -22px; z-index: 2; margin-top: -22px; padding: 22px 0 8px; background: var(--lift); }
+.box__do { position: sticky; bottom: -22px; z-index: 2; margin-bottom: -22px; padding: 10px 0 22px; background: var(--lift); }
+.dock .nt-m--me .nt-m__t { background: var(--mine); color: var(--ink); }
+.bar__ws { display: none; }
+@media (max-width: 760px) {
+  /* A sheet stands on the page and over the tabs. It is solid, and what is behind it steps back: through glass its words lay on the words below. */
+  .menu { --glass: var(--lift); --glass-blur: none; } .menu::backdrop { background: var(--scrim); }
+  .menu { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: 100vw; min-width: 0 !important; max-width: none; max-height: 70dvh; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; transform-origin: 50% 100% !important; } .menu__i { min-height: 44px; }
+  .box h2 { top: -20px; margin-top: -20px; padding-top: 20px; } .box__do { bottom: calc(-20px - env(safe-area-inset-bottom)); margin-bottom: calc(-20px - env(safe-area-inset-bottom)); padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+  body[data-page] .bar__ws { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; background: none; } .bar__ws span { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; background: var(--main); color: #fff; font-weight: 600; }
+  body[data-page] .bar__back:not([hidden]) ~ .bar__ws { display: none; }
+  .remind { left: 12px; right: 12px; bottom: calc(68px + env(safe-area-inset-bottom)); width: auto; }
+}
+/* 150% on a phone: words stay whole, the date goes under the name, one column of figures */
+@media (max-width: 340px) {
+  .page, .box, .page .head h1, .page .since li { overflow-wrap: break-word; word-break: normal; }
+  .page .r.r--pick { grid-template-columns: 22px minmax(0, 1fr) 44px; grid-template-areas: "dot name more" ". date more"; }
+  .r--pick > .dotbtn { grid-area: dot; } .r--pick > .r__t { grid-area: name; flex-wrap: wrap; row-gap: 0; } .r--pick > .r__t .name { white-space: normal; text-align: left; } .r--pick > [data-k^="u"] { grid-area: date; justify-self: start; } .r--pick > .more { grid-area: more; }
+  .r--pick > .check, .r--pick > .r__acc, .r--pick > .r__owner { display: none; }
+  .page .figs, .page .home__s .figs, .page--numbers .figs { grid-template-columns: minmax(0, 1fr); }
+  .page .switch { flex-wrap: wrap; } .page .head .acts { flex-wrap: wrap; }
+  .page__in { padding-left: 12px; padding-right: 12px; }
+
+  .rail a { font-size: 11px; }
+}
+/* never over the place where a person writes: beside a chat the card stands at the top */
+body.has-dock .remind, body[data-page="messages"] .remind, body:has(.sk-foot, .talk__row, .jb-foot:not([hidden]), .jb-p__say:not([hidden])) .remind { top: calc(64px + env(safe-area-inset-top)); bottom: auto; }
+
+/* ---- the frame of Jobs (docs/JOBS.md): what runs stands above Home's list, one line each ---- */
+.runs { display: grid; gap: 2px; margin: 0 0 18px; } .page .runs .run { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto auto; align-items: center; gap: 0 12px; min-height: 44px; padding: 4px 10px; border-radius: var(--r-control); color: var(--ink); text-decoration: none; transition: background var(--t-press); } .page .runs .run:hover { background: var(--raise); }
+.run__t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; } .run__now { grid-column: 2 / 4; grid-row: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mute); font-size: var(--s-table); } .run > :first-child { grid-row: 1 / 3; }
+.run__steps { display: flex; gap: 3px; } .run__steps i { width: 10px; height: 10px; border-radius: 3px; box-shadow: inset 0 0 0 1.5px var(--line-2); } .run__steps i[data-state="done"], .run__steps i[data-state="ready"] { background: var(--main); box-shadow: none; } .run__steps i[data-state="working"], .run__steps i[data-state="checking"] { box-shadow: inset 0 0 0 1.5px var(--main); background: var(--soft); } .run__steps i[data-state="needs_you"] { background: var(--ask-dot); box-shadow: none; } .run__steps i[data-state="failed"] { background: var(--bad); box-shadow: none; }
+@media (prefers-reduced-motion: no-preference) { .run__steps i[data-state="working"] { animation: run-mark 1.4s ease-in-out infinite alternate; } } @keyframes run-mark { to { background: transparent; } }
+.run__at { grid-column: 4; grid-row: 1 / 3; color: var(--mute); font-size: var(--s-table); font-variant-numeric: tabular-nums; } .page .runs .run__all { justify-self: start; display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; color: var(--main); font-weight: 500; text-decoration: none; }
+.home__say { display: flex; gap: 8px; max-width: 640px; margin: 6px 0 18px; } .home__say .input { flex: 1; min-width: 0; min-height: 44px; font-size: var(--s-talk); }
+
+/* ---- the first minute ---- */
+.first1__ask { max-width: 560px; padding: 22px 24px; border-radius: var(--r-lift); background: var(--lift); box-shadow: var(--edge); } .first1__ask h2 { margin: 0 0 14px; font-size: var(--s-page); } .first1__ask p { margin: 12px 0 0; }
+.first1 { display: grid; gap: 14px; max-width: 640px; margin: 0; padding: 0; list-style: none; } .first1__s { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 0 14px; padding: 16px 18px; border-radius: var(--r-lift); background: var(--lift); box-shadow: var(--edge); }
+.first1__s h2 { margin: 3px 0 10px; font-size: var(--s-section); } .first1__s.is-done h2 { margin-bottom: 2px; } .first1__s p { margin: 0 0 10px; } .first1__n { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--soft); color: var(--main); font-weight: 600; } .first1__n .ico { width: 16px; height: 16px; }
+.first1 .quick { display: flex; flex-wrap: wrap; gap: 8px; } .first1 .quick .input { flex: 1 1 200px; min-width: 0; } .first1__plan:not(:empty) { margin-top: 12px; } .first1__steps { margin: 0 0 8px; padding: 0; list-style: none; } .first1__steps li { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+
+/* ---- Next: on Home and on a job, at the top ---- */
+.bar__next { display: none; } body.has-next .bar__next { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: auto; } .bar__next .ico { width: 15px; height: 15px; order: 2; }
+@media (max-width: 760px) { body.has-next .bar__next { min-height: 44px; margin-left: auto; padding: 0 8px; border: 0; background: none; box-shadow: none; color: var(--main); } }
+@media (min-width: 761px) { body[data-page="today"] .bar__next { display: none; } }
+body:has(#page .first1, #page .first1__ask) .bar__next { display: none; }   /* the first minute has its own steps */   /* on a laptop Home has it in its own head */
+
+/* ---- a laptop's menu, narrow: icons only. Wide again with the same button or [ ---- */
+.rail .rail__fold { margin-top: auto; color: var(--mute); font-weight: 400; } .rail__fold .ico { flex: none; }
+@media (min-width: 761px) {
+  body.is-narrow { --rail: 64px; }
+  body.is-narrow .rail { padding-inline: 8px; } body.is-narrow .rail :is(a, button) { justify-content: center; gap: 0; padding: 0; min-height: 36px; } body.is-narrow .rail :is(a, button) > span:not(.tile), body.is-narrow .rail kbd, body.is-narrow .brand__v { display: none; }
+  body.is-narrow .rail .rail__n { position: absolute; top: 2px; right: 6px; min-width: 16px; padding: 0 4px; font-size: 12px; line-height: 16px; } body.is-narrow .rail__fold .ico { transform: scaleX(-1); }
+}
+@media (max-width: 760px) { .rail .rail__fold { display: none; } }
+
+/* ---- a phone ---- */
+@media (max-width: 760px) {
+  /* the count on a tab is only what needs you */
+  .rail a.rail__tab .rail__n:not(.is-ask):is(#railMessages) { display: none; }
+  /* nothing under the notch or the home bar, also on its side */
+  body[data-page] .bar { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(6px, env(safe-area-inset-right)); } .page__in { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+  .runs { margin-inline: -6px; } .home__say .btn { flex: none; }
+  .finder { inset: calc(8px + env(safe-area-inset-top)) 8px auto 8px; width: auto; } .finder__list { max-height: calc(var(--vvh, 100dvh) - 90px - env(safe-area-inset-top)); }
+}
+@media (pointer: coarse), (max-width: 760px) { .finder__o { min-height: 48px; } .finder .icon { width: 44px; height: 44px; } }
+/* a press answers at once: no wait for a double tap, and the pressed look comes without a fade */
+a, button, .finder__o, [role="option"], summary { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+@media (pointer: coarse) { :is(.btn, .rail a, .q__b, .run, .tool a, .finder__o, .icon):active { transition-duration: 0s; background: var(--glass-hover); } }
+.pull, .edge { position: fixed; z-index: 30; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--lift); box-shadow: var(--shade-3); color: var(--mute); opacity: 0; pointer-events: none; transition: opacity var(--t-press); }
+.pull { top: calc(var(--bar) + env(safe-area-inset-top) - 30px); left: calc(50% - 18px); } .edge { top: calc(50% - 18px); left: -10px; } .pull.is-on, .edge.is-on { opacity: 1; } .pull.is-far, .edge.is-far { color: var(--main); } .pull .ico, .edge .ico { width: 18px; height: 18px; }
+
+/* ---- phone messages ---- */
+.push { display: grid; gap: 12px; } .push label { display: flex; align-items: center; gap: 10px; min-height: 44px; } .push fieldset { margin: 0; padding: 0; border: 0; } .push legend { padding: 0; margin-bottom: 4px; color: var(--mute); font-size: var(--s-table); } .push__quiet { display: flex; gap: 8px; } .push__quiet legend { flex-basis: 100%; } .push__quiet .input { flex: 1; min-width: 0; }

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
-from CortexOS.crew import outputs, signin, tables_files, tables_store, when
+from CortexOS.crew import outputs, signin, tables_files, tables_store, tables_totals, when
 from CortexOS.crew import tables_formula as formula
 from CortexOS.crew.activity_routes import customer_gate, json_object
 from CortexOS.crew.docs_text import DocError
@@ -407,15 +407,37 @@ def build_tables_router(crew: CrewApp, *, people: Callable[[], list[str]] | None
         if kind not in {"csv", "xlsx"}:
             raise HTTPException(422, "Choose csv or xlsx.")
         ids = body.get("rows")
+        hidden = {str(h) for h in body.get("hidden") or []}
+        sums = None
         with _plain():
-            name, columns, lines = tables_files.lines(store(), table_id, [str(i) for i in ids] if isinstance(ids, list) else None, [str(h) for h in body.get("hidden") or []])
-        if kind == "csv":
-            return Response(tables_files.to_csv(columns, lines), media_type="text/csv; charset=utf-8", headers={"content-disposition": outputs.disposition(f"{name}.csv"), "x-content-type-options": "nosniff"})
-        return Response(tables_files.to_xlsx(name, columns, lines), media_type=outputs.MEDIA["xlsx"], headers={"content-disposition": outputs.disposition(f"{name}.xlsx")})
+            seen: list[str] = []
+            name, columns, lines = tables_files.lines(store(), table_id, [str(i) for i in ids] if isinstance(ids, list) else None, seen=seen)
+            if body.get("totals") or body.get("groups"):
+                sums = tables_totals.summary(columns, seen, lines, body.get("totals"), body.get("groups"), body.get("by"), hidden)
+        shown = [i for i, c in enumerate(columns) if c["id"] not in hidden]
+        return _sheet_file(kind, name, [columns[i] for i in shown], [[line[i] for i in shown] for line in lines], sums)
+
+    @router.get("/{table_id}/aged")
+    def aged(table_id: str, who: str = "", amount: str = "", due: str = "", on: str = "", format: str = "") -> Any:  # noqa: A002 - the word in the address
+        """Who owes how much and how late. It reads and changes nothing."""
+        if format not in {"", "csv", "xlsx"}:
+            raise HTTPException(422, "Choose csv or xlsx.")
+        with _plain():
+            got = tables_totals.aged(store(), table_id, who, amount, due, on)
+            if not format:
+                return got
+            name, columns, lines = tables_totals.aged_sheet(got)
+        return _sheet_file(format, name, columns, lines)
 
     whole.include_router(router)
     whole.include_router(_when_router())
     return whole
+
+
+def _sheet_file(kind: str, name: str, columns: list[dict[str, Any]], lines: list[list[Any]], sums: Any = None) -> Response:
+    if kind == "csv":
+        return Response(tables_files.to_csv(columns, lines, sums), media_type="text/csv; charset=utf-8", headers={"content-disposition": outputs.disposition(f"{name}.csv"), "x-content-type-options": "nosniff"})
+    return Response(tables_files.to_xlsx(name, columns, lines, sums), media_type=outputs.MEDIA["xlsx"], headers={"content-disposition": outputs.disposition(f"{name}.xlsx")})
 
 
 def _when_router() -> APIRouter:

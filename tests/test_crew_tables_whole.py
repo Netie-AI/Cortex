@@ -46,6 +46,7 @@ class People:
         self.app = Whole(folder, patch, signed=True, CREW_ROUTINES="1")
         self.olga = self.app.owner()
         self.ben, self.vera = self.app.join(self.olga, "Ben"), self.app.join(self.olga, "Vera", "viewer")
+        assert self.olga.patch(f"/crew/signin/people/{self.id_of('Vera')}", json={"money": True}).status_code == 200
         self.box = MailStore(tables_store.current().root)
         with self.box.change() as db:
             db.execute("INSERT INTO accounts (id, kind, address, made_at) VALUES (1, 'files', 'us@example.com', '2026')")
@@ -83,7 +84,7 @@ class People:
         return next(p["id"] for p in signin.SigninStore(self.app.folder).people() if p["name"] == name)
 
     def role(self, name: str, role: str) -> None:
-        assert self.olga.patch(f"/crew/signin/people/{self.id_of(name)}", json={"role": role}).status_code == 200
+        assert self.olga.patch(f"/crew/signin/people/{self.id_of(name)}", json={"role": role, "money": True}).status_code == 200  # a viewer starts without money (test_crew_trust)
 
 
 @pytest.fixture()

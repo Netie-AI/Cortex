@@ -24,7 +24,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
 PREFIX = {"accounts": "A", "people": "P", "deals": "D", "tasks": "T", "projects": "J", "notes": "N"}
 SINGULAR = {"accounts": "customer", "people": "person", "deals": "deal", "tasks": "task", "projects": "project", "notes": "note"}
-TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".webmanifest": "application/manifest+json", ".png": "image/png", ".ico": "image/x-icon"}
+TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".webmanifest": "application/manifest+json", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2"}
 CSP = (
     "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; "
     "object-src 'none'; frame-ancestors 'self'; base-uri 'none'"
@@ -308,11 +308,11 @@ class Handler(BaseHTTPRequestHandler):
         if parts[0] != "crew":
             name = "app.html" if parts[0] in {"", "app"} else "/".join(parts)
             path = Path(__file__).with_name("crew_ready_sample.js") if name == "ready-sample.js" else UI / name
-            if (len(parts) == 1 or parts[0] == "art") and ".." not in parts and path.suffix in TYPES and path.is_file():
+            if (len(parts) == 1 or parts[0] in ("art", "fonts")) and ".." not in parts and path.suffix in TYPES and path.is_file():
                 body = path.read_bytes()
                 if name == "app.html" and self.company.mode == "full":  # made-up drafts for the first piece on Today
                     body = body.replace(b"</body>", b'  <script src="/ready-sample.js"></script>\n</body>')
-                return self._send(200, body, TYPES[path.suffix] + "; charset=utf-8")
+                return self._send(200, body, TYPES[path.suffix] + ("" if path.suffix == ".woff2" else "; charset=utf-8"))
             return self._json({"detail": "Not Found"}, 404)
         if parts[1] == "spaces" and parts[-1] == "events":
             return self._stream()

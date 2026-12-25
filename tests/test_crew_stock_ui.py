@@ -29,7 +29,7 @@ SHOTS = os.environ.get("CREW_STOCK_SHOTS", "")
 @pytest.fixture()
 def serve(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
-    monkeypatch.delenv("CREW_SIGNIN", raising=False)
+    monkeypatch.setenv("CREW_SIGNIN", "0")
     for module, name in ((company, "_store"), (activity, "_log"), (outputs, "_CURRENT"), (tables_store, "_CURRENT"), (stock, "_CURRENT")):
         monkeypatch.setattr(module, name, None)
     with socket.socket() as s:
@@ -145,6 +145,28 @@ def test_colours_say_the_same_as_the_server(browser: Any, serve: Any) -> None:  
     p.close()
 
 
+def test_a_finger_walks_the_aisle(browser: Any, serve: Any) -> None:  # noqa: F811
+    """On a phone there are no arrow keys: a finger up or down walks, and + keeps walking while it is held."""
+    stock.start_try("person")
+    p = Page(browser, serve.state.base, reduced_motion="no-preference").shelves()
+    cam = lambda: p.ask(f"({{...{VIEW}.goal}})")  # noqa: E731
+    p.page.click("text=Walk")
+    p.page.click(".menu >> text=Aisle B")
+    p.until(f"!!{VIEW}.walkIn && !{VIEW}.tween && !{VIEW}.waiting")
+    was = cam()
+    p.ask(f"""(() => {{ const c = {VIEW}.canvas, b = c.getBoundingClientRect(); c.setPointerCapture = () => {{}};
+      const send = (type, y) => c.dispatchEvent(new PointerEvent(type, {{ pointerId: 7, pointerType: "touch", clientX: b.left + 200, clientY: b.top + y, bubbles: true }}));
+      send("pointerdown", 100); for (let y = 110; y <= 200; y += 10) send("pointermove", y); send("pointerup", 200); return 1; }})()""")
+    walked = cam()
+    assert walked["z"] < was["z"] - 1 and walked["yaw"] == pytest.approx(was["yaw"])
+    box = p.page.locator(".stk-tools [aria-label^=Nearer]").bounding_box()
+    p.page.mouse.move(box["x"] + 12, box["y"] + 12)
+    p.page.mouse.down()
+    time.sleep(0.6)
+    p.page.mouse.up()
+    assert cam()["z"] < walked["z"] - 1
+
+
 def test_hands_and_keys_move_the_eye(browser: Any, serve: Any) -> None:  # noqa: F811
     stock.start_try("person")
     p = Page(browser, serve.state.base, reduced_motion="no-preference").shelves()
@@ -226,11 +248,14 @@ def test_an_order_is_picked_with_one_press(browser: Any, serve: Any) -> None:  #
     store = stock.start_try("person")
     p = Page(browser, serve.state.base, "stock/orders")
     p.until("document.querySelectorAll('.stk-order').length === 5")
+    was = store.read()
+    short = {n.item: n.short for n in was.needs if was.party(n.order).startswith("Hillside") and n.short}
     p.page.click(".stk-order >> nth=2 >> text=Pick it")
     p.page.click("dialog[open] .btn--main")
     p.until("!document.querySelector('dialog[open]')")
     now = store.read()
-    assert not [n for n in now.needs if now.party(n.order).startswith("Hillside")] and store.kept() == store.summed()
+    # What was there is picked. The made-up warehouse is counted from today, so on some days a line of this order is short, and that stays open.
+    assert {n.item: n.left for n in now.needs if now.party(n.order).startswith("Hillside")} == short and store.kept() == store.summed()
     p.close()
 
 
@@ -250,6 +275,34 @@ def test_every_page_with_hostile_words(browser: Any, serve: Any) -> None:  # noq
         assert not p.ask("window.pwned") and not p.ask("document.querySelectorAll('.stk img, .stk i > i, .stk b > b').length")
         wide = p.ask("(() => { const e = document.getElementById('page'); return e.scrollWidth - e.clientWidth; })()")
         assert wide <= 1, (path, wide)
+    p.close()
+
+
+GREEN = "[...document.querySelectorAll('.stk .btn--main')].filter((b) => b.checkVisibility()).map((b) => b.textContent)"
+TITLE = "(() => { const t = [...document.querySelectorAll('.stk-top h1')].find((e) => e.checkVisibility() && e.getBoundingClientRect().width > 1), bar = document.getElementById('barName'); return t ? t.textContent : document.body.classList.contains('has-title') && bar.checkVisibility() && getComputedStyle(bar).opacity === '1' ? bar.textContent : null; })()"
+
+
+def test_one_green_button_and_the_title_on_every_part(browser: Any, serve: Any) -> None:  # noqa: F811
+    """Crew issue #11: Ask, Pick it and Write to them were green beside Write a move; Items, Orders, To buy and Moves had no title."""
+    stock.start_try("person")
+    p = Page(browser, serve.state.base, viewport={"width": 1440, "height": 900}).shelves()
+    for path in ("stock", "stock/items", "stock/orders", "stock/buy", "stock/moves"):
+        p.ask(f"location.hash = '#/{path}'")
+        time.sleep(0.6)
+        assert p.ask(GREEN) == ["Write a move"], path
+        assert p.ask(TITLE) == "Warehouse", path
+    p.close()
+    p = Page(browser, serve.state.base, viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True).shelves()
+    small = p.ask("[...document.querySelectorAll('.stk-modes button, .stk-legend button, .stk-tools button')].filter((b) => b.checkVisibility()).map((b) => b.getBoundingClientRect()).filter((r) => r.width < 44 || r.height < 44).length")
+    assert small == 0
+    for path in ("stock/items", "stock/orders"):
+        p.ask(f"location.hash = '#/{path}'")
+        time.sleep(0.6)
+        assert p.ask(TITLE) == "Warehouse", path
+    p.close()
+    p = Page(browser, serve.state.base, "stock/items", viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    p.until("!!document.querySelector('.stk-grid')")
+    assert p.ask(TITLE) == "Warehouse", "opened straight on Items the bar is a way back, so the page says where it is"
     p.close()
 
 

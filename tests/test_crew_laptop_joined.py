@@ -31,6 +31,7 @@ pytestmark = pytest.mark.skipif("laptop" not in COMPANY_PAGES, reason="the page 
 @pytest.fixture()
 def crew(env: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Any]:  # noqa: F811
     env.setattr(laptop, "_current", None)
+    env.setenv("CREW_UI_PLAIN", "1")  # this asks which files the page loads; the packed page has its own tests
     env.setattr(pointer_hands, "QUIET_S", 0.0)
     offered: set[str] = set()
 

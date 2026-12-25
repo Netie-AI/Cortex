@@ -17,8 +17,8 @@ from tests.crew_company_fake import serve
 UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
 OURS = sorted([UI / "company.js", UI / "company.css", UI / "look.css", UI / "shell.js", *UI.glob("co-*.js"), *UI.glob("co-*.css")])
 SCRIPTS = [p for p in OURS if p.suffix == ".js"]
-PAGES = ["today", "messages", "mail", "calendar", "tasks", "plan", "customers", "deals", "stock", "machines", "docs", "tables", "numbers", "flows", "constructor", "apps", "films", "web", "computers", "laptop", "skills", "past", "north-star", "trail", "setup", "vault", "activity", "care"]
-LATER = {"machines", "mail", "calendar", "stock", "docs", "tables", "flows", "constructor", "apps", "computers", "laptop", "web", "past", "north-star", "films", "trail", "vault"}  # in the rail, hidden until their page is there
+PAGES = ["today", "messages", "jobs", "mail", "calendar", "tasks", "meetings", "plan", "customers", "deals", "stock", "machines", "demo", "docs", "tables", "numbers", "billing", "bills", "flows", "constructor", "apps", "films", "web", "computers", "laptop", "skills", "past", "north-star", "trail", "setup", "vault", "activity", "care", "data", "tools"]
+LATER = {"billing", "bills", "demo", "machines", "mail", "calendar", "stock", "docs", "tables", "flows", "constructor", "apps", "computers", "laptop", "web", "past", "north-star", "films", "trail", "vault"}  # in the rail, hidden until their page is there
 
 
 def test_every_new_file_is_ascii_without_long_dashes() -> None:
@@ -40,7 +40,18 @@ def test_no_outside_address_in_any_company_file_or_the_page() -> None:
         text = path.read_text(encoding="utf-8")
         found = {u for u in re.findall(r"(?:https?:)?//[A-Za-z0-9][^\s\"'`)<>]*\.[^\s\"'`)<>]+", text) if "://" in u}
         assert found <= allowed, f"{path.name}: {found - allowed}"
-        assert "@import" not in text and "url(" not in text.replace("url(#${id})", "").replace('url("data:image/svg+xml,${enc(', "")  # a shape inside the page itself, and our own icons as a mask
+        assert "@import" not in text and "url(" not in text.replace("url(#${id})", "").replace('url("data:image/svg+xml,${enc(', "").replace('url("/fonts/', "")  # a shape inside the page itself, our own icons as a mask, and the letters this server sends itself
+
+
+def test_words_that_a_style_draws_belong_to_one_part() -> None:
+    """``.is-over::after { content: "Drop to add" }`` for one box laid that sheet over the Check page and over every lane of a board,
+    because they use the same state for something else. A state alone never draws words."""
+    for path in sorted(UI.glob("*.css")):
+        text = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.S)
+        for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", text):
+            if re.search(r"content:\s*\"[^\"\\\\]*[A-Za-z]{2}", body):
+                alone = [s.strip() for s in selectors.split(",") if re.fullmatch(r"\.(?:is|has)-[\w-]+::(?:before|after)", s.strip())]
+                assert not alone, f"{path.name}: {alone}"
 
 
 def test_every_page_in_the_rail_exists() -> None:
@@ -50,7 +61,7 @@ def test_every_page_in_the_rail_exists() -> None:
     assert [a for a, _ in links] == PAGES
     assert all(a == b for a, b in links)
     made = {m for p in SCRIPTS for m in re.findall(r'Co\.page\("([a-z-]+)"', p.read_text(encoding="utf-8"))}
-    assert set(PAGES) - LATER <= made <= set(PAGES) | {"team", "netie", "thing", "check"}  # the first two are opened from Messages, the others by a link or a button
+    assert set(PAGES) - LATER <= made <= set(PAGES) | {"team", "netie", "thing", "check", "suite"}  # the first two are opened from Messages, the others by a link, a button or the menu at the top left
     hidden = set(re.findall(r'data-page="([a-z-]+)"[^>]* hidden>', rail))
     assert hidden == LATER  # and shown by company.js once the page is registered
     assert "a.hidden = !pages[a.dataset.page]" in (UI / "company.js").read_text(encoding="utf-8")
@@ -67,7 +78,8 @@ def test_the_key_of_an_online_service_is_never_kept_on_the_page() -> None:
     assert "localStorage" not in form and "used once" in form
 
 
-def test_the_real_server_serves_every_file_the_page_loads(tmp_path: Path) -> None:
+def test_the_real_server_serves_every_file_the_page_loads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CREW_UI_PLAIN", "1")  # this asks for the files one by one; the packed page has its own tests
     from fastapi.testclient import TestClient
 
     from CortexOS.crew.config import CrewSettings

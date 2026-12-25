@@ -656,6 +656,7 @@ class Outputs:
             )
             sqlite_columns.add(db, "files", "private_to", "TEXT NOT NULL DEFAULT ''")
             db.execute("CREATE TABLE IF NOT EXISTS brand (one INTEGER PRIMARY KEY CHECK (one = 1), body TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS shares (file_id TEXT NOT NULL, person_id TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (file_id, person_id))")
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -774,6 +775,33 @@ class Outputs:
         with self._db() as db:
             row = db.execute("SELECT private_to FROM files WHERE id = ?", (str(file_id),)).fetchone()
         return row is not None and row["private_to"] in {"", viewer}
+
+    # -- one file, to one person. Reading is all it gives: ``seen_by``, which decides what may be passed on, stays.
+
+    def owned_by(self, file_id: str, person_id: str) -> bool:
+        with self._db() as db:
+            row = db.execute("SELECT private_to FROM files WHERE id = ?", (str(file_id),)).fetchone()
+        return bool(person_id) and row is not None and row["private_to"] == person_id
+
+    def may_read(self, file_id: str, viewer: str) -> bool:
+        return self.seen_by(file_id, viewer) or viewer in self.shared_of(file_id)
+
+    def shared_of(self, file_id: str) -> set[str]:
+        with self._db() as db:
+            return {r[0] for r in db.execute("SELECT person_id FROM shares WHERE file_id = ?", (str(file_id),))}
+
+    def share(self, file_id: str, person_id: str, on: bool) -> None:
+        with self._db() as db:
+            if on:
+                db.execute("INSERT OR IGNORE INTO shares (file_id, person_id, at) VALUES (?, ?, ?)", (file_id, person_id, datetime.now(timezone.utc).isoformat()))
+            else:
+                db.execute("DELETE FROM shares WHERE file_id = ? AND person_id = ?", (file_id, person_id))
+
+    def shared_to(self, person_id: str) -> list[dict[str, Any]]:
+        """What others gave this person, each with whose it is."""
+        with self._db() as db:
+            rows = db.execute("SELECT f.* FROM shares s JOIN files f ON f.id = s.file_id WHERE s.person_id = ? ORDER BY s.at DESC LIMIT 200", (person_id,)).fetchall()
+        return [{**self._public(r), "owner": r["private_to"]} for r in rows]
 
     def file(self, file_id: str) -> dict[str, Any]:
         row = None

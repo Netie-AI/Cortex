@@ -14,7 +14,7 @@
   Object.assign(Look.ICONS, { past: "M4 7.500h16v11H4zM6 7.500V5h12v2.500M9.500 12h5", [STAR]: "M12 3.500l1.900 6.600 6.600 1.900-6.600 1.900L12 20.500l-1.900-6.600L3.500 12l6.600-1.900z", folder: "M4 6.500h5.500l2 2H20v10H4z", lock: "M6.500 11h11v8.500h-11zM9 11V8.500a3 3 0 0 1 6 0V11" });
   const n_ = (n) => (n || 0).toLocaleString("en-GB"), some = Co.some, plural = (n, one, many = one + "s") => (n === 1 ? one : many), local = (v) => { const s = String(v || ""), d = s.includes("T") ? new Date(s) : null; return d && !isNaN(d) ? Co.iso(d) : s.slice(0, 10); }, day = (v) => v ? Co.niceDay(local(v)) : "", fullDay = (v) => { const d = Co.day(local(v)); return d ? d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : ""; };
   const HIDDEN = { key: ["key", "keys"], password: ["password", "passwords"], code: ["code", "codes"], "card number": ["card number", "card numbers"], "ID number": ["ID number", "ID numbers"] };
-  const hiddenText = (x) => { const all = Object.entries(x || {}).map(([k, n]) => `${n_(n)} ${plural(n, ...(HIDDEN[k] || [k, k + "s"]))}`); return all.length > 1 ? all.slice(0, -1).join(", ") + " and " + all.at(-1) : all[0] || ""; };
+  const hiddenText = (x) => { const all = Object.entries(x || {}).sort(([a, n], [b, m]) => m - n || (a < b ? -1 : 1)).map(([k, n]) => `${n_(n)} ${plural(n, ...(HIDDEN[k] || [k, k + "s"]))}`); return all.length > 1 ? all.slice(0, -1).join(", ") + " and " + all.at(-1) : all[0] || ""; };
   const ext = { Word: "doc", Excel: "xls", PowerPoint: "ppt", PDF: "pdf", Text: "txt", "Web page": "web", Table: "csv", Mail: "mail" }, badge = (kind) => h("i", { class: "ds-ext", "aria-hidden": "true" }, ext[kind] || "chat"), last = (p) => p.split("/").at(-1) || "Without a folder";
   const seed = (s) => { let n = 7; for (const c of String(s)) n = (n * 31 + c.charCodeAt(0)) >>> 0; return n; };
   /* A pile of paper: up to six sheets it is one for each document, from there on every doubling adds a sheet or two. */
@@ -109,7 +109,7 @@
   let book = null, newest = [], found = null, folder = null, archive = null; const more = { n: 60 };
   const TABS = [["", "Folders", "#/past"], ["archive", "What it says", "#/past/archive"]];
   const doFind = Co.later((v) => { Co.setQuery({ q: v }); Co.refresh(); }, 220);
-  function top(now, ...acts) { return h("header", { class: "ds-top" }, h("h1", { class: "sr" }, now === "archive" ? "What it says" : "Past work"), Co.tabs("Past work", TABS, now), acts.length > 0 && h("div", { class: "acts" }, acts)); }
+  function top(now, ...acts) { return h("header", { class: "ds-top" }, h("h1", { class: "pw-title" }, "Past work"), Co.tabs("Past work", TABS, now), acts.length > 0 && h("div", { class: "acts" }, acts)); }
   const bringBtn = () => h("button", { type: "button", class: "btn btn--main", "data-k": "bring", "aria-haspopup": "menu", onclick: (e) => !whole ? pickFiles() : Look.menu(e.currentTarget, [{ text: "Files or a zip", icon: "file", run: () => pickFiles() }, { text: "A whole folder", icon: "folder", run: () => pickFiles(true) }]) }, icon("plus"), "Bring in work");
   function drops(el) { el.ondragover = (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); el.classList.add("is-over"); } }; el.ondragleave = (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove("is-over"); }; el.ondrop = (e) => { e.preventDefault(); el.classList.remove("is-over"); const got = fromDrop(e); bring(() => got); }; }
   /* Folders inside folders: a page shows one level, with everything below it counted in. */

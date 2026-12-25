@@ -118,6 +118,7 @@ KINDS: dict[str, dict[str, Field]] = {
         "status": Field("choice", choices=TASK_STATES, default="todo"),
         "priority": Field("level", default=0),
         "due_on": Field("date"),
+        "due_time": Field("time"),
         "owner": _LINE,
         "account_id": _ACCOUNT,
         "deal_id": Field("link", to="deals"),
@@ -130,6 +131,8 @@ KINDS: dict[str, dict[str, Field]] = {
         "progress": Field("whole", limit=100),
         "milestone": Field("yes", default=False),
         "links": Field("links", default=()),
+        # One step a line, "[ ] words" or "[x] words". ``progress`` says how many are ticked.
+        "steps": Field("text", limit=4000),
         "source": _SOURCE,
     },
     "projects": {
@@ -303,6 +306,10 @@ def _clean(name: str, field: Field, value: Any) -> Any:
     if field.type == "choice":
         if value not in field.choices:
             raise CompanyError(f"{what} must be one of: {', '.join(field.choices)}.")
+        return value
+    if field.type == "time":
+        if not isinstance(value, str) or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
+            raise CompanyError(f"{what} must be a time such as 15:30.")
         return value
     if field.type == "date":
         return _day(value, what)
@@ -1598,13 +1605,15 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _spec(
         "add_task",
-        "Add one task. Without an owner it is yours. To give it to a person, use their name; to "
-        "give it to a helper, use helper:Name.",
+        "Add one task. When a person asks for a task or a reminder for themselves, the owner is that person, "
+        "by name, or the word person when you do not know the name. Without an owner it is yours, for work you will do. "
+        "For a helper, use helper:Name.",
         ["title"],
         title=_S,
         detail=_S,
         owner=_S,
         due_on={"type": "string", "description": "YYYY-MM-DD"},
+        due_time={"type": "string", "description": "HH:MM, 24 hours, with due_on: the person is reminded then while the app is open"},
         priority={"type": "integer", "minimum": 0, "maximum": 3, "description": "3 is most urgent"},
         account_id=_S,
         deal_id=_S,
@@ -1674,7 +1683,10 @@ def _run(store: CompanyStore, name: str, args: Mapping[str, Any], who: str) -> d
         items = store.open_tasks(who)
         return {"total": len(items), "items": items[:MAX_LIMIT]}
     if name == "add_task":
-        kind, given = "tasks", {**args, "owner": args.get("owner") or who}
+        owner = args.get("owner") or who
+        if isinstance(owner, str) and owner.strip().lower() in {"person", "the person", "me", "you", "user"}:
+            owner = None  # a copy with one person in it: a task without a name is theirs
+        kind, given = "tasks", {**args, "owner": owner}
     else:
         kind, given = _kind(args.get("kind")), args.get("fields")
     if not isinstance(given, Mapping):

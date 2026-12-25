@@ -162,14 +162,14 @@ def cortex_gate(url: str, headers: Mapping[str, str] | None = None) -> Gate:
         except (httpx.HTTPError, ValueError):
             got = {}
         if not isinstance(got, dict) or got.get("ok") is not True or not isinstance(got.get("blocked"), bool):
-            return False, "Cortex did not answer, and without its check nothing is pressed on the laptop."
-        return (False, "Cortex did not allow these steps.") if got["blocked"] else (True, "")
+            return False, "The safety check did not answer, and without it nothing is pressed on the laptop."
+        return (False, "The safety check did not allow these steps.") if got["blocked"] else (True, "")
 
     return ask
 
 
 async def _no_gate(_text: str) -> tuple[bool, str]:
-    return False, "Cortex is not connected, and without its check nothing is pressed on the laptop."
+    return False, "The safety check is not connected, and without it nothing is pressed on the laptop."
 
 
 class Laptops:
@@ -241,6 +241,7 @@ class Laptops:
         with self._db(write=True) as db:
             row = db.execute("SELECT * FROM codes WHERE front = ?", (text[:3],)).fetchone()
             good = row is not None and hmac.compare_digest(row["digest"], digest(text)) and row["tries"] < CODE_TRIES and now - row["made"] <= CODE_S
+            good = good and (not signin.enabled() or self._still({"gone": None, "owner": row["owner"]}))  # not for who has left since
             if row is not None and not good:
                 db.execute("UPDATE codes SET tries = tries + 1 WHERE front = ?", (text[:3],))
             if good and row["laptop"]:
@@ -491,6 +492,14 @@ class Laptops:
                 raise LaptopError("There is no yes for exactly these steps on this laptop. A yes counts once, for two minutes, and only from the person whose laptop it is.", 403)
             db.execute("UPDATE yeses SET used = ? WHERE id = ?", (now, row["id"]))
         return row  # type: ignore[no-any-return]
+
+    def take_back(self, whose: Callable[[str], bool]) -> None:
+        """A yes that nobody has used yet counts no more. ``whose`` says for the id of the card whether it is meant."""
+        with self._db() as db:
+            open_ = [r["id"] for r in db.execute("SELECT id FROM yeses WHERE used IS NULL AND at > ?", (time.time() - VALID_S - 1,))]
+        if gone := [(i,) for i in open_ if whose(i)]:
+            with self._db(write=True) as db:
+                db.executemany("DELETE FROM yeses WHERE id = ? AND used IS NULL", gone)
 
     # -- jobs
 

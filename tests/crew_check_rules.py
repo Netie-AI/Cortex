@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-C, L, U = (f"tests/test_crew_check{x}.py" for x in ("", "_looks", "_ui"))
+C, L, U, J, V = (f"tests/test_crew_check{x}.py" for x in ("", "_looks", "_ui", "_jobs", "_jobs_ui"))
 RULES = [
     ("a yes counts only for what was shown", "check.py", 'if look["seal"] != parts[2]:', "if False:", C, "cell_that_changed"),
     ("the seal holds the result", "check.py", 'look["say"], look["result"], yes', 'look["say"], yes', C, "change_nothing_about"),
@@ -43,6 +43,16 @@ RULES = [
     ("the page asks by itself", "ui/co-check.js", "&& !s.same &&", "&& false &&", U, "while_it_is_open"),
     ("only those that may go together", "check_routes.py", 'why = look["alone"] or look["stop"]', 'why = look["stop"]', U, "several_at_once"),
     ("what Netie has ready is waited for", "ui/co-check.js", "n < 24 &&", "n < 0 &&", U, "however_slowly"),
+    ("a job that was made again", "check_job.py", '"files": found, "at": max(', '"files": [f["name"] for f in found], "at": "" and max(', J, "made_again"),
+    ("a job of somebody else", "check_job.py", "engine.one(rid, at.me), at.me)", "engine.db.job(rid), at.me)", J, "private_job"),
+    ("a job and a reader", "check_job.py", 'if at.me.role == "viewer":', "if False:", J, "viewer_reads"),
+    ("a job and its question", "ui/co-today.js", '(j.state === "needs_you" && !j.asks?.length)', 'j.state === "needs_you"', V, "between_a_question and laptop"),
+    ("a job whose yes waits", "ui/co-today.js", "[...all.flatMap(yeses), ", "[", V, "waits_for_is_on_home"),
+    ("a job that did not finish", "ui/co-today.js", "!Co.jobs?.kit?.seen.has(j)", "true", V, "until_somebody_looked"),
+    ("a job after its plan", "ui/co-today.js", 'id: "j" + j.id + ":" + now_(j)', 'id: "j" + j.id', V, "same_round"),
+    ("a job that is a campaign", "ui/co-today.js", "!x.also || !own.has(x.open)", "true", U, "campaign"),
+    ("the files of a job and the arrows", "ui/co-check.js", " || e.defaultPrevented)", ")", V, "keys_stay"),
+    ("a job under the strip of a phone", "ui/co-check.css", '.bar.glass { background: none !important; }', "", V, "between_a_question and phone"),
     ("a wide line on a phone", "ui/co-check.css", "grid-template-columns: minmax(0, 1fr); grid-template-rows", "grid-template-rows", U, "one_thumb"),
 ]  # fmt: skip
 

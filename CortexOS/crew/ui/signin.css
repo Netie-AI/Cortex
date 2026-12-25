@@ -51,3 +51,10 @@ body.door { display: block; height: auto; min-height: 100dvh; overflow: auto; }
   .door--one .leaf { align-content: start; }
   .folk .btn, .folk select { min-height: 44px; } .link input, .folk select { font-size: 16px; }
 }
+
+/* 2-step sign-in, and what each person may see */
+.setupkey code { font-size: 1.15rem; letter-spacing: 0.08em; overflow-wrap: anywhere; user-select: all; }
+.recovery { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.4rem; user-select: all; }
+.may { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 44px; margin-right: 1.2rem; }
+.may input { width: 1.15rem; height: 1.15rem; }
+.mays { display: flex; flex-wrap: wrap; }

@@ -31,7 +31,7 @@ from tests.crew_calendar_dev import PEOPLE, app, seed
 
 ME = Person("person", "person")
 AT = int(datetime(2027, 1, 6, 3, 20, tzinfo=timezone.utc).timestamp())
-SIZES = [(390, 844), (1366, 768), (1920, 1080)]
+SIZES = [(390, 844), (820, 1180), (1366, 768), (1920, 1080)]
 
 
 @pytest.fixture(scope="module")
@@ -345,7 +345,7 @@ def test_what_is_private_is_busy_on_the_page_of_another(browser: Any, serve: Any
 
 def _over(p: Page) -> list[Any]:
     """Slips of one day that lie over each other, and anything that sticks out of the window."""
-    return p.ask("""(() => { const bad = []; if (document.documentElement.scrollWidth > innerWidth) bad.push('page wider than the window');
+    return p.ask("""(() => { const bad = []; if (document.documentElement.scrollWidth > innerWidth) bad.push('page wider than the window'); const page = document.getElementById('page'); if (page.scrollWidth > page.clientWidth) bad.push('the page scrolls sideways');
       for (const c of document.querySelectorAll('.cl-col, .cl-week, .cl-lane')) { const all = [...c.querySelectorAll(':scope > :is(.cl-ev, .cl-spill, .cl-mark, .cl-more, .cl-marks)')].map((e) => [e, e.getBoundingClientRect()]).filter(([, r]) => r.width);
         for (let i = 0; i < all.length; i++) for (let k = i + 1; k < all.length; k++) { const a = all[i][1], b = all[k][1]; if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2) bad.push([all[i][0].textContent, all[k][0].textContent]); } }
       const w = innerWidth; for (const e of document.querySelectorAll('.cl-top *, .cl-strip *, .cl-main *')) { const r = e.getBoundingClientRect(); if (r.width && (r.right > w + 1 || r.left < -1) && getComputedStyle(e).position !== 'absolute' && !e.closest('.sr')) bad.push('out: ' + e.className); }
@@ -434,6 +434,45 @@ def test_a_name_made_of_markup_stays_text(browser: Any, serve: Any) -> None:
     p.page.locator(".cl-form").wait_for()
     assert p.page.locator(".cl-card img, .cl-form img").count() == 0 and p.page.locator(".cl-f__title").input_value() == evil
     assert len(PEOPLE) == p.page.locator(".cl-f__who .cl-chip").count() - 1
+    p.close()
+
+
+@pytest.mark.parametrize("name", ["Alpha Foods", "Northgate"])
+def test_enter_takes_the_customer_that_was_typed(browser: Any, serve: Any, name: str) -> None:
+    """Typed, and Enter at once: it took the first line of the list of the letters before, which is another customer."""
+    for one in ("Alpha Foods", "Northgate"):
+        company.default_store().create("accounts", {"name": one}, "person")
+    p = Page(browser, serve.state.base)
+    p.page.evaluate("() => { const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/calendar/about')) await new Promise((r) => setTimeout(r, 300)); return f(u, o); }; }")
+    p.page.locator("[aria-label='New event']").click()
+    form = p.page.locator(".cl-form")
+    form.locator(".cl-f__title").fill("Visit")
+    form.locator("[role=combobox]").focus()
+    form.locator(".cl-pick li", has_text="Alpha Foods").wait_for()
+    p.page.keyboard.type(name[:5].lower())
+    p.page.keyboard.press("Enter")
+    form.locator("[aria-label^='Take out ']").wait_for()
+    assert form.locator("[aria-label^='Take out ']").get_attribute("aria-label") == f"Take out {name}"
+    p.close()
+
+
+def test_enter_is_for_the_letters_that_stood_there(browser: Any, serve: Any) -> None:
+    """Pressed before the list came, and then typed on: the first line of the next list went in by itself, while the person still typed."""
+    company.default_store().create("accounts", {"name": "Northgate"}, "person")
+    p = Page(browser, serve.state.base)
+    p.page.evaluate("() => { const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/calendar/about')) await new Promise((r) => setTimeout(r, 300)); return f(u, o); }; }")
+    p.page.locator("[aria-label='New event']").click()
+    form = p.page.locator(".cl-form")
+    box = form.locator("[role=combobox]")
+    box.focus()
+    form.locator(".cl-pick li", has_text="Northgate").wait_for()
+    p.page.keyboard.type("nor")
+    p.page.keyboard.press("Enter")
+    p.page.keyboard.type("th")
+    p.page.wait_for_timeout(900)
+    assert box.input_value() == "north" and not form.locator("[aria-label^='Take out ']").count()
+    p.page.keyboard.press("Enter")
+    form.locator("[aria-label='Take out Northgate']").wait_for()
     p.close()
 
 

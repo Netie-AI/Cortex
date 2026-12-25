@@ -381,6 +381,8 @@ _configured = False
 
 def _litellm() -> Any:
     global _configured
+    # Its price list ships with it. Without this the import asks GitHub for a newer one and waits.
+    os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
     import litellm
 
     if not _configured:
@@ -389,6 +391,15 @@ def _litellm() -> Any:
         litellm.suppress_debug_info = True
         _configured = True
     return litellm
+
+
+def warm() -> None:
+    """Load the model library now. A first call did this on the serving loop, and nothing answered meanwhile."""
+    try:
+        # A made-up reply: it loads what a real call loads, and sends nothing.
+        _litellm().completion(model="openai/warm", messages=[{"role": "user", "content": "warm"}], mock_response="ok")
+    except Exception as exc:  # noqa: BLE001 - a slow first chat is better than no start
+        log.warning("The model library was not loaded in advance: %s", type(exc).__name__)
 
 
 def _parse_args(raw: str | None) -> dict[str, Any]:
@@ -410,8 +421,13 @@ async def chat(
     max_tokens: int = 4096,
     timeout: int = 180,
     stream_cb: Callable[[str], Awaitable[None]] | None = None,
+    tool: str = "",
 ) -> LLMResult:
-    """The one model call. FreeRoute unless ``CREW_DEMO_DIRECT=1`` (module doc)."""
+    """The one model call. FreeRoute unless ``CREW_DEMO_DIRECT=1`` (module doc).
+
+    ``tool``: the one tool the model has to call now. Only a direct provider can be told so, and one that cannot do it refuses the
+    call. Whoever asks for it says it in words too, and asks again without this when it is refused.
+    """
     path = call_path(model)
     log.info(
         "crew llm call path=%s model=%s base=%s",
@@ -440,6 +456,8 @@ async def chat(
         }
         if tools:
             kwargs["tools"] = tools
+        if tool:
+            kwargs["tool_choice"] = {"type": "function", "function": {"name": tool}}
         if api_base:
             kwargs["api_base"] = api_base
         if stream_cb is None:

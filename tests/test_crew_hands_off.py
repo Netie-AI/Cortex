@@ -134,9 +134,16 @@ def test_a_click_at_a_position_while_a_helper_moves_the_mouse_sends_nothing(worl
 
 
 def test_every_outside_tool_is_called_with_its_hands_marked() -> None:
+    """A server that drives the screen is marked for everyone. The other two ways are in test_press_hold.py."""
     source = Path(runtime.__file__).read_text(encoding="utf-8")
     assert source.count("client.call(") == 1
-    assert re.search(r"with pointer_hands\.hands_for\(real_tool\):[^\n]*\n\s+outcome = await client\.call\(real_tool, args\)", source)
+    assert re.search(
+        r'if pointer_hands\.drives_screen\(server, spec, getattr\(client, "tools", \[\]\)\):\n\s+held = pointer_hands\.hands_for\(real_tool\)\n'
+        r".*?held = nullcontext\(\)\n.*?held = pointer_hands\.in_room\(ctx\.space_id\)\n"
+        r"\s+with held:\n\s+outcome = await client\.call\(real_tool, args\)",
+        source,
+        re.S,
+    )
 
 
 def ready_draft(page: TestClient, world: World) -> dict[str, Any]:

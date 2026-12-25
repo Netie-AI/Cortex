@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from CortexOS.crew import outputs
+from CortexOS.crew import activity, outputs, pointer_hands, signin
 from CortexOS.crew.bots import customer_mode
 from CortexOS.crew.outputs_figures import OutputError
 
@@ -47,6 +47,11 @@ class BrandIn(BaseModel):
     name: str = ""
     colors: list[str] = []
     logo: str | None = None
+
+
+class ShareIn(BaseModel):
+    person: str
+    on: bool
 
 
 def _customer_only() -> None:
@@ -106,12 +111,41 @@ def build_outputs_router(crew: CrewApp, *, audit: outputs.Audit | None = None, a
             return service.set_brand(body.name, body.colors, body.logo)
 
     def _may_see(file_id: str) -> None:
-        if not service.seen_by(file_id, _viewer()):
+        if not service.may_read(file_id, _viewer()):
             raise OutputError("There is no file with that id.", status=404)
 
     @router.get("/files")
     def files(limit: int = 200) -> list[dict[str, Any]]:
-        return service.files(limit, _viewer())
+        who = _viewer()
+        return service.files(limit, who) + [{k: v for k, v in f.items() if k != "owner"} for f in service.shared_to(who)]
+
+    def _sharing(request: Request, file_id: str) -> tuple[str, list[dict[str, Any]]]:
+        """The owner of a private file, and who else is here. Anyone else is told there is no such file."""
+        store = getattr(request.app.state, "signin", None)
+        if store is None:
+            raise HTTPException(409, "Sharing with one person needs sign-in.")
+        me = _viewer()
+        if not service.owned_by(file_id, me):
+            raise HTTPException(404, "There is no file with that id.")
+        return me, [p for p in store.people() if p["id"] != me]
+
+    @router.get("/files/{file_id}/share")
+    def sharing(file_id: str, request: Request) -> dict[str, Any]:
+        _, others = _sharing(request, file_id)
+        given = service.shared_of(file_id)
+        return {"people": [{"id": p["id"], "name": p["name"], "shared": p["id"] in given} for p in others]}
+
+    @router.post("/files/{file_id}/share")
+    def share(file_id: str, body: ShareIn, request: Request) -> dict[str, Any]:
+        _, others = _sharing(request, file_id)
+        if pointer_hands.seconds_left() > 0:
+            raise HTTPException(409, "A helper is using a mouse and keyboard, so this press may not be yours. Press again in a moment.")
+        picked = next((p for p in others if p["id"] == body.person), None)
+        if picked is None:
+            raise HTTPException(404, "There is nobody with that name here.")
+        service.share(file_id, picked["id"], body.on)
+        activity.record(signin.current().name, "share a file with" if body.on else "take a file back from", picked["name"], "ok", {"file": file_id})
+        return {"ok": True}
 
     @router.get("/files/{file_id}")
     def file(file_id: str, show: bool = False) -> FileResponse:

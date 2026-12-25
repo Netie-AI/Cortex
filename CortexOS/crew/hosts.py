@@ -31,7 +31,7 @@ OURS = ("localhost", "*.localhost", "*.ts.net")
 TAILNET = ipaddress.ip_network("100.64.0.0/10")
 SAFE = frozenset({"GET", "HEAD", "OPTIONS"})
 ELSEWHERE = "Another web page asked for this change, so nothing was done. Do it in Netie itself."
-NOT_OURS = "This is not a name Netie answers to. Use the address you were given, or ask the owner to add this name to CREW_HOSTS."
+NOT_OURS = "This is not a name Netie answers to. Use the address you were given, or ask whoever set Netie up to allow this name."
 
 
 def name_of(host: str) -> str:

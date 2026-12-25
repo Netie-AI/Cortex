@@ -27,7 +27,7 @@ from tests.test_crew_tables import ME, T
 @pytest.fixture()
 def serve(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
-    monkeypatch.delenv("CREW_SIGNIN", raising=False)
+    monkeypatch.setenv("CREW_SIGNIN", "0")
     for module, name in ((company, "_store"), (activity, "_log"), (docs_store, "_CURRENT"), (find_index, "_CURRENT"), (outputs, "_CURRENT"), (tables_store, "_CURRENT")):
         monkeypatch.setattr(module, name, None)
     with socket.socket() as s:
@@ -141,6 +141,42 @@ def test_written_in_with_the_keyboard_like_a_sheet(browser: Any, serve: Any) -> 
     p.press("Escape")
     p.saved()
     assert len(_kept(t)) == 4
+    p.close()
+
+
+def test_enter_takes_who_was_typed_and_not_who_stood_first(browser: Any, serve: Any) -> None:  # noqa: F811
+    """The list follows what is typed, a moment later. Whoever typed a name and pressed Enter at once got the first line of the list
+    before: another customer."""
+    ids = {n: company.default_store().create("accounts", {"name": n}, "person")["id"] for n in ("Alpha Foods", "Beta Tools", "Northgate")}
+    t = T(tables_store.current(), "Visits", [{"name": "Name", "type": "text"}, {"name": "Who", "type": "link", "to": "accounts", "single": True}, {"name": "Also", "type": "link", "to": "accounts"}])
+    for n in range(3):
+        t.add(Name=f"Visit {n}")
+    p = Page(browser, serve.state.base, t.id).ready()
+    p.ask("(() => { const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/linkable')) await new Promise((r) => setTimeout(r, 300)); return f(u, o); }; })()")
+    p.go(0, 1)
+    p.keys.type("north")
+    p.press("Enter")
+    p.keys.type("beta")  # on, as in a sheet: into the cell under it
+    p.until("Co.tables.open().sel.r === 1 && Co.tables.open().input.value === 'beta'")
+    p.press("Enter")
+    p.until("Co.tables.open().sel.r === 2")
+    p.go(2, 2)
+    p.keys.type("north")
+    p.press("Enter")
+    p.until("Co.tables.open().ed?.picked.length === 1")
+    p.press("Tab")
+    p.saved()
+    assert [(r.get("Who"), r.get("Also")) for r in _kept(t)] == [([ids["Northgate"]], None), ([ids["Beta Tools"]], None), (None, [ids["Northgate"]])]
+
+    p.ask("Co.tables.open().panel(Co.tables.open().lines[2].r.i)")
+    field = p.page.locator("dialog .tb-links input").first
+    field.focus()
+    p.page.wait_for_selector(".tg-opt >> text=Alpha Foods")
+    p.keys.type("beta")
+    p.press("Enter")
+    p.until("document.querySelectorAll('dialog .tb-link').length === 2")
+    p.saved()
+    assert _kept(t)[2]["Who"] == [ids["Beta Tools"]]
     p.close()
 
 
@@ -491,4 +527,28 @@ def test_on_a_phone_a_second_tap_writes_and_the_number_opens_the_row(browser: An
     p.page.get_by_label("Km", exact=True).press("Enter")
     p.saved()
     assert _kept(t)[0]["Km"] == "5"
+    p.close()
+
+
+def test_the_title_stands_where_every_page_has_it_and_a_phone_gets_44_px(browser: Any, serve: Any) -> None:  # noqa: F811
+    """Crew issue #11: on a laptop the list says Tables at the title line, as Customers does; on a phone the title is
+    in the bar, New table stands beside the two tabs, and every press in the list and the grid is 44 px."""
+    t = _vans()
+    p = Page(browser, serve.state.base, "", viewport={"width": 1440, "height": 900})
+    p.until("!!document.querySelector('.tb-wall')")
+    title = p.ask("(() => { const e = document.querySelector('.page--tables > .head h1'); return [e.textContent, e.getBoundingClientRect().width > 1]; })()")
+    assert title == ["Tables", True], title
+    assert "before anything is made" in p.ask("document.querySelector('.tb-start--file').innerText")
+    p.close()
+    p = Page(browser, serve.state.base, "", viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    p.until("!!document.querySelector('.tb-wall')")
+    time.sleep(0.4)
+    got = p.ask("(() => { const b = document.querySelector('.tb-head .acts .btn').getBoundingClientRect(), s = document.querySelector('.tb-head .switch').getBoundingClientRect(), f = document.querySelector('.tb-foot a').getBoundingClientRect(); return [Math.round(b.height), Math.abs(b.top + b.height / 2 - s.top - s.height / 2) < 4, b.right <= innerWidth, Math.round(f.height)]; })()")
+    assert got == [44, True, True, 44], got
+    assert p.ask("document.getElementById('barName').textContent") == "Tables"
+    p.close()
+    p = Page(browser, serve.state.base, t.id, viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    p.until("document.querySelectorAll('.tg-row[data-r]').length === 3")
+    small = p.ask("[...document.querySelectorAll('.tb-views button[role=tab], .tb-tool, .tg-th__b, .tb-find .input, .tg-row[data-r] button.tg-gut')].filter((e) => e.checkVisibility()).map((e) => [e.className, Math.round(e.getBoundingClientRect().width), Math.round(e.getBoundingClientRect().height)]).filter(([, w, h]) => w < 44 || h < 43)")
+    assert small == [], small
     p.close()

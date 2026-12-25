@@ -137,6 +137,31 @@ def test_dms_that_cannot_say_and_dms_that_is_silent(page: Any, site: Any, knows:
     page.wait_for_selector(".fw-out td")
 
 
+def test_the_page_stands_while_dms_is_still_asked(page: Any, knows: Knows) -> None:
+    """DMS can need more than ten seconds for its first answer. What Netie keeps is there at once, and the second look has the last map."""
+    held: list[Any] = []
+    slow = lambda url: "/crew/constructor?" in url and "quick" not in url  # noqa: E731
+    page.route(slow, lambda r: held.append(r))
+    page.go(wait=".cr-wait")
+    assert "DMS is being asked" in page.inner_text("#page") and "Kept in Netie" in page.inner_text("#page")
+    for r in held:
+        r.continue_()
+    page.wait_for_selector(".cr-card >> text=Order line")
+    assert not page.locator(".cr-wait").count()
+    at, onto = constructor.maps.kept[SPACE]
+    constructor.maps.kept[SPACE] = (at - 3600, onto)
+    knows.companies[SPACE].thing("t-van", "Van", "van_id", 3)
+    held.clear()
+    page.evaluate("location.hash = '#/tasks'")
+    page.wait_for_selector(".page--tasks")
+    page.evaluate("location.hash = '#/constructor'")
+    page.wait_for_selector(".cr-card >> text=Order line")
+    assert not page.locator(".cr-card >> text=Van").count()
+    for r in held:
+        r.continue_()
+    page.wait_for_selector(".cr-card >> text=Van")
+
+
 def test_the_last_map_is_shown_as_old(page: Any, site: Any) -> None:
     page.go()
     site.state.dms.down = True
@@ -255,10 +280,29 @@ def test_a_phone_puts_things_on_the_canvas(page: Any) -> None:
     flow = flow_make.current().new(constructor.body_for({"thing": "t-order"}, constructor.peek()), ME)
     page.go("constructor/" + flow["id"], ".fw-card")
     assert page.evaluate(MEASURE) == []
-    page.get_by_role("button", name="Put something on the canvas").click()
+    page.get_by_role("button", name="Add a step").click()
     page.locator("dialog .cr-rail li button", has_text="Customer").first.click()
     page.get_by_role("menuitem", name="Put it on the canvas").click()
     page.until("document.querySelectorAll('.fw-card').length === 5")
+
+
+@pytest.mark.parametrize("page", [("phone", "light"), ("laptop", "dark")], indirect=True)
+def test_the_title_comes_first_and_one_button_is_green(page: Any) -> None:
+    """Crew issue #11: no sentence under the title and a part of the page is not as big as the page; one piece of work
+    has its title level with the bar on a laptop, and on a phone the title before Add a step; one green button."""
+    green = "[...document.querySelectorAll('#page .btn--main')].filter((b) => b.checkVisibility()).map((b) => b.textContent)"
+    page.go()
+    assert page.locator("#page .head .lead").count() == 0 and page.locator("#page .head a.btn").inner_text() == "All flows"
+    assert page.evaluate("getComputedStyle(document.querySelector('.cr-part > header h2')).fontSize") == "14px"
+    assert page.evaluate(green) == ["Draw it"]
+    flow = flow_make.current().new(constructor.body_for({"thing": "t-order"}, constructor.peek()), ME)
+    page.go("constructor/" + flow["id"], ".fw-card")
+    assert page.evaluate(green) == ["Keep it"]
+    if page.viewport_size["width"] < 760:
+        order = page.evaluate("(() => { const t = document.querySelector('.fw-top h1'), b = [...document.querySelectorAll('.cr-more .btn')].find((x) => x.textContent === 'Add a step'); return [!!b, b && t.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? 'after' : 'before', b && Math.round(b.getBoundingClientRect().height)]; })()")
+        assert order == [True, "after", 44], order
+    else:
+        assert page.evaluate("Math.round(document.querySelector('.fw-top h1').getBoundingClientRect().top)") < 60
 
 
 def test_somebody_who_may_only_look(page: Any, monkeypatch: pytest.MonkeyPatch) -> None:

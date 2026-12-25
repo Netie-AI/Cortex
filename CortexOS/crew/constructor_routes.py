@@ -71,7 +71,7 @@ def seen(onto: Onto, across: int, focus: str) -> dict[str, Any]:
         return {k: v for k, v in row.items() if k != "ask"}
 
     return {
-        "state": onto.state, "say": onto.say, "at": onto.at, "old": onto.old, "left_out": onto.left_out,
+        "state": onto.state, "say": onto.say, "at": onto.at, "old": onto.old, "later": onto.later, "left_out": onto.left_out,
         "things": [{**bare(t), "figures": on.get(t["id"], []), "reach": onto.reach(t["id"])[:12] if t["use"] else []} for t in things],
         "figures": [bare(f) for f in sorted(onto.figures.values(), key=lambda f: str(f["name"]).casefold())], "links": [bare(x) for x in onto.links.values()],
         "map": _picture(cards, [x for x in onto.links.values() if x["use"]], across, focus),
@@ -99,11 +99,11 @@ def build_constructor_router(loop: ask_model.Loop) -> APIRouter:
     router = APIRouter(prefix="/crew/constructor", dependencies=[Depends(customer_gate), Depends(loop)])
 
     @router.get("")
-    def whole(across: int = 3, focus: str = "", now: bool = False) -> dict[str, Any]:
-        """The map. ``focus``: one thing and what it is linked to. ``now``: ask DMS again."""
+    def whole(across: int = 3, focus: str = "", now: bool = False, quick: bool = False) -> dict[str, Any]:
+        """The map. ``focus``: one thing and what it is linked to. ``now``: ask DMS again. ``quick``: what is here already, without a wait."""
         with _plain():
             me, wide = person(), max(1, min(across, 8))
-            onto = constructor.page(now)
+            onto = constructor.glance() if quick and not now else constructor.page(now)
             return {**seen(onto, wide, focus[:200]), "here": kept_here(me, wide), "sources": sources(), "can_change": me.role != "viewer"}
 
     @router.post("/say", status_code=201)

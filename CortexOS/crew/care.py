@@ -32,7 +32,9 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
+from contextvars import copy_context
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -40,7 +42,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from CortexOS import __version__
-from CortexOS.crew import activity, care_faults
+from CortexOS.crew import activity, care_faults, sqlite_columns
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +54,7 @@ HOURS = {SUPPORT: (24, 7 * 24), DATA: (24, 30 * 24)}  # normal, most
 FREE_TRIES = 5
 MOST_WAIT_S = 60
 CALLS_A_MINUTE = 60
+AT_THIS_COMPUTER = "this-computer"  # opened with sign-in off: there is one person and no name
 MAX_FAULTS = 500
 MAX_WAITING = 20
 MAX_TEXT = 4_000
@@ -92,6 +95,21 @@ def _digest(profile: str, code: str) -> str:
     return hashlib.sha256(f"netie care {profile}\n{code}".encode()).hexdigest()
 
 
+def _not_theirs(data_dir: Path, person_id: str, name: str) -> str:
+    """Why this door may not stay open, or nothing. A door belongs to the owner who opened it."""
+    if not person_id:
+        return "Netie shut this door: it was opened before Netie kept who opens a door. Open it again if you still want it."
+    if person_id == AT_THIS_COMPUTER:
+        if not signin_on():
+            return ""
+        return "Netie shut this door: it was opened while sign-in was off, so nobody knows who opened it."
+    from CortexOS.crew import signin
+
+    if signin.standing(data_dir, person_id) == signin.OWNER:  # an owner always has Money
+        return ""
+    return f"Netie shut this door: {name}, who opened it, is no longer an owner here."
+
+
 class CareStore:
     """care.db: doors, faults, proposals. No customer data is ever written here."""
 
@@ -102,6 +120,9 @@ class CareStore:
         os.close(os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600))
         with self._open() as db:
             db.executescript(_SCHEMA)
+            # Who opened it. A door from before has nobody, and is treated as shut.
+            sqlite_columns.add(db, "doors", "person_id", "TEXT NOT NULL DEFAULT ''")
+            sqlite_columns.add(db, "doors", "why", "TEXT NOT NULL DEFAULT ''")
 
     @contextmanager
     def _open(self) -> Iterator[sqlite3.Connection]:
@@ -126,7 +147,7 @@ class CareStore:
 
     # -- doors -------------------------------------------------------------
 
-    def open_door(self, profile: str, hours: Any, by: str) -> dict[str, Any]:
+    def open_door(self, profile: str, hours: Any, by: str, person_id: str = AT_THIS_COMPUTER) -> dict[str, Any]:
         """Open a door and give its code, this once. A code that was out before ends now."""
         normal, most = HOURS[_profile(profile)]
         hours = normal if hours is None else hours
@@ -135,8 +156,8 @@ class CareStore:
         code, at = f"netie-{profile}-{secrets.token_urlsafe(32)}", time.time()
         with self._open() as db:
             db.execute(
-                "INSERT OR REPLACE INTO doors (profile, hash, opened_at, ends_at, opened_by) VALUES (?, ?, ?, ?, ?)",
-                (profile, _digest(profile, code), at, at + hours * 3600, by),
+                "INSERT OR REPLACE INTO doors (profile, hash, opened_at, ends_at, opened_by, person_id) VALUES (?, ?, ?, ?, ?, ?)",
+                (profile, _digest(profile, code), at, at + hours * 3600, by, person_id),
             )
         return {"profile": profile, "code": code, "ends_at": _iso(at + hours * 3600)}
 
@@ -148,8 +169,23 @@ class CareStore:
             )
             return done.rowcount > 0
 
+    def judge(self) -> None:
+        """Shut every open door whose person may no longer hold one. Asked on every use of a code and every look at Care."""
+        for row in self._rows("SELECT profile, hash, opened_by, person_id FROM doors WHERE ends_at > ?", time.time()):
+            why = _not_theirs(self.data_dir, row["person_id"], row["opened_by"])
+            if why:
+                with self._open() as db:
+                    db.execute("UPDATE doors SET ends_at = 0, why = ? WHERE profile = ? AND hash = ?", (why, row["profile"], row["hash"]))
+
+    def shut_of(self, person_id: str, why: str) -> int:
+        with self._open() as db:
+            return db.execute(
+                "UPDATE doors SET ends_at = 0, why = ? WHERE person_id = ? AND ends_at > ?", (why, person_id, time.time())
+            ).rowcount
+
     def fits(self, profile: str, code: str) -> str:
         """``open``, ``ended`` or ``no``. Compared in constant time, also when there is no door."""
+        self.judge()
         rows = self._rows("SELECT hash, ends_at FROM doors WHERE profile = ?", _profile(profile))
         held = rows[0]["hash"] if rows else _digest(profile, secrets.token_urlsafe(32))
         same = hmac.compare_digest(held, _digest(profile, code))
@@ -162,6 +198,7 @@ class CareStore:
             db.execute("UPDATE doors SET calls = calls + 1, last_call = ? WHERE profile = ?", (time.time(), profile))
 
     def doors(self) -> list[dict[str, Any]]:
+        self.judge()
         held = {r["profile"]: r for r in self._rows("SELECT * FROM doors")}
         out = []
         for profile in (SUPPORT, DATA):
@@ -172,6 +209,8 @@ class CareStore:
                     "profile": profile,
                     "open": is_open,
                     "opened_at": _iso(row["opened_at"]) if row and is_open else None,
+                    "opened_by": (row["opened_by"] if row["person_id"] != AT_THIS_COMPUTER else "") if row and is_open else None,
+                    "why": row["why"] if row and not is_open else "",
                     "ends_at": _iso(row["ends_at"]) if row and is_open else None,
                     "calls": row["calls"] if row else 0,
                     "last_call": _iso(row["last_call"]) if row and row["last_call"] else None,
@@ -366,7 +405,9 @@ DATABASES = {
     "docs.db": "docs, forms and files",
     "mail.db": "mail",
     "netie.db": "what Netie knows and prepared",
-    "trail.db": "jobs",
+    "trail.db": "campaigns and videos",
+    "jobs.db": "jobs",
+    "push.db": "phones that get a message",
     "questions.db": "questions to you",
     "calendar.db": "the calendar and bookings",
     "past.db": "past work",
@@ -380,10 +421,14 @@ DATABASES = {
     "flows.db": "work that is drawn, and its runs",
     "machines.db": "what an hour of a machine costs, its hours, and what waits for it",
     "stock-try.db": "a made-up warehouse to try",
+    "billing.db": "the files of the billing check, and what was said about its findings",
+    "billing-try.db": "a made-up company for the billing check",
     "web.db": "what was looked up online, and the pages behind each claim",
     "skills.db": "skills",
     "signin.db": "who may sign in",
     "find.db": "the index of the one search",
+    "meetings.db": "meetings, their transcripts and minutes",
+    "day.db": "the three tasks picked for each day",
     "care.db": "this Care page",
 }
 
@@ -435,7 +480,7 @@ def _answers(name: str, path: str, title: str, off: str) -> dict[str, str]:
         if exc.code >= 500:
             return _said("bad", f"{title} answers with an error.", "Look at its own log, then start it again.")
     except (OSError, ValueError):
-        return _said("bad", f"{title} does not answer.", f"Ask whoever set Netie up to start it, then look here again (setting {name}).")
+        return _said("bad", f"{title} does not answer.", "Ask whoever set Netie up to start it, then look here again.")
     return _said("ok", f"{title} answers.")
 
 
@@ -455,15 +500,15 @@ def _slides(store: CareStore, deep: bool) -> dict[str, str]:
 def _engine(store: CareStore, deep: bool) -> dict[str, str]:
     if not os.environ.get("CREW_ENGINE_URL", "").strip():
         return _answers_at_default()
-    return _answers("CREW_ENGINE_URL", "/health", "Cortex", "")
+    return _answers("CREW_ENGINE_URL", "/health", "The program engine", "")
 
 
 def _answers_at_default() -> dict[str, str]:
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://127.0.0.1:8010/health", timeout=3):
-            return _said("ok", "Cortex answers.")
+            return _said("ok", "The program engine answers.")
     except (OSError, ValueError):
-        return _said("warn", "Cortex does not answer at its usual place.", "Only work on this computer's own programs needs it. Ask whoever set Netie up to start it (setting CREW_ENGINE_URL).")
+        return _said("warn", "The program engine does not answer.", "Only work on this computer's own programs needs it. Ask whoever set Netie up to start it.")
 
 
 def _model(store: CareStore, deep: bool) -> dict[str, str]:
@@ -523,11 +568,17 @@ def _signin(store: CareStore, deep: bool) -> dict[str, str]:
 def _activity(store: CareStore, deep: bool) -> dict[str, str]:
     said = activity.ActivityLog(store.data_dir).verify()
     if not said["checked"]:
-        return _said("off", "The activity list was not compared: no Cortex ledger is connected here.", "")
+        return _said("off", "The activity list was not compared: no second record is connected here.", "")
     if said["ok"]:
-        return _said("ok", "The activity list matches the Cortex ledger.")
+        return _said("ok", "The activity list matches its second record.")
     return _said("bad", f"The activity list and the ledger differ in {int(said['problem_count'])} places.",
                  "Keep a copy of the folder as it is, then ask Netie support.")
+
+
+def _netie_apps(store: CareStore, deep: bool) -> dict[str, str]:
+    from CortexOS.crew import suite
+
+    return suite.care_line(store.data_dir)
 
 
 CHECKS: dict[str, tuple[str, Callable[[CareStore, bool], dict[str, str]]]] = {
@@ -537,6 +588,7 @@ CHECKS: dict[str, tuple[str, Callable[[CareStore, bool], dict[str, str]]]] = {
     "business_data": ("Business data", _business),
     "slides": ("Slides", _slides),
     "cortex": ("Cortex", _engine),
+    "netie_apps": ("Netie apps", _netie_apps),
     "faults": ("Faults", _recent),
     "backup": ("Backup", _backup),
     "sign_in": ("Sign-in", _signin),
@@ -558,7 +610,9 @@ def run_check(store: CareStore, name: str, *, deep: bool = True) -> dict[str, An
 
 
 def health(store: CareStore) -> dict[str, Any]:
-    checks = [run_check(store, name, deep=False) for name in CHECKS]
+    """Every check, side by side: most of them wait for another program, and one that is slow holds up nobody else."""
+    with ThreadPoolExecutor(max_workers=len(CHECKS), thread_name_prefix="care") as pool:
+        checks = [job.result() for job in [pool.submit(copy_context().run, run_check, store, name, deep=False) for name in CHECKS]]
     bad, warn = (sum(c["state"] == s for c in checks) for s in ("bad", "warn"))
     say = (f"{bad} thing{'s do' if bad > 1 else ' does'} not work." if bad
            else f"Netie works. {warn} thing{'s need' if warn > 1 else ' needs'} a look." if warn else "Netie is well.")

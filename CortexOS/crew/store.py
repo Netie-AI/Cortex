@@ -186,10 +186,11 @@ class CrewStore:
 
     # -- spaces ------------------------------------------------------------
 
-    def create_space(self, title: str = "General") -> dict[str, Any]:
+    def create_space(self, title: str = "General", space_id: str = "") -> dict[str, Any]:
+        """``space_id``: an id somebody keeps something under already."""
         with self._lock:
             row = self._db.execute("SELECT COALESCE(MAX(ord), 0) + 1 FROM spaces").fetchone()
-            space_id = _new_id()
+            space_id = space_id or _new_id()
             self._db.execute(
                 "INSERT INTO spaces (id, title, ord, created_at) VALUES (?, ?, ?, ?)",
                 (space_id, title, int(row[0]), _now()),
@@ -491,6 +492,15 @@ class CrewStore:
         msg = self.get_message(msg_id)
         assert msg is not None
         return msg
+
+    def read_now(self, msg_id: str) -> None:
+        """A line that waited is read only now, so it stands behind what was said before that."""
+        with self._lock:
+            self._db.execute(
+                "UPDATE messages SET created_at = ?, seq = (SELECT MAX(m.seq) + 1 FROM messages m WHERE m.space_id = messages.space_id) WHERE id = ?",
+                (_now(), msg_id),
+            )
+            self._db.commit()
 
     def get_message(self, msg_id: str) -> dict[str, Any] | None:
         with self._lock:

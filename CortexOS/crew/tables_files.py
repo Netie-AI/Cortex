@@ -32,11 +32,13 @@ from CortexOS.crew.tables_store import (
     Store,
     TableError,
     Unread,
+    amount_of,
     canonical,
     covered,
     one_name,
     read_day,
     read_number,
+    side_of,
     tidy,
 )
 
@@ -44,6 +46,8 @@ MAX_FILE = 10 * 1024 * 1024
 KEEP_LOOKS = 20
 MOSTLY = 0.8
 AT_ONCE = 300  # rows of an export while others wait
+#: Stands above the totals in a saved CSV. A file brought in again stops there, so a total is never counted as a row.
+TOTALS_MARK = "Totals (not rows of the table)"
 BRING = ("text", "long", "number", "money", "date", "yes", "choice", "many", "person")
 _NOTHING = {"", "-", "--", "n/a", "na", "nil", "null", "none", "tiada"}
 _YES_NO = {"yes", "no", "true", "false", "y", "n", "ya", "tidak", "\u662f", "\u5426"}
@@ -94,6 +98,8 @@ def _sheet(name: str, rows: list[list[str]]) -> dict[str, Any]:
     head = gather_clean.find_header([[c.replace("\n", " ") for c in r] for r in rows])
     above = [" ".join(c for c in r if c)[:120] for r in rows[: head or 0] if any(r)]
     body = [(n, r) for n, r in enumerate(rows, 1) if n > (head + 1 if head is not None else 0)]
+    end = next((k for k, (_, r) in enumerate(body) if r[0] == TOTALS_MARK and not any(r[1:])), len(body))
+    body = body[:end]
     blank = sum(1 for _, r in body if not any(r))
     body = [(n, r) for n, r in body if any(r)]
     totals = [n for n, r in body if gather_clean._is_total([c.replace("\n", " ") for c in r], width)]
@@ -123,7 +129,7 @@ def _guess(name: str, cells: list[str]) -> dict[str, Any]:
         by_day, by_month = gather_clean._day_order(filled)
         both = [c for c in filled if (d := gather_clean.day(c)) and d.a and d.a <= 12 and d.b <= 12 and d.a != d.b]
         return {**out, "type": "date", "day_first": not (by_month and not by_day), "unsure": both[0] if both and by_day == by_month else ""}
-    money = [m for c in filled if (m := gather_clean.money(c)) is not None]
+    money = [m for c in filled if (m := amount_of(c)) is not None]
     if len(money) >= enough and lone and not any(re.fullmatch(r"0\d+", c) for c in filled):
         coins = [m.currency for m in money if m.currency]
         if coins:
@@ -182,12 +188,17 @@ def _told(sheet: Mapping[str, Any], columns: Sequence[Mapping[str, Any]]) -> dic
                 _read(c, text)
             except Unread as exc:
                 unread.append({"row": n, "value": text[:60], "why": str(exc)})
+        signs = ""
+        if c["type"] in {"number", "money"} and (sides := [side for _, t in filled if (side := side_of(t)[1])]):
+            signs = "CR is read as minus and DR as plus, as on a list of what customers owe you."
+            if 2 * sides.count("CR") > len(filled):
+                signs = "Most of these are CR, so this looks like a list of what you owe. CR is still read as minus and DR as plus."
         choices = len({t.casefold() for _, t in filled}) if c["type"] == "choice" else 0
         if choices > MAX_CHOICES:
             unread = [{"row": 0, "value": "", "why": f"There are {choices} different values, and a list holds {MAX_CHOICES}. Keep it as text."}]
         out.append({
             **{k: v for k, v in c.items()}, "examples": list(dict.fromkeys(t.replace("\n", " ")[:40] for _, t in filled))[:3], "filled": len(filled),
-            "unread": unread[:8], "unread_count": len(unread), "too_many": choices > MAX_CHOICES,
+            "signs": signs, "unread": unread[:8], "unread_count": len(unread), "too_many": choices > MAX_CHOICES,
         })  # fmt: skip
     return {
         "name": sheet["name"], "columns": out, "rows": len(rows), "above": sheet["above"], "blank": sheet["blank"], "no_head": sheet["no_head"],
@@ -262,6 +273,7 @@ def bring(store: Store, body: Mapping[str, Any], who: str) -> dict[str, Any]:
             if value not in (None, []):
                 cells[k][c["name"]] = secret_mask.kept(value, c["name"]) if c["type"] in {"text", "long", "person"} else value
     made: list[dict[str, Any]] = []
+    marked: dict[str, str] = {}  # the column beside -> the column whose unread words it holds
     for c in columns:
         one = {"name": c["name"], "type": c["type"], "currency": c["currency"]}
         if c["type"] in {"choice", "many"}:
@@ -276,14 +288,18 @@ def bring(store: Store, body: Mapping[str, Any], who: str) -> dict[str, Any]:
         made.append(one)
         if c["name"] in extra:
             beside = f"{c['name'][:40]} (as in the file)"
+            marked[beside] = c["name"]
             made.append({"name": beside, "type": "long"})
             for k, text in extra[c["name"]]:
                 cells[k][beside] = secret_mask.kept(tidy(text, MAX_LONG, "This", lines=True), c["name"])
     if len(made) > MAX_COLUMNS:
         raise TableError(f"This has {len(made)} columns, and a table holds {MAX_COLUMNS}. Leave some out.")
-    with store.change():
+    with store.change() as db:
         table_id = store.new(body.get("name") or gather_read.stem(filename), who, made, rows=[], action="table.import", note=f"From {filename}"[:500])
         ids = {c["name"]: c for c in store.columns(table_id)}
+        for beside, of in marked.items():
+            kept = {k: v for k, v in ids[beside].items() if k != "id"}
+            db.execute("UPDATE cols SET body = ? WHERE id = ?", (json.dumps({**kept, "unread_of": ids[of]["id"]}, ensure_ascii=False), ids[beside]["id"]))
         for c in made:
             if "options" in c:
                 known = {o["name"].casefold(): o["id"] for o in ids[c["name"]]["options"]}
@@ -339,7 +355,7 @@ def safe(text: str) -> str:
     return "'" + text if RISKY.match(text) else text
 
 
-def lines(store: Store, table_id: str, ids: Sequence[str] | None = None, hidden: Sequence[str] = ()) -> tuple[str, list[dict[str, Any]], list[list[Any]]]:
+def lines(store: Store, table_id: str, ids: Sequence[str] | None = None, hidden: Sequence[str] = (), seen: list[str] | None = None) -> tuple[str, list[dict[str, Any]], list[list[Any]]]:
     """(name, columns, rows of values): numbers, amounts and dates as such, the rest as words.
 
     Taken a few hundred rows at a time, so others can go on. When something changes meanwhile it starts again: a file holds
@@ -356,15 +372,20 @@ def lines(store: Store, table_id: str, ids: Sequence[str] | None = None, hidden:
             order = [i for i in ids if i in rows] if ids is not None else sorted(rows, key=lambda r: (rows[r]["place"], r))
             columns = [c for c in store.columns(table_id) if c["id"] not in hidden]
         out: list[list[Any]] = []
+        kept: list[str] = []  # the id of each line
         size = AT_ONCE if tries < 4 else max(1, len(order))
         for at in range(0, len(order), size):
             with store.lock:
                 sheets.look()
                 if moment != (sheets.seq, sheets.outer, sheets.day) and tries < 4:
                     break
-                out += [_line(sheets, table_id, rid, columns) for rid in order[at : at + size] if rid in sheets.rows(table_id)]
+                there = [rid for rid in order[at : at + size] if rid in sheets.rows(table_id)]
+                out += [_line(sheets, table_id, rid, columns) for rid in there]
+                kept += there
             pause(0.001)
         else:
+            if seen is not None:
+                seen[:] = kept
             return name, columns, out
 
 
@@ -393,7 +414,7 @@ def heading(column: Mapping[str, Any]) -> str:
     return f"{column['name']} ({column['currency']})" if column["type"] == "money" else str(column["name"])
 
 
-def to_csv(columns: Sequence[Mapping[str, Any]], rows: Sequence[Sequence[Any]]) -> bytes:
+def to_csv(columns: Sequence[Mapping[str, Any]], rows: Sequence[Sequence[Any]], totals: tuple[list[str], list[list[Any]]] | None = None) -> bytes:
     out = io.StringIO()
     write = csv.writer(out, lineterminator="\r\n")
     write.writerow([safe(heading(c)) for c in columns])
@@ -406,10 +427,13 @@ def to_csv(columns: Sequence[Mapping[str, Any]], rows: Sequence[Sequence[Any]]) 
         return "" if value is None else value.isoformat() if isinstance(value, date) else safe(formula.shown(value))
 
     write.writerows([one(v) for v in r] for r in rows)
+    if totals:
+        write.writerows([[], [TOTALS_MARK], [safe(h) for h in totals[0]]])
+        write.writerows([one(v) for v in r] for r in totals[1])
     return b"\xef\xbb\xbf" + out.getvalue().encode("utf-8")
 
 
-def to_xlsx(name: str, columns: Sequence[Mapping[str, Any]], rows: Sequence[Sequence[Any]]) -> bytes:
+def to_xlsx(name: str, columns: Sequence[Mapping[str, Any]], rows: Sequence[Sequence[Any]], totals: tuple[list[str], list[list[Any]]] | None = None) -> bytes:
     from openpyxl import Workbook
     from openpyxl.cell import WriteOnlyCell
     from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
@@ -423,32 +447,44 @@ def to_xlsx(name: str, columns: Sequence[Mapping[str, Any]], rows: Sequence[Sequ
         longest = max([len(heading(c)), *(len(formula.shown(r[i - 1])) for r in rows[:200])])
         sheet.column_dimensions[get_column_letter(i)].width = min(60, max(10, longest + 2))
 
-    def words(text: str) -> Any:
-        cell = WriteOnlyCell(sheet, value=ILLEGAL_CHARACTERS_RE.sub("", text)[:32767])
+    def words(text: str, into: Any = None) -> Any:
+        cell = WriteOnlyCell(sheet if into is None else into, value=ILLEGAL_CHARACTERS_RE.sub("", text)[:32767])
         cell.data_type = "s"  # openpyxl would read a leading "=" as a formula
         cell.quotePrefix = bool(RISKY.match(text))
         return cell
 
-    def one(value: Any, column: Mapping[str, Any]) -> Any:
+    def one(value: Any, into: Any = None) -> Any:
+        into = sheet if into is None else into
         if value is None:
             return None
         amount = value.amount if isinstance(value, Money) else value
         if isinstance(amount, Decimal):
-            cell = WriteOnlyCell(sheet, value=int(amount) if amount == amount.to_integral_value() and not isinstance(value, Money) else float(amount))
+            cell = WriteOnlyCell(into, value=int(amount) if amount == amount.to_integral_value() and not isinstance(value, Money) else float(amount))
             cell.number_format = "#,##0.00" if isinstance(value, Money) else "General"
             return cell
         if isinstance(value, date):
-            cell = WriteOnlyCell(sheet, value=datetime.combine(value, time()))
+            cell = WriteOnlyCell(into, value=datetime.combine(value, time()))
             cell.number_format = "yyyy-mm-dd"
             return cell
-        return words(formula.shown(value))
+        return words(formula.shown(value), into)
 
     top = [words(heading(c)) for c in columns]
     for cell in top:
         cell.font = Font(bold=True)
     sheet.append(top)
     for r in rows:
-        sheet.append([one(v, c) for v, c in zip(r, columns, strict=True)])
+        sheet.append([one(v) for v in r])
+    if totals:
+        sums = book.create_sheet("Totals")
+        sums.freeze_panes = "A2"
+        for i, head in enumerate(totals[0], 1):
+            sums.column_dimensions[get_column_letter(i)].width = max(14, len(head) + 4)
+        heads = [words(head, sums) for head in totals[0]]
+        for cell in heads:
+            cell.font = Font(bold=True)
+        sums.append(heads)
+        for r in totals[1]:
+            sums.append([one(v, sums) for v in r])
     out = io.BytesIO()
     book.save(out)
     return out.getvalue()

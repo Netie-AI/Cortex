@@ -327,16 +327,21 @@ def build_questions_router(crew: CrewApp) -> APIRouter:
         space = crew.store.get_space(row["space_id"])
         return bool(space) and not space["archived"] and data.room_of(row["space_id"]) in {"", "company", me().id}
 
-    def where(space_id: str) -> str:
-        """The page that holds this chat: a helper's own, Netie's room, or a private thread with Netie."""
-        room = data.room_of(space_id)
-        return f"messages/{space_id}" if not room else "netie" if room == "company" else f"netie/t/{space_id}"
-
     def one(question_id: str) -> dict[str, Any]:
         row = kept.get(question_id)
         if not mine(row) or row["company"] not in {"", companies.current()}:
             raise QuestionError("There is no question with that id.", 404)
         return row
+
+    def asker(row: dict[str, Any]) -> dict[str, Any]:
+        """Who gets the answer. In a chat that is the one who leads it. In a job nobody leads but code, so it is the helper that asked."""
+        if data.page_of(row["space_id"]):
+            from CortexOS.crew.team_room import shown_name
+
+            found = next((a for a in crew.store.list_agents(row["space_id"]) if shown_name(a["name"]) == shown_name(row["who"])), None)
+            if found is not None:
+                return found
+        return crew.runtime.ensure_manager(row["space_id"])
 
     async def tell(row: dict[str, Any]) -> dict[str, Any]:
         """Give the answer to the helper as the person's own message, so it goes on from there."""
@@ -345,7 +350,7 @@ def build_questions_router(crew: CrewApp) -> APIRouter:
         own = text if row["kind"] == "ask" else "Yes." if SHARE_YES in row["picks"] else "No."
         person, room = me(), data.room_of(row["space_id"])
         before = crew.store.max_seq(space)
-        got = await crew.runtime.on_user_message(space, text, to_agent=crew.runtime.ensure_manager(space))
+        got = await crew.runtime.on_user_message(space, text, to_agent=asker(row))
         message = next((m for m in crew.store.list_messages(space, after=before) if m["role"] == "user"), None)
         if room and message:
             from CortexOS.crew import netie_loop
@@ -359,7 +364,7 @@ def build_questions_router(crew: CrewApp) -> APIRouter:
 
     @router.get("")
     def waiting() -> list[dict[str, Any]]:
-        return [{**r, "go": where(r["space_id"])} for r in kept.waiting() if mine(r)]
+        return [{**r, "go": data.where(r["space_id"])} for r in kept.waiting() if mine(r)]
 
     async def put_there(row: dict[str, Any]) -> None:
         """The yes to a ``share`` question: do the call that was shown, once, and write down what came of it."""

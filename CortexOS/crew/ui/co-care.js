@@ -48,7 +48,7 @@
   }
   function door(d, c) {
     const t = DOOR[d.profile], used = d.calls ? `Used ${Co.some(d.calls, "time")}, last ${when(d.last_call)}.` : "Not used yet.";
-    return h("article", { class: "care-door" + (d.open ? " is-open" : "") }, h("h3", {}, t.title), h("p", {}, d.open ? [h("b", {}, `Open until ${when(d.ends_at)}. `), used] : t.what), d.open && d.profile === "data" && h("p", { class: "mute small" }, "What it asks for goes to the AI company behind your assistant."),
+    return h("article", { class: "care-door" + (d.open ? " is-open" : "") }, h("h3", {}, t.title), h("p", {}, d.open ? [h("b", {}, `Open until ${when(d.ends_at)}. `), used] : t.what), d.open && h("p", { class: "mute small" }, `Opened by ${d.opened_by || "the person at this computer"} on ${when(d.opened_at)}.`), !d.open && d.why && h("p", { class: "small", role: "status" }, d.why), d.open && d.profile === "data" && h("p", { class: "mute small" }, "What it asks for goes to the AI company behind your assistant."),
       h("div", { class: "acts" }, d.open ? btn(t.shut, () => Co.act(async () => { await api("/care/doors/" + d.profile, { method: "DELETE" }); Co.said("Stopped. The code does not work any more."); await Co.refresh(); }), { class: "btn--bad" }) : btn(t.open, () => openBox(d, c), { class: d.profile === "support" ? "btn--main" : "" })));
   }
 
@@ -85,9 +85,11 @@
   }
 
   Co.page("care", { title: "Care", async render(el) {
-    const c = await api("/care");
-    Co.add(el, [Co.head("Care", c.health.say)]);
-    el.append(h("div", { class: "one" }, h("div", {}, checks(c.health), proposals(c.proposals), faults(c.faults)),
-      h("div", { class: "one__facts" }, section("Who may look", "", c.doors.map((d) => door(d, c))), version(c.versions), section("Guide", "For whoever looks after this computer.", h("ul", { class: "plainlist", role: "list" }, Object.entries(c.topics).map(([k, t]) => h("li", {}, h("button", { type: "button", class: "plain", onclick: () => Co.act(() => guide(k)) }, t))))))));
+    /* The checks ask other programs and can take seconds, so the page stands before them. */
+    const well = api("/care/health"), c = await api("/care?health=false"), top = Co.head("Care", "Looking at every part of Netie"), part = h("div", { role: "status", "aria-label": "Looking" }, section("How Netie is", "", h("div", { class: "bones care-bones" }, [1, 2, 3, 4].map(() => h("div", { class: "bone" })))));
+    well.then((x) => { top.replaceWith(Co.head("Care", x.say)); part.replaceWith(checks(x)); }, (x) => { top.replaceWith(Co.head("Care", "")); part.replaceWith(section("How Netie is", "", h("p", { class: "err" }, x.message), btn("Look again", () => Co.refresh(), { class: "btn--small" }))); });
+    Co.add(el, [top]);
+    el.append(h("div", { class: "one" }, h("div", {}, part, proposals(c.proposals), faults(c.faults)),
+      h("div", { class: "one__facts" }, Co.access?.role !== "member" && Co.access?.role !== "viewer" && section("Your data", "Where it is kept, what leaves this computer, export and delete.", h("a", { class: "btn btn--small", href: "#/data" }, "Open Your data")), Co.suite?.care(), section("Who may look", "", c.doors.map((d) => door(d, c))), version(c.versions), section("Guide", "For whoever looks after this computer.", h("ul", { class: "plainlist", role: "list" }, Object.entries(c.topics).map(([k, t]) => h("li", {}, h("button", { type: "button", class: "plain", onclick: () => Co.act(() => guide(k)) }, t))))))));
   } });
 })();

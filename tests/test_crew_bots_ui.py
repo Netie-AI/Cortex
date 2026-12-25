@@ -1,4 +1,4 @@
-"""Messages and Home in a real browser, against the real server with a scripted model."""
+"""Messages and Home in a real browser (playwright), against the real server with a scripted model."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ import pytest
 
 from tests.crew_bots_fake import Office, busy_office, wire
 from tests.crew_netie_fake import World, call, fill
-from tests.test_crew_shell import browser  # noqa: F401  the same headless Chrome
 from tests.test_crew_plan_ui import _until
+from tests.test_crew_shell import browser  # noqa: F401  the same headless Chrome
 
 UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
 HOSTILE = "<img src=x onerror=\"window.broken=1\"><script>window.broken=1</script>"
@@ -74,7 +74,7 @@ def test_a_message_is_on_screen_before_the_server_has_it(tab: Any, office: tuple
     tab.keyboard.press("Enter")
     tab.wait_for_selector(".ms-you.is-sending >> text=One more for Saturday")
     assert time.time() - at < 1.2 and tab.input_value(".ms-write textarea") == ""
-    assert "about to read it" in tab.inner_text(".ms-live")
+    assert "Reading it" in tab.inner_text(".ms-live") and tab.is_visible(".say-halt")  # and it can be stopped from the first moment
     tab.wait_for_selector(".ms-said >> text=Here it is.")
     assert tab.locator(".ms-you").count() == n + 1 and tab.locator(".is-sending, .is-sent").count() == 0  # once, not twice
     o.w.model.slow = 0
@@ -84,10 +84,10 @@ def test_a_message_that_did_not_go_says_so_and_can_be_tried_again(tab: Any, offi
     o, _ = office
     go(tab, office, "messages/" + o.ids["Marketing"], ".ms-you")
     n = tab.locator(".ms-you").count()
-    tab.evaluate("window.f0 = window.fetch; window.fetch = async (u, o) => { if (o && o.method === 'POST') throw new TypeError('gone'); return f0(u, o); }")
+    tab.evaluate("window.f0 = window.fetch; window.fetch = async (u, o) => o && o.method === 'POST' && /messages$/.test(u) ? new Response('{\"detail\": \"The disk is full.\"}', { status: 507, headers: { 'content-type': 'application/json' } }) : f0(u, o)")
     tab.fill(".ms-write textarea", "And Sunday")
     tab.keyboard.press("Enter")
-    tab.wait_for_selector(".ms-you.is-failed >> text=Not sent.")
+    tab.wait_for_selector(".ms-you.is-failed >> text=Not sent. The disk is full.")
     tab.evaluate("window.fetch = f0")
     o.w.model.room = ["Sunday too."]
     tab.click(".is-failed >> text=Try again")
@@ -105,6 +105,8 @@ def test_netie_is_working_at_once_and_its_steps_show_as_they_finish(tab: Any, of
     tab.keyboard.press("Enter")
     tab.wait_for_selector(".nt-m.is-sending")
     assert time.time() - at < 1.2 and "Netie is reading it" in tab.inner_text(".nt-doing")
+    tab.wait_for_selector(".nt-doing .say-now__n >> text=1 step")  # one line, with the steps behind it
+    tab.click(".nt-doing .say-now")
     tab.wait_for_selector(".nt-doing .ms-did >> text=Looked in what it knows")
     tab.wait_for_selector(".nt-m--netie >> text=Bolts first.")
     assert tab.locator(".nt-doing").count() == 0 and tab.locator(".nt-m--me >> text=what is short?").count() == 1
@@ -117,19 +119,25 @@ def test_a_draft_that_comes_while_home_is_drawn_is_not_lost(tab: Any, office: tu
       late.items = real.items; Look.ready = late; Look.go = (...x) => { if (done) return go(...x); done = true;
         return new Promise((k) => { const wait = () => cards ? k() : setTimeout(wait, 50); wait(); }).then(() => { real(cards); return go(...x); }); }; });""")
     go(tab, office, "today", ".home__q")
-    tab.wait_for_selector(".q__g >> text=Ready for you", timeout=8000)
+    tab.wait_for_selector(".q__g >> text=Ready to send", timeout=8000)
 
 
 def test_the_number_beside_home_is_the_same_on_every_page(tab: Any, office: tuple[Office, str]) -> None:
-    go(tab, office, "today", ".q__g >> text=Ready for you")
+    go(tab, office, "today", ".q__g >> text=Ready to send")
     here = tab.locator(".q__b").count()
     go(tab, office, "customers", "#page .page--customers")
     _until(tab, f"document.querySelector('#railToday').textContent === '{here}'")
 
 
+def all_there(tab: Any) -> None:
+    """What waits comes in from several parts, one after the other. A count means something when it has stood for a while."""
+    tab.wait_for_selector(".q__g >> text=Ready to send")
+    tab.wait_for_function("() => { const n = document.querySelectorAll('.q__b').length, t = performance.now(); if (window.qN !== n) { window.qN = n; window.qT = t; } return t - window.qT > 900; }")
+
+
 def test_home_walks_does_and_takes_back(tab: Any, office: tuple[Office, str]) -> None:
     go(tab, office, "today", ".home__q")
-    tab.wait_for_selector(".q__g >> text=Ready for you")
+    all_there(tab)
     rows = tab.locator(".q__b").count()
     names = tab.locator(".q__b b").all_inner_texts()
     at = names.index("Send Bayu Resort the revised quote")
@@ -145,12 +153,13 @@ def test_home_walks_does_and_takes_back(tab: Any, office: tuple[Office, str]) ->
     # A deal is not finished by a key: it is put away for today, and says that it still waits.
     tab.click(".q__b >> text=Send three colour samples")
     tab.keyboard.press("e")
-    tab.wait_for_selector("#said >> text=It still waits for you")
+    tab.wait_for_selector("#said >> text=Hidden until tomorrow")
     tab.wait_for_function("n => document.querySelectorAll('.q__b').length === n", arg=rows - 1)
     tab.reload()
-    tab.wait_for_selector(".home__hid >> text=1 thing put away until tomorrow")
+    all_there(tab)
+    tab.wait_for_selector(".home__hid >> text=1 thing hidden until tomorrow")
     tab.wait_for_function("n => document.querySelectorAll('.q__b').length === n", arg=rows - 1)
-    tab.click(".home__hid >> text=Show again")
+    tab.click(".home__hid >> text=Show")
     tab.wait_for_function("n => document.querySelectorAll('.q__b').length === n", arg=rows)
 
 
@@ -183,7 +192,7 @@ def test_a_new_helper_from_a_sentence_waits_for_a_yes(tab: Any, office: tuple[Of
     assert tab.input_value(".hire__two input >> nth=0") == "Operations 2" and len(o.w.ask("GET", "/bots")) == before
     assert "Mondays at 08:00" in tab.inner_text(".hire")
     tab.click("text=Yes, add this helper")
-    tab.wait_for_selector(".ms-hello >> text=What should Operations 2 do first?")
+    tab.wait_for_selector(".ms-hello h3 >> text=Operations 2")
     made = next(b for b in o.w.ask("GET", "/bots") if b["name"] == "Operations 2")
     routines = o.w.ask("GET", f"/bots/{made['id']}/routines")
     assert [r["enabled"] for r in routines] == [True, False]  # the person's own, and the ready-made one
@@ -204,13 +213,18 @@ def test_what_to_ask_comes_from_the_company_s_own_figures(tab: Any, office: tupl
 
 def test_the_trail_of_a_job_stands_once_at_the_top_of_its_chat_and_hears_of_changes(tab: Any, office: tuple[Office, str]) -> None:
     space, netie = office[0].ids["Accounts"], office[0].w.ask("GET", "/netie/room")["space_id"]
-    tab.add_init_script("""window.rung = 0; addEventListener('DOMContentLoaded', () => { Co.trail = (id) => { const p = document.createElement('p'); p.className = 'trail'; p.textContent = id; return p; }; Co.trailRing = () => { window.rung += 1; }; });""")
+    # the trail page is fetched when the chat is opened and sets these two again, so the stand-ins refuse to be replaced
+    tab.add_init_script("""window.rung = 0; addEventListener('DOMContentLoaded', () => { const stand = { trail: (id) => { const p = document.createElement('p'); p.className = 'trail'; p.textContent = id; return p; }, trailRing: () => { window.rung += 1; } }; for (const [k, v] of Object.entries(stand)) Object.defineProperty(Co, k, { get: () => v, set: () => {} }); });""")
     for to, id in ((space, space), ("netie", netie)):
         go(tab, office, "messages/" + to, ".ms-trail .trail")
         assert tab.locator(".ms-trail .trail").all_inner_texts() == ["room:" + id]
         was = tab.evaluate("window.rung")
-        office[0].w.crew.bus.emit(id, "run", {})
-        _until(tab, f"window.rung > {was}")
+        for _ in range(200):  # the page listens a moment after it is drawn
+            office[0].w.crew.bus.emit(id, "run", {})
+            tab.wait_for_timeout(50)
+            if tab.evaluate("window.rung") > was:
+                break
+        assert tab.evaluate("window.rung") > was
         assert tab.locator(".ms-trail .trail").count() == 1
 
 
@@ -236,7 +250,7 @@ def test_names_and_words_stay_text(tab: Any, office: tuple[Office, str]) -> None
     tab.wait_for_selector(".leafy--table")
     tab.wait_for_selector('.ms-part[data-part="uses"]')
     assert tab.locator(".ms img, .ms script").count() == 0 and tab.evaluate("window.broken") is None and HOSTILE in tab.inner_text(".ms-log")
-    go(tab, office, "today", ".counter")
+    go(tab, office, "today", ".q__b")  # the helpers are in Chat now; their questions are on Home
     tab.wait_for_timeout(300)
     assert tab.locator("#page img, #page script").count() == 0 and tab.evaluate("window.broken") is None
     o.w.ask("DELETE", f"/bots/{o.ids['bad']}")
@@ -278,7 +292,7 @@ def test_nothing_runs_off_a_smaller_screen(browser: Any, office: tuple[Office, s
 
 
 def test_less_motion_is_honoured_by_the_helpers_too(tab: Any, office: tuple[Office, str]) -> None:
-    go(tab, office, "today", ".counter .mate")
+    go(tab, office, "messages", ".ms-list .mate")  # the helpers stand in Chat, not on Home
     tab.evaluate("document.querySelectorAll('.mate').forEach((m) => m.set('working'))")
     tab.wait_for_timeout(200)
     # With less motion every change takes 1 ms. One of those can be caught while it runs; nobody sees it.

@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from CortexOS.crew import a2a, activity, bots, life
+from CortexOS.crew import a2a, activity, approvals, bots, life
 from CortexOS.crew.config import active_provider
 from CortexOS.crew.store import CrewStore
 
@@ -115,15 +115,22 @@ _DOING = {
     "read_services_again": "Reading your online services again",
     "research": "Researching a question",
     "web_collect": "Collecting a table from a website",
-    "web_read": "Reading a web page",
+    "web_read": "Reading {site}",
     "web_search": "Searching the internet",
     "ask_person": "Asking you",
+    "plan_job": "Writing a plan",
+    "job_state": "Looking at a job",
+    "verdict": "Writing down what it found",
+    "pick_best": "Picking the best one",
+    "more_tools": "Getting more tools",
 }
 _TOOL_NAMES = re.compile(r"\b(" + "|".join(sorted(k for k in _DOING if "_" in k)) + r")\b")
 _FAILED = re.compile(r"^(denied|tool error|error|refused|no answer)", re.I)
 _MADE_LINK = re.compile(r"^(?:Made|Draft only, not sent:) (.+?) \((/crew/outputs/files/[A-Za-z0-9_-]+)\)")
 # System notes are written for whoever runs the server. Only these have words for a customer.
+NO_AI = "No AI is connected, so this was not answered. The owner connects one on the Vault page. If that is not you, ask an owner."
 _NOTES = (
+    (re.compile(re.escape(NO_AI)), NO_AI),
     (re.compile(r"no model provider|not configured", re.I), "No AI model is connected, so nobody can work."),
     (re.compile(r"budget exhausted", re.I), "The team reached the work limit for one job and stopped."),
     (re.compile(r"cut off after", re.I), "A helper ran out of time. Its part is missing from the answer."),
@@ -154,7 +161,7 @@ def step_line(tool: Any, args: Any) -> str:
     if name.startswith("mcp_pointer_"):
         name = name[len("mcp_pointer_") :]
     site = ""
-    if name == "web_fetch":
+    if name in {"web_fetch", "web_read"}:
         try:
             site = (urlsplit(str(given.get("url") or "")).hostname or "")[:80]
         except ValueError:
@@ -193,11 +200,14 @@ def _step(row: dict[str, Any]) -> str:
     return line + (f" {json.dumps(rest, ensure_ascii=False)}" if rest else "")
 
 
-def ask_view(row: dict[str, Any], who: str) -> dict[str, Any]:
+def ask_view(row: dict[str, Any], who: str, lead: str = "") -> dict[str, Any]:
+    """``who`` asks. ``lead`` is the helper whose chat it is, when that is somebody else."""
     args = row.get("args") or {}
     tool = str(row.get("tool") or "").split(".")[-1]
-    title, lines, yes, no = f"{who} asks to use {tool.replace('_', ' ')}", [], "Allow", "Do not allow"
+    title, lines, yes, no = f"{who} asks to use {tool.replace('_', ' ')}", [], "Allow", "No"
     kind = "action"
+    always: dict[str, str] | None = None
+    shows: list[dict[str, str]] = []
     if tool == bots.BUDGET_TOOL:
         kind = "budget"
         title = f"This job has used {int(args.get('used') or 0):,} tokens. Go on?"
@@ -212,6 +222,28 @@ def ask_view(row: dict[str, Any], who: str) -> dict[str, Any]:
         lines = [str(args.get("instruction") or ""), "Clicks and opening apps come back to you first."]
     elif tool == "web_fetch":
         title, lines = f"{who} wants to open this web page", [str(args.get("url") or "")]
+    elif tool == "web_out":  # something of the company's own is in it (``jobs_asks.online``)
+        from CortexOS.crew import web_find
+
+        title, yes, no = f"{who} wants to {web_find.wants(str(args.get('kind') or ''))}", "Let it out", "Keep it here"
+        named = {"search": "Words", "research": "Question"}.get(str(args.get("kind")), "Address")
+        shows = [{"label": named, "text": str(args.get("text") or "")}, {"label": "Why", "text": " ".join(f"{str(h).rstrip('.')}." for h in args.get("holds") or [])}]
+        lines = [f"{s['label']}: {s['text']}" for s in shows]
+    elif tool == "computer_out":  # what a page on a computer wants to send (``jobs_asks.on_computer``). The fields are kept with the computer, and only until this is answered
+        from CortexOS.crew import computers
+
+        title, yes, no = f"{who} wants to send something from a page", "Yes, send it", "No"
+        if ask := next((a for a in computers.current().asks(state="held") if a["id"] == args.get("ask")), None):
+            title = computers.wants(ask, who)
+            rows = [("Goes to", f"{ask['method']} {ask['to']}", ""), *computers.goes(ask), ("Note", " ".join(filter(None, [ask["why"], ask["note"]])), "")]
+            shows = [{"label": label, "text": f"{text} (hidden on the page)" if hidden else text} for label, text, hidden in rows if text]
+        lines = [f"{s['label']}: {s['text']}" for s in shows]
+    elif always := approvals.always_for(row.get("tool"), lead or who):
+        from CortexOS.crew import shared  # it imports this module's neighbours
+
+        title = f"{who} wants to {'add' if tool == 'add_task' else 'write' if tool == 'doc_new' else 'save'} {shared.what(tool, args)}"
+        shows = shared.shows({k: v for k, v in args.items() if k != "kind"})  # the title names the kind
+        lines = [f"{s['label']}: {s['text']}" for s in shows]
     else:
         lines = [f"{k}: {v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}" for k, v in args.items()]
     return {
@@ -223,7 +255,9 @@ def ask_view(row: dict[str, Any], who: str) -> dict[str, Any]:
         "lines": [x for x in lines if x],
         "yes": yes,
         "no": no,
-        "own_hands": kind == "action" and bool(_LOGIN.search(json.dumps(args))),
+        "always": always,  # what "Always allow" covers, in words; None where it is not offered
+        "shows": shows,  # the same as ``lines``, with the names of the parts apart
+        "own_hands": kind == "action" and not always and bool(_LOGIN.search(json.dumps(args))),
         "at": row.get("created_at"),
     }
 
@@ -513,7 +547,7 @@ class Room:
             "lead": lead,
             "helpers": people,
             "talk": self.talk(),
-            "asks": [ask_view(c, self.name(c.get("agent_id"))) for c in self.asks],
+            "asks": [ask_view(c, self.name(c.get("agent_id")), self.lead_name) for c in self.asks],
             "files": list(files.values()),
             "jobs": [
                 {"id": j["id"], "title": _said(j["first"]["content"])[0][:80], "at": j["run"]["started_at"]}
