@@ -413,10 +413,17 @@ class Jobs:
         if job["stage"] not in {GOING, STOPPED} or step["state"] != NEEDS_YOU or last is None or (last["checked"] or {}).get("state") != "unsure":
             raise JobError("There is nothing open here." if step["state"] != NEEDS_YOU else "Pick one of them first.", 409)
         self.db.set_step(job["id"], key, state=DONE, picked=last["n"], files=last["files"], why="You passed it.", ended_at=now())
+        self._settled(job["id"], key)
         self.db.mark_notes([n["id"] for n in self.db.open_notes(job["id"], key)], "done")
         self._note(me, "passed a step of a job", job)
         self.kick(job["id"])
         self.ring(job["id"])
+
+    def _settled(self, job_id: str, key: str) -> None:
+        """The person's word stands above what the checker found so far: whoever makes the step again later is not told of it."""
+        for t in self.db.tries(job_id).get(key, []):
+            if t["checked"] and t["checked"]["state"] != "passed":
+                self.db.set_try(job_id, key, t["n"], checked={**t["checked"], "settled": True})
 
     def pick(self, job: Mapping[str, Any], me: Person, key: str, n: Any) -> None:
         """Another one of a race, or an earlier version. What rests on it runs again with it."""
@@ -429,6 +436,7 @@ class Jobs:
         if step["state"] == DONE and step["picked"] == n:
             return
         self.db.set_step(job["id"], key, state=DONE, picked=n, who=found["who"], agent=found["agent"], files=found["files"], fresh=0, why="You picked this one.", ended_at=now())
+        self._settled(job["id"], key)
         self._note(me, "picked a result", job)
         self._redo(job, me, set(), rests_on=key)
 
