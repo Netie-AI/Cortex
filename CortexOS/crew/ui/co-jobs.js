@@ -117,7 +117,7 @@
       if (typeof job === "string") { this.name.href = "#/jobs/" + enc(job); put(this.name, "A job"); this.load(); } else this.put(job);
       if (live) { this.born = Date.now(); LIVE.add(this); deaf ||= on(heard); }
     }
-    async load() { try { this.put(await api("/jobs/" + enc(this.id))); } catch (e) { if (e.status === 404) this.el.remove(); } }
+    async load() { try { const n = this.pressed, j = await api("/jobs/" + enc(this.id)); if (n !== this.pressed) return this.load(); this.put(j); } catch (e) { if (e.status === 404) this.el.remove(); } }
     put(j) {
       this.job = j; this.el.dataset.st = j.state; this.name.href = at(j); put(this.name, j.title).title = j.title; put(this.now, says(j)); put(this.time, stamp(j));
       part(this.tags, [j.mode, j.private, j.kind], () => [j.mode === "race" && h("span", { class: "chip" }, "Race"), j.kind !== "job" && h("span", { class: "chip" }, Co.sentence(j.kind)), j.private && h("span", { class: "jb-lock", role: "img", "aria-label": "Only you see this", title: "Only you see this" }, icon("lock"))]);
@@ -127,7 +127,7 @@
     /* The one thing to press now. A job that runs by itself has none. */
     press(j) {
       const go = (text, cls = "") => h("a", { class: "btn " + cls, href: at(j), "data-k": "do" + j.id, "aria-label": `${text}: ${j.title}` }, text); if (viewer()) return null;
-      const run = (text, fn) => h("button", { type: "button", class: "btn", "data-k": "do" + j.id, "aria-label": `${text}: ${j.title}`, onclick: (e) => { const b = e.currentTarget; b.disabled = true; Co.act(fn).finally(() => { b.disabled = false; }); } }, text), now = (got) => { this.put(got); this.changed?.(got); };
+      const run = (text, fn) => h("button", { type: "button", class: "btn", "data-k": "do" + j.id, "aria-label": `${text}: ${j.title}`, onclick: (e) => { const b = e.currentTarget; b.disabled = true; Co.act(fn).finally(() => { b.disabled = false; }); } }, text), now = (got) => { this.pressed = (this.pressed || 0) + 1; this.put(got); this.changed?.(got); };
       if (j.state === "plan" && j.can?.start) return run("Start", () => begin(j, now)); if (wayOn(j)) return run(wayOn(j), async () => now(await goOn(j)));
       return j.state === "needs_you" ? go("Answer", "btn--ask") : j.state === "ready" || (j.state === "failed" && !seen.has(j)) ? go("Look") : null;
     }
@@ -142,7 +142,7 @@
   const next = () => Co.act(async () => { const x = await following(kit.here?.id); if (x) Co.go(x.open); else Co.said("All clear"); });
 
   /* ---- what the box holds, before it is sent. Any page can fill it, and nothing starts by that ---- */
-  const EMPTY = () => ({ text: "", files: [], mode: "team", room: "", about: "", way: null, focus: false }), DRAFT = EMPTY();
+  const EMPTY = () => ({ text: "", files: [], mode: "team", room: "", about: "", way: null, hand: null, focus: false }), DRAFT = EMPTY();
   function make(text = "", { files = [], mode = "team", room = "", about = "", way = null } = {}) { if (text || files.length) Object.assign(DRAFT, EMPTY(), { text: String(text).slice(0, 4000), files: files.map((f) => ({ ...f })), mode, room, about, way }); DRAFT.focus = true; if (!kit.here?.refill?.()) Co.go("jobs"); }
 
   /* here: what stands on the page of Jobs, the list or one job, while it is open */

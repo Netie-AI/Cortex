@@ -54,7 +54,7 @@
   /* Another app hands over words: they fill the box and leave the address. Nothing is sent and nothing starts. */
   function handed(r) {
     if (!r.q.has("new")) return; const from = r.q.get("from") || "", ref = r.q.get("ref") || ""; history.replaceState(null, "", "#/jobs"); if (viewer()) return;
-    Object.assign(DRAFT, EMPTY(), { text: r.q.get("new").slice(0, 4000), focus: true }); if (ref) wayBack(from, ref).then((way) => { if (!way) return; DRAFT.way = way; if (kit.here instanceof All) kit.here.box?.draw(); });
+    const hand = {}; Object.assign(DRAFT, EMPTY(), { text: r.q.get("new").slice(0, 4000), hand, focus: true }); if (ref) wayBack(from, ref).then((way) => { if (!way || DRAFT.hand !== hand) return; DRAFT.way = way; if (kit.here instanceof All) kit.here.box?.draw(); });
   }
 
   /* ---- everything in flight: a list, or a board ---- */
@@ -68,7 +68,7 @@
   };
   class All {
     constructor(r) {
-      this.jobs = new Map(); this.li = new Map(); this.cap = new Map(); this.rung = new Set(); this.q = r.q.get("q") || ""; this.only = r.q.get("state") || ""; this.view = viewOf(); this.total = 0;
+      this.jobs = new Map(); this.own = new Map(); this.li = new Map(); this.cap = new Map(); this.rung = new Set(); this.q = r.q.get("q") || ""; this.only = r.q.get("state") || ""; this.view = viewOf(); this.total = 0;
       this.box = viewer() ? null : new Box(); this.views = seg("Show as", [["list", "List"], ["board", "Board"]], this.view, (k) => this.turn(k), "only-wide"); this.flip = tool("board", "Show as a board", () => this.turn(), { class: "jb-flip only-phone", "data-k": "jb-flip" });
       this.find = h("input", { type: "search", value: this.q, "data-k": "jb-q", placeholder: "Search jobs", "aria-label": "Search jobs", oninput: Co.later((v) => this.ask({ q: v }), 180) });
       this.pick = h("select", { "aria-label": "State", "data-k": "jb-state", onchange: (e) => this.ask({ only: e.target.value }) }, [["", "All states"], ...Object.entries(WORD).filter(([k]) => k !== "waiting")].map(([k, t]) => h("option", { value: k, selected: k === this.only }, t)));
@@ -78,9 +78,11 @@
     fits(r) { return !r.id; }
     refill() { if (!this.box?.el.isConnected) return false; this.box.fill(); $("page").scrollTop = 0; return true; }
     async load() {
-      const me = this.turns = (this.turns || 0) + 1, got = await api("/jobs" + Co.qs({ q: this.q, state: this.only })); if (me !== this.turns) return; kit.hear(got.read_at);
-      this.total = Object.values(got.counts).reduce((n, x) => n + x, 0); this.jobs = new Map(got.jobs.map((j) => [j.id, j])); this.draw();
+      const me = this.turns = (this.turns || 0) + 1, asked = performance.now(), got = await api("/jobs" + Co.qs({ q: this.q, state: this.only })); if (me !== this.turns) return; kit.hear(got.read_at);
+      this.total = Object.values(got.counts).reduce((n, x) => n + x, 0); this.jobs = new Map(got.jobs.map((j) => [j.id, this.newer(j, asked)])); this.draw();
     }
+    /* What a press on a card gave back is newer than an answer that was asked for before it. That one is asked for again. */
+    newer(j, asked) { if ((this.own.get(j.id) || 0) < asked) return j; this.heard({ id: j.id }); return this.jobs.get(j.id) || j; }
     start() { this.box?.draw(); this.off = on((x) => this.heard(x)); this.beat = setInterval(() => { if (!doc.hidden) for (const { card } of this.li.values()) if (card.job && RUNS.includes(card.job.state)) put(card.time, stamp(card.job)); }, 20000); once(this.body, () => { if (this.shape === "board") this.first(); }); }
     end() { this.off?.(); clearInterval(this.beat); clearTimeout(this.soon); clearTimeout(this.rest); }
     async update(r) { if (r.q.has("new")) { handed(r); this.refill(); } await this.load(); }
@@ -88,14 +90,14 @@
     /* Only the jobs that rang are asked for. When it is not known which, or a search is on, the whole list is. */
     async some() {
       const ids = [...this.rung], whole = this.whole || ids.length > 8 || this.q || this.only; this.rung.clear(); this.whole = false; if (whole) return this.load();
-      await Promise.all(ids.map(async (id) => { try { const j = await api("/jobs/" + enc(id)); if (!this.jobs.has(id)) this.total++; this.jobs.set(id, j); } catch (e) { if (e.status !== 404) throw e; if (this.jobs.delete(id)) this.total--; } })); this.draw();
+      const asked = performance.now(); await Promise.all(ids.map(async (id) => { try { const j = await api("/jobs/" + enc(id)); if (!this.jobs.has(id)) this.total++; this.jobs.set(id, this.newer(j, asked)); } catch (e) { if (e.status !== 404) throw e; if (this.jobs.delete(id)) this.total--; } })); this.draw();
     }
     ask({ q = this.q, only = this.only }) { this.q = q; this.only = only; this.pick.value = only; Co.setQuery({ q, state: only }); if (only && this.view === "board") this.turn("list", true); return Co.act(() => this.load()); }
     turn(k = this.view === "board" ? "list" : "board", still) { this.view = k; this.views.set(k); try { localStorage.setItem(VIEW, k); } catch { /* a private window */ } if (k === "board" && this.only) { this.only = ""; this.pick.value = ""; Co.setQuery({ state: "" }); Co.act(() => this.load()); } if (!still) { this.draw(); if (k === "board") this.first(); } }
 
     /* ---- drawing. A card keeps its element for good, so its marks go on turning and the focus stays ---- */
     item(j) {
-      let x = this.li.get(j.id); if (!x) { const card = new Card(j, { live: false, record: true }); card.changed = (got) => { this.jobs.set(got.id, got); this.draw(); }; x = { card, el: h("li", { "data-m": "job" + j.id, "data-id": j.id }, card.el) }; this.li.set(j.id, x); } else if (x.job !== j) x.card.put(j);
+      let x = this.li.get(j.id); if (!x) { const card = new Card(j, { live: false, record: true }); card.changed = (got) => { this.own.set(got.id, performance.now()); this.jobs.set(got.id, got); this.draw(); }; x = { card, el: h("li", { "data-m": "job" + j.id, "data-id": j.id }, card.el) }; this.li.set(j.id, x); } else if (x.job !== j) x.card.put(j);
       x.job = j; return x.el;
     }
     draw() {
@@ -325,7 +327,7 @@
       const j = this.one.job, was = j.steps;
       const send = (seal, xs) => post(`${enc(j.id)}/plan`, { seal, steps: xs.map(({ key, title, brief, who, needs, out }) => ({ ...(key && { key }), title, brief, ...(who && { who }), needs, ...(out && { out }) })) }, "PUT");
       try {
-        const got = await send(j.seal, steps); if (form) this.close(); this.mine = true; this.one.put(got); this.mine = false; if (form && !coarse()) this.el.querySelector(`[data-k="st-${CSS.escape(form.key)}"]`)?.focus({ preventScroll: true });
+        const got = await send(j.seal, steps); if (form) this.close(); this.mine = true; this.one.tell(""); this.one.put(got); this.mine = false; if (form && !coarse()) this.el.querySelector(`[data-k="st-${CSS.escape(form.key)}"]`)?.focus({ preventScroll: true });
         if (said) Co.said(said, { text: "Undo", run: async () => this.one.put(await send(this.one.job.seal, was)) }); return true;
       } catch (e) {
         this.local = null; if (e.status === 409) await this.one.changed(); else { if (form) put(form.err, e.status === 0 ? "Not saved. " + e.message : e.message); else { this.draw(); Co.said(e.status === 0 ? "Not saved. " + e.message : e.message); } } return false;
@@ -397,7 +399,7 @@
   const KEPT = "netie:jobs-notes:";
   class One {
     constructor(id, step) {
-      this.id = id; this.step = step; this.job = null; this.notes = this.kept(); this.spot = null; this.then = null;
+      this.id = id; this.step = step; this.job = null; this.pressed = 0; this.notes = this.kept(); this.spot = null; this.then = null;
       this.title = h("h1", { class: "jb-title", "data-record": id, onclick: () => this.title.classList.toggle("is-all") }); this.state = h("span"); this.now = h("span", { class: "jb-lead__n" }); this.time = h("time"); this.line = h("span", { class: "jb-headline" });
       this.stop = btn("Stop", () => this.halt(), { class: "only-wide" }); this.more = tool("more", "More", (e) => Look.menu(e.currentTarget, this.menu()), { class: "more", "aria-haspopup": "menu" });
       this.head = h("header", { class: "head jb-head" }, h("div", {}, this.title, h("p", { class: "lead jb-lead" }, this.state, this.now, this.time), this.line), h("div", { class: "acts" }, this.stop, this.more));
@@ -408,12 +410,14 @@
     fits(r) { return jobOf(r.id) === this.id; }
     kept() { try { return JSON.parse(localStorage.getItem(KEPT + this.id) || "[]"); } catch { return []; } }
     keep() { try { if (this.notes.length) localStorage.setItem(KEPT + this.id, JSON.stringify(this.notes)); else localStorage.removeItem(KEPT + this.id); } catch { /* a private window: only while this page is open */ } }
+    /* What was asked for before a press is older than what the press gave back, also when it comes in later: it is asked for again. */
     async load(first) {
       if (this.reading) { this.again = true; return this.reading; }
-      this.reading = (async () => { do { this.again = false; this.put(await api("/jobs/" + enc(this.id))); } while (this.again); })();
+      this.reading = (async () => { do { this.again = false; const n = this.pressed, j = await api("/jobs/" + enc(this.id)); if (n !== this.pressed) this.again = true; else { this.put(j, true); this.late(); } } while (this.again); })();
       try { await this.reading; } catch (e) { if (first || e.status !== 404) throw e; this.end(); Co.said("This job is not here any more"); Co.go("jobs"); return; } finally { this.reading = null; }
-      if (TOLD.has(this.id)) { this.tell(this.job.state === "plan" ? TOLD.get(this.id) : "It has started already."); TOLD.delete(this.id); }
     }
+    /* A press that came too late says so together with the new plan, and once. */
+    late() { const told = TOLD.get(this.id); if (!told) return; TOLD.delete(this.id); this.tell(this.job.state === "plan" ? told : "It has started already."); }
     start() {
       this.off = on((x) => { if (!x.id || x.id === this.id) { clearTimeout(this.soon); this.soon = setTimeout(() => this.load().catch(() => {}), 160); } }); this.beat = setInterval(() => { if (doc.hidden || !this.job) return; this.rows.tick(); this.clock(); }, 10000); this.paper.start(); this.free = still($("page"), [this.foot, this.panel.form]);
       this.wide = matchMedia("(max-width: 760px)"); this.high = new ResizeObserver(() => { const el = [this.foot, phone() && this.panel.form].find((x) => x && x.offsetHeight); doc.body.style.setProperty("--jb-foot", (el ? Math.max(0, Math.round(innerHeight - el.getBoundingClientRect().top)) : 0) + "px"); }); this.high.observe(this.foot); this.high.observe(this.panel.form); this.onWide = () => { this.bar(); this.box.dataset.step = this.step; }; this.wide.addEventListener("change", this.onWide); this.box.classList.add("page--job"); this.box.dataset.step = this.step; this.named(); Look.context({ kind: "job", id: this.id, name: this.job.title });
@@ -435,8 +439,8 @@
     /* ---- drawing ---- */
     clock() { const j = this.job, end = j.steps.map((s) => s.ended_at || "").sort().at(-1) || j.ended_at; put(this.time, !j.started_at ? "" : end && !RUNS.includes(j.state) && j.state !== "needs_you" ? `Took ${since(j.started_at, end)}` : since(j.started_at)); }
     doubts(j) { const c = j.result?.check, out = j.steps.filter(doubt).map((s) => [s, doubt(s)]); return out.length || c?.state !== "unsure" || !j.can.accept ? out : [[null, c]]; }
-    put(j) {
-      const was = this.job; this.job = j; if (j.state === "failed") seen.add(j); put(this.title, j.title).title = j.title; part(this.state, j.state, () => stateOf(j.state)); this.clock();
+    put(j, read = false) {
+      if (!read) this.pressed++; const was = this.job; this.job = j; if (j.state === "failed") seen.add(j); put(this.title, j.title).title = j.title; part(this.state, j.state, () => stateOf(j.state)); this.clock();
       put(this.now, j.state === "planning" ? `${j.lead?.name || "Netie"} writes the plan. Nothing has started.` : j.state === "plan" ? "Nothing has started yet." : j.state === "done" ? "Accepted" : j.state === "ready" || j.asks.length || this.doubts(j).length ? "" : says(j)); this.stop.hidden = !j.can.stop || j.state === "plan";
       part(this.line, j.steps.map((s) => [s.key, s.wave]), () => j.steps.length > 1 && (this.marks = line(j.steps))); if (this.marks && j.steps.length > 1) line(j.steps, this.marks);
       const mode = (x) => !x ? "" : ["planning", "plan"].includes(x.state) ? "plan" : "run", draw = () => {

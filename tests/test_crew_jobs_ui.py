@@ -103,6 +103,34 @@ class Screen:
     def texts(self, selector: str) -> list[str]:
         return self.page.eval_on_selector_all(selector, "xs => xs.filter((x) => x.offsetParent).map((x) => x.innerText.trim())")
 
+    def quiet(self) -> None:
+        """Until the page has asked for nothing for a while, so that what a bell began is over and it knows what the server knows."""
+        had, still = -1, 0
+        while still < 5:
+            self.page.wait_for_timeout(100)
+            now = len(self.jobs.calls)
+            had, still = now, still + 1 if now == had else 0
+
+    def slow_line(self, job: str, *, packed: bool = False) -> list[Any]:
+        """From now on what the page asks about this job waits here, until the test lets it go or answers it. ``packed``: also what
+        is asked for together with other things in one request."""
+        held: list[Any] = []
+        self.page.route(re.compile(rf"/crew/(jobs/{job}$" + (rf"|pack\?.*{job})" if packed else ")")), lambda r: held.append(r) if r.request.method == "GET" else r.continue_())
+        return held
+
+    def held(self, held: list[Any], n: int) -> Any:
+        """The n-th question that waits."""
+        for _ in range(100):
+            if len(held) >= n:
+                return held[n - 1]
+            self.page.wait_for_timeout(30)
+        raise AssertionError(f"the page asked {len(held)} times, not {n}")
+
+    def finger(self, selector: str) -> None:
+        """A touch where the thing stands now. ``page.tap`` scrolls the page before it touches, which no finger does."""
+        box = self.page.locator(selector).bounding_box()
+        self.page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
     def shot(self, name: str) -> None:
         if SHOTS:
             self.page.screenshot(path=str(Path(SHOTS) / f"{name}.png"))
@@ -297,12 +325,21 @@ def test_an_address_from_another_app_fills_the_box_only(world: World, open_: Any
     assert page.inner_text(".jb-box__w").startswith("From DMS")
     assert page.get_attribute(".jb-box__w a", "href") == ref and page.get_attribute(".jb-box__w a", "rel") == "noopener noreferrer"
     assert page.evaluate("location.hash") == "#/jobs" and not world.sent("make")
-    for bad in ("from=dms&ref=https://evil.example/x", "from=nobody&ref=https://netie.example:8090/", "from=dms&ref=javascript:alert(1)", "from=dms&ref=https://a:b@netie.example:8090/", "from=crew&ref=https://netie.example:8806/app"):
-        page.evaluate("(h) => { location.hash = h; }", f"#/jobs?new=Other&{bad}")
-        s.until("() => document.querySelector('[data-k=jb-goal]').value === 'Other' && location.hash === '#/jobs'")
-        page.wait_for_timeout(120)
-        assert page.locator(".jb-box__w a").count() == 0, bad
-        page.fill('[data-k="jb-goal"]', "")
+
+    def ways(words: str, rest: str) -> int:
+        """How many ways back stand there, once the page has heard which apps there are."""
+        page.evaluate("(h) => { location.hash = h; }", f"#/jobs?new={words}&{rest}")
+        s.until("(w) => document.querySelector('[data-k=jb-goal]').value === w && location.hash === '#/jobs'", words)
+        page.evaluate("async () => { await Co.api('/suite'); await new Promise((done) => setTimeout(done, 80)); }")
+        return int(page.locator(".jb-box__w a").count())
+
+    good = "from=dms&ref=https://netie.example:8090/x"
+    assert ways("Good", good) == 1, "the wait is too short to see a way back at all"
+    for n, bad in enumerate(("from=dms&ref=https://evil.example/x", "from=nobody&ref=https://netie.example:8090/", "from=dms&ref=javascript:alert(1)", "from=dms&ref=https://a:b@netie.example:8090/", "from=crew&ref=https://netie.example:8806/app")):
+        assert ways(f"Bad{n}", bad) == 0, bad
+    page.evaluate("(h) => { location.hash = h; }", f"#/jobs?new=First&{good}")
+    s.until("() => document.querySelector('[data-k=jb-goal]').value === 'First'")
+    assert ways("Second", "from=dms&ref=https://evil.example/x") == 0, "a late answer put the way back of one on the next"
     assert not world.sent("make")
 
 
@@ -517,14 +554,68 @@ def test_a_plan_that_changed_meanwhile_is_shown_and_typed_words_stay(world: Worl
     assert "Our prices of today" in s.texts(".jb-st__t") and page.input_value('[data-k="ed-title"]') == "My own words"
     page.click('[data-k="ed-done"]')  # now it fits
     page.wait_for_selector(".jb-st__t:has-text('My own words')")
+    assert page.locator(".jb-told").is_hidden(), "it has said what it had to say"
+    s.quiet()  # after a save it looks once more by itself
     with world.jobs.lock:
         row["seal"] = "changed again"
     page.click(".jb-start")
     page.wait_for_selector(".jb-told:not([hidden])")
-    assert row["state"] == "plan" and page.locator(".jb-start").is_enabled()
+    s.until("() => !document.querySelector('.jb-start').disabled")
+    assert row["state"] == "plan"
     page.click(".jb-start")
     page.wait_for_selector(".jb-row")
     assert row["state"] == "working" and page.locator(".jb-told").is_hidden()
+
+
+def test_her_own_start_is_never_called_somebody_elses(world: World, open_: Any) -> None:
+    """The plan changed, she starts the new one, and only then the last answer of a slow line comes in."""
+    s = open_()
+    s.may_fail = True
+    page, row = s.job("plan", ".jb-st"), world.row(world.made.plan)
+    with world.jobs.lock:
+        row.update(seal="new", title="Compare five suppliers")
+    held = s.slow_line(row["id"], packed=True)
+    page.click(".jb-start")
+    first = s.held(held, 1)
+    world.jobs.ring(row)
+    page.wait_for_timeout(400)
+    first.continue_()
+    page.wait_for_selector(".jb-title:has-text('Compare five suppliers')")
+    second = s.held(held, 2)
+    assert page.inner_text(".jb-told") == "The plan changed. This is the new one.", "it is said when the new one is shown, not when the line is quiet"
+    page.click(".jb-start")
+    page.wait_for_selector(".jb-row")
+    second.continue_()
+    page.wait_for_timeout(500)
+    assert row["state"] == "working" and page.locator(".jb-told").is_hidden(), page.inner_text(".jb-told")
+
+
+def test_an_old_answer_never_takes_a_press_back(world: World, open_: Any) -> None:
+    s, plan = open_(), world.made.plan
+    page, row = s.job("plan", ".jb-st"), world.row(plan)
+    old, held = world.owner.get(f"/crew/jobs/{plan}").json(), s.slow_line(plan)
+    world.jobs.ring(row)
+    question = s.held(held, 1)  # asked before the press, answered after it
+    page.click(".jb-start")
+    page.wait_for_selector(".jb-row")
+    page.evaluate("() => { window.back = 0; new MutationObserver(() => { back += document.querySelectorAll('.jb-steps .jb-st').length; }).observe(document.querySelector('.jb-steps'), { childList: true, subtree: true }); }")
+    question.fulfill(json=old)
+    page.wait_for_timeout(400)
+    assert page.evaluate("window.back") == 0, "the plan came back after it was started"
+    s.held(held, 2)  # and it asks again, so nothing new is missed
+    # the same from the list
+    world.fresh()
+    other = open_()
+    page, row = other.go("jobs"), world.row(plan)
+    old, held = world.owner.get(f"/crew/jobs/{plan}").json(), other.slow_line(plan)
+    world.jobs.ring(row)
+    question = other.held(held, 1)
+    page.click(f'[data-k="do{plan}"]')
+    running = "() => [...document.querySelectorAll('.jb-group[data-lane=run] .jb-card__t')].some((a) => a.textContent.startsWith('Compare tile'))"
+    other.until(running)
+    question.fulfill(json=old)
+    page.wait_for_timeout(500)
+    assert page.evaluate(running), "the card went back to the plans"
 
 
 def test_a_plan_is_changed_in_words(world: World, open_: Any) -> None:
@@ -722,6 +813,26 @@ def test_comments_are_put_on_places_and_sent_together(world: World, open_: Any) 
     assert "2 steps run again, the rest stays." in page.inner_text(".jb-told")
     assert {k: page.get_attribute(f'.jb-row[data-key="{k}"]', "data-st") for k in ("sales", "stock", "deck")} == {"sales": "working", "stock": "done", "deck": "waiting"}
     assert page.locator(".jb-foot").is_hidden()
+
+
+def test_the_page_stays_where_it_is_while_somebody_types_in_the_foot(world: World, open_: Any) -> None:
+    """A browser scrolls to where a sticky field would stand if it did not stick, which is the end of the page."""
+    long = "Make it bigger, use the colours of the shop, and write the second line so that it can be read from the back of the room. "
+    s = open_(size=SHORT)
+    page = s.job("ready", ".jb-slides img")
+    page.evaluate("() => { document.querySelector('#page').scrollTop = 90; }")
+    s.finger('[data-k="jb-say"]')
+    page.keyboard.type(long)
+    page.wait_for_timeout(150)
+    assert page.evaluate("document.querySelector('#page').scrollTop") == 90 and page.locator('[data-k="jb-comment"]').bounding_box()["height"] > 60
+    page.mouse.move(190, 200)
+    page.mouse.wheel(0, 60)  # her own hand still moves it
+    s.until("() => document.querySelector('#page').scrollTop > 100")
+    page = s.job("month", ".jb-panel:not([hidden])", step="stock")
+    s.finger('[data-k="p-say"]')
+    page.keyboard.type(long)
+    page.wait_for_timeout(150)
+    assert page.evaluate("document.querySelector('#page').scrollTop") == 0
 
 
 def test_a_comment_on_all_of_it_and_one_taken_back(world: World, open_: Any) -> None:
