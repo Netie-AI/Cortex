@@ -348,6 +348,22 @@ def test_what_a_page_wants_to_send_stands_on_the_job_with_every_field_and_goes_o
         assert b"shop.example.com/order" not in path.read_bytes()
 
 
+def test_what_went_out_before_a_step_was_done_again_is_not_forgotten(shop: Shop) -> None:
+    hold = Hold(PRESS)
+    job = begin(shop, call("computer_see"), hold, SAVED, "It is ordered.")
+    assert hold.reached.wait(15)
+    held(shop)
+    hold.go()
+    card = shop.until(job["id"], lambda j: bool(j["asks"]))["asks"][0]["card"]
+    shop.http.post(f"/crew/confirms/{card['id']}", json={"approved": True})
+    shop.until(job["id"], lambda j: one(j, "a")["state"] == "done")
+    shop.model.turns["Ann_2"] = [[SAVED, "It is written."]]
+    shop.post(f"/{job['id']}/steps/a/again")
+    shop.ben.go()  # type: ignore[attr-defined]
+    shop.until(job["id"], "ready")
+    assert [m for _w, m, _h in shop.model.calls if '"done with a yes": ["Ann pressed Next on shop.example.com. It was sent.' in text_of(m)]
+
+
 def test_nobody_says_that_nothing_was_sent_when_that_is_not_known(shop: Shop) -> None:
     """The computer was gone the moment the yes came. It may have gone out."""
     hold = Hold(PRESS)
