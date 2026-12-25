@@ -5,7 +5,9 @@
 (() => {
   const { h, btn, api } = Co, $ = (id) => document.getElementById(id), mine = () => Co.edition === "personal";
   const MAIN = { business: ["today", "messages", "jobs", "mail", "tasks", "customers", "stock", "machines", "numbers", "docs"], personal: ["messages", "today", "jobs", "tasks", "calendar", "docs", "meetings", "docs/files"] };
-  const TABS = { business: ["today", "messages", "jobs", "mail"], personal: ["messages", "today", "jobs", "tasks"] };
+  /* A phone has five tabs: four of these, the first that are in this copy, and More. */
+  const TABS = { business: ["today", "messages", "jobs", "mail", "tasks", "customers"], personal: ["messages", "today", "jobs", "tasks", "calendar", "docs"] };
+  const tabs = () => TABS[Co.edition].filter(there).slice(0, 4);
   const NAMED = { personal: { today: "Today", docs: "Notes", "docs/files": "Files" } };
   const FOR_BUSINESS = ["customers", "deals", "numbers", "billing", "bills", "stock", "machines", "constructor", "demo"];
   const ABOUT = {
@@ -16,8 +18,10 @@
     laptop: "Let a helper work on this computer, one step you allow at a time", skills: "Written ways of doing a job, for helpers", past: "Old documents, searchable", "north-star": "What matters most now", jobs: "What your helpers work on, from the plan to the result", trail: "Campaigns and videos, step by step", setup: "Bring in your files and get your first figures",
     vault: "Keys and passwords, kept locked", activity: "Who changed what, and when", care: "Health of this copy, backups and support", data: "Where it is kept, what leaves, export and delete", meetings: "Record a meeting and keep what was agreed", billing: "Find work that was done and never invoiced", bills: "Supplier bills against orders and deliveries", demo: "A made-up factory to show an owner in 5 minutes",
   };
+  /* More, in four groups with names people know. A tool that is in none of them goes in the last. */
+  const GROUPS = [["Work", ["today", "messages", "jobs", "tasks", "plan", "calendar", "meetings", "mail", "flows", "trail", "north-star"]], ["Business", ["customers", "deals", "stock", "machines", "numbers", "billing", "bills", "constructor", "demo"]], ["Files", ["docs", "docs/files", "tables", "past", "films", "apps", "skills", "web"]], ["Settings", ["setup", "vault", "activity", "care", "data", "computers", "laptop"]]];
   const ws = { pins: [], others: [], space: "" }; let brand = "", prompt_ = null;
-  Co.edition = "business";
+  Co.edition = "business"; Co.several = false;   /* more than one person can sign in here */
 
   const link = (p) => document.querySelector(p === "docs/files" ? '#rail a[data-go="docs/files"]' : `#rail a[data-page="${CSS.escape(p)}"]`);
   const there = (p) => { const a = link(p); return !!a && !a.hidden && !!Co.pages[p.split("/")[0]]; };
@@ -36,25 +40,24 @@
     if (!rail.querySelector('a[data-go="docs/files"]')) { const a = rail.querySelector('a[data-page="docs"]').cloneNode(true); delete a.dataset.page; a.dataset.go = "docs/files"; a.href = "#/docs/files"; a.hidden = false; a.querySelector("span").textContent = "Files"; a.querySelector("path").setAttribute("d", "M4 6.5h5.500l2 2.500H20v10H4z"); rest.before(a); }
     for (const a of rail.querySelectorAll("a[data-page], a[data-go]")) {
       const p = a.dataset.page || a.dataset.go, span = a.querySelector("span"); if (p === "tools") continue;
-      span.dataset.name ??= span.textContent; span.textContent = (Object.hasOwn(NAMED[Co.edition] || {}, p) && NAMED[Co.edition][p]) || span.dataset.name; a.classList.add("rail__off"); a.classList.toggle("rail__tab", TABS[Co.edition].includes(p));
+      span.dataset.name ??= span.textContent; span.textContent = (Object.hasOwn(NAMED[Co.edition] || {}, p) && NAMED[Co.edition][p]) || span.dataset.name; a.classList.add("rail__off"); a.classList.toggle("rail__tab", false);
     }
     for (const p of [...MAIN[Co.edition], ...ws.pins.filter((x) => !inMenu(x))]) if (there(p)) { const a = link(p); a.classList.remove("rail__off"); rest.before(a); }
+    for (const p of tabs()) link(p).classList.add("rail__tab");
     Co.mark(); Co.count();
   }
   const home = () => mine() ? "messages/netie" : "today";
 
   async function load() {
-    try { const got = await api("/company/workspace"); Co.edition = got.edition; ws.pins = got.pins || kept.get(); ws.others = got.others; ws.space = got.space; ws.ask = got.ask; }
+    try { const got = await api("/company/workspace"); Co.edition = got.edition; Co.several = !!got.several; ws.pins = got.pins || kept.get(); ws.others = got.others; ws.space = got.space; ws.ask = got.ask; }
     catch { ws.pins = kept.get(); /* a server without editions: business, as it was */ }
-    apply(); if (ws.ask) ask(); api("/outputs/brand").then((b) => { brand = b?.name || ""; $("brandName").textContent = brand || "Netie"; }, () => {});
+    apply(); pushState().then((x) => { ws.push = !!x; }); api("/outputs/brand").then((b) => { brand = b?.name || ""; $("brandName").textContent = brand || "Netie"; }, () => {});
     landing();
   }
 
-  /* The first start of an empty copy asks one thing. It stands at the foot and stops nothing. */
-  function ask() {
-    const answer = (edition) => Co.act(async () => { el.remove(); await api("/company/workspace", { method: "PUT", json: { edition } }); Co.edition = edition; apply(); await Co.go(home()); });
-    const el = h("section", { class: "remind ask-ws", role: "dialog", "aria-label": "For yourself or for a company?" }, h("p", {}, h("b", {}, "For yourself or for a company?"), h("small", {}, "You can change this at any time, at the top.")), h("div", {}, btn("For myself", () => answer("personal"), { class: "btn--main" }), btn("For a company", () => answer("business"))));
-    document.body.append(el);
+  /* The first start of an empty copy asks one thing. It stands on Home, in the page, and covers nothing (co-today.js draws it). */
+  async function answer(edition) {
+    await Co.act(async () => { await api("/company/workspace", { method: "PUT", json: { edition } }); ws.ask = false; Co.edition = edition; apply(); if (Co.route().page === "today") await Co.refresh(); else await Co.go("today"); });
   }
   async function choose(edition) {
     if (edition === Co.edition) return;
@@ -65,7 +68,7 @@
   /* ---- putting it on a device. No app store: every system can do it from the browser ---- */
   const installed = () => matchMedia("(display-mode: standalone), (display-mode: window-controls-overlay)").matches || navigator.standalone === true;
   function steps(ua = navigator.userAgent, touch = navigator.maxTouchPoints) {
-    if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touch > 1)) return ["iPhone or iPad", ["Open this page in Safari.", "Press the Share button.", "Choose Add to Home Screen, then Add."]];
+    if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touch > 1)) return ["iPhone or iPad", ["Open this page in Safari.", "Press the Share button.", "Choose Add to Home Screen, then Add.", "Open it from there. It can then tell you when something needs you: Phone messages, in this menu."]];
     if (/Android/.test(ua)) return ["Android", ["Open this page in Chrome.", "Open the browser menu, the three dots.", "Choose Add to Home screen, then Install."]];
     if (/Macintosh/.test(ua)) return ["Mac", /Chrome|Edg\//.test(ua) ? ["Press the install icon at the right of the address bar.", "Choose Install."] : ["In Safari, open the File menu.", "Choose Add to Dock."]];
     const name = /Windows/.test(ua) ? "Windows" : "Linux";
@@ -79,15 +82,16 @@
 
   function switcher(at) {
     Look.menu(at, [
+      ...Co.suite.menu(),
       { text: "Business", icon: "customers", on: !mine(), run: () => choose("business") }, { text: "Personal", icon: "person", on: mine(), run: () => choose("personal") },
       ws.others.length > 0 && "-", ...ws.others.map((o) => ({ text: `Open ${o.space} (${o.edition})`, icon: "open", run: () => open(o.space) })),
-      (!installed() || Co.me) && "-", !installed() && { text: "Install Netie", icon: "down", run: install }, Co.me && { text: "Your account, " + Co.me.name, icon: "person", run: () => location.assign("/signin#account") },
+      (!installed() || Co.me) && "-", !installed() && { text: "Install Netie", icon: "down", run: install }, ws.push && { text: "Phone messages", icon: "mail", run: pushSheet }, Co.me && { text: "Your account, " + Co.me.name, icon: "person", run: () => location.assign("/signin#account") },
     ], { title: brand || "Workspace", width: 240 });
   }
 
   /* ---- More: every tool, icon and name on one line. What it does is the tooltip, and the search reads it ---- */
   const about = (p) => (mine() && p === "today" ? "What needs you today" : mine() && p === "messages" ? "Talk to Netie" : ABOUT[p]) || "";
-  Co.menu = { load, home, about, nameOf, all, choose, pin, get pins() { return ws.pins; } };
+  Co.menu = { load, home, about, nameOf, all, choose, pin, answer, tabs, GROUPS, get asking() { return !!ws.ask; }, get pins() { return ws.pins; }, get narrow() { return narrow.on; }, fold: (on) => narrow.set(on) };
   function draw(el) {
     const rows = [], row = (p) => {
       const inside = inMenu(p), pinned = ws.pins.includes(p), count = link(p).querySelector(".rail__n:not([hidden])")?.textContent;
@@ -96,10 +100,12 @@
       rows.push([li, `${nameOf(p)} ${about(p)}`.toLowerCase()]); return li;
     };
     const list = all(), group = (title, xs) => xs.length > 0 && h("section", { class: "part tools__g" }, title && h("h2", {}, title), h("ul", { class: "tools" }, xs.map(row)));
-    const none = h("p", { class: "mute", role: "status", hidden: true }, "No match");
-    Co.add(el, [Co.head("More", ""), h("button", { type: "button", class: "btn tools__ws only-phone", onclick: (e) => switcher(e.currentTarget) }, Look.icon(mine() ? "person" : "customers"), `${brand || "Netie"}: ${mine() ? "Personal" : "Business"}`),
-      h("input", { type: "search", class: "input tools__find", "data-k": "toolq", "aria-label": "Search tools", placeholder: "Search", autocomplete: "off", oninput: (e) => { const q = e.target.value.trim().toLowerCase(); let n = 0; for (const [li, words] of rows) { li.hidden = !words.includes(q); n += !li.hidden; } const rest = el.querySelector(".tools__rest"); if (rest) rest.open = !!q; for (const g of el.querySelectorAll(".tools__g")) g.hidden = !g.querySelector("li:not([hidden])"); none.hidden = n > 0; } }),
-      ...(mine() ? [group("", list.filter((p) => !FOR_BUSINESS.includes(p))), h("details", { class: "tools__rest" }, h("summary", {}, "Business tools"), group("", list.filter((p) => FOR_BUSINESS.includes(p))))] : [group("", list)]), none].filter(Boolean));
+    const none = h("p", { class: "mute", role: "status", hidden: true }, "No match"), named = new Set(GROUPS.flatMap(([, xs]) => xs));
+    const groups = GROUPS.map(([title, xs], i) => [title, list.filter((p) => xs.includes(p) || (i === GROUPS.length - 1 && !named.has(p)))]);
+    const find = h("input", { type: "search", class: "input tools__find", "data-k": "toolq", "aria-label": "Search tools", placeholder: "Search", autocomplete: "off", oninput: (e) => { const q = e.target.value.trim().toLowerCase(); let n = 0; for (const [li, words] of rows) { li.hidden = !words.includes(q); n += !li.hidden; } const rest = el.querySelector(".tools__rest"); if (rest) rest.open = !!q; for (const g of el.querySelectorAll(".tools__g")) g.hidden = !g.querySelector("li:not([hidden])"); none.hidden = n > 0; } });
+    /* A person on their own sees the business tools folded away. */
+    const body = groups.map(([title, xs]) => mine() && title === "Business" ? xs.length > 0 && h("details", { class: "tools__rest" }, h("summary", {}, "Business"), group("", xs)) : group(title, xs));
+    Co.add(el, [Co.head("More", ""), find, h("button", { type: "button", class: "btn tools__ws only-phone", onclick: (e) => switcher(e.currentTarget) }, Look.icon(mine() ? "person" : "customers"), `${brand || "Netie"}: ${mine() ? "Personal" : "Business"}`), ...body, none].filter(Boolean));
   }
   Co.page("tools", { title: "More", icon: "list", draw, async render(el) { await Co.count(); draw(el); } });
 
@@ -137,5 +143,59 @@
     }
   }
   if (matchMedia("(hover: none)").matches) for (const s of document.styleSheets) noHover(s.cssRules, s);
+  /* ---- the menu of a laptop can be made narrow, icons only, and wide again. This browser remembers it ---- */
+  const narrow = {
+    get on() { return document.body.classList.contains("is-narrow"); },
+    set(on) { document.body.classList.toggle("is-narrow", on); const b = $("railFold"); if (b) { b.setAttribute("aria-pressed", String(on)); const t = on ? "Wide menu" : "Narrow menu"; b.setAttribute("aria-label", t); b.title = t + " ([)"; b.querySelector("span").textContent = on ? "Wide" : "Narrow"; }
+      for (const a of document.querySelectorAll("#rail a, #rail .rail__find")) { const name = a.querySelector("span")?.textContent.trim(); if (on && name) a.setAttribute("title", name); else a.removeAttribute("title"); }
+      try { localStorage.setItem("netie:rail", on ? "narrow" : "wide"); } catch { /* a private window */ } dispatchEvent(new Event("resize")); },
+  };
+  try { if (localStorage.getItem("netie:rail") === "narrow") narrow.set(true); } catch { /* a private window */ }
+  if ($("railFold")) $("railFold").onclick = () => narrow.set(!narrow.on);
+  Look.key("[", "Narrow or wide menu", () => { if (innerWidth > 760) narrow.set(!narrow.on); });
+
+  /* ---- a tab pressed twice goes to its top; a page that was left keeps its place for when you come back ---- */
+  const places = new Map(), at = () => location.hash.split("?")[0] || "#/today";
+  let was = at();
+  $("page").addEventListener("scroll", () => { if (!$("page").hidden) places.set(was, $("page").scrollTop); }, { passive: true });
+  addEventListener("hashchange", () => { was = at(); });
+  new MutationObserver(() => { const y = places.get(was); if (y && $("page").querySelector(".page__in") && $("page").scrollTop === 0) requestAnimationFrame(() => { if ($("page").scrollHeight - $("page").clientHeight >= y - 1) $("page").scrollTop = y; }); }).observe($("page"), { childList: true });
+  $("rail").addEventListener("click", (e) => {
+    const a = e.target.closest("a[href^='#/']"); if (!a || !a.hasAttribute("aria-current")) return;
+    const to = a.getAttribute("href").slice(2), now = location.hash.replace(/^#\/?/, "").split("?")[0] || "today";
+    if (to !== now) return;   /* from one thing back to its list, or a tool to More */
+    e.preventDefault(); places.delete(at()); $("page").scrollTo({ top: 0, behavior: Look.calm() ? "auto" : "smooth" });
+  });
+
+  /* ---- messages to a phone while the app is closed. Off until the person switches them on here, one switch for each kind and
+     quiet hours. The server sends a push with nothing in it: the phone says "Netie needs you" (sw.js) and the app reads the rest
+     with its own session. The keys are made on this machine and kept there. Offered only when the server has the part. ---- */
+  const PUSH_KINDS = [["question", "Questions"], ["approval", "Approvals"], ["ready", "Ready jobs"]];
+  const b64 = (s) => { const t = (s + "=".repeat((4 - s.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/"), r = atob(t); return Uint8Array.from(r, (c) => c.charCodeAt(0)); };
+  async function pushState() { if (!("PushManager" in globalThis) || !navigator.serviceWorker) return null; try { const x = await api("/push"); return x.can ? x : null; } catch { return null; } }
+  async function pushSheet() {
+    const now = await pushState(); if (!now) { Co.said("This browser cannot get messages while the app is closed"); return; }
+    const reg = await navigator.serviceWorker.ready, had = await reg.pushManager.getSubscription();   /* what is on is this phone, not the person */
+    const kinds = Object.fromEntries(PUSH_KINDS.map(([k]) => [k, h("input", { type: "checkbox", name: k, checked: now.kinds?.[k] !== false })])), on = h("input", { type: "checkbox", name: "on", checked: !!(now.on && had) });
+    const from = h("input", { type: "time", class: "input", name: "from", value: now.quiet?.from || "22:00", "aria-label": "Quiet from" }), to = h("input", { type: "time", class: "input", name: "to", value: now.quiet?.to || "07:00", "aria-label": "Quiet until" });
+    const save = async () => {
+      let sub = had;
+      if (on.checked) {
+        if (await Notification.requestPermission() !== "granted") { on.checked = false; Co.said("Messages are not allowed for this app in the settings of this phone"); return; }
+        /* one made for another copy under the same address does not fit this copy's key: it is made again */
+        const mine = (x) => { const k = new Uint8Array(x?.options?.applicationServerKey || []), want = b64(now.key); return k.length === want.length && k.every((c, i) => c === want[i]); };
+        if (sub && !mine(sub)) { await sub.unsubscribe(); sub = null; }
+        sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(now.key) });
+      }
+      const got = await api("/push", { method: "PUT", json: { on: on.checked, kinds: Object.fromEntries(PUSH_KINDS.map(([k]) => [k, kinds[k].checked])), quiet: { from: from.value, to: to.value }, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, subscription: sub?.toJSON() || null } });
+      if (!on.checked) await had?.unsubscribe();
+      s.close(); Co.said(!on.checked ? "Phone messages off" : got.reached ? "On. One is on its way now" : "On, but the message service could not be reached just now");
+    };
+    const s = Look.sheet({ title: "Phone messages", body: h("div", { class: "push" }, h("label", { class: "push__on" }, on, h("b", {}, "Send to this phone")), h("p", { class: "mute small" }, "It says only: Netie needs you."), h("fieldset", {}, h("legend", {}, "Kinds"), PUSH_KINDS.map(([k, t]) => h("label", {}, kinds[k], t))), h("fieldset", { class: "push__quiet" }, h("legend", {}, "Quiet hours"), from, to)), actions: [btn("Close", () => s.close()), btn("Save", () => Co.act(save), { class: "btn--main" })] });
+  }
+  Co.push = { open: pushSheet, KINDS: PUSH_KINDS };
+
   navigator.serviceWorker?.register("/sw.js").catch(() => {});
+  /* A phone message was pressed while the app was open: Home is read again with this session. */
+  navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.netie === "next") Co.go("today"); });
 })();

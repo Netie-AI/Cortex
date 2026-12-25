@@ -83,10 +83,11 @@ AUDIT = """(touch) => {
     for (const box of document.querySelectorAll("#page, .side, .chat")) if (seen(box) && box.getBoundingClientRect().bottom > rr.top + 1) out.push("under the tab bar: " + name(box));
   }
   const controls = [...document.querySelectorAll("a[href], button, input, select, textarea")].filter((e) => seen(e) && !e.disabled && !e.closest("[hidden], .sr, .is-gone-ghost"));
-  const boxes = controls.map((e) => [e, e.getBoundingClientRect()]).filter(([, b]) => b.width > 2 && b.height > 2 && b.bottom > 0 && b.top < innerHeight && b.right > 0 && b.left < W);
+  // A link in a text that goes on in the next line is two boxes: one box around both would lie on the words beside it.
+  const boxes = controls.flatMap((e) => (getComputedStyle(e).display === "inline" ? [...e.getClientRects()] : [e.getBoundingClientRect()]).map((b) => [e, b])).filter(([, b]) => b.width > 2 && b.height > 2 && b.bottom > 0 && b.top < innerHeight && b.right > 0 && b.left < W);
   const layer = (e) => e.closest("#rail, #bar, .said, .picked, dialog, #dock") || document.body;
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
-    const [a, x] = boxes[i], [b, y] = boxes[j]; if (a.contains(b) || b.contains(a) || layer(a) !== layer(b)) continue;
+    const [a, x] = boxes[i], [b, y] = boxes[j]; if (a === b || a.contains(b) || b.contains(a) || layer(a) !== layer(b)) continue;
     const w = Math.min(x.right, y.right) - Math.max(x.left, y.left), h = Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top);
     if (w > 4 && h > 4 && w * h > 0.3 * Math.min(x.width * x.height, y.width * y.height)) out.push(`overlap: ${name(a)} on ${name(b)}`);
   }
@@ -166,6 +167,7 @@ def finger(page: Any, selector: str, dx: int = 0, hold: int = 0) -> None:
     cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
 
 
+@pytest.mark.only_chromium("a finger that moves is sent through Chromium's own tools")
 def test_swipe_marks_done_and_undo_brings_it_back(app: Any, open_: Any) -> None:
     page = open_("business", 390, "tasks")
     row = f'.r--pick[data-id="{app.made.call}"]'

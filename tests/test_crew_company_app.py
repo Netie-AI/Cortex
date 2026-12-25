@@ -15,6 +15,7 @@ from CortexOS.crew import (
     company_app,
     computers,
     connections,
+    jobs,
     machines,
     netie_loop,
     policy,
@@ -102,7 +103,7 @@ def test_helpers_get_the_tools_and_the_gate_knows_every_one(client, monkeypatch)
     monkeypatch.setenv(computers.LIST_ENV, "One=http://computer-1:8700")  # and a computer only where there is one
     monkeypatch.setenv(computers.TOKEN_ENV, "/a/file")
     names = {s["function"]["name"] for s in bots.fit_specs([])}
-    assert company_app.TOOL_NAMES - netie_loop.TOOL_NAMES - skills_store.TOOL_NAMES - machines.TOOL_NAMES <= names  # Netie's own, in the room; a skill's only when one is on; the machines only when there are some
+    assert company_app.TOOL_NAMES - netie_loop.TOOL_NAMES - skills_store.TOOL_NAMES - machines.TOOL_NAMES - jobs.TOOL_NAMES <= names  # Netie's own, in the room; a skill's only when one is on; the machines only when there are some; a plan only in a chat whose helper may bring in others
     for name in company_app.TOOL_NAMES:
         assert policy.decide(name, server=None, armed=False, master_on=False)[0] == policy.ALLOW, name
 

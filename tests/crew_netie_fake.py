@@ -158,10 +158,13 @@ def fake_signin() -> Any:
     mod = types.ModuleType("CortexOS.crew.signin")
     who: ContextVar[Any] = ContextVar("fake_signed_in", default=None)
     state = {"now": None}
+    names = ["Aina Rahman", "Ben Ooi"]  # both can sign in from the start
+    row = lambda name: {"id": f"p-{name.lower().replace(' ', '-')}", "name": name, "role": "member"}  # noqa: E731
+    mod.SigninStore = lambda _dir: SimpleNamespace(people=lambda: [row(n) for n in dict.fromkeys([*names, *([state["now"].name] if state["now"] else [])])])  # type: ignore[attr-defined]
     mod.enabled = lambda: True  # type: ignore[attr-defined]
     mod.current = lambda: who.get() or state["now"]  # type: ignore[attr-defined]
     mod.named = lambda w: mod.current().name if w in {"person", "me"} and mod.current() else w  # type: ignore[attr-defined]
-    mod.sign_in = lambda name: state.update(now=SimpleNamespace(id=f"p-{name.lower().replace(' ', '-')}", name=name, role="member"))  # type: ignore[attr-defined]
+    mod.sign_in = lambda name: state.update(now=SimpleNamespace(**row(name)))  # type: ignore[attr-defined]
     return mod
 
 
@@ -243,7 +246,7 @@ class World:
         if who and self.signin:
             self.signin.sign_in(who)
         got = self.ask("POST", "/netie/room", {"text": text, "thread": thread}, code)
-        space = thread or self.ask("GET", "/netie/room")["space_id"]
+        space = self.ask("GET", f"/netie/room?thread={thread}")["space_id"]
         for _ in range(600):
             if not self.crew.runtime._space_run.get(space):
                 break

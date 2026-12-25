@@ -819,9 +819,12 @@ BROWSER_COOKIE = "crew_browser"
 SAFE = frozenset({"GET", "HEAD"})
 #: The typeface of the app (ui/fonts, OFL). The sign-in page shows it too, so it is public like look.css.
 FONTS = ("/fonts/inter-latin-wght-normal.woff2", "/fonts/inter-latin-ext-wght-normal.woff2")
+#: What a phone reads to put the app on its Home Screen: the name Netie and its pictures. A phone asks for them without the session,
+#: and an iPhone sends messages only to an app that stands there.
+SHELF = ("/app.webmanifest", "/art/icon-180.png", "/art/icon-192.png", "/art/icon-512.png")
 #: Everything a person without a session may ask for. Exact, or it is not on the list.
 PUBLIC = frozenset(
-    {(m, p) for m in SAFE for p in ("/signin", "/signin.css", "/signin.js", "/app.css", "/look.css", "/healthz", "/crew/signin/me", *FONTS)}
+    {(m, p) for m in SAFE for p in ("/signin", "/signin.css", "/signin.js", "/app.css", "/look.css", "/healthz", "/crew/signin/me", *FONTS, *SHELF)}
     | {("POST", f"/crew/signin/{p}") for p in ("setup", "enter", "link", "join")}
     # Care's two doors have a lock of their own: a code that an owner made and that runs out.
     | {("POST", f"/crew/care/door/{p}") for p in ("support", "data")}
@@ -840,11 +843,15 @@ OWN = frozenset(
 )
 #: Several reads in one trip (``ui_bundle.py``). Each read inside it passes this gate again, on its own.
 PACK = "/crew/pack"
+#: One line for all that a tab listens to (``bells.py``). Each stream on it passes this gate again, on its own. Naming them changes
+#: nothing, so who only reads may do it too.
+BELLS = "/crew/bells"
+_LINE = re.compile(rf"{BELLS}/[A-Za-z0-9_-]{{16,64}}")
 #: Asked with a body because it holds the words of a page, and it changes nothing: also for who only reads.
 ASKS = frozenset({("POST", "/crew/links/page")})
 #: The parts of the company app. A viewer reads them, a member also changes them.
 PARTS = ("/crew/bots", "/crew/spaces", "/crew/confirms", "/crew/runs", "/crew/company", "/crew/gather", "/crew/outputs",
-         "/crew/team", "/crew/jobs", "/crew/suite", "/crew/schedule", "/crew/netie", "/crew/docs", "/crew/trail", "/crew/questions", "/crew/calendar", "/crew/tables", "/crew/when", "/crew/web", "/crew/skills", "/crew/past", "/crew/north-star", "/crew/film", "/crew/laptop", "/crew/stock", "/crew/apps", "/apps", "/crew/computers", "/crew/flows", "/crew/constructor", "/crew/links", "/crew/check", "/crew/machines", "/crew/billing", "/crew/bills", "/crew/factory", "/crew/meetings", "/crew/day")
+         "/crew/team", "/crew/jobs", "/crew/suite", "/crew/push", "/crew/schedule", "/crew/netie", "/crew/docs", "/crew/trail", "/crew/questions", "/crew/calendar", "/crew/tables", "/crew/when", "/crew/web", "/crew/skills", "/crew/past", "/crew/north-star", "/crew/film", "/crew/laptop", "/crew/stock", "/crew/apps", "/apps", "/crew/computers", "/crew/flows", "/crew/constructor", "/crew/links", "/crew/check", "/crew/machines", "/crew/billing", "/crew/bills", "/crew/factory", "/crew/meetings", "/crew/day")
 #: Letters are for people who work with them. A viewer does not read them.
 MEMBER_PARTS = ("/crew/mail",)
 #: Everybody signed in may read these, and only an owner may change them.
@@ -866,7 +873,9 @@ def may(role: str, method: str, path: str) -> bool:
     Whatever is not named here is an owner's: the vault, people, care, the operator's desk, and
     every part that nobody has thought about yet.
     """
-    if role == OWNER or path in OWN or (method, path) in ASKS or (path == PACK and method in SAFE):
+    if role == OWNER or path in OWN or (method, path) in ASKS or (path in (PACK, BELLS) and method in SAFE):
+        return True
+    if method == "PUT" and _LINE.fullmatch(path):
         return True
     reading = method in SAFE
     if reading and (_FILES.fullmatch(path) or _under(path, READ_PARTS)):
@@ -1058,7 +1067,7 @@ class Gate:
                 return False
             return scope["type"] == "http" or may(now.role, "WEBSOCKET", scope["path"])
 
-        trimmed = person is not None and not (person.money and person.activity) and scope["type"] == "http" and str(scope["path"]).startswith("/crew/") and scope["path"] != PACK and not str(scope["path"]).startswith("/crew/signin/")
+        trimmed = person is not None and not (person.money and person.activity) and scope["type"] == "http" and str(scope["path"]).startswith("/crew/") and scope["path"] not in (PACK, BELLS) and not str(scope["path"]).startswith("/crew/signin/")
 
         packable = False
         if trimmed:  # what is trimmed must arrive as words; it is packed again here

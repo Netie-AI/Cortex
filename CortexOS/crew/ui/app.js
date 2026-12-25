@@ -211,7 +211,7 @@ function addMsg(m) { if (S.msgs.some((x) => x.id === m.id)) return; if (m.role =
 let retryTimer, wait = 1000;
 function listen() {
   S.stream?.close(); clearTimeout(retryTimer); if (!S.cur) return;
-  const id = S.cur, es = new EventSource(`/crew/spaces/${id}/events?after=${lastSeq()}`); S.stream = es;
+  const id = S.cur, es = Co.stream(`/crew/spaces/${id}/events?after=${lastSeq()}`); S.stream = es;
   const on = (name, fn) => es.addEventListener(name, (e) => { if (S.cur !== id) return; fn(JSON.parse(e.data)); draw(); });
   es.onopen = () => { $("offline").hidden = true; wait = 1000; };
   es.onerror = () => { if (S.stream !== es) return; es.close(); $("offline").hidden = false; retryTimer = setTimeout(async () => { try { await loadBots(); S.busy = !!bot()?.busy; S.asks = await api(`/confirms?space_id=${id}`); if (S.cur === id) { listen(); draw(); } } catch { wait = Math.min(wait * 2, 15000); es.onerror(); } }, wait); };

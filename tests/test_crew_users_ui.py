@@ -3,6 +3,7 @@ a personal workspace that does not talk business, menus and sheets on a small sc
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -42,12 +43,65 @@ def test_a_file_sent_in_a_chat_is_in_files_and_opens_from_the_chat(app: Joined, 
     page.locator("input[type=file]").first.set_input_files({"name": "from-phone.txt", "mimeType": "text/plain", "buffer": b"Total RM 96.80, due 24/12/2026"})
     box = page.locator("textarea:visible").first
     box.fill("Look at this")
-    page.locator("#page .dock__send").click()
+    page.locator("#page .ms-send").click()
     chip = page.locator("a.nt-file", has_text="from-phone.txt").first
     chip.wait_for(timeout=15000)
     assert any(f["name"] == "from-phone.txt" for f in app.owner.get("/crew/docs/files").json()["files"])
     chip.click()
     page.wait_for_function("() => location.hash.startsWith('#/docs/file/own-')")
+
+
+def test_a_message_sent_before_the_chat_was_read_goes_out(open_: Any) -> None:
+    """On a slow line the box is there before what was said. What you write and attach in that moment is sent, not lost."""
+    page = open_("personal", 390, "tasks")
+    page.wait_for_selector("#page .page--tasks")
+    held: list[Any] = []
+    through: list[bool] = []
+    # what a page asks for together goes in one request, /crew/pack
+    page.route(re.compile(r"/crew/(netie/room$|pack\?.*netie%2Froom)"), lambda r: r.continue_() if through or r.request.method != "GET" else held.append(r))
+    page.evaluate("location.hash = '#/messages/netie'")
+    page.wait_for_selector("#page textarea")
+    for _ in range(60):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    assert held, "the page did not ask for the room"
+    page.locator("#page input[type=file]").first.set_input_files({"name": "early.txt", "mimeType": "text/plain", "buffer": b"Total RM 12.40"})
+    page.locator("#page textarea").first.fill("Look at this early one")
+    page.locator("#page .ms-send").click()
+    page.wait_for_timeout(300)
+    through.append(True)
+    for r in list(held):
+        r.continue_()
+    page.locator("a.nt-file", has_text="early.txt").first.wait_for(timeout=10000)
+    assert "Not sent" not in page.inner_text("#page")
+
+
+def test_a_sheet_on_a_phone_is_solid_and_the_page_behind_steps_back(open_: Any) -> None:
+    page = open_("business", 390, "jobs")
+    page.tap("#barAdd")
+    page.wait_for_selector(".menu.is-open")
+    page.wait_for_timeout(300)
+    ground, blur, shade = page.evaluate("""(() => { const m = document.querySelector('.menu'), s = getComputedStyle(m);
+        return [s.backgroundColor, s.backdropFilter || 'none', getComputedStyle(m, '::backdrop').backgroundColor]; })()""")
+    assert ground.startswith("rgb(") and blur == "none", (ground, blur)  # rgba: the words below shine through
+    assert shade.startswith("rgba(") and not shade.endswith(", 0)"), shade
+
+
+def test_a_page_drawn_again_while_it_comes_in_is_the_one_you_get(open_: Any) -> None:
+    """A page change waits for the next frame. A page drawn again before that frame has to win, or the older one, which
+    nobody fills any more, takes its place: an empty Chat."""
+    page = open_("personal", 390, "tasks")
+    page.wait_for_selector("#page .page--tasks")
+    page.evaluate("""async () => {
+        const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+        document.startViewTransition = (change) => {   // a slow frame
+            const done = wait(400).then(change); return { ready: done, finished: done, updateCallbackDone: done, skipTransition() {} };
+        };
+        await Co.load("chat"); location.hash = "#/messages/netie"; await wait(150); Co.refresh(); await wait(600);
+    }""")
+    page.wait_for_selector("#page textarea", timeout=5000)
+    assert page.evaluate("document.body.dataset.page") == "messages" and page.locator("#page > .page__in").count() == 1
 
 
 # -- 2 ------------------------------------------------------------------------------------------------------------
@@ -167,25 +221,6 @@ def test_a_personal_workspace_does_not_talk_business(open_: Any) -> None:
     assert "company" not in page.inner_text("#dock").lower()
 
 
-def test_first_start_asks_for_yourself_or_a_company(browser: Any, tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
-    fresh = Joined(tmp_path, monkeypatch)
-    try:
-        context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
-        context.add_cookies([{"name": c.name, "value": c.value, "url": fresh.base} for c in fresh.owner.cookies.jar])
-        page = context.new_page()
-        page.goto(fresh.base + "/app")
-        page.get_by_text("For yourself or for a company?").wait_for(timeout=10000)
-        page.get_by_role("button", name="For myself").click()
-        page.wait_for_function("() => document.body.dataset.edition === 'personal'")
-        page.reload()
-        page.wait_for_selector("body[data-edition=personal]")
-        page.wait_for_timeout(600)
-        assert not page.get_by_text("For yourself or for a company?").count()
-        context.close()
-    finally:
-        fresh.close()
-
-
 # -- 6 ------------------------------------------------------------------------------------------------------------
 
 
@@ -193,6 +228,7 @@ def inside(page: Any, selector: str) -> bool:
     return page.evaluate("(s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5; }", selector)
 
 
+@pytest.mark.only_chromium("a finger that moves is sent through Chromium's own tools")
 def test_menus_and_sheets_stay_on_the_screen(app: Joined, open_: Any) -> None:
     make(app, title="Collect medicine")
     page = open_("business", 390, "tasks")
@@ -253,10 +289,14 @@ def test_a_tick_is_seen_named_and_undone(app: Joined, open_: Any) -> None:
     t = make(app, title="Return library books")
     page = open_("business", 1280, "tasks")
     row = page.locator(f'.r--pick[data-id="{t["id"]}"]')
+    # The row is struck through for a moment before it goes. The page itself keeps what it saw: a look from here comes too late on a busy machine.
+    page.evaluate("""(id) => { window.struck = []; new MutationObserver(() => {
+        const li = document.querySelector(`#page .r--pick[data-id="${id}"]`);
+        if (li?.classList.contains("is-ticking")) window.struck.push(getComputedStyle(li.querySelector(".name")).textDecorationLine);
+    }).observe(document.querySelector("#page"), { subtree: true, attributes: true, attributeFilter: ["class"] }); }""", t["id"])
     row.locator(".dotbtn").click()
-    page.wait_for_timeout(80)
-    assert row.count() == 1 and row.evaluate("(li) => li.classList.contains('is-ticking') && getComputedStyle(li.querySelector('.name')).textDecorationLine === 'line-through'")
     row.wait_for(state="detached")
+    assert "line-through" in page.evaluate("window.struck")
     page.get_by_text("“Return library books” done").wait_for()
     page.keyboard.press("Control+z")
     row.wait_for()
@@ -276,7 +316,7 @@ CONTRAST = """() => {
   const lum = (x) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(x[0]) + 0.7152 * f(x[1]) + 0.0722 * f(x[2]); };
   const behind = (e) => { const stack = []; for (let n = e; n; n = n.parentElement) stack.push(rgba(getComputedStyle(n).backgroundColor)); const dark = matchMedia("(prefers-color-scheme: dark)").matches; return stack.reverse().reduce((under, top) => over(top, under), dark ? [20, 22, 22, 1] : [255, 255, 255, 1]); };
   const out = [];
-  for (const e of document.querySelectorAll(".nt-m__t, .nt-m__t a, .nt-m__s, .nt-chip, a.nt-file, .msg, .mine, .mine *, .chip, .ln, .when-chip, .said, .said button")) {
+  for (const e of document.querySelectorAll(".nt-m__t, .nt-m__t a, .nt-m__s, .ms-you__b, .ms-chip, .say-foot time, a.nt-file, .msg, .mine, .mine *, .chip, .ln, .when-chip, .said, .said button")) {
     if (!e.checkVisibility() || !e.textContent.trim()) continue; const bg = behind(e), fg = over(rgba(getComputedStyle(e).color), bg), a = lum(fg), b = lum(bg), ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
     if (ratio < 4.5) out.push(`${e.className} ${ratio.toFixed(2)} "${e.textContent.trim().slice(0, 30)}"`);
   }

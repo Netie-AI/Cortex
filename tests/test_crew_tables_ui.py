@@ -492,3 +492,27 @@ def test_on_a_phone_a_second_tap_writes_and_the_number_opens_the_row(browser: An
     p.saved()
     assert _kept(t)[0]["Km"] == "5"
     p.close()
+
+
+def test_the_title_stands_where_every_page_has_it_and_a_phone_gets_44_px(browser: Any, serve: Any) -> None:  # noqa: F811
+    """Crew issue #11: on a laptop the list says Tables at the title line, as Customers does; on a phone the title is
+    in the bar, New table stands beside the two tabs, and every press in the list and the grid is 44 px."""
+    t = _vans()
+    p = Page(browser, serve.state.base, "", viewport={"width": 1440, "height": 900})
+    p.until("!!document.querySelector('.tb-wall')")
+    title = p.ask("(() => { const e = document.querySelector('.page--tables > .head h1'); return [e.textContent, e.getBoundingClientRect().width > 1]; })()")
+    assert title == ["Tables", True], title
+    assert "before anything is made" in p.ask("document.querySelector('.tb-start--file').innerText")
+    p.close()
+    p = Page(browser, serve.state.base, "", viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    p.until("!!document.querySelector('.tb-wall')")
+    time.sleep(0.4)
+    got = p.ask("(() => { const b = document.querySelector('.tb-head .acts .btn').getBoundingClientRect(), s = document.querySelector('.tb-head .switch').getBoundingClientRect(), f = document.querySelector('.tb-foot a').getBoundingClientRect(); return [Math.round(b.height), Math.abs(b.top + b.height / 2 - s.top - s.height / 2) < 4, b.right <= innerWidth, Math.round(f.height)]; })()")
+    assert got == [44, True, True, 44], got
+    assert p.ask("document.getElementById('barName').textContent") == "Tables"
+    p.close()
+    p = Page(browser, serve.state.base, t.id, viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    p.until("document.querySelectorAll('.tg-row[data-r]').length === 3")
+    small = p.ask("[...document.querySelectorAll('.tb-views button[role=tab], .tb-tool, .tg-th__b, .tb-find .input, .tg-row[data-r] button.tg-gut')].filter((e) => e.checkVisibility()).map((e) => [e.className, Math.round(e.getBoundingClientRect().width), Math.round(e.getBoundingClientRect().height)]).filter(([, w, h]) => w < 44 || h < 43)")
+    assert small == [], small
+    p.close()

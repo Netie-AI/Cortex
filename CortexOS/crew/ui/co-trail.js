@@ -21,7 +21,7 @@
   function ring(id) { for (const s of strips) if (!id || s.room || s.id === id) s.soon(); }
   function listen() {
     if (strips.size && !bell) {
-      bell = new EventSource("/crew/trail/events");
+      bell = Co.stream("/crew/trail/events");
       bell.addEventListener("trail", (e) => { try { ring(JSON.parse(e.data).id); } catch { ring(); } });
       for (const n of ["resync", "open"]) bell.addEventListener(n, () => ring());
     } else if (!strips.size && bell) { bell.close(); bell = null; }
@@ -123,7 +123,7 @@
     draw() {
       const t = this.t, many = t.steps.length > 1, had = this.body.contains(document.activeElement) ? document.activeElement.dataset.k : "";
       this.say.replaceChildren(headline(t), this.alone ? "" : h("small", { title: t.title }, t.title)); this.clock();
-      this.el.dataset.state = t.state; this.el.classList.toggle("is-open", this.open);
+      this.el.dataset.state = t.state; this.el.dataset.kind = t.kind; this.el.classList.toggle("is-open", this.open);
       this.stopBtn.hidden = !t.can_stop; this.more.hidden = this.alone; this.more.setAttribute("aria-expanded", String(this.open)); this.more.setAttribute("aria-label", this.open ? "Hide the steps" : "Show each step");
       this.line.hidden = !many;
       this.line.replaceChildren(...t.steps.map((s) => h("li", { "data-s": s.state, title: `${s.title}: ${STATE[s.state]}` }, h("b", { class: "trail__bar", style: s.progress ? `--at:${(100 * s.progress.done / s.progress.whole).toFixed(1)}%` : null }, h("i")), h("span", {}, SHORT[s.key] || s.title), h("span", { class: "sr" }, STATE[s.state]))));

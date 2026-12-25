@@ -5,6 +5,8 @@
 .data-sent p { margin: 4px 0; }
 .data-people { width: 100%; border-collapse: collapse; margin: 8px 0; } .data-people th, .data-people td { padding: 5px 10px 5px 0; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .data-more { margin-top: 10px; }
+.data-page .facts { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 4px 16px; margin: 8px 0 0; } .data-page .facts dt { color: var(--mute); } .data-page .facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .data-page .facts { grid-template-columns: minmax(0, 1fr); gap: 0; } .data-page .facts dd { margin-bottom: 6px; } .data-more summary { display: list-item; padding-block: 12px; } }
 .data-label { display: block; font-weight: 500; margin-bottom: 4px; }
 .data-preview h3 { margin: 16px 0 4px; font-size: 15px; } .data-preview h4 { margin: 8px 0 0; font-size: 13px; }
 .data-delete { display: grid; gap: 8px; justify-items: start; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }

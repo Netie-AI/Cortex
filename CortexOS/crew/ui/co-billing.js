@@ -27,8 +27,8 @@
   const said = () => [busy && h("p", { class: "bc-busy", role: "status" }, busy + ". A large file takes a little while."), problems.length > 0 && h("ul", { class: "bc-problems", role: "alert" }, problems.map((p) => h("li", {}, p)))];
 
   const WANTED = [["Attendance", "A monthly grid for each site, or a list of days worked", "needed"], ["Invoices", "Yours to your clients, or the ones you pay. Site, quantity, price, amount", "needed"], ["Contract rates", "Site, guards a shift and hours, or people, and the price", "if you have it"], ["Penalty list", "Date, site, what happened, amount", "if you have one"], ["Subcontractor bills", "Vendor, bill number, site, hours, rate, amount", "if you have them"], ["Pay list", "Worker, period, hours paid", "if you have it"]];
-  const empty = () => [picker(), Co.head("Billing check"), h("p", { class: "bc-said" }, "Check a month of guard or cleaning bills against the attendance."),
-    h("p", { class: "mute bc-intro" }, "Add one month of files as Excel or CSV. If you send the bills, you see what was worked and never billed. If you pay them, you see what not to pay. Every figure shows its rows. It is plain counting: no AI works out any figure."),
+  const empty = () => [Co.head("Billing check"), picker(), h("p", { class: "bc-said" }, "Check a month of guard or cleaning bills against the attendance."),
+    h("p", { class: "mute bc-intro" }, "One month of files, Excel or CSV. If you send the bills, you see what was worked and never billed. If you pay them, what not to pay. Every figure shows its rows, and no AI works out any figure."),
     said(), D.can_change && h("section", { class: "bc-side", "aria-label": "Do you send the bills or pay them?" }, Object.entries(D.sides).map(([k, v]) => btn(v, () => setSide(k), { "aria-pressed": String(D.side_said && D.side === k) }))),
     h("div", { class: "bc-drop" }, h("p", {}, h("b", {}, "Drop the month's files here")), h("div", { class: "acts" }, addButton("Choose files", "btn--main"), D.can_change && btn("Try it with a made-up company", () => tryIt("head"))), D.can_change && h("p", { class: "mute bc-other" }, "It is a guard and cleaning firm that sends the bills.", h("button", { type: "button", class: "plain", onclick: () => tryIt("pay") }, "Try a building manager who pays them"), h("button", { type: "button", class: "plain", onclick: () => tryIt("hour") }, "Try a firm charged by the hour"))),
     h("ul", { class: "bc-want" }, WANTED.map(([a, b, c]) => h("li", {}, h("b", {}, a), h("span", { class: "mute" }, b), h("small", { class: c === "needed" ? "bc-need" : "mute" }, c))))];
@@ -75,7 +75,7 @@
       const body = { side: side.value, sheets: picks.map((p) => ({ file: p.file, sheet: p.sheet, kind: p.kind, map: p.fixed || Object.fromEntries(Object.entries(p.selects).filter(([, el]) => el.value !== "").map(([k, el]) => [k, Number(el.value)])) })), basis: Object.fromEntries(charged.flatMap((c) => c.keys.map((k) => [k, c.each.find((l) => l.key === k)?.el.value || c.el.value]))), codes: Object.fromEntries(marks.filter((m) => m.el.value).map((m) => [m.code, m.el.value])), names: names.map((n) => ({ kind: n.kind, names: n.names, to: n.to, near: n.near, join: n.box.checked })), date_rule: rule ? rule.value : undefined };
       busy = "Checking the month"; problems = []; draw(); try { D = await api("/billing/confirm", { json: body }); editing = false; month = client = open = ""; rows = {}; } catch (e) { problems = [e.message]; await load(); } finally { busy = ""; } draw();
     });
-    return [picker(), Co.head("Billing check", null, addButton("Add more files"), startAgain()), h("p", { class: "bc-said" }, "Is this what your files mean?"), said(),
+    return [Co.head("Billing check", null, addButton("Add more files"), startAgain()), picker(), h("p", { class: "bc-said" }, "Is this what your files mean?"), said(),
       h("section", { class: "part" }, h("h2", {}, h("label", { for: "bcSide" }, "Do you send these bills, or pay them?")), side, !D.side_said && D.side && h("p", { class: "mute" }, D.side === "pay" ? "We think so, because your files name a contractor. Change it if it is not right." : "We think so, because your files name a client. Change it if it is not right.")),
       charging(charged), unknown, files, asks.length > 0 && h("section", { class: "part" }, h("h2", {}, "Names written differently"), h("p", { class: "mute part__note" }, "Nothing is joined unless it is ticked. Your answer is remembered next month."), asks),
       D.remembered > 0 && h("p", { class: "mute" }, `${many(D.remembered, "name")} remembered from before. `, D.can_change && h("button", { type: "button", class: "plain", onclick: () => Co.act(async () => { D = await api("/billing/names", { method: "DELETE" }); draw(); }) }, "Forget them and ask again")),
@@ -84,7 +84,7 @@
       missing.length > 0 && h("p", { class: "bc-problems" }, `The ${missing.map((m) => m.startsWith("attendance") ? "attendance" : "invoices").join(" file and the ")} file ${missing.length > 1 ? "are" : "is"} missing. Add ${missing.length > 1 ? "them" : "it"}, then check again.`),
       D.can_change && h("div", { class: "acts bc-go" }, btn("Check the month", go, { class: "btn--main", disabled: !!busy }), D.result && btn("Back to the result", () => { editing = false; draw(); }))];
   }
-  const startAgain = () => D.can_change && btn(D.made_up ? "Take the made-up company away" : "Start again", () => Co.act(async () => { D = await api("/billing", { method: "DELETE" }); month = client = open = ""; rows = {}; problems = []; editing = false; draw(); }), { class: "btn--quiet" });
+  const startAgain = () => D.can_change && btn("Start again", () => Co.act(async () => { D = await api("/billing", { method: "DELETE" }); month = client = open = ""; rows = {}; problems = []; editing = false; draw(); }), { class: "btn--quiet" });
 
   /* ---- the result ---- */
   async function download(path, fallback, opt) {
@@ -101,9 +101,9 @@
     const big = sums.find(([, v]) => Number(v)) || sums[0], none = !sums.some(([, v]) => Number(v)), stopped = R.stops.length > 0 && none && !all.length, unsaid = none && R.checked !== "all"; /* RM 0 is only shown when everything was compared */
     const card = ([label, value, note, cls], large) => h("div", { class: `bc-total ${cls}${large ? " is-big" : ""}` }, h("h2", {}, label), h("p", { class: "bc-total__v" }, rm(value)), large && !R.headline && h("p", { class: "mute" }, note));
     const last = R.last && R.side !== "pay" && `${R.last.month_name}: you could bill ${rm(R.last.totals.bill)}, ${R.month_name}: ${rm(t.bill)}.`;
-    return [picker(), Co.head("Billing check", null, addButton("Add files"), startAgain()), said(),
+    return [Co.head("Billing check", null, addButton("Add files"), startAgain()), picker(), said(),
       D.made_up && h("p", { class: "bc-made" }, h("b", {}, "A made-up company. "), "No name or figure here is real. Its names that were written two ways were joined, as you would with a tick."),
-      R.months.length > 1 && h("div", { class: "bc-months", role: "group", "aria-label": "Month" }, R.months.map(([m, n]) => btn(n, () => Co.act(async () => { month = m; client = open = ""; await redo(); }), { "aria-pressed": String(m === R.month), class: m === R.month ? "btn--main" : "" }))),
+      R.months.length > 1 && h("div", { class: "bc-months", role: "group", "aria-label": "Month" }, R.months.map(([m, n]) => btn(n, () => Co.act(async () => { month = m; client = open = ""; await redo(); }), { "aria-pressed": String(m === R.month) }))),
       R.stops.length > 0 && stops(R),
       !stopped && !unsaid && h("div", { class: "bc-hero" }, card(big, true)),
       h("p", { class: "bc-said", "data-headline": "" }, R.headline),

@@ -143,17 +143,18 @@ jobs:
           mapfile -t files < <(ls tests/test_crew*.py | awk -v part=${{ matrix.part }} '(NR - 1) % 4 == part')
           test "${#files[@]}" -gt 0 || { echo "::error::no files in this part"; exit 1; }
           echo "${#files[@]} of $(ls tests/test_crew*.py | wc -l) files"
-          python -m pytest "${files[@]}" -q --tb=short
+          # crew_pages: a page test that is skipped here, for want of a browser, must be in the list of crew-screens
+          python -m pytest -p tests.crew_pages "${files[@]}" -q --tb=short
 
   crew-screens:
-    # The pages of Crew in a real browser, dealt out over three machines. Until 2026-12-25 these tests needed a package that
+    # The pages of Crew in a real browser, dealt out over six machines. Until 2026-12-25 these tests needed a package that
     # no job installed, so all of them were skipped and the run was green. Here a skipped test fails the job.
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2]
+        part: [0, 1, 2, 3, 4, 5]
     env:
       PACK: dms
       PYTHONUTF8: "1"
@@ -175,15 +176,46 @@ jobs:
       - name: Let Chromium use its own lock (without it the look at a finished page cannot start)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
-      - name: Pytest, part ${{ matrix.part }} of 0 to 2
+      - name: Pytest, part ${{ matrix.part }} of 0 to 5
         run: |
           set -euo pipefail
-          mapfile -t all < <(grep -l "playwright" tests/test_crew*.py | sort)
-          test "${#all[@]}" -ge 17 || { echo "::error::only ${#all[@]} files with a browser in them"; exit 1; }
-          files=(); for i in "${!all[@]}"; do if [ "$((i % 3))" -eq "${{ matrix.part }}" ]; then files+=("${all[$i]}"); fi; done
+          mapfile -t files < <(python -m tests.crew_pages ${{ matrix.part }} 6)
+          test "${#files[@]}" -ge 6 || { echo "::error::only ${#files[@]} files with a browser in them"; exit 1; }
           printf '%s\n' "${files[@]}"
           python -m pytest "${files[@]}" -q -rs --tb=short | tee out.txt
           if tail -1 out.txt | grep -q "skipped"; then echo "::error::a skipped test is a failing test"; exit 1; fi
+
+  crew-iphone:
+    # The same page tests in the engine of Safari, which is what every browser on an iPhone is. On 2026-12-25 it drew two strips
+    # through each name in a text, and nobody had looked.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    env:
+      PACK: dms
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install (full + dev, and Safari's engine)
+        run: |
+          python -m pip install --upgrade pip wheel
+          pip install -e ".[full,dev]" playwright
+          python -m playwright install --with-deps webkit
+          sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk
+
+      - name: The pages people use on a phone
+        run: |
+          python -m pytest -p tests.crew_webkit -p tests.crew_pages --part ${{ matrix.part }}/4 -q -rs --tb=short --durations=8 \
+            tests/test_crew_users_ui.py tests/test_crew_first_start_ui.py tests/test_crew_frame_ui.py tests/test_crew_jobs_ui.py tests/test_crew_editions_ui.py tests/test_crew_links_ui.py
 
   base-install:
     runs-on: ubuntu-latest

@@ -12,6 +12,7 @@ After a stop, what waited still waits: a stop means that nothing more happens. `
 from __future__ import annotations
 
 import dataclasses
+import json
 import re
 from typing import TYPE_CHECKING, Any
 
@@ -126,11 +127,31 @@ class Next:
         self._told(space_id)
 
     def go(self, space_id: str) -> str | None:
-        """Read it now: after a stop, or when the job before it broke off."""
-        run_id = self.crew.runtime.read_waiting(space_id)
+        """Read it now: after a stop, or when the job before it broke off. With nothing waiting, a job that broke off is
+        tried again: it begins with the same words, so nobody has to say them twice."""
+        runtime = self.crew.runtime
+        run_id = runtime.read_waiting(space_id)
+        last = next(iter(self.store.list_runs(space_id, 1)), None)
+        if run_id is None and last and last["status"] == "failed" and not runtime._space_run.get(space_id):
+            run_id = runtime._start_run(space_id, runtime.ensure_manager(space_id))
         if run_id:
-            self.crew.runtime._note_writer(run_id)
+            runtime._note_writer(run_id)
         return run_id
+
+    def ask(self, line: dict[str, Any]) -> str:
+        """A line in the room of everyone that Netie stayed out of is given to it after all. It stays where it was said, and
+        ``asked`` is the place in the talk where that happened."""
+        runtime, space_id = self.crew.runtime, line["space_id"]
+        lead = runtime.ensure_manager(space_id)
+        meta = {**(line["meta"] or {}), "a2a": {"kind": a2a.USER, "from": "operator", "to": lead["name"]}, "asked": self.store.max_seq(space_id)}
+        self._write(("UPDATE messages SET to_agent_id = ?, meta = ? WHERE id = ?", (lead["id"], json.dumps(meta), line["id"])))
+        run_id = runtime._space_run.get(space_id)
+        if run_id:  # no ``seq``: the job that runs has read past the place where this stands, and it was not told that it is for Netie
+            runtime.switch.deliver(a2a.Envelope(id=line["id"], kind=a2a.USER, from_id="operator", from_name="operator", to_id=lead["id"], to_name=lead["name"], text=line["content"]))
+        else:
+            run_id = runtime._start_run(space_id, lead)
+        runtime._note_writer(run_id)
+        return str(run_id)
 
     # -- Netie's rooms: what a message taught goes with it ---------------------------------
 

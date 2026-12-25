@@ -1,4 +1,4 @@
-"""The joined app in a real browser, on the real server and an invented company. Skipped where there is no Chromium."""
+"""The joined app in a real browser (playwright), on the real server and an invented company. Skipped where there is no Chromium."""
 
 from __future__ import annotations
 

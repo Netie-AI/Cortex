@@ -42,7 +42,7 @@ const Co = (() => {
     setOffline(false);
     if (!res.ok) {
       let why = "";
-      try { const d = (await res.json()).detail; why = typeof d === "string" ? d : Array.isArray(d) ? d.map((x) => x.msg).filter(Boolean).join(". ") : [d?.message, ...rows(d?.reasons)].filter(Boolean).join(" "); } catch { /* no reason given */ }
+      try { const d = (await res.json()).detail; why = typeof d === "string" ? d : Array.isArray(d) ? d.map((x) => x.msg).filter(Boolean).join(". ") : [d?.message, ...rows(d?.reasons).filter((r) => !String(d?.message || "").includes(r))].filter(Boolean).join(" "); } catch { /* no reason given */ }
       if (res.status === 409) throw new Fail(why || "Someone changed this first.", 409);
       throw new Fail(why || (res.status === 404 ? "That is not here any more, or this part is not switched on." : "That did not work (code " + res.status + "). Try again."), res.status, res.headers.get("x-crew-why") || "");
     }
@@ -351,13 +351,18 @@ const Co = (() => {
     choose(at); return root;
   }
 
+  /* Where more than one person works, everybody has a chat of their own with Netie, beside the room of everyone. Who only reads has that room. */
+  const myNetie = () => "messages/netie" + (Co.several && Co.access?.role !== "viewer" ? "/me" : "");
+
   /* ---- getting around: #/page/id?filters ---- */
   function route() {
     const [path, q] = location.hash.replace(/^#\/?/, "").split("?"), [page, ...rest] = path.split("/");
-    const q_ = new URLSearchParams(q || ""), id = rest.length ? decodeURIComponent(rest.join("/")) : "";
+    const q_ = new URLSearchParams(q || ""); let id = rest.length ? decodeURIComponent(rest.join("/")) : "";
     if (pages.messages && !document.body.classList.contains("no-company")) {   /* older addresses still open the same chat */
       if (page === "helpers") return { page: "messages", id, q: q_ };
-      if (page === "netie" && (!id || id.startsWith("t/"))) return { page: "messages", id: "netie" + (id ? "/" + id : ""), q: q_ };
+      const chat = page === "netie" && (!id || /^(me$|t\/)/.test(id)); if (chat) id = "netie" + (id ? "/" + id : "");
+      if (myNetie() === "messages/netie") id = id.replace(/^netie\/me(?=\/|$)/, "netie");
+      if (chat) return { page: "messages", id, q: q_ };
       if (path && !pages[page]) return { page: "messages", id: page, q: q_ };
     }
     if (path && page !== "helpers" && !pages[page]) return { page: "helpers", id: page, q: new URLSearchParams() };   /* an older #<chat id> */
@@ -371,10 +376,11 @@ const Co = (() => {
   const setFilter = (change) => { setQuery(change); return refresh(); };
   /* Pages of one thing that end with "What links here". */
   const hex = (kind) => (id) => /^[0-9a-f]{12}$/.test(id) ? kind + "/" + id : "", LINKED = { docs: hex("docs"), flows: hex("flows"), apps: hex("apps"), meetings: hex("meetings"), skills: (id) => /^[\w-]+$/.test(id) && id !== "new" ? "skills/" + id : "", films: (id) => /^[0-9a-f]{32}$/.test(id) ? "films/" + id : "", past: (id) => id.startsWith("doc/") ? "past/" + id.slice(4) : "" };
-  let turn = 0, shown = "", last = { page: "", id: "" };
-  /* Puts a finished page on screen. The same page keeps its place and focus and its rows glide; another page goes in, out or across. */
+  let turn = 0, shown = "", last = { page: "", id: "" }, newest = null;
+  /* Puts a finished page on screen. The same page keeps its place and focus and its rows glide; another page goes in, out or across.
+     A page change waits for the next frame, so a page can be drawn again before the first one is in. The newest always wins. */
   function swap(inner, r, same) {
-    const box = $("page"), top = box.scrollTop, was = same && box.contains(document.activeElement) ? document.activeElement : null, twin = was?.dataset.k && inner.querySelector(`[data-k="${CSS.escape(was.dataset.k)}"]`);
+    newest = { inner, r }; const box = $("page"), top = box.scrollTop, was = same && box.contains(document.activeElement) ? document.activeElement : null, twin = was?.dataset.k && inner.querySelector(`[data-k="${CSS.escape(was.dataset.k)}"]`);
     if (twin && /^(INPUT|TEXTAREA)$/.test(twin.tagName) && twin.dataset.k !== "quick") twin.value = was.value;
     if (same) {
       Look.move(box, () => { box.replaceChildren(inner); box.scrollTop = top; }, "[data-m]");
@@ -383,7 +389,7 @@ const Co = (() => {
     }
     const kin = last.page === r.page, id = r.id || last.id, way = !kin ? "" : r.id && !last.id ? "in" : !r.id && last.id ? "out" : "", hero = (root) => { const e = way && root.querySelector(`[data-record="${CSS.escape(id)}"]`); if (!e) return []; const wide = e.closest("li") || inner_(root); e.style.viewTransitionName = "record"; if (wide) wide.style.viewTransitionName = "grow"; return [e, wide].filter(Boolean); }, inner_ = (root) => root.classList.contains("page__in") ? root : root.querySelector(".page__in"), clear = (els) => els.forEach((e) => { e.style.viewTransitionName = ""; });
     const old = hero(box), first = !shown, order = [...document.querySelectorAll("#rail a[data-page]")].map((a) => a.dataset.page), from = order.indexOf(last.page), to = order.indexOf(r.page), side = way || (from < 0 || to < 0 || from === to ? "" : to > from ? "next" : "prev");
-    return Look.go(() => { clear(old); const now = hero(inner); box.hidden = false; document.body.dataset.page = r.page; box.replaceChildren(inner); box.scrollTop = 0; mark(r); bar(r, inner); setTimeout(() => clear(now), 650); if (!first) box.focus({ preventScroll: true }); }, side);
+    return Look.go(() => { const { inner, r } = newest; clear(old); const now = hero(inner); box.hidden = false; document.body.dataset.page = r.page; if (box.firstElementChild !== inner) { box.replaceChildren(inner); box.scrollTop = 0; } mark(r); bar(r, inner); setTimeout(() => clear(now), 650); if (!first) box.focus({ preventScroll: true }); }, side);
   }
   /* The marker is one element: it slides from the page that was open to the one that is. */
   function slide() {
@@ -451,7 +457,7 @@ const Co = (() => {
 
   /* ---- keys ---- */
   const typing = (t) => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && t.type !== "checkbox");
-  const JUMP = [["h", "today", "Home"], ["m", "messages", "Chat"], ["n", "messages/netie", "Netie"], ["c", "customers", "Customers"], ["d", "deals", "Deals"], ["p", "plan", "Plan"], ["k", "tasks", "Tasks"], ["u", "numbers", "Numbers"], ["s", "setup", "Set up"], ["a", "activity", "Activity"], ["o", "tools", "More"]];
+  const JUMP = [["h", "today", "Home"], ["m", "messages", "Chat"], ["n", "", "Netie"], ["c", "customers", "Customers"], ["d", "deals", "Deals"], ["p", "plan", "Plan"], ["k", "tasks", "Tasks"], ["u", "numbers", "Numbers"], ["s", "setup", "Set up"], ["a", "activity", "Activity"], ["o", "tools", "More"]];
   const CTRL = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || "") ? "Cmd" : "Ctrl";
   Look.key(CTRL + " K", "Search"); Look.key(CTRL + " J", "Open or close Netie"); Look.key("?", "Show the keys"); Look.key("N", "New task"); Look.key("Up Down", "Walk through a list"); Look.key("Shift F10", "Open the menu of a row"); Look.key("Esc", "Close what is open"); Look.key("Shift Enter", "Open it beside this page");
   for (const [k, , t] of JUMP) Look.key("G " + k.toUpperCase(), "Go to " + t, null, "Pages");
@@ -467,14 +473,16 @@ const Co = (() => {
     if (e.key === "Escape" && $("beside") && !typing(e.target) && !document.querySelector("dialog[open], .menu")) { $("beside").close(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || document.querySelector("dialog[open]")) return;
     if (e.key === "Enter" && e.shiftKey) { const to = e.target.closest?.("[data-beside]")?.dataset.beside || e.target.closest?.("a[href^='#/']")?.getAttribute("href").slice(2); if (to && Look.beside(to)) e.preventDefault(); return; }
-    if (gAt && e.timeStamp - gAt < 1100) { gAt = 0; const to = JUMP.find(([x]) => x === k); if (to) { e.preventDefault(); go(to[1]); return; } }
+    if (gAt && e.timeStamp - gAt < 1100) { gAt = 0; const to = JUMP.find(([x]) => x === k); if (to) { e.preventDefault(); go(to[1] || myNetie()); return; } }
     if (k === "g" && !e.shiftKey) { gAt = e.timeStamp; return; }
-    const mine = Look.KEYS.find((x) => x.run && x.keys.length === 1 && x.keys.toLowerCase() === k && (x.where === "Everywhere" || x.where === pages[route().page]?.title)); if (mine) { e.preventDefault(); mine.run(); return; }
+    /* the page's own key first, then the one that works everywhere: N is a new event in the calendar, and the next that needs you elsewhere */
+    const r = route(), said = (where) => { const x = Look.KEYS.find((y) => y.run && y.keys.length === 1 && y.keys.toLowerCase() === k && y.where === where); if (x) { e.preventDefault(); x.run(); } return !!x; };
+    if (pages[r.page] && said(pages[r.page].title)) return;
     if (e.key === "?") { e.preventDefault(); Look.showKeys(); return; }
-    const r = route(); if (pages[r.page]?.keys?.(e)) { e.preventDefault(); return; }
+    if (pages[r.page]?.keys?.(e)) { e.preventDefault(); return; }
+    if (said("Everywhere")) return;
     if (e.key === "Escape" && Look.dock.isOpen) { Look.dock.close(); return; }
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey && r.page !== "helpers") { const all = [...document.querySelectorAll("#page [data-row]")].filter((x) => x.offsetParent), i = all.indexOf(document.activeElement.closest?.("[data-row]")); if (all.length && (i >= 0 || document.activeElement === document.body || document.activeElement === $("page"))) { all[i < 0 ? 0 : Math.max(0, Math.min(all.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))].focus(); e.preventDefault(); return; } }
-    if (k === "n" && r.page !== "helpers" && r.page !== "setup") { e.preventDefault(); act(() => taskForm(null)); }
   });
   /* What waits is counted on the page where it is done. */
   const PLACE = { task: "tasks", deal: "deals", mail: "mail", draft: "mail" };
@@ -511,7 +519,7 @@ const Co = (() => {
   }
   /* Waits for a pause in typing. */
   const later = (fn, ms = 250) => { let t; return (e) => { clearTimeout(t); const v = e.target.value.trim(); t = setTimeout(() => fn(v), ms); }; };
-  return { details, h, add, svg, btn, link, api, later, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
+  return { myNetie, details, h, add, svg, btn, link, api, later, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
     set today(fn) { today = fn; }, set owners(v) { lastOwners = v; }, find: () => {} };
 })();
 addEventListener("DOMContentLoaded", () => Co.start());

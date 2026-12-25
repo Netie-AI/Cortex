@@ -204,7 +204,7 @@ def ask_view(row: dict[str, Any], who: str, lead: str = "") -> dict[str, Any]:
     """``who`` asks. ``lead`` is the helper whose chat it is, when that is somebody else."""
     args = row.get("args") or {}
     tool = str(row.get("tool") or "").split(".")[-1]
-    title, lines, yes, no = f"{who} asks to use {tool.replace('_', ' ')}", [], "Allow", "Do not allow"
+    title, lines, yes, no = f"{who} asks to use {tool.replace('_', ' ')}", [], "Allow", "No"
     kind = "action"
     always: dict[str, str] | None = None
     shows: list[dict[str, str]] = []

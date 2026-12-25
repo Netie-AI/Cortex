@@ -166,7 +166,11 @@ def test_what_comes_under_an_answer_later_leaves_the_chat_at_its_newest_line(wor
         app.owner.post(f"/crew/spaces/{app.sales}/messages", json={"text": "Save a list"})
         app.idle(app.sales)
     tab = Tab(app, browser, app.owner, 390, 844)
-    page = tab.go("messages/" + app.sales, ".sk-again >> nth=4")
+    page = tab.go("messages/" + app.sales, ".is-last .sk-again")  # it stands under the newest answer only
+    page.evaluate("Co.chat.open.log.follow()")  # with new answers the chat opens where the first of them begins
+    page.wait_for_timeout(700)
+    page.reload()  # all of it is read now, so it opens at its newest line
+    page.wait_for_selector(".is-last .sk-again")
     page.wait_for_timeout(700)
     assert page.evaluate("(() => { const l = document.querySelector('.ms-log'); return l.scrollHeight - l.scrollTop - l.clientHeight })()") < 4
     assert page.evaluate("document.getElementById('page').scrollTop") == 0
@@ -242,6 +246,29 @@ def test_a_viewer_gets_a_page_to_read(world: tuple[Joined, Any]) -> None:
     assert page.locator(".sk-head .btn").count() == 0 and page.locator(".sk-ex__i button:not(.ms-chip)").count() == 0 and page.locator(".flip:not(:disabled)").count() == 0
     page = tab.go("skills", ".sk-list")
     assert page.locator("text=New skill").count() == 0
+    tab.close()
+
+
+def test_a_phone_reads_the_figure_and_switches_with_the_whole_row(world: tuple[Joined, Any]) -> None:
+    """Crew issue #11: "Never tried" stood beside "Worked 3 of 3", the page title was 28 px, the switch was 36 by 21 px."""
+    app, browser = world
+    made = new(app, title="Worked often")
+    store = skills_store.current()
+    for n in range(3):
+        store.used(made["id"], 1, f"often-{n}", n, "Sales")
+        store.judge(store.rows("SELECT id FROM uses ORDER BY rowid DESC LIMIT 1")[0]["id"], "worked", "person")
+    tab = Tab(app, browser, app.owner, 390, 844, has_touch=True, is_mobile=True)
+    page = tab.go("skills", ".sk-list")
+    row = page.locator(".sk-row", has_text="Worked often").inner_text()
+    assert "Worked 3 of 3" in row and "Never tried" not in row, row
+    assert page.inner_text(".page__in > .head .lead") == "How your company likes its jobs done."
+    page = tab.go("skills/" + made["id"], ".sk-who")
+    assert page.evaluate("getComputedStyle(document.querySelector('.sk-head h1')).fontSize") == "20px"
+    sales = page.locator(".sk-who label", has_text="Sales")
+    assert sales.bounding_box()["height"] >= 44
+    sales.locator("b").click()
+    page.wait_for_selector("text=On for Sales")
+    assert app.sales in app.owner.get(f"/crew/skills/{made['id']}").json()["on"]
     tab.close()
 
 

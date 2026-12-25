@@ -391,6 +391,7 @@ Checks for `care check <name>` and the tool `run_check`:
 | `business_data` | Business data |
 | `slides` | Slides |
 | `cortex` | Cortex |
+| `netie_apps` | Netie apps |
 | `faults` | Faults |
 | `backup` | Backup |
 | `sign_in` | Sign-in |
@@ -411,6 +412,7 @@ Files of saved work in the data folder:
 | `netie.db` | what Netie knows and prepared |
 | `trail.db` | campaigns and videos |
 | `jobs.db` | jobs |
+| `push.db` | phones that get a message |
 | `questions.db` | questions to you |
 | `calendar.db` | the calendar and bookings |
 | `past.db` | past work |
@@ -558,6 +560,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_POINTER_URL` | `appshell.py`, `pointer_bridge.py` |
 | `CREW_PORT` | `config.py`, `pointer_hands.py` |
 | `CREW_PROVIDER` | `config.py`, `jobs_check.py`, `keys.py` |
+| `CREW_PUSH` | `phone_push.py` |
 | `CREW_RESUME_RUNS` | `runtime.py` |
 | `CREW_ROOT` | `openvault.py` |
 | `CREW_ROUTINES` | `bots.py` |
@@ -568,6 +571,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_SEARCH_URL` | `web_find.py`, `yourdata.py` |
 | `CREW_SIGNIN` | `signin.py` |
 | `CREW_SPACE_URL` | `appshell.py` |
+| `CREW_SUITE_FILE` | `suite.py` |
 | `CREW_TEAMMATE_WORKSPACE` | `sandbox_settings.py` |
 | `CREW_TESSERACT` | `film_check.py` |
 | `CREW_TRUSTED_PROXY` | `signin.py` |
@@ -985,6 +989,7 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/past/stopped` | GET | `past_routes.py` |
 | `/crew/past/take-out` | POST | `past_routes.py` |
 | `/crew/past` | GET | `past_routes.py` |
+| `/crew/push` | GET, PUT | `phone_push_routes.py` |
 | `/crew/schedule/baselines/{baseline_id}` | DELETE | `plan_routes.py` |
 | `/crew/schedule/baselines` | POST | `plan_routes.py` |
 | `/crew/schedule/calendar` | PUT | `plan_routes.py` |

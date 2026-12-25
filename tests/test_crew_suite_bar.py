@@ -144,7 +144,9 @@ def test_the_version_and_the_sum_beside_it_are_those_of_the_file() -> None:
     js = JS.read_text(encoding="utf-8")
     version = (BAR / "VERSION").read_text(encoding="utf-8").strip()
     assert re.search(r'const VERSION = "([\d.]+)"', js)[1] == version and f"Netie bar {version} " in js[:80]
-    assert (BAR / "netie-bar.js.sha256").read_text(encoding="utf-8") == f"{hashlib.sha256(JS.read_bytes()).hexdigest()}  netie-bar.js\n", "run: cd packages/netie_bar && sha256sum netie-bar.js > netie-bar.js.sha256"
+    reader = ROOT / "CortexOS" / "crew" / "suite_list.py"
+    want = "".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n" for f in (JS, reader))
+    assert (BAR / "netie-bar.js.sha256").read_text(encoding="utf-8") == want, "another app compares its copies with these two lines"
 
 
 def test_it_needs_nothing_and_writes_no_markup() -> None:
@@ -192,6 +194,7 @@ def test_what_a_screen_reader_hears(open_: Any) -> None:
     assert button.get_attribute("aria-expanded") == "true"
     heard = page.locator("header").aria_snapshot()
     assert '- menu "Netie apps"' in heard
+    assert page.evaluate("document.querySelector('#sw').shadowRoot.querySelector('.menu').firstElementChild.dataset.id") == "crew", "its name is heard, not written over it"
     assert '- menuitem "Crew 3 need you"' in heard and '- menuitem "AirGPT"' in heard and '- menuitem "Deck Studio Not answering"' in heard
     assert '- menuitemradio "DMS" [checked]' in heard
 
@@ -274,6 +277,22 @@ def test_a_phone_gets_a_sheet_from_below(open_: Any) -> None:
     page.wait_for_selector("#sw >> .layer", state="hidden")
 
 
+def test_a_finger_leaves_no_row_filled(open_: Any) -> None:
+    """As in Crew: under a finger the green tile and the tick say which app this is. A mouse and a key fill the row they are on."""
+    look = "() => { const r = document.querySelector('#sw').shadowRoot, row = r.querySelector('.is-here'), box = row.querySelector('.box'), of = (e, k) => getComputedStyle(e)[k]; return [r.activeElement === row, of(row, 'backgroundColor'), of(row, 'color') === of(r.querySelector('.menu'), 'color'), of(box, 'backgroundColor'), of(box, 'color')]; }"
+    green, white, nothing = "rgb(13, 107, 92)", "rgb(255, 255, 255)", "rgba(0, 0, 0, 0)"
+    page = open_(phone=True)
+    show(page, tap=True)
+    assert page.evaluate(look) == [True, nothing, True, green, white]
+    assert page.evaluate("() => { const row = document.querySelector('#sw').shadowRoot.querySelector('.is-here'); return getComputedStyle(row.lastElementChild).color === getComputedStyle(row).color; }"), "the tick has the colour of the words"
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowUp")
+    assert page.evaluate(look)[:3] == [True, green, False], "a keyboard beside a tablet"
+    page = open_()
+    show(page)
+    assert page.evaluate(look)[:3] == [True, green, False]
+
+
 def test_light_and_dark(open_: Any, app: App) -> None:
     def ground(page: Any) -> str:
         show(page)
@@ -335,6 +354,25 @@ def test_with_fewer_than_two_apps_nothing_is_drawn(app: App, open_: Any, answer:
     assert not page.errors
 
 
+def test_an_app_whose_session_is_not_a_cookie_reads_the_list_itself(app: App, open_: Any) -> None:
+    own = "const sw = document.querySelector('#sw'); window.asks = 0; sw.read = async () => { asks++; const r = await fetch('/own.json', { headers: { 'x-session': 'mine' } }); if (!r.ok) throw new Error('no'); return r.json(); };"
+    app.put("/own.json", {"apps": [*FULL, {"id": "vault", "url": "javascript:window.pwned=1"}, {"id": "bank", "url": "https://evil.example/"}]})
+    app.put("/page.js", PAGE_JS + own + "sw.refresh();", kind="text/javascript")
+    page = open_(app.page('here="airgpt"'))
+    show(page)
+    assert [r["id"] for r in rows(page)] == ["crew", "dms", "airgpt", "deck"], "what it hands over is checked like any list"
+    assert app.asked[-1][1]["x-session"] == "mine" and not [a for a in app.asked if a[0] == "/suite.json"]
+    asked = page.evaluate("asks")
+    page.keyboard.press("Escape")
+    show(page)
+    assert page.evaluate("asks") == asked + 1, "and it is asked again when the menu opens"
+    app.paths["/page.js"] = (200, {"content-type": "text/javascript"}, ("document.querySelector('#sw').read = () => fetch('/own.json').then((r) => r.json());" + PAGE_JS).encode(), 0.0)
+    app.put("/", PAGE.format(lang="en", body=HEAD.replace("{more}", 'here="airgpt"').replace("{kids}", "")).replace('<script src="/netie-bar.js" defer></script><script src="/page.js" defer></script>', '<script src="/page.js" defer></script><script src="/netie-bar.js" defer></script>'), kind="text/html")
+    early = open_(app.base + "/")
+    show(early)
+    assert len(rows(early)) == 4 and not early.errors, "told before the element was ready"
+
+
 def test_a_list_from_somewhere_else_is_not_even_asked_for(open_: Any, app: App) -> None:
     other = App()
     try:
@@ -375,6 +413,22 @@ def test_the_list_is_asked_again_when_it_opens(app: App, open_: Any) -> None:
     show(page)
     page.wait_for_timeout(200)
     assert len(rows(page)) == 3, "an app that is starting again does not empty the menu"
+
+
+def test_the_page_is_told_when_the_list_came_and_when_it_changed(app: App, open_: Any) -> None:
+    """For a page that draws something of its own from ``el.apps`` or ``el.jobAddress``, like a button for Crew."""
+    page = open_()
+    page.evaluate("""() => { window.heard = []; const el = document.createElement('netie-switch'); el.id = 'late'; el.setAttribute('here', 'dms'); el.setAttribute('src', '/suite.json');
+      for (const where of [el, document]) where.addEventListener('change', () => heard.push(where === el ? el.apps.length : 'the page')); document.body.append(el); }""")
+    page.wait_for_function("() => heard.length === 1")
+    again = "() => document.querySelector('#late').refresh()"
+    page.evaluate(again)
+    app.put("/suite.json", "", status=500)
+    page.evaluate(again)
+    assert page.evaluate("heard") == [4], "once for a list, not for each look, and only on the element itself"
+    app.put("/suite.json", {"apps": FULL[1:]})
+    page.evaluate(again)
+    assert page.evaluate("heard") == [4, 3] and page.evaluate("document.querySelector('#late').jobAddress('Do it')") == ""
 
 
 # -- a list that wants to hurt -------------------------------------------------------------------
@@ -433,6 +487,33 @@ def test_the_same_machine_by_another_name(app: App, open_: Any) -> None:
     assert [r["href"] for r in rows(page)][:2] == ["https://nas.example:8090/", "https://nas.example:8806/app"], "this app is on another machine: nothing is guessed"
 
 
+# -- work for Crew ----------------------------------------------------------------------------------
+
+
+def test_the_address_that_gives_work_to_crew(app: App, open_: Any) -> None:
+    """``jobAddress`` only makes an address. What it says back is what Crew accepts: the front of an app of the list."""
+    app.put("/suite.json", {"apps": [{"id": "dms", "name": "DMS", "url": "http://nas.example:8090/"}, {"id": "crew", "url": "http://nas.example:8806/app"}]})
+    page = open_()
+    page.evaluate("history.replaceState(null, '', '/spaces/3?token=abc#row')")
+    ask = "(a) => { const to = document.querySelector('#sw').jobAddress(...a); const at = to && new URL(to), q = at && new URLSearchParams(at.hash.split('?')[1]); return at && [at.origin + at.pathname + at.hash.split('?')[0], ...['new', 'from', 'ref'].map((k) => q.get(k))]; }"
+    here = app.base
+    crew = "http://127.0.0.1:8806/app#/jobs"
+    assert page.evaluate(ask, ["Order 40 tins & \u6e05\u5355 + 100% #1?\nnow"]) == [crew, "Order 40 tins & \u6e05\u5355 + 100% #1?\nnow", "dms", "http://127.0.0.1:8090/spaces/3#row"], "without what stands behind ?: a session could be in it"
+    assert page.evaluate(ask, ["x", "/spaces/3?answer=12"])[3] == "http://127.0.0.1:8090/spaces/3?answer=12", "unless the app gives it"
+    assert page.evaluate(ask, ["\U0001f9f1" * 5000])[1] == "\U0001f9f1" * 4000, "cut at 4,000 signs, never through one"
+    assert page.evaluate(ask, ["   \n "]) == "" and page.evaluate("document.querySelector('#sw').jobAddress()") == "", "nothing to give"
+    app.put("/suite.json", {"apps": [{"id": "dms", "url": "http://nas.example:8090/"}, {"id": "crew", "url": "https://other.example:8806/app"}]})
+    page.evaluate("document.querySelector('#sw').refresh()")
+    assert page.evaluate(ask, ["x"]) == ["https://other.example:8806/app#/jobs", "x", "dms", "http://nas.example:8090/spaces/3#row"], "Crew on another machine knows this app by the name in the list"
+    assert page.evaluate("document.querySelector('#sw').apps.map((a) => a.id + ' ' + a.url)") == ["dms http://127.0.0.1:8090/", "crew https://other.example:8806/app"]
+    page.evaluate("document.querySelector('#sw').apps[1].url = 'javascript:1'")
+    assert page.evaluate(ask, ["x"])[0] == "https://other.example:8806/app#/jobs", "what is handed out is a copy"
+    app.put("/suite.json", {"apps": [{"id": "dms", "url": "http://nas.example:8090/"}, {"id": "meet", "url": "https://other.example:8806/"}]})
+    page.evaluate("document.querySelector('#sw').refresh()")
+    assert page.evaluate(ask, ["x"]) == "", "no Crew, no address"
+    assert here and not page.errors
+
+
 # -- it touches nothing, and nothing touches it ----------------------------------------------------
 
 ROUGH = "* { letter-spacing: .3em !important; line-height: 3 !important; text-transform: uppercase; } :root { font-size: 40px; --nb-ink: red; } a, button, span, svg, p, div { display: block; padding: 20px; margin: 9px; border: 5px solid red; background: gold; color: red; fill: red; opacity: .4; } netie-switch { font: italic 30px serif; color: red; }"
@@ -461,6 +542,24 @@ def test_it_changes_nothing_of_the_page(app: App, open_: Any) -> None:
     without = open_(app.page('here="dms" src="/suite.json" hidden'), wait=None).evaluate(styles)
     assert with_it == without
     assert page.evaluate("Object.keys(window).filter((k) => /netie|nb_/i.test(k))") == [], "no name of its own on the window"
+
+
+def test_in_a_tight_row_it_draws_nothing_outside_itself(app: App, open_: Any) -> None:
+    """A phone's top bar with a lot in it: the tile stays whole, and no arrow lies on the field beside it."""
+    row = '<header id="row"><netie-switch id="sw" here="dms" src="/suite.json" name="DMS"></netie-switch><p id="field">Space</p></header>'
+    for wide in (126, 136, 150, 160):
+        app.put("/page.css", PAGE_CSS + f"#row {{ display: flex; gap: 8px; width: {wide}px; }} #field {{ flex: none; width: 90px; height: 40px; margin: 0; }}", kind="text/css")
+        page = open_(app.page(body=row))
+        tile, field = page.locator("#sw >> .tile").bounding_box(), page.locator("#field").bounding_box()
+        assert tile["width"] == 28 and tile["x"] + 28 <= field["x"], wide
+        beside = {**field, "x": field["x"] - 4}
+        with_it = page.screenshot(clip=beside)
+        page.evaluate("document.querySelector('#sw').style.visibility = 'hidden'")
+        assert page.screenshot(clip=beside) == with_it, f"something of it lies on the field at {wide}"
+    app.put("/page.css", PAGE_CSS + "#sw::part(arrow), #sw::part(name) { display: none; }", kind="text/css")
+    page = open_()
+    assert round(page.locator("#sw >> button.open").bounding_box()["width"]) == 28, "an app may leave out the words and the arrow"
+    assert page.locator("#sw >> button.open").get_attribute("aria-label") == "DMS, Netie apps, 3 need you"
 
 
 def test_it_hides_with_what_it_stands_in(app: App, open_: Any) -> None:

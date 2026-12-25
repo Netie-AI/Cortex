@@ -20,7 +20,9 @@ import json
 import logging
 import os
 import re
+import threading
 import uuid
+from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
@@ -422,6 +424,18 @@ def _clean(value: Any, what: str, limit: int, *, required: bool = True) -> str:
     return text
 
 
+#: Held while somebody's own chat with Netie is looked for and made.
+_OWN = threading.Lock()
+
+
+def page_of_chat(space_id: str, kept: Mapping[str, Any]) -> str:
+    """The page where a person meets a chat: a helper's own, the job it belongs to, the room of everyone, somebody's own chat
+    with Netie, or one of their private threads. ``kept`` is its profile."""
+    if not kept.get("room") or kept.get("page"):
+        return str(kept.get("page") or f"messages/{space_id}")
+    return "netie" if kept["room"] == "company" else "netie/me" if kept.get("own") else f"netie/t/{space_id}"
+
+
 class BotStore:
     """Profiles and routines, in the crew.db connection ``CrewStore`` already owns."""
 
@@ -429,7 +443,7 @@ class BotStore:
         self.store = store
         with store._lock:
             store._db.executescript(_SCHEMA)
-            for column in ("company", "room", "page"):
+            for column in ("company", "room", "page", "own"):
                 if sqlite_columns.add(store._db, "bot_profiles", column, "TEXT NOT NULL DEFAULT ''"):
                     store._db.commit()
 
@@ -456,23 +470,34 @@ class BotStore:
             (space_id, job, companies.current() if customer_mode() else ""),
         )
 
-    # Netie's rooms: "company" for the one everybody writes in, else the id of the person it belongs to.
+    # Netie's rooms: "company" for the one everybody writes in, else the id of the person it belongs to. ``own`` marks the one
+    # lasting chat that a person has with Netie. The others of that person are private threads.
 
     def room_of(self, space_id: str) -> str:
         return str(self.profile(space_id).get("room") or "")
 
     def rooms(self, room: str) -> list[dict[str, Any]]:
         return self._read(
-            "SELECT s.id, s.title, s.created_at FROM spaces s JOIN bot_profiles p ON p.space_id = s.id"
+            "SELECT s.id, s.title, s.created_at, p.own != '' AS own FROM spaces s JOIN bot_profiles p ON p.space_id = s.id"
             " WHERE p.room = ? AND p.page = '' AND s.archived = 0 AND p.company IN ('', ?) ORDER BY s.created_at, s.rowid",
             (room, companies.current()),
         )
 
-    def make_room(self, title: str, room: str) -> str:
-        space_id = str(self.store.create_space(title)["id"])
+    def _new_room(self, title: str, **marks: str) -> str:
+        """What marks a room is there before the room is, so nobody ever sees it as a helper of the company."""
+        space_id = uuid.uuid4().hex[:12]
         self.set_job(space_id, "")
-        self._write("UPDATE bot_profiles SET room = ? WHERE space_id = ?", (room, space_id))
-        return space_id
+        self._write(f"UPDATE bot_profiles SET {', '.join(f'{k} = ?' for k in marks)} WHERE space_id = ?", (*marks.values(), space_id))  # noqa: S608 - names from this file
+        return str(self.store.create_space(title, space_id)["id"])
+
+    def make_room(self, title: str, room: str) -> str:
+        return self._new_room(title, room=room)
+
+    def own_chat(self, person_id: str, title: str = "", *, make: bool = True) -> str:
+        """The one chat a person has with Netie, made when it is first opened. Two windows that open it at once get the same."""
+        with _OWN:
+            mine = [r["id"] for r in self.rooms(person_id) if r["own"]]
+            return str(mine[0]) if mine else self._new_room(title, room=person_id, own="1") if make else ""
 
     # Rooms that are no chat: the helpers of a job work in one. ``page`` is where a person meets them, such as "jobs/ab12".
 
@@ -481,10 +506,10 @@ class BotStore:
 
     def make_page_room(self, title: str, page: str, room: str = "") -> str:
         """``room``: the person it belongs to when it comes out of a private thread, or nothing."""
-        space_id = str(self.store.create_space(title)["id"])
-        self.set_job(space_id, "")
-        self._write("UPDATE bot_profiles SET room = ?, page = ? WHERE space_id = ?", (room, page, space_id))
-        return space_id
+        return self._new_room(title, room=room, page=page)
+
+    def where(self, space_id: str) -> str:
+        return page_of_chat(space_id, self.profile(space_id))
 
     def bots(self) -> list[dict[str, Any]]:
         """Open spaces with profile, last chat line, and counts. Newest activity first."""

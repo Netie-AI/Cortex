@@ -405,6 +405,7 @@ DATABASES = {
     "netie.db": "what Netie knows and prepared",
     "trail.db": "campaigns and videos",
     "jobs.db": "jobs",
+    "push.db": "phones that get a message",
     "questions.db": "questions to you",
     "calendar.db": "the calendar and bookings",
     "past.db": "past work",
@@ -572,6 +573,12 @@ def _activity(store: CareStore, deep: bool) -> dict[str, str]:
                  "Keep a copy of the folder as it is, then ask Netie support.")
 
 
+def _netie_apps(store: CareStore, deep: bool) -> dict[str, str]:
+    from CortexOS.crew import suite
+
+    return suite.care_line(store.data_dir)
+
+
 CHECKS: dict[str, tuple[str, Callable[[CareStore, bool], dict[str, str]]]] = {
     "saved_work": ("Saved work", _databases),
     "disk": ("Room on the disk", _disk),
@@ -579,6 +586,7 @@ CHECKS: dict[str, tuple[str, Callable[[CareStore, bool], dict[str, str]]]] = {
     "business_data": ("Business data", _business),
     "slides": ("Slides", _slides),
     "cortex": ("Cortex", _engine),
+    "netie_apps": ("Netie apps", _netie_apps),
     "faults": ("Faults", _recent),
     "backup": ("Backup", _backup),
     "sign_in": ("Sign-in", _signin),

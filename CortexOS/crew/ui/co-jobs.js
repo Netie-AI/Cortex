@@ -7,9 +7,12 @@
                                      state and the one thing to press
      Co.jobs.state(state)            an element with the icon and the word. Its .word and its .icon give each of them alone
      Co.jobs.line(steps)             the steps as small marks, wave by wave: what stands close together runs side by side
-     Co.jobs.make(text, {files, mode, room, about})   opens Jobs with the box filled. Nothing starts
+     Co.jobs.make(text, {files, mode, room, about})   opens Jobs with the box filled. Nothing starts. Without a text the
+                                     box is opened as it was left, for a plus or a "New job"
      Co.jobs.next()                  goes to the next thing that needs this person, or says "All clear"
-     Co.jobs.on(fn)                  fn({id, state}) when the bell rings, fn({}) when anything may have changed; gives back how to stop
+     Co.jobs.on(fn)                  fn({id, state}) when the bell rings, fn({}) when anything may have changed, fn({back: true}) when
+                                     somebody looks at the app again or the line to the server was broken; gives back how to stop. It is one bell for the whole app: open
+                                     no second one. It rings at each thing a helper does, so ask for little then
 
    The same marks stand on a card, at the head of a job and in its plan: the plan is the progress. A tick is earned. A step has
    it from the checker, a job only from the person. What a helper, a file or another app wrote goes in as text nodes only. */
@@ -48,7 +51,7 @@
   }
   function stateOf(s) { const word = WORD[s] || Co.sentence(s), el = h("span", { class: "jb-state", "data-st": s }, mark(s), h("b", {}, word)); el.word = word; Object.defineProperty(el, "icon", { get: () => mark(s) }); return el; }
   /* A finished step that nobody checked has a full disc, not a tick. A card does not say who checked: there a step that is done was. */
-  const last = (s) => s.tries?.find((t) => t.n === s.picked) || s.tries?.at(-1), shown = (s) => s.state === "done" && s.tries && !last(s)?.check ? "ready" : s.state;
+  const last = (s) => s.tries?.find((t) => t.n === s.picked) || s.tries?.findLast((t) => t.who?.id === s.who?.id) || s.tries?.at(-1), shown = (s) => s.state === "done" && s.tries && !last(s)?.check ? "ready" : s.state;
   const waves = (steps) => { const by = new Map(); for (const s of steps) by.set(s.wave || 0, [...(by.get(s.wave || 0) || []), s]); return [...by].sort((a, b) => a[0] - b[0]).map(([, xs]) => xs); };
   const counted = (steps) => { const by = new Map(); for (const s of steps) by.set(s.state, (by.get(s.state) || 0) + 1); return `${Co.some(steps.length, "step")}: ${[...by].map(([s, n]) => `${n} ${low(WORD[s] || s)}`).join(", ")}`; };
   function line(steps, el = h("span", { class: "jb-line", role: "img" })) {
@@ -68,30 +71,44 @@
 
   /* ---- the one line of a job ---- */
   const checked = (c) => !c ? "" : c.state === "passed" ? `Checked, ${c.looked}` : c.state === "unsure" ? c.reasons[0] || `Not sure, ${c.looked}` : `Sent back: ${low(c.reasons[0] || c.looked)}`;
+  /* What the checker did, in a line or two: what it compared, and what it sent back before that. */
+  const times = (n) => n === 1 ? "once" : n === 2 ? "twice" : `${n} times`;
+  const checks = (c, back, why) => h("ul", { class: "jb-checks" }, c && h("li", { class: "is-" + c.state }, mark(c.state === "passed" ? "done" : "needs_you"), h("span", {}, h("b", {}, c.state === "passed" ? "Checked" : "Not sure"), " ", c.looked)), back > 0 && h("li", { class: "is-back" }, icon("undo"), h("span", {}, h("b", {}, `Sent back ${times(back)}`), back > 1 ? ", last: " : ": ", why)));
+  /* What it could not settle, and why. The page that shows it has the presses. */
+  const odd = (c, about, acts) => h("section", { class: "jb-odd", "aria-label": "The checker is not sure" }, h("h3", {}, face(c.by, 28, "waiting"), h("span", {}, "Not sure"), h("small", {}, c.looked)), about, h("ul", {}, c.reasons.map((t) => h("li", {}, t))), acts);
   const order = (steps) => waves(steps).map((w, i) => and(w.map((s, k) => i || k ? low(s.title) : s.title))).join(", then ");
   function says(j) {
     const ask = j.asks?.[0]?.card;
     if (j.state === "planning") return `${j.lead?.name || "Netie"} writes the plan`; if (j.state === "plan") return order(j.steps);
     if (j.state === "needs_you") return ask?.question || ask?.title || j.why || checked(j.result?.check); if (j.state === "ready") return checked(j.result?.check) || "Finished, for you to look at";
     if (j.state === "done") return j.result?.files?.length ? and(j.result.files.slice(0, 2).map((f) => f.name)) + (j.result.files.length > 2 ? ` and ${j.result.files.length - 2} more` : "") : ""; if (j.state === "stopped") return j.why || "What was made is kept";
-    return j.state === "failed" ? j.why : j.now || j.why || "";
+    return j.state === "failed" ? brokeOff(j) : j.now || j.why || "";
   }
+  /* Why it broke off, once for all steps that did for the same reason. */
+  const whys = (j) => [...new Set(j.steps.filter((s) => s.state === "failed").map((s) => s.why))], brokeOff = (j) => { const n = j.steps.filter((s) => s.state === "failed").length, all = whys(j); return n < 2 ? j.why : all.length > 1 ? `${n} steps broke off` : all[0] || j.why; };
+  /* The way on of a job that stands still: Start again from where it was, or the steps that broke off once more. "" when there is none for this person. */
+  const wayOn = (j) => j.kind !== "job" || viewer() ? "" : j.state === "stopped" && j.can?.start ? "Go on" : j.state === "failed" && j.steps.some((s) => s.state === "failed") ? "Try again" : "";
+  const goOn = (j) => j.state === "stopped" ? post(`${enc(j.id)}/start`, { seal: j.seal }) : post(`${enc(j.id)}/again`);
   const RUNS = ["planning", "waiting", "working", "checking"], stamp = (j) => ["working", "checking"].includes(j.state) && j.started_at ? since(j.started_at) : when(j.changed_at || j.made_at);
 
   /* A job that broke off waits for a look, once. What was seen is remembered in this browser. */
   const SEEN = "netie:jobs-seen", seen = { all() { try { return JSON.parse(localStorage.getItem(SEEN) || "{}"); } catch { return {}; } }, has: (j) => (seen.all()[j.id] || "") >= (j.changed_at || ""), add(j) { if (seen.has(j)) return; try { localStorage.setItem(SEEN, JSON.stringify(Object.fromEntries([...Object.entries(seen.all()).filter(([k]) => k !== j.id).slice(-150), [j.id, j.changed_at]]))); } catch { /* a private window */ } } };
 
   /* ---- one bell for the whole page. Nothing is asked while the page is hidden ---- */
-  const EARS = new Set(); let bell = null, slow = 0, wait = 1000;
+  const EARS = new Set(); let bell = null, slow = 0;
   const ring = (x) => { for (const fn of [...EARS]) fn(x); };
   function tune() {
     const want = EARS.size > 0 && !doc.hidden; if (!want) { bell?.close(); bell = null; clearInterval(slow); slow = 0; return; } if (bell) return;
-    const mine = bell = new EventSource("/crew/jobs/events"); slow ||= setInterval(() => ring({}), 25000);   /* in case the bell broke */
-    mine.addEventListener("job", (e) => { let x = {}; try { x = JSON.parse(e.data); } catch { /* then everything is looked at */ } ring(x); }); mine.addEventListener("resync", () => ring({})); mine.onopen = () => { wait = 1000; };
-    mine.onerror = () => { if (bell !== mine) return; mine.close(); bell = null; setTimeout(tune, wait); wait = Math.min(wait * 2, 30000); };
+    const born = performance.now(), mine = bell = Co.stream("/crew/jobs/events"); slow ||= setInterval(() => ring({}), 25000);   /* in case the bell broke */
+    mine.addEventListener("job", (e) => { let x = {}; try { x = JSON.parse(e.data); } catch { /* then everything is looked at */ } ring(x); });
+    /* What happened before the line stood was heard by nobody. When it took a while everybody looks once. A line that broke comes back by
+       itself and says "resync" (co-bell.js). */
+    mine.addEventListener("resync", () => ring({ back: true })); mine.onopen = (e) => { if (!e.data && performance.now() - born > 200) ring({}); };
+    /* Who may not hear jobs at all does not knock again and again. */
+    mine.onerror = () => { if (bell !== mine || mine.readyState !== 2 || mine.status === 403) return; bell = null; setTimeout(tune, 30000); };
   }
   const on = (fn) => { EARS.add(fn); tune(); return () => { EARS.delete(fn); tune(); }; };
-  doc.addEventListener("visibilitychange", () => { tune(); if (!doc.hidden && EARS.size) ring({}); });
+  doc.addEventListener("visibilitychange", () => { tune(); if (!doc.hidden && EARS.size) ring({ back: true }); });
 
   /* ---- a job as a card ---- */
   const at = (j) => "#/" + (j.open || "jobs/" + enc(j.id)), CHANGED = "The plan changed. This is the new one.", TOLD = new Map();
@@ -107,21 +124,22 @@
       this.id = typeof job === "string" ? job : job.id; this.small = small;
       this.name = h("a", { class: "jb-card__t", "data-row": this.id, "data-k": "jb" + this.id, "data-record": record ? this.id : null }); this.tags = h("span", { class: "jb-card__g" }); this.time = h("time", { class: "jb-card__w" });
       this.state = h("span"); this.now = h("span", { class: "jb-card__now" }); this.line = h("span"); this.who = h("span"); this.do = h("div", { class: "jb-card__d" });
-      this.el = h("article", { class: "jb-card" + (small ? " jb-card--small" : "") }, h("div", { class: "jb-card__in" }, h("div", { class: "jb-card__a" }, this.name), this.time, h("p", { class: "jb-card__n" }, this.state, this.now), h("div", { class: "jb-card__m" }, this.line, this.who, this.tags), this.do)); this.el.card = this;
+      this.el = h("article", { class: "jb-card" + (small ? " jb-card--small" : "") }, h("div", { class: "jb-card__in" }, h("div", { class: "jb-card__a" }, this.name), this.time, h("p", { class: "jb-card__n" }, this.state, " ", this.now), h("div", { class: "jb-card__m" }, this.line, this.who, this.tags), this.do)); this.el.card = this;
       if (typeof job === "string") { this.name.href = "#/jobs/" + enc(job); put(this.name, "A job"); this.load(); } else this.put(job);
       if (live) { this.born = Date.now(); LIVE.add(this); deaf ||= on(heard); }
     }
-    async load() { try { this.put(await api("/jobs/" + enc(this.id))); } catch (e) { if (e.status === 404) this.el.remove(); } }
+    async load() { try { const n = this.pressed, j = await api("/jobs/" + enc(this.id)); if (n !== this.pressed) return this.load(); this.put(j); } catch (e) { if (e.status === 404) this.el.remove(); } }
     put(j) {
       this.job = j; this.el.dataset.st = j.state; this.name.href = at(j); put(this.name, j.title).title = j.title; put(this.now, says(j)); put(this.time, stamp(j));
       part(this.tags, [j.mode, j.private, j.kind], () => [j.mode === "race" && h("span", { class: "chip" }, "Race"), j.kind !== "job" && h("span", { class: "chip" }, Co.sentence(j.kind)), j.private && h("span", { class: "jb-lock", role: "img", "aria-label": "Only you see this", title: "Only you see this" }, icon("lock"))]);
       part(this.state, j.state, () => stateOf(j.state)); if (j.steps.length > 1) { if (!this.marks) this.line.replaceWith(this.line = this.marks = line(j.steps)); else line(j.steps, this.marks); }
-      if (!this.small) part(this.who, j.steps.map((s) => [s.who?.id, s.who?.name, s.state]), () => j.steps.length > 0 && faces(j)); part(this.do, [j.state, j.seal, j.can?.start, viewer(), seen.has(j)], () => this.press(j)); return this;
+      if (!this.small) part(this.who, j.steps.map((s) => [s.who?.id, s.who?.name, s.state]), () => j.steps.length > 0 && faces(j)); part(this.do, [j.state, j.seal, j.can?.start, viewer(), seen.has(j), wayOn(j)], () => this.press(j)); return this;
     }
     /* The one thing to press now. A job that runs by itself has none. */
     press(j) {
       const go = (text, cls = "") => h("a", { class: "btn " + cls, href: at(j), "data-k": "do" + j.id, "aria-label": `${text}: ${j.title}` }, text); if (viewer()) return null;
-      if (j.state === "plan" && j.can?.start) return h("button", { type: "button", class: "btn", "data-k": "do" + j.id, "aria-label": `Start: ${j.title}`, onclick: (e) => { const b = e.currentTarget; b.disabled = true; Co.act(() => begin(j, (got) => { this.put(got); this.changed?.(got); })).finally(() => { b.disabled = false; }); } }, "Start");
+      const run = (text, fn) => h("button", { type: "button", class: "btn", "data-k": "do" + j.id, "aria-label": `${text}: ${j.title}`, onclick: (e) => { const b = e.currentTarget; b.disabled = true; Co.act(fn).finally(() => { b.disabled = false; }); } }, text), now = (got) => { this.pressed = (this.pressed || 0) + 1; this.put(got); this.changed?.(got); };
+      if (j.state === "plan" && j.can?.start) return run("Start", () => begin(j, now)); if (wayOn(j)) return run(wayOn(j), async () => now(await goOn(j)));
       return j.state === "needs_you" ? go("Answer", "btn--ask") : j.state === "ready" || (j.state === "failed" && !seen.has(j)) ? go("Look") : null;
     }
   }
@@ -135,13 +153,13 @@
   const next = () => Co.act(async () => { const x = await following(kit.here?.id); if (x) Co.go(x.open); else Co.said("All clear"); });
 
   /* ---- what the box holds, before it is sent. Any page can fill it, and nothing starts by that ---- */
-  const EMPTY = () => ({ text: "", files: [], mode: "team", room: "", about: "", way: null, focus: false }), DRAFT = EMPTY();
-  function make(text = "", { files = [], mode = "team", room = "", about = "", way = null } = {}) { Object.assign(DRAFT, EMPTY(), { text: String(text || "").slice(0, 4000), files: files.map((f) => ({ ...f })), mode, room, about, way, focus: true }); if (!kit.here?.refill?.()) Co.go("jobs"); }
+  const EMPTY = () => ({ text: "", files: [], mode: "team", room: "", about: "", way: null, hand: null, focus: false }), DRAFT = EMPTY();
+  function make(text = "", { files = [], mode = "team", room = "", about = "", way = null } = {}) { if (text || files.length) Object.assign(DRAFT, EMPTY(), { text: String(text).slice(0, 4000), files: files.map((f) => ({ ...f })), mode, room, about, way }); DRAFT.focus = true; if (!kit.here?.refill?.()) Co.go("jobs"); }
 
   /* here: what stands on the page of Jobs, the list or one job, while it is open */
-  const kit = { here: null, hear: (read_at) => { skew = ms(read_at) - Date.now(); }, phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, begin, Card, EMPTY, DRAFT };
+  const kit = { here: null, hear: (read_at) => { skew = ms(read_at) - Date.now(); }, phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, checks, times, odd, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn };
   Co.jobs = { state: stateOf, line, next, on, make, WORD, kit };
-  for (const [k, t] of [["J", "The next one"], ["K", "The one before"], ["Enter", "Open it"], ["S", "Start"], ["A", "Answer"], ["C", "Comment"], ["N", "The next that needs you"], ["B", "Board or list"]]) Look.key(k, t, null, "Jobs");
+  for (const [k, t] of [["J", "The next one"], ["K", "The one before"], ["Enter", "Open it"], ["S", "Start"], ["A", "Answer"], ["C", "Comment"], ["B", "Board or list"]]) Look.key(k, t, null, "Jobs");
   /* The pages are fetched while nothing else happens, so the first press on Jobs does not wait for them. */
   addEventListener("load", () => setTimeout(() => (globalThis.requestIdleCallback || setTimeout)(() => Co.load?.("jobs").catch(() => {})), 2500), { once: true });
 })();

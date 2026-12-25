@@ -38,7 +38,7 @@ from CortexOS.crew.docs_files import MAX_FILE, Files
 from CortexOS.crew.docs_store import for_reader
 from CortexOS.crew.docs_text import DocError
 from CortexOS.crew.netie_brain import Person
-from CortexOS.crew.netie_routes import person
+from CortexOS.crew.netie_routes import person, several
 
 if TYPE_CHECKING:
     from CortexOS.crew.server import CrewApp
@@ -205,7 +205,10 @@ def build_docs_router(
 
     @router.get("/find")
     def find(q: str = "", kinds: str = "", limit: int = 30, who: Person = Depends(me)) -> dict[str, Any]:
-        return index.search(q, who.id, [k for k in kinds.split(",") if k], limit)
+        got: dict[str, Any] = index.search(q, who.id, [k for k in kinds.split(",") if k], limit)
+        if several(crew.settings.data_dir):  # the index may have it from the time when one person worked here
+            got["items"] = [{**x, "place": "Message in Everyone"} if (x["kind"], x["go"]) == ("message", "netie") else x for x in got["items"]]
+        return got
 
     def view() -> dict[str, Any]:
         """Every figure that fits in a line, by id. None when the figures cannot be read."""
