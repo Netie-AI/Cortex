@@ -469,12 +469,14 @@ const Co = (() => {
     if (e.key === "Enter" && e.shiftKey) { const to = e.target.closest?.("[data-beside]")?.dataset.beside || e.target.closest?.("a[href^='#/']")?.getAttribute("href").slice(2); if (to && Look.beside(to)) e.preventDefault(); return; }
     if (gAt && e.timeStamp - gAt < 1100) { gAt = 0; const to = JUMP.find(([x]) => x === k); if (to) { e.preventDefault(); go(to[1]); return; } }
     if (k === "g" && !e.shiftKey) { gAt = e.timeStamp; return; }
-    const mine = Look.KEYS.find((x) => x.run && x.keys.length === 1 && x.keys.toLowerCase() === k && (x.where === "Everywhere" || x.where === pages[route().page]?.title)); if (mine) { e.preventDefault(); mine.run(); return; }
+    /* the page's own key first, then the one that works everywhere: N is a new event in the calendar, and the next that needs you elsewhere */
+    const r = route(), said = (where) => { const x = Look.KEYS.find((y) => y.run && y.keys.length === 1 && y.keys.toLowerCase() === k && y.where === where); if (x) { e.preventDefault(); x.run(); } return !!x; };
+    if (pages[r.page] && said(pages[r.page].title)) return;
     if (e.key === "?") { e.preventDefault(); Look.showKeys(); return; }
-    const r = route(); if (pages[r.page]?.keys?.(e)) { e.preventDefault(); return; }
+    if (pages[r.page]?.keys?.(e)) { e.preventDefault(); return; }
+    if (said("Everywhere")) return;
     if (e.key === "Escape" && Look.dock.isOpen) { Look.dock.close(); return; }
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey && r.page !== "helpers") { const all = [...document.querySelectorAll("#page [data-row]")].filter((x) => x.offsetParent), i = all.indexOf(document.activeElement.closest?.("[data-row]")); if (all.length && (i >= 0 || document.activeElement === document.body || document.activeElement === $("page"))) { all[i < 0 ? 0 : Math.max(0, Math.min(all.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))].focus(); e.preventDefault(); return; } }
-    if (k === "n" && r.page !== "helpers" && r.page !== "setup") { e.preventDefault(); act(() => taskForm(null)); }
   });
   /* What waits is counted on the page where it is done. */
   const PLACE = { task: "tasks", deal: "deals", mail: "mail", draft: "mail" };
