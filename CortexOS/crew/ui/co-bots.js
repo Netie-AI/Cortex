@@ -14,7 +14,7 @@
   const { h, btn, api } = Co, T = Co.say, { viewer } = T, enc = encodeURIComponent, $ = (id) => document.getElementById(id), icon = Look.icon;
   const when = (t) => { const d = Co.stamp(t); if (!d) return ""; const n = Co.daysFrom(Co.iso(d)); return n === 0 ? Co.clock(d) : n === -1 ? "Yesterday" : n > -7 && n < 0 ? d.toLocaleDateString("en-GB", { weekday: "short" }) : Co.niceDay(Co.iso(d)); };
   const post = (path, json, method = "POST") => api(path, { method, json });
-  const first = (job) => String(job || "").split(/(?<=[.\u3002])\s*/)[0];
+  const first = (job) => /^[^.\u3002]*[.\u3002]?/.exec(String(job || ""))[0];   /* no look back in it: on an older iPhone that one sign stops the whole app */
 
   /* ---- what to ask Netie first: only what this company's own figures can answer ---- */
   let asks = null, asksAt = 0;
