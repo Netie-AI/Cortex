@@ -1,4 +1,4 @@
-/*! Netie bar 1.2.0 | SPDX-License-Identifier: Apache-2.0
+/*! Netie bar 1.2.1 | SPDX-License-Identifier: Apache-2.0
  *  The Netie tile at the top left of every app, and the menu of the other apps behind it.
  *
  *    <script src="/netie-bar.js" defer></script>
@@ -22,7 +22,7 @@
  */
 (() => {
   "use strict";
-  const VERSION = "1.2.0", TAG = "netie-switch", KEPT = "netie:switch";
+  const VERSION = "1.2.1", TAG = "netie-switch", KEPT = "netie:switch";
   if (!globalThis.customElements || customElements.get(TAG)) return;
 
   /* ---- the seven apps. An id that is not here is not shown ---- */
@@ -108,9 +108,10 @@
     .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     button, a { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 
-    .open { position: relative; display: inline-flex; align-items: center; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 15px; font-weight: 500; line-height: 1.2; letter-spacing: -.01em; cursor: pointer; }
+    .open { position: relative; display: inline-flex; align-items: center; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 15px; font-weight: 500; line-height: 1.2; letter-spacing: -.01em; cursor: pointer; }
     .open:focus-visible { outline: 2px solid var(--nb-main); outline-offset: 3px; } .open:active .tile { transform: scale(.96); }
-    .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .open > .ico { width: 14px; height: 14px; margin-left: -4px; color: var(--nb-mute); }
+    /* In a tight row the tile stays whole and the rest is cut off here: nothing lies on what stands beside it. */
+    .rest { display: flex; align-items: center; min-width: 0; overflow: hidden; } .name { min-width: 0; margin-left: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rest .ico { width: 14px; height: 14px; margin-left: 6px; color: var(--nb-mute); }
     .mark { position: relative; flex: none; } .dot { position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--nb-ask-dot); }
 
     .layer { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: hidden; touch-action: none; z-index: 2147483647; }
@@ -199,7 +200,8 @@
     }
     #face() {
       const name = words(this.getAttribute("name"), 40), waits = this.#apps.reduce((n, a) => n + (a.here ? 0 : a.needs), 0), say = this.#say;
-      this.#button.replaceChildren(make("span", { class: "mark" }, tile(), waits ? make("i", { class: "dot" }) : null), ...(name ? [make("span", { class: "name", part: "name" }, name)] : []), line("M8 10l4 4 4-4", "ico"));
+      const arrow = line("M8 10l4 4 4-4"); arrow.setAttribute("part", "arrow");
+      this.#button.replaceChildren(make("span", { class: "mark" }, tile(), waits ? make("i", { class: "dot" }) : null), make("span", { class: "rest" }, name ? make("span", { class: "name", part: "name" }, name) : null, arrow));
       this.#button.setAttribute("aria-label", [name, say.apps, waits ? say.needs(waits) : ""].filter(Boolean).join(", ")); if (!name) this.#button.setAttribute("title", say.apps); else this.#button.removeAttribute("title");
       this.#menu.setAttribute("aria-label", say.apps);
     }

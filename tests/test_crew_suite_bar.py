@@ -544,6 +544,24 @@ def test_it_changes_nothing_of_the_page(app: App, open_: Any) -> None:
     assert page.evaluate("Object.keys(window).filter((k) => /netie|nb_/i.test(k))") == [], "no name of its own on the window"
 
 
+def test_in_a_tight_row_it_draws_nothing_outside_itself(app: App, open_: Any) -> None:
+    """A phone's top bar with a lot in it: the tile stays whole, and no arrow lies on the field beside it."""
+    row = '<header id="row"><netie-switch id="sw" here="dms" src="/suite.json" name="DMS"></netie-switch><p id="field">Space</p></header>'
+    for wide in (126, 136, 150, 160):
+        app.put("/page.css", PAGE_CSS + f"#row {{ display: flex; gap: 8px; width: {wide}px; }} #field {{ flex: none; width: 90px; height: 40px; margin: 0; }}", kind="text/css")
+        page = open_(app.page(body=row))
+        tile, field = page.locator("#sw >> .tile").bounding_box(), page.locator("#field").bounding_box()
+        assert tile["width"] == 28 and tile["x"] + 28 <= field["x"], wide
+        beside = {**field, "x": field["x"] - 4}
+        with_it = page.screenshot(clip=beside)
+        page.evaluate("document.querySelector('#sw').style.visibility = 'hidden'")
+        assert page.screenshot(clip=beside) == with_it, f"something of it lies on the field at {wide}"
+    app.put("/page.css", PAGE_CSS + "#sw::part(arrow), #sw::part(name) { display: none; }", kind="text/css")
+    page = open_()
+    assert round(page.locator("#sw >> button.open").bounding_box()["width"]) == 28, "an app may leave out the words and the arrow"
+    assert page.locator("#sw >> button.open").get_attribute("aria-label") == "DMS, Netie apps, 3 need you"
+
+
 def test_it_hides_with_what_it_stands_in(app: App, open_: Any) -> None:
     page = open_()
     page.evaluate("document.querySelector('#top').style.visibility = 'hidden'")
