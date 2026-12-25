@@ -145,14 +145,15 @@ body.has-dock .remind, body[data-page="messages"] .remind, body:has(.sk-foot, .t
 /* ---- Next: on Home and on a job, at the top ---- */
 .bar__next { display: none; } body.has-next .bar__next { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: auto; } .bar__next .ico { width: 15px; height: 15px; order: 2; }
 @media (max-width: 760px) { body.has-next .bar__next { min-height: 44px; margin-left: auto; padding: 0 8px; border: 0; background: none; box-shadow: none; color: var(--main); } }
-@media (min-width: 761px) { body[data-page="today"] .bar__next { display: none; } }   /* on a laptop Home has it in its own head */
+@media (min-width: 761px) { body[data-page="today"] .bar__next { display: none; } }
+body:has(#page .first1, #page .first1__ask) .bar__next { display: none; }   /* the first minute has its own steps */   /* on a laptop Home has it in its own head */
 
 /* ---- a laptop's menu, narrow: icons only. Wide again with the same button or [ ---- */
 .rail .rail__fold { margin-top: auto; color: var(--mute); font-weight: 400; } .rail__fold .ico { flex: none; }
 @media (min-width: 761px) {
   body.is-narrow { --rail: 64px; }
   body.is-narrow .rail { padding-inline: 8px; } body.is-narrow .rail :is(a, button) { justify-content: center; gap: 0; padding: 0; min-height: 36px; } body.is-narrow .rail :is(a, button) > span, body.is-narrow .rail kbd, body.is-narrow .brand__v { display: none; }
-  body.is-narrow .rail .rail__n { position: absolute; top: 2px; right: 6px; min-width: 16px; padding: 0 4px; font-size: 11px; line-height: 16px; } body.is-narrow .rail__fold .ico { transform: scaleX(-1); }
+  body.is-narrow .rail .rail__n { position: absolute; top: 2px; right: 6px; min-width: 16px; padding: 0 4px; font-size: 12px; line-height: 16px; } body.is-narrow .rail__fold .ico { transform: scaleX(-1); }
 }
 @media (max-width: 760px) { .rail .rail__fold { display: none; } }
 
