@@ -9,6 +9,7 @@
 .ln[data-t="late"]::after, .dx-at.is-known[data-t="late"]::after { color: var(--bad); font-weight: 600; }
 .ln[data-t="wait"]::after, .dx-at.is-known[data-t="wait"]::after { color: var(--ask); }
 .ln[data-t="busy"]::after, .dx-at.is-known[data-t="busy"]::after { color: var(--ink); }
+.ln[data-ref^="accounts/"]::after, .dx-at.is-known[data-ref^="accounts/"]::after { content: none; }   /* "Seri Melur prospect RM 18,450" does not read. What a customer is stands in the small card */
 .ln.is-shut, .dx-at.is-known.is-shut { background: none; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--mute); font-weight: 400; cursor: default; }
 .ln.is-gone, .dx-at.is-known.is-gone { background: none; color: var(--mute); font-weight: 400; text-decoration: line-through; text-decoration-thickness: 1px; cursor: default; }
 .ln.is-gone::after, .dx-at.is-known.is-gone::after { display: inline-block; text-decoration: none; }
