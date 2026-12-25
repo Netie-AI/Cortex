@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from CortexOS.crew import activity, bots, companies, sqlite_columns
+from CortexOS.crew import activity, bots, companies, effects, sqlite_columns
 from CortexOS.crew.activity_routes import customer_gate, json_object
 
 if TYPE_CHECKING:
@@ -76,6 +76,7 @@ SPEC: dict[str, Any] = {
         },
     },
 }
+effects.stays(ASK)  # it only asks: crew/effects.py
 
 _SECRET = re.compile(
     r"\b(pass\s?-?(?:word|code|phrase)|passwd|kata\s?laluan|otp|one[\s-]time code|cvv|cvc|pin (?:code|number)|"

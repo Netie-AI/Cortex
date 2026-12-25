@@ -72,6 +72,17 @@ CREATE TABLE IF NOT EXISTS runs (
     started_at TEXT NOT NULL,
     finished_at TEXT
 );
+CREATE TABLE IF NOT EXISTS tool_marks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL,
+    space_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    args TEXT NOT NULL,
+    life TEXT NOT NULL,
+    state TEXT NOT NULL,
+    outcome TEXT
+);
+CREATE INDEX IF NOT EXISTS tool_marks_run ON tool_marks (run_id, name);
 CREATE TABLE IF NOT EXISTS run_steps (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     run_id TEXT NOT NULL,
@@ -636,6 +647,50 @@ class CrewStore:
                 ).fetchall()
             ]
         return [run for run in (self.get_run(i) for i in ids) if run is not None]
+
+    # -- marks around a tool that has an effect ----------------------------
+
+    def start_tool_mark(self, run_id: str, space_id: str, name: str, args: str, life: str) -> int:
+        """Written and committed before the effect."""
+        with self._lock:
+            got = self._db.execute(
+                "INSERT INTO tool_marks (run_id, space_id, name, args, life, state) VALUES (?, ?, ?, ?, ?, 'started')",
+                (run_id, space_id, name, args, life),
+            )
+            self._db.commit()
+        return int(got.lastrowid or 0)
+
+    def finish_tool_mark(self, mark_id: int, outcome: str) -> None:
+        with self._lock:
+            self._db.execute("UPDATE tool_marks SET state = 'done', outcome = ? WHERE id = ?", (outcome, mark_id))
+            self._db.commit()
+
+    def drop_tool_mark(self, mark_id: int) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM tool_marks WHERE id = ?", (mark_id,))
+            self._db.commit()
+
+    def earlier_tool_mark(self, run_id: str, name: str, args: str, life: str, *, new: bool) -> dict[str, Any] | None:
+        """The same call of this run made by a process that has since stopped. Unfinished ones count first.
+
+        A call the model has only now asked for is also held by an unfinished one of the same tool,
+        so that other words do not send it a second time.
+        """
+        with self._lock:
+            row = self._db.execute(
+                "SELECT state, outcome FROM tool_marks WHERE run_id = ? AND name = ? AND life != ?"
+                " AND (args = ? OR (? AND state != 'done')) ORDER BY state = 'done', id DESC LIMIT 1",
+                (run_id, name, life, args, int(new)),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def tell_tool_marks(self, run_id: str) -> list[dict[str, Any]]:
+        """Calls left unfinished that the person has not been told about. Each is handed out once."""
+        with self._lock:
+            rows = [dict(r) for r in self._db.execute("SELECT id, name, args FROM tool_marks WHERE run_id = ? AND state = 'started'", (run_id,))]
+            self._db.execute("UPDATE tool_marks SET state = 'unsure' WHERE run_id = ? AND state = 'started'", (run_id,))
+            self._db.commit()
+        return rows
 
     # -- run checkpoints ---------------------------------------------------
 
