@@ -15,9 +15,8 @@ import re
 import sqlite3
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from collections.abc import Mapping
 from typing import Any
 
 from CortexOS.crew import activity, docs_find, docs_read, find_index, gather, outputs, secret_mask
