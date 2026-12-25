@@ -17,6 +17,7 @@ from tests.crew_jobs_fake import wrong
 from tests.crew_jobs_model import (
     LINES,
     MONTH,
+    MONTH_PLAN,
     RACE_GOAL,
     Hold,
     Shop,
@@ -195,6 +196,26 @@ def test_the_checker_sees_the_brief_the_result_and_the_sources_and_no_word_of_th
     tools = {s["function"]["name"] for who, _, how in shop.model.calls if who == "checker" for s in how["tools"]}
     assert "verdict" in tools and {"ws_read", "table_calc"} <= tools
     assert not tools & {"ws_write", "ws_edit", "web_fetch", "save_record", "add_task", "mail_draft", "ask_person", "plan_job", "start_campaign", "make_deck"}
+
+
+def test_the_checker_of_a_part_judges_that_part_and_the_last_one_the_whole(shop: Shop) -> None:
+    """One found every row right and sent it back, because the other parts of the job "exist nowhere in the result"."""
+    from CortexOS.crew import jobs_check
+
+    job = shop.run()
+    briefs = [next(str(m["content"]) for m in turn if str(m["content"]).startswith("[brief")) for turn in shop.model.said_to("checker")]
+    for n, one_ in enumerate(MONTH_PLAN["steps"], 1):
+        told = next(b for b in briefs if one_["brief"][:40] in b and "This is part" in b)
+        others = [s["title"] for s in MONTH_PLAN["steps"] if s is not one_]
+        assert f"This is part {n} of 4 of a job. Judge it by what was asked for above, and by nothing else." in told
+        assert all(title in told.split("are made by others and are not missing here:")[1] for title in others)
+        assert told.index("Judge it by what was asked for above") < told.index(MONTH)  # the goal comes last, and as what it is for
+    whole = next(b for b in briefs if "answer.md" in b)
+    assert MONTH in whole and "This is part" not in whole and job["state"] == "ready"
+    # A step that is the whole job has no other parts, and the judge of a race is told the same as a checker.
+    assert jobs_check.part_of("All of it", ["Only one"], 0) == []
+    part = jobs_check.part_of("All of it", ["One", "Two"], 1)
+    assert "This is part 2 of 2 of a job." in jobs_check.judge_brief("Write it.", {1: ["1/a.md"], 2: ["2/a.md"]}, [], part) and "not missing here: One." in part[2]
 
 
 def test_after_three_tries_a_person_looks_and_their_yes_counts(shop: Shop) -> None:
