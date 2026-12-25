@@ -1,8 +1,9 @@
-"""Verdict helper: squash-merge a PR only on the fast lane with exact-head review.
+"""Verdict helper: squash-merge a PR only on the fast lane with an owner CLEAR.
 
 Cloud-agent `gh` is read-only. CI job `auto-merge` is what actually merges, and it
 merges only when `decide()` returns merge/queue. Every condition below must hold
-on the PR's exact head SHA; any head move voids the CLEAR and the AGREE.
+on the PR's exact head SHA; any head move voids the CLEAR. The CLEAR stays because
+the repo is public: without it a stranger's green PR could merge itself.
 
 1. Tier. `tier:fast` is a label or appears in the first five non-empty body lines
    (HTML comments ignored). `tier:full` in any label or anywhere in the body, or
@@ -20,18 +21,12 @@ on the PR's exact head SHA; any head move voids the CLEAR and the AGREE.
    "**Head:** `<sha>` (exact)". Short SHAs, `CLEAR+AGREE`, `CLEAR-...`, and first
    lines carrying not/no/void/hold/revoke(d)/withdrawn/stale/blocked/disagree do
    not count.
-5. AGREE. A comment from an AGREE_AUTHORS login whose stripped first line starts
-   with `AGREE` or `AGREE-RELEASABLE`, has none of those words, and names the
-   head as in 4. Its body must declare the reviewer model in exactly one family
-   via `model=<id>`, `Reviewer-Model: <id>`, or `Different-family review (<id>`.
-   The author family comes from `Writer-Model: <id>` at the start of a PR body
-   line or as a commit trailer on any PR commit. Unknown, missing, or conflicting
-   author families refuse, and so does a reviewer in the author's family.
+5. No second reviewer and no second model is asked for (founder, 2026-12-25).
 6. The merge passes `--match-head-commit <head SHA>`.
 
 A trusted comment whose first line carries VOID/HOLD/REVOKE(D)/WITHDRAWN/DISAGREE/
 BLOCKED and whose body mentions the head SHA (full, or any 7+ hex prefix) voids
-every CLEAR and AGREE posted before it (by comment id). Only issue comments on the PR are read.
+every CLEAR posted before it (by comment id). Only issue comments on the PR are read.
 """
 from __future__ import annotations
 
@@ -55,23 +50,11 @@ IGNORE_NAMES = frozenset({"auto-merge"})
 IGNORE_CONCLUSIONS = frozenset({"CANCELLED", "SKIPPED", "NEUTRAL"})
 ALLOWED_BASES = frozenset({"main"})
 
-# The repo is public, so anyone can comment. Only these logins can CLEAR or AGREE.
+# The repo is public, so anyone can comment. Only CLEAR_AUTHORS can CLEAR; either can veto.
 CLEAR_AUTHORS = frozenset({"jian-hong"})
-AGREE_AUTHORS = frozenset({"jian-hong", "cursor[bot]"})
+VETO_AUTHORS = frozenset({"jian-hong", "cursor[bot]"})
 
 TIER_LINES = 5
-_FAMILY = {
-    "claude": "claude",
-    "opus": "claude",
-    "sonnet": "claude",
-    "haiku": "claude",
-    "gpt": "gpt",
-    "grok": "grok",
-    "gemini": "gemini",
-    "composer": "composer",
-    "muse": "muse",
-}
-
 _SHA = re.compile(r"[0-9a-f]{40}")
 _SHA_IN_TEXT = re.compile(r"(?<![0-9a-fA-F])[0-9a-f]{40}(?![0-9a-fA-F])")
 _HEX_IN_TEXT = re.compile(r"(?<![0-9a-fA-F])[0-9a-f]{7,40}(?![0-9a-fA-F])")
@@ -80,19 +63,10 @@ _HEAD_FIELD = re.compile(r"^[\s>_-]*Head\s*:\s*([0-9a-f]{40})(?![0-9a-fA-F])")
 _TIER_FAST = re.compile(r"(?<![\w:-])tier:fast(?![\w-])")
 _TIER_FULL = re.compile(r"(?<![\w:-])tier:full(?![\w-])", re.I)
 _CLEAR_LINE = re.compile(r"^(?:PR Bot\s*[-:\u2013\u2014]?\s*)?CLEAR(?![\w+-])")
-_AGREE_LINE = re.compile(r"^AGREE(?:-RELEASABLE)?(?![\w+-])")
 _NEGATION = re.compile(
     r"\b(?:not|no|void|hold|revoked?|withdrawn|stale|blocked|disagree)\b", re.I
 )
 _VETO = re.compile(r"\b(?:void|hold|revoked?|withdrawn|disagree|blocked)\b", re.I)
-_MODEL_ID = r"`?([A-Za-z0-9][\w.-]*)"
-_REVIEWER_MODEL = (
-    re.compile(r"(?<![\w-])model\s*=\s*" + _MODEL_ID),
-    re.compile(r"(?im)^[\s>*_-]*Reviewer-Model\**\s*:\s*\**\s*" + _MODEL_ID),
-    re.compile(r"(?i)Different-family review\s*\(\s*" + _MODEL_ID),
-)
-_WRITER_MODEL = re.compile(r"(?im)^[\s>*_-]*Writer-Model\**\s*:\s*\**\s*" + _MODEL_ID)
-
 
 _ALIASES = {
     "PASS": "SUCCESS",
@@ -189,20 +163,6 @@ def verdict(pr: dict[str, Any]) -> str:
     return "merge"
 
 
-def model_family(model: str) -> str | None:
-    parts = [p for p in re.split(r"[-_./\s]+", model.strip().lower()) if p]
-    if parts and parts[0] == "cursor":
-        parts = parts[1:]
-    return _FAMILY.get(parts[0]) if parts else None
-
-
-def _one_family(models: list[str]) -> str | None:
-    families = {model_family(m) for m in models}
-    if len(families) != 1 or None in families:
-        return None
-    return families.pop()
-
-
 def _strip_md(line: str) -> str:
     return line.replace("*", "").replace("`", "").strip().lstrip("#>").strip()
 
@@ -244,7 +204,7 @@ def _id(comment: dict[str, Any]) -> int:
 
 def _live_comments(comments: list[dict[str, Any]], head: str) -> list[dict[str, Any]]:
     """Trusted comments posted after the last veto that names `head`."""
-    trusted = CLEAR_AUTHORS | AGREE_AUTHORS
+    trusted = CLEAR_AUTHORS | VETO_AUTHORS
     ordered = sorted(
         (c for c in comments if isinstance(c, dict) and _login(c) in trusted),
         key=_id,
@@ -291,38 +251,6 @@ def _clear_refusal(comments: list[dict[str, Any]], head: str) -> str | None:
     return f"no CLEAR naming head {head}"
 
 
-def author_family(pr: dict[str, Any]) -> str | None:
-    models = _WRITER_MODEL.findall(str(pr.get("body") or ""))
-    for commit in pr.get("commits") or []:
-        if isinstance(commit, dict):
-            models += _WRITER_MODEL.findall(str(commit.get("messageBody") or ""))
-    return _one_family(models)
-
-
-def _agree_refusal(
-    pr: dict[str, Any], comments: list[dict[str, Any]], head: str
-) -> str | None:
-    author = author_family(pr)
-    if author is None:
-        return "author model family unknown or ambiguous (need Writer-Model:)"
-    for comment in comments:
-        if _login(comment) not in AGREE_AUTHORS:
-            continue
-        body = str(comment.get("body") or "")
-        line = _first_line(body)
-        if not _AGREE_LINE.match(line) or _NEGATION.search(line):
-            continue
-        if not _names_head(body, head):
-            continue
-        reviewer = _one_family([m for p in _REVIEWER_MODEL for m in p.findall(body)])
-        if reviewer is None:
-            continue
-        if reviewer == author:
-            continue
-        return None
-    return f"no different-family ({author}) AGREE naming head {head}"
-
-
 def _checks_on_head(check_runs: list[dict[str, Any]], head: str) -> list[dict[str, Any]]:
     runs = [
         run
@@ -343,12 +271,7 @@ def decide(
     if not _SHA.fullmatch(head):
         return Decision("skip", "no head SHA", head)
     live = _live_comments(comments, head)
-    refusal = (
-        _tier_refusal(pr)
-        or _draft_refusal(pr)
-        or _clear_refusal(live, head)
-        or _agree_refusal(pr, live, head)
-    )
+    refusal = _tier_refusal(pr) or _draft_refusal(pr) or _clear_refusal(live, head)
     if refusal:
         return Decision("skip", refusal, head)
     on_head = _checks_on_head(check_runs, head)
