@@ -118,6 +118,10 @@ _DOING = {
     "web_read": "Reading a web page",
     "web_search": "Searching the internet",
     "ask_person": "Asking you",
+    "plan_job": "Writing a plan",
+    "job_state": "Looking at a job",
+    "verdict": "Writing down what it found",
+    "pick_best": "Picking the best one",
 }
 _TOOL_NAMES = re.compile(r"\b(" + "|".join(sorted(k for k in _DOING if "_" in k)) + r")\b")
 _FAILED = re.compile(r"^(denied|tool error|error|refused|no answer)", re.I)

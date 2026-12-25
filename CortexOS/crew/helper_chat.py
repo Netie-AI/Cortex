@@ -67,6 +67,8 @@ _DID: dict[str, tuple[str, bool]] = {
     "past_read": ("Read past work", False),
     "start_campaign": ("Prepared a campaign, not sent", True),
     "where_is": ("Found where it is", False),
+    "plan_job": ("Made a plan", False),
+    "job_state": ("Looked at a job", False),
 }  # fmt: skip
 _QUIET = frozenset({"spawn_agent", "wait_for_replies", "send_to_agent", "ask_agent", "broadcast", "finish", "stop_agent", questions.ASK})
 # The tool gate writes for whoever runs the server.

@@ -1,0 +1,718 @@
+"""A job at work: code leads where a model would, and every step is a helper of the runtime that is there.
+
+``Run`` is a ``runtime.Led``. ``start_led`` opens it like any job of a lead, and ``drive`` writes the plan or goes through the
+steps: what can begin begins, never more than ``bots.MAX_AT_ONCE`` at the same time. A step goes out through ``_spawn`` with its
+brief and a desk of its own (``jobs_files.py``) and comes back as a report through ``_collect``. Of that report only the words a
+person reads are kept. The file on the desk is what counts, and whether it holds is asked in ``jobs_check.py``.
+
+Everything is written to ``jobs.db`` at the moment it happens, so a restart goes on from what stands there. Nothing in here starts,
+accepts, picks or passes for a person: those are routes, and what a helper or a file says is never read as one of them.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import re
+import time
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from CortexOS.crew import (
+    a2a,
+    bots,
+    jobs_check,
+    jobs_plan,
+    outputs,
+    prompts,
+    questions,
+    table_calc,
+    team_room,
+)
+from CortexOS.crew.config import active_provider
+from CortexOS.crew.jobs_files import Files, free
+from CortexOS.crew.jobs_store import (
+    CHECKING,
+    DONE,
+    FAILED,
+    GOING,
+    NEEDS_YOU,
+    PLANNING,
+    READY,
+    STOPPED,
+    WAITING,
+    WORKING,
+    now,
+)
+from CortexOS.crew.llm import LLMError
+from CortexOS.crew.outputs_figures import OutputError, clean
+from CortexOS.crew.workspace import SpaceWorkspace
+
+if TYPE_CHECKING:
+    from CortexOS.crew.jobs import Jobs
+    from CortexOS.crew.runtime import RunContext
+
+log = logging.getLogger(__name__)
+
+#: Sent back so often by the checker. After that a person looks.
+MOST_BACK = 2
+#: A checker or a judge that says nothing for so long is sent home.
+CHECK_S = 900.0
+#: An approval inside a job waits for somebody who may be asleep. On a screen that changes meanwhile it does not.
+PATIENCE_S = 12 * 3600.0
+ON_SCREEN = frozenset({"pointer_act", "desktop_do"})
+#: What happens inside a step rings at most so often.
+BELL_S = 0.7
+WORDS_CHARS = 2000
+#: The three of a race. Their names say how each works, and the judge is not told them.
+WAYS = {
+    "Quick": "Find the shortest way to a result that can be used today. Leave out what was not asked for.",
+    "Careful": "Look at all there is before you write. Look up every figure and every name twice.",
+    "Clear": "Think of the person who has one minute to read it. The most important thing first, in plain words.",
+}
+#: A job hands over by files. Its helpers do not write to each other, and what they would note is gone with the room.
+NOT_IN_A_JOB = frozenset({"send_to_agent", "ask_agent", "broadcast", "wait_for_replies", "remember", "recall", "forget"})
+
+NOT_CHECKED = "The checker did not finish, so nobody has checked this."
+NO_PICK = "The judge did not pick one. Compare them and pick yourself."
+NONE_DONE = "None of the three finished."
+ONLY_ONE = "The only one that finished."
+BROKE = "Something broke here. Press Again to try once more."
+YOU_STOPPED = "You stopped it."
+NO_RESULT = "It ended without a result."
+TOO_LONG = "This was too much work for one helper. Make it smaller, or split it."
+NO_AI = "No AI is connected."
+AI_STOPPED = "The AI model or a tool stopped answering."
+AT_LIMIT = "It reached its limit of tokens, and you stopped it there. What was made is kept."
+
+
+@dataclass(frozen=True)
+class Report:
+    """What a helper came back with. ``ended``: empty, or how it broke off: failed, stopped."""
+
+    text: str
+    ended: str = ""
+
+
+class Run:
+    """One job while it works. ``runtime.Led`` says what the runtime asks of it."""
+
+    def __init__(self, jobs: Jobs, job: Mapping[str, Any]) -> None:
+        self.jobs, self.db, self.rt = jobs, jobs.db, jobs.crew.runtime
+        self.id, self.room = str(job["id"]), str(job["room"])
+        self.files = Files(jobs.crew.settings.data_dir, self.room)
+        self.calls = jobs.crew.settings.max_llm_calls_per_run * (jobs_plan.MOST_STEPS + 2)
+        self.ctx: RunContext | None = None
+        self.lead: dict[str, Any] = {}
+        #: One task for each step at work, and one with an empty key for the end.
+        self.work: dict[str, asyncio.Task[None]] = {}
+        self.nudge = asyncio.Event()
+        self.hands: dict[str, set[str]] = {}  # step -> the helpers at work for it
+        self.mail: dict[str, asyncio.Future[Report]] = {}  # helper -> who waits for its report
+        self.early: dict[str, Report] = {}
+        self.waited_for = asyncio.Event()
+        self.desks = {t["agent"] for tries in self.db.tries(self.id).values() for t in tries if t["agent"]}
+        self.sees: dict[str, dict[str, bool]] = {}  # checker or judge -> what it has to open, and whether it did
+        self.heard: dict[str, dict[str, Any]] = {}  # checker or judge -> what it said in the fields of its tool
+        self.last: dict[str, tuple[str, dict[str, Any]]] = {}  # helper -> its last tool, for the line on the page
+        self.thinking = 0
+        self.busy, self.over_at = 0.0, 0.0
+
+    # -- what the runtime asks -----------------------------------------------------------------
+
+    async def drive(self, ctx: RunContext, lead: dict[str, Any]) -> None:
+        self.ctx, self.lead = ctx, lead
+        aside = [asyncio.create_task(self._post()), asyncio.create_task(self._tick())]
+        try:
+            if self._stage() == PLANNING:
+                await self._plan()
+            await self._steps()
+        finally:
+            tasks = [*aside, *self.work.values()]
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            self.over_at = time.monotonic()
+
+    def over(self, status: str) -> None:
+        self.jobs.over(self, status)
+
+    def drop(self, key: str) -> None:
+        """Whoever works on this step stops now. What becomes of the step is said by whoever asked for it."""
+        if key in self.work:
+            self.work[key].cancel()
+        for helper in self.hands.pop(key, set()):
+            self.rt.stop_for_person(helper)
+        self.nudge.set()
+
+    def fit(self, specs: list[dict[str, Any]], row: dict[str, Any]) -> list[dict[str, Any]]:
+        """What this helper is offered. A checker and a judge only read; the lead of a job has no hands at all."""
+        part = str(row.get("capability") or "")
+        if part in {jobs_check.CHECK, jobs_check.JUDGE}:
+            own = jobs_check.VERDICT_SPEC if part == jobs_check.CHECK else jobs_check.PICK_SPEC
+            return [*(s for s in specs if s["function"]["name"] in jobs_check.READS), own]
+        if row.get("name") == team_room.LEAD:
+            return []
+        return [*(s for s in specs if s["function"]["name"] not in NOT_IN_A_JOB), questions.SPEC]
+
+    def desk(self, agent_id: str) -> Path | None:
+        return self.files.desk(agent_id) if agent_id in self.desks else None
+
+    def patience(self, tool: str) -> float | None:
+        return None if tool.rsplit(".", 1)[-1] in ON_SCREEN else PATIENCE_S
+
+    def hear(self, row: dict[str, Any], name: str, args: dict[str, Any]) -> tuple[str, bool] | None:
+        """The checker and the judge speak through a tool with fields, and only here. Nothing they write is read for a verdict."""
+        me = str(row["id"])
+        self.last[me] = (name, args)
+        see = self.sees.get(me)
+        if see is None:
+            return None
+        if name in jobs_check.OPENS:
+            for one in self._opens(me, name, args):
+                if one in see:
+                    see[one] = True
+            return None
+        if name == jobs_check.VERDICT and row.get("capability") == jobs_check.CHECK:
+            got, told = jobs_check.verdict(args, opened=not see or any(see.values()))
+        elif name == jobs_check.PICK and row.get("capability") == jobs_check.JUDGE:
+            by_number: dict[int, bool] = {}
+            for one, opened in see.items():
+                n = int(one.split("/", 1)[0])
+                by_number[n] = by_number.get(n, False) or opened
+            got, told = jobs_check.pick(args, numbers=by_number, opened=sum(by_number.values()))
+        else:
+            return None
+        if got is not None:
+            self.heard[me] = got
+        return told, got is not None
+
+    def _opens(self, helper: str, name: str, args: Mapping[str, Any]) -> list[str]:
+        """The files that this call looks into. A table is named in the question the way the tool names it."""
+        if name == "ws_read":
+            return ["/".join(p for p in str(args.get("path") or "").replace("\\", "/").split("/") if p not in {"", "."})]
+        words = set(re.findall(r"\w+", str(args.get("sql") or "").lower()))
+        return [t.path for t in table_calc._tables(SpaceWorkspace(self.files.desk(helper))) if t.name in words]
+
+    # -- the mail of the lead ------------------------------------------------------------------------
+
+    async def _post(self) -> None:
+        """The one reader of the lead's mailbox. Each report goes to whoever waits for that helper."""
+        assert self.ctx is not None
+        box = self.rt.switch.mailbox(self.lead["id"])
+        while True:
+            await self.waited_for.wait()
+            got = await self.rt._collect(self.ctx, self.lead, 1.0, first=True)
+            for env in got:
+                if env.kind in {a2a.REPORT, a2a.REPLY}:
+                    ended = a2a.a2a_meta(self.rt.store.get_message(env.id) or {}).get("ended")
+                    self._hand(env.from_id, Report(env.text, str(ended or "")))
+            for helper, waits in list(self.mail.items()):  # gone without a word. One that asked the person only rests
+                if not waits.done() and box.empty() and not self.rt.is_running(helper) and not self._asked(helper):
+                    waits.set_result(Report("", "failed"))
+            if not self.mail:
+                self.waited_for.clear()
+            elif not got:
+                await asyncio.sleep(0.25)
+
+    def _hand(self, helper: str, report: Report) -> None:
+        waits = self.mail.get(helper)
+        if waits is not None and not waits.done():
+            waits.set_result(report)
+        else:
+            self.early[helper] = report
+
+    async def _report(self, helper: str) -> Report:
+        if helper in self.early:
+            return self.early.pop(helper)
+        self.mail[helper] = asyncio.get_running_loop().create_future()
+        self.waited_for.set()
+        try:
+            return await self.mail[helper]
+        finally:
+            self.mail.pop(helper, None)
+
+    async def _say(self, key: str, helper: Mapping[str, Any], brief: str) -> Report:
+        """Give this helper its brief, and wait for what it comes back with."""
+        assert self.ctx is not None
+        while len(self.rt.running_ids(self.room)) >= bots.MAX_AT_ONCE:  # somebody brought one more in by hand
+            await asyncio.sleep(0.5)
+        self.early.pop(helper["id"], None)
+        self.hands.setdefault(key, set()).add(helper["id"])
+        try:
+            how = {k: helper.get(k) or "" for k in ("name", "capability", "model")}
+            said = await self.rt._spawn(self.ctx, self.lead, {**how, "role": helper.get("role_prompt") or "", "brief": brief})
+            if said.startswith("DENIED"):
+                log.warning("jobs: a helper could not start: %s", said)
+                return Report("", "failed")
+            self.jobs.ring(self.id)
+            return await self._report(helper["id"])
+        finally:
+            self.hands.get(key, set()).discard(helper["id"])
+
+    def _asked(self, helper: str) -> bool:
+        """Whether this helper waits for the person's answer."""
+        name = team_room.shown_name((self.rt.store.get_agent(helper) or {}).get("name"))
+        return any(team_room.shown_name(q["who"]) == name and (q["state"] == "open" or not q["told"]) for q in self.jobs.questions.of(self.room))
+
+    async def _tick(self) -> None:
+        """Rings for what happens inside a step, and counts the time in which somebody works and nobody waits for a person."""
+        bus = self.jobs.crew.bus
+        sub, before = bus.subscribe(self.room), time.monotonic()
+        try:
+            while True:
+                heard = False
+                with contextlib.suppress(TimeoutError):
+                    heard = self._shows(*await asyncio.wait_for(sub.queue.get(), 1.0))
+                if heard:
+                    await asyncio.sleep(BELL_S)
+                    while not sub.queue.empty():
+                        sub.queue.get_nowait()
+                    self.jobs.ring(self.id)
+                at = time.monotonic()
+                self.busy += at - before if self._somebody_works() else 0.0
+                before = at
+        finally:
+            bus.unsubscribe(self.room, sub)
+
+    def _shows(self, event: str, data: Mapping[str, Any]) -> bool:
+        """Whether a page can see the difference. The lead's own state changes each second while it waits."""
+        return event in {"message", "confirm", "question"} or (event == "agent" and (data.get("agent") or {}).get("id") != self.lead["id"])
+
+    def _somebody_works(self) -> bool:
+        asks = self.rt.store.pending_confirms(self.room)
+        if any(c["tool"] == bots.BUDGET_TOOL for c in asks):
+            return False
+        held = {c["agent_id"] for c in asks}
+        return self.thinking > 0 or any(a not in held for a in self.rt.running_ids(self.room))
+
+    # -- small parts --------------------------------------------------------------------------------------
+
+    def _job(self) -> dict[str, Any]:
+        job = self.db.job(self.id)
+        assert job is not None
+        return job
+
+    def _step(self, key: str) -> dict[str, Any]:
+        step = self.db.step(self.id, key)
+        assert step is not None
+        return step
+
+    def _stage(self) -> str:
+        return str((self.db.job(self.id) or {}).get("stage") or STOPPED)
+
+    async def _think(self, system: str, asked: str) -> str:
+        """One question to the lead's model, without tools."""
+        assert self.ctx is not None
+        self.thinking += 1
+        try:
+            return await self.rt.ask_once(self.ctx, [{"role": "system", "content": system}, {"role": "user", "content": asked}])
+        finally:
+            self.thinking -= 1
+
+    def _model(self) -> str:
+        """The model that makes the work, so that another one can check it."""
+        assert self.ctx is not None
+        try:
+            return self.rt._provider(self.ctx, self.rt.store.get_space(self.room) or {}, self.lead).model
+        except LLMError:
+            return ""
+
+    def _hire(self, name: str, part: str, *, role: str = "", model: str = "", deny: Iterable[str] = ()) -> dict[str, Any]:
+        """A new helper in this room, with a desk of its own. A second one of the same name gets a number, so that an answer reaches the one who asked."""
+        from CortexOS.crew.runtime import _agent_name
+
+        store, base = self.rt.store, _agent_name(name)
+        if bots.taken_name(base, str((store.get_space(self.room) or {}).get("title") or "")) or not base.strip("_-"):
+            base = "Helper"
+        name, k = base, 2
+        while store.get_agent_by_name(self.room, name) is not None:
+            name, k = f"{base[:36]}_{k}", k + 1
+        helper = store.upsert_agent(self.room, name, role_prompt=role, icon=name[:1].upper(), spawned_by=self.lead["id"], capability=part, model=model, deny_tools=list(deny))
+        self.desks.add(helper["id"])
+        return helper
+
+    def _parts(self, job: Mapping[str, Any], step: Mapping[str, Any]) -> dict[str, Path]:
+        """What this step works from: what came with the job, and what the steps before it made."""
+        parts = self.files.paths(job["given"])
+        for key in step["needs"]:
+            for name, path in self.files.paths(self._step(key)["files"]).items():
+                parts[free(name, parts)] = path
+        return parts
+
+    def _made(self, helper: str) -> list[dict[str, Any]]:
+        """What it made with a tool of the company, such as slides. Of each kind the last one counts."""
+        out: dict[str, dict[str, Any]] = {}
+        for m in self.rt.store.list_messages(self.room, limit=100_000):
+            made = team_room._made(m) if m["role"] == "tool" and m.get("agent_id") == helper else None
+            if made and made.get("url"):
+                with contextlib.suppress(OutputError):
+                    row = outputs.current().file(made["url"].rsplit("/", 1)[-1])
+                    out[row["kind"]] = {k: row[k] for k in ("name", "kind", "size", "url", "picture")}
+        return list(out.values())
+
+    @staticmethod
+    def _why(report: Report) -> str:
+        """Why a step broke off, in one line. The runtime's own words name what only whoever runs the server knows."""
+        if active_provider() is None:
+            return NO_AI
+        if not report.text:
+            return NO_RESULT
+        return TOO_LONG if report.text == "I reached my work limit before this was finished." else AI_STOPPED
+
+    # -- the plan ---------------------------------------------------------------------------------------------
+
+    async def _plan(self) -> None:
+        job = self._job()
+        rules, about = self.jobs.rules(job), self.jobs.known(job)
+        steps = self.db.steps(self.id) if job["wish"] else None
+        try:
+            title, made, why = await jobs_plan.write(self._think, rules, goal=job["goal"], steps=steps, title=job["title"] if steps else "", wish=job["wish"], **about)
+        except Exception:  # a job must not stay at "Planning" because something broke
+            log.exception("jobs: the plan broke off")
+            title, made, why = job["title"], None if steps else rules.one_step(job["goal"]), jobs_plan.NOT_CHANGED if steps else jobs_plan.NOT_SPLIT
+        self.jobs.planned(self.id, title, made, why)
+
+    # -- the steps ---------------------------------------------------------------------------------------------
+
+    async def _steps(self) -> None:
+        """Begin what can begin, wait until one is over, look again. The rest does not wait for one that broke off."""
+        ctx = self.ctx
+        assert ctx is not None
+        while self._stage() == GOING:
+            self._begin()
+            if not self.work:
+                break
+            self.jobs.ring(self.id)
+            bell = asyncio.create_task(self.nudge.wait())
+            try:
+                await asyncio.wait({*self.work.values(), bell}, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                bell.cancel()
+            self.nudge.clear()
+            self.work = {k: t for k, t in self.work.items() if not t.done()}
+            if ctx.stats.get("token_stop"):
+                self.jobs.halt(self.id, AT_LIMIT)
+        if self._stage() == GOING and self._job()["part"] != "unsure":  # at rest: a step waits for a person, or broke off
+            self.db.set(self.id, part="")
+
+    def _begin(self) -> None:
+        job, steps = self._job(), self.db.steps(self.id)
+        state = {s["key"]: s["state"] for s in steps}
+        if all(v == DONE for v in state.values()):
+            if "" not in self.work and job["part"] != "unsure":
+                self.work[""] = asyncio.create_task(self._guarded("", self._end))
+            return
+        if "" in self.work:  # a step was asked for again while the end was put together
+            self.work.pop("").cancel()
+        seats = {s["key"]: len(WAYS) if job["mode"] == jobs_plan.RACE and not s["agent"] else 1 for s in steps}
+        busy = sum(seats.get(k, 0) for k in self.work)
+        for s in steps:
+            key = s["key"]
+            if key in self.work or s["state"] not in {WAITING, WORKING, CHECKING} or any(state[n] != DONE for n in s["needs"]) or busy + seats[key] > bots.MAX_AT_ONCE:
+                continue
+            busy += seats[key]
+            if s["state"] == WAITING:
+                self.db.set_step(self.id, key, state=WORKING, why="", started_at=now(), ended_at=None)
+            self.work[key] = asyncio.create_task(self._guarded(key, partial(self._one, job, key)))
+        if job["part"] != "steps":
+            self.db.set(self.id, part="steps")
+
+    async def _guarded(self, key: str, todo: Callable[[], Awaitable[None]]) -> None:
+        """What breaks in one step stays in that step, and is said on it."""
+        try:
+            await todo()
+            if key and self._stage() == GOING and self._step(key)["state"] in {WORKING, CHECKING}:
+                raise RuntimeError("a step ended without an end")
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("jobs: a step broke off")
+            self.jobs.broke(self.id, key)
+
+    async def _one(self, job: Mapping[str, Any], key: str) -> None:
+        """One step until it holds, breaks off, or a person has to look."""
+        if job["mode"] == jobs_plan.RACE and not self._step(key)["agent"] and not await self._race(key):
+            return
+        while True:
+            step = self._step(key)
+            mine = self._tries_of(step)
+            if not mine or mine[-1]["state"] != CHECKING:
+                if not await self._make(step, mine):
+                    return
+            if await self._judged(key):
+                return
+
+    def _tries_of(self, step: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """The tries by the helper that has this step now."""
+        return [t for t in self.db.tries(self.id).get(step["key"], []) if step["agent"] and t["agent"] == step["agent"]]
+
+    @staticmethod
+    def _back(mine: list[dict[str, Any]]) -> int:
+        """How often in a row the checker has sent this helper back. Anything a person did in between begins it again."""
+        n = 0
+        for t in reversed(mine):
+            if (t["checked"] or {}).get("state") != "sent_back":
+                break
+            n += 1
+        return n
+
+    async def _make(self, step: dict[str, Any], mine: list[dict[str, Any]]) -> bool:
+        """The helper of this step makes it, or goes on with it. True when there is something to check."""
+        job, key, store = self._job(), step["key"], self.rt.store
+        last = mine[-1] if mine and not step["fresh"] else None
+        helper = store.get_agent(step["agent"]) if last else None
+        if helper is None:
+            last, own = None, self.jobs.own_ways(step["who"])
+            helper = self._hire(step["who"]["name"], jobs_check.STEP, role=own["role"], deny=own["deny"])
+            self.db.set_step(self.id, key, agent=helper["id"], fresh=0)
+        cut = last is not None and last["state"] == WORKING  # the service stopped in the middle of it
+        n = last["n"] if last and cut else self.db.open_try(self.id, key, step["who"], helper["id"], last["way"] if last else "")
+        if cut and self._asked(helper["id"]):
+            return await self._try(step, n, helper, "")
+        notes = self.db.open_notes(self.id, key)
+        reads = await asyncio.to_thread(self.files.lay, helper["id"], self._parts(job, step))
+        again = jobs_plan.again(
+            reasons=last["checked"]["reasons"] if last and self._back(mine) else [], notes=notes,
+            changed=reads if last and step["changed"] else [], cut=last is not None and last["state"] in {WORKING, STOPPED},
+        )  # fmt: skip
+        before = [(p["out"], p["title"]) for p in (self._step(k) for k in step["needs"])]
+        self.db.mark_notes([x["id"] for x in notes], "told")
+        self.db.set_step(self.id, key, changed=0)
+        return await self._try(step, n, helper, again + jobs_plan.brief_for(job, step, reads=reads, before=before, way=WAYS.get(last["way"] if last else "", "")))
+
+    async def _try(self, step: Mapping[str, Any], n: int, helper: Mapping[str, Any], brief: str) -> bool:
+        """One try: the brief goes out, and what comes back goes on the shelf. Without a brief: it only waits for an answer of the person."""
+        key, me = step["key"], helper["id"]
+        report = await self._say(key, helper, brief) if brief else await self._waiting(key, me)
+        while not report.ended and self._asked(me):
+            report = await self._waiting(key, me)
+        files = await asyncio.to_thread(self.files.keep, me, key, n, step["out"])
+        made = self._made(me)
+        files = [*made, *files] if any(f["kind"] == step["out"].rpartition(".")[2] for f in made) else [*files, *made]
+        words = jobs_plan.text(report.text, WORDS_CHARS) if not report.ended else ""
+        if not report.ended:
+            self.db.set_try(self.id, key, n, state=CHECKING, words=words, files=files)
+            if self._step(key)["agent"] == me:  # in a race nothing is the step's before one is picked
+                self.db.set_step(self.id, key, state=CHECKING, why="", files=files)
+            self.jobs.ring(self.id)
+            return True
+        if report.ended == "stopped" and self.ctx is not None and self.ctx.stats.get("token_stop"):
+            return False  # the whole job stops here, and can go on from here
+        state, why = (STOPPED, YOU_STOPPED) if report.ended == "stopped" else (FAILED, self._why(report))
+        self.db.set_try(self.id, key, n, state=state, files=files, ended_at=now())
+        if self._step(key)["agent"] == me:
+            self.db.set_step(self.id, key, state=state, why=why, files=files, fresh=1, ended_at=now())
+        return False
+
+    async def _waiting(self, key: str, helper: str) -> Report:
+        """For a helper that asked the person. It rests, and wakes with the answer."""
+        self.hands.setdefault(key, set()).add(helper)
+        try:
+            return await self._report(helper)
+        finally:
+            self.hands.get(key, set()).discard(helper)
+
+    # -- whether it holds -------------------------------------------------------------------------------------
+
+    def _check(self, state: str, looked: str, reasons: list[str]) -> dict[str, Any]:
+        return {"state": state, "by": self.jobs.checker(self.id), "looked": looked, "reasons": reasons, "at": now()}
+
+    async def _judged(self, key: str) -> bool:
+        """The last try is looked at. False when its helper has to go on."""
+        job, step = self._job(), self._step(key)
+        mine = self._tries_of(step)
+        last, back = mine[-1], self._back(mine[:-1])
+        files, sources = self.files.paths(last["files"]), self._parts(job, step)
+        asked = f"{step['title']}\n{step['brief']}\nThe file it had to make: {step['out']}"
+        seen = await asyncio.to_thread(jobs_check.look, files, last["words"], out=step["out"], sources=list(sources.values()), asked=f"{step['brief']}\n{job['goal']}")
+        if seen.wrong:
+            found: dict[str, Any] | None = {"passed": False, "looked": "", "reasons": seen.wrong}
+        else:
+            found = await self._ask_checker(key, files, sources, lambda result, where: jobs_check.checker_brief(asked, result, where, goal=job["goal"]))
+        looked = jobs_check.looked(seen, found["looked"] if found else "")
+        if found and found["passed"]:
+            self.db.set_try(self.id, key, last["n"], state=DONE, ended_at=now(), checked=self._check("passed", looked, []))
+            notes = self.db.open_notes(self.id, key)
+            self.db.mark_notes([x["id"] for x in notes if x["told"]], "done")
+            if any(not x["told"] for x in notes):  # something was said while it was being checked
+                self.db.set_step(self.id, key, state=WORKING)
+                return False
+            self.db.set_step(self.id, key, state=DONE, picked=last["n"], files=last["files"], why=step["chose"], ended_at=now())
+            return True
+        reasons = found["reasons"] if found else [NOT_CHECKED]
+        send = found is not None and back < MOST_BACK
+        self.db.set_try(self.id, key, last["n"], state=DONE, ended_at=now(), checked=self._check("sent_back" if send else "unsure", looked, reasons))
+        if send:
+            self.db.set_step(self.id, key, state=WORKING)
+            self.jobs.ring(self.id)
+            return False
+        self.db.set_step(self.id, key, state=NEEDS_YOU, picked=None, files=last["files"], why=reasons[0], ended_at=now())
+        return True
+
+    async def _ask_checker(self, key: str, files: Mapping[str, Path | bytes], sources: Mapping[str, Path], brief: Callable[[list[str], list[str]], str]) -> dict[str, Any] | None:
+        """A new helper with the result and the sources on its desk, and nothing from whoever made it. When it says nothing, one more is asked."""
+        for model in (jobs_check.other_model(self._model()), ""):
+            helper = self._hire("Checker", jobs_check.CHECK, model=model)
+            result = await asyncio.to_thread(self.files.lay, helper["id"], files)
+            where = await asyncio.to_thread(self.files.lay, helper["id"], {f"sources/{name}": path for name, path in sources.items()})
+            if (got := await self._ask_reader(key, helper, brief(result, where), result)) is not None:
+                return got
+        return None
+
+    async def _ask_reader(self, key: str, helper: Mapping[str, Any], brief: str, must_open: list[str]) -> dict[str, Any] | None:
+        """What a checker or a judge says in the fields of its tool. None when it says nothing there, or does not come back."""
+        me = str(helper["id"])
+        self.sees[me] = dict.fromkeys(must_open, False)
+        try:
+            await asyncio.wait_for(self._say(key, helper, brief), CHECK_S)
+        except TimeoutError:
+            log.warning("jobs: a checker did not come back")
+        finally:
+            self.rt.stop_agent(me)  # its work is over either way
+        return self.heard.pop(me, None)
+
+    # -- a race -----------------------------------------------------------------------------------------------------
+
+    async def _race(self, key: str) -> bool:
+        """Three helpers do this step apart from each other, and one is picked. True when there is one to check."""
+        step, job = self._step(key), self._job()
+        if step["fresh"]:
+            for way in WAYS:
+                self.db.open_try(self.id, key, {"id": f"{self.id}.{way.lower()}", "name": way}, "", way)
+            self.db.set_step(self.id, key, fresh=0, picked=None, chose="")
+        round_ = self.db.tries(self.id)[key][-len(WAYS) :]
+        await asyncio.gather(*(self._racer(step, t) for t in round_ if t["state"] == WORKING))
+        round_ = self.db.tries(self.id)[key][-len(WAYS) :]
+        good = [t for t in round_ if t["state"] == CHECKING]
+        if not good:
+            if self._stage() == GOING and self._step(key)["state"] == WORKING:
+                stopped = all(t["state"] == STOPPED for t in round_)
+                self.db.set_step(self.id, key, state=STOPPED if stopped else FAILED, why=YOU_STOPPED if stopped else NO_AI if active_provider() is None else NONE_DONE, fresh=1, ended_at=now())
+            return False
+        self.db.set_step(self.id, key, state=CHECKING)
+        self.jobs.ring(self.id)
+        best = {"n": good[0]["n"], "why": ONLY_ONE} if len(good) == 1 else await self._judge(job, step, good)
+        for t in good:
+            if best is None or t["n"] != best["n"]:
+                self.db.set_try(self.id, key, t["n"], state=DONE, ended_at=now())
+        if best is None:
+            self.db.set_step(self.id, key, state=NEEDS_YOU, why=NO_PICK, ended_at=now())
+            return False
+        won = next(t for t in good if t["n"] == best["n"])
+        self.db.set_step(self.id, key, agent=won["agent"], who=won["who"], files=won["files"], chose=best["why"])
+        return True
+
+    async def _racer(self, step: Mapping[str, Any], t: Mapping[str, Any]) -> None:
+        """One of the three. What code can see to be wrong it may put right once; nobody else says a word to it."""
+        key, n, job = step["key"], t["n"], self._job()
+        helper = self.rt.store.get_agent(t["agent"]) if t["agent"] else None
+        cut = helper is not None
+        if helper is None:
+            own = self.jobs.own_ways(step["who"])
+            helper = self._hire(t["who"]["name"], jobs_check.STEP, role=own["role"], deny=own["deny"])
+            self.db.set_try(self.id, key, n, agent=helper["id"])
+        parts = self._parts(job, step)
+        reads = await asyncio.to_thread(self.files.lay, helper["id"], parts)
+        whole = jobs_plan.brief_for(job, step, reads=reads, before=[], way=WAYS[t["way"]])
+        brief = "" if cut and self._asked(helper["id"]) else jobs_plan.again(cut=cut) + whole
+        for left in (1, 0):
+            if not await self._try(step, n, helper, brief):
+                return
+            now_ = next(x for x in self.db.tries(self.id)[key] if x["n"] == n)
+            seen = await asyncio.to_thread(jobs_check.look, self.files.paths(now_["files"]), now_["words"], out=step["out"], sources=list(parts.values()), asked=f"{step['brief']}\n{job['goal']}")
+            if not seen.wrong:
+                return
+            if not left:
+                self.db.set_try(self.id, key, n, state=FAILED, ended_at=now(), checked=self._check("sent_back", jobs_check.looked(seen, ""), seen.wrong))
+                return
+            self.db.set_try(self.id, key, n, state=WORKING)
+            brief = jobs_plan.again(reasons=seen.wrong) + whole
+
+    async def _judge(self, job: Mapping[str, Any], step: Mapping[str, Any], good: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """Who picks sees the results by their numbers, never who made them."""
+        sources = self._parts(job, step)
+        helper = self._hire("Judge", jobs_check.JUDGE, model=jobs_check.other_model(self._model()))
+        results: dict[int, list[str]] = {}
+        for t in good:
+            laid = {f"{t['n']}/{name}": path for name, path in self.files.paths(t["files"]).items()}
+            results[t["n"]] = await asyncio.to_thread(self.files.lay, helper["id"], laid)
+        where = await asyncio.to_thread(self.files.lay, helper["id"], {f"sources/{name}": path for name, path in sources.items()})
+        brief = jobs_check.judge_brief(f"{step['title']}\n{step['brief']}", results, where)
+        return await self._ask_reader(step["key"], helper, brief, [name for names in results.values() for name in names])
+
+    # -- the end --------------------------------------------------------------------------------------------------------
+
+    async def _end(self) -> None:
+        """What the person reads first, and a last look at the whole."""
+        job, steps = self._job(), self.db.steps(self.id)
+        if len(steps) == 1:  # the one step is the whole, and it was checked
+            self.db.move(self.id, [GOING], READY, why="", ended_at=now())
+            return
+        result, sources = self.files.paths(result_files(steps)), self.files.paths(job["given"])
+        for s in steps:
+            for name, path in self.files.paths(s["files"]).items():
+                if path not in result.values():
+                    sources[free(name, sources)] = path
+        notes = self.db.open_notes(self.id, "")
+        self.db.mark_notes([x["id"] for x in notes], "told")
+        words, wrong = job["words"], [x["text"] for x in notes]
+        found: dict[str, Any] | None = None
+        seen = jobs_check.Look()
+        for _ in range(2):
+            self.db.set(self.id, part="words")
+            self.jobs.ring(self.id)
+            words = await self._words(job, steps, words, wrong, [*result.values(), *sources.values()])
+            self.db.set(self.id, part="check", words=words, checked=None)
+            self.jobs.ring(self.id)
+            said = words
+            seen = await asyncio.to_thread(jobs_check.look, result, words, sources=list(sources.values()), asked=job["goal"])
+            if seen.wrong:
+                found = {"passed": False, "looked": "", "reasons": seen.wrong}
+            else:
+                found = await self._ask_checker("", {ANSWER: said.encode("utf-8"), **result}, sources, lambda made, where: jobs_check.whole_brief(job["goal"], ANSWER, [n for n in made if n != ANSWER], where))
+            if found is None or found["passed"]:
+                break
+            wrong = found["reasons"]
+        looked = jobs_check.looked(seen, found["looked"] if found else "")
+        if found and found["passed"]:
+            self.db.mark_notes([x["id"] for x in notes], "done")
+            self.db.move(self.id, [GOING], READY, why="", checked=self._check("passed", looked, []), ended_at=now())
+            return
+        reasons = found["reasons"] if found else [NOT_CHECKED]
+        self.db.set(self.id, part="unsure", why=reasons[0], checked=self._check("unsure", looked, reasons), ended_at=now())
+
+    async def _words(self, job: Mapping[str, Any], steps: list[dict[str, Any]], had: str, wrong: list[str], files: list[Path]) -> str:
+        """The lead puts the end together from what the steps said. When it does not, their own words stand there."""
+        tries = self.db.tries(self.id)
+        came = [{"step": s["title"], "what came out": next((t["words"] for t in tries.get(s["key"], []) if t["n"] == s["picked"]), ""), "files": [f["name"] for f in s["files"]]} for s in steps]
+        body: dict[str, Any] = {"goal": job["goal"], "steps": came}
+        if had and wrong:
+            body |= {"your last words": had, "what has to change in them": wrong}
+        pool = await asyncio.to_thread(jobs_check.pool_of, files, job["goal"])
+        for _ in range(2):
+            try:
+                said = jobs_plan.text(await self._think(prompts.read("end"), json.dumps(body, ensure_ascii=False)), WORDS_CHARS)
+            except LLMError:
+                break
+            strange = jobs_check.figures(said, pool)[1]
+            if said and not strange:
+                return said
+            body |= {"your last words": said, "what has to change in them": [f"{n} stands in no file." for n in strange] or ["You wrote nothing."]}
+        return "\n\n".join(clean(c["what came out"], 400) for c in came if c["what came out"])
+
+
+#: The words of the whole lie on the last checker's desk under this name.
+ANSWER = "answer.md"
+
+
+def result_files(steps: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """What the person opens at the end: the files of the steps that no other step works from."""
+    steps = list(steps)
+    used = {k for s in steps for k in s["needs"]}
+    return [f for s in steps if s["key"] not in used for f in s["files"]]

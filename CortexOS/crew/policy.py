@@ -162,6 +162,10 @@ INTERNAL_TOOLS = frozenset(
         "make_video",
         "where_is",
         "ask_person",  # shows a question with choices; an answer is never an approval
+        "plan_job",  # puts a plan before a person, who alone can start it
+        "job_state",
+        "verdict",  # the checker's and the judge's own words to the code that leads a job
+        "pick_best",
         "mail_find",
         "mail_read",
         "mail_draft",
