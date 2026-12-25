@@ -1496,8 +1496,7 @@ def test_an_answer_between_an_address_and_its_event_leaves_no_empty_page(world: 
     )
     s.until("() => !!window.free")
     page.evaluate("(id) => { location.hash = '#/jobs/' + id; free(); }", world.made.unsure)
-    page.wait_for_timeout(400)
-    assert page.locator("#page .jb-title").all_inner_texts() == [name]
+    s.until("(name) => document.querySelector('#page .jb-title')?.textContent === name", name)
 
 
 def test_a_job_that_could_not_be_opened_leaves_the_way_back(world: World, open_: Any) -> None:
