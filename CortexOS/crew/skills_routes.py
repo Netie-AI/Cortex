@@ -117,7 +117,7 @@ def build_skills_router(crew: CrewApp) -> APIRouter:
     def helpers() -> list[dict[str, Any]]:
         rows = data.bots()
         looks = faces.of(r["id"] for r in sorted(rows, key=lambda r: str(r["id"])))
-        out = [{"id": NETIE, "name": "Netie", "job": "The company room, and everybody's private threads"}]
+        out = [{"id": NETIE, "name": "Netie", "job": "In all its chats"}]
         return out + [{"id": r["id"], "name": r["name"], "job": (r["job"] or "").split(". ")[0][:140], "face": looks[r["id"]]} for r in rows]
 
     def spaces() -> list[str]:

@@ -74,12 +74,15 @@ One set of work, three views that share selection and edits: **Network**, **Gant
 
 ## Part N: Netie, the one agent (`netie_brain.py`, `netie_loop.py`, `netie_routes.py` prefix `/crew/netie`, `ui/co-netie.js`, `ui/co-netie.css`)
 
-- **One room for the whole company.** Everyone signed in writes in the same room and sees who said what; private threads with Netie
-  too. Netie answers when named or asked, stays quiet when people talk to each other, and brings in helpers (the team room)
-  when the work is big. With sign-in off there is one person.
+- **My own chat, and the room of everyone.** Where more than one person can sign in, "Netie" is each person's own lasting chat
+  (`thread=me`, `bot_profiles.own`, made when it is first opened). Nobody else reads it, and every way to ask Netie leads there. The
+  company room is called "Everyone": everybody writes there and sees who said what. Netie answers there when it is named or
+  right after its own answer. Under a line it stayed out of, whoever wrote it can press "Ask Netie" (`POST /crew/netie/room/ask`). One person
+  alone, and a personal space, have the company room as the one chat "Netie". Private threads stay behind Netie's name. It
+  brings in helpers (the team room) when the work is big.
 - **What Netie knows** is a page the person can read, correct and delete: facts about the company, how this person likes things,
   words they use, who does what. Each has where it came from, when, and is replaced when it becomes wrong. Never passwords,
-  health, or private life. A private thread is never a source for the company's memory.
+  health, or private life. What is told in a chat that only one person reads is kept for that person alone, never for the company.
 - **The loop, a DAG that repeats:** notice -> prepare -> check -> show -> ask -> learn -> notice.
   - Notice: from the activity log, tasks, figures and the room. Same steps done three times, or on the same weekday, is a routine.
     A figure that moved, a task that will be late, a customer gone quiet. By rule first; a model only judges what is left.

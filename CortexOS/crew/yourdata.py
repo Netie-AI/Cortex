@@ -366,7 +366,7 @@ def export_all(data_dir: Path, me: str, people: list[dict[str, Any]], target: An
         "",
         "Not in here:",
         *[f"- {why}" for why in LEFT_OUT.values()],
-        "- what another person keeps to themselves: their private thread and the things marked only for them",
+        "- what another person keeps to themselves: their own chats with Netie and the things marked only for them",
         "- copies in backups made outside this app",
         "",
         f"Passwords, keys and card numbers found inside the records were covered: {out.covered}. Original files are exactly as they were.",
@@ -584,8 +584,8 @@ def export_person(data_dir: Path, person: dict[str, Any], me: str, target: Any) 
                 pass
             finally:
                 db.close()
-    note = "Their private threads and the things only for them are included." if person_id == me else (
-        "Their private threads and the things only for them are NOT in this zip: nobody else may read them, the owner included."
+    note = "Their own chats with Netie and the things only for them are included." if person_id == me else (
+        "Their own chats with Netie and the things only for them are NOT in this zip: nobody else may read them, the owner included."
         " They can ask for their own copy only as an owner: a member cannot make this export yet."
     )
     out.zip.writestr("README.txt", f"What this app holds on {name}.\n{note}\nRecords are found by the name written on them.\n")
@@ -683,7 +683,7 @@ NOT_THERE = [
 
 def who_sees(people: list[dict[str, Any]]) -> dict[str, Any]:
     roles = [
-        {"role": "Owner", "sees": "everything shared, money, the activity log, and this page. Not other people's private threads."},
+        {"role": "Owner", "sees": "everything shared, money, the activity log, and this page. Not other people's own chats with Netie."},
         {"role": "Member", "sees": "shared work, and by default money and the activity log. The owner can switch either off."},
         {"role": "Viewer", "sees": "shared work, read only. No money and no activity log unless the owner switches them on."},
     ]

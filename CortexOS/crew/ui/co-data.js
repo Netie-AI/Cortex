@@ -27,7 +27,7 @@
       who.people.length > 0 && h("p", {}, h("a", { href: "/signin#account" }, "Change who sees money, and 2-step sign-in")));
   }
   function all(d) {
-    return section("Export everything", "One zip: every record as CSV and JSON, and the original files. No passwords or keys. Other people's private threads stay out.",
+    return section("Export everything", "One zip: every record as CSV and JSON, and the original files. No passwords or keys. Other people's own chats with Netie stay out.",
       h("details", { class: "data-more" }, h("summary", {}, "What is not in it"), lines(d.left_out)));
   }
   function person(d) {
@@ -38,7 +38,7 @@
       out.replaceChildren(); const id = pick.value; if (!id) return;
       const got = await api(`/data/people/${encodeURIComponent(id)}`); if (pick.value !== id) return;
       const what = (x) => x.what + (x.count ? `: ${x.count}` : "") + (x.messages ? ` (${x.messages} messages)` : "");
-      out.append(h("p", {}, download(`/crew/data/people/${encodeURIComponent(id)}/export`, `Download ${got.name}'s data`)), id !== d.me && h("p", { class: "mute small" }, "Their private threads are not in your copy of it."),
+      out.append(h("p", {}, download(`/crew/data/people/${encodeURIComponent(id)}/export`, `Download ${got.name}'s data`)), id !== d.me && h("p", { class: "mute small" }, "Their own chats with Netie are not in your copy of it."),
         h("h3", {}, "If you delete this person"), h("h4", {}, "Goes"), lines(got.goes.map(what)), h("h4", {}, "Stays"), lines(got.stays.map((x) => [what(x), h("small", {}, " Because " + x.why + ".")])), got.notes.map((n) => h("p", { class: "mute small" }, n)));
       if (!others.some((p) => p.id === id)) { out.append(h("p", { class: "mute" }, "You cannot delete yourself. Another owner can do it.")); return; }
       const err = h("p", { class: "err", role: "alert" }), typed = h("input", { id: "dataName", class: "input", autocomplete: "off", oninput: () => { go.disabled = typed.value.trim() !== got.name.trim(); } });
