@@ -226,12 +226,18 @@ class Board:
             if m["role"] == "tool" and m.get("agent_id") in of:
                 key, way = of[m["agent_id"]]
                 line = team_room.step_line(*team_room._tool(m))
-                out.setdefault(key, []).append({"at": m["created_at"], "text": f"{way}: {_low(line)}" if way else line, "bad": bool(team_room._FAILED.match(str(m["content"] or "")))})
+                one = {"at": m["created_at"], "text": f"{way}: {_low(line)}" if way else line, "bad": bool(team_room._FAILED.match(str(m["content"] or "")))}
+                rows = out.setdefault(key, [])
+                if rows and (rows[-1].get("same"), rows[-1]["bad"]) == (one["text"], one["bad"]):  # the same once more is no new line
+                    n = rows[-1]["times"] + 1
+                    rows[-1] |= {"at": one["at"], "times": n, "text": f"{one['text']}, {n} times"}
+                else:
+                    rows.append({**one, "same": one["text"], "times": 1})
             elif m["role"] == "user" and m.get("to_agent_id") in of:
                 said = team_room._said(m["content"])[0]
                 key, _way = of[m["to_agent_id"]]
                 out.setdefault(key, []).append({"at": m["created_at"], "text": said if m["id"] in hidden else f"You said: {said}", "bad": False})
-        return out
+        return {key: [{k: r[k] for k in ("at", "text", "bad")} for r in rows] for key, rows in out.items()}
 
     # -- the result, and what can be done ---------------------------------------------------------------------
 

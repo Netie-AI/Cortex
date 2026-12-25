@@ -137,15 +137,14 @@
     get many() { const v = this.view; return !this.thread && !!v && v.people.some((n) => n !== v.me.name); }
     get busy() { return !!(this.view?.doing || this.own.some((m) => m.asks && m.state !== "failed")) && !this.halted; }
     can() { return [Co.jobs && { title: "Make a job", what: "A plan first, then a few helpers at once", icon: "board", run: () => { const t = this.say.value.replace(/^\/\S*\s*/, ""); this.write.fill(""); Co.jobs.make(t, { room: this.view?.space_id || "" }); } }].filter(Boolean); }
-    async load() {
-      if (this.busy_) { this.again = true; return; }
-      this.busy_ = true;
+    /* One reading at a time. Who asks while one runs gets the next one: it holds what is true from now on, and nobody goes on without a room. */
+    load() { return this.busy_ ? this.next_ ??= this.busy_.catch(() => {}).then(() => { this.next_ = null; return this.load(); }) : this.busy_ = this.read().finally(() => { this.busy_ = null; }); }
+    async read() {
       try {
         const v = await api("/netie/room" + (this.thread ? "?thread=" + enc(this.thread) : "")), had = this.view, knew = new Set((had?.messages || []).map((m) => m.id)), fresh = v.messages.filter((m) => m.kind !== "note" && !m.me && (had ? !knew.has(m.id) : v.seen && m.seq > v.seen)); this.view = v; if (!v.doing) this.words = "";
         if (fresh.length && !this.mark && (!had || document.hidden || !(this.log.pinned || this.log.waits))) this.mark = fresh[0].id; if (had && !this.log.pinned) this.log.fresh += fresh.length; this.draw();
         if (!had) { const at = this.mark && this.lines.get("new")?.el; if (at && !this.small) this.log.show(at); else this.log.follow(); } else if (fresh.length && this.log.pinned) { this.log.tail = this.lines.get(fresh[0].id)?.el; this.log.settle(); } this.changed?.(v); this.saw();
       } catch (e) { if (!this.view) throw e; }
-      finally { this.busy_ = false; if (this.again) { this.again = false; this.load(); } }
     }
     saw() { const v = this.view; if (!v || document.hidden || !this.log.box.isConnected || !(this.log.pinned || this.log.atEnd()) || (this.told || 0) >= v.seq || v.seen >= v.seq || this.T.viewer()) return; this.told = v.seq; post_(`/bots/${enc(v.space_id)}/seen`, { seq: v.seq }).catch(() => {}); }
     show(id) { const el = document.getElementById(id)?.closest(".say-in > *"); if (el) this.log.show(el); }

@@ -3,7 +3,7 @@
    hands over (#/jobs?new=...). The contract is docs/SUITE.md. The other apps show the same menu with packages/netie_bar/netie-bar.js.
 
    Co.suite.menu()           lines for Look.menu, the apps first
-   Co.suite.url(id, path)    the address of another app, by the name this person came in by; "" when it is not in the list
+   Co.suite.url              (id, path): the address of another app, by the name this person came in by; "" when it is not in the list
    Co.suite.care()           a section for the Care page, for an owner */
 (() => {
   const { h, btn, api, svg } = Co;

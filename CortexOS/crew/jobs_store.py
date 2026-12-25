@@ -8,13 +8,19 @@ worked out from this in ``jobs.py``; nothing in here decides anything.
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
+import threading
 import uuid
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from CortexOS.crew import sqlite_columns
+
+log = logging.getLogger(__name__)
 
 #: Where a job is. The states of the page (``jobs.STATES``) come from this and from its steps.
 PLANNING, PLAN, GOING, READY, DONE, STOPPED = "planning", "plan", "going", "ready", "done", "stopped"
@@ -73,16 +79,44 @@ def _sets(what: Mapping[str, Any]) -> tuple[str, list[Any]]:
 
 
 class JobStore:
+    """The file is opened when somebody first needs it, not when the app starts, so one that is damaged or in use closes Jobs and nothing
+    else. Whoever comes next tries again. A file of an earlier version gets what it lacks."""
+
     def __init__(self, path: Path) -> None:
-        self.path = path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with self.db() as db:
-            db.execute("PRAGMA journal_mode = WAL")
-            db.executescript(_SCHEMA)
+        self.path, self._ready, self._first = path, False, threading.Lock()
+
+    def usable(self) -> bool:
+        """Whether there is a file to work with."""
+        try:
+            self._prepare()
+        except sqlite3.Error:
+            return False
+        return True
+
+    def _prepare(self) -> None:
+        with self._first:
+            if self._ready:
+                return
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                raise sqlite3.OperationalError(str(exc)) from exc
+            db = sqlite3.connect(self.path, timeout=3, isolation_level=None)
+            try:
+                db.execute("PRAGMA journal_mode = WAL")
+                if added := sqlite_columns.grow(db, _SCHEMA):
+                    log.info("jobs: a file of an earlier version now has %s", ", ".join(added))
+                db.executescript(_SCHEMA)
+                for table in ("jobs", "steps", "tries", "notes"):  # a file can open and still be broken further in
+                    db.execute(f"SELECT * FROM {table} LIMIT 1").fetchone()  # noqa: S608 - the names stand above
+            finally:
+                db.close()
+            self._ready = True
 
     @contextmanager
     def db(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
         """One connection for each use. ``write`` holds the file from the first look to the last word."""
+        self._prepare()
         db = sqlite3.connect(self.path, timeout=15, isolation_level=None)
         db.row_factory = sqlite3.Row
         try:
@@ -97,6 +131,9 @@ class JobStore:
                 raise
             if write:
                 db.execute("COMMIT")
+        except sqlite3.DatabaseError:
+            self._ready = False  # somebody may have put another file there. It is looked at anew before the next use
+            raise
         finally:
             db.close()
 
@@ -125,6 +162,12 @@ class JobStore:
         """Every job in one of these stages, whoever it belongs to: for the code that leads them, never for a page."""
         with self.db() as db:
             return [_row(r) for r in db.execute(f"SELECT * FROM jobs WHERE gone = 0 AND stage IN ({', '.join('?' * len(stages))}) ORDER BY made_at, rowid", stages)]  # noqa: S608 - only question marks
+
+    def in_room(self, room: str) -> dict[str, Any] | None:
+        """The job that this room belongs to."""
+        with self.db() as db:
+            row = db.execute("SELECT * FROM jobs WHERE room = ?", (room,)).fetchone()
+        return _row(row) if row else None
 
     def set(self, job_id: str, **what: Any) -> None:
         names, values = _sets({"changed_at": now(), **what})

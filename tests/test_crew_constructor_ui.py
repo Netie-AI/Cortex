@@ -255,10 +255,29 @@ def test_a_phone_puts_things_on_the_canvas(page: Any) -> None:
     flow = flow_make.current().new(constructor.body_for({"thing": "t-order"}, constructor.peek()), ME)
     page.go("constructor/" + flow["id"], ".fw-card")
     assert page.evaluate(MEASURE) == []
-    page.get_by_role("button", name="Put something on the canvas").click()
+    page.get_by_role("button", name="Add a step").click()
     page.locator("dialog .cr-rail li button", has_text="Customer").first.click()
     page.get_by_role("menuitem", name="Put it on the canvas").click()
     page.until("document.querySelectorAll('.fw-card').length === 5")
+
+
+@pytest.mark.parametrize("page", [("phone", "light"), ("laptop", "dark")], indirect=True)
+def test_the_title_comes_first_and_one_button_is_green(page: Any) -> None:
+    """Crew issue #11: no sentence under the title and a part of the page is not as big as the page; one piece of work
+    has its title level with the bar on a laptop, and on a phone the title before Add a step; one green button."""
+    green = "[...document.querySelectorAll('#page .btn--main')].filter((b) => b.checkVisibility()).map((b) => b.textContent)"
+    page.go()
+    assert page.locator("#page .head .lead").count() == 0 and page.locator("#page .head a.btn").inner_text() == "All flows"
+    assert page.evaluate("getComputedStyle(document.querySelector('.cr-part > header h2')).fontSize") == "14px"
+    assert page.evaluate(green) == ["Draw it"]
+    flow = flow_make.current().new(constructor.body_for({"thing": "t-order"}, constructor.peek()), ME)
+    page.go("constructor/" + flow["id"], ".fw-card")
+    assert page.evaluate(green) == ["Keep it"]
+    if page.viewport_size["width"] < 760:
+        order = page.evaluate("(() => { const t = document.querySelector('.fw-top h1'), b = [...document.querySelectorAll('.cr-more .btn')].find((x) => x.textContent === 'Add a step'); return [!!b, b && t.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? 'after' : 'before', b && Math.round(b.getBoundingClientRect().height)]; })()")
+        assert order == [True, "after", 44], order
+    else:
+        assert page.evaluate("Math.round(document.querySelector('.fw-top h1').getBoundingClientRect().top)") < 60
 
 
 def test_somebody_who_may_only_look(page: Any, monkeypatch: pytest.MonkeyPatch) -> None:

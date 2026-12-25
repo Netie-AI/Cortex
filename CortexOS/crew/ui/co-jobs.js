@@ -10,7 +10,9 @@
      Co.jobs.make(text, {files, mode, room, about})   opens Jobs with the box filled. Nothing starts. Without a text the
                                      box is opened as it was left, for a plus or a "New job"
      Co.jobs.next()                  goes to the next thing that needs this person, or says "All clear"
-     Co.jobs.on(fn)                  fn({id, state}) when the bell rings, fn({}) when anything may have changed; gives back how to stop
+     Co.jobs.on(fn)                  fn({id, state}) when the bell rings, fn({}) when anything may have changed, fn({back: true}) when
+                                     somebody looks at the app again or the line to the server was broken; gives back how to stop. It is one bell for the whole app: open
+                                     no second one. It rings at each thing a helper does, so ask for little then
 
    The same marks stand on a card, at the head of a job and in its plan: the plan is the progress. A tick is earned. A step has
    it from the checker, a job only from the person. What a helper, a file or another app wrote goes in as text nodes only. */
@@ -88,16 +90,21 @@
   const SEEN = "netie:jobs-seen", seen = { all() { try { return JSON.parse(localStorage.getItem(SEEN) || "{}"); } catch { return {}; } }, has: (j) => (seen.all()[j.id] || "") >= (j.changed_at || ""), add(j) { if (seen.has(j)) return; try { localStorage.setItem(SEEN, JSON.stringify(Object.fromEntries([...Object.entries(seen.all()).filter(([k]) => k !== j.id).slice(-150), [j.id, j.changed_at]]))); } catch { /* a private window */ } } };
 
   /* ---- one bell for the whole page. Nothing is asked while the page is hidden ---- */
-  const EARS = new Set(); let bell = null, slow = 0, wait = 1000;
+  const EARS = new Set(); let bell = null, slow = 0, wait = 1000, missed = false;
   const ring = (x) => { for (const fn of [...EARS]) fn(x); };
   function tune() {
     const want = EARS.size > 0 && !doc.hidden; if (!want) { bell?.close(); bell = null; clearInterval(slow); slow = 0; return; } if (bell) return;
-    const mine = bell = new EventSource("/crew/jobs/events"); slow ||= setInterval(() => ring({}), 25000);   /* in case the bell broke */
-    mine.addEventListener("job", (e) => { let x = {}; try { x = JSON.parse(e.data); } catch { /* then everything is looked at */ } ring(x); }); mine.addEventListener("resync", () => ring({})); mine.onopen = () => { wait = 1000; };
-    mine.onerror = () => { if (bell !== mine) return; mine.close(); bell = null; setTimeout(tune, wait); wait = Math.min(wait * 2, 30000); };
+    let rang = false; const born = performance.now(), mine = bell = new EventSource("/crew/jobs/events"); slow ||= setInterval(() => ring({}), 25000);   /* in case the bell broke */
+    mine.addEventListener("job", (e) => { let x = {}; try { x = JSON.parse(e.data); } catch { /* then everything is looked at */ } ring(x); }); mine.addEventListener("resync", () => ring({}));
+    /* What happened before the line stood was heard by nobody. When it took a while, or was broken, everybody looks once. */
+    mine.onopen = () => { rang = true; wait = 1000; if (missed) ring({ back: true }); else if (performance.now() - born > 200) ring({}); missed = false; };
+    /* A line that broke, or a server that is just starting, is tried again. Who may not hear jobs at all does not knock again and again:
+       the bell gives no reason when it is refused, so the same address is asked once for its answer. */
+    mine.onerror = async () => { if (bell !== mine) return; missed = true; const shut = !rang && mine.readyState === 2; mine.close(); bell = null; if (shut && await refused()) return; setTimeout(tune, wait); wait = Math.min(wait * 2, 30000); };
   }
+  async function refused() { const stop = new AbortController(); try { return (await fetch("/crew/jobs/events", { signal: stop.signal })).status === 403; } catch { return false; } finally { stop.abort(); } }
   const on = (fn) => { EARS.add(fn); tune(); return () => { EARS.delete(fn); tune(); }; };
-  doc.addEventListener("visibilitychange", () => { tune(); if (!doc.hidden && EARS.size) ring({}); });
+  doc.addEventListener("visibilitychange", () => { tune(); if (!doc.hidden && EARS.size) ring({ back: true }); });
 
   /* ---- a job as a card ---- */
   const at = (j) => "#/" + (j.open || "jobs/" + enc(j.id)), CHANGED = "The plan changed. This is the new one.", TOLD = new Map();
@@ -117,7 +124,7 @@
       if (typeof job === "string") { this.name.href = "#/jobs/" + enc(job); put(this.name, "A job"); this.load(); } else this.put(job);
       if (live) { this.born = Date.now(); LIVE.add(this); deaf ||= on(heard); }
     }
-    async load() { try { this.put(await api("/jobs/" + enc(this.id))); } catch (e) { if (e.status === 404) this.el.remove(); } }
+    async load() { try { const n = this.pressed, j = await api("/jobs/" + enc(this.id)); if (n !== this.pressed) return this.load(); this.put(j); } catch (e) { if (e.status === 404) this.el.remove(); } }
     put(j) {
       this.job = j; this.el.dataset.st = j.state; this.name.href = at(j); put(this.name, j.title).title = j.title; put(this.now, says(j)); put(this.time, stamp(j));
       part(this.tags, [j.mode, j.private, j.kind], () => [j.mode === "race" && h("span", { class: "chip" }, "Race"), j.kind !== "job" && h("span", { class: "chip" }, Co.sentence(j.kind)), j.private && h("span", { class: "jb-lock", role: "img", "aria-label": "Only you see this", title: "Only you see this" }, icon("lock"))]);
@@ -127,7 +134,7 @@
     /* The one thing to press now. A job that runs by itself has none. */
     press(j) {
       const go = (text, cls = "") => h("a", { class: "btn " + cls, href: at(j), "data-k": "do" + j.id, "aria-label": `${text}: ${j.title}` }, text); if (viewer()) return null;
-      const run = (text, fn) => h("button", { type: "button", class: "btn", "data-k": "do" + j.id, "aria-label": `${text}: ${j.title}`, onclick: (e) => { const b = e.currentTarget; b.disabled = true; Co.act(fn).finally(() => { b.disabled = false; }); } }, text), now = (got) => { this.put(got); this.changed?.(got); };
+      const run = (text, fn) => h("button", { type: "button", class: "btn", "data-k": "do" + j.id, "aria-label": `${text}: ${j.title}`, onclick: (e) => { const b = e.currentTarget; b.disabled = true; Co.act(fn).finally(() => { b.disabled = false; }); } }, text), now = (got) => { this.pressed = (this.pressed || 0) + 1; this.put(got); this.changed?.(got); };
       if (j.state === "plan" && j.can?.start) return run("Start", () => begin(j, now)); if (wayOn(j)) return run(wayOn(j), async () => now(await goOn(j)));
       return j.state === "needs_you" ? go("Answer", "btn--ask") : j.state === "ready" || (j.state === "failed" && !seen.has(j)) ? go("Look") : null;
     }
@@ -142,13 +149,13 @@
   const next = () => Co.act(async () => { const x = await following(kit.here?.id); if (x) Co.go(x.open); else Co.said("All clear"); });
 
   /* ---- what the box holds, before it is sent. Any page can fill it, and nothing starts by that ---- */
-  const EMPTY = () => ({ text: "", files: [], mode: "team", room: "", about: "", way: null, focus: false }), DRAFT = EMPTY();
+  const EMPTY = () => ({ text: "", files: [], mode: "team", room: "", about: "", way: null, hand: null, focus: false }), DRAFT = EMPTY();
   function make(text = "", { files = [], mode = "team", room = "", about = "", way = null } = {}) { if (text || files.length) Object.assign(DRAFT, EMPTY(), { text: String(text).slice(0, 4000), files: files.map((f) => ({ ...f })), mode, room, about, way }); DRAFT.focus = true; if (!kit.here?.refill?.()) Co.go("jobs"); }
 
   /* here: what stands on the page of Jobs, the list or one job, while it is open */
   const kit = { here: null, hear: (read_at) => { skew = ms(read_at) - Date.now(); }, phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn };
   Co.jobs = { state: stateOf, line, next, on, make, WORD, kit };
-  for (const [k, t] of [["J", "The next one"], ["K", "The one before"], ["Enter", "Open it"], ["S", "Start"], ["A", "Answer"], ["C", "Comment"], ["N", "The next that needs you"], ["B", "Board or list"]]) Look.key(k, t, null, "Jobs");
+  for (const [k, t] of [["J", "The next one"], ["K", "The one before"], ["Enter", "Open it"], ["S", "Start"], ["A", "Answer"], ["C", "Comment"], ["B", "Board or list"]]) Look.key(k, t, null, "Jobs");
   /* The pages are fetched while nothing else happens, so the first press on Jobs does not wait for them. */
   addEventListener("load", () => setTimeout(() => (globalThis.requestIdleCallback || setTimeout)(() => Co.load?.("jobs").catch(() => {})), 2500), { once: true });
 })();

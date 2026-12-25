@@ -967,4 +967,7 @@ def test_the_app_pages_learn_who_is_signed_in_only_when_it_is_on(env: pytest.Mon
 
 def test_install_is_what_covers_the_app(env: pytest.MonkeyPatch, tmp_path: Path) -> None:
     env.setattr(signin_routes, "install", lambda app, crew: None)
-    assert TestClient(make(tmp_path)).get("/crew/bots").status_code == 200
+    open_ = TestClient(make(tmp_path))
+    assert open_.get("/crew/spaces").status_code == 200
+    # a page that shows each person their own things asks for the person itself, so it stays shut even then
+    assert open_.get("/crew/bots").status_code == 401

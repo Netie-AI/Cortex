@@ -275,6 +275,34 @@ def test_every_page_with_hostile_words(browser: Any, serve: Any) -> None:  # noq
     p.close()
 
 
+GREEN = "[...document.querySelectorAll('.stk .btn--main')].filter((b) => b.checkVisibility()).map((b) => b.textContent)"
+TITLE = "(() => { const t = [...document.querySelectorAll('.stk-top h1')].find((e) => e.checkVisibility() && e.getBoundingClientRect().width > 1), bar = document.getElementById('barName'); return t ? t.textContent : document.body.classList.contains('has-title') && bar.checkVisibility() && getComputedStyle(bar).opacity === '1' ? bar.textContent : null; })()"
+
+
+def test_one_green_button_and_the_title_on_every_part(browser: Any, serve: Any) -> None:  # noqa: F811
+    """Crew issue #11: Ask, Pick it and Write to them were green beside Write a move; Items, Orders, To buy and Moves had no title."""
+    stock.start_try("person")
+    p = Page(browser, serve.state.base, viewport={"width": 1440, "height": 900}).shelves()
+    for path in ("stock", "stock/items", "stock/orders", "stock/buy", "stock/moves"):
+        p.ask(f"location.hash = '#/{path}'")
+        time.sleep(0.6)
+        assert p.ask(GREEN) == ["Write a move"], path
+        assert p.ask(TITLE) == "Warehouse", path
+    p.close()
+    p = Page(browser, serve.state.base, viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True).shelves()
+    small = p.ask("[...document.querySelectorAll('.stk-modes button, .stk-legend button, .stk-tools button')].filter((b) => b.checkVisibility()).map((b) => b.getBoundingClientRect()).filter((r) => r.width < 44 || r.height < 44).length")
+    assert small == 0
+    for path in ("stock/items", "stock/orders"):
+        p.ask(f"location.hash = '#/{path}'")
+        time.sleep(0.6)
+        assert p.ask(TITLE) == "Warehouse", path
+    p.close()
+    p = Page(browser, serve.state.base, "stock/items", viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    p.until("!!document.querySelector('.stk-grid')")
+    assert p.ask(TITLE) == "Warehouse", "opened straight on Items the bar is a way back, so the page says where it is"
+    p.close()
+
+
 @pytest.mark.parametrize("size", [(390, 844), (1366, 650), (1920, 1080)])
 def test_nothing_is_small_or_cut(browser: Any, serve: Any, size: tuple[int, int]) -> None:  # noqa: F811
     stock.start_try("person")

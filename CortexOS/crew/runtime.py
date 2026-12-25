@@ -199,7 +199,8 @@ class Led(Protocol):
     """Code that leads a run in place of the Manager's model (``start_led``): a job, with its plan and its checker.
 
     The helpers are the same ones, with the same approvals, token limit, stop and files. What is asked here is only what
-    differs from a chat: which tools a helper gets, where it works, and how long an approval waits.
+    differs from a chat: which tools a helper gets, where it works, how long an approval waits, and whether a helper that is about
+    to end with ``text`` still owes something: the words to say to it, and the one tool it gets now, or "" for all it has.
     """
 
     #: Model calls the whole run may make.
@@ -209,9 +210,11 @@ class Led(Protocol):
 
     async def drive(self, ctx: RunContext, lead: dict[str, Any]) -> None: ...
     def fit(self, specs: list[dict[str, Any]], row: dict[str, Any]) -> list[dict[str, Any]]: ...
+    def reach(self, row: dict[str, Any], name: str) -> bool: ...
     def desk(self, agent_id: str) -> Path | None: ...
     def patience(self, tool: str) -> float | None: ...
     def hear(self, row: dict[str, Any], name: str, args: dict[str, Any]) -> tuple[str, bool] | None: ...
+    async def owes(self, row: dict[str, Any], text: str) -> tuple[str, str] | None: ...
     def over(self, status: str) -> None: ...
 
 
@@ -1232,6 +1235,10 @@ class CrewRuntime:
         )
         self.bus.emit(space_id, "message", {"message": msg})
 
+    def off_for(self, space_id: str) -> frozenset[str]:
+        """What is switched off for the lead of this room."""
+        return _grants(self.ensure_manager(space_id))[1] or frozenset()
+
     def leads(self, run_id: str) -> bool:
         """Whether somebody still leads this run."""
         ctx = self._runs.get(run_id)
@@ -1756,6 +1763,7 @@ class CrewRuntime:
         ended = ""
         blank_asked = False
         upstream = model
+        must: dict[str, Any] = {}  # the one tool that whoever leads by code still has to get, and whether the provider is told so
         # Checkpoints: the Manager records each model tool request and each
         # finished tool, so a killed run resumes after the last finished one.
         step_no = 0
@@ -1809,14 +1817,18 @@ class CrewRuntime:
 
                 stream_cb = _cb
 
-            result = await self._ask(
-                model,
-                messages,
-                tools=self._toolspecs(is_manager, row),
-                api_base=api_base,
-                timeout=self.settings.llm_timeout_s,
-                stream_cb=stream_cb,
-            )
+            specs = self._toolspecs(is_manager, row)
+            if must:
+                specs = [s for s in specs if s["function"]["name"] == must["name"]]
+            how = {"tools": specs, "api_base": api_base, "timeout": self.settings.llm_timeout_s, "stream_cb": stream_cb}
+            if must.get("say"):
+                try:
+                    result = await self._ask(model, messages, **how, tool=must["name"])
+                except LLMError:  # not every provider can be told which tool to call. Then the words have to do
+                    must["say"] = False
+                    result = await self._ask(model, messages, **how)
+            else:
+                result = await self._ask(model, messages, **how)
             if result.model:
                 upstream = result.model
             if result.prompt_tokens is None and result.completion_tokens is None:
@@ -1859,6 +1871,11 @@ class CrewRuntime:
                 continue
 
             text = result.text.strip()
+            if ctx.led is not None and (owed := await ctx.led.owes(row, text)) is not None:
+                # Asked for here, where all that it has read still stands: one more call, and not one more helper.
+                messages += [*([{"role": "assistant", "content": text}] if text else []), {"role": "user", "content": owed[0]}]
+                must = {"name": owed[1], "say": True} if owed[1] else {}
+                continue
             if said_nothing(text) and bots.customer_mode():
                 # A model that ends on nothing, or on a call written as words, is told so twice before the person hears about it.
                 if asked_again < 2:
@@ -2127,7 +2144,10 @@ class CrewRuntime:
                 }
             )
         for go_on in self.after_restart:
-            go_on()
+            try:
+                go_on()
+            except Exception:  # one part that cannot go on must not keep the app from starting
+                log.exception("crew: a part could not go on after the start")
         return out
 
     # -- tools -------------------------------------------------------------
@@ -2658,12 +2678,12 @@ class CrewRuntime:
         name, args = tc.name, tc.args
         if bots.customer_mode():
             # Offered is not the only way in: a model can write any name.
-            if name not in {s["function"]["name"] for s in self._toolspecs(is_manager, row)}:
+            if name not in {s["function"]["name"] for s in self._toolspecs(is_manager, row)} and not (ctx.led is not None and ctx.led.reach(row, name)):
                 return "DENIED: this helper does not have that tool"
         allowed, denied = _grants(row)
         if bots.customer_mode() and not is_manager:
             # What the person switched off for a helper stays off for everybody it brings in.
-            denied = (denied or frozenset()) | (_grants(self.ensure_manager(ctx.space_id))[1] or frozenset())
+            denied = (denied or frozenset()) | self.off_for(ctx.space_id)
         if name in self._mcp_names:
             server, real_tool = self._mcp_names[name]
             client = self.mcp.clients.get(server)

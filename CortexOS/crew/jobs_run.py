@@ -31,6 +31,7 @@ from CortexOS.crew import (
     helper_chat,
     jobs_check,
     jobs_plan,
+    jobs_tools,
     outputs,
     prompts,
     questions,
@@ -81,8 +82,8 @@ WAYS = {
     "Careful": "Look at all there is before you write. Look up every figure and every name twice.",
     "Clear": "Think of the person who has one minute to read it. The most important thing first, in plain words.",
 }
-#: A job hands over by files. Its helpers do not write to each other, and what they would note is gone with the room.
-NOT_IN_A_JOB = frozenset({"send_to_agent", "ask_agent", "broadcast", "wait_for_replies", "remember", "recall", "forget"})
+#: A job hands over by files. Its helpers do not write to each other, what they would note is gone with the room, and a step ends with its reply.
+NOT_IN_A_JOB = frozenset({"send_to_agent", "ask_agent", "broadcast", "wait_for_replies", "remember", "recall", "forget", "finish"})
 
 NOT_CHECKED = "The checker did not finish, so nobody has checked this."
 NO_PICK = "The judge did not pick one. Compare them and pick yourself."
@@ -133,6 +134,9 @@ class Run:
         self.waited_for = asyncio.Event()
         self.sees: dict[str, dict[str, bool]] = {}  # checker or judge -> what it has to open, and whether it did
         self.heard: dict[str, dict[str, Any]] = {}  # checker or judge -> what it said in the fields of its tool
+        self.told: set[str] = set()  # whoever was told, since its last brief, what it still owes
+        self.could: dict[str, set[str]] = {}  # helper -> every tool it may use
+        self.has: dict[str, set[str]] = {}  # helper -> what it has beside its desk: what it began with, and what it took out since
         self.last: dict[str, tuple[str, dict[str, Any]]] = {}  # helper -> its last tool, for the line on the page
         self.thinking, self.reading, self.busy = 0, 0, 0.0
 
@@ -181,14 +185,31 @@ class Run:
         self.nudge.set()
 
     def fit(self, specs: list[dict[str, Any]], row: dict[str, Any]) -> list[dict[str, Any]]:
-        """What this helper is offered. A checker and a judge only read; the lead of a job has no hands at all."""
-        part = str(row.get("capability") or "")
-        if part in {jobs_check.CHECK, jobs_check.JUDGE}:
-            own = jobs_check.VERDICT_SPEC if part == jobs_check.CHECK else jobs_check.PICK_SPEC
-            return [*(s for s in specs if s["function"]["name"] in jobs_check.READS), own]
+        """What this helper is offered: its desk, what it has beside it, and a way to the rest (``jobs_tools.py``). A checker and a judge
+        only read; the lead of a job has no hands at all."""
+        me, part = str(row["id"]), str(row.get("capability") or "")
         if row.get("name") == team_room.LEAD:
             return []
-        return [*(s for s in specs if s["function"]["name"] not in NOT_IN_A_JOB), questions.SPEC]
+        reads, off = part in {jobs_check.CHECK, jobs_check.JUDGE}, self.rt.off_for(self.room)
+        all_ = [s for s in specs if (_name(s) in jobs_check.READS if reads else _name(s) not in NOT_IN_A_JOB) and _name(s) not in off] + ([] if reads else [questions.SPEC])
+        could = self.could[me] = {_name(s) for s in all_}
+        has = jobs_tools.DESK | self.has.get(me, set())
+        own = [jobs_check.VERDICT_SPEC if part == jobs_check.CHECK else jobs_check.PICK_SPEC] if reads else []
+        more = jobs_tools.spec(could - has)
+        return [*(s for s in all_ if _name(s) in has), *([more] if more else []), *own]
+
+    def reach(self, row: dict[str, Any], name: str) -> bool:
+        """A helper names a tool that it was not offered. When it may use it, it has it from now on, with the others of its kind."""
+        me = str(row["id"])
+        if name not in self.could.get(me, set()):
+            return False
+        self.has.setdefault(me, set()).update(jobs_tools.near([name], self.could[me]))
+        return True
+
+    def _used(self, helpers: Iterable[str]) -> set[str]:
+        """The tools that these helpers used so far."""
+        who = set(helpers)
+        return {str((m.get("meta") or {}).get("tool") or "") for m in self.rt.store.list_messages(self.room, limit=100_000) if m["role"] == "tool" and m.get("agent_id") in who} - {""}
 
     def desk(self, agent_id: str) -> Path | None:
         """Everybody but the lead has a folder of its own. So nobody in the room can reach what is kept on the shelf."""
@@ -200,6 +221,10 @@ class Run:
     def hear(self, row: dict[str, Any], name: str, args: dict[str, Any]) -> tuple[str, bool] | None:
         """The checker and the judge speak through a tool with fields, and only here. Nothing they write is read for a verdict."""
         me = str(row["id"])
+        if name == jobs_tools.MORE:
+            come, told = jobs_tools.take(args, self.could.get(me, set()) - jobs_tools.DESK - self.has.get(me, set()))
+            self.has.setdefault(me, set()).update(come)
+            return told, False
         self.last[me] = (name, args)
         see = self.sees.get(me)
         if see is None:
@@ -209,19 +234,46 @@ class Run:
                 if one in see:
                     see[one] = True
             return None
+        shut = self._shut(row)
         if name == jobs_check.VERDICT and row.get("capability") == jobs_check.CHECK:
-            got, told = jobs_check.verdict(args, opened=not see or any(see.values()))
+            got, told = jobs_check.verdict(args, opened=not shut)
         elif name == jobs_check.PICK and row.get("capability") == jobs_check.JUDGE:
-            by_number: dict[int, bool] = {}
-            for one, opened in see.items():
-                n = int(one.split("/", 1)[0])
-                by_number[n] = by_number.get(n, False) or opened
-            got, told = jobs_check.pick(args, numbers=by_number, opened=sum(by_number.values()))
+            numbers = {int(one.split("/", 1)[0]) for one in see}
+            got, told = jobs_check.pick(args, numbers=numbers, opened=len(numbers) - len(shut))
         else:
             return None
         if got is not None:
             self.heard[me] = got
         return told, got is not None
+
+    def _shut(self, row: Mapping[str, Any]) -> list[str]:
+        """What this checker or judge has to open and did not: one file of the result at least, and one of each result for a judge."""
+        see = self.sees[str(row["id"])]
+        parts: dict[str, list[str]] = {}
+        for one in see:
+            parts.setdefault(one.split("/", 1)[0] if row.get("capability") == jobs_check.JUDGE else "", []).append(one)
+        return [names[0] for names in parts.values() if not any(see[n] for n in names)]
+
+    async def owes(self, row: dict[str, Any], text: str) -> tuple[str, str] | None:
+        """A helper is about to end its turn. A checker or a judge that did not use its tool, and whoever made something that code can see to
+        be wrong, is told so where all that it has read still stands. Once for each brief."""
+        me, owed = str(row["id"]), None
+        if me in self.told or me in self.heard:
+            return None
+        if me in self.sees:
+            owed = jobs_check.call_it(jobs_check.VERDICT if row.get("capability") == jobs_check.CHECK else jobs_check.PICK, self._shut(row))
+        elif (key := next((k for k, hands in self.hands.items() if me in hands), "")) and not self._asked(me):
+            _task.set(self.work.get(key))  # this is the helper's own task, and it may have begun for an earlier go at the step
+            seen = await self._look(self._job(), self._step(key), self.files.made(me) | self.files.paths(self._made(me)), text)
+            owed = (jobs_check.not_yet(seen.wrong), "") if seen.wrong else None
+        if owed:
+            self.told.add(me)
+        return owed
+
+    async def _look(self, job: Mapping[str, Any], step: Mapping[str, Any], files: Mapping[str, Path], words: str) -> jobs_check.Look:
+        """What code can see to be wrong with the result of a step."""
+        asked = "\n".join([step["brief"], job["goal"], *self._person_said(step["key"])])
+        return await self._code(jobs_check.look, files, words, out=step["out"], sources=list(self._parts(job, step).values()), asked=asked)
 
     def _opens(self, helper: str, name: str, args: Mapping[str, Any]) -> list[str]:
         """The files that this call looks into. A table is named in the question the way the tool names it."""
@@ -280,6 +332,7 @@ class Run:
         self._on()
         self._sort(self.rt.switch.mailbox(self.lead["id"]).drain())
         self.early.pop(helper["id"], None)  # what it said before this brief is not the answer to it
+        self.told.discard(helper["id"])
         self.ctx.held.discard(helper["id"])  # it was stopped because of something that has changed since
         self.hands.setdefault(key, set()).add(helper["id"])
         try:
@@ -552,11 +605,14 @@ class Run:
             helper = self._hire(step["who"]["name"], jobs_check.STEP, role=own["role"], deny=own["deny"])
             self.db.set_step(self.id, key, agent=helper["id"], fresh=0)
         cut = last is not None and last["state"] == WORKING  # the service stopped in the middle of it
+        if last:
+            self.has.setdefault(helper["id"], set()).update(self._used([helper["id"]]))
         n = last["n"] if last and cut else self.db.open_try(self.id, key, step["who"], helper["id"], last["way"] if last else "")
         if cut and self._asked(helper["id"]):
             return await self._try(step, n, helper, "")
         notes = self.db.open_notes(self.id, key)
         there = await self._code(self.files.lay, helper["id"], self._parts(job, step))
+        self.has.setdefault(helper["id"], set()).update(() if there else jobs_tools.FACTS)
         again = jobs_plan.again(
             reasons=last["checked"]["reasons"] if last and self._back(mine) else [], notes=notes,
             changed=_flat(there) if last and step["changed"] else [], cut=last is not None and last["state"] in {WORKING, STOPPED},
@@ -609,9 +665,8 @@ class Run:
         mine = self._tries_of(step)
         last, back = mine[-1], self._back(mine[:-1])
         files, sources = self.files.paths(last["files"]), self._parts(job, step)
-        said = self._person_said(key)
-        asked = jobs_check.asked_for(f"{step['title']}\n{step['brief']}\nThe file it had to make: {step['out']}", said)
-        seen = await self._code(jobs_check.look, files, last["words"], out=step["out"], sources=list(sources.values()), asked="\n".join([step["brief"], job["goal"], *said]))
+        asked = jobs_check.asked_for(f"{step['title']}\n{step['brief']}\nThe file it had to make: {step['out']}", self._person_said(key))
+        seen = await self._look(job, step, files, last["words"])
         if seen.wrong:
             found: dict[str, Any] | None = {"passed": False, "looked": "", "reasons": seen.wrong}
         else:
@@ -640,8 +695,10 @@ class Run:
 
     async def _ask_checker(self, key: str, files: Mapping[str, Path | bytes], sources: Mapping[str, Path], brief: Callable[[list[str], list[str]], str]) -> dict[str, Any] | None:
         """A new helper with the result and the sources on its desk, and nothing from whoever made it. When it says nothing, one more is asked."""
+        looked_at = self._used(t["agent"] for k, tries in self.db.tries(self.id).items() if key in {"", k} for t in tries)
         for model in (jobs_check.other_model(self._model()), ""):
             helper = self._hire("Checker", jobs_check.CHECK, model=model)
+            self.has[helper["id"]] = jobs_tools.near(looked_at, jobs_check.READS)
             result = _flat(await self._code(self.files.lay, helper["id"], files))
             where = _flat(await self._code(self.files.lay, helper["id"], {f"sources/{name}": path for name, path in sources.items()}))
             if (got := await self._ask_reader(key, helper, brief(result, where), result)) is not None:
@@ -705,13 +762,14 @@ class Run:
             self.db.set_try(self.id, key, n, agent=helper["id"])
         parts = self._parts(job, step)
         there = await self._code(self.files.lay, helper["id"], parts)
+        self.has.setdefault(helper["id"], set()).update(self._used([helper["id"]]) if cut else (), () if there else jobs_tools.FACTS)
         whole = jobs_plan.brief_for(job, step, there=there, before={}, way=WAYS[t["way"]])
         brief = "" if cut and self._asked(helper["id"]) else jobs_plan.again(cut=cut) + whole
         for left in (1, 0):
             if not await self._try(step, n, helper, brief):
                 return
             now_ = next(x for x in self.db.tries(self.id)[key] if x["n"] == n)
-            seen = await self._code(jobs_check.look, self.files.paths(now_["files"]), now_["words"], out=step["out"], sources=list(parts.values()), asked=f"{step['brief']}\n{job['goal']}")
+            seen = await self._look(job, step, self.files.paths(now_["files"]), now_["words"])
             if not seen.wrong:
                 return
             if not left:
@@ -725,6 +783,7 @@ class Run:
         sources = {f"sources/{name}": path for name, path in self._parts(job, step).items()}
         for model in (jobs_check.other_model(self._model()), ""):
             helper, results = self._hire("Judge", jobs_check.JUDGE, model=model), {}
+            self.has[helper["id"]] = jobs_tools.near(self._used(t["agent"] for t in good), jobs_check.READS)
             for t in good:
                 laid = {f"{t['n']}/{name}": path for name, path in self.files.paths(t["files"]).items()}
                 results[t["n"]] = _flat(await self._code(self.files.lay, helper["id"], laid))
@@ -738,6 +797,7 @@ class Run:
 
     async def _end(self) -> None:
         """What the person reads first, and a last look at the whole."""
+        self._on()
         job, steps = self._job(), self.db.steps(self.id)
         if len(steps) == 1:  # the one step is the whole, and it was checked
             self.db.move(self.id, [GOING], READY, why="", ended_at=now())
@@ -801,6 +861,10 @@ class Run:
 
 #: The words of the whole lie on the last checker's desk under this name.
 ANSWER = "answer.md"
+
+
+def _name(spec: Mapping[str, Any]) -> str:
+    return str(spec["function"]["name"])
 
 
 def _flat(there: Mapping[str, list[str]]) -> list[str]:
