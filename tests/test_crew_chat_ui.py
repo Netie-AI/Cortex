@@ -528,11 +528,13 @@ def test_a_chat_of_fifteen_hundred_messages_opens_at_once_and_older_ones_come_wi
         page.wait_for_selector(".ms-row")
         visit(page, town, "New start")
     assert min(best) < 300, best
-    page.wait_for_selector(".ms-said")
+    holds(page, "Co.chat.open.few === 0")  # the last ones are drawn first, the others of the sixty a moment later
     assert page.evaluate("[Co.chat.open.all.length, Co.chat.open.log.atEnd()]") == [60, True]
-    held = page.evaluate("""async () => { const log = Co.chat.open.log, all = Co.chat.open.all.length; log.box.scrollTop = 500; await new Promise((k) => setTimeout(k, 60)); const el = log.mark.el, top = el.getBoundingClientRect().top;
-        for (let i = 0; i < 400 && Co.chat.open.all.length === all; i++) await new Promise((k) => setTimeout(k, 25)); await new Promise((k) => requestAnimationFrame(() => requestAnimationFrame(k))); return [Co.chat.open.all.length, Math.abs(el.getBoundingClientRect().top - top)]; }""")
-    assert held[0] == 120 and held[1] < 2
+    # Somebody reads further up. The line in sight is measured when the page knows of it, and again when the older ones stand over it.
+    held = page.evaluate("""async () => { const { log } = Co.chat.open, frame = () => new Promise(requestAnimationFrame); let more = 600;
+        while (log.pinned && more--) { log.box.scrollTop = 500; await frame(); } const { el } = log.mark, top = el.getBoundingClientRect().top, was = Co.chat.open.all.length;
+        while (Co.chat.open.all.length === was && more-- > 0) await frame(); await frame(); await frame(); return [was, Co.chat.open.all.length, Math.abs(el.getBoundingClientRect().top - top)]; }""")
+    assert held[:2] == [60, 120] and held[2] < 2, held
 
 
 LOOK = """() => { window.tops = []; const wire = new MessageChannel();
