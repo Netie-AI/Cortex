@@ -83,3 +83,18 @@ def test_whoever_stays_is_taken_to_what_came_of_it(app: Joined, browser: Any) ->
     page.click(".page--flows .btn--main")
     page.wait_for_selector(".page--flows .fw-card")
     assert page.evaluate("location.hash").startswith("#/flows/")
+
+
+def test_a_panel_that_stays_open_is_filled_again_and_keeps_half_a_sentence(app: Joined, browser: Any) -> None:  # noqa: F811
+    """It learns a moment after the page that others work here too, and is made anew for the own chat. It stayed empty then."""
+    app.say(app.owner, "me", "Which customers pay late?", "Kasturi pays late.")
+    page = Seen(app, browser, app.owner).go("#/tasks", ".page--tasks")
+    page.keyboard.press("Control+j")
+    page.wait_for_selector("#dock >> text=Kasturi pays late.")
+    slow = Slow(page, "/netie/dock")
+    page.reload()
+    page.fill("#dock textarea", "And who pays")
+    slow.asked()
+    slow.go()
+    page.wait_for_selector("#dock >> text=Kasturi pays late.")
+    assert page.input_value("#dock textarea") == "And who pays"
