@@ -329,6 +329,12 @@ def done_for_it(lines: Iterable[str]) -> list[str]:
     return ["", "What was done for it, from the log:", *(f"- {one}" for one in lines)] if lines else []
 
 
+def agreed(lines: Iterable[str]) -> list[str]:
+    """What went out or was done outside. A person said yes to each, and no file can show it."""
+    lines = [f"- {one}" for one in lines]
+    return ["", "What was sent or done outside for it with the person's yes, from the log:", *lines] if lines else []
+
+
 def came_back(reasons: Iterable[str]) -> list[str]:
     lines = [f"- {r}" for r in reasons]
     return ["", "It came back before, for this:", *lines, "Look first whether that is put right now. When it is still what is wrong, say so with again."] if lines else []
@@ -339,7 +345,7 @@ def checker_brief(asked: str, result: list[str], sources: list[str], more: Itera
     return "\n".join(["What was asked for:", asked, "", f"The result: {', '.join(result) or 'no file'}", f"The sources: {', '.join(sources) or 'what the company has, through your tools'}", *more])
 
 
-def whole_brief(goal: str, words: str, result: list[str], sources: list[str], missing: Iterable[str] = ()) -> str:
+def whole_brief(goal: str, words: str, result: list[str], sources: list[str], missing: Iterable[str] = (), more: Iterable[str] = ()) -> str:
     """The last check: what the person will read and open, against what they asked for."""
     lost = [f"- {one}" for one in missing]
     return "\n".join([
@@ -348,6 +354,7 @@ def whole_brief(goal: str, words: str, result: list[str], sources: list[str], mi
         f"The sources: {', '.join(sources) or 'what the company has, through your tools'}",
         "Each part was checked before. Look whether the whole answers the person, whether the words say what the files say, and whether the parts fit each other.",
         *(["This was looked for and could not be found, and that was accepted. The words have to say it:", *lost] if lost else []),
+        *more,
     ])  # fmt: skip
 
 

@@ -225,7 +225,10 @@ def ask_view(row: dict[str, Any], who: str, lead: str = "") -> dict[str, Any]:
     elif tool == "web_out":  # something of the company's own is in it (``jobs_asks.online``)
         from CortexOS.crew import web_find
 
-        title, lines, yes, no = f"{who} wants to {web_find.wants(str(args.get('kind') or ''))}", [str(args.get("text") or ""), *(args.get("holds") or [])], "Let it out", "Keep it here"
+        title, yes, no = f"{who} wants to {web_find.wants(str(args.get('kind') or ''))}", "Let it out", "Keep it here"
+        named = {"search": "Words", "research": "Question"}.get(str(args.get("kind")), "Address")
+        shows = [{"label": named, "text": str(args.get("text") or "")}, {"label": "Why", "text": " ".join(f"{str(h).rstrip('.')}." for h in args.get("holds") or [])}]
+        lines = [f"{s['label']}: {s['text']}" for s in shows]
     elif tool == "computer_out":  # what a page on a computer wants to send (``jobs_asks.on_computer``). The fields are kept with the computer, and only until this is answered
         from CortexOS.crew import computers
 
