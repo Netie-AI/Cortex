@@ -149,7 +149,7 @@
       try {
         const v = await api("/netie/room" + (this.thread ? "?thread=" + enc(this.thread) : ""), this.view ? { cache: "no-store" } : {}), other = this.view && this.view.space_id !== v.space_id; who(v.several, this);
         if (other) { this.lines.clear(); this.cards.clear(); this.view = null; }   /* somebody else came, so "me" is a chat of my own now, or the last one left */
-        const had = this.view, knew = new Set((had?.messages || []).map((m) => m.id)), fresh = v.messages.filter((m) => m.kind !== "note" && !m.me && (had ? !knew.has(m.id) : v.seen && m.seq > v.seen)); this.view = v; if (!v.doing) this.words = ""; this.say.placeholder = this.hint; this.log.box.setAttribute("aria-label", this.title); if (other && this.off) this.hear();
+        const had = this.view, knew = new Set((had?.messages || []).map((m) => m.id)), fresh = v.messages.filter((m) => m.kind !== "note" && !m.me && (had ? !knew.has(m.id) : v.seen && m.seq > v.seen)); this.view = v; if (!v.doing) this.words = ""; this.say.placeholder = this.hint; this.log.box.setAttribute("aria-label", this.title); if (this.off && (other || !had)) this.hear();   /* opened without a line it listened before it knew the room */
         if (fresh.length && !this.mark && (!had || this.came || document.hidden || !(this.log.pinned || this.log.waits))) this.mark = fresh[0].id; this.came = false; if (had && !this.log.pinned) this.log.fresh += fresh.length; this.draw();
         if (!had) { const at = this.mark && this.lines.get("new")?.el; if (at && !this.small) this.log.show(at); else this.log.follow(); } else if (fresh.length && this.log.pinned) { this.log.tail = (this.mark === fresh[0].id && !this.small && this.lines.get("new") || this.lines.get(fresh[0].id))?.el; this.log.settle(); } this.changed?.(v); this.saw();
       } catch (e) { if (!this.view) throw e; }
@@ -354,8 +354,10 @@
     root.append(dockTop(d, reads), about, talk.el); talk.changed = say; say();
     talk.next.el.before(ideas); talk.write.takes(root); talk.drawn = () => { ideas.hidden = talk.busy; }; let on = false;
     talk.say.addEventListener("focus", () => Look.mood === "still" && Look.state("listening")); talk.say.addEventListener("blur", () => Look.mood === "listening" && Look.state(state?.state || "still"));
+    /* Without a line it is tried again for as long as the panel stands open. */
+    const first = () => talk.load().then(() => { if (on && !talk.off) talk.start(); }, (e) => { if (e.status === 0) setTimeout(() => { if (on && !talk.view) first(); }, 3000); });
     dock = { talk, again() { if (on) talk.load().catch(() => {}); }, draw(s) { ideas.replaceChildren(...(talk.say.value ? [] : s.suggestions.map((t) => btn(t, () => talk.send({ text: t, files: [] }), { class: "btn--small" })))); } };
-    return { field: talk.say, opened: () => { if (!on) { on = true; talk.come(); talk.load().then(() => on && talk.start(), () => {}); } pulse(); }, closed: () => { if (on) { on = false; talk.end(); } }, attach: (file) => talk.write.add([file]), context(c) { talk.about(c); about.textContent = c.name ? "About " + c.name : ""; pulse(); }, ask: (t) => talk.write.fill(t) };
+    return { field: talk.say, opened: () => { if (!on) { on = true; talk.come(); first(); } pulse(); }, closed: () => { if (on) { on = false; talk.end(); } }, attach: (file) => talk.write.add([file]), context(c) { talk.about(c); about.textContent = c.name ? "About " + c.name : ""; pulse(); }, ask: (t) => talk.write.fill(t) };
   }
   if (Look.dock) {
     Look.dock.mount(dockSoon); Co.known.then(() => Look.dock.mount(dockPart)); live.on(pulse); setTimeout(pulse, 600); setInterval(() => { if (!document.hidden) pulse(); }, 60000);

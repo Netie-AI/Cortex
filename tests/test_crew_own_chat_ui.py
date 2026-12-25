@@ -426,6 +426,31 @@ def test_what_is_said_before_the_page_listens_is_there_when_it_does(app: Joined,
     olga.until("document.querySelector('.ms-chat .say-in').innerText.includes('Quokka')")
 
 
+@pytest.mark.parametrize("where", ["page", "panel", "thread"])
+def test_what_is_opened_without_a_line_is_read_when_the_line_is_back(app: Joined, win: Any, where: str) -> None:
+    """The first reading failed, and nobody tried again: grey bars until it was shut and opened once more. And then nothing new came in."""
+    write(app, app.owner, "Who pays late?", "Kasturi, 41 days.", thread="me")
+    thread = app.private(app.owner) if where == "thread" else "me"
+    if where == "thread":
+        write(app, app.owner, "Who pays late?", "Kasturi, 41 days.", thread=thread)
+    olga = win(app.owner)
+    page, there = (olga.go("tasks", ".page--tasks"), "#dock") if where == "panel" else (olga.go("messages/netie"), ".ms-chat")
+    page.wait_for_timeout(800)
+    olga.context.set_offline(True)
+    if where == "panel":
+        page.keyboard.press("Control+j")
+    else:
+        page.evaluate("(to) => Co.go(to)", "messages/netie/me" if where == "page" else f"messages/netie/t/{thread}")
+    page.fill(f"{there} textarea", "Written meanwhile")
+    page.wait_for_timeout(900)
+    olga.context.set_offline(False)
+    olga.until(f"document.querySelector('{there} .say-in').innerText.includes('41 days')")
+    assert page.input_value(f"{there} textarea") == "Written meanwhile"
+    page.wait_for_timeout(600)
+    write(app, app.owner, "And who pays early?", "Quokka pays early.", thread=thread)  # on another device
+    olga.until(f"document.querySelector('{there} .say-in').innerText.includes('Quokka')")
+
+
 def test_a_start_that_was_not_told_who_is_here_promises_nothing(app: Joined, win: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     write(app, app.owner, "For me alone", "Quokka.", thread="me")
     write(app, app.ben, "Ann, this is for all of us")
