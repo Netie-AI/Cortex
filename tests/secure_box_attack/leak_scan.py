@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import base64
 import json
+import shutil
 import sqlite3
+import tempfile
 import urllib.parse
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -80,13 +82,25 @@ def scan_path(path: Path, secret: str) -> list[Hit]:
 
 
 def scan_sqlite(path: Path, secret: str) -> list[Hit]:
+    path = Path(path)
+    try:
+        return _scan_tables(path, path, secret)
+    except sqlite3.OperationalError:  # a running browser holds its own files: read a copy, never skip one
+        with tempfile.TemporaryDirectory() as folder:
+            for part in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-journal")):
+                if part.exists():
+                    shutil.copyfile(part, Path(folder) / part.name)
+            return _scan_tables(Path(folder) / path.name, path, secret)
+
+
+def _scan_tables(path: Path, named: Path, secret: str) -> list[Hit]:
     """Every column of every row of every table - not only the file's raw bytes, which a page or an
     index can split the value across."""
     path = Path(path)
     if not path.exists():
         return []
     hits: list[Hit] = []
-    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=1)
     try:
         tables = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type IN ('table','view')").fetchall()]
         for table in tables:
@@ -98,7 +112,7 @@ def scan_sqlite(path: Path, secret: str) -> list[Hit]:
                         continue
                     text = value if isinstance(value, str) else str(value)
                     for enc in _in_bytes(text.encode("utf-8", "replace"), secret):
-                        hits.append(Hit(f"{path}:{table}.{col}", enc))
+                        hits.append(Hit(f"{named}:{table}.{col}", enc))
     finally:
         con.close()
     return hits

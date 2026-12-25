@@ -32,7 +32,7 @@ from typing import Any
 import pytest
 
 from tests.crew_box_site import OTHER, SHOP, TestBox, chromium
-from tests.secure_box_attack import leak_scan, seam
+from tests.secure_box_attack import leak_scan
 from tests.secure_box_attack.availability import CARD_UI, COMPUTER_BOX_FILL, CREW_BOX
 
 FAKE_PASSWORD = "fake-password-for-tests-only-7Qx2Rk"
@@ -284,36 +284,6 @@ class TestRequestLifecycleRefusals:
                 c.close()
 
 
-@needs_whole_box
-class TestWholeFlowNoLeak:
-    """Contract section 8, point 1: a planted fake password through the whole flow, then
-    0 copies in model messages, chat, database files, logs and screenshots."""
-
-    def test_planted_password_leaves_no_trace(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        from CortexOS.crew import secure_box, secure_box_tools
-
-        monkeypatch.setenv("CREW_SIGNIN", "0")
-        messages: list[str] = []
-
-        def ask() -> str:
-            return seam.call_tool(secure_box_tools, "request_secret", {"kind": "password", "site": "shop.test", "reason": "to sign in", "ref": "e1"}, "Attack Helper")
-
-        reply = seam.seam_or_skip(ask, "request_secret")
-        messages.append(str(reply))
-        assert FAKE_PASSWORD not in str(reply)
-        box_log = tmp_path / "box.log"
-        box_log.write_text("opened https://shop.test/login\n", encoding="utf-8")
-        db = tmp_path / "crew" / "crew.db"
-        hits = leak_scan.scan_all(
-            FAKE_PASSWORD,
-            messages=messages,
-            files=[box_log],
-            sqlite_files=[db] if db.exists() else [],
-        )
-        assert hits == [], f"leak found: {[str(h) for h in hits]}"
-        assert secure_box is not None  # imported for its own sake: the module really is there
-
-
 @needs_crew_box
 class TestTakeOverSignInGiveBack:
     """Contract section 8 point 3, leaning on section 7's exact sentence: give-back wakes the
@@ -371,6 +341,7 @@ class TestTakeOverSignInGiveBack:
             (tmp_path / "token").write_text("made-up-" + "token-for-the-tests-0123456789\n")
             monkeypatch.setenv(computers.TOKEN_ENV, str(tmp_path / "token"))
             monkeypatch.setenv("CREW_SIGNIN", "0")
+            monkeypatch.setenv("CREW_AUDIENCE", "customer")  # the computers pages exist only there
             computers.configure(tmp_path / "crew")
 
             crew = SimpleNamespace(settings=SimpleNamespace(data_dir=tmp_path / "crew"))
@@ -382,6 +353,7 @@ class TestTakeOverSignInGiveBack:
             monkeypatch.setattr(computers_routes, "_tell", fake_tell)
             client = TestClient(app, headers={"origin": "http://testserver", "sec-fetch-site": "same-origin", companies.HEADER: companies.current()})
 
+            computers.current().lend("chat1", "Helper", "p-ann")  # a helper has it, as when a person takes over
             listing = client.get("/crew/computers")
             assert listing.status_code == 200, listing.text
             boxes = listing.json()["computers"]
@@ -390,8 +362,7 @@ class TestTakeOverSignInGiveBack:
             assert client.post(f"/crew/computers/{box}/take").status_code == 200
             assert client.post(f"/crew/computers/{box}/give").status_code == 200
 
-            if not told:
-                pytest.skip("computers_routes.give() does not wake the helper yet; lane C's give-back change is not on this branch")
+            assert told, "giving the computer back woke nobody"
             space, text = told[0]
             assert text == "The person gave the computer back. Look at the page."
             assert space  # named, not guessed
@@ -405,66 +376,5 @@ class TestTakeOverSignInGiveBack:
 # ===========================================================================================
 
 
-@needs_card_ui
-class TestPhoneWidthCard:
-    """A real browser at 390 px, against a real (trial) Crew server - never the live one, and
-    never ``:8020``. Uses Playwright the way ``tests/test_crew_shell.py`` already does for the
-    rest of the Crew UI (``pytest.importorskip``, same ``chrome()`` finder); skips cleanly where
-    that is not installed, same as those tests do."""
-
-    def test_card_fits_phone_width_with_no_overflow_and_tappable_buttons(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        api = pytest.importorskip("playwright.sync_api")
-        import uvicorn
-
-        from tests.test_crew_shell import chrome
-
-        path = chrome()
-        if path is None:
-            pytest.skip("no Chrome here")
-        for name in ("ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "CREW_PROVIDER"):
-            monkeypatch.delenv(name, raising=False)
-        monkeypatch.setenv("CREW_OPENVAULT", "0")
-        monkeypatch.setenv("CREW_LIVE_PROBES", "0")
-        monkeypatch.setenv("CREW_ALLOW_OLLAMA", "0")
-        monkeypatch.setenv("CREW_SIGNIN", "0")
-        monkeypatch.setenv("CREW_ENGINE_URL", "http://127.0.0.1:9")
-        monkeypatch.setenv("CREW_DATA_DIR", str(tmp_path / "crew"))
-
-        from CortexOS.crew.server import create_app
-
-        app = create_app()
-        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_config=None, timeout_graceful_shutdown=1))
-        import threading
-        import time
-
-        thread = threading.Thread(target=server.run, daemon=True)
-        thread.start()
-        try:
-            for _ in range(200):
-                if server.started:
-                    break
-                time.sleep(0.02)
-            assert server.started, "the trial Crew server did not come up"
-            base = f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
-            with api.sync_playwright() as p:
-                browser = p.chromium.launch(executable_path=path, args=["--no-proxy-server"])
-                try:
-                    page = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
-                    page.goto(base + "/app")
-                    page.wait_for_load_state("networkidle")
-                    no_overflow = page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
-                    assert no_overflow, "the page itself must not scroll sideways at 390px before a card is even checked"
-                    card = page.locator("co-secure-box, [data-secure-box], .co-secure-box").first
-                    if card.count() == 0:
-                        pytest.skip("no secure-box card is on the page to measure (no open request was seeded, or lane D used a different element name - update this test's selector)")
-                    box = card.bounding_box()
-                    assert box is not None and box["width"] <= 390
-                    for button in card.locator("button:visible").all():
-                        rect = button.bounding_box()
-                        assert rect is not None
-                        assert min(rect["width"], rect["height"]) >= 44, "a tap target under 44px at phone width"
-                finally:
-                    browser.close()
-        finally:
-            server.should_exit = True
-            thread.join(timeout=5)
+# The whole flow with a planted password, and the card at phone width, are in test_secure_box_e2e.py:
+# they need the real card, the real box and a real OpenVault together.
