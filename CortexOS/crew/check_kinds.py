@@ -618,12 +618,10 @@ def _computer(at: At, rid: str) -> Seen:
     if a is None:
         raise Over("This was answered already, or the page it came from is gone.")
     other = a["host"] != a["page_host"]
-    pairs = [(f["name"] or "Text", "Typed by a person, not shown" if f["secret"] else (f["value"] or "Empty") + (" and more" if f["cut"] else ""), "Not shown on the page" if f["unseen"] else "") for f in a["fields"]]
-    if a["more"]:
-        pairs.append(("And", f"{a['more']} more fields that are not listed", ""))
+    pairs = computers.goes(a)
     note = " ".join(x for x in (a["why"], a["note"], "" if pairs else "It takes no fields along.") if x)
     look = made(
-        f"{name(a['helper'])} wants to press {a['button']} on {a['page_host'] or 'a page'}" if a["button"] and a["pressed"] else f"A page {name(a['helper'])} has open wants to send something",
+        computers.wants(a, name(a["helper"])),
         [{**fields(f"What goes to {a['host']}", pairs, note), "to": f"{a['method']} {a['to']}", "screen": f"/crew/computers/{a['box']}/picture"}], who=a["helper"], at=a["at"], open=f"computers/{a['box']}", alone="It sends something from a computer.",
         yes=press("Yes, send it", [f"This one request goes to {a['host']}{', which is another website than the page' if other else ''}, once, exactly as it stands here.", "Whether it buys, books or posts something is up to that website. It cannot be taken back from here."], call(f"/computers/asks/{rid}", {"yes": True})),
         no=press("No", [f"It is not sent, and {name(a['helper'])} is told so."], call(f"/computers/asks/{rid}", {"yes": False})), twice=True,

@@ -28,6 +28,8 @@ from CortexOS.crew import (
     a2a,
     bots,
     companies,
+    computers,
+    computers_tools,
     helper_chat,
     jobs_asks,
     jobs_check,
@@ -138,7 +140,6 @@ class Run:
         self.waited_for = asyncio.Event()
         self.sees: dict[str, dict[str, bool]] = {}  # checker or judge -> what it has to open, and whether it did
         self.heard: dict[str, dict[str, Any]] = {}  # checker or judge -> what it said in the fields of its tool
-        self.rests: dict[str, Report] = {}  # helper that waits for the person -> what it said before
         self.told: set[str] = set()  # whoever was told, since its last brief, what it still owes
         self.could: dict[str, set[str]] = {}  # helper -> every tool it may use
         self.has: dict[str, set[str]] = {}  # helper -> what it has beside its desk: what it began with, and what it took out since
@@ -222,11 +223,14 @@ class Run:
         return None if agent_id == self.lead.get("id") else self.files.desk(agent_id)
 
     def patience(self, tool: str) -> float | None:
+        if tool == jobs_asks.COMPUTER_OUT:
+            return computers.ASK_S  # the page may change, and somebody else may need the computer
         return None if tool.rsplit(".", 1)[-1] in ON_SCREEN else PATIENCE_S
 
     async def around(self, row: dict[str, Any], name: str, args: dict[str, Any], do: jobs_asks.Do) -> str:
-        """A tool of the company app. What it has to ask on the way to the internet is asked on the job."""
-        return await (jobs_asks.online(self, row, name, args, do) if name in web_find.TOOL_NAMES else do(args))
+        """A tool of the company app. What it has to ask a person on its way is asked on the job."""
+        ask = jobs_asks.online if name in web_find.TOOL_NAMES else jobs_asks.on_computer if name in computers_tools.TOOL_NAMES else None
+        return await (ask(self, row, name, args, do) if ask is not None else do(args))
 
     def hear(self, row: dict[str, Any], name: str, args: dict[str, Any]) -> tuple[str, bool] | None:
         """The checker and the judge speak through a tool with fields, and only here. Nothing they write is read for a verdict."""
@@ -338,7 +342,7 @@ class Run:
             self._sort(got)
             for helper, waits in list(self.mail.items()):  # gone without a word. One that asked the person only rests
                 if not waits.done() and box.empty() and not self.rt.is_running(helper) and not self._asked(helper):
-                    waits.set_result(self.rests.get(helper) or Report("", "failed"))
+                    waits.set_result(Report("", "failed"))
             if not self.mail:
                 self.waited_for.clear()
             elif not got:
@@ -392,10 +396,9 @@ class Run:
             self.hands.get(key, set()).discard(helper["id"])
 
     def _asked(self, helper: str) -> bool:
-        """Whether this helper waits for the person's answer, here or where its computer is shown."""
+        """Whether this helper waits for the person's answer."""
         name = team_room.shown_name((self.rt.store.get_agent(helper) or {}).get("name"))
-        asked = any(team_room.shown_name(q["who"]) == name and (q["state"] == "open" or not q["told"]) for q in self.jobs.questions.of(self.room))
-        return asked or jobs_asks.waits_on_computer(self.room, name)
+        return any(team_room.shown_name(q["who"]) == name and (q["state"] == "open" or not q["told"]) for q in self.jobs.questions.of(self.room))
 
     async def _tick(self) -> None:
         """Rings for what happens inside a step, and counts the time in which somebody works and nobody waits for a person."""
@@ -703,7 +706,7 @@ class Run:
         key, me = step["key"], helper["id"]
         report = await self._say(key, helper, brief) if brief else await self._waiting(key, me)
         while not report.ended and self._asked(me):
-            report = await self._waiting(key, me, report)
+            report = await self._waiting(key, me)
         files = await self._code(self.files.keep, me, key, n, step["out"])
         made = self._made(me)
         files = [*made, *files] if any(f["kind"] == step["out"].rpartition(".")[2] for f in made) else [*files, *made]
@@ -723,16 +726,13 @@ class Run:
             self.db.set_step(self.id, key, state=state, why=why, files=files, fresh=1, ended_at=now())
         return False
 
-    async def _waiting(self, key: str, helper: str, said: Report | None = None) -> Report:
-        """For a helper that asked the person. It rests, and wakes with the answer. When what it asked is gone without one, such as a page
-        that waited a quarter of an hour for a yes, what it ``said`` before is what it has to say."""
+    async def _waiting(self, key: str, helper: str) -> Report:
+        """For a helper that asked the person. It rests, and wakes with the answer."""
         self.hands.setdefault(key, set()).add(helper)
-        self.rests[helper] = said or Report("", "failed")
         try:
             return await self._report(helper)
         finally:
             self.hands.get(key, set()).discard(helper)
-            self.rests.pop(helper, None)
 
     # -- whether it holds -------------------------------------------------------------------------------------
 

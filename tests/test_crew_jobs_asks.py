@@ -103,6 +103,20 @@ def test_whether_it_may_go_out_stands_on_the_job_and_a_yes_lets_the_helper_go_on
     assert [d["text"] for d in one(done, "a")["did"]] == ["Reading pots.example", "Writing a.md"]
 
 
+def test_in_a_chat_it_stands_on_the_page_online_and_the_helper_of_that_chat_hears_the_answer(shop: Shop, net: Net) -> None:  # noqa: F811
+    """Nothing is different there, but that the answer finds its way to the chat of every helper, and not only to Netie's."""
+    net.page("pots.example/list?size=40", article("Pots", "A 40 litre stock pot costs RM 289 at this shop."))
+    shop.model.lead = [READ, "I asked whether that may go out.", READ, "A pot costs RM 289."]
+    assert shop.http.post(f"/crew/spaces/{shop.chat}/messages", json={"text": "What does a pot cost there?"}).status_code == 200
+    [ask] = until(lambda: shop.http.get("/crew/web/asks").json())
+    said = lambda words: any(words in str(m["content"]) for m in shop.crew.store.list_messages(shop.chat))  # noqa: E731
+    until(lambda: said("I asked whether") and not shop.crew.runtime._space_run.get(shop.chat))
+    res = shop.http.post(f"/crew/web/asks/{ask['id']}/answer", json={"yes": True}, headers={"origin": "http://testserver", "sec-fetch-site": "same-origin", companies.HEADER: companies.current()})
+    assert res.status_code == 200 and res.json()["room"] == shop.chat, res.text
+    until(lambda: said("A pot costs RM 289."))
+    assert said("Yes, that may go out.") and net.paths("pots.example") == ["robots.txt", "list?size=40"]
+
+
 def test_a_no_is_told_and_nothing_goes_out(shop: Shop, net: Net) -> None:  # noqa: F811
     job = begin(shop, READ, SAVED, "It is written without the page.")
     ask = shop.until(job["id"], lambda j: bool(j["asks"]))["asks"][0]
@@ -153,8 +167,9 @@ def own_computer(shop: Shop, room: str) -> Callable[[], bool]:
     with book.db() as db:
         job = db.execute("INSERT INTO jobs (box, company, space, who, owner, began, seen) VALUES ('box-1', ?, ?, 'Ann', '', ?, ?)", (companies.current(), room, time.time(), time.time())).lastrowid
         db.execute("INSERT INTO asks (id, job, box, hold, digest, at, shows) VALUES ('ask1', ?, 'box-1', 'h1', 'd', ?, '{}')", (job, time.time()))
+        db.execute("INSERT INTO asks (id, job, box, hold, digest, at, shows, state) VALUES ('ask2', ?, 'box-1', 'h2', 'd', ?, '{}', 'held')", (job, time.time()))
         db.execute("INSERT INTO line VALUES (?, ?, 'Ann', '', ?, ?)", (companies.current(), room, time.time(), time.time()))
-    return lambda: bool(book.asks() or book.job_of(room) or book.rows("SELECT * FROM line WHERE space = ?", room))
+    return lambda: bool(book.asks() or book.asks(state="held") or book.job_of(room) or book.rows("SELECT * FROM line WHERE space = ?", room))
 
 
 def laptop_yes(shop: Shop, room: str) -> Callable[[], bool]:
@@ -208,6 +223,27 @@ def test_whatever_it_still_asks_goes_with_the_job_or_the_step(shop: Shop, kind: 
                 db.execute("DELETE FROM asks")
 
 
+def test_one_part_that_breaks_does_not_keep_the_others_open(shop: Shop, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    hold = Hold(call("ws_ls"))
+    job = begin(shop, hold, SAVED, "It is written.")
+    assert hold.reached.wait(15)
+    still = [kind(shop, job["room"]) for kind in (question, approval, going_out, own_computer, campaign)]
+    missing = laptop.LaptopError("My laptop is not set up in this copy of Netie.", 503)
+
+    def breaks(exc: Exception) -> Callable[..., Any]:
+        def raises(*_a: Any, **_k: Any) -> Any:
+            raise exc
+
+        return raises
+
+    monkeypatch.setattr(laptop, "current", breaks(missing))
+    monkeypatch.setattr(web_store.Store, "take_back", breaks(sqlite3.OperationalError("disk I/O error")))
+    shop.post(f"/{job['id']}/stop")
+    assert [x() for x in still] == [False, False, True, False, False]
+    said = [r.getMessage() for r in caplog.records if "taken back" in r.getMessage()]
+    assert said and set(said) == {"jobs: what a helper asked could not be taken back everywhere (online)"}  # a part that is not here is no news
+
+
 def test_what_another_helper_of_the_job_asks_stays_when_one_step_is_stopped(shop: Shop) -> None:
     hold = Hold(call("ws_ls"))
     job = begin(shop, hold, SAVED, "It is written.")
@@ -224,23 +260,30 @@ def test_what_another_helper_of_the_job_asks_stays_when_one_step_is_stopped(shop
 def test_a_yes_and_a_stop_in_the_same_moment_start_nothing(shop: Shop, net: Net) -> None:  # noqa: F811
     net.page("pots.example/list?size=40", article("Pots", "A 40 litre stock pot costs RM 289."))
     asks_first(shop.crew)
-    for act in (READ, call("web_fetch", url="https://port.example/x")):
+    for act in (READ, call("web_fetch", url="https://port.example/x"), PRESS):
         for first in ("yes", "stop"):
             shop.model.calls.clear()
-            job = begin(shop, act, SAVED, "It is written.")
+            hold = Hold(act)
+            job = begin(shop, *([call("computer_see")] if act is PRESS else []), hold, SAVED, "It is written.")
+            assert hold.reached.wait(15)
+            if act is PRESS:
+                held(shop)
+            hold.go()
+            turns = len(shop.model.said_to("Ann"))
             card = shop.until(job["id"], lambda j: bool(j["asks"]))["asks"][0]["card"]
             yes, stop = (lambda card=card: shop.crew.runtime.decide_confirm(card["id"], True)), (lambda job=job: shop.jobs.stop(shop.jobs.db.job(job["id"]), ME))
             now(shop, *((yes, stop) if first == "yes" else (stop, yes)))
             time.sleep(0.4)
             got = shop.get(job["id"])
-            assert got["state"] == "stopped" and got["asks"] == [] and net.asked == [] and len(shop.model.said_to("Ann")) == 1
+            assert got["state"] == "stopped" and got["asks"] == [] and net.asked == [] and len(shop.model.said_to("Ann")) == turns
+            assert computers.current().asks() == [] == computers.current().asks(state="held") and not any(x["yes"] for x in shop.box.asked("/answer"))  # type: ignore[attr-defined]
             assert not [m for m in shop.crew.store.list_messages(job["room"]) if "40 foot container" in str(m["content"])]
             with sqlite3.connect(web_store.current().path) as db:
                 assert not db.execute("SELECT * FROM asks WHERE state IN ('open', 'held', 'yes')").fetchall()
             # And a press on a card that is still on somebody's screen does nothing.
             shop.http.post(f"/crew/confirms/{card['id']}", json={"approved": True})
             time.sleep(0.1)
-            assert net.asked == [] and len(shop.model.said_to("Ann")) == 1
+            assert net.asked == [] and len(shop.model.said_to("Ann")) == turns
 
 
 def test_an_answer_and_a_stop_in_the_same_moment_wake_nobody(shop: Shop) -> None:
@@ -270,44 +313,66 @@ def looked(shop: Shop) -> Hold:
     return Hold(call("computer_see"))
 
 
-def press_yes(shop: Shop, ask: str, code: int = 200) -> None:
-    res = shop.http.post(f"/crew/computers/asks/{ask}", json={"yes": True}, headers={"origin": "http://testserver", "sec-fetch-site": "same-origin", companies.HEADER: companies.current()})
-    assert res.status_code == code, res.text
-
-
-def test_a_step_rests_while_its_computer_waits_for_a_yes_and_the_answer_reaches_it(shop: Shop) -> None:
-    """It is answered where the computer is shown. The job says so, and the step goes on with the answer."""
+def test_what_a_page_wants_to_send_stands_on_the_job_with_every_field_and_goes_once_with_the_yes(shop: Shop) -> None:
     hold = Hold(PRESS)
-    job = begin(shop, call("computer_see"), hold, "The order waits for your yes.", SAVED, "It is written.")
+    job = begin(shop, call("computer_see"), hold, SAVED, "It is ordered.")
     assert hold.reached.wait(15)
     held(shop)
     hold.go()
     got = shop.until(job["id"], lambda j: j["state"] == "needs_you")
-    assert one(got, "a")["state"] == "needs_you" and one(got, "a")["why"] == "Ann waits for your yes on the page Computers." and one(got, "a")["why"] in got["why"] and got["asks"] == []
-    assert shop.http.get("/crew/jobs/next").json()["kind"] == "approval"
-    until(lambda: not works(shop, job, "Ann"), 5)
-    time.sleep(0.4)
-    assert len(shop.model.said_to("Ann")) == 3 and one(shop.get(job["id"]), "a")["state"] == "needs_you"  # she rests, and nobody reminds her of her file
-    assert shop.http.portal.call(shop.jobs.runs[job["id"]].still) == 0.0  # it waits for a person, and does not stand still
-    press_yes(shop, computers.current().asks()[0]["id"])
+    ask = got["asks"][0]
+    assert (ask["kind"], ask["step"], ask["card"]["title"], ask["card"]["yes"]) == ("approval", "a", "Ann wants to press Next on shop.example.com", "Yes, send it")
+    assert ask["card"]["shows"] == [
+        {"label": "Goes to", "text": "POST https://shop.example.com/order"}, {"label": "Amount", "text": "40"}, {"label": "Card", "text": "Typed by a person, not shown (hidden on the page)"},
+    ]  # fmt: skip
+    # Once: not with the computer too, and for as long as the helper stands there nobody takes the computer away.
+    assert shop.http.get("/crew/computers/asks").json()["asks"] == [] and shop.http.get("/crew/jobs/next").json()["kind"] == "approval"
+    with computers.current().db() as db:
+        db.execute("UPDATE jobs SET seen = seen - ?", (computers.IDLE_S + 1,))
+    computers.current().tick()
+    assert computers.current().job_of(job["room"]) is not None and shop.http.portal.call(shop.jobs.runs[job["id"]].still) == 0.0
+    assert shop.http.post(f"/crew/confirms/{ask['card']['id']}", json={"approved": True}).status_code == 200
     done = shop.until(job["id"], lambda j: one(j, "a")["state"] == "done")
-    assert len(one(done, "a")["tries"]) == 1 and "About the computer: yes" in text_of(shop.model.said_to("Ann")[-1])
+    assert "h1: The person said yes. It was sent." in text_of(shop.model.said_to("Ann")[2]) and len(one(done, "a")["tries"]) == 1
     assert shop.box.asked("/answer") == [{"hold": "h1", "digest": "dh1", "yes": True}]  # type: ignore[attr-defined]
+    # What stood in the fields is nobody's business any more, wherever the job keeps something.
+    for path in (computers.current().path, shop.folder / "crew.db"):
+        assert b"shop.example.com/order" not in path.read_bytes()
 
 
-def test_nobody_answers_and_what_it_said_before_is_what_it_has_to_say(shop: Shop, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A page waits a quarter of an hour. After that the step does not break off without a word."""
-    hold = Hold(PRESS)
-    job = begin(shop, call("computer_see"), SAVED, hold, "It is written, and the order waits for your yes.")
+def test_when_the_helpers_are_begun_again_the_same_page_is_asked_about_anew(shop: Shop) -> None:
+    hold, second = Hold(PRESS), Hold(PRESS)
+    job = begin(shop, call("computer_see"), hold, anew=[call("computer_see"), second, SAVED, "It is ordered."])
     assert hold.reached.wait(15)
     held(shop)
     hold.go()
-    shop.until(job["id"], lambda j: j["state"] == "needs_you")
-    until(lambda: not works(shop, job, "Ann"), 5)
-    monkeypatch.setattr(computers, "ASK_S", 0.0)
-    computers.current().tick()
-    done = shop.until(job["id"], lambda j: one(j, "a")["state"] == "done")
-    assert one(done, "a")["tries"][0]["words"] == "It is written, and the order waits for your yes."
+    first = shop.until(job["id"], lambda j: bool(j["asks"]))["asks"][0]["card"]["id"]
+    shop.http.portal.call(shop.jobs._heal, job["id"])
+    assert second.reached.wait(15) and shop.crew.store.get_confirm(first)["status"] == "denied"
+    held(shop)
+    second.go()
+    card = shop.until(job["id"], lambda j: bool(j["asks"]))["asks"][0]["card"]
+    assert card["id"] != first and card["title"] == "Ann wants to press Next on shop.example.com"
+    shop.http.post(f"/crew/confirms/{card['id']}", json={"approved": True})
+    shop.until(job["id"], lambda j: one(j, "a")["state"] == "done")
+
+
+@pytest.mark.parametrize("way", ["no", "nobody answers"])
+def test_without_a_yes_nothing_is_sent_and_the_helper_goes_on(shop: Shop, way: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A page waits a quarter of an hour: it may change, and somebody else may need the computer."""
+    if way == "nobody answers":
+        monkeypatch.setattr(computers, "ASK_S", 0.4)
+    hold = Hold(PRESS)
+    job = begin(shop, call("computer_see"), hold, SAVED, "It is written, and nothing was ordered.")
+    assert hold.reached.wait(15)
+    held(shop)
+    hold.go()
+    if way == "no":
+        card = shop.until(job["id"], lambda j: bool(j["asks"]))["asks"][0]["card"]
+        shop.http.post(f"/crew/confirms/{card['id']}", json={"approved": False})
+    shop.until(job["id"], lambda j: one(j, "a")["state"] == "done")
+    assert "h1: There was no yes, so do not try it another way. It was not sent." in text_of(shop.model.said_to("Ann")[2])
+    assert [x["yes"] for x in shop.box.asked("/answer")] == [False] and shop.get(job["id"])["asks"] == []  # type: ignore[attr-defined]
 
 
 def test_a_press_that_is_on_its_way_when_the_job_is_stopped_asks_nobody(shop: Shop) -> None:

@@ -725,11 +725,12 @@ def test_the_answer_reaches_the_helper_as_a_message(stands: list[Stand], tmp_pat
     class Runtime:
         _space_run: dict[str, str] = {}
 
+        def ensure_manager(self, _space: str) -> dict[str, str]:
+            return {"id": "m", "name": "Manager"}
+
         async def on_user_message(self, space: str, text: str, **_k: Any) -> dict[str, Any]:
             told.append((space, text))
             return {}
-
-    monkeypatch.setattr(computers_routes.questions, "asker", lambda _crew, _space, _who: {"id": "m", "name": "Manager"})
 
     store = SimpleNamespace(get_space=lambda _s: {"id": "chat1"}, max_seq=lambda _s: 0, list_messages=lambda *_a, **_k: [])
     page = client(tmp_path, crew=SimpleNamespace(settings=SimpleNamespace(data_dir=tmp_path / "crew"), store=store, runtime=Runtime()))

@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
-from CortexOS.crew import bots, companies, computers, outputs, questions
+from CortexOS.crew import bots, companies, computers, outputs
 from CortexOS.crew.activity_routes import customer_gate, json_with_words
 from CortexOS.crew.computers import ComputerError, Computers
 from CortexOS.crew.mail_routes import hand, hand_to_stop
@@ -120,8 +120,7 @@ def build_computers_router(crew: CrewApp, *, clock: bool = True) -> APIRouter:
         with _plain():
             got = await run_in_threadpool(book.answer, ask_id, body["yes"], who)
         if not got["waiting"]:  # the helper is not standing there, so it is told as the person's next message
-            await _tell(crew, got["space"], got["words"], "Yes." if body["yes"] else "No.", who, got["helper"])
-            await run_in_threadpool(book.told, ask_id)
+            await _tell(crew, got["space"], got["words"], "Yes." if body["yes"] else "No.", who)
         return {"ok": got["ok"], "text": got["text"]}
 
     @router.get("/chat/{space}")
@@ -242,14 +241,14 @@ def build_computers_router(crew: CrewApp, *, clock: bool = True) -> APIRouter:
     return router
 
 
-async def _tell(crew: Any, space: str, text: str, own: str, who: Person, helper: str) -> None:
+async def _tell(crew: Any, space: str, text: str, own: str, who: Person) -> None:
     """The answer as the person's own message, so that the helper goes on from there."""
     runtime = getattr(crew, "runtime", None)
     if runtime is None or not hasattr(runtime, "on_user_message") or crew.store.get_space(space) is None:
         return
     try:
         before = crew.store.max_seq(space)
-        await runtime.on_user_message(space, text, to_agent=questions.asker(crew, space, helper))
+        await runtime.on_user_message(space, text, to_agent=runtime.ensure_manager(space))
         message = next((m for m in crew.store.list_messages(space, after=before) if m["role"] == "user"), None)
         from CortexOS.crew import netie_loop
 

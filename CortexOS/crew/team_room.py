@@ -226,6 +226,15 @@ def ask_view(row: dict[str, Any], who: str, lead: str = "") -> dict[str, Any]:
         from CortexOS.crew import web_find
 
         title, lines, yes, no = f"{who} wants to {web_find.wants(str(args.get('kind') or ''))}", [str(args.get("text") or ""), *(args.get("holds") or [])], "Let it out", "Keep it here"
+    elif tool == "computer_out":  # what a page on a computer wants to send (``jobs_asks.on_computer``). The fields are kept with the computer, and only until this is answered
+        from CortexOS.crew import computers
+
+        title, yes, no = f"{who} wants to send something from a page", "Yes, send it", "No"
+        if ask := next((a for a in computers.current().asks(state="held") if a["id"] == args.get("ask")), None):
+            title = computers.wants(ask, who)
+            rows = [("Goes to", f"{ask['method']} {ask['to']}", ""), *computers.goes(ask), ("Note", " ".join(filter(None, [ask["why"], ask["note"]])), "")]
+            shows = [{"label": label, "text": f"{text} (hidden on the page)" if hidden else text} for label, text, hidden in rows if text]
+        lines = [f"{s['label']}: {s['text']}" for s in shows]
     elif always := approvals.always_for(row.get("tool"), lead or who):
         from CortexOS.crew import shared  # it imports this module's neighbours
 

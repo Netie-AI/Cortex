@@ -28,7 +28,7 @@ import ssl
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -258,7 +258,7 @@ class Computers:
         now = time.time()
         with self.db() as db:
             db.execute("UPDATE jobs SET ended = ?, state = ?, why = 'Netie was started again.', tidy = 1, taken_by = '' WHERE ended IS NULL", (now, LOST))
-            db.execute("UPDATE asks SET state = 'gone', shows = '{}', answered = ? WHERE state = 'open'", (now,))
+            db.execute("UPDATE asks SET state = 'gone', shows = '{}', answered = ? WHERE state IN ('open', 'held')", (now,))
             db.execute("DELETE FROM line")
 
     # -- the list
@@ -411,7 +411,7 @@ class Computers:
         now = time.time()
         if not db.execute("UPDATE jobs SET ended = ?, state = ?, why = ?, tidy = 1, taken_by = '', paused = 0, doing = '' WHERE id = ? AND ended IS NULL", (now, state, clean(why), job)).rowcount:
             return False
-        db.execute("UPDATE asks SET state = 'gone', shows = '{}', answered = ? WHERE job = ? AND state = 'open'", (now, job))
+        db.execute("UPDATE asks SET state = 'gone', shows = '{}', answered = ? WHERE job = ? AND state IN ('open', 'held')", (now, job))
         return True
 
     def leave(self, space: str, whose: Callable[[str], bool], why: str) -> None:
@@ -540,7 +540,7 @@ class Computers:
         """Write down what a press of the helper wants to send, so that a person can see it. ``also`` is something a page wants by itself."""
         waiting = self.wire(str(job["box"])).json("GET", "/state", wait=15).get("waiting") or []
         there = {str(h.get("id")): h for h in waiting if isinstance(h, dict)}
-        for ask in self.rows("SELECT * FROM asks WHERE job = ? AND state = 'open'", job["id"]):
+        for ask in self.rows("SELECT * FROM asks WHERE job = ? AND state IN ('open', 'held')", job["id"]):
             if ask["hold"] not in there:
                 self._closed(ask["id"], "gone", "", "The page it came from is gone.")
         for hold, h in list(there.items())[:12]:
@@ -562,35 +562,43 @@ class Computers:
                 )
         return self.asks(job=int(job["id"]))
 
-    def asks(self, *, job: int = 0) -> list[dict[str, Any]]:
-        got = self.rows("SELECT a.*, j.who AS helper, j.owner, j.space, j.company FROM asks a JOIN jobs j ON j.id = a.job WHERE a.state = 'open' AND (? = 0 OR a.job = ?) ORDER BY a.at", job, job)
+    def asks(self, *, job: int = 0, state: str = "open") -> list[dict[str, Any]]:
+        got = self.rows("SELECT a.*, j.who AS helper, j.owner, j.space, j.company FROM asks a JOIN jobs j ON j.id = a.job WHERE a.state = ? AND (? = 0 OR a.job = ?) ORDER BY a.at", state, job, job)
         return [{**{k: g[k] for k in ("id", "job", "box", "hold", "at", "helper", "owner", "space", "company")}, **json.loads(g["shows"])} for g in got]
 
-    def waiting(self, spaces: Iterable[str] = ()) -> list[dict[str, Any]]:
-        """What helpers wait for: a yes or no that did not come, or one that nobody has told them yet. ``spaces``: only in these chats."""
-        got = self.rows("SELECT a.id, a.state, a.at, j.who, j.space FROM asks a JOIN jobs j ON j.id = a.job WHERE j.company = ? AND j.ended IS NULL AND (a.state IN ('open', 'going') OR a.state IN ('yes', 'no') AND a.told = 0) ORDER BY a.at", companies.current())
-        only = set(spaces)
-        return [g for g in got if not only or g["space"] in only]
+    def hold(self, space: str) -> dict[str, Any] | None:
+        """The next thing that waits for a yes in this chat, to be asked in the job it belongs to. It is not shown with the computer then."""
+        for ask in self.asks():
+            if (ask["space"], ask["company"]) == (space, companies.current()):
+                with self.db() as db:
+                    if db.execute("UPDATE asks SET state = 'held' WHERE id = ? AND state = 'open'", (ask["id"],)).rowcount:
+                        return ask
+        return None
 
-    def told(self, ask: str) -> None:
-        with self.db() as db:
-            db.execute("UPDATE asks SET told = 1 WHERE id = ?", (ask,))
+    @contextmanager
+    def standing(self, space: str) -> Iterator[None]:
+        """A helper stands and waits for a yes. Until it has one the clock takes nothing away from it."""
+        self.waits[space] = self.waits.get(space, 0) + 1
+        try:
+            yield
+        finally:
+            self.waits[space] = max(0, self.waits.get(space, 1) - 1)
 
     def _closed(self, ask: str, state: str, who: str, result: str) -> bool:
         with self.db() as db:
             row = db.execute("SELECT shows FROM asks WHERE id = ?", (ask,)).fetchone()
             shows = json.loads(row["shows"]) if row else {}
             left = {k: shows.get(k) for k in ("method", "host", "button", "page_host")}  # what was in the fields is nobody's business any more
-            return bool(db.execute("UPDATE asks SET state = ?, who = ?, answered = ?, result = ?, shows = ? WHERE id = ? AND state IN ('open', 'going')", (state, who, time.time(), clean(result), json.dumps(left), ask)).rowcount)
+            return bool(db.execute("UPDATE asks SET state = ?, who = ?, answered = ?, result = ?, shows = ? WHERE id = ? AND state IN ('open', 'held', 'going')", (state, who, time.time(), clean(result), json.dumps(left), ask)).rowcount)
 
-    def answer(self, ask_id: str, yes: bool, person: Person) -> dict[str, Any]:
-        """A person's yes or no to one request. No tool reaches this."""
+    def answer(self, ask_id: str, yes: bool, person: Person, *, held: bool = False) -> dict[str, Any]:
+        """A person's yes or no to one request. No tool reaches this. ``held``: it was pressed in the job that asks (``hold``)."""
         got = self.rows("SELECT a.*, j.who AS helper, j.owner, j.space, j.company, j.ended FROM asks a JOIN jobs j ON j.id = a.job WHERE a.id = ?", ask_id)
         if not got or not self.sees(got[0], person):
             raise ComputerError("That is not waiting.", 404)
         ask = got[0]
         with self.lock, self.db() as db:  # the first press counts, however many come at once
-            first = db.execute("UPDATE asks SET state = 'going' WHERE id = ? AND state = 'open'", (ask_id,)).rowcount
+            first = db.execute("UPDATE asks SET state = 'going' WHERE id = ? AND state = ?", (ask_id, "held" if held else "open")).rowcount
         if not first:
             raise ComputerError("That was answered already, or the page it came from is gone.", 409, "late")
         shows = json.loads(ask["shows"])
@@ -611,7 +619,7 @@ class Computers:
         told = what if _PLAIN_NAME.fullmatch(str(shows.get("button") or "")) else f"what waited on {shows.get('page_host')} ({ask['hold']})"
         came = clean(re.sub(r" The page is now .*", "", str(said.get("text") or "")))
         words = f"About the computer: {'yes' if yes else 'no'} to {told}. {came}"
-        return {"ok": done, "text": clean(said.get("text")), "space": ask["space"], "helper": ask["helper"], "words": words, "waiting": bool(self.waits.get(ask["space"]))}
+        return {"ok": done, "text": clean(said.get("text")), "space": ask["space"], "words": words, "waiting": bool(self.waits.get(ask["space"]))}
 
     # -- what a person does
 
@@ -857,6 +865,17 @@ class Computers:
 
 
 _PLAIN_NAME = re.compile(r"[^\W_]+(?:[ &'/-]{1,3}[^\W_]+){0,3}")
+
+
+def wants(ask: Mapping[str, Any], who: str) -> str:
+    """What waits for a yes, in one line."""
+    return f"{who} wants to press {ask['button']} on {ask['page_host'] or 'a page'}" if ask["button"] and ask["pressed"] else f"A page {who} has open wants to send something"
+
+
+def goes(ask: Mapping[str, Any]) -> list[tuple[str, str, str]]:
+    """All that would be sent, field by field: its name, what stands in it, and whether the page hides it."""
+    out = [(f["name"] or "Text", "Typed by a person, not shown" if f["secret"] else (f["value"] or "Empty") + (" and more" if f["cut"] else ""), "Not shown on the page" if f["unseen"] else "") for f in ask["fields"]]
+    return out + [("And", f"{ask['more']} more fields that are not listed", "")] if ask["more"] else out
 
 
 def file_name(raw: Any) -> str:

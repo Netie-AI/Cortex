@@ -11,19 +11,10 @@ import re
 import sqlite3
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from CortexOS.crew import (
-    activity,
-    bots,
-    companies,
-    jobs_asks,
-    jobs_plan,
-    signin,
-    team_room,
-)
+from CortexOS.crew import activity, bots, companies, jobs_plan, signin, team_room
 from CortexOS.crew.jobs_run import result_files
 from CortexOS.crew.jobs_store import (
     CHECKING,
@@ -53,18 +44,6 @@ FIRST = (NEEDS_YOU, READY, PLAN)
 _NO = {"edit": False, "start": False, "stop": False, "notes": False, "accept": False}
 
 
-@dataclass(frozen=True)
-class Open:
-    """What waits for a person in a job. ``there``: what is answered where a computer is shown, and not on the job."""
-
-    approvals: list[dict[str, Any]] = field(default_factory=list)
-    asked: list[dict[str, Any]] = field(default_factory=list)
-    there: list[dict[str, Any]] = field(default_factory=list)
-
-    def __bool__(self) -> bool:
-        return bool(self.approvals or self.asked or self.there)
-
-
 class Board:
     def __init__(self, jobs: Jobs) -> None:
         self.jobs, self.db, self.store, self.runtime = jobs, jobs.db, jobs.crew.store, jobs.crew.runtime
@@ -72,36 +51,33 @@ class Board:
 
     # -- the state ------------------------------------------------------------------------------
 
-    def _open(self, job: Mapping[str, Any], waiting: Iterable[Mapping[str, Any]] | None = None, there: Iterable[Mapping[str, Any]] | None = None) -> Open:
-        """What is open in this job's room. Only a job at work has any. ``waiting`` and ``there``: read already, for many jobs at once."""
-        room = job["room"]
+    def _open(self, job: Mapping[str, Any], waiting: Iterable[Mapping[str, Any]] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """(approvals, questions) that are open in this job's room. Only a job at work has any."""
         if job["stage"] not in {GOING, PLANNING}:
-            return Open()
-        rows = self.jobs.questions.of(room) if waiting is None else [q for q in waiting if q["space_id"] == room]
-        shown = jobs_asks.on_computers([room]) if there is None else [c for c in there if c["space"] == room]
-        return Open(self.store.pending_confirms(room), [dict(q) for q in rows if q["state"] == "open" or not q["told"]], [dict(c) for c in shown])
+            return [], []
+        rows = self.jobs.questions.of(job["room"]) if waiting is None else [q for q in waiting if q["space_id"] == job["room"]]
+        return self.store.pending_confirms(job["room"]), [q for q in rows if q["state"] == "open" or not q["told"]]
 
     def open_for(self, job: Mapping[str, Any]) -> bool:
         """Whether something waits for a person. An answer that its helper has not read yet does not."""
-        open_ = self._open(job)
-        return bool(open_.approvals) or any(x["state"] == "open" for x in [*open_.asked, *open_.there])
+        approvals, asked = self._open(job)
+        return bool(approvals) or any(q["state"] == "open" for q in asked)
 
-    def _asks(self, job: Mapping[str, Any], tries: Mapping[str, list[dict[str, Any]]], open_: Open) -> tuple[list[dict[str, Any]], dict[str, str]]:
-        """Each question and approval with the step it belongs to. "" is about the whole, such as the limit of tokens. And the steps that
-        wait for something which is answered on another page, each with the words that say where."""
-        if not open_:
-            return [], {}
+    def _asks(self, job: Mapping[str, Any], tries: Mapping[str, list[dict[str, Any]]], open_: tuple[list[dict[str, Any]], list[dict[str, Any]]]) -> list[dict[str, Any]]:
+        """Each question and approval with the step it belongs to. "" is about the whole, such as the limit of tokens."""
+        approvals, asked = open_
+        if not approvals and not asked:
+            return []
         of = {t["agent"]: (key, t["who"]["name"]) for key, rows in tries.items() for t in rows if t["agent"]}
         names = {team_room.shown_name((self.store.get_agent(a) or {}).get("name")): at for a, at in of.items()}
         lead, out = ("", job["lead"]["name"]), []
-        for c in open_.approvals:
+        for c in approvals:
             key, who = lead if c["tool"] == bots.BUDGET_TOOL else of.get(str(c.get("agent_id")), lead)
             out.append({"kind": "approval", "step": key, "card": team_room.ask_view(c, who)})
-        for q in open_.asked:
+        for q in asked:
             key, who = names.get(team_room.shown_name(q["who"]), lead)
             out.append({"kind": "question", "step": key, "card": {**q, "who": who, "go": f"jobs/{job['id']}"}})
-        there = [names.get(team_room.shown_name(c["who"]), lead) for c in open_.there]
-        return out, {key: f"{who} waits for your yes on the page Computers." for key, who in there}
+        return out
 
     @staticmethod
     def _whole(job: Mapping[str, Any], states: Iterable[str], asks: bool) -> str:
@@ -118,7 +94,8 @@ class Board:
         return WORKING if part in {"steps", "words"} else next((x for x in (FAILED, STOPPED) if x in have), WORKING)
 
     def state(self, job: Mapping[str, Any]) -> str:
-        return self._whole(job, (s["state"] for s in self.db.steps(job["id"])), bool(self._open(job)))
+        approvals, asked = self._open(job)
+        return self._whole(job, (s["state"] for s in self.db.steps(job["id"])), bool(approvals or asked))
 
     def at_rest(self, job: Mapping[str, Any], steps: Iterable[Mapping[str, Any]] | None = None) -> bool:
         """Nobody works on it and nobody will, before a person does something."""
@@ -144,7 +121,7 @@ class Board:
 
     def _shape(
         self, job: dict[str, Any], me: Person, steps: list[dict[str, Any]], tries: Mapping[str, list[dict[str, Any]]],
-        open_: Open, faces: Mapping[str, dict[str, str]], notes: list[dict[str, Any]] | None = None,
+        open_: tuple[list[dict[str, Any]], list[dict[str, Any]]], faces: Mapping[str, dict[str, str]], notes: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:  # fmt: skip
         """``notes`` None makes a card of it."""
 
@@ -155,8 +132,8 @@ class Board:
             return {k: who(one[k]) if k == "by" else one[k] for k in ("state", "by", "looked", "reasons", "at")} if one else None
 
         full, run = notes is not None, self.jobs.runs.get(job["id"])
-        asks, there = self._asks(job, tries, open_)
-        asked = {a["step"] for a in asks} | set(there)
+        asks = self._asks(job, tries, open_)
+        asked = {a["step"] for a in asks}
         rested = {s["key"]: s for s in steps}
         did = self._did(job, tries) if full else {}
         shown = []
@@ -164,7 +141,7 @@ class Board:
             key, state = s["key"], NEEDS_YOU if s["key"] in asked and s["state"] in {WORKING, CHECKING} else s["state"]
             one = {
                 "key": key, "title": s["title"], "brief": s["brief"], "out": s["out"], "needs": s["needs"], "wave": s["wave"], "who": who(s["who"]), "state": state,
-                "now": self._now(run, key, s, tries) if state in {WORKING, CHECKING} else "", "why": s["why"] or there.get(key) or self._blocked(s, rested), "started_at": s["started_at"], "ended_at": s["ended_at"],
+                "now": self._now(run, key, s, tries) if state in {WORKING, CHECKING} else "", "why": s["why"] or self._blocked(s, rested), "started_at": s["started_at"], "ended_at": s["ended_at"],
                 "files": [_file(f) for f in s["files"]], "picked": s["picked"],
             }  # fmt: skip
             if full:
@@ -178,7 +155,7 @@ class Board:
                 lines = did.get(key, [])
                 one |= {"did": lines[-DID:], "did_total": len(lines), "notes": [_note(n) for n in notes or [] if n["step"] == key]}
             shown.append(one)
-        state = self._whole(job, (s["state"] for s in steps), bool(asks or there))
+        state = self._whole(job, (s["state"] for s in steps), bool(asks))
         chat = self.store.get_space(job["chat"]) if job["chat"] else None
         ended = job["ended_at"] or (max(filter(None, (s["ended_at"] for s in steps)), default=None) if state in {FAILED, STOPPED} else None)
         return {
@@ -291,13 +268,12 @@ class Board:
     def _cards(self, me: Person, chat: str = "") -> list[dict[str, Any]]:
         rows = self.db.jobs(companies.current(), me.id, chat=chat, limit=LISTED)
         steps, waiting = self.db.steps_of([j["id"] for j in rows]), self.jobs.questions.waiting()
-        there = jobs_asks.on_computers(j["room"] for j in rows)
         faces, acts, nobody = self._faces(rows, steps), self._acts(rows), {}
         out = []
         for job in rows:
-            open_ = self._open(job, waiting, there)
+            open_ = self._open(job, waiting)
             # A card needs the tries only to know whose question it is, or what the one step of a finished job said.
-            tries = self.db.tries(job["id"]) if open_ or (len(steps[job["id"]]) == 1 and job["stage"] in {READY, DONE}) else nobody
+            tries = self.db.tries(job["id"]) if any(open_) or (len(steps[job["id"]]) == 1 and job["stage"] in {READY, DONE}) else nobody
             card = self._shape(job, me, steps[job["id"]], tries, open_, faces)
             for s in card["steps"]:
                 del s["brief"]
@@ -335,9 +311,7 @@ class Board:
         if not waits:
             return None
         one = min(waits, key=lambda c: (FIRST.index(c["state"]), str(c["changed_at"])))
-        kind = one["asks"][0]["kind"] if one["asks"] else one["state"]
-        if kind == NEEDS_YOU:
-            kind = "approval" if self.open_for(self.jobs._job(one["id"])) else "unsure"
+        kind = one["asks"][0]["kind"] if one["asks"] else "unsure" if one["state"] == NEEDS_YOU else one["state"]
         return {"ref": f"job/{one['id']}", "title": one["title"], "kind": kind, "open": one["open"]}
 
     # -- what is no job of ours, on the same board ------------------------------------------------------------------

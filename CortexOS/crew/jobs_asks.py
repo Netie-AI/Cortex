@@ -5,8 +5,9 @@ internet, what a page on a computer wants to send, a yes for steps on a laptop, 
 whole job or with one step, takes all of it along: nobody is left who could use the answer, and a yes that comes in the same moment finds
 nothing to begin. One part that cannot be reached does not keep the others open.
 
-What may go out to the internet is asked on the job itself. In a chat it stands on the Online page, and the answer comes as the next
-message. In a job nobody would be there to get it, so the helper stands and waits, as for every other approval.
+What may go out to the internet, and what a page on a computer wants to send, is asked on the job itself. In a chat these stand on pages
+of their own, and the answer comes as the next message. In a job nobody would be there to get it, so the helper stands and waits, as for
+every other approval, and the call that asked says what came of it.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from CortexOS.crew import (
     web_research,
     web_store,
 )
+from CortexOS.crew.netie_brain import ALONE, Person
 
 if TYPE_CHECKING:
     from CortexOS.crew.jobs_run import Run
@@ -38,7 +40,7 @@ log = logging.getLogger(__name__)
 Whose = Callable[[str], bool]
 Do = Callable[[dict[str, Any]], Awaitable[str]]
 
-WEB_OUT = "web_out"
+WEB_OUT, COMPUTER_OUT = "web_out", "computer_out"
 #: What runs by itself for minutes after it was asked for.
 LONG: Mapping[str, Any] = {"research": web_research, "web_collect": web_collect}
 LOOK_S = 1.0
@@ -58,11 +60,12 @@ def take_back(crew: CrewApp, room: str, names: Iterable[str] | None = None, *, s
     def whose(name: str) -> bool:
         return only is None or _shown(name) in only
 
-    for part in (_approvals, _laptop, _online) if standing else (_questions, _approvals, _laptop, _online, _computers, _campaigns):
+    for part in (_approvals, _laptop, _online, _computers) if standing else (_questions, _approvals, _laptop, _online, _computers, _campaigns):
         try:
             part(crew, room, whose, since)
-        except Exception:
-            log.exception("jobs: what a helper asked could not be taken back everywhere (%s)", part.__name__.strip("_"))
+        except Exception as exc:
+            if getattr(exc, "code", 0) != 503:  # a part that this copy does not have was asked nothing either
+                log.exception("jobs: what a helper asked could not be taken back everywhere (%s)", part.__name__.strip("_"))
 
 
 def _shown(name: Any) -> str:
@@ -120,19 +123,6 @@ def _campaigns(_crew: CrewApp, room: str, whose: Whose, since: str) -> None:
             trails.stop(one["id"])
 
 
-# -- what is answered on another page ------------------------------------------------------------------------------
-
-
-def on_computers(rooms: Iterable[str]) -> list[dict[str, Any]]:
-    """What a page on a computer wants to send for a helper of these rooms. It is shown and answered where the computer is."""
-    rooms = list(rooms)
-    return computers.current().waiting(rooms) if rooms and computers.ready() else []
-
-
-def waits_on_computer(room: str, helper: str) -> bool:
-    return any(_shown(c["who"]) == _shown(helper) for c in on_computers([room]))
-
-
 # -- asking on the job --------------------------------------------------------------------------------------------
 
 
@@ -186,4 +176,20 @@ async def _to_the_end(run: Run, row: Mapping[str, Any], name: str, job: str, ask
         await asyncio.sleep(LOOK_S)
 
 
-__all__ = ["WEB_OUT", "on_computers", "online", "take_back", "waits_on_computer"]
+async def on_computer(run: Run, row: Mapping[str, Any], _name: str, args: dict[str, Any], do: Do) -> str:
+    """One call of a tool for a computer. What a page wants to send is put to the person with every field, and goes with the yes, once."""
+    text, book = await do(args), computers.current()
+    while (ask := await asyncio.to_thread(book.hold, run.room)) is not None:
+        assert run.ctx is not None
+        with book.standing(run.room):
+            said = await run.rt._await_confirm(run.ctx, dict(row), COMPUTER_OUT, {"ask": ask["id"], "press": ask["button"], "page": ask["page_host"]})
+            yes = said == "approved"
+            try:
+                came = (await asyncio.to_thread(book.answer, ask["id"], yes, Person(ask["owner"] or ALONE, ALONE), held=True))["text"]
+            except computers.ComputerError as exc:
+                yes, came = False, str(exc)
+        text += f"\n{ask['hold']}: {'The person said yes.' if yes else 'There was no yes, so do not try it another way.'} {came}"
+    return text
+
+
+__all__ = ["COMPUTER_OUT", "WEB_OUT", "on_computer", "online", "take_back"]
