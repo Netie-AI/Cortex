@@ -10,7 +10,7 @@ import re
 import sqlite3
 import time
 from collections.abc import Callable, Iterator
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
-from CortexOS.crew import company, netie_brain, netie_loop, netie_work, outputs
+from CortexOS.crew import company, netie_brain, netie_loop, netie_routes, netie_work, outputs
 from CortexOS.crew.netie_brain import Brain, BrainError, NeedsYes, Person, Source
 from tests.crew_netie_fake import SPACE, World, call
 
@@ -645,6 +645,19 @@ def test_people_talk_and_netie_answers_when_it_is_asked(world: Any) -> None:
     assert "M8 bolt, 68 short." in [m["text"] for m in room["messages"] if m["kind"] == "netie"]
     prompt = next(c for c in w.model.calls if "netie what is low" in json.dumps(c["messages"]))["messages"]
     assert prompt[0]["content"].startswith("You are Netie") and '"who": "Ben Ooi"' in prompt[1]["content"]
+
+
+def test_who_writes_in_neties_chat_gets_an_answer_though_others_work_here_too(world: Any) -> None:
+    w = world(people=True)
+    w.model.room = ["Two customers pay late.", "Here it is as a table.", "Good morning. Five products are low.", "Seventeen."]
+    assert w.say("Ben, are you in today?", "Aina Rahman")["answering"] is True  # nobody else has been here yet
+    assert w.say("Which customers pay late, and how much?", "Ben Ooi")["answering"] is True
+    assert w.say("Make that a table", "Ben Ooi")["answering"] is True  # right after its answer, and no question mark
+    assert w.say("Aina, look at this", "Ben Ooi")["answering"] is False
+    assert w.say("I see it", "Aina Rahman")["answering"] is False  # they talk to each other
+    assert w.say("What is low in stock?", "Ben Ooi")["answering"] is False
+    w.clock.at = datetime.now(w.clock.at.tzinfo) + netie_routes.ANSWER_AFTER * 2  # a line is kept with the time of the machine
+    assert w.say("What is low in stock?", "Aina Rahman")["answering"] is True
 
 
 def test_a_newer_saying_replaces_the_old_one_and_undo_brings_it_back(world: Any) -> None:
