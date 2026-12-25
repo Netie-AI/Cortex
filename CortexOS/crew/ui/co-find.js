@@ -36,7 +36,7 @@
   /* 3 the start of the name, 2 the start of a word, 1 anywhere, 0 not at all. */
   const score = (name, low) => { const n = String(name || "").toLowerCase(); return n.startsWith(low) ? 3 : n.includes(" " + low) ? 2 : n.includes(low) ? 1 : 0; };
   /* What was typed, as a job: the box on Jobs is filled with it, and nothing starts before the plan is seen. */
-  const newJob = (q) => ({ group: "Do", name: "New job: " + q, icon: "trail", go: () => Co.makeJob ? Co.makeJob(q) : Co.go("jobs?new=" + enc(q)) });
+  const newJob = (q) => ({ group: "New", name: "New job: " + q, icon: "trail", go: () => Co.makeJob ? Co.makeJob(q) : Co.go("jobs?new=" + enc(q)) });
   const ask = (q) => ({ group: "Netie", name: q ? `Ask Netie: ${q.replace(/^ask( netie)?\s*/i, "") || "..."}` : "Ask Netie", netie: true, key: q ? "" : "Ctrl J", go: () => q ? Look.dock.open(q.replace(/^ask( netie)?\s*/i, "")) : Look.dock.open() });
 
   function lit(name, low) { const i = low ? name.toLowerCase().indexOf(low) : -1; return i < 0 ? [name] : [name.slice(0, i), h("mark", {}, name.slice(i, i + low.length)), name.slice(i + low.length)]; }
@@ -53,9 +53,11 @@
     if (!q) { busy = false; return draw([...recent.map((x) => ({ ...x, group: "Used lately" })), ask(""), ...actions(""), ...places()], out, input); }
     const used = recent.filter((x) => score(x.name, low)).map((x) => ({ ...x, group: "Used lately" })), seen = new Set(used.map((x) => x.key));
     const acts = actions(q), first = acts.filter((x) => x.first), pages = places().filter((x) => !seen.has("to:" + x.to) && (score(x.name, low) || (low.length > 2 && score(x.words, low) > 1))), near = [...first, ...used, ...pages, ...acts.filter((x) => !x.first)], extra = Look.COMMANDS.flatMap((fn) => { try { return (fn(q) || []).map((x) => ({ group: "Do", ...x })); } catch { return []; } }), own = extra.filter((x) => !x.last), late = extra.filter((x) => x.last);   /* "last": a wider search comes under what was found, so Enter opens the record */
-    const wantsNetie = /^ask\b/i.test(q) || /\?$/.test(q), end = [...late, ask(q)], job = newJob(q);
+    const wantsNetie = /^ask\b/i.test(q) || /\?$/.test(q), end = [...late, ask(q)], job = newJob(q), task = !first.length && actions("").find((x) => x.name === "New task"), shown = acts.find((x) => x.name === "New task");
+    /* "New task: <words>" stands under New job, unless a command was typed (it is then the first line itself). */
+    const job2 = [job, ...(task ? [{ ...task, group: "New", name: "New task: " + q, key: "", go: DO[1][3].bind(null, q) }] : [])];
     /* "New job" is first when nothing fits better: no command was typed, and no name starts with the words. */
-    const build = (found) => { const fits = first.length > 0 || [...used, ...pages, ...found].some((x) => score(x.name, low) === 3); return wantsNetie ? [end.at(-1), ...late, ...near, ...own, ...found, job] : fits ? [...near, ...own, ...found, job, ...end] : [job, ...near, ...own, ...found, ...end]; };
+    const build = (found) => { const fits = first.length > 0 || [...used, ...pages, ...found].some((x) => score(x.name, low) === 3); const rest = near.filter((x) => !task || x !== shown); return wantsNetie ? [end.at(-1), ...late, ...rest, ...own, ...found, ...job2] : fits ? [...rest, ...own, ...found, ...job2, ...end] : [...job2, ...rest, ...own, ...found, ...end]; };
     draw(build([]), out, input, "Searching your records", low); if (first.length || wantsNetie) end_();
     timer = setTimeout(() => records(q, me, low, build, out, input, near, own, end_), 120);
   }

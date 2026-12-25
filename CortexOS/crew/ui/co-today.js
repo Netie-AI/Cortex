@@ -23,7 +23,7 @@
   let bots = [];
   /* What stands behind the thing on the left, so the person need not look for it: what the helper did last, or what happened with that customer. */
   async function behind(el, b) {
-    const v = await api(`/bots/${enc(b.id)}/chat`).catch(() => null), last = v?.items.filter((i) => i.kind === "said" && i.text).at(-1); if (!last || !el.isConnected) return;
+    const v = await api(`/bots/${enc(b.id)}/chat`).catch(() => null), last = (v?.items || []).filter((i) => i.kind === "said" && i.text).at(-1); if (!last || !el.isConnected) return;
     el.append(h("div", { class: "pre__more" }, h("h3", {}, `What ${b.name} did so far`), Co.steps(last.results, true), last.files.length > 0 && h("div", { class: "ms-files" }, last.files.slice(0, 2).map((f) => Co.chatFile(b.id, { ...f, at: last.at })))));
   }
   async function history(el, id) {
@@ -104,7 +104,7 @@
   const here = () => location.hash.replace(/^#\/?/, "").split("?")[0];
   async function nextOne() {
     try { const n = await api("/jobs/next"); if (n === null || n?.open) return n; } catch (e) { if (e.status === 0) throw e; }
-    const xs = await Co.today(), x = xs.find((y) => y.open && y.open !== here()) || null;
+    const xs = await Co.home.list(), x = xs.find((y) => y.open && y.open !== here()) || null;
     return x && { ref: x.ref, title: x.title, kind: String(x.ref || "").split("/")[0], open: x.open };
   }
   Co.next = {
@@ -112,7 +112,8 @@
     async go() { const n = await nextOne().catch(() => null); if (n?.open) Co.go(n.open); else Co.said("Nothing needs you"); return n; },
     async offer() { const n = await nextOne().catch(() => null); if (n?.open) Co.said("Next: " + n.title, { text: "Open", run: () => Co.go(n.open) }); else Co.said("All clear"); return n; },
   };
-  Look.key("N", "Next that needs you", () => Co.next.go());
+  /* A page that has its own N (such as Review) keeps it there. */
+  Look.key("N", "Next that needs you", () => { const def = Co.pages[Co.route().page]; try { if (def?.keys?.(new KeyboardEvent("keydown", { key: "n" }))) return; } catch { /* the page has no use for it */ } Co.next.go(); });
   document.getElementById("barNext")?.addEventListener("click", () => Co.next.go());
   /* Answered here: Home is read again, and the next one is offered. */
   const answered = async () => { await again(); await Co.next.offer(); };
@@ -268,11 +269,11 @@
   Co.page("today", { title: "Home", icon: "today", draw, async render(el) {
     listen();
     const start = Co.day(Co.plusDays(-1)).toISOString();
-    const [list, log, past, acc, room] = await Promise.all([gather(), api("/activity" + Co.qs({ since: start, limit: 200 })).then((r) => rows(r, "entries", "activity"), () => null), api("/company/history?limit=200").then((r) => rows(r, "history"), () => null), Co.accounts().catch(() => []), Co.netie ? Co.netie.api("/room").catch(() => null) : null]), tasks = await Co.list("tasks").catch(() => []);
+    const [list, log, past, acc, room] = await Promise.all([gather(), api("/activity" + Co.qs({ since: start, limit: 200 })).then((r) => rows(r, "entries", "activity"), () => null), api("/company/history?limit=200").then((r) => rows(r, "history"), () => null), Co.accounts().catch(() => null), Co.netie ? Co.netie.api("/room").catch(() => null) : null]), tasks = await Co.list("tasks").catch(() => []);
     noAI = (room ? room.model_ok : (await api("/bots/status").catch(() => null))?.model_ok) === false;
     if (!list().all.length && !figs) await numbers();
     const got = list();
-    data = { tasks, items: got.all, hidden: got.hidden, beyond: got.beyond, cuts: got.cuts, lost: got.lost, log, past, isNew: !got.all.length && !got.hidden && !got.lost.length && !acc.length && !figs?.length }; draw(el);
+    data = { tasks, items: got.all, hidden: got.hidden, beyond: got.beyond, cuts: got.cuts, lost: got.lost, log, past, isNew: !got.all.length && !got.hidden && !got.lost.length && !!acc && !acc.length && !figs?.length }; draw(el);
   }, keys(e) {
     if (!data?.items.length) return false; const k = e.key.toLowerCase(), pre = document.querySelector("#page .pre");
     if (k === "j" || e.key === "ArrowDown") { step(1); return true; } if (k === "k" || e.key === "ArrowUp") { step(-1); return true; }
