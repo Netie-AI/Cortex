@@ -153,7 +153,7 @@
     constructor() {
       this.find = h("input", { class: "input", type: "search", placeholder: "Search", "aria-label": "Find a chat", autocomplete: "off", oninput: () => this.draw(), onkeydown: (e) => { if (e.key === "ArrowDown") { e.preventDefault(); this.box.querySelector("a")?.focus(); } } });
       this.box = h("nav", { class: "ms-list", "aria-label": "Chats" }); this.rows = new Map();
-      this.el = h("aside", { class: "ms-who" }, h("header", {}, h("h1", {}, "Messages"), tool("plus", "New helper", () => newHelper())), h("div", { class: "ms-find" }, icon("find"), this.find), this.box, h("footer", {}, h("button", { type: "button", class: "plain", onclick: () => Co.act(() => mapHome()) }, "Find work to hand over")));
+      this.el = h("aside", { class: "ms-who" }, h("header", {}, h("h1", {}, "Chat"), (() => { const b = tool("find", "Find or do something", () => Co.find()); b.classList.add("only-phone", "ms-findany"); return b; })(), tool("plus", "New helper", () => newHelper())), h("div", { class: "ms-find" }, icon("find"), this.find), this.box, h("footer", {}, h("button", { type: "button", class: "plain", onclick: () => Co.act(() => mapHome()) }, "Find work to hand over")));
       this.box.addEventListener("keydown", (e) => { if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return; const all = [...this.box.querySelectorAll("a")], i = all.indexOf(document.activeElement), to = all[i + (e.key === "ArrowDown" ? 1 : -1)]; e.preventDefault(); e.stopPropagation(); (to || (i === 0 ? this.find : null))?.focus(); });
     }
     row(key, r) {
@@ -163,7 +163,7 @@
     }
     draw() {
       const q = this.find.value.trim().toLowerCase(), shown = bots.filter((b) => !q || `${b.name} ${b.job} ${b.last_message}`.toLowerCase().includes(q)), out = [];
-      if (Co.netie && (!q || "netie".includes(q))) out.push(this.row("netie", { href: "#/messages/netie", face: () => Look.face("still", { size: 36, live: true }), name: "Netie", last: netie?.doing || netie?.last || "The company room", time: netie?.at ? when(netie.at) : "", tag: netie?.cards ? ["ready", netie.cards + " ready"] : null, cls: "ms-row--netie" + (netie?.doing ? " is-busy" : "") }));
+      if (Co.netie && (!q || "netie".includes(q))) out.push(this.row("netie", { href: "#/messages/netie", face: () => Look.face("still", { size: 36, live: true }), name: "Netie", last: netie?.doing || netie?.last || (Co.edition === "personal" ? "Your assistant" : "The company room"), time: netie?.at ? when(netie.at) : "", tag: netie?.cards ? ["ready", netie.cards + " ready"] : null, cls: "ms-row--netie" + (netie?.doing ? " is-busy" : "") }));
       for (const b of shown) out.push(this.row(b.id, { href: "#/messages/" + enc(b.id), face: () => faceFor(b, 38), name: b.name, last: b.busy ? b.now || "Working" : plain(b.last_message) || "Has not done anything yet", time: b.busy ? "Now" : when(b.last_at), tag: b.questions ? ["ask", "Asks you"] : b.needs_you ? ["ask", "Needs a yes"] : isNew(b) ? ["new", "New message"] : null, cls: [b.busy && "is-busy", isNew(b) && "is-new"].filter(Boolean).join(" ") }));
       if (!shown.length && (!q || !out.length)) out.push(h("p", { class: "ms-none mute" }, q ? `Nobody called "${this.find.value.trim()}".` : "No helpers yet. Press the plus and say what you need."));
       const now = [...this.box.children]; if (now.length !== out.length || out.some((el, i) => el !== now[i])) { const had = document.activeElement?.dataset?.k; Look.move(this.box, () => this.box.replaceChildren(...out), "[data-m]"); if (had?.startsWith("ms")) this.box.querySelector(`[data-k="${CSS.escape(had)}"]`)?.focus({ preventScroll: true }); }
@@ -306,7 +306,7 @@
       this.el = h("section", { class: "ms-chat ms-chat--netie", "aria-label": "Chat with Netie" }, this.top = h("header", { class: "ms-top" }), this.trail = h("div", { class: "ms-trail" }), this.talk.el); this.drawTop();
     }
     drawTop() {
-      const v = this.view, people = v && !v.me.alone ? [...new Set([v.me.name, ...v.people])].filter((n) => n !== "person") : [], line = v?.doing || (this.thread ? "Only you see this. It goes to the rest of the company only when you say yes" : people.length ? "The company room: " + (people.length > 4 ? `${people.slice(0, 3).join(", ")} and ${people.length - 3} more` : people.join(", ")) : "Knows your company, and asks before anything leaves it");
+      const v = this.view, people = v && !v.me.alone ? [...new Set([v.me.name, ...v.people])].filter((n) => n !== "person") : [], line = v?.doing || (this.thread ? "Only you see this. It goes to the rest of the company only when you say yes" : people.length && Co.edition !== "personal" ? "The company room: " + (people.length > 4 ? `${people.slice(0, 3).join(", ")} and ${people.length - 3} more` : people.join(", ")) : Co.edition === "personal" ? "Asks before anything leaves your computer" : "Knows your company, and asks before anything leaves it");
       this.face ||= Look.face("still", { size: 32, live: true });
       this.top.replaceChildren(h("a", { class: "icon ms-back", href: "#/messages", "aria-label": "Back to the chats" }, icon("back")), this.face, h("div", {}, h("h2", {}, this.thread ? "Netie, private" : "Netie"), h("p", { class: v?.doing ? "is-busy" : null }, line)), panelBtn());
     }
@@ -346,7 +346,7 @@
         flows && part("routines", "Workflows", flows.workflows.length ? h("ul", { class: "ms-set" }, flows.workflows.map((f) => setRow(f.name, f.on ? f.picture.when : "Off", flip("Workflow " + f.name, f.on, async (on) => { await Co.netie.post("/workflows/" + f.id, { on }, "PATCH"); Co.said(`${f.name} is ${on ? "on" : "off"}`); }), () => Co.go("netie/work")))) : h("p", { class: "ms-hint" }, "When Netie has seen the same steps three times, it offers to prepare them.")),
         known && part("remembers", "Knows", live.length ? h("ul", { class: "ms-mem" }, live.slice(-6).reverse().map((k) => h("li", {}, h("span", {}, k.text)))) : h("p", { class: "ms-hint" }, "Nothing yet. Tell it how your company works, and it keeps that here.")),
         part("pages", "", h("ul", { class: "ms-links" }, Co.netie.pages.map(([k, t]) => h("li", {}, h("a", { href: "#/netie/" + k }, t, icon("chev")))))),
-        part("private", "Only you and Netie", h("ul", { class: "ms-links" }, this.chat.thread && h("li", {}, h("a", { href: "#/messages/netie" }, "Back to the company room", icon("chev"))), v.threads.slice(-5).reverse().map((t) => h("li", {}, h("a", { href: "#/messages/netie/t/" + t.id, "aria-current": t.id === this.chat.thread ? "true" : null }, "Private thread, " + Co.niceDay(Co.iso(Co.stamp(t.created_at))), icon("chev"))))), btn("New private thread", () => Co.act(async () => { const t = await Co.netie.post("/threads"); Co.go("messages/netie/t/" + t.id); }), { class: "btn--small btn--quiet ms-add" })));
+        part("private", "Only you and Netie", h("ul", { class: "ms-links" }, this.chat.thread && h("li", {}, h("a", { href: "#/messages/netie" }, (Co.edition === "personal" ? "Back to the main chat" : "Back to the company room"), icon("chev"))), v.threads.slice(-5).reverse().map((t) => h("li", {}, h("a", { href: "#/messages/netie/t/" + t.id, "aria-current": t.id === this.chat.thread ? "true" : null }, "Private thread, " + Co.niceDay(Co.iso(Co.stamp(t.created_at))), icon("chev"))))), btn("New private thread", () => Co.act(async () => { const t = await Co.netie.post("/threads"); Co.go("messages/netie/t/" + t.id); }), { class: "btn--small btn--quiet ms-add" })));
     }
     routine(r) {
       const path = `/bots/${enc(this.id)}/routines/${r.id}`, s = Look.sheet({ title: r.name, body: [h("p", {}, r.instruction), h("p", { class: "mute" }, `${days(r.days)} at ${r.at}, ${r.tz}. ${r.enabled ? r.next_run ? `Next on ${Co.niceDay(Co.iso(Co.stamp(r.next_run)), true)}.` : "" : "Switched off."}`)],
@@ -403,7 +403,7 @@
     if (open !== chat) return; chat.start(); if (side || roomy()) { panel = new Panel(open); root.append(panel.el); root.classList.add("has-side"); panel.load().catch(() => {}); chat.was = ""; chat.drawTop(); }
     if (chat.follow) requestAnimationFrame(() => chat.follow()); list.draw(); count(); const t = chat.write?.text; if (t && !coarse() && !Look.inside) t.focus({ preventScroll: true });
   }
-  Co.page("messages", { title: "Messages", icon: "messages",
+  Co.page("messages", { title: "Chat", icon: "messages",
     async render(el, r) {
       open?.end(); open = null; panel = null; list = new List(); root = h("div", { class: "ms" }, list.el, h("section", { class: "ms-chat" }));
       [KINDS] = await Promise.all([KINDS.length ? KINDS : api("/bots/kinds").catch(() => []), refreshBots()]); el.append(root); list.draw(); netieState(); await show(r);
@@ -411,7 +411,7 @@
     update: (r) => show(r),
     keys(e) { if (e.key === "Escape" && panel && phone()) { showPanel(false); return true; } const q = open?.el.querySelector(".ask-q[data-state=open]"); if (q && /^[1-4]$/.test(e.key)) return q.press(+e.key - 1); if (e.key === "/") { list.find.focus(); return true; } return false; } });
   addEventListener("hashchange", () => { if (Co.route().page !== "messages") { open?.end(); open = panel = list = root = null; document.body.dataset.chat = ""; } });
-  Look.key("/", "Find a chat", null, "Messages"); Look.key("1 to 4", "Press a choice of the open question", null, "Messages");
+  Look.key("/", "Find a chat", null, "Chat"); Look.key("1 to 4", "Press a choice of the open question", null, "Chat");
   Look.news((b) => { bots = b.map((x) => ({ team: [], ...x })); list?.draw(); if (list) netieState(); count(); });
   Co.write = (id, text) => { const key = id || (Co.netie ? "netie" : bots[0]?.id || ""); if (key === "netie") { Look.dock.open(text); return; } if (!key) { newHelper(text); return; } DRAFTS.set(key, text); if (open?.key === key) { open.write.fill(text); return; } Co.go("messages/" + key); };
 })();

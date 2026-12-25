@@ -121,6 +121,7 @@ def test_rest_on_it_for_three_facts_and_do_something(app: Joined, see: Any) -> N
     company.live.create("notes", {"text": f"Then {task['id']} is next.", "account_id": app.has.cafe}, "Olga")
     s = see()
     p = s.go(f"customers/{app.has.cafe}", ".story .ln")
+    p.locator(".cl-of li").first.wait_for()  # the calendar part arrives after the story and moves it down
     chip = p.locator(".story .ln").get_by_text("Wash the blue van").first
     chip.hover()
     card = p.locator(".ln-card")
@@ -128,10 +129,10 @@ def test_rest_on_it_for_three_facts_and_do_something(app: Joined, see: Any) -> N
     assert card.locator(".ln-facts > div").count() == 3 and "Ben Member" in card.inner_text()
     s.shot("card-1366")
     card.get_by_role("button", name="Mark done").click()
-    p.locator(".story .ln[data-t='good']").first.wait_for()  # the chip on the page follows by itself
+    p.locator(".story .ln[data-t='good']", has_text="Wash the blue van").first.wait_for()  # the chip on the page follows by itself
     assert company.live.get("tasks", task["id"])["status"] == "done"
     p.evaluate("async (id) => { const t = await Co.api('/company/tasks/' + id); await Co.save('tasks', t, { status: 'waiting' }, 'x'); }", task["id"])  # any change of any part of the page
-    p.locator(".story .ln[data-t='wait']").first.wait_for(timeout=5000)
+    p.locator(".story .ln[data-t='wait']", has_text="Wash the blue van").first.wait_for(timeout=5000)
 
 
 def test_the_keyboard_does_the_same(app: Joined, see: Any) -> None:

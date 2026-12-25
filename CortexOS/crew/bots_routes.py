@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import socket
+import sqlite3
 import tempfile
 import threading
 from collections.abc import Iterator
@@ -515,7 +517,16 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
             body += chunk
             if len(body) > MAX_UPLOAD:
                 raise HTTPException(413, TOO_BIG)
-        return await asyncio.to_thread(_added, ws, target, bytes(body))
+        made = await asyncio.to_thread(_added, ws, target, bytes(body))
+        from CortexOS.crew import (
+            docs_routes,  # it asks who is at the door, which needs this module first
+        )
+
+        try:  # what was sent in a chat is in Files too; the chat keeps working when Files cannot take it
+            await asyncio.to_thread(docs_routes.keep_file, target.name, "", bytes(body), netie_routes.person().name)
+        except (ValueError, OSError, sqlite3.Error) as exc:  # DocError is a ValueError
+            logging.getLogger(__name__).warning("chat file not kept in Files: %s", type(exc).__name__)
+        return made
 
     @router.get("/bots/{bot_id}/routines")
     async def list_routines(bot_id: str) -> list[dict[str, Any]]:

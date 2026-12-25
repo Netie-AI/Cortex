@@ -24,6 +24,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from CortexOS.crew import (
+    access,
     activity,
     apps,
     apps_routes,
@@ -36,6 +37,7 @@ from CortexOS.crew import (
     connections,
     docs_routes,
     docs_store,
+    edition,
     film,
     flow_make,
     gather,
@@ -48,6 +50,7 @@ from CortexOS.crew import (
     past_work,
     plan_book,
     shared,
+    signin,
     skills_routes,
     skills_store,
     stock,
@@ -154,6 +157,8 @@ def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None =
     with companies.SWITCH:
         if company_id and company_id != companies.current():
             return f"DENIED: {companies.NOT_YOURS}"
+    if (person := signin.current()) is not None and not person.money:
+        return f"DENIED: {access.NO_MONEY}"
     if name in TOOL_NAMES and shared.seen_by(name, args) == shared.COMPANY and shared.owner_here():
         return shared.hold(name, args, who)
     return _do(name, args, who)
@@ -259,6 +264,7 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
     with companies.SWITCH:
         known = companies.first(data_dir)
         folder = companies.folder(data_dir, space_id)
+        new = not (folder / "company.db").exists()
         record, files, docs = company.prepare(folder), outputs.prepare(folder), docs_routes.prepare(folder)
         calendar = calendar_store.prepare(folder)
         tables = tables_store.prepare(folder)
@@ -268,6 +274,7 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
         plant = machines.prepare(folder)
         online = web_routes.prepare(folder)
         past, star = past_work.prepare(folder), north_star.prepare(folder)
+        edition.born(folder, new)
         flow_make.put(flows)  # first: a step that runs is let to its end while everything it reads and writes is still its own company's
         if not known:  # once: later chats say themselves which company they are for
             companies.stamp_chats(crew.store, companies.first(data_dir))
@@ -438,17 +445,22 @@ def _space() -> str:
 def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None) -> APIRouter:
     """``vault`` keeps the keys of online services that stay connected. Without it they are read once."""
     from CortexOS.crew.activity_routes import build_activity_router
+    from CortexOS.crew.billing_routes import books, build_billing_router
+    from CortexOS.crew.bills_routes import build_bills_router
     from CortexOS.crew.calendar_routes import build_calendar_router
     from CortexOS.crew.care_routes import build_care_router
     from CortexOS.crew.check_routes import build_check_router
     from CortexOS.crew.company_routes import build_company_router
     from CortexOS.crew.computers_routes import build_computers_router
+    from CortexOS.crew.day_routes import build_day_router
+    from CortexOS.crew.factory_routes import build_factory_router
     from CortexOS.crew.film_routes import build_film_router
     from CortexOS.crew.flow_routes import build_flow_router
     from CortexOS.crew.gather_routes import build_gather_router
     from CortexOS.crew.links_routes import build_links_router
     from CortexOS.crew.machines_routes import build_machines_router
     from CortexOS.crew.mail_routes import build_mail_router
+    from CortexOS.crew.meetings_routes import build_meetings_router
     from CortexOS.crew.netie_routes import build_netie_router
     from CortexOS.crew.outputs_routes import build_outputs_router
     from CortexOS.crew.past_routes import build_past_router
@@ -460,7 +472,10 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
 
     global _gather, _views
     shared.configure(crew)
+    from CortexOS.crew import yourdata_routes
+
     data_dir = crew.settings.data_dir
+    edition.born(data_dir, not (data_dir / "company.db").exists())  # asked before anything makes the record
     store = _gather = gather.GatherStore(data_dir, _audit, vault)
     views = _views = _Views()
     build = _Build(views)
@@ -544,6 +559,8 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
         return got
 
     whole.include_router(own)
+    whole.include_router(edition.build_edition_router(data_dir))
+    whole.include_router(yourdata_routes.build_data_router(data_dir, _audit))
     whole.include_router(build_care_router(crew))
     whole.include_router(build_team_router(crew))
     whole.include_router(activity_router)
@@ -560,6 +577,12 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     whole.include_router(build_tables_router(crew))
     whole.include_router(build_stock_router(crew))
     whole.include_router(build_machines_router(crew))
+    both = books(crew)
+    whole.include_router(build_billing_router(crew, both))
+    whole.include_router(build_bills_router())
+    whole.include_router(build_factory_router(crew, both))  # after the three it fills: each has its folder by now
+    whole.include_router(build_meetings_router(crew))
+    whole.include_router(build_day_router(crew))
     whole.include_router(build_flow_router(crew))
     when.hands(lambda: [{"id": b["id"], "name": b["name"]} for b in bots.BotStore(crew.store).bots()], _give_to(crew))
     whole.include_router(build_computers_router(crew, clock=customer_mode()))

@@ -137,7 +137,7 @@ def _context() -> ssl.SSLContext:
         try:
             made.load_verify_locations(cafile=extra)
         except (OSError, ssl.SSLError):
-            raise WireError("The certificate file in CREW_MAIL_CA could not be read.", "tls") from None
+            raise WireError("The certificate file set up for mail could not be read.", "tls") from None
     return made
 
 

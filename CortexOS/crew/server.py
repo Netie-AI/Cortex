@@ -17,7 +17,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
 from CortexOS.crew import (
@@ -30,8 +30,10 @@ from CortexOS.crew import (
     netie_routes,
     pointer_bridge,
     pointer_hands,
+    private,
     signin,
     signin_routes,
+    ui_bundle,
     vault_client,
     vault_routes,
 )
@@ -63,7 +65,7 @@ CALLER_KEY_RULE = (
 _LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
 # The company pages: one script each, served beside app.js.
 COMPANY_PAGES = (
-    "links", "today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "bots", "netie", "schedule", "care", "trail", "film", "docs-edit", "docs", "mail", "vault", "calendar", "tables", "when", "web", "skills", "past", "laptop", "stock3d", "stock", "apps", "computers", "flows", "constructor", "check", "machines",
+    "links", "today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "bots", "netie", "schedule", "care", "trail", "film", "docs-edit", "docs", "mail", "vault", "calendar", "tables", "when", "web", "skills", "past", "laptop", "stock3d", "stock", "apps", "computers", "flows", "constructor", "check", "machines", "billing", "bills", "demo", "day", "meetings", "menu", "data", "access", "pack", "lazy",
 )  # fmt: skip
 
 
@@ -138,6 +140,7 @@ class CrewApp:
         bridge: EngineBridge | None = None,
     ) -> None:
         self.settings = settings or load_settings()
+        private.close(self.settings.data_dir, whole=bots.customer_mode())
         from CortexOS.crew.keys import apply_saved
 
         apply_saved(self.settings.data_dir)
@@ -232,9 +235,11 @@ class CrewApp:
         from CortexOS.crew import github as github_mod
 
         # Off the GET /v1/belt path so Control's 1.5s proxy does not wait on gh.
-        self._fetch_warm = asyncio.create_task(
-            asyncio.to_thread(github_mod.warm_fetched, self.settings.data_dir)
-        )
+        # A customer's copy does not ask GitHub at all.
+        if not bots.customer_mode():
+            self._fetch_warm = asyncio.create_task(
+                asyncio.to_thread(github_mod.warm_fetched, self.settings.data_dir)
+            )
         # Last, once tools and MCP are up: a run a kill left in 'running'
         # continues from its last finished tool step (HARNESS-02).
         self.runtime.resume_interrupted()
@@ -1419,13 +1424,18 @@ def create_app(
     tokens = crew.settings.ui_dir / "tokens.css"
     manifest = crew.settings.ui_dir / "appshell.webmanifest"
 
-    @app.get("/")
-    async def root() -> Any:
+    @app.get("/desk")
+    async def desk() -> Any:
+        """The operator's desk. In customer mode this is its address: the plain one opens the app."""
         if index.is_file():
             return FileResponse(index)
         return JSONResponse(
             {"ok": False, "detail": "UI file missing (CortexOS/crew/ui/index.html)"}, 503
         )
+
+    @app.get("/")
+    async def root() -> Any:
+        return RedirectResponse("/app", 303, {"Cache-Control": "no-store"}) if bots.customer_mode() else await desk()
 
     @app.get("/crew.css")
     async def crew_css() -> Any:
@@ -1461,14 +1471,16 @@ def create_app(
                 },
             )
 
+    ui_bundle.install(app, crew.settings.ui_dir)  # before the single files: the first route that matches answers
     customer_file("app.html", "text/html")
     customer_file("app.webmanifest", "application/manifest+json")
+    customer_file("sw.js", "text/javascript")
     customer_file("look.css", "text/css")
     customer_file("app.css", "text/css")
     customer_file("app.js", "text/javascript")
     customer_file("shell.js", "text/javascript")
     customer_file("company.css", "text/css")
-    for style in ("co-team", "co-bots", "co-netie", "co-schedule", "co-care", "co-trail", "co-film", "co-docs", "co-mail", "co-vault", "co-calendar", "co-tables", "co-web", "co-skills", "co-past", "co-laptop", "co-stock", "co-apps", "co-computers", "co-flows", "co-constructor", "co-links", "co-check", "co-machines"):
+    for style in ("co-team", "co-bots", "co-netie", "co-schedule", "co-care", "co-trail", "co-film", "co-docs", "co-mail", "co-vault", "co-calendar", "co-tables", "co-web", "co-skills", "co-past", "co-laptop", "co-stock", "co-apps", "co-computers", "co-flows", "co-constructor", "co-links", "co-check", "co-machines", "co-billing", "co-bills", "co-meetings", "co-data", "co-menu"):
         customer_file(f"{style}.css", "text/css")
     for page in ("company", *(f"co-{p}" for p in COMPANY_PAGES)):
         customer_file(f"{page}.js", "text/javascript")
@@ -1484,7 +1496,9 @@ def create_app(
             410,
         )
 
+    ui_bundle.install_pack(app)
     vault_routes.install(app, crew)
+    app.add_middleware(ui_bundle.Compress)  # inside the gate: what it trims it gets unpacked, and packs itself
     signin_routes.install(app, crew)  # last, so sign-in stands in front of everything above
     return app
 

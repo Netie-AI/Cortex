@@ -191,3 +191,27 @@ def test_dms_away_is_a_plain_page_and_not_an_error(app: Joined) -> None:
     got = app.owner.get("/crew/machines")
     assert got.status_code == 200 and got.json()["state"] == "away" and "refused" in got.json()["said"]
     assert app.owner.get("/crew/company/today").status_code == 200
+
+
+def test_home_does_not_wait_for_slow_machine_data(app: Joined, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Live on 25 Dec 2026: after a quiet spell Home stood empty for 3.4 seconds until the machines had answered."""
+    app.owner.get("/crew/machines")
+    store = machines.current()
+    rows, calls = store.source.rows, []
+
+    def slow(view: str) -> Any:
+        calls.append(view)
+        time.sleep(0.5)
+        return rows(view)
+
+    monkeypatch.setattr(store.source, "rows", slow)
+    store._tried -= 60  # a minute without anybody asking
+    began = time.monotonic()
+    got = app.ben.get("/crew/machines/needs").json()
+    assert time.monotonic() - began < 0.4
+    assert [c["id"] for c in got["machines"]] == ["press-2"] and got["looking"] is True, "the last look, and it says a new one is coming"
+    end = time.monotonic() + 8
+    while time.monotonic() < end and app.ben.get("/crew/machines/needs").json().get("looking"):
+        time.sleep(0.1)
+    got = app.ben.get("/crew/machines/needs").json()
+    assert calls and "looking" not in got and [c["id"] for c in got["machines"]] == ["press-2"]

@@ -40,6 +40,7 @@ from CortexOS.crew import (
     links_text,
     machines,
     mail,
+    meetings,
     outputs,
     past_work,
     questions,
@@ -457,6 +458,18 @@ def _asked(ids: Sequence[str], me: Person) -> Seen:
     return out
 
 
+def _meetings(ids: Sequence[str], me: Person) -> Seen:
+    """Private until its owner shares it."""
+    out: Seen = {}
+    for i in ids:
+        try:
+            m = meetings.current().get(i, me.id)
+        except meetings.MeetingError:
+            continue
+        out[i] = {"name": meetings.title_of(m), "state": "" if m["shared"] else "only yours", "go": f"meetings/{i}"}
+    return out
+
+
 def _code(ids: Sequence[str], _me: Person) -> Seen:
     out: Seen = {}
     for i in ids:
@@ -505,6 +518,7 @@ KINDS: dict[str, Kind] = {
     "past": Kind("Past work", "past", "/crew/past", _past, past_work.KIND),
     "questions": Kind("Question", "messages", "/crew/questions", _asked),
     "web": Kind("Online", "web", "/crew/web", _web),
+    "meetings": Kind("Meeting", "mic", "/crew/meetings", _meetings),
     "code": Kind("Code", "code", "/crew/docs", _code),
 }
 REF_KIND = {k.find: name for name, k in KINDS.items() if k.find}

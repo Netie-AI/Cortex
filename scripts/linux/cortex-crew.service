@@ -29,7 +29,7 @@
 # Install sketch (run by the operator, not by any agent):
 #   install -m 644 cortex-crew.service /etc/systemd/system/
 #   systemctl daemon-reload && systemctl enable --now cortex-crew
-#   curl -fsS http://127.0.0.1:8020/health
+#   curl -fsS http://127.0.0.1:8020/crew/signin/me
 
 [Unit]
 Description=Cortex Crew (loopback :8020)

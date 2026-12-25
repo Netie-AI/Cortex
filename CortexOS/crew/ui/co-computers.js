@@ -170,7 +170,7 @@
       h("section", { class: "part" }, h("h2", {}, "On a rented one"), h("p", {}, `It needs ${r.needs.memory}, ${r.needs.disk}, and ${r.needs.system}. These are examples, with what they cost on the day we looked. You order it there yourself, in your own name; nothing is ordered from here, and we never ask for the password.`),
         h("div", { class: "cp-offers" }, r.offers.map((o) => h("div", {}, h("span", {}, h("b", {}, o.name), h("small", {}, `${o.where}. ${o.size}. ${o.fits > 1 ? `Room for ${o.fits} computers` : "Room for one computer"}`)), h("span", { class: "cp-price" }, h("b", {}, o.price), h("small", {}, "a month")), h("small", { class: "cp-from" }, h("a", { href: /^https:\/\//.test(o.source) ? o.source : null, target: "_blank", rel: "noopener noreferrer nofollow", referrerpolicy: "no-referrer" }, o.said_by), `, looked up ${day(o.looked)}`)))),
         h("p", {}, "When it runs, paste this there, as root:"), lineBox(r.rented.line)),
-      h("section", { class: "part" }, h("h2", {}, "Then tell Netie"), h("p", {}, "At its end it prints two settings, CREW_COMPUTERS and CREW_COMPUTERS_TOKEN_FILE. Put them with the settings of Netie and start Netie again. The computer is then on this page.")))]);
+      (!Co.access || Co.access.role === "owner") && h("section", { class: "part" }, h("h2", {}, "Then tell Netie"), h("p", {}, "At its end it prints two settings, CREW_COMPUTERS and CREW_COMPUTERS_TOKEN_FILE. Put them with the settings of Netie and start Netie again. The computer is then on this page.")))]);
   }
 
   Co.page("computers", { title: "Computers", icon: "computers", async render(el, r) {

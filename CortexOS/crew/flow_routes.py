@@ -64,6 +64,14 @@ def build_flow_router(crew: CrewApp) -> APIRouter:
             flows.tick_waits()  # here and not in the list itself: a helper that only looks sets nothing off
             return {**flows.listing(me, q=q[:200], offset=offset, limit=limit), "needs_you": flows.needs_you(me), "can_change": me.role != "viewer", "model": flows.ask() is not None}
 
+    @router.get("/waiting")
+    def waiting() -> dict[str, Any]:
+        """Only the runs that wait for an answer, for Home. The list itself reads the business data, which can take seconds."""
+        with _plain():
+            me, flows = person(), now()
+            flows.tick_waits()
+            return {"needs_you": flows.needs_you(me), "can_change": me.role != "viewer"}
+
     @router.get("/ready")
     def ready() -> dict[str, Any]:
         with _plain():

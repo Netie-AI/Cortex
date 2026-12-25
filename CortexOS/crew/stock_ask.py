@@ -267,7 +267,7 @@ class Answers:
         return (a.items is None or item in a.items) and (not a.suppliers or self.now.items[item]["supplier"] in a.suppliers)
 
     def lies(self, item: str) -> list[tuple[str, str, int]]:
-        rows = [(p, lot, q) for p, lot, i, q in self.now.held if i == item and self.in_scope(p)]
+        rows = [(p, lot, q) for p, lot, i, q in self.now.held if i == item and self.in_scope(p) and (p not in self.now.aside or p in self.asked.places)]
         return sorted(rows, key=lambda r: (self.now.lots[r[1]]["best"] or "9999", natural(self.now.places[r[0]]["code"])))
 
     def row(self, item: str, **more: Any) -> dict[str, Any]:
@@ -300,6 +300,8 @@ class Answers:
             total = sum(q for _, _, q in self.lies(i))
             first = next((r for r in rows if r["first"]), None)
             say = f"{many(total, it['unit'])} of {it['name']}{self.scoped}, at {rows[0]['at']}." if len(rows) == 1 else f"{many(total, it['unit'])} of {it['name']}{self.scoped}, in {len(rows)} places."
+            if (broken := now.damaged.get(i)) and not self.scoped:
+                say += f" {many(broken, it['unit'])} more {'is' if broken == 1000 else 'are'} damaged and kept aside."
             return say + (f" Take from {first['at']} first: its date ends first." if first and len(rows) > 1 and len({now.lots[r['lot']]["best"] for r in rows}) > 1 else ""), rows
         for i in items:
             if not self.lies(i) and not self.scoped:
@@ -309,7 +311,7 @@ class Answers:
 
     def _elsewhere(self, item: str) -> list[dict[str, Any]]:
         now = self.now
-        return [self.row(item, place=p, lot=lot, qty=plain(q), at=now.places[p]["code"], line=self.best(lot), light=[f"{p}|{lot}"]) for p, lot, i, q in now.held if i == item]
+        return [self.row(item, place=p, lot=lot, qty=plain(q), at=now.places[p]["code"], line=self.best(lot), light=[f"{p}|{lot}"]) for p, lot, i, q in now.held if i == item and p not in now.aside]
 
     many = where
 
@@ -325,7 +327,7 @@ class Answers:
             if not one and (how.on is None or how.on > until or (how.state == "out" and not (how.a_week or now.waiting.get(i)))):
                 continue
             left = (how.on - now.today).days if how.on else None
-            line = "nothing left" if how.state == "out" else how.why if how.on is None else f"{'today' if left == 0 else 'about ' + nice(how.on, now.today)}, at {how.why}"
+            line = "nothing left" if how.state == "out" else how.why if how.on is None else f"{'today' if left == 0 else 'about ' + nice(how.on, now.today)}, {how.said}"
             who = [n for n in now.needs if n.item == i]
             rows.append(self.row(
                 i, on=how.on.isoformat() if how.on else None, line=line, tone="" if left is None else "bad" if left <= 7 else "ask" if left <= stock.SOON else "", light=[f"{p}|{lot}" for p, lot, _ in self.lies(i)],
@@ -342,7 +344,7 @@ class Answers:
             elif how.on is None:
                 say = f"Not enough to say when {r['name']} runs out: {how.why}." if how.state == "unknown" else f"{r['name']} does not run out: it was {how.why}."
             else:
-                say = f"{r['name']} runs out {'today' if how.on <= now.today else 'about ' + nice(how.on, now.today)}, at {how.why}." + (f" In a week as busy as the busiest it would be {nice(how.early, now.today)}." if how.early and how.early < how.on else "")
+                say = f"{r['name']} runs out {'today' if how.on <= now.today else 'about ' + nice(how.on, now.today)}, {how.said}." + (f" In a week as busy as the busiest it would be {nice(how.early, now.today)}." if how.early and how.early < how.on else "")
         else:
             gone = sum(1 for r in rows if not r["qty"])
             say = f"{_n(len(rows), 'item runs', 'items run')} out {'today' if days == 0 else f'by {nice(until, now.today)}'}{self.scoped}" + (f", {gone} of them {'is' if gone == 1 else 'are'} gone already." if gone else ".") if rows else f"Nothing runs out by {nice(until, now.today)}{self.scoped}."
@@ -360,7 +362,7 @@ class Answers:
         rows = []
         for place, lot, item, qty in now.held:
             best = now.lots[lot]["best"]
-            if not best or not self.wanted(item) or not self.in_scope(place) or (not one and best > until.isoformat()):
+            if not best or place in now.aside or not self.wanted(item) or not self.in_scope(place) or (not one and best > until.isoformat()):
                 continue
             left = (date.fromisoformat(best) - now.today).days
             stays = now.left_over.get((place, lot), 0)
@@ -440,7 +442,7 @@ class Answers:
 
     def still(self) -> tuple[str, list[dict[str, Any]]]:
         now = self.now
-        rows = [self.row(i, line=how.why, tone="ask", light=[f"{p}|{lot}" for p, lot, _ in self.lies(i)]) for i, how in now.runs.items() if how.state == "still" and self.wanted(i) and (not self.scoped or self.lies(i))]
+        rows = [self.row(i, line=f"not picked in {how.weeks} weeks", tone="ask", light=[f"{p}|{lot}" for p, lot, _ in self.lies(i)]) for i, how in now.runs.items() if how.idle and self.wanted(i) and (not self.scoped or self.lies(i))]
         rows.sort(key=lambda r: r["name"].casefold())
         return (f"{_n(len(rows), 'item was', 'items were')} not picked at all in the last {stock.WEEKS} weeks." if rows else f"Everything that has been here for {stock.LEAST_WEEKS} weeks was picked at least once in the last {stock.WEEKS}."), rows
 
@@ -472,6 +474,117 @@ def _and(names: Iterable[str]) -> str:
     return got[0] if len(got) == 1 else ", ".join(got[:-1]) + " and " + got[-1] if got else ""
 
 
+_SHIP = r"\b(?:ship(?:ped|ping)?|send|sending|dispatch|deliver|hantar)\b"
+_UNITS = r"(?!\s*(?:x\b|box|boxes|bags?|tins?|crates?|trays?|cartons?|kg|g\b|l\b|ml\b|pcs?\b|units?|more\b|of\b|days?|weeks?|months?|hari|minggu|bulan))"
+
+
+def _order_asked(q: str, asked: Asked) -> tuple[list[int], list[str]]:
+    """(order numbers, customers) when the question is about an order or about sending one."""
+    low = q.casefold()
+    if re.search(r"\b(?:should|must|need to)\b.*\border\b", low):
+        return [], []
+    found = re.findall(rf"(?:\b(?:orders?|pesanan)\s*(?:no\.?|number|num|nombor)?\s*#?|#)\s*(\d{{1,6}})\b{_UNITS}", low)
+    sends = re.search(_SHIP, low)
+    if not found and sends and asked.items is None:
+        found = re.findall(rf"(?<![\w.-])(\d{{1,6}})\b{_UNITS}", low)
+    if found:
+        return [int(n) for n in dict.fromkeys(found)], []
+    about = sends or re.search(r"\bshort\b.*\border\b|\border\b.*\bshort\b|\b(?:is|what's|whats) short\b", low)
+    return [], asked.parties if about else []
+
+
+def _coming(now: Reading, item: str) -> str:
+    """What is on order for this item, with the days."""
+    rows = [(o["due"], x["left"], o["party"]) for o in now.orders.values() if o["way"] == "in" for x in o["lines"] if x["item"] == item and x["left"]]
+    if not rows:
+        return f"Nothing of {now.items[item]['name']} is on its way."
+    unit, out = now.items[item]["unit"], []
+    for due, left, party in rows:
+        when = "with no day given" if not due else f"due on {nice(due, now.today)}" + (", which has passed" if due < now.today.isoformat() else "")
+        out.append(f"{many(left, unit)} from {party} {when}")
+    return f"Coming for {now.items[item]['name']}: {_and(out)}."
+
+
+def _order_answer(store: Stock, now: Reading, q: str, numbers: list[int], parties: list[str]) -> dict[str, Any]:
+    wanted = [o for o in now.orders.values() if (o["n"] in numbers) or (not numbers and o["way"] == "out" and o["party"] in parties)]
+    says: list[str] = []
+    rows: list[dict[str, Any]] = []
+    needs = {n.line: n for n in now.needs}
+    for o in sorted(wanted, key=lambda o: o["n"]):
+        left = [x for x in o["lines"] if x["left"] and x["item"] in now.items]
+        if o["way"] == "in":
+            what = _and([f"{many(x['left'], now.items[x['item']]['unit'])} of {now.items[x['item']]['name']}" for x in left])
+            when = f", due on {nice(o['due'], now.today)}" if o["due"] else ", with no day given"
+            says.append(f"Order {o['n']} is one that comes in from {o['party']}, not one to ship. " + (f"Still to come: {what}{when}." if left else "All of it came."))
+            rows += [{"item": x["item"], "name": now.items[x["item"]]["name"], "unit": now.items[x["item"]]["unit"], "qty": plain(x["left"]), "line": f"from {o['party']}{when}", "tone": "ask", "light": []} for x in left]
+            continue
+        if not left:
+            says.append(f"Order {o['n']} for {o['party']} has nothing left to send: all of it was picked.")
+            continue
+        short, here = [], []
+        for x in left:
+            n, it = needs[x["id"]], now.items[x["item"]]
+            have = x["left"] - n.short
+            if n.short:
+                short.append((x["item"], f"{many(n.short, it['unit'])} of {it['name']}"))
+            if have:
+                here.append(f"{many(have, it['unit'])} of {it['name']}")
+            at = _and([now.places[p]["code"] for p in dict.fromkeys(p for p, _, _ in n.takes)])
+            line = f"{many(n.short, it['unit'])} short" if n.short else "all of it is here"
+            rows.append({
+                "item": x["item"], "name": it["name"], "unit": it["unit"], "order": o["id"], "party": o["party"], "due": o["due"], "qty": plain(x["left"]), "short": plain(n.short),
+                "line": line + (f", take it from {at}" if at else ""), "tone": "bad" if n.short else "", "light": [f"{p}|{lot}" for p, lot, _ in n.takes],
+            })  # fmt: skip
+        head = f"order {o['n']} for {o['party']}"
+        if short:
+            say = f"No, not all of {head}: it is short {_and([t for _, t in short])}."
+            say += f" Here now: {_and(here)}." if here else " Nothing of it can be picked now."
+            says.append(say + " " + " ".join(_coming(now, i) for i in dict.fromkeys(i for i, _ in short)))
+        else:
+            says.append(f"Yes, {head} can be sent: all of it is here, {_and(here)}.")
+    for n in numbers:
+        if any(o["n"] == n for o in wanted):
+            continue
+        row = store.one("SELECT party, closed_at FROM orders WHERE n = ?", (n,))
+        if row is not None:
+            says.append(f"Order {n} for {row['party']} is closed. There is nothing left to send.")
+        else:
+            open_ = sorted(o["n"] for o in now.orders.values() if o["way"] == "out")
+            says.append(f"There is no order {n}." + (f" Open customer orders: {_and([str(x) for x in open_[:8]])}." if open_ else " No customer order is open."))
+    if not says:
+        says.append(f"{_and(parties)} has no open order.")
+    light = list(dict.fromkeys(x for r in rows for x in r["light"]))
+    return {"q": q, "kind": "order", "say": " ".join(says), "rows": rows[:MAX_ROWS], "found": len(rows), "light": light, "by": "rules", "unused": [], "took": "", "try": []}
+
+
+def _one_slip(a: str, b: str) -> bool:
+    """One letter added, left out, changed, or two neighbours the wrong way round."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        d = [k for k in range(len(a)) if a[k] != b[k]]
+        return len(d) == 1 or (len(d) == 2 and d[1] == d[0] + 1 and a[d[0]] == b[d[1]] and a[d[1]] == b[d[0]])
+    short, long = sorted((a, b), key=len)
+    return any(long[:k] + long[k + 1 :] == short for k in range(len(long)))
+
+
+def _did_you_mean(q: str, asked: Asked, know: Words) -> dict[str, Any] | None:
+    for w in asked.unused:
+        if len(w) < 4 or not w.isalpha():
+            continue
+        near = sorted((k for k in know.by if k.isalpha() and len(k) >= 3 and _one_slip(stem(w), k)), key=lambda k: (-len(know.by[k]), k))
+        if near:
+            again = re.sub(rf"\b{re.escape(w)}\b", near[0], q, flags=re.I)
+            return {"q": q, "kind": "", "say": f"Nothing here is called {w}. Did you mean {near[0]}?", "rows": [], "found": 0, "light": [], "by": "rules", "unused": [], "try": [again]}
+    return None
+
+
+def _two(now: Reading) -> list[str]:
+    """Two questions that have an answer here."""
+    first = next((o["n"] for o in sorted(now.orders.values(), key=lambda o: o["n"]) if o["way"] == "out"), None)
+    return ([f"Can I ship order {first}?"] if first else []) + [t for t in examples(now) if t != TRY[1]][: 1 if first else 2]
+
+
 def examples(now: Reading) -> list[str]:
     """Questions that have an answer here, with names from the list."""
     item = next((now.items[i]["name"] for i, _ in sorted(now.on_hand.items(), key=lambda kv: -kv[1]) if len(now.items[i]["name"]) < 30), "")
@@ -485,8 +598,13 @@ def answer(store: Stock, question: Any, model: Model | None = None) -> dict[str,
     now = store.read()
     know = _words_of(store, now)
     asked = understand(q, now, know)
+    numbers, parties = _order_asked(q, asked)
+    if numbers or parties:
+        return _order_answer(store, now, q, numbers, parties)
     if asked.kind and not asked.unused:
         return _out(store, now, asked, q, "rules")
+    if got := _did_you_mean(q, asked, know):
+        return got
     if model is not None and now.items:
         try:
             if got := _by_model(store, now, asked, q, model):
@@ -496,10 +614,13 @@ def answer(store: Stock, question: Any, model: Model | None = None) -> dict[str,
     named = asked.items is not None or asked.parties or asked.suppliers or asked.places or asked.aisles or asked.buildings
     if asked.kind in {"used", "still", "room", "coming"} and asked.unused and not named:
         asked.kind = ""  # the word that was not understood is what the question is about
+    if asked.kind == "waits" and asked.unused and not named and not re.search(r"\b(?:wait\w*|(?:me)?nunggu|tunggu|menanti)\b", q.casefold()):
+        asked.kind = ""  # "order" or "want" alone, with words nobody here knows, is no question about a name
     if asked.kind and not (_NOT.search(q.casefold()) and asked.kind != "still"):  # said as far as it goes, with what was left out
         return _out(store, now, asked, q, "rules")
-    say = "Nothing is in the warehouse yet." if not now.items else "I cannot answer that from the warehouse list. These I can:"
-    return {"q": q, "kind": "", "say": say, "rows": [], "found": 0, "light": [], "by": "", "unused": asked.unused, "try": examples(now)}
+    two = _two(now) if now.items else []
+    say = "Nothing is in the warehouse yet." if not now.items else "I did not understand that question. You can ask, for example: " + " or ".join(f"\u201c{t}\u201d" for t in two)
+    return {"q": q, "kind": "", "say": say, "rows": [], "found": 0, "light": [], "by": "", "unused": asked.unused, "try": two}
 
 
 def _out(store: Stock, now: Reading, asked: Asked, q: str, by: str) -> dict[str, Any]:
@@ -507,7 +628,8 @@ def _out(store: Stock, now: Reading, asked: Asked, q: str, by: str) -> dict[str,
         return {"q": q, "kind": "", "say": f"Nothing here is called {_and(asked.unused)}." if asked.unused else "Say which item.", "rows": [], "found": 0, "light": [], "by": by, "unused": [], "try": examples(now)}
     say, rows = getattr(Answers(store, now, asked), asked.kind)()
     if asked.kind == "waits" and asked.unused and not asked.parties and asked.items is None:
-        say = f"Nobody called {_and(asked.unused)} waits for anything here. " + say
+        thing = re.search(rf"\bfor (?:the |any )?{re.escape(asked.unused[0])}\b", q.casefold())
+        say = (f"Nothing here is called {_and(asked.unused)}. " if thing else f"Nobody called {_and(asked.unused)} waits for anything here. ") + say
         asked.unused = []
     light = list(dict.fromkeys(x for r in rows for x in r["light"]))
     return {"q": q, "kind": asked.kind, "say": say, "rows": rows[:MAX_ROWS], "found": len(rows), "light": light, "by": by, "unused": asked.unused, "took": asked.guessed, "try": []}

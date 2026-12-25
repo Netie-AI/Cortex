@@ -213,6 +213,7 @@ class World:
         from CortexOS.crew.company_routes import build_company_router
         from CortexOS.crew.mail_routes import build_mail_router
 
+        mail.stop()  # an app that another test built may have left its sender running, and it would send first
         self.look = look
         self.env = {"CREW_AUDIENCE": "customer", "CREW_DMS_SPACE": SPACE, "CREW_MAIL_TEST_HOSTS": "1"}
         os.environ.update(self.env)

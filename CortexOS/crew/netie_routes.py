@@ -48,6 +48,7 @@ TEXT_CHARS = 8000
 SHOWN = 200
 ANSWER_AFTER = timedelta(minutes=10)
 MODEL_WAIT_S = 200
+_SENT = re.compile(r"\n\nFiles: ([^\n]+)")
 _FILE = re.compile(r"\(?(/crew/outputs/files/[0-9a-f]{32})\)?")
 
 
@@ -263,6 +264,10 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             if m["role"] == "user":
                 by = writers.get(m["id"], {"person_id": ALONE, "name": ALONE})
                 row |= {"kind": "person", "who": by["name"], "me": by["person_id"] == me.id, "noted": noted.get(m["id"], [])}
+                if sent := _SENT.search(row["text"]):
+                    from CortexOS.crew import docs_routes  # it imports this module
+
+                    row |= {"text": (row["text"][: sent.start()] + row["text"][sent.end() :]).strip(), "sent": docs_routes.files_named(sent.group(1).split(", "))}
             elif m["role"] == "assistant":
                 text, _cut = team_room._said(m["content"])
                 row |= {"kind": "netie", "who": NETIE, "text": _FILE.sub("", text).strip(), "files": list(dict.fromkeys(_FILE.findall(m["content"])))}

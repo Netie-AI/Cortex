@@ -106,8 +106,10 @@ def _paths(app: Any) -> set[str]:
 
 def test_off_is_as_before(env: pytest.MonkeyPatch, tmp_path: Path) -> None:
     env.setenv("CREW_SIGNIN", "0")
+    env.setenv("CREW_UI_PLAIN", "1")  # the files as written; the packed page has its own tests
     app = make(tmp_path)
-    assert not any("signin" in p or p == "/healthz" for p in _paths(app))
+    # only the line that says nobody is signed in, so the page need not ask twice
+    assert [p for p in _paths(app) if "signin" in p or p == "/healthz"] == ["/crew/signin/me"]
     assert all(m.cls is not signin.Gate for m in app.user_middleware)
     with TestClient(app) as c:
         assert c.get("/app").text == (UI / "app.html").read_text(encoding="utf-8")
@@ -119,6 +121,7 @@ def test_off_is_as_before(env: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(("value", "on"), [("", False), ("0", False), ("off", False), ("No", False), ("1", True), ("ture", True)])
 def test_a_slip_in_the_setting_closes_the_door(env: pytest.MonkeyPatch, value: str, on: bool) -> None:
+    env.delenv("CREW_AUDIENCE")  # not set and a customer's copy is on: tests/test_crew_access_holes.py
     env.setenv("CREW_SIGNIN", value)
     assert signin.enabled() is on
 
@@ -263,7 +266,8 @@ def test_a_person_opening_a_page_is_shown_the_door_and_a_script_gets_a_code(app:
     c = visitor(app)
     page = c.get("/app", headers={"accept": "text/html"})
     assert page.status_code == 303 and page.headers["location"] == "/signin"
-    assert c.get("/", headers={"accept": "text/html"}).headers["location"] == "/signin?to=desk"
+    assert c.get("/", headers={"accept": "text/html"}).headers["location"] == "/signin"  # a customer's plain address is the app
+    assert c.get("/desk", headers={"accept": "text/html"}).headers["location"] == "/signin?to=owner"
     assert c.get("/crew/bots").json() == {"detail": "Please sign in."}
     assert c.get("/healthz").json() == {"ok": True}
 
@@ -643,7 +647,7 @@ def test_roles_on_every_route(app: Any) -> None:
             member.add("/".join(real.split("/")[:3]))
     parts = {"/crew/bots", "/crew/spaces", "/crew/confirms", "/crew/company", "/crew/gather", "/crew/outputs", "/crew/team",
              "/crew/schedule", "/crew/netie"}
-    assert parts <= viewer and viewer <= {*signin.PARTS, "/crew/activity", "/crew/health", "/crew/signin"}
+    assert parts <= viewer and viewer <= {*signin.PARTS, "/crew/activity", "/crew/health", "/crew/signin", "/crew/pack"}  # pack asks each address in it through this same gate
     assert parts <= member and member <= {*signin.PARTS, *signin.MEMBER_PARTS, "/crew/signin"}
 
 
@@ -673,14 +677,17 @@ def test_what_each_role_may_do_in_the_parts() -> None:
 def test_every_page_of_the_app_opens_for_a_member_and_a_viewer(app: Any) -> None:
     """The addresses that the app's own files ask for when a page opens."""
     owner = owner_of(app)
-    for who in (join(app, owner, "member", "Mei Tan"), join(app, owner, "viewer", "Ravi Nair")):
+    member, viewer = join(app, owner, "member", "Mei Tan"), join(app, owner, "viewer", "Ravi Nair")
+    # A viewer starts without Money and Activity log (test_crew_trust.py); with both on, every page opens.
+    assert owner.patch(f"/crew/signin/people/{me(viewer)['id']}", json={"money": True, "activity": True}).status_code == 200
+    for who in (member, viewer):
         for path in ("/app", "/app.js", "/shell.js", "/look.css", "/co-netie.js", "/signin-app.js", "/art/icon-192.png", "/crew/bots", "/crew/bots/status",
                      "/crew/bots/templates", "/crew/company/today", "/crew/company/accounts", "/crew/company/history", "/crew/schedule", "/crew/gather",
                      "/crew/gather/services", "/crew/netie/cards", "/crew/netie/known", "/crew/netie/limits", "/crew/netie/routines",
                      "/crew/outputs/files", "/crew/activity"):
             assert who.get(path).status_code == 200, path
         assert who.get("/", headers={"accept": "text/html"}).headers["location"] == "/app"
-    assert "signin-app.js" in owner.get("/").text and "frame-ancestors" in owner.get("/app").headers["content-security-policy"]
+    assert "signin-app.js" in owner.get("/desk").text and "frame-ancestors" in owner.get("/app").headers["content-security-policy"]
 
 
 def test_a_care_door_is_reached_with_its_code_and_no_session(app: Any) -> None:
@@ -947,9 +954,11 @@ def test_the_pages_are_ascii_and_never_write_markup() -> None:
             assert bad not in text, f"{name} uses {bad}"
 
 
-def test_the_app_pages_learn_who_is_signed_in_only_when_it_is_on(app: Any) -> None:
+def test_the_app_pages_learn_who_is_signed_in_only_when_it_is_on(env: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    env.setenv("CREW_UI_PLAIN", "1")  # the files as written; the packed page has its own tests
+    app = make(tmp_path)
     owner = owner_of(app)
-    for path in ("/app", "/"):
+    for path in ("/app", "/desk"):
         assert '<script src="/signin-app.js"></script>' in owner.get(path).text
     assert owner.get("/signin-app.js").status_code == 200
     for asset in re.findall(r'(?:src|href)="(/[^"]+)"', visitor(app).get("/signin").text):

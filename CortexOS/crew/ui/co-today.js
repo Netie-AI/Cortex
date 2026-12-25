@@ -53,13 +53,13 @@
     return { id: "t" + t.id, ref: "task/" + t.id, order, late: d.late, who: () => roundIcon("tasks"), title: Co.title(t), line: [who, t.owner && t.owner !== "me" ? Co.who(t.owner) : "", t.status === "waiting" ? "waits for you" : ""].filter(Boolean).join(", ") || Co.shortId(t), tag: d.text, open: t.account_id ? "customers/" + enc(t.account_id) : "tasks", menu: () => Co.taskMenu(t),
       done: async () => { await Co.save("tasks", t, { status: "done" }, `${Co.shortId(t)} done`); const v = await api("/company/tasks/" + enc(t.id)); return () => Co.save("tasks", v, { status: t.status }, "Put back"); },
       view: (el) => { el.append(...head(Co.title(t)), facts([["Due", h("span", { class: d.late ? "late" : null }, d.text ? `${d.text}${t.due_on && !/^\d/.test(Co.niceDay(t.due_on)) ? "" : d.late || d.text === "Today" || d.text === "Tomorrow" ? ", " + Co.niceDay(t.due_on) : ""}` : "No date")], ["Customer", t.account_id && Co.chip("accounts/" + t.account_id, { label: who })], ["Who", t.owner ? Co.who(t.owner) : "Nobody yet"], ["Number", Co.shortId(t)], ["Notes", t.detail && Co.linked(t.detail)]]),
-        h("div", { class: "acts" }, btn("Mark done", () => finish(), { class: "btn--main" }), btn("Tomorrow", () => Co.act(async () => { await Co.save("tasks", t, { due_on: Co.plusDays(1) }, `${Co.shortId(t)} is due tomorrow`); again(true); })), btn("Next Monday", () => Co.act(async () => { const m = Co.NEXT()[2][1]; await Co.save("tasks", t, { due_on: m }, `${Co.shortId(t)} is due ${Co.niceDay(m)}`); again(true); })), btn("Edit", () => Co.act(() => Co.taskForm(t)), { class: "btn--quiet" }), btn("Ask Netie", () => Co.askAbout(`task ${Co.shortId(t)}, ${Co.title(t)}`), { class: "btn--quiet" }))); history(el, t.account_id); } };
+        h("div", { class: "acts" }, btn("Mark done", () => finish(), { class: "writes btn--main" }), btn("Tomorrow", () => Co.act(async () => { await Co.save("tasks", t, { due_on: Co.plusDays(1) }, `${Co.shortId(t)} is due tomorrow`); again(true); }), { class: "writes" }), btn("Next Monday", () => Co.act(async () => { const m = Co.NEXT()[2][1]; await Co.save("tasks", t, { due_on: m }, `${Co.shortId(t)} is due ${Co.niceDay(m)}`); again(true); }), { class: "writes" }), btn("Edit", () => Co.act(() => Co.taskForm(t)), { class: "writes btn--quiet" }), btn("Ask Netie", () => Co.askAbout(`task ${Co.shortId(t)}, ${Co.title(t)}`), { class: "btn--quiet" }))); history(el, t.account_id); } };
   }
   function deal(x, order) {
     const d = Co.due(x.next_on), who = Co.nameOf(x.account_id), worth = Co.money(x.amount, x.currency);
     return { id: "d" + x.id, ref: "deal/" + x.id, order, late: d.late, who: () => roundIcon("deals"), title: x.next_step || `Decide the next step for ${Co.title(x)}`, line: [x.next_step && Co.title(x), who, worth].filter(Boolean).join(", "), tag: x.next_step ? d.text : "", open: x.account_id ? "customers/" + enc(x.account_id) : "deals", menu: () => Co.dealMenu(x),
       view: (el) => { el.append(...head(x.next_step || "What happens next?", x.next_step ? "" : "This deal has no next step, so nobody will come back to it."), facts([["Deal", Co.chip("deals/" + x.id, { label: Co.title(x) })], ["Customer", x.account_id && Co.chip("accounts/" + x.account_id, { label: who })], ["Worth", worth || "No amount yet"], ["Stage", Co.word(Co.STAGES, x.stage)], ["When", d.text && h("span", { class: d.late ? "late" : null }, d.text)], ["Notes", x.about && Co.linked(x.about)]]),
-        h("div", { class: "acts" }, btn(x.next_step ? "Set the next step" : "Set a next step", () => Co.act(() => nextStep(x)), { class: "btn--main" }), btn("Open the deal", () => Co.act(() => Co.dealForm(x))), btn("Ask Netie", () => Co.askAbout("the deal " + Co.title(x)), { class: "btn--quiet" }))); history(el, x.account_id); } };
+        h("div", { class: "acts" }, btn(x.next_step ? "Set the next step" : "Set a next step", () => Co.act(() => nextStep(x)), { class: "writes btn--main" }), btn("Open the deal", () => Co.act(() => Co.dealForm(x))), btn("Ask Netie", () => Co.askAbout("the deal " + Co.title(x)), { class: "btn--quiet" }))); history(el, x.account_id); } };
   }
 
   /* Put away for today: kept in this browser, gone tomorrow. What waits still waits, and says so. */
@@ -73,7 +73,7 @@
   const sound = (x, lost, name) => { try { if (!x.id || !x.open || typeof x.view !== "function") throw new TypeError("a piece is missing"); faceOf(x); return true; } catch (e) { broke(name, e); lost.set(name, (lost.get(name) || 0) + 1); return false; } };
   async function gather() {
     try { bots = (await api("/bots")).map((b) => ({ team: [], ...b })); } catch { bots = []; } await Co.accounts().catch(() => []);
-    const lost = new Map(), got = await Promise.all([...Look.NEEDS].map(async ([name, fn]) => { try { const xs = (await fn()) || [], good = xs.filter((x) => sound(x, lost, name)); good.beyond = xs.beyond; good.cuts = xs.cuts; return good; } catch (e) { if (e.status === 0) throw e; broke(name, e); lost.set(name, 0); return []; } })), all = got.flat();
+    const lost = new Map(), got = await Promise.all([...Look.NEEDS].filter(([name]) => !(Co.edition === "personal" && name === "mail")).map(async ([name, fn]) => { try { const xs = (await fn()) || [], good = xs.filter((x) => sound(x, lost, name)); good.beyond = xs.beyond; good.cuts = xs.cuts; return good; } catch (e) { if (e.status === 0) throw e; if (e.status === 403) return []; /* closed for this person */ broke(name, e); lost.set(name, 0); return []; } })), all = got.flat();
     return () => settle(all, got, new Map(lost));
   }
   /* Without a wait in it: what Netie has ready can come in while the rest is still being read. */
@@ -85,12 +85,16 @@
   Co.home = { away, helper: (name) => bots.find((b) => b.name === name), list: async () => { const g = (await gather())(); g.all.beyond = g.beyond; g.all.lost = g.lost; return g.all; } };
   Co.today = async () => { const g = (await gather())(); g.all.total = g.all.length + g.beyond; return g.all; };
 
+  /* With no AI, a question to Netie or a helper gets no answer: Home says so and who can change it. */
+  let noAI = false;
+  const noAILine = () => h("p", { class: "home__noai", role: "status" }, h("b", {}, "No AI is connected, so Netie cannot answer yet."), !Co.access || Co.access.role === "owner" ? link("Connect one on the Vault page", "#/vault", "btn") : " Ask an owner to connect one.");
+
   /* ---- the counter: who works here, and on what ---- */
   function counter() {
     const people = [...(Co.netie ? [null] : []), ...bots], el = h("ul", { class: "counter", "aria-label": "Who works here" });
-    const stand = (b) => { const st = !b ? "" : b.questions || b.needs_you ? "waiting" : b.busy ? "working" : "still", say = !b ? { thinking: "Working", ready: "Has something ready", listening: "Listening" }[Look.mood] || "Ready" : b.questions ? "Asks you something" : b.needs_you ? "Needs your yes" : b.busy ? b.now || "Working" : b.last_at ? "Done " + since(b.last_at) : "New here";
+    const stand = (b) => { const st = !b ? "" : b.questions || b.needs_you ? "waiting" : b.busy ? "working" : "still", say = noAI && !(b && (b.questions || b.needs_you || b.busy)) ? "No AI yet" : !b ? { thinking: "Working", ready: "Has something ready", listening: "Listening" }[Look.mood] || "Ready" : b.questions ? "Asks you something" : b.needs_you ? "Needs your yes" : b.busy ? b.now || "Working" : b.last_at ? "Done " + since(b.last_at) : "New here";
       return h("li", {}, h("a", { href: "#/messages/" + (b ? enc(b.id) : "netie"), class: st ? "is-" + st : null, "data-beside": "messages/" + (b ? b.id : "netie") }, h("span", { class: "counter__w" }, b ? (b.team.length ? Co.helperFace(b, 62) : Look.who(b, { size: 62, state: st, look: "down" })) : Look.face("still", { size: 46, live: true })), h("b", {}, b ? b.name : "Netie"), h("small", {}, say))); };
-    el.append(...people.map(stand), h("li", { class: "counter__new" }, h("button", { type: "button", onclick: () => Co.newHelper?.() }, h("span", { class: "counter__w" }, icon("plus")), h("b", {}, "New helper"), h("small", {}, bots.length ? "" : "Say what you need")))); return el;
+    el.append(...people.map(stand), h("li", { class: "counter__new writes" }, h("button", { type: "button", onclick: () => Co.newHelper?.() }, h("span", { class: "counter__w" }, icon("plus")), h("b", {}, "New helper"), h("small", {}, bots.length ? "" : "Say what you need")))); return el;
   }
   const since = (t) => { const d = Co.stamp(t), m = (Date.now() - d) / 6e4, n = Co.daysFrom(Co.iso(d)); return m < 60 ? "just now" : n === 0 ? "at " + Co.clock(d) : n === -1 ? "yesterday" : Co.niceDay(Co.iso(d)); };
 
@@ -102,12 +106,19 @@
   let figs = null, figsAt = 0, points = [];
   function figures() {
     const box = h("div", { class: "figs", "aria-label": "Figures", role: "group" });
-    const put = () => box.replaceChildren(...(figs.length ? figs.map((f) => h("a", { class: "fig", href: "#/numbers?figure=" + enc(f.tile.id), "data-k": "fig" + f.title, "data-beside": "numbers?figure=" + enc(f.tile.id) }, h("h2", { title: f.title }, f.title), h("div", { class: "fig__s" }, Look.tally(h("p", { class: "fig__v" }), f.title, f.value), spark(f.line)), h("p", { class: "fig__n" }, f.note || f.when))) : [h("p", { class: "figs__none mute" }, "Your figures show here once your files are in. ", link("Set up", "#/setup"))]));
+    const put = () => box.replaceChildren(...(figs.length ? figs.map((f) => h("a", { class: "fig", href: "#/numbers?figure=" + enc(f.tile.id), "data-k": "fig" + f.title, "data-beside": "numbers?figure=" + enc(f.tile.id) }, h("h2", { title: f.title }, f.title), h("div", { class: "fig__s" }, Look.tally(h("p", { class: "fig__v" }), f.title, f.value), spark(f.line)), h("p", { class: "fig__n" }, f.note || f.when))) : [h("p", { class: "figs__none mute" }, "Your figures show here once your files are in. ", link("Set up", "#/setup"), Co.edition === "business" && " or ", Co.edition === "business" && link("see a made-up factory", "#/demo"))]));
     if (figs) put(); else box.replaceChildren(...[0, 1, 2, 3].map(() => h("div", { class: "fig" }, h("div", { class: "bone" }), h("div", { class: "bone" }))));
     if (!figs || Date.now() - figsAt > 60000) numbers().then(() => { put(); const s = document.querySelector("#page .home__stand"); if (s) s.replaceChildren(...[Co.standOut?.(points)].filter(Boolean)); });
     return box;
   }
   async function numbers() { const v = await api("/company/numbers").catch(() => null); figs = v ? Co.topFigures(v) : []; points = (v?.insights?.points || []).slice(0, 3); figsAt = Date.now(); }
+
+  /* What the billing check last found: one line with a link, and nothing at all before a check has run. */
+  function unbilled() {
+    const box = h("p", { class: "home__bill", hidden: true });
+    api("/billing/short").then((v) => { if (!Number(v.money)) return; box.append(h("a", { href: "#/billing" }, h("b", {}, Co.money(v.money, "MYR")), ` of work done in ${v.month_name} has not been billed${v.made_up ? " (made-up company)" : ""}`)); box.hidden = false; }, () => {});
+    return box;
+  }
 
   /* ---- since yesterday: changes people made and work helpers did, newest first ---- */
   function changes(d) {
@@ -150,25 +161,34 @@
   const takeBack = async () => { const f = back; back = null; if (!f) return; await f(); document.querySelector(`#page [data-k="q${CSS.escape(at)}"]`)?.focus({ preventScroll: true }); };
   const again = async () => { if (Co.route().page === "today") await Co.refresh(); };
 
+  /* What comes next, so a quiet day still shows what is ahead. */
+  function comes(tasks) {
+    const list = (tasks || []).filter((t) => t.status !== "done" && t.due_on && (Co.daysFrom(t.due_on) > 0 || (Co.daysFrom(t.due_on) === 0 && t.due_time))).sort((a, b) => `${a.due_on} ${a.due_time || ""}`.localeCompare(`${b.due_on} ${b.due_time || ""}`)).slice(0, 5);
+    return list.length > 0 && section("Next", "", h("ul", { class: "next" }, list.map((t) => h("li", {}, h("button", { type: "button", class: "plain name", onclick: () => Co.act(() => Co.taskForm(t)) }, Co.title(t)), h("small", { class: "mute" }, Co.due(t.due_on).text + (t.due_time ? ", " + t.due_time : ""))))));
+  }
+
   /* ---- the page ---- */
   function draw(el) {
     const d = data, n = d.items.length + d.beyond, hour = new Date().getHours(), name = d.me ? ", " + d.me.split(" ")[0] : "", answers = d.items.filter((x) => x.order === 1).length;
     const word = (k) => ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"][k] || k.toLocaleString("en-GB");
-    const say = d.isNew ? "Let us set up your company." : !n ? "Nothing waits for you." : `${word(n)} ${n === 1 ? "thing needs" : "things need"} you.${!answers ? "" : n === 1 ? " It waits for an answer." : ` ${word(answers)} of them ${answers === 1 ? "waits" : "wait"} for an answer.`}`;
-    el.append(h("header", { class: "head brief" }, h("h1", {}, h("span", {}, `Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}${name}. `), say), h("div", { class: "acts" }, n > 0 && !d.isNew && Co.check && link(n === 1 ? "Check it" : "Check them", "#/check", "btn btn--main brief__check"), btn("New deal", () => Co.act(() => Co.dealForm(null))), btn("New task", () => Co.act(() => Co.taskForm(null))))));
-    if (bots.length || Co.netie) el.append(part("Who works here", counter));
-    if (d.isNew) { el.append(h("div", { class: "first" }, h("div", {}, h("h2", {}, "Start with the files you already have"), h("p", {}, "Drop in your customer list, invoices or price list. Netie cleans them, shows you what it kept, and then you can ask questions about them."), h("div", { class: "acts" }, link("Set up", "#/setup", "btn btn--main"), btn("Add a customer by hand", () => Co.act(() => Co.accountForm(null))))), h("div", {}, h("h2", {}, "Or get help first"), h("p", {}, "A helper has one job, its own chat and its own files. Say what you need, and see who that would be."), h("div", { class: "acts" }, btn("New helper", () => Co.newHelper?.()))))); return; }
-    const ready = part("What Netie has ready", () => Look.slot("today-ready")?.()), stand = h("div", { class: "home__stand" }, part("What stands out", () => Co.standOut?.(points)) || null), figures_ = part("Figures", figures), news = part("Since yesterday", () => section("Since yesterday", "", changes(d)));
+    const say = d.isNew && Co.edition !== "personal" ? "Let us set up your company." : !n ? "Nothing waits for you." : `${word(n)} ${n === 1 ? "thing needs" : "things need"} you.${!answers ? "" : n === 1 ? " It waits for an answer." : ` ${word(answers)} of them ${answers === 1 ? "waits" : "wait"} for an answer.`}`;
+    el.append(h("header", { class: "head brief" }, h("h1", {}, h("span", {}, `Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}${name}. `), say), h("div", { class: "acts" }, n > 0 && !d.isNew && Co.check && (!Co.access || Co.access.activity) && link(n === 1 ? "Check it" : "Check them", "#/check", "btn btn--main brief__check"), Co.edition !== "personal" && btn("New deal", () => Co.act(() => Co.dealForm(null)), { class: "writes money-only" }), btn("New task", () => Co.act(() => Co.taskForm(null)), { class: "writes" }))));
+    if (noAI) el.append(noAILine());
+    if (Co.edition !== "personal" && (bots.length || Co.netie)) el.append(part("Who works here", counter));
+    if (d.isNew && Co.edition !== "personal") { el.append(h("div", { class: "first" }, h("div", {}, h("h2", {}, "Start with the files you already have"), h("p", {}, "Drop in your customer list, invoices or price list. Netie cleans them, shows you what it kept, and then you can ask questions about them."), h("div", { class: "acts" }, link("Set up", "#/setup", "btn btn--main writes"), btn("Add a customer by hand", () => Co.act(() => Co.accountForm(null)), { class: "writes" }))), h("div", {}, h("h2", {}, "Or get help first"), h("p", {}, "A helper has one job, its own chat and its own files. Say what you need, and see who that would be."), h("div", { class: "acts" }, btn("New helper", () => Co.newHelper?.(), { class: "writes" }))), h("div", {}, h("h2", {}, "Or look first"), h("p", {}, "A made-up factory shows what this looks like when it is full. One press takes it away again."), h("div", { class: "acts" }, link("See a made-up factory", "#/demo", "btn"))))); return; }
+    const personal = Co.edition === "personal", ready = part("What Netie has ready", () => Look.slot("today-ready")?.()), stand = !personal && h("div", { class: "home__stand" }, part("What stands out", () => Co.standOut?.(points)) || null), figures_ = !personal && part("Figures", figures), news = (!Co.access || Co.access.activity) && part("Since yesterday", () => section("Since yesterday", "", changes(d))), next = part("Next", () => comes(d.tasks));
+    if (!personal && (!Co.access || Co.access.money)) el.append(part("Billing", unbilled));
     if (d.lost.length) el.append(h("p", { class: "mute small home__lost", role: "status" }, d.lost.join(" "), " Everything else is here."));
-    if (n) el.append(h("div", { class: "home" }, h("div", { class: "home__m" }, ready, queue(), d.hidden > 0 && h("p", { class: "mute small home__hid" }, `${Co.some(d.hidden, "thing")} put away until tomorrow. `, h("button", { type: "button", class: "plain small", onclick: () => { away.set([]); again(); } }, "Show again"))), h("aside", { class: "home__s" }, figures_, stand, news)));
-    else el.append(h("div", { class: "home home--clear" }, h("div", { class: "home__m" }, ready, figures_, stand), h("aside", { class: "home__s" }, d.hidden > 0 && h("p", { class: "mute small home__hid" }, `${Co.some(d.hidden, "thing")} put away until tomorrow. `, h("button", { type: "button", class: "plain small", onclick: () => { away.set([]); again(); } }, "Show again")), news)));
+    if (n) el.append(h("div", { class: "home" }, h("div", { class: "home__m" }, ready, queue(), next, d.hidden > 0 && h("p", { class: "mute small home__hid" }, `${Co.some(d.hidden, "thing")} put away until tomorrow. `, h("button", { type: "button", class: "plain small", onclick: () => { away.set([]); again(); } }, "Show again"))), h("aside", { class: "home__s" }, figures_, stand, news)));
+    else el.append(h("div", { class: "home home--clear" }, h("div", { class: "home__m" }, ready, next, figures_, stand), h("aside", { class: "home__s" }, d.hidden > 0 && h("p", { class: "mute small home__hid" }, `${Co.some(d.hidden, "thing")} put away until tomorrow. `, h("button", { type: "button", class: "plain small", onclick: () => { away.set([]); again(); } }, "Show again")), news)));
   }
   Co.page("today", { title: "Home", icon: "today", draw, async render(el) {
     const start = Co.day(Co.plusDays(-1)).toISOString();
-    const [list, log, past, acc, room] = await Promise.all([gather(), api("/activity" + Co.qs({ since: start, limit: 200 })).then((r) => rows(r, "entries", "activity"), () => null), api("/company/history?limit=200").then((r) => rows(r, "history"), () => null), Co.accounts().catch(() => []), Co.netie ? Co.netie.api("/room").catch(() => null) : null]);
+    const [list, log, past, acc, room] = await Promise.all([gather(), api("/activity" + Co.qs({ since: start, limit: 200 })).then((r) => rows(r, "entries", "activity"), () => null), api("/company/history?limit=200").then((r) => rows(r, "history"), () => null), Co.accounts().catch(() => []), Co.netie ? Co.netie.api("/room").catch(() => null) : null]), tasks = await Co.list("tasks").catch(() => []);
+    noAI = (room ? room.model_ok : (await api("/bots/status").catch(() => null))?.model_ok) === false;
     if (!list().all.length && !figs) await numbers();
     const got = list();
-    data = { items: got.all, hidden: got.hidden, beyond: got.beyond, cuts: got.cuts, lost: got.lost, log, past, me: room && !room.me.alone ? room.me.name : "", isNew: !got.all.length && !got.hidden && !got.lost.length && !acc.length && !figs?.length }; draw(el);
+    data = { tasks, items: got.all, hidden: got.hidden, beyond: got.beyond, cuts: got.cuts, lost: got.lost, log, past, me: room && !room.me.alone ? room.me.name : "", isNew: !got.all.length && !got.hidden && !got.lost.length && !acc.length && !figs?.length }; draw(el);
   }, keys(e) {
     if (!data?.items.length) return false; const k = e.key.toLowerCase(), pre = document.querySelector("#page .pre");
     if (k === "j" || e.key === "ArrowDown") { step(1); return true; } if (k === "k" || e.key === "ArrowUp") { step(-1); return true; }

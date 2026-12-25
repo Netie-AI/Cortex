@@ -248,19 +248,111 @@
   }
 
   /* ---- files ---- */
-  let files = []; const shown = { files: 200 }, ORIGIN = { made: "Made here", added: "Added", setup: "From Set up" }, size = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " bytes", ext = (n) => (/\.([a-z0-9]{1,5})$/i.exec(n) || [0, "file"])[1].toLowerCase();
-  async function addFiles(list) { const got = []; for (const f of [...list].slice(0, 30)) { try { got.push(await api("/docs/files" + Co.qs({ filename: f.name }), { method: "POST", body: f })); } catch (e) { Co.said(`${f.name} was not added. ${e.message}`); } } if (got.length) Co.said(got.length === 1 ? (got[0].again ? `${got[0].name} is here already` : `${got[0].name} added`) : `${got.length} files added`); return got; }
-  const bringFiles = () => { const i = h("input", { type: "file", multiple: true, onchange: () => Co.act(async () => { await addFiles(i.files); await Co.refresh(); }) }); i.click(); };
+  let files = [], filesGot = {}, seen = null, watching = 0; const shown = { files: 200 }, ORIGIN = { made: "Made here", added: "Added", setup: "From Set up" }, size = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " bytes", ext = (n) => (/\.([a-z0-9]{1,5})$/i.exec(n) || [0, "file"])[1].toLowerCase();
+  const MOST = 30 * 1048576, NETIE_MOST = 10 * 1048576;
+  /* What is being sent, and what did not get in. It lives past a redraw, so the line and its Stop button stay. */
+  const sending = { queue: [], done: 0, total: 0, name: "", failed: [], got: [], run: null, stop: null, el: h("div", { class: "ds-sending", role: "status", "aria-live": "polite" }) };
+  /* The line and its Stop button are made once, so a press lands while the words beside it change. */
+  const nowText = h("span", {}), nowLine = h("p", { class: "ds-now" }, nowText, btn("Stop", () => { sending.queue.length = 0; sending.stop?.abort(); }, { class: "btn--small" })), failedBox = h("div", { class: "ds-failed" });
+  sending.el.append(nowLine, failedBox);
+  function drawSending() {
+    const s = sending; s.el.hidden = !s.run && !s.failed.length; nowLine.hidden = !s.run; failedBox.hidden = !s.failed.length;
+    if (s.run) nowText.textContent = `Sending ${Math.min(s.done + 1, s.total)} of ${s.total}: ${s.name}`;
+    failedBox.replaceChildren(...(s.failed.length ? [h("b", {}, s.failed.length === 1 ? "One file was not added" : `${s.failed.length} files were not added`), h("ul", {}, s.failed.slice(0, 8).map((x) => h("li", {}, x))), ...(s.failed.length > 8 ? [h("p", {}, `And ${s.failed.length - 8} more.`)] : []), btn("Close", () => { s.failed = []; drawSending(); }, { class: "btn--small btn--quiet" })] : []));
+  }
+  function addFiles(list) {
+    const s = sending; for (const f of list) { if (f.size > MOST) s.failed.push(`${f.name}: it is larger than 30 MB.`); else { s.queue.push(f); s.total++; } }
+    s.run ||= Promise.resolve().then(async () => {
+      let f; while ((f = s.queue.shift())) {
+        s.name = f.name; s.stop = new AbortController(); const late = setTimeout(() => s.stop.abort("late"), 180000); drawSending();
+        try { s.got.push(await api("/docs/files" + Co.qs({ filename: f.name }), { method: "POST", body: f, signal: s.stop.signal })); } catch (e) { s.failed.push(`${f.name}: ${s.stop.signal.aborted ? (s.stop.signal.reason === "late" ? "it took too long to send." : "you stopped it.") : e.message}`); }
+        clearTimeout(late); s.done++;
+      }
+      const got = s.got; Object.assign(s, { run: null, got: [], done: 0, total: 0, name: "" }); drawSending();
+      if (got.length) Co.said(got.length === 1 ? (got[0].again ? `${got[0].name} is here already` : `${got[0].name} added`) : `${got.length} files are in${got.some((x) => x.again) ? `, ${got.filter((x) => x.again).length} of them were here already` : ""}`);
+      return got;
+    });
+    drawSending(); return s.run;
+  }
+  const take = (list) => Co.act(async () => { await addFiles([...list]); if (Co.route().id === "files") await Co.refresh(); });
+  const bringFiles = () => { const i = h("input", { type: "file", multiple: true, onchange: () => take(i.files) }); i.click(); };
   const fileFrom = (f) => f.origin === "made" ? `Made by ${by(f.who) === "You" ? "you" : by(f.who)}` : f.origin === "setup" ? "From Set up" + (f.note ? `, ${f.note[0].toLowerCase() + f.note.slice(1)}` : "") : `Added by ${by(f.who) === "You" ? "you" : by(f.who)}`;
-  const fileMenu = (f) => [f.url && { text: "Download", icon: "file", run: () => { const a = h("a", { href: f.url, download: "" }); document.body.append(a); a.click(); a.remove(); } }, f.own && /\.(md|txt|markdown)$/i.test(f.name) && { text: "Make a doc of it", icon: "docs", run: () => Co.act(async () => { const d = await post(`/files/${f.own}/doc`); Co.go("docs/" + d.id); }) }, f.origin === "setup" && { text: "Open Set up", icon: "setup", run: () => Co.go("setup") }, f.own && "-", f.own && { text: "Delete", icon: "bin", bad: true, run: () => Co.act(async () => { await post("/files/" + f.own, undefined, "DELETE"); Co.said("File deleted", { text: "Undo", run: async () => { await post(`/files/${f.own}/back`); await Co.refresh(); } }); await Co.refresh(); }) }];
+  const fileUrl = (f) => f.origin === "setup" ? "#/setup" : "#/docs/file/" + enc(f.id);
+  const download = (url) => { const a = h("a", { href: url, download: "" }); document.body.append(a); a.click(); a.remove(); };
+  const docOf = (key) => Co.act(async () => { const d = await post(`/files/${enc(key)}/doc`); Co.go("docs/" + d.id); });
+  const fileMenu = (f) => [f.origin !== "setup" && { text: "Open", icon: "open", run: () => Co.go("docs/file/" + enc(f.id)) }, f.url && { text: "Download", icon: "file", run: () => download(f.url) }, f.own && filesGot.can_change && /\.(md|txt|markdown)$/i.test(f.name) && { text: "Make a doc of it", icon: "docs", run: () => docOf(f.id) }, f.origin === "setup" && { text: "Open Set up", icon: "setup", run: () => Co.go("setup") }, f.own && "-", f.own && { text: "Delete", icon: "bin", bad: true, run: () => Co.act(async () => { await post("/files/" + f.own, undefined, "DELETE"); Co.said("File deleted", { text: "Undo", run: async () => { await post(`/files/${f.own}/back`); await Co.refresh(); } }); await Co.refresh(); }) }];
+  /* While the list is open, it asks now and then whether anything changed: that is how a photo from a phone turns up. */
+  function watch() {
+    if (watching) return; const stop = () => { clearInterval(watching); watching = 0; };
+    watching = setInterval(async () => {
+      if (Co.route().page !== "docs" || Co.route().id !== "files") return stop(); if (document.hidden || sending.run || document.querySelector("dialog[open], .menu.is-open")) return;
+      try { const r = await api("/docs/files/mark"); if (r.mark !== seen && Co.route().id === "files") await Co.refresh(); } catch { /* the line at the foot says there is no connection */ }
+    }, 2000);
+  }
+  const noConverter = (state) => state === "off" ? "The converter is not set up in this copy." : "The converter is not answering.";
   function drawFiles(el, r) {
-    el.append(top("files", btn([icon("plus"), "Add files"], bringFiles, { class: "btn--main" }))); const q = r.q.get("q") || "", from = r.q.get("from") || "", low = q.toLowerCase();
-    el.ondragover = (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); el.classList.add("is-over"); } }; el.ondragleave = (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove("is-over"); }; el.ondrop = (e) => { e.preventDefault(); el.classList.remove("is-over"); if (e.dataTransfer.files.length) Co.act(async () => { await addFiles(e.dataTransfer.files); await Co.refresh(); }); };
-    if (!files.length) { el.append(Co.empty("No files yet", "Slides, workbooks and drafts made here show up by themselves. Drop your own files on this page to keep them with the rest.", btn("Add files", bringFiles, { class: "btn--main" }))); return; }
+    const can = filesGot.can_change; el.append(top("files", can && btn([icon("plus"), "Add files"], bringFiles, { class: "btn--main ds-add" }))); const q = r.q.get("q") || "", from = r.q.get("from") || "", low = q.toLowerCase(); watch(); drawSending();
+    el.ondragover = (e) => { if (can && e.dataTransfer?.types.includes("Files")) { e.preventDefault(); el.classList.add("is-over"); } }; el.ondragleave = (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove("is-over"); }; el.ondrop = (e) => { e.preventDefault(); el.classList.remove("is-over"); if (can && e.dataTransfer.files.length) take(e.dataTransfer.files); };
+    if (can) el.append(h("button", { type: "button", class: "btn btn--main ds-send", onclick: bringFiles }, icon("plus"), "Send a file or photo")); el.append(sending.el);
+    if (filesGot.converter !== "ok") el.append(h("p", { class: "ds-note" }, `${noConverter(filesGot.converter)} Word, Excel, PowerPoint, text and PDF files are still read here. Words in pictures and recordings are not.`));
+    if (!files.length) { el.append(Co.empty("No files yet", "Slides, workbooks and drafts made here show up by themselves. Drop your own files on this page, or send one from your phone, to keep them with the rest.", can && btn("Add files", bringFiles, { class: "btn--main" }))); return; }
     const list = files.filter((f) => (!from || f.origin === from) && (!q || f.name.toLowerCase().includes(low))); el.append(h("div", { class: "filters" }, h("label", { class: "grow" }, h("span", { class: "sr" }, "Name of the file"), h("input", { type: "search", "data-k": "fq", placeholder: "Name of the file", value: q, oninput: Co.later((v) => { Co.setQuery({ q: v }); Co.redraw(); }, 100) })), h("select", { "aria-label": "Where it came from", "data-k": "ff", onchange: (e) => { Co.setQuery({ from: e.target.value }); Co.redraw(); } }, [["", "From everywhere"], ...Object.entries(ORIGIN)].map(([k, t]) => h("option", { value: k, selected: k === from }, t))), h("span", { class: "mute count" }, Co.some(list.length, "file"))));
     if (!list.length) { el.append(Co.empty("No file has that name", "The search at the top also looks inside files.", btn("Search inside files", () => Co.go("docs/find?q=" + enc(q))))); return; }
-    const ul = h("ul", { class: "ds-files", "aria-label": "Files" }, list.slice(0, shown.files).map((f) => h("li", { "data-id": f.id, "data-m": f.id }, h("a", { href: f.url || (f.origin === "setup" ? "#/setup" : null), download: f.url ? "" : null, "data-row": f.id, "data-k": f.id }, h("i", { class: "ds-ext" }, ext(f.name)), h("span", { class: "ds-name" }, h("b", {}, f.name), h("small", {}, fileFrom(f))), h("span", { class: "ds-size" }, size(f.size)), h("span", { class: "ds-when" }, h("span", {}, when(f.at)))), Co.moreBtn(f.name, () => fileMenu(f)))));
+    const ul = h("ul", { class: "ds-files", "aria-label": "Files" }, list.slice(0, shown.files).map((f) => h("li", { "data-id": f.id, "data-m": f.id }, h("a", { href: fileUrl(f), "data-row": f.id, "data-k": f.id }, h("i", { class: "ds-ext" }, ext(f.name)), h("span", { class: "ds-name" }, h("b", {}, f.name), h("small", {}, fileFrom(f))), h("span", { class: "ds-size" }, size(f.size)), h("span", { class: "ds-when" }, h("span", {}, when(f.at)))), Co.moreBtn(f.name, () => fileMenu(f)))));
     Look.onMenu(ul, (row) => fileMenu(files.find((f) => f.id === row.dataset.id)), "li"); el.append(ul); if (list.length > shown.files) el.append(btn(`Show ${Math.min(200, list.length - shown.files)} more`, () => { shown.files += 200; Co.redraw(); }));
+  }
+
+  /* ---- one file, looked at in place ---- */
+  let looked = null, lookTab = "", following = 0;
+  const textBlocks = (blocks) => h("div", { class: "ds-read" }, blocks.map((b) => b.k === "table" ? h("div", { class: "scroll ds-rows", tabindex: "0", role: "region", "aria-label": "Table" }, h("table", { class: "grid" }, h("tbody", {}, b.rows.map((r, i) => h("tr", {}, plain(r, i).map((c) => h(i ? "td" : "th", {}, c))))))) : b.k === "hr" ? h("hr") : h(b.k === "h1" ? "h2" : b.k === "h2" ? "h3" : b.k === "h3" ? "h4" : b.k === "code" ? "pre" : "p", { class: ["ul", "ol", "check"].includes(b.k) ? "ds-li" : null }, b.t)));
+  const cutNote = (cut) => cut && h("p", { class: "ds-note" }, "Only the start is shown here. Download the file to see all of it.");
+  function theFile(v) {
+    const raw = `/crew/docs/files/${enc(v.id)}/raw`, out = [v.why && h("p", { class: "ds-note" }, v.why)];
+    const broke = (e) => e.target.replaceWith(h("p", { class: "ds-note" }, "This browser cannot show it. Download the file to open it."));
+    if (v.kind === "image" && !v.why) out.push(h("img", { class: "ds-pic", src: raw, alt: v.name, onerror: broke }));
+    if (v.kind === "audio" && !v.why) out.push(h("audio", { class: "ds-play", src: raw, controls: true, preload: "metadata", onerror: broke }));
+    if (v.kind === "video" && !v.why) out.push(h("video", { class: "ds-pic", src: raw, controls: true, playsinline: true, preload: "metadata", onerror: broke }));
+    if (v.pages) out.push(h("div", { class: "ds-pages" }, Array.from({ length: v.pages }, (_, i) => h("img", { src: `/crew/docs/files/${enc(v.id)}/page/${i + 1}`, alt: `Page ${i + 1}`, loading: "lazy", onerror: broke }))), v.pages === 200 && cutNote(true));
+    if (v.blocks) out.push(textBlocks(v.blocks), cutNote(v.cut));
+    for (const s of v.sheets || []) out.push(v.sheets.length > 1 && h("h3", {}, s.name), h("div", { class: "scroll ds-rows", tabindex: "0", role: "region", "aria-label": s.name }, h("table", { class: "grid" }, s.rows.length > 0 && h("thead", {}, h("tr", {}, plain(s.rows[0], 0).map((c) => h("th", {}, c)))), h("tbody", {}, s.rows.slice(1).map((row) => h("tr", {}, row.map((c) => h("td", {}, c))))))), s.total > s.rows.length && h("p", { class: "ds-note" }, `The first ${s.rows.length} of ${s.total.toLocaleString("en-GB")} rows.`));
+    return out.filter(Boolean);
+  }
+  async function asFile(v, clean) {
+    const url = clean ? `/crew/docs/files/${enc(v.id)}/rows` : v.id.startsWith("made-") ? `/crew/outputs/files/${enc(v.id.slice(5))}` : `/crew/docs/files/${enc(v.id.slice(4))}`;
+    const res = await fetch(url, { headers: NetieCompany.head() }); if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(typeof d.detail === "string" ? d.detail : "The file could not be read."); }
+    return new File([await res.blob()], clean && v.kind !== "table" ? v.name.replace(/\.[^.]*$/, "") + ".xlsx" : v.name);
+  }
+  const makeTable = (v) => Co.act(async () => Co.tables.bringFile(null, await asFile(v, true)));
+  /* Netie reads text best, so it gets the clean text when there is one. */
+  const askNetie = (v) => Co.act(async () => {
+    let file; if (v.clean) file = new File([v.clean.map((b) => b.k === "table" ? b.rows.map((r) => r.join(" | ")).join("\n") : b.t || "").join("\n\n")], v.name.replace(/\.[^.]*$/, "") + " (clean text).md"); else { if (v.size > NETIE_MOST) throw new Error("This file is too large to hand to Netie. Make it readable first."); file = await asFile(v, false); }
+    Look.dock.open(`About the file ${v.name}: `); Look.dock.attach(file);
+  });
+  /* A task from a file: the amounts and dates its text holds are offered, to be put in with one press. */
+  const wordsOf = (v) => [v.name, ...[...(v.clean || []), ...(v.blocks || [])].map((b) => b.k === "table" ? b.rows.flat().join(" ") : b.t || ""), ...(v.sheets || []).flatMap((s) => s.rows.map((r) => r.join(" ")))].join(" ");
+  function found(text) {
+    const amounts = [...new Set(text.match(/(?:RM|MYR|SGD|USD|US\$|\$)\s?\d[\d,]*(?:\.\d{2})?/g) || [])].slice(0, 3);
+    const two = (n) => String(n).padStart(2, "0"), days = [...new Set([...[...text.matchAll(/\b(20\d\d)-(\d\d)-(\d\d)\b/g)].map((m) => `${m[1]}-${m[2]}-${m[3]}`), ...[...text.matchAll(/\b(\d{1,2})\/(\d{1,2})\/(20\d\d)\b/g)].map((m) => `${m[3]}-${two(m[2])}-${two(m[1])}`)])].filter((d) => !Number.isNaN(Date.parse(d))).slice(0, 3);
+    return [...amounts.map((a) => ({ label: a, put: (f) => { f.title.value = `${f.title.value.trim()}, ${a}`; } })), ...days.map((d) => ({ label: "Due " + Co.niceDay(d), put: (f) => { f.due_on.value = d; } }))];
+  }
+  const taskFrom = (v) => Co.act(() => Co.taskForm(null, { title: "About " + v.name.replace(/\.[^.]*$/, ""), detail: "", found: found(wordsOf(v)) }));
+  const plain = (row, i) => i ? row : row.map((c) => /^[a-z0-9]+([_.][a-z0-9]+)+$/i.test(String(c)) ? Co.sentence(c) : c);   /* invoice_no reads as Invoice no */
+  const read = (v) => Co.act(async () => { await post(`/files/${enc(v.id)}/text`); await Co.refresh(); });
+  function follow(v) {
+    clearTimeout(following); if (v.readable.state !== "working") return;
+    following = setTimeout(async () => { if (Co.route().id !== "file/" + v.id) return; try { const now = await api(`/docs/files/${enc(v.id)}/text`); if (now.state === "working") return follow(v); lookTab = now.state === "done" ? "clean" : lookTab; await Co.refresh(); } catch { follow(v); } }, 1200);
+  }
+  function drawFile(el) {
+    const v = looked, r = v.readable, can = v.can_change, done = r.state === "done", own = v.id.startsWith("own-"), words = /\.(md|txt|markdown)$/i.test(v.name);
+    const needs = ["image", "audio", "video", "other"].includes(v.kind) && v.converter !== "ok", mayRead = can && !done && r.state !== "working" && !needs;
+    const acts = [can && btn("Make a task", () => taskFrom(v), { class: "btn--main" }), mayRead && btn(r.state === "failed" ? "Try again" : "Make it readable", () => read(v), { class: "btn--quiet" }), can && (done || words) && btn("Make a doc", () => docOf(v.id)), can && (v.kind === "table" || (done && r.tables > 0)) && btn("Make a table", () => makeTable(v)), can && Look.dock?.attach && btn("Ask about it", () => askNetie(v)), h("a", { class: "btn btn--quiet", href: own ? `/crew/docs/files/${enc(v.id.slice(4))}` : `/crew/outputs/files/${enc(v.id.slice(5))}`, download: "" }, "Download")];
+    const state = r.state === "working" ? h("p", { class: "ds-now", role: "status" }, h("span", {}, "Reading it. A long file can take a few minutes. You can leave this page."), btn("Stop", () => Co.act(async () => { await post(`/files/${enc(v.id)}/text`, undefined, "DELETE"); await Co.refresh(); }), { class: "btn--small" }))
+      : r.state === "failed" ? h("p", { class: "ds-bad", role: "alert" }, `It could not be made readable. ${r.why}`) : done ? h("p", { class: "ds-note" }, [r.how === "converter" ? "Read by the converter. You can find these words in the search." : "Read. You can find these words in the search.", ...r.notes].join(" ")) : needs && h("p", { class: "ds-note" }, `${v.kind === "image" ? "Words in a picture" : v.kind === "other" ? "This kind of file" : "Words in a recording"} can only be read by the converter. ${noConverter(v.converter)}`);
+    const tab = v.clean && lookTab !== "file" ? "clean" : "file";
+    el.append(h("h1", { class: "ds-title" }, v.name), h("p", { class: "mute ds-meta" }, size(v.size)), h("div", { class: "acts ds-acts" }, acts.filter(Boolean)), state || "",
+      v.clean ? h("div", { class: "switch ds-switch", role: "group", "aria-label": "What to show" }, [["file", "The file"], ["clean", "Clean text"]].map(([k, t]) => h("button", { type: "button", "aria-pressed": String(tab === k), onclick: () => { lookTab = k; Co.redraw(); } }, t))) : "",
+      h("div", { class: "ds-look" }, tab === "clean" ? [textBlocks(v.clean), cutNote(v.clean_cut)] : theFile(v)));
+    follow(v);
   }
 
   /* ---- snippets ---- */
@@ -301,10 +393,10 @@
   }
 
   /* ---- the page ---- */
-  function draw(el, r) { if (r.id === "files") drawFiles(el, r); else if (r.id === "snippets") drawSnips(el); else if (r.id === "forms") drawForms(el); else if (r.id === "find") drawFind(el, r); else if (r.id.startsWith("form/")) { const [, id, edit] = r.id.split("/"); if (id === "new" || edit) drawBuilder(el, id === "new" ? "" : id); else drawForm(el); } else if (!r.id) drawDocs(el); }
-  Co.page("docs", { title: "Docs", icon: "docs", get draw() { return live ? undefined : draw; }, async render(el, r) {
+  function draw(el, r) { if (r.id === "files") drawFiles(el, r); else if (r.id.startsWith("file/")) drawFile(el); else if (r.id === "snippets") drawSnips(el); else if (r.id === "forms") drawForms(el); else if (r.id === "find") drawFind(el, r); else if (r.id.startsWith("form/")) { const [, id, edit] = r.id.split("/"); if (id === "new" || edit) drawBuilder(el, id === "new" ? "" : id); else drawForm(el); } else if (!r.id) drawDocs(el); }
+  Co.page("docs", { title: "Docs", icon: "docs", up: (r) => r.id.startsWith("file/") ? "docs/files" : "docs", get draw() { return live ? undefined : draw; }, async render(el, r) {
     if (DOC.test(r.id)) return onePage(el, r); shut();
-    if (!r.id) { gone = !!r.q.get("gone"); const got = await api("/docs" + Co.qs({ gone: gone || "" })); docs = got.items; total = got.total; } else if (r.id === "files") files = (await api("/docs/files")).files; else if (r.id === "snippets") await snippets(true); else if (r.id === "find") { const q = r.q.get("q") || ""; hits = q ? await api("/docs/find" + Co.qs({ q, limit: 60 })).then((x) => ({ ...x, all: x.items })) : { all: [] }; }
+    if (!r.id) { gone = !!r.q.get("gone"); const got = await api("/docs" + Co.qs({ gone: gone || "" })); docs = got.items; total = got.total; } else if (r.id === "files") { filesGot = await api("/docs/files"); files = filesGot.files; seen = filesGot.mark; } else if (r.id.startsWith("file/")) { const key = r.id.slice(5); if (looked?.id !== key) lookTab = ""; looked = await api(`/docs/files/${enc(key)}/view`); } else if (r.id === "snippets") await snippets(true); else if (r.id === "find") { const q = r.q.get("q") || ""; hits = q ? await api("/docs/find" + Co.qs({ q, limit: 60 })).then((x) => ({ ...x, all: x.items })) : { all: [] }; }
     else if (r.id === "forms" || r.id.startsWith("form/")) { forms = await api("/docs/forms"); const [, id, edit] = r.id.split("/"); if (id === "new") { if (!draft || draft.id) draft = { title: "", intro: "", target: "customers", questions: [{ ...blankQ(), label: "Name", to: "name", required: true }, { ...blankQ("phone"), label: "Phone", to: "phone" }] }; } else if (id) { one = await api("/docs/forms/" + enc(id)); if (edit && draft?.id !== id) draft = structuredClone(one.form); Look.context({ kind: "forms", id, name: one.form.title }); } } else throw new Co.Fail("There is no doc with that address.", 404);
     draw(el, r);
   } });
