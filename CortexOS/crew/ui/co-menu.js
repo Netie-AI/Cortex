@@ -1,6 +1,6 @@
 "use strict";
 /* The menu and the workspace. Two editions of one app, "business" and "personal": the same pages, another short menu and
-   other words. Every tool has a line on the All tools page and a pin that puts it in the menu. Hiding is not a
+   other words. Every tool has a line on the More page and a pin that puts it in the menu. Hiding is not a
    permission. Also here: the workspace switcher, the + of a phone, and how to put Netie on a device. */
 (() => {
   const { h, btn, api } = Co, $ = (id) => document.getElementById(id), mine = () => Co.edition === "personal";
@@ -30,7 +30,7 @@
     try { await api("/company/pins", { method: "PUT", json: { pins: ws.pins } }); } catch { /* kept in this browser */ }
   }
 
-  /* The menu is the same links in another order. What has no line here is under All tools. */
+  /* The menu is the same links in another order. What has no line here is under More. */
   function apply() {
     const rail = $("rail"), rest = rail.querySelector("a.rail__all"); document.body.dataset.edition = Co.edition;
     if (!rail.querySelector('a[data-go="docs/files"]')) { const a = rail.querySelector('a[data-page="docs"]').cloneNode(true); delete a.dataset.page; a.dataset.go = "docs/files"; a.href = "#/docs/files"; a.hidden = false; a.querySelector("span").textContent = "Files"; a.querySelector("path").setAttribute("d", "M4 6.5h5.500l2 2.500H20v10H4z"); rest.before(a); }
@@ -85,23 +85,23 @@
     ], { title: brand || "Workspace", width: 240 });
   }
 
-  /* ---- All tools ---- */
+  /* ---- More: every tool, icon and name on one line. What it does is the tooltip, and the search reads it ---- */
   const about = (p) => (mine() && p === "today" ? "What needs you today" : mine() && p === "messages" ? "Talk to Netie" : ABOUT[p]) || "";
   Co.menu = { load, home, about, nameOf, all, choose, pin, get pins() { return ws.pins; } };
   function draw(el) {
     const rows = [], row = (p) => {
       const inside = inMenu(p), pinned = ws.pins.includes(p), count = link(p).querySelector(".rail__n:not([hidden])")?.textContent;
-      const li = h("li", { class: "tool", "data-tool": p }, h("a", { href: "#/" + p, "data-row": p, "data-k": "tool" + p }, link(p).querySelector("svg").cloneNode(true), h("span", {}, h("b", {}, nameOf(p)), h("small", {}, about(p))), count && h("em", { class: "tool__n" }, count)),
-        inside ? h("span", { class: "tool__in mute small" }, "In the menu") : h("button", { type: "button", class: "btn btn--small tool__pin", "aria-pressed": String(pinned), "aria-label": `Pin ${nameOf(p)} to the menu`, "data-k": "pin" + p, onclick: async (e) => { const b = e.currentTarget, on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(on)); b.textContent = on ? "Pinned" : "Pin"; await pin(p, on); } }, pinned ? "Pinned" : "Pin"));
+      const li = h("li", { class: "tool", "data-tool": p }, h("a", { href: "#/" + p, "data-row": p, "data-k": "tool" + p, title: about(p) }, link(p).querySelector("svg").cloneNode(true), h("span", {}, h("b", {}, nameOf(p))), count && h("em", { class: "tool__n" }, count)),
+        inside ? h("span", { class: "tool__in mute small" }, "In menu") : h("button", { type: "button", class: "icon tool__pin", "aria-pressed": String(pinned), "aria-label": `Pin ${nameOf(p)} to the menu`, title: pinned ? "Unpin" : "Pin to menu", "data-k": "pin" + p, onclick: async (e) => { const b = e.currentTarget, on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(on)); b.title = on ? "Unpin" : "Pin to menu"; await pin(p, on); } }, Look.icon("pin")));
       rows.push([li, `${nameOf(p)} ${about(p)}`.toLowerCase()]); return li;
     };
     const list = all(), group = (title, xs) => xs.length > 0 && h("section", { class: "part tools__g" }, title && h("h2", {}, title), h("ul", { class: "tools" }, xs.map(row)));
-    const none = h("p", { class: "mute", role: "status", hidden: true }, "No tool is called that.");
-    Co.add(el, [Co.head("All tools", ""), h("button", { type: "button", class: "btn tools__ws only-phone", onclick: (e) => switcher(e.currentTarget) }, Look.icon(mine() ? "person" : "customers"), `${brand || "Netie"}: ${mine() ? "Personal" : "Business"}`),
-      h("input", { type: "search", class: "input tools__find", "data-k": "toolq", "aria-label": "Search tools", placeholder: "Search tools", autocomplete: "off", oninput: (e) => { const q = e.target.value.trim().toLowerCase(); let n = 0; for (const [li, words] of rows) { li.hidden = !words.includes(q); n += !li.hidden; } const rest = el.querySelector(".tools__rest"); if (rest) rest.open = !!q; for (const g of el.querySelectorAll(".tools__g")) g.hidden = !g.querySelector("li:not([hidden])"); none.hidden = n > 0; } }),
-      ...(mine() ? [group("", list.filter((p) => !FOR_BUSINESS.includes(p))), h("details", { class: "tools__rest" }, h("summary", {}, "Every other tool"), group("", list.filter((p) => FOR_BUSINESS.includes(p))))] : [group("", list)]), none].filter(Boolean));
+    const none = h("p", { class: "mute", role: "status", hidden: true }, "No match");
+    Co.add(el, [Co.head("More", ""), h("button", { type: "button", class: "btn tools__ws only-phone", onclick: (e) => switcher(e.currentTarget) }, Look.icon(mine() ? "person" : "customers"), `${brand || "Netie"}: ${mine() ? "Personal" : "Business"}`),
+      h("input", { type: "search", class: "input tools__find", "data-k": "toolq", "aria-label": "Search tools", placeholder: "Search", autocomplete: "off", oninput: (e) => { const q = e.target.value.trim().toLowerCase(); let n = 0; for (const [li, words] of rows) { li.hidden = !words.includes(q); n += !li.hidden; } const rest = el.querySelector(".tools__rest"); if (rest) rest.open = !!q; for (const g of el.querySelectorAll(".tools__g")) g.hidden = !g.querySelector("li:not([hidden])"); none.hidden = n > 0; } }),
+      ...(mine() ? [group("", list.filter((p) => !FOR_BUSINESS.includes(p))), h("details", { class: "tools__rest" }, h("summary", {}, "Business tools"), group("", list.filter((p) => FOR_BUSINESS.includes(p))))] : [group("", list)]), none].filter(Boolean));
   }
-  Co.page("tools", { title: "All tools", icon: "list", draw, async render(el) { await Co.count(); draw(el); } });
+  Co.page("tools", { title: "More", icon: "list", draw, async render(el) { await Co.count(); draw(el); } });
 
   /* ---- the + of a phone: what is new on this page ---- */
   const newNote = () => Co.act(async () => { const d = await api("/docs", { json: { title: "" } }); Co.go("docs/" + d.id); });

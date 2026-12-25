@@ -1,19 +1,19 @@
 /* Netie, the frame of the app and the chat with one helper. Colours, type and shared parts are in look.css. */
-:root { --rail: 212px; --bar: 60px; --head: 8px; --dock: 0px; --mark: #fff; --r-sheet: 14px; }
-@media (prefers-color-scheme: dark) { :root { --mark: #2b302e; } }
+:root { --rail: 212px; --bar: 60px; --head: 8px; --dock: 0px; --mark: #e9ecea; --r-sheet: 14px; }
+@media (prefers-color-scheme: dark) { :root { --mark: #242928; } }
 body { display: grid; grid-template: var(--bar) minmax(0, 1fr) / var(--rail) 272px minmax(0, 1fr); height: 100dvh; overflow: clip; background: var(--ground); isolation: isolate; }
 html { overflow: hidden; }
 body.has-panel { grid-template-columns: var(--rail) 272px minmax(0, 1fr) 330px; }
 .only-phone { display: none; }
 
-/* ---- rail: it lies on the desk itself, with no plate under it. The marker is a raised key and slides to the page that is open ---- */
+/* ---- rail: quiet, on the ground itself. The marker is a flat tint and slides to the page that is open ---- */
 .rail { grid-area: 1 / 1 / 3 / 2; z-index: 5; display: flex; flex-direction: column; gap: 1px; min-height: 0; margin: 8px 0; padding: 9px 10px 6px; overflow: hidden auto; scrollbar-width: none; }
 @media (min-width: 761px) { .rail.glass, .rail.glass::before, .rail.glass::after { background: none !important; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; } }
-.rail a, .rail button { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 9px; border: 0; border-radius: 9px; background: none; color: var(--mute); font-size: var(--s-body); font-weight: 500; text-align: left; text-decoration: none; transition: color var(--t-press), background var(--t-press); }
+.rail a, .rail button { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 30px; padding: 0 9px; border: 0; border-radius: 9px; background: none; color: var(--mute); font-size: var(--s-body); font-weight: 500; text-align: left; text-decoration: none; transition: color var(--t-press), background var(--t-press); }
 .rail a:hover, .rail button:hover { background: var(--glass-hover); color: var(--ink); } .rail a:active { transform: scale(.985); }
-.rail a[aria-current] { background: none; color: var(--ink); font-weight: 500; } .rail a[aria-current] .ico { color: var(--main); }
-.rail__mark { position: absolute; left: 0; top: 0; border-radius: 9px; background: var(--mark); box-shadow: var(--edge), var(--shade-1); transition: transform var(--t-page) var(--spring), width var(--t-page) var(--spring), height var(--t-page) var(--spring); } .rail__mark.is-set { transition: none; }
-.rail .rail__find { min-height: 32px; margin: 0 0 12px; padding: 0 9px; background: color-mix(in srgb, var(--ink) 6%, transparent); box-shadow: var(--well); font-weight: 400; } .rail__find kbd { margin-left: auto; font-size: 12px; } .rail .rail__find .ico { width: 16px; height: 16px; }
+.rail a[aria-current], .rail a.is-on { background: none; color: var(--ink); font-weight: 500; } .rail a[aria-current] .ico { color: var(--ink); }
+.rail__mark { position: absolute; left: 0; top: 0; border-radius: 9px; background: var(--mark); transition: transform var(--t-page) var(--spring), width var(--t-page) var(--spring), height var(--t-page) var(--spring); } .rail__mark.is-set { transition: none; }
+.rail .rail__find { min-height: 32px; margin: 0 0 12px; padding: 0 9px; background: var(--sheet); box-shadow: var(--well); font-weight: 400; } .rail__find kbd { margin-left: auto; font-size: 12px; } .rail .rail__find .ico { width: 16px; height: 16px; }
 .rail .brand { flex: none; min-height: 28px; margin: 2px 0 14px; padding: 0 6px; gap: 10px; color: var(--ink); font: 500 15px/1 var(--show); letter-spacing: -.01em; } .rail .brand:hover { background: none; }
 .rail .rail__part { margin-top: 10px; } .rail .rail__low { margin-top: auto; } @media (min-width: 761px) and (max-height: 900px) { .rail a, .rail button { min-height: 28px; flex: none; } .rail .rail__part { margin-top: 6px; } .rail .rail__low { padding-top: 0; } .rail .brand { margin-bottom: 8px; } .rail .rail__find { margin-bottom: 7px; } } @media (min-width: 761px) and (max-height: 800px) { .rail a, .rail button { min-height: 25px; } .rail { gap: 0; padding-top: 4px; } .rail .rail__find { min-height: 28px; margin-bottom: 4px; } .rail .brand { margin: 0 0 6px; } } .rail .rail__more { display: none; }
 .rail__fold .ico { transition: transform var(--t-press); } .rail.is-open .rail__fold .ico { transform: rotate(180deg); } .rail:not(.is-open) .rail__rest:not([aria-current]) { display: none; }
