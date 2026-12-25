@@ -308,10 +308,14 @@ def test_a_tick_is_seen_named_and_undone(app: Joined, open_: Any) -> None:
     t = make(app, title="Return library books")
     page = open_("business", 1280, "tasks")
     row = page.locator(f'.r--pick[data-id="{t["id"]}"]')
+    # The row is struck through for a moment before it goes. The page itself keeps what it saw: a look from here comes too late on a busy machine.
+    page.evaluate("""(id) => { window.struck = []; new MutationObserver(() => {
+        const li = document.querySelector(`#page .r--pick[data-id="${id}"]`);
+        if (li?.classList.contains("is-ticking")) window.struck.push(getComputedStyle(li.querySelector(".name")).textDecorationLine);
+    }).observe(document.querySelector("#page"), { subtree: true, attributes: true, attributeFilter: ["class"] }); }""", t["id"])
     row.locator(".dotbtn").click()
-    page.wait_for_timeout(80)
-    assert row.count() == 1 and row.evaluate("(li) => li.classList.contains('is-ticking') && getComputedStyle(li.querySelector('.name')).textDecorationLine === 'line-through'")
     row.wait_for(state="detached")
+    assert "line-through" in page.evaluate("window.struck")
     page.get_by_text("“Return library books” done").wait_for()
     page.keyboard.press("Control+z")
     row.wait_for()
