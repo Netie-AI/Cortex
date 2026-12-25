@@ -53,7 +53,7 @@ body.no-company :is(.rail, .bar, .dock) { display: none; } body.no-company .side
 /* ---- home ---- */
 /* the title is a number: "6 to review", or "All clear". The helpers are in Chat, so the list comes first */
 .brief { align-items: center; margin-bottom: 14px; } .brief h1 { max-width: none; font-size: var(--s-page); } .brief > h1 { flex: 1 1 320px; }
-.home .part { margin-bottom: 24px; }
+.home .part { margin: 24px 0 0; }
 .home { display: grid; grid-template-columns: minmax(0, 1fr) 336px; gap: 0 44px; align-items: start; } .home__s .figs { grid-template-columns: 1fr 1fr; gap: 22px 24px; margin-bottom: 30px; } .home__s .fig__v { font-size: 20px; } .home__s .spark { display: none; } .home__s .points li { padding: 10px 0; }
 .home--clear .figs { gap: 0 40px; margin-bottom: 38px; } .home__hid { margin: 12px 4px 0; }
 /* the list and its preview are one raised object: the picked row opens into the page beside it */
