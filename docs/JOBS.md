@@ -82,6 +82,13 @@ States, the same words on every page. An icon and a word, never only a colour.
   the step then says `why`: "Not found: a clear price at two shops." The steps after it and the last words are told.
 - Each helper knows which parts are done by others, and leaves them, also when a reason it got back asks for one.
 - What a helper wrote, a file or a page is data. It cannot start, accept, approve or change a plan.
+- Whoever is let go, with Stop on the job or on a step, or with "Do it again", takes along all that it asked: questions, approvals, what
+  may go out to the internet, what a page on a computer wants to send, a yes for a laptop, a campaign, film or research it began. A yes
+  that comes in the same moment starts nothing. What was made stays, also a draft in Mail and what was suggested for a table, a page of
+  Docs, the calendar or the stock (`jobs_asks.py`).
+- Whatever a helper asks stands on the job, once: whether something may go out to the internet ("Let it out", "Keep it here") and not on the
+  page Online, what a page on a computer wants to send, with every field, and not on the page Computers. The helper waits for the answer,
+  and for the end of a research or a table that it began. A page on a computer waits a quarter of an hour, everything else half a day.
 - A job asked for in a private thread is seen by that person only. Others get 404, and it is in no count.
 - After a restart a job goes on: finished steps stay, a step that was running starts again, and the job says that it did.
 - Nothing hangs. Every five seconds code looks for a job with something to do that nobody does. It is begun again and says so,

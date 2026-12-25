@@ -849,6 +849,7 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/jobs/events` | GET | `jobs_routes.py` |
 | `/crew/jobs/next` | GET | `jobs_routes.py` |
 | `/crew/jobs/{job_id}/accept` | POST | `jobs_routes.py` |
+| `/crew/jobs/{job_id}/again` | POST | `jobs_routes.py` |
 | `/crew/jobs/{job_id}/change` | POST | `jobs_routes.py` |
 | `/crew/jobs/{job_id}/notes` | POST | `jobs_routes.py` |
 | `/crew/jobs/{job_id}/plan` | PUT | `jobs_routes.py` |
@@ -945,6 +946,7 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/netie/known/{known_id}` | DELETE, PATCH | `netie_routes.py` |
 | `/crew/netie/known` | GET, POST | `netie_routes.py` |
 | `/crew/netie/limits` | GET, PUT | `netie_routes.py` |
+| `/crew/netie/room/ask` | POST | `netie_routes.py` |
 | `/crew/netie/room` | GET, POST | `netie_routes.py` |
 | `/crew/netie/routines/{flow_id}/run` | POST | `netie_routes.py` |
 | `/crew/netie/routines/{flow_id}/versions/{version}` | POST | `netie_routes.py` |

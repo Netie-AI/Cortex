@@ -28,7 +28,10 @@ from CortexOS.crew import (
     a2a,
     bots,
     companies,
+    computers,
+    computers_tools,
     helper_chat,
+    jobs_asks,
     jobs_check,
     jobs_plan,
     jobs_tools,
@@ -37,6 +40,7 @@ from CortexOS.crew import (
     questions,
     table_calc,
     team_room,
+    web_find,
 )
 from CortexOS.crew.config import active_provider
 from CortexOS.crew.jobs_files import Files, ending, free
@@ -219,7 +223,14 @@ class Run:
         return None if agent_id == self.lead.get("id") else self.files.desk(agent_id)
 
     def patience(self, tool: str) -> float | None:
+        if tool == jobs_asks.COMPUTER_OUT:
+            return computers.ASK_S  # the page may change, and somebody else may need the computer
         return None if tool.rsplit(".", 1)[-1] in ON_SCREEN else PATIENCE_S
+
+    async def around(self, row: dict[str, Any], name: str, args: dict[str, Any], do: jobs_asks.Do) -> str:
+        """A tool of the company app. What it has to ask a person on its way is asked on the job."""
+        ask = jobs_asks.online if name in web_find.TOOL_NAMES else jobs_asks.on_computer if name in computers_tools.TOOL_NAMES else None
+        return await (ask(self, row, name, args, do) if ask is not None else do(args))
 
     def hear(self, row: dict[str, Any], name: str, args: dict[str, Any]) -> tuple[str, bool] | None:
         """The checker and the judge speak through a tool with fields, and only here. Nothing they write is read for a verdict."""
@@ -370,6 +381,7 @@ class Run:
         self._sort(self.rt.switch.mailbox(self.lead["id"]).drain())
         self.early.pop(helper["id"], None)  # what it said before this brief is not the answer to it
         self.told.discard(helper["id"])
+        self.jobs.back(helper["id"])
         self.ctx.held.discard(helper["id"])  # it was stopped because of something that has changed since
         self.hands.setdefault(key, set()).add(helper["id"])
         try:

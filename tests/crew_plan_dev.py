@@ -128,7 +128,7 @@ def app(folder: Path, look: Path | None = None) -> FastAPI:
 
     @made.get("/crew/netie/dock")
     def dock() -> dict[str, Any]:
-        return {"space_id": "", "state": "still", "doing": "", "cards": [], "more": 0, "suggestions": [], "proposal": False, "company": ""}
+        return {"space_id": "", "mine": "", "several": False, "chats": [], "state": "still", "doing": "", "cards": [], "more": 0, "suggestions": [], "proposal": False, "company": ""}
 
     #: What Home's list and the shell ask of the parts that are not here.
     others: dict[str, dict[str, Any] | list[Any]] = {

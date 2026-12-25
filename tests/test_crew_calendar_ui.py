@@ -31,7 +31,7 @@ from tests.crew_calendar_dev import PEOPLE, app, seed
 
 ME = Person("person", "person")
 AT = int(datetime(2027, 1, 6, 3, 20, tzinfo=timezone.utc).timestamp())
-SIZES = [(390, 844), (1366, 768), (1920, 1080)]
+SIZES = [(390, 844), (820, 1180), (1366, 768), (1920, 1080)]
 
 
 @pytest.fixture(scope="module")
@@ -345,7 +345,7 @@ def test_what_is_private_is_busy_on_the_page_of_another(browser: Any, serve: Any
 
 def _over(p: Page) -> list[Any]:
     """Slips of one day that lie over each other, and anything that sticks out of the window."""
-    return p.ask("""(() => { const bad = []; if (document.documentElement.scrollWidth > innerWidth) bad.push('page wider than the window');
+    return p.ask("""(() => { const bad = []; if (document.documentElement.scrollWidth > innerWidth) bad.push('page wider than the window'); const page = document.getElementById('page'); if (page.scrollWidth > page.clientWidth) bad.push('the page scrolls sideways');
       for (const c of document.querySelectorAll('.cl-col, .cl-week, .cl-lane')) { const all = [...c.querySelectorAll(':scope > :is(.cl-ev, .cl-spill, .cl-mark, .cl-more, .cl-marks)')].map((e) => [e, e.getBoundingClientRect()]).filter(([, r]) => r.width);
         for (let i = 0; i < all.length; i++) for (let k = i + 1; k < all.length; k++) { const a = all[i][1], b = all[k][1]; if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2) bad.push([all[i][0].textContent, all[k][0].textContent]); } }
       const w = innerWidth; for (const e of document.querySelectorAll('.cl-top *, .cl-strip *, .cl-main *')) { const r = e.getBoundingClientRect(); if (r.width && (r.right > w + 1 || r.left < -1) && getComputedStyle(e).position !== 'absolute' && !e.closest('.sr')) bad.push('out: ' + e.className); }

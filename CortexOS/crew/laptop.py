@@ -493,6 +493,14 @@ class Laptops:
             db.execute("UPDATE yeses SET used = ? WHERE id = ?", (now, row["id"]))
         return row  # type: ignore[no-any-return]
 
+    def take_back(self, whose: Callable[[str], bool]) -> None:
+        """A yes that nobody has used yet counts no more. ``whose`` says for the id of the card whether it is meant."""
+        with self._db() as db:
+            open_ = [r["id"] for r in db.execute("SELECT id FROM yeses WHERE used IS NULL AND at > ?", (time.time() - VALID_S - 1,))]
+        if gone := [(i,) for i in open_ if whose(i)]:
+            with self._db(write=True) as db:
+                db.executemany("DELETE FROM yeses WHERE id = ? AND used IS NULL", gone)
+
     # -- jobs
 
     def _mine(self, owner: str) -> sqlite3.Row | None:
