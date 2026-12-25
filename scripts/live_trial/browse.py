@@ -29,7 +29,7 @@ def log(*a) -> None:
 def up(page) -> None:
     for _ in range(200):
         try:
-            if page.request.get(f"{APP}/healthz", timeout=3000).ok:
+            if page.request.get(f"{APP}/", timeout=3000).status < 500:
                 return
         except Exception:  # noqa: BLE001 - not listening yet
             pass
