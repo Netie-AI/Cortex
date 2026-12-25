@@ -259,7 +259,10 @@ def test_a_phone_reads_the_figure_and_switches_with_the_whole_row(world: tuple[J
         store.judge(store.rows("SELECT id FROM uses ORDER BY rowid DESC LIMIT 1")[0]["id"], "worked", "person")
     tab = Tab(app, browser, app.owner, 390, 844, has_touch=True, is_mobile=True)
     page = tab.go("skills", ".sk-list")
-    row = page.locator(".sk-row", has_text="Worked often").inner_text()
+    line = page.locator(".sk-row", has_text="Worked often")
+    line.locator("text=Worked 3 of 3").wait_for()
+    page.wait_for_timeout(100)  # a row gives its words when it has been drawn, a moment after it is there
+    row = line.inner_text()
     assert "Worked 3 of 3" in row and "Never tried" not in row, row
     assert page.inner_text(".page__in > .head .lead") == "How your company likes its jobs done."
     page = tab.go("skills/" + made["id"], ".sk-who")

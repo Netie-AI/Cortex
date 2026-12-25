@@ -6,7 +6,9 @@ from __future__ import annotations
 import asyncio
 import json
 import shutil
+import sqlite3
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -43,7 +45,10 @@ def cut(shop: Shop, how: str) -> None:
         shop.restart()
         return
     left = shop.folder.with_name("left")
-    shutil.copytree(shop.folder, left)
+    shutil.copytree(shop.folder, left, ignore=shutil.ignore_patterns("*.db", "*.db-wal", "*.db-shm"))
+    for db in shop.folder.rglob("*.db"):  # all that was committed at one moment, as SQLite finds it after a cut. Copied file by file, one of the two at its side can go meanwhile
+        with closing(sqlite3.connect(db)) as was, closing(sqlite3.connect(left / db.relative_to(shop.folder))) as now:
+            was.backup(now)
     shop.close()
     shop.folder.rename(shop.folder.with_name(f"dead-{len(list(shop.folder.parent.iterdir()))}"))  # a thread of it may still write there
     left.rename(shop.folder)
