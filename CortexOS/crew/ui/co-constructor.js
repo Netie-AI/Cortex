@@ -52,7 +52,14 @@
   /* Another width may hold another number of columns, and then the places are asked for again. */
   let turn = 0;
   function wider(w) { clearTimeout(turn); turn = setTimeout(() => { if (page_?.isConnected && w >= LIST && fits(w) !== across) { across = fits(w); act(() => again())(); } }, 200); }
-  async function again(more = {}) { const got = await api("/constructor" + Co.qs({ across, focus, ...more })); if (!page_?.isConnected) return; M = got; body(); }
+  async function again(more = {}) { const got = await api("/constructor" + Co.qs({ across, focus, quick: true, ...more })); if (!page_?.isConnected) return; M = got; body(); after(() => page_?.isConnected, body); }
+  /* The page stands on what was read before. What DMS says now comes after it, and is drawn only when something is different. */
+  const meant = (m) => JSON.stringify([m.state, m.say, m.old, m.things, m.figures, m.links]);
+  async function after(here, draw) {
+    const was = M; if (!was.later) return; let got;
+    try { got = await api("/constructor" + Co.qs({ across, focus })); } catch (e) { got = { ...was, later: false, ...(was.state === "asking" && { state: "down", say: e.message }) }; }
+    if (M !== was || !here()) return; M = got; if (meant(got) !== meant(was)) draw();
+  }
 
   const FACE = {
     dms(id) {
@@ -114,7 +121,7 @@
 
   /* ---- the page of the map ---- */
   function notice() {
-    if (M.state === "told" && !M.old) return null;
+    if ((M.state === "told" && !M.old) || M.state === "asking") return null;
     return h("div", { class: "cr-notice", "data-state": M.state, role: "status" }, h("p", {}, h("b", {}, M.say), M.old && ` This is how the map was on ${day(M.at)}. What rests on it waits until DMS is back.`, M.state === "down" && !M.old && " What Netie keeps itself is below, and work on it runs as always."), M.state !== "off" ? btn("Look again", act(() => again({ now: true })), { class: "btn--small" }) : M.can_change && link("Bring in your data", "#/setup", "btn btn--small"));
   }
   function finder() {   /* a big map: any name, one press */
@@ -131,6 +138,7 @@
   function body() {
     if (seen && seen.kind !== "here" && !(seen.kind === "figure" ? figure : thing)(seen.id)) seen = null;
     const P = M.map, big = P.total > P.shown || P.focus, main = h("div", { class: "cr-main" }); maps = [];
+    if (M.state === "asking") main.append(h("section", { class: "cr-part" }, h("header", {}, h("h2", {}, "Your company"), h("p", { class: "mute", role: "status" }, M.say)), h("div", { class: "bones cr-wait", "aria-hidden": "true" }, [1, 2, 3, 4, 5, 6].map(() => h("div", { class: "bone" })))));
     if (P.cards.length) {
       const el = board({ get: () => ({ map: M.map, lines: M.map.lines.length ? "Not linked to anything yet" : "" }), label: "The things of your company and how they hang together. Arrow keys go from one to the next.", face: FACE.dms, press: (id) => look("thing", id) }); maps.push(el);
       main.append(h("section", { class: "cr-part" + (M.old ? " is-old" : "") }, h("header", {}, h("h2", {}, "Your company"), h("p", { class: "mute" }, big ? (P.focus ? `${thing(P.focus).name} and what it is linked to, ${some(P.shown - 1, "thing")}.` : `The ${P.shown} of ${many(P.total)} that hang together most.`) : `${some(P.total, "thing")}${M.old ? "" : ", confirmed in DMS"}`), P.focus && h("button", { type: "button", class: "plain", onclick: () => { seen = null; around(""); } }, "The whole map")), big && finder(), h("div", { class: "cr-tray" }, el)));
@@ -143,16 +151,16 @@
   async function whole(el) {
     seen = null; focus = ""; words = ""; page_ = h("div", { class: "cr-page" });
     const room = document.getElementById("page").clientWidth - 64 - (innerWidth >= SHEET ? 340 : 0); across = fits(Math.max(LIST, room - 40));
-    M = await api("/constructor" + Co.qs({ across })); const names = M.things.filter((t) => t.use), f = M.figures.find((x) => x.use && x.by.length && (x.name + thing(x.by.at(-1)).name).length < 36), hint = f ? `Show me ${f.name} for each ${thing(f.by.at(-1)).name}, largest first` : names.length && names[0].name.length < 36 ? `Every Monday at 8:00, list every ${names[0].name}` : "Every Friday, look at late jobs and write one line to each customer";
+    M = await api("/constructor" + Co.qs({ across, quick: true })); const names = M.things.filter((t) => t.use), f = M.figures.find((x) => x.use && x.by.length && (x.name + thing(x.by.at(-1)).name).length < 36), hint = f ? `Show me ${f.name} for each ${thing(f.by.at(-1)).name}, largest first` : names.length && names[0].name.length < 36 ? `Every Monday at 8:00, list every ${names[0].name}` : "Every Friday, look at late jobs and write one line to each customer";
     const box = M.can_change && F().sayBox({ big: true, label: "Say what should happen", hint, ok: "Draw it", go: async (text) => open(await F().asked("/say", { say: text }, "/constructor")) });
-    Co.add(el, [Co.head("Constructor", "", link("All flows", "#/flows", "btn")), box, page_]); body();
+    Co.add(el, [Co.head("Constructor", "", link("All flows", "#/flows", "btn")), box, page_]); body(); after(() => page_?.isConnected || el.contains(page_), body);
   }
 
   /* ---- the bench: what there is on the left, the work on the right ---- */
   let bench = null;
   async function work(el, id) {
     page_ = null; const now = { chosen: "", flow: null, fits: null, sig: "" }, rail = h("div", { class: "cr-rail__in" }), canvas = h("div", { class: "cr-canvas" }); let q = ""; bench = now;
-    M = await api("/constructor" + Co.qs({ across: 3 })); const can = M.can_change;
+    across = 3; focus = ""; M = await api("/constructor" + Co.qs({ across, quick: true })); const can = M.can_change;
     const steps = async () => {   /* what fits after the card that is chosen, or after the first one that gives rows */
       const f = now.flow, card = now.chosen || f.steps.find((s) => f.picture.cards[s.id].gives === "table")?.id || f.steps[0].id, sig = `${f.version}/${card}`; if (now.sig === sig) return; now.sig = sig;
       try { const got = await F().fitting(card); if (now.sig === sig && bench === now) { now.fits = { card, ...got }; draw(); } } catch { now.sig = ""; }
@@ -165,18 +173,19 @@
     };
     const item = (text, small, onclick, pic) => h("li", {}, h("button", { type: "button", onclick, disabled: !can }, pic && F().picture(pic, 22), h("span", {}, text), small && h("small", {}, small)));
     const group = (head, rows, note) => rows.length > 0 && h("section", {}, h("h3", {}, head), note && h("p", { class: "mute" }, note), h("ul", {}, rows));
-    const most = M.things.filter((t) => t.use).length > 14 ? 9 : 14;
+    const many_ = () => M.things.filter((t) => t.use).length + M.figures.filter((f) => f.use).length > 14;
     function draw() {
+      const most = M.things.filter((t) => t.use).length > 14 ? 9 : 14; find.hidden = !many_();
       const hit = (x) => q.toLowerCase().split(/\s+/).every((w) => x.name.toLowerCase().includes(w)), things = M.things.filter((t) => t.use && hit(t)), figs = M.figures.filter((f) => f.use && hit(f)), fits = now.fits, after = fits ? [...fits.after, ...fits.also] : [], card = fits && now.flow?.picture.cards[fits.card];
       rail.replaceChildren(...[M.state !== "told" || M.old ? h("p", { class: "cr-short" }, M.say) : null, !M.old && group("Things", things.slice(0, q ? 40 : most).map((t) => item(t.name, t.rows === null ? "" : many(t.rows), (e) => press(e, t, "thing")))), things.length > (q ? 40 : most) && h("p", { class: "mute" }, `and ${many(things.length - (q ? 40 : most))} more: type a name`), !M.old && group("Figures", figs.slice(0, q ? 30 : most).map((f) => item(cap(f.name), f.now, (e) => press(e, f, "figure")))),
         !q && group("Kept in Netie", M.sources.map((s) => item(s.says.replace(/^(?:Read|Look at) (?:the )?/, "").replace(/^./, (c) => c.toUpperCase()), "", () => Co.act(() => F().change("press", { how: "source", does: s.does, with: {} }, "It is on the canvas")), s.picture))), !q && card && group("Next steps", after.map((x) => item(x.says, "", () => F().add(x, fits.after.includes(x) ? "after" : "also", fits.card, () => {}))), `After "${card.title}"`), q && !things.length && !figs.length && h("p", { class: "mute" }, "Nothing on your map has that name.")].filter(Boolean));
     }
-    const find = M.things.filter((t) => t.use).length + M.figures.filter((f) => f.use).length > 14 && h("input", { type: "search", class: "input", placeholder: "Find by name", "aria-label": "Find a thing or a figure by name", oninput: () => { q = find.value.trim(); draw(); } });
+    const find = h("input", { type: "search", class: "input", placeholder: "Find by name", "aria-label": "Find a thing or a figure by name", oninput: () => { q = find.value.trim(); draw(); } });
     const aside = h("aside", { class: "cr-rail", "aria-label": "What you can put on the canvas" }, h("h2", {}, "Put on the canvas"), find, rail), narrow = innerWidth < SHEET;
     if (can && !narrow) el.append(h("div", { class: "cr-bench" }, aside, canvas)); else el.append(canvas);
     const into = h("div", { class: "cr-work" }); canvas.append(into);   /* the title of the work first, then what adds to it */
     if (can && narrow) canvas.append(h("p", { class: "cr-more" }, btn("Add a step", () => { const s = Look.sheet({ body: [aside] }); s.el.classList.add("cr-sheet"); s.el.append(h("div", { class: "box__do" }, btn("Close", () => s.close()))); s.el.addEventListener("click", (e) => { if (e.target.closest(".cr-rail li button") && !e.target.closest(".cr-rail li button[aria-haspopup]")) setTimeout(() => { if (!document.querySelector(".menu")) s.close(); }, 60); }); }, { class: "btn--small" })));
-    draw();
+    draw(); after(() => bench === now, draw);
     await F().open(into, id, (at) => { now.flow = at.flow; now.chosen = at.chosen; if (can) steps(); });
   }
 

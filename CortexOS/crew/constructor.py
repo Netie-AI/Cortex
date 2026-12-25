@@ -23,7 +23,7 @@ import threading
 import time
 import unicodedata
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
@@ -37,8 +37,9 @@ log = logging.getLogger(__name__)
 
 #: What DMS says about one of them. Only ``CONFIRMED`` counts.
 CONFIRMED, WAITING, UNKNOWN = "confirmed", "waiting", "unknown"
-#: What the whole map is: DMS said which are confirmed; it has names but cannot say; it has nothing; it did not answer; no data is connected.
-TOLD, UNTOLD, NOTHING, DOWN, OFF = "told", "untold", "nothing", "down", "off"
+#: What the whole map is: DMS said which are confirmed; it has names but cannot say; it has nothing; it did not answer; no data is
+#: connected; it is being asked for the first time.
+TOLD, UNTOLD, NOTHING, DOWN, OFF, ASKING = "told", "untold", "nothing", "down", "off", "asking"
 
 MOST = 1000
 NAME = 80
@@ -52,6 +53,7 @@ _SAYS = {
     NOTHING: "DMS knows no things of your company yet. Somebody proposes and confirms them in DMS, under Ontology, Review.",
     DOWN: "DMS does not answer just now.",
     OFF: "No business data is connected yet, so there is no map of it.",
+    ASKING: "DMS is being asked what your data means. This can take some seconds.",
 }
 _CANNOT_SEE = "DMS does not let Netie see which of these are confirmed: it shows that to a steward only. So none is marked, and work does not rest on them."
 _OTHER_COMPANY = "DMS answered for another company, so nothing of it is shown."
@@ -79,6 +81,7 @@ class Onto:
     links: dict[str, dict[str, Any]] = field(default_factory=dict)
     figures: dict[str, dict[str, Any]] = field(default_factory=dict)
     left_out: int = 0
+    later: bool = False  # nobody waited for DMS here: what it says now is still to be asked
 
     def of(self, kind: str) -> dict[str, dict[str, Any]]:
         return self.things if kind == "thing" else self.figures
@@ -361,6 +364,15 @@ class _Maps:
             while len(self.columns) > 500:
                 del self.columns[next(iter(self.columns))]
 
+    def glance(self, space: str) -> Onto:
+        """What was read before, however long ago, and never a wait: DMS can need ten seconds and more for its first answer."""
+        if not space or not business_ask.configured():
+            return Onto()
+        at, onto = self.kept.get(space, (0.0, None))
+        if onto is None:
+            return Onto(space, ASKING, _SAYS[ASKING], later=True)
+        return onto if time.monotonic() - at < PAGE_S else replace(onto, later=True)
+
     def get(self, space: str, age: float, wait: int) -> Onto:
         if not space or not business_ask.configured():
             return Onto()
@@ -387,7 +399,7 @@ class _Maps:
                     return fresh
             if onto is None or why == _OTHER_COMPANY:
                 return Onto(space, DOWN, why)
-            return Onto(space, DOWN, why, onto.at, True, onto.things, onto.links, onto.figures, onto.left_out)
+            return replace(onto, state=DOWN, say=why, old=True)
 
 
 maps = _Maps()
@@ -396,6 +408,11 @@ maps = _Maps()
 def page(again: bool = False) -> Onto:
     """``again``: a person asked to look now. Many at one moment are one question."""
     return maps.get(companies.current(), 0.3 if again else PAGE_S, WAIT_S)
+
+
+def glance() -> Onto:
+    """For the first sight of the page. ``later`` says that ``page`` is still to be asked."""
+    return maps.glance(companies.current())
 
 
 def peek() -> Onto:

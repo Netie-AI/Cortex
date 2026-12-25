@@ -137,6 +137,31 @@ def test_dms_that_cannot_say_and_dms_that_is_silent(page: Any, site: Any, knows:
     page.wait_for_selector(".fw-out td")
 
 
+def test_the_page_stands_while_dms_is_still_asked(page: Any, knows: Knows) -> None:
+    """DMS can need more than ten seconds for its first answer. What Netie keeps is there at once, and the second look has the last map."""
+    held: list[Any] = []
+    slow = lambda url: "/crew/constructor?" in url and "quick" not in url  # noqa: E731
+    page.route(slow, lambda r: held.append(r))
+    page.go(wait=".cr-wait")
+    assert "DMS is being asked" in page.inner_text("#page") and "Kept in Netie" in page.inner_text("#page")
+    for r in held:
+        r.continue_()
+    page.wait_for_selector(".cr-card >> text=Order line")
+    assert not page.locator(".cr-wait").count()
+    at, onto = constructor.maps.kept[SPACE]
+    constructor.maps.kept[SPACE] = (at - 3600, onto)
+    knows.companies[SPACE].thing("t-van", "Van", "van_id", 3)
+    held.clear()
+    page.evaluate("location.hash = '#/tasks'")
+    page.wait_for_selector(".page--tasks")
+    page.evaluate("location.hash = '#/constructor'")
+    page.wait_for_selector(".cr-card >> text=Order line")
+    assert not page.locator(".cr-card >> text=Van").count()
+    for r in held:
+        r.continue_()
+    page.wait_for_selector(".cr-card >> text=Van")
+
+
 def test_the_last_map_is_shown_as_old(page: Any, site: Any) -> None:
     page.go()
     site.state.dms.down = True
