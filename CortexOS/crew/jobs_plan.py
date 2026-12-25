@@ -290,15 +290,19 @@ def to_read(step: Mapping[str, Any], there: Mapping[str, list[str]], before: Ite
     return [one for n in named or there for one in there[n]], [one for n in more for one in there[n]]
 
 
-def brief_for(job: Mapping[str, Any], step: Mapping[str, Any], *, there: Mapping[str, list[str]], before: Mapping[str, str], way: str = "") -> str:
-    """The brief a person can read in the plan, and under it what code knows: the files, what came before, and what to save.
+def brief_for(
+    job: Mapping[str, Any], step: Mapping[str, Any], *, there: Mapping[str, list[str]], before: Mapping[str, str], way: str = "", missing: Iterable[str] = (), titles: Iterable[str] = (), at: int = 0,
+) -> str:  # fmt: skip
+    """The brief a person can read in the plan, and under it what code knows: the files, what came before, what to save, and whose the rest is.
 
-    ``there``: each file on the desk with the names it can be read by. ``before``: what the steps it rests on made, with their titles.
+    ``there``: each file on the desk with the names it can be read by. ``before``: what the steps it rests on made, with their titles, and
+    ``missing``: what those could not find. ``titles``: of every step of the job, and ``at`` is which of them this one is.
     """
     reads, more = to_read(step, there, before)
     lines = [step["brief"], ""]
     if before:
         lines.append("Made by the steps before this one: " + "; ".join(f"{name} ({title})" for name, title in before.items()) + ".")
+    lines += [f"{one}." for one in missing]
     if reads:
         lines.append("Read: " + ", ".join(reads))
     if more:
@@ -307,5 +311,7 @@ def brief_for(job: Mapping[str, Any], step: Mapping[str, Any], *, there: Mapping
     lines.append(f"Save: {step['out']}" + (f" (made with {tool}, under the name it gives)" if tool else ""))
     if way:
         lines.append(f"Your way of working: {way}")
+    if others := "; ".join(t for n, t in enumerate(titles) if n != at):
+        lines.append(f"This is part {at + 1} of {len(list(titles))} of the job. The other parts are done by others: {others}. Do none of their work, also not when a reason you got back asks for it. Say in your reply whose part it is.")
     lines.append(f"The whole job, in the person's words: {clean(job['goal'], 600)}")
     return "\n".join(lines).strip()
