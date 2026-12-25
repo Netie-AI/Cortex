@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from CortexOS.crew import bots, effects, file_peek, llm, prompts, table_calc
+from CortexOS.crew.jobs_plan import short
 from CortexOS.crew.netie_work import _cells, _numbers
 from CortexOS.crew.outputs_figures import clean
 
@@ -231,12 +232,12 @@ def looked(seen: Look, said: str) -> str:
 
 def _lines(value: Any) -> list[str]:
     rows = value if isinstance(value, list) else [value] if value else []
-    return [said for r in rows if (said := clean(r, REASON_CHARS))][:MOST_REASONS]
+    return [said for r in rows if (said := short(r, REASON_CHARS))][:MOST_REASONS]
 
 
 def verdict(args: Mapping[str, Any], *, opened: bool) -> tuple[dict[str, Any] | None, str]:
     """(the verdict, what the checker is told). One without its fields, or on a result nobody opened, is none."""
-    passed, looked, reasons = args.get("passed"), clean(args.get("looked"), LOOKED_CHARS), _lines(args.get("reasons"))
+    passed, looked, reasons = args.get("passed"), short(args.get("looked"), LOOKED_CHARS), _lines(args.get("reasons"))
     if not isinstance(passed, bool):
         return None, "DENIED: say passed as true or false."
     if passed and not opened:
@@ -250,7 +251,7 @@ def verdict(args: Mapping[str, Any], *, opened: bool) -> tuple[dict[str, Any] | 
 
 def pick(args: Mapping[str, Any], *, numbers: Iterable[int], opened: int) -> tuple[dict[str, Any] | None, str]:
     there = sorted(numbers)
-    n, why = args.get("n"), clean(args.get("why"), REASON_CHARS)
+    n, why = args.get("n"), short(args.get("why"), REASON_CHARS)
     if isinstance(n, bool) or not isinstance(n, int) or n not in there:
         return None, f"DENIED: n is one of {', '.join(map(str, there))}."
     if opened < len(there):
@@ -258,6 +259,12 @@ def pick(args: Mapping[str, Any], *, numbers: Iterable[int], opened: int) -> tup
     if not why:
         return None, "DENIED: say why in one short line."
     return {"n": n, "why": why}, "Written down."
+
+
+def asked_for(asked: str, said: Iterable[str]) -> str:
+    """What was asked, with what the person said since. Theirs is the last word on it."""
+    lines = [f"- {one}" for one in said]
+    return "\n".join([asked, "The person said since, and it counts more than what stands above:", *lines]) if lines else asked
 
 
 def checker_brief(asked: str, result: list[str], sources: list[str], *, goal: str = "") -> str:

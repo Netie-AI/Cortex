@@ -73,6 +73,7 @@ MOVED = "The job has moved on meanwhile."
 NOT_HERE = "There is no job with that address."
 RESTARTED_TOO_OFTEN = "The server stopped three times while this was being done."
 NOT_RESUMED = "The server restarted, so this stopped. Press Start to go on."
+END_BROKE = "Every step is done, but the last look broke off."
 LEFT = "Whoever started this is not here any more. Press Start to go on."
 
 
@@ -102,7 +103,7 @@ class Jobs:
     def one(self, job_id: str, me: Person) -> dict[str, Any]:
         """The job, for somebody who may know of it. For everybody else there is none."""
         job = self.db.job(job_id)
-        if job is None or job["company"] not in {"", companies.current()} or job["private_to"] not in {"", me.id}:
+        if job is None or job["gone"] or job["company"] not in {"", companies.current()} or job["private_to"] not in {"", me.id}:
             raise JobError(NOT_HERE, 404)
         return job
 
@@ -139,8 +140,8 @@ class Jobs:
     def rules(self, job: Mapping[str, Any]) -> jobs_plan.Rules:
         offered = {s["function"]["name"] for s in self.crew.runtime._toolspecs(False)}
         people = {team_room.shown_name(b["name"]): str(b["id"]) for b in self.data.bots()[:MOST_HELPERS] if not bots.taken_name(b["name"])}
-        taken = [*(f["name"] for f in job["given"]), *(n.rsplit("/", 1)[-1] for n in self._chat_files(job["chat"]))]
-        return jobs_plan.Rules(job["id"], job["mode"], job["lead"], taken=taken, endings=jobs_plan.kinds(offered), people=people)
+        near = [n.rsplit("/", 1)[-1] for n in self._chat_files(job["chat"])]
+        return jobs_plan.Rules(job["id"], job["mode"], job["lead"], goal=job["goal"], taken=[f["name"] for f in job["given"] if f.get("own")], near=near, endings=jobs_plan.kinds(offered), people=people)
 
     def known(self, job: Mapping[str, Any]) -> dict[str, Any]:
         """What the plan is written from beside the goal: the day, the files that are there with their columns, and the helpers there are."""
@@ -156,11 +157,10 @@ class Jobs:
     def _bring(self, job: Mapping[str, Any], steps: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
         """What the job has: the files the person gave, and those of the chat that this plan names by their exact name."""
         files, own = Files(self.crew.settings.data_dir, job["room"]), [f for f in job["given"] if f.get("own")]
-        said = "\n".join([job["goal"], *(s["brief"] for s in steps)]).casefold()
-        names = {f["name"] for f in own}
+        said, names = "\n".join([job["goal"], *(s["brief"] for s in steps)]), {f["name"] for f in own}
         for path, at in self._chat_files(job["chat"]).items():
             name = path.rsplit("/", 1)[-1]
-            if len(own) < MOST_GIVEN and name not in names and re.search(rf"(?<![\w.-]){re.escape(name.casefold())}(?![\w-])", said):
+            if len(own) < MOST_GIVEN and name not in names and jobs_plan.says(said, name):
                 own.append(files.give(name, at.read_bytes()))
                 names.add(name)
         return own
@@ -221,7 +221,7 @@ class Jobs:
             raise JobError("There is no chat with that id.", 404)
         whose, sent = self.data.room_of(chat) if chat else "", self._sent(chat, files, me)
         private_to, job_id, lead = "" if whose == "company" else whose, new_id(), self._lead(chat)
-        short = clean(title, jobs_plan.TITLE_CHARS) or jobs_plan.short_title(said)
+        short = jobs_plan.short(title, jobs_plan.TITLE_CHARS) or jobs_plan.short_title(said)
         draft = {"id": job_id, "mode": kind, "goal": said, "lead": lead, "chat": chat, "given": [], "room": ""}
         plan = self.rules(draft).read(steps) if steps is not None else None  # refused before anything is made
         room = self.data.make_page_room(short, f"jobs/{job_id}", private_to)
@@ -299,9 +299,12 @@ class Jobs:
         self.ring(job["id"])
 
     def _same_switches(self, job: Mapping[str, Any]) -> None:
-        """What is switched off for the helper that leads is off for everybody in its job."""
+        """What is switched off for the helper that leads is off for everybody in its job, and what a person wants to be asked about
+        first is asked about here too."""
         denied = self.own_ways(job["lead"])["deny"]
         self.crew.store.upsert_agent(job["room"], team_room.LEAD, deny_tools=denied)
+        helpers = [str(s["who"].get("bot") or "") for s in self.db.steps(job["id"])]
+        self.crew.runtime.ask_first.same_as(job["room"], [c for c in (job["chat"], *helpers) if c])
 
     def halt(self, job_id: str, why: str = "") -> bool:
         """Everything stops where it is. What was made stays, and Start goes on from there."""
@@ -309,7 +312,7 @@ class Jobs:
             return False
         for step in self.db.steps(job_id):
             self.db.set_step(job_id, step["key"], frm=[WORKING, CHECKING], state=STOPPED, ended_at=now())
-        self._hush(self._job(job_id))
+        self.hush(self._job(job_id))
         run = self.runs.get(job_id)
         if run is not None and run.ctx is not None:
             self.crew.runtime.cancel_run(run.ctx.id)
@@ -321,8 +324,8 @@ class Jobs:
             raise JobError(MOVED, 409)
         self._note(me, "stopped a job", job)
 
-    def _hush(self, job: Mapping[str, Any], who: Iterable[str] | None = None) -> None:
-        """A question of somebody who was stopped is not worth an answer any more."""
+    def hush(self, job: Mapping[str, Any], who: Iterable[str] | None = None) -> None:
+        """A question of somebody who does not work any more is taken back. ``who``: these helpers, or everybody in the job."""
         names = None if who is None else {team_room.shown_name((self.crew.store.get_agent(a) or {}).get("name")) for a in who}
         for q in self.questions.of(job["room"]):
             if q["state"] == "open" and (names is None or team_room.shown_name(q["who"]) in names):
@@ -343,7 +346,7 @@ class Jobs:
         makers = [t["agent"] for t in self.db.tries(job_id).get(step["key"], []) if t["agent"]]
         if run is not None:
             run.drop(step["key"])
-        self._hush(self._job(job_id), makers)
+        self.hush(self._job(job_id), makers)
 
     def stop_step(self, job: Mapping[str, Any], me: Person, key: str) -> None:
         step = self._step_of(job, key)
@@ -446,7 +449,7 @@ class Jobs:
                 continue
             if step["state"] in {WORKING, CHECKING}:
                 self._drop(job_id, step)
-            self.db.set_step(job_id, key, state=WAITING, picked=None, files=[], why="", started_at=None, ended_at=None, **({"fresh": 1, "agent": ""} if fresh and key in keys else {}), **({"changed": 1} if key in after and step["agent"] else {}))
+            self.db.set_step(job_id, key, state=WAITING, picked=None, files=[], why="", started_at=None, ended_at=None, restarts=0, **({"fresh": 1, "agent": ""} if fresh and key in keys else {}), **({"changed": 1} if key in after and step["agent"] else {}))
         self._same_switches(job)
         self.kick(job_id)
         self.ring(job_id)
@@ -522,11 +525,13 @@ class Jobs:
     def over(self, run: Run, status: str) -> None:
         """The run has ended and the room is free. What somebody asked for in the last moment is not lost."""
         self.runs.pop(run.id, None)
-        if self.crew.runtime._closing:
-            return  # it goes on after the restart, with the same count
-        self.db.add_up(run.id, tokens=bots.tokens_used(run.ctx.stats) if run.ctx else 0, busy=run.busy)
+        closing = self.crew.runtime._closing  # then it goes on after the restart, and with it the count of its tokens
+        self.db.add_up(run.id, tokens=bots.tokens_used(run.ctx.stats) if run.ctx and not closing else 0, busy=run.busy)
+        if closing:
+            return
         self.db.set(run.id, run="")
-        job = self._job(run.id)
+        if (job := self.db.job(run.id)) is None:
+            return  # deleted meanwhile, with the person it belonged to
         if status == "failed":
             self.broke(run.id, None)
         elif status == "cancelled" and job["stage"] in {PLANNING, GOING}:  # by a way that is not ours
@@ -537,21 +542,20 @@ class Jobs:
 
     def broke(self, job_id: str, key: str | None) -> None:
         """Something of ours broke, in a step, at the end (""), or in the whole (None). It is said, and nothing hangs."""
-        job = self._job(job_id)
+        job, steps = self._job(job_id), self.db.steps(job_id)
         if job["stage"] == PLANNING:
-            steps = self.db.steps(job_id)
-            self.planned(job_id, job["title"], None if steps else self.rules(job).one_step(job["goal"]), jobs_plan.NOT_CHANGED if steps else jobs_plan.NOT_SPLIT)
+            alone = jobs_plan.Rules(job_id, job["mode"], job["lead"], taken=[f["name"] for f in job["given"]]).one_step(job["goal"])
+            self.planned(job_id, job["title"], None if steps else alone, jobs_plan.NOT_CHANGED if steps else jobs_plan.NOT_SPLIT)
             return
         if job["stage"] != GOING:
             return
-        steps = self.db.steps(job_id)
         for step in steps if key is None else [s for s in steps if s["key"] == key]:
             if self.db.set_step(job_id, step["key"], frm=[WORKING, CHECKING], state=FAILED, why=BROKE, fresh=1, ended_at=now()):
                 for t in self.db.tries(job_id).get(step["key"], []):
                     if t["state"] in {WORKING, CHECKING}:
                         self.db.set_try(job_id, step["key"], t["n"], state=FAILED, ended_at=now())
         if all(s["state"] == DONE for s in steps):  # the steps are done, and only the end is not
-            self.db.set(job_id, part="unsure", why=BROKE, ended_at=now())
+            self.db.set(job_id, part="unsure", why=END_BROKE, ended_at=now())
         self.ring(job_id)
 
     def after_restart(self) -> None:
@@ -590,7 +594,7 @@ class Jobs:
             return
         said = f"The server restarted. Begun again: {', '.join(cut)}." if cut else ""
         if why := " ".join(filter(None, [said, *unsure])):
-            self.db.set(job_id, why=why[:600])
+            self.db.set(job_id, why=jobs_plan.short(why, 600))
         run = store.get_run(job["run"]) if job["run"] else None
         contextvars.copy_context().run(self._as, person, job_id, job["run"] if run and run["status"] == "running" else "")
 
@@ -604,6 +608,21 @@ class Jobs:
     def _as(self, person: signin.Person | None, job_id: str, again: str) -> None:
         signin._person.set(person)
         self.kick(job_id, again)
+
+    # -- when its chat or its person goes -------------------------------------------------------------------------------------
+
+    def chat_gone(self, chat: str) -> None:
+        """A chat was deleted. What came out of a private thread goes with it. A job of the company stays: others work from it."""
+        for job in self.db.jobs(companies.current(), self.data.room_of(chat), chat=chat):
+            if job["private_to"]:
+                self.halt(job["id"])
+                self.db.set(job["id"], gone=1)
+                self.crew.store.archive_space(job["room"])
+
+    def person_gone(self, person_id: str) -> None:
+        """Somebody leaves and all that is theirs alone is deleted. Nobody goes on working on it meanwhile."""
+        if person_id:
+            self._soon(lambda: [self.halt(job["id"]) for job in self.db.at(PLANNING, GOING) if job["private_to"] == person_id])
 
     # -- telling the page and the log ------------------------------------------------------------------------------------
 

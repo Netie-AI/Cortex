@@ -26,6 +26,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+from CortexOS.crew.jobs_plan import short_title
 from CortexOS.crew.llm import LLMError, LLMResult, ToolCall
 from tests.crew_team_fake import LATE, STOCK, build, call
 
@@ -184,15 +185,15 @@ class JobsModel:
     def _work(self, brief: str) -> Iterator[Any]:
         goal, out = after("The whole job, in the person's words:", brief), re.sub(r" \(made with.*", "", after("Save:", brief))
         reads = names(after("Read:", brief))
-        told = brief.lower()
+        first = out in {"what-is-there.md", "line.md"}  # only one of them has something to ask
         if reads:
             yield [call("ws_read", path=n) for n in reads[:3]]
-        if "tariff" in goal.lower():
+        if first and "tariff" in goal.lower():
             yield call("web_fetch", url="https://port.example/tariff-2027")
-        if "ask me" in goal.lower() and "my answer" not in told:
+        if first and "ask me" in goal.lower():
             yield call("ask_person", question="Which price list counts for Harbour Lane?", options=[{"label": "The one from January", "hint": "RM 14.50 for a 60x60 tile"}, {"label": "The new one", "hint": "RM 15.20, valid from 1 December"}], other=True)
             yield "I asked which price list counts."
-        if "break" in goal.lower() and "came back" not in told:
+        if "break" in goal.lower():
             yield LLMError("503 the model is gone")
         if out.endswith(".csv") and reads:
             yield call("table_calc", sql="")
@@ -226,19 +227,19 @@ def plan_for(told: dict[str, Any]) -> dict[str, Any]:
     if "plan now" in told:
         now = told["plan now"]
         wish = told["wish"]
-        more = step(f"more{len(now['steps'])}", wish.strip(" .")[:60], "Sales reader", f"more-{len(now['steps'])}.md", f"{wish.strip(' .')}. Done when it stands in the file.")
+        more = step(f"more{len(now['steps'])}", short_title(wish), "Sales reader", f"more-{len(now['steps'])}.md", f"{wish.strip(' .')}. Done when it stands in the file.")
         steps = [*now["steps"][:5], more]
         for s in steps:
             if s["needs"]:
                 s["needs"].append(more["key"])
         return {"title": now["title"], "steps": steps}
     if "one step only" in told:
-        return {"title": goal[:60], "steps": [step("line", goal[:60], "Writer", "line.md", goal)]}
+        return {"title": short_title(goal), "steps": [step("line", short_title(goal), "Writer", "line.md", goal)]}
     if {"stock.csv", "sales.csv", "late.csv"} <= set(files) and not re.search(r"ask me|break|tariff|not sure|send back", goal, re.I):
-        return json.loads(json.dumps({**MONTH_PLAN, "title": MONTH_PLAN["title"] if goal == MONTH else goal[:60]}))
+        return json.loads(json.dumps({**MONTH_PLAN, "title": MONTH_PLAN["title"] if goal == MONTH else short_title(goal)}))
     came = f"Read {', '.join(files[:4])}. " if files else ""
     return {
-        "title": goal.strip(" .")[:60],
+        "title": short_title(goal),
         "steps": [
             step("read", "Read what is there", "Sales reader", "what-is-there.md", f"{came}Write down what is there about this and what is missing. Done when both lists stand in the file."),
             step("work", "Work it out", "Stock checker", "worked-out.csv", f"{came}Put what matters in one table, one row for each thing. Done when the table is complete."),
@@ -371,6 +372,78 @@ def fill(base: str, chat: str, model: JobsModel, slow: float) -> None:
         make("Compare tile prices with three suppliers, and write to ours if we pay too much.")
         model.slow = slow
         start(make("Close November once more, slowly this time.", files=month, room=chat))
+
+
+class Shop:
+    """The real app on a folder with this model, and what a person does there. Everything goes over the routes."""
+
+    def __init__(self, folder: Path, model: JobsModel | None = None) -> None:
+        self.folder, self.model, self.chat = folder, model or JobsModel(), ""
+        self.open()
+        self.chat = office(self.crew)
+
+    def open(self) -> None:
+        from fastapi.testclient import TestClient
+
+        self.app = build(self.folder, self.model)
+        self.crew = self.app.state.crew
+        self.http = TestClient(self.app)
+        self.http.__enter__()
+
+    def close(self) -> None:
+        self.http.__exit__(None, None, None)
+
+    def restart(self) -> None:
+        """The service stops in the middle of whatever it does, and starts again on the same folder."""
+        self.close()
+        self.open()
+
+    @property
+    def jobs(self) -> Any:
+        from CortexOS.crew import jobs
+
+        return jobs.current()
+
+    def get(self, job: str = "", **q: Any) -> dict[str, Any]:
+        res = self.http.get(f"/crew/jobs/{job}" if job else "/crew/jobs", params=q)
+        assert res.status_code == 200, res.text
+        return res.json()
+
+    def until(self, job: str, ok: Any, seconds: float = 30) -> dict[str, Any]:
+        """``ok``: a state, or a function that is given the job."""
+        true = ok if callable(ok) else lambda j: j["state"] == ok
+        end = time.monotonic() + seconds
+        while True:
+            seen = self.get(job)
+            if true(seen):
+                return seen
+            assert time.monotonic() < end, json.dumps({k: v for k, v in seen.items() if k != "steps"} | {"steps": [(s["key"], s["state"], s["why"], s["now"]) for s in seen["steps"]]}, indent=1)[:4000]
+            time.sleep(0.01)
+
+    def post(self, path: str, body: Any = None, code: int = 200) -> dict[str, Any]:
+        res = self.http.post(f"/crew/jobs{path}", json=body or {})
+        assert res.status_code == code, f"{res.status_code} {res.text}"
+        return res.json()
+
+    def make(self, goal: str = MONTH, **more: Any) -> dict[str, Any]:
+        """A job with its plan, asked for in the chat of the office unless ``room`` says something else."""
+        made = self.post("", {"goal": goal, "room": self.chat, **more})
+        return self.until(made["id"], "plan")
+
+    def start(self, job: dict[str, Any], ok: Any = None) -> dict[str, Any]:
+        begun = self.post(f"/{job['id']}/start", {"seal": job["seal"]})
+        return self.until(job["id"], ok) if ok else begun
+
+    def run(self, goal: str = MONTH, ok: Any = "ready", **more: Any) -> dict[str, Any]:
+        return self.start(self.make(goal, **more), ok)
+
+    def look(self, job: dict[str, Any], path: str, what: str = "preview") -> Any:
+        """A file of a job, the way the pages open it."""
+        return self.http.get(f"/crew/bots/{job['room']}/{what}", params={"path": path})
+
+
+def one(job: dict[str, Any], key: str) -> dict[str, Any]:
+    return next(s for s in job["steps"] if s["key"] == key)
 
 
 def main() -> None:

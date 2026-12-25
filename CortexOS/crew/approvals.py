@@ -453,6 +453,14 @@ class AskFirst:
         """A row that nobody could have pressed, for a kind that is not on the list, says nothing."""
         return ApprovalPolicy(approve_tools=frozenset(k for k, r in self._rows(space_id).items() if r["first"] and k in UNDOABLE))
 
+    def same_as(self, space_id: str, chats: Iterable[str]) -> None:
+        """The room of a job asks about what the helpers in it are asked about in their own chats. What a person allowed in
+        this room for good stays allowed there."""
+        with self.store._lock:
+            for chat in dict.fromkeys(chats):
+                self.store._db.execute("INSERT OR IGNORE INTO ask_first SELECT ?, kind, first, by_id, by_name, at FROM ask_first WHERE space_id = ? AND first = 1", (space_id, chat))
+            self.store._db.commit()
+
     def listing(self, space_id: str, offered: Iterable[str]) -> list[dict[str, Any]]:
         """For the page behind the name: each kind this helper has a tool for, and whether it asks first."""
         rows, has = self._rows(space_id), set(offered)
