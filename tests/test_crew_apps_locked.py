@@ -82,6 +82,7 @@ def house(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     store, cookies = crew_apps_gate.people(tmp_path, monkeypatch)
     made = app(tmp_path)
     asked: list[tuple[str, str]] = []
+    strange: list[tuple[str, str]] = []  # the browser itself says that these do not come from a page of Netie
     made.add_middleware(signin.Gate, store=store)
 
     class Book:
@@ -91,6 +92,8 @@ def house(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
         async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
             if scope["type"] in {"http", "websocket"}:
                 asked.append((scope.get("method", "WS"), scope["path"]))
+                if dict(scope["headers"]).get(b"sec-fetch-site") != b"same-origin":
+                    strange.append(asked[-1])
             await self.inner(scope, receive, send)
 
     made.add_middleware(Book)
@@ -102,7 +105,7 @@ def house(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     thread.start()
     while not server.started:
         time.sleep(0.02)
-    made.state.base, made.state.asked, made.state.cookies, made.state.people = f"http://127.0.0.1:{port}", asked, cookies, store
+    made.state.base, made.state.asked, made.state.strange, made.state.cookies, made.state.people = f"http://127.0.0.1:{port}", asked, strange, cookies, store
     yield made
     server.should_exit = True
     thread.join(5)
@@ -171,12 +174,14 @@ def test_a_hostile_page_gets_nothing(browser: Any, house: Any, way: str) -> None
     assert frame.evaluate("[document.body.dataset.ran, document.body.dataset.mod, getComputedStyle(p).color, i.naturalWidth > 0]") == ["yes", "yes", "rgb(1, 2, 3)", True]
     top = tab.url
     house.state.asked.clear()
+    house.state.strange.clear()
     got = frame.evaluate(TRIES, base)
     tab.wait_for_timeout(300)
     closed(got)
     assert tab.url == top, "the page on top was moved"
     outside = [a for a in house.state.asked if not a[1].startswith(page_["address"])]
-    if way != "in a frame":  # Netie's own page round it asks for its own things all the time
+    assert house.state.strange == [], got
+    if way not in {"in a frame", "from a window with a name"}:  # there a page of Netie is open too, and asks for its own things all the time
         assert outside == [], got
     assert not [a for a in outside if a[0] not in {"GET", "HEAD"}]
     assert len(company.default_store()._all("SELECT id FROM tasks")) == tasks
