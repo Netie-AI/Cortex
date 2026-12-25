@@ -12,11 +12,11 @@
     const got = await window.fetch("/crew/signin/before");
     if (!got.ok) return;
     const n = await got.json();
-    if (!n.chats && !n.files) return;
+    const some = [[n.chats, "private chat"], [n.files, "file"], [n.more, "other thing"]].filter(([k]) => k).map(([k, w]) => `${k} ${w}${k === 1 ? "" : "s"}`); if (!some.length) return;
     const bar = document.createElement("div"), words = document.createElement("span"), take = document.createElement("button");
     bar.setAttribute("role", "status");
     bar.style.cssText = "position:fixed;left:12px;right:12px;bottom:12px;z-index:60;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 16px;border-radius:10px;background:#1f2933;color:#fff";
-    words.textContent = "Written before sign-in: " + n.chats + (n.chats === 1 ? " private chat and " : " private chats and ") + n.files + (n.files === 1 ? " file." : " files.");
+    words.textContent = `Made before sign-in: ${some.length > 1 ? some.slice(0, -1).join(", ") + " and " + some.at(-1) : some[0]}.`;
     take.type = "button"; take.textContent = "Make them mine"; take.style.cssText = "padding:8px 14px;border-radius:8px;border:0;cursor:pointer";
     take.addEventListener("click", async () => {
       take.disabled = true;

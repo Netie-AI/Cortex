@@ -1,7 +1,7 @@
 """What was written before sign-in was on, and the one press that gives it to the first owner.
 
-A copy without sign-in has one person, "person", and keeps its private threads and their files under that
-name. Once sign-in is on nobody is called that, so they would be out of everyone's reach. The first
+A copy without sign-in has one person, "person", and everything of its own is kept under that name: private threads, past
+work, drawings, booking pages. Once sign-in is on nobody is called that, so it would be out of everyone's reach. The first
 owner is that person. Every value that is changed is noted, so ``unclaim`` puts it all back for a return
 to a release or a setting without sign-in:
 
@@ -23,9 +23,18 @@ from CortexOS.crew import pointer_hands, signin
 from CortexOS.crew.netie_brain import ALONE
 
 NOTES = "before_signin.db"
-#: (table, column that names the person, other columns of the same row that follow it)
-COLUMNS = (("bot_profiles", "room"), ("said", "person_id"), ("said", "room"), ("said", "name"), ("files", "private_to"),
-           ("cards", "private_to"), ("known", "private_to"), ("films", "private_to"), ("links", "private_to"))  # fmt: skip
+#: Columns that say whose a thing is, by their name, in every database. By name and not table by table: the list of tables was
+#: written once, and what came after it (past work, flows, jobs, booking pages) stayed out of everyone's reach.
+IDS = frozenset({"owner", "private_to", "for_person", "person", "person_id", "by_person", "by_id", "started_by", "star", "host", "who_id", "last_owner", "taken_by"})
+NAMES = frozenset({"owner_name", "host_name", "taken_name"})
+#: The same in a column that is called something else.
+ALSO = {("netie.db", "said", "room"): "id", ("netie.db", "said", "name"): "name", ("crew.db", "bot_profiles", "room"): "id"}
+#: A customer, a deal or a task is somebody's by name, and "me" would be somebody else to the next person who reads it.
+RECORDS = "company.db"
+#: Of the search: who may find a thing, as "|one|two|".
+SEARCH = ("find.db", "may", "who")
+#: The people themselves, and what everybody did: that stays as it was written.
+NOT = frozenset({"signin.db", "activity.db", NOTES})
 
 
 @contextmanager
@@ -38,41 +47,68 @@ def _open(path: Path) -> Iterator[sqlite3.Connection]:
         db.close()
 
 
-def _places(folder: Path) -> Iterator[tuple[Path, str, str]]:
+def _what(file: str, table: str, column: str) -> str:
+    """What stands in this column: the ``id`` of a person, a ``name``, the ``marks`` of the search, or nothing of the kind."""
+    if file == RECORDS:
+        return "name" if column == "owner" else ""
+    if (file, table, column) == SEARCH:
+        return "marks"
+    return ALSO.get((file, table, column)) or ("id" if column in IDS else "name" if column in NAMES else "")
+
+
+def _places(folder: Path) -> Iterator[tuple[Path, str, str, str]]:
     for path in sorted(folder.rglob("*.db")):
-        if path.name == NOTES:
+        if path.name in NOT:
             continue
         with _open(path) as db:
-            found = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-            have = [(t, c) for t, c in COLUMNS if t in found and c in {r[1] for r in db.execute(f"PRAGMA table_info({t})")}]
-        for table, column in have:
-            yield path, table, column
+            tables = db.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetchall()
+            plain = [n for n, sql in tables if not sql.upper().startswith("CREATE VIRTUAL") and "WITHOUT ROWID" not in sql.upper()]
+            have = [(t, r[1], what) for t in plain for r in db.execute(f'PRAGMA table_info("{t}")') if (what := _what(path.name, t, r[1]))]
+        for table, column, what in have:
+            yield path, table, column, what
+
+
+def _theirs(path: Path, table: str, column: str, what: str) -> list[tuple[int, str]]:
+    """The rows that belong to the one person of before, and what stands there now."""
+    if what == "marks":
+        where, args = f'instr("{column}", ?)', (f"|{ALONE}|",)
+    elif path.name == RECORDS:
+        where, args = f'"{column}" IN (?, ?)', (ALONE, "me")
+    else:
+        where, args = f'"{column}" = ?', (ALONE,)
+    with _open(path) as db:
+        return db.execute(f'SELECT rowid, "{column}" FROM "{table}" WHERE {where}', args).fetchall()
 
 
 def waiting(folder: Path) -> dict[str, int]:
-    """How many chats and files still belong to nobody who can sign in."""
-    out = {"chats": 0, "files": 0}
-    for path, table, column in _places(folder):
-        key = {("bot_profiles", "room"): "chats", ("files", "private_to"): "files"}.get((table, column))
-        if key:
-            with _open(path) as db:
-                out[key] += db.execute(f"SELECT count(*) FROM {table} WHERE {column} = ?", (ALONE,)).fetchone()[0]
-    return out
+    """How much still belongs to nobody who can sign in: private chats, files, and other things kept for one person."""
+    out, rows = {"chats": 0, "files": 0, "more": 0}, set()
+    for path, table, column, what in _places(folder):
+        got = _theirs(path, table, column, what) if column in {"owner", "private_to", "for_person", "room"} and what == "id" else []
+        if (table, column) == ("bot_profiles", "room"):
+            out["chats"] += len(got)
+        elif (table, column) == ("files", "private_to"):
+            out["files"] += len(got)
+        elif table != "said":  # what was said is part of the chats
+            rows |= {(path, table, r) for r, _ in got}
+    return {**out, "more": len(rows)}
 
 
 def claim(folder: Path, person_id: str, name: str) -> dict[str, int]:
     got = waiting(folder)
-    for path, table, column in list(_places(folder)):
-        new = name if column == "name" else person_id
-        with _open(path) as db:
-            rows = [r[0] for r in db.execute(f"SELECT rowid FROM {table} WHERE {column} = ?", (ALONE,))]
-            if not rows:
-                continue
-            # Noted first: a stop between the two lines leaves a note that undoes nothing, never a change with none.
-            with _open(folder / NOTES) as notes:
-                notes.execute("CREATE TABLE IF NOT EXISTS taken (db TEXT, tbl TEXT, col TEXT, row INTEGER)")
-                notes.executemany("INSERT INTO taken VALUES (?, ?, ?, ?)", [(str(path.relative_to(folder)), table, column, r) for r in rows])
-            db.executemany(f"UPDATE {table} SET {column} = ? WHERE rowid = ?", [(new, r) for r in rows])
+    for path, table, column, what in list(_places(folder)):
+        rows = _theirs(path, table, column, what)
+        if not rows:
+            continue
+        new = {"id": lambda _was: person_id, "name": lambda _was: name, "marks": lambda was: was.replace(f"|{ALONE}|", f"|{person_id}|")}[what]
+        # Noted first: a stop between the two lines leaves a note that undoes nothing, never a change with none.
+        with _open(folder / NOTES) as notes:
+            notes.execute("CREATE TABLE IF NOT EXISTS taken (db TEXT, tbl TEXT, col TEXT, row INTEGER)")
+            if "was" not in {r[1] for r in notes.execute("PRAGMA table_info(taken)")}:
+                notes.execute("ALTER TABLE taken ADD COLUMN was TEXT")
+            notes.executemany("INSERT INTO taken (db, tbl, col, row, was) VALUES (?, ?, ?, ?, ?)", [(str(path.relative_to(folder)), table, column, r, was) for r, was in rows])
+        with _open(path) as db:  # what the owner has already under their own name stays, such as a mark on a chat they have opened since
+            db.executemany(f'UPDATE OR IGNORE "{table}" SET "{column}" = ? WHERE rowid = ?', [(new(was), r) for r, was in rows])
     return got
 
 
@@ -82,12 +118,12 @@ def unclaim(folder: Path) -> int:
     if not (folder / NOTES).is_file():
         return 0
     with _open(folder / NOTES) as notes:
-        rows = notes.execute("SELECT db, tbl, col, row FROM taken").fetchall()
-    for name, table, column, row in rows:
-        if (table, column) not in COLUMNS:
+        rows = notes.execute("SELECT * FROM taken").fetchall()
+    for name, table, column, row, *was in rows:
+        if not _what(Path(name).name, table, column) or not (folder / name).is_file():
             continue
         with _open(folder / name) as db:
-            db.execute(f"UPDATE {table} SET {column} = ? WHERE rowid = ?", (ALONE, row))
+            db.execute(f'UPDATE OR IGNORE "{table}" SET "{column}" = ? WHERE rowid = ?', ((was[0] if was else None) or ALONE, row))
     with _open(folder / NOTES) as notes:
         notes.execute("DELETE FROM taken")
     return len(rows)
@@ -103,7 +139,7 @@ def build_router(store: signin.SigninStore, folder: Path) -> APIRouter:
     # Plain functions: FastAPI runs them in threads, so reading the files does not hold the server.
     @router.get("/before")
     def before() -> dict[str, Any]:
-        return waiting(folder) if first() else {"chats": 0, "files": 0}
+        return waiting(folder) if first() else {"chats": 0, "files": 0, "more": 0}
 
     @router.post("/before")
     def take() -> dict[str, Any]:

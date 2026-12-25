@@ -59,6 +59,14 @@ def _doubted(step: Mapping[str, Any]) -> bool:
     return step["state"] == "needs_you" and (_last(step)["check"] or {}).get("state") == "unsure"
 
 
+def _tried(step: Mapping[str, Any]) -> int:
+    """How often its helper had it in a row: the last time, and each one before it that came back."""
+    mine, n = [t for t in step["tries"] if t["who"]["id"] == step["who"]["id"]], 1
+    while n < len(mine) and (mine[-n - 1]["check"] or {}).get("state") == "sent_back":
+        n += 1
+    return n
+
+
 # -- one look for each state -------------------------------------------------------------------------------------
 
 
@@ -86,9 +94,11 @@ def _result(at: At, j: Mapping[str, Any], to: str) -> dict[str, Any]:
     pieces = [_text(r["words"]), _files(j, r["files"], j["steps"])]
     out = {"team": [s["who"] for s in j["steps"]], "at": j["ended_at"] or j["changed_at"], "page": OPEN}
     if check.get("state") == "unsure":
-        again = call(f"{to}/notes", {"notes": [{"step": "", "file": "", "where": "", "text": " ".join(check["reasons"])}]})
+        note = {"step": "", "file": "", "where": ""}
+        found = {**note, "text": " ".join(check["reasons"])}
         yes = _press("It is fine", ["Your word counts here, not the checker's.", *_accept(at, j)], call(f"{to}/accept"), after="It is done, by your word.")
-        no = _press("Send back", [f"{j['lead']['name']} puts it together again, with what the checker found."], again, now=True, **{"as": "changed"})
+        puts = f"{j['lead']['name']} puts it together again"
+        no = _back(f"{puts}, with what the checker found and your line.", call(f"{to}/notes", {"notes": [found]}), call(f"{to}/notes", {"notes": [found, {**note, "text": ""}]}), (f"{puts}.", f"{puts}, with your line."))
         return {**out, "result": [_asked(j), _odd(check, ""), race, *pieces], "yes": yes, "no": no}
     back = [t["check"]["reasons"] for s in j["steps"] for t in s["tries"] if (t["check"] or {}).get("state") == "sent_back"]
     done = {"form": "checked", "looked": check["looked"], "back": len(back), "last": next(iter(back[-1]), "") if back else ""} if check else {}
@@ -96,18 +106,18 @@ def _result(at: At, j: Mapping[str, Any], to: str) -> dict[str, Any]:
     return {**out, "result": [_asked(j), odd, race, done, *pieces], "yes": _press("Accept", _accept(at, j), call(f"{to}/accept"), after="It is done.")}
 
 
-def _odd(check: Mapping[str, Any], step: str) -> dict[str, Any]:
-    return {"form": "odd", "by": check["by"], "looked": check["looked"], "step": step, "reasons": check["reasons"]}
+def _odd(check: Mapping[str, Any], step: str, tried: int = 0) -> dict[str, Any]:
+    return {"form": "odd", "by": check["by"], "looked": check["looked"], "step": step, "reasons": check["reasons"], "tried": tried}
 
 
 def _doubt(j: Mapping[str, Any], odd: list[dict[str, Any]], to: str) -> dict[str, Any]:
     """One step the checker is not sure about. The next one comes after it, in the same place."""
     s, last, more = odd[0], _last(odd[0]), len(odd) > 1
-    own = s["title"] if len(j["steps"]) > 1 else ""
+    own, goes = s["title"] if len(j["steps"]) > 1 else "", f"{s['who']['name']} goes on with your line."
     return {
-        "result": [_asked(j), _odd(last["check"], own), _raced(j), _text(last["words"]), _files(j, last["files"], [s])], "team": [s["who"]], "at": s["ended_at"] or j["changed_at"], "page": OPEN,
+        "result": [_asked(j), _odd(last["check"], own, _tried(s)), _raced(j), _text(last["words"]), _files(j, last["files"], [s])], "team": [s["who"]], "at": s["ended_at"] or j["changed_at"], "page": OPEN,
         "yes": _press("It is fine", ["It is kept as it is, and the job goes on with it."], call(f"{to}/steps/{s['key']}/pass"), after="It was kept as it is, and the job went on.", again="Kept. There is one more." if more else ""),
-        "no": _press("Send back", ["A new helper does it again from the beginning."], call(f"{to}/steps/{s['key']}/again"), now=True, again="Sent back. There is one more." if more else "", **{"as": "changed"}),
+        "no": _back(f"{goes} Without one a new helper begins again.", call(f"{to}/steps/{s['key']}/again"), call(f"{to}/steps/{s['key']}/tell", {"text": ""}), ("A new helper begins again.", goes), again="Sent back. There is one more." if more else ""),
     }  # fmt: skip
 
 
@@ -128,6 +138,11 @@ def _broke(j: Mapping[str, Any], to: str) -> dict[str, Any]:
 def _press(words: str, will: Iterable[str], to: dict[str, Any], **more: Any) -> dict[str, Any]:
     """``as``: under which answer it is written down. ``now``: no line is asked for with it. ``again``: what is said when the next part of the same thing comes."""
     return {"text": words, "will": [w for w in will if w], "call": to, **{k: v for k, v in more.items() if v}}
+
+
+def _back(will: str, without: dict[str, Any], line: dict[str, Any], after: tuple[str, str], **more: Any) -> dict[str, Any]:
+    """Send back. What came back twice for the same reason needs a word how, so the person is asked for one. ``after``: what is said when it went without a line, and with one."""
+    return _press("Send back", [will], without, line={**line, "after": after[1]}, hint="What should it do?", after=after[0], **{"as": "changed"}, **more)
 
 
 def look(at: At, rid: str) -> Seen:
