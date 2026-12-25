@@ -113,7 +113,9 @@
   const isNew = (b) => b.id !== here?.id && (viewer() ? b.unread && b.last_seq > mineSeen.get(b.id) : !!b.unread);
   function put_(got) { bots = got.map((b) => ({ team: [], ...b })); here?.news(); count(); return bots; }
   async function refresh(now) { const got = put_(await api("/bots", now ? NOW : {})); S.bots = bots; return got; }
-  function count() { const asks = (b) => b.state === "needs_you" && !viewer(), n = bots.filter((b) => asks(b) || (isNew(b) && !b.hidden)).length, b = $("railMessages"), ask = bots.some(asks); if (!b) return; b.textContent = n; b.hidden = !n; b.classList.toggle("is-ask", ask); b.setAttribute("aria-label", n + (ask ? " need you" : " new")); }
+  /* Where several work, a line of a colleague in the room of everyone is new too, and so is what Netie said in my own chat while I was away. */
+  const rooms = () => Co.several && !viewer() ? (Co.netie?.chats || []).filter((c) => c.asks || (c.new && here?.open?.thread !== c.thread)) : [];
+  function count() { const asks = (b) => b.state === "needs_you" && !viewer(), more = rooms(), n = bots.filter((b) => asks(b) || (isNew(b) && !b.hidden)).length + more.length, b = $("railMessages"), ask = bots.some(asks) || more.some((c) => c.asks); if (!b) return; b.textContent = n; b.hidden = !n; b.classList.toggle("is-ask", ask); b.setAttribute("aria-label", n + (ask ? " need you" : " new")); }
   Look.news(put_);
   const page = async () => { if (!Co.beside) await Co.load?.("chat"); return Co.beside; };
   Co.newHelper = (need = "") => Co.act(async () => (await page()).hire(need));
