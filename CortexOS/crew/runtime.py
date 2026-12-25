@@ -210,6 +210,7 @@ class Led(Protocol):
 
     async def drive(self, ctx: RunContext, lead: dict[str, Any]) -> None: ...
     def fit(self, specs: list[dict[str, Any]], row: dict[str, Any]) -> list[dict[str, Any]]: ...
+    def reach(self, row: dict[str, Any], name: str) -> bool: ...
     def desk(self, agent_id: str) -> Path | None: ...
     def patience(self, tool: str) -> float | None: ...
     def hear(self, row: dict[str, Any], name: str, args: dict[str, Any]) -> tuple[str, bool] | None: ...
@@ -1233,6 +1234,10 @@ class CrewRuntime:
             },
         )
         self.bus.emit(space_id, "message", {"message": msg})
+
+    def off_for(self, space_id: str) -> frozenset[str]:
+        """What is switched off for the lead of this room."""
+        return _grants(self.ensure_manager(space_id))[1] or frozenset()
 
     def leads(self, run_id: str) -> bool:
         """Whether somebody still leads this run."""
@@ -2673,12 +2678,12 @@ class CrewRuntime:
         name, args = tc.name, tc.args
         if bots.customer_mode():
             # Offered is not the only way in: a model can write any name.
-            if name not in {s["function"]["name"] for s in self._toolspecs(is_manager, row)}:
+            if name not in {s["function"]["name"] for s in self._toolspecs(is_manager, row)} and not (ctx.led is not None and ctx.led.reach(row, name)):
                 return "DENIED: this helper does not have that tool"
         allowed, denied = _grants(row)
         if bots.customer_mode() and not is_manager:
             # What the person switched off for a helper stays off for everybody it brings in.
-            denied = (denied or frozenset()) | (_grants(self.ensure_manager(ctx.space_id))[1] or frozenset())
+            denied = (denied or frozenset()) | self.off_for(ctx.space_id)
         if name in self._mcp_names:
             server, real_tool = self._mcp_names[name]
             client = self.mcp.clients.get(server)

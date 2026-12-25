@@ -122,6 +122,7 @@ _DOING = {
     "job_state": "Looking at a job",
     "verdict": "Writing down what it found",
     "pick_best": "Picking the best one",
+    "more_tools": "Getting more tools",
 }
 _TOOL_NAMES = re.compile(r"\b(" + "|".join(sorted(k for k in _DOING if "_" in k)) + r")\b")
 _FAILED = re.compile(r"^(denied|tool error|error|refused|no answer)", re.I)
