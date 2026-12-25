@@ -49,6 +49,7 @@ from CortexOS.crew import (
     outputs,
     past_work,
     plan_book,
+    secure_box_tools,
     shared,
     signin,
     skills_routes,
@@ -83,7 +84,7 @@ FIGURES_SPEC: dict[str, Any] = {
         "parameters": {"type": "object", "properties": {"figure": {"type": "string"}}, "required": []},
     },
 }
-TOOL_NAMES = frozenset({FIGURES}) | stock.TOOL_NAMES | apps.TOOL_NAMES | computers_tools.TOOL_NAMES | flow_make.TOOL_NAMES | machines.TOOL_NAMES | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES | plan_book.TOOL_NAMES | netie_loop.TOOL_NAMES | docs_store.TOOL_NAMES | mail.TOOL_NAMES | calendar_store.TOOL_NAMES | tables_store.TOOL_NAMES | web_find.TOOL_NAMES | skills_store.TOOL_NAMES | past_work.TOOL_NAMES | film.TOOL_NAMES
+TOOL_NAMES = frozenset({FIGURES}) | stock.TOOL_NAMES | apps.TOOL_NAMES | computers_tools.TOOL_NAMES | secure_box_tools.TOOL_NAMES | flow_make.TOOL_NAMES | machines.TOOL_NAMES | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES | plan_book.TOOL_NAMES | netie_loop.TOOL_NAMES | docs_store.TOOL_NAMES | mail.TOOL_NAMES | calendar_store.TOOL_NAMES | tables_store.TOOL_NAMES | web_find.TOOL_NAMES | skills_store.TOOL_NAMES | past_work.TOOL_NAMES | film.TOOL_NAMES
 _gather: gather.GatherStore | None = None
 
 
@@ -149,7 +150,7 @@ def specs() -> list[dict[str, Any]]:
     if _gather is None:
         return []
     figures = [FIGURES_SPEC, *outputs.TOOLS, *film.TOOLS] if business_ask.configured() else []
-    return [*company.TOOLS, *plan_book.TOOLS, *docs_store.TOOLS, *mail.TOOLS, *calendar_store.TOOLS, *tables_store.TOOLS, *stock.TOOLS, *apps.TOOLS, *computers_tools.specs(), *flow_make.TOOLS, *machines.offered(), *web_find.specs(), *past_work.TOOLS, *gather.SPECS, *figures]
+    return [*company.TOOLS, *plan_book.TOOLS, *docs_store.TOOLS, *mail.TOOLS, *calendar_store.TOOLS, *tables_store.TOOLS, *stock.TOOLS, *apps.TOOLS, *secure_box_tools.offered(computers_tools.specs()), *flow_make.TOOLS, *machines.offered(), *web_find.specs(), *past_work.TOOLS, *gather.SPECS, *figures]
 
 
 def run_tool(name: str, args: dict[str, Any], who: str, company_id: str | None = None) -> str:
@@ -192,8 +193,10 @@ def _do(name: str, args: dict[str, Any], who: str) -> str:
         return flow_make.run_tool(name, args, who)
     if name in machines.TOOL_NAMES:
         return machines.run_tool(name, args, who)
+    if name in secure_box_tools.TOOL_NAMES:
+        return secure_box_tools.run_tool(name, args, who)
     if name in computers_tools.TOOL_NAMES:
-        return computers_tools.run_tool(name, args, who)
+        return secure_box_tools.run_computer(name, args, who, computers_tools.run_tool)
     if name in apps.TOOL_NAMES:
         with outputs.private("" if outputs.giver() else netie_loop.owner_here()):
             return apps.run_tool(name, args, who)
@@ -463,6 +466,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     from CortexOS.crew.outputs_routes import build_outputs_router
     from CortexOS.crew.past_routes import build_past_router
     from CortexOS.crew.plan_routes import build_plan_router
+    from CortexOS.crew.secure_box_routes import build_secure_box_router
     from CortexOS.crew.stock_routes import build_stock_router
     from CortexOS.crew.tables_routes import build_tables_router
     from CortexOS.crew.team_room import build_team_router
@@ -581,6 +585,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     whole.include_router(build_flow_router(crew))
     when.hands(lambda: [{"id": b["id"], "name": b["name"]} for b in bots.BotStore(crew.store).bots()], _give_to(crew))
     whole.include_router(build_computers_router(crew, clock=customer_mode()))
+    whole.include_router(build_secure_box_router(crew))
     whole.include_router(web_routes.build_web_router(crew))
     whole.include_router(skills_routes.build_skills_router(crew))
     whole.include_router(build_past_router(crew, figures=figures))
