@@ -7,7 +7,7 @@
                       A stream that the server refused has readyState 2, and .status says with what
 
    A line that broke is tried again, each time a little later, and a tab that nobody sees has none. After either, each part hears
-   "resync" once and reads its state again, as it does when the server could not keep up with it. */
+   "open" with the word "again", and then "resync" once, and reads its state again, as it does when the server could not keep up. */
 (() => {
   const PARTS = new Set(), MOST = 12, NAP = 1000, SILENT = 50000, doc = document;
   let line = null, id = "", on = new Map(), heard = 0, wait = 1000, timer = 0, soon = 0, idle = 0, cut = 0, asking = false, again = false, asleep = false, broke = false, hid = 0, nap = 0; const ends = new Map();
@@ -16,7 +16,7 @@
     constructor(url) { super(); Object.assign(this, { url, readyState: 0, status: 0, onopen: null, onerror: null, stale: broke }); PARTS.add(this); tune(); }
     tell(name, data = "") { const e = new MessageEvent(name, { data }); this.dispatchEvent(e); if (name === "open") this.onopen?.(e); else if (name === "error") this.onerror?.(e); }
     /* stale: something may have happened while nobody told it */
-    opened() { if (this.readyState) return; this.readyState = 1; const old = this.stale; this.stale = false; this.tell("open"); if (old && this.readyState === 1) this.tell("resync", "{}"); }
+    opened() { if (this.readyState) return; this.readyState = 1; const old = this.stale; this.stale = false; this.tell("open", old ? "again" : ""); if (old && this.readyState === 1) this.tell("resync", "{}"); }
     shut(status) { this.readyState = status ? 2 : 0; this.status = status; this.stale = true; if (status) PARTS.delete(this); this.tell("error"); }
     close() { this.readyState = 2; if (PARTS.delete(this)) tune(); }
   }

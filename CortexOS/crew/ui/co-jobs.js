@@ -11,7 +11,7 @@
                                      box is opened as it was left, for a plus or a "New job"
      Co.jobs.next()                  goes to the next thing that needs this person, or says "All clear"
      Co.jobs.on(fn)                  fn({id, state}) when the bell rings, fn({}) when anything may have changed, fn({back: true}) when
-                                     somebody looks at the app again; gives back how to stop. It is one bell for the whole app: open
+                                     somebody looks at the app again or the line to the server was broken; gives back how to stop. It is one bell for the whole app: open
                                      no second one. It rings at each thing a helper does, so ask for little then
 
    The same marks stand on a card, at the head of a job and in its plan: the plan is the progress. A tick is earned. A step has
@@ -94,9 +94,12 @@
   const ring = (x) => { for (const fn of [...EARS]) fn(x); };
   function tune() {
     const want = EARS.size > 0 && !doc.hidden; if (!want) { bell?.close(); bell = null; clearInterval(slow); slow = 0; return; } if (bell) return;
-    const mine = bell = Co.stream("/crew/jobs/events"); slow ||= setInterval(() => ring({}), 25000);   /* in case the bell broke */
-    mine.addEventListener("job", (e) => { let x = {}; try { x = JSON.parse(e.data); } catch { /* then everything is looked at */ } ring(x); }); mine.addEventListener("resync", () => ring({}));
-    /* A line that broke comes back by itself and says "resync" (co-bell.js). Who may not hear jobs at all does not knock again and again. */
+    const born = performance.now(), mine = bell = Co.stream("/crew/jobs/events"); slow ||= setInterval(() => ring({}), 25000);   /* in case the bell broke */
+    mine.addEventListener("job", (e) => { let x = {}; try { x = JSON.parse(e.data); } catch { /* then everything is looked at */ } ring(x); });
+    /* What happened before the line stood was heard by nobody. When it took a while everybody looks once. A line that broke comes back by
+       itself and says "resync" (co-bell.js). */
+    mine.addEventListener("resync", () => ring({ back: true })); mine.onopen = (e) => { if (!e.data && performance.now() - born > 200) ring({}); };
+    /* Who may not hear jobs at all does not knock again and again. */
     mine.onerror = () => { if (bell !== mine || mine.readyState !== 2 || mine.status === 403) return; bell = null; setTimeout(tune, 30000); };
   }
   const on = (fn) => { EARS.add(fn); tune(); return () => { EARS.delete(fn); tune(); }; };

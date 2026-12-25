@@ -452,6 +452,8 @@ class Jobs:
         after = resting(steps, first) - first
         if not self.db.move(job_id, [GOING, READY, DONE, STOPPED], GOING, why="", checked=None, ended_at=None, started_by=me.id):
             raise JobError(MOVED, 409)
+        if (run := self.runs.get(job_id)) is not None:
+            run.drop("")  # whoever puts the end together at this moment does it for steps that are not done any more
         for step in steps:
             key = step["key"]
             if key not in keys | after:
@@ -600,6 +602,20 @@ class Jobs:
                     self._resume(job, RESTARTED, job["run"] if run and run["status"] == "running" else "")
             except Exception:
                 log.exception("jobs: a job could not go on after the restart")
+        self._settle()
+
+    def _settle(self) -> None:
+        """A run that was cut off, and that nobody goes on with because its job had nothing more to do: what it used counts all the same."""
+        store = self.crew.store
+        for run in store.runs_with_status("running"):
+            stats = run.get("stats") or {}
+            if not stats.get("led") or self.crew.runtime.leads(run["id"]):
+                continue
+            store.update_run(run["id"], status="cancelled", stats=stats)
+            if (job := self.db.in_room(run["space_id"])) is not None:
+                self.db.add_up(job["id"], tokens=bots.tokens_used(stats), busy=0)
+                if job["run"] == run["id"]:
+                    self.db.set(job["id"], run="", changed_at=job["changed_at"])  # nothing of the job itself has changed
 
     async def _watch(self) -> None:
         """Nothing hangs: a job with something to do that nobody does, for whatever reason, is begun again."""

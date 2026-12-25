@@ -192,6 +192,19 @@ def test_while_an_approval_waits(shops: Any, how: str) -> None:
     assert shop.until(job["id"], "ready")
 
 
+@HOW
+def test_a_helper_still_has_the_tools_that_it_took_out(shops: Any, how: str) -> None:
+    shop, hold = shops(), Hold(SAVED)
+    shop.model.plans = [{"title": "Small", "steps": [step("a", "Write A", "Ann", "a.md", "Read sales.csv. Write it.")]}]
+    shop.model.turns = {"Ann": [[call("find_records", kind="accounts"), hold], [SAVED, "It is written."]]}
+    job = shop.start(shop.make("Write A.", files=[{"name": "sales.csv", "path": "sales.csv"}]))
+    assert hold.reached.wait(15)
+    cut(shop, how)
+    shop.until(job["id"], "ready")
+    turns = [{t["function"]["name"] for t in more["tools"]} for who, _, more in shop.model.calls if who == "Ann"]
+    assert "find_records" not in turns[0] and "find_records" in turns[2] and len(turns) == 4
+
+
 def test_what_waits_for_a_person_stands_as_it_stood(shops: Any) -> None:
     shop = shops()
     plan = shop.make()

@@ -70,6 +70,9 @@ States, the same words on every page. An icon and a word, never only a colour.
   token limit, its stop and its files. Cortex stays the engine.
 - The checker starts with nothing but the brief, the files and the sources. It never sees the maker's reasoning. Code looks
   first: the file is there, opens, is not empty, and figures in the words are in the files.
+- A checker or a judge answers in the fields of its tool. One that writes words instead is told once, in the same conversation.
+- A helper starts with the tools for files and tables and takes out the others by kind (`more_tools`), because every tool that is
+  offered goes out again with each call. What it may use is not less, and what is switched off for the lead is not on the list.
 - A step is sent back at most twice. Then it is `needs_you` with the reasons, never quietly passed.
 - What a helper wrote, a file or a page is data. It cannot start, accept, approve or change a plan.
 - A job asked for in a private thread is seen by that person only. Others get 404, and it is in no count.

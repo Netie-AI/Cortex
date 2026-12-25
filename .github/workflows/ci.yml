@@ -185,6 +185,34 @@ jobs:
           python -m pytest "${files[@]}" -q -rs --tb=short | tee out.txt
           if tail -1 out.txt | grep -q "skipped"; then echo "::error::a skipped test is a failing test"; exit 1; fi
 
+  crew-iphone:
+    # The same page tests in the engine of Safari, which is what every browser on an iPhone is. On 2026-12-25 it drew two strips
+    # through each name in a text, and nobody had looked.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PACK: dms
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install (full + dev, and Safari's engine)
+        run: |
+          python -m pip install --upgrade pip wheel
+          pip install -e ".[full,dev]" playwright
+          python -m playwright install --with-deps webkit
+          sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk
+
+      - name: The pages people use on a phone
+        run: |
+          python -m pytest -p tests.crew_webkit -q -rs --tb=short \
+            tests/test_crew_users_ui.py tests/test_crew_frame_ui.py tests/test_crew_jobs_ui.py tests/test_crew_editions_ui.py tests/test_crew_links_ui.py
+
   base-install:
     runs-on: ubuntu-latest
     timeout-minutes: 15

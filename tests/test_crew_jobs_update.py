@@ -101,6 +101,22 @@ def test_the_jobs_of_the_first_version_go_on_after_an_update(shop: Shop) -> None
     assert shop.start(shop.get(plan["id"]), "ready")["progress"] == {"done": 1, "all": 1}
 
 
+def test_a_run_that_never_ended_in_the_old_version_is_counted_and_closed(shop: Shop) -> None:
+    """The mail of that version could miss its stop. The job was ready, and its run stood there as running, with all that it had used."""
+    from CortexOS.crew import bots
+
+    job = shop.run()
+    runs = shop.crew.store.list_runs(job["room"])
+    whole, last = job["cost"]["tokens"], max(runs, key=lambda r: bots.tokens_used(r["stats"]))
+    shop.crew.store.update_run(last["id"], status="running", stats=last["stats"])
+    shop.jobs.db.set(job["id"], run=last["id"], tokens=whole - bots.tokens_used(last["stats"]), changed_at=job["changed_at"])
+    for _ in range(2):  # and not a second time at the next start
+        shop.restart()
+        got = shop.get(job["id"])
+        assert (got["state"], got["cost"]["tokens"], got["changed_at"]) == ("ready", whole, job["changed_at"])
+        assert "running" not in {r["status"] for r in shop.crew.store.list_runs(job["room"])} and shop.jobs.db.job(job["id"])["run"] == ""
+
+
 def test_every_column_that_may_ever_be_missing_is_added_with_its_value(tmp_path: Path) -> None:
     """Not a list that somebody forgets: what an older file lacks is found out by comparing it with what is made today."""
     now_ = tmp_path / "now.db"

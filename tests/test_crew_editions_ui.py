@@ -166,6 +166,7 @@ def finger(page: Any, selector: str, dx: int = 0, hold: int = 0) -> None:
     cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
 
 
+@pytest.mark.only_chromium("a finger that moves is sent through Chromium's own tools")
 def test_swipe_marks_done_and_undo_brings_it_back(app: Any, open_: Any) -> None:
     page = open_("business", 390, "tasks")
     row = f'.r--pick[data-id="{app.made.call}"]'

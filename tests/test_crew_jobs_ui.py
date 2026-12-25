@@ -704,6 +704,20 @@ def test_a_step_opens_beside_the_job_and_can_be_told_something(world: World, ope
     assert page.evaluate("document.activeElement.dataset.k") == "row-stock" and page.evaluate("location.hash") == f"#/jobs/{world.made.month}"
 
 
+@pytest.mark.parametrize("high", [900, 700])
+def test_the_drawer_of_a_step_ends_above_the_foot(world: World, open_: Any, high: int) -> None:
+    """Also under a title of several lines. The box to write in is at its end, and has to be seen."""
+    world.row(world.made.ready)["title"] = "Slides for the sales meeting on Monday, with the figures of all three shops, what we have to order this week, who pays late, and what we do about it until the end of the month"
+    s = open_(size={"viewport": {"width": 1200, "height": high}})
+    for name, step in (("ready", "deck"), ("month", "stock")):
+        page = s.job(name, ".jb-panel:not([hidden])", step=step)
+        page.wait_for_timeout(200)
+        ends = page.evaluate("() => { const of = (s) => document.querySelector(s).getBoundingClientRect(), foot = of('.jb-foot'); return [of('.jb-panel').bottom, foot.height ? foot.top : of('#page').bottom, of('[data-k=p-say]').bottom]; }")
+        assert ends[0] < ends[1] and ends[2] < ends[0], (name, ends)
+        say = page.locator('[data-k="p-say"]')
+        assert say.evaluate("(x) => x.scrollHeight <= x.clientHeight + 1"), "the words in the field are cut"
+
+
 def test_on_a_phone_a_step_is_a_page_with_a_way_back(world: World, open_: Any) -> None:
     s = open_(size=SHORT)
     page = s.job("month", ".jb-row")
@@ -1074,19 +1088,37 @@ def test_who_may_not_hear_jobs_does_not_knock_again_and_again(world: World, open
         world.owner.patch(f"/crew/signin/people/{who}", json={"money": True})
 
 
-def test_a_bell_that_broke_is_heard_again(world: World, open_: Any) -> None:
+COMPARING = "() => document.querySelector('.jb-row[data-key=stock]').innerText.includes('Comparing')"
+
+
+def test_what_changes_while_the_bell_still_connects_is_not_missed(world: World, open_: Any) -> None:
+    """The page reads the job, then the line for the bell opens. On a slow line much can happen in between."""
+    s = open_()
+    line: list[Any] = []
+    s.page.route("**/crew/bells?*", lambda r: line.append(r))
+    page = s.job("month", ".jb-row")
+    route = s.held(line, 1)
+    page.wait_for_timeout(500)
+    world.jobs.run(8)
+    page.wait_for_timeout(300)
+    assert page.evaluate(COMPARING), "nobody told the page yet"
+    route.continue_()
+    s.until(COMPARING.replace("=> ", "=> !"))  # at once, and not with the slow look after 25 seconds
+
+
+def test_a_bell_that_broke_is_heard_again_with_what_happened_meanwhile(world: World, open_: Any) -> None:
     s = open_()
     s.may_fail = True
     broken: list[str] = []
     s.page.route("**/crew/bells?*", lambda r: (broken.append(r.request.url), r.fulfill(status=502, body="starting"))[1] if len(broken) < 2 else r.continue_())
     page = s.job("month", ".jb-row")
-    for _ in range(80):
-        if world.jobs.bells:
+    for _ in range(100):
+        if broken:
             break
-        page.wait_for_timeout(100)
+        page.wait_for_timeout(20)
+    world.jobs.run(8)  # nobody hears it: the line is down
+    s.until(COMPARING.replace("=> ", "=> !"))
     assert len(broken) == 2 and len(world.jobs.bells) == 1, "it gave up when the server was only starting"
-    world.jobs.run(8)
-    s.until("() => !document.querySelector('.jb-row[data-key=stock]').innerText.includes('Comparing')")
 
 
 def test_the_menu_counts_again_when_a_job_changes_its_state_and_not_at_every_beat(world: World, open_: Any) -> None:
@@ -1219,6 +1251,10 @@ SMALL = """() => {
   return out;
 }"""
 OUT = """() => [...document.querySelectorAll('.page__in, .page__in *')].filter((el) => { const r = el.getBoundingClientRect(); return el.offsetParent && r.width && r.right > innerWidth + 1 && !el.closest('.jb-race, .jb-lanes, .jb-tabs, .jb-paper__t, .jb-slides, .jb-table, .peek, svg'); }).map((el) => [el.className || el.tagName, Math.round(el.getBoundingClientRect().right)]).slice(0, 5)"""
+COVERED = """() => [...document.querySelectorAll('.page__in :is(button, a, input, textarea, select)')].flatMap((el) => {   /* what another thing lies on, at either end or in the middle. A step may lie over its job */
+  if (!el.offsetParent || el.disabled || el.closest('.jb-race, .jb-lanes, .jb-tabs, .jb-paper__t, .jb-table')) return []; const r = el.getBoundingClientRect(); if (r.width < 12 || r.top < 0 || r.bottom > innerHeight) return [];
+  const over = [r.left + 5, r.left + r.width / 2, r.right - 5].map((x) => document.elementFromPoint(x, r.top + r.height / 2)).find((at) => at && !el.contains(at) && !at.contains(el) && !at.closest('.jb-foot, .rail, .jb-panel'));
+  return over ? [[(el.getAttribute('aria-label') || el.innerText).slice(0, 40), 'under', over.id || over.className || over.tagName]] : []; })"""
 PAGES = ("list", "board", "plan", "edit", "month", "step", "ask", "allow", "unsure", "ready", "race", "done", "failed", "stopped", "long")
 
 
@@ -1246,10 +1282,20 @@ def test_nothing_sticks_out_and_one_button_is_green(world: World, open_: Any, si
         page.wait_for_timeout(60)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth && document.querySelector('#page').scrollWidth <= document.querySelector('#page').clientWidth"), name
         assert page.evaluate(OUT) == [], name
+        assert page.evaluate(COVERED) == [], name
         green = page.locator(".btn--main:visible").all_inner_texts()
         assert len(green) <= 1, (name, green)
         assert page.evaluate("[...document.querySelectorAll('.page__in button, .page__in a')].filter((b) => b.offsetParent && !(b.getAttribute('aria-label') || b.textContent.trim())).length") == 0, name
         s.shot(f"{name}-{size['viewport']['width']}")
+
+
+def test_with_netie_open_beside_a_job_nothing_lies_on_its_buttons(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.job("month", ".jb-row")
+    page.keyboard.press("Control+j")
+    page.wait_for_selector("body.has-dock")
+    page.wait_for_timeout(300)
+    assert page.evaluate(COVERED) == [] and page.locator(".jb-head .acts .btn").inner_text() == "Stop"
 
 
 def test_every_press_on_a_phone_has_room_for_a_thumb(world: World, open_: Any) -> None:
