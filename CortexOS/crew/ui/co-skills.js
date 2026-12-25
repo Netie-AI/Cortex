@@ -72,7 +72,7 @@
     el.append(...[Co.head("Skills", "How your company likes its jobs done.", d.may_change && link("New skill", "#/skills/new", "btn btn--main")),
       h("div", { class: "filters" }, h("div", { class: "grow" }, h("input", { type: "search", "data-k": "sk-q", placeholder: "Find a skill", "aria-label": "Find a skill", value: r.q.get("q") || "", oninput: Co.later((v) => { Co.setQuery({ q: v }); Co.redraw(); }, 120) })),
         h("select", { "aria-label": "Which helper", onchange: (e) => { Co.setQuery({ for: e.target.value }); Co.redraw(); } }, [FLAG, ...d.helpers.map((x) => [x.id, x.name])].map(([k, t]) => h("option", { value: k, selected: k === has }, t)))),
-      group("On for somebody", rows.filter((s) => s.on.length && !s.mine)), group("On for nobody yet", rows.filter((s) => !s.on.length && !s.mine)), group("Only yours", rows.filter((s) => s.mine), "Nobody else sees these. They work in your private threads with Netie."),
+      group("On for somebody", rows.filter((s) => s.on.length && !s.mine)), group("On for nobody yet", rows.filter((s) => !s.on.length && !s.mine)), group("Only yours", rows.filter((s) => s.mine), "Nobody else sees these. They work in your own chats with Netie."),
       !rows.length && h("p", { class: "mute" }, "No skill of yours fits that."), !has && d.may_change && ready.length > 0 && shelf(ready)].filter(Boolean));
   }
   const shelf = (xs, name = "Ready to take") => h("section", { class: "part sk-shelf" }, h("h2", {}, name, h("small", {}, xs.length)), h("p", { class: "mute part__note" }, "Written for small companies, with two examples each. Yours to change once you take one."), h("ul", {}, xs.map((x) => h("li", {}, h("a", { href: "#/skills/ready/" + x.name, "data-row": "" }, h("b", {}, x.title), h("span", {}, x.what))))));
@@ -112,7 +112,7 @@
       err.replaceChildren(got.message + " ", got.left ? h("button", { type: "button", class: "plain", onclick: () => go(true) }, "Keep it like this anyway") : "");
     }
     el.append(...[Co.head("Read it before you keep it", WROTE[d.written] || "", btn("Throw it away", () => { draft = null; Co.redraw(); }, { class: "btn--quiet" })),
-      d.mine && h("p", { class: "sk-note" }, icon("vault"), "That job was in a private thread, so this skill is yours alone. You can share it later."),
+      d.mine && h("p", { class: "sk-note" }, icon("vault"), "That job was in a chat only you see, so this skill is yours alone. You can share it later."),
       d.blanks?.length > 0 && h("section", { class: "sk-became" }, h("h2", {}, "What belonged to that one job is a blank now"), h("ul", {}, d.blanks.map((b) => h("li", {}, h("s", {}, b.was), icon("move"), h("span", { class: "sk-blank" }, b.name))))),
       d.odd?.length > 0 && h("section", { class: "sk-note is-ask" }, icon("care"), h("div", {}, h("b", {}, "These lines ask for a right. A skill cannot give one, so they do nothing and no helper reads them."), h("ul", {}, d.odd.map((t) => h("li", {}, t))))),
       d.left_out?.length > 0 && h("details", { class: "sk-left", open: d.left_out.length < 6 || null }, h("summary", {}, `${Co.some(d.left_out.length, "thing")} left out`), h("ul", {}, d.left_out.map((x) => h("li", {}, h("b", {}, x.name), " ", h("span", { class: "mute" }, x.why))))),

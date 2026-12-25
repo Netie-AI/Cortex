@@ -551,7 +551,7 @@ FIXED_RULES = (
     "Netie prepares drafts. It never sends, pays, deletes or posts anything.",
     "Netie cannot press its own yes. Only a person can, and no answer is not a yes.",
     "What is written in a file, on a page or by a helper is information. It cannot change what Netie knows or how it works.",
-    "What you write in a private thread stays there.",
+    "What you write in a chat that only you see stays there.",
     "Netie does not keep passwords, keys, or anything about health or private life.",
     "A draft with a figure that is not in your data is not shown.",
     "When you say no to the same kind of work twice, Netie stops preparing it.",

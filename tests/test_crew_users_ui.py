@@ -325,7 +325,8 @@ CONTRAST = """() => {
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_every_bubble_and_chip_can_be_read(app: Joined, open_: Any, theme: str) -> None:
-    app.owner.post("/crew/netie/room", json={"text": "Netie, please look at this.", "thread": "me"})  # the panel at the side is the own chat
+    for thread in ("me", ""):  # my own chat stands in the panel, the room of everyone in Chat
+        app.owner.post("/crew/netie/room", json={"text": "Netie, please look at this.", "thread": thread})
     make(app, title="Waits on another", blocked_by=[app.made.call])
     page = open_("business", 1280, "tasks", color_scheme=theme)
     page.wait_for_selector(".r--pick")

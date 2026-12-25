@@ -56,7 +56,8 @@ def test_a_message_waits_beside_the_talk_until_it_is_read(c: Chats) -> None:
     assert said(c) == ["Make the delivery list."]  # not in the talk: nobody has read it
     gate.set()
     c.idle("Ops")
-    assert c.chat("Ops")["next"] == [] and said(c) == ["Make the delivery list.", "Also the Penang branch", "Penang is on it too."]
+    # What it had ready is said, and the line that waited stands behind it, where it was read.
+    assert c.chat("Ops")["next"] == [] and said(c) == ["Make the delivery list.", "The list is ready.", "Also the Penang branch", "Penang is on it too."]
     assert any("Also the Penang branch" in t for t in c.model.heard("Ops"))
 
 
@@ -125,7 +126,7 @@ def test_they_are_read_in_the_order_they_were_put_in(c: Chats) -> None:
     gate.set()
     c.idle("Ops")
     heard = [t.split("] ")[-1] for t in c.model.heard("Ops") if t.split("] ")[-1] in {"first", "second", "third"}]
-    assert heard == ["third", "first", "second"] and said(c)[1:4] == ["third", "first", "second"]
+    assert heard == ["third", "first", "second"] and said(c)[1:5] == ["The list is ready.", "third", "first", "second"]
     rows = c.w.crew.store.list_messages(space)
     assert [m["seq"] for m in rows] == sorted(m["seq"] for m in rows) and [m["created_at"] for m in rows] == sorted(m["created_at"] for m in rows)
 

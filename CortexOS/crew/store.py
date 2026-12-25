@@ -493,6 +493,15 @@ class CrewStore:
         assert msg is not None
         return msg
 
+    def read_now(self, msg_id: str) -> None:
+        """A line that waited is read only now, so it stands behind what was said before that."""
+        with self._lock:
+            self._db.execute(
+                "UPDATE messages SET created_at = ?, seq = (SELECT MAX(m.seq) + 1 FROM messages m WHERE m.space_id = messages.space_id) WHERE id = ?",
+                (_now(), msg_id),
+            )
+            self._db.commit()
+
     def get_message(self, msg_id: str) -> dict[str, Any] | None:
         with self._lock:
             row = self._db.execute("SELECT * FROM messages WHERE id = ?", (msg_id,)).fetchone()
