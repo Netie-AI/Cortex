@@ -69,3 +69,4 @@
 }
 @media (prefers-contrast: more) { .fw-card { outline: 1px solid var(--line-2); } .fw-line { stroke: var(--ink); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .fw-line.is-live, .fw-mark[data-state="working"] circle, .fw-say.is-busy .fw-say__in { animation: none !important; } .fw-line.is-live { stroke-dasharray: 5 7; } }
+@media (max-width: 1080px) { .fw-say.fw-say--big textarea.input { min-height: 70px; } } @media (max-width: 760px) { .fw-say.fw-say--big textarea.input { min-height: 96px; } }

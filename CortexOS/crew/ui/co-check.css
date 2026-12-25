@@ -65,3 +65,4 @@ body[data-page="check"] .page { overflow: hidden; } .page--check { height: 100%;
   .ck-ask { grid-template-columns: minmax(0, 1fr); } .ck-ask > div { grid-row: 3; grid-column: 1; margin-top: 6px; } .ck-ask > div .btn { flex: 1; } .ck-end li { flex-wrap: wrap; } .ck-end .plain { min-height: 40px; } .brief .acts:has(.brief__check) { display: flex; } .brief .acts:has(.brief__check) > :not(.brief__check) { display: none; } .brief__check { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .ck-line i, .ck-part > summary .ico { transition: none; } }
+@media (max-width: 760px) { .ck-do__in { display: flex; flex-wrap: wrap; } .ck-do .btn { flex: 1 1 auto; white-space: nowrap; padding: 0 12px; } .ck-do .ck-yes, .ck-do [data-k="ck-next"] { flex-basis: 100%; } }

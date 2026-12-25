@@ -68,3 +68,7 @@ body[data-page="stock"] .bar__back { display: none; }
 /* machines that stand in the warehouse, under the colours */
 .stk-plant { position: absolute; top: 54px; left: 10px; display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100% - 20px); } .stk-plant button { display: flex; align-items: center; gap: 9px; min-height: 28px; padding: 0 12px; border: 0; border-radius: 10px; font-size: var(--s-table); font-weight: 600; } .stk-plant .mc-dot { width: 9px; height: 9px; margin: 0; } .stk-plant small { color: var(--mute); font-size: 12px; font-weight: 500; }
 @media (max-width: 760px) { .stk-plant button { min-height: 36px; } }
+.stk-tools .icon { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } .stk-canvas canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.stk-tools[data-how="walk"] :is([aria-label^="Nearer"], [aria-label^="Further"]) { background: var(--main); color: var(--on-main, #fff); }
+@media (pointer: coarse) { .stk-tools .icon { width: 44px; height: 44px; } .stk-tools .btn { min-height: 44px; } .stk-modes button, .stk-legend button { min-height: 40px; } }
+@media (max-width: 760px) { .stk-tools .icon { width: 42px; } }

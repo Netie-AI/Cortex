@@ -166,3 +166,5 @@ body.no-company :is(.rail, .bar, .dock) { display: none; } body.no-company .side
 /* two figures beside each other on a phone: the sum first, no line squeezed beside it */
 @media (max-width: 480px) { .fig .spark { display: none; } .fig .fig__v { font-size: 20px; } }
 @media (max-width: 719px) { .r__m:has(.ln) { white-space: normal; } }
+/* a tablet: five lanes keep a width a title can be read in, and move sideways */
+@media (min-width: 761px) and (max-width: 1180px) { .board__lanes { grid-template-columns: repeat(var(--lanes), minmax(204px, 1fr)); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding-bottom: 6px; } .lane { scroll-snap-align: start; } }
