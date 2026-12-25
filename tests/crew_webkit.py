@@ -12,11 +12,16 @@ mark ``only_chromium`` with the reason. What differs, and is no fault of a page:
   Chromium.
 * WebKit writes two notes as errors: a word in the viewport line that only other browsers know, and a ResizeObserver that goes on in
   the next frame, which is how it is meant to work.
+* A question that this engine never answers has no end in Playwright, and one such test held the whole job until its time was up, without
+  a name. After ``LONGEST_S`` the engine is stopped: the test fails on the line it stands on, and its name is printed.
 """
 
 from __future__ import annotations
 
+import subprocess
+import threading
 import time
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -24,6 +29,7 @@ from playwright.sync_api import Browser, BrowserContext, Page, Playwright
 from playwright.sync_api import TimeoutError as TooLong
 
 NOT_FOR_IT = ("executable_path", "channel", "args", "chromium_sandbox")
+LONGEST_S = 240.0
 NOTES = ('Viewport argument key "interactive-widget"', "ResizeObserver loop")
 
 
@@ -76,3 +82,16 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         mark = item.get_closest_marker("only_chromium")
         if mark:
             item.add_marker(pytest.mark.skip(reason="only Chromium: " + str((mark.args or ("",))[0])))
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_protocol(item: pytest.Item) -> Iterator[None]:
+    def stop() -> None:
+        item.config.get_terminal_writer().line(f"\n::error::{item.nodeid} had no answer from the engine for {LONGEST_S:.0f} s")
+        subprocess.run(["pkill", "-f", "MiniBrowser|WPEWebProcess"], check=False, timeout=10)
+
+    watch = threading.Timer(LONGEST_S, stop)
+    watch.daemon = True
+    watch.start()
+    yield
+    watch.cancel()
