@@ -39,6 +39,7 @@ browse() { # mode
     sleep 2
   done
   docker logs team-crew-driver 2>&1 | cut -c1-600
+  docker rm -f team-crew-driver >/dev/null 2>&1 || true
 }
 
 # the fake send tool, on the copy only
