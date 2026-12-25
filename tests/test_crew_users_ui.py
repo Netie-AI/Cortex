@@ -236,6 +236,7 @@ def inside(page: Any, selector: str) -> bool:
     return page.evaluate("(s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5; }", selector)
 
 
+@pytest.mark.only_chromium("a finger that moves is sent through Chromium's own tools")
 def test_menus_and_sheets_stay_on_the_screen(app: Joined, open_: Any) -> None:
     make(app, title="Collect medicine")
     page = open_("business", 390, "tasks")

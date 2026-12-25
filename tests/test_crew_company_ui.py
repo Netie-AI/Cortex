@@ -43,6 +43,17 @@ def test_no_outside_address_in_any_company_file_or_the_page() -> None:
         assert "@import" not in text and "url(" not in text.replace("url(#${id})", "").replace('url("data:image/svg+xml,${enc(', "").replace('url("/fonts/', "")  # a shape inside the page itself, our own icons as a mask, and the letters this server sends itself
 
 
+def test_words_that_a_style_draws_belong_to_one_part() -> None:
+    """``.is-over::after { content: "Drop to add" }`` for one box laid that sheet over the Check page and over every lane of a board,
+    because they use the same state for something else. A state alone never draws words."""
+    for path in sorted(UI.glob("*.css")):
+        text = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.S)
+        for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", text):
+            if re.search(r"content:\s*\"[^\"\\\\]*[A-Za-z]{2}", body):
+                alone = [s.strip() for s in selectors.split(",") if re.fullmatch(r"\.(?:is|has)-[\w-]+::(?:before|after)", s.strip())]
+                assert not alone, f"{path.name}: {alone}"
+
+
 def test_every_page_in_the_rail_exists() -> None:
     page = (UI / "app.html").read_text(encoding="utf-8")
     rail = page[page.index('id="rail"') : page.index("</nav>")]

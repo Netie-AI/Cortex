@@ -174,10 +174,10 @@ const Look = globalThis.Look = (() => {
     list.addEventListener("pointerup", () => { if (!s) return; const { el, on, dx, held } = s; end(); if (on || held) mute(); if (on && dx > 72) right?.(el); else if (on && dx < -72) left?.(el); });
     list.addEventListener("pointercancel", end); list.addEventListener("contextmenu", end);
   }
-  let going = null;
+  let going = null, slow = false;   /* slow: a movement did not end in time on this device. From then on pages change without one */
   function go(change, way = "") {
-    going?.skipTransition(); if (!doc.startViewTransition || calm() || doc.hidden) { change(); return Promise.resolve(); }
-    doc.documentElement.dataset.go = way; const t = going = doc.startViewTransition(change), late = setTimeout(() => t.skipTransition(), 900);   /* a slow phone does not wait for a movement */
+    going?.skipTransition(); if (slow || !doc.startViewTransition || calm() || doc.hidden) { change(); return Promise.resolve(); }
+    doc.documentElement.dataset.go = way; const t = going = doc.startViewTransition(change), late = setTimeout(() => { slow = true; t.skipTransition(); }, 900);
     t.ready.catch(() => {}); t.finished.finally(() => { clearTimeout(late); if (going === t) { going = null; delete doc.documentElement.dataset.go; } }).catch(() => {}); return t.updateCallbackDone.catch(() => {});
   }
 
