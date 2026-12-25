@@ -718,6 +718,8 @@ class Jobs:
                 raise HTTPException(422, "Write something first.")
             s["did"].append({"at": iso(), "text": f"You said: {body['text'].strip()}", "bad": False})
             s["did_total"] += 1
+            if s["state"] == "needs_you" and s["_unsure"]:  # it goes on with that
+                self._again(job, {key})
         elif what == "pick":
             t = next((t for t in s["tries"] if t["n"] == body.get("n")), None)
             if t is None or not t["files"]:
@@ -903,7 +905,7 @@ def fill(jobs: Jobs) -> SimpleNamespace:
 
     room = jobs.shelf("Price list")
     odd = ("Seven tiles have no supplier price, so their new price is a guess.", "Mosaic C4 went up by 61%. That may be right, but nothing in the files says why.")
-    unsure = add("Price list for 2027", "working", [s("list", "New price for each tile", "Writer", "price-list-2027.csv", "Raise each price by the supplier's increase and round to 10 sen.", state="needs_you", beats=("Reading 212 products", "Working out each price"), files=[room.text("price-list-2027.csv", price_list())], words="212 products have a new price.", looked="1,060 figures, 1 file", unsure=odd, at=(40, 31))], room.room, ago=42)  # fmt: skip
+    unsure = add("Price list for 2027", "working", [s("list", "New price for each tile", "Writer", "price-list-2027.csv", "Raise each price by the supplier's increase and round to 10 sen.", state="needs_you", beats=("Reading 212 products", "Working out each price"), files=[room.text("price-list-2027.csv", price_list())], words="212 products have a new price.", looked="1,060 figures, 1 file", back=odd[0], unsure=odd, at=(40, 31))], room.room, ago=42)  # fmt: skip
     made.unsure = unsure["id"]
 
     room = jobs.shelf("Slides")
