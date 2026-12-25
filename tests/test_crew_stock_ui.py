@@ -145,6 +145,28 @@ def test_colours_say_the_same_as_the_server(browser: Any, serve: Any) -> None:  
     p.close()
 
 
+def test_a_finger_walks_the_aisle(browser: Any, serve: Any) -> None:  # noqa: F811
+    """On a phone there are no arrow keys: a finger up or down walks, and + keeps walking while it is held."""
+    stock.start_try("person")
+    p = Page(browser, serve.state.base, reduced_motion="no-preference").shelves()
+    cam = lambda: p.ask(f"({{...{VIEW}.goal}})")  # noqa: E731
+    p.page.click("text=Walk")
+    p.page.click(".menu >> text=Aisle B")
+    p.until(f"!!{VIEW}.walkIn && !{VIEW}.tween && !{VIEW}.waiting")
+    was = cam()
+    p.ask(f"""(() => {{ const c = {VIEW}.canvas, b = c.getBoundingClientRect(); c.setPointerCapture = () => {{}};
+      const send = (type, y) => c.dispatchEvent(new PointerEvent(type, {{ pointerId: 7, pointerType: "touch", clientX: b.left + 200, clientY: b.top + y, bubbles: true }}));
+      send("pointerdown", 100); for (let y = 110; y <= 200; y += 10) send("pointermove", y); send("pointerup", 200); return 1; }})()""")
+    walked = cam()
+    assert walked["z"] < was["z"] - 1 and walked["yaw"] == pytest.approx(was["yaw"])
+    box = p.page.locator(".stk-tools [aria-label^=Nearer]").bounding_box()
+    p.page.mouse.move(box["x"] + 12, box["y"] + 12)
+    p.page.mouse.down()
+    time.sleep(0.6)
+    p.page.mouse.up()
+    assert cam()["z"] < walked["z"] - 1
+
+
 def test_hands_and_keys_move_the_eye(browser: Any, serve: Any) -> None:  # noqa: F811
     stock.start_try("person")
     p = Page(browser, serve.state.base, reduced_motion="no-preference").shelves()
