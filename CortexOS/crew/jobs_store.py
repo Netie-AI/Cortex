@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   stage TEXT NOT NULL, seal TEXT NOT NULL DEFAULT '', why TEXT NOT NULL DEFAULT '', wish TEXT NOT NULL DEFAULT '',
   part TEXT NOT NULL DEFAULT '', words TEXT NOT NULL DEFAULT '', checked TEXT NOT NULL DEFAULT 'null',
   run TEXT NOT NULL DEFAULT '', started_by TEXT NOT NULL DEFAULT '', tokens INTEGER NOT NULL DEFAULT 0, busy REAL NOT NULL DEFAULT 0,
-  made_at TEXT NOT NULL, started_at TEXT, ended_at TEXT, changed_at TEXT NOT NULL);
+  gone INTEGER NOT NULL DEFAULT 0, made_at TEXT NOT NULL, started_at TEXT, ended_at TEXT, changed_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS jobs_by_time ON jobs (company, changed_at);
 CREATE INDEX IF NOT EXISTS jobs_by_chat ON jobs (chat);
 CREATE TABLE IF NOT EXISTS steps (
@@ -58,8 +58,13 @@ def new_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
+def _read(raw: str) -> Any:
+    """Most of what is kept is empty, and a board of many jobs reads it thousands of times."""
+    return [] if raw == "[]" else None if raw == "null" else json.loads(raw)
+
+
 def _row(row: sqlite3.Row) -> dict[str, Any]:
-    return {k: json.loads(row[k]) if k in _JSON else row[k] for k in row.keys()}  # noqa: SIM118 - a Row is no mapping
+    return {k: _read(row[k]) if k in _JSON else row[k] for k in row.keys()}  # noqa: SIM118 - a Row is no mapping
 
 
 def _sets(what: Mapping[str, Any]) -> tuple[str, list[Any]]:
@@ -110,7 +115,7 @@ class JobStore:
 
     def jobs(self, company: str, me: str, *, chat: str = "", limit: int = 500) -> list[dict[str, Any]]:
         """The newest first: the company's, and those of ``me``'s own private threads."""
-        where, args = "company IN ('', ?) AND private_to IN ('', ?)", [company, me]
+        where, args = "gone = 0 AND company IN ('', ?) AND private_to IN ('', ?)", [company, me]
         if chat:
             where, args = where + " AND chat = ?", [*args, chat]
         with self.db() as db:
@@ -119,7 +124,7 @@ class JobStore:
     def at(self, *stages: str) -> list[dict[str, Any]]:
         """Every job in one of these stages, whoever it belongs to: for the code that leads them, never for a page."""
         with self.db() as db:
-            return [_row(r) for r in db.execute(f"SELECT * FROM jobs WHERE stage IN ({', '.join('?' * len(stages))}) ORDER BY made_at, rowid", stages)]  # noqa: S608 - only question marks
+            return [_row(r) for r in db.execute(f"SELECT * FROM jobs WHERE gone = 0 AND stage IN ({', '.join('?' * len(stages))}) ORDER BY made_at, rowid", stages)]  # noqa: S608 - only question marks
 
     def set(self, job_id: str, **what: Any) -> None:
         names, values = _sets({"changed_at": now(), **what})
@@ -165,15 +170,21 @@ class JobStore:
     def steps(self, job_id: str) -> list[dict[str, Any]]:
         return self.steps_of([job_id]).get(job_id, [])
 
+    def _of_many(self, sql: str, ids: list[str]) -> list[sqlite3.Row]:
+        """``sql`` with its one ``{}`` standing for the ids of many jobs, in as few looks as the database allows."""
+        with self.db() as db:
+            return [r for n in range(0, len(ids), 400) for r in db.execute(sql.format(", ".join("?" * len(ids[n : n + 400]))), ids[n : n + 400])]
+
     def steps_of(self, ids: list[str]) -> dict[str, list[dict[str, Any]]]:
         """The steps of many jobs in one look."""
         out: dict[str, list[dict[str, Any]]] = {i: [] for i in ids}
-        with self.db() as db:
-            for start in range(0, len(ids), 400):
-                part = ids[start : start + 400]
-                for r in db.execute(f"SELECT * FROM steps WHERE job IN ({', '.join('?' * len(part))}) ORDER BY job, n", part):  # noqa: S608 - only question marks
-                    out[r["job"]].append(_row(r))
+        for r in self._of_many("SELECT * FROM steps WHERE job IN ({}) ORDER BY job, n", ids):
+            out[r["job"]].append(_row(r))
         return out
+
+    def hands(self, ids: list[str]) -> list[tuple[str, str, str]]:
+        """(job, step, helper) of every try of many jobs."""
+        return [(r["job"], r["key"], r["agent"]) for r in self._of_many("SELECT DISTINCT job, key, agent FROM tries WHERE job IN ({}) AND agent != ''", ids)]
 
     def step(self, job_id: str, key: str) -> dict[str, Any] | None:
         with self.db() as db:

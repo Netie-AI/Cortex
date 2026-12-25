@@ -31,6 +31,7 @@ from CortexOS.crew import (
     file_peek,
     helper_chat,
     helper_kinds,
+    jobs,
     laptop,
     netie_routes,
     outputs,
@@ -445,6 +446,8 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
         run_id = crew.runtime._space_run.get(bot_id)
         if run_id:
             crew.runtime.cancel_run(run_id)
+        if (work := jobs.current()) is not None:
+            work.chat_gone(bot_id)
         return {"ok": True}
 
     # -- the chat as a person reads it, and what stands beside it. Customer mode only.

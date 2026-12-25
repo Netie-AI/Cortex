@@ -26,6 +26,7 @@ from CortexOS.crew import (
     check_routes,
     companies,
     hosts,
+    jobs,
     laptop_routes,
     netie_routes,
     pointer_bridge,
@@ -527,6 +528,8 @@ def build_router(crew: CrewApp) -> APIRouter:
     async def archive_space(space_id: str) -> dict[str, Any]:
         netie_routes.keep_the_room(crew.store, space_id)
         crew.store.archive_space(space_id)
+        if (work := jobs.current()) is not None:
+            work.chat_gone(space_id)
         return {"ok": True}
 
     @router.get("/spaces/{space_id}/messages")

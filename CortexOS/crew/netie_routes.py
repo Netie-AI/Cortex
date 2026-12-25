@@ -169,6 +169,8 @@ def keep_the_room(store: CrewStore, space_id: str) -> None:
     """The room of the whole company is not one person's to archive, delete or empty, by any route."""
     if bots.BotStore(store).room_of(space_id) == COMPANY_ROOM:
         raise HTTPException(409, "This is the room of the whole company. It cannot be deleted or emptied.")
+    if bots.page_of(store, space_id):
+        raise HTTPException(409, "This room belongs to a job. Stop the job on its own page.")
 
 
 class PrivateGuard:
