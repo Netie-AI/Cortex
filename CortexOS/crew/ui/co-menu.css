@@ -127,3 +127,50 @@ body[data-edition="personal"] a[href="#/calendar/pages"] { display: none; }
 }
 /* never over the place where a person writes: beside a chat the card stands at the top */
 body.has-dock .remind, body[data-page="messages"] .remind, body:has(.sk-foot) .remind { top: calc(64px + env(safe-area-inset-top)); bottom: auto; }
+
+/* ---- the frame of Jobs (docs/JOBS.md): what runs stands above Home's list, one line each ---- */
+.runs { display: grid; gap: 2px; margin: 0 0 18px; } .page .runs .run { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto auto; align-items: center; gap: 0 12px; min-height: 44px; padding: 4px 10px; border-radius: var(--r-control); color: var(--ink); text-decoration: none; transition: background var(--t-press); } .page .runs .run:hover { background: var(--raise); }
+.run__t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; } .run__now { grid-column: 2 / 4; grid-row: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mute); font-size: var(--s-table); } .run > :first-child { grid-row: 1 / 3; }
+.run__steps { display: flex; gap: 3px; } .run__steps i { width: 10px; height: 10px; border-radius: 3px; box-shadow: inset 0 0 0 1.5px var(--line-2); } .run__steps i[data-state="done"], .run__steps i[data-state="ready"] { background: var(--main); box-shadow: none; } .run__steps i[data-state="working"], .run__steps i[data-state="checking"] { box-shadow: inset 0 0 0 1.5px var(--main); background: var(--soft); } .run__steps i[data-state="needs_you"] { background: var(--ask-dot); box-shadow: none; } .run__steps i[data-state="failed"] { background: var(--bad); box-shadow: none; }
+@media (prefers-reduced-motion: no-preference) { .run__steps i[data-state="working"] { animation: run-mark 1.4s ease-in-out infinite alternate; } } @keyframes run-mark { to { background: transparent; } }
+.run__at { grid-column: 4; grid-row: 1 / 3; color: var(--mute); font-size: var(--s-table); font-variant-numeric: tabular-nums; } .page .runs .run__all { justify-self: start; display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; color: var(--main); font-weight: 500; text-decoration: none; }
+.home__say { display: flex; gap: 8px; max-width: 640px; margin: 6px 0 18px; } .home__say .input { flex: 1; min-width: 0; min-height: 44px; font-size: var(--s-talk); }
+
+/* ---- the first minute ---- */
+.first1__ask { max-width: 560px; padding: 22px 24px; border-radius: var(--r-lift); background: var(--lift); box-shadow: var(--edge); } .first1__ask h2 { margin: 0 0 14px; font-size: var(--s-page); } .first1__ask p { margin: 12px 0 0; }
+.first1 { display: grid; gap: 14px; max-width: 640px; margin: 0; padding: 0; list-style: none; } .first1__s { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 0 14px; padding: 16px 18px; border-radius: var(--r-lift); background: var(--lift); box-shadow: var(--edge); }
+.first1__s h2 { margin: 3px 0 10px; font-size: var(--s-section); } .first1__s.is-done h2 { margin-bottom: 2px; } .first1__s p { margin: 0 0 10px; } .first1__n { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--soft); color: var(--main); font-weight: 600; } .first1__n .ico { width: 16px; height: 16px; }
+.first1 .quick { display: flex; flex-wrap: wrap; gap: 8px; } .first1 .quick .input { flex: 1 1 200px; min-width: 0; } .first1__plan:not(:empty) { margin-top: 12px; } .first1__steps { margin: 0 0 8px; padding: 0; list-style: none; } .first1__steps li { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+
+/* ---- Next: on Home and on a job, at the top ---- */
+.bar__next { display: none; } body.has-next .bar__next { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: auto; } .bar__next .ico { width: 15px; height: 15px; order: 2; }
+@media (max-width: 760px) { body.has-next .bar__next { min-height: 44px; margin-left: auto; padding: 0 8px; border: 0; background: none; box-shadow: none; color: var(--main); } }
+@media (min-width: 761px) { body[data-page="today"] .bar__next { display: none; } }   /* on a laptop Home has it in its own head */
+
+/* ---- a laptop's menu, narrow: icons only. Wide again with the same button or [ ---- */
+.rail .rail__fold { margin-top: auto; color: var(--mute); font-weight: 400; } .rail__fold .ico { flex: none; }
+@media (min-width: 761px) {
+  body.is-narrow { --rail: 64px; }
+  body.is-narrow .rail { padding-inline: 8px; } body.is-narrow .rail :is(a, button) { justify-content: center; gap: 0; padding: 0; min-height: 36px; } body.is-narrow .rail :is(a, button) > span, body.is-narrow .rail kbd, body.is-narrow .brand__v { display: none; }
+  body.is-narrow .rail .rail__n { position: absolute; top: 2px; right: 6px; min-width: 16px; padding: 0 4px; font-size: 11px; line-height: 16px; } body.is-narrow .rail__fold .ico { transform: scaleX(-1); }
+}
+@media (max-width: 760px) { .rail .rail__fold { display: none; } }
+
+/* ---- a phone ---- */
+@media (max-width: 760px) {
+  /* the count on a tab is only what needs you */
+  .rail a.rail__tab .rail__n:not(.is-ask):is(#railMessages) { display: none; }
+  /* nothing under the notch or the home bar, also on its side */
+  body[data-page] .bar { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(6px, env(safe-area-inset-right)); } .page__in { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+  .runs { margin-inline: -6px; } .home__say .btn { flex: none; }
+  .finder { inset: calc(8px + env(safe-area-inset-top)) 8px auto 8px; width: auto; } .finder__list { max-height: calc(var(--vvh, 100dvh) - 90px - env(safe-area-inset-top)); }
+}
+@media (pointer: coarse), (max-width: 760px) { .finder__o { min-height: 48px; } .finder .icon { width: 44px; height: 44px; } }
+/* a press answers at once: no wait for a double tap, and the pressed look comes without a fade */
+a, button, .finder__o, [role="option"], summary { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+@media (pointer: coarse) { :is(.btn, .rail a, .q__b, .run, .tool a, .finder__o, .icon):active { transition-duration: 0s; background: var(--glass-hover); } }
+.pull, .edge { position: fixed; z-index: 30; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--lift); box-shadow: var(--shade-3); color: var(--mute); opacity: 0; pointer-events: none; transition: opacity var(--t-press); }
+.pull { top: calc(var(--bar) + env(safe-area-inset-top) - 30px); left: calc(50% - 18px); } .edge { top: calc(50% - 18px); left: -10px; } .pull.is-on, .edge.is-on { opacity: 1; } .pull.is-far, .edge.is-far { color: var(--main); } .pull .ico, .edge .ico { width: 18px; height: 18px; }
+
+/* ---- phone messages ---- */
+.push { display: grid; gap: 12px; } .push label { display: flex; align-items: center; gap: 10px; min-height: 44px; } .push fieldset { margin: 0; padding: 0; border: 0; } .push legend { padding: 0; margin-bottom: 4px; color: var(--mute); font-size: var(--s-table); } .push__quiet { display: flex; gap: 8px; } .push__quiet legend { flex-basis: 100%; } .push__quiet .input { flex: 1; min-width: 0; }
