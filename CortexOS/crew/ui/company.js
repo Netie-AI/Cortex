@@ -111,7 +111,7 @@ const Co = (() => {
 
   /* What one change did, from the fields it touched. */
   const NAMES = { accounts: "customer", people: "person", deals: "deal", tasks: "task", projects: "project", notes: "note" };
-  const FIELDS = { next_on: "next date", next_step: "next step", due_on: "due date", account_id: "customer", blocked_by: "what it waits for", owner: "who does it", about: "notes", detail: "notes", status: "place", text: "text" };
+  const FIELDS = { next_on: "next date", next_step: "next step", due_on: "due date", account_id: "customer", blocked_by: "blocked by", owner: "who does it", about: "notes", detail: "notes", status: "place", text: "text" };
   function changeText(x) {
     const thing = NAMES[x.kind] || "record", name = x.title ? ` "${x.title}"` : "";
     if (x.action === "create" || x.action === "import") return `New ${thing}${name}`;
@@ -378,7 +378,7 @@ const Co = (() => {
   function mark(r) {
     const at = r.page === "docs" && r.id === "files" && document.querySelector('#rail a[data-go="docs/files"]:not(.rail__off)');
     const key = pages[r.page]?.up?.(r).split("/")[0] || pages[r.page]?.under || r.page, own = at || document.querySelector(`#rail a[data-page="${CSS.escape(key)}"]`);
-    const to = own && !own.classList.contains("rail__off") ? own : document.querySelector("#rail a.rail__all");   /* a tool that has no line of its own is in All tools */
+    const to = own && !own.classList.contains("rail__off") ? own : document.querySelector("#rail a.rail__all");   /* a tool that has no line of its own is in More */
     document.querySelectorAll("#rail a").forEach((a) => a === to ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")); slide();
   }
   function bar(r, inner) {
@@ -436,9 +436,9 @@ const Co = (() => {
 
   /* ---- keys ---- */
   const typing = (t) => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && t.type !== "checkbox");
-  const JUMP = [["h", "today", "Home"], ["m", "messages", "Chat"], ["n", "messages/netie", "Netie"], ["c", "customers", "Customers"], ["d", "deals", "Deals"], ["p", "plan", "Plan"], ["k", "tasks", "Tasks"], ["u", "numbers", "Numbers"], ["s", "setup", "Set up"], ["a", "activity", "Activity"], ["o", "tools", "All tools"]];
+  const JUMP = [["h", "today", "Home"], ["m", "messages", "Chat"], ["n", "messages/netie", "Netie"], ["c", "customers", "Customers"], ["d", "deals", "Deals"], ["p", "plan", "Plan"], ["k", "tasks", "Tasks"], ["u", "numbers", "Numbers"], ["s", "setup", "Set up"], ["a", "activity", "Activity"], ["o", "tools", "More"]];
   const CTRL = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || "") ? "Cmd" : "Ctrl";
-  Look.key(CTRL + " K", "Find or do something"); Look.key(CTRL + " J", "Open or close Netie"); Look.key("?", "Show the keys"); Look.key("N", "New task"); Look.key("Up Down", "Walk through a list"); Look.key("Shift F10", "Open the menu of a row"); Look.key("Esc", "Close what is open"); Look.key("Shift Enter", "Open it beside this page");
+  Look.key(CTRL + " K", "Search"); Look.key(CTRL + " J", "Open or close Netie"); Look.key("?", "Show the keys"); Look.key("N", "New task"); Look.key("Up Down", "Walk through a list"); Look.key("Shift F10", "Open the menu of a row"); Look.key("Esc", "Close what is open"); Look.key("Shift Enter", "Open it beside this page");
   for (const [k, , t] of JUMP) Look.key("G " + k.toUpperCase(), "Go to " + t, null, "Pages");
   for (const [k, t] of [["X", "Select a task"], ["Shift X", "Select all up to here"], ["1 to 4", "To do, doing, waiting, done"], ["E", "Change the name"], ["Enter", "Open it"]]) Look.key(k, t, null, "Tasks");
   Look.key("Shift Left", "Move a card one place back", null, "Boards"); Look.key("Shift Right", "Move a card one place on", null, "Boards");
