@@ -122,7 +122,7 @@
   const mine = () => new Set((S.state?.accounts || []).map((a) => a.address.toLowerCase()));
 
   function drawThread(top) {
-    const t = S.t, at = el.one.scrollTop; if (!t) return; el.one.replaceChildren(); if (t.own) { drawOwn(); return; }
+    const t = S.t, at = el.one.scrollTop; if (!t) return; const held = S.edit && el.card, on = held && document.activeElement; el.one.replaceChildren(); if (t.own) { drawOwn(); return; }
     const back = h("button", { type: "button", class: "icon ml-back", "aria-label": "Back to the list", onclick: () => Co.go("mail" + where()) }, icon("back"));
     const why = h("button", { type: "button", class: "ml-why", "aria-haspopup": "menu", title: "Change where this sender's mail goes", onclick: (e) => Look.menu(e.currentTarget, moves(), { title: "Mail from " + person(t.sender) }) }, h("b", {}, NAMES[t.kind]), t.why);
     const head = h("header", { class: "ml-top" }, back, h("div", {}, h("h2", { "data-record": S.id }, t.subject), why),
@@ -130,9 +130,9 @@
       h("button", { type: "button", class: "icon", "aria-label": "More for this mail", "aria-haspopup": "menu", onclick: (e) => Look.menu(e.currentTarget, menu(), { title: t.subject }) }, dots()),
       h("button", { type: "button", class: "icon ml-sidebtn", "aria-label": "Show the customer", onclick: () => el.root.classList.toggle("is-side") }, icon("person")));
     const n = t.messages.length, lastIn = t.messages.findLastIndex((m) => !m.mine);
-    el.card = h("div", { class: "ml-reply" }); el.jump = h("button", { type: "button", class: "ml-jump glass", hidden: true, onclick: () => el.card.scrollIntoView({ behavior: Look.calm() ? "auto" : "smooth", block: "start" }) }, Look.face("ready", { size: 20 }), t.draft?.asks?.some((a) => a.chosen === null) ? "Decide" : "Reply ready");
+    el.card = held || h("div", { class: "ml-reply" }); el.jump = h("button", { type: "button", class: "ml-jump glass", hidden: true, onclick: () => el.card.scrollIntoView({ behavior: Look.calm() ? "auto" : "smooth", block: "start" }) }, Look.face("ready", { size: 20 }), t.draft?.asks?.some((a) => a.chosen === null) ? "Decide" : "Reply ready");
     el.one.append(head, h("div", { class: "ml-in" }, warning(t), t.messages.map((m, i) => message(m, i === n - 1 || i === lastIn || !m.seen)), el.card), el.jump);
-    drawReply(); drawSide(); if (!top) el.one.scrollTop = at;
+    drawReply(); drawSide(); if (!top) el.one.scrollTop = at; if (on && held.contains(on)) on.focus({ preventScroll: true });
     seen?.disconnect(); seen = new IntersectionObserver((xs) => { el.jump.hidden = xs.at(-1).isIntersecting || !S.t?.draft || xs.at(-1).boundingClientRect.top < 0; }, { root: el.one, rootMargin: "0px 0px -70px 0px" }); seen.observe(el.card);
   }
   let seen = null;
@@ -156,15 +156,21 @@
   async function again() { const s = S; await readState(); if (s !== S) return; drawHead(); await readList(true); }
 
   /* ---- the reply that is ready ---- */
+  /* What changes a draft beside the editor goes one after the other: each for the draft as the one before it left it. It is drawn when the last one is
+     through, and whoever wants to write waits for that. */
+  const turns = new WeakMap();
+  const turn = (run) => { const t = S.t, one = Promise.resolve(turns.get(t)).then(() => Co.act(() => run(t))).then(() => { if (turns.get(t) !== one) return; turns.delete(t); if (S?.t === t) drawReply(); if (S) again(); }); turns.set(t, one); return one; };
   /* What the person has to decide. Each choice is a sentence that goes into its gap; nothing is chosen beforehand. */
-  const choices = (d) => d.asks?.length > 0 && h("div", { class: "ml-asks" }, d.asks.map((a) => h("section", { "aria-label": a.question }, h("p", {}, a.question), h("div", { role: "group" }, a.options.map((o, i) => h("button", { type: "button", "aria-pressed": String(a.chosen === i), title: o.text, onclick: (e) => e.isTrusted && Co.act(async () => { S.t.draft = await api(`/mail/drafts/${d.id}/choose`, { json: { version: d.version, ask: a.id, option: i } }); drawReply(); again(); }) }, a.chosen === i && icon("check"), o.label))))));
+  const choices = (d) => d.asks?.length > 0 && h("div", { class: "ml-asks" }, d.asks.map((a) => h("section", { "aria-label": a.question }, h("p", {}, a.question), h("div", { role: "group" }, a.options.map((o, i) => h("button", { type: "button", "aria-pressed": String(a.chosen === i), title: o.text, onclick: (e) => { if (!e.isTrusted) return; for (const b of e.currentTarget.parentNode.children) b.setAttribute("aria-pressed", String(b === e.currentTarget)); turn(async (t) => { t.draft = await api(`/mail/drafts/${t.draft.id}/choose`, { json: { version: t.draft.version, ask: a.id, option: i } }); }); } }, a.chosen === i && icon("check"), o.label))))));
   const blanky = (d) => { const parts = []; let rest = d.body; const find = () => d.blanks.map((b) => [rest.indexOf(b), b]).filter(([i]) => i >= 0).sort((a, b) => a[0] - b[0])[0]; for (let x = find(); x; x = find()) { parts.push(rest.slice(0, x[0])); const b = x[1]; parts.push(h("button", { type: "button", class: "ml-blank", title: "Fill this in", onclick: () => d.asks?.some((a) => a.mark === b) ? el.card.querySelector(".ml-asks button")?.focus() : write(b) }, d.asks?.some((a) => a.mark === b) ? "Your answer" : b.slice(1, -1))); rest = rest.slice(x[0] + b.length); } parts.push(rest); return parts; };
   function drawReply() {
-    const t = S.t, d = t.draft, s = t.send; if (!el.card) return; const now = s && (["waiting", "sending", "unknown"].includes(s.state) || (s.state === "sent" && !d && (!s.in_sent || Date.now() - Co.stamp(s.ended_at) < 6e5)) || (["failed", "held"].includes(s.state) && d));
+    const t = S.t, d = t.draft, s = t.send; if (!el.card || S.edit) return; const now = s && (["waiting", "sending", "unknown"].includes(s.state) || (s.state === "sent" && !d && (!s.in_sent || Date.now() - Co.stamp(s.ended_at) < 6e5)) || (["failed", "held"].includes(s.state) && d));
+    const on = document.activeElement, q = el.card.contains(on) && on.closest(".ml-asks section"), n = (x) => [...x.parentNode.children].indexOf(x), spot = q && [n(q), n(on)];
     el.card.replaceChildren(...[now && sending(s), d && !(s && ["waiting", "sending", "unknown"].includes(s.state)) ? card(d) : null, !d && (!now || s.state === "sent") && !t.own && h("div", { class: "ml-start" }, btn([icon("edit"), "Write a reply"], reply), S.state.model && t.kind !== "news" && !t.warn?.length && btn("Let Netie write one", () => prepare(), { class: "btn--quiet" }))].filter(Boolean));
+    if (spot) el.card.querySelectorAll(".ml-asks section")[spot[0]]?.querySelectorAll("button")[spot[1]]?.focus({ preventScroll: true });
   }
-  const prepare = (box) => Co.act(async () => { el.card.classList.add("is-busy"); try { S.t.draft = await api(`/mail/threads/${enc(S.id)}/draft`, { json: {} }); if (S.t.send && !["waiting", "sending", "unknown"].includes(S.t.send.state)) S.t.send = null; drawReply(); again(); } finally { el.card.classList.remove("is-busy"); } });
-  async function reply() { if (S.t?.draft) return write(); await prepare(); if (S.t?.draft) write(); }
+  const prepare = () => { const id = S.id, at = el.card; at.classList.add("is-busy"); return turn(async (t) => { try { t.draft = await api(`/mail/threads/${enc(id)}/draft`, { json: {} }); if (t.send && !["waiting", "sending", "unknown"].includes(t.send.state)) t.send = null; } finally { at.classList.remove("is-busy"); } }); };
+  async function reply() { const t = S.t; if (S.edit) return; if (!t.draft) await (turns.get(t) || prepare()); if (S?.t === t && t.draft) write(); }
   const from = (d) => d.used.length > 0 && h("p", { class: "ml-used" }, "Written from ", d.used.map((u, i) => [i > 0 && (i === d.used.length - 1 ? " and " : ", "), u.link ? h("a", { href: u.link }, u.label) : u.label]), ".");
   const attached = (d, off) => d.files.length > 0 && h("ul", { class: "ml-files" }, d.files.map((f) => h("li", {}, h("span", { class: "ml-file" }, h("i", {}, kind(f)), h("span", {}, h("b", {}, f.name), h("small", {}, size(f.size)))), off && h("button", { type: "button", class: "icon", "aria-label": "Take off " + f.name, onclick: () => off(f) }, icon("close")))));
   const gaps = (d) => d.unknown.length > 0 && h("div", { class: "ml-unknown" }, h("b", {}, "Not known: "), d.unknown.length === 1 ? d.unknown[0] : h("ul", {}, d.unknown.map((u) => h("li", {}, u))));
@@ -217,7 +223,8 @@
   let addresses = null;
   async function book() { if (addresses) return addresses; const [a, p] = await Promise.all([Co.accounts().catch(() => []), Co.list("people").catch(() => [])]), out = new Map(); for (const x of p) if (x.email) out.set(x.email.toLowerCase(), `${x.name} <${x.email}>`); for (const x of a) if (x.email && !out.has(x.email.toLowerCase())) out.set(x.email.toLowerCase(), `${x.name} <${x.email}>`); addresses = [...out.values()]; setTimeout(() => { addresses = null; }, 60000); return addresses; }
   const split = (v) => v.split(/[;,](?=(?:[^"]*"[^"]*")*[^"]*$)/).map((x) => x.trim()).filter(Boolean);
-  function write(blank) {
+  async function write(blank) { const t = S.t; while (t && turns.get(t)) await turns.get(t); if (S?.t === t && !S.edit) pen(blank); }
+  function pen(blank) {
     const t = S.t, d = t.draft; if (!d || !d.key) return; const id = "ml" + d.id; let dirty = false, timer = 0, going = null;
     const input = (name, label, value, more = {}) => { const i = h("input", { class: "ml-in1", "aria-label": label, value, list: more.book ? id + "book" : null, autocomplete: "off", spellcheck: "false", oninput: mark, ...more.at }); i.name = name; return i; };
     const to = input("to", "To", d.to.map(written).join(", "), { book: 1 }), cc = input("cc", "Copy", d.cc.map(written).join(", "), { book: 1 }), subject = input("subject", "Subject", d.subject, { at: { maxlength: 300 } });

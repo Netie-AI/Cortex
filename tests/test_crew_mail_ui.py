@@ -98,6 +98,17 @@ def choose(page: Any, *labels: str) -> None:
         page.wait_for_selector(f".ml-asks button[aria-pressed=true]:text-is('{label}')")
 
 
+def turn_to(page: Any, name: str, subject: str) -> None:
+    """Press a mail in the list, and wait until it is the one on the screen: what is pressed before that belongs to the mail before it."""
+    page.click(f"text={name}")
+    page.wait_for_selector(f".ml-top h2:text-is('{subject}')")
+
+
+def slow(page: Any, part: str, *by: int) -> None:
+    """The line is slow for the requests whose address holds this: the first one, the second, and all after that as the last."""
+    page.evaluate("([part, by]) => { const f = window.fetch; let n = 0; window.fetch = async (u, o) => { if (String(u).includes(part)) await new Promise((r) => setTimeout(r, by[Math.min(n++, by.length - 1)])); return f(u, o); }; }", [part, list(by)])
+
+
 def test_the_files_are_ascii_and_hold_no_outside_address() -> None:
     for name in ("co-mail.js", "co-mail.css"):
         text = (UI / name).read_text(encoding="utf-8")
@@ -120,7 +131,7 @@ def test_list_thread_customer_and_the_reply_under_it(site: Site) -> None:
 
 def test_one_press_sends_what_is_on_the_screen(site: Site) -> None:
     page = site.open()
-    page.click("text=Priya Nair")
+    turn_to(page, "Priya Nair", "Visit next Tuesday")
     page.wait_for_selector(".ml-card .ml-body >> text=Your answer")
     assert page.locator("[data-k=send]").is_disabled()
     choose(page, "Another time", "Yes, 30 Dec 10:30")
@@ -140,7 +151,7 @@ def test_one_press_sends_what_is_on_the_screen(site: Site) -> None:
 def test_undo_takes_it_back(site: Site) -> None:
     site.world.here.undo_s = 30
     page = site.open()
-    page.click("text=Priya Nair")
+    turn_to(page, "Priya Nair", "Visit next Tuesday")
     choose(page, "No")
     page.click("[data-k=send]:not(:disabled)")
     page.click(".ml-sent >> text=Undo")
@@ -152,7 +163,7 @@ def test_undo_takes_it_back(site: Site) -> None:
 def test_a_script_cannot_press_and_a_draft_changed_behind_the_page_is_not_sent(site: Site) -> None:
     site.world.here.undo_s = 0
     page = site.open()
-    page.click("text=Priya Nair")
+    turn_to(page, "Priya Nair", "Visit next Tuesday")
     page.wait_for_selector(".ml-asks")
     page.evaluate("document.querySelector('.ml-asks button').click()")
     page.wait_for_timeout(300)
@@ -196,6 +207,54 @@ def test_change_it_saves_what_is_typed_and_sends_exactly_that(site: Site) -> Non
     assert site.world.host.got[0]["to"] == ["mei@limandsons.example", "aida@tembusu.example"] and [a.get_filename() for a in sent.iter_attachments()] == ["Quote T2.pdf"]
 
 
+def test_answers_pressed_quickly_all_count_and_the_pen_waits_for_them(site: Site) -> None:
+    """Each answer went out for the draft as it was on the screen, so the second one was refused. And the editor that was opened meanwhile was
+    shut again when the answer came back, with what stood in it."""
+    page = site.open()
+    page.wait_for_selector(".ml-asks section >> nth=2")
+    slow(page, "/choose", 500)
+    for n, label in enumerate(("Yes, 14 Jan", "Yes, RM 389.00", "No"), 1):
+        page.click(f".ml-asks section:nth-child({n}) button:text-is('{label}')")
+    page.click("[data-k=change]")
+    page.wait_for_selector(".ml-area")
+    words = page.locator(".ml-area").input_value()
+    assert "14 January" in words and "389.00" in words and "I am sorry, that is not possible." in words, words
+    assert "Not saved" not in page.locator("body").inner_text()
+    page.click(".ml-area")
+    page.keyboard.press("Control+Home")
+    page.keyboard.type("Hello Mei. ")
+    page.wait_for_timeout(1500)
+    assert page.locator(".ml-area").input_value().startswith("Hello Mei. ")
+
+
+def test_nothing_shuts_an_open_editor_but_the_person(site: Site) -> None:
+    """Netie writes a reply, and R is pressed meanwhile: two asked for it, and what came last was drawn over the editor. And "Done" on a mail
+    that stays in the list drew the whole mail anew, without the editor."""
+    page = site.open("#/mail?in=info")
+    page.wait_for_selector("text=Let Netie write one")
+    slow(page, "/draft", 900, 100)
+    page.click("text=Let Netie write one")
+    page.keyboard.press("r")
+    page.click(".ml-area")
+    page.keyboard.press("Control+Home")
+    page.keyboard.type("One more thing: ")
+    page.wait_for_timeout(1200)
+    assert page.locator(".ml-area").input_value().startswith("One more thing: ")
+
+    page.evaluate("location.hash = '#/mail?in=all'")
+    turn_to(page, "Priya Nair", "Visit next Tuesday")
+    page.click("[data-k=change]")
+    page.click(".ml-area")
+    page.keyboard.press("Control+Home")
+    page.keyboard.type("Good news. ")
+    page.click(".ml-top button[title^=Done]")
+    page.wait_for_selector(".ml-top button[aria-pressed=true]")
+    assert page.locator(".ml-area").input_value().startswith("Good news. ")
+    page.click(".ml-area")
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".ml-body >> text=Good news.")
+
+
 def test_several_at_once_shows_each_mail_and_sends_the_ticked_ones(site: Site) -> None:
     site.world.here.undo_s = 0
     page = site.open()
@@ -204,7 +263,7 @@ def test_several_at_once_shows_each_mail_and_sends_the_ticked_ones(site: Site) -
     before = {n: (c, t) for n, c, t in has()}
     assert before["Priya Nair"] == (False, "Decide") and before["Accounts"] == (False, "Check first") and before["Farid Osman"][0] is True
     page.keyboard.press("x")  # the first one still has decisions, so the key does nothing
-    page.click("text=Priya Nair")
+    turn_to(page, "Priya Nair", "Visit next Tuesday")
     choose(page, "Yes, 30 Dec 10:30")
     until(page, "[...document.querySelectorAll('.ml-row')].some((r) => r.textContent.includes('Priya') && r.querySelector('.check'))")
     for name in ("Priya Nair", "Farid Osman"):
@@ -247,7 +306,8 @@ def test_keys(site: Site) -> None:
     page.keyboard.press("Enter")
     assert page.evaluate("document.activeElement.textContent") == "Yes, 30 Dec 10:30"  # first what the person has to decide
     page.keyboard.press("Enter")
-    page.wait_for_selector(".ml-asks [aria-pressed=true]")
+    page.wait_for_selector(".ml-card .ml-body >> text=at 10:30 is fine for us.")
+    assert page.evaluate("document.activeElement.textContent") == "Yes, 30 Dec 10:30"  # the card was drawn anew, and one is still where one was
     page.evaluate("document.activeElement.blur()")
     page.keyboard.press("Enter")
     assert page.evaluate("document.activeElement.dataset.k") == "send"
