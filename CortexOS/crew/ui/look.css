@@ -1,0 +1,198 @@
+/* Netie, the look. Tokens first, then the parts every page shares.
+   One lamp, above and to the left. What is raised has a lit upper edge and a shadow under it, what is
+   sunk is the other way round, and nothing has a line drawn round it only to be seen. The grounds are
+   almost without colour, so a colour always means somebody, a state or a figure. docs/LOOK_4.md says why.
+   Names other files may use: see the list at the top of shell.js. */
+:root {
+  color-scheme: light dark;
+  /* grounds: paper under a cool lamp, a breath of the logo green in them and no more */
+  --ground: #e4e7e6; --sheet: #fbfcfb; --lift: #fff; --raise: #f0f2f1; --sink: #eceeed;
+  --ink: #131716; --mute: #545c5a; --line: #e3e6e5; --line-2: #c1c8c5;
+  --lit-1: #f4f7f6; --lit-2: #dfe6e3; --lit-3: #d5dedb;   /* the light on the desk under the glass */
+  /* the edges the lamp makes: --edge on what is raised, --well inside what is sunk */
+  --edge: inset 0 1px 0 #fff, 0 0 0 .5px rgb(16 28 24 / .14); --well: inset 0 1px 2px rgb(16 28 24 / .1), inset 0 0 0 .5px rgb(16 28 24 / .1); --key: #fff;
+  /* one accent. --main is for words and marks, --fill is behind white words */
+  --main: #0d6b5c; --on-main: #fff; --fill: #0d6b5c; --fill-2: #0a5a4d; --on-fill: #fff; --soft: #d9ebe6; --mine: #d9ebe6;
+  /* states: amber needs you, the other two only say good or bad */
+  --ask: #7d4b00; --ask-soft: #fbeed4; --ask-line: #e4c284; --ask-dot: #f5b041;
+  --bad: #a02a2a; --bad-soft: #f9e6e4; --good: #17623e; --good-soft: #dceee3;
+  /* data */
+  --series: #00826a; --series-soft: rgb(0 130 106 / .15); --rule: #9cc4bb;
+  /* glass */
+  --glass: rgb(249 251 250 / .86); --glass-solid: #f6f8f7; --glass-edge: rgb(255 255 255 / .95); --glass-rim: rgb(16 28 24 / .12);
+  --glass-hover: rgb(16 28 24 / .07); --glass-mute: #465250; --glass-blur: blur(12px) saturate(1.7);
+  --shade-1: 0 1px 1px rgb(14 24 21 / .07), 0 2px 5px -1px rgb(14 24 21 / .1); --shade-2: 0 1px 2px rgb(14 24 21 / .08), 0 14px 32px -12px rgb(14 24 21 / .26); --shade-3: 0 2px 6px rgb(14 24 21 / .1), 0 34px 80px -18px rgb(14 24 21 / .42);
+  --scrim: rgb(14 24 21 / .3);
+  /* type: 13 table, 14 body, 15 talk, 16 section, 24 page, 30 one figure */
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --show: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --s-table: 13px; --s-body: 14px; --s-section: 16px; --s-talk: 15px; --s-page: 24px; --s-hero: 30px;
+  /* shape */
+  --r-work: 6px; --r-control: 8px; --r-lift: 12px; --r-glass: 16px;
+  /* motion */
+  --t-press: 120ms; --t-open: 220ms; --t-page: 360ms; --ease: cubic-bezier(.2, .7, .2, 1);
+  --spring: linear(0, .048, .158, .293, .429, .555, .664, .754, .825, .88, .921, .951, .972, .986, .995, 1, 1.003, 1.005, 1.005, 1.005, 1.004, 1.004, 1.003, 1.002, 1);
+  --bounce: linear(0, .086, .279, .502, .706, .868, .981, 1.048, 1.078, 1.083, 1.073, 1.055, 1.037, 1.021, 1.008, 1, .995, .993, .993, .994, .996, .997, .999, 1, 1);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lit-1: #232928; --lit-2: #161a19; --lit-3: #101413;
+    --ground: #0b0d0d; --sheet: #161918; --lift: #212524; --raise: #1e2221; --sink: #101312;
+    --ink: #eceeed; --mute: #a5adab; --line: #262b29; --line-2: #434a47;
+    --edge: inset 0 1px 0 rgb(255 255 255 / .09), inset 0 0 0 .5px rgb(255 255 255 / .06), 0 0 0 .5px rgb(0 0 0 / .6); --well: inset 0 1px 3px rgb(0 0 0 / .5), inset 0 0 0 .5px rgb(255 255 255 / .06); --key: #2b302e;
+    --main: #5cc9b2; --on-main: #04211b; --fill: #117564; --fill-2: #14836f; --on-fill: #fff; --soft: #1b322c; --mine: #1b3d34;
+    --ask: #f2c46c; --ask-soft: #2f2613; --ask-line: #63501f; --ask-dot: #f5b041; --bad: #f3a29a; --bad-soft: #3b1f1f; --good: #83d6aa; --good-soft: #17352a;
+    --series: #35a990; --series-soft: rgb(53 169 144 / .24); --rule: #35655a;
+    --glass: rgb(32 37 35 / .86); --glass-solid: #202523; --glass-edge: rgb(255 255 255 / .22); --glass-rim: rgb(255 255 255 / .09);
+    --glass-hover: rgb(255 255 255 / .08); --glass-mute: #b6bebb;
+    --shade-1: 0 1px 2px rgb(0 0 0 / .4); --shade-2: 0 12px 34px -8px rgb(0 0 0 / .6), 0 2px 6px rgb(0 0 0 / .3); --shade-3: 0 30px 90px -14px rgb(0 0 0 / .75), 0 4px 14px rgb(0 0 0 / .35);
+    --scrim: rgb(2 8 6 / .55);
+  }
+}
+@media (prefers-reduced-transparency: reduce) { :root { --glass: var(--glass-solid); --glass-blur: none; } }
+@media (prefers-contrast: more) {
+  :root { --glass: var(--glass-solid); --glass-blur: none; --mute: #24332f; --glass-mute: #24332f; --line: #7b8d87; --line-2: #3f504b; --glass-rim: #3f504b; --main: #06483d; --fill: #06483d; }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root { --mute: #d5e2de; --glass-mute: #d5e2de; --line: #6d847c; --line-2: #a9beb7; --glass-rim: #a9beb7; --main: #93ecd8; --fill: #0b5a4c; }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--ground); color: var(--ink); font: var(--s-body)/1.5 var(--sans); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+h1, h2, h3 { font-family: var(--show); font-weight: 600; text-wrap: balance; }
+:focus-visible { outline: 2px solid var(--main); outline-offset: 2px; }
+::selection { background: var(--soft); color: var(--ink); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.mute { color: var(--mute); } .small { font-size: var(--s-table); }
+* { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+
+/* ---- the tile: the logo, and the face of Netie ----
+   <span class="tile" data-state="still|listening|thinking|ready"> from Look.face(state) */
+.tile { position: relative; display: inline-block; flex: none; width: 28px; height: 28px; }
+.tile svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.tile__field { fill: #0d6b5c; } .tile__n { fill: #faf8f4; transform-box: fill-box; transform-origin: 50% 100%; transition: transform var(--t-page) var(--bounce), fill-opacity var(--t-open) linear; }
+.tile__light { fill: none; stroke: #fff; stroke-width: 60; stroke-dasharray: 120 640; stroke-dashoffset: 120; opacity: 0; transition: opacity var(--t-open) linear; }
+.tile__dot { fill: var(--ask-dot); transform-box: fill-box; transform-origin: 50% 50%; transform: scale(0); transition: transform var(--t-page) var(--bounce); }
+.tile[data-state="listening"] .tile__n { transform: scaleY(1.1); }
+.tile[data-state="thinking"] .tile__n { fill-opacity: .42; }
+.tile[data-state="thinking"] .tile__light { opacity: 1; animation: tile-light 1.5s cubic-bezier(.5, .1, .4, .95) infinite; }
+.tile[data-state="ready"] .tile__dot { transform: none; }
+@keyframes tile-light { from { stroke-dashoffset: 120; } to { stroke-dashoffset: -590; } }
+
+/* ---- helpers: painted blocks, lit from the left, so the right side is in shade. From Look.mate() ---- */
+.mate { --w: #6d7f8f; display: inline-block; flex: none; line-height: 0; } .mate svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.mate--brick { --w: #d8573c; } .mate--ochre { --w: #cf9014; } .mate--moss { --w: #6b9b34; } .mate--sky { --w: #2f94cc; } .mate--blue { --w: #5673e6; } .mate--violet { --w: #9163e2; } .mate--rose { --w: #d5549c; } .mate--clay { --w: #ad7650; } .mate--slate { --w: #73879a; } .mate--jade { --w: #23a07d; }
+.mate path { stroke-width: 2.4; stroke-linejoin: round; } .mate__front { fill: var(--w); stroke: var(--w); } .mate__side path { fill: color-mix(in srgb, var(--w) 58%, #0a0f0d); stroke: color-mix(in srgb, var(--w) 58%, #0a0f0d); } .mate .mate__mark { fill: color-mix(in srgb, var(--w) 58%, #0a0f0d); stroke: none; }
+.mate__eye { fill: #fffdf8; } .mate__pupil { fill: #17120f; } .mate .mate__smile { fill: none; stroke: #17120f; stroke-width: 2.8; stroke-linecap: round; opacity: 0; } .mate__dot { fill: var(--ask-dot); stroke: var(--sheet); stroke-width: 2.4; transform-box: fill-box; transform-origin: 50% 50%; transform: scale(0); transition: transform var(--t-page) var(--bounce); }
+.mate__pupil { transition: transform var(--t-open) var(--spring); } .mate[data-look="right"] .mate__pupil { transform: translate(1.1px, 0); } .mate[data-look="left"] .mate__pupil { transform: translate(-1.1px, 0); } .mate[data-look="up"] .mate__pupil { transform: translate(.4px, -1.9px); } .mate[data-look="down"] .mate__pupil { transform: translate(.3px, 1.9px); }
+.mate__lids { transform-box: fill-box; transform-origin: 50% 50%; animation: blink 7s infinite; } @keyframes blink { 0%, 97.4%, 100% { transform: none; } 98.6% { transform: scaleY(.1); } }
+.mate[data-state="working"] .mate__pupil { animation: at-work 3.4s infinite; } @keyframes at-work { 0%, 24% { transform: translate(-1.2px, 1.9px); } 30%, 54% { transform: translate(0, 1.9px); } 60%, 90% { transform: translate(1.2px, 1.9px); } 96%, 100% { transform: translate(-1.2px, 1.9px); } }
+.mate[data-state="waiting"] .mate__dot { transform: none; } .mate[data-state="waiting"] .mate__pupil { transform: translate(.8px, -1.9px); }
+.mate[data-state="done"] :is(.mate__eye, .mate__pupil) { opacity: 0; } .mate[data-state="done"] .mate__smile { opacity: 1; }
+.crowd { position: relative; display: inline-block; flex: none; } .crowd .mate { position: absolute; left: 0; bottom: 0; } .crowd .mate:first-child { left: auto; right: -8%; }
+/* the shelf they stand on: a board with the light on its edge and their shade on it */
+.shelf { display: flex; align-items: flex-end; justify-content: center; border-bottom: 3px solid color-mix(in srgb, var(--ink) 16%, var(--sheet)); } .shelf .mate, .shelf .tile, .shelf .crowd { margin-bottom: 0; } .shelf .mate svg { margin-bottom: -4%; }
+@media (prefers-contrast: more) { .btn, .leaf, .page { outline: 1px solid var(--line-2); } }
+
+/* ---- glass: only for what floats ---- */
+.glass { position: relative; background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border-radius: var(--r-glass); box-shadow: inset 0 0 0 1px var(--glass-rim), var(--shade-2); color: var(--ink); --mute: var(--glass-mute); }
+/* the inner light on the upper edge; it follows the pointer (--mx is set by shell.js) */
+.glass::before { content: ""; position: absolute; inset: 0; z-index: 1; padding: 1px; border-radius: inherit; pointer-events: none; background: radial-gradient(220px 90px at var(--mx, 24%) 0, var(--glass-edge), transparent 72%); -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+/* the rail and the bar have work moving under their very edge. There a blur runs out of picture and the
+   sharp words show through, so the blurred piece is made larger than the glass and cut to its shape */
+.glass--deep { isolation: isolate; background: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.glass--deep::after { content: ""; position: absolute; inset: -24px; z-index: -1; pointer-events: none; clip-path: inset(24px round var(--r-deep, 16px)); background: var(--deep, var(--glass)); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); transition: opacity var(--t-open); }
+@media (prefers-contrast: more) { .glass::before { display: none; } }
+
+/* the desk: one lamp above the upper left corner. It does not move */
+.field-light { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(70vmax 46vmax at 12% -14%, var(--lit-1), transparent 72%), linear-gradient(transparent 40%, var(--lit-3)); }
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) { .field-light { display: none; } }
+
+/* ---- buttons ---- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 32px; padding: 0 14px; border: 0; border-radius: var(--r-control); background: var(--key); box-shadow: var(--edge), var(--shade-1); color: var(--ink); font-size: var(--s-body); font-weight: 600; line-height: 1.2; text-decoration: none; white-space: nowrap; transition: background var(--t-press), box-shadow var(--t-press), transform var(--t-press) var(--ease); }
+.btn:hover { background: color-mix(in srgb, var(--key) 93%, var(--ink)); } .btn:active { transform: translateY(.5px) scale(.985); box-shadow: var(--edge); }
+.btn--main, a.btn--main { background: var(--fill); box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 0 0 .5px rgb(0 0 0 / .2), var(--shade-1); color: var(--on-fill); } .btn--main:hover { background: var(--fill-2); }
+.btn--bad { color: var(--bad); } .btn--ask, a.btn--ask { background: var(--ask-soft); box-shadow: inset 0 0 0 1px var(--ask-line); color: var(--ask); }
+.btn--quiet, .btn--quiet:active { background: none; box-shadow: none; } .btn--quiet:hover { background: var(--glass-hover); }
+.btn--small { min-height: 28px; padding: 0 10px; font-size: var(--s-table); }
+.btn:disabled { opacity: .5; cursor: default; transform: none; }
+.icon { flex: none; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-control); background: none; color: var(--mute); transition: background var(--t-press), color var(--t-press); }
+.icon:hover, .icon[aria-expanded="true"] { background: var(--raise); color: var(--ink); } .glass .icon:hover, .glass .btn--quiet:hover { background: var(--glass-hover); }
+.icon svg:not(.ico) { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; } .more .ico { stroke-width: 2.6; }
+select { appearance: none; background: linear-gradient(45deg, transparent 50%, var(--mute) 50%) right 14px center / 5px 5px no-repeat, linear-gradient(135deg, var(--mute) 50%, transparent 50%) right 9px center / 5px 5px no-repeat, var(--sheet) !important; padding-right: 26px !important; text-overflow: ellipsis; } select option { background: var(--sheet); color: var(--ink); }
+.ico { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+kbd { font: 500 12px/1 var(--sans); color: var(--mute); }
+
+/* ---- fields ---- */
+.input { width: 100%; min-height: 32px; padding: 5px 11px; border: 0; border-radius: var(--r-control); background: var(--sink); box-shadow: var(--well); color: var(--ink); transition: background var(--t-press), box-shadow var(--t-press); }
+.input:focus { outline: 0; background: var(--sheet); box-shadow: 0 0 0 1.5px var(--main), 0 0 0 4px var(--soft); }
+::placeholder { color: var(--mute); opacity: 1; }
+.check { appearance: none; flex: none; width: 16px; height: 16px; margin: 0; border: 1.5px solid var(--line-2); border-radius: 4px; background: var(--sheet); display: inline-grid; place-items: center; cursor: pointer; transition: background var(--t-press), border-color var(--t-press); }
+.check::after { content: ""; width: 8px; height: 4px; margin-top: -2px; border: solid var(--on-fill); border-width: 0 0 2px 2px; transform: rotate(-45deg) scale(0); transition: transform var(--t-press) var(--ease); }
+.check:hover { border-color: var(--mute); } .check:checked { background: var(--fill); border-color: var(--fill); } .check:checked::after { transform: rotate(-45deg); }
+
+/* ---- table and card ---- */
+.grid { width: 100%; border-collapse: collapse; font-size: var(--s-table); font-variant-numeric: tabular-nums; }
+.grid th { padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line-2); color: var(--mute); font-weight: 500; text-align: left; white-space: nowrap; }
+.grid td { padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); } .grid .num { text-align: right; }
+.grid tbody tr:hover { background: var(--raise); }
+.leaf { padding: 10px 12px; border-radius: var(--r-work); background: var(--lift); box-shadow: var(--edge), var(--shade-1); }
+/* a switch: on or off, at once */
+.flip { appearance: none; flex: none; position: relative; width: 36px; height: 21px; margin: 0; border-radius: 99px; background: var(--line-2); box-shadow: var(--well); cursor: pointer; transition: background var(--t-open); } .flip::after { content: ""; position: absolute; left: 2px; top: 2px; width: 17px; height: 17px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .35); transition: transform var(--t-open) var(--spring); } .flip:checked { background: var(--fill); } .flip:checked::after { transform: translateX(15px); } .flip:disabled { opacity: .5; cursor: default; }
+
+/* ---- menu ---- */
+.menu { position: fixed; inset: auto; z-index: 60; min-width: 208px; max-width: min(340px, calc(100vw - 16px)); max-height: min(70vh, 520px); margin: 0; padding: 5px; border: 0; overflow: auto; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--glass-rim), var(--shade-3); font-size: var(--s-body); transform-origin: var(--from, 0 0); opacity: 0; transform: scale(.96); transition: opacity var(--t-press) linear, transform var(--t-open) var(--spring); }
+.menu.is-open { opacity: 1; transform: none; }
+.menu__i { position: relative; z-index: 2; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--ink); text-align: left; }
+.menu__i > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .menu__i:focus { outline: 0; background: var(--fill); color: var(--on-fill); } .menu__i:focus kbd, .menu__i:focus .ico { color: inherit; }
+.menu__i i { flex: none; width: 16px; } .menu__i .dotmark { flex: none; width: 16px; height: 16px; color: var(--mute); } .menu__i:focus .dotmark { color: inherit; } .menu__i .ico { width: 16px; height: 16px; color: var(--mute); } .menu__i.is-bad { color: var(--bad); } .menu__i.is-bad:focus { background: var(--bad); color: var(--sheet); } .menu__i[aria-disabled="true"] { opacity: .5; }
+.menu hr { height: 1px; margin: 5px 10px; border: 0; background: var(--glass-rim); } .menu__t { margin: 0; padding: 7px 10px 4px; color: var(--mute); font-size: var(--s-table); }
+
+/* ---- sheet: a dialog, on the solid layer inside a glass frame ---- */
+.box { width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 40px); padding: 22px 24px; border: 0; border-radius: var(--r-glass); background: var(--lift); color: var(--ink); box-shadow: 0 0 0 1px var(--glass-rim), var(--shade-3); overflow: auto; }
+.box--wide { width: min(920px, calc(100vw - 24px)); } .box--side { width: min(460px, 100vw); height: calc(100dvh - 20px); max-height: none; margin: 10px 10px 10px auto; }
+.box::backdrop { background: var(--scrim); }
+.box[open] { opacity: 1; transform: none; } .box { opacity: 0; transform: translateY(6px) scale(.94); transform-origin: calc(var(--at-x, 50vw) - 50vw + 50%) calc(var(--at-y, 50vh) - 50vh + 50%); transition: opacity var(--t-press) linear, transform var(--t-open) var(--spring), overlay var(--t-open) allow-discrete, display var(--t-open) allow-discrete; } .box--side { transform: translateX(28px); }
+.box::backdrop { opacity: 0; transition: opacity var(--t-open) linear, overlay var(--t-open) allow-discrete, display var(--t-open) allow-discrete; } .box[open]::backdrop { opacity: 1; }
+@starting-style { .box[open] { opacity: 0; transform: translateY(6px) scale(.94); } .box--side[open] { transform: translateX(28px); } .box[open]::backdrop { opacity: 0; } }
+.box h2 { margin: 0 0 14px; font-size: 18px; line-height: 1.35; overflow-wrap: anywhere; }
+.box__do { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; } .box__do .far { margin-right: auto; }
+
+/* ---- said: one line after something was done ---- */
+.said { position: fixed; left: 50%; bottom: 26px; z-index: 70; display: flex; align-items: center; gap: 14px; max-width: min(560px, calc(100vw - 24px)); margin: 0; padding: 10px 10px 10px 16px; border: 0; border-radius: 12px; background: var(--ink); color: var(--sheet); font-size: var(--s-body); box-shadow: var(--shade-3); overflow-wrap: anywhere; translate: -50% 0; animation: said var(--t-open) var(--spring); }
+.said span { padding: 3px 6px 3px 0; } .said button { flex: none; min-height: 28px; padding: 0 11px; border: 0; border-radius: 7px; background: color-mix(in srgb, var(--sheet) 16%, transparent); font-weight: 600; } .said button:hover { background: color-mix(in srgb, var(--sheet) 28%, transparent); } .said button:focus-visible { outline-color: var(--sheet); }
+@keyframes said { from { opacity: 0; transform: translateY(14px); } }
+
+/* ---- skeleton: the shape of what is coming ---- */
+.bones { display: grid; gap: 0; } .bone { height: 12px; border-radius: 3px; background: var(--sink); animation: bone 1.4s ease-in-out infinite; } .bone--h { width: 34%; height: 22px; margin-bottom: 26px; }
+.bones__r { display: grid; grid-template-columns: 1.4fr 1fr .6fr; gap: 22px; padding: 14px 0; border-bottom: 1px solid var(--line); } .bones__r .bone:nth-child(2) { width: 70%; animation-delay: .1s; } .bones__r .bone:nth-child(3) { justify-self: end; width: 60%; animation-delay: .2s; }
+@keyframes bone { 50% { opacity: .5; } }
+
+/* ---- the bar of actions while things are selected ---- */
+.picked { position: fixed; left: 50%; bottom: 22px; z-index: 40; display: flex; align-items: center; gap: 4px; max-width: calc(100vw - 20px); padding: 6px; translate: -50% 0; animation: said var(--t-open) var(--spring); box-shadow: inset 0 0 0 1px var(--glass-rim), var(--shade-3); }
+.picked > b { padding: 0 12px 0 10px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ---- page to page ---- */
+/* the names are there only while a page changes: a named piece cannot blur what is behind it */
+html[data-go] .page { view-transition-name: page; } html[data-go] .rail { view-transition-name: rail; } html[data-go] .bar { view-transition-name: bar; } html[data-go] .dock { view-transition-name: dock; }
+::view-transition { pointer-events: none; }
+::view-transition-group(*) { animation-duration: var(--t-page); animation-timing-function: var(--spring); }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; } ::view-transition-old(root) { display: none; }
+::view-transition-group(page) { background: var(--sheet); border-radius: 14px; } ::view-transition-old(page) { animation: page-out 110ms linear both; } ::view-transition-new(page) { animation: page-in var(--t-open) 40ms linear both, page-near var(--t-page) var(--spring) both; }
+html[data-go="next"]::view-transition-new(page) { --from: 14px; } html[data-go="prev"]::view-transition-new(page) { --from: -14px; }
+/* a row opens into its record: the box grows, the words inside keep their size */
+::view-transition-group(grow) { overflow: clip; border-radius: 12px; background: var(--sheet); box-shadow: 0 0 0 1px var(--glass-rim), var(--shade-3); } ::view-transition-old(grow), ::view-transition-new(grow) { height: auto; width: auto; max-width: none; object-fit: none; object-position: 0 0; mix-blend-mode: normal; } ::view-transition-old(grow) { animation: page-out 90ms linear both; } ::view-transition-new(grow) { animation: page-in var(--t-open) 50ms linear both; }
+::view-transition-old(record), ::view-transition-new(record) { height: 100%; width: auto; }
+[data-record] { width: fit-content; max-width: 100%; }
+@keyframes page-out { to { opacity: 0; } } @keyframes page-in { from { opacity: 0; } } @keyframes page-near { from { transform: translateX(var(--from, 0)); } }
+
+@media (pointer: coarse), (max-width: 760px) { .btn { min-height: 44px; } .btn--small { min-height: 40px; } .icon { width: 44px; height: 44px; } .input { min-height: 44px; font-size: 16px; } .menu__i { min-height: 44px; } .check { width: 22px; height: 22px; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; transition-delay: 0s !important; }
+  .mate__lids, .mate .mate__pupil { animation: none !important; }
+  .tile[data-state="thinking"] .tile__light { animation: none !important; stroke-dasharray: none; opacity: .55; }
+}

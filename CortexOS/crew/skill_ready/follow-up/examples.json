@@ -1,0 +1,36 @@
+{
+ "order": 8,
+ "words": [
+  "follow up",
+  "follow-up",
+  "chase",
+  "remind",
+  "reminder",
+  "no answer",
+  "overdue",
+  "quiet",
+  "peringatan"
+ ],
+ "examples": [
+  {
+   "title": "Three quotes without an answer",
+   "ask": "Follow up on our open quotes. Today is 14 December 2026.",
+   "files": [
+    {
+     "name": "quotes.csv",
+     "text": "customer,quote,amount_rm,sent,last_word\nBrightleaf Florist,Q-114,1840.00,2026-11-24,Asked for a cheaper vase\nOldtown Books,Q-117,620.00,2026-12-01,No answer\nPier Nine Gym,Q-119,3975.00,2026-12-03,Said yes by phone on 10 December\n"
+    }
+   ]
+  },
+  {
+   "title": "One late invoice",
+   "ask": "Write a reminder for the late invoice, please.",
+   "files": [
+    {
+     "name": "invoice.txt",
+     "text": "Invoice INV-2207, RM 1,120.50, due 20 November 2026. Customer: Lowtide Cafe. Paid so far: nothing.\nLast mail from them, 25 November 2026: 'We pay after the holiday week.'\n"
+    }
+   ]
+  }
+ ]
+}

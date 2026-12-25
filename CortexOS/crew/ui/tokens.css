@@ -1,0 +1,27 @@
+/* Crew control and type scale. Values restated from Cortex #520
+   (control heights 24/28/32/36/48, touch 44, type 12/13/14/15/17).
+   Prefix --crew-*. Not a copy of an upstream file. Caption floor is 12px
+   so no control type sits below the 12px minimum. */
+
+:root {
+  --crew-control-h-xs: 24px;
+  --crew-control-h-sm: 28px;
+  --crew-control-h-default: 32px;
+  --crew-control-h-lg: 36px;
+  --crew-control-h-xl: 48px;
+  --crew-touch-target: 44px;
+  --crew-radius: 6px;
+  --crew-type-caption: 12px;
+  --crew-type-label: 12px;
+  --crew-type-body-sm: 13px;
+  --crew-type-body: 14px;
+  --crew-type-body-lg: 15px;
+  --crew-type-h3: 17px;
+  --crew-field-bg: #12141a;
+  --crew-field-ink: #e6e8ee;
+  --crew-field-line: #2c3140;
+  --crew-focus: #5ec4c9;
+  --crew-surface: #16181e;
+  --crew-surface-raised: #1c1f27;
+  --crew-surface-sunken: #12141a;
+}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -48,7 +49,7 @@ def parse_export(raw: str) -> list[dict[str, str]]:
     return _markdown_turns(text)
 
 
-def _cursor_jsonl(text: str) -> list[dict[str, str]]:
+def _cursor_jsonl(text: str, most: int = 8000) -> list[dict[str, str]]:
     """Cursor agent-transcript jsonl (role + message.content text parts)."""
     lines = text.splitlines()
     if not any('"message"' in ln and '"role"' in ln for ln in lines[:8]):
@@ -80,7 +81,7 @@ def _cursor_jsonl(text: str) -> list[dict[str, str]]:
                     parts.append(str(block.get("text") or ""))
         body = "\n".join(p for p in parts if p).strip()
         if body:
-            turns.append({"role": role, "content": body[:8000]})
+            turns.append({"role": role, "content": body[:most]})
     return turns
 
 
@@ -255,3 +256,151 @@ def ingest_readable(
         "skipped": skipped,
         "appdata_blocked": True,
     }
+
+
+# -- whole exports, one conversation at a time ---------------------------------------------------
+#
+# One shape for all of them: {"from", "title", "at", "turns": [{"role": "user" | "assistant", "content", "at"}]}.
+# Used by past_read.py. Written from the published or commonly seen shape of each export; docs/COMPANY_APP_6.md and
+# the tests say which were never tried on a real one.
+
+CLAUDE, CHATGPT, GROK, CURSOR, MARKDOWN = "Claude", "ChatGPT", "Grok", "Cursor", "Markdown"
+_ME = {"human", "user", "me", "you"}
+_AI = {"assistant", "ai", "bot", "grok", "claude", "chatgpt", "model"}
+_ROLE_LINE = re.compile(r"^(?:#{1,4}\s*|\*\*|__)?\s*(user|human|me|you|assistant|claude|chatgpt|grok|ai|cursor)\s*(?:said)?\s*:?\s*(?:\*\*|__)?\s*:?\s*$", re.I)
+
+
+def when(value: Any) -> str:
+    """An export's time as an ISO text, or empty. Seconds, milliseconds, ISO, or Mongo's ``{"$date": ...}``."""
+    if isinstance(value, dict):
+        value = value.get("$date", value.get("$numberLong"))
+        if isinstance(value, dict):
+            value = value.get("$numberLong")
+    if isinstance(value, str) and re.fullmatch(r"\d{9,16}(?:\.\d+)?", value.strip()):
+        value = float(value)
+    try:
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            return datetime.fromtimestamp(value / 1000 if value > 1e11 else value, timezone.utc).isoformat(timespec="seconds")
+        if isinstance(value, str) and value.strip():
+            at = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")
+    except (ValueError, OverflowError, OSError):
+        pass
+    return ""
+
+
+def _role(value: Any) -> str:
+    said = str(value or "").strip().lower()
+    return "user" if said in _ME else "assistant" if said in _AI else ""
+
+
+def _texts(content: Any) -> str:
+    """The words of a message whose content is a text or a list of blocks. Thinking and tool calls are not words said."""
+    if isinstance(content, str):
+        return content.strip()
+    out = []
+    for block in content if isinstance(content, list) else []:
+        if isinstance(block, str):
+            out.append(block)
+        elif isinstance(block, dict) and block.get("type", "text") == "text" and isinstance(block.get("text"), str):
+            out.append(block["text"])
+    return "\n".join(x.strip() for x in out if x.strip())
+
+
+def _turn(role: str, content: str, at: str) -> dict[str, str]:
+    return {"role": role, "content": content, "at": at}
+
+
+def claude_conversation(row: dict[str, Any]) -> dict[str, Any]:
+    turns = []
+    for m in row.get("chat_messages") or []:
+        if not isinstance(m, dict) or not (role := _role(m.get("sender"))):
+            continue
+        at = when(m.get("created_at"))
+        if words := _texts(m.get("content")) or str(m.get("text") or "").strip():
+            turns.append(_turn(role, words, at))
+        for file in m.get("attachments") or []:  # what was pasted or added as a file, with its words
+            if isinstance(file, dict) and str(file.get("extracted_content") or "").strip():
+                turns.append({**_turn("file", str(file["extracted_content"]).strip(), at), "name": str(file.get("file_name") or "a file")})
+    return {"from": CLAUDE, "title": str(row.get("name") or ""), "at": when(row.get("updated_at") or row.get("created_at")), "turns": turns}
+
+
+def chatgpt_conversation(row: dict[str, Any]) -> dict[str, Any]:
+    """The branch the person had open last. Answers that were asked for again and left are not in it."""
+    tree = {str(k): v for k, v in (row.get("mapping") or {}).items() if isinstance(v, dict)}
+    leaf = str(row.get("current_node") or "")
+    if leaf not in tree:
+        ends = [k for k, v in tree.items() if not v.get("children")]
+        leaf = max(ends, key=lambda k: float((tree[k].get("message") or {}).get("create_time") or 0), default="")
+    line: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    while leaf in tree and leaf not in seen:  # a broken export can point back at itself
+        seen.add(leaf)
+        line.append(tree[leaf])
+        leaf = str(tree[leaf].get("parent") or "")
+    turns = []
+    for node in reversed(line):
+        m = node.get("message")
+        if not isinstance(m, dict) or (m.get("metadata") or {}).get("is_visually_hidden_from_conversation"):
+            continue
+        role, content = _role((m.get("author") or {}).get("role")), m.get("content") or {}
+        if not role or not isinstance(content, dict) or content.get("content_type") not in {"text", "multimodal_text"}:
+            continue
+        if words := "\n".join(p.strip() for p in content.get("parts") or [] if isinstance(p, str) and p.strip()):
+            turns.append(_turn(role, words, when(m.get("create_time"))))
+    return {"from": CHATGPT, "title": str(row.get("title") or ""), "at": when(row.get("update_time") or row.get("create_time")), "turns": turns}
+
+
+def grok_conversation(row: dict[str, Any]) -> dict[str, Any]:
+    head = row.get("conversation") if isinstance(row.get("conversation"), dict) else row
+    turns = []
+    for item in row.get("responses") or row.get("messages") or []:
+        m = item.get("response") if isinstance(item, dict) and isinstance(item.get("response"), dict) else item
+        if not isinstance(m, dict) or not (role := _role(m.get("sender") or m.get("role"))):
+            continue
+        if words := str(m.get("message") or "").strip() or _texts(m.get("content") or m.get("text")):
+            turns.append(_turn(role, words, when(m.get("create_time") or m.get("created_at"))))
+    assert isinstance(head, dict)
+    return {"from": GROK, "title": str(head.get("title") or ""), "at": when(head.get("modify_time") or head.get("create_time")), "turns": turns}
+
+
+def conversation(row: Any) -> dict[str, Any] | None:
+    """One conversation of an export, or nothing when it is not one."""
+    if not isinstance(row, dict):
+        return None
+    if isinstance(row.get("chat_messages"), list):
+        return claude_conversation(row)
+    if isinstance(row.get("mapping"), dict):
+        return chatgpt_conversation(row)
+    if isinstance(row.get("responses"), list) and (isinstance(row.get("conversation"), dict) or "title" in row):
+        return grok_conversation(row)
+    return None
+
+
+def cursor_conversation(text: str) -> dict[str, Any] | None:
+    turns = _cursor_jsonl(text, most=10_000_000)
+    return {"from": CURSOR, "title": "", "at": "", "turns": [_turn(t["role"], t["content"], "") for t in turns]} if turns else None
+
+
+def markdown_conversation(text: str) -> dict[str, Any] | None:
+    """A chat somebody saved as Markdown: both sides are named on lines of their own. Anything else is a document."""
+    turns: list[dict[str, str]] = []
+    head: list[str] = []
+    lines: list[str] | None = None
+    fenced = False
+    for line in text.splitlines():
+        fenced ^= line.lstrip().startswith("```")
+        found = None if fenced else _ROLE_LINE.match(line)
+        if found:
+            lines = []
+            turns.append(_turn(_role(found[1]) or "assistant", "", ""))
+        elif lines is None:
+            head.append(line)
+        else:
+            lines.append(line)
+            turns[-1]["content"] += line + "\n"
+    turns = [{**t, "content": t["content"].strip()} for t in turns if t["content"].strip()]
+    if {t["role"] for t in turns} != {"user", "assistant"}:
+        return None
+    title = next((x.lstrip("# ").strip() for x in head if x.strip()), "")
+    return {"from": MARKDOWN, "title": title, "at": "", "turns": turns}

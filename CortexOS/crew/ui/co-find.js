@@ -1,0 +1,58 @@
+"use strict";
+/* Ctrl K or Cmd K: find a record, a page, a helper or a file, or do something: "new deal 50 chairs", "make slides", "ask ...". */
+(() => {
+  const { h } = Co, box = document.getElementById("finder"); let run = 0, all = [], at = 0, timer, busy = false, wants = false;   /* Enter pressed before the answer is here waits for it */
+  const recent = [];
+  const open = (r) => { const i = recent.findIndex((x) => x.id === r.id); if (i >= 0) recent.splice(i, 1); recent.unshift(r); recent.length = Math.min(recent.length, 4); r.go(); };
+  const PAGES = [["today", "Home", "H"], ["messages", "Messages", "M"], ["messages/netie", "Netie", "N"], ["mail", "Mail"], ["calendar", "Calendar"], ["docs", "Docs"], ["tables", "Tables"], ["past", "Past work"], ["films", "Films"], ["north-star", "North star"], ["web", "Online"], ["skills", "Skills"], ["trail", "Jobs"], ["vault", "Vault"], ["customers", "Customers", "C"], ["deals", "Deals", "D"], ["plan", "Plan", "P"], ["tasks", "Tasks", "K"], ["numbers", "Numbers", "U"], ["setup", "Set up", "S"], ["activity", "Activity", "A"], ["care", "Care"]];
+  /* Every page in the menu is found by its name, also one that was added after this list was written. */
+  const menu = () => [...document.querySelectorAll("#rail a[data-page]")].map((a) => [a.dataset.page, a.querySelector("span")?.textContent.trim() || a.dataset.page]).filter(([p]) => !PAGES.some(([x]) => x === p));
+  const WORDS = { stock: "stock inventory shelves gudang", apps: "pages tools ship", flows: "workflow steps", computers: "browser", laptop: "my computer pointer" };
+  const places = () => [...PAGES, ...menu()].filter(([p]) => Co.pages[p.split("/")[0]]).map(([p, name, k]) => ({ group: "Go to", name, icon: p === "messages/netie" ? "netie" : p, words: WORDS[p], key: k && "G " + k, go: () => Co.go(p) }));
+
+  /* What can be done. "rest" is what was typed after the command, and goes into the form. */
+  const DO = [["New task", "tasks", "new task|task|add task|todo", (rest) => Co.act(() => { const t = Co.readDue(rest); return Co.taskForm(null, { title: t.title || undefined, due_on: t.due_on }); }), "N"], ["New deal", "deals", "new deal|deal|add deal", (rest) => Co.act(() => Co.dealForm(null, { title: rest || undefined }))], ["New customer", "customers", "new customer|customer|add customer", (rest) => Co.accountForm(null, { name: rest || undefined })],
+    ["Make slides", "file", "make slides|slides|deck|powerpoint|presentation", () => Co.act(() => Co.make("deck"))], ["Make a workbook", "file", "make a workbook|workbook|excel|spreadsheet", () => Co.act(() => Co.make("workbook"))], ["Bring in customers from your files", "setup", "bring in customers|import customers", () => Co.act(Co.bringIn)], ["Show the keys", "keys", "keys|shortcuts|keyboard|help", () => Look.showKeys(), "?"]];
+  function actions(q) {
+    const low = q.toLowerCase();
+    return DO.map(([name, icon, words, go, key]) => {
+      if (!q) return { group: "Do", name, icon, key, go: () => go("") };
+      const said = words.split("|").sort((a, b) => b.length - a.length).find((w) => low === w || low.startsWith(w + " ")), rest = said ? q.slice(said.length).trim() : "", takes = /^New/.test(name);
+      if (said && (!rest || takes)) return { group: "Do", name: rest ? `${name}: ${rest}` : name, icon, key: rest ? "" : key, first: true, go: () => go(rest) };
+      return score(name, low) > 0 || (low.length > 1 && words.split("|").some((w) => w.startsWith(low))) ? { group: "Do", name, icon, key, go: () => go("") } : null;
+    }).filter(Boolean);
+  }
+  /* 3 the start of the name, 2 the start of a word, 1 anywhere, 0 not at all. */
+  const score = (name, low) => { const n = String(name || "").toLowerCase(); return n.startsWith(low) ? 3 : n.includes(" " + low) ? 2 : n.includes(low) ? 1 : 0; };
+  const ask = (q) => ({ group: "Netie", name: q ? `Ask Netie: ${q.replace(/^ask( netie)?\s*/i, "") || "..."}` : "Ask Netie", netie: true, key: q ? "" : "Ctrl J", go: () => q ? Look.dock.open(q.replace(/^ask( netie)?\s*/i, "")) : Look.dock.open() });
+
+  function lit(name, low) { const i = low ? name.toLowerCase().indexOf(low) : -1; return i < 0 ? [name] : [name.slice(0, i), h("mark", {}, name.slice(i, i + low.length)), name.slice(i + low.length)]; }
+  function draw(list, out, input, note, low = "") {
+    all = list; at = Math.min(at, Math.max(0, all.length - 1)); let group = "";
+    out.replaceChildren(...all.flatMap((x, i) => { const row = h("div", { class: "finder__o", role: "option", id: "fo" + i, "aria-selected": String(i === at), onclick: () => choose(i), onpointermove: () => { if (at !== i) { at = i; paint(out, input); } } }, x.netie ? Look.face(Look.mood, { size: 18 }) : Look.icon(x.icon), h("span", {}, lit(x.name, low), x.more && h("small", {}, x.more)), x.key ? h("kbd", {}, x.key) : x.kind && h("em", {}, x.kind)); const top = x.group !== group && h("p", { class: "finder__g", role: "presentation" }, group = x.group); return top ? [top, row] : [row]; }), ...(note ? [h("p", { class: "finder__note", role: "status" }, note)] : []));
+    paint(out, input, true);
+  }
+  function paint(out, input, top) { [...out.querySelectorAll("[role=option]")].forEach((li, i) => { li.setAttribute("aria-selected", String(i === at)); if (i === at && !(top && !at)) li.scrollIntoView({ block: "nearest" }); }); if (all.length) input.setAttribute("aria-activedescendant", "fo" + at); else input.removeAttribute("aria-activedescendant"); }
+  function choose(i) { const x = all[i]; if (!x) return; box.close(); x.id ? open(x) : x.go(); }
+  async function search(q, out, input) {
+    const me = ++run, low = q.toLowerCase(), end_ = () => { busy = false; if (wants) { wants = false; choose(at); } }; at = 0;
+    if (!q) { busy = false; return draw([...recent.map((x) => ({ ...x, group: "Opened lately" })), ask(""), ...actions(""), ...places()], out, input); }
+    const acts = actions(q), first = acts.filter((x) => x.first), pages = places().filter((x) => score(x.name, low) || (low.length > 2 && score(x.words, low) > 1)), near = [...first, ...pages, ...acts.filter((x) => !x.first)], extra = Look.COMMANDS.flatMap((fn) => { try { return (fn(q) || []).map((x) => ({ group: "Do", ...x })); } catch { return []; } }), own = extra.filter((x) => !x.last), late = extra.filter((x) => x.last);   /* "last": a wider search comes under what was found, so Enter opens the record */
+    const wantsNetie = /^ask\b/i.test(q) || /\?$/.test(q), end = [...late, ask(q)], build = (found) => wantsNetie ? [end.at(-1), ...late, ...near, ...own, ...found] : [...near, ...own, ...found, ...end];
+    draw(build([]), out, input, "Searching your records", low); if (first.length || wantsNetie) end_();
+    const get = (k) => Co.list(k, { q, limit: 6 }).catch((e) => { if (e.status === 0) throw e; return []; });
+    try {
+      const [acc, people, deals, tasks, helpers, files] = await Promise.all([get("accounts"), get("people"), get("deals"), get("tasks"), Co.helpers(), Co.api("/outputs/files").then((x) => Co.rows(x, "files"), () => []), Co.accounts().catch(() => [])]); if (me !== run) return;
+      const found = [...acc.map((a) => ({ id: a.id, name: a.name, more: a.phone, kind: "Customer", icon: "customers", go: () => Co.go("customers/" + encodeURIComponent(a.id)) })), ...people.map((p) => ({ id: p.id, name: p.name, more: Co.nameOf(p.account_id), kind: "Person", icon: "person", go: () => Co.go("customers/" + encodeURIComponent(p.account_id)) })), ...deals.map((d) => ({ id: d.id, name: Co.title(d), more: [Co.nameOf(d.account_id), Co.money(d.amount, d.currency)].filter(Boolean).join(", "), kind: "Deal", icon: "deals", go: () => Co.act(async () => Co.dealForm(await Co.api("/company/deals/" + encodeURIComponent(d.id)))) })), ...tasks.map((t) => ({ id: t.id, name: Co.title(t), more: [Co.shortId(t), Co.word(Co.STATUS, t.status)].filter(Boolean).join(", "), kind: "Task", icon: "tasks", go: () => Co.act(async () => Co.taskForm(await Co.api("/company/tasks/" + encodeURIComponent(t.id)))) })),
+        ...helpers.filter((b) => score(b.name, low)).map((b) => ({ id: b.id, name: b.name, kind: "Helper", icon: Look.who(b, { size: 20 }), go: () => Co.go("messages/" + encodeURIComponent(b.id)) })), ...files.filter((f) => score(f.name, low)).slice(0, 5).map((f) => ({ id: f.id, name: f.name, kind: "File", icon: "file", go: () => { const a = h("a", { href: "/crew/outputs/files/" + encodeURIComponent(f.id), download: "" }); document.body.append(a); a.click(); a.remove(); } }))].map((x) => ({ ...x, group: "Your records" })).sort((a, b) => score(b.name, low) - score(a.name, low));
+      draw(build(found), out, input, near.length || own.length || found.length ? "" : `Nothing is called "${q}". Try part of a name, a short number such as T-12, or ask Netie.`, low); end_();
+    } catch (e) { if (me === run) { draw(build([]), out, input, e.message, low); busy = false; wants = false; } }
+  }
+  Co.find = () => {
+    if (box.open) return box.close(); if (document.querySelector("dialog[open]") || document.body.classList.contains("no-company")) return;
+    const out = h("div", { role: "listbox", id: "finderList", class: "finder__list", "aria-label": "Results" }), input = h("input", { type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "finderList", "aria-label": "Find or do something", placeholder: "Find a customer, or type what to do", autocomplete: "off", spellcheck: "false", oninput: () => { busy = true; wants = false; clearTimeout(timer); timer = setTimeout(() => search(input.value.trim(), out, input), 90); },
+      onkeydown: (e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (all.length) { at = (at + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length; paint(out, input); } } else if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (busy) wants = true; else choose(at); } } });
+    box.replaceChildren(h("div", { class: "finder__top" }, Look.icon("find"), input, h("button", { type: "button", class: "icon", "aria-label": "Close", onclick: () => box.close() }, Look.icon("close"))), out); const f = document.getElementById("railFind").getBoundingClientRect(), s = box.style, phone = innerWidth <= 760; s.setProperty("--fw", f.width + "px"); s.setProperty("--fy", Math.max(6, f.top - 6) + "px"); s.setProperty("--fl", (phone ? 8 : f.left) + "px"); search("", out, input); box.showModal(); input.focus();
+  };
+  box.addEventListener("click", (e) => { if (e.target === box) { const r = box.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) box.close(); } });
+})();

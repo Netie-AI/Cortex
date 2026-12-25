@@ -1,0 +1,44 @@
+{
+ "order": 11,
+ "words": [
+  "north star",
+  "goal",
+  "goals",
+  "direction",
+  "strategy",
+  "quarter",
+  "vision",
+  "hala tuju",
+  "roadmap"
+ ],
+ "examples": [
+  {
+   "title": "A bakery's year",
+   "ask": "Review our goals for November.",
+   "files": [
+    {
+     "name": "goals.txt",
+     "text": "We are the bakery people walk to.\nGoal 1: 900 walk-in customers a week by 31 December 2026.\nGoal 2: bread thrown away under 5% by 30 September 2026.\nGoal 3: one evening class a month from July 2026.\n"
+    },
+    {
+     "name": "november.txt",
+     "text": "Walk-in customers a week in November: 842. In October: 815.\nBread thrown away: 7%.\nClasses held since July: 2.\nBuilt a web shop, 60 hours. It serves none of the goals.\n"
+    }
+   ]
+  },
+  {
+   "title": "Goals without figures",
+   "ask": "How are we doing against our goals?",
+   "files": [
+    {
+     "name": "goals.txt",
+     "text": "We fix what others throw away.\nGoal: happier customers.\nGoal: 40 repairs a month by June 2027.\n"
+    },
+    {
+     "name": "notes.txt",
+     "text": "Repairs in November 2026: 33. We answered 12 reviews. Nobody counts happy customers.\n"
+    }
+   ]
+  }
+ ]
+}

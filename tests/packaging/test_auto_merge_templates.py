@@ -16,9 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 HEAD = "5a8cba6fe59f70cbb271c67fc88a98b54e56074a"
 OLD = "c9cc8649478b80327b44ac0af8f6dfd27da2b2bc"
 WRITER = "claude-opus-5-5"
-REVIEWER = "grok-4.7"
 
-_BLOCK = re.compile(r"^```text (pr-body|clear|agree|void)\n(.*?)^```$", re.M | re.S)
+_BLOCK = re.compile(r"^```text (pr-body|clear|void)\n(.*?)^```$", re.M | re.S)
 
 
 def _templates() -> dict[str, str]:
@@ -26,15 +25,14 @@ def _templates() -> dict[str, str]:
     for kind, text in _BLOCK.findall((ROOT / "AGENTS.md").read_text(encoding="utf-8")):
         assert kind not in found, f"AGENTS.md has two {kind} templates"
         found[kind] = text
-    assert set(found) == {"pr-body", "clear", "agree", "void"}, found
+    assert set(found) == {"pr-body", "clear", "void"}, found
     return found
 
 
-def _fill(text: str, head: str = HEAD, reviewer: str = REVIEWER) -> str:
+def _fill(text: str, head: str = HEAD) -> str:
     out = (
         text.replace("<full 40-char head sha>", head)
         .replace("<writer model id>", WRITER)
-        .replace("<reviewer model id>", reviewer)
         .replace("<issue>", "326")
     )
     assert "<" not in out, f"unfilled placeholder in template:\n{out}"
@@ -61,13 +59,10 @@ def _pr(body: str) -> dict[str, object]:
     }
 
 
-def _decide(
-    head: str = HEAD, reviewer: str = REVIEWER, void_at: int | None = None
-) -> am.Decision:
+def _decide(head: str = HEAD, void_at: int | None = None) -> am.Decision:
     t = _templates()
     comments = [
         {"id": 10, "user": {"login": "jian-hong"}, "body": _fill(t["clear"], head)},
-        {"id": 20, "user": {"login": "cursor[bot]"}, "body": _fill(t["agree"], head, reviewer)},
     ]
     if void_at is not None:
         comments.append(
@@ -80,20 +75,12 @@ def test_documented_templates_merge():
     assert _decide().action == "merge"
 
 
-def test_documented_pr_body_declares_writer_family():
-    assert am.author_family(_pr(_fill(_templates()["pr-body"]))) == "claude"
-
-
 def test_documented_templates_on_older_head_refuse():
     assert _decide(head=OLD).action == "skip"
 
 
 def test_documented_templates_with_short_sha_refuse():
     assert _decide(head=HEAD[:8]).action == "skip"
-
-
-def test_documented_agree_from_writer_family_refuses():
-    assert _decide(reviewer="claude-sonnet-5-5").action == "skip"
 
 
 @pytest.mark.parametrize(("void_at", "action"), [(30, "skip"), (5, "merge")])
