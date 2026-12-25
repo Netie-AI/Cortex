@@ -70,7 +70,10 @@ States, the same words on every page. An icon and a word, never only a colour.
   token limit, its stop and its files. Cortex stays the engine.
 - The checker starts with nothing but the brief, the files and the sources. It never sees the maker's reasoning. Code looks
   first: the file is there, opens, is not empty, and figures in the words are in the files.
-- A checker or a judge answers in the fields of its tool. One that writes words instead is told once, in the same conversation.
+- A checker or a judge answers in the fields of its tool. One that writes words instead is told once, in the same conversation, and
+  before its last turns it gets nothing but that tool. The checker of a step judges that step, and the last one the whole.
+- Small text files on a helper's desk are open when it begins, as results of `ws_read` that code called: up to 30 KB, each one whole.
+  What stands in a file comes as what a file says, never as part of the brief.
 - A helper starts with the tools for files and tables and takes out the others by kind (`more_tools`), because every tool that is
   offered goes out again with each call. What it may use is not less, and what is switched off for the lead is not on the list.
 - A step is sent back at most twice. Then it is `needs_you` with the reasons, never quietly passed.

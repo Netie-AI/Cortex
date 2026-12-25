@@ -219,7 +219,7 @@ def test_the_checker_of_a_part_judges_that_part_and_the_last_one_the_whole(shop:
 
 
 def test_after_three_tries_a_person_looks_and_their_yes_counts(shop: Shop) -> None:
-    job = shop.run("New prices for 2027. I am not sure about all of them.", "needs_you")
+    job = shop.run("New prices for 2027. I am not sure about all of them.", lambda j: [s["state"] for s in j["steps"]].count("needs_you") == 2)
     fits(job)
     read = one(job, "read")
     assert [t["check"]["state"] for t in read["tries"]] == ["sent_back", "sent_back", "unsure"]

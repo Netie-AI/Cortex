@@ -281,20 +281,28 @@ def again(*, reasons: Iterable[str] = (), notes: Iterable[Mapping[str, Any]] = (
     return "\n\n".join(parts) + "\n\nThe brief:\n" if parts else ""
 
 
+def to_read(step: Mapping[str, Any], there: Mapping[str, list[str]], before: Iterable[str]) -> tuple[list[str], list[str]]:
+    """(what a step works from, what else is on the desk), by the names that can be read: the files its brief names and those of the steps
+    before it. When it names none, all of them."""
+    known = set(before)
+    named = [n for n in there if n.casefold() in step["brief"].casefold() or n in known]
+    more = [n for n in there if named and n not in named]
+    return [one for n in named or there for one in there[n]], [one for n in more for one in there[n]]
+
+
 def brief_for(job: Mapping[str, Any], step: Mapping[str, Any], *, there: Mapping[str, list[str]], before: Mapping[str, str], way: str = "") -> str:
     """The brief a person can read in the plan, and under it what code knows: the files, what came before, and what to save.
 
     ``there``: each file on the desk with the names it can be read by. ``before``: what the steps it rests on made, with their titles.
     """
-    named = [n for n in there if n.casefold() in step["brief"].casefold() or n in before]
-    reads, more = named or list(there), [n for n in there if named and n not in named]
+    reads, more = to_read(step, there, before)
     lines = [step["brief"], ""]
     if before:
         lines.append("Made by the steps before this one: " + "; ".join(f"{name} ({title})" for name, title in before.items()) + ".")
     if reads:
-        lines.append("Read: " + ", ".join(one for n in reads for one in there[n]))
+        lines.append("Read: " + ", ".join(reads))
     if more:
-        lines.append("Also on your desk, if you need it: " + ", ".join(one for n in more for one in there[n]))
+        lines.append("Also on your desk, if you need it: " + ", ".join(more))
     tool = next((t for end, (t, _w) in MADE.items() if step["out"].endswith("." + end)), "")
     lines.append(f"Save: {step['out']}" + (f" (made with {tool}, under the name it gives)" if tool else ""))
     if way:
