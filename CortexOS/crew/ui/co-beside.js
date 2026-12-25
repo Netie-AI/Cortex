@@ -47,7 +47,7 @@
     }
     keep(path) {
       const text = h("input", { class: "input", maxlength: 600, "data-k": "keep", placeholder: "We never call before 10", "aria-label": "Something it should remember" });
-      return h("form", { class: "ms-keep", onsubmit: (e) => { e.preventDefault(); const t = text.value.trim(); if (t) Co.act(async () => { await post(path + "/remembers", { text: t }); text.value = ""; Co.said("It reads this before every job"); await this.load(); }); } }, text, h("button", { type: "submit", class: "btn" }, "Add"));
+      return h("form", { class: "ms-keep", onsubmit: (e) => { e.preventDefault(); const t = text.value.trim(); if (!t) return; const back = Co.sent(text); Co.act(async () => { try { await post(path + "/remembers", { text: t }); } catch (x) { back(); throw x; } Co.said("It reads this before every job"); await this.load(); }); } }, text, h("button", { type: "submit", class: "btn" }, "Add"));
     }
     async run(r, b) { b.disabled = true; await Co.act(async () => { await post(`/bots/${enc(this.id)}/routines/${r.id}/run`, {}); Co.said(`${r.name} runs now`); await this.chat.load(); if (narrow()) this.close(); }); b.disabled = false; }
     routine(r) {

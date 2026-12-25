@@ -257,6 +257,7 @@
   new MutationObserver(() => { const t = document.querySelector(".nt-top .switch"), a = t?.querySelector("[aria-current]"); if (a && t.scrollWidth > t.clientWidth && !t.dataset.set) { t.dataset.set = "1"; t.scrollLeft = a.offsetLeft - t.offsetLeft - 60; } }).observe(document.documentElement, { childList: true, subtree: true });
   const again = () => Co.refresh();
   const change = (fn, words) => Co.act(async () => { const r = await fn(); if (words) said(words); await again(); return r; });
+  const send = (box, fn, words) => { const text = box.value.trim(); if (!text) return; const back = Co.sent(box); change(() => fn(text).catch((x) => { back(); throw x; }), words); };
 
   const KIND = { fact: ["About the company", "Where the warehouse is, when you close, what you sell"], person: ["Who does what", "Ben looks after the stock"], word: ["Words you use", "PO means purchase order"], preference: ["How people like it", "Amounts in RM first"] };
   async function knownPage(el, r) {
@@ -270,7 +271,7 @@
         h("div", { class: "nt-k__do" }, past ? btn("Put back", () => change(() => post(`/known/${k.id}/undo`), "Put back"), { class: "btn--small btn--quiet" }) : [!k.private && !shaped && btn("Correct", fix, { class: "btn--small btn--quiet" }), btn("Take out", () => Co.act(async () => { await api("/netie/known/" + k.id, { method: "DELETE" }); said("Taken out", { text: "Undo", run: () => change(() => post(`/known/${k.id}/undo`)) }); await again(); }), { class: "btn--small btn--quiet" })]));
     };
     el.append(top("known"), h("div", { class: "nt-doc" }, Co.head("What Netie knows", "Everything here was said by a person. Correct it or take it out, and the next draft follows."),
-      h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); if (input.value.trim()) change(() => post("/known", { text: input.value.trim() }), "Netie will remember that"); } }, input, h("button", { type: "submit", class: "btn btn--main" }, "Remember")),
+      h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); send(input, (text) => post("/known", { text }), "Netie will remember that"); } }, input, h("button", { type: "submit", class: "btn btn--main" }, "Remember")),
       Object.entries(KIND).map(([k, [head, hint]]) => { const mine = all.filter((x) => x.kind === k); return h("section", { class: "part" }, h("h2", {}, head), mine.length ? h("ul", { class: "nt-list" }, mine.map(row)) : h("p", { class: "mute nt-hint" }, `Nothing yet. For example: ${hint}.`)); }),
       h("p", { class: "nt-end" }, h("button", { type: "button", class: "plain", onclick: () => Co.setFilter({ old: old ? "" : "1" }) }, old ? "Hide what was replaced" : "Show what was replaced"), now.length > 0 && h("span", { class: "mute" }, " Passwords, keys, health and private life are never kept."))));
   }
@@ -285,7 +286,7 @@
         lineMap(f.picture),
         p && h("div", { class: "nt-offer" }, h("h3", {}, "Your change"), h("ul", {}, p.changed.map((x) => h("li", {}, x))), h("div", { class: "acts" }, btn("Keep the change", () => keep(true), { class: "btn--main" }), btn("Leave it as it was", () => keep(false), { class: "btn--quiet" }))),
         f.preferences.length > 0 && h("p", { class: "nt-uses" }, "Learned from your answers: ", f.preferences.map((k, i) => [i > 0 && ", ", h("b", {}, k.text), ` (${date(k.at)})`])),
-        h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); if (words.value.trim()) Co.act(async () => { await post("/routines/" + f.id, { words: words.value.trim() }, "PATCH"); words.value = ""; await again(); }); } }, words, h("button", { type: "submit", class: "btn" }, "Change in words")),
+        h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); send(words, (text) => post("/routines/" + f.id, { words: text }, "PATCH")); } }, words, h("button", { type: "submit", class: "btn" }, "Change in words")),
         h("details", { class: "nt-past" }, h("summary", {}, `Version ${f.version} of ${f.versions.length}, ${f.runs.length ? Co.some(f.runs.length, "run") : "not run yet"}`),
           h("ul", { class: "nt-list" }, f.versions.map((v) => h("li", { class: "nt-k" }, h("div", {}, h("span", {}, `Version ${v.version}: ${v.changed.join(". ")}`), h("small", {}, `${name(v.by)}, ${date(v.at)}${v.state === "live" ? ". In use" : v.state === "refused" ? ". Not kept" : ""}`)), h("div", { class: "nt-k__do" }, v.state === "old" && btn("Use this one", () => change(() => post(`/routines/${f.id}/versions/${v.version}`, { yes: true }), "Back to version " + v.version), { class: "btn--small btn--quiet" }))))),
           f.runs.length > 0 && Co.table(["When", "Version", "Started", "Result"], f.runs.slice(0, 8).map((x) => [`${date(x.at)}, ${Co.clock(Co.stamp(x.at))}`, String(x.version), cap(x.why), { ready: "Shown", held: "Not shown, the check failed", failed: "Could not be prepared" }[x.result] || x.result]))));
@@ -319,7 +320,7 @@
       g.stopped.length > 0 && h("section", { class: "part" }, h("h2", {}, "Stopped after two times no"), h("ul", { class: "nt-list" }, g.stopped.map((s) => h("li", { class: "nt-k" }, h("div", {}, h("span", {}, s.title), h("small", {}, `${name(s.by)}, ${date(s.at)}`)), btn("Start again", () => put({ start_again: s.key }, "Netie may prepare this again"), { class: "btn--small" }))))),
       h("section", { class: "part" }, h("h2", {}, "Pages it reads each day"), h("p", { class: "mute part__note" }, "A supplier's price list or a list of tenders. You hear about it only when something on the page changed."),
         w.watches.length > 0 && h("ul", { class: "nt-list" }, w.watches.map((x) => h("li", { class: "nt-k" }, h("div", {}, h("span", {}, x.title), h("small", {}, x.problem ? "Could not be read: " + x.problem : `${x.url}. Read ${date(x.read_at)}`)), btn("Stop reading", () => change(() => api("/netie/watches/" + x.id, { method: "DELETE" }), "Netie does not read it any more"), { class: "btn--small btn--quiet" })))),
-        h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); if (url.value) change(() => post("/watches", { url: url.value }), "Netie reads it each morning"); } }, url, h("button", { type: "submit", class: "btn" }, "Read this page each day")))));
+        h("form", { class: "quick", onsubmit: (e) => { e.preventDefault(); send(url, (text) => post("/watches", { url: text }), "Netie reads it each morning"); } }, url, h("button", { type: "submit", class: "btn" }, "Read this page each day")))));
   }
 
   const PAGES = { known: knownPage, work: workPage, rules: rulesPage, limits: limitsPage };

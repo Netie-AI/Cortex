@@ -79,7 +79,8 @@ const Co = (() => {
   const some = (n, one, many = one + "s") => `${n.toLocaleString("en-GB")} ${n === 1 ? one : many}`;
   const sentence = (s) => { const t = String(s || "").replace(/[._]+/g, " ").trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
   const isHelper = (who) => /^helper:/.test(who || "");
-  const who = (w) => isHelper(w) ? w.slice(7) : w === "me" || w === "person" ? "You" : w || "";
+  /* "person" is whoever worked here before sign-in was on. Alone that is you; to a colleague it would be somebody else. */
+  const who = (w) => isHelper(w) ? w.slice(7) : w === "me" || (w === "person" && !Co.several) ? "You" : w === "person" ? "Somebody before sign-in" : w || "";
 
   /* ---- money: exact, and never added across currencies ---- */
   const SIGN = { MYR: "RM", SGD: "S$", USD: "US$", EUR: "EUR", GBP: "GBP" };
@@ -380,12 +381,27 @@ const Co = (() => {
   const from = () => { const at = () => { const r = route(); return r.page + "/" + r.id; }, was = at(); return (to, words) => at() === was ? go(to) : said(words, { text: "Open", run: () => go(to) }); };
   /* Pages of one thing that end with "What links here". */
   const hex = (kind) => (id) => /^[0-9a-f]{12}$/.test(id) ? kind + "/" + id : "", LINKED = { docs: hex("docs"), flows: hex("flows"), apps: hex("apps"), meetings: hex("meetings"), skills: (id) => /^[\w-]+$/.test(id) && id !== "new" ? "skills/" + id : "", films: (id) => /^[0-9a-f]{32}$/.test(id) ? "films/" + id : "", past: (id) => id.startsWith("doc/") ? "past/" + id.slice(4) : "" };
+  /* Words half written stay. What is sent leaves its box at once, so the next can be written while it is saved; the answer puts it
+     back when it was not saved, unless somebody has begun another. And a page that is drawn again hands on what stands in its boxes. */
+  const WORDS = 'textarea[data-k], input[data-k]:not([type="search"], [type="checkbox"], [type="radio"], [type="date"], [type="number"], [type="range"], [type="file"], [type="password"])', wrote = new WeakSet();
+  const put = (box, words) => { box.value = words; box.dispatchEvent(new Event("input")); };
+  function sent(box) {
+    const words = box.value, key = box.dataset.k; put(box, "");
+    return () => { const now = box.isConnected || !key ? box : document.querySelector(`[data-k="${CSS.escape(key)}"]`); if (now && !now.value) { put(now, words); wrote.add(now); } };
+  }
+  document.addEventListener("input", (e) => { if (e.target.matches?.(WORDS)) wrote.add(e.target); });
+  function handOn(from, to) {
+    for (const old of from.querySelectorAll(WORDS)) {
+      const now = old.value && wrote.has(old) && to.querySelector(`[data-k="${CSS.escape(old.dataset.k)}"]`);
+      if (now && now.matches(WORDS) && !now.value) { put(now, old.value); wrote.add(now); }
+    }
+  }
   let turn = 0, shown = "", last = { page: "", id: "" }, newest = null;
   /* Puts a finished page on screen. The same page keeps its place and focus and its rows glide; another page goes in, out or across.
      A page change waits for the next frame, so a page can be drawn again before the first one is in. The newest always wins. */
   function swap(inner, r, same) {
     newest = { inner, r }; const box = $("page"), top = box.scrollTop, was = same && box.contains(document.activeElement) ? document.activeElement : null, twin = was?.dataset.k && inner.querySelector(`[data-k="${CSS.escape(was.dataset.k)}"]`);
-    if (twin && /^(INPUT|TEXTAREA)$/.test(twin.tagName) && twin.dataset.k !== "quick") twin.value = was.value;
+    if (same) handOn(box, inner); if (twin && /^(INPUT|TEXTAREA)$/.test(twin.tagName)) twin.value = was.value;
     if (same) {
       Look.move(box, () => { box.replaceChildren(inner); box.scrollTop = top; }, "[data-m]");
       if (twin) { twin.focus({ preventScroll: true }); if (/^(search|text)$/.test(twin.type) && twin.tagName === "INPUT") { const n = twin.value.length; twin.setSelectionRange(n, n); } }
@@ -525,7 +541,7 @@ const Co = (() => {
   }
   /* Waits for a pause in typing. */
   const later = (fn, ms = 250) => { let t; return (e) => { clearTimeout(t); const v = e.target.value.trim(); t = setTimeout(() => fn(v), ms); }; };
-  return { myNetie, known: known_, details, h, add, svg, btn, link, api, later, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, address, from, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
+  return { myNetie, known: known_, details, h, add, svg, btn, link, api, later, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, address, from, sent, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
     set today(fn) { today = fn; }, set owners(v) { lastOwners = v; }, find: () => {} };
 })();
 addEventListener("DOMContentLoaded", () => Co.start());
