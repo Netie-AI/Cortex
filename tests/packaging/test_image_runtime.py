@@ -64,7 +64,7 @@ def test_ci_smoke_asserts_uid_1200_after_the_test_jobs() -> None:
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     smoke = _job(workflow, "image-smoke")
     publish = _job(workflow, "publish-image")
-    assert "needs: [lint-type-test, base-install, protected-paths]" in smoke
+    assert "needs: [lint-type-test, crew-tests, base-install, protected-paths]" in smoke
     assert "contents: read" in smoke
     assert "packages: write" not in smoke
     assert "ghcr.io/netie-ai/cortex" in smoke

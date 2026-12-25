@@ -1,0 +1,38 @@
+{
+ "order": 6,
+ "words": [
+  "slides",
+  "deck",
+  "presentation",
+  "powerpoint",
+  "slide",
+  "pembentangan",
+  "chart"
+ ],
+ "examples": [
+  {
+   "title": "Six months of repairs",
+   "ask": "Make slides for the landlord about our repair costs. We want a new roof.",
+   "files": [
+    {
+     "name": "repairs.csv",
+     "text": "month,roof_rm,other_rm\n2026-06,420.00,310.00\n2026-07,960.00,150.00\n2026-08,1210.00,280.00\n2026-09,1580.00,205.00\n2026-10,1990.00,260.00\n2026-11,2340.00,190.00\n"
+    },
+    {
+     "name": "note.txt",
+     "text": "Roof repairs since June: RM 8,500.00. All other repairs: RM 1,395.00. Offer for a new roof: RM 26,000.00, 4 December 2026.\n"
+    }
+   ]
+  },
+  {
+   "title": "A class for new staff",
+   "ask": "A few slides that show new staff how a return works, please.",
+   "files": [
+    {
+     "name": "returns.txt",
+     "text": "Returns, November 2026: 48 parcels came back. 29 were the wrong size, 11 were damaged, 8 had no reason.\nWe answer within 2 days. Money goes back within 7 days after the parcel is here.\n"
+    }
+   ]
+  }
+ ]
+}

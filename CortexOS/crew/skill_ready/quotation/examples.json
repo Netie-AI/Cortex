@@ -1,0 +1,49 @@
+{
+ "order": 5,
+ "words": [
+  "quotation",
+  "quote",
+  "sebut harga",
+  "offer",
+  "price for a customer",
+  "proposal"
+ ],
+ "examples": [
+  {
+   "title": "Shelves for a school",
+   "ask": "Write a quotation for the school. Their mail and our prices are in the files.",
+   "files": [
+    {
+     "name": "mail.txt",
+     "text": "From: office@hillschool.example, 8 December 2026\nWe need 12 shelves of 90 cm and brackets for all of them. Can you deliver to the side gate?\n"
+    },
+    {
+     "name": "price-list.csv",
+     "text": "item,price_rm,note\nShelf 90 cm,64.00,each\nBracket pair,8.50,one pair for each shelf\nDelivery in town,45.00,one trip\n"
+    },
+    {
+     "name": "worked-out.txt",
+     "text": "Shelves 12 x 64.00 = 768.00\nBrackets 12 x 8.50 = 102.00\nDelivery 45.00\nTotal 915.00, no tax\nOffers hold for 30 days. Payment 14 days after delivery.\n"
+    }
+   ]
+  },
+  {
+   "title": "Something we do not sell",
+   "ask": "They want an offer for this. Please write it.",
+   "files": [
+    {
+     "name": "mail.txt",
+     "text": "From: Lowtide Cafe, 9 December 2026. 3 round tables, 70 cm, and one parasol, please.\n"
+    },
+    {
+     "name": "price-list.csv",
+     "text": "item,price_rm\nRound table 70 cm,180.00\nRound table 90 cm,240.00\n"
+    },
+    {
+     "name": "worked-out.txt",
+     "text": "Tables 3 x 180.00 = 540.00\nWe do not sell parasols.\nOffers hold for 30 days.\n"
+    }
+   ]
+  }
+ ]
+}

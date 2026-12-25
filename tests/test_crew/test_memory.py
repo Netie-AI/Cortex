@@ -276,8 +276,13 @@ def test_collection_owner_and_scope_are_jailed(tmp_path: Path) -> None:
 
     collection_for(data, "s1", scope="user").remember("kept", "must survive", "yes")
     written = {p for p in tmp_path.rglob("*.md")}
-    roots = tmp_path / "crew" / "spaces" / "s1" / "collections" / "user" / "operator"
+    # user scope follows the user, not the space (HARNESS-02)
+    roots = tmp_path / "crew" / "users" / "operator" / "memory"
     assert written == {roots / "kept.md", roots / "INDEX.md", roots / "facts.md"}
+
+    collection_for(data, "s1", scope="run", owner="r1").remember("step", "run note", "x")
+    run_root = tmp_path / "crew" / "spaces" / "s1" / "collections" / "run" / "r1"
+    assert (run_root / "step.md").is_file()
 
 
 def test_export_markdown(tmp_path: Path) -> None:
@@ -317,6 +322,7 @@ def test_surviving_payloads_skip_missing_scopes_and_keep_facts_md(
     rows = surviving_payloads(data, sid)
     by_scope = {row["scope"]: row for row in rows}
     assert set(by_scope) == {"space", "user"}
+    assert by_scope["user"]["shared"] is True
     assert by_scope["space"]["file"] == "facts.md"
     assert by_scope["space"]["facts"][0]["body"] == "8020"
     assert by_scope["user"]["facts"][0]["body"] == "MYT"
@@ -324,6 +330,60 @@ def test_surviving_payloads_skip_missing_scopes_and_keep_facts_md(
     assert "run" not in by_scope
     assert (space.root / "facts.md").is_file()
     assert (user.root / "facts.md").is_file()
+
+
+def test_user_scope_fact_from_space_a_is_recalled_in_space_b(tmp_path: Path) -> None:
+    """HARNESS-02 accept: same user, different space, scope=user -> recalled."""
+    data = tmp_path / "crew"
+    in_a = collection_for(data, "space-a", scope="user", owner="jian")
+    in_a.remember("report-currency", "currency the founder reads reports in", "MYR, not USD")
+
+    # a fresh object for another space, as a new request would build it
+    in_b = collection_for(data, "space-b", scope="user", owner="jian")
+    recalled = in_b.recall("which currency for reports")
+    assert is_wrapped(recalled)
+    assert "MYR, not USD" in recalled
+    assert [f.name for f in in_b.list_facts()] == ["report-currency"]
+
+    # not leaked into space B's own memory, and not visible to another user
+    assert "MYR" not in collection_for(data, "space-b", scope="space").recall("currency")
+    other = collection_for(data, "space-b", scope="user", owner="someone-else")
+    assert "no memory matches" in other.recall("currency reports")
+    # run scope stays per space
+    collection_for(data, "space-a", scope="run", owner="r1").remember("n", "run note", "a")
+    assert collection_for(data, "space-b", scope="run", owner="r1").list_facts() == []
+
+
+def test_agent_scope_follows_the_agent_across_spaces(tmp_path: Path) -> None:
+    data = tmp_path / "crew"
+    collection_for(data, "space-a", scope="agent", owner="researcher").remember(
+        "style", "how researcher writes findings", "bullets with sources"
+    )
+    again = collection_for(data, "space-b", scope="agent", owner="researcher")
+    assert "bullets with sources" in again.recall("findings style")
+    assert collection_for(data, "space-b", scope="agent", owner="manager").list_facts() == []
+
+
+def test_legacy_per_space_user_facts_are_adopted_not_lost(tmp_path: Path) -> None:
+    """Facts written under the pre-HARNESS-02 layout move to the shared one."""
+    data = tmp_path / "crew"
+    legacy_root = data / "spaces" / "old" / "collections" / "user" / "operator"
+    legacy = CrewMemory(legacy_root, scope="user", owner="operator")
+    legacy.remember("tz", "founder timezone", "MYT")
+    legacy.remember("dup", "a clash", "legacy")
+    shared_root = data / "users" / "operator" / "memory"
+    CrewMemory(shared_root, scope="user", owner="operator").remember("dup", "a clash", "shared")
+
+    mem = collection_for(data, "old", scope="user")
+    by_name = {f.name: f.body for f in mem.list_facts()}
+    assert by_name == {"dup": "shared", "tz": "MYT"}
+    # adopted file is gone from the legacy dir; the clash stays there, visible
+    assert not (legacy_root / "tz.md").exists()
+    assert (legacy_root / "dup.md").is_file()
+    legacy_rows = [r for r in surviving_payloads(data, "old") if r.get("legacy")]
+    assert [r["facts"][0]["body"] for r in legacy_rows] == ["legacy"]
+    # and another space recalls the adopted fact
+    assert "MYT" in collection_for(data, "elsewhere", scope="user").recall("timezone")
 
 
 def test_the_module_opens_no_database() -> None:

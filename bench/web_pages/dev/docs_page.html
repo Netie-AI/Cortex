@@ -1,0 +1,4 @@
+<!doctype html><html><head><title>Upload a file - Example API</title></head><body><nav class="side"><ul><li><a href="/start">Getting started</a></li><li><a href="/auth">Sign requests</a></li><li><a href="/upload">Upload a file</a></li><li><a href="/errors">Errors</a></li></ul></nav>
+<main data-gold><h1>Upload a file</h1><p>Send the file as the body of a <code>PUT</code> request. A file can be up to 5 GB.</p><h2>Request</h2><pre><code>curl -X PUT https://api.example.com/v2/files/report.pdf \
+  -H "Authorization: Bearer $KEY" \
+  --data-binary @report.pdf</code></pre><h2>Answers</h2><table><tr><th>Code</th><th>Meaning</th></tr><tr><td>201</td><td>The file was stored</td></tr><tr><td>413</td><td>The file is too large</td></tr></table><h3>Limits</h3><ol><li>Ten uploads at once</li><li>One name for each file</li></ol></main></body></html>
