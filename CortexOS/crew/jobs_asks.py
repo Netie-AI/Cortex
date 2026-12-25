@@ -22,6 +22,7 @@ from CortexOS.crew import (
     campaign,
     computers,
     laptop,
+    pointer_hands,
     questions,
     team_room,
     trail,
@@ -45,6 +46,8 @@ WEB_OUT, COMPUTER_OUT = "web_out", "computer_out"
 LONG: Mapping[str, Any] = {"research": web_research, "web_collect": web_collect}
 LOOK_S = 1.0
 LET_GO = "The helper it was for was stopped."
+#: Steps on the person's own screen, each with a yes.
+ON_SCREEN = frozenset({"pointer_act", pointer_hands.DO})
 SAID_NO = "DENIED: the person said no, so nothing went out. Do not try other words for the same thing. Go on without it, and say what is missing because of it."
 
 
@@ -187,9 +190,26 @@ async def on_computer(run: Run, row: Mapping[str, Any], _name: str, args: dict[s
             try:
                 came = (await asyncio.to_thread(book.answer, ask["id"], yes, Person(ask["owner"] or ALONE, ALONE), held=True))["text"]
             except computers.ComputerError as exc:
-                yes, came = False, str(exc)
+                came = str(exc)
         text += f"\n{ask['hold']}: {'The person said yes.' if yes else 'There was no yes, so do not try it another way.'} {came}"
     return text
 
 
-__all__ = ["COMPUTER_OUT", "WEB_OUT", "on_computer", "online", "take_back"]
+# -- what came of it ------------------------------------------------------------------------------------------------
+
+
+def with_a_yes(crew: CrewApp, room: str, names: Iterable[str]) -> list[str]:
+    """What these helpers sent from a computer or did on a laptop, each with the yes of a person. From what is written down there and not
+    from their words: nothing else of a job goes out, so without this the end of it would say that nothing did."""
+    only = {_shown(n) for n in names}
+    out = [f"{_shown(s['helper'])} pressed {s['what']}. {s['result']}" for s in (computers.current().sent(room) if computers.ready() else []) if _shown(s["helper"]) in only]
+    for m in crew.store.list_messages(room, limit=100_000):
+        name, args = team_room._tool(m) if m["role"] == "tool" else ("", {})
+        if name not in ON_SCREEN or team_room._FAILED.match(str(m["content"] or "")) or _shown((crew.store.get_agent(m.get("agent_id") or "") or {}).get("name")) not in only:
+            continue
+        if steps := args.get("plain") or [team_room._step(s) for s in args.get("actions") or [] if isinstance(s, dict)]:
+            out.append(f"On the laptop: {'; '.join(str(x) for x in steps)}.")
+    return out
+
+
+__all__ = ["COMPUTER_OUT", "ON_SCREEN", "WEB_OUT", "on_computer", "online", "take_back", "with_a_yes"]

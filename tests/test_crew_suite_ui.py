@@ -443,7 +443,7 @@ def hand(world: World, who: Any, wait: bool = True, **query: str) -> Any:
     page.wrote = []
     page.on("request", lambda r: page.wrote.append((r.method, r.url)) if r.method != "GET" else None)
     page.route("**/co-jobs.js", lambda r: r.fulfill(body=BOX, content_type="text/javascript"))
-    page.goto(f"{world.base}/app#/jobs?{urlencode(query, quote_via=quote)}")
+    page.goto(f"{world.base}/app#/jobs?{urlencode(query, quote_via=quote)}", wait_until="domcontentloaded")  # what is said then stands for five seconds
     if wait:
         page.wait_for_function("() => window.got")
     return page
