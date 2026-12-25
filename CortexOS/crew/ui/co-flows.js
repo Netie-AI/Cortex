@@ -236,15 +236,20 @@
 
   /* ---- all work ---- */
   const WENT = { going: "Running now", asks: "Waits for you", waits: "Waits for a day", done: "Done", stopped: "Stopped on the way" };
-  let Q = "", all = null, more_ = 0;
+  let Q = "", all = null, more_ = 0, READY = null;
+  /* Which of the ready-made ones fit is worked out from the business data and can take seconds, so they come when they come: last on the page, where nothing moves away for them. */
+  function readyMade() {
+    const box = h("div", {}), put = () => box.replaceChildren(...(READY.length ? [Co.section(all.items.length ? "Ready-made" : "Start from one of these", "Each is only a sentence. Take one and change it.", h("ul", { class: "fw-list" }, READY.map((r) => h("li", {}, h("button", { type: "button", class: "fw-row", "data-row": "", onclick: act(async () => { const on = Co.from(), f = await post("", { say: r.say, name: r.name }); on("flows/" + f.id, `"${f.name}" is drawn`); }) }, strip(r.steps), h("span", { class: "fw-row__t" }, h("b", {}, r.name), h("small", {}, r.say)), h("span", { class: "fw-row__s" }, "Take it"))))))] : []));
+    if (READY) put(); else api("/flows/ready").then((r) => { READY = r.items; put(); }).catch(() => {}); return box;
+  }
   async function list(el) {
-    [all, more_] = [await api("/flows" + Co.qs({ q: Q, limit: 60 })), 60]; const ready = all.can_change ? await api("/flows/ready").then((r) => r.items).catch(() => []) : [];
+    [all, more_] = [await api("/flows" + Co.qs({ q: Q, limit: 60 })), 60];
     const form = all.can_change && sayBox({ big: true, label: "Say what should happen", hint: "Every Friday, look at late jobs and write one line to each customer", ok: "Draw it", go: async (text) => { const on = Co.from(), f = await asked("", { say: text }); on("flows/" + f.id, `"${f.name}" is drawn`); } });
     const kept = h("div", {}), rows = () => { const k = all.items.filter((x) => x.kept), d = all.items.filter((x) => !x.kept); kept.replaceChildren(...[(k.length > 0 || Q) && Co.section(["What this company does", all.total > 60 || Q ? "" : k.length].filter((x) => x !== ""), null, all.total > 12 || Q ? find() : null, k.length ? h("ul", { class: "fw-list" }, k.map(row)) : h("p", { class: "mute" }, "Nothing has those words.")), d.length > 0 && Co.section("Drawn, not kept yet", null, h("ul", { class: "fw-list" }, d.slice(0, 8).map(row))), all.total > all.items.length && btn(`Show more of ${all.total.toLocaleString("en-GB")}`, act(async () => { const got = await api("/flows" + Co.qs({ q: Q, offset: all.items.length, limit: 60 })); all.items.push(...got.items); rows(); }))].filter(Boolean)); };
     const find = () => h("input", { type: "search", class: "input fw-find", placeholder: "Find by name", "aria-label": "Find by name", value: Q, oninput: Co.later(async (v) => { Q = v; all = await api("/flows" + Co.qs({ q: Q, limit: 60 })); rows(); const f = kept.querySelector(".fw-find"); f?.focus(); f?.setSelectionRange(v.length, v.length); }) });
     rows();
     Co.add(el, [Co.head("Flows", "", link("Company map", "#/constructor", "btn")), form, all.needs_you.length > 0 && h("ul", { class: "fw-needs" }, all.needs_you.map((n) => h("li", {}, h("span", {}, h("b", {}, n.name), " asks: ", n.question), link(all.can_change ? "Answer" : "Look", "#/flows/" + n.flow, "btn btn--ask btn--small")))), kept,
-      ready.length > 0 && Co.section(all.items.length ? "Ready-made" : "Start from one of these", "Each is only a sentence. Take one and change it.", h("ul", { class: "fw-list" }, ready.map((r) => h("li", {}, h("button", { type: "button", class: "fw-row", "data-row": "", onclick: act(async () => { const f = await post("", { say: r.say, name: r.name }); Co.go("flows/" + f.id); }) }, strip(r.steps), h("span", { class: "fw-row__t" }, h("b", {}, r.name), h("small", {}, r.say)), h("span", { class: "fw-row__s" }, "Take it")))))),
+      all.can_change && readyMade(),
       !all.can_change && !all.items.length && Co.empty("No work is drawn yet", "Somebody who may change things can draw it here.")]);
   }
   function row(x) {

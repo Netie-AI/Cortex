@@ -258,10 +258,10 @@ def hash_password(password: str) -> str:
     return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${salt.hex()}${made.hex()}"
 
 
-@lru_cache(maxsize=1)
-def _nobodys_password() -> str:
-    """Checked when no such person exists, so both answers take the same time. Made once: it costs as much as a sign-in, and
-    many parts open the store only to read a name. On a small server that was two seconds for each look."""
+@lru_cache(maxsize=4)
+def _nobodys_password(*_cost: int) -> str:
+    """Checked when no such person exists, so both answers take the same time. Made once for each cost of a password, because it
+    costs as much as a sign-in, and many parts open the store only to read a name. On a small server that was two seconds for each look."""
     return hash_password(secrets.token_hex(16))
 
 
@@ -347,7 +347,7 @@ class SigninStore:
         self.slow = Slowdown()
         #: Goes up with every change here, so an open stream knows to look again.
         self.changes = 0
-        self._nobody = _nobodys_password()
+        self._nobody = _nobodys_password(SCRYPT_N, SCRYPT_R, SCRYPT_P)
         if not self.path.exists():
             self.dir.mkdir(parents=True, exist_ok=True)
             try:

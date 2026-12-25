@@ -151,6 +151,14 @@ class Screen:
         lines = [json.dumps([n, mine if path.endswith(f"/jobs/{job}") else {"alone": True}]) for n, (_p, path) in enumerate(parse_qsl(asked.query))]
         question.fulfill(status=200, content_type="application/x-ndjson", body="\n".join(lines) + "\n")
 
+    def box(self, selector: str) -> dict[str, float]:
+        """Where a thing stands. What is drawn again at this very moment stands nowhere, so it is asked again."""
+        for _ in range(100):
+            if found := self.page.locator(selector).bounding_box():
+                return dict(found)
+            self.page.wait_for_timeout(50)
+        raise AssertionError(f"{selector} is nowhere on the page")
+
     def finger(self, selector: str) -> None:
         """A touch where the thing stands now. ``page.tap`` scrolls the page before it touches, which no finger does."""
         box = self.page.locator(selector).bounding_box()
@@ -554,7 +562,8 @@ def test_a_step_is_moved_by_keys_and_by_hand(world: World, open_: Any) -> None:
     page.click("#said button:has-text('Undo')")
     s.until("() => document.querySelectorAll('.jb-wave')[0].querySelectorAll('.jb-st').length === 2")
     # by hand, with the mouse: the letter goes before all
-    grip, top = page.locator('[data-key="letter"] .jb-num').bounding_box(), page.locator('.jb-wave[data-wave="0"]').bounding_box()
+    s.quiet()
+    grip, top = s.box('[data-key="letter"] .jb-num'), s.box('.jb-wave[data-wave="0"]')
     page.mouse.move(grip["x"] + 12, grip["y"] + 12)
     page.mouse.down()
     page.mouse.move(grip["x"] + 40, grip["y"] - 60, steps=4)
@@ -564,8 +573,9 @@ def test_a_step_is_moved_by_keys_and_by_hand(world: World, open_: Any) -> None:
     page.mouse.up()
     s.until("() => document.querySelectorAll('.jb-wave').length === 3 && document.querySelector('.jb-st__t').textContent === 'A letter to our supplier'")
     # as quickly as a hand can, and in a browser that has drawn nothing meanwhile: what counts is where the hand let go
+    s.quiet()  # it is saved, and drawn as the server gave it back
     page.evaluate("() => { " + NO_FRAME + " }")
-    grip, low = page.locator('[data-key="letter"] .jb-num').bounding_box(), page.locator('.jb-wave[data-wave="2"]').bounding_box()
+    grip, low = s.box('[data-key="letter"] .jb-num'), s.box('.jb-wave[data-wave="2"]')
     page.mouse.move(grip["x"] + 12, grip["y"] + 12)
     page.mouse.down()
     page.mouse.move(grip["x"] + 30, grip["y"] + 30)
@@ -575,7 +585,8 @@ def test_a_step_is_moved_by_keys_and_by_hand(world: World, open_: Any) -> None:
     page.mouse.up()
     s.until("() => [...document.querySelectorAll('.jb-st__t')].at(-1).textContent === 'A letter to our supplier'")
     # and Escape puts it back
-    grip = page.locator('[data-key="table"] .jb-num').bounding_box()
+    s.quiet()
+    grip = s.box('[data-key="table"] .jb-num')
     sent = len(world.sent("plan"))
     page.mouse.move(grip["x"] + 12, grip["y"] + 12)
     page.mouse.down()
@@ -1152,6 +1163,7 @@ def test_the_job_stays_where_it_is_while_somebody_types_beside_it(world: World, 
             page.wait_for_selector(field)
         stands = page.locator(".jb-panel").bounding_box()["y"]
         page.evaluate("() => { document.querySelector('.jb-one').scrollTop = 90; }")
+        page.wait_for_selector(".jb-one.is-over")  # the page has heard of it: a hand is never quicker, a script is
         page.focus(field)
         page.keyboard.type("Make it bigger, use the colours of the shop, and write the second line so that it can be read from the back of the room. ")
         page.wait_for_timeout(150)
@@ -1471,7 +1483,7 @@ def test_two_hundred_jobs_are_a_page_and_not_a_wall(world: World, open_: Any) ->
     assert more.inner_text() == "Show 30 more"
     tops = page.evaluate("""async () => { const m = document.querySelector('.jb-group[data-lane="over"] .jb-more'), out = []; m.scrollIntoView({ block: 'center' });
       for (let i = 0; i < 15; i++) { out.push(Math.round(m.getBoundingClientRect().top)); await new Promise((r) => setTimeout(r, 40)); } return out; }""")
-    assert max(tops) - min(tops) < 160, f"after a jump to the end the cards on the way got another height, and the button went away under the finger: {tops}"
+    assert max(tops) - min(tops) < 20, f"after a jump to the end the cards on the way got another height, and the button went away under the finger: {tops}"
     more.click()
     s.until("() => document.querySelectorAll('.jb-group[data-lane=over] .jb-card').length === 40")
     page.fill('[data-k="jb-q"]', "row 137")
