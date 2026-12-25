@@ -78,10 +78,13 @@ States, the same words on every page. An icon and a word, never only a colour.
 ## The server (`jobs.py`, `jobs_plan.py`, `jobs_check.py`, `jobs_routes.py`, prefix `/crew/jobs`, store `jobs.db`)
 
 ```
-GET    /crew/jobs?state=&q=            {jobs: [Card], counts: {state: n}, read_at}
+GET    /crew/jobs?state=&q=&chat=      {jobs: [Card], counts: {state: n}, read_at}       chat: only those asked for in that chat
 POST   /crew/jobs                      {goal, mode: "team"|"race", files: [{name, path|url}], room, about, start: false} -> Job
+                                       room: the chat it is asked in, or "". path: a file of that chat. url: one of Files or a made file.
+                                       It comes back in `planning`; the plan follows with a bell. `start: true` is refused.
 GET    /crew/jobs/{id}                 Job
 PUT    /crew/jobs/{id}/plan            {seal, steps: [{key, title, brief, who, needs, out}]} -> Job       only in `plan`
+                                       who: a name, or the `who` that came. A new step may leave out key, who and out: they are made up
 POST   /crew/jobs/{id}/change          {text} -> Job       the plan changed in words, only in `plan`
 POST   /crew/jobs/{id}/start           {seal} -> Job
 POST   /crew/jobs/{id}/stop            -> Job
@@ -98,20 +101,23 @@ GET    /crew/jobs/events               a bell: event `job`, data {id, state}. Ne
 
 ```
 Job = {
-  id, title, goal, mode, state, room, private, seal,
+  id, title, goal, mode, state, room, chat, private, seal,
+                                                        room: where its files are, for /crew/bots/{room}/peek. Each job has one of its
+                                                        own, so two jobs of one chat run at the same time. chat: where it was asked, or ""
   now: "Stock checker is reading stock.csv",            one line, plain words, "" when nothing runs
-  why: "",                                              one line when failed or needs_you
+  why: "",                                              one line when failed or needs_you, or what a restart did
   by: {id, name}, lead: {id, name, face},
   made_at, started_at, ended_at, changed_at,            ISO times or null
   steps: [Step], progress: {done, all},
-  asks: [{kind: "question"|"approval", step, card}],    card as /crew/questions and team_room.ask_view give it
+  asks: [{kind: "question"|"approval", step, card}],    card as /crew/questions and team_room.ask_view give it. step "": the whole job
+  given: [File],                                        what came with it
   result: {words, files: [File], check: Check|null} | null,
   can: {edit, start, stop, notes, accept},
   cost: {tokens, seconds},
   kind: "job"|"campaign"|"video"|"team", open: "jobs/<id>"      what trail.py and team_room.py have is on the same board
 }
 Step = {
-  key, title, brief, out, needs: [key], wave,
+  key, title, brief, out, needs: [key], wave,           wave: 0 for the steps that begin at once
   who: {id, name, face}, state, now, why, started_at, ended_at,
   files: [File], picked: n|null,
   tries: [{n, who, state, words, files: [File], check: Check|null, started_at, ended_at}],
@@ -121,6 +127,9 @@ Step = {
 Check = {state: "passed"|"sent_back"|"unsure", by: {id, name, face}, looked: "12 figures, 2 files", reasons: ["..."], at}
 File = {name, kind, size, path|url, picture}            as helper_chat and outputs give them; previews come from /crew/bots/{room}/peek
 ```
+
+A result the last check is not sure about is `needs_you` with `can.accept`: accepting it is the person's word against the checker's.
+In a race the one step has a try by each helper; its `who` is the one that is picked. A comment with `step: ""` is about the words of the whole. A comment on a finished job opens it again.
 
 Helper tools (customer mode): `plan_job(title, goal, steps)` puts a plan before the person and gives back its number at once;
 `job_state(id)`. No tool starts, accepts, picks or passes: only a person does.
