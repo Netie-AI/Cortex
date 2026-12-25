@@ -28,7 +28,7 @@
         this.way, this.text, this.files, h("div", { class: "jb-box__r" }, tool("clip", "Add files", () => this.pick.click()), this.pick, this.mode, this.hint, this.go));
       this.fill();
     }
-    fill(focus = DRAFT.focus) { DRAFT.focus = false; this.text.value = DRAFT.text; this.mode.set(DRAFT.mode); this.draw(); requestAnimationFrame(() => { grow(this.text); if (focus) { this.text.focus(); this.text.setSelectionRange(DRAFT.text.length, DRAFT.text.length); } }); }
+    fill(focus = DRAFT.focus) { DRAFT.focus = false; this.text.value = DRAFT.text; this.mode.set(DRAFT.mode); this.draw(); once(this.el, () => { grow(this.text); if (focus) { this.text.focus(); this.text.setSelectionRange(DRAFT.text.length, DRAFT.text.length); } }); }
     add(files) { DRAFT.files.push(...files.map((f) => ({ name: f.name, file: f }))); this.draw(); this.text.focus(); }
     draw() {
       const w = DRAFT.way; this.way.replaceChildren(...(w ? [`From ${w.name}`, h("a", { href: w.url, target: "_blank", rel: "noopener noreferrer" }, "Back to it")] : []));
@@ -81,7 +81,7 @@
       const me = this.turns = (this.turns || 0) + 1, got = await api("/jobs" + Co.qs({ q: this.q, state: this.only })); if (me !== this.turns) return; kit.hear(got.read_at);
       this.total = Object.values(got.counts).reduce((n, x) => n + x, 0); this.jobs = new Map(got.jobs.map((j) => [j.id, j])); this.draw();
     }
-    start() { this.off = on((x) => this.heard(x)); this.beat = setInterval(() => { if (!doc.hidden) for (const { card } of this.li.values()) if (card.job && RUNS.includes(card.job.state)) put(card.time, stamp(card.job)); }, 20000); once(this.body, () => { if (this.shape === "board") this.first(); }); }
+    start() { this.box?.draw(); this.off = on((x) => this.heard(x)); this.beat = setInterval(() => { if (!doc.hidden) for (const { card } of this.li.values()) if (card.job && RUNS.includes(card.job.state)) put(card.time, stamp(card.job)); }, 20000); once(this.body, () => { if (this.shape === "board") this.first(); }); }
     end() { this.off?.(); clearInterval(this.beat); clearTimeout(this.soon); clearTimeout(this.rest); }
     async update(r) { if (r.q.has("new")) { handed(r); this.refill(); } await this.load(); }
     heard(x) { if (x.id) this.rung.add(x.id); else this.whole = true; clearTimeout(this.soon); this.soon = setTimeout(() => this.some().catch(() => {}), 220); }
@@ -107,7 +107,7 @@
       if (viewer()) return [Co.empty("No jobs yet", "What the helpers work on shows here.")];
       return [h("div", { class: "jb-none" }, h("p", { class: "mute" }, "You see the plan before anything starts."), h("div", { class: "ms-ideas" }, (IDEAS[Co.edition] || IDEAS.business).map((t) => h("button", { type: "button", "data-row": t, onclick: () => { DRAFT.text = t; this.box.fill(true); } }, t, icon("chev")))))];
     }
-    slot(k, name, el, more = {}) { const n = h("small"), ul = h("ul", { class: "jb-list", "aria-label": name }), rest = h("button", { type: "button", class: "btn btn--small btn--quiet jb-more", hidden: true, onclick: () => { this.cap.set(k, (this.cap.get(k) || STEP) + STEP); this.place(); } }); Co.add(el, [h("header", { class: "jb-h" }, h("h2", {}, name, " ", n), more.top), ul, more.none, rest]); this.boxes.set(k, { el, ul, n, rest, none: more.none, tab: more.tab }); return el; }
+    slot(k, name, el, more = {}) { const n = h("small"), ul = h("ul", { class: "jb-list", "aria-label": name }), rest = h("button", { type: "button", class: "btn btn--small btn--quiet jb-more", hidden: true, onclick: () => { this.cap.set(k, this.most(k) + STEP); this.place(); } }); Co.add(el, [h("header", { class: "jb-h" }, h("h2", {}, name, " ", n), more.top), ul, more.none, rest]); this.boxes.set(k, { el, ul, n, rest, none: more.none, tab: more.tab }); return el; }
     groups() { this.nothing = h("div", {}, Co.empty("No match", "No job fits.", btn("Clear", () => { this.find.value = ""; this.ask({ q: "", only: "" }); }))); return [this.flip, ...GROUPS.map(([k, name]) => this.slot(k, name, h("section", { class: "jb-group", "data-lane": k }))), this.nothing]; }
     lanes() {
       const lanes = h("div", { class: "jb-lanes", onscroll: () => this.swiped() }), tabs = h("div", { class: "jb-tabs", role: "group", "aria-label": "Columns" }); this.track = lanes;
@@ -119,9 +119,10 @@
     swiped() { clearTimeout(this.rest); this.rest = setTimeout(() => { const mid = this.track.scrollLeft + this.track.clientWidth / 2, near = [...this.boxes].map(([k, b]) => [k, Math.abs(b.el.offsetLeft - this.track.offsetLeft + b.el.offsetWidth / 2 - mid)]).sort((a, b) => a[1] - b[1])[0]; if (near) this.tabbed(near[0]); }, 90); }
     first() { const has = (k) => this.boxes.get(k)?.ul.childElementCount; this.show(["needs_you", "plan", "ready", "working", "checking"].find(has) || "plan", false); }
     sorted(k, xs) { const old = (a, b) => ms(a.changed_at) - ms(b.changed_at); return xs.sort(k === "you" || k === "needs_you" ? (a, b) => rank(a) - rank(b) || old(a, b) : k === "ready" ? old : k === "plan" ? (a, b) => rank(a) - rank(b) || old(a, b) : (a, b) => k === "run" || k === "working" ? ms(b.started_at || b.made_at) - ms(a.started_at || a.made_at) : -old(a, b)); }
+    most(k) { return this.cap.get(k) || (k === "over" && !this.only && !this.q ? 10 : STEP); }
     place() {
       const board = this.shape === "board", by = new Map([...this.boxes.keys()].map((k) => [k, []])); for (const j of this.jobs.values()) by.get((board ? lane : group)(j))?.push(j);
-      const want = new Map([...by].map(([k, xs]) => { const cap = this.cap.get(k) || (k === "over" && !this.only && !this.q ? 10 : STEP); return [k, { all: xs.length, now: this.sorted(k, xs).slice(0, cap).map((j) => this.item(j)) }]; }));
+      const want = new Map([...by].map(([k, xs]) => { const cap = this.most(k); return [k, { all: xs.length, now: this.sorted(k, xs).slice(0, cap).map((j) => this.item(j)) }]; }));
       const moved = [...want].some(([k, w]) => { const is = this.boxes.get(k).ul.children; return is.length !== w.now.length || w.now.some((el, i) => el !== is[i]); });
       const change = () => {
         for (const [k, w] of want) {
@@ -281,7 +282,7 @@
       const f = { title: h("input", { class: "input", value: s.title, maxlength: 120, required: true, placeholder: "What this step is", "data-k": "ed-title" }), brief: h("textarea", { class: "input", rows: 3, maxlength: 4000, required: true, value: s.brief, placeholder: "What to do, and what to look at", "data-k": "ed-brief", oninput: () => grow(f.brief, 360) }), out: h("input", { class: "input", value: s.out, maxlength: 120, placeholder: isNew ? "Netie picks a name" : "", "data-k": "ed-out" }) };
       const who = h("button", { type: "button", class: "btn jb-who", "data-k": "ed-who", onclick: (e) => this.whoMenu(e.currentTarget, v.who, (w) => { v.who = w; named(); }) }), named = () => who.replaceChildren(v.who ? face(v.who, 20) : icon("person"), h("span", {}, v.who?.name || (isNew ? "Netie picks" : "Netie"))); named();
       const others = this.steps.filter((x) => !bad.has(x.key)), err = h("p", { class: "err", role: "alert" }), row = (label, el) => h("label", { class: "jb-ed" }, h("span", {}, label), el);
-      const el = h("form", { class: "jb-st jb-st--open", "data-m": "s" + s.key, "data-key": s.key, "aria-label": isNew ? "New step" : `Edit: ${s.title}`, onkeydown: esc, onsubmit: (e) => { e.preventDefault(); this.done(); } }, row("Step", f.title), row("What to do", f.brief), h("div", { class: "jb-ed jb-ed--two" }, h("div", { class: "jb-ed" }, h("span", {}, "Who"), who), row("What comes out", f.out)),
+      const el = h("form", { class: "jb-st jb-st--open", "data-m": "s" + s.key, "data-key": s.key, novalidate: true, "aria-label": isNew ? "New step" : `Edit: ${s.title}`, onkeydown: esc, onsubmit: (e) => { e.preventDefault(); this.done(); } }, row("Step", f.title), row("What to do", f.brief), h("div", { class: "jb-ed jb-ed--two" }, h("div", { class: "jb-ed" }, h("span", {}, "Who"), who), row("What comes out", f.out)),
         others.length > 0 && h("div", { class: "jb-ed" }, h("span", {}, "Waits for"), h("div", { class: "jb-needs" }, others.map((x) => h("button", { type: "button", class: "jb-need", "aria-pressed": String(v.needs.has(x.key)), "data-k": "need-" + x.key, onclick: (e) => { const on_ = !v.needs.has(x.key); if (on_) v.needs.add(x.key); else v.needs.delete(x.key); e.currentTarget.setAttribute("aria-pressed", String(on_)); } }, icon("check"), x.title)))),
         err, h("div", { class: "acts" }, h("button", { type: "submit", class: "btn", "data-k": "ed-done" }, isNew ? "Add" : "Done"), btn("Cancel", () => this.close(true), { class: "btn--quiet" }), !isNew && this.steps.length > 1 && btn("Take out", () => { this.close(); this.drop(s.key); }, { class: "btn--quiet btn--bad far" })));
       this.kept = { key: s.key, el, f, v, err, s }; requestAnimationFrame(() => grow(f.brief, 360)); return el;
@@ -417,14 +418,14 @@
     /* Where each part stands. The steps come first while they run, and beside the result when it is there. */
     place(j) {
       const plan = ["planning", "plan"].includes(j.state), run = ["working", "checking", "waiting"].includes(j.state), has = !this.res.hidden, left = [this.told, this.asks, this.odd, ...(plan || !has || run ? [this.steps] : []), this.race, ...(has ? [this.res] : [])], right = plan ? [this.about] : [this.panel.el, ...(has && !run ? [this.steps] : []), this.about];
-      for (const [el, want] of [[this.left, left], [this.right, right]]) { const is = [...el.children]; if (is.length !== want.length || want.some((x, i) => x !== is[i])) el.replaceChildren(...want); } this.main.classList.toggle("is-plan", plan); this.main.classList.toggle("is-step", !!this.step && !this.panel.el.hidden);
+      const at_ = doc.activeElement; for (const [el, want] of [[this.left, left], [this.right, right]]) { const is = [...el.children]; if (is.length !== want.length || want.some((x, i) => x !== is[i])) el.replaceChildren(...want); } if (at_ !== doc.activeElement && this.main.contains(at_)) at_.focus({ preventScroll: true }); this.main.classList.toggle("is-plan", plan); this.main.classList.toggle("is-step", !!this.step && !this.panel.el.hidden);
     }
     keyed(el, items, key, make_) { const had = el.kept || new Map(), now = new Map(items.map((x) => [key(x), had.get(key(x)) || make_(x)])), want = [...now.values()]; el.kept = now; if (want.length !== el.children.length || want.some((x, i) => x !== el.children[i])) el.replaceChildren(...want); }
     told_(j) {
       part(this.about, [j.goal, j.given, j.by, j.made_at, j.title], () => [(j.goal && j.goal !== j.title || j.given?.length > 0) && [h("h3", {}, "Asked for"), h("p", { class: "jb-goal" }, j.goal), j.given?.length > 0 && h("div", { class: "jb-row__f" }, j.given.map((f) => chip(j.room, f, "")))], h("p", { class: "mute small" }, [j.by?.name && j.by.name !== "person" ? `Asked by ${j.by.name}` : "Asked", when(j.made_at) === "Now" ? "just now" : /min$/.test(when(j.made_at)) ? `${when(j.made_at)} ago` : when(j.made_at)].join(", "), j.private && ". Only you see it.")]);
     }
     ask(a) {
-      const s = this.job.steps.find((x) => x.key === a.step), w = s?.who || this.job.lead, then = (r) => this.answered(r), card = a.kind === "question" ? Co.questionCard(a.card, then) : Co.approvalCard(a.card, then);
+      const s = this.job.steps.find((x) => x.key === a.step), w = s?.who || this.job.lead, then = (r) => this.answered(r), card = viewer() ? h("div", { class: "ask-q" }, h("h3", {}, a.card.question || a.card.title), h("p", { class: "mute" }, "Waits for an answer")) : a.kind === "question" ? Co.questionCard(a.card, then) : Co.approvalCard(a.card, then);
       const el = h("div", { class: "jb-ask" }, h("p", { class: "jb-ask__w" }, face(w, 28, "waiting", "down"), h("b", {}, w?.name || "Netie"), s && h("span", {}, s.title)), card); el.press = card.press; return el;
     }
     async answered() { await this.load().catch(() => {}); this.offer(); }

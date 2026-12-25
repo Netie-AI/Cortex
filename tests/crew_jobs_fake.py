@@ -311,6 +311,7 @@ class Jobs:
             return s
         if back:
             s["tries"].append(self._try(1, who, made[:1], words, "sent_back", begun, [back]))
+            s["_back"] = ""  # it was sent back already
         last = {"done": "passed", "needs_you": "unsure" if odd else ""}.get(state, "")
         s["tries"].append(self._try(len(s["tries"]) + 1, who, made if last or state == "checking" else [], words if last else "", last, begun * .5, odd, s["_looked"]))
         if state in {"done", "checking"} or odd:
