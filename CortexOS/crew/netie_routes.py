@@ -283,8 +283,7 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
     netie_loop.configure(model, tell)
 
     def the_room() -> str:
-        rows = data.rooms(COMPANY_ROOM)
-        return str(rows[0]["id"]) if rows else data.make_room(NETIE, COMPANY_ROOM)
+        return data.the_room(COMPANY_ROOM, NETIE)
 
     def space_for(thread: str, me: Person) -> tuple[str, bool]:
         """The chat that is meant, and whether it is private. ``me`` is where this person is alone with Netie: a chat of their own,

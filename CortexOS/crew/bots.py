@@ -493,6 +493,13 @@ class BotStore:
     def make_room(self, title: str, room: str) -> str:
         return self._new_room(title, room=room)
 
+    def the_room(self, room: str, title: str) -> str:
+        """The one room under this mark, made when it is first asked for. The page asks for it several times at once, and a second one
+        would take what is said while the page stands in the first."""
+        with _OWN:
+            rows = self.rooms(room)
+            return str(rows[0]["id"]) if rows else self._new_room(title, room=room)
+
     def own_chat(self, person_id: str, title: str = "", *, make: bool = True) -> str:
         """The one chat a person has with Netie, made when it is first opened. Two windows that open it at once get the same."""
         with _OWN:

@@ -126,8 +126,7 @@ def build_skills_router(crew: CrewApp) -> APIRouter:
     def room_of(helper: str) -> str:
         """The chat a helper works in. Netie has one for the whole company."""
         if helper == NETIE:
-            rows = data.rooms(COMPANY_ROOM)
-            return str(rows[0]["id"]) if rows else data.make_room("Netie", COMPANY_ROOM)
+            return data.the_room(COMPANY_ROOM, "Netie")
         if helper not in spaces():
             raise SkillError("There is no helper with that address.", 404)
         return helper

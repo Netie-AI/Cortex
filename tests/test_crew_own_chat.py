@@ -10,6 +10,7 @@ import threading
 import time
 import zipfile
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ import httpx
 import pytest
 
 from CortexOS.crew import bots
+from CortexOS.crew.netie_brain import COMPANY_ROOM
 from CortexOS.crew.store import CrewStore
 from tests.crew_joined import Joined
 from tests.crew_netie_fake import call
@@ -330,3 +332,13 @@ def test_one_person_is_alone_with_netie_in_both(fresh: Joined, edition: str) -> 
     assert got.status_code == 409 and "pay.txt" not in app.ben.get("/crew/docs/files").text
     write(app, app.owner, "What do we pay Ben?", "4,200.", thread="me")
     assert said(room(app.owner, "me")) == ["What do we pay Ben?", "4,200."] and said(room(app.ben)) == ["Plan my week", "Here it is."]
+
+
+def test_the_first_look_makes_one_room_however_many_ask_at_once(fresh: Joined, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The page asks for the panel and for the chat in one packet. On a new copy each of the two made a room of its own: the page stood in
+    the one, and what was said went into the other."""
+    slowly = bots.BotStore._new_room
+    monkeypatch.setattr(bots.BotStore, "_new_room", lambda self, *a, **k: (time.sleep(0.3), slowly(self, *a, **k))[1])
+    with ThreadPoolExecutor(6) as pool:
+        got = list(pool.map(lambda i: ok(fresh.owner.get("/crew/netie/dock" if i % 2 else "/crew/netie/room")), range(6)))
+    assert len({g["space_id"] for g in got}) == 1 and len(bots.BotStore(fresh.crew.store).rooms(COMPANY_ROOM)) == 1
