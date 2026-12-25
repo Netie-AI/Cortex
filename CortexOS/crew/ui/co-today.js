@@ -238,9 +238,7 @@
     const goal = FIRST_JOB[Co.edition === "personal" ? "personal" : "business"]; b.disabled = true;
     try {
       const j = await api("/jobs", { json: { goal, mode: "team", files: [], about: "made-up", start: false } });
-      let card = null; try { card = Co.jobCard?.(j, {}) || null; } catch (e) { broke("the job card", e); }
-      out.replaceChildren(card || h("ol", { class: "first1__steps" }, (j.steps || []).map((x) => h("li", {}, x.who ? Look.who(x.who, { size: 24 }) : null, h("b", {}, x.title), h("small", { class: "mute" }, x.who?.name || "")))), h("p", { class: "mute small" }, "A checker who did not make it tries to prove it wrong."),
-        h("div", { class: "acts" }, j.can?.start && btn("Start", () => Co.act(async () => { await api(`/jobs/${enc(j.id)}/start`, { json: { seal: j.seal } }); firstKept.set({ job: "Started" }); Co.go("jobs/" + enc(j.id)); }), { class: "btn--main" }), link("Open job", "#/jobs/" + enc(j.id), "btn")));
+      firstKept.set({ job: "Planned" }); Co.go("jobs/" + enc(j.id));   /* its page shows the plan as it is written, who does what, and Start */
     } catch (e) {
       if (e.status === 0) throw e; b.disabled = false;
       out.replaceChildren(h("p", { class: "mute" }, e.status === 404 || e.status === 405 ? "Jobs cannot run in this copy yet." : e.message), h("div", { class: "acts" }, btn("Open Jobs", () => makeJob(goal))));

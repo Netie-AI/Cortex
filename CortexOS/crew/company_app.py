@@ -468,9 +468,9 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     from CortexOS.crew.netie_routes import build_netie_router
     from CortexOS.crew.outputs_routes import build_outputs_router
     from CortexOS.crew.past_routes import build_past_router
+    from CortexOS.crew.phone_push_routes import build_push_router
     from CortexOS.crew.plan_routes import build_plan_router
     from CortexOS.crew.stock_routes import build_stock_router
-    from CortexOS.crew.phone_push_routes import build_push_router
     from CortexOS.crew.suite import build_suite_router
     from CortexOS.crew.tables_routes import build_tables_router
     from CortexOS.crew.team_room import build_team_router

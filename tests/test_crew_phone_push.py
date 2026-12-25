@@ -149,7 +149,7 @@ def test_it_rings_once_for_each_thing_and_only_when_it_still_waits(app: Any, ser
     look.phones.look(5000.0, DAY)
     assert len(service.got) == 1, "somebody in front of the app has a moment to answer"
     assert look() == 1 and look() == 0 and look() == 0
-    kept.skip(second["id"]) if hasattr(kept, "skip") else kept._write("UPDATE questions SET state = 'skipped' WHERE id = ?", (second["id"],))
+    assert owner.post(f"/crew/questions/{second['id']}/answer", json={"skip": True}).status_code == 200
     ask(app, "One")
     ask(app, "Two")
     assert look() == 1, "two things at once ring once"
