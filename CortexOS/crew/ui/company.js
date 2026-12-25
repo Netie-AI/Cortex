@@ -374,6 +374,10 @@ const Co = (() => {
     const q = r.q.toString(); history.replaceState(null, "", `#/${r.page}${r.id ? "/" + encodeURIComponent(r.id) : ""}${q ? "?" + q : ""}`);
   }
   const setFilter = (change) => { setQuery(change); return refresh(); };
+  /* What comes late never takes back who has gone to another page meanwhile. ``address`` writes where one is, and says whether one is
+     still there. ``from`` is asked when something slow begins: it opens what came of it, or tells who left that it is ready. */
+  const address = (to) => { const there = route().page === to.split(/[/?]/)[0]; if (there) history.replaceState(null, "", "#/" + to); return there; };
+  const from = () => { const at = () => { const r = route(); return r.page + "/" + r.id; }, was = at(); return (to, words) => at() === was ? go(to) : said(words, { text: "Open", run: () => go(to) }); };
   /* Pages of one thing that end with "What links here". */
   const hex = (kind) => (id) => /^[0-9a-f]{12}$/.test(id) ? kind + "/" + id : "", LINKED = { docs: hex("docs"), flows: hex("flows"), apps: hex("apps"), meetings: hex("meetings"), skills: (id) => /^[\w-]+$/.test(id) && id !== "new" ? "skills/" + id : "", films: (id) => /^[0-9a-f]{32}$/.test(id) ? "films/" + id : "", past: (id) => id.startsWith("doc/") ? "past/" + id.slice(4) : "" };
   let turn = 0, shown = "", last = { page: "", id: "" }, newest = null;
@@ -519,7 +523,7 @@ const Co = (() => {
   }
   /* Waits for a pause in typing. */
   const later = (fn, ms = 250) => { let t; return (e) => { clearTimeout(t); const v = e.target.value.trim(); t = setTimeout(() => fn(v), ms); }; };
-  return { myNetie, details, h, add, svg, btn, link, api, later, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
+  return { myNetie, details, h, add, svg, btn, link, api, later, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, address, from, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
     set today(fn) { today = fn; }, set owners(v) { lastOwners = v; }, find: () => {} };
 })();
 addEventListener("DOMContentLoaded", () => Co.start());

@@ -745,9 +745,11 @@ def test_next_moves_only_who_is_still_there_when_the_answer_comes(world: World, 
         s.job("race", '[data-k="jb-yes"]')
         s.quiet()
     question.continue_()
-    page.wait_for_timeout(700)
-    went = page.evaluate("location.hash")
-    assert went == f"#/jobs/{world.made.unsure if stays else world.made.race}" and (stays or page.locator("#said").is_hidden())
+    if stays:
+        s.until("(id) => location.hash === '#/jobs/' + id", world.made.unsure)
+        return
+    page.wait_for_selector("#said:has-text('Next: Price list for 2027')")  # it is told, with a way there
+    assert page.evaluate("location.hash") == f"#/jobs/{world.made.race}" and page.inner_text(".jb-title") == "A line for the new shop window"
 
 
 def test_a_job_that_is_made_takes_nobody_along_who_went_elsewhere(world: World, open_: Any) -> None:

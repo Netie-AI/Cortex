@@ -6,7 +6,7 @@
    What a helper, a file or another app wrote goes in as text nodes only. */
 (() => {
   const { h, svg, btn, api } = Co, enc = encodeURIComponent, doc = document, $ = (id) => doc.getElementById(id), icon = Look.icon;
-  const { state: stateOf, line, on, make, WORD, kit } = Co.jobs, { phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, times, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, staying, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn } = kit;
+  const { state: stateOf, line, on, make, WORD, kit } = Co.jobs, { phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, times, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn } = kit;
   /* What needs a width or a scroll waits until the shell has put the page on the screen. */
   const once = (el, fn, tries = 240) => requestAnimationFrame(() => el.isConnected ? fn() : tries && once(el, fn, tries - 1));
 
@@ -36,11 +36,11 @@
       this.files.replaceChildren(...DRAFT.files.map((f, i) => h("button", { type: "button", class: "ms-chip", title: "Leave it out", "aria-label": `Leave out ${f.name}`, onclick: () => { DRAFT.files.splice(i, 1); this.draw(); } }, icon("file"), h("span", {}, f.name), icon("close"))));
     }
     async send() {
-      const goal = this.text.value.trim(); if (!goal) { this.text.focus(); return; } if (this.go.disabled) return; this.go.disabled = true; put(this.go, DRAFT.files.length ? "Adding files" : "Plan"); const lead = staying();
+      const goal = this.text.value.trim(); if (!goal) { this.text.focus(); return; } if (this.go.disabled) return; this.go.disabled = true; put(this.go, DRAFT.files.length ? "Adding files" : "Plan"); const lead = Co.from();
       await Co.act(async () => {
         for (const f of DRAFT.files) if (!f.url && !f.path) f.url = (await api("/docs/files" + Co.qs({ filename: f.name }), { method: "POST", body: f.file })).url;   /* they are kept with the files of the company, and the job is told where */
         const job = await api("/jobs", { json: { goal, mode: DRAFT.mode, files: DRAFT.files.map(({ name, url, path }) => path ? { name, path } : { name, url }), room: DRAFT.room, about: DRAFT.about, start: false } });
-        Object.assign(DRAFT, EMPTY()); lead(job.id, `${job.lead?.name || "Netie"} writes the plan`);
+        Object.assign(DRAFT, EMPTY()); lead("jobs/" + enc(job.id), `${job.lead?.name || "Netie"} writes the plan`);
       });
       this.go.disabled = false; put(this.go, "Plan");
     }

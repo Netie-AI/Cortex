@@ -114,10 +114,8 @@
 
   /* ---- a job as a card ---- */
   const at = (j) => "#/" + (j.open || "jobs/" + enc(j.id)), CHANGED = "The plan changed. This is the new one.", TOLD = new Map();
-  /* An answer takes a moment. It takes along who is still where the press was; who has gone somewhere else gets a line with a way there. */
-  const staying = () => { const from = location.hash; return (id, words) => { if (location.hash === from) Co.go("jobs/" + enc(id)); else Co.said(words, { text: "Open", run: () => Co.go("jobs/" + enc(id)) }); }; };
   /* A start is for the plan that was shown. When it is not that one any more, the job opens and shows the new one. */
-  async function begin(job, then) { const lead = staying(); try { then(await post(`${enc(job.id)}/start`, { seal: job.seal })); } catch (e) { if (e.status !== 409) throw e; TOLD.set(job.id, CHANGED); lead(job.id, CHANGED); } }
+  async function begin(job, then) { const lead = Co.from(); try { then(await post(`${enc(job.id)}/start`, { seal: job.seal })); } catch (e) { if (e.status !== 409) throw e; TOLD.set(job.id, CHANGED); lead("jobs/" + enc(job.id), CHANGED); } }
   const LIVE = new Set(); let deaf = null;
   function heard(x) {
     for (const c of [...LIVE]) { if (!c.el.isConnected) { if (Date.now() - c.born > 15000) LIVE.delete(c); } else if (x.id ? x.id === c.id : !["done", "stopped"].includes(c.job?.state)) c.load(); }
@@ -161,7 +159,7 @@
   function make(text = "", { files = [], mode = "team", room = "", about = "", way = null } = {}) { if (text || files.length) Object.assign(DRAFT, EMPTY(), { text: String(text).slice(0, 4000), files: files.map((f) => ({ ...f })), mode, room, about, way }); DRAFT.focus = true; if (!kit.here?.refill?.()) Co.go("jobs"); }
 
   /* here: what stands on the page of Jobs, the list or one job, while it is open */
-  const kit = { here: null, hear: (read_at) => { skew = ms(read_at) - Date.now(); }, phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, checks, times, tried, odd, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, staying, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn };
+  const kit = { here: null, hear: (read_at) => { skew = ms(read_at) - Date.now(); }, phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, checks, times, tried, odd, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn };
   Co.jobs = { state: stateOf, line, next, on, make, WORD, kit };
   for (const [k, t] of [["J", "The next one"], ["K", "The one before"], ["Enter", "Open it"], ["S", "Start"], ["A", "Answer"], ["C", "Comment"], ["B", "Board or list"]]) Look.key(k, t, null, "Jobs");
   /* The pages are fetched while nothing else happens, so the first press on Jobs does not wait for them. */
