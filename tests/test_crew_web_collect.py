@@ -107,15 +107,31 @@ def test_two_seconds_between_two_requests_whatever_they_are_for(web: Net, monkey
     assert min(gaps) >= 1.95 and max(gaps) < 4, gaps
 
 
+class _Turns(dict[str, float]):
+    """The pace's own book, and every turn it gave out, in order."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.given: list[float] = []
+
+    def __setitem__(self, host: str, at: float) -> None:
+        self.given.append(at)
+        super().__setitem__(host, at)
+
+
 def test_two_jobs_on_one_site_share_its_pause(web: Net, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(web_read, "GAP_S", 0.3)
     shop(web)
+    # The turn is the rule. When a request reaches the site also depends on how busy this machine is.
+    turns = _Turns()
+    monkeypatch.setattr(web_read.pace, "_last", turns)
     jobs = [web_collect.start(START, "product, price", 5, ME)["id"] for _ in range(2)]
     until(lambda: len(web.asked) >= 8)
+    asked, given = len(web.asked), list(turns.given)  # before the stop: a job that is told to stop does not wait
     for j in jobs:
         web_collect.stop(j, "person")
-    times = [t for t, _ in web.asked]
-    assert min(b - a for a, b in zip(times, times[1:], strict=False)) >= 0.25
+    assert asked <= len(given), "a request went out without its turn"
+    assert min(b - a for a, b in zip(given, given[1:], strict=False)) >= 0.299
 
 
 def test_a_site_that_asks_for_a_longer_pause_gets_it(web: Net) -> None:
