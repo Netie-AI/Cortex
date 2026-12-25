@@ -101,9 +101,9 @@
   class Log {
     /* older(): called when the person comes near the top. end(): the newest line is in sight */
     constructor({ cls, label, older, end }) {
-      Object.assign(this, { older, end, pinned: true, head: null, tail: null, fresh: 0, mark: null, back: null, waits: false, was: 0, high: 0, put_: -1 });
+      Object.assign(this, { older, end, pinned: true, head: null, tail: null, fresh: 0, mark: null, back: null, waits: false, was: 0, high: 0, sized: 0, put_: -1 });
       this.pad = h("i", { class: "say-pad", "aria-hidden": "true" }); this.in = h("div", { class: "say-in" }, this.pad);
-      this.box = h("div", { class: "say-log " + cls, role: "log", tabindex: "0", "aria-label": label, onscroll: () => this.moved(Math.abs(this.box.scrollTop - this.put_) < 1) }, this.in);
+      this.box = h("div", { class: "say-log " + cls, role: "log", tabindex: "0", "aria-label": label, onscroll: () => { if (this.box.clientHeight === this.sized) this.moved(Math.abs(this.box.scrollTop - this.put_) < 1); } }, this.in);   /* a paper that got another size was moved by that, and settle() comes next */
       this.down = h("button", { type: "button", class: "btn say-down", hidden: true, onclick: () => this.jump() });
       this.el = h("div", { class: "say-wrap" }, h("p", { class: "say-cut", role: "status" }, "No connection. Trying again."), this.box, this.down); this.eye = new ResizeObserver(() => this.settle()); this.eye.observe(this.in); this.eye.observe(this.box);
     }
@@ -119,23 +119,25 @@
       if (had && !box.contains(doc.activeElement)) this.box.focus({ preventScroll: true }); this.settle();
     }
     /* After a send your own words go to the top and the answer grows under them: nothing moves while words come in. */
-    lead(el) { const was = el.getBoundingClientRect().top; Object.assign(this, { head: el, tail: null, pinned: true, back: null, fresh: 0, waits: true }); this.settle(); this.glide(was - el.getBoundingClientRect().top); }
+    lead(el) { const was = el.getBoundingClientRect().top; Object.assign(this, { head: el, tail: null, pinned: true, back: null, fresh: 0, waits: true, tall: this.box.clientHeight }); this.settle(); this.glide(was - el.getBoundingClientRect().top); }
     swap(old, now) { if (this.head === old) this.head = now; if (this.tail === old) this.tail = now; }
     glide(by) { if (Math.abs(by) < 2 || Look.calm()) return; const most = this.box.clientHeight; this.in.animate([{ transform: `translateY(${Math.max(-most, Math.min(most, by))}px)` }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(.2,.7,.2,1)" }); }
     room() {
       if (this.head && !this.head.isConnected) { this.head = this.tail = null; this.pinned = true; } if (!this.head) { if (this.pad.style.height) this.pad.style.height = ""; return; }
       const foot = this.in.offsetHeight - this.pad.offsetTop - this.pad.offsetHeight + this.in.offsetTop, need = Math.floor(this.box.clientHeight - (this.pad.offsetTop - this.head.offsetTop) - GAP - foot);
       if (need > 0) { this.pad.style.height = need + "px"; return; }
-      this.pad.style.height = ""; this.to(this.head.offsetTop - GAP); this.mark = { el: this.head, top: this.head.offsetTop }; this.head = null; this.pinned = false;   /* longer than the screen: you read it from its first line, at your own pace */
+      this.pad.style.height = ""; if (this.box.clientHeight < this.tall - 40) return;   /* a keyboard took the room: the newest line stays in sight, and your words are at the top again when it is gone */
+      this.to(this.head.offsetTop - GAP); this.mark = { el: this.head, top: this.head.offsetTop, in: -GAP }; this.head = null; this.pinned = false;   /* longer than the screen: you read it from its first line, at your own pace */
     }
     settle() {
-      if (!this.box.clientHeight) return; const high = this.box.offsetTop; if (high !== this.high) { if (!this.pinned) this.to(this.box.scrollTop + high - this.high); this.high = high; } this.room();   /* a line came in over the paper: the words stay where they are */
+      const tall = this.box.clientHeight, other = tall !== this.sized; this.sized = tall; if (!tall) return; if (other && !this.pinned && this.mark?.el.isConnected) this.to(this.mark.el.offsetTop + this.mark.in);   /* a keyboard, a longer text in the box: the line you read stays at the top */
+      const high = this.box.offsetTop; if (high !== this.high) { if (!this.pinned) this.to(this.box.scrollTop + high - this.high); this.high = high; } this.room();   /* a line came in over the paper: the words stay where they are */
       if (this.pinned) { const from = this.tail?.isConnected && !this.head ? this.tail.offsetTop - GAP : Infinity; this.to(Math.min(this.last, from)); if (from < this.last - 48) { this.pinned = false; this.hold(); } }
       else if (this.mark?.el.isConnected) { const by = this.mark.el.offsetTop - this.mark.top; if (by) { this.to(this.box.scrollTop + by); this.mark.top += by; } }
       this.note();
     }
     /* The first line in sight, to come back to it when something above it grows. */
-    hold() { const top = this.box.scrollTop, kids = this.in.children; let a = 0, b = kids.length - 2; if (b < 0) { this.mark = null; return; } while (a < b) { const m = (a + b) >> 1; if (kids[m].offsetTop + kids[m].offsetHeight > top) b = m; else a = m + 1; } this.mark = { el: kids[a], top: kids[a].offsetTop }; }
+    hold() { const top = this.box.scrollTop, kids = this.in.children; let a = 0, b = kids.length - 2; if (b < 0) { this.mark = null; return; } while (a < b) { const m = (a + b) >> 1; if (kids[m].offsetTop + kids[m].offsetHeight > top) b = m; else a = m + 1; } this.mark = { el: kids[a], top: kids[a].offsetTop, in: top - kids[a].offsetTop }; }
     moved(own) {
       if (!own && this.box.scrollTop < this.was - 4) this.waits = false; this.was = this.box.scrollTop;   /* waits: sent something and stayed to read the answer */
       if (!own) { this.put_ = -1; this.pinned = this.atEnd(); } if (this.back && Math.abs(this.box.scrollTop - this.back.at) > 60) this.back = null; if (this.pinned) { this.fresh = 0; this.end?.(); } this.hold(); this.note();
@@ -152,7 +154,7 @@
     /* Something that waits for an answer and stands under what is in sight. */
     below() { const foot = this.box.getBoundingClientRect().bottom - 24, el = [...this.in.querySelectorAll(WAITS)].find((e) => e.getBoundingClientRect().top > foot); return el ? el.closest(".say-in > *") : null; }
     note() {
-      const ask = this.pinned ? null : this.below(), key = ask ? "ask" : this.back ? "back" : this.pinned ? "" : "new" + this.fresh; if (this.noted === key) return; this.noted = key; this.down.hidden = !key; if (!key) return;
+      const ask = this.pinned ? null : this.below(), key = this.box.clientHeight < 96 ? "" : ask ? "ask" : this.back ? "back" : this.pinned ? "" : "new" + this.fresh; if (this.noted === key) return; this.noted = key; this.down.hidden = !key; if (!key) return;
       const up = key === "back", words = ask ? "Needs you" : up ? "Back" : this.fresh ? `${this.fresh} new` : ""; this.down.classList.toggle("btn--ask", !!ask); this.down.classList.toggle("is-bare", !words); this.down.title = ask ? "Go to what waits for you" : up ? "Back to where you read" : "Go to the newest"; this.down.setAttribute("aria-label", words ? `${words}. ${this.down.title}` : this.down.title); this.down.replaceChildren(icon(up ? "upward" : "downward"), words);
     }
     /* A chat that is left keeps its place, and has it again when it comes back. */
@@ -217,9 +219,10 @@
 
   /* ---- the line under a message ---- */
   /* acts: {icon, text, run, on, cls}. With a mouse they come out when you point at the message; a finger has them behind the dots. */
+  const DAYS = new Map(), dayOf = (at) => { const d = Co.iso(at); if (!DAYS.has(d)) DAYS.set(d, Co.niceDay(d, true)); return DAYS.get(d); };   /* a browser takes long to write a date, and a talk has many */
   function foot(at, acts, el) {
     let picked = ""; const inside = () => { const s = getSelection(); return s && !s.isCollapsed && el.contains(s.anchorNode) ? String(s).trim() : ""; }, run = (a) => a.run(picked), items = () => acts().map((a) => ({ text: a.text, icon: a.icon, on: a.on || undefined, run: () => run(a) }));
-    const time = h("time", { title: at && Co.niceDay(Co.iso(at), true) }, Co.clock(at)), f = h("footer", { class: "say-foot", onpointerdown: () => { picked = inside(); } }, time,
+    const time = h("time", { title: at && dayOf(at) }, Co.clock(at)), f = h("footer", { class: "say-foot", onpointerdown: () => { picked = inside(); } }, time,
       h("span", { class: "say-acts" }, acts().filter((a) => a.icon && !a.far).map((a) => h("button", { type: "button", class: "icon " + (a.cls || ""), title: a.title || a.text, "aria-label": a.text, "aria-pressed": a.on === undefined ? null : String(!!a.on), onclick: () => run(a) }, icon(a.icon)))),
       h("button", { type: "button", class: "icon say-more", title: "More", "aria-label": "What you can do with this", "aria-haspopup": "menu", onclick: (e) => Look.menu(e.currentTarget, items()) }, icon("more")));
     el.menu = () => { picked = inside(); return items(); }; return f;
@@ -268,7 +271,8 @@
 
   /* ---- the box ---- */
   const MOST = 10 * 1048576, BOXES = new WeakMap(), size = (n) => n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`;
-  const fit = (t, most) => { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, most) + "px"; };
+  /* What stands around it keeps its place while it is measured. Without that the paper above moved with each letter, and lost its end. */
+  const fit = (t, most) => { const p = t.parentElement; if (p) p.style.minHeight = p.offsetHeight + "px"; t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, most) + "px"; if (p) p.style.minHeight = ""; };
   class Box {
     /* key: whose draft. send({text, files}). works(): a job runs. stop(). can(): lines for "/" and the plus. next: the Next above it. typed(text) */
     constructor(o) {
