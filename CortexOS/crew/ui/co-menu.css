@@ -42,8 +42,8 @@ body[data-edition="personal"] .nt-write textarea { font-size: 16px; }
   .rail a, .rail a:hover { background: none; box-shadow: none; } .rail a[aria-current], .rail a[aria-current] .ico { color: var(--main); } .rail__mark { display: none; }
   body[data-edition="personal"][data-page="messages"][data-chat="1"] > .rail { display: flex; } body.is-typing > .rail { display: none !important; }
   body[data-page] .bar { height: var(--bar); margin: 0; padding: env(safe-area-inset-top) 6px 0 16px; gap: 2px; border-radius: 0; }
-  body[data-page]:not([data-page="calendar"]) .bar.glass { background: var(--sheet) !important; box-shadow: none; } body[data-page] .bar.glass::before, body[data-page] .bar.glass::after { display: none; }
-  body[data-page]:not([data-page="calendar"]) .bar.glass.is-over { box-shadow: 0 1px 0 var(--line); }
+  body[data-page]:not([data-page="calendar"], :has(.ck-top)) .bar.glass { background: var(--sheet) !important; box-shadow: none; } body[data-page] .bar.glass::before, body[data-page] .bar.glass::after { display: none; }
+  body[data-page]:not([data-page="calendar"], :has(.ck-top)) .bar.glass.is-over { box-shadow: 0 1px 0 var(--line); }
   /* one title on every phone page: the same size, the same left edge (16 px) */
   body.has-title .bar__name, .side .side__top h1, .ms-list__top h1 { opacity: 1; transform: none; font-size: var(--s-page); font-weight: 600; letter-spacing: -.018em; } .bar__name { margin-right: auto; }
   .ms-chat--none .ms-hello { padding-inline: 16px; }

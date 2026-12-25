@@ -24,7 +24,7 @@
   /* ---- words: paragraphs, headings, lists, tables, quotes and code, built as nodes ---- */
   const LIST = /^(\s*)([-*\u2022]|\d{1,3}[.)])\s+/, ROW = /^\s*\|.*\|\s*$/, RULE = /^\s*\|[\s:|-]+\|\s*$/, HEAD = /^\s*#{1,6}\s+/, FENCE = /^\s*```/, QUOTE = /^\s*>\s?/, isNum = (v) => /^(?:[A-Z]{1,3}\s|RM|S?\$)?\s?-?[\d,]+(\.\d+)?%?$/.test(v) && /\d/.test(v);   /* INV-2257 is a name */
   function pieces(text, still) {
-    const say = (t) => Co.linked(t.replace(/`([^`]+)`/g, "$1"), { still }), bold = (s) => (still ? s.replace(/\*\*([^*]*)$/, "$1") : s).split(/\*\*([^*]+)\*\*/g).map((p, i) => i % 2 ? h("b", {}, say(p)) : say(p));
+    const say = (t) => Co.linked(t.replace(/`([^`]+)`/g, "$1"), { still }), bold = (s) => (still && s.split("**").length % 2 === 0 ? s.replace(/\*\*([^*]*)$/, "$1") : s).split(/\*\*([^*]+)\*\*/g).map((p, i) => i % 2 ? h("b", {}, say(p)) : say(p));
     const lines = String(text || "").replace(/\r/g, "").split("\n"), out = [], add = (from, to, make) => out.push({ src: lines.slice(from, to).join("\n"), make });
     for (let i = 0; i < lines.length;) {
       const l = lines[i], at = i;

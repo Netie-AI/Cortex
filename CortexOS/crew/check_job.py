@@ -121,7 +121,7 @@ def _broke(j: Mapping[str, Any], to: str) -> dict[str, Any]:
     titles, kept = _and(s["title"] for s in bad), any(s["state"] == "done" for s in j["steps"])
     will = [f"{titles} {'begins' if len(bad) == 1 else 'begin'} again, with a new helper{'' if len(bad) == 1 else ' each'}.", "What is done already stays." if kept else ""]
     return {
-        "result": [_asked(j), {"form": "steps", "title": "Not finished", "lines": lines, "numbered": False}], "team": [s["who"] for s in bad], "at": j["ended_at"] or j["changed_at"],
+        "result": [_asked(j), {"form": "steps", "title": "", "lines": lines, "numbered": False}], "team": [s["who"] for s in bad], "at": j["ended_at"] or j["changed_at"],
         "yes": _press("Try again", will, call(f"{to}/again"), after="It runs again."), "page": OPEN,
     }  # fmt: skip
 

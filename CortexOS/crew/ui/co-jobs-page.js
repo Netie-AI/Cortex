@@ -6,7 +6,7 @@
    What a helper, a file or another app wrote goes in as text nodes only. */
 (() => {
   const { h, svg, btn, api } = Co, enc = encodeURIComponent, doc = document, $ = (id) => doc.getElementById(id), icon = Look.icon;
-  const { state: stateOf, line, on, make, WORD, kit } = Co.jobs, { phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn } = kit;
+  const { state: stateOf, line, on, make, WORD, kit } = Co.jobs, { phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, times, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn } = kit;
   /* What needs a width or a scroll waits until the shell has put the page on the screen. */
   const once = (el, fn, tries = 240) => requestAnimationFrame(() => el.isConnected ? fn() : tries && once(el, fn, tries - 1));
 
@@ -228,7 +228,7 @@
   const ago = (t) => { const d = Co.stamp(t), n = Co.daysFrom(Co.iso(d)), w = when(t); return w === "Now" ? "just now" : Date.now() - d < 36e5 ? `${w} ago` : n === 0 ? `at ${w}` : n === -1 ? "yesterday" : `on ${w}`; };
 
   /* ---- the words of one step ---- */
-  const back = (s) => (s.tries || []).filter((t) => t.check?.state === "sent_back"), times = (n) => n === 1 ? "once" : n === 2 ? "twice" : `${n} times`;
+  const back = (s) => (s.tries || []).filter((t) => t.check?.state === "sent_back");
   function stepSays(s, j) {
     const c = last(s)?.check, ask = j.asks.some((a) => a.step === s.key), over = ["stopped", "failed", "done"].includes(j.state);
     if (s.state === "waiting" && s.why) return s.why; if (s.state === "waiting") { const names = s.needs.map((k) => j.steps.find((x) => x.key === k)).filter((x) => x && x.state !== "done").map((x) => x.title); return over ? "Not started" : names.length ? `Waits for ${and(names.map((t, i) => i ? low(t) : low(t)))}` : "Starts in a moment"; }
@@ -247,7 +247,7 @@
     put(s, j) {
       this.s = s; const n = back(s), race = j.mode === "race" && s.tries?.length > 1, at_ = s.state; this.mark.set(shown(s)); this.el.dataset.st = at_; put(this.a, s.title); put(this.who, race && !s.picked ? `${s.tries.length} try it` : s.who?.name || "Netie"); put(this.now, stepSays(s, j));
       part(this.face, [s.who?.id, s.who?.name], () => face(s.who, 32, DOES[at_], "down")); this.face.firstChild.set?.(isNetie(s.who) ? (at_ === "working" ? "thinking" : "still") : DOES[at_] || "still");
-      put(this.back, n.length && at_ !== "waiting" ? `Sent back ${times(n.length)}: ${low(n.at(-1).check.reasons[0] || "")}` : ""); part(this.files, [s.files.map((f) => [keyOf(f), f.size]), s.ended_at], () => s.files.map((f) => chip(j.room, f, s.ended_at))); this.tick(); this.el.classList.toggle("is-open", this.one.step === s.key); return this;
+      put(this.back, n.length && at_ !== "waiting" ? `Sent back ${times(n.length)}: ${n.at(-1).check.reasons[0] || ""}` : ""); part(this.files, [s.files.map((f) => [keyOf(f), f.size]), s.ended_at], () => s.files.map((f) => chip(j.room, f, s.ended_at))); this.tick(); this.el.classList.toggle("is-open", this.one.step === s.key); return this;
     }
     tick() { const s = this.s; put(this.time, s.started_at && s.state !== "waiting" ? since(s.started_at, s.ended_at) : ""); }
   }
@@ -445,7 +445,7 @@
     clock() { const j = this.job, end = j.steps.map((s) => s.ended_at || "").sort().at(-1) || j.ended_at; put(this.time, !j.started_at ? "" : end && !RUNS.includes(j.state) && j.state !== "needs_you" ? `Took ${since(j.started_at, end)}` : since(j.started_at)); }
     doubts(j) { const c = j.result?.check, out = j.steps.filter(doubt).map((s) => [s, doubt(s)]); return out.length || c?.state !== "unsure" || !j.can.accept ? out : [[null, c]]; }
     put(j, read = false) {
-      if (!read) this.pressed++; const was = this.job; this.job = j; if (j.state === "failed") seen.add(j); put(this.title, j.title).title = j.title; part(this.state, j.state, () => stateOf(j.state)); this.clock();
+      if (!read) this.pressed++; const was = this.job; this.job = j; if (j.state === "failed" && !seen.has(j)) { seen.add(j); Co.count(); } put(this.title, j.title).title = j.title; part(this.state, j.state, () => stateOf(j.state)); this.clock();
       put(this.now, j.state === "planning" ? `${j.lead?.name || "Netie"} writes the plan. Nothing has started.` : j.state === "plan" ? "Nothing has started yet." : j.state === "done" ? "Accepted" : j.state === "ready" || j.asks.length || this.doubts(j).length ? "" : says(j)); this.stop.hidden = !j.can.stop || j.state === "plan";
       part(this.line, j.steps.map((s) => [s.key, s.wave]), () => j.steps.length > 1 && (this.marks = line(j.steps))); if (this.marks && j.steps.length > 1) line(j.steps, this.marks);
       const mode = (x) => !x ? "" : ["planning", "plan"].includes(x.state) ? "plan" : "run", draw = () => {
@@ -474,10 +474,10 @@
     /* What the checker could not settle is settled here, by the person: it is fine, or it goes back. */
     doubtBox(s, c) {
       const next_ = () => this.offer(), files = s?.files || [], fine = () => s ? this.step_("pass", {}, "Kept as it is", s.key) : this.accept(), again = () => s ? this.step_("again", {}, "Sent back", s.key) : this.act("notes", { notes: [{ step: "", file: "", where: "", text: c.reasons.join(" ") }] }, "Sent back");
-      return h("section", { class: "jb-odd", "aria-label": "The checker is not sure" }, h("h3", {}, face(c.by, 28, "waiting"), h("span", {}, "Not sure"), h("small", {}, c.looked)), s && h("p", { class: "jb-odd__s" }, h("b", {}, s.title), files.map((f) => h("button", { type: "button", class: "plain", "data-k": "odd-" + keyOf(f), title: `Show ${f.name}`, onclick: () => this.shows(f) }, f.name))), h("ul", {}, c.reasons.map((t) => h("li", {}, t))), !viewer() && h("div", { class: "acts" }, btn("It is fine", (e) => this.once(e, fine, next_), { class: "btn--main" }), btn("Send back", (e) => this.once(e, again, next_))));
+      return kit.odd(c, s && h("p", { class: "jb-odd__s" }, h("b", {}, s.title), files.map((f) => h("button", { type: "button", class: "plain", "data-k": "odd-" + keyOf(f), title: `Show ${f.name}`, onclick: () => this.shows(f) }, f.name))), !viewer() && h("div", { class: "acts" }, btn("It is fine", (e) => this.once(e, fine, next_), { class: "btn--main" }), btn("Send back", (e) => this.once(e, again, next_))));
     }
     async once(e, fn, then) { const b = e.currentTarget.parentNode.querySelectorAll("button"); for (const x of b) x.disabled = true; try { await fn(); } finally { for (const x of b) x.disabled = false; } then?.(); }
-    checkLines(c, n) { return h("ul", { class: "jb-checks" }, c && c.state !== "sent_back" && h("li", { class: "is-" + c.state }, mark(c.state === "passed" ? "done" : "needs_you"), h("span", {}, h("b", {}, c.state === "passed" ? "Checked" : "Not sure"), " ", c.looked)), n.length > 0 && h("li", { class: "is-back" }, icon("undo"), h("span", {}, h("b", {}, `Sent back ${times(n.length)}`), n.length > 1 ? ", last: " : ": ", low(n.at(-1).check.reasons[0] || "")))); }
+    checkLines(c, n) { return kit.checks(c?.state === "sent_back" ? null : c, n.length, n.at(-1)?.check.reasons[0]); }
     result(j, odd) {
       const open = odd.map(([s]) => s).filter(Boolean), r = j.result || (open.length ? { words: open.length < 2 ? last(open[0])?.words : "", files: open.flatMap((s) => s.files), check: null } : null), plan = ["planning", "plan"].includes(j.state); this.res.hidden = !r || plan; if (this.res.hidden) return; const n = j.steps.flatMap(back), stamps = j.steps.map((x) => x.ended_at || "").sort().at(-1) || "";
       part(this.seen, [odd.length, r.check, n.map((t) => t.check.reasons)], () => !odd.length && (r.check || n.length > 0) && this.checkLines(r.check, n)); const same = j.mode === "race" && j.steps.some((x) => x.tries?.length > 1 && last(x)?.words === r.words); part(this.words, [r.words, same], () => r.words && !same && Co.rich(r.words)); this.paper.has = this.notes; this.paper.put(j.room, r.files, stamps); this.paper.marks(this.notes); this.res.classList.toggle("is-old", RUNS.includes(j.state));
@@ -486,7 +486,8 @@
     shows(f) { this.paper.choose(null); this.paper.open(f, this.paper.stamps); this.paper.el.scrollIntoView({ block: "start", behavior: Look.calm() ? "auto" : "smooth" }); }
     raced(j) {
       const s = j.mode === "race" && j.steps.find((x) => x.tries?.length > 1); this.race.hidden = !s; if (!s) return;
-      const fresh = part(this.race, [s.picked, s.why, s.tries, j.can.notes], () => [s.picked && h("p", { class: "jb-race__w" }, h("b", {}, `${s.tries.find((t) => t.n === s.picked)?.who?.name || "One"} was picked. `), s.why), h("div", { class: "jb-race", tabindex: "0", role: "group", "aria-label": `${s.tries.length} tries` }, s.tries.map((t) => { const is = t.n === s.picked, f = t.files[0]; return h("article", { class: "jb-try" + (is ? " is-picked" : ""), "aria-label": `Try ${t.n}, by ${t.who?.name}` }, h("header", {}, face(t.who, 28, t.state === "working" ? "working" : is ? "done" : "still"), h("b", {}, t.who?.name)), f ? h("button", { type: "button", class: "jb-try__p", "aria-label": `Open ${f.name}`, onclick: () => openFile(j.room, f, t.ended_at) }, f.picture ? h("img", { src: f.picture, alt: "" }) : Co.firstPage(j.room, { ...f, at: t.ended_at })) : h("div", { class: "jb-try__p is-coming" }, stateOf(t.state)), h("p", {}, t.words), t.check && h("small", {}, checked(t.check)), is ? h("p", { class: "jb-try__y" }, icon("check"), "Picked") : t.files.length > 0 && j.can.notes && btn("Use this one", () => this.step_("pick", { n: t.n }, `${t.who?.name}'s is used now`, s.key), { "data-k": "use" + t.n })); }))]);
+      const may = !viewer() && !["waiting", "working", "checking"].includes(s.state);   /* also when nobody was picked: then it is the one way on */
+      const fresh = part(this.race, [s.picked, s.why, s.tries, may], () => [s.picked && h("p", { class: "jb-race__w" }, h("b", {}, `${s.tries.find((t) => t.n === s.picked)?.who?.name || "One"} was picked. `), s.why), h("div", { class: "jb-race", tabindex: "0", role: "group", "aria-label": `${s.tries.length} tries` }, s.tries.map((t) => { const is = t.n === s.picked, f = t.files[0]; return h("article", { class: "jb-try" + (is ? " is-picked" : ""), "aria-label": `Try ${t.n}, by ${t.who?.name}` }, h("header", {}, face(t.who, 28, t.state === "working" ? "working" : is ? "done" : "still"), h("b", {}, t.who?.name)), f ? h("button", { type: "button", class: "jb-try__p", "aria-label": `Open ${f.name}`, onclick: () => openFile(j.room, f, t.ended_at) }, f.picture ? h("img", { src: f.picture, alt: "" }) : Co.firstPage(j.room, { ...f, at: t.ended_at })) : h("div", { class: "jb-try__p is-coming" }, stateOf(t.state)), h("p", {}, t.words), t.check && h("small", {}, checked(t.check)), is ? h("p", { class: "jb-try__y" }, icon("check"), "Picked") : t.files.length > 0 && may && btn("Use this one", () => this.step_("pick", { n: t.n }, `${t.who?.name}'s is used now`, s.key), { "data-k": "use" + t.n })); }))]);
       if (fresh) this.aside();
     }
     /* On a phone the tries are a strip: it stands at the one that was picked. */
@@ -556,4 +557,5 @@
     keys: (e) => kit.here?.keys(e) || false,
   });
   addEventListener("hashchange", () => { if (kit.here && Co.route().page !== "jobs") { kit.here.end(); kit.here = null; } });
+  kit.Paper = Paper;   /* the page that checks shows the files of a job in the same way */
 })();

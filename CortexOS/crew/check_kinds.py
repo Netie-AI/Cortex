@@ -107,12 +107,17 @@ def _may_room(at: At, space_id: str) -> str:
     return str(space["title"])
 
 
+def _job_of(go: str, title: str) -> list[dict[str, str]]:
+    """What a helper of a job asks is about that job, and the job is one press away."""
+    return [{"text": f"The job: {title}", "go": go}] if go.startswith("jobs/") else []
+
+
 def _question(at: At, rid: str) -> Seen:
     try:
         q = questions.store_for(at.crew.settings.data_dir).get(rid)
     except questions.QuestionError:
         raise Over from None
-    _may_room(at, q["space_id"])
+    title = _may_room(at, q["space_id"])
     if q["company"] not in {"", companies.current()}:
         raise Over
     if q["state"] != "open" and q["told"]:
@@ -132,6 +137,7 @@ def _question(at: At, rid: str) -> Seen:
     look = made(
         q["question"], [], beside=[text(said, "What it said last")] if said else [], who=q["who"], at=q["asked_at"], open=go, alone=CHOICE,
         choices={"many": q["many"], "other": q["other"], "options": q["options"], "id": rid, "skip": True, "will": [f"Your answer goes to {name(q['who'])} as your next message, and it goes on from there."], "call": call(to)},
+        links=_job_of(go, title),
     )  # fmt: skip
     return from_job(look, work)
 
@@ -148,7 +154,7 @@ def _approval(at: At, rid: str) -> Seen:
     who = at.crew.store.get_agent(str(c.get("agent_id") or "")) or {}
     helper = team_room.shown_name(title if who.get("name") in {None, team_room.LEAD} else who["name"])
     ask, args, tool = team_room.ask_view(c, helper), c.get("args") or {}, str(c.get("tool") or "")
-    hands = tool.endswith("." + pointer_hands.DO)
+    hands, go = tool.endswith("." + pointer_hands.DO), place(at.crew, c["space_id"])
     lines = ask["lines"]
     if hands and isinstance(args.get("plain"), list):  # the exact steps, as the card in the chat has them
         ask["title"], lines = f"{helper} wants to do this on your laptop", [str(x) for x in args["plain"]]
@@ -160,7 +166,7 @@ def _approval(at: At, rid: str) -> Seen:
     else:
         will = ["This is done once, exactly as it stands here."]
     look = made(
-        ask["title"], [result], who=helper, at=c["created_at"], open=place(at.crew, c["space_id"]), alone="It touches a computer." if hands or tool.startswith("pointer.") else "Each step of a helper is looked at by itself.",
+        ask["title"], [result], who=helper, at=c["created_at"], open=go, links=_job_of(go, title), alone="It touches a computer." if hands or tool.startswith("pointer.") else "Each step of a helper is looked at by itself.",
         yes=press(ask["yes"], will, call(f"/confirms/{rid}", {"approved": True})), no=press(ask["no"], [f"It is not done, and {helper} is told so."], call(f"/confirms/{rid}", {"approved": False})), twice=True,
     )  # fmt: skip
     me = signin.current()
