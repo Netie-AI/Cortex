@@ -190,6 +190,7 @@ def test_one_person_alone_sees_one_row_until_a_second_one_comes(app: Joined, win
     olga.write("How much do we pay Ben?")  # the page does not know of Ben yet, and he would read it
     olga.until("document.querySelector('.ms-chat .nt-m--me.is-failed')?.innerText.includes('Others can read this chat now')")
     assert "How much" not in str(said(room(app.ben)))
+    olga.page.fill("#dock textarea", "Half written")
     olga.page.evaluate("Co.netie.pulse()")  # it asks each minute, and whenever something happens
     olga.until("[...document.querySelectorAll('.ms-list a b')].map((b) => b.textContent).join() === 'Netie,Everyone'")
     olga.until("document.querySelector('#dock .dock__top h2').textContent.includes('Only you see this')")
@@ -200,6 +201,11 @@ def test_one_person_alone_sees_one_row_until_a_second_one_comes(app: Joined, win
     olga.until("document.querySelector('.ms-chat .ms-name h2').textContent.trim() === 'Everyone' && document.querySelector('.ms-chat .ms-name__s').textContent === 'You and Ben'")  # the room that is open says who reads it now
     assert olga.page.get_attribute(BOX, "placeholder").endswith("everyone, @Netie to ask")
     assert "Bolts are low" not in olga.page.inner_text("#dock .say-in")
+    assert olga.page.input_value("#dock textarea") == "Half written"  # it goes with Netie, and not into the room that others read
+    olga.page.reload()
+    olga.go("messages/netie")
+    olga.until("document.querySelector('.ms-chat .ms-name h2').textContent.trim() === 'Everyone'")
+    assert olga.page.input_value(BOX) == ""
 
 
 def test_what_waits_opens_the_chat_where_it_stands(app: Joined, win: Any) -> None:
@@ -216,6 +222,11 @@ def test_what_waits_opens_the_chat_where_it_stands(app: Joined, win: Any) -> Non
     own = room(app.ben, "me")["space_id"]
     ben.go(f"messages/{own}")  # an address with the number of the chat, as a job and an approval have it
     ben.until("location.hash === '#/messages/netie/me' && document.querySelector('.ms-chat .say-in')?.innerText.includes('for me')")
+    job = ok(app.ben.post("/crew/jobs", json={"goal": "The letter", "room": own}))
+    ben.page.goto(f"{app.base}/app#/messages/{job['room']}")
+    ben.until(f"location.hash === '#/jobs/{job['id']}' && document.querySelector('#page h1')?.textContent.includes('The letter')")
+    ben.page.goto(f"{app.base}/app#/messages/not-here")
+    ben.until("document.querySelector('.ms-hello h3')?.textContent === 'Not found'")
 
 
 def test_old_private_threads_are_behind_the_name(app: Joined, win: Any) -> None:

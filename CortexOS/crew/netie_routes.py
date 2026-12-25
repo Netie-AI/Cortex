@@ -31,7 +31,6 @@ from CortexOS.crew import (
     netie_brain,
     netie_loop,
     questions,
-    secret_mask,
     team_room,
 )
 from CortexOS.crew import llm as llm_mod
@@ -427,7 +426,7 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
 
     @router.post("/room", status_code=201)
     async def write(body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
-        text = secret_mask.mask(str(body.get("text") or "").strip()).text  # before anything keeps it
+        text = str(body.get("text") or "").strip()
         if not text:
             raise HTTPException(422, "Please type a message.")
         if len(text) > TEXT_CHARS:

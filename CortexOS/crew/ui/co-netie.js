@@ -127,7 +127,8 @@
   /* ---- the talk: my own chat, the room, a private thread, or the dock. One class, two sizes. Its parts are those of every chat (co-say.js) ---- */
   class Talk {
     constructor({ thread = "", small = false } = {}) {
-      const T = Co.say, key = "netie" + (!thread ? "" : thread === "me" ? "/me" : "/t/" + thread); Object.assign(this, { T, key, thread, small, lines: new Map(), cards: new Map(), view: null, own: [], words: "", mark: "", came: false });
+      /* What was half written to Netie stays with my own chat, also from the time when nobody else worked here. */
+      const T = Co.say, key = !thread && Co.several ? "netie/all" : thread && thread !== "me" ? "netie/t/" + thread : "netie"; Object.assign(this, { T, key, thread, small, lines: new Map(), cards: new Map(), view: null, own: [], words: "", mark: "", came: false });
       this.log = new T.Log({ cls: "nt-log", label: this.title, end: () => this.saw() });
       this.next = new T.Next({ base: () => "/bots/" + enc(this.view.space_id), busy: () => this.busy, back: (t) => this.write.fill(t, { add: true }), told: () => this.load().catch(() => {}) });
       this.write = new T.Box({ key, k: small ? "dock-say" : "room-say", cls: "nt-write", place: this.hint, next: this.next, send: (m) => this.send(m), works: () => this.busy && !!(this.view?.run_id || this.own.some((m) => m.asks)), stop: () => this.halt(), can: () => this.can() });

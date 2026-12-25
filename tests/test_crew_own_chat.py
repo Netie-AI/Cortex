@@ -7,6 +7,7 @@ import io
 import json
 import re
 import threading
+import time
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -16,6 +17,7 @@ import httpx
 import pytest
 
 from CortexOS.crew import bots
+from CortexOS.crew.store import CrewStore
 from tests.crew_joined import Joined
 from tests.crew_netie_fake import call
 from tests.test_crew_signin import walk
@@ -111,7 +113,9 @@ def test_what_i_ask_in_my_own_chat_is_nowhere_for_anybody_else(app: Joined) -> N
             assert who.post(path, json=body).status_code in {403, 404}, path
 
 
-def test_everyone_has_one_lasting_chat(app: Joined) -> None:
+def test_everyone_has_one_lasting_chat(app: Joined, monkeypatch: pytest.MonkeyPatch) -> None:
+    make = CrewStore.create_space
+    monkeypatch.setattr(CrewStore, "create_space", lambda *a: (time.sleep(0.05), make(*a))[1])  # so that all of them are there while it is made
     got: list[str] = []
     windows = [threading.Thread(target=lambda: got.append(room(app.ann, "me")["space_id"])) for _ in range(8)]  # eight windows open it at the same moment
     for w in windows:
@@ -257,7 +261,10 @@ def test_two_people_who_ask_at_once_both_get_their_answer(fresh: Joined) -> None
 
 def test_a_password_in_a_line_to_everyone_is_covered_too(fresh: Joined) -> None:
     write(fresh, fresh.ben, "Ann, the wifi password is Tembusu#2026")
-    assert "Tembusu#2026" not in json.dumps(room(fresh.ann)) and "Tembusu#2026" not in json.dumps(fresh.crew.store.list_messages(room(fresh.ann)["space_id"]))
+    assert "wifi password" in said(room(fresh.ann))[-1] and "Tembusu#2026" not in json.dumps(room(fresh.ann))
+    kept = [f for f in Path(fresh.crew.settings.data_dir).rglob("*") if f.is_file()]
+    assert any(b"wifi password" in f.read_bytes() for f in kept), "the line is kept"
+    assert not [f.name for f in kept if b"Tembusu#2026" in f.read_bytes()], "and the password is in no file"
 
 
 # -- one person ----------------------------------------------------------------------------------------
