@@ -476,7 +476,7 @@
         field("Done", h("input", { type: "range", min: 0, max: 100, step: 5, value: t.progress, "data-k": "pl-done", "aria-valuetext": t.progress + " percent", oninput: (e) => { e.target.nextSibling.textContent = e.target.value + "%"; }, onchange: (e) => saveNow(kept, { progress: +e.target.value }, "Progress saved") }), t.progress + "%")),
       h("h3", {}, "Waits for"), t.links.length ? h("ul", { class: "pl-links" }, t.links.map(linkRow)) : h("p", { class: "mute" }, "Nothing. It starts with the plan."), !off && pick, h("datalist", { id: "plTasks" }, others.map((x) => h("option", { value: `${x.name} (${x.id})` }))),
       after.length > 0 && [h("h3", {}, "Then"), h("ul", { class: "pl-links" }, after.map((k) => h("li", {}, h("button", { type: "button", class: "plain", onclick: () => { choose(k.succ); ui.shown.reveal(k.succ); } }, one(k.succ)?.name || k.succ), h("small", {}, [linkText(k), k.slack ? `${days(k.slack)} of room` : "Moves with this task"].filter(Boolean).join(", ")))))],
-      !off && h("div", { class: "acts" }, btn("Open the task", () => Co.act(() => Co.taskForm(kept)), { class: "btn--small" }), btn("What links here", () => Co.links.open("thing/tasks/" + t.id), { class: "btn--small btn--quiet" }))]);
+      !off && h("div", { class: "acts" }, btn("Open the task", () => Co.act(() => Co.taskForm(kept)), { class: "btn--small" }), btn("Linked", () => Co.links.open("thing/tasks/" + t.id), { class: "btn--small btn--quiet" }))]);
     if (focus) el.querySelector(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   }
 

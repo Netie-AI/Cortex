@@ -190,7 +190,7 @@ def test_the_command_bar_finds_and_does(tab: Any) -> None:
     tab.keyboard.press("d")
     tab.wait_for_selector(".board")
     tab.keyboard.press("?")
-    assert "Find or do something" in tab.inner_text("dialog[open]")
+    assert "Search" in tab.inner_text("dialog[open]")
 
 
 def test_what_netie_has_ready_waits_for_an_answer(tab: Any) -> None:

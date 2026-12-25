@@ -48,7 +48,7 @@ def test_from_home_through_everything_with_the_keyboard_and_what_became_of_it(ap
     page = got.go("#/today", ".q li[data-id]")
     page.wait_for_selector(".q li[data-id^=n]")
     n = page.locator(".q li[data-id]").count()
-    page.click("text=Check them")
+    page.click(".brief__check >> text=Review")
     page.wait_for_selector(".ck-in h1")
     assert page.inner_text(".ck-count b") == f"1 of {n}"
     keys = {"question": "1", "stock": "n", "approval": "n", "run": "y", "card": "y", "event": "y", "table": "y", "doc": "y", "task": "y", "deal": "e"}
@@ -231,7 +231,7 @@ def test_nothing_one_and_two_thousand(app: Joined, browser: Any) -> None:  # noq
     page.wait_for_selector(".ck-in--end")
     assert title(page) == "Nothing waits for you." and page.locator(".ck-do .btn").count() == 0
     company.live.create("tasks", {"title": "Call Mei", "due_on": "2020-01-01"}, "Olga")
-    page = got.go("#/today", "text=Check it")
+    page = got.go("#/today", ".brief__check >> text=Review")
     page.click(".brief__check")
     wait_title(page, "Call Mei")
     assert page.inner_text(".ck-count b") == "1 of 1"

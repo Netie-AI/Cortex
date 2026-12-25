@@ -89,7 +89,7 @@ def test_home_stands_with_an_item_of_every_part_at_once(app: Joined, browser: An
         page.wait_for_selector(".pre__b h2")  # a mail is read when it is picked
         text = page.inner_text(".pre__b")
         assert "cannot be shown" not in text and "null" not in text and "undefined" not in text, i
-    assert page.query_selector(".home__lost") is None and page.query_selector(".figs") and page.query_selector(".counter")
+    assert page.query_selector(".home__lost") is None and page.query_selector(".figs") and not page.query_selector(".counter"), "the helpers are in Chat, Home is the list"
     assert got.wrong == []
     phone = Seen(app, browser, app.owner, 390)
     phone.go("#/today", ".q li[data-id]")
@@ -119,7 +119,7 @@ def test_a_part_that_breaks_is_left_out_and_named(app: Joined, browser: Any, how
         assert "could not be shown just now" in text and "Everything else is here" in text
         for part, its in BREAK.items():
             assert (its in page.inner_text(".q")) == (part != name), (name, part)
-        assert page.query_selector(".figs") and page.query_selector(".counter")
+        assert page.query_selector(".figs") and page.query_selector(".brief h1")
         if name == "mail":
             got.shot("home-lost")
         page.evaluate("([name]) => { Look.needs(name, was); return Co.refresh(); }", [name])

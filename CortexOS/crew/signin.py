@@ -817,9 +817,11 @@ COOKIE = "crew_session"
 BROWSER_COOKIE = "crew_browser"
 
 SAFE = frozenset({"GET", "HEAD"})
+#: The typeface of the app (ui/fonts, OFL). The sign-in page shows it too, so it is public like look.css.
+FONTS = ("/fonts/inter-latin-wght-normal.woff2", "/fonts/inter-latin-ext-wght-normal.woff2")
 #: Everything a person without a session may ask for. Exact, or it is not on the list.
 PUBLIC = frozenset(
-    {(m, p) for m in SAFE for p in ("/signin", "/signin.css", "/signin.js", "/app.css", "/look.css", "/healthz", "/crew/signin/me")}
+    {(m, p) for m in SAFE for p in ("/signin", "/signin.css", "/signin.js", "/app.css", "/look.css", "/healthz", "/crew/signin/me", *FONTS)}
     | {("POST", f"/crew/signin/{p}") for p in ("setup", "enter", "link", "join")}
     # Care's two doors have a lock of their own: a code that an owner made and that runs out.
     | {("POST", f"/crew/care/door/{p}") for p in ("support", "data")}

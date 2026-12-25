@@ -1489,6 +1489,8 @@ def create_app(
     for icon in ("icon-180.png", "icon-192.png", "icon-512.png"):
         customer_file(f"art/{icon}", "image/png")
     customer_file("art/favicon.ico", "image/x-icon")
+    for font in signin.FONTS:  # the one typeface, from this server: the page policy is default-src 'self'
+        customer_file(font.lstrip("/"), "font/woff2")
 
     @app.get("/stolen.css")
     async def stolen_css() -> Any:
