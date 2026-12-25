@@ -403,7 +403,11 @@ def test_a_step_is_edited_where_it_stands(world: World, open_: Any) -> None:
     assert sent["seal"] == seal and [x["key"] for x in sent["steps"]] == ["ours", "web", "table", "letter"]
     last = sent["steps"][-1]
     assert (last["title"], last["brief"], last["out"], last["who"]["name"], last["needs"]) == ("Two letters", "Write one to each of the two worst.", "letters.md", "Designer", ["table", "ours"])
-    assert "After one table, side by side and our own prices" in page.inner_text('.jb-st[data-key="letter"]')  # not simply all that stands above it
+    assert "After one table, side by side and our own prices" in page.get_attribute('.jb-st[data-key="letter"]', "aria-label") and page.locator(".jb-wires path").count() == 4
+    page.set_viewport_size({"width": 700, "height": 900})  # where there are no threads its numbers say what it waits for, when that is not simply all above it
+    page.wait_for_selector(".jb-after:visible")
+    assert s.texts(".jb-after") == ["After 1 and 3"]
+    page.set_viewport_size({"width": 1440, "height": 900})
     # who, without opening the step
     page.click('[data-k="who-ours"]')
     page.click('.menu__i:has-text("Somebody new")')
@@ -458,6 +462,7 @@ def test_a_step_is_moved_by_keys_and_by_hand(world: World, open_: Any) -> None:
     page.keyboard.press("ArrowDown")  # beside the table: at the same time
     s.until("() => document.querySelectorAll('.jb-wave')[1]?.querySelectorAll('.jb-st').length === 2")
     assert page.eval_on_selector_all(".jb-wave", WAVES) == [["Our own prices"], ["One table, side by side", "Prices of the three"], ["A letter to our supplier"]]
+    page.wait_for_selector("#said:has-text('Moved')")
     needs = {x["key"]: x["needs"] for x in world.sent("plan")[0]["steps"]}
     assert needs == {"ours": [], "table": ["ours"], "web": ["ours"], "letter": ["table"]} and page.evaluate("document.activeElement.dataset.k") == "num-web"
     page.click("#said button:has-text('Undo')")
@@ -481,6 +486,20 @@ def test_a_step_is_moved_by_keys_and_by_hand(world: World, open_: Any) -> None:
     page.mouse.up()
     page.wait_for_timeout(150)
     assert len(world.sent("plan")) == sent and page.locator(".is-moving, .is-held, .is-aim").count() == 0
+
+
+def test_quick_hands_are_kept_in_order(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.job("plan", ".jb-st")
+    page.focus('[data-k="num-web"]')
+    for key in ("ArrowDown", "ArrowDown", "ArrowUp"):  # each before the one in front of it was saved
+        page.keyboard.press(key)
+    page.locator('[data-k="num-web"]').blur()
+    page.keyboard.press("s")  # and Start at once
+    page.wait_for_selector(".jb-row")
+    needs = [{x["key"]: x["needs"] for x in sent["steps"]}["web"] for sent in world.sent("plan")]
+    assert needs == [["ours"], ["ours", "table"], ["ours"]] and world.row(world.made.plan)["state"] == "working"
+    assert page.locator(".jb-told").is_hidden(), "her own change was called somebody else's"
 
 
 def test_a_plan_that_changed_meanwhile_is_shown_and_typed_words_stay(world: World, open_: Any) -> None:
@@ -744,14 +763,14 @@ def test_accepting_ends_in_the_next_thing_or_in_all_clear(world: World, open_: A
     page.wait_for_selector('.jb-foot[data-mode="then"]')
     assert world.row(world.made.ready)["state"] == "done" and page.inner_text(".jb-lead").startswith("Done")
     assert page.locator('.jb-lead .jb-m').get_attribute("data-st") == "done"
-    assert page.inner_text(".jb-then_") .replace("\n", " ") == "Next Price list for 2027" and page.get_attribute('[data-k="jb-next"]', "href") == f"#/jobs/{world.made.unsure}"
+    assert words(s.texts('[data-k="jb-next"]')) == ["Next Price list for 2027"] and page.get_attribute('[data-k="jb-next"]', "href") == f"#/jobs/{world.made.unsure}"
     page.keyboard.press("n")
     page.wait_for_selector(".jb-odd")
     assert page.inner_text(".jb-title") == "Price list for 2027"
     world.jobs.rows = {k: v for k, v in world.jobs.rows.items() if k in {world.made.race, world.made.month}}
     page = s.job("race", '[data-k="jb-yes"]')
     page.click('[data-k="jb-yes"]')
-    page.wait_for_selector(".jb-then_:has-text('All clear')")
+    page.wait_for_selector(".jb-clear:has-text('All clear')")
     assert page.locator('[data-k="jb-next"]').count() == 0
 
 
