@@ -709,6 +709,26 @@ def test_scrolling_stays_where_the_person_left_it(world: World, open_: Any) -> N
     assert page.evaluate("document.querySelector('#page').scrollTop") == 200
 
 
+def test_a_press_beside_the_words_opens_the_card_and_the_row(world: World, open_: Any) -> None:
+    """The link of a card is stretched over all of it. On 2026-12-25 the press itself made it small again (`scale` on every link that is
+    held down), so a press anywhere but on the title did nothing, on a phone and with a mouse."""
+    s = open_()
+    page = s.go("jobs")
+    box = page.locator(f'.jb-card:has(.jb-card__t[href$="{world.made.month}"])').bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.55, box["y"] + box["height"] - 6)
+    page.mouse.down()
+    page.wait_for_timeout(120)
+    page.mouse.up()
+    page.wait_for_function(f"location.hash === '#/jobs/{world.made.month}'", timeout=4000)
+    page.wait_for_selector(".jb-row")
+    box = page.locator('.jb-row[data-key="stock"]').bounding_box()
+    page.mouse.move(box["x"] + box["width"] - 14, box["y"] + box["height"] - 5)
+    page.mouse.down()
+    page.wait_for_timeout(120)
+    page.mouse.up()
+    page.wait_for_selector(".jb-panel:not([hidden])", timeout=4000)
+
+
 def test_a_step_opens_beside_the_job_and_can_be_told_something(world: World, open_: Any) -> None:
     s = open_()
     page = s.job("month", ".jb-row")
