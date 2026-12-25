@@ -350,12 +350,12 @@ def test_a_viewer_is_not_offered_what_is_refused(company: Joined, browser: Any, 
         page.reload()
         page.wait_for_selector(f"#page {wait}")
         page.wait_for_timeout(300)
-        for text in ("Add a customer", "New customer", "Bring in from your files", "New task", "Add a task", "New deal", "Add your first deal", "New helper"):
+        for text in ("Add a customer", "New customer", "Import", "New task", "Add a task", "New deal", "Add your first deal", "New helper"):
             assert not shown(page, text), (path, text)
     account = company.owner.post("/crew/company/accounts", json={"name": "Golden Crest"}).json()["id"]
     page.goto(company.base + f"/app#/customers/{account}")
     page.wait_for_selector(f"h1[data-record='{account}']")
-    for text in ("Add a deal", "Add a task", "Add a person", "Edit", "Draft an email", "Add note"):
+    for text in ("Add a deal", "Add a task", "Add a person", "Edit", "Draft email", "Add note"):
         assert not shown(page, text), text
     assert not page.locator("#page button[aria-label='Change the name']:visible").count()
     fits(page)
