@@ -817,7 +817,7 @@ class Jobs:
         return r
 
 
-PICKED = "It says what happens in the shop, and it works in three languages"
+PICKED = "It says what happens in the shop, and it works in three languages."
 
 
 def _when(at: str | None) -> datetime:
