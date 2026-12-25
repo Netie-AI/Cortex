@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from CortexOS.crew.bots import customer_mode
+
 
 @dataclass(frozen=True)
 class Role:
@@ -261,6 +263,8 @@ def registry_ids() -> tuple[str, ...]:
 
 
 def by_name(name: str) -> Role | None:
+    if customer_mode():
+        return None  # these templates name internal tools and repos
     key = name.strip().lower()
     for role in ROLES:
         if role.name.lower() == key:
@@ -269,6 +273,8 @@ def by_name(name: str) -> Role | None:
 
 
 def catalog() -> list[dict[str, str]]:
+    if customer_mode():
+        return []
     return [r.public() for r in ROLES]
 
 

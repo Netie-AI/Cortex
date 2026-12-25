@@ -1,4 +1,6 @@
-"""#326: auto-merge only tier:fast with CLEAR + different-family AGREE on the exact head.
+"""#326: auto-merge only tier:fast with green checks and an owner CLEAR on the exact head.
+
+No second reviewer is asked for (founder, 2026-12-25).
 
 Every must-fail asserts the decision is not merge/queue. Guard-removed proofs for
 each condition live in test_auto_merge_guard_mutations.py.
@@ -67,18 +69,11 @@ def _clear(sha: str = HEAD, cid: int = 10, login: str = "jian-hong") -> dict[str
     return _comment(cid, f"## CLEAR @ exact head `{sha}`\n\nCI 5/5 on this exact SHA.", login)
 
 
-def _agree(
-    sha: str = HEAD, model: str = "grok-4.7", cid: int = 20, login: str = "cursor[bot]"
-) -> dict[str, Any]:
-    body = f"AGREE @ {sha}\n\nmodel={model} (different-family; writer claude-opus-5.5)"
-    return _comment(cid, body, login)
-
-
 def _decide(pr: dict[str, Any] | None = None, runs=None, comments=None) -> am.Decision:
     return am.decide(
         _pr() if pr is None else pr,
         _runs() if runs is None else runs,
-        [_clear(), _agree()] if comments is None else comments,
+        [_clear()] if comments is None else comments,
     )
 
 
@@ -91,7 +86,7 @@ def _refused(d: am.Decision, reason: str | None = None) -> None:
 # --- positive ----------------------------------------------------------------
 
 
-def test_positive_tier_fast_clear_and_different_family_agree_on_exact_head_merges():
+def test_positive_tier_fast_clear_on_exact_head_merges_without_a_reviewer():
     d = _decide()
     assert d == am.Decision("merge", d.reason, HEAD)
     assert d.head_sha == HEAD
@@ -104,20 +99,7 @@ def test_positive_tier_fast_label_and_head_field_clear_merges():
         "## CLEAR — exact-head tip-green 5/5\n\n**PR:** #1\n"
         f"**Head:** `{HEAD}` (exact)\n**Base / tip:** `{OLD}`",
     )
-    agree = _comment(
-        20,
-        f"**AGREE-RELEASABLE** @ `{HEAD}`\n\nDifferent-family review (grok-4.7; writer gpt)",
-        "cursor[bot]",
-    )
-    assert _decide(pr, comments=[clear, agree]).action == "merge"
-
-
-def test_positive_writer_model_commit_trailer_sets_author_family():
-    pr = _pr(
-        body="tier:fast\n\nRefs #1.",
-        commits=[{"oid": HEAD, "messageBody": "Fix.\n\nWriter-Model: gpt-5.6-sol"}],
-    )
-    assert _decide(pr).action == "merge"
+    assert _decide(pr, comments=[clear]).action == "merge"
 
 
 def test_positive_blocked_state_queues():
@@ -126,7 +108,7 @@ def test_positive_blocked_state_queues():
 
 def test_positive_reclear_after_hold_counts():
     hold = _comment(30, f"## PR Bot — HOLD CLEAR @ `{HEAD[:8]}`")
-    comments = [_clear(cid=10), _agree(cid=20), hold, _clear(cid=40), _agree(cid=50)]
+    comments = [_clear(cid=10), hold, _clear(cid=40)]
     assert _decide(comments=comments).action == "merge"
 
 
@@ -198,30 +180,30 @@ def test_must_fail_latest_rerun_failed_after_green():
 
 
 def test_must_fail_no_clear():
-    _refused(_decide(comments=[_agree()]), "no CLEAR")
+    _refused(_decide(comments=[]), "no CLEAR")
 
 
 def test_must_fail_clear_on_older_head():
-    _refused(_decide(comments=[_clear(OLD), _agree()]), "no CLEAR")
+    _refused(_decide(comments=[_clear(OLD)]), "no CLEAR")
 
 
 def test_must_fail_clear_short_sha():
     short = _comment(10, f"## PR Bot — CLEAR #1 @ `{HEAD[:8]}`")
-    _refused(_decide(comments=[short, _agree()]), "no CLEAR")
+    _refused(_decide(comments=[short]), "no CLEAR")
 
 
 def test_must_fail_clear_from_untrusted_login():
-    _refused(_decide(comments=[_clear(login="mallory"), _agree()]), "no CLEAR")
+    _refused(_decide(comments=[_clear(login="mallory")]), "no CLEAR")
 
 
 def test_must_fail_clear_line_with_negation():
     hold = _comment(10, f"## CLEAR not yet — HOLD @ `{HEAD}`")
-    _refused(_decide(comments=[hold, _agree()]), "no CLEAR")
+    _refused(_decide(comments=[hold]), "no CLEAR")
 
 
 def test_must_fail_head_field_conflicts_with_other_head():
     clear = _comment(10, f"## CLEAR — exact-head 5/5\n\n**Head:** `{HEAD}`\n**Head:** `{OLD}`")
-    _refused(_decide(comments=[clear, _agree()]), "no CLEAR")
+    _refused(_decide(comments=[clear]), "no CLEAR")
 
 
 def test_must_fail_combined_lead_clear_agree():
@@ -229,60 +211,16 @@ def test_must_fail_combined_lead_clear_agree():
     _refused(_decide(comments=[combined]), "no CLEAR")
 
 
-# --- 5. AGREE, different family, exact head ---------------------------------------
+# --- any head move voids the CLEAR --------------------------------------------------
 
 
-def test_must_fail_agree_missing():
-    _refused(_decide(comments=[_clear()]), "no different-family")
+def test_must_fail_head_moved_after_clear():
+    _refused(_decide(comments=[_clear(OLD)]), "no CLEAR")
 
 
-def test_must_fail_agree_same_family():
-    _refused(
-        _decide(comments=[_clear(), _agree(model="claude-sonnet-5.5")]), "no different-family"
-    )
-
-
-def test_must_fail_agree_on_older_head():
-    _refused(_decide(comments=[_clear(), _agree(OLD)]), "no different-family")
-
-
-def test_must_fail_agree_without_model():
-    no_model = _comment(20, f"AGREE @ {HEAD}\n\nDifferent-family review of head.", "cursor[bot]")
-    _refused(_decide(comments=[_clear(), no_model]), "no different-family")
-
-
-def test_must_fail_agree_unknown_model_family():
-    _refused(_decide(comments=[_clear(), _agree(model="mystery-9")]), "no different-family")
-
-
-def test_must_fail_agree_from_untrusted_login():
-    _refused(_decide(comments=[_clear(), _agree(login="mallory")]), "no different-family")
-
-
-def test_must_fail_author_family_unknown():
-    _refused(_decide(_pr(body="tier:fast\n\nRefs #1.")), "author model family")
-
-
-def test_must_fail_author_family_conflicting():
-    pr = _pr(commits=[{"oid": HEAD, "messageBody": "x\n\nWriter-Model: grok-4.7"}])
-    _refused(_decide(pr), "author model family")
-
-
-# --- any head move voids 4 and 5 --------------------------------------------------
-
-
-def test_must_fail_head_moved_after_agree():
-    comments = [_clear(OLD, cid=10), _agree(OLD, cid=20), _clear(cid=30)]
-    _refused(_decide(comments=comments), "no different-family")
-
-
-def test_must_fail_head_moved_after_clear_and_agree():
-    _refused(_decide(comments=[_clear(OLD), _agree(OLD)]), "no CLEAR")
-
-
-def test_must_fail_void_after_agree():
+def test_must_fail_void_after_clear():
     void = _comment(30, f"## VOID CLEAR+AGREE — tip moved\n\nPrior CLEAR @ `{HEAD[:8]}` VOID.")
-    _refused(_decide(comments=[_clear(), _agree(), void]), "no CLEAR")
+    _refused(_decide(comments=[_clear(), void]), "no CLEAR")
 
 
 # --- 6. the merge is pinned to the decided head -----------------------------------
@@ -297,7 +235,7 @@ def test_merge_cmd_pins_head_sha(mode: str):
 
 def test_main_merges_at_decided_head_sha(monkeypatch: pytest.MonkeyPatch):
     calls: list[list[str]] = []
-    monkeypatch.setattr(am, "_snapshot", lambda n: (_pr(), _runs(), [_clear(), _agree()]))
+    monkeypatch.setattr(am, "_snapshot", lambda n: (_pr(), _runs(), [_clear()]))
     monkeypatch.setattr(subprocess, "check_call", lambda cmd: calls.append(cmd))
     assert am.main(["--apply", "--pr", "7"]) == 0
     assert len(calls) == 1
@@ -312,7 +250,7 @@ def test_main_queue_fallback_stays_pinned(monkeypatch: pytest.MonkeyPatch):
         if "--auto" not in cmd:
             raise subprocess.CalledProcessError(1, cmd)
 
-    monkeypatch.setattr(am, "_snapshot", lambda n: (_pr(), _runs(), [_clear(), _agree()]))
+    monkeypatch.setattr(am, "_snapshot", lambda n: (_pr(), _runs(), [_clear()]))
     monkeypatch.setattr(subprocess, "check_call", check_call)
     assert am.main(["--apply", "--pr", "7"]) == 0
     assert [c[c.index("--match-head-commit") + 1] for c in calls] == [HEAD, HEAD]
@@ -320,25 +258,7 @@ def test_main_queue_fallback_stays_pinned(monkeypatch: pytest.MonkeyPatch):
 
 def test_main_never_merges_when_refused(monkeypatch: pytest.MonkeyPatch):
     calls: list[list[str]] = []
-    monkeypatch.setattr(am, "_snapshot", lambda n: (_pr(), _runs(), [_clear()]))
+    monkeypatch.setattr(am, "_snapshot", lambda n: (_pr(), _runs(), []))
     monkeypatch.setattr(subprocess, "check_call", lambda cmd: calls.append(cmd))
     assert am.main(["--apply", "--pr", "7"]) == 0
     assert calls == []
-
-
-@pytest.mark.parametrize(
-    ("model", "family"),
-    [
-        ("claude-opus-5.5", "claude"),
-        ("opus", "claude"),
-        ("gpt-5.6-sol", "gpt"),
-        ("grok-4.7", "grok"),
-        ("cursor-grok-4.6-high", "grok"),
-        ("gemini-3.8-flash", "gemini"),
-        ("composer-2.5", "composer"),
-        ("mystery-9", None),
-        ("", None),
-    ],
-)
-def test_model_family(model: str, family: str | None):
-    assert am.model_family(model) == family

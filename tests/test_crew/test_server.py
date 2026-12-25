@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 from collections.abc import Iterator
 from types import SimpleNamespace
@@ -86,9 +87,10 @@ def test_ui_index_is_served(client) -> None:
     assert "Cortex Crew" in page.text
     assert "Providers / API keys" in page.text
     assert "/crew.css" in page.text
+    assert "/tokens.css" in page.text
     assert 'href="/stolen.css"' not in page.text
     assert "Hide spaces" in page.text
-    assert "Hide belt" in page.text
+    assert "Hide work panel" in page.text
     assert "Plugins" in page.text
     assert "Drop chats" in page.text
     assert "drop-veil" in page.text
@@ -99,7 +101,8 @@ def test_ui_index_is_served(client) -> None:
     assert "This computer" in page.text
     assert "Teach" in page.text
     assert "Collections" in page.text
-    assert "HITL lease" in page.text
+    assert "Waiting on you" in page.text
+    assert "HITL" not in page.text
     assert "Heartbeat / wakes" in page.text
     assert "Needs you" in page.text
     assert "Crew owns leases" in page.text
@@ -129,7 +132,9 @@ def test_ui_index_is_served(client) -> None:
     assert "Claim" in page.text
     assert "Release" in page.text
     assert 'encodeURI(ticket)' in page.text
-    assert "resp.status === 409" in page.text
+    # A claim/release conflict maps through the reason table and offers no retry.
+    assert '"409:/crew/tickets/{id}/claim"' in page.text
+    assert 'toast(sayHttpError(resp.status, data, "/crew/tickets/{id}/" + act), "bad");' in page.text
     assert "No silent retry." in page.text
     assert '/crew/tickets/" + encodeURI(ticket) + "/" + act' in page.text
     assert "Control does not assign" in page.text
@@ -154,7 +159,7 @@ def test_ui_index_is_served(client) -> None:
     assert "Ask the Manager. Type / for commands, @ for a teammate." in page.text
     assert 'id="suggest"' in page.text
     assert "/crew/commands" in page.text
-    assert "composer__suggest" in page.text
+    assert "crew-draft-menu" in page.text
     assert "Login or 2FA. Take over this computer." in page.text
     assert "Done, I logged in" in page.text
     assert "class=\"takeover\"" in page.text or 'class="takeover"' in page.text
@@ -182,9 +187,13 @@ def test_ui_index_is_served(client) -> None:
     assert "Cancel never kills Manager" in page.text
     stolen = client.http.get("/stolen.css")
     assert stolen.status_code == 410
+    tokens = client.http.get("/tokens.css")
+    assert tokens.status_code == 200
+    assert b"--crew-control-h-default" in tokens.content
     css = client.http.get("/crew.css")
     assert css.status_code == 200
     assert b"--spaces-w" in css.content
+    assert b"agent-progress" in css.content
     assert b"belt--shut" in css.content
     assert b"needs-you" in css.content
     assert b"role-chip--hit" in css.content
@@ -192,7 +201,7 @@ def test_ui_index_is_served(client) -> None:
     assert b"drop-veil" in css.content
     assert b".orb" in css.content
     assert b"scope-chip" in css.content
-    assert b"composer__suggest" in css.content
+    assert b"crew-draft-menu" in css.content
     assert b".thread" in css.content
     assert b"thread--dead" in css.content
     assert b"thread--waiting" in css.content
@@ -234,21 +243,21 @@ def test_keys_get_never_returns_secrets(client) -> None:
     assert body["status"]["CREW_MODEL"]["configured"] is True
 
 
-def test_keys_post_activates_provider(client) -> None:
-    from CortexOS.crew import config
+def test_keys_post_without_the_vault_keeps_no_key(client) -> None:
+    """Round four: OpenVault is the one vault. Before, the key fell back to this process and a file."""
     from CortexOS.crew.keys import KNOWN, save, status
 
     saved = client.http.post(
         "/crew/keys",
-        json={"keys": {"CREW_MODEL": "", "OPENROUTER_API_KEY": "sk-or-test-not-real"}},
+        json={"keys": {"CREW_MODEL": "x/y", "OPENROUTER_API_KEY": "sk-or-test-not-real"}},
     ).json()
-    assert saved["ok"] is True
-    assert saved["active"]["label"] == "openrouter"
-    assert saved["status"]["OPENROUTER_API_KEY"]["configured"] is True
+    assert saved["status"]["OPENROUTER_API_KEY"]["configured"] is False
+    assert saved["status"]["CREW_MODEL"]["configured"] is True, "a setting is not a secret"
     assert "sk-or-test-not-real" not in str(saved)
-    assert status()["fields"]["OPENROUTER_API_KEY"]["configured"] is True
-    active = next(p for p in config.resolve_providers() if p.active)
-    assert active.label == "openrouter"
+    assert status()["fields"]["OPENROUTER_API_KEY"]["configured"] is False
+    assert os.environ.get("OPENROUTER_API_KEY") is None
+    kept = [p for p in client.crew.settings.data_dir.rglob("*") if p.is_file() and b"sk-or-test" in p.read_bytes()]
+    assert kept == []
     save(client.crew.settings.data_dir, {k: "" for k in KNOWN})
 
 
@@ -973,17 +982,40 @@ def test_clear_does_not_wipe_facts(client) -> None:
     )
     assert facts_path.is_file()
     assert "8020" in facts_path.read_text(encoding="utf-8")
+    # user scope lives outside the space since HARNESS-02, so clear cannot reach it
     user_facts = (
-        client.crew.settings.data_dir
-        / "spaces"
-        / sid
-        / "collections"
-        / "user"
-        / "operator"
-        / "facts.md"
+        client.crew.settings.data_dir / "users" / "operator" / "memory" / "facts.md"
     )
     assert "MYT" in user_facts.read_text(encoding="utf-8")
     assert list(client.crew.settings.data_dir.rglob("CLAIMS.json")) == []
+
+
+def test_user_memory_saved_in_one_space_is_searched_from_another(client) -> None:
+    """HARNESS-02 accept over HTTP: scope=user is the same collection in every space."""
+    a = client.http.post("/crew/spaces", json={"title": "Space A"}).json()["id"]
+    b = client.http.post("/crew/spaces", json={"title": "Space B"}).json()["id"]
+    saved = client.http.post(
+        f"/crew/spaces/{a}/memory",
+        json={
+            "name": "report-currency",
+            "description": "currency the founder reads reports in",
+            "body": "MYR, not USD",
+            "scope": "user",
+            "owner": "jian",
+        },
+    ).json()
+    assert saved["ok"] is True
+
+    found = client.http.get(
+        f"/crew/spaces/{b}/memory/search",
+        params={"q": "currency reports", "scope": "user", "owner": "jian"},
+    ).json()
+    assert [f["body"] for f in found["facts"]] == ["MYR, not USD"]
+    assert found["scope"] == "user"
+    assert found["owner"] == "jian"
+    # space scope in B does not see it
+    space_b = client.http.get(f"/crew/spaces/{b}/memory/search", params={"q": "currency"}).json()
+    assert space_b["facts"] == []
 
 
 def test_export_markdown(client) -> None:

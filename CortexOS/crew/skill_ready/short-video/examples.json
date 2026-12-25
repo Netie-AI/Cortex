@@ -1,0 +1,34 @@
+{
+ "order": 7,
+ "words": [
+  "video",
+  "reel",
+  "clip",
+  "short video",
+  "tiktok",
+  "script",
+  "storyboard"
+ ],
+ "examples": [
+  {
+   "title": "Bread at six in the morning",
+   "ask": "A short video about our bread, from these notes.",
+   "files": [
+    {
+     "name": "notes.txt",
+     "text": "We bake from 04:30. First bread is out at 06:00. 3 kinds: white, rye, seeds. Rye rests 18 hours.\nPictures we have: oven door, hands with flour, the shop at dawn. No picture of the rye.\n"
+    }
+   ]
+  },
+  {
+   "title": "A tip about a tap",
+   "ask": "Make a 30 second video plan: how to stop a tap dripping.",
+   "files": [
+    {
+     "name": "steps.txt",
+     "text": "1. Close the valve under the sink.\n2. Take the handle off, one screw.\n3. Change the rubber ring, 12 mm.\n4. Put it back and open the valve slowly.\nCosts less than RM 5. We filmed steps 1 and 3 on 2 December 2026.\n"
+    }
+   ]
+  }
+ ]
+}
