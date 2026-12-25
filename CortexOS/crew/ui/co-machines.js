@@ -104,17 +104,19 @@
     const c = D.machine, T = clock(c.time_zone), other = c.time_zone && Intl.DateTimeFormat().resolvedOptions().timeZone !== c.time_zone, today = c.today, plain = c.signals.filter((s) => s.role === ""), open = new Set([...el.querySelectorAll("details[open]")].map((d) => d.dataset.k));
     fill(el, h("header", { class: "head mc-head", "data-machine": c.id, "data-tone": toneOf(c), "data-state": stateOf(c) }, picture(c, 96), h("div", {}, h("h1", { "data-record": c.id }, c.name), h("p", { class: "lead" }, [c.line, c.area, D.renamed && `called ${D.renamed.from} before`].filter(Boolean).join(", ") || c.site), h("p", { class: "mc-news" }, h("small", { "data-news": "" }, newsOf(c)))), D.can_change && !D.trying && h("div", { class: "acts" }, btn("Make a task", () => task(c)), btn("When it stops", () => Co.act(() => whenIt(c))))),
       h("p", { class: "mc-said" }, c.headline), why(c) && h("p", { class: "mc-why" }, why(c)), lines(), D.missing && h("p", { class: "mc-feed", "data-feed": "away" }, D.missing),
+      h("div", { class: "mc-week" }, week(), today && Co.section("Today", null, facts([["Ran", short(today.running_s)], ["Stood still", today.stopped_s ? `${short(today.stopped_s)}, ${some(today.stops, "stop")}` : "not at all"], today.unknown_s > 59 && ["Not known", short(today.unknown_s)], today.made !== null && ["Made", today.made.toLocaleString("en-GB")]])),
+        D.days.length > 1 && Co.section("By day", null, days(D.days.slice(1, 7)))),
       D.stretches.length > 0 && Co.section("The last 24 hours", other ? `Times are at the plant (${c.time_zone.replace(/_/g, " ")}).` : null, strip(c, T)),
       h("div", { class: "mc-cols" }, h("div", {},
         D.charts.filter((s) => s.points.some((p) => p[0] >= D.span[0])).map((s) => Co.section(s.label + (s.unit ? `, ${s.unit}` : ""), s.note ? `The last one is ${s.note}.` : s.warns || `Now ${s.said}.${limits(s)}`, chart(s, T))),
         plain.filter((s) => !D.charts.some((x) => x.metric === s.metric)).map((s) => Co.section(s.label, null, h("p", { class: "mute" }, s.note ? s.note[0].toUpperCase() + s.note.slice(1) + "." : `Now ${s.said}. There is no reading from the last 24 hours to draw.`))),
-        c.state !== "sensor" && Co.section(["Stops", D.stops_total], null, D.stops.length ? h("div", { class: "scroll", tabindex: 0, role: "region", "aria-label": "Stops" }, h("table", { class: "grid" }, h("thead", {}, h("tr", {}, ["When", "How long", "Why"].map((x) => h("th", {}, x)))), h("tbody", {}, D.stops.map((s) => h("tr", {}, h("td", {}, T.both(s.from)), h("td", {}, s.to ? s.lasted : `${s.lasted}, not over`), h("td", { class: s.known ? null : "mute" }, s.reason, s.after && h("small", { class: "mute" }, " " + s.after))))))) : h("p", { class: "mute" }, "It has not stopped in the time that is kept."))),
-      h("aside", {}, today && Co.section("Today", null, facts([["Ran", short(today.running_s)], ["Stood still", today.stopped_s ? `${short(today.stopped_s)}, ${some(today.stops, "stop")}` : "not at all"], today.unknown_s > 59 && ["Not known", short(today.unknown_s)], today.made !== null && ["Made", today.made.toLocaleString("en-GB")]])),
-        D.days.length > 1 && Co.section("By day", null, days(D.days.slice(1, 8))),
-        Co.section("What you say about it", null, ours(c)),
+        c.state !== "sensor" && Co.section(["Stops", D.stops_total], null, D.stops.length ? h("div", { class: "scroll", tabindex: 0, role: "region", "aria-label": "Stops" }, h("table", { class: "grid" }, h("thead", {}, h("tr", {}, ["When", "How long", "Why"].map((x) => h("th", {}, x)))), h("tbody", {}, D.stops.map((s) => h("tr", {}, h("td", {}, T.both(s.from)), h("td", {}, s.to ? s.lasted : `${s.lasted}, not over`), h("td", { class: s.known ? null : "mute" }, s.reason, s.after && h("small", { class: "mute" }, " " + s.after))))))) : h("p", { class: "mute" }, "It has not stopped in the time that is kept."), D.stops_total > D.stops.length && h("div", { class: "mc-rest" }, h("p", { class: "mute" }, `${D.stops.length} of ${D.stops_total} stops are shown.`), h("a", { class: "btn btn--small", href: `#/machines/${enc(c.id)}?stops=all` }, `Show the other ${D.stops_total - D.stops.length}`)))),
+      h("aside", {}, Co.section("What you say about it", null, ours(c)),
         h("details", { class: "steps", "data-k": "how", open: open.has("how") }, h("summary", {}, "How it is read"), h("dl", { class: "facts mc-tech" }, c.signals.map((s) => h("div", {}, h("dt", {}, s.label), h("dd", {}, h("b", {}, s.said || "nothing"), s.note && h("span", { class: "mc-warn" }, " " + s.note), h("small", {}, [s.source, s.scaling, s.every && `every ${s.every} s`, s.read_at && `read ${T.both(s.read_at)}`].filter(Boolean).join(", "))))))))));
     ages(el);
   }
+  /* Today and the six days before: hours, and money when the server says it (a person said what an hour costs, and Money is on). */
+  const week = () => { const w = D.week; return w && Co.section("Last 7 days", `${Co.niceDay(w.from)} to ${Co.niceDay(w.to)}`, h("p", { class: "mc-total" }, w.stopped_s ? `Stood still ${w.lasted}` : "It did not stop"), w.stops > 0 && h("p", { class: "mute" }, some(w.stops, "stop")), w.cost && h("p", { class: "mc-money" }, w.cost)); };
   const limits = (s) => s.warn_above !== null && s.warn_below !== null ? ` It should be from ${s.warn_below} to ${s.warn_above}.` : s.warn_above !== null ? ` It should not go above ${s.warn_above}.` : s.warn_below !== null ? ` It should not go below ${s.warn_below}.` : "";
   const facts = (rows) => h("dl", { class: "facts" }, rows.filter(Boolean).map(([a, b]) => h("div", {}, h("dt", {}, a), h("dd", {}, b))));
   const days = (list) => { const most = Math.max(...list.map((d) => d.stopped_s), 1); return h("table", { class: "mc-days" }, h("caption", { class: "sr" }, "How long it stood still each day"), h("tbody", {}, list.map((d) => h("tr", {}, h("th", { scope: "row" }, Co.niceDay(d.day)), h("td", {}, h("i", { style: `width:${Math.max(d.stopped_s ? 2 : 0, 100 * d.stopped_s / most)}%` })), h("td", {}, d.stopped_s ? short(d.stopped_s) : "no stop"))))); };
@@ -188,8 +190,9 @@
   }
 
   Co.page("machines", { title: "Machines", icon: "machines", async render(el, r) {
-    take(await api("/machines" + (r.id ? "/" + enc(r.id) : ""))); if (!r.id) { find = ""; all = false; }
-    if (r.id) { el.classList.add("page--machine"); stay(el, "/machines/" + enc(r.id), () => one(el)); } else stay(el, "/machines", () => D.state === "ready" ? floor(el) : nothing(el));
+    const path = r.id ? "/machines/" + enc(r.id) + (r.q.get("stops") === "all" ? "?stops=all" : "") : "/machines";
+    take(await api(path)); if (!r.id) { find = ""; all = false; }
+    if (r.id) { el.classList.add("page--machine"); stay(el, path, () => one(el)); } else stay(el, "/machines", () => D.state === "ready" ? floor(el) : nothing(el));
   } });
   Co.machines = {
     places: () => api("/machines/places").then((x) => x.places, () => ({})),

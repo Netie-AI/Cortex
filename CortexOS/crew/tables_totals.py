@@ -175,7 +175,7 @@ def aged(store: Store, table_id: str, who: str = "", amount: str = "", due: str 
     if len(coins) > 1:
         raise TableError(f"The amounts are in {' and '.join(sorted(coins))}. Two currencies are not added up.")
     # the oldest debt first: the most over 90 days, then 61 to 90, and so on down
-    ordered = sorted(people.values(), key=lambda p: ([-p["sums"][n] for n in (4, 3, 2, 1)], -sum(p["sums"]), p["name"].casefold()))
+    ordered = sorted(people.values(), key=lambda p: ([-max(p["sums"][n], 0) for n in (4, 3, 2, 1)], -sum(p["sums"]), p["name"].casefold()))  # a credit never sinks a debt
     whole = [sum((p["sums"][n] for p in ordered), Decimal(0)) for n in range(len(BUCKETS))]
     shown = range(len(BUCKETS) if whole[5] or any(p["sums"][5] for p in ordered) else len(BUCKETS) - 1)
 

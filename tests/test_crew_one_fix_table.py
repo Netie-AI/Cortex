@@ -167,6 +167,14 @@ def test_who_owes_how_much_and_how_late(client: TestClient) -> None:
     assert "Total,170.00,30.00,900.00,30.00,500.00,40.00,1670.00,1 row not counted" in text
 
 
+# Eve owes 95 for 1 to 30 days. Bee owes 800 for 31 to 60 and has a credit of 100 in 61 to 90: Bee still comes first.
+def test_a_credit_does_not_push_an_old_debt_down(client: TestClient) -> None:
+    text = "Customer,Due date,Balance\nEve,2026-12-01,95.00\nBee,2026-10-26,800.00\nBee,2026-10-25,100.00 CR\n"
+    table, _, _ = bring(client, text)
+    got = client.get(f"/crew/tables/{table}/aged", params={"on": "2026-12-25"}).json()
+    assert [(r["name"], r["total"]) for r in got["rows"]] == [("Bee", "700.00"), ("Eve", "95.00")]
+
+
 def test_the_columns_of_the_aged_view_can_be_changed(client: TestClient) -> None:
     table, _, cols = bring(client, AGED)
     got = client.get(f"/crew/tables/{table}/aged", params={"on": "2026-12-25", "due": cols["Invoice date"]["id"]}).json()
