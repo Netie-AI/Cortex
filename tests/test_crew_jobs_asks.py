@@ -489,7 +489,7 @@ def test_a_question_with_a_customer_in_it_is_researched_after_the_yes_and_stoppe
     until(lambda: not web_research._running)
     kept = web_store.current().job(row["id"])
     assert kept["state"] == "stopped" and kept["body"]["why"] == "The helper it was for was stopped. What it found is kept."
-    assert trail.current().get(kept["body"]["trail"])["state"] == "stopped"
+    assert {t["state"] for t in trail.current().find(kind="research")} <= {"stopped"}  # none when it had not come so far
 
 
 def test_a_yes_that_comes_as_a_research_is_stopped_begins_nothing_and_a_stopped_one_asks_nobody(shop: Shop, looks_up: Net, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -509,3 +509,29 @@ def test_a_yes_that_comes_as_a_research_is_stopped_begins_nothing_and_a_stopped_
     # Its last call was on the way when it was stopped, and wants to know something now.
     late = store.ask("search", "ferry Harbour Lane", [{"kind": "customer", "text": "Harbour Lane"}], by, job["id"])
     assert late["state"] == "gone" and store.asks("person") == []
+
+
+@pytest.mark.parametrize("moment", ["its line is opened", "it asks something"])
+def test_a_research_that_is_stopped_the_moment_that_leaves_no_line_that_waits_for_ever(shop: Shop, looks_up: Net, moment: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The list of jobs is another file, so the stop can come between the two."""
+    shop.http.post("/crew/company/accounts", json={"name": "Harbour Lane", "status": "customer"})
+    looks_up.model.split[0]["query"] = "ferry visitors Harbour Lane"
+    name = "open" if moment == "its line is opened" else "move"
+    does, stopped = getattr(trail.Trails, name), []
+
+    def then_stop(self: trail.Trails, *a: Any, **k: Any) -> Any:
+        if not stopped and (name == "open" or a[2] == trail.NEEDS_YOU):
+            stopped.append(True)
+            if name == "open":
+                made = does(self, *a, **k)
+                web_research.stop(web_store.current().jobs("research", None)[0][0]["id"], None)
+                return made
+            web_research.stop(web_store.current().jobs("research", None)[0][0]["id"], None)
+        return does(self, *a, **k)
+
+    monkeypatch.setattr(trail.Trails, name, then_stop)
+    job = web_research.start("How many visitors came to North Isle by ferry in 2025?", "quick", By("helper:Ann", "", "some room"))
+    until(lambda: stopped and not web_research._running)
+    assert web_store.current().job(job["id"])["state"] == "stopped" and web_store.current().asks("person") == []
+    [line] = trail.current().find(kind="research")
+    assert line["state"] == "stopped" and line["steps"][0]["note"] == "You stopped it."

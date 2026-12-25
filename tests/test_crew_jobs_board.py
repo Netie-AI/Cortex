@@ -28,10 +28,11 @@ def shop(tmp_path: Path, crew_env: None, monkeypatch: pytest.MonkeyPatch) -> Ite
     here.close()
 
 
-def test_two_hundred_jobs_are_there_in_a_tenth_of_a_second(shop: Shop) -> None:
+def test_two_hundred_jobs_are_there_in_a_tenth_of_a_second(shop: Shop, monkeypatch: pytest.MonkeyPatch) -> None:
     """With their steps, tries, checks and all their helpers did: what stands on the disk after some months of work."""
     from CortexOS.crew.netie_brain import Person
 
+    monkeypatch.setattr("CortexOS.crew.jobs.WATCH_S", 3600.0)  # 40 of them are said to run and nobody runs them: the watch would begin them while they are read
     jobs, me, stages = shop.jobs, Person("person", "person"), ["done", "going", "ready", "stopped", "plan"]
     good = {"state": "passed", "by": {"id": "x", "name": "Checker"}, "looked": "3 figures, 1 file", "reasons": [], "at": "2026-12-25T01:00:00+00:00"}
     for n in range(200):
