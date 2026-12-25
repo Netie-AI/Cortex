@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
-from CortexOS.crew import signin, vault_client
+from CortexOS.crew import before_signin, signin, vault_client
 from CortexOS.crew.activity_routes import json_object
 
 if TYPE_CHECKING:
@@ -341,6 +341,7 @@ def install(app: FastAPI, crew: CrewApp) -> None:
     store = signin.SigninStore(crew.settings.data_dir)
     app.state.signin = store
     app.include_router(build_signin_router(store))
+    app.include_router(before_signin.build_router(store, crew.settings.data_dir))
 
     @app.get("/healthz")
     async def healthz() -> dict[str, bool]:

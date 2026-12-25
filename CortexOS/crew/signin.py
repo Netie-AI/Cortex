@@ -505,6 +505,12 @@ class SigninStore:
 
     # -- people and links -----------------------------------------------------
 
+    def first_id(self) -> str:
+        """The person who set this Crew up. Kept even after they are removed, so nobody takes their place."""
+        with self._db() as db:
+            row = db.execute("SELECT id FROM people ORDER BY created, rowid LIMIT 1").fetchone()
+        return str(row["id"]) if row else ""
+
     def people(self) -> list[dict[str, Any]]:
         now = _now()
         with self._db() as db:
