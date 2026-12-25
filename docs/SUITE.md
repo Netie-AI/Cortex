@@ -66,6 +66,9 @@ from the app's own server (page policies are `default-src 'self'`), draws in its
 keyboard, screen reader, touch, light and dark, and shows nothing at all when the list has fewer than two apps. Each app serves its
 own copy; `packages/netie_bar/VERSION` and the SHA-256 beside it say which one, and a test in each repo compares them.
 
+An app whose session goes in a header gives the element a reader of its own: `el.read = () => <a promise of the list>`. `el.apps` are the
+apps that are shown, checked. `el.jobAddress(text, ref)` makes the address of the next part, so that no app builds it by hand.
+
 ## Handing over
 
 An address of Crew that only fills a box: `<crew>/app#/jobs?new=<text>&from=<app>&ref=<their address>`.
