@@ -159,7 +159,7 @@ class Board:
             "made_at": job["made_at"], "started_at": job["started_at"], "ended_at": ended, "changed_at": job["changed_at"],
             "steps": shown, "progress": {"done": sum(s["state"] == DONE for s in shown), "all": len(shown)}, "asks": asks, "given": [_file(f) for f in job["given"]],
             "result": self._result(job, steps, tries, check), "can": self._can(job, me, state, steps),
-            "cost": {"tokens": job["tokens"] + (bots.tokens_used(run.ctx.stats) if run and run.ctx else 0), "seconds": int(job["busy"] + (run.busy if run else 0))},
+            "cost": self.jobs.cost(job, now_=full),
             "kind": "job", "open": f"jobs/{job['id']}",
         }  # fmt: skip
 

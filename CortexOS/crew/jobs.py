@@ -95,6 +95,7 @@ class Jobs:
         self.data, self.faces = bots.BotStore(crew.store), characters.Faces(crew.store)
         self.questions = questions.store_for(crew.settings.data_dir)
         self.runs: dict[str, Run] = {}
+        self.counting = threading.Lock()  # a run that ends is counted in the job or by itself, never in both or in none
         self.loop: asyncio.AbstractEventLoop | None = None
         self.board = Board(self)
 
@@ -514,6 +515,12 @@ class Jobs:
         self.crew.runtime._note_writer(run_id)
         self.db.set(job_id, run=run_id)
 
+    def cost(self, job: Mapping[str, Any], *, now_: bool = False) -> dict[str, int]:
+        """What it took so far. ``now_``: to the last token, read again together with the run that is at work."""
+        with self.counting:
+            run, row = self.runs.get(job["id"]), (self.db.job(job["id"]) if now_ else None) or job
+            return {"tokens": row["tokens"] + (run.tokens() if run else 0), "seconds": int(row["busy"] + (run.busy if run else 0))}
+
     def _waits(self, job: Mapping[str, Any]) -> bool:
         """Whether there is something to do that nobody does."""
         if job["stage"] != GOING or job["part"] == "unsure":
@@ -524,9 +531,10 @@ class Jobs:
 
     def over(self, run: Run, status: str) -> None:
         """The run has ended and the room is free. What somebody asked for in the last moment is not lost."""
-        self.runs.pop(run.id, None)
         closing = self.crew.runtime._closing  # then it goes on after the restart, and with it the count of its tokens
-        self.db.add_up(run.id, tokens=bots.tokens_used(run.ctx.stats) if run.ctx and not closing else 0, busy=run.busy)
+        with self.counting:
+            self.runs.pop(run.id, None)
+            self.db.add_up(run.id, tokens=run.tokens() if not closing else 0, busy=run.busy)
         if closing:
             return
         self.db.set(run.id, run="")
