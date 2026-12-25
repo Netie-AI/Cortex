@@ -189,7 +189,7 @@ html[data-go="next"]::view-transition-new(page) { --from: 14px; } html[data-go="
 [data-record] { width: fit-content; max-width: 100%; }
 @keyframes page-out { to { opacity: 0; } } @keyframes page-in { from { opacity: 0; } } @keyframes page-near { from { transform: translateX(var(--from, 0)); } }
 
-@media (pointer: coarse), (max-width: 760px) { .btn { min-height: 44px; } .btn--small { min-height: 40px; } .icon { width: 44px; height: 44px; } .input { min-height: 44px; font-size: 16px; } .menu__i { min-height: 44px; } .menu__i kbd { display: none; } .check { width: 22px; height: 22px; } }
+@media (pointer: coarse), (max-width: 760px) { .btn { min-height: 44px; } .btn--small { min-height: 40px; } .icon { width: 44px; height: 44px; } .input { min-height: 44px; font-size: 16px; } .menu__i { min-height: 44px; } .menu__i kbd { display: none; } .menu__i:focus:not(:focus-visible) { background: none; color: var(--ink); } .menu__i.is-bad:focus:not(:focus-visible) { color: var(--bad); } .check { width: 22px; height: 22px; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; transition-delay: 0s !important; }
   .mate__lids, .mate .mate__pupil { animation: none !important; }

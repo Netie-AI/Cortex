@@ -134,7 +134,7 @@ def test_a_comment_runs_only_the_step_it_is_about(real: Real, open_: Any) -> Non
     s = open_()
     page = s.go(f"jobs/{job['id']}", ".jb-text p")
     page.click(".jb-text p >> nth=0")
-    page.click('[data-k="jb-say"]:has-text("Comment on this part")')
+    page.click('[data-k="jb-say"]:has-text("Comment here")')
     page.keyboard.type("Say Sunday too")
     page.keyboard.press("Enter")
     page.click('[data-k="jb-send"]')
