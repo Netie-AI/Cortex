@@ -191,13 +191,18 @@ def test_a_job_that_was_stopped_waits_for_nobody_whatever_the_checker_said(shop:
     assert late.status_code == 409 and shop.job(job["id"])["state"] == "stopped"
 
 
-WRONG = call("verdict", passed=False, looked="each line", reasons=["One line has no source."])
+SAME, OTHER = ["One line has no source."] * 2, ["The date is missing.", "The name is wrong.", "One line has no source."]
 
 
-def twice(shop: Shop, goal: str) -> dict[str, Any]:
-    """One step that comes back for the same reason twice. A third go at it would help nobody, so a person is asked."""
+def wrong(reason: str) -> Any:
+    return call("verdict", passed=False, looked="each line", reasons=[reason])
+
+
+def twice(shop: Shop, goal: str, reasons: list[str] = SAME) -> dict[str, Any]:
+    """One step that comes back for the same reason twice. A third go at it would help nobody, so a person is asked. With another reason
+    each time it is asked after the third."""
     shop.model.plans += ["no plan", "still none"]  # so it is one step
-    shop.model.verdicts = [WRONG] * 2
+    shop.model.verdicts = [wrong(r) for r in reasons]
     return shop.run(goal, "needs_you")
 
 
@@ -214,23 +219,24 @@ def heard(shop: Shop, who: str = "") -> list[str]:
     return [str(m["content"]) for m in last if str(m.get("content") or "").startswith("[brief")]
 
 
-def test_what_is_sent_back_runs_again_with_the_press_of_the_job_page(shop: Shop) -> None:
-    seen = shop.look(job := twice(shop, "One line for the sign at the door, please"))
+@pytest.mark.parametrize("reasons", [SAME, OTHER], ids=["the same twice", "another each time"])
+def test_what_is_sent_back_runs_again_with_the_press_of_the_job_page(shop: Shop, reasons: list[str]) -> None:
+    seen = shop.look(job := twice(shop, "One line for the sign at the door, please", reasons))
     odd = piece(seen, "odd")
     assert odd["reasons"] == ["One line has no source."] and odd["step"] == "", "one step is the whole job, so it is not named"
-    assert odd["tried"] == 2 == len(job["steps"][0]["tries"]), "it says that it came back before"
+    assert odd["tried"] == len(reasons) == len(job["steps"][0]["tries"]), "it says how often it was tried"
     got = press(shop.owner, seen, "no")
     assert got.status_code == 200 and said(shop.owner, seen, "changed", got).status_code == 201
     now = shop.until(job["id"], "ready")
-    assert len(now["steps"][0]["tries"]) == 3 and piece(shop.look(job), "checked")["back"] == 1
+    assert len(now["steps"][0]["tries"]) == len(reasons) + 1 and piece(shop.look(job), "checked")["back"] == len(reasons) - 1
     assert len(heard(shop)) == 1, "without a line a new helper begins"
 
 
 def test_a_line_that_goes_back_with_it_is_heard_by_the_one_who_did_it(shop: Shop) -> None:
     seen = shop.look(job := twice(shop, "One line for the shop window, please"))
     assert seen["no"]["hint"] and "your line" in seen["no"]["will"][0]
-    wrong = {**seen, "no": {**seen["no"], "line": {**seen["no"]["line"], "path": seen["no"]["line"]["path"].replace("/tell", "/stop")}}}
-    assert with_line(shop.owner, wrong, "Leave it out.").status_code == 409, "only what the look names"
+    other = {**seen, "no": {**seen["no"], "line": {**seen["no"]["line"], "path": seen["no"]["line"]["path"].replace("/tell", "/stop")}}}
+    assert with_line(shop.owner, other, "Leave it out.").status_code == 409, "only what the look names"
     got = with_line(shop.owner, seen, "Leave the second line out.")
     assert got.status_code == 200 and said(shop.owner, seen, "changed", got, words="Leave the second line out.").status_code == 201
     now = shop.until(job["id"], "ready")
@@ -242,7 +248,7 @@ def test_a_line_that_goes_back_with_it_is_heard_by_the_one_who_did_it(shop: Shop
 def test_a_line_reaches_a_step_in_doubt_while_others_work(shop: Shop) -> None:
     shop.model.plans = [{"title": "Two signs", "steps": [step("a", "The sign at the door", "Ann", "door.md", "Write it."), step("b", "The sign at the till", "Bea", "till.md", "Write it.")]}]
     shop.model.turns = {"Bea": [[hold := Hold(call("ws_write", path="till.md", content="Pay here.")), "Done."]]}
-    shop.model.verdicts = [WRONG] * 2
+    shop.model.verdicts = [wrong(r) for r in SAME]
     job = shop.run("Two signs, please", "needs_you")
     seen = shop.look(job)
     assert piece(seen, "odd")["step"] == "The sign at the door" and shop.job(job["id"])["steps"][1]["state"] == "working"

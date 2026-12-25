@@ -57,6 +57,7 @@ MOST_FILE = 60 * 1024 * 1024
 MOST_ANSWER, MOST_PICTURE = 6 * 1024 * 1024, 6 * 1024 * 1024
 WORDS = 300
 WORKING, DONE, STOPPED, LOST = "working", "done", "stopped", "lost"
+NOT_KNOWN = "It is not known whether it was sent."
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS boxes (id TEXT PRIMARY KEY, last_space TEXT NOT NULL DEFAULT '', last_owner TEXT NOT NULL DEFAULT '', last_company TEXT NOT NULL DEFAULT '', shut INTEGER NOT NULL DEFAULT 0);
@@ -575,6 +576,16 @@ class Computers:
                         return ask
         return None
 
+    def sent(self, space: str) -> list[dict[str, Any]]:
+        """What went out from a computer in this chat, each with the yes of a person: who pressed what, and what came of it. A website
+        chose the words on its button and its address, so only a short, plain name is said again."""
+        out = []
+        for g in self.rows("SELECT j.who AS helper, a.shows, a.result FROM asks a JOIN jobs j ON j.id = a.job WHERE (a.state = 'yes' OR a.result = ?) AND j.company = ? AND j.space = ? ORDER BY a.answered", NOT_KNOWN, companies.current(), space):
+            shows = json.loads(g["shows"])
+            button = str(shows.get("button") or "")
+            out.append({"helper": g["helper"], "what": f"{button if _PLAIN_NAME.fullmatch(button) else 'something'} on {shows.get('page_host') or 'a page'}", "result": _came(g["result"])})
+        return out
+
     @contextmanager
     def standing(self, space: str) -> Iterator[None]:
         """A helper stands and waits for a yes. Until it has one the clock takes nothing away from it."""
@@ -605,7 +616,7 @@ class Computers:
         try:
             said = self.wire(ask["box"]).json("POST", "/answer", {"hold": ask["hold"], "digest": ask["digest"], "yes": yes}, wait=40)
         except ComputerError as exc:
-            self._closed(ask_id, "gone", person.name, "It is not known whether it was sent." if yes else "The computer did not answer.")
+            self._closed(ask_id, "gone", person.name, NOT_KNOWN if yes else "The computer did not answer.")
             raise ComputerError(f"{exc} {'It is not known whether it was sent: look at the page.' if yes else ''}".strip(), 502) from exc
         done = said.get("ok") is True
         self._closed(ask_id, ("yes" if yes else "no") if done else "gone", person.name, clean(said.get("text")))
@@ -617,7 +628,7 @@ class Computers:
             self.look_for_asks(self._job(ask["job"]))
         # This goes to the helper as the person's own message, and a website chose the words on its button. Only a short, plain name is told, and no address.
         told = what if _PLAIN_NAME.fullmatch(str(shows.get("button") or "")) else f"what waited on {shows.get('page_host')} ({ask['hold']})"
-        came = clean(re.sub(r" The page is now .*", "", str(said.get("text") or "")))
+        came = _came(said.get("text"))
         words = f"About the computer: {'yes' if yes else 'no'} to {told}. {came}"
         return {"ok": done, "text": clean(said.get("text")), "space": ask["space"], "words": words, "waiting": bool(self.waits.get(ask["space"]))}
 
@@ -865,6 +876,11 @@ class Computers:
 
 
 _PLAIN_NAME = re.compile(r"[^\W_]+(?:[ &'/-]{1,3}[^\W_]+){0,3}")
+
+
+def _came(text: Any) -> str:
+    """What the computer said to a yes, without the address that the website went to."""
+    return clean(re.sub(r" The page is now .*", "", str(text or "")))
 
 
 def wants(ask: Mapping[str, Any], who: str) -> str:
