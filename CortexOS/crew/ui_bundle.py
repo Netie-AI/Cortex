@@ -191,7 +191,7 @@ def install(app: FastAPI, ui: Path) -> None:
 
 MOST = 30
 _ALONE = {"alone": True}
-_KEEP = ("content-type", "x-netie-company", "x-crew-need")
+_KEEP = ("content-type", "x-netie-", "x-crew-")  # what an answer begins its header names with: a page reads its own from a pack too
 
 
 class _NotWords(Exception):
@@ -234,7 +234,7 @@ async def _read(request: Request, address: str) -> dict[str, Any]:
 
     try:
         await request.app(scope, receive, send)
-        return {"status": status, "headers": {k: headers[k] for k in _KEEP if k in headers}, "body": body.decode()}
+        return {"status": status, "headers": {k: v for k, v in headers.items() if k.startswith(_KEEP)}, "body": body.decode()}
     except Exception:  # noqa: BLE001 - asked alone, the same fault is shown and recorded as usual
         return _ALONE
 

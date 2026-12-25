@@ -211,7 +211,8 @@ def test_what_waits_for_a_person_stands_as_it_stood(shops: Any) -> None:
     ready = shop.run("The safety sheet for the store.", room="")
     done = shop.run("A list of rooms.", room="")
     shop.post(f"/{done['id']}/accept")
-    unsure = shop.run("New prices. I am not sure about them.", "needs_you", room="")
+    # Two steps side by side. The job needs the person as soon as one of them does, while the other may still be in its check.
+    unsure = shop.run("New prices. I am not sure about them.", lambda j: [s["state"] for s in j["steps"]].count("needs_you") == 2, room="")
     broken = shop.run("Read the old invoices. They may break.", "failed", room="")
     stopped = shop.make("A list of suppliers.", room="")
     shop.post(f"/{stopped['id']}/stop")

@@ -7,18 +7,21 @@ mark ``only_chromium`` with the reason. What differs, and is no fault of a page:
 * A path to a Chrome and its switches mean nothing to WebKit and are left out.
 * A test that answers for the server (``page.route``) is not asked in WebKit when the app's service worker fetches, so there is none.
   The worker has its tests in Chromium.
-* Playwright's own questions with words of code are refused by the page's rules (no eval). They are let through; that the rules hold is
-  tested in Chromium.
+* Playwright's own questions with words of code are refused by the page's rules (no eval). They are let through, and where WebKit
+  refuses them all the same (``wait_for_function``) the question is asked from here again and again. That the rules hold is tested in
+  Chromium.
 * WebKit writes two notes as errors: a word in the viewport line that only other browsers know, and a ResizeObserver that goes on in
   the next frame, which is how it is meant to work.
 """
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import pytest
 from playwright.sync_api import Browser, BrowserContext, Page, Playwright
+from playwright.sync_api import TimeoutError as TooLong
 
 NOT_FOR_IT = ("executable_path", "channel", "args", "chromium_sandbox")
 NOTES = ('Viewport argument key "interactive-widget"', "ResizeObserver loop")
@@ -52,6 +55,15 @@ def _heard(was: Any) -> Any:
     return on
 
 
+def _waited(self: Page, expression: str, *, arg: Any = None, timeout: float = 30_000, polling: Any = None) -> None:
+    end = time.monotonic() + timeout / 1000
+    while not self.evaluate(expression, arg):
+        if time.monotonic() > end:
+            raise TooLong(f"Timeout {timeout:.0f}ms exceeded: {expression[:200]}")
+        self.wait_for_timeout(50)
+
+
+Page.wait_for_function = _waited  # type: ignore[method-assign, assignment]
 Playwright.chromium = property(lambda self: Webkit(self.webkit))  # type: ignore[method-assign, assignment]
 Browser.new_context = _opened(Browser.new_context)  # type: ignore[method-assign]
 Browser.new_page = _opened(Browser.new_page)  # type: ignore[method-assign]
