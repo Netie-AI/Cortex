@@ -374,6 +374,13 @@ class Jobs:
             raise JobError("It is being done now. Stop it first." if job["stage"] == GOING else MOVED, 409)
         self._redo(job, me, {key}, fresh=True)
 
+    def all_again(self, job: Mapping[str, Any], me: Person) -> None:
+        """Every step that did not finish, each by a new helper. One press, however many broke off for the same reason."""
+        keys = {s["key"] for s in self.db.steps(job["id"]) if s["state"] == FAILED}
+        if not keys or not self.board.at_rest(job):
+            raise JobError(MOVED, 409)
+        self._redo(job, me, keys, fresh=True)
+
     def passed(self, job: Mapping[str, Any], me: Person, key: str) -> None:
         """ "It is fine": the person's word against a checker that is not sure."""
         step = self._step_of(job, key)
