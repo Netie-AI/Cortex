@@ -46,7 +46,7 @@
     for (const p of tabs()) link(p).classList.add("rail__tab");
     Co.mark(); Co.count();
   }
-  const home = () => mine() ? "messages/netie" : "today";
+  const home = () => mine() ? Co.myNetie() : "today";
 
   async function load() {
     try { const got = await api("/company/workspace"); Co.edition = got.edition; Co.several = !!got.several; ws.pins = got.pins || kept.get(); ws.others = got.others; ws.space = got.space; ws.ask = got.ask; }

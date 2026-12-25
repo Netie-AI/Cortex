@@ -80,10 +80,9 @@ def people(data_dir: Path) -> list[dict[str, Any]]:
 
 def several(data_dir: Path) -> bool:
     """More than one person can sign in here. Then each has a chat of their own with Netie, and beside it is the room of
-    everyone. One person alone, and a personal space, have the one chat with Netie."""
-    from CortexOS.crew import edition  # it imports this module
-
-    return len(people(data_dir)) > 1 and edition.of(data_dir, companies.current()) != "personal"
+    everyone. One person alone has the one chat with Netie. Who can open the space decides, not whether it is called
+    business or personal: that is only how it looks (``edition.py``)."""
+    return len(people(data_dir)) > 1
 
 
 def person() -> Person:
@@ -287,7 +286,9 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
         return str(rows[0]["id"]) if rows else data.make_room(NETIE, COMPANY_ROOM)
 
     def space_for(thread: str, me: Person) -> tuple[str, bool]:
-        """The chat that is meant, and whether it is private. Who only reads has nothing to ask Netie, so there is no chat of their own."""
+        """The chat that is meant, and whether it is private. ``me`` is where this person is alone with Netie: a chat of their own,
+        or the one chat there is while nobody else is here. That is decided now, whatever the page still shows. Who only reads has
+        nothing to ask Netie, so there is no chat of their own."""
         if thread == MINE:
             thread = data.own_chat(me.id, NETIE) if me.role != "viewer" and several(crew.settings.data_dir) else ""
         if not thread:
@@ -437,8 +438,6 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             me = person()
             space, private = space_for(str(body.get("thread") or ""), me)
             loop = netie_loop.current()
-            if body.get("alone") is True and not private and several(crew.settings.data_dir):  # the page was drawn while one person worked here
-                raise HTTPException(409, "Others can read this chat now, so your message was not sent. Your own chat with Netie stands over it.")
             before = messages(space, me)
             last = next((m for m in reversed(before) if m["kind"] in {"person", "netie"}), None)
             answering = private or not several(crew.settings.data_dir) or wants_netie(text, [p["name"] for p in people(crew.settings.data_dir) if p["id"] != me.id], last, loop.brain.clock())
@@ -637,11 +636,11 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
         """For the panel beside every page: Netie's state, what waits, and what to ask here."""
         with _plain_errors():
             loop, me = netie_loop.current(), person()
-            waiting, here = loop.cards(me, state="ready"), several(crew.settings.data_dir)
-            apart = here and me.role != "viewer"  # a chat of their own beside the room of everyone
-            space, mine = the_room(), data.own_chat(me.id, make=False) if apart else ""
-            chats = [glance(MINE, mine, me, [c for c in waiting if c["private"]])] if apart else []
-            chats.append(glance("", space, me, [c for c in waiting if not c["private"] or not chats]))
+            waiting, here, writes = loop.cards(me, state="ready"), several(crew.settings.data_dir), me.role != "viewer"
+            space, mine = the_room(), data.own_chat(me.id, make=False) if here and writes else ""
+            chats = [glance(MINE, mine if here else space, me, [c for c in waiting if c["private"] or not here])] if writes else []
+            if here:  # the room of everyone
+                chats.append(glance("", space, me, [c for c in waiting if not c["private"]]))
             busy = next((c["doing"] for c in chats if c["doing"]), "") or loop.busy(me)
             return {
                 "space_id": space, "mine": mine, "several": here, "chats": chats, "state": "thinking" if busy else "ready" if waiting else "still", "doing": busy,

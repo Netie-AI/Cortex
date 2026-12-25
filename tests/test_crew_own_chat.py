@@ -294,9 +294,39 @@ def test_one_person_alone_has_the_one_chat_as_before(fresh: Joined) -> None:
     assert said(room(app.ben, "me")) == []
 
 
-def test_a_personal_space_has_the_one_chat(fresh: Joined) -> None:
+def test_who_can_read_decides_and_not_how_the_space_looks(fresh: Joined) -> None:
+    """Personal and Business are words and a menu. One press changes them while three people are in it, and everybody goes on opening it."""
     app = fresh
-    ok(app.owner.put("/crew/company/workspace", json={"edition": "personal"}))
+    space = "/crew/company/workspace"
+    write(app, app.owner, "What do we pay the driver, Quokka?", "4,200.", thread="me")
+    own = room(app.owner, "me")["space_id"]
+    ok(app.owner.put(space, json={"edition": "personal"}))
+    assert ok(app.ben.get(space))["several"] is True
+    for who, name in ((app.owner, "Olga"), (app.ben, "Ben")):
+        write(app, who, f"Quokka, only for {name}", "Yes.", thread="me")
+        view = room(who, "me")
+        assert view["own"] and view["private"] and said(view)[-2:] == [f"Quokka, only for {name}", "Yes."]
+        assert [c["thread"] for c in ok(who.get("/crew/netie/dock"))["chats"]] == ["me", ""]
+    assert room(app.owner, "me")["space_id"] == own and room(app.ben)["people"] == ["Olga Owner", "Ben Member", "Ann Member", "Vic Viewer"]
+    assert write(app, app.ben, "Dinner at eight")["answering"] is False  # people talk to each other there, in a family too
+    for edition in ("personal", "business"):
+        ok(app.owner.put(space, json={"edition": edition}))
+        assert said(room(app.ann)) == ["Dinner at eight"] and "Quokka" not in app.ann.get("/crew/docs/find", params={"q": "Quokka"}).text, edition
+
+
+@pytest.mark.parametrize("edition", ["business", "personal"])
+def test_one_person_is_alone_with_netie_in_both(fresh: Joined, edition: str) -> None:
+    app = fresh
+    ok(app.owner.put("/crew/company/workspace", json={"edition": edition}))
+    for who in (app.ben, app.ann, app.vic):
+        app.owner.delete(f"/crew/signin/people/{person_id(who)}")
+    assert write(app, app.owner, "Plan my week", "Here it is.", thread="me")["answering"] is True
     view = room(app.owner, "me")
-    assert view["space_id"] == room(app.owner)["space_id"] and not view["several"] and not view["private"]
-    assert write(app, app.owner, "Plan my week", "Here it is.")["answering"] is True
+    assert not view["several"] and not view["private"] and said(view) == ["Plan my week", "Here it is."]
+    assert [(c["thread"], c["last"]["text"]) for c in ok(app.owner.get("/crew/netie/dock"))["chats"]] == [("me", "Here it is.")]
+    # Ben comes, and her page does not know it yet: the words and the file go where only she reads, whatever the page still shows.
+    app.ben = app.join("member", "Ben Again")
+    got = app.owner.post(f"/crew/bots/{view['space_id']}/files", params={"name": "pay.txt", "alone": "true"}, content=b"Quokka 4,200")
+    assert got.status_code == 409 and "pay.txt" not in app.ben.get("/crew/docs/files").text
+    write(app, app.owner, "What do we pay Ben?", "4,200.", thread="me")
+    assert said(room(app.owner, "me")) == ["What do we pay Ben?", "4,200."] and said(room(app.ben)) == ["Plan my week", "Here it is."]
