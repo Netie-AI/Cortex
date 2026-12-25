@@ -245,6 +245,29 @@ def test_a_viewer_gets_a_page_to_read(world: tuple[Joined, Any]) -> None:
     tab.close()
 
 
+def test_a_phone_reads_the_figure_and_switches_with_the_whole_row(world: tuple[Joined, Any]) -> None:
+    """Crew issue #11: "Never tried" stood beside "Worked 3 of 3", the page title was 28 px, the switch was 36 by 21 px."""
+    app, browser = world
+    made = new(app, title="Worked often")
+    store = skills_store.current()
+    for n in range(3):
+        store.used(made["id"], 1, f"often-{n}", n, "Sales")
+        store.judge(store.rows("SELECT id FROM uses ORDER BY rowid DESC LIMIT 1")[0]["id"], "worked", "person")
+    tab = Tab(app, browser, app.owner, 390, 844, has_touch=True, is_mobile=True)
+    page = tab.go("skills", ".sk-list")
+    row = page.locator(".sk-row", has_text="Worked often").inner_text()
+    assert "Worked 3 of 3" in row and "Never tried" not in row, row
+    assert page.inner_text(".page__in > .head .lead") == "How your company likes its jobs done."
+    page = tab.go("skills/" + made["id"], ".sk-who")
+    assert page.evaluate("getComputedStyle(document.querySelector('.sk-head h1')).fontSize") == "20px"
+    sales = page.locator(".sk-who label", has_text="Sales")
+    assert sales.bounding_box()["height"] >= 44
+    sales.locator("b").click()
+    page.wait_for_selector("text=On for Sales")
+    assert app.sales in app.owner.get(f"/crew/skills/{made['id']}").json()["on"]
+    tab.close()
+
+
 @pytest.mark.parametrize(("width", "dark"), [(390, False), (390, True), (1366, True), (1920, False)])
 def test_nothing_is_cut_off_with_five_and_two_hundred(world: tuple[Joined, Any], width: int, dark: bool) -> None:
     app, browser = world

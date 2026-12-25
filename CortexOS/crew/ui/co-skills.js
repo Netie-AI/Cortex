@@ -62,14 +62,14 @@
       h("span", { class: "sk-row__t" }, h("b", { "data-record": s.id }, s.title), h("span", {}, s.what)),
       h("span", { class: "sk-row__w", title: names || null }, who.length ? [who.slice(0, 4).map((x) => face(x, 26)), who.length > 4 && h("small", {}, "+" + (who.length - 4)), h("span", { class: "sr" }, "On for " + names)] : h("small", {}, "On for nobody")),
       h("span", { class: "sk-row__n" }, s.worked + s.corrected > 0 && tally(marksOf(s), 15), h("small", {}, went(s))),
-      s.proposal ? h("span", { class: "sk-state is-ask" }, "A change waits for you") : badge(s.tried, s.worked > 0)));
+      s.proposal ? h("span", { class: "sk-state is-ask" }, "Needs you") : s.worked > 0 && s.tried.state === "never" ? h("span") : badge(s.tried)));
   }
   function list(el, r) {
     const d = all, q = (r.q.get("q") || "").toLowerCase(), has = r.q.get("for") || "", hit = (s) => (!q || `${s.title} ${s.what} ${s.slug}`.toLowerCase().includes(q)) && (!has || s.on.includes(has));
     if (!d.skills.length) { el.append(Co.head("Skills", "One page for each job that comes back: how your company likes it done.", d.may_change && link("New skill", "#/skills/new", "btn btn--main")), first(d)); return; }
     const rows = d.skills.filter(hit), group = (name, xs, note) => xs.length > 0 && h("section", { class: "part sk-group" }, h("h2", {}, name, h("small", {}, xs.length.toLocaleString("en-GB"))), note && h("p", { class: "mute part__note" }, note), h("ul", { class: "sk-list" }, xs.map((s) => row(s, d.helpers))));
     const ready = d.ready.filter((x) => !x.have && (!q || `${x.title} ${x.what}`.toLowerCase().includes(q)));
-    el.append(...[Co.head("Skills", "How your company likes its jobs done. A helper opens the page before it does the job.", d.may_change && link("New skill", "#/skills/new", "btn btn--main")),
+    el.append(...[Co.head("Skills", "How your company likes its jobs done.", d.may_change && link("New skill", "#/skills/new", "btn btn--main")),
       h("div", { class: "filters" }, h("div", { class: "grow" }, h("input", { type: "search", "data-k": "sk-q", placeholder: "Find a skill", "aria-label": "Find a skill", value: r.q.get("q") || "", oninput: Co.later((v) => { Co.setQuery({ q: v }); Co.redraw(); }, 120) })),
         h("select", { "aria-label": "Which helper", onchange: (e) => { Co.setQuery({ for: e.target.value }); Co.redraw(); } }, [FLAG, ...d.helpers.map((x) => [x.id, x.name])].map(([k, t]) => h("option", { value: k, selected: k === has }, t)))),
       group("On for somebody", rows.filter((s) => s.on.length && !s.mine)), group("On for nobody yet", rows.filter((s) => !s.on.length && !s.mine)), group("Only yours", rows.filter((s) => s.mine), "Nobody else sees these. They work in your private threads with Netie."),
@@ -170,7 +170,7 @@
   /* who has it: a switch each, and what is missing said before the press */
   function whoHas(s, can) {
     const flip = (x) => { const t = h("input", { type: "checkbox", class: "flip", role: "switch", checked: x.on, disabled: !can, "aria-label": `${s.parts.title} for ${x.name}`, onchange: () => Co.act(async () => { const want = t.checked, got = await detail(`/${s.id}/on`, { helper: x.id, on: want, knows_missing: want ? x.missing : [] }, "PUT"); if (!got.ok) { t.checked = !want; throw new Co.Fail(got.message, got.status); } x.on = want; Co.skills.changed(); all = null; Co.said(want ? `On for ${x.name}. It opens the page before such a job` : `Off for ${x.name}`); }) }); return t; };
-    return h("section", { class: "part" }, h("h2", {}, "Who has it"), s.tried.state !== "tried" && can && h("p", { class: "mute small" }, "Try it first. Then you know what you switch on."), h("ul", { class: "sk-who" }, s.helpers.map((x) => h("li", {}, face(x, 32), h("span", {}, h("b", {}, x.name), x.missing.length > 0 && h("small", { class: "ask-ink" }, "Stays without: " + x.missing.map(low).join("; "))), flip(x)))));
+    return h("section", { class: "part" }, h("h2", {}, "Who has it"), s.tried.state !== "tried" && can && h("p", { class: "mute small" }, "Try it first. Then you know what you switch on."), h("ul", { class: "sk-who" }, s.helpers.map((x) => h("li", {}, h("label", {}, face(x, 32), h("span", {}, h("b", {}, x.name), x.missing.length > 0 && h("small", { class: "ask-ink" }, "Stays without: " + x.missing.map(low).join("; "))), flip(x))))));
   }
 
   /* a change somebody proposes: what failed, why, and the rule. A person puts it in better words and says yes */
