@@ -41,6 +41,7 @@ NOT_ON_A_CARD = frozenset({"did", "brief", "tries", "notes"})
 LISTED, TRAILS, DID = 500, 60, 80
 #: What needs a person first. The page sorts the same way.
 FIRST = (NEEDS_YOU, READY, PLAN)
+OVER = frozenset({READY, DONE, STOPPED, FAILED})
 _NO = {"edit": False, "start": False, "stop": False, "notes": False, "accept": False}
 
 
@@ -310,7 +311,7 @@ class Board:
         waits = [c for c in self._cards(me) if c["id"] in mine and c["state"] in FIRST]
         if not waits:
             return None
-        one = min(waits, key=lambda c: (FIRST.index(c["state"]), str(c["changed_at"])))
+        one = min(reversed(waits), key=lambda c: (FIRST.index(c["state"]), str(c["changed_at"])))  # they stand newest first, and a time is a second long
         kind = one["asks"][0]["kind"] if one["asks"] else "unsure" if one["state"] == NEEDS_YOU else one["state"]
         return {"ref": f"job/{one['id']}", "title": one["title"], "kind": kind, "open": one["open"]}
 
@@ -344,20 +345,23 @@ class Board:
 
         with self.store._lock:
             rows = self.store._db.execute(
-                "SELECT s.id, (SELECT MAX(r.rowid) FROM runs r WHERE r.space_id = s.id) AS run, (SELECT MAX(m.seq) FROM messages m WHERE m.space_id = s.id) AS seq FROM spaces s"
+                "SELECT s.id, (SELECT MAX(r.rowid) FROM runs r WHERE r.space_id = s.id) AS run, (SELECT r.status FROM runs r WHERE r.space_id = s.id ORDER BY r.rowid DESC LIMIT 1) AS status, (SELECT MAX(m.seq) FROM messages m WHERE m.space_id = s.id) AS seq FROM spaces s"
                 " LEFT JOIN bot_profiles p ON p.space_id = s.id WHERE s.archived = 0 AND COALESCE(p.page, '') = '' AND COALESCE(p.company, '') IN ('', ?) AND (? = '' OR s.id = ?)"
                 " AND EXISTS (SELECT 1 FROM agents a WHERE a.space_id = s.id AND a.name != ?)",
                 (companies.current(), chat, chat, team_room.LEAD),
             ).fetchall()
         out = []
         for row in rows:
-            space_id, mark = str(row["id"]), (row["run"], row["seq"])
+            space_id, mark = str(row["id"]), (row["run"], row["status"], row["seq"])
             if row["run"] is None or not may_know(self.store, space_id):
                 continue
-            kept = self._teams.get(space_id)
-            if kept is None or kept[0] != mark or self.runtime._space_run.get(space_id):
+            kept, busy = self._teams.get(space_id), self.runtime._space_run.get(space_id)
+            if kept is None or kept[0] != mark or busy:
                 found = team_trail(self.jobs.crew, space_id)
-                kept = self._teams[space_id] = (mark, self._foreign(found, f"team/{space_id}", space_id) if found else None)
+                card = self._foreign(found, f"team/{space_id}", space_id) if found else None
+                kept = (mark, card)
+                if not busy and row["status"] != "running" and (card is None or card["state"] in OVER):  # a run ends a moment after its last words
+                    self._teams[space_id] = kept
             if kept[1] is not None:
                 out.append(kept[1])
         return out
@@ -429,7 +433,7 @@ def _foreign(one: Mapping[str, Any], open_: str, room: str, private: bool) -> di
         s["did_total"] = 0
     state = one["state"] if one["state"] in STATES else WAITING
     has = one.get("now") or {}
-    over = state in {READY, DONE, STOPPED, FAILED}
+    over = state in OVER
     live = state in {WORKING, CHECKING}
     return {
         "id": str(one["id"]), "title": title, "goal": str(one["title"]), "mode": jobs_plan.TEAM, "state": state, "room": room, "chat": room, "private": private, "seal": "",

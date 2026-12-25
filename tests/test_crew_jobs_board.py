@@ -95,6 +95,25 @@ def test_campaigns_videos_and_teams_stand_on_the_same_board(shop: Shop) -> None:
     assert shop.http.get(f"/crew/jobs/{campaign}").status_code == 404  # it has a page of its own
 
 
+def test_a_team_that_was_seen_in_its_last_moment_is_done_afterwards(shop: Shop) -> None:
+    """The last words are there and the run is not over yet. Whoever looked just then kept "Working", and nothing came any more to change it."""
+    shop.model.lead = [[spawn("Reader", "Read sales.csv.\nSave: read.md", "read.md")], call("wait_for_replies"), "It is back."]
+    shop.model.turns = {"Reader": [["I have read it."]]}
+    run = shop.http.post(f"/crew/spaces/{shop.chat}/messages", json={"text": "Look at the file"}).json()["run_id"]
+    store, runs, team = shop.crew.store, shop.crew.runtime._space_run, lambda: [j["state"] for j in shop.get()["jobs"] if j["kind"] == "team"]
+    end = time.monotonic() + 20
+    while store.get_run(run)["status"] == "running" or runs.get(shop.chat):
+        assert time.monotonic() < end
+        time.sleep(0.02)
+    store.update_run(run, status="running")
+    runs[shop.chat] = run
+    assert team() == ["working"]
+    del runs[shop.chat]
+    assert team() != ["done"], "the run is let go a moment before that is written down"
+    store.update_run(run, status="done")
+    assert team() == ["done"]
+
+
 def test_next_is_what_waits_longest_and_what_needs_an_answer_comes_first(shop: Shop) -> None:
     assert shop.http.get("/crew/jobs/next").json() is None
     small = lambda out: {"title": f"Small {out}", "steps": [step("a", "Write it", "Ann", out, "Write it.")]}  # noqa: E731
@@ -115,6 +134,13 @@ def test_next_is_what_waits_longest_and_what_needs_an_answer_comes_first(shop: S
     assert shop.http.get("/crew/jobs/next").json() == {"ref": f"job/{plan['id']}", "title": plan["title"], "kind": "plan", "open": f"jobs/{plan['id']}"}
     shop.post(f"/{plan['id']}/stop")
     assert shop.http.get("/crew/jobs/next").json() is None
+
+
+def test_of_two_that_wait_since_the_same_second_the_older_one_is_next(shop: Shop, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("CortexOS.crew.jobs_store.now", lambda: "2026-12-25T01:00:00+00:00")
+    shop.model.plans = [{"title": f"Small {n}", "steps": [step("a", "Write it", "Ann", "a.md", "Write it.")]} for n in range(3)]
+    made = [shop.make(f"Plan {n}") for n in range(3)]
+    assert shop.http.get("/crew/jobs/next").json()["ref"] == f"job/{made[0]['id']}"
 
 
 # -- the files, the way a page opens them ----------------------------------------------------------------------
