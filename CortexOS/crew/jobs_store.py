@@ -11,6 +11,7 @@ import json
 import logging
 import sqlite3
 import threading
+import time
 import uuid
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
@@ -52,6 +53,8 @@ CREATE TABLE IF NOT EXISTS notes (
   by_id TEXT NOT NULL, by_name TEXT NOT NULL, at TEXT NOT NULL, told INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS notes_by_job ON notes (job, at);
 """
+#: So long may somebody else hold the file while it is opened.
+OPEN_S = 3.0
 #: Columns that hold JSON.
 _JSON = frozenset({"given", "lead", "checked", "needs", "who", "files"})
 
@@ -97,21 +100,34 @@ class JobStore:
         with self._first:
             if self._ready:
                 return
-            try:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-            except OSError as exc:
-                raise sqlite3.OperationalError(str(exc)) from exc
-            db = sqlite3.connect(self.path, timeout=3, isolation_level=None)
-            try:
+            until = time.monotonic() + OPEN_S
+            while not self._ready:
+                try:
+                    self._open()
+                    self._ready = True
+                except sqlite3.OperationalError as exc:
+                    busy = (getattr(exc, "sqlite_errorcode", 0) or 0) & 0xFF in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}
+                    if not busy or time.monotonic() > until:
+                        raise
+                    time.sleep(0.03)
+
+    def _open(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise sqlite3.OperationalError(str(exc)) from exc
+        db = sqlite3.connect(self.path, timeout=OPEN_S, isolation_level=None)
+        try:
+            # Reading the mode needs no lock. Changing it does, and says "locked" at once when somebody else is opening the file too.
+            if str(db.execute("PRAGMA journal_mode").fetchone()[0]).lower() != "wal":
                 db.execute("PRAGMA journal_mode = WAL")
-                if added := sqlite_columns.grow(db, _SCHEMA):
-                    log.info("jobs: a file of an earlier version now has %s", ", ".join(added))
-                db.executescript(_SCHEMA)
-                for table in ("jobs", "steps", "tries", "notes"):  # a file can open and still be broken further in
-                    db.execute(f"SELECT * FROM {table} LIMIT 1").fetchone()  # noqa: S608 - the names stand above
-            finally:
-                db.close()
-            self._ready = True
+            if added := sqlite_columns.grow(db, _SCHEMA):
+                log.info("jobs: a file of an earlier version now has %s", ", ".join(added))
+            db.executescript(_SCHEMA)
+            for table in ("jobs", "steps", "tries", "notes"):  # a file can open and still be broken further in
+                db.execute(f"SELECT * FROM {table} LIMIT 1").fetchone()  # noqa: S608 - the names stand above
+        finally:
+            db.close()
 
     @contextmanager
     def db(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:

@@ -157,6 +157,22 @@ def test_it_is_told_once_and_then_it_is_a_new_try(shop: Shop) -> None:
     assert tries[0]["check"]["reasons"] == ["61,300 is in the words and in no file."]
 
 
+def test_when_the_first_look_breaks_the_helper_does_not(shop: Shop, monkeypatch: pytest.MonkeyPatch) -> None:
+    from CortexOS.crew import jobs_check
+
+    really, broke = jobs_check.look, []
+
+    def look(*args: Any, **how: Any) -> Any:
+        if not broke:
+            broke.append(1)
+            raise OSError("the disk")
+        return really(*args, **how)
+
+    monkeypatch.setattr(jobs_check, "look", look)
+    job = late(shop, [call("ws_write", path="late.csv", content=LATE), "Three customers pay late."])
+    assert broke and job["state"] == "ready" and len(one(job, "a")["tries"]) == 1
+
+
 def test_a_helper_that_asked_the_person_only_rests(shop: Shop) -> None:
     question = call("ask_person", question="Which month?", options=[{"label": "November"}, {"label": "December"}])
     shop.model.plans, shop.model.turns = [TABLE], {"Ann": [[question, "I asked which month.", "It is November, so I am done.", call("ws_write", path="late.csv", content=LATE), "Three customers pay late."]]}

@@ -293,12 +293,21 @@ def asked_for(asked: str, said: Iterable[str]) -> str:
     return "\n".join([asked, "The person said since, and it counts more than what stands above:", *lines]) if lines else asked
 
 
-def checker_brief(asked: str, result: list[str], sources: list[str], *, goal: str = "") -> str:
-    """All that the checker is told. Whoever made the result has no word in it."""
-    lines = ["What was asked for:", asked, "", f"The result: {', '.join(result) or 'no file'}", f"The sources: {', '.join(sources) or 'what the company has, through your tools'}"]
-    if goal:
-        lines.append(f"It is one step of a job. The person asked: {clean(goal, 600)}")
-    return "\n".join(lines)
+def part_of(goal: str, titles: list[str], n: int) -> list[str]:
+    """For whoever judges one part of a job of several: only that part is in front of them. ``n``: which of ``titles`` it is, from 0."""
+    if len(titles) < 2:
+        return []
+    others = "; ".join(t for k, t in enumerate(titles) if k != n)
+    return [
+        "", f"This is part {n + 1} of {len(titles)} of a job. Judge it by what was asked for above, and by nothing else.",
+        f"The other parts are made by others and are not missing here: {others}.",
+        f"What the whole job is for stands here only so that you see whether this part goes the right way: {clean(goal, 600)}",
+    ]  # fmt: skip
+
+
+def checker_brief(asked: str, result: list[str], sources: list[str], part: Iterable[str] = ()) -> str:
+    """All that the checker of a step is told. Whoever made the result has no word in it."""
+    return "\n".join(["What was asked for:", asked, "", f"The result: {', '.join(result) or 'no file'}", f"The sources: {', '.join(sources) or 'what the company has, through your tools'}", *part])
 
 
 def whole_brief(goal: str, words: str, result: list[str], sources: list[str]) -> str:
@@ -311,6 +320,6 @@ def whole_brief(goal: str, words: str, result: list[str], sources: list[str]) ->
     ])  # fmt: skip
 
 
-def judge_brief(asked: str, results: Mapping[int, list[str]], sources: list[str]) -> str:
+def judge_brief(asked: str, results: Mapping[int, list[str]], sources: list[str], part: Iterable[str] = ()) -> str:
     rows = [f"{n}: {', '.join(names)}" for n, names in sorted(results.items())]
-    return "\n".join(["What was asked for:", asked, "", "The results:", *rows, "", f"The sources: {', '.join(sources) or 'what the company has, through your tools'}"])
+    return "\n".join(["What was asked for:", asked, "", "The results:", *rows, "", f"The sources: {', '.join(sources) or 'what the company has, through your tools'}", *part])

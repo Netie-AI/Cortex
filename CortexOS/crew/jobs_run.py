@@ -264,8 +264,11 @@ class Run:
             owed = jobs_check.call_it(jobs_check.VERDICT if row.get("capability") == jobs_check.CHECK else jobs_check.PICK, self._shut(row))
         elif (key := next((k for k, hands in self.hands.items() if me in hands), "")) and not self._asked(me):
             _task.set(self.work.get(key))  # this is the helper's own task, and it may have begun for an earlier go at the step
-            seen = await self._look(self._job(), self._step(key), self.files.made(me) | self.files.paths(self._made(me)), text)
-            owed = (jobs_check.not_yet(seen.wrong), "") if seen.wrong else None
+            try:
+                seen = await self._look(self._job(), self._step(key), self.files.made(me) | self.files.paths(self._made(me)), text)
+                owed = (jobs_check.not_yet(seen.wrong), "") if seen.wrong else None
+            except Exception:  # it is looked at once more when the step has ended, and what breaks there is said
+                log.exception("jobs: what a helper made could not be looked at")
         if owed:
             self.told.add(me)
         return owed
@@ -457,6 +460,10 @@ class Run:
             for name, path in self.files.paths(self._step(key)["files"]).items():
                 parts[free(name, parts)] = path
         return parts
+
+    def _part(self, job: Mapping[str, Any], key: str) -> list[str]:
+        steps = self.db.steps(self.id)
+        return jobs_check.part_of(job["goal"], [s["title"] for s in steps], [s["key"] for s in steps].index(key))
 
     def _before(self, step: Mapping[str, Any]) -> dict[str, str]:
         """The files of the steps this one rests on, with what each of those was."""
@@ -670,7 +677,7 @@ class Run:
         if seen.wrong:
             found: dict[str, Any] | None = {"passed": False, "looked": "", "reasons": seen.wrong}
         else:
-            found = await self._ask_checker(key, files, sources, lambda result, where: jobs_check.checker_brief(asked, result, where, goal=job["goal"]))
+            found = await self._ask_checker(key, files, sources, lambda result, where: jobs_check.checker_brief(asked, result, where, self._part(job, key)))
         if self._at_limit():
             return True
         looked = jobs_check.looked(seen, found["looked"] if found else "")
@@ -788,7 +795,7 @@ class Run:
                 laid = {f"{t['n']}/{name}": path for name, path in self.files.paths(t["files"]).items()}
                 results[t["n"]] = _flat(await self._code(self.files.lay, helper["id"], laid))
             where = _flat(await self._code(self.files.lay, helper["id"], sources))
-            brief = jobs_check.judge_brief(jobs_check.asked_for(f"{step['title']}\n{step['brief']}", self._person_said(step["key"])), results, where)
+            brief = jobs_check.judge_brief(jobs_check.asked_for(f"{step['title']}\n{step['brief']}", self._person_said(step["key"])), results, where, self._part(job, step["key"]))
             if (got := await self._ask_reader(step["key"], helper, brief, [name for names in results.values() for name in names])) is not None:
                 return got
         return None
