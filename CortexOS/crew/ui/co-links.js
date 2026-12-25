@@ -194,15 +194,15 @@
   function at(el) {
     if (el.dataset.at) return el; el.dataset.at = "1"; let pop = null, asked = 0, wait = 0; const pop_ = () => pop ||= new Co.docs.Pop();
     const look = () => {
-      const m = el.selectionStart === el.selectionEnd && /(^|[^\p{L}\p{N}]|[\u3040-\u9fff])@((?:[^\s@][^@\n]{0,30})?)$/u.exec(el.value.slice(0, el.selectionStart)); if (!m) { pop?.hide(); return; }
+      if (pop) pop.wants = false; const m = el.selectionStart === el.selectionEnd && /(^|[^\p{L}\p{N}]|[\u3040-\u9fff])@((?:[^\s@][^@\n]{0,30})?)$/u.exec(el.value.slice(0, el.selectionStart)); if (!m) { pop?.hide(); return; }
       if (!Co.docs?.Pop) { Co.load?.("docs").then(() => { if (Co.docs?.Pop && doc.activeElement === el) look(); }, () => {}); return; }   /* typed before its code was here */
       const me = ++asked, end = el.selectionStart, from = end - m[2].length - 1; clearTimeout(wait);
       wait = setTimeout(async () => {
         const got = await api("/links/pick" + Co.qs({ q: m[2] })).catch(() => ({ items: [] })); if (me !== asked || doc.activeElement !== el) return; const r = el.getBoundingClientRect();
-        pop_().show({ left: r.left, top: r.top, bottom: r.bottom }, got.items.map((x) => ({ text: x.name, more: x.more, icon: x.icon, run: () => { el.focus(); el.setRangeText(x.say + " ", from, end, "end"); el.dispatchEvent(new Event("input", { bubbles: true })); } })), "Link to");
+        pop_().show({ left: r.left, top: r.top, bottom: r.bottom }, got.items.map((x) => ({ text: x.name, more: x.more, icon: x.icon, run: () => { el.focus(); el.setRangeText(x.say + " ", from, end, "end"); el.dispatchEvent(new Event("input", { bubbles: true })); } })), "Link to", me);
       }, m[2] ? 110 : 0);
     };
-    el.addEventListener("input", (e) => { if (!e.isComposing) look(); }); el.addEventListener("blur", () => pop?.hide()); el.addEventListener("keydown", (e) => { if (!e.isComposing && pop?.open && pop.key(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true); return el;
+    el.addEventListener("input", (e) => { if (!e.isComposing) look(); }); el.addEventListener("blur", () => pop?.hide()); el.addEventListener("keydown", (e) => { if (!e.isComposing && pop?.open && pop.key(e, asked)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true); return el;
   }
   /* Fields say themselves that a link may stand in them: a mark has no place in a letter that goes out. */
   doc.addEventListener("focusin", (e) => { if (e.target.matches?.("textarea[data-links]")) at(e.target); });

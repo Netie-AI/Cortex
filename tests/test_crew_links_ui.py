@@ -187,6 +187,22 @@ def test_at_in_a_note_writes_words_that_anybody_can_read(app: Joined, see: Any) 
     p.locator(".story .ln").get_by_text("Two chest freezers").first.wait_for()
 
 
+def test_enter_takes_the_one_that_was_typed(app: Joined, see: Any) -> None:
+    """The list follows the letters a moment later. Enter pressed at once took the first one of the list before, and left the letters behind it."""
+    s = see()
+    p = s.go(f"customers/{app.has.north}", "[data-k=note]")
+    p.evaluate("(() => { const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/links/pick')) await new Promise((r) => setTimeout(r, 300)); return f(u, o); }; })()")
+    note = p.locator("[data-k=note]")
+    note.focus()
+    p.keyboard.type("Ask them about @")
+    p.locator(".dx-pop .dx-opt").first.wait_for()
+    assert "chest" not in p.locator(".dx-pop .dx-opt").first.inner_text(), "the first one is the right one already, so this shows nothing"
+    p.keyboard.type("chest")
+    p.keyboard.press("Enter")
+    app.until(lambda: note.input_value().endswith(") "))
+    assert note.input_value() == f"Ask them about Two chest freezers ({app.has.freezer}) "
+
+
 def test_the_at_list_comes_also_when_its_code_arrives_after_the_words(app: Joined, see: Any) -> None:
     """The list is fetched when a note is first pressed. Somebody quick, or on a slow line, has typed the name before it is there."""
     s, held = see(), []
@@ -203,6 +219,37 @@ def test_the_at_list_comes_also_when_its_code_arrives_after_the_words(app: Joine
     p.locator(".dx-pop").get_by_text("Two chest freezers").first.wait_for(timeout=8000)
     p.keyboard.press("Enter")
     assert note.input_value() == f"Ask them about Two chest freezers ({app.has.freezer}) "
+
+
+def test_a_snippet_goes_into_a_message_and_a_mail(app: Joined, see: Any) -> None:
+    """The page of the snippets says "in a doc or a message". No message and no mail took one."""
+    for name, text in (("opening", "We open at 8."), ("thanks", "Thank you, {name}.")):
+        ok(app.owner.post("/crew/docs/snippets", json={"name": name, "text": text}))
+    s = see()
+    p = s.go("messages/netie", ".ms-chat .nt-write textarea")
+    box = p.locator(".ms-chat .nt-write textarea")
+    box.click()
+    p.keyboard.type("Hello. ;tha")
+    p.locator(".dx-pop").get_by_text(";thanks").wait_for()
+    p.keyboard.press("Enter")
+    p.get_by_role("textbox", name="Name").fill("Aina")
+    p.get_by_role("button", name="Put it in").click()
+    app.until(lambda: box.input_value() == "Hello. Thank you, Aina.")
+    p.keyboard.type(" ;open")
+    p.locator(".dx-pop").get_by_text(";opening").wait_for()
+    p.keyboard.press("Enter")
+    app.until(lambda: box.input_value() == "Hello. Thank you, Aina. We open at 8.")
+    box.fill("")
+    s.go("mail/draft-" + str(ok(app.owner.post("/crew/mail/drafts", json={}))["id"]), "[data-k=change], .ml-area")
+    if not p.locator(".ml-area").count():
+        p.locator("[data-k=change]").click()
+    mail = p.locator(".ml-area")
+    mail.click()
+    p.keyboard.type("Good morning. ;open")
+    p.locator(".dx-pop").get_by_text(";opening").wait_for()
+    p.keyboard.press("Enter")
+    app.until(lambda: mail.input_value() == "Good morning. We open at 8.")
+    assert s.wrong == []
 
 
 def test_a_rename_and_a_change_come_to_a_page_that_is_open(app: Joined, see: Any) -> None:

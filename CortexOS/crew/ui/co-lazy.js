@@ -95,7 +95,7 @@
 
   /* ---- what other parts reach for ---- */
   document.addEventListener("focusin", (e) => {
-    if (e.target.matches?.("textarea[data-links]")) load("docs").catch(() => {});
+    if (e.target.matches?.("textarea[data-links], textarea[data-snips]")) load("docs").catch(() => {});
     if (e.target.matches?.('[data-k="ms-say"], [data-k="room-say"], [data-k="dock-say"], textarea[name="instruction"]')) load("skills").catch(() => {});
   });
   /* The lines that pages add to Find come with their code: typing there fetches them. */
