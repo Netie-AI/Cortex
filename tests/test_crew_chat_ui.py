@@ -279,8 +279,13 @@ def test_on_an_iphone_the_box_stands_on_the_keyboard(open_: Any, town: Town) -> 
     box, top = page.locator(".ms-write").bounding_box(), page.locator(".ms-top").bounding_box()
     assert box["y"] + box["height"] <= 548 and box["y"] + box["height"] > 520 and 40 <= top["y"] < 44  # between the top of what is seen and the keys
     holds(page, "Co.chat.open.log.atEnd()")  # and the newest line is still the one in sight
+    page.fill(BOX, "A long one.\n" * 14)  # the box grows, and stops before nothing is left for the talk
+    page.evaluate("Object.assign(visualViewport, { height: 380 }); visualViewport.dispatchEvent(new Event('resize'))")
+    holds(page, "document.querySelector('.ms-log').clientHeight > 90 && Co.chat.open.log.atEnd()")
+    said = page.evaluate("(Co.said('Kept'), new Promise((k) => setTimeout(() => k(document.querySelector('.said').getBoundingClientRect().bottom), 400)))")
+    assert said <= page.locator(".ms-foot").bounding_box()["y"]  # what the app says stands over the box, not under the keys
     page.evaluate("document.activeElement.blur()")
-    holds(page, "!document.querySelector('.ms').classList.contains('has-keys')")
+    holds(page, "!document.querySelector('.ms').classList.contains('has-keys') && Co.chat.open.log.atEnd()")
 
 
 # ---- 2. while it works ----------------------------------------------------------------------------------------

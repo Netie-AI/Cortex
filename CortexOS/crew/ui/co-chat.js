@@ -100,10 +100,10 @@
   const nameBtn = (chat, face, title, state, line) => h("button", { type: "button", class: "ms-name", "aria-expanded": String(!!side), "aria-controls": "ms-side", title: "What stands behind this name", onclick: () => showSide() }, face, h("span", {}, h("h2", { "data-record": chat.id }, title, icon("chev")), h("span", { class: "ms-name__s" }, state && stateWord(state), line)));
 
   /* ---- one chat with a helper ---- */
-  const PAGE = 60, CHATS = new Map();
+  const PAGE = 60, FEW = 16, CHATS = new Map();
   class Chat {
     constructor(id) {
-      Object.assign(this, { id, key: id, lines: new Map(), all: [], more: false, from: 0, view: null, live: "", own: [], jobs: new Map(), noJobs: false, line: "", came: false }); this.name = this.bot?.name || "this helper";
+      Object.assign(this, { id, key: id, lines: new Map(), all: [], more: false, from: 0, view: null, live: "", own: [], jobs: new Map(), noJobs: false, line: "", came: false, few: 0 }); this.name = this.bot?.name || "this helper";
       this.log = new T.Log({ cls: "ms-log", label: "Chat", older: () => this.older(), end: () => this.saw() });
       this.next = new T.Next({ base: () => "/bots/" + enc(id), busy: () => this.busy, back: (t) => this.write.fill(t, { add: true }), told: () => this.load().catch(() => {}) });
       this.write = new T.Box({ key: id, k: "ms-say", cls: "ms-write", place: "Write to " + this.name, next: this.next, send: (m) => this.say(m), works: () => this.busy, stop: () => this.halt(), can: () => this.can(), typed: (t) => this.face?.gaze?.(t ? "down" : "right") });
@@ -149,10 +149,11 @@
       const had = this.view, knew = new Set(this.all.map((i) => i.id)), at = this.all.findIndex((i) => i.seq && i.seq >= v.from); if (had && at > 0) this.all = [...this.all.slice(0, at), ...v.items]; else { this.all = v.items; this.more = v.cut; this.from = v.from; }
       this.view = v; if (!v.busy) this.live = ""; if (viewer()) v.seen = Math.max(v.seen, mineSeen.get(this.id));
       const fresh = v.items.filter((i) => i.kind === "said" && i.real && (had ? !knew.has(i.id) : v.seen && i.seq > v.seen)); if (fresh.length && !this.line && (!had || this.came || document.hidden || !(this.log.pinned || this.log.waits))) this.line = "said" + fresh[0].id; this.came = false;
+      if (!had && !this.line && v.items.length > 2 * FEW) { this.few = FEW; const rest = () => { this.few = 0; this.draw(); }; if (document.hidden) setTimeout(rest); else requestAnimationFrame(() => setTimeout(rest, 40)); }   /* the last ones first: they are the ones you see */
       if (had && fresh.length && !this.log.pinned) this.log.fresh += fresh.length; this.draw(); if (had && fresh.length && this.log.pinned) { const id = "said" + fresh[0].id; this.log.tail = (this.line === id && this.lines.get("new") || this.lines.get(id))?.el; this.log.settle(); } this.saw();
     }
     async older() {
-      if (!this.more || !this.view) return; const v = await api(`/bots/${enc(this.id)}/chat?n=${PAGE}&before=${this.from}`), knew = new Set(this.all.map((i) => i.kind + i.id)); this.all = [...v.items.filter((i) => !knew.has(i.kind + i.id)), ...this.all]; this.more = v.cut && v.from < this.from; this.from = v.from; this.draw();
+      if (!this.more || !this.view || this.few) return; const v = await api(`/bots/${enc(this.id)}/chat?n=${PAGE}&before=${this.from}`), knew = new Set(this.all.map((i) => i.kind + i.id)); this.all = [...v.items.filter((i) => !knew.has(i.kind + i.id)), ...this.all]; this.more = v.cut && v.from < this.from; this.from = v.from; this.draw();
     }
     /* Read, as soon as its last line is on the screen and somebody can see it. */
     saw() {
@@ -168,7 +169,7 @@
     draw() {
       const v = this.view, out = []; this.drawTop(); this.write.draw(); if (!v) { this.log.put(this.own.length ? this.own.map((m) => this.ours(m)) : [this.keep("bones", "", T.bones)]); return; }
       if (this.el.isConnected) { if (!this.trail.firstChild) this.trail.append(...trailOf(this.id)); else Co.flows?.inChat(this.id); }
-      const items = this.all, live = v.items.find((i) => i.kind === "live"), jobs = [...this.jobs.values()].sort((a, b) => a.at - b.at), floor = this.more && items.length ? +Co.stamp(items.find((i) => i.at)?.at) : 0; let day = "", at = 0, last = null;
+      const items = this.few ? this.all.slice(-this.few) : this.all, live = v.items.find((i) => i.kind === "live"), jobs = [...this.jobs.values()].sort((a, b) => a.at - b.at), floor = (this.more || this.few) && items.length ? +Co.stamp(items.find((i) => i.at)?.at) : 0; let day = "", at = 0, last = null;
       const mine = this.own.filter((m) => !(m.sent && (items.some((i) => i.id === m.sent) || v.next.some((i) => i.id === m.sent)))), talk = mine.filter((m) => !m.next), job = (x) => { x.line ||= new JobLine(x.job); return x.line.el; };
       const days = (t) => { const d = t && Co.iso(Co.stamp(t)); if (d && d !== day) { day = d; out.push(this.keep("day" + d, d + Co.iso(), () => dayLine(d))); } };
       if (this.more) out.push(this.keep("more", "", () => h("p", { class: "ms-mid ms-older", role: "status" }, "Older messages")));
@@ -280,7 +281,9 @@
   /* ---- the page ---- */
   async function netieState(room) { if (!Co.netie || room?.private || (!room && netie && Date.now() - netieAt < 8000)) return; netieAt = Date.now(); try { const [d, r] = await Promise.all([Co.netie.api("/dock"), room || Co.netie.api("/room")]), m = r.messages.at(-1); netie = { doing: r.doing || d.doing, asks: r.asks?.[0]?.title || "", cards: d.cards.length + d.more, last: m ? (m.kind === "person" ? (m.me ? "You: " : m.who.split(" ")[0] + ": ") : "") + plain(m.text) : "", at: m?.at }; } catch { netie = null; } list?.draw(); }
   function pick(key) { if (key === "netie" || key.startsWith("netie/")) return Co.netie ? key : ""; if (key) return bots.some((b) => b.id === key) ? key : null; return narrow() ? "" : Co.netie ? "netie" : bots[0]?.id || ""; }
-  const middle = (el) => { root.querySelector(".ms-chat")?.remove(); root.querySelector(".ms-who").after(el); };
+  /* What the app says for a moment stands over the box and what waits above it, however high that is, and over a keyboard. */
+  const foot = new ResizeObserver((seen) => document.body.style.setProperty("--foot", seen.at(-1).target.offsetHeight + "px"));
+  const middle = (el) => { root.querySelector(".ms-chat")?.remove(); root.querySelector(".ms-who").after(el); foot.disconnect(); const f = el.querySelector(".ms-foot, .nt-foot"); if (f) foot.observe(f); };
   const drop = () => { if (side) { side.el.remove(); side = null; } root.classList.remove("has-side"); };
   const lone = (el) => { open?.end(); open = null; drop(); middle(h("section", { class: "ms-chat ms-chat--none" }, h("a", { class: "icon ms-back", href: "#/messages", "aria-label": "Back to the chats" }, icon("back")), h("div", { class: "ms-hello" }, el))); list.draw(); };
   async function show(r) {
@@ -298,9 +301,11 @@
 
   /* An iPhone and an iPad lay the keyboard over the page. There the chat takes the part that is left, so the box stands on the keyboard. */
   function keys() {
-    const v = globalThis.visualViewport; if (!root || !v) return; const on = coarse() && innerHeight - v.height > 120 && root.contains(document.activeElement); if (!on) { root.classList.remove("has-keys"); return; }
-    if (!root.classList.contains("has-keys")) { const at = root.getBoundingClientRect(); root.style.setProperty("--keys-left", at.left + "px"); root.style.setProperty("--keys-wide", at.width + "px"); root.classList.add("has-keys"); }
-    root.style.setProperty("--keys-top", Math.round(v.offsetTop) + "px"); root.style.setProperty("--keys-high", Math.round(v.height) + "px");
+    const v = globalThis.visualViewport; if (!root || !v) return; const on = coarse() && innerHeight - v.height > 120 && root.contains(document.activeElement); if (!on) { if (root.classList.contains("has-keys")) { root.classList.remove("has-keys"); document.body.style.removeProperty("--under"); open?.write?.grow(); } return; }
+    open?.write?.grow();   /* first the box takes its part of what is left. A paper that has no room at all, even for a moment, forgets where it was */
+    /* All sizes stand before the class: for a paper without a height the browser forgets the place. Asking for the offset makes it lay out the page. */
+    const top = Math.round(v.offsetTop), high = Math.round(v.height), new_ = !root.classList.contains("has-keys"), at = new_ && root.getBoundingClientRect(), set = (k, px) => root.style.setProperty("--keys-" + k, px + "px");
+    if (new_) { set("left", at.left); set("wide", at.width); } set("top", top); set("high", high); document.body.style.setProperty("--under", innerHeight - top - high + "px"); if (new_) root.classList.add("has-keys");
   }
   globalThis.visualViewport?.addEventListener("resize", keys); globalThis.visualViewport?.addEventListener("scroll", keys); addEventListener("focusout", () => setTimeout(keys, 60));
 

@@ -1,6 +1,6 @@
 /* Chat. Three columns on one sheet: the list, the chat, and what stands behind the name. The talk itself, the box and an approval
    are in co-say.css, because the dock is made of them too. */
-body[data-page="messages"] .page { padding-top: 0; overflow: hidden; } body[data-page="messages"] .page::before { display: none; } body[data-page="messages"] .bar { display: none; } body[data-page="messages"] .said { bottom: 104px; }
+body[data-page="messages"] .page { padding-top: 0; overflow: hidden; } body[data-page="messages"] .page::before { display: none; } body[data-page="messages"] .bar { display: none; } body[data-page="messages"][data-chat="1"] .said { bottom: calc(var(--foot, 88px) + var(--under, 0px) + 12px); }
 .page__in.page--messages { height: 100%; min-height: 0; padding: 0; }
 .ms { display: grid; grid-template-columns: 312px minmax(0, 1fr); height: 100%; } .ms.has-side { grid-template-columns: 312px minmax(0, 1fr) 356px; }
 
@@ -86,7 +86,7 @@ body[data-page="messages"] .page { padding-top: 0; overflow: hidden; } body[data
 
 @media (min-width: 1680px) { .ms { grid-template-columns: 340px minmax(0, 1fr); } .ms.has-side { grid-template-columns: 340px minmax(0, 1fr) 400px; } .ms-foot, .ms-chat--netie .nt-foot { max-width: 880px; } }
 @media (max-width: 1279px) { .ms, .ms.has-side { grid-template-columns: 280px minmax(0, 1fr); } .ms-side { position: absolute; top: 0; right: 0; bottom: 0; z-index: 8; width: 356px; box-shadow: var(--shade-3); } }
-@media (pointer: coarse) { .ms-row { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } .ms-side .ms-set li { min-height: 48px; } .ms-mem .icon { width: 44px; height: 44px; margin: -11px -8px -11px 0; } .page .ms-links a { min-height: 44px; } .ms-off { min-height: 44px; } }
+@media (pointer: coarse) { .ms-add, .ms-who1 .btn { margin-left: -12px; } .ms-row { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } .ms-side .ms-set li { min-height: 48px; } .ms-mem .icon { width: 44px; height: 44px; margin: -11px -8px -11px 0; } .page .ms-links a { min-height: 44px; } .ms-off { min-height: 44px; } }
 /* on a phone, and on a tablet held upright, each column is a page of its own */
 @media (max-width: 1000px) {
   .ms, .ms.has-side { display: block; position: relative; } .ms-who, .ms-chat { height: 100%; } .ms[data-at="chat"] .ms-who, .ms[data-at="list"] .ms-chat { display: none; } .ms-who { border-radius: var(--r-sheet); background: var(--sheet); box-shadow: none; } .ms-row[aria-current] { background: none; box-shadow: none; } .ms-back { display: grid; flex: none; margin-left: -8px; } .ms-top { padding: 0 6px 0 14px; gap: 0; }
@@ -99,4 +99,4 @@ body[data-page="messages"] .page { padding-top: 0; overflow: hidden; } body[data
   .ask-q { padding: 15px 14px 12px; } .choice { min-height: 54px; } .ask-q__foot { flex-wrap: wrap; } .ask-q__foot .input { flex-basis: 100%; min-height: 44px; } .hire__two { grid-template-columns: minmax(0, 1fr); } .hire__k { grid-template-columns: 1fr 1fr; }
 }
 /* an iPhone and an iPad lay their keyboard over the page: the chat takes what is left of it */
-.ms.has-keys { position: fixed; left: var(--keys-left); top: var(--keys-top); z-index: 40; width: var(--keys-wide); height: var(--keys-high); background: var(--sheet); } .has-keys :is(.ms-foot, .nt-foot) { padding-bottom: 8px !important; } .has-keys .ms-trail { display: none; }
+.ms.has-keys { position: fixed; left: var(--keys-left); top: var(--keys-top); z-index: 40; width: var(--keys-wide); height: var(--keys-high); background: var(--sheet); } .has-keys :is(.ms-foot, .nt-foot) { padding-bottom: 8px !important; } .has-keys .ms-trail { display: none; } .has-keys .say-next__l { max-height: 44px; } .has-keys .say-next__l:has(textarea) { max-height: 132px; }
