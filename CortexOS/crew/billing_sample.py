@@ -495,3 +495,12 @@ def make_payer(seed: int = 1, *, faults: bool = True) -> dict[str, Any]:
         x, y = cleans
         plant = {"absent": a, "fined": b, "late": c, "replaced": d, "unsigned": d, "missed_day": x, "price": y}
     return _month(seed, guards + cleans, names, rnd, plant, True)
+
+
+def make_factory(seed: int = 1, *, faults: bool = True) -> dict[str, Any]:
+    """The factory demo: a made-up factory that pays a guard firm and a cleaning firm. Only the guard bill does not match."""
+    rnd = random.Random(seed)
+    names = iter(rnd.sample([f"{a} {b}".upper() for a in GIVEN for b in LAST], 20))
+    guard = _guards(names, "KILANG PELITA", "", 2, 2, D("9.60"), "Perisai Setia Security (made up)")
+    clean = _cleaners(names, "KILANG PELITA OFFICE", "", 3, 2300, 88, "Kilat Bersih Services (made up)")
+    return _month(seed, [guard, clean], names, rnd, {"absent": guard} if faults else {}, True)

@@ -161,3 +161,65 @@ def fill(store: stock.Stock) -> None:
         order(3, "out", CUSTOMERS[2], 6, "Call before you leave", {"OIL-SUN-5": 30, "TEA-BLK-100": 20, "COF-GRD-1": 25, "SUG-WHT-1": 40})
         order(4, "in", T, 9, "They said the ship is late", {"PINE-0565": 60, "TUNA-0185": 160})
         order(5, "in", S, 2, "", {"EGG-30": 180})
+
+
+# -- the made-up factory ----------------------------------------------------------------------
+#
+# The warehouse of the factory demo: it goes with the made-up plant (machines_sample) and its two waiting orders.
+
+FACTORY = "Pelita Metal Parts (made up)"
+STEEL, COAT, SPARES = "Bayu Steel Supply (made up)", "Cahaya Coatings (made up)", "Utara Industrial (made up)"
+#: name, code, unit, aisle, used in a week, on the shelf today, lead days, supplier
+PARTS: list[tuple[str, str, str, str, int, int, int, str]] = [
+    ("Steel coil 1.2 mm", "STL-12", "coil", "A", 14, 6, 10, STEEL), ("Steel sheet 2 mm", "SHT-20", "sheet", "A", 220, 640, 7, STEEL),
+    ("Powder paint black 25 kg", "PNT-BLK", "box", "B", 12, 40, 14, COAT), ("Powder paint white 25 kg", "PNT-WHT", "box", "B", 8, 26, 14, COAT),
+    ("Press oil 20 L", "OIL-PRS", "drum", "B", 3, 9, 7, SPARES), ("Carton 400 mm", "CTN-40", "piece", "B", 900, 2400, 5, SPARES), ("Screw M6 x 16", "SCR-M6", "box", "B", 30, 110, 5, SPARES),
+    ("Wall bracket 250 mm", "BRK-250", "piece", "C", 700, 380, 1, ""), ("Wall bracket 150 mm", "BRK-150", "piece", "C", 600, 900, 1, ""),
+    ("Hinge plate", "HNG-01", "piece", "C", 500, 850, 1, ""), ("Junction box cover", "JBC-01", "piece", "C", 300, 520, 1, ""),
+]  # fmt: skip
+#: number, way, party, days from today, note, lines. 118 and 121 are what the made-up plant waits for (machines_sample.WAITS).
+FACTORY_ORDERS: list[tuple[int, str, str, int, str, dict[str, int]]] = [
+    (118, "out", "Harbour Fittings (made up)", 1, "Lorry comes at two", {"BRK-250": 600, "HNG-01": 400}),
+    (121, "out", "Northgate Stores (made up)", 3, "", {"BRK-150": 500, "JBC-01": 200}),
+    (122, "out", "Selat Hardware (made up)", 8, "", {"BRK-150": 300, "HNG-01": 300}),
+    (123, "in", STEEL, 6, "Coil for the presses", {"STL-12": 20}),
+]
+
+
+def fill_factory(store: stock.Stock) -> None:
+    """Eight weeks of a small metal factory's stores, up to yesterday, in one change."""
+    today, zone = store.today(), stock._zone()
+    with store.change() as db:
+        store._say("name", FACTORY)
+        store._say("many buildings", "0")
+        dock = store.add_place({"code": "Dock", "building": "Main"})
+        free: dict[str, list[int]] = {}
+        for aisle in "ABC":
+            for bay in range(1, 9):
+                for level in range(1, 4):
+                    free.setdefault(aisle, []).append(store.add_place({"building": "Main", "aisle": aisle, "bay": bay, "level": level, "spot": 1, "code": store.place_code(aisle, bay, level, 1)}))
+        jobs = 0
+
+        def write(day: date, hour: int, who: str, **m: Any) -> None:
+            nonlocal jobs
+            jobs += 1
+            store._put(who=who, job=f"made-up-{jobs}", at=datetime.combine(day, time(hour, jobs % 60), zone), **m)
+
+        ids: dict[str, str] = {}
+        for n, (name, code, unit, aisle, week, left, lead, supplier) in enumerate(PARTS):
+            item = ids[code] = store._insert_item({"name": name, "code": code, "unit": unit, "fills": max(week, left) * 2, "low": week, "pack": 1, "lead": lead, "supplier": supplier, "scan": f"95501{n:07d}"})
+            home, spare = free[aisle].pop(0), free[aisle].pop(0)
+            first = today - timedelta(days=57)
+            lot = store.lot_of(item, f"F{first:%y%m%d}", "")
+            write(first, 8, "Farid", kind=stock.RECEIVED, item=item, lot=lot, qty=left * 1000, src=None, dst=dock)
+            write(first, 9, "Farid", kind=stock.PUT_AWAY, item=item, lot=lot, qty=left * 1000, src=dock, dst=home)
+            for back in range(8, 0, -1):  # every week as much comes as goes, so today's shelf is what the table says
+                came = today - timedelta(days=back * 7)
+                new = store.lot_of(item, f"F{came:%y%m%d}", "")
+                write(came, 8, "Farid", kind=stock.RECEIVED, item=item, lot=new, qty=week * 1000, src=None, dst=dock)
+                write(came, 10, "Aina", kind=stock.PUT_AWAY, item=item, lot=new, qty=week * 1000, src=dock, dst=spare)
+                for later, qty in ((1, week // 2), (3, week - week // 2)):
+                    write(came + timedelta(days=later), 11, "Mei", kind=stock.PICKED, item=item, lot=new, qty=qty * 1000, src=spare, dst=None)
+        for n, way, party, days, note, lines in FACTORY_ORDERS:
+            db.execute("INSERT INTO orders (id, n, way, party, due, note, at, who) VALUES (?, ?, ?, ?, ?, ?, ?, 'Aina')", (f"o{n:010x}", n, way, party, (today + timedelta(days=days)).isoformat(), note, datetime.combine(today - timedelta(days=2), time(11), zone).isoformat()))
+            store._lines(f"o{n:010x}", [{"item": ids[c], "qty": q} for c, q in lines.items()])

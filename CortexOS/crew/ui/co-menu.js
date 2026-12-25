@@ -7,10 +7,10 @@
   const MAIN = { business: ["today", "messages", "mail", "tasks", "customers", "stock", "machines", "numbers", "docs"], personal: ["messages", "today", "tasks", "calendar", "docs", "meetings", "docs/files"] };
   const TABS = { business: ["today", "messages", "mail", "tasks"], personal: ["messages", "today", "tasks", "calendar"] };
   const NAMED = { personal: { today: "Today", docs: "Notes", "docs/files": "Files" } };
-  const FOR_BUSINESS = ["customers", "deals", "numbers", "billing", "stock", "machines", "constructor"];
+  const FOR_BUSINESS = ["customers", "deals", "numbers", "billing", "stock", "machines", "constructor", "demo"];
   const ABOUT = {
     today: "Everything that waits for you, in one list", messages: "Talk to Netie and your helpers", mail: "Read mail and send the replies you agree", calendar: "Your days, appointments and booking pages", tasks: "What needs doing, who does it and by when",
-    plan: "See the week ahead and accept what is proposed", customers: "Who you sell to and everything said with them", deals: "What may be sold, stage by stage", stock: "What is on the shelves, and what comes and goes", machines: "Which machine stands still, and since when",
+    plan: "See the week ahead and accept what is proposed", customers: "Who you sell to and everything said with them", deals: "What may be sold, stage by stage", stock: "What is on the shelves, and what comes and goes", machines: "Which machine stands still, and since when", demo: "A made-up factory to show, with a 5-minute script",
     docs: "Write and keep notes, plans and price lists", "docs/files": "Everything that was added or made", tables: "Your own lists with columns, like a spreadsheet", numbers: "Sales, money owed and other figures", flows: "Steps that run by themselves and ask before acting",
     constructor: "The things your company has, and work built on them", apps: "Small pages made for your own work", films: "Short videos made from your slides", web: "Look something up online, with where it was found", computers: "Browsers that helpers may work in",
     laptop: "Let a helper work on this computer, one step you allow at a time", skills: "Written ways of doing a job, for helpers", past: "Old documents, searchable", "north-star": "What matters most now", trail: "Long jobs and how far they got", setup: "Bring in your files and get your first figures",

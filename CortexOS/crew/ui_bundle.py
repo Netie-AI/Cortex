@@ -62,6 +62,7 @@ PARTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "care": (("co-care",), ()),
     "plan": (("co-schedule",), ()),
     "data": (("co-data",), ()),
+    "demo": (("co-demo",), ()),
 }
 FOREVER = "public, max-age=31536000, immutable"
 APP_HEADERS = {

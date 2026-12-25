@@ -1252,8 +1252,8 @@ def _rename(a: Path, b: Path) -> None:
     b.touch()  # the day it can be brought back begins now
 
 
-def start_try(who: str) -> Stock:
-    """A made-up warehouse to try, only while there is none of your own."""
+def start_try(who: str, world: str = "") -> Stock:
+    """A made-up warehouse to try, only while there is none of your own. ``world`` "factory" gives the factory demo's stores."""
     from CortexOS.crew import stock_sample
 
     with _guard:
@@ -1266,7 +1266,7 @@ def start_try(who: str) -> Stock:
         _forget(folder / "stock-try-new.db")
         half = Stock(folder, "stock-try-new.db")  # under another name until it is whole: a stop in the middle leaves nothing behind
         try:
-            stock_sample.fill(half)
+            (stock_sample.fill_factory if world == "factory" else stock_sample.fill)(half)
         finally:
             half.close()
         made = _swap(folder, lambda: _rename(folder / "stock-try-new.db", folder / TRY))

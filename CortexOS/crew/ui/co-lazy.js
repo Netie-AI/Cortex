@@ -14,6 +14,7 @@
     web: ["web", "Online", "web"], check: ["check", "Check", "check1", "today"], films: ["films", "Films", "films"], meetings: ["meetings", "Meetings", "mic"], apps: ["apps", "Apps", "apps"],
     billing: ["billing", "Billing check", "billing"], setup: ["setup", "Set up", "setup"], trail: ["trail", "Jobs", "activity"], vault: ["vault", "Vault"], laptop: ["laptop", "My laptop", "laptop"],
     team: ["team", "Team room", undefined, "messages"], care: ["care", "Care"], plan: ["plan", "Plan", "plan"], data: ["data", "Your data", "list"],
+    demo: ["demo", "Factory demo", "machines"],
   };
 
   function script(src) {

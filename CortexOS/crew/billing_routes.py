@@ -115,7 +115,7 @@ def build_billing_router(crew: CrewApp) -> APIRouter:
 
     @router.post("/try", status_code=201)
     async def start_try(request: Request, who: Person = Depends(_writer)) -> dict[str, Any]:
-        """The made-up guard and cleaning firm. ``kind``: "pay" for a building manager who pays such bills, "hour" for one charged by the hour."""
+        """The made-up guard and cleaning firm. ``kind``: "pay" for a building manager who pays such bills, "hour" for one charged by the hour, "factory" for the factory demo's two supplier bills."""
         try:
             body = await request.json()
         except ValueError:
@@ -124,10 +124,11 @@ def build_billing_router(crew: CrewApp) -> APIRouter:
 
         def load() -> dict[str, Any]:
             made.clear()
-            for name, data in (billing_sample.make if kind == "hour" else billing_sample.make_payer if kind == "pay" else billing_sample.make_heads)(1)["files"]:
+            make = {"hour": billing_sample.make, "pay": billing_sample.make_payer, "factory": billing_sample.make_factory}.get(kind, billing_sample.make_heads)
+            for name, data in make(1)["files"]:
                 made.add_file(name, data)
             state = made.state()
-            made.confirm({"names": state["asks"], "side": "pay" if kind == "pay" else "send", "basis": {k: g["guess"] for g in state["basis"] for k in g["keys"]}})  # the made-up names are joined as offered, and the page says so
+            made.confirm({"names": state["asks"], "side": "pay" if kind in ("pay", "factory") else "send", "basis": {k: g["guess"] for g in state["basis"] for k in g["keys"]}})  # the made-up names are joined as offered, and the page says so
             return page("", who)
 
         with _plain():

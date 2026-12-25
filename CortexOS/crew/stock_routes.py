@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
 from CortexOS.crew import outputs, stock, stock_ask, stock_files
@@ -226,9 +227,19 @@ def build_stock_router(crew: CrewApp, *, model: Callable[[], stock_ask.Model | N
     # -- the made-up warehouse
 
     @router.post("/try", status_code=201)
-    def start_try(who: Person = Depends(_writer)) -> dict[str, Any]:
-        with _plain():
-            stock.start_try(who.name)
+    async def start_try(request: Request, who: Person = Depends(_writer)) -> dict[str, Any]:
+        """``world`` "factory" gives the factory demo's stores, anything else the food distributor's."""
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+        world = "factory" if isinstance(body, dict) and body.get("world") == "factory" else ""
+
+        def load() -> None:
+            with _plain():
+                stock.start_try(who.name, world)
+
+        await run_in_threadpool(load)
         return {"ok": True}
 
     @router.delete("/try")
