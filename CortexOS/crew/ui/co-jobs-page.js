@@ -232,7 +232,7 @@
   function stepSays(s, j) {
     const c = last(s)?.check, ask = j.asks.some((a) => a.step === s.key), over = ["stopped", "failed", "done"].includes(j.state);
     if (s.state === "waiting" && s.why) return s.why; if (s.state === "waiting") { const names = s.needs.map((k) => j.steps.find((x) => x.key === k)).filter((x) => x && x.state !== "done").map((x) => x.title); return over ? "Not started" : names.length ? `Waits for ${and(names.map((t, i) => i ? low(t) : low(t)))}` : "Starts in a moment"; }
-    if (s.state === "working") return s.now || "Begins"; if (s.state === "checking") return s.now || "The checker reads it"; if (s.state === "needs_you") return ask ? `Waits for ${viewer() ? "an" : "your"} answer` : c?.state === "unsure" ? "The checker is not sure" : s.why || checked(c); if (s.state === "failed") return whys(j).length > 1 ? s.why || "Broke off" : "Broke off"; if (s.state === "stopped") return s.why || "Stopped";
+    if (s.state === "working") return s.now || "Begins"; if (s.state === "checking") return s.now || "The checker reads it"; if (s.state === "needs_you") return ask ? `Waits for ${viewer() ? "an" : "your"} answer` : c?.state === "unsure" ? "The checker is not sure" : j.mode === "race" ? "None was picked" : s.why || checked(c); if (s.state === "failed") return whys(j).length > 1 ? s.why || "Broke off" : "Broke off"; if (s.state === "stopped") return s.why || "Stopped";
     return !c ? "Not checked" : c.state === "unsure" ? "You said it is fine" : checked(c);
   }
   const doubt = (s) => s.state === "needs_you" && last(s)?.check?.state === "unsure" ? last(s).check : null;
@@ -245,7 +245,7 @@
       this.el = h("li", { class: "jb-row", "data-m": "s" + s.key, "data-key": s.key }, this.mark, this.face, h("div", { class: "jb-row__b" }, this.a, h("p", { class: "jb-row__n" }, this.who, " ", this.now), this.back, this.files), this.time);
     }
     put(s, j) {
-      this.s = s; const n = back(s), race = j.mode === "race" && s.tries?.length > 1, at_ = s.state; this.mark.set(shown(s)); this.el.dataset.st = at_; put(this.a, s.title); put(this.who, race && !s.picked ? `${s.tries.length} try it` : s.who?.name || "Netie"); put(this.now, stepSays(s, j));
+      this.s = s; const n = back(s), race = j.mode === "race" && s.tries?.length > 1, at_ = s.state; this.mark.set(shown(s)); this.el.dataset.st = at_; put(this.a, s.title); put(this.who, race && !s.picked ? `${s.tries.length} ${at_ === "needs_you" ? "tried" : "try it"}` : s.who?.name || "Netie"); put(this.now, stepSays(s, j));
       part(this.face, [s.who?.id, s.who?.name], () => face(s.who, 32, DOES[at_], "down")); this.face.firstChild.set?.(isNetie(s.who) ? (at_ === "working" ? "thinking" : "still") : DOES[at_] || "still");
       put(this.back, n.length && at_ !== "waiting" ? `Sent back ${times(n.length)}: ${n.at(-1).check.reasons[0] || ""}` : ""); part(this.files, [s.files.map((f) => [keyOf(f), f.size]), s.ended_at], () => s.files.map((f) => chip(j.room, f, s.ended_at))); this.tick(); this.el.classList.toggle("is-open", this.one.step === s.key); return this;
     }

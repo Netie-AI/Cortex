@@ -324,6 +324,10 @@ def test_a_race_without_a_winner_is_picked_on_its_own_page(shop: Shop, open_: An
     page = s.go("check", ".ck-in h1")
     text = shown(s, job["title"])
     assert "3 tried." in text and "was picked" not in text and page.inner_text(".btn--main:visible") == "Pick one" and page.locator('[data-k="ck-yes"]').count() == 0
+    s.shot("check-race-without-a-winner")
     hit(s, "page")
+    page.wait_for_selector(".jb-try >> text=Use this one")
+    assert page.inner_text(".page--job").count("The judge did not pick one") == 1 and "3 tried" in page.inner_text(".jb-row__n")
+    s.shot("race-without-a-winner")
     page.click(".jb-try >> text=Use this one >> nth=0")
     shop.until(job["id"], "ready", "working", "checking")
