@@ -26,7 +26,7 @@ ITEMS: list[tuple[str, str, str, str, int, int, str, int]] = [
 ORDERS: list[tuple[int, str, str, int, str, dict[str, int]]] = [
     (118, "out", HARBOUR, 1, "Their line needs the mounts", {MOUNT: 1200, "BSH-18": 300}),
     (121, "out", NORTHGATE, 3, "", {"GSK-90": 2000, "SEAL-40": 200}),
-    (57, "in", MILLS, 2, "", {"RUB-NR60": 600}),
+    (57, "in", MILLS, 4, "", {"RUB-NR60": 600}),
 ]
 WEEKS = 6
 

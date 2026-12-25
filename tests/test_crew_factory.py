@@ -53,7 +53,8 @@ def test_one_press_is_one_factory_and_the_walk_says_what_it_shows(app: Joined) -
     compound = next(i for i in items.values() if i["code"] == "RUB-NR60")
     in_two = (date.fromisoformat(shelves["today"]) + timedelta(days=2)).isoformat()
     assert (compound["there"], compound["coming"], compound["runs"]["on"]) == (160, 600, in_two)
-    assert next(o for o in shelves["orders"] if o["way"] == "in")["due"] == in_two
+    lorry = date.fromisoformat(next(o for o in shelves["orders"] if o["way"] == "in")["due"])
+    assert lorry - date.fromisoformat(in_two) == timedelta(days=2)  # it comes two days after the last of it is used
 
     bills = get(owner, "/crew/billing")
     result = bills["result"]
