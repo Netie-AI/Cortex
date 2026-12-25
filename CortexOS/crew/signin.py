@@ -844,7 +844,7 @@ PACK = "/crew/pack"
 ASKS = frozenset({("POST", "/crew/links/page")})
 #: The parts of the company app. A viewer reads them, a member also changes them.
 PARTS = ("/crew/bots", "/crew/spaces", "/crew/confirms", "/crew/runs", "/crew/company", "/crew/gather", "/crew/outputs",
-         "/crew/team", "/crew/jobs", "/crew/suite", "/crew/schedule", "/crew/netie", "/crew/docs", "/crew/trail", "/crew/questions", "/crew/calendar", "/crew/tables", "/crew/when", "/crew/web", "/crew/skills", "/crew/past", "/crew/north-star", "/crew/film", "/crew/laptop", "/crew/stock", "/crew/apps", "/apps", "/crew/computers", "/crew/flows", "/crew/constructor", "/crew/links", "/crew/check", "/crew/machines", "/crew/billing", "/crew/bills", "/crew/factory", "/crew/meetings", "/crew/day")
+         "/crew/team", "/crew/jobs", "/crew/suite", "/crew/push", "/crew/schedule", "/crew/netie", "/crew/docs", "/crew/trail", "/crew/questions", "/crew/calendar", "/crew/tables", "/crew/when", "/crew/web", "/crew/skills", "/crew/past", "/crew/north-star", "/crew/film", "/crew/laptop", "/crew/stock", "/crew/apps", "/apps", "/crew/computers", "/crew/flows", "/crew/constructor", "/crew/links", "/crew/check", "/crew/machines", "/crew/billing", "/crew/bills", "/crew/factory", "/crew/meetings", "/crew/day")
 #: Letters are for people who work with them. A viewer does not read them.
 MEMBER_PARTS = ("/crew/mail",)
 #: Everybody signed in may read these, and only an owner may change them.

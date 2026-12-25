@@ -405,6 +405,7 @@ DATABASES = {
     "netie.db": "what Netie knows and prepared",
     "trail.db": "campaigns and videos",
     "jobs.db": "jobs",
+    "push.db": "phones that get a message",
     "questions.db": "questions to you",
     "calendar.db": "the calendar and bookings",
     "past.db": "past work",

@@ -66,7 +66,7 @@ CALLER_KEY_RULE = (
 _LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
 # The company pages: one script each, served beside app.js.
 COMPANY_PAGES = (
-    "links", "jobs", "jobs-page", "suite", "today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "say", "bots", "beside", "netie", "schedule", "care", "trail", "film", "docs-edit", "docs", "mail", "vault", "calendar", "tables", "when", "web", "skills", "past", "laptop", "stock3d", "stock", "apps", "computers", "flows", "constructor", "check", "machines", "billing", "bills", "demo", "day", "meetings", "menu", "data", "access", "pack", "lazy",
+    "links", "jobs", "jobs-page", "suite", "today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "say", "bots", "chat", "beside", "netie", "schedule", "care", "trail", "film", "docs-edit", "docs", "mail", "vault", "calendar", "tables", "when", "web", "skills", "past", "laptop", "stock3d", "stock", "apps", "computers", "flows", "constructor", "check", "machines", "billing", "bills", "demo", "day", "meetings", "menu", "data", "access", "pack", "lazy",
 )  # fmt: skip
 
 

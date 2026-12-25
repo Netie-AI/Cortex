@@ -297,9 +297,9 @@ def test_home_says_that_no_ai_is_connected(company: Joined, browser: Any, width:
     other.goto(company.base + "/app#/messages/netie")
     other.fill(".nt-write textarea", "Netie, what did we sell?")
     other.click(".nt-write button[type=submit]")
-    other.wait_for_selector(".nt-note")
+    other.wait_for_selector(".nt-log .ms-over")
     other.reload()
-    other.wait_for_selector(".nt-note")
+    other.wait_for_selector(".nt-log .ms-over")
     assert "No AI" in other.inner_text(".nt-log")
 
 

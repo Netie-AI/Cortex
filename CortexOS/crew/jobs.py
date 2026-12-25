@@ -67,11 +67,16 @@ MOST_NOTES, NOTE_CHARS, TELL_CHARS = 30, 2000, 4000
 MOST_PLANS = 3
 #: So often may the server stop in the middle of one step. After that it is not begun again by itself.
 MOST_RESTARTS = 2
+#: So often is looked whether a job has something to do that nobody does, and so long may nobody be at work in one.
+WATCH_S, STILL_S = 5.0, 90.0
 
 CHANGED = "The plan was changed meanwhile. Look at it again."
 MOVED = "The job has moved on meanwhile."
 NOT_HERE = "There is no job with that address."
-RESTARTED_TOO_OFTEN = "The server stopped three times while this was being done."
+RESTARTED = "The server restarted."
+RESTARTED_TOO_OFTEN = "This was cut off three times, so it was not begun again."
+STILL = "It stood still."
+STOOD_STILL = "It stood still three times, so it was stopped. Press Start to go on."
 NOT_RESUMED = "The server restarted, so this stopped. Press Start to go on."
 END_BROKE = "Every step is done, but the last look broke off."
 LEFT = "Whoever started this is not here any more. Press Start to go on."
@@ -95,6 +100,7 @@ class Jobs:
         self.data, self.faces = bots.BotStore(crew.store), characters.Faces(crew.store)
         self.questions = questions.store_for(crew.settings.data_dir)
         self.runs: dict[str, Run] = {}
+        self.healed: dict[str, int] = {}  # job -> how often it stood still since somebody pressed something
         self.counting = threading.Lock()  # a run that ends is counted in the job or by itself, never in both or in none
         self.loop: asyncio.AbstractEventLoop | None = None
         self.board = Board(self)
@@ -314,9 +320,10 @@ class Jobs:
         for step in self.db.steps(job_id):
             self.db.set_step(job_id, step["key"], frm=[WORKING, CHECKING], state=STOPPED, ended_at=now())
         self.hush(self._job(job_id))
-        run = self.runs.get(job_id)
-        if run is not None and run.ctx is not None:
-            self.crew.runtime.cancel_run(run.ctx.id)
+        self.healed.pop(job_id, None)
+        if (run := self.runs.get(job_id)) is not None:
+            run.ending = True  # a Start that comes right after this gets a run of its own
+            self.crew.runtime.cancel_run(run.number)
         self.ring(job_id)
         return True
 
@@ -499,21 +506,33 @@ class Jobs:
         self.loop = asyncio.get_running_loop()
 
     def kick(self, job_id: str, again: str = "") -> None:
-        """Somebody leads this job from now on. If somebody does already, they look again."""
-        run = self.runs.get(job_id)
-        if run is not None:
+        """Somebody leads this job from now on. If somebody does already, they look again. Nobody waits for one that is only putting things away."""
+        run, runtime = self.runs.get(job_id), self.crew.runtime
+        if run is not None and not run.ending and runtime.leads(run.number):
             run.nudge.set()
             return
+        if run is not None:
+            self._count(run)
         job = self._job(job_id)
+        runtime.let_go(job["room"])  # it belongs to this job alone, whatever has become of whoever had it
         run = self.runs[job_id] = Run(self, job)
         try:
-            run_id = self.crew.runtime.start_led(job["room"], run, run_id=again)
-        except RuntimeError:
-            log.exception("jobs: a job could not be led")
+            run.number = runtime.start_led(job["room"], run, run_id=again)
+        except Exception:
+            log.exception("jobs: a job could not be led")  # it is tried again: ``_watch``
             self.runs.pop(job_id, None)
             return
-        self.crew.runtime._note_writer(run_id)
-        self.db.set(job_id, run=run_id)
+        runtime._note_writer(run.number)
+        self.db.set(job_id, run=run.number)
+
+    def _count(self, run: Run, *, goes_on: bool = False) -> None:
+        """This run leads the job no more, and what it used counts once. ``goes_on``: after a restart, and its tokens with it."""
+        with self.counting:
+            if self.runs.get(run.id) is run:
+                del self.runs[run.id]
+            if not run.counted:
+                run.counted = True
+                self.db.add_up(run.id, tokens=0 if goes_on else run.tokens(), busy=run.busy)
 
     def cost(self, job: Mapping[str, Any], *, now_: bool = False) -> dict[str, int]:
         """What it took so far. ``now_``: to the last token, read again together with the run that is at work."""
@@ -531,11 +550,9 @@ class Jobs:
 
     def over(self, run: Run, status: str) -> None:
         """The run has ended and the room is free. What somebody asked for in the last moment is not lost."""
-        closing = self.crew.runtime._closing  # then it goes on after the restart, and with it the count of its tokens
-        with self.counting:
-            self.runs.pop(run.id, None)
-            self.db.add_up(run.id, tokens=run.tokens() if not closing else 0, busy=run.busy)
-        if closing:
+        led = self.runs.get(run.id) is run
+        self._count(run, goes_on=status == "running")
+        if not led or self.crew.runtime._closing:  # somebody else leads it by now, or it goes on after the restart
             return
         self.db.set(run.id, run="")
         if (job := self.db.job(run.id)) is None:
@@ -546,6 +563,8 @@ class Jobs:
             self.halt(run.id)
         elif self._waits(job):
             self.kick(run.id)
+        else:
+            self.healed.pop(run.id, None)
         self.ring(run.id)
 
     def broke(self, job_id: str, key: str | None) -> None:
@@ -572,11 +591,54 @@ class Jobs:
         for job in self.db.at(PLANNING, GOING):
             try:
                 if self._waits(job):
-                    self._resume(job)
+                    run = self.crew.store.get_run(job["run"]) if job["run"] else None
+                    self._resume(job, RESTARTED, job["run"] if run and run["status"] == "running" else "")
             except Exception:
                 log.exception("jobs: a job could not go on after the restart")
+        self.crew.runtime.aside.add(asyncio.create_task(self._watch()))
 
-    def _resume(self, job: Mapping[str, Any]) -> None:
+    async def _watch(self) -> None:
+        """Nothing hangs: a job with something to do that nobody does, for whatever reason, is begun again."""
+        alone: set[str] = set()
+        while True:
+            await asyncio.sleep(WATCH_S)
+            try:
+                alone = self._look_round(alone)
+            except Exception:
+                log.exception("jobs: nobody could look after the jobs")
+
+    def _look_round(self, before: set[str]) -> set[str]:
+        """The jobs that nobody leads. One that was found so ``before`` too is begun again. The first time somebody may be on the way."""
+        alone = set()
+        for job in self.db.at(PLANNING, GOING):
+            try:
+                if self._waits(job) and self._alone(job["id"]):
+                    alone.add(job["id"])
+                    if job["id"] in before:
+                        self._heal(job["id"])
+            except Exception:
+                log.exception("jobs: nobody could look after a job")
+        return alone
+
+    def _alone(self, job_id: str) -> bool:
+        run = self.runs.get(job_id)
+        return run is None or run.ending or not self.crew.runtime.leads(run.number) or run.still() > STILL_S
+
+    def _heal(self, job_id: str) -> None:
+        """Somebody else leads it from here. After the third time a person looks."""
+        n, run = self.healed.get(job_id, 0), self.runs.get(job_id)
+        log.error("jobs: %s stood still. %s", job_id, "It is stopped" if n >= MOST_RESTARTS else "It is begun again")
+        if run is not None:
+            run.ending = True
+            self.crew.runtime.cancel_run(run.number)
+        if n >= MOST_RESTARTS:
+            self.halt(job_id, STOOD_STILL)
+            return
+        self.healed[job_id] = n + 1
+        self._resume(self._job(job_id), STILL)
+
+    def _resume(self, job: Mapping[str, Any], what: str, again: str = "") -> None:
+        """Whoever led it is gone. What was being done is begun again, and ``again`` is the run to go on with."""
         from CortexOS.crew.runtime import _resume_enabled
 
         store, runtime, job_id = self.crew.store, self.crew.runtime, job["id"]
@@ -597,14 +659,14 @@ class Jobs:
                 self.db.set_step(job_id, step["key"], restarts=step["restarts"] + 1)
                 cut.append(step["title"])
         person = self._person(job["started_by"] or job["by_id"])
-        if not _resume_enabled() or (signin.enabled() and person is None):
-            self.halt(job_id, LEFT if _resume_enabled() else NOT_RESUMED)
+        off = what == RESTARTED and not _resume_enabled()
+        if off or (signin.enabled() and person is None):
+            self.halt(job_id, NOT_RESUMED if off else LEFT)
             return
-        said = f"The server restarted. Begun again: {', '.join(cut)}." if cut else ""
+        said = f"{what} Begun again: {', '.join(cut)}." if cut else ""
         if why := " ".join(filter(None, [said, *unsure])):
             self.db.set(job_id, why=jobs_plan.short(why, 600))
-        run = store.get_run(job["run"]) if job["run"] else None
-        contextvars.copy_context().run(self._as, person, job_id, job["run"] if run and run["status"] == "running" else "")
+        contextvars.copy_context().run(self._as, person, job_id, again)
 
     def _person(self, person_id: str) -> signin.Person | None:
         """The person behind a job, with the rights they have now."""

@@ -195,6 +195,7 @@ LEFT_OUT = {
     "keys.json": "keys for AI providers and services",
     "find.db": "the index of the search: a copy of what is in the other files",
     "care.db": "faults and repair notes of the software itself",
+    "push.db": "the addresses of phones that get a message (each person sets their own)",
     "stock-try.db": "a made-up warehouse to try things on",
     "billing-try.db": "a made-up company to try things on",
 }
@@ -398,6 +399,9 @@ THEIRS: list[tuple[str, str, str, str]] = [
     ("apps/apps.db", "apps", "owner = ? AND audience != 'company'", "pages they did not share with the company"),
     ("past.db", "docs", "owner = ? AND shared = 0", "past work they did not share"),
     ("day.db", "three", "person = ?", "their three tasks for each day"),
+    ("push.db", "phones", "person = ?", "their phones that get a message"),
+    ("push.db", "ways", "person = ?", "when their phones may ring"),
+    ("push.db", "told", "person = ?", "what their phones rang for"),
     ("skills.db", "skills", "owner = ?", "skills only for them"),
     ("web.db", "outs", "owner = ?", "what was sent online for them"),
     ("web.db", "asks", "owner = ?", "their online questions"),
@@ -625,8 +629,10 @@ def _local(address: str) -> bool:
     return host in ("localhost", "127.0.0.1", "::1") or host.endswith(".localhost")
 
 
-def where_it_goes() -> dict[str, Any]:
+def where_it_goes(data_dir: Path | None = None) -> dict[str, Any]:
     """The AI provider and the other services, as this copy is set up. No key and no full address is told."""
+    from CortexOS.crew import phone_push
+
     active = config.active_provider()
     ai: dict[str, Any] = {"provider": None, "sent": [{"when": w, "what": t} for w, t in SENT]}
     if active:
@@ -648,6 +654,8 @@ def where_it_goes() -> dict[str, Any]:
             services.append({"name": label, "what": "the words searched for", "host": "", "on_this_machine": False})
     services.append({"name": "Web pages a helper reads", "what": "the address asked for, like any browser", "host": "", "on_this_machine": False})
     services.append({"name": "Mail and online services you connect", "what": "your sign-in to them, the mail you send, and what is read from them", "host": "", "on_this_machine": False})
+    if makers := phone_push.services(data_dir) if data_dir else []:
+        services.append({"name": f"Phone messages, through {' and '.join(makers)}", "what": "that something waits for somebody, at the moment it does. No words, no names, no figures", "host": "", "on_this_machine": False})
     return {"ai": ai, "services": services}
 
 
@@ -692,7 +700,7 @@ def summary(data_dir: Path, people: list[dict[str, Any]]) -> dict[str, Any]:
     free = shutil.disk_usage(data_dir).free
     return {
         "where": {"folder": str(data_dir.resolve()), "bytes": _size(data_dir), "free_bytes": free, "server": os.uname().nodename if hasattr(os, "uname") else ""},
-        **where_it_goes(),
+        **where_it_goes(data_dir),
         "who": who_sees(people),
         "kept": kept_for(),
         "not_there": NOT_THERE,

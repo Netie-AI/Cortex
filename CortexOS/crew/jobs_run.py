@@ -18,10 +18,11 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from CortexOS.crew import (
     a2a,
@@ -60,6 +61,7 @@ if TYPE_CHECKING:
     from CortexOS.crew.runtime import RunContext
 
 log = logging.getLogger(__name__)
+T = TypeVar("T")
 
 #: Sent back so often by the checker. After that a person looks.
 MOST_BACK = 2
@@ -70,6 +72,8 @@ PATIENCE_S = 12 * 3600.0
 ON_SCREEN = frozenset({"pointer_act", "desktop_do"})
 #: What happens inside a step rings at most so often.
 BELL_S = 0.7
+#: A helper that is at work and gives no sign for so long is not at work.
+SILENT_S = 45 * 60.0
 WORDS_CHARS = 2000
 #: The three of a race. Their names say how each works, and the judge is not told them.
 WAYS = {
@@ -91,6 +95,9 @@ TOO_LONG = "This was too much work for one helper. Make it smaller, or split it.
 NO_AI = "No AI is connected."
 AT_LIMIT = "It reached its limit of tokens, and you stopped it there. What was made is kept."
 
+#: The task of the step that is being worked on, also in what it begins itself, such as the three of a race.
+_task: ContextVar[asyncio.Task[Any] | None] = ContextVar("task_of_a_step", default=None)
+
 
 @dataclass(frozen=True)
 class Report:
@@ -108,10 +115,17 @@ class Run:
         self.id, self.room = str(job["id"]), str(job["room"])
         self.files = Files(jobs.crew.settings.data_dir, self.room)
         self.calls = jobs.crew.settings.max_llm_calls_per_run * (jobs_plan.MOST_STEPS + 2)
+        self.number = ""  # of the run in the runtime
         self.ctx: RunContext | None = None
         self.lead: dict[str, Any] = {}
         #: One task for each step at work, and one with an empty key for the end.
         self.work: dict[str, asyncio.Task[None]] = {}
+        self.aside: list[asyncio.Task[None]] = []  # the mail, and the bell
+        #: Tasks of steps that were dropped and have not ended yet, each with its step.
+        self.leaving: dict[asyncio.Task[None], str] = {}
+        #: It has nothing more to do. From here on nobody waits for it: the next press gets a run of its own.
+        self.ending = self.counted = False
+        self.at_work = self.sign = time.monotonic()
         self.nudge = asyncio.Event()
         self.hands: dict[str, set[str]] = {}  # step -> the helpers at work for it
         self.mail: dict[str, asyncio.Future[Report]] = {}  # helper -> who waits for its report
@@ -120,22 +134,36 @@ class Run:
         self.sees: dict[str, dict[str, bool]] = {}  # checker or judge -> what it has to open, and whether it did
         self.heard: dict[str, dict[str, Any]] = {}  # checker or judge -> what it said in the fields of its tool
         self.last: dict[str, tuple[str, dict[str, Any]]] = {}  # helper -> its last tool, for the line on the page
-        self.thinking, self.busy = 0, 0.0
+        self.thinking, self.reading, self.busy = 0, 0, 0.0
 
     # -- what the runtime asks -----------------------------------------------------------------
 
     async def drive(self, ctx: RunContext, lead: dict[str, Any]) -> None:
+        from CortexOS.crew.runtime import end_tasks
+
         self.ctx, self.lead = ctx, lead
-        aside = [asyncio.create_task(self._post()), asyncio.create_task(self._tick())]
+        _task.set(None)
+        if self.ending:  # stopped before it began
+            return
+        self.rt.switch.mailbox(lead["id"]).drain()  # what came for whoever led before is no answer to anything asked from here
+        self.aside = [asyncio.create_task(self._along(self._post)), asyncio.create_task(self._along(self._tick))]
         try:
             if self._stage() == PLANNING:
                 await self._plan()
             await self._steps()
         finally:
-            tasks = [*aside, *self.work.values()]
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            self.ending = True
+            if await end_tasks([*self.aside, *self.work.values(), *self.leaving]):
+                raise asyncio.CancelledError
+
+    async def _along(self, do: Callable[[], Awaitable[None]]) -> None:
+        """What goes along with a run ends with it and never before: without the mail no report would arrive."""
+        while not self.ending:
+            try:
+                await do()
+            except Exception:
+                log.exception("jobs: something beside a job broke off and is begun again")
+                await asyncio.sleep(0.5)
 
     def over(self, status: str) -> None:
         self.jobs.over(self, status)
@@ -145,8 +173,9 @@ class Run:
 
     def drop(self, key: str) -> None:
         """Whoever works on this step stops now. What becomes of the step is said by whoever asked for it."""
-        if key in self.work:
-            self.work[key].cancel()
+        if (task := self.work.pop(key, None)) is not None:
+            task.cancel()
+            self.leaving[task] = key
         for helper in self.hands.pop(key, set()):
             self.rt.stop_for_person(helper)
         self.nudge.set()
@@ -207,13 +236,10 @@ class Run:
         """The one reader of the lead's mailbox. Each report goes to whoever waits for that helper."""
         assert self.ctx is not None
         box = self.rt.switch.mailbox(self.lead["id"])
-        while True:
+        while not self.ending:
             await self.waited_for.wait()
             got = await self.rt._collect(self.ctx, self.lead, 1.0, first=True)
-            for env in got:
-                if env.kind in {a2a.REPORT, a2a.REPLY}:
-                    ended = a2a.a2a_meta(self.rt.store.get_message(env.id) or {}).get("ended")
-                    self._hand(env.from_id, Report(env.text, str(ended or "")))
+            self._sort(got)
             for helper, waits in list(self.mail.items()):  # gone without a word. One that asked the person only rests
                 if not waits.done() and box.empty() and not self.rt.is_running(helper) and not self._asked(helper):
                     waits.set_result(Report("", "failed"))
@@ -222,29 +248,39 @@ class Run:
             elif not got:
                 await asyncio.sleep(0.25)
 
-    def _hand(self, helper: str, report: Report) -> None:
-        waits = self.mail.get(helper)
-        if waits is not None and not waits.done():
-            waits.set_result(report)
-        else:
-            self.early[helper] = report
+    def _sort(self, got: Iterable[a2a.Envelope]) -> None:
+        for env in got:
+            if env.kind not in {a2a.REPORT, a2a.REPLY}:
+                continue
+            ended = a2a.a2a_meta(self.rt.store.get_message(env.id) or {}).get("ended")
+            report, waits = Report(env.text, str(ended or "")), self.mail.get(env.from_id)
+            if waits is not None and not waits.done():
+                waits.set_result(report)
+            else:
+                self.early[env.from_id] = report
 
     async def _report(self, helper: str) -> Report:
         if helper in self.early:
             return self.early.pop(helper)
-        self.mail[helper] = asyncio.get_running_loop().create_future()
+        waits = self.mail[helper] = asyncio.get_running_loop().create_future()
         self.waited_for.set()
         try:
-            return await self.mail[helper]
+            said = await waits
+            self._on()
+            return said
         finally:
-            self.mail.pop(helper, None)
+            if self.mail.get(helper) is waits:
+                del self.mail[helper]
 
     async def _say(self, key: str, helper: Mapping[str, Any], brief: str) -> Report:
         """Give this helper its brief, and wait for what it comes back with."""
         assert self.ctx is not None
         while len(self.rt.running_ids(self.room)) >= bots.MAX_AT_ONCE:  # somebody brought one more in by hand
             await asyncio.sleep(0.5)
-        self.early.pop(helper["id"], None)
+        self._on()
+        self._sort(self.rt.switch.mailbox(self.lead["id"]).drain())
+        self.early.pop(helper["id"], None)  # what it said before this brief is not the answer to it
+        self.ctx.held.discard(helper["id"])  # it was stopped because of something that has changed since
         self.hands.setdefault(key, set()).add(helper["id"])
         try:
             how = {k: helper.get(k) or "" for k in ("name", "capability", "model")}
@@ -267,16 +303,14 @@ class Run:
         bus = self.jobs.crew.bus
         sub, before = bus.subscribe(self.room), time.monotonic()
         try:
-            while True:
-                heard = False
-                with contextlib.suppress(TimeoutError):
-                    heard = self._shows(*await asyncio.wait_for(sub.queue.get(), 1.0))
+            while not self.ending:
+                await asyncio.sleep(BELL_S)
+                heard, at = sub.take_loss() > 0, time.monotonic()
+                while not sub.queue.empty():
+                    heard = self._shows(*sub.queue.get_nowait()) or heard
                 if heard:
-                    await asyncio.sleep(BELL_S)
-                    while not sub.queue.empty():
-                        sub.queue.get_nowait()
+                    self.sign = at
                     self.jobs.ring(self.id)
-                at = time.monotonic()
                 self.busy += at - before if self._somebody_works() else 0.0
                 before = at
         finally:
@@ -292,6 +326,20 @@ class Run:
             return False
         held = {c["agent_id"] for c in asks}
         return self.thinking > 0 or any(a not in held for a in self.rt.running_ids(self.room))
+
+    def still(self) -> float:
+        """For how many seconds nobody has been at work, and nothing waited for a person either. Looked at every few seconds."""
+        at = time.monotonic()
+        if (self._somebody_works() and at - self.sign < SILENT_S) or self.jobs.board.open_for(self._job()) or not companies.is_open(self.rt.store, self.room):
+            self.at_work = at
+        quiet = at - self.at_work
+        return 0.0 if self.reading and quiet < CHECK_S else quiet
+
+    def _on(self) -> None:
+        """After every wait of a step. One that was dropped and did not hear the stop ends here, before it writes anything."""
+        task = _task.get()
+        if self.ending or (task is not None and task not in self.work.values()):
+            raise asyncio.CancelledError
 
     # -- small parts --------------------------------------------------------------------------------------
 
@@ -313,9 +361,21 @@ class Run:
         assert self.ctx is not None
         self.thinking += 1
         try:
-            return await self.rt.ask_once(self.ctx, [{"role": "system", "content": system}, {"role": "user", "content": asked}])
+            said = await self.rt.ask_once(self.ctx, [{"role": "system", "content": system}, {"role": "user", "content": asked}])
         finally:
             self.thinking -= 1
+        self._on()
+        return said
+
+    async def _code(self, do: Callable[..., T], *args: Any, **how: Any) -> T:
+        """Files are copied and read beside the loop, so that everybody else goes on meanwhile."""
+        self.reading += 1
+        try:
+            got = await asyncio.to_thread(do, *args, **how)
+        finally:
+            self.reading, self.at_work = self.reading - 1, time.monotonic()
+        self._on()
+        return got
 
     def _model(self) -> str:
         """The model that makes the work, so that another one can check it."""
@@ -396,9 +456,9 @@ class Run:
 
     async def _steps(self) -> None:
         """Begin what can begin, wait until one is over, look again. The rest does not wait for one that broke off."""
-        while self._stage() == GOING:
+        while not self.ending and self._stage() == GOING:
             self._begin()
-            if not self.work:
+            if not self.work and not self.leaving:
                 if companies.is_open(self.rt.store, self.room):
                     break
                 await asyncio.sleep(1)  # its company is not the open one. It goes on when that is opened again
@@ -406,13 +466,16 @@ class Run:
             self.jobs.ring(self.id)
             bell = asyncio.create_task(self.nudge.wait())
             try:
-                await asyncio.wait({*self.work.values(), bell}, return_when=asyncio.FIRST_COMPLETED)
+                await asyncio.wait({*self.work.values(), *self.leaving, bell}, return_when=asyncio.FIRST_COMPLETED, timeout=1.0 if self.leaving else None)
             finally:
                 bell.cancel()
             self.nudge.clear()
             self.work = {k: t for k, t in self.work.items() if not t.done()}
+            self.leaving = {t: k for t, k in self.leaving.items() if not t.done()}
+            for task in self.leaving:
+                task.cancel()  # once more, in case it did not hear it
             self._at_limit()
-        if self._stage() == GOING and self._job()["part"] != "unsure":  # at rest: a step waits for a person, or broke off
+        if not self.ending and self._stage() == GOING and self._job()["part"] != "unsure":  # at rest: a step waits for a person, or broke off
             self.db.set(self.id, part="")
 
     def _begin(self) -> None:
@@ -425,12 +488,12 @@ class Run:
                 self.work[""] = asyncio.create_task(self._guarded("", self._end))
             return
         if "" in self.work:  # a step was asked for again while the end was put together
-            self.work.pop("").cancel()
+            self.drop("")
         seats = {s["key"]: len(WAYS) if job["mode"] == jobs_plan.RACE and not s["agent"] else 1 for s in steps}
         busy = sum(seats.get(k, 0) for k in self.work)
         for s in steps:
             key = s["key"]
-            if key in self.work or s["state"] not in {WAITING, WORKING, CHECKING} or any(state[n] != DONE for n in s["needs"]) or busy + seats[key] > bots.MAX_AT_ONCE:
+            if key in self.work or key in self.leaving.values() or s["state"] not in {WAITING, WORKING, CHECKING} or any(state[n] != DONE for n in s["needs"]) or busy + seats[key] > bots.MAX_AT_ONCE:
                 continue
             busy += seats[key]
             if s["state"] == WAITING:
@@ -441,6 +504,7 @@ class Run:
 
     async def _guarded(self, key: str, todo: Callable[[], Awaitable[None]]) -> None:
         """What breaks in one step stays in that step, and is said on it."""
+        _task.set(asyncio.current_task())
         try:
             await todo()
             if key and self._stage() == GOING and self._step(key)["state"] in {WORKING, CHECKING}:
@@ -492,7 +556,7 @@ class Run:
         if cut and self._asked(helper["id"]):
             return await self._try(step, n, helper, "")
         notes = self.db.open_notes(self.id, key)
-        there = await asyncio.to_thread(self.files.lay, helper["id"], self._parts(job, step))
+        there = await self._code(self.files.lay, helper["id"], self._parts(job, step))
         again = jobs_plan.again(
             reasons=last["checked"]["reasons"] if last and self._back(mine) else [], notes=notes,
             changed=_flat(there) if last and step["changed"] else [], cut=last is not None and last["state"] in {WORKING, STOPPED},
@@ -507,7 +571,7 @@ class Run:
         report = await self._say(key, helper, brief) if brief else await self._waiting(key, me)
         while not report.ended and self._asked(me):
             report = await self._waiting(key, me)
-        files = await asyncio.to_thread(self.files.keep, me, key, n, step["out"])
+        files = await self._code(self.files.keep, me, key, n, step["out"])
         made = self._made(me)
         files = [*made, *files] if any(f["kind"] == step["out"].rpartition(".")[2] for f in made) else [*files, *made]
         words = jobs_plan.text(report.text, WORDS_CHARS) if not report.ended else ""
@@ -547,13 +611,13 @@ class Run:
         files, sources = self.files.paths(last["files"]), self._parts(job, step)
         said = self._person_said(key)
         asked = jobs_check.asked_for(f"{step['title']}\n{step['brief']}\nThe file it had to make: {step['out']}", said)
-        seen = await asyncio.to_thread(jobs_check.look, files, last["words"], out=step["out"], sources=list(sources.values()), asked="\n".join([step["brief"], job["goal"], *said]))
+        seen = await self._code(jobs_check.look, files, last["words"], out=step["out"], sources=list(sources.values()), asked="\n".join([step["brief"], job["goal"], *said]))
         if seen.wrong:
             found: dict[str, Any] | None = {"passed": False, "looked": "", "reasons": seen.wrong}
         else:
             found = await self._ask_checker(key, files, sources, lambda result, where: jobs_check.checker_brief(asked, result, where, goal=job["goal"]))
-            if self._at_limit():
-                return True
+        if self._at_limit():
+            return True
         looked = jobs_check.looked(seen, found["looked"] if found else "")
         if found and found["passed"]:
             self.db.set_try(self.id, key, last["n"], state=DONE, ended_at=now(), checked=self._check("passed", looked, []))
@@ -578,8 +642,8 @@ class Run:
         """A new helper with the result and the sources on its desk, and nothing from whoever made it. When it says nothing, one more is asked."""
         for model in (jobs_check.other_model(self._model()), ""):
             helper = self._hire("Checker", jobs_check.CHECK, model=model)
-            result = _flat(await asyncio.to_thread(self.files.lay, helper["id"], files))
-            where = _flat(await asyncio.to_thread(self.files.lay, helper["id"], {f"sources/{name}": path for name, path in sources.items()}))
+            result = _flat(await self._code(self.files.lay, helper["id"], files))
+            where = _flat(await self._code(self.files.lay, helper["id"], {f"sources/{name}": path for name, path in sources.items()}))
             if (got := await self._ask_reader(key, helper, brief(result, where), result)) is not None:
                 return got
         return None
@@ -589,7 +653,8 @@ class Run:
         me = str(helper["id"])
         self.sees[me] = dict.fromkeys(must_open, False)
         try:
-            await asyncio.wait_for(self._say(key, helper, brief), CHECK_S)
+            async with asyncio.timeout(CHECK_S):
+                await self._say(key, helper, brief)
         except TimeoutError:
             log.warning("jobs: a checker did not come back")
         finally:
@@ -639,14 +704,14 @@ class Run:
             helper = self._hire(t["who"]["name"], jobs_check.STEP, role=own["role"], deny=own["deny"])
             self.db.set_try(self.id, key, n, agent=helper["id"])
         parts = self._parts(job, step)
-        there = await asyncio.to_thread(self.files.lay, helper["id"], parts)
+        there = await self._code(self.files.lay, helper["id"], parts)
         whole = jobs_plan.brief_for(job, step, there=there, before={}, way=WAYS[t["way"]])
         brief = "" if cut and self._asked(helper["id"]) else jobs_plan.again(cut=cut) + whole
         for left in (1, 0):
             if not await self._try(step, n, helper, brief):
                 return
             now_ = next(x for x in self.db.tries(self.id)[key] if x["n"] == n)
-            seen = await asyncio.to_thread(jobs_check.look, self.files.paths(now_["files"]), now_["words"], out=step["out"], sources=list(parts.values()), asked=f"{step['brief']}\n{job['goal']}")
+            seen = await self._code(jobs_check.look, self.files.paths(now_["files"]), now_["words"], out=step["out"], sources=list(parts.values()), asked=f"{step['brief']}\n{job['goal']}")
             if not seen.wrong:
                 return
             if not left:
@@ -662,8 +727,8 @@ class Run:
             helper, results = self._hire("Judge", jobs_check.JUDGE, model=model), {}
             for t in good:
                 laid = {f"{t['n']}/{name}": path for name, path in self.files.paths(t["files"]).items()}
-                results[t["n"]] = _flat(await asyncio.to_thread(self.files.lay, helper["id"], laid))
-            where = _flat(await asyncio.to_thread(self.files.lay, helper["id"], sources))
+                results[t["n"]] = _flat(await self._code(self.files.lay, helper["id"], laid))
+            where = _flat(await self._code(self.files.lay, helper["id"], sources))
             brief = jobs_check.judge_brief(jobs_check.asked_for(f"{step['title']}\n{step['brief']}", self._person_said(step["key"])), results, where)
             if (got := await self._ask_reader(step["key"], helper, brief, [name for names in results.values() for name in names])) is not None:
                 return got
@@ -696,13 +761,13 @@ class Run:
                 return
             self.db.set(self.id, part="check", words=words, checked=None)
             self.jobs.ring(self.id)
-            seen = await asyncio.to_thread(jobs_check.look, result, words, sources=list(sources.values()), asked=goal)
+            seen = await self._code(jobs_check.look, result, words, sources=list(sources.values()), asked=goal)
             if seen.wrong:
                 found = {"passed": False, "looked": "", "reasons": seen.wrong}
             else:
                 found = await self._ask_checker("", {ANSWER: words.encode("utf-8"), **result}, sources, lambda made, where: jobs_check.whole_brief(goal, ANSWER, [n for n in made if n != ANSWER], where))
-                if self._at_limit():
-                    return
+            if self._at_limit():
+                return
             if found is None or found["passed"]:
                 break
             wrong = found["reasons"]
@@ -721,7 +786,7 @@ class Run:
         body: dict[str, Any] = {"goal": goal, "steps": came}
         if had and wrong:
             body |= {"your last words": had, "what has to change in them": wrong}
-        pool = await asyncio.to_thread(jobs_check.pool_of, files, goal)
+        pool = await self._code(jobs_check.pool_of, files, goal)
         for _ in range(2):
             try:
                 said = jobs_plan.text(await self._think(prompts.read("end"), json.dumps(body, ensure_ascii=False)), WORDS_CHARS)

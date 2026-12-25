@@ -23,7 +23,7 @@
   let bots = [];
   /* What stands behind the thing on the left, so the person need not look for it: what the helper did last, or what happened with that customer. */
   async function behind(el, b) {
-    const v = await api(`/bots/${enc(b.id)}/chat`).catch(() => null), last = v?.items.filter((i) => i.kind === "said" && i.text).at(-1); if (!last || !el.isConnected) return;
+    const v = await api(`/bots/${enc(b.id)}/chat`).catch(() => null), last = (v?.items || []).filter((i) => i.kind === "said" && i.text).at(-1); if (!last || !el.isConnected) return;
     el.append(h("div", { class: "pre__more" }, h("h3", {}, `What ${b.name} did so far`), Co.steps(last.results, true), last.files.length > 0 && h("div", { class: "ms-files" }, last.files.slice(0, 2).map((f) => Co.chatFile(b.id, { ...f, at: last.at })))));
   }
   async function history(el, id) {
@@ -115,7 +115,7 @@
     async go() { const n = await nextOne().catch(() => null); if (n?.open) Co.go(n.open); else Co.said("Nothing needs you"); return n; },
     async offer() { const n = await nextOne().catch(() => null); if (n?.open) Co.said("Next: " + n.title, { text: "Open", run: () => Co.go(n.open) }); else Co.said("All clear"); return n; },
   };
-  Look.key("N", "Next that needs you", () => Co.next.go());
+  Look.key("N", "Next that needs you", () => Co.next.go());   /* a page that has its own N keeps it there (company.js) */
   document.getElementById("barNext")?.addEventListener("click", () => Co.next.go());
   /* Answered here: Home is read again, and the next one is offered. */
   const answered = async () => { await again(); await Co.next.offer(); };
@@ -241,9 +241,7 @@
     const goal = FIRST_JOB[Co.edition === "personal" ? "personal" : "business"]; b.disabled = true;
     try {
       const j = await api("/jobs", { json: { goal, mode: "team", files: [], about: "made-up", start: false } });
-      let card = null; try { card = Co.jobCard?.(j, {}) || null; } catch (e) { broke("the job card", e); }
-      out.replaceChildren(card || h("ol", { class: "first1__steps" }, (j.steps || []).map((x) => h("li", {}, x.who ? Look.who(x.who, { size: 24 }) : null, h("b", {}, x.title), h("small", { class: "mute" }, x.who?.name || "")))), h("p", { class: "mute small" }, "A checker who did not make it tries to prove it wrong."),
-        h("div", { class: "acts" }, j.can?.start && btn("Start", () => Co.act(async () => { await api(`/jobs/${enc(j.id)}/start`, { json: { seal: j.seal } }); firstKept.set({ job: "Started" }); Co.go("jobs/" + enc(j.id)); }), { class: "btn--main" }), link("Open job", "#/jobs/" + enc(j.id), "btn")));
+      firstKept.set({ job: "Planned" }); Co.go("jobs/" + enc(j.id));   /* its page shows the plan as it is written, who does what, and Start */
     } catch (e) {
       if (e.status === 0) throw e; b.disabled = false;
       out.replaceChildren(h("p", { class: "mute" }, e.status === 404 || e.status === 405 ? "Jobs cannot run in this copy yet." : e.message), h("div", { class: "acts" }, btn("Open Jobs", () => makeJob(goal))));
@@ -271,11 +269,11 @@
   Co.page("today", { title: "Home", icon: "today", draw, async render(el) {
     listen();
     const start = Co.day(Co.plusDays(-1)).toISOString();
-    const [list, log, past, acc, room] = await Promise.all([gather(), api("/activity" + Co.qs({ since: start, limit: 200 })).then((r) => rows(r, "entries", "activity"), () => null), api("/company/history?limit=200").then((r) => rows(r, "history"), () => null), Co.accounts().catch(() => []), Co.netie ? Co.netie.api("/room").catch(() => null) : null]), tasks = await Co.list("tasks").catch(() => []);
+    const [list, log, past, acc, room] = await Promise.all([gather(), api("/activity" + Co.qs({ since: start, limit: 200 })).then((r) => rows(r, "entries", "activity"), () => null), api("/company/history?limit=200").then((r) => rows(r, "history"), () => null), Co.accounts().catch(() => null), Co.netie ? Co.netie.api("/room").catch(() => null) : null]), tasks = await Co.list("tasks").catch(() => []);
     noAI = (room ? room.model_ok : (await api("/bots/status").catch(() => null))?.model_ok) === false;
     if (!list().all.length && !figs) await numbers();
     const got = list();
-    data = { tasks, items: got.all, hidden: got.hidden, beyond: got.beyond, cuts: got.cuts, lost: got.lost, log, past, isNew: !got.all.length && !got.hidden && !got.lost.length && !acc.length && !figs?.length }; draw(el);
+    data = { tasks, items: got.all, hidden: got.hidden, beyond: got.beyond, cuts: got.cuts, lost: got.lost, log, past, isNew: !got.all.length && !got.hidden && !got.lost.length && !!acc && !acc.length && !figs?.length }; draw(el);
   }, keys(e) {
     if (!data?.items.length) return false; const k = e.key.toLowerCase(), pre = document.querySelector("#page .pre");
     if (k === "j" || e.key === "ArrowDown") { step(1); return true; } if (k === "k" || e.key === "ArrowUp") { step(-1); return true; }

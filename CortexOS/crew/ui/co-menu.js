@@ -68,7 +68,7 @@
   /* ---- putting it on a device. No app store: every system can do it from the browser ---- */
   const installed = () => matchMedia("(display-mode: standalone), (display-mode: window-controls-overlay)").matches || navigator.standalone === true;
   function steps(ua = navigator.userAgent, touch = navigator.maxTouchPoints) {
-    if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touch > 1)) return ["iPhone or iPad", ["Open this page in Safari.", "Press the Share button.", "Choose Add to Home Screen, then Add."]];
+    if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touch > 1)) return ["iPhone or iPad", ["Open this page in Safari.", "Press the Share button.", "Choose Add to Home Screen, then Add.", "Open it from there. It can then tell you when something needs you: Phone messages, in this menu."]];
     if (/Android/.test(ua)) return ["Android", ["Open this page in Chrome.", "Open the browser menu, the three dots.", "Choose Add to Home screen, then Install."]];
     if (/Macintosh/.test(ua)) return ["Mac", /Chrome|Edg\//.test(ua) ? ["Press the install icon at the right of the address bar.", "Choose Install."] : ["In Safari, open the File menu.", "Choose Add to Dock."]];
     const name = /Windows/.test(ua) ? "Windows" : "Linux";
@@ -172,16 +172,24 @@
      with its own session. The keys are made on this machine and kept there. Offered only when the server has the part. ---- */
   const PUSH_KINDS = [["question", "Questions"], ["approval", "Approvals"], ["ready", "Ready jobs"]];
   const b64 = (s) => { const t = (s + "=".repeat((4 - s.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/"), r = atob(t); return Uint8Array.from(r, (c) => c.charCodeAt(0)); };
-  async function pushState() { if (!("PushManager" in globalThis) || !navigator.serviceWorker) return null; try { return await api("/push"); } catch { return null; } }
+  async function pushState() { if (!("PushManager" in globalThis) || !navigator.serviceWorker) return null; try { const x = await api("/push"); return x.can ? x : null; } catch { return null; } }
   async function pushSheet() {
-    const now = await pushState(); if (!now) { Co.said("Phone messages are not in this copy yet"); return; }
-    const kinds = Object.fromEntries(PUSH_KINDS.map(([k]) => [k, h("input", { type: "checkbox", name: k, checked: now.kinds?.[k] !== false })])), on = h("input", { type: "checkbox", name: "on", checked: !!now.on });
+    const now = await pushState(); if (!now) { Co.said("This browser cannot get messages while the app is closed"); return; }
+    const reg = await navigator.serviceWorker.ready, had = await reg.pushManager.getSubscription();   /* what is on is this phone, not the person */
+    const kinds = Object.fromEntries(PUSH_KINDS.map(([k]) => [k, h("input", { type: "checkbox", name: k, checked: now.kinds?.[k] !== false })])), on = h("input", { type: "checkbox", name: "on", checked: !!(now.on && had) });
     const from = h("input", { type: "time", class: "input", name: "from", value: now.quiet?.from || "22:00", "aria-label": "Quiet from" }), to = h("input", { type: "time", class: "input", name: "to", value: now.quiet?.to || "07:00", "aria-label": "Quiet until" });
     const save = async () => {
-      let sub = null;
-      if (on.checked) { if (await Notification.requestPermission() !== "granted") { on.checked = false; Co.said("The browser did not allow it"); return; } const reg = await navigator.serviceWorker.ready; sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(now.key) }); }
-      else (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.unsubscribe();
-      await api("/push", { method: "PUT", json: { on: on.checked, kinds: Object.fromEntries(PUSH_KINDS.map(([k]) => [k, kinds[k].checked])), quiet: { from: from.value, to: to.value }, subscription: sub?.toJSON() || null } }); s.close(); Co.said(on.checked ? "Phone messages on" : "Phone messages off");
+      let sub = had;
+      if (on.checked) {
+        if (await Notification.requestPermission() !== "granted") { on.checked = false; Co.said("Messages are not allowed for this app in the settings of this phone"); return; }
+        /* one made for another copy under the same address does not fit this copy's key: it is made again */
+        const mine = (x) => { const k = new Uint8Array(x?.options?.applicationServerKey || []), want = b64(now.key); return k.length === want.length && k.every((c, i) => c === want[i]); };
+        if (sub && !mine(sub)) { await sub.unsubscribe(); sub = null; }
+        sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(now.key) });
+      }
+      const got = await api("/push", { method: "PUT", json: { on: on.checked, kinds: Object.fromEntries(PUSH_KINDS.map(([k]) => [k, kinds[k].checked])), quiet: { from: from.value, to: to.value }, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, subscription: sub?.toJSON() || null } });
+      if (!on.checked) await had?.unsubscribe();
+      s.close(); Co.said(!on.checked ? "Phone messages off" : got.reached ? "On. One is on its way now" : "On, but the message service could not be reached just now");
     };
     const s = Look.sheet({ title: "Phone messages", body: h("div", { class: "push" }, h("label", { class: "push__on" }, on, h("b", {}, "Send to this phone")), h("p", { class: "mute small" }, "It says only: Netie needs you."), h("fieldset", {}, h("legend", {}, "Kinds"), PUSH_KINDS.map(([k, t]) => h("label", {}, kinds[k], t))), h("fieldset", { class: "push__quiet" }, h("legend", {}, "Quiet hours"), from, to)), actions: [btn("Close", () => s.close()), btn("Save", () => Co.act(save), { class: "btn--main" })] });
   }
