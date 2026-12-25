@@ -130,21 +130,24 @@ class Files:
         except (OSError, ValueError):
             return {}
 
-    def keep(self, helper: str, step: str, n: int, first: str) -> list[dict[str, Any]]:
-        """What this helper made goes to the shelf, ``first`` at the head: every file on the desk that we did not lay there as it is."""
-        desk, laid, found = self.desk(helper), self._laid(helper), []
+    def made(self, helper: str) -> dict[str, Path]:
+        """What this helper made, where it lies now: every file on its desk that we did not lay there as it is."""
+        desk, laid, out = self.desk(helper), self._laid(helper), {}
         for path in sorted(desk.rglob("*")) if desk.is_dir() else []:
-            rel = path.relative_to(desk).as_posix()
             if path.is_symlink() or not path.is_file() or path.name.startswith(".") or path.stat().st_size > MOST_BYTES:
                 continue
-            data = path.read_bytes()
-            if laid.get(rel) != _sha(data):
-                found.append((rel.casefold() != first.casefold(), rel, data))
+            rel = path.relative_to(desk).as_posix()
+            if laid.get(rel) != _sha(path.read_bytes()):
+                out[rel] = path
+        return out
+
+    def keep(self, helper: str, step: str, n: int, first: str) -> list[dict[str, Any]]:
+        """What this helper made goes to the shelf, ``first`` at the head."""
         out = []
-        for _, rel, data in sorted(found)[:MOST_FILES]:
+        for rel, path in sorted(self.made(helper).items(), key=lambda one: (one[0].casefold() != first.casefold(), one[0]))[:MOST_FILES]:
             target = f"{step}/{n}/{rel}"
             with contextlib.suppress(WorkspaceError):  # a name that has no place on the shelf is no result
-                put(self.shelf.resolve(target), data)
+                put(self.shelf.resolve(target), path.read_bytes())
                 out.append(self.shown(target))
         return out
 
