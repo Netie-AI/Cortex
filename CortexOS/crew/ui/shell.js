@@ -6,7 +6,7 @@
    Look.who(helper, {size, state, look})  a helper's own face, a block of wood with two eyes. helper: {id, name, face}. state: still, working,
                                           waiting, done. look: right, left, up, down. el.set(state), el.gaze(look). Netie is never one of these
    Look.icon(name)                        a line icon as an svg element, class "ico"
-   Look.menu(at, items, {title})          at: an event, an element or {x, y}. items: {text, key, icon, run, bad, off, on} or "-"
+   Look.menu(at, items, {title})          at: an event, an element or {x, y}. items: {text, key, icon, run, bad, off, on, href} or "-"
    Look.onMenu(el, fn, sel)               right click and the menu key inside el; fn(match, event) gives the items
    Look.sheet({title, body, actions, wide, side, onclose})  a dialog; gives {el, close}
    Look.toast(text, {text, run})          one line at the foot, with one action if given
@@ -102,14 +102,14 @@ const Look = globalThis.Look = (() => {
     const icons = items.some((x) => x.icon);
     for (const it of items) {
       if (it === "-") { el.append(h("hr", { role: "separator" })); continue; }
-      el.append(h("button", { type: "button", class: "menu__i" + (it.bad ? " is-bad" : ""), role: it.on === undefined ? "menuitem" : "menuitemradio", tabindex: "-1", "aria-checked": it.on === undefined ? null : String(!!it.on), "aria-disabled": it.off ? "true" : null, onpointerenter: (e) => e.currentTarget.focus({ preventScroll: true }), onclick: () => { if (it.off) return; close(); it.run?.(); } },
+      el.append(h(it.href ? "a" : "button", { type: it.href ? null : "button", href: it.href, rel: it.href ? "noreferrer" : null, class: "menu__i" + (it.bad ? " is-bad" : ""), role: it.on === undefined ? "menuitem" : "menuitemradio", tabindex: "-1", "aria-checked": it.on === undefined ? null : String(!!it.on), "aria-disabled": it.off ? "true" : null, onpointerenter: (e) => e.currentTarget.focus({ preventScroll: true }), onclick: () => { if (it.off) return; close(); it.run?.(); } },
         it.icon instanceof Node ? it.icon : it.icon ? icon(it.icon) : icons ? h("i") : null, h("span", {}, it.text), it.on ? icon("check") : null, it.key && h("kbd", {}, it.key)));
     }
     const all = () => [...el.querySelectorAll(".menu__i")], step = (n) => { const a = all(), i = a.indexOf(doc.activeElement); a[(i + n + a.length) % a.length]?.focus(); };
     let typed = "", typedAt = 0;
     el.addEventListener("keydown", (e) => {
       const k = e.key; e.stopPropagation();
-      if (k === "ArrowDown") step(1); else if (k === "ArrowUp") step(doc.activeElement === el ? 0 : -1); else if (k === "Home") all()[0].focus(); else if (k === "End") all().at(-1).focus(); else if (k === "Escape" || k === "Tab") close();
+      if (k === "ArrowDown") step(1); else if (k === "ArrowUp") step(doc.activeElement === el ? 0 : -1); else if (k === "Home") all()[0].focus(); else if (k === "End") all().at(-1).focus(); else if (k === "Escape" || k === "Tab") close(); else if (k === " " && doc.activeElement.href) doc.activeElement.click();
       else if (k.length === 1 && k !== " " && !e.ctrlKey && !e.metaKey) { typed = e.timeStamp - typedAt > 700 ? k : typed + k; typedAt = e.timeStamp; all().find((b) => b.textContent.toLowerCase().startsWith(typed.toLowerCase()))?.focus(); } else return;
       e.preventDefault();
     });

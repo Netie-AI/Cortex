@@ -79,6 +79,7 @@
 
   function switcher(at) {
     Look.menu(at, [
+      ...Co.suite.menu(),
       { text: "Business", icon: "customers", on: !mine(), run: () => choose("business") }, { text: "Personal", icon: "person", on: mine(), run: () => choose("personal") },
       ws.others.length > 0 && "-", ...ws.others.map((o) => ({ text: `Open ${o.space} (${o.edition})`, icon: "open", run: () => open(o.space) })),
       (!installed() || Co.me) && "-", !installed() && { text: "Install Netie", icon: "down", run: install }, Co.me && { text: "Your account, " + Co.me.name, icon: "person", run: () => location.assign("/signin#account") },
