@@ -87,7 +87,8 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_protocol(item: pytest.Item) -> Iterator[None]:
     def stop() -> None:
-        item.config.get_terminal_writer().line(f"\n::error::{item.nodeid} had no answer from the engine for {LONGEST_S:.0f} s")
+        with item.config.pluginmanager.getplugin("capturemanager").global_and_fixture_disabled():
+            print(f"\n::error::{item.nodeid} had no answer from the engine for {LONGEST_S:.0f} s", flush=True)
         subprocess.run(["pkill", "-f", "MiniBrowser|WPEWebProcess"], check=False, timeout=10)
 
     watch = threading.Timer(LONGEST_S, stop)
