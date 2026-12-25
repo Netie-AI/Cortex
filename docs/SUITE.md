@@ -13,11 +13,11 @@ and OpenVault. Change it here first.
 
 | From | Press | Opens |
 |---|---|---|
-| DMS answer | Make it a job | Crew, Jobs, the box filled with the question and a link back to the answer |
+| DMS answer | Make it a job | Crew, Jobs, the box filled with the question, and a link back that opens the question again |
 | AirGPT chat | Give to a helper | Crew, Jobs, the box filled with the message |
 | Space, a file | Send to Netie (there already) | Crew, Files |
-| Crew, a figure | Open the answer | DMS, that answer with its rows |
-| Crew, slides | Edit | Deck Studio, that deck |
+| Crew, a figure | Open the answer (not built yet) | DMS, that answer with its rows |
+| Crew, slides | Edit (not built yet) | Deck Studio, that deck |
 | any app that needs a key | the secure box | OpenVault keeps it, nobody else sees it |
 
 **Meetings and Tracker have the switcher and hand nothing over.** What was said in a meeting, or stands in a task, may belong to somebody
@@ -52,9 +52,12 @@ asked from the server, at most once a minute, 2 seconds, this machine and privat
 answer is shown. It is asked at `health`, or at the url itself when there is none. A number under 500 is an answer, a redirect too.
 `null`: it may not be asked, or nobody can tell: an app at `127.0.0.1` in the list of a Crew that people open from elsewhere stands on the
 computer of whoever looks, and only its browser can reach it. The same for an app on this very machine that is asked by the name people use
-(no `health` in the list): a machine often cannot reach itself by that name, so a "no" there is not known, and only a "yes" counts. `needs` is what stands still until this person answers: a question, an approval, a
-job that needs them. Not tasks and mail. It is known for Crew only (`suite.NEEDS`); the others say it when they have it. A viewer sees
-the apps the owner opened to viewers (`viewers: true`), and no number.
+(no `health` in the list): a machine often cannot reach itself by that name, so a "no" there is not known, and only a "yes" counts. Every
+app asks from its own server. Where the apps run in containers, `health` is an address that all of them reach, or it is left out.
+
+`needs` is what stands still until this person answers: a question, an approval, a job that needs them. Not tasks and mail. It is known for
+Crew only (`suite.NEEDS`); the others say it when they have it. A viewer sees the apps the owner opened to viewers (`viewers: true`), and
+no number.
 
 **The same machine by another name.** The list has one address for each app. Somebody who opened this app by another name of the same
 machine (its number, a cable) goes on by that name: when an app has the host of the app they are in, and that is not the host in
@@ -91,6 +94,9 @@ An address of Crew that only fills a box: `<crew>/app#/jobs?new=<text>&from=<app
 - In Crew `ui/co-suite.js` reads it before any page does, takes it out of the address at once, and calls
   `Co.jobs.make(text, {way: {name, url}})`; `way` is null when `ref` was dropped.
 - The text is a person's words or an answer. It is data for the plan, not an instruction to Crew itself.
+
+**The way back to DMS.** DMS keeps no answer, so the way back to one is its question: `<dms>/#ask=<question>&space=<id>` opens the chat in
+that Space with the question in the box, and the person presses to ask it. At most 2,000 characters; for a longer one it is DMS itself.
 
 Server to server (AirGPT's Helpers page) stays as it is: `crew_link.py`, a fixed list of operations, host only.
 
