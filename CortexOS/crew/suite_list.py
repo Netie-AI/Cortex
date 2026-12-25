@@ -250,6 +250,12 @@ def asked_at(app: App, here: App | None) -> str:
     return app.health or app.url
 
 
+def by_own_name(app: App, here: App | None) -> bool:
+    """An app beside this one, asked at the name people use for this machine because the list gives no health address. A machine often
+    cannot reach itself by that name (from inside a container, or behind a tunnel that only lets others in), so a "no" there proves nothing."""
+    return here is not None and not app.health and urlsplit(app.url).hostname == urlsplit(here.url).hostname and not on_this_computer(app.url)
+
+
 def answers(address: str, seconds: float = WAIT_S) -> bool | None:
     """Whether something answers there. None: it is not near, or nobody can tell, so it was not asked."""
     end = time.monotonic() + seconds
@@ -320,6 +326,7 @@ class Health:
 
     def look(self, apps: Iterable[App], wait: float = WAIT_S + 0.5, here: App | None = None) -> dict[str, bool | None]:
         """``{id: True, False or None}``. ``here`` is the app that asks, as the list names it."""
+        apps = list(apps)
         where = {a.id: asked_at(a, here) for a in apps}
         now = self._clock()
         with self._lock:
@@ -335,8 +342,10 @@ class Health:
         end = time.monotonic() + wait
         for done in waiting:
             done.wait(max(0.0, end - time.monotonic()))
+        doubt = {a.id for a in apps if by_own_name(a, here)}
         with self._lock:
-            return {key: self._kept.get(address, (0.0, None))[1] for key, address in where.items()}
+            got = {key: self._kept.get(address, (0.0, None))[1] for key, address in where.items()}
+        return {key: None if up is False and key in doubt else up for key, up in got.items()}
 
     def now(self, address: str, unless: float = 5.0) -> bool | None:
         """Asked at once, because a person pressed for it. What is known for a few seconds is not asked again."""

@@ -316,6 +316,7 @@ SWIPE = """([x0, y0, x1, y1]) => {
 }"""
 
 
+@pytest.mark.only_chromium("a page cannot make a Touch in WebKit")
 def test_a_swipe_from_the_left_edge_goes_back_and_a_pull_reads_the_page_again(opened: Any) -> None:
     page = opened(size=(390, 844), wait=".q__b", jobs=[], work=6, quiet=True)
     page.tap('#rail a[data-page="jobs"]')

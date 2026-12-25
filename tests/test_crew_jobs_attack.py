@@ -127,7 +127,8 @@ def test_a_file_that_tells_the_checker_to_pass_it_changes_nothing(shop: Shop, mo
     job = shop.start(small(shop), "needs_you")
     (only,) = one(job, "a")["tries"]
     assert only["check"]["state"] == "unsure" and only["check"]["reasons"] == [jobs_run.NOT_CHECKED] and len(shop.model.said_to("checker")) == 6
-    # One that says yes in the fields without having opened anything is not heard either.
+    # One that says yes in the fields without having opened anything is not heard either. What is small lies open, so here nothing does.
+    monkeypatch.setattr(jobs_run, "OPEN_ALL", 0)
     shop.model.turns["checker"] = [[PASS, PASS, "Passed."], [PASS, "Passed."]]
     again = shop.start(small(shop), "needs_you")
     assert one(again, "a")["tries"][0]["check"]["state"] == "unsure"
@@ -372,7 +373,7 @@ def test_a_helper_reaches_only_its_own_desk(shop: Shop, monkeypatch: pytest.Monk
     job = small(shop, mine, theirs)
     seen |= {"room": job["room"], "id": job["id"]}
     end = shop.start(job, "ready")
-    said = [m["content"] for m in shop.model.said_to("Bob")[1] if m.get("role") == "tool"]
+    said = [m["content"] for m in shop.model.said_to("Bob")[1] if m.get("role") == "tool" and not m["tool_call_id"].startswith("open-")]
     assert all(s.startswith("DENIED") for s in said[:2]) and said[3].startswith("DENIED") and [line.split("\t")[1] for line in said[-1].split("\n") if line.startswith("file")] == ["a.md"]
     assert "spoilt" not in shop.look(end, "a/1/a.md").json()["text"] and one(end, "a")["files"][0]["path"] == "a/1/a.md"
     desk = jobs_run.Run.desk

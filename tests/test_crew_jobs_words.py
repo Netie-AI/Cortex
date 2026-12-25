@@ -77,7 +77,8 @@ def test_words_are_never_a_verdict(shop: Shop, words: str) -> None:
     assert sum(how.get("tool") == "verdict" for _, how in asked(shop, "checker")) >= 2 and len(asked(shop, "checker")) <= 10
 
 
-def test_a_checker_that_looked_at_nothing_is_sent_to_look_first(shop: Shop) -> None:
+def test_a_checker_that_looked_at_nothing_is_sent_to_look_first(shop: Shop, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(jobs_run, "OPEN_ALL", 0)  # as with a result that is too big to lie open
     job = small(shop, ["I am sure it is fine.", READ, PASS])
     assert job["state"] == "ready" and helpers(shop, job, "check") == ["Checker"]
     first, told, last = asked(shop, "checker")
@@ -155,6 +156,22 @@ def test_it_is_told_once_and_then_it_is_a_new_try(shop: Shop) -> None:
     tries = one(job, "a")["tries"]
     assert [(t["words"], t["check"]["state"]) for t in tries] == [("They really owe 61,300.", "sent_back"), ("They owe 27,980.", "passed")]
     assert tries[0]["check"]["reasons"] == ["61,300 is in the words and in no file."]
+
+
+def test_when_the_first_look_breaks_the_helper_does_not(shop: Shop, monkeypatch: pytest.MonkeyPatch) -> None:
+    from CortexOS.crew import jobs_check
+
+    really, broke = jobs_check.look, []
+
+    def look(*args: Any, **how: Any) -> Any:
+        if not broke:
+            broke.append(1)
+            raise OSError("the disk")
+        return really(*args, **how)
+
+    monkeypatch.setattr(jobs_check, "look", look)
+    job = late(shop, [call("ws_write", path="late.csv", content=LATE), "Three customers pay late."])
+    assert broke and job["state"] == "ready" and len(one(job, "a")["tries"]) == 1
 
 
 def test_a_helper_that_asked_the_person_only_rests(shop: Shop) -> None:

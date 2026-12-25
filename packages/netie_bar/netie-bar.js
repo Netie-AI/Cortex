@@ -1,4 +1,4 @@
-/*! Netie bar 1.1.0 | SPDX-License-Identifier: Apache-2.0
+/*! Netie bar 1.1.1 | SPDX-License-Identifier: Apache-2.0
  *  The Netie tile at the top left of every app, and the menu of the other apps behind it.
  *
  *    <script src="/netie-bar.js" defer></script>
@@ -21,7 +21,7 @@
  */
 (() => {
   "use strict";
-  const VERSION = "1.1.0", TAG = "netie-switch", KEPT = "netie:switch";
+  const VERSION = "1.1.1", TAG = "netie-switch", KEPT = "netie:switch";
   if (!globalThis.customElements || customElements.get(TAG)) return;
 
   /* ---- the seven apps. An id that is not here is not shown ---- */
@@ -92,6 +92,8 @@
   const LIGHT = { ink: "#1a1d1c", mute: "#646b69", lift: "#fff", raise: "#f3f5f4", "line-2": "#d8dcda", fill: "#0d6b5c", "on-fill": "#fff", main: "#0d6b5c", "ask-dot": "#f5b041", scrim: "rgb(14 24 21 / .3)", shade: "rgb(20 28 25 / .18)" };
   const DARK = { ink: "#eceeed", mute: "#9aa19f", lift: "#1c201f", raise: "#212524", "line-2": "#363c3a", fill: "#117564", "on-fill": "#fff", main: "#5cc9b2", "ask-dot": "#f5b041", scrim: "rgb(2 8 6 / .55)", shade: "rgb(0 0 0 / .6)" };
   const set = (tokens) => Object.entries(tokens).map(([k, v]) => `--nb-${k}: ${v};`).join(" ");
+  /* A row under the mouse, or reached by a key. A finger fills none: there the green tile and the tick say which app this is. */
+  const lit = (row) => `${row} { background: var(--nb-fill); color: var(--nb-on-fill); } ${row} .box { background: rgb(255 255 255 / .16); color: inherit; } ${row} :is(.say, .ico) { color: inherit; }`;
   const CSS = `
     :host { display: contents; } :host([data-on]) { display: inline-flex; min-width: 0; max-width: 100%; vertical-align: middle; } :host([hidden]) { display: none !important; }
     .root { all: initial; visibility: inherit; pointer-events: inherit; position: relative; display: inline-flex; flex: 0 1 auto; min-width: 0; max-width: 100%; ${set(LIGHT)}
@@ -114,13 +116,13 @@
     .menu { position: absolute; width: 268px; max-width: calc(100vw - 16px); max-height: min(80vh, 560px); padding: 6px; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; border-radius: 12px; background: var(--nb-lift); box-shadow: 0 0 0 1px var(--nb-line-2), 0 12px 32px -8px var(--nb-shade); opacity: 0; transform: scale(.97); transform-origin: 0 0; transition: opacity 120ms linear, transform 180ms cubic-bezier(.2, .7, .2, 1); scrollbar-width: thin; }
     .is-open .menu { opacity: 1; transform: none; } .menu:focus { outline: 0; }
     .row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; margin: 0; padding: 5px 10px 5px 6px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
-    .row:focus { outline: 2px solid transparent; outline-offset: -2px; background: var(--nb-fill); color: var(--nb-on-fill); }
+    .row:focus { outline: 2px solid transparent; outline-offset: -2px; }
     .box { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 7px; background: var(--nb-raise); } .box .ico { width: 17px; height: 17px; }
     .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-    .say { flex: none; color: var(--nb-mute); font-size: 12px; } .row > .ico { width: 16px; height: 16px; color: var(--nb-main); stroke-width: 2; }
+    .say { flex: none; color: var(--nb-mute); font-size: 12px; } .row > .ico { width: 16px; height: 16px; }
     .count { flex: none; min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--nb-ask-dot); color: #2a1a00; font-size: 12px; font-weight: 500; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
     .is-here .box { background: var(--nb-fill); color: var(--nb-on-fill); } .is-down, .is-down .box { color: var(--nb-mute); }
-    .row:focus .box { background: rgb(255 255 255 / .16); color: inherit; } .row:focus :is(.say, .ico) { color: inherit; }
+    ${lit(".row:focus-visible")} @media (pointer: fine) { ${lit(".row:focus")} }
     .bone { height: 28px; margin: 6px; border-radius: 7px; background: var(--nb-raise); }
 
     @media (pointer: coarse), (max-width: 760px) {
