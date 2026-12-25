@@ -49,10 +49,10 @@
     const now = new Date(); document.body.classList.add("door--one"); document.title = `${title} - Netie Crew`;
     const plain = !window.isSecureContext && h("p", { class: "note note--ask" }, "This connection is not encrypted, so somebody on the same network could read what you type. Ask for the https address.");
     leaf.replaceChildren(h("div", { class: "leaf__top" }, h("div", { class: "leaf__m" }, h("b", {}, "Netie Crew"), now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })), h("div", { class: "leaf__b" }, h("h1", {}, title), lead && h("p", { class: "lead" }, lead), plain, kids)));
-    leaf.querySelector("input:not([value])")?.focus();
+    [...leaf.querySelectorAll("input")].find((x) => !x.value && !x.hidden)?.focus();
   }
   const about = () => [field("name", "Your name", { autocomplete: "name", maxlength: 60, hint: "Written beside what you do." }), field("email", "Email", { type: "email", autocomplete: "username", hint: "You sign in with it. Nothing is sent to it." })];
-  const setup = () => door("Set up this Crew", "You become its owner. After this, nobody gets in without signing in.", form([field("code", "Setup code", { autocomplete: "off", spellcheck: "false", autocapitalize: "off", cls: "code", hint: "It is in the window where Netie Crew runs, and in signin-setup-code.txt in its data folder." }), about(), secret("password", "Password", true)], "Become the owner", async (v) => { await api("/setup", "POST", v); location.hash = "account"; await open(); }));
+  const setup = (code) => door("Set up this Crew", "You become its owner. After this, nobody gets in without signing in.", form([field("code", "Setup code", { autocomplete: "off", spellcheck: "false", autocapitalize: "off", cls: "code", value: code, hint: code ? "It came with your link." : "It is in the window where Netie Crew runs, and in signin-setup-code.txt in its data folder." }), about(), secret("password", "Password", true)], "Become the owner", async (v) => { await api("/setup", "POST", v); location.hash = "account"; await open(); }));
   /* The password was right. The code goes with it in one request, so there is never a half-made session. */
   const secondStep = (v) => door("One more step", "Write the 6-digit code from your authenticator app.", form([field("code", "Code", { autocomplete: "one-time-code", autocapitalize: "off", spellcheck: "false", cls: "code", maxlength: 40, hint: "No phone? Write one of your recovery codes here. Each works once." })], "Sign in", async (c) => { await api("/enter", "POST", { ...v, code: c.code }); into(); }), h("p", {}, h("a", { href: "/signin", class: "back" }, "Start again")));
   const enter = (note) => door("Sign in", note || "", form([field("email", "Email", { type: "email", autocomplete: "username" }), secret("password", "Password")], "Sign in", async (v) => { try { await api("/enter", "POST", v); } catch (e) { if (e.need === "code") return secondStep(v); throw e; } into(); }), h("details", {}, h("summary", {}, "I cannot sign in"), h("p", { class: "mute" }, "Ask an owner of this Crew for a new password link. An owner who is locked out can make one on the computer where Netie Crew runs:"), h("p", {}, h("code", {}, "python -m CortexOS.crew.signin owner-link"))));
@@ -125,8 +125,9 @@
     const token = /^#join=([\w-]+)$/.exec(location.hash)?.[1]; if (token) return join(token);
     let me; try { me = await api("/me"); } catch (e) { return door("Netie Crew is not answering", e.message, btn("Try again", open)); }
     if (me.person) return /^#(account|two-step)$/.test(location.hash) || me.person.must_enrol ? account(me.person) : into();
-    return me.needs_setup ? setup() : enter();
+    const code = /^#setup=([\w-]+)$/.exec(location.hash)?.[1]; if (code) history.replaceState(null, "", "/signin");   /* who puts Crew in place for somebody hands them a link and not a code to copy */
+    return me.needs_setup ? setup(code) : enter();
   }
-  window.addEventListener("hashchange", () => { if (/^#(join=|account|two-step)/.test(location.hash)) open(); });
+  window.addEventListener("hashchange", () => { if (/^#(join=|setup=|account|two-step)/.test(location.hash)) open(); });
   open();
 })();
