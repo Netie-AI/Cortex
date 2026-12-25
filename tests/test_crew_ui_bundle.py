@@ -9,7 +9,7 @@ import gzip
 import json
 import re
 import shutil
-import time
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -159,20 +159,20 @@ def test_a_slow_answer_does_not_hold_back_the_others(tmp_path: Path, monkeypatch
     """Live on 25 Dec 2026: one slow figure kept Home and All tools empty for 3.7 seconds."""
     from tests.crew_joined import Joined
 
-    app = Joined(tmp_path, monkeypatch, people=False)
+    app, other_is_here = Joined(tmp_path, monkeypatch, people=False), threading.Event()
     try:
         @app.app.get("/crew/company/slow-one")
         def slow() -> dict[str, bool]:
-            time.sleep(2)
-            return {"slow": True}
+            return {"slow": other_is_here.wait(20)}  # it ends when the other answer has reached the browser, however slow this machine is
 
         app.app.router.routes.insert(0, app.app.router.routes.pop())
-        began, seen = time.monotonic(), []
-        with app.owner.stream("GET", "/crew/pack", params=[("p", "/crew/company/slow-one"), ("p", "/crew/company/workspace")]) as got:
+        seen = []
+        with app.owner.stream("GET", "/crew/pack", params=[("p", "/crew/company/slow-one"), ("p", "/crew/company/workspace")], timeout=60) as got:
             assert got.headers["content-encoding"] == "gzip"
             for line in got.iter_lines():
-                seen.append((json.loads(line)[0], time.monotonic() - began))
-        assert [n for n, _ in seen] == [1, 0]
-        assert seen[0][1] < 1.2 and seen[1][1] >= 1.9
+                seen.append(json.loads(line))
+                other_is_here.set()
+        assert [n for n, *_ in seen] == [1, 0]
+        assert '"slow":true' in json.dumps(seen[1]).replace(" ", "").replace("\\", "")
     finally:
         app.close()

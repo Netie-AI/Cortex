@@ -39,6 +39,8 @@ _EMPTY: dict[str, Any] = {
     "/crew/bots/kinds": [],
     "/crew/bots/status": {"model_ok": True, "model_detail": "", "pointer": {"available": False}, "routines_on": False},
     "/crew/questions": [],
+    "/crew/jobs": {"jobs": [], "counts": {}, "read_at": ""},
+    "/crew/jobs/next": None,
 }
 
 

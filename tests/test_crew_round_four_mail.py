@@ -317,6 +317,36 @@ def test_mail_is_in_the_one_search_for_those_who_may_read_it(app: Joined) -> Non
     assert find(app.ann, "quinces") == [] and find(app.owner, "INV-2041") == []
 
 
+def test_a_mailbox_taken_off_while_it_is_read_gets_no_mail_back(app: Joined, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Seen in CI on 25 Dec 2026: the mails were deleted, and the reading that was under way wrote the new one down after that."""
+    app.connect()
+    here = mail.current()
+    app.until(lambda: here.findable() == 0 and find(app.ann, "INV-2041"))
+    box = app.owner.get("/crew/mail/state").json()["accounts"][0]["id"]
+    app.box.put("INBOX", made_mail("Tan <tan@far.example>", "Quince order", "Forty quinces please", to=ME))
+    reading, go, parse = threading.Event(), threading.Event(), here._parse
+
+    def slowly(raw: bytes, whole: bool) -> Any:
+        reading.set()
+        assert go.wait(20)
+        return parse(raw, whole)
+
+    monkeypatch.setattr(here, "_parse", slowly)
+    said: list[Any] = []
+    worker = threading.Thread(target=lambda: said.append(here.sync(box)))
+    app.until(lambda: not here.busy.get(int(box)) or not here.busy[int(box)].locked())
+    worker.start()
+    try:
+        assert reading.wait(20)
+        assert app.owner.delete(f"/crew/mail/accounts/{box}?mails=true").status_code == 200
+    finally:
+        go.set()
+    worker.join(20)
+    assert here.store.row("SELECT COUNT(*) AS n FROM messages WHERE account_id = ?", (box,))["n"] == 0
+    assert here.store.row("SELECT COUNT(*) AS n FROM threads WHERE account_id = ?", (box,))["n"] == 0
+    assert find(app.ann, "quinces") == [] and app.owner.get("/crew/mail/state").json()["accounts"] == []
+
+
 def test_the_search_of_another_company_gets_none_of_it(app: Joined, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     app.connect()
     here = mail.current()

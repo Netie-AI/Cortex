@@ -353,11 +353,18 @@ class Mail:
         if not any(f["role"] == "inbox" for f in found):
             found.append({"path": "INBOX", "name": "INBOX", "role": "inbox"})
         with self.store.change() as db:
+            self._still_ours(db, account)
             taken: set[str] = set()
             for f in found:
                 role = f["role"] if f["role"] == "other" or f["role"] not in taken else "other"
                 taken.add(role)
                 db.execute("INSERT INTO folders (account_id, path, name, role) VALUES (?, ?, ?, ?) ON CONFLICT (account_id, path) DO UPDATE SET name = excluded.name, role = excluded.role", (account["id"], f["path"], f["name"], role))
+
+    @staticmethod
+    def _still_ours(db: sqlite3.Connection, account: Mapping[str, Any]) -> None:
+        """Inside each write of a reading. A mailbox taken off in the middle of it got its deleted mails back."""
+        if db.execute("SELECT gone_at FROM accounts WHERE id = ?", (account["id"],)).fetchone()[0]:
+            raise MailError("This mailbox was taken off here.", 409)
 
     def _read_folder(self, account: Mapping[str, Any], box: mail_wire.Box, folder: Mapping[str, Any]) -> tuple[int, set[int]]:
         validity = box.open(folder["path"], write=False)
@@ -386,6 +393,7 @@ class Mail:
                 fresh: set[int] = set()
                 read = [(uid, raw, self._parse(raw, group is small)) for uid, raw in many]
                 with self.store.change() as db:
+                    self._still_ours(db, account)
                     for uid, raw, mail in read:
                         if mail is None:
                             continue

@@ -252,14 +252,27 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             raise HTTPException(404, "There is no thread with that id.")
         return thread, True
 
+    chat = helper_chat.Chat(crew)
+
+    def waiting(space: str, me: Person) -> list[dict[str, Any]]:
+        """What was written while Netie works and it has not read yet: see ``chat_next.py``."""
+        out = []
+        for m in chat.next.rows(space):
+            by, sent = m.get("meta") or {}, _SENT.search(m["content"] or "")
+            out.append({"id": m["id"], "at": m["created_at"], "text": _SENT.sub("", m["content"] or "").strip(), "files": [{"name": p.strip().split("/")[-1], "path": p.strip()} for p in sent[1].split(", ")] if sent else [], "by": str(by.get("by_name") or "") if by.get("by") and by["by"] != me.id else ""})
+        return out
+
     def messages(space: str, me: Person) -> list[dict[str, Any]]:
         brain = netie_loop.current().brain
         writers = brain.writers(space)
+        unread = {m["id"] for m in chat.next.rows(space)}
         noted: dict[str, list[dict[str, Any]]] = {}
         for r in brain.rows("SELECT id, text, source_ref, state FROM known WHERE source = 'said' AND state = 'live'"):
             noted.setdefault(r["source_ref"], []).append({"id": r["id"], "text": r["text"]})
         out = []
         for m in crew.store.list_messages(space, limit=10_000)[-SHOWN * 6 :]:
+            if m["id"] in unread:
+                continue
             row = {"id": m["id"], "seq": m["seq"], "at": m["created_at"], "text": m["content"], "me": False}
             if m["role"] == "user":
                 by = writers.get(m["id"], {"person_id": ALONE, "name": ALONE})
@@ -297,7 +310,9 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
         if not crew.runtime._space_run.get(space):
             return []
         out: list[dict[str, Any]] = []
-        for m in crew.store.list_messages(space, after=crew.store.last_user_seq(space), limit=10_000):
+        run = crew.store.get_run(crew.runtime._space_run[space]) or {}
+        # From where this job began. What somebody writes meanwhile does not wipe out what was done before it.
+        for m in crew.store.list_messages(space, after=int((run.get("stats") or {}).get("from_seq") or 0), limit=10_000):
             if m["role"] != "tool":
                 continue
             meta = m.get("meta") or {}
@@ -317,8 +332,13 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
             loop = netie_loop.current()
             since = (loop.brain.clock().astimezone(timezone.utc) - timedelta(days=7)).isoformat()
             cards = [c for c in loop.cards(me) if c["private"] == private and (c["state"] == "ready" or (c["ended_at"] or "") > since) and c["shown_at"]]
-            helpers = [{"name": team_room.shown_name(a["name"])} for a in crew.store.list_agents(space) if a["name"] != team_room.LEAD and crew.runtime.is_running(a["id"])]
+            names = {a["id"]: NETIE if a["name"] == team_room.LEAD else team_room.shown_name(a["name"]) for a in crew.store.list_agents(space)}
+            helpers = [{"id": i, "name": names[i]} for i in names if names[i] != NETIE and crew.runtime.is_running(i)]
+            run_id = crew.runtime._space_run.get(space)
+            run = crew.store.get_run(run_id) if run_id else None
             return {
+                "run_id": run_id, "started_at": run["started_at"] if run else None, "next": waiting(space, me), "seen": chat.seen(me.id, space), "seq": crew.store.max_seq(space),
+                "asks": [team_room.ask_view(c, names.get(str(c.get("agent_id")), NETIE), NETIE) for c in crew.store.pending_confirms(space)],
                 "space_id": space, "private": private, "me": {"name": me.name, "alone": me.id == ALONE}, "people": [n for n in loop.brain.names() if n != ALONE],
                 "messages": messages(space, me), "cards": [] if private and not cards else cards, "doing": doing(space) or (f"Preparing {loop.doing}" if loop.busy(me) and bool(loop.doing_for) == private else ""), "steps": steps(space), "helpers": helpers, "questions": questions.store_for(crew.settings.data_dir).of(space),
                 "threads": data.rooms(me.id), "model_ok": active_provider() is not None,

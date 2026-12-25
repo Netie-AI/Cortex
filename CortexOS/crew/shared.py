@@ -44,6 +44,8 @@ SEEN_BY: dict[str, str] = {
     ),
     # files and cards that carry their owner: made in a private thread, they are that person's alone
     **dict.fromkeys("make_deck make_workbook draft_email prepare_draft netie_remember netie_recall app_make app_state flow_make flow_state computer_see computer_do computer_run computer_files".split(), THREAD),
+    # a plan made in a private thread is a private job, and so is all that comes of it
+    **dict.fromkeys("plan_job job_state".split(), THREAD),
     # the company's
     **dict.fromkeys("save_record add_task plan_propose doc_new doc_suggest calendar_suggest table_suggest stock_suggest skill_suggest mail_draft start_campaign make_video propose_workflow remember forget".split(), COMPANY),
 }

@@ -225,7 +225,7 @@ def test_several_at_once_shows_each_mail_and_sends_the_ticked_ones(site: Site) -
 def test_keys(site: Site) -> None:
     page = site.open()
     page.wait_for_selector(".ml-card")
-    on = lambda: page.locator(".ml-row.is-on b").inner_text().split("\n")[0]  # noqa: E731
+    on = lambda: page.locator(".ml-row.is-on b").evaluate("(b) => b.firstChild.textContent")  # noqa: E731
     page.keyboard.press("j")
     page.wait_for_timeout(200)
     assert on() == "Farid Osman"
