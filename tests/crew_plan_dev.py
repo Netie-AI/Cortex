@@ -132,7 +132,7 @@ def app(folder: Path, look: Path | None = None) -> FastAPI:
 
     #: What Home's list and the shell ask of the parts that are not here.
     others: dict[str, dict[str, Any] | list[Any]] = {
-        "calendar/bookings": {"bookings": []}, "calendar/start": {}, "calendar/suggestions": {"suggestions": []}, "company/numbers": {"tiles": []}, "computers/asks": {"asks": [], "can_change": True}, "film": {"items": []}, "flows": {"items": [], "needs_you": [], "can_change": True},
+        "calendar/bookings": {"bookings": []}, "calendar/start": {}, "calendar/suggestions": {"suggestions": []}, "company/numbers": {"tiles": []}, "computers/asks": {"asks": [], "can_change": True}, "film": {"items": []}, "flows": {"items": [], "needs_you": [], "can_change": True}, "flows/waiting": {"needs_you": [], "can_change": True}, "jobs": {"jobs": [], "counts": {}}, "suite": {"apps": []},
         "check/more": {"items": [], "total": 0, "lost": []}, "company/workspace": {"space": "", "edition": "business", "ask": False, "pins": None, "others": []},
         "machines/needs": {"machines": []}, "signin/me": {"needs_setup": False, "person": None}, "outputs/brand": {"name": "", "colors": [], "logo": ""},
         "netie/room": {}, "past/stopped": [], "stock/suggestions": {"suggestions": [], "can_change": True}, "web/research": {"items": []}, "web/state": {}, "when/notes": {"notes": []},
@@ -144,6 +144,11 @@ def app(folder: Path, look: Path | None = None) -> FastAPI:
     def art(name: str) -> Response:
         path = UI / "art" / name
         return Response(path.read_bytes(), media_type="image/png") if path.name == name and path.is_file() else Response(status_code=404)
+
+    @made.get("/fonts/{name}")
+    def letters(name: str) -> Response:
+        path = UI / "fonts" / name
+        return Response(path.read_bytes(), media_type="font/woff2") if path.name == name and path.suffix == ".woff2" and path.is_file() else Response(status_code=404)
 
     for router in (build_activity_router(crew), build_company_router(crew), build_plan_router(crew)):
         made.include_router(router)

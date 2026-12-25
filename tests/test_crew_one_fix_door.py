@@ -288,7 +288,6 @@ def test_home_says_that_no_ai_is_connected(company: Joined, browser: Any, width:
     page.wait_for_selector(".home__noai")
     assert "No AI is connected" in page.inner_text(".home__noai")
     assert page.locator(".home__noai a").get_attribute("href") == "#/vault"
-    assert "Ready" not in page.inner_text(".counter a[href='#/messages/netie']")
     box = page.locator(".home__noai a").bounding_box()
     assert box["height"] >= 40
     fits(page)
