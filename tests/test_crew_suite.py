@@ -408,6 +408,21 @@ def test_a_viewer_sees_what_the_owner_opened_and_no_trace_of_the_rest(signed: Wh
     assert signed.client().get("/crew/suite").status_code == 401
 
 
+def test_a_viewers_look_asks_nothing_about_what_they_cannot_see(signed: Whole, quiet: list[str]) -> None:
+    put(signed.folder, {"apps": GOOD})
+    vic = signed.join(signed.owner(), "Vic Viewer", "viewer")
+    assert quiet == []
+    assert vic.get("/crew/suite").status_code == 200
+    assert quiet == ["https://nas.example:8090"]
+
+
+def test_the_reader_alone_keeps_back_what_a_viewer_may_not_see(tmp_path: Path) -> None:
+    """Other apps take only this file, without the route of Crew in front of it."""
+    apps = suite_list.read(put(tmp_path, {"apps": GOOD})).apps
+    assert [a["id"] for a in suite_list.public(apps, {}, here="airgpt", viewer=True)] == ["dms", "airgpt"]
+    assert [a["id"] for a in suite_list.public(apps, {}, here="airgpt")] == ["crew", "dms", "airgpt"]
+
+
 @pytest.mark.parametrize("who", ["member", "viewer"])
 def test_only_an_owner_sees_the_page_and_changes_the_list(signed: Whole, page: Any, who: str) -> None:
     there, path = page(), put(signed.folder, {"apps": GOOD})

@@ -277,6 +277,22 @@ def test_a_phone_gets_a_sheet_from_below(open_: Any) -> None:
     page.wait_for_selector("#sw >> .layer", state="hidden")
 
 
+def test_a_finger_leaves_no_row_filled(open_: Any) -> None:
+    """As in Crew: under a finger the green tile and the tick say which app this is. A mouse and a key fill the row they are on."""
+    look = "() => { const r = document.querySelector('#sw').shadowRoot, row = r.querySelector('.is-here'), box = row.querySelector('.box'), of = (e, k) => getComputedStyle(e)[k]; return [r.activeElement === row, of(row, 'backgroundColor'), of(row, 'color') === of(r.querySelector('.menu'), 'color'), of(box, 'backgroundColor'), of(box, 'color')]; }"
+    green, white, nothing = "rgb(13, 107, 92)", "rgb(255, 255, 255)", "rgba(0, 0, 0, 0)"
+    page = open_(phone=True)
+    show(page, tap=True)
+    assert page.evaluate(look) == [True, nothing, True, green, white]
+    assert page.evaluate("() => { const row = document.querySelector('#sw').shadowRoot.querySelector('.is-here'); return getComputedStyle(row.lastElementChild).color === getComputedStyle(row).color; }"), "the tick has the colour of the words"
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowUp")
+    assert page.evaluate(look)[:3] == [True, green, False], "a keyboard beside a tablet"
+    page = open_()
+    show(page)
+    assert page.evaluate(look)[:3] == [True, green, False]
+
+
 def test_light_and_dark(open_: Any, app: App) -> None:
     def ground(page: Any) -> str:
         show(page)
