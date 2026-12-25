@@ -34,7 +34,8 @@ SAVE_AND_FILL, USE_ONCE, TAKE_OVER, CANCEL = "save_and_fill", "use_once", "take_
 ACTIONS = (SAVE_AND_FILL, USE_ONCE, TAKE_OVER, CANCEL)
 MOST_OPEN = 5
 MOST_VALUE = 4096
-SERVICE = "other"
+#: How OpenVault files it: a user name with a password is a website sign-in; one secret alone is "something else", held as key.
+SERVICE = {"login": "website", "password": "other", "api_key": "other"}
 
 #: name, label, masked. The first masked one named in PRIMARY is what ``fill`` types when no field is named.
 FIELDS: dict[str, list[tuple[str, str, bool]]] = {
@@ -110,7 +111,7 @@ class Request:
     site: str
     helper: str  # as OpenVault knows it
     shown: str  # as the card says it
-    person: str  # empty: any writer in this space may take it, once
+    person: str  # the one person who was asked; nobody else sees or answers it
     space: str
     box: str
     ref: str
@@ -184,10 +185,8 @@ class Book:
             return req
 
     @staticmethod
-    def _mine(req: Request, who: Any, *, writer: bool = True) -> bool:
-        if req.person:
-            return req.person == who.id
-        return writer and who.role != "viewer"
+    def _mine(req: Request, who: Any) -> bool:
+        return bool(req.person) and req.person == who.id
 
     def listing(self, who: Any, space: str = "") -> list[Request]:
         with self.lock:
@@ -220,7 +219,6 @@ class Book:
                 raise SecureError(f"refused, because a {req.kind.replace('_', ' ')} request cannot be answered that way")
             values = self._values(req, fields) if action in {SAVE_AND_FILL, USE_ONCE} else {}
             req.state = "busy"  # nobody else answers while this one is on its way
-            req.person = req.person or who.id
         try:
             return req, self._do(req, action, values, on_take)
         finally:
@@ -256,7 +254,8 @@ class Book:
             return "taken_over"
         if action == SAVE_AND_FILL and req.kind not in MEMORY_ONLY:
             # No silent fallback: when OpenVault cannot keep it, nothing is kept and the person is told.
-            ref = vault_client.put(SERVICE, f"{req.site} sign-in", {**values, "site": req.site}, helpers=[req.helper], untested=True)
+            held = values if req.kind == "login" else {"key": values[PRIMARY[req.kind]]}
+            ref = vault_client.put(SERVICE[req.kind], f"{req.site} sign-in {req.id[3:9]}", {**held, "site": req.site}, helpers=[req.helper], untested=True)
             with self.lock:
                 req.ov = ref
                 req.state = "ready"
@@ -309,7 +308,7 @@ class Book:
                 raise SecureError("the person has not answered yet")
             if req.kind == "api_key":
                 raise SecureError("an API key is for server code and is never typed into a page")
-            if (owner and req.person and owner != req.person) or req.box != box:
+            if owner != req.person or req.box != box:
                 raise SecureError("this request was made for another person or computer")
             pick = self._field(req.kind, name)
             if pick in req.used:
@@ -320,7 +319,7 @@ class Book:
                 req.state = "used"
                 _wipe(req)
         if ref:
-            held = self._from_vault(ref, helper, site, pick)
+            held = self._from_vault(ref, helper, site, pick, req.kind)
         if not held:
             raise SecureError("that box was left empty")
         return held, site
@@ -328,16 +327,16 @@ class Book:
     def _redeem_saved(self, ref: str, helper: str, owner: str, name: str) -> tuple[str, str]:
         with self.lock:
             entry = self.saved.get(ref)
-            if entry is None or entry["helper"] != helper or (owner and entry["person"] and entry["person"] != owner):
+            if entry is None or entry["helper"] != helper or not owner or entry["person"] != owner:
                 raise SecureError("there is nothing saved like that for you")
             site, kind = entry["site"], entry["kind"]
         pick = self._field(kind, name)
-        return self._from_vault(ref, helper, site, pick), site
+        return self._from_vault(ref, helper, site, pick, kind), site
 
     @staticmethod
-    def _from_vault(ref: str, helper: str, site: str, name: str) -> str:
-        with vault_client.use(ref, helper, service=SERVICE, why="filled a box on a page", site=site) as got:
-            held = str(got.get(name) or "")
+    def _from_vault(ref: str, helper: str, site: str, name: str, kind: str) -> str:
+        with vault_client.use(ref, helper, service=SERVICE[kind], why="filled a box on a page", site=site) as got:
+            held = str(got.get(name if kind == "login" else "key") or "")
             bound = normal_host(got.get("site"))
         if bound != site:
             raise SecureError("the saved item is not bound to this site")

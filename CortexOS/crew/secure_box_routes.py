@@ -22,8 +22,8 @@ from CortexOS.crew.secure_box import SecureError
 from CortexOS.crew.vault_client import VaultProblem
 
 _WAKE = {
-    "ready": "The person answered request {id} in the secure box. Fill it in now with computer_do {{do: 'fill', ref, secret: 'req:{id}'}}.",
-    "saved": "The person answered request {id} in the secure box. Fill it in now with computer_do {{do: 'fill', ref, secret: 'req:{id}'}}.",
+    "ready": "The person answered request {id} in the secure box. Fill it in now with the fill step of computer_do for that request.",
+    "saved": "The person answered request {id} in the secure box. Fill it in now with the fill step of computer_do for that request.",
     "saved_key": "The person saved the key of request {id} in OpenVault. It is for server code and is never typed into a page.",
     "cancelled": "refused, because the person cancelled",
     "taken_over": "The person took over the computer to sign in. Wait until it is given back.",

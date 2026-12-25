@@ -215,7 +215,7 @@ def test_save_and_fill_keeps_only_a_reference_and_types_it_once(box: Box, caplog
     [(ov_id, held)] = box.ov.values.items()
     assert held["password"] == PASSWORD and held["site"] == SITE and box.ov.grants[ov_id][0]["helper"] == "Stock Helper:chat1"
     assert PASSWORD not in repr(secure_box.current().seen(rid, ME)) and not secure_box.current().seen(rid, ME).memory
-    assert box.told == [("chat1", f"The person answered request {rid} in the secure box. Fill it in now with computer_do {{do: 'fill', ref, secret: 'req:{rid}'}}.")]
+    assert box.told == [("chat1", f"The person answered request {rid} in the secure box. Fill it in now with the fill step of computer_do for that request.")]
     assert box.http.get("/crew/secure-box/requests").json() == {"requests": []}, "answered, so the card is gone"
 
     assert box.fill(rid, "user") == "filled" and box.fill(rid, "password") == "filled"
@@ -461,3 +461,57 @@ def test_give_back_wakes_the_helper_with_exactly_these_words(stands: list[Stand]
     assert http.post("/crew/computers/box-1/give", json={}).status_code == 200
     assert told == [("chat1", "The person gave the computer back. Look at the page.")]
     assert computers_routes.GAVE_BACK == "The person gave the computer back. Look at the page."
+
+
+# -- one request, one person; one kept profile per helper and person
+
+
+def test_a_member_reaches_the_card_and_its_answer() -> None:
+    from CortexOS.crew import signin
+
+    assert signin.may("member", "GET", "/crew/secure-box/requests") and signin.may("member", "POST", "/crew/secure-box/requests/sb_x/answer")
+    assert not signin.may("viewer", "POST", "/crew/secure-box/requests/sb_x/answer")
+
+
+def test_a_job_that_no_person_started_asks_nobody(box: Box, monkeypatch: pytest.MonkeyPatch) -> None:
+    from CortexOS.crew import signin
+
+    box.tool("computer_see")
+    monkeypatch.setattr(signin, "enabled", lambda: True)
+    got = box.tool("request_secret", kind="login", site=SITE, reason="x", ref="e12")
+    assert got == "refused, because there is no person in this chat to ask; wait until somebody writes here"
+    assert secure_box.current().requests == {}
+
+
+def test_a_saved_sign_in_is_not_filled_for_somebody_else(box: Box) -> None:
+    rid = box.ask()
+    assert box.answer(rid, "save_and_fill", {"user": USER, "password": PASSWORD}).status_code == 200
+    [ref] = secure_box.current().saved
+    for owner in ("", BEN.id):
+        with pytest.raises(secure_box.SecureError, match="nothing saved like that for you"):
+            secure_box.current().redeem(ref, helper="Stock Helper:chat1", space="chat1", box="box-1", owner=owner)
+
+
+@pytest.mark.parametrize("name", ["website", "other"])
+def test_a_sign_in_and_a_single_password_are_filed_the_way_openvault_takes_them(box: Box, name: str) -> None:
+    kind, fields, held = ("login", {"user": USER, "password": PASSWORD}, {"user", "password", "site"}) if name == "website" else ("password", {"password": PASSWORD}, {"key", "site"})
+    rid = box.ask(kind)
+    assert box.answer(rid, "save_and_fill", fields).status_code == 200
+    [(ov_id, values)] = box.ov.values.items()
+    assert set(values) == held and box.ov.items[ov_id]["service"] == name
+    assert box.fill(rid, "password") == "filled" and box.wire.filled()[-1]["value"] == PASSWORD
+
+
+def test_a_profile_belongs_to_one_helper_and_one_person(box: Box, monkeypatch: pytest.MonkeyPatch) -> None:
+    from CortexOS.crew import signin
+
+    sent: list[str] = []
+    book = computers.current()
+    monkeypatch.setattr(computers.Wire, "json", lambda _w, _m, path, body=None, **_k: sent.append(str((body or {}).get("key"))) or {})
+    rows = {1: ("c1", "Stock", "p-ann"), 2: ("c1", "Stock", "p-ben"), 3: ("c1", "Sales", "p-ann"), 4: ("c2", "Stock", "p-ann"), 5: ("c1", "Stock", "p-ann"), 6: ("c1", "Stock", "")}
+    monkeypatch.setattr(book, "_job", lambda n: dict(zip(("company", "who", "owner"), rows[n], strict=True)))
+    monkeypatch.setattr(signin, "enabled", lambda: True)
+    for n in rows:
+        book._use_profile(n, "box-1")
+    assert len(set(sent[:4])) == 4 and sent[4] == sent[0] and all(len(k) == 32 for k in sent[:5])
+    assert sent[5] == "", "a room several people share keeps no sign-in"

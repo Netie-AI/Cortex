@@ -69,7 +69,8 @@ def _who(who: str) -> tuple[str, str, str, str]:
     space, owner = _here(who)
     helper = vault_client.ASKING.get() or vault_client.helper_name(clean(who.removeprefix("helper:"), 60), space)
     shown = clean(helper.rsplit(":", 1)[0], 60) or "Helper"
-    return space, helper, shown, owner or shared.owner_here() or ("" if signin.enabled() else ALONE)
+    asker = signin.current() if signin.enabled() else None  # who the running job was started by
+    return space, helper, shown, owner or shared.owner_here() or (asker.id if asker else "" if signin.enabled() else ALONE)
 
 
 def _no(text: str) -> str:
@@ -89,6 +90,8 @@ def run_tool(name: str, args: Any, who: str) -> str:
         return _no("ref must be the box as computer_see shows it, for example e12")
     reason = clean(secret_mask.mask(str(args.get("reason") or "")).text, 200)
     space, helper, shown, person = _who(who)
+    if not person:  # one request is for one person: a job nobody started has nobody to ask
+        return _no("there is no person in this chat to ask; wait until somebody writes here")
     book = computers.current()
     job = book.job_of(space)
     if job is None:

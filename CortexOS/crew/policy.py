@@ -146,6 +146,7 @@ INTERNAL_TOOLS = frozenset(
         "computer_do",
         "computer_run",
         "computer_files",
+        "request_secret",  # shows a card to the person; the helper gets an id, never a value
         "flow_make",  # a drawing; a person runs it
         "flow_state",
         "app_make",  # a draft; a person ships it

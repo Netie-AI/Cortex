@@ -35,8 +35,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-from CortexOS.crew import activity, companies, secret_mask
-from CortexOS.crew.netie_brain import Person
+from CortexOS.crew import activity, companies, secret_mask, signin
+from CortexOS.crew.netie_brain import ALONE, Person
 
 log = logging.getLogger(__name__)
 
@@ -352,6 +352,7 @@ class Computers:
             if not same:
                 self._keep_files_of(box)
                 self.wire(box).json("POST", "/clean", {}, wait=90)
+            self._use_profile(job, box)
             if same or to == "person":
                 self.wire(box).json("POST", "/hand", {"to": to}, wait=20)
         except ComputerError:
@@ -359,6 +360,21 @@ class Computers:
                 db.execute("UPDATE boxes SET last_space = 'unwiped', last_owner = '', last_company = '' WHERE id = ?", (box,))
             self.end(job, LOST, "The computer did not answer.")
             raise
+
+    def _use_profile(self, job: int, box: str) -> None:
+        """This helper's own browser profile for this person, so a sign-in stays and no other pair ever opens it.
+
+        In a room that several people share there is no one person, so nothing is kept there: the key is empty and the computer
+        uses the profile that is wiped when it changes hands.
+        """
+        row = self._job(job)
+        owner = str(row["owner"] or ("" if signin.enabled() else ALONE))
+        key = hashlib.sha256(json.dumps([row["company"], row["who"], owner]).encode()).hexdigest()[:32] if owner else ""
+        try:
+            self.wire(box).json("POST", "/profile", {"key": key}, wait=60)
+        except ComputerError as exc:
+            if exc.code != 404:  # a computer from before profiles keeps one, which /clean wipes as before
+                raise
 
     def use(self, box: str, person: Person) -> None:
         """A free computer for a person, without a helper. Private to that person, and wiped before anybody else gets it."""
