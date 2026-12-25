@@ -381,6 +381,7 @@ def test_a_page_closed_while_offline_gives_its_words_back(browser: Any, serve: A
     p.caret(0)
     p.keys.type(" and what I wrote offline")
     p.until("document.querySelector('.dx-state').dataset.s === 'offline'")
+    p.ask("void (window.fetch = () => Promise.reject(new TypeError('no line')))")  # the switch for "offline" ends with the page, so what it says last could still go out
     p.page.close()
     time.sleep(1)
     assert _kept(doc_id) == ["first"]
