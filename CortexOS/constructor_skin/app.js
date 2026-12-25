@@ -241,13 +241,18 @@ function showInspect() {
   inspectEmpty.hidden = true;
   inspectJson.hidden = true;
   inspectForm.hidden = false;
-  const obj = node.object_type && OBJECTS[node.object_type] ? node.object_type : "inventory";
-  const points = OBJECTS[obj].points;
-  const point = node.data_point && points[node.data_point] ? node.data_point : Object.keys(points)[0];
-  const dtype = node.data_type || points[point];
-  const action = ACTIONS.indexOf(node.action_type) >= 0 ? node.action_type : "export_pptx";
+  // What the node says is what is shown. An object, a point or an action that is not in this
+  // ontology keeps its own name and is marked. It never becomes another one.
+  const obj = node.object_type || "";
+  const points = pointsOf(obj);
+  const point = node.data_point || "";
+  const dtype = node.data_type || points[point] || "";
+  const action = node.action_type || "";
   const tier = TIERS.indexOf(node.tier) >= 0 ? node.tier : "T0";
   inspectForm.innerHTML =
+    (obj && !known(OBJECTS, obj)
+      ? '<p class="hint" role="alert">There is no object "' + escapeAttr(obj) + '" in this ontology. Choose another one.</p>'
+      : "") +
     fieldSelect("object_type", "Object (ontology)", Object.keys(OBJECTS), obj) +
     fieldSelect("data_point", "Data point", Object.keys(points), point) +
     fieldSelect("data_type", "Data type", ["string", "number", "integer", "boolean", "date"], dtype) +
@@ -260,22 +265,32 @@ function showInspect() {
     '<p class="hint">Object/point/type write onto the DAG. Fetch/place is DuckDB (warehouse.inventory). Action export_pptx is F8; item.intake and agent.checked are events. Tier is ModelRouter T0/T1 on tool/agent, not a network LB. Stream lists /dms/streams. Pages never fetch.</p>';
 }
 
+function known(table, name) {
+  return Object.prototype.hasOwnProperty.call(table, name);
+}
+
+function pointsOf(object) {
+  return known(OBJECTS, object) ? OBJECTS[object].points : {};
+}
+
 function fieldSelect(name, label, values, current) {
+  const first = values.indexOf(current) >= 0 ? [] : [current];
   return (
     "<label>" +
     label +
     '</label><select name="' +
     name +
     '">' +
-    values
+    first
+      .concat(values)
       .map(function (v) {
         return (
           '<option value="' +
-          v +
+          escapeAttr(v) +
           '"' +
           (v === current ? " selected" : "") +
           ">" +
-          v +
+          (v ? escapeAttr(v) + (first.indexOf(v) >= 0 ? " (not known here)" : "") : "(none)") +
           "</option>"
         );
       })
@@ -293,13 +308,13 @@ function patchSelected(field, value) {
   if (!node) return false;
   if (field === "stream") node.stream = value === true || value === "true";
   else node[field] = value;
-  if (field === "object_type" && OBJECTS[value]) {
+  if (field === "object_type" && known(OBJECTS, value)) {
     const first = Object.keys(OBJECTS[value].points)[0];
     node.data_point = first;
     node.data_type = OBJECTS[value].points[first];
   }
-  if (field === "data_point" && OBJECTS[node.object_type] && OBJECTS[node.object_type].points[value]) {
-    node.data_type = OBJECTS[node.object_type].points[value];
+  if (field === "data_point" && known(pointsOf(node.object_type), value)) {
+    node.data_type = pointsOf(node.object_type)[value];
   }
   save();
   render();
@@ -550,6 +565,7 @@ window.Constructor = {
   KINDS,
   OBJECTS,
   ACTIONS,
+  pointsOf,
   ghost: true,
   getState: () => state,
   selected: () => state.nodes.find((n) => n.id === selectedId) || null,

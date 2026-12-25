@@ -1,0 +1,42 @@
+{
+ "order": 2,
+ "words": [
+  "price",
+  "prices",
+  "compare prices",
+  "supplier price",
+  "price list",
+  "cheapest",
+  "harga"
+ ],
+ "examples": [
+  {
+   "title": "Cable ties from two shops",
+   "ask": "What do cable ties and tape cost at our two suppliers?",
+   "files": [
+    {
+     "name": "north-tools.csv",
+     "text": "item,unit,price_rm,smallest_order,date\nCable tie 200 mm,pack of 100,7.90,10 packs,2026-11-20\nPacking tape 48 mm,roll,3.20,36 rolls,2026-11-20\n"
+    },
+    {
+     "name": "east-supply.txt",
+     "text": "East Supply, 2 December 2026\nCable ties 200 mm: RM 68.00 for 1,000. No smallest order.\nTape 48 mm: ask us.\n"
+    }
+   ]
+  },
+  {
+   "title": "An old price list",
+   "ask": "Compare printing paper prices for me.",
+   "files": [
+    {
+     "name": "paper-one.txt",
+     "text": "Paper One, 5 January 2026: A4 80 g, RM 11.50 a ream, 50 reams or more. Delivery RM 40.\n"
+    },
+    {
+     "name": "paper-two.txt",
+     "text": "Paper Two, 1 December 2026: A4 80 g, RM 12.10 a ream, free delivery from 20 reams.\n"
+    }
+   ]
+  }
+ ]
+}

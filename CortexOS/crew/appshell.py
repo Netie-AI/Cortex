@@ -15,6 +15,7 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from CortexOS.crew.pointer_bridge import POINTER_DEFAULT
 from CortexOS.execution.rsf_operate import render_audit_operate
 
 BANNER_F0030 = "Display only F-0030"
@@ -22,7 +23,6 @@ CONTROL_DEFAULT = "http://127.0.0.1:8040"
 DMS_DEFAULT = "http://127.0.0.1:3000"
 AIRGPT_DEFAULT = "http://127.0.0.1:8765"
 OPENVAULT_DEFAULT = "http://127.0.0.1:5000"
-POINTER_DEFAULT = "http://127.0.0.1:8030"
 SPACE_DEFAULT = "http://127.0.0.1:3000"
 
 NAV: tuple[dict[str, str], ...] = (

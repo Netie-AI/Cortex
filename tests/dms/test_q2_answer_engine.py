@@ -37,12 +37,17 @@ def test_metric_layer_compiles_target_paraphrase():
     assert "supplier_id" in r["rows"][0]
 
 
-def test_truncation_disclosed():
+def test_complete_listing_for_delayed_shipments():
     r = answer_question("delayed shipments")
     assert r["route"] == "sql"
-    assert r["total_count"] == 1031          # the honest total
-    assert r["truncated"] is True
+    assert r["total_count"] == 1031
+    assert r["row_count"] == 1031
+    assert len(r["rows"]) == 1031
+    assert r["truncated"] is False
+    assert r["preview_truncated"] is True
     assert "1031" in r["answer"]
+    assert "complete set" in r["answer"]
+    assert r.get("result_artifact")
 
 
 def test_scalar_question_returns_count_not_listing():

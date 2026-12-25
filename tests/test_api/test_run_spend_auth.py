@@ -164,7 +164,7 @@ def sentinels(monkeypatch: pytest.MonkeyPatch):
 
     def _complete(*_args, **_kwargs):
         counts["freeroute"] += 1
-        return "ok"
+        return freeroute.Completion(ok=True, text="ok")
 
     def _connect(_self, _address):
         counts["socket"] += 1

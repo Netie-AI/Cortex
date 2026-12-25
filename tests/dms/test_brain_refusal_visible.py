@@ -236,7 +236,9 @@ def _ui_sources() -> list[tuple[str, str]]:
             continue
         if any(part in SKIP_PARTS for part in path.parts):
             continue
-        text = path.read_text(encoding="utf-8")
+        # "replace": bench/web_pages holds pages in old encodings on purpose. The words looked
+        # for are ASCII, so nothing is missed and no file is left out.
+        text = path.read_text(encoding="utf-8", errors="replace")
         if "/dms/brain/" in text or "fetchTaskSuggestions(" in text:
             found.append((path.relative_to(ROOT).as_posix(), text))
     return found

@@ -92,12 +92,7 @@ async def test_routed_dag_leaves_runtime_logs_untouched(
 
     adapter = _EchoAdapter()
     router = ModelRouter(
-        adapter_registry={
-            "anthropic": adapter,
-            "openai": adapter,
-            "self_hosted": adapter,
-        },
-        provider_aliases={BIG_API_PLACEHOLDER: "anthropic"},
+        adapter_registry={"freeroute": adapter},
     )
     result = await run_dag(
         _routed_dag(),

@@ -20,23 +20,18 @@ Parked work is `PARKING_LOT.md` (do not build from it). Live work is GitHub issu
 ## Binding rules
 
 1. **Merge flow, in order, on one exact head SHA:** draft PR from a new unused branch ->
-   push CI 5/5 SUCCESS (the five required checks above) -> PR Bot exact-head CLEAR ->
-   AGREE from a reviewer of a different model family than the writer -> squash-merge
-   with `--match-head-commit <head>` -> Check (R-0003: a different run verifies; the
-   writer never verifies itself) -> Lead Formal. CLEAR and AGREE use the comment
-   templates below, or the CI `auto-merge` job will not count them.
-   Founder ruling 2026-10-29: Claude may review and merge any lane's PR, including
-   one whose writer chain includes Claude, once CI is 5/5 on the exact head. It still
-   squashes with `--match-head-commit <head>`. Its review names the head and the
-   Claude model, so the record stays auditable. `decide()` still auto-merges only
-   different-family AGREEs.
-2. **Any head move voids CLEAR and AGREE.** A new commit, rebase or force-push means
-   CI, CLEAR and AGREE are redone on the new head. The CI `auto-merge` job
+   push CI 5/5 SUCCESS (the five required checks above) -> squash-merge with
+   `--match-head-commit <head>` -> CI again on the merge commit, and revert if it fails.
+   No merge waits for a second reviewer, a second model or an AGREE (founder,
+   2026-12-25). Any writer may merge its own PR. The PR body names the writer's model
+   and says what was run and what was not. The earlier text is
+   `docs/archive/2026-12-25_merge-flow-second-reviewer.md`.
+2. **Any head move means CI runs again** on the new head. The CI `auto-merge` job
    (`scripts/auto_merge_if_perfect.py`, `decide()`) squash-merges only a non-draft
-   `tier:fast` PR with 5/5 on its exact head SHA, a CLEAR and a different-family
-   AGREE that both name that SHA, and it passes `--match-head-commit`. `tier:full`
-   or no tier never auto-merges, so a `tier:full` PR stays draft until the moment of
-   squash.
+   `tier:fast` PR with 5/5 on its exact head SHA and a CLEAR from the owner's login that
+   names that SHA. The CLEAR stays for this job only: the repo is public, and without it a
+   stranger's green PR could merge itself. `tier:full` or no tier never auto-merges; it
+   stays draft until the moment of squash.
 3. **Prove is pinned to `279cbd85`** (`279cbd85087464b3eac7c7faec4b0858de3cb5e8`).
    Never tip-deploy prove.
 4. **Nothing is PASS without evidence:** the command and its output on the exact SHA.
@@ -83,21 +78,10 @@ PR Bot CLEAR @ <full 40-char head sha>
 CI 5/5 on this exact head.
 ```
 
-AGREE, posted by the reviewer (`cursor[bot]` or `jian-hong`). The first line names
-the head; the body declares the reviewer model with `Reviewer-Model:` and says it is
-a different family from the writer:
-
-```text agree
-AGREE @ <full 40-char head sha>
-
-Reviewer-Model: <reviewer model id>
-Different model family from the writer (<writer model id>).
-```
-
-Short SHAs never count, in CLEAR, AGREE or a `Head:` line. A later comment from
+Short SHAs never count, in CLEAR or a `Head:` line. A later comment from
 either login whose first line carries VOID or HOLD (also REVOKED, WITHDRAWN,
 DISAGREE, BLOCKED) and that names the head (full SHA or a 7+ char prefix) voids
-every CLEAR and AGREE posted before it; post a fresh CLEAR and AGREE after it:
+every CLEAR posted before it; post a fresh CLEAR after it:
 
 ```text void
 PR Bot VOID @ <full 40-char head sha>
