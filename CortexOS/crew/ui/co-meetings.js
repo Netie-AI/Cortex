@@ -70,16 +70,26 @@
     try { const ac = new AudioContext(), an = ac.createAnalyser(); an.fftSize = 256; ac.createMediaStreamSource(stream).connect(an); R.ac = ac; R.an = an; } catch { /* no level bar, then */ }
     const r = R; try { await segment(); } finally { r.coming = false; }
   }
-  /* One beginning at a time. The clock looks every second whether a recorder runs, also while one is about to begin; two at once
-     would write their pieces over each other. */
-  function segment() { const r = R; return !r || r.stopping ? undefined : r.begins ??= segment_(r).finally(() => { r.begins = null; }); }
+  /* One beginning at a time. The clock looks every second whether a recorder runs, also while one is about to begin, and two at once
+     would write their pieces over each other. A microphone that nobody grants does not hold it for ever: after half a minute it is
+     asked for again. The first that comes is taken, any other is shut at once, and so is one that comes after Stop. */
+  const AGAIN = 30000, runs = (r) => !!r.rec && r.rec.state !== "inactive" && r.stream.getAudioTracks().some((t) => t.readyState !== "ended"), waits = (r) => !!r.begins && Date.now() - r.asked < AGAIN;
+  function segment() {
+    const r = R; if (!r || r.stopping) return;
+    if (waits(r)) return r.begins;
+    r.asked = Date.now(); const mine = r.begins = segment_(r).finally(() => { if (r.begins === mine) r.begins = null; }); return mine;
+  }
   async function segment_(r) {
-    if (r.stream.getAudioTracks().every((t) => t.readyState === "ended")) r.stream = await microphone();
+    const fresh = r.stream.getAudioTracks().every((t) => t.readyState === "ended") ? await microphone() : null;
+    if (r.stopping || r.taken || runs(r)) { fresh?.getTracks().forEach((t) => t.stop()); return false; }
+    r.taken = true; if (fresh) r.stream = fresh;
+    try { return await record_(r); } finally { r.taken = false; }
+  }
+  async function record_(r) {
     r.stream.getAudioTracks().forEach((t) => { t.onended = () => breakOff(); });
-    const seg = (await rec_(r.mid)).segs, type = mime(), ext = type.includes("mp4") ? "m4a" : "webm";
-    if (r.stopping) return;
-    await patch(r.mid, (x) => { x.segs = seg + 1; });
-    if (r.stopping) return;
+    const kept = await rec_(r.mid), type = mime(), ext = type.includes("mp4") ? "m4a" : "webm"; if (r.stopping || !kept) return false;
+    const seg = kept.segs; await patch(r.mid, (x) => { x.segs = seg + 1; });
+    if (r.stopping) return false;
     const rec = new MediaRecorder(r.stream, type ? { mimeType: type, audioBitsPerSecond: 48000 } : {});
     let n = 0, last = Date.now();
     rec.ondataavailable = (e) => {
@@ -91,12 +101,12 @@
     rec.onerror = () => breakOff();
     rec.start(PIECE); r.rec = rec;
     clearTimeout(r.turn); r.turn = setTimeout(() => { if (R === r && rec.state === "recording") { rec.stop(); segment(); } }, SEGMENT);
+    return true;
   }
   function breakOff() { if (R && !R.stopping && R.rec?.state !== "inactive") try { R.rec.stop(); } catch { /* already over */ } }
   async function resume() {
-    if (!R || R.stopping || R.coming || R.begins || document.hidden) return;
-    if (R.rec && R.rec.state !== "inactive" && R.stream.getAudioTracks().some((t) => t.readyState !== "ended")) return;
-    R.coming = true; try { await segment(); Co.said("The recording was interrupted and has gone on."); } catch (e) { Co.said(e.message); } finally { if (R) R.coming = false; }
+    if (!R || R.stopping || R.coming || document.hidden || waits(R) || runs(R)) return;
+    try { if (await segment()) Co.said("The recording was interrupted and has gone on."); } catch (e) { Co.said(e.message); }
   }
   document.addEventListener("visibilitychange", async () => { if (R && !document.hidden) { try { R.wake = await navigator.wakeLock?.request("screen"); } catch { /* see above */ } setTimeout(resume, 300); } });
   async function stop() {

@@ -18,6 +18,7 @@ from CortexOS.crew import (
     apps,
     calendar_store,
     campaign,
+    check_job,
     companies,
     company,
     computers,
@@ -57,10 +58,10 @@ from CortexOS.crew.check import (
 )
 from CortexOS.crew.check_proof import (
     behind_table,
-    data_room,
     figure,
     may_read,
     name_of,
+    place,
     space_of,
     tile,
 )
@@ -106,20 +107,24 @@ def _may_room(at: At, space_id: str) -> str:
     return str(space["title"])
 
 
+def _job_of(go: str, title: str) -> list[dict[str, str]]:
+    """What a helper of a job asks is about that job, and the job is one press away."""
+    return [{"text": f"The job: {title}", "go": go}] if go.startswith("jobs/") else []
+
+
 def _question(at: At, rid: str) -> Seen:
     try:
         q = questions.store_for(at.crew.settings.data_dir).get(rid)
     except questions.QuestionError:
         raise Over from None
-    _may_room(at, q["space_id"])
+    title = _may_room(at, q["space_id"])
     if q["company"] not in {"", companies.current()}:
         raise Over
     if q["state"] != "open" and q["told"]:
         raise ended(q["answered_by"], q["answered_at"], "answered this")
     work = at.job(q["space_id"], seq=int(q["after_seq"])) if q["after_seq"] else None
     to = f"/questions/{rid}/answer"
-    room = data_room(at.crew, q["space_id"])
-    go = f"messages/{q['space_id']}" if not room else "netie" if room == "company" else f"netie/t/{q['space_id']}"
+    go = place(at.crew, q["space_id"])
     if q["kind"] == "share":
         look = made(
             q["question"], [fields("What everybody in the company will see", [(s["label"], s["text"], "") for s in q["shows"]])], who=q["who"], at=q["asked_at"], open=go,
@@ -132,6 +137,7 @@ def _question(at: At, rid: str) -> Seen:
     look = made(
         q["question"], [], beside=[text(said, "What it said last")] if said else [], who=q["who"], at=q["asked_at"], open=go, alone=CHOICE,
         choices={"many": q["many"], "other": q["other"], "options": q["options"], "id": rid, "skip": True, "will": [f"Your answer goes to {name(q['who'])} as your next message, and it goes on from there."], "call": call(to)},
+        links=_job_of(go, title),
     )  # fmt: skip
     return from_job(look, work)
 
@@ -148,7 +154,7 @@ def _approval(at: At, rid: str) -> Seen:
     who = at.crew.store.get_agent(str(c.get("agent_id") or "")) or {}
     helper = team_room.shown_name(title if who.get("name") in {None, team_room.LEAD} else who["name"])
     ask, args, tool = team_room.ask_view(c, helper), c.get("args") or {}, str(c.get("tool") or "")
-    hands = tool.endswith("." + pointer_hands.DO)
+    hands, go = tool.endswith("." + pointer_hands.DO), place(at.crew, c["space_id"])
     lines = ask["lines"]
     if hands and isinstance(args.get("plain"), list):  # the exact steps, as the card in the chat has them
         ask["title"], lines = f"{helper} wants to do this on your laptop", [str(x) for x in args["plain"]]
@@ -160,7 +166,7 @@ def _approval(at: At, rid: str) -> Seen:
     else:
         will = ["This is done once, exactly as it stands here."]
     look = made(
-        ask["title"], [result], who=helper, at=c["created_at"], open=f"messages/{c['space_id']}", alone="It touches a computer." if hands or tool.startswith("pointer.") else "Each step of a helper is looked at by itself.",
+        ask["title"], [result], who=helper, at=c["created_at"], open=go, links=_job_of(go, title), alone="It touches a computer." if hands or tool.startswith("pointer.") else "Each step of a helper is looked at by itself.",
         yes=press(ask["yes"], will, call(f"/confirms/{rid}", {"approved": True})), no=press(ask["no"], [f"It is not done, and {helper} is told so."], call(f"/confirms/{rid}", {"approved": False})), twice=True,
     )  # fmt: skip
     me = signin.current()
@@ -237,7 +243,7 @@ def _card(at: At, rid: str) -> Seen:
     twice = "" if kind in {"asked", "note", "watch"} else " When you say no to it twice in a row, Netie stops preparing it."
     form = {"table": "a list", "slides": "slides", "email": "a mail draft", "text": "a note"}.get(str(d.get("form")), "") if kind not in {"routine", "note", "watch"} else ""
     look = made(
-        f"Netie has {form} ready: {c['title']}" if form else c["title"], _draft(d), who="Netie", at=c["shown_at"] or c["at"], open="messages/netie",
+        f"Netie has {form} ready: {c['title']}" if form else c["title"], _draft(d), who="Netie", at=c["shown_at"] or c["at"], open="messages/netie/me" if c["private"] else "messages/netie",
         yes=press(words, will, call(to, {"answer": "good", **seen})), no=press("Not this", ["The draft is not used and nothing is learned from it." + twice], call(to, {"answer": "no", **seen}), why="words"),
         change=None if kind == "watch" else {"hint": {"table": "Such as: reorder level first", "slides": "Such as: shorter titles", "steps": "Such as: at 7:45, only on Mondays"}.get(str(d.get("form")), "Write what should be different"), "call": call(to, {"answer": "change", **seen}), "key": "words", "will": "Netie makes it again with your change and shows it to you here."},
         alone="It would run by itself from then on." if kind == "routine" else "Netie would keep it." if kind == "note" else "", brief=_short(d),
@@ -612,12 +618,10 @@ def _computer(at: At, rid: str) -> Seen:
     if a is None:
         raise Over("This was answered already, or the page it came from is gone.")
     other = a["host"] != a["page_host"]
-    pairs = [(f["name"] or "Text", "Typed by a person, not shown" if f["secret"] else (f["value"] or "Empty") + (" and more" if f["cut"] else ""), "Not shown on the page" if f["unseen"] else "") for f in a["fields"]]
-    if a["more"]:
-        pairs.append(("And", f"{a['more']} more fields that are not listed", ""))
+    pairs = computers.goes(a)
     note = " ".join(x for x in (a["why"], a["note"], "" if pairs else "It takes no fields along.") if x)
     look = made(
-        f"{name(a['helper'])} wants to press {a['button']} on {a['page_host'] or 'a page'}" if a["button"] and a["pressed"] else f"A page {name(a['helper'])} has open wants to send something",
+        computers.wants(a, name(a["helper"])),
         [{**fields(f"What goes to {a['host']}", pairs, note), "to": f"{a['method']} {a['to']}", "screen": f"/crew/computers/{a['box']}/picture"}], who=a["helper"], at=a["at"], open=f"computers/{a['box']}", alone="It sends something from a computer.",
         yes=press("Yes, send it", [f"This one request goes to {a['host']}{', which is another website than the page' if other else ''}, once, exactly as it stands here.", "Whether it buys, books or posts something is up to that website. It cannot be taken back from here."], call(f"/computers/asks/{rid}", {"yes": True})),
         no=press("No", [f"It is not sent, and {name(a['helper'])} is told so."], call(f"/computers/asks/{rid}", {"yes": False})), twice=True,
@@ -636,10 +640,8 @@ def _web(at: At, rid: str) -> Seen:
         raise Over from None
     if a["state"] != "open":
         raise ended(a.get("ended_by"), a.get("ended_at"), "answered this")
-    holds = [f"{h['text']}: {web_find.KINDS.get(h['kind'], 'something of yours')}" if h["kind"] not in {"secret", "long"} else "It is long and nobody typed it, so it could carry something away." if h["kind"] == "long" else f"{h['text']}. It is not sent, whatever you press." for h in a["hits"]]
-    what = {"search": "search for this", "page": "open this address", "collect": "go through this website"}.get(a["kind"], "send this out")
     look = made(
-        f"{name(a['who'])} wants to {what} on the internet", [{**text(a["text"]), "marks": [h["text"] for h in a["hits"]]}, {"form": "steps", "title": "It holds something of the company's own", "lines": holds, "numbered": False}], who=a["who"], at=a["at"],
+        f"{name(a['who'])} wants to {web_find.wants(a['kind'])}", [{**text(a["text"]), "marks": [h["text"] for h in a["hits"]]}, {"form": "steps", "title": "It holds something of the company's own", "lines": web_find.holds(a["hits"]), "numbered": False}], who=a["who"], at=a["at"],
         open=(("web/collect/" if a["kind"] == "collect" else "web/") + a["job"]) if a["job"] else "web", alone=OUTSIDE, yes=press("Let it out", ["These words go to a search service or a website, once. Others may see them there."], call(f"/web/asks/{rid}/answer", {"yes": True})),
         no=press("Keep it here", ["Nothing goes out, and the work goes on without it."], call(f"/web/asks/{rid}/answer", {"yes": False})), twice=True,
     )  # fmt: skip
@@ -852,7 +854,7 @@ def _trail(at: At, rid: str) -> Seen:
     if at.deep:
         look["steps"] = [{"text": s["title"], "ok": s["state"] not in {trail.FAILED, trail.UNKNOWN}, "why": s["note"], "at": s["ended_at"] or "", "read": [{"text": s["engine_name"], "go": ""}] if s["engine_name"] else [], "made": [c["file"]["name"] for c in s["came"] if c["kind"] == "file"], "soon": s["state"] == trail.WAITING} for s in t["steps"]]
         look["asked"] = {"who": t["who"], "words": t["title"], "at": t["made_at"], "itself": ""}
-        look["links"] = [{"text": "The chat it was asked in", "go": f"messages/{t['room']}"}] if t["room"] and may_know(at.crew.store, t["room"]) else []
+        look["links"] = [{"text": "The chat it was asked in", "go": place(at.crew, t["room"])}] if t["room"] and may_know(at.crew.store, t["room"]) else []
         ids = [str(o.get("figure")) for o in trail.current().body(rid).get("offered") or [] if o.get("figure")]
         look["numbers"] = [figure(at.view(), i) for i in dict.fromkeys(ids)]
         look["model"] = {"names": [], "calls": 0, "known": True}
@@ -983,6 +985,7 @@ for word, look_, reads in (
     ("event", _event, "/crew/calendar/suggestions"), ("booking", _booking, "/crew/calendar/bookings"), ("stock", _stock, "/crew/stock/suggestions"), ("skill", _skill, "/crew/skills/all"), ("plan", _plan, "/crew/schedule/proposals"),
     ("computer", _computer, "/crew/computers/asks"), ("web", _web, "/crew/web/asks"), ("draft", _letter, "/crew/mail/drafts"), ("mail", _thread, "/crew/mail/threads"), ("run", _run, "/crew/flows"), ("app", _app, "/crew/apps"), ("film", _film, "/crew/film"),
     ("trail", _trail, "/crew/trail"), ("note", _note, "/crew/when/notes"), ("report", _report, "/crew/web/research"), ("task", _task, "/crew/company/tasks"), ("deal", _deal, "/crew/company/deals"), ("stopped", _stopped, "/crew/past/stopped"),
+    ("job", check_job.look, "/crew/jobs"),
 ):  # fmt: skip
     KINDS[word] = Kind(look_, reads)
 
@@ -1061,6 +1064,8 @@ def back(at: At, said: Mapping[str, Any]) -> dict[str, Any]:
     came, yes = said["came"], said["answer"] == "yes"
     if said["state"] == "back":
         return {"why": "This was taken back already."}
+    if kind == "job":
+        return check_job.back(at, rest, came, said["answer"])
     if kind == "task" and yes:
         got = (company.live.history(kind="tasks", record_id=rest, limit=1).get("items") or [None])[0]
         return {"call": call(f"/company/history/{got['id']}/undo")} if got and got.get("can_undo") else {"why": "The task was changed since, so open it to put it back."}

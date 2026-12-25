@@ -285,13 +285,13 @@ def test_rule_a_private_thread_never_feeds_the_company(world: Any) -> None:
     w.model.room = ["Noted."]
     thread = w.ask("POST", "/netie/threads")["id"]
     got = w.say("Remember that our margin on bolts is thin. From now on I want shorter answers.", thread=thread)
-    assert got["answering"] and [k["text"] for k in got["kept"]] == ["From now on I want shorter answers"]
-    assert "private thread" in got["refused"][0]
+    mine = ["Our margin on bolts is thin", "From now on I want shorter answers"]
+    assert got["answering"] and [(k["text"], k["private"], k["from"]) for k in got["kept"]] == [(t, True, "said to Netie alone") for t in mine] and got["refused"] == []
     # The model tries too, with the person's exact words.
     w.model.room = [call("netie_remember", kind="fact", text="Our margin on bolts is thin", quote="our margin on bolts is thin"), "Kept."]
-    w.say("Netie, note the margin thing for everybody", thread=thread)
-    assert [k["text"] for k in w.ask("GET", "/netie/known")["items"]] == ["From now on I want shorter answers"]
-    assert w.loop.talk(30) == []
+    w.say("Netie, everybody should know the margin thing", thread=thread)
+    assert sorted(k["text"] for k in w.ask("GET", "/netie/known")["items"]) == sorted(mine) and all(k["private"] for k in w.ask("GET", "/netie/known")["items"])
+    assert w.loop.talk(30) == [] and w.loop.brain.known() == [], "the company knows nothing of it"
     assert not any("margin" in line or "shorter" in line for line in w.loop.brain.instruction_lines())
     w.signin.sign_in("Ben Ooi")
     assert w.ask("GET", "/netie/known")["items"] == []
@@ -633,8 +633,8 @@ def test_a_card_cut_off_by_a_restart_goes_on(world: Any) -> None:
 
 def test_people_talk_and_netie_answers_when_it_is_asked(world: Any) -> None:
     w = world(people=True)
-    w.model.room = ["You have five products below their level.", "M8 bolt, 68 short.", "Yes."]
-    assert w.say("Morning! Ben, did the truck come?", "Aina Rahman")["answering"] is True  # alone so far
+    w.model.room = ["M8 bolt, 68 short.", "Yes."]
+    assert w.say("Morning! Ben, did the truck come?", "Aina Rahman")["answering"] is False  # also while nobody else has written
     assert w.say("Aina, yes, at seven", "Ben Ooi")["answering"] is False
     assert w.say("Great, thanks", "Aina Rahman")["answering"] is False
     assert w.say("netie what is low in stock?", "Ben Ooi")["answering"] is True
@@ -649,15 +649,15 @@ def test_people_talk_and_netie_answers_when_it_is_asked(world: Any) -> None:
 
 def test_who_writes_in_neties_chat_gets_an_answer_though_others_work_here_too(world: Any) -> None:
     w = world(people=True)
-    w.model.room = ["Two customers pay late.", "Here it is as a table.", "Good morning. Five products are low.", "Seventeen."]
-    assert w.say("Ben, are you in today?", "Aina Rahman")["answering"] is True  # nobody else has been here yet
-    assert w.say("Which customers pay late, and how much?", "Ben Ooi")["answering"] is True
-    assert w.say("Make that a table", "Ben Ooi")["answering"] is True  # right after its answer, and no question mark
-    assert w.say("Aina, look at this", "Ben Ooi")["answering"] is False
-    assert w.say("I see it", "Aina Rahman")["answering"] is False  # they talk to each other
-    assert w.say("What is low in stock?", "Ben Ooi")["answering"] is False
+    w.model.room = ["Two customers pay late.", "Here it is as a table.", "I cannot see that.", "Seventeen."]
+    for text, who in (("Which customers pay late, and how much?", "Ben Ooi"), ("Make that a table", "Ben Ooi"), ("Ben, are you in today?", "Aina Rahman"), ("What is low in stock?", "Ben Ooi")):
+        assert w.say(text, who, thread="me")["answering"] is True, text  # each in a chat of their own, whatever it begins with
+    w.model.room = ["Seventeen.", "Klang."]
+    assert w.say("What is low in stock?", "Ben Ooi")["answering"] is False  # that is the room of everyone
+    assert w.say("@netie what is low in stock?", "Ben Ooi")["answering"] is True
     w.clock.at = datetime.now(w.clock.at.tzinfo) + netie_routes.ANSWER_AFTER * 2  # a line is kept with the time of the machine
-    assert w.say("What is low in stock?", "Aina Rahman")["answering"] is True
+    assert w.say("And where?", "Ben Ooi")["answering"] is False  # its answer is too long ago
+    assert w.say("Netie, where?", "Aina Rahman")["answering"] is True
 
 
 def test_a_newer_saying_replaces_the_old_one_and_undo_brings_it_back(world: Any) -> None:

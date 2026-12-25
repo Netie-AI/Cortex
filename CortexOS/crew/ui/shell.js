@@ -210,7 +210,7 @@ const Look = globalThis.Look = (() => {
     if (p?.note) el.append(h("small", { style: "margin-top:auto" }, p.note)); return el;
   }
   /* What Netie has ready, as things in the one list on Home. Nothing happens to a draft until one of the three answers is pressed. */
-  ready.items = () => cards.map((c) => ({ id: "n" + c.id, ref: "card/" + c.id, order: 2, who: () => face("ready", { size: 30 }), title: c.title, line: "Netie has this ready", open: "messages/netie", view: (el) => draft(el, c) }));
+  ready.items = () => cards.map((c) => ({ id: "n" + c.id, ref: "card/" + c.id, order: 2, who: () => face("ready", { size: 30 }), title: c.title, line: "Netie has this ready", open: c.to || "messages/netie", view: (el) => draft(el, c) }));
   function draft(el, c) {
     const drop = async (run, words) => { await Co.act(async () => { await run?.(); cards = cards.filter((x) => x !== c); if (!cards.length) state("still"); if (words) Co.said(words); await Co.refresh(); }); };
     const say = h("textarea", { rows: 1, class: "input", "aria-label": "What to change", "data-k": "hero-say", placeholder: "Such as: shorter titles, RM first", maxlength: 2000, onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.target.form.requestSubmit(); } } });

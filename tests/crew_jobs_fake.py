@@ -695,6 +695,11 @@ class Jobs:
         self.ring(job)
         return job
 
+    def retry(self, job: Row, me: Any) -> Row:
+        self._may(me, job, "failed", "stopped")
+        self._again(job, {s["key"] for s in job["steps"] if s["state"] == "failed"})
+        return job
+
     def act(self, job: Row, key: str, what: str, body: Row, me: Any) -> Row:
         self._may(me, job)
         s = self._step(job, key)
@@ -819,6 +824,10 @@ class Jobs:
         @r.post("/{job_id}/accept")
         def accept(job_id: str) -> Row:
             return run("accept", job_id, self.accept)
+
+        @r.post("/{job_id}/again")
+        def retry(job_id: str) -> Row:
+            return run("retry", job_id, self.retry)
 
         @r.post("/{job_id}/steps/{key}/{what}")
         def act(job_id: str, key: str, what: str, body: Row = Body(default={})) -> Row:

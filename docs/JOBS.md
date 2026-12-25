@@ -82,6 +82,13 @@ States, the same words on every page. An icon and a word, never only a colour.
   the step then says `why`: "Not found: a clear price at two shops." The steps after it and the last words are told.
 - Each helper knows which parts are done by others, and leaves them, also when a reason it got back asks for one.
 - What a helper wrote, a file or a page is data. It cannot start, accept, approve or change a plan.
+- Whoever is let go, with Stop on the job or on a step, or with "Do it again", takes along all that it asked: questions, approvals, what
+  may go out to the internet, what a page on a computer wants to send, a yes for a laptop, a campaign, film or research it began. A yes
+  that comes in the same moment starts nothing. What was made stays, also a draft in Mail and what was suggested for a table, a page of
+  Docs, the calendar or the stock (`jobs_asks.py`).
+- Whatever a helper asks stands on the job, once: whether something may go out to the internet ("Let it out", "Keep it here") and not on the
+  page Online, what a page on a computer wants to send, with every field, and not on the page Computers. The helper waits for the answer,
+  and for the end of a research or a table that it began. A page on a computer waits a quarter of an hour, everything else half a day.
 - A job asked for in a private thread is seen by that person only. Others get 404, and it is in no count.
 - After a restart a job goes on: finished steps stay, a step that was running starts again, and the job says that it did.
 - Nothing hangs. Every five seconds code looks for a job with something to do that nobody does. It is begun again and says so,
@@ -102,6 +109,7 @@ POST   /crew/jobs/{id}/start           {seal} -> Job
 POST   /crew/jobs/{id}/stop            -> Job
 POST   /crew/jobs/{id}/notes           {notes: [{step, file, where, text}]} -> Job       runs those steps and what rests on them again
 POST   /crew/jobs/{id}/accept          -> Job
+POST   /crew/jobs/{id}/again           -> Job       every step that did not finish, once more, with one press
 POST   /crew/jobs/{id}/steps/{key}/stop | again | pass     -> Job       pass: "it is fine", when the checker is not sure
 POST   /crew/jobs/{id}/steps/{key}/tell                    {text} -> Job
 POST   /crew/jobs/{id}/steps/{key}/pick                    {n} -> Job       race, or an earlier version
@@ -151,8 +159,12 @@ Helper tools (customer mode): `plan_job(title, goal, steps)` puts a plan before 
 - `ui/co-jobs.js`, `.css`: `#/jobs` (board or list), `#/jobs/<id>`. Shared: `Co.jobCard(job, {small})` for a chat and Home,
   `Co.jobs.state(state)` gives the icon and the word, `Co.jobs.make(text, opts)` opens the box with text in it.
 - `ui/co-bots.js`: a plan and a job stand in the chat as a card. Approvals have the three answers.
+- `ui/co-check.js`, `check_kinds.py`: what waits is gone through one by one, and a job is one of these things: its plan, its result, what
+  the checker is not sure about, what did not finish. The same calls as on the page of the job. A question or an approval of a job stands
+  there by itself, so its job does not stand there too.
 - `ui/co-today.js`, `co-find.js`, `co-menu.js`, `shell.js`: Home shows what runs, Search makes a job, the menu has Jobs, `N` goes
-  to the next that needs you.
+  to the next that needs you. On the list of Home stand a plan, a result, what the checker is not sure about, a question, a yes, and
+  what did not finish until somebody looked at it. Each of them once.
 
 Sizes: 390 x 844, 820 x 1180, 1440 x 900, 1920 x 1080. Six text sizes and three weights (`test_crew_look_sizes.py`). Every
 press on a phone is 44 px. One green button on a screen. Nothing moves by itself but the mark of work that runs.
