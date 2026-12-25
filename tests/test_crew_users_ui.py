@@ -228,6 +228,23 @@ def inside(page: Any, selector: str) -> bool:
     return page.evaluate("(s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5; }", selector)
 
 
+def test_a_menu_stays_while_something_else_moves(app: Joined, open_: Any) -> None:
+    """Any movement on the page shut it: the words of an answer that came in beside it, and the last glide of the finger that had
+    scrolled to the button. It looked as if the press did nothing."""
+    for n in range(30):
+        make(app, title=f"Task number {n}")
+    page = open_("business", 1280, "tasks")
+    page.evaluate("""() => { const log = document.createElement('div'); log.id = 'aside-log'; log.style.cssText = 'position:fixed;right:0;bottom:0;width:80px;height:60px;overflow:auto';
+      log.innerHTML = '<p style="height:900px">Words that come in</p>'; document.body.append(log); }""")
+    page.locator('#page [data-k^="u"]').nth(3).click()  # the date of a task
+    page.wait_for_selector(".menu.is-open")
+    page.evaluate("document.getElementById('aside-log').scrollTop = 300")
+    page.wait_for_timeout(200)
+    assert page.locator(".menu.is-open").count() == 1
+    page.evaluate("document.getElementById('page').scrollTop += 120")  # its own row moves away from it
+    until(page, "() => !document.querySelector('.menu.is-open')")
+
+
 @pytest.mark.only_chromium("a finger that moves is sent through Chromium's own tools")
 def test_menus_and_sheets_stay_on_the_screen(app: Joined, open_: Any) -> None:
     make(app, title="Collect medicine")

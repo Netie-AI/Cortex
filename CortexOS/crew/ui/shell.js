@@ -99,7 +99,10 @@ const Look = globalThis.Look = (() => {
     const back = doc.activeElement, el = h("div", { class: "menu glass", role: "menu", popover: "manual", tabindex: "-1", "aria-label": title || "Actions" }); let gone = false;
     if (width) el.style.minWidth = width + "px";
     const close = (focus = true) => { if (gone) return; gone = true; shut = null; removeEventListener("pointerdown", away, true); removeEventListener("resize", drop); removeEventListener("scroll", scrolled, true); el.classList.remove("is-open"); if (focus && back?.isConnected) back.focus({ preventScroll: true }); setTimeout(() => el.remove(), calm() ? 0 : 130); };
-    const drop = () => close(false), away = (e) => { if (!el.contains(e.target)) close(false); }, scrolled = (e) => { if (!el.contains(e.target)) close(false); };
+    /* It goes when what it belongs to moves away from it, and stays while something else moves: words that come in beside it, or the last glide
+       of the finger that had scrolled to the button. */
+    const mark = at instanceof Element ? at : at.target instanceof Element ? at.target : null, stood = mark?.getBoundingClientRect(), moved = () => { const r = mark?.getBoundingClientRect(); return !r || Math.abs(r.top - stood.top) > 2 || Math.abs(r.left - stood.left) > 2; };
+    const drop = () => close(false), away = (e) => { if (!el.contains(e.target)) close(false); }, scrolled = (e) => { if (!el.contains(e.target) && moved()) close(false); };
     if (title) el.append(h("p", { class: "menu__t", role: "presentation" }, title));
     const icons = items.some((x) => x.icon);
     for (const it of items) {

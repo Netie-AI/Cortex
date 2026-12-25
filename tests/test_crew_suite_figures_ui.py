@@ -48,7 +48,7 @@ class World:
         page = context.new_page()
         page.wrong, page.sent = [], []
         page.on("pageerror", lambda e: page.wrong.append(str(e)))
-        page.on("request", lambda r: page.sent.append(r.url) if r.method != "GET" else None)
+        page.on("request", lambda r: page.sent.append(r.url) if r.method != "GET" and "/crew/bells/" not in r.url else None)  # what the page listens to is no message
         if before:
             before(page)
         page.goto(f"{base}/app#/{at}")
