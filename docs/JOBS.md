@@ -95,6 +95,7 @@ POST   /crew/jobs/{id}/start           {seal} -> Job
 POST   /crew/jobs/{id}/stop            -> Job
 POST   /crew/jobs/{id}/notes           {notes: [{step, file, where, text}]} -> Job       runs those steps and what rests on them again
 POST   /crew/jobs/{id}/accept          -> Job
+POST   /crew/jobs/{id}/again           -> Job       every step that did not finish, once more, with one press
 POST   /crew/jobs/{id}/steps/{key}/stop | again | pass     -> Job       pass: "it is fine", when the checker is not sure
 POST   /crew/jobs/{id}/steps/{key}/tell                    {text} -> Job
 POST   /crew/jobs/{id}/steps/{key}/pick                    {n} -> Job       race, or an earlier version
@@ -144,6 +145,9 @@ Helper tools (customer mode): `plan_job(title, goal, steps)` puts a plan before 
 - `ui/co-jobs.js`, `.css`: `#/jobs` (board or list), `#/jobs/<id>`. Shared: `Co.jobCard(job, {small})` for a chat and Home,
   `Co.jobs.state(state)` gives the icon and the word, `Co.jobs.make(text, opts)` opens the box with text in it.
 - `ui/co-bots.js`: a plan and a job stand in the chat as a card. Approvals have the three answers.
+- `ui/co-check.js`, `check_kinds.py`: what waits is gone through one by one, and a job is one of these things: its plan, its result, what
+  the checker is not sure about, what did not finish. The same calls as on the page of the job. A question or an approval of a job stands
+  there by itself, so its job does not stand there too.
 - `ui/co-today.js`, `co-find.js`, `co-menu.js`, `shell.js`: Home shows what runs, Search makes a job, the menu has Jobs, `N` goes
   to the next that needs you.
 
