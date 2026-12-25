@@ -14,14 +14,38 @@ behind the operator's back (KB R-0011: a silent fallback is a lie).
 :func:`resolve_route` is the operator-visible router: a per-turn provider/model
 pick wins, then a pinned ``CREW_PROVIDER``, then the configured chain. A miss
 or a dead connector refuses with a reason. There is no walk to the next host.
+
+Provider seam (HARNESS-01, #356). :func:`chat` is the only place a model call
+leaves the crew, and it picks one of two paths:
+
+* ``freeroute`` (default): every model string, ``openvault/...`` or a litellm
+  string such as ``anthropic/claude-sonnet-5``, is sent through OpenVault
+  FreeRoute with the model id as the pin (AGENTS.md rule 5). Unarmed FreeRoute
+  refuses with its named reason; nothing calls the provider instead.
+* ``direct``: only when ``CREW_DEMO_DIRECT=1`` (founder ruling 2026-12-12
+  19:45, test/demo only). A non-``openvault/`` model string goes to the
+  provider through litellm, against the route's base URL, so an
+  Anthropic-compatible base (``CREW_ANTHROPIC_BASE_URL``) or an
+  OpenAI-compatible base (``CREW_OPENAI_BASE_URL``) both work. litellm reads
+  the provider key from the environment itself; this module never reads,
+  logs or returns a key value, and every error text is redacted.
 """
 
 from __future__ import annotations
 
 import json
+import logging
+import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
+
+log = logging.getLogger(__name__)
+
+DEMO_DIRECT_ENV = "CREW_DEMO_DIRECT"
+PATH_FREEROUTE = "freeroute"
+PATH_DIRECT = "direct"
 
 
 class LLMError(RuntimeError):
@@ -64,7 +88,53 @@ class Route:
             "source": self.source,
             "connector": self.connector,
             "armed_via": self.armed_via,
+            "path": call_path(self.model),
         }
+
+
+def demo_direct() -> bool:
+    """True only when the operator set ``CREW_DEMO_DIRECT`` to a truthy value."""
+    raw = os.environ.get(DEMO_DIRECT_ENV, "").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
+
+
+def call_path(model: str) -> str:
+    """Which path :func:`chat` takes for ``model`` right now."""
+    if str(model or "").startswith("openvault/") or not demo_direct():
+        return PATH_FREEROUTE
+    return PATH_DIRECT
+
+
+def freeroute_model(model: str) -> str:
+    """Map any crew model string onto a FreeRoute ``openvault/<id>`` pin.
+
+    A known litellm provider prefix is dropped (``anthropic/claude-x`` pins
+    ``claude-x``; ``openrouter/vendor/m`` pins ``vendor/m``). Anything else is
+    pinned as written, so OpenVault decides and the stamp records what served.
+    """
+    raw = str(model or "").strip()
+    if raw.startswith("openvault/"):
+        return raw
+    prefix, sep, rest = raw.partition("/")
+    if sep and rest and prefix.lower() in _DIRECT_PREFIXES:
+        raw = rest
+    return "openvault/" + (raw or "auto")
+
+
+def _redact(text: object) -> str:
+    from CortexOS.integrations.harness import secrets as harness_secrets
+
+    return harness_secrets.redact_secrets(text)
+
+
+def _base_host(api_base: str | None) -> str:
+    """Host of a base URL for logs. Never the path, query or userinfo."""
+    if not api_base:
+        return "default"
+    try:
+        return urlsplit(api_base).hostname or "unparsed"
+    except ValueError:
+        return "unparsed"
 
 
 _PROVIDER_ALIASES = {
@@ -89,6 +159,9 @@ _MODEL_PREFIX_TO_LABEL = {
     "mistral": "mistral",
     "ollama": "ollama",
 }
+
+# litellm provider prefixes dropped when a model string is pinned on FreeRoute.
+_DIRECT_PREFIXES = frozenset(set(_MODEL_PREFIX_TO_LABEL) - {"openvault"})
 
 
 def _empty_usage() -> dict[str, Any]:
@@ -338,12 +411,24 @@ async def chat(
     timeout: int = 180,
     stream_cb: Callable[[str], Awaitable[None]] | None = None,
 ) -> LLMResult:
+    """The one model call. FreeRoute unless ``CREW_DEMO_DIRECT=1`` (module doc)."""
+    path = call_path(model)
+    log.info(
+        "crew llm call path=%s model=%s base=%s",
+        path,
+        model,
+        _base_host(api_base) if path == PATH_DIRECT else "openvault",
+    )
     try:
-        if str(model).startswith("openvault/"):
+        if path == PATH_FREEROUTE:
             from CortexOS.crew import openvault as ov
 
             return await ov.chat(
-                messages, tools=tools, max_tokens=max_tokens, timeout=timeout, model=model
+                messages,
+                tools=tools,
+                max_tokens=max_tokens,
+                timeout=timeout,
+                model=freeroute_model(model),
             )
         litellm = _litellm()
         kwargs: dict[str, Any] = {
@@ -361,10 +446,13 @@ async def chat(
             response = await litellm.acompletion(**kwargs)
             return _from_response(litellm, response, model)
         return await _streamed(litellm, kwargs, model, stream_cb)
-    except LLMError:
-        raise
+    except LLMError as exc:
+        raise LLMError(_redact(exc)) from exc
     except Exception as exc:  # noqa: BLE001 - every provider fails differently
-        raise LLMError(f"model call failed ({model}): {type(exc).__name__}: {exc}") from exc
+        # ``from None``: a provider exception can carry the request headers.
+        raise LLMError(
+            _redact(f"model call failed ({model}, {path}): {type(exc).__name__}: {exc}")
+        ) from None
 
 
 def _from_response(litellm: Any, response: Any, model: str) -> LLMResult:

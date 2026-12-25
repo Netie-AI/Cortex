@@ -39,6 +39,9 @@ RUN pip install --no-cache-dir --only-binary :all: --require-hashes \
     && pip install --no-cache-dir --no-deps --no-build-isolation ".[dms]" \
     && python -c "from CortexOS.dms.warehouse_db import load_inventory_csv; load_inventory_csv()"
 
+# Nothing writes bytecode at run time, so it is made here. Without it each restart compiles the engine again.
+RUN python -m compileall -q /app/CortexOS /app/packages /app/packs
+
 FROM ${BASE_IMAGE} AS runtime
 ARG APP_UID=1200
 ARG APP_GID=1200

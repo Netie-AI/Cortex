@@ -1,0 +1,34 @@
+{
+ "order": 4,
+ "words": [
+  "minutes",
+  "meeting",
+  "meeting notes",
+  "transcript",
+  "action items",
+  "minit mesyuarat",
+  "recording"
+ ],
+ "examples": [
+  {
+   "title": "A short team talk",
+   "ask": "Make minutes from these notes.",
+   "files": [
+    {
+     "name": "notes.txt",
+     "text": "Monday 7 December 2026. Dana, Hafiz, Mira.\nDana: the shop closes on 24 December at 15:00. All agree.\nHafiz: I will put the sign up by Friday.\nMira: we could also send a card to customers. Nobody answers that.\nDana: who counts the stock before the break? Silence. We come back to it.\n"
+    }
+   ]
+  },
+  {
+   "title": "A transcript with a change of mind",
+   "ask": "Minutes please, from the transcript.",
+   "files": [
+    {
+     "name": "transcript.txt",
+     "text": "[10:02] Rafi: Let us order 40 chairs.\n[10:03] Lena: The hall only holds 32.\n[10:04] Rafi: Then 32. I order them today.\n[10:06] Lena: Good. I book the van for the 16th.\n[10:07] Rafi: And the tables? Lena: Not decided, ask the caretaker first.\n"
+    }
+   ]
+  }
+ ]
+}
