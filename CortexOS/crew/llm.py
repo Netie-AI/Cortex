@@ -421,8 +421,13 @@ async def chat(
     max_tokens: int = 4096,
     timeout: int = 180,
     stream_cb: Callable[[str], Awaitable[None]] | None = None,
+    tool: str = "",
 ) -> LLMResult:
-    """The one model call. FreeRoute unless ``CREW_DEMO_DIRECT=1`` (module doc)."""
+    """The one model call. FreeRoute unless ``CREW_DEMO_DIRECT=1`` (module doc).
+
+    ``tool``: the one tool the model has to call now. Only a direct provider can be told so, and one that cannot do it refuses the
+    call. Whoever asks for it says it in words too, and asks again without this when it is refused.
+    """
     path = call_path(model)
     log.info(
         "crew llm call path=%s model=%s base=%s",
@@ -451,6 +456,8 @@ async def chat(
         }
         if tools:
             kwargs["tools"] = tools
+        if tool:
+            kwargs["tool_choice"] = {"type": "function", "function": {"name": tool}}
         if api_base:
             kwargs["api_base"] = api_base
         if stream_cb is None:
