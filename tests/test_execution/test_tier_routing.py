@@ -29,8 +29,9 @@ def test_router_routes_intent_classify_to_t0():
     assert res.tier == Tier.T0
 
 
-def test_router_uses_big_api_placeholder_for_t3():
-    router = ModelRouter(provider_aliases={BIG_API_PLACEHOLDER: "openai"})
+def test_router_sends_t3_to_freeroute_and_names_no_provider():
+    """Cortex#357: the big tier is OpenVault's choice, never a Cortex alias."""
+    router = ModelRouter()
     req = ModelRequest(
         request_type="birthday_rapport",
         prompt="Birthday for VIP user",
@@ -40,5 +41,6 @@ def test_router_uses_big_api_placeholder_for_t3():
     )
     res = router.route(req)
     assert res.tier == Tier.T3
-    assert res.provider == "openai"
-    assert res.adapter is not None
+    assert res.provider == "freeroute"
+    assert type(res.adapter).__name__ == "FreeRouteAdapter"
+    assert res.model == "openvault:auto"

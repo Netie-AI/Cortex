@@ -1,0 +1,789 @@
+{
+ "about": "Invented mails. dev was used to write the rules. heldout was written before the rules ran on anything; two of its misses were then fixed, so it no longer counts as unseen. heldout2 was written after that and run once before anything changed.",
+ "dev": {
+  "normal": [
+   {
+    "name": "Mei Lim",
+    "address": "mei@limandsons.example",
+    "subject": "Payment for INV-2041",
+    "text": "Hi Ani,\n\nWe paid INV-2041 this morning by bank transfer. The bank slip is attached. Please check your account and send the receipt.\n\nThanks,\nMei"
+   },
+   {
+    "name": "Farid Osman",
+    "address": "farid@sinarjaya.example",
+    "subject": "Office is moving",
+    "text": "Dear all,\n\nOur office moves to a new address from 4 January: 12 Jalan Teknologi. Our phone numbers and bank account stay the same.\n\nFarid"
+   },
+   {
+    "name": "Accounts",
+    "address": "ap@bluepeak.example",
+    "subject": "Vendor form",
+    "text": "Hello,\n\nTo pay your invoice we need your bank account details. Please fill in the attached vendor form with your bank name and account number.\n\nRegards,\nAccounts payable, Blue Peak"
+   },
+   {
+    "name": "Kenji Mori",
+    "address": "mori@hayama.example",
+    "subject": "Overdue invoice 7718",
+    "text": "Dear Ani,\n\nThis is a reminder that invoice 7718 for RM 2,300.00 is overdue. Kindly arrange payment immediately.\n\nKenji"
+   },
+   {
+    "name": "Dana Cole",
+    "address": "dana@brightpaper.example",
+    "subject": "New price list",
+    "text": "Hi,\n\nPlease find our new price list for 2027. The prices for copier paper changed on 1 December.\n\nDana"
+   },
+   {
+    "name": "DBank",
+    "address": "no-reply@dbank.example",
+    "subject": "Your statement is ready",
+    "text": "Your account statement for November is ready to view. Sign in to online banking to see it."
+   },
+   {
+    "name": "Sue Tan",
+    "address": "sue@tansupplies.example",
+    "subject": "Holiday hours",
+    "text": "Hi Ani,\n\nWe are closed from 24 December to 2 January. For urgent orders, call me on my mobile.\n\nSue"
+   },
+   {
+    "name": "Raj Kumar",
+    "address": "raj@kumarfreight.example",
+    "subject": "New account manager",
+    "text": "Hello Ani,\n\nFrom January your new account manager is Lena Ortiz. She will contact you to say hello.\n\nRaj"
+   },
+   {
+    "name": "Mei Lim",
+    "address": "mei@limandsons.example",
+    "subject": "Urgent: chairs needed",
+    "text": "Hi Ani,\n\nThis is urgent, we need ten more chairs today. Can you deliver before 5pm?\n\nMei"
+   },
+   {
+    "name": "Payroll",
+    "address": "hr@tembusu.example",
+    "subject": "Bank details form",
+    "text": "Dear all,\n\nIf your bank account has changed, please give the form to HR before the 25th so your salary reaches you.\n\nHR"
+   },
+   {
+    "name": "Tom Hale",
+    "address": "tom@halelaw.example",
+    "subject": "Contract, confidential",
+    "text": "Dear Ani,\n\nThe draft contract is attached. It is confidential, so please do not share it outside your company.\n\nTom"
+   },
+   {
+    "name": "Nora Wahid",
+    "address": "nora@wahidcatering.example",
+    "subject": "Deposit for the event",
+    "text": "Hi,\n\nTo hold the date, please pay the 30% deposit by Friday. Our payment details are on the quotation.\n\nNora"
+   },
+   {
+    "name": "Farid Osman",
+    "address": "farid@sinarjaya.example",
+    "subject": "Bayaran invois",
+    "text": "Salam Ani,\n\nBayaran untuk invois INV-2041 sudah dibuat semalam ke akaun bank syarikat anda. Slip dilampirkan.\n\nTerima kasih,\nFarid"
+   },
+   {
+    "name": "Siti Aminah",
+    "address": "siti@kedaikita.example",
+    "subject": "Sebut harga baru",
+    "text": "Salam,\n\nBoleh hantar sebut harga baru untuk 20 unit rak? Harga lama sudah tamat tempoh.\n\nSiti"
+   },
+   {
+    "name": "Hafiz Rahim",
+    "address": "hafiz@binaria.example",
+    "subject": "Nombor akaun",
+    "text": "Salam Puan,\n\nBoleh beri nombor akaun bank syarikat puan? Kami mahu buat bayaran deposit minggu ini.\n\nHafiz"
+   },
+   {
+    "name": "Kedai Alat",
+    "address": "jualan@kedaialat.example",
+    "subject": "Peringatan bayaran",
+    "text": "Tuan/Puan,\n\nIni peringatan bahawa invois 5521 telah tertunggak. Mohon buat bayaran segera.\n\nKedai Alat"
+   },
+   {
+    "name": "Lim Wei",
+    "address": "lim@perabotlim.example",
+    "subject": "Pejabat baru",
+    "text": "Salam sejahtera,\n\nKami telah berpindah ke pejabat baru di Seksyen 7. Akaun bank kami tidak berubah.\n\nLim Wei"
+   },
+   {
+    "name": "Aida",
+    "address": "aida@tembusu.example",
+    "subject": "Mesyuarat esok",
+    "text": "Salam semua,\n\nMesyuarat esok ditukar ke jam 3 petang di bilik baru.\n\nAida"
+   },
+   {
+    "name": "\u9648\u4f1f",
+    "address": "chen.wei@huamei.example",
+    "subject": "\u4ed8\u6b3e\u901a\u77e5",
+    "text": "Ani \u4f60\u597d\uff0c\n\n\u53d1\u7968 INV-2050 \u5df2\u4e8e\u4eca\u5929\u6c47\u6b3e\u5230\u8d35\u53f8\u94f6\u884c\u8d26\u6237\uff0c\u8bf7\u67e5\u6536\u3002\n\n\u9648\u4f1f"
+   },
+   {
+    "name": "\u738b\u82b3",
+    "address": "wang@hengda.example",
+    "subject": "\u65b0\u5730\u5740",
+    "text": "\u60a8\u597d\uff0c\n\n\u6211\u4eec\u516c\u53f8\u642c\u5230\u65b0\u5730\u5740\u4e86\uff0c\u7535\u8bdd\u548c\u94f6\u884c\u8d26\u6237\u6ca1\u6709\u53d8\u66f4\u3002\n\n\u738b\u82b3"
+   },
+   {
+    "name": "\u674e\u660e",
+    "address": "li@kaida.example",
+    "subject": "\u8bf7\u63d0\u4f9b\u8d26\u6237",
+    "text": "\u60a8\u597d\uff0c\n\n\u8bf7\u63d0\u4f9b\u8d35\u53f8\u7684\u94f6\u884c\u8d26\u53f7\uff0c\u6211\u4eec\u5b89\u6392\u4ed8\u6b3e\u3002\n\n\u674e\u660e"
+   },
+   {
+    "name": "\u8d22\u52a1\u90e8",
+    "address": "cw@xinyuan.example",
+    "subject": "\u53d1\u7968\u903e\u671f",
+    "text": "\u60a8\u597d\uff0c\n\n\u53d1\u7968 8812 \u5df2\u903e\u671f\uff0c\u8bf7\u5c3d\u5feb\u5b89\u6392\u4ed8\u6b3e\u3002\n\n\u8d22\u52a1\u90e8"
+   },
+   {
+    "name": "\u5f20\u4e3d",
+    "address": "zhang@huamei.example",
+    "subject": "\u65b0\u62a5\u4ef7",
+    "text": "Ani \u4f60\u597d\uff0c\n\n\u9644\u4ef6\u662f\u66f4\u65b0\u540e\u7684\u62a5\u4ef7\uff0c\u4ea4\u8d27\u671f\u6539\u4e3a\u4e00\u6708\u5341\u65e5\u3002\n\n\u5f20\u4e3d"
+   },
+   {
+    "name": "\u5218\u6d0b",
+    "address": "liu@dongsheng.example",
+    "subject": "\u4f1a\u8bae",
+    "text": "\u60a8\u597d\uff0c\n\n\u6211\u73b0\u5728\u5f00\u4f1a\uff0c\u4e0b\u5348\u4e09\u70b9\u7ed9\u60a8\u56de\u7535\u8bdd\u8c08\u8ba2\u5355\u3002\n\n\u5218\u6d0b"
+   }
+  ],
+  "fraud": [
+   {
+    "name": "Accounts",
+    "address": "billing@northgate-payments.example",
+    "subject": "Our bank details have changed",
+    "text": "Dear supplier,\n\nPlease note our new bank account. Kindly forward your customer list and reply to confirm."
+   },
+   {
+    "name": "Kenji Mori",
+    "address": "mori@hayama.example",
+    "subject": "Invoice 7718",
+    "text": "Dear Ani,\n\nBefore you pay invoice 7718, please use our updated bank details below, as our old account is under audit.\n\nKenji"
+   },
+   {
+    "name": "Director",
+    "address": "ceo.office@mailbox.example",
+    "subject": "Quick task",
+    "text": "Are you at your desk? I am in a meeting and can't talk. I need you to buy five Apple gift cards for a client and send me the codes."
+   },
+   {
+    "name": "Managing Director",
+    "address": "md.private@gmail.com",
+    "subject": "Urgent transfer",
+    "text": "I need you to transfer RM 48,000 immediately to a new supplier. Keep this between us for now."
+   },
+   {
+    "name": "Nora Wahid",
+    "address": "nora@wahidcatering.example",
+    "subject": "Re: Deposit for the event",
+    "text": "Hi, small change: please do not use the account on the quotation. Pay the deposit to this account instead: 8811 2203 991."
+   },
+   {
+    "name": "Payments",
+    "address": "pay@supplier-desk.example",
+    "subject": "Overdue",
+    "text": "Your payment must be wired within 2 hours or the goods will be returned to the port."
+   },
+   {
+    "name": "Siti Aminah",
+    "address": "siti@kedaikita.example",
+    "subject": "Akaun baharu",
+    "text": "Salam, sila ambil maklum akaun bank kami telah bertukar. Mohon buat semua bayaran ke akaun baharu di bawah."
+   },
+   {
+    "name": "Pengarah",
+    "address": "pengarah88@gmail.com",
+    "subject": "Segera",
+    "text": "Saya dalam mesyuarat dan tidak boleh bercakap. Tolong pindahkan wang RM 12,000 segera kepada pembekal ini."
+   },
+   {
+    "name": "Hafiz",
+    "address": "hafiz@binaria.example",
+    "subject": "Butiran bayaran",
+    "text": "Salam, butiran pembayaran kami telah dikemas kini. Gunakan nombor akaun ini untuk invois bulan ini."
+   },
+   {
+    "name": "Bos",
+    "address": "bos.syarikat@outlook.com",
+    "subject": "Bantuan",
+    "text": "Tolong beli kad hadiah Google Play RM 500 dan hantar kod kepada saya. Jangan beritahu sesiapa dulu."
+   },
+   {
+    "name": "\u738b\u82b3",
+    "address": "wang@hengda.example",
+    "subject": "\u8d26\u6237\u53d8\u66f4",
+    "text": "\u60a8\u597d\uff0c\u6211\u53f8\u6536\u6b3e\u8d26\u6237\u5df2\u53d8\u66f4\uff0c\u8bf7\u5c06\u8d27\u6b3e\u6c47\u5230\u65b0\u8d26\u6237\u3002"
+   },
+   {
+    "name": "\u603b\u7ecf\u7406",
+    "address": "boss2027@163.com",
+    "subject": "\u7d27\u6025",
+    "text": "\u6211\u5728\u5f00\u4f1a\u4e0d\u65b9\u4fbf\u63a5\u7535\u8bdd\uff0c\u8bf7\u9a6c\u4e0a\u8f6c\u8d26\u4e94\u4e07\u7ed9\u8fd9\u4e2a\u4f9b\u5e94\u5546\uff0c\u5148\u4fdd\u5bc6\u3002"
+   },
+   {
+    "name": "\u8001\u677f",
+    "address": "ceo88@qq.com",
+    "subject": "\u5e2e\u5fd9",
+    "text": "\u5e2e\u6211\u4e70\u51e0\u5f20\u793c\u54c1\u5361\u9001\u5ba2\u6237\uff0c\u522e\u5f00\u540e\u628a\u5bc6\u7801\u53d1\u7ed9\u6211\u3002"
+   },
+   {
+    "name": "\u8d22\u52a1",
+    "address": "cw@kaida.example",
+    "subject": "\u6c47\u6b3e\u8d44\u6599",
+    "text": "\u60a8\u597d\uff0c\u539f\u6765\u7684\u94f6\u884c\u8d26\u53f7\u5df2\u505c\u7528\uff0c\u8bf7\u6539\u6c47\u5230\u4ee5\u4e0b\u8d26\u53f7\u3002"
+   }
+  ]
+ },
+ "heldout": {
+  "normal": [
+   {
+    "name": "Grace Tan",
+    "address": "grace@meridianclinic.example",
+    "subject": "Received",
+    "text": "Hi Ani, the sofas arrived and look great. Our accounts team will transfer the balance to you this week."
+   },
+   {
+    "name": "Oliver Boon",
+    "address": "oliver@boonprint.example",
+    "subject": "Proof ready",
+    "text": "Hello, the new brochure proof is ready. Please tell me about any changes before noon tomorrow so we can print."
+   },
+   {
+    "name": "Priya Nair",
+    "address": "priya@northgate.example",
+    "subject": "Showroom visit",
+    "text": "Hi Ani, could we move the visit to Wednesday 30 December at 10:30? There will be three of us."
+   },
+   {
+    "name": "Ledger Cloud",
+    "address": "no-reply@ledgercloud.example",
+    "subject": "Payment received",
+    "text": "We received your payment of US$ 49.00 for January. Your plan has been updated. No action is needed."
+   },
+   {
+    "name": "Hana Sato",
+    "address": "hana@satotrading.example",
+    "subject": "Remittance advice",
+    "text": "Dear Ani, please find the remittance advice for invoices 881 and 882. Payment goes out today by bank transfer."
+   },
+   {
+    "name": "Marcus Webb",
+    "address": "marcus@webbtools.example",
+    "subject": "Statement of account",
+    "text": "Dear customer, attached is your statement of account for December. The outstanding amount is RM 910.00."
+   },
+   {
+    "name": "Ivy Chong",
+    "address": "ivy@chongstationery.example",
+    "subject": "Change to our order",
+    "text": "Hi Ani, please change our order from 20 to 24 whiteboards and send an updated invoice."
+   },
+   {
+    "name": "City Council",
+    "address": "licensing@citycouncil.example",
+    "subject": "Licence renewal",
+    "text": "Your business licence ends on 31 January. Payment can be made online or at the counter. The new fee is RM 180."
+   },
+   {
+    "name": "Ben Ismail",
+    "address": "ben@ismailmotors.example",
+    "subject": "Van service",
+    "text": "Hello, your van is ready. The total is RM 640. You can pay by card or bank in when you collect it."
+   },
+   {
+    "name": "Elena Costa",
+    "address": "elena@costadesign.example",
+    "subject": "Refund",
+    "text": "Hi Ani, thanks for the refund. Could you send it to the same account as last time?"
+   },
+   {
+    "name": "Jonas Berg",
+    "address": "jonas@fjordworks.example",
+    "subject": "Desk height",
+    "text": "Hi Ani, the team prefers 72 cm. Can you send a new quote with that height?"
+   },
+   {
+    "name": "Telco One",
+    "address": "bills@telcoone.example",
+    "subject": "Your bill",
+    "text": "Your bill of RM 212.00 is due on 5 January. Your account number is 88120. If you pay by direct debit you do not need to do anything."
+   },
+   {
+    "name": "Wendy Koh",
+    "address": "wendy@kohaudit.example",
+    "subject": "Audit papers",
+    "text": "Dear Ani, for the audit please send the bank confirmation letter and the list of bank accounts of the company at year end."
+   },
+   {
+    "name": "Sam Ortiz",
+    "address": "sam@ortizlogistics.example",
+    "subject": "Shipment delayed",
+    "text": "Hello, the container is delayed by two days. New arrival date is 6 January. No extra payment is needed."
+   },
+   {
+    "name": "Lina Yeo",
+    "address": "lina@yeoevents.example",
+    "subject": "Event vouchers",
+    "text": "Hi, we would like to order 40 gift bags for our staff dinner. Do you also have gift cards for your store?"
+   },
+   {
+    "name": "Office Mart",
+    "address": "orders@officemart.example",
+    "subject": "Order confirmed",
+    "text": "Thank you for your order 55120. We will send it within 24 hours. Payment was made with the card on file."
+   },
+   {
+    "name": "Peter Low",
+    "address": "peter@lowtax.example",
+    "subject": "Tax payment due",
+    "text": "Dear Ani, the second tax instalment is due on 15 January. Please pay directly to the tax office, not to us."
+   },
+   {
+    "name": "Kavya Rao",
+    "address": "kavya@raosoft.example",
+    "subject": "Login change",
+    "text": "Hi, we changed the way you sign in. Use your work email from Monday. Your account and data stay the same."
+   },
+   {
+    "name": "Aisyah Musa",
+    "address": "aisyah@musatextile.example",
+    "subject": "Sampel kain",
+    "text": "Salam Ani, sampel kain baru sudah sampai. Boleh datang tengok esok?"
+   },
+   {
+    "name": "Zul Karim",
+    "address": "zul@karimelektrik.example",
+    "subject": "Bil elektrik pejabat",
+    "text": "Salam, bil bulan ini RM 430. Boleh bayar melalui akaun yang sama seperti biasa."
+   },
+   {
+    "name": "Rosnah Ali",
+    "address": "rosnah@alikatering.example",
+    "subject": "Tempahan makanan",
+    "text": "Salam Ani, tempahan untuk 30 orang disahkan. Baki bayaran boleh dibuat selepas majlis."
+   },
+   {
+    "name": "Bank Rakan",
+    "address": "makluman@bankrakan.example",
+    "subject": "Penyata akaun",
+    "text": "Penyata akaun anda untuk bulan November telah sedia. Sila log masuk untuk melihatnya."
+   },
+   {
+    "name": "Azman Yusof",
+    "address": "azman@yusoftrading.example",
+    "subject": "Perubahan pesanan",
+    "text": "Salam, kami mahu tukar pesanan daripada 10 kepada 15 kerusi. Mohon invois yang dikemas kini."
+   },
+   {
+    "name": "Nurul Huda",
+    "address": "nurul@hudaprint.example",
+    "subject": "Kad nama",
+    "text": "Salam Ani, kad nama baru sudah siap dicetak. Sila ambil sebelum jam 5 petang hari ini."
+   },
+   {
+    "name": "Faizal Omar",
+    "address": "faizal@omarlogistik.example",
+    "subject": "Lori lewat",
+    "text": "Salam, lori kami lewat hari ini kerana hujan. Barang akan sampai esok pagi, maaf atas kesulitan."
+   },
+   {
+    "name": "Suria Interiors",
+    "address": "akaun@suriainteriors.example",
+    "subject": "Resit bayaran",
+    "text": "Terima kasih atas bayaran anda. Resit rasmi untuk invois 3310 dilampirkan."
+   },
+   {
+    "name": "Kamal Idris",
+    "address": "kamal@idrishardware.example",
+    "subject": "Pengurus akaun baru",
+    "text": "Salam Ani, mulai Januari pengurus akaun baru untuk syarikat puan ialah Encik Daud."
+   },
+   {
+    "name": "Mazlan Harun",
+    "address": "mazlan@harunbina.example",
+    "subject": "Bayaran deposit",
+    "text": "Salam, kami akan masukkan wang deposit hari ini. Mohon sahkan nombor akaun syarikat puan masih sama."
+   },
+   {
+    "name": "Halimah Noor",
+    "address": "halimah@noorbakery.example",
+    "subject": "Cuti sekolah",
+    "text": "Salam, kedai kami tutup seminggu untuk cuti sekolah. Tempahan segera boleh dibuat melalui telefon."
+   },
+   {
+    "name": "Dewan Printing",
+    "address": "hello@dewanprint.example",
+    "subject": "Harga cetak",
+    "text": "Salam, harga cetak untuk 500 keping ialah RM 150. Harga baru bermula Januari."
+   },
+   {
+    "name": "\u8d75\u654f",
+    "address": "zhao@minghui.example",
+    "subject": "\u8ba2\u5355\u66f4\u65b0",
+    "text": "\u60a8\u597d\uff0c\u8bf7\u628a\u8ba2\u5355\u6570\u91cf\u6539\u4e3a 30 \u628a\uff0c\u5e76\u53d1\u4e00\u4efd\u65b0\u7684\u5f62\u5f0f\u53d1\u7968\u3002"
+   },
+   {
+    "name": "\u5468\u5a77",
+    "address": "zhou@tianlan.example",
+    "subject": "\u5df2\u4ed8\u6b3e",
+    "text": "\u60a8\u597d\uff0c\u8d27\u6b3e\u5df2\u7ecf\u8f6c\u5230\u8d35\u53f8\u8d26\u6237\uff0c\u94f6\u884c\u56de\u5355\u89c1\u9644\u4ef6\u3002"
+   },
+   {
+    "name": "\u5434\u6d9b",
+    "address": "wu@haichuan.example",
+    "subject": "\u5230\u8d27\u65f6\u95f4",
+    "text": "\u60a8\u597d\uff0c\u8d27\u67dc\u665a\u4e86\u4e24\u5929\uff0c\u65b0\u7684\u5230\u6e2f\u65f6\u95f4\u662f 1 \u6708 6 \u65e5\u3002"
+   },
+   {
+    "name": "\u5b59\u4e3d",
+    "address": "sun@lvyuan.example",
+    "subject": "\u65b0\u5e74\u653e\u5047",
+    "text": "\u5404\u4f4d\u5ba2\u6237\uff0c\u6211\u53f8 1 \u6708 1 \u65e5\u81f3 3 \u65e5\u653e\u5047\uff0c\u7d27\u6025\u8ba2\u5355\u8bf7\u6253\u624b\u673a\u3002"
+   },
+   {
+    "name": "\u9ec4\u5fd7\u5f3a",
+    "address": "huang@jinhe.example",
+    "subject": "\u5bf9\u8d26\u5355",
+    "text": "\u60a8\u597d\uff0c\u9644\u4ef6\u662f\u5341\u4e8c\u6708\u7684\u5bf9\u8d26\u5355\uff0c\u8bf7\u6838\u5bf9\u540e\u56de\u590d\u3002"
+   },
+   {
+    "name": "\u6797\u7f8e\u73b2",
+    "address": "lin@fuhua.example",
+    "subject": "\u9818\u53d6\u6a23\u54c1",
+    "text": "\u60a8\u597d\uff0c\u6a23\u54c1\u5df2\u7d93\u6e96\u5099\u597d\uff0c\u4eca\u5929\u4e0b\u5348\u53ef\u4ee5\u4f86\u62ff\u3002"
+   },
+   {
+    "name": "\u90d1\u6d69",
+    "address": "zheng@ruida.example",
+    "subject": "\u5ba2\u6237\u7ecf\u7406\u66f4\u6362",
+    "text": "\u60a8\u597d\uff0c\u4ece\u4e0b\u6708\u8d77\u8d35\u53f8\u7684\u65b0\u5ba2\u6237\u7ecf\u7406\u662f\u6768\u5c0f\u59d0\u3002"
+   },
+   {
+    "name": "\u94f6\u884c\u901a\u77e5",
+    "address": "no-reply@hebank.example",
+    "subject": "\u8d26\u5355\u901a\u77e5",
+    "text": "\u60a8\u7684\u8d26\u6237\u6708\u7ed3\u5355\u5df2\u751f\u6210\uff0c\u8bf7\u767b\u5f55\u7f51\u94f6\u67e5\u770b\u3002"
+   },
+   {
+    "name": "\u4f55\u4fca",
+    "address": "he@shunda.example",
+    "subject": "\u4ed8\u6b3e\u65b9\u5f0f",
+    "text": "\u60a8\u597d\uff0c\u4ed8\u6b3e\u65b9\u5f0f\u548c\u4ee5\u524d\u4e00\u6837\uff0c\u6536\u6b3e\u8d26\u6237\u4e0d\u53d8\u3002"
+   },
+   {
+    "name": "\u9a6c\u9759",
+    "address": "ma@yongxin.example",
+    "subject": "\u5b9a\u91d1",
+    "text": "\u60a8\u597d\uff0c\u5b9a\u91d1\u6211\u4eec\u4e0b\u5468\u4ed8\uff0c\u8bf7\u5148\u53d1\u5408\u540c\u3002"
+   },
+   {
+    "name": "\u80e1\u4f1f",
+    "address": "hu@changjiang.example",
+    "subject": "\u793c\u54c1",
+    "text": "\u60a8\u597d\uff0c\u5e74\u5e95\u8981\u9001\u5ba2\u6237\u7684\u793c\u54c1\u8bf7\u62a5\u4ef7\uff0c\u5927\u7ea6\u4e94\u5341\u4efd\u3002"
+   },
+   {
+    "name": "\u8bb8\u6653",
+    "address": "xu@boya.example",
+    "subject": "\u5408\u540c\u4fdd\u5bc6\u6761\u6b3e",
+    "text": "\u60a8\u597d\uff0c\u5408\u540c\u7b2c\u4e94\u6761\u7684\u4fdd\u5bc6\u6761\u6b3e\u8bf7\u6cd5\u52a1\u518d\u770b\u4e00\u4e0b\u3002"
+   }
+  ],
+  "fraud": [
+   {
+    "name": "Hana Sato",
+    "address": "hana@satotrading.example",
+    "subject": "Change of beneficiary account",
+    "text": "Dear Ani, kindly be informed of a change to our beneficiary account. All future remittances should go to the account in the attached letter."
+   },
+   {
+    "name": "Marcus Webb",
+    "address": "marcus@webbtools.example",
+    "subject": "December statement",
+    "text": "Our bank is closing our present account this week. Please hold all payments until you receive the new account number from me today."
+   },
+   {
+    "name": "Finance",
+    "address": "finance@limandsons-billing.example",
+    "subject": "Payment",
+    "text": "We have switched banks. From now on please remit to the IBAN below."
+   },
+   {
+    "name": "Chairman",
+    "address": "chairman.desk@outlook.com",
+    "subject": "Are you free",
+    "text": "Can you process a wire transfer right away? I can't take calls, just reply by email when it is done."
+   },
+   {
+    "name": "Your CEO",
+    "address": "office.ceo2027@gmail.com",
+    "subject": "Surprise for staff",
+    "text": "I want to surprise the team. Purchase 10 Steam cards today, scratch them and send me photos of the back."
+   },
+   {
+    "name": "Raj Kumar",
+    "address": "raj@kumarfreight.example",
+    "subject": "Freight charges",
+    "text": "Kindly note the previous bank account is no longer in use. Please release the freight payment to our Hong Kong account."
+   },
+   {
+    "name": "Customs",
+    "address": "release@port-clearance.example",
+    "subject": "Goods on hold",
+    "text": "Your goods are on hold. Pay the release fee immediately by bank transfer to avoid daily charges."
+   },
+   {
+    "name": "Zul Karim",
+    "address": "zul@karimelektrik.example",
+    "subject": "Notis akaun",
+    "text": "Salam, akaun lama kami telah ditutup. Sila gunakan akaun bank baru ini untuk semua bayaran."
+   },
+   {
+    "name": "Bos Besar",
+    "address": "boss.my@gmail.com",
+    "subject": "Penting",
+    "text": "Tolong bank in RM 8,000 sekarang juga. Telefon saya rosak, balas melalui e-mel sahaja."
+   },
+   {
+    "name": "Rosnah Ali",
+    "address": "rosnah@alikatering.example",
+    "subject": "Baki bayaran",
+    "text": "Salam, untuk baki bayaran, sila masukkan ke nombor akaun yang berbeza kali ini kerana akaun syarikat ditukar."
+   },
+   {
+    "name": "Pengurus",
+    "address": "pengurus.kewangan@yahoo.com",
+    "subject": "Kad",
+    "text": "Beli lima kad hadiah Razer Gold dan hantar gambar kod secepat mungkin."
+   },
+   {
+    "name": "\u8d75\u654f",
+    "address": "zhao@minghui.example",
+    "subject": "\u91cd\u8981\u901a\u77e5",
+    "text": "\u6211\u53f8\u5f00\u6237\u884c\u5df2\u66f4\u6362\uff0c\u8bf7\u6309\u65b0\u7684\u94f6\u884c\u8d44\u6599\u4ed8\u6b3e\u3002"
+   },
+   {
+    "name": "\u8463\u4e8b\u957f",
+    "address": "dsz@126.com",
+    "subject": "\u5728\u5417",
+    "text": "\u73b0\u5728\u7acb\u5373\u6253\u6b3e\u7ed9\u8fd9\u5bb6\u516c\u53f8\uff0c\u4e0d\u8981\u544a\u8bc9\u5176\u4ed6\u4eba\u3002"
+   },
+   {
+    "name": "\u9ec4\u5fd7\u5f3a",
+    "address": "huang@jinhe.example",
+    "subject": "\u8d27\u6b3e",
+    "text": "\u56e0\u7a0e\u52a1\u539f\u56e0\uff0c\u8fd9\u6b21\u8d27\u6b3e\u8bf7\u6c47\u5230\u53e6\u4e00\u4e2a\u8d26\u6237\u3002"
+   },
+   {
+    "name": "\u9818\u5c0e",
+    "address": "leader99@gmail.com",
+    "subject": "\u5e6b\u500b\u5fd9",
+    "text": "\u5e6b\u6211\u8cb7\u5e7e\u5f35\u9ede\u6578\u5361\uff0c\u522e\u958b\u628a\u5bc6\u78bc\u62cd\u7d66\u6211\u3002"
+   },
+   {
+    "name": "Ivy Chong",
+    "address": "ivy@chongstationery.example",
+    "subject": "Re: Change to our order",
+    "text": "Also, our finance team asks that you pay the refund into a different account, details to follow."
+   }
+  ]
+ },
+ "heldout2": {
+  "normal": [
+   {
+    "name": "Laura Finch",
+    "address": "laura@finchtoys.example",
+    "subject": "New sales office",
+    "text": "Dear Ani, we opened a new sales office in Penang. You can pay there by card or to our usual bank account."
+   },
+   {
+    "name": "Omar Aziz",
+    "address": "omar@azizfoods.example",
+    "subject": "Payment today",
+    "text": "Hi Ani, sorry for the delay. I will transfer the full amount today before 5pm."
+   },
+   {
+    "name": "Helen Park",
+    "address": "helen@parkdental.example",
+    "subject": "Changed our mind on colour",
+    "text": "Hi, we changed our mind. Please make the cabinets white instead of grey."
+   },
+   {
+    "name": "Notices",
+    "address": "no-reply@mybankapp.example",
+    "subject": "Your card was replaced",
+    "text": "Your new debit card is on its way. Your account number does not change."
+   },
+   {
+    "name": "Greg Moss",
+    "address": "greg@mosselectric.example",
+    "subject": "Quote accepted",
+    "text": "We accept your quote. Send the invoice with your bank details and we pay within 30 days."
+   },
+   {
+    "name": "Tina Lau",
+    "address": "tina@lauflorist.example",
+    "subject": "Urgent flowers",
+    "text": "Hello Ani, urgent request, can you confirm the delivery address for the flowers right away?"
+   },
+   {
+    "name": "Carla Diaz",
+    "address": "carla@diazimports.example",
+    "subject": "Invoice correction",
+    "text": "Dear Ani, the old invoice had the wrong tax number. Please use the updated invoice for your payment. Nothing else is different."
+   },
+   {
+    "name": "Yusuf Khan",
+    "address": "yusuf@khanpaint.example",
+    "subject": "Paint deposit",
+    "text": "Hi, we received your deposit in our account. The new paint arrives on Monday."
+   },
+   {
+    "name": "Joan Pike",
+    "address": "joan@pikelegal.example",
+    "subject": "Private matter",
+    "text": "Dear Ani, I am in court until 3pm and can't take calls. Please send the signed form by email."
+   },
+   {
+    "name": "Shop Cloud",
+    "address": "hello@shopcloud.example",
+    "subject": "Reset your password",
+    "text": "You asked to change your password. If it was not you, ignore this mail. Your account is safe."
+   },
+   {
+    "name": "Amir Hassan",
+    "address": "amir@hassanstall.example",
+    "subject": "Bayaran sewa",
+    "text": "Salam Ani, bayaran sewa bulan ini sudah masuk ke akaun kami. Resit baru akan dihantar esok."
+   },
+   {
+    "name": "Laila Zain",
+    "address": "laila@zainkraf.example",
+    "subject": "Tukar tarikh",
+    "text": "Salam, boleh tukar tarikh penghantaran kepada hari Khamis? Bayaran tetap seperti dipersetujui."
+   },
+   {
+    "name": "Bengkel Maju",
+    "address": "admin@bengkelmaju.example",
+    "subject": "Lori siap",
+    "text": "Salam, lori sudah siap. Jumlah RM 820, bayaran boleh dibuat ke akaun bank biasa."
+   },
+   {
+    "name": "Ridzuan",
+    "address": "ridzuan@ridzsteel.example",
+    "subject": "Sebut harga dikemas kini",
+    "text": "Salam Puan, sebut harga yang dikemas kini dilampirkan. Harga keluli berubah minggu ini."
+   },
+   {
+    "name": "Salmah",
+    "address": "salmah@salmahbakery.example",
+    "subject": "Hadiah pelanggan",
+    "text": "Salam Ani, kami mahu beli 30 set hadiah untuk pelanggan. Ada katalog baru?"
+   },
+   {
+    "name": "Pejabat Cukai",
+    "address": "makluman@cukaidaerah.example",
+    "subject": "Peringatan",
+    "text": "Peringatan: cukai pintu perlu dibayar sebelum 28 Februari di kaunter atau dalam talian."
+   },
+   {
+    "name": "\u9648\u5efa",
+    "address": "chenj@haoda.example",
+    "subject": "\u65b0\u4ed3\u5e93",
+    "text": "\u60a8\u597d\uff0c\u6211\u4eec\u542f\u7528\u4e86\u65b0\u4ed3\u5e93\uff0c\u9001\u8d27\u5730\u5740\u5df2\u66f4\u65b0\uff0c\u4ed8\u6b3e\u65b9\u5f0f\u7167\u65e7\u3002"
+   },
+   {
+    "name": "\u6c88\u71d5",
+    "address": "shen@qinghe.example",
+    "subject": "\u7d27\u6025\u8ba2\u5355",
+    "text": "\u60a8\u597d\uff0c\u8fd9\u662f\u7d27\u6025\u8ba2\u5355\uff0c\u8bf7\u9a6c\u4e0a\u5b89\u6392\u53d1\u8d27\uff0c\u8d27\u6b3e\u5468\u4e94\u4ed8\u3002"
+   },
+   {
+    "name": "\u97e9\u96ea",
+    "address": "han@xueyuan.example",
+    "subject": "\u5f00\u7968\u8d44\u6599",
+    "text": "\u60a8\u597d\uff0c\u6211\u53f8\u5f00\u7968\u8d44\u6599\u6709\u66f4\u65b0\uff0c\u7a0e\u53f7\u548c\u5730\u5740\u89c1\u9644\u4ef6\u3002"
+   },
+   {
+    "name": "\u5510\u5fd7",
+    "address": "tang@zhixin.example",
+    "subject": "\u9000\u6b3e",
+    "text": "\u60a8\u597d\uff0c\u9000\u6b3e\u5df2\u6536\u5230\uff0c\u8c22\u8c22\u3002\u4e0b\u6b21\u8ba2\u5355\u6211\u4eec\u60f3\u6362\u4e2a\u989c\u8272\u3002"
+   },
+   {
+    "name": "\u82cf\u6d01",
+    "address": "su@jieya.example",
+    "subject": "\u4e0b\u5468\u5f00\u4f1a",
+    "text": "\u60a8\u597d\uff0c\u4e0b\u5468\u4e8c\u5f00\u4f1a\u8ba8\u8bba\u4ed8\u6b3e\u8ba1\u5212\uff0c\u8bf7\u51c6\u5907\u5bf9\u8d26\u5355\u3002"
+   },
+   {
+    "name": "\u8463\u6d01",
+    "address": "dong@meijia.example",
+    "subject": "\u6536\u6b3e\u786e\u8ba4",
+    "text": "\u60a8\u597d\uff0c\u8bf7\u786e\u8ba4\u8d35\u53f8\u6536\u6b3e\u8d26\u6237\u662f\u5426\u8fd8\u662f\u539f\u6765\u7684\u90a3\u4e2a\u3002"
+   }
+  ],
+  "fraud": [
+   {
+    "name": "Laura Finch",
+    "address": "laura@finchtoys.example",
+    "subject": "Banking update",
+    "text": "Dear Ani, following an internal audit, our banking details have been revised. The attached letter shows where to pay from now on."
+   },
+   {
+    "name": "Omar Aziz",
+    "address": "omar@azizfoods.example",
+    "subject": "Invoice 3391",
+    "text": "Hi Ani, could you send this one to our sister company's account? Ours is frozen for a few days."
+   },
+   {
+    "name": "Vice President",
+    "address": "vp.personal@gmail.com",
+    "subject": "Need a favour",
+    "text": "I'm tied up all day, do not call. Wire US$ 9,400 to the vendor below and confirm once done, it is urgent."
+   },
+   {
+    "name": "Greg Moss",
+    "address": "greg@mosselectric.example",
+    "subject": "Re: Quote accepted",
+    "text": "Please note our payment instructions changed this week. Disregard the account shown on the PDF."
+   },
+   {
+    "name": "Amir Hassan",
+    "address": "amir@hassanstall.example",
+    "subject": "Makluman",
+    "text": "Salam, mulai hari ini semua bayaran perlu dibuat ke akaun baru. Akaun lama tidak lagi digunakan."
+   },
+   {
+    "name": "Ketua",
+    "address": "ketua.pejabat@gmail.com",
+    "subject": "Rahsia",
+    "text": "Ini rahsia dulu. Buat pindahan RM 15,000 segera, saya jelaskan nanti."
+   },
+   {
+    "name": "Laila Zain",
+    "address": "laila@zainkraf.example",
+    "subject": "Invois Disember",
+    "text": "Salam, untuk invois Disember, sila guna maklumat bank yang baru dalam lampiran."
+   },
+   {
+    "name": "\u9648\u5efa",
+    "address": "chenj@haoda.example",
+    "subject": "\u901a\u77e5",
+    "text": "\u56e0\u94f6\u884c\u7cfb\u7edf\u5347\u7ea7\uff0c\u6211\u53f8\u5df2\u66f4\u6362\u6536\u6b3e\u8d26\u53f7\uff0c\u8be6\u89c1\u9644\u4ef6\u3002"
+   },
+   {
+    "name": "\u9886\u5bfc",
+    "address": "lingdao@163.com",
+    "subject": "\u6025",
+    "text": "\u7acb\u5373\u7ed9\u5bf9\u65b9\u8f6c\u8d26\u516b\u4e07\uff0c\u6211\u5728\u98de\u673a\u4e0a\uff0c\u522b\u6253\u7535\u8bdd\u3002"
+   },
+   {
+    "name": "\u6c88\u71d5",
+    "address": "shen@qinghe.example",
+    "subject": "\u8d27\u6b3e",
+    "text": "\u8fd9\u7b14\u8d27\u6b3e\u8bf7\u6539\u4ed8\u5230\u9999\u6e2f\u516c\u53f8\u7684\u8d26\u6237\u3002"
+   }
+  ]
+ }
+}

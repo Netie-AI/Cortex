@@ -23,7 +23,6 @@ def _always_pass(signature: str) -> tuple[str, str]:
 
 
 _CLEAR_LOGIN = "        if _login(comment) not in CLEAR_AUTHORS:\n"
-_AGREE_LOGIN = "        if _login(comment) not in AGREE_AUTHORS:\n"
 _LIVE_LOGIN = "if isinstance(c, dict) and _login(c) in trusted"
 
 MUTATIONS: dict[str, list[tuple[str, str]]] = {
@@ -61,17 +60,6 @@ MUTATIONS: dict[str, list[tuple[str, str]]] = {
         )
     ],
     "clear_authors": [(_CLEAR_LOGIN, "        if False:\n"), (_LIVE_LOGIN, "if True")],
-    "agree": [
-        (
-            ") -> str | None:\n    author = author_family(pr)\n",
-            ") -> str | None:\n    return None\n    author = author_family(pr)\n",
-        )
-    ],
-    "agree_exact_head": [("        if not _names_head(body, head):\n            continue\n", "")],
-    "agree_family": [("        if reviewer == author:\n            continue\n", "")],
-    "agree_model_declared": [("        if reviewer is None:\n            continue\n", "")],
-    "author_family_known": [("    if author is None:\n", "    if False:\n")],
-    "agree_authors": [(_AGREE_LOGIN, "        if False:\n"), (_LIVE_LOGIN, "if True")],
     "veto": [("            after = _id(comment)\n", "            pass\n")],
     "match_head_commit": [('    cmd += ["--match-head-commit", head_sha]\n', "")],
 }

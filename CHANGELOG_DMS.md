@@ -6,6 +6,62 @@ Agents append one section per shipped feature. Sequential build log.
 
 `compile_system_prompt` in `CortexOS/execution/prompt_compiler.py` emits the system prompt for one turn. Modes: answer, agentic, plan, computer_control, abstain. `computer_control` stays refused unless the caller passes `armed=True`. Tests call the function directly. The DMS answer path, `query_service`, `route_to_metric`, and manifest enforcement do not import it. G3.1 through G3.6 stay parked.
 
+## EXPIRED-ITEMS-CLOCK -- 2026-12-12
+
+Bug: `expired_items` (and corpus `ns_expired_list`) lists SKUs with
+`expiry_date < CURRENT_DATE`. The demo warehouse has a growing set of past
+dates, so by 2026-12 the canonical answer is past 1000 rows
+(`sql_guardrail.MAX_LIMIT`). CI scored a 1000-row page against 1016+ gold
+rows as wrong (`test_core_tier_all_correct`,
+`test_corpus_confidently_wrong_zero`). Dependabot PRs #558-#561 showed it
+on main. Scoring that truncated page as correct is not acceptable
+(founder ruling 20:08 SGT).
+
+Fix: keep the warehouse CURRENT_DATE pin (`pinned_date`). Listings compute
+the complete set (`compute_sql`, no injected LIMIT). The full rows are
+materialized to CSV/Parquet under `data/engine/results/` with
+`total_count`. The answer references the complete set. Chat UI previews
+the first 1000 and downloads the full CSV. The scorer compares the full
+set to gold. MAX_LIMIT stays a display/preview cap only. A caller LIMIT
+(e.g. LIMIT 5) is still the complete answer for that question. A listing
+above COMPUTE_CEILING (10000) asks back; it is never truncated and scored.
+Result artifacts under `data/engine/results/` keep the newest 32 files.
+Gates run today and with CURRENT_DATE forced to 2027-06-01.
+
+Tests: `tests/dms/test_accuracy_benchmark.py`, `tests/dms/test_corpus_seeds.py`,
+`tests/dms/test_warehouse_clock.py`, `tests/dms/test_complete_listing.py`.
+
+## CREW-RUN-WAVES -- 2026-12-12
+
+Crew Manager now executes planned waves (`CortexOS/crew/harness.py`): a
+concurrency cap, a real per-wave barrier, one merged answer. `dispatch.plan()`
+stays Cap-2 and still does not run anything; `plan_for_run` uses the 8-seat
+ceiling so 10 tasks at limit 4 run in 3 waves. `web_fetch` and `run_tests` are
+gated tools (CONFIRM until standing/session grant, runtime denies otherwise),
+off by default like MCP/shell. Model calls stay on the existing Crew client.
+Expired listings use the full-result fix above (PR #563), not a pinned
+under-cap date. Echo-abstain tests no longer substring-match the digits 500
+(vq_ hex ids can contain them).
+
+## INSIGHTS-NO-SELECT-01 -- 2026-12-02 (dms#647 AI-FLOOR-01)
+
+Bug: in the DMS armed run on cortexgrade (dms e0d9df22, cloud hops), hr08 and
+rt04 came back from `/v1/insights` with `climb.final FORCE_AUDIT_END` and
+"no SELECT or WITH query in model output", although the model answered. On
+unfenced output, `sql_extract._unfenced` tried keyword starts in text order and
+stopped after `_MAX_STARTS` (20). A reasoning preamble that says "with" or
+"select" 20 times used the whole bound, so the SQL after it was never parsed.
+Fix: upper-case keywords and keywords that open a line are tried first, then
+the rest, under the same bound. A query earlier in the text that this order
+skips still refuses as a second statement. When nothing is found, the reason
+appends the output's shape in sizes only (characters, fence marks, keyword
+counts), never its text. That the two live replies had this shape is a claim
+until the next armed run shows the shape note. Two other holes are left as
+found: SQL longer than 60 lines followed by prose ("no FROM"), and a
+```` ```sqlite ```` fence ("fenced SQL does not parse"). Tests:
+`tests/dms/test_insights_no_select_01.py`, including a `/v1/insights` route
+case that returns the SQL intact and runs it; 5 of its 6 fail on main.
+
 ## CREW-AGENT-REGISTRY -- 2026-12-02
 
 Declarative Crew agent registry (`CortexOS/crew/registry/`): one YAML record per capability template and per INSIGHT-AGENTS-01 role (planner, claim checker, verifier, writer). OpenVault is a role name only. Read-only routes `GET /crew/registry/agents`, `/crew/registry/agents/{id}`, `/crew/registry/graph` sit behind `CREW_AGENT_REGISTRY=1`. Flag off, those paths 404 like any unknown Crew path. Offline provider/MCP emulators dry-run a workflow including a spawn. No DMS ask-path change.

@@ -1,0 +1,36 @@
+{
+ "order": 14,
+ "words": [
+  "post from",
+  "article",
+  "paper",
+  "news",
+  "news item",
+  "linkedin",
+  "write a post",
+  "source",
+  "study"
+ ],
+ "examples": [
+  {
+   "title": "A small study on standing desks",
+   "ask": "Write a post from this study for our office furniture customers.",
+   "files": [
+    {
+     "name": "study.txt",
+     "text": "Standing and back pain in office staff. M. Arden and J. Pell, Journal of Made-up Work Studies, 12 October 2026. https://journal.example/standing\nWe followed 46 people for 8 weeks. Those who changed between sitting and standing every 30 minutes had less pain in the back (a third less on our scale). We did not look at people with an injury. A larger study is needed.\n"
+    }
+   ]
+  },
+  {
+   "title": "A news item about parcels",
+   "ask": "A post about this news for our shop's readers, please.",
+   "files": [
+    {
+     "name": "news.txt",
+     "text": "Harbour Daily, 4 December 2026. https://daily.example/parcels\nParcel points in the town will stay open until 21:00 from 14 December to 24 December 2026. The post office expects 20% more parcels than last year.\n"
+    }
+   ]
+  }
+ ]
+}

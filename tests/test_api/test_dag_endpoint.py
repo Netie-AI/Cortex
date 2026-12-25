@@ -38,8 +38,7 @@ def test_judged_node_end_to_end_via_test_client(monkeypatch):
     with TestClient(app) as client:
         stub = StubAdapter()
         app.state.model_router = ModelRouter(
-            adapter_registry={"anthropic": stub, "openai": stub, "self_hosted": stub},
-            provider_aliases={BIG_API_PLACEHOLDER: "anthropic"},
+            adapter_registry={"freeroute": stub},
         )
         r = client.post(
             "/run",
@@ -70,8 +69,7 @@ def test_run_cost_endpoint_returns_total_and_records(monkeypatch):
     with TestClient(app) as client:
         stub = StubAdapter()
         app.state.model_router = ModelRouter(
-            adapter_registry={"anthropic": stub, "openai": stub, "self_hosted": stub},
-            provider_aliases={BIG_API_PLACEHOLDER: "anthropic"},
+            adapter_registry={"freeroute": stub},
         )
         dag = {
             "version": "2.0",

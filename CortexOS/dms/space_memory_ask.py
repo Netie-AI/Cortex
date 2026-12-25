@@ -66,10 +66,11 @@ def try_solution_reuse(
         gate = run_gate(sql, semantic)
         if not gate.passed or not gate.safe_sql:
             raise SqlGateAbstain("reused SQL failed the gate", violations=list(gate.violations))
-        from CortexOS.dms.sql_guardrail import apply_page_tiebreak
+        from CortexOS.dms.sql_guardrail import apply_page_tiebreak, executable_sql
         from CortexOS.execution.submit import execute_count
 
-        served = apply_page_tiebreak(gate.safe_sql, semantic, execute_count(grant, gate.safe_sql))
+        compute = executable_sql(gate) or gate.safe_sql
+        served = apply_page_tiebreak(compute, semantic, execute_count(grant, compute))
         rows, _, _ = execute_sql(grant, served)
         return rows
 
