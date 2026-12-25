@@ -126,4 +126,4 @@ body[data-edition="personal"] a[href="#/calendar/pages"] { display: none; }
   .rail a { font-size: 11px; }
 }
 /* never over the place where a person writes: beside a chat the card stands at the top */
-body.has-dock .remind, body[data-page="messages"] .remind, body:has(.sk-foot, .talk__row) .remind { top: calc(64px + env(safe-area-inset-top)); bottom: auto; }
+body.has-dock .remind, body[data-page="messages"] .remind, body:has(.sk-foot, .talk__row, .jb-foot:not([hidden]), .jb-p__say:not([hidden])) .remind { top: calc(64px + env(safe-area-inset-top)); bottom: auto; }

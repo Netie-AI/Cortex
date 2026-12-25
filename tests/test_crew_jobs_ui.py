@@ -1,0 +1,1037 @@
+"""The pages of Jobs in a real browser: the list and the board, a plan, a job that runs, its result, and what a phone does.
+
+The jobs are made up (``tests/crew_jobs_fake.py``), the rest is the real app with sign-in. The first tests hold the made-up
+server to ``docs/JOBS.md``, so that a page that works here works with the engine. The clock of the jobs stands still and is
+moved by the test, so nothing here waits for time to pass. CI fails when a test of this file is skipped.
+"""
+
+from __future__ import annotations
+
+import copy
+import os
+import re
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.crew_jobs_fake import (
+    CAN,
+    CHECK,
+    FILE,
+    JOB,
+    LONG,
+    NOT_ON_A_CARD,
+    NOTE,
+    STATES,
+    STEP,
+    TRY,
+    Jobs,
+    crowd,
+    mount,
+    wrong,
+)
+from tests.crew_whole import Whole
+
+DOC = Path(__file__).parent.parent / "docs" / "JOBS.md"
+SHOTS = os.environ.get("CREW_TEST_SHOTS", "")
+PHONE: dict[str, Any] = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 2, "is_mobile": True, "has_touch": True}
+SHORT: dict[str, Any] = {**PHONE, "viewport": {"width": 390, "height": 640}}
+TABLET: dict[str, Any] = {"viewport": {"width": 820, "height": 1180}, "has_touch": True}
+LAPTOP: dict[str, Any] = {"viewport": {"width": 1440, "height": 900}}
+
+
+class World:
+    """One company with an owner and a viewer, and one job in each state. ``fresh`` puts the jobs back for the next test."""
+
+    def __init__(self, folder: Path, patch: pytest.MonkeyPatch, **env: str) -> None:
+        self.whole = Whole(folder, patch, signed=True, **env)
+        self.jobs: Jobs = mount(self.whole.app, still=True, personal=env.get("CREW_EDITION") == "personal")
+        self.made = self.jobs.made
+        self._first = copy.deepcopy(self.jobs.rows)
+        self._served = self.whole.serve()
+        self.base = self._served.__enter__()
+        self.owner = self.whole.owner()
+        assert self.owner.post("/crew/signin/before").status_code == 200  # what was private before sign-in, so that no bar offers it
+        self.viewer = self.whole.join(self.owner, "Vic Viewer", "viewer")
+        who = self.viewer.get("/crew/signin/me").json()["person"]["id"]  # jobs have amounts in them: closed until an owner opens them
+        assert self.owner.patch(f"/crew/signin/people/{who}", json={"money": True}).status_code == 200
+
+    def fresh(self) -> None:
+        with self.jobs.lock:
+            self.jobs.rows = copy.deepcopy(self._first)
+            self.jobs.calls.clear()
+            self.jobs.shift = 0.0
+
+    def row(self, job_id: str) -> dict[str, Any]:
+        return self.jobs.rows[job_id]
+
+    def sent(self, name: str) -> list[Any]:
+        """What the pages sent under this name, in order."""
+        return [sent for what, _id, sent in list(self.jobs.calls) if what == name]
+
+    def close(self) -> None:
+        self.jobs.over.set()
+        self._served.__exit__(None, None, None)
+        self.whole.close()
+
+
+class Screen:
+    """A browser window of one person."""
+
+    def __init__(self, world: World, browser: Any, who: Any = None, size: dict[str, Any] | None = None, **more: Any) -> None:
+        self.world, self.jobs, self.wrong, self.may_fail = world, world.jobs, [], False
+        self.window = browser.new_context(**{**(size or LAPTOP), "reduced_motion": "reduce", **more})
+        self.window.set_default_timeout(8000)
+        self.window.add_cookies([{"name": c.name, "value": c.value, "url": world.base} for c in (who or world.owner).cookies.jar])
+        self.page = self.window.new_page()
+        self.page.on("pageerror", lambda e: self.wrong.append(str(e)))
+        self.page.on("console", lambda m: self.wrong.append(m.text) if m.type == "error" else None)
+
+    def go(self, route: str, wait: str = ".jb-card") -> Any:
+        self.page.goto(f"{self.world.base}/app#/{route}")
+        self.page.wait_for_selector(wait)
+        return self.page
+
+    def job(self, name: str, wait: str = ".page--job .jb-title", step: str = "") -> Any:
+        return self.go(f"jobs/{getattr(self.world.made, name)}{'/' + step if step else ''}", wait)
+
+    def until(self, js: str, arg: Any = None) -> None:
+        self.page.wait_for_function(js, arg=arg)
+
+    def texts(self, selector: str) -> list[str]:
+        return self.page.eval_on_selector_all(selector, "xs => xs.filter((x) => x.offsetParent).map((x) => x.innerText.trim())")
+
+    def shot(self, name: str) -> None:
+        if SHOTS:
+            self.page.screenshot(path=str(Path(SHOTS) / f"{name}.png"))
+
+
+@pytest.fixture(scope="module")
+def browser() -> Iterator[Any]:
+    sync = pytest.importorskip("playwright.sync_api")
+    with sync.sync_playwright() as pw:
+        try:
+            own = Path("/opt/pw-browsers/chromium")
+            made = pw.chromium.launch(executable_path=str(own) if own.exists() else None, args=["--no-sandbox", "--no-proxy-server"])
+        except sync.Error as exc:
+            pytest.skip(f"no Chromium here: {str(exc)[:80]}")
+        yield made
+        made.close()
+
+
+@pytest.fixture(scope="module")
+def shared(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
+    with pytest.MonkeyPatch.context() as patch:
+        made = World(tmp_path_factory.mktemp("jobs"), patch)
+        yield made
+        made.close()
+
+
+@pytest.fixture
+def world(shared: World) -> World:
+    shared.fresh()
+    return shared
+
+
+@pytest.fixture
+def open_(world: World, browser: Any) -> Iterator[Callable[..., Screen]]:
+    """Opens windows, closes them after the test, and says so when a page had an error."""
+    made: list[Screen] = []
+
+    def one(**more: Any) -> Screen:
+        made.append(Screen(world, browser, **more))
+        return made[-1]
+
+    yield one
+    for s in made:
+        s.window.close()
+    assert not [w for s in made if not s.may_fail for w in s.wrong]
+
+
+# -- the made-up server is the contract ---------------------------------------------------
+
+
+def shape(name: str) -> set[str]:
+    """The names a thing has in the contract, read from the block of ``docs/JOBS.md`` that draws it."""
+    text = DOC.read_text(encoding="utf-8")
+    block = text[text.index("\nJob = {") + 1 :].split("```")[0]
+    lines = [re.split(r"\s{4,}", line.strip())[0] for line in block.splitlines() if not line.startswith("     ")]  # the rest of a line explains
+    body = re.sub(r'"[^"]*"', "", " ".join(lines)).split(f"{name} = {{", 1)[1]
+    depth, item, out = 0, "", set()
+    for c in body:
+        if depth == 0 and c in ",}":
+            out |= set(item.split(":")[0].strip().split("|"))
+            item = ""
+            if c == "}":
+                break
+            continue
+        depth += {"{": 1, "[": 1, "}": -1, "]": -1}.get(c, 0)
+        item += c
+    return out - {""}
+
+
+def test_the_names_of_the_contract_are_the_names_of_the_fake() -> None:
+    assert shape("Job") == JOB
+    assert shape("Step") == STEP
+    assert shape("Check") == CHECK
+    assert shape("File") == FILE | {"path", "url"}
+    text = DOC.read_text(encoding="utf-8")
+    for inner, have in ((r"can: \{([^}]*)\}", CAN), (r"notes: \[\{([^}]*)\}\]\n", NOTE), (r"tries: \[\{(.*?)\}\],\n", TRY)):
+        got = re.search(inner, text)
+        assert got and {x.split(":")[0].strip() for x in got[1].split(",")} == have, inner
+    assert "without `did`, `brief`, `tries` and `notes`" in text and NOT_ON_A_CARD == {"did", "brief", "tries", "notes"}
+    assert [s for s in STATES if f"| `{s}` |" not in text] == []
+
+
+def test_every_answer_of_the_fake_fits_the_contract(world: World) -> None:
+    jobs = world.owner.get("/crew/jobs").json()
+    assert set(jobs) == {"jobs", "counts", "read_at"} and sum(jobs["counts"].values()) == len(jobs["jobs"]) == len(world.jobs.rows) - 1  # one is private
+    for card in jobs["jobs"]:
+        assert wrong(card, card=True) == [], card["title"]
+        assert wrong(world.owner.get(f"/crew/jobs/{card['id']}").json()) == [], card["title"]
+    assert set(world.owner.get("/crew/jobs/next").json()) == {"ref", "title", "kind", "open"}
+    private = world.made.own
+    assert world.owner.get(f"/crew/jobs/{private}").status_code == 404
+    # and it says so when something is missing or too much
+    one = world.owner.get(f"/crew/jobs/{world.made.month}").json()
+    del one["steps"][0]["picked"]
+    one["cost"]["money"] = 3
+    assert len(wrong(one)) == 2
+
+
+# -- everything in flight -------------------------------------------------------------------
+
+GROUPS = """xs => xs.filter((g) => !g.hidden && g.querySelector('h2')).map((g) => [g.querySelector('h2').firstChild.textContent, [...g.querySelectorAll('.jb-card__t')].map((a) => a.textContent)])"""
+
+
+def test_the_list_begins_with_what_needs_this_person(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.go("jobs")
+    assert page.eval_on_selector_all(".jb-group", GROUPS) == [
+        ["Needs you", ["Price list for 2027", "Reply to the open customer questions", "What the port charges in 2027", "Read the old invoices", "Compare tile prices with three suppliers"]],
+        ["Working", ["Close November for the shop", LONG[:80]]],
+        ["Ready", ["Slides for Monday's sales meeting", "A line for the new shop window"]],
+        ["Done", ["A list of all suppliers", "The safety sheet in Malay"]],
+    ]  # the longest wait first, what is over the other way round, and the private job of somebody else is not here
+    # one line each, and the one thing to press in that state
+    lines = dict(zip(s.texts(".jb-card__t"), page.eval_on_selector_all(".jb-card", "xs => xs.map((x) => [x.querySelector('.jb-card__now').textContent, x.querySelector('.jb-card__d').textContent])"), strict=True))
+    assert lines["Price list for 2027"] == ["Seven tiles have no supplier price, so their new price is a guess.", "Answer"]
+    assert lines["Reply to the open customer questions"] == ["Which price list counts for Harbour Lane?", "Answer"]
+    assert lines["Compare tile prices with three suppliers"] == ["Our own prices and prices of the three, then one table, side by side, then a letter to our supplier", "Start"]
+    assert lines["Close November for the shop"] == ["Stock Checker is comparing each product with its level", ""]
+    assert lines["Slides for Monday's sales meeting"] == ["Checked, 12 figures, 2 files", "Look"]
+    assert lines["Read the old invoices"] == ["scan-04.pdf could not be read. It is a picture without words.", "Try again"]
+    assert lines["The safety sheet in Malay"] == ["keselamatan.md", ""] and lines["A list of all suppliers"] == ["What was made is kept", "Go on"]
+    # the steps as marks: a ground under what runs at the same time, and words for who listens
+    month = page.locator(".jb-card", has_text="Close November for the shop")
+    assert month.locator(".jb-line__w").evaluate_all("xs => xs.map((w) => [w.className.includes('is-many'), [...w.children].map((m) => m.dataset.st)])") == [[True, ["done", "working", "checking"]], [False, ["waiting"]]]
+    assert month.locator(".jb-line").get_attribute("aria-label") == "4 steps: 1 done, 1 working, 1 checking, 1 waiting"
+    assert month.locator(".jb-faces").get_attribute("aria-label") == "Sales Reader, Stock Checker, Writer and Office Manager"
+    assert {name for name, _id, _sent in world.jobs.calls} == {"list"}, "looking changed something"
+
+
+def test_the_box_plans_and_never_starts(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.go("jobs")
+    page.fill('[data-k="jb-goal"]', "Close December for me")
+    page.set_input_files('.jb-box input[type="file"]', [{"name": "sales.csv", "mimeType": "text/csv", "buffer": b"month,total\nDec,1\n"}, {"name": "wrong.csv", "mimeType": "text/csv", "buffer": b"x\n"}])
+    page.click('.jb-box__f button:has-text("wrong.csv")')
+    page.click('.jb-seg button[value="race"]')
+    assert page.inner_text(".jb-box__h") == "Two or three try. The best is picked."
+    page.click('.jb-seg button[value="team"]')
+    page.click(".jb-box .btn--main")
+    page.wait_for_selector(".page--job .is-coming")
+    [sent] = world.sent("make")
+    assert {k: sent[k] for k in ("goal", "mode", "start", "room", "about")} == {"goal": "Close December for me", "mode": "team", "start": False, "room": "", "about": ""}
+    assert [f["name"] for f in sent["files"]] == ["sales.csv"] and sent["files"][0]["url"].startswith("/crew/")
+    assert "Netie writes the plan. Nothing has started." in page.inner_text(".jb-lead")
+    world.jobs.run(4)
+    page.wait_for_selector(".jb-st__t")
+    assert s.texts(".jb-st__t") == ["Read what is there", "Work out the numbers", "Write it on one page"] and page.inner_text(".jb-start") == "Start"
+    assert not world.sent("start") and "sales.csv" in page.inner_text(".jb-about")
+    page.go_back()
+    page.wait_for_selector(".jb-card")
+    assert page.input_value('[data-k="jb-goal"]') == "", "what was sent is still in the box"
+    page.press('[data-k="jb-goal"]', "Enter")  # nothing in it: nothing is sent
+    assert len(world.sent("make")) == 1
+
+
+def test_words_stay_in_the_box_until_they_are_sent(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.go("jobs")
+    page.fill('[data-k="jb-goal"]', "Something long that I am in the middle of")
+    page.click(".jb-card__t >> nth=0")
+    page.wait_for_selector(".page--job")
+    page.go_back()
+    page.wait_for_selector(".jb-card")
+    assert page.input_value('[data-k="jb-goal"]') == "Something long that I am in the middle of"
+    s.may_fail = True
+    page.route("**/crew/jobs", lambda r: r.fulfill(status=422, json={"detail": "Say what needs doing."}) if r.request.method == "POST" else r.continue_())
+    page.click(".jb-box .btn--main")
+    page.wait_for_selector("#said:has-text('Say what needs doing.')")
+    assert page.input_value('[data-k="jb-goal"]') == "Something long that I am in the middle of" and page.locator(".jb-box .btn--main").is_enabled()
+
+
+def test_the_starters_fill_the_box_and_start_nothing(world: World, open_: Any) -> None:
+    world.jobs.rows.clear()
+    s = open_()
+    page = s.go("jobs", ".ms-ideas")
+    ideas = s.texts(".ms-ideas button")
+    assert len(ideas) == 4 and "Close the month: sales, stock, late payers" in ideas
+    assert page.locator(".jb-find").is_hidden() and page.locator(".jb-seg.only-wide").is_hidden()
+    page.click(".ms-ideas button >> nth=1")
+    s.until("() => document.activeElement.dataset.k === 'jb-goal'")
+    assert page.input_value('[data-k="jb-goal"]') == ideas[1] and not world.sent("make")
+    viewer = open_(who=world.viewer)
+    page = viewer.go("jobs", ".blank")
+    assert "No jobs yet" in page.inner_text(".page__in") and page.locator(".jb-box, .ms-ideas").count() == 0
+
+
+def test_an_address_from_another_app_fills_the_box_only(world: World, open_: Any) -> None:
+    s = open_()
+    ref = "https://netie.example:8090/spaces/shop?a=1"
+    page = s.go(f"jobs?new=Look%20at%20this%20%3Cb%3Efigure%3C/b%3E&from=dms&ref={ref.replace('?', '%3F').replace('=', '%3D')}", ".jb-box__w a")
+    assert page.input_value('[data-k="jb-goal"]') == "Look at this <b>figure</b>"
+    assert page.inner_text(".jb-box__w").startswith("From DMS")
+    assert page.get_attribute(".jb-box__w a", "href") == ref and page.get_attribute(".jb-box__w a", "rel") == "noopener noreferrer"
+    assert page.evaluate("location.hash") == "#/jobs" and not world.sent("make")
+    for bad in ("from=dms&ref=https://evil.example/x", "from=nobody&ref=https://netie.example:8090/", "from=dms&ref=javascript:alert(1)", "from=dms&ref=https://a:b@netie.example:8090/", "from=crew&ref=https://netie.example:8806/app"):
+        page.evaluate("(h) => { location.hash = h; }", f"#/jobs?new=Other&{bad}")
+        s.until("() => document.querySelector('[data-k=jb-goal]').value === 'Other' && location.hash === '#/jobs'")
+        page.wait_for_timeout(120)
+        assert page.locator(".jb-box__w a").count() == 0, bad
+        page.fill('[data-k="jb-goal"]', "")
+    assert not world.sent("make")
+
+
+def test_the_view_is_remembered_and_the_board_has_a_column_for_each_state(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.go("jobs")
+    page.keyboard.press("b")
+    page.wait_for_selector(".jb-lane")
+    lanes = page.eval_on_selector_all(".jb-lane", "xs => xs.map((g) => [g.getAttribute('aria-label'), g.querySelectorAll('.jb-card').length])")
+    assert lanes == [["Plan ready", 1], ["Working", 1], ["Checking", 1], ["Needs you", 4], ["Ready", 2]]
+    assert s.texts(".jb-over button") == ["Stopped 1", "Done 1"]
+    page.reload()
+    page.wait_for_selector(".jb-lane .jb-card")
+    page.click(".jb-over button:has-text('Done')")  # what is over is a list
+    page.wait_for_selector(".jb-group .jb-card")
+    assert s.texts(".jb-card__t") == ["The safety sheet in Malay"] and page.evaluate("location.hash") == "#/jobs?state=done"
+
+
+def test_search_and_the_filter_come_with_the_eighth_job(world: World, open_: Any) -> None:
+    keep = [world.made.month, world.made.plan, world.made.ready, world.made.done, world.made.race, world.made.long, world.made.ask]
+    world.jobs.rows = {k: v for k, v in world.jobs.rows.items() if k in keep}
+    s = open_()
+    page = s.go("jobs")
+    assert page.locator(".jb-find").is_hidden()
+    world.fresh()
+    page.reload()
+    page.wait_for_selector(".jb-find:not([hidden])")
+    page.fill('[data-k="jb-q"]', "november")
+    s.until("() => document.querySelectorAll('.jb-card').length === 1")
+    assert page.evaluate("location.hash") == "#/jobs?q=november" and s.texts(".jb-card__t") == ["Close November for the shop"]
+    page.reload()  # an address that can be sent to somebody
+    s.until("() => document.querySelectorAll('.jb-card').length === 1")
+    assert page.input_value('[data-k="jb-q"]') == "november"
+    page.fill('[data-k="jb-q"]', "zebra")
+    page.wait_for_selector(".blank:has-text('No match')")
+    page.click(".blank button:has-text('Clear')")
+    s.until("() => document.querySelectorAll('.jb-card').length > 8")
+    page.select_option('[data-k="jb-state"]', "ready")
+    s.until("() => document.querySelectorAll('.jb-card').length === 2")
+    assert world.sent("list")[-1]["state"] == "ready"
+
+
+def test_a_card_starts_the_plan_it_showed(world: World, open_: Any) -> None:
+    s = open_()
+    page, plan = s.go("jobs"), world.row(world.made.plan)
+    page.click(f'[data-k="do{world.made.plan}"]')
+    s.until("() => [...document.querySelectorAll('.jb-group')][1].textContent.includes('Compare tile prices')")
+    assert world.sent("start") == [{"seal": plan["seal"]}] and page.evaluate("location.hash") == "#/jobs"
+    # somebody changed the plan after it was shown: it opens, and says so in one line
+    world.fresh()
+    page.reload()
+    page.wait_for_selector(".jb-card")
+    with world.jobs.lock:
+        world.row(world.made.plan).update(seal="another")
+    s.may_fail = True
+    page.click(f'[data-k="do{world.made.plan}"]')
+    page.wait_for_selector(".jb-told:not([hidden])")
+    assert page.inner_text(".jb-told") == "The plan changed. This is the new one." and world.row(world.made.plan)["state"] == "plan"
+
+
+# -- a plan ----------------------------------------------------------------------------------
+
+WAVES = "xs => xs.map((w) => [...w.querySelectorAll('.jb-st__t')].map((t) => t.textContent))"
+
+
+def test_a_plan_shows_what_runs_side_by_side_and_what_waits(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.job("plan", ".jb-st")
+    assert page.eval_on_selector_all(".jb-wave", WAVES) == [["Our own prices", "Prices of the three"], ["One table, side by side"], ["A letter to our supplier"]]
+    first, second, third = (page.locator(".jb-st").nth(n).bounding_box() for n in range(3))
+    assert first["y"] == second["y"] and first["x"] + first["width"] < second["x"] and third["y"] > first["y"] + first["height"], "side by side means at the same time"
+    s.until("() => document.querySelectorAll('.jb-wires path').length === 3")
+    assert "Nothing has started yet." in page.inner_text(".jb-lead") and page.locator(".btn--main:visible").all_inner_texts() == ["Start"]
+    assert page.get_attribute(".jb-st >> nth=2", "aria-label") == "Step 3: One table, side by side. After our own prices and prices of the three"
+    card = page.locator(".jb-st").nth(1)
+    assert "Stock Checker" in card.inner_text() and "their-prices.csv" in card.inner_text() and "Look up the same ten tiles" in card.inner_text()
+    phone = open_(size=PHONE)
+    page = phone.job("plan", ".jb-st")
+    assert page.inner_text(".jb-wave__h >> nth=0") == "2 at the same time" and page.locator(".jb-then span:visible").all_inner_texts() == ["then", "then"]
+    assert page.locator(".jb-wires path").count() == 0 and page.locator("#rail").is_hidden()
+
+
+def test_a_step_is_edited_where_it_stands(world: World, open_: Any) -> None:
+    s = open_()
+    page, seal = s.job("plan", ".jb-st"), world.row(world.made.plan)["seal"]
+    page.click("text=A letter to our supplier")
+    assert page.evaluate("[document.activeElement.dataset.k, document.activeElement.value]") == ["ed-title", "A letter to our supplier"]
+    page.fill('[data-k="ed-title"]', "Two letters")
+    page.fill('[data-k="ed-brief"]', "Write one to each of the two worst.")
+    page.fill('[data-k="ed-out"]', "letters.md")
+    page.click('[data-k="ed-who"]')
+    page.click('.menu__i:has-text("Designer")')
+    page.click('[data-k="need-ours"]')
+    page.keyboard.press("Tab")
+    page.click('[data-k="ed-done"]')
+    page.wait_for_selector(".jb-st__t:has-text('Two letters')")
+    [sent] = world.sent("plan")
+    assert sent["seal"] == seal and [x["key"] for x in sent["steps"]] == ["ours", "web", "table", "letter"]
+    last = sent["steps"][-1]
+    assert (last["title"], last["brief"], last["out"], last["who"]["name"], last["needs"]) == ("Two letters", "Write one to each of the two worst.", "letters.md", "Designer", ["table", "ours"])
+    assert "After one table, side by side and our own prices" in page.inner_text('.jb-st[data-key="letter"]')  # not simply all that stands above it
+    # who, without opening the step
+    page.click('[data-k="who-ours"]')
+    page.click('.menu__i:has-text("Somebody new")')
+    page.fill('#coBox input[name="name"]', "Price Hunter")
+    page.keyboard.press("Enter")
+    page.wait_for_selector('.jb-st[data-key="ours"]:has-text("Price Hunter")')
+    assert world.row(world.made.plan)["steps"][0]["who"]["name"] == "Price Hunter"
+    # nothing changed: nothing is sent. Escape leaves it as it was
+    page.click("text=Prices of the three")
+    page.click('[data-k="ed-done"]')
+    page.click("text=Prices of the three")
+    page.fill('[data-k="ed-title"]', "Never")
+    page.keyboard.press("Escape")
+    assert len(world.sent("plan")) == 2 and page.evaluate("document.activeElement.dataset.k") == "st-web" and page.locator("text=Never").count() == 0
+
+
+def test_a_step_is_added_taken_out_and_brought_back(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.job("plan", ".jb-st")
+    page.click(".jb-add")
+    page.click('[data-k="ed-done"]')
+    assert page.evaluate("document.activeElement.dataset.k") == "ed-title" and not world.sent("plan")
+    page.keyboard.type("Ask Mei to read it")
+    page.click('[data-k="ed-done"]')
+    assert page.inner_text(".jb-st--open .err") == "Say what to do."
+    page.fill('[data-k="ed-brief"]', "Send the table to Mei and note what she says.")
+    page.click('[data-k="ed-done"]')
+    page.wait_for_selector(".jb-st__t:has-text('Ask Mei to read it')")
+    new = world.sent("plan")[0]["steps"][-1]
+    assert new == {"title": "Ask Mei to read it", "brief": "Send the table to Mei and note what she says.", "needs": ["letter"]}, "it comes last, and what was left open is made up by the server"
+    assert page.locator(".jb-st").count() == 5
+    page.click('[data-k="more-table"]')
+    page.click('.menu__i:has-text("Take out")')
+    page.wait_for_selector("#said:has-text('Taken out')")
+    assert page.eval_on_selector_all(".jb-wave", WAVES) == [["Our own prices", "Prices of the three"], ["A letter to our supplier"], ["Ask Mei to read it"]]  # what rested on it rests on what it rested on
+    assert world.sent("plan")[1]["steps"][2]["needs"] == ["ours", "web"]
+    page.click("#said button:has-text('Undo')")
+    page.wait_for_selector(".jb-st__t:has-text('One table, side by side')")
+    assert page.locator(".jb-st").count() == 5
+    page.click(".jb-add")
+    page.fill('[data-k="ed-title"]', "The sixth")
+    page.fill('[data-k="ed-brief"]', "x")
+    page.click('[data-k="ed-done"]')
+    page.wait_for_selector(".jb-st__t:has-text('The sixth')")
+    assert page.locator(".jb-add").count() == 0, "a plan has six steps at most"
+
+
+def test_a_step_is_moved_by_keys_and_by_hand(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.job("plan", ".jb-st")
+    page.focus('[data-k="num-web"]')
+    page.keyboard.press("ArrowDown")  # beside the table: at the same time
+    s.until("() => document.querySelectorAll('.jb-wave')[1]?.querySelectorAll('.jb-st').length === 2")
+    assert page.eval_on_selector_all(".jb-wave", WAVES) == [["Our own prices"], ["One table, side by side", "Prices of the three"], ["A letter to our supplier"]]
+    needs = {x["key"]: x["needs"] for x in world.sent("plan")[0]["steps"]}
+    assert needs == {"ours": [], "table": ["ours"], "web": ["ours"], "letter": ["table"]} and page.evaluate("document.activeElement.dataset.k") == "num-web"
+    page.click("#said button:has-text('Undo')")
+    s.until("() => document.querySelectorAll('.jb-wave')[0].querySelectorAll('.jb-st').length === 2")
+    # by hand, with the mouse: the letter goes before all
+    grip, top = page.locator('[data-key="letter"] .jb-num').bounding_box(), page.locator('.jb-wave[data-wave="0"]').bounding_box()
+    page.mouse.move(grip["x"] + 12, grip["y"] + 12)
+    page.mouse.down()
+    page.mouse.move(grip["x"] + 40, grip["y"] - 60, steps=4)
+    page.mouse.move(top["x"] + 40, top["y"] - 6, steps=8)
+    assert page.locator(".jb-gap.is-aim").count() == 1 and page.locator(".jb-st.is-held").count() == 1
+    page.mouse.up()
+    s.until("() => document.querySelectorAll('.jb-wave').length === 3 && document.querySelector('.jb-st__t').textContent === 'A letter to our supplier'")
+    # and Escape puts it back
+    grip = page.locator('[data-key="table"] .jb-num').bounding_box()
+    sent = len(world.sent("plan"))
+    page.mouse.move(grip["x"] + 12, grip["y"] + 12)
+    page.mouse.down()
+    page.mouse.move(grip["x"] + 12, grip["y"] - 200, steps=6)
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    page.wait_for_timeout(150)
+    assert len(world.sent("plan")) == sent and page.locator(".is-moving, .is-held, .is-aim").count() == 0
+
+
+def test_a_plan_that_changed_meanwhile_is_shown_and_typed_words_stay(world: World, open_: Any) -> None:
+    s = open_()
+    page, row = s.job("plan", ".jb-st"), world.row(world.made.plan)
+    s.may_fail = True
+    page.click("text=A letter to our supplier")
+    page.fill('[data-k="ed-title"]', "My own words")
+    with world.jobs.lock:
+        row["steps"][0]["title"] = "Our prices of today"
+        row["seal"] = "changed"
+    page.click('[data-k="ed-done"]')
+    page.wait_for_selector(".jb-told:not([hidden])")
+    assert page.inner_text(".jb-told") == "The plan changed. This is the new one."
+    assert "Our prices of today" in s.texts(".jb-st__t") and page.input_value('[data-k="ed-title"]') == "My own words"
+    page.click('[data-k="ed-done"]')  # now it fits
+    page.wait_for_selector(".jb-st__t:has-text('My own words')")
+    with world.jobs.lock:
+        row["seal"] = "changed again"
+    page.click(".jb-start")
+    page.wait_for_selector(".jb-told:not([hidden])")
+    assert row["state"] == "plan" and page.locator(".jb-start").is_enabled()
+    page.click(".jb-start")
+    page.wait_for_selector(".jb-row")
+    assert row["state"] == "working" and page.locator(".jb-told").is_hidden()
+
+
+def test_a_plan_is_changed_in_words(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.job("plan", ".jb-st")
+    page.fill('[data-k="jb-change"]', "also the Penang branch")
+    page.press('[data-k="jb-change"]', "Enter")
+    s.until("() => document.querySelector('.jb-start').disabled")
+    assert world.sent("change") == [{"text": "also the Penang branch"}] and page.locator(".jb-plan.is-late").count() == 1
+    world.jobs.run(4)
+    page.wait_for_selector(".jb-st__t:has-text('also the Penang branch')")
+    assert page.locator(".jb-st.is-fresh").count() == 1 and page.input_value('[data-k="jb-change"]') == "" and not world.sent("start")
+
+
+# -- while it runs ---------------------------------------------------------------------------
+
+
+def test_a_running_job_moves_without_a_flicker_and_leaves_the_scroll_alone(world: World, open_: Any) -> None:
+    s = open_(size={"viewport": {"width": 1440, "height": 560}})
+    page = s.job("month", ".jb-row")
+    assert s.texts(".jb-row__t") == ["Sales by month", "What to order", "Who pays late", "One page for the owner"]
+    row = page.locator('.jb-row[data-key="stock"]')
+    assert "Comparing each product with its level" in row.inner_text() and "Sent back once: grout was under its level and was not listed" in row.inner_text()
+    assert "Waits for what to order and who pays late" in page.inner_text('.jb-row[data-key="page"]')
+    page.evaluate("() => { for (const r of document.querySelectorAll('.jb-row')) r.mine = r.dataset.key; document.querySelector('#page').scrollTop = 140; window.top0 = document.querySelector('#page').scrollTop; }")
+    page.focus('[data-k="row-late"]')
+    for _ in range(12):
+        world.jobs.run(3)
+    page.wait_for_selector('.jb-row[data-key="page"][data-st="done"]')
+    assert page.eval_on_selector_all(".jb-row", "xs => xs.map((r) => r.mine)") == ["sales", "stock", "late", "page"], "a row was drawn again"
+    assert page.evaluate("document.activeElement.dataset.k") == "row-late"
+    s.until("() => document.querySelector('.jb-foot').dataset.mode === 'accept'")
+    assert page.inner_text(".jb-lead").startswith("Ready") and page.locator(".jb-res").is_visible()
+
+
+def test_scrolling_stays_where_the_person_left_it(world: World, open_: Any) -> None:
+    s = open_(size=SHORT)
+    page = s.job("month", ".jb-row")
+    page.evaluate("() => { document.querySelector('#page').scrollTop = 200; }")
+    for _ in range(5):
+        world.jobs.run(3)
+    page.wait_for_selector('.jb-row[data-key="stock"][data-st="done"], .jb-row[data-key="stock"][data-st="checking"]')
+    assert page.evaluate("document.querySelector('#page').scrollTop") == 200
+
+
+def test_a_step_opens_beside_the_job_and_can_be_told_something(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.job("month", ".jb-row")
+    page.click('.jb-row[data-key="stock"] .jb-row__t')
+    page.wait_for_selector(".jb-panel:not([hidden])")
+    text = page.inner_text(".jb-panel")
+    assert page.evaluate("location.hash").endswith("/stock") and all(x in text for x in ("What to order", "Stock Checker", "Working", "Comparing each product with its level", "Reading stock.csv", "List every product under its reorder level", "Version 1", "to-order.csv"))
+    assert page.locator(".jb-rows").is_visible()  # the job stays beside it
+    page.fill('[data-k="p-say"]', "Leave out the grout")
+    page.press('[data-k="p-say"]', "Enter")
+    page.wait_for_selector(".jb-did:has-text('You said: Leave out the grout')")
+    assert world.sent("tell") == [{"step": "stock", "text": "Leave out the grout"}] and page.input_value('[data-k="p-say"]') == ""
+    page.click('[data-k="p-stop"]')
+    page.wait_for_selector('.jb-row[data-key="stock"][data-st="stopped"]')
+    assert "You stopped it" in page.inner_text(".jb-did") and page.locator('[data-k="p-stop"]').count() == 0 or page.locator('[data-k="p-stop"]').is_hidden()
+    page.click('[data-k="p-go"]:has-text("Do it again")')
+    page.wait_for_selector('.jb-row[data-key="stock"][data-st="working"]')
+    page.keyboard.press("Escape")
+    s.until("() => document.querySelector('.jb-panel').hidden")
+    assert page.evaluate("document.activeElement.dataset.k") == "row-stock" and page.evaluate("location.hash") == f"#/jobs/{world.made.month}"
+
+
+def test_on_a_phone_a_step_is_a_page_with_a_way_back(world: World, open_: Any) -> None:
+    s = open_(size=SHORT)
+    page = s.job("month", ".jb-row")
+    page.evaluate("() => { document.querySelector('#page').scrollTop = 120; }")
+    page.tap('.jb-row[data-key="late"] .jb-row__t')
+    page.wait_for_selector(".jb-panel:not([hidden])")
+    assert page.locator(".jb-title, .jb-rows, .jb-foot").evaluate_all("xs => xs.every((x) => !x.offsetParent)") and page.evaluate("document.querySelector('#page').scrollTop") == 0
+    say = page.locator(".jb-p__say").bounding_box()
+    assert abs(say["y"] + say["height"] - 640) < 2, "the box to write in is at the foot of the screen"
+    assert page.get_attribute("#barBack", "aria-label") == "Back to the job"
+    page.tap("#barBack")
+    page.wait_for_selector(".jb-rows")
+    assert page.evaluate("[location.hash.split('/').length, document.querySelector('#page').scrollTop]") == [3, 120]
+    deep = open_(size=PHONE)  # the address of a step opens it at once
+    page = deep.job("month", ".jb-panel:not([hidden])", step="late")
+    deep.until("() => document.querySelector('#barBack').getAttribute('aria-label') === 'Back to the job'")
+    assert page.locator(".jb-rows").is_hidden()
+
+
+def test_a_question_and_an_approval_are_answered_on_the_job(world: World, open_: Any) -> None:
+    jobs = world.jobs
+    job = jobs.add("Letters for the port", "working", [
+        jobs.step("a", "Ask around", "Writer", "a.md", "Ask.", state="working", did=1, beats=("Reading",), at=(3, None)),
+        jobs.step("b", "Open the page", "Stock Checker", "b.md", "Open it.", state="working", did=1, beats=("Looking",), at=(3, None)),
+    ])  # fmt: skip
+    jobs.ask(job, "a", "Which date counts?", [("The first", "1 January"), ("The last", "31 January")])
+    jobs.approve(job, "b", "web_fetch", {"url": "https://port.example/x"})
+    s = open_()
+    page = s.go(f"jobs/{job['id']}", ".jb-ask")
+    assert page.locator(".jb-ask").count() == 2 and page.inner_text(".jb-lead").startswith("Needs you") and "Which date counts?" not in page.inner_text(".jb-lead")
+    assert words(s.texts(".jb-ask__w")) == ["Writer Ask around", "Stock Checker Open the page"]
+    page.keyboard.press("2")  # the second choice of the one on top
+    s.until("() => document.querySelectorAll('.jb-ask').length === 1")
+    page.click(".jb-ask .btn--main:has-text('Allow')")
+    s.until("() => document.querySelectorAll('.jb-ask').length === 0")
+    page.wait_for_selector('.jb-row[data-key="a"][data-st="working"]')
+    page.wait_for_selector('.jb-row[data-key="b"][data-st="working"]')
+
+
+# -- the checker is seen, and nobody has a tick that was not earned ---------------------------
+
+
+def test_what_the_checker_is_not_sure_about_is_settled_by_the_person(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.job("unsure", ".jb-odd")
+    odd = page.inner_text(".jb-odd")
+    assert "Not sure" in odd and "1,060 figures, 1 file" in odd and "Seven tiles have no supplier price" in odd and "Mosaic C4 went up by 61%" in odd
+    assert page.locator('.page--job .jb-m[data-st="done"]').count() == 0, "a tick stands somewhere"
+    assert page.locator(".btn--main:visible").all_inner_texts() == ["It is fine"] and page.locator(".jb-paper .grid").is_visible()
+    page.click(".jb-odd button:has-text('Send back')")
+    page.wait_for_selector('.jb-row[data-st="working"]')
+    assert world.sent("again") == [{"step": "list"}]
+    world.fresh()
+    page.reload()
+    page.click(".jb-odd button:has-text('It is fine')")
+    page.wait_for_selector('.jb-foot[data-mode="accept"]')
+    assert world.sent("pass") == [{"step": "list"}] and page.locator(".jb-odd").count() == 0
+    assert page.locator('.jb-lead .jb-m').get_attribute("data-st") == "ready"
+
+
+def test_a_whole_result_the_checker_doubts_can_be_accepted_or_sent_back(world: World, open_: Any) -> None:
+    job = world.row(world.made.ready)
+    world.jobs.result(job, "Five slides.", job["result"]["files"], "12 figures", "unsure", ["Slide 4 names a customer who is not in the table."])
+    job["state"] = "needs_you"
+    s = open_()
+    page = s.job("ready", ".jb-odd")
+    assert "Slide 4 names a customer" in page.inner_text(".jb-odd") and page.locator(".jb-foot").is_hidden() and page.locator(".btn--main:visible").count() == 1
+    page.click(".jb-odd button:has-text('Send back')")
+    page.wait_for_selector('.jb-row[data-key="deck"][data-st="working"]')
+    assert world.sent("notes") == [{"notes": [{"step": "", "file": "", "where": "", "text": "Slide 4 names a customer who is not in the table."}]}]
+
+
+def test_a_tick_is_earned(world: World, open_: Any) -> None:
+    job = world.row(world.made.ready)
+    job["steps"][0]["tries"][-1]["check"] = None  # nobody checked it
+    job["result"]["check"] = None
+    s = open_()
+    page = s.job("ready", ".jb-row")
+    marks = page.locator(".jb-headline .jb-m").evaluate_all("xs => xs.map((m) => m.dataset.st)")
+    assert marks == ["ready", "done", "done"] and "Not checked" in page.inner_text('.jb-row[data-key="sales"]')
+    assert page.locator(".jb-seen li.is-passed").count() == 0 and page.locator(".jb-lead .jb-m").get_attribute("data-st") == "ready"  # the tick of the job is the person's to give
+    checked = open_()
+    page = checked.job("month", ".jb-row")
+    assert "Checked, 12 figures, 1 file" in page.inner_text('.jb-row[data-key="sales"]')
+
+
+# -- the result, and comments on it ------------------------------------------------------------
+
+
+def test_comments_are_put_on_places_and_sent_together(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.job("ready", ".jb-slides img")
+    assert "Five slides, in the order you talk through them." in page.inner_text(".jb-words") and "Checked 12 figures, 2 files" in page.inner_text(".jb-seen")
+    # a slide
+    page.click('.jb-slides__n button[aria-label="The next slide"]')
+    page.click('[data-k="jb-say"]:has-text("Comment on slide 2")')
+    page.keyboard.type("Make the bars bigger")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".jb-count:has-text('1 comment')")
+    # words in a text, marked with the mouse
+    page.click('.jb-paper__t button:has-text("one-page.md")')
+    page.wait_for_selector(".jb-text p")
+    page.evaluate("() => { const w = document.createTreeWalker(document.querySelector('.jb-text'), 4); while (w.nextNode().length < 40); const r = document.createRange(); r.setStart(w.currentNode, 0); r.setEnd(w.currentNode, 25); getSelection().removeAllRanges(); getSelection().addRange(r); }")
+    page.click(".jb-pill:not([hidden])")
+    said = page.inner_text(".jb-write p span")
+    page.keyboard.type("Say it shorter")
+    page.click(".jb-write button:has-text('Add')")
+    # a row of a table
+    page.click('.jb-paper__t button:has-text("sales-by-month.csv")')
+    page.click(".jb-table tbody tr >> nth=1")
+    page.click('[data-k="jb-say"]:has-text("Comment on row 2")')
+    page.keyboard.type("Is this with tax?")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".jb-count:has-text('3 comments')")
+    assert page.locator(".jb-table tr.has-note").count() == 1 and page.locator(".btn--main:visible").all_inner_texts() == ["Send"]
+    page.reload()  # nothing that was written is lost
+    page.wait_for_selector(".jb-count:has-text('3 comments')")
+    page.click(".jb-count")
+    assert page.locator(".jb-tray li").count() == 3 and "Make the bars bigger" in page.inner_text(".jb-tray")
+    page.click('[data-k="jb-send"]')
+    page.wait_for_selector(".jb-told:has-text('Sent.')")
+    [sent] = world.sent("notes")
+    slide, words, row = sent["notes"]
+    assert slide == {"step": "deck", "file": slide["file"], "where": "Slide 2", "text": "Make the bars bigger"} and slide["file"].endswith(".pptx")
+    assert (words["step"], words["file"], words["where"], words["text"]) == ("deck", "one-page.md", f'"{said}"', "Say it shorter") and len(said) > 10
+    assert row["step"] == "sales" and row["where"].startswith("Row 2: ") and row["text"] == "Is this with tax?"
+    assert "2 steps run again, the rest stays." in page.inner_text(".jb-told")
+    assert {k: page.get_attribute(f'.jb-row[data-key="{k}"]', "data-st") for k in ("sales", "stock", "deck")} == {"sales": "working", "stock": "done", "deck": "waiting"}
+    assert page.locator(".jb-foot").is_hidden()
+
+
+def test_a_comment_on_all_of_it_and_one_taken_back(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.job("race", ".jb-text")
+    page.keyboard.press("c")
+    assert page.inner_text(".jb-write p") == "On line-2.md" and page.evaluate("document.activeElement.dataset.k") == "jb-comment"
+    page.keyboard.press("Escape")
+    assert page.locator(".jb-write").count() == 0 and page.locator('.jb-foot[data-mode="accept"]').is_visible()
+    page.keyboard.press("c")
+    page.click(".jb-write button:has-text('Add')")
+    assert page.locator(".jb-write").count() == 1, "an empty comment was kept"
+    page.keyboard.type("Warmer, please")
+    page.keyboard.press("Enter")
+    page.click(".jb-count")
+    page.click(".jb-tray button[aria-label='Take this comment out']")
+    page.wait_for_selector('.jb-foot[data-mode="accept"]')
+    assert not world.sent("notes")
+
+
+def test_a_race_shows_every_try_and_another_one_can_be_used(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.job("race", ".jb-try")
+    assert page.locator(".jb-try").evaluate_all("xs => xs.map((x) => [x.querySelector('header b').textContent, x.classList.contains('is-picked')])") == [["Writer", False], ["Designer", True], ["Sales Reader", False]]
+    assert page.inner_text(".jb-race__w") == "Designer was picked. It says what happens in the shop, and it works in three languages." and page.inner_text(".jb-try.is-picked .jb-try__y") == "Picked"
+    page.click('[data-k="use1"]')
+    page.wait_for_selector(".jb-try:first-child.is-picked")
+    assert world.sent("pick") == [{"step": "race", "n": 1}]
+    page.wait_for_selector(".jb-text:has-text('Floors that stay')")  # the file of that try stands in the result
+    phone = open_(size=PHONE)
+    page = phone.job("race", ".jb-try")
+    strip = page.locator(".jb-race").evaluate("(x) => [x.scrollWidth > x.clientWidth, getComputedStyle(x).scrollSnapType]")
+    assert strip[0] and strip[1].startswith("x")
+
+
+def test_accepting_ends_in_the_next_thing_or_in_all_clear(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.job("ready", '[data-k="jb-yes"]')
+    page.click('[data-k="jb-yes"]')
+    page.wait_for_selector('.jb-foot[data-mode="then"]')
+    assert world.row(world.made.ready)["state"] == "done" and page.inner_text(".jb-lead").startswith("Done")
+    assert page.locator('.jb-lead .jb-m').get_attribute("data-st") == "done"
+    assert page.inner_text(".jb-then_") .replace("\n", " ") == "Next Price list for 2027" and page.get_attribute('[data-k="jb-next"]', "href") == f"#/jobs/{world.made.unsure}"
+    page.keyboard.press("n")
+    page.wait_for_selector(".jb-odd")
+    assert page.inner_text(".jb-title") == "Price list for 2027"
+    world.jobs.rows = {k: v for k, v in world.jobs.rows.items() if k in {world.made.race, world.made.month}}
+    page = s.job("race", '[data-k="jb-yes"]')
+    page.click('[data-k="jb-yes"]')
+    page.wait_for_selector(".jb-then_:has-text('All clear')")
+    assert page.locator('[data-k="jb-next"]').count() == 0
+
+
+def test_what_broke_off_waits_for_a_look_once_and_can_run_again(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.go("jobs")
+    page.click(".jb-card__t:has-text('Read the old invoices')")
+    page.wait_for_selector(".jb-foot:not([hidden])")
+    assert page.inner_text(".jb-lead").count("scan-04.pdf could not be read.") == 1 and "Broke off" in page.inner_text(".jb-row") and "scan-04" not in page.inner_text(".jb-row")
+    assert page.locator(".btn--main:visible").all_inner_texts() == ["Try again"]
+    page.go_back()
+    page.wait_for_selector(".jb-card")
+    over = page.eval_on_selector_all(".jb-group", GROUPS)
+    assert "Read the old invoices" not in over[0][1] and "Read the old invoices" in over[-1][1], "it was looked at and still asks"
+    page.click(f'[data-k="do{world.made.failed}"]')  # from the list too
+    s.until("() => [...document.querySelectorAll('.jb-group[data-lane=run] .jb-card__t')].some((a) => a.textContent === 'Read the old invoices')")
+    assert world.sent("again") == [{"step": "scan"}] and page.evaluate("location.hash") == "#/jobs"
+
+
+def test_a_stopped_job_goes_on_from_where_it_was(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.job("month", ".jb-row")
+    page.click(".jb-head .btn:has-text('Stop')")
+    page.wait_for_selector('.jb-foot[data-mode="again"]')
+    assert len(world.sent("stop")) == 1 and page.inner_text(".jb-lead").startswith("Stopped") and page.get_attribute('.jb-row[data-key="sales"]', "data-st") == "done"
+    assert page.locator(".btn--main:visible").all_inner_texts() == ["Go on"]
+    page.click('[data-k="jb-again"]')
+    page.wait_for_selector('.jb-row[data-key="stock"][data-st="working"]')
+    assert world.sent("start") == [{"seal": world.row(world.made.month)["seal"]}] and page.get_attribute('.jb-row[data-key="sales"]', "data-st") == "done" and page.locator(".jb-foot").is_hidden()
+
+
+def words(texts: list[str]) -> list[str]:
+    return [" ".join(x.split()) for x in texts]
+
+
+def test_two_steps_that_broke_off_for_one_reason_say_it_once(world: World, open_: Any) -> None:
+    jobs, gone = world.jobs, "The AI model or a tool stopped answering."
+    job = jobs.add("The old invoices", "failed", [jobs.step("a", "Read them", "Writer", "a.md", "Read.", state="failed", why=gone, at=(4, 3)), jobs.step("b", "Add them up", "Stock Checker", "b.csv", "Add.", state="failed", why=gone, at=(4, 3))])
+    s = open_()
+    page = s.go(f"jobs/{job['id']}", ".jb-row")
+    assert page.inner_text(".page--job").count(gone) == 1 and words(s.texts(".jb-row__n")) == ["Writer Broke off", "Stock Checker Broke off"]
+    page.click('[data-k="jb-again"]')
+    page.wait_for_selector('.jb-row[data-key="b"][data-st="working"]')
+    assert world.sent("again") == [{"step": "a"}, {"step": "b"}]
+    with jobs.lock:
+        for one, why in zip(job["steps"], ("The first reason.", "The second reason."), strict=True):
+            one.update(state="failed", why=why)
+        job.update(state="failed")
+    page.reload()
+    page.wait_for_selector(".jb-row")
+    assert "2 steps broke off" in page.inner_text(".jb-lead") and "The first reason." in page.inner_text('.jb-row[data-key="a"]') and "The second reason." in page.inner_text('.jb-row[data-key="b"]')
+
+
+def test_two_doubts_say_which_step_they_are_about(world: World, open_: Any) -> None:
+    jobs = world.jobs
+    shelf = jobs.shelf("Two doubts")
+    job = jobs.add("New prices", "working", [
+        jobs.step("a", "Read what is there", "Writer", "there.md", "Read.", state="needs_you", files=[shelf.text("there.md", "# What is there\n\nSeven rows.\n")], unsure=("Seven rows have no source.",), at=(4, 3)),
+        jobs.step("b", "Work it out", "Stock Checker", "prices.csv", "Work.", state="needs_you", files=[shelf.text("prices.csv", "code,price\nA,1.50\nB,2.50\n")], unsure=("Seven rows have no source.",), at=(4, 3)),
+    ], shelf.room)  # fmt: skip
+    s = open_()
+    page = s.go(f"jobs/{job['id']}", ".jb-odd")
+    assert words(s.texts(".jb-odd__s")) == ["Read what is there there.md", "Work it out prices.csv"]
+    assert page.locator(".btn--main:visible").all_inner_texts() == ["It is fine"], "one of them is green"
+    page.wait_for_selector(".jb-text h3:has-text('What is there')")  # a heading of the file looks like one
+    page.click(".jb-odd__s button:has-text('prices.csv')")
+    page.wait_for_selector(".jb-table td:has-text('2.50')")
+    page.click(".jb-odd >> nth=1 >> button:has-text('It is fine')")
+    s.until("() => document.querySelectorAll('.jb-odd').length === 1")
+    assert world.sent("pass") == [{"step": "b"}] and page.locator(".btn--main:visible").all_inner_texts() == ["It is fine"]
+
+
+# -- who, and how -----------------------------------------------------------------------------
+
+
+def test_a_viewer_sees_everything_and_presses_nothing(world: World, open_: Any) -> None:
+    s = open_(who=world.viewer)
+    page = s.go("jobs")
+    assert page.locator(".jb-box, .jb-card__d .btn").count() == 0 and page.locator(".jb-card").count() == 11
+    for name in ("plan", "month", "ask", "unsure", "ready", "race", "failed"):
+        page = s.job(name)
+        page.wait_for_selector(".jb-st, .jb-row")
+        assert page.locator(".jb-foot").is_hidden(), name
+        assert not [x for x in s.texts(".page--job button") if x in {"Start", "Stop", "Accept", "Comment", "It is fine", "Send back", "Use this one", "Try again", "Go on", "Add a step", "Allow", "Send answer"}], name
+    page = s.job("plan", ".jb-st")
+    assert page.locator("button.jb-num, button.jb-who, button.jb-st__t").count() == 0
+    page = s.job("month", ".jb-panel:not([hidden])", step="stock")
+    assert page.locator(".jb-p__say").is_hidden() and "Reading stock.csv" in page.inner_text(".jb-panel")
+    page = s.job("ready", ".jb-slides img")
+    page.keyboard.press("c")
+    page.keyboard.press("s")
+    assert page.locator(".jb-write").count() == 0
+    assert {name for name, _id, _sent in world.jobs.calls} <= {"list", "read"}
+
+
+def test_nothing_is_asked_while_the_page_is_hidden(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.job("month", ".jb-row")
+    page.evaluate("() => { Object.defineProperty(document, 'hidden', { get: () => window.away ?? false, configurable: true }); window.away = true; document.dispatchEvent(new Event('visibilitychange')); }")
+    page.wait_for_timeout(150)
+    world.jobs.calls.clear()
+    world.jobs.run(12)
+    page.wait_for_timeout(700)
+    assert not world.jobs.calls, "a page that nobody sees asked for something"
+    page.evaluate("() => { window.away = false; document.dispatchEvent(new Event('visibilitychange')); }")
+    s.until("() => document.querySelector('.jb-row[data-key=stock]').dataset.st !== 'working' || !document.querySelector('.jb-row[data-key=stock]').innerText.includes('Comparing')")
+
+
+def test_without_a_connection_what_is_there_stays_and_words_are_kept(world: World, open_: Any) -> None:
+    s = open_()
+    s.may_fail = True
+    page = s.job("ready", ".jb-slides img")
+    s.window.set_offline(True)
+    page.keyboard.press("c")
+    page.keyboard.type("Written on the train")
+    page.keyboard.press("Enter")
+    page.click('[data-k="jb-send"]')
+    page.wait_for_selector("#said:not([hidden]), #coOffline")
+    assert page.locator(".jb-count:has-text('1 comment')").is_visible() and page.locator(".jb-slides img").count() == 5
+    s.window.set_offline(False)
+    s.until("() => !document.querySelector('#coOffline')")
+    page.click('[data-k="jb-send"]')
+    page.wait_for_selector(".jb-told:has-text('Sent.')")
+    assert world.sent("notes")[0]["notes"][0]["text"] == "Written on the train"
+
+
+def test_two_hundred_jobs_are_a_page_and_not_a_wall(world: World, open_: Any) -> None:
+    crowd(world.jobs, 200)
+    s = open_(size=PHONE)
+    page = s.go("jobs")
+    counts = dict(page.eval_on_selector_all(".jb-group", "xs => xs.map((g) => [g.querySelector('h2').firstChild.textContent, Number(g.querySelector('small').textContent)])"))
+    assert sum(counts.values()) == 211 and page.locator(".jb-card").count() <= 30 * 3 + 10
+    more = page.locator('.jb-group[data-lane="over"] .jb-more')
+    assert more.inner_text() == "Show 30 more"
+    more.click()
+    s.until("() => document.querySelectorAll('.jb-group[data-lane=over] .jb-card').length === 40")
+    page.fill('[data-k="jb-q"]', "row 137")
+    s.until("() => document.querySelectorAll('.jb-card').length === 1")
+    page.fill('[data-k="jb-q"]', "")
+    s.until("() => document.querySelectorAll('.jb-card').length > 20")
+    page.tap(".jb-flip >> visible=true")
+    page.wait_for_selector(".jb-lane .jb-card")
+    assert page.locator(".jb-card").count() <= 30 * 5 and page.evaluate("document.documentElement.scrollWidth") <= 390
+
+
+def test_the_keys(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.go("jobs")
+    page.keyboard.press("j")
+    page.keyboard.press("j")
+    assert page.evaluate("document.activeElement.textContent") == "Reply to the open customer questions"
+    page.keyboard.press("k")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".jb-odd")
+    assert page.inner_text(".jb-title") == "Price list for 2027"
+    page = s.go("jobs")
+    page.keyboard.press("a")  # the first that asks
+    page.wait_for_selector(".page--job")
+    page = s.go("jobs")
+    page.keyboard.press("n")
+    page.wait_for_selector(".page--job")
+    page = s.job("plan", ".jb-st")
+    page.keyboard.press("j")
+    assert page.evaluate("document.activeElement.dataset.k") == "st-ours"
+    page.keyboard.press("Shift+ArrowDown")
+    s.until("() => document.querySelectorAll('.jb-wave')[1].textContent.includes('Our own prices')")
+    page.keyboard.press("s")
+    page.wait_for_selector(".jb-row")
+    assert len(world.sent("start")) == 1
+    page.keyboard.press("?")
+    page.wait_for_selector("dialog[open]:has-text('The next that needs you')")
+
+
+def test_what_others_wrote_stays_words(world: World, open_: Any) -> None:
+    bad = '<img src=x onerror="window.hit=1"><b>x</b>'
+    job = world.row(world.made.ready)
+    job["title"], job["goal"], job["result"]["words"] = bad, bad, f"{bad}\n\n- {bad}\n\n[go](javascript:window.hit=1)"
+    for x in job["steps"]:
+        x["title"], x["brief"], x["out"], x["who"] = bad, bad, bad, {"id": "", "name": bad, "face": None}
+        for t in x["tries"]:
+            t["words"] = bad
+            if t["check"]:
+                t["check"]["reasons"] = [bad]
+        x["did"] = [{"at": job["made_at"], "text": bad, "bad": True}]
+        x["notes"] = [{"id": "1", "file": bad, "where": bad, "text": bad, "by": {"id": "1", "name": bad}, "at": job["made_at"], "done": False}]
+    s = open_()
+    page = s.go("jobs")
+    assert page.locator(".jb-card b b, .jb-card img").count() == 0
+    page = s.job("ready", ".jb-panel:not([hidden])", step="deck")
+    assert "<b>x</b>" in page.inner_text(".jb-panel") and "<b>x</b>" in page.inner_text(".jb-words") and page.locator('.page--job a[href^="javascript"]').count() == 0
+    with world.jobs.lock:
+        job["state"] = "plan"
+        for x in job["steps"]:
+            x["state"] = "waiting"
+    page.reload()
+    page.wait_for_selector(".jb-st")
+    assert page.evaluate("window.hit") is None and page.locator(".page--job img[src='x']").count() == 0
+
+
+# -- a phone, and every size ------------------------------------------------------------------
+
+SMALL = """() => {
+  const out = [], page = document.querySelector('.page__in');
+  for (const el of page.querySelectorAll('button, a, input, select, textarea')) {
+    if (!el.offsetParent || el.disabled || el.type === 'file' || el.closest('.jb-table, .jb-text, .peek')) continue;
+    const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) continue;
+    el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+    const own = (dx, dy) => { const at = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, x + dx)), y + dy); return !!at && (at === el || el.contains(at) || at.contains(el) || at.closest('label')?.contains(el)); };
+    if (b.height < 43 && !(own(0, 20) && own(0, -20))) out.push([el.className || el.tagName, el.innerText.slice(0, 30), Math.round(b.width), Math.round(b.height)]);
+    else if (b.width < 43 && !(own(20, 0) || own(-20, 0))) out.push([el.className || el.tagName, el.innerText.slice(0, 30), Math.round(b.width), Math.round(b.height)]);
+  }
+  return out;
+}"""
+OUT = """() => [...document.querySelectorAll('.page__in, .page__in *')].filter((el) => { const r = el.getBoundingClientRect(); return el.offsetParent && r.width && r.right > innerWidth + 1 && !el.closest('.jb-race, .jb-lanes, .jb-tabs, .jb-paper__t, .jb-slides, .jb-table, .peek, svg'); }).map((el) => [el.className || el.tagName, Math.round(el.getBoundingClientRect().right)]).slice(0, 5)"""
+PAGES = ("list", "board", "plan", "edit", "month", "step", "ask", "allow", "unsure", "ready", "race", "done", "failed", "stopped", "long")
+
+
+def visit(s: Screen, name: str) -> Any:
+    """The page called ``name``, as a person has it in front of them."""
+    if name in {"list", "board"}:
+        page = s.go("jobs")
+        if name == "board":
+            page.keyboard.press("b")
+            page.wait_for_selector(".jb-lane .jb-card")
+        return page
+    if name == "step":
+        return s.job("month", ".jb-panel:not([hidden])", step="stock")
+    page = s.job("plan" if name == "edit" else name, ".jb-st, .jb-row")
+    if name == "edit":
+        page.click(".jb-st__t >> nth=2")
+    return page
+
+
+@pytest.mark.parametrize("size", [PHONE, TABLET, LAPTOP], ids=["phone", "tablet", "laptop"])
+def test_nothing_sticks_out_and_one_button_is_green(world: World, open_: Any, size: dict[str, Any]) -> None:
+    s = open_(size=size)
+    for name in PAGES:
+        page = visit(s, name)
+        page.wait_for_timeout(60)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth && document.querySelector('#page').scrollWidth <= document.querySelector('#page').clientWidth"), name
+        assert page.evaluate(OUT) == [], name
+        green = page.locator(".btn--main:visible").all_inner_texts()
+        assert len(green) <= 1, (name, green)
+        assert page.evaluate("[...document.querySelectorAll('.page__in button, .page__in a')].filter((b) => b.offsetParent && !(b.getAttribute('aria-label') || b.textContent.trim())).length") == 0, name
+        s.shot(f"{name}-{size['viewport']['width']}")
+
+
+def test_every_press_on_a_phone_has_room_for_a_thumb(world: World, open_: Any) -> None:
+    s = open_(size=PHONE)
+    for name in PAGES:
+        page = visit(s, name)
+        page.wait_for_timeout(60)
+        assert page.evaluate(SMALL) == [], name
+
+
+def test_the_shared_pieces_stand_on_any_page(world: World, open_: Any) -> None:
+    s = open_()
+    page = s.go("tasks", ".page__in")
+    page.evaluate("""(id) => { const box = document.createElement('div'); box.id = 'mine'; box.style.width = '320px'; document.querySelector('.page__in').prepend(box);
+      box.append(Co.jobCard(id, { small: true }), Co.jobs.state('ready')); window.got = [Co.jobs.state('failed').word, Co.jobs.state('ready').icon.dataset.st]; }""", world.made.month)
+    page.wait_for_selector("#mine .jb-card__t:has-text('Close November for the shop')")
+    assert page.evaluate("window.got") == ["Not finished", "ready"] and "Stock Checker is comparing each product with its level" in page.inner_text("#mine")
+    world.jobs.run(8)
+    s.until("() => !document.querySelector('#mine .jb-card__now').textContent.includes('comparing')")  # it keeps itself up to date
+    page.evaluate("Co.jobs.make('Order the grout', { mode: 'race' })")
+    page.wait_for_selector(".jb-box")
+    assert page.input_value('[data-k="jb-goal"]') == "Order the grout" and page.get_attribute('.jb-seg button[value="race"]', "aria-pressed") == "true" and not world.sent("make")
+    page.evaluate("Co.jobs.next()")
+    page.wait_for_selector(".page--job")
+
+
+def test_the_starters_of_the_personal_edition(browser: Any, tmp_path: Path) -> None:
+    with pytest.MonkeyPatch.context() as patch:
+        own = World(tmp_path, patch, CREW_EDITION="personal")
+        try:
+            own.jobs.rows.clear()
+            s = Screen(own, browser, size=PHONE)
+            s.go("jobs", ".ms-ideas")
+            assert s.texts(".ms-ideas button")[0] == "Plan a weekend in Penang for four" and not [x for x in s.texts(".ms-ideas button") if "sales" in x.lower()]
+            s.window.close()
+            assert s.wrong == []
+        finally:
+            own.close()

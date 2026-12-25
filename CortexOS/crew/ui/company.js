@@ -42,7 +42,7 @@ const Co = (() => {
     setOffline(false);
     if (!res.ok) {
       let why = "";
-      try { const d = (await res.json()).detail; why = typeof d === "string" ? d : Array.isArray(d) ? d.map((x) => x.msg).filter(Boolean).join(". ") : [d?.message, ...rows(d?.reasons)].filter(Boolean).join(" "); } catch { /* no reason given */ }
+      try { const d = (await res.json()).detail; why = typeof d === "string" ? d : Array.isArray(d) ? d.map((x) => x.msg).filter(Boolean).join(". ") : [d?.message, ...rows(d?.reasons).filter((r) => !String(d?.message || "").includes(r))].filter(Boolean).join(" "); } catch { /* no reason given */ }
       if (res.status === 409) throw new Fail(why || "Someone changed this first.", 409);
       throw new Fail(why || (res.status === 404 ? "That is not here any more, or this part is not switched on." : "That did not work (code " + res.status + "). Try again."), res.status, res.headers.get("x-crew-why") || "");
     }
