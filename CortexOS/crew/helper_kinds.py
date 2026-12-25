@@ -38,7 +38,7 @@ USES: dict[str, tuple[str, tuple[str, ...]]] = {
     "campaign": ("Make a campaign and a video", ("start_campaign", "make_video", "make_film", "film_state", "where_is")),
     "web": ("Search and read the internet", ("web_search", "web_read", "web_collect", "research", "web_fetch")),
     "computer": ("My laptop, asks you each time", ("pointer_status", "pointer_observe", "pointer_act", "desktop_see", "desktop_do")),
-    "team": ("Bring in more helpers for a big job", ("spawn_agent",)),
+    "team": ("Bring in more helpers for a big job", ("spawn_agent", "plan_job", "job_state")),
 }
 ALWAYS = "files"  # its own files; a helper without them could not hand anything over
 #: Tools that are in no group and cannot be switched off: its own files, its team, its notes, and asking.

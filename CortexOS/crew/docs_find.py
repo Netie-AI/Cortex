@@ -167,13 +167,13 @@ def messages(store: CrewStore) -> tuple[find_index.Source, find_index.Still]:
             if at["n"] and store._db.execute("SELECT 1 FROM messages WHERE rowid = ? AND id = ?", (at["n"], at["id"])).fetchone() is None:
                 at = {"n": 0, "id": ""}  # a chat was cleared and its numbers are used again
             rows = store._db.execute(
-                "SELECT m.rowid AS n, m.id, m.space_id, m.role, m.content, m.created_at, s.title, COALESCE(p.room, '') AS room FROM messages m"
+                "SELECT m.rowid AS n, m.id, m.space_id, m.role, m.content, m.created_at, s.title, COALESCE(p.room, '') AS room, COALESCE(p.page, '') AS page FROM messages m"
                 " JOIN spaces s ON s.id = m.space_id LEFT JOIN bot_profiles p ON p.space_id = m.space_id WHERE m.rowid > ? ORDER BY m.rowid LIMIT ?",
                 (at["n"], BATCH),
             ).fetchall()
         fresh = []
         for r in rows:
-            if r["role"] not in {"user", "assistant"} or not str(r["content"]).strip():
+            if r["role"] not in {"user", "assistant"} or not str(r["content"]).strip() or r["page"]:  # helpers at work on a job are no chat
                 continue
             private = r["room"] not in OPEN_ROOMS
             place = "Private thread with Netie" if private else "Message to Netie" if r["room"] else f"Message in {r['title']}"

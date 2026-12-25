@@ -42,6 +42,7 @@ from CortexOS.crew import (
     flow_make,
     gather,
     gather_services,
+    jobs,
     machines,
     mail,
     netie_loop,
@@ -83,7 +84,7 @@ FIGURES_SPEC: dict[str, Any] = {
         "parameters": {"type": "object", "properties": {"figure": {"type": "string"}}, "required": []},
     },
 }
-TOOL_NAMES = frozenset({FIGURES}) | stock.TOOL_NAMES | apps.TOOL_NAMES | computers_tools.TOOL_NAMES | flow_make.TOOL_NAMES | machines.TOOL_NAMES | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES | plan_book.TOOL_NAMES | netie_loop.TOOL_NAMES | docs_store.TOOL_NAMES | mail.TOOL_NAMES | calendar_store.TOOL_NAMES | tables_store.TOOL_NAMES | web_find.TOOL_NAMES | skills_store.TOOL_NAMES | past_work.TOOL_NAMES | film.TOOL_NAMES
+TOOL_NAMES = frozenset({FIGURES}) | stock.TOOL_NAMES | apps.TOOL_NAMES | computers_tools.TOOL_NAMES | flow_make.TOOL_NAMES | machines.TOOL_NAMES | frozenset(company.TOOL_NAMES) | frozenset(outputs.TOOL_NAMES) | GATHER_NAMES | plan_book.TOOL_NAMES | netie_loop.TOOL_NAMES | docs_store.TOOL_NAMES | mail.TOOL_NAMES | calendar_store.TOOL_NAMES | tables_store.TOOL_NAMES | web_find.TOOL_NAMES | skills_store.TOOL_NAMES | past_work.TOOL_NAMES | film.TOOL_NAMES | jobs.TOOL_NAMES
 _gather: gather.GatherStore | None = None
 
 
@@ -179,6 +180,8 @@ def _do(name: str, args: dict[str, Any], who: str) -> str:
             return _with_offer(outputs.run_tool(name, args, who), line)
     if name in mail.TOOL_NAMES:
         return mail.run_tool(name, args, who)
+    if name in jobs.TOOL_NAMES:
+        return jobs.run_tool(name, args, who)
     if name in film.TOOL_NAMES:
         with outputs.private("" if outputs.giver() else netie_loop.owner_here()):
             return film.run_tool(name, args, who)
