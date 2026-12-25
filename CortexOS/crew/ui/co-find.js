@@ -15,7 +15,7 @@
     ["Make slides", "file", "make slides|slides|deck|powerpoint|presentation", () => Co.act(() => Co.make("deck"))], ["Make a workbook", "file", "make a workbook|workbook|excel|spreadsheet", () => Co.act(() => Co.make("workbook"))], ["Bring in customers from your files", "setup", "bring in customers|import customers", () => Co.act(Co.bringIn)], ["Show the keys", "keys", "keys|shortcuts|keyboard|help", () => Look.showKeys(), "?"]];
   function actions(q) {
     const low = q.toLowerCase();
-    return DO.filter(([name]) => Co.edition !== "personal" || !/deal|customer/i.test(name)).map(([name, icon, words, go, key]) => {
+    return DO.filter(([name]) => (Co.edition !== "personal" || !/deal|customer/i.test(name)) && !(Co.access?.role === "viewer") && !(Co.access && !Co.access.money && /deal/i.test(name))).map(([name, icon, words, go, key]) => {
       if (!q) return { group: "Do", name, icon, key, go: () => go("") };
       const said = words.split("|").sort((a, b) => b.length - a.length).find((w) => low === w || low.startsWith(w + " ")), rest = said ? q.slice(said.length).trim() : "", takes = /^New/.test(name);
       if (said && (!rest || takes)) return { group: "Do", name: rest ? `${name}: ${rest}` : name, icon, key: rest ? "" : key, first: true, go: () => go(rest) };

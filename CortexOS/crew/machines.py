@@ -536,6 +536,9 @@ class Machines:
         now = self.clock()
         today = now.astimezone(bots.zone(bots.DEFAULT_TZ)).date()
         about, waits = (self.about(), self._waits(today)) if not self.setting("try") else (_sample_about(), _sample_waits(look, today))
+        if not _may_see_money():  # a deal is money, and so is what an hour costs: neither goes into a card or the summary
+            about = {k: {**a, "cost": "", "currency": ""} for k, a in about.items()}
+            waits = {k: [_unpriced(t) for t in things if t["kind"] != "deal"] for k, things in waits.items()}
         signals: dict[str, list[dict[str, Any]]] = {}
         for s in sorted(look.signals, key=lambda s: (_float(s.get("nth")) or 0, str(s.get("label")))):  # as in the sheet
             signals.setdefault(str(s.get("machine_id")), []).append(s)
@@ -579,6 +582,8 @@ class Machines:
         out: dict[str, Any] = {**whole, "machines": None, "machine": card, "stops": [], "stretches": [], "days": [], "charts": [], "week": None, "missing": ""}
         about = self.about().get(machine) if not sample else _sample_about().get(machine)
         out["about"] = {k: (about or {}).get(k, [] if k == "days" else "") for k in ("cost", "currency", "from_at", "to_at", "days", "place")} | {"version": (about or {}).get("version", 0), "by": (about or {}).get("by", "")}
+        if not _may_see_money():
+            del out["about"]["cost"], out["about"]["currency"]
         out["about"]["place_code"] = _places().get(out["about"]["place"], "") if out["about"]["place"] else ""
         row = next((m for m in (self._look.machines if self._look else []) if m["machine_id"] == machine), {})
         out["renamed"] = {"from": clean(row.get("called_before"), 80), "at": str(row.get("renamed_at") or "")} if row.get("called_before") else None
@@ -876,6 +881,22 @@ def _open_work(today: date, kinds: Iterable[str]) -> dict[tuple[str, str], dict[
         except (stock.StockError, sqlite3.Error, OSError) as exc:
             log.info("machines: the warehouse cannot be read: %s", type(exc).__name__)
     return out
+
+
+def _may_see_money() -> bool:
+    """Whoever asks may see amounts. Nobody signed in: sign-in is off, or the program asks for itself."""
+    from CortexOS.crew import signin
+
+    person = signin.current()
+    return person is None or person.money
+
+
+def _unpriced(thing: Mapping[str, Any]) -> dict[str, Any]:
+    """A task or an order that waits, for who has no Money: the amounts in its words covered, and no way into Warehouse."""
+    from CortexOS.crew import access
+
+    name, said = access.words(str(thing["name"])), access.words(str(thing["said"]))
+    return {**thing, "name": name, "said": said, "go": "" if thing["kind"] == "order" else thing["go"]}
 
 
 def _places() -> dict[str, str]:

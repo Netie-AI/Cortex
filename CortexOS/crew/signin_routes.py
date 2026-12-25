@@ -94,6 +94,12 @@ def build_signin_router(store: signin.SigninStore) -> APIRouter:
             who["recovery_left"] = store.recovery_left(person.id) if person.two_step else 0
         return {"needs_setup": person is None and store.needs_setup(), "person": who}
 
+    @router.get("/names")
+    def names() -> dict[str, list[str]]:
+        """Who has an account, by name only: for "Who does it". Nothing else about them."""
+        _me()
+        return {"names": sorted(p["name"] for p in store.people())}
+
     @router.post("/setup")
     def setup(request: Request, body: dict[str, Any] = Depends(json_object)) -> JSONResponse:
         with _plain_errors():
@@ -337,6 +343,7 @@ def install(app: FastAPI, crew: CrewApp) -> None:
     if not signin.enabled():
         # the page asks who is here, to hide what that person may not open: nobody is, so it is told so
         app.add_api_route("/crew/signin/me", lambda: {"needs_setup": False, "person": None}, methods=["GET"])
+        app.add_api_route("/crew/signin/names", lambda: {"names": []}, methods=["GET"])
         return
     store = signin.SigninStore(crew.settings.data_dir)
     app.state.signin = store
@@ -354,7 +361,7 @@ def install(app: FastAPI, crew: CrewApp) -> None:
 
     for address, name in FILES.items():
         serve(address, name)
-    for address in ("/", "/app"):
+    for address in ("/", "/desk", "/app"):
         _knows_who(app, address)
     app.add_middleware(signin.Gate, store=store, answers=answers(crew))
     if code := store.new_setup_code():
