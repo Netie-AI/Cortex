@@ -918,6 +918,7 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/outputs/deck` | POST | `outputs_routes.py` |
 | `/crew/outputs/email-draft` | POST | `outputs_routes.py` |
 | `/crew/outputs/files/{file_id}/picture` | GET | `outputs_routes.py` |
+| `/crew/outputs/files/{file_id}/share` | GET, POST | `outputs_routes.py` |
 | `/crew/outputs/files/{file_id}/slides` | GET | `outputs_routes.py` |
 | `/crew/outputs/files/{file_id}` | GET | `outputs_routes.py` |
 | `/crew/outputs/files` | GET | `outputs_routes.py` |
