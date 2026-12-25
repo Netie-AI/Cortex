@@ -1,0 +1,56 @@
+{
+ "order": 17,
+ "words": [
+  "sweep",
+  "sort documents",
+  "inbox of files",
+  "new files",
+  "daily copy",
+  "folder",
+  "documents",
+  "filing",
+  "susun dokumen"
+ ],
+ "examples": [
+  {
+   "title": "Four files on a Monday",
+   "ask": "Sweep the new files, please.",
+   "files": [
+    {
+     "name": "scan-0012.txt",
+     "text": "Water bill, Town Water, 3 December 2026, RM 84.20, pay by 20 December 2026.\n"
+    },
+    {
+     "name": "contract new.txt",
+     "text": "Rent contract, version 2, 1 December 2026, from Hill Estates. Please sign by 15 December 2026.\n"
+    },
+    {
+     "name": "IMG text.txt",
+     "text": "...blurred... 14.00 ... thank you\n"
+    },
+    {
+     "name": "there-already.txt",
+     "text": "Contracts: Rent contract, version 1, 12 March 2024.\nBills: Town Water, November 2026.\n"
+    }
+   ]
+  },
+  {
+   "title": "The same offer twice",
+   "ask": "Go through today's documents.",
+   "files": [
+    {
+     "name": "offer.txt",
+     "text": "Offer 88 from North Tools, 7 December 2026: 10 drills, RM 2,150.00. Holds until 31 December 2026.\n"
+    },
+    {
+     "name": "offer (1).txt",
+     "text": "Offer 88 from North Tools, 7 December 2026: 10 drills, RM 2,150.00. Holds until 31 December 2026.\n"
+    },
+    {
+     "name": "there-already.txt",
+     "text": "Offers: Offer 71 from North Tools, June 2026.\n"
+    }
+   ]
+  }
+ ]
+}

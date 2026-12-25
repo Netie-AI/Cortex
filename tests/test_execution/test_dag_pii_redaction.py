@@ -43,8 +43,7 @@ class RecordingAdapter(LLMAdapter):
 
 def _router(adapter: LLMAdapter) -> ModelRouter:
     return ModelRouter(
-        adapter_registry={"anthropic": adapter, "openai": adapter, "self_hosted": adapter},
-        provider_aliases={BIG_API_PLACEHOLDER: "anthropic"},
+        adapter_registry={"freeroute": adapter},
     )
 
 

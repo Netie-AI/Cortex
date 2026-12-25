@@ -3,9 +3,18 @@
 Absorbs the DeepAgents MIT persistent-memory pattern - a directory of named
 notes, each with a one-line description, plus an index - as original Cortex
 code, so a space that is reopened tomorrow does not restart cold. Collections
-are scoped space|user|agent|run; only the space collection uses ``memory/``.
-Slash remember/recall/forget stay on that space writer - no dual-write into
-user/agent/run files or CLAIMS.json.
+are scoped space|user|agent|run:
+
+* ``space`` - ``spaces/<id>/memory/``; one space only.
+* ``user``  - ``users/<owner>/memory/``; the same user sees it from every space.
+* ``agent`` - ``agents/<owner>/memory/``; one agent identity across spaces.
+* ``run``   - ``spaces/<id>/collections/run/<owner>/``; one run, one space.
+
+Slash remember/recall/forget stay on the space writer - no dual-write into
+user/agent/run files or CLAIMS.json. Before HARNESS-02, user and agent lived
+under the space (``spaces/<id>/collections/<scope>/<owner>/``); opening one of
+those collections adopts the old per-space facts into the shared directory
+(see :func:`_adopt_legacy`), so nothing remembered earlier is lost.
 
 It does not decide work shape (dag_runner + manifest + ledger still own that)
 and it never opens DuckDB: files only, under the same per-space jail as the
@@ -57,6 +66,10 @@ FACTS_NAME = "facts"
 FACTS_FILE = "facts.md"
 UNTRUSTED_SOURCE = "crew-memory"
 SCOPES = ("space", "user", "agent", "run")
+#: Scopes that follow their owner across spaces, and the top-level directory
+#: under the crew data dir each one lives in.
+SHARED_SCOPES = ("user", "agent")
+SHARED_DIRS = {"user": "users", "agent": "agents"}
 DEFAULT_OWNERS = {
     "space": "",
     "user": "operator",
@@ -355,25 +368,49 @@ def memory_for(data_dir: Path, space_id: str) -> CrewMemory:
 
 
 def surviving_payloads(data_dir: Path, space_id: str) -> list[dict[str, object]]:
-    """Collections already on disk. Chat clear must not mkdir missing scopes."""
+    """Collections already on disk. Chat clear must not mkdir missing scopes.
+
+    Lists the space collection, this space's run collections, any pre-HARNESS-02
+    per-space user/agent collections that still hold facts (``legacy``), and the
+    shared user/agent collections (``shared``) - those live outside the space, so
+    a chat clear never touches them either.
+    """
     out: list[dict[str, object]] = []
     space_root = data_dir / "spaces" / space_id / "memory"
     if space_root.is_dir():
         out.append(_payload_keeping_facts_md(space_root, scope="space", owner=""))
     collections = data_dir / "spaces" / space_id / "collections"
-    if not collections.is_dir():
-        return out
-    for scope in ("user", "agent", "run"):
-        scope_dir = collections / scope
+    if collections.is_dir():
+        for scope in ("user", "agent", "run"):
+            scope_dir = collections / scope
+            if not scope_dir.is_dir():
+                continue
+            for owner_dir in sorted(path for path in scope_dir.iterdir() if path.is_dir()):
+                if scope != "run" and not _has_fact_files(owner_dir):
+                    continue  # fully adopted into the shared collection
+                row = _payload_keeping_facts_md(owner_dir, scope=scope, owner=owner_dir.name)
+                if scope != "run":
+                    row["legacy"] = True
+                out.append(row)
+    for scope in SHARED_SCOPES:
+        scope_dir = data_dir / SHARED_DIRS[scope]
         if not scope_dir.is_dir():
             continue
         for owner_dir in sorted(path for path in scope_dir.iterdir() if path.is_dir()):
-            out.append(
-                _payload_keeping_facts_md(
-                    owner_dir, scope=scope, owner=owner_dir.name
-                )
-            )
+            mem_dir = owner_dir / "memory"
+            if not mem_dir.is_dir():
+                continue
+            row = _payload_keeping_facts_md(mem_dir, scope=scope, owner=owner_dir.name)
+            row["shared"] = True
+            out.append(row)
     return out
+
+
+def _has_fact_files(root: Path) -> bool:
+    return any(
+        path.is_file() and path.name not in {INDEX_FILE, FACTS_FILE}
+        for path in root.glob("*.md")
+    )
 
 
 def _payload_keeping_facts_md(
@@ -392,11 +429,15 @@ def collection_for(
     scope: str = "space",
     owner: str = "",
 ) -> CrewMemory:
-    """One markdown collection. Space stays under memory/; others are siblings.
+    """One markdown collection.
 
-    user/agent/run live in ``spaces/<id>/collections/<scope>/<owner>/`` so a
-    space remember cannot dual-write into them, and chat clear (transcript
-    only) cannot delete them.
+    ``space`` stays under ``spaces/<id>/memory/`` and ``run`` under
+    ``spaces/<id>/collections/run/<owner>/``. ``user`` and ``agent`` are not
+    per-space: they live at ``users/<owner>/memory/`` and
+    ``agents/<owner>/memory/`` so a fact the same user (or agent) remembered in
+    space A is recalled from space B. None of these are inside the transcript,
+    so chat clear cannot delete them, and a space remember cannot dual-write
+    into them.
     """
     kind = _scope_name(scope)
     if kind == "space":
@@ -406,11 +447,48 @@ def collection_for(
             owner="",
         )
     who = _owner_slug(owner) if (owner or "").strip() else DEFAULT_OWNERS[kind]
-    return CrewMemory(
-        data_dir / "spaces" / space_id / "collections" / kind / who,
-        scope=kind,
-        owner=who,
-    )
+    if kind == "run":
+        return CrewMemory(
+            data_dir / "spaces" / space_id / "collections" / kind / who,
+            scope=kind,
+            owner=who,
+        )
+    mem = CrewMemory(data_dir / SHARED_DIRS[kind] / who / "memory", scope=kind, owner=who)
+    if space_id:
+        _adopt_legacy(mem, data_dir / "spaces" / space_id / "collections" / kind / who)
+    return mem
+
+
+def _adopt_legacy(shared: CrewMemory, legacy_root: Path) -> None:
+    """Move pre-HARNESS-02 per-space user/agent facts into the shared collection.
+
+    Fact by fact: the shared copy is written first, then the legacy file is
+    removed, so a crash in between leaves a duplicate, never a loss. A name the
+    shared collection already holds is left where it is (both versions are
+    kept; :func:`surviving_payloads` lists the leftover as ``legacy``) rather
+    than one silently overwriting the other. Cap refusals propagate - a full
+    shared collection is reported, not truncated.
+    """
+    if not legacy_root.is_dir():
+        return
+    try:
+        legacy = CrewMemory(legacy_root, scope=shared.scope, owner=shared.owner)
+    except WorkspaceError:  # pragma: no cover - the path is built from slugs
+        return
+    moved = False
+    for fact in legacy.list_facts():
+        try:
+            target = shared._path(fact.name)
+        except CrewMemoryError:
+            continue  # an unparseable legacy name stays put, visible as legacy
+        if target.exists():
+            continue
+        shared.remember(fact.name, fact.description or fact.name, fact.body)
+        legacy._path(fact.name).unlink()
+        moved = True
+    if moved:
+        legacy._write_index()
+        legacy._write_facts_md()
 
 
 def _scope_name(scope: str) -> str:

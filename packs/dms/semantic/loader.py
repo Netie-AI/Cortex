@@ -229,7 +229,8 @@ def compile_metric(model: SemanticModel, metric_id: str,
     if not result.passed or not result.safe_sql:
         raise SemanticError(
             f"{metric_id}: compiled SQL failed guardrail {result.violations}: {sql}")
-    return result.safe_sql
+    # Compute SQL is the complete listing. safe_sql is the preview page.
+    return result.compute_sql or result.safe_sql
 
 
 # ── loading + validation ─────────────────────────────────────────────────────
