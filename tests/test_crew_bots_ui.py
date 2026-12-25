@@ -1,4 +1,4 @@
-"""Messages and Home in a real browser, against the real server with a scripted model."""
+"""Messages and Home in a real browser (playwright), against the real server with a scripted model."""
 
 from __future__ import annotations
 

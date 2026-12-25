@@ -1,4 +1,4 @@
-"""Talking to the helpers, on a phone and on a laptop, in a real browser against the real server with a scripted model.
+"""Talking to the helpers, on a phone and on a laptop, in a real browser (playwright) against the real server with a scripted model.
 
 Each test talks to a helper of its own, so they do not meet. A helper with a gate works until the test lets it go on, so nothing here
 depends on how fast this computer is. The jobs are the made-up ones of ``crew_jobs_fake``: a test moves their clock.

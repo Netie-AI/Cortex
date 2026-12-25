@@ -1,6 +1,6 @@
 """One line for all that a tab listens to: who hears what on it, and that three tabs over plain http live side by side.
 
-The rights are tried over the real server with people who are signed in. The tabs are real ones in one browser, which keeps six
+The rights are tried over the real server with people who are signed in. The tabs are real ones in one browser (playwright), which keeps six
 connections to one address, and a wire of our own between them and the server that can be cut.
 """
 
