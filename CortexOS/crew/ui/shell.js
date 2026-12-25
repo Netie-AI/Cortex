@@ -268,7 +268,11 @@ const Look = globalThis.Look = (() => {
   function build() {
     const root = $("dock"); if (!root || part || !fill) return; root.replaceChildren(); const body = h("div", { class: "dock__in" }); root.append(body); part = fill(body, dock) || {}; part.context?.(dock.now);
   }
-  dock.mount = (fn) => { fill = fn; part = null; own = fn !== plainDock; if (dock.isOpen) build(); };
+  /* Filled anew while it stands open, it goes on where it was: what is in it is read again, and half a sentence stays in the box. */
+  dock.mount = (fn) => {
+    const was = dock.isOpen ? part : null, words = was?.field?.value || "", held = !!was?.field && doc.activeElement === was.field; was?.closed?.(); fill = fn; part = null; own = fn !== plainDock; if (!dock.isOpen) return;
+    build(); part?.opened?.(); if (words) part?.ask?.(words); else if (held) part?.field?.focus({ preventScroll: true });
+  };
   dock.open = (text) => {
     const root = $("dock"); if (!root) return; if (!dock.isOpen) { dock.isOpen = true; first = doc.activeElement?.id || ""; build(); root.hidden = false; root.getBoundingClientRect(); doc.body.classList.add("has-dock"); }
     $("dockBtn")?.setAttribute("aria-expanded", "true"); remember("1"); part?.opened?.(); if (text !== undefined) part?.ask?.(text); else (part?.field || [...root.querySelectorAll("textarea,input")].find((x) => x.offsetParent))?.focus({ preventScroll: true });

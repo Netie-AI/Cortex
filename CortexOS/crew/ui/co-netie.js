@@ -320,21 +320,21 @@
   Co.netie = { drawn: { slides: slidesDraft, steps: lineMap }, Talk, live, pulse, get chats() { return state?.chats || []; }, api: (path, opt) => api("/netie" + path, opt), post, pages: TABS.slice(1) };
 
   /* ---- the dock, Today and the tile ---- */
-  let dock = null, state = null, asking = null, again_ = null;
+  let dock = null, dockFor = "", state = null, asking = null, again_ = null;
   /* What the menu, Home and the list of Chat show of Netie. Who asks while one answer is on its way gets the next one. */
   function pulse() { return asking ? again_ ??= asking.then(() => { again_ = null; return pulse(); }) : asking = look_().finally(() => { asking = null; }); }
   async function look_() {
     if (document.body.classList.contains("no-company") || (Look.inside && Co.route().page !== "messages")) return;
     const now = Look.dock?.now || {};
     try { state = await api("/netie/dock" + Co.qs({ page: now.page, record: now.name ? now.id : "" })); } catch { return; }
-    for (const c of state.chats) live.open(c.space_id); if (Co.several !== state.several) { Co.several = state.several; Look.dock?.mount(dockPart); } Co.chat.here?.rooms(); Co.chat.count();   /* the second person came, or left */
+    for (const c of state.chats) live.open(c.space_id); Co.several = state.several; if (dockFor !== Co.myNetie()) Look.dock?.mount(dockPart); Co.chat.here?.rooms(); Co.chat.count();   /* the second person came, or left, or the panel stood open before that was known */
     if (Look.inside) return; Look.ready?.(state.cards.map(ready)); if (Look.mood !== "listening") Look.state?.(state.state); dock?.draw(state);
   }
   const picture = (c) => { const d = c.draft; if (!d) return null; if (d.form === "table") return { kind: "rows", title: d.title, columns: d.columns.slice(0, 4).map((x) => cap(x.name)), rows: d.rows.slice(0, 4).map((r) => r.slice(0, 4).map(nice)), note: `${d.total} rows` }; if (d.form === "slides") { const s = d.slides.find((x) => x.bars) || d.slides[0]; return { kind: "slide", title: s.title, points: (s.bars?.values || []).map((v, i) => ({ label: s.bars.names[i] || "", value: v })), note: `${d.slides.length} slides` }; } return { kind: "text", title: d.title, text: d.body || d.text || (d.nodes || []).map((n) => n.text).join(". ") || [...(d.added || [])].join(". ") }; };
   const ready = (c) => ({ id: c.id, title: c.title, why: c.why, basis: c.draft?.source || c.based.join(", "), learned: c.used.map((u) => u.text).join(", "), picture: picture(c), to: c.private ? Co.myNetie() : "messages/netie", open: () => { Co.go(c.private ? Co.myNetie() : "messages/netie"); setTimeout(() => document.getElementById("card-" + c.id)?.scrollIntoView({ block: "start" }), 500); }, good: () => post(`/cards/${c.id}/answer`, { answer: "good" }), change: (words) => post(`/cards/${c.id}/answer`, { answer: "change", words }), not: () => post(`/cards/${c.id}/answer`, { answer: "no" }) });
 
   function dockPart(root, d) {
-    const mine = Co.myNetie(), own = mine.endsWith("/me"), talk = new Talk({ small: true, thread: own ? "me" : "" }), about = h("p", { class: "dock__about mute" }), ideas = h("div", { class: "nt-ideas" });
+    const mine = dockFor = Co.myNetie(), own = mine.endsWith("/me"), talk = new Talk({ small: true, thread: own ? "me" : "" }), about = h("p", { class: "dock__about mute" }), ideas = h("div", { class: "nt-ideas" });
     root.append(h("header", { class: "dock__top" }, tileOf("still", 26, true), h("h2", {}, "Netie", own && h("small", {}, "Only you see this")), h("a", { class: "icon", href: "#/" + mine, "aria-label": "Open the chat", title: "Open the chat" }, Look.icon("open")), h("button", { type: "button", class: "icon", "aria-label": "Close Netie", title: "Close", onclick: d.close }, Look.icon("close"))), about, talk.el);
     talk.next.el.before(ideas); talk.write.takes(root); talk.drawn = () => { ideas.hidden = talk.busy; }; let on = false;
     talk.say.addEventListener("focus", () => Look.mood === "still" && Look.state("listening")); talk.say.addEventListener("blur", () => Look.mood === "listening" && Look.state(state?.state || "still"));
