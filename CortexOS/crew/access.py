@@ -23,7 +23,7 @@ _KINDS = "accounts|people|tasks|projects|notes"
 #: What a person without Money may still ask for under ``/crew`` and ``/apps``. Everything else is refused.
 _WITHOUT_MONEY = re.compile(
     rf"/crew/company/(?:today|workspace|pins|{_KINDS}|(?:{_KINDS})/[^/]+|accounts/[^/]+/story|history)"
-    r"|/crew/calendar(?:/.*)?|/crew/day|/crew/outputs/brand|/crew/signin(?:/.*)?|/crew/pack"
+    r"|/crew/calendar(?:/.*)?|/crew/day|/crew/outputs/brand|/crew/signin(?:/.*)?|/crew/pack|/crew/suite"
     r"|/crew/activity(?:/|/verify)?"
 )
 #: What may also be read, never changed, without Money. The part leaves the amounts out itself (machines.py).

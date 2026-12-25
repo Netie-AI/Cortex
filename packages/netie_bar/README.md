@@ -16,8 +16,9 @@ Look at it: `python -m http.server 8899 -d packages/netie_bar`, then open `http:
    your app has a look of its own, else it follows the system. Size: `netie-switch { --netie-switch-size: 24px; }`.
 3. Serve the list at `src`, from your own server (another one is refused): the shape is
    `{"apps": [{"id": "crew", "name": "Crew", "url": "https://host:8806/app", "about": "", "up": true, "needs": null}]}`.
-   `up`: false is grey, null is not known. `needs`: how many things wait for this person, or null. Leave `health` out of what a
-   browser gets. (A checked reader for Python servers follows in this branch: `CortexOS/crew/suite_list.py`.)
+   `up`: false is grey, null is not known. `needs`: how many things wait for this person, or null. A Python server copies
+   `CortexOS/crew/suite_list.py` too (standard library only): `read(path)` checks the one `suite.json` of the machine, `Health()`
+   asks once a minute who answers, `public(apps, up, here="dms")` is the answer. A file by hand leaves `health` out.
 4. Add a test that the copy is the one that was taken:
 
        want = (UI / "netie-bar.js.sha256").read_text().split()[0]
