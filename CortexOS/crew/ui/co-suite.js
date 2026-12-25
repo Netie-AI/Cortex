@@ -98,7 +98,7 @@
     const el = h("li", { class: "sw__r", "data-id": a.id, "data-m": "sw" + a.id },
       may && D.apps.length > 1 && h("button", { type: "button", class: "icon sw__grip", "data-k": "swg" + a.id, "aria-label": `Move ${a.name}: up and down keys`, title: "Drag to move", onpointerdown: (e) => lift(e, el, a), onkeydown: (e) => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); shift(a, e.key === "ArrowUp" ? -1 : 1); } } }, svg("svg", { viewBox: "0 0 24 24", class: "ico" }, svg("path", { d: "M9 7h.01M15 7h.01M9 12h.01M15 12h.01M9 17h.01M15 17h.01" }))),
       tile(a.id, here ? " is-here" : a.up === false ? " is-down" : ""), h("div", { class: "sw__what" }, may ? h("button", { type: "button", class: "plain name", "data-k": "swn" + a.id, "data-row": a.id, onclick: () => edit(a) }, a.name) : h("b", {}, a.name), h("span", { class: "r__m" }, (a.url || own()).replace(/^https?:\/\//, "").replace(/\/$/, ""))),
-      h("span", { class: "sw__how", "data-is": mark, title: mark ? null : "It is not on this machine or a private network" }, word),
+      h("span", { class: "sw__how", "data-is": mark, title: mark ? null : "Netie cannot see it from here" }, word),
       here ? h("span", { class: "sw__see" }, h("span", { class: "sw__say" }, "Viewers"), "Always") : h("label", { class: "sw__see" }, h("span", { class: "sw__say" }, "Viewers"), h("input", { type: "checkbox", class: "flip", role: "switch", checked: a.viewers, disabled: !may, "aria-label": `Viewers see ${a.name}`, "data-k": "swv" + a.id, onchange: (e) => Co.act(() => keep(put(a, { viewers: e.target.checked }), `${a.name}: ${e.target.checked ? "viewers see it" : "hidden from viewers"}`)) })),
       may && Co.moreBtn(a.name, () => doings(a)));
     return el;

@@ -35,7 +35,11 @@ a.menu__i { text-decoration: none; }
   /* Chat and Mail have a top of their own. Only the tile of the bar stands there, and their title makes room for it */
   body:is([data-page="messages"]:not([data-chat="1"]), [data-page="mail"]:not([data-mail="open"])) .bar { display: flex; justify-self: start; width: 53px; padding-right: 0; }
   body:is([data-page="messages"], [data-page="mail"]) .bar > :not(.bar__ws) { display: none; }
-  .page :is(.ms-who, .ml-box) > header h1 { margin-left: 37px; }
+  .page :is(.ms-who, .ml-box) > header h1 { margin-left: 36px; }
+  /* Home says how much waits. That is its title: it stands beside the tile like every other, and stays there */
+  .page--today > .brief.brief { position: sticky; top: calc(-1 * var(--bar)); z-index: 3; flex-wrap: nowrap; height: var(--bar); margin: calc(-4px - var(--bar)) -16px 4px; padding: env(safe-area-inset-top) 96px 0 52px; background: var(--sheet); }
+  .page--today > .brief h1 { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body[data-page="today"][data-page][data-page] .bar.glass { background: none !important; } body[data-page="today"] .bar .bar__name { visibility: hidden; }
   .menu__i:has(.sw__w) { min-height: 52px; font-size: var(--s-talk); } .menu .sw__i { width: 32px; height: 32px; } .menu .sw__i .ico { width: 19px; height: 19px; }
   .sw > .sw__r.sw__r { grid-template: "pic what more" auto "pic foot foot" 44px / 32px minmax(0, 1fr) 44px; padding: 8px 0 4px; } .sw > .sw__top { display: none; } .page .sw__grip { display: none; }
   .sw__r .sw__i { grid-area: pic; align-self: start; margin-top: 6px; } .sw__what { grid-area: what; } .sw__r .more { grid-area: more; } .sw__how { grid-area: foot; } .sw__see { grid-area: foot; justify-self: end; min-height: 44px; }

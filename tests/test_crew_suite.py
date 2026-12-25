@@ -300,6 +300,17 @@ def test_all_are_asked_side_by_side_and_once_a_minute(page: Any) -> None:
     assert health.look(apps[-1:]) == {"track": False} and len(quick.asked) == 2
 
 
+@pytest.mark.parametrize("own", ["http://127.0.0.1:8765/", "http://localhost:8765", "http://[::1]:8765/", "http://air.localhost:8765/"])
+def test_an_app_on_the_computer_of_whoever_looks_is_not_called_down(tmp_path: Path, quiet: list[str], own: str) -> None:
+    """AirGPT runs on a person's own computer. In the list of a Crew that stands on a server its address means that computer, not the server."""
+    apps = {a.id: a for a in suite_list.read(put(tmp_path, {"apps": [GOOD[0], {"id": "airgpt", "url": own}, {"id": "deck", "url": own, "health": "http://127.0.0.1:18450/health"}]})).apps}
+    assert suite.health.look([apps["airgpt"], apps["deck"]], here=apps["crew"]) == {"airgpt": None, "deck": True}
+    assert quiet == ["http://127.0.0.1:18450/health"], "a health address is always the server's own"
+    alone = suite_list.clean_app({"id": "crew", "url": "http://127.0.0.1:8020/app"})
+    assert suite.health.look([apps["airgpt"]], here=alone) == {"airgpt": True} and len(quiet) == 2, "all of it on one computer: then it can be asked"
+    assert suite.health.look([apps["airgpt"]]) == {"airgpt": True}, "and where nobody says who looks"
+
+
 def test_a_certificate_that_nobody_knows_is_still_an_answer(tmp_path: Path) -> None:
     key, cert = tmp_path / "k.pem", tmp_path / "c.pem"
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(key), "-out", str(cert), "-days", "2", "-subj", "/CN=nas"], check=True, capture_output=True, timeout=60)
@@ -359,7 +370,7 @@ def test_without_a_file_there_is_only_crew(alone: Whole) -> None:
 def test_nothing_that_another_app_said_is_passed_on(alone: Whole, page: Any, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
     there, sick = page(), page(500)
-    put(alone.folder, {"apps": [GOOD[0], {**GOOD[1], "health": there.base}, {**GOOD[2], "url": sick.base}]})
+    put(alone.folder, {"apps": [{"id": "crew", "url": "http://127.0.0.1:8020/app"}, {**GOOD[1], "health": there.base}, {**GOOD[2], "url": sick.base}]})
     one = alone.owner()
     got, setup, tried, line = one.get("/crew/suite"), one.get("/crew/suite/setup"), one.post("/crew/suite/try", json={"url": sick.base}), suite.care_line(alone.folder)
     assert [a["up"] for a in got.json()["apps"]] == [True, True, False] and tried.json() == {"up": False, "say": "It does not answer."}
@@ -534,6 +545,18 @@ def test_a_press_on_test_asks_now(alone: Whole, page: Any) -> None:
     assert one.post("/crew/suite/try", json={"url": "http://169.254.169.254/latest"}).json()["up"] is None
     assert one.post("/crew/suite/try", json={"url": there.base, "health": "http://169.254.169.254/"}).status_code == 422
     assert one.post("/crew/suite/try", json={"url": "file:///etc/passwd"}).status_code == 422
+
+
+def test_airgpt_on_a_laptop_in_the_list_of_a_crew_on_a_server(alone: Whole, quiet: list[str]) -> None:
+    """It stands on the laptop, at 127.0.0.1. Nobody but the browser there can tell if it runs, so it is not grey and Care says nothing."""
+    apps = [{"id": "crew", "url": "https://nas.example:8806/app"}, {"id": "airgpt", "url": "http://127.0.0.1:8765/"}, {"id": "dms", "url": "https://nas.example:8090"}]
+    put(alone.folder, {"apps": apps})
+    one = alone.owner()
+    assert [(a["id"], a["up"]) for a in one.get("/crew/suite").json()["apps"]] == [("crew", True), ("airgpt", None), ("dms", True)]
+    assert [a["up"] for a in one.get("/crew/suite/setup").json()["apps"]] == [True, None, True]
+    assert suite.care_line(alone.folder) == {"state": "ok", "say": "2 other Netie apps in the menu.", "do": ""}
+    assert one.post("/crew/suite/try", json={"url": "http://127.0.0.1:8765/"}).json() == {"up": None, "say": "It is on the computer of whoever opens it, so it was not asked."}
+    assert quiet == ["https://nas.example:8090"], "the server never asked itself in its place"
 
 
 # -- the number beside Crew ------------------------------------------------------------------------
