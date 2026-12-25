@@ -144,7 +144,7 @@
 
   /* ---- a file, big enough to judge. A row, a slide or marked words can be picked, for a comment ---- */
   const keyOf = (f) => f?.path || f?.url || "", KIND = { pptx: "Slides", xlsx: "Workbook", csv: "Table", tsv: "Table", md: "Text", txt: "Text", pdf: "PDF", docx: "Document", eml: "Email draft", mp4: "Video", png: "Picture", jpg: "Picture", jpeg: "Picture" };
-  const size = (n) => !n ? "" : n < 1024 ? `${n} bytes` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`, isNum = (v) => /^-?[\d,.]+%?$/.test(v), short = (t, n = 160) => t.length > n ? t.slice(0, n - 3).trimEnd() + "..." : t;
+  const size = (n) => !n ? "" : n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`, isNum = (v) => /^-?[\d,.]+%?$/.test(v), short = (t, n = 160) => t.length > n ? t.slice(0, n - 3).trimEnd() + "..." : t;
   const from = (room, f) => f.url || `/crew/bots/${enc(room)}/file?path=${enc(f.path)}`, show_ = (room, f) => `/crew/bots/${enc(room)}/show?${f.url ? "file=" + enc(f.url.split("/").pop()) : "path=" + enc(f.path)}`;
   /* What there is to show of a file: its rows, its words, its slides, its picture, or else only its first page. */
   async function read(room, f) {
@@ -169,7 +169,7 @@
       this.sheet.addEventListener("keydown", (e) => { const n = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key]; if (!n || e.shiftKey || e.ctrlKey || e.metaKey) return; const all = [...this.sheet.querySelectorAll("[data-spot]")]; if (!all.length) return; e.preventDefault(); e.stopPropagation(); const i = all.indexOf(this.spot?.el), to = all[Math.max(0, Math.min(all.length - 1, i < 0 ? 0 : i + n))]; this.choose(to); to.scrollIntoView({ block: "nearest" }); });
       this.marked = () => { clearTimeout(this.t); this.t = setTimeout(() => this.words(), 140); };
     }
-    start() { if (this.picked) doc.addEventListener("selectionchange", this.marked); } end() { doc.removeEventListener("selectionchange", this.marked); clearTimeout(this.t); }
+    start() { if (this.picked) doc.addEventListener("selectionchange", this.marked); } end() { doc.removeEventListener("selectionchange", this.marked); clearTimeout(this.t); clearTimeout(this.s); for (const k of ["jb-spot", "jb-note"]) globalThis.CSS?.highlights?.delete(k); }
     put(room, files, stamps = "") {
       this.room = room; this.files = files; this.stamps = stamps; this.el.hidden = !files.length; if (!files.length) return; const now = files.find((f) => keyOf(f) === keyOf(this.file)) || files[0];
       part(this.tabs, files.map(keyOf), () => files.length > 1 && files.map((f) => h("button", { type: "button", role: "tab", "data-k": "file-" + keyOf(f), "data-f": keyOf(f), onclick: () => { this.choose(null); this.open(f, this.stamps); }, onkeydown: (e) => { const n = { ArrowRight: 1, ArrowLeft: -1 }[e.key], b = n && (n > 0 ? e.target.nextSibling : e.target.previousSibling); if (b) { e.preventDefault(); b.focus(); b.click(); } } }, icon("file"), h("span", {}, f.name)))); this.open(now, stamps);
@@ -189,7 +189,7 @@
     spots(root) { if (this.picked) for (const el of root.querySelectorAll(":scope > :is(p, h3, h4), :scope > ul > li, :scope > ol > li, :scope > * tbody tr")) if (el.textContent.trim()) el.dataset.spot = el.tagName === "TR" ? "row" : "text"; }
     table({ columns, rows, total, truncated }) {
       const nums = columns.map((_, i) => rows.length > 0 && rows.every((r) => !r[i] || isNum(r[i]))), body = h("tbody"); let n = 0;
-      const more = h("button", { type: "button", class: "btn btn--small btn--quiet", hidden: true, onclick: () => add(200) }), add = (k) => { body.append(...rows.slice(n, n + k).map((r, i) => h("tr", { "data-spot": this.picked ? "row" : null, "data-n": n + i + 1 }, r.map((v, c) => h("td", { class: nums[c] ? "num" : null }, v))))); n = Math.min(rows.length, n + k); more.hidden = n >= rows.length; put(more, `Show ${Math.min(200, rows.length - n)} more of ${rows.length.toLocaleString("en-GB")}`); this.marks(this.has || []); };
+      const more = h("button", { type: "button", class: "btn btn--small btn--quiet", hidden: true, onclick: () => { body.closest(".jb-table").classList.add("is-long"); add(200); } }), add = (k) => { body.append(...rows.slice(n, n + k).map((r, i) => h("tr", { "data-spot": this.picked ? "row" : null, "data-n": n + i + 1 }, r.map((v, c) => h("td", { class: nums[c] ? "num" : null }, v))))); n = Math.min(rows.length, n + k); more.hidden = n >= rows.length; put(more, `Show ${Math.min(200, rows.length - n)} more of ${rows.length.toLocaleString("en-GB")}`); this.marks(this.has || []); };
       add(phone() ? 12 : 16); return [h("div", { class: "jb-table", tabindex: "0", role: "region", "aria-label": this.file.name }, h("table", { class: "grid" }, h("thead", {}, h("tr", {}, columns.map((c, i) => h("th", { class: nums[i] ? "num" : null }, Co.sentence(c))))), body)), more, truncated && h("p", { class: "mute small" }, `The first ${rows.length.toLocaleString("en-GB")} rows${total > rows.length ? ` of ${total.toLocaleString("en-GB")}` : ""} are here. Download it for all of them.`)];
     }
     slides(f, count) {
@@ -209,18 +209,28 @@
     }
     /* While a comment is written its place stays lit; places that have one are marked. */
     hold(on_) { this.held = on_; if (on_) this.pill.hidden = true; globalThis.CSS?.highlights?.delete("jb-spot"); if (on_ && this.spot?.range && globalThis.Highlight) CSS.highlights.set("jb-spot", new Highlight(this.spot.range)); if (!on_) this.choose(null); }
-    marks(notes) { this.has = notes; const mine = notes.filter((n) => n.file === fileOf(this.file) && n.where); for (const el of this.sheet.querySelectorAll("[data-spot]")) { const row = el.dataset.spot === "row", n = el.dataset.n || (row ? [...el.parentNode.children].indexOf(el) + 1 : 0); el.classList.toggle("has-note", mine.some((x) => row ? x.where.startsWith(`Row ${n}:`) : x.where === `"${short(el.textContent.trim())}"`)); } }
+    marks(notes) {
+      this.has = notes; const mine = notes.filter((n) => n.file === fileOf(this.file) && n.where), words = mine.filter((n) => n.where.startsWith("\"")).map((n) => this.find(n.where.slice(1, -1))).filter(Boolean); if (this.picked && globalThis.Highlight) CSS.highlights.set("jb-note", new Highlight(...words));
+      for (const el of this.sheet.querySelectorAll("[data-spot]")) { const row = el.dataset.spot === "row", n = el.dataset.n || (row ? [...el.parentNode.children].indexOf(el) + 1 : 0); el.classList.toggle("has-note", mine.some((x) => row ? x.where.startsWith(`Row ${n}:`) : x.where === `"${short(el.textContent.trim())}"`)); }
+    }
+    /* Where these words stand in the text on the screen. */
+    find(words) {
+      const root = this.sheet.querySelector(".jb-text"), w = root && doc.createTreeWalker(root, 4), at_ = []; let all = ""; while (w?.nextNode()) { at_.push([w.currentNode, all.length]); all += w.currentNode.data; }
+      const from_ = all.indexOf(words); if (from_ < 0 || !words) return null; const r = doc.createRange(), to = (i) => { const [n, a] = at_.findLast((x) => x[1] <= i); return [n, i - a]; }, [n, k] = to(from_ + words.length - 1); r.setStart(...to(from_)); r.setEnd(n, k + 1); return r;
+    }
   }
   const fileOf = (f) => f ? f.path || f.name : "";
-  function openFile(room, f, stamps) { const paper = new Paper(null), s = Look.sheet({ title: f.name, wide: true, body: paper.el, actions: [btn("Close", () => s.close()), h("a", { class: "btn", href: from(room, f), download: f.name }, "Download")] }); s.el.classList.add("jb-big"); paper.put(room, [f], stamps); }
+  function openFile(room, f, stamps) { const paper = new Paper(null), s = Look.sheet({ title: f.name, wide: true, body: paper.el, actions: [btn("Close", () => s.close()), h("a", { class: "btn", href: from(room, f), download: f.name }, "Download")] }); s.el.classList.add("jb-big"); paper.head.hidden = true; paper.put(room, [f], stamps); }
   const chip = (room, f, stamps) => h("button", { type: "button", class: "ms-chip jb-chip", "data-k": "chip-" + keyOf(f), title: `Open ${f.name}`, onclick: (e) => { e.stopPropagation(); openFile(room, f, stamps); } }, icon("file"), h("span", {}, f.name));
+
+  const ago = (t) => { const d = Co.stamp(t), n = Co.daysFrom(Co.iso(d)), w = when(t); return w === "Now" ? "just now" : Date.now() - d < 36e5 ? `${w} ago` : n === 0 ? `at ${w}` : n === -1 ? "yesterday" : `on ${w}`; };
 
   /* ---- the words of one step ---- */
   const back = (s) => (s.tries || []).filter((t) => t.check?.state === "sent_back"), times = (n) => n === 1 ? "once" : n === 2 ? "twice" : `${n} times`;
   function stepSays(s, j) {
     const c = last(s)?.check, ask = j.asks.some((a) => a.step === s.key), over = ["stopped", "failed", "done"].includes(j.state);
     if (s.state === "waiting" && s.why) return s.why; if (s.state === "waiting") { const names = s.needs.map((k) => j.steps.find((x) => x.key === k)).filter((x) => x && x.state !== "done").map((x) => x.title); return over ? "Not started" : names.length ? `Waits for ${and(names.map((t, i) => i ? low(t) : low(t)))}` : "Starts in a moment"; }
-    if (s.state === "working") return s.now || "Begins"; if (s.state === "checking") return s.now || "The checker reads it"; if (s.state === "needs_you") return ask ? "Waits for your answer" : c?.state === "unsure" ? "The checker is not sure" : s.why || checked(c); if (s.state === "failed") return whys(j).length > 1 ? s.why || "Broke off" : "Broke off"; if (s.state === "stopped") return s.why || "Stopped";
+    if (s.state === "working") return s.now || "Begins"; if (s.state === "checking") return s.now || "The checker reads it"; if (s.state === "needs_you") return ask ? `Waits for ${viewer() ? "an" : "your"} answer` : c?.state === "unsure" ? "The checker is not sure" : s.why || checked(c); if (s.state === "failed") return whys(j).length > 1 ? s.why || "Broke off" : "Broke off"; if (s.state === "stopped") return s.why || "Stopped";
     return !c ? "Not checked" : c.state === "unsure" ? "You said it is fine" : checked(c);
   }
   const doubt = (s) => s.state === "needs_you" && last(s)?.check?.state === "unsure" ? last(s).check : null;
@@ -443,7 +453,7 @@
     }
     keyed(el, items, key, make_) { const had = el.kept || new Map(), now = new Map(items.map((x) => [key(x), had.get(key(x)) || make_(x)])), want = [...now.values()]; el.kept = now; if (want.length !== el.children.length || want.some((x, i) => x !== el.children[i])) el.replaceChildren(...want); }
     told_(j) {
-      part(this.about, [j.goal, j.given, j.by, j.made_at, j.title], () => [(j.goal && j.goal !== j.title || j.given?.length > 0) && [h("h3", {}, "Asked for"), h("p", { class: "jb-goal" }, j.goal), j.given?.length > 0 && h("div", { class: "jb-row__f" }, j.given.map((f) => chip(j.room, f, "")))], h("p", { class: "mute small" }, [j.by?.name && j.by.name !== "person" ? `Asked by ${j.by.name}` : "Asked", when(j.made_at) === "Now" ? "just now" : /min$/.test(when(j.made_at)) ? `${when(j.made_at)} ago` : when(j.made_at)].join(", "), j.private && ". Only you see it.")]);
+      part(this.about, [j.goal, j.given, j.by, j.made_at, j.title], () => [(j.goal && j.goal !== j.title || j.given?.length > 0) && [h("h3", {}, "Asked for"), h("p", { class: "jb-goal" }, j.goal), j.given?.length > 0 && h("div", { class: "jb-row__f" }, j.given.map((f) => chip(j.room, f, "")))], h("p", { class: "mute small" }, j.by?.name && j.by.name !== "person" ? `Asked by ${j.by.name}, ${ago(j.made_at)}` : `Asked ${ago(j.made_at)}`, j.private && ". Only you see it.")]);
     }
     /* One green button on the screen: the first thing that waits has it, the others look like any button. */
     green() { [...this.asks.children, ...this.odd.children].forEach((el, i) => { el.main ||= el.querySelector(".btn--main"); el.main?.classList.toggle("btn--main", !i); }); }
@@ -480,7 +490,7 @@
     }
     footer() {
       put(this.hint, this.job.can.notes ? { table: "Press a row to comment on it.", text: "Mark words to comment on them." }[this.paper.sheet.dataset.kind] || "" : ""); const j = this.job, n = this.notes.length, odd = this.doubts(j).length > 0, late = j.state === "planning" && j.steps.length > 0, mode = this.saying ? "say" : (j.state === "plan" && (j.can.edit || j.can.start)) || (late && !viewer()) ? "plan" : n && j.can.notes ? "send" : j.can.accept && !odd ? "accept" : wayOn(j) ? "again" : (this.spot?.el || this.spot?.range) && j.can.notes ? "spot" : this.then ? "then" : "";
-      this.foot.hidden = !mode; this.foot.dataset.mode = mode; const on_ = this.spot?.label ? `Comment on ${this.spot.label}` : "Comment"; if (!mode) return;
+      this.foot.hidden = !mode; this.foot.dataset.mode = mode; const on_ = !this.spot?.label ? "Comment" : this.spot.where.startsWith("\"") ? "Comment here" : `Comment on ${this.spot.label}`; if (!mode) return;
       if (mode === "plan") { this.begin.disabled = late || !j.can.start; this.ask_.disabled = late || !j.can.edit; this.ask_.placeholder = late ? "Changing the plan" : "Change it in words"; } this.rest ||= h("div", { class: "jb-foot__in" }); const el = mode === "plan" ? this.planFoot : mode === "say" ? this.saying.el : this.rest; if (this.foot.firstChild !== el) this.foot.replaceChildren(el); if (el !== this.rest) return;
       const say = () => btn(on_, () => this.comment(), { "data-k": "jb-say" });
       part(this.rest, [mode, mode === "again" && [j.state, j.can.notes], on_, this.notes, this.list, this.then], () => mode === "accept" ? [say(), h("span", { class: "jb-gap_" }), btn("Accept", () => this.accept(), { class: "btn--main jb-yes", "data-k": "jb-yes" })] : mode === "spot" ? [say()] : mode === "again" ? [j.can.notes && say(), h("span", { class: "jb-gap_" }), btn(wayOn(j), (e) => this.once(e, () => this.redo()), { class: "btn--main jb-yes", "data-k": "jb-again" })]
@@ -518,7 +528,7 @@
     }
     async offer(always) { const x = await following(this.id); if (kit.here !== this) return; this.then = x ? { title: x.title, open: x.open } : always ? { title: "" } : null; this.footer(); }
     menu() {
-      const j = this.job; return [phone() && j.can.stop && { text: "Stop", icon: "stop", run: () => this.halt() }, j.can.notes && { text: "Comment", icon: "note", key: "C", run: () => this.comment() }, j.chat && { text: "Open the chat", icon: "messages", run: () => Co.go("messages/" + enc(j.chat)) }, !viewer() && { text: "Make another like it", icon: "plus", run: () => make(j.goal, { mode: j.mode }) }, { text: "Copy the link", icon: "clip", run: () => Co.act(async () => { await navigator.clipboard.writeText(location.href); Co.said("Copied"); }) }];
+      const j = this.job; return [j.can.notes && { text: "Comment", icon: "note", key: "C", run: () => this.comment() }, j.chat && { text: "Open the chat", icon: "messages", run: () => Co.go("messages/" + enc(j.chat)) }, !viewer() && { text: "Make another like it", icon: "plus", run: () => make(j.goal, { mode: j.mode }) }, { text: "Copy the link", icon: "clip", run: () => Co.act(async () => { await navigator.clipboard.writeText(location.href); Co.said("Copied"); }) }, ...(phone() && j.can.stop ? ["-", { text: "Stop", icon: "stop", bad: true, run: () => this.halt() }] : [])];
     }
     keys(e) {
       const k = e.key.toLowerCase(), j = this.job, el = doc.activeElement, card = el?.closest?.(".jb-st[data-key]");

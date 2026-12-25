@@ -699,6 +699,7 @@ def test_comments_are_put_on_places_and_sent_together(world: World, open_: Any) 
     said = page.inner_text(".jb-write p span")
     page.keyboard.type("Say it shorter")
     page.click(".jb-write button:has-text('Add')")
+    assert page.evaluate("[...CSS.highlights.get('jb-note')].map(String)") == [said], "the words that have a comment are not marked"
     # a row of a table
     page.click('.jb-paper__t button:has-text("sales-by-month.csv")')
     page.click(".jb-table tbody tr >> nth=1")
@@ -1038,6 +1039,9 @@ def test_the_shared_pieces_stand_on_any_page(world: World, open_: Any) -> None:
     page.evaluate("Co.jobs.make('Order the grout', { mode: 'race' })")
     page.wait_for_selector(".jb-box")
     assert page.input_value('[data-k="jb-goal"]') == "Order the grout" and page.get_attribute('.jb-seg button[value="race"]', "aria-pressed") == "true" and not world.sent("make")
+    page.evaluate("() => { document.activeElement.blur(); Co.jobs.make(); }")  # a plus: what is in the box stays
+    s.until("() => document.activeElement.dataset.k === 'jb-goal'")
+    assert page.input_value('[data-k="jb-goal"]') == "Order the grout"
     page.evaluate("Co.jobs.next()")
     page.wait_for_selector(".page--job")
 

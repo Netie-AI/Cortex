@@ -7,7 +7,8 @@
                                      state and the one thing to press
      Co.jobs.state(state)            an element with the icon and the word. Its .word and its .icon give each of them alone
      Co.jobs.line(steps)             the steps as small marks, wave by wave: what stands close together runs side by side
-     Co.jobs.make(text, {files, mode, room, about})   opens Jobs with the box filled. Nothing starts
+     Co.jobs.make(text, {files, mode, room, about})   opens Jobs with the box filled. Nothing starts. Without a text the
+                                     box is opened as it was left, for a plus or a "New job"
      Co.jobs.next()                  goes to the next thing that needs this person, or says "All clear"
      Co.jobs.on(fn)                  fn({id, state}) when the bell rings, fn({}) when anything may have changed; gives back how to stop
 
@@ -142,7 +143,7 @@
 
   /* ---- what the box holds, before it is sent. Any page can fill it, and nothing starts by that ---- */
   const EMPTY = () => ({ text: "", files: [], mode: "team", room: "", about: "", way: null, focus: false }), DRAFT = EMPTY();
-  function make(text = "", { files = [], mode = "team", room = "", about = "", way = null } = {}) { Object.assign(DRAFT, EMPTY(), { text: String(text || "").slice(0, 4000), files: files.map((f) => ({ ...f })), mode, room, about, way, focus: true }); if (!kit.here?.refill?.()) Co.go("jobs"); }
+  function make(text = "", { files = [], mode = "team", room = "", about = "", way = null } = {}) { if (text || files.length) Object.assign(DRAFT, EMPTY(), { text: String(text).slice(0, 4000), files: files.map((f) => ({ ...f })), mode, room, about, way }); DRAFT.focus = true; if (!kit.here?.refill?.()) Co.go("jobs"); }
 
   /* here: what stands on the page of Jobs, the list or one job, while it is open */
   const kit = { here: null, hear: (read_at) => { skew = ms(read_at) - Date.now(); }, phone, coarse, viewer, post, low, and, put, part, ms, since, when, mark, last, shown, waves, isNetie, face, DOES, checked, says, RUNS, stamp, seen, rank, following, CHANGED, TOLD, begin, Card, EMPTY, DRAFT, whys, wayOn, goOn };
