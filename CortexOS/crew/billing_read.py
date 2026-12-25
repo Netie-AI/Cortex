@@ -21,25 +21,26 @@ KINDS = {"penalties": "Penalty list", "rates": "Rates agreed with the client", "
 
 # field: the headings that mean it, the most telling first
 _SAYS = {
-    "client": "client|client name|customer|customer name|bill to|debtor|debtor name|account name|pelanggan|nama pelanggan|nama klien|vendor|vendor name|supplier|supplier name|contractor|service provider|guard company|syarikat kawalan|客户|客户名称",
-    "site": "site|site name|location|premises|building|work site|tapak|lokasi|nama tapak|地点|站点",
-    "role": "role|position|post|designation|job role|category|service|grade|job|jawatan|岗位|职位",
-    "rate": "bill rate|bill rate per hour|billing rate|charge rate|rate per hour|hourly rate|rate|rate rm|bill rate rm|unit price|rate hr|kadar|kadar sejam|kadar seorang sebulan|kadar sebulan|harga sebulan|kadar bulanan|harga bulanan|monthly rate|rate per month|price per month|rate per head per month|monthly price|monthly price per head|fixed monthly price|monthly fee|kadar sehari|kadar seorang sehari|rate per shift|rate per day|shift rate|day rate|单价|时薪",
+    "client": "client|client name|customer|customer name|bill to|debtor|debtor name|account name|pelanggan|nama pelanggan|nama klien|vendor|vendor name|supplier|supplier name|contractor|contractor name|service provider|provider|guard company|security company|cleaning company|firm|kontraktor|nama kontraktor|syarikat|nama syarikat|syarikat kawalan|pembekal perkhidmatan|客户|客户名称",
+    "site": "site|site name|location|premises|building|work site|tapak|lokasi|nama tapak|property|property name|building name|premise|premis|project|project name|tower|block|condominium|bangunan|nama bangunan|nama premis|hartanah|projek|nama projek|blok|menara|地点|站点",
+    "role": "role|position|post|designation|job role|category|service|grade|job|staff type|type of staff|jawatan|perkhidmatan|岗位|职位",
+    "rate": "bill rate|unit rate|bill rate per hour|billing rate|charge rate|rate per hour|hourly rate|rate|rate rm|bill rate rm|unit price|rate hr|kadar|kadar sejam|kadar seorang sebulan|kadar sebulan|harga sebulan|kadar bulanan|harga bulanan|monthly rate|rate per month|price per month|rate per head per month|monthly price|monthly price per head|fixed monthly price|monthly fee|kadar sehari|kadar seorang sehari|rate per shift|rate per day|shift rate|day rate|单价|时薪",
     "ot_rate": "kadar ot sejam|ot rate|overtime rate|ot multiplier|overtime multiplier|ot rate or multiplier|overtime rate or multiplier|ot rate rm|kadar ot|加班单价",
     "from": "from|from date|effective from|valid from|start date|effective date|dari|开始日期",
     "to": "to|to date|effective to|valid to|end date|until|hingga|结束日期",
     "date": "date|work date|attendance date|shift date|duty date|tarikh|日期",
     "worker": "worker|worker name|employee|employee name|staff|staff name|guard name|name|nama|nama pekerja|pekerja|姓名|员工|员工姓名",
-    "heads": "heads|head count|headcount|no of guards|no of cleaners|no of workers|number of workers|manpower|bil pekerja|bil pekerja kontrak|bilangan pekerja|bilangan|jumlah pekerja|pax|qty",
-    "shift": "shift|syif|shift type|waktu syif",
+    "heads": "heads|head count|headcount|no of guards|no of cleaners|no of workers|number of workers|manpower|strength|no of staff|number of staff|no of personnel|number of guards|number of cleaners|posts|no of posts|guards|cleaners|complement|kekuatan|bil pengawal|bilangan pengawal|bil pekerja|bil pekerja kontrak|bilangan pekerja|bilangan|jumlah pekerja|pax|qty",
+    "shift": "shift|syif|shift day or night|day or night|shift type|waktu syif",
     "shift_hours": "hours per shift|hours a shift|shift hours|jam sesyif|jam per syif|jam syif|jam sehari|hours per day",
     "days": "days|days per month|days a month|no of days|hari|bil hari|bilangan hari",
     "offence": "offence|offense|violation|kesalahan|breach|penalty type",
     "tax": "sst|sst amount|sst rm|service tax|tax amount|cukai",
-    "deduct": "deduction per shift|deduction per missed shift|deduction per absent day|absent deduction|deduction per day|deduction|potongan tidak hadir sehari|potongan tidak hadir|potongan sehari|potongan|penalty per shift",
+    "deduct": "deduction per shift|deduction per missed shift|deduction per absent day|absent deduction|deduction per day|absent day deduction|deduction per absence|deduction per absent shift|penalty per absent day|penalty per absence|deduction|potongan tidak hadir sesyif|potongan tidak hadir sehari|potongan tidak hadir|potongan sehari|potongan|penalty per shift",
     "desc": "description|particulars|butiran|keterangan|perkara|item description|item",
     "uom": "uom|unit|unit of measure|unit ukuran",
-    "mark": "mark",
+    "mark": "mark|status|attendance status|duty status|attendance|present or absent|present absent|present|kehadiran|status kehadiran|hadir",
+    "per": "charged per|charge per|charged by|charge by|charge basis|charging basis|billing basis|basis|basis of charge|rate basis|rate unit|rate per|per|unit|uom|unit of measure|dikira setiap|dikira|caj setiap|dicaj setiap|asas caj|asas kadar|unit kadar|setiap",
     "hours": "normal hours|normal hrs|basic hours|regular hours|hours|hrs|hours worked|qty hours|quantity|qty|kuantiti|shifts|jam|jam kerja|jam biasa|工时|正常工时",
     "ot_hours": "ot hours|ot hrs|overtime hours|overtime hrs|overtime|ot|jam ot|jam lebih masa|kerja lebih masa|加班|加班工时",
     "approved": "approved|approval|verified|supervisor approved|approved yes no|approval status|lulus|disahkan|批准|已批准",
@@ -56,16 +57,18 @@ _SAYS = {
     "paid": "hours paid|paid hours|total hours paid|jam dibayar|已付工时",
 }
 SAYS = {k: v.split("|") for k, v in _SAYS.items()}
+#: headings that mean the price in a price list only: a bill may carry both its own price and "Contract rate"
+_PRICE = ("contract rate", "contract price", "agreed rate", "price", "kadar kontrak", "harga", "harga kontrak")
 LABEL = {
-    "client": "Client", "site": "Site", "role": "Role", "rate": "Price or rate", "heads": "People in the contract", "deduct": "Taken off for one missed shift", "desc": "Description", "uom": "Unit", "mark": "Attendance mark", "shift": "Shift (day or night)", "shift_hours": "Hours in one shift", "days": "Days in a month", "offence": "What happened", "tax": "SST", "ot_rate": "Overtime rate or multiplier", "from": "Rate starts", "to": "Rate ends", "date": "Date worked",
+    "client": "Client", "site": "Site", "role": "Role", "rate": "Price or rate", "heads": "People in the contract", "deduct": "Taken off for one missed shift", "desc": "Description", "uom": "Unit", "mark": "At work or absent", "per": "Charged per (hour, shift or month)", "shift": "Shift (day or night)", "shift_hours": "Hours in one shift", "days": "Days in a month", "offence": "What happened", "tax": "SST", "ot_rate": "Overtime rate or multiplier", "from": "Rate starts", "to": "Rate ends", "date": "Date worked",
     "worker": "Worker", "hours": "Normal hours", "ot_hours": "Overtime hours", "approved": "Approved (yes or no)", "employer": "Employer", "vendor": "Subcontractor", "invoice_no": "Invoice number",
     "bill_no": "Bill number", "period": "Period", "period_from": "Period starts", "period_to": "Period ends", "dated": "Date of the paper", "amount": "Amount", "agreed": "Agreed rate with the subcontractor", "paid": "Hours paid",
 }  # fmt: skip
 #: what a kind must have, and what it may have
 NEEDS = {"rates": ("site", "rate"), "attendance": ("date", "worker", "site", "hours"), "invoices": ("hours", "amount"), "subs": ("vendor", "site", "hours"), "pay": ("worker", "paid"), "penalties": ("site", "amount")}
 MAY = {
-    "rates": ("client", "role", "shift", "shift_hours", "days", "heads", "deduct", "ot_rate", "from", "to"), "attendance": ("role", "shift", "ot_hours", "approved", "employer", "mark"),
-    "invoices": ("site", "invoice_no", "client", "role", "ot_hours", "rate", "period", "period_from", "period_to", "dated", "desc", "uom", "days", "tax"), "penalties": ("dated", "offence", "worker", "client"),
+    "rates": ("client", "role", "shift", "shift_hours", "days", "heads", "per", "deduct", "ot_rate", "from", "to"), "attendance": ("role", "shift", "ot_hours", "approved", "employer", "mark"),
+    "invoices": ("site", "invoice_no", "client", "role", "shift", "ot_hours", "rate", "period", "period_from", "period_to", "dated", "desc", "uom", "days", "tax"), "penalties": ("dated", "offence", "worker", "client"),
     "subs": ("bill_no", "role", "ot_hours", "rate", "amount", "agreed", "period", "period_from", "period_to", "dated"), "pay": ("period", "period_from", "period_to"),
 }  # fmt: skip
 MOST_FILE = 40 * 1024 * 1024
@@ -144,7 +147,7 @@ def tables(name: str, data: bytes) -> list[dict[str, Any]]:
     return out
 
 
-_ALL = {s for v in SAYS.values() for s in v}
+_ALL = {s for v in SAYS.values() for s in v} | set(_PRICE)
 
 
 def _table(name: str, rows: Sequence[Sequence[Any]]) -> dict[str, Any] | None:
@@ -153,6 +156,8 @@ def _table(name: str, rows: Sequence[Sequence[Any]]) -> dict[str, Any] | None:
         n = sum(1 for c in row if isinstance(c, str) and (head_key(c) in _ALL or _priced(head_key(c))))
         if n > hits:
             best, hits = i, n
+    if best < 0:
+        best = _strange_head(rows)
     if best < 0:
         return None
     head = [" ".join(str(c or "").split())[:60] for c in rows[best]]
@@ -172,7 +177,32 @@ def _table(name: str, rows: Sequence[Sequence[Any]]) -> dict[str, Any] | None:
         body.append((n, cells))
     kind = guess_kind(head)
     mapping, unsure = guess_map(head, kind)
+    if kind == "attendance":
+        _status(mapping, unsure, body)
     return {"sheet": name, "header_row": best + 1, "columns": [h or f"Column {i + 1}" for i, h in enumerate(head)], "rows": body, "kind": kind, "map": mapping, "unsure": unsure, "totals": totals}
+
+
+def _strange_head(rows: Sequence[Sequence[Any]]) -> int:
+    """A row of headings in words this file does not know: four words or more, with rows under it that fill the same columns and hold a number."""
+    filled = lambda row: {i for i, c in enumerate(row) if c is not None and str(c).strip()}  # noqa: E731
+    for i, row in enumerate(rows[:30]):
+        at = filled(row)
+        if len(at) < 4 or not all(isinstance(row[c], str) and not re.search(r"\d", row[c]) and len(row[c]) <= 60 for c in at):
+            continue
+        under = [r for r in rows[i + 1 : i + 6] if len(filled(r) & at) >= max(3, len(at) - 2)]
+        if under and any(isinstance(c, int | float) or isinstance(c, str) and gather_clean.money(c) for r in under for c in r if c is not None):
+            return i
+    return -1
+
+
+def _status(mapping: dict[str, int], unsure: list[str], body: list[tuple[int, list[Any]]]) -> None:
+    """A column headed Status says who was at work, or it says something else (approved, paid). What stands in it decides."""
+    if "mark" not in mapping:
+        return
+    said = [str(c[mapping["mark"]]).strip() for _, c in body[:400] if c[mapping["mark"]] not in (None, "")]
+    if not said or sum(1 for t in said if mark_of(t, {})[1]) * 5 < len(said) * 4 and "hours" in mapping:
+        del mapping["mark"]
+        return
 
 
 # -- the monthly attendance grid: names down, days across --------------------------------
@@ -183,6 +213,10 @@ _CODES = {c: "present" for c in ("P", "\u2713", "\u2714", "/", "1", "D", "N", "M
 _CODES |= {c: "absent" for c in ("A", "AB", "ABS", "TH", "ABSENT", "TIDAK HADIR", "PONTENG")}
 _CODES |= {c: "leave" for c in ("MC", "AL", "EL", "UL", "CL", "ML", "PL", "HL", "CUTI", "CS", "CT")}
 _CODES |= {c: "off" for c in ("OFF", "OD", "RD", "R", "REST", "PH", "H", "CU", "-", "CUTI UMUM")}
+_CODES |= {c: "present" for c in ("AT WORK", "WORKED", "ON DUTY", "ATTENDED", "ON SITE", "BERTUGAS", "YES", "Y", "\u51fa\u52e4")}
+_CODES |= {c: "absent" for c in ("NOT PRESENT", "NO SHOW", "NO-SHOW", "DID NOT COME", "TAK HADIR", "T/HADIR", "AWOL", "\u7f3a\u52e4")}
+_CODES |= {c: "leave" for c in ("LEAVE", "ON LEAVE", "SICK", "SICK LEAVE", "MEDICAL LEAVE", "ANNUAL LEAVE", "EMERGENCY LEAVE", "CUTI SAKIT", "CUTI TAHUNAN")}
+_CODES |= {c: "off" for c in ("OFF DAY", "DAY OFF", "REST DAY", "PUBLIC HOLIDAY", "HOLIDAY", "CUTI MINGGUAN", "REHAT")}
 _TWICE = {"D/N", "DN", "D+N", "2P", "PP"}
 
 
@@ -335,16 +369,29 @@ def guess_kind(head: Sequence[str]) -> str:
         return "penalties"
     if has("paid") and has("worker"):
         return "pay"
-    if has("worker") and has("date") and has("hours"):
+    if has("worker") and has("date") and (has("hours") or has("mark") and not has("amount")):
         return "attendance"
     if keys & {"vendor", "vendor name", "supplier", "supplier name", "subcontractor", "sub contractor", "creditor", "pembekal", "\u4f9b\u5e94\u5546"} and has("hours"):
         return "subs"
     if has("amount") and has("hours"):
         return "invoices"
-    priced = has("rate") or any(_priced(k) for k in keys)
+    if has("amount") and has("invoice_no") and has("desc") and not has("worker"):  # a bill with no quantity we know: the page asks
+        return "invoices"
+    priced = has("rate") or any(_priced(k) or k in _PRICE for k in keys)
     if priced and has("site") and not has("amount") and (has("role") or has("heads") or has("client") or has("deduct")) and not has("worker") and not has("date"):
         return "rates"
+    if priced and not has("amount") and not has("worker") and not has("date") and sum(has(f) for f in ("client", "role", "heads", "deduct", "per", "shift")) >= 3:
+        return "rates"  # a price list whose column for the building has a name we do not know: the page asks which it is
     return ""
+
+
+def missing(kind: str, mapping: dict[str, int]) -> list[str]:
+    """The columns that must be chosen before the sheet can be read. A roster that says who was at work needs no hours."""
+    return [f for f in NEEDS.get(kind, ()) if f not in mapping and not (f == "hours" and kind == "attendance" and "mark" in mapping)]
+
+
+def known_heads(head: Sequence[str]) -> int:
+    return sum(1 for h in head if head_key(h) in _ALL or _priced(head_key(h)))
 
 
 def guess_map(head: Sequence[str], kind: str) -> tuple[dict[str, int], list[str]]:
@@ -356,8 +403,10 @@ def guess_map(head: Sequence[str], kind: str) -> tuple[dict[str, int], list[str]
     unsure: list[str] = []
     for field in (*NEEDS[kind], *MAY[kind]):
         hits = sorted((SAYS[field].index(k), i) for i, k in enumerate(keys) if k in SAYS[field] and i not in out.values())
+        if field == "site" and len(hits) > 1:  # a project beside a site is something else; a block beside a building is asked
+            hits = [x for x in hits if not keys[x[1]].startswith(("project", "projek", "nama projek"))] or hits
         if not hits and kind == "rates":
-            test = {"rate": _priced, "heads": lambda k: bool(re.search(r"bil pekerja|bilangan|headcount|no of (guard|cleaner|worker)", k)), "deduct": lambda k: bool(re.search(r"potongan|deduct", k))}.get(field)
+            test = {"rate": lambda k: _priced(k) or k in _PRICE, "heads": lambda k: bool(re.search(r"bil pekerja|bilangan|headcount|no of (guard|cleaner|worker)", k)), "deduct": lambda k: bool(re.search(r"potongan|deduct|penalt", k))}.get(field)
             hits = [(0, i) for i, k in enumerate(keys) if test and i not in out.values() and test(k)][:1]
         if not hits:
             continue
@@ -471,10 +520,12 @@ def rows(table: dict[str, Any], file: str, codes: dict[str, str] | None = None) 
         src = (file, table["sheet"], n, table["columns"], cells)
         get = lambda f: cells[mapping[f]] if f in mapping and mapping[f] < len(cells) else None  # noqa: B023, E731
         try:
-            if table.get("grid") and kind == "attendance":
+            if kind == "invoices" and is_tax(f"{words(get('desc'))}", words(get("uom"))):
+                r = _tax_row(get)
+            elif table.get("grid") and kind == "attendance":
                 r = {**_grid_row(get, {**table["grid"]["legend"], **(codes or {})}), "unsigned": table["grid"]["unsigned"]}
             else:
-                r = _row(kind, get, mapping)
+                r = _row(kind, get, mapping, codes or {})
         except Bad as exc:
             bad.append({"src": src, "why": str(exc), "kind": kind, "site": words(get("site")).strip()})
             continue
@@ -503,8 +554,31 @@ def _grid_row(get: Any, key: dict[str, str]) -> dict[str, Any]:
     return {"site": site, "worker": worker, "code": code, "role": words(get("role")).strip(), "date": on, "mark": meaning, "employer": words(get("employer")).strip(), "shifts": shifts if meaning == "present" else 0, "hours": hours or Decimal(0), "no_hours": hours is None and meaning == "present", "ot_hours": ot, "approved": True, "grid": True}
 
 
-def _row(kind: str, get: Any, mapping: dict[str, int]) -> dict[str, Any] | None:
-    r: dict[str, Any] = {f: words(get(f)) for f in ("client", "site", "role", "worker", "employer", "vendor", "invoice_no", "bill_no", "desc", "uom", "shift", "offence") if f in mapping}
+_TAX = r"(?:sst|gst|sales\s*(?:&|and)\s*service\s*tax|service\s*tax|sales\s*tax|cukai(?:\s*(?:perkhidmatan|jualan(?:\s*dan\s*perkhidmatan)?))?)"
+
+
+def is_tax(desc: str, uom: str = "") -> bool:
+    """A line that is only the tax: "SST 8%", "Add: 8% service tax", "8% SST on the above". Not "Guards, SST included"."""
+    text = " ".join((desc.strip() or uom.strip()).lower().split())
+    return bool(re.match(rf"(?:(?:add|plus|tambah|campur)\s*[:\-]?\s*)?(?:\d+(?:\.\d+)?\s*%\s*)?{_TAX}\b", text))
+
+
+def _tax_row(get: Any) -> dict[str, Any]:
+    """Only the amount and the date are read: the quantity of a tax line is often written "8%"."""
+    r: dict[str, Any] = {f: words(get(f)) for f in ("client", "site", "role", "invoice_no", "desc", "uom")}
+    amount = number(get("amount"), "Amount")
+    if amount is None:
+        raise Bad("Amount is empty")
+    span = None
+    try:
+        span = period(get("period"))
+    except Bad:
+        pass
+    return {**r, "amount": amount, "hours": Decimal(0), "ot_hours": Decimal(0), "rate": None, "period": span, "dated": a_day(get("dated"), "Date"), "tax_line": True}
+
+
+def _row(kind: str, get: Any, mapping: dict[str, int], codes: dict[str, str]) -> dict[str, Any] | None:
+    r: dict[str, Any] = {f: words(get(f)) for f in ("client", "site", "role", "worker", "employer", "vendor", "invoice_no", "bill_no", "desc", "uom", "shift", "per", "offence") if f in mapping}
     for f in NEEDS[kind]:
         if f in ("site", "worker", "vendor", "role") and not r.get(f, "").strip():
             raise Bad(f"{LABEL[f]} is empty")
@@ -533,12 +607,26 @@ def _row(kind: str, get: Any, mapping: dict[str, int]) -> dict[str, Any] | None:
         if r["to"] < r["from"]:
             raise Bad("The rate ends before it starts")
         return r
-    r["hours"] = number(get("paid" if kind == "pay" else "hours"), "Hours")
+    away = ""
+    if kind == "attendance" and "mark" not in mapping and isinstance(get("hours"), str) and re.search(r"[A-Za-z]{2}", get("hours")):
+        away = mark_of(get("hours"), codes)[1]  # "Absent" or "MC" written where the hours stand
+    if away in ("absent", "leave", "off"):
+        r["mark"], r["shifts"], r["marked"] = away, 0, True
+    r["hours"] = Decimal(0) if "mark" in r else number(get("paid" if kind == "pay" else "hours"), "Hours")
     r["ot_hours"] = number(get("ot_hours"), "Overtime hours")
     if kind == "attendance":
         r["date"] = a_day(get("date"), "Date")
         if r["date"] is None:
             raise Bad("Date is empty")
+        if "mark" in mapping:
+            _, meaning, shifts, _ = mark_of(get("mark"), codes)
+            if get("mark") in (None, "") and r["hours"]:
+                meaning, shifts = "present", 1
+            if not meaning:
+                raise Bad(f"It is not known yet what {words(get('mark'))[:20]!r} means" if words(get("mark")).strip() else "It does not say whether this person was at work")
+            r["mark"], r["shifts"], r["marked"] = meaning, shifts if meaning == "present" else 0, True
+            r["no_hours"] = r["hours"] is None and meaning == "present"
+            r["hours"] = (r["hours"] or Decimal(0)) if meaning == "present" else Decimal(0)
         if r["hours"] is None and not r["ot_hours"]:
             raise Bad("Hours are empty (a formula that was never calculated also shows like this)")
         r["hours"], r["ot_hours"] = r["hours"] or Decimal(0), r["ot_hours"] or Decimal(0)

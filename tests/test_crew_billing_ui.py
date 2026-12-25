@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from CortexOS.crew import billing_sample
-from tests import crew_billing_gen
+from tests import crew_billing_gen, crew_billing_manager
 from tests.crew_joined import Joined
 from tests.test_crew_joined_ui import Seen, browser  # noqa: F401
 
@@ -146,3 +146,52 @@ def test_the_guard_companies_and_the_question_instead_of_money(app: Joined, brow
     page.wait_for_selector("#page .brief")
     assert page.locator(".home__bill a").count() == 0, "nothing unbilled, so Home says nothing"
     assert got.wrong == []
+
+
+@pytest.mark.parametrize("wide", [1280, 390])
+def test_a_manager_who_pays_with_headings_the_app_does_not_know(app: Joined, browser: Any, tmp_path: Path, wide: int) -> None:  # noqa: F811
+    got = Seen(app, browser, app.owner, wide)
+    page = got.go("#/billing", ".bc-drop")
+    assert page.locator(".bc-side .btn[aria-pressed=true]").count() == 0, "nobody is taken for the one who sends the bills"
+    page.click(".bc-side .btn >> text=I pay them")
+    page.wait_for_selector(".bc-side .btn[aria-pressed=true]")
+    fits(page, wide)
+
+    def add(papers: Any) -> None:
+        paths = []
+        for name, data in papers.files():
+            (tmp_path / name).write_bytes(data)
+            paths.append(str(tmp_path / name))
+        page.set_input_files("#bcPick", paths)
+        page.wait_for_selector("text=Is this what your files mean?", timeout=60000)
+
+    hers = crew_billing_manager.her_own()
+    hers.head = ["Estate", "Firm A", "Who", "Turn", "How many", "Money", "Each", "Off"]
+    add(hers)
+    assert page.input_value("#bcSide") == "pay"
+    page.click("text=Check the month")
+    page.wait_for_selector(".bc-problems >> text=Say what price list.xlsx is")
+    strange = page.locator(".bc-sheet.bc-question")
+    strange.locator("select").first.select_option("rates")
+    fits(page, wide)
+    for label, column in (("Site", 0), ("Price or rate", 5), ("Guard or cleaning firm", 1), ("Role", 2), ("Shift (day or night)", 3), ("People in the contract", 4), ("Charged per (hour, shift or month)", 6), ("Taken off for one missed shift", 7)):
+        strange.get_by_label(label, exact=True).select_option(str(column))
+    page.locator(".bc-file", has_text="duty roster").get_by_label("Site", exact=True).select_option("1")
+    page.click("text=Check the month")
+    page.wait_for_selector("text=Look at the names and at how each service is charged", timeout=60000)
+    assert page.locator(".bc-basis summary").count() >= 2, "guards by the shift and cleaners by the month, read from the price list"
+    page.click("text=Check the month")
+    page.wait_for_selector("[data-headline]", timeout=60000)
+    assert page.inner_text("[data-headline]") == "Do not pay RM 3,485 of the November 2026 bills yet"
+    assert "To invoice" not in page.inner_text("#page")
+    fits(page, wide)
+    page.click("text=Start again")
+    page.wait_for_selector(".bc-drop")
+
+    add(crew_billing_manager.her_own(contract=False, faults=False, stray=True))
+    page.click("text=Check the month")
+    page.wait_for_selector("[data-headline]", timeout=60000)
+    assert "could not be checked" in page.inner_text("[data-headline]") and page.locator(".bc-total").count() == 0, "RM 0 is not shown for what was not compared"
+    assert "Additional manpower as requested" in page.inner_text(".bc-cannot")
+    fits(page, wide)
+    assert len(got.wrong) == 2 and all("422" in w for w in got.wrong), "the two questions above, and nothing else"
