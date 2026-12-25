@@ -143,3 +143,4 @@ table { border-collapse: collapse; font-size: var(--s-table); font-variant-numer
   .panel { width: 100vw; border: 0; } .do .btn { min-height: 40px; } .chat__top { padding: 6px 10px; gap: 6px; } .mine { max-width: 90%; }
   .find input, .write textarea, .field input, .field textarea, .field select { font-size: 16px; min-height: 44px; } .write textarea { min-height: 44px; padding: 10px 4px; } .dock__write textarea { min-height: 44px; padding: 10px 9px; } .ask__do .btn { flex: 1; } .two { grid-template-columns: 1fr; }
 }
+@media (max-width: 760px) { body.is-inside { grid-template-columns: minmax(0, 1fr); } }
