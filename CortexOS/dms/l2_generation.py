@@ -222,7 +222,9 @@ def attempt_l2(
 
     # Serve pre-enforce SQL so execute_sql / enforce_manifest runs once.
     # Post-enforce SQL re-submitted as a candidate collides local bind + grant.
-    sql = gate.source_sql or gate.safe_sql
+    from CortexOS.dms.sql_guardrail import executable_sql
+
+    sql = executable_sql(gate) or gate.source_sql or gate.safe_sql
     tables = tuple((reduced.get("tables") or {}).keys())
     served = _last_usable(stamps)
     missing_stamp = _missing_served_fields(served)

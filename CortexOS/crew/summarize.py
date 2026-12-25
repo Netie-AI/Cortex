@@ -10,7 +10,8 @@ a ``seq`` and a reason built from numbers, and ``rows_to_archive`` returns refer
 (``index``, ``seq``, ``id``), never the rows. Whatever later writes an archive reads
 the text from the store by those ids itself, so text never travels through here.
 
-Not wired into the run path or the server yet; a later ticket does that.
+The writing half is ``CortexOS/crew/compact.py`` (#508), called by the runtime when
+an agent rebuilds its history.
 
 DeepAgents MIT pattern (keep the working context bounded), absorbed as the policy half
 only and written as original Cortex code. Pure: plain dicts in, a decision out. No I/O,

@@ -460,16 +460,26 @@ def test_check_scans_once_per_instance_and_sees_a_rebuild(
     monkeypatch.setattr(vd, "_drift_counts", counted)
     _unmap(lake)
     client = serve(lake)
-    for _ in range(3):
-        _assert_stale_abstain(_dms_query(client, REVENUE_Q))
-    assert scans == ["transactions.txn_type"]
+    # The instance lives while a cursor reads it (dms#976: it closes with its last
+    # cursor so another process can write the file). A cursor held across the
+    # asks keeps it, so three asks on one instance scan once.
+    held = warehouse.get_connection(lake, read_only=True)
+    try:
+        for _ in range(3):
+            _assert_stale_abstain(_dms_query(client, REVENUE_Q))
+        assert scans == ["transactions.txn_type"]
+    finally:
+        held.close()
+        del held
 
     # Rebuild the same file in place through the declaration; nothing is cleared by hand.
     warehouse_db.load_inventory_csv(db_path=lake)
     body = _dms_query(serve(lake), REVENUE_Q)
     assert body["badge"] == "governed_metric", body["answer"]
     assert body["rows"][0]["revenue_myr"] == pytest.approx(_revenue_oracle(), abs=0.011)
-    assert scans == ["transactions.txn_type", "transactions.txn_type"]
+    # A new instance is scanned afresh. One ask may open more than one (dms#976:
+    # an instance closes with its last cursor), so the count is at least one more.
+    assert len(scans) >= 2 and set(scans) == {"transactions.txn_type"}
 
 
 # ── the verdict belongs to the database instance it scanned (review of #407) ──
@@ -503,6 +513,9 @@ def test_a_lake_renamed_over_the_path_is_checked_on_the_instance_that_reads_it(
     assert first["badge"] == "governed_metric", first["answer"]
     assert first["rows"][0]["revenue_myr"] == pytest.approx(_revenue_oracle(), abs=0.011)
 
+    # A cursor in flight keeps the instance (dms#976: it closes with its last
+    # cursor, so a later ask opens a new one and reads the swapped-in file).
+    held = warehouse.get_connection(lake, read_only=True)
     os.replace(stale, lake)
     # Same instance, same file it opened: it still answers from the mapped lake.
     again = _dms_query(client, REVENUE_Q)
@@ -511,6 +524,8 @@ def test_a_lake_renamed_over_the_path_is_checked_on_the_instance_that_reads_it(
     assert again["answer"] == first["answer"]
 
     _evict(how, lake)
+    held.close()
+    del held
     for question in (REVENUE_Q, TOP3_Q):
         _assert_stale_abstain(_dms_query(client, question))
     assert set(_stored(lake)) == {"OUT", "IN", "ADJUST", "WRITE_OFF"}

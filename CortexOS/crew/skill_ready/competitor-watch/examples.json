@@ -1,0 +1,38 @@
+{
+ "order": 12,
+ "words": [
+  "competitor",
+  "competitors",
+  "rival",
+  "watch",
+  "market watch",
+  "pesaing",
+  "monitor"
+ ],
+ "examples": [
+  {
+   "title": "Two gyms nearby",
+   "ask": "What did the other gyms change since last month?",
+   "files": [
+    {
+     "name": "last-time.txt",
+     "text": "Seen on 6 November 2026\nIronbay: RM 129 a month, open 06:00 to 22:00.\nFlexhouse: RM 99 a month, first week free.\n"
+    },
+    {
+     "name": "today.txt",
+     "text": "Seen on 7 December 2026\nIronbay: RM 119 a month until 31 January 2027, open 06:00 to 22:00.\nFlexhouse: page does not open.\n"
+    }
+   ]
+  },
+  {
+   "title": "First look",
+   "ask": "Start watching these two cafes for us.",
+   "files": [
+    {
+     "name": "today.txt",
+     "text": "Seen on 9 December 2026\nMoss Cafe: flat white RM 11, breakfast until 11:30.\nCorner Cup: flat white RM 9.50, new: lunch boxes from RM 14.\nThere is no earlier look.\n"
+    }
+   ]
+  }
+ ]
+}
