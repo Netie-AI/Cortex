@@ -636,6 +636,36 @@ def test_without_a_line_a_message_waits_and_goes_by_itself_once_and_in_order(ope
     holds(page, "!document.querySelector('.say-cut').offsetHeight && !/First things/.test(localStorage.getItem('netie:drafts') || '')")
 
 
+def test_a_chat_opened_without_a_line_keeps_its_box_and_lives_when_the_line_is_back(open_: Any, town: Town) -> None:
+    """It could not be read, and a page that said so took the place of the whole chat, with the box somebody was writing in. And a chat that had
+    been read before stood there, but heard nothing new after the line was back."""
+    read, new = town.new("Hello", "Good morning."), town.new("Hello", "Hi.")
+    page = open_(read, "phone")
+    page.wait_for_selector(".ms-said >> text=Good morning.")
+    page.evaluate("() => Co.go('messages')")
+    page.wait_for_selector(".ms-row[data-id] >> visible=true")
+    page.context.set_offline(True)
+    page.evaluate("(to) => Co.go('messages/' + to)", town.ids[new])
+    town.model.scripts[new] = ["Got it."]
+    page.fill(BOX, "Written without a line")
+    page.wait_for_timeout(700)  # it has tried to read the chat by now
+    page.click(".ms-send")
+    page.wait_for_selector(".ms-you.is-lost >> text=Waits for the connection")
+    page.context.set_offline(False)
+    page.wait_for_selector(".ms-said >> text=Hi.")  # what was said before
+    page.wait_for_selector(".ms-said >> text=Got it.")
+    assert town.yours(new) == ["Hello", "Written without a line"]
+
+    page.context.set_offline(True)
+    page.evaluate("(to) => Co.go('messages/' + to)", town.ids[read])
+    page.wait_for_selector(".ms-said >> text=Good morning.")
+    page.wait_for_timeout(500)
+    page.context.set_offline(False)
+    page.wait_for_timeout(1500)
+    town.say(read, "Anything new?", "The truck is late.")
+    page.wait_for_selector(".ms-said >> text=The truck is late.")
+
+
 def test_what_you_send_before_the_chat_was_read_goes_out_with_its_file(open_: Any, town: Town) -> None:
     name = town.new("Hello", "Hi.")
     page, held = open_("New start"), []

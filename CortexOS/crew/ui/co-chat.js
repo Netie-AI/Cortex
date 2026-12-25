@@ -309,8 +309,9 @@
     /* The frame is there at once, and what was read before. Then what is new comes in. */
     if (narrow() && was === "list" && !Look.calm()) chat.el.animate([{ transform: "translateX(28px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 180, easing: "cubic-bezier(.2,.7,.2,1)" }); chat.come(); list.draw(); count(); const with_ = want.about || (!narrow() && (stays || roomy())); root.classList.toggle("has-side", with_ && !narrow()); if (with_) setSide(true, true);
     const t = chat.write?.text; if (t && !coarse() && !Look.inside) t.focus({ preventScroll: true });
-    try { await chat.load(); } catch (e) { if (open !== chat || there) return; lone([h("h3", {}, "This chat could not be loaded"), h("p", { class: "mute" }, e.message), btn("Try again", () => Co.act(() => show(r)), { class: "btn--main" })]); return; }
-    if (open !== chat) return; chat.start(); if (chat.lines && !there) { const at = chat.line && chat.lines.get("new")?.el; if (at) chat.log.show(at); else chat.log.follow(); } chat.saw?.();
+    /* Without a line the chat stays, with its box: what is written waits, and the chat is read when the line is back. */
+    try { await chat.load(); } catch (e) { if (open !== chat) return; if (e.status !== 0) { if (!there) lone([h("h3", {}, "This chat could not be loaded"), h("p", { class: "mute" }, e.message), btn("Try again", () => Co.act(() => show(r)), { class: "btn--main" })]); return; } }
+    if (open !== chat) return; chat.start(); if (chat.lines && chat.view && !there) { const at = chat.line && chat.lines.get("new")?.el; if (at) chat.log.show(at); else chat.log.follow(); } chat.saw?.();
   }
 
   /* An iPhone and an iPad lay the keyboard over the page. There the chat takes the part that is left, so the box stands on the keyboard. */
