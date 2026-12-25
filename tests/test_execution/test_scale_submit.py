@@ -248,3 +248,27 @@ def test_scale_off_still_counts_the_page(lake, monkeypatch) -> None:
     rows = _page(verified, db, _FITS_SQL)
     assert len(rows) == 40
     assert calls["n"] >= 1
+
+
+@pytest.mark.parametrize("flag", [None, "1"])
+def test_unlimited_listing_above_ceiling_does_not_materialize(
+    lake, monkeypatch, flag: str | None
+) -> None:
+    db, verified = lake
+    import CortexOS.dms.sql_guardrail as guardrail
+    from CortexOS.dms.sql_validate_gate import SqlGateAbstain
+
+    if flag is None:
+        monkeypatch.delenv("CORTEX_SCALE_SUBMIT", raising=False)
+    else:
+        monkeypatch.setenv("CORTEX_SCALE_SUBMIT", flag)
+    monkeypatch.setattr(guardrail, "COMPUTE_CEILING", 10)
+    with pytest.raises(SqlGateAbstain) as exc:
+        execute_sql(
+            verified,
+            "SELECT supplier_id, risk_score FROM suppliers",
+            db_path=db,
+            value_domains=[],
+            explain_gate=False,
+        )
+    assert guardrail.is_compute_ceiling_violation(exc.value.violations)

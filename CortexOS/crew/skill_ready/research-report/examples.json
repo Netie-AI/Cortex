@@ -1,0 +1,45 @@
+{
+ "order": 1,
+ "words": [
+  "research",
+  "find out",
+  "look into",
+  "investigate",
+  "market",
+  "sources",
+  "claims",
+  "evidence",
+  "study",
+  "kajian"
+ ],
+ "examples": [
+  {
+   "title": "Two views on delivery vans",
+   "ask": "Should we rent or buy a second delivery van? Use the two notes I added.",
+   "files": [
+    {
+     "name": "rent.txt",
+     "text": "Harbour Rentals, price list, 3 November 2026\nSmall van: RM 1,650 a month, service and insurance included.\nShortest contract: 12 months. Extra distance above 2,500 km a month: RM 0.45 for each km.\n"
+    },
+    {
+     "name": "buy.txt",
+     "text": "Notes from a talk with the dealer, 10 November 2026\nSmall van: RM 78,000 new. Service about RM 2,400 a year. Insurance RM 2,900 a year.\nThe dealer says vans keep 40% of their price after five years. Harbour Rentals said to us that 30% is normal.\n"
+    }
+   ]
+  },
+  {
+   "title": "A rule nobody is sure about",
+   "ask": "Do our plastic bags need a new label from next year? Read the notice and the trade letter.",
+   "files": [
+    {
+     "name": "notice.txt",
+     "text": "Notice 14 of 2026, 2 October 2026\nBags thinner than 20 micron must carry the maker's name from 1 March 2027.\nBags for fresh fish and meat are left out.\n"
+    },
+    {
+     "name": "trade-letter.txt",
+     "text": "Letter to members, 20 October 2026\nWe understand that all bags need the maker's name from 1 January 2027. We have asked for this to be confirmed.\n"
+    }
+   ]
+  }
+ ]
+}

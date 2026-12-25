@@ -1,0 +1,2 @@
+# PDFs with only text in them look like text to git and would be changed on Windows.
+*.pdf binary
