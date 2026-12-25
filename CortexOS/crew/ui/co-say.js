@@ -25,14 +25,15 @@
   const LIST = /^(\s*)([-*\u2022]|\d{1,3}[.)])\s+/, ROW = /^\s*\|.*\|\s*$/, RULE = /^\s*\|[\s:|-]+\|\s*$/, HEAD = /^\s*#{1,6}\s+/, FENCE = /^\s*```/, QUOTE = /^\s*>\s?/, isNum = (v) => /^(?:[A-Z]{1,3}\s|RM|S?\$)?\s?-?[\d,]+(\.\d+)?%?$/.test(v) && /\d/.test(v);   /* INV-2257 is a name */
   function pieces(text, still) {
     const say = (t) => Co.linked(t.replace(/`([^`]+)`/g, "$1"), { still }), bold = (s) => (still ? s.replace(/\*\*([^*]*)$/, "$1") : s).split(/\*\*([^*]+)\*\*/g).map((p, i) => i % 2 ? h("b", {}, say(p)) : say(p));
-    const lines = String(text || "").replace(/\r/g, "").split("\n"), out = [], add = (from, to, make) => out.push({ src: lines.slice(from, to).join("\n"), make });
+    /* whole: how many lines are here to their end. While words come in the last one is not, and a row of a table that came and went with each cell would flicker. */
+    const lines = String(text || "").replace(/\r/g, "").split("\n"), whole = lines.length - (still ? 1 : 0), out = [], add = (from, to, make) => out.push({ src: lines.slice(from, to).join("\n"), make });
     for (let i = 0; i < lines.length;) {
       const l = lines[i], at = i;
       if (!l.trim()) { i++; continue; }
       if (FENCE.test(l)) { while (++i < lines.length && !FENCE.test(lines[i])); const code = lines.slice(at + 1, i++).join("\n"); add(at, i, () => h("div", { class: "say-code" }, h("pre", { tabindex: "0" }, code), !still && tool("copy", "Copy", () => copy(code)))); continue; }
-      if (ROW.test(l) && RULE.test(lines[i + 1] || "")) {
+      if (i + 1 < whole && ROW.test(l) && RULE.test(lines[i + 1])) {
         const cells = (x) => x.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim()), head = cells(l), body = []; i += 2;
-        while (i < lines.length && ROW.test(lines[i])) body.push(cells(lines[i++])); if (still && /^\s*\|/.test(lines[i] || "")) i++;   /* a row that is half here waits for its end */
+        while (i < whole && ROW.test(lines[i])) body.push(cells(lines[i++])); if (still && /^\s*\|/.test(lines[i] || "")) i++;
         const num = head.map((_, k) => body.length > 0 && body.some((r) => r[k]) && body.every((r) => !r[k] || isNum(r[k])));
         add(at, i, () => h("div", { class: "ms-table", tabindex: "0", role: "region", "aria-label": "Table" }, h("table", { class: "grid" }, h("thead", {}, h("tr", {}, head.map((c, k) => h("th", { class: num[k] ? "num" : null }, bold(c))))), h("tbody", {}, body.map((r) => h("tr", {}, head.map((_, k) => h("td", { class: num[k] ? "num" : null }, bold(r[k] || "")))))))));
         continue;
@@ -63,28 +64,54 @@
   }
 
   /* ---- drafts: one for each chat, in this browser, for the person who is signed in ---- */
+  const HELD = "!";   /* after a key: words that waited for the connection when the app was closed. They come back in the box */
   const Drafts = (() => {
     const KEY = "netie:drafts", me = () => String(Co.access?.id || ""), store = (v) => { try { if (v) localStorage.setItem(KEY, v); else localStorage.removeItem(KEY); } catch { /* a private window keeps them until it is closed */ } }; let all = null, whose = null, wait = 0;
-    const read = () => { if (all && whose === me()) return all; whose = me(); all = {}; try { const v = JSON.parse(localStorage.getItem(KEY) || "null"); if (v?.who === whose) all = v.of || {}; else if (v) store(""); } catch { /* unreadable, so there are none */ } return all; };
+    const read = () => { if (all && whose === me()) return all; whose = me(); all = {}; try { const v = JSON.parse(localStorage.getItem(KEY) || "null"); if (v?.who === whose) all = v.of || {}; else if (v) store(""); } catch { /* unreadable, so there are none */ } for (const k of Object.keys(all).filter((x) => x.endsWith(HELD))) { const to = k.slice(0, -1); all[to] = [all[k], all[to]].filter(Boolean).join("\n\n"); delete all[k]; } return all; };
     const keep = () => { clearTimeout(wait); wait = 0; const of = Object.entries(read()).slice(-40); store(of.length ? JSON.stringify({ who: whose, of: Object.fromEntries(of) }) : ""); };
     addEventListener("pagehide", () => { if (wait) keep(); });
     return { get: (k) => read()[k] || "", set(k, v) { const a = read(); if ((a[k] || "") === v) return; delete a[k]; if (v.trim()) a[k] = v; clearTimeout(wait); wait = setTimeout(keep, 300); } };
   })();
+
+  /* What did not go out because the line was gone goes out by itself, in the order it was written: at once when the browser says it is
+     back, else it is tried again, each time a little later. The words are kept in this browser until they are gone,
+     so closing the app does not lose them. A talk has key, own (its messages on the way), load(), has(m), give(m) and draw(). */
+  const LOST = new Set(); let pause = 2000, soon = 0;
+  const hold = (key) => Drafts.set(key + HELD, [...LOST].filter((t) => t.key === key).flatMap((t) => t.own.filter((m) => m.lost).map((m) => m.text)).join("\n\n"));
+  async function resend(talk) {
+    const all = talk.own.filter((m) => m.lost); if (!all.length) return false; await talk.load();
+    for (const m of all) { if (talk.has(m)) { talk.own = talk.own.filter((x) => x !== m); continue; } m.lost = false; await talk.give(m); if (m.lost) break; }   /* the answer may have been lost, not the message: then it is there already */
+    talk.draw(); hold(talk.key); return talk.own.some((m) => m.lost);
+  }
+  async function online() { clearTimeout(soon); soon = -1; for (const t of [...LOST]) if (!(await resend(t).catch(() => true))) LOST.delete(t); soon = LOST.size ? setTimeout(online, pause) : 0; pause = LOST.size ? Math.min(pause * 1.6, 30000) : 2000; }
+  const now_ = () => { if (LOST.size && soon !== -1) online(); };
+  addEventListener("online", now_);
+  function lost(talk, now) { LOST.add(talk); hold(talk.key); if (now) now_(); else soon ||= setTimeout(online, pause); }
+  /* m.knew: what stood in the talk before it was sent. The clocks of a phone and a server differ, so they are not asked. */
+  const there = (m, rows) => !!m.knew && rows.some((x) => !m.knew.has(x.id) && String(x.text).includes(m.text || "look at this"));
+  /* Where a message of yours is: on its way, there, waiting for the line, or refused and why. */
+  function way(m, talk) {
+    if (m.state !== "failed") return m.state === "sending" ? "Sending" : "Sent"; const press = (text, run) => h("button", { type: "button", class: "plain", onclick: run }, text);
+    const back = press("Take it back", () => { talk.own = talk.own.filter((x) => x !== m); hold(talk.key); talk.draw(); talk.write.fill(m.text, { add: true }); if (m.files.length) talk.write.add(m.files); });
+    return m.lost ? ["Waits for the connection ", back] : [`Not sent. ${m.why} `, press("Try again", () => talk.give(m)), " ", back];
+  }
 
   /* ---- the paper ---- */
   const GAP = 14, WAITS = '.ask-y:not([data-state]), .ask-q[data-state="open"]';
   class Log {
     /* older(): called when the person comes near the top. end(): the newest line is in sight */
     constructor({ cls, label, older, end }) {
-      Object.assign(this, { older, end, pinned: true, head: null, tail: null, fresh: 0, mark: null, back: null, waits: false, was: 0 });
+      Object.assign(this, { older, end, pinned: true, head: null, tail: null, fresh: 0, mark: null, back: null, waits: false, was: 0, high: 0, put_: -1 });
       this.pad = h("i", { class: "say-pad", "aria-hidden": "true" }); this.in = h("div", { class: "say-in" }, this.pad);
-      this.box = h("div", { class: "say-log " + cls, role: "log", tabindex: "0", "aria-label": label, onscroll: () => this.moved() }, this.in);
+      this.box = h("div", { class: "say-log " + cls, role: "log", tabindex: "0", "aria-label": label, onscroll: () => this.moved(Math.abs(this.box.scrollTop - this.put_) < 1) }, this.in);
       this.down = h("button", { type: "button", class: "btn say-down", hidden: true, onclick: () => this.jump() });
-      this.el = h("div", { class: "say-wrap" }, this.box, this.down); this.eye = new ResizeObserver(() => this.settle()); this.eye.observe(this.in); this.eye.observe(this.box);
+      this.el = h("div", { class: "say-wrap" }, h("p", { class: "say-cut", role: "status" }, "No connection. Trying again."), this.box, this.down); this.eye = new ResizeObserver(() => this.settle()); this.eye.observe(this.in); this.eye.observe(this.box);
     }
     /* Not from scrollHeight: while the paper glides, that counts the way it still has to go. */
     get last() { return Math.max(0, this.in.offsetHeight - this.box.clientHeight); }
     atEnd() { return this.last - this.box.scrollTop < 48; }
+    /* Every move of the paper that a person did not make. The box may have grown over it before the browser tells of the move: that is not a person who reads further up. */
+    to(y) { this.box.scrollTop = y; this.put_ = this.box.scrollTop; }
     /* Only what is new goes in and only what is gone comes out, so a table keeps its scroll, a card its focus, a picture its place. */
     put(nodes) {
       const box = this.in, keep = new Set(nodes), had = box.contains(doc.activeElement); for (const n of [...box.children]) if (n !== this.pad && !keep.has(n)) n.remove();
@@ -96,31 +123,31 @@
     swap(old, now) { if (this.head === old) this.head = now; if (this.tail === old) this.tail = now; }
     glide(by) { if (Math.abs(by) < 2 || Look.calm()) return; const most = this.box.clientHeight; this.in.animate([{ transform: `translateY(${Math.max(-most, Math.min(most, by))}px)` }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(.2,.7,.2,1)" }); }
     room() {
-      if (this.head && !this.head.isConnected) this.head = null; if (!this.head) { if (this.pad.style.height) this.pad.style.height = ""; return; }
+      if (this.head && !this.head.isConnected) { this.head = this.tail = null; this.pinned = true; } if (!this.head) { if (this.pad.style.height) this.pad.style.height = ""; return; }
       const foot = this.in.offsetHeight - this.pad.offsetTop - this.pad.offsetHeight + this.in.offsetTop, need = Math.floor(this.box.clientHeight - (this.pad.offsetTop - this.head.offsetTop) - GAP - foot);
       if (need > 0) { this.pad.style.height = need + "px"; return; }
-      this.pad.style.height = ""; this.box.scrollTop = this.head.offsetTop - GAP; this.mark = { el: this.head, top: this.head.offsetTop }; this.head = null; this.pinned = false;   /* longer than the screen: you read it from its first line, at your own pace */
+      this.pad.style.height = ""; this.to(this.head.offsetTop - GAP); this.mark = { el: this.head, top: this.head.offsetTop }; this.head = null; this.pinned = false;   /* longer than the screen: you read it from its first line, at your own pace */
     }
     settle() {
-      if (!this.box.clientHeight) return; this.room();
-      if (this.pinned) { const from = this.tail?.isConnected && !this.head ? this.tail.offsetTop - GAP : Infinity; this.box.scrollTop = Math.min(this.last, from); if (from < this.last - 48) { this.pinned = false; this.hold(); } }
-      else if (this.mark?.el.isConnected) { const by = this.mark.el.offsetTop - this.mark.top; if (by) { this.box.scrollTop += by; this.mark.top += by; } }
+      if (!this.box.clientHeight) return; const high = this.box.offsetTop; if (high !== this.high) { if (!this.pinned) this.to(this.box.scrollTop + high - this.high); this.high = high; } this.room();   /* a line came in over the paper: the words stay where they are */
+      if (this.pinned) { const from = this.tail?.isConnected && !this.head ? this.tail.offsetTop - GAP : Infinity; this.to(Math.min(this.last, from)); if (from < this.last - 48) { this.pinned = false; this.hold(); } }
+      else if (this.mark?.el.isConnected) { const by = this.mark.el.offsetTop - this.mark.top; if (by) { this.to(this.box.scrollTop + by); this.mark.top += by; } }
       this.note();
     }
     /* The first line in sight, to come back to it when something above it grows. */
     hold() { const top = this.box.scrollTop, kids = this.in.children; let a = 0, b = kids.length - 2; if (b < 0) { this.mark = null; return; } while (a < b) { const m = (a + b) >> 1; if (kids[m].offsetTop + kids[m].offsetHeight > top) b = m; else a = m + 1; } this.mark = { el: kids[a], top: kids[a].offsetTop }; }
-    moved() {
-      if (this.box.scrollTop < this.was - 4) this.waits = false; this.was = this.box.scrollTop;   /* waits: sent something and stayed to read the answer */
-      this.pinned = this.atEnd(); if (this.back && Math.abs(this.box.scrollTop - this.back.at) > 60) this.back = null; if (this.pinned) { this.fresh = 0; this.end?.(); } this.hold(); this.note();
+    moved(own) {
+      if (!own && this.box.scrollTop < this.was - 4) this.waits = false; this.was = this.box.scrollTop;   /* waits: sent something and stayed to read the answer */
+      if (!own) { this.put_ = -1; this.pinned = this.atEnd(); } if (this.back && Math.abs(this.box.scrollTop - this.back.at) > 60) this.back = null; if (this.pinned) { this.fresh = 0; this.end?.(); } this.hold(); this.note();
       if (this.box.scrollTop < 900 && this.older && !this.busy) { this.busy = true; Promise.resolve(this.older()).catch(() => {}).finally(() => { this.busy = false; }); }
     }
     follow() { this.pinned = true; this.tail = null; this.settle(); }
     /* To a line of the talk, such as where the unread part begins. */
-    show(el) { const top = el.offsetTop - GAP; this.pinned = false; this.head = null; this.box.scrollTop = Math.min(top, this.last); this.moved(); }
+    show(el) { const top = el.offsetTop - GAP; this.pinned = false; this.head = null; this.to(Math.min(top, this.last)); this.moved(); }
     jump() {
       const was = this.box.scrollTop;
-      if (this.back) { const b = this.back; this.back = null; this.pinned = false; this.box.scrollTop = b.el.isConnected ? b.el.offsetTop + b.in : b.from; this.glide(this.box.scrollTop - was); this.moved(); return; }
-      this.hold(); const m = this.mark, ask = this.below(); this.pinned = !ask; this.tail = null; this.box.scrollTop = ask ? ask.offsetTop - GAP : this.last; this.glide(this.box.scrollTop - was); this.moved(); if (m && !ask) this.back = { el: m.el, in: was - m.top, from: was, at: this.box.scrollTop }; this.note();
+      if (this.back) { const b = this.back; this.back = null; this.pinned = false; this.to(b.el.isConnected ? b.el.offsetTop + b.in : b.from); this.glide(this.box.scrollTop - was); this.moved(); return; }
+      this.hold(); const m = this.mark, ask = this.below(); this.pinned = !ask; this.tail = null; this.to(ask ? ask.offsetTop - GAP : this.last); this.glide(this.box.scrollTop - was); this.moved(); if (m && !ask) this.back = { el: m.el, in: was - m.top, from: was, at: this.box.scrollTop }; this.note();
     }
     /* Something that waits for an answer and stands under what is in sight. */
     below() { const foot = this.box.getBoundingClientRect().bottom - 24, el = [...this.in.querySelectorAll(WAITS)].find((e) => e.getBoundingClientRect().top > foot); return el ? el.closest(".say-in > *") : null; }
@@ -130,7 +157,7 @@
     }
     /* A chat that is left keeps its place, and has it again when it comes back. */
     leave() { this.hold(); this.left = this.pinned || !this.mark ? { end: true } : { el: this.mark.el, in: this.box.scrollTop - this.mark.top }; this.head = this.tail = this.back = null; this.fresh = 0; }
-    come() { const l = this.left; this.left = null; if (!l || l.end || !l.el.isConnected) { this.follow(); return; } this.pinned = false; this.box.scrollTop = l.el.offsetTop + l.in; this.moved(); }
+    come() { const l = this.left; this.left = null; if (!l || l.end || !l.el.isConnected) { this.follow(); return; } this.pinned = false; this.to(l.el.offsetTop + l.in); this.moved(); }
     stop() { this.eye.disconnect(); }
   }
 
@@ -160,7 +187,7 @@
     /* text: what is done now. elapsed: seconds, as the server counts them. waits: it waits for the person. words: the answer as it comes */
     set({ text = "Thinking", did = [], elapsed = null, team = [], waits = false, words = "" }) {
       if (elapsed === null) this.from = 0; else { const from = performance.now() - elapsed * 1000; if (!this.from || Math.abs(from - this.from) > 1600) this.from = from; }
-      const line = waits ? "Waits for you" : text; if (this.was !== line) { this.was = line; this.say(line); } this.did = did; this.words = words; this.waits = waits; put(this.told, waits ? "It waits for you" : "It works"); this.el.classList.toggle("is-waiting", waits); this.face.set?.(waits ? "waiting" : "working");
+      const line = waits ? viewer() ? "Waits for an answer" : "Waits for you" : text; if (this.was !== line) { this.was = line; this.say(line); } this.did = did; this.words = words; this.waits = waits; put(this.told, waits ? "It waits for an answer" : "It works"); this.el.classList.toggle("is-waiting", waits); this.face.set?.(waits ? "waiting" : "working");
       for (const [id, m] of this.mates) if (!team.some((t) => t.id === id)) { m.el.remove(); this.mates.delete(id); }
       for (const t of team) { let m = this.mates.get(t.id); if (!m) { const now = h("span"), face = this.mate(t); this.mates.set(t.id, m = { el: h("li", {}, face, h("b", {}, t.name), now), say: steady(now), face }); } m.say(t.now); m.face.set?.(t.busy === false ? "still" : "working"); this.team.append(m.el); }
       this.team.hidden = !team.length; this.draw(); return this;
@@ -184,7 +211,7 @@
       if (body.always) Co.said("From now on it does this without asking", space ? { text: "Undo", run: async () => { await api(`/bots/${enc(space)}/asks`, { method: "PUT", json: { kind: a.always.kind, first: true } }); Co.said("It asks you first again"); } } : null);
     });
     const shows = a.shows?.length ? h("dl", { class: "ask-y__all" }, a.shows.map((s) => h("div", {}, h("dt", {}, s.label), h("dd", {}, s.text)))) : a.lines.length > 0 && h(many ? "ol" : "div", { class: "ask-y__steps" }, a.lines.map((t) => h(many ? "li" : "p", {}, t)));
-    return Co.add(el, [!bare && h("h3", {}, a.title), shows, h("div", { class: "acts" }, btn(a.yes, () => say({ approved: true }, a.kind === "budget" ? "Goes on" : "Allowed", true), { class: "btn--main" }), a.always && btn("Always allow", () => say({ approved: true, always: true }, "Always allowed", true), { "aria-describedby": why }), btn(a.no, () => say({ approved: false }, a.kind === "budget" ? "Stopped" : "Not allowed")), a.own_hands && btn("I will do it myself", () => say({ approved: false, takeover: true }, "Yours to do"), { class: "btn--quiet" })), a.always && h("p", { class: "ask-y__why", id: why }, "Always: " + a.always.words)]);
+    return Co.add(el, [!bare && h("h3", {}, a.title), shows, viewer() ? h("p", { class: "ask-y__why" }, "Waits for an answer") : h("div", { class: "acts" }, btn(a.yes, () => say({ approved: true }, a.kind === "budget" ? "Goes on" : "Allowed", true), { class: "btn--main" }), a.always && btn("Always allow", () => say({ approved: true, always: true }, "Always allowed", true), { "aria-describedby": why }), btn(a.no, () => say({ approved: false }, a.kind === "budget" ? "Stopped" : "Not allowed")), a.own_hands && btn("I will do it myself", () => say({ approved: false, takeover: true }, "Yours to do"), { class: "btn--quiet" })), !viewer() && a.always && h("p", { class: "ask-y__why", id: why }, "Always: " + a.always.words)]);
   }
   Co.approvalCard = approvalCard;
 
@@ -202,12 +229,13 @@
   class Next {
     /* base(): the address of the chat it belongs to. busy(): a job runs. back(text): puts words into the box. told(): read the chat again */
     constructor({ base, busy, back, told }) {
-      Object.assign(this, { base, busy, back, told, rows: new Map(), items: [] }); this.list = h("ol", { class: "say-next__l" });
+      Object.assign(this, { base, busy, back, told, rows: new Map(), items: [], sends: 0, held: false, later: null }); this.list = h("ol", { class: "say-next__l" });
       this.el = h("section", { class: "say-next", "aria-label": "Next", hidden: true }, h("header", {}, h("h3", {}, "Next"), this.now = btn("Send now", () => Co.act(async () => { this.now.disabled = true; try { await api(base() + "/next/go", { method: "POST", json: {} }); await told(); } finally { this.now.disabled = false; } }), { class: "btn--small", hidden: true })), this.list);
     }
-    async call(path, opt, undo) { try { return await api(this.base() + "/next" + path, opt); } catch (e) { undo?.(); Co.said(e.message); this.told(); return null; } }
-    draw(items) {
-      this.items = items; this.el.hidden = !items.length; this.now.hidden = !items.length || this.busy() || viewer() || items.every((x) => x.state); const ids = new Set(items.map((x) => x.id));
+    async call(path, opt, undo) { let got = null; this.sends++; try { got = await api(this.base() + "/next" + path, opt); } catch (e) { undo?.(); Co.said(e.message); } finally { this.sends--; } if (!this.sends) this.told(); return got; }
+    /* own: a change made here, that the server may not know yet. What it said before it knew does not undo it, and a row in your hand stays in it. */
+    draw(items, own) {
+      if (!own && (this.sends || this.held)) { this.later = items; return; } this.items = items; this.el.hidden = !items.length; this.now.hidden = !items.length || this.busy() || viewer() || items.every((x) => x.state); const ids = new Set(items.map((x) => x.id));
       for (const [id, r] of this.rows) if (!ids.has(id)) { if (r.field && r.field.value.trim() !== r.x.text) { this.back(r.field.value); Co.said("It has read this already. Your change is in the box."); } r.el.remove(); this.rows.delete(id); }
       let at = this.list.firstChild; for (const x of items) { let r = this.rows.get(x.id); if (!r) this.rows.set(x.id, r = { el: h("li", { class: "say-next__i", "data-k": "nx" + x.id }) }); r.x = x; const key = JSON.stringify([x, items.length > 1]); if (r.key !== key && !r.field) { r.key = key; this.row(r); } if (r.el === at) at = at.nextSibling; else this.list.insertBefore(r.el, at); }
     }
@@ -227,13 +255,13 @@
     }
     /* The last one of your own, for the arrow up in an empty box. */
     last() { const r = [...this.rows.values()].filter((y) => !y.x.by && !y.x.state).at(-1); if (r) this.edit(r); return !!r; }
-    async drop(r) { const { x } = r, all = this.items, at = all.indexOf(x); this.draw(all.filter((y) => y !== x)); const ok = await this.call("/" + enc(x.id), { method: "DELETE" }); if (!ok) return; Co.said("Taken back", x.files?.length || x.by ? null : { text: "Undo", run: () => this.back(x.text) }); if (at === 0 && !this.items.length) this.told(); }
-    order(ids) { const all = this.items, by = new Map(all.map((x) => [x.id, x])); Look.move(this.list, () => this.draw(ids.map((i) => by.get(i))), "[data-k]"); this.call("", { method: "PUT", json: { ids } }, () => this.draw(all)); }
+    async drop(r) { const { x } = r, all = this.items, at = all.indexOf(x); this.draw(all.filter((y) => y !== x), true); const ok = await this.call("/" + enc(x.id), { method: "DELETE" }); if (!ok) return; Co.said("Taken back", x.files?.length || x.by ? null : { text: "Undo", run: () => this.back(x.text) }); if (at === 0 && !this.items.length) this.told(); }
+    order(ids) { const all = this.items, by = new Map(all.map((x) => [x.id, x])); Look.move(this.list, () => this.draw(ids.map((i) => by.get(i)), true), "[data-k]"); this.call("", { method: "PUT", json: { ids } }, () => this.draw(all, true)); }
     step(id, by) { const ids = this.items.filter((x) => !x.state).map((x) => x.id), i = ids.indexOf(id), to = i + by; if (to < 0 || to >= ids.length) return; ids.splice(to, 0, ...ids.splice(i, 1)); this.order(ids); this.rows.get(id).el.querySelector('[data-do="grip"]')?.focus({ preventScroll: true }); }
     grab(e, r) {
-      if (e.button) return; const all = [...this.list.children], from = all.indexOf(r.el), tall = r.el.offsetHeight, y = e.clientY, hand = e.currentTarget; let to = from; e.preventDefault(); hand.setPointerCapture(e.pointerId); hand.focus({ preventScroll: true }); this.el.classList.add("is-moving"); r.el.classList.add("is-held");
+      if (e.button) return; const all = [...this.list.children], from = all.indexOf(r.el), tall = r.el.offsetHeight, y = e.clientY, hand = e.currentTarget; let to = from; e.preventDefault(); this.held = true; hand.setPointerCapture(e.pointerId); hand.focus({ preventScroll: true }); this.el.classList.add("is-moving"); r.el.classList.add("is-held");
       const move = (v) => { const by = v.clientY - y; to = Math.max(0, Math.min(all.length - 1, from + Math.round(by / tall))); r.el.style.transform = `translateY(${by}px)`; all.forEach((x, i) => { if (x !== r.el) x.style.transform = i > from && i <= to ? `translateY(${-tall}px)` : i < from && i >= to ? `translateY(${tall}px)` : ""; }); };
-      const end = (v) => { hand.removeEventListener("pointermove", move); hand.removeEventListener("pointerup", end); hand.removeEventListener("pointercancel", end); this.el.classList.remove("is-moving"); r.el.classList.remove("is-held"); all.forEach((x) => { x.style.transform = ""; }); if (v.type === "pointerup" && to !== from) { const ids = this.items.map((x) => x.id); ids.splice(to, 0, ...ids.splice(from, 1)); this.order(ids); } };
+      const end = (v) => { hand.removeEventListener("pointermove", move); hand.removeEventListener("pointerup", end); hand.removeEventListener("pointercancel", end); this.held = false; this.el.classList.remove("is-moving"); r.el.classList.remove("is-held"); all.forEach((x) => { x.style.transform = ""; }); if (v.type === "pointerup" && to !== from) { const ids = this.items.map((x) => x.id); ids.splice(to, 0, ...ids.splice(from, 1)); this.order(ids); } else if (this.later) this.draw(this.later); };
       hand.addEventListener("pointermove", move); hand.addEventListener("pointerup", end); hand.addEventListener("pointercancel", end);
     }
   }
@@ -246,7 +274,7 @@
     constructor(o) {
       Object.assign(this, { o, files: [], about: "", ear: null, sentAt: 0 }); const Hear = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition, chosen = (e) => { this.add([...e.target.files]); e.target.value = ""; };
       this.pick = h("input", { type: "file", multiple: true, hidden: true, "aria-label": "Files", onchange: chosen }); this.snap = h("input", { type: "file", accept: "image/*", capture: "environment", hidden: true, "aria-label": "Photo", onchange: chosen });
-      this.text = h("textarea", { rows: 1, maxlength: 8000, "data-links": true, "data-k": o.k, "aria-label": "Message", placeholder: o.place, enterkeyhint: coarse() ? "enter" : "send", oninput: () => { this.grow(); Drafts.set(o.key, this.text.value); o.typed?.(this.text.value); }, onkeydown: (e) => this.press(e), onpaste: (e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); this.add(f.map((x) => /^image\.\w+$/.test(x.name) ? new File([x], `Pasted ${Co.clock(new Date()).replace(":", ".")}.${x.name.split(".").at(-1)}`, { type: x.type }) : x)); } } });
+      this.text = h("textarea", { rows: 1, maxlength: 8000, "data-links": true, "data-k": o.k, "aria-label": "Message", placeholder: o.place, enterkeyhint: coarse() ? "enter" : "send", oninput: () => { this.grow(); this.keep(); o.typed?.(this.text.value); }, onkeydown: (e) => this.press(e), onpaste: (e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); this.add(f.map((x) => /^image\.\w+$/.test(x.name) ? new File([x], `Pasted ${Co.clock(new Date()).replace(":", ".")}.${x.name.split(".").at(-1)}`, { type: x.type }) : x)); } } });
       this.top = h("div", { class: "say-with" }); this.mic = Hear && tool("mic", "Speak instead of typing", () => this.listen(Hear), { "aria-pressed": "false" });
       this.plus = tool("plus", "Add a file and more", (e) => this.more(e.currentTarget), { "aria-haspopup": "menu", class: "icon say-plus" });
       this.halt = h("button", { type: "button", class: "btn say-halt", hidden: true, title: "Stop", onclick: () => { if (performance.now() - this.sentAt > 600) o.stop(); } }, icon("halt"), h("span", {}, "Stop"));   /* the finger that sent it is still there */
@@ -265,7 +293,8 @@
       const full = !!this.text.value.trim() || this.files.length > 0, works = !!this.o.works?.();
       this.halt.hidden = !works; this.halt.classList.toggle("is-small", full); this.go.hidden = works && !full; this.go.classList.toggle("is-on", full); this.go.setAttribute("aria-label", works ? "Send, it reads it next" : "Send"); if (this.mic) this.mic.hidden = full && phone() && !this.ear;
     }
-    fill(text, { add = false } = {}) { const had = this.text.value.trimEnd(); this.text.value = add && had ? had + "\n" + text : text; Drafts.set(this.o.key, this.text.value); this.grow(); this.text.focus({ preventScroll: true }); this.text.setSelectionRange(this.text.value.length, this.text.value.length); this.text.dispatchEvent(new Event("input", { bubbles: true })); }
+    keep() { Drafts.set(this.o.key, this.text.value); }
+    fill(text, { add = false } = {}) { const had = this.text.value.trimEnd(); this.text.value = add && had ? had + "\n" + text : text; this.keep(); this.grow(); this.text.focus({ preventScroll: true }); this.text.setSelectionRange(this.text.value.length, this.text.value.length); this.text.dispatchEvent(new Event("input", { bubbles: true })); }
     quote(text) { this.about = text; this.with_(); if (text) this.text.focus({ preventScroll: true }); }
     add(files) {
       const big = files.filter((f) => f.size > MOST), empty = files.filter((f) => !f.size && !f.type); if (big.length) Co.said(`${big[0].name} is ${size(big[0].size)}. A file can have 10 MB.`); else if (empty.length) Co.said("A folder cannot be added. Choose the files in it.");
@@ -289,15 +318,18 @@
       let told = ""; try { told = localStorage.getItem("netie:mic"); } catch { /* private window */ }
       if (!told) { const yes = await new Promise((ok) => { const s = Look.sheet({ title: "Speak instead of typing?", body: h("p", {}, "Your browser turns the sound into words. Chrome and Edge send the sound to Google or Microsoft to do that. Netie itself does not keep it."), actions: [btn("Cancel", () => s.close()), btn("Use the microphone", () => { ok(true); s.close(); }, { class: "btn--main" })], onclose: () => ok(false) }); }); if (!yes) return; try { localStorage.setItem("netie:mic", "1"); } catch { /* asked again next time */ } }
       const ear = this.ear = new Hear(), had = this.text.value ? this.text.value.trimEnd() + " " : ""; ear.lang = navigator.language || "en-GB"; ear.interimResults = true; ear.continuous = true;
-      ear.onresult = (e) => { this.text.value = had + [...e.results].map((r) => r[0].transcript).join(""); Drafts.set(this.o.key, this.text.value); this.grow(); }; ear.onerror = (e) => Co.said(e.error === "not-allowed" ? "The browser did not allow the microphone." : "Nothing was heard. Try again."); ear.onend = () => { this.ear = null; this.mic.setAttribute("aria-pressed", "false"); this.draw(); if (!coarse()) this.text.focus(); };
+      ear.onresult = (e) => { this.text.value = had + [...e.results].map((r) => r[0].transcript).join(""); this.keep(); this.grow(); }; ear.onerror = (e) => Co.said(e.error === "not-allowed" ? "The browser did not allow the microphone." : "Nothing was heard. Try again."); ear.onend = () => { this.ear = null; this.mic.setAttribute("aria-pressed", "false"); this.draw(); if (!coarse()) this.text.focus(); };
       this.mic.setAttribute("aria-pressed", "true"); ear.start();
     }
     send() {
       const text = this.text.value.trim(), files = this.files; if (!text && !files.length) return; this.ear?.stop(); const said = this.about ? `${this.about.split("\n").map((l) => "> " + l).join("\n")}\n\n${text}` : text;
-      this.text.value = ""; this.files = []; this.about = ""; Drafts.set(this.o.key, ""); this.sentAt = performance.now(); this.with_(); this.o.typed?.(""); this.o.send({ text: said, files }); this.grow(); if (!coarse()) this.text.focus({ preventScroll: true });
+      this.text.value = ""; this.files = []; this.about = ""; this.keep(); this.sentAt = performance.now(); this.with_(); this.o.typed?.(""); this.o.send({ text: said, files }); this.grow(); if (!coarse()) this.text.focus({ preventScroll: true });
     }
     end() { this.ear?.stop(); for (const u of this.urls || []) URL.revokeObjectURL(u); }
   }
+
+  /* A talk that is still coming. */
+  const bones = () => h("div", { class: "ms-bones", role: "status", "aria-label": "Loading" }, [58, 82, 44, 70].map((w, i) => h("div", { class: "bone" + (i % 3 ? "" : " is-mine"), style: `width:${w}%` })));
 
   /* Your own words, or somebody else's: as they were typed, with what they answer set apart. A very long one is folded. */
   function mine(text) {
@@ -306,5 +338,5 @@
     return [about && h("blockquote", {}, about), rest && body, long && h("button", { type: "button", class: "plain say-all", onclick: (e) => { body.classList.remove("is-long"); e.currentTarget.remove(); } }, "Show all")];
   }
 
-  Co.say = { rich, write, copy, Drafts, Log, Live, Next, Box, steps, foot, mine, took, tool, put, fit, coarse, phone, viewer, can: (t) => BOXES.get(t)?.can() || [] };
+  Co.say = { rich, write, copy, bones, lost, online: now_, there, way, Drafts, Log, Live, Next, Box, steps, foot, mine, took, tool, put, fit, coarse, phone, viewer, can: (t) => BOXES.get(t)?.can() || [] };
 })();

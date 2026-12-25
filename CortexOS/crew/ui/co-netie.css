@@ -60,7 +60,7 @@
 @media (hover: none), (max-width: 760px) { .nt-k__do { opacity: 1; } }
 @media (max-width: 760px) {
   .page__in.page--netie { padding-left: 16px; padding-right: 16px; } .nt-top { margin-bottom: 12px; } .nt-top .switch a { min-height: 40px; }
-  .nt-talk--small .say-box textarea { font-size: 16px; } .nt-acts .btn { flex: 1 1 auto; } .nt-acts .far { flex-basis: 100%; margin-left: 0; } .nt-strip button { flex-basis: 96px; }
+  .nt-talk--small .say-box textarea { font-size: 16px; } .dock .nt-ideas { flex-wrap: nowrap; max-width: none; margin: 0 -16px 2px; padding: 2px 16px; overflow-x: auto; scrollbar-width: none; } .dock .nt-ideas .btn { flex: none; max-width: none; white-space: nowrap; } .nt-acts .btn { flex: 1 1 auto; } .nt-acts .far { flex-basis: 100%; margin-left: 0; } .nt-strip button { flex-basis: 96px; }
   .nt-k { flex-wrap: wrap; } .nt-k > div:first-child { flex: 1 1 100%; } .nt-k__do { margin-left: -10px; } .nt-paper .grid :is(th, td) { padding: 9px 12px; }
 }
 /* wide: the pages about Netie use both halves of the sheet, and the way between them stands in the tool strip */

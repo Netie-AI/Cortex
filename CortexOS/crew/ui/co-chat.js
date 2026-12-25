@@ -3,9 +3,11 @@
    menu need of the helpers is in co-bots.js, the parts of a talk are in co-say.js, Netie's own talk is in co-netie.js.
    Pages: #/messages, #/messages/netie, #/messages/netie/t/<private thread>, #/messages/<helper>, each also with /about. */
 (() => {
-  const { h, btn, api } = Co, T = Co.say, C = Co.chat, { tool, put, coarse, viewer } = T, { first, when, post, DOES, stateOf, crowd, faceFor, fileCard, chip, isNew, mineSeen, count } = C, { questionCard } = Co, enc = encodeURIComponent, icon = Look.icon;
+  const { h, btn, api } = Co, T = Co.say, C = Co.chat, { tool, put, coarse, viewer } = T, { NOW, first, when, post, DOES, stateOf, crowd, faceFor, fileCard, chip, isNew, mineSeen, count } = C, { questionCard } = Co, enc = encodeURIComponent, icon = Look.icon;
   const narrow = () => innerWidth <= 1000;   /* a phone, and a tablet held upright: each column is a page of its own. The same width is in co-bots.css */
-  const refreshBots = () => C.refresh(), beside = () => C.page();
+  const refreshBots = (now) => C.refresh(now), beside = () => C.page();
+  /* Nothing waits for who only reads, so there it is the state without the "you". */
+  const stateWord = (s) => { const el = Co.jobs.state(s); if (s === "needs_you" && viewer()) put(el.querySelector("b"), "Waits"); return el; };
   const plain = (t) => String(t || "").replace(/^\s*\|.*$/gm, "").replace(/^>.*$/gm, "").replace(/\*\*|`|^#+\s/gm, "").replace(/\s+/g, " ").trim();
 
   /* ---- the list: who needs you, then who works, then what you pinned, then everybody by time ---- */
@@ -33,9 +35,13 @@
     pin(b) { return this.put(b, { pinned: !b.pinned }, () => post(`/bots/${enc(b.id)}/mark`, { pinned: b.pinned }, "PUT")); }
     mark_(b, unread) { return this.put(b, { unread }, () => post(`/bots/${enc(b.id)}/seen`, { seq: unread ? Math.max(0, b.last_seq - 1) : b.last_seq })); }
     async hide(b) { const on = !b.hidden; await this.put(b, { hidden: on }, () => post(`/bots/${enc(b.id)}/mark`, { hidden: on }, "PUT")); if (on && b.hidden) Co.said(`${b.name} is hidden`, { text: "Undo", run: () => this.hide(b) }); }
+    named(b) { return b.name.toLowerCase().includes(this.q); }
+    /* Found by its words and not by its name: then those words are shown. */
+    near(text) { const t = plain(text), i = t.toLowerCase().indexOf(this.q); return i < 0 ? "" : i > 24 ? "... " + t.slice(i - 14) : t; }
     /* What stands in the second line: its state and what it is about, or the last words. */
     says(b) {
-      const quiet = b.id !== open?.id && T.Drafts.get(b.id).trim(); if (["needs_you", "working", "failed"].includes(b.state)) return [Co.jobs.state(b.state), b.line];
+      if (this.q && !this.named(b)) return [null, this.near(b.last_message) || this.near(b.job)];
+      const quiet = b.id !== open?.id && T.Drafts.get(b.id).trim(); if (["needs_you", "working", "failed"].includes(b.state)) return [stateWord(b.state), b.line];
       if (quiet) return [h("em", { class: "ms-draft" }, "Draft"), plain(quiet)]; if (b.state === "stopped") return [Co.jobs.state("stopped"), ""];
       const words = plain(b.last_message); return words ? [b.last_by && h("i", {}, b.last_by + ":"), words] : [null, first(b.job) || "New"];
     }
@@ -50,14 +56,16 @@
       const now = new Map(this.order.map((id, i) => [id, i])); best.forEach((b, i) => { if (!now.has(b.id)) now.set(b.id, i - .5); }); return [...shown].sort((a, b) => now.get(a.id) - now.get(b.id));
     }
     draw() {
-      const q = this.find.value.trim().toLowerCase(), out = []; this.search.hidden = bots.length < 8 && !q; const all = bots.filter((b) => !q || `${b.name} ${b.job} ${b.last_message}`.toLowerCase().includes(q)), away = all.filter((b) => b.hidden && b.state !== "needs_you" && !q && b.id !== open?.id), shown = this.sorted(all.filter((b) => !away.includes(b) || this.whole));
-      if (Co.netie && (!q || "netie".includes(q))) { const n = netie, st = n?.asks ? "needs_you" : n?.doing ? "working" : ""; out.push(this.row("netie", { href: "#/messages/netie", face: () => Look.face("still", { size: 36, live: true }), name: "Netie", sees: [st, n?.doing, n?.last, n?.cards], says: () => st ? [Co.jobs.state(st), st === "working" ? n.doing : n.asks] : n?.cards ? [Co.jobs.state("ready"), `${Co.some(n.cards, "draft")} for you`] : [null, n?.last || (Co.edition === "personal" ? "Your assistant" : "Everybody and Netie")], time: n?.at ? when(n.at) : "", cls: "ms-row--netie" })); }
-      for (const b of shown) { const nw = isNew(b), kit = Co.jobs.kit; out.push(this.row(b.id, { href: "#/messages/" + enc(b.id), face: () => faceFor(b, 38), face_: [b.face, b.team?.length, stateOf(b)], name: b.name, sees: [b.state, b.line, b.last_message, b.last_by, b.job, nw, T.Drafts.get(b.id), b.pinned, open?.id === b.id], says: () => this.says(b), time: b.state === "working" && b.since ? kit.since(b.since) : b.last_seq ? when(b.last_at) : "", pinned: b.pinned, tag: nw && h("i", { class: "ms-dot" }, h("span", { class: "sr" }, "New message")), cls: [nw && "is-new", b.hidden && "is-away"].filter(Boolean).join(" ") })); }
+      const q = this.q = this.find.value.trim().toLowerCase(), out = []; this.search.hidden = bots.length < 8 && !q; const all = bots.filter((b) => !q || `${b.name} ${b.job} ${b.last_message}`.toLowerCase().includes(q)), away = all.filter((b) => b.hidden && b.state !== "needs_you" && !q && b.id !== open?.id), shown = this.sorted(all.filter((b) => !away.includes(b) || this.whole)); if (q) shown.sort((a, b) => this.named(b) - this.named(a));
+      if (Co.netie && (!q || "netie".includes(q))) { const n = netie, st = n?.asks ? "needs_you" : n?.doing ? "working" : ""; out.push(this.row("netie", { href: "#/messages/netie", face: () => Look.face("still", { size: 36, live: true }), name: "Netie", sees: [st, n?.doing, n?.last, n?.cards], says: () => st ? [stateWord(st), st === "working" ? n.doing : n.asks] : n?.cards ? [Co.jobs.state("ready"), `${Co.some(n.cards, "draft")} for you`] : [null, n?.last || (Co.edition === "personal" ? "Your assistant" : "Everybody and Netie")], time: n?.at ? when(n.at) : "", cls: "ms-row--netie" })); }
+      for (const b of shown) { const nw = isNew(b), kit = Co.jobs.kit; out.push(this.row(b.id, { href: "#/messages/" + enc(b.id), face: () => faceFor(b, 38), face_: [b.face, b.team?.length, stateOf(b)], name: b.name, sees: [b.state, b.line, b.last_message, b.last_by, b.job, nw, T.Drafts.get(b.id), b.pinned, open?.id === b.id, q && !this.named(b) && q], says: () => this.says(b), time: b.state === "working" && b.since ? kit.since(b.since) : b.last_seq ? when(b.last_at) : "", pinned: b.pinned, tag: nw && h("i", { class: "ms-dot" }, h("span", { class: "sr" }, "New message")), cls: [nw && "is-new", b.hidden && "is-away"].filter(Boolean).join(" ") })); }
       if (!shown.length && (!q || !out.length)) out.push(h("p", { class: "ms-none mute" }, q ? `Nobody called "${this.find.value.trim()}".` : bots.length ? "Everybody is hidden" : "No helpers yet"));
       if (away.length) out.push(this.off ||= h("button", { type: "button", class: "ms-off", onclick: () => { this.whole = !this.whole; this.draw(); } })); if (away.length) { put(this.off, this.whole ? "Hide them again" : `${away.length} hidden`); this.off.setAttribute("aria-expanded", String(!!this.whole)); }
-      const now = [...this.box.children]; if (now.length !== out.length || out.some((el, i) => el !== now[i])) { const had = document.activeElement?.dataset?.k; Look.move(this.box, () => this.box.replaceChildren(...out), "[data-m]"); if (had?.startsWith("ms")) this.box.querySelector(`[data-k="${CSS.escape(had)}"]`)?.focus({ preventScroll: true }); }
+      const now = [...this.box.children]; if (now.length !== out.length || out.some((el, i) => el !== now[i])) { const had = document.activeElement?.dataset?.k; if (out.length > 60) this.set(out); else Look.move(this.box, () => this.set(out), "[data-m]"); if (had?.startsWith("ms")) this.box.querySelector(`[data-k="${CSS.escape(had)}"]`)?.focus({ preventScroll: true }); }
       this.mark();
     }
+    /* Only the row that has a new place moves: two hundred others stay as they are. */
+    set(out) { const keep = new Set(out); for (const el of [...this.box.children]) if (!keep.has(el)) el.remove(); let at = this.box.firstChild; for (const el of out) { if (el === at) at = at.nextSibling; else this.box.insertBefore(el, at); } }
     mark() { const key = open?.key || ""; for (const a of this.box.querySelectorAll("a")) a.getAttribute("href") === "#/messages/" + (key.startsWith("netie") ? "netie" : enc(key)) ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current"); }
   }
 
@@ -89,13 +97,13 @@
   const dayLine = (d) => h("p", { class: "ms-mid ms-day" }, Co.daysFrom(d) === 0 ? "Today" : Co.daysFrom(d) === -1 ? "Yesterday" : Co.niceDay(d, true));
 
   /* The name over a chat is the way to what stands behind it. */
-  const nameBtn = (chat, face, title, state, line) => h("button", { type: "button", class: "ms-name", "aria-expanded": String(!!side), "aria-controls": "ms-side", title: "What stands behind this name", onclick: () => showSide() }, face, h("span", {}, h("h2", { "data-record": chat.id }, title, icon("chev")), h("span", { class: "ms-name__s" }, state && Co.jobs.state(state), line)));
+  const nameBtn = (chat, face, title, state, line) => h("button", { type: "button", class: "ms-name", "aria-expanded": String(!!side), "aria-controls": "ms-side", title: "What stands behind this name", onclick: () => showSide() }, face, h("span", {}, h("h2", { "data-record": chat.id }, title, icon("chev")), h("span", { class: "ms-name__s" }, state && stateWord(state), line)));
 
   /* ---- one chat with a helper ---- */
   const PAGE = 60, CHATS = new Map();
   class Chat {
     constructor(id) {
-      Object.assign(this, { id, key: id, lines: new Map(), all: [], more: false, from: 0, view: null, live: "", own: [], jobs: new Map(), noJobs: false, line: "" }); this.name = this.bot?.name || "this helper";
+      Object.assign(this, { id, key: id, lines: new Map(), all: [], more: false, from: 0, view: null, live: "", own: [], jobs: new Map(), noJobs: false, line: "", came: false }); this.name = this.bot?.name || "this helper";
       this.log = new T.Log({ cls: "ms-log", label: "Chat", older: () => this.older(), end: () => this.saw() });
       this.next = new T.Next({ base: () => "/bots/" + enc(id), busy: () => this.busy, back: (t) => this.write.fill(t, { add: true }), told: () => this.load().catch(() => {}) });
       this.write = new T.Box({ key: id, k: "ms-say", cls: "ms-write", place: "Write to " + this.name, next: this.next, send: (m) => this.say(m), works: () => this.busy, stop: () => this.halt(), can: () => this.can(), typed: (t) => this.face?.gaze?.(t ? "down" : "right") });
@@ -110,18 +118,18 @@
       return [Co.jobs && { title: "Make a job", what: "A plan first, then a few helpers at once", icon: "board", run: () => { const t = this.write.text.value.replace(/^\/\S*\s*/, ""); this.write.fill(""); Co.jobs.make(t, { room: this.id }); } }, { title: "New routine", what: "The same work, by itself at a time", icon: "clock", run: () => { this.write.fill(this.write.text.value.replace(/^\/\S*$/, "")); beside().then((x) => x.routine(this)); } }, ...cmd].filter(Boolean);
     }
     /* Shown at once: in the talk, or under it as Next while a job runs. It stays, with a way to try again, when it does not go. */
-    async say(m) {
-      if (!this.own.includes(m)) { m.id = "own" + ++own; m.next = this.busy; m.at = Date.now(); this.own.push(m); } this.line = ""; this.halted = false; m.state = "sending"; m.why = ""; this.draw();
-      if (!m.next) this.log.lead(this.lines.get(m.id).el); else this.log.follow();
+    say(m) { m.id = "own" + ++own; m.at = Date.now(); m.knew = this.view && new Set([...this.all, ...this.view.next].map((i) => i.id)); this.own.push(m); this.line = ""; return this.give(m, true); }
+    async give(m, first) {
+      m.lost = this.own.slice(0, this.own.indexOf(m)).some((x) => x.lost); m.next = !m.lost && this.busy; this.halted = false; m.state = m.lost ? "failed" : "sending"; m.why = ""; this.draw();
+      if (first) { if (!m.next) this.log.lead(this.lines.get(m.id).el); else this.log.follow(); } if (m.lost) { T.lost(this, true); return; }   /* what was written before it goes first */
       try {
         let text = m.text; const names = m.names ||= []; for (const f of m.files.slice(names.length)) { const r = await api(`/bots/${enc(this.id)}/files?name=${enc(f.name)}`, { method: "POST", body: f }); names.push(r.path); if (r.note) Co.said(`${f.name}: ${r.note}`); }
         if (names.length) text = `${text || "Please look at this."}\n\nFiles added: ${names.join(", ")}`;
         const r = await post(`/spaces/${enc(this.id)}/messages`, { text }); m.state = "sent"; m.sent = r.id || ""; m.busy = !r.error && !!r.run_id; if (r.error) Co.said("Your message is in the chat, but no AI model is connected, so nobody can answer yet."); if (this.halted && r.run_id) await this.halt(r.run_id);
         await this.load(); this.own = this.own.filter((x) => x !== m); this.draw(); refreshBots().catch(() => {});
-      } catch (e) { if (m.state === "sent") { this.own = this.own.filter((x) => x !== m); this.draw(); return; } m.state = "failed"; m.lost = e.status === 0; m.why = e.status === 0 ? "No connection." : e.message; m.next = false; this.draw(); }
+      } catch (e) { if (m.state === "sent") { this.own = this.own.filter((x) => x !== m); this.draw(); return; } m.state = "failed"; m.lost = e.status === 0; m.why = e.message; m.next = false; this.draw(); if (m.lost) T.lost(this); }
     }
-    /* The line is back. What did not go out goes again, after a look whether it did arrive. */
-    async again_() { const lost = this.own.filter((m) => m.lost); if (!lost.length) return; await this.load(); for (const m of lost) { const there = [...this.all, ...(this.view.next || [])].some((i) => i.text === m.text && Co.stamp(i.at) > m.at - 60000); if (there) this.own = this.own.filter((x) => x !== m); else { m.lost = false; await this.say(m); } } this.draw(); }
+    has(m) { return T.there(m, [...this.all.filter((i) => i.kind === "you" && !i.by), ...this.view.next.filter((i) => !i.by)]); }
     async halt(run) {
       const id = typeof run === "string" ? run : this.view?.run_id; this.halted = true; this.draw(); if (!id) return;
       try { await post(`/runs/${enc(id)}/cancel`, {}); } catch (e) { this.halted = false; Co.said(e.message); } await this.load().catch(() => {}); this.halted = false; this.draw(); refreshBots().catch(() => {});
@@ -133,15 +141,15 @@
     }
     async load() {
       if (this.loading) { this.again = true; return this.loading; }
-      this.loading = (async () => { do { this.again = false; this.take(await api(`/bots/${enc(this.id)}/chat?n=${PAGE}${this.view ? "" : "&unread=true"}`)); } while (this.again); })();
+      this.loading = (async () => { do { this.again = false; this.take(await api(`/bots/${enc(this.id)}/chat?n=${PAGE}${this.view ? "" : "&unread=true"}`, this.view ? NOW : {})); } while (this.again); })();
       if (!this.view || Date.now() - (this.jobsAt || 0) > 1500) this.findJobs(); try { await this.loading; } finally { this.loading = null; }
     }
     /* The newest page. What was read further up stays, when the two meet. */
     take(v) {
       const had = this.view, knew = new Set(this.all.map((i) => i.id)), at = this.all.findIndex((i) => i.seq && i.seq >= v.from); if (had && at > 0) this.all = [...this.all.slice(0, at), ...v.items]; else { this.all = v.items; this.more = v.cut; this.from = v.from; }
       this.view = v; if (!v.busy) this.live = ""; if (viewer()) v.seen = Math.max(v.seen, mineSeen.get(this.id));
-      const fresh = v.items.filter((i) => i.kind === "said" && i.real && (had ? !knew.has(i.id) : v.seen && i.seq > v.seen)); if (fresh.length && !this.line && (!had || document.hidden || !(this.log.pinned || this.log.waits))) this.line = "said" + fresh[0].id;
-      if (had && fresh.length && !this.log.pinned) this.log.fresh += fresh.length; this.draw(); if (had && fresh.length && this.log.pinned) { this.log.tail = this.lines.get("said" + fresh[0].id)?.el; this.log.settle(); } this.saw();
+      const fresh = v.items.filter((i) => i.kind === "said" && i.real && (had ? !knew.has(i.id) : v.seen && i.seq > v.seen)); if (fresh.length && !this.line && (!had || this.came || document.hidden || !(this.log.pinned || this.log.waits))) this.line = "said" + fresh[0].id; this.came = false;
+      if (had && fresh.length && !this.log.pinned) this.log.fresh += fresh.length; this.draw(); if (had && fresh.length && this.log.pinned) { const id = "said" + fresh[0].id; this.log.tail = (this.line === id && this.lines.get("new") || this.lines.get(id))?.el; this.log.settle(); } this.saw();
     }
     async older() {
       if (!this.more || !this.view) return; const v = await api(`/bots/${enc(this.id)}/chat?n=${PAGE}&before=${this.from}`), knew = new Set(this.all.map((i) => i.kind + i.id)); this.all = [...v.items.filter((i) => !knew.has(i.kind + i.id)), ...this.all]; this.more = v.cut && v.from < this.from; this.from = v.from; this.draw();
@@ -158,7 +166,7 @@
     }
     keep(id, was, make) { const old = this.lines.get(id); if (old && old.was === was) return old.el; const el = make(); if (old) this.log.swap(old.el, el); this.lines.set(id, { was, el }); return el; }
     draw() {
-      const v = this.view, out = []; this.drawTop(); this.write.draw(); if (!v) { this.log.put(this.own.length ? this.own.map((m) => this.keep(m.id, m.state + m.why, () => this.ours(m))) : [this.keep("bones", "", () => h("div", { class: "ms-bones", role: "status", "aria-label": "Loading" }, [58, 82, 44, 70].map((w, i) => h("div", { class: "bone" + (i % 3 ? "" : " is-mine"), style: `width:${w}%` }))))]); return; }
+      const v = this.view, out = []; this.drawTop(); this.write.draw(); if (!v) { this.log.put(this.own.length ? this.own.map((m) => this.ours(m)) : [this.keep("bones", "", T.bones)]); return; }
       if (this.el.isConnected) { if (!this.trail.firstChild) this.trail.append(...trailOf(this.id)); else Co.flows?.inChat(this.id); }
       const items = this.all, live = v.items.find((i) => i.kind === "live"), jobs = [...this.jobs.values()].sort((a, b) => a.at - b.at), floor = this.more && items.length ? +Co.stamp(items.find((i) => i.at)?.at) : 0; let day = "", at = 0, last = null;
       const mine = this.own.filter((m) => !(m.sent && (items.some((i) => i.id === m.sent) || v.next.some((i) => i.id === m.sent)))), talk = mine.filter((m) => !m.next), job = (x) => { x.line ||= new JobLine(x.job); return x.line.el; };
@@ -171,7 +179,7 @@
       for (const j of jobs.slice(at)) if (j.at >= floor && !empty) { days(j.job.made_at); out.push(job(j)); }
       /* The words of a sent message give their place to the ones of the server, so nothing jumps. */
       for (const m of this.own) if (m.sent && this.lines.has(m.id)) { const here = this.lines.get("you" + m.sent)?.el; if (here) { this.log.swap(this.lines.get(m.id).el, here); this.lines.delete(m.id); } }
-      for (const m of talk) { days(m.at); out.push(this.keep(m.id, m.state + m.why, () => this.ours(m))); }
+      for (const m of talk) { days(m.at); out.push(this.ours(m)); }
       if (this.busy || live) out.push(this.now(live));
       for (const a of v.asks) out.push(this.keep("ask" + a.id, JSON.stringify(a), () => h("div", { class: "ms-card" }, Co.approvalCard(viewer() ? { ...a, own_hands: false } : a, () => { this.load().catch(() => {}); refreshBots().catch(() => {}); }, { space: this.id }))));
       const end = items.at(-1); for (const x of items) if (x.kind === "note" || x.kind === "stop") this.lines.get(x.kind + x.id)?.el.classList.toggle("is-last", x === end && !this.busy && !talk.length);
@@ -179,7 +187,7 @@
       this.log.put(out); this.next.draw([...v.next, ...mine.filter((m) => m.next).map((m) => ({ id: m.id, text: m.text || "Please look at this.", files: m.files.map((f) => ({ name: f.name })), by: "", state: m.state }))]);
     }
     /* what each line is */
-    ours(m) { const t = m.text || "Please look at this."; return h("div", { class: "ms-you is-" + m.state }, h("div", { class: "ms-you__b" }, T.mine(t)), m.files.length > 0 && h("div", { class: "ms-you__f" }, m.files.map((f) => h("span", { class: "ms-chip" }, icon("file"), h("span", {}, f.name)))), h("p", { class: "ms-you__s", role: "status" }, m.state !== "failed" ? (m.state === "sending" ? "Sending" : "Sent") : ["Not sent. " + m.why + " ", h("button", { type: "button", class: "plain", onclick: () => this.say(m) }, "Try again"), " ", h("button", { type: "button", class: "plain", onclick: () => { this.own = this.own.filter((x) => x !== m); this.draw(); this.write.fill(m.text, { add: true }); if (m.files.length) this.write.add(m.files); } }, "Take it back")])); }
+    ours(m) { return this.keep(m.id, m.state + m.why + !!m.lost, () => h("div", { class: "ms-you is-" + (m.lost ? "lost" : m.state) }, h("div", { class: "ms-you__b" }, T.mine(m.text || "Please look at this.")), m.files.length > 0 && h("div", { class: "ms-you__f" }, m.files.map((f) => h("span", { class: "ms-chip" }, icon("file"), h("span", {}, f.name)))), h("p", { class: "ms-you__s", role: "status" }, T.way(m, this)))); }
     you(x) {
       const el = h("div", { class: "ms-you" + (x.by ? " is-theirs" : ""), "data-say": "" }); return Co.add(el, [(x.by || x.to) && h("small", {}, x.by ? x.by.name + (x.to ? ` to ${x.to}` : "") : "To " + x.to), h("div", { class: "ms-you__b" }, T.mine(x.text)), x.files.length > 0 && h("div", { class: "ms-you__f" }, x.files.map((f) => chip(this.id, f))), T.foot(Co.stamp(x.at), () => [{ icon: "copy", text: "Copy", run: (t) => T.copy(t || x.text) }, !viewer() && { icon: "answer", text: "Answer this", run: (t) => this.write.quote(short(t || x.text)) }, !viewer() && { icon: "edit", text: "Write it again", far: true, run: () => this.write.fill(x.text) }, !viewer() && Co.jobs && { icon: "board", text: "Make it a job", far: true, run: () => Co.jobs.make(x.text, { room: this.id }) }].filter(Boolean), el)]);
     }
@@ -212,24 +220,31 @@
         return h("div", { class: "ms-hello" }, Look.who(b, { size: 56, look: "down" }), h("h3", {}, b.name || "New helper"), b.job && h("p", { class: "mute" }, b.job), ideas, file); });
     }
     start() {
-      let wait = 1000, timer = 0; const ring = () => { if (timer) return; timer = setTimeout(() => { timer = 0; this.load().catch(() => {}); refreshBots().catch(() => {}); if (side?.id === this.id) side.load().catch(() => {}); }, 160); };
+      let wait = 1000, timer = 0; const ring = () => { if (timer) return; timer = setTimeout(() => { timer = 0; this.load().catch(() => {}); refreshBots(true).catch(() => {}); if (side?.id === this.id) side.load().catch(() => {}); }, 160); };
       const listen = () => {
-        let cut = false; const s = this.bell = new EventSource(`/crew/spaces/${enc(this.id)}/events`); s.onopen = () => { wait = 1000; this.el.classList.remove("is-cut"); if (this.wasCut) { this.wasCut = false; this.again_().catch(() => {}); } };
+        let cut = false; const s = this.bell = new EventSource(`/crew/spaces/${enc(this.id)}/events`); s.onopen = () => { wait = 1000; this.el.classList.remove("is-cut"); T.online(); };
         for (const e of ["message", "agent", "run", "confirm", "question", "read", "resync"]) s.addEventListener(e, () => { if (e === "message") this.live = ""; ring(); Co.trailRing?.(); });
         s.addEventListener("delta", (e) => { this.live += JSON.parse(e.data).text || ""; this.paint ||= requestAnimationFrame(() => { this.paint = 0; if (this.view?.busy && this.live_?.el.isConnected) { this.live_.set({ text: this.view.now || "Thinking", did: this.live_.did, elapsed: this.view.elapsed, words: this.live, team: [] }); } }); });
-        s.onerror = () => { if (this.bell !== s || cut) return; cut = true; s.close(); this.wasCut = true; this.el.classList.add("is-cut"); setTimeout(() => { if (this.bell === s) { this.load().catch(() => {}); listen(); } }, wait); wait = Math.min(wait * 2, 15000); };
+        s.onerror = () => { if (this.bell !== s || cut) return; cut = true; s.close(); this.el.classList.add("is-cut"); setTimeout(() => { if (this.bell === s) { this.load().catch(() => {}); listen(); } }, wait); wait = Math.min(wait * 2, 15000); };
       };
       listen(); this.beat = setInterval(() => { if (!document.hidden && this.view?.busy) this.load().catch(() => {}); }, 3000); this.look = () => { if (!document.hidden) this.saw(); }; document.addEventListener("visibilitychange", this.look);
       if (!this.cmds) api(`/bots/${enc(this.id)}/can`).then((c) => { this.cmds = c; }, () => {});
     }
-    /* Left, not thrown away: the next time it is there at once, and where you were in it. */
-    end() { const b = this.bell; this.bell = null; b?.close(); clearInterval(this.beat); document.removeEventListener("visibilitychange", this.look); this.write.end(); this.log.leave(); this.line = ""; this.trail.replaceChildren(); }
+    /* Back again: what was read before is there at once, and where you were in it. Then what is new comes in. */
+    come() { this.draw(); if (!this.view) return; this.came = true; this.log.come(); }
+    /* Left, not thrown away. */
+    end() { const b = this.bell; this.bell = null; b?.close(); clearInterval(this.beat); document.removeEventListener("visibilitychange", this.look); this.write.end(); this.log.leave(); this.line = ""; this.trail.replaceChildren(); this.fold(); }
+    /* Whoever left at the end comes back to the end: what was read further up is asked for again when it is wanted, so coming back is quick. */
+    fold() {
+      const v = this.view; if (!v || !this.log.left?.end || this.all.length <= v.items.length) return; this.all = v.items; this.more = v.cut; this.from = v.from; const keep = new Set(v.items.map((x) => x.kind + x.id));
+      for (const [k, l] of this.lines) if (l.el.dataset.say !== undefined && !keep.has(k)) this.lines.delete(k);
+    }
   }
   /* What is quoted: what was marked, or the beginning. */
   const short = (t) => { const s = String(t).split("\n").filter((l) => !/^\s*\|/.test(l)).join("\n").replace(/\*\*|^#+\s/gm, "").trim(); return s.length > 320 ? s.slice(0, 300).replace(/\s+\S*$/, "") + " ..." : s; };
   /* A chat you point at is read before you press. */
   function ahead(id) { if (id === open?.id || !bots.some((b) => b.id === id)) return; const c = chatOf(id); if (!c.view && !c.loading) c.load().catch(() => {}); }
-  function chatOf(id) { let c = CHATS.get(id); if (c) CHATS.delete(id); else c = new Chat(id); CHATS.set(id, c); if (CHATS.size > 12) for (const [k, old] of CHATS) { if (old !== open && old !== c && !old.own.length) { old.log.stop(); CHATS.delete(k); break; } } return c; }
+  function chatOf(id) { let c = CHATS.get(id); if (c) CHATS.delete(id); else c = id.startsWith("netie") ? new Room(id.startsWith("netie/t/") ? id.slice(8) : "") : new Chat(id); CHATS.set(id, c); if (CHATS.size > 12) for (const [k, old] of CHATS) { if (old !== open && old !== c && !old.own.length) { old.log.stop(); CHATS.delete(k); break; } } return c; }
 
   /* Netie's chat is the company room, or a private thread. Its talk and its drafts come from co-netie.js. */
   class Room {
@@ -243,9 +258,11 @@
       const was = JSON.stringify([st, line, !!side]); if (this.was === was) return; this.was = was; this.face ||= Look.face("still", { size: 32, live: true });
       this.top.replaceChildren(h("a", { class: "icon ms-back", href: "#/messages", "aria-label": "Back to the chats" }, icon("back")), nameBtn(this, this.face, this.thread ? "Netie, private" : "Netie", st, line));
     }
+    get log() { return this.talk.log; } get own() { return this.talk.own; }
+    come() { this.talk.come(); }
     async load() { await this.talk.load(); }
     start() { Co.netie.live.open(this.thread ? "" : this.talk.view?.space_id); this.talk.start(); }
-    end() { this.talk.end(); }
+    end() { this.talk.end(); this.trail.replaceChildren(); }
   }
 
   /* ---- behind the name (co-beside.js). A column on a wide screen, a page that slides over the chat on a phone ---- */
@@ -273,12 +290,12 @@
     if (key === null) return lone([h("h3", {}, "Not found"), h("p", { class: "mute" }, "This helper was removed, or the link is old."), btn("New helper", () => Co.newHelper(), { class: "btn--main" })]);
     if (!key) return lone([h("h3", {}, "Who do you need?"), h("p", { class: "mute" }, "A helper does one job, with its own chat and files."), !viewer() && btn("New helper", () => Co.newHelper(), { class: "btn--main" })]);
     if (want.about && went) history.replaceState({ about: 1 }, ""); went = false;   /* came from the chat, so closing it goes back there */ if (open?.key === key) { if (narrow() || want.about) setSide(want.about); return open.load(); }
-    open?.end(); const stays = !!side && !narrow(); if (side) { side.el.remove(); side = null; } const chat = key.startsWith("netie") ? new Room(key.startsWith("netie/t/") ? key.slice(8) : "") : chatOf(key), there = !!chat.view; open = chat; middle(chat.el);
+    open?.end(); const stays = !!side && !narrow(); if (side) { side.el.remove(); side = null; } const chat = chatOf(key), there = !!chat.view; open = chat; middle(chat.el);
     /* The frame is there at once, and what was read before. Then what is new comes in. */
-    if (narrow() && was === "list" && !Look.calm()) chat.el.animate([{ transform: "translateX(28px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 180, easing: "cubic-bezier(.2,.7,.2,1)" }); if (chat.draw) { chat.draw(); chat.log.come(); } list.draw(); count(); const with_ = want.about || (!narrow() && (stays || roomy())); root.classList.toggle("has-side", with_ && !narrow()); if (with_) setSide(true, true);
+    if (narrow() && was === "list" && !Look.calm()) chat.el.animate([{ transform: "translateX(28px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 180, easing: "cubic-bezier(.2,.7,.2,1)" }); chat.come(); list.draw(); count(); const with_ = want.about || (!narrow() && (stays || roomy())); root.classList.toggle("has-side", with_ && !narrow()); if (with_) setSide(true, true);
     const t = chat.write?.text; if (t && !coarse() && !Look.inside) t.focus({ preventScroll: true });
     try { await chat.load(); } catch (e) { if (open !== chat || there) return; lone([h("h3", {}, "This chat could not be loaded"), h("p", { class: "mute" }, e.message), btn("Try again", () => Co.act(() => show(r)), { class: "btn--main" })]); return; }
-    if (open !== chat) return; chat.start(); if (chat.log && !there) { const at = chat.line && chat.lines.get("new")?.el; if (at) chat.log.show(at); else chat.log.follow(); } chat.saw?.();
+    if (open !== chat) return; chat.start(); if (chat.lines && !there) { const at = chat.line && chat.lines.get("new")?.el; if (at) chat.log.show(at); else chat.log.follow(); } chat.saw?.();
   }
 
   /* An iPhone and an iPad lay the keyboard over the page. There the chat takes the part that is left, so the box stands on the keyboard. */
