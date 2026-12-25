@@ -446,6 +446,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     """``vault`` keeps the keys of online services that stay connected. Without it they are read once."""
     from CortexOS.crew.activity_routes import build_activity_router
     from CortexOS.crew.billing_routes import books, build_billing_router
+    from CortexOS.crew.bills_routes import build_bills_router
     from CortexOS.crew.calendar_routes import build_calendar_router
     from CortexOS.crew.care_routes import build_care_router
     from CortexOS.crew.check_routes import build_check_router
@@ -578,6 +579,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     whole.include_router(build_machines_router(crew))
     both = books(crew)
     whole.include_router(build_billing_router(crew, both))
+    whole.include_router(build_bills_router())
     whole.include_router(build_factory_router(crew, both))  # after the three it fills: each has its folder by now
     whole.include_router(build_meetings_router(crew))
     whole.include_router(build_day_router(crew))
