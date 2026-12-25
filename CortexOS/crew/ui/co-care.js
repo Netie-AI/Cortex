@@ -48,7 +48,7 @@
   }
   function door(d, c) {
     const t = DOOR[d.profile], used = d.calls ? `Used ${Co.some(d.calls, "time")}, last ${when(d.last_call)}.` : "Not used yet.";
-    return h("article", { class: "care-door" + (d.open ? " is-open" : "") }, h("h3", {}, t.title), h("p", {}, d.open ? [h("b", {}, `Open until ${when(d.ends_at)}. `), used] : t.what), d.open && d.profile === "data" && h("p", { class: "mute small" }, "What it asks for goes to the AI company behind your assistant."),
+    return h("article", { class: "care-door" + (d.open ? " is-open" : "") }, h("h3", {}, t.title), h("p", {}, d.open ? [h("b", {}, `Open until ${when(d.ends_at)}. `), used] : t.what), d.open && h("p", { class: "mute small" }, `Opened by ${d.opened_by || "the person at this computer"} on ${when(d.opened_at)}.`), !d.open && d.why && h("p", { class: "small", role: "status" }, d.why), d.open && d.profile === "data" && h("p", { class: "mute small" }, "What it asks for goes to the AI company behind your assistant."),
       h("div", { class: "acts" }, d.open ? btn(t.shut, () => Co.act(async () => { await api("/care/doors/" + d.profile, { method: "DELETE" }); Co.said("Stopped. The code does not work any more."); await Co.refresh(); }), { class: "btn--bad" }) : btn(t.open, () => openBox(d, c), { class: d.profile === "support" ? "btn--main" : "" })));
   }
 

@@ -20,6 +20,9 @@ _FETCH_CAP = 80
 
 
 def _run(argv: list[str], timeout: float = 20.0) -> subprocess.CompletedProcess[str]:
+    if os.environ.get("CREW_AUDIENCE", "").strip().lower() == "customer":
+        # gh carries the account of whoever set up this computer. A customer's copy never runs it: it reads as not there.
+        raise FileNotFoundError("gh is not used in customer mode")
     # ``gh`` gets the host env minus every provider secret; GH_TOKEN is not one, so it stays.
     return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, env=harness_secrets.scrub())
 

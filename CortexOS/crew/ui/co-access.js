@@ -4,7 +4,13 @@
 (() => {
   const MONEY_PAGES = ["today", "customers", "tasks", "calendar", "tools", "care", "data"], LOG_PAGES = ["activity", "trail", "check"];
   async function look() {
-    const res = await fetch("/crew/signin/me").catch(() => null), me = res?.ok ? (await res.json()).person : null;
+    const res = await fetch("/crew/signin/me").catch(() => null), said = res?.ok ? await res.json() : null, me = said?.person;
+    if (said?.off && !document.getElementById("signinOff")) {
+      const bar = Object.assign(document.createElement("p"), { id: "signinOff", textContent: "Sign-in is off. Anyone who can open this address sees and changes everything." });
+      bar.setAttribute("role", "alert");
+      bar.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:1000;margin:0;padding:6px 12px;text-align:center;background:#8a1c1c;color:#fff;font-size:13px";
+      document.body.append(bar);
+    }
     if (!me) return;
     Co.access = me;
     const hidden = (page) => (!me.money && !MONEY_PAGES.includes(page) && !(page === "activity" && me.activity)) || (!me.activity && LOG_PAGES.includes(page));

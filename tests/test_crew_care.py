@@ -54,8 +54,9 @@ def data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     folder = tmp_path / f"home-{getpass.getuser()}-{secret('path')}"
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
     monkeypatch.setenv("CREW_DATA_DIR", str(folder))
-    for name in ("CREW_DMS_URL", "CREW_DMS_SPACE", "CREW_SIGNIN", "CREW_DECK_URL"):
+    for name in ("CREW_DMS_URL", "CREW_DMS_SPACE", "CREW_DECK_URL"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CREW_SIGNIN", "0")  # these look at Care with one person at the computer
     monkeypatch.setenv("CREW_LIVE_PROBES", "0")
     monkeypatch.setenv("CREW_OPENVAULT", "0")
     monkeypatch.setenv("CREW_ALLOW_OLLAMA", "0")

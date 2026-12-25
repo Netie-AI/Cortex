@@ -29,6 +29,7 @@ from CortexOS.crew import (
     netie_routes,
     pointer_bridge,
     pointer_hands,
+    private,
     signin,
     signin_routes,
     ui_bundle,
@@ -138,6 +139,7 @@ class CrewApp:
         bridge: EngineBridge | None = None,
     ) -> None:
         self.settings = settings or load_settings()
+        private.close(self.settings.data_dir, whole=bots.customer_mode())
         from CortexOS.crew.keys import apply_saved
 
         apply_saved(self.settings.data_dir)
@@ -232,9 +234,11 @@ class CrewApp:
         from CortexOS.crew import github as github_mod
 
         # Off the GET /v1/belt path so Control's 1.5s proxy does not wait on gh.
-        self._fetch_warm = asyncio.create_task(
-            asyncio.to_thread(github_mod.warm_fetched, self.settings.data_dir)
-        )
+        # A customer's copy does not ask GitHub at all.
+        if not bots.customer_mode():
+            self._fetch_warm = asyncio.create_task(
+                asyncio.to_thread(github_mod.warm_fetched, self.settings.data_dir)
+            )
         # Last, once tools and MCP are up: a run a kill left in 'running'
         # continues from its last finished tool step (HARNESS-02).
         self.runtime.resume_interrupted()

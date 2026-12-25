@@ -7,6 +7,10 @@ from pathlib import Path
 
 import pytest
 
+# A customer's copy asks to sign in unless it is told not to. The Crew tests written before that was so drive customer
+# mode without signing in, so they say it here. A test of sign-in sets or removes this itself.
+os.environ.setdefault("CREW_SIGNIN", "0")
+
 _RUNTIME_LOG_ENV = {
     "CORTEX_DECISION_LOG_PATH": "tier_decisions.jsonl",
     "CORTEX_KEV_SHADOW_PATH": "tier_shadow.jsonl",
