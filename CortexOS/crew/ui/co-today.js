@@ -266,7 +266,8 @@
   const makeJob = (text) => { if (Co.jobs?.make) return Co.jobs.make(text, {}); return Co.go("jobs?new=" + enc(text)); };
   Co.makeJob = makeJob;
   const needsBox = () => { const say = h("input", { class: "input", "data-k": "home-say", "aria-label": "What needs doing?", placeholder: "What needs doing?", maxlength: 4000, autocomplete: "off" });
-    return h("form", { class: "home__say", onsubmit: (e) => { e.preventDefault(); const t = say.value.trim(); if (t) makeJob(t); else say.focus(); } }, say, h("button", { type: "submit", class: "btn btn--main" }, "Make job")); };
+    const all = h("p", { class: "mute small", hidden: !Co.several }, "Everybody here can open a job. What you ask in your own chat with Netie stays yours."); Co.known.then(() => { all.hidden = !Co.several; });
+    return h("div", {}, h("form", { class: "home__say", onsubmit: (e) => { e.preventDefault(); const t = say.value.trim(); if (t) makeJob(t); else say.focus(); } }, say, h("button", { type: "submit", class: "btn btn--main" }, "Make job")), all); };
 
   /* ---- the page. On top only what runs; then the one list. With nothing at all: All clear and one box ---- */
   function draw(el) {

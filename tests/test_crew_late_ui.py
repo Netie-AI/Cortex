@@ -189,3 +189,23 @@ def test_care_stands_before_its_checks(app: Joined, browser: Any) -> None:  # no
     slow.go()
     page.wait_for_selector(".care-check")
     assert not page.locator(".care-bones").count()
+
+
+# -- who can open what is made ------------------------------------------------------------------------------------
+
+
+def test_the_box_for_a_job_says_that_others_can_open_it(app: Joined, browser: Any) -> None:  # noqa: F811
+    page = Seen(app, browser, app.owner).go("#/jobs?new=Write%20the%20offer", ".jb-box")
+    page.wait_for_function("() => document.querySelector('.jb-box__h').textContent === 'Everybody here can open it.'")
+    for task in app.owner.get("/crew/company/tasks").json()["items"]:
+        assert app.owner.patch("/crew/company/tasks/" + task["id"], json={"status": "done", "version": task["version"]}).status_code == 200
+    page.evaluate("location.hash = '#/today'")
+    page.wait_for_selector(".home__say")
+    assert "Everybody here can open a job. What you ask in your own chat with Netie stays yours." in page.inner_text("#page")
+    for who in (app.ben, app.ann, app.vic):
+        ident = who.get("/crew/signin/me").json()["person"]["id"]
+        assert app.owner.delete(f"/crew/signin/people/{ident}").status_code == 200
+    page.reload()
+    page.wait_for_selector(".home__say")
+    page.wait_for_timeout(500)
+    assert "Everybody" not in page.inner_text("#page")

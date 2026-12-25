@@ -32,7 +32,7 @@
     add(files) { DRAFT.files.push(...files.map((f) => ({ name: f.name, file: f }))); this.draw(); this.text.focus(); }
     draw() {
       const w = DRAFT.way; this.way.replaceChildren(...(w ? [`From ${w.name}`, h("a", { href: w.url, rel: "noreferrer" }, "Back to it")] : []));
-      put(this.hint, DRAFT.mode === "race" ? "Two or three try. The best is picked." : "");
+      put(this.hint, DRAFT.mode === "race" ? "Two or three try. The best is picked." : Co.several && !DRAFT.room ? "Everybody here can open it." : "");
       this.files.replaceChildren(...DRAFT.files.map((f, i) => h("button", { type: "button", class: "ms-chip", title: "Leave it out", "aria-label": `Leave out ${f.name}`, onclick: () => { DRAFT.files.splice(i, 1); this.draw(); } }, icon("file"), h("span", {}, f.name), icon("close"))));
     }
     async send() {
