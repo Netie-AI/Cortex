@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 _PLAIN = {"cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox"}
 TICK_S = 5.0
+GAVE_BACK = "The person gave the computer back. Look at the page."
 
 _GET = "curl -fsSL https://codeload.github.com/Netie-AI/Cortex/tar.gz/refs/heads/main | tar xz --strip-components=1 --wildcards '*/computer_box/*'"
 #: What the "Rent one" page says. Prices are what a page said on the day beside them. Nothing here orders anything.
@@ -190,10 +191,17 @@ def build_computers_router(crew: CrewApp, *, clock: bool = True) -> APIRouter:
         return {"thread": thread}
 
     @router.post("/{box}/give")
-    def give(box: str, who: Person = Depends(_writer)) -> dict[str, Any]:
-        with _plain():
-            book.give(box, who)
-        return one(box, who)
+    async def give(box: str, who: Person = Depends(_writer)) -> dict[str, Any]:
+        def back() -> tuple[dict[str, Any], str]:
+            with _plain():
+                job = book.job_on(box)
+                book.give(box, who)
+            return one(box, who), str(job["space"]) if job else ""
+
+        view, space = await run_in_threadpool(back)
+        if space and not space.startswith(computers.OWN):  # never assume the sign-in worked: the helper looks
+            await _tell(crew, space, GAVE_BACK, "Gave the computer back.", who)
+        return view
 
     @router.post("/{box}/input")
     def hands(box: str, request: Request, body: dict[str, Any] = Depends(_body), who: Person = Depends(_writer)) -> dict[str, Any]:

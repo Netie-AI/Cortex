@@ -953,6 +953,9 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/schedule/undo` | POST | `plan_routes.py` |
 | `/crew/schedule/what-if` | POST | `plan_routes.py` |
 | `/crew/schedule` | GET | `plan_routes.py` |
+| `/crew/secure-box/forget` | POST | `secure_box_routes.py` |
+| `/crew/secure-box/requests/{request_id}/answer` | POST | `secure_box_routes.py` |
+| `/crew/secure-box/requests` | GET | `secure_box_routes.py` |
 | `/crew/signin/ai` | GET | `signin_routes.py` |
 | `/crew/signin/enter` | POST | `signin_routes.py` |
 | `/crew/signin/join` | POST | `signin_routes.py` |

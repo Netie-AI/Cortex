@@ -285,13 +285,11 @@ def put(
 
 
 @contextmanager
-def use(ref: str, consumer: str, *, service: str = "", why: str = "") -> Iterator[Fields]:
+def use(ref: str, consumer: str, *, service: str = "", why: str = "", site: str = "") -> Iterator[Fields]:
     """The saved fields, once, for the code in this ``with``. OpenVault writes the use down first."""
     who = ASKING.get() or _who(consumer)
-    asked = _call(
-        "/api/consumer/tickets",
-        {"item": _id(ref), "helper": who, "service": service, "why": why[:120]},
-    )
+    ticket = {"item": _id(ref), "helper": who, "service": service, "why": why[:120], **({"site": site} if site else {})}
+    asked = _call("/api/consumer/tickets", ticket)
     got = _call("/api/consumer/tickets/redeem", {"ticket": asked["ticket"]})
     fields = Fields(got.pop("fields"))
     hidden = [str(v) for v in fields.values() if isinstance(v, str) and len(v) >= 6]

@@ -1033,6 +1033,7 @@ ROOM_TOOLS = (
     | stock.TOOL_NAMES
     | apps.TOOL_NAMES
     | computers_tools.TOOL_NAMES
+    | frozenset({"request_secret"})
     | frozenset({"flow_make", "flow_state", "machines_look"})
     | web_find.TOOL_NAMES
     | frozenset({"mail_find", "mail_read", "mail_draft", "past_find", "past_read", "make_film", "film_state"})
