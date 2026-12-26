@@ -21,6 +21,7 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qs
 
 from CortexOS.crew import pointer_hands
 
@@ -35,7 +36,9 @@ NAME = re.compile(r"[A-Za-z0-9_-]{1,128}")
 #: Held while the open company changes, and while a helper's company tool starts.
 SWITCH = threading.RLock()
 
-_CHAT = re.compile(r"/crew/(?:spaces|bots|team)/([^/]+)")
+_CHAT = re.compile(r"/crew/(?:spaces|bots|team|trail/room|skills/in)/([^/]+)")
+_CONFIRM = re.compile(r"/crew/confirms/([^/]+)$")
+_RUN = re.compile(r"/crew/runs/([^/]+)")
 #: A press that puts what a helper made in front of the company, or lets it out. It counts only when no helper has its hands on a mouse.
 _YES = re.compile(
     r"/crew/(?:(?:stock|calendar)/suggestions/[^/]+|(?:docs|tables|trail|netie/cards|flows/runs)/[^/]+/answer|(?:schedule/proposals/[^/]+/accept)|skills/[^/]+/proposals/[^/]+|apps/[^/]+/(?:ship|back|audience)|flows/[^/]+/keep|jobs/[^/]+/(?:start|accept|steps/[^/]+/(?:pass|pick)))/?"
@@ -190,8 +193,20 @@ class Guard:
             return MOVED
         if scope["method"] == "POST" and _YES.fullmatch(scope["path"]) and (wait := pointer_hands.seconds_left()) > 0:
             return f"Nothing was done. A helper is using a mouse and keyboard, so this press may not be yours. Press again in {int(wait) + 1} seconds."
-        chat = _CHAT.match(scope["path"])
-        return NOT_YOURS if chat and not is_open(self.store, chat[1]) else ""
+        chats: list[str] = []
+        if chat := _CHAT.match(scope["path"]):
+            chats.append(chat[1])
+        query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
+        chats.extend(query.get("space_id", []))
+        if found := _CONFIRM.match(scope["path"]):
+            row = self.store.get_confirm(found[1])
+            if row:
+                chats.append(str(row["space_id"]))
+        if found := _RUN.match(scope["path"]):
+            row = self.store.get_run(found[1])
+            if row:
+                chats.append(str(row.get("space_id") or ""))
+        return next((NOT_YOURS for sid in chats if sid and not is_open(self.store, sid)), "")
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         from CortexOS.crew.bots import customer_mode

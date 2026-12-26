@@ -591,6 +591,63 @@ def test_one_company_never_sees_another_companys_spaces_search_or_ingest(client,
     assert "OnlyFirmB-Ingest" not in search("OnlyFirmB-Ingest")
 
 
+def test_one_company_never_sees_or_decides_another_companys_belt_or_confirms(client, several):
+    """GET /crew/belt and GET/POST /crew/confirms stay with the open company through A -> B -> A."""
+    crew = client.app.state.crew
+    space = client.post("/crew/spaces", json={"title": "OnlyFirmA-Space"})
+    assert space.status_code < 300, space.text[:300]
+    sid_a = space.json()["id"]
+    cfm_a = crew.store.create_confirm(
+        sid_a, run_id=None, agent_id=None, tool="web_fetch",
+        args={"url": "https://only-firm-a.example", "secret": "OnlyFirmA-Confirm"},
+    )
+    cid = cfm_a["id"]
+
+    def belt() -> dict:
+        got = client.get("/crew/belt")
+        assert got.status_code == 200, got.text[:300]
+        return got.json()
+
+    def confirm_ids(body) -> list[str]:
+        return [c["id"] for c in body]
+
+    page = belt()
+    assert sid_a in {s["id"] for s in page["spaces"]}
+    assert cid in {c["id"] for c in page["confirms"]}
+    listed = client.get("/crew/confirms")
+    assert listed.status_code == 200, listed.text[:300]
+    assert cid in confirm_ids(listed.json())
+    mine = client.get("/crew/confirms", params={"space_id": sid_a})
+    assert mine.status_code == 200, mine.text[:300]
+    assert "OnlyFirmA-Confirm" in json.dumps(mine.json())
+
+    assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 200
+    page = belt()
+    assert sid_a not in {s["id"] for s in page["spaces"]}
+    assert cid not in {c["id"] for c in page["confirms"]}
+    assert "OnlyFirmA-Confirm" not in json.dumps(page)
+    listed = client.get("/crew/confirms")
+    assert listed.status_code == 200, listed.text[:300]
+    assert cid not in confirm_ids(listed.json())
+    assert "OnlyFirmA-Confirm" not in json.dumps(listed.json())
+    other = client.get("/crew/confirms", params={"space_id": sid_a})
+    assert other.status_code == 409
+    denied = client.post(f"/crew/confirms/{cid}", json={"approved": False})
+    assert denied.status_code == 409, denied.text[:300]
+    taken = client.post(f"/crew/confirms/{cid}", json={"approved": True})
+    assert taken.status_code == 409, taken.text[:300]
+
+    assert client.put("/crew/company/space", json={"space_id": "space-old"}).status_code == 200
+    page = belt()
+    assert sid_a in {s["id"] for s in page["spaces"]}
+    assert cid in {c["id"] for c in page["confirms"]}
+    back = client.get("/crew/confirms", params={"space_id": sid_a})
+    assert back.status_code == 200, back.text[:300]
+    row = next(c for c in back.json() if c["id"] == cid)
+    assert row["status"] == "pending"
+    assert (row.get("args") or {}).get("secret") == "OnlyFirmA-Confirm"
+
+
 def test_a_companys_own_billing_check_still_runs(client, several):
     """Same firm: files stay, confirm still works, switching away and back keeps them."""
     from tests.test_crew_billing import ATT, INV, RATES, csv_, days
