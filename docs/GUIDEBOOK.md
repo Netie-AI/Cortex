@@ -411,6 +411,8 @@ Files of saved work in the data folder:
 | `flows.db` | work that is drawn, and its runs |
 | `machines.db` | what an hour of a machine costs, its hours, and what waits for it |
 | `stock-try.db` | a made-up warehouse to try |
+| `billing.db` | the files of the billing check, and what was said about its findings |
+| `billing-try.db` | a made-up company for the billing check |
 | `web.db` | what was looked up online, and the pages behind each claim |
 | `skills.db` | skills |
 | `signin.db` | who may sign in |
@@ -492,7 +494,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_CURSOR_BASE_URL` | `config.py`, `keys.py`, `openvault.py` |
 | `CREW_CURSOR_MODEL` | `config.py`, `keys.py`, `openvault.py` |
 | `CREW_DATA_DIR` | `config.py` |
-| `CREW_DECK_URL` | `care.py`, `outputs.py` |
+| `CREW_DECK_URL` | `billing_routes.py`, `care.py`, `outputs.py` |
 | `CREW_DEEPSEEK_BASE_URL` | `config.py`, `keys.py` |
 | `CREW_DEEPSEEK_MODEL` | `config.py`, `keys.py` |
 | `CREW_DEMO_COMPANY` | `company.py` |
@@ -612,6 +614,17 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/apps/{app_id}/{way}` | POST | `apps_routes.py` |
 | `/crew/apps/{app_id}` | DELETE, GET, PATCH | `apps_routes.py` |
 | `/crew/apps` | GET, POST | `apps_routes.py` |
+| `/crew/billing/answer` | POST | `billing_routes.py` |
+| `/crew/billing/confirm` | POST | `billing_routes.py` |
+| `/crew/billing/excel` | GET | `billing_routes.py` |
+| `/crew/billing/files/{fid}` | DELETE | `billing_routes.py` |
+| `/crew/billing/files` | POST | `billing_routes.py` |
+| `/crew/billing/finding` | GET | `billing_routes.py` |
+| `/crew/billing/names` | DELETE | `billing_routes.py` |
+| `/crew/billing/rate` | POST | `billing_routes.py` |
+| `/crew/billing/slides` | POST | `billing_routes.py` |
+| `/crew/billing/try` | POST | `billing_routes.py` |
+| `/crew/billing` | DELETE, GET | `billing_routes.py` |
 | `/crew/bots/kinds` | GET | `bots_routes.py` |
 | `/crew/bots/propose` | POST | `bots_routes.py` |
 | `/crew/bots/status` | GET | `bots_routes.py` |

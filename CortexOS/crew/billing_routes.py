@@ -1,0 +1,165 @@
+"""HTTP routes for the billing check (``/crew/billing``). Files in, figures out, and no model anywhere.
+
+The made-up company is kept in a file of its own, so trying it never touches what you added.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
+
+from CortexOS.crew import billing, billing_sample, outputs, trail
+from CortexOS.crew.activity_routes import customer_gate, json_object
+from CortexOS.crew.billing import BillingError
+from CortexOS.crew.netie_brain import Person
+
+if TYPE_CHECKING:
+    from CortexOS.crew.server import CrewApp
+
+
+@contextmanager
+def _plain() -> Iterator[None]:
+    try:
+        yield
+    except BillingError as exc:
+        raise HTTPException(exc.code, str(exc)) from exc
+    except outputs.OutputError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    except sqlite3.OperationalError as exc:
+        raise HTTPException(503, "The disk is busy or full, so nothing was changed. Try again in a moment.") from exc
+
+
+def _me() -> Person:
+    from CortexOS.crew.netie_routes import person
+
+    return person()
+
+
+def _writer() -> Person:
+    who = _me()
+    if who.role == "viewer":
+        raise HTTPException(403, "You can read here but not change anything. Ask an owner if you need to.")
+    return who
+
+
+def build_billing_router(crew: CrewApp) -> APIRouter:
+    folder = crew.settings.data_dir
+    yours, made = billing.Book(folder), billing.Book(folder, "billing-try.db")
+    router = APIRouter(prefix="/crew/billing", dependencies=[Depends(customer_gate)])
+
+    def book() -> billing.Book:
+        return made if made.any else yours
+
+    def page(month: str, who: Person) -> dict[str, Any]:
+        b = book()
+        return {**billing.view(b.state(), month), "made_up": b is made, "can_change": who.role != "viewer", "slides": bool(_deck_url())}
+
+    @router.get("")
+    def whole(month: str = "", who: Person = Depends(_me)) -> dict[str, Any]:
+        with _plain():
+            return page(month, who)
+
+    @router.post("/files", status_code=201)
+    async def add(request: Request, name: str, who: Person = Depends(_writer)) -> dict[str, Any]:
+        raw = bytearray()
+        async for chunk in request.stream():
+            raw += chunk
+            if len(raw) > billing.billing_read.MOST_FILE:
+                raise HTTPException(413, "This file is too large. Send one month at a time.")
+        with _plain():
+            if made.any:  # your own file ends the trial
+                made.clear()
+            return await run_in_threadpool(yours.add_file, name, bytes(raw))
+
+    @router.delete("/files/{fid}")
+    def remove(fid: int, who: Person = Depends(_writer)) -> dict[str, Any]:
+        with _plain():
+            book().remove_file(fid)
+            return page("", who)
+
+    @router.delete("")
+    def start_again(who: Person = Depends(_writer)) -> dict[str, Any]:
+        """The files go. What was said about names and findings stays for next month."""
+        with _plain():
+            (made if made.any else yours).clear()
+            return page("", who)
+
+    @router.post("/rate")
+    def rate(body: dict[str, Any] = Depends(json_object), month: str = "", who: Person = Depends(_writer)) -> dict[str, Any]:
+        with _plain():
+            if not all(isinstance(body.get(k, ""), str) for k in ("site", "role", "rate", "ot")):
+                raise BillingError("That could not be read.")
+            book().type_rate(body.get("site", ""), body.get("role", ""), body.get("rate", ""), body.get("ot", ""), who.name)
+            return page(month, who)
+
+    @router.delete("/names")
+    def forget(who: Person = Depends(_writer)) -> dict[str, Any]:
+        with _plain():
+            book().forget_names()
+            return page("", who)
+
+    @router.post("/confirm")
+    def confirm(body: dict[str, Any] = Depends(json_object), who: Person = Depends(_writer)) -> dict[str, Any]:
+        with _plain():
+            for k in ("sheets", "names"):
+                if not isinstance(body.get(k, []), list) or not all(isinstance(x, dict) for x in body.get(k, [])):
+                    raise BillingError("That could not be read.")
+            book().confirm(body)
+            return page("", who)
+
+    @router.post("/try", status_code=201)
+    def start_try(who: Person = Depends(_writer)) -> dict[str, Any]:
+        with _plain():
+            made.clear()
+            for name, data in billing_sample.make(1)["files"]:
+                made.add_file(name, data)
+            made.confirm({"names": made.state()["asks"]})  # the made-up names are joined as offered, and the page says so
+            return page("", who)
+
+    @router.get("/finding")
+    def one(id: str, who: Person = Depends(_me)) -> dict[str, Any]:  # noqa: A002
+        with _plain():
+            return billing.detail(book().state(), id)
+
+    @router.post("/answer")
+    def answer(body: dict[str, Any] = Depends(json_object), month: str = "", who: Person = Depends(_writer)) -> dict[str, Any]:
+        with _plain():
+            if not all(isinstance(body.get(k, ""), str) for k in ("id", "answer", "reason")):
+                raise BillingError("That could not be read.")
+            book().answer(body.get("id", ""), body.get("answer", ""), body.get("reason", ""), who.name)
+            return page(month, who)
+
+    @router.get("/excel")
+    def excel(month: str = "", who: Person = Depends(_me)) -> Response:
+        with _plain():
+            b = book()
+            state = b.state()
+            data = billing.excel(state, month, b is made)
+            name = f"billing check {month or state['run'].main}{' made up' if b is made else ''}.xlsx"
+            return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"content-disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
+
+    @router.post("/slides")
+    def slides(month: str = "", who: Person = Depends(_writer)) -> Response:
+        with _plain():
+            b = book()
+            state = b.state()
+            if state["run"] is None:
+                raise BillingError("Check the month first.", 409)
+            spec = billing.deck(state, month, outputs.current().brand().get("name", ""), b is made)
+            with trail.job("deck", spec["meta"]["title"], who.name, [("slides", "Make the slides", "deck-engine")]), trail.step("slides"):
+                data, _ = outputs.render_deck(spec)
+            return Response(data, media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation", headers={"content-disposition": f"attachment; filename*=UTF-8''{quote(spec['meta']['title'] + '.pptx')}"})
+
+    return router
+
+
+def _deck_url() -> str:
+    import os
+
+    return os.environ.get("CREW_DECK_URL", "").strip()
