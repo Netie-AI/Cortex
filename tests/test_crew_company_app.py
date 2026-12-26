@@ -294,6 +294,33 @@ def test_one_company_never_sees_another_companys_billing_files(client, several, 
     assert b"OnlyFirmB-Ben" not in (tmp_path / billing.FILE).read_bytes()
 
 
+def test_data_export_is_only_the_open_companys_billing_files(client, several):
+    """GET /crew/data/export after a company switch must not carry the other firm's billing files."""
+    import io
+    import zipfile
+
+    def exported() -> tuple[list[str], bytes]:
+        got = client.get("/crew/data/export")
+        assert got.status_code == 200, got.text[:300]
+        with zipfile.ZipFile(io.BytesIO(got.content)) as z:
+            names = z.namelist()
+            blob = b"\n".join(z.read(n) for n in names)
+        return names, blob
+
+    name_a, data_a = _billing_csv("secret-a.csv", "OnlyFirmA-Ana")
+    name_b, data_b = _billing_csv("secret-b.csv", "OnlyFirmB-Ben")
+    _add_billing(client, name_a, data_a)
+    assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 200
+    _add_billing(client, name_b, data_b)
+    names, blob = exported()
+    assert any("secret-b.csv" in n for n in names) and b"OnlyFirmB-Ben" in blob
+    assert not any("secret-a.csv" in n for n in names) and b"OnlyFirmA-Ana" not in blob
+    assert client.put("/crew/company/space", json={"space_id": "space-old"}).status_code == 200
+    names, blob = exported()
+    assert any("secret-a.csv" in n for n in names) and b"OnlyFirmA-Ana" in blob
+    assert not any("secret-b.csv" in n for n in names) and b"OnlyFirmB-Ben" not in blob
+
+
 def test_a_companys_own_billing_check_still_runs(client, several):
     """Same firm: files stay, confirm still works, switching away and back keeps them."""
     from tests.test_crew_billing import ATT, INV, RATES, csv_, days

@@ -76,6 +76,16 @@ def test_same_firm_still_checks_its_own_files(tmp_path: Path) -> None:
     assert other.state()["run"] is None
 
 
+def test_export_looks_up_billing_in_the_open_company_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from CortexOS.crew import companies, yourdata
+
+    monkeypatch.setenv("CREW_MANY_COMPANIES", "1")
+    monkeypatch.setattr(companies, "current", lambda: "space-new")
+    monkeypatch.setattr(companies, "first", lambda _root: "space-old")
+    assert yourdata.store_path(tmp_path, "billing.db") == tmp_path / "companies" / "space-new" / "billing.db"
+    assert yourdata.store_path(tmp_path, "crew.db") == tmp_path / "crew.db"
+
+
 def test_a_finding_of_one_firm_is_not_in_the_other(tmp_path: Path) -> None:
     a = loaded(tmp_path / "firm-a", papers(A_MARK))
     ids = [f["id"] for f in run_of(a).findings]
