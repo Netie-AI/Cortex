@@ -23,6 +23,9 @@ Four uses, one declaration:
   statement reads. A filter can bind that column without an ``exp.Column``
   node (``USING``, ``NATURAL JOIN``, ``COLUMNS()``, a subscript, a column
   list on a table alias); naming each form would miss the next one.
+  The table checked is the one the statement reads: ``silver.transactions`` is
+  scanned as itself, not as ``transactions``, and a view is followed to the
+  tables its stored definition reads.
 * ``prompt_values`` - the canonical values go into the model's generation context.
 * ``canonicalize_sql`` - SQL written against source spellings (gold and
   held-out files, which never change) is run through the same mapping before it
@@ -138,7 +141,17 @@ def prompt_line(table: str, column: str, values: Sequence[str]) -> str:
 # ── lake build ──────────────────────────────────────────────────────────────
 
 
-def _ref(schema: str, table: str) -> str:
+#: Where a table lives: a plain dotted string, or the exact identifier parts
+#: (catalog, schema) a statement wrote, which may need quoting.
+Qualifier = str | tuple[str, ...]
+
+
+def _ref(schema: Qualifier, table: str) -> str:
+    if isinstance(schema, tuple):
+        if not _IDENT.match(table):
+            raise ValueError(f"not a plain identifier: {table!r}")
+        quoted = ['"' + part.replace('"', '""') + '"' for part in schema]
+        return ".".join([*quoted, table])
     parts = [p for p in schema.split(".") if p] if schema else []
     for part in [*parts, table]:
         if not _IDENT.match(part):
@@ -299,8 +312,12 @@ class LakeDrift:
         )
 
 
-def _base_tables(tree: exp.Expression) -> set[str] | None:
-    """Lowercased base tables ``tree`` reads, or None when scope cannot be proven.
+#: One table reference as written: lowercased (catalog, schema) parts, lowercased name.
+_Read = tuple[tuple[str, ...], str]
+
+
+def _base_tables(tree: exp.Expression) -> set[_Read] | None:
+    """The base tables ``tree`` reads, or None when scope cannot be proven.
 
     A CTE reference is not a read of a base table of the same name. Anything
     the scope builder cannot settle returns None so the caller fails closed.
@@ -312,14 +329,26 @@ def _base_tables(tree: exp.Expression) -> set[str] | None:
     except ScopeError:
         return None
     return {
-        table.name.lower()
+        (
+            tuple(p.lower() for p in (table.text("catalog"), table.text("db")) if p),
+            table.name.lower(),
+        )
         for table in tree.find_all(exp.Table)
         if table.name and id(table) not in cte_ids
     }
 
 
+def _reads(sql: str) -> set[_Read] | None:
+    """Every base table ``sql`` reads, in any scope. None: it cannot be told."""
+    try:
+        tree = sqlglot.parse_one(sql, read="duckdb")
+    except (sqlglot.errors.SqlglotError, RecursionError):
+        return None
+    return None if tree is None else _base_tables(tree)
+
+
 def domains_in_sql(sql: str, domains: Iterable[ValueDomain]) -> tuple[ValueDomain, ...]:
-    """Every declared domain of every base table ``sql`` reads.
+    """Every declared domain of every base table ``sql`` names.
 
     A declared column can be filtered, grouped or joined without an
     ``exp.Column`` node: ``USING``, ``NATURAL JOIN``, ``COLUMNS(...)``, a
@@ -328,24 +357,101 @@ def domains_in_sql(sql: str, domains: Iterable[ValueDomain]) -> tuple[ValueDomai
     and for any later one. A reference through a CTE or a derived table still
     counts, because the base table is in the statement. SQL that does not
     parse, or whose scopes cannot be proven, is treated as naming every
-    declared domain (fail closed).
+    declared domain (fail closed). A view is only a name here:
+    ``stale_columns`` has the lake, and follows it.
     """
     domains = tuple(domains)
     if not sql or not domains:
         return ()
-    try:
-        tree = sqlglot.parse_one(sql, read="duckdb")
-    except sqlglot.errors.ParseError:
+    reads = _reads(sql)
+    if reads is None:
         return domains
-    if tree is None:
-        return domains
-    names = _base_tables(tree)
-    if names is None:
-        return domains
+    names = {name for _qualifier, name in reads}
     return tuple(d for d in domains if d.table.lower() in names)
 
 
-_LAKE_CACHE: dict[tuple[Hashable, str, ValueDomain], tuple[int, int] | None] = {}
+def _view_reads(definition: str) -> set[_Read] | None:
+    """``_reads`` of the query inside a stored ``CREATE VIEW``. None: it cannot be told."""
+    try:
+        tree = sqlglot.parse_one(definition, read="duckdb")
+    except (sqlglot.errors.SqlglotError, RecursionError):
+        return None
+    body = tree.expression if isinstance(tree, exp.Create) else None
+    if not isinstance(body, exp.Expression):
+        return None
+    if any(not isinstance(table.this, exp.Identifier) for table in body.find_all(exp.Table)):
+        # A table function can read a table it names only in a string.
+        return None
+    return _base_tables(body)
+
+
+def _lake_reads(
+    con: Any, sql: str, domains: Sequence[ValueDomain], schema: str
+) -> list[tuple[ValueDomain, Qualifier]]:
+    """Each declared domain with each place in the lake ``sql`` reads its table from.
+
+    The reference is kept as written, so DuckDB resolves the check the way it
+    resolves the statement. A view is followed into its stored definition, to
+    any depth. Where a name could mean two relations (every view that shares
+    the name; inside a view, a bare name in the view's own schema or in the
+    default one) all of them are checked. SQL or a view that cannot be
+    analysed counts as reading every table in the lake that has a declared
+    name.
+    """
+    by_table: dict[str, list[ValueDomain]] = {}
+    for d in domains:
+        by_table.setdefault(d.table.lower(), []).append(d)
+    found: dict[tuple[ValueDomain, Qualifier], None] = {}
+
+    def add(name: str, *places: Qualifier) -> None:
+        for d in by_table.get(name, ()):
+            for place in places:
+                found[(d, place)] = None
+
+    def add_whole_lake() -> None:
+        for name in by_table:
+            add(name, schema)
+        for database, home, name in con.execute(
+            "SELECT database_name, schema_name, table_name FROM duckdb_tables() "
+            "UNION ALL SELECT database_name, schema_name, view_name FROM duckdb_views()"
+        ).fetchall():
+            add(str(name).lower(), (str(database), str(home)))
+
+    reads = _reads(sql)
+    if reads is None:
+        add_whole_lake()
+        return list(found)
+    names: set[str] = set()
+    for qualifier, name in reads:
+        names.add(name)
+        add(name, qualifier or schema)
+    views = con.execute(
+        "SELECT database_name, schema_name, view_name, sql FROM duckdb_views() WHERE NOT internal"
+    ).fetchall()
+    followed: set[int] = set()
+    todo = list(names)
+    while todo:
+        wanted = todo.pop()
+        for i, (database, home, view, definition) in enumerate(views):
+            if i in followed or str(view).lower() != wanted:
+                continue
+            followed.add(i)
+            inner = _view_reads(str(definition))
+            if inner is None:
+                add_whole_lake()
+                return list(found)
+            for qualifier, name in inner:
+                if not qualifier:
+                    add(name, (str(database), str(home)), schema)
+                elif len(qualifier) == 1:
+                    add(name, qualifier, (str(database), *qualifier))
+                else:
+                    add(name, qualifier)
+                todo.append(name)
+    return list(found)
+
+
+_LAKE_CACHE: dict[tuple[Hashable, Qualifier, ValueDomain], tuple[int, int] | None] = {}
 _LAKE_CACHE_MAX = 256
 _LAKE_LOCK = threading.Lock()
 
@@ -356,7 +462,7 @@ def clear_lake_cache() -> None:
         _LAKE_CACHE.clear()
 
 
-def _drift_counts(con: Any, d: ValueDomain, schema: str) -> tuple[int, int] | None:
+def _drift_counts(con: Any, d: ValueDomain, schema: Qualifier) -> tuple[int, int] | None:
     """(unmapped rows, undeclared rows) for one column; None when the lake lacks it.
 
     The scan reads the whole table on ``con``. It does not apply the session's
@@ -389,7 +495,7 @@ def lake_drift(
     con: Any,
     domains: Iterable[ValueDomain],
     *,
-    schema: str = "",
+    schema: Qualifier = "",
     instance: Hashable | None = None,
 ) -> tuple[LakeDrift, ...]:
     """Declared columns in the lake ``con`` reads that hold values the declaration does not.
@@ -433,15 +539,32 @@ def stale_columns(
 ) -> tuple[LakeDrift, ...]:
     """Declared columns of tables ``sql`` reads that the lake does not hold as declared.
 
+    The tables are the ones the statement reaches in this lake
+    (``_lake_reads``): in the schema it names, and behind any view. One item
+    per declared column, with the largest count found in any such table.
+
     Empty when ``sql`` reads no table with a declared column, or when every
     such column stores only declared canonical values. A non-empty result is a
     named abstain (``stale_reason``); it names columns and row counts, never a
     value. ``instance`` is as for ``lake_drift``.
     """
-    named = domains_in_sql(sql, domains)
-    if not named:
+    domains = tuple(domains)
+    if not sql or not domains:
         return ()
-    drift = lake_drift(con, named, schema=schema, instance=instance)
+    merged: dict[str, LakeDrift] = {}
+    for d, place in _lake_reads(con, sql, domains, schema):
+        for item in lake_drift(con, (d,), schema=place, instance=instance):
+            seen = merged.get(item.key)
+            merged[item.key] = (
+                item
+                if seen is None
+                else LakeDrift(
+                    item.key,
+                    max(seen.unmapped_rows, item.unmapped_rows),
+                    max(seen.undeclared_rows, item.undeclared_rows),
+                )
+            )
+    drift = tuple(merged.values())
     for item in drift:
         _log.warning(
             "%s unmapped_rows=%d undeclared_rows=%d instance=%s",
