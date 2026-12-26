@@ -52,6 +52,7 @@ class Who:
     me: str
     hidden: frozenset[str]  # spaces that are another person's own thread
     company_spaces: frozenset[str] | None = None  # None: this copy holds one company
+    company: str | None = None  # open company id when several; None: this copy holds one
 
 
 Keep = Callable[[dict[str, Any], Who], bool]
@@ -73,6 +74,11 @@ def _mine_or_nobodys(column: str) -> Keep:
     return lambda row, who: (row.get(column) or "") in ("", who.me)
 
 
+def _open_company(row: dict[str, Any], who: Who) -> bool:
+    """Empty or the open company, matching jobs HTTP. No filter when this copy holds one."""
+    return who.company is None or (row.get("company") or "") in ("", who.company)
+
+
 def _not_hidden(column: str) -> Keep:
     def keep(row: dict[str, Any], who: Who) -> bool:
         sid = row.get(column) or ""
@@ -83,11 +89,18 @@ def _not_hidden(column: str) -> Keep:
     return keep
 
 
+_keep_space = _not_hidden("space_id")
+
+
+def _keep_question(row: dict[str, Any], who: Who) -> bool:
+    return _keep_space(row, who) and _open_company(row, who)
+
+
 def _of(column: str, table: str, key: str = "id", columns: str = "") -> Table:
     return Table(columns, by=(column, table, key))
 
 
-_SPACE = Table(keep=_not_hidden("space_id"))
+_SPACE = Table(keep=_keep_space)
 
 #: database -> table -> what goes. A table that points at another one comes after it.
 STORES: dict[str, dict[str, Table]] = {
@@ -96,7 +109,7 @@ STORES: dict[str, dict[str, Table]] = {
         "spaces": Table(keep=_not_hidden("id")), "agents": _SPACE, "messages": _SPACE, "runs": _SPACE, "run_steps": _SPACE, "confirms": _SPACE,
         "bot_profiles": _SPACE, "bot_routines": _SPACE, "bot_good": _SPACE,
     },
-    "questions.db": {"questions": _SPACE},
+    "questions.db": {"questions": Table(keep=_keep_question)},
     "netie.db": {
         "said": Table(keep=lambda r, w: r.get("room") != "private" or r.get("person_id") == w.me),
         "known": Table(keep=_mine_or_nobodys("private_to")),
@@ -168,7 +181,7 @@ STORES: dict[str, dict[str, Table]] = {
         "found": _of("job", "jobs"),
     },
     "computers.db": {
-        "jobs": Table(keep=lambda r, w: (r.get("owner") or "") in ("", w.me) and (r.get("space") or "") not in w.hidden),
+        "jobs": Table(keep=lambda r, w: (r.get("owner") or "") in ("", w.me) and (r.get("space") or "") not in w.hidden and _open_company(r, w)),
         "steps": _of("job", "jobs"),
         "asks": _of("job", "jobs"),
         "files": _of("job", "jobs"),
@@ -179,7 +192,7 @@ STORES: dict[str, dict[str, Table]] = {
     },
     "billing.db": {"files": Table(files=("data", "name")), "maps": _all(), "names": _all(), "answers": _all(), "typed": _all(), "settings": _all()},
     "jobs.db": {
-        "jobs": Table(keep=_mine_or_nobodys("private_to")),
+        "jobs": Table(keep=lambda r, w: (r.get("private_to") or "") in ("", w.me) and _open_company(r, w)),
         "steps": _of("job", "jobs"),
         "tries": _of("job", "jobs"),
         "notes": _of("job", "jobs"),
@@ -210,6 +223,8 @@ LEFT_OUT = {
 
 #: stay at the Crew root when another company is open. Everything else in STORES
 #: (and billing, stock, mail, gather, activity, the record) lives in ``companies.folder``.
+#: Root stores that still carry a company column (jobs, questions, computers jobs, crew
+#: helpers) are filtered on export. laptop, day, meetings have no company column.
 SHARED_STORES = frozenset({
     "crew.db", "questions.db", "jobs.db", "laptop.db",
     "computers.db", "day.db", "meetings.db", "signin.db", "find.db", "push.db", "care.db", "keys.json",
@@ -335,7 +350,10 @@ class Zip:
 
 def export_all(data_dir: Path, me: str, people: list[dict[str, Any]], target: Any) -> dict[str, Any]:
     """Everything ``me`` may see, into ``target``."""
-    who = Who(me, hidden_spaces(data_dir, me), company_spaces(data_dir))
+    who = Who(
+        me, hidden_spaces(data_dir, me), company_spaces(data_dir),
+        companies.current() if companies.many_allowed() else None,
+    )
     out = Zip(target)
     problems: list[str] = []
     kept: dict[str, dict[str, list[dict[str, Any]]]] = {}

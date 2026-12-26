@@ -86,6 +86,22 @@ def test_export_looks_up_billing_in_the_open_company_folder(tmp_path: Path, monk
     assert yourdata.store_path(tmp_path, "gather.db") == tmp_path / "companies" / "space-new" / "gather.db"
     assert yourdata.store_path(tmp_path, "activity.db") == tmp_path / "companies" / "space-new" / "activity.db"
     assert yourdata.store_path(tmp_path, "crew.db") == tmp_path / "crew.db"
+    assert yourdata.store_path(tmp_path, "jobs.db") == tmp_path / "jobs.db"
+
+
+def test_jobs_export_keep_is_the_open_company() -> None:
+    from CortexOS.crew.yourdata import STORES, Who
+
+    keep = STORES["jobs.db"]["jobs"].keep
+    assert keep is not None
+    a, b = Who("me", frozenset(), company="space-old"), Who("me", frozenset(), company="space-new")
+    row_a = {"company": "space-old", "private_to": "", "goal": "OnlyFirmA-JobGoal"}
+    row_b = {"company": "space-new", "private_to": "", "goal": "OnlyFirmB-JobGoal"}
+    assert keep(row_a, a) and not keep(row_a, b)
+    assert keep(row_b, b) and not keep(row_b, a)
+    assert keep({"company": "", "private_to": ""}, a)
+    one = Who("me", frozenset())
+    assert keep(row_a, one) and keep(row_b, one)
 
 
 def test_a_finding_of_one_firm_is_not_in_the_other(tmp_path: Path) -> None:

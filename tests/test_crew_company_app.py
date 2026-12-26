@@ -383,6 +383,43 @@ def test_one_company_never_sees_another_companys_gather_activity_or_helpers(clie
     assert "FirmA-GatherCo" in activity_blob() and "FirmB-GatherCo" not in activity_blob()
 
 
+def test_data_export_jobs_are_only_the_open_companys(client, several):
+    """GET /crew/data/export must not carry another firm's jobs.db rows."""
+    import io
+    import zipfile
+
+    from CortexOS.crew import companies, jobs
+    from CortexOS.crew.jobs_store import new_id
+
+    def exported() -> dict[str, bytes]:
+        got = client.get("/crew/data/export")
+        assert got.status_code == 200, got.text[:300]
+        with zipfile.ZipFile(io.BytesIO(got.content)) as z:
+            return {n: z.read(n) for n in z.namelist()}
+
+    def plant(goal: str) -> None:
+        engine = jobs.current()
+        assert engine is not None
+        engine.db.add(
+            id=new_id(), company=companies.current(), private_to="", room="", chat="",
+            title=goal, goal=goal, about="", mode="team", given=[], by_id="person",
+            by_name="person", lead=[], stage="planning",
+        )
+
+    plant("OnlyFirmA-JobGoal")
+    assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 200
+    plant("OnlyFirmB-JobGoal")
+    files = exported()
+    jobs_json, jobs_csv = files.get("tables/jobs/jobs.json", b""), files.get("tables/jobs/jobs.csv", b"")
+    assert b"OnlyFirmB-JobGoal" in jobs_json and b"OnlyFirmB-JobGoal" in jobs_csv
+    assert b"OnlyFirmA-JobGoal" not in jobs_json and b"OnlyFirmA-JobGoal" not in jobs_csv
+    assert client.put("/crew/company/space", json={"space_id": "space-old"}).status_code == 200
+    files = exported()
+    jobs_json, jobs_csv = files.get("tables/jobs/jobs.json", b""), files.get("tables/jobs/jobs.csv", b"")
+    assert b"OnlyFirmA-JobGoal" in jobs_json and b"OnlyFirmA-JobGoal" in jobs_csv
+    assert b"OnlyFirmB-JobGoal" not in jobs_json and b"OnlyFirmB-JobGoal" not in jobs_csv
+
+
 def test_a_companys_own_billing_check_still_runs(client, several):
     """Same firm: files stay, confirm still works, switching away and back keeps them."""
     from tests.test_crew_billing import ATT, INV, RATES, csv_, days
