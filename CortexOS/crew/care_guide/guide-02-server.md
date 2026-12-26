@@ -16,9 +16,10 @@ program and another one for the data.
 
    In a second window:
 
-       curl -fsS http://127.0.0.1:8021/crew/bots/status
+       curl -fsS http://127.0.0.1:8021/crew/signin/me
 
-   An answer in braces means that it runs. Stop it with Ctrl C.
+   An answer in braces means that it runs. Sign-in is on in customer mode. The window shows a setup code for the first
+   owner; you do not need it for this trial. Stop it with Ctrl C.
 
 3. Make it a service. `scripts/linux/cortex-crew.service` is ready for that. It runs as its own user, may write only to
    `/var/lib/cortex-crew`, and has limits on memory and processor. Read the notes at the top of the file.
@@ -37,12 +38,22 @@ program and another one for the data.
 
        systemctl daemon-reload
        systemctl enable --now cortex-crew
-       curl -fsS http://127.0.0.1:8020/crew/bots/status
+       curl -fsS http://127.0.0.1:8020/crew/signin/me
 
-   The note in that file names `/health`. Crew does not have that address; use the one above.
+   **Make the first owner now.** Until there is one, Netie writes a setup code at every start. Read it with:
+
+       cat /var/lib/cortex-crew/signin-setup-code.txt
+
+   Open `/signin` at the address people will use (on the server itself `http://127.0.0.1:8020/signin`, or through an ssh
+   tunnel), and write the code, your name, your email address and a password of at least 12 characters. That makes you the
+   owner, and the code file goes away. Invite everybody else from inside Netie. An owner who can no longer sign in gets a
+   new link on the server, with the same settings as the service:
+
+       cd /opt/cortex && sudo -u cortex-crew CREW_DATA_DIR=/var/lib/cortex-crew .venv/bin/python -m CortexOS.crew.signin owner-link
 
 4. Do not open the port to the network. People reach it over Tailscale or another private network, with a proxy in front that
-   speaks https, and only with sign-in on (`CREW_SIGNIN=1`, when this version has it). Care says whether sign-in is on.
+   speaks https. Sign-in is on in customer mode. `CREW_SIGNIN=0` switches it off; then anyone who can open the address
+   sees and changes everything, and the screen and the log say so. Care also says whether sign-in is on.
 
 5. Netie answers only to names it knows, so that another website cannot use somebody's browser to read it. This computer, private
    and Tailscale addresses, names under `ts.net` and names without a dot always work, also through a proxy that passes on the
@@ -61,4 +72,5 @@ you know what runs, and tell Crew the commit, because it cannot read its own tag
          ghcr.io/netie-ai/cortex:<full commit> python -m CortexOS.crew --host 127.0.0.1 --port 8021
 
 The image runs as user 1200, so that user must own `/srv/netie/data`. Its built-in health check looks at port 8010 and will say
-unhealthy here; add `--no-healthcheck`. This way was written from the Dockerfile and was not run when this guide was made.
+unhealthy here; add `--no-healthcheck`. The setup code for the first owner is in
+`/srv/netie/data/signin-setup-code.txt`, and in `docker logs netie-crew`. This way was written from the Dockerfile and was not run when this guide was made.

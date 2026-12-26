@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import sqlite3
@@ -21,6 +22,7 @@ from CortexOS.crew import (
     company,
     docs_find,
     docs_forms,
+    docs_read,
     docs_store,
     docs_text,
     docs_word,
@@ -36,7 +38,7 @@ from CortexOS.crew.docs_files import MAX_FILE, Files
 from CortexOS.crew.docs_store import for_reader
 from CortexOS.crew.docs_text import DocError
 from CortexOS.crew.netie_brain import Person
-from CortexOS.crew.netie_routes import person
+from CortexOS.crew.netie_routes import person, several
 
 if TYPE_CHECKING:
     from CortexOS.crew.server import CrewApp
@@ -44,6 +46,8 @@ if TYPE_CHECKING:
 MAX_SAVE = 12 * 1024 * 1024  # what a page started from and what it has now
 NEAR_S = 12.0  # a page that has not asked for this long is closed
 OWNER = "owner"
+#: For bytes of a person's own file: opened by itself, nothing in it may run or load anything.
+SHUT = {"x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox", "cross-origin-resource-policy": "same-origin"}
 
 
 async def _bytes(request: Request, most: int, why: str) -> bytes:
@@ -159,6 +163,10 @@ def keep_file(name: str, _kind: str, data: bytes, who: str) -> Any:
     return _KIT.files.add(name, data, who)
 
 
+def files_named(names: list[str]) -> list[dict[str, str]]:
+    return _KIT.files.ids_named(names) if _KIT is not None else [{"name": n, "id": ""} for n in names]
+
+
 class _Live:
     """One part of the kit of whichever company is open now."""
 
@@ -197,7 +205,10 @@ def build_docs_router(
 
     @router.get("/find")
     def find(q: str = "", kinds: str = "", limit: int = 30, who: Person = Depends(me)) -> dict[str, Any]:
-        return index.search(q, who.id, [k for k in kinds.split(",") if k], limit)
+        got: dict[str, Any] = index.search(q, who.id, [k for k in kinds.split(",") if k], limit)
+        if several(crew.settings.data_dir):  # the index may have it from the time when one person worked here
+            got["items"] = [{**x, "place": "Message in Everyone"} if (x["kind"], x["go"]) == ("message", "netie") else x for x in got["items"]]
+        return got
 
     def view() -> dict[str, Any]:
         """Every figure that fits in a line, by id. None when the figures cannot be read."""
@@ -251,8 +262,16 @@ def build_docs_router(
     # -- files
 
     @router.get("/files")
-    def all_files() -> dict[str, Any]:
-        return {"files": files.listing()}
+    def all_files(request: Request, who: Person = Depends(me)) -> dict[str, Any]:
+        mark = files.mark()  # before the list, so a file added in between is asked for again
+        store = getattr(request.app.state, "signin", None)
+        names = {p["id"]: p["name"] for p in store.people()} if store else {}
+        return {"files": files.listing(who.id, names), "converter": docs_read.converter(), "mark": mark, "can_change": who.role != "viewer"}
+
+    @router.get("/files/mark")
+    def files_mark() -> dict[str, Any]:
+        """Asked every two seconds by an open Files page, so a photo sent from a phone shows up by itself."""
+        return {"mark": files.mark()}
 
     @router.post("/files", status_code=201)
     async def add_file(request: Request, filename: str = "") -> dict[str, Any]:
@@ -261,7 +280,7 @@ def build_docs_router(
         who = person()
         data = await _bytes(request, MAX_FILE, f"This file is too big. The limit is {MAX_FILE // 1048576} MB.")
         with _plain_errors():
-            return await run_in_threadpool(files.add, filename, data, who.name)
+            return await run_in_threadpool(functools.partial(files.add, filename, data, who.name, once=True))
 
     @router.get("/files/{file_id}")
     def file(file_id: str) -> FileResponse:
@@ -281,18 +300,118 @@ def build_docs_router(
             files.drop(file_id, who.name, back=True)
         return {"ok": True}
 
-    @router.post("/files/{file_id}/doc", status_code=201)
-    def file_to_doc(file_id: str, who: Person = Depends(me)) -> dict[str, Any]:
-        """A text or Markdown file as a new doc."""
+    # -- looking at a file in place. Never the file as a page of ours: words, rows, or bytes of a safe kind.
+
+    @contextmanager
+    def _reading() -> Iterator[None]:
         with _plain_errors():
-            path, name = files.path(file_id)
-            if not name.lower().endswith((".md", ".txt", ".markdown")):
-                raise DocError("Only a text or Markdown file can become a doc.")
             try:
-                text = path.read_bytes().decode("utf-8-sig")
-            except UnicodeDecodeError as exc:
-                raise DocError("This file is not UTF-8 text.") from exc
-            return for_reader(store.new(name.rsplit(".", 1)[0], who.name, md=text), who)
+                yield
+            except docs_read.Unreadable as exc:
+                raise HTTPException(422, str(exc)) from exc
+
+    @router.get("/files/{key}/view")
+    def view_file(key: str, who: Person = Depends(me)) -> dict[str, Any]:
+        with _reading():
+            key, path, name = files.source(key)
+        kind = docs_read.kind_of(name, path)
+        out: dict[str, Any] = {
+            "id": key, "name": name, "size": path.stat().st_size, "kind": kind, "why": "",
+            "readable": files.readable.get(key), "converter": docs_read.converter(), "can_change": who.role != "viewer",
+        }  # fmt: skip
+        try:
+            if kind in {"image", "audio", "video"}:
+                with path.open("rb") as src:
+                    if not docs_read.raw_type(src.read(16)):
+                        out["why"] = "This kind cannot be played here. You can download it."
+            elif kind == "pdf":
+                out["pages"] = docs_read.pdf_pages(path)
+                if not out["pages"]:
+                    out["blocks"], out["cut"] = docs_read.shown_blocks(docs_read.here(name, path, "pdf")[0])
+                    out["why"] = "The pages cannot be drawn here. These are the words in them."
+            elif kind == "table":
+                out["sheets"] = docs_read.sheets(name, path)
+            elif kind == "other":
+                out["why"] = "There is no way to show this kind of file here. You can download it."
+            else:
+                as_is = kind == "text" and not name.lower().endswith((".md", ".markdown"))
+                out["blocks"], out["cut"] = docs_read.shown_blocks(docs_read.here(name, path, kind)[0], as_is=as_is)
+        except docs_read.Unreadable as exc:
+            out["why"] = str(exc)
+        if out["readable"]["state"] == "done":
+            as_is = kind == "text" and not name.lower().endswith((".md", ".markdown"))
+            out["clean"], out["clean_cut"] = docs_read.shown_blocks(files.readable.text(key), as_is=as_is)
+        return out
+
+    @router.get("/files/{key}/raw")
+    def raw_file(key: str) -> FileResponse:
+        """A picture, sound or video, named by what its first bytes say. Nothing else is ever given inline."""
+        with _reading():
+            key, path, name = files.source(key)
+        with path.open("rb") as src:
+            media = docs_read.raw_type(src.read(16))
+        if not media:
+            raise HTTPException(415, "This file can only be downloaded.")
+        return FileResponse(path, media_type=media, headers={**SHUT, "content-disposition": outputs.disposition(name, show=True), "cache-control": "private, no-store"})
+
+    @router.get("/files/{key}/page/{n}")
+    def page_of(key: str, n: int) -> Response:
+        with _reading():
+            key, path, name = files.source(key)
+            if docs_read.kind_of(name, path) != "pdf" or not docs_read.pdf_pages(path):
+                raise HTTPException(404, "There is no such page.")
+            return Response(docs_read.pdf_page(path, n), media_type="image/png", headers={**SHUT, "cache-control": "private, max-age=600"})
+
+    @router.post("/files/{key}/text", status_code=202)
+    def make_readable(key: str, who: Person = Depends(me)) -> dict[str, Any]:
+        with _reading():
+            key, path, name = files.source(key)
+        mine, index_ = _KIT.files, find_index.current()  # type: ignore[union-attr]  # this company's, also if another is opened while it runs
+        store.told(who.name, "files.read", f"file {key}")
+        return mine.readable.start(key, name, path, lambda words: mine.index(key, name, words, index_))
+
+    @router.get("/files/{key}/text")
+    def readable_now(key: str) -> dict[str, Any]:
+        with _reading():
+            key, _, _ = files.source(key)
+        return files.readable.get(key)
+
+    @router.delete("/files/{key}/text")
+    def stop_reading(key: str) -> dict[str, Any]:
+        with _reading():
+            key, _, _ = files.source(key)
+        files.readable.stop(key)
+        return {"ok": True}
+
+    @router.get("/files/{key}/rows")
+    def file_rows(key: str) -> Response:
+        """A CSV or Excel file of the file's rows, for the same look-first step Tables has."""
+        with _reading():
+            key, path, name = files.source(key)
+            if docs_read.kind_of(name, path) == "table":
+                data, called = path.read_bytes(), name
+            else:
+                text = files.readable.text(key)
+                if not text:
+                    raise HTTPException(422, "Make it readable first.")
+                stem = name.rsplit(".", 1)[0]
+                data, called = docs_read.rows_workbook(text, stem), stem + ".xlsx"
+        return Response(data, media_type="application/octet-stream", headers={**SHUT, "content-disposition": outputs.disposition(called)})
+
+    @router.post("/files/{key}/doc", status_code=201)
+    def file_to_doc(key: str, who: Person = Depends(me)) -> dict[str, Any]:
+        """The clean text of a file as a new doc you can write in. Text and Markdown need no reading first."""
+        with _reading():
+            key, path, name = files.source(key)
+            text = files.readable.text(key)
+            if name.lower().endswith((".md", ".txt", ".markdown")):
+                try:
+                    text = path.read_bytes().decode("utf-8-sig")
+                except UnicodeDecodeError as exc:
+                    raise DocError("This file is not UTF-8 text.") from exc
+            elif not text:
+                raise DocError("Make it readable first.")
+            return for_reader(store.new(name.rsplit(".", 1)[0][:200], who.name, md=text), who)
 
     # -- forms
 

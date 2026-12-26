@@ -26,6 +26,7 @@ import uuid
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Context, Decimal, DecimalException
 from pathlib import Path
@@ -170,6 +171,19 @@ def _fits(kind: str, raw: Any) -> bool:
     return not isinstance(raw, list) or all(isinstance(i, dict if kind == "file" else str) for i in raw)
 
 
+def unread_beside(columns: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """Column -> the column beside it that holds what could not be read from a file. An empty cell with words there is not counted."""
+    out: dict[str, str] = {}
+    for c in columns:
+        if c["type"] not in {"number", "money", "date"}:
+            continue
+        named = f"{c['name'][:40]} (as in the file)"
+        beside = next((x for x in columns if x.get("unread_of") == c["id"]), None) or next((x for x in columns if x["type"] == "long" and x["name"] == named), None)
+        if beside is not None:
+            out[c["id"]] = beside["id"]
+    return out
+
+
 def _linked(raw: Any) -> list[str]:
     """The rows a cell links to. A formula can still read through a column that was one of links and is of another kind now: then none."""
     return raw if isinstance(raw, list) else []
@@ -181,9 +195,30 @@ def canonical(value: Decimal, least: int = 0) -> str:
     return f"{whole}.{part.ljust(least, '0')}" if least or part else whole
 
 
+#: "450.00 CR", "CR 450.00", "450.00DR": the side of an account, before or after the amount.
+_SIDE = re.compile(r"(?:(?P<a>CR|DR)\.?(?![A-Za-z])\s*)?(?P<rest>.*?)(?:\s*(?<![A-Za-z])(?P<b>CR|DR)\.?)?", re.IGNORECASE | re.DOTALL)
+
+
+def side_of(text: str) -> tuple[str, str]:
+    """(the amount without its side, "CR", "DR" or "")"""
+    m = _SIDE.fullmatch(text.strip())
+    if m is None or (m["a"] and m["b"]):
+        return text, ""
+    return (m["rest"].strip(), (m["a"] or m["b"]).upper()) if m["a"] or m["b"] else (text, "")
+
+
+def amount_of(text: str) -> gather_clean.Money | None:
+    """An amount as accounts write it. CR is minus and DR is plus. A minus or brackets beside CR or DR say it twice, so it is not guessed."""
+    rest, side = side_of(text)
+    got = gather_clean.money(rest)
+    if got is None or not side:
+        return got
+    return None if got.negative else replace(got, negative=side == "CR")
+
+
 def read_number(text: str, currency: str | None) -> str:
     """A typed or pasted amount as plain digits. ``currency`` is None for a column of plain numbers."""
-    got = gather_clean.money(text)
+    got = amount_of(text)
     if got is None:
         raise Unread(f"{text[:40]!r} is not a number.")
     if got.percent:
@@ -418,6 +453,8 @@ class Store:
         if any(c["name"].casefold() == name.casefold() for c in others):
             raise TableError(f"There is a column called {name} already.", 409)
         out: dict[str, Any] = {"name": name, "type": kind}
+        if old.get("unread_of"):
+            out["unread_of"] = old["unread_of"]
         if kind in {"choice", "many"}:
             out["options"] = self._options(body.get("options"), old.get("options") or [], name)
         elif kind == "money":
@@ -607,7 +644,10 @@ class Store:
         sort = [{"col": s["col"], "down": s.get("down") is True} for s in given.get("sort") or [] if isinstance(s, Mapping) and s.get("col") in kinds][:5]
         totals = {k: v for k, v in (given.get("totals") or {}).items() if k in kinds and v in {"sum", "average", "min", "max", "filled", "empty"}}
         widths = {k: int(v) for k, v in (given.get("widths") or {}).items() if k in kinds and isinstance(v, int | float) and 40 <= v <= 900}
+        order = given.get("group_sort")
+        order = {"col": order["col"], "down": order.get("down") is True} if isinstance(order, Mapping) and order.get("col") in kinds else None
         return {
+            **({"group_sort": order} if order else {}),
             "name": one_name(given.get("name") or "View", "The name of the view", 60), "kind": kind, "by": by, "filter": check_rules(given.get("filter"), kinds, table_id), "sort": sort,
             "group": given.get("group") if given.get("group") in kinds else None, "totals": totals, "hidden": [c for c in given.get("hidden") or [] if c in kinds], "widths": widths,
         }  # fmt: skip
@@ -2055,7 +2095,9 @@ class Sheets:
 
     def _meta(self, table_id: str) -> dict[str, Any]:
         row = self.store._table(table_id)
-        columns = [self.public(table_id, c) for c in self.store.columns(table_id)]
+        kept = self.store.columns(table_id)
+        beside = unread_beside(kept)
+        columns = [{**self.public(table_id, c), **({"unread": beside[c["id"]]} if c["id"] in beside else {})} for c in kept]
         return {"id": table_id, "name": row["name"], "note": row["note"], "columns": columns, "views": self.store.views(table_id), "suggestions": self.store.suggestions(table_id)}
 
     def public(self, table_id: str, column: Mapping[str, Any]) -> dict[str, Any]:

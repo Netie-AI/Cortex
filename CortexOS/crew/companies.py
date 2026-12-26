@@ -3,8 +3,8 @@
 One Crew holds one company, and refuses a second. A customer's data is kept apart by giving each
 customer a copy of its own, because one running program always has something that is shared.
 ``CREW_MANY_COMPANIES=1`` lifts that for the owner's own test companies only. Then each still keeps
-its own customers, deals, tasks, files and brand in its own folder, and each helper chat belongs
-to the company it was made for, but searches and notes are shared. The open company
+its own customers, deals, tasks, files, brand and helper chats in its own folder, and list and
+search of those chats stay with the open company. The open company
 is the DMS space in ``CREW_DMS_SPACE``. A page says which company it was drawn for in the
 ``x-netie-company`` header, so a page left open cannot write into the next company.
 """
@@ -21,6 +21,7 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qs
 
 from CortexOS.crew import pointer_hands
 
@@ -35,15 +36,28 @@ NAME = re.compile(r"[A-Za-z0-9_-]{1,128}")
 #: Held while the open company changes, and while a helper's company tool starts.
 SWITCH = threading.RLock()
 
-_CHAT = re.compile(r"/crew/(?:spaces|bots|team)/([^/]+)")
+_CHAT = re.compile(r"/crew/(?:spaces|bots|team|trail/room|skills/in|flows/in)/([^/]+)")
+#: JSON / query keys that name a chat, helper, or bot. Unknown values stay open (``is_open``).
+_CHAT_KEYS = frozenset({
+    "space_id", "space_ids", "room", "rooms", "room_id", "room_ids",
+    "chat", "chats", "chat_id", "chat_ids",
+    "helper", "helpers", "helper_id", "helper_ids",
+    "bot_id", "bot_ids", "space", "from_space", "target_space",
+    "thread",
+})
+_CONFIRM = re.compile(r"/crew/confirms/([^/]+)$")
+_RUN = re.compile(r"/crew/runs/([^/]+)")
 #: A press that puts what a helper made in front of the company, or lets it out. It counts only when no helper has its hands on a mouse.
 _YES = re.compile(
-    r"/crew/(?:(?:stock|calendar)/suggestions/[^/]+|(?:docs|tables|trail|netie/cards|flows/runs)/[^/]+/answer|(?:schedule/proposals/[^/]+/accept)|skills/[^/]+/proposals/[^/]+|apps/[^/]+/(?:ship|back|audience)|flows/[^/]+/keep)/?"
+    r"/crew/(?:(?:stock|calendar)/suggestions/[^/]+|(?:docs|tables|trail|netie/cards|flows/runs)/[^/]+/answer|(?:schedule/proposals/[^/]+/accept)|skills/[^/]+/proposals/[^/]+|apps/[^/]+/(?:ship|back|audience)|flows/[^/]+/keep|jobs/[^/]+/(?:start|accept|steps/[^/]+/(?:pass|pick)))/?"
 )
 MOVED = "Another company was opened since this page loaded. Load the page again."
 WENT = "Another company was opened while this was made, so nothing was kept. Open the one before and ask again."
 ONE_ONLY = "This Crew already belongs to a company. Another company needs a copy of its own, so their data never mixes."
 NOT_YOURS = "This helper works for another company. Open that company first."
+TOO_MUCH = "That is too much at once."
+#: The most the guard looks through. The largest file a page takes in one piece is 60 MB, and a .json file comes as JSON too.
+MOST_JSON = 64 * 1024 * 1024
 
 
 class Moved(RuntimeError):
@@ -173,20 +187,92 @@ def is_open(store: CrewStore, chat_id: str) -> bool:
     return not many_allowed() or owner_of(store, chat_id) in {"", current()}
 
 
+def of_open(store: CrewStore, rows: list[dict[str, Any]], key: str = "id") -> list[dict[str, Any]]:
+    """Chats of the open company, or not yet claimed. No filter when this copy holds one."""
+    return [r for r in rows if is_open(store, str(r[key]))]
+
+
+def _json_type(scope: Scope) -> bool:
+    raw = next((v.decode("latin-1") for k, v in scope["headers"] if k == b"content-type"), "")
+    return raw.split(";")[0].strip().lower() == "application/json"
+
+
+def _as_ids(value: Any) -> list[str]:
+    if isinstance(value, str) and value:
+        return [value]
+    if isinstance(value, list):
+        return [x for x in value if isinstance(x, str) and x]
+    return []
+
+
+def _ids_in(value: Any, *, depth: int = 0) -> list[str]:
+    """Every chat/helper/bot id a JSON body names, nested dicts included."""
+    if depth > 12 or value is None:
+        return []
+    found: list[str] = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in _CHAT_KEYS:
+                found.extend(_as_ids(item))
+            found.extend(_ids_in(item, depth=depth + 1))
+    elif isinstance(value, list):
+        for item in value:
+            found.extend(_ids_in(item, depth=depth + 1))
+    return found
+
+
+async def _look(receive: Receive) -> tuple[bytes | None, Receive]:
+    """What a page sends, read before the app reads it, and how the app gets it: as it came, then from the line itself,
+    so it still hears when the page hangs up. ``None`` when it is more than any page sends."""
+    held: list[Message] = []
+    size = 0
+    while True:
+        message = await receive()
+        held.append(message)
+        size += len(message.get("body") or b"")
+        if size > MOST_JSON or message["type"] != "http.request" or not message.get("more_body"):
+            break
+
+    async def again() -> Message:
+        return held.pop(0) if held else await receive()
+
+    return None if size > MOST_JSON else b"".join(m.get("body") or b"" for m in held), again
+
+
 class Guard:
     """Refuses a write from a page drawn for another company, any use of another company's chat, and a yes that a helper's hands may have pressed."""
 
     def __init__(self, app: ASGIApp, store: CrewStore) -> None:
         self.app, self.store = app, store
 
-    def refuses(self, scope: Scope) -> str:
+    def refuses(self, scope: Scope, body: bytes = b"") -> str:
         sent = next((v.decode("latin-1") for k, v in scope["headers"] if k == HEADER.encode()), None)
         if scope["method"] not in {"GET", "HEAD", "OPTIONS"} and sent is not None and sent != current():
             return MOVED
         if scope["method"] == "POST" and _YES.fullmatch(scope["path"]) and (wait := pointer_hands.seconds_left()) > 0:
             return f"Nothing was done. A helper is using a mouse and keyboard, so this press may not be yours. Press again in {int(wait) + 1} seconds."
-        chat = _CHAT.match(scope["path"])
-        return NOT_YOURS if chat and not is_open(self.store, chat[1]) else ""
+        chats: list[str] = []
+        if chat := _CHAT.match(scope["path"]):
+            chats.append(chat[1])
+        query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
+        for key in _CHAT_KEYS:
+            chats.extend(query.get(key, []))
+        if found := _CONFIRM.match(scope["path"]):
+            row = self.store.get_confirm(found[1])
+            if row:
+                chats.append(str(row["space_id"]))
+        if found := _RUN.match(scope["path"]):
+            row = self.store.get_run(found[1])
+            if row:
+                chats.append(str(row.get("space_id") or ""))
+        if body:
+            try:
+                parsed = json.loads(body)
+            except (ValueError, TypeError, RecursionError, UnicodeDecodeError):
+                parsed = None
+            if parsed is not None:
+                chats.extend(_ids_in(parsed))
+        return next((NOT_YOURS for sid in chats if sid and not is_open(self.store, sid)), "")
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         from CortexOS.crew.bots import customer_mode
@@ -194,11 +280,15 @@ class Guard:
         if scope["type"] != "http" or not scope["path"].startswith("/crew/") or not customer_mode():
             await self.app(scope, receive, send)
             return
-        why = self.refuses(scope)
+        body: bytes | None = b""
+        if many_allowed() and scope["method"] in {"POST", "PUT", "PATCH"} and _json_type(scope):  # one company has no other to name
+            body, receive = await _look(receive)
+        why = TOO_MUCH if body is None else self.refuses(scope, body)
         if why:
             from starlette.responses import JSONResponse
 
-            await JSONResponse({"detail": why}, status_code=409, headers={HEADER: current()})(scope, receive, send)
+            code = 413 if body is None else 409
+            await JSONResponse({"detail": why}, status_code=code, headers={HEADER: current()})(scope, receive, send)
             return
 
         async def named(message: Message) -> None:

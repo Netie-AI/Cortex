@@ -155,10 +155,8 @@ class Mailbox:
         or the waiter is cancelled - that is smart-idle, not a second loop."""
         if not self._items:
             try:
-                if timeout is None:
+                async with asyncio.timeout(timeout):  # not ``wait_for``, which can lose a stop (runtime.end_tasks)
                     await self._ready.wait()
-                else:
-                    await asyncio.wait_for(self._ready.wait(), timeout=timeout)
             except (TimeoutError, asyncio.TimeoutError):
                 return None
         if not self._items:
@@ -172,6 +170,28 @@ class Mailbox:
         """Put ``env`` back at the front so a parked waiter can re-drain it."""
         self._items.appendleft(env)
         self._ready.set()
+
+    def covered(self, seq: int) -> None:
+        """What is in the history the agent starts from has been read. It goes now and not at the next
+        ``drain``: until then a person could take back a message that the model already has."""
+        self._items = deque(env for env in self._items if not env.seq or env.seq > seq)
+        if not self._items:
+            self._ready.clear()
+
+    def holds(self, env_id: str) -> bool:
+        return any(env.id == env_id for env in self._items)
+
+    def remove(self, env_id: str) -> bool:
+        """Take one envelope out unread. False when it is not here, so it was read or never came."""
+        had = len(self._items)
+        self._items = deque(env for env in self._items if env.id != env_id)
+        if not self._items:
+            self._ready.clear()
+        return len(self._items) < had
+
+    def put_in_place(self, new: dict[str, Envelope]) -> None:
+        """Other envelopes in the places of the ones named by id. Everything else keeps its place."""
+        self._items = deque(new.get(env.id, env) for env in self._items)
 
     def empty(self) -> bool:
         return not self._items

@@ -91,8 +91,8 @@ def test_the_dock_takes_what_a_part_gives_it(tab: Any) -> None:
     tab.focus("#mine")
     tab.keyboard.press("Escape")
     tab.wait_for_selector("#dock", state="hidden")
-    assert tab.evaluate("[told.at(-1), document.activeElement.id, Look.dock.isOpen]") == ["closed", "dockBtn", False]
-    tab.click("text=Ask Netie about them")
+    assert tab.evaluate("[told.at(-1), document.activeElement.id, Look.dock.isOpen]") == ["closed", "page", False]
+    tab.click("#page .head .acts button:has-text('Ask Netie')")
     assert tab.input_value("#mine") == "About Kedai Kopi Seri Pagi: "
 
 
@@ -190,7 +190,7 @@ def test_the_command_bar_finds_and_does(tab: Any) -> None:
     tab.keyboard.press("d")
     tab.wait_for_selector(".board")
     tab.keyboard.press("?")
-    assert "Find or do something" in tab.inner_text("dialog[open]")
+    assert "Search" in tab.inner_text("dialog[open]")
 
 
 def test_what_netie_has_ready_waits_for_an_answer(tab: Any) -> None:

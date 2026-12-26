@@ -40,6 +40,7 @@ from CortexOS.crew import (
     links_text,
     machines,
     mail,
+    meetings,
     outputs,
     past_work,
     questions,
@@ -408,8 +409,10 @@ def _spaces(ids: Sequence[str], me: Person, *, chats: bool) -> Seen:
     """A helper and a chat are the same row here: a chat with nobody's name on it is a helper's own."""
     if _crew is None or getattr(_crew, "store", None) is None:
         return {}
+    from CortexOS.crew.netie_routes import several
+
     data = bots.BotStore(_crew.store)
-    rows = data._read(f"SELECT s.id, s.title, s.archived, COALESCE(p.room, '') AS room FROM spaces s LEFT JOIN bot_profiles p ON p.space_id = s.id WHERE s.id IN ({_marks(ids)})", tuple(ids))  # noqa: S608
+    rows = data._read(f"SELECT s.id, s.title, s.archived, COALESCE(p.room, '') AS room, COALESCE(p.page, '') AS page, COALESCE(p.own, '') AS own FROM spaces s LEFT JOIN bot_profiles p ON p.space_id = s.id WHERE s.id IN ({_marks(ids)})", tuple(ids))  # noqa: S608
     out: Seen = {}
     for r in rows:
         room = r["room"]
@@ -418,8 +421,8 @@ def _spaces(ids: Sequence[str], me: Person, *, chats: bool) -> Seen:
         busy = not r["archived"] and _busy(r["id"])
         if not chats and room:
             continue
-        go = f"messages/{r['id']}" if not room else "messages/netie" if room == COMPANY_ROOM else f"messages/netie/t/{r['id']}"
-        name = r["title"] if not chats or room != COMPANY_ROOM else "Netie, the room of the company"
+        go = re.sub(r"^netie", "messages/netie", bots.page_of_chat(r["id"], r))
+        name = r["title"] if not chats or room != COMPANY_ROOM else "Everyone" if several(_crew.settings.data_dir) else "Netie"
         out[r["id"]] = {"name": (f"Chat with {name}" if chats and not room else name), "state": "working" if busy else "", "tone": "busy" if busy else "", "gone": bool(r["archived"]), "go": go}
     return out
 
@@ -454,6 +457,18 @@ def _asked(ids: Sequence[str], me: Person) -> Seen:
         if (chat := chats.get(q["space_id"])) and not chat.get("gone"):
             state, tone = said.get(q["state"], ("answered", "good"))
             out[q["id"]] = {"name": q["question"], "state": state, "tone": tone, "go": chat["go"]}
+    return out
+
+
+def _meetings(ids: Sequence[str], me: Person) -> Seen:
+    """Private until its owner shares it."""
+    out: Seen = {}
+    for i in ids:
+        try:
+            m = meetings.current().get(i, me.id)
+        except meetings.MeetingError:
+            continue
+        out[i] = {"name": meetings.title_of(m), "state": "" if m["shared"] else "only yours", "go": f"meetings/{i}"}
     return out
 
 
@@ -505,6 +520,7 @@ KINDS: dict[str, Kind] = {
     "past": Kind("Past work", "past", "/crew/past", _past, past_work.KIND),
     "questions": Kind("Question", "messages", "/crew/questions", _asked),
     "web": Kind("Online", "web", "/crew/web", _web),
+    "meetings": Kind("Meeting", "mic", "/crew/meetings", _meetings),
     "code": Kind("Code", "code", "/crew/docs", _code),
 }
 REF_KIND = {k.find: name for name, k in KINDS.items() if k.find}

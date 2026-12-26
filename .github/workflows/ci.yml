@@ -10,6 +10,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # The tests of Crew: crew-tests runs these, and lint-type-test all others. From 2026-12-23 to 2026-12-27 the files in the folder
+  # tests/test_crew ran in neither. So both jobs read this one line, and a test that is in neither part stops the run.
+  CREW_TESTS: tests/test_crew*.py tests/test_crew/test_*.py
+
 jobs:
   lint-type-test:
     runs-on: ubuntu-latest
@@ -90,7 +95,7 @@ jobs:
           echo "OPENVAULT_SRC=${OV_DIR}" >> "${GITHUB_ENV}"
 
       - name: ffmpeg and a Chinese font (without them the video tests of Crew are skipped or fail)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
+        run: bash "${GITHUB_WORKSPACE}/scripts/linux/ci_quick_mirror.sh" && sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
 
       - name: Let Chromium use its own lock (without it the look at a finished page cannot start)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -101,7 +106,7 @@ jobs:
         run: |
           set +e -uo pipefail  # a count is judged by its number, the tests by their own verdict in the last line
           count() { python -m pytest --collect-only -q "$@" | grep -c "::"; }
-          all=$(count tests/); rest=$(count tests/ --ignore-glob='tests/test_crew*'); crew=$(count tests/test_crew*)
+          all=$(count tests/); rest=$(count tests/ --ignore-glob='tests/test_crew*'); crew=$(count ${CREW_TESTS})
           echo "all ${all}, crew ${crew}, rest ${rest}"
           test "${all}" -gt 0 && test "$((crew + rest))" -eq "${all}" || { echo "::error::the two parts are not all the tests"; exit 1; }
           python -m pytest tests/ --ignore-glob='tests/test_crew*' -q --tb=short
@@ -132,7 +137,7 @@ jobs:
           pip install -e ".[full,dev]"
 
       - name: ffmpeg and a Chinese font (without them the video tests of Crew are skipped or fail)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
+        run: bash "${GITHUB_WORKSPACE}/scripts/linux/ci_quick_mirror.sh" && sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
 
       - name: Let Chromium use its own lock (without it the look at a finished page cannot start)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -140,10 +145,84 @@ jobs:
       - name: Pytest, part ${{ matrix.part }} of 0 to 3
         run: |
           set -euo pipefail
-          mapfile -t files < <(ls tests/test_crew*.py | awk -v part=${{ matrix.part }} '(NR - 1) % 4 == part')
+          mapfile -t files < <(ls ${CREW_TESTS} | awk -v part=${{ matrix.part }} '(NR - 1) % 4 == part')
           test "${#files[@]}" -gt 0 || { echo "::error::no files in this part"; exit 1; }
-          echo "${#files[@]} of $(ls tests/test_crew*.py | wc -l) files"
-          python -m pytest "${files[@]}" -q --tb=short
+          echo "${#files[@]} of $(ls ${CREW_TESTS} | wc -l) files"
+          # crew_pages: a page test that is skipped here, for want of a browser, must be in the list of crew-screens
+          python -m pytest -p tests.crew_pages "${files[@]}" -q --tb=short
+
+  crew-screens:
+    # The pages of Crew in a real browser, dealt out over six machines. Until 2026-12-25 these tests needed a package that
+    # no job installed, so all of them were skipped and the run was green. Here a skipped test fails the job.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5]
+    env:
+      PACK: dms
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install (full + dev, and the browser)
+        run: |
+          python -m pip install --upgrade pip wheel
+          pip install -e ".[full,dev]" playwright
+          bash "${GITHUB_WORKSPACE}/scripts/linux/ci_quick_mirror.sh"
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
+
+      - name: Let Chromium use its own lock (without it the look at a finished page cannot start)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Pytest, part ${{ matrix.part }} of 0 to 5
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(python -m tests.crew_pages ${{ matrix.part }} 6)
+          test "${#files[@]}" -ge 6 || { echo "::error::only ${#files[@]} files with a browser in them"; exit 1; }
+          printf '%s\n' "${files[@]}"
+          python -m pytest "${files[@]}" -q -rs --tb=short | tee out.txt
+          if tail -1 out.txt | grep -q "skipped"; then echo "::error::a skipped test is a failing test"; exit 1; fi
+
+  crew-iphone:
+    # The same page tests in the engine of Safari, which is what every browser on an iPhone is. On 2026-12-25 it drew two strips
+    # through each name in a text, and nobody had looked.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    env:
+      PACK: dms
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install (full + dev, and Safari's engine)
+        run: |
+          python -m pip install --upgrade pip wheel
+          pip install -e ".[full,dev]" playwright
+          bash "${GITHUB_WORKSPACE}/scripts/linux/ci_quick_mirror.sh"
+          python -m playwright install --with-deps webkit
+          sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk
+
+      - name: The pages people use on a phone
+        run: |
+          python -m pytest -p tests.crew_webkit -p tests.crew_pages --part ${{ matrix.part }}/4 -q -rs --tb=short --durations=8 -o faulthandler_timeout=150 \
+            tests/test_crew_users_ui.py tests/test_crew_first_start_ui.py tests/test_crew_frame_ui.py tests/test_crew_jobs_ui.py tests/test_crew_editions_ui.py tests/test_crew_links_ui.py
 
   base-install:
     runs-on: ubuntu-latest
@@ -200,6 +279,7 @@ jobs:
         working-directory: tests/ui
         run: |
           npm ci
+          bash "${GITHUB_WORKSPACE}/scripts/linux/ci_quick_mirror.sh"
           npx playwright install --with-deps chromium
           npx playwright test
 

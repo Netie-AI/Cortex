@@ -51,7 +51,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 MOST_PICTURE = 25 * 1024 * 1024
-INTERNET = "Not possible yet. A page goes on the open internet only through the gate of OpenVault, and that is not joined to this copy. Until then it opens for people who are signed in here."
+INTERNET = "Not possible yet. This copy cannot put a page on the open internet. Until then it opens for people who are signed in here."
 _HOST = re.compile(r"[A-Za-z0-9._-]+(?::\d{1,5})?")
 #: Ways to write a path so that two programs read it differently. No link of ours has them.
 _ODD = re.compile(rb"%(?:2f|5c|00|2e|25(?:2f|5c|2e))|\\|//|/\.\.?(?:/|$)|;", re.I)
@@ -200,7 +200,8 @@ def build_apps_router(crew: CrewApp, *, view: apps_data.View | None = None, mode
     apps_make.configure(view=view, model=asked)
 
     def still(session: str) -> bool:
-        return signin.SigninStore(crew.settings.data_dir).session_by_hash(session) is not None
+        here = signin.SigninStore(crew.settings.data_dir).session_by_hash(session)
+        return here is not None and here.money and not here.must_enrol
 
     whole = APIRouter()
     whole.include_router(_serve_router(alive or still))

@@ -1126,7 +1126,7 @@ class Link:
         heading, said, request = self.fit(job, args, began)
         hands = self.hands()
         if hands.kind == "host" and job.get("gate") != "cortex":
-            raise Refused("Cortex did not clear these steps, so nothing was done")
+            raise Refused("The safety check did not clear these steps, so nothing was done")
         self.desk.esc()  # an Esc from before does not count
         who = str(job.get("who") or "")[:80]
         self.said = [f"{str(job.get('helper') or 'A helper')[:60]}, with the yes of {who or 'the person'}", *([heading] if heading else []), *(f"{n}. {s}" for n, s in enumerate(said, 1))]

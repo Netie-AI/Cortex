@@ -342,7 +342,7 @@ def _csv(head: Sequence[str], rows: Sequence[Sequence[Any]]) -> bytes:
     return b"\xef\xbb\xbf" + out.getvalue().encode("utf-8")
 
 
-OUT = ("stock", "items", "moves", "buy")
+OUT = ("stock", "items", "moves", "buy", "short")
 
 
 def out(store: Stock, what: str) -> tuple[str, bytes]:
@@ -364,6 +364,9 @@ def out(store: Stock, what: str) -> tuple[str, bytes]:
     if what == "buy":
         rows = [[b["supplier"], b["code"], b["name"], b["qty"], b["unit"], b["there"], b["waiting"], b["coming"], b["on"] or "", b["why"]] for b in store.buy()]
         return f"To buy {now.today}{mark}.csv", _csv(["Supplier", "Item code", "Item", "Get", "Unit", "Quantity", "Customers wait for", "Coming", "Runs out", "Why"], rows)
+    if what == "short":
+        rows = [[r["supplier"], r["n"], r["code"], r["name"], r["ordered"], r["came"], r["short"], r["unit"], r["day"], r["who"], r["note"]] for r in store.shorts(10_000)]
+        return f"Short deliveries {now.today}{mark}.csv", _csv(["Supplier", "Order", "Item code", "Item", "Ordered", "Came", "Short", "Unit", "Day", "Taken in by", "Note"], rows)
     if what == "moves":
         rows, before = [], None
         while len(rows) < 100_000:
@@ -373,4 +376,4 @@ def out(store: Stock, what: str) -> tuple[str, bytes]:
                 break
             before = got["moves"][-1]["seq"]
         return f"Moves {now.today}{mark}.csv", _csv(["Move", "When (UTC)", "Who", "What", "Item", "Quantity", "Unit", "From", "To", "Lot", "Best before", "Why", "For", "Puts right"], rows)
-    raise StockError("Choose stock, items, moves or buy.", 404)
+    raise StockError("Choose stock, items, moves, buy or short.", 404)

@@ -1,6 +1,6 @@
 """Gather a company's scattered files into clean tables, then load them into a DMS space.
 
-One SQLite file (``gather.db``) under the Crew data folder holds each setup: the
+One SQLite file (``gather.db``) in the open company's folder holds each setup: the
 files as they came, the clean tables, the text for search, and the receipt from
 DMS. Reading is ``gather_read``, cleaning is ``gather_clean``, web pages are
 ``gather_page``. Nothing here is sent anywhere except to DMS on this computer.
@@ -386,21 +386,66 @@ def _related(column: str, table: str, key: str) -> bool:
 # -- the store ----------------------------------------------------------------
 
 
+def tables_of(
+    name: str, data: bytes, budget: gather_read.Budget, answers: dict[tuple[str, str], bool], *, keep_repeats: bool = False
+) -> tuple[gather_read.Read | None, list[Table], list[str]]:
+    """What is in a file, its clean tables, and what to tell the person. (None, [], [why]) when it cannot be read."""
+    try:
+        read = gather_read.read(name, data, budget)
+        tables = []
+        names: set[str] = set()
+        for sheet in read.sheets:
+            sheet.name = base = gather_clean.slug(sheet.name, "table")
+            k = 2
+            while sheet.name in names:
+                sheet.name, k = f"{base}_{k}", k + 1
+            names.add(sheet.name)
+            if sheet.derived:
+                tables.append(_derived(sheet))
+                continue
+            blocks = [(0, len(sheet.rows))]
+            if not sheet.has_header:
+                blocks = gather_clean.split_blocks([[gather_clean.plain(c) for c in r] for r in sheet.rows])
+            for part, (a, b) in enumerate(blocks, 1):
+                title = sheet.name if part == 1 else f"{sheet.name}_part{part}"
+                tables.append(
+                    gather_clean.clean(
+                        sheet.rows[a:b], title, has_header=sheet.has_header, answers=answers, first_row=a + 1, keep_repeats=keep_repeats
+                    )
+                )
+            if sheet.aside or sheet.good or sheet.bad:
+                _beside(tables[-1], sheet)
+            if len(blocks) > 1:
+                read.problems.append(f"{sheet.name}: this sheet holds {len(blocks)} tables, so they were taken apart.")
+    except gather_read.ReadError as exc:
+        return None, [], [str(exc)]
+    except ValueError as exc:
+        return None, [], [str(exc)]
+    return read, tables, list(read.problems)
+
+
 class GatherStore:
     def __init__(self, data_dir: Path, audit: Audit | None = None, vault: Vault | None = None) -> None:
-        self.path = Path(data_dir) / "gather.db"
+        self.root = Path(data_dir)  # Crew root; the open company's folder is looked up on each use
         self.audit = audit
         self.vault = vault  # holds the keys of services that stay connected; none are kept without it
         self._lock = threading.RLock()  # one file is read at a time: a big one uses much memory
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._db() as db:
-            db.executescript(_SCHEMA)
+        with self._db():
+            pass
+
+    @property
+    def path(self) -> Path:
+        """The open company's gather.db. Looked up on each call, never captured at start."""
+        return companies.folder(self.root, companies.current()) / "gather.db"
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
-        db = sqlite3.connect(self.path, timeout=30)
+        path = self.path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(path, timeout=30)
         db.row_factory = sqlite3.Row
         try:
+            db.executescript(_SCHEMA)
             with db:
                 yield db
         finally:
@@ -450,7 +495,7 @@ class GatherStore:
             raise GatherError("Please give the company name.")
         if len(name) > NAME_CHARS:
             raise GatherError(f"The company name is too long. The limit is {NAME_CHARS} letters.")
-        mine = companies.saved_space(self.path.parent)
+        mine = companies.saved_space(self.root)
         if mine and not companies.many_allowed():
             own = next((s for s in self.setups() if s["space_id"] == mine), None)
             if own is None or own["company"].casefold() != name.casefold():
@@ -510,7 +555,7 @@ class GatherStore:
         budget: gather_read.Budget, made: list[str],
     ) -> None:
         source_id = secrets.token_hex(8)
-        read, tables, problems = self._read(name, data, budget, {})
+        read, tables, problems = tables_of(name, data, budget, {})
         if parent:
             with self._db() as db:
                 twin = db.execute(
@@ -530,42 +575,6 @@ class GatherStore:
             except GatherError:
                 child_name = "unnamed"
             self._add(setup_id, child_name, raw, source_id, origin, depth + 1, budget, made)
-
-    def _read(
-        self, name: str, data: bytes, budget: gather_read.Budget, answers: dict[tuple[str, str], bool]
-    ) -> tuple[gather_read.Read | None, list[Table], list[str]]:
-        try:
-            read = gather_read.read(name, data, budget)
-            tables = []
-            names: set[str] = set()
-            for sheet in read.sheets:
-                sheet.name = base = gather_clean.slug(sheet.name, "table")
-                k = 2
-                while sheet.name in names:
-                    sheet.name, k = f"{base}_{k}", k + 1
-                names.add(sheet.name)
-                if sheet.derived:
-                    tables.append(_derived(sheet))
-                    continue
-                blocks = [(0, len(sheet.rows))]
-                if not sheet.has_header:
-                    blocks = gather_clean.split_blocks([[gather_clean.plain(c) for c in r] for r in sheet.rows])
-                for part, (a, b) in enumerate(blocks, 1):
-                    title = sheet.name if part == 1 else f"{sheet.name}_part{part}"
-                    tables.append(
-                        gather_clean.clean(
-                            sheet.rows[a:b], title, has_header=sheet.has_header, answers=answers, first_row=a + 1
-                        )
-                    )
-                if sheet.aside or sheet.good or sheet.bad:
-                    _beside(tables[-1], sheet)
-                if len(blocks) > 1:
-                    read.problems.append(f"{sheet.name}: this sheet holds {len(blocks)} tables, so they were taken apart.")
-        except gather_read.ReadError as exc:
-            return None, [], [str(exc)]
-        except ValueError as exc:
-            return None, [], [str(exc)]
-        return read, tables, list(read.problems)
 
     def _save(
         self, setup_id: str, source_id: str, name: str, data: bytes, parent: str, origin: str,
@@ -654,7 +663,7 @@ class GatherStore:
             kept: dict[str, bool] = json.loads(row["answers"])
             kept[f"{inner[table]}\n{column}"] = day_first
             answers = {(k.split("\n")[0], k.split("\n")[1]): v for k, v in kept.items()}
-            read, tables, problems = self._read(row["name"], row["raw"], gather_read.Budget(), answers)
+            read, tables, problems = tables_of(row["name"], row["raw"], gather_read.Budget(), answers)
             self._save(
                 setup_id, source_id, row["name"], row["raw"], row["parent_id"], row["origin"], read, tables, problems, kept
             )

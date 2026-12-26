@@ -7,6 +7,7 @@ import os
 import threading
 import time
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -62,6 +63,20 @@ class World:
         """Everything a run could leave behind."""
         book = company.default_store()
         return (len(outputs.current().files(1000, ALONE)), len(activity.default_log().lines(limit=500)["items"]), [book.find(k, limit=1)["total"] for k in ("accounts", "deals", "tasks", "notes")], sorted(p.name for p in (self.folder / "outputs").rglob("*") if p.is_file() and not p.name.endswith(("-wal", "-shm"))))
+
+
+@contextmanager
+def monkeypatch_world(world: Any) -> Iterator[list[str]]:
+    """Counts each time the flows look at the company's data."""
+    from CortexOS.crew import flow_make
+
+    read: list[str] = []
+    real = flow_make.Flows.world
+    flow_make.Flows.world = lambda self, me: (read.append(me.id), real(self, me))[1]  # type: ignore[method-assign]
+    try:
+        yield read
+    finally:
+        flow_make.Flows.world = real  # type: ignore[method-assign]
 
 
 @pytest.fixture(scope="module")
@@ -121,6 +136,8 @@ def test_it_waits_for_a_person_and_goes_on_with_what_they_chose(world: World) ->
     r = world.go(f["id"], "run", "asks")
     assert r["ask"]["question"] and len(r["ask"]["rows"]) == 3 and r["steps"]["s3"]["state"] == "waiting" and r["result"] is None
     assert any(n["run"] == r["id"] for n in world.ask("GET", "")["needs_you"])
+    with monkeypatch_world(world) as read:  # Home asks this, and it reads no business data: that took 6 seconds live on 25 Dec 2026
+        assert any(n["run"] == r["id"] for n in world.ask("GET", "/waiting")["needs_you"]) and not read
     for bad in ({"yes": True, "rows": [7]}, {"yes": True, "rows": []}, {"yes": True, "rows": "all"}, {"yes": "true"}, {"yes": True, "rows": [True]}):
         world.ask("POST", f"/runs/{r['id']}/answer", bad, 422)
     world.ask("POST", f"/runs/{r['id']}/answer", {"yes": True, "rows": [2, 0]})
@@ -380,6 +397,19 @@ def test_a_restart_in_the_middle(world: World, tmp_path: Path) -> None:
         assert r["state"] == "done"
     finally:
         flow_make._CURRENT = old
+
+
+def test_the_list_does_not_wait_for_the_business_data(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The page showed ten seconds of grey bars: every look at the list asked DMS for each figure of the company first."""
+    f = world.draw("Every Friday, look at late jobs, write one line to each customer, and show me")
+
+    def slow() -> dict[str, Any]:
+        raise AssertionError("the list asked for the figures")
+
+    monkeypatch.setattr(world.flows, "_figures", slow)
+    mine = next(x for x in world.ask("GET", "")["items"] if x["id"] == f["id"])
+    cards = f["picture"]["cards"]
+    assert mine["steps"] == [{"title": cards[s["id"]]["title"], "picture": cards[s["id"]]["picture"]} for s in f["steps"]]
 
 
 def test_only_its_maker_sees_a_drawing_until_it_is_kept(world: World) -> None:

@@ -62,17 +62,17 @@
       h("span", { class: "sk-row__t" }, h("b", { "data-record": s.id }, s.title), h("span", {}, s.what)),
       h("span", { class: "sk-row__w", title: names || null }, who.length ? [who.slice(0, 4).map((x) => face(x, 26)), who.length > 4 && h("small", {}, "+" + (who.length - 4)), h("span", { class: "sr" }, "On for " + names)] : h("small", {}, "On for nobody")),
       h("span", { class: "sk-row__n" }, s.worked + s.corrected > 0 && tally(marksOf(s), 15), h("small", {}, went(s))),
-      s.proposal ? h("span", { class: "sk-state is-ask" }, "A change waits for you") : badge(s.tried, s.worked > 0)));
+      s.proposal ? h("span", { class: "sk-state is-ask" }, "Needs you") : s.worked > 0 && s.tried.state === "never" ? h("span") : badge(s.tried)));
   }
   function list(el, r) {
     const d = all, q = (r.q.get("q") || "").toLowerCase(), has = r.q.get("for") || "", hit = (s) => (!q || `${s.title} ${s.what} ${s.slug}`.toLowerCase().includes(q)) && (!has || s.on.includes(has));
     if (!d.skills.length) { el.append(Co.head("Skills", "One page for each job that comes back: how your company likes it done.", d.may_change && link("New skill", "#/skills/new", "btn btn--main")), first(d)); return; }
     const rows = d.skills.filter(hit), group = (name, xs, note) => xs.length > 0 && h("section", { class: "part sk-group" }, h("h2", {}, name, h("small", {}, xs.length.toLocaleString("en-GB"))), note && h("p", { class: "mute part__note" }, note), h("ul", { class: "sk-list" }, xs.map((s) => row(s, d.helpers))));
     const ready = d.ready.filter((x) => !x.have && (!q || `${x.title} ${x.what}`.toLowerCase().includes(q)));
-    el.append(...[Co.head("Skills", "How your company likes its jobs done. A helper opens the page before it does the job.", d.may_change && link("New skill", "#/skills/new", "btn btn--main")),
+    el.append(...[Co.head("Skills", "How your company likes its jobs done.", d.may_change && link("New skill", "#/skills/new", "btn btn--main")),
       h("div", { class: "filters" }, h("div", { class: "grow" }, h("input", { type: "search", "data-k": "sk-q", placeholder: "Find a skill", "aria-label": "Find a skill", value: r.q.get("q") || "", oninput: Co.later((v) => { Co.setQuery({ q: v }); Co.redraw(); }, 120) })),
         h("select", { "aria-label": "Which helper", onchange: (e) => { Co.setQuery({ for: e.target.value }); Co.redraw(); } }, [FLAG, ...d.helpers.map((x) => [x.id, x.name])].map(([k, t]) => h("option", { value: k, selected: k === has }, t)))),
-      group("On for somebody", rows.filter((s) => s.on.length && !s.mine)), group("On for nobody yet", rows.filter((s) => !s.on.length && !s.mine)), group("Only yours", rows.filter((s) => s.mine), "Nobody else sees these. They work in your private threads with Netie."),
+      group("On for somebody", rows.filter((s) => s.on.length && !s.mine)), group("On for nobody yet", rows.filter((s) => !s.on.length && !s.mine)), group("Only yours", rows.filter((s) => s.mine), "Nobody else sees these. They work in your own chats with Netie."),
       !rows.length && h("p", { class: "mute" }, "No skill of yours fits that."), !has && d.may_change && ready.length > 0 && shelf(ready)].filter(Boolean));
   }
   const shelf = (xs, name = "Ready to take") => h("section", { class: "part sk-shelf" }, h("h2", {}, name, h("small", {}, xs.length)), h("p", { class: "mute part__note" }, "Written for small companies, with two examples each. Yours to change once you take one."), h("ul", {}, xs.map((x) => h("li", {}, h("a", { href: "#/skills/ready/" + x.name, "data-row": "" }, h("b", {}, x.title), h("span", {}, x.what))))));
@@ -112,7 +112,7 @@
       err.replaceChildren(got.message + " ", got.left ? h("button", { type: "button", class: "plain", onclick: () => go(true) }, "Keep it like this anyway") : "");
     }
     el.append(...[Co.head("Read it before you keep it", WROTE[d.written] || "", btn("Throw it away", () => { draft = null; Co.redraw(); }, { class: "btn--quiet" })),
-      d.mine && h("p", { class: "sk-note" }, icon("vault"), "That job was in a private thread, so this skill is yours alone. You can share it later."),
+      d.mine && h("p", { class: "sk-note" }, icon("vault"), "That job was in a chat only you see, so this skill is yours alone. You can share it later."),
       d.blanks?.length > 0 && h("section", { class: "sk-became" }, h("h2", {}, "What belonged to that one job is a blank now"), h("ul", {}, d.blanks.map((b) => h("li", {}, h("s", {}, b.was), icon("move"), h("span", { class: "sk-blank" }, b.name))))),
       d.odd?.length > 0 && h("section", { class: "sk-note is-ask" }, icon("care"), h("div", {}, h("b", {}, "These lines ask for a right. A skill cannot give one, so they do nothing and no helper reads them."), h("ul", {}, d.odd.map((t) => h("li", {}, t))))),
       d.left_out?.length > 0 && h("details", { class: "sk-left", open: d.left_out.length < 6 || null }, h("summary", {}, `${Co.some(d.left_out.length, "thing")} left out`), h("ul", {}, d.left_out.map((x) => h("li", {}, h("b", {}, x.name), " ", h("span", { class: "mute" }, x.why))))),
@@ -170,7 +170,7 @@
   /* who has it: a switch each, and what is missing said before the press */
   function whoHas(s, can) {
     const flip = (x) => { const t = h("input", { type: "checkbox", class: "flip", role: "switch", checked: x.on, disabled: !can, "aria-label": `${s.parts.title} for ${x.name}`, onchange: () => Co.act(async () => { const want = t.checked, got = await detail(`/${s.id}/on`, { helper: x.id, on: want, knows_missing: want ? x.missing : [] }, "PUT"); if (!got.ok) { t.checked = !want; throw new Co.Fail(got.message, got.status); } x.on = want; Co.skills.changed(); all = null; Co.said(want ? `On for ${x.name}. It opens the page before such a job` : `Off for ${x.name}`); }) }); return t; };
-    return h("section", { class: "part" }, h("h2", {}, "Who has it"), s.tried.state !== "tried" && can && h("p", { class: "mute small" }, "Try it first. Then you know what you switch on."), h("ul", { class: "sk-who" }, s.helpers.map((x) => h("li", {}, face(x, 32), h("span", {}, h("b", {}, x.name), x.missing.length > 0 && h("small", { class: "ask-ink" }, "Stays without: " + x.missing.map(low).join("; "))), flip(x)))));
+    return h("section", { class: "part" }, h("h2", {}, "Who has it"), s.tried.state !== "tried" && can && h("p", { class: "mute small" }, "Try it first. Then you know what you switch on."), h("ul", { class: "sk-who" }, s.helpers.map((x) => h("li", {}, h("label", {}, face(x, 32), h("span", {}, h("b", {}, x.name), x.missing.length > 0 && h("small", { class: "ask-ink" }, "Stays without: " + x.missing.map(low).join("; "))), flip(x))))));
   }
 
   /* a change somebody proposes: what failed, why, and the rule. A person puts it in better words and says yes */
@@ -258,11 +258,10 @@
     const d = ROOMS.get(space).data, uses = d.uses[id] || [], offer = d.offer?.message_id === id, was = JSON.stringify([uses, offer, d.makes.includes(id)]); if (el.dataset.was === was) return; el.dataset.was = was; const again = () => { ROOMS.get(space).data && look(space); };
     const judge = (u, verdict, words_) => Co.act(async () => { const got = await post("/used/" + u.id, { verdict, words: words_ || "" }); if (got.proposal) Co.said("Noted. A lesson is ready for you to read", { text: "Read it", run: () => Co.go("skills/" + got.skill_id) }); again(); });
     const correct = (u) => Co.form({ title: "What had to be corrected?", intro: "Netie proposes a lesson from it. The skill changes only when you say yes.", ok: "Note it", fields: [{ name: "words", label: "In your own words", type: "area", max: 600, placeholder: "It took the price of last year" }], submit: async (f) => { await judge(u, "corrected", f.words); } });
-    const log = el.closest(".ms-log, .nt-log"), low_ = log && log.scrollHeight - log.scrollTop - log.clientHeight < 90;   /* who reads the newest line keeps reading it */
     el.replaceChildren(...[...uses.map((u) => h("p", { class: "sk-used" }, icon("skills"), h("span", {}, "Done with ", u.there ? link(u.title, "#/skills/" + u.skill_id) : h("b", {}, u.title), u.looked && !u.looked.problem ? `. ${u.looked.by.charAt(0).toUpperCase() + u.looked.by.slice(1)} looked at it: ${u.looked.passed} of ${u.looked.asked}` : u.needs_look ? h("em", {}, u.looked?.problem ? ". " + u.looked.problem : ". Nobody else checked it, and this skill asks for that") : ""),
       d.may_change && h("span", { class: "sk-used__b" }, h("button", { type: "button", class: "plain" + (u.verdict === "worked" ? " is-on" : ""), "aria-pressed": String(u.verdict === "worked"), onclick: () => judge(u, u.verdict === "worked" ? "" : "worked") }, "Worked"), h("button", { type: "button", class: "plain" + (u.verdict === "corrected" ? " is-on" : ""), "aria-pressed": String(u.verdict === "corrected"), onclick: () => u.verdict === "corrected" ? judge(u, "") : correct(u) }, "Had to be corrected")))),
       offer && h("p", { class: "sk-offer" }, h("span", {}, "You liked this kind of job twice. Keep it as a skill?"), btn("Show me", () => fromJob(space, id), { class: "btn--small" }), btn("No", () => Co.act(async () => { await post("/offer", { space_id: space, kind: d.offer.kind }); again(); }), { class: "btn--small btn--quiet" })),
-      !offer && !uses.length && d.makes.includes(id) && h("button", { type: "button", class: "sk-again", onclick: async (e) => { const b = e.currentTarget; b.disabled = true; b.lastChild.textContent = "Reading what was done"; await fromJob(space, id); b.disabled = false; b.lastChild.textContent = "Do it like this every time"; } }, icon("skills"), h("span", {}, "Do it like this every time"))].filter(Boolean)); if (low_) log.scrollTop = log.scrollHeight;
+      !offer && !uses.length && d.makes.includes(id) && h("button", { type: "button", class: "sk-again", onclick: async (e) => { const b = e.currentTarget; b.disabled = true; b.lastChild.textContent = "Reading what was done"; await fromJob(space, id); b.disabled = false; b.lastChild.textContent = "Do it like this every time"; } }, icon("skills"), h("span", {}, "Do it like this every time"))].filter(Boolean));
   }
   const fromJob = (space, id) => Co.act(async () => { const got = await post("/from-job", { space_id: space, message_id: id }); keepDraft({ ...got, from: "job" }); });
 
@@ -272,15 +271,15 @@
   }
 
   /* ---- "/" in a message box ---- */
-  const BOXES = '[data-k="ms-say"], [data-k="room-say"], [data-k="dock-say"], textarea[name="instruction"]'; let slash = null;
-  const spaceOf = (t) => { if (t.dataset.k === "ms-say") return Co.route().id; if (t.name === "instruction") return Co.route().page === "messages" ? Co.route().id.split("/")[0] : ""; const m = /^netie\/t\/(.+)$/.exec(Co.route().id); return t.dataset.k === "room-say" && m ? m[1] : "netie"; };
-  function shut() { slash?.el.remove(); if (slash) { slash.at.removeAttribute("aria-activedescendant"); slash = null; } }
+  const BOXES = '[data-k="ms-say"], [data-k="room-say"], [data-k="dock-say"], textarea[name="instruction"]'; let slash = null, asked = 0;
+  const spaceOf = (t) => { if (t.dataset.k === "ms-say") return Co.route().id.split("/")[0]; if (t.name === "instruction") return Co.route().page === "messages" ? Co.route().id.split("/")[0] : ""; const m = /^netie\/t\/([^/]+)/.exec(Co.route().id); return t.dataset.k === "room-say" && m ? m[1] : "netie"; };
+  function shut() { asked++; slash?.el.remove(); if (slash) { slash.at.removeAttribute("aria-activedescendant"); slash = null; } }   /* an answer that is still on its way opens nothing any more */
   async function offerSlash(t) {
-    const m = /^\/([a-z0-9-]*)$/i.exec(t.value); if (!m || t.selectionStart !== t.value.length) { shut(); return; } let got; try { got = await api(`/skills/find?q=${enc(m[1])}&space=${enc(spaceOf(t))}`); } catch { return; }
-    if (t.value !== m[0] || !t.isConnected) return; const items = got.items; shut(); if (!items.length) return;
-    const pick = (s) => { t.value = `/${s.slug} `; shut(); t.focus(); t.dispatchEvent(new Event("input", { bubbles: true })); };
-    const el = h("div", { class: "sk-slash glass", role: "listbox", id: "sk-slash", "aria-label": "Skills" }, items.map((s, i) => h("button", { type: "button", role: "option", id: "sk-slash-" + i, tabindex: "-1", "aria-selected": String(!i), class: s.on ? null : "is-out", onpointerdown: (e) => { e.preventDefault(); pick(s); } }, h("b", {}, s.title), h("small", {}, s.on ? s.what : "Not switched on here"), s.on && s.blanks.length > 0 && h("small", { class: "sk-slash__b" }, "Say: " + s.blanks.slice(0, 4).join(", ")))));
-    (t.closest("dialog") || document.body).append(el); const r = t.getBoundingClientRect(), up = r.top > innerHeight / 2; Object.assign(el.style, { left: Math.max(8, Math.min(r.left - 6, innerWidth - el.offsetWidth - 8)) + "px", top: (up ? Math.max(8, r.top - el.offsetHeight - 10) : r.bottom + 8) + "px" }); slash = { el, at: t, items, n: 0, pick }; t.setAttribute("aria-activedescendant", "sk-slash-0");
+    const m = /^\/([a-z0-9-]*)$/i.exec(t.value); if (!m || t.selectionStart !== t.value.length) { shut(); return; } const me = ++asked, word = m[1].toLowerCase(); let got; try { got = await api(`/skills/find?q=${enc(m[1])}&space=${enc(spaceOf(t))}`); } catch { return; }
+    if (me !== asked || t.value !== m[0] || !t.isConnected) return; const items = [...got.items, ...(Co.say?.can(t) || []).filter((x) => x.title.toLowerCase().split(" ").some((w) => w.startsWith(m[1].toLowerCase()))).map((x) => ({ ...x, on: true, blanks: [] }))]; shut();   /* and what this chat can do besides (co-say.js) */ if (!items.length) return;
+    const pick = (s) => { if (s.run) { shut(); s.run(); return; } t.value = `/${s.slug} `; shut(); t.focus(); t.dispatchEvent(new Event("input", { bubbles: true })); };
+    const el = h("div", { class: "sk-slash glass", role: "listbox", id: "sk-slash", "aria-label": "What this chat can do" }, items.map((s, i) => h("button", { type: "button", role: "option", id: "sk-slash-" + i, tabindex: "-1", "aria-selected": String(!i), class: s.on ? null : "is-out", onpointerdown: (e) => { e.preventDefault(); pick(s); } }, s.icon && icon(s.icon), h("b", {}, s.title), h("small", {}, s.on ? s.what : "Not switched on here"), s.on && s.blanks.length > 0 && h("small", { class: "sk-slash__b" }, "Say: " + s.blanks.slice(0, 4).join(", ")))));
+    (t.closest("dialog") || document.body).append(el); const r = t.getBoundingClientRect(), up = r.top > innerHeight / 2; Object.assign(el.style, { left: Math.max(8, Math.min(r.left - 6, innerWidth - el.offsetWidth - 8)) + "px", top: (up ? Math.max(8, r.top - el.offsetHeight - 10) : r.bottom + 8) + "px" }); slash = { el, at: t, items, n: 0, pick, word }; t.setAttribute("aria-activedescendant", "sk-slash-0");
   }
   document.addEventListener("input", (e) => { if (e.target.matches?.(BOXES)) offerSlash(e.target); });
   document.addEventListener("focusout", (e) => { if (slash?.at === e.target) setTimeout(() => { if (document.activeElement !== slash?.at) shut(); }, 120); });
@@ -288,7 +287,10 @@
   document.addEventListener("keydown", (e) => {
     if (!slash || e.target !== slash.at || e.isComposing) return; const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (step) { const all_ = [...slash.el.children]; all_[slash.n].setAttribute("aria-selected", "false"); slash.n = (slash.n + step + all_.length) % all_.length; all_[slash.n].setAttribute("aria-selected", "true"); all_[slash.n].scrollIntoView({ block: "nearest" }); slash.at.setAttribute("aria-activedescendant", "sk-slash-" + slash.n); }
-    else if (e.key === "Enter" || e.key === "Tab") slash.pick(slash.items[slash.n]); else if (e.key === "Escape") shut(); else return;
+    else if (e.key === "Enter" || e.key === "Tab") {
+      /* The list may still be the one of the first letters. Then it is what was typed since that counts. */
+      const word = slash.at.value.slice(1).toLowerCase(), one = word === slash.word ? slash.items[slash.n] : slash.items.find((x) => [x.slug || "", ...x.title.toLowerCase().split(" ")].some((w) => w.startsWith(word))); if (!one) { shut(); return; } slash.pick(one);
+    } else if (e.key === "Escape") shut(); else return;
     e.preventDefault(); e.stopPropagation();
   }, true);
 

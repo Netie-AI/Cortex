@@ -17,25 +17,29 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
 from CortexOS.crew import (
+    bells,
     bots,
     care_faults,
     check_routes,
     companies,
     hosts,
+    jobs,
     laptop_routes,
     netie_routes,
     pointer_bridge,
     pointer_hands,
+    private,
     signin,
     signin_routes,
+    ui_bundle,
     vault_client,
     vault_routes,
 )
-from CortexOS.crew.approvals import ApprovalBook
+from CortexOS.crew.approvals import ApprovalBook, RuleError
 from CortexOS.crew.belt import TicketLeaseLedger
 from CortexOS.crew.bots import RoutineLoop
 from CortexOS.crew.bots_routes import build_bots_router
@@ -63,7 +67,7 @@ CALLER_KEY_RULE = (
 _LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
 # The company pages: one script each, served beside app.js.
 COMPANY_PAGES = (
-    "links", "today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "bots", "netie", "schedule", "care", "trail", "film", "docs-edit", "docs", "mail", "vault", "calendar", "tables", "when", "web", "skills", "past", "laptop", "stock3d", "stock", "apps", "computers", "flows", "constructor", "check", "machines",
+    "bell", "links", "jobs", "jobs-page", "suite", "today", "customers", "deals", "tasks", "numbers", "setup", "activity", "find", "team", "say", "bots", "chat", "beside", "netie", "schedule", "care", "trail", "film", "docs-edit", "docs", "mail", "vault", "calendar", "tables", "when", "web", "skills", "past", "laptop", "stock3d", "stock", "apps", "computers", "flows", "constructor", "check", "machines", "billing", "bills", "demo", "day", "meetings", "menu", "data", "access", "pack", "lazy",
 )  # fmt: skip
 
 
@@ -138,6 +142,7 @@ class CrewApp:
         bridge: EngineBridge | None = None,
     ) -> None:
         self.settings = settings or load_settings()
+        private.close(self.settings.data_dir, whole=bots.customer_mode())
         from CortexOS.crew.keys import apply_saved
 
         apply_saved(self.settings.data_dir)
@@ -232,9 +237,11 @@ class CrewApp:
         from CortexOS.crew import github as github_mod
 
         # Off the GET /v1/belt path so Control's 1.5s proxy does not wait on gh.
-        self._fetch_warm = asyncio.create_task(
-            asyncio.to_thread(github_mod.warm_fetched, self.settings.data_dir)
-        )
+        # A customer's copy does not ask GitHub at all.
+        if not bots.customer_mode():
+            self._fetch_warm = asyncio.create_task(
+                asyncio.to_thread(github_mod.warm_fetched, self.settings.data_dir)
+            )
         # Last, once tools and MCP are up: a run a kill left in 'running'
         # continues from its last finished tool step (HARNESS-02).
         self.runtime.resume_interrupted()
@@ -271,6 +278,7 @@ class ProviderPin(BaseModel):
 class ConfirmIn(BaseModel):
     approved: bool = False
     takeover: bool = False
+    always: bool = False  # with approved: this helper need not ask about this kind of action again
 
 
 class ApprovalIn(BaseModel):
@@ -497,7 +505,7 @@ def build_router(crew: CrewApp) -> APIRouter:
 
     @router.get("/spaces")
     async def list_spaces() -> list[dict[str, Any]]:
-        return netie_routes.not_private(crew.store, crew.store.list_spaces())
+        return companies.of_open(crew.store, netie_routes.not_private(crew.store, crew.store.list_spaces()))
 
     @router.post("/spaces")
     async def create_space(body: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -521,6 +529,8 @@ def build_router(crew: CrewApp) -> APIRouter:
     async def archive_space(space_id: str) -> dict[str, Any]:
         netie_routes.keep_the_room(crew.store, space_id)
         crew.store.archive_space(space_id)
+        if (work := jobs.current()) is not None:
+            work.chat_gone(space_id)
         return {"ok": True}
 
     @router.get("/spaces/{space_id}/messages")
@@ -743,7 +753,7 @@ def build_router(crew: CrewApp) -> APIRouter:
         return facts_prove_mod.probe_live()
 
     @router.get("/spaces/{space_id}/events")
-    async def events(space_id: str, after: int = -1) -> StreamingResponse:
+    async def events(space_id: str, after: int = -1, since: int = -1) -> StreamingResponse:
         """Live events for one space, resumable by message seq.
 
         ``after`` is the highest seq the client already holds. On connect the
@@ -751,15 +761,24 @@ def build_router(crew: CrewApp) -> APIRouter:
         hole in the transcript. If the client then falls behind far enough for
         the bus to drop events it is sent ``resync`` and refetches, rather than
         being left with a silently incomplete transcript.
+
+        ``since`` is for a page that reads the whole chat anyway: when something
+        is newer than what it has read, it is sent ``resync`` once, and no message.
         """
+        # Other parts ring on the same bus under names of their own, such as every job of everybody. Those are not chats.
+        if crew.store.get_space(space_id) is None:
+            raise HTTPException(404, "unknown space")
 
         async def stream() -> AsyncIterator[str]:
             sub = crew.bus.subscribe(space_id)
             # No await between subscribe and the backlog read, so nothing can
             # land in the gap: an event is in the backlog or in the queue.
             backlog = crew.store.list_messages(space_id, after=after) if after >= 0 else []
+            newer = 0 <= since < crew.store.max_seq(space_id)
             try:
                 yield ": connected" + SSE_BREAK
+                if newer:
+                    yield crew.bus.sse("resync", {})
                 for msg in backlog:
                     yield crew.bus.sse("message", {"message": msg, "replay": True})
                 while True:
@@ -781,18 +800,36 @@ def build_router(crew: CrewApp) -> APIRouter:
         )
 
     @router.get("/confirms")
-    async def confirms(space_id: str) -> list[dict[str, Any]]:
-        return crew.store.pending_confirms(space_id)
+    async def confirms(space_id: str = "") -> list[dict[str, Any]]:
+        if space_id:
+            if not companies.is_open(crew.store, space_id):
+                raise HTTPException(409, companies.NOT_YOURS)
+            return crew.store.pending_confirms(space_id)
+        out: list[dict[str, Any]] = []
+        for space in companies.of_open(crew.store, crew.store.list_spaces()):
+            out.extend(crew.store.pending_confirms(space["id"]))
+        return out
 
     @router.post("/confirms/{confirm_id}")
     async def decide(confirm_id: str, body: ConfirmIn) -> dict[str, Any]:
+        held = crew.store.get_confirm(confirm_id)
+        if held is not None and not companies.is_open(crew.store, str(held["space_id"])):
+            raise HTTPException(409, companies.NOT_YOURS)
         if body.approved and bots.customer_mode() and pointer_hands.moving():
             raise HTTPException(409, "A helper is moving the mouse just now, so this press may not be yours. Press again when it has stopped.")
+        if body.approved and bots.customer_mode() and pointer_hands.busy(str((crew.store.get_confirm(confirm_id) or {}).get("space_id") or "")):
+            raise HTTPException(409, "A tool is still working in this room. Press again when it has finished.")
         if body.approved and not body.takeover and bots.customer_mode():
             laptop_routes.before_yes(crew, confirm_id)
-        row = crew.runtime.decide_confirm(
-            confirm_id, body.approved, takeover=body.takeover
-        )
+        if body.always and body.approved and not body.takeover and bots.customer_mode():
+            try:
+                row = crew.runtime.allow_always(confirm_id, netie_routes.person())
+            except RuleError as exc:  # nothing was allowed, not even this once
+                raise HTTPException(422, str(exc)) from None
+        else:
+            row = crew.runtime.decide_confirm(
+                confirm_id, body.approved, takeover=body.takeover
+            )
         if row is None:
             raise HTTPException(404, "unknown confirm")
         return {"ok": True, "confirm": row, "approvals": crew.approvals.snapshot()}
@@ -832,6 +869,8 @@ def build_router(crew: CrewApp) -> APIRouter:
             mention_targets,
         )
 
+        if space_id and not companies.is_open(crew.store, space_id):
+            raise HTTPException(409, companies.NOT_YOURS)
         skills_dir = crew.settings.data_dir / "skills"
         cmds = bots.fit_commands(catalog(skills_dir))
         agents = crew.store.list_agents(space_id) if space_id else []
@@ -933,6 +972,8 @@ def build_router(crew: CrewApp) -> APIRouter:
         if not (body.text or "").strip():
             raise HTTPException(400, "paste exported chat text")
         result = ingest(crew.store, body.title, body.text)
+        if bots.customer_mode():
+            companies.stamp_chats(crew.store, companies.current())
         crew.runtime.ensure_manager(result["space"]["id"])
         return result
 
@@ -943,12 +984,16 @@ def build_router(crew: CrewApp) -> APIRouter:
         if not (body.text or "").strip():
             raise HTTPException(400, "paste an .eml or the email text")
         result = ingest_mail(crew.store, body.text, body.title)
+        if bots.customer_mode():
+            companies.stamp_chats(crew.store, companies.current())
         crew.runtime.ensure_manager(result["space"]["id"])
         return result
 
     @router.get("/search")
     async def search(q: str = "") -> list[dict[str, Any]]:
-        return netie_routes.not_private(crew.store, crew.store.search(q), "space_id")
+        return companies.of_open(
+            crew.store, netie_routes.not_private(crew.store, crew.store.search(q), "space_id"), "space_id"
+        )
 
     @router.post("/computer")
     async def computer_host(body: ComputerIn) -> dict[str, Any]:
@@ -1004,13 +1049,13 @@ def build_router(crew: CrewApp) -> APIRouter:
     async def ingest_dropped() -> dict[str, Any]:
         from CortexOS.crew.import_chats import ingest_readable
 
-        roots = [
-            crew.settings.data_dir / "imports",
-            crew.settings.data_dir / "drops",
-        ]
-        return ingest_readable(
-            crew.store, roots, skills_dir=crew.settings.data_dir / "skills"
+        own = companies.folder(crew.settings.data_dir, companies.current())
+        result = ingest_readable(
+            crew.store, [own / "imports", own / "drops"], skills_dir=own / "skills"
         )
+        if bots.customer_mode():
+            companies.stamp_chats(crew.store, companies.current())
+        return result
 
     @router.get("/assign")
     async def assign_catalog() -> dict[str, Any]:
@@ -1192,6 +1237,8 @@ def build_router(crew: CrewApp) -> APIRouter:
         """Local /assign bind. Does not write CLAIMS.json. Does not seat Ticket Runner."""
         if crew.store.get_space(body.space_id) is None:
             raise HTTPException(404, "unknown space")
+        if not companies.is_open(crew.store, body.space_id):
+            raise HTTPException(409, companies.NOT_YOURS)
         rest = f"{body.spec.strip()} | {body.name.strip() or 'Ticket'}"
         text, args = await crew.runtime._assign_issue_slash(body.space_id, rest)
         if text.startswith("DENIED"):
@@ -1234,6 +1281,8 @@ def build_router(crew: CrewApp) -> APIRouter:
 
         if crew.store.get_space(body.space_id) is None:
             raise HTTPException(404, "unknown space")
+        if not companies.is_open(crew.store, body.space_id):
+            raise HTTPException(409, companies.NOT_YOURS)
         rest = f"{body.spec.strip()} | {body.name.strip()} | {body.verify.strip()}"
         text, args = await crew.runtime._build_issue_slash(body.space_id, rest)
         if text.startswith("DENIED"):
@@ -1255,6 +1304,8 @@ def build_router(crew: CrewApp) -> APIRouter:
 
         if crew.store.get_space(body.space_id) is None:
             raise HTTPException(404, "unknown space")
+        if not companies.is_open(crew.store, body.space_id):
+            raise HTTPException(409, companies.NOT_YOURS)
         limit = max(1, min(scale_mod.MAX_SCALE_LIMIT, int(body.limit)))
         rest = str(limit)
         if body.names.strip():
@@ -1419,13 +1470,18 @@ def create_app(
     tokens = crew.settings.ui_dir / "tokens.css"
     manifest = crew.settings.ui_dir / "appshell.webmanifest"
 
-    @app.get("/")
-    async def root() -> Any:
+    @app.get("/desk")
+    async def desk() -> Any:
+        """The operator's desk. In customer mode this is its address: the plain one opens the app."""
         if index.is_file():
             return FileResponse(index)
         return JSONResponse(
             {"ok": False, "detail": "UI file missing (CortexOS/crew/ui/index.html)"}, 503
         )
+
+    @app.get("/")
+    async def root() -> Any:
+        return RedirectResponse("/app", 303, {"Cache-Control": "no-store"}) if bots.customer_mode() else await desk()
 
     @app.get("/crew.css")
     async def crew_css() -> Any:
@@ -1461,20 +1517,24 @@ def create_app(
                 },
             )
 
+    ui_bundle.install(app, crew.settings.ui_dir)  # before the single files: the first route that matches answers
     customer_file("app.html", "text/html")
     customer_file("app.webmanifest", "application/manifest+json")
+    customer_file("sw.js", "text/javascript")
     customer_file("look.css", "text/css")
     customer_file("app.css", "text/css")
     customer_file("app.js", "text/javascript")
     customer_file("shell.js", "text/javascript")
     customer_file("company.css", "text/css")
-    for style in ("co-team", "co-bots", "co-netie", "co-schedule", "co-care", "co-trail", "co-film", "co-docs", "co-mail", "co-vault", "co-calendar", "co-tables", "co-web", "co-skills", "co-past", "co-laptop", "co-stock", "co-apps", "co-computers", "co-flows", "co-constructor", "co-links", "co-check", "co-machines"):
+    for style in ("co-jobs", "co-suite", "co-team", "co-say", "co-bots", "co-netie", "co-schedule", "co-care", "co-trail", "co-film", "co-docs", "co-mail", "co-vault", "co-calendar", "co-tables", "co-web", "co-skills", "co-past", "co-laptop", "co-stock", "co-apps", "co-computers", "co-flows", "co-constructor", "co-links", "co-check", "co-machines", "co-billing", "co-bills", "co-meetings", "co-data", "co-menu"):
         customer_file(f"{style}.css", "text/css")
     for page in ("company", *(f"co-{p}" for p in COMPANY_PAGES)):
         customer_file(f"{page}.js", "text/javascript")
     for icon in ("icon-180.png", "icon-192.png", "icon-512.png"):
         customer_file(f"art/{icon}", "image/png")
     customer_file("art/favicon.ico", "image/x-icon")
+    for font in signin.FONTS:  # the one typeface, from this server: the page policy is default-src 'self'
+        customer_file(font.lstrip("/"), "font/woff2")
 
     @app.get("/stolen.css")
     async def stolen_css() -> Any:
@@ -1484,7 +1544,10 @@ def create_app(
             410,
         )
 
+    ui_bundle.install_pack(app)
+    bells.install(app)
     vault_routes.install(app, crew)
+    app.add_middleware(ui_bundle.Compress)  # inside the gate: what it trims it gets unpacked, and packs itself
     signin_routes.install(app, crew)  # last, so sign-in stands in front of everything above
     return app
 
@@ -1506,7 +1569,11 @@ def main() -> None:
     port = args.port or settings.port
     # With sign-in on, only CREW_TRUSTED_PROXY says whose forwarded headers count.
     proxied = not signin.enabled()
-    uvicorn.run(create_app(settings), host=args.host, port=port, log_level="info", proxy_headers=proxied)
+    app = create_app(settings)
+    from CortexOS.crew import llm
+
+    llm.warm()  # before the port opens, so the app is not healthy while it cannot answer
+    uvicorn.run(app, host=args.host, port=port, log_level="info", proxy_headers=proxied)
 
 
 if __name__ == "__main__":

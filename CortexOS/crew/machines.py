@@ -42,6 +42,7 @@ FILE = "machines.db"
 TIMEOUT_S = 20
 MAX_REPLY = 8 * 1024 * 1024
 FRESH_S = 8.0  # one look serves everybody who asks within it
+LAST_S = 900.0  # Home shows a look this old while a new one is on its way
 AGAIN_S = 20.0  # and a source that failed is left alone for this long
 COPY_S = 120  # a source that was asked longer ago than this is a copy
 MOST = 500  # machines
@@ -309,6 +310,7 @@ class Machines:
         self._look: Look | None = None
         self._why: MachineError | None = None
         self._tried = 0.0
+        self._looking = threading.Lock()
         self._of = ""
         self._turn = threading.Lock()
         with self.db() as db:
@@ -380,6 +382,28 @@ class Machines:
             finally:
                 self._tried = time.monotonic()
             return self._look
+
+    def last(self) -> tuple[Look | None, bool]:
+        """The last look and whether it is a fresh one, without a wait. If it is not, a new look starts by itself."""
+        mine = self._of == os.environ.get("CREW_DMS_SPACE", "")
+        since = time.monotonic() - self._tried
+        if mine and since < FRESH_S and (self._look or self._why):
+            return self._look, True
+        if not self._looking.locked():
+            threading.Thread(target=self._look_by_itself, name="machines-look", daemon=True).start()
+        return (self._look if mine and since < LAST_S else None), False
+
+    def _look_by_itself(self) -> None:
+        if not self._looking.acquire(blocking=False):
+            return
+        try:
+            self.look()
+        except MachineError:
+            pass  # kept in ``_why`` and said to whoever opens the page
+        except Exception:  # noqa: BLE001 - nobody waits for this thread
+            log.exception("machines: the look in the background failed")
+        finally:
+            self._looking.release()
 
     def forget(self) -> None:
         with self._turn:
@@ -501,10 +525,10 @@ class Machines:
             raise MachineError("There is no such machine any more.", 404)
         return row
 
-    def view(self) -> dict[str, Any]:
+    def view(self, *, last: Look | None = None) -> dict[str, Any]:
         """Everything the floor shows: each machine with how it stands now, in words, the ones that need somebody first."""
         try:
-            look = self.look()
+            look = last or self.look()
         except NotThere as exc:
             return {"state": "none", "said": str(exc), "machines": [], "made_up": False}
         except MachineError as exc:
@@ -512,6 +536,9 @@ class Machines:
         now = self.clock()
         today = now.astimezone(bots.zone(bots.DEFAULT_TZ)).date()
         about, waits = (self.about(), self._waits(today)) if not self.setting("try") else (_sample_about(), _sample_waits(look, today))
+        if not _may_see_money():  # a deal is money, and so is what an hour costs: neither goes into a card or the summary
+            about = {k: {**a, "cost": "", "currency": ""} for k, a in about.items()}
+            waits = {k: [_unpriced(t) for t in things if t["kind"] != "deal"] for k, things in waits.items()}
         signals: dict[str, list[dict[str, Any]]] = {}
         for s in sorted(look.signals, key=lambda s: (_float(s.get("nth")) or 0, str(s.get("label")))):  # as in the sheet
             signals.setdefault(str(s.get("machine_id")), []).append(s)
@@ -544,7 +571,7 @@ class Machines:
             "news": _news(s), "age": None if s.age is None else round(s.age, 1), "quiet": _float(m.get("quiet_after_s")) or 60.0, "news_at": s.news_at.isoformat() if s.news_at else "", "since": s.since.isoformat() if s.since else "", "signals": shown, "today": _today(now_day), "place": (about or {}).get("place", ""), "time_zone": str(m.get("time_zone") or ""),
         }  # fmt: skip
 
-    def one(self, machine: str) -> dict[str, Any]:
+    def one(self, machine: str, *, all_stops: bool = False) -> dict[str, Any]:
         """One machine: its card, how it stood, each stop with its reason, and the readings of the last day."""
         whole = self.view()
         card = next((c for c in whole["machines"] if c["id"] == machine), None)
@@ -552,23 +579,29 @@ class Machines:
             raise MachineError("There is no such machine any more." if whole["state"] == "ready" else whole["said"], 404 if whole["state"] != "away" else 502)
         now, sample = self.clock(), self.made_up()
         rows = (lambda view: sample.rows(view, now, machine)) if sample else (lambda view: self.source.rows(view, machine))
-        out: dict[str, Any] = {**whole, "machines": None, "machine": card, "stops": [], "stretches": [], "days": [], "charts": [], "missing": ""}
+        out: dict[str, Any] = {**whole, "machines": None, "machine": card, "stops": [], "stretches": [], "days": [], "charts": [], "week": None, "missing": ""}
         about = self.about().get(machine) if not sample else _sample_about().get(machine)
+        if about and not _may_see_money():  # before anything is worked out from it: the week has a cost of its own
+            about = {**about, "cost": "", "currency": ""}
         out["about"] = {k: (about or {}).get(k, [] if k == "days" else "") for k in ("cost", "currency", "from_at", "to_at", "days", "place")} | {"version": (about or {}).get("version", 0), "by": (about or {}).get("by", "")}
+        if not _may_see_money():
+            del out["about"]["cost"], out["about"]["currency"]
         out["about"]["place_code"] = _places().get(out["about"]["place"], "") if out["about"]["place"] else ""
         row = next((m for m in (self._look.machines if self._look else []) if m["machine_id"] == machine), {})
         out["renamed"] = {"from": clean(row.get("called_before"), 80), "at": str(row.get("renamed_at") or "")} if row.get("called_before") else None
+        out["days"] = [{"day": str(d.get("day"))[:10], **(_today(d) or {})} for d in (self._look.days if self._look else []) if d.get("machine_id") == machine][:14]
         try:
             stops, states, today = rows("machine_stops"), rows("machine_states"), rows("machine_today")
         except MachineError as exc:
             out["missing"] = f"{exc} The history is not shown."
+            out["week"] = _week(out["days"], None, about, row, now)
             return out
         stops.sort(key=lambda x: str(x.get("stopped_at")), reverse=True)
-        out["stops"] = [_stop(x, now) for x in stops[:SHOW_STOPS] if _when(x.get("stopped_at"))]
+        out["week"] = _week(out["days"], stops, about, row, now)
+        out["stops"] = [_stop(x, now) for x in (stops if all_stops else stops[:SHOW_STOPS]) if _when(x.get("stopped_at"))]
         out["stops_total"] = len(stops)
         first = now - timedelta(hours=24)
         out["stretches"] = [{"state": str(x.get("state")), "from": a.isoformat(), "to": b.isoformat()} for x in states if (a := _when(x.get("from_at"))) and (b := _when(x.get("to_at"))) and b > first]
-        out["days"] = [{"day": str(d.get("day"))[:10], **(_today(d) or {})} for d in (self._look.days if self._look else []) if d.get("machine_id") == machine][:14]
         points: dict[str, list[list[Any]]] = {}
         for p in today:
             at, v, low, high = _when(p.get("five_minutes")), _float(p.get("average")), _float(p.get("lowest")), _float(p.get("highest"))
@@ -703,10 +736,70 @@ def _cost(about: Mapping[str, Any] | None, s: Stand) -> str:
     """Only when a person said what an hour costs, and never for hours in which it is meant to stand."""
     if not about or not about["cost"] or s.off_hours or s.lasts < 60:
         return ""
+    so_far = Decimal(about["cost"]) * Decimal(int(s.lasts)) / 3600
+    return f"About {_sign(about['currency'])} {so_far:,.0f} so far, at {_an_hour(about)}."
+
+
+def _sign(currency: str) -> str:
+    return {"MYR": "RM", "SGD": "S$", "USD": "US$"}.get(currency, currency)
+
+
+def _an_hour(about: Mapping[str, Any]) -> str:
     rate = Decimal(about["cost"])
-    sign = {"MYR": "RM", "SGD": "S$", "USD": "US$"}.get(about["currency"], about["currency"])
-    so_far = rate * Decimal(int(s.lasts)) / 3600
-    return f"About {sign} {so_far:,.0f} so far, at {sign} {rate:,.{0 if rate == rate.to_integral_value() else 2}f} an hour."
+    return f"{_sign(about['currency'])} {rate:,.{0 if rate == rate.to_integral_value() else 2}f} an hour"
+
+
+def _clock_words(seconds: float) -> str:
+    """7 h 02 min"""
+    m = int(seconds) // 60
+    return f"{m // 60} h {m % 60:02d} min" if m >= 60 else f"{m} min"
+
+
+def _in_hours(stops: list[dict[str, Any]], about: Mapping[str, Any], zone: Any, first: date, now: datetime) -> float:
+    """Seconds of standing still since ``first`` that fall inside the hours it is meant to run."""
+    shifts = []
+    day_ = first - timedelta(days=1)  # one that began the evening before may end after midnight
+    while day_ <= now.astimezone(zone).date():
+        a = datetime(day_.year, day_.month, day_.day, int(about["from_at"][:2]), int(about["from_at"][3:]), tzinfo=zone)
+        b = a.replace(hour=int(about["to_at"][:2]), minute=int(about["to_at"][3:]))
+        if day_.weekday() in (about["days"] or range(7)):
+            shifts.append((a, b if b > a else b + timedelta(days=1)))
+        day_ += timedelta(days=1)
+    begin = datetime(first.year, first.month, first.day, tzinfo=zone)
+    total = 0.0
+    for x in stops:
+        a, b = _when(x.get("stopped_at")), _when(x.get("ended_at")) or _when(x.get("known_until"))
+        if a is None:
+            continue
+        b = b or a + timedelta(seconds=_float(x.get("seconds")) or 0)
+        total += sum(max(0.0, (min(b, y, now) - max(a, s, begin)).total_seconds()) for s, y in shifts)
+    return total
+
+
+def _week(days: list[dict[str, Any]], stops: list[dict[str, Any]] | None, about: Mapping[str, Any] | None, row: Mapping[str, Any], now: datetime) -> dict[str, Any] | None:
+    """Today and the six days before it: how long it stood still, and what that cost when a person said what an hour costs.
+
+    The money is under the key ``cost``, which the gate takes out for a person without Money (access.py).
+    """
+    zone = _zone(row)
+    today = now.astimezone(zone).date()
+    first = today - timedelta(days=6)
+    seen = [d for d in days if first.isoformat() <= d["day"] <= today.isoformat()]
+    if not seen:
+        return None
+    still = sum(d.get("stopped_s") or 0 for d in seen)
+    out = {"from": min(d["day"] for d in seen), "to": today.isoformat(), "stopped_s": still, "lasted": _clock_words(still) if still else "no stop", "stops": sum(d.get("stops") or 0 for d in seen)}
+    if not (about and about["cost"]) or not still:
+        return out
+    costed, only = float(still), ""
+    if about["from_at"]:
+        if stops is None:  # which of it was inside working hours is not known without the stops
+            return out
+        costed = _in_hours(stops, about, zone, first, now)
+        only = f" for the {_clock_words(costed)} inside its working hours"
+    money = Decimal(about["cost"]) * Decimal(int(costed)) / 3600
+    out["cost"] = f"About {_sign(about['currency'])} {money:,.0f}{only} at {_an_hour(about)}."
+    return out
 
 
 def _summary(cards: list[dict[str, Any]], feed: Mapping[str, Any]) -> str:
@@ -790,6 +883,22 @@ def _open_work(today: date, kinds: Iterable[str]) -> dict[tuple[str, str], dict[
         except (stock.StockError, sqlite3.Error, OSError) as exc:
             log.info("machines: the warehouse cannot be read: %s", type(exc).__name__)
     return out
+
+
+def _may_see_money() -> bool:
+    """Whoever asks may see amounts. Nobody signed in: sign-in is off, or the program asks for itself."""
+    from CortexOS.crew import signin
+
+    person = signin.current()
+    return person is None or person.money
+
+
+def _unpriced(thing: Mapping[str, Any]) -> dict[str, Any]:
+    """A task or an order that waits, for who has no Money: the amounts in its words covered, and no way into Warehouse."""
+    from CortexOS.crew import access
+
+    name, said = access._words(str(thing["name"])), access._words(str(thing["said"]))
+    return {**thing, "name": name, "said": said, "go": "" if thing["kind"] == "order" else thing["go"]}
 
 
 def _places() -> dict[str, str]:

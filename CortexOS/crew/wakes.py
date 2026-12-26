@@ -146,7 +146,10 @@ def conveyor(
             if not spec or spec in claimed or row.get("seated"):
                 continue
             items.append(_fetched_item(row))
+    from CortexOS.crew import companies
+
     spaces = [s for s in store.list_spaces() if not hidden(s["id"])]  # a private thread is nobody else's to count
+    spaces = companies.of_open(store, spaces)
     confirms: list[dict[str, Any]] = []
     agents: list[dict[str, Any]] = []
     for space in spaces:

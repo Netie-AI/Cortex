@@ -78,7 +78,7 @@ class Office:
 @pytest.fixture()
 def office(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Office]:
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
-    monkeypatch.delenv("CREW_SIGNIN", raising=False)
+    monkeypatch.setenv("CREW_SIGNIN", "0")
     monkeypatch.delenv("CREW_DMS_SPACE", raising=False)
     for module, name in ((company, "_store"), (activity, "_log"), (tables_store, "_CURRENT"), (docs_store, "_CURRENT"), (find_index, "_CURRENT"), (outputs, "_CURRENT"), (netie_brain, "_root")):
         monkeypatch.setattr(module, name, None)

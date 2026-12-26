@@ -1,4 +1,4 @@
-"""The joined app in a real browser, on the real server and an invented company. Skipped where there is no Chromium."""
+"""The joined app in a real browser (playwright), on the real server and an invented company. Skipped where there is no Chromium."""
 
 from __future__ import annotations
 
@@ -22,8 +22,9 @@ pytest_plugins = ["tests.test_crew.conftest"]
 
 @pytest.fixture()
 def live(tmp_path: Path, crew_env: None, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[World, str]]:
-    for name in ("CREW_DMS_SPACE", "CREW_DMS_URL", "CREW_DECK_URL", "CREW_ROUTINES", "CREW_SIGNIN", "CREW_MANY_COMPANIES"):
+    for name in ("CREW_DMS_SPACE", "CREW_DMS_URL", "CREW_DECK_URL", "CREW_ROUTINES", "CREW_MANY_COMPANIES"):
         monkeypatch.setenv(name, "")
+    monkeypatch.setenv("CREW_SIGNIN", "0")
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
     w = World(tmp_path / "c")
     with socket.socket() as s:
@@ -60,8 +61,8 @@ def test_today_says_how_many_there_are_and_a_missing_figure_is_called_missing(br
     company_app._views.kept.clear()
     page, wrong = _page(browser, app + "#/today")
     page.wait_for_selector(".q__b")
-    assert "230 things need you" in page.locator(".brief").inner_text() and page.locator(".q__b").count() == 200
-    assert "The first 200 of 230 late. See them all" in page.locator(".q__cut").inner_text()
+    assert "230 to review" in page.locator(".brief").inner_text() and page.locator(".q__b").count() == 200
+    assert "The first 200 of 230 late. See all" in page.locator(".q__cut").inner_text()
     _until(page, "document.querySelector('#railToday').textContent === '99+' && document.querySelector('#railToday').getAttribute('aria-label') === '230 need you'")
     page.wait_for_selector(".fig__v")
     _until(page, "document.querySelector('.figs').innerText.includes('Missing')")

@@ -761,7 +761,7 @@ def run_tool(name: str, args: Mapping[str, Any], who: str) -> str:
         if name == "where_is":
             return where(str(args.get("about") or ""), trail._room.get())
         if outputs.PRIVATE_TO.get() and signin.enabled():
-            return "DENIED: a job is seen by the whole company, and this is a private thread. Ask for it in the company room."
+            return "DENIED: a job is seen by the whole company, and this is a private thread. Ask for it in the company room, called Everyone in Chat."
         shape = str(args.get("shape") or "16:9")
         if name == "make_video":
             if args.get("file_id") and not outputs.current().seen_by((re.search(r"[0-9a-f]{32}", str(args["file_id"])) or [""])[0], outputs.giver()):

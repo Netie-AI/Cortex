@@ -359,6 +359,41 @@ def test_the_job_pauses_at_its_token_limit_and_asks(rooms: Any, monkeypatch: pyt
     assert v["job"]["state"] == "done" and v["job"]["token_limit"] > limit
 
 
+def asked(room: Any, who: str) -> int:
+    return sum(name == who for name, _ in room.model.calls)
+
+
+def heard(room: Any, who: str) -> str:
+    """What this helper read last, tools and all."""
+    return json.dumps([m for name, m in room.model.calls if name == who][-1], default=str)
+
+
+def test_a_helper_that_answers_in_words_is_told_once_and_then_believed(rooms: Any) -> None:
+    """It was told to use its tool again and again, a call for every step it had left, and whoever asked waited a minute and a half for
+    words that were there all the time. And the lead got those words, and not the report from before the question."""
+    room = rooms({
+        "lead": [[spawn("Asker", "ask", ""), spawn("Other", "work", "")], call("wait_for_replies"), "Both are done."],
+        "Other": [(6, "The report: 140 pallets."), "Tiles went 26% faster.", "Tiles went 26% faster."],
+        "Asker": [call("ask_agent", name="Other", question="Did tiles go faster?"), "Thank you."],
+    }, slow=0.05)  # fmt: skip
+    room.ask()
+    v = room.until(done)
+    assert "Other answered: Tiles went 26% faster." in heard(room, "Asker") and asked(room, "Other") == 3
+    told = [t["text"] for t in v["talk"] if t["from"] == "Other" and t["to"] == "Month End"]
+    assert told == ["The report: 140 pallets."] and v["job"]["state"] == "done"
+
+
+def test_whoever_asked_goes_on_when_the_other_ends_without_an_answer(rooms: Any) -> None:
+    room = rooms({
+        "lead": [[spawn("Asker", "ask", ""), spawn("Other", "work", "")], call("wait_for_replies"), "Both are done."],
+        "Other": [(6, call("ws_ls")), call("finish", summary="I am done.")],
+        "Asker": [call("ask_agent", name="Other", question="Well?"), "Then without it."],
+    }, slow=0.05)  # fmt: skip
+    room.ask()
+    v = room.until(done)
+    assert "no answer: it has finished" in heard(room, "Asker") and v["job"]["state"] == "done"
+
+
 @pytest.mark.parametrize("limit", ["tokens", "calls"])
 def test_mail_at_the_limit_does_not_wake_a_helper_for_ever(rooms: Any, monkeypatch: pytest.MonkeyPatch, limit: str) -> None:
     """Broke once: a question lay in the box of a helper that had to stop. It woke, stopped, and
@@ -439,6 +474,7 @@ def test_in_the_browser_markup_is_text_and_reading_back_does_not_jump(page: Any)
     page.hover(".talk__log")
     page.mouse.wheel(0, -20000)
     page.wait_for_selector(".talk__more:not([hidden])")
+    page.wait_for_function("() => document.querySelector('.talk__log').scrollTop === 0")  # a wheel glides there, and new lines come meanwhile
     page.wait_for_selector(f".talk__l:nth-child({page.locator('.talk__l').count() + 2})")
     assert page.eval_on_selector(".talk__log", "e => e.scrollTop") == 0
     assert "new" in page.inner_text(".talk__more")

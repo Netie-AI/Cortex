@@ -48,7 +48,7 @@
 
     /* ---- live ---- */
     start() {
-      this.bell = new EventSource(`/crew/spaces/${encodeURIComponent(this.space)}/events`);
+      this.bell = Co.stream(`/crew/spaces/${encodeURIComponent(this.space)}/events`);
       for (const name of ["message", "agent", "confirm", "run", "resync", "open"]) this.bell.addEventListener(name, () => this.soon());
       this.beat = setInterval(() => this.tick(), 1000);
       this.size = new ResizeObserver(() => this.draw()); this.size.observe(this.lanes);
@@ -198,8 +198,8 @@
     grow() { this.say.style.height = "auto"; this.say.style.height = Math.min(this.say.scrollHeight + 2, 130) + "px"; }
     pick(id) { this.tab("talk"); this.who.value = choice[this.space] = id; this.hint(); this.say.focus(); }
     async post() {
-      const words = this.say.value.trim(), id = this.who.value; if (!words || !id || this.send.disabled) return; this.send.disabled = true;
-      await Co.act(async () => { await api(`${this.at}/${encodeURIComponent(id)}/say`, { json: { text: words } }); this.say.value = ""; this.grow(); this.follow(); await this.load(); });
+      const words = this.say.value.trim(), id = this.who.value; if (!words || !id || this.send.disabled) return; this.send.disabled = true; const back = Co.sent(this.say);
+      await Co.act(async () => { try { await api(`${this.at}/${encodeURIComponent(id)}/say`, { json: { text: words } }); } catch (x) { back(); throw x; } this.follow(); await this.load(); });
       this.send.disabled = false; this.say.focus();
     }
     async stopJob() { this.stop.disabled = true; await Co.act(async () => { await api(`${this.at}/${encodeURIComponent(this.view.lead.id)}/stop`, { json: {} }); Co.said("The job was stopped. Saved files stay."); }); this.stop.disabled = false; this.soon(); }

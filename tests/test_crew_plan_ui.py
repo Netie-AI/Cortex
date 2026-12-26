@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import socket
@@ -73,8 +74,15 @@ def _open(browser: Any, base: str, view: str, wide: int = 1440, **more: Any) -> 
 
 
 def _mid(page: Any, selector: str) -> tuple[float, float]:
-    r = page.locator(selector).first.bounding_box()
-    return r["x"] + r["width"] / 2, r["y"] + r["height"] / 2
+    """The middle of it once it stands still. Asked in one step: the drawing is made anew while the panel beside it opens, and a
+    piece that was found can be gone before it is measured."""
+    ask = f"(() => {{ const r = document.querySelector({json.dumps(selector)})?.getBoundingClientRect(); return r?.width ? [r.x + r.width / 2, r.y + r.height / 2] : null; }})()"
+    end, was = time.monotonic() + 8, None
+    while (at := page.evaluate(ask)) is None or at != was:
+        assert time.monotonic() < end, selector
+        was = at
+        time.sleep(0.1)
+    return at[0], at[1]
 
 
 def _drag(page: Any, a: tuple[float, float], b: tuple[float, float]) -> None:
@@ -110,7 +118,7 @@ def test_days_are_tried_kept_and_taken_back(browser: Any, serve: str) -> None:
     day = page.evaluate("Co.planState.day")
     x, y = end["x"] + 5, end["y"] + 12
     _drag(page, (x, y), (x + day * 7, y))
-    assert re.search(r"This moves the finish from \d+ Jan( \d+)? to \d+ (Jan|Feb)", _bar(page))
+    assert re.search(r"This moves the finish from \d+ [A-Z][a-z]{2}( \d+)? to \d+ [A-Z][a-z]{2}( \d+)?\.", _bar(page))
     assert page.locator(".pl-b__ghost").count() > 1 and _finish(page) == before
     page.keyboard.press("Escape")
     page.wait_for_selector(".pl-try", state="hidden")
@@ -146,16 +154,18 @@ def test_a_link_is_drawn_from_edge_to_edge_and_a_loop_is_named(browser: Any, ser
     seed()
     page, wrong = _open(browser, serve, "network")
     page.keyboard.press("0")
-    page.locator('[data-id="T-9"] .pl-n__b').click(force=True)
+    # Pressed as the box and not by force: it waits until the drawing stands still and the box is what the press lands on.
+    page.locator('.pl-n[data-id="T-9"]').click()
     page.wait_for_selector('[data-id="T-9"] .pl-n__hit')
-    aim = page.locator('[data-id="T-8"] .pl-n__b').bounding_box()
-    _drag(page, _mid(page, '[data-id="T-9"] .pl-n__hit[data-side="F"]'), (aim["x"] + 6, aim["y"] + aim["height"] / 2))
+    start = _mid(page, '[data-id="T-9"] .pl-n__hit[data-side="F"]')  # the drawing is made again for the side panel, and from here on it stands
+    aim = page.evaluate("document.querySelector('[data-id=\"T-8\"] .pl-n__b').getBoundingClientRect().toJSON()")
+    _drag(page, start, (aim["x"] + 6, aim["y"] + aim["height"] / 2))
     _bar(page)
     assert page.evaluate("Co.planState.edits.get('T-8').links.at(-1)") == {"task": "T-9", "type": "FS", "lag": 0}
     page.keyboard.press("Escape")
     page.wait_for_selector(".pl-try", state="hidden")
     # The other way round, by keyboard and the side panel: walls before the floor is a loop.
-    page.locator('[data-id="T-4"] .pl-n__b').click(force=True)
+    page.locator('.pl-n[data-id="T-4"]').click()
     box = page.get_by_label("Add a task it waits for")
     box.fill("T-10")
     box.press("Enter")

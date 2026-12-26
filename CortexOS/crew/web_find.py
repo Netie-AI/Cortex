@@ -652,11 +652,11 @@ def marked(data: Mapping[str, Any]) -> str:
 
 def by_here(who: str) -> By:
     """For whom a helper's tool runs now."""
-    from CortexOS.crew import shared, vault_client
+    from CortexOS.crew import shared, trail, vault_client
     from CortexOS.crew.netie_brain import HERE
 
     helper = who if who.startswith("helper:") else f"helper:{who or 'Netie'}"[:80]
-    return By(helper, shared.owner_here(), HERE.get() or "", vault_client.ASKING.get())
+    return By(helper, shared.owner_here(), trail._room.get() or HERE.get() or "", vault_client.ASKING.get())
 
 
 def run_tool(name: str, args: Any, who: str, by: By | None = None) -> str:
@@ -703,6 +703,17 @@ def asked(ask: Mapping[str, Any]) -> str:
         f"ASKED: this holds {kinds}, so nothing went out. The person sees it on the Online page and on Home, and says yes or no there. Do not try other words for the same thing. "
         "Go on with what does not need it, or finish with one short line. What they pressed comes as their next message."
     )
+
+
+def wants(kind: str) -> str:
+    """After "Ann wants to": what would go out."""
+    return {"search": "search for this", "page": "open this address", "collect": "go through this website", "research": "research this"}.get(kind, "send this out") + " on the internet"
+
+
+def holds(hits: Iterable[Mapping[str, str]]) -> list[str]:
+    """Why a person is asked first, a line for each thing."""
+    said = {"secret": "{}. It is not sent, whatever you press.", "long": "It is long and nobody typed it, so it could carry something away."}
+    return [said[h["kind"]].format(h["text"]) if h["kind"] in said else f"{h['text']}: {KINDS.get(h['kind'], 'something of yours')}" for h in hits]
 
 
 def _whole(value: Any) -> int:

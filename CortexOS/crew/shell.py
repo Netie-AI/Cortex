@@ -135,6 +135,8 @@ def laptop_env() -> dict[str, str]:
 
 
 def _run_local(argv: list[str], timeout: float = 20.0, cwd: str | None = None) -> subprocess.CompletedProcess[str]:
+    if os.environ.get("CREW_AUDIENCE", "").strip().lower() == "customer":
+        raise FileNotFoundError("programs with this computer's own account are not used in customer mode")
     return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=laptop_env())
 
 

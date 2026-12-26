@@ -133,7 +133,7 @@ def build_vault_router(crew: CrewApp) -> APIRouter:
         with _plain_errors():
             got = vault_client.join_check()
         if got["status"] == "ready":
-            _note("joined the vault", "OpenVault")
+            _note("joined the vault", "vault")
         return got
 
     @router.post("/old-keys/move")

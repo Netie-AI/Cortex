@@ -7,6 +7,7 @@ belongs to one person, and a chat that was cleared or put away is not found at a
 
 from __future__ import annotations
 
+import html
 import io
 import json
 import re
@@ -15,7 +16,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from CortexOS.crew import companies, company, find_index, gather_read, outputs
-from CortexOS.crew.bots import BotStore
+from CortexOS.crew.bots import BotStore, page_of_chat
 
 if TYPE_CHECKING:
     from CortexOS.crew.docs_files import Files
@@ -84,19 +85,29 @@ def docs_again(files: Files) -> find_index.Source:
     return source
 
 
+def slides_in(data: bytes) -> tuple[list[str], str]:
+    """(the words of each slide, why there are none). Each paragraph is a line of its own."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as pack:
+            slides = [i for i in pack.infolist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", i.filename)]
+            if sum(i.file_size for i in slides) > 30_000_000:
+                return [], "Too large to read the words in it."
+            slides.sort(key=lambda i: int(re.sub(r"\D", "", i.filename)))
+            raw = [pack.read(i).decode("utf-8", "replace") for i in slides]
+    except (zipfile.BadZipFile, OSError, ValueError, RuntimeError, NotImplementedError):
+        return [], "This file is damaged and could not be read."
+    pages = []
+    for page in raw:
+        lines = ("".join(re.findall(r"<a:t(?:\s[^>]*)?>([^<]*)</a:t>", para)).strip() for para in re.findall(r"<a:p\b.*?</a:p>", page, re.S))
+        pages.append(html.unescape("\n".join(x for x in lines if x)))
+    return pages, ""
+
+
 def words_in(name: str, data: bytes) -> tuple[str, str]:
     """(the words in a file, why there are none). The reading itself is ``gather_read``'s, with its limits."""
     if name.lower().endswith((".pptx", ".pptm")):
-        try:
-            with zipfile.ZipFile(io.BytesIO(data)) as pack:
-                slides = [i for i in pack.infolist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", i.filename)]
-                if sum(i.file_size for i in slides) > 30_000_000:
-                    return "", "Too large to read the words in it."
-                slides.sort(key=lambda i: int(re.sub(r"\D", "", i.filename)))
-                pages = [" ".join(re.findall(r"<a:t>([^<]*)</a:t>", pack.read(i).decode("utf-8", "replace"))) for i in slides]
-            return "\n".join(pages).replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">"), ""
-        except (zipfile.BadZipFile, OSError, ValueError, RuntimeError, NotImplementedError):
-            return "", "This file is damaged and could not be read."
+        pages, why = slides_in(data)
+        return "\n".join(pages), why
     try:
         got = gather_read.read(name, data)
     except gather_read.ReadError as exc:
@@ -167,19 +178,19 @@ def messages(store: CrewStore) -> tuple[find_index.Source, find_index.Still]:
             if at["n"] and store._db.execute("SELECT 1 FROM messages WHERE rowid = ? AND id = ?", (at["n"], at["id"])).fetchone() is None:
                 at = {"n": 0, "id": ""}  # a chat was cleared and its numbers are used again
             rows = store._db.execute(
-                "SELECT m.rowid AS n, m.id, m.space_id, m.role, m.content, m.created_at, s.title, COALESCE(p.room, '') AS room FROM messages m"
+                "SELECT m.rowid AS n, m.id, m.space_id, m.role, m.content, m.created_at, s.title, COALESCE(p.room, '') AS room, COALESCE(p.page, '') AS page, COALESCE(p.own, '') AS own FROM messages m"
                 " JOIN spaces s ON s.id = m.space_id LEFT JOIN bot_profiles p ON p.space_id = m.space_id WHERE m.rowid > ? ORDER BY m.rowid LIMIT ?",
                 (at["n"], BATCH),
             ).fetchall()
         fresh = []
         for r in rows:
-            if r["role"] not in {"user", "assistant"} or not str(r["content"]).strip():
+            if r["role"] not in {"user", "assistant"} or not str(r["content"]).strip() or r["page"]:  # helpers at work on a job are no chat
                 continue
             private = r["room"] not in OPEN_ROOMS
-            place = "Private thread with Netie" if private else "Message to Netie" if r["room"] else f"Message in {r['title']}"
+            place = "Private thread with Netie" if private and not r["own"] else "Message to Netie" if r["room"] else f"Message in {r['title']}"
             fresh.append({
                 "kind": "message", "id": r["id"], "title": "", "text": r["content"], "where": place, "at": r["created_at"],
-                "who_may_see": [r["room"]] if private else None, "go": f"netie/t/{r['space_id']}" if private else "netie" if r["room"] else f"helpers/{r['space_id']}",
+                "who_may_see": [r["room"]] if private else None, "go": page_of_chat(r["space_id"], dict(r)) if r["room"] else f"helpers/{r['space_id']}",
             })  # fmt: skip
         if rows:
             at = {"n": rows[-1]["n"], "id": rows[-1]["id"]}

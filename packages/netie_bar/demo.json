@@ -1,0 +1,9 @@
+{"here": "", "apps": [
+  {"id": "crew", "name": "Crew", "url": "https://crew.example:8806/app", "about": "Helpers, jobs, mail, tasks", "up": true, "needs": 3},
+  {"id": "dms", "name": "DMS", "url": "https://crew.example:8090/", "about": "Ask your business data", "up": true, "needs": null},
+  {"id": "airgpt", "name": "AirGPT", "url": "https://crew.example:8765/", "about": "Chat on your own computer", "up": true, "needs": null},
+  {"id": "deck", "name": "Deck Studio", "url": "https://crew.example:8450/", "about": "Slides and documents", "up": false, "needs": null},
+  {"id": "meet", "name": "Meetings", "url": "https://crew.example:8815/", "about": "Record, minutes, to-dos", "up": null, "needs": null},
+  {"id": "track", "name": "Tracker", "url": "https://crew.example:8811/", "about": "Projects and goals", "up": true, "needs": 12},
+  {"id": "vault", "name": "OpenVault", "url": "https://crew.example:5000/", "about": "Keys and passwords", "up": true, "needs": null}
+]}

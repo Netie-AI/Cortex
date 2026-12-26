@@ -30,6 +30,7 @@ dependencies = [
     "sqlglot>=25",
     "openpyxl>=3.1",
     "pypdf>=6",  # words from PDF files a customer drops in (BSD-3-Clause)
+    "pypdfium2>=5",  # draws PDF pages as pictures, so a PDF is looked at without being run (Apache-2.0 or BSD-3-Clause)
     "pdfminer.six>=20260107",  # places of words and lines, for tables in PDFs (MIT; its two dependencies are here already; this version loads no pickle files)
     "qrcode>=7.4",
     "pillow>=13.0.0",
@@ -149,4 +150,5 @@ pythonpath = ["."]
 addopts = "-p tests.api_key_isolation -p tests.dms.metric_choice_plugin -p tests.query_run_isolation"
 markers = [
     "corpus_expanded: full paraphrase expansion (slow; set CORPUS_EXPANDED=1)",
+    "only_chromium(reason): a page test that needs something Safari's engine cannot do in a test (tests/crew_webkit.py)",
 ]

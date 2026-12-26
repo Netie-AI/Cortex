@@ -289,11 +289,13 @@ def _require_armed(dest_id: str) -> dict[str, Any]:
 
 async def _dispatch_crew(runtime: Any, req: dict[str, Any]) -> dict[str, Any]:
     from CortexOS.crew import assign as assign_mod
-    from CortexOS.crew import life
+    from CortexOS.crew import companies, life
 
     space_id = str(req.get("space_id") or "").strip()
     if not space_id or runtime.store.get_space(space_id) is None:
         raise AssignError("unknown space", code=404)
+    if not companies.is_open(runtime.store, space_id):
+        raise AssignError(companies.NOT_YOURS, code=409)
     brief = _require_brief(str(req.get("brief") or ""))
     name = str(req.get("name") or "Assign").strip() or "Assign"
     if name.lower() == "manager":

@@ -163,6 +163,22 @@ def test_what_dms_said_before_it_fell_silent_is_old_and_not_ground_for_new_work(
         constructor.body_for({"thing": "t-order"}, onto)
 
 
+def test_the_first_sight_never_waits_for_dms(w: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    constructor.maps.forget()
+    with monkeypatch.context() as m:
+        m.setattr(constructor, "_get", lambda *_: pytest.fail("DMS was asked"))
+        first = constructor.glance()
+    assert (first.state, first.later, first.things) == (constructor.ASKING, True, {})
+    told = constructor.page()
+    assert constructor.glance() is told and not told.later
+    at, onto = constructor.maps.kept[SPACE]
+    constructor.maps.kept[SPACE] = (at - 3600, onto)
+    with monkeypatch.context() as m:
+        m.setattr(constructor, "_get", lambda *_: pytest.fail("DMS was asked"))
+        before = constructor.glance()
+    assert before.later and before.things == told.things and not onto.later
+
+
 def test_no_company_data_at_all(w: World, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CREW_DMS_SPACE")
     onto = w.map()

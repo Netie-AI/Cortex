@@ -27,9 +27,9 @@ FOREIGN = (
 
 @pytest.fixture()
 def http(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
-    for name in ("CREW_DMS_URL", "CREW_DMS_SPACE", "CREW_SIGNIN", "CREW_HOSTS", "CREW_ROUTINES"):
+    for name in ("CREW_DMS_URL", "CREW_DMS_SPACE", "CREW_HOSTS", "CREW_ROUTINES"):
         monkeypatch.delenv(name, raising=False)
-    for name, value in {"CREW_AUDIENCE": "customer", "CREW_OPENVAULT": "0", "CREW_LIVE_PROBES": "0", "CREW_ALLOW_OLLAMA": "0"}.items():
+    for name, value in {"CREW_AUDIENCE": "customer", "CREW_SIGNIN": "0", "CREW_OPENVAULT": "0", "CREW_LIVE_PROBES": "0", "CREW_ALLOW_OLLAMA": "0"}.items():
         monkeypatch.setenv(name, value)
     settings = CrewSettings(data_dir=tmp_path, port=0, engine_url="http://127.0.0.1:9", engine_session="t", master_computer_control=False)
     with TestClient(create_app(settings, llm_chat=FakeLLM(), bridge=FakeBridge())) as client:

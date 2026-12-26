@@ -89,7 +89,7 @@ def test_home_stands_with_an_item_of_every_part_at_once(app: Joined, browser: An
         page.wait_for_selector(".pre__b h2")  # a mail is read when it is picked
         text = page.inner_text(".pre__b")
         assert "cannot be shown" not in text and "null" not in text and "undefined" not in text, i
-    assert page.query_selector(".home__lost") is None and page.query_selector(".figs") and page.query_selector(".counter")
+    assert page.query_selector(".home__lost") is None and page.query_selector(".figs") and not page.query_selector(".counter"), "the helpers are in Chat, Home is the list"
     assert got.wrong == []
     phone = Seen(app, browser, app.owner, 390)
     phone.go("#/today", ".q li[data-id]")
@@ -98,7 +98,7 @@ def test_home_stands_with_an_item_of_every_part_at_once(app: Joined, browser: An
 
 
 BREAK = {
-    "questions": "Which supplier first?", "approvals": "Desk Helper needs your yes", "work": "Late thing", "mail": "News for you",
+    "questions": "Which supplier first?", "approvals": "Desk Helper needs your OK", "work": "Late thing", "mail": "News for you",
 }  # fmt: skip
 
 
@@ -119,7 +119,7 @@ def test_a_part_that_breaks_is_left_out_and_named(app: Joined, browser: Any, how
         assert "could not be shown just now" in text and "Everything else is here" in text
         for part, its in BREAK.items():
             assert (its in page.inner_text(".q")) == (part != name), (name, part)
-        assert page.query_selector(".figs") and page.query_selector(".counter")
+        assert page.query_selector(".figs") and page.query_selector(".brief h1")
         if name == "mail":
             got.shot("home-lost")
         page.evaluate("([name]) => { Look.needs(name, was); return Co.refresh(); }", [name])
@@ -235,7 +235,8 @@ def test_every_page_of_the_menu_is_found_by_its_name(app: Joined, browser: Any) 
     names = page.evaluate("[...document.querySelectorAll('#rail a[data-page]')].map((a) => a.querySelector('span').textContent.trim())")
     assert {"Warehouse", "Apps", "Flows", "Computers", "My laptop"} <= set(names)
     page.keyboard.press("Control+k")
-    listed = page.evaluate("[...document.querySelectorAll('#finder [role=option] > span')].map((e) => e.textContent)")
+    # a line of the finder is the name, and under it what the tool is for
+    listed = page.evaluate("[...document.querySelectorAll('#finder [role=option] > span')].map((e) => [...e.childNodes].filter((n) => n.nodeName !== 'SMALL').map((n) => n.textContent).join(''))")
     assert not [n for n in names if n not in listed]
     page.keyboard.type("warehouse")
     page.wait_for_selector("#finder [role=option]:first-of-type >> text=Warehouse")

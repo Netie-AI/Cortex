@@ -260,6 +260,24 @@ def test_every_word_can_be_read(page: Any, site: Any) -> None:
     assert page.evaluate(READ) == []
 
 
+@pytest.mark.parametrize("page", [("phone", "light"), ("laptop", "dark")], indirect=True)
+def test_one_green_button_a_page_and_no_sentence_under_the_title(page: Any, site: Any) -> None:
+    """Crew issue #11: the list has Draw it as its one green button and no line under its title; one piece of work has
+    Run it now, and Change beside the picture is a plain button. On a phone what is pressed is 44 px."""
+    green = "[...document.querySelectorAll('#page .btn--main')].filter((b) => b.checkVisibility()).map((b) => b.textContent)"
+    page.go("flows")
+    page.wait_for_selector(".fw-row")
+    assert page.evaluate(green) == ["Draw it"]
+    assert page.locator("#page .head .lead").count() == 0 and page.locator("#page .head a.btn").inner_text() == "Company map"
+    assert page.get_attribute(".fw-say textarea", "placeholder").startswith("Every Friday")
+    page.go("flows/" + site.state.ids["flows"][0])
+    page.wait_for_selector(".fw-card")
+    assert page.evaluate(green) == ["Run it now"]
+    if page.viewport_size["width"] < 760:
+        low = page.evaluate("[...document.querySelectorAll('.fw-when, .fw-say .btn')].map((b) => Math.round(b.getBoundingClientRect().height)).filter((x) => x < 44)")
+        assert low == [], low
+
+
 def test_words_from_people_stay_words(page: Any) -> None:
     flows = flow_make.current()
     f = flows.draw("Show me the late tasks", ME)

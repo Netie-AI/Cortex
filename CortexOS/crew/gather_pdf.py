@@ -1,4 +1,4 @@
-"""Words and tables from a PDF, in a process of its own: ``python gather_pdf.py [tables] < file.pdf``.
+"""Words and tables from a PDF, in a process of its own: ``python gather_pdf.py [tables|pages] < file.pdf``.
 
 A PDF can be built to run for ever or fill the memory, and a thread cannot be stopped.
 So the reading happens in a child with a time limit, and a memory limit where the
@@ -30,6 +30,12 @@ def words(data: bytes, time_s: float = TIME_S) -> tuple[str, list[str]]:
     """(text, problems). Raises ``PdfProblem`` when nothing could be read."""
     got = _ask(data, time_s)
     return got["text"], got["problems"]
+
+
+def pages(data: bytes, time_s: float = TIME_S) -> tuple[list[str], list[str]]:
+    """The words page by page. A page that is a picture is an empty text, and a PDF of only pictures is no error here."""
+    got = _ask(data, time_s, "pages")
+    return got["pages"], got["problems"]
 
 
 def tables(data: bytes, time_s: float = TABLES_S) -> dict[str, Any]:
@@ -88,7 +94,7 @@ def _tables() -> dict[str, Any]:
     return got
 
 
-def _child() -> dict[str, object]:
+def _child(by_page: bool = False) -> dict[str, object]:
     import io
 
     _limits()
@@ -109,6 +115,8 @@ def _child() -> dict[str, object]:
         size += len(text)
         empty += not text.strip()
         parts.append(text)
+    if by_page:
+        return {"pages": parts, "problems": problems}
     if empty and empty == len(parts):
         return {"error": "This PDF is a picture of a page, with no words in it. Send the original file or type the figures in."}
     if empty:
@@ -118,7 +126,7 @@ def _child() -> dict[str, object]:
 
 if __name__ == "__main__":
     try:
-        answer = _tables() if sys.argv[1:] == ["tables"] else _child()
+        answer = _tables() if sys.argv[1:] == ["tables"] else _child(sys.argv[1:] == ["pages"])
     except Exception:  # any damage inside the file ends here, as a sentence
         answer = {"error": "This PDF is damaged, so nothing was taken from it."}
     sys.stdout.write(json.dumps(answer))

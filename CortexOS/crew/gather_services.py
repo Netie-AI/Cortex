@@ -244,7 +244,7 @@ def _prepare(
         if old is not None and data == old["raw"]:
             continue
         answers = {(k.split("\n")[0], k.split("\n")[1]): v for k, v in json.loads(old["answers"]).items()} if old is not None else {}
-        read, made, problems = store._read(name, data, gather_read.Budget(), answers) if data else (None, [], [])
+        read, made, problems = gather.tables_of(name, data, gather_read.Budget(), answers) if data else (None, [], [])
         out.append(_New(name, origin, data, old, read, made, problems))
     return out
 

@@ -33,6 +33,7 @@ from CortexOS.crew.outputs_figures import clean
 log = logging.getLogger(__name__)
 
 SECONDS = 25.0
+START_S = 40.0  # a browser that starts for the first time, on a computer that has other things to do
 MOST_MEMORY = 1600 * 1024 * 1024
 HOME = "https://page.invalid"
 VIEWS = {"wide": (1280, 860, 1, False), "phone": (390, 844, 2, True)}
@@ -238,11 +239,12 @@ def see(get: Get, first: str = "") -> dict[str, Any]:
     out: dict[str, Any] = {"ran": True, "views": {}, "shots": {}, "stuck": ""}
     try:
         try:
-            tab = _Browser(path, get, began + SECONDS)
-            target = tab.ask("Target.createTarget", 15, url="about:blank")["targetId"]
+            tab = _Browser(path, get, began + START_S)
+            target = tab.ask("Target.createTarget", START_S, url="about:blank")["targetId"]
+            tab.until = time.monotonic() + SECONDS  # the time of the page begins now
         except (_Gone, OSError, KeyError) as exc:
-            log.warning("apps: the browser did not start: %s", exc)
-            return {"ran": False, "why": "The browser on this computer did not start."}
+            log.warning("apps: the browser did not start in %.0f seconds: %s", time.monotonic() - began, exc)
+            return {"ran": False, "why": "The browser on this computer did not start.", "because": f"{exc} after {time.monotonic() - began:.0f} s"}
         try:
             _open(tab, target, first, out)
         except _Gone as exc:

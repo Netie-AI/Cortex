@@ -1,6 +1,6 @@
 """Who may use this Crew: people, sessions, one-time links, and the gate in front of every route.
 
-Off unless ``CREW_SIGNIN`` is set; off means Crew behaves as it did before. The routes are in
+On in customer mode unless ``CREW_SIGNIN`` says no; elsewhere off unless it is set. Off means no sign-in at all. The routes are in
 ``signin_routes.py``. Three rules hold this together:
 
 - The gate refuses by default. It wraps the whole application, so a route, a mounted folder or
@@ -13,11 +13,16 @@ Off unless ``CREW_SIGNIN`` is set; off means Crew behaves as it did before. The 
 - A wrong password slows down the place it came from, never the account. A browser that signed
   in before has a count of its own, and somebody at the computer itself can always make a new
   link: ``python -m CortexOS.crew.signin owner-link``.
+- Beside the role each person has two rights, ``money`` and ``activity`` (``access.py``). A viewer starts without both.
+- 2-step sign-in (``totp.py``) asks for the code in the same request as the password, so there is no half-made session.
+  A new password link does not get round it. A lost phone and lost recovery codes: an owner resets it, or somebody at
+  the computer runs ``python -m CortexOS.crew.signin two-step-off``.
 """
 
 from __future__ import annotations
 
 import contextlib
+import gzip
 import hashlib
 import hmac
 import ipaddress
@@ -35,6 +40,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -42,6 +48,8 @@ from urllib.parse import quote, urlsplit
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import cookie_parser
 from starlette.responses import JSONResponse, RedirectResponse, Response
+
+from CortexOS.crew import access, revoke, totp
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +67,9 @@ SEEN_EVERY_S = 300
 MAX_PEOPLE = 200
 MAX_SESSIONS = 20
 MIN_PASSWORD = 12
+RECOVERY_CODES = 8
+NEEDS_CODE = "Now write the 6-digit code from your authenticator app, or one of your recovery codes."
+WRONG_CODE = "That code is not right, or it was used already. Wait for the next one and try again."
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**15, 8, 3
 #: Names other parts use for "whoever is at the screen", and names that would mislead in the list.
 RESERVED = frozenset({"person", "me", "you", "someone", "system", "crew", "netie crew", "operator", "helper", "manager", "everyone"})
@@ -70,8 +81,30 @@ Send = Callable[[Message], Awaitable[None]]
 
 
 def enabled() -> bool:
-    """On for anything but a clear no, so a slip in the setting does not open the door."""
-    return os.environ.get(FLAG, "").strip().lower() not in {"", "0", "false", "no", "off"}
+    """On for anything but a clear no, so a slip in the setting does not open the door.
+
+    Not set at all, a customer's copy is on and the operator's own desk is off.
+    """
+    said = os.environ.get(FLAG, "").strip().lower()
+    if not said:
+        return os.environ.get("CREW_AUDIENCE", "").strip().lower() == "customer"
+    return said not in {"0", "false", "no", "off"}
+
+
+def standing(data_dir: Path, person_id: str) -> str:
+    """The role this person has now, read fresh from the file, or nothing when they are not here."""
+    folder = Path(data_dir)
+    if folder.parent.name == "companies":  # a further company's own folder: the people are one level up
+        folder = folder.parent.parent
+    path = folder / "signin.db"
+    if not person_id or not path.is_file():
+        return ""
+    with contextlib.closing(sqlite3.connect(path, timeout=20)) as db:
+        try:
+            row = db.execute("SELECT role FROM people WHERE id = ? AND removed IS NULL", (person_id,)).fetchone()
+        except sqlite3.Error:
+            return ""  # unreadable means nobody: a key is then shut, never left open
+    return str(row[0]) if row else ""
 
 
 def guard_host(host: str) -> None:
@@ -92,10 +125,11 @@ def guard_host(host: str) -> None:
 class SigninError(ValueError):
     """One plain sentence, with the HTTP code to send."""
 
-    def __init__(self, text: str, code: int = 422, wait: int = 0) -> None:
+    def __init__(self, text: str, code: int = 422, wait: int = 0, need: str = "") -> None:
         super().__init__(text)
         self.code = code
         self.wait = wait
+        self.need = need  # "code": the password was right and the second step is still to come
 
 
 @dataclass(frozen=True)
@@ -105,6 +139,10 @@ class Person:
     email: str
     role: str
     session: str = ""  # the hash of the session this request came with
+    money: bool = False
+    activity: bool = False
+    two_step: bool = False
+    must_enrol: bool = False  # an owner requires 2-step sign-in and this person has not set it up
 
 
 # -- who is asking, for the other parts ---------------------------------------
@@ -132,6 +170,18 @@ def _now() -> float:
 
 def _iso(at: float) -> str:
     return datetime.fromtimestamp(at, timezone.utc).isoformat(timespec="seconds")
+
+
+def rights(role: str, money: Any, activity: Any) -> tuple[bool, bool]:
+    """An owner has both. Others have what an owner chose, and before that a viewer has neither."""
+    if role == OWNER:
+        return True, True
+    usual = role == MEMBER
+    return (usual if money is None else bool(money)), (usual if activity is None else bool(activity))
+
+
+def _recovery(given: str) -> str:
+    return digest(re.sub(r"[^a-z0-9]", "", given.lower()))
 
 
 def digest(token: str) -> str:
@@ -208,6 +258,13 @@ def hash_password(password: str) -> str:
     return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${salt.hex()}${made.hex()}"
 
 
+@lru_cache(maxsize=4)
+def _nobodys_password(*_cost: int) -> str:
+    """Checked when no such person exists, so both answers take the same time. Made once for each cost of a password, because it
+    costs as much as a sign-in, and many parts open the store only to read a name. On a small server that was two seconds for each look."""
+    return hash_password(secrets.token_hex(16))
+
+
 def check_password(password: str, kept: str) -> bool:
     _, n, r, p, salt, made = kept.split("$")
     with _HASHING:
@@ -275,7 +332,11 @@ CREATE TABLE IF NOT EXISTS browsers (hash TEXT PRIMARY KEY, person_id TEXT NOT N
 CREATE TABLE IF NOT EXISTS links (
     id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, role TEXT NOT NULL, note TEXT NOT NULL,
     person_id TEXT NOT NULL, made_by TEXT NOT NULL, expires REAL NOT NULL, used REAL);
+CREATE TABLE IF NOT EXISTS recovery (person_id TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (person_id, hash));
+CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
+#: Added to ``people`` after the first release: a copy from before gets them when it next starts.
+_LATER = {"money": "INTEGER", "activity": "INTEGER", "totp": "TEXT", "totp_new": "TEXT", "totp_step": "INTEGER"}
 
 
 class SigninStore:
@@ -286,8 +347,7 @@ class SigninStore:
         self.slow = Slowdown()
         #: Goes up with every change here, so an open stream knows to look again.
         self.changes = 0
-        # Checked when no such person exists, so both answers take the same time.
-        self._nobody = hash_password(secrets.token_hex(16))
+        self._nobody = _nobodys_password(SCRYPT_N, SCRYPT_R, SCRYPT_P)
         if not self.path.exists():
             self.dir.mkdir(parents=True, exist_ok=True)
             try:
@@ -296,6 +356,10 @@ class SigninStore:
                 pass
         with self._db() as db:
             db.executescript(_SCHEMA)
+            have = {r["name"] for r in db.execute("PRAGMA table_info(people)")}
+            for column, kind in _LATER.items():
+                if column not in have:
+                    db.execute(f"ALTER TABLE people ADD COLUMN {column} {kind}")
 
     @contextmanager
     def _db(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
@@ -349,7 +413,7 @@ class SigninStore:
     def _add(self, name: Any, email: Any, role: str, password: Any, *, first: bool = False, link: str = "") -> Person:
         name, email = clean_name(name), clean_email(email)
         kept = hash_password(new_password(password, name, email))
-        person = Person(secrets.token_hex(8), name, email, role)
+        person = Person(secrets.token_hex(8), name, email, role, "", *rights(role, None, None))
         with self._db(write=True) as db:
             if first and db.execute("SELECT 1 FROM people LIMIT 1").fetchone():
                 raise SigninError("This Crew already has an owner. Ask them for an invitation.", 409)
@@ -365,13 +429,20 @@ class SigninStore:
             if link:
                 self._use(db, link)
             db.execute(
-                "INSERT INTO people VALUES (?, ?, ?, ?, ?, ?, NULL)", (person.id, name, email, role, kept, _now())
+                "INSERT INTO people (id, name, email, role, password, created) VALUES (?, ?, ?, ?, ?, ?)",
+                (person.id, name, email, role, kept, _now()),
             )
         return person
 
     # -- signing in -----------------------------------------------------------
 
-    def enter(self, email: Any, password: Any, place: str, browser: str = "") -> tuple[Person, bool]:
+    def _person(self, db: sqlite3.Connection, row: sqlite3.Row, session: str = "") -> Person:
+        money, activity = rights(row["role"], row["money"], row["activity"])
+        on = bool(row["totp"])
+        must = not on and self._required(db)
+        return Person(row["id"], row["name"], row["email"], row["role"], session, money, activity, on, must)
+
+    def enter(self, email: Any, password: Any, place: str, browser: str = "", code: Any = "") -> tuple[Person, bool]:
         """The person, or one answer for every kind of miss."""
         given, password = clean_email(email), _password(password)
         with self._db() as db:
@@ -389,7 +460,12 @@ class SigninStore:
             raise SigninError("That email address and password do not go together.", 401)
         self.slow.clear(mine)
         self.slow.give_back(f"place:{place}")
-        return Person(row["id"], row["name"], row["email"], row["role"]), bool(known)
+        if row["totp"]:
+            if not isinstance(code, str) or not code.strip():
+                raise SigninError(NEEDS_CODE, 401, need="code")
+            self.check_code(row["id"], code)
+        with self._db() as db:
+            return self._person(db, self._one(db, row["id"])), bool(known)
 
     def open_session(self, person: Person, old: str = "", *, know_browser: bool = True) -> tuple[str, str]:
         """A new token every time. What the browser held before is ended, never taken over."""
@@ -426,7 +502,7 @@ class SigninStore:
             if now - row["seen"] > SEEN_EVERY_S:
                 with contextlib.suppress(sqlite3.OperationalError):  # a full disk does not sign anybody out
                     db.execute("UPDATE sessions SET seen = ? WHERE hash = ?", (now, key))
-        return Person(row["id"], row["name"], row["email"], row["role"], key)
+            return self._person(db, row, key)
 
     def close_session(self, key: str) -> None:
         with self._db(write=True) as db:
@@ -458,16 +534,37 @@ class SigninStore:
 
     # -- people and links -----------------------------------------------------
 
+    def first_id(self) -> str:
+        """The person who set this Crew up. Kept even after they are removed, so nobody takes their place."""
+        with self._db() as db:
+            row = db.execute("SELECT id FROM people ORDER BY created, rowid LIMIT 1").fetchone()
+        return str(row["id"]) if row else ""
+
     def people(self) -> list[dict[str, Any]]:
         now = _now()
         with self._db() as db:
             rows = db.execute(
-                "SELECT p.id, p.name, p.email, p.role, p.created, COUNT(s.hash) AS sessions, MAX(s.seen) AS seen"
+                "SELECT p.id, p.name, p.email, p.role, p.created, p.money, p.activity, p.totp IS NOT NULL AS two_step,"
+                " COUNT(s.hash) AS sessions, MAX(s.seen) AS seen"
                 " FROM people p LEFT JOIN sessions s ON s.person_id = p.id AND s.created > ? AND s.seen > ?"
                 " WHERE p.removed IS NULL GROUP BY p.id ORDER BY p.created",
                 (now - SESSION_S, now - IDLE_S),
             ).fetchall()
-        return [{**dict(r), "created": _iso(r["created"]), "seen": _iso(r["seen"]) if r["seen"] else None} for r in rows]
+        out = []
+        for r in rows:
+            money, activity = rights(r["role"], r["money"], r["activity"])
+            out.append({**dict(r), "money": money, "activity": activity, "two_step": bool(r["two_step"]),
+                        "created": _iso(r["created"]), "seen": _iso(r["seen"]) if r["seen"] else None})
+        return out
+
+    def everybody(self) -> list[dict[str, Any]]:
+        """People who are here and people who were removed, without the ones already deleted."""
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT id, name, email, role, money, activity, totp IS NOT NULL AS two_step, created, removed FROM people"
+                " WHERE removed IS NULL OR email != '' ORDER BY created"
+            ).fetchall()
+        return [{**dict(r), "created": _iso(r["created"]), "removed": _iso(r["removed"]) if r["removed"] else None} for r in rows]
 
     @staticmethod
     def _one(db: sqlite3.Connection, person_id: str) -> sqlite3.Row:
@@ -490,8 +587,149 @@ class SigninStore:
             if row["role"] == OWNER and role != OWNER:
                 self._still_an_owner(db, person_id)
                 db.execute("DELETE FROM links WHERE made_by = ? AND used IS NULL", (person_id,))
-            db.execute("UPDATE people SET role = ? WHERE id = ?", (role, person_id))
+            # A new role starts from what that role usually has, so nobody keeps a right by accident.
+            keep = "" if role == row["role"] else ", money = NULL, activity = NULL"
+            db.execute(f"UPDATE people SET role = ?{keep} WHERE id = ?", (role, person_id))
+        if role != row["role"]:
+            revoke.shut(self.dir, person_id, row["name"], role=role)
         return {"id": person_id, "name": row["name"], "role": role}
+
+    def set_rights(self, person_id: str, money: Any = None, activity: Any = None) -> dict[str, Any]:
+        wanted = {k: v for k, v in (("money", money), ("activity", activity)) if v is not None}
+        if not wanted or not all(isinstance(v, bool) for v in wanted.values()):
+            raise SigninError("Say on or off for Money or Activity log.")
+        with self._db(write=True) as db:
+            row = self._one(db, person_id)
+            if row["role"] == OWNER:
+                raise SigninError("An owner always sees both.", 409)
+            for name, on in wanted.items():
+                db.execute(f"UPDATE people SET {name} = ? WHERE id = ?", (int(on), person_id))
+            row = self._one(db, person_id)
+        now_money, now_activity = rights(row["role"], row["money"], row["activity"])
+        return {"id": person_id, "name": row["name"], "money": now_money, "activity": now_activity}
+
+    # -- 2-step sign-in -------------------------------------------------------
+
+    @staticmethod
+    def _required(db: sqlite3.Connection) -> bool:
+        return db.execute("SELECT 1 FROM settings WHERE name = 'two_step' AND value = '1'").fetchone() is not None
+
+    def two_step_required(self) -> bool:
+        with self._db() as db:
+            return self._required(db)
+
+    def require_two_step(self, on: Any, owner_id: str) -> None:
+        if not isinstance(on, bool):
+            raise SigninError("Say on or off.")
+        with self._db(write=True) as db:
+            if on and not self._one(db, owner_id)["totp"]:
+                raise SigninError("Set up 2-step sign-in for yourself first, then require it from everyone.", 409)
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('two_step', ?)", ("1" if on else "0",))
+
+    def _confirm_password(self, person: Person, password: Any) -> None:
+        password = _password(password)
+        self.slow.take({f"change:{person.id}": 5})
+        with self._db() as db:
+            row = self._one(db, person.id)
+        if not check_password(password, row["password"]):
+            raise SigninError("That is not your password now.", 403)
+        self.slow.clear(f"change:{person.id}")
+
+    def two_step_start(self, person: Person, password: Any) -> dict[str, str]:
+        """A new key, not in use until a code from it has come back."""
+        if person.two_step:
+            raise SigninError("2-step sign-in is on already.", 409)
+        self._confirm_password(person, password)
+        secret = totp.new_secret()
+        with self._db(write=True) as db:
+            db.execute("UPDATE people SET totp_new = ? WHERE id = ?", (secret, person.id))
+        return {"secret": secret, "address": totp.address(secret, person.email)}
+
+    def _new_recovery(self, db: sqlite3.Connection, person_id: str) -> list[str]:
+        letters = "abcdefghjkmnpqrstuvwxyz23456789"
+        codes = ["-".join("".join(secrets.choice(letters) for _ in range(5)) for _ in range(2)) for _ in range(RECOVERY_CODES)]
+        db.execute("DELETE FROM recovery WHERE person_id = ?", (person_id,))
+        db.executemany("INSERT INTO recovery VALUES (?, ?)", [(person_id, _recovery(c)) for c in codes])
+        return codes
+
+    def two_step_confirm(self, person: Person, code: Any) -> list[str]:
+        """Turns it on. The recovery codes are in this one answer and are kept only as hashes."""
+        given = text(code, "the code", 20)
+        self.slow.take({f"code:{person.id}": 5})
+        with self._db(write=True) as db:
+            row = self._one(db, person.id)
+            step = totp.step_of(row["totp_new"], given, _now()) if row["totp_new"] and not row["totp"] else None
+            if step is None:
+                raise SigninError(WRONG_CODE, 403)
+            db.execute("UPDATE people SET totp = totp_new, totp_new = NULL, totp_step = ? WHERE id = ?", (step, person.id))
+            codes = self._new_recovery(db, person.id)
+            db.execute("DELETE FROM sessions WHERE person_id = ? AND hash != ?", (person.id, person.session))
+        self.slow.clear(f"code:{person.id}")
+        return codes
+
+    def check_code(self, person_id: str, code: str) -> str:
+        """An app code or a recovery code, each good once. Says which it was."""
+        self.slow.take({f"code:{person_id}": 5})
+        given, used = code[:40], ""
+        with self._db(write=True) as db:
+            row = self._one(db, person_id)
+            if row["totp"]:
+                step = totp.step_of(row["totp"], given, _now(), after=-1 if row["totp_step"] is None else row["totp_step"])
+                if step is not None:
+                    db.execute("UPDATE people SET totp_step = ? WHERE id = ?", (step, person_id))
+                    used = "app"
+                elif db.execute("DELETE FROM recovery WHERE person_id = ? AND hash = ?", (person_id, _recovery(given))).rowcount:
+                    used = "recovery"
+        if not used:
+            raise SigninError(WRONG_CODE, 401, need="code")
+        self.slow.clear(f"code:{person_id}")
+        return used
+
+    def recovery_left(self, person_id: str) -> int:
+        with self._db() as db:
+            return db.execute("SELECT COUNT(*) FROM recovery WHERE person_id = ?", (person_id,)).fetchone()[0]
+
+    def recovery_again(self, person: Person, password: Any, code: Any) -> list[str]:
+        self._confirm_password(person, password)
+        self.check_code(person.id, text(code, "the code", 40))
+        with self._db(write=True) as db:
+            return self._new_recovery(db, person.id)
+
+    def two_step_off(self, person: Person, password: Any, code: Any) -> None:
+        with self._db() as db:
+            if self._required(db):
+                raise SigninError("The owner requires 2-step sign-in, so it cannot be switched off.", 409)
+        self._confirm_password(person, password)
+        self.check_code(person.id, text(code, "the code", 40))
+        self.two_step_reset(person.id, sign_out=False)
+
+    def two_step_reset(self, person_id: str, *, sign_out: bool = True) -> str:
+        with self._db(write=True) as db:
+            row = self._one(db, person_id)
+            db.execute("UPDATE people SET totp = NULL, totp_new = NULL, totp_step = NULL WHERE id = ?", (person_id,))
+            db.execute("DELETE FROM recovery WHERE person_id = ?", (person_id,))
+            if sign_out:
+                self._sign_out_all(db, person_id)
+        return str(row["name"])
+
+    def forget(self, person_id: str) -> str:
+        """Remove the person and take the name and address off the account. History elsewhere keeps the name."""
+        with self._db(write=True) as db:
+            row = db.execute("SELECT * FROM people WHERE id = ?", (person_id,)).fetchone()
+            if row is None:
+                raise SigninError("That person is not here any more.", 404)
+            if row["role"] == OWNER and row["removed"] is None:
+                self._still_an_owner(db, person_id)
+            db.execute(
+                "UPDATE people SET removed = COALESCE(removed, ?), password = '', email = '', name = ?, money = NULL,"
+                " activity = NULL, totp = NULL, totp_new = NULL, totp_step = NULL WHERE id = ?",
+                (_now(), f"Deleted person {person_id[:4]}", person_id),
+            )
+            db.execute("DELETE FROM recovery WHERE person_id = ?", (person_id,))
+            db.execute("DELETE FROM links WHERE made_by = ? OR person_id = ? OR note = ?", (person_id, person_id, row["name"]))
+            self._sign_out_all(db, person_id)
+        revoke.shut(self.dir, person_id, row["name"])
+        return str(row["name"])
 
     def remove(self, person_id: str) -> str:
         with self._db(write=True) as db:
@@ -501,6 +739,7 @@ class SigninStore:
             db.execute("UPDATE people SET removed = ?, password = '' WHERE id = ?", (_now(), person_id))
             db.execute("DELETE FROM links WHERE (made_by = ? OR person_id = ?) AND used IS NULL", (person_id, person_id))
             self._sign_out_all(db, person_id)
+        revoke.shut(self.dir, person_id, row["name"])
         return str(row["name"])
 
     def make_link(self, made_by: str, role: Any = MEMBER, note: Any = "", person_id: str = "") -> dict[str, Any]:
@@ -565,7 +804,8 @@ class SigninStore:
             person = self._one(db, row["person_id"])
             db.execute("UPDATE people SET password = ? WHERE id = ?", (kept, person["id"]))
             self._sign_out_all(db, person["id"])
-        return Person(person["id"], person["name"], person["email"], person["role"]), True
+        with self._db() as db:
+            return self._person(db, self._one(db, person["id"])), True
 
 
 def _record(who: str, action: str, subject: str, result: str = "ok") -> None:
@@ -584,9 +824,14 @@ COOKIE = "crew_session"
 BROWSER_COOKIE = "crew_browser"
 
 SAFE = frozenset({"GET", "HEAD"})
+#: The typeface of the app (ui/fonts, OFL). The sign-in page shows it too, so it is public like look.css.
+FONTS = ("/fonts/inter-latin-wght-normal.woff2", "/fonts/inter-latin-ext-wght-normal.woff2")
+#: What a phone reads to put the app on its Home Screen: the name Netie and its pictures. A phone asks for them without the session,
+#: and an iPhone sends messages only to an app that stands there.
+SHELF = ("/app.webmanifest", "/art/icon-180.png", "/art/icon-192.png", "/art/icon-512.png")
 #: Everything a person without a session may ask for. Exact, or it is not on the list.
 PUBLIC = frozenset(
-    {(m, p) for m in SAFE for p in ("/signin", "/signin.css", "/signin.js", "/app.css", "/look.css", "/healthz", "/crew/signin/me")}
+    {(m, p) for m in SAFE for p in ("/signin", "/signin.css", "/signin.js", "/app.css", "/look.css", "/healthz", "/crew/signin/me", *FONTS, *SHELF)}
     | {("POST", f"/crew/signin/{p}") for p in ("setup", "enter", "link", "join")}
     # Care's two doors have a lock of their own: a code that an owner made and that runs out.
     | {("POST", f"/crew/care/door/{p}") for p in ("support", "data")}
@@ -599,18 +844,27 @@ _FORM = re.compile(r"/form/[A-Za-z0-9_-]{16,}|/book/[A-Za-z0-9_-]{16,}(?:/done/[
 #: person, one page, one version, and it ends.
 _APP_FILE = re.compile(r"/apps/[a-z0-9-]{3,48}/~[A-Za-z0-9_-]{32}/.*")
 #: What anybody signed in may change: their own account.
-OWN = frozenset({"/crew/signin/out", "/crew/signin/out-everywhere", "/crew/signin/password"})
+OWN = frozenset(
+    {"/crew/signin/out", "/crew/signin/out-everywhere", "/crew/signin/password"}
+    | {f"/crew/signin/two-step/{p}" for p in ("start", "confirm", "off", "codes")}
+)
+#: Several reads in one trip (``ui_bundle.py``). Each read inside it passes this gate again, on its own.
+PACK = "/crew/pack"
+#: One line for all that a tab listens to (``bells.py``). Each stream on it passes this gate again, on its own. Naming them changes
+#: nothing, so who only reads may do it too.
+BELLS = "/crew/bells"
+_LINE = re.compile(rf"{BELLS}/[A-Za-z0-9_-]{{16,64}}")
 #: Asked with a body because it holds the words of a page, and it changes nothing: also for who only reads.
 ASKS = frozenset({("POST", "/crew/links/page")})
 #: The parts of the company app. A viewer reads them, a member also changes them.
 PARTS = ("/crew/bots", "/crew/spaces", "/crew/confirms", "/crew/runs", "/crew/company", "/crew/gather", "/crew/outputs",
-         "/crew/team", "/crew/schedule", "/crew/netie", "/crew/docs", "/crew/trail", "/crew/questions", "/crew/calendar", "/crew/tables", "/crew/when", "/crew/web", "/crew/skills", "/crew/past", "/crew/north-star", "/crew/film", "/crew/laptop", "/crew/stock", "/crew/apps", "/apps", "/crew/computers", "/crew/flows", "/crew/constructor", "/crew/links", "/crew/check", "/crew/machines")
+         "/crew/team", "/crew/jobs", "/crew/suite", "/crew/push", "/crew/schedule", "/crew/netie", "/crew/docs", "/crew/trail", "/crew/questions", "/crew/calendar", "/crew/tables", "/crew/when", "/crew/web", "/crew/skills", "/crew/past", "/crew/north-star", "/crew/film", "/crew/laptop", "/crew/stock", "/crew/apps", "/apps", "/crew/computers", "/crew/flows", "/crew/constructor", "/crew/links", "/crew/check", "/crew/machines", "/crew/billing", "/crew/bills", "/crew/factory", "/crew/meetings", "/crew/day")
 #: Letters are for people who work with them. A viewer does not read them.
 MEMBER_PARTS = ("/crew/mail",)
 #: Everybody signed in may read these, and only an owner may change them.
-READ_PARTS = ("/crew/activity", "/crew/health", "/crew/signin/me")
+READ_PARTS = ("/crew/activity", "/crew/health", "/crew/signin/me", "/crew/signin/names")
 #: Inside a part, and still only an owner's: money, which company, how the figures look, and keys.
-OWNER_WRITES = ("/crew/company/space", "/crew/company/numbers/template", "/crew/netie/limits")
+OWNER_WRITES = ("/crew/company/space", "/crew/company/workspace", "/crew/company/numbers/template", "/crew/netie/limits")
 _KEY_ROUTES = re.compile(r"/crew/gather/[^/]+/service(?:/.*)?")
 #: The app's own files: one name at the top, or a picture.
 _FILES = re.compile(r"/(?:app|art/[A-Za-z0-9._-]+|[A-Za-z0-9_-]+\.(?:js|css|webmanifest|svg|png|ico))")
@@ -626,7 +880,9 @@ def may(role: str, method: str, path: str) -> bool:
     Whatever is not named here is an owner's: the vault, people, care, the operator's desk, and
     every part that nobody has thought about yet.
     """
-    if role == OWNER or path in OWN or (method, path) in ASKS:
+    if role == OWNER or path in OWN or (method, path) in ASKS or (path in (PACK, BELLS) and method in SAFE):
+        return True
+    if method == "PUT" and _LINE.fullmatch(path):
         return True
     reading = method in SAFE
     if reading and (_FILES.fullmatch(path) or _under(path, READ_PARTS)):
@@ -691,7 +947,9 @@ Answers = Callable[[str], tuple[str, Callable[[], None]]]
 
 
 class _Ended(Exception):
-    """The session ended while an answer was still going out."""
+    """The session ended while an answer was still going out. That is as it should be, so Care does not count it as a fault."""
+
+    _netie_noted = True
 
 
 class Gate:
@@ -777,10 +1035,21 @@ class Gate:
             if method == "GET" and re.fullmatch(r"/apps/[a-z0-9-]+/", path):
                 return RedirectResponse(f"/signin?to={quote(path, safe='')}", 303, {"Cache-Control": "no-store"})
             if method == "GET" and "text/html" in headers.get("accept", ""):
-                return RedirectResponse("/signin?to=desk" if path == "/" else "/signin", 303, {"Cache-Control": "no-store"})
+                from CortexOS.crew import bots
+
+                to = "?to=owner" if path == "/desk" else "?to=desk" if path == "/" and not bots.customer_mode() else ""
+                return RedirectResponse("/signin" + to, 303, {"Cache-Control": "no-store"})
             return no(401, "Please sign in.")
+        if person.must_enrol and path not in OWN and path != "/crew/signin/me" and not (method in SAFE and _FILES.fullmatch(path) and path != "/app"):
+            if method == "GET" and "text/html" in headers.get("accept", ""):
+                return RedirectResponse("/signin#two-step", 303, {"Cache-Control": "no-store"})
+            return no(403, "Set up 2-step sign-in first. Open your account page.")
         if may(person.role, method, path):
-            return None
+            why = access.refusal(person.money, person.activity, method, path)
+            if not why:
+                return None
+            stub, body = access.empty_answer(method, path)
+            return JSONResponse(body, 200, {"Cache-Control": "no-store"}) if stub else no(403, why)
         if method == "GET" and path == "/":  # the operator's desk is not theirs, the app is
             return RedirectResponse("/app", 303, {"Cache-Control": "no-store"})
         if person.role == VIEWER and method not in SAFE:
@@ -791,6 +1060,8 @@ class Gate:
         """Pass it on, and stop a long answer when the session behind it ends."""
         looked = (self.store.changes, _now())
         begun = sized = ended = False
+        held: dict[str, Any] | None = None  # an answer that is being written again for who may not see all of it
+        parts = bytearray()
 
         def live() -> bool:
             nonlocal looked
@@ -798,10 +1069,22 @@ class Gate:
                 return True
             looked = (self.store.changes, _now())
             now = self.store.session_by_hash(person.session)
-            return now is not None and (scope["type"] == "http" or may(now.role, "WEBSOCKET", scope["path"]))
+            if now is None:
+                return False
+            method = "WEBSOCKET" if scope["type"] == "websocket" else str(scope["method"]).upper()
+            if (now.money, now.activity) != (person.money, person.activity) and access.refusal(now.money, now.activity, method, scope["path"]):
+                return False
+            return scope["type"] == "http" or may(now.role, "WEBSOCKET", scope["path"])
+
+        trimmed = person is not None and not (person.money and person.activity) and scope["type"] == "http" and str(scope["path"]).startswith("/crew/") and scope["path"] not in (PACK, BELLS) and not str(scope["path"]).startswith("/crew/signin/")
+
+        packable = False
+        if trimmed:  # what is trimmed must arrive as words; it is packed again here
+            packable = "gzip" in Headers(scope=scope).get("accept-encoding", "")
+            scope["headers"] = [(k, v) for k, v in scope["headers"] if k != b"accept-encoding"]
 
         async def out(message: Message) -> None:
-            nonlocal begun, sized, ended
+            nonlocal begun, sized, ended, held
             if ended:
                 raise _Ended
             if message["type"] == "http.response.start":
@@ -809,6 +1092,26 @@ class Gate:
                 sized = "content-length" in headers
                 if scope["path"].startswith("/crew"):
                     headers["Cache-Control"] = "no-store"
+                if trimmed and not (person.money and not str(scope["path"]).endswith("/story")):
+                    held = message
+                    return
+            elif message["type"] == "http.response.body" and held is not None:
+                parts.extend(message.get("body", b""))
+                if message.get("more_body"):
+                    return
+                assert person is not None
+                headers = MutableHeaders(scope=held)
+                body = access.rewrite(person.money, person.activity, scope["path"], headers.get("content-type", ""), bytes(parts))
+                if packable and len(body) > 600:
+                    body = gzip.compress(body, 5, mtime=0)
+                    headers["content-encoding"] = "gzip"
+                headers["content-length"] = str(len(body))
+                if not person.money and "content-disposition" in headers:
+                    headers["content-disposition"] = access.file_name(headers["content-disposition"])
+                await send(held)
+                held = None
+                await send({"type": "http.response.body", "body": body})
+                return
             elif message["type"] == "http.response.body":
                 if begun and not live():
                     ended = True
@@ -848,7 +1151,7 @@ def main(argv: list[str] | None = None) -> int:
     from CortexOS.crew.config import load_settings
 
     parser = argparse.ArgumentParser(description="Help an owner who cannot sign in")
-    parser.add_argument("what", choices=["owner-link"])
+    parser.add_argument("what", choices=["owner-link", "two-step-off"])
     parser.add_argument("--email", default="", help="which owner, when there is more than one")
     parser.add_argument("--address", default="", help="the address people open, such as http://127.0.0.1:8020")
     args = parser.parse_args(argv)
@@ -858,6 +1161,11 @@ def main(argv: list[str] | None = None) -> int:
     if len(owners) != 1:
         print("Say which owner with --email." if owners else "There is no owner with that email address here.")
         return 1
+    if args.what == "two-step-off":
+        store.two_step_reset(owners[0]["id"])
+        _record("someone", "switched off 2-step sign-in at the computer for", owners[0]["name"])
+        print(f"2-step sign-in is off for {owners[0]['name']}. Sign in with the password and set it up again.")
+        return 0
     link = store.make_link(owners[0]["id"], person_id=owners[0]["id"])
     address = args.address.rstrip("/") or f"http://127.0.0.1:{settings.port}"
     print(f"For {owners[0]['name']}. Works once, for one day:\n{address}/signin#join={link['token']}")

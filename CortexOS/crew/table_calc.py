@@ -167,6 +167,19 @@ def _tables(ws: SpaceWorkspace) -> list[_Table]:
     return out[:MAX_FILES]
 
 
+def file_names(tables: list[_Table]) -> dict[str, _Table]:
+    """What else a table answers to: the name of its file as it stands, with or without its folder. ``sales_csv`` and "sales.csv" are natural
+    guesses for sales.csv. A name that two files could have, or that a table has by right, is nobody's."""
+    own, out, twice = {t.name for t in tables}, {}, set()
+    for t in tables:
+        base = t.path.rsplit("/", 1)[-1]
+        for name in {base.lower(), t.path.lower(), _table_name(base), _table_name(t.path)} - own:
+            if name in out:
+                twice.add(name)
+            out[name] = t
+    return {name: t for name, t in out.items() if name not in twice}
+
+
 def _is_mixed(cells: list[str]) -> bool:
     """Do at least half the cells hold an amount? Codes such as 00123 are words."""
     if any(_CODE.fullmatch(c) for c in cells):
@@ -415,7 +428,7 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float) -> str:
         raise TableCalcError("there are no CSV files in this workspace")
     if not sql:
         return _list(ws, tables)
-    by_name = {t.name: t for t in tables}
+    by_name, also = {t.name: t for t in tables}, file_names(tables)
     wanted: list[_Table] = []
     problems: list[str] = []
     size = 0
@@ -445,18 +458,23 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float) -> str:
                 except sqlite3.OperationalError as exc:
                     # Nothing has run yet: SQLite names the first table it does not have.
                     miss = re.fullmatch(r"no such table: (?:main\.)?(.+)", str(exc), re.DOTALL | re.IGNORECASE)
-                    table = by_name.pop(miss.group(1).lower(), None) if miss else None
-                    if table is None:
+                    asked = miss.group(1).lower() if miss else ""
+                    known = also.pop(asked, None) if asked not in by_name else None
+                    table = by_name.pop(known.name if known else asked, None)
+                    if table is None and known is None:
                         raise
-                size += ws.resolve(table.path).stat().st_size
-                if size > MAX_LOAD_BYTES:
-                    raise _too_big(tables)
                 loading, deadline = True, math.inf
-                conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, room)
-                _load(conn, table, _read(ws, table))
-                conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_VALUE_BYTES)
+                if table is not None:
+                    size += ws.resolve(table.path).stat().st_size
+                    if size > MAX_LOAD_BYTES:
+                        raise _too_big(tables)
+                    conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, room)
+                    _load(conn, table, _read(ws, table))
+                    conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_VALUE_BYTES)
+                    wanted.append(table)
+                if known is not None:  # the name of its file: a second name for the same table
+                    conn.execute('CREATE VIEW "{}" AS SELECT * FROM "{}"'.format(asked.replace('"', '""'), known.name))
                 loading = False
-                wanted.append(table)
             if cursor.description is None:
                 raise TableCalcError("only one SELECT statement is allowed")
             columns = [str(d[0]) for d in cursor.description]

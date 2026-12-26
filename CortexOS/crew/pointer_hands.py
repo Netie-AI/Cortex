@@ -153,6 +153,7 @@ _own: set[str] = set()  # the addresses this app was opened at, as the browser s
 _moving = 0
 _moved = 0.0
 _hands = threading.Lock()
+_rooms: dict[str, int] = {}  # room -> tools of an outside server running for it now
 
 
 def know(host: str) -> None:
@@ -206,6 +207,42 @@ def at_work() -> Iterator[None]:
 def hands_for(tool: str) -> AbstractContextManager[None]:
     """For a call of a tool on this computer. Anything but a look can press a button."""
     return nullcontext() if tool in READ_ONLY_TOOLS else at_work()
+
+
+#: Servers that work the shared screen, whatever their entry says.
+SCREEN_SERVERS = frozenset({"pointer", "uacc", "windows-mcp", "computer-control-mcp"})
+_SCREEN_COMMAND = re.compile(r"windows-mcp|computer-control|uacc|pointer|pyautogui|playwright|puppeteer|browser|desktop", re.I)
+_HAND_TOOL = re.compile(r"(?:^|[\W_])(?:click|type|mouse|keys?|keyboard|hotkey|scroll|drag|press|screen|screenshot)(?:$|[\W_])", re.I)
+
+
+def drives_screen(server: str, spec: Any, tools: list[dict[str, Any]]) -> bool:
+    """Could what this server does be a press on somebody's screen? Its entry, its command and its tool names tell."""
+    if server in SCREEN_SERVERS or getattr(spec, "screen", None) is True:
+        return True
+    if getattr(spec, "screen", None) is False:
+        return False
+    if _SCREEN_COMMAND.search(" ".join([server, *getattr(spec, "command", [])])):
+        return True
+    return any(_HAND_TOOL.search(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(t.get("name") or ""))) for t in tools)
+
+
+@contextmanager
+def in_room(room: str) -> Iterator[None]:
+    """Around a call that works no shared screen: only the room it works for waits with its yes."""
+    with _hands:
+        _rooms[room] = _rooms.get(room, 0) + 1
+    try:
+        yield
+    finally:
+        with _hands:
+            _rooms[room] -= 1
+            if not _rooms[room]:
+                del _rooms[room]
+
+
+def busy(room: str) -> bool:
+    with _hands:
+        return room in _rooms
 
 
 def moving() -> bool:

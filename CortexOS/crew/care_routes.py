@@ -82,9 +82,10 @@ def build_care_router(crew: CrewApp) -> APIRouter:
             raise HTTPException(503, "The activity list cannot be written, so nothing was done.") from exc
 
     @router.get("")
-    def page(who: str = Depends(_owner)) -> dict[str, Any]:
+    def page(who: str = Depends(_owner), health: bool = True) -> dict[str, Any]:
+        """``health``: false for the page itself, which stands at once and asks for the checks after."""
         return {
-            "health": care.health(store),
+            "health": care.health(store) if health else None,
             "versions": {**care.versions(store), "new": (store.kept("available") or {}).get("new") or []},
             "doors": store.doors(),
             "sends_away": SENDS_AWAY,
@@ -93,6 +94,10 @@ def build_care_router(crew: CrewApp) -> APIRouter:
             "topics": care.topics(),
             "signin": care.signin_on(),
         }
+
+    @router.get("/health")
+    def well(who: str = Depends(_owner)) -> dict[str, Any]:
+        return care.health(store)
 
     @router.post("/versions/look")
     def look(who: str = Depends(_owner)) -> dict[str, Any]:
@@ -116,8 +121,13 @@ def build_care_router(crew: CrewApp) -> APIRouter:
         """The code is in this one answer and nowhere else. Only its hash is kept."""
         if profile == care.DATA and body.get("understood") is not True:
             raise HTTPException(422, SENDS_AWAY)
+        holder = None
+        if care.signin_on():
+            from CortexOS.crew import signin  # type: ignore[attr-defined,unused-ignore]
+
+            holder = signin.current()  # _owner has seen that there is one
         with _plain_errors():
-            made = store.open_door(profile, body.get("hours"), who)
+            made = store.open_door(profile, body.get("hours"), holder.name if holder else who, holder.id if holder else care.AT_THIS_COMPUTER)
         try:
             note(who, "care.open door", f"{profile} door", "ok", {"until": made["ends_at"]})
         except HTTPException:

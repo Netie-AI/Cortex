@@ -121,6 +121,30 @@ def test_a_number_from_the_slides_is_not_a_share_when_the_slides_do_not_say_so(w
     assert said and "not as a percentage" in said[0]
 
 
+@pytest.mark.parametrize("day", ["26 December 2026", "December 26, 2026", "Dec. 26, 2026", "the 26th of December", "2026-12-26", "26/12/2026"])
+def test_the_day_of_a_date_is_no_count_of_anything(day: str) -> None:
+    """On the 26th every deck says 26 somewhere, and "twenty six percent more" went through. The test of it failed on that day only."""
+    deck = {"slides": [{"title": f"Sales until {day}", "text": "14 shops in 2026, up 9%"}], "meta": {}}
+    for line in ("We have 26 shops.", "Twenty six shops are open.", "Twenty six percent more.", "26% more.", "This is our 26th shop."):
+        assert "26 is not on your slides" in film_words.wrong(line, deck)[0], line
+    for line in ("Fourteen shops in 2026.", "Nine percent more.", "Come by until 26 December.", "Only until the 26th.", "On the 26th of December we close."):
+        assert film_words.wrong(line, deck) == [], line
+    deck["slides"].append({"title": "26 shops"})  # and when it stands there as a count too, it is one
+    assert film_words.wrong("We have 26 shops.", deck) == []
+
+
+def test_the_month_of_a_chinese_date_is_no_count_either() -> None:
+    deck = {"slides": [{"title": "\u622a\u81f3 12\u670826\u65e5", "text": "14 shops"}], "meta": {}}
+    assert "12 is not on your slides" in film_words.wrong("We have 12 shops.", deck)[0] and film_words.wrong("Fourteen shops.", deck) == []
+
+
+def test_a_share_in_words_is_a_share() -> None:
+    deck = {"slides": [{"title": "26 shops", "text": "Up 9%, and one shop is new"}], "meta": {}}
+    assert film_words.wrong("Twenty six shops.", deck) == [] and film_words.wrong("Nine per cent more.", deck) == []
+    assert "26 is on your slides, but not as a percentage" in film_words.wrong("Twenty six percent more.", deck)[0]
+    assert "1 is not on your slides" in film_words.wrong("One percent more.", deck)[0] and film_words.wrong("One more shop.", deck) == []
+
+
 def test_a_film_without_slides_asks_where_a_figure_is_from(world: Any) -> None:
     film_id = small(world)
     seen = write(world, film_id, ["We open at 9 every day."])
@@ -713,6 +737,8 @@ def test_with_sign_in_a_private_film_is_nobody_elses_and_a_draft_is_asked_about(
     app.app.router.routes.insert(0, app.app.router.routes.pop())
     olga = app.owner()
     mei, vic = app.join(olga, "Mei Lin"), app.join(olga, "Vic Tan", "viewer")
+    who = vic.get("/crew/signin/me").json()["person"]["id"]
+    assert olga.patch(f"/crew/signin/people/{who}", json={"money": True}).status_code == 200  # a viewer starts without it
     try:
         made = mei.post("/crew/film", json={"story": "object", "title": "Raise for Farid", "private": True}).json()
         assert made["private"] and made["who"] == "Mei Lin"

@@ -29,7 +29,7 @@ ME, AINA = "person", "Aina"
 @pytest.fixture()
 def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Store]:
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
-    monkeypatch.delenv("CREW_SIGNIN", raising=False)
+    monkeypatch.setenv("CREW_SIGNIN", "0")
     for module, name in ((company, "_store"), (activity, "_log"), (tables_store, "_CURRENT")):
         monkeypatch.setattr(module, name, None)
     company.configure(tmp_path)

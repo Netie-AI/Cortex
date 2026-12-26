@@ -38,7 +38,7 @@ USES: dict[str, tuple[str, tuple[str, ...]]] = {
     "campaign": ("Make a campaign and a video", ("start_campaign", "make_video", "make_film", "film_state", "where_is")),
     "web": ("Search and read the internet", ("web_search", "web_read", "web_collect", "research", "web_fetch")),
     "computer": ("My laptop, asks you each time", ("pointer_status", "pointer_observe", "pointer_act", "desktop_see", "desktop_do")),
-    "team": ("Bring in more helpers for a big job", ("spawn_agent",)),
+    "team": ("Bring in more helpers for a big job", ("spawn_agent", "plan_job", "job_state")),
 }
 ALWAYS = "files"  # its own files; a helper without them could not hand anything over
 #: Tools that are in no group and cannot be switched off: its own files, its team, its notes, and asking.
@@ -154,7 +154,7 @@ def propose(need: Any, taken: Iterable[str] = ()) -> dict[str, Any]:
 
 def groups(offered: set[str], denied: set[str]) -> list[dict[str, Any]]:
     """The groups this copy really has, and whether this helper may use each one."""
-    out, off = [], whole(denied)
+    out, off = [], refused(denied)
     for key, (label, tools) in USES.items():
         here = [t for t in tools if t in offered]
         if here:
@@ -183,5 +183,12 @@ def whole(denied: Iterable[str]) -> frozenset[str]:
     elif not on:
         off = {k for k, tools in _BEFORE.items() if set(tools) <= kept}
         if off:
-            off |= set(USES) - set(_BEFORE) - {"team"}
+            off |= set(USES) - set(_BEFORE) - ({"team"} if "spawn_agent" not in kept else set())
     return kept | {t for k in off & set(USES) for t in USES[k][1]}
+
+
+def refused(denied: Iterable[str]) -> frozenset[str]:
+    """``whole``, and what cannot be without it: who may not bring in helpers plans no job for them either. That holds also when
+    nothing else was ever switched off, and there ``whole`` cannot tell the switch from a helper of a helper."""
+    off = whole(denied)
+    return off | frozenset(USES["team"][1]) if "spawn_agent" in off else off

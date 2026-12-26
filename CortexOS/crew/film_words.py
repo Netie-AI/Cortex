@@ -13,7 +13,7 @@ What this does not catch: a right figure in a wrong sentence. A person reads the
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from decimal import Decimal
 from typing import Any
 
@@ -59,17 +59,39 @@ _TENS = {w: 10 * i for i, w in enumerate("_ _ twenty thirty forty fifty sixty se
 _SIZES = {"hundred": 100, "thousand": 1000, "million": 10**6, "billion": 10**9}
 _TIMES = re.compile(r"\b(doubl(?:e[ds]?|ing)|tripl(?:e[ds]?|ing)|halv(?:e[ds]?|ing)|half|twice|thrice|dozens?|hundreds|thousands|millions|quarter of|third of|two[- ]thirds|tenfold)\b", re.I)
 _PERCENT = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s?(?:%|per ?cent\b|peratus\b)", re.I)
+_MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+#: The day and the month of a date, also "until the 26th", but not "our 26th shop". The year stays: "in 2026" is said without them.
+_DATE = re.compile(
+    rf"\b\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTH}\b|\b{_MONTH}\.?\s+\d{{1,2}}(?:st|nd|rd|th)?\b(?!,?\d)|\b\d{{1,2}}(?:st|nd|rd|th)\b(?!\s+(?!of\b)[a-z])"
+    r"|(?<=\b\d{4})-\d\d-\d\d\b|\b\d{1,2}[/.]\d{1,2}(?=[/.]\d{4}\b)|\d{1,2}\u6708\d{1,2}\u65e5",
+    re.I,
+)
+
+
+def _undated(value: Any) -> Any:
+    """The same without the day of each date: the 26 in "26 December" counts nothing, so on that day "26 shops" is not on the slides."""
+    if isinstance(value, Mapping):
+        return {k: _undated(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_undated(v) for v in value]
+    return _DATE.sub(" ", value) if isinstance(value, str) else value
 
 
 def said_figures(text: str) -> set[Decimal]:
     """The figures in a sentence, also those written as words. "One" alone is a word, not a figure."""
-    out = set(video.figures(text))
+    return set(video.figures(text)) | {n for n, _share in _in_words(text)}
+
+
+def _in_words(text: str) -> Iterator[tuple[Decimal, bool]]:
+    """The figures that are written as words, and whether each is a percentage."""
     run: list[str] = []
-    for word in [*re.findall(r"[a-z]+", text.lower()), "."]:
+    words = [*re.findall(r"[a-z]+", text.lower()), "."]
+    for i, word in enumerate(words):
         if word in _UNITS or word in _TENS or (word in _SIZES and run) or (word == "and" and run and run[-1] in _SIZES):
             run.append(word)
             continue
-        if run and run != ["one"]:
+        share = word in {"percent", "peratus"} or words[i : i + 2] == ["per", "cent"]
+        if run and (share or run != ["one"]):
             total, part = 0, 0
             for w in run:
                 if w in _SIZES:
@@ -78,9 +100,8 @@ def said_figures(text: str) -> set[Decimal]:
                         total, part = total + part, 0
                 elif w != "and":
                     part += _UNITS.get(w, _TENS.get(w, 0))
-            out.add(Decimal(total + part))
+            yield Decimal(total + part), share
         run = []
-    return out
 
 
 def _all_text(value: Any) -> str:
@@ -120,12 +141,14 @@ def wrong(text: str, deck: Mapping[str, Any] | None, sources: Mapping[str, str] 
         # The same question that guards the pictures, asked about the voice: written figures, then those in words.
         written = video.strangers({"slides": [{"text": text}]}, deck)
         known = video.figures({"slides": deck.get("slides"), "meta": deck.get("meta")})
-        odd = sorted(set(written) | (found - known))
+        counted = video.figures(_undated({"slides": deck.get("slides"), "meta": deck.get("meta")}))
+        odd = sorted(set(written) | (found - known) | (said_figures(_undated(text)) - counted))
         if odd:
             out.append(f"{' and '.join(_name(n) for n in odd)} {'is' if len(odd) == 1 else 'are'} not on your slides, so the voice will not say {'it' if len(odd) == 1 else 'them'}. Use a figure that is, or change the slides.")
         whole = _all_text([deck.get("slides"), deck.get("meta")])
         shares = {Decimal(m.replace(",", "")) for m in _PERCENT.findall(whole)}
-        loose = [m for m in _PERCENT.findall(text) if Decimal(m.replace(",", "")) in known and Decimal(m.replace(",", "")) not in shares]
+        told = [Decimal(m.replace(",", "")) for m in _PERCENT.findall(text)] + [n for n, share in _in_words(text) if share]
+        loose = [_name(n) for n in told if n not in odd and n not in shares]
         if loose:
             out.append(f"{loose[0]} is on your slides, but not as a percentage.")
         for m in _TIMES.findall(text):

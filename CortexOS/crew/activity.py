@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from CortexOS.audit import ledger_registry
-from CortexOS.crew import secret_mask, signin
+from CortexOS.crew import companies, secret_mask, signin
 
 if TYPE_CHECKING:
     from CortexOS.crew.store import CrewStore
@@ -157,9 +157,16 @@ def _part(thing: Any, name: str) -> Any:
 
 class ActivityLog:
     def __init__(self, data_dir: Path) -> None:
-        self.path = Path(data_dir) / "activity.db"
-        folder = str(Path(data_dir).resolve())
-        self.folder = hashlib.sha256(folder.encode("utf-8", "replace")).hexdigest()[:16]
+        self.root = Path(data_dir)  # Crew root; the open company's folder is looked up on each use
+
+    @property
+    def path(self) -> Path:
+        """The open company's activity.db. Looked up on each call, never captured at start."""
+        return companies.folder(self.root, companies.current()) / "activity.db"
+
+    @property
+    def folder(self) -> str:
+        return hashlib.sha256(str(self.path.parent.resolve()).encode("utf-8", "replace")).hexdigest()[:16]
 
     @contextmanager
     def _open(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
@@ -585,7 +592,7 @@ _log: ActivityLog | None = None
 
 
 def configure(data_dir: Path) -> ActivityLog:
-    """Point ``record`` at this Crew data folder."""
+    """Point ``record`` at this Crew data folder. Company files follow the open company."""
     global _log
     with _lock:
         _log = ActivityLog(data_dir)

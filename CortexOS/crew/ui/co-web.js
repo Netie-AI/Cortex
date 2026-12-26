@@ -43,7 +43,7 @@
   function noSearch() {
     return h("section", { class: "wb-none" }, h("div", {}, h("h2", {}, "Search is not switched on yet"), h("p", {}, "Research needs a search service. Netie works with one of these two. Collecting from one website works without it.")),
       h("dl", {}, h("div", {}, h("dt", {}, "A key for Brave Search or Tavily"), h("dd", {}, "Put it in the ", link("Vault", "#/vault"), ": choose Something else, and write Brave search or Tavily search as its name. A helper may use it once you allow that there.")),
-        h("div", {}, h("dt", {}, "Your own SearXNG server"), h("dd", {}, "Whoever runs this computer sets CREW_SEARCH_URL to its address, and adds json to its list of formats."))),
+        h("div", {}, h("dt", {}, "Your own search server"), h("dd", {}, Co.access && Co.access.role !== "owner" ? "An owner can have one set up." : "Whoever runs this computer sets CREW_SEARCH_URL to its address, and adds json to its list of formats."))),
       btn("Look again", () => Co.act(async () => { const s = await api("/web/look-again", { json: {} }); if (s.search.ready) Co.said("Search works now"); else Co.said("There is still no search service"); await Co.refresh(); })));
   }
   function composer(s) {

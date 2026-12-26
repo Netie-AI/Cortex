@@ -32,7 +32,7 @@ MAX_BASELINES = 30
 MAX_WAITING = 20
 #: The fields a plan change may carry. ``owner`` and ``title`` are for tasks that are new.
 CHANGE_FIELDS = frozenset({"days", "start_on", "due_on", "milestone", "links", "progress", "title", "owner", "project_id"})
-ADD_FIELDS = CHANGE_FIELDS | {"detail", "priority", "status", "account_id", "deal_id", "source"}
+ADD_FIELDS = CHANGE_FIELDS | {"due_time", "steps", "detail", "priority", "status", "account_id", "deal_id", "source"}
 #: What a helper may put in ``plan_propose``. Who does it, how far it is and what it is called are not the plan's.
 HELPER_CHANGE = frozenset({"days", "start_on", "due_on", "milestone", "links"})
 HELPER_ADD = HELPER_CHANGE | {"title"}
@@ -40,7 +40,7 @@ HELPER_ADD = HELPER_CHANGE | {"title"}
 MOVERS = frozenset({"blocked_by", "project_id", "due_on"})
 _STATES = {"todo": "to do", "doing": "doing", "waiting": "waiting", "done": "done"}
 _LABELS = {
-    "title": "Name", "project_id": "Project", "days": "Days", "milestone": "Milestone", "start_on": "Not before", "due_on": "Must finish by",
+    "title": "Name", "project_id": "Project", "days": "Days", "milestone": "Milestone", "start_on": "Not before", "due_on": "Must finish by", "due_time": "At",
     "links": "Waits for", "owner": "Who", "status": "State", "progress": "Done", "priority": "Priority", "detail": "Detail",
     "account_id": "Customer", "deal_id": "Deal", "source": "Written by",
 }  # fmt: skip

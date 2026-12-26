@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import socket
+import sqlite3
 import tempfile
 import threading
 from collections.abc import Iterator
@@ -21,12 +23,15 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from CortexOS.crew import (
+    approvals,
     bots,
     care_faults,
+    chat_next,
     docs_find,
     file_peek,
     helper_chat,
     helper_kinds,
+    jobs,
     laptop,
     netie_routes,
     outputs,
@@ -88,6 +93,28 @@ class GoodIn(BaseModel):
     on: bool = True
 
 
+class TextIn(BaseModel):
+    text: str = ""
+
+
+class OrderIn(BaseModel):
+    ids: list[str]
+
+
+class MarkIn(BaseModel):
+    pinned: bool | None = None
+    hidden: bool | None = None
+
+
+class SeenIn(BaseModel):
+    seq: int = 0
+
+
+class AsksIn(BaseModel):
+    kind: str
+    first: bool
+
+
 class BotPatch(BaseModel):
     name: str | None = None
     job: str | None = None
@@ -101,8 +128,10 @@ class RoutinePatch(BaseModel):
 def _plain_errors() -> Iterator[None]:
     try:
         yield
-    except bots.BotError as exc:
+    except (bots.BotError, approvals.RuleError) as exc:
         raise HTTPException(422, str(exc)) from exc
+    except chat_next.NextError as exc:
+        raise HTTPException(exc.code, str(exc)) from exc
 
 
 def _inside(ws: SpaceWorkspace, rel: str) -> Path:
@@ -417,6 +446,8 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
         run_id = crew.runtime._space_run.get(bot_id)
         if run_id:
             crew.runtime.cancel_run(run_id)
+        if (work := jobs.current()) is not None:
+            work.chat_gone(bot_id)
         return {"ok": True}
 
     # -- the chat as a person reads it, and what stands beside it. Customer mode only.
@@ -429,14 +460,85 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
             return helper_kinds.propose(body.need, [b["name"] for b in data.bots()])
 
     @router.get("/bots/{bot_id}/chat", dependencies=gate)
-    async def read_chat(bot_id: str) -> dict[str, Any]:
-        return chat.view(space(bot_id))
+    async def read_chat(bot_id: str, n: int = 0, before: int = 0, unread: bool = False) -> dict[str, Any]:
+        """The whole chat, or with ``n`` its newest page of about so many things. ``before``: the page that ends there.
+        ``unread``: at least back to where the unread part begins."""
+        return chat.view(space(bot_id), netie_routes.person(), most=max(0, min(n, 400)), before=max(0, before), back_to=unread)
 
     @router.get("/bots/{bot_id}/about", dependencies=gate)
     async def about(bot_id: str) -> dict[str, Any]:
         row = space(bot_id)
         found = await asyncio.to_thread(_list_files, files(bot_id))
         return {**chat.about(row, found), "routines": [crew.routines.public(r) for r in data.routines(bot_id)], "routines_on": crew.routines.running}
+
+    @router.get("/bots/{bot_id}/ideas", dependencies=gate)
+    async def ideas(bot_id: str) -> dict[str, Any]:
+        """What to ask it first. Only what it can do with what is there now."""
+        ws = files(bot_id)
+        found = await asyncio.to_thread(_list_files, ws)
+        return await asyncio.to_thread(chat.ideas, bot_id, [ws.root / f["path"] for f in found[:12]])
+
+    @router.get("/bots/{bot_id}/can", dependencies=gate)
+    async def can(bot_id: str) -> list[dict[str, str]]:
+        space(bot_id)
+        return chat.can()
+
+    # What one person did with a chat in the list: pinned, hidden, read up to here.
+
+    @router.put("/bots/{bot_id}/mark", dependencies=gate)
+    async def mark(bot_id: str, body: MarkIn) -> dict[str, Any]:
+        space(bot_id)
+        chat.mark(netie_routes.person().id, bot_id, **{k: int(v) for k, v in body.model_dump().items() if v is not None})
+        return {"ok": True}
+
+    @router.post("/bots/{bot_id}/seen", dependencies=gate)
+    async def seen(bot_id: str, body: SeenIn) -> dict[str, Any]:
+        space(bot_id)
+        chat.mark(netie_routes.person().id, bot_id, seen=max(0, min(body.seq, crew.store.max_seq(bot_id))))
+        return {"ok": True}
+
+    # What was written while the helper works, until it has read it (chat_next.py). These run in the event loop, where the
+    # helper reads too, so none of them may become a plain ``def``: that would run beside it.
+
+    @router.put("/bots/{bot_id}/next", dependencies=gate)
+    async def order_next(bot_id: str, body: OrderIn) -> dict[str, Any]:
+        space(bot_id)
+        with _plain_errors():
+            chat.next.order(bot_id, body.ids)
+        return {"ok": True}
+
+    @router.patch("/bots/{bot_id}/next/{message_id}", dependencies=gate)
+    async def change_next(bot_id: str, message_id: str, body: TextIn) -> dict[str, Any]:
+        space(bot_id)
+        with _plain_errors():
+            return chat.next.change(bot_id, message_id, body.text, netie_routes.person())
+
+    @router.delete("/bots/{bot_id}/next/{message_id}", dependencies=gate)
+    async def take_back(bot_id: str, message_id: str) -> dict[str, Any]:
+        space(bot_id)
+        with _plain_errors():
+            chat.next.take_back(bot_id, message_id, netie_routes.person())
+        return {"ok": True}
+
+    @router.post("/bots/{bot_id}/next/go", dependencies=gate)
+    async def read_next(bot_id: str) -> dict[str, Any]:
+        space(bot_id)
+        return {"run_id": chat.next.go(bot_id)}
+
+    @router.put("/bots/{bot_id}/asks", dependencies=gate)
+    async def ask_first(bot_id: str, body: AsksIn) -> list[dict[str, Any]]:
+        """Behind the name: ask me before you do this, or do it without asking. Only a person at a page comes here."""
+        space(bot_id)
+        with _plain_errors():
+            crew.runtime.ask_first.put(bot_id, body.kind, body.first, netie_routes.person())
+        return chat.asks(bot_id)
+
+    @router.post("/bots/{bot_id}/remembers", dependencies=gate)
+    async def remember(bot_id: str, body: TextIn) -> dict[str, Any]:
+        space(bot_id)
+        with _plain_errors():
+            chat.remember(bot_id, body.text)
+        return {"ok": True}
 
     @router.put("/bots/{bot_id}/uses", dependencies=gate)
     async def set_uses(bot_id: str, body: UsesIn) -> list[dict[str, Any]]:
@@ -507,15 +609,29 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
         return await asyncio.to_thread(_preview, ws, _existing(ws, path))
 
     @router.post("/bots/{bot_id}/files")
-    async def upload(bot_id: str, request: Request, name: str = "") -> dict[str, Any]:
+    async def upload(bot_id: str, request: Request, name: str = "", alone: bool = False) -> dict[str, Any]:
+        """``alone``: whoever sends it was the only one who read this chat when their page asked last. Others may have come since."""
         ws = files(bot_id)
+        if alone and data.room_of(bot_id) == "company" and netie_routes.several(crew.settings.data_dir):
+            raise HTTPException(409, "Others can read this chat now, so the file was not put here.")
         target = _inside(ws, name)
         body = bytearray()
         async for chunk in request.stream():
             body += chunk
             if len(body) > MAX_UPLOAD:
                 raise HTTPException(413, TOO_BIG)
-        return await asyncio.to_thread(_added, ws, target, bytes(body))
+        made = await asyncio.to_thread(_added, ws, target, bytes(body))
+        if data.room_of(bot_id) not in docs_find.OPEN_ROOMS:  # everybody finds what is in Files, and only one person reads this chat
+            return made
+        from CortexOS.crew import (
+            docs_routes,  # it asks who is at the door, which needs this module first
+        )
+
+        try:  # what was sent in a chat is in Files too; the chat keeps working when Files cannot take it
+            await asyncio.to_thread(docs_routes.keep_file, target.name, "", bytes(body), netie_routes.person().name)
+        except (ValueError, OSError, sqlite3.Error) as exc:  # DocError is a ValueError
+            logging.getLogger(__name__).warning("chat file not kept in Files: %s", type(exc).__name__)
+        return made
 
     @router.get("/bots/{bot_id}/routines")
     async def list_routines(bot_id: str) -> list[dict[str, Any]]:

@@ -365,8 +365,9 @@ class Flows:
         return {"on": r["on"], "next": r["next"], "when": netie_work.when_words(r["body"]), "version": row["routine_version"], "same": row["routine_version"] == row["version"], "runs": [{"at": x["at"], "result": x["result"]} for x in r["runs"][:5]]}
 
     def listing(self, me: Person, *, offset: int = 0, limit: int = 60, q: str = "") -> dict[str, Any]:
-        """Kept work first, the last changed on top, then drawings nobody kept. Small: a name, its steps as pictures, how it went last."""
-        world = self.world(me)
+        """Kept work first, the last changed on top, then drawings nobody kept. Small: a name, its steps as pictures, how it went last.
+        It does not wait for the business data, which can take ten seconds: a picture and a verb need none of it."""
+        world = World(onto=constructor.peek)
         with self.db() as db:
             rows = db.execute("SELECT * FROM flows WHERE gone_at IS NULL AND (kept = 1 OR owner IN ('', ?)) ORDER BY kept DESC, changed_at DESC, rowid DESC", (me.id,)).fetchall()
             bodies = {r["flow_id"]: json.loads(r["body"]) for r in db.execute("SELECT v.flow_id, v.body FROM versions v JOIN flows f ON f.id = v.flow_id AND f.version = v.n WHERE f.gone_at IS NULL")}

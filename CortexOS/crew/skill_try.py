@@ -42,6 +42,7 @@ from CortexOS.crew import (
     skills_store,
     table_calc,
     team_room,
+    trail,
 )
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew.netie_brain import HERE
@@ -54,12 +55,12 @@ log = logging.getLogger(__name__)
 
 READ, OWN, HOLD = "read", "own", "hold"
 WAYS: dict[str, str] = {
-    **dict.fromkeys("business_figures ask_business find_records read_customer my_tasks plan_read calendar_read calendar_free table_list table_read stock_find stock_read machines_look app_state flow_state film_state gathered_data search_gathered_text doc_find doc_read mail_find mail_read where_is recall netie_recall web_fetch".split(), READ),
+    **dict.fromkeys("business_figures ask_business find_records read_customer my_tasks plan_read calendar_read calendar_free table_list table_read stock_find stock_read machines_look app_state flow_state film_state gathered_data search_gathered_text doc_find doc_read mail_find mail_read where_is recall netie_recall job_state web_fetch".split(), READ),
     # The folder of the try, and what leaves a trace of its own when it runs as usual.
     **dict.fromkeys(["ws_ls", "ws_glob", "ws_read", "ws_write", "ws_edit", "table_calc", "forecast", USE, FIND, CHECK, "finish"], OWN),
     # What others see, what goes on by itself, what teaches, what asks, and what brings in or speaks to others.
     **dict.fromkeys("save_record add_task plan_propose calendar_suggest table_suggest stock_suggest app_make flow_make computer_see computer_do computer_run computer_files doc_new doc_suggest mail_draft start_campaign make_video make_film make_deck make_workbook draft_email propose_workflow prepare_draft read_services_again remember forget netie_remember".split(), HOLD),
-    **dict.fromkeys(["ask_person", "spawn_agent", "send_to_agent", "ask_agent", "broadcast", "wait_for_replies", "stop_agent", "kill_agent", "rename_agent", "set_agent_mode", SUGGEST], HOLD),
+    **dict.fromkeys(["ask_person", "plan_job", "spawn_agent", "send_to_agent", "ask_agent", "broadcast", "wait_for_replies", "stop_agent", "kill_agent", "rename_agent", "set_agent_mode", SUGGEST], HOLD),
     # The other parts of round six: each keeps what it read, or lists what went out. They are held until they give a way that keeps nothing (``QUIET``).
     **dict.fromkeys("web_search web_read web_collect research past_find past_read".split(), HOLD),
 }  # fmt: skip
@@ -70,7 +71,7 @@ WOULD: dict[str, str] = {
     "save_record": "saved to the company record", "add_task": "added a task", "plan_propose": "proposed a change to the plan", "doc_new": "written a new doc", "doc_suggest": "suggested a change in a doc", "mail_draft": "written a mail draft",
     "start_campaign": "started a campaign", "make_video": "made a video", "make_deck": "made slides from the company figures", "make_workbook": "made a workbook of the company figures", "draft_email": "written an email draft", "propose_workflow": "offered to take over work",
     "prepare_draft": "prepared a draft on a card", "read_services_again": "read your online services again", "remember": "made a note for itself", "forget": "removed a note", "netie_remember": "noted something about the company", "ask_person": "asked you",
-    "spawn_agent": "brought in another helper", "send_to_agent": "written to another helper", "ask_agent": "asked another helper", "broadcast": "written to every helper", "wait_for_replies": "waited for the others", "stop_agent": "stopped a helper", "kill_agent": "stopped a helper",
+    "plan_job": "put a plan before you", "spawn_agent": "brought in another helper", "send_to_agent": "written to another helper", "ask_agent": "asked another helper", "broadcast": "written to every helper", "wait_for_replies": "waited for the others", "stop_agent": "stopped a helper", "kill_agent": "stopped a helper",
     "rename_agent": "renamed a helper", "set_agent_mode": "changed how a helper works", SUGGEST: "proposed a change to a skill", "web_search": "searched the web", "web_read": "opened a web page", "web_collect": "collected pages from a site",
     "research": "started a research", "make_film": "made a film", "past_find": "looked through past work", "past_read": "read past work", "calendar_suggest": "suggested an event for the calendar", "table_suggest": "suggested changes to a table", "stock_suggest": "suggested moves in the warehouse", "app_make": "made a draft of a page", "flow_make": "drawn a piece of work", "computer_see": "looked at a web page", "computer_do": "worked on its computer", "computer_run": "run a program on its computer", "computer_files": "used the files of its computer",
 }  # fmt: skip
@@ -563,4 +564,5 @@ class Try:
             from CortexOS.crew import harness
 
             return await asyncio.to_thread(harness.web_fetch, str(args.get("url") or ""), max_chars=int(args.get("max_chars") or 12000))
-        return await asyncio.to_thread(company_app.run_tool, name, args, self.who, companies.working_for(self.crew.store, self.space_id) if self.space_id else None)
+        with trail.in_room(self.space_id):  # a job belongs to the chat that asks for it
+            return await asyncio.to_thread(company_app.run_tool, name, args, self.who, companies.working_for(self.crew.store, self.space_id) if self.space_id else None)

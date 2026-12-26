@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import socket
 import threading
 import time
@@ -316,6 +317,27 @@ def test_bold_link_and_a_mention(browser: Any, serve: Any) -> None:
     p.close()
 
 
+def test_enter_links_to_who_was_typed(browser: Any, serve: Any) -> None:
+    """The list behind "@" follows what is typed, a moment later. Whoever typed a name and pressed Enter at once linked the first one of the
+    list before, and the letters stayed behind it."""
+    for name in ("Alpha Foods", "Beta Tools", "Northgate"):
+        company.default_store().create("accounts", {"name": name}, "person")
+    doc_id = _new("Call")
+    p = Page(browser, serve.state.base, doc_id)
+    p.ask("(() => { const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/docs/mention')) await new Promise((r) => setTimeout(r, 300)); return f(u, o); }; })()")
+    p.caret(0)
+    for name in ("Northgate", "Alpha Foods"):
+        p.keys.type(" @")
+        p.page.wait_for_selector(f".dx-opt >> text={name}")
+        p.keys.type(name[:5].lower())
+        p.keys.press("Enter")
+        p.until(f"document.querySelector('.dx').textContent.includes({json.dumps(name)})")
+    p.saved()
+    (line,) = _kept(doc_id)
+    assert [m for m in re.findall(r"\[([^\]]+)\]\(netie:accounts/", line)] == ["Northgate", "Alpha Foods"] and "north" not in line and "alpha" not in line, line
+    p.close()
+
+
 def test_a_snippet_with_blanks(browser: Any, serve: Any) -> None:
     docs_store.current().keep_snippet({"name": "thanks", "text": "Thank you, {name}.\nSee you {day}."}, "person")
     p = Page(browser, serve.state.base, _new("Dear all"))
@@ -359,6 +381,7 @@ def test_a_page_closed_while_offline_gives_its_words_back(browser: Any, serve: A
     p.caret(0)
     p.keys.type(" and what I wrote offline")
     p.until("document.querySelector('.dx-state').dataset.s === 'offline'")
+    p.ask("void (window.fetch = () => Promise.reject(new TypeError('no line')))")  # the switch for "offline" ends with the page, so what it says last could still go out
     p.page.close()
     time.sleep(1)
     assert _kept(doc_id) == ["first"]

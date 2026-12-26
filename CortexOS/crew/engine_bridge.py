@@ -17,6 +17,8 @@ from typing import Any
 
 import httpx
 
+from CortexOS.crew.bots import customer_mode
+
 
 def flatten_engine_ask(data: dict[str, Any], *, ok: bool = True) -> dict[str, Any]:
     """Crew HTTP and engine /v1/insights share this field list. Never invent numbers."""
@@ -108,6 +110,19 @@ class EngineBridge:
             timeout=timeout, transport=self._transport, headers=self._headers()
         )
 
+    def _unreachable(self, exc: Exception) -> str:
+        """A customer is told what it means; whoever runs the desk is told what to start."""
+        if customer_mode():
+            return ("The data engine could not be reached, so this was not answered. "
+                    "Ask whoever set Netie up to start it.")
+        return (f"Cortex engine unreachable at {self.base_url} ({type(exc).__name__})."
+                " Start it with START_ENGINE.bat, or set CREW_ENGINE_URL.")
+
+    def _refused(self, status: int, detail: str) -> str:
+        if customer_mode():
+            return "The data engine reported a problem, so this was not answered."
+        return f"Cortex engine returned {status}: {detail}"
+
     async def health(self) -> dict[str, Any]:
         try:
             async with self._client(5.0) as client:
@@ -132,17 +147,14 @@ class EngineBridge:
         except httpx.HTTPError as exc:
             return {
                 "ok": False,
-                "answer": (
-                    f"Cortex engine unreachable at {self.base_url} ({type(exc).__name__})."
-                    " Start it with START_ENGINE.bat, or set CREW_ENGINE_URL."
-                ),
+                "answer": self._unreachable(exc),
                 "badge": "engine_offline",
             }
         if resp.status_code != 200:
             detail = resp.text[:300]
             return {
                 "ok": False,
-                "answer": f"Cortex engine returned {resp.status_code}: {detail}",
+                "answer": self._refused(resp.status_code, detail),
                 "badge": "engine_error",
             }
         data = resp.json()
@@ -178,17 +190,14 @@ class EngineBridge:
         except httpx.HTTPError as exc:
             return {
                 "ok": False,
-                "answer": (
-                    f"Cortex engine unreachable at {self.base_url} ({type(exc).__name__})."
-                    " Start it with START_ENGINE.bat, or set CREW_ENGINE_URL."
-                ),
+                "answer": self._unreachable(exc),
                 "badge": "engine_offline",
             }
         if resp.status_code != 200:
             detail = resp.text[:300]
             return {
                 "ok": False,
-                "answer": f"Cortex engine returned {resp.status_code}: {detail}",
+                "answer": self._refused(resp.status_code, detail),
                 "badge": "engine_error",
             }
         data = resp.json()

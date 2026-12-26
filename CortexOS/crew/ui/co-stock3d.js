@@ -306,14 +306,16 @@ void main() {}`;
     /* ---- hands and keys ---- */
     listen() {
       const c = this.canvas, held = new Map(), on = (t, k, f, o) => { t.addEventListener(k, f, o); (this.off ||= []).push(() => t.removeEventListener(k, f, o)); }, at = (e) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }; let moved = 0, last = null, pinch = 0;
+      let tapped = 0;   /* two taps with a finger go there, as two clicks do */
       on(c, "pointerdown", (e) => { c.setPointerCapture(e.pointerId); held.set(e.pointerId, at(e)); this.v = { yaw: 0, pitch: 0, x: 0, z: 0 }; if (held.size === 1) moved = 0; last = performance.now(); pinch = 0; this.hold = true; c.style.cursor = "grabbing"; });
       on(c, "pointermove", (e) => {
-        const p = at(e), was = held.get(e.pointerId); if (!was) { if (e.pointerType !== "touch") this.over(p); return; } const dx = p[0] - was[0], dy = p[1] - was[1], now = performance.now(), dt = clamp((now - last) / 1000, .004, .1); held.set(e.pointerId, p); moved += Math.hypot(dx, dy); if (moved < 4) return; this.hover(-1, null); last = now;
-        if (held.size === 2) { const [a, b] = [...held.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) this.zoom(pinch / Math.max(d, 1), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); pinch = d; this.pan(dx / 2, dy / 2); return; }
+        const p = at(e), was = held.get(e.pointerId); if (!was) { if (e.pointerType !== "touch") this.over(p); return; } const dx = p[0] - was[0], dy = p[1] - was[1], now = performance.now(), dt = clamp((now - last) / 1000, .004, .1); held.set(e.pointerId, p); moved += Math.hypot(dx, dy); if (moved < (e.pointerType === "touch" ? 10 : 4)) return; this.hover(-1, null); last = now;
+        if (held.size === 2) { const [a, b] = [...held.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (this.walkIn) { if (pinch) this.walk((d - pinch) * .03); pinch = d; return; } if (pinch) this.zoom(pinch / Math.max(d, 1), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); pinch = d; this.pan(dx / 2, dy / 2); return; }
         if (e.shiftKey || e.buttons & 6) { this.pan(dx, dy); return; }
+        if (this.walkIn && e.pointerType === "touch" && Math.abs(dy) > Math.abs(dx)) { this.walk(dy * .028); return; }
         const k = this.walkIn ? -.0032 : .0055; this.turn(-dx * k, dy * k * (this.walkIn ? 1 : 1)); this.v.yaw = mix(this.v.yaw, -dx * k / dt, .4); this.v.pitch = mix(this.v.pitch, dy * k / dt, .4);
       });
-      const up = (e) => { if (!held.delete(e.pointerId)) return; pinch = 0; if (held.size) return; this.hold = false; c.style.cursor = "grab"; if (performance.now() - last > 70 || calm()) this.v = { yaw: 0, pitch: 0, x: 0, z: 0 }; if (moved < 4 && e.type === "pointerup" && e.button === 0) { const hit = this.pick(at(e)); this.opt.press?.(hit); } this.ask(); };
+      const up = (e) => { if (!held.delete(e.pointerId)) return; pinch = 0; if (held.size) return; this.hold = false; c.style.cursor = "grab"; if (performance.now() - last > 70 || calm()) this.v = { yaw: 0, pitch: 0, x: 0, z: 0 }; if (moved < (e.pointerType === "touch" ? 10 : 4) && e.type === "pointerup" && e.button === 0) { const hit = this.pick(at(e)), t = performance.now(), twice = e.pointerType === "touch" && t - tapped < 320; tapped = twice ? 0 : t; if (twice && hit) this.fly(hit.box >= 0 ? { box: hit.box } : { place: hit.place }); else this.opt.press?.(hit); } this.ask(); };
       on(c, "pointerup", up); on(c, "pointercancel", up); on(c, "pointerleave", () => this.hover(-1, null)); on(c, "contextmenu", (e) => e.preventDefault());
       on(c, "dblclick", (e) => { const hit = this.pick(at(e)); if (hit) this.fly(hit.box >= 0 ? { box: hit.box } : { place: hit.place }); });
       on(c, "wheel", (e) => { e.preventDefault(); const step = clamp(e.deltaY * (e.deltaMode ? 16 : 1), -160, 160); if (this.walkIn) this.walk(-step * .012); else this.zoom(Math.exp(step * .0016), ...at(e)); }, { passive: false });

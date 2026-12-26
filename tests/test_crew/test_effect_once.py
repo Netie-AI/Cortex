@@ -208,3 +208,15 @@ async def test_only_an_mcp_tool_that_says_it_reads_is_taken_to_read(rig) -> None
     assert rig.runtime._has_effect("x__post", True, row)
     del rig.runtime.mcp.clients["x"]
     assert rig.runtime._has_effect("no_such_tool", True, row)
+
+
+async def test_every_tool_of_a_netie_room_and_its_helpers_is_taken_to_have_an_effect(rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mail, meetings, tasks, files, warehouse sensors and computers: none declares itself harmless, so none is repeated."""
+    from CortexOS.crew import company_app, netie_loop
+
+    monkeypatch.setenv("CREW_AUDIENCE", "customer")
+    space = rig.store.create_space("HQ")
+    row = rig.runtime.ensure_manager(space["id"])
+    names = {s["function"]["name"] for s in company_app.specs()} | set(netie_loop.TOOL_NAMES) | {"computer_do", "computer_run", "computer_files", "machines_look", "mail_draft", "add_task", "save_record"}
+    assert {"mail_draft", "add_task", "save_record", "computer_do"} <= names
+    assert [n for n in sorted(names - {"ask_person", "ask_business"}) if not rig.runtime._has_effect(n, True, row)] == []

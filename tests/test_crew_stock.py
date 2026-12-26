@@ -35,7 +35,7 @@ ME, BEN = "person", "Ben"
 @pytest.fixture()
 def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Stock]:
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
-    monkeypatch.delenv("CREW_SIGNIN", raising=False)
+    monkeypatch.setenv("CREW_SIGNIN", "0")
     for module, name in ((company, "_store"), (activity, "_log"), (tables_store, "_CURRENT"), (stock, "_CURRENT")):
         monkeypatch.setattr(module, name, None)
     monkeypatch.setattr("CortexOS.crew.day.today", lambda: TODAY)

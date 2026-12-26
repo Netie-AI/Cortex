@@ -43,6 +43,7 @@ from CortexOS.crew import (
     docs_text,
     find_index,
     secret_mask,
+    signin,
     sqlite_columns,
 )
 from CortexOS.crew.docs_text import DocError
@@ -1208,6 +1209,7 @@ class Calendar:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(_SCHEMA)
             sqlite_columns.add(db, "bookings", "told", "INTEGER NOT NULL DEFAULT 1")  # from before: those were told when they came
+            sqlite_columns.add(db, "pages", "link_by", "TEXT NOT NULL DEFAULT ''")  # who switched the link on
             db.execute("INSERT OR IGNORE INTO meta VALUES ('store', ?)", (uuid.uuid4().hex,))
             db.execute("INSERT OR IGNORE INTO meta VALUES ('seq', '0')")
         # Held open and never used: the small files beside this one stay, and it can be read on a full disk (as in docs_store).
@@ -1750,7 +1752,7 @@ class Calendar:
         """A new link, or none. An old link never works again."""
         with self.change() as db:
             self._page_row(db, page_id)
-            db.execute("UPDATE pages SET link = ? WHERE id = ?", (secrets.token_urlsafe(18) if on is True else "", str(page_id)))
+            db.execute("UPDATE pages SET link = ?, link_by = ? WHERE id = ?", (secrets.token_urlsafe(18) if on is True else "", me.id if on is True else "", str(page_id)))
         self.told(me.name, "booking.link", f"booking page {page_id}", open=on is True)
         return self.page(page_id)
 
@@ -1766,6 +1768,8 @@ class Calendar:
             return None
         with self._open() as db:
             row = db.execute("SELECT * FROM pages WHERE link = ? AND gone_at IS NULL", (link,)).fetchone()
+            if row and row["link_by"] and signin.enabled() and not (signin.standing(self.root, row["link_by"]) and signin.standing(self.root, row["host"])):
+                return None  # whoever switched it on, or whose time it is, was removed
             return self._page(db, row) if row else None
 
     def _taken(self, db: sqlite3.Connection, page: Mapping[str, Any], first: date, last: date) -> tuple[list[Span], list[Span]]:

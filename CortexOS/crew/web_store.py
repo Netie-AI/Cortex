@@ -21,7 +21,8 @@ import uuid
 import zlib
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -125,6 +126,28 @@ class By:
     asking: str = ""  # the helper as OpenVault knows it, so that a job in the background borrows nobody's key
 
 
+@dataclass
+class Held:
+    """What a call left behind for whoever made it: the questions it has to ask, and the jobs it began."""
+
+    asks: list[dict[str, Any]] = field(default_factory=list)
+    jobs: list[str] = field(default_factory=list)
+
+
+_held: ContextVar[Held | None] = ContextVar("web_held", default=None)
+
+
+@contextmanager
+def held() -> Iterator[Held]:
+    """A question of what is called inside is not shown on the Online page. Whoever called puts it to the person (``jobs_asks.py``)."""
+    here = Held()
+    token = _held.set(here)
+    try:
+        yield here
+    finally:
+        _held.reset(token)
+
+
 class Store:
     def __init__(self, folder: Path) -> None:
         self.root = Path(folder)
@@ -226,14 +249,21 @@ class Store:
     # -- what waits for a yes
 
     def ask(self, kind: str, text: str, hits: list[dict[str, str]], by: By, job: str = "") -> dict[str, Any]:
+        here = _held.get()
         with self.db() as db:
-            old = db.execute("SELECT id FROM asks WHERE state = 'open' AND kind = ? AND text = ? AND owner = ? AND room = ? AND job = ?", (kind, text, by.owner, by.room, job)).fetchone()
+            of = db.execute("SELECT state FROM jobs WHERE id = ?", (job,)).fetchone() if job else None
+            over = of is not None and of["state"] not in {RUNNING, NEEDS_YOU}  # it was stopped while its last call was on the way: nobody is asked for it
+            state = "gone" if over else "open" if here is None else "held"
+            old = db.execute("SELECT id FROM asks WHERE state = 'open' AND kind = ? AND text = ? AND owner = ? AND room = ? AND job = ?", (kind, text, by.owner, by.room, job)).fetchone() if state == "open" else None
             if old is None:
                 ask_id = uuid.uuid4().hex[:16]
-                db.execute("INSERT INTO asks (id, at, kind, text, hits, who, owner, room, job) VALUES (?,?,?,?,?,?,?,?,?)", (ask_id, activity.now(), kind, text, json.dumps(hits, ensure_ascii=False), by.who, by.owner, by.room, job))
+                db.execute("INSERT INTO asks (id, at, kind, text, hits, who, owner, room, job, state) VALUES (?,?,?,?,?,?,?,?,?,?)", (ask_id, activity.now(), kind, text, json.dumps(hits, ensure_ascii=False), by.who, by.owner, by.room, job, state))
             else:
                 ask_id = old["id"]
-        return self.one_ask(ask_id, by.owner)
+        got = self.one_ask(ask_id, by.owner)
+        if here is not None:
+            here.asks.append(got)
+        return got
 
     @staticmethod
     def _ask(row: sqlite3.Row) -> dict[str, Any]:
@@ -265,7 +295,38 @@ class Store:
 
     def drop_asks(self, job: str) -> None:
         with self.db() as db:
-            db.execute("UPDATE asks SET state = 'gone', ended_at = ? WHERE job = ? AND state = 'open'", (activity.now(), job))
+            db.execute("UPDATE asks SET state = 'gone', ended_at = ? WHERE job = ? AND state IN ('open', 'held')", (activity.now(), job))
+
+    def take_over(self, job: str) -> dict[str, Any] | None:
+        """What this job waits for, to be asked somewhere else than on the Online page. One that was answered already is not asked again."""
+        with self.db() as db:
+            row = db.execute("SELECT * FROM asks WHERE job = ? AND state = 'open' ORDER BY at LIMIT 1", (job,)).fetchone()
+            if row is None or not db.execute("UPDATE asks SET state = 'held' WHERE id = ? AND state = 'open'", (row["id"],)).rowcount:
+                return None
+        return self._ask(row)
+
+    def asked_elsewhere(self, job: str) -> str:
+        """For the page of this job, when its question stands somewhere else."""
+        with self.db() as db:
+            return "Its question stands in the job it belongs to, on the page Jobs." if db.execute("SELECT 1 FROM asks WHERE job = ? AND state = 'held'", (job,)).fetchone() else ""
+
+    def settle(self, ask_id: str, yes: bool, name: str) -> dict[str, Any] | None:
+        """The answer to one that was asked somewhere else. None when it was taken back meanwhile, and then nothing may go out."""
+        with self.db() as db:
+            if not db.execute("UPDATE asks SET state = ?, ended_at = ?, ended_by = ? WHERE id = ? AND state = 'held'", ("yes" if yes else "no", activity.now(), name, ask_id)).rowcount:
+                return None
+            return self._ask(db.execute("SELECT * FROM asks WHERE id = ?", (ask_id,)).fetchone())
+
+    def take_back(self, room: str, whose: Callable[[str], bool], since: str = "") -> list[dict[str, Any]]:
+        """What helpers of this chat asked goes, also a yes that nobody has used yet. ``whose`` says for a name whether it is meant. Gives
+        the jobs they began that are not over, and with ``since`` only those from then on, for whoever takes them back to stop."""
+        if not room:
+            return []
+        with self.db() as db:
+            asks = db.execute("SELECT id, who FROM asks WHERE room = ? AND job = '' AND state IN ('open', 'held', 'yes')", (room,)).fetchall()
+            db.executemany("UPDATE asks SET state = 'gone', ended_at = ? WHERE id = ?", [(activity.now(), a["id"]) for a in asks if whose(a["who"])])
+            jobs = db.execute("SELECT id, kind, who FROM jobs WHERE room = ? AND state IN ('running', 'needs_you', 'paused') AND made_at >= ?", (room, since)).fetchall()
+        return [dict(j) for j in jobs if whose(j["who"])]
 
     # -- jobs
 
@@ -273,6 +334,8 @@ class Store:
         job, at = uuid.uuid4().hex[:12], activity.now()
         with self.db() as db:
             db.execute("INSERT INTO jobs (id, kind, title, who, owner, room, state, made_at, changed_at, body) VALUES (?,?,?,?,?,?,?,?,?,?)", (job, kind, title, by.who, by.owner, by.room, state, at, at, json.dumps({**body, "asking": by.asking}, ensure_ascii=False)))
+        if (here := _held.get()) is not None:
+            here.jobs.append(job)
         return job
 
     def job(self, job: str, viewer: str | None = None, kind: str = "") -> dict[str, Any]:

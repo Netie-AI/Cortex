@@ -18,7 +18,7 @@ KINDS: dict[str, str] = {
     "accounts": r"A-\d{1,9}", "people": r"P-\d{1,9}", "deals": r"D-\d{1,9}", "tasks": r"T-\d{1,9}", "projects": r"J-\d{1,9}", "notes": r"N-\d{1,9}",
     "docs": _HEX, "tables": _ANY, "rows": rf"{_ANY}\.{_ANY}", "mail": r"\d{1,12}", "drafts": r"\d{1,12}", "events": _HEX,
     "items": _ANY, "places": _ANY, "orders": _ANY, "machines": _ANY, "flows": _HEX, "jobs": _ANY, "apps": _ANY, "films": r"[0-9a-f]{32}", "files": r"(?:made|own|set)-[0-9a-f]{8,64}",
-    "figures": r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}", "helpers": _ANY, "chats": _ANY, "skills": _ANY, "past": _ANY, "questions": _ANY, "web": r"[0-9a-f]{12}(?:\.\d{1,4})?",
+    "figures": r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}", "helpers": _ANY, "chats": _ANY, "skills": _ANY, "past": _ANY, "questions": _ANY, "meetings": _HEX, "web": r"[0-9a-f]{12}(?:\.\d{1,4})?",
 }  # fmt: skip
 _KINDS = {k: re.compile(p) for k, p in KINDS.items()}
 _RECORD = {"A": "accounts", "P": "people", "D": "deals", "T": "tasks", "J": "projects", "N": "notes"}
@@ -101,7 +101,7 @@ def ref_of(address: str) -> str:
         return _id("places", q["at"]) if q.get("at") else ""
     if page == "plan":
         return _id("tasks", q["task"]) if q.get("task") else _id("projects", q.get("project", ""))
-    kind = {"customers": "accounts", "docs": "docs", "tables": "tables", "mail": "mail", "calendar": "events", "flows": "flows", "machines": "machines", "trail": "jobs", "apps": "apps", "films": "films", "messages": "helpers", "helpers": "helpers", "skills": "skills", "web": "web"}.get(page, "")
+    kind = {"customers": "accounts", "docs": "docs", "tables": "tables", "mail": "mail", "calendar": "events", "flows": "flows", "machines": "machines", "trail": "jobs", "apps": "apps", "films": "films", "messages": "helpers", "helpers": "helpers", "skills": "skills", "web": "web", "meetings": "meetings"}.get(page, "")
     if kind == "skills" and rest == "new" or kind == "films" and not rest or kind == "tables" and rest == "when":
         return ""
     return _id(kind, rest) if kind and rest else ""

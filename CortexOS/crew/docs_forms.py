@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
 
-from CortexOS.crew import activity, company, docs_text, secret_mask
+from CortexOS.crew import activity, company, docs_text, secret_mask, signin, sqlite_columns
 from CortexOS.crew.docs_store import DocsStore, one_line
 from CortexOS.crew.docs_text import DocError
 
@@ -206,6 +206,7 @@ class Forms:
             for line in _SCHEMA.split(";"):
                 if line.strip():
                     db.execute(line)
+            sqlite_columns.add(db, "forms", "link_by", "TEXT NOT NULL DEFAULT ''")  # who switched the link on
 
     # the forms
 
@@ -260,7 +261,8 @@ class Forms:
         """A new link, or none. An old link never works again."""
         with self.docs.db() as db:
             self._row(db, form_id)
-            db.execute("UPDATE forms SET link = ? WHERE id = ?", (secrets.token_urlsafe(18) if on is True else "", form_id))
+            here = signin.current()
+            db.execute("UPDATE forms SET link = ?, link_by = ? WHERE id = ?", (secrets.token_urlsafe(18) if on is True else "", here.id if here and on is True else "", form_id))
         self.docs.told(who, "forms.link", f"form {form_id}", open=on is True)
         return self.get(form_id)
 
@@ -269,6 +271,8 @@ class Forms:
             return None
         with self.docs.db() as db:
             row = db.execute("SELECT * FROM forms WHERE link = ? AND gone_at IS NULL", (link,)).fetchone()
+            if row and row["link_by"] and signin.enabled() and not signin.standing(self.docs.root, row["link_by"]):
+                return None  # whoever switched it on was removed
             return self._shown(db, row) if row else None
 
     # the answers

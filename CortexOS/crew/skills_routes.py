@@ -21,7 +21,15 @@ from urllib.parse import unquote
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
-from CortexOS.crew import bots, characters, netie_routes, skill_make, skill_try, skills_store
+from CortexOS.crew import (
+    bots,
+    characters,
+    companies,
+    netie_routes,
+    skill_make,
+    skill_try,
+    skills_store,
+)
 from CortexOS.crew import llm as llm_mod
 from CortexOS.crew.activity_routes import customer_gate
 from CortexOS.crew.config import active_provider
@@ -117,7 +125,7 @@ def build_skills_router(crew: CrewApp) -> APIRouter:
     def helpers() -> list[dict[str, Any]]:
         rows = data.bots()
         looks = faces.of(r["id"] for r in sorted(rows, key=lambda r: str(r["id"])))
-        out = [{"id": NETIE, "name": "Netie", "job": "The company room, and everybody's private threads"}]
+        out = [{"id": NETIE, "name": "Netie", "job": "In all its chats"}]
         return out + [{"id": r["id"], "name": r["name"], "job": (r["job"] or "").split(". ")[0][:140], "face": looks[r["id"]]} for r in rows]
 
     def spaces() -> list[str]:
@@ -126,8 +134,7 @@ def build_skills_router(crew: CrewApp) -> APIRouter:
     def room_of(helper: str) -> str:
         """The chat a helper works in. Netie has one for the whole company."""
         if helper == NETIE:
-            rows = data.rooms(COMPANY_ROOM)
-            return str(rows[0]["id"]) if rows else data.make_room("Netie", COMPANY_ROOM)
+            return data.the_room(COMPANY_ROOM, "Netie")
         if helper not in spaces():
             raise SkillError("There is no helper with that address.", 404)
         return helper
@@ -136,6 +143,8 @@ def build_skills_router(crew: CrewApp) -> APIRouter:
         """``(the job, the person it belongs to)``. A chat this person may not know of has no jobs for them."""
         given = given if isinstance(given, Mapping) else {}
         space = str(given.get("space_id") or "")
+        if space and not companies.is_open(crew.store, space):
+            raise SkillError(companies.NOT_YOURS, 409)
         if not space or crew.store.get_space(space) is None or not netie_routes.may_know(crew.store, space):
             raise SkillError("That job is not in this chat any more.", 404)
         room = data.room_of(space)
@@ -229,6 +238,8 @@ def build_skills_router(crew: CrewApp) -> APIRouter:
     # -- in a chat: which skill was used, what a job can become, and the one line that offers it
 
     def here(space_id: str) -> None:
+        if space_id and not companies.is_open(crew.store, space_id):
+            raise SkillError(companies.NOT_YOURS, 409)
         if crew.store.get_space(space_id) is None or not netie_routes.may_know(crew.store, space_id):
             raise SkillError("There is no chat with that address.", 404)
 

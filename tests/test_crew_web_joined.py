@@ -41,6 +41,7 @@ def whole(net: Net, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
     monkeypatch.setattr(web_store, "_CURRENT", None)
     monkeypatch.setattr(web_read, "GAP_S", 0.01)
     ferry(net)
+    monkeypatch.setenv("CREW_UI_PLAIN", "1")  # this asks which files the page loads; the packed page has its own tests
     made = Whole(tmp_path, monkeypatch, signed=True, **{web_find.URL_ENV: SEARCH})
     yield made
     made.close()
@@ -57,6 +58,8 @@ def test_every_tool_is_offered_allowed_and_known(whole: Whole) -> None:
 def test_the_page_is_there_and_a_viewer_only_reads(whole: Whole) -> None:
     owner = whole.owner()
     member, viewer = whole.join(owner, "Mia Member"), whole.join(owner, "Vic Viewer", "viewer")
+    assert viewer.get("/crew/web/state").status_code == 403  # a viewer without Money has no web page (test_crew_trust)
+    assert owner.patch(f"/crew/signin/people/{viewer.get('/crew/signin/me').json()['person']['id']}", json={"money": True}).status_code == 200
     assert "/co-web.js" in owner.get("/app").text and owner.get("/co-web.js").status_code == 200 and owner.get("/co-web.css").status_code == 200
     assert member.get("/crew/web/state").json()["search"]["ready"] and viewer.get("/crew/web/state").status_code == 200
     assert viewer.post("/crew/web/collect", json={"start": "http://a.example/", "what": "x"}).status_code == 403
