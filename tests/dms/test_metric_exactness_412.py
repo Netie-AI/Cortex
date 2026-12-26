@@ -374,3 +374,55 @@ def test_must_fail_near_miss_reaches_the_model_step(
     assert port.questions == []
     assert exact.get("layer") == "governed_metric"
     assert int(exact["rows"][0]["delayed_count"]) == DELAYED_COUNT
+
+
+# --- a word in another script is still a word ------------------------------
+#
+# The exact-match key dropped every character outside a-z and 0-9. A question
+# that says "not" in another script then equalled the declared question, and the
+# certified lane (no model in front of it) served it.
+
+CERTIFIED = "how many skus do we have in inventory"
+OTHER_SCRIPT = [
+    "\u4e0d\u662f {}",  # Chinese: is not
+    "{} \u9664\u5916",  # Chinese: except
+    "\u043d\u0435 {}",  # Russian: not
+    "{} \u0e44\u0e21\u0e48",  # Thai: not
+    "\u2260 {}",  # the not-equal sign
+    "\u00ac{}",  # the not sign
+]
+
+
+@pytest.mark.parametrize("form", OTHER_SCRIPT)
+def test_must_fail_certified_lane_does_not_drop_a_word_in_another_script(
+    dms_http: Any, form: str  # noqa: F811
+) -> None:
+    question = form.format(CERTIFIED)
+    for path in ("/dms/query", "/v1/contract/ask"):
+        served = _ask(dms_http, path, CERTIFIED)
+        assert _badge(served) == "certified", served
+        assert len(served["rows"]) == 1
+        count = str(next(iter(served["rows"][0].values())))
+
+        body = _ask(dms_http, path, question)
+        assert _badge(body).lower() == "reconfirm", body
+        assert body.get("rows") in ([], None)
+        assert not body.get("sql_used")
+        assert count not in str(body.get("answer") or "").replace(",", "")
+    # The question went on to the model, as asked.
+    assert question in _CHOSE
+
+
+@pytest.mark.parametrize("form", OTHER_SCRIPT)
+def test_route_to_metric_serves_only_the_exact_declared_question(form: str) -> None:
+    from CortexOS.dms.answer_engine import route_to_metric
+
+    assert route_to_metric(form.format(DECLARED)) is None
+
+
+@pytest.mark.parametrize("question", ["How many delayed?", " how  many\u3000delayed\uff1f", "how-many delayed!"])
+def test_case_spacing_and_punctuation_are_still_folded(question: str) -> None:
+    from CortexOS.dms.answer_engine import route_to_metric
+
+    plan = route_to_metric(question)
+    assert plan is not None and plan.metric_id == "delayed_count"
