@@ -98,6 +98,18 @@ def test_a_press_sends_exactly_what_was_shown_and_reads_it_back_in_sent(world: W
     assert len(page.get(f"/crew/mail/threads/{draft['thread']}").json()["messages"]) == 2
 
 
+def test_a_worker_left_by_an_earlier_app_is_gone_before_a_new_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """It would claim what is pressed in the new world first, and then ``run_due`` there finds nothing to send."""
+    for name in ("CREW_AUDIENCE", "CREW_DMS_SPACE", "CREW_MAIL_TEST_HOSTS", "CREW_MAIL_CA"):
+        monkeypatch.setenv(name, "")
+    mail.start()  # what create_app() in customer mode leaves running
+    made = World(tmp_path)
+    try:
+        assert not [t for t in threading.enumerate() if t.name == "crew-mail"]
+    finally:
+        made.close()
+
+
 def test_a_server_that_fills_sent_by_itself_gets_no_second_copy(world: World, page: TestClient) -> None:
     world.host.keeps_sent = True
     press(page, draft_of(page, world))
