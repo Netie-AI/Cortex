@@ -27,6 +27,7 @@ from urllib.parse import urlparse
 
 from CortexOS.crew import (
     bots,
+    companies,
     computers,
     config,
     jobs,
@@ -50,6 +51,8 @@ class Who:
 
     me: str
     hidden: frozenset[str]  # spaces that are another person's own thread
+    company_spaces: frozenset[str] | None = None  # None: this copy holds one company
+    company: str | None = None  # open company id when several; None: this copy holds one
 
 
 Keep = Callable[[dict[str, Any], Who], bool]
@@ -71,15 +74,33 @@ def _mine_or_nobodys(column: str) -> Keep:
     return lambda row, who: (row.get(column) or "") in ("", who.me)
 
 
+def _open_company(row: dict[str, Any], who: Who) -> bool:
+    """Empty or the open company, matching jobs HTTP. No filter when this copy holds one."""
+    return who.company is None or (row.get("company") or "") in ("", who.company)
+
+
 def _not_hidden(column: str) -> Keep:
-    return lambda row, who: (row.get(column) or "") not in who.hidden
+    def keep(row: dict[str, Any], who: Who) -> bool:
+        sid = row.get(column) or ""
+        if sid in who.hidden:
+            return False
+        return who.company_spaces is None or sid in who.company_spaces
+
+    return keep
+
+
+_keep_space = _not_hidden("space_id")
+
+
+def _keep_question(row: dict[str, Any], who: Who) -> bool:
+    return _keep_space(row, who) and _open_company(row, who)
 
 
 def _of(column: str, table: str, key: str = "id", columns: str = "") -> Table:
     return Table(columns, by=(column, table, key))
 
 
-_SPACE = Table(keep=_not_hidden("space_id"))
+_SPACE = Table(keep=_keep_space)
 
 #: database -> table -> what goes. A table that points at another one comes after it.
 STORES: dict[str, dict[str, Table]] = {
@@ -88,7 +109,7 @@ STORES: dict[str, dict[str, Table]] = {
         "spaces": Table(keep=_not_hidden("id")), "agents": _SPACE, "messages": _SPACE, "runs": _SPACE, "run_steps": _SPACE, "confirms": _SPACE,
         "bot_profiles": _SPACE, "bot_routines": _SPACE, "bot_good": _SPACE,
     },
-    "questions.db": {"questions": _SPACE},
+    "questions.db": {"questions": Table(keep=_keep_question)},
     "netie.db": {
         "said": Table(keep=lambda r, w: r.get("room") != "private" or r.get("person_id") == w.me),
         "known": Table(keep=_mine_or_nobodys("private_to")),
@@ -160,7 +181,7 @@ STORES: dict[str, dict[str, Table]] = {
         "found": _of("job", "jobs"),
     },
     "computers.db": {
-        "jobs": Table(keep=lambda r, w: (r.get("owner") or "") in ("", w.me) and (r.get("space") or "") not in w.hidden),
+        "jobs": Table(keep=lambda r, w: (r.get("owner") or "") in ("", w.me) and (r.get("space") or "") not in w.hidden and _open_company(r, w)),
         "steps": _of("job", "jobs"),
         "asks": _of("job", "jobs"),
         "files": _of("job", "jobs"),
@@ -171,7 +192,7 @@ STORES: dict[str, dict[str, Table]] = {
     },
     "billing.db": {"files": Table(files=("data", "name")), "maps": _all(), "names": _all(), "answers": _all(), "typed": _all(), "settings": _all()},
     "jobs.db": {
-        "jobs": Table(keep=_mine_or_nobodys("private_to")),
+        "jobs": Table(keep=lambda r, w: (r.get("private_to") or "") in ("", w.me) and _open_company(r, w)),
         "steps": _of("job", "jobs"),
         "tries": _of("job", "jobs"),
         "notes": _of("job", "jobs"),
@@ -199,6 +220,25 @@ LEFT_OUT = {
     "stock-try.db": "a made-up warehouse to try things on",
     "billing-try.db": "a made-up company to try things on",
 }
+
+#: stay at the Crew root when another company is open. Everything else in STORES
+#: (and billing, stock, mail, gather, activity, meetings, day, laptop, the record)
+#: lives in ``companies.folder``. Root stores that still carry a company column
+#: (jobs, questions, computers jobs, crew helpers) are filtered on export.
+SHARED_STORES = frozenset({
+    "crew.db", "questions.db", "jobs.db",
+    "computers.db", "signin.db", "find.db", "push.db", "care.db", "keys.json",
+})
+
+
+def own_folder(root: Path) -> Path:
+    """The open company's record folder. The Crew root when this copy holds one company."""
+    return companies.folder(Path(root), companies.current())
+
+
+def store_path(root: Path, store: str) -> Path:
+    """Where this store is for the company that is open now. Looked up on each call, never captured at start."""
+    return (Path(root) if store in SHARED_STORES else own_folder(root)) / store
 
 
 def _rows(path: Path, table: str, columns: str) -> list[dict[str, Any]] | None:
@@ -239,6 +279,18 @@ def hidden_spaces(data_dir: Path, me: str) -> frozenset[str]:
     """Threads that belong to one person who is not ``me``."""
     rows = _rows(data_dir / "crew.db", "bot_profiles", "space_id room") or []
     return frozenset(str(r["space_id"]) for r in rows if (r.get("room") or "") not in ("", COMPANY_ROOM, me))
+
+
+def company_spaces(data_dir: Path) -> frozenset[str] | None:
+    """Helper spaces of the open company, or None when this copy holds one company.
+
+    Matches ``bots.BotStore.bots``: ``bot_profiles.company`` is empty or the open company.
+    """
+    if not companies.many_allowed():
+        return None
+    open_id = companies.current()
+    rows = _rows(Path(data_dir) / "crew.db", "bot_profiles", "space_id company") or []
+    return frozenset(str(r["space_id"]) for r in rows if (r.get("company") or "") in ("", open_id))
 
 
 def _file_name(name: Any, fallback: str) -> str:
@@ -298,7 +350,10 @@ class Zip:
 
 def export_all(data_dir: Path, me: str, people: list[dict[str, Any]], target: Any) -> dict[str, Any]:
     """Everything ``me`` may see, into ``target``."""
-    who = Who(me, hidden_spaces(data_dir, me))
+    who = Who(
+        me, hidden_spaces(data_dir, me), company_spaces(data_dir),
+        companies.current() if companies.many_allowed() else None,
+    )
     out = Zip(target)
     problems: list[str] = []
     kept: dict[str, dict[str, list[dict[str, Any]]]] = {}
@@ -307,7 +362,7 @@ def export_all(data_dir: Path, me: str, people: list[dict[str, Any]], target: An
         short = store.removesuffix(".db").replace("/", "-")
         for name, rule in tables.items():
             try:
-                rows = _filtered(data_dir / store, name, rule, who, kept[store])
+                rows = _filtered(store_path(data_dir, store), name, rule, who, kept[store])
             except sqlite3.Error:
                 log.exception("export could not read %s %s", store, name)
                 problems.append(f"{store} {name} could not be read and is not in this zip.")
@@ -324,14 +379,15 @@ def export_all(data_dir: Path, me: str, people: list[dict[str, Any]], target: An
             out.table(f"tables/{short}/{name}", rows)
 
     # -- files that live beside their records --
+    own = own_folder(data_dir)
     for row in kept["docs.db"].get("files", []):
-        out.one(data_dir / "docs_files" / str(row["id"]), f"files/docs/{_file_name(row['id'], 'x')}-{_file_name(row.get('name'), 'file')}")
+        out.one(own / "docs_files" / str(row["id"]), f"files/docs/{_file_name(row['id'], 'x')}-{_file_name(row.get('name'), 'file')}")
     for row in kept["outputs/outputs.db"].get("files", []):
         stem = f"{row['id']}.{row.get('kind')}"
-        out.one(data_dir / "outputs" / _file_name(stem, "file"), f"files/outputs/{_file_name(row['id'], 'x')}-{_file_name(row.get('name'), stem)}")
+        out.one(own / "outputs" / _file_name(stem, "file"), f"files/outputs/{_file_name(row['id'], 'x')}-{_file_name(row.get('name'), stem)}")
     for row in kept["meetings.db"].get("meetings", []):
         mid = _file_name(row["id"], "x")
-        audio = data_dir / "meeting_audio"
+        audio = own / "meeting_audio"
         out.folder(audio / mid, f"files/meetings/{mid}")
         for path in sorted(audio.glob(f"{mid}.*")):
             out.one(path, f"files/meetings/{path.name}")
@@ -341,7 +397,7 @@ def export_all(data_dir: Path, me: str, people: list[dict[str, Any]], target: An
             for sha in _HEX.findall(f"{row.get('sha', '')} {row.get('hash', '')} {row.get('body', '')}"):
                 if sha not in seen:
                     seen.add(sha)
-                    out.one(data_dir / "apps" / "blobs" / sha[:2] / sha, f"files/pages/{sha}")
+                    out.one(own / "apps" / "blobs" / sha[:2] / sha, f"files/pages/{sha}")
     for row in kept["computers.db"].get("files", []):
         out.one(data_dir / "computers" / str(int(row["job"])) / _file_name(row.get("name"), "file"), f"files/computers/{int(row['job'])}-{_file_name(row.get('name'), 'file')}")
     for space in kept["crew.db"].get("spaces", []):
@@ -351,8 +407,8 @@ def export_all(data_dir: Path, me: str, people: list[dict[str, Any]], target: An
         for part in ("ws", "memory", "collections"):
             out.folder(data_dir / "spaces" / sid / part, f"files/helpers/{sid}/{part}")
     for part in ("imports", "drops"):
-        out.folder(data_dir / part, f"files/{part}")
-    for path in sorted((data_dir / "skills").glob("*.md")):
+        out.folder(own / part, f"files/{part}")
+    for path in sorted((own / "skills").glob("*.md")):
         out.one(path, f"files/skills/{path.name}")
 
     out.table("people", [{k: p.get(k) for k in ("id", "name", "email", "role", "money", "activity", "two_step", "created", "removed")} for p in people])
@@ -433,7 +489,7 @@ def own_spaces(data_dir: Path, person_id: str) -> list[str]:
 
 
 def _count(data_dir: Path, store: str, table: str, where: str, values: Iterable[Any]) -> int:
-    path = data_dir / store
+    path = store_path(data_dir, store)
     if not path.is_file():
         return 0
     db = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=20)
@@ -488,7 +544,7 @@ def preview(data_dir: Path, person: dict[str, Any], others: list[dict[str, Any]]
 
 
 def _delete(data_dir: Path, store: str, table: str, where: str, values: Iterable[Any]) -> int:
-    path = data_dir / store
+    path = store_path(data_dir, store)
     if not path.is_file():
         return 0
     db = sqlite3.connect(path, timeout=20)
@@ -537,8 +593,9 @@ def erase(data_dir: Path, store: signin.SigninStore, person_id: str) -> str:
     if (work := jobs.current()) is not None:
         work.person_gone(person_id)
     threads = own_spaces(data_dir, person_id)
-    files = [data_dir / "outputs" / f"{r['id']}.{r['kind']}" for r in (_rows(data_dir / "outputs/outputs.db", "files", "") or []) if r.get("private_to") == person_id]
-    meetings = [str(r["id"]) for r in (_rows(data_dir / "meetings.db", "meetings", "") or []) if r.get("owner") == person_id and not r.get("shared")]
+    own = own_folder(data_dir)
+    files = [own / "outputs" / f"{r['id']}.{r['kind']}" for r in (_rows(store_path(data_dir, "outputs/outputs.db"), "files", "") or []) if r.get("private_to") == person_id]
+    meetings = [str(r["id"]) for r in (_rows(store_path(data_dir, "meetings.db"), "meetings", "") or []) if r.get("owner") == person_id and not r.get("shared")]
     _unindex(data_dir, person_id)
     for db_name, table, where, _ in THEIRS:
         _delete(data_dir, db_name, table, where, [person_id])
@@ -552,11 +609,11 @@ def erase(data_dir: Path, store: signin.SigninStore, person_id: str) -> str:
     for mid in meetings:
         if _SAFE.search(mid) or mid.startswith("."):
             continue
-        shutil.rmtree(data_dir / "meeting_audio" / mid, ignore_errors=True)
-        for path in (data_dir / "meeting_audio").glob(f"{mid}.*"):
+        shutil.rmtree(own / "meeting_audio" / mid, ignore_errors=True)
+        for path in (own / "meeting_audio").glob(f"{mid}.*"):
             path.unlink(missing_ok=True)
     for db_name in sorted({"signin.db", "find.db", *(t[0] for t in THEIRS), *(t[0] for t in IN_A_SPACE)}):
-        _scrub(data_dir / db_name)
+        _scrub(store_path(data_dir, db_name))
     return name
 
 
@@ -566,13 +623,13 @@ def export_person(data_dir: Path, person: dict[str, Any], me: str, target: Any) 
     out = Zip(target)
     out.table("account", [{k: person.get(k) for k in ("id", "name", "email", "role", "money", "activity", "two_step", "created", "removed")}])
     for store, table, _, columns in NAMED_IN:
-        rows = _rows(data_dir / store, table, "") or []
+        rows = _rows(store_path(data_dir, store), table, "") or []
         out.table(f"records/{table}" if store != "activity.db" else "activity", [r for r in rows if any(r.get(c) in (name, person_id) for c in columns)])
     if person_id == me:
         threads = set(own_spaces(data_dir, person_id))
-        out.table("private/chat", [r for r in (_rows(data_dir / "crew.db", "messages", "") or []) if r.get("space_id") in threads])
+        out.table("private/chat", [r for r in (_rows(store_path(data_dir, "crew.db"), "messages", "") or []) if r.get("space_id") in threads])
         for n, (store, table, where, _) in enumerate(THEIRS):
-            path = data_dir / store
+            path = store_path(data_dir, store)
             if store == "laptop.db" or not path.is_file():  # laptop rows hold the key of the link
                 continue
             db = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=20)

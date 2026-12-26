@@ -505,7 +505,7 @@ def build_router(crew: CrewApp) -> APIRouter:
 
     @router.get("/spaces")
     async def list_spaces() -> list[dict[str, Any]]:
-        return netie_routes.not_private(crew.store, crew.store.list_spaces())
+        return companies.of_open(crew.store, netie_routes.not_private(crew.store, crew.store.list_spaces()))
 
     @router.post("/spaces")
     async def create_space(body: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -800,11 +800,21 @@ def build_router(crew: CrewApp) -> APIRouter:
         )
 
     @router.get("/confirms")
-    async def confirms(space_id: str) -> list[dict[str, Any]]:
-        return crew.store.pending_confirms(space_id)
+    async def confirms(space_id: str = "") -> list[dict[str, Any]]:
+        if space_id:
+            if not companies.is_open(crew.store, space_id):
+                raise HTTPException(409, companies.NOT_YOURS)
+            return crew.store.pending_confirms(space_id)
+        out: list[dict[str, Any]] = []
+        for space in companies.of_open(crew.store, crew.store.list_spaces()):
+            out.extend(crew.store.pending_confirms(space["id"]))
+        return out
 
     @router.post("/confirms/{confirm_id}")
     async def decide(confirm_id: str, body: ConfirmIn) -> dict[str, Any]:
+        held = crew.store.get_confirm(confirm_id)
+        if held is not None and not companies.is_open(crew.store, str(held["space_id"])):
+            raise HTTPException(409, companies.NOT_YOURS)
         if body.approved and bots.customer_mode() and pointer_hands.moving():
             raise HTTPException(409, "A helper is moving the mouse just now, so this press may not be yours. Press again when it has stopped.")
         if body.approved and bots.customer_mode() and pointer_hands.busy(str((crew.store.get_confirm(confirm_id) or {}).get("space_id") or "")):
@@ -859,6 +869,8 @@ def build_router(crew: CrewApp) -> APIRouter:
             mention_targets,
         )
 
+        if space_id and not companies.is_open(crew.store, space_id):
+            raise HTTPException(409, companies.NOT_YOURS)
         skills_dir = crew.settings.data_dir / "skills"
         cmds = bots.fit_commands(catalog(skills_dir))
         agents = crew.store.list_agents(space_id) if space_id else []
@@ -960,6 +972,8 @@ def build_router(crew: CrewApp) -> APIRouter:
         if not (body.text or "").strip():
             raise HTTPException(400, "paste exported chat text")
         result = ingest(crew.store, body.title, body.text)
+        if bots.customer_mode():
+            companies.stamp_chats(crew.store, companies.current())
         crew.runtime.ensure_manager(result["space"]["id"])
         return result
 
@@ -970,12 +984,16 @@ def build_router(crew: CrewApp) -> APIRouter:
         if not (body.text or "").strip():
             raise HTTPException(400, "paste an .eml or the email text")
         result = ingest_mail(crew.store, body.text, body.title)
+        if bots.customer_mode():
+            companies.stamp_chats(crew.store, companies.current())
         crew.runtime.ensure_manager(result["space"]["id"])
         return result
 
     @router.get("/search")
     async def search(q: str = "") -> list[dict[str, Any]]:
-        return netie_routes.not_private(crew.store, crew.store.search(q), "space_id")
+        return companies.of_open(
+            crew.store, netie_routes.not_private(crew.store, crew.store.search(q), "space_id"), "space_id"
+        )
 
     @router.post("/computer")
     async def computer_host(body: ComputerIn) -> dict[str, Any]:
@@ -1031,13 +1049,13 @@ def build_router(crew: CrewApp) -> APIRouter:
     async def ingest_dropped() -> dict[str, Any]:
         from CortexOS.crew.import_chats import ingest_readable
 
-        roots = [
-            crew.settings.data_dir / "imports",
-            crew.settings.data_dir / "drops",
-        ]
-        return ingest_readable(
-            crew.store, roots, skills_dir=crew.settings.data_dir / "skills"
+        own = companies.folder(crew.settings.data_dir, companies.current())
+        result = ingest_readable(
+            crew.store, [own / "imports", own / "drops"], skills_dir=own / "skills"
         )
+        if bots.customer_mode():
+            companies.stamp_chats(crew.store, companies.current())
+        return result
 
     @router.get("/assign")
     async def assign_catalog() -> dict[str, Any]:
@@ -1219,6 +1237,8 @@ def build_router(crew: CrewApp) -> APIRouter:
         """Local /assign bind. Does not write CLAIMS.json. Does not seat Ticket Runner."""
         if crew.store.get_space(body.space_id) is None:
             raise HTTPException(404, "unknown space")
+        if not companies.is_open(crew.store, body.space_id):
+            raise HTTPException(409, companies.NOT_YOURS)
         rest = f"{body.spec.strip()} | {body.name.strip() or 'Ticket'}"
         text, args = await crew.runtime._assign_issue_slash(body.space_id, rest)
         if text.startswith("DENIED"):
@@ -1261,6 +1281,8 @@ def build_router(crew: CrewApp) -> APIRouter:
 
         if crew.store.get_space(body.space_id) is None:
             raise HTTPException(404, "unknown space")
+        if not companies.is_open(crew.store, body.space_id):
+            raise HTTPException(409, companies.NOT_YOURS)
         rest = f"{body.spec.strip()} | {body.name.strip()} | {body.verify.strip()}"
         text, args = await crew.runtime._build_issue_slash(body.space_id, rest)
         if text.startswith("DENIED"):
@@ -1282,6 +1304,8 @@ def build_router(crew: CrewApp) -> APIRouter:
 
         if crew.store.get_space(body.space_id) is None:
             raise HTTPException(404, "unknown space")
+        if not companies.is_open(crew.store, body.space_id):
+            raise HTTPException(409, companies.NOT_YOURS)
         limit = max(1, min(scale_mod.MAX_SCALE_LIMIT, int(body.limit)))
         rest = str(limit)
         if body.names.strip():

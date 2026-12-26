@@ -14,7 +14,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
-from CortexOS.crew import billing, billing_sample, outputs, trail
+from CortexOS.crew import billing, billing_sample, companies, outputs, trail
 from CortexOS.crew.activity_routes import customer_gate, json_object
 from CortexOS.crew.billing import BillingError
 from CortexOS.crew.netie_brain import Person
@@ -49,20 +49,28 @@ def _writer() -> Person:
 
 
 def books(crew: CrewApp) -> tuple[billing.Book, billing.Book]:
-    """Yours, and the made-up one to try."""
-    return billing.Book(crew.settings.data_dir), billing.Book(crew.settings.data_dir, "billing-try.db")
+    """Yours, and the made-up one to try, in this company's folder."""
+    return billing.configure(companies.folder(crew.settings.data_dir, companies.current()))
 
 
 def build_billing_router(crew: CrewApp, both: tuple[billing.Book, billing.Book] | None = None) -> APIRouter:
-    """``both``: the two books, when another part has to fill the made-up one too."""
-    yours, made = both or books(crew)
+    """``both``: the two books, when another part has already prepared this company's pair."""
+    if both is not None:
+        billing.put(both)
+    else:
+        books(crew)
     router = APIRouter(prefix="/crew/billing", dependencies=[Depends(customer_gate)])
 
+    def pair() -> tuple[billing.Book, billing.Book]:
+        return billing.current()
+
     def book() -> billing.Book:
+        yours, made = pair()
         return made if made.any else yours
 
     def page(month: str, who: Person) -> dict[str, Any]:
-        b = book()
+        yours, made = pair()
+        b = made if made.any else yours
         return {**billing.view(b.state(), month), "made_up": b is made, "can_change": who.role != "viewer", "slides": bool(_deck_url())}
 
     @router.get("")
@@ -78,6 +86,7 @@ def build_billing_router(crew: CrewApp, both: tuple[billing.Book, billing.Book] 
             if len(raw) > billing.billing_read.MOST_FILE:
                 raise HTTPException(413, "This file is too large. Send one month at a time.")
         with _plain():
+            yours, made = pair()
             if made.any:  # your own file ends the trial
                 made.clear()
             return await run_in_threadpool(yours.add_file, name, bytes(raw))
@@ -92,6 +101,7 @@ def build_billing_router(crew: CrewApp, both: tuple[billing.Book, billing.Book] 
     def start_again(who: Person = Depends(_writer)) -> dict[str, Any]:
         """The files go. What was said about names and findings stays for next month."""
         with _plain():
+            yours, made = pair()
             (made if made.any else yours).clear()
             return page("", who)
 
@@ -128,6 +138,7 @@ def build_billing_router(crew: CrewApp, both: tuple[billing.Book, billing.Book] 
         kind = str(body.get("kind", "")) if isinstance(body, dict) else ""
 
         def load() -> dict[str, Any]:
+            _, made = pair()
             made.clear()
             for name, data in (billing_sample.make if kind == "hour" else billing_sample.make_payer if kind == "pay" else billing_sample.make_heads)(1)["files"]:
                 made.add_file(name, data)
@@ -142,7 +153,8 @@ def build_billing_router(crew: CrewApp, both: tuple[billing.Book, billing.Book] 
     def short(who: Person = Depends(_me)) -> dict[str, Any]:
         """One figure for the home page: what has not been billed in the month last checked. Nothing until a check has run."""
         with _plain():
-            b = book()
+            yours, made = pair()
+            b = made if made.any else yours
             if not b.any:
                 return {}
             state = b.state()
@@ -189,7 +201,8 @@ def build_billing_router(crew: CrewApp, both: tuple[billing.Book, billing.Book] 
     @router.get("/excel")
     def excel(month: str = "", who: Person = Depends(_me)) -> Response:
         with _plain():
-            b = book()
+            yours, made = pair()
+            b = made if made.any else yours
             state = b.state()
             data = billing.excel(state, month, b is made)
             name = f"billing check {month or state['run'].main}{' made up' if b is made else ''}.xlsx"
@@ -198,7 +211,8 @@ def build_billing_router(crew: CrewApp, both: tuple[billing.Book, billing.Book] 
     @router.post("/slides")
     def slides(month: str = "", who: Person = Depends(_writer)) -> Response:
         with _plain():
-            b = book()
+            yours, made = pair()
+            b = made if made.any else yours
             state = b.state()
             if state["run"] is None:
                 raise BillingError("Check the month first.", 409)

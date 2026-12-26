@@ -28,6 +28,8 @@ def _owner_only() -> None:
 
 
 def build_data_router(data_dir: Path, audit: Callable[..., None]) -> APIRouter:
+    """``data_dir`` is the Crew root (people, chats). Company stores such as billing are
+    resolved on each request from the open company, not captured here."""
     router = APIRouter(prefix="/crew/data", dependencies=[Depends(_owner_only)])
 
     def everybody() -> list[dict[str, Any]]:

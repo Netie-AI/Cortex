@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from CortexOS.crew import signin
+from CortexOS.crew import companies, signin
 from CortexOS.crew.activity_routes import customer_gate, json_object
 from CortexOS.crew.meetings_routes import _me, _plain, _writer
 from CortexOS.crew.netie_brain import Person
@@ -22,11 +22,12 @@ if TYPE_CHECKING:
 
 def build_day_router(crew: CrewApp) -> APIRouter:
     """Today's three: at most three tasks a person picks for one day. Kept here so that phone and computer agree."""
-    path = Path(crew.settings.data_dir) / "day.db"
+    data_dir = Path(crew.settings.data_dir)
     router = APIRouter(prefix="/crew/day", dependencies=[Depends(customer_gate)])
 
     @contextmanager
     def db() -> Iterator[sqlite3.Connection]:
+        path = companies.folder(data_dir, companies.current()) / "day.db"
         path.parent.mkdir(parents=True, exist_ok=True)
         got = sqlite3.connect(path, timeout=20)
         try:

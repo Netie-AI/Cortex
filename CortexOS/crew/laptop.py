@@ -35,7 +35,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from CortexOS.crew import activity, bots, day, laptop_link, pointer_hands, signin, vault_client
+from CortexOS.crew import (
+    activity,
+    bots,
+    companies,
+    day,
+    laptop_link,
+    pointer_hands,
+    signin,
+    vault_client,
+)
 from CortexOS.crew.laptop_link import PROGRAMS, VALID_S, digest, fingerprint, label
 from CortexOS.crew.netie_brain import ALONE, Person
 
@@ -174,8 +183,7 @@ async def _no_gate(_text: str) -> tuple[bool, str]:
 
 class Laptops:
     def __init__(self, data_dir: Path, gate: Gate | None = None) -> None:
-        self.dir = Path(data_dir)
-        self.path = self.dir / FILE
+        self.root = Path(data_dir)  # Crew root; the open company's folder is looked up on each use
         self.gate: Gate = gate or _no_gate
         self._lines: dict[str, Line] = {}
         self._lock = threading.RLock()
@@ -184,6 +192,15 @@ class Laptops:
             # A job from before this start has nobody waiting for it any more.
             db.execute("UPDATE jobs SET state = 'off', ended = ? WHERE state IN ('waiting', 'sent')", (time.time(),))
             db.execute("UPDATE jobs SET state = 'unknown', ended = ? WHERE state = 'taken'", (time.time(),))
+
+    @property
+    def dir(self) -> Path:
+        """The open company's laptop folder. Looked up on each call, never captured at start."""
+        return companies.folder(self.root, companies.current())
+
+    @property
+    def path(self) -> Path:
+        return self.dir / FILE
 
     @contextmanager
     def _db(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
@@ -274,7 +291,7 @@ class Laptops:
             return False
         if not signin.enabled():
             return bool(row["owner"] == ALONE)
-        return any(p["id"] == row["owner"] and signin.may(p["role"], "POST", "/crew/bots") for p in signin.SigninStore(self.dir).people())
+        return any(p["id"] == row["owner"] and signin.may(p["role"], "POST", "/crew/bots") for p in signin.SigninStore(self.root).people())
 
     def unpair(self, laptop: str, by: str) -> None:
         with self._db(write=True) as db:
@@ -838,7 +855,7 @@ _guard = threading.Lock()
 def configure(data_dir: Path, gate: Gate | None = None) -> Laptops:
     global _current
     with _guard:
-        if _current is None or _current.dir != Path(data_dir):
+        if _current is None or _current.root != Path(data_dir):
             _current = Laptops(data_dir, gate)
         elif gate is not None:
             _current.gate = gate

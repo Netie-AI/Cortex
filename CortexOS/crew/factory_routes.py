@@ -49,11 +49,13 @@ def _writer() -> Person:
     return who
 
 
-def build_factory_router(crew: CrewApp, books: tuple[billing.Book, billing.Book]) -> APIRouter:
-    """``books``: the billing check's own two, so that its page never shows what was there before."""
-    yours, made = books
+def build_factory_router(crew: CrewApp) -> APIRouter:
+    """The billing check's two books are the open company's, so another firm's files never show here."""
     router = APIRouter(prefix="/crew/factory", dependencies=[Depends(customer_gate)])
     turn = threading.Lock()
+
+    def pair() -> tuple[billing.Book, billing.Book]:
+        return billing.current()
 
     def shelves() -> str:
         store = stock.current()
@@ -62,11 +64,13 @@ def build_factory_router(crew: CrewApp, books: tuple[billing.Book, billing.Book]
         return "own" if any(store.one(f"SELECT 1 FROM {t} LIMIT 1") for t in ("moves", "places", "items", "orders")) else ""
 
     def bills() -> bool:
+        _, made = pair()
         return made.any and any(str(f["name"]).startswith(MARK) for f in made.state()["files"])
 
     def view(who: Person) -> dict[str, Any]:
         plant = machines.current()
         began, held = plant.setting("try"), shelves()
+        yours, _made = pair()
         own = [word for word, has in (("machines", not began and plant.view()["state"] == "ready"), ("a warehouse", held == "own"), ("bills", yours.any)) if has]
         whole = bool(began) and held == "factory" and bills()
         until = (datetime.fromisoformat(began) + STOPPED_FOR).isoformat() if whole else ""
@@ -82,6 +86,7 @@ def build_factory_router(crew: CrewApp, books: tuple[billing.Book, billing.Book]
     def start(who: Person = Depends(_writer)) -> dict[str, Any]:
         """Start, or start again: the press stands again and the warehouse and the bill are as at first."""
         with turn, _plain():
+            yours, made = pair()
             if shelves() == "own":
                 raise HTTPException(409, "You have a warehouse of your own here, so the made-up factory is not offered.")
             if yours.any:
@@ -110,7 +115,7 @@ def build_factory_router(crew: CrewApp, books: tuple[billing.Book, billing.Book]
             if shelves() == "factory":
                 stock.end_try(who.name)
             if bills():
-                made.clear()
+                pair()[1].clear()
             return view(who)
 
     return router

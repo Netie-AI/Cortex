@@ -1,6 +1,6 @@
 """Gather a company's scattered files into clean tables, then load them into a DMS space.
 
-One SQLite file (``gather.db``) under the Crew data folder holds each setup: the
+One SQLite file (``gather.db``) in the open company's folder holds each setup: the
 files as they came, the clean tables, the text for search, and the receipt from
 DMS. Reading is ``gather_read``, cleaning is ``gather_clean``, web pages are
 ``gather_page``. Nothing here is sent anywhere except to DMS on this computer.
@@ -426,19 +426,26 @@ def tables_of(
 
 class GatherStore:
     def __init__(self, data_dir: Path, audit: Audit | None = None, vault: Vault | None = None) -> None:
-        self.path = Path(data_dir) / "gather.db"
+        self.root = Path(data_dir)  # Crew root; the open company's folder is looked up on each use
         self.audit = audit
         self.vault = vault  # holds the keys of services that stay connected; none are kept without it
         self._lock = threading.RLock()  # one file is read at a time: a big one uses much memory
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._db() as db:
-            db.executescript(_SCHEMA)
+        with self._db():
+            pass
+
+    @property
+    def path(self) -> Path:
+        """The open company's gather.db. Looked up on each call, never captured at start."""
+        return companies.folder(self.root, companies.current()) / "gather.db"
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
-        db = sqlite3.connect(self.path, timeout=30)
+        path = self.path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(path, timeout=30)
         db.row_factory = sqlite3.Row
         try:
+            db.executescript(_SCHEMA)
             with db:
                 yield db
         finally:
@@ -488,7 +495,7 @@ class GatherStore:
             raise GatherError("Please give the company name.")
         if len(name) > NAME_CHARS:
             raise GatherError(f"The company name is too long. The limit is {NAME_CHARS} letters.")
-        mine = companies.saved_space(self.path.parent)
+        mine = companies.saved_space(self.root)
         if mine and not companies.many_allowed():
             own = next((s for s in self.setups() if s["space_id"] == mine), None)
             if own is None or own["company"].casefold() != name.casefold():
