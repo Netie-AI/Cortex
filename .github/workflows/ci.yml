@@ -95,7 +95,7 @@ jobs:
           echo "OPENVAULT_SRC=${OV_DIR}" >> "${GITHUB_ENV}"
 
       - name: ffmpeg and a Chinese font (without them the video tests of Crew are skipped or fail)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
+        run: bash "${GITHUB_WORKSPACE}/scripts/linux/ci_quick_mirror.sh" && sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
 
       - name: Let Chromium use its own lock (without it the look at a finished page cannot start)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -137,7 +137,7 @@ jobs:
           pip install -e ".[full,dev]"
 
       - name: ffmpeg and a Chinese font (without them the video tests of Crew are skipped or fail)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
+        run: bash "${GITHUB_WORKSPACE}/scripts/linux/ci_quick_mirror.sh" && sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
 
       - name: Let Chromium use its own lock (without it the look at a finished page cannot start)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -175,6 +175,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip wheel
           pip install -e ".[full,dev]" playwright
+          bash "${GITHUB_WORKSPACE}/scripts/linux/ci_quick_mirror.sh"
           python -m playwright install --with-deps chromium
           sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
 
@@ -214,6 +215,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip wheel
           pip install -e ".[full,dev]" playwright
+          bash "${GITHUB_WORKSPACE}/scripts/linux/ci_quick_mirror.sh"
           python -m playwright install --with-deps webkit
           sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk
 
@@ -277,6 +279,7 @@ jobs:
         working-directory: tests/ui
         run: |
           npm ci
+          bash "${GITHUB_WORKSPACE}/scripts/linux/ci_quick_mirror.sh"
           npx playwright install --with-deps chromium
           npx playwright test
 
