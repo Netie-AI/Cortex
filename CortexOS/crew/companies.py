@@ -3,8 +3,8 @@
 One Crew holds one company, and refuses a second. A customer's data is kept apart by giving each
 customer a copy of its own, because one running program always has something that is shared.
 ``CREW_MANY_COMPANIES=1`` lifts that for the owner's own test companies only. Then each still keeps
-its own customers, deals, tasks, files and brand in its own folder, and each helper chat belongs
-to the company it was made for, but searches and notes are shared. The open company
+its own customers, deals, tasks, files, brand and helper chats in its own folder, and list and
+search of those chats stay with the open company. The open company
 is the DMS space in ``CREW_DMS_SPACE``. A page says which company it was drawn for in the
 ``x-netie-company`` header, so a page left open cannot write into the next company.
 """
@@ -171,6 +171,11 @@ def working_for(store: CrewStore, chat_id: str) -> str | None:
 
 def is_open(store: CrewStore, chat_id: str) -> bool:
     return not many_allowed() or owner_of(store, chat_id) in {"", current()}
+
+
+def of_open(store: CrewStore, rows: list[dict[str, Any]], key: str = "id") -> list[dict[str, Any]]:
+    """Chats of the open company, or not yet claimed. No filter when this copy holds one."""
+    return [r for r in rows if is_open(store, str(r[key]))]
 
 
 class Guard:

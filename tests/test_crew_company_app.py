@@ -516,6 +516,81 @@ def test_one_company_never_sees_another_companys_meetings_day_imports_or_laptop(
     assert b"OnlyFirmA-Lap" in laptop_json and b"OnlyFirmB-Lap" not in laptop_json
 
 
+def test_one_company_never_sees_another_companys_spaces_search_or_ingest(client, several, tmp_path):
+    """GET /crew/spaces, GET /crew/search, and POST /crew/imports/ingest stay with the open company."""
+    from CortexOS.crew import companies
+
+    def titles() -> list[str]:
+        return [s["title"] for s in client.get("/crew/spaces").json()]
+
+    def search(q: str) -> str:
+        got = client.get("/crew/search", params={"q": q})
+        assert got.status_code == 200, got.text[:300]
+        return json.dumps(got.json())
+
+    def plant(folder, mark: str) -> None:
+        for part in ("imports", "drops"):
+            (folder / part).mkdir(exist_ok=True)
+        (folder / "imports" / f"{mark}.md").write_text(
+            f"# user\n{mark}-Snippet\n# assistant\nkept\n", encoding="utf-8"
+        )
+        (folder / "drops" / f"{mark}-Drop.md").write_text(
+            f"# user\n{mark}-Drop\n# assistant\nkept\n", encoding="utf-8"
+        )
+
+    space_a = client.post("/crew/spaces", json={"title": "OnlyFirmA-Space"})
+    assert space_a.status_code < 300, space_a.text[:300]
+    chat_a = client.post(
+        "/crew/import",
+        json={"title": "OnlyFirmA-Chat", "text": "# user\nOnlyFirmA-Snippet\n# assistant\nok\n"},
+    )
+    assert chat_a.status_code < 300, chat_a.text[:300]
+    plant(tmp_path, "OnlyFirmA-Ingest")
+    assert "OnlyFirmA-Space" in titles()
+    assert "OnlyFirmA-Space" in search("OnlyFirmA-Space")
+    assert "OnlyFirmA-Snippet" in search("OnlyFirmA-Snippet")
+
+    assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 200
+    assert "OnlyFirmA-Space" not in titles() and "OnlyFirmA-Chat" not in titles()
+    assert "OnlyFirmA-Space" not in search("OnlyFirmA-Space")
+    assert "OnlyFirmA-Snippet" not in search("OnlyFirmA-Snippet")
+    plant(companies.folder(tmp_path, "space-new"), "OnlyFirmB-Ingest")
+    ingested = client.post("/crew/imports/ingest")
+    assert ingested.status_code == 200, ingested.text[:300]
+    names = [s["title"] for s in ingested.json()["spaces"]]
+    assert any("OnlyFirmB-Ingest" in n for n in names) and any("OnlyFirmB-Ingest-Drop" in n for n in names)
+    assert not any("OnlyFirmA-Ingest" in n for n in names)
+    space_b = client.post("/crew/spaces", json={"title": "OnlyFirmB-Space"})
+    assert space_b.status_code < 300, space_b.text[:300]
+    chat_b = client.post(
+        "/crew/import",
+        json={"title": "OnlyFirmB-Chat", "text": "# user\nOnlyFirmB-Snippet\n# assistant\nok\n"},
+    )
+    assert chat_b.status_code < 300, chat_b.text[:300]
+    assert "OnlyFirmB-Space" in titles() and "OnlyFirmA-Space" not in titles()
+    assert "OnlyFirmB-Space" in search("OnlyFirmB-Space")
+    assert "OnlyFirmB-Snippet" in search("OnlyFirmB-Snippet")
+    assert "OnlyFirmB-Ingest" in search("OnlyFirmB-Ingest")
+    assert "OnlyFirmA-Space" not in search("OnlyFirmA-Space")
+    assert "OnlyFirmA-Snippet" not in search("OnlyFirmA-Snippet")
+    assert "OnlyFirmA-Ingest" not in search("OnlyFirmA-Ingest")
+
+    assert client.put("/crew/company/space", json={"space_id": "space-old"}).status_code == 200
+    assert "OnlyFirmA-Space" in titles() and "OnlyFirmB-Space" not in titles()
+    assert "OnlyFirmA-Space" in search("OnlyFirmA-Space")
+    assert "OnlyFirmA-Snippet" in search("OnlyFirmA-Snippet")
+    assert "OnlyFirmB-Space" not in search("OnlyFirmB-Space")
+    assert "OnlyFirmB-Snippet" not in search("OnlyFirmB-Snippet")
+    back = client.post("/crew/imports/ingest")
+    assert back.status_code == 200, back.text[:300]
+    names = [s["title"] for s in back.json()["spaces"]]
+    assert any("OnlyFirmA-Ingest" in n for n in names) and any("OnlyFirmA-Ingest-Drop" in n for n in names)
+    assert not any("OnlyFirmB-Ingest" in n for n in names)
+    assert "OnlyFirmA-Ingest" in titles() and "OnlyFirmB-Ingest" not in titles()
+    assert "OnlyFirmA-Ingest" in search("OnlyFirmA-Ingest")
+    assert "OnlyFirmB-Ingest" not in search("OnlyFirmB-Ingest")
+
+
 def test_a_companys_own_billing_check_still_runs(client, several):
     """Same firm: files stay, confirm still works, switching away and back keeps them."""
     from tests.test_crew_billing import ATT, INV, RATES, csv_, days
