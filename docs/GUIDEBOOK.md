@@ -489,6 +489,8 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_COMPUTERS_TOKEN_FILE` | `computers.py` |
 | `CREW_CONTEXT_BUDGET_TOKENS` | `compact.py` |
 | `CREW_CONTROL_URL` | `appshell.py` |
+| `CREW_CONVERT_TOKEN_FILE` | `docs_read.py` |
+| `CREW_CONVERT_URL` | `docs_read.py` |
 | `CREW_CURSOR_BASE_URL` | `config.py`, `keys.py`, `openvault.py` |
 | `CREW_CURSOR_MODEL` | `config.py`, `keys.py`, `openvault.py` |
 | `CREW_DATA_DIR` | `config.py` |
@@ -708,9 +710,15 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/constructor/start` | POST | `constructor_routes.py` |
 | `/crew/constructor` | GET | `constructor_routes.py` |
 | `/crew/docs/figures` | GET | `docs_routes.py` |
+| `/crew/docs/files/mark` | GET | `docs_routes.py` |
 | `/crew/docs/files/{file_id}/back` | POST | `docs_routes.py` |
-| `/crew/docs/files/{file_id}/doc` | POST | `docs_routes.py` |
 | `/crew/docs/files/{file_id}` | DELETE, GET | `docs_routes.py` |
+| `/crew/docs/files/{key}/doc` | POST | `docs_routes.py` |
+| `/crew/docs/files/{key}/page/{n}` | GET | `docs_routes.py` |
+| `/crew/docs/files/{key}/raw` | GET | `docs_routes.py` |
+| `/crew/docs/files/{key}/rows` | GET | `docs_routes.py` |
+| `/crew/docs/files/{key}/text` | DELETE, GET, POST | `docs_routes.py` |
+| `/crew/docs/files/{key}/view` | GET | `docs_routes.py` |
 | `/crew/docs/files` | GET, POST | `docs_routes.py` |
 | `/crew/docs/find` | GET | `docs_routes.py` |
 | `/crew/docs/forms/{form_id}/answers` | POST | `docs_routes.py` |
