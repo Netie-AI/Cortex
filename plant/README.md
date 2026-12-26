@@ -20,6 +20,12 @@ Telegraf (MIT) is its own image and is not in this repository. `HARDWARE_SENSORS
 
 After a change of the sheet: step 4 again, with `run --rm settings` and `restart collector` in place of `up -d`.
 
+## On the first visit, before anything is installed
+
+`python -m plant.look plant.csv` on a laptop in the machine network reads every value of the sheet once and shows it, or says why it did not come: nobody at that address, a slave that is silent, a register that is not there. A float with its words the wrong way round is noticed in most cases, and with `least` and `most` filled in it names the order that fits. No Docker and no database, and nothing is kept. Modbus needs Python 3.11 or newer (on Windows also `pip install tzdata`), OPC UA needs `asyncua`. It only reads.
+
+A value that looks right can still be the wrong register, so compare it with the display. **Not tried** on a real machine. For OPC UA it connects without encryption, so a server that insists on encryption refuses it; the collector itself chooses what the server offers.
+
 ## The sheet
 
 Above the columns: `Site`, `Time zone` (such as Asia/Kuala_Lumpur), and `Made up` for a plant that is not real. A CSV or an Excel file.
@@ -63,4 +69,4 @@ The programs are compiled and run in the tests against pretend sensors. **Not tr
 ## Proof
 
 `sh plant/prove.sh` runs the real Telegraf against a made-up plant and compares. The made-up plant counts every try to write to it, and the proof fails when that is not 0.
-Without Docker: `python -m pytest tests/test_plant_sheet.py tests/test_plant_database.py tests/test_plant_whole.py`, with a stand-in for Telegraf that follows the same settings file.
+Without Docker: `python -m pytest tests/test_plant_sheet.py tests/test_plant_database.py tests/test_plant_whole.py tests/test_plant_look.py`, with a stand-in for Telegraf that follows the same settings file.
