@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from CortexOS.crew import (
     bots,
+    companies,
     company_app,
     computers,
     connections,
@@ -646,6 +647,41 @@ def test_one_company_never_sees_or_decides_another_companys_belt_or_confirms(cli
     row = next(c for c in back.json() if c["id"] == cid)
     assert row["status"] == "pending"
     assert (row.get("args") or {}).get("secret") == "OnlyFirmA-Confirm"
+
+
+def test_one_company_cannot_use_another_companys_space_id_in_json(client, several):
+    """POST skills/assign JSON space_id stays with the open company through A -> B -> A."""
+    space = client.post("/crew/spaces", json={"title": "OnlyFirmA-Space"})
+    assert space.status_code < 300, space.text[:300]
+    sid_a = space.json()["id"]
+    job = {"space_id": sid_a, "message_id": "OnlyFirmA-Msg"}
+    parts = {
+        "title": "OnlyFirmA-Skill", "what": "Writes a note.", "steps": ["Read it.", "Write it."],
+        "result": ["Text"],
+    }
+    assign = {"destination": "crew", "space_id": sid_a, "brief": "OnlyFirmA-Assign", "name": "Scout"}
+
+    def refuse(got) -> None:
+        assert got.status_code == 409, got.text[:400]
+        assert got.json()["detail"] == companies.NOT_YOURS
+        assert "no-model" not in got.text.lower()
+        assert "no model" not in got.text.lower()
+
+    assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 200
+    refuse(client.post("/crew/skills/from-job", json=job))
+    refuse(client.post("/crew/skills/new", json={"job": job, "parts": parts}))
+    refuse(client.post("/crew/skills/offer", json={"space_id": sid_a, "kind": "ws_write"}))
+    refuse(client.post("/crew/assign", json=assign))
+
+    assert client.put("/crew/company/space", json={"space_id": "space-old"}).status_code == 200
+    from_job = client.post("/crew/skills/from-job", json=job)
+    assert from_job.status_code != 409, from_job.text[:300]
+    made = client.post("/crew/skills/new", json={"job": job, "parts": parts})
+    assert made.status_code != 409, made.text[:300]
+    offer = client.post("/crew/skills/offer", json={"space_id": sid_a, "kind": "ws_write"})
+    assert offer.status_code == 200, offer.text[:300]
+    assigned = client.post("/crew/assign", json=assign)
+    assert assigned.json().get("detail") != companies.NOT_YOURS
 
 
 def test_a_companys_own_billing_check_still_runs(client, several):

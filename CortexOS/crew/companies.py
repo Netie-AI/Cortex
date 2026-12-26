@@ -181,13 +181,63 @@ def of_open(store: CrewStore, rows: list[dict[str, Any]], key: str = "id") -> li
     return [r for r in rows if is_open(store, str(r[key]))]
 
 
+def _json_type(scope: Scope) -> bool:
+    raw = next((v.decode("latin-1") for k, v in scope["headers"] if k == b"content-type"), "")
+    return raw.split(";")[0].strip().lower() == "application/json"
+
+
+def _ids_in(value: Any, *, depth: int = 0) -> list[str]:
+    """Every ``space_id`` / ``space_ids`` a JSON body names, nested dicts included."""
+    if depth > 12 or value is None:
+        return []
+    found: list[str] = []
+    if isinstance(value, dict):
+        sid = value.get("space_id")
+        if isinstance(sid, str) and sid:
+            found.append(sid)
+        ids = value.get("space_ids")
+        if isinstance(ids, list):
+            found.extend(x for x in ids if isinstance(x, str) and x)
+        for item in value.values():
+            found.extend(_ids_in(item, depth=depth + 1))
+    elif isinstance(value, list):
+        for item in value:
+            found.extend(_ids_in(item, depth=depth + 1))
+    return found
+
+
+async def _read_http_body(receive: Receive) -> bytes:
+    chunks: list[bytes] = []
+    while True:
+        message = await receive()
+        if message["type"] == "http.disconnect":
+            break
+        chunks.append(message.get("body") or b"")
+        if not message.get("more_body"):
+            break
+    return b"".join(chunks)
+
+
+def _replay_http_body(body: bytes) -> Receive:
+    sent = False
+
+    async def receive() -> Message:
+        nonlocal sent
+        if sent:
+            return {"type": "http.request", "body": b"", "more_body": False}
+        sent = True
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    return receive
+
+
 class Guard:
     """Refuses a write from a page drawn for another company, any use of another company's chat, and a yes that a helper's hands may have pressed."""
 
     def __init__(self, app: ASGIApp, store: CrewStore) -> None:
         self.app, self.store = app, store
 
-    def refuses(self, scope: Scope) -> str:
+    def refuses(self, scope: Scope, body: bytes = b"") -> str:
         sent = next((v.decode("latin-1") for k, v in scope["headers"] if k == HEADER.encode()), None)
         if scope["method"] not in {"GET", "HEAD", "OPTIONS"} and sent is not None and sent != current():
             return MOVED
@@ -206,6 +256,13 @@ class Guard:
             row = self.store.get_run(found[1])
             if row:
                 chats.append(str(row.get("space_id") or ""))
+        if body:
+            try:
+                parsed = json.loads(body)
+            except (ValueError, TypeError, RecursionError, UnicodeDecodeError):
+                parsed = None
+            if parsed is not None:
+                chats.extend(_ids_in(parsed))
         return next((NOT_YOURS for sid in chats if sid and not is_open(self.store, sid)), "")
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -214,7 +271,11 @@ class Guard:
         if scope["type"] != "http" or not scope["path"].startswith("/crew/") or not customer_mode():
             await self.app(scope, receive, send)
             return
-        why = self.refuses(scope)
+        body = b""
+        if scope["method"] in {"POST", "PUT", "PATCH"} and _json_type(scope):
+            body = await _read_http_body(receive)
+            receive = _replay_http_body(body)
+        why = self.refuses(scope, body)
         if why:
             from starlette.responses import JSONResponse
 
