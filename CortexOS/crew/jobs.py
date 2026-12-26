@@ -230,6 +230,8 @@ class Jobs:
         if kind not in {jobs_plan.TEAM, jobs_plan.RACE}:
             raise JobError("A job is done by a team, or as a race.")
         space = self.crew.store.get_space(chat) if chat else None
+        if chat and not companies.is_open(self.crew.store, chat):
+            raise JobError(companies.NOT_YOURS, 409)
         if chat and (space is None or space["archived"] or self.data.page_of(chat) or not may_know(self.crew.store, chat)):
             raise JobError("There is no chat with that id.", 404)
         whose, sent = self.data.room_of(chat) if chat else "", self._sent(chat, files, me)

@@ -684,6 +684,60 @@ def test_one_company_cannot_use_another_companys_space_id_in_json(client, severa
     assert assigned.json().get("detail") != companies.NOT_YOURS
 
 
+def test_one_company_cannot_open_a_job_on_another_companys_helper(client, several):
+    """POST /crew/jobs with another firm's room must 409 and must not copy that helper's files."""
+    from CortexOS.crew import jobs
+    from CortexOS.crew.workspace import workspace_for
+
+    bot = client.post("/crew/bots", json={"name": "OnlyFirmA-Helper", "job": "x"})
+    assert bot.status_code < 300, bot.text[:300]
+    hid = bot.json()["id"]
+    data_dir = client.app.state.crew.settings.data_dir
+    workspace_for(data_dir, hid).write("OnlyFirmA-File.txt", "OnlyFirmA-Secret")
+
+    def steal():
+        return client.post(
+            "/crew/jobs",
+            json={"goal": "OnlyFirmB-Steal", "room": hid, "files": [{"path": "OnlyFirmA-File.txt"}]},
+        )
+
+    def secrets() -> list[str]:
+        found: list[str] = []
+        for path in data_dir.rglob("*"):
+            if not path.is_file():
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            if "OnlyFirmA-Secret" in text:
+                found.append(str(path.relative_to(data_dir)))
+        return found
+
+    def goals() -> str:
+        got = client.get("/crew/jobs")
+        assert got.status_code == 200, got.text[:300]
+        return json.dumps(got.json())
+
+    assert steal().status_code != 409
+    assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 200
+    taken = steal()
+    assert taken.status_code == 409, taken.text[:400]
+    assert taken.json()["detail"] == companies.NOT_YOURS
+    assert "OnlyFirmB-Steal" not in goals()
+    assert "OnlyFirmA-Secret" not in goals()
+    engine = jobs.current()
+    assert engine is not None
+    planted = [r for r in engine.db.jobs(companies.current(), "person") if "OnlyFirmB-Steal" in r.get("goal", "")]
+    assert planted == []
+    assert secrets() == [str(workspace_for(data_dir, hid).resolve("OnlyFirmA-File.txt").relative_to(data_dir))]
+
+    assert client.put("/crew/company/space", json={"space_id": "space-old"}).status_code == 200
+    back = steal()
+    assert back.json().get("detail") != companies.NOT_YOURS
+    assert "OnlyFirmA-Secret" in (workspace_for(data_dir, hid).resolve("OnlyFirmA-File.txt").read_text(encoding="utf-8"))
+
+
 def test_a_companys_own_billing_check_still_runs(client, several):
     """Same firm: files stay, confirm still works, switching away and back keeps them."""
     from tests.test_crew_billing import ATT, INV, RATES, csv_, days

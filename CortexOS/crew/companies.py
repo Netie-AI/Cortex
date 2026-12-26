@@ -36,7 +36,15 @@ NAME = re.compile(r"[A-Za-z0-9_-]{1,128}")
 #: Held while the open company changes, and while a helper's company tool starts.
 SWITCH = threading.RLock()
 
-_CHAT = re.compile(r"/crew/(?:spaces|bots|team|trail/room|skills/in)/([^/]+)")
+_CHAT = re.compile(r"/crew/(?:spaces|bots|team|trail/room|skills/in|flows/in)/([^/]+)")
+#: JSON / query keys that name a chat, helper, or bot. Unknown values stay open (``is_open``).
+_CHAT_KEYS = frozenset({
+    "space_id", "space_ids", "room", "rooms", "room_id", "room_ids",
+    "chat", "chats", "chat_id", "chat_ids",
+    "helper", "helpers", "helper_id", "helper_ids",
+    "bot_id", "bot_ids", "space", "from_space", "target_space",
+    "thread",
+})
 _CONFIRM = re.compile(r"/crew/confirms/([^/]+)$")
 _RUN = re.compile(r"/crew/runs/([^/]+)")
 #: A press that puts what a helper made in front of the company, or lets it out. It counts only when no helper has its hands on a mouse.
@@ -186,19 +194,23 @@ def _json_type(scope: Scope) -> bool:
     return raw.split(";")[0].strip().lower() == "application/json"
 
 
+def _as_ids(value: Any) -> list[str]:
+    if isinstance(value, str) and value:
+        return [value]
+    if isinstance(value, list):
+        return [x for x in value if isinstance(x, str) and x]
+    return []
+
+
 def _ids_in(value: Any, *, depth: int = 0) -> list[str]:
-    """Every ``space_id`` / ``space_ids`` a JSON body names, nested dicts included."""
+    """Every chat/helper/bot id a JSON body names, nested dicts included."""
     if depth > 12 or value is None:
         return []
     found: list[str] = []
     if isinstance(value, dict):
-        sid = value.get("space_id")
-        if isinstance(sid, str) and sid:
-            found.append(sid)
-        ids = value.get("space_ids")
-        if isinstance(ids, list):
-            found.extend(x for x in ids if isinstance(x, str) and x)
-        for item in value.values():
+        for key, item in value.items():
+            if key in _CHAT_KEYS:
+                found.extend(_as_ids(item))
             found.extend(_ids_in(item, depth=depth + 1))
     elif isinstance(value, list):
         for item in value:
@@ -247,7 +259,8 @@ class Guard:
         if chat := _CHAT.match(scope["path"]):
             chats.append(chat[1])
         query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
-        chats.extend(query.get("space_id", []))
+        for key in _CHAT_KEYS:
+            chats.extend(query.get(key, []))
         if found := _CONFIRM.match(scope["path"]):
             row = self.store.get_confirm(found[1])
             if row:
