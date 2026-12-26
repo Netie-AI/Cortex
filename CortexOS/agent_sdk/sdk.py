@@ -9,9 +9,10 @@ the backend executes through ``enforce_manifest``. The SDK is the *agent*
 surface; PII kept out of prompts is the point, so there is no privileged bypass.
 
 Write path (``call_action``): registry lookup → role gate → confirm gate →
-F8 runner (allowlist → sanitize → compliance → sandbox → F1 ledger). SDK-level
-denials are ledgered as ``action.tool_call_denied`` so a refused call is as
-auditable as an executed one.
+before_action veto (only ``HookVeto`` blocks) → F8 runner (allowlist →
+sanitize → compliance → sandbox → F1 ledger). SDK-level denials are ledgered
+as ``action.tool_call_denied`` so a refused call is as auditable as an
+executed one.
 """
 
 from __future__ import annotations
@@ -210,7 +211,7 @@ def call_action(
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """Invoke a registered ``kind: tool`` action through the governed F8 path."""
-    from CortexOS.agent_sdk.hooks import fire
+    from CortexOS.agent_sdk.hooks import check_veto, fire, last_veto_verdict
 
     name, role = _identity(actor)
     actions = {a.id: a for a in load_action_types(_resolve_pack_dir(pack, pack_dir))}
@@ -231,9 +232,23 @@ def call_action(
     if action.requires_confirm and not confirmed:
         _deny("confirm_required", f"action {action_id!r} requires human confirmation (pass confirmed=True)")
 
+    # Observers keep the pre-existing context. Veto hooks also see params so
+    # the pressure cap measures the payload the tool would receive.
+    observer_ctx = {
+        "action_id": action_id,
+        "actor": name,
+        "role": role,
+        "confirmed": confirmed,
+    }
+    veto_ctx = {**observer_ctx, "params": dict(params or {})}
+    reason = check_veto("before_action", veto_ctx)
+    if reason is not None:
+        verdict = last_veto_verdict()
+        _deny("hook_veto" if verdict is None else verdict, reason)
+
     from netie.execution.tool_runner import run_tool_call
 
-    fire("before_action", {"action_id": action_id, "actor": name, "role": role, "confirmed": confirmed})
+    fire("before_action", observer_ctx)
     result = run_tool_call(action_id, dict(params or {}), actor=name, run_id=run_id, db_path=db_path)
     fire("after_action", {"action_id": action_id, "actor": name, "result": result})
     return result
