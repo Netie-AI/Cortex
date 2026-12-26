@@ -415,6 +415,8 @@ Files of saved work in the data folder:
 | `skills.db` | skills |
 | `signin.db` | who may sign in |
 | `find.db` | the index of the one search |
+| `meetings.db` | meetings, their transcripts and minutes |
+| `day.db` | the three tasks picked for each day |
 | `care.db` | this Care page |
 
 Commands of `python -m CortexOS.crew.care_backup`:
@@ -524,6 +526,8 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_MAIL_TEST_HOSTS` | `mail_wire.py` |
 | `CREW_MANY_COMPANIES` | `companies.py` |
 | `CREW_MCP_IDLE_STOP_S` | `mcp_client.py` |
+| `CREW_MEETINGS_TOKEN_FILE` | `meetings.py` |
+| `CREW_MEETINGS_URL` | `meetings.py` |
 | `CREW_MISTRAL_MODEL` | `config.py` |
 | `CREW_MODEL` | `config.py`, `keys.py` |
 | `CREW_OPENAI_BASE_URL` | `config.py`, `connectors.py`, `keys.py` |
@@ -707,6 +711,7 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/constructor/say` | POST | `constructor_routes.py` |
 | `/crew/constructor/start` | POST | `constructor_routes.py` |
 | `/crew/constructor` | GET | `constructor_routes.py` |
+| `/crew/day` | GET, PUT | `day_routes.py` |
 | `/crew/docs/figures` | GET | `docs_routes.py` |
 | `/crew/docs/files/{file_id}/back` | POST | `docs_routes.py` |
 | `/crew/docs/files/{file_id}/doc` | POST | `docs_routes.py` |
@@ -839,6 +844,15 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/mail/threads/{thread_id}/seen` | POST | `mail_routes.py` |
 | `/crew/mail/threads/{thread_id}` | GET | `mail_routes.py` |
 | `/crew/mail/threads` | GET | `mail_routes.py` |
+| `/crew/meetings/{mid}/audio` | GET, PUT | `meetings_routes.py` |
+| `/crew/meetings/{mid}/chunk` | POST | `meetings_routes.py` |
+| `/crew/meetings/{mid}/doc` | POST | `meetings_routes.py` |
+| `/crew/meetings/{mid}/done` | POST | `meetings_routes.py` |
+| `/crew/meetings/{mid}/minutes` | POST | `meetings_routes.py` |
+| `/crew/meetings/{mid}/redo` | POST | `meetings_routes.py` |
+| `/crew/meetings/{mid}/tasks` | POST | `meetings_routes.py` |
+| `/crew/meetings/{mid}` | DELETE, GET, PATCH | `meetings_routes.py` |
+| `/crew/meetings` | GET, POST | `meetings_routes.py` |
 | `/crew/netie/cards/{card_id}/answer` | POST | `netie_routes.py` |
 | `/crew/netie/cards` | GET | `netie_routes.py` |
 | `/crew/netie/dock` | GET | `netie_routes.py` |

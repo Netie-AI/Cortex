@@ -384,6 +384,8 @@ DATABASES = {
     "skills.db": "skills",
     "signin.db": "who may sign in",
     "find.db": "the index of the one search",
+    "meetings.db": "meetings, their transcripts and minutes",
+    "day.db": "the three tasks picked for each day",
     "care.db": "this Care page",
 }
 
