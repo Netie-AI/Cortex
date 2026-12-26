@@ -28,6 +28,7 @@ from CortexOS.crew import (
     activity,
     apps,
     apps_routes,
+    billing,
     bots,
     business_ask,
     calendar_store,
@@ -272,6 +273,7 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
         calendar = calendar_store.prepare(folder)
         tables = tables_store.prepare(folder)
         goods = stock.prepare(folder)
+        bills = billing.prepare(folder)
         pages = apps_routes.prepare(folder)
         flows = flow_make.prepare(folder)
         plant = machines.prepare(folder)
@@ -293,6 +295,7 @@ def open_company(crew: CrewApp, space_id: str, *, chosen: bool = False) -> None:
         north_star.put(star)
         tables_store.put(tables)
         stock.put(goods)
+        billing.put(bills)
         machines.put(plant)
         apps_routes.put(pages)
         calendar_store.put(calendar)  # after the docs: the search it is found by belongs to them
@@ -458,7 +461,7 @@ def _space() -> str:
 def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None) -> APIRouter:
     """``vault`` keeps the keys of online services that stay connected. Without it they are read once."""
     from CortexOS.crew.activity_routes import build_activity_router
-    from CortexOS.crew.billing_routes import books, build_billing_router
+    from CortexOS.crew.billing_routes import build_billing_router
     from CortexOS.crew.bills_routes import build_bills_router
     from CortexOS.crew.calendar_routes import build_calendar_router
     from CortexOS.crew.care_routes import build_care_router
@@ -593,10 +596,9 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     whole.include_router(build_tables_router(crew))
     whole.include_router(build_stock_router(crew))
     whole.include_router(build_machines_router(crew))
-    both = books(crew)
-    whole.include_router(build_billing_router(crew, both))
+    whole.include_router(build_billing_router(crew))
     whole.include_router(build_bills_router())
-    whole.include_router(build_factory_router(crew, both))  # after the three it fills: each has its folder by now
+    whole.include_router(build_factory_router(crew))  # after the three it fills: each has its folder by now
     whole.include_router(build_meetings_router(crew))
     whole.include_router(build_day_router(crew))
     whole.include_router(build_flow_router(crew))

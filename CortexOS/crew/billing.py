@@ -1253,6 +1253,7 @@ CREATE TABLE IF NOT EXISTS typed (site TEXT NOT NULL, role TEXT NOT NULL, rate T
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 MOST_FILES = 40
+FILE, TRY = "billing.db", "billing-try.db"
 ANSWERS = ("agree", "no", "later", "")
 
 
@@ -1296,10 +1297,14 @@ def may_be_asked(t: dict[str, Any]) -> bool:
 
 
 class Book:
-    """One company's billing check: ``billing.db``. The made-up company has its own file, so nothing of it mixes with yours."""
+    """One company's billing check: ``billing.db``. The made-up company has its own file, so nothing of it mixes with yours.
 
-    def __init__(self, folder: Path, name: str = "billing.db") -> None:
-        self.path = Path(folder) / name
+    Each company has its own folder. Two companies never share a billing file.
+    """
+
+    def __init__(self, folder: Path, name: str = FILE) -> None:
+        self.root = Path(folder)
+        self.path = self.root / name
         self.lock = threading.RLock()
         self._parsed: dict[int, tuple[str, list[dict[str, Any]]]] = {}
         self._cache: dict[str, Any] | None = None
@@ -1651,6 +1656,42 @@ class Book:
                 db.execute("INSERT OR REPLACE INTO answers VALUES (?, ?, ?, ?, ?, ?)", (finding, answer, reason if answer == "no" else "", str(found["money"]), who, _now()))
             else:
                 db.execute("DELETE FROM answers WHERE id = ?", (finding,))
+
+
+# -- the one in use: the open company's folder, never another company's -----------------
+
+_CURRENT: tuple[Book, Book] | None = None
+_guard = threading.Lock()
+
+
+def prepare(folder: Path) -> tuple[Book, Book]:
+    """Another company's books, ready to use. Nothing changes until ``put``."""
+    folder = Path(folder)
+    if _CURRENT is not None and _CURRENT[0].root == folder:
+        return _CURRENT
+    return Book(folder), Book(folder, TRY)
+
+
+def put(both: tuple[Book, Book]) -> None:
+    global _CURRENT
+    with _guard:
+        _CURRENT = both
+
+
+def configure(folder: Path) -> tuple[Book, Book]:
+    both = prepare(folder)
+    put(both)
+    return both
+
+
+def current() -> tuple[Book, Book]:
+    """Yours, and the made-up one to try, for the company that is open now."""
+    with _guard:
+        if _CURRENT is not None:
+            return _CURRENT
+    from CortexOS.crew.config import load_settings
+
+    return configure(load_settings().data_dir)
 
 
 def before(answers: dict[str, Any], f: dict[str, Any]) -> str:

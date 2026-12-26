@@ -255,6 +255,70 @@ def test_the_same_company_goes_on_with_its_own_set_up(client):
     assert client.post("/crew/gather/start", json={"company": "OLD CO"}).json() == made
 
 
+def _billing_csv(name: str, worker: str) -> tuple[str, bytes]:
+    from tests.test_crew_billing import ATT, csv_, days
+
+    return csv_(name, ATT, *days(3, worker=worker))
+
+
+def _add_billing(client, name: str, data: bytes) -> None:
+    got = client.post(f"/crew/billing/files?name={name}", content=data, headers={"content-type": "application/octet-stream"})
+    assert got.status_code == 201, got.text
+
+
+def _billing_names(client) -> list[str]:
+    return [f["name"] for f in client.get("/crew/billing").json()["files"]]
+
+
+def test_one_company_never_sees_another_companys_billing_files(client, several, tmp_path):
+    """Firm A cannot read or expose firm B's billing files, and the other way round."""
+    from CortexOS.crew import billing, companies
+
+    name_a, data_a = _billing_csv("secret-a.csv", "OnlyFirmA-Ana")
+    name_b, data_b = _billing_csv("secret-b.csv", "OnlyFirmB-Ben")
+    _add_billing(client, name_a, data_a)
+    assert _billing_names(client) == [name_a]
+    assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 200
+    page = client.get("/crew/billing").json()
+    assert page["files"] == [] and "result" not in page
+    other = companies.folder(tmp_path, "space-new") / billing.FILE
+    assert not other.exists() or b"OnlyFirmA-Ana" not in other.read_bytes()
+    finding = client.get("/crew/billing/finding", params={"id": "anything-from-a"})
+    assert finding.status_code in {404, 409}
+    _add_billing(client, name_b, data_b)
+    assert _billing_names(client) == [name_b]
+    assert b"OnlyFirmA-Ana" not in (companies.folder(tmp_path, "space-new") / billing.FILE).read_bytes()
+    assert client.put("/crew/company/space", json={"space_id": "space-old"}).status_code == 200
+    assert _billing_names(client) == [name_a]
+    assert name_b not in _billing_names(client)
+    assert b"OnlyFirmB-Ben" not in (tmp_path / billing.FILE).read_bytes()
+
+
+def test_a_companys_own_billing_check_still_runs(client, several):
+    """Same firm: files stay, confirm still works, switching away and back keeps them."""
+    from tests.test_crew_billing import ATT, INV, RATES, csv_, days
+
+    files = [
+        csv_("att.csv", ATT, *days(3, worker="SameFirm-Ana")),
+        csv_("inv.csv", INV, "I1,Nov 2026,Acme,Hall,Guard,16,0,10,160"),
+        csv_("rates.csv", RATES, "Acme,Hall,Guard,10,15,,"),
+    ]
+    for name, data in files:
+        _add_billing(client, name, data)
+    page = client.get("/crew/billing").json()
+    assert {f["name"] for f in page["files"]} == {"att.csv", "inv.csv", "rates.csv"}
+    said = client.post("/crew/billing/confirm", json={"names": page.get("asks") or []})
+    assert said.status_code == 200, said.text
+    got = said.json()
+    assert got["confirmed"] and got.get("result")
+    assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 200
+    assert client.get("/crew/billing").json()["files"] == []
+    assert client.put("/crew/company/space", json={"space_id": "space-old"}).status_code == 200
+    back = client.get("/crew/billing").json()
+    assert {f["name"] for f in back["files"]} == {"att.csv", "inv.csv", "rates.csv"}
+    assert back["confirmed"] and back.get("result")
+
+
 def test_one_company_never_sees_the_records_of_another(client, several, tmp_path):
     from CortexOS.crew import outputs
 
