@@ -102,8 +102,10 @@ def test_ask_light_press_and_pick(browser: Any, serve: Any) -> None:  # noqa: F8
     p.until("[...document.querySelectorAll('.stk-canvas span')].some((e) => e.style.display === 'block')")
     boxes = p.ask("[...document.querySelectorAll('.stk-canvas span')].filter((e) => e.style.display === 'block').map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })")
     assert boxes and not [1 for i, a in enumerate(boxes) for b in boxes[:i] if a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]]
-    # a press on a row opens the place; from there one box is taken
-    p.page.click(".stk-row:has-text('Eggs')")
+    # a press on a row opens the place; from there one box is taken. What lies in two places is shown in both, and which that is changes with the weekday
+    now = store.read()
+    one = next(n for n in now.needs if now.party(n.order).startswith("Northgate") and len(n.takes) == 1)
+    p.page.click(f".stk-row:has-text('{now.items[one.item]['name']}')")
     p.until("!!document.querySelector('.stk-lot')")
     key = p.ask("(() => { const s = Co.stock.open(); const b = Co.stock.data().spots.get(s.at).on[0]; return [b.place, b.lot, b.qty]; })()")
     p.page.click(".stk-do button >> nth=0")

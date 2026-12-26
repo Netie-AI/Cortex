@@ -9,8 +9,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
+
+
+def now() -> str:
+    """DMS reads the rows when it is asked. With the day of the recording in it, a flow found them too old four days later."""
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 OK, ASKED, NO = "approved", "proposed", "revoked"
 
@@ -132,7 +138,7 @@ class Knows:
         ids = {i["title"]: i["item_id"] for i in c.items if i["kind"] == "object" and i["status"] == OK}
         ok = [i for i in c.items if i["status"] == OK]
         return {
-            "space_id": space, "as_of": "2026-12-23T06:00:00Z",
+            "space_id": space, "as_of": now(),
             "things": [{"id": i["item_id"], "name": i["title"], "says": i["says"], "key": i["key"], "rows": len(c.rows[i["item_id"]]), "fields": [{"name": k, "type": "text"} for k in c.rows[i["item_id"]][0]], "usable": "not_used" not in i, "why": i.get("not_used", "")} for i in ok if i["kind"] == "object"],
             "links": [{"id": i["item_id"], "name": i["title"], "from": ids.get(i["from"], ""), "to": ids.get(i["to"], ""), "on": i["on"], "usable": "not_used" not in i, "why": i.get("not_used", "")} for i in ok if i["kind"] == "link"],
             "figures": [{"id": i["item_id"], "name": i["title"], "says": i["says"], "counted_on": ids.get(i["counted_on"], ""), "unit": i["unit"], "formula": i["formula"], "as_of": i["as_of"], "now": i["example"].removeprefix("Right now this is ").rstrip("."), "usable": "not_used" not in i, "why": i.get("not_used", "")} for i in ok if i["kind"] == "measure"],
@@ -142,7 +148,7 @@ class Knows:
         """Like DMS with a model that reads our own sentences: a list of a confirmed thing, a figure, or why not."""
         self.asked.append((space, question))
         c = self.companies.get(space, Company())
-        no = {"text": f'"{question}" is not a confirmed thing here, so I did not answer.', "badge": "ABSTAIN", "abstained": True, "abstain_reason": "no_declared_object", "rows": [], "space_id": space, "ontology_used": None, "as_of": "2026-12-23T06:10:30Z"}
+        no = {"text": f'"{question}" is not a confirmed thing here, so I did not answer.', "badge": "ABSTAIN", "abstained": True, "abstain_reason": "no_declared_object", "rows": [], "space_id": space, "ontology_used": None, "as_of": now()}
         rows: list[dict[str, Any]]
         if m := re.fullmatch(r"List every (.+?) and show its details(?: beside its (.+?))?(?:, only (.+))?\.", question):
             row, other = c.titled("object", m[1]), c.titled("object", m[2] or "")
@@ -161,4 +167,4 @@ class Knows:
             return no
         if m[3] == "nothing":
             return {**no, "text": "I looked and found nothing that matches.", "abstain_reason": "empty_result"}
-        return {"text": f"Here they are.\n\nUsed: {m[1]}.", "badge": "AI_SQL_RAN", "abstained": False, "abstain_reason": None, "rows": rows, "space_id": space, "as_of": "2026-12-23T06:10:25.085299Z", "demo_fallback_used": False, "result": {"row_count": len(rows)}, **({"ontology_used": used} if self.used else {})}
+        return {"text": f"Here they are.\n\nUsed: {m[1]}.", "badge": "AI_SQL_RAN", "abstained": False, "abstain_reason": None, "rows": rows, "space_id": space, "as_of": now(), "demo_fallback_used": False, "result": {"row_count": len(rows)}, **({"ontology_used": used} if self.used else {})}
