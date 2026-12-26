@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
 import time
@@ -254,6 +255,72 @@ def test_the_same_company_goes_on_with_its_own_set_up(client):
     made = client.post("/crew/gather/start", json={"company": "Old Co"}).json()
     assert client.put("/crew/company/space", json={"space_id": made["space_id"]}).status_code == 200
     assert client.post("/crew/gather/start", json={"company": "OLD CO"}).json() == made
+
+
+def _guarded(store, chunks: list[bytes], *, whole: bool = True) -> tuple[list[dict], int, list[dict]]:
+    """A POST of JSON through the guard, from somebody who hangs up after it.
+    What the app hears, how much was read before the app heard anything, and what the page is told by the guard."""
+    line = [{"type": "http.request", "body": c, "more_body": not whole or i + 1 < len(chunks)} for i, c in enumerate(chunks)] + [{"type": "http.disconnect"}]
+    sent, heard, told = len(line), [], []
+    ahead = []
+
+    async def receive():
+        return line.pop(0) if line else {"type": "http.disconnect"}
+
+    async def send(message):
+        told.append(message)
+
+    async def app(_scope, receive, _send):
+        while len(heard) <= sent:
+            ahead.append(sent - len(line))
+            heard.append(await receive())
+            if heard[-1]["type"] == "http.disconnect":
+                return
+
+    scope = {"type": "http", "method": "POST", "path": "/crew/laptop/link/poll", "query_string": b"", "headers": [(b"content-type", b"application/json")]}
+    asyncio.run(companies.Guard(app, store)(scope, receive, send))
+    return heard, ahead[0] if ahead else sent - len(line), told
+
+
+def test_a_hang_up_is_still_heard_behind_the_guard(client, monkeypatch):
+    """The guard reads what a page sends, to see which chat it names. Afterwards it said "nothing more" for ever, so whoever waited for the
+    hang-up never heard it: a laptop that was shut stood there as connected, and a stream after a POST would have held up everybody."""
+    store = client.app.state.crew.store
+    for several_ in ("", "1"):
+        monkeypatch.setenv("CREW_MANY_COMPANIES", several_)
+        heard, ahead, told = _guarded(store, [b'{"nonce"', b': "x"}'])
+        assert [m["type"] for m in heard] == ["http.request", "http.request", "http.disconnect"] and not told, several_
+        assert b"".join(m.get("body", b"") for m in heard) == b'{"nonce": "x"}'
+        assert ahead == (2 if several_ else 0), "a copy with one company has nothing to look for, so it holds nothing back"
+        # Somebody who goes in the middle of it has not sent all of it, and the app hears that too.
+        heard, _, _ = _guarded(store, [b'{"nonce"'], whole=False)
+        assert [m["type"] for m in heard] == ["http.request", "http.disconnect"] and heard[0]["more_body"], several_
+
+
+def test_the_guard_never_looks_through_more_than_a_page_sends(client, monkeypatch):
+    """With room to hide in, a page could name another company's chat behind it. So more than the most is refused, not let through unread."""
+    store = client.app.state.crew.store
+    monkeypatch.setattr(companies, "MOST_JSON", 1000)
+    heard, ahead, _ = _guarded(store, [b" " * 400] * 9)
+    assert ahead == 0 and len(heard) == 10, "one company: the pages keep their own measure"
+    monkeypatch.setenv("CREW_MANY_COMPANIES", "1")
+    heard, ahead, told = _guarded(store, [b" " * 400] * 9)
+    assert not heard and ahead == 3 and told[0]["status"] == 413 and companies.TOO_MUCH.encode() in told[1]["body"]
+
+
+def test_the_guard_reads_all_that_a_page_may_send():
+    from CortexOS.crew import (
+        ask_store,
+        billing_read,
+        computers,
+        docs_files,
+        skills_routes,
+        tables_files,
+        tables_routes,
+    )
+
+    for most in (tables_routes.MAX_BODY, skills_routes.MAX_BODY, ask_store.MAX_FILE, billing_read.MOST_FILE, computers.MOST_FILE, docs_files.MAX_FILE, tables_files.MAX_FILE):
+        assert most <= companies.MOST_JSON
 
 
 def _billing_csv(name: str, worker: str) -> tuple[str, bytes]:

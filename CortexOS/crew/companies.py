@@ -55,6 +55,9 @@ MOVED = "Another company was opened since this page loaded. Load the page again.
 WENT = "Another company was opened while this was made, so nothing was kept. Open the one before and ask again."
 ONE_ONLY = "This Crew already belongs to a company. Another company needs a copy of its own, so their data never mixes."
 NOT_YOURS = "This helper works for another company. Open that company first."
+TOO_MUCH = "That is too much at once."
+#: The most the guard looks through. The largest file a page takes in one piece is 60 MB, and a .json file comes as JSON too.
+MOST_JSON = 64 * 1024 * 1024
 
 
 class Moved(RuntimeError):
@@ -218,29 +221,22 @@ def _ids_in(value: Any, *, depth: int = 0) -> list[str]:
     return found
 
 
-async def _read_http_body(receive: Receive) -> bytes:
-    chunks: list[bytes] = []
+async def _look(receive: Receive) -> tuple[bytes | None, Receive]:
+    """What a page sends, read before the app reads it, and how the app gets it: as it came, then from the line itself,
+    so it still hears when the page hangs up. ``None`` when it is more than any page sends."""
+    held: list[Message] = []
+    size = 0
     while True:
         message = await receive()
-        if message["type"] == "http.disconnect":
+        held.append(message)
+        size += len(message.get("body") or b"")
+        if size > MOST_JSON or message["type"] != "http.request" or not message.get("more_body"):
             break
-        chunks.append(message.get("body") or b"")
-        if not message.get("more_body"):
-            break
-    return b"".join(chunks)
 
+    async def again() -> Message:
+        return held.pop(0) if held else await receive()
 
-def _replay_http_body(body: bytes) -> Receive:
-    sent = False
-
-    async def receive() -> Message:
-        nonlocal sent
-        if sent:
-            return {"type": "http.request", "body": b"", "more_body": False}
-        sent = True
-        return {"type": "http.request", "body": body, "more_body": False}
-
-    return receive
+    return None if size > MOST_JSON else b"".join(m.get("body") or b"" for m in held), again
 
 
 class Guard:
@@ -284,15 +280,15 @@ class Guard:
         if scope["type"] != "http" or not scope["path"].startswith("/crew/") or not customer_mode():
             await self.app(scope, receive, send)
             return
-        body = b""
-        if scope["method"] in {"POST", "PUT", "PATCH"} and _json_type(scope):
-            body = await _read_http_body(receive)
-            receive = _replay_http_body(body)
-        why = self.refuses(scope, body)
+        body: bytes | None = b""
+        if many_allowed() and scope["method"] in {"POST", "PUT", "PATCH"} and _json_type(scope):  # one company has no other to name
+            body, receive = await _look(receive)
+        why = TOO_MUCH if body is None else self.refuses(scope, body)
         if why:
             from starlette.responses import JSONResponse
 
-            await JSONResponse({"detail": why}, status_code=409, headers={HEADER: current()})(scope, receive, send)
+            code = 413 if body is None else 409
+            await JSONResponse({"detail": why}, status_code=code, headers={HEADER: current()})(scope, receive, send)
             return
 
         async def named(message: Message) -> None:
