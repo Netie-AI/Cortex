@@ -151,6 +151,11 @@ class Screen:
         lines = [json.dumps([n, mine if path.endswith(f"/jobs/{job}") else {"alone": True}]) for n, (_p, path) in enumerate(parse_qsl(asked.query))]
         question.fulfill(status=200, content_type="application/x-ndjson", body="\n".join(lines) + "\n")
 
+    def drawn(self) -> None:
+        """Until what was done is on the screen. The browser moves a page while somebody types, and the page is put back before the next
+        frame. A busy machine draws none for a while, so a look before it says where nobody has seen the page."""
+        self.page.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))")
+
     def box(self, selector: str) -> dict[str, float]:
         """Where a thing stands. What is drawn again at this very moment stands nowhere, so it is asked again."""
         for _ in range(100):
@@ -1150,7 +1155,7 @@ def test_the_page_stays_where_it_is_while_somebody_types_in_the_foot(world: Worl
     s.finger('[data-k="jb-say"]')
     s.until("() => document.activeElement.dataset.k === 'jb-comment'")  # no finger types before there is a field, a script does, and then the space bar scrolls
     page.keyboard.type(long)
-    page.wait_for_timeout(150)
+    s.drawn()
     assert page.evaluate("document.querySelector('#page').scrollTop") == 90 and page.locator('[data-k="jb-comment"]').bounding_box()["height"] > 60
     page.mouse.move(190, 200)
     page.mouse.wheel(0, 60)  # her own hand still moves it
@@ -1159,7 +1164,7 @@ def test_the_page_stays_where_it_is_while_somebody_types_in_the_foot(world: Worl
     s.finger('[data-k="p-say"]')
     s.until("() => document.activeElement.dataset.k === 'p-say'")
     page.keyboard.type(long)
-    page.wait_for_timeout(150)
+    s.drawn()
     assert page.evaluate("document.querySelector('#page').scrollTop") == 0
 
 
@@ -1178,7 +1183,7 @@ def test_the_job_stays_where_it_is_while_somebody_types_beside_it(world: World, 
         page.wait_for_selector(".jb-one.is-over")  # the page has heard of it: a hand is never quicker, a script is
         page.focus(field)
         page.keyboard.type("Make it bigger, use the colours of the shop, and write the second line so that it can be read from the back of the room. ")
-        page.wait_for_timeout(150)
+        s.drawn()
         assert page.evaluate(top) == 90 and page.locator(".jb-panel").bounding_box()["y"] == stands, field
         ends = page.evaluate("(x) => { const of = (s) => document.querySelector(s).getBoundingClientRect(); return [of(x).bottom, of('#page').bottom, of('.jb-panel').bottom, of('.jb-foot').top]; }", field)
         assert ends[0] <= ends[1] and ends[2] <= ends[3], (field, ends)
