@@ -118,7 +118,7 @@ def test_days_are_tried_kept_and_taken_back(browser: Any, serve: str) -> None:
     day = page.evaluate("Co.planState.day")
     x, y = end["x"] + 5, end["y"] + 12
     _drag(page, (x, y), (x + day * 7, y))
-    assert re.search(r"This moves the finish from \d+ Jan( \d+)? to \d+ (Jan|Feb)", _bar(page))
+    assert re.search(r"This moves the finish from \d+ [A-Z][a-z]{2}( \d+)? to \d+ [A-Z][a-z]{2}( \d+)?\.", _bar(page))
     assert page.locator(".pl-b__ghost").count() > 1 and _finish(page) == before
     page.keyboard.press("Escape")
     page.wait_for_selector(".pl-try", state="hidden")

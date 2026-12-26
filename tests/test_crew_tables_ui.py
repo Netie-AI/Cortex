@@ -113,19 +113,19 @@ def _kept(t: T) -> list[dict[str, Any]]:
 
 
 def test_written_in_with_the_keyboard_like_a_sheet(browser: Any, serve: Any) -> None:  # noqa: F811
-    t = _vans()
+    t, year = _vans(), date.today().year + 1  # the year stands there only when it is not this one
     p = Page(browser, serve.state.base, t.id).ready()
     p.keys.type("Lorry")
     p.press("Tab")
     p.keys.type("1,250.5")
     p.press("Tab")
-    p.keys.type("5/1/2027")
+    p.keys.type(f"5/1/{year}")
     p.press("Tab")
     p.keys.type("brok")
     p.press("Tab", "Space")
     p.saved()
-    assert _kept(t)[0] == {"Name": "Lorry", "Km": "1250.5", "Day": "2027-01-05", "State": t.s.columns(t.id)[3]["options"][1]["id"], "Paid": True, "Twice": {"n": "2501"}}
-    assert p.grid()[0] == ["Lorry", "1,250.5", "5 Jan 2027", "Broken", "x", "2,501"]
+    assert _kept(t)[0] == {"Name": "Lorry", "Km": "1250.5", "Day": f"{year}-01-05", "State": t.s.columns(t.id)[3]["options"][1]["id"], "Paid": True, "Twice": {"n": "2501"}}
+    assert p.grid()[0] == ["Lorry", "1,250.5", f"5 Jan {year}", "Broken", "x", "2,501"]
     p.press("Home", "ArrowDown", "F2", "End")
     p.keys.type(" b")
     p.press("Enter")
