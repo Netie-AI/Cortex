@@ -222,12 +222,12 @@ LEFT_OUT = {
 }
 
 #: stay at the Crew root when another company is open. Everything else in STORES
-#: (and billing, stock, mail, gather, activity, the record) lives in ``companies.folder``.
-#: Root stores that still carry a company column (jobs, questions, computers jobs, crew
-#: helpers) are filtered on export. laptop, day, meetings have no company column.
+#: (and billing, stock, mail, gather, activity, meetings, day, laptop, the record)
+#: lives in ``companies.folder``. Root stores that still carry a company column
+#: (jobs, questions, computers jobs, crew helpers) are filtered on export.
 SHARED_STORES = frozenset({
-    "crew.db", "questions.db", "jobs.db", "laptop.db",
-    "computers.db", "day.db", "meetings.db", "signin.db", "find.db", "push.db", "care.db", "keys.json",
+    "crew.db", "questions.db", "jobs.db",
+    "computers.db", "signin.db", "find.db", "push.db", "care.db", "keys.json",
 })
 
 
@@ -387,7 +387,7 @@ def export_all(data_dir: Path, me: str, people: list[dict[str, Any]], target: An
         out.one(own / "outputs" / _file_name(stem, "file"), f"files/outputs/{_file_name(row['id'], 'x')}-{_file_name(row.get('name'), stem)}")
     for row in kept["meetings.db"].get("meetings", []):
         mid = _file_name(row["id"], "x")
-        audio = data_dir / "meeting_audio"
+        audio = own / "meeting_audio"
         out.folder(audio / mid, f"files/meetings/{mid}")
         for path in sorted(audio.glob(f"{mid}.*")):
             out.one(path, f"files/meetings/{path.name}")
@@ -407,7 +407,7 @@ def export_all(data_dir: Path, me: str, people: list[dict[str, Any]], target: An
         for part in ("ws", "memory", "collections"):
             out.folder(data_dir / "spaces" / sid / part, f"files/helpers/{sid}/{part}")
     for part in ("imports", "drops"):
-        out.folder(data_dir / part, f"files/{part}")
+        out.folder(own / part, f"files/{part}")
     for path in sorted((own / "skills").glob("*.md")):
         out.one(path, f"files/skills/{path.name}")
 
@@ -609,8 +609,8 @@ def erase(data_dir: Path, store: signin.SigninStore, person_id: str) -> str:
     for mid in meetings:
         if _SAFE.search(mid) or mid.startswith("."):
             continue
-        shutil.rmtree(data_dir / "meeting_audio" / mid, ignore_errors=True)
-        for path in (data_dir / "meeting_audio").glob(f"{mid}.*"):
+        shutil.rmtree(own / "meeting_audio" / mid, ignore_errors=True)
+        for path in (own / "meeting_audio").glob(f"{mid}.*"):
             path.unlink(missing_ok=True)
     for db_name in sorted({"signin.db", "find.db", *(t[0] for t in THEIRS), *(t[0] for t in IN_A_SPACE)}):
         _scrub(store_path(data_dir, db_name))

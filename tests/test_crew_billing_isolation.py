@@ -87,6 +87,9 @@ def test_export_looks_up_billing_in_the_open_company_folder(tmp_path: Path, monk
     assert yourdata.store_path(tmp_path, "activity.db") == tmp_path / "companies" / "space-new" / "activity.db"
     assert yourdata.store_path(tmp_path, "crew.db") == tmp_path / "crew.db"
     assert yourdata.store_path(tmp_path, "jobs.db") == tmp_path / "jobs.db"
+    assert yourdata.store_path(tmp_path, "meetings.db") == tmp_path / "companies" / "space-new" / "meetings.db"
+    assert yourdata.store_path(tmp_path, "day.db") == tmp_path / "companies" / "space-new" / "day.db"
+    assert yourdata.store_path(tmp_path, "laptop.db") == tmp_path / "companies" / "space-new" / "laptop.db"
 
 
 def test_jobs_export_keep_is_the_open_company() -> None:

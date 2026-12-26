@@ -24,7 +24,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from CortexOS.crew import company, day, docs_store, find_index, signin
+from CortexOS.crew import companies, company, day, docs_store, find_index, signin
 
 log = logging.getLogger(__name__)
 
@@ -277,20 +277,30 @@ def _now() -> datetime:
 
 class Meetings:
     def __init__(self, folder: Path) -> None:
-        self.folder = Path(folder)
-        self.folder.mkdir(parents=True, exist_ok=True)
-        self.audio = self.folder / "meeting_audio"
+        self.root = Path(folder)  # Crew root; the open company's folder is looked up on each use
         self.lock = threading.RLock()
         self._writing: set[str] = set()
-        with self.db() as db:
-            db.executescript(_SCHEMA)
+        with self.db():
+            pass
+
+    @property
+    def folder(self) -> Path:
+        """The open company's meetings folder. Looked up on each call, never captured at start."""
+        return companies.folder(self.root, companies.current())
+
+    @property
+    def audio(self) -> Path:
+        return self.folder / "meeting_audio"
 
     @contextmanager
     def db(self) -> Iterator[sqlite3.Connection]:
-        db = sqlite3.connect(self.folder / "meetings.db", timeout=20)
+        folder = self.folder
+        folder.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(folder / "meetings.db", timeout=20)
         db.row_factory = sqlite3.Row
         try:
             with db:
+                db.executescript(_SCHEMA)
                 yield db
         finally:
             db.close()
@@ -657,7 +667,7 @@ _CURRENT: Meetings | None = None
 
 def configure(folder: Path) -> Meetings:
     global _CURRENT
-    if _CURRENT is None or _CURRENT.folder != Path(folder):
+    if _CURRENT is None or _CURRENT.root != Path(folder):
         _CURRENT = Meetings(folder)
     return _CURRENT
 

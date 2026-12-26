@@ -420,6 +420,102 @@ def test_data_export_jobs_are_only_the_open_companys(client, several):
     assert b"OnlyFirmB-JobGoal" not in jobs_json and b"OnlyFirmB-JobGoal" not in jobs_csv
 
 
+def test_one_company_never_sees_another_companys_meetings_day_imports_or_laptop(client, several, tmp_path):
+    """Meetings, day, imports/drops, and laptop.db stay with the open company through A -> B -> A."""
+    import io
+    import zipfile
+
+    from CortexOS.crew import companies, laptop, meetings
+
+    def exported() -> dict[str, bytes]:
+        got = client.get("/crew/data/export")
+        assert got.status_code == 200, got.text[:300]
+        with zipfile.ZipFile(io.BytesIO(got.content)) as z:
+            return {n: z.read(n) for n in z.namelist()}
+
+    def meeting_titles() -> list[str]:
+        return [m["title"] for m in client.get("/crew/meetings").json()["meetings"]]
+
+    def plant_sidecars(mark: str) -> None:
+        own = companies.folder(tmp_path, companies.current())
+        (own / "imports").mkdir(exist_ok=True)
+        (own / "imports" / f"{mark}.txt").write_text(f"{mark}-Import", encoding="utf-8")
+        (own / "drops").mkdir(exist_ok=True)
+        (own / "drops" / f"{mark}.txt").write_text(f"{mark}-Drop", encoding="utf-8")
+
+    def plant_audio(mid: str, mark: str) -> None:
+        store = meetings.current()
+        store.audio.mkdir(exist_ok=True)
+        (store.audio / f"{mid}.wav").write_bytes(f"{mark}-Audio".encode())
+
+    def plant_laptop(mark: str) -> None:
+        with laptop.current()._db(write=True) as db:
+            db.execute(
+                "INSERT INTO jobs (id, laptop, owner, kind, at, helper, place, steps, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (mark[:12], "lap", "person", "see", time.time(), mark, "desk", "[]", "off"),
+            )
+
+    made_a = client.post("/crew/meetings", json={"source": "notes", "text": "OnlyFirmA-Meet", "title": "OnlyFirmA-Meet"})
+    assert made_a.status_code == 201, made_a.text[:300]
+    mid_a = made_a.json()["id"]
+    plant_audio(mid_a, "OnlyFirmA")
+    put_a = client.put("/crew/day", json={"day": "2026-12-26", "three": ["OnlyFirmA-Day"]})
+    assert put_a.status_code == 200, put_a.text[:300]
+    plant_sidecars("OnlyFirmA")
+    plant_laptop("OnlyFirmA-Lap")
+    assert "OnlyFirmA-Meet" in meeting_titles()
+    assert client.get(f"/crew/meetings/{mid_a}").status_code == 200
+    assert "OnlyFirmA-Day" in client.get("/crew/day", params={"day": "2026-12-26"}).json()["three"]
+
+    assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 200
+    assert "OnlyFirmA-Meet" not in meeting_titles()
+    assert client.get(f"/crew/meetings/{mid_a}").status_code == 404
+    assert client.get("/crew/day", params={"day": "2026-12-26"}).json()["three"] == []
+    made_b = client.post("/crew/meetings", json={"source": "notes", "text": "OnlyFirmB-Meet", "title": "OnlyFirmB-Meet"})
+    assert made_b.status_code == 201, made_b.text[:300]
+    mid_b = made_b.json()["id"]
+    plant_audio(mid_b, "OnlyFirmB")
+    put_b = client.put("/crew/day", json={"day": "2026-12-26", "three": ["OnlyFirmB-Day"]})
+    assert put_b.status_code == 200, put_b.text[:300]
+    plant_sidecars("OnlyFirmB")
+    plant_laptop("OnlyFirmB-Lap")
+    files = exported()
+    blob = b"\n".join(files.values())
+    assert b"OnlyFirmB-Meet" in files.get("tables/meetings/meetings.json", b"")
+    assert b"OnlyFirmA-Meet" not in files.get("tables/meetings/meetings.json", b"")
+    assert any(n.startswith("files/meetings/") and b"OnlyFirmB-Audio" in files[n] for n in files)
+    assert not any(b"OnlyFirmA-Audio" in files[n] for n in files if n.startswith("files/meetings/"))
+    day_json = files.get("tables/day/three.json", b"")
+    assert b"OnlyFirmB-Day" in day_json and b"OnlyFirmA-Day" not in day_json
+    assert any(n.startswith("files/imports/") and b"OnlyFirmB-Import" in files[n] for n in files)
+    assert any(n.startswith("files/drops/") and b"OnlyFirmB-Drop" in files[n] for n in files)
+    assert b"OnlyFirmA-Import" not in blob and b"OnlyFirmA-Drop" not in blob
+    laptop_json = files.get("tables/laptop/jobs.json", b"")
+    assert b"OnlyFirmB-Lap" in laptop_json and b"OnlyFirmA-Lap" not in laptop_json
+    assert "OnlyFirmB-Meet" in meeting_titles() and "OnlyFirmA-Meet" not in meeting_titles()
+    assert "OnlyFirmB-Day" in client.get("/crew/day", params={"day": "2026-12-26"}).json()["three"]
+
+    assert client.put("/crew/company/space", json={"space_id": "space-old"}).status_code == 200
+    assert "OnlyFirmA-Meet" in meeting_titles() and "OnlyFirmB-Meet" not in meeting_titles()
+    assert client.get(f"/crew/meetings/{mid_a}").status_code == 200
+    assert client.get(f"/crew/meetings/{mid_b}").status_code == 404
+    assert "OnlyFirmA-Day" in client.get("/crew/day", params={"day": "2026-12-26"}).json()["three"]
+    assert "OnlyFirmB-Day" not in client.get("/crew/day", params={"day": "2026-12-26"}).json()["three"]
+    files = exported()
+    blob = b"\n".join(files.values())
+    assert b"OnlyFirmA-Meet" in files.get("tables/meetings/meetings.json", b"")
+    assert b"OnlyFirmB-Meet" not in files.get("tables/meetings/meetings.json", b"")
+    assert any(n.startswith("files/meetings/") and b"OnlyFirmA-Audio" in files[n] for n in files)
+    assert not any(b"OnlyFirmB-Audio" in files[n] for n in files if n.startswith("files/meetings/"))
+    day_json = files.get("tables/day/three.json", b"")
+    assert b"OnlyFirmA-Day" in day_json and b"OnlyFirmB-Day" not in day_json
+    assert any(n.startswith("files/imports/") and b"OnlyFirmA-Import" in files[n] for n in files)
+    assert any(n.startswith("files/drops/") and b"OnlyFirmA-Drop" in files[n] for n in files)
+    assert b"OnlyFirmB-Import" not in blob and b"OnlyFirmB-Drop" not in blob
+    laptop_json = files.get("tables/laptop/jobs.json", b"")
+    assert b"OnlyFirmA-Lap" in laptop_json and b"OnlyFirmB-Lap" not in laptop_json
+
+
 def test_a_companys_own_billing_check_still_runs(client, several):
     """Same firm: files stay, confirm still works, switching away and back keeps them."""
     from tests.test_crew_billing import ATT, INV, RATES, csv_, days
