@@ -365,6 +365,45 @@ def test_a_press_answers_at_once(opened: Any) -> None:
 
 # ---- the first minute ----
 
+def test_a_press_while_a_page_moves_in_counts(browser: Any, base: str) -> None:
+    """For a third of a second after every change of page the browser gives a press to nobody. Whoever knows where the button is was not heard."""
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, bypass_csp=True)  # with movement, as most people have it
+    install(ctx)
+    # The movement to Tasks takes ten seconds here, so a slow machine presses in the middle of it too. It is not cut short after 900 ms.
+    ctx.add_init_script("const later = setTimeout; window.setTimeout = (f, ms, ...more) => later(f, ms === 900 ? 60000 : ms, ...more)")
+    page = ctx.new_page()
+    page.goto(f"{base}/app#/today")
+    page.wait_for_selector(".brief")
+    go = "([to, long]) => { document.documentElement.style.setProperty('--t-page', long); location.hash = to; }"
+
+    def press(what: str, let_go: str = "") -> None:
+        """Opens Tasks, and presses before it stands still."""
+        page.evaluate(go, ["#/today", "1ms"])
+        page.wait_for_selector("#page .page--today")
+        page.wait_for_function("document.documentElement.dataset.go === undefined")
+        page.evaluate(go, ["#/tasks", "10s"])
+        page.wait_for_selector("#page .page--tasks")
+        spot = [page.locator(sel).first.bounding_box() for sel in (what, let_go or what)]
+        for _ in range(50):  # Chromium hears no press on the page from the moment on that it moves. An engine that does has nothing to wait for
+            if page.evaluate("document.elementFromPoint(400, 400) === document.documentElement"):
+                break
+            page.wait_for_timeout(30)
+        page.mouse.move(spot[0]["x"] + 9, spot[0]["y"] + spot[0]["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(spot[1]["x"] + 9, spot[1]["y"] + spot[1]["height"] / 2)
+        page.mouse.up()
+
+    press("#page [aria-label='Add a task'], #page [placeholder='Add a task']")
+    page.keyboard.type("Order the boxes")
+    assert page.evaluate("document.activeElement.value") == "Order the boxes"
+    press("#page a:text-is('Board')")
+    page.wait_for_function("location.hash.includes('board')")
+    press("#page a:text-is('Board')", "#page a:text-is('List')")  # let go on another one: nothing was pressed
+    page.wait_for_timeout(300)
+    assert "board" not in hash_(page) and "list" not in hash_(page)
+    ctx.close()
+
+
 def test_the_first_question_covers_nothing_and_three_steps_can_be_skipped(opened: Any) -> None:
     page = opened(wait=".first1__ask", mode="empty", jobs=[], quiet=True, fresh=True, ask=True)
     assert page.locator(".remind, .ask-ws").count() == 0  # no card over the page

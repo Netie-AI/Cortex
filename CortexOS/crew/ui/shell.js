@@ -12,7 +12,7 @@
    Look.toast(text, {text, run})          one line at the foot, with one action if given
    Look.skeleton(rows)                    grey shapes while something loads
    Look.move(box, change, sel)            runs change(), then what is in box glides to its new place. sel: [data-k], or [data-m]
-   Look.go(change, way)                   runs change() inside a view transition; way: in, out or nothing
+   Look.go(change, way)                   runs change() inside a view transition; way: in, out or nothing. A press while it moves ends it, and counts
    Look.picks({rows, bar})                many rows at once, see Tasks
    Look.edit(el, {value, type, save})     turns a piece of text into a field, Enter keeps, Escape puts back
    Look.key(keys, text, run, where)       a key for the "?" list. where: "Everywhere" or a page's title. run may be left out
@@ -181,8 +181,19 @@ const Look = globalThis.Look = (() => {
   function go(change, way = "") {
     going?.skipTransition(); if (slow || !doc.startViewTransition || calm() || doc.hidden) { change(); return Promise.resolve(); }
     doc.documentElement.dataset.go = way; const t = going = doc.startViewTransition(change), late = setTimeout(() => { slow = true; t.skipTransition(); }, 900);
-    t.ready.catch(() => {}); t.finished.finally(() => { clearTimeout(late); if (going === t) { going = null; delete doc.documentElement.dataset.go; } }).catch(() => {}); return t.updateCallbackDone.catch(() => {});
+    t.ready.then(() => { t.here = true; }, () => {}); t.finished.finally(() => { clearTimeout(late); if (going === t) { going = null; delete doc.documentElement.dataset.go; } }).catch(() => {}); return t.updateCallbackDone.catch(() => {});
   }
+  /* While a page moves in, the browser gives a press to nobody. What is seen can be pressed: the movement ends there, and the press goes to what is under it. */
+  let meant = null;
+  const root = doc.documentElement, under = (e) => { const el = doc.elementFromPoint(e.clientX, e.clientY); return el === root ? null : el; }, whole = (el) => el?.closest("a, button, label, summary, input, select, textarea, [role], [tabindex]") || el;
+  addEventListener("pointerdown", (e) => {
+    if (!e.isTrusted) return; meant = null; if (!going?.here || e.target !== root) return; going.skipTransition(); if (!(meant = under(e))) return;
+    e.stopImmediatePropagation(); meant.dispatchEvent(new PointerEvent("pointerdown", e));
+  }, true);
+  addEventListener("click", (e) => {
+    const el = meant; meant = null; if (!el || e.target !== root || whole(under(e)) !== whole(el)) return;   /* a finger lands right by itself, and somebody may let go elsewhere */
+    e.stopImmediatePropagation(); whole(el).focus?.({ preventScroll: true }); el.dispatchEvent(new MouseEvent("click", e));
+  }, true);
 
   /* A figure that changed runs to its new value. The first time, and when nothing changed, it is just there. */
   const SEEN = new Map();
