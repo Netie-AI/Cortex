@@ -321,6 +321,68 @@ def test_data_export_is_only_the_open_companys_billing_files(client, several):
     assert not any("secret-b.csv" in n for n in names) and b"OnlyFirmB-Ben" not in blob
 
 
+def test_one_company_never_sees_another_companys_gather_activity_or_helpers(client, several):
+    """Gather, activity, and the data zip stay with the open company through A -> B -> A."""
+    import io
+    import json
+    import zipfile
+
+    def exported() -> tuple[list[str], bytes, dict[str, bytes]]:
+        got = client.get("/crew/data/export")
+        assert got.status_code == 200, got.text[:300]
+        with zipfile.ZipFile(io.BytesIO(got.content)) as z:
+            files = {n: z.read(n) for n in z.namelist()}
+        return list(files), b"\n".join(files.values()), files
+
+    def gather_ids() -> list[str]:
+        return [s["setup_id"] for s in client.get("/crew/gather").json()]
+
+    def activity_blob() -> str:
+        return json.dumps(client.get("/crew/activity").json()["items"])
+
+    setup_a = client.post("/crew/gather/start", json={"company": "FirmA-GatherCo"}).json()
+    added = client.post(
+        f"/crew/gather/{setup_a['setup_id']}/file?filename=secret-a.txt", content=b"OnlyFirmA-Gather"
+    )
+    assert added.status_code < 300, added.text[:300]
+    assert client.post("/crew/bots", json={"name": "OnlyFirmA-Helper", "job": "x"}).status_code < 300
+    assert setup_a["setup_id"] in gather_ids()
+    assert client.get(f"/crew/gather/{setup_a['setup_id']}").status_code == 200
+    assert "FirmA-GatherCo" in activity_blob()
+
+    assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 200
+    assert gather_ids() == []
+    assert client.get(f"/crew/gather/{setup_a['setup_id']}").status_code == 404
+    assert "FirmA-GatherCo" not in activity_blob() and "OnlyFirmA-Gather" not in activity_blob()
+    setup_b = client.post("/crew/gather/start", json={"company": "FirmB-GatherCo"}).json()
+    added = client.post(
+        f"/crew/gather/{setup_b['setup_id']}/file?filename=secret-b.txt", content=b"OnlyFirmB-Gather"
+    )
+    assert added.status_code < 300, added.text[:300]
+    assert client.post("/crew/bots", json={"name": "OnlyFirmB-Helper", "job": "x"}).status_code < 300
+    names, blob, files = exported()
+    assert any(n.startswith("files/gather/") and b"OnlyFirmB-Gather" in files[n] for n in names)
+    assert not any("secret-a" in n for n in names) and b"OnlyFirmA-Gather" not in blob
+    spaces = files.get("tables/crew/spaces.csv", b"")
+    assert b"OnlyFirmB-Helper" in spaces and b"OnlyFirmA-Helper" not in spaces
+    lines = files.get("tables/activity/lines.csv", b"")
+    assert b"FirmB-GatherCo" in lines and b"FirmA-GatherCo" not in lines
+    assert "FirmB-GatherCo" in activity_blob() and "FirmA-GatherCo" not in activity_blob()
+
+    assert client.put("/crew/company/space", json={"space_id": "space-old"}).status_code == 200
+    assert setup_a["setup_id"] in gather_ids() and setup_b["setup_id"] not in gather_ids()
+    assert client.get(f"/crew/gather/{setup_a['setup_id']}").status_code == 200
+    assert client.get(f"/crew/gather/{setup_b['setup_id']}").status_code == 404
+    names, blob, files = exported()
+    assert any(n.startswith("files/gather/") and b"OnlyFirmA-Gather" in files[n] for n in names)
+    assert not any("secret-b" in n for n in names) and b"OnlyFirmB-Gather" not in blob
+    spaces = files.get("tables/crew/spaces.csv", b"")
+    assert b"OnlyFirmA-Helper" in spaces and b"OnlyFirmB-Helper" not in spaces
+    lines = files.get("tables/activity/lines.csv", b"")
+    assert b"FirmA-GatherCo" in lines and b"FirmB-GatherCo" not in lines
+    assert "FirmA-GatherCo" in activity_blob() and "FirmB-GatherCo" not in activity_blob()
+
+
 def test_a_companys_own_billing_check_still_runs(client, several):
     """Same firm: files stay, confirm still works, switching away and back keeps them."""
     from tests.test_crew_billing import ATT, INV, RATES, csv_, days

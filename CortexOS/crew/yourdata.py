@@ -51,6 +51,7 @@ class Who:
 
     me: str
     hidden: frozenset[str]  # spaces that are another person's own thread
+    company_spaces: frozenset[str] | None = None  # None: this copy holds one company
 
 
 Keep = Callable[[dict[str, Any], Who], bool]
@@ -73,7 +74,13 @@ def _mine_or_nobodys(column: str) -> Keep:
 
 
 def _not_hidden(column: str) -> Keep:
-    return lambda row, who: (row.get(column) or "") not in who.hidden
+    def keep(row: dict[str, Any], who: Who) -> bool:
+        sid = row.get(column) or ""
+        if sid in who.hidden:
+            return False
+        return who.company_spaces is None or sid in who.company_spaces
+
+    return keep
 
 
 def _of(column: str, table: str, key: str = "id", columns: str = "") -> Table:
@@ -202,9 +209,9 @@ LEFT_OUT = {
 }
 
 #: stay at the Crew root when another company is open. Everything else in STORES
-#: (and billing, stock, mail, the record) lives in ``companies.folder``.
+#: (and billing, stock, mail, gather, activity, the record) lives in ``companies.folder``.
 SHARED_STORES = frozenset({
-    "crew.db", "questions.db", "activity.db", "gather.db", "jobs.db", "laptop.db",
+    "crew.db", "questions.db", "jobs.db", "laptop.db",
     "computers.db", "day.db", "meetings.db", "signin.db", "find.db", "push.db", "care.db", "keys.json",
 })
 
@@ -257,6 +264,18 @@ def hidden_spaces(data_dir: Path, me: str) -> frozenset[str]:
     """Threads that belong to one person who is not ``me``."""
     rows = _rows(data_dir / "crew.db", "bot_profiles", "space_id room") or []
     return frozenset(str(r["space_id"]) for r in rows if (r.get("room") or "") not in ("", COMPANY_ROOM, me))
+
+
+def company_spaces(data_dir: Path) -> frozenset[str] | None:
+    """Helper spaces of the open company, or None when this copy holds one company.
+
+    Matches ``bots.BotStore.bots``: ``bot_profiles.company`` is empty or the open company.
+    """
+    if not companies.many_allowed():
+        return None
+    open_id = companies.current()
+    rows = _rows(Path(data_dir) / "crew.db", "bot_profiles", "space_id company") or []
+    return frozenset(str(r["space_id"]) for r in rows if (r.get("company") or "") in ("", open_id))
 
 
 def _file_name(name: Any, fallback: str) -> str:
@@ -316,7 +335,7 @@ class Zip:
 
 def export_all(data_dir: Path, me: str, people: list[dict[str, Any]], target: Any) -> dict[str, Any]:
     """Everything ``me`` may see, into ``target``."""
-    who = Who(me, hidden_spaces(data_dir, me))
+    who = Who(me, hidden_spaces(data_dir, me), company_spaces(data_dir))
     out = Zip(target)
     problems: list[str] = []
     kept: dict[str, dict[str, list[dict[str, Any]]]] = {}

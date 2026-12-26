@@ -57,7 +57,10 @@ def _plain_errors() -> Iterator[None]:
 
 def build_activity_router(crew: CrewApp) -> APIRouter:
     router = APIRouter(prefix="/crew/activity", dependencies=[Depends(customer_gate)])
-    log = activity.configure(crew.settings.data_dir)
+    activity.configure(crew.settings.data_dir)
+
+    def log() -> activity.ActivityLog:
+        return activity.default_log()
 
     @router.get("")
     @router.get("/", include_in_schema=False)
@@ -65,20 +68,20 @@ def build_activity_router(crew: CrewApp) -> APIRouter:
         who: str = "", since: str = "", before: int | None = None, limit: int = 100
     ) -> dict[str, Any]:
         with _plain_errors():
-            return log.lines(who=who, since=since, before=before, limit=limit)
+            return log().lines(who=who, since=since, before=before, limit=limit)
 
     @router.get("/verify")
     def verify() -> dict[str, Any]:
-        return log.verify()
+        return log().verify()
 
     @router.get("/cost")
     def cost(days: int = 30, tz: str = "") -> dict[str, Any]:
         with _plain_errors():
-            return log.cost(crew.store, days=days, tz=tz)
+            return log().cost(crew.store, days=days, tz=tz)
 
     @router.get("/price")
     def price() -> dict[str, Any]:
-        return log.prices()
+        return log().prices()
 
     @router.put("/price")
     def set_price(body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
@@ -87,20 +90,20 @@ def build_activity_router(crew: CrewApp) -> APIRouter:
         if extra:
             raise HTTPException(422, f"There is no field named {extra[0][:60]!r} here.")
         with _plain_errors():
-            out = log.set_price(
+            out = log().set_price(
                 currency=body.get("currency"),
                 in_per_million=body.get("in_per_million"),
                 out_per_million=body.get("out_per_million"),
                 model=body.get("model") or activity.ANY_MODEL,
             )
-            log.record(PERSON, "set price", str(body.get("model") or "all models"))
+            log().record(PERSON, "set price", str(body.get("model") or "all models"))
         return out
 
     @router.delete("/price")
     def clear_price() -> dict[str, Any]:
         with _plain_errors():
-            out = log.clear_prices()
-            log.record(PERSON, "clear price", "all models")
+            out = log().clear_prices()
+            log().record(PERSON, "clear price", "all models")
         return out
 
     return router

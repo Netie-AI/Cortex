@@ -56,7 +56,10 @@ async def _do(work: Callable[..., T], *args: Any) -> T:
 def build_gather_router(
     crew: CrewApp, store: gather.GatherStore | None = None, audit: gather.Audit | None = None
 ) -> APIRouter:
-    """Pass ``store`` to share it with the helpers' tools, ``audit`` to use part C's ``record``."""
+    """Pass ``store`` to share it with the helpers' tools, ``audit`` to use part C's ``record``.
+
+    ``store`` keeps the Crew root; ``gather.db`` is the open company's file on each request.
+    """
     data = store or gather.GatherStore(crew.settings.data_dir, audit)
     router = APIRouter(prefix="/crew/gather", dependencies=[Depends(_customers_only)])
 

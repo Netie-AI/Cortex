@@ -83,6 +83,8 @@ def test_export_looks_up_billing_in_the_open_company_folder(tmp_path: Path, monk
     monkeypatch.setattr(companies, "current", lambda: "space-new")
     monkeypatch.setattr(companies, "first", lambda _root: "space-old")
     assert yourdata.store_path(tmp_path, "billing.db") == tmp_path / "companies" / "space-new" / "billing.db"
+    assert yourdata.store_path(tmp_path, "gather.db") == tmp_path / "companies" / "space-new" / "gather.db"
+    assert yourdata.store_path(tmp_path, "activity.db") == tmp_path / "companies" / "space-new" / "activity.db"
     assert yourdata.store_path(tmp_path, "crew.db") == tmp_path / "crew.db"
 
 
