@@ -1,8 +1,7 @@
 """C4 — DuckDB may only be imported under CortexOS/execution/.
 
 The enforcer lives there; every other CortexOS module must go through the
-execution warehouse / submit ports. packs/ and scripts/ lakehouse opens are
-tracked as C4.follow and are out of this CortexOS-scoped gate.
+execution warehouse / submit ports. C4.follow now covers the lakehouse catalog.
 """
 
 from __future__ import annotations
@@ -13,6 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CORTEX_OS = ROOT / "CortexOS"
 ALLOWED_ROOT = CORTEX_OS / "execution"
+# C4.follow now covers the lakehouse catalog.
+LAKEHOUSE_CATALOG = ROOT / "packs" / "dms" / "lakehouse" / "catalog.py"
 
 
 def _imports_duckdb(path: Path) -> bool:
@@ -39,8 +40,18 @@ def test_no_duckdb_import_outside_execution() -> None:
     )
 
 
+def test_lakehouse_catalog_does_not_import_duckdb() -> None:
+    assert LAKEHOUSE_CATALOG.is_file()
+    assert not _imports_duckdb(LAKEHOUSE_CATALOG), (
+        "packs/dms/lakehouse/catalog.py imports duckdb (C4.follow)"
+    )
+
+
 def test_execution_warehouse_is_the_open_site() -> None:
-    """Smoke: the designated module still imports duckdb (so the invariant is meaningful)."""
+    """Smoke: designated modules still import duckdb (so the invariant is meaningful)."""
     warehouse = ALLOWED_ROOT / "warehouse.py"
     assert warehouse.is_file()
     assert _imports_duckdb(warehouse)
+    lakehouse = ALLOWED_ROOT / "lakehouse_connect.py"
+    assert lakehouse.is_file()
+    assert _imports_duckdb(lakehouse)
