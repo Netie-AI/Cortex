@@ -88,7 +88,7 @@ def test_a_person_changes_the_plan_by_hand(shop: Shop) -> None:
     steps = [{k: s[k] for k in ("key", "title", "brief", "who", "needs", "out")} for s in job["steps"] if s["key"] != "late"]
     steps[0]["title"] = "What we must order"
     steps.append({"title": "The Penang branch", "brief": "The same for Penang.", "needs": ["short"]})
-    new = shop.http.put(f"/crew/jobs/{job['id']}/plan", json={"seal": job["seal"], "steps": steps})
+    new = shop.http.put(f"/crew/jobs/{job['id']}/steps", json={"seal": job["seal"], "steps": steps})
     assert new.status_code == 200, new.text
     got = new.json()
     fits(got)
@@ -97,7 +97,7 @@ def test_a_person_changes_the_plan_by_hand(shop: Shop) -> None:
     added = got["steps"][3]
     assert added["who"]["name"] == "Helper 4" and added["out"] == "the-penang-branch.md" and got["seal"] != job["seal"]
     # The page that still shows the old plan can neither change nor start it.
-    assert shop.http.put(f"/crew/jobs/{job['id']}/plan", json={"seal": job["seal"], "steps": steps}).status_code == 409
+    assert shop.http.put(f"/crew/jobs/{job['id']}/steps", json={"seal": job["seal"], "steps": steps}).status_code == 409
     assert shop.post(f"/{job['id']}/start", {"seal": job["seal"]}, 409)["detail"] == "The plan was changed meanwhile. Look at it again."
     assert shop.get(job["id"])["state"] == "plan"
 
@@ -106,7 +106,7 @@ def test_a_plan_that_breaks_a_rule_is_refused_with_every_reason(shop: Shop) -> N
     job = shop.make()
 
     def put(steps: Any) -> dict[str, Any]:
-        res = shop.http.put(f"/crew/jobs/{job['id']}/plan", json={"seal": job["seal"], "steps": steps})
+        res = shop.http.put(f"/crew/jobs/{job['id']}/steps", json={"seal": job["seal"], "steps": steps})
         assert res.status_code == 422, res.text
         return res.json()["detail"]
 

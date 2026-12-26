@@ -326,7 +326,7 @@
     }
     async keep(steps, said, form) {
       const j = this.one.job, was = j.steps;
-      const send = (seal, xs) => post(`${enc(j.id)}/plan`, { seal, steps: xs.map(({ key, title, brief, who, needs, out }) => ({ ...(key && { key }), title, brief, ...(who && { who }), needs, ...(out && { out }) })) }, "PUT");
+      const send = (seal, xs) => post(`${enc(j.id)}/steps`, { seal, steps: xs.map(({ key, title, brief, who, needs, out }) => ({ ...(key && { key }), title, brief, ...(who && { who }), needs, ...(out && { out }) })) }, "PUT");
       try {
         const got = await send(j.seal, steps); if (form) this.close(); this.mine = true; this.one.tell(""); this.one.put(got); this.mine = false; if (form && !coarse()) this.el.querySelector(`[data-k="st-${CSS.escape(form.key)}"]`)?.focus({ preventScroll: true });
         if (said) Co.said(said, { text: "Undo", run: async () => this.one.put(await send(this.one.job.seal, was)) }); return true;

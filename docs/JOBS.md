@@ -104,7 +104,7 @@ POST   /crew/jobs                      {goal, mode: "team"|"race", files: [{name
                                        room: the chat it is asked in, or "". path: a file of that chat. url: one of Files or a made file.
                                        It comes back in `planning`; the plan follows with a bell. `start: true` is refused.
 GET    /crew/jobs/{id}                 Job
-PUT    /crew/jobs/{id}/plan            {seal, steps: [{key, title, brief, who, needs, out}]} -> Job       only in `plan`
+PUT    /crew/jobs/{id}/steps           {seal, steps: [{key, title, brief, who, needs, out}]} -> Job       only in `plan`
                                        who: a name, or the `who` that came. A new step may leave out key, who and out: they are made up
 POST   /crew/jobs/{id}/change          {text} -> Job       the plan changed in words, only in `plan`
 POST   /crew/jobs/{id}/start           {seal} -> Job

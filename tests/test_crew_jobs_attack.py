@@ -293,8 +293,8 @@ def test_eight_starts_at_once_start_it_once_and_a_late_one_not_at_all(shop: Shop
 def test_two_people_who_change_the_same_plan_do_not_lose_each_others_words(shop: Shop) -> None:
     job = small(shop)
     first, second = ({"seal": job["seal"], "steps": [step("a", title, "Ann", "a.md", "Write all of it.")]} for title in ("Ann's title", "Ben's title"))
-    assert shop.http.put(f"/crew/jobs/{job['id']}/plan", json=first).status_code == 200
-    late = shop.http.put(f"/crew/jobs/{job['id']}/plan", json=second)
+    assert shop.http.put(f"/crew/jobs/{job['id']}/steps", json=first).status_code == 200
+    late = shop.http.put(f"/crew/jobs/{job['id']}/steps", json=second)
     assert late.status_code == 409 and late.json()["detail"] == jobs.CHANGED and one(shop.get(job["id"]), "a")["title"] == "Ann's title"
 
 
@@ -342,7 +342,7 @@ def test_accept_and_comments_while_a_step_runs_are_refused(shop: Shop) -> None:
     assert "Tell the helper instead" in shop.post(f"/{job['id']}/notes", {"notes": [{"step": "a", "text": "Shorter."}]}, 409)["detail"]
     assert shop.post(f"/{job['id']}/steps/a/again", code=409)["detail"] == "It is being done now. Stop it first."
     assert shop.post(f"/{job['id']}/steps/a/pick", {"n": 1}, 422) and shop.post(f"/{job['id']}/steps/a/pass", code=409)
-    assert shop.http.put(f"/crew/jobs/{job['id']}/plan", json={"seal": job["seal"], "steps": []}).status_code == 409
+    assert shop.http.put(f"/crew/jobs/{job['id']}/steps", json={"seal": job["seal"], "steps": []}).status_code == 409
     assert shop.post(f"/{job['id']}/change", {"text": "other"}, 409)
     hold.go()
     assert shop.until(job["id"], "ready")["can"]["accept"]

@@ -150,7 +150,7 @@ def test_a_private_job_is_nowhere_for_anybody_else(here: People) -> None:
         for url, body in (("start", {"seal": job["seal"]}), ("stop", {}), ("accept", {}), ("notes", {"notes": [{"step": "a", "text": "x"}]}), ("change", {"text": "x"}), *((f"steps/a/{what}", {"text": "x", "n": 1}) for what in ("stop", "again", "pass", "tell", "pick"))):
             got = who.post(f"/crew/jobs/{job['id']}/{url}", json=body)
             assert got.status_code == 404 and got.json()["detail"] == "There is no job with that address.", (url, got.text)
-        assert who.put(f"/crew/jobs/{job['id']}/plan", json={"seal": job["seal"], "steps": []}).status_code == 404
+        assert who.put(f"/crew/jobs/{job['id']}/steps", json={"seal": job["seal"], "steps": []}).status_code == 404
     assert "a private job" in here.owner.get("/crew/activity").text  # that somebody did something is no secret, what it is about is
     assert here.until(here.ben, job["id"], "ready")["seal"] == job["seal"]
 
@@ -200,7 +200,7 @@ def test_a_job_of_the_company_is_seen_by_all_and_a_viewer_only_looks(here: Peopl
     for url, body in (("", {"goal": "x"}), *((f"/{job['id']}/{w}", {"seal": job["seal"], "text": "x", "notes": [{"text": "x"}]}) for w in ("start", "stop", "change", "accept", "notes")), *((f"/{job['id']}/steps/a/{w}", {"text": "x", "n": 1}) for w in ("stop", "again", "pass", "tell", "pick"))):
         got = here.vic.post(f"/crew/jobs{url}", json=body)
         assert got.status_code == 403, (url, got.status_code, got.text)
-    assert here.vic.put(f"/crew/jobs/{job['id']}/plan", json={"seal": job["seal"], "steps": []}).status_code == 403
+    assert here.vic.put(f"/crew/jobs/{job['id']}/steps", json={"seal": job["seal"], "steps": []}).status_code == 403
     # Somebody else than who asked may say something, and it carries their name.
     assert (here.ann.get("/crew/jobs/next").json() or {}).get("ref") != f"job/{job['id']}" and here.ben.get("/crew/jobs/next").json() is not None
     here.model.turns = {"Ann": [[SAVED, "It is written again."]]}

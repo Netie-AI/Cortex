@@ -263,7 +263,7 @@ def test_a_plan_somebody_else_changed_and_one_that_is_refused(real: Real, open_:
     page.keyboard.press("Escape")
     page.wait_for_selector(".jb-st__t:has-text('Write it on one page')")
     steps = [{**{k: x[k] for k in ("key", "title", "brief", "who", "needs", "out")}, "title": "Changed by Mei" if x["key"] == "page" else x["title"]} for x in job["steps"]]
-    assert real.owner.put(f"/crew/jobs/{job['id']}/plan", json={"seal": job["seal"], "steps": steps}).status_code == 200
+    assert real.owner.put(f"/crew/jobs/{job['id']}/steps", json={"seal": job["seal"], "steps": steps}).status_code == 200
     page.click(".jb-start")
     page.wait_for_selector(".jb-st__t:has-text('Changed by Mei')")
     assert real.ask(f"/{job['id']}")["state"] in {"plan", "working", "checking", "ready"}

@@ -803,8 +803,8 @@ class Jobs:
         def one(job_id: str) -> Row:
             return run("read", job_id, lambda j, _me: j)
 
-        @r.put("/{job_id}/plan")
-        def plan(job_id: str, body: Row = Body(...)) -> Row:
+        @r.put("/{job_id}/steps")
+        def steps(job_id: str, body: Row = Body(...)) -> Row:
             return run("plan", job_id, lambda j, me: self.keep_plan(j, body, me), body)
 
         @r.post("/{job_id}/change")

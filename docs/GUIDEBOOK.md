@@ -853,13 +853,13 @@ The company app, in customer mode. The operator desk has more of its own in `ser
 | `/crew/jobs/{job_id}/again` | POST | `jobs_routes.py` |
 | `/crew/jobs/{job_id}/change` | POST | `jobs_routes.py` |
 | `/crew/jobs/{job_id}/notes` | POST | `jobs_routes.py` |
-| `/crew/jobs/{job_id}/plan` | PUT | `jobs_routes.py` |
 | `/crew/jobs/{job_id}/start` | POST | `jobs_routes.py` |
 | `/crew/jobs/{job_id}/steps/{key}/again` | POST | `jobs_routes.py` |
 | `/crew/jobs/{job_id}/steps/{key}/pass` | POST | `jobs_routes.py` |
 | `/crew/jobs/{job_id}/steps/{key}/pick` | POST | `jobs_routes.py` |
 | `/crew/jobs/{job_id}/steps/{key}/stop` | POST | `jobs_routes.py` |
 | `/crew/jobs/{job_id}/steps/{key}/tell` | POST | `jobs_routes.py` |
+| `/crew/jobs/{job_id}/steps` | PUT | `jobs_routes.py` |
 | `/crew/jobs/{job_id}/stop` | POST | `jobs_routes.py` |
 | `/crew/jobs/{job_id}` | GET | `jobs_routes.py` |
 | `/crew/jobs` | GET, POST | `jobs_routes.py` |

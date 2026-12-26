@@ -10,6 +10,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # The tests of Crew: crew-tests runs these, and lint-type-test all others. From 2026-12-23 to 2026-12-27 the files in the folder
+  # tests/test_crew ran in neither. So both jobs read this one line, and a test that is in neither part stops the run.
+  CREW_TESTS: tests/test_crew*.py tests/test_crew/test_*.py
+
 jobs:
   lint-type-test:
     runs-on: ubuntu-latest
@@ -101,7 +106,7 @@ jobs:
         run: |
           set +e -uo pipefail  # a count is judged by its number, the tests by their own verdict in the last line
           count() { python -m pytest --collect-only -q "$@" | grep -c "::"; }
-          all=$(count tests/); rest=$(count tests/ --ignore-glob='tests/test_crew*'); crew=$(count tests/test_crew*)
+          all=$(count tests/); rest=$(count tests/ --ignore-glob='tests/test_crew*'); crew=$(count ${CREW_TESTS})
           echo "all ${all}, crew ${crew}, rest ${rest}"
           test "${all}" -gt 0 && test "$((crew + rest))" -eq "${all}" || { echo "::error::the two parts are not all the tests"; exit 1; }
           python -m pytest tests/ --ignore-glob='tests/test_crew*' -q --tb=short
@@ -140,9 +145,9 @@ jobs:
       - name: Pytest, part ${{ matrix.part }} of 0 to 3
         run: |
           set -euo pipefail
-          mapfile -t files < <(ls tests/test_crew*.py | awk -v part=${{ matrix.part }} '(NR - 1) % 4 == part')
+          mapfile -t files < <(ls ${CREW_TESTS} | awk -v part=${{ matrix.part }} '(NR - 1) % 4 == part')
           test "${#files[@]}" -gt 0 || { echo "::error::no files in this part"; exit 1; }
-          echo "${#files[@]} of $(ls tests/test_crew*.py | wc -l) files"
+          echo "${#files[@]} of $(ls ${CREW_TESTS} | wc -l) files"
           # crew_pages: a page test that is skipped here, for want of a browser, must be in the list of crew-screens
           python -m pytest -p tests.crew_pages "${files[@]}" -q --tb=short
 

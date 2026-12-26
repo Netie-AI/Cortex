@@ -132,8 +132,8 @@ def build_jobs_router(crew: CrewApp) -> APIRouter:
         with _plain_errors():
             return seen(job_id, person())
 
-    @router.put("/{job_id}/plan")
-    async def plan(job_id: str, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
+    @router.put("/{job_id}/steps")
+    async def steps(job_id: str, body: dict[str, Any] = Depends(json_object)) -> dict[str, Any]:
         me = writer()
         with _plain_errors():
             engine.edit(engine.one(job_id, me), me, body.get("seal"), body.get("steps"))

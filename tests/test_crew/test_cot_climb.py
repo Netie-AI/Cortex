@@ -209,6 +209,30 @@ _HONOR_01_EXACT_DIFF = {
 }
 
 
+# CREW-TOWN (#617): none of these three touches a route, a spend or a key. The
+# model library is loaded before the first chat and does not ask GitHub for a
+# price list; a direct provider can be told which tool to call; an MCP server
+# says whether it works the shared screen; the Crew tests run in the company's
+# day. Writer-added, pending a Lead license. The license is this branch and
+# this exact diff, nothing else.
+_CREW_TOWN_617_BASE = "e209809fba833d0cb4bc38a86627e48b875950bd"
+_CREW_TOWN_617_BRANCH = "claude/crew-town"
+_CREW_TOWN_617_EXACT_DIFF = {
+    "CortexOS/crew/llm.py": (
+        "c1f4340c71d15758f8651f0a28c34cfa11285be9518c873881dcb7702b273126",
+        ("def warm", "tool_choice", "LITELLM_LOCAL_MODEL_COST_MAP"),
+    ),
+    "CortexOS/crew/mcp_client.py": (
+        "ff80346a34f162a9ba6ee68c102bb1851bd4f747d96a7efe9a442bff178bdf6a",
+        ("screen: bool | None",),
+    ),
+    "tests/conftest.py": (
+        "06097e3c8cebb7d9aba573469a9c2d24b2f663e21b96d871d95bcbfa982b98bd",
+        ("the_day_of_the_company", "CREW_SIGNIN"),
+    ),
+}
+
+
 def _ranking() -> dict[str, Any]:
     return insights.retrieve_ontology("how many skus")
 
@@ -666,6 +690,38 @@ def _is_exact_space_catalog_01_seam(path: str) -> bool:
     return True
 
 
+def _is_exact_crew_town_617_seam(path: str) -> bool:
+    """Allow only #617's exact diff on the three files it has to edit."""
+    if _branch_name() != _CREW_TOWN_617_BRANCH:
+        return False
+    expected = _CREW_TOWN_617_EXACT_DIFF.get(path)
+    if expected is None:
+        return False
+    if _git("cat-file", "-e", f"{_CREW_TOWN_617_BASE}^{{commit}}").returncode != 0:
+        _git("fetch", "--depth=1", "origin", _CREW_TOWN_617_BASE)
+    diff = _git(
+        "diff",
+        "--no-ext-diff",
+        "--unified=0",
+        f"{_CREW_TOWN_617_BASE}..HEAD",
+        "--",
+        path,
+    )
+    assert diff.returncode == 0, diff.stderr
+    expected_digest, seam_symbols = expected
+    for symbol in seam_symbols:
+        assert symbol in diff.stdout, f"crew town seam missing {symbol!r} in {path}"
+    stable_diff = "\n".join(
+        line for line in diff.stdout.splitlines() if not line.startswith("index ")
+    )
+    digest = hashlib.sha256(f"{stable_diff}\n".encode()).hexdigest()
+    assert digest == expected_digest, (
+        f"crew town exception covers only its exact diff in {path}; "
+        "any other edit needs its own exception"
+    )
+    return True
+
+
 def _held_freeroute_paths(names: set[str]) -> list[str]:
     return sorted(
         path
@@ -680,6 +736,7 @@ def _held_freeroute_paths(names: set[str]) -> list[str]:
             or _is_exact_complete_listing_563_seam(path)
             or _is_exact_honor_01_seam(path)
             or _is_exact_space_catalog_01_seam(path)
+            or _is_exact_crew_town_617_seam(path)
         )
     )
 

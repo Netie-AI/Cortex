@@ -203,7 +203,7 @@ def test_a_plan_somebody_changed_meanwhile_is_shown_again_before_it_starts(shop:
     shown(s, plan["title"])
     steps = [{k: x[k] for k in ("key", "title", "brief", "who", "needs", "out")} for x in plan["steps"]]
     steps[0]["title"] = "Read the three offers"
-    assert shop.ben.put(f"/crew/jobs/{plan['id']}/plan", json={"seal": plan["seal"], "steps": steps}).status_code == 200
+    assert shop.ben.put(f"/crew/jobs/{plan['id']}/steps", json={"seal": plan["seal"], "steps": steps}).status_code == 200
     page.keyboard.press("y")
     page.wait_for_selector(".ck-say")
     assert page.inner_text(".ck-say") == check.CHANGED and "Read the three offers" in page.inner_text(".ck-plan") and shop.job(plan["id"])["state"] == "plan"

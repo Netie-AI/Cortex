@@ -305,7 +305,7 @@ def test_a_plan_shows_its_steps_and_who_does_them_and_starts_only_as_it_was_show
     assert any("without your yes" in w for w in old["yes"]["will"])
     steps = [{**{k: s[k] for k in ("key", "title", "brief", "who", "needs", "out")}} for s in job["steps"]]
     steps[0]["title"] = "Read the three offers"
-    assert shop.ben.put(f"/crew/jobs/{job['id']}/plan", json={"seal": job["seal"], "steps": steps}).status_code == 200
+    assert shop.ben.put(f"/crew/jobs/{job['id']}/steps", json={"seal": job["seal"], "steps": steps}).status_code == 200
     late = press(shop.owner, old)
     assert late.status_code == 409 and late.json()["detail"] == check.CHANGED and shop.job(job["id"])["state"] == "plan"
     new = shop.look(job)
