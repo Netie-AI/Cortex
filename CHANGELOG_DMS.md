@@ -2,6 +2,10 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## G3.0 prompt compiler -- 2026-12-02
+
+`compile_system_prompt` in `CortexOS/execution/prompt_compiler.py` emits the system prompt for one turn. Modes: answer, agentic, plan, computer_control, abstain. `computer_control` stays refused unless the caller passes `armed=True`. Tests call the function directly. The DMS answer path, `query_service`, `route_to_metric`, and manifest enforcement do not import it. G3.1 through G3.6 stay parked.
+
 ## EXPIRED-ITEMS-CLOCK -- 2026-12-12
 
 Bug: `expired_items` (and corpus `ns_expired_list`) lists SKUs with
