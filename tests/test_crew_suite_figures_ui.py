@@ -241,7 +241,7 @@ def test_home_keeps_the_place_of_figures_that_are_on_their_way(world: World, mon
     late = (datetime.now(SGT) - timedelta(days=2)).date().isoformat()
     world.owner.post("/crew/company/tasks", json={"title": "Call Sinar Jaya", "due_on": late})
     below = "() => Math.round(document.querySelector('#page .since').getBoundingClientRect().top)"
-    for size in ({}, PHONE):
+    for size in ({}, PHONE, {**PHONE, "viewport": {"width": 347, "height": 760}}):
         came.clear()
         page = world.open("today", **size)
         page.wait_for_selector("#page .figs .bone")

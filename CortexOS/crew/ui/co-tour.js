@@ -25,10 +25,10 @@
     { sel: ".jb-box, .jb-body, .page--jobs", go: "jobs", title: "Run or inspect a job", body: "Write what needs doing. You see the plan before anything starts. Open a job to watch it." },
     { sel: "#barNext, .brief__next, .brief__check", go: "today", title: "Approvals that need you", body: "Next walks the things that wait for your yes. Nothing risky runs until you allow it." },
     { sel: ".page--activity, #page", go: "activity", title: "Audit trail", body: "Activity is who did what, and proof the log was not changed. On a phone it sits under More." },
-    { sel: "#tourHelp, #barFind, #railFind", title: "Replay this guide", body: "How Crew works (and Search) brings this preview back, then this walk, whenever you want it." },
+    { sel: "#tourHelp, #barWs, #railFind", title: "Replay this guide", get body() { return (phone() ? "Press this sign, then How Crew works. It brings" : "How Crew works (and Search) brings") + " this preview back, then this walk, whenever you want it."; } },
   ];
 
-  let root = null, mode = "", stageAt = 0, stepAt = 0, timer = 0, last = null, paintN = 0;
+  let root = null, mode = "", stageAt = 0, stepAt = 0, timer = 0, last = null, paintN = 0, ready = false;
 
   function keep(v) { seen.set(v); }
   function ico(name) { return Look.icon(name); }
@@ -168,33 +168,22 @@
   }
 
   function replay() { intro(); }
+  /* On a laptop How Crew works stands in the menu at the side. The bar of a phone has room for a title and two icons: a third one lay
+     on what a page writes there itself. So on a phone it is in the menu behind the Netie sign (co-menu.js), which every page has. */
   let helpWide;
-  function placeHelp(el) {
-    const wide = matchMedia("(min-width: 761px)").matches, host = $(wide ? "rail" : "bar"), at = $(wide ? "railFold" : "barWs");
-    const cls = wide ? "rail__extra" : "icon", label = el.querySelector("span");
-    if (!host) return;
-    el.className = cls;
-    el.style.cssText = wide ? "" : "width:44px;height:44px;overflow:hidden;flex:none;min-width:44px";
-    if (wide && !label) el.append(h("span", {}, "How Crew works"));
-    if (!wide && label) label.remove();
-    host.insertBefore(el, at || null);
+  function placeHelp(wide) {
     helpWide = wide;
-  }
-  function helpBtn() {
-    let el = $("tourHelp");
-    if (!el) el = h("button", { type: "button", id: "tourHelp", "aria-label": "How Crew works", title: "How Crew works", "aria-expanded": "false", onclick: replay }, ico("guide"));
-    placeHelp(el);
-    return el;
+    if (!wide) { $("tourHelp")?.remove(); return; }
+    $("rail")?.insertBefore(h("button", { type: "button", id: "tourHelp", class: "rail__extra", "aria-label": "How Crew works", title: "How Crew works", "aria-expanded": "false", onclick: replay }, ico("guide"), h("span", {}, "How Crew works")), $("railFold"));
   }
   function syncHelp() {
-    const el = $("tourHelp"), wide = matchMedia("(min-width: 761px)").matches;
-    if (!el || wide === helpWide) return;
-    placeHelp(el);
+    const wide = matchMedia("(min-width: 761px)").matches;
+    if (wide !== helpWide) placeHelp(wide);
   }
 
   function boot() {
     if (Look.inside) return;
-    helpBtn();
+    ready = true; syncHelp();
     Look.command((q) => /^(tour|guide|how (crew|this) works|what'?s happening|show me around)$/i.test(q.trim()) ? [{ name: "How Crew works", icon: "guide", go: replay }] : []);
     const force = Co.route?.().q?.get("tour") === "1";
     if (force || (!navigator.webdriver && !seen.get())) intro();
@@ -206,7 +195,7 @@
 
   globalThis.CrewTour = { intro, tour, replay, close, dismiss };
   wait();
-  const onSize = () => { syncHelp(); if (mode === "tour") paintTour(); };
+  const onSize = () => { if (ready) syncHelp(); if (mode === "tour") paintTour(); };
   addEventListener("resize", onSize);
   matchMedia("(min-width: 761px)").addEventListener("change", onSize);
 })();

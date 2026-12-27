@@ -45,12 +45,22 @@ def assert_help(page: Any, width: int) -> None:
         assert page.locator("#rail #tourHelp").is_visible()
         assert "How Crew works" in page.locator("#rail #tourHelp").inner_text()
         assert page.locator("#bar #tourHelp").count() == 0
+    else:  # the bar of a phone has no room for it: there it lay on "6 to review" and on "The whole list"
+        assert page.locator("#tourHelp").count() == 0
+        page.click("#barWs")
+        entry = page.get_by_role("menuitem", name="How Crew works")
+        entry.wait_for()
+        assert entry.bounding_box()["height"] >= 44
+        page.keyboard.press("Escape")
+        page.wait_for_selector("[role=menu]", state="detached")
+
+
+def replay(page: Any, width: int) -> None:
+    if width >= 761:
+        page.click("#tourHelp")
     else:
-        assert page.locator("#bar #tourHelp").is_visible()
-        assert page.locator("#rail #tourHelp").count() == 0
-        assert page.locator("#bar #tourHelp span").count() == 0
-        box = page.locator("#bar #tourHelp").bounding_box()
-        assert box and box["width"] <= 48 and box["height"] <= 48
+        page.click("#barWs")
+        page.get_by_role("menuitem", name="How Crew works").click()
 
 
 def open_(browser: Any, base: str, width: int, **more: Any) -> Any:  # noqa: F811
@@ -62,7 +72,8 @@ def open_(browser: Any, base: str, width: int, **more: Any) -> Any:  # noqa: F81
     ctx.route("**/co-netie.js", lambda r: r.fulfill(body="", content_type="text/javascript"))
     page = ctx.new_page()
     page.goto(f"{base}/app#/today")
-    page.wait_for_selector("#tourHelp")
+    page.wait_for_selector("#tourHelp" if width >= 761 else "#barWs")
+    page.wait_for_function("() => !!globalThis.CrewTour && document.body.dataset.page === 'today'")
     assert_help(page, width)
     return page
 
@@ -90,7 +101,7 @@ def test_the_intro_renders_dismisses_and_replays(browser: Any, base: str, width:
     page.get_by_role("button", name="Skip").click()
     page.wait_for_selector("#coIntro", state="detached")
     assert page.evaluate("() => localStorage.getItem('netie:tour')") == "skipped"
-    page.click("#tourHelp")
+    replay(page, width)
     page.wait_for_selector("#coIntro")
     assert stages_on(page) == list(STAGES)
     page.keyboard.press("Escape")
@@ -207,7 +218,7 @@ def test_how_crew_works_follows_the_window_across_760(browser: Any, base: str) -
       return n === 0 && el.parentNode === parent;
     }"""), "resize must not reparent when the width did not cross 760"
     page.set_viewport_size({"width": 390, "height": 844})
-    page.wait_for_function("() => !!document.querySelector('#bar #tourHelp')")
+    page.wait_for_function("() => !document.querySelector('#tourHelp')")
     assert_help(page, 390)
     page.set_viewport_size({"width": 1280, "height": 900})
     page.wait_for_function("() => !!document.querySelector('#rail #tourHelp')")
@@ -219,6 +230,6 @@ def test_how_crew_works_follows_the_window_across_760(browser: Any, base: str) -
     phone.wait_for_function("() => !!document.querySelector('#rail #tourHelp')")
     assert_help(phone, 1280)
     phone.set_viewport_size({"width": 390, "height": 844})
-    phone.wait_for_function("() => !!document.querySelector('#bar #tourHelp')")
+    phone.wait_for_function("() => !document.querySelector('#tourHelp')")
     assert_help(phone, 390)
     phone.context.close()

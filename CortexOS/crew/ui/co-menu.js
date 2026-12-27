@@ -86,6 +86,7 @@
       { text: "Business", icon: "customers", on: !mine(), run: () => choose("business") }, { text: "Personal", icon: "person", on: mine(), run: () => choose("personal") },
       ws.others.length > 0 && "-", ...ws.others.map((o) => ({ text: `Open ${o.space} (${o.edition})`, icon: "open", run: () => open(o.space) })),
       (!installed() || Co.me) && "-", !installed() && { text: "Install Netie", icon: "down", run: install }, ws.push && { text: "Phone messages", icon: "mail", run: pushSheet }, Co.me && { text: "Your account, " + Co.me.name, icon: "person", run: () => location.assign("/signin#account") },
+      matchMedia("(max-width: 760px)").matches && globalThis.CrewTour && { text: "How Crew works", icon: "guide", run: CrewTour.replay },   /* on a laptop it stands in the menu at the side */
     ], { title: brand || "Workspace", width: 240 });
   }
 
