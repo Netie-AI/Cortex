@@ -1,0 +1,42 @@
+# Final-stage USER must not be root. Lock files must not grow new high/critical OSV ids.
+name: Image user and lockfile OSV
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: image-user-osv-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  dockerfile-non-root:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Final image USER is not root
+        run: python -m scripts.check_dockerfile_nonroot
+
+  osv-lockfiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: OSV scan of lock files (new high/critical fail)
+        run: python -m scripts.check_osv_lockfiles

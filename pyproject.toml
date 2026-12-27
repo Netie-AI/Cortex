@@ -24,6 +24,7 @@ dependencies = [
     "pyyaml>=6",
     "toml>=0.10",
     "cryptography>=50.0.0",
+    "filelock>=4.2.1",
     "sqlite-utils>=3",
     # Answer / DMS / semantic / F5–F7
     "duckdb>=1.1,<2",
@@ -48,6 +49,7 @@ agentic = ["dbos>=3.0.0,<4"]
 # Embeddings + document index
 rag = [
     "sentence-transformers>=3",
+    "transformers>=5.25.0",
     "qdrant-client>=1.9",
     "tantivy>=0.22",
 ]
@@ -55,6 +57,7 @@ rag = [
 full = [
     "dbos>=3.0.0,<4",
     "sentence-transformers>=3",
+    "transformers>=5.25.0",
     "qdrant-client>=1.9",
     "tantivy>=0.22",
 ]
@@ -96,8 +99,8 @@ packages = [
 
 [tool.poetry.extras]
 agentic = ["dbos"]
-rag = ["sentence-transformers", "qdrant-client", "tantivy"]
-full = ["dbos", "sentence-transformers", "qdrant-client", "tantivy"]
+rag = ["sentence-transformers", "transformers", "qdrant-client", "tantivy"]
+full = ["dbos", "sentence-transformers", "transformers", "qdrant-client", "tantivy"]
 dev = ["pytest", "pytest-asyncio", "respx", "ruff", "mypy", "import-linter", "types-PyYAML"]
 local-inference = ["llama-cpp-python"]
 gpu = ["torch", "llama-cpp-python"]

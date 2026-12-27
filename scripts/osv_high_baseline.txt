@@ -1,0 +1,3 @@
+# High/critical OSV ids still present on locked versions.
+# Shrink-only: an id that is gone must be removed. A new high/critical
+# finding that is not listed here fails scripts/check_osv_lockfiles.py.

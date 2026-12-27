@@ -19,6 +19,7 @@ PYPROJECT = ROOT / "pyproject.toml"
 _FLOORS = {
     "litellm": "1.84.0",
     "cryptography": "50.0.0",
+    "filelock": "4.2.1",
     "pillow": "13.0.0",
     "starlette": "1.3.1",
     "fastapi": "0.141",
@@ -66,6 +67,14 @@ def test_every_resolved_pillow_meets_the_floor() -> None:
     assert versions, "uv.lock resolved no pillow"
     floor = Version(_FLOORS["pillow"])
     assert all(Version(version) >= floor for version in versions), versions
+
+
+def test_transformers_floor_is_on_rag_and_full() -> None:
+    data = _project()
+    extras = data["project"]["optional-dependencies"]
+    for extra in ("rag", "full"):
+        blob = " ".join(extras[extra]).replace(" ", "").lower()
+        assert "transformers>=5.25.0" in blob, extras[extra]
 
 
 def test_starlette_is_a_direct_dependency() -> None:
