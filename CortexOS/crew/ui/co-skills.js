@@ -289,7 +289,7 @@
     if (step) { const all_ = [...slash.el.children]; all_[slash.n].setAttribute("aria-selected", "false"); slash.n = (slash.n + step + all_.length) % all_.length; all_[slash.n].setAttribute("aria-selected", "true"); all_[slash.n].scrollIntoView({ block: "nearest" }); slash.at.setAttribute("aria-activedescendant", "sk-slash-" + slash.n); }
     else if (e.key === "Enter" || e.key === "Tab") {
       /* The list may still be the one of the first letters. Then it is what was typed since that counts. */
-      const word = slash.at.value.slice(1).toLowerCase(), one = word === slash.word ? slash.items[slash.n] : slash.items.find((x) => [x.slug || "", ...x.title.toLowerCase().split(" ")].some((w) => w.startsWith(word))); if (!one) { shut(); return; } slash.pick(one);
+      const word = slash.at.value.slice(1).toLowerCase(), fits = (x) => [x.slug || "", ...x.title.toLowerCase().split(" ")].some((w) => w.startsWith(word)), on = slash.items[slash.n], one = word === slash.word || (slash.n && fits(on)) ? on : slash.items.find(fits);   /* the line somebody went down to counts, also when the list for the last letter is still on its way */ if (!one) { shut(); return; } slash.pick(one);
     } else if (e.key === "Escape") shut(); else return;
     e.preventDefault(); e.stopPropagation();
   }, true);

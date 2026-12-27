@@ -36,8 +36,9 @@ const Co = (() => {
   let offline = false; const QUIET = /^\/links\/|\/(save|left|now|seen|used)$/;
   function setOffline(now) { if (offline === now) return; offline = now; document.body.classList.toggle("is-offline", now); drawOffline(); }
   /* An answer knows where it was asked. What comes of it, a page or a dialog, opens only there: who has gone on to another page meanwhile is told
-     that it is ready, and opens it with a press. asking is the place whose answer is at work now. What a person presses is never late. */
-  let asking = null, over_ = 0; const place = () => { const r = route(); return r.page + "/" + r.id; }, late = () => !window.event && asking !== null && asking !== place();
+     that it is ready, and opens it with a press. asking is the place whose answer is at work now: from the answer to the end of what follows from it
+     without waiting for anything else, so a press, a timer or another answer never takes it for its own. What a person presses is never late. */
+  let asking = null, turns = 0; const place = () => { const r = route(); return r.page + "/" + r.id; }, late = () => !window.event && asking !== null && asking !== place();
   const modal = window.HTMLDialogElement?.prototype.showModal;
   if (modal) HTMLDialogElement.prototype.showModal = function () {
     if (!late()) return modal.call(this); const name = this.getAttribute("aria-label") || this.querySelector("h2")?.textContent, had = this.firstElementChild;
@@ -45,7 +46,7 @@ const Co = (() => {
   };
   async function carry(run) {
     const at = (window.event ? null : asking) ?? place();
-    try { return await run(); } finally { asking = at; clearTimeout(over_); over_ = setTimeout(() => { asking = null; }, 0); }
+    try { return await run(); } finally { asking = at; const me = ++turns; let n = 200; const on = () => { if (me === turns) { if (n--) queueMicrotask(on); else asking = null; } }; on(); }
   }
   const api = (path, opt) => carry(() => ask(path, opt));
   /* A page that is drawn again between the press and the letting go takes the button away from under the finger, and the press with it. So it waits for the

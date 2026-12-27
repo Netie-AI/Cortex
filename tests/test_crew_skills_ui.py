@@ -247,6 +247,13 @@ def test_on_a_slow_line_the_slash_does_what_was_typed(world: tuple[Joined, Any],
     assert page.input_value("[data-k=ms-say]") == "/yak-list "
     page.wait_for_timeout(900)
     assert page.locator(".sk-slash").count() == 0
+    page.fill("[data-k=ms-say]", "")
+    page.keyboard.type("/ya")
+    page.wait_for_selector(".sk-slash button >> nth=1")
+    page.keyboard.type("k")
+    page.keyboard.press("ArrowDown")  # in the list for "/ya": the one for "/yak" is still on its way
+    page.keyboard.press("Enter")
+    assert page.input_value("[data-k=ms-say]") == "/yak-list "
 
 
 def test_a_late_list_keeps_the_line_somebody_went_to(world: tuple[Joined, Any], tab: Tab) -> None:
