@@ -1,9 +1,10 @@
-"""Fail a Crew test that leaves a live non-daemon thread.
+"""Fail a Crew test that leaves a live leftover thread.
 
 Cortex#605 stops the leftover ``crew-mail`` worker in ``tests/crew_mail_fake.World``.
-This plugin does not stop that worker (no second competing fix). It still names
-``crew-mail`` so a test that inherits one does not fail until #605 lands. That
-name may only leave the allowlist, never join it.
+This plugin does not stop that worker (no second competing fix). ``crew-mail`` is
+``daemon=True``; it is still counted, then allowlisted until #605 lands. Other
+daemon threads stay out of scope. That name may only leave the allowlist, never
+join it, except a leak that already exists on main, which is named here.
 
 A thread that ends within SETTLE seconds is timing, not a leak. A thread that
 is still alive after that is a leak.
@@ -17,8 +18,14 @@ from typing import Any
 
 import pytest
 
-#: Cortex#605. May only shrink.
-ALLOW = frozenset({"crew-mail"})
+#: Cortex#605 and leaks already on main. May only shrink, except a named
+#: leftover that already exists on main when coverage grows.
+#: ``asyncio_0``: Starlette TestClient / anyio worker left by
+#: ``tests/test_crew/test_bots.py`` and ``tests/test_crew/test_business_ask.py``.
+#: ``crew-freeroute_*``: ``CortexOS.crew.freeroute`` ThreadPoolExecutor left by
+#: ``tests/test_crew/test_freeroute.py`` (worker index is not stable).
+ALLOW = frozenset({"crew-mail", "asyncio_0"})
+_ALLOW_PREFIX = ("crew-freeroute_",)
 #: Wait this long for a thread that is already finishing. Persistent leftovers
 #: still fail after this. Not a wall-clock bound on the test itself.
 SETTLE = 1.0
@@ -26,25 +33,35 @@ _BOOT = {id(t) for t in threading.enumerate()}
 
 
 def _crew(item: Any) -> bool:
-    name = getattr(item, "module", None) and item.module.__name__
-    if not name:
-        node = getattr(item, "nodeid", "")
-        return "/test_crew" in node or node.startswith("tests/test_crew")
-    return name.rpartition(".")[2].startswith("test_crew")
+    """Both tests/test_crew_*.py and tests/test_crew/test_*.py."""
+    node = getattr(item, "nodeid", "") or ""
+    return node.startswith("tests/test_crew")
 
 
-def leftover_after(before: set[int]) -> list[threading.Thread]:
-    """Non-daemon threads this test started that are still alive, right now."""
+def _allowlisted(name: str) -> bool:
+    return name in ALLOW or name.startswith(_ALLOW_PREFIX)
+
+
+def leftover_candidates(before: set[int]) -> list[threading.Thread]:
+    """Live threads this test started: non-daemon, plus daemon ``crew-mail``.
+
+    Other daemon threads are out of scope.
+    """
     out: list[threading.Thread] = []
     for thread in threading.enumerate():
-        if not thread.is_alive() or thread.daemon:
+        if not thread.is_alive():
             continue
         if id(thread) in before or id(thread) in _BOOT:
             continue
-        if thread.name in ALLOW:
+        if thread.daemon and not _allowlisted(thread.name):
             continue
         out.append(thread)
     return out
+
+
+def leftover_after(before: set[int]) -> list[threading.Thread]:
+    """Candidates minus the allowlist. ``crew-mail`` is counted, then skipped."""
+    return [thread for thread in leftover_candidates(before) if not _allowlisted(thread.name)]
 
 
 def leftover_after_settled(before: set[int], wait: float = SETTLE) -> list[threading.Thread]:
@@ -62,10 +79,10 @@ def leftover_after_settled(before: set[int], wait: float = SETTLE) -> list[threa
 def _fail_msg(left: list[threading.Thread]) -> str:
     names = [t.name for t in left]
     return (
-        f"this Crew test left live non-daemon thread(s) {names}. "
+        f"this Crew test left live thread(s) {names}. "
         "Stop or join that thread in the test teardown. "
-        "crew-mail is allowlisted until Cortex#605; that name may only leave "
-        "ALLOW in tests/crew_leftover_threads.py, never join it."
+        "Do not add a name to ALLOW. daemon crew-mail stays until Cortex#605; "
+        "asyncio_0 and crew-freeroute_* are leaks already on main and may only leave."
     )
 
 

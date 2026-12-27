@@ -12,17 +12,14 @@ that enforces it in this repo, or says it is not enforced yet.
    `tests/packaging/test_check_bugs.py`.
 3. One source of truth for an answer, figure or status. Not enforced yet
    (answer-path tests assert the customer envelope; no AST).
-4. A failure is shown as a failure. Check: `tests/test_crew_failure_shown.py`
-   (xfail Cortex#622: home `if (!n)` returns before `lost`; search turns a
-   failed fetch into `[]`).
+4. A failure is shown as a failure. Not enforced yet (the Crew home/search
+   cases wait on Cortex#622; this PR does not xfail them).
 5. Model calls keep provider tool-call signatures; a busy provider is retried.
-   Check: `tests/test_crew_tool_protocol.py` (xfail Cortex#622). Better type in
-   #622, not applied here: `CortexOS/crew/llm.py` `ToolCall.extra: dict[str, Any]
-   = field(default_factory=dict)` and `llm.said()` forwarding `extra_content`;
-   `CortexOS/crew/runtime.py` `_BUSY` includes `(HTTP 429|502|503)`.
-6. Tests do not depend on wall-clock speed of the CI machine. Partial:
-   `tests/test_crew_late_page.py` (`still()` `hand = -Infinity`). Broader
-   `wait_for_timeout` / `time.sleep` ban: not enforced yet.
+   Not enforced yet (the production type lives in Cortex#622; this PR does
+   not xfail it).
+6. Tests do not depend on wall-clock speed of the CI machine. Not enforced
+   yet (Jobs `still()` uses `hand = -Infinity` in
+   `CortexOS/crew/ui/co-jobs-page.js`; no AST sleep ban).
 7. No hand-written word lists decide what a question means. Check:
    `tests/packaging/test_shared_rules_ast.py` and
    `tests/dms/test_metric_exactness_412.py`.

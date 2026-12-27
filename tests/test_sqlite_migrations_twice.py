@@ -1,4 +1,4 @@
-"""Every SQLite schema runs twice on one database. A duplicate ADD COLUMN fails this."""
+"""Every SQLite schema and store opener runs twice on one database. A duplicate ADD COLUMN fails this."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from CortexOS.crew import sqlite_columns
-from scripts.sqlite_migrations import schemas
+from scripts.sqlite_migrations import schemas, store_openers
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,6 +29,13 @@ def test_sqlite_columns_add_twice_on_one_database_is_quiet(tmp_path: Path) -> No
     assert sqlite_columns.add(db, "files", "private_to", "TEXT NOT NULL DEFAULT ''") is False
 
 
+def test_concatenated_company_schema_is_collected() -> None:
+    found = dict(schemas(ROOT))
+    assert "CortexOS/crew/company.py" in found
+    assert "CREATE TABLE IF NOT EXISTS meta" in found["CortexOS/crew/company.py"]
+    assert "CREATE TABLE IF NOT EXISTS accounts" in found["CortexOS/crew/company.py"]
+
+
 def test_every_schema_script_runs_twice_on_one_database() -> None:
     found = schemas(ROOT)
     assert found, "no _SCHEMA constants found"
@@ -45,3 +52,25 @@ def test_every_schema_script_runs_twice_on_one_database() -> None:
         finally:
             db.close()
     assert failed == [], "schema is not idempotent:\n" + "\n".join(failed)
+
+
+def test_each_store_opener_runs_twice_on_one_folder(tmp_path: Path) -> None:
+    failed: list[str] = []
+    for name, open_ in store_openers():
+        folder = tmp_path / name.replace(".", "_")
+        folder.mkdir()
+        first = second = None
+        try:
+            first = open_(folder)
+            second = open_(folder)
+        except Exception as exc:
+            failed.append(f"{name}: {type(exc).__name__}: {exc}")
+        finally:
+            for obj in (first, second):
+                close = getattr(obj, "close", None)
+                if callable(close):
+                    try:
+                        close()
+                    except Exception:
+                        pass
+    assert failed == [], "store opener is not idempotent:\n" + "\n".join(failed)

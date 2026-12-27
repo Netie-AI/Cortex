@@ -3,12 +3,14 @@
 
 A line move of the same path:CODE is not a new finding (no line numbers).
 A finding that disappeared is a warning: delete that line from the baseline.
-Only a new path:CODE fails the check.
+The day-1 ceiling in tests/ruff_ceiling.txt may not grow. Fix new findings;
+do not add a line to the baseline.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -31,6 +33,14 @@ def load_baseline(text: str) -> list[str]:
     return [line for line in text.splitlines() if line.strip() and not line.startswith("#")]
 
 
+def payload(lines: list[str]) -> bytes:
+    return ("\n".join(lines) + "\n").encode()
+
+
+def ceiling_sha256(lines: list[str]) -> str:
+    return hashlib.sha256(payload(lines)).hexdigest()
+
+
 def diff(current: list[str], allowed: list[str]) -> tuple[list[str], list[str]]:
     """Return (new findings, gone findings). New findings fail. Gone lines are a warning."""
     now, then = Counter(current), Counter(allowed)
@@ -39,20 +49,27 @@ def diff(current: list[str], allowed: list[str]) -> tuple[list[str], list[str]]:
     return sorted(extra), sorted(gone)
 
 
-def report(extra: list[str], gone: list[str], current_n: int) -> int:
-    """Print what to change. Exit 1 only for new findings."""
+def report(extra: list[str], gone: list[str], grown: list[str], current_n: int) -> int:
+    """Print what to change. Exit 1 for new findings or a baseline grown past the ceiling."""
+    bad = 0
     for line in extra:
+        msg = f"new ruff finding {line}. Fix it (`ruff check tests`). Do not add a line to tests/ruff_baseline.txt"
+        print(f"::error::{msg}", file=sys.stderr)
+        print(msg, file=sys.stderr)
+        bad = 1
+    for line in grown:
         msg = (
-            f"new ruff finding {line}. Fix it (`ruff check tests`) or, if it "
-            f"already exists on main, add the exact line {line} to tests/ruff_baseline.txt"
+            f"{line} is not in the day-1 ceiling. Fix it (`ruff check tests`). "
+            "Do not add a line to tests/ruff_baseline.txt or tests/ruff_ceiling.txt"
         )
         print(f"::error::{msg}", file=sys.stderr)
         print(msg, file=sys.stderr)
+        bad = 1
     for line in gone:
         msg = f"{line} is gone from tests/; you may delete that line from tests/ruff_baseline.txt"
         print(f"::warning::{msg}", file=sys.stderr)
         print(msg, file=sys.stderr)
-    if extra:
+    if bad:
         return 1
     print(f"ok {current_n} findings" + (f", {len(gone)} gone from baseline" if gone else ""))
     return 0
@@ -75,8 +92,10 @@ def main(argv: list[str] | None = None) -> int:
         return got.returncode
     current = findings(got.stdout, root)
     allowed = load_baseline((root / "tests" / "ruff_baseline.txt").read_text(encoding="utf-8"))
+    ceiling = load_baseline((root / "tests" / "ruff_ceiling.txt").read_text(encoding="utf-8"))
     extra, gone = diff(current, allowed)
-    return report(extra, gone, len(current))
+    grown, _ = diff(allowed, ceiling)
+    return report(extra, gone, grown, len(current))
 
 
 if __name__ == "__main__":

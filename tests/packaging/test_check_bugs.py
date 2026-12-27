@@ -55,7 +55,9 @@ def test_fenced_example_with_a_missing_file_is_ignored(tmp_path: Path) -> None:
 def test_malformed_line_fails(tmp_path: Path) -> None:
     got = _run("- [open] no date or slug here\n", tmp_path)
     assert got.returncode == 1
-    assert "not `- [state]" in got.stdout or "not `- [state]" in got.stderr
+    said = got.stdout + got.stderr
+    assert "is a list entry that is not" in said
+    assert "Change it to that form, or write it as prose" in said
 
 
 def test_fixed_path_must_exist(tmp_path: Path) -> None:
