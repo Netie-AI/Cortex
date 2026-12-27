@@ -27,7 +27,7 @@
     { sel: "#tourHelp", title: "Replay this guide", body: "How Crew works brings this preview back, then this walk, whenever you want it." },
   ];
 
-  let root = null, mode = "", stageAt = 0, stepAt = 0, timer = 0, last = null;
+  let root = null, mode = "", stageAt = 0, stepAt = 0, timer = 0, last = null, paintN = 0;
 
   function keep(v) { seen.set(v); }
   function ico(name) { return Look.icon(name); }
@@ -135,7 +135,8 @@
   }
   async function paintTour() {
     if (!root || mode !== "tour") return;
-    const step = STEPS[stepAt], el = await target(step); if (!root || mode !== "tour") return;
+    const n = ++paintN, step = STEPS[stepAt], el = await target(step);
+    if (n !== paintN || !root || mode !== "tour") return;
     const r = el.getBoundingClientRect(), pad = 6;
     const spot = root.querySelector(".co-tour__spot"), tip = root.querySelector(".co-tour__tip");
     Object.assign(spot.style, { top: Math.max(0, r.top - pad) + "px", left: Math.max(0, r.left - pad) + "px", width: Math.min(innerWidth, r.width + pad * 2) + "px", height: Math.min(innerHeight, r.height + pad * 2) + "px" });
@@ -167,8 +168,12 @@
   function replay() { intro(); }
   function helpBtn() {
     const b = $("tourHelp"); if (b) return b;
-    const el = h("button", { type: "button", class: "icon", id: "tourHelp", "aria-label": "How Crew works", title: "How Crew works", "aria-expanded": "false", onclick: replay }, ico("list"));
-    const bar = $("bar"), at = $("barWs"); if (bar) bar.insertBefore(el, at || null); return el;
+    const wide = matchMedia("(min-width: 761px)").matches;
+    const el = h("button", { type: "button", class: wide ? "" : "icon", id: "tourHelp", "aria-label": "How Crew works", title: "How Crew works", "aria-expanded": "false", onclick: replay }, ico("list"), h("span", {}, "How Crew works"));
+    const rail = $("rail"), fold = $("railFold");
+    if (wide && rail) rail.insertBefore(el, fold || null);
+    else { const bar = $("bar"), at = $("barWs"); if (bar) bar.insertBefore(el, at || null); }
+    return el;
   }
 
   function boot() {

@@ -49,6 +49,10 @@ def open_(browser: Any, base: str, width: int, **more: Any) -> Any:  # noqa: F81
     page = ctx.new_page()
     page.goto(f"{base}/app#/today")
     page.wait_for_selector("#tourHelp")
+    if width >= 761:
+        assert page.locator("#rail #tourHelp").count() == 1
+    else:
+        assert page.locator("#bar #tourHelp").count() == 1
     return page
 
 
@@ -122,9 +126,19 @@ def test_the_tour_finishes_on_the_help_control(browser: Any, base: str) -> None:
     page.evaluate("() => CrewTour.tour()")
     page.wait_for_selector("#coTour")
     tip = page.locator(".co-tour__tip")
-    for _ in range(6):
-        tip.get_by_role("button", name="Next").click()
-    page.wait_for_function("() => document.querySelector('.co-tour__tip h2')?.textContent === 'Replay this guide'")
+    titles = (
+        "Open your agents",
+        "Switch and open an agent",
+        "Jobs and operations",
+        "Run or inspect a job",
+        "Approvals that need you",
+        "Audit trail",
+        "Replay this guide",
+    )
+    for i, title in enumerate(titles):
+        page.wait_for_function("t => document.querySelector('.co-tour__tip h2')?.textContent === t", arg=title)
+        if i < len(titles) - 1:
+            tip.get_by_role("button", name="Next").click()
     assert page.locator("#tourHelp").is_visible()
     tip.get_by_role("button", name="Done").click()
     page.wait_for_selector("#coTour", state="detached")
