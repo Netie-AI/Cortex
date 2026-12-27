@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from CortexOS.crew import activity, bots, jobs, questions, signin, suite_list
+from CortexOS.crew import activity, bots, guest_demo, jobs, questions, signin, suite_list
 from CortexOS.crew.jobs_board import NEEDS_YOU
 from CortexOS.crew.netie_brain import ALONE, Person
 from CortexOS.crew.outputs_routes import _customer_only
@@ -263,7 +263,8 @@ def build_suite_router(crew: CrewApp) -> APIRouter:
     @router.get("")
     def listing(request: Request) -> dict[str, Any]:
         role = _role()
-        apps = [a for a in _with_here(suite_list.read(path), request) if a.id == HERE or a.viewers or role != signin.VIEWER]
+        got = Listed() if guest_demo.is_guest(signin.current()) else suite_list.read(path)  # no address of this company is for a guest of the public demo
+        apps = [a for a in _with_here(got, request) if a.id == HERE or a.viewers or role != signin.VIEWER]
         up = _look(apps)
         return {
             "here": HERE,
