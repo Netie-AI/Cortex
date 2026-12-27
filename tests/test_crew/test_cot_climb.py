@@ -235,17 +235,18 @@ _CREW_TOWN_617_EXACT_DIFF = {
 
 # SIGNED-CALLS (#622): neither of these two picks a route, spends or reads a
 # key. What a provider sends beside a call for a tool is kept and goes back with
-# it, or Gemini 3 refuses the conversation. Writer-added, pending a Lead license.
+# it, or Gemini 3 refuses the conversation. An answer that was cut off says so,
+# and may be 8,192 tokens long. Writer-added, pending a Lead license.
 # The license is this branch and this exact diff, nothing else.
 _SIGNED_CALLS_622_BASE = "ffd956f52443e370a126edc53fa76bb7fa7bb7c4"
 _SIGNED_CALLS_622_BRANCH = "claude/crew-after-617"
 _SIGNED_CALLS_622_EXACT_DIFF = {
     "CortexOS/crew/llm.py": (
-        "2d8d5ca95a1605e72edfb8c64e9167b86cc316ead43d8db0e6a67639d60f145d",
+        "edb2d55bf829bf54233bcb05154aa6f32532253ff78f326daa3579918d847576",
         ("extra_content", "def signed", "def unsigned"),
     ),
     "CortexOS/crew/openvault.py": (
-        "17885bcffbacac657acc9b868e8060b1b3162c7ab63b69b9432a9393c26c12b7",
+        "1a9db8bf547a1ab74a3a261bca7e364b1f691900da9092e2242858b04f146459",
         ("signed(messages, any_model=True)", "unsigned(messages)"),
     ),
 }
