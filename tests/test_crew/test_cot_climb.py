@@ -249,7 +249,7 @@ _SIGNED_CALLS_622_EXACT_DIFF = {
         ("extra_content", "def signed", "def unsigned", "def forms"),
     ),
     "CortexOS/crew/openvault.py": (
-        "2590584a0b0ef5656e97fbf1969b047c713889919a5aff96167bf3dd0ed7ea46",
+        "e777284ef7dfb53ef8adcd17b88d1011921922b66e744c770d8513f85e4d0ec5",
         ("for form in forms(messages, goes_on=bool(tools))",),
     ),
 }
