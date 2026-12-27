@@ -320,6 +320,36 @@ def test_keys(site: Site) -> None:
     until(page, "document.querySelectorAll('.ml-row').length === 1")
 
 
+def test_enter_in_the_search_opens_what_was_searched_for(site: Site) -> None:
+    """Typed, and Enter at once: the first mail of the list before the search was opened."""
+    page = site.open()
+    page.wait_for_selector(".ml-card")
+    slow(page, "/mail/threads?", 400)
+    opened = "document.querySelector('.ml-top h2')?.textContent"
+    page.keyboard.press("/")
+    page.keyboard.type("visit")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(150)
+    assert page.evaluate(opened) == "Office chairs for the new floor"  # what was open stays open until the answer is there
+    until(page, f"{opened} === 'Visit next Tuesday'")
+    assert page.locator(".ml-row").count() == 1 and page.locator(".ml-row.is-on").count() == 1
+    page.keyboard.press("/")
+    page.keyboard.press("Control+a")
+    page.keyboard.type("farid")
+    until(page, "document.querySelector('.ml-row').textContent.includes('Farid')")
+    page.keyboard.press("Enter")  # the answer is there: it opens at once
+    until(page, f"{opened} === 'Penghantaran invois INV-2041'")
+    page.keyboard.press("/")
+    page.keyboard.press("Control+a")
+    page.keyboard.type("visit")
+    page.keyboard.press("Enter")
+    page.keyboard.press("Control+a")
+    page.keyboard.type("chairs")  # she types on: that Enter was for other words
+    until(page, "document.querySelector('.ml-row').textContent.includes('Office chairs')")
+    page.wait_for_timeout(600)
+    assert page.evaluate(opened) == "Penghantaran invois INV-2041"
+
+
 def test_hostile_mails_do_nothing(site: Site) -> None:
     """Every bait in one mailbox, opened one by one, with pictures and without."""
     here = site.world.here

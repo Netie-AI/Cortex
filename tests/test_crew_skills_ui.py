@@ -249,6 +249,26 @@ def test_on_a_slow_line_the_slash_does_what_was_typed(world: tuple[Joined, Any],
     assert page.locator(".sk-slash").count() == 0
 
 
+def test_a_late_list_keeps_the_line_somebody_went_to(world: tuple[Joined, Any], tab: Tab) -> None:
+    """She went down to the second skill, the answer for her last letter drew the list again, and Enter took the first one."""
+    app = world[0]
+    for name in ("Quince letter", "Quince list"):
+        app.owner.put(f"/crew/skills/{new(app, title=name)['id']}/on", json={"helper": app.sales, "on": True})
+    page = tab.go("messages/" + app.sales, "[data-k=ms-say]")
+    page.focus("[data-k=ms-say]")
+    page.keyboard.type("/qui")
+    page.wait_for_selector(".sk-slash button >> nth=1")
+    page.wait_for_timeout(300)
+    page.evaluate("() => { const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/skills/find')) await new Promise((r) => setTimeout(r, 400)); return f(u, o); }; document.querySelector('.sk-slash').dataset.old = 1; }")
+    page.keyboard.type("n")
+    page.keyboard.press("ArrowDown")
+    page.wait_for_selector(".sk-slash:not([data-old])")
+    chosen = page.locator(".sk-slash [aria-selected=true]")
+    assert chosen.count() == 1 and chosen.inner_text().startswith("Quince list") and chosen.get_attribute("id") == page.get_attribute("[data-k=ms-say]", "aria-activedescendant")
+    page.keyboard.press("Enter")
+    assert page.input_value("[data-k=ms-say]") == "/quince-list "
+
+
 def test_a_file_with_an_order_and_a_script_shows_both(world: tuple[Joined, Any], tab: Tab) -> None:
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as made:

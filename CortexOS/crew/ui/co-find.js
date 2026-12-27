@@ -45,7 +45,7 @@
 
   function lit(name, low) { const i = low ? name.toLowerCase().indexOf(low) : -1; return i < 0 ? [name] : [name.slice(0, i), h("mark", {}, name.slice(i, i + low.length)), name.slice(i + low.length)]; }
   function draw(list, out, input, note, low = "") {
-    all = list; at = Math.min(at, Math.max(0, all.length - 1)); let group = "";
+    at = Co.stays(all, at, list, keyOf); all = list; let group = "";
     out.replaceChildren(...all.flatMap((x, i) => { const row = h("div", { class: "finder__o", role: "option", id: "fo" + i, "aria-selected": String(i === at), onclick: () => choose(i), onpointermove: () => { if (at !== i) { at = i; paint(out, input); } } }, x.netie ? Look.face(Look.mood, { size: 18 }) : Look.icon(x.icon), h("span", {}, lit(x.name, low), x.more && h("small", {}, x.more)), x.key ? h("kbd", {}, x.key) : x.kind && h("em", {}, x.kind)); const top = x.group !== group && h("p", { class: "finder__g", role: "presentation" }, group = x.group); return top ? [top, row] : [row]; }), ...(note ? [h("p", { class: "finder__note", role: "status" }, note)] : []));
     paint(out, input, true);
   }

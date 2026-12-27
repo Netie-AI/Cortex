@@ -147,6 +147,21 @@ def test_new_job_from_search_by_keyboard_only(opened: Any) -> None:
     page.wait_for_function("document.querySelector('[data-k=jb-goal]').value === 'chase cold storage invoices'")
 
 
+def test_records_that_come_late_do_not_move_the_line_somebody_went_to(opened: Any) -> None:
+    """The records go in above "New task", and the arrow stayed at the second line: another one by then."""
+    page = opened(jobs=[])
+    page.evaluate("() => { const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/company/accounts')) await new Promise((r) => setTimeout(r, 500)); return f(u, o); }; }")
+    page.keyboard.press("Control+k")
+    page.wait_for_selector("#finder[open] input")
+    page.keyboard.type("harb")
+    on = "document.querySelector('#finder [aria-selected=true]').textContent"
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate(on).startswith("New task: harb")
+    page.wait_for_selector("#finder .finder__o >> text=Harbour Lane Dental")
+    assert page.evaluate(on).startswith("New task: harb")
+    assert page.get_attribute("#finder input", "aria-activedescendant") == page.locator("#finder [aria-selected=true]").get_attribute("id")
+
+
 def test_the_first_results_stand_within_100_ms_of_the_key(opened: Any) -> None:
     page = opened(jobs=[])
     page.keyboard.press("Control+k")

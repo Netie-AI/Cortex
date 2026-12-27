@@ -456,6 +456,30 @@ def test_enter_takes_the_customer_that_was_typed(browser: Any, serve: Any, name:
     p.close()
 
 
+def test_a_late_list_keeps_the_customer_somebody_went_to(browser: Any, serve: Any) -> None:
+    """The arrow was on the third name, the answer for the last letter came, and the first name was chosen again."""
+    for one in ("Alpha North", "Beta Tools", "Gamma Thai", "Northgate"):
+        company.default_store().create("accounts", {"name": one}, "person")
+    p = Page(browser, serve.state.base)
+    p.page.locator("[aria-label='New event']").click()
+    form = p.page.locator(".cl-form")
+    form.locator(".cl-f__title").fill("Visit")
+    form.locator("[role=combobox]").focus()
+    p.page.keyboard.type("t")
+    form.locator(".cl-pick li", has_text="Gamma Thai").wait_for()
+    p.page.wait_for_timeout(400)
+    p.page.evaluate("() => { const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/calendar/about')) await new Promise((r) => setTimeout(r, 400)); return f(u, o); }; }")
+    there = p.page.locator(".cl-pick li").all_inner_texts()
+    p.page.keyboard.type("h")
+    for _ in range(next(i for i, x in enumerate(there) if "Gamma Thai" in x)):
+        p.page.keyboard.press("ArrowDown")
+    form.locator(".cl-pick li", has_text="Beta Tools").wait_for(state="detached")
+    assert "Gamma Thai" in form.locator(".cl-pick [aria-selected=true]").inner_text()
+    p.page.keyboard.press("Enter")
+    form.locator("[aria-label='Take out Gamma Thai']").wait_for()
+    p.close()
+
+
 def test_enter_is_for_the_letters_that_stood_there(browser: Any, serve: Any) -> None:
     """Pressed before the list came, and then typed on: the first line of the next list went in by itself, while the person still typed."""
     company.default_store().create("accounts", {"name": "Northgate"}, "person")
