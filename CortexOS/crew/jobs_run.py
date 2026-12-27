@@ -911,11 +911,7 @@ class Run:
         if len(steps) == 1:  # the one step is the whole, and it was checked
             self.db.move(self.id, [GOING], READY, why="", ended_at=now())
             return
-        result, sources = self.files.paths(result_files(steps)), self.files.paths(job["given"])
-        for s in steps:
-            for name, path in self.files.paths(s["files"]).items():
-                if path not in result.values():
-                    sources[free(name, sources)] = path
+        there = [*self.files.paths(job["given"]).values(), *(p for s in steps for p in self.files.paths(s["files"]).values())]
         notes = self.db.open_notes(self.id, "")
         self.db.mark_notes([x["id"] for x in notes], "told")
         words, wrong, lost = job["words"], [x["text"] for x in notes], self._lost(steps)
@@ -926,9 +922,15 @@ class Run:
         for _ in range(2):
             self.db.set(self.id, part="words")
             self.jobs.ring(self.id)
-            words = await self._words(goal, steps, words, wrong, [*result.values(), *sources.values()])
+            words = await self._words(goal, steps, words, wrong, there)
             if self._at_limit():
                 return
+            result = self.files.paths(result_files(steps, words))
+            sources = self.files.paths(job["given"])
+            for s in steps:
+                for name, path in self.files.paths(s["files"]).items():
+                    if path not in result.values():
+                        sources[free(name, sources)] = path
             self.db.set(self.id, part="check", words=words, checked=None)
             self.jobs.ring(self.id)
             seen = await self._code(jobs_check.look, result, words, sources=list(sources.values()), asked=goal)
@@ -992,8 +994,16 @@ def _flat(there: Mapping[str, list[str]]) -> list[str]:
     return [one for names in there.values() for one in names]
 
 
-def result_files(steps: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """What the person opens at the end: the files of the steps that no other step works from."""
+def result_files(steps: Iterable[Mapping[str, Any]], words: str = "") -> list[dict[str, Any]]:
+    """What the person opens at the end: the files of the steps that no other step works from, and whatever the last words send them to by
+    its name. "Open `owner-page.md`, the table is `customers.csv`" came with one file, although the table was asked for too."""
     steps = list(steps)
     used = {k for s in steps for k in s["needs"]}
-    return [f for s in steps if s["key"] not in used for f in s["files"]]
+    last = [f for s in steps if s["key"] not in used for f in s["files"]]
+    there = {f["name"] for f in last}
+    return last + [f for s in steps if s["key"] in used for f in s["files"] if f["name"] not in there and _names(words, f["name"])]
+
+
+def _names(words: str, file: str) -> bool:
+    """Whether these words name this file. Letters of Chinese or Tamil may stand right beside it."""
+    return re.search(rf"(?<![A-Za-z0-9_./-]){re.escape(file)}(?![A-Za-z0-9_/-]|\.[A-Za-z0-9])", words) is not None

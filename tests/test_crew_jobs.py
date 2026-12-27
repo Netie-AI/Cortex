@@ -11,8 +11,9 @@ from typing import Any
 
 import pytest
 
-from CortexOS.crew import jobs_plan
+from CortexOS.crew import jobs_plan, jobs_run
 from CortexOS.crew.llm import LLMError
+from CortexOS.crew.workspace import workspace_for
 from tests.crew_jobs_fake import wrong
 from tests.crew_jobs_model import (
     LINES,
@@ -21,6 +22,7 @@ from tests.crew_jobs_model import (
     RACE_GOAL,
     Hold,
     Shop,
+    after,
     asks_first,
     one,
     step,
@@ -171,6 +173,37 @@ def test_the_whole_job_from_the_goal_to_the_result(shop: Shop) -> None:
     # The steps say what each helper did, in plain words and never with the name of a tool.
     did = one(job, "short")["did"]
     assert {"Reading stock.csv", "Writing to-order.csv"} <= {d["text"] for d in did} and "ws_" not in json.dumps(job)
+
+
+def test_a_file_that_the_last_words_name_comes_with_the_result(shop: Shop) -> None:
+    """On 27 Dec 2026 the words said "the 34-customer table is `customers-owing.csv`", and it was not there: another step had worked from it."""
+    shop.model.ends = ["November is on one page. Order what stands in to-order.csv, not in old-to-order.csv. sales-by-month.csv2 is no file."]
+    job = shop.run()
+    assert [f["name"] for f in job["result"]["files"]] == ["one-page.md", "to-order.csv"]
+    last = next(text_of(m) for m in reversed(shop.model.said_to("checker")) if "answer.md" in text_of(m))
+    result, sources = (after(label, last) for label in ("The result is ", "The sources: "))
+    assert "one-page.md" in result and "to-order.csv" in result and "to-order.csv" not in sources and "sales-by-month.csv" in sources and "stock.csv" in sources
+    shop.post(f"/{job['id']}/accept")
+    assert {"one-page.md", "to-order.csv"} <= {p.name for p in workspace_for(shop.crew.settings.data_dir, shop.chat).root.iterdir()}
+
+
+@pytest.mark.parametrize(
+    ("words", "there"),
+    [("Open `a b.csv`.", True), ("打开a b.csv看清单", True), ("See A B.CSV", False), ("x/a b.csv", False), ("a b.csv.md", False), ("a b.csv, then", True), ("", False)],
+)
+def test_a_file_is_named_by_its_whole_name(words: str, there: bool) -> None:
+    steps = [{"key": "a", "needs": [], "files": [{"name": "a b.csv"}]}, {"key": "b", "needs": ["a"], "files": [{"name": "page.md"}]}]
+    assert [f["name"] for f in jobs_run.result_files(steps, words)] == ["page.md", *(["a b.csv"] if there else [])]
+
+
+def test_a_checker_cannot_save_a_table_either(shop: Shop) -> None:
+    sent = call("table_calc", sql="SELECT * FROM to_order", save_as="to-order.csv")
+    shop.model.turns["checker"] = [[call("ws_read", path="to-order.csv"), sent, call("verdict", passed=True, looked="3 products")] for _ in range(3)]
+    job = shop.run()
+    offered = {who: json.dumps([s for w, _, how in shop.model.calls if w == who for s in how["tools"]]) for who in ("checker", "Stock checker")}
+    assert "save_as" in offered["Stock checker"] and "table_calc" in offered["checker"] and "save_as" not in offered["checker"]
+    seen = "\n".join(text_of(m) for m in shop.model.said_to("checker"))
+    assert "(wrote " not in seen and "save_as" in seen and one(job, "short")["state"] == "done"
 
 
 def test_sent_back_goes_to_the_same_helper_with_the_reasons_and_the_first_try_stays(shop: Shop) -> None:
