@@ -1,0 +1,116 @@
+"""Crew onboarding intro and the in-app tour, in a real browser. Skipped without Chromium."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from tests.crew_company_fake import UI
+from tests.test_crew_shell import base, browser  # noqa: F401 - fixtures
+
+STAGES = (
+    "Company AI Agents",
+    "Live Jobs & Industrial Operations",
+    "Governed Approvals & Audit Trail",
+)
+
+
+def test_the_page_names_the_tour_files() -> None:
+    page = (UI / "app.html").read_text(encoding="utf-8")
+    assert 'src="/co-tour.js"' in page
+    assert (UI / "co-tour.js").is_file() and (UI / "co-tour.css").is_file()
+    js = (UI / "co-tour.js").read_text(encoding="utf-8")
+    assert 'href = "/co-tour.css"' in js
+    assert "prefers-reduced-motion" in (UI / "co-tour.css").read_text(encoding="utf-8")
+    assert 'localStorage.getItem(KEY)' in js and "CrewTour" in js
+    for title in STAGES:
+        assert title in js
+
+
+def open_(browser: Any, base: str, width: int, **more: Any) -> Any:  # noqa: F811
+    ctx = browser.new_context(
+        viewport={"width": width, "height": 844 if width < 761 else 900},
+        reduced_motion="reduce",
+        **more,
+    )
+    ctx.route("**/co-netie.js", lambda r: r.fulfill(body="", content_type="text/javascript"))
+    page = ctx.new_page()
+    page.goto(f"{base}/app#/today")
+    page.wait_for_selector("#tourHelp")
+    return page
+
+
+def stages_on(page: Any) -> list[str]:
+    return page.locator("#coIntro h3").all_inner_texts()
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_the_intro_renders_dismisses_and_replays(browser: Any, base: str, width: int) -> None:  # noqa: F811
+    page = open_(browser, base, width, has_touch=width < 761, is_mobile=width < 761)
+    assert page.locator("#coIntro").count() == 0
+    page.evaluate("() => CrewTour.intro()")
+    page.wait_for_selector("#coIntro")
+    page.wait_for_selector('link[href="/co-tour.css"]', state="attached")
+    assert stages_on(page) == list(STAGES)
+    assert "Now:" in page.inner_text("#coIntroLive")
+    assert page.locator("#coIntro .co-intro__face").count() == 3
+    assert page.locator("#coIntro .co-intro__bar").count() == 1
+    assert page.locator("#coIntro .co-intro__ask").count() == 1
+    page.get_by_role("button", name="Skip").click()
+    page.wait_for_selector("#coIntro", state="detached")
+    assert page.evaluate("() => localStorage.getItem('netie:tour')") == "skipped"
+    page.click("#tourHelp")
+    page.wait_for_selector("#coIntro")
+    assert stages_on(page) == list(STAGES)
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#coIntro", state="detached")
+    page.context.close()
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_the_tour_steps_through_real_controls(browser: Any, base: str, width: int) -> None:  # noqa: F811
+    page = open_(browser, base, width, has_touch=width < 761, is_mobile=width < 761)
+    page.evaluate("() => CrewTour.intro()")
+    page.wait_for_selector("#coIntro")
+    page.get_by_role("button", name="Show me around").click()
+    page.wait_for_selector("#coTour")
+    assert page.locator("#coIntro").count() == 0
+    tip = page.locator(".co-tour__tip")
+    assert "Open your agents" in tip.inner_text()
+    assert page.locator("#rail a[data-page=messages]").count() == 1
+    tip.get_by_role("button", name="Next").click()
+    page.wait_for_function("() => document.querySelector('.co-tour__tip h2')?.textContent === 'Switch and open an agent'")
+    page.wait_for_selector(".ms-list, .ms-who, .page--messages")
+    page.keyboard.press("ArrowLeft")
+    page.wait_for_function("() => document.querySelector('.co-tour__tip h2')?.textContent === 'Open your agents'")
+    page.keyboard.press("ArrowRight")
+    page.wait_for_function("() => document.querySelector('.co-tour__tip h2')?.textContent === 'Switch and open an agent'")
+    tip.get_by_role("button", name="Next").click()
+    page.wait_for_function("() => document.querySelector('.co-tour__tip h2')?.textContent === 'Jobs and operations'")
+    assert page.locator("#rail a[data-page=jobs]").count() == 1
+    tip.get_by_role("button", name="Next").click()
+    page.wait_for_function("() => document.querySelector('.co-tour__tip h2')?.textContent === 'Run or inspect a job'")
+    tip.get_by_role("button", name="Next").click()
+    page.wait_for_function("() => document.querySelector('.co-tour__tip h2')?.textContent === 'Approvals that need you'")
+    assert page.locator("#barNext, .brief__next, .brief__check").count() >= 1
+    tip.get_by_role("button", name="Back").click()
+    page.wait_for_function("() => document.querySelector('.co-tour__tip h2')?.textContent === 'Run or inspect a job'")
+    tip.get_by_role("button", name="Skip").click()
+    page.wait_for_selector("#coTour", state="detached")
+    assert page.evaluate("() => localStorage.getItem('netie:tour')") == "seen"
+    page.context.close()
+
+
+def test_the_tour_finishes_on_the_help_control(browser: Any, base: str) -> None:  # noqa: F811
+    page = open_(browser, base, 1280)
+    page.evaluate("() => CrewTour.tour()")
+    page.wait_for_selector("#coTour")
+    tip = page.locator(".co-tour__tip")
+    for _ in range(6):
+        tip.get_by_role("button", name="Next").click()
+    page.wait_for_function("() => document.querySelector('.co-tour__tip h2')?.textContent === 'Replay this guide'")
+    assert page.locator("#tourHelp").is_visible()
+    tip.get_by_role("button", name="Done").click()
+    page.wait_for_selector("#coTour", state="detached")
+    page.context.close()
