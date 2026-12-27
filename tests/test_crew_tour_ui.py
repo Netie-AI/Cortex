@@ -51,8 +51,12 @@ def open_(browser: Any, base: str, width: int, **more: Any) -> Any:  # noqa: F81
     page.wait_for_selector("#tourHelp")
     if width >= 761:
         assert page.locator("#rail #tourHelp").count() == 1
+        assert "How Crew works" in page.locator("#rail #tourHelp").inner_text()
     else:
         assert page.locator("#bar #tourHelp").count() == 1
+        assert page.locator("#bar #tourHelp span").count() == 0
+        box = page.locator("#bar #tourHelp").bounding_box()
+        assert box and box["width"] <= 48 and box["height"] <= 48
     return page
 
 

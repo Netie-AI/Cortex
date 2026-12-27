@@ -24,7 +24,7 @@
     { sel: ".jb-box, .jb-body, .page--jobs", go: "jobs", title: "Run or inspect a job", body: "Write what needs doing. You see the plan before anything starts. Open a job to watch it." },
     { sel: "#barNext, .brief__next, .brief__check", go: "today", title: "Approvals that need you", body: "Next walks the things that wait for your yes. Nothing risky runs until you allow it." },
     { sel: ".page--activity, #page", go: "activity", title: "Audit trail", body: "Activity is who did what, and proof the log was not changed. On a phone it sits under More." },
-    { sel: "#tourHelp", title: "Replay this guide", body: "How Crew works brings this preview back, then this walk, whenever you want it." },
+    { sel: "#tourHelp, #barFind, #railFind", title: "Replay this guide", body: "How Crew works (and Search) brings this preview back, then this walk, whenever you want it." },
   ];
 
   let root = null, mode = "", stageAt = 0, stepAt = 0, timer = 0, last = null, paintN = 0;
@@ -169,10 +169,18 @@
   function helpBtn() {
     const b = $("tourHelp"); if (b) return b;
     const wide = matchMedia("(min-width: 761px)").matches;
-    const el = h("button", { type: "button", class: wide ? "" : "icon", id: "tourHelp", "aria-label": "How Crew works", title: "How Crew works", "aria-expanded": "false", onclick: replay }, ico("list"), h("span", {}, "How Crew works"));
-    const rail = $("rail"), fold = $("railFold");
-    if (wide && rail) rail.insertBefore(el, fold || null);
-    else { const bar = $("bar"), at = $("barWs"); if (bar) bar.insertBefore(el, at || null); }
+    const kids = [ico("list")];
+    if (wide) kids.push(h("span", {}, "How Crew works"));
+    const el = h("button", { type: "button", class: wide ? "rail__extra" : "icon", id: "tourHelp", "aria-label": "How Crew works", title: "How Crew works", "aria-expanded": "false", onclick: replay }, ...kids);
+    if (wide) {
+      const rail = $("rail"), fold = $("railFold");
+      if (rail) rail.insertBefore(el, fold || null);
+    } else {
+      /* Icon only, fixed 44px: a label here covers Review / job steps (crew-screens, crew-iphone). */
+      el.style.cssText = "width:44px;height:44px;overflow:hidden;flex:none;min-width:44px";
+      const bar = $("bar"), at = $("barWs");
+      if (bar) bar.insertBefore(el, at || null);
+    }
     return el;
   }
 

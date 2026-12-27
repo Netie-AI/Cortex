@@ -1,6 +1,7 @@
 /* First-time: live picture of Crew, then a walk around the real controls. Tokens from look.css. */
 #tourHelp { color: var(--mute); } #tourHelp .ico { width: 18px; height: 18px; }
-@media (max-width: 760px) { #bar #tourHelp { width: 44px; height: 44px; } #bar #tourHelp span { display: none; } }
+#bar #tourHelp { width: 44px; height: 44px; overflow: hidden; flex: none; min-width: 44px; }
+#bar #tourHelp span { display: none; }
 
 .co-intro, .co-tour { position: fixed; inset: 0; z-index: 80; }
 .co-intro { display: grid; place-items: center; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); background: var(--scrim); }

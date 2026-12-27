@@ -12,9 +12,12 @@ it. Show me around then walks the real controls with a spotlight: Chat,
 an agent, Jobs, a job, Next/approvals, Activity, and the replay control.
 Next / Back / Skip / Done. Arrows move the tour; Enter on a focused
 button (Skip, Back) activates that button, not Next. Escape during the
-tour stores `skipped`. Tour JS is a lazy part so first-load gzip stays
-under 300 KB. `prefers-reduced-motion` stills the motion. Playwright
-covers 1280 and 390. Does not touch inbox / WhatsApp files (#623).
+tour stores `skipped`. How Crew works is a rail extra on desktop and an
+icon-only 44px control in the bar on a phone (no label, so it cannot
+cover Review or job steps). Tour JS is a lazy part so first-load gzip
+stays under 300 KB. `prefers-reduced-motion` stills the motion.
+Playwright covers 1280 and 390. Does not touch inbox / WhatsApp files
+(#623).
 
 ## EXPIRED-ITEMS-CLOCK -- 2026-12-12
 
