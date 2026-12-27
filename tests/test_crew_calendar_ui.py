@@ -171,6 +171,38 @@ def test_draw_move_stretch_and_undo_by_hand(browser: Any, serve: Any) -> None:
     p.close()
 
 
+def test_a_second_change_is_made_on_the_first_also_on_a_slow_line(browser: Any, serve: Any) -> None:
+    """Moved, and made longer before the answer came: the second was refused as a change by somebody else, and the slip went back. And
+    Ctrl Z right after a press took back the change before it."""
+    add("Racks", "2027-01-06T10:00", "2027-01-06T11:00")
+    p = Page(browser, serve.state.base)
+    p.page.evaluate("() => { const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/crew/calendar')) await new Promise((r) => setTimeout(r, 400)); return f(u, o); }; }")
+    x, y = p.spot("2027-01-06", "10:30")
+    p.drag((x + 10, y), (x + 10, p.spot("2027-01-06", "12:30")[1]))
+    x, y = p.spot("2027-01-06", "13:00")
+    p.drag((x + 10, y - 6), (x + 10, y + 30))
+    at = "[...document.querySelectorAll('.cl-ev')].find((e) => e.textContent.includes('Racks')).getAttribute('aria-label')"
+    assert "12:00 to 13:45" in p.ask(at)
+    p.until(lambda: kept("Racks"), ["2027-01-06T12:00 2027-01-06T13:00"])
+    seen, end = set(), time.monotonic() + 3
+    while time.monotonic() < end:
+        seen.add(p.ask(at))
+        p.page.wait_for_timeout(40)
+    assert kept("Racks") == ["2027-01-06T12:00 2027-01-06T13:45"]
+    assert all("12:00 to 13:45" in one for one in seen), seen  # it stood where she put it all the time
+    p.page.locator("body").press("Control+z")
+    p.page.locator("body").press("Control+z")
+    p.until(lambda: kept("Racks"), ["2027-01-06T10:00 2027-01-06T11:00"])
+    p.until(lambda: "10:00 to 11:00" in p.ask(at))
+    p.page.wait_for_timeout(900)
+    p.slip("Racks").focus()
+    p.keys.press("Shift+ArrowDown")
+    p.keys.press("Control+z")
+    p.page.wait_for_timeout(1500)
+    assert kept("Racks") == ["2027-01-06T10:00 2027-01-06T11:00"] and "Somebody" not in p.page.locator("#said").inner_text()
+    p.close()
+
+
 def test_the_same_with_the_keyboard_alone(browser: Any, serve: Any) -> None:
     add("Floor check", "2027-01-05T10:00", "2027-01-05T11:00")
     add("Racks", "2027-01-07T15:00", "2027-01-07T16:00")

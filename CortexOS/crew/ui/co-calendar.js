@@ -57,7 +57,7 @@
   }
   async function load(fresh) {
     if (fresh) CACHE.clear(); const [a, z] = range(), mine = want = {}; const got = await fetchRange(a, z); if (mine !== want) return false;
-    st.shift = offset(got.now); st.seq = got.seq; st.data = { ...got, items: got.items.map(read) }; st.extra = [];
+    st.shift = offset(got.now); st.seq = got.seq; st.data = { ...got, items: got.items.map(read) }; st.extra = []; for (const [key, [c, d]] of HELD) shift({ key }, c, d);
     if (st.view !== "list") for (const by of [1, -1]) { const [c, d] = range(st.view, step(by)); fetchRange(c, d).catch(() => {}); }   /* the next page is there before it is asked for */
     return true;
   }
@@ -231,24 +231,29 @@
   async function jump(id, at) { await move(Math.floor(at / DAY), ["month", "list"].includes(st.view) && !phone() ? "week" : st.view); const el = [...ui.main.querySelectorAll(".cl-ev, .cl-row")].find((x) => x.dataset.k.startsWith(id + "|")); if (el) { el.scrollIntoView({ block: "center" }); el.focus({ preventScroll: true }); el.classList.add("is-here"); setTimeout(() => el.classList.remove("is-here"), 1600); } return el; }
 
   /* ---- changes: shown at once, then kept, and each can be taken back ---- */
+  /* One after the other. The second change of an event is made on what the first has left, also while that answer is still on its way: with the
+     number the event had before, it would be refused as a change by somebody else. And Ctrl Z takes back the last thing that was done. */
+  let line = Promise.resolve(); const OWN = new Map(), HELD = new Map(), inTurn = (run) => { const p = line.then(run); line = p.catch(() => {}); return p; };
+  const number = (e) => { let v = e.version; while (OWN.has(e.id + " " + v)) v = OWN.get(e.id + " " + v); return v; };
+  const send = (e, how, json, words) => inTurn(async () => { const v = number(e), r = await api(`/calendar/events/${e.id}${how}`, { method: how ? "POST" : "PATCH", json: { version: v, ...json } }); if (r.id === e.id && r.version > v) OWN.set(e.id + " " + v, r.version); did(r.change, words); return r; });
   function did(change, words, more) {
     if (change) { st.undo.push(change); st.redo.length = 0; if (st.undo.length > 60) st.undo.shift(); } Co.said(words, change ? { text: "Undo", run: undo } : more && null);
     if (more && change) { const box = $("said"); box.lastElementChild.before(h("button", { type: "button", onclick: () => { box.hidden = true; mail(more.id); } }, more.text)); }
   }
   async function back(from, to, words, none) { const c = from.pop(); if (!c) { Co.said(none); return; } try { const r = await api("/calendar/undo", { json: { change: c } }); to.push(r.change); Co.said(words, from === st.undo ? { text: "Do it again", run: redo } : { text: "Undo", run: undo }); } finally { await again(true); } }
-  const undo = () => Co.act(() => back(st.undo, st.redo, "Put back as it was", "There is nothing to undo")), redo = () => Co.act(() => back(st.redo, st.undo, "Done again", "There is nothing to do again"));
+  const undo = () => Co.act(() => inTurn(() => back(st.undo, st.redo, "Put back as it was", "There is nothing to undo"))), redo = () => Co.act(() => inTurn(() => back(st.redo, st.undo, "Done again", "There is nothing to do again")));
   /* Which times of a repeating event are meant. It gives nothing when the person changed their mind. */
   async function which(e, at, verb) {
     if (!e.repeats) return {}; for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);   /* a page that was just drawn still scrolls into place, and that would close the menu */
     if (at instanceof Element && !at.isConnected) at = ui.main.querySelector(`[data-k="${CSS.escape(e.key)}"]`) || ui.title; return new Promise((done) => { let ok = false; const pick = (scope) => () => { ok = true; done({ scope, on: e.on }); }, m = Look.menu(at, [{ text: "Only this one", icon: "date", run: pick("one") }, { text: "This and later ones", icon: "next", run: pick("later") }, { text: "All of them", icon: "again", run: pick("all") }], { title: verb + " which?" }); new MutationObserver((_, o) => { if (!m.el.classList.contains("is-open")) { o.disconnect(); setTimeout(() => ok || done(null), 60); } }).observe(m.el, { attributes: true, attributeFilter: ["class"] }); m.el.querySelector(".menu__i")?.focus(); });
   }
-  async function change(e, fields, words, at) {
-    const scope = await which(e, at || ui.main.querySelector(`[data-k="${CSS.escape(e.key)}"]`) || ui.title, "Change"); if (!scope) { shift(e, e.a, e.z); paint(true); return false; }
-    return Co.act(async () => { try { const r = await api("/calendar/events/" + e.id, { method: "PATCH", json: { version: e.version, clock: st.tz, ...scope, ...fields } }); did(r.change, words); await again(true); return true; } catch (x) { await again(true).catch(() => {}); throw x; } });
+  async function change(e, fields, words, at, over = () => {}) {
+    const scope = !e.repeats ? {} : await which(e, at || ui.main.querySelector(`[data-k="${CSS.escape(e.key)}"]`) || ui.title, "Change");   /* it takes its turn at once, before a Ctrl Z that comes right after */ if (!scope) { over(); shift(e, e.a, e.z); paint(true); return false; }
+    return Co.act(async () => { try { await send(e, "", { clock: st.tz, ...scope, ...fields }, words); over(); await again(true); return true; } catch (x) { over(); await again(true).catch(() => {}); throw x; } });
   }
-  async function remove(e, at) { const scope = await which(e, at, "Delete"); if (!scope) return; closeCard(); await Co.act(async () => { const r = await api(`/calendar/events/${e.id}/delete`, { json: { version: e.version, ...scope } }); did(r.change, `Deleted ${e.title}`); await again(true); }); }
-  const put = (e, a, z) => { const day = Math.floor(a / DAY); return change(e, e.all_day ? { start: iso(day), end: iso(Math.floor((z - 1) / DAY)) } : { start: wall(a), end: wall(z) }, `${e.title}: ${e.all_day ? shortDay(day) : `${shortDay(day)}, ${clock(a)} to ${clock(z)}`}`); };
-  /* The page shows the new time before the server has answered. */
+  async function remove(e, at) { const scope = await which(e, at, "Delete"); if (!scope) return; closeCard(); await Co.act(async () => { await send(e, "/delete", scope, `Deleted ${e.title}`); await again(true); }); }
+  const put = (e, a, z) => { const day = Math.floor(a / DAY), mine = [a, z], over = () => { if (HELD.get(e.key) === mine) HELD.delete(e.key); }; HELD.set(e.key, mine); return change(e, e.all_day ? { start: iso(day), end: iso(Math.floor((z - 1) / DAY)) } : { start: wall(a), end: wall(z) }, `${e.title}: ${e.all_day ? shortDay(day) : `${shortDay(day)}, ${clock(a)} to ${clock(z)}`}`, null, over); };
+  /* The page shows the new time before the server has answered, and goes on showing it when it is read again meanwhile. */
   function shift(e, a, z) { const i = st.data.items.find((x) => x.key === e.key) || e; i.a = a; i.z = z; i.wide = i.all_day || z - a >= DAY; }
   const mail = (id, on = "") => Co.act(async () => { const r = await api(`/calendar/events/${id}/mail`, { json: { on } }); Co.go(r.go); });
 
@@ -324,7 +329,7 @@
   const repeatText = (r, day) => { if (!r) return ""; const n = r.step, end_ = r.until ? `, until ${longDay(num(r.until))}` : r.count ? `, ${Co.some(r.count, "time")}` : "", and = (l) => l.length > 1 ? l.slice(0, -1).join(", ") + " and " + l.at(-1) : l[0], nth = ["first", "second", "third", "fourth", "fifth"][Math.floor((dateOf(day) - 1) / 7)]; if (r.every === "day") return (n === 1 ? "Every day" : `Every ${n} days`) + end_; if (r.every === "week") { const d = r.days?.length ? r.days : [dow(day)]; return (n === 1 ? d.length === 5 && d.join() === "0,1,2,3,4" ? "Every working day" : "Every " + and(d.map((x) => WEEKDAYS[x])) : `Every ${n} weeks on ${and(d.map((x) => WEEKDAYS[x]))}`) + end_; } const years = n % 12 === 0, on = r.by === "weekday" ? `on the ${nth} ${WEEKDAYS[dow(day)]}` : r.by === "last_weekday" ? `on the last ${WEEKDAYS[dow(day)]}` : r.by === "last_day" ? "on the last day" : years ? `on ${dateOf(day)} ${MONTHS[monthOf(day)]}` : `on the ${dateOf(day)}${["th", "st", "nd", "rd"][dateOf(day) % 10 > 3 || Math.floor(dateOf(day) / 10) === 1 ? 0 : dateOf(day) % 10]}`; return (years ? n === 12 ? "Every year" : `Every ${n / 12} years` : n === 1 ? "Every month" : `Every ${n} months`) + " " + on + end_; };
   async function openCard(e, at) {
     const box = h("div", { class: "cl-card__in" }, h("div", { class: "bone bone--h" }), h("div", { class: "bone" })), wait = place(at, e.key, box, e.hidden ? "Busy" : e.title); wait.focus({ preventScroll: true }); let x;
-    try { x = await api(`/calendar/events/${e.id}` + qs({ on: e.on })); } catch (err) { closeCard(); Co.said(err.message); await again(true); return; } if (card?.el !== wait) return;
+    try { await line; x = await api(`/calendar/events/${e.id}` + qs({ on: e.on })); } catch (err) { closeCard(); Co.said(err.message); await again(true); return; } if (card?.el !== wait) return;
     const p = paintOf(e), a = Math.floor(e.a / DAY), rel = near(a), other = !e.all_day && x.zone !== st.tz && !x.hidden, ed = may(e), acts = [];
     if (x.hidden) { box.replaceChildren(h("h2", {}, "Busy"), h("ul", { class: "cl-facts" }, fact("clock", h("b", {}, whenText(e)), h("small", {}, `${Co.who(x.whose)} has something private here.`))), closeBtn()); return; }
     const b = x.booking; if (ed) { if (!x.asked) acts.push(btn("Change", () => editor(x, e, at), { class: "btn--main" })); if (!x.private && !x.asked && (!b || b.email)) acts.push(btn(b ? "Write to them" : "Write a mail", () => mail(e.id, e.on))); }
@@ -338,7 +343,7 @@
   }
   const closeBtn = () => h("button", { type: "button", class: "icon cl-card__x", "aria-label": "Close", onclick: () => closeCard(true) }, icon("close"));
   function askAnswer(x, b) { const pick = h("select", { class: "input", "aria-label": "Which customer" }, [...b.matches.map((m) => [m.id, m.name]), ["new", "Add as a new customer"], ["", "No customer"]].map(([v, t]) => h("option", { value: v }, t))); return h("div", { class: "cl-card__do" }, pick, btn("Say yes", () => { closeCard(); decide(b, true, pick.value); }, { class: "btn--main" }), btn("No", () => { closeCard(); decide(b, false); })); }
-  const eventMenu = (e, at) => e && !e.hidden ? [{ text: "Open", icon: "open", key: "Enter", run: () => openCard(e, at) }, may(e) && !e.asked && { text: "Change", icon: "edit", run: async () => editor(await api(`/calendar/events/${e.id}` + qs({ on: e.on })), e, at) }, may(e) && { text: "Make another like it", icon: "plus", run: () => copy(e) }, may(e) && !e.private && !e.asked && { text: "Write a mail with it", icon: "mail", run: () => mail(e.id, e.on) }, { text: "Save as a calendar file", icon: "setup", run: () => save(`/crew/calendar/events/${e.id}/file.ics`) }, may(e) && "-", may(e) && { text: "Delete", icon: "bin", key: "Del", bad: true, run: () => remove(e, at) }] : [];
+  const eventMenu = (e, at) => e && !e.hidden ? [{ text: "Open", icon: "open", key: "Enter", run: () => openCard(e, at) }, may(e) && !e.asked && { text: "Change", icon: "edit", run: async () => { await line; editor(await api(`/calendar/events/${e.id}` + qs({ on: e.on })), e, at); } }, may(e) && { text: "Make another like it", icon: "plus", run: () => copy(e) }, may(e) && !e.private && !e.asked && { text: "Write a mail with it", icon: "mail", run: () => mail(e.id, e.on) }, { text: "Save as a calendar file", icon: "setup", run: () => save(`/crew/calendar/events/${e.id}/file.ics`) }, may(e) && "-", may(e) && { text: "Delete", icon: "bin", key: "Del", bad: true, run: () => remove(e, at) }] : [];
   const save = (href) => { const a = h("a", { href, download: "" }); document.body.append(a); a.click(); a.remove(); };
   const copy = (e) => Co.act(async () => { const x = await api(`/calendar/events/${e.id}` + qs({ on: e.on })); editor({ ...x, id: "", repeat: null, booking: null, start: e.all_day ? x.start : wall(e.a + 7 * DAY), end: e.all_day ? x.end : wall(e.z + 7 * DAY), zone: st.tz, ...(e.all_day ? { start: iso(num(x.start) + 7), end: iso(num(x.end) + 7) } : {}) }, null, null); });
 
