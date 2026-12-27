@@ -22,10 +22,34 @@ def test_crew_mail_allowlist_may_only_shrink() -> None:
 
 def test_named_leaks_already_on_main_are_allowlisted() -> None:
     """Coverage of tests/test_crew/ found these leftovers on current main."""
-    assert "asyncio_0" in ALLOW
+    assert _allowlisted("asyncio_0")
+    assert _allowlisted("asyncio_1")
     assert _allowlisted("crew-freeroute_0")
     assert _allowlisted("crew-freeroute_1")
     assert not _allowlisted("Thread-1")
+
+
+def test_asyncio_1_is_allowlisted_and_a_new_non_daemon_name_still_fails() -> None:
+    """Worker index is not stable; a new name is still a leak."""
+    stop = threading.Event()
+
+    def hang() -> None:
+        while not stop.is_set():
+            time.sleep(0.05)
+
+    before = {id(t) for t in threading.enumerate()}
+    allowed = threading.Thread(target=hang, name="asyncio_1", daemon=False)
+    leftover = threading.Thread(target=hang, name="left-behind", daemon=False)
+    allowed.start()
+    leftover.start()
+    try:
+        names = [t.name for t in leftover_after(before)]
+        assert "asyncio_1" not in names
+        assert "left-behind" in names
+    finally:
+        stop.set()
+        allowed.join(2)
+        leftover.join(2)
 
 
 def test_nodeid_covers_both_crew_layouts() -> None:

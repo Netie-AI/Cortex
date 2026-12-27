@@ -10,7 +10,7 @@ Crew slash list keeps the highlighted skill across a late `/skills/find`
 (`Co.stays` or a local copy), and Jobs `still()` no longer treats the page
 clock at nought as a hand. New shrink-only ruff baseline for `tests/` with a
 pinned day-1 ceiling. Leftover-thread fixture (daemon `crew-mail` until
-Cortex#605; named main leaks `asyncio_0` and `crew-freeroute_*`). SQLite
+Cortex#605; named main leaks `asyncio_*` and `crew-freeroute_*`). SQLite
 schemas and store openers run twice, Dependabot uses `uv`. No xfail for
 bugs Cortex#622 owns.
 

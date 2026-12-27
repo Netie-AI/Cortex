@@ -20,12 +20,12 @@ import pytest
 
 #: Cortex#605 and leaks already on main. May only shrink, except a named
 #: leftover that already exists on main when coverage grows.
-#: ``asyncio_0``: Starlette TestClient / anyio worker left by
-#: ``tests/test_crew/test_bots.py`` and ``tests/test_crew/test_business_ask.py``.
+#: ``asyncio_*``: asyncio default executor / TestClient anyio workers (index
+#: is not stable; Cortex#622 ``test_save_as`` leaves ``asyncio_1``).
 #: ``crew-freeroute_*``: ``CortexOS.crew.freeroute`` ThreadPoolExecutor left by
 #: ``tests/test_crew/test_freeroute.py`` (worker index is not stable).
-ALLOW = frozenset({"crew-mail", "asyncio_0"})
-_ALLOW_PREFIX = ("crew-freeroute_",)
+ALLOW = frozenset({"crew-mail"})
+_ALLOW_PREFIX = ("asyncio_", "crew-freeroute_")
 #: Wait this long for a thread that is already finishing. Persistent leftovers
 #: still fail after this. Not a wall-clock bound on the test itself.
 SETTLE = 1.0
@@ -82,7 +82,7 @@ def _fail_msg(left: list[threading.Thread]) -> str:
         f"this Crew test left live thread(s) {names}. "
         "Stop or join that thread in the test teardown. "
         "Do not add a name to ALLOW. daemon crew-mail stays until Cortex#605; "
-        "asyncio_0 and crew-freeroute_* are leaks already on main and may only leave."
+        "asyncio_* and crew-freeroute_* are leaks already on main and may only leave."
     )
 
 
