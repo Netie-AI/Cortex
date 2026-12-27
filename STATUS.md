@@ -21,7 +21,9 @@ Echo-abstain tests no longer substring-match the digits 500 (vq_ hex ids). This 
 Crew at `/` is one chat column below 720px (Menu / Spaces / Work drawers).
 Controls use `--crew-*` sizes in `tokens.css`. Errors show a sentence and
 Retry. `#agentProgress` is live while a run is working. Playwright
-`tests/ui` clicks every control at 390px and 1280px. This line is a
+`tests/ui` clicks every control at 390px and 1280px. First visit to `/app`
+shows a walkthrough preview (Chat & Helpers -> Jobs & Runs -> Approvals) then an
+in-app spotlight tour; replay from How Crew works. This line is a
 pointer, not a CI result. Refs #519 #520 #521 #522 #523.
 
 ## Serving image
