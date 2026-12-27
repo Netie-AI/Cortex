@@ -50,6 +50,13 @@ Parked work is `PARKING_LOT.md` (do not build from it). Live work is GitHub issu
    output of `scripts/handoff.py --write`).
 7. **AI-first answer path** is `CLAUDE.md` section 9. The text lives there once.
    Keyword cascades and word rules stay out. Merge order is `TASK.md`.
+8. **Log it, then fix the cause** (founder, 2026-12-27; Netie `DR-0005`). A bug outside
+   your task is one line in `BUGS.md`, then you carry on. Third open line with one cause,
+   or a cause that came back: one ticket, one fix at the root, with a test or lint that
+   fails without it. Fix at once instead: a bug in your own change, one that blocks you,
+   lost data, or a wrong figure a customer sees. Security holes and customer data never
+   go in the file (this repo is public): tell the founder. Say "pre-existing" only after
+   running the old code and seeing it fail there.
 
 ### Merge-flow comment templates
 
