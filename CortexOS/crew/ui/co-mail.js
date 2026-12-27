@@ -36,14 +36,14 @@
   const top_ = () => { S.wants = null; el.list.querySelector("[data-row]")?.focus(); if (S.rows[0]) go(S.rows[0].id); };
   function seek(v) { if (!S || v === S.q) return; S.q = v; history.replaceState(null, "", "#/mail" + (S.id && !phone() ? "/" + enc(S.id) : "") + where()); drawHead(); const s = S; Co.act(async () => { await readList(); return true; }).then((ok) => { if (!ok) s.wants = null; }); }
   async function more() { if (S.busy || S.rows.length >= S.total) return; S.busy = true; const s = S, me = S.asked; try { const got = await rows(S.rows.length); if (s === S && me === S.asked) { const have = new Set(S.rows.map((r) => r.id)); const add = got.items.filter((r) => !have.has(r.id)); S.rows.push(...add); S.total = got.total; const ul = el.list.querySelector("ul"); if (ul && S.rows.length < S.total) ul.append(...add.map(row)); else drawList(); } } finally { s.busy = false; } }
-  async function readState() { const s = S, was = S.state?.version, got = await api("/mail/state"); if (s !== S) return false; S.state = got; return got.version !== was; }
+  async function readState() { const s = S, was = S?.state?.version; if (!s) return false; const got = await api("/mail/state"); if (s !== S) return false; S.state = got; return got.version !== was; }
 
   /* ---- the list ---- */
   const el = {};
   const isOwn = (id) => String(id).startsWith("draft-");
   const go = (id) => { const next = "#/mail" + (id ? "/" + enc(id) : ""); if (location.hash.split("?")[0] === next) return open(String(id)); if (phone()) location.hash = next + (location.hash.includes("?") ? "?" + location.hash.split("?")[1] : ""); else { history.replaceState(null, "", next + where()); open(String(id)); } };
   const where = () => qs({ in: S.view === "reply" ? "" : S.view, folder: S.folder || "", q: S.q });
-  function pick(view, folder = 0) { S.view = view; S.folder = folder; S.q = ""; el.find.value = ""; picks.clear(); history.replaceState(null, "", "#/mail" + (S.id && !phone() ? "/" + enc(S.id) : "") + where()); drawHead(); el.list.scrollTop = 0; return Co.act(async () => { if (folder) { await readList(); api("/mail/sync", { json: { account_id: S.state.folders.find((f) => f.id === folder)?.account_id, folder_id: folder } }).then(() => S?.folder === folder && readList(true), () => {}); } else await readList(); if (!phone()) first(); }); }
+  function pick(view, folder = 0) { S.view = view; S.folder = folder; S.q = ""; el.find.value = ""; picks.clear(); history.replaceState(null, "", "#/mail" + (S.id && !phone() ? "/" + enc(S.id) : "") + where()); drawHead(); el.list.scrollTop = 0; const s = S, was = S.id; return Co.act(async () => { if (folder) { await readList(); api("/mail/sync", { json: { account_id: S.state.folders.find((f) => f.id === folder)?.account_id, folder_id: folder } }).then(() => S?.folder === folder && readList(true), () => {}); } else await readList(); if (!phone() && S === s && S.id === was) first(); }); }
   const first = () => { if (!S.rows.some((r) => String(r.id) === S.id) && S.rows[0]) go(S.rows[0].id); };
 
   const ticks = (r) => r.draft && !r.warn && !r.open && !r.strange;   /* what may go together with others: a reply with nothing left to decide or to check */
@@ -83,16 +83,16 @@
 
   /* ---- the thread ---- */
   async function open(id) {
-    const s = S; if (S.edit && S.id !== id) await S.edit.flush().catch(() => {}); if (S.id !== id) unused(); S.id = id; S.edit = null; el.root.classList.toggle("is-own", isOwn(id)); document.body.dataset.mail = id ? "open" : ""; el.root.dataset.at = id ? "one" : "list";
+    const s = S; if (S.edit && S.id !== id) { await S.edit.flush(true).catch(() => {}); if (S !== s) return; } if (S.id !== id) unused(S); S.id = id; S.edit = null; el.root.classList.toggle("is-own", isOwn(id)); document.body.dataset.mail = id ? "open" : ""; el.root.dataset.at = id ? "one" : "list";
     el.list.querySelectorAll(".is-on").forEach((x) => { x.classList.remove("is-on"); x.querySelector("a")?.removeAttribute("aria-current"); }); const li = el.list.querySelector(`li[data-id="${CSS.escape(id)}"]`); li?.classList.add("is-on"); li?.querySelector("a")?.setAttribute("aria-current", "true"); li?.scrollIntoView({ block: "nearest" });
     if (!id) { S.t = null; drawNone(); return; }
     const wait = setTimeout(() => { if (S === s && S.id === id) { el.one.replaceChildren(h("div", { class: "ml-in" }, Look.skeleton(4))); el.side.replaceChildren(); } }, 160);
-    try { const t = isOwn(id) ? { own: true, draft: await api("/mail/drafts/" + enc(id.slice(6))) } : await api("/mail/threads/" + enc(id)); if (S !== s || S.id !== id) return; S.t = t; clearTimeout(wait); drawThread(true); }
+    try { const t = isOwn(id) ? { own: true, draft: await api("/mail/drafts/" + enc(id.slice(6))) } : await api("/mail/threads/" + enc(id)); await bring(t); if (S !== s || S.id !== id) return; S.t = t; clearTimeout(wait); drawThread(true); }
     catch (e) { clearTimeout(wait); if (S !== s || S.id !== id) return; S.t = null; el.side.replaceChildren(); el.one.replaceChildren(h("div", { class: "ml-in" }, Co.empty(e.status === 404 ? "This mail is not here any more" : "This mail could not be opened", e.message, btn("Back to the list", () => phone() ? Co.go("mail") : go(""), {})))); return; }
     if (!S.t.own && S.t.messages.some((m) => !m.seen)) setTimeout(() => { if (S === s && S.id === id && !document.hidden) api(`/mail/threads/${enc(id)}/seen`, { json: {} }).then(() => { const r = S.rows.find((x) => String(x.id) === id); if (r) { r.unread = 0; el.list.querySelector(`li[data-id="${CSS.escape(id)}"]`)?.classList.remove("is-new"); } }, () => {}); }, 900);
   }
   /* A new mail nobody wrote anything in is not kept. */
-  function unused() { const d = S?.t?.own && S.t.draft; if (d && d.key && !d.by.startsWith("helper:") && !d.to.length && !d.subject && !d.body.trim() && !d.files.length) api(`/mail/drafts/${d.id}/away`, { method: "POST" }).then(() => S?.view === "drafts" && readList(true), () => {}); }
+  function unused(s) { const d = s?.t?.own && s.t.draft, w = d && Kept.get(d); if (w && (w.subject.trim() || w.body.trim())) return; if (d && d.key && !d.by.startsWith("helper:") && !d.to.length && !d.subject && !d.body.trim() && !d.files.length) api(`/mail/drafts/${d.id}/away`, { method: "POST" }).then(() => { Kept.set(d, null); if (S?.view === "drafts") readList(true); }, () => {}); }
   function drawNone() { el.side.replaceChildren(); el.one.replaceChildren(h("div", { class: "ml-in ml-empty" }, icon("mail"), h("p", {}, S.state?.counts.ready ? `${some(S.state.counts.ready, "reply", "replies")} ready to read and send.` : "Choose a mail to read it."))); }
 
   /* Frames keep their size to what is in them. Nothing in a frame runs: this side looks at it from outside. */
@@ -148,15 +148,15 @@
   const ask = () => Look.dock.open(`About the mail "${S.t.subject}" from ${person(S.t.sender)}: `);
   const menu = () => { const t = S.t, a = t.customer_id; return [{ text: "Write a reply", icon: "edit", key: "R", run: reply }, { text: "Ask Netie about this", icon: "netie", run: ask }, "-", { text: "New task from this", icon: "tasks", run: newTask }, { text: "New deal from this", icon: "deals", run: newDeal }, a ? { text: "Open " + t.customer, icon: "customers", run: () => Co.go("customers/" + enc(a)) } : { text: "Add as a customer", icon: "customers", run: () => tie() }, "-", ...moves()]; };
   const newTask = () => Co.act(() => Co.taskForm(null, { title: S.t.subject.replace(/^(re|fwd?):\s*/i, ""), account_id: S.t.customer_id || undefined, source: "mail" }));
-  const newDeal = () => Co.act(async () => { if (!S.t.customer_id) await tie(); await Co.dealForm(null, { title: S.t.subject.replace(/^(re|fwd?):\s*/i, ""), account_id: S.t.customer_id || undefined }); });
+  const newDeal = () => Co.act(async () => { if (!S.t.customer_id) await tie(); if (S?.t) await Co.dealForm(null, { title: S.t.subject.replace(/^(re|fwd?):\s*/i, ""), account_id: S.t.customer_id || undefined }); });
   const tie = (account_id, name) => Co.act(async () => { const r = await api(`/mail/threads/${enc(S.id)}/customer`, { json: account_id ? { account_id } : { name } }); await Co.accounts(true); Co.said(account_id ? "Tied to " + r.name : r.name + " is a customer now", { text: "Open", run: () => Co.go("customers/" + enc(r.id)) }); await reopen(); await again(); });
   async function done(yes = true) {
-    const id = S.id, i = S.rows.findIndex((r) => String(r.id) === id), next = S.rows[i + 1] || S.rows[i - 1]; if (!S.t || S.t.own) return;
-    await Co.act(async () => { await api(`/mail/threads/${enc(id)}/done`, { json: { yes } }); Co.said(yes ? "Done" : "Back in the list", { text: "Undo", run: async () => { await api(`/mail/threads/${enc(id)}/done`, { json: { yes: !yes } }); await again(); go(id); } }); S.t.done = yes; if (yes && !S.q && !S.folder && S.view !== "all") { if (phone()) Co.go("mail" + where()); else if (next) await open_(next.id); } else drawThread(); await again(); });
+    const s = S, t = S.t, id = S.id, i = S.rows.findIndex((r) => String(r.id) === id), next = S.rows[i + 1] || S.rows[i - 1]; if (!t || t.own) return;
+    await Co.act(async () => { await api(`/mail/threads/${enc(id)}/done`, { json: { yes } }); Co.said(yes ? "Done" : "Back in the list", { text: "Undo", run: async () => { await api(`/mail/threads/${enc(id)}/done`, { json: { yes: !yes } }); if (!S) { Co.said(yes ? "Back in the list" : "Done"); return; } await again(); go(id); } }); t.done = yes; if (S === s && S.t === t) { if (yes && !S.q && !S.folder && S.view !== "all") { if (phone()) Co.go("mail" + where()); else if (next) await open_(next.id); } else drawThread(); } await again(); });
   }
   const open_ = (id) => { history.replaceState(null, "", "#/mail/" + enc(id) + where()); return open(String(id)); };
-  const reopen = async () => { if (!S.id || S.edit) return; const s = S, id = S.id, t = isOwn(id) ? { own: true, draft: await api("/mail/drafts/" + enc(id.slice(6))) } : await api("/mail/threads/" + enc(id)); if (s === S && S.id === id && !S.edit) { S.t = t; drawThread(); } };
-  async function again() { const s = S; await readState(); if (s !== S) return; drawHead(); await readList(true); }
+  const reopen = async () => { if (!S?.id || S.edit) return; const s = S, id = S.id, t = isOwn(id) ? { own: true, draft: await api("/mail/drafts/" + enc(id.slice(6))) } : await api("/mail/threads/" + enc(id)); if (s === S && S.id === id && !S.edit) { S.t = t; drawThread(); } };
+  async function again() { const s = S; if (!s) return; await readState(); if (s !== S) return; drawHead(); await readList(true); }
 
   /* ---- the reply that is ready ---- */
   /* What changes a draft beside the editor goes one after the other: each for the draft as the one before it left it. It is drawn when the last one is
@@ -180,16 +180,17 @@
   /* An address that only a helper brought in. The person looks at it before anything goes there. */
   const strange = (d) => d.strange?.length > 0 && h("div", { class: "ml-unknown ml-strange", role: "note" }, d.strange.map((s) => h("p", {}, h("b", {}, s.address), " New address: nobody here has written to it before. ", `Added by ${Co.who(s.by) || "a helper"} at ${Co.clock(Co.stamp(s.at))}${Co.iso(Co.stamp(s.at)) === Co.iso() ? "" : " on " + Co.niceDay(Co.iso(Co.stamp(s.at)), true)}.`)));
   function card(d) {
-    const byNetie = d.by === "Netie" || String(d.by).startsWith("helper:"), name = d.asks?.some((a) => a.chosen === null) ? "Before you reply" : byNetie ? d.made_by === "rules" ? "A start for your reply" : (d.by === "Netie" ? "Netie" : d.by.slice(7)) + (S.t.own ? " wrote this for you" : " has a reply ready") : S.t.own ? "Your mail" : "Your reply";
-    const send = btn(["Send", icon("send")], (e) => press(e, [d], send), { class: "btn--main", disabled: !!d.stop || !d.key, "data-k": "send", title: d.stop || "Send this (Ctrl Enter)" }), later = h("button", { type: "button", class: "btn btn--main ml-later", "aria-label": "Send later", title: "Send later", "aria-haspopup": "menu", disabled: !!d.stop || !d.key, onclick: (e) => laterMenu(e.currentTarget, (at, ev) => press(ev || e, [d], send, at)) }, icon("clock"));
+    const lost = left(d), byNetie = d.by === "Netie" || String(d.by).startsWith("helper:"), name = d.asks?.some((a) => a.chosen === null) ? "Before you reply" : byNetie ? d.made_by === "rules" ? "A start for your reply" : (d.by === "Netie" ? "Netie" : d.by.slice(7)) + (S.t.own ? " wrote this for you" : " has a reply ready") : changer(d) !== "Somebody" ? `${changer(d)} wrote this` : S.t.own ? "Your mail" : "Your reply";
+    const send = btn(["Send", icon("send")], (e) => press(e, [d], send), { class: "btn--main", disabled: !!d.stop || !d.key || !!lost, "data-k": "send", title: lost?.text || d.stop || "Send this (Ctrl Enter)" }), later = h("button", { type: "button", class: "btn btn--main ml-later", "aria-label": "Send later", title: "Send later", "aria-haspopup": "menu", disabled: !!d.stop || !d.key || !!lost, onclick: (e) => laterMenu(e.currentTarget, (at, ev) => press(ev || e, [d], send, at)) }, icon("clock"));
     return h("article", { class: "ml-card", "aria-label": name },
       h("header", {}, byNetie ? Look.face("ready", { size: 22 }) : pic(d.from[1] ? d.from : ["You", ""]), h("h3", {}, name), d.made_by === "rules" && S.state.model && !S.t.warn?.length && btn("Draft with AI", () => prepare(), { class: "btn--quiet btn--small" })),
       choices(d), gaps(d), strange(d), d.notes.map((n) => h("p", { class: "ml-note" }, n)),
       h("dl", { class: "ml-heads" }, h("div", {}, h("dt", {}, "To"), h("dd", {}, d.to.length ? d.to.map((p, i) => [i > 0 && ", ", h("span", { title: p[1] }, p[0] ? [p[0], " ", h("small", {}, p[1])] : p[1])]) : h("em", {}, "Nobody yet"))), d.cc.length > 0 && h("div", {}, h("dt", {}, "Copy"), h("dd", {}, d.cc.map((p, i) => [i > 0 && ", ", p[0] ? [p[0], " ", h("small", {}, p[1])] : p[1]]))), (S.t.own || d.subject !== "Re: " + S.t.subject && d.subject !== S.t.subject) && h("div", {}, h("dt", {}, "Subject"), h("dd", {}, d.subject || h("em", {}, "No subject")))),
       h("div", { class: "ml-text ml-body", ondblclick: () => write() }, blanky(d)), d.quote && h("details", { class: "ml-older" }, h("summary", {}, "Their mail goes under it"), h("div", { class: "ml-text" }, d.quote)), attached(d),
-      h("footer", {}, d.can_send ? h("span", { class: "ml-send" }, send, later) : [btn("Copy the text", async () => { try { await navigator.clipboard.writeText(d.body); Co.said("Copied"); } catch { Co.said("Select the text and copy it"); } }, { class: "btn--main" }), h("a", { class: "btn", href: `/crew/mail/drafts/${d.id}/eml`, download: "" }, "Download")], btn("Change it", () => write(), { "data-k": "change" }), btn(S.t.own ? "Throw away" : "Not now", () => away(d), { class: "btn--quiet" }), (d.stop || d.warn) && h("p", { class: "ml-stop" }, d.stop || d.warn)), from(d));
+      lost && asking(lost.text, btn(lost.clash ? "Open mine" : "Go on writing", () => write("", true), { class: "btn--small", "data-k": "change" }), btn(lost.clash ? "Throw mine away" : "Throw it away", () => { Kept.set(d, null); drawReply(); }, { class: "btn--small btn--quiet" })),
+      h("footer", {}, d.can_send ? h("span", { class: "ml-send" }, send, later) : [btn("Copy the text", async () => { try { await navigator.clipboard.writeText(d.body); Co.said("Copied"); } catch { Co.said("Select the text and copy it"); } }, { class: "btn--main" }), h("a", { class: "btn", href: `/crew/mail/drafts/${d.id}/eml`, download: "" }, "Download")], !lost && btn("Change it", () => write(), { "data-k": "change" }), btn(S.t.own ? "Throw away" : "Not now", () => away(d), { class: "btn--quiet" }), (d.stop || d.warn) && h("p", { class: "ml-stop" }, d.stop || d.warn)), from(d));
   }
-  const away = (d) => Co.act(async () => { await api(`/mail/drafts/${d.id}/away`, { method: "POST" }); Co.said(S.t.own ? "Thrown away" : "Put away. The mail stays in the list.", { text: "Undo", run: async () => { await api(`/mail/drafts/${d.id}/back`, { method: "POST" }); await again(); go(S.id || "draft-" + d.id); await reopen(); } }); if (S.t.own) { S.id = ""; await again(); if (Co.route().page !== "mail") return; if (phone()) Co.go("mail" + where()); else { history.replaceState(null, "", "#/mail" + where()); open(""); } } else { S.t.draft = null; drawReply(); await again(); } });
+  const away = (d, s = S, t = S.t, id = S.id) => Co.act(async () => { await api(`/mail/drafts/${d.id}/away`, { method: "POST" }); Kept.set(d, null); Co.said(t.own ? "Thrown away" : "Put away. The mail stays in the list.", { text: "Undo", run: async () => { await api(`/mail/drafts/${d.id}/back`, { method: "POST" }); if (!S) { Co.said("Put back"); return; } await again(); go(id); await reopen(); } }); if (!t.own) t.draft = null; if (S !== s || S.t !== t) { await again(); return; } if (t.own) { S.id = ""; await again(); if (Co.route().page !== "mail") return; if (phone()) Co.go("mail" + where()); else { history.replaceState(null, "", "#/mail" + where()); open(""); } } else { drawReply(); await again(); } });
   function laterMenu(at, run) {
     const day = (n, hour) => { const d = new Date(); d.setDate(d.getDate() + n); d.setHours(hour, 0, 0, 0); return d; }, now = new Date(), monday = ((8 - now.getDay()) % 7) || 7;
     const opts = [now.getHours() < 16 && [day(0, 18), "This evening"], [day(1, 8), "Tomorrow morning"], monday > 1 && [day(monday, 8), "Monday morning"]].filter(Boolean);
@@ -198,9 +199,9 @@
 
   /* The one place that sends. e is the press itself; a script cannot make one that is trusted. */
   async function press(e, drafts, button, at) {
-    if (!e?.isTrusted) return null; if (button) button.disabled = true;
-    try { const r = await api("/mail/send", { json: { items: drafts.map((d) => ({ key: d.key, seal: d.seal })), at: at ? at.toISOString() : "" } }); const ok = r.items.filter((x) => x.ok).map((x) => x.send); ok.forEach((s) => follow(s)); const no = r.items.filter((x) => !x.ok);
-      if (drafts.length === 1 && ok[0]) { S.t.send = ok[0]; S.t.draft = null; S.edit = null; if (S.t.own) drawThread(); else drawReply(); }
+    if (!e?.isTrusted) return null; if (button) button.disabled = true; const s = S, t = S.t, own = drafts.length === 1 && t?.draft?.id === drafts[0].id;   /* own: the mail that is open. Another one may be open when the answer comes */
+    try { const r = await api("/mail/send", { json: { items: drafts.map((d) => ({ key: d.key, seal: d.seal })), at: at ? at.toISOString() : "" } }); const ok = r.items.filter((x) => x.ok).map((x) => x.send); ok.forEach(follow); const no = r.items.filter((x) => !x.ok);
+      if (own && ok[0]) { t.send = ok[0]; t.draft = null; if (S === s && S.t === t) { S.edit = null; if (t.own) drawThread(); else drawReply(); } }
       if (at && ok.length) Co.said(`${ok.length === 1 ? "It leaves" : ok.length + " leave"} ${long(at.toISOString())}`, { text: "Undo", run: () => takeBack(ok) }); else if (ok.length) Co.said(ok.length === 1 ? "Sending" : `Sending ${ok.length}`, { text: "Undo", run: () => takeBack(ok) });
       if (no.length) Co.said(`${some(no.length, "mail")} not sent. ${no[0].why}`); again(); return r; }
     catch (x) { Co.said(x.status === 0 ? "Not known if it was asked for: no connection. It is under Drafts and sending when it was." : x.message); if (x.status === 409) await reopen(); return null; }
@@ -209,7 +210,7 @@
   const takeBack = async (sends) => { for (const s of sends) await api(`/mail/sends/${s.id}/undo`, { json: {} }); Co.said(sends.length === 1 ? "Taken back. Nothing was sent." : "Taken back"); await again(); await reopen(); };
   /* Follows one send to its end and says what is true. */
   function follow(s) {
-    if (S.polls.has(s.id)) return; const mine_ = S, look = async () => { if (S !== mine_) return; let now; try { now = await api("/mail/sends/" + s.id); } catch { S.polls.set(s.id, setTimeout(look, 4000)); return; } const here = S.t?.send?.id === s.id; if (here && JSON.stringify(now) !== JSON.stringify(S.t.send)) { S.t.send = now; if (S.t.own) drawThread(); else drawReply(); }
+    if (!S || S.polls.has(s.id)) return; const mine_ = S, look = async () => { if (S !== mine_) return; let now; try { now = await api("/mail/sends/" + s.id); } catch { S.polls.set(s.id, setTimeout(look, 4000)); return; } const here = S.t?.send?.id === s.id; if (here && JSON.stringify(now) !== JSON.stringify(S.t.send)) { S.t.send = now; if (S.t.own) drawThread(); else drawReply(); }
       if (now.state === "waiting" && Co.stamp(now.due) - Date.now() > 60000) { S.polls.delete(s.id); return; }
       if (["waiting", "sending"].includes(now.state) || (now.state === "sent" && !now.in_sent && !now.note)) { S.polls.set(s.id, setTimeout(look, 700)); return; } S.polls.delete(s.id); if (now.state === "sent") Co.said(now.say); else if (now.state !== "undone") Co.said(now.say); await again(); if (S.t && !S.t.own && String(S.t.id) === String(now.thread) && now.state !== "undone") await reopen(); else if (here && S.t?.own && now.state === "failed") await reopen(); };
     S.polls.set(s.id, setTimeout(look, 500));
@@ -218,49 +219,87 @@
     const until = Co.stamp(s.due), soon = until && until - Date.now() < 60000, sure = () => { const x = Look.sheet({ title: "Not in Sent, and not with them?", body: h("p", {}, "Then the text is yours again. Read it and press Send once more. If the first one did arrive after all, they get it twice."), actions: [btn("Leave it", () => x.close()), btn("It was not sent", () => { x.close(); Co.act(async () => { await api(`/mail/sends/${s.id}/not-sent`, { json: {} }); await reopen(); await again(); }); }, { class: "btn--main" })] }); };
     const undo = btn("Undo", () => Co.act(() => takeBack([s])), { class: "btn--small" });
     if (["waiting", "sending"].includes(s.state)) follow(s);
-    const [mark, words, acts] = { waiting: ["clock", soon ? "Sending in a moment" : "Leaves " + long(s.due), [undo]], sending: ["send", "Being sent", []], sent: ["check", s.say, []], failed: ["close", s.say, []], held: ["clock", s.say, []], undone: ["undo", s.say, []], unknown: ["find", s.say, [btn("Look in Sent", (e) => { e.target.disabled = true; Co.act(async () => { S.t.send = await api(`/mail/sends/${s.id}/look`, { json: {} }); drawReply(); again(); }); }, { class: "btn--small btn--main" }), btn("It was not sent", sure, { class: "btn--small" })]] }[s.state];
+    const [mark, words, acts] = { waiting: ["clock", soon ? "Sending in a moment" : "Leaves " + long(s.due), [undo]], sending: ["send", "Being sent", []], sent: ["check", s.say, []], failed: ["close", s.say, []], held: ["clock", s.say, []], undone: ["undo", s.say, []], unknown: ["find", s.say, [btn("Look in Sent", (e) => { e.target.disabled = true; const t = S.t; Co.act(async () => { t.send = await api(`/mail/sends/${s.id}/look`, { json: {} }); if (S?.t === t) drawReply(); again(); }); }, { class: "btn--small btn--main" }), btn("It was not sent", sure, { class: "btn--small" })]] }[s.state];
     return h("div", { class: "ml-sent is-" + s.state, role: "status" }, icon(mark), h("p", {}, words), acts);
   }
 
   /* ---- writing ---- */
   let addresses = null;
   async function book() { if (addresses) return addresses; const [a, p] = await Promise.all([Co.accounts().catch(() => []), Co.list("people").catch(() => [])]), out = new Map(); for (const x of p) if (x.email) out.set(x.email.toLowerCase(), `${x.name} <${x.email}>`); for (const x of a) if (x.email && !out.has(x.email.toLowerCase())) out.set(x.email.toLowerCase(), `${x.name} <${x.email}>`); addresses = [...out.values()]; setTimeout(() => { addresses = null; }, 60000); return addresses; }
-  const split = (v) => v.split(/[;,](?=(?:[^"]*"[^"]*")*[^"]*$)/).map((x) => x.trim()).filter(Boolean);
-  async function write(blank) { const t = S.t; while (t && turns.get(t)) await turns.get(t); if (S?.t === t && !S.edit) pen(blank); }
-  function pen(blank) {
-    const t = S.t, d = t.draft; if (!d || !d.key) return; const id = "ml" + d.id; let dirty = false, timer = 0, going = null;
+  const split = (v) => v.split(/[;,](?=(?:[^"]*"[^"]*")*[^"]*$)/).map((x) => x.trim()).filter(Boolean), ADDRESS = /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$|<[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+>$/, odd = (w) => [...split(w.to), ...split(w.cc)].filter((x) => !ADDRESS.test(x));
+
+  /* What is typed is kept in this browser until the server has it: an address may be half written, the line may be gone, somebody else may write the same
+     mail, or the page is shut. It is saved when the mail is opened again. What somebody else changed meanwhile is asked about, and never written over. */
+  const Kept = {
+    get(d) { try { return d?.key ? JSON.parse(Co.say.Drafts.get("mail/" + d.id) || "null") : null; } catch { return null; } },
+    set(d, w) { Co.say.Drafts.set("mail/" + d.id, w ? JSON.stringify({ to: w.to, cc: w.cc, subject: w.subject, body: w.body, v: d.version }) : ""); },
+  };
+  const good = (v) => split(v).every((x) => ADDRESS.test(x)), given = (w, all) => ({ ...Object.fromEntries(["to", "cc"].filter((k) => all || good(w[k])).map((k) => [k, split(w[k])])), subject: w.subject, body: w.body });
+  /* The mail as the server has it says the same. An address that is not finished does not count. */
+  const same = (d, w) => d.body.trim() === w.body.replace(/\r\n?/g, "\n").trim() && d.subject === w.subject.trim() && ["to", "cc"].every((k) => !good(w[k]) || JSON.stringify(d[k].map((p) => p[1])) === JSON.stringify(split(w[k]).map((v) => (/<([^<>]+)>\s*$/.exec(v) || [0, v])[1].trim())));
+  const changer = (d) => { const n = Co.who(d.by); return !n || n === "You" || n === Co.access?.name ? "Somebody" : n; };
+  function left(d) {
+    const w = Kept.get(d); if (!w) return null; if (same(d, w)) return odd(w).length ? { text: `An address is not finished, so it is not on this mail yet: ${odd(w).join(", ")}` } : null;
+    return w.v === d.version ? { text: "What you wrote last is not saved yet." } : { clash: true, text: `${changer(d)} changed this mail while you were writing. Your words are kept.` };
+  }
+  async function bring(t) {
+    const d = t.draft, w = Kept.get(d); if (!w || (w.v !== d.version && !same(d, w))) return;
+    if (!same(d, w)) try { t.draft = await api("/mail/drafts/" + d.id, { method: "PATCH", json: { version: d.version, ...given(w) } }); } catch { return; /* it says so on the card */ }
+    Kept.set(t.draft, odd(w).length ? w : null);
+  }
+  const asking = (text, ...acts) => h("div", { class: "ml-note ml-clash", role: "status" }, h("p", {}, text), h("span", {}, acts));
+
+  /* mine: with the words that are kept here, also when the mail was changed since */
+  async function write(blank, mine) { const t = S.t; while (t && turns.get(t)) await turns.get(t); if (S?.t === t && !S.edit) pen(blank, mine); }
+  function pen(blank, mine) {
+    const t = S.t, d = t.draft; if (!d || !d.key) return; const id = "ml" + d.id, w0 = Kept.get(d), had = w0 && (mine || w0.v === d.version || same(d, w0)) ? w0 : null; let dirty = false, owed = !!had && odd(had).length > 0, timer = 0, going = null, other = null;
     const input = (name, label, value, more = {}) => { const i = h("input", { class: "ml-in1", "aria-label": label, value, list: more.book ? id + "book" : null, autocomplete: "off", spellcheck: "false", oninput: mark, ...more.at }); i.name = name; return i; };
-    const to = input("to", "To", d.to.map(written).join(", "), { book: 1 }), cc = input("cc", "Copy", d.cc.map(written).join(", "), { book: 1 }), subject = input("subject", "Subject", d.subject, { at: { maxlength: 300 } });
+    const to = input("to", "To", had ? had.to : d.to.map(written).join(", "), { book: 1 }), cc = input("cc", "Copy", had ? had.cc : d.cc.map(written).join(", "), { book: 1 }), subject = input("subject", "Subject", had ? had.subject : d.subject, { at: { maxlength: 300 } });
     const text = h("textarea", { class: "ml-area", "data-snips": true, "aria-label": "Your mail", spellcheck: "true", oninput: () => { grow(); mark(); } }), grow = () => { const y = el.one.scrollTop; text.style.height = "auto"; text.style.height = text.scrollHeight + 2 + "px"; el.one.scrollTop = y; };
-    text.value = d.body; const said = h("span", { class: "ml-saved mute", role: "status" }), stop = h("p", { class: "ml-stop" }), list = h("datalist", { id: id + "book" }), filesAt = h("div"); book().then((xs) => list.replaceChildren(...xs.slice(0, 500).map((x) => h("option", { value: x }))));
+    text.value = had ? had.body : d.body; const said = h("span", { class: "ml-saved mute", role: "status" }), stop = h("p", { class: "ml-stop" }), list = h("datalist", { id: id + "book" }), filesAt = h("div"), clashAt = h("div"); book().then((xs) => list.replaceChildren(...xs.slice(0, 500).map((x) => h("option", { value: x }))));
     const send = btn(["Send", icon("send")], (e) => sendNow(e), { class: "btn--main", title: "Send this (Ctrl Enter)" });
     const late = h("button", { type: "button", class: "btn btn--main ml-later", "aria-label": "Send later", title: "Send later", "aria-haspopup": "menu", onclick: (e) => laterMenu(e.currentTarget, (at, ev) => sendNow(ev || e, at)) }, icon("clock"));
-    const put = () => { const x = S.t.draft; stop.textContent = x.stop || x.warn; send.disabled = late.disabled = !!x.stop; filesAt.replaceChildren(...[attached(x, (f) => Co.act(async () => { await flush(); await save({ files: x.files.filter((y) => y !== f) }); }))].filter(Boolean)); quote.hidden = !x.quote; };
-    function mark() { dirty = true; said.textContent = ""; clearTimeout(timer); timer = setTimeout(() => [...split(to.value), ...split(cc.value)].every((x) => /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$|<[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+>$/.test(x)) && flush().catch((x) => { said.textContent = x.message; }), 600); }
-    async function save(change) { const x = S.t.draft; S.t.draft = await api("/mail/drafts/" + x.id, { method: "PATCH", json: { version: x.version, ...change } }); put(); }
-    /* What is on screen is saved first; the key that comes back is for exactly that. */
-    async function flush() { clearTimeout(timer); while (going) await going; if (!dirty) return; dirty = false; const sent = { to: split(to.value), cc: split(cc.value), subject: subject.value, body: text.value }; going = save(sent).then(() => { said.textContent = "Saved"; }, (x) => { dirty = true; throw x; }).finally(() => { going = null; }); await going; }
+    const me = { flush }, here = () => S?.edit === me, over = () => { S.edit = null; if (t.own) drawThread(); else drawReply(); };
+    const put = () => { const x = t.draft; stop.textContent = x.stop || x.warn; send.disabled = late.disabled = !!x.stop || !!other; filesAt.replaceChildren(...[attached(x, (f) => Co.act(async () => { await flush(); await save({ files: x.files.filter((y) => y !== f) }); }))].filter(Boolean)); quote.hidden = !x.quote; };
+    const now = () => ({ to: to.value, cc: cc.value, subject: subject.value, body: text.value }), soon = (ms) => { clearTimeout(timer); timer = setTimeout(() => { if (here()) flush(true).catch(() => {}); }, ms); };
+    function mark() { dirty = true; Kept.set(t.draft, now()); said.textContent = ""; soon(600); }
+    async function save(change, more) { const x = t.draft; t.draft = await api("/mail/drafts/" + x.id, { method: "PATCH", json: { version: x.version, ...change }, ...more }); put(); }
+    /* Somebody else changed the same mail. When it says what stands here, it was this page, and only the answer was lost. */
+    async function meet(x, w) {
+      if (x.status !== 409) throw x; const got = await api("/mail/drafts/" + t.draft.id); if (same(got, w)) { t.draft = got; put(); return; } if (!got.key) throw x;
+      other = got; put(); clashAt.replaceChildren(asking(`${changer(got)} changed this mail while you were writing.`, btn("Keep mine", () => { t.draft = other; other = null; clashAt.replaceChildren(); mark(); put(); text.focus({ preventScroll: true }); soon(0); }, { class: "btn--small" }), btn("See theirs", theirs, { class: "btn--small btn--quiet" }))); throw new Co.Fail("somebody else changed this mail", 422);
+    }
+    const theirs = () => { t.draft = other; over(); };
+    /* What is on screen is saved first; the key that comes back is for exactly that. part: an address that is not finished waits, and the rest is saved. last: the page goes away. */
+    async function flush(part, last) {
+      clearTimeout(timer); while (going) await going; if (other) { if (part) return; throw new Co.Fail("Say first which text it is to be.", 422); } if (!dirty && (part || !owed)) return;
+      const w = now(), json = given(w, !part), half = odd(w).length > 0; dirty = false;
+      going = save(json, last && JSON.stringify(json).length < 20000 ? { keepalive: true } : null).catch((x) => meet(x, w)).then(() => { owed = half; Kept.set(t.draft, dirty ? now() : half ? w : null); said.textContent = half ? "The rest is saved. An address is not finished." : "Saved"; },
+        (x) => { dirty = true; if (!x.status || x.status >= 500) { said.textContent = "No connection. Your words are kept on this device."; soon(3000); } else if (!other) said.textContent = x.message; throw x; }).finally(() => { going = null; });
+      await going;
+    }
     async function sendNow(e, at) {
       if (!e?.isTrusted) return; send.disabled = true;
-      try { await flush(); } catch (x) { Co.said("Not sent. " + x.message); send.disabled = false; return; } const x = S.t.draft;
-      if (x.body.trim() !== text.value.replace(/\r\n?/g, "\n").trim() || x.subject !== subject.value.trim() || JSON.stringify(x.to.map((p) => p[1])) !== JSON.stringify(split(to.value).map((v) => (/<([^<>]+)>\s*$/.exec(v) || [0, v])[1].trim()))) { S.edit = null; drawReply(); Co.said("Some letters were changed when this was saved. Read it once more, then press Send."); return; }
+      try { await flush(); } catch (x) { Co.said("Not sent. " + (other ? "Somebody else changed this mail." : x.message)); send.disabled = !!other; return; } if (!here()) return; const x = t.draft;
+      if (!same(x, now())) { over(); Co.said("Some letters were changed when this was saved. Read it once more, then press Send."); return; }
       if (x.stop) { put(); return; } await press(e, [x], send, at);
     }
-    const drop = async (fs) => { for (const f of fs) await Co.act(async () => { await flush(); const x = S.t.draft; said.textContent = `Adding ${f.name}`; S.t.draft = await api(`/mail/drafts/${x.id}/file${qs({ filename: f.name, version: x.version })}`, { method: "POST", body: f, headers: { "content-type": f.type || "application/octet-stream" } }); said.textContent = ""; put(); }); };
+    const drop = async (fs) => { for (const f of fs) await Co.act(async () => { await flush(); const x = t.draft; said.textContent = `Adding ${f.name}`; t.draft = await api(`/mail/drafts/${x.id}/file${qs({ filename: f.name, version: x.version })}`, { method: "POST", body: f, headers: { "content-type": f.type || "application/octet-stream" } }); said.textContent = ""; put(); }); };
     const pickFile = h("input", { type: "file", multiple: true, hidden: true, onchange: (e) => { drop([...e.target.files]); e.target.value = ""; } });
-    const made = async (e) => { const at = e.currentTarget, fs = Co.rows(await api("/outputs/files").catch(() => []), "files").slice(0, 30); Look.menu(at, [{ text: "From this computer", icon: "setup", run: () => pickFile.click() }, fs.length > 0 && "-", ...fs.map((f) => ({ text: f.name, icon: "file", run: () => Co.act(async () => { await flush(); const x = S.t.draft; S.t.draft = await api(`/mail/drafts/${x.id}/made`, { json: { file_id: f.id, version: x.version } }); put(); }) }))], { title: "Add a file" }); };
+    const made = async (e) => { const at = e.currentTarget, fs = Co.rows(await api("/outputs/files").catch(() => []), "files").slice(0, 30); Look.menu(at, [{ text: "From this computer", icon: "setup", run: () => pickFile.click() }, fs.length > 0 && "-", ...fs.map((f) => ({ text: f.name, icon: "file", run: () => Co.act(async () => { await flush(); const x = t.draft; t.draft = await api(`/mail/drafts/${x.id}/made`, { json: { file_id: f.id, version: x.version } }); put(); }) }))], { title: "Add a file" }); };
     const words = h("input", { class: "ml-in1", "aria-label": "Tell Netie what to change", placeholder: "Tell Netie what to change, such as: shorter, or add that parking is free", maxlength: 1000, onkeydown: (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); tell(); } } });
-    const tell = () => { const w = words.value.trim(); if (!w) return; const back = Co.sent(words); Co.act(async () => { box.classList.add("is-busy"); try { await flush(); const x = S.t.draft; S.t.draft = await api(`/mail/drafts/${x.id}/rewrite`, { json: { version: x.version, words: w } }); text.value = S.t.draft.body; said.textContent = "Changed. Read it before you send it."; grow(); put(); } catch (x) { back(); throw x; } finally { box.classList.remove("is-busy"); } }); };
+    const tell = () => { const w = words.value.trim(); if (!w) return; const back = Co.sent(words); Co.act(async () => { box.classList.add("is-busy"); try { await flush(); const x = t.draft; t.draft = await api(`/mail/drafts/${x.id}/rewrite`, { json: { version: x.version, words: w } }); text.value = t.draft.body; said.textContent = "Changed. Read it before you send it."; grow(); put(); } catch (x) { back(); throw x; } finally { box.classList.remove("is-busy"); } }); };
     const quote = h("details", { class: "ml-older" }, h("summary", {}, "Their mail goes under it"), h("div", { class: "ml-text" }, d.quote), btn("Leave it out", () => Co.act(async () => { await flush(); await save({ quote: "" }); }), { class: "btn--small" }));
-    const shut = () => Co.act(async () => { await flush(); S.edit = null; if (S.t.own) drawThread(); else drawReply(); el.card.querySelector("[data-k=change]")?.focus({ preventScroll: true }); });
+    const shut = () => Co.act(async () => { if (other) { theirs(); return; } await flush(); if (!here()) return; over(); el.card.querySelector("[data-k=change]")?.focus({ preventScroll: true }); });
     const line = (label, i) => h("label", { class: "ml-line" }, h("span", {}, label), i);
     const box = h("article", { class: "ml-card ml-card--edit", "aria-label": "Your mail", onkeydown: (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendNow(e); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); shut(); } }, ondragover: (e) => { e.preventDefault(); }, ondrop: (e) => { e.preventDefault(); drop([...e.dataTransfer.files]); } },
-      gaps(d), line("To", to), line("Copy", cc), line("Subject", subject), list, text, quote, filesAt, S.state.model && !t.own && h("div", { class: "ml-tell" }, Look.face("still", { size: 20 }), words, h("button", { type: "button", class: "icon", "aria-label": "Change it", onclick: tell }, icon("send"))),
+      gaps(d), line("To", to), line("Copy", cc), line("Subject", subject), list, text, quote, filesAt, S.state.model && !t.own && h("div", { class: "ml-tell" }, Look.face("still", { size: 20 }), words, h("button", { type: "button", class: "icon", "aria-label": "Change it", onclick: tell }, icon("send"))), clashAt,
       h("footer", {}, h("span", { class: "ml-send" }, send, late), h("button", { type: "button", class: "icon", "aria-label": "Add a file", title: "Add a file", "aria-haspopup": "menu", onclick: made }, clip()), pickFile, btn("Close", shut, { class: "btn--quiet" }), said, stop));
-    S.edit = { flush }; el.card.replaceChildren(box); put(); grow(); box.scrollIntoView({ block: "nearest" });
+    S.edit = me; el.card.replaceChildren(box); put(); grow(); box.scrollIntoView({ block: "nearest" }); if (had && !same(d, had)) mark();
+    if (owed) { (good(to.value) ? cc : to).focus(); return; }
     if (blank) { const i = text.value.indexOf(blank); text.focus(); text.setSelectionRange(i, i + blank.length); } else if (!d.to.length) to.focus(); else { text.focus({ preventScroll: true }); const i = d.blanks.map((b) => text.value.indexOf(b)).find((x) => x >= 0); if (i >= 0) text.setSelectionRange(i, i + d.blanks[0].length); else text.setSelectionRange(0, 0); }
   }
-  const compose = () => Co.act(async () => { const d = await api("/mail/drafts", { json: {} }); if (Co.route().page !== "mail") return; if (phone()) { S.fresh = "draft-" + d.id; Co.go("mail/draft-" + d.id); return; } history.replaceState(null, "", "#/mail/draft-" + d.id + where()); await open("draft-" + d.id); write(); again(); });
+  const compose = () => Co.act(async () => { const s = S, was = S.id, d = await api("/mail/drafts", { json: {} }); if (S !== s || S.id !== was) { await api(`/mail/drafts/${d.id}/away`, { method: "POST" }); return; } if (phone()) { S.fresh = "draft-" + d.id; Co.go("mail/draft-" + d.id); return; } history.replaceState(null, "", "#/mail/draft-" + d.id + where()); await open("draft-" + d.id); write(); again(); });
   function drawOwn() {
     const d = S.t.draft, back = h("button", { type: "button", class: "icon ml-back", "aria-label": "Back to the list", onclick: () => Co.go("mail" + where()) }, icon("back")); el.card = h("div", { class: "ml-reply" }); el.jump = h("i");
     el.one.append(h("header", { class: "ml-top" }, back, h("div", {}, h("h2", {}, d.subject || "New mail"), h("p", { class: "ml-why" }, d.by.startsWith("helper:") ? `${d.by.slice(7)} wrote this for you` : "A mail you started"))), h("div", { class: "ml-in ml-in--own" }, el.card)); el.side.replaceChildren(); el.root.classList.remove("is-side"); drawReply(); if (S.fresh === S.id) { S.fresh = ""; write(); }
@@ -268,7 +307,7 @@
 
   /* ---- several at once: the exact mails, one press for the ones ticked ---- */
   async function review(ids) {
-    const drafts = (await Promise.all(ids.map((id) => api("/mail/threads/" + enc(id)).then((t) => t.draft && { ...t.draft, about: t.subject }, () => null)))).filter((d) => d && d.key && !(d.asks || []).some((a) => a.chosen === null)); if (!drafts.length) { Co.said("None of these has a reply to send"); return; }
+    const was = S, drafts = (await Promise.all(ids.map((id) => api("/mail/threads/" + enc(id)).then((t) => t.draft && { ...t.draft, stop: t.draft.stop || left(t.draft)?.text || "", about: t.subject }, () => null)))).filter((d) => d && d.key && !(d.asks || []).some((a) => a.chosen === null)); if (S !== was) return; if (!drafts.length) { Co.said("None of these has a reply to send"); return; }
     const ticks = drafts.map((d) => h("input", { type: "checkbox", class: "check", checked: !d.stop && !d.warn, disabled: !!d.stop, "aria-label": "Send to " + people(d.to), onchange: () => count() })), sendAll = btn("Send", (e) => { const chosen = drafts.filter((_, i) => ticks[i].checked); s.close(); press(e, chosen).then(() => picks.clear()); }, { class: "btn--main" });
     const count = () => { const n = ticks.filter((t) => t.checked).length; sendAll.textContent = n ? "Send " + (n === 1 ? "1 mail" : n + " mails") : "Nothing ticked"; sendAll.disabled = !n; };
     const s = Look.sheet({ title: "Read these before they go", wide: true, body: [h("p", { class: "mute" }, "This is exactly what is sent. Untick what should wait."), h("ol", { class: "ml-review" }, drafts.map((d, i) => h("li", {}, ticks[i], h("div", {}, h("b", {}, d.to.map(written).join(", ") || "Nobody yet"), d.cc.length > 0 && h("small", {}, "Copy to " + d.cc.map(written).join(", ")), h("p", {}, d.subject), (d.stop || d.warn) && h("p", { class: "ml-stop" }, d.stop || d.warn), h("div", { class: "ml-text" }, d.body), d.quote && h("details", { class: "ml-older" }, h("summary", {}, "Their mail goes under it"), h("div", { class: "ml-text" }, d.quote)), attached(d)))))], actions: [btn("Close", () => s.close()), sendAll] }); count();
@@ -315,7 +354,7 @@
   }
   function connect(account) { const f = form(account), s = Look.sheet({ title: account ? "New password for " + account.address : "Connect a mailbox", body: f }); f.addEventListener("made", async (e) => { s.close(); Co.said(e.detail.address + " is connected. Reading it now."); await again(); if (el.root?.classList.contains("is-bare")) Co.refresh(); }); s.el.querySelector(account ? "[name=password]" : "[name=address]").focus(); }
   function leave(a) { const all = h("input", { type: "checkbox", class: "check" }), s = Look.sheet({ title: "Disconnect " + a.address + "?", body: [h("p", {}, "The password is taken out of the vault, and nothing new is read. Your mailbox itself is not changed."), h("label", { class: "ml-tick" }, all, "Also take the mails read so far off this computer")], actions: [btn("Cancel", () => s.close()), btn("Disconnect", () => { s.close(); Co.act(async () => { const r = await api(`/mail/accounts/${a.id}${all.checked ? "?mails=true" : ""}`, { method: "DELETE" }); Co.said(r.vault_cleared ? "Disconnected" : "Disconnected, but the vault did not answer. Take the password out on the Vault page."); await Co.refresh(); }); }, { class: "btn--bad" })] }); }
-  const addFiles = (fs) => Co.act(async () => { let last = null; for (const f of fs) { Co.said("Reading " + f.name); last = await api("/mail/files" + qs({ filename: f.name }), { method: "POST", body: f, headers: { "content-type": "application/octet-stream" } }); Co.said(`${f.name}: ${some(last.mails, "mail")}, ${last.new} new${last.not_read ? `, ${last.not_read} could not be read` : ""}`); } if (last) { await readState(); S.view = "all"; if (Co.address("mail" + (last.thread ? "/" + last.thread : "") + "?in=all")) await Co.refresh(); } });
+  const addFiles = (fs) => Co.act(async () => { let last = null; for (const f of fs) { Co.said("Reading " + f.name); last = await api("/mail/files" + qs({ filename: f.name }), { method: "POST", body: f, headers: { "content-type": "application/octet-stream" } }); Co.said(`${f.name}: ${some(last.mails, "mail")}, ${last.new} new${last.not_read ? `, ${last.not_read} could not be read` : ""}`); } if (last && S) { await readState(); if (!S) return; S.view = "all"; if (Co.address("mail" + (last.thread ? "/" + last.thread : "") + "?in=all")) await Co.refresh(); } });
   const dropper = (node) => { node.addEventListener("dragover", (e) => { if ([...(e.dataTransfer?.items || [])].some((i) => i.kind === "file")) { e.preventDefault(); node.classList.add("is-over"); } }); node.addEventListener("dragleave", (e) => { if (!node.contains(e.relatedTarget)) node.classList.remove("is-over"); }); node.addEventListener("drop", (e) => { node.classList.remove("is-over"); if (e.defaultPrevented) return; const fs = [...(e.dataTransfer?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } }); return node; };
   function welcome() {
     const f = form(); f.addEventListener("made", (e) => { Co.said(e.detail.address + " is connected. Reading it now."); Co.refresh(); });
@@ -339,22 +378,24 @@
   }
   let clock = 0;
   async function tick() { if (!S || document.hidden || Co.route().page !== "mail") return; const s = S; try { if (await readState()) { if (s !== S) return; if (!el.list) { if (S.state.accounts.length) Co.refresh(); return; } drawHead(); await readList(true); if (S.id && !S.edit && S.t && !S.t.own && !document.querySelector("dialog[open]")) { const t = await api("/mail/threads/" + enc(S.id)); if (s === S && String(t.id) === S.id && !S.edit) { const plain = (x) => JSON.stringify({ ...x, draft: x.draft && { ...x.draft, key: "" } }); if (plain(t) !== plain(S.t)) { S.t = t; drawThread(); } } } } } catch { /* the bar says offline */ } }
-  function end() { clearInterval(clock); S?.polls.forEach((x) => clearTimeout(x)); S?.edit?.flush().catch(() => {}); unused(); picks.end(); seen?.disconnect(); S = null; document.body.dataset.mail = ""; }
+  function end() { const s = S; clearInterval(clock); s?.polls.forEach((x) => clearTimeout(x)); Promise.resolve(s?.edit?.flush(true)).catch(() => {}).then(() => unused(s)); picks.end(); seen?.disconnect(); S = null; document.body.dataset.mail = ""; }
   addEventListener("hashchange", () => { if (S && Co.route().page !== "mail") end(); });
-  addEventListener("beforeunload", (e) => { if (S?.edit && el.card?.querySelector(".ml-saved")?.textContent === "") S.edit.flush().catch(() => {}); });
+  /* A phone says only that the page is not seen any more, not that it is shut. What was typed last goes out with it. */
+  const last = () => { S?.edit?.flush(true, true).catch(() => {}); };
+  addEventListener("pagehide", last); document.addEventListener("visibilitychange", () => { if (document.hidden) last(); });
 
   async function show(r) { const v = r.q.get("in") || "reply"; S.view = NAMES[v] ? v : "reply"; S.folder = Number(r.q.get("folder")) || 0; S.q = r.q.get("q") || ""; if (el.find && document.activeElement !== el.find) el.find.value = S.q; if (el.list) drawHead(); }
   Co.page("mail", { title: "Mail", icon: "mail",
     async render(inner, r) {
       end(); const s = S = fresh(); S.state = await api("/mail/state"); if (S !== s) return; if (!build(inner)) return; await show(r); clock = setInterval(tick, 6000);
       drawHead(); await readList(); if (S !== s) return;
-      if (S.view === "reply" && !S.q && !S.folder && !S.rows.length && !r.q.get("in") && !S.state.counts.reply && S.state.counts.info + S.state.counts.waiting + S.state.counts.news > 0) { S.view = "all"; drawHead(); await readList(); }
+      if (S.view === "reply" && !S.q && !S.folder && !S.rows.length && !r.q.get("in") && !S.state.counts.reply && S.state.counts.info + S.state.counts.waiting + S.state.counts.news > 0) { S.view = "all"; drawHead(); await readList(); if (S !== s) return; }
       if (r.id) await open(r.id); else if (!phone() && S.rows[0]) await open_(S.rows[0].id); else drawNone();
     },
     async update(r, changed) {
       /* The first mailbox came, or the last one went: another page altogether, so it is drawn anew. */
       const s = S; if (s && changed) { await readState(); if (s !== S) return; } if (!S || !el.list || !S.state.accounts.length) { const inner = document.querySelector("#page .page--mail"); if (!inner) return; inner.replaceChildren(); await this.render(inner, r); return; }
-      if (changed) drawHead(); const was = where(); await show(r); if (changed || where() !== was) await readList(); if (r.id !== S.id) await open(r.id); },
+      if (changed) drawHead(); const was = where(); await show(r); if (changed || where() !== was) { const at = S; await readList(); if (at !== S) return; } if (r.id !== S.id) await open(r.id); },
     keys(e) {
       if (!S || !el.list) return false; const k = e.key.toLowerCase(), i = S.rows.findIndex((r) => String(r.id) === S.id), to = (n) => { const x = S.rows[Math.max(0, Math.min(S.rows.length - 1, n))]; if (x && String(x.id) !== S.id) { go(x.id); if (n > S.rows.length - 8) more(); } return true; };
       if (e.shiftKey && k !== "x") return false;

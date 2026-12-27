@@ -255,6 +255,212 @@ def test_nothing_shuts_an_open_editor_but_the_person(site: Site) -> None:
     page.wait_for_selector(".ml-body >> text=Good news.")
 
 
+VISIT, CHAIRS = "Visit next Tuesday", "Office chairs for the new floor"
+
+
+def begin(page: Any) -> None:
+    """Open the reply to Priya, with her question answered, and stand at its beginning."""
+    turn_to(page, "Priya Nair", VISIT)
+    choose(page, "Yes, 30 Dec 10:30")
+    page.wait_for_selector("[data-k=send]:not(:disabled)")
+    page.click("[data-k=change]")
+    page.click(".ml-area")
+    page.keyboard.press("Control+Home")
+
+
+def saved(site: Site, words: str, where: str = "t.subject = ?", what: Any = VISIT) -> dict[str, Any]:
+    """The draft as the server has it, as soon as it holds these words."""
+    for _ in range(60):
+        row = site.world.here.store.row(f"SELECT d.* FROM drafts d LEFT JOIN threads t ON t.id = d.thread_id WHERE {where} ORDER BY d.id DESC", (what,))
+        if row is not None and words in row["body"]:
+            return dict(row)
+        time.sleep(0.1)
+    raise AssertionError(f"never saved: {words!r}; there is {row and row['body']!r}")
+
+
+def test_a_half_written_address_does_not_hold_the_words_back(site: Site) -> None:
+    """Nothing was saved while an address was half written. Whoever then opened another mail lost the words, and nothing said so."""
+    page = site.open()
+    begin(page)
+    page.keyboard.type("The gate is on the left. ")
+    page.fill("[aria-label=Copy]", "aida")
+    draft = saved(site, "The gate is on the left.")
+    assert draft["cc_people"] == "[]"
+    page.wait_for_selector(".ml-saved >> text=An address is not finished")
+    page.click(".ml-area")
+    page.keyboard.press("Control+Home")
+    page.keyboard.type("Ring twice. ")
+    turn_to(page, "Mei Lim", CHAIRS)  # before the pause in typing is over
+    turn_to(page, "Priya Nair", VISIT)
+    page.wait_for_selector(".ml-body >> text=Ring twice. The gate is on the left.")
+    page.click("[data-k=change]")
+    assert page.locator("[aria-label=Copy]").input_value() == "aida"  # the half address is not lost either
+    page.click(".ml-card--edit button:text-is('Close')")
+    page.wait_for_selector(".said >> text=is not an email address")  # to close it here is to say it is right, so it is said that it is not
+    page.fill("[aria-label=Copy]", "aida@tembusu.example")
+    page.click(".ml-card--edit button:text-is('Close')")
+    page.wait_for_selector(".ml-heads >> text=aida@tembusu.example")
+    until(page, "localStorage.getItem('netie:drafts') === null")  # what the server has is not kept here as well
+
+
+def test_a_new_mail_with_half_an_address_is_not_thrown_away(site: Site) -> None:
+    """Somebody types a name first, then the whole mail, and goes to another page. The server had seen no word of it, so it was put away as a mail that
+    nobody had written anything in."""
+    page = site.open()
+    page.click("[aria-label='New mail']")
+    page.wait_for_selector(".ml-area")
+    page.fill("[aria-label=To]", "Mei")
+    page.fill("[aria-label=Subject]", "Visit in January")
+    page.fill(".ml-area", "Hi Mei,\n\nWe come on the 12th.")
+    page.evaluate("location.hash = '#/customers'")
+    draft = saved(site, "We come on the 12th.", "d.subject = ?", "Visit in January")
+    page.wait_for_timeout(500)
+    assert site.world.here.store.row("SELECT state FROM drafts WHERE id = ?", (draft["id"],))["state"] == "ready"
+    page.evaluate("location.hash = '#/mail?in=drafts'")
+    page.click(".ml-row >> text=Visit in January")
+    page.wait_for_selector(".ml-body >> text=We come on the 12th.")
+    page.click("[data-k=change]")
+    assert page.locator("[aria-label=To]").input_value() == "Mei"
+
+
+def test_words_written_without_a_line_are_saved_when_it_is_back(site: Site) -> None:
+    page = site.open()
+    begin(page)
+    page.context.set_offline(True)
+    page.keyboard.type("We are at gate 3. ")
+    page.wait_for_selector(".ml-saved >> text=kept on this device")
+    page.context.set_offline(False)
+    saved(site, "We are at gate 3.")
+    page.wait_for_selector(".ml-saved >> text=Saved")
+    page.context.set_offline(True)
+    page.keyboard.type("Bring a helmet. ")
+    page.goto("about:blank")  # the app is shut while there is no line
+    page.context.set_offline(False)
+    page.goto(f"{site.base}/app#/mail")
+    turn_to(page, "Priya Nair", VISIT)
+    page.wait_for_selector(".ml-body >> text=We are at gate 3. Bring a helmet.")
+    saved(site, "We are at gate 3. Bring a helmet.")
+
+
+def test_two_who_write_the_same_reply_both_keep_their_words(site: Site) -> None:
+    """A mailbox is shared. The one who was second could save nothing from then on, was told so in a small line, and lost all of it when the mail was left."""
+    page = site.open()
+    begin(page)
+    page.keyboard.type("Mine one. ")
+    draft = saved(site, "Mine one.")
+    site.world.here.change_draft(draft["id"], draft["version"], {"body": "Theirs is better."}, "Bo Chen")
+    page.keyboard.type("Mine two. ")
+    page.wait_for_selector(".ml-clash >> text=Bo Chen changed this mail")
+    assert page.locator(".ml-area").input_value().startswith("Mine one. Mine two. ")
+    assert page.locator(".ml-card--edit footer .btn--main").first.is_disabled()  # nothing goes out before it is clear which one
+    turn_to(page, "Mei Lim", CHAIRS)
+    turn_to(page, "Priya Nair", VISIT)
+    page.wait_for_selector(".ml-body >> text=Theirs is better.")
+    assert page.locator(".ml-card h3").inner_text() == "Bo Chen wrote this"
+    assert "Bo Chen changed this mail" in page.locator(".ml-clash").inner_text() and page.locator("[data-k=send]").is_disabled()
+    page.click(".ml-clash button:text-is('Open mine')")
+    assert page.locator(".ml-area").input_value().startswith("Mine one. Mine two. ")
+    assert saved(site, "Mine one. Mine two.")["by_whom"] != "Bo Chen"
+    page.click(".ml-card--edit button:text-is('Close')")
+    page.wait_for_selector("[data-k=send]:not(:disabled)")
+    assert page.locator(".ml-clash").count() == 0
+
+    page.click("[data-k=change]")
+    page.click(".ml-area")
+    draft = saved(site, "Mine one. Mine two.")
+    site.world.here.change_draft(draft["id"], draft["version"], {"body": "Theirs again."}, "Bo Chen")
+    page.keyboard.type("Mine three. ")
+    page.click(".ml-clash button:text-is('See theirs')")
+    page.wait_for_selector(".ml-body >> text=Theirs again.")
+    page.click(".ml-clash button:text-is('Throw mine away')")
+    page.wait_for_selector("[data-k=send]:not(:disabled)")
+    assert page.locator(".ml-clash").count() == 0
+    until(page, "localStorage.getItem('netie:drafts') === null")
+
+
+def test_the_last_words_go_out_with_the_page(site: Site) -> None:
+    """A phone does not say that a page is left, only that it is not seen any more. A request without `keepalive` ends with the page."""
+    page = site.open()
+    begin(page)
+    page.evaluate("(() => { const f = window.fetch; window.sent = []; window.fetch = (u, o) => { if (o?.method === 'PATCH') window.sent.push(!!o.keepalive); return f(u, o); }; })()")
+    page.keyboard.type("Last words. ")
+    page.evaluate("Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange'))")
+    assert page.evaluate("window.sent") == [True]
+    saved(site, "Last words.")
+
+
+def leave_for(page: Any, where: str = "customers") -> None:
+    page.evaluate(f"location.hash = '#/{where}'")
+    page.wait_for_selector(f".page--{where}")
+
+
+def told(page: Any) -> str:
+    return str(page.locator(".said").first.inner_text()) if page.locator(".said").count() else ""
+
+
+def test_sent_and_gone_to_another_page_at_once(site: Site) -> None:
+    """The answer to Send came when the page was left: it said "Cannot read properties of null", and so did Undo, though both had worked."""
+    page = site.open()
+    begin(page)
+    page.click(".ml-card--edit button:text-is('Close')")
+    slow(page, "/mail/send", 700)
+    page.click("[data-k=send]:not(:disabled)")
+    leave_for(page)
+    page.wait_for_selector(".said >> text=Sending")
+    page.click(".said button:text-is('Undo')")
+    page.wait_for_selector(".said >> text=Taken back. Nothing was sent.")
+    page.wait_for_timeout(600)
+    assert told(page).startswith("Taken back. Nothing was sent.")
+    assert site.due() == 0 and not site.world.host.got
+
+
+def test_sent_and_another_mail_opened_at_once(site: Site) -> None:
+    """The other mail lost its reply on the screen, and said that it was being sent."""
+    page = site.open()
+    begin(page)
+    page.click(".ml-card--edit button:text-is('Close')")
+    slow(page, "/mail/send", 700)
+    page.click("[data-k=send]:not(:disabled)")
+    turn_to(page, "Mei Lim", CHAIRS)
+    page.wait_for_selector(".said >> text=Sending")
+    page.wait_for_timeout(300)
+    assert page.locator(".ml-asks section").count() == 3 and page.locator(".ml-sent").count() == 0
+    turn_to(page, "Priya Nair", VISIT)
+    page.wait_for_selector(".ml-sent")
+
+
+def test_done_or_put_away_and_another_mail_opened_at_once(site: Site) -> None:
+    """The answer took whoever had opened another mail away from it again, or took the reply of that other mail off the screen."""
+    page = site.open("#/mail?in=all")
+    turn_to(page, "Priya Nair", VISIT)
+    page.wait_for_selector(".ml-asks")
+    slow(page, "/away", 700)
+    page.click(".ml-card button:text-is('Not now')")
+    turn_to(page, "Mei Lim", CHAIRS)
+    page.wait_for_selector(".said >> text=Put away.")
+    page.wait_for_timeout(300)
+    assert page.locator(".ml-asks section").count() == 3
+    assert page.locator(".ml-top h2").inner_text() == CHAIRS
+
+    page.evaluate("location.hash = '#/mail'")
+    turn_to(page, "Priya Nair", VISIT)
+    slow(page, "/done", 700)
+    page.click(".ml-top button[title^=Done]")
+    turn_to(page, "Mei Lim", CHAIRS)
+    page.wait_for_selector(".said >> text=Done")
+    page.wait_for_timeout(300)
+    assert page.locator(".ml-top h2").inner_text() == CHAIRS and page.locator(".ml-top button[aria-pressed=true]").count() == 0
+
+
+def test_a_list_asked_for_and_the_page_left_at_once(site: Site) -> None:
+    page = site.open()
+    slow(page, "/mail/threads?", 600)
+    page.click(".ml-tabs button:text-is('FYI')")
+    leave_for(page)
+    page.wait_for_timeout(900)
+    assert told(page) == ""
+
+
 def test_several_at_once_shows_each_mail_and_sends_the_ticked_ones(site: Site) -> None:
     site.world.here.undo_s = 0
     page = site.open()
