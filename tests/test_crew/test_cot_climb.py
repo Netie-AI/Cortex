@@ -236,18 +236,20 @@ _CREW_TOWN_617_EXACT_DIFF = {
 # SIGNED-CALLS (#622): neither of these two picks a route, spends or reads a
 # key. What a provider sends beside a call for a tool is kept and goes back with
 # it, or Gemini 3 refuses the conversation. An answer that was cut off says so,
-# and may be 8,192 tokens long. Writer-added, pending a Lead license.
+# and may be 8,192 tokens long. What stands before the last step is marked to be
+# kept, and after a 400 the other forms are tried. Writer-added, pending a Lead
+# license.
 # The license is this branch and this exact diff, nothing else.
 _SIGNED_CALLS_622_BASE = "ffd956f52443e370a126edc53fa76bb7fa7bb7c4"
 _SIGNED_CALLS_622_BRANCH = "claude/crew-after-617"
 _SIGNED_CALLS_622_EXACT_DIFF = {
     "CortexOS/crew/llm.py": (
-        "edb2d55bf829bf54233bcb05154aa6f32532253ff78f326daa3579918d847576",
-        ("extra_content", "def signed", "def unsigned"),
+        "a9f4684ea17d9883f26f3ee288220b564a4d8873f4f740d0121a66700211c7e1",
+        ("extra_content", "def signed", "def unsigned", "def forms"),
     ),
     "CortexOS/crew/openvault.py": (
-        "1a9db8bf547a1ab74a3a261bca7e364b1f691900da9092e2242858b04f146459",
-        ("signed(messages, any_model=True)", "unsigned(messages)"),
+        "e6209c6f2e514577bf0b14027fe776e7f9d83b666f5406488200f11650ddb770",
+        ("for form in forms(messages, goes_on=bool(tools))",),
     ),
 }
 
