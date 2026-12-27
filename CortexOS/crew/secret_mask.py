@@ -325,7 +325,7 @@ def _for_a_model(value: Any, label: str = "") -> Any:
     if isinstance(value, list):
         return [_for_a_model(v, label) for v in value]
     if isinstance(value, dict):
-        return {k: v if k in {"id", "tool_call_id", "role", "type"} else _for_a_model(v) for k, v in value.items()}
+        return {k: v if k in {"id", "tool_call_id", "role", "type", "extra_content"} else _for_a_model(v) for k, v in value.items()}
     return value
 
 

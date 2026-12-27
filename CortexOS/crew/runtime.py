@@ -73,8 +73,9 @@ _MARK: ContextVar[dict[str, Any] | None] = ContextVar("crew_tool_mark", default=
 #: A line that dropped, by the names litellm gives it. A refusal, a wrong key or a limit is none.
 _LINE_DROPPED = re.compile(r"MidStreamFallbackError|APIConnectionError|ServiceUnavailableError|InternalServerError|Connection(?:Reset|Refused)?Error")
 RETRY_AFTER_S = 2.0
-#: A full queue or a limit usually clears in seconds: the job waits this long, then this long, before it is given up.
-_BUSY = re.compile(r"RateLimitError")
+#: A full queue or a limit usually clears in seconds: the job waits this long, then this long, before it is given up. The same for
+#: OpenVault: every model it has is resting (502, 503), a limit is reached (429), or it did not say in time that it is there.
+_BUSY = re.compile(r"RateLimitError|\(HTTP (?:429|502|503)\)|FreeRoute not armed: OpenVault unreachable")
 BUSY_WAITS_S = (5.0, 15.0)
 #: A turn with no words and no tool call is asked once more, and after that said, never posted empty.
 BLANK_AGAIN = "[your last reply was empty: answer the person now, or use a tool]"
@@ -1777,7 +1778,7 @@ class CrewRuntime:
             # What it will read anyway is open when it begins. The same tool, the same walls and the same record as when it asks by itself,
             # and what stands in a file comes as what a file says.
             calls = [ToolCall(id=f"open-{n}", name="ws_read", args=args) for n, args in enumerate(reads, 1)]
-            messages.append(_assistant_tool_msg(LLMResult(text="", tool_calls=calls)))
+            messages.append(llm_mod.said(LLMResult(text="", tool_calls=calls)))
             await self._run_tool_batch(ctx, row, calls, messages, is_manager=False, step_no=0)
 
         final_text: str | None = None
@@ -1894,7 +1895,7 @@ class CrewRuntime:
 
             if result.tool_calls:
                 self._set_status(row["id"], life.STATUS_ACTIVE)
-                messages.append(_assistant_tool_msg(result))
+                messages.append(llm_mod.said(result))
                 step_no = _step + 1
                 if is_manager:
                     self.store.add_run_step(
@@ -1906,7 +1907,7 @@ class CrewRuntime:
                         payload={
                             "text": result.text or "",
                             "tool_calls": [
-                                {"id": tc.id, "name": tc.name, "args": tc.args}
+                                {"id": tc.id, "name": tc.name, "args": tc.args, **({"extra": tc.extra} if tc.extra else {})}
                                 for tc in result.tool_calls
                             ],
                             "provider": ctx.turn_provider,
@@ -4423,11 +4424,12 @@ def _replay_steps(
                     id=str(c.get("id")),
                     name=str(c.get("name")),
                     args=dict(c.get("args") or {}),
+                    extra=dict(c.get("extra") or {}),
                 )
                 for c in payload.get("tool_calls") or []
             ]
             messages.append(
-                _assistant_tool_msg(
+                llm_mod.said(
                     LLMResult(text=str(payload.get("text") or ""), tool_calls=calls)
                 )
             )
@@ -4488,18 +4490,3 @@ def _grants(row: dict[str, Any] | None) -> tuple[frozenset[str] | None, frozense
         deny = helper_kinds.refused(deny)
     deny |= bots.denied_tools()
     return (allow or None, deny or None)
-
-
-def _assistant_tool_msg(result: LLMResult) -> dict[str, Any]:
-    return {
-        "role": "assistant",
-        "content": result.text or "",
-        "tool_calls": [
-            {
-                "id": tc.id,
-                "type": "function",
-                "function": {"name": tc.name, "arguments": json.dumps(tc.args)},
-            }
-            for tc in result.tool_calls
-        ],
-    }

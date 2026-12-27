@@ -57,6 +57,8 @@ class ToolCall:
     id: str
     name: str
     args: dict[str, Any]
+    #: What the provider sent beside the call and wants back with it. Gemini signs its calls there.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -68,6 +70,50 @@ class LLMResult:
     completion_tokens: int | None = None
     cost_usd: float | None = None
     model: str = ""
+
+
+#: What Gemini takes where a signature is missing, in its own words: https://ai.google.dev/gemini-api/docs/thought-signatures
+UNSIGNED = {"google": {"thought_signature": "skip_thought_signature_validator"}}
+
+
+def said(result: LLMResult) -> dict[str, Any]:
+    """An answer with calls for tools in it, the way it goes back to a model."""
+    return {
+        "role": "assistant",
+        "content": result.text or "",
+        "tool_calls": [
+            {
+                "id": tc.id,
+                "type": "function",
+                "function": {"name": tc.name, "arguments": json.dumps(tc.args)},
+                **({"extra_content": tc.extra} if tc.extra else {}),
+            }
+            for tc in result.tool_calls
+        ],
+    }
+
+
+def signed(messages: list[dict[str, Any]], *, any_model: bool) -> list[dict[str, Any]]:
+    """The same messages, with a signature on every answer that called tools.
+
+    Gemini 3 signs the first call of an answer and refuses the whole conversation (HTTP 400) when that signature does not come
+    back, also when another model made the call. ``any_model``: a gateway picks the model for each turn, so the next one can be
+    Gemini. Otherwise only a conversation that has a signature in it already is completed.
+    """
+    if not any_model and not any(c.get("extra_content") for m in messages for c in m.get("tool_calls") or ()):
+        return messages
+    return [
+        {**m, "tool_calls": [{"extra_content": UNSIGNED, **m["tool_calls"][0]}, *m["tool_calls"][1:]]} if m.get("tool_calls") else m
+        for m in messages
+    ]
+
+
+def unsigned(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The same messages without what one provider wants back. Some others refuse a word they do not know."""
+    return [
+        {**m, "tool_calls": [{k: v for k, v in c.items() if k != "extra_content"} for c in m["tool_calls"]]} if m.get("tool_calls") else m
+        for m in messages
+    ]
 
 
 @dataclass(frozen=True)
@@ -449,7 +495,7 @@ async def chat(
         litellm = _litellm()
         kwargs: dict[str, Any] = {
             "model": model,
-            "messages": messages,
+            "messages": signed(messages, any_model=False),
             "max_tokens": max_tokens,
             "timeout": timeout,
             "num_retries": 1,
@@ -483,6 +529,7 @@ def _from_response(litellm: Any, response: Any, model: str) -> LLMResult:
                 id=tc.id or f"call_{len(calls)}",
                 name=tc.function.name or "",
                 args=_parse_args(tc.function.arguments),
+                extra=dict(getattr(tc, "extra_content", None) or {}),
             )
         )
     usage = getattr(response, "usage", None)
@@ -511,6 +558,7 @@ async def _streamed(
     text_parts: list[str] = []
     # tool-call fragments arrive keyed by index; args come as string shards
     pending: dict[int, dict[str, str]] = {}
+    extra: dict[int, dict[str, Any]] = {}
     finish = ""
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
@@ -535,6 +583,8 @@ async def _streamed(
             slot = pending.setdefault(tc.index or 0, {"id": "", "name": "", "args": ""})
             if getattr(tc, "id", None):
                 slot["id"] = tc.id
+            if getattr(tc, "extra_content", None):
+                extra[tc.index or 0] = dict(tc.extra_content)
             fn = getattr(tc, "function", None)
             if fn is not None:
                 if getattr(fn, "name", None):
@@ -543,7 +593,7 @@ async def _streamed(
                     slot["args"] += fn.arguments
 
     calls = [
-        ToolCall(id=slot["id"] or f"call_{i}", name=slot["name"], args=_parse_args(slot["args"]))
+        ToolCall(id=slot["id"] or f"call_{i}", name=slot["name"], args=_parse_args(slot["args"]), extra=extra.get(i, {}))
         for i, slot in sorted(pending.items())
     ]
     return LLMResult(

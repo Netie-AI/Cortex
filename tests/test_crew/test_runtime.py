@@ -237,8 +237,19 @@ async def test_a_line_that_stays_down_is_said_after_the_second_try(rig, monkeypa
 BUSY = "model call failed (openai/x, direct): RateLimitError: queue full"
 
 
-@pytest.mark.parametrize(("busy_for", "calls", "said"), [(2, 3, "assistant"), (9, 3, "system")])
-async def test_a_busy_model_is_asked_again_before_the_job_is_given_up(rig, monkeypatch: pytest.MonkeyPatch, busy_for: int, calls: int, said: str) -> None:
+@pytest.mark.parametrize(
+    ("busy_for", "calls", "said", "error"),
+    [
+        (2, 3, "assistant", BUSY),
+        (9, 3, "system", BUSY),
+        (1, 2, "assistant", "FreeRoute has no candidate hop (HTTP 503): no healthy keys"),
+        (1, 2, "assistant", "FreeRoute not armed: OpenVault unreachable at http://127.0.0.1:5000"),  # a busy machine: it did not say within 1.5 s that it is there
+        (1, 1, "system", "OpenVault rejected the credential (HTTP 401)"),
+    ],
+)
+async def test_a_busy_model_is_asked_again_before_the_job_is_given_up(
+    rig, monkeypatch: pytest.MonkeyPatch, busy_for: int, calls: int, said: str, error: str
+) -> None:
     """Eight people at once filled the queue for a minute: each job under way was ended at the first 429."""
     monkeypatch.setattr("CortexOS.crew.runtime.BUSY_WAITS_S", (0, 0))
     asked: list[int] = []
@@ -246,7 +257,7 @@ async def test_a_busy_model_is_asked_again_before_the_job_is_given_up(rig, monke
     async def busy(*_a, **_k):
         asked.append(1)
         if len(asked) <= busy_for:
-            raise LLMError(BUSY)
+            raise LLMError(error)
         return LLMResult(text="Here it is.")
 
     rig.runtime._llm = busy

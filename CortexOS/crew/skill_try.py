@@ -436,7 +436,7 @@ class Try:
             text = (got.text or "").strip() or text
             if not got.tool_calls:
                 return text
-            messages.append({"role": "assistant", "content": got.text or "", "tool_calls": [{"id": c.id, "type": "function", "function": {"name": c.name, "arguments": json.dumps(c.args)}} for c in got.tool_calls]})
+            messages.append(llm_mod.said(got))
             for call in got.tool_calls:
                 args = bots.fit_args(specs, call.name, call.args)[0]
                 self.run_.doing = team_room.step_line(call.name, args)

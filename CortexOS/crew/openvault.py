@@ -21,7 +21,7 @@ from typing import Any
 
 import httpx
 
-from CortexOS.crew.llm import LLMError, LLMResult, ToolCall, _parse_args
+from CortexOS.crew.llm import LLMError, LLMResult, ToolCall, _parse_args, signed, unsigned
 from CortexOS.integrations import freeroute as core
 from CortexOS.integrations import openvault_client
 
@@ -112,6 +112,7 @@ def _tools_from_choice(message: dict[str, Any]) -> list[ToolCall]:
                 id=str(tc.get("id") or f"call_{i}"),
                 name=str(fn.get("name") or ""),
                 args=_parse_args(fn.get("arguments")),
+                extra=dict(tc.get("extra_content") or {}),
             )
         )
     return calls
@@ -141,15 +142,19 @@ async def chat(
     pin = "" if requested == "auto" else requested
     pinned_env = os.environ.get("CREW_OPENVAULT_MODEL", "").strip()
     pin_source = "CREW_OPENVAULT_MODEL" if pin and pin == pinned_env else f"openvault/{pin}"
-    completion = await complete_core(
-        "crew-act" if tools else "crew-chat",
-        messages,
-        max_tokens=max_tokens,
-        timeout=float(timeout),
-        tools=tools,
-        pin=pin,
-        pin_source=pin_source if pin else "",
-    )
+    how: dict[str, Any] = {
+        "max_tokens": max_tokens,
+        "timeout": float(timeout),
+        "tools": tools,
+        "pin": pin,
+        "pin_source": pin_source if pin else "",
+    }
+    task = "crew-act" if tools else "crew-chat"
+    # OpenVault picks the model for each turn. After a 400 it does not try the next one, so what one model needs and another
+    # refuses is tried here in both ways.
+    completion = await complete_core(task, signed(messages, any_model=True), **how)
+    if completion.stamp and completion.stamp.status == 400 and any(m.get("tool_calls") for m in messages):
+        completion = await complete_core(task, unsigned(messages), **how)
     if not completion.ok:
         raise LLMError(completion.reason)
     usage = completion.usage
