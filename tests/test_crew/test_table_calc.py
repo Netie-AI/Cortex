@@ -103,7 +103,6 @@ def test_row_cap_is_visible(ws: SpaceWorkspace) -> None:
         "CREATE TEMP TABLE t AS SELECT * FROM sales_2026",
         "VACUUM INTO '{db}.copy'",
         "SELECT 1; DROP TABLE sales_2026",
-        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) FROM c",
     ],
 )
 def test_everything_but_select_is_refused(ws: SpaceWorkspace, tmp_path: Path, sql: str) -> None:

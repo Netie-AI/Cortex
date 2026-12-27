@@ -23,6 +23,7 @@ from sqlglot import exp
 from CortexOS.crew.table_text import (
     FIRST,
     ISO,
+    LIKE_A_DAY,
     MANY,
     MISSING,
     NOTHING,
@@ -47,7 +48,6 @@ from CortexOS.crew.table_text import (
 
 Named = list[tuple[str, "Kind | None"]]
 MADE = replace(NUMBER, itself=False)  # a number that is worked out. SQLite makes no number of a text that stands beside it
-_QUERY = (exp.Query, exp.Values)  # IN (SELECT ...) and IN (VALUES ('paid'))
 _ARITHMETIC = (exp.Add, exp.Sub, exp.Mul, exp.Div, exp.Mod, exp.Neg, exp.Round, exp.Abs)
 _NUMBERS = (*_ARITHMETIC, exp.Sum, exp.Avg, exp.Count, exp.Length, exp.RowNumber, exp.StrPosition, exp.Boolean, exp.Predicate, exp.Not, exp.Connector)
 _COMPARED = (exp.EQ, exp.NEQ, exp.In, exp.Is, exp.NullSafeEQ, exp.NullSafeNEQ, exp.Like, exp.Glob)
@@ -183,6 +183,8 @@ def _either(kinds: list[Kind | None]) -> Kind | None:
         return Kind("both", f"{hit.where} is text, for example {eg[:40]!r}, and here it stands in one column with numbers. For SQLite none of them is like a number. Put CAST(x AS TEXT) around the numbers where they come from", False, mixed=met)
     one = all(k.where == hit.where for k in some)
     like = hit.like if all(k.like == hit.like for k in some) else ""
+    if hit.what == "words" and like != hit.like and not part and (all_of_them := kind_of(hit.sql, "both", texts, itself=False)):  # KS-007 in one and KS85 in the other
+        return replace(all_of_them, blank=blank, filled=filled)
     return replace(hit, itself=False, steps=False, like=like, texts=texts, part=part, blank=blank, filled=filled, table=hit.table if one else "both", what=hit.what if one or hit.what == "codes" else "words")
 
 
@@ -231,6 +233,18 @@ class Check:
                 continue
         return out
 
+    def worked_out(self, tree: Any) -> Any:
+        """The same query with 'paid' where LOWER('Paid') stood: what is made of nothing but words of the query itself is known.
+        And IN ('paid', 'open') is as good as IN (VALUES ('paid'), ('open'))."""
+        for part in tree.find_all(exp.In):
+            part.set("expressions", [v for e in part.expressions for v in ([row.expressions[0] for row in e.expressions] if isinstance(e, exp.Values) and len(e.expressions[0].expressions) == 1 else [e])])
+        for node in list(tree.find_all(exp.Func, exp.DPipe)):
+            if node.find(exp.Literal) and not node.find(exp.Column, exp.Query, exp.AggFunc, exp.Window, exp.Star):
+                found = self.tries(node, [None])
+                if found and isinstance(found[0], str):
+                    node.replace(exp.Literal.string(found[0]))
+        return tree
+
     def over(self, node: Any, names: _Names) -> Kind | None:
         """The one column, with all its texts known, out of which this is made. None: it is not that simple."""
         columns = list(node.find_all(exp.Column))
@@ -271,7 +285,7 @@ class Check:
             return names.find(node)
         if isinstance(node, (exp.Alias, exp.Paren, exp.Ordered, exp.Window, exp.Filter)):
             return self.kind(node.this, names)
-        if isinstance(node, _QUERY):
+        if isinstance(node, exp.Query):
             return _made(self.query(node, names.given, names)[0][1])
         if isinstance(node, exp.Literal):
             return None if node.is_string else MADE
@@ -434,7 +448,7 @@ class Check:
             part = rest.pop()
             if isinstance(part, list):
                 rest += part
-            elif isinstance(part, _QUERY):
+            elif isinstance(part, exp.Query):
                 self.query(part, names.given, names)
             elif isinstance(part, exp.Expression):
                 yield part
@@ -459,6 +473,8 @@ class Check:
             self.ranked(self.kind(first, names) if not rest else _made(self.kind(first, names)))
             for other in rest:
                 self.compared(first, other, names)
+                for one, side in ((first, other), (other, first)):  # here SQLite makes no number of a text, not even beside a column
+                    self.beside(_made(self.kind(one, names)), side)
         elif type(part) in _ORDER:
             self.compared(part.this, part.expression, names, _ORDER[type(part)])
         elif isinstance(part, exp.Between):
@@ -532,7 +548,7 @@ class Check:
             if one and (text := _text(side)) is not None and not one.fits(text, one.in_steps):
                 there = one.as_there(text) or " or ".join(map(quoted, one.looks_like(text)[:1]))
                 raise Stop(one.eg + (f". Write {there} in place of {quoted(text)}" if there else ""))
-            if one and one.what == "words" and not one.like and (text := _text(side)) and len(text) > 4 and _PART_OF_A_DAY.fullmatch(text) and 2 * sum(any(map(str.isdigit, t)) for t in one.cells) < len(one.cells):
+            if one and one.what == "words" and not one.like and (text := _text(side)) and len(text) > 4 and _PART_OF_A_DAY.fullmatch(text) and _no_days(one.cells):
                 raise Stop(f"{one.where} holds words, and beside a day they go by their letters{_what_stands(one, text)}. If there are days among them, use dmy({one.sql}, NULL)")
             if one and one.wordy and (text := _text(side)) is not None and (like := [t for t in one.looks_like(text) if t != text]):
                 self.note(f"{quoted(text)} and {quoted(min(like))} in {one.where} look like one, but are two in a range")
@@ -609,7 +625,7 @@ class Check:
 
     def column(self, side: Any, kind: Kind | None, names: _Names) -> Kind | None:
         """A query beside a column gives the texts of a column as they stand there."""
-        return self.query(side, names.given, names)[0][1] if isinstance(side, _QUERY) else kind
+        return self.query(side, names.given, names)[0][1] if isinstance(side, exp.Query) else kind
 
     def beside_each_other(self, a: Kind | None, b: Kind | None) -> None:
         """Two columns are held side by side, by their letters. What is one name, amount or day and written in two ways does not come together."""
@@ -866,6 +882,11 @@ class _Side:
         self.plain = isinstance(item, exp.Table) and item.name.lower() not in names.given
 
 
+def _no_days(texts: frozenset[str]) -> bool:
+    """COD and cash, or 31/11/2026 and not one day that there is. The codes 1100-02 and 5-01 are something else."""
+    return 2 * sum(any(map(str.isdigit, t)) for t in texts) < len(texts) or any(map(LIKE_A_DAY.fullmatch, texts))
+
+
 def _as_number(text: str) -> Any:
     return float(text) if READ.fullmatch(text) else text if (value := number(text)) is None else value
 
@@ -908,7 +929,7 @@ def refused(sql: str, tables: Mapping[str, Named], notes: list[str] | None = Non
         return ""
     check = Check(tables, ask)
     try:
-        check.query(sqlglot.parse_one(sql, read="sqlite"), {}, None)
+        check.query(check.worked_out(sqlglot.parse_one(sql, read="sqlite")), {}, None)
         if notes is not None:
             notes += check.notes
         if shown is not None:

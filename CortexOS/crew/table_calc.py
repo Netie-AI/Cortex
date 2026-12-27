@@ -489,6 +489,8 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float, save: Callable[[str]
     conn = sqlite3.connect(":memory:")
 
     def authorize(*asked: Any) -> int:
+        if asked[0] == sqlite3.SQLITE_RECURSIVE:
+            problems.append("WITH RECURSIVE is not allowed. Write the months, days or numbers that you need: WITH m(month) AS (VALUES ('2026-01'), ('2026-02')) SELECT ...")
         return sqlite3.SQLITE_OK if loading else _authorize(*asked)
 
     def ask(query: str) -> list[Any] | None:

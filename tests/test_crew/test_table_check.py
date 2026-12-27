@@ -76,7 +76,7 @@ TWO = "who,status,owed\nSeri Melur Sdn. Bhd.,Paid,10\nTembusu,Open,25\n"
         ("LOWER(who) = 'seri melur sdn bhd'", "10"), ("who LIKE '%Seri Melur Sdn Bhd%'", "10"), ("who LIKE 'seri melur sdn bhd'", "10"), ("TRIM(status) = 'paid'", "10"), ('status = "paid"', "10"),
         ("COALESCE(status, '') <> 'paid'", "25"), ("who IN (SELECT 'tembusu')", "25"), ("who IN (VALUES ('tembusu'))", "25"), ("LOWER(status) = 'Paid'", "10"), ("status GLOB 'paid*'", "10"),
         ("who COLLATE NOCASE = 'seri melur sdn bhd'", "10"), ("UPPER(TRIM(who)) IN ('SERI MELUR SDN BHD')", "10"), ("REPLACE(who, 'Sdn. ', 'Sdn ') = 'Seri Melur Sdn Bhd'", "10"), ("CASE LOWER(status) WHEN 'Paid' THEN 1 ELSE 0 END", "10"),
-        ("status = ('paid')", "10"), ("IIF(owed > 5, status, who) = 'paid'", "10"), ("CASE WHEN owed > 5 THEN status END = 'paid'", "10"), ("NULLIF(status, 'x') = 'paid'", "10"), ("status = (SELECT 'paid')", "10"),
+        ("LOWER(status) = LOWER('PAID ')", "10"), ("status = TRIM(' paid')", "10"), ("status LIKE 'Pa' || 'id.'", "10"), ("MAX(status, 'a') = REPLACE('raid', 'r', 'p')", "10"), ("status = ('paid')", "10"), ("IIF(owed > 5, status, who) = 'paid'", "10"), ("CASE WHEN owed > 5 THEN status END = 'paid'", "10"), ("NULLIF(status, 'x') = 'paid'", "10"), ("status = (SELECT 'paid')", "10"),
     ],
 )  # fmt: skip
 def test_a_function_or_other_quotes_do_not_switch_the_check_off(ask: Ask, asked: str, right: str) -> None:
@@ -219,6 +219,7 @@ def test_words_are_not_later_than_a_day(ask: Ask) -> None:
         assert said.startswith("DENIED: ") and "beside a day they go by their letters. There is '05/12/2026', 'COD'" in said
     fine(ask("SELECT SUM(n) FROM t WHERE dmy(due, NULL) >= '2026-12'"), ["16"])
     fine(ask("SELECT SUM(n) FROM t WHERE due = 'COD'"), ["1"])
+    assert ask("SELECT SUM(n) FROM t WHERE due < '2026-05'", t="due,n\n31/11/2026,1\n30/02/2026,2\n").startswith("DENIED: "), "there is no such day"
     fine(ask("SELECT SUM(n) FROM t WHERE code <= '1100-02'", t="code,n\n1100-02,1\n1100-10,2\n5-01,4\n5-12,8\n"), ["13"])  # and that is no February
 
 
@@ -299,6 +300,14 @@ def test_the_words_of_a_case_are_in_the_order_of_their_letters(ask: Ask) -> None
         fine(ask(f"SELECT {case} b, COUNT(*) FROM t GROUP BY b ORDER BY b", t=t), ["1 over", "2"], ["2 under", "1"])
 
 
+def test_codes_that_two_tables_write_each_in_its_way(ask: Ask) -> None:
+    """KS-00007 and KS-00900 are in the order of their letters, KS85 alone is too, and all of them together are not."""
+    t, u = "x\nKS-00007\nKS-00900\n", "x\nKS85\n"
+    for sql in ("SELECT COUNT(*) FROM (SELECT MAX(x) m FROM t UNION ALL SELECT MAX(x) FROM u) WHERE m >= 'KS-00900'", "SELECT MAX(x) FROM (SELECT x FROM t UNION ALL SELECT x FROM u)"):
+        assert "COLLATE by_steps" in ask(sql, t=t, u=u)
+    fine(ask("SELECT MAX(x COLLATE by_steps) FROM (SELECT x FROM t UNION ALL SELECT x FROM u)"), ["KS-00900"])
+
+
 def test_codes_of_two_tables_in_a_range(ask: Ask) -> None:
     """Which are over the lowest one of the other table?"""
     sql = "SELECT COUNT(*) FROM t WHERE x > (SELECT MIN(x) FROM u)"
@@ -330,7 +339,7 @@ def test_days_that_are_written_in_one_way_are_not_said_to_be_in_two(ask: Ask) ->
     [
         ("SELECT COUNT(*) FROM t WHERE CAST(no AS INTEGER) = '101'", "1", "Write a number there, without quotes: 101"), ("SELECT COUNT(*) FROM t WHERE strftime('%Y', due) = 2026", "1", "AS REAL)"),
         ("SELECT COUNT(*) FROM t WHERE strftime('%m', due) > 8", "1", "AS REAL)"), ("SELECT COUNT(*) FROM (SELECT no FROM t GROUP BY no HAVING SUM(owed) > '1000')", "1", "without quotes: 1000"),
-        ("SELECT COUNT(*) FROM t WHERE COALESCE(owed, 0) >= '1,000'", "1", "without quotes: 1000"), ("SELECT COUNT(*) FROM t WHERE SUBSTR(due, 1, 4) = 2026", "1", "AS REAL)"),
+        ("SELECT COUNT(*) FROM t WHERE COALESCE(owed, 0) >= '1,000'", "1", "without quotes: 1000"), ("SELECT COUNT(*) FROM t WHERE MAX(owed, '1000') = owed", "1", "without quotes: 1000"), ("SELECT COUNT(*) FROM t WHERE SUBSTR(due, 1, 4) = 2026", "1", "AS REAL)"),
     ],
 )  # fmt: skip
 def test_a_number_and_a_text_are_never_compared_without_a_word(ask: Ask, asked: str, right: str, says: str) -> None:
@@ -537,6 +546,15 @@ def test_an_invoice_with_two_payments_is_not_counted_twice_without_a_word(ask: A
         assert not any("more than once" in n for n in notes(ask(good)))
     third = "SELECT SUM(i.rm) FROM cust c JOIN inv i ON i.who = c.who JOIN visit v ON v.who = c.who"
     assert "rows of i come more than once" in ask(third, cust="who\nSeri\nAra\n", visit="who,day\nSeri,1\nSeri,2\n"), "through a third table"
+
+
+def test_a_month_without_a_sale_is_in_the_list(ask: Ask) -> None:
+    """A query that counts up could run for ever, and it is told what to write in its place."""
+    s = "day,rm\n2026-01-05,10\n2026-01-31,5\n2026-03-02,7\n"
+    said = ask("WITH RECURSIVE m(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM m WHERE n < 3) SELECT n FROM m", s=s)
+    assert said.startswith("DENIED: WITH RECURSIVE is not allowed") and "WITH m(month) AS (VALUES ('2026-01'), ('2026-02')) SELECT ..." in said
+    listed = "WITH m(month) AS (VALUES ('2026-01'), ('2026-02'), ('2026-03')) SELECT month, COALESCE(SUM(rm), 0) FROM m LEFT JOIN s ON substr(day, 1, 7) = month GROUP BY month ORDER BY month"
+    fine(ask(listed), ["2026-01", "15"], ["2026-02", "0"], ["2026-03", "7"])
 
 
 # -- what is said, and how fast --------------------------------------------------------------------------------

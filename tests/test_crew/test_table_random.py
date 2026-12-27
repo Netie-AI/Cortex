@@ -59,7 +59,29 @@ SELECT COUNT(*) FROM (SELECT x FROM t UNION SELECT x FROM u)
 SELECT COUNT(DISTINCT x) FROM (SELECT x FROM t UNION ALL SELECT x FROM u)
 SELECT COUNT(*) FROM (SELECT x FROM (SELECT x FROM t UNION ALL SELECT x FROM u) GROUP BY x)
 WITH a AS (SELECT x k, SUM(n) s FROM t GROUP BY x) SELECT SUM(a.s) FROM a JOIN u ON u.x = a.k
-SELECT COUNT(*) FROM t WHERE COALESCE(x, {b}) = {b}""".splitlines()
+SELECT COUNT(*) FROM t WHERE COALESCE(x, {b}) = {b}
+SELECT COUNT(*) FROM t WHERE x IN (VALUES ({a}), ({b}))
+SELECT COUNT(*) FROM t WHERE x IS {a}
+SELECT COUNT(*) FROM t WHERE x IS NOT {a}
+SELECT COUNT(*) FROM t WHERE (x = {a} OR x = {b}) AND n > 0
+SELECT COUNT(*) FROM t WHERE x = (SELECT x FROM u WHERE x = {b} LIMIT 1)
+SELECT COUNT(*) FILTER (WHERE x = {a}) FROM t
+SELECT SUM(n) FROM (SELECT x, n FROM t WHERE x <> {b})
+SELECT COUNT(*) FROM (SELECT x FROM t GROUP BY 1 HAVING COUNT(*) > 1)
+SELECT COUNT(*) FROM (SELECT x, COUNT(*) c FROM t GROUP BY x) g JOIN (SELECT x, SUM(n) s FROM u GROUP BY x) h ON g.x = h.x
+SELECT COUNT(*) FROM t a WHERE EXISTS (SELECT 1 FROM t b WHERE b.x = a.x AND b.rowid <> a.rowid)
+WITH a AS (SELECT DISTINCT x FROM t), b AS (SELECT DISTINCT x FROM u) SELECT COUNT(*) FROM a LEFT JOIN b USING (x) WHERE b.x IS NULL
+SELECT SUM(a.n - COALESCE(b.n, 0)) FROM t a LEFT JOIN (SELECT x, SUM(n) n FROM u GROUP BY x) b ON a.x = b.x
+SELECT COUNT(DISTINCT CASE WHEN n > 2 THEN x END) FROM t
+SELECT COUNT(DISTINCT COALESCE(t.x, u.x)) FROM t LEFT JOIN u ON u.x = t.x
+SELECT COUNT(*) FROM (SELECT ROW_NUMBER() OVER (PARTITION BY x ORDER BY n DESC) r FROM (SELECT x, n FROM t UNION ALL SELECT x, n FROM u)) WHERE r = 1
+SELECT COUNT(*) FROM t FULL JOIN u ON t.x = u.x
+SELECT MAX(c) FROM (SELECT COUNT(*) OVER (PARTITION BY x) c FROM t)
+SELECT COUNT(*) FROM t WHERE NOT (x = {a} OR x IS NULL)
+SELECT COUNT(*) FROM (SELECT x FROM t WHERE x IS NOT NULL EXCEPT SELECT x FROM u WHERE x IS NOT NULL)""".splitlines()
+# Whoever cleans a name does it with both sides. For an amount that makes a text of a number, and nobody does it.
+CLEANED = """SELECT COUNT(*) FROM t WHERE LOWER(x) = LOWER({a})
+SELECT COUNT(*) FROM t WHERE TRIM(x) IN (TRIM({a}), TRIM({b}))""".splitlines()
 ORDER = """SELECT COUNT(*) FROM t WHERE x = (SELECT MAX(x) FROM t)
 SELECT n FROM t WHERE x IS NOT NULL ORDER BY x, n LIMIT 1
 SELECT n FROM t ORDER BY x DESC, n LIMIT 1
@@ -68,7 +90,18 @@ SELECT COUNT(*) FROM t WHERE x >= {a}
 SELECT COUNT(*) FROM t WHERE x < {b}
 SELECT COUNT(*) FROM t WHERE x BETWEEN {a} AND {b}
 SELECT COUNT(*) FROM t a JOIN t b ON a.x < b.x
-SELECT COUNT(*) FROM t WHERE x > (SELECT MIN(x) FROM u)""".splitlines()
+SELECT SUM(n) FROM t WHERE x >= {a} AND x < {b}
+SELECT COUNT(*) FROM t WHERE NOT x < {a}
+SELECT COUNT(*) FROM t WHERE x BETWEEN (SELECT MIN(x) FROM t) AND {b}
+SELECT SUM(s) FROM (SELECT SUM(n) OVER (ORDER BY x) s FROM t WHERE x IS NOT NULL)
+SELECT n FROM t WHERE x = (SELECT MIN(x) FROM t WHERE x > {a}) ORDER BY n LIMIT 1
+WITH m AS (SELECT MAX(x) AS top FROM t) SELECT COUNT(*) FROM t, m WHERE t.x = m.top""".splitlines()
+# What is made of a code goes by its letters, and so does KS-7 when it is alone in its table. These may be refused also where all is typed in one way.
+MADE = """SELECT COUNT(*) FROM t WHERE x > (SELECT MIN(x) FROM u)
+SELECT COUNT(*) FROM t JOIN u ON t.x <= u.x
+SELECT COUNT(*) FROM (SELECT MAX(x) m FROM t UNION ALL SELECT MAX(x) FROM u) WHERE m >= {a}
+SELECT SUM(n) FROM (SELECT x, n, LAG(x) OVER (ORDER BY x, n) p FROM t WHERE x IS NOT NULL) WHERE p < x
+SELECT COUNT(*) FROM t WHERE MAX(x, {a}) = {a}""".splitlines()
 HEARD = ("look like one", "leave", "does not stand in", "come more than once", "holds the numbers of items")
 
 
@@ -106,13 +139,13 @@ def test_no_figure_is_wrong_without_a_word(tmp_path: Path, seed: int) -> None:
             right.executemany(f"INSERT INTO {name} VALUES (?, ?)", [(None if v is None else clean(v), n) for v, _, n in some])
         there = [(v, text) for v, text, _ in tables["t"] + tables["u"] if v is not None] or [(v := KINDS[kind][0][0], typed(v)[0])]
         a, b = r.choice(there), r.choice(there)
-        for sql in SAME + (ORDER if kind != "names" else []):
+        for sql in SAME + (CLEANED if kind != "amounts" else []) + (ORDER + MADE if kind != "names" else []):
             should = right.execute(sql.format(a=_quoted(clean(a[0])), b=_quoted(clean(b[0])))).fetchone()
             asked = sql.format(**{k: text if plain and kind == "amounts" else _quoted(text) for k, (_, text) in (("a", a), ("b", b))})
             said = table_calc.run(ws, asked)
             if said.startswith("DENIED: "):
                 seen["refused"] += 1
-                needless += [(asked, tables, said[:300])] if plain and "MIN(x) FROM u" not in sql else []  # KS-7 alone in one table goes by its letters
+                needless += [(asked, tables, said[:300])] if plain and sql not in MADE else []
                 continue
             head, body = said.split("\n\n", 1)
             got = next(iter(list(csv.reader(io.StringIO(body)))[1:]), [""])[0]
@@ -125,4 +158,4 @@ def test_no_figure_is_wrong_without_a_word(tmp_path: Path, seed: int) -> None:
         right.close()
     assert not wrong, f"{len(wrong)}, for example {min(map(str, wrong), key=len)}"
     assert not needless, f"{len(needless)}, for example {min(map(str, needless), key=len)}"
-    assert seen["right"] > 150 and seen["refused"], seen
+    assert seen["right"] > 300 and seen["refused"], seen

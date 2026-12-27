@@ -28,6 +28,8 @@ from typing import Any
 
 import sqlglot
 
+from CortexOS.crew.day import today
+
 _NUMBER = re.compile(r"[+-]?(?:(?:0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
 # What is read as a number once somebody asks for one: also 007, and "- 80" when RM was taken out of "-RM 80".
 _PLAIN = re.compile(r"[+-]?\s*(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
@@ -128,7 +130,7 @@ _MONTHLY = [
 ]  # fmt: skip
 _NO_YEAR = re.compile(r"(?P<d>\d{1,2})[\s/.-]*(?P<m>[^\W\d_]{3,9})\.?")  # 26-Jan
 _NO_YEAR_US = re.compile(r"(?P<m>[^\W\d_]{3,9})\.?[\s/.-]+(?P<d>\d{1,2})")  # Jan 3
-_LIKE_A_DAY = re.compile(r"\d{1,4}[/-]\d{1,2}[/-]\d{2,4}")  # 31/11/2026 was meant to be one
+LIKE_A_DAY = re.compile(r"\d{1,4}[/-]\d{1,2}[/-]\d{2,4}")  # 31/11/2026 was meant to be one
 _SMALL_STEPS = re.compile(r"(?:[1-9]|1[0-2])\.(?:[1-9]|1[0-2])\.\d{1,2}")
 _MONTHS = {name.lower(): n for names in (calendar.month_name, calendar.month_abbr) for n, name in enumerate(names) if n} | {"sept": 9}
 for _names in (  # Malay and Indonesian
@@ -538,7 +540,7 @@ def _dated(text: Kind, cells: list[str]) -> Kind | None:
     for form, order in ((_NO_YEAR, "dmy"), (_NO_YEAR_US, "mdy")):
         hits = [form.fullmatch(w) for w in words] if form.fullmatch(words[0]) else [None]
         if all(hit and hit["m"].lower() in _MONTHS and 0 < int(hit["d"]) < 32 for hit in hits) and (order == "dmy" or any(len(hit["d"]) == 1 for hit in hits if hit)):
-            year = date.today().year
+            year = today().year
             say = f"{here} holds days without a year, for example {words[0]!r}. To rank or compare them, put the year behind each: {order}({sql} || ' {year}') gives {iso(f'{words[0]} {year}', order)}"
             return replace(text, what="days", say=say)
     if all(map(_SMALL_STEPS.fullmatch, words)):
@@ -550,7 +552,7 @@ def _dated(text: Kind, cells: list[str]) -> Kind | None:
         read = {order: {w for w in words if iso(w, order)} for order in orders}
         found = set().union(*read.values())
         days = orders[0] == "dmy"
-        if not found or (4 if days else 2) * sum(1 for c in cells if c in found or days and _LIKE_A_DAY.fullmatch(c)) < len(cells):
+        if not found or (4 if days else 2) * sum(1 for c in cells if c in found or days and LIKE_A_DAY.fullmatch(c)) < len(cells):
             continue
         whole = len(found) == len(words)
         if whole and any(all(map(form.fullmatch, words)) for form, _ in _IN_ORDER):
