@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import threading
 import time
 from collections.abc import Iterator
@@ -524,7 +525,8 @@ def test_nothing_secret_lies_on_the_disk(box: TestBox) -> None:
     ours = [p for p in box.folder.rglob("*") if p.is_file() and "profile" not in p.parts]
     for path in ours:
         raw = path.read_bytes()
-        assert CARD.encode() not in raw and b"7391" not in raw, path
+        # The four digits by themselves: the browser's own log is full of times like 090845.271658, and one of them had these four in it.
+        assert CARD.encode() not in raw and not re.search(rb"(?<!\d)7391(?!\d)", raw), path
 
 
 def test_the_page_goes_on_sending_by_itself_is_still_held_in_a_persons_hands(box: TestBox) -> None:
