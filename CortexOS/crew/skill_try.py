@@ -386,7 +386,7 @@ class Try:
             if not files:
                 note = await asyncio.to_thread(_copy_files, self.ws, self.crew, self.space_id)
             before = self._files()
-            self.brought = set(before)
+            self.brought = {name.casefold() for name in before}
             text = await asyncio.wait_for(self._work([f["name"] for f in files]), MOST_SECONDS)
             new = [{"name": n, "text": t[:20_000]} for n, t in self._files().items() if before.get(n) != t]
         except asyncio.CancelledError:
@@ -536,7 +536,7 @@ class Try:
 
     def _keeper(self, args: Mapping[str, Any]) -> table_calc.Keeper | None:
         name = str(args.get("save_as") or "").strip()
-        return table_calc.Keeper(self.ws, name, mine=name not in self.brought) if name else None
+        return table_calc.Keeper(self.ws, name, mine=self.crew.runtime._file_key("", name)[1] not in self.brought) if name else None
 
     def _own_folder(self, name: str, args: Mapping[str, Any]) -> str:
         try:

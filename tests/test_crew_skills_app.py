@@ -318,7 +318,7 @@ def test_an_answer_that_is_cut_off_is_no_result_of_a_try(app: Joined, shop: dict
         LLMResult(tool_calls=[call("skill_use", name=shop["skill"]["slug"])]),
         LLMResult(tool_calls=[call("ws_write", path="half.csv")], finish_reason="length"),
         LLMResult(tool_calls=[call("ws_write", path="none.csv")]),
-        LLMResult(tool_calls=[call("table_calc", sql="SELECT 1 AS item", save_as="stock.csv"), call("table_calc", sql="SELECT 40 AS amount", save_as="new.csv"), call("table_calc", sql="SELECT 41 AS amount", save_as="new.csv")]),
+        LLMResult(tool_calls=[call("table_calc", sql="SELECT 1 AS item", save_as="./stock.csv"), call("table_calc", sql="SELECT 40 AS amount", save_as="new.csv"), call("table_calc", sql="SELECT 41 AS amount", save_as="new.csv")]),
         LLMResult(text="Price: RM 40 for a ro", finish_reason="length"),
         LLMResult(text="ll of rope.", finish_reason="stop"),
     ]

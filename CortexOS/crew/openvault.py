@@ -159,8 +159,9 @@ async def chat(
         completion = await complete_core(task, form, **with_)
         if completion.ok or not completion.stamp or completion.stamp.status != 400:
             break
-    thought = completion.finish_reason == "length" and completion.stamp is not None and completion.stamp.status == 200
-    if not completion.ok and not thought:  # one that used its whole length to think is told so, and can answer in fewer words
+    # One that used its whole length to think is told so in a loop (``cut_off.py``). Whoever asks only once has no answer.
+    thought = bool(tools) and completion.finish_reason == "length" and completion.stamp is not None and completion.stamp.status == 200
+    if not completion.ok and not thought:
         raise LLMError(completion.reason)
     usage = completion.usage
     cost = usage.get("cost") or usage.get("total_cost") or usage.get("cost_usd")

@@ -17,6 +17,8 @@ from CortexOS.crew.llm import LLMError, LLMResult, ToolCall
 from CortexOS.crew.workspace import workspace_for
 from tests.test_crew.conftest import wait_run_done
 
+LOOK = [{"type": "function", "function": {"name": "ws_ls", "parameters": {"type": "object", "properties": {}}}}]
+
 
 def write(call: str, **args: Any) -> ToolCall:
     return ToolCall(id=call, name="ws_write", args=args)
@@ -161,17 +163,19 @@ def test_a_provider_without_openvault_is_asked_for_what_it_can_give(monkeypatch:
 
 
 def test_openvault_says_that_an_answer_was_used_up_by_thinking(armed_openvault: Any) -> None:
-    """That came as an error, so nobody told the model to answer in fewer words, and the job ended there."""
-    for finish in ("length", "stop"):
+    """That came as an error, so nobody told the model to answer in fewer words, and the job ended there. Who asks only once has to
+    know that there is no answer, so for them it stays one."""
+    for finish in ("length", "length", "stop"):
         armed_openvault.reply("")
         armed_openvault.replies[-1][1]["choices"][0]["finish_reason"] = finish
-    got = asyncio.run(llm.chat("openvault/auto", [{"role": "user", "content": "who owes?"}]))
+    got = asyncio.run(llm.chat("openvault/auto", [{"role": "user", "content": "who owes?"}], tools=LOOK))
     assert (got.text, got.tool_calls, got.finish_reason) == ("", [], "length")
-    with pytest.raises(LLMError, match="unusable"):
-        asyncio.run(llm.chat("openvault/auto", [{"role": "user", "content": "who owes?"}]))
+    for tools in (None, LOOK):
+        with pytest.raises(LLMError, match="unusable"):
+            asyncio.run(llm.chat("openvault/auto", [{"role": "user", "content": "who owes?"}], tools=tools))
 
 
-@pytest.mark.parametrize("tools", [None, [{"type": "function", "function": {"name": "ws_ls", "parameters": {"type": "object", "properties": {}}}}]])
+@pytest.mark.parametrize("tools", [None, LOOK])
 def test_a_model_that_gives_only_short_answers_is_asked_for_one(armed_openvault: Any, tools: Any) -> None:
     """Its provider refuses a call that asks for more than the model can give, and OpenVault goes to no other model after that."""
 
