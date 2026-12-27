@@ -24,7 +24,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
-from CortexOS.crew import outputs, outputs_deck, outputs_forecast
+from CortexOS.crew import config, outputs, outputs_deck, outputs_forecast
 from CortexOS.crew.outputs_figures import (
     Figure,
     OutputError,
@@ -647,6 +647,21 @@ def test_weeks_are_dates_that_are_mondays() -> None:
     # Without a date of the data, the week that holds today is not closed even on its last day.
     assert unfinished("2026-12-07", None, sunday)
     assert not unfinished("2026-12-07", None, date(2026, 12, 14))
+
+
+def test_what_was_set_up_meanwhile_is_not_replaced_by_the_usual_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Some work in the background asked for the files at the moment the program set them up. It put a store in their place that knows
+    no customer, and from then on "There is no customer with that id" was the answer for everybody."""
+    monkeypatch.setattr(outputs, "_CURRENT", None)
+    usual = config.load_settings
+
+    def slow() -> Any:
+        outputs.configure(tmp_path / "company", account={"A-1": {"name": "Bright Fern"}}.get)
+        return usual()
+
+    monkeypatch.setattr(config, "load_settings", slow)
+    assert outputs.current().account("A-1") == {"name": "Bright Fern"}
+    assert outputs.current().root == tmp_path / "company" / "outputs"
 
 
 def test_a_count_is_never_money() -> None:

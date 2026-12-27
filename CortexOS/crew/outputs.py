@@ -997,22 +997,31 @@ class _One:
 
 
 _CURRENT: Outputs | None = None
+_setting = threading.Lock()
 
 
 def configure(data_dir: Path, *, audit: Audit | None = None, account: Account | None = None) -> Outputs:
     """The joiner calls this once; the helper tools then use the same store as the routes."""
     global _CURRENT
     recent.forget()
-    _CURRENT = Outputs(data_dir, audit=audit, account=account)
-    return _CURRENT
+    made = Outputs(data_dir, audit=audit, account=account)
+    with _setting:
+        _CURRENT = made
+    return made
 
 
 def current() -> Outputs:
+    """Nobody set it up yet: the usual folder. What the joiner set up meanwhile knows the customers too, so it is never replaced by that."""
+    global _CURRENT
     if _CURRENT is not None:
         return _CURRENT
     from CortexOS.crew.config import load_settings
 
-    return configure(load_settings().data_dir)
+    made = Outputs(load_settings().data_dir)
+    with _setting:
+        if _CURRENT is None:
+            _CURRENT = made
+        return _CURRENT
 
 
 class _Live:
