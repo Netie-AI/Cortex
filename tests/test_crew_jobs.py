@@ -203,7 +203,7 @@ def test_a_checker_cannot_save_a_table_either(shop: Shop) -> None:
     offered = {who: json.dumps([s for w, _, how in shop.model.calls if w == who for s in how["tools"]]) for who in ("checker", "Stock checker")}
     assert "save_as" in offered["Stock checker"] and "table_calc" in offered["checker"] and "save_as" not in offered["checker"]
     seen = "\n".join(text_of(m) for m in shop.model.said_to("checker"))
-    assert "(wrote " not in seen and "save_as" in seen and one(job, "short")["state"] == "done"
+    assert "(wrote " not in seen and "save_as" in seen and "NOT RUN" not in seen and one(job, "short")["state"] == "done"
 
 
 def test_sent_back_goes_to_the_same_helper_with_the_reasons_and_the_first_try_stays(shop: Shop) -> None:

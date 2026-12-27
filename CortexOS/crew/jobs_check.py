@@ -45,10 +45,10 @@ def _tool(name: str, description: str, required: list[str], **props: Any) -> dic
 VERDICT_SPEC = _tool(
     VERDICT,
     "Say what your check found. Call it once, after you opened the result and compared it. This ends your work.",
-    ["passed", "looked", "reasons"],
+    ["passed", "looked"],
     passed={"type": "boolean", "description": "True only when it does what was asked and holds against the sources."},
     looked={"type": "string", "description": "What you compared, in 8 words at most, for example: each row against stock.csv"},
-    reasons={"type": "array", "items": {"type": "string"}, "description": "One line for each thing that is wrong: where, and what it should be. Empty when it passes."},
+    reasons={"type": "array", "items": {"type": "string"}, "description": "One line for each thing that is wrong: where, and what it should be. Leave it out when it passes."},
     missing={"type": "string", "description": "Only when it passes although something could not be found: what, in a few words, for example: a clear price at two shops"},
     again={"type": "boolean", "description": "Only when it came back before: true when what is wrong now is still what it came back for."},
 )

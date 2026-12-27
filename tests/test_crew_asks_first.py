@@ -79,7 +79,7 @@ def test_always_is_for_this_helper_and_this_kind_only(c: Chats) -> None:
     job(c, "Call Ipoh")  # no question any more
     c.idle("Ops")
     assert sorted(tasks()) == ["Call Ipoh", "Call Penang"]
-    c.say("Ops", "Write it down.", call("doc_new", title="Tape prices", body="Triwira is cheapest."), "Written.", wait=False)
+    c.say("Ops", "Write it down.", call("doc_new", title="Tape prices", text="Triwira is cheapest."), "Written.", wait=False)
     ask = card(c)  # another kind
     assert ask["title"].startswith("Ops wants to write") and ask["always"]["kind"] == "doc_new"
     answer(c, ask, approved=False)
@@ -89,6 +89,16 @@ def test_always_is_for_this_helper_and_this_kind_only(c: Chats) -> None:
     answer(c, card(c, "Buying"), approved=False)
     c.idle("Buying")
     assert "Order tape" not in tasks()
+
+
+def test_nobody_is_asked_about_a_call_that_has_not_what_it_needs(c: Chats) -> None:
+    """A doc without its text came before a person as "Ops wants to write a doc", and a yes made an empty one."""
+    ask_first(c, "doc_new")
+    c.say("Ops", "Write it down.", call("doc_new", title="Tape prices", body="Triwira is cheapest."), "It was not written.")
+    c.idle("Ops")
+    assert c.chat("Ops")["asks"] == []
+    heard = [str(m["content"]) for m in c.model.calls[-1]["messages"] if m["role"] == "tool"]
+    assert heard[-1].startswith("NOT RUN: text is missing") and "no field 'body'" in heard[-1]
 
 
 def test_no_is_no_and_the_helper_is_told(c: Chats) -> None:
