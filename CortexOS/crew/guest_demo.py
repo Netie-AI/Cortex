@@ -54,6 +54,8 @@ FORBIDDEN = (
     "/crew/data",
     "/crew/care",
     "/crew/keys",
+    "/crew/tables/people",
+    "/crew/when",
 )
 _KEY_ROUTES = re.compile(r"/crew/gather/[^/]+/service(?:/.*)?")
 _OWN = frozenset({"/crew/signin/out", "/crew/signin/me"})

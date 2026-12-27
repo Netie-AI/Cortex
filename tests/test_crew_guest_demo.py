@@ -251,3 +251,22 @@ def test_each_guest_is_ephemeral_and_cannot_sign_the_other_out(
         assert one.post("/crew/signin/out").status_code == 200
         assert me(one) is None and me(two) is not None
         assert me(two)["email"] == b
+
+
+def test_money_on_a_guest_still_cannot_read_live_sign_in_names(
+    env: pytest.MonkeyPatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    """An owner turning Money on for a guest must not open live names through tables or when."""
+    _on(monkeypatch, tmp_path)
+    app = make(tmp_path)
+    with TestClient(app):
+        owner = owner_of(app)
+        guest = visitor(app)
+        assert guest.post("/crew/signin/guest-demo").status_code == 200
+        guest_id = me(guest)["id"]
+        assert owner.patch(f"/crew/signin/people/{guest_id}", json={"money": True}).status_code == 200
+        tables = guest.get("/crew/tables/people")
+        when = guest.get("/crew/when/options")
+        assert tables.status_code == 403 and when.status_code == 403
+        assert "Jia Oh" not in tables.text and "Jia Oh" not in when.text
+        assert "Jia Oh" in owner.get("/crew/tables/people").json()["people"]

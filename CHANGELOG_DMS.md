@@ -11,8 +11,9 @@ providers render on `/signin`; secrets stay out of `/me`. Guest demo is
 opt-in (`CREW_GUEST_DEMO_ENABLED=1`, off by default): each click mints a
 short-lived unique viewer pinned to an isolated `guest-demo` folder, with
 the guest flag stored in `signin.db` so a restart cannot leak the cookie
-into a live company. Billing, vault, people, names, keys, out-everywhere
-and a live company switch return 403/409. Flag off, the endpoint is 404
+into a live company. Billing, vault, people, names, tables/people, when, keys,
+out-everywhere and a live company switch return 403/409. A guest
+session never receives live sign-in names, even if Money is turned on. Flag off, the endpoint is 404
 and the button stays hidden. OIDC never mints an owner, never auto-creates
 an unknown email unless `CREW_OIDC_AUTO_PROVISION=1`, never accepts an
 unverified email, and never skips TOTP.
