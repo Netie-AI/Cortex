@@ -3,6 +3,7 @@
 Read this first. Engine invariants live in `CLAUDE.md` (AI-first answer path:
 section 9). Current state is `STATUS.md`. The live PR list is `TASK.md`.
 Parked work is `PARKING_LOT.md` (do not build from it). Live work is GitHub issues.
+Session start and stop: `CLAUDE.md` "Session recall".
 
 ## Where things are
 
