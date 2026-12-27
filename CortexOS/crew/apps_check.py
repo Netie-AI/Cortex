@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 
 SECONDS = 25.0
 START_S = 40.0  # a browser that starts for the first time, on a computer that has other things to do
-MOST_MEMORY = 1600 * 1024 * 1024
+MOST_MEMORY = 1000 * 1024 * 1024  # a page with one line takes 215 MB of it
 HOME = "https://page.invalid"
 VIEWS = {"wide": (1280, 860, 1, False), "phone": (390, 844, 2, True)}
 #: What a person may wave through after a look. A key, an address of this house or made-up figures never.
@@ -117,15 +117,18 @@ class _Browser:
         shutil.rmtree(self.folder, ignore_errors=True)
 
     def _memory(self) -> int:
-        """What all processes of this browser hold. They have the group of the first one."""
-        total, page = 0, os.sysconf("SC_PAGE_SIZE")
+        """What all processes of this browser hold for themselves. They have the group of the first one.
+
+        The file of the browser itself does not count: each of its nine processes has it open, and that alone was 630 MB for a page with one line.
+        """
+        total = 0
         for stat in Path("/proc").glob("[0-9]*/stat"):
             try:
-                rest = stat.read_text().rsplit(")", 1)[1].split()
+                if int(stat.read_text().rsplit(")", 1)[1].split()[2]) == self.run.pid:
+                    held = (line.split() for line in stat.with_name("status").read_text().splitlines() if line.startswith(("RssAnon:", "RssShmem:")))
+                    total += sum(int(kb) * 1024 for _name, kb, _unit in held)
             except (OSError, IndexError):
                 continue
-            if int(rest[2]) == self.run.pid:
-                total += int(rest[21]) * page
         return total
 
     def tell(self, method: str, session: str = "", **params: Any) -> int:
