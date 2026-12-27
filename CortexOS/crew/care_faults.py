@@ -25,6 +25,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import TYPE_CHECKING, Any
 
+from starlette.requests import ClientDisconnect
 from starlette.routing import BaseRoute
 
 if TYPE_CHECKING:
@@ -259,6 +260,8 @@ class FaultCatcher:
 
         try:
             await self.app(scope, receive, out)
+        except ClientDisconnect:  # a page that was shut, or a phone without a line, while it sent something: nobody is there for an answer
+            return
         except Exception as exc:
             note(exc, scope.get("route"))
             if scope["type"] == "http" and not begun and disk_full(exc):
