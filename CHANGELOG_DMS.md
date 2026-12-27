@@ -14,8 +14,9 @@ Next / Back / Skip / Done. Arrows move the tour; Enter on a focused
 button (Skip, Back) activates that button, not Next. Escape during the
 tour stores `skipped`. How Crew works is a rail extra on desktop and an
 icon-only 44px control in the bar on a phone (no label, so it cannot
-cover Review or job steps). Tour JS is a lazy part so first-load gzip
-stays under 300 KB. `prefers-reduced-motion` stills the motion.
+cover Review or job steps). Resize across 760px reparents it (1280 to
+390 and back). Tour JS is a lazy part so first-load gzip stays under
+300 KB. `prefers-reduced-motion` stills the motion.
 Playwright covers 1280 and 390. Does not touch inbox / WhatsApp files
 (#623).
 

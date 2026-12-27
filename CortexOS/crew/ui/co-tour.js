@@ -166,21 +166,19 @@
   }
 
   function replay() { intro(); }
+  function placeHelp(el) {
+    const wide = matchMedia("(min-width: 761px)").matches, label = el.querySelector("span");
+    el.className = wide ? "rail__extra" : "icon";
+    el.style.cssText = wide ? "" : "width:44px;height:44px;overflow:hidden;flex:none;min-width:44px";
+    if (wide && !label) el.append(h("span", {}, "How Crew works"));
+    if (!wide && label) label.remove();
+    if (wide) { const rail = $("rail"), fold = $("railFold"); if (rail) rail.insertBefore(el, fold || null); }
+    else { const bar = $("bar"), at = $("barWs"); if (bar) bar.insertBefore(el, at || null); }
+  }
   function helpBtn() {
-    const b = $("tourHelp"); if (b) return b;
-    const wide = matchMedia("(min-width: 761px)").matches;
-    const kids = [ico("list")];
-    if (wide) kids.push(h("span", {}, "How Crew works"));
-    const el = h("button", { type: "button", class: wide ? "rail__extra" : "icon", id: "tourHelp", "aria-label": "How Crew works", title: "How Crew works", "aria-expanded": "false", onclick: replay }, ...kids);
-    if (wide) {
-      const rail = $("rail"), fold = $("railFold");
-      if (rail) rail.insertBefore(el, fold || null);
-    } else {
-      /* Icon only, fixed 44px: a label here covers Review / job steps (crew-screens, crew-iphone). */
-      el.style.cssText = "width:44px;height:44px;overflow:hidden;flex:none;min-width:44px";
-      const bar = $("bar"), at = $("barWs");
-      if (bar) bar.insertBefore(el, at || null);
-    }
+    let el = $("tourHelp");
+    if (!el) el = h("button", { type: "button", id: "tourHelp", "aria-label": "How Crew works", title: "How Crew works", "aria-expanded": "false", onclick: replay }, ico("list"));
+    placeHelp(el);
     return el;
   }
 
@@ -198,5 +196,7 @@
 
   globalThis.CrewTour = { intro, tour, replay, close, dismiss };
   wait();
-  addEventListener("resize", () => { if (mode === "tour") paintTour(); });
+  const onSize = () => { if ($("tourHelp")) placeHelp($("tourHelp")); if (mode === "tour") paintTour(); };
+  addEventListener("resize", onSize);
+  matchMedia("(min-width: 761px)").addEventListener("change", onSize);
 })();

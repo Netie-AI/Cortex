@@ -33,10 +33,24 @@ def test_the_page_names_the_tour_files() -> None:
     assert 'localStorage.getItem(KEY)' in js and "CrewTour" in js
     assert "Interactive walkthrough preview" in js
     assert "not a live feed" in js
+    assert "function placeHelp" in js and 'addEventListener("resize"' in js
     for title in STAGES:
         assert title in js
     for fake in FAKE:
         assert fake not in js
+
+
+def assert_help(page: Any, width: int) -> None:
+    if width >= 761:
+        assert page.locator("#rail #tourHelp").is_visible()
+        assert "How Crew works" in page.locator("#rail #tourHelp").inner_text()
+        assert page.locator("#bar #tourHelp").count() == 0
+    else:
+        assert page.locator("#bar #tourHelp").is_visible()
+        assert page.locator("#rail #tourHelp").count() == 0
+        assert page.locator("#bar #tourHelp span").count() == 0
+        box = page.locator("#bar #tourHelp").bounding_box()
+        assert box and box["width"] <= 48 and box["height"] <= 48
 
 
 def open_(browser: Any, base: str, width: int, **more: Any) -> Any:  # noqa: F811
@@ -49,14 +63,7 @@ def open_(browser: Any, base: str, width: int, **more: Any) -> Any:  # noqa: F81
     page = ctx.new_page()
     page.goto(f"{base}/app#/today")
     page.wait_for_selector("#tourHelp")
-    if width >= 761:
-        assert page.locator("#rail #tourHelp").count() == 1
-        assert "How Crew works" in page.locator("#rail #tourHelp").inner_text()
-    else:
-        assert page.locator("#bar #tourHelp").count() == 1
-        assert page.locator("#bar #tourHelp span").count() == 0
-        box = page.locator("#bar #tourHelp").bounding_box()
-        assert box and box["width"] <= 48 and box["height"] <= 48
+    assert_help(page, width)
     return page
 
 
@@ -170,3 +177,23 @@ def test_escape_during_the_tour_persists_skipped(browser: Any, base: str) -> Non
     page.wait_for_selector("#coTour", state="detached")
     assert page.evaluate("() => localStorage.getItem('netie:tour')") == "skipped"
     page.context.close()
+
+
+def test_how_crew_works_follows_the_window_across_760(browser: Any, base: str) -> None:  # noqa: F811
+    page = open_(browser, base, 1280)
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_function("() => !!document.querySelector('#bar #tourHelp')")
+    assert_help(page, 390)
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.wait_for_function("() => !!document.querySelector('#rail #tourHelp')")
+    assert_help(page, 1280)
+    page.context.close()
+
+    phone = open_(browser, base, 390, has_touch=True, is_mobile=True)
+    phone.set_viewport_size({"width": 1280, "height": 900})
+    phone.wait_for_function("() => !!document.querySelector('#rail #tourHelp')")
+    assert_help(phone, 1280)
+    phone.set_viewport_size({"width": 390, "height": 844})
+    phone.wait_for_function("() => !!document.querySelector('#bar #tourHelp')")
+    assert_help(phone, 390)
+    phone.context.close()
