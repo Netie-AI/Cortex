@@ -181,6 +181,14 @@ def test_escape_during_the_tour_persists_skipped(browser: Any, base: str) -> Non
 
 def test_how_crew_works_follows_the_window_across_760(browser: Any, base: str) -> None:  # noqa: F811
     page = open_(browser, base, 1280)
+    assert page.evaluate("""() => {
+      const el = document.getElementById('tourHelp'), parent = el.parentNode; let n = 0;
+      const mo = new MutationObserver(() => { n += 1; });
+      mo.observe(parent, { childList: true, subtree: true });
+      window.dispatchEvent(new Event('resize'));
+      mo.disconnect();
+      return n === 0 && el.parentNode === parent;
+    }"""), "resize must not reparent when the width did not cross 760"
     page.set_viewport_size({"width": 390, "height": 844})
     page.wait_for_function("() => !!document.querySelector('#bar #tourHelp')")
     assert_help(page, 390)

@@ -167,13 +167,15 @@
 
   function replay() { intro(); }
   function placeHelp(el) {
-    const wide = matchMedia("(min-width: 761px)").matches, label = el.querySelector("span");
-    el.className = wide ? "rail__extra" : "icon";
+    const wide = matchMedia("(min-width: 761px)").matches, host = $(wide ? "rail" : "bar"), at = $(wide ? "railFold" : "barWs");
+    const cls = wide ? "rail__extra" : "icon", label = el.querySelector("span");
+    if (!host) return;
+    if (el.parentNode === host && el.className === cls && !!label === wide) return;  /* a no-op insertBefore still jumps a focused field (jobs foot) */
+    el.className = cls;
     el.style.cssText = wide ? "" : "width:44px;height:44px;overflow:hidden;flex:none;min-width:44px";
     if (wide && !label) el.append(h("span", {}, "How Crew works"));
     if (!wide && label) label.remove();
-    if (wide) { const rail = $("rail"), fold = $("railFold"); if (rail) rail.insertBefore(el, fold || null); }
-    else { const bar = $("bar"), at = $("barWs"); if (bar) bar.insertBefore(el, at || null); }
+    host.insertBefore(el, at || null);
   }
   function helpBtn() {
     let el = $("tourHelp");
