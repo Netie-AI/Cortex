@@ -49,14 +49,14 @@ def test_words_half_written_are_there_again(world: SimpleNamespace, page: Any, w
     box = f"#page [data-k='{box}']"
     page.click(box)
     page.keyboard.type(WORDS)
-    at(page, "care")
+    at(page, "tools")
     at(page, where)
     assert page.input_value(box) == WORDS
     page.wait_for_timeout(500)
     page.reload()  # the phone had shut the app meanwhile
     assert page.input_value(box) == WORDS
     page.fill(box, "")
-    at(page, "care")
+    at(page, "tools")
     at(page, where)
     assert page.input_value(box) == ""
 
@@ -72,7 +72,7 @@ def test_what_was_sent_does_not_come_back(world: SimpleNamespace, page: Any) -> 
     page.keyboard.type("Call them back")
     page.keyboard.press("Enter")
     page.wait_for_selector("#page >> text=Call them back")
-    at(page, "care")
+    at(page, "tools")
     at(page, "tasks")
     assert page.input_value("#page [data-k=quick]") == ""
     at(page, f"customers/{world.customer}")

@@ -95,7 +95,7 @@ const Look = globalThis.Look = (() => {
   /* ---- menu ---- */
   let shut = null;
   function menu(at, items, { title = "", width } = {}) {
-    shut?.(); items = items.filter(Boolean); if (!items.length) return null;
+    if (Co.late()) return null; shut?.(); items = items.filter(Boolean); if (!items.length) return null;   /* what it belongs to is not on the screen any more */
     const back = doc.activeElement, el = h("div", { class: "menu glass", role: "menu", popover: "manual", tabindex: "-1", "aria-label": title || "Actions" }); let gone = false;
     if (width) el.style.minWidth = width + "px";
     const close = (focus = true) => { if (gone) return; gone = true; shut = null; removeEventListener("pointerdown", away, true); removeEventListener("resize", drop); removeEventListener("scroll", scrolled, true); el.classList.remove("is-open"); if (focus && back?.isConnected) back.focus({ preventScroll: true }); setTimeout(() => el.remove(), calm() ? 0 : 130); };

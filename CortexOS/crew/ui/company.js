@@ -35,7 +35,19 @@ const Co = (() => {
   const OFFLINE = "Netie did not answer. Check that it is running and that you are connected, then try again.";
   let offline = false; const QUIET = /^\/links\/|\/(save|left|now|seen|used)$/;
   function setOffline(now) { if (offline === now) return; offline = now; document.body.classList.toggle("is-offline", now); drawOffline(); }
-  async function api(path, opt = {}) {
+  /* An answer knows where it was asked. What comes of it, a page or a dialog, opens only there: who has gone on to another page meanwhile is told
+     that it is ready, and opens it with a press. asking is the place whose answer is at work now. What a person presses is never late. */
+  let asking = null, over_ = 0; const place = () => { const r = route(); return r.page + "/" + r.id; }, late = () => !window.event && asking !== null && asking !== place();
+  const modal = window.HTMLDialogElement?.prototype.showModal;
+  if (modal) HTMLDialogElement.prototype.showModal = function () {
+    if (!late()) return modal.call(this); const name = this.getAttribute("aria-label") || this.querySelector("h2")?.textContent, had = this.firstElementChild;
+    said(name ? `Ready: ${name}` : "That is ready", { text: "Open", run: () => { if (this.firstElementChild === had && !this.open) modal.call(this); } });
+  };
+  async function api(path, opt) {
+    const at = (window.event ? null : asking) ?? place();
+    try { return await ask(path, opt); } finally { asking = at; clearTimeout(over_); over_ = setTimeout(() => { asking = null; }, 0); }
+  }
+  async function ask(path, opt = {}) {
     let res; const { json, ...rest } = opt;
     try { res = await fetch("/crew" + path, json === undefined ? { ...rest, headers: { ...rest.headers, ...NetieCompany.head() } } : { method: "POST", ...rest, headers: { ...rest.headers, "content-type": "application/json", ...NetieCompany.head() }, body: JSON.stringify(json) }); NetieCompany.seen(res, path, rest.method); }
     catch { setOffline(true); throw new Fail(OFFLINE, 0); }
@@ -374,7 +386,7 @@ const Co = (() => {
     if (path && page !== "helpers" && !pages[page]) return { page: "helpers", id: page, q: new URLSearchParams() };   /* an older #<chat id> */
     return { page: page || "today", id, q: q_ };
   }
-  const go = (to) => { const next = "#/" + to; if (location.hash === next) return refresh(); location.hash = next; };
+  const go = (to) => { const next = "#/" + to; if (location.hash === next) return refresh(); if (late()) return said("That is ready", { text: "Open", run: () => go(to) }); location.hash = next; if (asking !== null) asking = place(); };
   function setQuery(change) {
     const r = route(); for (const [k, v] of Object.entries(change)) if (v === "" || v === null || v === undefined) r.q.delete(k); else r.q.set(k, v);
     const q = r.q.toString(); history.replaceState(null, "", `#/${r.page}${r.id ? "/" + encodeURIComponent(r.id) : ""}${q ? "?" + q : ""}`);
@@ -436,6 +448,7 @@ const Co = (() => {
   /* The page itself on the screen: not its bones, and not the note that it could not be opened. */
   const drawn = (name) => $("page").querySelector(`.page--${name}:not([data-lost])`);
   async function show(fresh_, went) {
+    if (asking !== null) asking = place();   /* the page that is open is drawn: what it asks for belongs to it, whoever wanted it drawn */
     const r = route(), me = ++turn, box = $("page"), here = r.page + "/" + r.id, same = here === shown && !(went && here !== last.page + "/" + last.id);   /* the page before was drawn while the address was this one already */
     if (!same) Look.arrive(r.page, r.id, pages[r.page]?.title || "Helpers");
     const isHelpers = r.page === "helpers";
@@ -564,7 +577,7 @@ const Co = (() => {
   }
   /* A list under what is typed that a late answer draws again: whoever had gone down to a line still stands on it, or on the first when it is gone. */
   const stays = (was, at, now, key) => { const k = at > 0 && was[at] ? key(was[at]) : ""; return !k ? 0 : now[at] && key(now[at]) === k ? at : Math.max(0, now.findIndex((x) => key(x) === k)); };
-  return { myNetie, known: known_, details, h, add, svg, btn, link, api, ifOpen, later, follow, stays, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, address, from, sent, keeps, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
+  return { myNetie, known: known_, details, h, add, svg, btn, link, api, ifOpen, later, follow, stays, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, address, from, late, sent, keeps, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
     set today(fn) { today = fn; }, set owners(v) { lastOwners = v; }, find: () => {} };
 })();
 addEventListener("DOMContentLoaded", () => Co.start());
