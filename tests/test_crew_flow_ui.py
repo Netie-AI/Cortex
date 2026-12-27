@@ -324,6 +324,23 @@ def test_when_the_line_is_cut(page: Any) -> None:
     page.until("document.querySelectorAll('.fw-card').length === 3")
 
 
+def test_words_stay_when_the_line_comes_back(page: Any) -> None:
+    """The page is drawn again when there is a connection again. What somebody was writing went with the old one, and Enter did nothing."""
+    page.go("flows/" + draw("Show me the late tasks"))
+    page.wait_for_selector(".fw-card")
+    page.context.set_offline(True)
+    page.fill(".fw-below textarea", "ask me")
+    page.evaluate("() => { window.before = document.querySelector('#page .page__in'); }")
+    page.context.set_offline(False)
+    page.until("!window.before.isConnected")
+    assert page.input_value(".fw-below textarea") == "ask me" and page.evaluate("document.activeElement.matches('.fw-below textarea')")
+    page.keyboard.press("End")
+    page.keyboard.type(" first")
+    page.keyboard.press("Enter")
+    page.until("document.querySelectorAll('.fw-card').length === 3")
+    assert page.input_value(".fw-below textarea") == ""
+
+
 def test_somebody_changed_it_first(page: Any) -> None:
     flow = draw("Show me the late tasks")
     page.go("flows/" + flow)
