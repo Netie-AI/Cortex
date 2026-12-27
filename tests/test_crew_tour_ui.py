@@ -98,6 +98,19 @@ def test_the_intro_renders_dismisses_and_replays(browser: Any, base: str, width:
     page.context.close()
 
 
+@pytest.mark.parametrize("width", [1280, 390, 340])
+def test_the_close_button_stands_beside_the_title(browser: Any, base: str, width: int) -> None:  # noqa: F811
+    page = open_(browser, base, width, has_touch=width < 761, is_mobile=width < 761)
+    page.evaluate("() => CrewTour.intro()")
+    page.wait_for_selector("#coIntro")
+    assert page.evaluate("""() => {
+      const words = document.createRange(), x = document.querySelector('.co-intro__x').getBoundingClientRect();
+      words.selectNodeContents(document.querySelector('.co-intro__top'));
+      return [...words.getClientRects()].every((t) => t.right <= x.left || t.bottom <= x.top || t.left >= x.right || t.top >= x.bottom);
+    }"""), "on a phone it stood on the last letter"
+    page.context.close()
+
+
 @pytest.mark.parametrize("width", [1280, 390])
 def test_the_tour_steps_through_real_controls(browser: Any, base: str, width: int) -> None:  # noqa: F811
     page = open_(browser, base, width, has_touch=width < 761, is_mobile=width < 761)
@@ -109,6 +122,10 @@ def test_the_tour_steps_through_real_controls(browser: Any, base: str, width: in
     tip = page.locator(".co-tour__tip")
     assert "Open your agents" in tip.inner_text()
     assert page.locator("#rail a[data-page=messages]").count() == 1
+    page.wait_for_function("""() => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect(), spot = box('.co-tour__spot'), tip = box('.co-tour__tip'), at = box('#rail a[data-page=messages]');
+      return spot.width > 40 && Math.abs(spot.left + spot.width / 2 - at.left - at.width / 2) < 2 && (tip.bottom <= spot.top || tip.top >= spot.bottom);
+    }""")  # what it points at is not under its own words
     tip.get_by_role("button", name="Next").click()
     page.wait_for_function("() => document.querySelector('.co-tour__tip h2')?.textContent === 'Switch and open an agent'")
     page.wait_for_selector(".ms-list, .ms-who, .page--messages")

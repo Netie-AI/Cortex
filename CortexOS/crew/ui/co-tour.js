@@ -3,6 +3,7 @@
    around the real controls. Replay from How Crew works. Kept in this browser. */
 (() => {
   const KEY = "netie:tour", $ = (id) => document.getElementById(id);
+  Object.assign(Look.ICONS, { guide: "M12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M9.800 10.100a2.200 2.200 0 1 1 3.300 1.900c-.8.450-1.100.9-1.100 1.600M12 15.900h.01" });
   const h = (...a) => Co.h(...a), btn = (t, fn, more) => Co.btn(t, fn, more);
   const calm = () => Look.calm?.() || matchMedia("(prefers-reduced-motion: reduce)").matches;
   const phone = () => innerWidth <= 760;
@@ -130,6 +131,7 @@
     let top = r.bottom + gap;
     if (top + ht > vh - 12) top = r.top - ht - gap;
     if (top < 12) top = Math.min(vh - ht - 12, Math.max(12, r.bottom + gap));
+    tip.classList.toggle("is-up", phone() && r.top > vh / 2); // the menu of a phone is at the foot, where the words stand
     if (phone()) { tip.style.left = ""; tip.style.top = ""; return; }
     tip.style.left = left + "px"; tip.style.top = top + "px";
   }
@@ -180,7 +182,7 @@
   }
   function helpBtn() {
     let el = $("tourHelp");
-    if (!el) el = h("button", { type: "button", id: "tourHelp", "aria-label": "How Crew works", title: "How Crew works", "aria-expanded": "false", onclick: replay }, ico("list"));
+    if (!el) el = h("button", { type: "button", id: "tourHelp", "aria-label": "How Crew works", title: "How Crew works", "aria-expanded": "false", onclick: replay }, ico("guide"));
     placeHelp(el);
     return el;
   }
@@ -193,7 +195,7 @@
   function boot() {
     if (Look.inside) return;
     helpBtn();
-    Look.command((q) => /^(tour|guide|how (crew|this) works|what'?s happening|show me around)$/i.test(q.trim()) ? [{ name: "How Crew works", icon: "list", go: replay }] : []);
+    Look.command((q) => /^(tour|guide|how (crew|this) works|what'?s happening|show me around)$/i.test(q.trim()) ? [{ name: "How Crew works", icon: "guide", go: replay }] : []);
     const force = Co.route?.().q?.get("tour") === "1";
     if (force || (!navigator.webdriver && !seen.get())) intro();
   }
