@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -84,6 +85,22 @@ def healthz(timeout: float = 1.5) -> dict[str, Any]:
         return {"ok": False, "url": base_url(), "detail": f"{type(exc).__name__}"}
 
 
+#: OpenVault has a second and a half to say that it can spend. A busy machine is not always that quick, and "No AI is connected yet"
+#: stood under a job that the AI had planned a moment before. For so long it still counts as there, and the call itself waits for it.
+STILL_THERE_S = 300.0
+_THERE: dict[str, float] = {}
+
+
+def there(arming: Mapping[str, Any]) -> bool:
+    """Armed, or armed a moment ago and too busy to say so now. What it does say is believed at once: sealed, no keys, switched off."""
+    url, now = str(arming.get("url")), time.monotonic()
+    if arming.get("armed"):
+        _THERE[url] = now
+    elif not str(arming.get("detail")).startswith("OpenVault unreachable"):
+        _THERE.pop(url, None)
+    return bool(arming.get("armed")) or url in _THERE and now - _THERE[url] < STILL_THERE_S
+
+
 def require_live(timeout: float = 1.5) -> dict[str, Any]:
     """FreeRoute must be armed for this turn. Never fall through to another host.
 
@@ -94,7 +111,7 @@ def require_live(timeout: float = 1.5) -> dict[str, Any]:
     from CortexOS.crew.freeroute import arming
 
     snap = arming()
-    if not snap.get("armed"):
+    if not there(snap):
         raise LLMError(
             "OpenVault connector refused: "
             + str(snap.get("detail") or "unreachable")
@@ -229,6 +246,7 @@ def reset_vault_cache() -> None:
     """Test hook. Arm/upsert also busts this so a new key is visible."""
     global _VAULT_CACHE
     _VAULT_CACHE = (0.0, ())
+    _THERE.clear()
 
 
 def _crew_label(raw: dict[str, Any]) -> str:

@@ -532,7 +532,7 @@ class Check:
             if one and (text := _text(side)) is not None and not one.fits(text, one.in_steps):
                 there = one.as_there(text) or " or ".join(map(quoted, one.looks_like(text)[:1]))
                 raise Stop(one.eg + (f". Write {there} in place of {quoted(text)}" if there else ""))
-            if one and one.what == "words" and not one.like and one.texts and (text := _text(side)) and len(text) > 4 and _PART_OF_A_DAY.fullmatch(text):
+            if one and one.what == "words" and not one.like and (text := _text(side)) and len(text) > 4 and _PART_OF_A_DAY.fullmatch(text) and 2 * sum(any(map(str.isdigit, t)) for t in one.cells) < len(one.cells):
                 raise Stop(f"{one.where} holds words, and beside a day they go by their letters{_what_stands(one, text)}. If there are days among them, use dmy({one.sql}, NULL)")
             if one and one.wordy and (text := _text(side)) is not None and (like := [t for t in one.looks_like(text) if t != text]):
                 self.note(f"{quoted(text)} and {quoted(min(like))} in {one.where} look like one, but are two in a range")

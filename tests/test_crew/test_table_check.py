@@ -219,6 +219,7 @@ def test_words_are_not_later_than_a_day(ask: Ask) -> None:
         assert said.startswith("DENIED: ") and "beside a day they go by their letters. There is '05/12/2026', 'COD'" in said
     fine(ask("SELECT SUM(n) FROM t WHERE dmy(due, NULL) >= '2026-12'"), ["16"])
     fine(ask("SELECT SUM(n) FROM t WHERE due = 'COD'"), ["1"])
+    fine(ask("SELECT SUM(n) FROM t WHERE code <= '1100-02'", t="code,n\n1100-02,1\n1100-10,2\n5-01,4\n5-12,8\n"), ["13"])  # and that is no February
 
 
 def test_a_day_that_another_order_reads(ask: Ask) -> None:
