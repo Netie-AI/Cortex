@@ -1146,33 +1146,22 @@ def test_comments_are_put_on_places_and_sent_together(world: World, open_: Any) 
 
 
 @pytest.mark.only_chromium("a phone in WebKit has no wheel")
-@pytest.mark.parametrize("time_", range(3))
-def test_the_page_stays_where_it_is_while_somebody_types_in_the_foot(world: World, open_: Any, time_: int) -> None:
-    """A browser scrolls to where a sticky field would stand if it did not stick, which is the end of the page."""
+@pytest.mark.parametrize("young", [False, True])
+def test_the_page_stays_where_it_is_while_somebody_types_in_the_foot(world: World, open_: Any, young: bool) -> None:
+    """A browser scrolls to where a sticky field would stand if it did not stick, which is the end of the page.
+
+    ``young``: a page that was opened 100 ms ago, which on a quick machine it is. Its clock began at nought, and nought was also
+    the word for "no hand has moved it yet", so what the browser moved in the first quarter of a second passed for her own hand."""
     long = "Make it bigger, use the colours of the shop, and write the second line so that it can be read from the back of the room. "
     s = open_(size=SHORT)
+    if young:
+        s.page.add_init_script("performance.now = () => 100;")
     page = s.job("ready", ".jb-slides img")
-    page.evaluate("""() => { const p = document.querySelector('#page'); window.LOG = []; const t0 = performance.now(), now = () => Math.round(performance.now() - t0), who = () => document.activeElement?.dataset?.k || document.activeElement?.tagName;
-      window.MOVES = p; const spy = (o, k) => { const f = o[k]; o[k] = function (...a) { if (this === p || k === 'scrollIntoView' || k === 'focus') LOG.push([now(), k, this.dataset?.k || this.tagName, JSON.stringify(a).slice(0, 60), new Error().stack.split('\\n').slice(2, 5).map((x) => x.trim().slice(0, 90)).join(' < ')]); return f.apply(this, a); }; };
-      for (const k of ['scrollTo', 'scrollBy', 'scroll', 'scrollIntoView']) spy(Element.prototype, k); spy(HTMLElement.prototype, 'focus');
-      const d = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop'); Object.defineProperty(p, 'scrollTop', { configurable: true, get() { return d.get.call(this); }, set(v) { LOG.push([now(), 'set', v, 'was ' + Math.round(d.get.call(this))]); d.set.call(this, v); } });
-      p.addEventListener('scroll', () => LOG.push([now(), 'scroll<', Math.round(p.scrollTop), who()]), true);
-      p.addEventListener('scroll', () => LOG.push([now(), 'scroll>', Math.round(p.scrollTop), who()]));
-      const loop = () => { const v = Math.round(p.scrollTop); LOG.push([now(), 'frame', v]); requestAnimationFrame(loop); }; loop();
-      for (const k of ['focusin', 'focusout', 'pointerdown', 'pointerup', 'pointercancel', 'click', 'touchmove', 'wheel', 'keydown', 'scrollend']) document.addEventListener(k, (e) => { if (k !== 'keydown' || e.key === ' ') LOG.push([now(), k, e.target.dataset?.k || e.target.id || e.target.tagName, k === 'keydown' ? 'space' : '']); }, true);
-      new MutationObserver((xs) => { for (const x of xs) if (x.target.id === 'page' || x.target.classList?.contains('jb-foot')) LOG.push([now(), 'nodes', x.target.id || x.target.className, x.addedNodes.length, x.removedNodes.length]); }).observe(document.body, { childList: true, subtree: true });
-      p.scrollTop = 90; }""")
+    page.evaluate("() => { document.querySelector('#page').scrollTop = 90; }")
     s.finger('[data-k="jb-say"]')
     s.until("() => document.activeElement.dataset.k === 'jb-comment'")  # no finger types before there is a field, a script does, and then the space bar scrolls
     page.keyboard.type(long)
     s.drawn()
-    if page.evaluate("document.querySelector('#page').scrollTop") != 90:
-        lines = page.evaluate("LOG")
-        print("\nBAD", page.evaluate("[document.querySelector('#page').scrollTop, document.querySelector('#page').scrollHeight, document.querySelector('#page').clientHeight, document.activeElement?.dataset?.k || document.activeElement?.tagName]"), "said", page.locator('[data-k="jb-comment"]').count() and len(page.locator('[data-k="jb-comment"]').input_value()), len(long))
-        for x in [x for x in lines if x[1] != "keydown"][:70]: print("   ", x)
-        print("   last"); [print("   ", x) for x in lines[-24:]]
-        page.wait_for_timeout(400); print("   later", page.evaluate("document.querySelector('#page').scrollTop"), page.evaluate("LOG")[-6:])
-    else: print("\nGOOD", page.evaluate("[document.querySelector('#page').scrollHeight, document.querySelector('#page').clientHeight, LOG.filter((x) => x[1] === 'scroll<' && x[2] > 100).length, LOG.length]"))
     assert page.evaluate("document.querySelector('#page').scrollTop") == 90 and page.locator('[data-k="jb-comment"]').bounding_box()["height"] > 60
     page.mouse.move(190, 200)
     page.mouse.wheel(0, 60)  # her own hand still moves it
