@@ -838,6 +838,9 @@ PUBLIC = frozenset(
     # A linked laptop calls in with a key of its own, and gets a 401 without one.
     | {("POST", f"/crew/laptop/link/{p}") for p in ("pair", "poll", "tell", "take", "done", "bye")}
 )
+#: Meta's WhatsApp webhook. No browser, so no Origin: exactly these two, before that check. The route checks the signature
+#: over the raw body, and answers 404 until a number is set up.
+HOOKS = frozenset({("GET", "/crew/whatsapp/hook"), ("POST", "/crew/whatsapp/hook")})
 #: A form that somebody of the company gave the link of. The link is the key, and its answers wait for a yes.
 _FORM = re.compile(r"/form/[A-Za-z0-9_-]{16,}|/book/[A-Za-z0-9_-]{16,}(?:/done/[A-Za-z0-9_-]{16,}(?:\.ics)?)?")
 #: A file of a shipped page. The page runs without the cookie, so the address carries a pass that the page's own route checks: one
@@ -858,9 +861,9 @@ _LINE = re.compile(rf"{BELLS}/[A-Za-z0-9_-]{{16,64}}")
 ASKS = frozenset({("POST", "/crew/links/page")})
 #: The parts of the company app. A viewer reads them, a member also changes them.
 PARTS = ("/crew/bots", "/crew/spaces", "/crew/confirms", "/crew/runs", "/crew/company", "/crew/gather", "/crew/outputs",
-         "/crew/team", "/crew/jobs", "/crew/suite", "/crew/push", "/crew/schedule", "/crew/netie", "/crew/docs", "/crew/trail", "/crew/questions", "/crew/calendar", "/crew/tables", "/crew/when", "/crew/web", "/crew/skills", "/crew/past", "/crew/north-star", "/crew/film", "/crew/laptop", "/crew/stock", "/crew/apps", "/apps", "/crew/computers", "/crew/flows", "/crew/constructor", "/crew/links", "/crew/check", "/crew/machines", "/crew/billing", "/crew/bills", "/crew/factory", "/crew/meetings", "/crew/day")
+         "/crew/team", "/crew/jobs", "/crew/suite", "/crew/push", "/crew/schedule", "/crew/netie", "/crew/docs", "/crew/trail", "/crew/questions", "/crew/calendar", "/crew/tables", "/crew/when", "/crew/web", "/crew/skills", "/crew/past", "/crew/north-star", "/crew/film", "/crew/laptop", "/crew/stock", "/crew/apps", "/apps", "/crew/computers", "/crew/flows", "/crew/constructor", "/crew/links", "/crew/check", "/crew/machines", "/crew/billing", "/crew/bills", "/crew/factory", "/crew/meetings", "/crew/day", "/crew/one-inbox")
 #: Letters are for people who work with them. A viewer does not read them.
-MEMBER_PARTS = ("/crew/mail",)
+MEMBER_PARTS = ("/crew/mail", "/crew/whatsapp")
 #: Everybody signed in may read these, and only an owner may change them.
 READ_PARTS = ("/crew/activity", "/crew/health", "/crew/signin/me", "/crew/signin/names")
 #: Inside a part, and still only an owner's: money, which company, how the figures look, and keys.
@@ -1018,7 +1021,7 @@ class Gate:
         def no(code: int, why: str) -> Response:
             return JSONResponse({"detail": why}, code, headers={"Cache-Control": "no-store"})
 
-        if method in SAFE and _APP_FILE.fullmatch(path) and not scope.get("root_path"):
+        if ((method in SAFE and _APP_FILE.fullmatch(path)) or (method, path) in HOOKS) and not scope.get("root_path"):
             return None
         site = headers.get("sec-fetch-site", "")
         if method not in SAFE:
