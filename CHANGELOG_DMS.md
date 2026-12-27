@@ -4,16 +4,17 @@ Agents append one section per shipped feature. Sequential build log.
 
 ## CREW-ONBOARDING-TOUR -- 2026-12-27
 
-Crew `/app` shows a first-time animated intro of what is live: company AI
-agents, jobs and industrial operations, then governed approvals and the
-audit trail. The picture is not a static checklist. Skip, close, or Escape
-dismisses it; `localStorage` remembers; How Crew works (and Find) replays
+Crew `/app` shows a first-time **interactive walkthrough preview** of the
+three stages (Chat & Helpers, Jobs & Runs, Approvals & Audit Trail). It is
+not a live feed and invents no counts or statuses. Skip, close, or Escape
+dismisses it and writes `localStorage`; How Crew works (and Find) replays
 it. Show me around then walks the real controls with a spotlight: Chat,
 an agent, Jobs, a job, Next/approvals, Activity, and the replay control.
-Next / Back / Skip / Done, arrows and Escape, scroll into view, phone
-sheet. Tour JS is a lazy part so the first-load gzip stays under 300 KB.
-`prefers-reduced-motion` stills the motion. Playwright covers 1280 and
-390. Does not touch inbox / WhatsApp files (#623).
+Next / Back / Skip / Done. Arrows move the tour; Enter on a focused
+button (Skip, Back) activates that button, not Next. Escape during the
+tour stores `skipped`. Tour JS is a lazy part so first-load gzip stays
+under 300 KB. `prefers-reduced-motion` stills the motion. Playwright
+covers 1280 and 390. Does not touch inbox / WhatsApp files (#623).
 
 ## EXPIRED-ITEMS-CLOCK -- 2026-12-12
 

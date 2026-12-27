@@ -1,5 +1,5 @@
 "use strict";
-/* First-time: what Crew is doing, as a live picture of agents, jobs and approvals, then a walk
+/* First-time: an interactive walkthrough preview of Crew's three stages, then a walk
    around the real controls. Replay from How Crew works. Kept in this browser. */
 (() => {
   const KEY = "netie:tour", $ = (id) => document.getElementById(id);
@@ -8,14 +8,14 @@
   const phone = () => innerWidth <= 760;
   const seen = { get() { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } }, set(v) { try { localStorage.setItem(KEY, v); } catch { /* a private window */ } } };
   const STAGES = [
-    { k: "0", title: "Company AI Agents", line: "Helpers take a job, talk, and wait when they need you.", live: "Helpers are in Chat, each with its own work." },
-    { k: "1", title: "Live Jobs & Industrial Operations", line: "A job is planned, run, and checked. Machines and stock feed it.", live: "Jobs show the plan, who works, and what is running." },
-    { k: "2", title: "Governed Approvals & Audit Trail", line: "Nothing risky goes out until you say yes. The log cannot be rewritten.", live: "Next that needs you, then Activity keeps the proof." },
+    { k: "0", title: "Chat & Helpers", line: "Helpers take a job, talk, and wait when they need you." },
+    { k: "1", title: "Jobs & Runs", line: "A job is planned, run, and checked. Machines and stock feed it." },
+    { k: "2", title: "Approvals & Audit Trail", line: "Nothing risky goes out until you say yes. The log cannot be rewritten." },
   ];
   const TICKS = [
-    ["Sales is reading November figures", "Follow-up waits for your yes", "Collector saved 3 price lists"],
-    ["Planning longest downtime this week", "Press 2 has been still 4 h", "Warehouse move is on the board"],
-    ["web_fetch waits for your yes", "Logged: Customer Follow-up asked", "Chain holds. Nothing was rewritten"],
+    ["Helpers live in Chat", "You open one to work with it", "They wait when they need you"],
+    ["A job has a plan first", "Then it runs", "Then it is checked"],
+    ["Risky work waits for your yes", "Activity keeps who did what", "The log cannot be rewritten"],
   ];
   const STEPS = [
     { sel: '#rail a[data-page="messages"]', go: "messages", title: "Open your agents", body: "Chat is where company AI agents live. Open one to talk, or add a helper for a job." },
@@ -24,14 +24,13 @@
     { sel: ".jb-box, .jb-body, .page--jobs", go: "jobs", title: "Run or inspect a job", body: "Write what needs doing. You see the plan before anything starts. Open a job to watch it." },
     { sel: "#barNext, .brief__next, .brief__check", go: "today", title: "Approvals that need you", body: "Next walks the things that wait for your yes. Nothing risky runs until you allow it." },
     { sel: ".page--activity, #page", go: "activity", title: "Audit trail", body: "Activity is who did what, and proof the log was not changed. On a phone it sits under More." },
-    { sel: "#tourHelp", title: "Replay this guide", body: "How Crew works brings the live picture back, then this walk, whenever you want it." },
+    { sel: "#tourHelp", title: "Replay this guide", body: "How Crew works brings this preview back, then this walk, whenever you want it." },
   ];
 
   let root = null, mode = "", stageAt = 0, stepAt = 0, timer = 0, last = null;
 
   function keep(v) { seen.set(v); }
   function ico(name) { return Look.icon(name); }
-  function liveLine() { return STAGES[stageAt].live; }
   function styles() {
     if ($("coTourCss") || document.querySelector('link[href="/co-tour.css"]')) return Promise.resolve();
     return new Promise((ok) => {
@@ -63,7 +62,6 @@
     if (!root || mode !== "intro") return;
     root.dataset.stage = String(stageAt);
     root.querySelectorAll(".co-intro__col").forEach((el, i) => el.classList.toggle("is-on", i === stageAt || calm()));
-    const live = root.querySelector(".co-intro__live b"); if (live) live.textContent = liveLine();
   }
   function tick() {
     stageAt = (stageAt + 1) % 3; paintStage();
@@ -80,8 +78,9 @@
 
   function onKey(e) {
     if (!root) return;
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (mode === "intro") dismiss("skipped"); else close(); return; }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); dismiss("skipped"); return; }
     if (mode !== "tour") return;
+    if (e.key === "Enter" && document.activeElement?.closest?.("button")) return;
     if (e.key === "ArrowRight" || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); next(); }
     else if (e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); back(); }
   }
@@ -89,10 +88,10 @@
   async function intro() {
     close(); mode = "intro"; stageAt = 0; last = document.activeElement;
     await styles(); if (mode !== "intro") return;
-    const live = h("p", { class: "co-intro__live", id: "coIntroLive" }, "Now: ", h("b", {}, liveLine()));
+    const live = h("p", { class: "co-intro__live", id: "coIntroLive" }, "This is a preview of Crew's three stages, not a live feed.");
     const card = h("div", { class: "co-intro__card", role: "document" },
       h("button", { type: "button", class: "icon co-intro__x", "aria-label": "Close", onclick: () => dismiss("skipped") }, ico("close")),
-      h("header", { class: "co-intro__top" }, Look.face("thinking", { size: 36, live: true, label: "Crew" }), h("div", {}, h("h2", { id: "coIntroTitle" }, "What's happening in Crew"), live)),
+      h("header", { class: "co-intro__top" }, Look.face("thinking", { size: 36, live: true, label: "Crew" }), h("div", {}, h("h2", { id: "coIntroTitle" }, "Interactive walkthrough preview"), live)),
       h("div", { class: "co-intro__board" },
         col(STAGES[0], 0, faces()), pipe("0"), col(STAGES[1], 1, jobScene()), pipe("1"), col(STAGES[2], 2, askScene())),
       h("div", { class: "co-intro__do" }, btn("Skip", () => dismiss("skipped"), { class: "btn--quiet far" }), btn("Show me around", () => { keep("seen"); close(); tour(); }, { class: "btn--main" })));

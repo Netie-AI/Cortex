@@ -10,9 +10,16 @@ from tests.crew_company_fake import UI
 from tests.test_crew_shell import base, browser  # noqa: F401 - fixtures
 
 STAGES = (
-    "Company AI Agents",
-    "Live Jobs & Industrial Operations",
-    "Governed Approvals & Audit Trail",
+    "Chat & Helpers",
+    "Jobs & Runs",
+    "Approvals & Audit Trail",
+)
+FAKE = (
+    "Sales is reading November figures",
+    "Collector saved 3 price lists",
+    "Press 2 has been still 4 h",
+    "Logged: Customer Follow-up asked",
+    "Now:",
 )
 
 
@@ -24,8 +31,12 @@ def test_the_page_names_the_tour_files() -> None:
     assert 'href = "/co-tour.css"' in js
     assert "prefers-reduced-motion" in (UI / "co-tour.css").read_text(encoding="utf-8")
     assert 'localStorage.getItem(KEY)' in js and "CrewTour" in js
+    assert "Interactive walkthrough preview" in js
+    assert "not a live feed" in js
     for title in STAGES:
         assert title in js
+    for fake in FAKE:
+        assert fake not in js
 
 
 def open_(browser: Any, base: str, width: int, **more: Any) -> Any:  # noqa: F811
@@ -53,7 +64,11 @@ def test_the_intro_renders_dismisses_and_replays(browser: Any, base: str, width:
     page.wait_for_selector("#coIntro")
     page.wait_for_selector('link[href="/co-tour.css"]', state="attached")
     assert stages_on(page) == list(STAGES)
-    assert "Now:" in page.inner_text("#coIntroLive")
+    assert page.inner_text("#coIntroTitle") == "Interactive walkthrough preview"
+    assert "not a live feed" in page.inner_text("#coIntroLive")
+    assert "Now:" not in page.inner_text("#coIntro")
+    for fake in FAKE:
+        assert fake not in page.inner_text("#coIntro")
     assert page.locator("#coIntro .co-intro__face").count() == 3
     assert page.locator("#coIntro .co-intro__bar").count() == 1
     assert page.locator("#coIntro .co-intro__ask").count() == 1
@@ -113,4 +128,27 @@ def test_the_tour_finishes_on_the_help_control(browser: Any, base: str) -> None:
     assert page.locator("#tourHelp").is_visible()
     tip.get_by_role("button", name="Done").click()
     page.wait_for_selector("#coTour", state="detached")
+    page.context.close()
+
+
+def test_enter_on_skip_closes_the_tour(browser: Any, base: str) -> None:  # noqa: F811
+    page = open_(browser, base, 1280)
+    page.evaluate("() => CrewTour.tour()")
+    page.wait_for_selector("#coTour")
+    tip = page.locator(".co-tour__tip")
+    skip = tip.get_by_role("button", name="Skip")
+    skip.focus()
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#coTour", state="detached")
+    assert page.evaluate("() => localStorage.getItem('netie:tour')") == "seen"
+    page.context.close()
+
+
+def test_escape_during_the_tour_persists_skipped(browser: Any, base: str) -> None:  # noqa: F811
+    page = open_(browser, base, 1280)
+    page.evaluate("() => CrewTour.tour()")
+    page.wait_for_selector("#coTour")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#coTour", state="detached")
+    assert page.evaluate("() => localStorage.getItem('netie:tour')") == "skipped"
     page.context.close()
