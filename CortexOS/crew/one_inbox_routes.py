@@ -89,7 +89,7 @@ def _whatsapp_items() -> tuple[list[Item], str]:
         more = {"count": c["count"]}
         if imported and c.get("imported"):
             more["imported"] = c["imported"]
-        out.append(Item(f"whatsapp:{c['chat']}", "imported" if imported else "whatsapp", str(c["name"]), str(c["last"])[:300], str(c["last_at"]),
+        out.append(Item(f"whatsapp:{c['chat']}", "imported" if imported else "whatsapp", str(c["name"]), " ".join(str(c["last"]).split())[:300], str(c["last_at"]),
                         ("wa:" + number) if number else "wa:" + str(c["chat"]), link=f"#/inbox/whatsapp/{c['chat']}", phone=number, more=more))
     return out, ""
 

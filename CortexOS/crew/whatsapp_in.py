@@ -199,7 +199,7 @@ LABELS = {
 }
 
 
-def shown(row: Mapping[str, Any]) -> str:
+def shown(row: Any) -> str:
     """One line for a message, in words. What it says is shown as it came."""
     kind, text, extra = str(row["kind"]), str(row["text"] or ""), _load(row["extra"])
     if kind in {"text", "button", "interactive"}:
@@ -448,7 +448,8 @@ class WhatsApp:
         kind = str(m.get("type") or "")
         text, extra, reply_to = "", {}, str((m.get("context") or {}).get("id") or "")
         media: dict[str, Any] = {}
-        part = m.get(kind) if isinstance(m.get(kind), dict) else {}
+        got_part = m.get(kind)
+        part: dict[str, Any] = got_part if isinstance(got_part, dict) else {}
         if kind == "text":
             text = str(part.get("body") or "")
         elif kind in {"image", "document", "audio", "video", "sticker"}:
@@ -458,7 +459,8 @@ class WhatsApp:
         elif kind == "location":
             extra = {k: part.get(k) for k in ("latitude", "longitude", "name", "address", "url") if part.get(k) is not None}
         elif kind == "contacts":
-            cards = m.get("contacts") if isinstance(m.get("contacts"), list) else []
+            got_cards = m.get("contacts")
+            cards: list[Any] = got_cards if isinstance(got_cards, list) else []
             extra = {"contacts": [{"name": _line((c.get("name") or {}).get("formatted_name"), 120), "phones": [_line(p.get("phone"), 40) for p in c.get("phones") or [] if isinstance(p, dict)]} for c in cards if isinstance(c, dict)]}
         elif kind == "reaction":
             reply_to, text = str(part.get("message_id") or ""), str(part.get("emoji") or "")
@@ -517,7 +519,7 @@ class WhatsApp:
             raise WhatsAppError(problem, 502 if state == "failed" else 422)
         return self.public(self._row(message_id))
 
-    def _download(self, url: str, token: str, row: Mapping[str, Any], kind: str) -> tuple[str, int]:
+    def _download(self, url: str, token: str, row: Any, kind: str) -> tuple[str, int]:
         parts = urlsplit(url)
         host = (parts.hostname or "").lower()
         if parts.scheme != "https" or not any(host == h or host.endswith("." + h) for h in MEDIA_HOSTS):
@@ -580,7 +582,7 @@ class WhatsApp:
             raise WhatsAppError("That message is not here.", 404)
         return row
 
-    def public(self, row: Mapping[str, Any]) -> dict[str, Any]:
+    def public(self, row: Any) -> dict[str, Any]:
         out = {k: row[k] for k in ("id", "chat", "who", "sent_at", "kind", "text", "reply_to", "source")}
         out |= {"label": LABELS.get(str(row["kind"]), "Message"), "shown": shown(row), "extra": _load(row["extra"])}
         if row["media_id"] or row["media_state"]:
@@ -781,6 +783,7 @@ _http_in: Callable[[], httpx.Client] | None = None
 _open: dict[Path, WhatsApp] = {}
 _guard = threading.Lock()
 _wake = threading.Event()
+_stop = threading.Event()
 _worker: threading.Thread | None = None
 
 
@@ -812,16 +815,25 @@ def start() -> None:
     with _guard:
         if _worker is not None and _worker.is_alive():
             return
+        _stop.clear()
         _worker = threading.Thread(target=_work, daemon=True, name="crew-whatsapp")
         _worker.start()
     _wake.set()
 
 
+def stop() -> None:
+    """The worker ends after what it is doing. What is not read yet stays on the disk for the next start."""
+    _stop.set()
+    _wake.set()
+    if _worker is not None:
+        _worker.join(10)
+
+
 def _work() -> None:
-    while True:
+    while not _stop.is_set():
         _wake.wait(60)
         _wake.clear()
-        if not on():
+        if _stop.is_set() or not on():
             continue
         try:
             here = current()

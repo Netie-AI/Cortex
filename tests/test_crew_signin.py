@@ -165,7 +165,7 @@ def open_doors(app: Any) -> set[tuple[str, str]]:
     return found
 
 
-ALLOWED = {(p, m) for m, p in signin.PUBLIC if not p.startswith("/crew/laptop/link/")}
+ALLOWED = {(p, m) for m, p in signin.PUBLIC if not p.startswith("/crew/laptop/link/")} | {(p, m) for m, p in signin.HOOKS}  # Meta's webhook: its own lock
 
 
 def test_reading_who_works_here_costs_no_password(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
