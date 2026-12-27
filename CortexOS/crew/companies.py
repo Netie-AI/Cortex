@@ -137,6 +137,11 @@ def folder(data_dir: Path, space_id: str) -> Path:
     """Where one company's record, files and brand live. Never shared with another company."""
     if space_id and not NAME.fullmatch(space_id):
         raise ValueError("That is not a data space.")
+    from CortexOS.crew import guest_demo
+
+    isolated = guest_demo.workspace(data_dir, space_id)
+    if isolated is not None:
+        return isolated
     if not many_allowed():
         return data_dir  # one copy, one company: also what was typed in before its data was loaded
     home = data_dir / "companies"

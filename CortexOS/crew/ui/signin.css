@@ -26,6 +26,8 @@ body.door { display: block; height: auto; min-height: 100dvh; overflow: auto; }
 .leaf .field input[readonly] { background: var(--sink); }
 .code input { font-variant-numeric: tabular-nums; letter-spacing: .06em; }
 .leaf form > .btn { min-height: 42px; } .err:empty { display: none; }
+.ways { display: flex; flex-direction: column; gap: 8px; max-width: 400px; margin: 0 0 18px; }
+.ways .btn { min-height: 42px; text-align: center; text-decoration: none; }
 .small { font-size: 13px; } .acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .halves { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .leaf .note { max-width: 62ch; margin: 0 0 18px; } .note--good { background: var(--soft); }

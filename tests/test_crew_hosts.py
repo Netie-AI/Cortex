@@ -16,12 +16,12 @@ from tests.test_crew.conftest import FakeBridge, FakeLLM
 
 #: What the browser, the proxy on the NAS (it passes the typed name on), the health check and other containers send.
 REAL = (
-    "netie.tailc6ff2e.ts.net:8806", "192.168.137.65:8806", "100.95.23.108:8806", "127.0.0.1:8021", "127.0.0.1", "localhost:8021", "netie-core:8021",
+    "netie.tailc6ff2e.ts.net:8806", "abc.trycloudflare.com", "abc.trycloudflare.com:443", "192.168.137.65:8806", "100.95.23.108:8806", "127.0.0.1:8021", "127.0.0.1", "localhost:8021", "netie-core:8021",
     "[::1]:8021", "10.0.0.4", "172.17.0.2:8021", "169.254.3.4", "[fd7a:115c:a1e0::1]:8021", "NETIE.tailc6ff2e.TS.NET", "netie.tailc6ff2e.ts.net.", "crew.localhost:8021",
 )  # fmt: skip
 FOREIGN = (
     "evil.example", "evil.example:8806", "8.8.8.8", "[2606:4700::1111]:80", "ts.net.evil.example", "evilts.net", "ts.net", "127.0.0.1.nip.io", "localhost.evil.example",
-    "192.168.137.65.evil.example:8806", "evil.example:80:80", "a@127.0.0.1", "[::1].evil.example", "evil.example.", "",
+    "192.168.137.65.evil.example:8806", "evil.example:80:80", "a@127.0.0.1", "[::1].evil.example", "evil.example.", "trycloudflare.com", "trycloudflare.com.evil.example", "",
 )  # fmt: skip
 
 
