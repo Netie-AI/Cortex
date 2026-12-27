@@ -946,7 +946,7 @@ def test_words_half_written_stay_with_their_own_step_and_plan(world: World, open
 
     def step(key: str) -> None:
         page.click(f'.jb-row[data-key="{key}"] .jb-row__t')
-        s.until("(key) => location.hash.endsWith('/' + key) && !document.querySelector('.jb-panel').hidden", key)
+        s.until("(key) => document.querySelector('.page--job')?.dataset.step === key", key)  # set together with the panel: the address changes before
 
     other = next(x["key"] for x in world.row(world.made.month)["steps"] if x["key"] != "stock" and x["state"] in ("done", "working"))
     step("stock")
