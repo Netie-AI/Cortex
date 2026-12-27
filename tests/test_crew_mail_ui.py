@@ -461,6 +461,26 @@ def test_a_list_asked_for_and_the_page_left_at_once(site: Site) -> None:
     assert told(page) == ""
 
 
+def test_a_press_on_a_mail_counts_while_the_list_is_drawn_again(site: Site) -> None:
+    """The page looks for new mail by itself. A list that was drawn again under the finger took the press with it."""
+    page = site.open()
+    page.wait_for_selector(".ml-asks")
+    page.evaluate("addEventListener('click', (e) => { window.hit = e.target.closest?.('a')?.dataset.row ?? 'nothing'; }, true)")
+    row = page.locator(".ml-row", has_text="Priya Nair")
+    spot = row.bounding_box()
+    page.evaluate("(() => { const f = window.fetch; window.fetch = async (u, o) => { const r = await f(u, o); if (String(u).includes('/mail/threads?')) { window.asked = 1; await new Promise((x) => setTimeout(x, 400)); } return r; }; })()")
+    here = site.world.here
+    here.store.set("threads", here.store.row("SELECT id FROM threads WHERE subject = ?", (CHAIRS,))["id"], subject="Office chairs, again")
+    until(page, "window.asked === 1")  # every six seconds it asks
+    page.mouse.move(spot["x"] + 60, spot["y"] + 20)
+    page.mouse.down()
+    page.wait_for_timeout(700)  # the answer is there
+    assert page.locator(".ml-row >> text=Office chairs, again").count() == 0  # and the list waits for the finger
+    page.mouse.up()
+    page.wait_for_selector(f".ml-top h2:text-is('{VISIT}')")
+    page.wait_for_selector(".ml-row >> text=Office chairs, again")
+
+
 def test_several_at_once_shows_each_mail_and_sends_the_ticked_ones(site: Site) -> None:
     site.world.here.undo_s = 0
     page = site.open()

@@ -43,10 +43,17 @@ const Co = (() => {
     if (!late()) return modal.call(this); const name = this.getAttribute("aria-label") || this.querySelector("h2")?.textContent, had = this.firstElementChild;
     said(name ? `Ready: ${name}` : "That is ready", { text: "Open", run: () => { if (this.firstElementChild === had && !this.open) modal.call(this); } });
   };
-  async function api(path, opt) {
+  async function carry(run) {
     const at = (window.event ? null : asking) ?? place();
-    try { return await ask(path, opt); } finally { asking = at; clearTimeout(over_); over_ = setTimeout(() => { asking = null; }, 0); }
+    try { return await run(); } finally { asking = at; clearTimeout(over_); over_ = setTimeout(() => { asking = null; }, 0); }
   }
+  const api = (path, opt) => carry(() => ask(path, opt));
+  /* A page that is drawn again between the press and the letting go takes the button away from under the finger, and the press with it. So it waits for the
+     letting go. A finger says a moment later that it was a press. No page waits longer than a second and a half. */
+  let press = 0, held = []; const free = () => { press = 0; for (const f of held.splice(0)) f(); }, down = () => { press = Date.now(); }, up = (ms) => { const at = press; if (at) setTimeout(() => { if (press === at) free(); }, ms); };
+  const letGo = () => { if (press && Date.now() - press > 1500) press = 0; return !press ? Promise.resolve() : new Promise((ok) => { held.push(ok); setTimeout(() => { if (Date.now() - press > 1400) free(); ok(); }, 1500); }); }, on_ = (what, fn) => addEventListener(what, fn, { capture: true, passive: true });
+  on_("pointerdown", down); on_("pointerup", (e) => up(e.pointerType === "mouse" ? 0 : 90)); on_("pointercancel", () => up(0)); on_("click", () => up(0));
+  on_("keydown", (e) => { if (e.key === " " && !e.repeat && e.target.closest?.("button, summary, [role=button]")) down(); }); on_("keyup", (e) => { if (e.key === " ") up(0); });
   async function ask(path, opt = {}) {
     let res; const { json, ...rest } = opt;
     try { res = await fetch("/crew" + path, json === undefined ? { ...rest, headers: { ...rest.headers, ...NetieCompany.head() } } : { method: "POST", ...rest, headers: { ...rest.headers, "content-type": "application/json", ...NetieCompany.head() }, body: JSON.stringify(json) }); NetieCompany.seen(res, path, rest.method); }
@@ -455,7 +462,7 @@ const Co = (() => {
     if (isHelpers) { if (!same) await Look.go(() => { document.body.dataset.page = "helpers"; box.hidden = true; mark(r); bar(r); }); shown = here; last = r; document.title = "Helpers - Netie"; window.showHelpers?.(); return; }
     document.title = pages[r.page].title + " - Netie"; if (!same) mark(r);
     /* A page that lives on (Messages) is told where to go; its columns, streams and half-written words stay as they are. */
-    if (last.page === r.page && pages[r.page].update && drawn(r.page)) { shown = here; last = r; await act(() => pages[r.page].update(r, fresh_)); return; }
+    if (last.page === r.page && pages[r.page].update && drawn(r.page)) { shown = here; last = r; if (fresh_) await letGo(); await act(() => pages[r.page].update(r, fresh_)); return; }
     const wait = same ? 0 : setTimeout(() => { if (me === turn) { box.hidden = false; document.body.dataset.page = r.page; bar(r); box.replaceChildren(h("div", { class: "loading" }, Look.skeleton())); } }, 200);
     const inner = h("div", { class: "page__in page--" + r.page });
     try { await pages[r.page].render(inner, r, fresh_); }
@@ -466,11 +473,12 @@ const Co = (() => {
       inner.dataset.lost = "1"; inner.replaceChildren(empty(e.status === 0 ? "No connection" : e.status === 404 ? "Nothing at this address" : e.status === 403 ? "Not open here" : "This page could not be loaded", e.message, btn("Try again", () => show(), { class: "btn--main" }), e.status === 404 && r.id ? link("Back to " + pages[r.page].title, "#/" + r.page, "btn") : null));
     }
     clearTimeout(wait); if (me !== turn || !inner.childElementCount) return;   /* a page that drew nothing gave way: the address is another one already, and the word of it is on its way */
+    if (same && press) { await letGo(); if (me !== turn) return; }
     const about = LINKED[r.page]?.(r.id); if (about && inner.querySelector("[data-record]")) inner.append(Co.links.back(about));
     const done = swap(inner, r, same), now = route(); shown = now.page === r.page ? now.page + "/" + now.id : here; last = r; await done; fresh = null;   /* Set up writes its own id into the address while it draws */
   }
   /* Draws the page again from what it already holds, for a change that is still being saved. */
-  function redraw() { const r = route(), def = pages[r.page]; if (!def?.draw || shown !== r.page + "/" + r.id) return; const inner = h("div", { class: "page__in page--" + r.page }); def.draw(inner, r); swap(inner, r, true); }
+  function redraw() { if (press && !window.event) { letGo().then(redraw); return; } const r = route(), def = pages[r.page]; if (!def?.draw || shown !== r.page + "/" + r.id) return; const inner = h("div", { class: "page__in page--" + r.page }); def.draw(inner, r); swap(inner, r, true); }
   /* Before it is known who is here and what kind of workspace this is, no page is drawn: it would be drawn for somebody else, and one that
      lives on would stay like that. The start draws it. */
   let started = false;
@@ -577,7 +585,7 @@ const Co = (() => {
   }
   /* A list under what is typed that a late answer draws again: whoever had gone down to a line still stands on it, or on the first when it is gone. */
   const stays = (was, at, now, key) => { const k = at > 0 && was[at] ? key(was[at]) : ""; return !k ? 0 : now[at] && key(now[at]) === k ? at : Math.max(0, now.findIndex((x) => key(x) === k)); };
-  return { myNetie, known: known_, details, h, add, svg, btn, link, api, ifOpen, later, follow, stays, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, address, from, late, sent, keeps, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
+  return { myNetie, known: known_, details, h, add, svg, btn, link, api, ifOpen, later, follow, stays, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, address, from, late, carry, letGo, sent, keeps, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
     set today(fn) { today = fn; }, set owners(v) { lastOwners = v; }, find: () => {} };
 })();
 addEventListener("DOMContentLoaded", () => Co.start());

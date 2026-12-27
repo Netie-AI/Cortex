@@ -30,7 +30,7 @@
     const me = ++S.asked, s = S, q = S.q, was = keep && JSON.stringify([S.rows, S.total, S.own]);
     if (S.view === "drafts" && !S.q && !S.folder) { const own = await api("/mail/drafts"); if (s !== S || me !== S.asked) return; S.own = own; S.rows = []; S.total = own.drafts.length + own.sends.length; }
     else { const want = keep ? Math.max(STEP, S.rows.length) : STEP; let got = await rows(0, Math.min(want, 200)); while (got.items.length < want && got.items.length < got.total && got.items.length % 200 === 0) { const more = await rows(got.items.length, 200); if (!more.items.length) break; got = { total: more.total, items: [...got.items, ...more.items] }; } if (s !== S || me !== S.asked) return; S.own = null; S.rows = got.items; S.total = got.total; }
-    S.of = q; if (!keep || was !== JSON.stringify([S.rows, S.total, S.own])) drawList(); if (S.wants === q) top_();
+    if (keep) { await Co.letGo(); if (s !== S || me !== S.asked) return; } S.of = q; if (!keep || was !== JSON.stringify([S.rows, S.total, S.own])) drawList(); if (S.wants === q) top_();
   }
   /* Enter in the search is for the words that stand there. It waits for their answer, and is forgotten when somebody types on, goes away or gets none. */
   const top_ = () => { S.wants = null; el.list.querySelector("[data-row]")?.focus(); if (S.rows[0]) go(S.rows[0].id); };
@@ -377,7 +377,7 @@
     return true;
   }
   let clock = 0;
-  async function tick() { if (!S || document.hidden || Co.route().page !== "mail") return; const s = S; try { if (await readState()) { if (s !== S) return; if (!el.list) { if (S.state.accounts.length) Co.refresh(); return; } drawHead(); await readList(true); if (S.id && !S.edit && S.t && !S.t.own && !document.querySelector("dialog[open]")) { const t = await api("/mail/threads/" + enc(S.id)); if (s === S && String(t.id) === S.id && !S.edit) { const plain = (x) => JSON.stringify({ ...x, draft: x.draft && { ...x.draft, key: "" } }); if (plain(t) !== plain(S.t)) { S.t = t; drawThread(); } } } } } catch { /* the bar says offline */ } }
+  async function tick() { if (!S || document.hidden || Co.route().page !== "mail") return; const s = S; try { if (await readState()) { if (s !== S) return; if (!el.list) { if (S.state.accounts.length) Co.refresh(); return; } drawHead(); await readList(true); if (S.id && !S.edit && S.t && !S.t.own && !document.querySelector("dialog[open]")) { const t = await api("/mail/threads/" + enc(S.id)); if (s === S && String(t.id) === S.id && !S.edit) { const plain = (x) => JSON.stringify({ ...x, draft: x.draft && { ...x.draft, key: "" } }); if (plain(t) !== plain(S.t)) { await Co.letGo(); if (s === S && String(t.id) === S.id && !S.edit) { S.t = t; drawThread(); } } } } } } catch { /* the bar says offline */ } }
   function end() { const s = S; clearInterval(clock); s?.polls.forEach((x) => clearTimeout(x)); Promise.resolve(s?.edit?.flush(true)).catch(() => {}).then(() => unused(s)); picks.end(); seen?.disconnect(); S = null; document.body.dataset.mail = ""; }
   addEventListener("hashchange", () => { if (S && Co.route().page !== "mail") end(); });
   /* A phone says only that the page is not seen any more, not that it is shut. What was typed last goes out with it. */

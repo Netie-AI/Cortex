@@ -15,7 +15,9 @@ const Company = globalThis.NetieCompany = {
     if (at !== Company.now && !Company.switching) { Company.switching = true; location.reload(); }
   },
 };
-async function api(path, opt = {}) {
+/* Asked and answered like every other question of the app: what comes of it opens only where it was asked (company.js). */
+const api = (path, opt) => typeof Co === "undefined" ? askFor(path, opt) : Co.carry(() => askFor(path, opt));
+async function askFor(path, opt = {}) {
   let res;
   try {
     res = await fetch("/crew" + path, opt.json === undefined ? { ...opt, headers: { ...opt.headers, ...Company.head() } } : { ...opt, method: opt.method || "POST", headers: { "content-type": "application/json", ...Company.head() }, body: JSON.stringify(opt.json) });

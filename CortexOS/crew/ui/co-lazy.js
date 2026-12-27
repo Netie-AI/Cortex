@@ -42,7 +42,7 @@
     }
     return got;
   }
-  Co.load = load;
+  Co.load = (name) => Co.carry(() => load(name));
 
   for (const [name, [chunk, title, icon, under]] of Object.entries(PAGES)) {
     if (Co.pages[name] || !CHUNKS[chunk]) continue;
