@@ -12,3 +12,7 @@ three open lines, or one that came back, becomes one GitHub issue and one fix at
 No security holes, keys or customer data here. Keep fixed lines: they show a cause coming back.
 What is due: `python D:\Netie\scripts\bug_log.py --repo .`
 
+
+- [open] 2026-12-27 CortexOS/crew/ui/co-menu.js:32 | lost-on-leaving | a pin set just before the page is loaded again is gone, the save should outlive the page
+- [open] 2026-12-27 CortexOS/crew/check_routes.py:114 | answer-to-an-older-state | "said" for a job that breaks off again at once answers 409, it should say what the job is now
+- [open] 2026-12-27 CortexOS/crew/activity.py:308 | whole-table-read | Care compares every ledger entry each time it is drawn, several at once; with 65,000 entries a save elsewhere waited 8 seconds
