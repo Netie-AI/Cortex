@@ -460,6 +460,7 @@ def _space() -> str:
 
 def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None) -> APIRouter:
     """``vault`` keeps the keys of online services that stay connected. Without it they are read once."""
+    from CortexOS.crew import one_inbox_routes
     from CortexOS.crew.activity_routes import build_activity_router
     from CortexOS.crew.billing_routes import build_billing_router
     from CortexOS.crew.bills_routes import build_bills_router
@@ -616,6 +617,7 @@ def build_company_app(crew: CrewApp, vault: gather_services.Vault | None = None)
     whole.include_router(build_push_router(crew))
     whole.include_router(build_film_router(crew, daily=customer_mode()))
     whole.include_router(build_mail_router(crew, view=lambda: views.get(_space()), gather=lambda: store, docs=docs_routes.keep_file))
+    one_inbox_routes.mount(whole, crew)  # WhatsApp in and the one inbox, behind CREW_CHANNELS=1
     if customer_mode():
         bots.BotStore(crew.store)  # its table must be there before chats are given to a company
         open_company(crew, companies.current())
