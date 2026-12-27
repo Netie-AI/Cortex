@@ -24,6 +24,7 @@ from CortexOS.crew import (
     skill_try,
     skills_store,
 )
+from CortexOS.crew.llm import LLMResult
 from tests.crew_joined import Joined
 from tests.crew_netie_fake import call
 from tests.crew_skills_fake import joined
@@ -309,6 +310,29 @@ def test_the_files_of_a_try_are_a_copy(app: Joined, shop: dict[str, Any]) -> Non
     assert {f["name"]: f["text"] for f in got["files"]} == {"list.md": "hello", "stock.csv": "item,amount\nChain,40\n"}
     assert (app.folder / "spaces" / shop["space"] / "ws" / "stock.csv").read_text() == "item,amount\nRope,40\n"
     assert got["steps"][-1]["ok"] is False
+
+
+def test_an_answer_that_is_cut_off_is_no_result_of_a_try(app: Joined, shop: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Half a call left an empty file, and the first half of a sentence was shown as what this skill gives."""
+    steps = [
+        LLMResult(tool_calls=[call("skill_use", name=shop["skill"]["slug"])]),
+        LLMResult(tool_calls=[call("ws_write", path="half.csv")], finish_reason="length"),
+        LLMResult(tool_calls=[call("ws_write", path="none.csv")]),
+        LLMResult(tool_calls=[call("table_calc", sql="SELECT 1 AS item", save_as="stock.csv"), call("table_calc", sql="SELECT 40 AS amount", save_as="new.csv"), call("table_calc", sql="SELECT 41 AS amount", save_as="new.csv")]),
+        LLMResult(text="Price: RM 40 for a ro", finish_reason="length"),
+        LLMResult(text="ll of rope.", finish_reason="stop"),
+    ]
+
+    async def model(_model: str, messages: list[dict[str, Any]], **_how: Any) -> LLMResult:
+        heard.append([str(m["content"]) for m in messages if m["role"] == "tool"])
+        return steps.pop(0)
+
+    heard: list[list[str]] = []
+    monkeypatch.setattr(app.crew.runtime, "_llm", model)
+    got = one_try(app, shop)
+    assert (got["ended"], got["text"]) == ("done", "Price: RM 40 for a roll of rope."), got["problem"]
+    assert {f["name"]: f["text"] for f in got["files"]} == {"new.csv": "amount\n41\n"}, "and what came along stays as it is"
+    assert [t.split(":")[0] for t in heard[-1][1:4]] == ["NOT RUN", "NOT RUN", "DENIED"]
 
 
 def test_a_new_tool_nobody_thought_of_is_held(app: Joined, shop: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:

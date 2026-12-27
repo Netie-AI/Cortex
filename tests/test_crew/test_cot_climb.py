@@ -236,8 +236,9 @@ _CREW_TOWN_617_EXACT_DIFF = {
 # SIGNED-CALLS (#622): neither of these two picks a route, spends or reads a
 # key. What a provider sends beside a call for a tool is kept and goes back with
 # it, or Gemini 3 refuses the conversation. An answer that was cut off says so,
-# and may be 8,192 tokens long. What stands before the last step is marked to be
-# kept, and after a 400 the other forms are tried. Writer-added, pending a Lead
+# also one that was used up by thinking, and may be 8,192 tokens long. What
+# stands before the last step is marked to be kept, and after a 400 the other
+# forms are tried, at last with 4,096 tokens. Writer-added, pending a Lead
 # license.
 # The license is this branch and this exact diff, nothing else.
 _SIGNED_CALLS_622_BASE = "ffd956f52443e370a126edc53fa76bb7fa7bb7c4"

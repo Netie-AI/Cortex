@@ -28,7 +28,7 @@ from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from CortexOS.crew import (
     a2a,
@@ -51,6 +51,7 @@ from CortexOS.crew import llm as llm_mod
 from CortexOS.crew import memory as crew_memory
 from CortexOS.crew.approvals import ApprovalBook, AskFirst, decide_with_approvals
 from CortexOS.crew.config import CrewSettings, active_provider
+from CortexOS.crew.cut_off import CutOff
 from CortexOS.crew.engine_bridge import EngineBridge
 from CortexOS.crew.events import EventBus
 from CortexOS.crew.laptop import LaptopTools
@@ -58,6 +59,9 @@ from CortexOS.crew.llm import LLMError, LLMResult, ToolCall
 from CortexOS.crew.mcp_client import MCPManager
 from CortexOS.crew.sandbox_settings import TEAMMATE_WS_WORKTREE, load_sandbox_settings
 from CortexOS.crew.store import CrewStore
+
+if TYPE_CHECKING:
+    from CortexOS.crew import table_calc
 
 #: ws_compare shows this much of each teammate's diff; the full diff stays on its branch.
 COMPARE_DIFF_PREVIEW = 1200
@@ -80,15 +84,6 @@ BUSY_WAITS_S = (5.0, 15.0)
 #: A turn with no words and no tool call is asked once more, and after that said, never posted empty.
 BLANK_AGAIN = "[your last reply was empty: answer the person now, or use a tool]"
 BLANK_SAID = "The model did not give an answer. Please ask again."
-#: An answer that ended at its length limit is not finished: half a sentence is no answer, and half a call for a tool is not run.
-CUT_WORDS = "[your answer was cut off at its length limit. Go on exactly where it stopped, also in the middle of a word, and repeat nothing]"
-CUT_BLANK = "[your answer was cut off at its length limit before it said a word. Answer now, shorter, or use a tool]"
-CUT_CALL = (
-    "NOT RUN: your answer was cut off at its length limit while you wrote this, so nothing was done. Write less at once. Never type rows of data: "
-    "a tool that has them saves them (save_as), and table_calc works with the file. A long text goes in parts: write the first part, then "
-    "put the next part after its last line with ws_edit."
-)
-CUT_MOST = 4
 #: What one tool result may put in front of the model.
 RESULT_CHARS = 8000
 
@@ -223,6 +218,7 @@ class Led(Protocol):
     def fit(self, specs: list[dict[str, Any]], row: dict[str, Any]) -> list[dict[str, Any]]: ...
     def reach(self, row: dict[str, Any], name: str) -> bool: ...
     def desk(self, agent_id: str) -> Path | None: ...
+    def laid(self, agent_id: str) -> set[str]: ...
     def patience(self, tool: str) -> float | None: ...
     def hear(self, row: dict[str, Any], name: str, args: dict[str, Any]) -> tuple[str, bool] | None: ...
     async def around(self, row: dict[str, Any], name: str, args: dict[str, Any], do: Callable[[dict[str, Any]], Awaitable[str]]) -> str: ...
@@ -1796,8 +1792,7 @@ class CrewRuntime:
         before: list[str] = []  # its report, when a question or other mail came before it could end with it
         ended = ""
         blank_asked = False
-        cut: list[str] = []  # the parts of an answer that was cut off at its length limit
-        cuts = 0
+        cut = CutOff()
         upstream = model
 
         def say(words: str) -> None:
@@ -1890,9 +1885,9 @@ class CrewRuntime:
                     result = await self._ask(model, messages, **how, tool=must["name"])
                 except LLMError:  # not every provider can be told which tool to call. Then the words have to do
                     must["say"] = False
-                    result = await self._ask(model, messages, **how)
+                    result = await cut.wait(self._ask(model, messages, **how))
             else:
-                result = await self._ask(model, messages, **how)
+                result = await cut.wait(self._ask(model, messages, **how))
             if result.model:
                 upstream = result.model
             if result.prompt_tokens is None and result.completion_tokens is None:
@@ -1904,21 +1899,9 @@ class CrewRuntime:
                 )
             self._bump_stats(ctx, result, row["id"])
 
-            if result.finish_reason == "length" and cuts < CUT_MOST:
-                cuts += 1
-                log.warning("crew: an answer was cut off at its length limit")
-                if result.tool_calls:
-                    cut.clear()
-                    messages += [llm_mod.said(result), *({"role": "tool", "tool_call_id": tc.id, "content": CUT_CALL} for tc in result.tool_calls)]
-                elif result.text:
-                    cut.append(result.text)
-                    messages += [{"role": "assistant", "content": result.text}, {"role": "user", "content": CUT_WORDS}]
-                else:
-                    messages.append({"role": "user", "content": CUT_BLANK})
+            if cut.goes_on(result, messages):
                 continue
-            if cut and not result.tool_calls:
-                result = replace(result, text="".join(cut) + result.text)
-            cut.clear()
+            result = cut.whole(result)
 
             if result.tool_calls:
                 self._set_status(row["id"], life.STATUS_ACTIVE)
@@ -2021,6 +2004,8 @@ class CrewRuntime:
             if bots.customer_mode():
                 final_text = "I reached my work limit before this was finished."
             ended = "failed"
+        if left := cut.left():
+            final_text = f"{left}\n\n{final_text}"
 
         if is_manager:
             say(final_text)
@@ -2056,7 +2041,7 @@ class CrewRuntime:
         """
         finished: str | None = None
         for tc in calls:
-            note, lacks = "", []
+            note, lacks = "", ""
             if bots.customer_mode():
                 specs = self._toolspecs(is_manager, row)
                 lacks = bots.lacks(specs, tc.name, tc.args)
@@ -2070,10 +2055,7 @@ class CrewRuntime:
             if bots.customer_mode():
                 self.bus.emit(ctx.space_id, "agent", {"agent": self.store.get_agent(row["id"]) or row})
             try:
-                if lacks:
-                    outcome = f"NOT RUN: {', '.join(lacks)} is missing, so nothing was done. Call it again with everything it needs."
-                else:
-                    outcome = await self._once(ctx, row, tc, is_manager=is_manager)
+                outcome = lacks or await self._once(ctx, row, tc, is_manager=is_manager)
             except _AgentFinished as done:
                 finished = done.summary
                 outcome = "finished"
@@ -3015,11 +2997,10 @@ class CrewRuntime:
             return text
 
         if name == "table_calc" and bots.customer_mode():
-            from CortexOS.crew import table_calc, workspace
+            from CortexOS.crew import table_calc
 
-            ws = self._own_desk(ctx, row) or workspace.workspace_for(self.settings.data_dir, ctx.space_id)
-            save = self._keeper(ctx, row, args, is_manager=is_manager)
-            text = await asyncio.to_thread(table_calc.run, ws, str(args.get("sql") or ""), save=save)
+            ws = self._workspace_for(ctx, row, is_manager=is_manager)
+            text = await table_calc.in_thread(self._keeper(ctx, row, args, is_manager=is_manager), table_calc.run, ws, str(args.get("sql") or ""))
             self._persist_tool(ctx, row, name, args, text)
             return text
 
@@ -3035,13 +3016,12 @@ class CrewRuntime:
             return text
 
         if name == "ask_business" and bots.customer_mode():
-            from CortexOS.crew import business_ask
+            from CortexOS.crew import business_ask, table_calc
 
             if not companies.is_open(self.store, ctx.space_id):
                 text = f"DENIED: {companies.NOT_YOURS}"
             else:
-                save = self._keeper(ctx, row, args, is_manager=is_manager)
-                text = await asyncio.to_thread(business_ask.run, str(args.get("question") or ""), save)
+                text = await table_calc.in_thread(self._keeper(ctx, row, args, is_manager=is_manager), business_ask.run, str(args.get("question") or ""))
             self._persist_tool(ctx, row, name, args, text)
             return text
 
@@ -3436,31 +3416,36 @@ class CrewRuntime:
                 self._set_status(row["id"], prev or life.STATUS_ACTIVE)
         return got
 
-    def _keeper(self, ctx: RunContext, row: dict[str, Any], args: dict[str, Any], *, is_manager: bool) -> Callable[[str], str] | None:
-        """Writes a table that code made into the files of this helper, by the same rules as ``ws_write``. None when no ``save_as`` came."""
-        from CortexOS.crew import workspace as ws_mod
+    def _keeper(self, ctx: RunContext, row: dict[str, Any], args: dict[str, Any], *, is_manager: bool) -> table_calc.Keeper | None:
+        """Writes a table that code made into the files of this helper. None when no ``save_as`` came."""
+        from CortexOS.crew import table_calc
 
         name = str(args.get("save_as") or "").strip()
         if not name:
             return None
-        folder = self._workspace_for(ctx, row, is_manager=is_manager)
-        taken = self._claim_file(ctx.space_id, row["id"], name) if not self._own_desk(ctx, row) else ""
+        key, laid = self._file_key(ctx.space_id, name), ctx.led.laid(row["id"]) if ctx.led is not None and self._own_desk(ctx, row) else None
+        save = table_calc.Keeper(self._workspace_for(ctx, row, is_manager=is_manager), name, mine=self._file_claims.get(key) == row["id"] if laid is None else key[1] not in laid)
+        # A tool that was not offered yet comes with every field that the model gave it, so ``fit_saving`` alone does not hold a checker back.
+        offered = {s["function"]["name"] for s in self._toolspecs(is_manager, row)}
+        if "ws_write" not in offered and not (ctx.led is not None and ctx.led.reach(row, "ws_write")):
+            save.refused = "this helper writes no files, so leave save_as out"
+        elif laid is None and not save.why_not() and (taken := self._claim_file(ctx.space_id, row["id"], name)):
+            save.refused = f"{taken} is writing this file now. Use another file name"
+        return save
 
-        def keep(table: str) -> str:
-            if not name.lower().endswith(".csv"):
-                raise ws_mod.WorkspaceError("save_as is a file name that ends in .csv")
-            if taken:
-                raise ws_mod.WorkspaceError(f"{taken} is writing this file now. Use another file name.")
-            return str(folder.write(name, table, most=ws_mod.TABLE_BYTES))
+    def brought(self, space_id: str, path: str) -> None:
+        """A person put this file there. From now on it is no helper's, whoever wrote one of this name before."""
+        self._file_claims.pop(self._file_key(space_id, path), None)
 
-        return keep
+    @staticmethod
+    def _file_key(space_id: str, path: str) -> tuple[str, str]:
+        return space_id, "/".join(p for p in path.strip().replace("\\", "/").split("/") if p not in {"", "."}).casefold()
 
     def _claim_file(self, space_id: str, agent_id: str, path: str) -> str:
         """Take a file for this agent. Returns the name of the running helper that has it."""
-        parts = [p for p in path.strip().replace("\\", "/").split("/") if p not in {"", "."}]
-        if not parts:
+        key = self._file_key(space_id, path)
+        if not key[1]:
             return ""
-        key = (space_id, "/".join(parts).casefold())
         owner = self._file_claims.get(key)
         if owner and owner != agent_id and self.is_running(owner):
             return self._names([owner])[0]

@@ -21,7 +21,7 @@ from typing import Any
 
 import httpx
 
-from CortexOS.crew.llm import LLMError, LLMResult, ToolCall, _parse_args, forms
+from CortexOS.crew.llm import SHORT_TOKENS, LLMError, LLMResult, ToolCall, _parse_args, forms
 from CortexOS.integrations import freeroute as core
 from CortexOS.integrations import openvault_client
 
@@ -151,12 +151,16 @@ async def chat(
     }
     task = "crew-act" if tools else "crew-chat"
     # OpenVault picks the model for each turn. After a 400 it does not try the next one, so what one model needs and another
-    # refuses is tried here, each form once.
-    for form in forms(messages, goes_on=bool(tools)):
-        completion = await complete_core(task, form, **how)
+    # refuses is tried here, each form once, and at last with an answer as short as every model can give.
+    tries = [(form, how) for form in forms(messages, goes_on=bool(tools))]
+    if max_tokens > SHORT_TOKENS:
+        tries.append((tries[-1][0], how | {"max_tokens": SHORT_TOKENS}))
+    for form, with_ in tries:
+        completion = await complete_core(task, form, **with_)
         if completion.ok or not completion.stamp or completion.stamp.status != 400:
             break
-    if not completion.ok:
+    thought = completion.finish_reason == "length" and completion.stamp is not None and completion.stamp.status == 200
+    if not completion.ok and not thought:  # one that used its whole length to think is told so, and can answer in fewer words
         raise LLMError(completion.reason)
     usage = completion.usage
     cost = usage.get("cost") or usage.get("total_cost") or usage.get("cost_usd")

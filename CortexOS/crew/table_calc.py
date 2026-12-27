@@ -18,6 +18,7 @@ of 34 customers again had two of them in the wrong place, and paid for each word
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import math
@@ -25,14 +26,14 @@ import re
 import sqlite3
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from CortexOS.crew import table_text
 from CortexOS.crew.table_text import MISSING, NUMBER, Kind, number
-from CortexOS.crew.workspace import SpaceWorkspace, WorkspaceError
+from CortexOS.crew.workspace import TABLE_BYTES, SpaceWorkspace, WorkspaceError
 
 ROW_CAP = 500
 SAVE_ROWS = 100_000
@@ -48,7 +49,7 @@ NO_FILES = "there are no CSV files in this workspace"
 #: Also a field of ``ask_business``. Only who may write files is offered it (``bots.fit_saving``).
 SAVE_AS = {
     "type": "string",
-    "description": "Give this when the rows are to be a file, or when you go on working with them: every row is then saved under this name, "
+    "description": "Give this when the rows are to be a file, or when you go on working with them: every row is then saved under this new name, "
     "which ends in .csv, exactly as it is, also those that are not shown. The columns get the names that you give them. Never type rows again.",
 }
 SPEC: dict[str, Any] = {
@@ -72,6 +73,8 @@ SPEC: dict[str, Any] = {
     },
 }
 
+# What a spreadsheet would run when the file is opened there. A telephone number and "- 5" are no formula.
+_FORMULA = re.compile(r"[=@\t\r]|[+-](?![\d\s.,()%-]*$)")
 _ALLOWED = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION}
 _BANNED_FUNCTIONS = {"load_extension", "fts3_tokenizer"}
 
@@ -186,7 +189,7 @@ def _read(ws: SpaceWorkspace, table: _Table) -> list[list[Any]]:
     parsed: list[list[Any]] = []
     blanks: list[str] = []
     for i, column in enumerate(columns):
-        cells = [r[i].strip() for r in rows]
+        cells = [_without_mark(r[i].strip()) for r in rows]
         numbers = [number(c) if c else None for c in cells]
         filled = [c for c in cells if c]
         good = sum(1 for v in numbers if v is not None)
@@ -292,10 +295,69 @@ def _cell(value: Any) -> str:
     return str(value)
 
 
-def _line(values: list[Any]) -> str:
+def _line(values: Iterable[Any], show: Callable[[Any], str] = _cell) -> str:
     buf = io.StringIO()
-    csv.writer(buf, lineterminator="\n").writerow([_cell(v) for v in values])
+    csv.writer(buf, lineterminator="\n").writerow([show(v) for v in values])
     return buf.getvalue()
+
+
+def safe_cell(value: Any) -> str:
+    """As it goes into a file that somebody may open in a spreadsheet: what would run as a formula there gets a mark in front."""
+    text = _cell(value)
+    return f"'{text}" if _FORMULA.match(text) else text
+
+
+def _without_mark(text: str) -> str:
+    return text[1:] if text[:1] == "'" and _FORMULA.match(text[1:]) else text
+
+
+class Keeper:
+    """Writes the rows of an answer into a file, for a helper that may write files (``save_as``).
+
+    The model gives a name and nothing else, so one word of it could take the place of a list that somebody made. The file is
+    therefore a new one or the helper's own, never one out of which the rows come, and never a second file for one table name.
+    When the work is stopped the thread goes on, and writes nothing any more."""
+
+    def __init__(self, ws: SpaceWorkspace, name: str, *, mine: bool = False, refused: str = "") -> None:
+        self.ws, self.name, self.mine, self.refused = ws, name, mine, refused
+        self.reads: set[str] = set()  # the files out of which the rows come
+        self.over = False
+
+    def why_not(self) -> str:
+        if self.refused or self.over:
+            return self.refused or "this work was stopped"
+        try:
+            path = self.ws.resolve(self.name)
+            there = path.exists()
+        except WorkspaceError as exc:
+            return str(exc)
+        except OSError:
+            return "that is no name for a file here. Use a short one that ends in .csv"
+        if not re.fullmatch(r"[^.].*\.csv", path.name, re.IGNORECASE):
+            return "save_as is a file name that ends in .csv"
+        name = path.relative_to(self.ws.root)
+        if there and (name.as_posix() in self.reads or not self.mine):
+            return f"{name.as_posix()} is there already and stays as it is. Save under another name"
+        table = _table_name(name.stem)
+        for other in (Path(t.path) for t in _tables(self.ws)):
+            if other != name and other.parent == name.parent and _table_name(other.stem) == table:
+                return f"{other.as_posix()} is the table {table} already. Save under another name"
+        return ""
+
+    def __call__(self, table: str) -> str:
+        if why := self.why_not():
+            raise WorkspaceError(why)
+        return self.ws.write(self.name, table, most=TABLE_BYTES)
+
+
+async def in_thread(save: Keeper | None, do: Callable[..., str], *args: Any) -> str:
+    """``do(*args, save)`` beside everything else."""
+    try:
+        return await asyncio.to_thread(do, *args, save)
+    except asyncio.CancelledError:
+        if save is not None:
+            save.over = True
+        raise
 
 
 def _schema_text(tables: list[_Table]) -> str:
@@ -303,7 +365,7 @@ def _schema_text(tables: list[_Table]) -> str:
     return text if len(text) <= SCHEMA_CHARS else text[:SCHEMA_CHARS] + " ...(more columns not shown)"
 
 
-def run(ws: SpaceWorkspace, sql: str, *, time_limit_s: float = TIME_LIMIT_S, save: Callable[[str], str] | None = None) -> str:
+def run(ws: SpaceWorkspace, sql: str, save: Callable[[str], str] | None = None, *, time_limit_s: float = TIME_LIMIT_S) -> str:
     """Run one SELECT. Always returns text the agent can read; refusals start DENIED. ``save`` gets every row as CSV and says what became of it."""
     try:
         return _run(ws, (sql or "").strip(), time_limit_s, save)
@@ -395,8 +457,21 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float, save: Callable[[str]
                 raise TableCalcError("only one SELECT statement is allowed")
             if why := table_text.refused(sql, named):
                 raise TableCalcError(why)
+            if isinstance(save, Keeper):
+                save.reads = {t.path for t in wanted}
+                if why := save.why_not():
+                    raise TableCalcError(why)
             columns = [table_text.as_written(str(d[0])) for d in cursor.description]
-            rows = cursor.fetchmany((SAVE_ROWS if save else ROW_CAP) + 1)
+            rows = cursor.fetchmany(ROW_CAP + 1)
+            whole, count = [_line(columns, safe_cell)] if save else [], len(rows)
+            whole += [_line(r, safe_cell) for r in rows] if save else []
+            size = sum(map(len, whole))
+            for row in cursor if save else ():  # one by one: a join without its condition is stopped long before the memory is full
+                count += 1
+                whole.append(_line(row, safe_cell))
+                size += len(whole[-1])
+                if count > SAVE_ROWS or size > TABLE_BYTES:
+                    break
         except (sqlite3.Error, sqlite3.Warning) as exc:
             raise TableCalcError(_explain(exc, problems, tables, wanted, time_limit_s)) from exc
     finally:
@@ -408,7 +483,7 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float, save: Callable[[str]
     more = len(rows) > ROW_CAP
     body, shown = _line(columns)[:SCHEMA_CHARS], 0
     for row in rows[:ROW_CAP]:
-        line = _line(list(row))
+        line = _line(row)
         if len(top) + len(body) + len(line) > OUT_CHARS:
             more = True
             break
@@ -416,10 +491,10 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float, save: Callable[[str]
         shown += 1
     head = f"rows: {shown} truncated: {'true' if more else 'false'}"
     if save:
-        if len(rows) > SAVE_ROWS:
-            raise TableCalcError(f"these are more than {SAVE_ROWS:,} rows, so nothing was saved")
-        done = save("".join(_line(list(r)) for r in (columns, *rows)))
-        head += (" (there are more rows than shown; all of them are in the file)" if more else "") + f"\n({done}: all {len(rows)} rows)"
+        if count > SAVE_ROWS or size > TABLE_BYTES:
+            raise TableCalcError(f"these are more than {SAVE_ROWS:,} rows or {TABLE_BYTES // 1024**2} MB, so nothing was saved. Add up or filter first, and look at the conditions of each JOIN")
+        done = save("".join(whole))
+        head += (" (there are more rows than shown; all of them are in the file)" if more else "") + f"\n({done}: all {count} rows)"
     elif more:
         head += " (there are more rows than shown; add up or filter in the SELECT instead)"
     return "\n".join([head, top, "", body])

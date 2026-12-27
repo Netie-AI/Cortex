@@ -336,10 +336,11 @@ def fit_args(
     return {k: v for k, v in args.items() if k not in extra}, extra
 
 
-def lacks(specs: list[dict[str, Any]], name: str, args: dict[str, Any]) -> list[str]:
-    """The fields that this tool needs and that did not come. An answer that broke off, or was no JSON, arrives without them."""
+def lacks(specs: list[dict[str, Any]], name: str, args: dict[str, Any]) -> str:
+    """Why this call is not run, or "": a field that the tool needs did not come. An answer that broke off, or was no JSON, arrives like that."""
     spec = next((s["function"] for s in specs if s["function"]["name"] == name), None)
-    return [k for k in ((spec or {}).get("parameters") or {}).get("required") or [] if k not in args]
+    gone = [k for k in ((spec or {}).get("parameters") or {}).get("required") or [] if k not in args]
+    return f"NOT RUN: {', '.join(gone)} is missing, so nothing was done. Call it again with everything it needs." if gone else ""
 
 
 def fit_commands(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

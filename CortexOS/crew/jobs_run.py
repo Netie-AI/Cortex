@@ -221,6 +221,10 @@ class Run:
         """Everybody but the lead has a folder of its own. So nobody in the room can reach what is kept on the shelf."""
         return None if agent_id == self.lead.get("id") else self.files.desk(agent_id)
 
+    def laid(self, agent_id: str) -> set[str]:
+        """What was put on this desk for the helper to work from, in small letters. The rest there is its own."""
+        return {name.casefold() for name in self.files.laid(agent_id)}
+
     def patience(self, tool: str) -> float | None:
         if tool == jobs_asks.COMPUTER_OUT:
             return computers.ASK_S  # the page may change, and somebody else may need the computer
@@ -996,14 +1000,22 @@ def _flat(there: Mapping[str, list[str]]) -> list[str]:
 
 def result_files(steps: Iterable[Mapping[str, Any]], words: str = "") -> list[dict[str, Any]]:
     """What the person opens at the end: the files of the steps that no other step works from, and whatever the last words send them to by
-    its name. "Open `owner-page.md`, the table is `customers.csv`" came with one file, although the table was asked for too."""
+    its name. "Open `owner-page.md`, the table is `customers.csv`" came with one file, although the table was asked for too. When two steps
+    made a file of that name, it is the newer one: the second one put the first one right."""
     steps = list(steps)
     used = {k for s in steps for k in s["needs"]}
     last = [f for s in steps if s["key"] not in used for f in s["files"]]
-    there = {f["name"] for f in last}
-    return last + [f for s in steps if s["key"] in used for f in s["files"] if f["name"] not in there and _names(words, f["name"])]
+    there = {f["name"].lower() for f in last}
+    before = {f["name"].lower(): f for s in sorted(steps, key=lambda s: (s["ended_at"] or "", s["wave"])) if s["key"] in used for f in s["files"]}
+    named = _named(words, before.keys() | there) - there
+    return last + [f for name, f in before.items() if name in named]
 
 
-def _names(words: str, file: str) -> bool:
-    """Whether these words name this file. Letters of Chinese or Tamil may stand right beside it."""
-    return re.search(rf"(?<![A-Za-z0-9_./-]){re.escape(file)}(?![A-Za-z0-9_/-]|\.[A-Za-z0-9])", words) is not None
+def _named(words: str, files: Iterable[str]) -> set[str]:
+    """Which of these files the words name. "all customers.csv" is not customers.csv, so the longest name is looked for first. Letters of
+    Chinese or Tamil may stand right beside one."""
+    out = set()
+    for name in sorted(set(files), key=len, reverse=True):
+        words, times = re.subn(rf"(?<![A-Za-z0-9_.-]){re.escape(name)}(?![A-Za-z0-9_/-]|\.[A-Za-z0-9])", "\0", words, flags=re.IGNORECASE)
+        out |= {name} if times else set()
+    return out

@@ -74,12 +74,12 @@ def configured() -> bool:
     return bool(os.environ.get("CREW_DMS_URL", "").strip() and os.environ.get("CREW_DMS_SPACE", "").strip())
 
 
-def _csv(rows: list[dict[str, Any]]) -> str:
+def _csv(rows: list[dict[str, Any]], show: Callable[[Any], Any] = lambda value: value) -> str:
     columns = list(dict.fromkeys(k for r in rows for k in r))
     buf = io.StringIO()
     out = csv.writer(buf, lineterminator="\n")
-    out.writerow(columns)
-    out.writerows([r.get(c, "") for c in columns] for r in rows)
+    out.writerow(map(show, columns))
+    out.writerows([show(r.get(c, "")) for c in columns] for r in rows)
     return buf.getvalue()
 
 
@@ -95,10 +95,12 @@ def _saved(got: dict[str, Any], rows: list[dict[str, Any]], save: Callable[[str]
     if not rows:
         return "(nothing was saved: this answer has no rows)"
     try:
-        done = save(_csv(rows))
+        done = save(_csv(rows, lambda value: table_calc.safe_cell(value) if isinstance(value, str) else value))
     except (OSError, ValueError) as exc:
         return f"(not saved: {exc})"
+    result = got.get("result")
     counts = [v.get("value") for v in got.get("values") or [] if isinstance(v, dict) and v.get("label") == "row_count"]
+    counts += [result.get("row_count")] if isinstance(result, dict) else []  # with a large answer DMS sends the first 50 and this
     most = max((int(c) for c in counts if isinstance(c, (int, float))), default=0)
     if most > len(rows):
         return f"({done}: only the first {len(rows)} of {most} rows. Ask for the rest in parts)"
@@ -144,6 +146,8 @@ def reply(question: str, space: str = "") -> dict[str, Any] | str:
 
 def run(question: str, save: Callable[[str], str] | None = None) -> str:
     """The answer in words, with its first rows. ``save`` gets all of them as CSV and says what became of it."""
+    if isinstance(save, table_calc.Keeper) and (why := save.why_not()):
+        return f"DENIED: {why}. Nothing was asked"  # an answer costs money and a minute
     got = reply(question)
     if isinstance(got, str):
         return got

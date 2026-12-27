@@ -45,6 +45,7 @@ from CortexOS.crew import (
     trail,
 )
 from CortexOS.crew import llm as llm_mod
+from CortexOS.crew.cut_off import CutOff
 from CortexOS.crew.netie_brain import HERE
 from CortexOS.crew.outputs_figures import OutputError
 from CortexOS.crew.skills_store import CHECK, FIND, SUGGEST, USE
@@ -369,6 +370,7 @@ class Try:
         self.room = bots.BotStore(crew.store).room_of(space_id) if space_id else ""
         self.who = "Netie" if self.room or not self.space else str(self.space.get("title") or "Netie")
         self.opened, self.tokens = False, 0
+        self.brought: set[str] = set()  # the files that were there before it began
 
     async def __call__(self) -> dict[str, Any]:
         began = time.monotonic()
@@ -384,6 +386,7 @@ class Try:
             if not files:
                 note = await asyncio.to_thread(_copy_files, self.ws, self.crew, self.space_id)
             before = self._files()
+            self.brought = set(before)
             text = await asyncio.wait_for(self._work([f["name"] for f in files]), MOST_SECONDS)
             new = [{"name": n, "text": t[:20_000]} for n, t in self._files().items() if before.get(n) != t]
         except asyncio.CancelledError:
@@ -426,13 +429,16 @@ class Try:
         )
         messages.append({"role": "user", "content": f"/{self.slug} {ask}" + (f"\n\nFiles added: {', '.join(names)}" if names else "")})
         route = runtime._provider(SimpleNamespace(turn_provider="", turn_model=""), self.space, self.row)
-        text = ""
+        text, cut = "", CutOff()
         for _step in range(MOST_STEPS):
             if self.run_.stopped:
                 raise asyncio.CancelledError
-            got = await runtime._llm(route.model, messages, tools=specs, api_base=route.api_base, timeout=self.crew.settings.llm_timeout_s)
+            got = await cut.wait(runtime._llm(route.model, messages, tools=specs, api_base=route.api_base, timeout=self.crew.settings.llm_timeout_s))
             llm_mod.record_usage(got)
             self.tokens += int(got.prompt_tokens or 0) + int(got.completion_tokens or 0)
+            if cut.goes_on(got, messages):
+                continue
+            got = cut.whole(got)
             text = (got.text or "").strip() or text
             if not got.tool_calls:
                 return text
@@ -442,7 +448,7 @@ class Try:
                 self.run_.doing = team_room.step_line(call.name, args)
                 if call.name == "finish" and "finish" in offered:
                     return str(args.get("summary") or text)
-                outcome = await self._tool(call.name, args, offered)
+                outcome = bots.lacks(specs, call.name, call.args) or await self._tool(call.name, args, offered)
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": outcome[:8000]})
             if self.tokens > MOST_TOKENS:
                 raise SkillError("This try used more tokens than one try may, so it was ended.")
@@ -528,14 +534,14 @@ class Try:
         self.look = await look_again(self.crew.runtime._llm, self.parts, str(self.example["ask"]), self.seen.all, result, name, job)
         self.tokens += self.look.pop("tokens", 0)
 
-    def _keeper(self, args: Mapping[str, Any]) -> Callable[[str], str] | None:
+    def _keeper(self, args: Mapping[str, Any]) -> table_calc.Keeper | None:
         name = str(args.get("save_as") or "").strip()
-        return (lambda table: self.ws.write(name, table)) if name.lower().endswith(".csv") else None
+        return table_calc.Keeper(self.ws, name, mine=name not in self.brought) if name else None
 
     def _own_folder(self, name: str, args: Mapping[str, Any]) -> str:
         try:
             if name == "table_calc":
-                return table_calc.run(self.ws, str(args.get("sql") or ""), save=self._keeper(args))
+                return table_calc.run(self.ws, str(args.get("sql") or ""), self._keeper(args))
             if name == "ws_ls":
                 return self.ws.ls(str(args.get("path") or "."))
             if name == "ws_read":
@@ -563,7 +569,7 @@ class Try:
         if name == "ask_business":
             if self.space_id and not companies.is_open(self.crew.store, self.space_id):
                 return f"DENIED: {companies.NOT_YOURS}"
-            return await asyncio.to_thread(business_ask.run, str(args.get("question") or ""), self._keeper(args))
+            return await table_calc.in_thread(self._keeper(args), business_ask.run, str(args.get("question") or ""))
         if name == "web_fetch":
             from CortexOS.crew import harness
 

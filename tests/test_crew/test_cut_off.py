@@ -7,12 +7,13 @@ file was saved with 0 bytes. It tried five times, until the job had used its lim
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from CortexOS.crew import llm, openvault, runtime
-from CortexOS.crew.llm import LLMResult, ToolCall
+from CortexOS.crew import cut_off, llm, openvault
+from CortexOS.crew.llm import LLMError, LLMResult, ToolCall
 from CortexOS.crew.workspace import workspace_for
 from tests.test_crew.conftest import wait_run_done
 
@@ -40,8 +41,25 @@ async def test_half_a_call_is_not_run(rig: Any, monkeypatch: pytest.MonkeyPatch)
         LLMResult(tool_calls=[write("2", path="owed.csv", content="customer,owed\n")], finish_reason="tool_calls"),
         LLMResult(text="Saved.", finish_reason="stop"),
     )
-    assert said == "Saved." and told[0] == runtime.CUT_CALL and told[1].startswith("wrote owed.csv (14 bytes)")
+    assert said == "Saved." and told[0] == cut_off.CALL and told[1].startswith("wrote owed.csv (14 bytes)")
     assert (workspace_for(rig.settings.data_dir, rig.space).root / "owed.csv").read_text("utf-8") == "customer,owed\n"
+
+
+@pytest.mark.asyncio
+async def test_half_a_call_is_never_run(rig: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fifth one in a row was run. A provider had closed it, so it looked like a whole call, and the file ended in the middle of a name."""
+    half = [LLMResult(text="I save it.", tool_calls=[write(str(n), path="owed.csv", content="customer,owed\nSeri,10\nTemb")], finish_reason="length") for n in range(9)]
+    said, told = await ask(rig, monkeypatch, *half)
+    assert said == cut_off.GAVE_UP and told == [cut_off.CALL] * cut_off.MOST and len(rig.llm.calls) == cut_off.MOST + 1
+    assert not list(workspace_for(rig.settings.data_dir, rig.space).root.rglob("*.csv"))
+
+
+@pytest.mark.asyncio
+async def test_only_what_is_cut_off_in_a_row_counts(rig: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A helper with a lot to write goes on for as long as it gets on."""
+    pairs = [[LLMResult(tool_calls=[write(f"{n}a", path=f"{n}.md")], finish_reason="length"), LLMResult(tool_calls=[write(f"{n}b", path=f"{n}.md", content=f"part {n}")])] for n in range(cut_off.MOST + 1)]
+    said, told = await ask(rig, monkeypatch, *[one for pair in pairs for one in pair], LLMResult(text="All parts are there."))
+    assert said == "All parts are there." and told.count(cut_off.CALL) == cut_off.MOST + 1 == sum(t.startswith("wrote ") for t in told)
 
 
 @pytest.mark.asyncio
@@ -61,7 +79,25 @@ async def test_a_long_answer_is_read_whole(rig: Any, monkeypatch: pytest.MonkeyP
         LLMResult(text="latest.", finish_reason="stop"),
     )
     assert said == "Tembusu owes the most. Seri Melur is the latest."
-    assert [m["content"] for m in rig.llm.calls[1]["messages"][-2:]] == ["Tembusu owes the mo", runtime.CUT_WORDS]
+    assert [m["content"] for m in rig.llm.calls[1]["messages"][-2:]] == ["Tembusu owes the mo", cut_off.WORDS]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fails", [LLMError("OpenVault answered HTTP 500"), LLMError("FreeRoute answer unusable for crew-act")])
+async def test_what_was_said_stays_when_the_rest_does_not_come(rig: Any, monkeypatch: pytest.MonkeyPatch, fails: LLMError) -> None:
+    """The person read "The run failed", and the 1,300 characters before that were gone."""
+    parts = [LLMResult(text="Tembusu owes the most: RM 1,200. ", finish_reason="length"), LLMResult(text="Seri owes", finish_reason="length")]
+    real = rig.runtime._llm
+
+    async def model(*args: Any, **how: Any) -> LLMResult:
+        if len(rig.llm.calls) == 2:
+            raise fails
+        return await real(*args, **how)
+
+    monkeypatch.setattr(rig.runtime, "_llm", model)
+    said, _told = await ask(rig, monkeypatch, *parts)
+    assert said == f"Tembusu owes the most: RM 1,200. Seri owes\n\n{cut_off.NOT_ALL}"
+    assert [m["role"] for m in rig.store.list_messages(rig.space)] == ["user", "assistant"]
 
 
 @pytest.mark.asyncio
@@ -78,7 +114,28 @@ async def test_what_was_begun_before_a_tool_is_not_the_answer(rig: Any, monkeypa
 @pytest.mark.asyncio
 async def test_a_model_that_never_ends_is_stopped(rig: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     said, _told = await ask(rig, monkeypatch, *[LLMResult(text=f"{n} ", finish_reason="length") for n in range(20)])
-    assert said == "0 1 2 3 4" and len(rig.llm.calls) == runtime.CUT_MOST + 1
+    assert said == f"0 1 2 3 4\n\n{cut_off.NOT_ALL}" and len(rig.llm.calls) == cut_off.MOST + 1, "and what is not all of it says so"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", ["steps", "tokens"])
+async def test_what_was_said_stays_when_the_limit_of_the_job_comes(rig: Any, monkeypatch: pytest.MonkeyPatch, limit: str) -> None:
+    looks = rig.settings.max_steps_per_agent - 1 if limit == "steps" else 0
+    if limit == "tokens":
+        allowed = iter([True, False])
+        monkeypatch.setattr(rig.runtime, "_within_budget", lambda ctx: asyncio.sleep(0, next(allowed)))
+    calls = [LLMResult(tool_calls=[ToolCall(id=str(n), name="ws_ls", args={})]) for n in range(looks)]
+    said, _told = await ask(rig, monkeypatch, *calls, LLMResult(text="Tembusu owes the most. Seri", finish_reason="length"))
+    first, not_all, why = said.split("\n\n")
+    assert (first, not_all) == ("Tembusu owes the most. Seri", cut_off.NOT_ALL) and ("limit" in why or "tokens" in why)
+
+
+@pytest.mark.asyncio
+async def test_a_model_that_only_thinks_is_not_asked_for_ever(rig: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """It uses its whole length to think, and says nothing. Each of these calls costs the most that one can cost."""
+    said, _told = await ask(rig, monkeypatch, *[LLMResult(text="", finish_reason="length") for _ in range(30)])
+    asked = [m["content"] for m in rig.llm.calls[-1]["messages"] if m["role"] == "user"]
+    assert len(rig.llm.calls) <= cut_off.MOST + 3 and asked.count(cut_off.BLANK) == cut_off.MOST and said and "limit" not in said
 
 
 def test_openvault_says_that_it_was_cut_off_and_is_asked_for_enough(armed_openvault: Any) -> None:
@@ -87,3 +144,48 @@ def test_openvault_says_that_it_was_cut_off_and_is_asked_for_enough(armed_openva
     got = asyncio.run(llm.chat("openvault/auto", [{"role": "user", "content": "who owes?"}]))
     assert got.finish_reason == "length" and armed_openvault.chat_calls[0]["body"]["max_tokens"] == llm.OUT_TOKENS
     assert openvault.chat.__kwdefaults__["max_tokens"] <= llm.OUT_TOKENS
+
+
+@pytest.mark.parametrize(("model", "asked"), [("openai/gpt-4-turbo", 4096), ("gemini/gemini-2.5-flash", llm.OUT_TOKENS), ("openai/nobody-knows-it", llm.OUT_TOKENS)])
+def test_a_provider_without_openvault_is_asked_for_what_it_can_give(monkeypatch: pytest.MonkeyPatch, model: str, asked: int) -> None:
+    monkeypatch.setenv("CREW_DEMO_DIRECT", "1")
+    seen: list[int] = []
+
+    async def complete(**how: Any) -> Any:
+        seen.append(how["max_tokens"])
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="Tembusu.", tool_calls=None), finish_reason="stop")], usage=None)
+
+    known = {"gpt-4-turbo": {"max_output_tokens": 4096}, "gemini/gemini-2.5-flash": {"max_output_tokens": 65535}}
+    monkeypatch.setattr(llm, "_litellm", lambda: SimpleNamespace(acompletion=complete, model_cost=known))
+    assert asyncio.run(llm.chat(model, [{"role": "user", "content": "who owes?"}])).text == "Tembusu." and seen == [asked]
+
+
+def test_openvault_says_that_an_answer_was_used_up_by_thinking(armed_openvault: Any) -> None:
+    """That came as an error, so nobody told the model to answer in fewer words, and the job ended there."""
+    for finish in ("length", "stop"):
+        armed_openvault.reply("")
+        armed_openvault.replies[-1][1]["choices"][0]["finish_reason"] = finish
+    got = asyncio.run(llm.chat("openvault/auto", [{"role": "user", "content": "who owes?"}]))
+    assert (got.text, got.tool_calls, got.finish_reason) == ("", [], "length")
+    with pytest.raises(LLMError, match="unusable"):
+        asyncio.run(llm.chat("openvault/auto", [{"role": "user", "content": "who owes?"}]))
+
+
+@pytest.mark.parametrize("tools", [None, [{"type": "function", "function": {"name": "ws_ls", "parameters": {"type": "object", "properties": {}}}}]])
+def test_a_model_that_gives_only_short_answers_is_asked_for_one(armed_openvault: Any, tools: Any) -> None:
+    """Its provider refuses a call that asks for more than the model can give, and OpenVault goes to no other model after that."""
+
+    def answer(method: str, path: str, *, body: Any = None, **how: Any) -> Any:
+        if path != "/v1/chat/completions" or body["max_tokens"] <= 4096:
+            return real(method, path, body=body, **how)
+        seen.append(body["max_tokens"])
+        return 400, {"error": {"message": "max_tokens is too large: 8192. This model supports at most 4096 completion tokens"}}
+
+    from CortexOS.integrations import openvault_client
+
+    real, seen = openvault_client.request_json, []
+    armed_openvault.reply("Tembusu.")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(openvault_client, "request_json", answer)
+        got = asyncio.run(llm.chat("openvault/auto", [{"role": "user", "content": "who owes?"}], tools=tools))
+    assert got.text == "Tembusu." and seen and set(seen) == {llm.OUT_TOKENS}

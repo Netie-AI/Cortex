@@ -51,6 +51,8 @@ PATH_DIRECT = "direct"
 #: The longest answer that is asked for, in tokens: about 6,000 words or a table of 300 rows. At a usual speed that takes 100 of
 #: the 180 seconds that one call has. What is longer is cut off there, and the runtime goes on from that place.
 OUT_TOKENS = 8192
+#: What every model can give. Some of them refuse a call that asks for more than they can.
+SHORT_TOKENS = 4096
 
 
 class LLMError(RuntimeError):
@@ -521,7 +523,7 @@ async def chat(
         kwargs: dict[str, Any] = {
             "model": model,
             "messages": signed(messages, any_model=False),
-            "max_tokens": max_tokens,
+            "max_tokens": _most(litellm, model, max_tokens),
             "timeout": timeout,
             "num_retries": 1,
         }
@@ -542,6 +544,13 @@ async def chat(
         raise LLMError(
             _redact(f"model call failed ({model}, {path}): {type(exc).__name__}: {exc}")
         ) from None
+
+
+def _most(litellm: Any, model: str, wanted: int) -> int:
+    """No more than this model can give, when litellm knows it: some refuse a call that asks for more."""
+    known = getattr(litellm, "model_cost", {})
+    row = known.get(model) or known.get(model.split("/", 1)[-1]) or {}
+    return min(wanted, int(row.get("max_output_tokens") or wanted))
 
 
 def _from_response(litellm: Any, response: Any, model: str) -> LLMResult:
