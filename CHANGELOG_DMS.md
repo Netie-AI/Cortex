@@ -2,6 +2,21 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## CREW-OIDC-GUEST-DEMO -- 2026-12-27
+
+Crew sign-in keeps email/password + TOTP. Google, Microsoft Entra and Okta
+OIDC can be added beside it (PKCE S256, state, nonce, CREW_HOSTS redirect
+URI including `*.trycloudflare.com`, HttpOnly cookies). Only configured
+providers render on `/signin`; secrets stay out of `/me`. Guest demo is
+opt-in (`CREW_GUEST_DEMO_ENABLED=1`, off by default): a one-click viewer
+session pinned to an isolated `guest-demo` company folder. Billing, vault,
+people, keys and a live company switch return 403/409. Flag off, the
+endpoint is 404 and the button stays hidden.
+
+Tests: `tests/test_crew_sso_oidc.py`, `tests/test_crew_guest_demo.py`,
+`tests/test_crew_hosts.py`, `tests/test_crew_signin.py` (route gate),
+`tests/test_crew_company_app.py`, `tests/test_crew_billing_isolation.py`.
+
 ## EXPIRED-ITEMS-CLOCK -- 2026-12-12
 
 Bug: `expired_items` (and corpus `ns_expired_list`) lists SKUs with

@@ -55,7 +55,15 @@
   const setup = (code) => door("Set up this Crew", "You become its owner. After this, nobody gets in without signing in.", form([field("code", "Setup code", { autocomplete: "off", spellcheck: "false", autocapitalize: "off", cls: "code", value: code, hint: code ? "It came with your link." : "It is in the window where Netie Crew runs, and in signin-setup-code.txt in its data folder." }), about(), secret("password", "Password", true)], "Become the owner", async (v) => { await api("/setup", "POST", v); location.hash = "account"; await open(); }));
   /* The password was right. The code goes with it in one request, so there is never a half-made session. */
   const secondStep = (v) => door("One more step", "Write the 6-digit code from your authenticator app.", form([field("code", "Code", { autocomplete: "one-time-code", autocapitalize: "off", spellcheck: "false", cls: "code", maxlength: 40, hint: "No phone? Write one of your recovery codes here. Each works once." })], "Sign in", async (c) => { await api("/enter", "POST", { ...v, code: c.code }); into(); }), h("p", {}, h("a", { href: "/signin", class: "back" }, "Start again")));
-  const enter = (note) => door("Sign in", note || "", form([field("email", "Email", { type: "email", autocomplete: "username" }), secret("password", "Password")], "Sign in", async (v) => { try { await api("/enter", "POST", v); } catch (e) { if (e.need === "code") return secondStep(v); throw e; } into(); }), h("details", {}, h("summary", {}, "I cannot sign in"), h("p", { class: "mute" }, "Ask an owner of this Crew for a new password link. An owner who is locked out can make one on the computer where Netie Crew runs:"), h("p", {}, h("code", {}, "python -m CortexOS.crew.signin owner-link"))));
+  const ssoNote = { refused: "That sign-in did not work. Try again, or use email and password.", missing: "That sign-in is not set up.", host: "This is not a name Netie answers to." };
+  function ways(me) {
+    const sso = (me && me.sso) || [], guest = !!(me && me.guest_demo);
+    if (!sso.length && !guest) return [];
+    const goGuest = btn("Try Guest Demo", async () => { await api("/guest-demo", "POST"); into(); }, "btn--main");
+    const goSso = sso.map((p) => h("a", { class: "btn", href: "/crew/signin/sso/" + p.id }, "Continue with " + p.label));
+    return h("div", { class: "ways" }, guest && goGuest, ...goSso);
+  }
+  const enter = (note, me) => door("Sign in", note || "", ways(me), form([field("email", "Email", { type: "email", autocomplete: "username" }), secret("password", "Password")], "Sign in", async (v) => { try { await api("/enter", "POST", v); } catch (e) { if (e.need === "code") return secondStep(v); throw e; } into(); }), h("details", {}, h("summary", {}, "I cannot sign in"), h("p", { class: "mute" }, "Ask an owner of this Crew for a new password link. An owner who is locked out can make one on the computer where Netie Crew runs:"), h("p", {}, h("code", {}, "python -m CortexOS.crew.signin owner-link"))));
   async function join(token) {
     history.replaceState(null, "", "/signin");   /* so the link does not stay in the address bar */
     let link; try { link = await api("/link", "POST", { token }); } catch (e) { return door("This link does not work", e.status === 404 ? "A link works once, for a limited time. Ask for a new one." : e.message, h("p", {}, h("a", { href: "/signin", class: "back" }, "Go to sign in"))); }
@@ -126,7 +134,10 @@
     let me; try { me = await api("/me"); } catch (e) { return door("Netie Crew is not answering", e.message, btn("Try again", open)); }
     if (me.person) return /^#(account|two-step)$/.test(location.hash) || me.person.must_enrol ? account(me.person) : into();
     const code = /^#setup=([\w-]+)$/.exec(location.hash)?.[1]; if (code) history.replaceState(null, "", "/signin");   /* who puts Crew in place for somebody hands them a link and not a code to copy */
-    return me.needs_setup ? setup(code) : enter();
+    const sso = new URLSearchParams(location.search).get("sso") || "";
+    const note = ssoNote[sso] || "";
+    if (sso) history.replaceState(null, "", "/signin");
+    return me.needs_setup ? setup(code) : enter(note, me);
   }
   window.addEventListener("hashchange", () => { if (/^#(join=|setup=|account|two-step)/.test(location.hash)) open(); });
   open();

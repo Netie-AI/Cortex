@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 HOSTS_ENV = "CREW_HOSTS"
-OURS = ("localhost", "*.localhost", "*.ts.net")
+OURS = ("localhost", "*.localhost", "*.ts.net", "*.trycloudflare.com")
 TAILNET = ipaddress.ip_network("100.64.0.0/10")
 SAFE = frozenset({"GET", "HEAD", "OPTIONS"})
 ELSEWHERE = "Another web page asked for this change, so nothing was done. Do it in Netie itself."

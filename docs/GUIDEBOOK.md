@@ -536,6 +536,8 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_GH_WAIT_S` | `github.py` |
 | `CREW_GOOGLE_MODEL` | `config.py` |
 | `CREW_GROQ_MODEL` | `config.py` |
+| `CREW_GUEST_DEMO_COMPANY` | `guest_demo.py` |
+| `CREW_GUEST_DEMO_ENABLED` | `guest_demo.py` |
 | `CREW_HOSTS` | `hosts.py` |
 | `CREW_JOB_TOKENS` | `bots.py` |
 | `CREW_LAPTOP_HANDS_DIR` | `laptop_routes.py` |
@@ -551,6 +553,17 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_MEETINGS_URL` | `meetings.py` |
 | `CREW_MISTRAL_MODEL` | `config.py` |
 | `CREW_MODEL` | `config.py`, `keys.py` |
+| `CREW_OIDC_DEFAULT_ROLE` | `sso_oidc.py` |
+| `CREW_OIDC_GOOGLE_CLIENT_ID` | `sso_oidc.py` |
+| `CREW_OIDC_GOOGLE_CLIENT_SECRET` | `sso_oidc.py` |
+| `CREW_OIDC_GOOGLE_ISSUER` | `sso_oidc.py` |
+| `CREW_OIDC_MICROSOFT_CLIENT_ID` | `sso_oidc.py` |
+| `CREW_OIDC_MICROSOFT_CLIENT_SECRET` | `sso_oidc.py` |
+| `CREW_OIDC_MICROSOFT_ISSUER` | `sso_oidc.py` |
+| `CREW_OIDC_MICROSOFT_TENANT` | `sso_oidc.py` |
+| `CREW_OIDC_OKTA_CLIENT_ID` | `sso_oidc.py` |
+| `CREW_OIDC_OKTA_CLIENT_SECRET` | `sso_oidc.py` |
+| `CREW_OIDC_OKTA_ISSUER` | `sso_oidc.py` |
 | `CREW_OPENAI_BASE_URL` | `config.py`, `connectors.py`, `keys.py` |
 | `CREW_OPENAI_MODEL` | `config.py`, `keys.py` |
 | `CREW_OPENROUTER_MODEL` | `config.py`, `keys.py` |

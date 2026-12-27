@@ -807,6 +807,25 @@ class SigninStore:
         with self._db() as db:
             return self._person(db, self._one(db, person["id"])), True
 
+    def federated(self, name: Any, email: Any, role: str = MEMBER) -> Person:
+        """Find by email, or add with an unusable password. OpenID Connect is the factor."""
+        email = clean_email(email)
+        with self._db() as db:
+            row = db.execute("SELECT * FROM people WHERE email = ? AND removed IS NULL", (email,)).fetchone()
+            if row is not None:
+                return self._person(db, row)
+        try:
+            shown = clean_name(name) if isinstance(name, str) else ""
+        except SigninError:
+            shown = ""
+        if not shown:
+            local = email.split("@")[0].replace(".", " ").replace("_", " ")
+            try:
+                shown = clean_name(local)
+            except SigninError:
+                shown = clean_name("Signed in person")
+        return self._add(shown, email, clean_role(role), secrets.token_urlsafe(24) + " extra words")
+
 
 def _record(who: str, action: str, subject: str, result: str = "ok") -> None:
     """The activity list says what was done; when it cannot be written, the log does."""
@@ -832,12 +851,14 @@ SHELF = ("/app.webmanifest", "/art/icon-180.png", "/art/icon-192.png", "/art/ico
 #: Everything a person without a session may ask for. Exact, or it is not on the list.
 PUBLIC = frozenset(
     {(m, p) for m in SAFE for p in ("/signin", "/signin.css", "/signin.js", "/app.css", "/look.css", "/healthz", "/crew/signin/me", *FONTS, *SHELF)}
-    | {("POST", f"/crew/signin/{p}") for p in ("setup", "enter", "link", "join")}
+    | {("POST", f"/crew/signin/{p}") for p in ("setup", "enter", "link", "join", "guest-demo")}
     # Care's two doors have a lock of their own: a code that an owner made and that runs out.
     | {("POST", f"/crew/care/door/{p}") for p in ("support", "data")}
     # A linked laptop calls in with a key of its own, and gets a 401 without one.
     | {("POST", f"/crew/laptop/link/{p}") for p in ("pair", "poll", "tell", "take", "done", "bye")}
 )
+#: OpenID start and return. Exact names only, so an unknown provider is still asked for a session.
+_SSO = re.compile(r"/crew/signin/sso/(google|microsoft|okta)(?:/callback)?$")
 #: A form that somebody of the company gave the link of. The link is the key, and its answers wait for a yes.
 _FORM = re.compile(r"/form/[A-Za-z0-9_-]{16,}|/book/[A-Za-z0-9_-]{16,}(?:/done/[A-Za-z0-9_-]{16,}(?:\.ics)?)?")
 #: A file of a shipped page. The page runs without the cookie, so the address carries a pass that the page's own route checks: one
@@ -1030,6 +1051,8 @@ class Gate:
         elif site in {"cross-site", "same-site"} and headers.get("sec-fetch-mode") != "navigate":
             return no(403, "Another website asked for this, so it was refused.")
         if ((method, path) in PUBLIC or (method in {"GET", "HEAD", "POST"} and _FORM.fullmatch(path))) and not scope.get("root_path"):
+            return None
+        if method in SAFE and _SSO.fullmatch(path) and not scope.get("root_path"):
             return None
         if person is None:
             if method == "GET" and re.fullmatch(r"/apps/[a-z0-9-]+/", path):

@@ -45,7 +45,7 @@ SLOW_S = 45.0
 #: The part of Crew that is allowed to use a service from the moment it is added.
 PART_FOR = {
     "mail": "mail", "hubspot": "connections", "stripe": "connections", "shopify": "connections",
-    "airtable": "connections", "github": "connections",
+    "airtable": "connections", "github": "connections", "oidc": "signin",
 }
 #: Netie itself: the company room and the private threads, as OpenVault knows them.
 NETIE = "Netie"
