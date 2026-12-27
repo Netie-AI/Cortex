@@ -20,10 +20,10 @@ import calendar
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from typing import Any
 
 import sqlglot
@@ -68,7 +68,7 @@ def plain(text: str) -> float | int | None:
     raw = text.strip()
     if less := raw[:1] == "(" and raw[-1:] == ")" or raw[-1:] == "-":
         raw = raw[raw[0] == "(" : -1].strip()
-    if not _PLAIN.fullmatch(raw) or less and raw[0] in "+-":
+    if len(raw) > 300 or not _PLAIN.fullmatch(raw) or less and raw[0] in "+-":
         return None
     raw = re.sub(r"[\s,]", "", raw)
     found = int(raw) if raw.lstrip("+-").isdigit() else float(raw)
@@ -110,9 +110,104 @@ class Kind:
     itself: bool = True  # the column as it stands, and nothing made from it: only then does SQLite know how its codes are ranked
     like: str = ""  # a pattern: compared as text, it is right only with a text of this form. '2026-7-1' comes after '2026-07-15'
     eg: str = ""
+    sure: bool = False  # amounts, all of them in one unit. A text that is made from one is no better than the amount as it stands
+    once: bool = False  # each of its amounts is another number, so none stands there in two ways
+    mixed: bool = False  # two columns in one, that write an amount or a day each in its way
+    orders: tuple[str, ...] = ()  # how its days can be read
+    where: str = field(default="", compare=False)  # "who" in t
+    texts: Sequence[str] = field(default=(), compare=False, repr=False)  # as they stand there. None of them: that is not known
+
+    @cached_property
+    def cells(self) -> frozenset[str]:
+        return frozenset(self.texts)
+
+    @cached_property
+    def rough(self) -> dict[Any, list[str]]:
+        return _by(self.cells, lambda text: [_rough(text)])
+
+    def looks_like(self, text: str) -> list[str]:
+        """The texts in here that look like this one, itself included."""
+        some = self.rough.get(_rough(text), [])
+        return [t for t in some if look(t) == look(text)] if some and some != [text] else some
+
+    @cached_property
+    def names(self) -> list[list[str]]:
+        """The names that stand there in two ways, or in more."""
+        return [some for many in self.rough.values() if len(many) > 1 for some in _by(many, lambda text: [look(text)]).values() if len(some) > 1]
+
+    @cached_property
+    def worth(self) -> dict[Any, list[str]]:
+        """The texts by the amount or the day in them."""
+        if self.what == "days":
+            return _by(self.cells, lambda text: [(order, iso(text, order)) for order in self.orders])
+        return _by(self.cells, lambda text: [w.number for w in [_worth(text)] if w])
+
+    def also(self, text: str) -> list[str]:
+        """The texts in here that are one amount or one day with this one, and written in another way."""
+        if self.what == "days":
+            found = [t for order in self.orders if (day := iso(text, order)) for t in self.worth.get((order, day), [])]
+        else:
+            mine = _worth(text)
+            found = [t for t in self.worth.get(mine.number, []) if mine.like(_worth(t))] if mine else []
+        return sorted({t for t in found if t != text})
+
+    @cached_property
+    def twice(self) -> bool:
+        """One amount or day stands there in two ways, and is two for GROUP BY, DISTINCT and =."""
+        return self.mixed or not self.once and self.what in {"amounts", "days"} and any(self.also(t) for some in self.worth.values() if len(some) > 1 for t in some)
+
+
+def _by(texts: Iterable[str], keys: Callable[[str], Iterable[Any]]) -> dict[Any, list[str]]:
+    out: dict[Any, list[str]] = {}
+    for text in texts:
+        for key in keys(text):
+            out.setdefault(key, []).append(text)
+    return out
 
 
 NUMBER = Kind("number")
+MANY = 20_000  # texts in one column. So many are no names
+
+
+# -- one name in two ways ------------------------------------------------------------------
+
+_LEFT_OUT = " .,-_'\"()"  # Seri Melur Sdn Bhd is SERI MELUR SDN. BHD., and KS-1 is KS 1. But A+ is not A, and A- neither
+
+
+_ROUGH = {ord(c): None for c in _LEFT_OUT + "\t\n\r\u00a0"}
+
+
+def _rough(text: str) -> str:
+    """What looks the same is the same here, and more than that. This one is quick."""
+    return (text if text.isascii() else unicodedata.normalize("NFKC", text)).casefold().translate(_ROUGH)
+
+
+def look(text: str) -> str:
+    """The same for what is most likely one name: capitals, blanks, points and the like do not count. 1-12 is not 11-2."""
+    text = re.sub(r"(?<=\d)[\s.,_-]+(?=\d)", "~", unicodedata.normalize("NFKC", text).casefold().strip())
+    return re.sub(r"[\s.,_'\"()]+|(?<=\w)-(?=\w)", "", text)
+
+
+def as_one(column: str, twos: list[list[str]], every: Iterable[str]) -> str:
+    """The SQL through which the texts of each of ``twos`` are the same, and no others. Or ''."""
+    out = "".join(sign for sign in _LEFT_OUT if any(len({t.count(sign) for t in two}) > 1 for two in twos))
+    signs = {ord(c): None for c in out} | {n: n + 32 for n in range(65, 91)}  # LOWER of SQLite knows A to Z
+    forms = _by(every, lambda text: [text.translate(signs)])
+    if any(len({t.translate(signs) for t in two}) > 1 for two in twos) or any(len(same) > 1 and len(set(map(look, same))) > 1 for same in forms.values()):
+        return ""
+    for one in out:
+        column = "REPLACE({}, '{}', '')".format(column, one.replace("'", "''"))
+    return f"LOWER({column})"
+
+
+def alike(kind: Kind) -> str:
+    """What to know about a column in which one name stands in two ways, or ''."""
+    if len(kind.texts) > MANY or not kind.names:
+        return ""
+    column = kind.where.rsplit(" in ", 1)[0]
+    way, more = as_one(column, kind.names, kind.cells), f", and {len(kind.names) - 1} more like them" if len(kind.names) > 1 else ""
+    one, other = min(sorted(some)[:2] for some in kind.names)
+    return f"{kind.where}: {one!r} and {other!r} look like one{more}, but are two for GROUP BY, DISTINCT and =" + (f". To take them as one, show MIN({column}) and GROUP BY {way}" if way else "")
 
 
 @lru_cache(maxsize=100_000)
@@ -177,8 +272,8 @@ def kind_of(column: str, table: str, cells: list[str]) -> Kind | None:
         use = " or ".join(f'{order}("{column}")' + (f" if {ways[order]} comes first" if len(fits) > 1 else "") for order in fits)
         odd = next(w for w in words if not ISO.fullmatch(w))
         to = f"use {use}, which gives {iso(odd, fits[0])}" if len(fits) == 1 else f"use {use}" if fits else "make 2026-01-31 of each first: no one order reads them all"
-        return Kind("days", f"{here} holds days as text, for example {odd!r}. To rank, compare or calculate, {to}")
-    text = Kind("words", _words(here, column, words), eg=f"{here} is compared as text, and right only with a text of the same form, such as {words[0][:40]!r}")
+        return Kind("days", f"{here} holds days as text, for example {odd!r}. To rank, compare or calculate, {to}", orders=tuple(fits or ways), texts=words, where=here)
+    text = Kind("words", _words(here, column, words), texts=words, where=here, eg=f"{here} is compared as text, and right only with a text of the same form, such as {words[0][:40]!r}")
     if all(map(ISO.fullmatch, words)):
         return replace(text, like=r"\d{4}(?:-\d\d(?:-\d\d(?:[ T].*)?)?)?")
     if any(map(_CODE.fullmatch, words)) and not any(_amount(w) and not w.isdigit() for w in words if not _CODE.fullmatch(w)):
@@ -191,14 +286,17 @@ def kind_of(column: str, table: str, cells: list[str]) -> Kind | None:
         if len(forms) < 20 and all(len(one) == 1 for one in forms.values()):
             return replace(text, like="|".join(sorted(form for one in forms.values() for form in one)))
         out, _ = _number_of(column, words, list(signs), "INTEGER") if len(signs) == 1 and signs != {""} else ("", [])
+        begins = "|".join(sorted({re.escape(re.split(r"\d", word, maxsplit=1)[0]) for word in words}))  # 'R 85' is not 'R85'
         return Kind(
             "codes",
             f"{here} holds codes, for example {words[0]!r}. ORDER BY, MIN, MAX and a comparison with another code go by the number in them when the "
             "column itself stands there. What is made from it, also its MAX under another name, goes by letters" + (f": use {out}" if out else ", so it is not ranked"),
-            like=_COUNTED.pattern,
+            like=rf"(?:{begins})\d[\d:.]*",
             eg=text.eg,
+            texts=words,
+            where=here,
         )
-    amounts = {w: pair for w in words if (pair := _amount(w)) is not None}
+    amounts = {w: pair for w in words if (pair := _amount(w) or (("", "") if number(w) is not None else None)) is not None}  # also 6e3
     if 2 * sum(1 for c in cells if c in amounts) < len(cells):
         return text
     odd = next((w for w in words if number(w) is None), words[0])
@@ -211,14 +309,40 @@ def kind_of(column: str, table: str, cells: list[str]) -> Kind | None:
             "amounts",
             f"{here} holds amounts as text that are not all written alike, for example {odd!r}{more}. Do not rank, compare or add up different "
             "units. Take one unit with WHERE, take its words out with REPLACE, and make a number of the rest with CAST(... AS REAL)",
+            texts=words,
+            where=here,
         )
     some = ", when those without a unit have the same one" if len(units) > 1 else ""
     less = next((w for w in words if w.endswith(("-", ")"))), "")
     less = f", where {less!r} is negative" if less else ""
-    if len(set(values)) < len(words):
+    once = len(set(values)) == len(words)
+    if not once:
         first = {value: word for word, value in zip(reversed(words), reversed(values), strict=True)}
         less += next(f". {first[v]!r} and {w!r} are one amount, but two texts for GROUP BY, DISTINCT and =" for w, v in zip(words, values, strict=True) if first[v] != w)
-    return Kind("amounts", f"{here} holds amounts as text, for example {odd!r}. To rank, compare or calculate, use the number{some}: {out}{less}")
+    return Kind("amounts", f"{here} holds amounts as text, for example {odd!r}. To rank, compare or calculate, use the number{some}: {out}{less}", sure=all(not a or _is_money(a) for a, _ in set(amounts.values())), once=once, texts=words, where=here)
+
+
+@dataclass(frozen=True)
+class _Worth:
+    """An amount: 1,200.00 and 1.200,00 and 1200 are one number."""
+
+    number: tuple[str, str, bool]
+    unit: str
+    code: bool  # W9 has a word before its number that is no money
+
+    def like(self, other: _Worth | None) -> bool:
+        """The same unit, or one of them has none. 9 is not W9."""
+        return other is not None and (self.unit == other.unit or not (self.unit and other.unit) and not (self.code or other.code))
+
+
+@lru_cache(maxsize=10_000)
+def _worth(text: str) -> _Worth | None:
+    if (pair := _amount(text)) is None:
+        digits = "" if (value := number(text)) is None else f"{value:.15g}"  # 6e3
+        return _worth(digits) if digits and "e" not in digits else None
+    whole, less = re.fullmatch(r"(.*?)(?:[.,](\d{0,2}))?", _AMOUNT.fullmatch(text)[2]).groups()  # type: ignore[union-attr, index]
+    value = (re.sub(r"[.,]", "", whole).lstrip("0"), (less or "").rstrip("0"), any(c in text for c in "(-"))
+    return _Worth(value, "".join(pair).casefold().replace(".", ""), bool(pair[0]) and not _is_money(pair[0]))
 
 
 def _words(here: str, column: str, words: list[str]) -> str:
@@ -369,22 +493,32 @@ class _Names:
     outer: _Names | None
     made: Named = field(default_factory=list)  # what this query gives itself
 
-    def find(self, column: exp.Column) -> Kind | None:
+    def there(self, column: exp.Column) -> list[Kind | None]:
+        """What this column holds, in a list. An empty one: there is no such column."""
         name, table = column.name.lower(), column.table.lower()
-        for alias, columns in self.sources:
+        for alias, columns in [*self.sources, ("", self.made if not table else [])]:
             for said, kind in columns if table in ("", alias) else ():
                 if said == name:
-                    return kind
-        for said, kind in self.made if not table else ():
-            if said == name:
-                return kind
+                    return [kind]
         if self.outer is not None:
-            return self.outer.find(column)
-        if name in {"rowid", "_rowid_", "oid"}:
-            return NUMBER
-        if not table and column.this.args.get("quoted"):
-            return None  # "a word" that is no column is a text for SQLite
-        raise LookupError(name)
+            return self.outer.there(column)
+        return [NUMBER] if name in {"rowid", "_rowid_", "oid"} else []
+
+    def find(self, column: exp.Column) -> Kind | None:
+        if found := self.there(column):
+            return found[0]
+        if column.table or not column.this.args.get("quoted"):
+            raise LookupError(column.name)
+        at = column.parent
+        if isinstance(at, (exp.EQ, exp.NEQ, exp.In, exp.Like, exp.Glob)):
+            sides = [at.args.get("this"), at.args.get("expression"), *at.expressions]
+            if any(isinstance(side, exp.Column) and side is not column and self.there(side) for side in sides):
+                return None  # status = "open" means the text, and SQLite takes it for that
+        columns = ", ".join(f'"{said}"' for _, some in self.sources for said, _ in some[:30])
+        raise Stop(
+            f'there is no column "{column.name}" here, and SQLite would take that for a text without a word. '
+            f"The columns are {columns or 'none'}. A text stands in single quotes: '{column.name}'"
+        )
 
 
 def _made(kind: Kind | None) -> Kind | None:
@@ -392,14 +526,16 @@ def _made(kind: Kind | None) -> Kind | None:
 
 
 def _either(kinds: list[Kind | None]) -> Kind | None:
-    """One of these values comes out: of COALESCE, CASE or a UNION."""
+    """One of these values comes out: of COALESCE, CASE or a UNION. Two columns may write the same amount each in its way."""
     some = [k for k in kinds if k is not None]
     for what in ("both", "amounts", "days"):
         if hit := next((k for k in some if k.what == what), None):
-            return _made(hit)
+            mixed = any(k.mixed or k.what == NUMBER.what or hit.what == "days" and k.where != hit.where for k in some)
+            return replace(hit, itself=False, once=False, mixed=mixed, texts=[t for k in some for t in k.texts])
     text = next((k for k in some if k.what == "codes"), None) or next((k for k in some if k.what == "words"), None)
-    if text and NUMBER.what in {k.what for k in some}:
-        return Kind("both", f"{text.say}. Here it stands in one column with numbers", False)
+    if text and (numbers := [k for k in some if k.what == NUMBER.what]):
+        met = any(n.cells & k.cells or any(map(n.also, k.cells)) for n in numbers for k in some if k.what != NUMBER.what)
+        return Kind("both", f"{text.say}. Here it stands in one column with numbers", False, mixed=met)
     return _made(text) if text else some[0] if some else None
 
 
@@ -409,6 +545,7 @@ class Check:
     def __init__(self, tables: Mapping[str, Named]) -> None:
         self.tables = tables
         self.seen: dict[int, Named] = {}
+        self.notes: list[str] = []
 
     def query(self, node: Any, given: Mapping[str, Named], outer: _Names | None) -> Named:
         """What each column of this query holds. What is wrong in it, or in a query inside, is found on the way."""
@@ -424,6 +561,10 @@ class Check:
         elif isinstance(node, exp.SetOperation):
             left, right = self.query(node.this, given, outer), self.query(node.expression, given, outer)
             out = [(name, _either([a, b])) for (name, a), (_, b) in zip(left, right, strict=True)]
+            if node.args.get("distinct"):
+                self.apart(kind for _, kind in out)
+                for (_, a), (_, b) in zip(left, right, strict=True):
+                    self.beside_each_other(a, b)
             self.order(node, out, None)
         elif isinstance(node, exp.Values):
             rows = [row.expressions for row in node.expressions]
@@ -442,17 +583,33 @@ class Check:
         for item in ([first.this] if first else []) + [j.this for j in joins]:
             names.sources += self.source(item, names)
         twice = {i.name.lower() for j in joins for i in j.args.get("using") or []}
+        for one in twice:
+            some = [kind for _, columns in names.sources for name, kind in columns if name == one]
+            for a, b in zip(some, some[1:], strict=False):
+                self.beside_each_other(a, b)
+                self.alone(a, b)
         if any(str(j.args.get("method") or "").upper() == "NATURAL" for j in joins):
             raise LookupError("natural")
+        made: Named = []
         for part in node.expressions:
             if not part.is_star:
-                names.made.append((part.alias_or_name.lower(), self.kind(part, names)))
+                made.append((part.alias_or_name.lower(), self.kind(part, names)))
                 continue
             for n, (alias, columns) in enumerate(names.sources):
                 if not isinstance(part, exp.Column) or part.table.lower() == alias:
-                    names.made += [c for c in columns if n == 0 or c[0] not in twice or isinstance(part, exp.Column)]
-        for part in self.own(node, joins, names):
-            self.judge(part, names)
+                    made += [c for c in columns if n == 0 or c[0] not in twice or isinstance(part, exp.Column)]
+        for on in [j.args["on"] for j in joins if j.args.get("on") and not j.args.get("side")]:
+            for part in on.flatten() if isinstance(on, exp.And) else [on]:
+                if isinstance(part, exp.EQ) and isinstance(part.this, exp.Column) and isinstance(part.expression, exp.Column):
+                    self.alone(self.kind(part.this, names), self.kind(part.expression, names))
+        rest = [value for key, value in node.args.items() if key not in {"with", "with_", "from", "from_", "joins", "order", "expressions"}]
+        rest += [j.args.get("on") for j in joins] + [term.this for term in (node.args["order"].expressions if node.args.get("order") else [])]
+        for parts in (node.expressions, rest):  # a name that the query gives itself is not known yet where it is given
+            for part in self.own(parts, names):
+                self.judge(part, names)
+            names.made = made
+        if node.args.get("distinct"):
+            self.apart(kind for _, kind in made)
         self.order(node, names.made, names)
         return names.made
 
@@ -470,10 +627,9 @@ class Check:
             out += self.source(join.this, names)
         return out
 
-    def own(self, node: exp.Select, joins: list[Any], names: _Names) -> Iterator[Any]:
-        """The parts of this query alone. A query inside is checked by itself, and may use our names."""
-        rest = [value for key, value in node.args.items() if key not in {"with", "with_", "from", "from_", "joins", "order"}]
-        rest += [j.args.get("on") for j in joins] + [term.this for term in (node.args["order"].expressions if node.args.get("order") else [])]
+    def own(self, parts: list[Any], names: _Names) -> Iterator[Any]:
+        """These parts of a query and what is in them. A query inside is checked by itself, and may use our names."""
+        rest = list(parts)
         while rest:
             part = rest.pop()
             if isinstance(part, list):
@@ -497,7 +653,10 @@ class Check:
         if isinstance(node, exp.Literal):
             return None if node.is_string else NUMBER
         if isinstance(node, exp.Cast):
-            return _made(self.kind(node.this, names)) if node.to.this in exp.DataType.TEXT_TYPES else NUMBER
+            if node.to.this not in exp.DataType.TEXT_TYPES:
+                return NUMBER
+            kind = self.kind(node.this, names)  # by its letters, and that is what was asked for
+            return replace(kind, itself=False, sure=False, mixed=False, texts=()) if kind else None
         if isinstance(node, _NUMBERS):
             return NUMBER
         if isinstance(node, exp.Case):
@@ -517,6 +676,72 @@ class Check:
     def ranked(self, kind: Kind | None) -> None:
         if kind and (kind.what in {"amounts", "days", "both"} or kind.what == "codes" and not kind.itself):
             raise Stop(kind.say)
+
+    def apart(self, kinds: Iterable[Kind | None]) -> None:
+        """Each of these goes by its letters: what is one amount or one day must not stand there in two ways."""
+        for kind in kinds:
+            if kind and kind.what != NUMBER.what and kind.twice:
+                raise Stop(f"one {'day' if kind.what == 'days' else 'amount'} is written in two ways here, and would count as two. {kind.say}")
+
+    def beside_each_other(self, a: Kind | None, b: Kind | None) -> None:
+        """Two columns are held side by side, by their letters. What is one name, amount or day and written in two ways does not come together."""
+        if not a or not b or a.what == b.what == NUMBER.what:
+            return
+        plainly = a.itself and b.itself
+        for one, other in ((a, b), (b, a)):
+            if one.what in {"amounts", "days"} and (one.where == other.where and one.twice or one.sure and not plainly):
+                raise Stop(one.say)
+            if one.what == "days" and one.where != other.where and (other.what in {"days", NUMBER.what} or all(map(ISO.fullmatch, other.cells))):
+                raise Stop(one.say)
+            if other.what == NUMBER.what:
+                # A text beside a number is read by SQLite, as far as it can: 00123 is 123, and 1,200 is nothing.
+                if one.what == "amounts" and not (plainly and other.cells) or plainly and any(t in other.cells or other.also(t) for t in one.cells if not _SQLITE.fullmatch(t)):
+                    raise Stop(one.say)
+                return
+        if not plainly or a.where == b.where:
+            return
+        for one, other in ((a, b), (b, a)):
+            for text in sorted(one.cells) if "amounts" in (a.what, b.what) else ():
+                if (amount := other.also(text)) and (a.sure or b.sure or not other.looks_like(text)):
+                    raise Stop(f"{text!r} ({one.where}) and {amount[0]!r} ({other.where}) are one amount, and would not come together here. {(one if one.what == 'amounts' else other).say}")
+            for text in sorted(one.cells - other.cells):
+                if there := other.looks_like(text):
+                    every = a.cells | b.cells
+                    way = as_one("x", replace(a, texts=list(every)).names, every)
+                    raise Stop(
+                        f"{text!r} ({one.where}) and {there[0]!r} ({other.where}) look like one, and would not come together here. "
+                        + (f"Put both sides through {way} to take them as one, or one side" if way else "Put one side") + " through CAST(x AS TEXT) to keep them apart"
+                    )
+
+    def alone(self, a: Kind | None, b: Kind | None) -> None:
+        """A JOIN leaves out what stands in one of two columns only. That is no mistake, but somebody has to hear it."""
+        if not a or not b or a.where == b.where or not (a.itself and b.itself) or (a.what == NUMBER.what) != (b.what == NUMBER.what):
+            return
+        for one, other in ((a, b), (b, a)):
+            there = {number(t) if other.what == NUMBER.what else t for t in other.cells}
+            if there and (left := sorted(t for t in one.cells if (number(t) if one.what == NUMBER.what else t) not in there)):
+                self.notes.append(f"{len(left)} of {len(one.cells)} in {one.where} are not in {other.where}, for example {left[0][:40]!r}. The JOIN leaves them out")
+
+    def looked_for(self, kind: Kind | None, asked: list[str]) -> None:
+        """These texts are looked for in a column. What is the same and written in another way would be left out."""
+        if not kind or kind.what in {NUMBER.what, "both"}:
+            return
+        column = kind.where.rsplit(" in ", 1)[0].strip('"')
+        for text in asked:
+            if not kind.itself:
+                if kind.sure and _worth(text) is not None:
+                    raise Stop(kind.say)
+                continue
+            names, amounts = sorted(kind.looks_like(text)), kind.also(text)
+            if missed := [t for t in amounts if t not in asked and t not in names]:
+                raise Stop(f"{text!r} is found only where it is written just like that, and {missed[0]!r} is left out. {kind.say}")
+            if missed := [t for t in names if t not in asked and t != text]:
+                if text not in kind.cells:
+                    raise Stop(f"{text!r} does not stand in {kind.where}, but {missed[0]!r} does" + (f", and also {missed[1]!r}" if len(missed) > 1 else "") + ". Write it as it stands there")
+                every = ", ".join("'{}'".format(t.replace("'", "''")) for t in [text, *missed[:9]])
+                raise Stop(f"{text!r} stands in {kind.where} also as {missed[0]!r}, and that would be left out. Take IN ({every}), or CAST({column} AS TEXT) for this one alone")
+            if kind.what == "words" and not ISO.fullmatch(text) and any(iso(text, order) in kind.cells for order in _ORDERS):
+                raise Stop(f"{text!r} does not stand in {kind.where}. Days are written like {min(filter(ISO.fullmatch, kind.cells))!r} there")
 
     def compared(self, left: Any, right: Any, names: _Names) -> None:
         a, b = self.kind(left, names), self.kind(right, names)
@@ -553,9 +778,17 @@ class Check:
                 self.ranked(self.kind(what, names))
 
     def judge(self, part: Any, names: _Names) -> None:
-        if isinstance(part, exp.Order):  # of a window or inside a function
+        if isinstance(part, exp.Column) and not part.is_star and part.this.args.get("quoted"):
+            names.find(part)
+        elif isinstance(part, exp.Order):  # of a window or inside a function
             for term in part.expressions:
                 self.ranked(self.kind(term, names))
+        elif isinstance(part, (exp.Group, exp.Distinct)):
+            for term in part.expressions:
+                place = isinstance(term, exp.Literal) and not term.is_string and isinstance(part, exp.Group)
+                self.apart([names.made[int(term.name) - 1][1] if place else self.kind(term, names)])
+        elif isinstance(part, exp.Window):
+            self.apart(self.kind(term, names) for term in part.args.get("partition_by") or [])
         elif isinstance(part, (exp.Min, exp.Max, exp.Least, exp.Greatest)):
             first, rest = part.this, part.expressions
             self.ranked(self.kind(first, names) if not rest else _made(self.kind(first, names)))
@@ -576,32 +809,44 @@ class Check:
             kind = self.kind(part.expressions[0] if total else part.this, names)
             if kind and kind.itself and kind.what in {"amounts", "codes", "days"}:
                 raise Stop(f"{'TOTAL' if total else type(part).__name__.upper()} met a value that is not a number as it stands: {kind.say}")
-        elif isinstance(part, (exp.EQ, exp.NEQ, exp.In, exp.Like, exp.Glob)):
-            self.same(part, names)
+        elif isinstance(part, (exp.EQ, exp.NEQ, exp.In, exp.Is, exp.NullSafeEQ, exp.NullSafeNEQ, exp.Like, exp.Glob)):
+            self.same(part, [part.args.get("this"), part.args.get("expression"), part.args.get("query"), *part.expressions], names)
+        elif isinstance(part, exp.Case) and part.this is not None:
+            self.same(part, [part.this, None, *(i.this for i in part.args["ifs"])], names)
 
-    def same(self, part: Any, names: _Names) -> None:
-        """No row is like a day that is written in another way, and no text is like a number."""
-        sides = [part.args.get("this"), part.args.get("expression"), *part.expressions]
-        for one in sides[:2]:
-            kind = self.kind(one, names)
-            if kind is None:
-                continue
-            for other in sides:
-                if not isinstance(part, (exp.Like, exp.Glob)):
-                    self.beside(kind, other)
-                if not isinstance(other, exp.Literal):
-                    if kind.what == "amounts" and other is not one and (beside := self.kind(other, names)) and beside.what == "number":
-                        raise Stop(kind.say)
-                elif kind.what != "number" and not other.is_string or kind.what == "days" and re.match(r"\d{4}-\d\d", other.name):
+    def same(self, part: Any, sides: list[Any], names: _Names) -> None:
+        """No row is like an amount or a day that is written in another way, and no text is like a number."""
+        if any(isinstance(side, exp.Tuple) for side in sides):
+            raise LookupError("tuple")
+        pattern = isinstance(part, (exp.Like, exp.Glob))
+        (one, first), *rest = [(side, self.kind(side, names)) for side in sides if side is not None]
+        for other, second in rest:
+            for kind, side in ((first, other), (second, one)):
+                if not pattern:
+                    self.beside(kind, side)
+                if kind and kind.what != NUMBER.what and isinstance(side, exp.Literal) and (not side.is_string or kind.what == "days" and re.match(r"\d{4}-\d\d", side.name)):
                     raise Stop(kind.say)
+            if not pattern:
+                self.beside_each_other(self.column(one, first, names), self.column(other, second, names))
+        if not pattern:
+            self.looked_for(first, [side.name.strip() for side, _ in rest if isinstance(side, exp.Literal) and side.is_string])
+            if isinstance(one, exp.Literal) and one.is_string and len(rest) == 1:
+                self.looked_for(rest[0][1], [one.name.strip()])
+
+    def column(self, side: Any, kind: Kind | None, names: _Names) -> Kind | None:
+        """A query beside a column gives the texts of a column as they stand there."""
+        return self.query(side, names.given, names)[0][1] if isinstance(side, exp.Query) else kind
 
 
-def refused(sql: str, tables: Mapping[str, Named]) -> str:
-    """Why this query is not answered, or ''. ``tables``: each name that it uses, with the kinds of the columns."""
+def refused(sql: str, tables: Mapping[str, Named], notes: list[str] | None = None) -> str:
+    """Why this query is not answered, or ''. ``tables``: each name that it uses, with the kinds of the columns. ``notes`` gets what to know with the answer."""
     if not tables:
         return ""
     try:
-        Check(tables).query(sqlglot.parse_one(sql, read="sqlite"), {}, None)
+        check = Check(tables)
+        check.query(sqlglot.parse_one(sql, read="sqlite"), {}, None)
+        if notes is not None:
+            notes += dict.fromkeys(check.notes)
         return ""
     except Stop as why:
         return str(why)

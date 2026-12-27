@@ -22,18 +22,19 @@ import asyncio
 import csv
 import io
 import math
+import os
 import re
 import sqlite3
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from CortexOS.crew import table_text
 from CortexOS.crew.table_text import MISSING, NUMBER, Kind, number
-from CortexOS.crew.workspace import TABLE_BYTES, SpaceWorkspace, WorkspaceError
+from CortexOS.crew.workspace import CHANGING, TABLE_BYTES, Made, SpaceWorkspace, WorkspaceError
 
 ROW_CAP = 500
 SAVE_ROWS = 100_000
@@ -73,8 +74,11 @@ SPEC: dict[str, Any] = {
     },
 }
 
-# What a spreadsheet would run when the file is opened there. A telephone number and "- 5" are no formula.
-_FORMULA = re.compile(r"[=@\t\r]|[+-](?![\d\s.,()%-]*$)")
+# What a spreadsheet would run when the file is opened there. "- 5" and +60123456789 are no formula. +65-6123-4567 is one: -10625.
+_FORMULA = re.compile(r"[=@\t\r]|[+-](?:(?![\d\s.,()%-]*$)|[\d.,()%]*\d[)%]*-\(?\d)")
+# No file has such a name: the pages do not open it, and Windows cannot.
+_ODD_NAME = re.compile(r'[\x00-\x1f:*?"<>|]|(?:^|/)\.')
+LONGEST_NAME = 200  # bytes of one part. A disk takes 255, and what is written first has a longer name
 _ALLOWED = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION}
 _BANNED_FUNCTIONS = {"load_extension", "fts3_tokenizer"}
 
@@ -107,11 +111,12 @@ def decode(data: bytes) -> str:
 
 
 def read_csv(text: str, suffix: str = ".csv") -> tuple[list[str], list[list[str]]]:
-    """Header and rows, all the same width. Extra cells get their own column."""
+    """Header and rows, all the same width. Extra cells get their own column. The mark of ``safe_cell`` is taken off."""
     first = text.lstrip().split("\n", 1)[0]
     delimiter = "\t" if suffix == ".tsv" else max(",;\t", key=first.count)
     try:
-        raw = [r for r in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter) if any(c.strip() for c in r)]
+        # A line with "" alone is a row of a table with one column. An empty line is none, and neither are the commas under many tables.
+        raw = [[_without_mark(c) for c in r] for r in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter) if any(c.strip() for c in r) or r == [""]]
     except csv.Error as exc:
         raise TableCalcError(f"this file is not a readable CSV: {exc}") from exc
     if not raw:
@@ -135,9 +140,9 @@ def _table_name(text: str) -> str:
     return f"t_{base}" if not base or base[0].isdigit() or base.startswith("sqlite_") else base
 
 
-def _tables(ws: SpaceWorkspace) -> list[_Table]:
-    """Every CSV and its table name. A file in a folder never takes a main file's name."""
-    found: list[tuple[str, Path]] = []
+def _files(ws: SpaceWorkspace) -> list[Path]:
+    """Every CSV in this folder."""
+    found = []
     for path in ws.root.rglob("*"):
         if path.suffix.lower() not in TABLE_SUFFIXES or not path.is_file():
             continue
@@ -146,8 +151,17 @@ def _tables(ws: SpaceWorkspace) -> list[_Table]:
             ws.resolve(rel.as_posix())
         except WorkspaceError:
             continue  # a link that points outside the workspace
-        found.append((rel.as_posix(), rel))
-    found.sort(key=lambda f: (len(f[1].parts), f[0]))
+        found.append(rel)
+    return found
+
+
+def _tables(ws: SpaceWorkspace) -> list[_Table]:
+    return _named(_files(ws))[:MAX_FILES]
+
+
+def _named(files: Iterable[Path]) -> list[_Table]:
+    """The table name of each file. A file in a folder never takes a main file's name."""
+    found = sorted(((rel.as_posix(), rel) for rel in files), key=lambda f: (len(f[1].parts), f[0]))
     shared = Counter(_table_name(rel.stem) for _, rel in found)
     seen: set[str] = set()
     out: list[_Table] = []
@@ -163,7 +177,7 @@ def _tables(ws: SpaceWorkspace) -> list[_Table]:
             name, n = f"{base}_{n}", n + 1
         seen.add(name)
         out.append(_Table(name=name, path=text))
-    return out[:MAX_FILES]
+    return out
 
 
 def file_names(tables: list[_Table]) -> dict[str, _Table]:
@@ -189,14 +203,14 @@ def _read(ws: SpaceWorkspace, table: _Table) -> list[list[Any]]:
     parsed: list[list[Any]] = []
     blanks: list[str] = []
     for i, column in enumerate(columns):
-        cells = [_without_mark(r[i].strip()) for r in rows]
+        cells = [r[i].strip() for r in rows]
         numbers = [number(c) if c else None for c in cells]
         filled = [c for c in cells if c]
         good = sum(1 for v in numbers if v is not None)
         odd = [c for c in filled if number(c) is None]
         if good and 3 * len(odd) <= len(filled) and all(MISSING.fullmatch(c) for c in odd):
             table.types.append("REAL")
-            table.kinds.append(NUMBER)
+            table.kinds.append(replace(NUMBER, where=f'"{column}" in {table.name}', texts=[c for c, v in zip(cells, numbers, strict=True) if v is not None] if good <= table_text.MANY else ()))
             parsed.append(numbers)
             if missing := len(cells) - good:
                 like = f", for example {odd[0][:40]!r}" if odd else ""
@@ -221,6 +235,8 @@ def _read(ws: SpaceWorkspace, table: _Table) -> list[list[Any]]:
             table.notes.append(f'"{column}" in {table.name}: {len(filled) - len(words)} of {len(cells)} cells hold none of it, for example {next(c for c in filled if MISSING.fullmatch(c))!r}. They count as missing')
         if kind and kind.what in {"amounts", "days"}:
             table.notes.append(kind.say)
+        if kind and not kind.sure and kind.what != "days" and (two := table_text.alike(kind)):
+            table.notes.append(two)
     table.notes += blanks
     return parsed
 
@@ -311,43 +327,81 @@ def _without_mark(text: str) -> str:
     return text[1:] if text[:1] == "'" and _FORMULA.match(text[1:]) else text
 
 
+@dataclass(frozen=True)
+class Given:
+    """What was put into a folder of its own for a helper. Everything else in there it made itself."""
+
+    names: Iterable[str]
+
+    def has(self, path: str) -> bool:
+        return path.casefold() not in {name.casefold() for name in self.names}
+
+    def add(self, path: str) -> None:
+        """Nothing to write down."""
+
+
 class Keeper:
     """Writes the rows of an answer into a file, for a helper that may write files (``save_as``).
 
     The model gives a name and nothing else, so one word of it could take the place of a list that somebody made. The file is
-    therefore a new one or the helper's own, never one out of which the rows come, and never a second file for one table name.
-    When the work is stopped the thread goes on, and writes nothing any more."""
+    therefore a new one, or one that a helper made and nobody changed since (``own``). It is never one out of which the rows come,
+    and with it no table gets another meaning. When the work is stopped the thread goes on, and writes nothing any more."""
 
-    def __init__(self, ws: SpaceWorkspace, name: str, *, mine: bool = False, refused: str = "") -> None:
-        self.ws, self.name, self.mine, self.refused = ws, name, mine, refused
+    def __init__(self, ws: SpaceWorkspace, name: str, own: Made | Given | None = None) -> None:
+        self.ws, self.name, self.own = ws, name, own
         self.reads: set[str] = set()  # the files out of which the rows come
-        self.over = False
+        self.refused = ""
+
+    def _path(self) -> Path:
+        """Where it goes, inside the folder."""
+        try:
+            rel = self.ws.resolve(self.name).relative_to(self.ws.root)
+            good = rel.suffix.lower() == ".csv" and not _ODD_NAME.search(rel.as_posix()) and max(len(part.encode()) for part in rel.parts) <= LONGEST_NAME
+        except WorkspaceError:
+            raise
+        except ValueError:  # half an emoji
+            good = False
+        if not good:
+            raise WorkspaceError("save_as is a file name that ends in .csv. Take a short one of letters and digits")
+        for folder in rel.parents[:-1]:
+            if (self.ws.root / folder).is_file():
+                raise WorkspaceError(f"{folder.as_posix()} is a file and no folder. Save under another name")
+        return rel
+
+    def _taken(self, name: Path) -> str:
+        there = os.path.lexists(self.ws.root / name)
+        if there and (name.as_posix() in self.reads or self.own is None or not self.own.has(name.as_posix())):
+            return f"{name.as_posix()} is there already and stays as it is. Save under another name"
+        return ""
 
     def why_not(self) -> str:
-        if self.refused or self.over:
-            return self.refused or "this work was stopped"
+        if self.refused:
+            return self.refused
         try:
-            path = self.ws.resolve(self.name)
-            there = path.exists()
+            name = self._path()
         except WorkspaceError as exc:
             return str(exc)
-        except OSError:
-            return "that is no name for a file here. Use a short one that ends in .csv"
-        if not re.fullmatch(r"[^.].*\.csv", path.name, re.IGNORECASE):
-            return "save_as is a file name that ends in .csv"
-        name = path.relative_to(self.ws.root)
-        if there and (name.as_posix() in self.reads or not self.mine):
-            return f"{name.as_posix()} is there already and stays as it is. Save under another name"
-        table = _table_name(name.stem)
-        for other in (Path(t.path) for t in _tables(self.ws)):
-            if other != name and other.parent == name.parent and _table_name(other.stem) == table:
-                return f"{other.as_posix()} is the table {table} already. Save under another name"
+        if why := self._taken(name):
+            return why
+        files, table = _files(self.ws), _table_name(name.stem)
+        before, after = ({t.name: t.path for t in _named(some)} for some in (files, {*files, name}))
+        if after.get(table, name.as_posix()) != name.as_posix():  # who asks for its table would get the other file
+            return f"{after[table]} is the table {table} already. Save under another name"
+        for table, path in before.items():
+            if after.get(table, path) != path:
+                return f"{path} is the table {table} already. Save under another name"
         return ""
 
     def __call__(self, table: str) -> str:
-        if why := self.why_not():
-            raise WorkspaceError(why)
-        return self.ws.write(self.name, table, most=TABLE_BYTES)
+        why = self.why_not()  # it looks at every table, and nobody has to wait for that
+        with CHANGING:
+            if why := why or self.refused or self._taken(self._path()):
+                raise WorkspaceError(why)
+            name = self._path().as_posix()
+            done = self.ws.write(name, table, most=TABLE_BYTES)
+            if self.own is not None:
+                self.own.add(name)
+        return done
 
 
 async def in_thread(save: Keeper | None, do: Callable[..., str], *args: Any) -> str:
@@ -356,8 +410,14 @@ async def in_thread(save: Keeper | None, do: Callable[..., str], *args: Any) -> 
         return await asyncio.to_thread(do, *args, save)
     except asyncio.CancelledError:
         if save is not None:
-            save.over = True
+            with CHANGING:  # what is just being written is finished, and nothing comes after it
+                save.refused = "this work was stopped"
         raise
+
+
+def no_path(exc: Exception) -> str:
+    """What went wrong, without the place on this server that the system names with it."""
+    return (exc.strerror or "that file cannot be used") if isinstance(exc, OSError) else str(exc)
 
 
 def _schema_text(tables: list[_Table]) -> str:
@@ -369,9 +429,9 @@ def run(ws: SpaceWorkspace, sql: str, save: Callable[[str], str] | None = None, 
     """Run one SELECT. Always returns text the agent can read; refusals start DENIED. ``save`` gets every row as CSV and says what became of it."""
     try:
         return _run(ws, (sql or "").strip(), time_limit_s, save)
-    except (TableCalcError, WorkspaceError) as exc:
-        return f"DENIED: {exc}"
-    except (OSError, sqlite3.Error, sqlite3.Warning, ValueError) as exc:
+    except OSError as exc:
+        return f"DENIED: {no_path(exc)}"
+    except (sqlite3.Error, sqlite3.Warning, ValueError) as exc:
         return f"DENIED: {exc}"
 
 
@@ -407,6 +467,7 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float, save: Callable[[str]
     wanted: list[_Table] = []
     named: dict[str, table_text.Named] = {}
     problems: list[str] = []
+    told: list[str] = []
     size = 0
     loading, deadline = False, math.inf
     strict = table_text.casts(sql)
@@ -455,7 +516,7 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float, save: Callable[[str]
                 loading = False
             if cursor.description is None:
                 raise TableCalcError("only one SELECT statement is allowed")
-            if why := table_text.refused(sql, named):
+            if why := table_text.refused(sql, named, told):
                 raise TableCalcError(why)
             if isinstance(save, Keeper):
                 save.reads = {t.path for t in wanted}
@@ -477,7 +538,7 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float, save: Callable[[str]
     finally:
         conn.close()
 
-    notes = [f"note: {n}" for t in wanted for n in t.notes][:10]
+    notes = [f"note: {n}" for n in (*told[:4], *(n for t in wanted for n in t.notes))][:10]
 
     top = _schema_text(wanted) + ("\n" + "\n".join(notes)[:SCHEMA_CHARS] if notes else "")
     more = len(rows) > ROW_CAP

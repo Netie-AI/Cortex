@@ -159,8 +159,9 @@ async def chat(
         completion = await complete_core(task, form, **with_)
         if completion.ok or not completion.stamp or completion.stamp.status != 400:
             break
-    # One that used its whole length to think is told so in a loop (``cut_off.py``). Whoever asks only once has no answer.
-    thought = bool(tools) and completion.finish_reason == "length" and completion.stamp is not None and completion.stamp.status == 200
+    # One that used its whole length to think is told so in a loop (``cut_off.py``). Whoever asks only once has no answer, and what
+    # was refused for another reason, such as an answer that did not come from this machine, stays refused.
+    thought = bool(tools) and completion.finish_reason == "length" and completion.reason.startswith("FreeRoute answer unusable")
     if not completion.ok and not thought:
         raise LLMError(completion.reason)
     usage = completion.usage

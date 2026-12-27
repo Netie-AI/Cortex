@@ -43,7 +43,7 @@ class CutOff:
     """The answers of one model in one loop."""
 
     def __init__(self) -> None:
-        self.parts: list[str] = []
+        self.said = ""  # the part of an answer that stands so far
         self.times = 0
 
     async def wait(self, answer: Awaitable[LLMResult]) -> LLMResult:
@@ -51,11 +51,17 @@ class CutOff:
         try:
             return await answer
         except LLMError as exc:
-            if not self.parts:
+            if not self.said:
                 raise
             log.warning("crew: the rest of an answer did not come: %s", exc)
             self.times = MOST
             return LLMResult(finish_reason=LENGTH, prompt_tokens=0, completion_tokens=0)
+
+    def _with(self, more: str) -> str:
+        """What stands so far, and this behind it. Some models begin again: what has all of it at its start takes its place.
+        Less than all is no sign of that, a table that goes on often has its first line once more, and rows would be lost."""
+        before = self.said.strip()
+        return more if len(before) > 11 and more.strip().startswith(before) else self.said + more
 
     def goes_on(self, got: LLMResult, messages: list[dict[str, Any]]) -> bool:
         """This answer was cut off, and ``messages`` tells the model to go on. The next one is the rest of it."""
@@ -64,26 +70,25 @@ class CutOff:
         self.times += 1
         log.warning("crew: an answer was cut off at its length limit")
         if got.tool_calls:
-            self.parts.clear()
+            self.said = ""
             messages += [llm_mod.said(got), *({"role": "tool", "tool_call_id": tc.id, "content": CALL} for tc in got.tool_calls)]
         elif got.text:
-            self.parts.append(got.text)
+            self.said = self._with(got.text)
             messages += [{"role": "assistant", "content": got.text}, {"role": "user", "content": WORDS}]
-        else:
-            messages.append({"role": "user", "content": BLANK})
+        else:  # after a first part it still has to go on from there: an answer from the beginning would stand behind that part
+            messages.append({"role": "user", "content": WORDS if self.said else BLANK})
         return True
 
     def whole(self, got: LLMResult) -> LLMResult:
         """The answer with the parts before it. One that never came to its end says so, and what it wanted to do is not done."""
-        parts, half = "".join(self.parts), got.finish_reason == LENGTH
-        self.parts.clear()
-        if not half:
-            self.times = 0
-            return got if got.tool_calls else replace(got, text=parts + got.text)
+        before, half = self.said, got.finish_reason == LENGTH
+        text, self.said = self._with(got.text).rstrip(), ""
+        self.times = MOST if half and not text and not got.tool_calls else 0  # one that only thinks does that again
         if got.tool_calls:
-            return replace(got, text=GAVE_UP, tool_calls=[])
-        text = (parts + got.text).rstrip()
-        return replace(got, text=f"{text}\n\n{NOT_ALL}" if text else "")
+            return replace(got, text=GAVE_UP, tool_calls=[]) if half else got
+        if text and (half or before and not got.text.strip()):
+            text += f"\n\n{NOT_ALL}"
+        return replace(got, text=text)
 
     def left(self) -> str:
         """What it had said when a limit ended the loop before the rest came."""

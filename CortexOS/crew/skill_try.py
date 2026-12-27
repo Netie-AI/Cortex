@@ -45,7 +45,7 @@ from CortexOS.crew import (
     trail,
 )
 from CortexOS.crew import llm as llm_mod
-from CortexOS.crew.cut_off import CutOff
+from CortexOS.crew.cut_off import LENGTH, CutOff
 from CortexOS.crew.netie_brain import HERE
 from CortexOS.crew.outputs_figures import OutputError
 from CortexOS.crew.skills_store import CHECK, FIND, SUGGEST, USE
@@ -386,7 +386,7 @@ class Try:
             if not files:
                 note = await asyncio.to_thread(_copy_files, self.ws, self.crew, self.space_id)
             before = self._files()
-            self.brought = {name.casefold() for name in before}
+            self.brought = set(before)
             text = await asyncio.wait_for(self._work([f["name"] for f in files]), MOST_SECONDS)
             new = [{"name": n, "text": t[:20_000]} for n, t in self._files().items() if before.get(n) != t]
         except asyncio.CancelledError:
@@ -438,8 +438,10 @@ class Try:
             self.tokens += int(got.prompt_tokens or 0) + int(got.completion_tokens or 0)
             if cut.goes_on(got, messages):
                 continue
-            got = cut.whole(got)
-            text = (got.text or "").strip() or text
+            half, got = got.finish_reason == LENGTH, cut.whole(got)
+            text = (got.text or "").strip() or ("" if half else text)
+            if not got.tool_calls and not text and half:
+                raise SkillError("The model did not give an answer.")
             if not got.tool_calls:
                 return text
             messages.append(llm_mod.said(got))
@@ -452,6 +454,8 @@ class Try:
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": outcome[:8000]})
             if self.tokens > MOST_TOKENS:
                 raise SkillError("This try used more tokens than one try may, so it was ended.")
+        if left := cut.left():
+            return left
         raise SkillError(f"It was not finished after {MOST_STEPS} steps, so it was ended.")
 
     # -- one tool
@@ -522,7 +526,9 @@ class Try:
                 return "DENIED: give the whole text of the result"
             await self._second_look(result)
             return _say_look(checks(self.parts, result, self.seen), self.look or {"wrong": [], "problem": ""})
-        if name.startswith("ws_") or name == "table_calc":
+        if name == "table_calc":
+            return await table_calc.in_thread(self._keeper(args), table_calc.run, self.ws, str(args.get("sql") or ""))
+        if name.startswith("ws_"):
             return await asyncio.to_thread(self._own_folder, name, args)
         if name == "forecast":
             return await asyncio.to_thread(_forecast, args)
@@ -536,12 +542,10 @@ class Try:
 
     def _keeper(self, args: Mapping[str, Any]) -> table_calc.Keeper | None:
         name = str(args.get("save_as") or "").strip()
-        return table_calc.Keeper(self.ws, name, mine=self.crew.runtime._file_key("", name)[1] not in self.brought) if name else None
+        return table_calc.Keeper(self.ws, name, table_calc.Given(self.brought)) if name else None
 
     def _own_folder(self, name: str, args: Mapping[str, Any]) -> str:
         try:
-            if name == "table_calc":
-                return table_calc.run(self.ws, str(args.get("sql") or ""), self._keeper(args))
             if name == "ws_ls":
                 return self.ws.ls(str(args.get("path") or "."))
             if name == "ws_read":

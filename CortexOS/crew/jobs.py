@@ -533,7 +533,7 @@ class Jobs:
         files = Files(self.crew.settings.data_dir, job["room"])
         if job["chat"] and self.crew.store.get_space(job["chat"]):
             ws = workspace_for(self.crew.settings.data_dir, job["chat"])
-            for name, path in files.paths(f for f in result_files(self.db.steps(job["id"]), job["words"]) if f.get("path")).items():
+            for name, path in files.paths(f for f in result_files(self.db.steps(job["id"]), job["words"], job["given"]) if f.get("path")).items():
                 data, there = path.read_bytes(), ws.root / name
                 if not (there.is_file() and there.read_bytes() == data):
                     _save(ws, _free_name(there), data)

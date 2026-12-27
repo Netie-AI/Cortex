@@ -786,7 +786,9 @@ def test_one_company_cannot_open_a_job_on_another_companys_helper(client, severa
         assert got.status_code == 200, got.text[:300]
         return json.dumps(got.json())
 
-    assert steal().status_code != 409
+    assert steal().status_code != 409  # its own company may. When a model is connected that is a job, with a copy of the file
+    before = sorted(secrets())
+    assert str(workspace_for(data_dir, hid).resolve("OnlyFirmA-File.txt").relative_to(data_dir)) in before
     assert client.put("/crew/company/space", json={"space_id": "space-new"}).status_code == 200
     taken = steal()
     assert taken.status_code == 409, taken.text[:400]
@@ -797,7 +799,7 @@ def test_one_company_cannot_open_a_job_on_another_companys_helper(client, severa
     assert engine is not None
     planted = [r for r in engine.db.jobs(companies.current(), "person") if "OnlyFirmB-Steal" in r.get("goal", "")]
     assert planted == []
-    assert secrets() == [str(workspace_for(data_dir, hid).resolve("OnlyFirmA-File.txt").relative_to(data_dir))]
+    assert sorted(secrets()) == before, "what was refused copied nothing"
 
     assert client.put("/crew/company/space", json={"space_id": "space-old"}).status_code == 200
     back = steal()

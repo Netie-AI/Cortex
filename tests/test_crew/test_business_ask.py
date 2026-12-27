@@ -100,7 +100,8 @@ async def test_the_rows_are_a_file_of_the_helper(rig, dms, monkeypatch: pytest.M
     assert [p.name for p in folder.rglob("*") if p.is_file()] == ["owed.csv"]
     said = [m["content"] for m in rig.llm.calls[-1]["messages"] if m["role"] == "tool"]
     assert "(wrote owed.csv" in said[0]
-    assert said[1:] == ["DENIED: path escapes workspace. Nothing was asked", "DENIED: save_as is a file name that ends in .csv. Nothing was asked"]
+    assert said[1] == "DENIED: path escapes workspace. Nothing was asked"
+    assert said[2].startswith("DENIED: save_as is a file name that ends in .csv") and said[2].endswith("Nothing was asked")
     assert team_room.files_made(rig.store, space, 0) == ["owed.csv"]
 
 

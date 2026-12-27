@@ -15,6 +15,7 @@ import pytest
 from CortexOS.crew import cut_off, llm, openvault
 from CortexOS.crew.llm import LLMError, LLMResult, ToolCall
 from CortexOS.crew.workspace import workspace_for
+from CortexOS.integrations import freeroute
 from tests.test_crew.conftest import wait_run_done
 
 LOOK = [{"type": "function", "function": {"name": "ws_ls", "parameters": {"type": "object", "properties": {}}}}]
@@ -103,6 +104,53 @@ async def test_what_was_said_stays_when_the_rest_does_not_come(rig: Any, monkeyp
 
 
 @pytest.mark.asyncio
+async def test_a_first_part_stays_the_first_part(rig: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """After a part of an answer a model used up its length by thinking. It was told to answer anew, in fewer words, and that stood
+    right behind the part: "Tembusu owes the moTembusu owes the most"."""
+    said, _told = await ask(rig, monkeypatch, LLMResult(text="Tembusu owes the mo", finish_reason="length"), LLMResult(text="", finish_reason="length"), LLMResult(text="st.", finish_reason="stop"))
+    assert said == "Tembusu owes the most." and [m["content"] for m in rig.llm.calls[-1]["messages"][-3:]] == ["Tembusu owes the mo", cut_off.WORDS, cut_off.WORDS]
+
+
+@pytest.mark.asyncio
+async def test_who_begins_again_from_the_beginning_is_not_read_twice(rig: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Some models do not go on. They write it all once more."""
+    first, again = "Tembusu owes the most: RM 59. Seri", "Tembusu owes the most: RM 59. Seri owes RM 10. Ara ow"
+    said, _told = await ask(rig, monkeypatch, LLMResult(text=first, finish_reason="length"), LLMResult(text=again, finish_reason="length"), LLMResult(text="es RM 7.", finish_reason="stop"))
+    assert said == "Tembusu owes the most: RM 59. Seri owes RM 10. Ara owes RM 7."
+
+
+@pytest.mark.asyncio
+async def test_a_table_that_goes_on_under_its_first_line_again_keeps_every_row(rig: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    head = "| Customer | Amount that is still open | Days since the invoice |\n|---|---|---|\n"
+    said, _told = await ask(rig, monkeypatch, LLMResult(text=f"{head}| Tembusu | RM 59 | 12 |\n", finish_reason="length"), LLMResult(text=f"{head}| Seri | RM 10 | 40 |", finish_reason="stop"))
+    assert "| Tembusu | RM 59 | 12 |" in said and "| Seri | RM 10 | 40 |" in said
+
+
+@pytest.mark.asyncio
+async def test_a_rest_without_a_word_is_no_rest(rig: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    said, _told = await ask(rig, monkeypatch, LLMResult(text="Tembusu owes the mo", finish_reason="length"), LLMResult(text=" ", finish_reason="stop"))
+    assert said == f"Tembusu owes the mo\n\n{cut_off.NOT_ALL}"
+
+
+@pytest.mark.asyncio
+async def test_the_next_question_has_its_own_times(rig: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first answer used up its four times. Meanwhile the person asked something else, and that answer is cut off once."""
+    monkeypatch.setenv("CREW_AUDIENCE", "customer")
+    space = rig.store.create_space("Sales")["id"]
+    answers = [LLMResult(text=f"{n} ", finish_reason="length") for n in range(cut_off.MOST + 1)] + [LLMResult(text="Ara owes the le", finish_reason="length"), LLMResult(text="ast.")]
+
+    async def model(*_: Any, **__: Any) -> LLMResult:
+        if len(answers) == 3:
+            await rig.runtime.on_user_message(space, "and who owes the least?")
+        return answers.pop(0)
+
+    monkeypatch.setattr(rig.runtime, "_llm", model)
+    await rig.runtime.on_user_message(space, "a table of who owes us")
+    await wait_run_done(rig.runtime, space)
+    assert [m["content"] for m in rig.store.list_messages(space) if m["role"] == "assistant"] == [f"0 1 2 3 4\n\n{cut_off.NOT_ALL}", "Ara owes the least."]
+
+
+@pytest.mark.asyncio
 async def test_what_was_begun_before_a_tool_is_not_the_answer(rig: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     said, _told = await ask(
         rig, monkeypatch,
@@ -173,6 +221,21 @@ def test_openvault_says_that_an_answer_was_used_up_by_thinking(armed_openvault: 
     for tools in (None, LOOK):
         with pytest.raises(LLMError, match="unusable"):
             asyncio.run(llm.chat("openvault/auto", [{"role": "user", "content": "who owes?"}], tools=tools))
+
+
+@pytest.mark.parametrize("finish", ["stop", "length"])
+def test_what_was_not_made_on_this_computer_stays_refused(armed_openvault: Any, monkeypatch: pytest.MonkeyPatch, finish: str) -> None:
+    """Whoever keeps everything on this computer was asked six times more, and each time the talk went out."""
+    monkeypatch.setenv(freeroute.LOCAL_ONLY_ENV, "1")
+    here = armed_openvault.hop("ollama", 5) | {"served_local": True}
+    armed_openvault.hops.insert(0, here)
+    armed_openvault.catalogue["ollama"] = ["qwen3:8b"]
+    armed_openvault.reply("Tembusu owes RM 59", model="openai/gpt-oss-120b")
+    armed_openvault.replies[-1][1].update({"served_provider": "groq", "served_model": "openai/gpt-oss-120b", "served_local": False})
+    armed_openvault.replies[-1][1]["choices"][0]["finish_reason"] = finish
+    with pytest.raises(LLMError, match="did not serve locally"):
+        asyncio.run(llm.chat("openvault/auto", [{"role": "user", "content": "who owes?"}], tools=LOOK))
+    assert len(armed_openvault.chat_calls) == 1
 
 
 @pytest.mark.parametrize("tools", [None, LOOK])

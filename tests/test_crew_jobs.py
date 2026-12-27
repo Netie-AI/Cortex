@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from CortexOS.crew import jobs_plan, jobs_run
+from CortexOS.crew import jobs_plan, jobs_run, pointer_hands
 from CortexOS.crew.llm import LLMError
 from CortexOS.crew.workspace import workspace_for
 from tests.crew_jobs_fake import wrong
@@ -38,6 +38,9 @@ def shop(tmp_path: Path, crew_env: None, monkeypatch: pytest.MonkeyPatch) -> Ite
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
     for name in ("CREW_JOB_TOKENS", "CREW_ROUTINES", "CREW_DMS_SPACE", "CREW_MANY_COMPANIES"):
         monkeypatch.delenv(name, raising=False)
+    # Ten seconds after a helper moved the mouse every press of a person is refused. That is one clock for the whole process, so a test
+    # that came right after such a one was refused too: 409, press again in 1 second.
+    monkeypatch.setattr(pointer_hands, "_moved", 0.0)
     here = Shop(tmp_path)
     yield here
     here.close()
@@ -208,6 +211,11 @@ def test_a_name_inside_a_longer_name_is_not_named(words: str, named: list[str]) 
     """The words sent the person to "all customers.csv", and customers.csv, which the job had only worked with, came along."""
     steps = after_another(["all customers.csv", "customers.csv", "表.csv", "客户表.csv"], ["page.md"])
     assert sorted(f["name"] for f in jobs_run.result_files(steps, words)) == sorted(["page.md", *named])
+
+
+def test_the_name_of_a_file_that_came_with_the_job_is_no_file_of_a_step() -> None:
+    words, steps = "I compared it with your price list.csv.", after_another(["list.csv"], ["page.md"])
+    assert [f["name"] for f in jobs_run.result_files(steps, words, [{"name": "price list.csv"}])] == ["page.md"]
 
 
 def test_of_two_files_with_one_name_the_newer_one_comes(shop: Shop) -> None:

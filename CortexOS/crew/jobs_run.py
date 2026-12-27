@@ -929,7 +929,7 @@ class Run:
             words = await self._words(goal, steps, words, wrong, there)
             if self._at_limit():
                 return
-            result = self.files.paths(result_files(steps, words))
+            result = self.files.paths(result_files(steps, words, job["given"]))
             sources = self.files.paths(job["given"])
             for s in steps:
                 for name, path in self.files.paths(s["files"]).items():
@@ -998,17 +998,18 @@ def _flat(there: Mapping[str, list[str]]) -> list[str]:
     return [one for names in there.values() for one in names]
 
 
-def result_files(steps: Iterable[Mapping[str, Any]], words: str = "") -> list[dict[str, Any]]:
+def result_files(steps: Iterable[Mapping[str, Any]], words: str = "", given: Iterable[Mapping[str, Any]] = ()) -> list[dict[str, Any]]:
     """What the person opens at the end: the files of the steps that no other step works from, and whatever the last words send them to by
     its name. "Open `owner-page.md`, the table is `customers.csv`" came with one file, although the table was asked for too. When two steps
-    made a file of that name, it is the newer one: the second one put the first one right."""
+    made a file of that name, it is the newer one: the second one put the first one right. ``given``: what came with the job, so that
+    its names are known too. "Your price list.csv" is not the list.csv of a step."""
     steps = list(steps)
     used = {k for s in steps for k in s["needs"]}
     last = [f for s in steps if s["key"] not in used for f in s["files"]]
     there = {f["name"].lower() for f in last}
     before = {f["name"].lower(): f for s in sorted(steps, key=lambda s: (s["ended_at"] or "", s["wave"])) if s["key"] in used for f in s["files"]}
-    named = _named(words, before.keys() | there) - there
-    return last + [f for name, f in before.items() if name in named]
+    named = _named(words, before.keys() | there | {f["name"].lower() for f in given})
+    return last + [f for name, f in before.items() if name in named - there]
 
 
 def _named(words: str, files: Iterable[str]) -> set[str]:

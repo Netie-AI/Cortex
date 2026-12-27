@@ -117,17 +117,6 @@ def freeroute_hermetic(monkeypatch, tmp_path):
     freeroute.reset()
 
 
-@pytest.fixture(autouse=True)
-def nobody_has_moved_the_mouse():
-    """Ten seconds after a helper moved the mouse every press of a person is refused (``crew/pointer_hands.py``).
-
-    That is one clock for the whole process, so the test after such a one was refused too, in whichever file it stood.
-    """
-    hands = sys.modules.get("CortexOS.crew.pointer_hands")
-    if hands is not None:
-        hands._moved = 0.0
-
-
 @pytest.fixture()
 def fake_openvault(monkeypatch):
     """Scripted OpenVault installed as the transport. FreeRoute stays switched off."""

@@ -2976,14 +2976,13 @@ class CrewRuntime:
                         offset=int(args.get("offset") or 0),
                         limit=int(args.get("limit") or 200),
                     )
-                elif name == "ws_write":
-                    text = ws.write(str(args.get("path") or ""), str(args.get("content") or ""))
-                elif name == "ws_edit":
-                    text = ws.edit(
-                        str(args.get("path") or ""),
-                        str(args.get("old") or ""),
-                        str(args.get("new") or ""),
-                    )
+                elif name in {"ws_write", "ws_edit"}:
+                    path, made = str(args.get("path") or ""), ws_mod.Made(ws)
+                    with ws_mod.CHANGING:
+                        theirs = name == "ws_edit" and not made.has(path)  # a line put right in a person's file leaves it theirs
+                        text = ws.write(path, str(args.get("content") or "")) if name == "ws_write" else ws.edit(path, str(args.get("old") or ""), str(args.get("new") or ""))
+                        if not theirs and not self._own_desk(ctx, row):
+                            made.add(path)
                 else:
                     text = ws.glob(str(args.get("pattern") or "*"))
             except (ws_mod.WorkspaceError, TypeError, ValueError) as exc:
@@ -2997,9 +2996,10 @@ class CrewRuntime:
             return text
 
         if name == "table_calc" and bots.customer_mode():
-            from CortexOS.crew import table_calc
+            from CortexOS.crew import table_calc, workspace
 
-            ws = self._workspace_for(ctx, row, is_manager=is_manager)
+            # In worktree mode the tables are those of the chat: a helper's own tree does not get what a person sends meanwhile.
+            ws = self._own_desk(ctx, row) or workspace.workspace_for(self.settings.data_dir, ctx.space_id)
             text = await table_calc.in_thread(self._keeper(ctx, row, args, is_manager=is_manager), table_calc.run, ws, str(args.get("sql") or ""))
             self._persist_tool(ctx, row, name, args, text)
             return text
@@ -3419,33 +3419,27 @@ class CrewRuntime:
     def _keeper(self, ctx: RunContext, row: dict[str, Any], args: dict[str, Any], *, is_manager: bool) -> table_calc.Keeper | None:
         """Writes a table that code made into the files of this helper. None when no ``save_as`` came."""
         from CortexOS.crew import table_calc
+        from CortexOS.crew import workspace as ws_mod
 
         name = str(args.get("save_as") or "").strip()
         if not name:
             return None
-        key, laid = self._file_key(ctx.space_id, name), ctx.led.laid(row["id"]) if ctx.led is not None and self._own_desk(ctx, row) else None
-        save = table_calc.Keeper(self._workspace_for(ctx, row, is_manager=is_manager), name, mine=self._file_claims.get(key) == row["id"] if laid is None else key[1] not in laid)
+        folder, desk = self._workspace_for(ctx, row, is_manager=is_manager), ctx.led is not None and self._own_desk(ctx, row) is not None
+        save = table_calc.Keeper(folder, name, table_calc.Given(ctx.led.laid(row["id"])) if ctx.led is not None and desk else ws_mod.Made(folder))
         # A tool that was not offered yet comes with every field that the model gave it, so ``fit_saving`` alone does not hold a checker back.
         offered = {s["function"]["name"] for s in self._toolspecs(is_manager, row)}
         if "ws_write" not in offered and not (ctx.led is not None and ctx.led.reach(row, "ws_write")):
             save.refused = "this helper writes no files, so leave save_as out"
-        elif laid is None and not save.why_not() and (taken := self._claim_file(ctx.space_id, row["id"], name)):
+        elif not desk and not save.why_not() and (taken := self._claim_file(ctx.space_id, row["id"], name)):
             save.refused = f"{taken} is writing this file now. Use another file name"
         return save
 
-    def brought(self, space_id: str, path: str) -> None:
-        """A person put this file there. From now on it is no helper's, whoever wrote one of this name before."""
-        self._file_claims.pop(self._file_key(space_id, path), None)
-
-    @staticmethod
-    def _file_key(space_id: str, path: str) -> tuple[str, str]:
-        return space_id, "/".join(p for p in path.strip().replace("\\", "/").split("/") if p not in {"", "."}).casefold()
-
     def _claim_file(self, space_id: str, agent_id: str, path: str) -> str:
         """Take a file for this agent. Returns the name of the running helper that has it."""
-        key = self._file_key(space_id, path)
-        if not key[1]:
+        parts = [p for p in path.strip().replace("\\", "/").split("/") if p not in {"", "."}]
+        if not parts:
             return ""
+        key = (space_id, "/".join(parts).casefold())
         owner = self._file_claims.get(key)
         if owner and owner != agent_id and self.is_running(owner):
             return self._names([owner])[0]

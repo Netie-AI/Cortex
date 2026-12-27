@@ -43,7 +43,13 @@ from CortexOS.crew import (
 )
 from CortexOS.crew.activity_routes import customer_gate
 from CortexOS.crew.config import active_provider
-from CortexOS.crew.workspace import MAX_BYTES, SpaceWorkspace, WorkspaceError, workspace_for
+from CortexOS.crew.workspace import (
+    CHANGING,
+    MAX_BYTES,
+    SpaceWorkspace,
+    WorkspaceError,
+    workspace_for,
+)
 
 if TYPE_CHECKING:
     from CortexOS.crew.server import CrewApp
@@ -188,7 +194,8 @@ def _save(ws: SpaceWorkspace, path: Path, data: bytes) -> dict[str, Any]:
         try:
             with os.fdopen(handle, "wb") as out:
                 out.write(data)
-            os.replace(tmp, path)
+            with CHANGING:
+                os.replace(tmp, path)
         except OSError:
             os.unlink(tmp)
             raise
@@ -621,8 +628,6 @@ def build_bots_router(crew: CrewApp) -> APIRouter:
             if len(body) > MAX_UPLOAD:
                 raise HTTPException(413, TOO_BIG)
         made = await asyncio.to_thread(_added, ws, target, bytes(body))
-        for path in [made["path"], *made.get("made", [])]:
-            crew.runtime.brought(bot_id, path)
         if data.room_of(bot_id) not in docs_find.OPEN_ROOMS:  # everybody finds what is in Files, and only one person reads this chat
             return made
         from CortexOS.crew import (

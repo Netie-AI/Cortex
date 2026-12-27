@@ -6,6 +6,8 @@ import hashlib
 import io
 import json
 import sqlite3
+import tempfile
+import threading
 import time
 import zipfile
 from collections.abc import Iterator
@@ -16,6 +18,7 @@ import pytest
 
 from CortexOS.crew import (
     company_app,
+    cut_off,
     netie_loop,
     outputs,
     policy,
@@ -23,6 +26,7 @@ from CortexOS.crew import (
     skill_make,
     skill_try,
     skills_store,
+    table_calc,
 )
 from CortexOS.crew.llm import LLMResult
 from tests.crew_joined import Joined
@@ -333,6 +337,54 @@ def test_an_answer_that_is_cut_off_is_no_result_of_a_try(app: Joined, shop: dict
     assert (got["ended"], got["text"]) == ("done", "Price: RM 40 for a roll of rope."), got["problem"]
     assert {f["name"]: f["text"] for f in got["files"]} == {"new.csv": "amount\n41\n"}, "and what came along stays as it is"
     assert [t.split(":")[0] for t in heard[-1][1:4]] == ["NOT RUN", "NOT RUN", "DENIED"]
+
+
+def scripted(app: Joined, monkeypatch: pytest.MonkeyPatch, *steps: LLMResult) -> None:
+    left = list(steps)
+
+    async def model(_model: str, _messages: list[dict[str, Any]], **_how: Any) -> LLMResult:
+        return left.pop(0)
+
+    monkeypatch.setattr(app.crew.runtime, "_llm", model)
+
+
+def test_a_try_that_was_cut_off_shows_what_there_is_and_no_more(app: Joined, shop: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    first = LLMResult(text="I will open the skill first.", tool_calls=[call("skill_use", name=shop["skill"]["slug"])])
+    scripted(app, monkeypatch, first, *[LLMResult(tool_calls=[call("ws_ls")])] * (skill_try.MOST_STEPS - 2), LLMResult(text="Price: RM 40 for a roll of rope. Delivery is", finish_reason="length"))
+    got = one_try(app, shop)
+    assert got["text"] == f"Price: RM 40 for a roll of rope. Delivery is\n\n{cut_off.NOT_ALL}", got["problem"]
+    scripted(app, monkeypatch, first, *[LLMResult(text="", finish_reason="length")] * 9)
+    got = one_try(app, shop)
+    assert (got["ended"], got["problem"]) == ("failed", "The model did not give an answer."), "what it said before its first tool is no result"
+
+
+def test_stop_in_the_middle_of_a_sum_leaves_no_file_behind(app: Joined, shop: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The folder of the try was gone, and the thread that added up made it anew: rows of the company stayed in the temporary folder."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    began, go_on, done = threading.Event(), threading.Event(), threading.Event()
+    look, keep = table_calc._files, table_calc.Keeper.__call__
+
+    def slow(ws: Any) -> Any:
+        if not began.is_set() and threading.current_thread() is not threading.main_thread():
+            began.set()
+            go_on.wait(10)
+        return look(ws)
+
+    def kept(self: Any, table: str) -> str:
+        try:
+            return keep(self, table)
+        finally:
+            done.set()
+
+    scripted(app, monkeypatch, LLMResult(tool_calls=[call("table_calc", sql="SELECT 'Harbour Lane' AS customer, 4200 AS owed", save_as="late.csv")]))
+    monkeypatch.setattr(table_calc, "_files", slow)
+    monkeypatch.setattr(table_calc.Keeper, "__call__", kept)
+    asked = app.owner.post(f"/crew/skills/{shop['skill']['id']}/try", json={"example_id": shop["skill"]["examples"][0]["id"]}).json()["tries"][0]
+    assert began.wait(10) and app.owner.post(f"/crew/skills/tries/{asked}/stop").status_code == 200
+    app.until(lambda: app.owner.get(f"/crew/skills/tries/{asked}").json()["state"] != "running")
+    go_on.set()
+    done.wait(2)
+    assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
 
 
 def test_a_new_tool_nobody_thought_of_is_held(app: Joined, shop: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
