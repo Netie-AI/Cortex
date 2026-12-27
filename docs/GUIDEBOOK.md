@@ -553,6 +553,8 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_MEETINGS_URL` | `meetings.py` |
 | `CREW_MISTRAL_MODEL` | `config.py` |
 | `CREW_MODEL` | `config.py`, `keys.py` |
+| `CREW_OIDC_ALLOWED_DOMAINS` | `sso_oidc.py` |
+| `CREW_OIDC_AUTO_PROVISION` | `sso_oidc.py` |
 | `CREW_OIDC_DEFAULT_ROLE` | `sso_oidc.py` |
 | `CREW_OIDC_GOOGLE_CLIENT_ID` | `sso_oidc.py` |
 | `CREW_OIDC_GOOGLE_CLIENT_SECRET` | `sso_oidc.py` |

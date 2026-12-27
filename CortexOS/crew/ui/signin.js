@@ -55,7 +55,8 @@
   const setup = (code) => door("Set up this Crew", "You become its owner. After this, nobody gets in without signing in.", form([field("code", "Setup code", { autocomplete: "off", spellcheck: "false", autocapitalize: "off", cls: "code", value: code, hint: code ? "It came with your link." : "It is in the window where Netie Crew runs, and in signin-setup-code.txt in its data folder." }), about(), secret("password", "Password", true)], "Become the owner", async (v) => { await api("/setup", "POST", v); location.hash = "account"; await open(); }));
   /* The password was right. The code goes with it in one request, so there is never a half-made session. */
   const secondStep = (v) => door("One more step", "Write the 6-digit code from your authenticator app.", form([field("code", "Code", { autocomplete: "one-time-code", autocapitalize: "off", spellcheck: "false", cls: "code", maxlength: 40, hint: "No phone? Write one of your recovery codes here. Each works once." })], "Sign in", async (c) => { await api("/enter", "POST", { ...v, code: c.code }); into(); }), h("p", {}, h("a", { href: "/signin", class: "back" }, "Start again")));
-  const ssoNote = { refused: "That sign-in did not work. Try again, or use email and password.", missing: "That sign-in is not set up.", host: "This is not a name Netie answers to." };
+  const ssoNote = { refused: "That sign-in did not work. Try again, or use email and password.", missing: "That sign-in is not set up.", host: "This is not a name Netie answers to.", code: "Now write the 6-digit code from your authenticator app, or one of your recovery codes." };
+  const ssoCode = () => door("One more step", ssoNote.code, form([field("code", "Code", { autocomplete: "one-time-code", autocapitalize: "off", spellcheck: "false", cls: "code", maxlength: 40 })], "Sign in", async (c) => { await api("/sso/code", "POST", { code: c.code }); into(); }), h("p", {}, h("a", { href: "/signin", class: "back" }, "Start again")));
   function ways(me) {
     const sso = (me && me.sso) || [], guest = !!(me && me.guest_demo);
     if (!sso.length && !guest) return [];
@@ -136,6 +137,7 @@
     const code = /^#setup=([\w-]+)$/.exec(location.hash)?.[1]; if (code) history.replaceState(null, "", "/signin");   /* who puts Crew in place for somebody hands them a link and not a code to copy */
     const sso = new URLSearchParams(location.search).get("sso") || "";
     const note = ssoNote[sso] || "";
+    if (sso === "code") { history.replaceState(null, "", "/signin"); return ssoCode(); }
     if (sso) history.replaceState(null, "", "/signin");
     return me.needs_setup ? setup(code) : enter(note, me);
   }

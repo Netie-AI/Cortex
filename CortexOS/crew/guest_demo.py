@@ -1,9 +1,10 @@
 """One-click guest demo sign-in. Off unless ``CREW_GUEST_DEMO_ENABLED`` is the digit 1.
 
-The visitor becomes a viewer with Money and Activity off, pinned to an isolated demo
-company folder. ``companies.Guard`` still refuses a page drawn for another company; this
-layer also refuses billing, vault, people, keys, and a company switch, and for the length
-of the request it opens only the demo folder so a live company's record cannot leak.
+Each click mints a unique viewer with Money and Activity off, pinned to an isolated demo
+company folder. The guest flag is stored on the person and the session in ``signin.db``, so a
+restart with the same data folder still confines that cookie. ``companies.Guard`` still refuses
+a page drawn for another company; this layer also refuses billing, vault, people, keys, a
+company switch, and signing every guest out at once.
 """
 
 from __future__ import annotations
@@ -11,7 +12,6 @@ from __future__ import annotations
 import os
 import re
 import secrets
-import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -31,19 +31,22 @@ if TYPE_CHECKING:
 FLAG = "CREW_GUEST_DEMO_ENABLED"
 COMPANY_ENV = "CREW_GUEST_DEMO_COMPANY"
 DEFAULT_COMPANY = "guest-demo"
-GUEST_EMAIL = "guest@guest-demo.invalid"
+GUEST_DOMAIN = "guest-demo.invalid"
 GUEST_NAME = "Guest"
+TTL_S = 2 * 3600
 CLOSED = "There is nothing with that id."
 
-#: Billing, secrets, admin, live company switch, export, Care. A guest never reaches these.
+#: Billing, secrets, admin, live company switch, export, Care, people names. A guest never reaches these.
 FORBIDDEN = (
     "/crew/billing",
     "/crew/bills",
     "/crew/vault",
     "/crew/signin/people",
+    "/crew/signin/names",
     "/crew/signin/ai",
     "/crew/signin/links",
     "/crew/signin/require-two-step",
+    "/crew/signin/out-everywhere",
     "/crew/company/space",
     "/crew/company/workspace",
     "/crew/company/numbers/template",
@@ -53,10 +56,7 @@ FORBIDDEN = (
     "/crew/keys",
 )
 _KEY_ROUTES = re.compile(r"/crew/gather/[^/]+/service(?:/.*)?")
-_OWN = frozenset({"/crew/signin/out", "/crew/signin/out-everywhere", "/crew/signin/me"})
-
-_lock = threading.Lock()
-_sessions: dict[str, str] = {}  # session hash -> demo company id
+_OWN = frozenset({"/crew/signin/out", "/crew/signin/me"})
 
 
 def enabled() -> bool:
@@ -67,6 +67,17 @@ def enabled() -> bool:
 def company_id() -> str:
     said = os.environ.get(COMPANY_ENV, "").strip() or DEFAULT_COMPANY
     return said if companies.NAME.fullmatch(said) else ""
+
+
+def is_guest_email(email: str) -> bool:
+    return str(email or "").casefold().endswith("@" + GUEST_DOMAIN)
+
+
+def is_guest(person: signin.Person | None) -> bool:
+    """A guest is whoever ``signin.db`` marked, or any ``@guest-demo.invalid`` person."""
+    if person is None:
+        return False
+    return bool(person.guest_demo) or is_guest_email(person.email)
 
 
 def workspace(data_dir: Path, space_id: str) -> Path | None:
@@ -85,43 +96,46 @@ def workspace(data_dir: Path, space_id: str) -> Path | None:
     return own
 
 
-def mark(session_hash: str, space_id: str) -> None:
-    with _lock:
-        if len(_sessions) > 4000:
-            for old in list(_sessions)[:1000]:
-                _sessions.pop(old, None)
-        _sessions[session_hash] = space_id
-
-
-def space_of(session_hash: str) -> str:
-    with _lock:
-        return _sessions.get(session_hash, "")
-
-
-def is_guest(person: signin.Person | None) -> bool:
-    return bool(person and person.session and space_of(person.session))
-
-
 def _forbidden(path: str) -> bool:
     return _KEY_ROUTES.fullmatch(path) is not None or any(
         path == root or path.startswith(root + "/") for root in FORBIDDEN
     )
 
 
-def _guest_person(store: signin.SigninStore) -> signin.Person:
-    with store._db() as db:
-        row = db.execute(
-            "SELECT * FROM people WHERE email = ? AND removed IS NULL", (GUEST_EMAIL,)
-        ).fetchone()
-        if row is not None:
-            return store._person(db, row)
-    return store._add(
-        GUEST_NAME, GUEST_EMAIL, signin.VIEWER, secrets.token_urlsafe(24) + " extra words"
-    )
-
-
 def _live_space(data_dir: Path) -> str:
     return companies.first(data_dir) or companies.saved_space(data_dir) or companies.current()
+
+
+def _sweep(store: signin.SigninStore) -> None:
+    """Drop guest people and sessions that have outlived the short demo."""
+    cutoff = signin._now() - TTL_S
+    with store._db(write=True) as db:
+        rows = db.execute(
+            "SELECT id, email, guest_demo, created FROM people WHERE removed IS NULL"
+        ).fetchall()
+        stale = [
+            str(r["id"])
+            for r in rows
+            if float(r["created"] or 0) < cutoff and (r["guest_demo"] or is_guest_email(str(r["email"] or "")))
+        ]
+        for person_id in stale:
+            db.execute(
+                "UPDATE people SET removed = COALESCE(removed, ?), password = '' WHERE id = ?",
+                (signin._now(), person_id),
+            )
+            db.execute("DELETE FROM sessions WHERE person_id = ?", (person_id,))
+            db.execute("DELETE FROM browsers WHERE person_id = ?", (person_id,))
+
+
+def _guest_person(store: signin.SigninStore) -> signin.Person:
+    _sweep(store)
+    suffix = secrets.token_hex(8)
+    email = f"guest-{suffix}@{GUEST_DOMAIN}"
+    name = f"{GUEST_NAME} {suffix[:8]}"
+    person = store._add(name, email, signin.VIEWER, secrets.token_urlsafe(24) + " extra words")
+    store.flag_guest(person.id)
+    with store._db() as db:
+        return store._person(db, store._one(db, person.id))
 
 
 def enter(store: signin.SigninStore, data_dir: Path) -> signin.Person:
@@ -174,12 +188,14 @@ class GuestGuard:
             await self.app(scope, receive, send)
             return
         person = signin.current()
-        space = space_of(person.session) if person and person.session else ""
-        if not space:
+        if not is_guest(person):
             await self.app(scope, receive, send)
             return
         path = str(scope["path"])
-        if not enabled() and path not in _OWN:
+        if path in _OWN:
+            await self.app(scope, receive, send)
+            return
+        if not enabled():
             await JSONResponse({"detail": CLOSED}, 404, headers={"Cache-Control": "no-store"})(
                 scope, receive, send
             )
@@ -188,6 +204,15 @@ class GuestGuard:
             await JSONResponse(
                 {"detail": "You can read here but not change anything. Ask an owner if you need to."},
                 403,
+                headers={"Cache-Control": "no-store"},
+            )(scope, receive, send)
+            return
+        space = company_id()
+        folder = workspace(self.crew.settings.data_dir, space) if space else None
+        if not space or folder is None:
+            await JSONResponse(
+                {"detail": "The guest demo cannot use the live company."},
+                409,
                 headers={"Cache-Control": "no-store"},
             )(scope, receive, send)
             return
@@ -221,11 +246,12 @@ def build_router(store: signin.SigninStore, crew: CrewApp) -> APIRouter:
             person = enter(store, crew.settings.data_dir)
         except signin.SigninError as exc:
             raise HTTPException(exc.code, str(exc)) from None
-        token, browser = store.open_session(person, signin.cookie(request.scope), know_browser=False)
-        mark(signin.digest(token), company_id())
+        token, browser = store.open_session(
+            person, signin.cookie(request.scope), know_browser=False, guest_demo=True
+        )
         signin._record(person.name, "signed in as", "guest demo")
         response = JSONResponse({"name": person.name, "role": person.role, "guest_demo": True})
-        _set(request, response, signin.COOKIE, token, signin.SESSION_S)
+        _set(request, response, signin.COOKIE, token, min(signin.SESSION_S, TTL_S))
         if browser:
             _set(request, response, signin.BROWSER_COOKIE, browser, 365 * 86400)
         return response

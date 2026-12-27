@@ -143,6 +143,7 @@ class Person:
     activity: bool = False
     two_step: bool = False
     must_enrol: bool = False  # an owner requires 2-step sign-in and this person has not set it up
+    guest_demo: bool = False  # a one-click demo visitor, pinned to the isolated demo company
 
 
 # -- who is asking, for the other parts ---------------------------------------
@@ -327,16 +328,20 @@ CREATE TABLE IF NOT EXISTS people (
     password TEXT NOT NULL, created REAL NOT NULL, removed REAL);
 CREATE UNIQUE INDEX IF NOT EXISTS people_email ON people (email) WHERE removed IS NULL;
 CREATE TABLE IF NOT EXISTS sessions (
-    hash TEXT PRIMARY KEY, person_id TEXT NOT NULL, created REAL NOT NULL, seen REAL NOT NULL);
+    hash TEXT PRIMARY KEY, person_id TEXT NOT NULL, created REAL NOT NULL, seen REAL NOT NULL, guest_demo INTEGER);
 CREATE TABLE IF NOT EXISTS browsers (hash TEXT PRIMARY KEY, person_id TEXT NOT NULL, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS links (
     id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, role TEXT NOT NULL, note TEXT NOT NULL,
     person_id TEXT NOT NULL, made_by TEXT NOT NULL, expires REAL NOT NULL, used REAL);
 CREATE TABLE IF NOT EXISTS recovery (person_id TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (person_id, hash));
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS oidc_pending (
+    hash TEXT PRIMARY KEY, person_id TEXT NOT NULL, until REAL NOT NULL);
 """
 #: Added to ``people`` after the first release: a copy from before gets them when it next starts.
-_LATER = {"money": "INTEGER", "activity": "INTEGER", "totp": "TEXT", "totp_new": "TEXT", "totp_step": "INTEGER"}
+_LATER = {"money": "INTEGER", "activity": "INTEGER", "totp": "TEXT", "totp_new": "TEXT", "totp_step": "INTEGER", "guest_demo": "INTEGER"}
+_SESSION_LATER = {"guest_demo": "INTEGER"}
+OIDC_PENDING_S = 600
 
 
 class SigninStore:
@@ -360,6 +365,10 @@ class SigninStore:
             for column, kind in _LATER.items():
                 if column not in have:
                     db.execute(f"ALTER TABLE people ADD COLUMN {column} {kind}")
+            sessions = {r["name"] for r in db.execute("PRAGMA table_info(sessions)")}
+            for column, kind in _SESSION_LATER.items():
+                if column not in sessions:
+                    db.execute(f"ALTER TABLE sessions ADD COLUMN {column} {kind}")
 
     @contextmanager
     def _db(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
@@ -436,11 +445,16 @@ class SigninStore:
 
     # -- signing in -----------------------------------------------------------
 
-    def _person(self, db: sqlite3.Connection, row: sqlite3.Row, session: str = "") -> Person:
+    def _person(self, db: sqlite3.Connection, row: sqlite3.Row, session: str = "", *, session_guest: bool = False) -> Person:
         money, activity = rights(row["role"], row["money"], row["activity"])
         on = bool(row["totp"])
         must = not on and self._required(db)
-        return Person(row["id"], row["name"], row["email"], row["role"], session, money, activity, on, must)
+        from CortexOS.crew import guest_demo
+
+        keys = row.keys()
+        flagged = bool(row["guest_demo"]) if "guest_demo" in keys and row["guest_demo"] else False
+        guest = flagged or session_guest or guest_demo.is_guest_email(str(row["email"] or ""))
+        return Person(row["id"], row["name"], row["email"], row["role"], session, money, activity, on, must, guest)
 
     def enter(self, email: Any, password: Any, place: str, browser: str = "", code: Any = "") -> tuple[Person, bool]:
         """The person, or one answer for every kind of miss."""
@@ -467,15 +481,19 @@ class SigninStore:
         with self._db() as db:
             return self._person(db, self._one(db, row["id"])), bool(known)
 
-    def open_session(self, person: Person, old: str = "", *, know_browser: bool = True) -> tuple[str, str]:
+    def open_session(self, person: Person, old: str = "", *, know_browser: bool = True, guest_demo: bool = False) -> tuple[str, str]:
         """A new token every time. What the browser held before is ended, never taken over."""
         token, browser, now = secrets.token_urlsafe(32), secrets.token_urlsafe(32), _now()
+        guest = bool(guest_demo or person.guest_demo)
         with self._db(write=True) as db:
             db.execute(
                 "DELETE FROM sessions WHERE hash = ? OR created < ? OR seen < ?",
                 (digest(old), now - SESSION_S, now - IDLE_S),
             )
-            db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?)", (digest(token), person.id, now, now))
+            db.execute(
+                "INSERT INTO sessions (hash, person_id, created, seen, guest_demo) VALUES (?, ?, ?, ?, ?)",
+                (digest(token), person.id, now, now, 1 if guest else None),
+            )
             if know_browser:
                 db.execute("INSERT INTO browsers VALUES (?, ?, ?)", (digest(browser), person.id, now))
             for table in ("sessions", "browsers"):
@@ -493,16 +511,25 @@ class SigninStore:
         now = _now()
         with self._db() as db:
             row = db.execute(
-                "SELECT p.*, s.seen FROM sessions s JOIN people p ON p.id = s.person_id"
+                "SELECT p.*, s.seen, s.created AS session_at, s.guest_demo AS session_guest FROM sessions s JOIN people p ON p.id = s.person_id"
                 " WHERE s.hash = ? AND p.removed IS NULL AND s.created > ? AND s.seen > ?",
                 (key, now - SESSION_S, now - IDLE_S),
             ).fetchone()
             if row is None:
                 return None
+            from CortexOS.crew import guest_demo
+
+            session_guest = bool(row["session_guest"]) if "session_guest" in row.keys() and row["session_guest"] else False
+            person = self._person(db, row, key, session_guest=session_guest)
+            if person.guest_demo:
+                started = float(row["session_at"] or 0)
+                if started and now - started > guest_demo.TTL_S:
+                    db.execute("DELETE FROM sessions WHERE hash = ?", (key,))
+                    return None
             if now - row["seen"] > SEEN_EVERY_S:
                 with contextlib.suppress(sqlite3.OperationalError):  # a full disk does not sign anybody out
                     db.execute("UPDATE sessions SET seen = ? WHERE hash = ?", (now, key))
-            return self._person(db, row, key)
+            return person
 
     def close_session(self, key: str) -> None:
         with self._db(write=True) as db:
@@ -807,13 +834,22 @@ class SigninStore:
         with self._db() as db:
             return self._person(db, self._one(db, person["id"])), True
 
-    def federated(self, name: Any, email: Any, role: str = MEMBER) -> Person:
-        """Find by email, or add with an unusable password. OpenID Connect is the factor."""
+    def federated(self, name: Any, email: Any, role: str = VIEWER, *, create: bool = True) -> Person:
+        """Find by email, or add with an unusable password. OpenID Connect is the factor.
+
+        Never mints an owner. Unknown emails are refused unless ``create`` is true (the caller
+        has already checked the auto-provision flag and any domain allow-list).
+        """
         email = clean_email(email)
         with self._db() as db:
             row = db.execute("SELECT * FROM people WHERE email = ? AND removed IS NULL", (email,)).fetchone()
             if row is not None:
                 return self._person(db, row)
+        if not create:
+            raise SigninError("That sign-in did not work. Try again.", 401)
+        role = clean_role(role)
+        if role == OWNER:
+            role = VIEWER
         try:
             shown = clean_name(name) if isinstance(name, str) else ""
         except SigninError:
@@ -824,7 +860,36 @@ class SigninStore:
                 shown = clean_name(local)
             except SigninError:
                 shown = clean_name("Signed in person")
-        return self._add(shown, email, clean_role(role), secrets.token_urlsafe(24) + " extra words")
+        return self._add(shown, email, role, secrets.token_urlsafe(24) + " extra words")
+
+    def flag_guest(self, person_id: str) -> None:
+        """Persist that this person is a guest-demo visitor. Survives a restart."""
+        with self._db(write=True) as db:
+            db.execute("UPDATE people SET guest_demo = 1, money = 0, activity = 0 WHERE id = ?", (person_id,))
+
+    def hold_oidc(self, person_id: str) -> str:
+        """A short-lived proof that OpenID Connect succeeded; 2-step is still to come."""
+        token, until = secrets.token_urlsafe(32), _now() + OIDC_PENDING_S
+        with self._db(write=True) as db:
+            db.execute("DELETE FROM oidc_pending WHERE until < ?", (_now(),))
+            db.execute("INSERT INTO oidc_pending VALUES (?, ?, ?)", (digest(token), person_id, until))
+        return token
+
+    def finish_oidc(self, token: str, code: Any) -> Person:
+        """The authenticator code, then the OpenID pending proof is spent and the person may have a session."""
+        key = digest(token) if token else ""
+        with self._db() as db:
+            row = db.execute(
+                "SELECT person_id FROM oidc_pending WHERE hash = ? AND until > ?", (key, _now())
+            ).fetchone()
+        if row is None:
+            raise SigninError("That sign-in did not work. Try again.", 401)
+        person_id = str(row["person_id"])
+        self.check_code(person_id, text(code, "the code", 40))
+        with self._db(write=True) as db:
+            db.execute("DELETE FROM oidc_pending WHERE hash = ?", (key,))
+        with self._db() as db:
+            return self._person(db, self._one(db, person_id))
 
 
 def _record(who: str, action: str, subject: str, result: str = "ok") -> None:
@@ -1053,6 +1118,8 @@ class Gate:
         if ((method, path) in PUBLIC or (method in {"GET", "HEAD", "POST"} and _FORM.fullmatch(path))) and not scope.get("root_path"):
             return None
         if method in SAFE and _SSO.fullmatch(path) and not scope.get("root_path"):
+            return None
+        if method == "POST" and path == "/crew/signin/sso/code" and not scope.get("root_path"):
             return None
         if person is None:
             if method == "GET" and re.fullmatch(r"/apps/[a-z0-9-]+/", path):

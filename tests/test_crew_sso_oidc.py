@@ -14,7 +14,8 @@ from cryptography.hazmat.primitives.hashes import SHA256
 from fastapi.testclient import TestClient
 
 from CortexOS.crew import hosts, sso_oidc
-from tests.test_crew_signin import PASSWORD, env, make, owner_of, visitor  # noqa: F401
+from tests.test_crew_signin import PASSWORD, env, make, me, owner_of, visitor  # noqa: F401
+from tests.test_crew_two_step import Clock, switch_on
 
 CID = "test-google-client"
 SECRET = "sso-secret-value-never-shown"
@@ -128,51 +129,60 @@ def test_a_foreign_host_is_not_a_redirect_target() -> None:
     assert not hosts.allowed("evil.example")
 
 
+def _claims(nonce: str, **more: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "iss": "https://accounts.google.com",
+        "aud": CID,
+        "exp": 2e10,
+        "nonce": nonce,
+        "email": "mei@example.test",
+        "email_verified": True,
+        "name": "Mei Tan",
+    }
+    body.update(more)
+    return body
+
+
+def _callback(
+    door: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    private: Any,
+    claims: dict[str, Any] | None = None,
+) -> Any:
+    start = door.get("/crew/signin/sso/google", follow_redirects=False)
+    q = parse_qs(urlsplit(start.headers["location"]).query)
+    nonce, state = q["nonce"][0], q["state"][0]
+    payload = _claims(nonce) if claims is None else {**_claims(nonce), **claims}
+    payload["nonce"] = nonce
+    monkeypatch.setattr(sso_oidc, "_exchange", lambda *_a, **_k: {"id_token": _jwt(private, payload)})
+    return door.get(
+        "/crew/signin/sso/google/callback",
+        params={"code": "one-time", "state": state},
+        follow_redirects=False,
+    )
+
+
 def test_callback_opens_a_session_and_password_still_works(
     env: pytest.MonkeyPatch, tmp_path: Any, monkeypatch: pytest.MonkeyPatch, keys: tuple[Any, dict[str, Any]]  # noqa: F811
 ) -> None:
     private, jwks = keys
     _google(monkeypatch)
+    monkeypatch.setenv(sso_oidc.AUTO_PROVISION, "1")
     monkeypatch.setattr(sso_oidc, "discovery", _discovery)
     monkeypatch.setattr(sso_oidc, "_jwks_of", lambda _url: jwks)
     app = make(tmp_path)
     with TestClient(app):
         owner_of(app)
         door = visitor(app)
-        start = door.get("/crew/signin/sso/google", follow_redirects=False)
-        q = parse_qs(urlsplit(start.headers["location"]).query)
-        nonce, state = q["nonce"][0], q["state"][0]
-
-        def exchange(*_a: Any, **_k: Any) -> dict[str, str]:
-            return {
-                "id_token": _jwt(
-                    private,
-                    {
-                        "iss": "https://accounts.google.com",
-                        "aud": CID,
-                        "exp": 2e10,
-                        "nonce": nonce,
-                        "email": "mei@example.test",
-                        "email_verified": True,
-                        "name": "Mei Tan",
-                    },
-                )
-            }
-
-        monkeypatch.setattr(sso_oidc, "_exchange", exchange)
-        back = door.get(
-            "/crew/signin/sso/google/callback",
-            params={"code": "one-time", "state": state},
-            follow_redirects=False,
-        )
+        back = _callback(door, monkeypatch, private)
         assert back.status_code == 303 and back.headers["location"] == "/app"
         session = back.headers.get_list("set-cookie")
         assert any("HttpOnly" in c and "SameSite=strict" in c and "crew_session=" in c for c in session)
         assert SECRET not in "".join(session)
         signed = visitor(app)
         signed.cookies.update(door.cookies)
-        me = signed.get("/crew/signin/me").json()["person"]
-        assert me["email"] == "mei@example.test" and me["name"] == "Mei Tan" and me["role"] == "member"
+        person = signed.get("/crew/signin/me").json()["person"]
+        assert person["email"] == "mei@example.test" and person["name"] == "Mei Tan" and person["role"] == "viewer"
         # password sign-in is untouched
         r = visitor(app).post("/crew/signin/enter", json={"email": "jia@example.test", "password": PASSWORD})
         assert r.status_code == 200 and r.json()["role"] == "owner"
@@ -234,4 +244,112 @@ def test_the_sign_in_script_offers_sso_without_builder_words() -> None:
 
     text = (Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui" / "signin.js").read_text(encoding="utf-8")
     assert "Continue with " in text and "/crew/signin/sso/" in text
+    assert "/sso/code" in text
     assert "CREW_OIDC" not in text and "client_secret" not in text
+
+
+def test_email_must_be_present_and_verified() -> None:
+    with pytest.raises(sso_oidc.SsoError):
+        sso_oidc._email({"email": "a@b.test"})
+    with pytest.raises(sso_oidc.SsoError):
+        sso_oidc._email({"email": "a@b.test", "email_verified": False})
+    with pytest.raises(sso_oidc.SsoError):
+        sso_oidc._email({"email": "a@b.test", "email_verified": "true"})
+    with pytest.raises(sso_oidc.SsoError):
+        sso_oidc._email({"email_verified": True, "preferred_username": "a@b.test", "upn": "a@b.test"})
+    assert sso_oidc._email({"email": "A@B.test", "email_verified": True}) == "a@b.test"
+
+
+def test_callback_refuses_unverified_or_missing_email(
+    env: pytest.MonkeyPatch, tmp_path: Any, monkeypatch: pytest.MonkeyPatch, keys: tuple[Any, dict[str, Any]]  # noqa: F811
+) -> None:
+    private, jwks = keys
+    _google(monkeypatch)
+    monkeypatch.setenv(sso_oidc.AUTO_PROVISION, "1")
+    monkeypatch.setattr(sso_oidc, "discovery", _discovery)
+    monkeypatch.setattr(sso_oidc, "_jwks_of", lambda _url: jwks)
+    app = make(tmp_path)
+    with TestClient(app):
+        owner_of(app)
+        door = visitor(app)
+        back = _callback(door, monkeypatch, private, {"email_verified": False})
+        assert back.status_code == 303 and "sso=refused" in back.headers["location"]
+        door = visitor(app)
+        back = _callback(
+            door,
+            monkeypatch,
+            private,
+            {"email": None, "preferred_username": "thief@example.test", "email_verified": True},
+        )
+        assert back.status_code == 303 and "sso=refused" in back.headers["location"]
+        assert visitor(app).get("/crew/signin/me").json()["person"] is None
+
+
+def test_unknown_email_is_refused_unless_auto_provision_is_on(
+    env: pytest.MonkeyPatch, tmp_path: Any, monkeypatch: pytest.MonkeyPatch, keys: tuple[Any, dict[str, Any]]  # noqa: F811
+) -> None:
+    private, jwks = keys
+    _google(monkeypatch)
+    monkeypatch.setattr(sso_oidc, "discovery", _discovery)
+    monkeypatch.setattr(sso_oidc, "_jwks_of", lambda _url: jwks)
+    app = make(tmp_path)
+    with TestClient(app):
+        owner_of(app)
+        door = visitor(app)
+        back = _callback(door, monkeypatch, private)
+        assert back.status_code == 303 and "sso=refused" in back.headers["location"]
+        assert visitor(app).get("/crew/signin/me").json()["person"] is None
+
+
+def test_auto_provision_never_mints_an_owner_and_honours_domains(
+    env: pytest.MonkeyPatch, tmp_path: Any, monkeypatch: pytest.MonkeyPatch, keys: tuple[Any, dict[str, Any]]  # noqa: F811
+) -> None:
+    private, jwks = keys
+    _google(monkeypatch)
+    monkeypatch.setenv(sso_oidc.AUTO_PROVISION, "1")
+    monkeypatch.setenv(sso_oidc.DEFAULT_ROLE_ENV, "owner")
+    monkeypatch.setenv(sso_oidc.ALLOWED_DOMAINS, "corp.example")
+    monkeypatch.setattr(sso_oidc, "discovery", _discovery)
+    monkeypatch.setattr(sso_oidc, "_jwks_of", lambda _url: jwks)
+    app = make(tmp_path)
+    with TestClient(app):
+        owner_of(app)
+        door = visitor(app)
+        back = _callback(door, monkeypatch, private, {"email": "mei@example.test"})
+        assert back.status_code == 303 and "sso=refused" in back.headers["location"]
+        door = visitor(app)
+        back = _callback(door, monkeypatch, private, {"email": "mei@corp.example", "name": "Mei Tan"})
+        assert back.status_code == 303 and back.headers["location"] == "/app"
+        signed = visitor(app)
+        signed.cookies.update(door.cookies)
+        person = signed.get("/crew/signin/me").json()["person"]
+        assert person["email"] == "mei@corp.example" and person["role"] == "viewer"
+
+
+def test_oidc_cannot_skip_totp_to_reach_people(
+    env: pytest.MonkeyPatch, tmp_path: Any, monkeypatch: pytest.MonkeyPatch, keys: tuple[Any, dict[str, Any]]  # noqa: F811
+) -> None:
+    private, jwks = keys
+    _google(monkeypatch)
+    monkeypatch.setattr(sso_oidc, "discovery", _discovery)
+    monkeypatch.setattr(sso_oidc, "_jwks_of", lambda _url: jwks)
+    clock = Clock(monkeypatch)
+    app = make(tmp_path)
+    with TestClient(app):
+        owner = owner_of(app)
+        secret, _codes = switch_on(owner, clock)
+        door = visitor(app)
+        back = _callback(door, monkeypatch, private, {"email": "jia@example.test", "name": "Jia Oh"})
+        assert back.status_code == 303 and "sso=code" in back.headers["location"]
+        cookies = "".join(back.headers.get_list("set-cookie"))
+        assert "crew_session=" not in cookies or "crew_session=;" in cookies.replace(" ", "")
+        assert door.get("/crew/signin/people").status_code == 401
+        refused = door.post("/crew/signin/sso/code", json={"code": "000000"})
+        assert refused.status_code == 401
+        assert door.get("/crew/signin/people").status_code == 401
+        done = door.post("/crew/signin/sso/code", json={"code": clock.code(secret)})
+        assert done.status_code == 200, done.text
+        assert me(door)["email"] == "jia@example.test"
+        people = door.get("/crew/signin/people")
+        assert people.status_code == 200
+        assert any(p["email"] == "jia@example.test" for p in people.json()["people"])

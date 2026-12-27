@@ -29,19 +29,24 @@ import httpx
 from cryptography.hazmat.primitives.asymmetric import padding
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicNumbers
 from cryptography.hazmat.primitives.hashes import SHA256
-from fastapi import APIRouter, Request
-from fastapi.responses import RedirectResponse, Response
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from CortexOS.crew import hosts, signin, vault_client
+from CortexOS.crew.activity_routes import json_object
 
 log = logging.getLogger(__name__)
 
 OIDC_COOKIE = "crew_oidc"
+CODE_COOKIE = "crew_oidc_code"
 PENDING_S = 600
 TIMEOUT_S = 8.0
 PROVIDERS = ("google", "microsoft", "okta")
 LABELS = {"google": "Google", "microsoft": "Microsoft", "okta": "Okta"}
 DEFAULT_ROLE_ENV = "CREW_OIDC_DEFAULT_ROLE"
+AUTO_PROVISION = "CREW_OIDC_AUTO_PROVISION"
+ALLOWED_DOMAINS = "CREW_OIDC_ALLOWED_DOMAINS"
+PROVISION_ROLES = (signin.VIEWER, signin.MEMBER)
 
 _ENV = {
     "google": {
@@ -293,13 +298,13 @@ def _claims(id_token: str, *, issuer: str, audience: str, nonce: str, jwks_url: 
 
 
 def _email(claims: dict[str, Any]) -> str:
-    if claims.get("email_verified") in {False, "false", "0"}:
+    """Fail closed: a missing or unverified address is not a sign-in."""
+    if claims.get("email_verified") is not True:
         raise SsoError("That sign-in did not work. Try again.", 401)
-    for key in ("email", "preferred_username", "upn"):
-        value = claims.get(key)
-        if isinstance(value, str) and "@" in value:
-            return signin.clean_email(value)
-    raise SsoError("That sign-in did not work. Try again.", 401)
+    value = claims.get("email")
+    if not isinstance(value, str) or "@" not in value:
+        raise SsoError("That sign-in did not work. Try again.", 401)
+    return signin.clean_email(value)
 
 
 def _name(claims: dict[str, Any], email: str) -> str:
@@ -318,8 +323,23 @@ def _name(claims: dict[str, Any], email: str) -> str:
 
 
 def _role() -> str:
+    """Auto-provisioned people are a viewer or a member. Never an owner."""
     said = _env(DEFAULT_ROLE_ENV).strip().lower()
-    return said if said in signin.ROLES else signin.MEMBER
+    if said == signin.OWNER:
+        return signin.VIEWER
+    return said if said in PROVISION_ROLES else signin.VIEWER
+
+
+def _may_provision(email: str) -> None:
+    if _env(AUTO_PROVISION) != "1":
+        raise SsoError("That sign-in did not work. Try again.", 401)
+    raw = _env(ALLOWED_DOMAINS)
+    if not raw:
+        return
+    domain = email.rsplit("@", 1)[-1]
+    allowed = {part.strip().lower().lstrip("@") for part in raw.split(",") if part.strip()}
+    if domain not in allowed:
+        raise SsoError("That sign-in did not work. Try again.", 401)
 
 
 def _set_cookie(request: Request, response: Response, name: str, value: str, age: int, samesite: str) -> None:
@@ -424,12 +444,24 @@ def finish(request: Request, provider: str, store: signin.SigninStore) -> Respon
             raise SsoError("That sign-in did not work. Try again.", 401)
         claims = _claims(id_token, issuer=issuer, audience=cid, nonce=pending.nonce, jwks_url=jwks_url)
         email = _email(claims)
-        person = store.federated(_name(claims, email), email, _role())
+        role = _role()
+        try:
+            person = store.federated(_name(claims, email), email, role, create=False)
+        except signin.SigninError:
+            _may_provision(email)
+            person = store.federated(_name(claims, email), email, role, create=True)
     except (SsoError, signin.SigninError):
         return _fail()
+    if person.two_step:
+        held = store.hold_oidc(person.id)
+        response = RedirectResponse("/signin?sso=code", 303, {"Cache-Control": "no-store"})
+        _set_cookie(request, response, OIDC_COOKIE, "", 0, "lax")
+        _set_cookie(request, response, CODE_COOKIE, held, PENDING_S, "strict")
+        return response
     session, browser = store.open_session(person, signin.cookie(request.scope))
     signin._record(person.name, "signed in with", LABELS.get(provider, "SSO"))
-    response = RedirectResponse("/app", 303, {"Cache-Control": "no-store"})
+    to = "/signin#two-step" if person.must_enrol else "/app"
+    response = RedirectResponse(to, 303, {"Cache-Control": "no-store"})
     _set_cookie(request, response, OIDC_COOKIE, "", 0, "lax")
     _set_cookie(request, response, signin.COOKIE, session, signin.SESSION_S, "strict")
     _set_cookie(request, response, signin.BROWSER_COOKIE, browser, 365 * 86400, "strict")
@@ -453,5 +485,24 @@ def build_router(store: signin.SigninStore) -> APIRouter:
     @router.get("/{provider}/callback")
     def callback(request: Request, provider: str) -> Response:
         return finish(request, provider, store)
+
+    @router.post("/code")
+    def code(request: Request, body: dict[str, Any] = Depends(json_object)) -> JSONResponse:
+        token = signin.cookie(request.scope, CODE_COOKIE)
+        try:
+            person = store.finish_oidc(token, body.get("code"))
+        except signin.SigninError as exc:
+            headers = {"Retry-After": str(exc.wait)} if exc.wait else {}
+            if exc.need:
+                headers["X-Crew-Need"] = exc.need
+            raise HTTPException(exc.code, str(exc), headers or None) from None
+        session, browser = store.open_session(person, signin.cookie(request.scope))
+        signin._record(person.name, "signed in with", "SSO")
+        response = JSONResponse({"name": person.name, "role": person.role})
+        _set_cookie(request, response, CODE_COOKIE, "", 0, "strict")
+        _set_cookie(request, response, signin.COOKIE, session, signin.SESSION_S, "strict")
+        if browser:
+            _set_cookie(request, response, signin.BROWSER_COOKIE, browser, 365 * 86400, "strict")
+        return response
 
     return router

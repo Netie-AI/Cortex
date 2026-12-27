@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from CortexOS.crew import companies, company_app, guest_demo
 from tests.test_crew_billing import ATT, csv_, days
-from tests.test_crew_signin import env, make, me, owner_of, visitor  # noqa: F401
+from tests.test_crew_signin import PASSWORD, env, make, me, owner_of, visitor  # noqa: F401
 
 UI = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
 LIVE_A = "LiveFirmA-Secret"
@@ -67,7 +67,8 @@ def test_one_click_signs_in_as_a_viewer(
         assert "HttpOnly" in cookie and "SameSite=strict" in cookie and "crew_session=" in cookie
         person = me(door)
         assert person["role"] == "viewer" and person["money"] is False and person["activity"] is False
-        assert person["email"] == guest_demo.GUEST_EMAIL
+        assert person["email"].endswith("@" + guest_demo.GUEST_DOMAIN)
+        assert person["email"].startswith("guest-")
 
 
 def test_guest_cannot_read_or_change_live_company_through_a_b_a(
@@ -89,6 +90,7 @@ def test_guest_cannot_read_or_change_live_company_through_a_b_a(
         assert guest.get("/crew/billing").status_code == 403
         assert guest.get("/crew/vault").status_code == 403
         assert guest.get("/crew/signin/people").status_code == 403
+        assert guest.get("/crew/signin/names").status_code == 403
         assert guest.get("/crew/signin/ai").status_code == 403
         assert guest.put("/crew/company/space", json={"space_id": "space-old"}).status_code in {403, 409}
         assert guest.post("/crew/company/accounts", json={"name": "Taken"}).status_code == 403
@@ -180,3 +182,72 @@ def test_isolated_folder_is_never_the_live_one(tmp_path: Path, monkeypatch: pyte
     monkeypatch.delenv(guest_demo.FLAG, raising=False)
     assert guest_demo.workspace(tmp_path, "guest-demo") is None
     assert companies.folder(tmp_path, "guest-demo") == tmp_path / "companies" / "guest-demo"
+
+
+def test_guest_names_are_forbidden(
+    env: pytest.MonkeyPatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    _on(monkeypatch, tmp_path)
+    app = make(tmp_path)
+    with TestClient(app):
+        owner = owner_of(app)
+        live_names = owner.get("/crew/signin/names").json()["names"]
+        assert "Jia Oh" in live_names
+        guest = visitor(app)
+        assert guest.post("/crew/signin/guest-demo").status_code == 200
+        r = guest.get("/crew/signin/names")
+        assert r.status_code == 403
+        assert "Jia Oh" not in r.text
+
+
+def test_guest_cookie_survives_a_restart_and_never_sees_live(
+    env: pytest.MonkeyPatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    """A new app on the same data dir still confines the guest cookie. Memory is not the lock."""
+    _on(monkeypatch, tmp_path)
+    app = make(tmp_path)
+    with TestClient(app):
+        owner = owner_of(app)
+        assert owner.post("/crew/company/accounts", json={"name": LIVE_A}).status_code < 300
+        _billing(owner, "OnlyFirmA-Ana", "secret-a.csv")
+        guest = visitor(app)
+        assert guest.post("/crew/signin/guest-demo").status_code == 200
+        kept = dict(guest.cookies)
+        assert LIVE_A not in _names(guest)
+        assert guest.get("/crew/billing").status_code == 403
+
+    again_app = make(tmp_path)
+    with TestClient(again_app):
+        guest = visitor(again_app)
+        guest.cookies.update(kept)
+        person = me(guest)
+        assert person is not None and person["email"].endswith("@" + guest_demo.GUEST_DOMAIN)
+        assert LIVE_A not in _names(guest)
+        assert guest.get("/crew/billing").status_code == 403
+        assert guest.get("/crew/vault").status_code == 403
+        assert guest.get("/crew/signin/people").status_code == 403
+        assert guest.get("/crew/signin/names").status_code == 403
+        owner = visitor(again_app)
+        assert owner.post("/crew/signin/enter", json={"email": "jia@example.test", "password": PASSWORD}).status_code == 200
+        assert LIVE_A in _names(owner)
+        assert "secret-a.csv" in [f["name"] for f in owner.get("/crew/billing").json().get("files") or []]
+
+
+def test_each_guest_is_ephemeral_and_cannot_sign_the_other_out(
+    env: pytest.MonkeyPatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    _on(monkeypatch, tmp_path)
+    app = make(tmp_path)
+    with TestClient(app):
+        owner_of(app)
+        one = visitor(app)
+        two = visitor(app)
+        assert one.post("/crew/signin/guest-demo").status_code == 200
+        assert two.post("/crew/signin/guest-demo").status_code == 200
+        a, b = me(one)["email"], me(two)["email"]
+        assert a != b and a.endswith("@" + guest_demo.GUEST_DOMAIN) and b.endswith("@" + guest_demo.GUEST_DOMAIN)
+        assert one.post("/crew/signin/out-everywhere").status_code == 403
+        assert me(one) is not None and me(two) is not None
+        assert one.post("/crew/signin/out").status_code == 200
+        assert me(one) is None and me(two) is not None
+        assert me(two)["email"] == b
