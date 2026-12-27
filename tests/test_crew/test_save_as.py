@@ -339,7 +339,7 @@ def test_who_may_not_write_saves_through_no_tool(shop: Any, monkeypatch: pytest.
 
 
 def test_a_cell_is_no_formula_in_the_file_and_comes_back_as_it_was(ws: SpaceWorkspace, monkeypatch: pytest.MonkeyPatch) -> None:
-    cells = ['=HYPERLINK("http://x.example","Pay here")', "@SUM(1+1)", "+cmd|' /C calc'!A0", "-2+3+cmd", "+65-6123-4567", "-5-(3)", "--", "+60 12-345 6789", "+60123456789", "-5", "- 5.50", "-", "'quoted'", "Seri"]
+    cells = ['=HYPERLINK("http://x.example","Pay here")', "@SUM(1+1)", "+cmd|' /C calc'!A0", "-2+3+cmd", "+65-6123-4567", "-5-(3)", "+60 12-345 6789", "+60123456789", "-5", "- 5.50", "'quoted'", "Seri"]
     ws.write("in.csv", table_calc._line(["t", "n"]) + "".join(table_calc._line([c, n]) for n, c in enumerate(cells)))
     save = table_calc.Keeper(ws, "out.csv")
     table_calc.run(ws, 'SELECT t, n FROM "in" ORDER BY n', save)
@@ -347,6 +347,9 @@ def test_a_cell_is_no_formula_in_the_file_and_comes_back_as_it_was(ws: SpaceWork
     assert [r[0] for r in kept] == [f"'{c}" for c in cells[:6]] + cells[6:]
     again = table_calc.run(ws, "SELECT t FROM out ORDER BY n").split("\n\n", 1)[1]
     assert [r[0] for r in table_calc.read_csv(again)[1]] == cells
+    ws.write("in.csv", "t,n\nSeri,1\n--,2\n-,3\n")
+    said = table_calc.run(ws, 'SELECT t, n FROM "in" ORDER BY n', table_calc.Keeper(ws, "blank.csv"))
+    assert ws.resolve("blank.csv").read_text("utf-8") == "t,n\nSeri,1\n,2\n,3\n" and "2 of 3 cells hold none of it, for example '--'" in said, "a dash is no value, and that is said"
     monkeypatch.setattr(business_ask, "reply", lambda question, space="": {"text": "One.", "rows": [{"who": "=1+1", "owed": -5}]})
     assert "=1+1,-5" in business_ask.run("who?", table_calc.Keeper(ws, "asked.csv"))
     assert ws.resolve("asked.csv").read_text("utf-8") == "who,owed\n'=1+1,-5\n"

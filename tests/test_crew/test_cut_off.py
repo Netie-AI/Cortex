@@ -126,6 +126,29 @@ async def test_a_table_that_goes_on_under_its_first_line_again_keeps_every_row(r
     assert "| Tembusu | RM 59 | 12 |" in said and "| Seri | RM 10 | 40 |" in said
 
 
+HEAD = "| who | owed |\n|---|---|\n"
+
+
+@pytest.mark.parametrize(
+    ("parts", "right"),
+    [
+        (["Tembusu owes the most.\n", "Seri owes RM 10 since March.\nAra", "Seri owes RM 10 since March.\nAra owes RM 7."], "Tembusu owes the most.\nSeri owes RM 10 since March.\nAra owes RM 7."),
+        (["Tembusu owes the most:\nRM 59. Seri", "Tembusu owes the most: RM 59. Seri owes RM 10."], "Tembusu owes the most: RM 59. Seri owes RM 10."),
+        (["Tembusu owes the most, RM 59 since the 3rd of May. Seri", "Here is all of it:\nTembusu owes the most, RM 59 since the 3rd of May. Seri owes RM 10."], "Here is all of it:\nTembusu owes the most, RM 59 since the 3rd of May. Seri owes RM 10."),
+        ([HEAD + "| Seri | 10 |\n", HEAD + "| Ara | 7 |\n", "| Mei | 5 |"], HEAD + "| Seri | 10 |\n" + HEAD + "| Ara | 7 |\n| Mei | 5 |"),
+        (["Seri owes RM 10. ", "Seri owes"], "Seri owes RM 10. Seri owes"),
+        (["No. ", "No. 5 is open."], "No. No. 5 is open."),
+        (["1. Seri\n2. Ara\n", "3. Tan\n4. Mei\n", "5. Lim"], "1. Seri\n2. Ara\n3. Tan\n4. Mei\n5. Lim"),
+    ],
+    ids=["its last part again", "a blank for a new line", "a word before it", "a table under its first lines again", "less than all is new", "a few letters are no sign", "a list that goes on"],
+)
+def test_nobody_reads_it_twice_and_nothing_is_lost(parts: list[str], right: str) -> None:
+    cut = cut_off.CutOff()
+    for part in parts[:-1]:
+        assert cut.goes_on(LLMResult(text=part, finish_reason="length"), [])
+    assert cut.whole(LLMResult(text=parts[-1], finish_reason="stop")).text == right
+
+
 @pytest.mark.asyncio
 async def test_a_rest_without_a_word_is_no_rest(rig: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     said, _told = await ask(rig, monkeypatch, LLMResult(text="Tembusu owes the mo", finish_reason="length"), LLMResult(text=" ", finish_reason="stop"))

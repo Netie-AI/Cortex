@@ -9,8 +9,8 @@ SQLite also says which tables a query needs: it is asked to prepare the query, a
 each table it reports missing is loaded.
 
 A column of numbers with a few blanks or dashes is a number column; those cells are
-missing, and the reply says so. Every other column is text, and what SQLite makes of text
-without a word is refused: ``table_text`` says how.
+missing, and the reply says so. Every other column is text. ``table_text`` says what it
+holds, and ``table_check`` refuses what SQLite would make of it without a word.
 
 ``save_as`` writes every row of the result down as a CSV file. A model that typed a table
 of 34 customers again had two of them in the wrong place, and paid for each word of it.
@@ -29,11 +29,12 @@ import time
 from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from CortexOS.crew import table_text
-from CortexOS.crew.table_text import MISSING, NUMBER, Kind, number
+from CortexOS.crew import table_check, table_text
+from CortexOS.crew.table_text import MISSING, NOTHING, NUMBER, Kind, number
 from CortexOS.crew.workspace import CHANGING, TABLE_BYTES, Made, SpaceWorkspace, WorkspaceError
 
 ROW_CAP = 500
@@ -44,6 +45,7 @@ MAX_FILES = 200
 MAX_VALUE_BYTES = 1_000_000
 OUT_CHARS = 7000  # the runtime cuts tool text at 8000; stay under it and say so here
 SCHEMA_CHARS = 1500
+NOTE_CHARS = 2200
 TABLE_SUFFIXES = {".csv", ".tsv"}
 NO_FILES = "there are no CSV files in this workspace"
 
@@ -93,7 +95,7 @@ class _Table:
     path: str
     columns: list[str] = field(default_factory=list)
     types: list[str] = field(default_factory=list)
-    notes: list[str] = field(default_factory=list)
+    notes: list[tuple[str, str]] = field(default_factory=list)  # about which column, and what
     kinds: list[Kind | None] = field(default_factory=list)  # what each column holds; None: nothing
 
     def schema(self) -> str:
@@ -112,6 +114,7 @@ def decode(data: bytes) -> str:
 
 def read_csv(text: str, suffix: str = ".csv") -> tuple[list[str], list[list[str]]]:
     """Header and rows, all the same width. Extra cells get their own column. The mark of ``safe_cell`` is taken off."""
+    text = table_text.as_seen(text)
     first = text.lstrip().split("\n", 1)[0]
     delimiter = "\t" if suffix == ".tsv" else max(",;\t", key=first.count)
     try:
@@ -193,57 +196,68 @@ def file_names(tables: list[_Table]) -> dict[str, _Table]:
     return {name: t for name, t in out.items() if name not in twice}
 
 
-def _read(ws: SpaceWorkspace, table: _Table) -> list[list[Any]]:
-    """Fill in the table's columns, types and notes. Returns its values by column."""
+def _read(ws: SpaceWorkspace, table: _Table, codes: Iterable[str] = ()) -> list[list[Any]]:
+    """Fill in the table's columns, types and notes. Returns its values by column. ``codes``: columns that are held beside codes, and are no numbers then."""
     path = ws.resolve(table.path)
     columns, rows = read_csv(decode(path.read_bytes()), path.suffix.lower())
     if not columns:
         raise TableCalcError(f"{table.path} is empty")
     table.columns, table.types, table.notes, table.kinds = columns, [], [], []
     parsed: list[list[Any]] = []
-    blanks: list[str] = []
+    last: list[tuple[str, str]] = []
+
+    def nothing(cell: str, signs: re.Pattern[str]) -> bool:
+        return (len(cell) < 6 or not cell[0].isalnum()) and signs.fullmatch(cell) is not None
+
     for i, column in enumerate(columns):
         cells = [r[i].strip() for r in rows]
-        numbers = [number(c) if c else None for c in cells]
+        if not all(map(str.isascii, cells)):
+            cells = [table_text.with_minus(c) for c in cells]
+        name, where = f'"{column}"', f'"{column}" in {table.name}'
         filled = [c for c in cells if c]
-        good = sum(1 for v in numbers if v is not None)
-        odd = [c for c in filled if number(c) is None]
-        if good and 3 * len(odd) <= len(filled) and all(MISSING.fullmatch(c) for c in odd):
+        numbers = [number(c) if c and not c[0].isalpha() else None for c in cells]
+        good = [c for c, v in zip(cells, numbers, strict=True) if v is not None]
+        odd = [c for c, v in zip(cells, numbers, strict=True) if c and v is None]
+        texts = list(dict.fromkeys(good))
+        points = table_text.thousands(texts)
+        if good and name not in codes and 3 * len(odd) <= len(filled) and all(nothing(c, MISSING) for c in odd) and points != "some" and not table_text.numbered(texts):
             table.types.append("REAL")
-            table.kinds.append(replace(NUMBER, where=f'"{column}" in {table.name}', texts=[c for c, v in zip(cells, numbers, strict=True) if v is not None] if good <= table_text.MANY else ()))
+            table.kinds.append(replace(NUMBER, sql=name, table=table.name, blank=len(cells) - len(good), filled=len(good), texts=texts if len(texts) <= table_text.MANY else ()))
             parsed.append(numbers)
-            if missing := len(cells) - good:
+            if missing := len(cells) - len(good):
                 like = f", for example {odd[0][:40]!r}" if odd else ""
-                (table.notes if odd else blanks).append(
-                    f'"{column}" in {table.name}: {missing} of {len(cells)} cells hold no number{like}. They '
-                    f'count as missing, not 0, and sort lowest: add WHERE "{column}" IS NOT NULL to rank from the bottom'
-                )
+                (table.notes if odd else last).append((column, f"{where}: {missing} of {len(cells)} cells hold no number{like}. They count as missing, not 0, and sort lowest: add WHERE {name} IS NOT NULL to rank from the bottom"))
+            if points:
+                eg = max(good, key=len)
+                table.notes.append((column, f"{where}: each has three digits behind its point. {eg!r} is read as {number(eg):.15g}, not as {eg.replace('.', ',')}"))
             continue
-        words = [c for c in filled if not MISSING.fullmatch(c)]
-        kind = table_text.kind_of(column, table.name, words)
+        words = [c for c in filled if not nothing(c, MISSING)]
+        kind, none = table_text.kind_of(name, table.name, words, codes=name in codes), MISSING
+        if (kind is None or kind.wordy) and len(more := [c for c in filled if not nothing(c, NOTHING)]) > len(words):
+            kind, none = table_text.kind_of(name, table.name, more), NOTHING
+        values = [None if not c or nothing(c, none) else c for c in cells]
+        blank = values.count(None)
+        kind = replace(kind or replace(NUMBER, sql=name, table=table.name), blank=blank, filled=len(cells) - blank)  # an empty column may be one of numbers
         table.types.append("TEXT")
         table.kinds.append(kind)
-        # A dash among amounts or days is a cell without one. Among words it is a word.
-        none = len(words) < len(filled) and (kind is None or kind.what in {"amounts", "days"} or all(map(table_text.ISO.fullmatch, words)))
-        parsed.append([c if c and not (none and MISSING.fullmatch(c)) else None for c in cells])
-        if good:
-            table.notes.append(
-                f'"{column}" in {table.name} is text: {len(odd)} of {len(filled)} values are '
-                f"not plain numbers, for example {odd[0][:40]!r}"
-            )
-        elif none and words:
-            table.notes.append(f'"{column}" in {table.name}: {len(filled) - len(words)} of {len(cells)} cells hold none of it, for example {next(c for c in filled if MISSING.fullmatch(c))!r}. They count as missing')
-        if kind and kind.what in {"amounts", "days"}:
-            table.notes.append(kind.say)
-        if kind and not kind.sure and kind.what != "days" and (two := table_text.alike(kind)):
-            table.notes.append(two)
-    table.notes += blanks
+        parsed.append(values)
+        if not kind.sure and (two := table_text.alike(kind)):
+            table.notes.append((column, two))
+        if good and odd:
+            table.notes.append((column, f"{where} is text: {len(odd)} of {len(filled)} values are not plain numbers, for example {odd[0][:40]!r}"))
+        elif good and kind.what == "codes":
+            table.notes += [(column, f"{where} holds the numbers of items, where 1.10 is not 1.1. If they are amounts, use CAST({name} AS REAL)")] if kind.items and (name in codes or any(table_text.written(number(t)) != t for t in texts)) else []
+        if blank > len(cells) - len(filled):
+            table.notes.append((column, f"{where}: {blank} of {len(cells)} cells hold none of it, for example {next(c for c in filled if nothing(c, none))!r}. They count as missing"))
+        if kind.what in {"amounts", "days"}:
+            table.notes.append((column, kind.say))
+    table.notes += last
     return parsed
 
 
 def _load(conn: sqlite3.Connection, table: _Table, values: list[list[Any]]) -> None:
     ddl = ", ".join(
-        f'"{c}" {t}' + (" COLLATE by_steps" if k and k.what == "codes" else "")
+        f'"{c}" {t}' + (" COLLATE by_steps" if k and (k.what == "codes" or k.steps) else "")
         for c, t, k in zip(table.columns, table.types, table.kinds, strict=True)
     )
     conn.execute(f'CREATE TABLE "{table.name}" ({ddl})')
@@ -253,21 +267,21 @@ def _load(conn: sqlite3.Connection, table: _Table, values: list[list[Any]]) -> N
 
 
 def _strict_aggregate(kind: str, problems: list[str]) -> type:
-    """SUM/AVG/TOTAL that refuse text. SQLite would count 'RM 1,200' as 0."""
+    """SUM/AVG/TOTAL that refuse text, where SQLite would count 'RM 1,200' as 0. And they add as people do: 0.7 and 0.1 are 0.8, so what is paid is paid."""
 
     class Aggregate:
         def __init__(self) -> None:
-            self.total = 0.0
+            self.total = Decimal(0)
             self.count = 0
 
-        def _value(self, value: Any) -> float | None:
+        def _value(self, value: Any) -> Decimal | None:
             if value is None or isinstance(value, str) and not value.strip():
                 return None
             found = number(value) if isinstance(value, str) else value
-            if not isinstance(found, (int, float)):
+            if not isinstance(found, (int, float)) or not math.isfinite(found):
                 problems.append(table_text.clean_first(kind.upper(), str(value)))
                 raise ValueError(problems[-1])
-            return float(found)
+            return Decimal(found if isinstance(found, int) else f"{found:.15g}")
 
         def step(self, value: Any) -> None:
             found = self._value(value)
@@ -283,10 +297,10 @@ def _strict_aggregate(kind: str, problems: list[str]) -> type:
 
         def value(self) -> float | None:
             if kind == "total":
-                return self.total
+                return float(self.total)
             if not self.count:
                 return None
-            return self.total / self.count if kind == "avg" else self.total
+            return float(self.total / self.count if kind == "avg" else self.total)
 
         finalize = value
 
@@ -428,7 +442,7 @@ def _schema_text(tables: list[_Table]) -> str:
 def run(ws: SpaceWorkspace, sql: str, save: Callable[[str], str] | None = None, *, time_limit_s: float = TIME_LIMIT_S) -> str:
     """Run one SELECT. Always returns text the agent can read; refusals start DENIED. ``save`` gets every row as CSV and says what became of it."""
     try:
-        return _run(ws, (sql or "").strip(), time_limit_s, save)
+        return _run(ws, table_text.as_seen(sql or "").strip(), time_limit_s, save)
     except OSError as exc:
         return f"DENIED: {no_path(exc)}"
     except (sqlite3.Error, sqlite3.Warning, ValueError) as exc:
@@ -453,7 +467,7 @@ def _list(ws: SpaceWorkspace, tables: list[_Table]) -> str:
             notes.append(f"note: {table.name} [{table.path}] cannot be used: {exc}")
             continue
         fine.append(table)
-        notes += [f"note: {n}" for n in table.notes]
+        notes += [f"note: {n}" for _, n in table.notes]
     return "\n".join([_schema_text(fine), *notes[:10]])
 
 
@@ -465,9 +479,10 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float, save: Callable[[str]
         return _list(ws, tables)
     by_name, also = {t.name: t for t in tables}, file_names(tables)
     wanted: list[_Table] = []
-    named: dict[str, table_text.Named] = {}
+    called: dict[str, _Table] = {}
     problems: list[str] = []
     told: list[str] = []
+    shown: list[set[str] | None] = []
     size = 0
     loading, deadline = False, math.inf
     strict = table_text.casts(sql)
@@ -476,8 +491,26 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float, save: Callable[[str]
     def authorize(*asked: Any) -> int:
         return sqlite3.SQLITE_OK if loading else _authorize(*asked)
 
+    def ask(query: str) -> list[Any] | None:
+        """What the check wants to know from the tables themselves. It may not take long, and nobody hears of it when it does."""
+        nonlocal deadline
+        before, began = deadline, time.monotonic()
+        deadline = began + time_limit_s / 5
+        try:
+            return conn.execute(table_text.casts(query)).fetchmany(SAVE_ROWS)
+        except (sqlite3.Error, sqlite3.Warning):
+            problems.clear()
+            return None
+        finally:
+            deadline = before + time.monotonic() - began
+
+    def load(table: _Table, codes: Iterable[str] = ()) -> None:
+        conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, room)
+        _load(conn, table, _read(ws, table, codes))
+        conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_VALUE_BYTES)
+
+    room = conn.getlimit(sqlite3.SQLITE_LIMIT_LENGTH)
     try:
-        room = conn.getlimit(sqlite3.SQLITE_LIMIT_LENGTH)
         for kind in ("sum", "avg", "total"):
             conn.create_window_function(kind, 1, _strict_aggregate(kind, problems))
         for name, does in table_text.functions(problems, MAX_VALUE_BYTES).items():
@@ -490,10 +523,10 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float, save: Callable[[str]
             while True:
                 deadline = time.monotonic() + time_limit_s
                 try:
-                    cursor = conn.execute(strict)
+                    conn.execute(f"EXPLAIN {strict}").close()
                     break
                 except sqlite3.OperationalError as exc:
-                    # Nothing has run yet: SQLite names the first table it does not have.
+                    # Nothing runs yet: SQLite names the first table it does not have.
                     miss = re.fullmatch(r"no such table: (?:main\.)?(.+)", str(exc), re.DOTALL | re.IGNORECASE)
                     asked = miss.group(1).lower() if miss else ""
                     known = also.pop(asked, None) if asked not in by_name else None
@@ -505,19 +538,33 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float, save: Callable[[str]
                     size += ws.resolve(table.path).stat().st_size
                     if size > MAX_LOAD_BYTES:
                         raise _too_big(tables)
-                    conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, room)
-                    _load(conn, table, _read(ws, table))
-                    conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_VALUE_BYTES)
+                    load(table)
                     wanted.append(table)
-                    named[table.name] = list(zip((c.lower() for c in table.columns), table.kinds, strict=True))
+                    called[table.name] = table
                 if known is not None:  # the name of its file: a second name for the same table
                     conn.execute('CREATE VIEW "{}" AS SELECT * FROM "{}"'.format(asked.replace('"', '""'), known.name))
-                    named[asked] = list(zip((c.lower() for c in known.columns), known.kinds, strict=True))
+                    called[asked] = known
                 loading = False
+            codes: set[tuple[str, str]] = set()
+            while True:
+                named = {name: list(zip((c.lower() for c in t.columns), t.kinds, strict=True)) for name, t in called.items()}
+                try:
+                    if why := table_check.refused(sql, named, told, ask, shown):
+                        raise TableCalcError(why)
+                    break
+                except table_check.AsText as beside:
+                    found = (beside.kind.table, beside.kind.sql)
+                    if found in codes:
+                        raise TableCalcError(f"{beside} is held beside codes, and holds numbers") from None
+                    codes.add(found)
+                    loading, deadline = True, math.inf
+                    conn.execute(f'DROP TABLE "{found[0]}"')
+                    load(called[found[0]], [column for name, column in codes if name == found[0]])
+                    loading = False
+            deadline = time.monotonic() + time_limit_s
+            cursor = conn.execute(strict)
             if cursor.description is None:
                 raise TableCalcError("only one SELECT statement is allowed")
-            if why := table_text.refused(sql, named, told):
-                raise TableCalcError(why)
             if isinstance(save, Keeper):
                 save.reads = {t.path for t in wanted}
                 if why := save.why_not():
@@ -538,9 +585,9 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float, save: Callable[[str]
     finally:
         conn.close()
 
-    notes = [f"note: {n}" for n in (*told[:4], *(n for t in wanted for n in t.notes))][:10]
-
-    top = _schema_text(wanted) + ("\n" + "\n".join(notes)[:SCHEMA_CHARS] if notes else "")
+    used = shown[0] if shown else None
+    notes = [f"note: {n}" for n in dict.fromkeys((*told[:6], *(n for t in wanted for c, n in t.notes if used is None or c.lower() in used)))][:10]
+    top = _schema_text(wanted) + ("\n" + "\n".join(notes)[:NOTE_CHARS] if notes else "")
     more = len(rows) > ROW_CAP
     body, shown = _line(columns)[:SCHEMA_CHARS], 0
     for row in rows[:ROW_CAP]:

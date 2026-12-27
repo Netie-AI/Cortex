@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 import sqlglot
 
-from CortexOS.crew import table_calc, table_text
+from CortexOS.crew import table_calc, table_check, table_text
 from CortexOS.crew.workspace import SpaceWorkspace, workspace_for
 
 Ask = Callable[..., str]
@@ -71,7 +71,7 @@ NUM = "CAST(REPLACE(\"paid\", 'RM', '') AS REAL)"
 )
 def test_the_text_is_refused_and_its_number_is_right(ask: Ask, sql: str, right: list[list[str]]) -> None:
     said = ask(sql.format(*["paid"] * 2), p=PAID)
-    assert said.startswith("DENIED") and NUM in said, said
+    assert said.startswith("DENIED") and "'RM', '') AS REAL)" in said, said
     assert rows(ask(sql.format(*[NUM] * 2))) == right
 
 
@@ -133,10 +133,10 @@ def test_an_amount_is_looked_for_as_a_number(ask: Ask, asked: str) -> None:
     assert ask("SELECT COUNT(*) FROM t WHERE paid = 'RM 1,200.00'", t=TWICE).startswith("DENIED: "), "and here only one of two"
 
 
-@pytest.mark.parametrize("asked", ["= '5/12/2026'", "IN ('5 Dec 2026')", "<> '2026-12-05'", "IS '05/12/26'"])
-def test_a_day_is_looked_for_as_a_day(ask: Ask, asked: str) -> None:
+@pytest.mark.parametrize(("asked", "way"), [("= '5/12/2026'", """"day" = '05/12/2026'"""), ("IN ('5 Dec 2026')", 'dmy("day")'), ("<> '2026-12-05'", 'dmy("day")'), ("IS '05/12/26'", 'dmy("day")')])
+def test_a_day_is_looked_for_as_a_day(ask: Ask, asked: str, way: str) -> None:
     said = ask(f"SELECT who FROM t WHERE day {asked}", t=ONCE)
-    assert said.startswith("DENIED: ") and 'dmy("day")' in said
+    assert said.startswith("DENIED: ") and way in said
     assert rows(ask("SELECT COUNT(*) FROM t WHERE dmy(day) = '2026-12-05'")) == [["2"]]
     assert rows(ask("SELECT COUNT(*) FROM t WHERE day = '05/12/2026'")) == [["2"]]
     assert ask("SELECT COUNT(*) FROM t WHERE day = '05/12/2026'", t=TWICE).startswith("DENIED: ")
@@ -164,14 +164,14 @@ LIMITS = [["who", "limit"], ["Seri Melur Sdn Bhd", 5], ["TEMBUSU", 7]]
         ("SELECT SUM(owed) FROM t WHERE status <> 'paid'", "IN ('paid', 'Paid')", "SELECT SUM(owed) FROM t WHERE status NOT IN ('paid', 'Paid')", "26"),
         ("SELECT SUM(CASE WHEN 'paid' = status THEN 0 ELSE owed END) FROM t", "IN ('paid', 'Paid')", "SELECT SUM(CASE WHEN status IN ('Paid', 'paid') THEN 0 ELSE owed END) FROM t", "26"),
         ("SELECT SUM(CASE status WHEN 'open' THEN 0 WHEN 'paid' THEN 1 END) FROM t", "'Paid'", "SELECT SUM(CASE status WHEN 'open' THEN 0 WHEN 'paid' THEN 1 WHEN 'Paid' THEN 1 END) FROM t", "2"),
-        ("SELECT SUM(owed) FROM t WHERE who = 'seri melur sdn bhd'", "'SERI MELUR SDN. BHD.'", "SELECT SUM(owed) FROM t WHERE LOWER(REPLACE(who, '.', '')) = 'seri melur sdn bhd'", "30"),
+        ("SELECT SUM(owed) FROM t WHERE who = 'seri melur sdn bhd'", "'SERI MELUR SDN. BHD.'", "SELECT SUM(owed) FROM t WHERE same(who) = same('seri melur sdn bhd')", "30"),
         ("SELECT SUM(owed) FROM t WHERE who = 'tembusu'", "but 'Tembusu' does", "SELECT SUM(owed) FROM t WHERE who = 'Tembusu'", "26"),
-        ("SELECT SUM(owed) FROM t WHERE who = 'Seri Melur Sdn Bhd'", "CAST(who AS TEXT)", "SELECT SUM(owed) FROM t WHERE CAST(who AS TEXT) = 'Seri Melur Sdn Bhd'", "10"),
-        ("SELECT COUNT(*) FROM t JOIN u ON t.who = u.who", "LOWER(REPLACE(x, '.', ''))", "SELECT COUNT(*) FROM t JOIN u ON LOWER(REPLACE(t.who, '.', '')) = LOWER(REPLACE(u.who, '.', ''))", "4"),
-        ("SELECT COUNT(*) FROM t JOIN u USING (who)", "LOWER(REPLACE(x, '.', ''))", "SELECT COUNT(*) FROM t JOIN u ON CAST(t.who AS TEXT) = u.who", "1"),
-        ("SELECT COUNT(*) FROM u WHERE who NOT IN (SELECT who FROM t WHERE owed > 20)", "to take them as one", "SELECT COUNT(*) FROM u WHERE LOWER(who) NOT IN (SELECT LOWER(who) FROM t WHERE owed > 20)", "1"),
-        ("SELECT COUNT(*) FROM u WHERE NOT EXISTS (SELECT 1 FROM t WHERE t.who = u.who)", "to take them as one", "SELECT COUNT(*) FROM u WHERE NOT EXISTS (SELECT 1 FROM t WHERE LOWER(t.who) = LOWER(u.who))", "0"),
-        ("SELECT COUNT(*) FROM (SELECT who FROM u EXCEPT SELECT who FROM t)", "to take them as one", "SELECT COUNT(*) FROM (SELECT LOWER(who) FROM u EXCEPT SELECT LOWER(who) FROM t)", "0"),
+        ("SELECT SUM(owed) FROM t WHERE who = 'Seri Melur Sdn Bhd'", "CAST(\"who\" AS TEXT)", "SELECT SUM(owed) FROM t WHERE CAST(\"who\" AS TEXT) = 'Seri Melur Sdn Bhd'", "10"),
+        ("SELECT COUNT(*) FROM t JOIN u ON t.who = u.who", "same(x)", "SELECT COUNT(*) FROM t JOIN u ON same(t.who) = same(u.who)", "4"),
+        ("SELECT COUNT(*) FROM t JOIN u USING (who)", "CAST(x AS TEXT)", "SELECT COUNT(*) FROM t JOIN u ON CAST(t.who AS TEXT) = u.who", "1"),
+        ("SELECT COUNT(*) FROM u WHERE who NOT IN (SELECT who FROM t WHERE owed > 20)", "to take them as one", "SELECT COUNT(*) FROM u WHERE same(who) NOT IN (SELECT same(who) FROM t WHERE owed > 20)", "1"),
+        ("SELECT COUNT(*) FROM u WHERE NOT EXISTS (SELECT 1 FROM t WHERE t.who = u.who)", "to take them as one", "SELECT COUNT(*) FROM u WHERE NOT EXISTS (SELECT 1 FROM t WHERE same(t.who) = same(u.who))", "0"),
+        ("SELECT COUNT(*) FROM (SELECT who FROM u EXCEPT SELECT who FROM t)", "to take them as one", "SELECT COUNT(*) FROM (SELECT same(who) FROM u EXCEPT SELECT same(who) FROM t)", "0"),
         ("SELECT SUM(owed) FROM t WHERE due = '5/12/2026'", "2026-12-05", "SELECT SUM(owed) FROM t WHERE due = '2026-12-05'", "10"),
     ],
 )
@@ -190,15 +190,14 @@ def test_who_is_asked_for_and_is_not_there_is_not_there(ask: Ask) -> None:
 
 def test_names_that_look_like_one_are_said_so(ask: Ask) -> None:
     said = ask("SELECT who, SUM(owed) o FROM t GROUP BY who ORDER BY o DESC LIMIT 1", t=MESSY)
-    assert rows(said) == [["Tembusu", "26"]] and "'SERI MELUR SDN. BHD.' and 'Seri Melur Sdn Bhd' look like one" in said and """GROUP BY LOWER(REPLACE("who", '.', ''))""" in said
-    assert rows(ask("""SELECT MIN(who), SUM(owed) o FROM t GROUP BY LOWER(REPLACE("who", '.', '')) ORDER BY o DESC LIMIT 1""")) == [["SERI MELUR SDN. BHD.", "30"]]
+    assert rows(said) == [["Tembusu", "26"]] and "'SERI MELUR SDN. BHD.' and 'Seri Melur Sdn Bhd' look like one" in said and 'GROUP BY same("who")' in said
+    assert rows(ask('SELECT MIN(who), SUM(owed) o FROM t GROUP BY same("who") ORDER BY o DESC LIMIT 1')) == [["SERI MELUR SDN. BHD.", "30"]]
 
 
-def test_no_way_is_named_that_would_make_two_things_one(ask: Ask) -> None:
+def test_two_things_are_never_made_one(ask: Ask) -> None:
     said = ask("SELECT what, COUNT(*) FROM t GROUP BY what", t=[["what"], ["KS-1"], ["KS 1"], ["soon"], ["Unit 1-12"], ["Unit 11-2"]])
-    assert "'KS 1' and 'KS-1' look like one" in said and "LOWER(" not in said, "without its dashes Unit 1-12 is Unit 11-2"
-    said = ask("SELECT what, COUNT(*) FROM t GROUP BY what", t=[["what"], ["KS-1"], ["KS 1"], ["soon"], ["Unit 1-12"]])
-    assert """GROUP BY LOWER(REPLACE(REPLACE("what", ' ', ''), '-', ''))""" in said
+    assert "'KS 1' and 'KS-1' look like one" in said and 'GROUP BY same("what")' in said
+    assert rows(ask("SELECT MIN(what), COUNT(*) FROM t GROUP BY same(what) ORDER BY 1")) == [["KS 1", "2"], ["Unit 1-12", "1"], ["Unit 11-2", "1"], ["soon", "1"]], "without its dash Unit 1-12 is Unit 11-2"
 
 
 @pytest.mark.parametrize("two", [("A", "A+"), ("A", "A-"), ("1-12", "11-2"), ("KS-1", "KS-10"), ("C", "C#"), ("+60 12", "60 12"), ("Ara", "Arah"), ("吉隆", "吉隆坡"), ("1.5 L", "15 L")])
@@ -219,7 +218,7 @@ def test_what_a_join_leaves_out_is_said(ask: Ask) -> None:
         assert "leaves them out" not in ask(all_there)
 
 
-@pytest.mark.parametrize(("sql", "right"), [("SELECT COUNT(*) FROM t JOIN u ON t.no = u.no", "2"), ("SELECT COUNT(*) FROM t WHERE no IN (SELECT no FROM u)", "2"), ("SELECT COUNT(*) FROM (SELECT no FROM t EXCEPT SELECT no FROM u)", ""), ("SELECT COUNT(DISTINCT no) FROM (SELECT no FROM t UNION ALL SELECT no FROM u)", "")])
+@pytest.mark.parametrize(("sql", "right"), [("SELECT COUNT(*) FROM t JOIN u ON t.no = u.no", "2"), ("SELECT COUNT(*) FROM t WHERE no IN (SELECT no FROM u)", "2"), ("SELECT COUNT(*) FROM (SELECT no FROM t EXCEPT SELECT no FROM u)", ""), ("SELECT COUNT(DISTINCT same(no)) FROM (SELECT no FROM t UNION ALL SELECT no FROM u)", "3")])
 def test_a_code_that_is_a_number_in_the_other_table(ask: Ask, sql: str, right: str) -> None:
     """Excel took the noughts away in one of two files. SQLite reads 00123 beside 123 as a number, but not in EXCEPT and not in GROUP BY."""
     for third in ("A7", "soon"):
@@ -227,6 +226,7 @@ def test_a_code_that_is_a_number_in_the_other_table(ask: Ask, sql: str, right: s
         assert rows(said) == [[right]] if right else said.startswith("DENIED: ")
     if not right:
         assert not ask(sql, t=[["no"], ["00124"], ["901"], ["soon"]]).startswith("DENIED"), "nothing here is in both"
+        assert "'00123' and '123' look like one" in ask("SELECT COUNT(DISTINCT no) FROM (SELECT no FROM t UNION ALL SELECT no FROM u)", t=[["no"], ["00123"], ["900"], ["A7"]])
 
 
 @pytest.mark.parametrize("sql", ["SELECT COUNT(*) FROM t JOIN u ON t.paid = u.paid", "SELECT COUNT(*) FROM t JOIN u USING (paid)", "SELECT COUNT(*) FROM t WHERE paid IN (SELECT paid FROM u)"])
@@ -317,8 +317,9 @@ def test_days_as_people_write_them(ask: Ask, days: list[str], use: str) -> None:
 def test_a_day_that_cannot_be_read_is_said_and_never_left_out(ask: Ask) -> None:
     table = {"inv": "who;due\nSeri;05/12/2026\nTembusu;31/01/2026\n"}
     for sql in ("SELECT who FROM inv WHERE julianday(due) < 9e9", "SELECT date(due) FROM inv", "SELECT strftime('%Y', due) FROM inv"):
-        assert "cannot read '05/12/2026'" in ask(sql, **table)
-    assert "31/01/2026" in ask('SELECT mdy("due") FROM inv')
+        assert ask(sql, **table).startswith("DENIED: ") and 'use dmy("due")' in ask(sql)
+    assert "date cannot read 'soon'" in ask("SELECT date(REPLACE(due, 'x', 'soon')) FROM inv", inv="who;due\nSeri;x\n"), "what nobody saw before is said when it is met"
+    assert "31/01/2026" in ask('SELECT mdy("due") FROM inv', **table)
     both = ask("SELECT MAX(due) FROM inv", inv="who;due\nSeri;05/12/2026\nTembusu;01/06/2026\n")
     assert 'dmy("due") if the day comes first or mdy("due") if the month comes first' in both
     missing = ask("SELECT COUNT(due), MAX(due), SUM(due >= '2026-07-01') FROM inv", inv="who;due\nSeri;2026-07-15\nAra;N/A\nMei;TBC\nTembusu;2026-03-01\n")
@@ -341,14 +342,14 @@ def test_codes_go_by_their_number_or_are_refused(ask: Ask) -> None:
         "SELECT MAX(week, 'W3') FROM c", "SELECT week FROM c ORDER BY week COLLATE NOCASE",
     ):  # fmt: skip
         said = ask(sql)
-        assert said.startswith("DENIED") and use in said, (sql, said)
+        assert said.startswith("DENIED") and "'W', '') AS INTEGER)" in said, (sql, said)
     assert rows(ask(f"SELECT who, MAX({use}) AS week FROM c GROUP BY who ORDER BY week DESC")) == [["Tembusu", "10"], ["Seri", "9"], ["Ara", "2"]]
 
 
 @pytest.mark.parametrize(
     "sql",
     [
-        "SELECT who FROM c WHERE invoice > 'KS-9'", "SELECT who FROM c WHERE invoice >= 'KS-012'", "SELECT who FROM c GROUP BY who HAVING MIN(invoice) < 'KS-1000'",
+        "SELECT who FROM c GROUP BY who HAVING MIN(invoice) < 'KS-1000'", "SELECT who FROM c WHERE invoice > 'RM 9.00'", "SELECT who FROM c WHERE invoice > 'KS 9'",
         "SELECT who FROM d WHERE due >= '2026-7-1'", "SELECT who FROM d WHERE due < '01/07/2026'", "SELECT who FROM d WHERE due BETWEEN '2026-01-01' AND '2026-9-30'",
         "SELECT who FROM c WHERE week = 9", "SELECT who FROM c WHERE invoice IN (11, 12)", "SELECT who FROM d WHERE due <> 2026", "SELECT who FROM c WHERE 9 = week",
         "SELECT invoice + 0 FROM c", "SELECT who FROM c WHERE invoice > 100", "SELECT due - 1 FROM d", "SELECT c.who FROM c, d WHERE c.qty > d.due", "SELECT AVG(who * 1.0) FROM c",
@@ -357,6 +358,17 @@ def test_codes_go_by_their_number_or_are_refused(ask: Ask) -> None:
 def test_text_is_compared_with_a_text_of_its_form_and_never_with_a_number(ask: Ask, sql: str) -> None:
     said = ask(sql, c=CODES, d="who;due\nSeri;2026-07-15\nAra;2026-03-01\n")
     assert said.startswith("DENIED") and ("is text" in said or "compared as text" in said or "holds codes" in said), said
+
+
+def test_a_code_is_ranked_by_the_number_in_it_also_beside_a_shorter_one(ask: Ask, monkeypatch: pytest.MonkeyPatch) -> None:
+    """KS-00011 comes after KS-9. By letters it does not, and in a long table there is only that."""
+    t = [["no"], ["KS-00011"], ["KS-00012"], ["KS-00140"]]
+    assert rows(ask("SELECT COUNT(*) FROM t WHERE no > 'KS-9'", t=t)) == [["3"]] and rows(ask("SELECT COUNT(*) FROM t WHERE 'KS-100' > no")) == [["2"]]
+    said = ask("SELECT COUNT(*) FROM t WHERE no >= 'KS-012'")
+    assert rows(said) == [["1"]] and "'KS-012' and 'KS-00012' in \"no\" in t look like one, but are two in a range" in said
+    monkeypatch.setattr(table_text, "ROWS_IN_STEPS", 2)
+    assert "right only with a text of the same form, such as 'KS-00011'" in ask("SELECT COUNT(*) FROM t WHERE no > 'KS-9'")
+    assert rows(ask("SELECT COUNT(*) FROM t WHERE no > 'KS-00011'")) == [["2"]] == rows(ask("SELECT COUNT(*) FROM t WHERE no COLLATE by_steps > 'KS-11'")) == [["2"]]
 
 
 CLEAN = """SELECT customer, COUNT(*) n, ROUND(SUM(balance), 2) owed, MAX(days_late) worst, MIN(due_on) first_due FROM inv WHERE status <> 'paid' GROUP BY customer ORDER BY owed DESC
@@ -400,14 +412,14 @@ def test_what_is_asked_of_clean_tables_is_never_refused(ask: Ask) -> None:
         inv.append([f"KS-{n:05}", dice.choice(names), f"2026-{dice.randint(1, 12):02}-{dice.randint(1, 28):02}", f"{dice.uniform(10, 9000):,.2f}", dice.randint(-20, 200), dice.choice(["paid", "open", "part"]), "+60123456789", dice.choice(["", "called", "-", "N/A"]), f"W{dice.randint(1, 52):02}"])
     limits = [["customer", "limit_rm", "since"], *([name, dice.randint(1, 9) * 1000, "2020-01-01"] for name in names)]
     assert ask("SELECT phone FROM inv LIMIT 1", inv=inv, limits=limits).endswith("+60123456789\n"), "a telephone number is no number"
-    named: dict[str, table_text.Named] = {}
+    named: dict[str, table_check.Named] = {}
     ws: SpaceWorkspace = ask.ws  # type: ignore[attr-defined]
     for table in table_calc._tables(ws):
         table_calc._read(ws, table)
         named[table.name] = named[table.path] = list(zip(table.columns, table.kinds, strict=True))
     for sql in CLEAN:
         assert not ask(sql).startswith("DENIED"), (sql, ask(sql))
-        table_text.Check(named).query(sqlglot.parse_one(sql, read="sqlite"), {}, None)
+        table_check.Check(named).query(sqlglot.parse_one(sql, read="sqlite"), {}, None)
 
 
 @pytest.mark.parametrize(
