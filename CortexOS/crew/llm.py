@@ -121,6 +121,26 @@ def unsigned(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def forms(messages: list[dict[str, Any]], *, goes_on: bool) -> list[list[dict[str, Any]]]:
+    """One conversation in each form that a model may want, the one that most of them take first.
+
+    What one model needs another refuses (HTTP 400), and OpenVault picks the model for each turn and stops at a 400:
+    signatures and the marks for what is to be kept, signatures alone (Google refuses the mark), and neither (Cerebras).
+    ``goes_on``: a next step may come, so all of it is marked to be kept. Anthropic asks a tenth for that in the next step.
+    """
+
+    def unmarked(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [{k: v for k, v in m.items() if k != "cache_control"} for m in rows]
+
+    full = signed(messages, any_model=True)
+    out = [
+        [*full[:-1], {**full[-1], "cache_control": {"type": "ephemeral"}}] if goes_on and full else full,
+        unmarked(full),
+        unmarked(unsigned(messages)),
+    ]
+    return [form for n, form in enumerate(out) if form not in out[:n]]
+
+
 @dataclass(frozen=True)
 class Route:
     """One turn's host. ``connector`` is openvault or litellm; never both."""

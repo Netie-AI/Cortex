@@ -21,7 +21,7 @@ from typing import Any
 
 import httpx
 
-from CortexOS.crew.llm import LLMError, LLMResult, ToolCall, _parse_args, signed, unsigned
+from CortexOS.crew.llm import LLMError, LLMResult, ToolCall, _parse_args, forms
 from CortexOS.integrations import freeroute as core
 from CortexOS.integrations import openvault_client
 
@@ -151,10 +151,11 @@ async def chat(
     }
     task = "crew-act" if tools else "crew-chat"
     # OpenVault picks the model for each turn. After a 400 it does not try the next one, so what one model needs and another
-    # refuses is tried here in both ways.
-    completion = await complete_core(task, signed(messages, any_model=True), **how)
-    if completion.stamp and completion.stamp.status == 400 and any(m.get("tool_calls") for m in messages):
-        completion = await complete_core(task, unsigned(messages), **how)
+    # refuses is tried here, each form once.
+    for form in forms(messages, goes_on=bool(tools)):
+        completion = await complete_core(task, form, **how)
+        if completion.ok or not completion.stamp or completion.stamp.status != 400:
+            break
     if not completion.ok:
         raise LLMError(completion.reason)
     usage = completion.usage

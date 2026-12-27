@@ -38,16 +38,23 @@ def firsts(body: dict[str, Any]) -> list[Any]:
     return [m["tool_calls"][0].get("extra_content") for m in body["messages"] if m.get("tool_calls")]
 
 
+def marked(body: dict[str, Any] | None) -> list[int]:
+    """The places of the messages with a mark: all up to there is to be kept for the next step."""
+    return [n for n, m in enumerate((body or {}).get("messages") or []) if "cache_control" in m]
+
+
 @pytest.fixture()
 def picky(armed_openvault: Any, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    """OpenVault with one model behind it, that is ``gemini`` (no signature, no answer) or ``strict`` (no word it does not know)."""
+    """OpenVault with one model behind it: ``claude`` takes all, ``gemini`` wants its signature, ``google`` wants it and refuses a mark for what is
+    to be kept, and ``strict`` refuses every word that it does not know."""
     from CortexOS.integrations import freeroute, openvault_client
 
     now = SimpleNamespace(model="gemini", vault=armed_openvault)
 
     def send(method: str, path: str, *, body: Any = None, **how: Any) -> Any:
         beside = firsts(body) if path == "/v1/chat/completions" else []
-        if (now.model == "gemini" and None in beside) or (now.model == "strict" and any(beside)):
+        wants = now.model in {"gemini", "google"} and None in beside
+        if wants or (now.model in {"google", "strict"} and marked(body)) or (now.model == "strict" and any(beside)):
             armed_openvault.calls.append({"path": path, "body": dict(body), "headers": {}})
             return REFUSED
         return armed_openvault(method, path, body=body, **how)
@@ -96,8 +103,36 @@ def test_a_model_that_knows_no_signatures_is_asked_without_them(picky: Any) -> N
     assert [firsts(c["body"]) for c in picky.vault.chat_calls] == [[SIGNED], [None]]
 
 
+RULES = {"role": "system", "content": "You help.", "cache_control": {"type": "ephemeral"}}
+OWED = [{"type": "function", "function": {"name": "memory_recall", "description": "notes", "parameters": {"type": "object", "properties": {}}}}]
+
+
+@pytest.mark.parametrize(("model", "marks"), [("claude", [[0, 4]]), ("gemini", [[0, 4]]), ("google", [[0, 4], []]), ("strict", [[0, 4], [], []])])
+def test_each_model_gets_the_form_that_it_takes(picky: Any, model: str, marks: list[list[int]]) -> None:
+    """What stands before the last message costs a tenth in the next step when it is marked (Anthropic). On 27 Dec 2026 a chat with one tool
+    paid all of it again seven times. The way to Google refuses that mark, and Cerebras the signature as well."""
+    picky.model, before = model, [RULES, *talk()]
+    picky.vault.reply("RM 25,770 in all.")
+    assert asyncio.run(openvault.chat(before, tools=OWED, model="auto")).text == "RM 25,770 in all."
+    assert [marked(c["body"]) for c in picky.vault.chat_calls] == marks
+    assert before == [RULES, *talk()], "the conversation itself stays as it is"
+
+
+def test_the_first_step_is_not_lost_to_a_mark_either(picky: Any) -> None:
+    picky.model = "strict"
+    picky.vault.reply("Hello.")
+    assert asyncio.run(openvault.chat([RULES, {"role": "user", "content": "hello"}], tools=OWED, model="auto")).text == "Hello."
+    assert [marked(c["body"]) for c in picky.vault.chat_calls] == [[0, 1], []]
+
+
+def test_what_has_no_next_step_is_not_marked(picky: Any) -> None:
+    picky.vault.reply("A plan.")
+    asyncio.run(openvault.chat([RULES, {"role": "user", "content": "plan it"}], model="auto"))
+    assert [marked(c["body"]) for c in picky.vault.chat_calls] == [[0]]
+
+
 def test_what_is_refused_for_another_reason_is_not_asked_over_and_over(picky: Any) -> None:
-    for conversation, times in (([{"role": "user", "content": "hello"}], 1), (talk(extra_content=SIGNED), 2)):
+    for conversation, times in (([{"role": "user", "content": "hello"}], 1), (talk(extra_content=SIGNED), 2), ([RULES, *talk()], 3)):
         picky.vault.calls.clear()
         for _ in range(3):
             picky.vault.replies.append(REFUSED)
