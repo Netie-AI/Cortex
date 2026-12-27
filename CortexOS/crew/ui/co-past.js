@@ -60,7 +60,7 @@
   let following = 0;
   async function follow() {
     clearTimeout(following); const me = job; if (!me?.id || !["sending", "reading", "ready"].includes(me.phase)) return;
-    try { me.state = await ask(); if (job !== me) return; if (me.state.ready && me.phase !== "ready") { me.phase = "ready"; me.rows = null; } } catch (e) { if (e.status === 404 || e.status === 403) { me.phase = "over"; me.why = e.message; held.set(null); } }
+    try { me.state = await ask(); if (job !== me) return; if (me.state.ready && me.phase !== "ready") { me.phase = "ready"; me.rows = null; } } catch (e) { if (job !== me) return;   /* it was thrown away meanwhile */ if (e.status === 404 || e.status === 403) { me.phase = "over"; me.why = e.message; held.set(null); } }
     paint(); if (me.phase === "reading") following = setTimeout(follow, document.hidden ? 4000 : 600);
   }
   async function takeUp() {   /* the page was loaded again: the look is still there, and this browser has its key */
@@ -74,7 +74,7 @@
 
   /* ---- the look: four piles on a shelf ---- */
   const TRAYS = [["new", "To keep"], ["twice", "Twice, kept once"], ["unread", "Not readable"], ["system", "Not yours"]]; let root = null;
-  function paint() { if (root?.isConnected) { const at = document.activeElement?.dataset?.k, next = drawLook(); root.replaceWith(next); root = next; if (at) root.querySelector(`[data-k="${CSS.escape(at)}"]`)?.focus({ preventScroll: true }); } else if (Co.route().page === PAST && !Co.route().id) Co.redraw(); }
+  function paint() { if (!job) return;   /* thrown away, or kept, while an answer was on its way */ if (root?.isConnected) { const at = document.activeElement?.dataset?.k, next = drawLook(); root.replaceWith(next); root = next; if (at) root.querySelector(`[data-k="${CSS.escape(at)}"]`)?.focus({ preventScroll: true }); } else if (Co.route().page === PAST && !Co.route().id) Co.redraw(); }
   function progress() {
     const s = job.state, zips = s?.of_in_zips || 0, of = Math.max(job.total || 0, s?.files || 0) + zips, done = (s?.read || 0) + (s?.in_zips || 0);
     if (job.phase === "counting") return { text: job.counting ? `Counting the files: ${n_(job.counting)}` : "Counting the files", part: null };
