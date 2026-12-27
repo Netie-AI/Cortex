@@ -1,10 +1,17 @@
 version: 2
 updates:
-  - package-ecosystem: pip
+  # uv.lock is the source of truth. The pip ecosystem rewrote
+  # requirements/image-*.lock.txt by hand and left uv.lock stale, so
+  # check_supply_chain.py rule 5 failed every weekly run. nvidia-* and
+  # cuda-toolkit move only when torch moves.
+  - package-ecosystem: uv
     directory: "/"
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "nvidia-*"
+      - dependency-name: "cuda-toolkit"
   - package-ecosystem: npm
     directory: "/demo/dms-ui"
     schedule:
