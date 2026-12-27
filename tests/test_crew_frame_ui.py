@@ -173,6 +173,18 @@ def test_records_that_come_late_do_not_move_the_line_somebody_went_to(opened: An
     assert page.get_attribute("#finder input", "aria-activedescendant") == page.locator("#finder [aria-selected=true]").get_attribute("id")
 
 
+def test_the_search_does_not_say_nothing_when_it_could_not_look(opened: Any) -> None:
+    """ "Nothing is called ... yet" stood there also when the records were not read at all."""
+    page = opened(jobs=[])
+    page.keyboard.press("Control+k")
+    page.wait_for_selector("#finder[open] input")
+    page.keyboard.type("zzyx")
+    page.wait_for_selector("#finder .finder__note >> text=Nothing is called \"zzyx\" yet.")
+    page.context.route(at("/crew/company/accounts"), lambda r: r.fulfill(status=500, body='{"detail": "broken"}', content_type="application/json"))
+    page.keyboard.type("w")
+    page.wait_for_selector("#finder .finder__note >> text=Some of your records could not be read just now.")
+
+
 def test_the_first_results_stand_within_100_ms_of_the_key(opened: Any) -> None:
     page = opened(jobs=[])
     page.keyboard.press("Control+k")
