@@ -189,7 +189,7 @@ const Co = (() => {
     } else input = h(f.type === "area" ? "textarea" : "input", { id, name: f.name, type: f.type === "area" ? null : f.type || "text", "data-links": f.links, required: f.required, maxlength: f.max || (f.type === "date" ? null : 300), inputmode: f.mode, placeholder: f.placeholder, value: v });
     return h("div", { class: "field" + (f.half ? " field--half" : "") }, h("label", { for: id }, f.label), f.hint && h("small", { class: "mute" }, f.hint), input);
   }
-  /* spec: {title, intro, fields, values, ok, submit, remove} ; submit gets only what the person changed when editing. */
+  /* spec: {title, intro, fields, values, ok, submit, remove, once} ; submit gets only what the person changed when editing. once: somebody waits for the answer, so a form that was shut does not come back. */
   /* The steps of a task as a list to tick. They are kept as lines: "[x] done" and "[ ] still to do". */
   function stepsField(f, value) {
     const list = String(value || "").split("\n").filter((l) => l.trim()).map((l) => { const m = /^\[( |x)\] ?(.*)$/.exec(l); return m ? { done: m[1] === "x", text: m[2] } : { done: false, text: l.trim() }; });
@@ -201,15 +201,17 @@ const Co = (() => {
     draw(); kept.value = value || ""; return h("div", { class: "field" }, h("span", {}, f.label), kept, ul, add);
   }
   function form(spec) {
-    const box = $("coBox"), err = h("p", { class: "err", role: "alert" }), okBtn = h("button", { class: "btn btn--main", type: "submit" }, spec.ok || "Save");
+    const box = $("coBox"), err = h("p", { class: "err", role: "alert" }), okBtn = h("button", { class: "btn btn--main", type: "submit" }, spec.ok || "Save"); let over = false, typed = false;
     const read = () => Object.fromEntries(spec.fields.map((f) => [f.name, String(el.elements[f.name].value).trim()]));
-    const fail = (e) => { if (e.status === 409) err.replaceChildren("Someone changed this while you had it open, so nothing of yours was saved. Copy anything you want to keep, then ", h("button", { type: "button", class: "plain", onclick: () => { box.close(); refresh(); } }, "show the latest"), "."); else err.textContent = (e.status === 0 ? "Not saved. " : "") + e.message; };
+    const fail = (e) => { if (e.status === 409) err.replaceChildren("Someone changed this while you had it open, so nothing of yours was saved. Copy anything you want to keep, then ", h("button", { type: "button", class: "plain", onclick: () => { over = true; box.close(); refresh(); } }, "show the latest"), "."); else err.textContent = (e.status === 0 ? "Not saved. " : "") + e.message; };
     const el = h("form", { method: "dialog", onsubmit: async (e) => {
-      e.preventDefault(); okBtn.disabled = true; err.textContent = "";
-      try { const now = read(), changed = spec.values ? Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== first[k])) : now; const stay = await spec.submit(changed, now); if (stay !== false) { box.close(); await refresh(); } } catch (x) { fail(x); } finally { okBtn.disabled = false; }
-    } }, h("h2", {}, spec.title), spec.intro && h("p", { class: "mute" }, spec.intro), h("div", { class: "fields" }, spec.fields.filter((f) => !f.more).map((f) => field(f, spec.values?.[f.name]))), spec.fields.some((f) => f.more) && h("details", { class: "more-fields", open: !!spec.open }, h("summary", {}, "More"), h("div", { class: "fields" }, spec.fields.filter((f) => f.more).map((f) => f.type === "steps" ? stepsField(f, spec.values?.[f.name]) : field(f, spec.values?.[f.name])))), err,
-      h("div", { class: "box__do" }, spec.remove && btn(spec.remove.text || "Delete", async () => { try { await spec.remove.run(); box.close(); await (spec.remove.after || refresh)(); } catch (x) { fail(x); } }, { class: "btn--bad far" }), btn("Cancel", () => box.close()), okBtn));
-    const first = read(); box.replaceChildren(el); box.showModal(); const start = el.querySelector("input,textarea,select"); start?.focus({ preventScroll: true }); if (start?.select && !spec.values) start.select(); box.scrollTop = 0;
+      e.preventDefault(); okBtn.disabled = true; err.textContent = ""; over = true;
+      try { const now = read(), changed = spec.values ? Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== first[k])) : now; const stay = await spec.submit(changed, now); if (stay !== false) { box.close(); await refresh(); } else if (box.open) over = false; } catch (x) { over = false; fail(x); } finally { okBtn.disabled = false; }
+    }, oninput: () => { typed = true; } }, h("h2", {}, spec.title), spec.intro && h("p", { class: "mute" }, spec.intro), h("div", { class: "fields" }, spec.fields.filter((f) => !f.more).map((f) => field(f, spec.values?.[f.name]))), spec.fields.some((f) => f.more) && h("details", { class: "more-fields", open: !!spec.open }, h("summary", {}, "More"), h("div", { class: "fields" }, spec.fields.filter((f) => f.more).map((f) => f.type === "steps" ? stepsField(f, spec.values?.[f.name]) : field(f, spec.values?.[f.name])))), err,
+      h("div", { class: "box__do" }, spec.remove && btn(spec.remove.text || "Delete", async () => { try { await spec.remove.run(); over = true; box.close(); await (spec.remove.after || refresh)(); } catch (x) { fail(x); } }, { class: "btn--bad far" }), btn("Cancel", () => box.close()), okBtn));
+    /* Shut without being sent, with words in it: Esc, Cancel, or the way back on a phone. It is all still there for whoever did not mean it. */
+    const shut = () => { if (!over && typed && !spec.once && box.firstElementChild === el && JSON.stringify(read()) !== JSON.stringify(first)) said("Not saved", { text: "Go on writing", run: () => { box.replaceChildren(el); show(); } }); }, show = () => { box.showModal(); box.addEventListener("close", shut, { once: true }); };
+    const first = read(); box.replaceChildren(el); show(); const start = el.querySelector("input,textarea,select"); start?.focus({ preventScroll: true }); if (start?.select && !spec.values) start.select(); box.scrollTop = 0;
     return el;
   }
   const orNull = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === "" ? null : v]));

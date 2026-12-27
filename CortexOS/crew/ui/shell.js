@@ -136,7 +136,8 @@ const Look = globalThis.Look = (() => {
   /* ---- sheet and toast ---- */
   function sheet({ title = "", body = [], actions = [], wide, side, onclose } = {}) {
     const el = h("dialog", { class: "box" + (wide ? " box--wide" : "") + (side ? " box--side" : ""), "aria-label": title }, title && h("h2", {}, title), body, actions.length > 0 && h("div", { class: "box__do" }, actions));
-    const close = () => el.close(); el.addEventListener("close", () => { onclose?.(); setTimeout(() => el.remove(), 240); }); el.addEventListener("click", (e) => { if (e.target === el) { const r = el.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close(); } });
+    const close = () => el.close(); el.addEventListener("close", () => { onclose?.(); setTimeout(() => el.remove(), 240); }); let typed = false; el.addEventListener("input", (e) => { typed ||= e.target.matches("textarea, input:not([type=checkbox], [type=radio], [type=range])"); });   /* a press beside it does not throw away what was typed */
+    el.addEventListener("click", (e) => { if (e.target === el && !typed) { const r = el.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close(); } });
     doc.body.append(el); el.showModal(); return { el, close };
   }
   const toast = (text, action) => Co.said(text, action);

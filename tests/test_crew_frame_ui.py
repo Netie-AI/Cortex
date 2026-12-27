@@ -185,6 +185,49 @@ def test_the_search_does_not_say_nothing_when_it_could_not_look(opened: Any) -> 
     page.wait_for_selector("#finder .finder__note >> text=Some of your records could not be read just now.")
 
 
+# ---- what was typed ----
+def test_a_form_shut_by_mistake_can_be_gone_on_with(opened: Any) -> None:
+    """Esc in a form threw away what stood in it, and nothing brought it back."""
+    page = opened("tasks", wait=".page--tasks .head")
+    page.click(".page--tasks .head button:text-is('New task')")
+    page.wait_for_selector("#coBox[open]")
+    page.keyboard.press("Escape")  # nothing was typed, so there is nothing to say
+    page.wait_for_selector("#coBox:not([open])", state="attached")
+    page.wait_for_timeout(200)
+    assert page.locator("#said").is_hidden()
+    page.click(".page--tasks .head button:text-is('New task')")
+    page.wait_for_selector("#coBox[open]")
+    page.keyboard.type("Call the lift company about the noise")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#said >> text=Not saved")
+    page.evaluate("location.hash = '#/customers'")  # also from another page
+    page.wait_for_selector(".page--customers")
+    page.click("#said button:text-is('Go on writing')")
+    page.wait_for_selector("#coBox[open]")
+    assert page.locator("#coBox [name=title]").input_value() == "Call the lift company about the noise"
+    page.click("#coBox button[type=submit]")
+    page.wait_for_selector("#coBox:not([open])", state="attached")
+    page.wait_for_timeout(200)
+    assert "Not saved" not in page.locator("#said").inner_text()  # it was
+    page.evaluate("location.hash = '#/tasks'")
+    page.wait_for_selector(".page--tasks >> text=Call the lift company about the noise")
+
+
+def test_a_press_beside_a_sheet_does_not_throw_away_what_was_typed(opened: Any) -> None:
+    page = opened()
+    page.evaluate("Look.sheet({ title: 'Try', body: Co.h('textarea', { 'aria-label': 'Words' }) })")
+    page.mouse.click(10, 10)
+    page.wait_for_selector("dialog[aria-label=Try][open]", state="detached")  # nothing in it: a press beside it shuts it
+    page.evaluate("Look.sheet({ title: 'Try', body: Co.h('textarea', { 'aria-label': 'Words' }) })")
+    page.locator("dialog[aria-label=Try][open] textarea").click()
+    page.keyboard.type("Half a thought")
+    page.mouse.click(10, 10)
+    page.wait_for_timeout(300)
+    assert page.locator("dialog[aria-label=Try][open] textarea").input_value() == "Half a thought"
+    page.keyboard.press("Escape")
+    page.wait_for_selector("dialog[aria-label=Try][open]", state="detached")
+
+
 def test_the_first_results_stand_within_100_ms_of_the_key(opened: Any) -> None:
     page = opened(jobs=[])
     page.keyboard.press("Control+k")

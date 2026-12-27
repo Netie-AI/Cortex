@@ -44,7 +44,7 @@
   /* Gives the text with its blanks filled in, or null when the person changed their mind. */
   function filled(s) {
     post(`/snippets/${s.id}/used`).catch(() => {}); if (!s.blanks.length) return Promise.resolve(s.text);
-    return new Promise((done) => { let ok = false; const box = $("coBox"); Co.form({ title: ";" + s.name, intro: s.text.length > 240 ? s.text.slice(0, 240) + " ..." : s.text, ok: "Put it in", fields: s.blanks.map((b, i) => ({ name: "b" + i, label: Co.sentence(b), max: 400 })), submit: (f) => { ok = true; done(s.text.replace(/\{([^{}\n]{1,40})\}/g, (all, b) => f["b" + s.blanks.indexOf(b)] || all)); box.close(); return false; } }); box.addEventListener("close", () => { if (!ok) done(null); }, { once: true }); });
+    return new Promise((done) => { let ok = false; const box = $("coBox"); Co.form({ once: true, title: ";" + s.name, intro: s.text.length > 240 ? s.text.slice(0, 240) + " ..." : s.text, ok: "Put it in", fields: s.blanks.map((b, i) => ({ name: "b" + i, label: Co.sentence(b), max: 400 })), submit: (f) => { ok = true; done(s.text.replace(/\{([^{}\n]{1,40})\}/g, (all, b) => f["b" + s.blanks.indexOf(b)] || all)); box.close(); return false; } }); box.addEventListener("close", () => { if (!ok) done(null); }, { once: true }); });
   }
   const pick = (list, q) => { const low = q.toLowerCase(); return list.filter((s) => s.name.toLowerCase().includes(low)).sort((a, b) => b.name.toLowerCase().startsWith(low) - a.name.toLowerCase().startsWith(low)).slice(0, 8); };
   /* ;name in any other field: a message, a mail, a note. The fields say themselves that they take one. */
