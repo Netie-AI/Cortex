@@ -323,6 +323,12 @@ def fit_args(
     return {k: v for k, v in args.items() if k not in extra}, extra
 
 
+def lacks(specs: list[dict[str, Any]], name: str, args: dict[str, Any]) -> list[str]:
+    """The fields that this tool needs and that did not come. An answer that broke off, or was no JSON, arrives without them."""
+    spec = next((s["function"] for s in specs if s["function"]["name"] == name), None)
+    return [k for k in ((spec or {}).get("parameters") or {}).get("required") or [] if k not in args]
+
+
 def fit_commands(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The slash commands a customer may use: an allow list, so a new kind stays hidden."""
     return [r for r in rows if r.get("kind") in CUSTOMER_COMMANDS] if customer_mode() else rows

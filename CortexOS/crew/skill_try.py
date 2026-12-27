@@ -559,7 +559,9 @@ class Try:
         if name == "ask_business":
             if self.space_id and not companies.is_open(self.crew.store, self.space_id):
                 return f"DENIED: {companies.NOT_YOURS}"
-            return await asyncio.to_thread(business_ask.run, str(args.get("question") or ""))
+            name_it = str(args.get("save_as") or "").strip()
+            save = (lambda table: self.ws.write(name_it, table)) if name_it.lower().endswith(".csv") else None
+            return await asyncio.to_thread(business_ask.run, str(args.get("question") or ""), save)
         if name == "web_fetch":
             from CortexOS.crew import harness
 

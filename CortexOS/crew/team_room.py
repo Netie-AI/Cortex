@@ -282,6 +282,9 @@ def _made(msg: dict[str, Any]) -> dict[str, str] | None:
     if tool in {"ws_write", "ws_edit"} and text.startswith("wrote "):
         path = str(args.get("path") or "").strip().replace("\\", "/").lstrip("/")
         return {"name": _file_name(path), "path": path} if path else None
+    if tool == "ask_business" and "\n(wrote " in text:  # its rows, saved by code
+        path = str(args.get("save_as") or "").strip().replace("\\", "/").lstrip("/")
+        return {"name": _file_name(path), "path": path} if path else None
     if tool in {"make_deck", "make_workbook", "draft_email"} and (hit := _MADE_LINK.match(text)):
         return {"name": _file_name(hit.group(1)), "url": hit.group(2)}
     return None

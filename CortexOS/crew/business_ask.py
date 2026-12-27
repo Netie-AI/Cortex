@@ -46,11 +46,16 @@ SPEC: dict[str, Any] = {
             "from the live database with the company's own definitions, so use it before "
             "guessing or asking the person for a file. One question for each call. Quote its "
             "figures exactly and tell the person which date or period they are for. If it says it cannot answer, say that. If it starts with NO ANSWER "
-            "YET, it is asking back: nothing in it is a result, so ask the person which they mean."
+            "YET, it is asking back: nothing in it is a result, so ask the person which they mean. "
+            "When you need the rows for a file, or to work something out from many of them, give save_as: "
+            "every row is then saved in your files exactly as it is. Never type rows again."
         ),
         "parameters": {
             "type": "object",
-            "properties": {"question": {"type": "string"}},
+            "properties": {
+                "question": {"type": "string"},
+                "save_as": {"type": "string", "description": "file name for all rows of the answer, ends in .csv"},
+            },
             "required": ["question"],
         },
     },
@@ -71,17 +76,35 @@ def configured() -> bool:
     return bool(os.environ.get("CREW_DMS_URL", "").strip() and os.environ.get("CREW_DMS_SPACE", "").strip())
 
 
-def _table(rows: list[Any]) -> str:
-    kept = [r for r in rows if isinstance(r, dict)][:MAX_ROWS]
-    if not kept:
-        return ""
-    columns = list(dict.fromkeys(k for r in kept for k in r))
+def _csv(rows: list[dict[str, Any]]) -> str:
+    columns = list(dict.fromkeys(k for r in rows for k in r))
     buf = io.StringIO()
     out = csv.writer(buf, lineterminator="\n")
     out.writerow(columns)
-    out.writerows([r.get(c, "") for c in columns] for r in kept)
+    out.writerows([r.get(c, "") for c in columns] for r in rows)
+    return buf.getvalue()
+
+
+def _table(rows: list[dict[str, Any]]) -> str:
+    if not rows:
+        return ""
     note = f"rows (first {MAX_ROWS} of {len(rows)}):" if len(rows) > MAX_ROWS else "rows:"
-    return f"\n\n{note}\n{buf.getvalue()}"
+    return f"\n\n{note}\n{_csv(rows[:MAX_ROWS])}"
+
+
+def _saved(got: dict[str, Any], rows: list[dict[str, Any]], save: Callable[[str], str]) -> str:
+    """Every row, written down by code. DMS says how many there are when it does not send them all."""
+    if not rows:
+        return "(nothing was saved: this answer has no rows)"
+    try:
+        done = save(_csv(rows))
+    except (OSError, ValueError) as exc:
+        return f"(not saved: {exc})"
+    counts = [v.get("value") for v in got.get("values") or [] if isinstance(v, dict) and v.get("label") == "row_count"]
+    most = max((int(c) for c in counts if isinstance(c, (int, float))), default=0)
+    if most > len(rows):
+        return f"({done}: only the first {len(rows)} of {most} rows. Ask for the rest in parts)"
+    return f"({done}: all {len(rows)} rows)"
 
 
 def reply(question: str, space: str = "") -> dict[str, Any] | str:
@@ -121,7 +144,8 @@ def reply(question: str, space: str = "") -> dict[str, Any] | str:
     return got
 
 
-def run(question: str) -> str:
+def run(question: str, save: Callable[[str], str] | None = None) -> str:
+    """The answer in words, with its first rows. ``save`` gets all of them as CSV and says what became of it."""
     got = reply(question)
     if isinstance(got, str):
         return got
@@ -133,8 +157,10 @@ def run(question: str) -> str:
         return f"NO ANSWER YET: {answer}"[:OUT_CHARS]
     if isinstance(got.get("as_of"), str) and got["as_of"].strip():
         answer += f"\n(data as of {got['as_of'].strip()[:40]})"
-    rows = got.get("rows")
-    said = answer + (_table(rows) if isinstance(rows, list) else "")
+    rows = [r for r in got["rows"] if isinstance(r, dict)] if isinstance(got.get("rows"), list) else []
+    if save is not None:
+        answer += "\n" + _saved(got, rows, save)
+    said = answer + _table(rows)
     said = said if len(said) <= OUT_CHARS else said[:OUT_CHARS] + "\n(cut here: ask for less)"
     for heard in list(HEARD):
         try:

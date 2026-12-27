@@ -80,6 +80,15 @@ BUSY_WAITS_S = (5.0, 15.0)
 #: A turn with no words and no tool call is asked once more, and after that said, never posted empty.
 BLANK_AGAIN = "[your last reply was empty: answer the person now, or use a tool]"
 BLANK_SAID = "The model did not give an answer. Please ask again."
+#: An answer that ended at its length limit is not finished: half a sentence is no answer, and half a call for a tool is not run.
+CUT_WORDS = "[your answer was cut off at its length limit. Go on exactly where it stopped, also in the middle of a word, and repeat nothing]"
+CUT_BLANK = "[your answer was cut off at its length limit before it said a word. Answer now, shorter, or use a tool]"
+CUT_CALL = (
+    "NOT RUN: your answer was cut off at its length limit while you wrote this, so nothing was done. Write less at once. Never type rows of data: "
+    "a tool that has them saves them (save_as), and table_calc works with the file. A long text goes in parts: write the first part, then "
+    "put the next part after its last line with ws_edit."
+)
+CUT_MOST = 4
 #: What one tool result may put in front of the model.
 RESULT_CHARS = 8000
 
@@ -1787,6 +1796,8 @@ class CrewRuntime:
         before: list[str] = []  # its report, when a question or other mail came before it could end with it
         ended = ""
         blank_asked = False
+        cut: list[str] = []  # the parts of an answer that was cut off at its length limit
+        cuts = 0
         upstream = model
 
         def say(words: str) -> None:
@@ -1892,6 +1903,22 @@ class CrewRuntime:
                     completion_tokens=len(result.text or "") // 4 + 1,
                 )
             self._bump_stats(ctx, result, row["id"])
+
+            if result.finish_reason == "length" and cuts < CUT_MOST:
+                cuts += 1
+                log.warning("crew: an answer was cut off at its length limit")
+                if result.tool_calls:
+                    cut.clear()
+                    messages += [llm_mod.said(result), *({"role": "tool", "tool_call_id": tc.id, "content": CUT_CALL} for tc in result.tool_calls)]
+                elif result.text:
+                    cut.append(result.text)
+                    messages += [{"role": "assistant", "content": result.text}, {"role": "user", "content": CUT_WORDS}]
+                else:
+                    messages.append({"role": "user", "content": CUT_BLANK})
+                continue
+            if cut and not result.tool_calls:
+                result = replace(result, text="".join(cut) + result.text)
+            cut.clear()
 
             if result.tool_calls:
                 self._set_status(row["id"], life.STATUS_ACTIVE)
@@ -2029,9 +2056,11 @@ class CrewRuntime:
         """
         finished: str | None = None
         for tc in calls:
-            note = ""
+            note, lacks = "", []
             if bots.customer_mode():
-                args, extra = bots.fit_args(self._toolspecs(is_manager, row), tc.name, tc.args)
+                specs = self._toolspecs(is_manager, row)
+                lacks = bots.lacks(specs, tc.name, tc.args)
+                args, extra = bots.fit_args(specs, tc.name, tc.args)
                 if extra:
                     tc = ToolCall(id=tc.id, name=tc.name, args=args)
                     names = ", ".join(repr(str(k)[:40]) for k in extra[:10])
@@ -2041,7 +2070,10 @@ class CrewRuntime:
             if bots.customer_mode():
                 self.bus.emit(ctx.space_id, "agent", {"agent": self.store.get_agent(row["id"]) or row})
             try:
-                outcome = await self._once(ctx, row, tc, is_manager=is_manager)
+                if lacks:
+                    outcome = f"NOT RUN: {', '.join(lacks)} is missing, so nothing was done. Call it again with everything it needs."
+                else:
+                    outcome = await self._once(ctx, row, tc, is_manager=is_manager)
             except _AgentFinished as done:
                 finished = done.summary
                 outcome = "finished"
@@ -3007,7 +3039,9 @@ class CrewRuntime:
             if not companies.is_open(self.store, ctx.space_id):
                 text = f"DENIED: {companies.NOT_YOURS}"
             else:
-                text = await asyncio.to_thread(business_ask.run, str(args.get("question") or ""))
+                name_it = str(args.get("save_as") or "").strip()
+                save = self._keeper(ctx, row, name_it, is_manager=is_manager) if name_it else None
+                text = await asyncio.to_thread(business_ask.run, str(args.get("question") or ""), save)
             self._persist_tool(ctx, row, name, args, text)
             return text
 
@@ -3401,6 +3435,22 @@ class CrewRuntime:
             if waiting:
                 self._set_status(row["id"], prev or life.STATUS_ACTIVE)
         return got
+
+    def _keeper(self, ctx: RunContext, row: dict[str, Any], name: str, *, is_manager: bool) -> Callable[[str], str]:
+        """Writes a table that code made into the files of this helper, by the same rules as ``ws_write``."""
+        from CortexOS.crew import workspace as ws_mod
+
+        folder = self._workspace_for(ctx, row, is_manager=is_manager)
+        taken = self._claim_file(ctx.space_id, row["id"], name) if not self._own_desk(ctx, row) else ""
+
+        def keep(table: str) -> str:
+            if not name.lower().endswith(".csv"):
+                raise ws_mod.WorkspaceError("save_as is a file name that ends in .csv")
+            if taken:
+                raise ws_mod.WorkspaceError(f"{taken} is writing this file now. Use another file name.")
+            return str(folder.write(name, table))
+
+        return keep
 
     def _claim_file(self, space_id: str, agent_id: str, path: str) -> str:
         """Take a file for this agent. Returns the name of the running helper that has it."""

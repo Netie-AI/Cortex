@@ -167,7 +167,7 @@ async def chat(
     return LLMResult(
         text=completion.text,
         tool_calls=_tools_from_choice(message),
-        finish_reason="tool_calls" if message.get("tool_calls") else "stop",
+        finish_reason=completion.finish_reason or ("tool_calls" if message.get("tool_calls") else "stop"),
         prompt_tokens=usage.get("prompt_tokens"),
         completion_tokens=usage.get("completion_tokens"),
         cost_usd=cost_usd,

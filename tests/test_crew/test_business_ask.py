@@ -58,6 +58,51 @@ def test_a_cut_list_says_so(dms) -> None:
     assert "first 100 of 101" in business_ask.run("list")
 
 
+def test_every_row_is_saved_by_code(dms) -> None:
+    """A helper typed 143 invoices into a file by hand. The answer of the model was cut off in the middle, four times."""
+    kept: list[str] = []
+
+    def save(table: str) -> str:
+        kept.append(table)
+        return "wrote owed.csv (9 bytes)"
+
+    dms[0]["body"] = {"text": "All.", "rows": [{"n": i, "who": f"Kedai {i}, KL"} for i in range(143)]}
+    out = business_ask.run("list", save)
+    assert out.startswith("All.\n(wrote owed.csv (9 bytes): all 143 rows)\n\nrows (first 100 of 143):\nn,who\n")
+    assert kept[0].splitlines()[0] == "n,who" and kept[0].splitlines()[-1] == '142,"Kedai 142, KL"' and len(kept[0].splitlines()) == 144
+
+    dms[0]["body"]["values"] = [{"id": "v_count", "label": "row_count", "value": 2000.0}]
+    assert "only the first 143 of 2000 rows" in business_ask.run("list", save)
+    dms[0]["body"] = {"text": "RM 5.", "rows": []}
+    assert business_ask.run("owed?", save) == "RM 5.\n(nothing was saved: this answer has no rows)"
+    dms[0]["body"] = {"text": "Which do you mean?", "badge": "reconfirm", "rows": [{"x": 7}]}
+    assert business_ask.run("q", save).startswith("NO ANSWER YET") and len(kept) == 2
+
+
+@pytest.mark.asyncio
+async def test_the_rows_are_a_file_of_the_helper(rig, dms, monkeypatch: pytest.MonkeyPatch) -> None:
+    from CortexOS.crew import team_room
+    from CortexOS.crew.workspace import workspace_for
+
+    dms[0]["body"] = {"text": "Two.", "rows": [{"customer": "Tembusu", "owed": 59848.26}, {"customer": "Seri", "owed": 9450}]}
+    monkeypatch.setenv("CREW_AUDIENCE", "customer")
+    space = rig.store.create_space("Sales")["id"]
+    rig.llm.manager += [
+        LLMResult(tool_calls=[ToolCall(id="1", name="ask_business", args={"question": "who owes?", "save_as": "owed.csv"})]),
+        LLMResult(tool_calls=[ToolCall(id="2", name="ask_business", args={"question": "who owes?", "save_as": "../owed.csv"})]),
+        LLMResult(tool_calls=[ToolCall(id="3", name="ask_business", args={"question": "who owes?", "save_as": "owed.md"})]),
+        LLMResult(text="It is in owed.csv."),
+    ]
+    await rig.runtime.on_user_message(space, "who owes us?")
+    await wait_run_done(rig.runtime, space)
+    folder = workspace_for(rig.settings.data_dir, space).root
+    assert (folder / "owed.csv").read_text("utf-8") == "customer,owed\nTembusu,59848.26\nSeri,9450\n"
+    assert [p.name for p in folder.rglob("*") if p.is_file()] == ["owed.csv"]
+    said = [m["content"] for m in rig.llm.calls[-1]["messages"] if m["role"] == "tool"]
+    assert "(wrote owed.csv" in said[0] and "(not saved:" in said[1] and "ends in .csv" in said[2]
+    assert team_room.files_made(rig.store, space, 0) == ["owed.csv"]
+
+
 @pytest.mark.parametrize(
     ("body", "code", "says"),
     [

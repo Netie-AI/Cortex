@@ -48,6 +48,11 @@ PATH_FREEROUTE = "freeroute"
 PATH_DIRECT = "direct"
 
 
+#: The longest answer that is asked for, in tokens: about 6,000 words or a table of 300 rows. At a usual speed that takes 100 of
+#: the 180 seconds that one call has. What is longer is cut off there, and the runtime goes on from that place.
+OUT_TOKENS = 8192
+
+
 class LLMError(RuntimeError):
     pass
 
@@ -464,7 +469,7 @@ async def chat(
     *,
     tools: list[dict[str, Any]] | None = None,
     api_base: str | None = None,
-    max_tokens: int = 4096,
+    max_tokens: int = OUT_TOKENS,
     timeout: int = 180,
     stream_cb: Callable[[str], Awaitable[None]] | None = None,
     tool: str = "",
