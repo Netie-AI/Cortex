@@ -3,7 +3,7 @@
    (see h), never as markup. Each page lives in its own co-<name>.js and registers itself here. */
 const Co = (() => {
   const $ = (id) => document.getElementById(id);
-  const pages = {};
+  const pages = Object.create(null);   /* no name is a page before somebody says so: a plain object has a "constructor" */
 
   /* ---- building the page ---- */
   function h(tag, props, ...kids) {
@@ -391,10 +391,12 @@ const Co = (() => {
   const WORDS = 'textarea[data-k], input[data-k]:not([type="search"], [type="checkbox"], [type="radio"], [type="date"], [type="number"], [type="range"], [type="file"], [type="password"])', wrote = new WeakSet();
   const put = (box, words) => { box.value = words; box.dispatchEvent(new Event("input")); };
   function sent(box) {
-    const words = box.value, key = box.dataset.k; put(box, "");
-    return () => { const now = box.isConnected || !key ? box : document.querySelector(`[data-k="${CSS.escape(key)}"]`); if (now && !now.value) { put(now, words); wrote.add(now); } };
+    const words = box.value, key = box.dataset.k; put(box, ""); noted(box);
+    return () => { const now = box.isConnected || !key ? box : document.querySelector(`[data-k="${CSS.escape(key)}"]`); if (now && !now.value) { put(now, words); wrote.add(now); noted(now); } };
   }
-  document.addEventListener("input", (e) => { if (e.target.matches?.(WORDS)) wrote.add(e.target); });
+  /* keeps(key): a box whose words stand there again when somebody looked something up on another page, or had put the app away. What was sent is forgotten. */
+  const keeps = (key) => ({ "data-stay": key, value: Co.say?.Drafts.get("box/" + key) || "" }), noted = (box) => { if (box.dataset?.stay) Co.say?.Drafts.set("box/" + box.dataset.stay, box.value); };
+  document.addEventListener("input", (e) => { if (e.target.matches?.(WORDS)) wrote.add(e.target); noted(e.target); });
   function handOn(from, to) {
     for (const old of from.querySelectorAll(WORDS)) {
       const now = old.value && wrote.has(old) && to.querySelector(`[data-k="${CSS.escape(old.dataset.k)}"]`);
@@ -562,7 +564,7 @@ const Co = (() => {
   }
   /* A list under what is typed that a late answer draws again: whoever had gone down to a line still stands on it, or on the first when it is gone. */
   const stays = (was, at, now, key) => { const k = at > 0 && was[at] ? key(was[at]) : ""; return !k ? 0 : now[at] && key(now[at]) === k ? at : Math.max(0, now.findIndex((x) => key(x) === k)); };
-  return { myNetie, known: known_, details, h, add, svg, btn, link, api, ifOpen, later, follow, stays, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, address, from, sent, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
+  return { myNetie, known: known_, details, h, add, svg, btn, link, api, ifOpen, later, follow, stays, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, address, from, sent, keeps, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
     set today(fn) { today = fn; }, set owners(v) { lastOwners = v; }, find: () => {} };
 })();
 addEventListener("DOMContentLoaded", () => Co.start());

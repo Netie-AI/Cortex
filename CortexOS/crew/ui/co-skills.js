@@ -87,8 +87,8 @@
   let draft = null;
   const keepDraft = (d) => { draft = d; if (Co.route().page === "skills" && Co.route().id === "new") Co.redraw(); else Co.go("skills/new"); };
   function sayIt() {
-    const text = h("textarea", { class: "input", rows: 3, maxlength: 1000, "data-k": "sk-say", "aria-label": "What should be done, and how you like it", placeholder: "Compare supplier prices each month, in one table, and tell me who is cheapest and why" }), go = h("button", { type: "submit", class: "btn btn--main" }, "Write the page");
-    return h("form", { class: "sk-say", onsubmit: (e) => { e.preventDefault(); if (text.value.trim().length < 8) { text.focus(); return; } go.disabled = true; go.textContent = "Writing"; Co.act(async () => keepDraft({ ...(await post("/write", { sentence: text.value })), from: "sentence" })).finally(() => { go.disabled = false; go.textContent = "Write the page"; }); } }, text, go);
+    const text = h("textarea", { class: "input", rows: 3, maxlength: 1000, "data-k": "sk-say", ...Co.keeps("skill"), "aria-label": "What should be done, and how you like it", placeholder: "Compare supplier prices each month, in one table, and tell me who is cheapest and why" }), go = h("button", { type: "submit", class: "btn btn--main" }, "Write the page");
+    return h("form", { class: "sk-say", onsubmit: (e) => { e.preventDefault(); if (text.value.trim().length < 8) { text.focus(); return; } go.disabled = true; go.textContent = "Writing"; Co.act(async () => { const got = await post("/write", { sentence: text.value }); Co.sent(text); keepDraft({ ...got, from: "sentence" }); }).finally(() => { go.disabled = false; go.textContent = "Write the page"; }); } }, text, go);
   }
   async function bring(files) {
     files = [...files]; if (!files.length) return; let got;

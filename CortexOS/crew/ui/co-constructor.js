@@ -152,7 +152,7 @@
     seen = null; focus = ""; words = ""; page_ = h("div", { class: "cr-page" });
     const room = document.getElementById("page").clientWidth - 64 - (innerWidth >= SHEET ? 340 : 0); across = fits(Math.max(LIST, room - 40));
     M = await api("/constructor" + Co.qs({ across, quick: true })); const names = M.things.filter((t) => t.use), f = M.figures.find((x) => x.use && x.by.length && (x.name + thing(x.by.at(-1)).name).length < 36), hint = f ? `Show me ${f.name} for each ${thing(f.by.at(-1)).name}, largest first` : names.length && names[0].name.length < 36 ? `Every Monday at 8:00, list every ${names[0].name}` : "Every Friday, look at late jobs and write one line to each customer";
-    const box = M.can_change && F().sayBox({ big: true, label: "Say what should happen", hint, ok: "Draw it", go: async (text) => open(await F().asked("/say", { say: text }, "/constructor")) });
+    const box = M.can_change && F().sayBox({ stay: "picture", big: true, label: "Say what should happen", hint, ok: "Draw it", go: async (text) => open(await F().asked("/say", { say: text }, "/constructor")) });
     Co.add(el, [Co.head("Constructor", "", link("All flows", "#/flows", "btn")), box, page_]); body(); after(() => page_?.isConnected || el.contains(page_), body);
   }
 
