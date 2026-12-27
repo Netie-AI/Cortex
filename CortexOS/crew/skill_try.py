@@ -528,10 +528,14 @@ class Try:
         self.look = await look_again(self.crew.runtime._llm, self.parts, str(self.example["ask"]), self.seen.all, result, name, job)
         self.tokens += self.look.pop("tokens", 0)
 
+    def _keeper(self, args: Mapping[str, Any]) -> Callable[[str], str] | None:
+        name = str(args.get("save_as") or "").strip()
+        return (lambda table: self.ws.write(name, table)) if name.lower().endswith(".csv") else None
+
     def _own_folder(self, name: str, args: Mapping[str, Any]) -> str:
         try:
             if name == "table_calc":
-                return table_calc.run(self.ws, str(args.get("sql") or ""))
+                return table_calc.run(self.ws, str(args.get("sql") or ""), save=self._keeper(args))
             if name == "ws_ls":
                 return self.ws.ls(str(args.get("path") or "."))
             if name == "ws_read":
@@ -559,9 +563,7 @@ class Try:
         if name == "ask_business":
             if self.space_id and not companies.is_open(self.crew.store, self.space_id):
                 return f"DENIED: {companies.NOT_YOURS}"
-            name_it = str(args.get("save_as") or "").strip()
-            save = (lambda table: self.ws.write(name_it, table)) if name_it.lower().endswith(".csv") else None
-            return await asyncio.to_thread(business_ask.run, str(args.get("question") or ""), save)
+            return await asyncio.to_thread(business_ask.run, str(args.get("question") or ""), self._keeper(args))
         if name == "web_fetch":
             from CortexOS.crew import harness
 

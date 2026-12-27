@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import json
+import random
+import re
 import sqlite3
+from collections import Counter
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from CortexOS.crew import table_calc
+from CortexOS.crew import bots, business_ask, helper_chat, table_calc, team_room
+from CortexOS.crew.llm import LLMResult, ToolCall
 from CortexOS.crew.workspace import SpaceWorkspace, workspace_for
+from tests.test_crew.conftest import wait_run_done
 
 
 @pytest.fixture()
@@ -235,12 +242,152 @@ def test_a_mixed_column_can_still_be_read_and_cleaned(ws: SpaceWorkspace, sql: s
     assert _body(table_calc.run(ws, sql)) == body
 
 
-def test_amounts_with_a_unit_are_not_ranked_as_words(ws: SpaceWorkspace) -> None:
-    ws.write("rm.csv", "item,amount\na,RM 900\nb,RM 1000\n")
-    assert table_calc.run(ws, "SELECT item FROM rm ORDER BY amount DESC").startswith("DENIED")
+@pytest.mark.parametrize(
+    "cells",
+    ["RM 900,RM 80,RM 1000", "S$900,S$80,S$1000", "USD900,usd 80,USD 1000.00", "-RM 80,RM -900,RM 5", "$-300,$5,$-20", "9%,-3%,12.5%", "(900),(1000),(80)"],
+)
+def test_amounts_with_one_unit_are_ranked_as_numbers_and_never_as_words(ws: SpaceWorkspace, cells: str) -> None:
+    three = cells.split(",")
+    worth = {c: float(re.sub(r"[^\d.-]", "", c.replace("(", "-"))) for c in three}
+    ws.write("rm.csv", "amount,n\n" + "".join(f"{c},{i}\n" for i, c in enumerate(three)))
+    right = sorted(three, key=worth.__getitem__)
+    assert _body(table_calc.run(ws, "SELECT amount FROM rm ORDER BY amount")).splitlines()[1:] == right
+    assert _body(table_calc.run(ws, "SELECT MAX(amount) t, MIN(amount) b FROM rm")).splitlines()[1] == f"{right[-1]},{right[0]}"
+
+
+@pytest.mark.parametrize("cells", ["RM 5,USD 3", "RM 5,3", "5 kg,300 g,7,8", "RM 5,TBC", "RM-300,RM-20", '"1.200,50","900,00"', "(5),3"])
+def test_what_has_not_one_unit_is_not_ranked(ws: SpaceWorkspace, cells: str) -> None:
+    ws.write("u.csv", "x,n\n" + "".join(f"{c},1\n" for c in re.findall(r'"[^"]*"|[^,]+', cells)))
+    for sql in ("SELECT x FROM u ORDER BY x", "SELECT MAX(x) FROM u", "SELECT MIN(x, '4') FROM u", "SELECT a.x FROM u a JOIN u b ON a.x < b.x"):
+        assert table_calc.run(ws, sql).startswith("DENIED"), sql
+
+
+CODES = (
+    "invoice,quarter,week,bin,due,owed\nKS-00039,Q4,W10,A10,2026-12-01,900\nKS-00011,Q2,W9,A2,2026-05-01,80\n"
+    "INV-10,Q3,W1,B1,2026-08-01,70\nINV-9,Q1,W2,A2,2026-01-01,10\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("sql", "body"),
+    [
+        ("SELECT invoice FROM c ORDER BY invoice", "invoice\nINV-9\nINV-10\nKS-00011\nKS-00039"),
+        ("SELECT quarter, SUM(owed) s FROM c GROUP BY quarter ORDER BY quarter", "quarter,s\nQ1,10\nQ2,80\nQ3,70\nQ4,900"),
+        ("SELECT week FROM c ORDER BY week", "week\nW1\nW2\nW9\nW10"),
+        ("SELECT DISTINCT bin FROM c ORDER BY bin DESC", "bin\nB1\nA10\nA2"),
+        ("SELECT MAX(invoice) i, MIN(week) w FROM c", "i,w\nKS-00039,W1"),
+        ("SELECT COUNT(*) n, COUNT(DISTINCT invoice) i, SUM(owed) s, MIN(due) a, MAX(due) b FROM c", "n,i,s,a,b\n4,4,1060,2026-01-01,2026-12-01"),
+        ("SELECT quarter FROM c WHERE quarter > 'Q2' ORDER BY owed", "quarter\nQ3\nQ4"),
+    ],
+)
+def test_a_code_is_no_amount(ws: SpaceWorkspace, sql: str, body: str) -> None:
+    """On 27 Dec 2026 a checker asked for the count of the invoice numbers and the first due day, and was refused for 'KS-00011'."""
+    ws.write("c.csv", CODES)
+    assert _body(table_calc.run(ws, sql)) == body
+
+
+DUE = 'item,amount,due\nTiles,900,2026-01-02\nGrout,"RM 1,200",2026-01-01\nTape,80,2026-01-03\nSand,80,2026-01-05\n'
+
+
+@pytest.mark.parametrize(
+    ("sql", "body"),
+    [
+        ("SELECT COUNT(DISTINCT amount) n, MIN(due) a FROM d", "n,a\n3,2026-01-01"),
+        ("SELECT amount, COUNT(*) n FROM d GROUP BY amount ORDER BY MIN(due)", 'amount,n\n"RM 1,200",1\n900,1\n80,2'),
+        ("SELECT DISTINCT amount AS worth FROM d WHERE due < '2026-01-03' ORDER BY due DESC", 'worth\n900\n"RM 1,200"'),
+    ],
+)
+def test_only_the_column_that_is_ranked_has_to_be_clean(ws: SpaceWorkspace, sql: str, body: str) -> None:
+    ws.write("d.csv", DUE)
+    assert _body(table_calc.run(ws, sql)) == body
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "WITH t(a, b) AS (SELECT amount, due FROM d) SELECT b FROM t ORDER BY a",
+        "SELECT amount AS x FROM d UNION SELECT item FROM d ORDER BY x",
+        "SELECT due, amount FROM d UNION ALL SELECT due, amount FROM d ORDER BY 2",
+        "SELECT b FROM (SELECT a AS b FROM (SELECT amount AS a FROM d)) ORDER BY b",
+        "SELECT MAX(amount, '5') FROM d",
+        "SELECT due FROM d ORDER BY (SELECT amount FROM d LIMIT 1), amount",
+    ],
+)
+def test_another_name_does_not_hide_what_is_ranked(ws: SpaceWorkspace, sql: str) -> None:
+    ws.write("d.csv", DUE)
+    out = table_calc.run(ws, sql)
+    assert out.startswith("DENIED") and "RM 1,200" in out, out
+
+
+def test_each_value_is_one_group(ws: SpaceWorkspace) -> None:
+    """10 is more than 9, "9" is after "5x" and "5x" is after "10": in such a circle one value came back as two groups."""
+    kinds = ["10", "9", "5x", "RM 7", "RM-7", "Q3", "tbc", "(4)", "100", "8%", "Q" + "9" * 5000]
+    cells = random.Random(27).choices(kinds, k=2000)
+    ws.write("g.csv", "x\n" + "\n".join(cells) + "\n", most=10_000_000)
+    got = _body(table_calc.run(ws, "SELECT x, COUNT(*) n FROM g GROUP BY x")).splitlines()[1:]
+    assert sorted(got) == sorted(f"{k},{n}" for k, n in Counter(cells).items())
+    assert _body(table_calc.run(ws, "SELECT COUNT(DISTINCT x) n FROM g")) == f"n\n{len(kinds)}"
 
 
 def test_codes_and_words_still_sort(ws: SpaceWorkspace) -> None:
     ws.write("c.csv", "code,town\n00123,Ipoh\n10045,Bidor\n900,Kampar\n")
     assert _body(table_calc.run(ws, "SELECT code FROM c ORDER BY code")) == "code\n00123\n10045\n900"
     assert _body(table_calc.run(ws, "SELECT MAX(town) t FROM c")) == "t\nKampar"
+
+
+def test_every_row_is_saved_by_code(ws: SpaceWorkspace) -> None:
+    """On 27 Dec 2026 a helper typed a table of 34 customers after it had worked it out, and put two of them in the wrong place."""
+    ws.write("big.csv", "who,owed\n" + "".join(f'"Shop {n}, KL",{n * 1.1:.2f}\n' for n in range(1, 801)))
+    out = table_calc.run(ws, "SELECT ROW_NUMBER() OVER (ORDER BY owed DESC) AS place, who, owed FROM big ORDER BY owed DESC", save=lambda t: ws.write("rank.csv", t))
+    rows = ws.resolve("rank.csv").read_text("utf-8").splitlines()
+    assert len(rows) == 801 and rows[:2] == ["place,who,owed", '1,"Shop 800, KL",880'] and rows[-1] == '800,"Shop 1, KL",1.1'
+    assert f"\n(wrote rank.csv ({ws.resolve('rank.csv').stat().st_size} bytes): all 800 rows)\n" in out and "truncated: true" in out and "in the SELECT instead" not in out
+    assert _body(table_calc.run(ws, "SELECT COUNT(*) n, MAX(place) m FROM rank")) == "n,m\n800,800"
+
+
+def test_what_is_refused_or_too_long_leaves_no_file(ws: SpaceWorkspace, monkeypatch: pytest.MonkeyPatch) -> None:
+    ws.write("m.csv", MIXED)
+    kept: list[str] = []
+    save = lambda table: kept.append(table) or "wrote x"  # noqa: E731
+    for sql in ("SELECT item FROM m ORDER BY amount", "SELECT SUM(amount) FROM m", "SELECT nothing FROM m", "DELETE FROM m", "SELECT amount + 0 FROM m"):
+        assert table_calc.run(ws, sql, save=save).startswith("DENIED"), sql
+    monkeypatch.setattr(table_calc, "SAVE_ROWS", 3)
+    out = table_calc.run(ws, "SELECT item FROM m", save=save)
+    assert out.startswith("DENIED") and "nothing was saved" in out and kept == []
+    assert "all 3 rows" in table_calc.run(ws, "SELECT item FROM m LIMIT 3", save=save) and kept == ["item\nTiles\nGrout\nTape\n"]
+
+
+@pytest.mark.asyncio
+async def test_a_helper_saves_what_it_worked_out(rig: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CREW_AUDIENCE", "customer")
+    space = rig.store.create_space("Sales")["id"]
+    folder = workspace_for(rig.settings.data_dir, space)
+    folder.write("owed.csv", "who,owed\nSeri,10\nTembusu,59\n")
+    calls = [
+        {"sql": "SELECT who FROM owed ORDER BY owed DESC", "save_as": "first.csv"},
+        {"sql": "SELECT who FROM owed", "save_as": "../out.csv"},
+        {"sql": "SELECT who FROM owed", "save_as": "first.md"},
+        {"sql": "SELECT who FROM owed"},
+    ]
+    rig.llm.manager += [LLMResult(tool_calls=[ToolCall(id=str(n), name="table_calc", args=a) for n, a in enumerate(calls)]), LLMResult(text="Saved.")]
+    await rig.runtime.on_user_message(space, "who first?")
+    await wait_run_done(rig.runtime, space)
+    assert sorted(p.name for p in folder.root.rglob("*") if p.is_file()) == ["first.csv", "owed.csv"]
+    assert (folder.root / "first.csv").read_text("utf-8") == "who\nTembusu\nSeri\n"
+    told = [m["content"] for m in rig.llm.calls[-1]["messages"] if m["role"] == "tool"]
+    assert "(wrote first.csv (17 bytes): all 2 rows)" in told[0] and "escapes" in told[1] and "ends in .csv" in told[2] and "wrote" not in told[3]
+    assert [t.startswith("DENIED") for t in told] == [False, True, True, False]
+    assert team_room.files_made(rig.store, space, 0) == ["first.csv"]
+    row = next(m for m in rig.store.list_messages(space) if m["role"] == "tool")
+    assert helper_chat.did("table_calc", row["meta"]["args"], row["content"]) == {"text": "Saved first.csv", "ok": True, "main": True, "why": ""}
+
+
+def test_who_may_not_write_is_not_offered_to_save(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CREW_AUDIENCE", "customer")
+    write = {"type": "function", "function": {"name": "ws_write", "parameters": {"properties": {}}}}
+    offered = [table_calc.SPEC, business_ask.SPEC]
+    for specs in (bots.fit_saving(offered), bots.fit_saving([write, *offered], {"ws_write"})):
+        assert "save_as" not in json.dumps(specs)
+        assert bots.fit_args(specs, "table_calc", {"sql": "x", "save_as": "y.csv"}) == ({"sql": "x"}, ["save_as"])
+    assert bots.fit_saving([write, *offered]) == [write, *offered]
+    assert all("save_as" in s["function"]["parameters"]["properties"] for s in offered)

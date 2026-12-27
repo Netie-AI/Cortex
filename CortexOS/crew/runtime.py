@@ -2711,10 +2711,10 @@ class CrewRuntime:
         if not bots.customer_mode():
             return fitted
         if row is not None and (led := self._led_in(str(row.get("space_id") or ""))) is not None:
-            return led.fit(fitted, row)
+            return bots.fit_saving(led.fit(fitted, row), denied or ())
         from CortexOS.crew import skills_store
 
-        return skills_store.fit_specs(fitted, row, is_manager) if skills_store.serves(self.store) else fitted
+        return bots.fit_saving(skills_store.fit_specs(fitted, row, is_manager) if skills_store.serves(self.store) else fitted, denied or ())
 
     def _led_in(self, space_id: str) -> Led | None:
         ctx = self._runs.get(self._space_run.get(space_id, ""))
@@ -3018,7 +3018,8 @@ class CrewRuntime:
             from CortexOS.crew import table_calc, workspace
 
             ws = self._own_desk(ctx, row) or workspace.workspace_for(self.settings.data_dir, ctx.space_id)
-            text = await asyncio.to_thread(table_calc.run, ws, str(args.get("sql") or ""))
+            save = self._keeper(ctx, row, args, is_manager=is_manager)
+            text = await asyncio.to_thread(table_calc.run, ws, str(args.get("sql") or ""), save=save)
             self._persist_tool(ctx, row, name, args, text)
             return text
 
@@ -3039,8 +3040,7 @@ class CrewRuntime:
             if not companies.is_open(self.store, ctx.space_id):
                 text = f"DENIED: {companies.NOT_YOURS}"
             else:
-                name_it = str(args.get("save_as") or "").strip()
-                save = self._keeper(ctx, row, name_it, is_manager=is_manager) if name_it else None
+                save = self._keeper(ctx, row, args, is_manager=is_manager)
                 text = await asyncio.to_thread(business_ask.run, str(args.get("question") or ""), save)
             self._persist_tool(ctx, row, name, args, text)
             return text
@@ -3436,10 +3436,13 @@ class CrewRuntime:
                 self._set_status(row["id"], prev or life.STATUS_ACTIVE)
         return got
 
-    def _keeper(self, ctx: RunContext, row: dict[str, Any], name: str, *, is_manager: bool) -> Callable[[str], str]:
-        """Writes a table that code made into the files of this helper, by the same rules as ``ws_write``."""
+    def _keeper(self, ctx: RunContext, row: dict[str, Any], args: dict[str, Any], *, is_manager: bool) -> Callable[[str], str] | None:
+        """Writes a table that code made into the files of this helper, by the same rules as ``ws_write``. None when no ``save_as`` came."""
         from CortexOS.crew import workspace as ws_mod
 
+        name = str(args.get("save_as") or "").strip()
+        if not name:
+            return None
         folder = self._workspace_for(ctx, row, is_manager=is_manager)
         taken = self._claim_file(ctx.space_id, row["id"], name) if not self._own_desk(ctx, row) else ""
 
@@ -3448,7 +3451,7 @@ class CrewRuntime:
                 raise ws_mod.WorkspaceError("save_as is a file name that ends in .csv")
             if taken:
                 raise ws_mod.WorkspaceError(f"{taken} is writing this file now. Use another file name.")
-            return str(folder.write(name, table))
+            return str(folder.write(name, table, most=ws_mod.TABLE_BYTES))
 
         return keep
 

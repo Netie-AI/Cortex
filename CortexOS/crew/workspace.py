@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 MAX_BYTES = 256 * 1024
+TABLE_BYTES = 5 * 1024 * 1024  # a table that code wrote down: nobody typed it, and table_calc reads it
 MAX_LIST = 200
 READ_LINES = 200
 
@@ -83,7 +84,7 @@ class SpaceWorkspace:
         header = f"# {rel} lines {start + 1}-{start + len(chunk)} of {len(lines)}\n"
         return header + "\n".join(chunk)
 
-    def write(self, rel: str, content: str) -> str:
+    def write(self, rel: str, content: str, *, most: int = MAX_BYTES) -> str:
         if not (rel or "").strip() or (rel or "").strip() in {".", "./"}:
             raise WorkspaceError("need a file path")
         path = self.resolve(rel)
@@ -91,8 +92,8 @@ class SpaceWorkspace:
             raise WorkspaceError(f"is a directory: {rel}")
         data = content if isinstance(content, str) else str(content)
         encoded = data.encode("utf-8")
-        if len(encoded) > MAX_BYTES:
-            raise WorkspaceError(f"write exceeds {MAX_BYTES} bytes")
+        if len(encoded) > most:
+            raise WorkspaceError(f"write exceeds {most} bytes")
         path.parent.mkdir(parents=True, exist_ok=True)
         part = path.with_name(f".{path.name}.{os.getpid()}.part")
         try:  # moved into place when it is whole: a full disk leaves the old file as it was

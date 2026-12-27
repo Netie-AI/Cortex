@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 
 from cortex_contract.answer import Badge
 
-from CortexOS.crew import effects
+from CortexOS.crew import effects, table_calc
 
 log = logging.getLogger(__name__)
 
@@ -46,15 +46,13 @@ SPEC: dict[str, Any] = {
             "from the live database with the company's own definitions, so use it before "
             "guessing or asking the person for a file. One question for each call. Quote its "
             "figures exactly and tell the person which date or period they are for. If it says it cannot answer, say that. If it starts with NO ANSWER "
-            "YET, it is asking back: nothing in it is a result, so ask the person which they mean. "
-            "When you need the rows for a file, or to work something out from many of them, give save_as: "
-            "every row is then saved in your files exactly as it is. Never type rows again."
+            "YET, it is asking back: nothing in it is a result, so ask the person which they mean."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "question": {"type": "string"},
-                "save_as": {"type": "string", "description": "file name for all rows of the answer, ends in .csv"},
+                "save_as": table_calc.SAVE_AS,
             },
             "required": ["question"],
         },

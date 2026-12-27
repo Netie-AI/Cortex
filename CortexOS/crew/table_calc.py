@@ -9,8 +9,12 @@ SQLite also says which tables a query needs: it is asked to prepare the query, a
 each table it reports missing is loaded.
 
 A column of numbers with a few blanks or dashes is a number column; those cells are
-missing, and the reply says so. A column that really mixes numbers and words cannot
-be ranked, compared or used in arithmetic: that is refused, never guessed.
+missing, and the reply says so. A column that really mixes numbers with words or with
+units (RM, USD, kg) cannot be ranked, compared or used in arithmetic: that is refused,
+never guessed. Amounts of one unit are ranked by their number, and codes by their parts.
+
+``save_as`` writes every row of the result down as a CSV file. A model that typed a table
+of 34 customers again had two of them in the wrong place, and paid for each word of it.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ import re
 import sqlite3
 import time
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -33,6 +38,7 @@ from sqlglot import exp
 from CortexOS.crew.workspace import SpaceWorkspace, WorkspaceError
 
 ROW_CAP = 500
+SAVE_ROWS = 100_000
 TIME_LIMIT_S = 5.0
 MAX_LOAD_BYTES = 25 * 1024 * 1024
 MAX_FILES = 200
@@ -41,6 +47,12 @@ OUT_CHARS = 7000  # the runtime cuts tool text at 8000; stay under it and say so
 SCHEMA_CHARS = 1500
 TABLE_SUFFIXES = {".csv", ".tsv"}
 
+#: Also a field of ``ask_business``. Only who may write files is offered it (``bots.fit_saving``).
+SAVE_AS = {
+    "type": "string",
+    "description": "Give this when the rows are to be a file, or when you go on working with them: every row is then saved under this name, "
+    "which ends in .csv, exactly as it is, also those that are not shown. The columns get the names that you give them. Never type rows again.",
+}
 SPEC: dict[str, Any] = {
     "type": "function",
     "function": {
@@ -56,7 +68,7 @@ SPEC: dict[str, Any] = {
         ),
         "parameters": {
             "type": "object",
-            "properties": {"sql": {"type": "string", "description": "one SELECT statement"}},
+            "properties": {"sql": {"type": "string", "description": "one SELECT statement"}, "save_as": SAVE_AS},
             "required": ["sql"],
         },
     },
@@ -65,8 +77,18 @@ SPEC: dict[str, Any] = {
 _NUMBER = re.compile(r"[+-]?(?:(?:0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
 # What people type when there is no number.
 _MISSING = re.compile(r"[-\u2010-\u2015\u2212]+|\.+|\?+|#?n\.?/?a\.?|nil|null|none|tbc|tba", re.IGNORECASE)
-# An amount somebody wrote with its unit: RM 1,200, (300), 12%.
-_AMOUNT = re.compile(r"\(?[+-]?\s*(?:[A-Za-z]{1,3}|[$\u00a3\u00a5\u20ac])?\s*[+-]?(\d[\d.,]*)\s*%?\)?")
+_SIGNS = "$\u00a3\u00a5\u20ac\u20b9\u20b1\u0e3f\u20ab\u20a9\u20bd"
+# An amount somebody wrote with its unit: RM 1,200, S$5, (300), 12%.
+_AMOUNT = re.compile(rf"\(?[+-]?\s*[A-Za-z]{{0,3}}[{_SIGNS}]?\s*[+-]?(\d[\d.,]*)\s*%?\)?")
+_PARTS = re.compile(rf"(\(?)\s*([+-]?)\s*([A-Za-z]{{0,3}}[{_SIGNS}]?)(\s*[+-]?)(\d[\d.,]*)(.*)", re.DOTALL)
+# The currencies of ISO 4217, and how people write some of them. Other letters before a number make a code: Q1, KS-00011.
+_MONEY = frozenset(
+    "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD CAD CDF CHF CLP CNY COP CRC CUP CVE "
+    "CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS "
+    "KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR "
+    "PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD "
+    "TWD TZS UAH UGX USD UYU UZS VES VND VUV WST XAF XCD XOF XPF YER ZAR ZMW ZWG RM RMB RP RS TK KR FR FT".split()
+)
 _CODE = re.compile(r"0\d+|\d{16,}")
 _ALLOWED = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION}
 _BANNED_FUNCTIONS = {"load_extension", "fts3_tokenizer"}
@@ -247,28 +269,46 @@ def _clean_first(what: str, value: str) -> str:
 
 
 @lru_cache(maxsize=100_000)
-def _order_key(text: str) -> float | None:
-    return number(text)
+def _order_key(text: str) -> tuple[str | None, Any]:
+    """What a cell of a mixed column is put in order by: (its unit, its number).
+
+    Two units cannot be compared, RM and USD no more than RM and a bare number. An amount that cannot be read is like nothing else, and so is
+    "RM-300", which may be less than nothing or a code. A word or a code has no unit and goes by its parts, so that W9 comes before W10.
+    """
+    if (value := number(text)) is not None:
+        return "", value
+    hit = _PARTS.fullmatch(text)
+    letters = hit is not None and hit[3][-1:].isalpha()
+    if hit is None or (letters and hit[3].upper() not in _MONEY):
+        return None, tuple(int(p) if i % 2 else p.casefold() for i, p in enumerate(re.split(r"([0-9]{1,18})", text)))
+    if (value := number(hit[5])) is None or (letters and hit[4] == "-"):
+        return text, 0
+    less = (hit[2] == "-") != hit[4].endswith("-") or bool(hit[1])
+    return hit[1] + hit[3].upper() + hit[6].strip().casefold(), -value if less else value
 
 
 def _mixed_order(problems: list[str]) -> Any:
-    """Compares two texts of a mixed column: as numbers, or it is written down as impossible."""
+    """Compares two texts of a mixed column: as numbers of one unit, or it is written down as impossible.
+
+    What is impossible still gets its place, always the same one: grouping and DISTINCT sort first and then count what stands side by side.
+    """
 
     def compare(a: str, b: str) -> int:
         if a == b:
             return 0
-        x, y = _order_key(a), _order_key(b)
-        if x is None or y is None:
+        (unit, x), (other, y) = _order_key(a), _order_key(b)
+        if unit != other:
             if not problems:
-                problems.append(_clean_first("Ranking or comparing", a if x is None else b))
-        elif x != y:
+                problems.append(_clean_first("Ranking or comparing", a if number(a) is None else b))
+            return 1 if (unit is None, unit or "") > (other is None, other or "") else -1
+        if x != y:
             return 1 if x > y else -1
         return 1 if a > b else -1
 
     return compare
 
 
-_RANKS = (exp.Order, exp.Min, exp.Max, exp.LT, exp.LTE, exp.GT, exp.GTE, exp.Between)
+_RANKS = (exp.Order, exp.Min, exp.Max, exp.Least, exp.Greatest, exp.LT, exp.LTE, exp.GT, exp.GTE, exp.Between)
 _ARITHMETIC = (exp.Add, exp.Sub, exp.Mul, exp.Div, exp.Mod, exp.Neg)
 _NUMBER_FUNCTIONS = (exp.Round, exp.Abs)
 
@@ -278,6 +318,23 @@ def _parse(sql: str) -> exp.Expression | None:
         return sqlglot.parse_one(sql, read="sqlite")
     except (sqlglot.errors.SqlglotError, RecursionError):
         return None
+
+
+def _may_rank(tree: exp.Expression | None, mixed: set[str]) -> bool:
+    """Is a mixed column put in an order or compared for size? Where the words of the query do not tell, it may be.
+
+    Grouping, DISTINCT and "=" also sort, but they stand on equality, which is right for words too.
+    """
+    if tree is None or tree.find(exp.SetOperation) or any(t.columns for t in tree.find_all(exp.TableAlias)):
+        return True
+    names, was = set(mixed), -1
+    while len(names) != was:  # the other names it goes by: amount AS a, a AS b
+        was = len(names)
+        names |= {a.alias.lower() for a in tree.find_all(exp.Alias) if any(c.name.lower() in names for c in a.this.find_all(exp.Column))}
+    return any(
+        any(c.name.lower() in names for c in node.find_all(exp.Column)) or isinstance(node, exp.Order) and any(isinstance(o.this, exp.Literal) for o in node.expressions)
+        for node in tree.find_all(*_RANKS)
+    )
 
 
 def _bad_arithmetic(tree: exp.Expression | None, mixed: set[str]) -> str:
@@ -390,10 +447,10 @@ def _schema_text(tables: list[_Table]) -> str:
     return text if len(text) <= SCHEMA_CHARS else text[:SCHEMA_CHARS] + " ...(more columns not shown)"
 
 
-def run(ws: SpaceWorkspace, sql: str, *, time_limit_s: float = TIME_LIMIT_S) -> str:
-    """Run one SELECT. Always returns text the agent can read; refusals start DENIED."""
+def run(ws: SpaceWorkspace, sql: str, *, time_limit_s: float = TIME_LIMIT_S, save: Callable[[str], str] | None = None) -> str:
+    """Run one SELECT. Always returns text the agent can read; refusals start DENIED. ``save`` gets every row as CSV and says what became of it."""
     try:
-        return _run(ws, (sql or "").strip(), time_limit_s)
+        return _run(ws, (sql or "").strip(), time_limit_s, save)
     except (TableCalcError, WorkspaceError) as exc:
         return f"DENIED: {exc}"
     except (OSError, sqlite3.Error, sqlite3.Warning, ValueError) as exc:
@@ -422,7 +479,7 @@ def _list(ws: SpaceWorkspace, tables: list[_Table]) -> str:
     return "\n".join([_schema_text(fine), *notes[:10]])
 
 
-def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float) -> str:
+def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float, save: Callable[[str], str] | None) -> str:
     tables = _tables(ws)
     if not tables:
         raise TableCalcError("there are no CSV files in this workspace")
@@ -478,7 +535,7 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float) -> str:
             if cursor.description is None:
                 raise TableCalcError("only one SELECT statement is allowed")
             columns = [str(d[0]) for d in cursor.description]
-            rows = cursor.fetchmany(ROW_CAP + 1)
+            rows = cursor.fetchmany((SAVE_ROWS if save else ROW_CAP) + 1)
         except (sqlite3.Error, sqlite3.Warning) as exc:
             raise TableCalcError(_explain(exc, problems, tables, wanted, time_limit_s)) from exc
     finally:
@@ -486,8 +543,7 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float) -> str:
 
     mixed = set().union(*(t.mixed for t in wanted))
     tree = _parse(sql) if mixed else None
-    # Grouping and "=" also sort, but they stand on equality, which is right for words too.
-    if ranked and (tree is None or tree.find(*_RANKS)):
+    if ranked and _may_rank(tree, mixed):
         raise TableCalcError(ranked[0])
     if name := _bad_arithmetic(tree, mixed):
         raise TableCalcError(
@@ -507,7 +563,12 @@ def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float) -> str:
         body += line
         shown += 1
     head = f"rows: {shown} truncated: {'true' if more else 'false'}"
-    if more:
+    if save:
+        if len(rows) > SAVE_ROWS:
+            raise TableCalcError(f"these are more than {SAVE_ROWS:,} rows, so nothing was saved")
+        done = save("".join(_line(list(r)) for r in (columns, *rows)))
+        head += (" (there are more rows than shown; all of them are in the file)" if more else "") + f"\n({done}: all {len(rows)} rows)"
+    elif more:
         head += " (there are more rows than shown; add up or filter in the SELECT instead)"
     return "\n".join([head, top, "", body])
 

@@ -22,7 +22,7 @@ import os
 import re
 import threading
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
@@ -305,6 +305,19 @@ def fit_specs(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     asks = [business_ask.SPEC] if business_ask.configured() else []
     out = [*out, table_calc.SPEC, *asks, *company_app.specs(), *([questions.SPEC, *jobs.specs()] if leads else [])]
     return netie_loop.fit_room(out, leads=leads) if netie_loop.in_room() else out
+
+
+def fit_saving(specs: list[dict[str, Any]], denied: Iterable[str] = ()) -> list[dict[str, Any]]:
+    """``save_as`` writes a file. Who may not write one, such as a checker, is not offered it, and ``fit_args`` drops it when it comes anyway."""
+    if "ws_write" not in denied and any(s["function"]["name"] == "ws_write" for s in specs):
+        return specs
+    out = []
+    for spec in specs:
+        if "save_as" in (spec["function"].get("parameters") or {}).get("properties", {}):
+            spec = copy.deepcopy(spec)
+            del spec["function"]["parameters"]["properties"]["save_as"]
+        out.append(spec)
+    return out
 
 
 def fit_args(

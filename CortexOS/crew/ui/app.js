@@ -84,6 +84,8 @@ function table(head, rows, cell = esc, numeric = (c) => /^-?[\d,.]+$/.test(c)) {
 
 /* ---- what the helper did, in plain words ---- */
 const tail = (t) => String(t || "").split(".").pop();
+/* The file that this step saved: typed by the helper, or the rows of an answer that the server wrote down. */
+const wrote = (m) => { const t = tail(m.meta?.tool), a = m.meta?.args || {}, text = m.content || ""; return t === "ws_write" || t === "ws_edit" ? (/^(wrote|edited)/i.test(text) ? a.path || a.rel : "") : a.save_as && text.includes("\n(wrote ") ? a.save_as : ""; };
 function stepText(m) {
   const meta = m.meta || {}, a = meta.args || {}, t = tail(meta.tool), at = a.path || a.rel || a.pattern || "";
   if (m.role === "agent") { const w = meta.a2a || {}; const nice = (n) => n === "Manager" ? bot()?.name || "Manager" : String(n).replace(/_/g, " "); return { text: `${nice(w.from || "Helper")} to ${nice(w.to || "team")}`, more: m.content }; }
@@ -165,7 +167,7 @@ function drawLog(stick) {
     steps = [];
   };
   for (const m of S.msgs) {
-    if (m.role === "tool" || m.role === "agent") { steps.push(m); const t = tail(m.meta?.tool); if ((t === "ws_write" || t === "ws_edit") && /^(wrote|edited)/i.test(m.content || "")) made.push(m.meta.args?.path || m.meta.args?.rel); continue; }
+    if (m.role === "tool" || m.role === "agent") { steps.push(m); made.push(wrote(m)); continue; }
     flush();
     const d = new Date(m.created_at), key = isNaN(d) ? "" : d.toDateString();
     if (key && key !== day && m.role === "user") { day = key; out.push(`<div class="day">${esc(when(m.created_at, true))}</div>`); }
@@ -217,7 +219,7 @@ function listen() {
   const on = (name, fn) => es.addEventListener(name, (e) => { if (S.cur !== id) return; fn(JSON.parse(e.data)); draw(); });
   es.onopen = () => { $("offline").hidden = true; wait = 1000; };
   es.onerror = () => { if (S.stream !== es) return; es.close(); $("offline").hidden = false; retryTimer = setTimeout(async () => { try { await loadBots(); S.busy = !!bot()?.busy; S.asks = await api(`/confirms?space_id=${id}`); if (S.cur === id) { listen(); draw(); } } catch { wait = Math.min(wait * 2, 15000); es.onerror(); } }, wait); };
-  on("message", ({ message }) => { if (!message) return; addMsg(message); const t = tail(message.meta?.tool); if (t === "ws_write" || t === "ws_edit") loadFiles(id).catch(() => {}); });
+  on("message", ({ message }) => { if (!message) return; addMsg(message); if (wrote(message)) loadFiles(id).catch(() => {}); });
   on("delta", ({ text }) => { S.draft += text || ""; });
   on("agent", ({ agent }) => { const i = S.agents.findIndex((a) => a.id === agent.id); if (i < 0) S.agents.push(agent); else S.agents[i] = agent; });
   on("confirm", ({ confirm }) => { const i = S.asks.findIndex((c) => c.id === confirm.id); if (i < 0) S.asks.push(confirm); else S.asks[i] = confirm; loadBots().catch(() => {}); });
