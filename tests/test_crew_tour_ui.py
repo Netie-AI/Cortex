@@ -50,7 +50,7 @@ def assert_help(page: Any, width: int) -> None:
         page.click("#barWs")
         entry = page.get_by_role("menuitem", name="How Crew works")
         entry.wait_for()
-        assert entry.bounding_box()["height"] >= 44
+        assert entry.evaluate("(e) => e.offsetHeight") >= 44  # the menu grows while it opens, and a box on the screen grows with it
         page.keyboard.press("Escape")
         page.wait_for_selector("[role=menu]", state="detached")
 

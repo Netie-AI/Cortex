@@ -14,8 +14,8 @@ from tests.crew_links_dev import fill
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
-SIZES = {347: (347, 760), 390: (390, 844), 768: (768, 1000), 1280: (1280, 850)}  # 347: a phone of 1256 pixels at the size it comes with
-TOUCH = (347, 390, 768)
+SIZES = {320: (320, 640), 347: (347, 760), 390: (390, 844), 768: (768, 1000), 1280: (1280, 850)}  # 347: a phone of 1256 pixels at the size it comes with
+TOUCH = (320, 347, 390, 768)
 
 
 @pytest.fixture(scope="module")
