@@ -20,6 +20,26 @@ cover Review or job steps). Resize across 760px reparents it (1280 to
 Playwright covers 1280 and 390. Does not touch inbox / WhatsApp files
 (#623).
 
+## CREW-OIDC-GUEST-DEMO -- 2026-12-27
+
+Crew sign-in keeps email/password + TOTP. Google, Microsoft Entra and Okta
+OIDC can be added beside it (PKCE S256, state, nonce, CREW_HOSTS redirect
+URI including `*.trycloudflare.com`, HttpOnly cookies). Only configured
+providers render on `/signin`; secrets stay out of `/me`. Guest demo is
+opt-in (`CREW_GUEST_DEMO_ENABLED=1`, off by default): each click mints a
+short-lived unique viewer pinned to an isolated `guest-demo` folder, with
+the guest flag stored in `signin.db` so a restart cannot leak the cookie
+into a live company. Billing, vault, people, names, tables/people, when, keys,
+out-everywhere and a live company switch return 403/409. A guest
+session never receives live sign-in names, even if Money is turned on. Flag off, the endpoint is 404
+and the button stays hidden. OIDC never mints an owner, never auto-creates
+an unknown email unless `CREW_OIDC_AUTO_PROVISION=1`, never accepts an
+unverified email, and never skips TOTP.
+
+Tests: `tests/test_crew_sso_oidc.py`, `tests/test_crew_guest_demo.py`,
+`tests/test_crew_hosts.py`, `tests/test_crew_signin.py` (route gate),
+`tests/test_crew_company_app.py`, `tests/test_crew_billing_isolation.py`.
+
 ## EXPIRED-ITEMS-CLOCK -- 2026-12-12
 
 Bug: `expired_items` (and corpus `ns_expired_list`) lists SKUs with
