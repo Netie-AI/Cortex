@@ -32,6 +32,13 @@ HEALTHCHECK is `GET /health`. This line is a pointer, not a CI result.
 Rules and merge flow: `AGENTS.md`. Live list: `TASK.md`. AI-first law: `CLAUDE.md` section 9.
 This file records pointers. It does not certify a gate.
 
+## Crew SSO and guest demo
+
+OIDC (Google, Microsoft Entra, Okta) is off until client id, secret and
+issuer are set. Guest demo is off unless `CREW_GUEST_DEMO_ENABLED` is the
+digit `1`. A guest is a viewer in an isolated company folder; live billing,
+vault, people and keys stay 403/409. This line is a pointer, not a CI result.
+
 ## Agent registry
 
 `CREW_AGENT_REGISTRY` is off unless the value is the digit `1`. On, Crew serves

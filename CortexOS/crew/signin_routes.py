@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
-from CortexOS.crew import before_signin, signin, vault_client
+from CortexOS.crew import before_signin, guest_demo, signin, sso_oidc, vault_client
 from CortexOS.crew.activity_routes import json_object
 
 if TYPE_CHECKING:
@@ -93,7 +93,12 @@ def build_signin_router(store: signin.SigninStore) -> APIRouter:
         if who and person:
             who["two_step_required"] = store.two_step_required()
             who["recovery_left"] = store.recovery_left(person.id) if person.two_step else 0
-        return {"needs_setup": person is None and store.needs_setup(), "person": who}
+        return {
+            "needs_setup": person is None and store.needs_setup(),
+            "person": who,
+            "sso": sso_oidc.listed(),
+            "guest_demo": guest_demo.enabled(),
+        }
 
     @router.get("/names")
     def names() -> dict[str, list[str]]:
@@ -352,6 +357,8 @@ def install(app: FastAPI, crew: CrewApp) -> None:
     app.state.signin = store
     app.include_router(build_signin_router(store))
     app.include_router(before_signin.build_router(store, crew.settings.data_dir))
+    app.include_router(sso_oidc.build_router(store))
+    app.include_router(guest_demo.build_router(store, crew))
 
     @app.get("/healthz")
     async def healthz() -> dict[str, bool]:
@@ -367,6 +374,7 @@ def install(app: FastAPI, crew: CrewApp) -> None:
         serve(address, name)
     for address in ("/", "/desk", "/app"):
         _knows_who(app, address)
+    app.add_middleware(guest_demo.GuestGuard, crew=crew)
     app.add_middleware(signin.Gate, store=store, answers=answers(crew))
     if code := store.new_setup_code():
         log.warning(

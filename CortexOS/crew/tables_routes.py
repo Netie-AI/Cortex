@@ -94,11 +94,21 @@ def _file(file_id: str) -> tuple[Path, str]:
     return docs_routes._KIT.files.path(file_id.removeprefix("own-"))
 
 
+def _live_people(data_dir: Path) -> list[dict[str, Any]]:
+    """People this session may name. A guest never sees a live company's sign-in names."""
+    from CortexOS.crew import guest_demo
+
+    rows = signin.SigninStore(data_dir).people()
+    if guest_demo.is_guest(signin.current()):
+        return [p for p in rows if guest_demo.is_guest_email(str(p.get("email") or ""))]
+    return rows
+
+
 def _people(data_dir: Path) -> list[str]:
     """Who can sign in here, by name. With sign-in off there is one person, and nobody to choose from."""
     if not signin.enabled():
         return []
-    return sorted(p["name"] for p in signin.SigninStore(data_dir).people())
+    return sorted(p["name"] for p in _live_people(data_dir))
 
 
 def _rights(data_dir: Path) -> list[dict[str, Any]] | None:
@@ -107,7 +117,7 @@ def _rights(data_dir: Path) -> list[dict[str, Any]] | None:
         return None
     return [
         {"id": p["id"], "name": p["name"], "owner": p["role"] == signin.OWNER, "writes": signin.may(p["role"], "POST", "/crew/when"), "mail": _opens_mail(p["role"])}
-        for p in signin.SigninStore(data_dir).people()
+        for p in _live_people(data_dir)
     ]
 
 
