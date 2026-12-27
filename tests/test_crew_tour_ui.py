@@ -33,7 +33,7 @@ def test_the_page_names_the_tour_files() -> None:
     assert 'localStorage.getItem(KEY)' in js and "CrewTour" in js
     assert "Interactive walkthrough preview" in js
     assert "not a live feed" in js
-    assert "function placeHelp" in js and 'addEventListener("resize"' in js
+    assert "function placeHelp" in js and "function syncHelp" in js and "helpWide" in js
     for title in STAGES:
         assert title in js
     for fake in FAKE:

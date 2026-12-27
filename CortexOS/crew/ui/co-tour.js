@@ -166,22 +166,28 @@
   }
 
   function replay() { intro(); }
+  let helpWide;
   function placeHelp(el) {
     const wide = matchMedia("(min-width: 761px)").matches, host = $(wide ? "rail" : "bar"), at = $(wide ? "railFold" : "barWs");
     const cls = wide ? "rail__extra" : "icon", label = el.querySelector("span");
     if (!host) return;
-    if (el.parentNode === host && el.className === cls && !!label === wide) return;  /* a no-op insertBefore still jumps a focused field (jobs foot) */
     el.className = cls;
     el.style.cssText = wide ? "" : "width:44px;height:44px;overflow:hidden;flex:none;min-width:44px";
     if (wide && !label) el.append(h("span", {}, "How Crew works"));
     if (!wide && label) label.remove();
     host.insertBefore(el, at || null);
+    helpWide = wide;
   }
   function helpBtn() {
     let el = $("tourHelp");
     if (!el) el = h("button", { type: "button", id: "tourHelp", "aria-label": "How Crew works", title: "How Crew works", "aria-expanded": "false", onclick: replay }, ico("list"));
     placeHelp(el);
     return el;
+  }
+  function syncHelp() {
+    const el = $("tourHelp"), wide = matchMedia("(min-width: 761px)").matches;
+    if (!el || wide === helpWide) return;
+    placeHelp(el);
   }
 
   function boot() {
@@ -198,7 +204,7 @@
 
   globalThis.CrewTour = { intro, tour, replay, close, dismiss };
   wait();
-  const onSize = () => { if ($("tourHelp")) placeHelp($("tourHelp")); if (mode === "tour") paintTour(); };
+  const onSize = () => { syncHelp(); if (mode === "tour") paintTour(); };
   addEventListener("resize", onSize);
   matchMedia("(min-width: 761px)").addEventListener("change", onSize);
 })();
