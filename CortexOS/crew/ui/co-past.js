@@ -280,7 +280,7 @@
   Co.page(STAR, { title: "North star", icon: STAR, draw, async render(el, r) { whose = r.q.get("whose") === "mine" ? "mine" : "company"; const was = page; [page, work] = await Promise.all([api("/north-star" + Co.qs({ whose })), api("/north-star/work" + Co.qs({ whose })).catch(() => [])]); if (was && was.whose !== page.whose) { open_ = ""; writing = null; } draw(el); } });
 
   /* ---- Home: a job that runs by itself and waits for a yes nobody gave ---- */
-  Look.needs("stopped", async () => (await api("/past/stopped").catch(() => [])).map((x) => ({
+  Look.needs("stopped", async () => (await Co.ifOpen("/past/stopped", [])).map((x) => ({
     id: "stop" + x.id, ref: "stopped/" + x.id, order: 1, late: true, who: () => Look.who({ id: x.space_id, name: x.helper }, { size: 32, state: "waiting" }), title: x.name, line: x.says, at: x.since, open: x.go,
     view: (el) => el.append(h("h2", {}, x.name), h("p", { class: "pre__l" }, x.says + "."), h("p", {}, x.why === "yes" ? `${x.helper} runs this by itself, and it needs a yes from you to go on. It asked ${x.times === 1 ? "once" : n_(x.times) + " times"} and nobody answered, so nothing was done since then.` : `${x.helper} runs this by itself. The last try did not get through, and nothing was done since then.`), h("div", { class: "acts" }, link("Open " + x.helper, "#/" + x.go, "btn btn--main"))),
   })));

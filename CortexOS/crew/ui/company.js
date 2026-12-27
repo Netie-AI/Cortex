@@ -50,6 +50,8 @@ const Co = (() => {
     if (rest.method && rest.method !== "GET" || json !== undefined) if (!QUIET.test(path)) Co.links?.stale();   /* something may have changed: names and states that are on screen are asked again */
     return res.status === 204 ? null : type.includes("json") ? res.json() : res;
   }
+  /* What is closed for this person, or not in this copy, has nothing to show. Any other fault is one: it is said where the part would stand. */
+  const ifOpen = (path, none) => api(path).catch((e) => { if (e.status === 403 || e.status === 404) return none; throw e; });
   const qs = (o) => { const s = new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== "")).toString(); return s ? "?" + s : ""; };
   /* A list may come as a plain array or inside an object. */
   const rows = (r, ...names) => Array.isArray(r) ? r : [...names, "items", "rows", "results"].map((n) => r?.[n]).find(Array.isArray) || [];
@@ -452,7 +454,10 @@ const Co = (() => {
   }
   /* Draws the page again from what it already holds, for a change that is still being saved. */
   function redraw() { const r = route(), def = pages[r.page]; if (!def?.draw || shown !== r.page + "/" + r.id) return; const inner = h("div", { class: "page__in page--" + r.page }); def.draw(inner, r); swap(inner, r, true); }
-  const refresh = () => { count(); return show(true); };
+  /* Before it is known who is here and what kind of workspace this is, no page is drawn: it would be drawn for somebody else, and one that
+     lives on would stay like that. The start draws it. */
+  let started = false;
+  const refresh = () => { if (!started) return Promise.resolve(); count(); return show(true); };
   const page = (name, def) => { pages[name] = def; };
   function drawOffline() {
     let bar = $("coOffline"); if (!offline) return bar?.remove();
@@ -534,12 +539,12 @@ const Co = (() => {
     $("page").addEventListener("scroll", () => $("bar").classList.toggle("is-over", $("page").scrollTop > 34), { passive: true });
     $("railFind").onclick = $("barFind").onclick = () => Co.find();
     $("findKey").textContent = CTRL + " K";
-    addEventListener("hashchange", () => show(false, true));
+    addEventListener("hashchange", () => started && show(false, true));
     /* A server without the company parts shows the helpers screen just as before. */
     const asked = [Co.menu?.load(), Co.lookAccess?.()];   /* asked together with the next line: one wait on a slow line, not three */
-    try { await api("/company/today"); } catch (e) { if (e.status === 404) { document.body.classList.add("no-company"); $("sideName").textContent = "Netie"; document.body.dataset.page = "helpers"; window.showHelpers?.(); return; } }
+    try { await api("/company/today"); } catch (e) { if (e.status === 404) { document.body.classList.add("no-company"); $("sideName").textContent = "Netie"; document.body.dataset.page = "helpers"; started = true; window.showHelpers?.(); return; } }
     await Promise.all(asked); knows();
-    if (!location.hash) history.replaceState(null, "", "#/" + (Co.menu?.home() || "today"));
+    if (!location.hash) history.replaceState(null, "", "#/" + (Co.menu?.home() || "today")); started = true;
     await show(); if (Look.inside) return; count(); setInterval(() => { if (!document.hidden) count(); }, 60000);
   }
   /* Waits for a pause in typing. */
@@ -555,7 +560,7 @@ const Co = (() => {
   }
   /* A list under what is typed that a late answer draws again: whoever had gone down to a line still stands on it, or on the first when it is gone. */
   const stays = (was, at, now, key) => { const k = at > 0 && was[at] ? key(was[at]) : ""; return !k ? 0 : now[at] && key(now[at]) === k ? at : Math.max(0, now.findIndex((x) => key(x) === k)); };
-  return { myNetie, known: known_, details, h, add, svg, btn, link, api, later, follow, stays, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, address, from, sent, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
+  return { myNetie, known: known_, details, h, add, svg, btn, link, api, ifOpen, later, follow, stays, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, address, from, sent, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
     set today(fn) { today = fn; }, set owners(v) { lastOwners = v; }, find: () => {} };
 })();
 addEventListener("DOMContentLoaded", () => Co.start());

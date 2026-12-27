@@ -131,6 +131,17 @@ def test_home_with_sixty_things_keeps_them_all_counted(opened: Any) -> None:
     assert page.locator(".q__b").count() == 60
 
 
+def test_all_clear_is_not_said_while_a_part_could_not_be_read(opened: Any) -> None:
+    """Nothing waits, and Jobs did not answer: "All clear" was all it said, although a job may well wait for a yes."""
+    page = opened(jobs=[], work=0, quiet=True, wait=".brief h1")
+    assert page.inner_text(".brief h1") == "All clear"
+    page.context.route(at("/crew/jobs"), lambda r: r.fulfill(status=500, body='{"detail": "broken"}', content_type="application/json"))
+    page.evaluate("Co.refresh()")
+    page.wait_for_selector(".home__lost")
+    assert page.inner_text(".home__lost") == "Jobs: this part could not be shown just now. Everything else is here."
+    assert page.inner_text(".brief h1") == "Nothing else waits"
+
+
 # ---- Search ----
 
 def test_new_job_from_search_by_keyboard_only(opened: Any) -> None:

@@ -1696,12 +1696,17 @@ def test_the_shared_pieces_stand_on_any_page(world: World, open_: Any) -> None:
     page.wait_for_selector(".page--job")
 
 
-def test_the_starters_of_the_personal_edition(browser: Any, tmp_path: Path) -> None:
+@pytest.mark.parametrize("line", ["quick", "slow"])
+def test_the_starters_of_the_personal_edition(browser: Any, tmp_path: Path, line: str) -> None:
+    """slow: who is there was known first, and drew the page again. What kind of workspace it is came later, and the lines of a business stayed."""
     with pytest.MonkeyPatch.context() as patch:
         own = World(tmp_path, patch, CREW_EDITION="personal")
         try:
             own.jobs.rows.clear()
             s = Screen(own, browser, size=PHONE)
+            if line == "slow":
+                s.page.add_init_script("""const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('workspace')) await new Promise((r) => setTimeout(r, 900)); return f(u, o); };
+                    addEventListener('DOMContentLoaded', () => setTimeout(() => Co.refresh(), 60));""")
             s.go("jobs", ".ms-ideas")
             assert s.texts(".ms-ideas button")[0] == "Plan a weekend in Penang for four" and not [x for x in s.texts(".ms-ideas button") if "sales" in x.lower()]
             s.window.close()
