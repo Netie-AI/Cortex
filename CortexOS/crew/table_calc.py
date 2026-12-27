@@ -46,6 +46,7 @@ MAX_VALUE_BYTES = 1_000_000
 OUT_CHARS = 7000  # the runtime cuts tool text at 8000; stay under it and say so here
 SCHEMA_CHARS = 1500
 TABLE_SUFFIXES = {".csv", ".tsv"}
+NO_FILES = "there are no CSV files in this workspace"
 
 #: Also a field of ``ask_business``. Only who may write files is offered it (``bots.fit_saving``).
 SAVE_AS = {
@@ -60,7 +61,7 @@ SPEC: dict[str, Any] = {
         "description": (
             "Calculate over the CSV files in the workspace with one read-only SQL SELECT "
             "(SQLite). Use this for every total, average, count, ranking, filter or join; "
-            "never add numbers up yourself. The table name is the file name without .csv, "
+            "never add numbers up yourself, also when there is no file: then write the numbers into the SELECT. The table name is the file name without .csv, "
             'lower case, other characters as _ (Sales 2026.csv is sales_2026). If two files share '
             'a name, the one in a folder has the folder first (old_sales). Put "double '
             'quotes" around column names with spaces. Send an empty sql to list the tables '
@@ -481,9 +482,9 @@ def _list(ws: SpaceWorkspace, tables: list[_Table]) -> str:
 
 def _run(ws: SpaceWorkspace, sql: str, time_limit_s: float, save: Callable[[str], str] | None) -> str:
     tables = _tables(ws)
-    if not tables:
-        raise TableCalcError("there are no CSV files in this workspace")
     if not sql:
+        if not tables:
+            raise TableCalcError(NO_FILES)
         return _list(ws, tables)
     by_name, also = {t.name: t for t in tables}, file_names(tables)
     wanted: list[_Table] = []
@@ -585,6 +586,6 @@ def _explain(
         return "only a read-only SELECT over the workspace CSV files is allowed"
     if "one statement at a time" in text:
         return "send one SELECT statement at a time"
-    known = _schema_text(wanted) or "tables: " + ", ".join(t.name for t in tables)
+    known = _schema_text(wanted) or ("tables: " + ", ".join(t.name for t in tables) if tables else NO_FILES)
     return f"{text}\n{known}"
 

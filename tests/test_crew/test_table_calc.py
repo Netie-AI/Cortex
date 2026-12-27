@@ -129,10 +129,21 @@ def test_link_out_of_the_workspace_is_not_a_table(ws: SpaceWorkspace, tmp_path: 
     assert "hunter2" not in table_calc.run(ws, "SELECT * FROM private")
 
 
+def test_figures_without_a_file_are_worked_out_too(tmp_path: Path) -> None:
+    """On 27 Dec 2026 a helper put seven costs into the SELECT itself, was told "there are no CSV files", and did the sum in its head."""
+    empty = workspace_for(tmp_path, "nothing here")
+    lines = "SELECT 'Gloves' AS what, 80 AS n, 11.5 AS cost UNION ALL SELECT 'Epoxy', 68, 31"
+    out = table_calc.run(empty, f"SELECT what, n * cost AS rm FROM ({lines}) ORDER BY rm DESC", save=lambda t: empty.write("order.csv", t))
+    assert _body(out) == "what,rm\nEpoxy,2108\nGloves,920" and "(wrote order.csv" in out
+    assert "no CSV files" in table_calc.run(workspace_for(tmp_path, "still nothing"), "")
+    asked = table_calc.run(workspace_for(tmp_path, "still nothing"), "SELECT * FROM stock")
+    assert asked.startswith("DENIED") and "no such table: stock" in asked and "no CSV files" in asked
+
+
 def test_unknown_table_names_the_real_ones(ws: SpaceWorkspace) -> None:
     out = table_calc.run(ws, "SELECT * FROM orders")
     assert out.startswith("DENIED: no such table: orders") and "sales_2026" in out
-    assert "no CSV files" in table_calc.run(workspace_for(ws.root, "empty"), "SELECT 1")
+    assert "no CSV files" in table_calc.run(workspace_for(ws.root, "empty"), "SELECT * FROM x")
 
 
 # -- which file a name means -----------------------------------------------
