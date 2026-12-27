@@ -892,6 +892,7 @@ def test_scrolling_stays_where_the_person_left_it(world: World, open_: Any, size
     """A phone scrolls the page. On a laptop the title and the foot stand, and what is between them scrolls."""
     s = open_(size=size)
     page = s.job("month", ".jb-row")
+    s.quiet()  # what happens before the line stands is seen at the next look, up to 25 s later
     page.evaluate("([pane, far]) => { document.querySelector(pane).scrollTop = far; }", [pane, far])
     assert page.evaluate("(pane) => document.querySelector(pane).scrollTop", pane) == far
     for _ in range(5):
