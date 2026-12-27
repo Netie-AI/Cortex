@@ -245,11 +245,11 @@ _SIGNED_CALLS_622_BASE = "ffd956f52443e370a126edc53fa76bb7fa7bb7c4"
 _SIGNED_CALLS_622_BRANCH = "claude/crew-after-617"
 _SIGNED_CALLS_622_EXACT_DIFF = {
     "CortexOS/crew/llm.py": (
-        "a9f4684ea17d9883f26f3ee288220b564a4d8873f4f740d0121a66700211c7e1",
+        "621801c967a222278e25aded887c537c1b6c1bca5e52c6bb3b40d0dfb6953d39",
         ("extra_content", "def signed", "def unsigned", "def forms"),
     ),
     "CortexOS/crew/openvault.py": (
-        "e6209c6f2e514577bf0b14027fe776e7f9d83b666f5406488200f11650ddb770",
+        "2590584a0b0ef5656e97fbf1969b047c713889919a5aff96167bf3dd0ed7ea46",
         ("for form in forms(messages, goes_on=bool(tools))",),
     ),
 }
