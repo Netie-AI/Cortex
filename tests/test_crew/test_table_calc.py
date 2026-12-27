@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import random
 import re
@@ -33,6 +35,12 @@ def ws(tmp_path: Path) -> SpaceWorkspace:
 
 def _body(text: str) -> str:
     return text.split("\n\n", 1)[1].strip()
+
+
+def _csv(columns: list[str], rows: list[list[Any]]) -> str:
+    out = io.StringIO()
+    csv.writer(out, lineterminator="\n").writerows([columns, *rows])
+    return out.getvalue()
 
 
 def test_group_total_is_exact_and_codes_keep_their_zeros(ws: SpaceWorkspace) -> None:
@@ -216,6 +224,7 @@ MIXED = "item,amount,cost\nTiles,900,1\nGrout,1000,2\nTape,80,3\nGlue,\"RM 1,200
     [
         "SELECT item FROM m ORDER BY amount DESC LIMIT 1",
         "SELECT item, amount FROM m ORDER BY 2",
+        "SELECT item FROM m WHERE cost < 4 ORDER BY amount DESC LIMIT 1",
         "SELECT MAX(amount) FROM m",
         "SELECT MIN(amount) FROM m",
         "SELECT item FROM m WHERE amount > 500",
@@ -241,7 +250,7 @@ def test_a_really_mixed_column_is_refused_not_ranked_as_words(ws: SpaceWorkspace
         ("SELECT cost FROM m WHERE amount = 'RM 1,200'", "cost\n4"),
         ("SELECT COUNT(DISTINCT amount) n FROM m", "n\n4"),
         ("SELECT amount FROM m WHERE cost = 4", 'amount\n"RM 1,200"'),
-        ("SELECT item FROM m WHERE cost < 4 ORDER BY amount DESC LIMIT 1", "item\nGrout"),
+        ("SELECT item FROM m WHERE cost < 4 ORDER BY CAST(amount AS REAL) DESC LIMIT 1", "item\nGrout"),
         (
             "SELECT MAX(CAST(REPLACE(REPLACE(amount, 'RM', ''), ',', '') AS REAL)) t FROM m",
             "t\n1200",
@@ -254,16 +263,25 @@ def test_a_mixed_column_can_still_be_read_and_cleaned(ws: SpaceWorkspace, sql: s
 
 
 @pytest.mark.parametrize(
-    "cells",
-    ["RM 900,RM 80,RM 1000", "S$900,S$80,S$1000", "USD900,usd 80,USD 1000.00", "-RM 80,RM -900,RM 5", "$-300,$5,$-20", "9%,-3%,12.5%", "(900),(1000),(80)"],
-)
-def test_amounts_with_one_unit_are_ranked_as_numbers_and_never_as_words(ws: SpaceWorkspace, cells: str) -> None:
-    three = cells.split(",")
-    worth = {c: float(re.sub(r"[^\d.-]", "", c.replace("(", "-"))) for c in three}
-    ws.write("rm.csv", "amount,n\n" + "".join(f"{c},{i}\n" for i, c in enumerate(three)))
-    right = sorted(three, key=worth.__getitem__)
-    assert _body(table_calc.run(ws, "SELECT amount FROM rm ORDER BY amount")).splitlines()[1:] == right
-    assert _body(table_calc.run(ws, "SELECT MAX(amount) t, MIN(amount) b FROM rm")).splitlines()[1] == f"{right[-1]},{right[0]}"
+    "worth",
+    [
+        {"RM 900": 900, "RM 80": 80, "RM 1000": 1000}, {"S$900": 900, "S$80": 80, "S$1000": 1000}, {"USD900": 900, "usd 80": 80, "USD 1000.00": 1000},
+        {"-RM 80": -80, "RM -900": -900, "RM 5": 5}, {"$-300": -300, "$5": 5, "$-20": -20}, {"9%": 9, "-3%": -3, "12.5%": 12.5},
+        {"(900)": -900, "(1000)": -1000, "(80)": -80}, {"1,200.50-": -1200.5, "20.00": 20, "300.00-": -300}, {"(RM 300)": -300, "RM 20": 20},
+        {"RM 1,200.00": 1200, "RM 900.00": 900, "RM 85.50": 85.5}, {"R1,200": 1200, "R900": 900, "R85": 85}, {"KSh 1200.5": 1200.5, "KSh 900.5": 900.5},
+        {"1,200 kg": 1200, "300 kg": 300, "5 kg": 5}, {"BTC 0.25": 0.25, "BTC 0.5": 0.5}, {"900 \u20ac": 900, "1,200 \u20ac": 1200}, {"O'x 1.5": 1.5, "O'x 10.5": 10.5},
+        {"Rp 1.500.000,50": 1500000.5, "Rp 900.000": 900000, "Rp 85": 85}, {"1,000": 1000, "900": 900, "80 pcs": 80}, {"007": 7, "1,200.50": 1200.5, "90": 90},
+    ],
+)  # fmt: skip
+def test_amounts_are_never_ranked_as_words_and_what_is_said_holds_the_sql_that_does_it(ws: SpaceWorkspace, worth: dict[str, float]) -> None:
+    three = list(worth)
+    ws.write("rm.csv", _csv(["amount", "n"], [[c, i] for i, c in enumerate(three)]))
+    for sql in ("SELECT amount FROM rm ORDER BY amount", "SELECT MAX(amount) FROM rm", "SELECT SUM(amount) FROM rm", "SELECT amount FROM rm WHERE amount > 5", "SELECT n * amount FROM rm"):
+        said = table_calc.run(ws, sql)
+        assert said.startswith("DENIED") and (use := re.search(r"CAST\(.*? AS REAL\)", said)), (sql, said)
+    in_order = _csv(["amount"], [[c] for c in sorted(three, key=worth.__getitem__)]).strip()
+    assert _body(table_calc.run(ws, f"SELECT amount FROM rm ORDER BY {use[0]}")) == in_order
+    assert float(_body(table_calc.run(ws, f"SELECT SUM({use[0]}) FROM rm")).splitlines()[1]) == pytest.approx(sum(worth.values()))
 
 
 @pytest.mark.parametrize("cells", ["RM 5,USD 3", "RM 5,3", "5 kg,300 g,7,8", "RM 5,TBC", "RM-300,RM-20", '"1.200,50","900,00"', "(5),3"])
@@ -283,6 +301,8 @@ CODES = (
     ("sql", "body"),
     [
         ("SELECT invoice FROM c ORDER BY invoice", "invoice\nINV-9\nINV-10\nKS-00011\nKS-00039"),
+        ("SELECT week FROM c WHERE week > 'W2' ORDER BY 1", "week\nW9\nW10"),
+        ("SELECT MAX(w) FROM (SELECT week AS w FROM c)", "MAX(w)\nW10"),
         ("SELECT quarter, SUM(owed) s FROM c GROUP BY quarter ORDER BY quarter", "quarter,s\nQ1,10\nQ2,80\nQ3,70\nQ4,900"),
         ("SELECT week FROM c ORDER BY week", "week\nW1\nW2\nW9\nW10"),
         ("SELECT DISTINCT bin FROM c ORDER BY bin DESC", "bin\nB1\nA10\nA2"),
@@ -332,7 +352,7 @@ def test_another_name_does_not_hide_what_is_ranked(ws: SpaceWorkspace, sql: str)
 
 def test_each_value_is_one_group(ws: SpaceWorkspace) -> None:
     """10 is more than 9, "9" is after "5x" and "5x" is after "10": in such a circle one value came back as two groups."""
-    kinds = ["10", "9", "5x", "RM 7", "RM-7", "Q3", "tbc", "(4)", "100", "8%", "Q" + "9" * 5000]
+    kinds = ["10", "9", "5x", "RM 7", "RM-7", "Q3", "later", "(4)", "100", "8%", "Q" + "9" * 5000]
     cells = random.Random(27).choices(kinds, k=2000)
     ws.write("g.csv", "x\n" + "\n".join(cells) + "\n", most=10_000_000)
     got = _body(table_calc.run(ws, "SELECT x, COUNT(*) n FROM g GROUP BY x")).splitlines()[1:]
