@@ -2,6 +2,15 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## SHARED-RULES-BUGS-CI -- 2026-12-27
+
+Shared rules live at `rules/SHARED_RULES.md` with a Cortex check index at
+`rules/SHARED_RULES_CORTEX.md`. CI runs `scripts/bug_log.py check` (Netie#92).
+Crew slash list keeps the highlighted skill across a late `/skills/find`, and
+Jobs `still()` no longer treats the page clock at nought as a hand. New
+shrink-only ruff baseline for `tests/`, leftover-thread fixture (allowlist
+`crew-mail` until Cortex#605), SQLite schemas run twice, Dependabot uses `uv`.
+
 ## CREW-ONBOARDING-TOUR -- 2026-12-27
 
 Crew `/app` shows a first-time **interactive walkthrough preview** of the

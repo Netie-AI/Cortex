@@ -49,7 +49,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import cookie_parser
 from starlette.responses import JSONResponse, RedirectResponse, Response
 
-from CortexOS.crew import access, revoke, totp
+from CortexOS.crew import access, revoke, sqlite_columns, totp
 
 log = logging.getLogger(__name__)
 
@@ -361,14 +361,10 @@ class SigninStore:
                 pass
         with self._db() as db:
             db.executescript(_SCHEMA)
-            have = {r["name"] for r in db.execute("PRAGMA table_info(people)")}
             for column, kind in _LATER.items():
-                if column not in have:
-                    db.execute(f"ALTER TABLE people ADD COLUMN {column} {kind}")
-            sessions = {r["name"] for r in db.execute("PRAGMA table_info(sessions)")}
+                sqlite_columns.add(db, "people", column, kind)
             for column, kind in _SESSION_LATER.items():
-                if column not in sessions:
-                    db.execute(f"ALTER TABLE sessions ADD COLUMN {column} {kind}")
+                sqlite_columns.add(db, "sessions", column, kind)
 
     @contextmanager
     def _db(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:

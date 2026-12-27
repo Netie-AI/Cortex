@@ -1,6 +1,14 @@
 # STATUS.md
 
-**Last updated:** 2026-12-12 | **Main:** pointer, not a CI result
+**Last updated:** 2026-12-27 | **Main:** pointer, not a CI result
+
+## Shared rules / repeating bugs (pointer)
+
+`rules/SHARED_RULES.md` plus Cortex check index `rules/SHARED_RULES_CORTEX.md`.
+CI: `scripts/bug_log.py check`, ruff on `tests/` via shrink-only
+`tests/ruff_baseline.txt`. Slash highlight and Jobs `still()` fixed on this
+branch so crew-screens can go green without waiting on #622. This line is a
+pointer, not a CI result.
 
 `expired_items` listings return the complete result set (full rows equal
 gold). MAX_LIMIT is a display/preview cap. A listing above COMPUTE_CEILING

@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+pytest_plugins = ("tests.crew_leftover_threads",)
+
 # A customer's copy asks to sign in unless it is told not to. The Crew tests written before that was so drive customer
 # mode without signing in, so they say it here. A test of sign-in sets or removes this itself.
 os.environ.setdefault("CREW_SIGNIN", "0")

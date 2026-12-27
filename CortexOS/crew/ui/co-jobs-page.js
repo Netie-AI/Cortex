@@ -393,7 +393,7 @@
   /* The foot sticks to the edge of the screen. A browser that wants to show the letter just typed there scrolls to where the
      foot would stand if it did not stick: the end of the page. So while somebody types in it, only their own hand moves the page. */
   function still(page, feet) {
-    let top = page.scrollTop, hand = 0; const mine = () => { hand = performance.now(); }, types = () => feet.some((f) => f.contains(doc.activeElement)) && doc.activeElement.matches("textarea, input");
+    let top = page.scrollTop, hand = -Infinity; const mine = () => { hand = performance.now(); }, types = () => feet.some((f) => f.contains(doc.activeElement)) && doc.activeElement.matches("textarea, input");
     const moved = () => { if (!types() || performance.now() - hand < 250) { if (performance.now() - hand < 250) mine(); top = page.scrollTop; } else if (page.scrollTop !== top) page.scrollTop = top; };
     const all = [["scroll", moved], ["wheel", mine], ["touchmove", mine], ["pointerdown", (e) => { if (!feet.some((f) => f.contains(e.target))) mine(); }]]; for (const [k, fn] of all) page.addEventListener(k, fn, { passive: true }); return () => { for (const [k, fn] of all) page.removeEventListener(k, fn); };
   }

@@ -39,6 +39,9 @@ jobs:
       - name: Ruff
         run: ruff check CortexOS packages/cortex_contract scripts tests/packaging tests/contract
 
+      - name: Ruff on tests (shrink-only baseline)
+        run: python scripts/check_ruff_baseline.py
+
       - name: Mypy
         run: mypy
 
@@ -47,6 +50,9 @@ jobs:
 
       - name: Version lines
         run: python scripts/check_versions.py
+
+      - name: BUGS.md format
+        run: python scripts/bug_log.py check
 
       - name: Supply chain (hash-locked images, uv.lock current, litellm denylist)
         run: python scripts/check_supply_chain.py
