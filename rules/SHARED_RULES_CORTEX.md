@@ -4,7 +4,8 @@ Founder 2026-12-27: memory is the codebase. Each shared rule names the check
 that enforces it in this repo, or says it is not enforced yet.
 
 1. A bug that comes back is fixed once, with a test or lint that fails if it
-   returns. Check: `scripts/bug_log.py` (`check`; `[fixed: path]` must exist).
+   returns. Check: `scripts/bug_log.py` (`check`; `[fixed: path]` or
+   `[fixed: path::node]` must exist).
 2. Every BUGS.md line uses the format in that file. Check: `scripts/bug_log.py`
    (CI job `lint-type-test`, step BUGS.md format). Three `[open]` lines with
    one cause: warning, exit 0 (`warn_due`). Tests:

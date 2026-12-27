@@ -1,6 +1,7 @@
 # Ruff findings in tests/ that are not yet cleaned. This file may only shrink.
-# Each line is path:CODE (one occurrence). A new finding fails CI.
-# Deleting a line is required in the same commit that removes the finding.
+# Each line is path:CODE with no line number: a line move of the same finding
+# is not a new finding. A new path:CODE fails CI. A gone line is a warning;
+# delete it from this file when you see it.
 tests/dms/test_action_value.py:B007
 tests/dms/test_agent_hooks.py:I001
 tests/dms/test_app_package.py:F401

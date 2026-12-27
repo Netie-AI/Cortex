@@ -1,4 +1,4 @@
-"""bug_log.py check: malformed lines fail; [fixed:] must name a file that exists."""
+"""bug_log.py check: malformed lines fail; [fixed: path] and [fixed: path::node]."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ SCRIPT = ROOT / "scripts" / "bug_log.py"
 
 OPEN = "- [open] 2026-12-27 src/export.py:88 | empty-input | empty list exports no header, should export it\n"
 FIXED = "- [fixed: tests/test_export.py] 2026-12-27 src/export.py:88 | empty-input | empty list exports no header, should export it\n"
+FIXED_NODE = "- [fixed: tests/test_export.py::test_empty] 2026-12-27 src/export.py:88 | empty-input | empty list exports no header, should export it\n"
 
 
 def _run(text: str, tmp_path: Path, *, extra: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -65,6 +66,26 @@ def test_fixed_path_must_exist(tmp_path: Path) -> None:
 
 def test_fixed_path_that_exists_passes(tmp_path: Path) -> None:
     got = _run(FIXED, tmp_path, extra={"tests/test_export.py": "def test_ok():\n    assert True\n"})
+    assert got.returncode == 0, got.stderr + got.stdout
+
+
+def test_fixed_node_must_exist(tmp_path: Path) -> None:
+    got = _run(
+        FIXED_NODE,
+        tmp_path,
+        extra={"tests/test_export.py": "def test_ok():\n    assert True\n"},
+    )
+    assert got.returncode == 1
+    said = got.stdout + got.stderr
+    assert "has no test_empty" in said
+
+
+def test_fixed_node_that_exists_passes(tmp_path: Path) -> None:
+    got = _run(
+        FIXED_NODE,
+        tmp_path,
+        extra={"tests/test_export.py": "def test_empty():\n    assert True\n"},
+    )
     assert got.returncode == 0, got.stderr + got.stdout
 
 
