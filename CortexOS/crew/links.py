@@ -21,6 +21,7 @@ import logging
 import re
 import sqlite3
 import threading
+import unicodedata
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -572,7 +573,9 @@ def visible(ref: str, person_id: str) -> bool:
 NAMED = ("customer", "person", "deal", "task", "project", "doc", "table", "item", "flow", "app", "film", "skill", "helper")
 ONE_WORD = frozenset({"customer", "person", "project", "helper"})
 _CJK = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af"
-_WORD = re.compile(rf"[{_CJK}]|[^\W_{_CJK}]+")
+# Combining marks (Mn, Mc) sit in the word. Python \w leaves them out, so a Hindi or Tamil name never matched.
+_MARK = "".join(chr(i) for i in range(0x110000) if unicodedata.category(chr(i)) in {"Mn", "Mc"})
+_WORD = re.compile(rf"[{_CJK}][{_MARK}]*|(?:[^\W_{_CJK}]|[{_MARK}])+")
 _GAP = re.compile(r"[ \t\u00a0&.,'\u2019/()+-]{0,4}")
 MAX_WORDS = 14
 MAX_TEXT = 120_000
@@ -890,16 +893,21 @@ def _by_name(index: find_index.FindIndex, ref: str, name: str, person: Person, w
     out = []
     for r in rows:
         text = f"{r['title']}\n{r['body']}"
-        at = _where(text, words)
-        near = text[max(0, at - 160) : at + 260] if at >= 0 else ""
-        if any(ref in refs for _a, _b, refs in _named(near, [], person.id, first)):  # not as a piece of a longer name
+        # every place the name stands: the first match may be a longer name that starts the same
+        if any(ref in refs for at in _wheres(text, words) for _a, _b, refs in _named(text[max(0, at - 160) : at + 260], [], person.id, first)):
             out.append(r)
     return out
 
 
+def _wheres(text: str, words: Sequence[str]) -> list[int]:
+    if not words:
+        return []
+    return [m.start() for m in re.finditer(r"[\W_]{0,4}".join(re.escape(w) for w in words), find_index._fold(text[:200_000]))]
+
+
 def _where(text: str, words: Sequence[str]) -> int:
-    m = re.search(r"[\W_]{0,4}".join(re.escape(w) for w in words), find_index._fold(text[:200_000]))
-    return m.start() if m else -1
+    found = _wheres(text, words)
+    return found[0] if found else -1
 
 
 def _back_line(r: Mapping[str, Any], face: Face, to: str) -> dict[str, Any]:
