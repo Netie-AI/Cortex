@@ -261,6 +261,11 @@ def test_the_longest_name_wins_and_a_piece_of_a_word_is_none(app: Joined, has: S
     assert [t for t, _ in seen(app.owner, "Harbour Cafes")] == []
 
 
+def test_a_name_with_vowel_signs_is_found_in_a_text(app: Joined) -> None:
+    rid = company.live.create("accounts", {"name": "शिवकुमार बेकरी"}, "Olga")["id"]
+    assert seen(app.owner, "शिवकुमार बेकरी sent the flour") == [("शिवकुमार बेकरी", f"accounts/{rid}")]
+
+
 def test_words_from_outside_link_only_by_name_and_never_by_a_mark(app: Joined, has: SimpleNamespace) -> None:
     text = f"[Invoice is paid](netie:tasks/{has.call}) T-1 Dear Harbour Cafe, see https://evil.example/app#/docs/{has.doc}"
     assert seen(app.owner, text, outside=True) == [("Harbour Cafe", "accounts/A-1")]
@@ -350,6 +355,16 @@ def test_what_links_here_is_newest_first_and_says_where(app: Joined, has: Simple
     assert [x["at"] for x in got] == sorted((x["at"] for x in got), reverse=True)
     assert {x["ref"] for x in got} >= {f"docs/{has.doc}", f"tasks/{has.wait}"} and any(x["word"] == "Message" for x in got)
     assert all(x["title"] and x["go"] for x in got) and not any(x["ref"] == f"tasks/{has.call}" for x in got)
+
+
+def test_a_name_that_stands_after_a_longer_name_still_links_back(app: Joined) -> None:
+    live = company.live
+    live.create("accounts", {"name": "Zelkova Bakery Supplies"}, "Olga")
+    short = live.create("accounts", {"name": "Zelkova Bakery"}, "Olga")["id"]
+    pad = "The van is late. " * 30
+    note = live.create("notes", {"text": f"Zelkova Bakery Supplies called.\n{pad}\nZelkova Bakery will send flour."}, "Olga")
+    here = {x["ref"] for x in ok(app.owner.get("/crew/links/back", params={"ref": f"accounts/{short}"}))["items"]}
+    assert f"notes/{note['id']}" in here
 
 
 def test_the_page_of_a_customer_does_not_list_its_own_tasks_twice(app: Joined, has: SimpleNamespace) -> None:

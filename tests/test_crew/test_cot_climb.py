@@ -1303,3 +1303,40 @@ def test_public_map_leftover_stays_incomplete_covering() -> None:
     assert cot_climb.sql_exact(sql, sql) is True
 
 
+def test_exact_does_not_ignore_case_inside_text_values() -> None:
+    gold = "SELECT category FROM inventory WHERE category = 'Chemicals'"
+    folded_kw = "select category from inventory where category = 'Chemicals'"
+    spaced = "SELECT   category  FROM  inventory WHERE category = 'Chemicals';"
+    wrong_case = "SELECT category FROM inventory WHERE category = 'chemicals'"
+    assert cot_climb.normalize_sql(gold) == (
+        "select category from inventory where category = 'Chemicals'"
+    )
+    assert cot_climb.sql_exact(gold, folded_kw) is True
+    assert cot_climb.sql_exact(gold, spaced) is True
+    assert cot_climb.sql_exact(gold, wrong_case) is False
+    assert cot_climb.sql_exact(wrong_case, gold) is False
+    escaped = "SELECT x FROM t WHERE x = 'O''Brien'"
+    assert cot_climb.sql_exact(escaped, "select x from t where x = 'O''Brien'") is True
+    assert cot_climb.sql_exact(escaped, "SELECT x FROM t WHERE x = 'o''brien'") is False
+
+
+def test_wide_table_columns_all_reach_the_model() -> None:
+    cols = [f"col_{i:02d}" for i in range(30)]
+    ranking = {
+        "locations": [
+            {
+                "id": "wide_table",
+                "where": {"table": "wide_table", "columns": cols},
+            }
+        ]
+    }
+    sql_prompt = cot_climb._sql_prompt("list rows", ranking)
+    think_prompt = cot_climb._think_prompt("list rows", ranking)
+    assert "use only these tables and columns" in sql_prompt.lower()
+    for name in cols:
+        assert name in sql_prompt, name
+        assert name in think_prompt, name
+    assert "col_24" in sql_prompt
+    assert sql_prompt.count("col_24") >= 1
+
+
