@@ -2,6 +2,13 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## CREW-WHEN-THREE-BUGS -- 2026-12-28
+
+Crew automations: form answers and bookings that arrive while a rule is
+stopped are done when it goes back on (look from the cursor, not `on_at`).
+A yes/no whose cell cannot be written is noted and said so, not reported
+as saved. Each step gets its own retries. `tests/test_crew_when.py`.
+
 ## CREW-ONBOARDING-TOUR -- 2026-12-27
 
 Crew `/app` shows a first-time **interactive walkthrough preview** of the
