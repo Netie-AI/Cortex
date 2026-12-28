@@ -2,6 +2,14 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## CREW-PDF-PAGE-TOTAL-CONTINUE -- 2026-12-28
+
+A `"Page total"` footer no longer closes a multi-page PDF table. Page 2
+stays in the same table, so a printed grand total is checked against every
+row, not the last page alone. Page totals still verify against that page's
+rows. `test_page_totals_do_not_split_the_table_or_blame_the_grand_total`.
+b0107.
+
 ## CREW-ONBOARDING-TOUR -- 2026-12-27
 
 Crew `/app` shows a first-time **interactive walkthrough preview** of the
