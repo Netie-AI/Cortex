@@ -412,6 +412,71 @@ def _parse_args(raw: str | None) -> dict[str, Any]:
         return {}
 
 
+def _calls_from_ov_message(message: dict[str, Any]) -> list[ToolCall]:
+    calls: list[ToolCall] = []
+    for i, tc in enumerate(message.get("tool_calls") or []):
+        fn = tc.get("function") or {}
+        calls.append(
+            ToolCall(
+                id=str(tc.get("id") or f"call_{i}"),
+                name=str(fn.get("name") or ""),
+                args=_parse_args(fn.get("arguments")),
+            )
+        )
+    return calls
+
+
+async def _via_freeroute(
+    messages: list[dict[str, Any]],
+    *,
+    tools: list[dict[str, Any]] | None,
+    max_tokens: int,
+    timeout: int,
+    model: str,
+    tool: str,
+    stream_cb: Callable[[str], Awaitable[None]] | None,
+) -> LLMResult:
+    """Spend through the FreeRoute core. Does not rewrite the #215 adapter."""
+    from CortexOS.crew.freeroute import complete_core
+    from CortexOS.crew.openvault import resolve_ov_model
+
+    requested = resolve_ov_model(model)
+    pin = "" if requested == "auto" else requested
+    pinned_env = os.environ.get("CREW_OPENVAULT_MODEL", "").strip()
+    pin_source = "CREW_OPENVAULT_MODEL" if pin and pin == pinned_env else f"openvault/{pin}"
+    completion = await complete_core(
+        "crew-act" if tools else "crew-chat",
+        messages,
+        max_tokens=max_tokens,
+        timeout=float(timeout),
+        tools=tools,
+        pin=pin,
+        pin_source=pin_source if pin else "",
+        tool=tool,
+    )
+    if not completion.ok:
+        raise LLMError(completion.reason)
+    usage = completion.usage
+    cost = usage.get("cost") or usage.get("total_cost") or usage.get("cost_usd")
+    try:
+        cost_usd = float(cost) if cost is not None else None
+    except (TypeError, ValueError):
+        cost_usd = None
+    message = completion.message
+    result = LLMResult(
+        text=completion.text,
+        tool_calls=_calls_from_ov_message(message),
+        finish_reason="tool_calls" if message.get("tool_calls") else "stop",
+        prompt_tokens=usage.get("prompt_tokens"),
+        completion_tokens=usage.get("completion_tokens"),
+        cost_usd=cost_usd,
+        model=completion.stamp.served if completion.stamp else "",
+    )
+    if stream_cb is not None and result.text:
+        await stream_cb(result.text)
+    return result
+
+
 async def chat(
     model: str,
     messages: list[dict[str, Any]],
@@ -426,8 +491,10 @@ async def chat(
     """The one model call. FreeRoute unless ``CREW_DEMO_DIRECT=1`` (module doc).
 
     ``tool``: the one tool the model has to call now. FreeRoute and a direct
-    provider both send it as OpenAI ``tool_choice``. A host that cannot force
-    a tool refuses the call. Whoever asks for it says it in words too, and
+    provider both send it as OpenAI ``tool_choice``. FreeRoute retries once
+    without the force when OpenVault returns HTTP 400/422 that the model
+    does not support ``tool_choice``. Any other host that cannot force a
+    tool refuses the call. Whoever asks for it says it in words too, and
     asks again without this when it is refused.
 
     ``stream_cb``: each text chunk. FreeRoute is not streamed, so the
@@ -443,9 +510,7 @@ async def chat(
     )
     try:
         if path == PATH_FREEROUTE:
-            from CortexOS.crew import openvault as ov
-
-            return await ov.chat(
+            return await _via_freeroute(
                 messages,
                 tools=tools,
                 max_tokens=max_tokens,

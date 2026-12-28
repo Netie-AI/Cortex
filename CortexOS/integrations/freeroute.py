@@ -1513,6 +1513,16 @@ def _error_message(body: Any) -> str:
     return ""
 
 
+def _tool_choice_unsupported(data: Any) -> bool:
+    """True when OpenVault/upstream refused forced ``tool_choice`` for this model.
+
+    Anthropic Sonnet 5.6 / Opus 5.6: HTTP 400 ``tool_choice: type "tool"
+    and "any" are not supported for this model``.
+    """
+    text = _error_message(data).lower()
+    return "tool_choice" in text and "not supported" in text
+
+
 # -- complete -------------------------------------------------------------------
 
 
@@ -1606,9 +1616,9 @@ def complete(
 
     ``tool`` is the one function the model must call. Non-empty, it is sent
     as OpenAI ``tool_choice: {type: function, function: {name}}``. Empty
-    with ``tools`` still sends ``tool_choice: auto``. A 400/422 from
-    OpenVault is returned as a named refusal so the caller may retry
-    without ``tool``.
+    with ``tools`` still sends ``tool_choice: auto``. HTTP 400/422 that
+    names ``tool_choice`` as unsupported retries once without the force
+    (Sonnet 5.6 / Opus 5.6). Any other 400/422 is a named refusal.
     """
     task = (task or "unnamed").strip()
     arm = arming(bearer=bearer)
@@ -1861,7 +1871,13 @@ def complete(
             text = ""
             message = {}
             stamp.usable = False
-    if tool and int(status) in (400, 422) and not local_only_enabled():
+    retry_without_tool = (
+        bool(tool)
+        and int(status) in (400, 422)
+        and _tool_choice_unsupported(data)
+        and not local_only_enabled()
+    )
+    if retry_without_tool:
         detail = _error_message(data)
         reason = (
             "tool_choice is not supported by this model "
@@ -1896,6 +1912,23 @@ def complete(
     _journal_add(stamp)
     if strict_exc is not None:
         raise strict_exc
+    if retry_without_tool:
+        return complete(
+            task,
+            messages,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            timeout=timeout,
+            accept=accept,
+            pin=pin,
+            pin_source=pin_source,
+            egress=egress,
+            tools=tools,
+            bearer=bearer,
+            split=split,
+            role=role,
+            tool="",
+        )
     return Completion(
         ok=status == 200 and stamp.usable,
         text=text,

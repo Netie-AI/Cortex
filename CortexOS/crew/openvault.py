@@ -16,7 +16,6 @@ from __future__ import annotations
 import json
 import os
 import time
-from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -127,8 +126,6 @@ async def chat(
     model: str = "auto",
     identity: str = "",
     measured: bool = False,
-    tool: str = "",
-    stream_cb: Callable[[str], Awaitable[None]] | None = None,
 ) -> LLMResult:
     """One FreeRoute chat through the core. Raises ``LLMError`` with the named reason.
 
@@ -136,11 +133,6 @@ async def chat(
     ignored: attribution is OpenVault's verdict on the bearer, never a header
     Cortex writes about itself. ``LLMResult.model`` is the model OpenVault
     actually served, not the one asked for.
-
-    ``tool`` is forwarded as OpenAI ``tool_choice`` (a forced function name).
-    OpenVault that rejects it raises ``LLMError``. ``stream_cb`` is invoked
-    once with the full text when the reply is non-empty (FreeRoute is not
-    streamed).
     """
     _ = identity, measured
     from CortexOS.crew.freeroute import complete_core
@@ -157,7 +149,6 @@ async def chat(
         tools=tools,
         pin=pin,
         pin_source=pin_source if pin else "",
-        tool=tool,
     )
     if not completion.ok:
         raise LLMError(completion.reason)
@@ -168,7 +159,7 @@ async def chat(
     except (TypeError, ValueError):
         cost_usd = None
     message = completion.message
-    result = LLMResult(
+    return LLMResult(
         text=completion.text,
         tool_calls=_tools_from_choice(message),
         finish_reason="tool_calls" if message.get("tool_calls") else "stop",
@@ -177,9 +168,6 @@ async def chat(
         cost_usd=cost_usd,
         model=completion.stamp.served if completion.stamp else "",
     )
-    if stream_cb is not None and result.text:
-        await stream_cb(result.text)
-    return result
 
 
 _ENV_TO_PROVIDER: dict[str, str] = {
