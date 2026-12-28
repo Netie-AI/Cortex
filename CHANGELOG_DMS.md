@@ -2,6 +2,15 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## CREW-LINKS-NAME-MATCH -- 2026-12-28
+
+"What links here" looks at every place a name stands in a text, so a shorter
+name after a longer one is still a backlink. Combining vowel signs (Unicode
+Mn/Mc) count as part of a word, so Hindi, Tamil and Thai names match.
+
+Tests: `test_a_name_that_stands_after_a_longer_name_still_links_back`,
+`test_a_name_with_vowel_signs_is_found_in_a_text`.
+
 ## CREW-ONBOARDING-TOUR -- 2026-12-27
 
 Crew `/app` shows a first-time **interactive walkthrough preview** of the
