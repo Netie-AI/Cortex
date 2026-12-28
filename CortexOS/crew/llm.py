@@ -425,8 +425,14 @@ async def chat(
 ) -> LLMResult:
     """The one model call. FreeRoute unless ``CREW_DEMO_DIRECT=1`` (module doc).
 
-    ``tool``: the one tool the model has to call now. Only a direct provider can be told so, and one that cannot do it refuses the
-    call. Whoever asks for it says it in words too, and asks again without this when it is refused.
+    ``tool``: the one tool the model has to call now. FreeRoute and a direct
+    provider both send it as OpenAI ``tool_choice``. A host that cannot force
+    a tool refuses the call. Whoever asks for it says it in words too, and
+    asks again without this when it is refused.
+
+    ``stream_cb``: each text chunk. FreeRoute is not streamed, so the
+    callback is invoked once with the full reply text when that text is
+    non-empty.
     """
     path = call_path(model)
     log.info(
@@ -445,6 +451,8 @@ async def chat(
                 max_tokens=max_tokens,
                 timeout=timeout,
                 model=freeroute_model(model),
+                tool=tool,
+                stream_cb=stream_cb,
             )
         litellm = _litellm()
         kwargs: dict[str, Any] = {

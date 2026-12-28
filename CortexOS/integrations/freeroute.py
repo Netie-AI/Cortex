@@ -1581,6 +1581,7 @@ def complete(
     bearer: str | None = None,
     split: str = "",
     role: str = "",
+    tool: str = "",
 ) -> Completion:
     """One FreeRoute call. Refusals are named and stamped.
 
@@ -1602,6 +1603,12 @@ def complete(
     ``CORTEX_FREEROUTE_ROLE`` off: ``role`` is not sent and the chat body
     bytes match the body from before this flag. On: the body carries the
     role from ``role`` or from the task, and ``strict`` is left off.
+
+    ``tool`` is the one function the model must call. Non-empty, it is sent
+    as OpenAI ``tool_choice: {type: function, function: {name}}``. Empty
+    with ``tools`` still sends ``tool_choice: auto``. A 400/422 from
+    OpenVault is returned as a named refusal so the caller may retry
+    without ``tool``.
     """
     task = (task or "unnamed").strip()
     arm = arming(bearer=bearer)
@@ -1682,7 +1689,11 @@ def complete(
         body["temperature"] = float(temperature)
     if tools:
         body["tools"] = tools
-        body["tool_choice"] = "auto"
+        body["tool_choice"] = (
+            {"type": "function", "function": {"name": tool}} if tool else "auto"
+        )
+    elif tool:
+        body["tool_choice"] = {"type": "function", "function": {"name": tool}}
     if local_only_enabled():
         body.update(freeroute_ov_local.local_only_request_fields())
     # OpenVault #81. JSON true only. Omitted when the flag is off so the
@@ -1850,6 +1861,14 @@ def complete(
             text = ""
             message = {}
             stamp.usable = False
+    if tool and int(status) in (400, 422) and not local_only_enabled():
+        detail = _error_message(data)
+        reason = (
+            "tool_choice is not supported by this model "
+            f"(asked for {tool}; HTTP {status}"
+            + (f": {detail}" if detail else "")
+            + ")"
+        )
     stamp.error = reason
     stamp.route_source = route_source
     stop, err_type = _strict_stop(int(status), data)

@@ -2,6 +2,19 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## CREW-FREEROUTE-TOOL-STREAM -- 2026-12-28
+
+Crew `PATH_FREEROUTE` now forwards a forced `tool` and `stream_cb`.
+`crew_llm.chat(..., tool="emit_verdict")` sends OpenAI
+`tool_choice: {type: function, function: {name}}` on the OpenVault body
+(was dropped, so the model answered in plain text). A 400/422 from
+upstream is a named `tool_choice` refusal so the caller can retry
+without the force. `stream_cb` is invoked with the full reply text when
+OpenVault is not streamed (was dropped, so UI listeners got nothing).
+The direct litellm path is unchanged.
+
+Tests: `tests/test_crew_freeroute_tool_and_stream.py`.
+
 ## CREW-ONBOARDING-TOUR -- 2026-12-27
 
 Crew `/app` shows a first-time **interactive walkthrough preview** of the
