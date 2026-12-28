@@ -78,7 +78,7 @@
     fits(r) { return !r.id; }
     refill() { if (!this.box?.el.isConnected) return false; this.box.fill(); $("page").scrollTop = 0; return true; }
     async load() {
-      const me = this.turns = (this.turns || 0) + 1, asked = performance.now(), got = await api("/jobs" + Co.qs({ q: this.q, state: this.only })); if (me !== this.turns) return; kit.hear(got.read_at);
+      const me = this.turns = (this.turns || 0) + 1, asked = performance.now(), [got] = await Promise.all([api("/jobs" + Co.qs({ q: this.q, state: this.only })), Co.known]); if (me !== this.turns) return; kit.hear(got.read_at);
       this.total = Object.values(got.counts).reduce((n, x) => n + x, 0); this.jobs = new Map(got.jobs.map((j) => [j.id, this.newer(j, asked)])); this.draw();
     }
     /* What a press on a card gave back is newer than an answer that was asked for before it. That one is asked for again. */
@@ -102,7 +102,7 @@
     }
     draw() {
       const none = !this.total && !this.q && !this.only, board = this.view === "board" && !none; this.bar.hidden = this.total < MANY && !this.q && !this.only; this.views.hidden = this.flip.hidden = none; this.flip.replaceChildren(icon(board ? "list" : "board")); for (const a of ["title", "aria-label"]) this.flip.setAttribute(a, board ? "Show as a list" : "Show as a board");
-      const shape = none ? "none" : board ? "board" : "list"; if (this.shape !== shape) { this.shape = shape; this.boxes = new Map(); this.body.dataset.view = shape; this.body.replaceChildren(...(none ? this.blank() : board ? this.lanes() : this.groups())); }
+      const shape = none ? "none" : board ? "board" : "list"; if (this.shape !== shape || (none && this.edition !== Co.edition)) { this.shape = shape; this.edition = Co.edition; this.boxes = new Map(); this.body.dataset.view = shape; this.body.replaceChildren(...(none ? this.blank() : board ? this.lanes() : this.groups())); }
       if (!none) this.place();
     }
     blank() {
