@@ -313,7 +313,8 @@ class Chat:
             self.store._db.execute("INSERT OR IGNORE INTO chat_marks (person, space_id) VALUES (?, ?)", (person_id, space_id))
             for name, value in new.items():
                 column = {"pinned": "pinned", "hidden": "hidden", "seen": "seen"}[name]
-                self.store._db.execute(f"UPDATE chat_marks SET {column} = ? WHERE person = ? AND space_id = ?", (int(value), person_id, space_id))
+                expr = "MAX(seen, ?)" if name == "seen" else "?"
+                self.store._db.execute(f"UPDATE chat_marks SET {column} = {expr} WHERE person = ? AND space_id = ?", (int(value), person_id, space_id))
             self.store._db.commit()
 
     def seen(self, person_id: str, space_id: str) -> int:
