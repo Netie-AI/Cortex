@@ -104,8 +104,8 @@ def test_two_seconds_between_two_requests_whatever_they_are_for(web: Net, monkey
     shop(web, 2)
     job = web_collect.start(START, "product, price", 3, ME)["id"]
     until(lambda: len(web.asked) >= 4, 15)
+    given = list(turns.given)  # before the stop: a job that is told to stop does not wait
     web_collect.stop(job, "person")
-    given = list(turns.given)
     gaps = [b - a for a, b in zip(given, given[1:], strict=False)]
     assert min(gaps) >= 1.999 and max(gaps) < 4, gaps
 
@@ -146,8 +146,9 @@ def test_a_site_that_asks_for_a_longer_pause_gets_it(web: Net, monkeypatch: pyte
     job = web_collect.start(START, "product, price", 5, ME)["id"]
     until(lambda: len(web.asked) >= 5)
     assert web_collect.view(job, "person")["every_s"] == 0.5
+    given = list(turns.given)  # before the stop: a job that is told to stop does not wait
     web_collect.stop(job, "person")
-    gaps = [b - a for a, b in zip(turns.given, turns.given[1:], strict=False)]
+    gaps = [b - a for a, b in zip(given, given[1:], strict=False)]
     # robots.txt is read at the ordinary pause; the delay the site asked for starts after that.
     start = next(i for i, g in enumerate(gaps) if g >= 0.4)
     assert min(gaps[start:]) >= 0.499
