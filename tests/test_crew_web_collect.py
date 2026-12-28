@@ -147,8 +147,10 @@ def test_a_site_that_asks_for_a_longer_pause_gets_it(web: Net, monkeypatch: pyte
     until(lambda: len(web.asked) >= 5)
     assert web_collect.view(job, "person")["every_s"] == 0.5
     web_collect.stop(job, "person")
-    given = list(turns.given)[1:]
-    assert min(b - a for a, b in zip(given, given[1:], strict=False)) >= 0.499
+    gaps = [b - a for a, b in zip(turns.given, turns.given[1:], strict=False)]
+    # robots.txt is read at the ordinary pause; the delay the site asked for starts after that.
+    start = next(i for i, g in enumerate(gaps) if g >= 0.4)
+    assert min(gaps[start:]) >= 0.499
 
 
 def test_stop_is_at_once_also_in_the_middle_of_a_page_or_a_pause(web: Net, monkeypatch: pytest.MonkeyPatch) -> None:
