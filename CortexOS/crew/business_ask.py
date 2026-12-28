@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 
 from cortex_contract.answer import Badge
 
-from CortexOS.crew import effects
+from CortexOS.crew import effects, table_calc
 
 log = logging.getLogger(__name__)
 
@@ -50,7 +50,10 @@ SPEC: dict[str, Any] = {
         ),
         "parameters": {
             "type": "object",
-            "properties": {"question": {"type": "string"}},
+            "properties": {
+                "question": {"type": "string"},
+                "save_as": table_calc.SAVE_AS,
+            },
             "required": ["question"],
         },
     },
@@ -71,17 +74,43 @@ def configured() -> bool:
     return bool(os.environ.get("CREW_DMS_URL", "").strip() and os.environ.get("CREW_DMS_SPACE", "").strip())
 
 
-def _table(rows: list[Any]) -> str:
-    kept = [r for r in rows if isinstance(r, dict)][:MAX_ROWS]
-    if not kept:
-        return ""
-    columns = list(dict.fromkeys(k for r in kept for k in r))
+def _csv(rows: list[dict[str, Any]], show: Callable[[Any], Any] = lambda value: value) -> str:
+    columns = list(dict.fromkeys(k for r in rows for k in r))
     buf = io.StringIO()
     out = csv.writer(buf, lineterminator="\n")
-    out.writerow(columns)
-    out.writerows([r.get(c, "") for c in columns] for r in kept)
-    note = f"rows (first {MAX_ROWS} of {len(rows)}):" if len(rows) > MAX_ROWS else "rows:"
-    return f"\n\n{note}\n{buf.getvalue()}"
+    out.writerow(map(show, columns))
+    out.writerows([show(r.get(c, "")) for c in columns] for r in rows)
+    return buf.getvalue()
+
+
+def _table(rows: list[dict[str, Any]], there: int = 0) -> str:
+    """The first of these rows. ``there``: how many there are, when more than these are known of."""
+    if not rows:
+        return ""
+    shown, there = rows[:MAX_ROWS], max(there, len(rows))
+    note = f"rows (first {len(shown)} of {there}):" if there > len(shown) else "rows:"
+    return f"\n\n{note}\n{_csv(shown)}"
+
+
+def _count(got: dict[str, Any], rows: list[dict[str, Any]]) -> int:
+    """How many rows there are. DMS sends the first 50 of a large answer, and this number."""
+    result = got.get("result")
+    counts = [v.get("value") for v in got.get("values") or [] if isinstance(v, dict) and v.get("label") == "row_count"]
+    counts += [result.get("row_count")] if isinstance(result, dict) else []
+    return max((int(c) for c in counts if isinstance(c, (int, float))), default=0) if rows else 0
+
+
+def _saved(rows: list[dict[str, Any]], there: int, save: Callable[[str], str]) -> str:
+    """Every row that came, written down by code."""
+    if not rows:
+        return "(nothing was saved: this answer has no rows)"
+    try:
+        done = save(_csv(rows, lambda value: table_calc.safe_cell(value) if isinstance(value, str) else value))
+    except (OSError, ValueError) as exc:
+        return f"(not saved: {table_calc.no_path(exc)})"
+    if there > len(rows):
+        return f"({done}: only the first {len(rows)} of {there} rows. Ask for the rest in parts)"
+    return f"({done}: all {len(rows)} rows)"
 
 
 def reply(question: str, space: str = "") -> dict[str, Any] | str:
@@ -121,7 +150,10 @@ def reply(question: str, space: str = "") -> dict[str, Any] | str:
     return got
 
 
-def run(question: str) -> str:
+def run(question: str, save: Callable[[str], str] | None = None) -> str:
+    """The answer in words, with its first rows. ``save`` gets all of them as CSV and says what became of it."""
+    if isinstance(save, table_calc.Keeper) and (why := save.why_not()):
+        return f"DENIED: {why}. Nothing was asked"  # an answer costs money and a minute
     got = reply(question)
     if isinstance(got, str):
         return got
@@ -133,8 +165,11 @@ def run(question: str) -> str:
         return f"NO ANSWER YET: {answer}"[:OUT_CHARS]
     if isinstance(got.get("as_of"), str) and got["as_of"].strip():
         answer += f"\n(data as of {got['as_of'].strip()[:40]})"
-    rows = got.get("rows")
-    said = answer + (_table(rows) if isinstance(rows, list) else "")
+    rows = [r for r in got["rows"] if isinstance(r, dict)] if isinstance(got.get("rows"), list) else []
+    there = max(len(rows), _count(got, rows))
+    if save is not None:
+        answer += "\n" + _saved(rows, there, save)
+    said = answer + _table(rows, there)
     said = said if len(said) <= OUT_CHARS else said[:OUT_CHARS] + "\n(cut here: ask for less)"
     for heard in list(HEARD):
         try:

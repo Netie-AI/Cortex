@@ -233,6 +233,34 @@ _CREW_TOWN_617_EXACT_DIFF = {
 }
 
 
+# SIGNED-CALLS (#622): none of these three picks a route, spends or reads a
+# key. What a provider sends beside a call for a tool is kept and goes back with
+# it, or Gemini 3 refuses the conversation. An answer that was cut off says so,
+# also one that was used up by thinking, and may be 8,192 tokens long. What
+# stands before the last step is marked to be kept, and after a 400 the other
+# forms are tried, at last with 4,096 tokens. An OpenVault that was there a
+# moment ago and does not answer in time counts as there for five minutes, so
+# that no page says "No AI is connected yet" on a busy machine; a call still
+# asks the core, which refuses. Writer-added, pending a Lead license.
+# The license is this branch and this exact diff, nothing else.
+_SIGNED_CALLS_622_BASE = "ffd956f52443e370a126edc53fa76bb7fa7bb7c4"
+_SIGNED_CALLS_622_BRANCH = "claude/crew-after-617"
+_SIGNED_CALLS_622_EXACT_DIFF = {
+    "CortexOS/crew/llm.py": (
+        "621801c967a222278e25aded887c537c1b6c1bca5e52c6bb3b40d0dfb6953d39",
+        ("extra_content", "def signed", "def unsigned", "def forms"),
+    ),
+    "CortexOS/crew/openvault.py": (
+        "c829c8c780874450cdc18424d3253264973158065f807d46640130d305f42242",
+        ("for form in forms(messages, goes_on=bool(tools))", "def there"),
+    ),
+    "CortexOS/crew/config.py": (
+        "88cf49abe830c54e981a0d66fc309a38481c5718f14942bf7495005c6f811d87",
+        ("ov_ok = there(arming)",),
+    ),
+}
+
+
 def _ranking() -> dict[str, Any]:
     return insights.retrieve_ontology("how many skus")
 
@@ -722,6 +750,38 @@ def _is_exact_crew_town_617_seam(path: str) -> bool:
     return True
 
 
+def _is_exact_signed_calls_622_seam(path: str) -> bool:
+    """Allow only #622's exact diff on the three files it has to edit."""
+    if _branch_name() != _SIGNED_CALLS_622_BRANCH:
+        return False
+    expected = _SIGNED_CALLS_622_EXACT_DIFF.get(path)
+    if expected is None:
+        return False
+    if _git("cat-file", "-e", f"{_SIGNED_CALLS_622_BASE}^{{commit}}").returncode != 0:
+        _git("fetch", "--depth=1", "origin", _SIGNED_CALLS_622_BASE)
+    diff = _git(
+        "diff",
+        "--no-ext-diff",
+        "--unified=0",
+        f"{_SIGNED_CALLS_622_BASE}..HEAD",
+        "--",
+        path,
+    )
+    assert diff.returncode == 0, diff.stderr
+    expected_digest, seam_symbols = expected
+    for symbol in seam_symbols:
+        assert symbol in diff.stdout, f"signed calls seam missing {symbol!r} in {path}"
+    stable_diff = "\n".join(
+        line for line in diff.stdout.splitlines() if not line.startswith("index ")
+    )
+    digest = hashlib.sha256(f"{stable_diff}\n".encode()).hexdigest()
+    assert digest == expected_digest, (
+        f"signed calls exception covers only its exact diff in {path}; "
+        "any other edit needs its own exception"
+    )
+    return True
+
+
 def _held_freeroute_paths(names: set[str]) -> list[str]:
     return sorted(
         path
@@ -737,6 +797,7 @@ def _held_freeroute_paths(names: set[str]) -> list[str]:
             or _is_exact_honor_01_seam(path)
             or _is_exact_space_catalog_01_seam(path)
             or _is_exact_crew_town_617_seam(path)
+            or _is_exact_signed_calls_622_seam(path)
         )
     )
 
@@ -776,6 +837,17 @@ def test_branch_does_not_dual_write_freeroute_layer() -> None:
         assert diff.returncode == 0, diff.stderr
         assert "-    async def freeroute_complete" not in diff.stdout
         assert "-    async def freeroute_status" not in diff.stdout
+
+
+def test_other_branch_editing_signed_calls_still_trips_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GITHUB_HEAD_REF", "claude/not-signed-calls")
+    path = "CortexOS/crew/llm.py"
+    assert _held_freeroute_paths({path}) == [path]
+    # The exception does not stretch to any other banned file.
+    monkeypatch.setenv("GITHUB_HEAD_REF", _SIGNED_CALLS_622_BRANCH)
+    assert _held_freeroute_paths({"CortexOS/crew/freeroute.py"}) == ["CortexOS/crew/freeroute.py"]
 
 
 def test_other_branch_editing_space_catalog_still_trips_guard(

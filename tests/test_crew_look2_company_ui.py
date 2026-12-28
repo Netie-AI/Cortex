@@ -81,7 +81,7 @@ def test_short_labels_that_start_with_a_verb(browser: Any, base: str) -> None:  
     to(page, "customers/A-1", ".one")
     assert {"Ask Netie", "Draft email", "Edit"} <= set(heads()), heads()
     assert all(len(t.split()) <= 3 for t in heads()), heads()
-    to(page, "activity", ".one")
+    to(page, "activity", ".page--activity .head .btn")
     assert "Check log" in heads()
     assert page.inner_text("#page .head .lead") == "Private messages and file contents are never written here.", "the privacy line stays whole"
     to(page, "setup", ".stepper")

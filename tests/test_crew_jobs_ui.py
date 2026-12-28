@@ -892,6 +892,7 @@ def test_scrolling_stays_where_the_person_left_it(world: World, open_: Any, size
     """A phone scrolls the page. On a laptop the title and the foot stand, and what is between them scrolls."""
     s = open_(size=size)
     page = s.job("month", ".jb-row")
+    s.quiet()  # what happens before the line stands is seen at the next look, up to 25 s later
     page.evaluate("([pane, far]) => { document.querySelector(pane).scrollTop = far; }", [pane, far])
     assert page.evaluate("(pane) => document.querySelector(pane).scrollTop", pane) == far
     for _ in range(5):
@@ -936,6 +937,50 @@ def test_a_press_beside_the_words_opens_the_card_and_the_row(world: World, open_
     page.wait_for_timeout(120)
     page.mouse.up()
     page.wait_for_selector(".jb-panel:not([hidden])", timeout=4000)
+
+
+def test_words_half_written_stay_with_their_own_step_and_plan(world: World, open_: Any) -> None:
+    """Somebody looks something up on another page before the words are sent. They were gone, and what was begun for one step was thrown away by a look at another."""
+    s = open_()
+    page = s.job("month", ".jb-row")
+    say = '[data-k="p-say"]'
+
+    def step(key: str) -> None:
+        page.click(f'.jb-row[data-key="{key}"] .jb-row__t')
+        s.until("(key) => document.querySelector('.page--job')?.dataset.step === key", key)  # set together with the panel: the address changes before
+
+    other = next(x["key"] for x in world.row(world.made.month)["steps"] if x["key"] != "stock" and x["state"] in ("done", "working"))
+    step("stock")
+    page.fill(say, "Leave out the grout")
+    step(other)
+    assert page.input_value(say) == ""
+    page.fill(say, "Shorter please")
+    page.evaluate("location.hash = '#/customers'")
+    page.wait_for_selector(".page--customers")
+    s.job("month", ".jb-row", "stock")
+    s.until("() => document.querySelector('[data-k=\"p-say\"]')?.value === 'Leave out the grout'")
+    step(other)
+    assert page.input_value(say) == "Shorter please"
+    step("stock")
+    page.press(say, "Enter")
+    page.wait_for_selector(".jb-did:has-text('You said: Leave out the grout')")
+    step(other)
+    step("stock")
+    assert page.input_value(say) == "" and world.sent("tell") == [{"step": "stock", "text": "Leave out the grout"}]
+
+    change = '[data-k="jb-change"]'
+    page = s.job("plan", change)
+    page.fill(change, "also the Penang branch")
+    page.evaluate("location.hash = '#/customers'")
+    page.wait_for_selector(".page--customers")
+    s.job("plan", change)
+    assert page.input_value(change) == "also the Penang branch"
+    page.press(change, "Enter")
+    s.until("() => document.querySelector('[data-k=\"jb-change\"]').value === ''")
+    page.evaluate("location.hash = '#/customers'")
+    page.wait_for_selector(".page--customers")
+    s.job("plan", change)
+    assert page.input_value(change) == ""
 
 
 def test_a_step_opens_beside_the_job_and_can_be_told_something(world: World, open_: Any) -> None:
@@ -1146,10 +1191,16 @@ def test_comments_are_put_on_places_and_sent_together(world: World, open_: Any) 
 
 
 @pytest.mark.only_chromium("a phone in WebKit has no wheel")
-def test_the_page_stays_where_it_is_while_somebody_types_in_the_foot(world: World, open_: Any) -> None:
-    """A browser scrolls to where a sticky field would stand if it did not stick, which is the end of the page."""
+@pytest.mark.parametrize("young", [False, True])
+def test_the_page_stays_where_it_is_while_somebody_types_in_the_foot(world: World, open_: Any, young: bool) -> None:
+    """A browser scrolls to where a sticky field would stand if it did not stick, which is the end of the page.
+
+    ``young``: a page that was opened 100 ms ago, which on a quick machine it is. Its clock began at nought, and nought was also
+    the word for "no hand has moved it yet", so what the browser moved in the first quarter of a second passed for her own hand."""
     long = "Make it bigger, use the colours of the shop, and write the second line so that it can be read from the back of the room. "
     s = open_(size=SHORT)
+    if young:
+        s.page.add_init_script("performance.now = () => 100;")
     page = s.job("ready", ".jb-slides img")
     page.evaluate("() => { document.querySelector('#page').scrollTop = 90; }")
     s.finger('[data-k="jb-say"]')
@@ -1690,12 +1741,17 @@ def test_the_shared_pieces_stand_on_any_page(world: World, open_: Any) -> None:
     page.wait_for_selector(".page--job")
 
 
-def test_the_starters_of_the_personal_edition(browser: Any, tmp_path: Path) -> None:
+@pytest.mark.parametrize("line", ["quick", "slow"])
+def test_the_starters_of_the_personal_edition(browser: Any, tmp_path: Path, line: str) -> None:
+    """slow: who is there was known first, and drew the page again. What kind of workspace it is came later, and the lines of a business stayed."""
     with pytest.MonkeyPatch.context() as patch:
         own = World(tmp_path, patch, CREW_EDITION="personal")
         try:
             own.jobs.rows.clear()
             s = Screen(own, browser, size=PHONE)
+            if line == "slow":
+                s.page.add_init_script("""const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('workspace')) await new Promise((r) => setTimeout(r, 900)); return f(u, o); };
+                    addEventListener('DOMContentLoaded', () => setTimeout(() => Co.refresh(), 60));""")
             s.go("jobs", ".ms-ideas")
             assert s.texts(".ms-ideas button")[0] == "Plan a weekend in Penang for four" and not [x for x in s.texts(".ms-ideas button") if "sales" in x.lower()]
             s.window.close()

@@ -11,8 +11,9 @@ from typing import Any
 
 import pytest
 
-from CortexOS.crew import jobs_plan
+from CortexOS.crew import jobs_plan, jobs_run, pointer_hands
 from CortexOS.crew.llm import LLMError
+from CortexOS.crew.workspace import workspace_for
 from tests.crew_jobs_fake import wrong
 from tests.crew_jobs_model import (
     LINES,
@@ -21,6 +22,7 @@ from tests.crew_jobs_model import (
     RACE_GOAL,
     Hold,
     Shop,
+    after,
     asks_first,
     one,
     step,
@@ -36,6 +38,9 @@ def shop(tmp_path: Path, crew_env: None, monkeypatch: pytest.MonkeyPatch) -> Ite
     monkeypatch.setenv("CREW_AUDIENCE", "customer")
     for name in ("CREW_JOB_TOKENS", "CREW_ROUTINES", "CREW_DMS_SPACE", "CREW_MANY_COMPANIES"):
         monkeypatch.delenv(name, raising=False)
+    # Ten seconds after a helper moved the mouse every press of a person is refused. That is one clock for the whole process, so a test
+    # that came right after such a one was refused too: 409, press again in 1 second.
+    monkeypatch.setattr(pointer_hands, "_moved", 0.0)
     here = Shop(tmp_path)
     yield here
     here.close()
@@ -171,6 +176,80 @@ def test_the_whole_job_from_the_goal_to_the_result(shop: Shop) -> None:
     # The steps say what each helper did, in plain words and never with the name of a tool.
     did = one(job, "short")["did"]
     assert {"Reading stock.csv", "Writing to-order.csv"} <= {d["text"] for d in did} and "ws_" not in json.dumps(job)
+
+
+def test_a_file_that_the_last_words_name_comes_with_the_result(shop: Shop) -> None:
+    """On 27 Dec 2026 the words said "the 34-customer table is `customers-owing.csv`", and it was not there: another step had worked from it."""
+    shop.model.ends = ["November is on one page. Order what stands in to-order.csv, not in old-to-order.csv. sales-by-month.csv2 is no file."]
+    job = shop.run()
+    assert [f["name"] for f in job["result"]["files"]] == ["one-page.md", "to-order.csv"]
+    last = next(text_of(m) for m in reversed(shop.model.said_to("checker")) if "answer.md" in text_of(m))
+    result, sources = (after(label, last) for label in ("The result is ", "The sources: "))
+    assert "one-page.md" in result and "to-order.csv" in result and "to-order.csv" not in sources and "sales-by-month.csv" in sources and "stock.csv" in sources
+    shop.post(f"/{job['id']}/accept")
+    assert {"one-page.md", "to-order.csv"} <= {p.name for p in workspace_for(shop.crew.settings.data_dir, shop.chat).root.iterdir()}
+
+
+def after_another(*names: list[str]) -> list[dict[str, Any]]:
+    return [{"key": str(n), "needs": [str(n - 1)][: n], "files": [{"name": f} for f in files], "ended_at": None, "wave": n} for n, files in enumerate(names)]
+
+
+@pytest.mark.parametrize(
+    ("words", "there"),
+    [("Open `a b.csv`.", True), ("打开a b.csv看清单", True), ("A b.csv has it all", True), ("out/a b.csv", True), ("./a b.csv.", True), ("a b.csv.md", False), ("a b.csv, then", True), ("a b.csv2", False), ("aa b.csv", False), ("the-a b.csv", False), ("", False)],
+)
+def test_a_file_is_named_by_its_whole_name(words: str, there: bool) -> None:
+    steps = after_another(["a b.csv"], ["page.md"])
+    assert [f["name"] for f in jobs_run.result_files(steps, words)] == ["page.md", *(["a b.csv"] if there else [])]
+
+
+@pytest.mark.parametrize(
+    ("words", "named"),
+    [("The table is `all customers.csv`.", ["all customers.csv"]), ("表格是客户表.csv。", ["客户表.csv"]), ("表.csv和客户表.csv", ["表.csv", "客户表.csv"]), ("All customers.csv and customers.csv", ["all customers.csv", "customers.csv"])],
+)
+def test_a_name_inside_a_longer_name_is_not_named(words: str, named: list[str]) -> None:
+    """The words sent the person to "all customers.csv", and customers.csv, which the job had only worked with, came along."""
+    steps = after_another(["all customers.csv", "customers.csv", "表.csv", "客户表.csv"], ["page.md"])
+    assert sorted(f["name"] for f in jobs_run.result_files(steps, words)) == sorted(["page.md", *named])
+
+
+def test_the_name_of_a_file_that_came_with_the_job_is_no_file_of_a_step() -> None:
+    words, steps = "I compared it with your price list.csv.", after_another(["list.csv"], ["page.md"])
+    assert [f["name"] for f in jobs_run.result_files(steps, words, [{"name": "price list.csv"}])] == ["page.md"]
+
+
+def test_of_two_files_with_one_name_the_newer_one_comes(shop: Shop) -> None:
+    """A step took a list out and the next one corrected it, under the same name. The person got the wrong list as owing.csv, and the right one
+    as "owing 2.csv"."""
+    m = shop.model
+    m.plans = [{"title": "Who owes us", "steps": [
+        step("list", "Take the list out", "Ann", "owing.csv", "Write who owes us. Done when each customer has a row."),
+        step("fix", "Correct the list", "Ben", "what-changed.md", "Correct the list you got and say what you changed. Done when both are right.", ["list"]),
+        step("page", "Write it on one page", "Cem", "page.md", "Put it on one page. Done when it can be read in a minute.", ["fix"]),
+    ]}]  # fmt: skip
+    good = "who,owed\nSeri,10\n"
+    m.turns = {
+        "Ann": [[call("ws_write", path="owing.csv", content="who,owed\nSeri,999\n"), "Seri owes RM 999."]] * 2,
+        "Ben": [[call("ws_write", path="owing.csv", content=good), call("ws_write", path="what-changed.md", content="Seri owes 10, not 999.\n"), "Seri owes 10. The list is corrected."]] * 2,
+        "Cem": [[call("ws_write", path="page.md", content="# Page\n\nSeri owes RM 10.\n"), "The page is ready."]] * 2,
+        "checker": [[lambda _msgs: [call("ws_read", path=p) for p in ("owing.csv", "what-changed.md", "page.md", "answer.md")], call("verdict", passed=True, looked="all of it")] for _ in range(9)],
+    }
+    m.ends = ["The page is page.md, and the table is `owing.csv`."] * 3
+    job = shop.run("who owes us")
+    assert [f["path"] for f in job["result"]["files"]] == ["page/1/page.md", "fix/1/owing.csv"]
+    shop.post(f"/{job['id']}/accept")
+    chat = workspace_for(shop.crew.settings.data_dir, shop.chat).root
+    assert {p.name: p.read_text("utf-8") for p in chat.glob("owing*")} == {"owing.csv": good}
+
+
+def test_a_checker_cannot_save_a_table_either(shop: Shop) -> None:
+    sent = call("table_calc", sql="SELECT * FROM to_order", save_as="to-order.csv")
+    shop.model.turns["checker"] = [[call("ws_read", path="to-order.csv"), sent, call("verdict", passed=True, looked="3 products")] for _ in range(3)]
+    job = shop.run()
+    offered = {who: json.dumps([s for w, _, how in shop.model.calls if w == who for s in how["tools"]]) for who in ("checker", "Stock checker")}
+    assert "save_as" in offered["Stock checker"] and "table_calc" in offered["checker"] and "save_as" not in offered["checker"]
+    seen = "\n".join(text_of(m) for m in shop.model.said_to("checker"))
+    assert "(wrote " not in seen and "save_as" in seen and "NOT RUN" not in seen and one(job, "short")["state"] == "done"
 
 
 def test_sent_back_goes_to_the_same_helper_with_the_reasons_and_the_first_try_stays(shop: Shop) -> None:

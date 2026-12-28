@@ -101,7 +101,7 @@ INTERNAL_TOOLS = frozenset(
         "ws_compare",
         "ws_pick",
         "ask_business",  # one question to DMS, which checks grants itself; customer mode only
-        "table_calc",  # read-only; the runtime answers it in customer mode only
+        "table_calc",  # reads; its rows become a file only for who may write one (bots.fit_saving); customer mode only
         # Company app (docs/COMPANY_APP.md), customer mode only. None of these sends,
         # deletes or pays: records can be undone and an email is only a draft file.
         "business_figures",

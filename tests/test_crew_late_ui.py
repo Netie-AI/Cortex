@@ -107,6 +107,38 @@ def test_a_flow_that_is_drawn_after_one_left_is_told_and_opens_with_a_press(app:
     assert page.evaluate("location.hash").startswith("#/flows/")
 
 
+def test_what_was_made_after_one_left_waits_for_a_press(app: Joined, browser: Any) -> None:  # noqa: F811
+    """A press that makes a table, a doc or a page opens it. It also took whoever had gone on meanwhile away from where they were."""
+    page = Seen(app, browser, app.owner).go("#/tables", ".tb-start")
+    slow = Slow(page, "/crew/tables", "POST")
+    page.click(".tb-start:has-text('Vehicles')")
+    slow.asked()
+    leave(page)
+    slow.go()
+    assert page.evaluate("location.hash") == "#/tasks" and "That is ready" in page.inner_text("#said")
+    page.click("#said button:text-is('Open')")
+    page.wait_for_selector(".page--tables [role=grid]")
+    assert page.evaluate("location.hash").startswith("#/tables/")
+
+
+def test_a_dialog_that_comes_after_one_left_waits_for_a_press(app: Joined, browser: Any) -> None:  # noqa: F811
+    """It stood over the next page, with nothing to say what it was about there."""
+    page = Seen(app, browser, app.owner).go("#/apps", ".ap-use button")
+    slow = Slow(page, "/apps/sources")
+    page.click(".ap-use button:has-text('Choose tables or figures')")
+    slow.asked()
+    leave(page)
+    slow.go()
+    assert page.locator("dialog[open]").count() == 0 and "Ready: What it may use" in page.inner_text("#said")
+    page.click("#said button:text-is('Open')")
+    page.wait_for_selector("dialog[open] >> text=What it may use")
+
+    page.keyboard.press("Escape")
+    page.evaluate("location.hash = '#/apps'")
+    page.click(".ap-use button:has-text('Choose tables or figures')")  # whoever stays gets it without being asked
+    page.wait_for_selector("dialog[open] >> text=What it may use")
+
+
 def test_the_page_of_flows_stands_before_the_ready_made_ones_come(app: Joined, browser: Any) -> None:  # noqa: F811
     """They are worked out from the business data. The whole page waited for them, seconds of grey bars."""
     seen = Seen(app, browser, app.owner)

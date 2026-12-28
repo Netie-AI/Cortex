@@ -201,11 +201,11 @@
   }
 
   /* One field that asks in a sentence. what: the words on it, go(text) */
-  function sayBox({ label, hint, ok, go, big }) {
-    const wrong = h("div", { class: "fw-wrong", role: "alert" }), area = h("textarea", { class: "input", rows: 1, maxlength: 600, "aria-label": label, placeholder: hint, oninput: () => { area.style.height = "auto"; area.style.height = Math.min(160, area.scrollHeight) + "px"; } }), send = h("button", { type: "submit", class: big ? "btn btn--main" : "btn" }, ok);  /* one green button a page: beside a picture it is Run it now */
-    const form = h("form", { class: "fw-say" + (big ? " fw-say--big" : ""), onsubmit: async (e) => { e?.preventDefault(); const text = area.value.trim(); if (!text) { area.focus(); return; } wrong.replaceChildren(); send.disabled = true; const was = send.textContent; send.textContent = "Drawing"; form.classList.add("is-busy"); try { await go(text); if (area.value.trim() === text) { area.value = ""; area.style.height = ""; } } catch (x) { tell(x, text); } finally { send.disabled = false; send.textContent = was; form.classList.remove("is-busy"); } } }, h("div", { class: "fw-say__in" }, area, send), wrong);
+  function sayBox({ label, hint, ok, go, big, stay }) {
+    const wrong = h("div", { class: "fw-wrong", role: "alert" }), area = h("textarea", { class: "input", rows: 1, maxlength: 600, "data-k": "fw-say", ...Co.keeps(stay), "aria-label": label, placeholder: hint, oninput: () => { area.style.height = "auto"; if (area.value) area.style.height = Math.min(160, area.scrollHeight) + "px"; } }), send = h("button", { type: "submit", class: big ? "btn btn--main" : "btn" }, ok);  /* one green button a page: beside a picture it is Run it now */
+    const form = h("form", { class: "fw-say" + (big ? " fw-say--big" : ""), onsubmit: async (e) => { e?.preventDefault(); const text = area.value.trim(); if (!text) { area.focus(); return; } wrong.replaceChildren(); send.disabled = true; const was = send.textContent, back = Co.sent(area); send.textContent = "Drawing"; form.classList.add("is-busy"); try { await go(text); } catch (x) { back(); if (form.isConnected) tell(x); else Co.said(x.message); } finally { send.disabled = false; send.textContent = was; form.classList.remove("is-busy"); } } }, h("div", { class: "fw-say__in" }, area, send), wrong);
     const tell = (x) => { wrong.replaceChildren(h("p", {}, x.message.split(" This would work")[0]), x.offer?.length ? h("div", { class: "fw-offer" }, "This would work: ", x.offer.map((o) => h("button", { type: "button", class: "plain", onclick: () => { area.value = o; form.requestSubmit(); } }, o))) : ""); };
-    area.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } }); form.set = (t) => { area.value = t; area.focus(); area.dispatchEvent(new Event("input")); }; return form;
+    area.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } }); form.set = (t) => { area.value = t; area.focus(); area.dispatchEvent(new Event("input", { bubbles: true })); }; if (area.value) requestAnimationFrame(() => area.dispatchEvent(new Event("input"))); return form;
   }
   /* Co.api gives only the words of a refusal, so the sentences that would work are asked for here. */
   async function asked(path, body, root = "/flows") {
@@ -214,7 +214,7 @@
   }
   const HINTS = ["Ask me first", "Only the first 5", "Also make an Excel list", "Every Monday at 9:00"];
   function words() {
-    const form = sayBox({ label: "Change it in words", hint: phone() ? "Change it in words" : "Change it in words, or press a card", ok: "Change", go: async (text) => { try { const f = await asked(`/${F.id}/say`, { tick: F.tick, say: text }); run = null; took(f); $page().scrollTop = 0; Co.said("Changed", { text: "Undo", run: () => change("version", { to: "undo" }) }); } catch (e) { if (e.status === 409) { await load(F.id); paint(); } throw e; } } });
+    const form = sayBox({ stay: "flow/" + F.id, label: "Change it in words", hint: phone() ? "Change it in words" : "Change it in words, or press a card", ok: "Change", go: async (text) => { try { const f = await asked(`/${F.id}/say`, { tick: F.tick, say: text }); run = null; took(f); $page().scrollTop = 0; Co.said("Changed", { text: "Undo", run: () => change("version", { to: "undo" }) }); } catch (e) { if (e.status === 409) { await load(F.id); paint(); } throw e; } } });
     form.append(h("p", { class: "fw-hints" }, "Such as ", HINTS.map((t) => h("button", { type: "button", class: "plain", onclick: () => form.set(t) }, t)))); return form;
   }
 
@@ -244,7 +244,7 @@
   }
   async function list(el) {
     [all, more_] = [await api("/flows" + Co.qs({ q: Q, limit: 60 })), 60];
-    const form = all.can_change && sayBox({ big: true, label: "Say what should happen", hint: "Every Friday, look at late jobs and write one line to each customer", ok: "Draw it", go: async (text) => { const on = Co.from(), f = await asked("", { say: text }); on("flows/" + f.id, `"${f.name}" is drawn`); } });
+    const form = all.can_change && sayBox({ stay: "flow", big: true, label: "Say what should happen", hint: "Every Friday, look at late jobs and write one line to each customer", ok: "Draw it", go: async (text) => { const on = Co.from(), f = await asked("", { say: text }); on("flows/" + f.id, `"${f.name}" is drawn`); } });
     const kept = h("div", {}), rows = () => { const k = all.items.filter((x) => x.kept), d = all.items.filter((x) => !x.kept); kept.replaceChildren(...[(k.length > 0 || Q) && Co.section(["What this company does", all.total > 60 || Q ? "" : k.length].filter((x) => x !== ""), null, all.total > 12 || Q ? find() : null, k.length ? h("ul", { class: "fw-list" }, k.map(row)) : h("p", { class: "mute" }, "Nothing has those words.")), d.length > 0 && Co.section("Drawn, not kept yet", null, h("ul", { class: "fw-list" }, d.slice(0, 8).map(row))), all.total > all.items.length && btn(`Show more of ${all.total.toLocaleString("en-GB")}`, act(async () => { const got = await api("/flows" + Co.qs({ q: Q, offset: all.items.length, limit: 60 })); all.items.push(...got.items); rows(); }))].filter(Boolean)); };
     const find = () => h("input", { type: "search", class: "input fw-find", placeholder: "Find by name", "aria-label": "Find by name", value: Q, oninput: Co.later(async (v) => { Q = v; all = await api("/flows" + Co.qs({ q: Q, limit: 60 })); rows(); const f = kept.querySelector(".fw-find"); f?.focus(); f?.setSelectionRange(v.length, v.length); }) });
     rows();

@@ -20,7 +20,7 @@
   Co.nextStep = nextStep;
 
   /* ---- what waits, from every part ---- */
-  let bots = [];
+  let bots = [], noBots = null;
   /* What stands behind the thing on the left, so the person need not look for it: what the helper did last, or what happened with that customer. */
   async function behind(el, b) {
     const v = await api(`/bots/${enc(b.id)}/chat`).catch(() => null), last = (v?.items || []).filter((i) => i.kind === "said" && i.text).at(-1); if (!last || !el.isConnected) return;
@@ -32,14 +32,15 @@
   }
   const roundIcon = (name) => h("span", { class: "q__i" }, icon(name)), facts = (xs) => h("dl", { class: "facts" }, xs.filter(([, v]) => v).map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))));
   const head = (title, line) => [h("h2", {}, title), line && h("p", { class: "pre__l" }, line)].filter(Boolean);
-  Look.needs("questions", async () => { const [qs, all] = await Promise.all([api("/questions").catch(() => []), readJobs().catch(() => [])]); return qs.map((q) => {
+  Look.needs("questions", async () => { const [qs, all] = await Promise.all([Co.ifOpen("/questions", []), readJobs().catch(() => [])]); return qs.map((q) => {
     const go = q.go || "messages/" + enc(q.space_id), b = bots.find((x) => x.id === q.space_id) || asker(all, q) || { id: q.space_id, name: q.who, team: [] }, netie = go.startsWith("netie"), share = q.kind === "share", face = (size, more) => netie || b.id === "netie" ? Look.face("ready", { size }) : Look.who(b, { size, state: "waiting", ...more });
     return { id: "q" + q.id, ref: "question/" + q.id, order: 1, who: () => face(32), title: share ? (q.shows.find((s) => /^(Title|Name|Subject)$/.test(s.label)) || q.shows[0])?.text.split("\n")[0] || q.question : q.question, line: share ? `${b.name} asks before the company sees it` : `${b.name} asks`, at: q.asked_at, open: go,
       view: (el) => { const card = Co.questionCard(q, answered, { bare: true }); el.append(h("div", { class: "pre__who" }, face(netie ? 40 : 48, { look: "down" }), h("p", {}, h("b", {}, b.name), b.job ? ` works on ${b.job}.` : " asks you to choose.")), ...head(Co.linked(q.question)), card); el.press = card.press; if (!netie && !b.job) behind(el, b); } };
   }); });
-  Look.needs("approvals", async () => (await Promise.all(bots.filter((b) => b.needs_you).map((b) => api(`/bots/${enc(b.id)}/chat`).then((v) => v.asks.map((a) => ({ a, b })), () => [])))).flat().map(({ a, b }) => ({
+  /* A chat that cannot be read is one thing that could not be shown. The others still are. */
+  Look.needs("approvals", async () => { if (noBots) throw noBots; return (await Promise.all(bots.filter((b) => b.needs_you).map((b) => api(`/bots/${enc(b.id)}/chat`).then((v) => v.asks.map((a) => ({ a, b })), (e) => { if (e.status === 0) throw e; return [403, 404].includes(e.status) ? [] : [{ b }]; })))).flat().map(({ a, b }) => !a ? {} : ({
     id: "a" + a.id, ref: "approval/" + a.id, order: 1, who: () => Look.who(b, { size: 32, state: "waiting" }), title: a.title, line: `${b.name} needs your OK`, at: a.at, open: "messages/" + enc(b.id),
-    view: (el) => { el.append(...head(a.title, `Nothing happens until you allow it.`), Co.approvalCard(a, answered, { bare: true })); behind(el, b); } })));
+    view: (el) => { el.append(...head(a.title, `Nothing happens until you allow it.`), Co.approvalCard(a, answered, { bare: true })); behind(el, b); } })); });
   Look.needs("work", async () => {
     const t = await read(), p = parts(t), seen = new Set(), out = [], put = (xs, order) => { for (const x of xs) { if (seen.has(x.id)) continue; seen.add(x.id); out.push(x.kind === "deals" || "stage" in x ? deal(x, order) : task(x, order)); } };
     put(p.late, 3); put(p.today, 4); put(p.waiting, 4); put(p.stuck, 5);
@@ -72,7 +73,7 @@
   const leadOf = (j, size) => j.lead?.id && j.lead.id !== "netie" ? Look.who(j.lead, { size, state: RUNS.has(j.state) ? "working" : "waiting", look: "down" }) : Look.face(RUNS.has(j.state) ? "thinking" : "ready", { size });
   /* Two parts of the list read them at the same moment: once is enough. */
   let reading = null;
-  const readJobs = () => reading ||= (async () => { try { const v = await api("/jobs"); jobs = rows(v, "jobs"); } catch (e) { if (e.status === 0) throw e; jobs = []; } return jobs; })().finally(() => { reading = null; });
+  const readJobs = () => reading ||= (async () => { try { return jobs = rows(await Co.ifOpen("/jobs", []), "jobs"); } catch (e) { if (e.status !== 0) jobs = []; throw e; } })().finally(() => { reading = null; });
   /* Who asks in a job, with their own face: the helper of that step. */
   const asker = (all, q) => { for (const j of all) { const a = j.asks?.find((x) => x.card?.id === q.id); if (a) return { team: [], ...(j.steps?.find((s) => s.key === a.step)?.who || j.lead), job: j.title || j.goal }; } return null; };
   /* A plan to start, a result to look at, what the checker is not sure about, and what did not finish until somebody looked. What a
@@ -138,15 +139,15 @@
   /* Put away for today: kept in this browser, gone tomorrow. What waits still waits, and says so. */
   const away = { get() { try { const x = JSON.parse(localStorage.getItem("netie:away") || "{}"); return x.day === Co.iso() ? x.ids : []; } catch { return []; } }, set(ids) { try { localStorage.setItem("netie:away", JSON.stringify({ day: Co.iso(), ids })); } catch { /* private window */ } } };
   /* Home stands on parts that others write. One that breaks is left out and named; everything else stays. */
-  const PARTS = { suggested: "What helpers suggest", questions: "Questions from the helpers", approvals: "What needs your yes", work: "Tasks and deals", mail: "Mail", ready: "What Netie has ready", jobs: "Jobs" };
+  const PARTS = { suggested: "What helpers suggest", questions: "Questions from the helpers", approvals: "What needs your yes", work: "Tasks and deals", mail: "Mail", ready: "What Netie has ready", jobs: "Jobs", calendar: "Calendar", web: "Online", films: "Films", automations: "Automations", stopped: "Jobs that stopped", stock: "Warehouse", computers: "Computers", flows: "Flows", machines: "Machines" };
   const broke = (name, e) => console.warn("Home left out " + name, e);
   const part = (name, make) => { try { return make(); } catch (e) { broke(name, e); return h("p", { class: "mute small home__lost", role: "status" }, `${name} could not be shown just now.`); } };
   /* who may be a function that draws it, or the element itself. */
   const faceOf = (x) => { const el = typeof x.who === "function" ? x.who() : x.who; if (!(el instanceof Node)) throw new TypeError("who gives no element"); return el; };
   const sound = (x, lost, name) => { try { if (!x.id || !x.open || typeof x.view !== "function") throw new TypeError("a piece is missing"); faceOf(x); return true; } catch (e) { broke(name, e); lost.set(name, (lost.get(name) || 0) + 1); return false; } };
   async function gather() {
-    try { bots = (await api("/bots")).map((b) => ({ team: [], ...b })); } catch { bots = []; } await Co.accounts().catch(() => []);
-    const lost = new Map(), got = await Promise.all([...Look.NEEDS].filter(([name]) => !(Co.edition === "personal" && name === "mail")).map(async ([name, fn]) => { try { const xs = (await fn()) || [], good = xs.filter((x) => sound(x, lost, name)); good.beyond = xs.beyond; good.cuts = xs.cuts; return good; } catch (e) { if (e.status === 0) throw e; if (e.status === 403) return []; /* closed for this person */ broke(name, e); lost.set(name, 0); return []; } })), all = got.flat();
+    noBots = null; try { bots = (await Co.ifOpen("/bots", [])).map((b) => ({ team: [], ...b })); } catch (e) { if (e.status === 0) throw e; bots = []; noBots = e; } await Co.accounts().catch(() => []);
+    const lost = new Map(), got = await Promise.all([...Look.NEEDS].filter(([name]) => !(Co.edition === "personal" && name === "mail")).map(async ([name, fn]) => { try { const xs = (await fn()) || [], good = xs.filter((x) => sound(x, lost, name)); good.beyond = xs.beyond; good.cuts = xs.cuts; return good; } catch (e) { if (e.status === 0) throw e; if (e.status === 403 || e.status === 404) return []; /* closed for this person, or not in this copy */ broke(name, e); lost.set(name, 0); return []; } })), all = got.flat();
     return () => settle(all, got, new Map(lost));
   }
   /* Without a wait in it: what Netie has ready can come in while the rest is still being read. */
@@ -272,15 +273,15 @@
   /* ---- the page. On top only what runs; then the one list. With nothing at all: All clear and one box ---- */
   function draw(el) {
     const d = data, n = d.items.length + d.beyond, personal = Co.edition === "personal", fk = firstKept.get(), first = Co.menu?.asking || (d.isNew && !fk.closed && !(fk.name && fk.file && fk.job));
-    const say = first ? (Co.menu?.asking ? "Welcome" : "First steps") : !n ? "All clear" : `${n.toLocaleString("en-GB")} to review`;
+    const say = first ? (Co.menu?.asking ? "Welcome" : "First steps") : !n ? (d.lost.length ? "Nothing else waits" : "All clear") : `${n.toLocaleString("en-GB")} to review`, lost = d.lost.length > 0 && h("p", { class: "mute small home__lost", role: "status" }, d.lost.join(" "), " Everything else is here.");
     el.append(h("header", { class: "head brief" }, h("h1", {}, say), h("div", { class: "acts" }, !first && btn("Next", () => Co.next.go(), { class: "brief__next", title: "Next that needs you (N)" }), first && !Co.menu?.asking && btn("Close", () => { firstKept.set({ closed: true }); Co.redraw(); }, { class: "btn--quiet" }), n > 0 && Co.check && (!Co.access || Co.access.activity) && link("Review", "#/check", "btn brief__check"), n > 0 && !personal && btn("New deal", () => Co.act(() => Co.dealForm(null)), { class: "writes money-only" }), n > 0 && btn("New task", () => Co.act(() => Co.taskForm(null)), { class: "writes" }))));
     if (first) { el.append(firstMinute()); return; }
     const runs = part("Running", running), hid = d.hidden > 0 && h("p", { class: "mute small home__hid" }, `${Co.some(d.hidden, "thing")} hidden until tomorrow. `, h("button", { type: "button", class: "plain small", onclick: () => { away.set([]); again(); } }, "Show"));
     if (runs) el.append(runs);
-    if (!n) { el.append(h("div", { class: "home home--clear" }, h("div", { class: "home__m" }, needsBox(), noAI && noAILine(), hid))); return; }
+    if (!n) { el.append(h("div", { class: "home home--clear" }, h("div", { class: "home__m" }, needsBox(), lost, noAI && noAILine(), hid))); return; }
     const ready = part("What Netie has ready", () => Look.slot("today-ready")?.()), stand = !personal && h("div", { class: "home__stand" }, part("What stands out", () => Co.standOut?.(points)) || null), figures_ = !personal && part("Figures", figures), news = (!Co.access || Co.access.activity) && part("Activity", () => section("Activity", "", changes(d))), next = part("Next", () => comes(d.tasks));
     const bill = !personal && (!Co.access || Co.access.money) && part("Billing", unbilled);
-    el.append(h("div", { class: "home" }, h("div", { class: "home__m" }, queue(), d.lost.length > 0 && h("p", { class: "mute small home__lost", role: "status" }, d.lost.join(" "), " Everything else is here."), noAI && noAILine(), ready, next, hid), h("aside", { class: "home__s" }, bill, figures_, stand, news)));
+    el.append(h("div", { class: "home" }, h("div", { class: "home__m" }, queue(), lost, noAI && noAILine(), ready, next, hid), h("aside", { class: "home__s" }, bill, figures_, stand, news)));
   }
   Co.page("today", { title: "Home", icon: "today", draw, async render(el) {
     listen();

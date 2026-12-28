@@ -63,6 +63,9 @@ def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Joined]:
     as_joined(monkeypatch, made.app)
     made.computer = box  # type: ignore[attr-defined]
     try:
+        # The first start of the browser on a machine reads it from the disk. The product gives it 60 seconds for that, a chat of
+        # these tests waits 30. It stood in the way of the first test three times in 49 runs of CI.
+        box.box.browser.ready()
         yield made
     finally:
         made.close()

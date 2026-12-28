@@ -127,6 +127,23 @@ def test_a_part_that_breaks_is_left_out_and_named(app: Joined, browser: Any, how
     assert got.wrong == []
 
 
+@pytest.mark.parametrize(("address", "said"), [
+    ("/bots/[^/]+/chat$", "What needs your yes: 1 thing could not be shown just now."),
+    ("/bots$", "What needs your yes: this part could not be shown just now."),
+    ("/questions$", "Questions from the helpers: this part could not be shown just now."),
+    ("/when/notes$", "Automations: this part could not be shown just now."),
+    ("/past/stopped$", "Jobs that stopped: this part could not be shown just now."),
+])  # fmt: skip
+def test_an_answer_that_did_not_come_is_not_taken_for_nothing(app: Joined, browser: Any, address: str, said: str) -> None:
+    """Each of these was left out without a word, so a yes that a helper waited for was nowhere."""
+    fill(app)
+    got = Seen(app, browser, app.owner)
+    page = got.go("#/today", ".q li[data-id]")
+    page.evaluate("""([a]) => { const f = window.fetch, at = new RegExp('^/crew' + a); window.fetch = (u, o) => at.test(u) ? Promise.resolve(new Response('{"detail": "broken"}', { status: 500, headers: { 'content-type': 'application/json' } })) : f(u, o); return Co.refresh(); }""", [address])
+    page.wait_for_selector(".home__lost")
+    assert said in page.inner_text(".home__lost") and "Late thing" in page.inner_text(".q")
+
+
 def test_a_part_of_the_page_itself_that_breaks_leaves_the_rest(app: Joined, browser: Any) -> None:
     fill(app)
     got = Seen(app, browser, app.owner)

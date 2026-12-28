@@ -154,6 +154,8 @@ def did(tool: str, args: dict[str, Any], outcome: str) -> dict[str, Any] | None:
     if tool in _QUIET:
         return None
     text, main = _DID.get(tool, ("Did a step", False))
+    if args.get("save_as") and "\n(wrote " in outcome:  # the rows of an answer, saved by code
+        text, main, args = *_DID["ws_write"], {"path": args["save_as"]}
     site = ""
     if tool == "web_fetch":
         try:

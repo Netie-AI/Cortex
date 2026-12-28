@@ -114,7 +114,7 @@ class Files:
 
         What was laid is written down beside the desk, so that afterwards everything else on it is what the helper made.
         """
-        ws, names, was = SpaceWorkspace(self.desk(helper)), {}, self._laid(helper)
+        ws, names, was = SpaceWorkspace(self.desk(helper)), {}, self.laid(helper)
         for name, part in parts.items():
             more = readable(part, name) if isinstance(part, Path) else {}
             for one, data in ({name: part.read_bytes() if isinstance(part, Path) else part} | more).items():
@@ -124,7 +124,8 @@ class Files:
         put(self.base / "desks" / f"{helper}.json", json.dumps(was).encode())
         return names
 
-    def _laid(self, helper: str) -> dict[str, str]:
+    def laid(self, helper: str) -> dict[str, str]:
+        """What we put on this desk, with the mark of what stood in it."""
         try:
             return dict(json.loads((self.base / "desks" / f"{helper}.json").read_text(encoding="utf-8")))
         except (OSError, ValueError):
@@ -132,12 +133,12 @@ class Files:
 
     def made(self, helper: str) -> dict[str, Path]:
         """What this helper made, where it lies now: every file on its desk that we did not lay there as it is."""
-        desk, laid, out = self.desk(helper), self._laid(helper), {}
+        desk, was, out = self.desk(helper), self.laid(helper), {}
         for path in sorted(desk.rglob("*")) if desk.is_dir() else []:
             if path.is_symlink() or not path.is_file() or path.name.startswith(".") or path.stat().st_size > MOST_BYTES:
                 continue
             rel = path.relative_to(desk).as_posix()
-            if laid.get(rel) != _sha(path.read_bytes()):
+            if was.get(rel) != _sha(path.read_bytes()):
                 out[rel] = path
         return out
 

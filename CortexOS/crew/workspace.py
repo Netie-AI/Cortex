@@ -7,12 +7,17 @@ not a vendor copy and not a second dag_runner. Every path is resolved under
 
 from __future__ import annotations
 
+import contextlib
 import fnmatch
+import hashlib
+import json
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
 MAX_BYTES = 256 * 1024
+TABLE_BYTES = 5 * 1024 * 1024  # a table that code wrote down: nobody typed it, and table_calc reads it
 MAX_LIST = 200
 READ_LINES = 200
 
@@ -83,7 +88,7 @@ class SpaceWorkspace:
         header = f"# {rel} lines {start + 1}-{start + len(chunk)} of {len(lines)}\n"
         return header + "\n".join(chunk)
 
-    def write(self, rel: str, content: str) -> str:
+    def write(self, rel: str, content: str, *, most: int = MAX_BYTES) -> str:
         if not (rel or "").strip() or (rel or "").strip() in {".", "./"}:
             raise WorkspaceError("need a file path")
         path = self.resolve(rel)
@@ -91,8 +96,8 @@ class SpaceWorkspace:
             raise WorkspaceError(f"is a directory: {rel}")
         data = content if isinstance(content, str) else str(content)
         encoded = data.encode("utf-8")
-        if len(encoded) > MAX_BYTES:
-            raise WorkspaceError(f"write exceeds {MAX_BYTES} bytes")
+        if len(encoded) > most:
+            raise WorkspaceError(f"write exceeds {most} bytes")
         path.parent.mkdir(parents=True, exist_ok=True)
         part = path.with_name(f".{path.name}.{os.getpid()}.part")
         try:  # moved into place when it is whole: a full disk leaves the old file as it was
@@ -132,6 +137,45 @@ class SpaceWorkspace:
         if not hits:
             return "(no matches)"
         return "\n".join(hits)
+
+
+#: Held from the look at a file until the new one stands in its place. So nobody sends one of that name in between, and nobody stops it.
+CHANGING = threading.RLock()
+
+
+class Made:
+    """Which files of a chat its helpers made, and what stood in each of them when they had written it. That is kept beside the folder.
+
+    A file that a person sent, or changed since, is not among them. So it is known which file may make room for a new one
+    (``table_calc.Keeper``), whoever wants its name, and after a restart too."""
+
+    def __init__(self, ws: SpaceWorkspace) -> None:
+        self.ws, self.record = ws, ws.root.with_name(f"{ws.root.name}.made.json")
+
+    def _all(self) -> dict[str, str]:
+        try:
+            return {str(k): str(v) for k, v in json.loads(self.record.read_text(encoding="utf-8")).items()}
+        except (OSError, ValueError, AttributeError):
+            return {}  # then nothing is known to be theirs
+
+    def has(self, path: str) -> bool:
+        made = self._all()
+        try:
+            found = self.ws.resolve(path)
+            name = found.relative_to(self.ws.root).as_posix()
+            return name in made and hashlib.sha256(found.read_bytes()).hexdigest() == made[name]
+        except (OSError, ValueError):
+            return False
+
+    def add(self, path: str) -> None:
+        """A helper has just written it, and ``CHANGING`` is held since before that."""
+        with contextlib.suppress(OSError):  # a full disk: then it is not known to be theirs, and stays
+            found = self.ws.resolve(path)
+            made = {k: v for k, v in self._all().items() if (self.ws.root / k).is_file()}
+            made[found.relative_to(self.ws.root).as_posix()] = hashlib.sha256(found.read_bytes()).hexdigest()
+            part = self.record.with_name(f".{self.record.name}.{os.getpid()}.part")
+            part.write_text(json.dumps(made, ensure_ascii=False), encoding="utf-8")
+            os.replace(part, self.record)
 
 
 def workspace_for(data_dir: Path, space_id: str) -> SpaceWorkspace:

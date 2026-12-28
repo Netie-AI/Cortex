@@ -220,7 +220,7 @@
   let asking = 0, polling = null;
   async function poll(now) {
     if (!now && (document.hidden || !live)) return; if (polling) { await polling; if (!now) return; }
-    polling = (async () => { const got = await api("/stock" + (D ? Co.qs({ tick: D.tick, epoch: D.epoch }) : "")); if (got.same && got.today === D.today) return; if (got.same) { D = null; polling = null; return poll(true); } const old = D; take(got); if (live) live.fresh(old); })(); try { await polling; } finally { polling = null; }
+    polling = (async () => { const got = await api("/stock" + (D ? Co.qs({ tick: D.tick, epoch: D.epoch }) : "")); if (got.same && got.today === D.today) return; if (got.same) { D = null; polling = null; return poll(true); } const old = D; take(got); await Co.letGo(); if (live) live.fresh(old); })(); try { await polling; } finally { polling = null; }
   }
   setInterval(() => { if (live && document.querySelector(".stk")) poll().catch(() => {}); }, 5000);
   setInterval(() => { if (live?.view && !document.hidden && document.querySelector(".stk")) live.machines().catch(() => {}); }, 20000);
@@ -411,7 +411,7 @@
 
   Co.page("stock", { title: "Warehouse", icon: "stock",
     async render(el, r) { await poll(true); live ||= new Page(); el.append(live.root); live.open(r); },
-    async update(r, fresh) { if (!live) return; if (fresh) await poll(true); live.open(r); },
+    async update(r, fresh) { if (!live) return; if (fresh) { await poll(true); await Co.letGo(); } live.open(r); },
     keys(e) { if (!live || !D?.places.length) return false; if (e.key === "/") { live.input.focus(); return true; } if (e.key === "Escape" && live.tab === "" && (live.at || ASK)) { if (live.at) live.choose(null); else live.clear(); return true; } if (e.key.toLowerCase() === "m" && D.can_change) { write({}); return true; } return false; } });
   addEventListener("hashchange", () => { if (live && !/^#\/stock(?![\w-])/.test(location.hash)) live.sleep(); });
   for (const [k, t] of [["/", "Ask the warehouse"], ["M", "Write a move"], ["Arrow keys", "Turn the shelves, or walk"], ["+ -", "Nearer, further"], ["0", "The whole warehouse"]]) Look.key(k, t, null, "Warehouse");

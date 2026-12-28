@@ -16,12 +16,13 @@ from __future__ import annotations
 import json
 import os
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import httpx
 
-from CortexOS.crew.llm import LLMError, LLMResult, ToolCall, _parse_args
+from CortexOS.crew.llm import SHORT_TOKENS, LLMError, LLMResult, ToolCall, _parse_args, forms
 from CortexOS.integrations import freeroute as core
 from CortexOS.integrations import openvault_client
 
@@ -84,6 +85,22 @@ def healthz(timeout: float = 1.5) -> dict[str, Any]:
         return {"ok": False, "url": base_url(), "detail": f"{type(exc).__name__}"}
 
 
+#: OpenVault has a second and a half to say that it can spend. A busy machine is not always that quick, and "No AI is connected yet"
+#: stood under a job that the AI had planned a moment before. For so long it still counts as there, and the call itself waits for it.
+STILL_THERE_S = 300.0
+_THERE: dict[str, float] = {}
+
+
+def there(arming: Mapping[str, Any]) -> bool:
+    """Armed, or armed a moment ago and too busy to say so now. What it does say is believed at once: sealed, no keys, switched off."""
+    url, now = str(arming.get("url")), time.monotonic()
+    if arming.get("armed"):
+        _THERE[url] = now
+    elif not str(arming.get("detail")).startswith("OpenVault unreachable"):
+        _THERE.pop(url, None)
+    return bool(arming.get("armed")) or url in _THERE and now - _THERE[url] < STILL_THERE_S
+
+
 def require_live(timeout: float = 1.5) -> dict[str, Any]:
     """FreeRoute must be armed for this turn. Never fall through to another host.
 
@@ -94,7 +111,7 @@ def require_live(timeout: float = 1.5) -> dict[str, Any]:
     from CortexOS.crew.freeroute import arming
 
     snap = arming()
-    if not snap.get("armed"):
+    if not there(snap):
         raise LLMError(
             "OpenVault connector refused: "
             + str(snap.get("detail") or "unreachable")
@@ -112,6 +129,7 @@ def _tools_from_choice(message: dict[str, Any]) -> list[ToolCall]:
                 id=str(tc.get("id") or f"call_{i}"),
                 name=str(fn.get("name") or ""),
                 args=_parse_args(fn.get("arguments")),
+                extra=dict(tc.get("extra_content") or {}),
             )
         )
     return calls
@@ -141,16 +159,27 @@ async def chat(
     pin = "" if requested == "auto" else requested
     pinned_env = os.environ.get("CREW_OPENVAULT_MODEL", "").strip()
     pin_source = "CREW_OPENVAULT_MODEL" if pin and pin == pinned_env else f"openvault/{pin}"
-    completion = await complete_core(
-        "crew-act" if tools else "crew-chat",
-        messages,
-        max_tokens=max_tokens,
-        timeout=float(timeout),
-        tools=tools,
-        pin=pin,
-        pin_source=pin_source if pin else "",
-    )
-    if not completion.ok:
+    how: dict[str, Any] = {
+        "max_tokens": max_tokens,
+        "timeout": float(timeout),
+        "tools": tools,
+        "pin": pin,
+        "pin_source": pin_source if pin else "",
+    }
+    task = "crew-act" if tools else "crew-chat"
+    # OpenVault picks the model for each turn. After a 400 it does not try the next one, so what one model needs and another
+    # refuses is tried here, each form once, and at last with an answer as short as every model can give.
+    tries = [(form, how) for form in forms(messages, goes_on=bool(tools))]
+    if max_tokens > SHORT_TOKENS:
+        tries.append((tries[-1][0], how | {"max_tokens": SHORT_TOKENS}))
+    for form, with_ in tries:
+        completion = await complete_core(task, form, **with_)
+        if completion.ok or not completion.stamp or completion.stamp.status != 400:
+            break
+    # One that used its whole length to think is told so in a loop (``cut_off.py``). Whoever asks only once has no answer, and what
+    # was refused for another reason, such as an answer that did not come from this machine, stays refused.
+    thought = bool(tools) and completion.finish_reason == "length" and completion.reason.startswith("FreeRoute answer unusable")
+    if not completion.ok and not thought:
         raise LLMError(completion.reason)
     usage = completion.usage
     cost = usage.get("cost") or usage.get("total_cost") or usage.get("cost_usd")
@@ -162,7 +191,7 @@ async def chat(
     return LLMResult(
         text=completion.text,
         tool_calls=_tools_from_choice(message),
-        finish_reason="tool_calls" if message.get("tool_calls") else "stop",
+        finish_reason=completion.finish_reason or ("tool_calls" if message.get("tool_calls") else "stop"),
         prompt_tokens=usage.get("prompt_tokens"),
         completion_tokens=usage.get("completion_tokens"),
         cost_usd=cost_usd,
@@ -217,6 +246,7 @@ def reset_vault_cache() -> None:
     """Test hook. Arm/upsert also busts this so a new key is visible."""
     global _VAULT_CACHE
     _VAULT_CACHE = (0.0, ())
+    _THERE.clear()
 
 
 def _crew_label(raw: dict[str, Any]) -> str:

@@ -10,6 +10,7 @@ import logging
 import os
 import random
 import re
+import socket
 import sqlite3
 import struct
 import subprocess
@@ -21,6 +22,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 import uvicorn
 from fastapi import FastAPI
@@ -218,6 +220,18 @@ def test_a_stream_that_ends_with_a_session_is_no_fault(http: TestClient, data: P
 
     care_faults.note(signin._Ended())
     assert http.get("/crew/care").json()["faults"] == []
+
+
+@pytest.mark.parametrize("path", ["/crew/calendar/events", "/crew/outputs/sound?filename=a.mp3"])
+def test_a_page_that_is_shut_while_it_sends_is_no_fault(live: str, capfd: pytest.CaptureFixture[str], path: str) -> None:
+    """A phone that lost its line in the middle of a file left "1 kind of fault in the last day" on Care, and 80 lines in the log."""
+    host, port = live.removeprefix("http://").split(":")
+    with socket.create_connection((host, int(port))) as line:
+        line.sendall(f"POST {path} HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/json\r\nContent-Length: 4000\r\n\r\n{{\"title\": \"A fi".encode())
+        time.sleep(0.3)  # the page has begun to read it
+    time.sleep(0.3)
+    assert httpx.get(f"{live}/crew/care").json()["faults"] == []
+    assert "ClientDisconnect" not in capfd.readouterr().err
 
 
 def test_an_order_hidden_in_a_fault_never_reaches_the_engineers_assistant(http: TestClient, data: Path) -> None:

@@ -81,10 +81,69 @@ def test_the_page_names_one_script_and_one_stylesheet_that_are_kept_for_good(wor
         assert got.status_code == 200 and got.headers["content-encoding"] == "gzip", address
         assert "immutable" in got.headers["cache-control"]
     whole = world.owner.get(scripts[0]).text
-    assert "const Co = (() =>" in whole and 'Co.page("today"' in whole and "Loaded into the app pages only when sign-in is on" in whole
+    assert "const Co = (() =>" in whole and 'Co.page("today"' in whole and "out = () => { if (!leaving)" in whole  # signin-app.js, only when sign-in is on
     assert 'Co.page("tables"' not in whole and 'Co.page("stock"' not in whole, "a later page came with the first load"
     first = sum(len(gzip.compress(world.owner.get(a).content, 6)) for a in [*scripts, *styles])
     assert first < 300_000, first
+
+
+def comments(text: str) -> list[tuple[int, int]]:
+    """Where the comments of a script begin and end, read letter by letter: what looks like one inside a text or a pattern is none."""
+    found, i, last, word = [], 0, "", ""
+    deep: list[int] = []  # one number for each text in backticks that is open: how many brackets stand open in its ${ }
+    inside = False  # in the words of a text in backticks
+    while i < len(text):
+        c, two = text[i], text[i : i + 2]
+        if inside:
+            if c == "`":
+                inside, last = False, "`"
+                deep.pop()
+            elif two == "${":
+                inside, last, i = False, "{", i + 1
+                deep[-1] = 1
+            i += 2 if c == "\\" else 1
+            continue
+        if two in ("/*", "//"):
+            end = text.index("*/", i) + 2 if two == "/*" else (text + "\n").index("\n", i)
+            found.append((i, end))
+            i = end
+            continue
+        if c in "\"'" or (c == "/" and (last == "" or last in "(,=:[!&|?{};+-*%~^<>" or word in {"return", "typeof", "case", "of", "in"})):
+            j, box = i + 1, False
+            while box or text[j] != c:  # a / between [ and ] does not end a pattern
+                box = c == "/" and (text[j] == "[" or (box and text[j] != "]"))
+                j += 2 if text[j] == "\\" else 1
+            i, last, word = j + 1, '"', ""
+            continue
+        if c == "`":
+            inside = True
+            deep.append(0)
+        elif deep and c in "{}":
+            deep[-1] += 1 if c == "{" else -1
+            if not deep[-1]:
+                inside = True
+        if not c.isspace():
+            word = (word if last and (last.isalnum() or last in "_$") and not text[i - 1].isspace() else "") + c if c.isalnum() or c in "_$" else ""
+            last = c
+        i += 1
+    return found
+
+
+def test_only_what_is_written_for_the_reader_is_left_out() -> None:
+    """A comment that stands alone does not travel: a tenth of the first load. Nothing else is touched, and an error still names the right line."""
+    seen = 0
+    for path in sorted([*UI.glob("*.js"), *UI.glob("*.css")]):
+        text = path.read_text(encoding="utf-8")
+        out = ui_bundle.without_notes(text)
+        assert [line for line in out.split("\n") if line.strip()] == [a for a, b in zip(text.split("\n"), out.split("\n"), strict=True) if b.strip()], path.name
+        if path.suffix == ".js":
+            real = set(comments(text))
+            gone = {(m.start() + len(m[0]) - len(m[0].lstrip()), m.start() + len(m[0].rstrip())) for m in ui_bundle._NOTE.finditer(text)}
+            assert gone <= real, (path.name, [text[a:b][:80] for a, b in sorted(gone - real)[:3]])
+            seen += len(gone)
+    assert seen > 500
+    trap = "const a = `\n/* a text */\n`;\n/* a note */\n"
+    assert [trap[a:b] for a, b in comments(trap)] == ["/* a note */"] and len(ui_bundle._NOTE.findall(trap)) == 2, "this is how a text would be lost"
 
 
 def test_the_later_parts_are_named_in_the_page_and_served(world: World) -> None:

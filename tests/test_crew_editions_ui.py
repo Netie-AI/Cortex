@@ -14,8 +14,8 @@ from tests.crew_links_dev import fill
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
-SIZES = {390: (390, 844), 768: (768, 1000), 1280: (1280, 850)}
-TOUCH = (390, 768)
+SIZES = {320: (320, 640), 347: (347, 760), 390: (390, 844), 768: (768, 1000), 1280: (1280, 850)}  # 347: a phone of 1256 pixels at the size it comes with
+TOUCH = (320, 347, 390, 768)
 
 
 @pytest.fixture(scope="module")
@@ -49,7 +49,7 @@ def open_(app: Any, browser: Any) -> Any:
         assert app.owner.put("/crew/company/workspace", json={"edition": edition}).status_code == 200
         assert app.owner.put("/crew/company/pins", json={"pins": []}).status_code == 200
         w, h = SIZES[width]
-        context = browser.new_context(viewport={"width": w, "height": h}, has_touch=width in TOUCH, is_mobile=width == 390, **more)
+        context = browser.new_context(viewport={"width": w, "height": h}, has_touch=width in TOUCH, is_mobile=width < 760, **more)
         made.append(context)
         context.add_cookies([{"name": c.name, "value": c.value, "url": app.base} for c in app.owner.cookies.jar])
         page = context.new_page()
@@ -66,7 +66,7 @@ def open_(app: Any, browser: Any) -> Any:
 
 def go(page: Any, hash_: str) -> None:
     page.evaluate("(h) => { location.hash = h; }", "#/" + hash_)
-    page.wait_for_function("(h) => document.body.dataset.page === h.split('/')[0]", arg=hash_)
+    page.wait_for_function("(h) => document.body.dataset.page === h.split(/[/?]/)[0]", arg=hash_)
     page.wait_for_load_state("networkidle")
     page.wait_for_timeout(350)
 
@@ -90,6 +90,19 @@ AUDIT = """(touch) => {
     const [a, x] = boxes[i], [b, y] = boxes[j]; if (a === b || a.contains(b) || b.contains(a) || layer(a) !== layer(b)) continue;
     const w = Math.min(x.right, y.right) - Math.max(x.left, y.left), h = Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top);
     if (w > 4 && h > 4 && w * h > 0.3 * Math.min(x.width * x.height, y.width * y.height)) out.push(`overlap: ${name(a)} on ${name(b)}`);
+  }
+  // Some pages write their own title into the row of the bar. What stands there must not lie under the icons of the bar, nor be cut.
+  if (W <= 760 && page && seen(page)) {
+    const icons = [...document.querySelectorAll("#bar > :not(.bar__name)")].filter(seen), row = document.getElementById("bar").getBoundingClientRect(); let own = false;
+    for (const e of page.querySelectorAll("h1, a[href], button, .ck-count b")) {
+      if (!seen(e)) continue;
+      const box = e.getBoundingClientRect(), text = document.createRange(); text.selectNodeContents(e);
+      const t = e.matches("h1") ? text.getBoundingClientRect() : box, right = Math.min(t.right, box.right);
+      if (t.height < 6 || box.width < 6 || t.top >= row.bottom - 6 || t.bottom <= row.top + 6) continue;
+      own = true; if (e.matches("h1") && e.scrollWidth > e.clientWidth + 1) out.push("cut: " + name(e));
+      for (const i of icons) { const y = i.getBoundingClientRect(); if (Math.min(right, y.right) - Math.max(t.left, y.left) > 3) out.push(`under the bar: ${name(e)} and ${name(i)}`); }
+    }
+    const title = document.getElementById("barName"); if (!own && seen(title) && title.scrollWidth > title.clientWidth + 1) out.push("cut: " + title.textContent);
   }
   if (touch) for (const [e, b] of boxes) {
     if (e.matches("input[type=checkbox], input[type=radio], input[type=file]") || e.closest("p, .md, td, a.ln, .chip--link, .cl-grid, .cl-body") || getComputedStyle(e).display === "inline") continue;
@@ -116,7 +129,7 @@ def in_menu(page: Any) -> list[str]:
 def test_every_page_is_reachable_and_fits(open_: Any, edition: str, width: int) -> None:
     page = open_(edition, width)
     menu = in_menu(page)
-    if width == 390:
+    if width < 760:
         assert len(menu) == 5 and menu[-1] == "More", menu
     elif edition == "business":
         assert menu == ["Home", "Chat", "Jobs", "Mail", "Tasks", "Customers", "Warehouse", "Machines", "Numbers", "Files and docs", "More"], menu
@@ -129,12 +142,12 @@ def test_every_page_is_reachable_and_fits(open_: Any, edition: str, width: int) 
     on_menu = page.evaluate("() => [...document.querySelectorAll('#rail a')].filter((a) => a.checkVisibility()).map((a) => a.getAttribute('href').slice(2))")
     assert not set(pages) - set(listed) - set(on_menu), "nothing that exists may become unreachable"
     wrong: dict[str, list[str]] = {}
-    for at in [*pages, "tools", "messages/netie"]:
+    for at in [*pages, "tools", "messages/netie", *(["check", "calendar?view=month", "calendar?view=week"] if edition == "business" else [])]:
         go(page, at)
         assert page.evaluate("() => (document.querySelector('#page').innerText + (document.querySelector('.side')?.innerText || '') + (document.querySelector('.chat')?.innerText || '')).trim().length") > 10, at
         found = page.evaluate(AUDIT, width in TOUCH)
         if at.split("/")[0] not in OWN:
-            found = [f for f in found if f.startswith(("sideways: the window", "under", "tab bar"))]
+            found = [f for f in found if f.startswith(("sideways: the window", "under", "tab bar", "cut"))]
         if found:
             wrong[at] = found[:6]
     for at, found in wrong.items():

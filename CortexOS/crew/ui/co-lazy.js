@@ -42,7 +42,7 @@
     }
     return got;
   }
-  Co.load = load;
+  Co.load = (name) => Co.carry(() => load(name));
 
   for (const [name, [chunk, title, icon, under]] of Object.entries(PAGES)) {
     if (Co.pages[name] || !CHUNKS[chunk]) continue;
@@ -57,7 +57,7 @@
   }
 
   /* ---- what waits on Home: ask a small question first, and fetch the page's code only when the answer is yes ---- */
-  const quiet = (path) => api(path).catch((e) => { if (e.status === 403 || e.status === 404) return null; throw e; });
+  const quiet = (path) => Co.ifOpen(path, null);
   const some = (list) => (list?.length || 0) > 0;
   function waits(name, chunk, probe) {
     if (!CHUNKS[chunk]) return;

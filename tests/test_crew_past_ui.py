@@ -104,6 +104,28 @@ def test_no_throws_it_all_away(tab: Any, tmp_path: Path) -> None:
     assert past_work.current().folders("person")["waiting"] is None
 
 
+@pytest.mark.parametrize("late", ["the list", "how far it is"])
+def test_what_is_thrown_away_while_an_answer_is_on_its_way(tab: Any, tmp_path: Path, late: str) -> None:
+    """On a slow line the answer came to a look that was gone, and the page broke off with an error of its own."""
+    file = tmp_path / "pack.zip"
+    file.write_bytes(zipped({"a.txt": "hello there"}))
+    tab.goto(f"{tab.base}/app#/past")
+    tab.evaluate("""(late) => { const f = window.fetch, wait = (n) => new Promise((r) => setTimeout(r, n)); window.held = 0; let gone;
+        const thrown = new Promise((r) => { gone = r; });  // what waits here goes on when the look is thrown away
+        window.fetch = async (u, o) => { const at = new URL(u, location).pathname, how = o?.method || 'GET';
+          if (how === 'DELETE') { const got = await f(u, o); gone(); await wait(900); return got; }
+          if (how === 'GET' && at.includes('/past/looks/') && at.endsWith('/list') === (late === 'the list') && !window.held++) { if (late === 'the list') { const got = await f(u, o); await thrown; return got; } await thrown; }
+          return f(u, o); }; }""", late)
+    with tab.expect_file_chooser() as chooser:
+        tab.click("text=Choose files or a zip")
+    chooser.value.set_files(str(file))
+    while not tab.evaluate("window.held"):
+        tab.wait_for_timeout(20)
+    tab.click(".pw-look >> text=/hrow away/")
+    tab.wait_for_selector(".pw-empty")  # and nothing is wrong on the page: the fixture looks
+    assert past_work.current().folders("person")["waiting"] is None and tab.locator(".pw-look").count() == 0
+
+
 def test_a_line_shows_its_words_and_a_person_changes_two_and_says_yes(tab: Any) -> None:
     bring(sample())
     for folder in ("Direction", "Customers"):

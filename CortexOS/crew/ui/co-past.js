@@ -60,7 +60,7 @@
   let following = 0;
   async function follow() {
     clearTimeout(following); const me = job; if (!me?.id || !["sending", "reading", "ready"].includes(me.phase)) return;
-    try { me.state = await ask(); if (job !== me) return; if (me.state.ready && me.phase !== "ready") { me.phase = "ready"; me.rows = null; } } catch (e) { if (e.status === 404 || e.status === 403) { me.phase = "over"; me.why = e.message; held.set(null); } }
+    try { me.state = await ask(); if (job !== me) return; if (me.state.ready && me.phase !== "ready") { me.phase = "ready"; me.rows = null; } } catch (e) { if (job !== me) return;   /* it was thrown away meanwhile */ if (e.status === 404 || e.status === 403) { me.phase = "over"; me.why = e.message; held.set(null); } }
     paint(); if (me.phase === "reading") following = setTimeout(follow, document.hidden ? 4000 : 600);
   }
   async function takeUp() {   /* the page was loaded again: the look is still there, and this browser has its key */
@@ -74,7 +74,7 @@
 
   /* ---- the look: four piles on a shelf ---- */
   const TRAYS = [["new", "To keep"], ["twice", "Twice, kept once"], ["unread", "Not readable"], ["system", "Not yours"]]; let root = null;
-  function paint() { if (root?.isConnected) { const at = document.activeElement?.dataset?.k, next = drawLook(); root.replaceWith(next); root = next; if (at) root.querySelector(`[data-k="${CSS.escape(at)}"]`)?.focus({ preventScroll: true }); } else if (Co.route().page === PAST && !Co.route().id) Co.redraw(); }
+  function paint() { if (!job) return;   /* thrown away, or kept, while an answer was on its way */ if (root?.isConnected) { const at = document.activeElement?.dataset?.k, next = drawLook(); root.replaceWith(next); root = next; if (at) root.querySelector(`[data-k="${CSS.escape(at)}"]`)?.focus({ preventScroll: true }); } else if (Co.route().page === PAST && !Co.route().id) Co.redraw(); }
   function progress() {
     const s = job.state, zips = s?.of_in_zips || 0, of = Math.max(job.total || 0, s?.files || 0) + zips, done = (s?.read || 0) + (s?.in_zips || 0);
     if (job.phase === "counting") return { text: job.counting ? `Counting the files: ${n_(job.counting)}` : "Counting the files", part: null };
@@ -280,7 +280,7 @@
   Co.page(STAR, { title: "North star", icon: STAR, draw, async render(el, r) { whose = r.q.get("whose") === "mine" ? "mine" : "company"; const was = page; [page, work] = await Promise.all([api("/north-star" + Co.qs({ whose })), api("/north-star/work" + Co.qs({ whose })).catch(() => [])]); if (was && was.whose !== page.whose) { open_ = ""; writing = null; } draw(el); } });
 
   /* ---- Home: a job that runs by itself and waits for a yes nobody gave ---- */
-  Look.needs("stopped", async () => (await api("/past/stopped").catch(() => [])).map((x) => ({
+  Look.needs("stopped", async () => (await Co.ifOpen("/past/stopped", [])).map((x) => ({
     id: "stop" + x.id, ref: "stopped/" + x.id, order: 1, late: true, who: () => Look.who({ id: x.space_id, name: x.helper }, { size: 32, state: "waiting" }), title: x.name, line: x.says, at: x.since, open: x.go,
     view: (el) => el.append(h("h2", {}, x.name), h("p", { class: "pre__l" }, x.says + "."), h("p", {}, x.why === "yes" ? `${x.helper} runs this by itself, and it needs a yes from you to go on. It asked ${x.times === 1 ? "once" : n_(x.times) + " times"} and nobody answered, so nothing was done since then.` : `${x.helper} runs this by itself. The last try did not get through, and nothing was done since then.`), h("div", { class: "acts" }, link("Open " + x.helper, "#/" + x.go, "btn btn--main"))),
   })));

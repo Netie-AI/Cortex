@@ -253,7 +253,7 @@ class Board:
                     words, checked = t["words"], t["checked"]
         else:
             words, checked = job["words"], job["checked"]
-        return {"words": words, "files": [_file(f) for f in result_files(steps)], "check": check(checked)}
+        return {"words": words, "files": [_file(f) for f in result_files(steps, words, job["given"])], "check": check(checked)}
 
     def _can(self, job: Mapping[str, Any], me: Person, state: str, steps: list[dict[str, Any]]) -> dict[str, bool]:
         if me.role == "viewer":

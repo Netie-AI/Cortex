@@ -180,6 +180,44 @@ def test_enter_takes_who_was_typed_and_not_who_stood_first(browser: Any, serve: 
     p.close()
 
 
+def test_a_late_list_keeps_the_line_somebody_went_to(browser: Any, serve: Any) -> None:  # noqa: F811
+    """The same place in the list was kept, and there stood another customer when the answer for the last letter came."""
+    ids = {n: company.default_store().create("accounts", {"name": n}, "person")["id"] for n in ("Alpha North", "Beta Tools", "Gamma Thai", "Northgate")}
+    t = T(tables_store.current(), "Visits", [{"name": "Name", "type": "text"}, {"name": "Who", "type": "link", "to": "accounts", "single": True}])
+    t.add(Name="Visit")
+    p = Page(browser, serve.state.base, t.id).ready()
+    p.go(0, 1)
+    p.keys.type("t")
+    p.page.wait_for_selector(".tg-opt >> text=Gamma Thai")
+    p.ask("(() => { const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/linkable')) await new Promise((r) => setTimeout(r, 400)); return f(u, o); }; })()")
+    there = p.page.locator(".tg-opt").all_inner_texts()
+    p.keys.type("h")
+    for _ in range(next(i for i, x in enumerate(there) if "Gamma Thai" in x)):
+        p.press("ArrowDown")
+    p.page.wait_for_selector(".tg-opt >> text=Beta Tools", state="detached")
+    assert "Gamma Thai" in p.page.locator(".tg-opt[aria-selected=true]").inner_text()
+    p.press("Enter")
+    p.saved()
+    assert _kept(t)[0]["Who"] == [ids["Gamma Thai"]]
+    p.close()
+
+
+def test_a_list_that_could_not_be_read_is_not_an_empty_one(browser: Any, serve: Any) -> None:  # noqa: F811
+    """ "Nothing in Customers has that name" stood there when the customers could not be read."""
+    company.default_store().create("accounts", {"name": "Northgate"}, "person")
+    t = T(tables_store.current(), "Visits", [{"name": "Name", "type": "text"}, {"name": "Who", "type": "link", "to": "accounts", "single": True}])
+    t.add(Name="Visit")
+    p = Page(browser, serve.state.base, t.id).ready()
+    p.ask("(() => { const f = window.fetch; window.fetch = (u, o) => String(u).includes('/linkable') && !window.well ? Promise.resolve(new Response('{\"detail\": \"broken\"}', { status: 500, headers: { 'content-type': 'application/json' } })) : f(u, o); })()")
+    p.go(0, 1)
+    p.keys.type("n")
+    p.page.wait_for_selector("text=Customers could not be read just now")
+    p.ask("window.well = true")
+    p.keys.type("o")
+    p.page.wait_for_selector(".tg-opt >> text=Northgate")
+    p.close()
+
+
 def test_undo_and_again_step_by_step(browser: Any, serve: Any) -> None:  # noqa: F811
     t = _vans()
     p = Page(browser, serve.state.base, t.id).ready()

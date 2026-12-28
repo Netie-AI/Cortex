@@ -235,12 +235,20 @@ def test_held_table_calc_stops_a_runaway_join(tmp_path: Path) -> None:
     assert out == "DENIED: the calculation took longer than 0.5 seconds and was stopped"
 
 
-@pytest.mark.parametrize("cell", ["(300)", "RM 1,200", "1.234,50", "12%", "-"])
+@pytest.mark.parametrize("cell", ["(300)", "RM 1,200", "1.234,50", "12%", "80 or so"])
 def test_held_sum_refuses_values_that_are_not_numbers(tmp_path: Path, cell: str) -> None:
     """HELD: SUM over a column with one dirty value says so instead of counting it as 0."""
     ws = _ws(tmp_path, {"m.csv": f'amt\n100\n"{cell}"\n'})
     out = table_calc.run(ws, "SELECT SUM(amt) FROM m")
     assert out.startswith("DENIED: SUM met a value that is not a number"), out
+
+
+@pytest.mark.parametrize("cell", ["-", "N/A", "?"])
+def test_held_sum_says_which_cells_have_no_number(tmp_path: Path, cell: str) -> None:
+    """HELD: a cell that says "nothing" is left out of the sum, and that is said with it."""
+    ws = _ws(tmp_path, {"m.csv": f"amt\n100\n{cell}\n"})
+    out = table_calc.run(ws, "SELECT SUM(amt), AVG(amt), COUNT(amt), COUNT(*) FROM m")
+    assert out.endswith("\n100,100,1,2\n") and f"1 of 2 cells hold none of it, for example '{cell}'. They count as missing" in out, out
 
 
 def test_held_repeated_calls_give_the_same_answer(tmp_path: Path) -> None:

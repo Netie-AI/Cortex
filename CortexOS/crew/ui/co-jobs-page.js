@@ -373,7 +373,7 @@
       this.el = h("aside", { class: "jb-panel", tabindex: "-1", hidden: true, "aria-label": "Step" }, this.top, h("div", { class: "jb-p__in" }, this.say, this.odd, this.made, this.words, this.seen, this.notes, this.did, this.asked, this.past), this.form);
     }
     put(j, s) {
-      this.el.hidden = !s; if (!s) return; const other = this.s?.key !== s.key; this.s = s; if (other) { this.text.value = ""; this.text.style.height = ""; this.all = false; this.el.querySelector(".jb-p__in").scrollTop = 0; } const t = last(s), c = t?.check, run = ["working", "checking"].includes(s.state), ended = ["done", "stopped", "failed", "needs_you"].includes(s.state), mine = !viewer() && !["planning", "plan"].includes(j.state);
+      this.el.hidden = !s; if (!s) return; const other = this.s?.key !== s.key; this.s = s; if (other) { const kept = Co.keeps(`job/${j.id}/${s.key}`); this.text.dataset.stay = kept["data-stay"]; this.text.value = kept.value; this.text.style.height = ""; if (kept.value) requestAnimationFrame(() => grow(this.text, 160)); this.all = false; this.el.querySelector(".jb-p__in").scrollTop = 0; } const t = last(s), c = t?.check, run = ["working", "checking"].includes(s.state), ended = ["done", "stopped", "failed", "needs_you"].includes(s.state), mine = !viewer() && !["planning", "plan"].includes(j.state);
       part(this.top, [s.title, s.who?.id, s.who?.name, s.state, shown(s)], () => [face(s.who, 40, DOES[s.state]), h("div", {}, h("h2", {}, s.title), h("p", {}, h("span", {}, s.who?.name || "Netie"), stateOf(s.state))), h("div", { class: "jb-p__do" }, this.stop, tool("close", "Close", () => this.one.shut(), { class: "jb-p__x" }))]);
       put(this.say, s.state === "done" || doubt(s) ? "" : stepSays(s, j)); part(this.odd, doubt(s), () => doubt(s) && this.one.doubtBox(s, doubt(s), true)); part(this.made, [s.files.map((f) => [keyOf(f), f.size]), s.ended_at], () => s.files.length > 0 && [h("h3", {}, "Made"), h("div", { class: "jb-files" }, s.files.map((f) => fileCard(j.room, f, s.ended_at)))]);
       part(this.words, [t?.words], () => t?.words && Co.rich(t.words)); part(this.seen, [c], () => c && c.state !== "sent_back" && !doubt(s) && this.one.checkLines(c, []));
@@ -384,8 +384,8 @@
       this.form.hidden = !mine || !(run || ended) || (j.state === "done" && !j.can.notes); this.stop.hidden = !run || !mine; const name = s.who?.name || "Netie", say = run ? `Tell ${name} something` : doubt(s) ? HOW : "What should change?"; this.text.placeholder = run ? "Tell it something" : say; this.text.setAttribute("aria-label", say); put(this.go, run ? "Tell" : doubt(s) ? "Send back" : "Do it again");
     }
     async send() {
-      const s = this.s, words = this.text.value.trim(), run = ["working", "checking"].includes(s.state); if (run && !words) { this.text.focus(); return; } this.go.disabled = true;
-      const j = this.one.job, got = run ? await this.one.step_("tell", { text: words }, "It reads this before its next step") : doubt(s) ? await this.one.sendBack(s, doubt(s), words) : words && j.can.notes ? await this.one.act("notes", { notes: [{ step: s.key, file: "", where: "", text: words }] }, "Sent. The step runs again") : await this.one.step_("again", {}, words ? "" : "The step runs again") && (!words || await this.one.step_("tell", { text: words }, "Sent. The step runs again")); this.go.disabled = false; if (got) { this.text.value = ""; this.text.style.height = ""; }
+      const s = this.s, words = this.text.value.trim(), run = ["working", "checking"].includes(s.state), box = this.text.dataset.stay; if (run && !words) { this.text.focus(); return; } this.go.disabled = true;
+      const j = this.one.job, got = run ? await this.one.step_("tell", { text: words }, "It reads this before its next step") : doubt(s) ? await this.one.sendBack(s, doubt(s), words) : words && j.can.notes ? await this.one.act("notes", { notes: [{ step: s.key, file: "", where: "", text: words }] }, "Sent. The step runs again") : await this.one.step_("again", {}, words ? "" : "The step runs again") && (!words || await this.one.step_("tell", { text: words }, "Sent. The step runs again")); this.go.disabled = false; if (got) { if (this.text.dataset.stay === box) Co.sent(this.text); else Co.say.Drafts.set("box/" + box, ""); }   /* another step may stand there by now, with words of its own */
     }
   }
   const fileCard = (room, f, stamps) => h("button", { type: "button", class: "jb-file", "data-k": "card-" + keyOf(f), "aria-label": `Open ${f.name}`, onclick: () => openFile(room, f, stamps) }, f.picture ? h("img", { src: f.picture, alt: "", loading: "lazy" }) : Co.firstPage(room, { ...f, at: stamps }), h("span", {}, f.name));
@@ -393,7 +393,7 @@
   /* The foot sticks to the edge of the screen. A browser that wants to show the letter just typed there scrolls to where the
      foot would stand if it did not stick: the end of the page. So while somebody types in it, only their own hand moves the page. */
   function still(page, feet) {
-    let top = page.scrollTop, hand = 0; const mine = () => { hand = performance.now(); }, types = () => feet.some((f) => f.contains(doc.activeElement)) && doc.activeElement.matches("textarea, input");
+    let top = page.scrollTop, hand = -Infinity; const mine = () => { hand = performance.now(); }, types = () => feet.some((f) => f.contains(doc.activeElement)) && doc.activeElement.matches("textarea, input");
     const moved = () => { if (!types() || performance.now() - hand < 250) { if (performance.now() - hand < 250) mine(); top = page.scrollTop; } else if (page.scrollTop !== top) page.scrollTop = top; };
     const all = [["scroll", moved], ["wheel", mine], ["touchmove", mine], ["pointerdown", (e) => { if (!feet.some((f) => f.contains(e.target))) mine(); }]]; for (const [k, fn] of all) page.addEventListener(k, fn, { passive: true }); return () => { for (const [k, fn] of all) page.removeEventListener(k, fn); };
   }
@@ -481,10 +481,10 @@
     /* What the checker could not settle is settled here, by the person: it is fine, or it goes back, best with a line how. The drawer has
        that line at its foot, and says already which step it is. */
     doubtBox(s, c, inside) {
-      const next_ = () => this.offer(), files = s?.files || [], fine = () => s ? this.step_("pass", {}, "Kept as it is", s.key) : this.accept(), back_ = btn("Send back", (e) => this.once(e, () => this.sendBack(s, c, say.value.trim()), next_));
-      const say = h("textarea", { class: "input", rows: 1, maxlength: 2000, placeholder: HOW, "aria-label": HOW, "data-k": "odd-say", oninput: () => grow(say, 140), onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !coarse()) { e.preventDefault(); back_.click(); } } });
+      const next_ = () => this.offer(), files = s?.files || [], fine = () => s ? this.step_("pass", {}, "Kept as it is", s.key) : this.accept(), over = async (run) => { const got = await run(); if (got) Co.sent(say); return got; }, back_ = btn("Send back", (e) => this.once(e, () => over(() => this.sendBack(s, c, say.value.trim())), next_));
+      const say = h("textarea", { class: "input", rows: 1, maxlength: 2000, placeholder: HOW, "aria-label": HOW, "data-k": "odd-say", ...Co.keeps(`job/${this.id}/odd/${s?.key || ""}`), oninput: () => grow(say, 140), onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !coarse()) { e.preventDefault(); back_.click(); } } });
       const about = s && !inside && this.job.steps.length > 1 && h("p", { class: "jb-odd__s" }, h("b", {}, s.title), files.map((f) => h("button", { type: "button", class: "plain", "data-k": "odd-" + keyOf(f), title: `Show ${f.name}`, onclick: () => this.shows(f) }, f.name)));
-      return kit.odd({ ...c, tried: s ? kit.tried(s) : 0 }, about, !viewer() && [!inside && say, h("div", { class: "acts" }, btn("It is fine", (e) => this.once(e, fine, next_), { class: "btn--main" }), !inside && back_)]);
+      return kit.odd({ ...c, tried: s ? kit.tried(s) : 0 }, about, !viewer() && [!inside && say, h("div", { class: "acts" }, btn("It is fine", (e) => this.once(e, () => over(fine), next_), { class: "btn--main" }), !inside && back_)]);
     }
     /* With a line whoever did it goes on with that. Without one a new helper begins again. */
     sendBack(s, c, words) {
@@ -510,8 +510,8 @@
 
     /* ---- the foot: always where the hand is, with the one thing to do now ---- */
     changeForm() {
-      this.ask_ = h("textarea", { class: "input", rows: 1, maxlength: 2000, "data-k": "jb-change", placeholder: "Change it in words", "aria-label": "Change the plan in words", oninput: () => { grow(this.ask_, 120); this.ask_.form.classList.toggle("has-words", !!this.ask_.value.trim()); }, onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.ask_.form.requestSubmit(); } if (e.key === "Escape") this.ask_.blur(); } });
-      this.begin = h("button", { type: "button", class: "btn btn--main jb-start", "data-k": "jb-start", onclick: () => this.go() }, "Start"); this.planFoot = h("form", { class: "jb-change", onsubmit: (e) => { e.preventDefault(); this.change(); } }, h("div", { class: "jb-change__t" }, this.ask_, h("button", { type: "submit", class: "icon", "aria-label": "Change the plan", title: "Change the plan (Enter)" }, icon("send"))), this.begin);
+      this.ask_ = h("textarea", { class: "input", rows: 1, maxlength: 2000, "data-k": "jb-change", ...Co.keeps(`job/${this.id}/plan`), placeholder: "Change it in words", "aria-label": "Change the plan in words", oninput: () => { grow(this.ask_, 120); this.ask_.form.classList.toggle("has-words", !!this.ask_.value.trim()); }, onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.ask_.form.requestSubmit(); } if (e.key === "Escape") this.ask_.blur(); } });
+      this.begin = h("button", { type: "button", class: "btn btn--main jb-start", "data-k": "jb-start", onclick: () => this.go() }, "Start"); this.planFoot = h("form", { class: "jb-change", onsubmit: (e) => { e.preventDefault(); this.change(); } }, h("div", { class: "jb-change__t" }, this.ask_, h("button", { type: "submit", class: "icon", "aria-label": "Change the plan", title: "Change the plan (Enter)" }, icon("send"))), this.begin); if (this.ask_.value) requestAnimationFrame(() => this.ask_.dispatchEvent(new Event("input")));
     }
     footer() {
       put(this.hint, this.job.can.notes ? { table: "Press a row to comment on it.", text: "Mark words to comment on them." }[this.paper.sheet.dataset.kind] || "" : ""); const j = this.job, n = this.notes.length, odd = this.doubts(j).length > 0, late = j.state === "planning" && j.steps.length > 0, mode = this.saying ? "say" : (j.state === "plan" && (j.can.edit || j.can.start)) || (late && !viewer()) ? "plan" : n && j.can.notes ? "send" : j.can.accept && !odd ? "accept" : wayOn(j) ? "again" : (this.spot?.el || this.spot?.range) && j.can.notes ? "spot" : this.then ? "then" : "";
@@ -524,10 +524,10 @@
     }
     comment() {
       const j = this.job; if (!j.can.notes) return; const f = this.res.hidden ? null : this.paper.file, spot = this.spot, order_ = [...j.steps].sort((a, b) => b.wave - a.wave), step = f ? order_.find((s) => s.files.some((x) => keyOf(x) === keyOf(f)))?.key || order_[0]?.key : "";
-      const text = h("textarea", { class: "input", rows: 2, maxlength: 2000, "aria-label": "Your comment", placeholder: "What should change?", "data-k": "jb-comment", oninput: () => grow(text, 180), onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !coarse()) { e.preventDefault(); form.requestSubmit(); } if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); shut(); } } }), shut = () => { this.saying = null; this.paper.hold(false); this.footer(); };
-      const form = h("form", { class: "jb-write", onsubmit: (e) => { e.preventDefault(); const t = text.value.trim(); if (!t) { text.focus(); return; } this.notes.push({ step, file: fileOf(f), name: f?.name || "", where: spot?.where || "", text: t }); this.keep(); this.saying = null; this.paper.hold(false); this.paper.marks(this.notes); this.footer(); this.foot.querySelector('[data-k="jb-send"]')?.focus({ preventScroll: true }); } },
+      const text = h("textarea", { class: "input", rows: 2, maxlength: 2000, "aria-label": "Your comment", placeholder: "What should change?", "data-k": "jb-comment", ...Co.keeps(`job/${j.id}/comment`), oninput: () => grow(text, 180), onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !coarse()) { e.preventDefault(); form.requestSubmit(); } if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); shut(); } } }), shut = () => { Co.sent(text); this.saying = null; this.paper.hold(false); this.footer(); };
+      const form = h("form", { class: "jb-write", onsubmit: (e) => { e.preventDefault(); const t = text.value.trim(); if (!t) { text.focus(); return; } Co.sent(text); this.notes.push({ step, file: fileOf(f), name: f?.name || "", where: spot?.where || "", text: t }); this.keep(); this.saying = null; this.paper.hold(false); this.paper.marks(this.notes); this.footer(); this.foot.querySelector('[data-k="jb-send"]')?.focus({ preventScroll: true }); } },
         h("p", {}, spot?.where ? h("b", {}, `On ${spot.label}`) : h("b", {}, f ? `On ${f.name}` : "On all of it"), spot?.said && h("span", {}, spot.said)), text, h("div", { class: "acts" }, h("button", { type: "submit", class: "btn btn--main" }, "Add"), btn("Cancel", shut, { class: "btn--quiet" })));
-      this.saying = { el: form }; this.paper.hold(true); this.footer(); text.focus({ preventScroll: true });
+      this.saying = { el: form }; this.paper.hold(true); this.footer(); text.focus({ preventScroll: true }); grow(text, 180);
     }
 
     /* ---- pressing ---- */
@@ -545,7 +545,7 @@
     async send() { const got = await this.act("notes", { notes: this.notes.map(({ step, file, where, text }) => ({ step, file, where, text })) }); if (!got) return; this.notes = []; this.list = false; this.keep(); this.paper.marks([]); this.footer(); const n = got.steps.filter((s) => s.state !== "done").length; this.tell(`Sent. ${Co.some(n, "step")} ${n === 1 ? "runs" : "run"} again, the rest stays.`); this.top_(); }
     /* A small good moment: the marks close into one tick. Then what comes next. */
     async accept() {
-      const got = await Co.act(() => post(`${enc(this.id)}/accept`)); if (!got) return; await this.close(); this.tell(""); this.put(got); this.state.querySelector(".jb-m")?.classList.add("is-new"); this.offer(true);
+      const got = await Co.act(() => post(`${enc(this.id)}/accept`)); if (!got) return; await this.close(); this.tell(""); this.put(got); this.state.querySelector(".jb-m")?.classList.add("is-new"); this.offer(true); return got;
     }
     async close() {
       const ms_ = this.marks?.isConnected && !Look.calm() ? [...this.marks.querySelectorAll(".jb-m")] : [], to = this.state.querySelector(".jb-m")?.getBoundingClientRect(); if (!ms_.length || !to) return; const run = { duration: 240, easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" }; this.marks.classList.add("is-closing");

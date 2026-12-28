@@ -205,12 +205,12 @@ def resolve_providers() -> list[Provider]:
     vault: dict[str, dict] = {}
     if env.get("CREW_OPENVAULT", "1") != "0":
         from CortexOS.crew.freeroute import arming as freeroute_arming
-        from CortexOS.crew.openvault import base_url, vault_sources
+        from CortexOS.crew.openvault import base_url, there, vault_sources
 
         # Armed means OpenVault's FreeRoute status says so (unsealed, pooled
         # keys, a spendable hop). Reachability and vault rows alone never arm.
         arming = freeroute_arming()
-        ov_ok = bool(arming.get("armed"))
+        ov_ok = there(arming)
         ov_detail = str(arming.get("detail") or "FreeRoute unarmed")
         ov_url = base_url()
         vault = vault_sources()

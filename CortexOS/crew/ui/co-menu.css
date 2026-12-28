@@ -115,6 +115,8 @@ body[data-edition="personal"] a[href="#/calendar/pages"] { display: none; }
   body[data-page] .bar__back:not([hidden]) ~ .bar__ws { display: none; }
   .remind { left: 12px; right: 12px; bottom: calc(68px + env(safe-area-inset-bottom)); width: auto; }
 }
+/* a narrow phone: the words of a row of tabs stay on one line, and each tab is as wide as its words */
+@media (max-width: 380px) { .page .switch a { flex: 1 1 auto; padding: 0 8px; white-space: nowrap; } }
 /* 150% on a phone: words stay whole, the date goes under the name, one column of figures */
 @media (max-width: 340px) {
   .page, .box, .page .head h1, .page .since li { overflow-wrap: break-word; word-break: normal; }
@@ -146,7 +148,8 @@ body.has-dock .remind, body[data-page="messages"] .remind, body:has(.sk-foot, .t
 
 /* ---- Next: on Home and on a job, at the top ---- */
 .bar__next { display: none; } body.has-next .bar__next { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: auto; } .bar__next .ico { width: 15px; height: 15px; order: 2; }
-@media (max-width: 760px) { body.has-next .bar__next { min-height: 44px; margin-left: auto; padding: 0 8px; border: 0; background: none; box-shadow: none; color: var(--main); } }
+@media (max-width: 760px) { body.has-next .bar__next { min-height: 44px; margin-left: auto; padding: 0 8px; border: 0; background: none; box-shadow: none; color: var(--main); } body.has-next .bar__find { margin-left: 0; } }
+@media (max-width: 340px) { body.has-next .bar__next { width: 44px; padding: 0; justify-content: center; } .bar__next span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }   /* the arrow says it */
 @media (min-width: 761px) { body[data-page="today"] .bar__next { display: none; } }
 body:has(#page .first1, #page .first1__ask) .bar__next { display: none; }   /* the first minute has its own steps */   /* on a laptop Home has it in its own head */
 

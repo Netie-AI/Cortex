@@ -3,7 +3,8 @@
 The files in ``ui/`` stay as they are and stay readable. At start this server joins the ones of the first screen
 into one script and one stylesheet, and the others into one script for each part, each named after what is in it,
 so a browser may keep them for good and an updated file gets a new name. ``CREW_UI_PLAIN=1`` serves the files one by
-one. There is no build step and nothing to install.
+one. There is no build step and nothing to install. What is written for whoever reads the files stays in them: a
+comment that has its lines to itself is not sent, and every line of code keeps its number.
 """
 
 from __future__ import annotations
@@ -76,6 +77,12 @@ APP_HEADERS = {
 }
 _SCRIPT = re.compile(r'[ \t]*<script src="/([A-Za-z0-9_-]+)\.js"></script>\n')
 _STYLE = re.compile(r'[ \t]*<link rel="stylesheet" href="/([A-Za-z0-9_-]+)\.css" />\n')
+_NOTE = re.compile(r"^[ \t]*/\*(?:(?!\*/)[\s\S])*\*/[ \t]*\n", re.MULTILINE)
+
+
+def without_notes(text: str) -> str:
+    """The code without the comments that stand alone. One inside a text over several lines would go too: the test looks for that."""
+    return _NOTE.sub(lambda m: "\n" * m[0].count("\n"), text)
 
 
 def plain() -> bool:
@@ -131,7 +138,7 @@ class Bundles:
         def join(kind: str, name: str, names: list[str]) -> str:
             end = ".js" if kind == "js" else ".css"
             sep = "\n;\n" if kind == "js" else "\n"
-            body = sep.join((self.ui / f"{n}{end}").read_text(encoding="utf-8") for n in names).encode()
+            body = sep.join(without_notes((self.ui / f"{n}{end}").read_text(encoding="utf-8")) for n in names).encode()
             address = f"b-{name}-{hashlib.sha256(body).hexdigest()[:16]}{end}"
             files[address] = _file("text/javascript" if kind == "js" else "text/css", body)
             return "/" + address

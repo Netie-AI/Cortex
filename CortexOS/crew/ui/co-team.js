@@ -32,7 +32,8 @@
       this.log = h("ol", { class: "talk__log", role: "log", tabindex: "0", "aria-label": "What was said", onscroll: () => this.scrolled() });
       this.more = btn("Newest", () => this.follow(), { class: "talk__more", hidden: true });
       this.who = h("select", { "aria-label": "Send to", "data-k": "team-to", onchange: () => { choice[space] = this.who.value; this.hint(); } });
-      this.say = h("textarea", { rows: 1, "aria-label": "Message", "data-k": "team-say", maxlength: 4000, oninput: () => this.grow(), onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); this.form.requestSubmit(); } } });
+      this.say = h("textarea", { rows: 1, "aria-label": "Message", "data-k": "team-say", ...Co.keeps("team/" + space), maxlength: 4000, oninput: () => this.grow(), onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); this.form.requestSubmit(); } } });
+      if (this.say.value) requestAnimationFrame(() => this.grow());
       this.send = h("button", { type: "submit", class: "btn btn--main" }, "Send");
       this.form = h("form", { class: "talk__write", onsubmit: (e) => { e.preventDefault(); this.post(); } }, h("label", { class: "talk__to" }, h("span", {}, "To"), this.who), h("div", { class: "talk__row" }, this.say, this.send));
       this.past = h("p", { class: "talk__past" }, "This is an earlier job. ", Co.link("Go to the newest", "#/team/" + encodeURIComponent(space)));

@@ -171,6 +171,38 @@ def test_draw_move_stretch_and_undo_by_hand(browser: Any, serve: Any) -> None:
     p.close()
 
 
+def test_a_second_change_is_made_on_the_first_also_on_a_slow_line(browser: Any, serve: Any) -> None:
+    """Moved, and made longer before the answer came: the second was refused as a change by somebody else, and the slip went back. And
+    Ctrl Z right after a press took back the change before it."""
+    add("Racks", "2027-01-06T10:00", "2027-01-06T11:00")
+    p = Page(browser, serve.state.base)
+    p.page.evaluate("() => { const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/crew/calendar')) await new Promise((r) => setTimeout(r, 400)); return f(u, o); }; }")
+    x, y = p.spot("2027-01-06", "10:30")
+    p.drag((x + 10, y), (x + 10, p.spot("2027-01-06", "12:30")[1]))
+    x, y = p.spot("2027-01-06", "13:00")
+    p.drag((x + 10, y - 6), (x + 10, y + 30))
+    at = "[...document.querySelectorAll('.cl-ev')].find((e) => e.textContent.includes('Racks')).getAttribute('aria-label')"
+    assert "12:00 to 13:45" in p.ask(at)
+    p.until(lambda: kept("Racks"), ["2027-01-06T12:00 2027-01-06T13:00"])
+    seen, end = set(), time.monotonic() + 3
+    while time.monotonic() < end:
+        seen.add(p.ask(at))
+        p.page.wait_for_timeout(40)
+    assert kept("Racks") == ["2027-01-06T12:00 2027-01-06T13:45"]
+    assert all("12:00 to 13:45" in one for one in seen), seen  # it stood where she put it all the time
+    p.page.locator("body").press("Control+z")
+    p.page.locator("body").press("Control+z")
+    p.until(lambda: kept("Racks"), ["2027-01-06T10:00 2027-01-06T11:00"])
+    p.until(lambda: "10:00 to 11:00" in p.ask(at))
+    p.page.wait_for_timeout(900)
+    p.slip("Racks").focus()
+    p.keys.press("Shift+ArrowDown")
+    p.keys.press("Control+z")
+    p.page.wait_for_timeout(1500)
+    assert kept("Racks") == ["2027-01-06T10:00 2027-01-06T11:00"] and "Somebody" not in p.page.locator("#said").inner_text()
+    p.close()
+
+
 def test_the_same_with_the_keyboard_alone(browser: Any, serve: Any) -> None:
     add("Floor check", "2027-01-05T10:00", "2027-01-05T11:00")
     add("Racks", "2027-01-07T15:00", "2027-01-07T16:00")
@@ -453,6 +485,30 @@ def test_enter_takes_the_customer_that_was_typed(browser: Any, serve: Any, name:
     p.page.keyboard.press("Enter")
     form.locator("[aria-label^='Take out ']").wait_for()
     assert form.locator("[aria-label^='Take out ']").get_attribute("aria-label") == f"Take out {name}"
+    p.close()
+
+
+def test_a_late_list_keeps_the_customer_somebody_went_to(browser: Any, serve: Any) -> None:
+    """The arrow was on the third name, the answer for the last letter came, and the first name was chosen again."""
+    for one in ("Alpha North", "Beta Tools", "Gamma Thai", "Northgate"):
+        company.default_store().create("accounts", {"name": one}, "person")
+    p = Page(browser, serve.state.base)
+    p.page.locator("[aria-label='New event']").click()
+    form = p.page.locator(".cl-form")
+    form.locator(".cl-f__title").fill("Visit")
+    form.locator("[role=combobox]").focus()
+    p.page.keyboard.type("t")
+    form.locator(".cl-pick li", has_text="Gamma Thai").wait_for()
+    p.page.wait_for_timeout(400)
+    p.page.evaluate("() => { const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/calendar/about')) await new Promise((r) => setTimeout(r, 400)); return f(u, o); }; }")
+    there = p.page.locator(".cl-pick li").all_inner_texts()
+    p.page.keyboard.type("h")
+    for _ in range(next(i for i, x in enumerate(there) if "Gamma Thai" in x)):
+        p.page.keyboard.press("ArrowDown")
+    form.locator(".cl-pick li", has_text="Beta Tools").wait_for(state="detached")
+    assert "Gamma Thai" in form.locator(".cl-pick [aria-selected=true]").inner_text()
+    p.page.keyboard.press("Enter")
+    form.locator("[aria-label='Take out Gamma Thai']").wait_for()
     p.close()
 
 

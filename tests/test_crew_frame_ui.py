@@ -131,6 +131,17 @@ def test_home_with_sixty_things_keeps_them_all_counted(opened: Any) -> None:
     assert page.locator(".q__b").count() == 60
 
 
+def test_all_clear_is_not_said_while_a_part_could_not_be_read(opened: Any) -> None:
+    """Nothing waits, and Jobs did not answer: "All clear" was all it said, although a job may well wait for a yes."""
+    page = opened(jobs=[], work=0, quiet=True, wait=".brief h1")
+    assert page.inner_text(".brief h1") == "All clear"
+    page.context.route(at("/crew/jobs"), lambda r: r.fulfill(status=500, body='{"detail": "broken"}', content_type="application/json"))
+    page.evaluate("Co.refresh()")
+    page.wait_for_selector(".home__lost")
+    assert page.inner_text(".home__lost") == "Jobs: this part could not be shown just now. Everything else is here."
+    assert page.inner_text(".brief h1") == "Nothing else waits"
+
+
 # ---- Search ----
 
 def test_new_job_from_search_by_keyboard_only(opened: Any) -> None:
@@ -145,6 +156,76 @@ def test_new_job_from_search_by_keyboard_only(opened: Any) -> None:
     page.keyboard.press("Enter")  # at once: Enter waits for the records, and nothing fits better
     page.wait_for_selector("[data-k=jb-goal]")
     page.wait_for_function("document.querySelector('[data-k=jb-goal]').value === 'chase cold storage invoices'")
+
+
+def test_records_that_come_late_do_not_move_the_line_somebody_went_to(opened: Any) -> None:
+    """The records go in above "New task", and the arrow stayed at the second line: another one by then."""
+    page = opened(jobs=[])
+    page.evaluate("() => { const f = window.fetch; window.fetch = async (u, o) => { if (String(u).includes('/company/accounts')) await new Promise((r) => setTimeout(r, 500)); return f(u, o); }; }")
+    page.keyboard.press("Control+k")
+    page.wait_for_selector("#finder[open] input")
+    page.keyboard.type("harb")
+    on = "document.querySelector('#finder [aria-selected=true]').textContent"
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate(on).startswith("New task: harb")
+    page.wait_for_selector("#finder .finder__o >> text=Harbour Lane Dental")
+    assert page.evaluate(on).startswith("New task: harb")
+    assert page.get_attribute("#finder input", "aria-activedescendant") == page.locator("#finder [aria-selected=true]").get_attribute("id")
+
+
+def test_the_search_does_not_say_nothing_when_it_could_not_look(opened: Any) -> None:
+    """ "Nothing is called ... yet" stood there also when the records were not read at all."""
+    page = opened(jobs=[])
+    page.keyboard.press("Control+k")
+    page.wait_for_selector("#finder[open] input")
+    page.keyboard.type("zzyx")
+    page.wait_for_selector("#finder .finder__note >> text=Nothing is called \"zzyx\" yet.")
+    page.context.route(at("/crew/company/accounts"), lambda r: r.fulfill(status=500, body='{"detail": "broken"}', content_type="application/json"))
+    page.keyboard.type("w")
+    page.wait_for_selector("#finder .finder__note >> text=Some of your records could not be read just now.")
+
+
+# ---- what was typed ----
+def test_a_form_shut_by_mistake_can_be_gone_on_with(opened: Any) -> None:
+    """Esc in a form threw away what stood in it, and nothing brought it back."""
+    page = opened("tasks", wait=".page--tasks .head")
+    page.click(".page--tasks .head button:text-is('New task')")
+    page.wait_for_selector("#coBox[open]")
+    page.keyboard.press("Escape")  # nothing was typed, so there is nothing to say
+    page.wait_for_selector("#coBox:not([open])", state="attached")
+    page.wait_for_timeout(200)
+    assert page.locator("#said").is_hidden()
+    page.click(".page--tasks .head button:text-is('New task')")
+    page.wait_for_selector("#coBox[open]")
+    page.keyboard.type("Call the lift company about the noise")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#said >> text=Not saved")
+    page.evaluate("location.hash = '#/customers'")  # also from another page
+    page.wait_for_selector(".page--customers")
+    page.click("#said button:text-is('Go on writing')")
+    page.wait_for_selector("#coBox[open]")
+    assert page.locator("#coBox [name=title]").input_value() == "Call the lift company about the noise"
+    page.click("#coBox button[type=submit]")
+    page.wait_for_selector("#coBox:not([open])", state="attached")
+    page.wait_for_timeout(200)
+    assert "Not saved" not in page.locator("#said").inner_text()  # it was
+    page.evaluate("location.hash = '#/tasks'")
+    page.wait_for_selector(".page--tasks >> text=Call the lift company about the noise")
+
+
+def test_a_press_beside_a_sheet_does_not_throw_away_what_was_typed(opened: Any) -> None:
+    page = opened()
+    page.evaluate("Look.sheet({ title: 'Try', body: Co.h('textarea', { 'aria-label': 'Words' }) })")
+    page.mouse.click(10, 10)
+    page.wait_for_selector("dialog[aria-label=Try][open]", state="detached")  # nothing in it: a press beside it shuts it
+    page.evaluate("Look.sheet({ title: 'Try', body: Co.h('textarea', { 'aria-label': 'Words' }) })")
+    page.locator("dialog[aria-label=Try][open] textarea").click()
+    page.keyboard.type("Half a thought")
+    page.mouse.click(10, 10)
+    page.wait_for_timeout(300)
+    assert page.locator("dialog[aria-label=Try][open] textarea").input_value() == "Half a thought"
+    page.keyboard.press("Escape")
+    page.wait_for_selector("dialog[aria-label=Try][open]", state="detached")
 
 
 def test_the_first_results_stand_within_100_ms_of_the_key(opened: Any) -> None:

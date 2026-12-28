@@ -429,6 +429,18 @@ def test_a_viewers_look_asks_nothing_about_what_they_cannot_see(signed: Whole, q
     assert quiet == ["https://nas.example:8090"]
 
 
+def test_a_guest_of_the_public_demo_sees_crew_alone(signed: Whole, quiet: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """A guest comes in with one press and is a viewer. The addresses of this company are not for them."""
+    monkeypatch.setenv("CREW_GUEST_DEMO_ENABLED", "1")
+    put(signed.folder, {"apps": GOOD})
+    signed.owner()
+    guest = signed.client()
+    assert guest.post("/crew/signin/guest-demo").json()["guest_demo"] is True
+    seen = guest.get("/crew/suite", headers={"x-netie-company": "guest-demo"})  # the page of a guest is drawn for the demo company
+    assert seen.status_code == 200 and [a["id"] for a in seen.json()["apps"]] == ["crew"]
+    assert "nas.example" not in seen.text and quiet == []
+
+
 def test_the_reader_alone_keeps_back_what_a_viewer_may_not_see(tmp_path: Path) -> None:
     """Other apps take only this file, without the route of Crew in front of it."""
     apps = suite_list.read(put(tmp_path, {"apps": GOOD})).apps

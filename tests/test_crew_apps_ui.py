@@ -6,6 +6,8 @@ Skipped where there is no Chromium.
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +15,7 @@ import pytest
 
 from CortexOS.crew import (
     apps,
+    apps_check,
     apps_data,
     apps_formula,
     apps_look,
@@ -293,3 +296,32 @@ def test_a_picture_of_the_company_store(tmp_path: Path) -> None:
         with pytest.raises(apps.AppError):
             apps.small_picture(bad)
     assert company is not None
+
+
+def test_the_program_of_the_browser_is_not_the_memory_of_the_page(tmp_path: Path) -> None:
+    """The file of the browser is open in each of its nine processes. Counted nine times it was 630 of the 850 MB of a page with one line,
+    and on 27 Dec 2026 a machine of CI refused to ship a small page: "It takes more memory than a page should."""
+    big = tmp_path / "program"
+    big.write_bytes(b"x" * 300 * 1024 * 1024)
+    hold = "import mmap, sys, time; f = open(sys.argv[1], 'rb'); m = mmap.mmap(f.fileno(), 0, prot=mmap.PROT_READ); sum(m[n] for n in range(0, len(m), 4096)); own = bytearray(b'y' * 60 * 1024 * 1024); print('there', flush=True); time.sleep(60)"
+    run = subprocess.Popen([sys.executable, "-c", hold, str(big)], stdout=subprocess.PIPE, start_new_session=True)
+    try:
+        assert run.stdout is not None and run.stdout.readline().strip() == b"there"
+        tab = object.__new__(apps_check._Browser)
+        tab.run = run
+        assert 60 <= tab._memory() >> 20 < 200  # and not the 300 of the file
+    finally:
+        run.kill()
+        run.wait(10)
+
+
+def test_a_page_that_takes_too_much_memory_is_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
+    if why := crew_apps_dev.can_look():
+        pytest.skip(why)
+    monkeypatch.setattr(apps_check, "MOST_MEMORY", 600 * 1024 * 1024)
+    said = {}
+    for kept in (1, 60):
+        page = f"<!doctype html><title>x</title><h1>x</h1><script>window.k=[];const t=setInterval(()=>{{if(k.length>={kept})return clearInterval(t);const b=new Uint8Array(10*1048576);b.fill(7);k.push(b)}},5)</script>".encode()
+        got = apps_check.see(lambda path, page=page: (200, {"content-type": "text/html"}, page) if path in {"", "index.html"} else (404, {}, b""))
+        said[kept] = got["ran"], got["stuck"]
+    assert said == {1: (True, ""), 60: (True, "It takes more memory than a page should.")}

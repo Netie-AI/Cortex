@@ -250,7 +250,7 @@ def test_the_box_takes_files_and_says_what_this_chat_can_do(open_: Any, town: To
     page.fill(BOX, "Look at this")
     page.press(BOX, "Enter")  # on a laptop Enter sends
     page.wait_for_selector(".ms-said >> text=I have it.")
-    assert town.chat(name)["items"][-2]["files"][0]["name"] == "pasted.csv"
+    assert next(x for x in town.chat(name)["items"] if x["kind"] == "you" and x["text"] == "Look at this")["files"][0]["name"] == "pasted.csv"
 
 
 def test_on_a_phone_enter_is_a_new_line(open_: Any, town: Town) -> None:
@@ -310,7 +310,8 @@ def test_one_line_says_what_it_does_with_its_steps_behind_it_and_stop_beside_the
     gate.set()
     page.click(".ms-over >> text=Go on")
     page.wait_for_selector(".ms-said >> text=Counted.")
-    assert page.locator(".ms-live").count() == 0 and not page.is_visible(".say-halt")
+    holds(page, "!document.querySelector('.ms-live')")  # the answer is written down a moment before the run has ended
+    assert not page.is_visible(".say-halt") and page.locator(".ms-said >> text=Counted.").count() == 1
     page.click(".ms-said.is-last .ms-steps")  # the steps stand behind their number
     page.wait_for_selector(".ms-said.is-last .ms-did li")
     assert town.yours(name) == ["Hello", "Count the pallets.", "Go on."]

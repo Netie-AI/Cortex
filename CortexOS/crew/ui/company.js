@@ -3,7 +3,7 @@
    (see h), never as markup. Each page lives in its own co-<name>.js and registers itself here. */
 const Co = (() => {
   const $ = (id) => document.getElementById(id);
-  const pages = {};
+  const pages = Object.create(null);   /* no name is a page before somebody says so: a plain object has a "constructor" */
 
   /* ---- building the page ---- */
   function h(tag, props, ...kids) {
@@ -35,7 +35,27 @@ const Co = (() => {
   const OFFLINE = "Netie did not answer. Check that it is running and that you are connected, then try again.";
   let offline = false; const QUIET = /^\/links\/|\/(save|left|now|seen|used)$/;
   function setOffline(now) { if (offline === now) return; offline = now; document.body.classList.toggle("is-offline", now); drawOffline(); }
-  async function api(path, opt = {}) {
+  /* An answer knows where it was asked. What comes of it, a page or a dialog, opens only there: who has gone on to another page meanwhile is told
+     that it is ready, and opens it with a press. asking is the place whose answer is at work now: from the answer to the end of what follows from it
+     without waiting for anything else, so a press, a timer or another answer never takes it for its own. What a person presses is never late. */
+  let asking = null, turns = 0; const place = () => { const r = route(); return r.page + "/" + r.id; }, late = () => !window.event && asking !== null && asking !== place();
+  const modal = window.HTMLDialogElement?.prototype.showModal;
+  if (modal) HTMLDialogElement.prototype.showModal = function () {
+    if (!late()) return modal.call(this); const name = this.getAttribute("aria-label") || this.querySelector("h2")?.textContent, had = this.firstElementChild;
+    said(name ? `Ready: ${name}` : "That is ready", { text: "Open", run: () => { if (this.firstElementChild === had && !this.open) modal.call(this); } });
+  };
+  async function carry(run) {
+    const at = (window.event ? null : asking) ?? place();
+    try { return await run(); } finally { asking = at; const me = ++turns; let n = 200; const on = () => { if (me === turns) { if (n--) queueMicrotask(on); else asking = null; } }; on(); }
+  }
+  const api = (path, opt) => carry(() => ask(path, opt));
+  /* A page that is drawn again between the press and the letting go takes the button away from under the finger, and the press with it. So it waits for the
+     letting go. A finger says a moment later that it was a press. No page waits longer than a second and a half. */
+  let press = 0, held = []; const free = () => { press = 0; for (const f of held.splice(0)) f(); }, down = () => { press = Date.now(); }, up = (ms) => { const at = press; if (at) setTimeout(() => { if (press === at) free(); }, ms); };
+  const letGo = () => { if (press && Date.now() - press > 1500) press = 0; return !press ? Promise.resolve() : new Promise((ok) => { held.push(ok); setTimeout(() => { if (Date.now() - press > 1400) free(); ok(); }, 1500); }); }, on_ = (what, fn) => addEventListener(what, fn, { capture: true, passive: true });
+  on_("pointerdown", down); on_("pointerup", (e) => up(e.pointerType === "mouse" ? 0 : 90)); on_("pointercancel", () => up(0)); on_("click", () => up(0));
+  on_("keydown", (e) => { if (e.key === " " && !e.repeat && e.target.closest?.("button, summary, [role=button]")) down(); }); on_("keyup", (e) => { if (e.key === " ") up(0); });
+  async function ask(path, opt = {}) {
     let res; const { json, ...rest } = opt;
     try { res = await fetch("/crew" + path, json === undefined ? { ...rest, headers: { ...rest.headers, ...NetieCompany.head() } } : { method: "POST", ...rest, headers: { ...rest.headers, "content-type": "application/json", ...NetieCompany.head() }, body: JSON.stringify(json) }); NetieCompany.seen(res, path, rest.method); }
     catch { setOffline(true); throw new Fail(OFFLINE, 0); }
@@ -50,6 +70,8 @@ const Co = (() => {
     if (rest.method && rest.method !== "GET" || json !== undefined) if (!QUIET.test(path)) Co.links?.stale();   /* something may have changed: names and states that are on screen are asked again */
     return res.status === 204 ? null : type.includes("json") ? res.json() : res;
   }
+  /* What is closed for this person, or not in this copy, has nothing to show. Any other fault is one: it is said where the part would stand. */
+  const ifOpen = (path, none) => api(path).catch((e) => { if (e.status === 403 || e.status === 404) return none; throw e; });
   const qs = (o) => { const s = new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== "")).toString(); return s ? "?" + s : ""; };
   /* A list may come as a plain array or inside an object. */
   const rows = (r, ...names) => Array.isArray(r) ? r : [...names, "items", "rows", "results"].map((n) => r?.[n]).find(Array.isArray) || [];
@@ -187,7 +209,7 @@ const Co = (() => {
     } else input = h(f.type === "area" ? "textarea" : "input", { id, name: f.name, type: f.type === "area" ? null : f.type || "text", "data-links": f.links, required: f.required, maxlength: f.max || (f.type === "date" ? null : 300), inputmode: f.mode, placeholder: f.placeholder, value: v });
     return h("div", { class: "field" + (f.half ? " field--half" : "") }, h("label", { for: id }, f.label), f.hint && h("small", { class: "mute" }, f.hint), input);
   }
-  /* spec: {title, intro, fields, values, ok, submit, remove} ; submit gets only what the person changed when editing. */
+  /* spec: {title, intro, fields, values, ok, submit, remove, once} ; submit gets only what the person changed when editing. once: somebody waits for the answer, so a form that was shut does not come back. */
   /* The steps of a task as a list to tick. They are kept as lines: "[x] done" and "[ ] still to do". */
   function stepsField(f, value) {
     const list = String(value || "").split("\n").filter((l) => l.trim()).map((l) => { const m = /^\[( |x)\] ?(.*)$/.exec(l); return m ? { done: m[1] === "x", text: m[2] } : { done: false, text: l.trim() }; });
@@ -199,15 +221,17 @@ const Co = (() => {
     draw(); kept.value = value || ""; return h("div", { class: "field" }, h("span", {}, f.label), kept, ul, add);
   }
   function form(spec) {
-    const box = $("coBox"), err = h("p", { class: "err", role: "alert" }), okBtn = h("button", { class: "btn btn--main", type: "submit" }, spec.ok || "Save");
+    const box = $("coBox"), err = h("p", { class: "err", role: "alert" }), okBtn = h("button", { class: "btn btn--main", type: "submit" }, spec.ok || "Save"); let over = false, typed = false;
     const read = () => Object.fromEntries(spec.fields.map((f) => [f.name, String(el.elements[f.name].value).trim()]));
-    const fail = (e) => { if (e.status === 409) err.replaceChildren("Someone changed this while you had it open, so nothing of yours was saved. Copy anything you want to keep, then ", h("button", { type: "button", class: "plain", onclick: () => { box.close(); refresh(); } }, "show the latest"), "."); else err.textContent = (e.status === 0 ? "Not saved. " : "") + e.message; };
+    const fail = (e) => { if (e.status === 409) err.replaceChildren("Someone changed this while you had it open, so nothing of yours was saved. Copy anything you want to keep, then ", h("button", { type: "button", class: "plain", onclick: () => { over = true; box.close(); refresh(); } }, "show the latest"), "."); else err.textContent = (e.status === 0 ? "Not saved. " : "") + e.message; };
     const el = h("form", { method: "dialog", onsubmit: async (e) => {
-      e.preventDefault(); okBtn.disabled = true; err.textContent = "";
-      try { const now = read(), changed = spec.values ? Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== first[k])) : now; const stay = await spec.submit(changed, now); if (stay !== false) { box.close(); await refresh(); } } catch (x) { fail(x); } finally { okBtn.disabled = false; }
-    } }, h("h2", {}, spec.title), spec.intro && h("p", { class: "mute" }, spec.intro), h("div", { class: "fields" }, spec.fields.filter((f) => !f.more).map((f) => field(f, spec.values?.[f.name]))), spec.fields.some((f) => f.more) && h("details", { class: "more-fields", open: !!spec.open }, h("summary", {}, "More"), h("div", { class: "fields" }, spec.fields.filter((f) => f.more).map((f) => f.type === "steps" ? stepsField(f, spec.values?.[f.name]) : field(f, spec.values?.[f.name])))), err,
-      h("div", { class: "box__do" }, spec.remove && btn(spec.remove.text || "Delete", async () => { try { await spec.remove.run(); box.close(); await (spec.remove.after || refresh)(); } catch (x) { fail(x); } }, { class: "btn--bad far" }), btn("Cancel", () => box.close()), okBtn));
-    const first = read(); box.replaceChildren(el); box.showModal(); const start = el.querySelector("input,textarea,select"); start?.focus({ preventScroll: true }); if (start?.select && !spec.values) start.select(); box.scrollTop = 0;
+      e.preventDefault(); okBtn.disabled = true; err.textContent = ""; over = true;
+      try { const now = read(), changed = spec.values ? Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== first[k])) : now; const stay = await spec.submit(changed, now); if (stay !== false) { box.close(); await refresh(); } else if (box.open) over = false; } catch (x) { over = false; fail(x); } finally { okBtn.disabled = false; }
+    }, oninput: () => { typed = true; } }, h("h2", {}, spec.title), spec.intro && h("p", { class: "mute" }, spec.intro), h("div", { class: "fields" }, spec.fields.filter((f) => !f.more).map((f) => field(f, spec.values?.[f.name]))), spec.fields.some((f) => f.more) && h("details", { class: "more-fields", open: !!spec.open }, h("summary", {}, "More"), h("div", { class: "fields" }, spec.fields.filter((f) => f.more).map((f) => f.type === "steps" ? stepsField(f, spec.values?.[f.name]) : field(f, spec.values?.[f.name])))), err,
+      h("div", { class: "box__do" }, spec.remove && btn(spec.remove.text || "Delete", async () => { try { await spec.remove.run(); over = true; box.close(); await (spec.remove.after || refresh)(); } catch (x) { fail(x); } }, { class: "btn--bad far" }), btn("Cancel", () => box.close()), okBtn));
+    /* Shut without being sent, with words in it: Esc, Cancel, or the way back on a phone. It is all still there for whoever did not mean it. */
+    const shut = () => { if (!over && typed && !spec.once && box.firstElementChild === el && JSON.stringify(read()) !== JSON.stringify(first)) said("Not saved", { text: "Go on writing", run: () => { box.replaceChildren(el); show(); } }); }, show = () => { box.showModal(); box.addEventListener("close", shut, { once: true }); };
+    const first = read(); box.replaceChildren(el); show(); const start = el.querySelector("input,textarea,select"); start?.focus({ preventScroll: true }); if (start?.select && !spec.values) start.select(); box.scrollTop = 0;
     return el;
   }
   const orNull = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === "" ? null : v]));
@@ -370,7 +394,7 @@ const Co = (() => {
     if (path && page !== "helpers" && !pages[page]) return { page: "helpers", id: page, q: new URLSearchParams() };   /* an older #<chat id> */
     return { page: page || "today", id, q: q_ };
   }
-  const go = (to) => { const next = "#/" + to; if (location.hash === next) return refresh(); location.hash = next; };
+  const go = (to) => { const next = "#/" + to; if (location.hash === next) return refresh(); if (late()) return said("That is ready", { text: "Open", run: () => go(to) }); location.hash = next; if (asking !== null) asking = place(); };
   function setQuery(change) {
     const r = route(); for (const [k, v] of Object.entries(change)) if (v === "" || v === null || v === undefined) r.q.delete(k); else r.q.set(k, v);
     const q = r.q.toString(); history.replaceState(null, "", `#/${r.page}${r.id ? "/" + encodeURIComponent(r.id) : ""}${q ? "?" + q : ""}`);
@@ -387,10 +411,12 @@ const Co = (() => {
   const WORDS = 'textarea[data-k], input[data-k]:not([type="search"], [type="checkbox"], [type="radio"], [type="date"], [type="number"], [type="range"], [type="file"], [type="password"])', wrote = new WeakSet();
   const put = (box, words) => { box.value = words; box.dispatchEvent(new Event("input")); };
   function sent(box) {
-    const words = box.value, key = box.dataset.k; put(box, "");
-    return () => { const now = box.isConnected || !key ? box : document.querySelector(`[data-k="${CSS.escape(key)}"]`); if (now && !now.value) { put(now, words); wrote.add(now); } };
+    const words = box.value, key = box.dataset.k; put(box, ""); noted(box);
+    return () => { const now = box.isConnected || !key ? box : document.querySelector(`[data-k="${CSS.escape(key)}"]`); if (now && !now.value) { put(now, words); wrote.add(now); noted(now); } };
   }
-  document.addEventListener("input", (e) => { if (e.target.matches?.(WORDS)) wrote.add(e.target); });
+  /* keeps(key): a box whose words stand there again when somebody looked something up on another page, or had put the app away. What was sent is forgotten. */
+  const keeps = (key) => ({ "data-stay": key, value: Co.say?.Drafts.get("box/" + key) || "" }), noted = (box) => { if (box.dataset?.stay) Co.say?.Drafts.set("box/" + box.dataset.stay, box.value); };
+  document.addEventListener("input", (e) => { if (e.target.matches?.(WORDS)) wrote.add(e.target); noted(e.target); });
   function handOn(from, to) {
     for (const old of from.querySelectorAll(WORDS)) {
       const now = old.value && wrote.has(old) && to.querySelector(`[data-k="${CSS.escape(old.dataset.k)}"]`);
@@ -430,13 +456,14 @@ const Co = (() => {
   /* The page itself on the screen: not its bones, and not the note that it could not be opened. */
   const drawn = (name) => $("page").querySelector(`.page--${name}:not([data-lost])`);
   async function show(fresh_, went) {
+    if (asking !== null) asking = place();   /* the page that is open is drawn: what it asks for belongs to it, whoever wanted it drawn */
     const r = route(), me = ++turn, box = $("page"), here = r.page + "/" + r.id, same = here === shown && !(went && here !== last.page + "/" + last.id);   /* the page before was drawn while the address was this one already */
     if (!same) Look.arrive(r.page, r.id, pages[r.page]?.title || "Helpers");
     const isHelpers = r.page === "helpers";
     if (isHelpers) { if (!same) await Look.go(() => { document.body.dataset.page = "helpers"; box.hidden = true; mark(r); bar(r); }); shown = here; last = r; document.title = "Helpers - Netie"; window.showHelpers?.(); return; }
     document.title = pages[r.page].title + " - Netie"; if (!same) mark(r);
     /* A page that lives on (Messages) is told where to go; its columns, streams and half-written words stay as they are. */
-    if (last.page === r.page && pages[r.page].update && drawn(r.page)) { shown = here; last = r; await act(() => pages[r.page].update(r, fresh_)); return; }
+    if (last.page === r.page && pages[r.page].update && drawn(r.page)) { shown = here; last = r; if (fresh_) await letGo(); await act(() => pages[r.page].update(r, fresh_)); return; }
     const wait = same ? 0 : setTimeout(() => { if (me === turn) { box.hidden = false; document.body.dataset.page = r.page; bar(r); box.replaceChildren(h("div", { class: "loading" }, Look.skeleton())); } }, 200);
     const inner = h("div", { class: "page__in page--" + r.page });
     try { await pages[r.page].render(inner, r, fresh_); }
@@ -447,12 +474,16 @@ const Co = (() => {
       inner.dataset.lost = "1"; inner.replaceChildren(empty(e.status === 0 ? "No connection" : e.status === 404 ? "Nothing at this address" : e.status === 403 ? "Not open here" : "This page could not be loaded", e.message, btn("Try again", () => show(), { class: "btn--main" }), e.status === 404 && r.id ? link("Back to " + pages[r.page].title, "#/" + r.page, "btn") : null));
     }
     clearTimeout(wait); if (me !== turn || !inner.childElementCount) return;   /* a page that drew nothing gave way: the address is another one already, and the word of it is on its way */
+    if (same && press) { await letGo(); if (me !== turn) return; }
     const about = LINKED[r.page]?.(r.id); if (about && inner.querySelector("[data-record]")) inner.append(Co.links.back(about));
     const done = swap(inner, r, same), now = route(); shown = now.page === r.page ? now.page + "/" + now.id : here; last = r; await done; fresh = null;   /* Set up writes its own id into the address while it draws */
   }
   /* Draws the page again from what it already holds, for a change that is still being saved. */
-  function redraw() { const r = route(), def = pages[r.page]; if (!def?.draw || shown !== r.page + "/" + r.id) return; const inner = h("div", { class: "page__in page--" + r.page }); def.draw(inner, r); swap(inner, r, true); }
-  const refresh = () => { count(); return show(true); };
+  function redraw() { if (press && !window.event) { letGo().then(redraw); return; } const r = route(), def = pages[r.page]; if (!def?.draw || shown !== r.page + "/" + r.id) return; const inner = h("div", { class: "page__in page--" + r.page }); def.draw(inner, r); swap(inner, r, true); }
+  /* Before it is known who is here and what kind of workspace this is, no page is drawn: it would be drawn for somebody else, and one that
+     lives on would stay like that. The start draws it. */
+  let started = false;
+  const refresh = () => { if (!started) return Promise.resolve(); count(); return show(true); };
   const page = (name, def) => { pages[name] = def; };
   function drawOffline() {
     let bar = $("coOffline"); if (!offline) return bar?.remove();
@@ -534,12 +565,12 @@ const Co = (() => {
     $("page").addEventListener("scroll", () => $("bar").classList.toggle("is-over", $("page").scrollTop > 34), { passive: true });
     $("railFind").onclick = $("barFind").onclick = () => Co.find();
     $("findKey").textContent = CTRL + " K";
-    addEventListener("hashchange", () => show(false, true));
+    addEventListener("hashchange", () => started && show(false, true));
     /* A server without the company parts shows the helpers screen just as before. */
     const asked = [Co.menu?.load(), Co.lookAccess?.()];   /* asked together with the next line: one wait on a slow line, not three */
-    try { await api("/company/today"); } catch (e) { if (e.status === 404) { document.body.classList.add("no-company"); $("sideName").textContent = "Netie"; document.body.dataset.page = "helpers"; window.showHelpers?.(); return; } }
+    try { await api("/company/today"); } catch (e) { if (e.status === 404) { document.body.classList.add("no-company"); $("sideName").textContent = "Netie"; document.body.dataset.page = "helpers"; started = true; window.showHelpers?.(); return; } }
     await Promise.all(asked); knows();
-    if (!location.hash) history.replaceState(null, "", "#/" + (Co.menu?.home() || "today"));
+    if (!location.hash) history.replaceState(null, "", "#/" + (Co.menu?.home() || "today")); started = true;
     await show(); if (Look.inside) return; count(); setInterval(() => { if (!document.hidden) count(); }, 60000);
   }
   /* Waits for a pause in typing. */
@@ -553,7 +584,9 @@ const Co = (() => {
     input.addEventListener("focus", look); input.addEventListener("input", () => { wants = false; }); input.addEventListener("input", later(look, 160));
     return { look, enter() { if (seen === now()) take(); else wants = true; }, end() { me++; seen = null; wants = false; } };
   }
-  return { myNetie, known: known_, details, h, add, svg, btn, link, api, later, follow, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, address, from, sent, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
+  /* A list under what is typed that a late answer draws again: whoever had gone down to a line still stands on it, or on the first when it is gone. */
+  const stays = (was, at, now, key) => { const k = at > 0 && was[at] ? key(was[at]) : ""; return !k ? 0 : now[at] && key(now[at]) === k ? at : Math.max(0, now.findIndex((x) => key(x) === k)); };
+  return { myNetie, known: known_, details, h, add, svg, btn, link, api, ifOpen, later, follow, stays, qs, rows, list, iso, day, plusDays, niceDay, daysFrom, due, stamp, at, clock, some, sentence, isHelper, who, units, money, totals, STAGES, STATUS, PRIORITY, RELATION, SIGN, word, shortId, title, accounts, nameOf, helpers, said, save, saveAll, quick, redraw, setStatus, dot, taskMenu, dealMenu, moveDeal, moreBtn, askAbout, NEXT, act, undo, form, orNull, changeText, ownerOptions, givenTo, taskForm, dealForm, accountForm, empty, head, book, entry, section, table, tabs, board, route, go, address, from, late, carry, letGo, sent, keeps, setQuery, setFilter, refresh, page, pages, askHelper, buildLine, start, count, badge, mark: () => mark(route()), Fail,
     set today(fn) { today = fn; }, set owners(v) { lastOwners = v; }, find: () => {} };
 })();
 addEventListener("DOMContentLoaded", () => Co.start());

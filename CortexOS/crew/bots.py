@@ -22,7 +22,7 @@ import os
 import re
 import threading
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
@@ -307,6 +307,19 @@ def fit_specs(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return netie_loop.fit_room(out, leads=leads) if netie_loop.in_room() else out
 
 
+def fit_saving(specs: list[dict[str, Any]], denied: Iterable[str] = ()) -> list[dict[str, Any]]:
+    """``save_as`` writes a file. Who may not write one, such as a checker, is not offered it, and ``fit_args`` drops it when it comes anyway."""
+    if "ws_write" not in denied and any(s["function"]["name"] == "ws_write" for s in specs):
+        return specs
+    out = []
+    for spec in specs:
+        if "save_as" in (spec["function"].get("parameters") or {}).get("properties", {}):
+            spec = copy.deepcopy(spec)
+            del spec["function"]["parameters"]["properties"]["save_as"]
+        out.append(spec)
+    return out
+
+
 def fit_args(
     specs: list[dict[str, Any]], name: str, args: dict[str, Any]
 ) -> tuple[dict[str, Any], list[str]]:
@@ -321,6 +334,13 @@ def fit_args(
         return args, []
     extra = [k for k in args if k not in schema["properties"]]
     return {k: v for k, v in args.items() if k not in extra}, extra
+
+
+def lacks(specs: list[dict[str, Any]], name: str, args: dict[str, Any]) -> str:
+    """Why this call is not run, or "": a field that the tool needs did not come. An answer that broke off, or was no JSON, arrives like that."""
+    spec = next((s["function"] for s in specs if s["function"]["name"] == name), None)
+    gone = [k for k in ((spec or {}).get("parameters") or {}).get("required") or [] if k not in args]
+    return f"NOT RUN: {', '.join(gone)} is missing, so nothing was done. Call it again with everything it needs." if gone else ""
 
 
 def fit_commands(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
