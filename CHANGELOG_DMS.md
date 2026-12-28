@@ -2,6 +2,14 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## CREW-DECK-REORDER-ADVICE-B0110 -- 2026-12-28
+
+Fixed-rule deck advice for `low_stock` now uses the same at-or-below
+reorder-level check as the stock slide. It no longer names the first raw
+row when that item is still above its level.
+
+Tests: `tests/test_crew_outputs.py::test_reorder_step_names_an_item_that_is_really_low`.
+
 ## CREW-ONBOARDING-TOUR -- 2026-12-27
 
 Crew `/app` shows a first-time **interactive walkthrough preview** of the

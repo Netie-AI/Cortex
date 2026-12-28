@@ -12,3 +12,5 @@ three open lines, or one that came back, becomes one GitHub issue and one fix at
 No security holes, keys or customer data here. Keep fixed lines: they show a cause coming back.
 What is due: `python D:\Netie\scripts\bug_log.py --repo .`
 
+- [fixed: tests/test_crew_outputs.py::test_reorder_step_names_an_item_that_is_really_low] 2026-12-28 CortexOS/crew/outputs_deck.py | b0110 | reorder advice took the first raw low_stock row even when it was above its reorder level
+
