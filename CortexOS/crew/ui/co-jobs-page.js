@@ -16,7 +16,7 @@
     el.set = (k) => { for (const b of el.children) b.setAttribute("aria-pressed", String(b.value === k)); }; return el;
   };
   const tool = (name, label, run, more = {}) => h("button", { type: "button", title: label, "aria-label": label, onclick: run, ...more, class: "icon " + (more.class || "") }, icon(name));
-  const grow = (el, most = 220) => { el.style.height = "auto"; el.style.height = Math.min(el.scrollHeight, most) + "px"; };
+  const grow = (el, most = 220) => { const page = $("page"), main = page && page.querySelector(".jb-one"), y = page && page.scrollTop, my = main && main.scrollTop; el.style.height = "auto"; el.style.height = Math.min(el.scrollHeight, most) + "px"; if (page) page.scrollTop = y; if (main) main.scrollTop = my; };
   class Box {
     constructor() {
       this.text = h("textarea", { class: "jb-box__t", rows: 1, maxlength: 4000, "data-k": "jb-goal", "aria-label": "What needs doing?", placeholder: "What needs doing?", oninput: () => { DRAFT.text = this.text.value; grow(this.text); }, onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !coarse()) { e.preventDefault(); this.el.requestSubmit(); } else if (e.key === "Escape") this.text.blur(); }, onpaste: (e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); this.add(f); } } });
@@ -78,7 +78,7 @@
     fits(r) { return !r.id; }
     refill() { if (!this.box?.el.isConnected) return false; this.box.fill(); $("page").scrollTop = 0; return true; }
     async load() {
-      const me = this.turns = (this.turns || 0) + 1, asked = performance.now(), got = await api("/jobs" + Co.qs({ q: this.q, state: this.only })); if (me !== this.turns) return; kit.hear(got.read_at);
+      const me = this.turns = (this.turns || 0) + 1, asked = performance.now(), [got] = await Promise.all([api("/jobs" + Co.qs({ q: this.q, state: this.only })), Co.known]); if (me !== this.turns) return; kit.hear(got.read_at);
       this.total = Object.values(got.counts).reduce((n, x) => n + x, 0); this.jobs = new Map(got.jobs.map((j) => [j.id, this.newer(j, asked)])); this.draw();
     }
     /* What a press on a card gave back is newer than an answer that was asked for before it. That one is asked for again. */
@@ -102,7 +102,7 @@
     }
     draw() {
       const none = !this.total && !this.q && !this.only, board = this.view === "board" && !none; this.bar.hidden = this.total < MANY && !this.q && !this.only; this.views.hidden = this.flip.hidden = none; this.flip.replaceChildren(icon(board ? "list" : "board")); for (const a of ["title", "aria-label"]) this.flip.setAttribute(a, board ? "Show as a list" : "Show as a board");
-      const shape = none ? "none" : board ? "board" : "list"; if (this.shape !== shape) { this.shape = shape; this.boxes = new Map(); this.body.dataset.view = shape; this.body.replaceChildren(...(none ? this.blank() : board ? this.lanes() : this.groups())); }
+      const shape = none ? "none" : board ? "board" : "list"; if (this.shape !== shape || (none && this.edition !== Co.edition)) { this.shape = shape; this.edition = Co.edition; this.boxes = new Map(); this.body.dataset.view = shape; this.body.replaceChildren(...(none ? this.blank() : board ? this.lanes() : this.groups())); }
       if (!none) this.place();
     }
     blank() {
@@ -393,9 +393,11 @@
   /* The foot sticks to the edge of the screen. A browser that wants to show the letter just typed there scrolls to where the
      foot would stand if it did not stick: the end of the page. So while somebody types in it, only their own hand moves the page. */
   function still(page, feet) {
-    let top = page.scrollTop, hand = 0; const mine = () => { hand = performance.now(); }, types = () => feet.some((f) => f.contains(doc.activeElement)) && doc.activeElement.matches("textarea, input");
-    const moved = () => { if (!types() || performance.now() - hand < 250) { if (performance.now() - hand < 250) mine(); top = page.scrollTop; } else if (page.scrollTop !== top) page.scrollTop = top; };
-    const all = [["scroll", moved], ["wheel", mine], ["touchmove", mine], ["pointerdown", (e) => { if (!feet.some((f) => f.contains(e.target))) mine(); }]]; for (const [k, fn] of all) page.addEventListener(k, fn, { passive: true }); return () => { for (const [k, fn] of all) page.removeEventListener(k, fn); };
+    let top = page.scrollTop, hand = 0, lock = 0; const mine = () => { hand = performance.now(); }, types = () => feet.some((f) => f.contains(doc.activeElement)) && doc.activeElement.matches("textarea, input");
+    const hold = () => { cancelAnimationFrame(lock); if (types() && page.scrollTop !== top) { page.scrollTop = top; lock = requestAnimationFrame(hold); } };
+    const moved = () => { if (!types() || performance.now() - hand < 250) top = page.scrollTop; else hold(); };
+    const own = (e) => { if (!feet.some((f) => f.contains(e.target))) mine(); };
+    const all = [["scroll", moved], ["wheel", own], ["touchmove", own], ["pointerdown", own]]; for (const [k, fn] of all) page.addEventListener(k, fn, { passive: true }); return () => { cancelAnimationFrame(lock); for (const [k, fn] of all) page.removeEventListener(k, fn); };
   }
 
   /* ---- one job, from its plan to its result ---- */
