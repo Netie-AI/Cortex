@@ -581,3 +581,70 @@ async def test_standing_allowlist_skips_mutating_confirm(settings, crew_env) -> 
     assert tools and "denied" not in tools[0]["content"].lower()
     store.close()
 
+
+async def test_a_wait_time_in_words_does_not_lose_the_answer(rig) -> None:
+    """A model that writes '60 seconds' used to ValueError and drop the answer."""
+    space = rig.store.create_space("HQ")
+    rig.llm.manager.extend(
+        [
+            LLMResult(
+                tool_calls=[_tc("wait_for_replies", timeout_seconds="60 seconds")]
+            ),
+            LLMResult(
+                tool_calls=[
+                    _tc(
+                        "ask_agent",
+                        name="Ghost",
+                        question="there?",
+                        timeout_seconds="90 seconds",
+                    )
+                ]
+            ),
+            LLMResult(text="Waited in words; nobody to ask. Here is the answer."),
+        ]
+    )
+    await rig.runtime.on_user_message(space["id"], "wait then answer")
+    await wait_run_done(rig.runtime, space["id"])
+    msgs = rig.store.list_messages(space["id"])
+    painted = " ".join(str(m.get("content") or "") for m in msgs)
+    assert "Run crashed" not in painted
+    assert "ValueError" not in painted
+    answer = [m for m in msgs if m["role"] == "assistant"][-1]
+    assert "Here is the answer." in answer["content"]
+
+
+async def test_a_teammate_that_reported_is_not_called_cut_off(rig) -> None:
+    """A report during the grace window used to time out asyncio.wait and say cut off."""
+    inner = rig.llm
+
+    async def delayed(model: str, messages: list, **kwargs: object) -> LLMResult:
+        head = str(messages[0].get("content", "")) if messages else ""
+        if not head.startswith("You are the Manager"):
+            await asyncio.sleep(0.2)
+        return await inner(model, messages, **kwargs)
+
+    rig.runtime._llm = delayed
+    space = rig.store.create_space("HQ")
+    rig.llm.manager.extend(
+        [
+            LLMResult(
+                tool_calls=[
+                    _tc("spawn_agent", name="Scout", brief="look around and report")
+                ]
+            ),
+            LLMResult(text="Scout is on it. Here is what I already know."),
+        ]
+    )
+    rig.llm.teammate.append(LLMResult(text="Scout found the thing."))
+    started = asyncio.get_running_loop().time()
+    await rig.runtime.on_user_message(space["id"], "look around")
+    await wait_run_done(rig.runtime, space["id"])
+    elapsed = asyncio.get_running_loop().time() - started
+    msgs = rig.store.list_messages(space["id"])
+    painted = " ".join(str(m.get("content") or "") for m in msgs)
+    assert "Cut off after the grace window" not in painted
+    assert any("Scout found the thing." in str(m.get("content") or "") for m in msgs)
+    answer = [m for m in msgs if m["role"] == "assistant"][-1]
+    assert "already know" in answer["content"]
+    assert elapsed < 2.5, f"grace wait hung as if Scout was still working: {elapsed:.2f}s"
+
