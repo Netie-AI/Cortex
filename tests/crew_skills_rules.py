@@ -29,7 +29,7 @@ RULES: list[tuple[str, str, str, str, str]] = [
     ("values of the job become blanks", "skill_make.py", "        text = self._known_in(plain(value))", "        text = plain(value)", f"{OWN}::test_a_customer_with_an_ordinary_name_is_found_in_the_record"),
     ("words that are not ours become blanks", "skill_make.py", "known = [k % 2 == 0 or _stem(w) in ours for", "known = [True for", f"{OWN}::test_a_name_in_small_letters_that_nobody_has_on_record_goes_too"),
     ("path tricks are refused", "skill_make.py", 'or ".." in raw.split("/"):', "or False:", f"{OWN}::test_an_archive_is_read_in_memory_and_nothing_in_it_is_written_or_run"),
-    ("scripts are left out", "skill_make.py", 'if _RUNS.search(p) or "scripts/" in short.lower():', "if False:", f"{OWN}::test_an_archive_is_read_in_memory_and_nothing_in_it_is_written_or_run"),
+    ("scripts are left out", "skill_make.py", "if _RUNS.search(p) or _script_dir(short):", "if False:", f"{OWN}::test_an_archive_is_read_in_memory_and_nothing_in_it_is_written_or_run"),
     ("a viewer changes nothing", "skills_routes.py", 'if me.role == "viewer":', "if False:", f"{APP}::test_a_viewer_reads_and_changes_nothing"),
     ("the second of two is told", "skills_store.py", "                if clash:", "                if False:", f"{OWN}::test_two_people_editing"),
     ("an undo needs the version on the screen", "skills_store.py", '            if seen != row["version"]:\n                raise SkillError("Somebody', '            if False:\n                raise SkillError("Somebody', f"{OWN}::test_versions_and_one_press_undo"),
