@@ -134,15 +134,18 @@ def test_two_jobs_on_one_site_share_its_pause(web: Net, monkeypatch: pytest.Monk
     assert min(b - a for a, b in zip(given, given[1:], strict=False)) >= 0.299
 
 
-def test_a_site_that_asks_for_a_longer_pause_gets_it(web: Net) -> None:
+def test_a_site_that_asks_for_a_longer_pause_gets_it(web: Net, monkeypatch: pytest.MonkeyPatch) -> None:
     shop(web)
     web.page("shop.example/robots.txt", "User-agent: *\nCrawl-delay: 0.5\n", headers={"content-type": "text/plain"})
+    # The turn is the rule. When a request reaches the site also depends on how busy this machine is.
+    turns = _Turns()
+    monkeypatch.setattr(web_read.pace, "_last", turns)
     job = web_collect.start(START, "product, price", 5, ME)["id"]
     until(lambda: len(web.asked) >= 5)
     assert web_collect.view(job, "person")["every_s"] == 0.5
     web_collect.stop(job, "person")
-    times = [t for t, _ in web.asked][1:]
-    assert min(b - a for a, b in zip(times, times[1:], strict=False)) >= 0.45
+    given = list(turns.given)[1:]
+    assert min(b - a for a, b in zip(given, given[1:], strict=False)) >= 0.499
 
 
 def test_stop_is_at_once_also_in_the_middle_of_a_page_or_a_pause(web: Net, monkeypatch: pytest.MonkeyPatch) -> None:
