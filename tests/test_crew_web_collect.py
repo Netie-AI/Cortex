@@ -98,13 +98,16 @@ def test_the_first_page_may_send_to_www_but_not_to_somebody_else(web: Net) -> No
 def test_two_seconds_between_two_requests_whatever_they_are_for(web: Net, monkeypatch: pytest.MonkeyPatch) -> None:
     """With the real pause. robots.txt, the sitemap and a redirect count as well."""
     monkeypatch.setattr(web_read, "GAP_S", 2.0)
+    # The turn is the rule. When a request reaches the site also depends on how busy this machine is.
+    turns = _Turns()
+    monkeypatch.setattr(web_read.pace, "_last", turns)
     shop(web, 2)
     job = web_collect.start(START, "product, price", 3, ME)["id"]
     until(lambda: len(web.asked) >= 4, 15)
     web_collect.stop(job, "person")
-    times = [t for t, _ in web.asked]
-    gaps = [b - a for a, b in zip(times, times[1:], strict=False)]
-    assert min(gaps) >= 1.95 and max(gaps) < 4, gaps
+    given = list(turns.given)
+    gaps = [b - a for a, b in zip(given, given[1:], strict=False)]
+    assert min(gaps) >= 1.999 and max(gaps) < 4, gaps
 
 
 class _Turns(dict[str, float]):
