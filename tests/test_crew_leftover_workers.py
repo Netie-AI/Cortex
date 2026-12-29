@@ -74,10 +74,12 @@ def test_a_new_page_is_shown_before_its_fetch_returns() -> None:
 
 
 def test_coming_back_online_does_not_draw_the_page_again() -> None:
-    """online fired retry() -> refresh(), which remounted Flows and ate the retry (#631)."""
+    """online fired retry() -> refresh(), which remounted Flows and ate the retry (#631).
+    A chat opened without a line still has to read in place (messages.update)."""
     src = (Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui" / "company.js").read_text(encoding="utf-8")
     retry = src.split("async function retry(")[1].split("setInterval")[0]
-    assert "refresh()" not in retry
+    assert "refresh()" not in retry and "show(true)" not in retry
+    assert "def?.update" in retry
 
 
 def test_a_mail_worker_left_by_an_earlier_app_is_gone_before_a_new_joined(tmp_path: Path, monkeypatch: Any) -> None:

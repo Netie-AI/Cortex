@@ -460,7 +460,12 @@ const Co = (() => {
     let bar = $("coOffline"); if (!offline) return bar?.remove();
     if (!bar) { bar = h("div", { id: "coOffline", class: "co-offline", role: "status" }, h("span", {}, "No connection. What you see may be old, and changes will not be saved."), btn("Try again", () => retry())); document.body.append(bar); }
   }
-  async function retry() { try { await api("/bots/status"); } catch { /* the bar stays. The page that is open stays: a flow with unsent words was drawn again and lost them */ } }
+  async function retry() {
+    try {
+      await api("/bots/status"); count();
+      const r = route(), def = pages[r.page]; if (def?.update && drawn(r.page)) await def.update(r, true);   /* in place: a chat that failed to read, reads. A page with no update (Flows) keeps its words */
+    } catch { /* the bar stays */ }
+  }
   setInterval(() => { if (offline && !document.hidden) retry(); }, 10000);
   addEventListener("online", retry); addEventListener("offline", () => setOffline(true));
 

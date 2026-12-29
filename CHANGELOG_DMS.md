@@ -11,8 +11,9 @@ card code, or because a click was treated as a hand-scroll of a sticky foot.
 The Care page's "Open Netie apps" link no longer waits for the suite list.
 A new page is unhidden before its fetch (mail no longer holds `#page` hidden
 until `/mail/state`); Look.go still draws if WebKit skips a view transition
-without running the swap. Coming back online no longer redraws the open page
-(a flow whose words were just refused was wiped before Enter could retry).
+without running the swap. Coming back online retries a page that has `update` in place (a chat
+opened without a line) and does not remount a page that does not
+(a flow whose words were just refused).
 `tests/test_crew_leftover_workers.py` fails if the mail stop, the one clock,
 the hidden-until-fetch page, or the online redraw come back.
 
