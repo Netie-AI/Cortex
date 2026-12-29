@@ -500,11 +500,20 @@ class Run:
 
     def _parts(self, job: Mapping[str, Any], step: Mapping[str, Any]) -> dict[str, Path]:
         """What this step works from: what came with the job, and what the steps before it made."""
+        return self._from_before(job, step)[0]
+
+    def _from_before(self, job: Mapping[str, Any], step: Mapping[str, Any]) -> tuple[dict[str, Path], dict[str, str]]:
+        """Each file on the desk under the name it will have, and the title of the step that made it. What came with the job has no title.
+        Two of the same name both stay: the later one is renamed."""
         parts = self.files.paths(job["given"])
+        titles: dict[str, str] = {}
         for key in step["needs"]:
-            for name, path in self.files.paths(self._step(key)["files"]).items():
-                parts[free(name, parts)] = path
-        return parts
+            prev = self._step(key)
+            for name, path in self.files.paths(prev["files"]).items():
+                desk = free(name, parts)
+                parts[desk] = path
+                titles[desk] = prev["title"]
+        return parts, titles
 
     def _makers(self, key: str | None = None) -> set[str]:
         """Everybody who worked on this step, or on any, also whoever had it before somebody else began it anew."""
@@ -544,8 +553,8 @@ class Run:
         return jobs_check.part_of(job["goal"], [s["title"] for s in steps], [s["key"] for s in steps].index(key))
 
     def _before(self, step: Mapping[str, Any]) -> dict[str, str]:
-        """The files of the steps this one rests on, with what each of those was."""
-        return {f["name"]: p["title"] for p in (self._step(k) for k in step["needs"]) for f in p["files"]}
+        """The files of the steps this one rests on, named as they sit on the desk, with what each of those was."""
+        return self._from_before(self._job(), step)[1]
 
     def _person_said(self, key: str | None = None) -> list[str]:
         """What the person said about this step since the plan, or about anything in the job: comments, answers, and words to a helper.

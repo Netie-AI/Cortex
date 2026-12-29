@@ -522,9 +522,11 @@ def from_sentence(need: Any, model: Model | None = None) -> dict[str, Any]:
         raise SkillError("Please keep it under 1,000 characters. You can add to the page after that.")
     near = nearest(text)
     like = near["parts"] if near else {}
+    wanted = f"This is what is wanted: {text}"
     floor = {
         **{k: list(like.get(k) or []) for k in LISTS}, "title": _short_title(text) or "A new skill", "what": text[:137] + "..." if len(text) > 140 else text, "when": f"When somebody asks for this: {text}"[:400], "uses": list(like.get("uses") or []), "words": like.get("words") or 0,
-        "steps": [f"This is what is wanted: {text}"[:600], *(like.get("steps") or ["Read what the request names, to its end, before you write anything.", "Do the work, and note where each thing came from.", "Look at the result once more against the request."])][:20],
+        "steps": [wanted[:600], *(like.get("steps") or ["Read what the request names, to its end, before you write anything.", "Do the work, and note where each thing came from.", "Look at the result once more against the request."])][:20],
+        "more": text if len(wanted) > 600 else "",
     }  # fmt: skip
     if not floor["missing"]:
         floor["missing"] = ["Leave a [gap] with what is missing in it, and say so in the last line."]
@@ -535,6 +537,11 @@ def from_sentence(need: Any, model: Model | None = None) -> dict[str, Any]:
 # -- a file or a folder in the open format -----------------------------------------------------------------------
 
 _RUNS = re.compile(r"\.(?:py|pyc|sh|bash|zsh|js|mjs|cjs|ts|ps1|bat|cmd|exe|dll|so|dylib|com|msi|jar|rb|pl|php|lua|go|rs|c|cpp|vbs|wsf|scr|app|apk|deb|rpm|ipynb|r|swift|command|html?|svg|xlsm|docm|pptm)$", re.I)
+
+
+def _script_dir(short: str) -> bool:
+    """A path segment named scripts, not a name that merely contains that word (transcripts, manuscripts)."""
+    return "scripts" in short.lower().replace("\\", "/").split("/")[:-1]
 
 
 def _why_not(name: str, mode: int) -> str:
@@ -616,7 +623,7 @@ def from_file(name: str, data: bytes, folder: Sequence[Mapping[str, Any]] | None
                 continue
             short = p[len(base) :]
             leaf = short.rsplit("/", 1)[-1]
-            if _RUNS.search(p) or "scripts/" in short.lower():
+            if _RUNS.search(p) or _script_dir(short):
                 skipped.append({"name": short[:120], "why": "Something that runs. Scripts are never run and never kept"})
             elif b is None:
                 skipped.append({"name": short[:120], "why": "Not a text file"})

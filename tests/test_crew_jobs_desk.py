@@ -114,6 +114,28 @@ def test_what_is_big_or_no_text_stays_to_be_opened(shop: Shop) -> None:
     assert not [text for text in seen.values() if "cut here" in text]  # each one is whole
 
 
+def test_each_file_is_named_after_the_step_that_made_it(shop: Shop) -> None:
+    """Two earlier steps both write notes.md, and the job already had one: the next step sees each copy under who made it."""
+    shop.model.plans = [{"title": "Notes", "steps": [
+        step("a", "Ann's look", "Ann", "a.md", "Write a.md and notes.md."),
+        step("b", "Bea's look", "Bea", "b.md", "Write b.md and notes.md."),
+        step("c", "Put them together", "Cara", "c.md", "Read the notes from both.", ["a", "b"]),
+    ]}]  # fmt: skip
+    shop.model.turns = {
+        "Ann": [[call("ws_write", path="a.md", content="# A\n"), call("ws_write", path="notes.md", content="# Ann\n"), "Ann wrote notes."]],
+        "Bea": [[call("ws_write", path="b.md", content="# B\n"), call("ws_write", path="notes.md", content="# Bea\n"), "Bea wrote notes."]],
+        "Cara": [[call("ws_write", path="c.md", content="# C\n"), "Together."]],
+    }
+    job = shop.run("Two notes, then one page.", lambda j: j["state"] in {"ready", "needs_you", "failed"}, files=give(shop, notes__md="# Came with the job\n"))
+    assert job["state"] == "ready"
+    brief = next(str(m["content"]) for m in reversed(first_turn(shop, "Cara")) if m["role"] == "user" and str(m["content"]).startswith("[brief"))
+    made = brief.split("Made by the steps before this one: ", 1)[1].split("\n", 1)[0]
+    assert "notes 2.md (Ann's look)" in made and "notes 3.md (Bea's look)" in made
+    assert "notes.md (" not in made  # that one came with the job
+    seen = opened(first_turn(shop, "Cara"))
+    assert "# Ann" in seen.get("notes 2.md", "") and "# Bea" in seen.get("notes 3.md", "")
+
+
 def test_a_step_that_comes_back_has_its_own_file_open_with_what_it_was_made_from(shop: Shop) -> None:
     no = call("verdict", passed=False, looked="Each row", reasons=["Grout is missing."])
     job = small(shop, [SAVED, "It is written."], [SAVED, "It is right now."], brief="Read stock.csv. Write what is short.", checks=[[no], [PASS]], files=give(shop, stock__csv=STOCK))

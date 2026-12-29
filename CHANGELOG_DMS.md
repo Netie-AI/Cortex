@@ -9,6 +9,28 @@ stopped are done when it goes back on (look from the cursor, not `on_at`).
 A yes/no whose cell cannot be written is noted and said so, not reported
 as saved. Each step gets its own retries. `tests/test_crew_when.py`.
 
+## CREW-RUNTIME-THREE-BUGS -- 2026-12-28
+
+Three user-facing Crew run bugs in `CortexOS/crew/runtime.py`:
+- wait_for_replies / ask_agent / web_fetch parse integers from words
+  (`"60 seconds"`) instead of crashing the run with no answer
+- a teammate that reports during the grace window is no longer labelled
+  cut off
+- a restart that gives up on a run parks leftover active teammates
+
+Tests: `test_a_wait_time_in_words_does_not_lose_the_answer`,
+`test_a_teammate_that_reported_is_not_called_cut_off`,
+`test_a_run_that_is_given_up_leaves_nobody_working`.
+
+## CREW-LINKS-NAME-MATCH -- 2026-12-28
+
+"What links here" looks at every place a name stands in a text, so a shorter
+name after a longer one is still a backlink. Combining vowel signs (Unicode
+Mn/Mc) count as part of a word, so Hindi, Tamil and Thai names match.
+
+Tests: `test_a_name_that_stands_after_a_longer_name_still_links_back`,
+`test_a_name_with_vowel_signs_is_found_in_a_text`.
+
 ## CREW-ONBOARDING-TOUR -- 2026-12-27
 
 Crew `/app` shows a first-time **interactive walkthrough preview** of the

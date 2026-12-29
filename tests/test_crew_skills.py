@@ -172,6 +172,17 @@ def test_a_chosen_folder_works_like_an_archive() -> None:
     assert [len(t["parts"]["files"]) for t in two] == [0, 1]
 
 
+def test_a_transcripts_folder_is_not_a_scripts_folder() -> None:
+    [got] = skill_make.from_file("", b"", [
+        {"path": "a/SKILL.md", "text": GOOD},
+        {"path": "a/call-notes/transcripts/first-call.md", "text": "Notes from the first call."},
+        {"path": "a/scripts/readme.md", "text": "How to run it."},
+    ])
+    assert any(f["name"] == "first-call.md" for f in got["parts"]["files"])
+    assert "call-notes/transcripts/first-call.md" not in {x["name"] for x in got["left_out"]}
+    assert "scripts/readme.md" in {x["name"] for x in got["left_out"]}
+
+
 # -- blanks -----------------------------------------------------------------------------------------
 
 
@@ -276,6 +287,18 @@ def test_a_sentence_becomes_a_page_with_or_without_a_model() -> None:
     assert got["written"] == "rules" and got["like"] == "Gather prices" and got["parts"]["result"][0].startswith("Prices") and "Compare supplier prices" in got["parts"]["steps"][0]
     with pytest.raises(SkillError):
         skill_make.from_sentence("hi")
+
+
+def test_the_end_of_an_accepted_request_is_on_the_page() -> None:
+    end = "End with the stock in the Penang shop."
+    pad = "Check the shelves in every shop, name each SKU, the count, what came in and what went out. "
+    need = pad
+    while len(need) + len(end) < 680:
+        need += pad
+    need = " ".join((need[: 680 - len(end)] + end).split())
+    assert 576 < len(need) < 1000
+    got = skill_make.from_sentence(need)
+    assert end in json.dumps(got["parts"])
 
 
 # -- the ready-made set ----------------------------------------------------------------------------------

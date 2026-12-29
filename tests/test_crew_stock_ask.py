@@ -155,6 +155,38 @@ def test_an_empty_warehouse(tmp_path: Path) -> None:
     other.close()
 
 
+def test_coming_this_week_leaves_out_what_is_due_in_two_months(tmp_path: Path) -> None:
+    other = Stock(tmp_path, clock=lambda: TODAY)
+    soon = other.keep_item({"name": "Eggs", "code": "EGG", "unit": "tray"}, "person")
+    later = other.keep_item({"name": "Pineapple rings", "code": "PINE", "unit": "tin"}, "person")
+    other.new_order({"way": "in", "party": "Kinta (made up)", "due": (TODAY + timedelta(days=2)).isoformat(), "lines": [{"item": soon, "qty": 10}]}, "person", "coming-soon")
+    other.new_order({"way": "in", "party": "Timur (made up)", "due": (TODAY + timedelta(days=60)).isoformat(), "lines": [{"item": later, "qty": 20}]}, "person", "coming-later")
+    got = stock_ask.answer(other, "what is coming this week")
+    assert got["kind"] == "coming" and not got["unused"], got
+    assert names(got) == {"Eggs"}
+    assert "Pineapple" not in got["say"] and all(r["due"] <= (TODAY + timedelta(days=7)).isoformat() for r in got["rows"])
+    assert names(stock_ask.answer(other, "what is coming")) == {"Eggs", "Pineapple rings"}
+    other.close()
+
+
+def test_a_warehouse_without_racks_is_not_called_full(tmp_path: Path) -> None:
+    empty = Stock(tmp_path, clock=lambda: TODAY)
+    got = stock_ask.answer(empty, "where is there room")
+    assert got["kind"] == "room" and not got["rows"]
+    assert "something in it" not in got["say"]
+    assert re.search(r"no rack", got["say"], re.I)
+    empty.close()
+    floor = Stock(tmp_path / "floor", clock=lambda: TODAY)
+    floor.add_places({"code": "Dock"}, "person")
+    only_floor = stock_ask.answer(floor, "where is there room")
+    assert "something in it" not in only_floor["say"]
+    assert re.search(r"no rack", only_floor["say"], re.I)
+    on_dock = stock_ask.answer(floor, "where is there room on the dock")
+    assert "something in it" not in on_dock["say"]
+    assert re.search(r"no rack", on_dock["say"], re.I)
+    floor.close()
+
+
 @pytest.mark.parametrize(("a", "b"), [("Oil 5 L", "oil 5 litres"), ("Rice 25 kg", "25 kilos rice"), ("Milk 500 ml", "500ml milk"), ("Milk 2.5 kg", "milk 2.5kg")])
 def test_sizes_are_one_word(a: str, b: str) -> None:
     assert sorted(stock_ask.words(a)) == sorted(stock_ask.words(b))

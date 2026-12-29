@@ -434,6 +434,35 @@ def test_a_deck_with_nothing_to_show_is_refused() -> None:
         video.script({"slides": [{"layout": "cover", "title": "Hi"}, {"layout": "table", "title": "Rows", "blocks": [{"type": "table", "rows": []}]}]}, "16:9")
 
 
+def test_a_company_with_a_number_in_its_name_gets_a_video() -> None:
+    deck = {
+        "slides": [
+            {"layout": "cover", "title": "Hello"},
+            {"title": "One figure", "blocks": [{"type": "kpis", "items": [{"label": "Shops", "value": "12"}]}]},
+        ],
+        "meta": {},
+    }
+    for made in (
+        video.script(deck, "16:9", company="Studio 54 Bakery"),
+        video.script({**deck, "style": {"brand": {"name": "Studio 54 Bakery"}}}, "16:9"),
+    ):
+        words = [b["text"] for p in made["pages"]["slides"] for b in p["boxes"] if "text" in b]
+        assert "Studio 54 Bakery" in words and made["scenes"]
+
+
+def test_lines_left_out_of_a_list_are_told() -> None:
+    deck = {
+        "slides": [
+            {"layout": "cover", "title": "Hello"},
+            {"title": "Seven things", "blocks": [{"type": "bullets", "items": ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf"]}]},
+        ],
+        "meta": {},
+    }
+    note = "'Seven things': 3 more lines of its list had no room."
+    assert note in video.script(deck, "16:9")["notes"]
+    assert note in video.slides(deck, "16:9", [1])["notes"]
+
+
 @needs_ffmpeg
 def test_a_real_small_film_is_drawn_moved_and_read_back(tmp_path: Path) -> None:
     deck = _decks()[1]
