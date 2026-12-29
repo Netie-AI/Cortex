@@ -783,6 +783,19 @@ def test_remove_takes_packed_files_too(client: TestClient) -> None:
     assert client.get(f"/crew/gather/{sid}").json()["status"] == "empty"
 
 
+def test_removing_one_copy_keeps_the_copy_in_the_zip(store: gather.GatherStore, setup_id: str) -> None:
+    data = b"Item,Qty\na,1\nb,2\n"
+    loose = store.add_file(setup_id, "sales.csv", data)["sources"][0]
+    zipped = store.add_file(setup_id, "all.zip", pack({"sales.csv": data}))["sources"]
+    inner = next(s for s in zipped if s["name"] == "sales.csv")
+    assert inner["state"] == "not_read" and not inner["tables"]
+    store.remove(setup_id, loose["id"])
+    kept = next(s for s in store.status(setup_id)["sources"] if s["name"] == "sales.csv")
+    assert kept["id"] == inner["id"] and kept["state"] != "not_read"
+    tables, _ = store.tables(setup_id)
+    assert [t.rows for t in tables] == [[["a", "1"], ["b", "2"]]]
+
+
 def test_links_need_related_names_for_small_numbers(store: gather.GatherStore, setup_id: str) -> None:
     store.add_file(setup_id, "customers.csv", b"id,name\n1,Ann\n2,Ben\n3,Cat\n")
     store.add_file(setup_id, "orders.csv", b"order_no,customer_id,qty\n1,3,5\n2,3,6\n3,1,7\n4,9,8\n")
