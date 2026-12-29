@@ -247,6 +247,21 @@ def test_without_advice_the_steps_come_from_fixed_rules_and_say_so() -> None:
     assert "fixed rules" in steps["subtitle"]
 
 
+def test_reorder_step_names_an_item_that_is_really_low() -> None:
+    view = {**_view(), "insights": None}
+    stock = next(t for t in view["tiles"] if t["id"] == "low_stock")
+    stock["rows"] = [
+        {"product": "Grout", "branch": "Klang", "quantity_on_hand": 65, "reorder_level": 40},
+        {"product": "Spacers", "branch": "Ipoh", "quantity_on_hand": 12, "reorder_level": 50},
+    ]
+    spec, _ = outputs_deck.build(view, today=TODAY)
+    titles = [i["title"] for i in _slide(spec, "What to do next")["items"]]
+    assert "Reorder Spacers" in titles
+    assert "Reorder Grout" not in titles
+    assert "Spacers" in _slide(spec, "Stock")["title"]
+    assert "Grout" not in _slide(spec, "Stock")["title"]
+
+
 def test_only_ready_figures_get_a_slide() -> None:
     view = _view()
     for tile in view["tiles"][1:]:

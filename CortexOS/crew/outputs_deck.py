@@ -508,27 +508,39 @@ def _pipeline(deck: _Deck) -> dict[str, Any] | None:
     }
 
 
-def _stock(deck: _Deck) -> dict[str, Any] | None:
-    figure = deck.take("low_stock")
-    if figure is None:
-        return None
+def _below_level(figure: Figure) -> list[tuple[dict[str, Any], Decimal, Decimal]] | None:
+    """Rows at or below the reorder level, most short first. None if stock and level are missing."""
     figures = figure.figures()
     level = figure.column("reorder", "minimum", "min", "level", among=figures)
     held = figure.column("hand", "stock", "quantity", "qty", "available", among=[c for c in figures if c != level])
-    names = figure.names()
-    if not level or not held or not names:
-        deck.skipped[figure.id] = "It does not hold a stock count and a reorder level."
+    if not level or not held or not figure.names():
         return None
-    place = names[1] if len(names) > 1 else None
     rows = []
     for row in figure.rows:
         have, want = number(row.get(held)), number(row.get(level))
         if have is not None and want is not None and have <= want:
-            rows.append((_say(row.get(names[0]), 38), _say(row.get(place), 24) if place else "", have, want))
-    rows.sort(key=lambda r: r[2] - r[3])
-    if not rows:
+            rows.append((row, have, want))
+    rows.sort(key=lambda r: r[1] - r[2])
+    return rows
+
+
+def _stock(deck: _Deck) -> dict[str, Any] | None:
+    figure = deck.take("low_stock")
+    if figure is None:
+        return None
+    raw = _below_level(figure)
+    if raw is None:
+        deck.skipped[figure.id] = "It does not hold a stock count and a reorder level."
+        return None
+    if not raw:
         deck.skipped[figure.id] = "No row is at or below its reorder level."
         return None
+    names = figure.names()
+    place = names[1] if len(names) > 1 else None
+    rows = [
+        (_say(row.get(names[0]), 38), _say(row.get(place), 24) if place else "", have, want)
+        for row, have, want in raw
+    ]
     more = "or more " if figure.row_count >= LIST_LIMIT else ""
     few = len(rows) == 1 and not more
     title = f"{len(rows)} {more}{'item is' if few else 'items are'} at or below the reorder level"
@@ -907,8 +919,8 @@ def _by_rule(deck: _Deck) -> list[dict[str, str]]:
         for name, amount, _ in ranked[0][:2]:
             out.append({"title": f"Ask {name} for payment", "text": f"{ranked[1].text(amount)} is past its due date."})
     stock = deck.figures.get("low_stock")
-    if stock and "low_stock" in deck.used and stock.names():
-        out.append({"title": f"Reorder {_say(stock.rows[0].get(stock.names()[0]), 60)}", "text": "It is at or below its reorder level."})
+    if stock and "low_stock" in deck.used and (low := _below_level(stock)):
+        out.append({"title": f"Reorder {_say(low[0][0].get(stock.names()[0]), 60)}", "text": "It is at or below its reorder level."})
     quiet = deck.figures.get("quiet_customers")
     if quiet and "quiet_customers" in deck.used and quiet.names():
         out.append({"title": f"Call {_say(quiet.rows[0].get(quiet.names()[0]), 60)}", "text": "They have not bought in the last 90 days."})
