@@ -9,8 +9,12 @@ second computers clock writing, because a paused research job was stopped in
 the gap before its old time was written, because Chromium's own log held a
 card code, or because a click was treated as a hand-scroll of a sticky foot.
 The Care page's "Open Netie apps" link no longer waits for the suite list.
-`tests/test_crew_leftover_workers.py` fails if the mail stop or the one clock
-come back.
+A new page is unhidden before its fetch (mail no longer holds `#page` hidden
+until `/mail/state`); Look.go still draws if WebKit skips a view transition
+without running the swap. Coming back online no longer redraws the open page
+(a flow whose words were just refused was wiped before Enter could retry).
+`tests/test_crew_leftover_workers.py` fails if the mail stop, the one clock,
+the hidden-until-fetch page, or the online redraw come back.
 
 ## CREW-WHEN-THREE-BUGS -- 2026-12-28
 

@@ -437,7 +437,9 @@ const Co = (() => {
     document.title = pages[r.page].title + " - Netie"; if (!same) mark(r);
     /* A page that lives on (Messages) is told where to go; its columns, streams and half-written words stay as they are. */
     if (last.page === r.page && pages[r.page].update && drawn(r.page)) { shown = here; last = r; await act(() => pages[r.page].update(r, fresh_)); return; }
-    const wait = same ? 0 : setTimeout(() => { if (me === turn) { box.hidden = false; document.body.dataset.page = r.page; bar(r); box.replaceChildren(h("div", { class: "loading" }, Look.skeleton())); } }, 200);
+    /* A new page is on the screen at once. Mail used to stay hidden until /mail/state; WebKit then never unhid #page. */
+    if (!same) { box.hidden = false; document.body.dataset.page = r.page; }
+    const wait = same ? 0 : setTimeout(() => { if (me === turn) { bar(r); box.replaceChildren(h("div", { class: "loading" }, Look.skeleton())); } }, 200);
     const inner = h("div", { class: "page__in page--" + r.page });
     try { await pages[r.page].render(inner, r, fresh_); }
     catch (e) {
@@ -458,7 +460,7 @@ const Co = (() => {
     let bar = $("coOffline"); if (!offline) return bar?.remove();
     if (!bar) { bar = h("div", { id: "coOffline", class: "co-offline", role: "status" }, h("span", {}, "No connection. What you see may be old, and changes will not be saved."), btn("Try again", () => retry())); document.body.append(bar); }
   }
-  async function retry() { try { await api("/bots/status"); await refresh(); } catch { /* the bar stays */ } }
+  async function retry() { try { await api("/bots/status"); } catch { /* the bar stays. The page that is open stays: a flow with unsent words was drawn again and lost them */ } }
   setInterval(() => { if (offline && !document.hidden) retry(); }, 10000);
   addEventListener("online", retry); addEventListener("offline", () => setOffline(true));
 

@@ -2,7 +2,9 @@
 
 World already stops mail before it builds (PR #605). Joined did not, so a mail
 worker from an earlier app sent first. Two computers routers started two clocks.
-This file fails if those come back.
+A new page used to stay hidden until its fetch (mail /mail/state); WebKit then
+never unhid #page. Coming back online used to refresh the whole page and wipe a
+flow whose words were just refused. This file fails if those come back.
 """
 
 from __future__ import annotations
@@ -58,6 +60,24 @@ def test_an_empty_forget_does_not_open_a_write(tmp_path: Path) -> None:
     mtime = book.path.stat().st_mtime_ns
     book._forget(time.time())
     assert book.path.stat().st_mtime_ns == mtime
+
+
+def test_a_new_page_is_shown_before_its_fetch_returns() -> None:
+    """#page starts hidden. Mail waited on /mail/state; WebKit timed out on mail/{letter} (#648)."""
+    ui = Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui"
+    show = (ui / "company.js").read_text(encoding="utf-8").split("async function show(")[1].split("function redraw(")[0]
+    assert "box.hidden = false" in show.split("pages[r.page].render")[0].split("setTimeout")[0]
+    paint = (ui / "co-mail.js").read_text(encoding="utf-8").split("async render(inner, r)")[1].split("async update")[0]
+    assert paint.index("inner.append") < paint.index('await api("/mail/state")')
+    go = (ui / "shell.js").read_text(encoding="utf-8").split("function go(change")[1].split("/* While a page moves")[0]
+    assert "once(" in go.split("skipTransition")[-1]
+
+
+def test_coming_back_online_does_not_draw_the_page_again() -> None:
+    """online fired retry() -> refresh(), which remounted Flows and ate the retry (#631)."""
+    src = (Path(__file__).resolve().parents[1] / "CortexOS" / "crew" / "ui" / "company.js").read_text(encoding="utf-8")
+    retry = src.split("async function retry(")[1].split("setInterval")[0]
+    assert "refresh()" not in retry
 
 
 def test_a_mail_worker_left_by_an_earlier_app_is_gone_before_a_new_joined(tmp_path: Path, monkeypatch: Any) -> None:
