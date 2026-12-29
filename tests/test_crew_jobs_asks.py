@@ -447,9 +447,11 @@ def test_what_comes_too_late_is_taken_back_by_the_watch(shop: Shop, way: str, mo
     assert not ran()
     store = web_store.current()
     [old] = store.jobs("research", None)[0]
-    store.change(old["id"], state=web_store.PAUSED)  # as after Go on, on the Online page
     with store.db() as db:
-        db.execute("UPDATE jobs SET made_at = '2026-01-01T00:00:00+00:00'")
+        db.execute(
+            "UPDATE jobs SET state = ?, made_at = '2026-01-01T00:00:00+00:00' WHERE id = ?",
+            (web_store.PAUSED, old["id"]),
+        )  # pause and the old time in one go, so the watch cannot stop it in between
     time.sleep(0.3)
     assert store.job(old["id"])["state"] == web_store.PAUSED
     if way == "the job is stopped":

@@ -25,11 +25,12 @@ class Joined:
     """``owner``, ``ben`` and ``ann`` (members) and ``vic`` (viewer) are signed in; with sign-in off there is only ``owner``."""
 
     def __init__(self, folder: Path, patch: Any, *, people: bool = True) -> None:
-        from CortexOS.crew import signin, vault_client
+        from CortexOS.crew import mail, signin, vault_client
         from CortexOS.crew.config import load_settings
         from CortexOS.crew.server import create_app
         from tests.test_crew.conftest import FakeBridge
 
+        mail.stop()  # an app that another test built may have left its sender running, and it would send first
         self.folder, self.model, self.host, self.vault, self.people = folder, Model(), MailHost(), FakeVault(), people
         self.model.other = {"You sort business mail": "info", "You write one reply": "{}", **dict.fromkeys(("You plan a small web page", "You change a small web page", "You turn one sentence", "You change one piece of work"), "{}")}  # what the parts ask by themselves takes no step of a chat
         self.dms = Dms(Clock(datetime.now(SGT)))
@@ -120,13 +121,14 @@ class Joined:
         return [str(m["content"]) for m in self.crew.store.list_messages(space, limit=10_000) if m["role"] == "tool"]
 
     def close(self) -> None:
-        from CortexOS.crew import mail, netie_brain
+        from CortexOS.crew import computers_routes, mail, netie_brain
 
         for one in self.clients:
             one.close()
         self.server.should_exit = True
         self.thread.join(10)
         mail.stop()
+        computers_routes.stop_for(self.folder)
         mail.configure(self.folder)
         mail._root = None
         netie_brain._open.clear()

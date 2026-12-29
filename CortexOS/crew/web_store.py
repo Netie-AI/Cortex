@@ -325,7 +325,13 @@ class Store:
         with self.db() as db:
             asks = db.execute("SELECT id, who FROM asks WHERE room = ? AND job = '' AND state IN ('open', 'held', 'yes')", (room,)).fetchall()
             db.executemany("UPDATE asks SET state = 'gone', ended_at = ? WHERE id = ?", [(activity.now(), a["id"]) for a in asks if whose(a["who"])])
-            jobs = db.execute("SELECT id, kind, who FROM jobs WHERE room = ? AND state IN ('running', 'needs_you', 'paused') AND made_at >= ?", (room, since)).fetchall()
+            # ``since``: late asks of a helper that was let go. A pause is a person's choice and stays.
+            states = ("running", "needs_you") if since else ("running", "needs_you", "paused")
+            hold = ",".join("?" * len(states))
+            jobs = db.execute(
+                f"SELECT id, kind, who FROM jobs WHERE room = ? AND state IN ({hold}) AND made_at >= ?",  # noqa: S608
+                (room, *states, since),
+            ).fetchall()
         return [dict(j) for j in jobs if whose(j["who"])]
 
     # -- jobs

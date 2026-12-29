@@ -131,7 +131,7 @@ class Box:
                     holes = gate_check.run(self.browser, site)
                 except (Lost, Slow, Wrong, OSError):
                     with contextlib.suppress(OSError):
-                        log.error("what the browser said: %s", (own / "check" / "browser.log").read_text(errors="replace")[-1500:])
+                        log.error("what the browser said: %s", (own / "check" / "profile" / "browser.log").read_text(errors="replace")[-1500:])
                     raise
                 finally:
                     self.browser.stop()

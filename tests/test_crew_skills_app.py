@@ -16,6 +16,8 @@ import pytest
 
 from CortexOS.crew import (
     company_app,
+    computers_routes,
+    mail,
     netie_loop,
     outputs,
     policy,
@@ -162,17 +164,31 @@ def everything(folder: Path) -> dict[str, str]:
         if name.endswith((".db-wal", ".db-shm")):
             continue
         if path.read_bytes()[:15] == b"SQLite format 3":
-            db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-            for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
-                try:
-                    rows = db.execute(f'SELECT * FROM "{table}"').fetchall()
-                except sqlite3.OperationalError:
-                    continue
-                out[f"{name}:{table}"] = hashlib.sha256(repr(sorted(map(repr, rows))).encode()).hexdigest() + f" {len(rows)}"
-            db.close()
+            out.update(_sqlite_tables(path, name))
         else:
             out[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     return out
+
+
+def _sqlite_tables(path: Path, name: str) -> dict[str, str]:
+    """Every table, retried while a leftover clock still holds a write. Skipping a locked table looked like a try changing the disk."""
+    last: sqlite3.OperationalError | None = None
+    for _ in range(20):
+        try:
+            db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=15)
+            try:
+                out: dict[str, str] = {}
+                for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+                    rows = db.execute(f'SELECT * FROM "{table}"').fetchall()  # noqa: S608
+                    out[f"{name}:{table}"] = hashlib.sha256(repr(sorted(map(repr, rows))).encode()).hexdigest() + f" {len(rows)}"
+                return out
+            finally:
+                db.close()
+        except sqlite3.OperationalError as exc:
+            last = exc
+            time.sleep(0.05)
+    assert last is not None
+    raise last
 
 
 def differ(a: dict[str, str], b: dict[str, str]) -> list[str]:
@@ -258,6 +274,14 @@ def one_try(app: Joined, shop: dict[str, Any], *steps: Any, place: str = "space"
     return dict(asyncio.run_coroutine_threadsafe(made(), skill_try._loop).result(60))
 
 
+@pytest.fixture()
+def clocks_off() -> Iterator[None]:
+    """A try is not a send and not a tick. Workers left running would rewrite mail.db and computers.db by themselves."""
+    mail.stop()
+    computers_routes._stop_clock()
+    yield
+
+
 def settle(app: Joined) -> dict[str, str]:
     """What is there when nothing moves any more."""
     was = everything(app.folder)
@@ -271,7 +295,7 @@ def settle(app: Joined) -> dict[str, str]:
 
 
 @pytest.mark.parametrize("tool", sorted(CALLS))
-def test_a_try_changes_nothing_whatever_the_tool(app: Joined, shop: dict[str, Any], tool: str) -> None:
+def test_a_try_changes_nothing_whatever_the_tool(app: Joined, shop: dict[str, Any], tool: str, clocks_off: None) -> None:
     place = "room" if tool in netie_loop.TOOL_NAMES else "space"
     before = settle(app)
     got = one_try(app, shop, call(tool, **args_for(shop, tool)), place=place)

@@ -342,7 +342,7 @@
   async function show(r) { const v = r.q.get("in") || "reply"; S.view = NAMES[v] ? v : "reply"; S.folder = Number(r.q.get("folder")) || 0; S.q = r.q.get("q") || ""; if (el.find && document.activeElement !== el.find) el.find.value = S.q; if (el.list) drawHead(); }
   Co.page("mail", { title: "Mail", icon: "mail",
     async render(inner, r) {
-      end(); const s = S = fresh(); S.state = await api("/mail/state"); if (S !== s) return; if (!build(inner)) return; await show(r); clock = setInterval(tick, 6000);
+      end(); const s = S = fresh(); inner.append(h("div", { class: "loading" }, Look.skeleton(4))); S.state = await api("/mail/state"); if (S !== s) return; inner.replaceChildren(); if (!build(inner)) return; await show(r); clock = setInterval(tick, 6000);
       drawHead(); await readList(); if (S !== s) return;
       if (S.view === "reply" && !S.q && !S.folder && !S.rows.length && !r.q.get("in") && !S.state.counts.reply && S.state.counts.info + S.state.counts.waiting + S.state.counts.news > 0) { S.view = "all"; drawHead(); await readList(); }
       if (r.id) await open(r.id); else if (!phone() && S.rows[0]) await open_(S.rows[0].id); else drawNone();

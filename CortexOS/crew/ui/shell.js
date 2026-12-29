@@ -180,8 +180,10 @@ const Look = globalThis.Look = (() => {
   let going = null, slow = false;   /* slow: a movement did not end in time on this device. From then on pages change without one */
   function go(change, way = "") {
     going?.skipTransition(); if (slow || !doc.startViewTransition || calm() || doc.hidden) { change(); return Promise.resolve(); }
-    doc.documentElement.dataset.go = way; const t = going = doc.startViewTransition(change), late = setTimeout(() => { slow = true; t.skipTransition(); }, 900);
-    t.ready.then(() => { t.here = true; }, () => {}); t.finished.finally(() => { clearTimeout(late); if (going === t) { going = null; delete doc.documentElement.dataset.go; } }).catch(() => {}); return t.updateCallbackDone.catch(() => {});
+    let ran = false; const once = () => { if (!ran) { ran = true; change(); } };
+    doc.documentElement.dataset.go = way; const t = going = doc.startViewTransition(once), late = setTimeout(() => { slow = true; try { t.skipTransition(); } catch {} once(); }, 900);
+    t.ready.then(() => { t.here = true; }, () => {}); t.finished.finally(() => { clearTimeout(late); once(); if (going === t) { going = null; delete doc.documentElement.dataset.go; } }).catch(() => {});
+    return Promise.race([t.updateCallbackDone.catch(() => {}), new Promise((r) => setTimeout(r, 900))]).then(once);
   }
   /* While a page moves in, the browser gives a press to nobody. What is seen can be pressed: the movement ends there, and the press goes to what is under it. */
   let meant = null;

@@ -46,9 +46,16 @@ def cut(shop: Shop, how: str) -> None:
         return
     left = shop.folder.with_name("left")
     shutil.copytree(shop.folder, left, ignore=shutil.ignore_patterns("*.db", "*.db-wal", "*.db-shm"))
-    for db in shop.folder.rglob("*.db"):  # all that was committed at one moment, as SQLite finds it after a cut. Copied file by file, one of the two at its side can go meanwhile
-        with closing(sqlite3.connect(db)) as was, closing(sqlite3.connect(left / db.relative_to(shop.folder))) as now:
-            was.backup(now)
+    for db in list(shop.folder.rglob("*.db")):  # all that was committed at one moment, as SQLite finds it after a cut. Copied file by file, one of the two at its side can go meanwhile
+        dest = left / db.relative_to(shop.folder)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with closing(sqlite3.connect(db, timeout=15)) as was, closing(sqlite3.connect(dest, timeout=15)) as now:
+                was.backup(now)
+        except (OSError, sqlite3.DatabaseError, sqlite3.OperationalError):
+            if not db.is_file():
+                continue
+            raise
     shop.close()
     shop.folder.rename(shop.folder.with_name(f"dead-{len(list(shop.folder.parent.iterdir()))}"))  # a thread of it may still write there
     left.rename(shop.folder)
