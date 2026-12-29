@@ -450,6 +450,60 @@ def test_a_booking_counts_once_when_the_calendar_is_there(office: Office, monkey
     assert office.notes() == ["Mei asks for Thu 24 Dec 2026, 10:00"]
 
 
+def _stop(office: Office, wid: str) -> None:
+    """As the engine does: off, with a stop note, cursor left where it was."""
+    with office.store.change() as db:
+        db.execute("UPDATE whens SET state = 'off', stopped = ? WHERE id = ?", ("Stopped: it went off 50 times in one hour. The rest waits for you.", wid))
+
+
+def test_form_answers_while_stopped_are_done_when_it_goes_on(office: Office) -> None:
+    docs = docs_store.configure(office.folder)
+    forms = docs_forms.Forms(docs)
+    form = forms.keep({"title": "Van check", "target": "table", "questions": [{"label": "Van", "type": "line", "required": True}]}, ME)
+    form = forms.share(form["id"], True, ME)
+    q = form["questions"][0]["id"]
+    wid = office.new({"kind": "form", "form": form["id"]}, {"kind": "task", "text": "Look at {Van}"})
+    forms.from_link(form["link"], {q: "Van 9"}, "once", "127.0.0.1")
+    _stop(office, wid)
+    forms.answer(form["id"], [1], True, ME)
+    office.clock.at += timedelta(minutes=5)
+    office.whens.go_on(wid, False, ME)
+    office.whens.turn()
+    office.whens.turn()
+    assert office.tasks() == ["Look at Van 9"]
+
+
+def test_bookings_while_stopped_are_done_when_it_goes_on(office: Office, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(when, "bookings", lambda: True)
+    monkeypatch.setattr(when, "current", lambda: office.whens)
+    wid = office.new({"kind": "booking"}, {"kind": "tell", "person": ME, "text": "{Name} asks for {Time}"})
+    _stop(office, wid)
+    when.booked({"id": "b-stop", "name": "Mei", "start": "2026-12-24 10:00"})
+    office.clock.at += timedelta(minutes=5)
+    office.whens.go_on(wid, False, ME)
+    office.whens.turn()
+    office.whens.turn()
+    assert office.notes() == ["Mei asks for Thu 24 Dec 2026, 10:00"]
+
+
+def test_a_person_turning_it_off_does_not_do_what_came_while_it_was_off(office: Office, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(when, "bookings", lambda: True)
+    monkeypatch.setattr(when, "current", lambda: office.whens)
+    wid = office.new({"kind": "booking"}, {"kind": "tell", "person": ME, "text": "{Name} asks for {Time}"})
+    office.whens.switch(wid, False, ME)
+    when.booked({"id": "b-off", "name": "Mei", "start": "2026-12-24 10:00"})
+    office.clock.at += timedelta(minutes=5)
+    with office.store.change() as db:
+        db.execute(
+            "INSERT INTO fires (code, when_id, cause, at, about, dos, state) VALUES (?, ?, 'held:test', ?, ?, '[]', 'held')",
+            ("held-off", wid, office.whens.now(), json.dumps({"title": "held", "words": {}})),
+        )
+    office.whens.go_on(wid, False, ME)
+    office.whens.turn()
+    office.whens.turn()
+    assert office.notes() == []
+
+
 # -- what it does
 
 
@@ -494,6 +548,64 @@ def test_a_question_puts_the_answer_of_the_person_in_the_cell_once(office: Offic
     assert t.cell(r, "Checked") is True
     with pytest.raises(TableError, match="already"):
         office.whens.answer(note["id"], "no", ME, alone=True)
+
+
+def test_a_yes_is_noted_when_the_cell_cannot_be_filled_in(office: Office, monkeypatch: pytest.MonkeyPatch) -> None:
+    t = _stock(office)
+    r = t.add(Item="Bolt", Left="9")
+    office.new(_low(t), {"kind": "ask", "person": ME, "text": "Did you order {Item}?", "into": t.cols["Checked"]})
+    office.whens.turn()
+    t.set(r, Left="1")
+    office.whens.turn()
+    note = office.whens.notes(ME, alone=True)[0]
+    office.store.away(t.id, [r], ME)
+    with pytest.raises(TableError, match="noted") as caught:
+        office.whens.answer(note["id"], "yes", ME, alone=True)
+    assert "not filled in" in str(caught.value) and "put away" in str(caught.value)
+    assert office.whens.notes(ME, alone=True) == []
+    with pytest.raises(TableError, match="already"):
+        office.whens.answer(note["id"], "no", ME, alone=True)
+    t2 = T(office.store, "Parts", [{"name": "Item", "type": "text"}, {"name": "Left", "type": "number"}, {"name": "Checked", "type": "yes"}])
+    r2 = t2.add(Item="Nut", Left="9")
+    office.new(_low(t2), {"kind": "ask", "person": ME, "text": "Did you order {Item}?", "into": t2.cols["Checked"]}, name="Write")
+    office.whens.turn()
+    t2.set(r2, Left="1")
+    office.whens.turn()
+    note2 = next(n for n in office.whens.notes(ME, alone=True) if n["text"].startswith("Did you order Nut"))
+
+    def boom(_self: Store, *_a: Any, **_k: Any) -> Any:
+        raise TableError("The write did not go through.")
+
+    monkeypatch.setattr(Store, "edit", boom)
+    with pytest.raises(TableError, match="noted") as caught2:
+        office.whens.answer(note2["id"], "yes", ME, alone=True)
+    assert "not filled in" in str(caught2.value) and "did not go through" in str(caught2.value)
+    assert all(n["id"] != note2["id"] for n in office.whens.notes(ME, alone=True))
+
+
+def test_each_step_has_its_own_tries(office: Office, monkeypatch: pytest.MonkeyPatch) -> None:
+    t = _stock(office)
+    r = t.add(Item="Bolt", Left="9")
+    office.new(_low(t), TELL, {"kind": "tell", "text": "{Item} still", "person": ME})
+    office.whens.turn()
+    t.set(r, Left="1")
+    left = {0: 2, 1: 1}
+    real = When._step
+
+    def flaky(self: When, n: int, done: list[dict[str, Any]], s: dict[str, Any]) -> None:
+        i = len(done)
+        if left.get(i, 0) > 0:
+            left[i] -= 1
+            raise RuntimeError("once")
+        real(self, n, done, s)
+
+    monkeypatch.setattr(When, "_step", flaky)
+    for _ in range(6):
+        office.whens.turn()
+    fire = office.store.all("SELECT state, done FROM fires")[0]
+    done = json.loads(fire["done"])
+    assert fire["state"] == "done" and [d["ok"] for d in done] == [True, True]
+    assert office.notes() == ["Bolt is low", "Bolt still"]
 
 
 def test_a_note_for_one_person_is_not_shown_to_or_answered_by_another(office: Office) -> None:
