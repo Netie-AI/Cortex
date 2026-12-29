@@ -397,7 +397,7 @@
     const hold = () => { cancelAnimationFrame(lock); if (types() && page.scrollTop !== top) { page.scrollTop = top; lock = requestAnimationFrame(hold); } };
     const moved = () => { if (!types() || performance.now() - hand < 250) top = page.scrollTop; else hold(); };
     const own = (e) => { if (!feet.some((f) => f.contains(e.target))) mine(); };
-    const all = [["scroll", moved], ["wheel", own], ["touchmove", own], ["pointerdown", own]]; for (const [k, fn] of all) page.addEventListener(k, fn, { passive: true }); return () => { cancelAnimationFrame(lock); for (const [k, fn] of all) page.removeEventListener(k, fn); };
+    const all = [["scroll", moved], ["wheel", own], ["touchmove", own]]; for (const [k, fn] of all) page.addEventListener(k, fn, { passive: true }); return () => { cancelAnimationFrame(lock); for (const [k, fn] of all) page.removeEventListener(k, fn); };
   }
 
   /* ---- one job, from its plan to its result ---- */

@@ -322,7 +322,7 @@ def test_order_viewers_and_out(world: World) -> None:
     page.wait_for_function("() => document.querySelectorAll('.sw__r')[0].dataset.id === 'airgpt' && !document.querySelector('.is-held')")
     world.until(lambda: [a["id"] for a in world.kept()] == ["airgpt", "crew", "dms", "deck"])
     assert page.evaluate("document.querySelector('.sw').firstElementChild.className") == "sw__top"
-    page.click(".sw__r[data-id=airgpt] .flip")
+    page.locator(".sw__r[data-id=airgpt] .flip").click()
     said(page, "AirGPT: viewers see it")
     assert [a["id"] for a in world.vic.get("/crew/suite").json()["apps"]] == ["airgpt", "crew", "dms"]
     page.click(".sw__r[data-id=dms] .more")
@@ -412,7 +412,7 @@ def test_care_leads_there(world: World) -> None:
     page = world.open(world.owner, "care")
     page.wait_for_selector("text=How Netie is")
     assert "Deck Studio does not answer." in page.inner_text("#page")
-    page.click("text=Open Netie apps")
+    page.locator("a:has-text('Open Netie apps')").click()
     page.wait_for_selector(".sw__r")
 
 

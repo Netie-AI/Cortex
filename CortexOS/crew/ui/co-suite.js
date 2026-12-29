@@ -132,7 +132,7 @@
   }
   Co.page("suite", { title: "Netie apps", icon: "suite", draw, async render(el) { D = await api("/suite/setup"); draw(el); } });
   Object.assign(Look.ICONS, { suite: "M5 5h5.5v5.5H5zM13.5 5H19v5.5h-5.5zM5 13.5h5.5V19H5zM13.5 13.5H19V19h-5.5z", up: "M12 19V6M7 10.5L12 5.500l5 5", dn: "M12 5v13M7 13.500l5 5 5-5" });
-  const care = () => S.can.change && Co.section("Netie apps", "One menu for all of them.", h("a", { class: "btn btn--small", href: "#/suite" }, "Open Netie apps"));
+  const care = () => Co.section("Netie apps", "One menu for all of them.", h("a", { class: "btn btn--small", href: "#/suite" }, "Open Netie apps"));
 
   /* Search finds them too. */
   Look.command((q) => { const low = q.trim().toLowerCase(); return low.length < 2 ? [] : S.apps.filter((a) => a.id !== S.here && `${a.name} ${a.about}`.toLowerCase().split(/[\s,]+/).concat(a.name.toLowerCase()).some((w) => w.startsWith(low))).map((a) => ({ name: "Open " + a.name, more: a.about, kind: "App", icon: "open", go: () => location.assign(way(a.url)) })); });

@@ -522,6 +522,7 @@ def test_nothing_secret_lies_on_the_disk(box: TestBox) -> None:
     box.box.hand({"to": "helper"})
     box.box.see({"again": True})
     ours = [p for p in box.folder.rglob("*") if p.is_file() and "profile" not in p.parts]
+    assert all("profile" in p.parts for p in box.folder.rglob("browser.log")), "Chromium's log is its own, with the profile"
     for path in ours:
         raw = path.read_bytes()
         assert CARD.encode() not in raw and b"7391" not in raw, path

@@ -31,6 +31,10 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 _PLAIN = {"cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox"}
 TICK_S = 5.0
+_CLOCK: threading.Thread | None = None
+_CLOCK_BOOK: Computers | None = None
+_CLOCK_STOP = threading.Event()
+_CLOCK_LOCK = threading.Lock()
 
 _GET = "curl -fsSL https://codeload.github.com/Netie-AI/Cortex/tar.gz/refs/heads/main | tar xz --strip-components=1 --wildcards '*/computer_box/*'"
 #: What the "Rent one" page says. Prices are what a page said on the day beside them. Nothing here orders anything.
@@ -77,7 +81,7 @@ def build_computers_router(crew: CrewApp, *, clock: bool = True) -> APIRouter:
     if runtime is not None and hasattr(runtime, "_space_run"):
         book.busy = lambda space: bool(runtime._space_run.get(space))
     if clock:
-        threading.Thread(target=_clock, args=(book,), daemon=True, name="computers").start()
+        _ensure_clock(book)
     router = APIRouter(prefix="/crew/computers", dependencies=[Depends(customer_gate)])
 
     @router.get("")
@@ -259,9 +263,51 @@ async def _tell(crew: Any, space: str, text: str, own: str, who: Person) -> None
         log.exception("a helper could not be told the answer")
 
 
+def _ensure_clock(book: Computers) -> None:
+    """One ticker for the book that is open. A second router for the same folder must not start another."""
+    global _CLOCK, _CLOCK_BOOK
+    with _CLOCK_LOCK:
+        if _CLOCK is not None and _CLOCK.is_alive() and _CLOCK_BOOK is book:
+            return
+        _stop_clock_locked()
+        _CLOCK_STOP.clear()
+        _CLOCK_BOOK = book
+        _CLOCK = threading.Thread(target=_clock, args=(book,), daemon=True, name="computers")
+        _CLOCK.start()
+
+
+def _stop_clock() -> None:
+    with _CLOCK_LOCK:
+        _stop_clock_locked()
+
+
+def stop_for(folder: Any) -> None:
+    """The app in this folder is gone. Its ticker must not write into a file that the next test has already cut."""
+    from pathlib import Path
+
+    here = Path(folder)
+    with _CLOCK_LOCK:
+        if _CLOCK_BOOK is not None and _CLOCK_BOOK.root == here:
+            _stop_clock_locked()
+    with computers._guard:
+        if computers._CURRENT is not None and computers._CURRENT.root == here:
+            computers._CURRENT = None
+
+
+def _stop_clock_locked() -> None:
+    global _CLOCK, _CLOCK_BOOK
+    _CLOCK_STOP.set()
+    if _CLOCK is not None:
+        _CLOCK.join(2)
+    _CLOCK, _CLOCK_BOOK = None, None
+
+
 def _clock(book: Computers) -> None:
-    while computers._CURRENT is book:
-        time.sleep(TICK_S)
+    while computers._CURRENT is book and not _CLOCK_STOP.is_set():
+        if _CLOCK_STOP.wait(TICK_S):
+            break
+        if computers._CURRENT is not book:
+            break
         try:
             book.tick()
         except Exception:  # noqa: BLE001 - tried again in a few seconds

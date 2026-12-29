@@ -16,6 +16,13 @@ answer. `dispatch.plan()` stays Cap-2 and still does not run anything.
 grant, then ALLOW. Off by default, like MCP/shell.
 Echo-abstain tests no longer substring-match the digits 500 (vq_ hex ids). This line is a pointer, not a CI result.
 
+## Crew CI shards
+
+Crew-tests and crew-screens flakes from leftover mail/computers workers, a
+paused research job, Chromium's log, a sticky foot treating a click as a
+scroll, and Care drawing before the suite list, are closed in
+`tests/test_crew_leftover_workers.py`. This line is a pointer, not a CI result.
+
 ## Crew UI
 
 Crew at `/` is one chat column below 720px (Menu / Spaces / Work drawers).

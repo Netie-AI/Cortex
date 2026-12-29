@@ -400,7 +400,11 @@ class Shop:
         self.http.__enter__()
 
     def close(self) -> None:
+        from CortexOS.crew import computers_routes, mail
+
         self.http.__exit__(None, None, None)
+        mail.stop()
+        computers_routes.stop_for(self.folder)
 
     def restart(self) -> None:
         """The service stops in the middle of whatever it does, and starts again on the same folder."""

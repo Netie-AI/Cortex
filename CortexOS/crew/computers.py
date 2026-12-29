@@ -489,15 +489,29 @@ class Computers:
         self._forget(now)
 
     def _forget(self, now: float) -> None:
-        old = self.rows("SELECT DISTINCT job FROM files WHERE at < ?", now - KEEP_DAYS * 86400)
+        files_at, stops_at, old_at = now - KEEP_DAYS * 86400, now - 86400, now - 180 * 86400
+        old = self.rows("SELECT DISTINCT job FROM files WHERE at < ?", files_at)
         for r in old:
             shutil.rmtree(self.kept / str(int(r["job"])), ignore_errors=True)
+        peek = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=15)
+        try:
+            n = (
+                peek.execute("SELECT COUNT(*) FROM files WHERE at < ?", (files_at,)).fetchone()[0]
+                + peek.execute("SELECT COUNT(*) FROM stops WHERE at < ?", (stops_at,)).fetchone()[0]
+                + peek.execute("SELECT COUNT(*) FROM steps WHERE at < ?", (old_at,)).fetchone()[0]
+                + peek.execute("SELECT COUNT(*) FROM asks WHERE at < ?", (old_at,)).fetchone()[0]
+                + peek.execute("SELECT COUNT(*) FROM jobs WHERE ended < ?", (old_at,)).fetchone()[0]
+            )
+        finally:
+            peek.close()
+        if not n:
+            return
         with self.db() as db:
-            db.execute("DELETE FROM files WHERE at < ?", (now - KEEP_DAYS * 86400,))
-            db.execute("DELETE FROM stops WHERE at < ?", (now - 86400,))
-            db.execute("DELETE FROM steps WHERE at < ?", (now - 180 * 86400,))
-            db.execute("DELETE FROM asks WHERE at < ?", (now - 180 * 86400,))
-            db.execute("DELETE FROM jobs WHERE ended < ?", (now - 180 * 86400,))
+            db.execute("DELETE FROM files WHERE at < ?", (files_at,))
+            db.execute("DELETE FROM stops WHERE at < ?", (stops_at,))
+            db.execute("DELETE FROM steps WHERE at < ?", (old_at,))
+            db.execute("DELETE FROM asks WHERE at < ?", (old_at,))
+            db.execute("DELETE FROM jobs WHERE ended < ?", (old_at,))
 
     # -- steps
 

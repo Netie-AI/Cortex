@@ -208,8 +208,12 @@ def test_a_slash_finds_a_skill_by_keyboard(world: tuple[Joined, Any], tab: Tab) 
     page = tab.go("messages/" + app.sales, "[data-k=ms-say]")
     page.focus("[data-k=ms-say]")
     page.keyboard.type("/zeb", delay=30)
-    page.wait_for_selector(".sk-slash button >> nth=2")
-    assert page.locator(".sk-slash button").all_inner_texts()[2].endswith("Not switched on here")
+    page.wait_for_function(
+        """() => {
+          const t = [...document.querySelectorAll('.sk-slash button')].map((b) => b.innerText);
+          return t.length === 3 && /letter/i.test(t[0]) && /list/i.test(t[1]) && t[2].includes('Not switched on here');
+        }"""
+    )
     page.keyboard.press("ArrowDown")
     page.keyboard.press("Enter")
     assert page.input_value("[data-k=ms-say]") == "/zebra-list " and page.locator(".sk-slash").count() == 0

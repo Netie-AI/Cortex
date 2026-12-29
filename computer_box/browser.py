@@ -212,7 +212,9 @@ class Browser:
             env["DISPLAY"] = self.display
         with self._lock:
             self.tabs, self.order, self.active, self.dialog, self.passed = {}, [], "", None, set()
-        self.chrome = Chromium([*command, "about:blank"], env, self._event, self.home / "browser.log")
+        log_to = self.home / "profile" / "browser.log"
+        log_to.parent.mkdir(parents=True, exist_ok=True)
+        self.chrome = Chromium([*command, "about:blank"], env, self._event, log_to)
         c = self.chrome
         # For the whole browser and not for each page: so it holds what a page sends while it goes away, too.
         c.call("Fetch.enable", {"patterns": [{"urlPattern": "*"}], "handleAuthRequests": True}, wait=60)

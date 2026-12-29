@@ -2,6 +2,16 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## CREW-CI-DETERMINISTIC -- 2026-12-29
+
+Crew shards no longer fail because an earlier test left a mail worker or a
+second computers clock writing, because a paused research job was stopped in
+the gap before its old time was written, because Chromium's own log held a
+card code, or because a click was treated as a hand-scroll of a sticky foot.
+The Care page's "Open Netie apps" link no longer waits for the suite list.
+`tests/test_crew_leftover_workers.py` fails if the mail stop or the one clock
+come back.
+
 ## CREW-WHEN-THREE-BUGS -- 2026-12-28
 
 Crew automations: form answers and bookings that arrive while a rule is

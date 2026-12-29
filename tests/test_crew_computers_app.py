@@ -44,7 +44,7 @@ def as_joined(patch: Any, app: Any = None) -> None:
     if app is not None and not any(str(getattr(r, "path", "")).startswith("/crew/computers") for r in app.routes):
         from CortexOS.crew.computers_routes import build_computers_router
 
-        app.include_router(build_computers_router(app.state.crew))
+        app.include_router(build_computers_router(app.state.crew, clock=False))
 
 
 def _instead(body: str, kind: str) -> Any:
@@ -94,6 +94,7 @@ def test_from_a_sentence_to_a_yes(app: Joined) -> None:
 
     app.model.room = ["The shop has your question."]
     assert app.ann.post(f"/crew/computers/asks/{ask['id']}", json={"yes": True}).json()["ok"]
+    app.until(lambda: any(str(m["content"]).startswith('About the computer: yes to "Next"') for m in app.crew.store.list_messages(space, limit=1000)))
     app.idle(space)
     assert box.site.sent() == [("POST", "/send")]
     said = [str(m["content"]) for m in app.crew.store.list_messages(space, limit=1000)]
