@@ -20,6 +20,12 @@ answer. `dispatch.plan()` stays Cap-2 and still does not run anything.
 grant, then ALLOW. Off by default, like MCP/shell.
 Echo-abstain tests no longer substring-match the digits 500 (vq_ hex ids). This line is a pointer, not a CI result.
 
+## Crew FreeRoute tool and stream
+
+`PATH_FREEROUTE` forwards forced `tool` as OpenAI `tool_choice` and
+invokes `stream_cb` with the reply text. Direct-path behaviour is
+unchanged. This line is a pointer, not a CI result.
+
 ## Crew UI
 
 Crew at `/` is one chat column below 720px (Menu / Spaces / Work drawers).

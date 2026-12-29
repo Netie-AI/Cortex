@@ -570,7 +570,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_OPENAI_MODEL` | `config.py`, `keys.py` |
 | `CREW_OPENROUTER_MODEL` | `config.py`, `keys.py` |
 | `CREW_OPENVAULT` | `config.py`, `freeroute.py`, `keys.py`, `openvault.py`, `vault_client.py` |
-| `CREW_OPENVAULT_MODEL` | `config.py`, `keys.py`, `openvault.py` |
+| `CREW_OPENVAULT_MODEL` | `config.py`, `keys.py`, `llm.py`, `openvault.py` |
 | `CREW_OPENVAULT_URL` | `appshell.py`, `config.py`, `openvault.py`, `vault_client.py` |
 | `CREW_POINTER_URL` | `appshell.py`, `pointer_bridge.py` |
 | `CREW_PORT` | `config.py`, `pointer_hands.py` |

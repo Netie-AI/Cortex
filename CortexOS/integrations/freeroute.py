@@ -1513,6 +1513,16 @@ def _error_message(body: Any) -> str:
     return ""
 
 
+def _tool_choice_unsupported(data: Any) -> bool:
+    """True when OpenVault/upstream refused forced ``tool_choice`` for this model.
+
+    Anthropic Sonnet 5.6 / Opus 5.6: HTTP 400 ``tool_choice: type "tool"
+    and "any" are not supported for this model``.
+    """
+    text = _error_message(data).lower()
+    return "tool_choice" in text and "not supported" in text
+
+
 # -- complete -------------------------------------------------------------------
 
 
@@ -1581,6 +1591,7 @@ def complete(
     bearer: str | None = None,
     split: str = "",
     role: str = "",
+    tool: str = "",
 ) -> Completion:
     """One FreeRoute call. Refusals are named and stamped.
 
@@ -1602,6 +1613,12 @@ def complete(
     ``CORTEX_FREEROUTE_ROLE`` off: ``role`` is not sent and the chat body
     bytes match the body from before this flag. On: the body carries the
     role from ``role`` or from the task, and ``strict`` is left off.
+
+    ``tool`` is the one function the model must call. Non-empty, it is sent
+    as OpenAI ``tool_choice: {type: function, function: {name}}``. Empty
+    with ``tools`` still sends ``tool_choice: auto``. HTTP 400/422 that
+    names ``tool_choice`` as unsupported retries once without the force
+    (Sonnet 5.6 / Opus 5.6). Any other 400/422 is a named refusal.
     """
     task = (task or "unnamed").strip()
     arm = arming(bearer=bearer)
@@ -1682,7 +1699,11 @@ def complete(
         body["temperature"] = float(temperature)
     if tools:
         body["tools"] = tools
-        body["tool_choice"] = "auto"
+        body["tool_choice"] = (
+            {"type": "function", "function": {"name": tool}} if tool else "auto"
+        )
+    elif tool:
+        body["tool_choice"] = {"type": "function", "function": {"name": tool}}
     if local_only_enabled():
         body.update(freeroute_ov_local.local_only_request_fields())
     # OpenVault #81. JSON true only. Omitted when the flag is off so the
@@ -1850,6 +1871,20 @@ def complete(
             text = ""
             message = {}
             stamp.usable = False
+    retry_without_tool = (
+        bool(tool)
+        and int(status) in (400, 422)
+        and _tool_choice_unsupported(data)
+        and not local_only_enabled()
+    )
+    if retry_without_tool:
+        detail = _error_message(data)
+        reason = (
+            "tool_choice is not supported by this model "
+            f"(asked for {tool}; HTTP {status}"
+            + (f": {detail}" if detail else "")
+            + ")"
+        )
     stamp.error = reason
     stamp.route_source = route_source
     stop, err_type = _strict_stop(int(status), data)
@@ -1877,6 +1912,23 @@ def complete(
     _journal_add(stamp)
     if strict_exc is not None:
         raise strict_exc
+    if retry_without_tool:
+        return complete(
+            task,
+            messages,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            timeout=timeout,
+            accept=accept,
+            pin=pin,
+            pin_source=pin_source,
+            egress=egress,
+            tools=tools,
+            bearer=bearer,
+            split=split,
+            role=role,
+            tool="",
+        )
     return Completion(
         ok=status == 200 and stamp.usable,
         text=text,

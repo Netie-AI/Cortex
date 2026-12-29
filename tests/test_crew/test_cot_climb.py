@@ -232,6 +232,18 @@ _CREW_TOWN_617_EXACT_DIFF = {
     ),
 }
 
+# #631: PATH_FREEROUTE forwards tool/stream_cb through the FreeRoute core.
+# The #215 adapter (openvault.py) is not rewritten. License is this branch
+# and this exact llm.py diff, nothing else.
+_FREEROUTE_TOOL_STREAM_631_BASE = "df1a8a8c7c56ab76b044cd51d6e9c1b36f308323"
+_FREEROUTE_TOOL_STREAM_631_BRANCH = "cursor/freeroute-tool-stream-359d"
+_FREEROUTE_TOOL_STREAM_631_EXACT_DIFF = {
+    "CortexOS/crew/llm.py": (
+        "de15fef49564a8080cafaf8b7e52bf1fc741a79c41266e0684b0c694f36b10df",
+        ("_via_freeroute", "complete_core", "stream_cb", "tool=tool"),
+    ),
+}
+
 
 def _ranking() -> dict[str, Any]:
     return insights.retrieve_ontology("how many skus")
@@ -690,6 +702,38 @@ def _is_exact_space_catalog_01_seam(path: str) -> bool:
     return True
 
 
+def _is_exact_freeroute_tool_stream_631_seam(path: str) -> bool:
+    """Allow only #631's exact llm.py seam. openvault.py stays frozen."""
+    if _branch_name() != _FREEROUTE_TOOL_STREAM_631_BRANCH:
+        return False
+    expected = _FREEROUTE_TOOL_STREAM_631_EXACT_DIFF.get(path)
+    if expected is None:
+        return False
+    if _git("cat-file", "-e", f"{_FREEROUTE_TOOL_STREAM_631_BASE}^{{commit}}").returncode != 0:
+        _git("fetch", "--depth=1", "origin", _FREEROUTE_TOOL_STREAM_631_BASE)
+    diff = _git(
+        "diff",
+        "--no-ext-diff",
+        "--unified=0",
+        f"{_FREEROUTE_TOOL_STREAM_631_BASE}..HEAD",
+        "--",
+        path,
+    )
+    assert diff.returncode == 0, diff.stderr
+    expected_digest, seam_symbols = expected
+    for symbol in seam_symbols:
+        assert symbol in diff.stdout, f"freeroute tool/stream seam missing {symbol!r} in {path}"
+    stable_diff = "\n".join(
+        line for line in diff.stdout.splitlines() if not line.startswith("index ")
+    )
+    digest = hashlib.sha256(f"{stable_diff}\n".encode()).hexdigest()
+    assert digest == expected_digest, (
+        f"freeroute tool/stream exception covers only its exact diff in {path}; "
+        "any other edit needs its own exception"
+    )
+    return True
+
+
 def _is_exact_crew_town_617_seam(path: str) -> bool:
     """Allow only #617's exact diff on the three files it has to edit."""
     if _branch_name() != _CREW_TOWN_617_BRANCH:
@@ -737,6 +781,7 @@ def _held_freeroute_paths(names: set[str]) -> list[str]:
             or _is_exact_honor_01_seam(path)
             or _is_exact_space_catalog_01_seam(path)
             or _is_exact_crew_town_617_seam(path)
+            or _is_exact_freeroute_tool_stream_631_seam(path)
         )
     )
 
@@ -783,6 +828,13 @@ def test_other_branch_editing_space_catalog_still_trips_guard(
 ) -> None:
     monkeypatch.setenv("GITHUB_HEAD_REF", "cursor/not-space-catalog")
     assert _is_exact_space_catalog_01_seam("CortexOS/dms/answer_engine.py") is False
+
+
+def test_other_branch_editing_llm_still_trips_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GITHUB_HEAD_REF", "cursor/not-tool-stream")
+    assert _held_freeroute_paths({"CortexOS/crew/llm.py"}) == ["CortexOS/crew/llm.py"]
 
 
 def test_other_branch_editing_answer_engine_still_trips_guard(

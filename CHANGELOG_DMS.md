@@ -2,6 +2,18 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## CREW-FREEROUTE-TOOL-STREAM -- 2026-12-28
+
+Crew `PATH_FREEROUTE` forwards a forced `tool` and `stream_cb` through
+the FreeRoute core (`integrations/freeroute.py`) without rewriting the
+#215 OpenVault adapter. Forced `tool` is OpenAI
+`tool_choice: {type: function, function: {name}}`. HTTP 400/422 that
+names `tool_choice` as unsupported (Sonnet 5.6 / Opus 5.6) retries once
+without the force. `stream_cb` is invoked with the full reply text when
+OpenVault is not streamed. The direct litellm path is unchanged.
+
+Tests: `tests/test_crew_freeroute_tool_and_stream.py`.
+
 ## CREW-APPS-KEEP-UNDO-SEARCH -- 2026-12-28
 
 Three Crew apps bugs in `CortexOS/crew/apps.py`:
