@@ -317,6 +317,28 @@ async def test_resume_can_be_switched_off(rig, monkeypatch: pytest.MonkeyPatch) 
     assert rig.llm.calls == []
 
 
+async def test_a_run_that_is_given_up_leaves_nobody_working(
+    rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from CortexOS.crew import life
+
+    monkeypatch.setenv("CREW_RESUME_RUNS", "0")
+    space = rig.store.create_space("Off")
+    run = rig.store.create_run(space["id"])
+    scout = rig.store.upsert_agent(space["id"], "Scout")
+    rig.store.set_agent_status(scout["id"], life.STATUS_ACTIVE)
+    waiter = rig.store.upsert_agent(space["id"], "Waiter")
+    rig.store.set_agent_status(waiter["id"], life.STATUS_WAITING)
+    out = rig.runtime.resume_interrupted()
+    assert out[0]["resumed"] is False
+    assert rig.store.get_run(run["id"])["status"] == "failed"
+    for name in ("Scout", "Waiter"):
+        row = rig.store.get_agent_by_name(space["id"], name)
+        assert row is not None
+        assert life.canonical_status(row.get("status")) not in life.WORKING
+        assert life.hud_chip(row)["busy"] is False
+
+
 async def test_a_stale_run_is_not_revived(rig) -> None:
     space = rig.store.create_space("Old")
     run = rig.store.create_run(space["id"])
