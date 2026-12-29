@@ -151,6 +151,36 @@ def read(*pages: gather_pdf_tables.Page) -> dict[str, Any]:
     return gather_pdf_tables.tables(READER, pages, lambda: True)
 
 
+def test_page_totals_do_not_split_the_table_or_blame_the_grand_total() -> None:
+    """A page-break total is not the end of the table. The grand total is the sum of every page."""
+    head = (50.0, [(40, "Item"), (200, "Amount")])
+    first = page(1, [
+        head,
+        (65.0, [(40, "Hinge"), (200, "10.00")]),
+        (80.0, [(40, "Latch"), (200, "20.00")]),
+        (95.0, [(40, "Bolt"), (200, "30.00")]),
+        (110.0, [(40, "Page total"), (200, "60.00")]),
+    ])
+    second = page(2, [
+        head,
+        (65.0, [(40, "Screw"), (200, "40.00")]),
+        (80.0, [(40, "Nut"), (200, "50.00")]),
+        (95.0, [(40, "Washer"), (200, "10.00")]),
+        (110.0, [(40, "Grand total"), (200, "160.00")]),
+    ])
+    got = read(first, second)
+    assert len(got["tables"]) == 1
+    (table,) = got["tables"]
+    assert table["pages"] == [1, 1, 1, 2, 2, 2]
+    assert table["rows"] == [
+        ["Hinge", "10.00"], ["Latch", "20.00"], ["Bolt", "30.00"],
+        ["Screw", "40.00"], ["Nut", "50.00"], ["Washer", "10.00"],
+    ]
+    assert not table["bad"]
+    assert any("Grand total" in g and "160.00" in g for g in table["good"])
+    assert any("Page total" in g and "60.00" in g for g in table["good"])
+
+
 def test_a_table_goes_on_over_the_page_without_a_heading() -> None:
     head = (50.0, [(40, "Code"), (120, "Item"), (300, "Amount")])
     first = page(1, [head, *((65.0 + 15 * k, [(40, f"A{k}"), (120, "Hinge"), (300, f"{k}.50")]) for k in range(4))])

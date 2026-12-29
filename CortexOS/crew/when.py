@@ -527,7 +527,10 @@ class When:
                 row = self._row(when_id)
                 if row["version"] != given.get("version"):
                     raise TableError("Someone changed this first. Look at it as it is now, then make your change again.", 409)
-                db.execute("UPDATE whens SET name = ?, body = ?, version = version + 1, state = 'off', stopped = '' WHERE id = ?", (body["name"], _dump({k: body[k] for k in ("when", "do")}), when_id))
+                db.execute(
+                    "UPDATE whens SET name = ?, body = ?, version = version + 1, state = 'off', stopped = '', cursor = ? WHERE id = ?",
+                    (body["name"], _dump({k: body[k] for k in ("when", "do")}), _dump(self._from_now(body["when"], self.now())), when_id),
+                )
             else:
                 if (self.store.one("SELECT COUNT(*) AS n FROM whens WHERE gone_at IS NULL") or {"n": 0})["n"] >= MOST:
                     raise TableError(f"There are {MOST} automations already. Put one away first.")
@@ -554,7 +557,14 @@ class When:
                 if not already:
                     self._take_in(db, when_id, body["when"])
             elif not on:
-                db.execute("UPDATE whens SET state = 'off', stopped = '' WHERE id = ?", (when_id,))
+                # A person turned it off (not a stop): start looking from now, so what came while it was off is not done later.
+                if not row["stopped"]:
+                    db.execute(
+                        "UPDATE whens SET state = 'off', stopped = '', cursor = ? WHERE id = ?",
+                        (_dump(self._from_now(_load(row["body"])["when"], self.now())), when_id),
+                    )
+                else:
+                    db.execute("UPDATE whens SET state = 'off', stopped = '' WHERE id = ?", (when_id,))
         self.store.told(who, "automation.on" if on else "automation.off", f"automation {when_id}")
         return self.one(when_id, mail=True)
 
@@ -572,7 +582,14 @@ class When:
                 db.executemany("UPDATE fires SET state = 'waiting', at = ? WHERE n = ?", [(at, n) for n in held[:AN_HOUR]])
             else:
                 db.execute("UPDATE fires SET state = 'left', ended_at = ? WHERE when_id = ? AND state = 'held'", (at, when_id))
-            db.execute("UPDATE whens SET state = 'on', stopped = '', on_at = ?, on_by = ?, on_id = ? WHERE id = ?", (at, who, who_id, when_id))
+            # on_at is the hour-window. Form and booking look from the cursor. After a stop, keep it; after a person turned it off, start from now.
+            if not row["stopped"]:
+                db.execute(
+                    "UPDATE whens SET state = 'on', stopped = '', on_at = ?, on_by = ?, on_id = ?, cursor = ? WHERE id = ?",
+                    (at, who, who_id, _dump(self._from_now(_load(row["body"])["when"], at)), when_id),
+                )
+            else:
+                db.execute("UPDATE whens SET state = 'on', stopped = '', on_at = ?, on_by = ?, on_id = ? WHERE id = ?", (at, who, who_id, when_id))
         self.store.told(who, "automation.go_on", f"automation {when_id}", do=do, held=len(held))
         return self.one(when_id, mail=True)
 
@@ -603,8 +620,14 @@ class When:
             box = self._mail()
             return {"id": int((box.row("SELECT COALESCE(MAX(id), 0) AS n FROM messages") or {"n": 0})["n"]) if box else 0, "unsure": {}}
         if kind == "form":
-            return {"n": [a["n"] for a in self._answers(w["form"], at)]}
+            return {"n": [a["n"] for a in self._answers(w["form"], at)], "at": at}
         return {"at": at}
+
+    @staticmethod
+    def _look_from(row: Kept, cursor: Mapping[str, Any]) -> str:
+        """The moment to look from: kept in the cursor, not ``on_at`` (``go_on`` moves that)."""
+        at = cursor.get("at")
+        return at if isinstance(at, str) and at else (row["on_at"] or "")
 
     def _take_in(self, db: sqlite3.Connection, when_id: str, w: Mapping[str, Any]) -> None:
         """Note what is so already, without doing anything about it."""
@@ -704,7 +727,7 @@ class When:
             form = next((f for f in self.forms() if f["id"] == w["form"]), None)
             if form is None:
                 raise TableError("the form was deleted.")
-            for a in self._answers(w["form"], row["on_at"]):
+            for a in self._answers(w["form"], self._look_from(row, cursor)):
                 if a["n"] not in before:
                     yield f"form:{a['n']}", self._about_answer(form, a)
         elif kind == "record":
@@ -719,7 +742,7 @@ class When:
         elif kind == "machine":
             yield from self._machines.pop(wid, [])
         else:
-            for b in self.store.all("SELECT * FROM booked WHERE at >= ? ORDER BY at", (row["on_at"],)):
+            for b in self.store.all("SELECT * FROM booked WHERE at >= ? ORDER BY at", (self._look_from(row, cursor),)):
                 got = _load(b["body"])
                 yield f"booking:{b['id']}", {"title": got["name"] or "A booking", "words": {"Name": got["name"], "Time": got["time"]}, "go": "calendar"}
 
@@ -869,7 +892,8 @@ class When:
                 log.exception("automation %s: step %s failed", row["id"], i)
                 with self.store.change() as db:
                     db.execute("UPDATE fires SET tries = tries + 1 WHERE n = ?", (n,))
-                if fire["tries"] + 1 < TRIES:
+                    tries = (db.execute("SELECT tries FROM fires WHERE n = ?", (n,)).fetchone() or {"tries": TRIES})["tries"]
+                if tries < TRIES:
                     return 0
                 self._mark(n, done, {"ok": False, "text": f"It did not work after {TRIES} tries ({type(exc).__name__})."})
         ok = all(d["ok"] for d in done)
@@ -879,9 +903,9 @@ class When:
         return 1
 
     def _mark(self, n: int, done: list[dict[str, Any]], what: dict[str, Any]) -> None:
-        """This step is over. Inside the step's own change when it is in this file."""
+        """This step is over. Inside the step's own change when it is in this file. Tries start again for the next step."""
         with self.store.change() as db:
-            db.execute("UPDATE fires SET done = ? WHERE n = ?", (_dump([*done, what]), n))
+            db.execute("UPDATE fires SET done = ?, tries = 0 WHERE n = ?", (_dump([*done, what]), n))
         done.append(what)
 
     def _step(self, n: int, done: list[dict[str, Any]], s: dict[str, Any]) -> None:
@@ -998,6 +1022,7 @@ class When:
 
     def answer(self, note_id: Any, answer: Any, who: str, *, alone: bool) -> dict[str, Any]:
         """A person's press. The answer to a question goes into its cell as theirs, in the same change."""
+        group, why = "", ""
         with self.store.change() as db:
             row = self.store.one("SELECT * FROM notes WHERE id = ?", (note_id if isinstance(note_id, int) else -1,))
             if row is None or not (alone or row["person"].casefold() == who.casefold()):
@@ -1006,12 +1031,22 @@ class When:
                 raise TableError("Answer with yes or no." if row["kind"] == "ask" else "Say done.")
             if not db.execute("UPDATE notes SET state = ?, ended_at = ?, ended_by = ? WHERE id = ? AND state = 'open'", (answer, self.now(), who, row["id"])).rowcount:
                 raise TableError("This was answered already.", 409)
-            group = ""
             if row["into_cell"]:
                 at = _load(row["into_cell"])
-                got = self.store.edit(at["table"], who, changes=[{"row": at["row"], "set": {at["col"]: answer == "yes"}}], sure=True)
-                group = got["group"]
+                try:
+                    got = self.store.edit(at["table"], who, changes=[{"row": at["row"], "set": {at["col"]: answer == "yes"}}], sure=True)
+                except TableError as exc:
+                    why = str(exc)
+                else:
+                    group = got["group"]
+                    if got["clashes"]:
+                        why = "The row was put away before this could be filled in." if got["clashes"][0].get("gone") else "Someone changed this first."
+                    elif got["problems"]:
+                        why = str(got["problems"][0]["why"])
         self.store.told(who, "automation.answer", f"automation {row['when_id']}")
+        if why:
+            # The press stands. Rolling it back would leave the question open for ever.
+            raise TableError(f"The answer is noted, but the cell was not filled in. {why}")
         return {"ok": True, "group": group}
 
     # -- what it would have done
