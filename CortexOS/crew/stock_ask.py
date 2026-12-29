@@ -414,12 +414,14 @@ class Answers:
 
     def coming(self) -> tuple[str, list[dict[str, Any]]]:
         now = self.now
+        until = self.ends(self.asked.days)[1] if self.asked.days is not None else None
         rows = [
             self.row(x["item"], order=o["id"], party=o["party"], due=o["due"], qty=plain(x["left"]), line=f"from {o['party']}" + (f", due {nice(o['due'], now.today)}" if o["due"] else ", no date yet"), tone="ask" if o["due"] and o["due"] < now.today.isoformat() else "", light=[])
-            for o in now.orders.values() if o["way"] == "in" and (not self.asked.suppliers or o["party"] in self.asked.suppliers)
+            for o in now.orders.values() if o["way"] == "in" and (not self.asked.suppliers or o["party"] in self.asked.suppliers) and (until is None or (o["due"] and o["due"] <= until.isoformat()))
             for x in o["lines"] if x["left"] and (self.asked.items is None or x["item"] in self.asked.items)
         ]  # fmt: skip
-        return (f"{_n(len(rows), 'item is', 'items are')} on the way." if rows else "Nothing is on its way."), rows
+        when = "" if until is None else f" by {nice(until, now.today)}"
+        return (f"{_n(len(rows), 'item is', 'items are')} on the way{when}." if rows else f"Nothing is on its way{when}."), rows
 
     def place(self) -> tuple[str, list[dict[str, Any]]]:
         now = self.now
@@ -438,6 +440,8 @@ class Answers:
         free = sorted((p for p, x in now.places.items() if p not in taken and x["kind"] == "rack" and self.in_scope(p)), key=lambda p: natural(now.places[p]["code"]))
         racks = sum(1 for p, x in now.places.items() if x["kind"] == "rack" and self.in_scope(p))
         rows = [{"place": p, "at": now.places[p]["code"], "name": now.places[p]["code"], "line": "empty" + (", on the lowest level" if now.places[p]["level"] == 1 else ""), "light": [p]} for p in free]
+        if not racks:
+            return f"There are no rack spots{self.scoped}.", rows
         return (f"{len(free):,} of {racks:,} spots{self.scoped} are empty." if free else f"Every spot{self.scoped} has something in it."), rows
 
     def still(self) -> tuple[str, list[dict[str, Any]]]:
