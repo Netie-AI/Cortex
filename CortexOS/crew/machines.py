@@ -621,10 +621,14 @@ class Machines:
         names = {m["machine_id"]: m for m in self.look().machines}
         for x in self.source.rows("machine_stops", machine):
             began, m = _when(x.get("stopped_at")), names.get(x.get("machine_id"))
-            if m is None or began is None or began < begin or (_float(x.get("seconds")) or 0) < 60 * minutes:
+            if m is None or began is None or began < begin:
                 continue
             a = about.get(m["machine_id"])
-            if a and a["from_at"] and _shift(a, _zone(m), began) is None:
+            lasted = _float(x.get("seconds")) or 0
+            if a and a["from_at"]:
+                zone = _zone(m)
+                lasted = _in_hours([x], a, zone, began.astimezone(zone).date(), self.clock())
+            if lasted < 60 * minutes:
                 continue
             stop, name = _stop(x, self.clock()), clean(m.get("machine"), 80)
             out.append((began.isoformat(), {"title": name, "words": {"Machine": name, "Line": clean(m.get("line"), 80), "Minutes": str(minutes), "Reason": stop["reason"], "Waits": ""}}))
@@ -992,7 +996,8 @@ def run_tool(name: str, args: Any, who: str) -> str:
             names = ", ".join(c["name"] for c in (hit or whole["machines"])[:20])
             return f"DENIED: {'more than one machine is called that' if hit else 'there is no machine called that'}. There are: {names}"
         one = store.one(hit[0]["id"])
-        return _marked({**head, "machine": _for_model(hit[0]), "last stops": [{"from": s["from"], "lasted": s["lasted"], "reason": s["reason"]} for s in one["stops"][:15]], "by day": one["days"][:7]})
+        last = one["missing"] if one["missing"] else [{"from": s["from"], "lasted": s["lasted"], "reason": s["reason"]} for s in one["stops"][:15]]
+        return _marked({**head, "machine": _for_model(hit[0]), "last stops": last, "by day": one["days"][:7]})
     except MachineError as exc:
         return f"DENIED: {exc}"
     except sqlite3.Error as exc:

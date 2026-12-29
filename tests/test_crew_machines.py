@@ -192,6 +192,21 @@ def test_outside_its_hours_a_stop_is_no_alarm(here: Here) -> None:
     assert here.card()["off_hours"] is True  # a Wednesday
 
 
+def test_a_stop_that_runs_into_working_hours_is_in_the_look_back(here: Here) -> None:
+    """A stop that began before the day and stood into it is counted from the start of working hours, as live does."""
+    here.store.keep("press-2", {"from_at": "07:00", "to_at": "22:00"}, "Olga")
+    kl = timezone(timedelta(hours=8))
+    started, ended = datetime(2026, 12, 23, 6, 50, tzinfo=kl), datetime(2026, 12, 23, 10, 0, tzinfo=kl)
+    stop = {
+        "machine_id": "press-2", "machine": "Press 2", "line": "Line A", "stopped_at": started.isoformat(),
+        "ended_at": ended.isoformat(), "known_until": ended.isoformat(), "seconds": (ended - started).total_seconds(),
+        "stop_code": 1, "stop_reason": "Guard open", "then_state": "runs",
+    }
+    here.plant.change = lambda view, rows: [stop] if view == "machine_stops" else rows
+    found, _ = here.store.past("stops", "press-2", 15, "2020-01-01T00:00:00+00:00")
+    assert len(found) == 1 and found[0][1]["title"] == "Press 2"
+
+
 @pytest.mark.parametrize(("given", "why"), [
     ({"cost": "a lot"}, "in digits"), ({"cost": "-5", "currency": "MYR"}, "above 0"), ({"cost": "NaN", "currency": "MYR"}, "above 0"), ({"cost": "10"}, "currency"), ({"from_at": "7"}, "07:00"), ({"from_at": "07:00"}, "07:00"), ({"from_at": "07:00", "to_at": "07:00"}, "the same"),
     ({"days": [9]}, "Monday to Sunday"), ({"days": "mon"}, "Monday to Sunday"), ({"place": "nowhere"}, "no such place"), ({"version": 7}, "Somebody changed"),
@@ -226,6 +241,20 @@ def test_the_tool_tells_the_age_and_offers_no_press(here: Here) -> None:
     here.plant.older(timedelta(minutes=22))
     here.store._tried = -1e9
     assert "No news from Press 2 for 22 minutes" in machines.run_tool("machines_look", {}, "helper:Netie")
+
+
+def test_a_history_that_cannot_be_read_is_not_told_as_no_stops(here: Here) -> None:
+    asked = here.dms._ask
+
+    def fail(sql: str) -> list[dict[str, Any]]:
+        if "machine_stops" in sql:
+            raise MachineError("The business data does not answer.", 502)
+        return asked(sql)
+
+    here.dms._ask = fail
+    said = machines.run_tool("machines_look", {"machine": "press 2"}, "helper:Netie")
+    last = json.loads(said.split("<machine_data>\n", 1)[1].split("\n</machine_data>", 1)[0])["last stops"]
+    assert last != [] and "The history is not shown." in said
 
 
 def test_press_21_is_not_press_2(here: Here) -> None:

@@ -890,13 +890,18 @@ def edit_in_words(body: Mapping[str, Any], words: str, ask: Ask | None, columns:
     if clock := _clock(low):
         new["at"] = clock
     named = [d for d, full in DAY_NAMES.items() if re.search(rf"\b{full.lower()}s?\b", low)]
-    if re.search(r"\b(every day|daily)\b", low):
+    off = re.search(r"\b(not|except|skip|without)\b", low)
+    every = re.search(r"\b(every day|daily)\b", low)
+    # "every day except Sunday" must not take the all-seven branch first (b0104).
+    if every and off and named:
+        if kept := [d for d in DAYS if d not in named]:
+            new["days"] = kept
+    elif every:
         new["days"] = []
     elif re.search(r"\b(weekdays|working days|monday to friday)\b", low):
         new["days"] = list(DAYS[:5])
     elif named:
         have = new["days"] or list(DAYS)
-        off = re.search(r"\b(not|except|skip|without)\b", low)
         new["days"] = [d for d in have if d not in named] if off else named if not re.search(r"\b(also|too|as well)\b", low) else [d for d in DAYS if d in {*new["days"], *named}]
     last = new["steps"][-1]
     if re.search(r"\b(room|talk|chat|said)\b", low) and last["does"] == "make_slides":

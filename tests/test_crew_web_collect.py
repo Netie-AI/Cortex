@@ -98,13 +98,16 @@ def test_the_first_page_may_send_to_www_but_not_to_somebody_else(web: Net) -> No
 def test_two_seconds_between_two_requests_whatever_they_are_for(web: Net, monkeypatch: pytest.MonkeyPatch) -> None:
     """With the real pause. robots.txt, the sitemap and a redirect count as well."""
     monkeypatch.setattr(web_read, "GAP_S", 2.0)
+    # The turn is the rule. When a request reaches the site also depends on how busy this machine is.
+    turns = _Turns()
+    monkeypatch.setattr(web_read.pace, "_last", turns)
     shop(web, 2)
     job = web_collect.start(START, "product, price", 3, ME)["id"]
     until(lambda: len(web.asked) >= 4, 15)
+    given = list(turns.given)  # before the stop: a job that is told to stop does not wait
     web_collect.stop(job, "person")
-    times = [t for t, _ in web.asked]
-    gaps = [b - a for a, b in zip(times, times[1:], strict=False)]
-    assert min(gaps) >= 1.95 and max(gaps) < 4, gaps
+    gaps = [b - a for a, b in zip(given, given[1:], strict=False)]
+    assert min(gaps) >= 1.999 and max(gaps) < 4, gaps
 
 
 class _Turns(dict[str, float]):
@@ -134,15 +137,21 @@ def test_two_jobs_on_one_site_share_its_pause(web: Net, monkeypatch: pytest.Monk
     assert min(b - a for a, b in zip(given, given[1:], strict=False)) >= 0.299
 
 
-def test_a_site_that_asks_for_a_longer_pause_gets_it(web: Net) -> None:
+def test_a_site_that_asks_for_a_longer_pause_gets_it(web: Net, monkeypatch: pytest.MonkeyPatch) -> None:
     shop(web)
     web.page("shop.example/robots.txt", "User-agent: *\nCrawl-delay: 0.5\n", headers={"content-type": "text/plain"})
+    # The turn is the rule. When a request reaches the site also depends on how busy this machine is.
+    turns = _Turns()
+    monkeypatch.setattr(web_read.pace, "_last", turns)
     job = web_collect.start(START, "product, price", 5, ME)["id"]
     until(lambda: len(web.asked) >= 5)
     assert web_collect.view(job, "person")["every_s"] == 0.5
+    given = list(turns.given)  # before the stop: a job that is told to stop does not wait
     web_collect.stop(job, "person")
-    times = [t for t, _ in web.asked][1:]
-    assert min(b - a for a, b in zip(times, times[1:], strict=False)) >= 0.45
+    gaps = [b - a for a, b in zip(given, given[1:], strict=False)]
+    # robots.txt is read at the ordinary pause; the delay the site asked for starts after that.
+    start = next(i for i, g in enumerate(gaps) if g >= 0.4)
+    assert min(gaps[start:]) >= 0.499
 
 
 def test_stop_is_at_once_also_in_the_middle_of_a_page_or_a_pause(web: Net, monkeypatch: pytest.MonkeyPatch) -> None:

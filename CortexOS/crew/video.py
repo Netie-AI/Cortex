@@ -88,7 +88,8 @@ def figures(value: Any) -> set[Decimal]:
 
 def strangers(pages: Mapping[str, Any], deck: Mapping[str, Any]) -> list[Decimal]:
     """Figures in the video's pages that the deck does not hold. It must be empty."""
-    known = figures({"slides": deck.get("slides"), "meta": deck.get("meta")})
+    brand = ((deck.get("style") or {}).get("brand") or {})
+    known = figures({"slides": deck.get("slides"), "meta": deck.get("meta"), "name": brand.get("name")})
     return sorted(figures(pages["slides"]) - known)
 
 
@@ -381,6 +382,10 @@ def script(deck: Mapping[str, Any], shape: str = "16:9", *, company: str = "", m
     if not mark or mark.lower() == accent.lower():
         mark = _lighter(accent, 0.55)
     company = clean(company or brand.get("name") or meta.get("org"), 60)
+    if company:
+        brand = {**brand, "name": company}
+        style["brand"] = brand
+        deck = {**deck, "style": style}
     cover = next((s for s in slides if s.get("layout") == "cover"), {})
     # The deck darkens a second colour so it reads on white. Here it is a line on the first one.
     title = clean(cover.get("title") or meta.get("title"), 120) or "Slides"
@@ -405,6 +410,8 @@ def script(deck: Mapping[str, Any], shape: str = "16:9", *, company: str = "", m
             notes.append(f"Not in the video: '{name}'. It has too many words to read in time.")
         else:
             frames.append((name, frame))
+            if frame.cut:
+                notes.append(f"'{name}': {frame.cut} more line{'s' if frame.cut > 1 else ''} of its list had no room.")
     if len(frames) == 1:
         raise OutputError("These slides hold nothing a video can show.", reasons=notes)
     frames.append(("The end", _card(shape, accent, _lighter(mark, 0.45), "", company or title, dated, str(brand.get("logo") or ""))))
