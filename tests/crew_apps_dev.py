@@ -119,9 +119,18 @@ def seed(many: int = 0) -> dict[str, str]:
     out = {"low": maker.make("a page where my buyer sees what runs low", me)["id"], "quote": maker.make("a price calculator for our salespeople", me)["id"]}
     out["contact"] = maker.make("a page with our contact: phone +60 3-5555 0101, hello@tembusu.example, open Mon-Fri 9:00-18:00, Sat 9:00-13:00, address: 12 Jalan Contoh, Shah Alam (made up)", me)["id"]
     out["drop"] = maker.drop(list({k: v.encode() for k, v in SHOP.items()}.items()), me)["id"]
-    for key, who in (("low", apps.COMPANY), ("quote", apps.ME), ("drop", apps.COMPANY)):
-        body = store.draft(out[key])
-        store.ship(out[key], body["hash"], me, audience=who)
+    # A look-browser for ship fights the test's Chromium and is told the page takes more memory than it should.
+    was = os.environ.get("CREW_BROWSER")
+    os.environ["CREW_BROWSER"] = "none"
+    try:
+        for key, who in (("low", apps.COMPANY), ("quote", apps.ME), ("drop", apps.COMPANY)):
+            body = store.draft(out[key])
+            store.ship(out[key], body["hash"], me, audience=who)
+    finally:
+        if was is None:
+            os.environ.pop("CREW_BROWSER", None)
+        else:
+            os.environ["CREW_BROWSER"] = was
     maker.change(out["low"], store.draft(out["low"])["n"], "make it bold", me)
     if many:
         body = store.draft(out["contact"])

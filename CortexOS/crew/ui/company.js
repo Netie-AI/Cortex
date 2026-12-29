@@ -534,12 +534,13 @@ const Co = (() => {
     $("page").addEventListener("scroll", () => $("bar").classList.toggle("is-over", $("page").scrollTop > 34), { passive: true });
     $("railFind").onclick = $("barFind").onclick = () => Co.find();
     $("findKey").textContent = CTRL + " K";
-    addEventListener("hashchange", () => show(false, true));
     /* A server without the company parts shows the helpers screen just as before. */
     const asked = [Co.menu?.load(), Co.lookAccess?.()];   /* asked together with the next line: one wait on a slow line, not three */
     try { await api("/company/today"); } catch (e) { if (e.status === 404) { document.body.classList.add("no-company"); $("sideName").textContent = "Netie"; document.body.dataset.page = "helpers"; window.showHelpers?.(); return; } }
     await Promise.all(asked); knows();
     if (!location.hash) history.replaceState(null, "", "#/" + (Co.menu?.home() || "today"));
+    /* After the edition is known: a hashchange before that would draw Jobs with the business starters of a personal workspace. */
+    addEventListener("hashchange", () => show(false, true));
     await show(); if (Look.inside) return; count(); setInterval(() => { if (!document.hidden) count(); }, 60000);
   }
   /* Waits for a pause in typing. */

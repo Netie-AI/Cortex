@@ -11,6 +11,7 @@ import subprocess
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -164,6 +165,21 @@ def test_what_is_switched_off_is_refused_for_the_helper_and_for_those_it_brings_
     refused = [c["system"].startswith("You are a helper") for c in office.w.model.calls if any(m["role"] == "tool" and "agent grant denies 'add_task'" in m["content"] for m in c["messages"])]
     assert True in refused and False in refused  # the aide, and the lead
     office.w.ask("PUT", f"/bots/{space}/uses", {"uses": ["everything"]}, 422)
+
+
+def test_a_device_that_is_behind_does_not_take_back_what_was_read(tmp_path: Path) -> None:
+    store = CrewStore(tmp_path / "crew.db")
+    chat = helper_chat.Chat(SimpleNamespace(store=store, settings=SimpleNamespace(data_dir=tmp_path)))
+    chat.mark("aina", "s1", seen=4)
+    chat.mark("aina", "s1", seen=9)
+    assert chat.seen("aina", "s1") == 9
+    chat.mark("aina", "s1", seen=4)
+    assert chat.seen("aina", "s1") == 9
+    chat.mark("aina", "s1", pinned=1)
+    assert chat.marks("aina", {"s1": 9})["s1"]["pinned"]
+    chat.mark("aina", "s1", pinned=0)
+    assert not chat.marks("aina", {"s1": 9})["s1"]["pinned"]
+    store.close()
 
 
 # -- ready-made, and from one sentence ----------------------------------------------------

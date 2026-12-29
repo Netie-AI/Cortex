@@ -264,8 +264,46 @@ def like_with_like(corpus: str, ids: Sequence[str]) -> bool:
 
 
 def normalize_sql(sql: str) -> str:
-    """Stdlib fold for exact compare. Not a second SQL engine."""
-    return " ".join((sql or "").replace(";", " ").split()).strip().lower()
+    """Stdlib fold for exact compare. Not a second SQL engine.
+
+    Keywords, identifiers, and whitespace outside quotes are folded.
+    Quoted string literal case is preserved: DuckDB compares text
+    values case-sensitively, so ``'Chemicals'`` is not ``'chemicals'``.
+    """
+    raw = sql or ""
+    out: list[str] = []
+    i = 0
+    n = len(raw)
+    pending_space = False
+    while i < n:
+        ch = raw[i]
+        if ch == "'":
+            start = i
+            i += 1
+            while i < n:
+                if raw[i] == "'":
+                    i += 1
+                    if i < n and raw[i] == "'":
+                        i += 1
+                        continue
+                    break
+                i += 1
+            if pending_space and out:
+                out.append(" ")
+            pending_space = False
+            out.append(raw[start:i])
+            continue
+        if ch == ";" or ch.isspace():
+            if out:
+                pending_space = True
+            i += 1
+            continue
+        if pending_space and out:
+            out.append(" ")
+        pending_space = False
+        out.append(ch.lower())
+        i += 1
+    return "".join(out)
 
 
 def sql_exact(got: str, gold: str) -> bool:
@@ -366,7 +404,9 @@ def _ontology_lines(ranking: Mapping[str, Any]) -> list[str]:
         where = row.get("where") or {}
         table = where.get("table") or row.get("id")
         cols = where.get("columns") or []
-        lines.append(f"- {table}: {', '.join(str(c) for c in cols[:24])}")
+        # Every allowed column must reach the model. The prompt says
+        # "use only these tables and columns"; a silent 24-cap hid the rest.
+        lines.append(f"- {table}: {', '.join(str(c) for c in cols)}")
         for col, vals in (declared.get(str(table)) or {}).items():
             if col in cols:
                 lines.append("  " + value_domain.prompt_line(str(table), col, vals))
