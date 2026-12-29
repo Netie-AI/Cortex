@@ -32,6 +32,7 @@ _FOOT = re.compile(
     "\u5408\u8ba1|\u603b\u8ba1|\u5c0f\u8ba1", re.I)
 _TOTAL = re.compile(r"(?:(?:grand|sub|net|overall|page|gross)[\s-]*)?totals?\b|jumlah\b|amount due|\u5408\u8ba1|\u603b\u8ba1|\u5c0f\u8ba1", re.I)
 _CARRY = re.compile(r"carried forward|brought forward|c/f\b|b/f\b|dibawa ke", re.I)
+_PAGE_TOTAL = re.compile(r"page[\s-]*totals?\b", re.I)
 _NOT_SUMMED = re.compile(r"price|rate|harga|kadar|balance|baki|unit|cost|date|no\b|code|%", re.I)
 _SIGNED = re.compile(r"\s*\b(CR|DR)\.?$", re.I)
 _MARK = re.compile(r"(?:RM|MYR|USD|US\$|SGD|S\$|EUR|GBP|\$)", re.I)
@@ -1141,7 +1142,8 @@ def tables(reader: Reader, pages: Iterable[Page], more: Callable[[], bool]) -> d
         if bad:
             unclear.append(page.number)
         for n, t in enumerate(found):
-            closed = last is not None and any(not _CARRY.match(next((c for c in cells if c), "")) for _, _, cells in last.foot[-1:])
+            name = next((c for c in last.foot[-1][2] if c), "") if last is not None and last.foot else ""
+            closed = last is not None and bool(last.foot) and not _CARRY.match(name) and not _PAGE_TOTAL.match(name)
             if n == 0 and last is not None and not closed and same_labels(t.labels, last.labels) and last.pages[-1] == page.number - 1:
                 base = len(last.rows)
                 last.rows += t.rows

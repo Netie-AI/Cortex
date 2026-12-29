@@ -24,6 +24,14 @@ Mn/Mc) count as part of a word, so Hindi, Tamil and Thai names match.
 Tests: `test_a_name_that_stands_after_a_longer_name_still_links_back`,
 `test_a_name_with_vowel_signs_is_found_in_a_text`.
 
+## CREW-PDF-PAGE-TOTAL-CONTINUE -- 2026-12-28
+
+A `"Page total"` footer no longer closes a multi-page PDF table. Page 2
+stays in the same table, so a printed grand total is checked against every
+row, not the last page alone. Page totals still verify against that page's
+rows. `test_page_totals_do_not_split_the_table_or_blame_the_grand_total`.
+b0107.
+
 ## CREW-ONBOARDING-TOUR -- 2026-12-27
 
 Crew `/app` shows a first-time **interactive walkthrough preview** of the
