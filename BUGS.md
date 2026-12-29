@@ -9,6 +9,10 @@ three open lines, or one that came back, becomes one GitHub issue and one fix at
 - [fixed: tests/test_export.py] ...   the test or lint that stops the cause coming back
 ```
 
+- [open] 2026-12-28 CortexOS/crew/flow_words.py:231 | int-not-iterable | columns() iterates w["columns"] when a fuzz body set it to an int; test_a_thousand_strange_answers_never_break_it failed after test_crew_netie.py, passed alone
+
 No security holes, keys or customer data here. Keep fixed lines: they show a cause coming back.
 What is due: `python D:\Netie\scripts\bug_log.py --repo .`
+
+- [open] 2026-12-29 tests/test_crew_chat_ui.py:341 | next-alt-arrow | crew-screens (1) timed out on Alt+ArrowUp of a waiting Next line (it did not come)
 

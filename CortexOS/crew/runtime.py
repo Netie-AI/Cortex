@@ -274,6 +274,33 @@ def _age_s(started_at: object) -> float:
     return (datetime.now(timezone.utc) - when).total_seconds()
 
 
+def _int_arg(raw: object, default: int, *, lo: int | None = None, hi: int | None = None) -> int:
+    """Parse a tool integer so ``"60 seconds"`` does not crash the run.
+
+    Models often write a unit. Bare ``int()`` on that was a ValueError and the
+    operator got no answer. Unparseable input falls back to ``default``. Zero
+    matches ``int(x) or default``.
+    """
+    if raw is None or isinstance(raw, bool):
+        value = default
+    else:
+        match = re.search(r"[-+]?\d+", str(raw).strip())
+        if match is None:
+            value = default
+        else:
+            try:
+                value = int(match.group(0))
+            except (ValueError, OverflowError):
+                value = default
+    if not value:
+        value = default
+    if lo is not None:
+        value = max(lo, value)
+    if hi is not None:
+        value = min(hi, value)
+    return value
+
+
 async def end_tasks(tasks: Iterable[asyncio.Task[Any]], *, within: float = 10.0) -> bool:
     """Stop these tasks and wait until they have. Never for ever, and it never raises: true when whoever waits here was stopped meanwhile.
 
@@ -1605,13 +1632,12 @@ class CrewRuntime:
                     await end_tasks(working)
                 else:
                     # The Manager already wrote the user-facing answer; teammates
-                    # get a beat to land their report in the transcript. Anything
-                    # still running after that is cancelled and named. Letting it
-                    # run on produced an orphan that kept writing to a finished
-                    # run's stats, could no longer be cancelled, and survived
-                    # shutdown - all of it invisible to the operator.
-                    _done, straggling = await asyncio.wait(
-                        working, timeout=min(30, self.settings.llm_timeout_s)
+                    # get a beat to land their report in the transcript. A teammate
+                    # that reports then parks on its mailbox is done, not cut off.
+                    # Waiting on the task itself used to time out for up to 30 s
+                    # and label that report as missing.
+                    straggling = await self._grace_working(
+                        working, seconds=min(30, self.settings.llm_timeout_s)
                     )
                     if straggling:
                         stuck = self._busy_names(space_id, manager["id"])
@@ -2138,6 +2164,7 @@ class CrewRuntime:
                 reason = "a newer run in this space was resumed instead"
             if reason:
                 self.store.update_run(run_id, status="failed", stats=stats)
+                self._park_working_in_space(space_id)
                 if space is not None:
                     note = self.store.add_message(
                         space_id,
@@ -3157,9 +3184,13 @@ class CrewRuntime:
 
         if name == "web_fetch":
             from CortexOS.crew import harness as harness_mod
+            from CortexOS.crew import workspace as ws_mod
 
-            max_chars = int(args.get("max_chars") or 12000)
-            text = harness_mod.web_fetch(str(args.get("url") or ""), max_chars=max_chars)
+            try:
+                max_chars = _int_arg(args.get("max_chars"), 12000, lo=1)
+                text = harness_mod.web_fetch(str(args.get("url") or ""), max_chars=max_chars)
+            except (TypeError, ValueError) as exc:
+                text = ws_mod.as_error(exc)
             self._persist_tool(ctx, row, name, args, text)
             return text
 
@@ -3250,7 +3281,7 @@ class CrewRuntime:
             return await self._ask_agent(ctx, row, args)
 
         if name == "wait_for_replies":
-            timeout = min(int(args.get("timeout_seconds") or 60), 120)
+            timeout = _int_arg(args.get("timeout_seconds"), 60, lo=1, hi=120)
             if is_manager and bots.customer_mode() and not self.switch.pending_on(row["id"]):
                 # One wait for everybody: each extra wait is another paid model call.
                 got = await self._collect(ctx, row, 120)
@@ -3862,6 +3893,29 @@ class CrewRuntime:
     def _task_is_parked(self, task: asyncio.Task[None]) -> bool:
         return any(h.task is task and h.parked for h in self._handles.values())
 
+    async def _grace_working(
+        self, tasks: Iterable[asyncio.Task[None]], *, seconds: float
+    ) -> list[asyncio.Task[None]]:
+        """Wait for tasks that are still working. Parked (reported, idle on mailbox) is done."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + seconds
+        left = [t for t in tasks if not t.done() and not self._task_is_parked(t)]
+        while left:
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                break
+            _done, pending = await asyncio.wait(left, timeout=min(0.05, remaining))
+            left = [t for t in pending if not self._task_is_parked(t)]
+        return [t for t in left if not t.done() and not self._task_is_parked(t)]
+
+    def _park_working_in_space(self, space_id: str) -> None:
+        """Idle every stored-working teammate. A given-up run must not leave them active."""
+        for agent in self.store.list_agents(space_id):
+            if not life.is_alive(agent):
+                continue
+            if life.canonical_status(agent.get("status")) in life.WORKING:
+                self._set_status(agent["id"], life.park_status(agent))
+
     def _set_status(self, agent_id: str, status: str, *, remap_idle: bool = True) -> None:
         row = self.store.set_agent_status(agent_id, status, remap_idle=remap_idle)
         if row is not None:
@@ -3996,7 +4050,7 @@ class CrewRuntime:
     ) -> str:
         target_name = str(args.get("name", "")).strip()
         question = str(args.get("question", ""))
-        timeout = min(max(int(args.get("timeout_seconds") or 90), 5), 300)
+        timeout = _int_arg(args.get("timeout_seconds"), 90, lo=5, hi=300)
         target = self.store.get_agent_by_name(ctx.space_id, target_name)
         if target is None:
             known = ", ".join(a["name"] for a in self.store.list_agents(ctx.space_id))
