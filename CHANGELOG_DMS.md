@@ -2,6 +2,17 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## CREW-PSTACK-LINT -- 2026-12-29
+
+AST lint + shrink-only baseline so Crew mistake classes cannot come back:
+dropped FreeRoute kwargs (#631), bare int() on tool args (b0010), blob
+identity by length (b0084), SQLite ASCII lower() search (b0086), first-row
+reorder advice (b0110), Page total splitting a PDF table (b0107), bare
+ALTER ADD COLUMN, iterating columns that is not a list, silent
+except-pass. `scripts/pstack_lint.py`, `scripts/ruff_gate.py` (tests/),
+`scripts/bug_log.py`. Fast job `.github/workflows/pstack.yml`. Remaining
+`int(args.get)` in runtime.py now goes through `_int_arg`.
+
 ## CREW-WHEN-THREE-BUGS -- 2026-12-28
 
 Crew automations: form answers and bookings that arrive while a rule is

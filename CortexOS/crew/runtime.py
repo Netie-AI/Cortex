@@ -2985,8 +2985,8 @@ class CrewRuntime:
                 elif name == "ws_read":
                     text = ws.read(
                         str(args.get("path") or ""),
-                        offset=int(args.get("offset") or 0),
-                        limit=int(args.get("limit") or 200),
+                        offset=_int_arg(args.get("offset"), 0, lo=0),
+                        limit=_int_arg(args.get("limit"), 200, lo=1),
                     )
                 elif name == "ws_write":
                     text = ws.write(str(args.get("path") or ""), str(args.get("content") or ""))
@@ -3339,7 +3339,7 @@ class CrewRuntime:
 
         raw_items = args.get("items") or []
         try:
-            cap = int(args.get("max_parallel") or 4)
+            cap = _int_arg(args.get("max_parallel"), 4, lo=1)
             items = dispatch.parse_items(raw_items)
             worker = self.wave_worker or (
                 lambda item, _ctx=ctx, _row=row: self._default_wave_item(_ctx, _row, item)

@@ -1,6 +1,16 @@
 # STATUS.md
 
-**Last updated:** 2026-12-12 | **Main:** pointer, not a CI result
+**Last updated:** 2026-12-29 | **Main:** pointer, not a CI result
+
+## Crew pstack lint (pointer)
+
+`scripts/pstack_lint.py check` plus shrink-only `scripts/pstack_baseline.json`
+fail a new Crew mistake class (dropped FreeRoute kwargs, bare int on tool
+args, blob length-as-identity, SQLite ASCII lower, first-row reorder,
+page-total table split, bare ALTER ADD, columns not a list, silent except).
+`scripts/ruff_gate.py` is the same shrink-only idea for ruff on `tests/`.
+Fast job: `.github/workflows/pstack.yml`. This line is a pointer, not a CI
+result.
 
 `expired_items` listings return the complete result set (full rows equal
 gold). MAX_LIMIT is a display/preview cap. A listing above COMPUTE_CEILING

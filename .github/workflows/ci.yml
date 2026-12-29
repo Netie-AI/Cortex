@@ -39,6 +39,13 @@ jobs:
       - name: Ruff
         run: ruff check CortexOS packages/cortex_contract scripts tests/packaging tests/contract
 
+      - name: Pstack (Crew anti-slop, shrink-only)
+        run: |
+          python scripts/bug_log.py check
+          python scripts/pstack_lint.py check
+          python scripts/pstack_lint.py prove
+          python scripts/ruff_gate.py
+
       - name: Mypy
         run: mypy
 
