@@ -1,0 +1,47 @@
+name: pstack
+
+# Fast gate: Crew mistake classes agents keep repeating, plus ruff on tests/
+# (shrink-only) and BUGS.md format. Stdlib + ruff. Under a minute.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pstack-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pstack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Ruff and pytest (no Cortex install)
+        run: python -m pip install --upgrade pip && pip install ruff pytest
+
+      - name: BUGS.md format
+        run: python scripts/bug_log.py check
+
+      - name: Pstack check (live tree vs shrink-only baseline)
+        run: python scripts/pstack_lint.py check
+
+      - name: Pstack prove (each rule fails on the past mistake)
+        run: python scripts/pstack_lint.py prove
+
+      - name: Ruff on tests (shrink-only baseline)
+        run: python scripts/ruff_gate.py
+
+      - name: Packaging tests for these scripts
+        # pyproject addopts loads Cortex auth plugins. This job has no Cortex install.
+        run: python -m pytest tests/packaging/test_pstack_lint.py tests/packaging/test_check_bugs.py -q --tb=short -o addopts= --noconftest

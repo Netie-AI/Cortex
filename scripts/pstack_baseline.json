@@ -1,0 +1,30 @@
+{
+  "dropped-freeroute-kwargs": [
+    "CortexOS/crew/llm.py"
+  ],
+  "bare-int-on-args": [],
+  "blob-len-identity": [
+    "CortexOS/crew/apps.py"
+  ],
+  "sqlite-ascii-lower": [
+    "CortexOS/crew/apps.py"
+  ],
+  "first-row-advice": [
+    "CortexOS/crew/outputs_deck.py"
+  ],
+  "page-total-continue": [],
+  "bare-alter-add": [
+    "CortexOS/crew/before_signin.py",
+    "CortexOS/crew/company.py",
+    "CortexOS/crew/signin.py",
+    "CortexOS/crew/when.py"
+  ],
+  "columns-not-a-list": [
+    "CortexOS/crew/flow_words.py"
+  ],
+  "silent-except": [
+    "CortexOS/crew/cot_climb.py",
+    "CortexOS/crew/inbox.py",
+    "CortexOS/crew/liberty_seek.py"
+  ]
+}
