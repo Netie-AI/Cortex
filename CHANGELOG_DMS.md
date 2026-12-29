@@ -2,6 +2,15 @@
 
 Agents append one section per shipped feature. Sequential build log.
 
+## CREW-APPS-KEEP-UNDO-SEARCH -- 2026-12-28
+
+Three Crew apps bugs in `CortexOS/crew/apps.py`:
+- `keep()` checks the stored file's hash, not only its length, so re-dropping a good copy repairs damaged bytes.
+- Undo of a dropped page keeps the name set in Netie; it no longer restores the old draft title.
+- Listing search matches Unicode case (a title like `ÜBERSICHT` is found). SQLite `lower()` only folds ASCII A-Z.
+
+Does not touch `llm.py`, `openvault.py`, or `freeroute.py`.
+
 ## CREW-WHEN-THREE-BUGS -- 2026-12-28
 
 Crew automations: form answers and bookings that arrive while a rule is

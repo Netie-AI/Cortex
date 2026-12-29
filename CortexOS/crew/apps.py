@@ -112,9 +112,15 @@ class Apps:
         sha = hashlib.sha256(data).hexdigest()
         path = self._path(sha)
         if path.is_file() and path.stat().st_size == len(data):
-            os.utime(path)  # somebody uses it again, so the sweep leaves it
-            self.fine.pop(sha, None)
-            return sha
+            try:
+                with path.open("rb") as f:
+                    same = hashlib.file_digest(f, "sha256").hexdigest() == sha
+            except OSError:
+                same = False
+            if same:
+                os.utime(path)  # somebody uses it again, so the sweep leaves it
+                self.fine.pop(sha, None)
+                return sha
         path.parent.mkdir(exist_ok=True)
         part = path.with_name(f"{uuid.uuid4().hex}.part")
         try:
@@ -127,6 +133,7 @@ class Apps:
         except BaseException:
             part.unlink(missing_ok=True)
             raise
+        self.fine.pop(sha, None)
         return sha
 
     def file(self, sha: str) -> Path:
@@ -166,6 +173,7 @@ class Apps:
         db = sqlite3.connect(self.root / "apps.db", timeout=15, isolation_level=None)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA synchronous = FULL")
+        db.create_function("casefold", 1, lambda s: "" if s is None else str(s).casefold(), deterministic=True)
         return db
 
     @contextmanager
@@ -265,14 +273,17 @@ class Apps:
         """One step back in the draft, or on again. What is shipped stays as it is."""
         self.row(app_id, who, change=True)
         with self._write() as db:
-            now = db.execute("SELECT step FROM apps WHERE id = ?", (app_id,)).fetchone()["step"]
-            if seen != now:
+            now = db.execute("SELECT step, kind FROM apps WHERE id = ?", (app_id,)).fetchone()
+            if seen != now["step"]:
                 raise AppError("Somebody changed this page since you opened it. This is the newest.", 409)
-            to = db.execute(f"SELECT {'MIN' if on else 'MAX'}(n) FROM steps WHERE app = ? AND n {'>' if on else '<'} ?", (app_id, now)).fetchone()[0]
+            to = db.execute(f"SELECT {'MIN' if on else 'MAX'}(n) FROM steps WHERE app = ? AND n {'>' if on else '<'} ?", (app_id, now["step"])).fetchone()[0]
             if to is None:
                 raise AppError("There is nothing to undo." if not on else "There is nothing to do again.", 409)
-            body = json.loads(db.execute("SELECT body FROM steps WHERE app = ? AND n = ?", (app_id, to)).fetchone()["body"])
-            db.execute("UPDATE apps SET step = ?, title = ?, changed_at = ? WHERE id = ?", (to, title_of(body.get("title")), _now(), app_id))
+            if now["kind"] == DROPPED:
+                db.execute("UPDATE apps SET step = ?, changed_at = ? WHERE id = ?", (to, _now(), app_id))
+            else:
+                body = json.loads(db.execute("SELECT body FROM steps WHERE app = ? AND n = ?", (app_id, to)).fetchone()["body"])
+                db.execute("UPDATE apps SET step = ?, title = ?, changed_at = ? WHERE id = ?", (to, title_of(body.get("title")), _now(), app_id))
         return int(to)
 
     # -- the check -----------------------------------------------------------------------------------------------------------------------------
@@ -453,7 +464,7 @@ class Apps:
         mine = "(a.audience = 'company' OR a.owner = ?) AND a.gone_at IS " + ("NOT NULL" if gone else "NULL") + (" AND a.live IS NOT NULL" if who.role == "viewer" else "")
         args: list[Any] = [who.id]
         for word in q.casefold().split()[:6]:
-            mine += " AND instr(lower(a.title || ' ' || a.link), ?) > 0"
+            mine += " AND instr(casefold(a.title || ' ' || a.link), ?) > 0"
             args.append(word)
         total = self._one(f"SELECT COUNT(*) AS n FROM apps a WHERE {mine}", args)
         rows = self._all(

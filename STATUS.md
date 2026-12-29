@@ -1,11 +1,15 @@
 # STATUS.md
 
-**Last updated:** 2026-12-12 | **Main:** pointer, not a CI result
+**Last updated:** 2026-12-28 | **Main:** pointer, not a CI result
 
 `expired_items` listings return the complete result set (full rows equal
 gold). MAX_LIMIT is a display/preview cap. A listing above COMPUTE_CEILING
 asks back instead of truncating. Warehouse tests can pin CURRENT_DATE.
 A truncated page is not a correct listing.
+
+## Crew apps keep / undo / search
+
+`keep()` verifies blob bytes by hash so a re-drop repairs a same-length damaged copy. Undo of a dropped page keeps the Netie name. Listing search Unicode-casefolds titles (not SQLite `lower()`). This line is a pointer, not a CI result.
 
 ## Crew run-waves
 

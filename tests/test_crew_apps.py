@@ -135,6 +135,19 @@ def test_nobody_rewrites_a_version_not_even_in_the_file(made: Any) -> None:
         store.file(one["sha"])
 
 
+def test_giving_the_same_file_again_repairs_a_damaged_one(made: Any) -> None:
+    store = apps.current()
+    data = b"the real bytes of a file"
+    sha = store.keep(data)
+    path = store._path(sha)
+    path.chmod(0o644)
+    path.write_bytes(b"x" * len(data))
+    assert path.read_bytes() != data
+    assert store.keep(data) == sha
+    assert path.read_bytes() == data
+    assert store.file(sha).read_bytes() == data
+
+
 @pytest.mark.parametrize("where", ["INSERT INTO versions", "UPDATE apps SET live", "INSERT INTO moves"])
 def test_a_stop_in_the_middle_leaves_the_old_one_live(made: Any, monkeypatch: pytest.MonkeyPatch, where: str) -> None:
     app_id = drop()
@@ -555,6 +568,16 @@ def test_plain_orders_need_no_model(made: Any, stock: Any) -> None:
     assert store.draft(app_id)["spec"]["look"] == "bold" and store.row(app_id, ME)["title"] == "November"
 
 
+def test_undo_keeps_the_name_the_person_gave_a_dropped_page(made: Any) -> None:
+    store = apps.current()
+    app_id = drop()
+    store.rename(app_id, "Our stand", ME)
+    drop({**SHOP, "day.html": "<!doctype html><title>x</title><p>Changed</p>"}, app_id=app_id, seen=1)
+    assert store.row(app_id, ME)["title"] == "Our stand" and store.draft(app_id)["n"] == 2
+    store.undo(app_id, 2, ME)
+    assert store.draft(app_id)["n"] == 1 and store.row(app_id, ME)["title"] == "Our stand"
+
+
 def test_prices_out_of_a_sentence(made: Any) -> None:
     make, store = maker(), apps.current()
     app_id = make.make("price calculator: dry pallet RM 42, frozen pallet RM 88.50, delivery 50", ME)["id"]
@@ -712,6 +735,17 @@ def test_many_pages(http_: TestClient) -> None:
     assert len(got["items"]) == 60 and got["total"] >= 500 and time.perf_counter() - began < 1.5
     assert http_.get("/crew/apps", params={"q": "number 499"}).json()["total"] == 1
     assert http_.post("/crew/apps", json={"start": "how"}).status_code == 422
+
+
+def test_search_finds_a_title_with_accented_capitals(made: Any) -> None:
+    store = apps.current()
+    app_id = drop()
+    store.rename(app_id, "ÜBERSICHT", ME)
+    assert store.row(app_id, ME)["title"] == "ÜBERSICHT"
+    found = store.listing(ME, q="ÜBERSICHT")
+    assert found["total"] == 1 and found["items"][0]["id"] == app_id
+    assert store.listing(ME, q="übersicht")["total"] == 1
+    assert store.listing(ME, q="not-this-page")["total"] == 0
 
 
 def test_no_browser_is_named_twice(monkeypatch: pytest.MonkeyPatch) -> None:
