@@ -14,3 +14,5 @@ three open lines, or one that came back, becomes one GitHub issue and one fix at
 No security holes, keys or customer data here. Keep fixed lines: they show a cause coming back.
 What is due: `python D:\Netie\scripts\bug_log.py --repo .`
 
+- [open] 2026-12-29 tests/test_crew_chat_ui.py:341 | next-alt-arrow | crew-screens (1) timed out on Alt+ArrowUp of a waiting Next line (it did not come)
+
