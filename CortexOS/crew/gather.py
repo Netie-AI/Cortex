@@ -625,7 +625,7 @@ class GatherStore:
             db.execute(
                 "INSERT INTO sources (id, setup_id, parent_id, name, kind, origin, sha, raw, text, report, answers, state, created) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
-                "sha = excluded.sha, raw = excluded.raw, text = excluded.text, "
+                "kind = excluded.kind, sha = excluded.sha, raw = excluded.raw, text = excluded.text, "
                 "report = excluded.report, answers = excluded.answers, state = excluded.state",
                 (
                     source_id, setup_id, parent, name, read.kind if read else "unknown", origin,
@@ -678,12 +678,51 @@ class GatherStore:
             with self._db() as db:
                 for one in gone:
                     gone += [r["id"] for r in db.execute("SELECT id FROM sources WHERE parent_id = ?", (one,))]
+                shas = [r["sha"] for r in db.execute(f"SELECT sha FROM sources WHERE id IN ({','.join('?' * len(gone))})", gone)]
                 for one in gone:
                     db.execute("DELETE FROM tables WHERE source_id = ?", (one,))
                     db.execute("DELETE FROM sources WHERE id = ?", (one,))
+            self._read_remaining_copies(setup_id, shas)
         self._log("gather.remove", setup_id, "ok", row["name"])
         loaded = bool(self._setup(setup_id)["receipt"])
         return {"removed": len(gone), "note": "Tables that were already loaded stay in the business data." if loaded else ""}
+
+    def _read_remaining_copies(self, setup_id: str, shas: list[str]) -> None:
+        """A copy skipped as a duplicate is read now that the other copy is gone."""
+        seen: set[str] = set()
+        for sha in shas:
+            if sha in seen:
+                continue
+            seen.add(sha)
+            with self._db() as db:
+                if db.execute(
+                    "SELECT 1 FROM sources WHERE setup_id = ? AND sha = ? AND state != 'not_read'",
+                    (setup_id, sha),
+                ).fetchone():
+                    continue
+                waiting = db.execute(
+                    "SELECT * FROM sources WHERE setup_id = ? AND sha = ? AND state = 'not_read' ORDER BY n",
+                    (setup_id, sha),
+                ).fetchall()
+            for dormant in waiting:
+                self._reread(setup_id, dormant)
+
+    def _reread(self, setup_id: str, row: sqlite3.Row) -> None:
+        """Read this kept file again, still counting the same bytes only once."""
+        kept: dict[str, bool] = json.loads(row["answers"])
+        answers = {(k.split("\n")[0], k.split("\n")[1]): v for k, v in kept.items()}
+        read, tables, problems = tables_of(row["name"], row["raw"], gather_read.Budget(), answers)
+        if row["parent_id"]:
+            with self._db() as db:
+                twin = db.execute(
+                    "SELECT name FROM sources WHERE setup_id = ? AND sha = ? AND id != ? AND state != 'not_read'",
+                    (setup_id, row["sha"], row["id"]),
+                ).fetchone()
+            if twin:  # one invoice sent in two emails must not count twice
+                read, tables, problems = None, [], [f"The same file is already here as {twin['name']}, so it is counted once."]
+        self._save(
+            setup_id, row["id"], row["name"], row["raw"], row["parent_id"], row["origin"], read, tables, problems, kept
+        )
 
     # -- looking ------------------------------------------------------------------
 
