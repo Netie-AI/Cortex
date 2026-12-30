@@ -98,11 +98,6 @@ b, strong, th { font-weight: 500; }
 .mate[data-state="waiting"] .mate__dot { transform: none; } .mate[data-state="waiting"] .mate__pupil { transform: translate(.8px, -1.9px); }
 .mate[data-state="done"] :is(.mate__eye, .mate__pupil) { opacity: 0; } .mate[data-state="done"] .mate__smile { opacity: 1; }
 .mate__body { transform-box: view-box; transform-origin: 50% 92%; transition: transform var(--t-open) var(--spring); }
-.mate.is-eyed .mate__pupil { transform: translate(var(--gx, 0), var(--gy, 0)); }
-.mate[data-state="working"] .mate__body { animation: mate-tap 1.7s ease-in-out infinite; } @keyframes mate-tap { 0%, 44%, 100% { transform: none; } 8%, 24% { transform: translateY(.9px) scale(1.015, .975); } 16%, 32% { transform: translateY(-.5px); } }
-.mate[data-state="waiting"] .mate__body { animation: mate-hop 5.6s ease-out infinite; } @keyframes mate-hop { 0%, 80%, 100% { transform: none; } 83%, 92% { transform: scale(1.06, .91); } 87.5% { transform: translateY(-4.6px) scale(.97, 1.05); } }
-.mate[data-state="done"] .mate__body { animation: mate-yes .72s ease-out !important; } @keyframes mate-yes { 0% { transform: scale(1.07, .88); } 34% { transform: translateY(-5.5px) rotate(-5deg); } 60% { transform: scale(1.05, .94); } 100% { transform: none; } }
-:is(a, button):hover > .mate:not([data-state="working"]) .mate__body { transform: scale(.98, 1.05); } :is(a, button):active > .mate .mate__body { animation: none; transform: scale(1.08, .86); }
 .crowd { position: relative; display: inline-block; flex: none; } .crowd .mate { position: absolute; left: 0; bottom: 0; } .crowd .mate:first-child { left: auto; right: -8%; }
 @media (prefers-contrast: more) { .btn, .leaf, .page { outline: 1px solid var(--line-2); } }
 
@@ -198,6 +193,6 @@ html[data-go="next"]::view-transition-new(page) { --from: 14px; } html[data-go="
 @media (pointer: coarse), (max-width: 760px) { .btn { min-height: 44px; } .btn--small { min-height: 40px; } .icon { width: 44px; height: 44px; } .input { min-height: 44px; font-size: 16px; } .menu__i { min-height: 44px; } .menu__i kbd { display: none; } .menu__i:focus:not(:focus-visible) { background: none; color: var(--ink); } .menu__i.is-bad:focus:not(:focus-visible) { color: var(--bad); } .check { width: 22px; height: 22px; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; transition-delay: 0s !important; }
-  .mate__lids, .mate .mate__pupil, .mate .mate__body { animation: none !important; } .mate .mate__body { transform: none !important; }
+  .mate__lids, .mate .mate__pupil { animation: none !important; }
   .tile[data-state="thinking"] .tile__light { animation: none !important; stroke-dasharray: none; opacity: .55; }
 }

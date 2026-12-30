@@ -347,6 +347,16 @@
   addEventListener("hashchange", () => { if (Co.route().page !== "messages" && root) { open?.end(); open = side = list = root = C.here = null; document.body.dataset.chat = ""; } });
   Look.key("/", "Find a chat", null, "Chat"); Look.key("1 to 4", "Press a choice of the open question", null, "Chat"); Look.key("Up", "Change what you wrote last, while it waits", null, "Chat");
 
+  /* How the helpers move. It comes here, a moment after the page, so the first load stays small: until then they stand still. */
+  const moves = new CSSStyleSheet(); document.adoptedStyleSheets = [...document.adoptedStyleSheets, moves];
+  moves.replaceSync(`@media (prefers-reduced-motion: no-preference) {
+    .rail a[aria-current] .ico path { animation: ico-draw .42s ease-out; } @keyframes ico-draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; } }
+    .mate.is-eyed .mate__pupil { transform: translate(var(--gx, 0), var(--gy, 0)); }
+    .mate[data-state="working"] .mate__body { animation: mate-tap 1.7s ease-in-out infinite; } @keyframes mate-tap { 0%, 44%, 100% { transform: none; } 8%, 24% { transform: translateY(.9px) scale(1.015, .975); } 16%, 32% { transform: translateY(-.5px); } }
+    .mate[data-state="waiting"] .mate__body { animation: mate-hop 5.6s ease-out infinite; } @keyframes mate-hop { 0%, 80%, 100% { transform: none; } 83%, 92% { transform: scale(1.06, .91); } 87.5% { transform: translateY(-4.6px) scale(.97, 1.05); } }
+    .mate[data-state="done"] .mate__body { animation: mate-yes .72s ease-out !important; } @keyframes mate-yes { 0% { transform: scale(1.07, .88); } 34% { transform: translateY(-5.5px) rotate(-5deg); } 60% { transform: scale(1.05, .94); } 100% { transform: none; } }
+    :is(a, button):hover > .mate:not([data-state="working"]) .mate__body { transform: scale(.98, 1.05); } :is(a, button):active > .mate .mate__body { animation: none; transform: scale(1.08, .86); }
+  }`);
   /* The helpers on the screen look at the pointer while it moves near them, and go back to their own look when it rests. Only
      where there is a pointer, and never for who has asked for less movement. Read first, then written, once a frame. */
   function eyes() {

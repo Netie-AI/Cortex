@@ -416,7 +416,7 @@
     };
     const count = (l) => {
       const q = text(String(l.was), { inputmode: "decimal", class: "input stk-n", "aria-label": `How many, ${l.it.name}`, oninput: () => { l.now = q.value.trim() === "" ? NaN : Number(q.value.replace(/,/g, "")); tell(); } });
-      const by = (d) => () => { const n = Math.max(l.m.kind === "counted" ? 0 : 1, Math.min(l.most, (Number.isFinite(l.now) ? l.now : l.was) + d * step(l))); l.now = n; q.value = String(n); q.classList.remove("is-up", "is-down"); void q.offsetWidth; q.classList.add(d > 0 ? "is-up" : "is-down"); tell(); };
+      const by = (d) => () => { const n = Math.max(l.m.kind === "counted" ? 0 : 1, Math.min(l.most, (Number.isFinite(l.now) ? l.now : l.was) + d * step(l))); l.now = n; q.value = String(n); if (!Look.calm()) q.animate([{ transform: `translateY(${d * 7}px)`, opacity: .3 }, {}], { duration: 180, easing: "ease-out" }); tell(); };
       return h("span", { class: "stk-count" }, h("button", { type: "button", class: "icon", "aria-label": `Less, ${l.it.name}`, onclick: by(-1) }, icon("minus")), q, h("button", { type: "button", class: "icon", "aria-label": `More, ${l.it.name}`, onclick: by(1) }, icon("plus")), l.it.unit && h("span", { class: "mute" }, l.it.unit));
     };
     const box = h("div", { class: "stk-sug__i" }, order && h("p", {}, h("b", {}, `${s.body.way === "in" ? "Coming from" : "Order of"} ${s.body.party}`)),
