@@ -203,12 +203,17 @@ def find_site(desc: str, sites: Iterable[str], key: Any) -> tuple[str, str]:
 
 def find_role(desc: str, roles: Iterable[str], site: str = "") -> tuple[str, str]:
     """(service, why not) out of the services known at that building."""
-    text = stems(desc)
-    for w in stems(site):  # "Taman Pengawal" is a place
+    roles = list(dict.fromkeys(roles))
+    if same := [r for r in roles if words(r) and words(r) == words(desc)]:  # the very words of the price list
+        return same[0], ""
+    text, place = stems(desc), stems(site)
+    for w in place:  # "Taman Pengawal" is a place
         if w in text:
             text.remove(w)
-    said, roles = set(text), list(dict.fromkeys(roles))
-    fits = [(r, role_core(r)) for r in roles if role_core(r) and role_core(r) <= said]
+    said = set(text)
+    # "Warehouse guard" at the Warehouse: the word that is taken from the line as the place is taken from the service too
+    core = {r: role_core(r) - set(place) or role_core(r) for r in roles}
+    fits = [(r, core[r]) for r in roles if core[r] and core[r] <= said]
     fits = [(r, c) for r, c in fits if not any(c < o for _, o in fits)]
     if len(fits) == 1:
         return fits[0][0], ""
@@ -233,6 +238,26 @@ def role_first(text: str, roles: Iterable[str]) -> str:
     if not rest or _GRADE.search(rest):
         return ""
     return next((r for r in roles if words(r) == words(first)), "")
+
+
+#: words of a place where somebody stands. "Gardener" is none of them: it is other work
+_POST = frozenset(
+    "main side back front rear north south east west gate gates guardhouse guard house post pos pondok pagar pintu utama belakang depan entrance entry exit lobby reception counter car park carpark parking loading bay dock block blok tower menara level floor aras tingkat hall area zone zon sector a b c d e f g roving patrol rondaan".split()
+)
+
+
+def service_of(row: Row, agreed: Iterable[str], theirs: dict[str, list[str]], key: Any) -> str | None:
+    """The service of somebody in the attendance whose row names a post, such as "Main gate", or nothing. The firm they work for tells
+    it, and the shift. None: leave the row as it is. Empty: it is a post, and it cannot be told whose work it is."""
+    role, known = row.get("role", "").strip(), list(agreed)
+    if not known or role in known or {w for w in words(role) if not w.isdigit()} - _POST:
+        return None
+    mine = theirs.get(key(row.get("employer", "")), []) if row.get("employer", "").strip() else [] if role else known
+    if not mine:
+        return None
+    turn = shift_said(row.get("shift", ""))
+    fits = mine if len(mine) == 1 else [r for r in mine if turn and shift_said(r) == turn]
+    return fits[0] if len(fits) == 1 else ""
 
 
 def shift_said(text: str) -> str:
@@ -280,7 +305,15 @@ class Placed:
         for r in data.get("rates", ()):
             if r.get("role", "").strip() and r["role"] not in agreed[r["site"]]:
                 agreed[r["site"]].append(r["role"])
-        for r in data.get("attendance", ()):
+        by_firm: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+        for r in data.get("rates", ()):
+            if r.get("client") and r.get("role", "").strip() and r["role"] not in by_firm[r["site"]][key(r["client"])]:
+                by_firm[r["site"]][key(r["client"])].append(r["role"])
+        self.data["attendance"] = [
+            {**r, "role": its, "post": r.get("role", "")} if (its := service_of(r, agreed.get(r["site"], ()), by_firm.get(r["site"], {}), key)) is not None else r
+            for r in data.get("attendance", ())
+        ]
+        for r in self.data["attendance"]:
             if r.get("role", "").strip() and r["role"] not in seen[r["site"]]:
                 seen[r["site"]].append(r["role"])
         self.priced = {r["site"] for r in data.get("rates", ())}

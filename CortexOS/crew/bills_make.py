@@ -80,6 +80,9 @@ def to_pay(suppliers: Sequence[Mapping[str, Any]], findings: Sequence[Mapping[st
         elif f.get("look") and f["money"] and answer != IGNORED:
             look[at] += Decimal(f["money"])
     out = []
+    held = {who: " ".join(f.get("invoice", "") for f in findings if bl.name_key(f["supplier"]) == who and counts(f, ticks)) for who, _ in known}
+    # an invoice with something still to look at is in neither list
+    open_ = {who: " ".join(f.get("invoice", "") for f in findings if bl.name_key(f["supplier"]) == who and (f["risk"] or f.get("look")) and ticks.get(f["id"], {}).get("state") != IGNORED) for who, _ in known}
     for r in suppliers:
         who, at = bl.name_key(r["supplier"]), (bl.name_key(r["supplier"]), r["currency"])
         left = Decimal(r["billed"]) - Decimal(r["credits"]) - disputed[at]
@@ -88,8 +91,13 @@ def to_pay(suppliers: Sequence[Mapping[str, Any]], findings: Sequence[Mapping[st
             *([f"{r['unchecked']:,} {'line was' if r['unchecked'] == 1 else 'lines were'} not held against any order or delivery."] if r["unchecked"] else []),
             *([f"{bm.money(look[at], r['currency'])} more is to look at and is not taken off."] if look[at] else []),
         ]
-        out.append({"supplier": r["supplier"], "currency": r["currency"], "billed": r["billed"], "credits": r["credits"], "disputed": str(disputed[at].quantize(bm.CENT)), "pay": "" if why else str(left.quantize(bm.CENT)), "why": why, "notes": notes})
+        out.append({"supplier": r["supplier"], "currency": r["currency"], "billed": r["billed"], "credits": r["credits"], "disputed": str(disputed[at].quantize(bm.CENT)), "pay": "" if why else str(left.quantize(bm.CENT)), "why": why, "notes": notes, "hold": (hold := [n for n in r.get("numbers", ()) if _names(held[who], n)]), "fine": [n for n in r.get("numbers", ()) if n not in hold and not _names(open_[who], n)]})
     return out
+
+
+def _names(text: str, number: str) -> bool:
+    """Whether the words name this invoice, and not a longer number that it is a part of."""
+    return re.search(rf"(?<![\w/-]){re.escape(number)}(?![\w/-])", text) is not None
 
 
 PAY_NOTE = "Their invoices in these files, less their credit notes and what is in dispute. Payments already made are not known, and tax on a disputed amount is not taken off."

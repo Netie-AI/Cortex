@@ -26,7 +26,7 @@ from CortexOS.crew import bills_match as bm
 from CortexOS.crew.docs_text import DocError
 
 BILLS, ORIGIN = "bills", "origin"
-RULES = 2  #: goes up when the rules find something else in the same files. A check of older rules is worked out again when it is opened
+RULES = 3  #: goes up when the rules find something else in the same files. A check of older rules is worked out again when it is opened
 MOST_LINES = 250_000
 CHUNK = 100
 NOTED = 100
@@ -35,7 +35,7 @@ TIME_S = 900.0
 _busy = threading.Semaphore(2)
 _START = "import sys; sys.path[:0] = sys.argv[1:]; from CortexOS.crew import bills_work; bills_work.main()"
 #: What the list and the sums need of one finding.
-SHORT = ("id", "kind", "money", "currency", "risk", "look", "supplier", "check")
+SHORT = ("id", "kind", "money", "currency", "risk", "look", "supplier", "check", "invoice")
 
 
 def z(value: Any) -> bytes:

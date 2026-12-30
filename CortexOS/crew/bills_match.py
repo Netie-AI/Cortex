@@ -232,6 +232,17 @@ _CHARGES = {
     "insurance": (re.compile(r"insurance|insurans|保险", re.I), re.compile(r"insurance|insurans|保险")),
     "packing": (re.compile(r"\bpacking|\bpackaging|包装费", re.I), re.compile(r"pack(?:ing|aging)(?:charge|cost|fee)|包装费")),
 }
+#: what may stand beside such a word when the line is the charge itself. "Transport belt" is goods
+_BESIDE = frozenset("charge charges cost costs fee fees caj kos to from our your the and of by for per trip trips lorry van truck tail lift factory site store warehouse office local agreed order kilang ke tapak lori sehala one way return".split())
+
+
+def is_charge(name: str) -> bool:
+    """"Transport to factory" and "Delivery charge": a thing nobody writes on a delivery note."""
+    said = re.findall(r"[a-z]+|[\u4e00-\u9fff]+", name.lower())
+    left = [w for w in said if w not in _BESIDE and not any(rx.fullmatch(w) or rx.fullmatch(w.removesuffix("ation")) for rx, _ in _CHARGES.values())]
+    return bool(said) and not left and any(rx.search(name) for rx, _ in _CHARGES.values())
+
+
 _CREDIT_NO = re.compile(r"(?:cn|crn|cr|nk)[-/ ]?\d|credit", re.I)
 
 
@@ -926,7 +937,9 @@ class Match:
 
         c_seen = c_sure = o_seen = o_sure = ZERO
         c_rows = o_rows = rows
-        if self.has_came and compare_came:
+        # a charge that stands on the order and has no delivery note of its own. It was earned when goods of that order came
+        charge = not g.came and bool(g.orders) and is_charge(g.orders[0][1].get("what") or g.orders[0][1].get("item") or "") and any(o.came for o in self.groups.values() if o.key == g.key)
+        if self.has_came and compare_came and not charge:
             c_seen, c_sure, c_rows = above("came", came + left, came + loose)
             if left and qty(rows) > came:
                 need = qty(rows) - came
@@ -1273,12 +1286,14 @@ class Match:
                 continue
             whole = b.whole()
             for currency in whole or {b.currency: ZERO}:
-                row = rows.setdefault((bl.name_key(b.supplier), currency), {"supplier": b.supplier, "currency": currency, "billed": ZERO, "credits": ZERO, "unread": 0, "unchecked": 0})
+                row = rows.setdefault((bl.name_key(b.supplier), currency), {"supplier": b.supplier, "currency": currency, "billed": ZERO, "credits": ZERO, "unread": 0, "unchecked": 0, "numbers": []})
                 much = whole.get(currency)
                 if b.credit:
                     row["credits"] += abs(much or ZERO)
                 else:
                     row["billed"] += much or ZERO
+                    if b.no and b.no not in row["numbers"] and len(row["numbers"]) < 200:
+                        row["numbers"].append(b.no)
                     row["unchecked"] += sum(1 for x in b.lines if b.money_of(x) == currency and x["id"] not in self.linked and x["id"] not in said)
                 no_total = b.doc["list"] or bl.decimal(b.doc["total"]) is None
                 if much is None or no_total and any(amount(x) is None for x in b.lines if b.money_of(x) == currency):
