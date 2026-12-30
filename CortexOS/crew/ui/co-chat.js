@@ -17,7 +17,7 @@
   const keyOf = (to) => { const m = /^(.*?)(\/about)?$/.exec(to || ""); return { key: m[1], about: !!m[2] }; };
 
   /* Netie's chats that stand over the helpers. Where more than one person works, that is my own chat with it and the room of everyone. */
-  const keyFor = (thread) => "netie" + (!thread ? "" : thread === "me" ? "/me" : "/t/" + thread), tops = () => [!viewer() && "netie/me", (Co.several || viewer()) && "netie"].filter(Boolean), nameOf = (key) => key === "netie" ? "Everyone" : "Netie";
+  const keyFor = (thread) => "netie" + (!thread ? "" : thread === "me" ? "/me" : "/t/" + thread), tops = () => [!viewer() && "netie/me", (Co.several && !Co.access?.guest || viewer()) && "netie"].filter(Boolean), nameOf = (key) => key === "netie" ? "Everyone" : "Netie";
   /* Who reads the room of everyone. First names, unless two people have the same. */
   const readers = (v) => { if (!v) return ""; const all = [v.me.name, ...v.people.filter((n) => n !== v.me.name)], short = all.map((n) => n.split(" ")[0]), names = ["You", ...(new Set(short).size === all.length ? short : all).slice(1)], most = names.length > 5 ? 4 : names.length; return names.length > most ? `${names.slice(0, most).join(", ")} and ${names.length - most} more` : names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : "Only you for now"; };
 

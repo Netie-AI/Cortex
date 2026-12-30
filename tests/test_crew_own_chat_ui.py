@@ -113,6 +113,16 @@ def test_two_people_beside_each_other(app: Joined, win: Any) -> None:
         assert not {"Quokka", "Zanzibar"} & set(ben.page.inner_text("body").replace(",", " ").replace("?", " ").replace(".", " ").split()), to
 
 
+def test_an_address_of_my_own_chat_means_it_before_the_page_knows_who_is_here(app: Joined, win: Any) -> None:
+    """Found on the demo of 31 Dec 2026: 18 of 24 cold loads of #/messages/netie/me opened the room that everyone reads. The address was
+    read as "netie" while nobody had said yet whether others are here, and a moment later that word means everyone."""
+    ben = win(app.ben)
+    ben.go("messages/netie/me")
+    read = "(known) => { const was = Co.several; Co.several = known; const id = Co.route().id; Co.several = was; return id; }"
+    assert [ben.page.evaluate(read, known) for known in (None, True, False)] == ["netie/me", "netie/me", "netie"]
+    assert ben.head() == ("Netie", "Only you see this")
+
+
 def test_every_door_to_ask_netie_leads_to_my_own_chat(app: Joined, win: Any) -> None:
     cafe = ok(app.owner.post("/crew/company/accounts", json={"name": "Harbour Cafe"}), 201)["id"]
     ok(app.owner.post("/crew/company/deals", json={"title": "Two chest freezers", "stage": "quoted", "account_id": cafe}), 201)

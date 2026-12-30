@@ -363,7 +363,7 @@ const Co = (() => {
     if (pages.messages && !document.body.classList.contains("no-company")) {   /* older addresses still open the same chat */
       if (page === "helpers") return { page: "messages", id, q: q_ };
       const chat = page === "netie" && (!id || /^(me$|t\/)/.test(id)); if (chat) id = "netie" + (id ? "/" + id : "");
-      if (myNetie() === "messages/netie") id = id.replace(/^netie\/me(?=\/|$)/, "netie");
+      if (Co.several === false || Co.access?.role === "viewer") id = id.replace(/^netie\/me(?=\/|$)/, "netie");   /* while it is not known whether others are here, "me" stays "me": the same word would mean everyone a moment later */
       if (chat) return { page: "messages", id, q: q_ };
       if (path && !pages[page]) return { page: "messages", id: page, q: q_ };
     }

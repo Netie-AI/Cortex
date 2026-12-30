@@ -381,6 +381,7 @@ def test_a_guest_asks_netie_alone_and_writes_nothing_every_visitor_reads(
         guest, other = visitor(app), visitor(app)
         for who in (guest, other):
             assert who.post("/crew/signin/guest-demo").status_code == 200
+        assert guest.get("/crew/signin/me").json()["person"]["guest"] is True, "the page leaves the closed room out"
         room = guest.post("/crew/netie/room", json={"text": "Hello all of you"})
         assert room.status_code == 403 and "Write to Netie" in room.text
         thread = guest.get("/crew/netie/room?thread=me").json()["space_id"]
