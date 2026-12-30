@@ -165,9 +165,9 @@
     stop() { this.eye.disconnect(); }
   }
 
-  /* ---- the steps of a job. What did not work and what changed something is always seen; the rest is a count ---- */
+  /* ---- the steps of a job. What failed for good and what changed something is always seen; the rest is a count ---- */
   const stepLine = (r) => h("li", { class: r.ok ? null : "is-bad" }, icon(r.ok ? "check" : "cross"), h("span", {}, h("span", { class: "sr" }, r.ok ? "Done: " : "Not done: "), r.text, r.why && h("small", {}, r.why)));
-  const loud = (r) => !r.ok || (r.main && !r.file), list = (rs) => h("ul", { class: "ms-did" }, rs.map(stepLine));
+  const loud = (r, i, all) => r.ok ? r.main && !r.file : !(r.look && all.slice(i + 1).some((x) => x.ok)), list = (rs) => h("ul", { class: "ms-did" }, rs.map(stepLine));
   function steps(did, seconds = 0, { open = false, onopen } = {}) {
     if (!did?.length) return null; const some = did.filter(loud), body = h("div"), b = h("button", { type: "button", class: "ms-steps", onclick: () => { open = !open; onopen?.(open); draw(); } }, h("span", {}, Co.some(did.length, "step") + (seconds ? ", " + took(seconds) : "")), icon("chev"));
     const draw = () => { b.setAttribute("aria-expanded", String(open)); body.replaceChildren(...(open ? [list(did)] : some.length ? [list(some)] : [])); };

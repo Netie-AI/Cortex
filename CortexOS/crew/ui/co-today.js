@@ -155,7 +155,7 @@
     const own = new Set(found.filter((x) => !x.also).map((x) => x.open)), hid = new Set(away.get()), all = [...found.filter((x) => !x.also || !own.has(x.open)), ...mine]; all.sort((a, b) => a.order - b.order || (a.at || "").localeCompare(b.at || "")); return { all: all.filter((x) => !hid.has(x.id)), hidden: all.filter((x) => hid.has(x.id)).length, beyond: got.reduce((n, xs) => n + (xs.beyond || 0), 0), cuts: got.flatMap((xs) => xs.cuts || []), lost: [...lost].map(([name, n]) => `${PARTS[name] || name}: ${n ? Co.some(n, "thing") : "this part"} could not be shown just now.`) };
   }
   /* The same list, for the page that goes through it one by one (co-check.js). */
-  Co.home = { away, helper: (name) => bots.find((b) => b.name === name), cheer: (name) => { const b = bots.find((x) => x.name === name); if (b) WAS.set(b.id, { s: "still", cheer: Date.now() + CHEER }); }, list: async () => { const g = (await gather())(); g.all.beyond = g.beyond; g.all.lost = g.lost; return g.all; } };
+  Co.home = { away, helper: (name) => bots.find((b) => b.name === name), cheer: (name) => { const b = bots.find((x) => x.name === name); if (b) WAS.set(b.id, { s: "still", cheer: Date.now() + 4200 }); }, list: async () => { const g = (await gather())(); g.all.beyond = g.beyond; g.all.lost = g.lost; return g.all; } };
   /* The count beside Jobs is only what needs this person there: a plan to start, a question, a yes, a result to look at. */
   Co.today = async () => { const g = (await gather())(); g.all.total = g.all.length + g.beyond; Co.badge(document.getElementById("railJobs"), g.all.filter((x) => /^(jobs|trail|team)\//.test(x.open)).length); return g.all; };
 
@@ -270,15 +270,15 @@
     return h("div", {}, h("form", { class: "home__say", onsubmit: (e) => { e.preventDefault(); const t = say.value.trim(); if (t) makeJob(t); else say.focus(); } }, say, h("button", { type: "submit", class: "btn btn--main" }, "Make job")), all); };
 
   /* ---- the helpers on one line ---- */
-  const CHEER = 4200; let floor = null;
+  let floor = null;
   function crew() {
-    const el = h("nav", { class: "crew", "aria-label": "Your helpers" }); floor = el;
+    const el = floor = h("nav", { class: "crew", "aria-label": "Helpers" });
     const wants = (b) => data.items.find((x) => x.by === b.name || x.open === "messages/" + enc(b.id));
     el.sync = () => {
       const old = new Map([...el.children].map((c) => [c.dataset.id, c])), shown = bots.filter((b) => !b.hidden).sort((a, b) => !!wants(b) - !!wants(a)).slice(0, 7);
       el.replaceChildren(...shown.map((b) => {
-        const x = wants(b), now = x ? "waiting" : Co.chat.stateOf(b), was = WAS.get(b.id) || {}; if (was.s !== now) WAS.set(b.id, { s: now, cheer: was.s === "working" && now === "still" ? Date.now() + CHEER : was.cheer });
-        const left = (WAS.get(b.id).cheer || 0) - Date.now(), st = left > 0 ? "done" : now; if (left > 0) setTimeout(() => { if (floor === el && el.isConnected) el.sync(); }, left + 20);
+        const x = wants(b), now = x ? "waiting" : Co.chat.stateOf(b), was = WAS.get(b.id) || {}; if (was.s !== now) WAS.set(b.id, { s: now, cheer: was.s === "working" && now === "still" ? Date.now() + 4200 : was.cheer });
+        const left = (WAS.get(b.id).cheer || 0) - Date.now(), st = left > 0 ? "done" : now; if (left > 0) setTimeout(() => el.isConnected && el.sync(), left + 20);
         const a = old.get(b.id) || h("a", { class: "crew__b", "data-id": b.id, "data-k": "crew" + b.id, title: b.job }, Look.who(b, { size: 44, state: st, look: "down" }), h("b", {}), h("small", {})), [face, name, line] = a.children;
         a.href = "#/" + (x?.by ? "today" : "messages/" + enc(b.id)); a.onclick = x?.by ? (e) => { e.preventDefault(); choose(x.id, true); } : null; a.dataset.s = st;
         if (face.dataset.state !== st) face.set(st); name.textContent = b.name; line.textContent = { done: "Done", waiting: "Needs you", working: b.now || "Working" }[st] || "Ready"; return a;
@@ -318,5 +318,5 @@
     return false;
   } });
   for (const [k, t] of [["J", "The next one"], ["K", "The one before"], ["Enter", "Open it"], ["E", "Done, or put away for today"], ["Z", "Take the last one back"], ["1 to 4", "Press a choice of the question"]]) Look.key(k, t, null, "Home");
-  Look.news((b) => { if (Co.route().page !== "today" || !data) return; queueMicrotask(() => { if (floor?.isConnected) floor.sync(); }); const was = JSON.stringify(bots.map((x) => [x.id, x.questions, x.needs_you])); bots = b.map((x) => ({ team: [], ...x })); if (was === JSON.stringify(bots.map((x) => [x.id, x.questions, x.needs_you]))) return; if (bots.some((x) => x.questions || x.needs_you)) again(); });
+  Look.news((b) => { if (Co.route().page !== "today" || !data) return; queueMicrotask(() => floor?.isConnected && floor.sync()); const was = JSON.stringify(bots.map((x) => [x.id, x.questions, x.needs_you])); bots = b.map((x) => ({ team: [], ...x })); if (was === JSON.stringify(bots.map((x) => [x.id, x.questions, x.needs_you]))) return; if (bots.some((x) => x.questions || x.needs_you)) again(); });
 })();

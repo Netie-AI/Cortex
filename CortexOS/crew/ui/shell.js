@@ -354,7 +354,7 @@ const Look = globalThis.Look = (() => {
   }
 
   function start() {
-    for (const d of doc.querySelectorAll(".rail .ico path")) d.setAttribute("pathLength", "1");
+    doc.querySelectorAll(".rail .ico path").forEach((d) => d.setAttribute("pathLength", 1));
     light(); dock.mount(fill || plainDock);
     for (const el of doc.querySelectorAll("[data-tile]")) el.replaceWith(face("still", { size: Number(el.dataset.tile), live: true }));
     for (const el of doc.querySelectorAll("[data-ico]")) el.prepend(icon(el.dataset.ico));

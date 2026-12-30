@@ -317,7 +317,7 @@ def test_a_guest_of_a_made_up_copy_changes_the_number_and_says_yes(
         ("POST", "/crew/mail/send"), ("POST", "/crew/mail/accounts"), ("POST", "/crew/keys"), ("POST", "/crew/signin/links"), ("POST", "/crew/signin/password"), ("POST", "/crew/docs/files"),
         ("POST", "/crew/bots/x/files"), ("DELETE", "/crew/bots/x"), ("DELETE", "/crew/factory"), ("DELETE", "/crew/company/tasks/x"), ("POST", "/crew/web/research"), ("POST", "/crew/computer"),
         ("POST", "/crew/stock/bring"), ("DELETE", "/crew/stock/try"), ("PUT", "/crew/company/workspace"), ("POST", "/crew/stock/moves/../../keys"),
-        ("POST", "/crew/a-route-nobody-thought-of-yet"),
+        ("POST", "/crew/netie/room"), ("POST", "/crew/a-route-nobody-thought-of-yet"),
     ],
 )  # fmt: skip
 def test_a_guest_of_a_made_up_copy_is_refused_the_rest(

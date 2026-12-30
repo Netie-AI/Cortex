@@ -98,11 +98,11 @@ b, strong, th { font-weight: 500; }
 .mate[data-state="waiting"] .mate__dot { transform: none; } .mate[data-state="waiting"] .mate__pupil { transform: translate(.8px, -1.9px); }
 .mate[data-state="done"] :is(.mate__eye, .mate__pupil) { opacity: 0; } .mate[data-state="done"] .mate__smile { opacity: 1; }
 .mate__body { transform-box: view-box; transform-origin: 50% 92%; transition: transform var(--t-open) var(--spring); }
-.mate.is-eyed .mate__pupil { transform: translate(var(--gx, 0), var(--gy, 0)); transition-duration: 90ms; }
+.mate.is-eyed .mate__pupil { transform: translate(var(--gx, 0), var(--gy, 0)); }
 .mate[data-state="working"] .mate__body { animation: mate-tap 1.7s ease-in-out infinite; } @keyframes mate-tap { 0%, 44%, 100% { transform: none; } 8%, 24% { transform: translateY(.9px) scale(1.015, .975); } 16%, 32% { transform: translateY(-.5px); } }
 .mate[data-state="waiting"] .mate__body { animation: mate-hop 5.6s ease-out infinite; } @keyframes mate-hop { 0%, 80%, 100% { transform: none; } 83%, 92% { transform: scale(1.06, .91); } 87.5% { transform: translateY(-4.6px) scale(.97, 1.05); } }
 .mate[data-state="done"] .mate__body { animation: mate-yes .72s ease-out !important; } @keyframes mate-yes { 0% { transform: scale(1.07, .88); } 34% { transform: translateY(-5.5px) rotate(-5deg); } 60% { transform: scale(1.05, .94); } 100% { transform: none; } }
-:is(a, button):hover > .mate:not([data-state="working"]) .mate__body { transform: scale(.98, 1.05); } :is(a, button):active > .mate .mate__body { animation: none; transform: scale(1.08, .86); transition-duration: 60ms; }
+:is(a, button):hover > .mate:not([data-state="working"]) .mate__body { transform: scale(.98, 1.05); } :is(a, button):active > .mate .mate__body { animation: none; transform: scale(1.08, .86); }
 .crowd { position: relative; display: inline-block; flex: none; } .crowd .mate { position: absolute; left: 0; bottom: 0; } .crowd .mate:first-child { left: auto; right: -8%; }
 @media (prefers-contrast: more) { .btn, .leaf, .page { outline: 1px solid var(--line-2); } }
 
