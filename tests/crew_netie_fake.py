@@ -192,7 +192,9 @@ class World:
         self.clock = Clock(datetime.now(SGT))
         self.clock.to(start, "09:00")
         self.dms, self.model = Dms(self.clock), Model()
-        os.environ.update(ENV, CREW_DMS_URL=self.dms.base, CREW_DECK_URL=self.dms.base)
+        mine = {**ENV, "CREW_DMS_URL": self.dms.base, "CREW_DECK_URL": self.dms.base}
+        self._env = {k: os.environ.get(k) for k in mine}
+        os.environ.update(mine)
         self._now = activity.now, store._now
         activity.now = lambda: self.clock.at.astimezone(timezone.utc).isoformat(timespec="seconds")
         store._now = lambda: self.clock.at.astimezone(timezone.utc).isoformat()
@@ -220,6 +222,8 @@ class World:
     def close(self) -> None:
         from CortexOS.crew import activity, company_app, netie_brain, store
 
+        for k, was in self._env.items():  # left behind, they tell the next test's app that it has a model
+            os.environ.pop(k, None) if was is None else os.environ.update({k: was})
         activity.now, store._now = self._now
         company_app.TOOL_NAMES, company_app.run_tool = self._tools  # type: ignore[misc,assignment]
         if self.signin is not None:
