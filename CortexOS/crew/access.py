@@ -252,7 +252,7 @@ def _text(new: str, old: str, others: list[Cover]) -> str:
         scores = [_alike(here, x) for x in was]
         if len(now) == len(amounts):  # all of them are still there: in their order, unless the words say they moved
             j = i
-            clear = max(scores) <= scores[j]
+            clear = max(scores) <= scores[j] and (scores[j] > 0 or len(set(amounts)) == 1)  # no word left to go by: not guessed
         else:  # some were taken out: each that stays must be told apart by its words
             j = max(range(len(was)), key=scores.__getitem__)
             clear = scores[j] > 0 and scores.count(scores[j]) == 1 and (not picked or j > picked[-1])

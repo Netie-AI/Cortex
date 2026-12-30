@@ -7,9 +7,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from CortexOS.crew import care_faults
+from CortexOS.crew import access, care_faults
 from tests.test_crew_calendar import HOURS
 from tests.test_crew_signin import env, join, make, me, owner_of  # noqa: F401 - env is a fixture
 
@@ -166,3 +167,10 @@ def test_a_person_with_money_writes_what_they_like(both: tuple[TestClient, TestC
     url = customer(owner, ABOUT)
     assert save(owner, url, about=f"Now {H} {H}").status_code == 200
     assert owner.get(url).json()["about"] == f"Now {H} {H}"
+
+
+def test_two_amounts_with_every_word_around_them_new_are_not_guessed() -> None:
+    old = "Deposit RM 500.00 paid, balance RM 9,000.00 open"
+    with pytest.raises(HTTPException):
+        access._text("Still to come [amount hidden] and received [amount hidden]", old, [])
+    assert access._text("Total [amount hidden]", "Owes RM 500.00", []) == "Total RM 500.00"
