@@ -341,6 +341,7 @@ def test_the_next_guest_finds_it_fresh_and_two_at_once_share_it(
     with TestClient(app):
         owner = owner_of(app)
         assert owner.post("/crew/factory", json={}).status_code == 201
+        assert [t["function"]["name"] for t in machines.offered()] == ["machines_look"], "nobody has opened Machines yet, and a chat can look all the same"
 
         def waits(who: TestClient) -> list[int]:
             return [s["id"] for s in who.get("/crew/stock/suggestions").json()["suggestions"]]
@@ -384,7 +385,6 @@ def test_a_guest_asks_netie_alone_and_writes_nothing_every_visitor_reads(
         assert guest.get("/crew/signin/me").json()["person"]["guest"] is True, "the page leaves the closed room out"
         room = guest.post("/crew/netie/room", json={"text": "Hello all of you"})
         assert room.status_code == 403 and "Write to Netie" in room.text
-        assert [t["function"]["name"] for t in machines.offered()] == ["machines_look"], "nobody has opened Machines yet, and the chat can look all the same"
         thread = guest.get("/crew/netie/room?thread=me").json()["space_id"]
         own = guest.post("/crew/netie/room", json={"text": "Can we deliver order 118?", "thread": thread})
         assert own.status_code == 201, own.text
