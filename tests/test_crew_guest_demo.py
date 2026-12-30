@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from CortexOS.crew import companies, company_app, guest_demo
+from CortexOS.crew import companies, company_app, guest_demo, machines
 from tests.test_crew_billing import ATT, csv_, days
 from tests.test_crew_signin import PASSWORD, env, make, me, owner_of, visitor  # noqa: F401
 
@@ -384,6 +384,7 @@ def test_a_guest_asks_netie_alone_and_writes_nothing_every_visitor_reads(
         assert guest.get("/crew/signin/me").json()["person"]["guest"] is True, "the page leaves the closed room out"
         room = guest.post("/crew/netie/room", json={"text": "Hello all of you"})
         assert room.status_code == 403 and "Write to Netie" in room.text
+        assert [t["function"]["name"] for t in machines.offered()] == ["machines_look"], "nobody has opened Machines yet, and the chat can look all the same"
         thread = guest.get("/crew/netie/room?thread=me").json()["space_id"]
         own = guest.post("/crew/netie/room", json={"text": "Can we deliver order 118?", "thread": thread})
         assert own.status_code == 201, own.text
