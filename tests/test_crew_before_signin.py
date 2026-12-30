@@ -162,3 +162,43 @@ def test_every_column_that_keeps_things_apart_is_known_to_the_claim() -> None:
     rooms = {("trail.db", "trails", "room")}  # the id of a chat
     left = {a for a in asked if a[2] not in not_a_person and a not in rooms and not before_signin._what(*a)}
     assert asked and left == set()
+
+
+def said(c: TestClient, record: str) -> dict[str, Any]:
+    """Every "who" and "by" that four parts show."""
+    return {
+        "files": {f["who"] for f in c.get("/crew/docs/files").json()["files"]},
+        "flows": {f["by"] for f in c.get("/crew/flows").json()["items"]},
+        "record": c.get(f"/crew/company/accounts/{record}").json()["updated_by"],
+        "history": {h["who"] for h in c.get("/crew/company/history").json()["items"]},
+    }
+
+
+def test_who_and_by_become_the_owners_everywhere_and_go_back(env: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    from CortexOS.crew import before_signin
+
+    env.setenv("CREW_SIGNIN", "0")
+    with TestClient(make(tmp_path)) as c:
+        assert c.post("/crew/docs/files?filename=price.txt", content=b"one two").status_code == 201
+        assert c.post("/crew/flows", json={"say": "every morning at 8 tell me what is due today"}).status_code == 201
+        customer = c.post("/crew/company/accounts", json={"name": "Teoh"}).json()["id"]
+        assert c.patch(f"/crew/company/accounts/{customer}", json={"version": 1, "about": "old"}).status_code == 200
+        assert c.post("/crew/calendar/events", json={"title": "Call", "start": "2027-03-01T09:00", "end": "2027-03-01T10:00"}).status_code == 201
+        old = said(c, customer)
+    env.setenv("CREW_SIGNIN", "1")
+    with TestClient(make(tmp_path)) as c:
+        owner = owner_of(c.app)
+        assert owner.get("/crew/signin/before").json()["more"] > 0
+        assert owner.post("/crew/signin/before").status_code == 200
+        name = owner.get("/crew/signin/me").json()["person"]["name"]
+        assert said(owner, customer) == {"files": {name}, "flows": {name}, "record": name, "history": {name}}
+        assert owner.get("/crew/signin/before").json() == {"chats": 0, "files": 0, "more": 0}
+    # nothing that a person is shown, and no file of the folder, still says "person" made it
+    for path, table, column, what in before_signin._places(tmp_path):
+        left = before_signin._theirs(path, table, column, what)
+        left = [w for _, w in left if what != "inside" or before_signin._rewritten(w, "x", "x", frozenset(), path, column) != w]
+        assert not left, (path.name, table, column)
+    assert before_signin.unclaim(tmp_path) > 0
+    env.setenv("CREW_SIGNIN", "0")
+    with TestClient(make(tmp_path)) as c:
+        assert said(c, customer) == old
