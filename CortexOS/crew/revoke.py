@@ -36,9 +36,11 @@ def shut(data_dir: Path, person_id: str, name: str, *, role: str | None = None) 
         from CortexOS.crew import care
 
         care.CareStore(data_dir).shut_of(person_id, f"Netie shut this door: {name}, who opened it, is no longer an owner here.")
+    from CortexOS.crew import signin  # it imports this module
+
     if role in (None, "viewer"):
-        _change(data_dir / "laptop.db", "UPDATE laptops SET gone = ?, gone_by = 'person' WHERE owner = ? AND gone IS NULL",
-                (time.time(), person_id))
+        _change(data_dir / "laptop.db", "UPDATE laptops SET gone = ?, gone_by = ? WHERE owner = ? AND gone IS NULL",
+                (time.time(), signin.named("person"), person_id))
         _change(data_dir / "laptop.db", "DELETE FROM codes WHERE owner = ?", (person_id,))
     if role is None:
         # A link made before Netie kept who switched it on is matched by who made the form or page.

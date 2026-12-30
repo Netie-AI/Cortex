@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from CortexOS.crew import activity, secret_mask, signin
+from CortexOS.crew import access, activity, secret_mask, signin
 from CortexOS.crew import day as company_day
 
 log = logging.getLogger(__name__)
@@ -818,6 +818,7 @@ class CompanyStore:
         """Inside ``_change``: the row as it is now, and the number of the change if there was one."""
         before = self._get(kind, record_id)
         self._same_version(before, version)
+        checked = access.kept(dict(checked), before)
         new = {k: v for k, v in checked.items() if v != before[k]}
         if kind == "tasks":
             new = {k: v for k, v in _settle(before, new).items() if v != before[k]}

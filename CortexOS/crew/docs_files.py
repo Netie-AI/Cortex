@@ -19,7 +19,16 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from CortexOS.crew import activity, docs_find, docs_read, find_index, gather, outputs, secret_mask
+from CortexOS.crew import (
+    activity,
+    before_signin,
+    docs_find,
+    docs_read,
+    find_index,
+    gather,
+    outputs,
+    secret_mask,
+)
 from CortexOS.crew.docs_store import DocsStore
 from CortexOS.crew.docs_text import DocError
 
@@ -182,7 +191,7 @@ class Files:
             with store._db() as db:
                 rows = db.execute("SELECT id, name, parent_id, origin, created, LENGTH(raw) AS size FROM sources ORDER BY n DESC LIMIT 2000").fetchall()
             out += [
-                {"id": f"set-{r['id']}", "name": r["name"], "size": r["size"], "who": "person", "at": r["created"], "origin": "setup",
+                {"id": f"set-{r['id']}", "name": r["name"], "size": r["size"], "who": before_signin.owner_before(self.docs.root, r["created"]), "at": r["created"], "origin": "setup",
                  "note": "Inside another file" if r["parent_id"] else r["origin"], "url": None}
                 for r in rows
             ]  # fmt: skip

@@ -37,6 +37,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from CortexOS.crew import (
+    access,
     activity,
     company,
     docs_forms,
@@ -468,6 +469,15 @@ def check_event(given: Mapping[str, Any], home: str = HOME) -> dict[str, Any]:
         "about": _about(given.get("about")), "note": secret_mask.kept(_lines(given.get("note"), 4000, "The note")),
         "repeat": json.dumps(rep) if rep else "", "private": _yes(given, "private", False), "busy": _yes(given, "busy", True),
     }  # fmt: skip
+
+
+def _uncovered(values: Mapping[str, Any], old: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The words of an event with the amounts that were covered for the person who sends them put back."""
+    def words(row: Mapping[str, Any]) -> dict[str, Any]:
+        return {"title": row["title"], "place": row["place"], "note": row["note"], "who": json.loads(row["who"])}
+
+    made = access.kept(words(values), words(old) if old is not None else {})
+    return {**values, **made, "who": json.dumps(made["who"], ensure_ascii=False)}
 
 
 def body_of(row: Mapping[str, Any], on: str = "") -> dict[str, Any]:
@@ -1005,7 +1015,8 @@ def _fold(line: str) -> str:
 
 
 def _safe(text: str) -> str:
-    text = "".join(c for c in text.replace("\r\n", "\n").replace("\r", "\n") if c == "\n" or c.isprintable())
+    # A sign that cannot be printed becomes a space. Left out, "Total" and "17,013" become one word, and that is no amount to anybody
+    text = "".join(c if c == "\n" or c.isprintable() else " " for c in text.replace("\r\n", "\n").replace("\r", "\n"))
     return text.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
 
 
@@ -1534,7 +1545,7 @@ class Calendar:
                 fields |= {k: _said(to_wall(to_utc(as_wall(fields[k], "The time"), shown), own)) for k in ("start", "end") if k in fields}
             if "all_day" in fields and bool(fields["all_day"]) != was["all_day"] and not {"start", "end"} <= set(fields):
                 raise CalendarError("Give the new start and end as well.")
-            values = self._checked(db, {**was, **fields}, row["about"])
+            values = _uncovered(self._checked(db, {**was, **fields}, row["about"]), row)
             pairs: list[tuple[dict[str, Any] | None, dict[str, Any]]]
             if not row["repeat"]:
                 pairs = [(row, self._put(db, {**row, **values}, me.name))]
@@ -1668,6 +1679,10 @@ class Calendar:
                     count["changed"] += 1
                     kind = "changed"
                     values["private"] = old["private"]
+                sent, values = values, _uncovered(values, old)
+                if kind == "changed" and sent != values and all(old[k] == v for k, v in values.items() if k in old.keys() and k != "ics_sum"):
+                    count.update(changed=-1, same=1)  # their own copy, brought back with nothing changed
+                    continue
                 if len(sample) < 6:
                     day = {**values, "asked": 0}
                     sample.append({"title": event["title"], **{k: body_of(day)[k] for k in ("start", "end", "all_day", "zone", "repeat")}, "what": kind})
@@ -1734,11 +1749,14 @@ class Calendar:
     def keep_page(self, given: Mapping[str, Any], me: Person, page_id: str = "", host: tuple[str, str] | None = None) -> dict[str, Any]:
         """``host`` is whose time it is, (id, name). Without it, the person who makes the page."""
         with self.change() as db:
-            body, at = json.dumps(check_page(given, self._settings(db)["zone"]), ensure_ascii=False), activity.now()
+            checked, at = check_page(given, self._settings(db)["zone"]), activity.now()
             if page_id:
                 row = self._page_row(db, page_id)
                 if row["version"] != given.get("version"):
                     raise CalendarError("Somebody changed this page first. Look at it as it is now, then make your change again.", 409)
+                checked = access.kept(checked, json.loads(row["body"]))
+            body = json.dumps(checked, ensure_ascii=False)
+            if page_id:
                 db.execute("UPDATE pages SET body = ?, host = ?, host_name = ?, version = version + 1, changed_at = ? WHERE id = ?", (body, *(host or (row["host"], row["host_name"])), at, page_id))
             else:
                 if db.execute("SELECT COUNT(*) AS n FROM pages WHERE gone_at IS NULL").fetchone()["n"] >= 100:

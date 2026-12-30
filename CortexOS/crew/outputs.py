@@ -39,8 +39,16 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
+from CortexOS.crew import (
+    access,
+    outputs_deck,
+    outputs_forecast,
+    secret_mask,
+    signin,
+    sqlite_columns,
+    trail,
+)
 from CortexOS.crew import day as company_day
-from CortexOS.crew import outputs_deck, outputs_forecast, secret_mask, sqlite_columns, trail
 from CortexOS.crew.outputs_figures import (
     Figure,
     OutputError,
@@ -690,7 +698,7 @@ class Outputs:
 
     # files
     def _keep(self, kind: str, title: str, data: bytes, who: str, space_id: str = "") -> dict[str, Any]:
-        file_id = uuid.uuid4().hex
+        file_id, who = uuid.uuid4().hex, signin.named(who)
         plain = re.sub(r"[^\w .()-]+", " ", clean(title.replace("%", " percent"), 90))
         name = (" ".join(plain.split()).strip(" .") or "file") + f".{kind}"
         made = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -829,6 +837,7 @@ class Outputs:
         """``logo`` None keeps the one held; an empty text takes it away."""
         with self._watched(who, "outputs.brand", "brand"):
             made = check_brand(name, colors, logo)
+        made["name"] = access.kept(made["name"], self.brand()["name"])
         if logo is None:
             made["logo"] = self.brand()["logo"]
         with self._db() as db:

@@ -68,6 +68,7 @@ MAX_PEOPLE = 200
 MAX_SESSIONS = 20
 MIN_PASSWORD = 12
 RECOVERY_CODES = 8
+SENT_BYTES = 8 * 1024 * 1024  # more than any way a person without Money can save takes
 NEEDS_CODE = "Now write the 6-digit code from your authenticator app, or one of your recovery codes."
 WRONG_CODE = "That code is not right, or it was used already. Wait for the next one and try again."
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**15, 8, 3
@@ -1038,6 +1039,27 @@ class _Ended(Exception):
     _netie_noted = True
 
 
+async def _whole(receive: Receive) -> tuple[bytes | None, Receive]:
+    """The body, to be looked at before the app has it, and a ``receive`` that gives it again. None when it is too big."""
+    parts, more = bytearray(), True
+    first: Message | None = None
+    while more:
+        message = await receive()
+        if message["type"] != "http.request":
+            first, more = message, False
+            break
+        parts.extend(message.get("body", b""))
+        more = bool(message.get("more_body"))
+        if len(parts) > SENT_BYTES:
+            return None, receive
+    given = [{"type": "http.request", "body": bytes(parts), "more_body": False}, *([first] if first else [])]
+
+    async def again() -> Message:
+        return given.pop(0) if given else await receive()
+
+    return bytes(parts), again
+
+
 class Gate:
     """In front of the whole application. Anything it does not know is refused."""
 
@@ -1068,6 +1090,12 @@ class Gate:
             else:
                 await no(scope, receive, send)
             return
+        if kind == "http" and person is not None and not person.money and method not in SAFE and path.startswith("/crew/") and not path.startswith("/crew/signin/"):
+            body, receive = await _whole(receive)
+            why = "That is too much to send in one go." if body is None else access.may_send(method, path, headers.get("content-type", ""), body)
+            if why:
+                await JSONResponse({"detail": why}, 413 if body is None else 422, {"Cache-Control": "no-store"})(scope, receive, send)
+                return
         mark = _person.set(person)
         try:
             asked = CONFIRM.fullmatch(path) if self.answers and method == "POST" else None

@@ -162,3 +162,99 @@ def test_every_column_that_keeps_things_apart_is_known_to_the_claim() -> None:
     rooms = {("trail.db", "trails", "room")}  # the id of a chat
     left = {a for a in asked if a[2] not in not_a_person and a not in rooms and not before_signin._what(*a)}
     assert asked and left == set()
+
+
+def said(c: TestClient, record: str) -> dict[str, Any]:
+    """Every "who" and "by" that four parts show."""
+    return {
+        "files": {f["who"] for f in c.get("/crew/docs/files").json()["files"]},
+        "flows": {f["by"] for f in c.get("/crew/flows").json()["items"]},
+        "record": c.get(f"/crew/company/accounts/{record}").json()["updated_by"],
+        "history": {h["who"] for h in c.get("/crew/company/history").json()["items"]},
+    }
+
+
+def test_who_and_by_become_the_owners_everywhere_and_go_back(env: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    from CortexOS.crew import before_signin
+
+    env.setenv("CREW_SIGNIN", "0")
+    with TestClient(make(tmp_path)) as c:
+        assert c.post("/crew/docs/files?filename=price.txt", content=b"one two").status_code == 201
+        assert c.post("/crew/flows", json={"say": "every morning at 8 tell me what is due today"}).status_code == 201
+        customer = c.post("/crew/company/accounts", json={"name": "Teoh"}).json()["id"]
+        assert c.patch(f"/crew/company/accounts/{customer}", json={"version": 1, "about": "old"}).status_code == 200
+        assert c.post("/crew/calendar/events", json={"title": "Call", "start": "2027-03-01T09:00", "end": "2027-03-01T10:00"}).status_code == 201
+        old = said(c, customer)
+    env.setenv("CREW_SIGNIN", "1")
+    with TestClient(make(tmp_path)) as c:
+        owner = owner_of(c.app)
+        assert owner.get("/crew/signin/before").json()["more"] > 0
+        assert owner.post("/crew/signin/before").status_code == 200
+        name = owner.get("/crew/signin/me").json()["person"]["name"]
+        assert said(owner, customer) == {"files": {name}, "flows": {name}, "record": name, "history": {name}}
+        assert owner.get("/crew/signin/before").json() == {"chats": 0, "files": 0, "more": 0}
+    # nothing that a person is shown, and no file of the folder, still says "person" made it
+    for path, table, column, what in before_signin._places(tmp_path):
+        left = before_signin._theirs(path, table, column, what)
+        left = [w for _, w in left if what != "inside" or before_signin._rewritten(w, "x", "x", frozenset(), path, column) != w]
+        assert not left, (path.name, table, column)
+    assert before_signin.unclaim(tmp_path) > 0
+    env.setenv("CREW_SIGNIN", "0")
+    with TestClient(make(tmp_path)) as c:
+        assert said(c, customer) == old
+
+
+def cells(folder: Path) -> dict[tuple[str, str, str, int], object]:
+    """Every value of every database, but for the sign-ins and the notes of the press."""
+    out = {}
+    for path in sorted(folder.rglob("*.db")):
+        if path.name in {"signin.db", "before_signin.db", "search.db", "trail.db"}:
+            continue
+        with sqlite3.connect(path) as db:
+            for (table, sql) in db.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetchall():
+                if sql.upper().startswith("CREATE VIRTUAL") or "WITHOUT ROWID" in sql.upper():
+                    continue
+                names = [r[1] for r in db.execute(f'PRAGMA table_info("{table}")')]
+                for row in db.execute(f'SELECT rowid, * FROM "{table}"'):
+                    out |= {(path.name, table, n, row[0]): v for n, v in zip(names, row[1:], strict=True)}
+    return out
+
+
+def test_the_press_changes_whose_things_are_and_no_word_and_goes_back_whole(env: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    from CortexOS.crew import before_signin
+
+    typed = '{"who": "person", "owner": "me"}'
+    env.setenv("CREW_SIGNIN", "0")
+    with TestClient(make(tmp_path)) as c:
+        mine = c.post("/crew/company/accounts", json={"name": "person", "owner": "me", "about": typed}).json()["id"]
+        assert c.patch(f"/crew/company/accounts/{mine}", json={"version": 1, "about": "second"}).status_code == 200
+        event = c.post("/crew/calendar/events", json={"title": typed, "note": typed, "start": "2027-03-01T09:00", "end": "2027-03-01T10:00"})
+        assert event.status_code == 201, event.text
+        c.post("/crew/flows", json={"say": "every morning at 8 tell me what is due today"}).raise_for_status()
+    env.setenv("CREW_SIGNIN", "1")
+    with TestClient(make(tmp_path)) as c:
+        owner = owner_of(c.app)
+        assert owner.post("/crew/signin/before").status_code == 200
+        name = owner.get("/crew/signin/me").json()["person"]["name"]
+        got = owner.get(f"/crew/company/accounts/{mine}").json()
+        assert (got["name"], got["owner"]) == ("person", name), "a customer may be called person"
+        with sqlite3.connect(tmp_path / "calendar.db") as db:
+            assert db.execute("SELECT title, note FROM events").fetchall() == [(typed, typed)], "what somebody typed stays as they typed it"
+        with sqlite3.connect(tmp_path / "company.db") as db:
+            last = db.execute("SELECT max(id) FROM history WHERE record_id = ?", (mine,)).fetchone()[0]
+        undone = owner.post(f"/crew/company/history/{last}/undo")
+        assert undone.status_code == 200, undone.text
+        assert owner.get(f"/crew/company/accounts/{mine}").json()["about"] == typed
+    # a folder of its own for the way back: pressed, and nothing done since
+    again = tmp_path / "again"
+    env.setenv("CREW_SIGNIN", "0")
+    with TestClient(make(again)) as c:
+        mine = c.post("/crew/company/accounts", json={"name": "Teoh", "owner": "me"}).json()["id"]
+        c.patch(f"/crew/company/accounts/{mine}", json={"version": 1, "about": "second"}).raise_for_status()
+        c.post("/crew/calendar/events", json={"title": typed, "start": "2027-03-01T09:00", "end": "2027-03-01T10:00"}).raise_for_status()
+    old = cells(again)
+    before_signin.claim(again, "p-1", "Olga Owner")
+    pressed = cells(again)
+    assert pressed != old and not any(isinstance(v, str) and '"owner": "me"' in v and k[2] in {"before", "after"} for k, v in pressed.items())
+    before_signin.unclaim(again)
+    assert {k: (v, cells(again).get(k)) for k, v in old.items() if cells(again).get(k) != v} == {}
