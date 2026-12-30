@@ -179,6 +179,7 @@ def rewrite(money: bool, activity: bool, path: str, kind: str, body: bytes) -> b
 # keeps nothing until somebody gives it ``kept`` and names it here.
 
 UNCLEAR = f"Nothing was saved, because it is not clear which amount each {HIDDEN} stands for: leave each one with its own words, or take it out."
+BESIDE = f"Nothing was saved, because something stands right against {HIDDEN}: leave a space between them."
 _RESTORES = re.compile(
     rf"PATCH /crew/company/(?:{_KINDS})/[^/]+|PATCH /crew/calendar/(?:events|pages)/[^/]+"
     r"|POST /crew/calendar/(?:file|pages/try)|PUT /crew/outputs/brand"
@@ -210,7 +211,7 @@ def may_send(method: str, path: str, kind: str, body: bytes) -> str:
 
 _WORD = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]|[^\W\u3040-\u30ff\u3400-\u9fff]+|[^\w\s]")
 #: Where one statement ends and the next begins.
-_PIECE = re.compile(r"\n|(?<=[.,;:!?])[ \t]|[\u3002\uff0c\uff1b\uff01\uff1f\u3001]")
+_PIECE = re.compile(r"\n|(?<=[.,;!?])[ \t]|[\u3002\uff0c\uff1b\uff01\uff1f\u3001]")
 #: A cover: the words before it (nearest first), after it (as far as the next cover), and the statement it stands in.
 Cover = tuple[list[str], list[str], tuple[str, int]]
 
@@ -224,15 +225,22 @@ def _around(text: str) -> list[Cover]:
     return [(before[::-1][:6], after[:6], line) for before, after, line in zip(parts[:-1], parts[1:], stated, strict=True)]
 
 
+def _name(word: str) -> bool:
+    """"1." says where a line stands and not what it is. "2026" and "1002" are names."""
+    return any(map(str.isalpha, word)) or len(word) > 2 and word.isdigit()
+
+
 def _alike(a: Cover, b: Cover) -> int:
-    """How sure it is that two covers are one: the same statement, else the same words next to them, counted outwards
-    until the first difference. A list number says where a line stands and not what it is, so only words count."""
-    score = 100 if a[2] == b[2] else 0
+    """How sure it is that two covers are one: the same statement, else the words their statements share, else the same
+    words next to them, counted outwards until the first difference."""
+    score = 1000 if a[2] == b[2] else 0
+    said, kept_ = ({w for w in _WORD.findall(x[2][0].replace(HIDDEN, " ")) if _name(w)} for x in (a, b))
+    score += 20 * len(said & kept_)
     for one, other in ((a[0], b[0]), (a[1], b[1])):
         for x, y in zip(one, other, strict=False):
             if x != y:
                 break
-            score += any(map(str.isalpha, x))
+            score += _name(x)
     return score
 
 
@@ -250,17 +258,23 @@ def _text(new: str, old: str, others: list[Cover]) -> str:
     picked: list[int] = []
     for i, here in enumerate(now):
         scores = [_alike(here, x) for x in was]
-        if len(now) == len(amounts):  # all of them are still there: in their order, unless the words say they moved
-            j = i
-            clear = max(scores) <= scores[j] and (scores[j] > 0 or len(set(amounts)) == 1)  # no word left to go by: not guessed
-        else:  # some were taken out: each that stays must be told apart by its words
-            j = max(range(len(was)), key=scores.__getitem__)
-            clear = scores[j] > 0 and scores.count(scores[j]) == 1 and (not picked or j > picked[-1])
-        if not clear or (not scores[j] and any(_alike(here, x) for x in others)):
+        best = [j for j, n in enumerate(scores) if n == max(scores)]
+        if len({amounts[j] for j in best}) == 1:  # one place, or places with the same amount
+            j = next((j for j in best if j not in picked), best[0])
+        elif scores[best[0]] >= 1000 and len(now) == len(amounts) and i in best:
+            j = i  # lines with the very same words, all still there: nobody can tell them apart, and their order stands
+        else:
+            raise HTTPException(422, UNCLEAR)
+        if j in picked or not scores[j] and (len(now) < len(amounts) and len(set(amounts)) > 1 or any(_alike(here, x) for x in others)):
             raise HTTPException(422, UNCLEAR)
         picked.append(j)
     first, *rest = new.split(HIDDEN)
-    return first + "".join(amounts[j] + part for j, part in zip(picked, rest, strict=True))
+    made = first + "".join(amounts[j] + part for j, part in zip(picked, rest, strict=True))
+    # What is kept must read, for the person who saves it, as what they sent. A letter typed against a cover would stop the
+    # amount behind it from being seen as one, and show it.
+    if _words(made) != new:
+        raise HTTPException(422, BESIDE)
+    return made
 
 
 def _back(new: Any, old: Any, others: list[Cover]) -> Any:

@@ -63,7 +63,6 @@ def test_one_taken_out_on_purpose_is_gone_and_the_other_stays(both: tuple[TestCl
 
 @pytest.mark.parametrize("sent", [
     f"Rent {H} a month.\nPower {H} a month.\nWater {H}.",  # one more
-    f"Power {H} a month.\nRent {H} a month.",  # moved
     f"Rent {H} a month.\nRent {H} a month.",  # one doubled over the other
     f"Gas {H}",  # one gone, and nothing says which
 ])  # fmt: skip
@@ -169,8 +168,79 @@ def test_a_person_with_money_writes_what_they_like(both: tuple[TestClient, TestC
     assert owner.get(url).json()["about"] == f"Now {H} {H}"
 
 
-def test_two_amounts_with_every_word_around_them_new_are_not_guessed() -> None:
-    old = "Deposit RM 500.00 paid, balance RM 9,000.00 open"
-    with pytest.raises(HTTPException):
-        access._text("Still to come [amount hidden] and received [amount hidden]", old, [])
-    assert access._text("Total [amount hidden]", "Owes RM 500.00", []) == "Total RM 500.00"
+
+def put_back(sent: str, old: str) -> str:
+    return access._text(sent, old, [])
+
+
+@pytest.mark.parametrize("old", ["Owes 77,431.19 now", "Owes RM 500 now", "Owes RM88k now", "Owes USD 9,000 now", "Fee: RM 1,200.00.", "欠款RM 500元"])
+@pytest.mark.parametrize("typed", ["v.", "ref-", "x", "1", "7,", "_", "A/", ".", "9"])
+@pytest.mark.parametrize("side", ["before", "after"])
+def test_nothing_typed_against_a_cover_shows_the_amount(old: str, typed: str, side: str) -> None:
+    """Whatever is accepted reads, for the one who saved it, as what they sent. So the amount behind it is still covered."""
+    shown = access._words(old)
+    assert H in shown
+    sent = shown.replace(H, typed + H if side == "before" else H + typed)
+    try:
+        kept = put_back(sent, old)
+    except HTTPException as no:
+        assert no.status_code == 422 and not any(c in no.detail for c in "0123456789")
+        return
+    assert access._words(kept) == sent
+
+
+def test_lines_that_change_places_take_their_amounts_with_them() -> None:
+    a, b = "2025: RM 111,000.00", "2026: RM 222,000.00"
+    assert put_back(f"2026: {H}\n2025: {H}", f"{a}\n{b}") == f"{b}\n{a}"
+    assert put_back(f"Balance {H}\nDeposit {H}", "Deposit RM 100.00\nBalance RM 900.00") == "Balance RM 900.00\nDeposit RM 100.00"
+    assert put_back(f"尾款 {H}\n定金 {H}", "定金 RM 100.00\n尾款 RM 900.00") == "尾款 RM 900.00\n定金 RM 100.00"
+    assert put_back(f"1002: {H}", "1001: RM 5,000.00\n1002: RM 9,000.00") == "1002: RM 9,000.00"
+
+
+def test_what_cannot_be_told_apart_is_refused_or_stays_in_order() -> None:
+    two = "Deposit RM 500.00 paid, balance RM 9,000.00 open"
+    for sent in (f"Still to come {H} and received {H}", f"One {H}", f"{H} {H} {H}"):
+        with pytest.raises(HTTPException):
+            put_back(sent, two)
+    assert put_back(f"Total {H}", "Owes RM 500.00") == "Total RM 500.00"
+    assert put_back(f"Paid {H}\nPaid {H}\nCall Monday", "Paid RM 1.00\nPaid RM 2.00") == "Paid RM 1.00\nPaid RM 2.00\nCall Monday"
+
+
+def test_any_mix_of_edits_keeps_or_refuses_and_never_shows_or_swaps() -> None:
+    import random
+
+    rnd = random.Random(7)
+    labels = ["Deposit", "Balance", "2025", "2026", "Invoice 1001", "Invoice 1002", "定金", "Baki", "Rent for May", "Rent for June"]
+    saved = 0
+    for _ in range(4000):
+        names = rnd.sample(labels, rnd.randrange(1, 5))
+        owed = {n: f"RM {rnd.randrange(1, 99_999):,}.{rnd.randrange(100):02d}" for n in names}
+        old = "\n".join(f"{n}: {m}" for n, m in owed.items())
+        lines = access._words(old).split("\n")
+        for _ in range(rnd.randrange(1, 4)):
+            at = rnd.randrange(len(lines))
+            do = rnd.randrange(6)
+            if do == 0:
+                rnd.shuffle(lines)
+            elif do == 1 and len(lines) > 1:
+                lines.pop(at)
+            elif do == 2:
+                lines.insert(at, "Call Monday 10 am")
+            elif do == 3:
+                lines[at] += rnd.choice([" (late)", " x", "x", "9", ".5"])
+            elif do == 4:
+                lines[at] = lines[at].replace(H, rnd.choice(["v.", "1", "about ", "RM"]) + H)
+            else:
+                lines[at] = lines[at].replace(": ", " ")
+        sent = "\n".join(lines)
+        try:
+            kept = put_back(sent, old)
+        except HTTPException:
+            continue
+        saved += 1
+        assert access._words(kept) == sent
+        for line in kept.split("\n"):
+            for n, m in owed.items():
+                if line.startswith((f"{n}:", f"{n} ")) and "RM" in line:
+                    assert m in line, (old, sent, kept)
+    assert saved > 1000, saved

@@ -70,7 +70,10 @@ def _what(file: str, table: str, column: str) -> str:
 
 
 #: A cell that holds JSON with the one person somewhere in it: a record as it was, a list of who comes, the cells of a row.
-_INSIDE = "typeof(\"{0}\") = 'text' AND substr(\"{0}\", 1, 1) IN ('{{', '[') AND instr(\"{0}\", '\"person\"')"
+_INSIDE = "typeof(\"{0}\") = 'text' AND substr(\"{0}\", 1, 1) IN ('{{', '[') AND (instr(\"{0}\", '\"person\"') OR instr(\"{0}\", '\"me\"'))"
+#: The columns that hold the program's own JSON. By name, since a title or a note may be anything a person types, "{" at its start too.
+_JSON = {"company.db": {"history"}, "tables.db": {"rows", "changes", "views", "suggestions"}, "calendar.db": {"events", "changes", "pages", "suggestions"}}
+_JSON_COLUMNS = frozenset({"before", "after", "body", "cells", "items", "people", "attendees"})
 #: Keys inside it that hold the id of a person. ``_NAMED_BY`` keys hold a name, unless their name stands beside them.
 _ID_KEYS = frozenset({"owner", "private_to", "person_id", "by_person", "by_id", "started_by", "star", "host", "who_id", "last_owner", "taken_by", "link_by"})
 _NAMED_BY = NAMES | {"person"}
@@ -86,7 +89,7 @@ def _inside(node: Any, pid: str, name: str, people: frozenset[str], records: boo
         return [_inside(v, pid, name, people, records, key, beside) for v in node]
     if not isinstance(node, str):
         return node
-    if node[:1] in ("{", "["):  # JSON kept inside JSON
+    if key in _JSON_COLUMNS and node[:1] in ("{", "["):  # the program's JSON kept inside JSON, and not a title that looks like it
         try:
             got = json.loads(node)
         except ValueError:
@@ -95,7 +98,9 @@ def _inside(node: Any, pid: str, name: str, people: frozenset[str], records: boo
         return node if made == got else json.dumps(made, ensure_ascii=False)
     if node != ALONE and not (records and node == "me" and key in _NAMED_BY | _ID_KEYS):
         return node
-    if key in _ID_KEYS and (not records or key != "owner"):
+    if records and key == "owner":  # a record is somebody's by name
+        return name
+    if key in _ID_KEYS:
         return pid
     if key in _NAMED_BY or key in people:
         return pid if beside else name
@@ -139,7 +144,7 @@ def _places(folder: Path, *, whole: bool = True) -> Iterator[tuple[Path, str, st
                     if what := _what(path.name, t, r[1]):
                         if whole or r[1] in _WHOSE:
                             have.append((t, r[1], what))
-                    elif whole and db.execute(f'SELECT 1 FROM "{t}" WHERE {_INSIDE.format(r[1])} LIMIT 1').fetchone():
+                    elif whole and t in _JSON.get(path.name, ()) and r[1] in _JSON_COLUMNS and db.execute(f'SELECT 1 FROM "{t}" WHERE {_INSIDE.format(r[1])} LIMIT 1').fetchone():
                         have.append((t, r[1], "inside"))
         for table, column, what in have:
             yield path, table, column, what
@@ -237,7 +242,7 @@ def unclaim(folder: Path) -> int:
             notes.row_factory = sqlite3.Row
             rows = [dict(r) for r in notes.execute("SELECT * FROM taken")]
         for r in rows:
-            if not _what(Path(r["db"]).name, r["tbl"], r["col"]) or not (folder / r["db"]).is_file():
+            if not (_what(Path(r["db"]).name, r["tbl"], r["col"]) or str(r.get("was") or "")[:1] in ("{", "[")) or not (folder / r["db"]).is_file():
                 continue
             with _open(folder / r["db"]) as db:
                 count += db.execute(
