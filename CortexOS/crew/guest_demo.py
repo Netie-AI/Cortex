@@ -75,14 +75,14 @@ _SHUT = (
 )  # fmt: skip
 _ONE = r"[^/]+"
 #: What a guest may change in a copy that is made up. Nothing that sends, uploads, deletes a record,
-#: writes in the room that every visitor reads, or sets the app up.
+#: or sets the app up. ``netie/room`` takes a line for the visitor's own chat only: see ``netie_routes.write``.
 TRIES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
     (method, re.compile("/crew/" + path))
     for method, path in (
         ("POST", "factory"),
         ("POST", "stock/moves"), ("POST", rf"stock/moves/{_ONE}/right"), ("POST", rf"stock/suggestions/{_ONE}"), ("POST", "stock/orders"), ("PATCH", rf"stock/orders/{_ONE}"),
         ("POST", rf"confirms/{_ONE}"), ("POST", rf"questions/{_ONE}/(?:answer|tell)"), ("POST", "check/said"), ("POST", rf"check/said/{_ONE}/back"),
-        ("POST", "netie/(?:threads|step)"), ("POST", rf"netie/cards/{_ONE}/answer"), ("POST", rf"spaces/{_ONE}/messages"),
+        ("POST", "netie/(?:threads|step|room)"), ("POST", rf"netie/cards/{_ONE}/answer"), ("POST", rf"spaces/{_ONE}/messages"),
         ("POST", rf"bots/{_ONE}/(?:seen|good|next/go)"), ("PUT", rf"bots/{_ONE}/next"), ("POST", rf"runs/{_ONE}/cancel"),
         ("POST", "jobs"), ("POST", rf"jobs/{_ONE}/(?:start|stop|accept|again|change)"), ("PUT", rf"jobs/{_ONE}/steps"), ("POST", rf"jobs/{_ONE}/steps/{_ONE}/(?:again|pass|pick|stop|tell)"),
         ("POST", "company/(?:tasks|deals|notes)"), ("PATCH", rf"company/(?:tasks|deals|notes)/{_ONE}"), ("POST", rf"company/history/{_ONE}/undo"),

@@ -317,7 +317,7 @@ def test_a_guest_of_a_made_up_copy_changes_the_number_and_says_yes(
         ("POST", "/crew/mail/send"), ("POST", "/crew/mail/accounts"), ("POST", "/crew/keys"), ("POST", "/crew/signin/links"), ("POST", "/crew/signin/password"), ("POST", "/crew/docs/files"),
         ("POST", "/crew/bots/x/files"), ("DELETE", "/crew/bots/x"), ("DELETE", "/crew/factory"), ("DELETE", "/crew/company/tasks/x"), ("POST", "/crew/web/research"), ("POST", "/crew/computer"),
         ("POST", "/crew/stock/bring"), ("DELETE", "/crew/stock/try"), ("PUT", "/crew/company/workspace"), ("POST", "/crew/stock/moves/../../keys"),
-        ("POST", "/crew/netie/room"), ("POST", "/crew/a-route-nobody-thought-of-yet"),
+        ("POST", "/crew/a-route-nobody-thought-of-yet"),
     ],
 )  # fmt: skip
 def test_a_guest_of_a_made_up_copy_is_refused_the_rest(
@@ -369,3 +369,22 @@ def test_a_guest_never_starts_over_a_warehouse_of_your_own(
             stock.current()._insert_item({"name": "Our own bolt", "code": "OB-1", "unit": "pcs"})
         assert visitor(app).post("/crew/signin/guest-demo").status_code == 200
         assert stock.current().made_up is False and stock.current().one("SELECT COUNT(*) AS n FROM items")["n"] == 1
+
+
+def test_a_guest_asks_netie_alone_and_writes_nothing_every_visitor_reads(
+    env: pytest.MonkeyPatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    _whole(monkeypatch, tmp_path)
+    app = make(tmp_path)
+    with TestClient(app):
+        owner_of(app)
+        guest, other = visitor(app), visitor(app)
+        for who in (guest, other):
+            assert who.post("/crew/signin/guest-demo").status_code == 200
+        room = guest.post("/crew/netie/room", json={"text": "Hello all of you"})
+        assert room.status_code == 403 and "Write to Netie" in room.text
+        thread = guest.get("/crew/netie/room?thread=me").json()["space_id"]
+        own = guest.post("/crew/netie/room", json={"text": "Can we deliver order 118?", "thread": thread})
+        assert own.status_code == 201, own.text
+        assert "order 118" in guest.get(f"/crew/netie/room?thread={thread}").text
+        assert other.get(f"/crew/netie/room?thread={thread}").status_code in {403, 404}
