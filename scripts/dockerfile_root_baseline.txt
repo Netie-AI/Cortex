@@ -1,0 +1,3 @@
+# Dockerfiles whose final stage still runs as root.
+# Shrink-only: a path that is now clean must be removed. A new offender
+# that is not listed here fails scripts/check_dockerfile_nonroot.py.
