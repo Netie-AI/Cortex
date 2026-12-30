@@ -80,7 +80,10 @@ _NAMED = (
     rf"|(?<![\w.-]){_NUMBER}[\s\u00a0]?(?:{_CODES}(?![A-Za-z])|ringgit|dollars?)"
 )
 _NAMED_AMOUNT = re.compile(_NAMED, re.IGNORECASE)
-_AMOUNT = re.compile(_NAMED + r"|(?<![\w.,-])(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d{2})(?![\d]|[.,]\d)", re.IGNORECASE)
+#: "17,013" is an amount wherever it stands, also in "Total17,013.19" and "-5,000". "12.50" is one only as a word of its own: "v2.10" is none
+_GROUPED = r"(?<!\d)(?<!\d[.,])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?!\d|[.,]\d)"
+_PLAIN = r"(?<![\w.,-])-?\d+\.\d{2}(?!\d|[.,]\d)"
+_AMOUNT = re.compile(rf"{_NAMED}|{_GROUPED}|{_PLAIN}", re.IGNORECASE)
 
 
 def _words(text: str, *, readings: bool = False) -> str:

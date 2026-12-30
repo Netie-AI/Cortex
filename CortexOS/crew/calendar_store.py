@@ -1015,7 +1015,8 @@ def _fold(line: str) -> str:
 
 
 def _safe(text: str) -> str:
-    text = "".join(c for c in text.replace("\r\n", "\n").replace("\r", "\n") if c == "\n" or c.isprintable())
+    # A sign that cannot be printed becomes a space. Left out, "Total" and "17,013" become one word, and that is no amount to anybody
+    text = "".join(c if c == "\n" or c.isprintable() else " " for c in text.replace("\r\n", "\n").replace("\r", "\n"))
     return text.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
 
 

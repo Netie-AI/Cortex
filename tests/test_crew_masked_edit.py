@@ -244,3 +244,28 @@ def test_any_mix_of_edits_keeps_or_refuses_and_never_shows_or_swaps() -> None:
                 if line.startswith((f"{n}:", f"{n} ")) and "RM" in line:
                     assert m in line, (old, sent, kept)
     assert saved > 1000, saved
+
+
+@pytest.mark.parametrize("sign", ["\u00a0", "\u200b", "\u00ad", "\u2060", "\u202f", "\u200e", "\ufeff", "\t"])
+def test_a_calendar_file_covers_what_the_page_covers(both: tuple[TestClient, TestClient], sign: str) -> None:
+    owner, mei = both
+    text = f"Total{sign}17,013.19{sign}due, v{sign}88,888.88"
+    made = owner.post("/crew/calendar/events", json={"title": text, "place": text, "note": text, "start": "2027-03-01T09:00", "end": "2027-03-01T10:00"})
+    assert made.status_code == 201, made.text
+    event = made.json().get("event", made.json())["id"]
+    for url in (f"/crew/calendar/events/{event}/file.ics", "/crew/calendar/all.ics"):
+        got = mei.get(url)
+        assert got.status_code == 200, (url, got.text)
+        plain = got.text.replace("\r\n ", "").replace("\\", "")
+        assert "17,013" not in plain and "88,888" not in plain and H in plain, (url, plain)
+        assert "17,013.19" in owner.get(url).text.replace("\r\n ", "").replace("\\", "")
+
+
+@pytest.mark.parametrize("text", ["Total17,013.19", "v.77,431.19", "Balance -5,000.00", "Balance -500.00", "ref-9,000", "共17,013元", "(1,250)"])
+def test_an_amount_is_seen_against_a_word_and_after_a_minus(text: str) -> None:
+    assert not any(c.isdigit() for c in access._words(text)), access._words(text)
+
+
+@pytest.mark.parametrize("text", ["version v2.10", "2026-12-31", "Unit 12.5", "10.0.0.12", "tel 03-1234 5678", "A-1002", "12 pcs", "08:30"])
+def test_what_is_no_amount_stays(text: str) -> None:
+    assert access._words(text) == text
