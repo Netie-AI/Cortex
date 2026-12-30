@@ -221,7 +221,7 @@ def _around(text: str) -> list[Cover]:
         same = " ".join(piece.lower().split()).rstrip(".,;:!?")
         stated += [(same, n) for n in range(piece.count(HIDDEN))]
     parts = [_WORD.findall(part.lower()) for part in text.split(HIDDEN)]
-    return [(before[::-1][:6], after[:6], line) for before, after, line in zip(parts, parts[1:], stated)]
+    return [(before[::-1][:6], after[:6], line) for before, after, line in zip(parts[:-1], parts[1:], stated, strict=True)]
 
 
 def _alike(a: Cover, b: Cover) -> int:
@@ -229,7 +229,7 @@ def _alike(a: Cover, b: Cover) -> int:
     until the first difference. A list number says where a line stands and not what it is, so only words count."""
     score = 100 if a[2] == b[2] else 0
     for one, other in ((a[0], b[0]), (a[1], b[1])):
-        for x, y in zip(one, other):
+        for x, y in zip(one, other, strict=False):
             if x != y:
                 break
             score += any(map(str.isalpha, x))
@@ -260,7 +260,7 @@ def _text(new: str, old: str, others: list[Cover]) -> str:
             raise HTTPException(422, UNCLEAR)
         picked.append(j)
     first, *rest = new.split(HIDDEN)
-    return first + "".join(amounts[j] + part for j, part in zip(picked, rest))
+    return first + "".join(amounts[j] + part for j, part in zip(picked, rest, strict=True))
 
 
 def _back(new: Any, old: Any, others: list[Cover]) -> Any:

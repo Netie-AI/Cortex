@@ -39,8 +39,16 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
+from CortexOS.crew import (
+    access,
+    outputs_deck,
+    outputs_forecast,
+    secret_mask,
+    signin,
+    sqlite_columns,
+    trail,
+)
 from CortexOS.crew import day as company_day
-from CortexOS.crew import access, outputs_deck, outputs_forecast, secret_mask, signin, sqlite_columns, trail
 from CortexOS.crew.outputs_figures import (
     Figure,
     OutputError,

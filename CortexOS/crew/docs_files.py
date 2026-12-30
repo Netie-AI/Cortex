@@ -19,7 +19,16 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from CortexOS.crew import activity, before_signin, docs_find, docs_read, find_index, gather, outputs, secret_mask
+from CortexOS.crew import (
+    activity,
+    before_signin,
+    docs_find,
+    docs_read,
+    find_index,
+    gather,
+    outputs,
+    secret_mask,
+)
 from CortexOS.crew.docs_store import DocsStore
 from CortexOS.crew.docs_text import DocError
 

@@ -21,6 +21,7 @@ import sqlite3
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -182,7 +183,7 @@ def claim(folder: Path, person_id: str, name: str) -> dict[str, int]:
         if not rows:
             continue
         new = {"id": lambda _was: person_id, "name": lambda _was: name, "marks": lambda was: was.replace(f"|{ALONE}|", f"|{person_id}|"),
-               "inside": lambda was: _rewritten(was, person_id, name, people, path, column)}[what]
+               "inside": partial(_rewritten, pid=person_id, name=name, people=people, path=path, column=column)}[what]
         rows = [(r, was) for r, was in rows if new(was) != was]
         # Noted first: a stop between the two lines leaves a note that undoes nothing, never a change with none.
         with _open(folder / NOTES) as notes:
