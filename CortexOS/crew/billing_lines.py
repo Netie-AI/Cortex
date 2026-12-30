@@ -221,6 +221,20 @@ def find_role(desc: str, roles: Iterable[str], site: str = "") -> tuple[str, str
     ) > 1 else f"The other papers have only {roles[0]} at this building." if roles else ""
 
 
+_GRADE = re.compile(
+    r"(?i)\b(supervisors?|penyelia|relief|reliever|ganti|gantian|leaders?|ketua|heads?|chief|senior|kanan|armed|bersenjata|k9|escort|driver|o\.?t|overtime|lebih masa)\b"
+)
+
+
+def role_first(text: str, roles: Iterable[str]) -> str:
+    """"Day Guard, extra for open day 19 Nov" in the column of the service begins with a service that is known: that one is meant.
+    "Guard, supervisor" is another."""
+    first, _, rest = re.sub(r"\s+(?:for|at|on|in|bagi|untuk|di)\s+|\s[-\u2013]\s|[,;:(\n]", "\0", text, count=1).partition("\0")
+    if not rest or _GRADE.search(rest):
+        return ""
+    return next((r for r in roles if words(r) == words(first)), "")
+
+
 def shift_said(text: str) -> str:
     """D, N, or nothing when neither or both are named."""
     said = set(stems(text)) & {"day", "night"}
@@ -284,6 +298,13 @@ class Placed:
                     site, why = found.get(said) or found.setdefault(
                         said, find_site(said, sites, key)
                     )
+                    for more in (r.get("section", ""), r.get("above_site", "")):
+                        if more and not site and not why:  # a title over some lines, or the building named above the table
+                            site, why = found.get(more) or found.setdefault(
+                                more, find_site(more, sites, key)
+                            )
+                    if r.get("above_site") and not site and not why:
+                        site = " ".join(r["above_site"].split())
                     its = theirs.get(key(r.get("client", "")), set())
                     if (
                         not site
@@ -309,6 +330,10 @@ class Placed:
             out = []
             for r in self.data[kind]:
                 known = agreed.get(r["site"]) or seen.get(r["site"]) or []
+                if r.get("one_column") and not known:
+                    r = {**r, "role": " ".join(r["desc"].split())}
+                if r.get("worded") and r["role"] not in known:
+                    r = {**r, "role": role_first(r["role"], known) or r["role"]}
                 if r.get("role", "").strip() or not known:
                     out.append(r)
                     continue
