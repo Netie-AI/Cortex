@@ -225,3 +225,35 @@ def test_a_manager_who_pays_with_headings_the_app_does_not_know(app: Joined, bro
     assert "Additional manpower as requested" in page.inner_text(".bc-cannot")
     fits(page, wide)
     assert len(got.wrong) == 2 and all("422" in w for w in got.wrong), "the two questions above, and nothing else"
+
+
+@pytest.mark.parametrize("wide", [1280, 390])
+def test_a_bill_without_a_date_is_a_question_and_rows_that_cannot_be_read_are_shown(app: Joined, browser: Any, tmp_path: Path, wide: int) -> None:  # noqa: F811
+    days = [f"{d}/11/2026,Ali,Main Gate,Day Guard," + ("07:00,19:00" if d > 2 else "soon,19:00") for d in range(1, 31)]
+    papers = {
+        "roster.csv": ["Work date,Staff name,Premises,Role,Time in,Time out", *days],
+        "prices.csv": ["Site,Role,Price RM,Unit", "Main Gate,Day Guard,118,per shift"],
+        "bill.csv": ["Invoice No,Site,Role,Qty,Rate,Amount", "G-1,Main Gate,Day Guard,28,125,3500"],
+    }
+    for name, lines in papers.items():
+        (tmp_path / name).write_text("\n".join(lines), encoding="utf-8")
+    got = Seen(app, browser, app.owner, wide)
+    page = got.go("#/billing", ".bc-drop")
+    page.set_input_files("#bcPick", [str(tmp_path / name) for name in papers])
+    page.wait_for_selector("text=Is this what your files mean?", timeout=60000)
+    assert "2 of 30 rows could not be read." in page.inner_text("[data-unread]") and "Time in is not a time" in page.inner_text("[data-unread]")
+    fits(page, wide)
+    page.screenshot(path=str(tmp_path / f"ask{wide}.png"), full_page=True)
+    page.select_option("#bcSide", "pay")
+    page.click("text=Check the month")
+    page.wait_for_selector("[data-no-date]", timeout=60000)
+    asked = page.locator("[data-no-date]")
+    assert "1 bill line in bill.csv" in asked.inner_text() and "We took it as November 2026" in asked.inner_text()
+    assert "billed at RM 125" in page.inner_text(".bc-list")
+    fits(page, wide)
+    page.screenshot(path=str(tmp_path / f"answer{wide}.png"), full_page=True)
+    asked.get_by_text("Another month").click()
+    page.wait_for_selector("[data-no-date] >> text=were not compared")
+    assert "Nothing is wrong" not in page.inner_text("[data-headline]") and "billed at RM 125" not in page.inner_text("#page")
+    assert page.locator("[data-no-date] [aria-pressed=true]").inner_text() == "Another month"
+    assert got.wrong == []

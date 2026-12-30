@@ -87,9 +87,10 @@ def build_billing_router(crew: CrewApp, both: tuple[billing.Book, billing.Book] 
                 raise HTTPException(413, "This file is too large. Send one month at a time.")
         with _plain():
             yours, made = pair()
-            if made.any:  # your own file ends the trial
+            got = await run_in_threadpool(yours.add_file, name, bytes(raw))
+            if made.any:  # your own file ends the trial, and a file that is refused changes nothing
                 made.clear()
-            return await run_in_threadpool(yours.add_file, name, bytes(raw))
+            return got
 
     @router.delete("/files/{fid}")
     def remove(fid: int, who: Person = Depends(_writer)) -> dict[str, Any]:
@@ -173,6 +174,11 @@ def build_billing_router(crew: CrewApp, both: tuple[billing.Book, billing.Book] 
             keys = body.get("keys", [])
             if not isinstance(keys, list) or not all(isinstance(k, str) for k in keys) or not all(isinstance(body.get(k, ""), str) for k in ("basis", "deduct", "leave", "days", "side")):
                 raise BillingError("That could not be read.")
+            undated = body.get("undated", {})
+            if not isinstance(undated, dict) or not all(isinstance(v, str) for v in undated.values()):
+                raise BillingError("That could not be read.")
+            if undated:
+                b.set_undated(undated)
             if "basis" in body:
                 b.set_basis(keys, body["basis"])
             if "side" in body:
