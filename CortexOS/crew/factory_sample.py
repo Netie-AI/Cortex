@@ -65,3 +65,9 @@ def fill(store: stock.Stock) -> None:
             key = f"o{n:010x}"
             db.execute("INSERT INTO orders (id, n, way, party, due, note, at, who) VALUES (?, ?, ?, ?, ?, ?, ?, 'Aina')", (key, n, way, party, (today + timedelta(days=days)).isoformat(), note, datetime.combine(today - timedelta(days=2), time(11, 0), zone).isoformat()))
             store._lines(key, [{"item": ids[c], "qty": q} for c, q in lines.items()])
+
+    # Not inside the change above: a suggestion is tried on the shelves as they stand. One tub is too little for a day, so there is a number to put right.
+    compound = store.one("SELECT h.place, h.lot FROM held h JOIN lots l ON l.id = h.lot WHERE l.item = ? AND h.qty > 0", (ids["RUB-NR60"],))
+    assert compound is not None
+    store.suggest("moves", [{"kind": "moved", "lot": compound["lot"], "from": compound["place"], "to": dock, "qty": 40}],
+                  "The presses need rubber compound NR 60 tomorrow. One tub holds 40 kg. A day uses about 64 kg, so look at the number", "helper:Stock Keeper")  # fmt: skip

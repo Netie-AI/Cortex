@@ -3,7 +3,7 @@
 
    Shelves.picture(el, json, {colour})   a read-only picture of what stock.picture() gives. For any page, also one without Netie
    Shelves.mount(el, {press, hover, moved, flat, look})   the same as a part of a page; gives a view:
-     view.data({places, boxes, sides})     places: [code, building, aisle, bay, level, spot, "rack"|"floor"], boxes: [place, share of a full spot, seed]
+     view.data({places, boxes, sides})     places: [code, building, aisle, bay, level, spot, "rack"|"floor"], boxes: [place, share of a full spot, seed, lot]. A lot that comes to another place is seen to be carried there
      view.paint(tones, soft)               the name of a tone for each box, see TONES
      view.light(boxes, places)             lights these and lets the rest go quiet; null for all as usual
      view.names([{box | place, text}])     names over boxes. Those that would lie on one another wait until there is room
@@ -229,10 +229,22 @@ void main() {}`;
       this.idF = gl.createFramebuffer(); this.idC = gl.createRenderbuffer(); this.idD = gl.createRenderbuffer(); this.idSize = ""; this.textT = gl.createTexture();
     }
 
-    data(d) { const first = !this.D.places.length; this.D = d; this.L = layout(d); this.tones = d.boxes.map(() => "card"); this.lit = null; this.upload(); if (first && d.places.length) { this.fresh = true; this.fly("whole", true); } this.ask(); }
+    data(d) { const first = !this.D.places.length, was = this.D, before = this.L; this.D = d; this.L = layout(d); this.tones = d.boxes.map(() => "card"); this.lit = null; this.carry = null; this.upload(); if (!first && !calm()) this.bring(was, before); if (first && d.places.length) { this.fresh = true; this.fly("whole", true); } this.ask(); }
+    /* What was just moved is carried over: it lifts off its old spot, crosses and is set down on the new one. Only for a lot that stands somewhere
+       it did not stand before, and only for a few at a time: a whole new list is simply there. */
+    bring(was, before) {
+      const at = new Map(), by = new Map(); for (const b of was.boxes) if (b[3]) at.set(b[3], [...(at.get(b[3]) || []), b[0]]);
+      this.D.boxes.forEach((b, i) => { const from = at.get(b[3]), s = from && !from.includes(b[0]) && before.spots[from[0]], e = this.L.spots[b[0]]; if (s && e) by.set(i, [s.x - e.x, s.y - e.y, s.z - e.z]); });
+      if (by.size && by.size <= 12) this.carry = { by, at: performance.now(), for: 1500 };
+    }
+    carried(now) {
+      const gl = this.gl, c = this.carry, k = clamp((now - c.at) / c.for, 0, 1), f = this.boxes, up = clamp(k / .28, 0, 1), over = clamp((k - .16) / .62, 0, 1), down = clamp((k - .7) / .3, 0, 1), ease = (x) => x * x * (3 - 2 * x), go = 1 - ease(over);
+      this.L.blocks.forEach((b, i) => { const d = c.by.get(b[0]); if (!d) return; const high = Math.max(d[1], 0) + 1.7; f[i * 11] = b[1] + d[0] * go; f[i * 11 + 1] = b[2] + (k >= 1 ? 0 : k < .5 ? mix(d[1], high, ease(up)) : high * (1 - ease(down))); f[i * 11 + 2] = b[3] + d[2] * go; });
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.B.box); gl.bufferSubData(gl.ARRAY_BUFFER, 0, f); this.shadeOld = this.idOld = true; if (k >= 1) this.carry = null;
+    }
     upload() {
       const gl = this.gl, L = this.L, put = (b, data) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); };
-      const f = new Float32Array(L.blocks.length * 11); L.blocks.forEach((b, i) => f.set([b[1], b[2], b[3], b[0], b[4], b[5], b[6], b[10] % 1000, b[7], b[8], b[9]], i * 11)); put(this.B.box, f); this.nBox = L.blocks.length; this.toneData = new Uint8Array(this.nBox * 8); this.tint(true);
+      const f = new Float32Array(L.blocks.length * 11); L.blocks.forEach((b, i) => f.set([b[1], b[2], b[3], b[0], b[4], b[5], b[6], b[10] % 1000, b[7], b[8], b[9]], i * 11)); put(this.B.box, f); this.boxes = f; this.nBox = L.blocks.length; this.toneData = new Uint8Array(this.nBox * 8); this.tint(true);
       const st = [...L.sticks.flat(), ...L.plates.flatMap(([x0, z0, x1, z1, w]) => [x0, .004, z0, x1, .004, z1, w, .006, 3])]; put(this.B.stick, new Float32Array(st)); this.nStick = st.length / 9; this.nSteel = L.sticks.length;
       put(this.B.pallet, new Float32Array(L.pallets.flat())); this.nPallet = L.pallets.length; put(this.B.floor, new Float32Array(L.floors.flat())); this.nFloor = L.floors.length;
       const e = []; L.spots.forEach((s, i) => { if (s) e.push(s.x, s.y + .03, s.z, this.D.boxes.length + i, s.d, .06, s.floor ? s.w : s.w - .1, 0, 1, 1, 1); }); if (L.spots.some((s) => s?.floor)) for (let k = 0; k < e.length; k += 11) { const s = L.spots[e[k + 3] - this.D.boxes.length]; if (s.floor) { e[k + 4] = s.w; e[k + 6] = s.d; } } put(this.B.empty, new Float32Array(e)); this.nEmpty = e.length / 11;
@@ -350,7 +362,7 @@ void main() {}`;
         if (!this.hold && (Math.abs(this.v.yaw) > .02 || Math.abs(this.v.pitch) > .02)) { g.yaw += this.v.yaw * dt; g.pitch = clamp(g.pitch + this.v.pitch * dt, this.walkIn ? -.9 : .06, this.walkIn ? .9 : PI / 2 - .02); const d = Math.exp(-4.5 * dt); this.v.yaw *= d; this.v.pitch *= d; going = true; }
         const k = calm() ? 1 : 1 - Math.exp(-16 * dt); let far = 0; for (const p of ["x", "y", "z", "yaw", "pitch", "fov"]) { const d = g[p] - c[p]; c[p] += d * k; far = Math.max(far, Math.abs(d) / (p[0] === "y" || p[0] === "p" || p[0] === "f" ? 1 : Math.max(1, c.dist * .3))); } const d = Math.log(g.dist / c.dist); c.dist *= Math.exp(d * k); far = Math.max(far, Math.abs(d)); if (far > .0004) going = true; else Object.assign(c, g);
       }
-      const moving = going; if (this.mix < 1) { this.mix = Math.min(1, this.mix + dt / .24); going = true; } if (this.quiet !== this.quietTo) { const s = dt / .28; this.quiet = Math.abs(this.quietTo - this.quiet) < s ? this.quietTo : this.quiet + Math.sign(this.quietTo - this.quiet) * s; going = true; }
+      const moving = going; if (this.carry) { this.carried(cpu); going = true; } if (this.mix < 1) { this.mix = Math.min(1, this.mix + dt / .24); going = true; } if (this.quiet !== this.quietTo) { const s = dt / .28; this.quiet = Math.abs(this.quietTo - this.quiet) < s ? this.quietTo : this.quiet + Math.sign(this.quietTo - this.quiet) * s; going = true; }
       this.busy = moving; if (moving) this.idOld = true;
       /* a slow computer gets a coarser picture while it moves, and the sharp one as soon as it stands still */
       if (moving && gap < 4000 && gap !== 16) { this.gaps.push(gap); if (this.gaps.length > 14 || (gap > 120 && this.gaps.length > 2)) { const avg = this.gaps.reduce((a, b) => a + b) / this.gaps.length; if (avg > 30 && this.scale > .35) this.scale = Math.max(.35, this.scale * (avg > 120 ? .5 : .8)); this.gaps = []; } } const scale = moving ? this.scale : 1;

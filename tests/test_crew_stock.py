@@ -549,6 +549,34 @@ def test_a_helper_can_only_suggest(store: Stock) -> None:
     assert not any("try-" in r["job"] for r in store.all("SELECT job FROM moves"))
 
 
+def test_a_person_changes_how_many_before_the_yes(store: Stock) -> None:
+    w = W(store)
+    lot = w.bring("A-01-1-1", 100)
+    move = {"kind": "moved", "lot": lot, "from": w.p["A-01-1-1"], "to": w.p["Dock"], "qty": 40}
+
+    def waiting() -> int:
+        stock.run_tool("stock_suggest", {"why": "For tomorrow", "moves": [dict(move)]}, "Stock Helper")
+        return store.suggestions()[-1]["id"]
+
+    n = waiting()
+    for bad, said in (([], "one number for each"), ([1, 2], "one number for each"), ("68", "one number for each"), ([0], "more than nothing"), ([-3], "more than nothing"), (["many"], "not a number"), ([None], "missing"), ([True], "missing"), ([400], "Only 100")):
+        with pytest.raises(StockError, match=said):
+            store.answer(n, True, BEN, bad)
+    with pytest.raises(StockError, match="goes with a yes"):
+        store.answer(n, False, BEN, [68])
+    assert w.there("A-01-1-1", lot) == 100 and store.suggestions()  # nothing moved, and it still waits
+    store.answer(n, True, BEN, [68])
+    assert (w.there("A-01-1-1", lot), w.there("Dock", lot)) == (32, 68)
+    assert store.moves()["moves"][0]["who"] == BEN
+    store.answer(waiting_small := _suggest_one(store, {**move, "qty": 5}), True, BEN)  # without a number it is what the helper wrote
+    assert waiting_small and w.there("Dock", lot) == 73
+
+
+def _suggest_one(store: Stock, move: dict[str, object]) -> int:
+    assert "Suggested" in stock.run_tool("stock_suggest", {"why": "A little more", "moves": [move]}, "Stock Helper")
+    return int(store.suggestions()[-1]["id"])
+
+
 def test_no_tool_writes_or_ships_stock() -> None:
     assert set(stock.TOOL_NAMES) == {"stock_find", "stock_read", "stock_suggest"}
     tree = ast.parse(Path(stock.__file__).read_text(encoding="utf-8"))

@@ -60,11 +60,13 @@
   function ways(me) {
     const sso = (me && me.sso) || [], guest = !!(me && me.guest_demo);
     if (!sso.length && !guest) return [];
-    const goGuest = btn("Try Guest Demo", async () => { await api("/guest-demo", "POST"); into(); }, "btn--main");
+    const goGuest = btn(me?.made_up ? "Open the demo" : "Try Guest Demo", async () => { await api("/guest-demo", "POST"); into(); }, "btn--main");
     const goSso = sso.map((p) => h("a", { class: "btn", href: "/crew/signin/sso/" + p.id }, "Continue with " + p.label));
     return h("div", { class: "ways" }, guest && goGuest, ...goSso);
   }
-  const enter = (note, me) => door("Sign in", note || "", ways(me), form([field("email", "Email", { type: "email", autocomplete: "username" }), secret("password", "Password")], "Sign in", async (v) => { try { await api("/enter", "POST", v); } catch (e) { if (e.need === "code") return secondStep(v); throw e; } into(); }), h("details", {}, h("summary", {}, "I cannot sign in"), h("p", { class: "mute" }, "Ask an owner of this Crew for a new password link. An owner who is locked out can make one on the computer where Netie Crew runs:"), h("p", {}, h("code", {}, "python -m CortexOS.crew.signin owner-link"))));
+  /* A copy that holds only a made-up company: its door says so, and the password is for whoever keeps it. */
+  const enter = (note, me) => me?.made_up && !note ? door("Tanjung Rubber Parts", "A made-up factory, with a crew of AI helpers at work in it. Look around, change things, say yes or no. No account is needed, and it starts fresh for the next visitor.", ways(me), h("details", {}, h("summary", {}, "I look after this demo"), signIn())) : door("Sign in", note || "", ways(me), signIn(), h("details", {}, h("summary", {}, "I cannot sign in"), h("p", { class: "mute" }, "Ask an owner of this Crew for a new password link. An owner who is locked out can make one on the computer where Netie Crew runs:"), h("p", {}, h("code", {}, "python -m CortexOS.crew.signin owner-link"))));
+  const signIn = () => form([field("email", "Email", { type: "email", autocomplete: "username" }), secret("password", "Password")], "Sign in", async (v) => { try { await api("/enter", "POST", v); } catch (e) { if (e.need === "code") return secondStep(v); throw e; } into(); });
   async function join(token) {
     history.replaceState(null, "", "/signin");   /* so the link does not stay in the address bar */
     let link; try { link = await api("/link", "POST", { token }); } catch (e) { return door("This link does not work", e.status === 404 ? "A link works once, for a limited time. Ask for a new one." : e.message, h("p", {}, h("a", { href: "/signin", class: "back" }, "Go to sign in"))); }

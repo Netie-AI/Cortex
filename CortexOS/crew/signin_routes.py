@@ -98,6 +98,7 @@ def build_signin_router(store: signin.SigninStore) -> APIRouter:
             "person": who,
             "sso": sso_oidc.listed(),
             "guest_demo": guest_demo.enabled(),
+            "made_up": guest_demo.whole(),
         }
 
     @router.get("/names")

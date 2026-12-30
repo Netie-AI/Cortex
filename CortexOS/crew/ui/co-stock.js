@@ -282,7 +282,7 @@
     drop() { this.sleep(); }
     swap() { const flat = this.view.kind !== "flat"; try { localStorage.setItem("netie-stock-flat", flat ? "1" : "0"); } catch { /* it is asked again next time */ } this.view.destroy(); this.view = null; this.wake(); }
     feed() {
-      const shape = JSON.stringify([D.epoch, D.sides, D.places, D.boxes.map((b) => [b.place, b.lot, b.qty]), D.ids.map((i) => D.items[i].fills)]); if (this.shape !== shape || !this.view.fed) { this.shape = shape; this.view.fed = true; this.view.data({ places: D.places.map((p) => p.slice(1)), boxes: D.boxes.map((b) => { const it = item(b.item); return [D.spots.get(b.place).i, it.fills ? b.qty / it.fills : 1, seedOf(b.item)]; }), sides: D.sides }); this.view.paint(D.boxes.map((b) => toneOf(this.mode, b)), false); }
+      const shape = JSON.stringify([D.epoch, D.sides, D.places, D.boxes.map((b) => [b.place, b.lot, b.qty]), D.ids.map((i) => D.items[i].fills)]); if (this.shape !== shape || !this.view.fed) { this.shape = shape; this.view.fed = true; this.view.data({ places: D.places.map((p) => p.slice(1)), boxes: D.boxes.map((b) => { const it = item(b.item); return [D.spots.get(b.place).i, it.fills ? b.qty / it.fills : 1, seedOf(b.item), b.lot]; }), sides: D.sides }); this.view.paint(D.boxes.map((b) => toneOf(this.mode, b)), false); }
       this.setMode(this.mode, true); this.shine(); this.mark(); this.machines();
     }
     /* Machines that a person said stand here (co-machines.js). A press shows the place, a second press opens the machine. */
@@ -399,9 +399,35 @@
     const line = [m.kind === "counted" ? `Counted ${num(m.said)}` : DID[m.kind], ways, m.kind === "counted" && (m.said === m.was ? "as the list said" : `where the list said ${num(m.was)}`), m.party && "for " + m.party].filter(Boolean).join(" "), when = `${under.at || under.item ? nice(Co.iso(at)) + " " : ""}${Co.clock(at)}`;
     return h("div", { class: "stk-move" + (m.fixed_by ? " is-fixed" : "") }, h("time", { datetime: m.at }, when), h("div", {}, !under.item && h("b", {}, m.name), h("span", {}, line + (under.item || !m.name ? "" : ""), m.fixed_by && h("em", {}, " Put right later")), h("small", {}, story(who, m.why))), h("strong", { class: "num" }, m.qty ? sign + much(it, m.qty) : "same"), D.can_change && !m.fixed_by && m.kind !== "put right" && m.qty > 0 ? h("button", { type: "button", class: "btn btn--quiet btn--small", title: "Write a move that goes the other way", onclick: () => Co.act(async () => { const got = await api(`/stock/moves/${m.seq}/right`, { json: { key: code() } }); await poll(true); Co.said("Put right by another move" + (got.notes?.length ? ". " + got.notes[0] : "")); if (live && live.tab) live.draw(); }) }, "Put right") : h("span"));
   }
-  function suggestion(s) {
-    const says = s.kind === "order" ? `${s.body.way === "in" ? "Coming from" : "Order of"} ${s.body.party}: ${(s.body.lines || []).map((l) => `${num(l.qty)} ${item(l.item).name}`).join(", ")}` : s.body.map((m) => { const b = m.lot && D.boxes.find((x) => x.lot === m.lot), n = item(m.item || b?.item).name, p = (id) => D.spots.get(id)?.code || "a place"; return m.kind === "counted" ? `Count ${n} at ${p(m.place)}: ${num(m.qty)}` : `${DID[m.kind]}: ${num(m.qty)} ${n}${m.from ? " from " + p(m.from) : ""}${m.to ? " to " + p(m.to) : ""}`; }).join(". ");
-    const answer = (yes) => Co.act(async () => { const got = await api("/stock/suggestions/" + s.id, { json: { yes } }); if (yes) done(got, "Written down"); else { await poll(true); Co.said("Left as it was"); } }); return h("div", { class: "stk-sug__i" }, h("p", {}, h("b", {}, says)), h("p", { class: "mute" }, `${Co.who(s.who)}: ${s.why}`), D.can_change && h("div", { class: "acts" }, btn("Yes, write it down", () => answer(true), { class: "btn--small btn--main" }), btn("No", () => answer(false), { class: "btn--small" })));
+  /* What a helper wrote down for a yes. How many is the person's to change: the button always says what will happen. */
+  const DO = { moved: "Move", "put away": "Put away", picked: "Pick", received: "Take in", "written off": "Write off", damaged: "Set aside" };
+  function suggestion(s, then) {
+    const order = s.kind === "order", lines = order ? s.body.lines || [] : s.body, may = D.can_change;
+    const all = lines.map((m) => {
+      const b = m.lot && D.boxes.find((x) => x.lot === m.lot), it = item(m.item || b?.item), p = (id) => D.spots.get(id)?.code || "a place", was = Number(m.qty), there = !order && m.from ? D.spots.get(m.from)?.on.find((x) => x.lot === m.lot)?.qty : null;
+      return { m, it, was, now: was, most: there ?? Infinity, says: order ? it.name : m.kind === "counted" ? `Count ${it.name} at ${p(m.place)}` : `${DO[m.kind] || DID[m.kind]} ${it.name}`, way: order || m.kind === "counted" ? null : [m.from && p(m.from), m.to && p(m.to)].filter(Boolean) };
+    });
+    const step = (l) => l.was >= 1000 ? 100 : l.was >= 100 ? 10 : l.was >= 20 ? 4 : 1, changed = () => all.some((l) => l.now !== l.was), bad = () => all.some((l) => !(l.now > 0 || l.now === 0 && l.m.kind === "counted") || l.now > l.most);
+    const yes = btn("", () => answer(true), { class: "btn--small btn--main" }), note = h("p", { class: "stk-sug__n mute", role: "status" });
+    const tell = () => {
+      const one = all.length === 1 && all[0]; yes.disabled = bad();
+      yes.textContent = one && !order && one.m.kind !== "counted" && !bad() ? `Yes, ${(DO[one.m.kind] || "Write down").toLowerCase()} ${much(one.it, one.now)}` : "Yes, write it down";
+      const over = all.find((l) => l.now > l.most); note.textContent = over ? `Only ${much(over.it, over.most)} there.` : changed() ? `You changed ${all.filter((l) => l.now !== l.was).map((l) => `${num(l.was)} to ${Number.isFinite(l.now) ? num(l.now) : "nothing"}`).join(", ")}.` : "";
+    };
+    const count = (l) => {
+      const q = text(String(l.was), { inputmode: "decimal", class: "input stk-n", "aria-label": `How many, ${l.it.name}`, oninput: () => { l.now = q.value.trim() === "" ? NaN : Number(q.value.replace(/,/g, "")); tell(); } });
+      const by = (d) => () => { const n = Math.max(l.m.kind === "counted" ? 0 : 1, Math.min(l.most, (Number.isFinite(l.now) ? l.now : l.was) + d * step(l))); l.now = n; q.value = String(n); q.classList.remove("is-up", "is-down"); void q.offsetWidth; q.classList.add(d > 0 ? "is-up" : "is-down"); tell(); };
+      return h("span", { class: "stk-count" }, h("button", { type: "button", class: "icon", "aria-label": `Less, ${l.it.name}`, onclick: by(-1) }, icon("minus")), q, h("button", { type: "button", class: "icon", "aria-label": `More, ${l.it.name}`, onclick: by(1) }, icon("plus")), l.it.unit && h("span", { class: "mute" }, l.it.unit));
+    };
+    const box = h("div", { class: "stk-sug__i" }, order && h("p", {}, h("b", {}, `${s.body.way === "in" ? "Coming from" : "Order of"} ${s.body.party}`)),
+      all.map((l) => h("div", { class: "stk-sug__l" }, h("p", {}, h("b", {}, l.says), l.way?.length > 0 && h("small", { class: "stk-sug__w" }, l.way.length === 2 ? [l.way[0], icon("chev"), h("span", { class: "sr" }, " to "), l.way[1]] : (l.m.from ? "from " : "to ") + l.way[0])), may ? count(l) : h("span", {}, much(l.it, l.was)))),
+      h("p", { class: "mute" }, `${Co.who(s.who)}: ${s.why}`), may && h("div", { class: "acts" }, yes, btn("No", () => answer(false), { class: "btn--small" })), may && note);
+    const answer = (ok) => Co.act(async () => {
+      const got = await api("/stock/suggestions/" + s.id, { json: ok && changed() ? { yes: true, much: all.map((l) => l.now) } : { yes: ok } });
+      if (!ok) { await poll(true); Co.said("Left as it was"); then?.(false); return; }
+      const one = all.length === 1 && all[0]; done(got, one && one.m.kind === "moved" ? `${much(one.it, one.now)} moved to ${one.way.at(-1)}` : "Written down"); Co.count?.(); then?.(true);
+    });
+    tell(); return box;
   }
   /* what was picked in each of twelve weeks. One colour, one figure on the highest and on the last */
   function bars(box, weeks, it) {
@@ -419,7 +445,7 @@
   Co.stock = { data: () => D, tone: toneOf, open: () => live, write, poll };
   Look.needs?.("stock", async () => {
     const got = await api("/stock/suggestions").catch(() => ({})); if (!got.can_change) return [];
-    return got.suggestions.map((s) => ({ id: "stock-" + s.id, ref: "stock/" + s.id, order: 1, who: () => h("span", { class: "q__i" }, icon("stock")), title: s.why || "A suggestion for the warehouse", line: `${Co.who(s.who)} suggests ${s.kind === "order" ? "an order" : "moves"} in the warehouse`, at: s.at, open: "stock",
-      view: (el) => { el.append(h("h2", {}, s.why || "A suggestion for the warehouse"), h("p", { class: "mute" }, `${Co.who(s.who)} suggests this. Nothing in the warehouse changes until you say yes.`), Co.link("Look at it", "#/stock", "btn btn--main")); } }));
+    return got.suggestions.map((s) => ({ id: "stock-" + s.id, ref: "stock/" + s.id, order: 1, by: Co.who(s.who), who: () => { const b = Co.home?.helper(Co.who(s.who)); return b ? Look.who(b, { size: 32, state: "waiting" }) : h("span", { class: "q__i" }, icon("stock")); }, title: s.why || "A suggestion for the warehouse", line: `${Co.who(s.who)} suggests ${s.kind === "order" ? "an order" : "moves"} in the warehouse`, at: s.at, open: "stock",
+      view: (el) => { const at = h("div", { class: "stk-sug" }, h("p", { class: "mute", role: "status" }, "One moment")); el.append(h("h2", {}, "A move in the warehouse"), at, Co.link("Look at the shelves", "#/stock", "btn btn--quiet")); poll(true).then(() => { const now = D?.suggestions.find((x) => x.id === s.id); at.replaceChildren(now ? suggestion(now, (yes) => { if (yes) Co.home.cheer(Co.who(s.who)); Co.refresh(); }) : h("p", {}, "It was answered already.")); }, () => at.replaceChildren(h("p", {}, "The warehouse could not be read just now."))); } }));
   });
 })();

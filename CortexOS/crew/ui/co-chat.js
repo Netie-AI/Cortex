@@ -346,4 +346,22 @@
     keys(e) { if (e.key === "Escape" && side && innerWidth < 1280) { showSide(false); return true; } const q = open?.el.querySelector(".ask-q[data-state=open]"); if (q && /^[1-4]$/.test(e.key)) return q.press(+e.key - 1); if (e.key === "/") { if (list.search.hidden) Co.find(); else list.find.focus(); return true; } return false; } });
   addEventListener("hashchange", () => { if (Co.route().page !== "messages" && root) { open?.end(); open = side = list = root = C.here = null; document.body.dataset.chat = ""; } });
   Look.key("/", "Find a chat", null, "Chat"); Look.key("1 to 4", "Press a choice of the open question", null, "Chat"); Look.key("Up", "Change what you wrote last, while it waits", null, "Chat");
+
+  /* The helpers on the screen look at the pointer while it moves near them, and go back to their own look when it rests. Only
+     where there is a pointer, and never for who has asked for less movement. Read first, then written, once a frame. */
+  function eyes() {
+    if (!matchMedia("(hover: hover)").matches) return;
+    let at = null, frame = 0, rest = 0, seen = []; const NEAR = 460;
+    const let_go = () => { for (const el of seen) el.classList.remove("is-eyed"); seen = []; };
+    const look = () => {
+      frame = 0; if (!at || Look.calm()) { let_go(); return; }
+      const all = [...document.querySelectorAll(".mate")].slice(0, 40).map((el) => { const r = el.getBoundingClientRect(); return { el, w: r.width, dx: at.x - r.left - r.width / 2, dy: at.y - r.top - r.height * .6 }; }).filter((m) => m.w >= 26 && Math.hypot(m.dx, m.dy) < NEAR && m.el.dataset.state !== "working"), now = all.map((m) => m.el);
+      for (const el of seen) if (!now.includes(el)) el.classList.remove("is-eyed");
+      for (const m of all) { const far = Math.hypot(m.dx, m.dy) || 1, k = Math.min(1, far / 60); m.el.style.setProperty("--gx", (m.dx / far * 1.5 * k).toFixed(2) + "px"); m.el.style.setProperty("--gy", (m.dy / far * 1.9 * k).toFixed(2) + "px"); m.el.classList.add("is-eyed"); }
+      seen = now; clearTimeout(rest); rest = setTimeout(let_go, 2200);
+    };
+    addEventListener("pointermove", (e) => { if (e.pointerType === "touch") return; at = { x: e.clientX, y: e.clientY }; frame ||= requestAnimationFrame(look); }, { passive: true });
+    document.documentElement.addEventListener("pointerleave", () => { at = null; frame ||= requestAnimationFrame(look); });
+  }
+  eyes();
 })();

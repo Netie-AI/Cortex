@@ -20,7 +20,7 @@
   Co.nextStep = nextStep;
 
   /* ---- what waits, from every part ---- */
-  let bots = [];
+  let bots = []; const WAS = new Map();
   /* What stands behind the thing on the left, so the person need not look for it: what the helper did last, or what happened with that customer. */
   async function behind(el, b) {
     const v = await api(`/bots/${enc(b.id)}/chat`).catch(() => null), last = (v?.items || []).filter((i) => i.kind === "said" && i.text).at(-1); if (!last || !el.isConnected) return;
@@ -155,7 +155,7 @@
     const own = new Set(found.filter((x) => !x.also).map((x) => x.open)), hid = new Set(away.get()), all = [...found.filter((x) => !x.also || !own.has(x.open)), ...mine]; all.sort((a, b) => a.order - b.order || (a.at || "").localeCompare(b.at || "")); return { all: all.filter((x) => !hid.has(x.id)), hidden: all.filter((x) => hid.has(x.id)).length, beyond: got.reduce((n, xs) => n + (xs.beyond || 0), 0), cuts: got.flatMap((xs) => xs.cuts || []), lost: [...lost].map(([name, n]) => `${PARTS[name] || name}: ${n ? Co.some(n, "thing") : "this part"} could not be shown just now.`) };
   }
   /* The same list, for the page that goes through it one by one (co-check.js). */
-  Co.home = { away, helper: (name) => bots.find((b) => b.name === name), list: async () => { const g = (await gather())(); g.all.beyond = g.beyond; g.all.lost = g.lost; return g.all; } };
+  Co.home = { away, helper: (name) => bots.find((b) => b.name === name), cheer: (name) => { const b = bots.find((x) => x.name === name); if (b) WAS.set(b.id, { s: "still", cheer: Date.now() + CHEER }); }, list: async () => { const g = (await gather())(); g.all.beyond = g.beyond; g.all.lost = g.lost; return g.all; } };
   /* The count beside Jobs is only what needs this person there: a plan to start, a question, a yes, a result to look at. */
   Co.today = async () => { const g = (await gather())(); g.all.total = g.all.length + g.beyond; Co.badge(document.getElementById("railJobs"), g.all.filter((x) => /^(jobs|trail|team)\//.test(x.open)).length); return g.all; };
 
@@ -269,6 +269,24 @@
     const all = h("p", { class: "mute small", hidden: !Co.several }, "Everybody here can open a job. What you ask in your own chat with Netie stays yours."); Co.known.then(() => { all.hidden = !Co.several; });
     return h("div", {}, h("form", { class: "home__say", onsubmit: (e) => { e.preventDefault(); const t = say.value.trim(); if (t) makeJob(t); else say.focus(); } }, say, h("button", { type: "submit", class: "btn btn--main" }, "Make job")), all); };
 
+  /* ---- the helpers on one line ---- */
+  const CHEER = 4200; let floor = null;
+  function crew() {
+    const el = h("nav", { class: "crew", "aria-label": "Your helpers" }); floor = el;
+    const wants = (b) => data.items.find((x) => x.by === b.name || x.open === "messages/" + enc(b.id));
+    el.sync = () => {
+      const old = new Map([...el.children].map((c) => [c.dataset.id, c])), shown = bots.filter((b) => !b.hidden).sort((a, b) => !!wants(b) - !!wants(a)).slice(0, 7);
+      el.replaceChildren(...shown.map((b) => {
+        const x = wants(b), now = x ? "waiting" : Co.chat.stateOf(b), was = WAS.get(b.id) || {}; if (was.s !== now) WAS.set(b.id, { s: now, cheer: was.s === "working" && now === "still" ? Date.now() + CHEER : was.cheer });
+        const left = (WAS.get(b.id).cheer || 0) - Date.now(), st = left > 0 ? "done" : now; if (left > 0) setTimeout(() => { if (floor === el && el.isConnected) el.sync(); }, left + 20);
+        const a = old.get(b.id) || h("a", { class: "crew__b", "data-id": b.id, "data-k": "crew" + b.id, title: b.job }, Look.who(b, { size: 44, state: st, look: "down" }), h("b", {}), h("small", {})), [face, name, line] = a.children;
+        a.href = "#/" + (x?.by ? "today" : "messages/" + enc(b.id)); a.onclick = x?.by ? (e) => { e.preventDefault(); choose(x.id, true); } : null; a.dataset.s = st;
+        if (face.dataset.state !== st) face.set(st); name.textContent = b.name; line.textContent = { done: "Done", waiting: "Needs you", working: b.now || "Working" }[st] || "Ready"; return a;
+      }));
+    };
+    el.sync(); return el;
+  }
+
   /* ---- the page. On top only what runs; then the one list. With nothing at all: All clear and one box ---- */
   function draw(el) {
     const d = data, n = d.items.length + d.beyond, personal = Co.edition === "personal", fk = firstKept.get(), first = Co.menu?.asking || (d.isNew && !fk.closed && !(fk.name && fk.file && fk.job));
@@ -277,6 +295,7 @@
     if (first) { el.append(firstMinute()); return; }
     const runs = part("Running", running), hid = d.hidden > 0 && h("p", { class: "mute small home__hid" }, `${Co.some(d.hidden, "thing")} hidden until tomorrow. `, h("button", { type: "button", class: "plain small", onclick: () => { away.set([]); again(); } }, "Show"));
     if (runs) el.append(runs);
+    if (bots.length) el.append(part("Your helpers", crew));
     if (!n) { el.append(h("div", { class: "home home--clear" }, h("div", { class: "home__m" }, needsBox(), noAI && noAILine(), hid))); return; }
     const ready = part("What Netie has ready", () => Look.slot("today-ready")?.()), stand = !personal && h("div", { class: "home__stand" }, part("What stands out", () => Co.standOut?.(points)) || null), figures_ = !personal && part("Figures", figures), news = (!Co.access || Co.access.activity) && part("Activity", () => section("Activity", "", changes(d))), next = part("Next", () => comes(d.tasks));
     const bill = !personal && (!Co.access || Co.access.money) && part("Billing", unbilled);
@@ -289,7 +308,7 @@
     noAI = (room ? room.model_ok : (await api("/bots/status").catch(() => null))?.model_ok) === false;
     if (!list().all.length && !figs) await numbers();
     const got = list();
-    data = { tasks, items: got.all, hidden: got.hidden, beyond: got.beyond, cuts: got.cuts, lost: got.lost, log, past, isNew: !got.all.length && !got.hidden && !got.lost.length && !!acc && !acc.length && !figs?.length }; draw(el);
+    data = { tasks, items: got.all, hidden: got.hidden, beyond: got.beyond, cuts: got.cuts, lost: got.lost, log, past, isNew: !got.all.length && !got.hidden && !got.lost.length && !!acc && !acc.length && !figs?.length && !bots.length }; draw(el);
   }, keys(e) {
     if (!data?.items.length) return false; const k = e.key.toLowerCase(), pre = document.querySelector("#page .pre");
     if (k === "j" || e.key === "ArrowDown") { step(1); return true; } if (k === "k" || e.key === "ArrowUp") { step(-1); return true; }
@@ -299,5 +318,5 @@
     return false;
   } });
   for (const [k, t] of [["J", "The next one"], ["K", "The one before"], ["Enter", "Open it"], ["E", "Done, or put away for today"], ["Z", "Take the last one back"], ["1 to 4", "Press a choice of the question"]]) Look.key(k, t, null, "Home");
-  Look.news((b) => { if (Co.route().page !== "today" || !data) return; const was = JSON.stringify(bots.map((x) => [x.id, x.questions, x.needs_you])); bots = b.map((x) => ({ team: [], ...x })); if (was === JSON.stringify(bots.map((x) => [x.id, x.questions, x.needs_you]))) return; if (bots.some((x) => x.questions || x.needs_you)) again(); });
+  Look.news((b) => { if (Co.route().page !== "today" || !data) return; queueMicrotask(() => { if (floor?.isConnected) floor.sync(); }); const was = JSON.stringify(bots.map((x) => [x.id, x.questions, x.needs_you])); bots = b.map((x) => ({ team: [], ...x })); if (was === JSON.stringify(bots.map((x) => [x.id, x.questions, x.needs_you]))) return; if (bots.some((x) => x.questions || x.needs_you)) again(); });
 })();

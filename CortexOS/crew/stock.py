@@ -1262,10 +1262,14 @@ class Stock:
     def _do(self, kind: str, body: Any, who: str, key: str) -> dict[str, Any]:
         return self.write(body, who, key) if kind == "moves" else self.new_order(body if isinstance(body, Mapping) else {}, who, key)
 
-    def answer(self, suggestion_id: int, yes: Any, who: str) -> dict[str, Any]:
-        """A person's yes or no. The yes makes it that person's own move, checked again as if it was new."""
+    def answer(self, suggestion_id: int, yes: Any, who: str, much: Any = None) -> dict[str, Any]:
+        """A person's yes or no. The yes makes it that person's own move, checked again as if it was new.
+
+        ``much`` is how many the person wants of each line, in their order, where that is not what the helper wrote."""
         if not isinstance(yes, bool):
             raise StockError("Say yes or no.")
+        if much is not None and not yes:
+            raise StockError("A number goes with a yes.")
         with self.change() as db:
             row = self.one("SELECT * FROM suggestions WHERE id = ?", (suggestion_id,))
             if row is None:
@@ -1273,9 +1277,26 @@ class Stock:
             if row["state"] != "waiting":
                 raise StockError(f"That was answered already{'' if row['ended_by'] == 'person' else ' by ' + str(row['ended_by'])}.", 409)
             db.execute("UPDATE suggestions SET state = ?, ended_by = ?, ended_at = ? WHERE id = ?", ("yes" if yes else "no", who, activity.now(), suggestion_id))
-            got = self._do(row["kind"], json.loads(row["body"]), who, f"suggestion-{suggestion_id}") if yes else {}
-        self.told(who, "stock.suggestion " + ("yes" if yes else "no"), f"suggestion {suggestion_id}")
+            body, changed = self._as_said(json.loads(row["body"]), much)
+            got = self._do(row["kind"], body, who, f"suggestion-{suggestion_id}") if yes else {}
+        self.told(who, "stock.suggestion " + ("yes" if yes else "no"), f"suggestion {suggestion_id}", **({"changed": changed} if changed else {}))
         return got
+
+    @staticmethod
+    def _as_said(body: Any, much: Any) -> tuple[Any, str]:
+        """The suggestion with the person's own numbers in it, and what they changed, in words."""
+        if much is None:
+            return body, ""
+        lines = body if isinstance(body, list) else body.get("lines") or []
+        if not isinstance(much, list) or len(much) != len(lines):
+            raise StockError("Give one number for each line of the suggestion.")
+        changed = []
+        for line, n in zip(lines, much, strict=True):
+            was, now = milli(line.get("qty"), "How many", zero=True), milli(n, "How many", zero=line.get("kind") == COUNTED)
+            if was != now:
+                changed.append(f"{plain(was)} to {plain(now)}")
+                line["qty"] = n
+        return body, ", ".join(changed)
 
     # -- a picture for other parts ------------------------------------------------------------
 

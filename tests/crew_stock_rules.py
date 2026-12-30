@@ -33,7 +33,7 @@ RULES = [
     ("picked in one week only", "stock.py", "elif busy < 2:", "elif False:", S, "not_enough_to_say"),
     ("a lot past its date is for nobody", "stock.py", 'if item in waiting and not (lots[lot]["best"] and lots[lot]["best"] < today.isoformat()):', "if item in waiting:", S, "goes_by_the_date"),
     ("no more than is waited for", "stock.py", "if kind == PICKED and qty > left:", "if False:", S, "goes_by_the_date"),
-    ("a yes is checked again", "stock.py", "got = self._do(row[\"kind\"], json.loads(row[\"body\"]), who, f\"suggestion-{suggestion_id}\") if yes else {}", "got = {}", S, "only_suggest"),
+    ("a yes is checked again", "stock.py", "got = self._do(row[\"kind\"], body, who, f\"suggestion-{suggestion_id}\") if yes else {}", "got = {}", S, "only_suggest"),
     ("a suggestion is tried first", "stock.py", "        self._try(kind, body, who)\n", "", S, "only_suggest"),
     ("a try leaves nothing", "stock.py", "                raise Enough\n", "                pass\n", S, "only_suggest"),
     ("the block a helper reads", "stock.py", '.replace("<", "\\\\u003c").replace(">", "\\\\u003e")', "", S, "close_the_block"),

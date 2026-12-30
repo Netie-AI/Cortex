@@ -16,4 +16,5 @@ What is due: `python D:\Netie\scripts\bug_log.py --repo .`
 
 - [fixed: tests/test_crew_outputs.py::test_reorder_step_names_an_item_that_is_really_low] 2026-12-28 CortexOS/crew/outputs_deck.py | b0110 | reorder advice took the first raw low_stock row even when it was above its reorder level
 - [open] 2026-12-29 tests/test_crew_chat_ui.py:341 | next-alt-arrow | crew-screens (1) timed out on Alt+ArrowUp of a waiting Next line (it did not come)
-
+- [fixed: tests/test_crew_stock.py::test_a_person_changes_how_many_before_the_yes] 2026-12-31 CortexOS/crew/stock.py | said-not-built | the demo script and a clip said a person can change the number of a helper's move; the app had only Yes and No
+- [open] 2026-12-31 tests/test_crew_bots_ui.py | load-timeout | test_the_number_beside_home_is_the_same_on_every_page timed out once with 4 workers on 2 cores, passed 3 times alone, on old and new code
