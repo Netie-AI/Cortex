@@ -164,6 +164,33 @@ def test_the_chat_can_look_and_says_what_it_saw(app: Joined) -> None:
     assert any("<machine_data>" in t and "Guard open" in t for t in app.told(space))
 
 
+def test_a_chat_that_keeps_looking_answers_on_its_last_turn(app: Joined) -> None:
+    """Found on the demo of 31 Dec 2026: twelve look-ups, and the person was told of a limit instead of what was read."""
+    app.owner.get("/crew/machines")
+    turns = app.crew.runtime.settings.max_steps_per_agent
+    space = app.private(app.ann)
+    before = len(app.model.calls)
+    app.say(app.ann, space, "Why are the mounts short?", *[call("machines_look", machine=f"Press {n % 2 + 1}") for n in range(turns - 1)], "Press 2 stands still: the guard is open.")
+    asked = app.model.calls[before:]
+    said = [m["content"] for m in app.crew.store.list_messages(space, limit=1000) if m["role"] == "assistant"]
+    assert said[-1] == "Press 2 stands still: the guard is open."
+    assert len(app.told(space)) == turns - 1 and "machines_look" in asked[-2]["tools"] and not asked[-1]["tools"], "no tool on the last turn"
+
+
+def test_a_short_order_points_to_the_machines_and_says_nothing_about_them(app: Joined) -> None:
+    from CortexOS.crew import stock
+
+    app.owner.post("/crew/factory", json={})
+    fresh()
+    app.owner.get("/crew/machines")
+    if not stock.current().made_up:
+        app.owner.post("/crew/stock/try", json={})
+    got = stock.run_tool("stock_find", {"question": "who waits for what"}, "helper:x")
+    assert "why_short" in got and "machines_look" in got and "Press" not in got and "Guard" not in got
+    machines.current().any = False
+    assert "why_short" not in stock.run_tool("stock_find", {"question": "who waits for what"}, "helper:x"), "no machines, no words about them"
+
+
 def test_a_sentence_about_a_stop_is_shown_the_way(app: Joined) -> None:
     got = app.owner.post("/crew/flows", json={"say": "When a machine stops for 15 minutes, tell the maintenance helper and make a task"})
     assert got.status_code == 422 and "press When it stops" in str(got.json()["detail"])

@@ -965,7 +965,7 @@ TOOLS: list[dict[str, Any]] = [{
     "type": "function",
     "function": {
         "name": "machines_look",
-        "description": "How the company's machines stand now: what stopped, since when, the reason the machine gave, what waits for it, and the newest readings with their time. Give machine (its name or id) for one machine with its last stops. "
+        "description": "How the company's machines stand now: what stopped, since when, the reason the machine gave, what waits for it, and the newest readings with their time. Look here too when somebody asks why an order is late or short. Give machine (its name or id) for one machine with its last stops. "
         "It only reads. Nobody here can start, stop or set a machine, so never offer that. When a reading is old, say how old it is and do not say that the machine runs.",
         "parameters": {"type": "object", "properties": {"machine": {"type": "string"}}, "required": []},
     },

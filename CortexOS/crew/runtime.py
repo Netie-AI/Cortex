@@ -79,6 +79,9 @@ BUSY_WAITS_S = (5.0, 15.0)
 #: A turn with no words and no tool call is asked once more, and after that said, never posted empty.
 BLANK_AGAIN = "[your last reply was empty: answer the person now, or use a tool]"
 BLANK_SAID = "The model did not give an answer. Please ask again."
+#: Nobody runs out of turns without an answer: what was read is worth more to the person than the word that there was a limit.
+TWO_LEFT = "[You have 2 turns left. Look up one more thing at most, the one that matters most. Then answer.]"
+LAST_TURN = "[This is your last turn and no tool runs now. Answer the person from what you have read, in the language of their last message, in a few short sentences. Say plainly what you could not find out. Do not guess it.]"
 #: What one tool result may put in front of the model.
 RESULT_CHARS = 8000
 
@@ -1898,6 +1901,10 @@ class CrewRuntime:
             specs = self._toolspecs(is_manager, row)
             if must:
                 specs = [s for s in specs if s["function"]["name"] == must["name"]]
+            left = self.settings.max_steps_per_agent - _step
+            closing = ctx.led is None and bots.customer_mode() and _step > 0 and left == 1
+            if closing or (ctx.led is None and bots.customer_mode() and _step > 0 and left == 2):
+                messages.append({"role": "user", "content": LAST_TURN if closing else TWO_LEFT})
             how = {"tools": specs, "api_base": api_base, "timeout": self.settings.llm_timeout_s, "stream_cb": stream_cb}
             if must.get("say"):
                 try:
@@ -1905,6 +1912,12 @@ class CrewRuntime:
                 except LLMError:  # not every provider can be told which tool to call. Then the words have to do
                     must["say"] = False
                     result = await self._ask(model, messages, **how)
+            elif closing:
+                try:
+                    result = await self._ask(model, messages, **{**how, "tools": []})
+                except LLMError:  # some providers want the tools named again once a tool ran. Then the words have to do
+                    result = await self._ask(model, messages, **how)
+                result = replace(result, tool_calls=[])
             else:
                 result = await self._ask(model, messages, **how)
             if result.model:

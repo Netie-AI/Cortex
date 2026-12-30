@@ -1547,9 +1547,9 @@ def run_tool(name: str, args: Any, who: str) -> str:
                 if len(json.dumps(rows, ensure_ascii=False)) > OUT_CHARS - 1500:
                     break
                 rows.append({k: v for k, v in r.items() if k not in {"light", "tone"}})
-            return marked({"answer": got["say"], "rows": rows, "rows_found": len(got["rows"]), **({"made_up": "this is a made-up warehouse to try, not the company's own"} if store.made_up else {})})
+            return marked({"answer": got["say"], "rows": rows, "rows_found": len(got["rows"]), **({"made_up": "this is a made-up warehouse to try, not the company's own"} if store.made_up else {}), **_why_short(store)})
         if name == "stock_read":
-            return marked(_read(store, args))
+            return marked({**_read(store, args), **_why_short(store)})
         what = [k for k in ("moves", "order") if args.get(k)]
         if len(what) != 1:
             raise StockError("Give moves or an order, one of the two.")
@@ -1560,6 +1560,16 @@ def run_tool(name: str, args: Any, who: str) -> str:
     except sqlite3.Error as exc:
         log.warning("stock tool %s failed: %s", name, exc)
         return "DENIED: the warehouse could not be used just now"
+
+
+def _why_short(store: Stock) -> dict[str, str]:
+    """The list says what is short and never why. Where there are machines, it says where the reason may stand, and not the reason:
+    a helper that may not see the machines learns nothing about them here."""
+    from CortexOS.crew import machines
+
+    now = store.read()
+    short = any(q > now.on_hand.get(i, 0) for i, q in now.waiting.items())
+    return {"why_short": "This list does not know why. If you have machines_look, it says which machine stands still and which order waits for it."} if short and machines.offered() else {}
 
 
 def _read(store: Stock, args: Mapping[str, Any]) -> dict[str, Any]:
