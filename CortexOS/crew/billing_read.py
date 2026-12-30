@@ -871,6 +871,10 @@ def _tax_row(get: Any) -> dict[str, Any]:
     return {**r, "amount": amount, "hours": Decimal(0), "ot_hours": Decimal(0), "rate": None, "period": span, "dated": a_day(get("dated"), "Date"), "tax_line": True}
 
 
+#: "Rest day - worked, swapped with Monday" is no day off
+_CAME = re.compile(r"(?i)(?<!not )(?<!never )\b(?:worked|working|came|attended|swap(?:ped)?|exchanged|on duty|kerja|bekerja|bertugas|tukar|hadir)\b(?<!tidak hadir)(?<!tak hadir)(?<!tidak kerja)")
+
+
 def _row(kind: str, get: Any, mapping: dict[str, int], codes: dict[str, str]) -> dict[str, Any] | None:
     r: dict[str, Any] = {f: words(get(f)) for f in ("client", "site", "role", "worker", "employer", "vendor", "invoice_no", "bill_no", "desc", "uom", "shift", "per", "offence") if f in mapping}
     if kind in ("attendance", "rates") and "site" not in mapping:
@@ -917,7 +921,7 @@ def _row(kind: str, get: Any, mapping: dict[str, int], codes: dict[str, str]) ->
             if "mark" not in mapping and not away and isinstance(get(f), str) and re.search(r"[A-Za-z]{2}|^[A-Z]$", get(f).strip()) and (said := mark_of(get(f), codes)[1]) and (f == "hours" or said != "present"):
                 away = said  # "Absent" or "MC" written where the hours or the times stand
         empty = all(get(f) in (None, "") for f in ("hours", "time_in", "time_out", "ot_hours"))
-        if "mark" not in mapping and not away and empty and (said := mark_of(re.split(r"[,;.:(]|\s-\s", words(get("note")).strip())[0], codes)[1]) not in ("", "present"):
+        if "mark" not in mapping and not away and empty and (said := mark_of(re.split(r"[,;.:(]|\s-\s", words(get("note")).strip())[0], codes)[1]) not in ("", "present") and not _CAME.search(words(get("note"))):
             away = said  # "Absent, no replacement" in the remarks, and no time at all
         if "time_in" in mapping and "time_out" in mapping and get("hours") in (None, "") and away not in ("absent", "leave", "off"):
             clocked = clock(get("time_in"), "Time in"), clock(get("time_out"), "Time out")
@@ -929,6 +933,7 @@ def _row(kind: str, get: Any, mapping: dict[str, int], codes: dict[str, str]) ->
             r["mark"], r["shifts"], r["marked"], r["no_hours"], r["hours"] = "present", 1, True, True, Decimal(0)  # came, and one of the two times is missing
         else:
             r["hours"], r["clocked"] = between(*clocked), True  # type: ignore[arg-type]
+            r["overnight"] = clocked[1] < clocked[0]  # type: ignore[operator]
     r["ot_hours"] = number(get("ot_hours"), "Overtime hours")
     if kind == "attendance":
         r["date"] = a_day(get("date"), "Date")

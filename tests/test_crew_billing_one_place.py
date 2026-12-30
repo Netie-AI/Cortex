@@ -175,3 +175,79 @@ def test_a_word_in_the_remarks_counts_only_when_there_is_no_time(tmp_path: Path)
     lines[1] = lines[1].replace(",07:00,19:00,", ",07:00,19:00,MC cover")
     got = result(load(tmp_path, papers(gate=lines)))
     assert money(got)["Guard day shift (12h)"] == 15 and money(got)["Guard night shift (12h)"] == 120, said(got)
+
+
+# -- what the same tester found when he checked the first repair ---------------------------------------------
+
+SHIFT = "Date,Guard Name,{at}Service,Time In,Time Out,Remarks"
+PRICES = "Vendor,Service,Unit,Rate (RM),Public Holiday Rate (RM)"
+BILL = "Date,Description,Qty,Rate (RM),Amount (RM)"
+
+
+def month(note: dict[int, str] | None = None, *, site: str = "Factory,", away: tuple[int, ...] = (), blank: tuple[int, ...] = (), service: str = "Guard", more: tuple[str, ...] = ()) -> list[str]:
+    head = SHIFT.format(at="Site," if site else "")
+    return [head, *[f"{d}/12/2026,Amir,{site}{service},{',' if d in blank else '19:00,07:00'},{(note or {}).get(d, '')}" for d in range(1, 32) if d not in away], *more]
+
+
+def billed(price: dict[int, int] | None = None, words: dict[int, str] | None = None, days: Any = range(1, 32)) -> list[str]:
+    return [BILL, *[f"{d}/12/2026,\"Guard{(words or {}).get(d, '')}\",1,{(price or {}).get(d, 100)},{(price or {}).get(d, 100)}" for d in days]]
+
+
+def run(folder: Path, **files: list[str]) -> dict[str, Any]:
+    return result(load(folder, [csv_(f"{n}.csv", *lines) for n, lines in files.items()]))
+
+
+ONE_PRICE = [PRICES, "Test Guard Co,Guard,shift,100,200"]
+
+
+def test_a_roster_that_names_no_place_beside_one_that_does_is_asked_about(tmp_path: Path) -> None:
+    """The guard too many at the Store covered the one who was missing at the Factory, and nothing was said to be wrong."""
+    book = billing.Book(tmp_path)
+    for name, lines in {"rates": ONE_PRICE, "factory": month(away=(22,)), "store": month(site="", more=("22/12/2026,Bala,Guard,19:00,07:00,",)), "bill": billed()}.items():
+        book.add_file(*csv_(f"{name}.csv", *lines))
+    assert not book.state()["ready"], "the store may be another place"
+
+
+def test_a_price_list_without_a_place_is_for_the_only_place_there_is(tmp_path: Path) -> None:
+    got = run(tmp_path, rates=ONE_PRICE, att=month(), bill=billed())
+    assert got["checked"] == "all" and money(got) == {} and "taken for Factory" in said(got)
+
+
+def test_other_work_of_the_same_firm_is_not_the_service_that_has_a_price(tmp_path: Path) -> None:
+    rows = month(away=(22,), more=("22/12/2026,Muthu,Factory,Gardener,08:00,17:00,",))
+    rows = [rows[0].replace("Guard Name", "Guard Name,Company"), *[x.replace(",Amir,", ",Amir,Test Guard Co,").replace(",Muthu,", ",Muthu,Test Guard Co,") for x in rows[1:]]]
+    got = run(tmp_path, rates=ONE_PRICE, att=rows, bill=billed())
+    assert money(got) == {"Guard": D(100)} and "Gardener" in said(got), said(got)
+
+
+@pytest.mark.parametrize(("note", "silent"), [("Amir on holiday, Bala covered", False), ("On leave", False), ("Public holiday", True), ("PH", True), ("Cuti umum", True)])
+def test_leave_of_one_person_makes_no_public_holiday(tmp_path: Path, note: str, silent: bool) -> None:
+    got = run(tmp_path, rates=ONE_PRICE, att=month({22: note}), bill=billed({22: 200}))
+    assert money(got) == {}
+    assert ("Ask what the other RM 100 is for" in said(got)) is not silent, said(got)
+
+
+@pytest.mark.parametrize("price", [150, 200, 300])
+@pytest.mark.parametrize("words", [" - PH", " (public holiday)", ", P.H."])
+def test_a_dearer_holiday_is_a_question_and_never_an_accusation(tmp_path: Path, words: str, price: int) -> None:
+    got = run(tmp_path, rates=["Vendor,Service,Unit,Rate (RM)", "Test Guard Co,Guard,shift,100"], att=month(), bill=billed({25: price}, {25: words}))
+    assert money(got) == {} and f"Ask what the other RM {price - 100} is for" in said(got), said(got)
+
+
+@pytest.mark.parametrize("note", ["Rest day - worked, swapped with Monday", "Off day, came for stock take", "Cuti, tukar dengan Isnin"])
+def test_a_remark_that_says_he_came_is_no_absence(tmp_path: Path, note: str) -> None:
+    got = run(tmp_path, rates=ONE_PRICE, att=month({22: f'"{note}"'}, blank=(22,)), bill=billed())
+    assert money(got) == {} and got["checked"] != "all", "it is not known, so nobody is accused and it is said"
+
+
+def test_nights_dated_by_the_morning_they_end(tmp_path: Path) -> None:
+    lines = [BILL, *[f"{d}/12/2026,Guard,1,100,100" for d in range(2, 32)], "1/1/2027,Guard,1,100,100"]
+    got = run(tmp_path, rates=ONE_PRICE, att=month(), bill=lines)
+    assert money(got) == {} and not got["outside"], said(got)
+
+
+def test_a_post_of_a_firm_with_two_services_and_no_shift_is_said_and_not_guessed(tmp_path: Path) -> None:
+    rows = month(service="Main gate")
+    rows = [rows[0].replace("Guard Name", "Guard Name,Company").replace(",Time In,Time Out", ",Hours"), *[x.replace(",Amir,", ",Amir,Test Guard Co,").replace("19:00,07:00", "12") for x in rows[1:]]]
+    got = run(tmp_path, rates=[PRICES, "Test Guard Co,Guard day,shift,100,200", "Test Guard Co,Guard night,shift,120,240"], att=rows, bill=[BILL, *[f"{d}/12/2026,Guard night,1,120,120" for d in range(1, 32)]])
+    assert money(got) == {} and got["checked"] != "all" and "worked and not billed" not in said(got), said(got)

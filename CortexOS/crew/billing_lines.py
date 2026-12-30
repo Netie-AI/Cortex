@@ -240,16 +240,23 @@ def role_first(text: str, roles: Iterable[str]) -> str:
     return next((r for r in roles if words(r) == words(first)), "")
 
 
-def service_of(row: Row, agreed: Iterable[str], theirs: dict[str, list[str]], key: Any) -> str:
-    """The service of somebody in the attendance whose row names none: "Main gate" is a post. The firm they work for tells it, and the shift."""
+#: words of a place where somebody stands. "Gardener" is none of them: it is other work
+_POST = frozenset(
+    "main side back front rear north south east west gate gates guardhouse guard house post pos pondok pagar pintu utama belakang depan entrance entry exit lobby reception counter car park carpark parking loading bay dock block blok tower menara level floor aras tingkat hall area zone zon sector a b c d e f g roving patrol rondaan".split()
+)
+
+
+def service_of(row: Row, agreed: Iterable[str], theirs: dict[str, list[str]], key: Any) -> str | None:
+    """The service of somebody in the attendance whose row names a post, such as "Main gate", or nothing. The firm they work for tells
+    it, and the shift. None: leave the row as it is. Empty: it is a post, and it cannot be told whose work it is."""
     role, known = row.get("role", "").strip(), list(agreed)
-    if not known or role in known or set(stems(role)) & SERVICES or _GRADE.search(role):
-        return ""
+    if not known or role in known or {w for w in words(role) if not w.isdigit()} - _POST:
+        return None
     mine = theirs.get(key(row.get("employer", "")), []) if row.get("employer", "").strip() else [] if role else known
-    if len(mine) == 1:
-        return mine[0]
+    if not mine:
+        return None
     turn = shift_said(row.get("shift", ""))
-    fits = [r for r in mine if turn and shift_said(r) == turn]
+    fits = mine if len(mine) == 1 else [r for r in mine if turn and shift_said(r) == turn]
     return fits[0] if len(fits) == 1 else ""
 
 
@@ -303,7 +310,7 @@ class Placed:
             if r.get("client") and r.get("role", "").strip() and r["role"] not in by_firm[r["site"]][key(r["client"])]:
                 by_firm[r["site"]][key(r["client"])].append(r["role"])
         self.data["attendance"] = [
-            {**r, "role": its, "post": r.get("role", "")} if (its := service_of(r, agreed.get(r["site"], ()), by_firm.get(r["site"], {}), key)) else r
+            {**r, "role": its, "post": r.get("role", "")} if (its := service_of(r, agreed.get(r["site"], ()), by_firm.get(r["site"], {}), key)) is not None else r
             for r in data.get("attendance", ())
         ]
         for r in self.data["attendance"]:
