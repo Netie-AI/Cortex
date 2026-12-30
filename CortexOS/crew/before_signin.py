@@ -16,6 +16,7 @@ for a company that goes back to having no sign-in at all:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sqlite3
 import sys
@@ -37,6 +38,8 @@ IDS = frozenset({"owner", "private_to", "person", "person_id", "by_person", "by_
 #: Who made, changed or answered something is kept by name.
 NAMES = frozenset({"owner_name", "host_name", "taken_name", "by_name", "who_name", "for_person", "who", "by", "made_by", "changed_by", "created_by",
                    "updated_by", "ended_by", "decided_by", "answered_by", "opened_by", "by_whom", "on_by", "gone_by"})
+#: The columns that say whose, and not only who made or changed it.
+_WHOSE = IDS | {"owner_name", "host_name", "taken_name", "by_name", "for_person", "room", "name", "may"}
 #: The same in a column that is called something else, or one that holds the id where its name would say a name.
 ALSO = {("netie.db", "said", "room"): "id", ("netie.db", "said", "name"): "name", ("crew.db", "bot_profiles", "room"): "id", ("laptop.db", "yeses", "who"): "id"}
 #: A customer, a deal or a task is somebody's by name, and "me" would be somebody else to the next person who reads it.
@@ -122,7 +125,8 @@ def _rewritten(was: str, pid: str, name: str, people: frozenset[str], path: Path
     return was if made == got else json.dumps(made, ensure_ascii=False)
 
 
-def _places(folder: Path) -> Iterator[tuple[Path, str, str, str]]:
+def _places(folder: Path, *, whole: bool = True) -> Iterator[tuple[Path, str, str, str]]:
+    """``whole``: also who made and changed things, and what is kept inside other things. Without it only whose they are."""
     for path in sorted(folder.rglob("*.db")):
         if path.name in NOT:
             continue
@@ -133,8 +137,9 @@ def _places(folder: Path) -> Iterator[tuple[Path, str, str, str]]:
             for t in plain:
                 for r in db.execute(f'PRAGMA table_info("{t}")').fetchall():
                     if what := _what(path.name, t, r[1]):
-                        have.append((t, r[1], what))
-                    elif db.execute(f'SELECT 1 FROM "{t}" WHERE {_INSIDE.format(r[1])} LIMIT 1').fetchone():
+                        if whole or r[1] in _WHOSE:
+                            have.append((t, r[1], what))
+                    elif whole and db.execute(f'SELECT 1 FROM "{t}" WHERE {_INSIDE.format(r[1])} LIMIT 1').fetchone():
                         have.append((t, r[1], "inside"))
         for table, column, what in have:
             yield path, table, column, what
@@ -158,7 +163,13 @@ def waiting(folder: Path) -> dict[str, int]:
     """How much still belongs to nobody who can sign in: private chats, files, and other things kept for one person."""
     out, rows = {"chats": 0, "files": 0, "more": 0}, set()
     people = _person_columns(folder)
-    for path, table, column, what in _places(folder):
+    pressed = False
+    if (folder / NOTES).is_file():
+        with _open(folder / NOTES) as notes:
+            with contextlib.suppress(sqlite3.Error):
+                pressed = notes.execute("SELECT 1 FROM claimed").fetchone() is not None
+    # After the press only what says whose a thing is can still wait, and no file has to be read through for it on every page.
+    for path, table, column, what in _places(folder, whole=not pressed):
         got = _theirs(path, table, column, what)
         if what == "inside":
             got = [(r, was) for r, was in got if _rewritten(was, "?", "?", people, path, column) != was]

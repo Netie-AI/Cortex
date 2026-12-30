@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from CortexOS.crew import signin
 from CortexOS.crew.outputs_figures import OutputError, clean
 
 log = logging.getLogger(__name__)
@@ -131,7 +132,7 @@ class Trails:
         with self.db() as db:
             db.execute(
                 "INSERT INTO trails (id, kind, title, who, room, made_at, changed_at, state, body) VALUES (?,?,?,?,?,?,?,?,?)",
-                (trail, kind, clean(title, 120) or "A job", who, _room.get() if room is None else room, now, now, WAITING, json.dumps(body or {})),
+                (trail, kind, clean(title, 120) or "A job", signin.named(who), _room.get() if room is None else room, now, now, WAITING, json.dumps(body or {})),
             )
             for n, (key, name, engine) in enumerate(steps):
                 db.execute("INSERT INTO steps (trail, key, n, title, engine, who, state) VALUES (?,?,?,?,?,?,?)", (trail, key, n, name, engine, "you" if engine == "you" else doer(who), WAITING))
