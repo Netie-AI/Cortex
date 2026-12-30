@@ -185,9 +185,9 @@ def build_stock_router(crew: CrewApp, *, model: Callable[[], stock_ask.Model | N
 
     @router.post("/suggestions/{suggestion_id}")
     def answer(suggestion_id: int, body: dict[str, Any] = Depends(_json), who: Person = Depends(_writer)) -> dict[str, Any]:
-        """A person's yes or no to what a helper suggested. No tool reaches this."""
+        """A person's yes or no to what a helper suggested, with ``much`` when they changed how many. No tool reaches this."""
         with _plain():
-            return store().answer(suggestion_id, body.get("yes"), who.name)
+            return store().answer(suggestion_id, body.get("yes"), who.name, body.get("much"))
 
     # -- in from a file or a table
 

@@ -91,6 +91,8 @@ def build_signin_router(store: signin.SigninStore) -> APIRouter:
         person = signin.current()
         who = {k: getattr(person, k) for k in ("id", "name", "email", "role", "money", "activity", "two_step", "must_enrol")} if person else None
         if who and person:
+            if person.guest_demo and guest_demo.whole():
+                who["guest"] = True  # the room of everyone is closed to them (netie_routes.write), so the page does not offer it
             who["two_step_required"] = store.two_step_required()
             who["recovery_left"] = store.recovery_left(person.id) if person.two_step else 0
         return {
@@ -98,6 +100,7 @@ def build_signin_router(store: signin.SigninStore) -> APIRouter:
             "person": who,
             "sso": sso_oidc.listed(),
             "guest_demo": guest_demo.enabled(),
+            "made_up": guest_demo.whole(),
         }
 
     @router.get("/names")

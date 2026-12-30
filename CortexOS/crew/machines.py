@@ -507,6 +507,7 @@ class Machines:
             raise MachineError("You have machines of your own here, so the made-up ones are not offered.", 409)
         with self.db() as db:
             db.execute("INSERT OR REPLACE INTO settings VALUES ('try', ?)", (self.clock().isoformat(),))
+        self.any = True  # from now on, and not only once somebody has opened Machines: a chat is offered the look right away
         self.forget()
         self.told(who, "machine.try", "made-up machines")
 
@@ -965,7 +966,7 @@ TOOLS: list[dict[str, Any]] = [{
     "type": "function",
     "function": {
         "name": "machines_look",
-        "description": "How the company's machines stand now: what stopped, since when, the reason the machine gave, what waits for it, and the newest readings with their time. Give machine (its name or id) for one machine with its last stops. "
+        "description": "How the company's machines stand now: what stopped, since when, the reason the machine gave, what waits for it, and the newest readings with their time. Look here too when somebody asks why an order is late or short. Give machine (its name or id) for one machine with its last stops. "
         "It only reads. Nobody here can start, stop or set a machine, so never offer that. When a reading is old, say how old it is and do not say that the machine runs.",
         "parameters": {"type": "object", "properties": {"machine": {"type": "string"}}, "required": []},
     },

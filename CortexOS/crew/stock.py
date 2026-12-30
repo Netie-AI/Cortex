@@ -1262,10 +1262,14 @@ class Stock:
     def _do(self, kind: str, body: Any, who: str, key: str) -> dict[str, Any]:
         return self.write(body, who, key) if kind == "moves" else self.new_order(body if isinstance(body, Mapping) else {}, who, key)
 
-    def answer(self, suggestion_id: int, yes: Any, who: str) -> dict[str, Any]:
-        """A person's yes or no. The yes makes it that person's own move, checked again as if it was new."""
+    def answer(self, suggestion_id: int, yes: Any, who: str, much: Any = None) -> dict[str, Any]:
+        """A person's yes or no. The yes makes it that person's own move, checked again as if it was new.
+
+        ``much`` is how many the person wants of each line, in their order, where that is not what the helper wrote."""
         if not isinstance(yes, bool):
             raise StockError("Say yes or no.")
+        if much is not None and not yes:
+            raise StockError("A number goes with a yes.")
         with self.change() as db:
             row = self.one("SELECT * FROM suggestions WHERE id = ?", (suggestion_id,))
             if row is None:
@@ -1273,9 +1277,26 @@ class Stock:
             if row["state"] != "waiting":
                 raise StockError(f"That was answered already{'' if row['ended_by'] == 'person' else ' by ' + str(row['ended_by'])}.", 409)
             db.execute("UPDATE suggestions SET state = ?, ended_by = ?, ended_at = ? WHERE id = ?", ("yes" if yes else "no", who, activity.now(), suggestion_id))
-            got = self._do(row["kind"], json.loads(row["body"]), who, f"suggestion-{suggestion_id}") if yes else {}
-        self.told(who, "stock.suggestion " + ("yes" if yes else "no"), f"suggestion {suggestion_id}")
+            body, changed = self._as_said(json.loads(row["body"]), much)
+            got = self._do(row["kind"], body, who, f"suggestion-{suggestion_id}") if yes else {}
+        self.told(who, "stock.suggestion " + ("yes" if yes else "no"), f"suggestion {suggestion_id}", **({"changed": changed} if changed else {}))
         return got
+
+    @staticmethod
+    def _as_said(body: Any, much: Any) -> tuple[Any, str]:
+        """The suggestion with the person's own numbers in it, and what they changed, in words."""
+        if much is None:
+            return body, ""
+        lines = body if isinstance(body, list) else body.get("lines") or []
+        if not isinstance(much, list) or len(much) != len(lines):
+            raise StockError("Give one number for each line of the suggestion.")
+        changed = []
+        for line, n in zip(lines, much, strict=True):
+            was, now = milli(line.get("qty"), "How many", zero=True), milli(n, "How many", zero=line.get("kind") == COUNTED)
+            if was != now:
+                changed.append(f"{plain(was)} to {plain(now)}")
+                line["qty"] = n
+        return body, ", ".join(changed)
 
     # -- a picture for other parts ------------------------------------------------------------
 
@@ -1526,9 +1547,9 @@ def run_tool(name: str, args: Any, who: str) -> str:
                 if len(json.dumps(rows, ensure_ascii=False)) > OUT_CHARS - 1500:
                     break
                 rows.append({k: v for k, v in r.items() if k not in {"light", "tone"}})
-            return marked({"answer": got["say"], "rows": rows, "rows_found": len(got["rows"]), **({"made_up": "this is a made-up warehouse to try, not the company's own"} if store.made_up else {})})
+            return marked({"answer": got["say"], "rows": rows, "rows_found": len(got["rows"]), **({"made_up": "this is a made-up warehouse to try, not the company's own"} if store.made_up else {}), **_why_short(store)})
         if name == "stock_read":
-            return marked(_read(store, args))
+            return marked({**_read(store, args), **_why_short(store)})
         what = [k for k in ("moves", "order") if args.get(k)]
         if len(what) != 1:
             raise StockError("Give moves or an order, one of the two.")
@@ -1539,6 +1560,16 @@ def run_tool(name: str, args: Any, who: str) -> str:
     except sqlite3.Error as exc:
         log.warning("stock tool %s failed: %s", name, exc)
         return "DENIED: the warehouse could not be used just now"
+
+
+def _why_short(store: Stock) -> dict[str, str]:
+    """The list says what is short and never why. Where there are machines, it says where the reason may stand, and not the reason:
+    a helper that may not see the machines learns nothing about them here."""
+    from CortexOS.crew import machines
+
+    now = store.read()
+    short = any(q > now.on_hand.get(i, 0) for i, q in now.waiting.items())
+    return {"why_short": "This list does not know why. If you have machines_look, it says which machine stands still and which order waits for it."} if short and machines.offered() else {}
 
 
 def _read(store: Stock, args: Mapping[str, Any]) -> dict[str, Any]:

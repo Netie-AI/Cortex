@@ -234,7 +234,7 @@ def test_a_card_from_before_a_restart_does_not_stand_twice(c: Chats) -> None:
         import asyncio
         from types import SimpleNamespace
 
-        ctx = SimpleNamespace(id=row["run_id"], space_id=space)
+        ctx = SimpleNamespace(id=row["run_id"], space_id=space, led=None)
         crew.runtime._again = asyncio.get_running_loop().create_task(crew.runtime._asks_first(ctx, crew.store.get_agent(row["agent_id"]), "add_task", row["args"]))
 
     c.w.http.portal.call(again)
@@ -242,6 +242,11 @@ def test_a_card_from_before_a_restart_does_not_stand_twice(c: Chats) -> None:
     left = c.chat("Ops")["asks"]
     assert len(left) == 1 and crew.store.get_confirm(ask["id"])["status"] == "denied"
     answer(c, left[0], approved=False)
+
+    async def ended() -> str:
+        return str(await crew.runtime._again)  # what goes wrong in there fails here, and not in whichever test comes next
+
+    assert c.w.http.portal.call(ended) == "denied"
     c.w.http.portal.call(waits.set)
     c.idle("Ops")
 

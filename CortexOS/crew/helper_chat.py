@@ -167,11 +167,13 @@ def did(tool: str, args: dict[str, Any], outcome: str) -> dict[str, Any] | None:
     if not failed:
         return {"text": text, "ok": True, "main": main, "why": ""}
     text = "Not done: " + text[:1].lower() + text[1:]
+    # a look that failed changed nothing: when a later step did work, the page keeps it behind the count of steps
+    look = {} if main else {"look": True}
     for sign, words in _WHY:
         if sign in outcome:
-            return {"text": text, "ok": False, "main": True, "why": words}
+            return {"text": text, "ok": False, "main": True, "why": words, **look}
     why = team_room._said(re.sub(r"^(denied|tool error|error|refused|no answer)\W*", "", outcome, flags=re.I))[0].split("\n")[0]
-    return {"text": text, "ok": False, "main": True, "why": why[:WHY_CHARS]}
+    return {"text": text, "ok": False, "main": True, "why": why[:WHY_CHARS], **look}
 
 
 class Chat:

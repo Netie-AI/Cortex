@@ -261,3 +261,11 @@ def test_a_file_made_in_a_private_thread_has_no_first_page_for_others(tmp_path: 
         for way in ("peek", "show"):
             w.ask("GET", f"/bots/{helper}/{way}?file={made['id']}", None, 404)
     w.close()
+
+
+def test_a_look_that_failed_is_told_apart_from_work_that_failed() -> None:
+    from CortexOS.crew.helper_chat import did
+
+    look, work = did("ask_business", {}, "DENIED: no figure called money_need"), did("stock_suggest", {}, "DENIED: Only 160 kg there")
+    assert look and look["ok"] is False and look["look"] is True and look["why"]
+    assert work and work["ok"] is False and "look" not in work  # what should have changed something is always seen

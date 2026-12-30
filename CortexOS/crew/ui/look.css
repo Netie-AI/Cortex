@@ -97,6 +97,7 @@ b, strong, th { font-weight: 500; }
 .mate[data-state="working"] .mate__pupil { animation: at-work 3.4s infinite; } @keyframes at-work { 0%, 24% { transform: translate(-1.2px, 1.9px); } 30%, 54% { transform: translate(0, 1.9px); } 60%, 90% { transform: translate(1.2px, 1.9px); } 96%, 100% { transform: translate(-1.2px, 1.9px); } }
 .mate[data-state="waiting"] .mate__dot { transform: none; } .mate[data-state="waiting"] .mate__pupil { transform: translate(.8px, -1.9px); }
 .mate[data-state="done"] :is(.mate__eye, .mate__pupil) { opacity: 0; } .mate[data-state="done"] .mate__smile { opacity: 1; }
+.mate__body { transform-box: view-box; transform-origin: 50% 92%; transition: transform var(--t-open) var(--spring); }
 .crowd { position: relative; display: inline-block; flex: none; } .crowd .mate { position: absolute; left: 0; bottom: 0; } .crowd .mate:first-child { left: auto; right: -8%; }
 @media (prefers-contrast: more) { .btn, .leaf, .page { outline: 1px solid var(--line-2); } }
 

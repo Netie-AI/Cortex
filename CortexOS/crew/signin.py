@@ -862,10 +862,10 @@ class SigninStore:
                 shown = clean_name("Signed in person")
         return self._add(shown, email, role, secrets.token_urlsafe(24) + " extra words")
 
-    def flag_guest(self, person_id: str) -> None:
-        """Persist that this person is a guest-demo visitor. Survives a restart."""
+    def flag_guest(self, person_id: str, *, sees: bool = False) -> None:
+        """Persist that this person is a guest-demo visitor. Survives a restart. ``sees``: money and activity too, in a copy that is made up."""
         with self._db(write=True) as db:
-            db.execute("UPDATE people SET guest_demo = 1, money = 0, activity = 0 WHERE id = ?", (person_id,))
+            db.execute("UPDATE people SET guest_demo = 1, money = ?, activity = ? WHERE id = ?", (int(sees), int(sees), person_id))
 
     def hold_oidc(self, person_id: str) -> str:
         """A short-lived proof that OpenID Connect succeeded; 2-step is still to come."""

@@ -27,10 +27,12 @@ from CortexOS.crew import (
     activity,
     bots,
     companies,
+    guest_demo,
     helper_chat,
     netie_brain,
     netie_loop,
     questions,
+    signin,
     suite,
     team_room,
 )
@@ -441,6 +443,8 @@ def build_netie_router(crew: CrewApp) -> APIRouter:
         with _plain_errors():
             me = person()
             space, private = space_for(str(body.get("thread") or ""), me)
+            if not private and guest_demo.is_guest(signin.current()):  # every visitor would read it
+                raise HTTPException(403, "The guest demo has no room of everyone. Write to Netie or to a helper.")
             loop = netie_loop.current()
             before = messages(space, me)
             last = next((m for m in reversed(before) if m["kind"] in {"person", "netie"}), None)

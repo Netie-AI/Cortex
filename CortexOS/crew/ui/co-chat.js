@@ -17,7 +17,7 @@
   const keyOf = (to) => { const m = /^(.*?)(\/about)?$/.exec(to || ""); return { key: m[1], about: !!m[2] }; };
 
   /* Netie's chats that stand over the helpers. Where more than one person works, that is my own chat with it and the room of everyone. */
-  const keyFor = (thread) => "netie" + (!thread ? "" : thread === "me" ? "/me" : "/t/" + thread), tops = () => [!viewer() && "netie/me", (Co.several || viewer()) && "netie"].filter(Boolean), nameOf = (key) => key === "netie" ? "Everyone" : "Netie";
+  const keyFor = (thread) => "netie" + (!thread ? "" : thread === "me" ? "/me" : "/t/" + thread), tops = () => [!viewer() && "netie/me", (Co.several && !Co.access?.guest || viewer()) && "netie"].filter(Boolean), nameOf = (key) => key === "netie" ? "Everyone" : "Netie";
   /* Who reads the room of everyone. First names, unless two people have the same. */
   const readers = (v) => { if (!v) return ""; const all = [v.me.name, ...v.people.filter((n) => n !== v.me.name)], short = all.map((n) => n.split(" ")[0]), names = ["You", ...(new Set(short).size === all.length ? short : all).slice(1)], most = names.length > 5 ? 4 : names.length; return names.length > most ? `${names.slice(0, most).join(", ")} and ${names.length - most} more` : names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : "Only you for now"; };
 
@@ -346,4 +346,32 @@
     keys(e) { if (e.key === "Escape" && side && innerWidth < 1280) { showSide(false); return true; } const q = open?.el.querySelector(".ask-q[data-state=open]"); if (q && /^[1-4]$/.test(e.key)) return q.press(+e.key - 1); if (e.key === "/") { if (list.search.hidden) Co.find(); else list.find.focus(); return true; } return false; } });
   addEventListener("hashchange", () => { if (Co.route().page !== "messages" && root) { open?.end(); open = side = list = root = C.here = null; document.body.dataset.chat = ""; } });
   Look.key("/", "Find a chat", null, "Chat"); Look.key("1 to 4", "Press a choice of the open question", null, "Chat"); Look.key("Up", "Change what you wrote last, while it waits", null, "Chat");
+
+  /* How the helpers move. It comes here, a moment after the page, so the first load stays small: until then they stand still. */
+  const moves = new CSSStyleSheet(); document.adoptedStyleSheets = [...document.adoptedStyleSheets, moves];
+  moves.replaceSync(`@media (prefers-reduced-motion: no-preference) {
+    .rail a[aria-current] .ico path { animation: ico-draw .42s ease-out; } @keyframes ico-draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; } }
+    .mate.is-eyed .mate__pupil { transform: translate(var(--gx, 0), var(--gy, 0)); }
+    .mate[data-state="working"] .mate__body { animation: mate-tap 1.7s ease-in-out infinite; } @keyframes mate-tap { 0%, 44%, 100% { transform: none; } 8%, 24% { transform: translateY(.9px) scale(1.015, .975); } 16%, 32% { transform: translateY(-.5px); } }
+    .mate[data-state="waiting"] .mate__body { animation: mate-hop 5.6s ease-out infinite; } @keyframes mate-hop { 0%, 80%, 100% { transform: none; } 83%, 92% { transform: scale(1.06, .91); } 87.5% { transform: translateY(-4.6px) scale(.97, 1.05); } }
+    .mate[data-state="done"] .mate__body { animation: mate-yes .72s ease-out !important; } @keyframes mate-yes { 0% { transform: scale(1.07, .88); } 34% { transform: translateY(-5.5px) rotate(-5deg); } 60% { transform: scale(1.05, .94); } 100% { transform: none; } }
+    :is(a, button):hover > .mate:not([data-state="working"]) .mate__body { transform: scale(.98, 1.05); } :is(a, button):active > .mate .mate__body { animation: none; transform: scale(1.08, .86); }
+  }`);
+  /* The helpers on the screen look at the pointer while it moves near them, and go back to their own look when it rests. Only
+     where there is a pointer, and never for who has asked for less movement. Read first, then written, once a frame. */
+  function eyes() {
+    if (!matchMedia("(hover: hover)").matches) return;
+    let at = null, frame = 0, rest = 0, seen = []; const NEAR = 460;
+    const let_go = () => { for (const el of seen) el.classList.remove("is-eyed"); seen = []; };
+    const look = () => {
+      frame = 0; if (!at || Look.calm()) { let_go(); return; }
+      const all = [...document.querySelectorAll(".mate")].slice(0, 40).map((el) => { const r = el.getBoundingClientRect(); return { el, w: r.width, dx: at.x - r.left - r.width / 2, dy: at.y - r.top - r.height * .6 }; }).filter((m) => m.w >= 26 && Math.hypot(m.dx, m.dy) < NEAR && m.el.dataset.state !== "working"), now = all.map((m) => m.el);
+      for (const el of seen) if (!now.includes(el)) el.classList.remove("is-eyed");
+      for (const m of all) { const far = Math.hypot(m.dx, m.dy) || 1, k = Math.min(1, far / 60); m.el.style.setProperty("--gx", (m.dx / far * 1.5 * k).toFixed(2) + "px"); m.el.style.setProperty("--gy", (m.dy / far * 1.9 * k).toFixed(2) + "px"); m.el.classList.add("is-eyed"); }
+      seen = now; clearTimeout(rest); rest = setTimeout(let_go, 2200);
+    };
+    addEventListener("pointermove", (e) => { if (e.pointerType === "touch") return; at = { x: e.clientX, y: e.clientY }; frame ||= requestAnimationFrame(look); }, { passive: true });
+    document.documentElement.addEventListener("pointerleave", () => { at = null; frame ||= requestAnimationFrame(look); });
+  }
+  eyes();
 })();

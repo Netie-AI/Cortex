@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from CortexOS.crew import companies, company_app, guest_demo
+from CortexOS.crew import companies, company_app, guest_demo, machines
 from tests.test_crew_billing import ATT, csv_, days
 from tests.test_crew_signin import PASSWORD, env, make, me, owner_of, visitor  # noqa: F401
 
@@ -270,3 +270,123 @@ def test_money_on_a_guest_still_cannot_read_live_sign_in_names(
         assert tables.status_code == 403 and when.status_code == 403
         assert "Jia Oh" not in tables.text and "Jia Oh" not in when.text
         assert "Jia Oh" in owner.get("/crew/tables/people").json()["people"]
+
+
+# -- a copy that holds nothing but a made-up company ---------------------------------------------
+
+
+def _whole(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _on(monkeypatch, tmp_path)
+    monkeypatch.setenv(guest_demo.WHOLE, "1")
+
+
+def test_whole_needs_both_switches(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(guest_demo.WHOLE, "1")
+    monkeypatch.delenv(guest_demo.FLAG, raising=False)
+    assert guest_demo.whole() is False
+    monkeypatch.setenv(guest_demo.FLAG, "1")
+    assert guest_demo.whole() is True
+    for slip in ("true", "yes", "0", "", "11"):
+        monkeypatch.setenv(guest_demo.WHOLE, slip)
+        assert guest_demo.whole() is False
+
+
+def test_a_guest_of_a_made_up_copy_changes_the_number_and_says_yes(
+    env: pytest.MonkeyPatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    _whole(monkeypatch, tmp_path)
+    app = make(tmp_path)
+    with TestClient(app):
+        owner = owner_of(app)
+        assert owner.post("/crew/factory", json={}).status_code == 201
+        guest = visitor(app)
+        assert guest.get("/crew/signin/me").json()["made_up"] is True
+        assert guest.post("/crew/signin/guest-demo").json()["role"] == "member"
+        (waits,) = guest.get("/crew/stock/suggestions").json()["suggestions"]
+        assert waits["body"][0]["qty"] == 40
+        done = guest.post(f"/crew/stock/suggestions/{waits['id']}", json={"yes": True, "much": [68]})
+        assert done.status_code == 200, done.text
+        assert guest.get("/crew/stock/moves").json()["moves"][0]["qty"] == 68
+        assert guest.get("/crew/billing").status_code == 200  # its figures are made up too
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/crew/vault"), ("GET", "/crew/keys"), ("GET", "/crew/signin/people"), ("GET", "/crew/computers"), ("GET", "/crew/laptop"), ("GET", "/crew/care"), ("GET", "/crew/connectors"),
+        ("POST", "/crew/mail/send"), ("POST", "/crew/mail/accounts"), ("POST", "/crew/keys"), ("POST", "/crew/signin/links"), ("POST", "/crew/signin/password"), ("POST", "/crew/docs/files"),
+        ("POST", "/crew/bots/x/files"), ("DELETE", "/crew/bots/x"), ("DELETE", "/crew/factory"), ("DELETE", "/crew/company/tasks/x"), ("POST", "/crew/web/research"), ("POST", "/crew/computer"),
+        ("POST", "/crew/stock/bring"), ("DELETE", "/crew/stock/try"), ("PUT", "/crew/company/workspace"), ("POST", "/crew/stock/moves/../../keys"),
+        ("POST", "/crew/a-route-nobody-thought-of-yet"),
+    ],
+)  # fmt: skip
+def test_a_guest_of_a_made_up_copy_is_refused_the_rest(
+    method: str, path: str, env: pytest.MonkeyPatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    _whole(monkeypatch, tmp_path)
+    app = make(tmp_path)
+    with TestClient(app):
+        owner_of(app)
+        guest = visitor(app)
+        assert guest.post("/crew/signin/guest-demo").status_code == 200
+        got = guest.request(method, path, json={} if method != "GET" else None)
+        assert got.status_code == 403, (got.status_code, got.text)
+
+
+def test_the_next_guest_finds_it_fresh_and_two_at_once_share_it(
+    env: pytest.MonkeyPatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    _whole(monkeypatch, tmp_path)
+    app = make(tmp_path)
+    with TestClient(app):
+        owner = owner_of(app)
+        assert owner.post("/crew/factory", json={}).status_code == 201
+        assert [t["function"]["name"] for t in machines.offered()] == ["machines_look"], "nobody has opened Machines yet, and a chat can look all the same"
+
+        def waits(who: TestClient) -> list[int]:
+            return [s["id"] for s in who.get("/crew/stock/suggestions").json()["suggestions"]]
+
+        one, two, three = visitor(app), visitor(app), visitor(app)
+        one.post("/crew/signin/guest-demo")
+        assert one.post(f"/crew/stock/suggestions/{waits(one)[0]}", json={"yes": False}).status_code == 200
+        two.post("/crew/signin/guest-demo")
+        assert waits(two) == []  # the first is still here, so nothing changes under their hands
+        now = guest_demo.signin._now()
+        monkeypatch.setattr(guest_demo.signin, "_now", lambda: now + guest_demo.QUIET_S + 1)
+        three.post("/crew/signin/guest-demo")
+        assert len(waits(three)) == 1
+
+
+def test_a_guest_never_starts_over_a_warehouse_of_your_own(
+    env: pytest.MonkeyPatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    from CortexOS.crew import stock
+
+    _whole(monkeypatch, tmp_path)
+    app = make(tmp_path)
+    with TestClient(app):
+        owner_of(app)
+        with stock.current().change():
+            stock.current()._insert_item({"name": "Our own bolt", "code": "OB-1", "unit": "pcs"})
+        assert visitor(app).post("/crew/signin/guest-demo").status_code == 200
+        assert stock.current().made_up is False and stock.current().one("SELECT COUNT(*) AS n FROM items")["n"] == 1
+
+
+def test_a_guest_asks_netie_alone_and_writes_nothing_every_visitor_reads(
+    env: pytest.MonkeyPatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    _whole(monkeypatch, tmp_path)
+    app = make(tmp_path)
+    with TestClient(app):
+        owner_of(app)
+        guest, other = visitor(app), visitor(app)
+        for who in (guest, other):
+            assert who.post("/crew/signin/guest-demo").status_code == 200
+        assert guest.get("/crew/signin/me").json()["person"]["guest"] is True, "the page leaves the closed room out"
+        room = guest.post("/crew/netie/room", json={"text": "Hello all of you"})
+        assert room.status_code == 403 and "Write to Netie" in room.text
+        thread = guest.get("/crew/netie/room?thread=me").json()["space_id"]
+        own = guest.post("/crew/netie/room", json={"text": "Can we deliver order 118?", "thread": thread})
+        assert own.status_code == 201, own.text
+        assert "order 118" in guest.get(f"/crew/netie/room?thread={thread}").text
+        assert other.get(f"/crew/netie/room?thread={thread}").status_code in {403, 404}

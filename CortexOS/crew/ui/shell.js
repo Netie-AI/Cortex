@@ -47,10 +47,10 @@ const Look = globalThis.Look = (() => {
     plan: "M4 6h7M8 12h8M13 18h7M11 6v3a3 3 0 0 0 1 3M16 12v3a3 3 0 0 0 1 3", tasks: "M4 7l2 2 3.5-4M13 7h7M4 16l2 2 3.5-4M13 16h7", numbers: "M4 20h16M6 16.5V13M11 16.5V9M16 16.5V5", setup: "M12 4v9M8.5 9.5L12 13l3.5-3.5M4 14v5.5h16V14", activity: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4.2l3 1.8",
     netie: "M6.5 19V6M6.5 11.2c0-3 2.2-5.2 5.4-5.2s5.6 2.2 5.6 5.6V19", pin: "M9 4.5h6l-.8 5.2 2.8 3H7l2.8-3zM12 12.7v6.8",
     care: "M4 12h3.5l2-5 4 10 2-5H20", helpers: "M8.5 6a2.7 2.7 0 1 0 0 5.4a2.7 2.7 0 0 0 0-5.4M3.5 18.5c.4-2.8 2.3-4.2 5-4.2s4.6 1.4 5 4.2M16 7.2a2.3 2.3 0 0 1 0 4.5M16.8 14.6c2 .3 3.3 1.6 3.7 3.9",
-    find: "M10.5 4.5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15 15l4.5 4.5", plus: "M12 5v14M5 12h14", more: "M6 12h.01M12 12h.01M18 12h.01", close: "M6.5 6.5l11 11M17.5 6.5l-11 11", back: "M14.5 5.5L8 12l6.5 6.5", list: "M5 7h14M5 12h14M5 17h14",
+    find: "M10.5 4.5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15 15l4.5 4.5", plus: "M12 5v14M5 12h14", minus: "M5 12h14", more: "M6 12h.01M12 12h.01M18 12h.01", close: "M6.5 6.5l11 11M17.5 6.5l-11 11", back: "M14.5 5.5L8 12l6.5 6.5", list: "M5 7h14M5 12h14M5 17h14",
     open: "M9 5H5v14h14v-4M13 5h6v6M19 5l-8 8", edit: "M5 19l1-4L16 5l3 3L9 18zM14 7l3 3", bin: "M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7", check: "M5 12.5l4.5 4.5L19 7.5", mail: "M4 6h16v12H4zM4 7l8 6 8-6", date: "M4 6.5h16v13H4zM4 10.5h16M8 4v4M16 4v4", person: "M12 5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7M5.5 19c.7-3 3-4.3 6.5-4.3s5.8 1.3 6.5 4.3", move: "M5 12h13M13 7l5 5-5 5", send: "M12 19V5M6 11l6-6 6 6", file: "M7 4h7l4 4v12H7zM14 4v4h4", undo: "M8 5L4 9l4 4M4 9h9a6 6 0 0 1 0 11h-3", keys: "M4 7h16v10H4zM8 14h8M7.5 10.5h.01M11 10.5h.01M14.5 10.5h.01",
   };
-  const icon = (name) => svg("svg", { viewBox: "0 0 24 24", class: "ico", "aria-hidden": "true" }, svg("path", { d: (Object.hasOwn(ICONS, name) && ICONS[name]) || ICONS.list }));
+  const icon = (name) => svg("svg", { viewBox: "0 0 24 24", class: "ico", "aria-hidden": "true" }, svg("path", { d: (Object.hasOwn(ICONS, name) && ICONS[name]) || ICONS.list, pathLength: 1 }));
 
   /* ---- the tile. The n is traced from art/icon-512.png ---- */
   const N = "M176 352V160H220V194.4C235.5 168 263 154 293.4 154C345.8 154 376 188 376 246.1V352H330V252.3C330 214.9 312 196 282.1 196C244.4 196 222 224 222 262V352Z";
@@ -80,8 +80,9 @@ const Look = globalThis.Look = (() => {
   function who(x, { size = 36, state = "still", look = "right", label = "" } = {}) {
     const f = faceOf(x), d = CUT[f.outline] || CUT.arch, el = doc.createElement("span"); el.className = "mate mate--" + f.colour; el.style.width = el.style.height = size + "px"; el.dataset.cut = f.outline;
     const eye = (cx) => [svg("ellipse", { class: "mate__eye", cx, cy: 30, rx: 3.9, ry: 4.7 }), svg("ellipse", { class: "mate__pupil", cx, cy: 30, rx: 2.2, ry: 2.6 }), svg("path", { class: "mate__smile", d: `M${cx - 3.4} 31.6V30.6a3.4 3.4 0 0 1 6.8 0v1` })];
-    el.append(svg("svg", { viewBox: "2 2 46 46", "aria-hidden": "true", focusable: "false" }, svg("g", { class: "mate__side" }, [1.2, 2.4, 3.6, 4.8].map((t) => svg("path", { d, transform: `translate(${t} 0)` })).reduce((g, p) => (g.append(p), g), doc.createDocumentFragment())),
-      svg("path", { class: "mate__front", d }), ...(MARK[f.mark] ? [svg("path", { class: "mate__mark", d: MARK[f.mark] })] : []), svg("g", { class: "mate__lids", style: `animation-delay:-${hash(x?.id || "") % 7000}ms` }, ...eye(16.5), ...eye(28)), svg("circle", { class: "mate__dot", cx: 41, cy: 8.5, r: 5.5 })));
+    const beat = `animation-delay:-${hash(x?.id || "") % 7000}ms`;
+    el.append(svg("svg", { viewBox: "2 2 46 46", "aria-hidden": "true", focusable: "false" }, svg("g", { class: "mate__body", style: beat }, svg("g", { class: "mate__side" }, [1.2, 2.4, 3.6, 4.8].map((t) => svg("path", { d, transform: `translate(${t} 0)` })).reduce((g, p) => (g.append(p), g), doc.createDocumentFragment())),
+      svg("path", { class: "mate__front", d }), ...(MARK[f.mark] ? [svg("path", { class: "mate__mark", d: MARK[f.mark] })] : []), svg("g", { class: "mate__lids", style: beat }, ...eye(16.5), ...eye(28))), svg("circle", { class: "mate__dot", cx: 41, cy: 8.5, r: 5.5 })));
     if (label) { el.setAttribute("role", "img"); el.setAttribute("aria-label", label); } el.set = (s) => { el.dataset.state = s; return el; }; el.gaze = (g) => { el.dataset.look = g; return el; };
     return el.gaze(look).set(state);
   }
@@ -353,6 +354,7 @@ const Look = globalThis.Look = (() => {
   }
 
   function start() {
+    doc.querySelectorAll(".rail .ico path").forEach((d) => d.setAttribute("pathLength", 1));
     light(); dock.mount(fill || plainDock);
     for (const el of doc.querySelectorAll("[data-tile]")) el.replaceWith(face("still", { size: Number(el.dataset.tile), live: true }));
     for (const el of doc.querySelectorAll("[data-ico]")) el.prepend(icon(el.dataset.ico));
