@@ -206,6 +206,21 @@ class LogFaults(logging.Handler):
                 store.add_fault({"type": LOGGED, "place": place, "trace": [place], "route": ""})
 
 
+class _Window(logging.Handler):
+    """Warnings for the person who runs this: the window, the journal, ``docker logs``. Python writes them there by itself
+    only while a logger has no handler at all, and Care's own handler is one. Says nothing where another handler does."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        logger: logging.Logger | None = logging.getLogger(record.name)
+        while logger is not None:
+            if any(not isinstance(h, (LogFaults, _Window, logging.NullHandler)) for h in logger.handlers):
+                return
+            logger = logger.parent if logger.propagate else None
+        last = logging.lastResort
+        if last is not None and record.levelno >= last.level:
+            last.handle(record)
+
+
 FULL = "The disk of the computer Netie runs on is full, so nothing was saved. Make room on that disk, then do it again."
 #: Below this a change is not begun, so that nothing is ever written half.
 ROOM = 2 * 1024 * 1024
@@ -298,4 +313,6 @@ def install(store: CareStore) -> None:
         logger = logging.getLogger(name)
         if not any(isinstance(h, LogFaults) for h in logger.handlers):
             logger.addHandler(LogFaults(level=logging.WARNING))
+        if not any(isinstance(h, _Window) for h in logger.handlers):
+            logger.addHandler(_Window(level=logging.WARNING))
     threading.excepthook = _thread_died

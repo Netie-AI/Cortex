@@ -14,6 +14,8 @@ import re
 from typing import Any
 from urllib.parse import unquote
 
+from fastapi import HTTPException
+
 SAFE = frozenset({"GET", "HEAD"})
 HIDDEN = "[amount hidden]"
 NO_MONEY = "Money is switched off for you, so this part is closed. An owner can switch it on."
@@ -168,3 +170,135 @@ def rewrite(money: bool, activity: bool, path: str, kind: str, body: bytes) -> b
     if not money and kind.startswith("text/"):
         return _words(body.decode("utf-8", "replace")).encode()
     return body if money or not body else HIDDEN.encode()
+
+
+# -- what comes back ------------------------------------------------------------
+#
+# Who reads a text with its amounts covered may save it again. The covers then stand for what is kept. One rule for
+# every way of saving: the gate refuses a cover on any path not named in ``_RESTORES``, so a way of saving added later
+# keeps nothing until somebody gives it ``kept`` and names it here.
+
+UNCLEAR = f"Nothing was saved, because it is not clear which amount each {HIDDEN} stands for: leave each one with its own words, or take it out."
+_RESTORES = re.compile(
+    rf"PATCH /crew/company/(?:{_KINDS})/[^/]+|PATCH /crew/calendar/(?:events|pages)/[^/]+"
+    r"|POST /crew/calendar/(?:file|pages/try)|PUT /crew/outputs/brand"
+)
+_MARKED = re.compile(f"{re.escape(HIDDEN)}|{_AMOUNT.pattern}", re.IGNORECASE)
+
+
+def _holds(node: Any) -> bool:
+    if isinstance(node, dict):
+        return any(_holds(k) or _holds(v) for k, v in node.items())
+    if isinstance(node, (list, tuple)):
+        return any(map(_holds, node))
+    return isinstance(node, str) and HIDDEN in node
+
+
+def may_send(method: str, path: str, kind: str, body: bytes) -> str:
+    """Why a person without Money may not send this, or nothing."""
+    if _RESTORES.fullmatch(f"{method} {path}"):
+        return ""
+    found = False
+    if "json" in kind or body[:1] in (b"{", b"["):
+        try:
+            found = _holds(json.loads(body))
+        except (ValueError, RecursionError):
+            pass
+    unfolded = re.sub(rb"\r?\n[ \t]", b"", body)  # a calendar file may cut a line anywhere
+    return UNCLEAR if found or HIDDEN.encode() in unfolded else ""
+
+
+_WORD = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]|[^\W\u3040-\u30ff\u3400-\u9fff]+|[^\w\s]")
+#: Where one statement ends and the next begins.
+_PIECE = re.compile(r"\n|(?<=[.,;:!?])[ \t]|[\u3002\uff0c\uff1b\uff01\uff1f\u3001]")
+#: A cover: the words before it (nearest first), after it (as far as the next cover), and the statement it stands in.
+Cover = tuple[list[str], list[str], tuple[str, int]]
+
+
+def _around(text: str) -> list[Cover]:
+    stated = []
+    for piece in _PIECE.split(text):
+        same = " ".join(piece.lower().split()).rstrip(".,;:!?")
+        stated += [(same, n) for n in range(piece.count(HIDDEN))]
+    parts = [_WORD.findall(part.lower()) for part in text.split(HIDDEN)]
+    return [(before[::-1][:6], after[:6], line) for before, after, line in zip(parts, parts[1:], stated)]
+
+
+def _alike(a: Cover, b: Cover) -> int:
+    """How sure it is that two covers are one: the same statement, else the same words next to them, counted outwards
+    until the first difference. A list number says where a line stands and not what it is, so only words count."""
+    score = 100 if a[2] == b[2] else 0
+    for one, other in ((a[0], b[0]), (a[1], b[1])):
+        for x, y in zip(one, other):
+            if x != y:
+                break
+            score += any(map(str.isalpha, x))
+    return score
+
+
+def _text(new: str, old: str, others: list[Cover]) -> str:
+    """``new`` with its covers filled from ``old``. ``others``: the covers of the other fields of the same record."""
+    if HIDDEN not in new or new == old:
+        return new
+    shown = _words(old)
+    if new == shown:
+        return old
+    amounts = [m.group() for m in _MARKED.finditer(old)]
+    was, now = _around(shown), _around(new)
+    if len(now) > len(amounts) or len(was) != len(amounts):
+        raise HTTPException(422, UNCLEAR)
+    picked: list[int] = []
+    for i, here in enumerate(now):
+        scores = [_alike(here, x) for x in was]
+        if len(now) == len(amounts):  # all of them are still there: in their order, unless the words say they moved
+            j = i
+            clear = max(scores) <= scores[j]
+        else:  # some were taken out: each that stays must be told apart by its words
+            j = max(range(len(was)), key=scores.__getitem__)
+            clear = scores[j] > 0 and scores.count(scores[j]) == 1 and (not picked or j > picked[-1])
+        if not clear or (not scores[j] and any(_alike(here, x) for x in others)):
+            raise HTTPException(422, UNCLEAR)
+        picked.append(j)
+    first, *rest = new.split(HIDDEN)
+    return first + "".join(amounts[j] + part for j, part in zip(picked, rest))
+
+
+def _back(new: Any, old: Any, others: list[Cover]) -> Any:
+    if not _holds(new):
+        return new
+    if isinstance(new, str):
+        return _text(new, old if isinstance(old, str) else "", others)
+    if isinstance(new, dict):
+        had = old if isinstance(old, dict) else {}
+        return {k: _back(v, had.get(k), others) for k, v in new.items()}
+    rows = list(old) if isinstance(old, (list, tuple)) else []
+    free, out = list(rows), []
+    for i, item in enumerate(new):
+        if not _holds(item):
+            out.append(item)
+            continue
+        same = next((x for x in free if _clean(x, False, True, False) == item), None)
+        if same is None and len(new) != len(rows):
+            raise HTTPException(422, UNCLEAR)
+        if same is None:
+            out.append(_back(item, rows[i], others))
+        else:
+            free.remove(same)
+            out.append(same)
+    return out
+
+
+def kept(new: Any, old: Any) -> Any:
+    """What a person without Money saves, with every cover in it filled from what is kept now. Call it where both are at
+    hand, after the checks on what was sent, so that no answer can tell how long an amount is. Raises when a cover has
+    no one amount it clearly stands for. A person with Money writes what they like."""
+    from CortexOS.crew import signin
+
+    person = signin.current()
+    if person is None or person.money or not _holds(new):
+        return new
+    if not isinstance(new, dict):
+        return _back(new, old, [])
+    had = old if isinstance(old, dict) else {}
+    covers = {k: _around(_words(v)) for k, v in had.items() if isinstance(v, str)}
+    return {k: _back(v, had.get(k), [x for name, got in covers.items() if name != k for x in got]) for k, v in new.items()}
