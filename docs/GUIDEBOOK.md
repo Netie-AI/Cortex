@@ -538,6 +538,7 @@ Every setting name that Crew's code reads. `CREW_DMS_SPACE` and the addresses ar
 | `CREW_GROQ_MODEL` | `config.py` |
 | `CREW_GUEST_DEMO_COMPANY` | `guest_demo.py` |
 | `CREW_GUEST_DEMO_ENABLED` | `guest_demo.py` |
+| `CREW_GUEST_DEMO_WHOLE` | `guest_demo.py` |
 | `CREW_HOSTS` | `hosts.py` |
 | `CREW_JOB_TOKENS` | `bots.py` |
 | `CREW_LAPTOP_HANDS_DIR` | `laptop_routes.py` |
