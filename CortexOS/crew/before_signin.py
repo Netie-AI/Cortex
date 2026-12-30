@@ -161,7 +161,7 @@ def _theirs(path: Path, table: str, column: str, what: str) -> list[tuple[int, s
 
 def waiting(folder: Path) -> dict[str, int]:
     """How much still belongs to nobody who can sign in: private chats, files, and other things kept for one person."""
-    out, rows = {"chats": 0, "files": 0, "more": 0}, set()
+    out, rows, traces = {"chats": 0, "files": 0, "more": 0}, set(), set()
     people = _person_columns(folder)
     pressed = False
     if (folder / NOTES).is_file():
@@ -178,8 +178,9 @@ def waiting(folder: Path) -> dict[str, int]:
         elif (table, column) == ("files", "private_to"):
             out["files"] += len(got)
         elif table != "said":  # what was said is part of the chats
-            rows |= {(path, table, r) for r, _ in got}
-    return {**out, "more": len(rows)}
+            (rows if what != "inside" and column in _WHOSE else traces).update((path, table, r) for r, _ in got)
+    # Who made or changed a thing is counted only when nothing else waits, so that the press is still offered for it.
+    return {**out, "more": len(rows) if rows or out["chats"] or out["files"] else len(traces)}
 
 
 def claim(folder: Path, person_id: str, name: str) -> dict[str, int]:
