@@ -2,8 +2,14 @@
 
 A copy without sign-in has one person, "person", and everything of its own is kept under that name: private threads, past
 work, drawings, booking pages. Once sign-in is on nobody is called that, so it would be out of everyone's reach. The first
-owner is that person. Every value that is changed is noted, so ``unclaim`` puts it all back for a return
-to a release or a setting without sign-in, together with what the owner made since:
+owner is that person.
+
+A return to an older program keeps sign-in on, and this comes first, with the newer program still in place:
+
+    python -m CortexOS.crew.before_signin older <data folder>
+
+Every value that the press changes is noted, so ``unclaim`` puts it all back, together with what the owner made since,
+for a company that goes back to having no sign-in at all:
 
     python -m CortexOS.crew.before_signin unclaim <data folder>
 """
@@ -239,6 +245,18 @@ def unclaim(folder: Path) -> int:
     return count
 
 
+def older(folder: Path) -> None:
+    """Before an older program opens this folder: everybody is signed out, and the column of the sign-ins that older
+    programs cannot write beside is taken off. This program puts it back at its next start."""
+    path = Path(folder) / "signin.db"
+    if not path.is_file():
+        return
+    with _open(path) as db:
+        db.execute("DELETE FROM sessions")
+        if "guest_demo" in {r[1] for r in db.execute("PRAGMA table_info(sessions)")}:
+            db.execute("ALTER TABLE sessions DROP COLUMN guest_demo")
+
+
 def build_router(store: signin.SigninStore, folder: Path) -> APIRouter:
     router = APIRouter(prefix="/crew/signin")
 
@@ -266,6 +284,10 @@ def build_router(store: signin.SigninStore, folder: Path) -> APIRouter:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] != "unclaim":
-        raise SystemExit("usage: python -m CortexOS.crew.before_signin unclaim <data folder>")
-    print(f"put back {unclaim(Path(sys.argv[2]))} values")
+    if len(sys.argv) != 3 or sys.argv[1] not in {"unclaim", "older"} or not Path(sys.argv[2]).is_dir():
+        raise SystemExit("usage: python -m CortexOS.crew.before_signin older|unclaim <data folder>")
+    if sys.argv[1] == "older":
+        older(Path(sys.argv[2]))
+        print("ready for the older program: keep CREW_SIGNIN=1, and everybody signs in again")
+    else:
+        print(f"put back {unclaim(Path(sys.argv[2]))} values")
