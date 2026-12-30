@@ -10,6 +10,7 @@ import pytest
 
 from CortexOS.crew import billing_sample
 from tests import crew_billing_gen, crew_billing_manager
+from tests import test_crew_billing_one_place as one_place
 from tests.crew_joined import Joined
 from tests.test_crew_joined_ui import Seen, browser  # noqa: F401
 
@@ -257,3 +258,23 @@ def test_a_bill_without_a_date_is_a_question_and_rows_that_cannot_be_read_are_sh
     assert "Nothing is wrong" not in page.inner_text("[data-headline]") and "billed at RM 125" not in page.inner_text("#page")
     assert page.locator("[data-no-date] [aria-pressed=true]").inner_text() == "Another month"
     assert got.wrong == []
+
+
+@pytest.mark.parametrize("wide", [1280, 390])
+def test_the_week_of_one_factory_and_the_button_for_one_place(app: Joined, browser: Any, tmp_path: Path, wide: int) -> None:  # noqa: F811
+    got = Seen(app, browser, app.owner, wide)
+    page = got.go("#/billing", ".bc-drop")
+    gates = [line.replace("Main gate", "North gate") if n % 2 else line for n, line in enumerate(one_place.gate())]
+    gates[0] = gates[0].replace("Post", "Gate name")  # nobody knows this heading, and it has two names in it
+    paths = []
+    for name, data in one_place.papers(gate=gates):
+        (tmp_path / name).write_bytes(data)
+        paths.append(str(tmp_path / name))
+    page.set_input_files("#bcPick", paths)
+    page.wait_for_selector("[data-one-place]", timeout=60000)
+    page.select_option("#bcSide", "pay")
+    fits(page, wide)
+    page.click("text=It is all one place")
+    page.wait_for_selector("[data-headline]", timeout=60000)
+    assert page.inner_text("[data-headline]") == "Do not pay RM 410 of the December 2026 bills yet"
+    fits(page, wide)

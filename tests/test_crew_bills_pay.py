@@ -91,3 +91,41 @@ def test_currencies_are_never_added_together() -> None:
     files = {**FILES, "invoices usd.csv": BILLS + "HS-0900,9/12/2026,,Hock Seng,ZZ-9,Spare die,1,pc,100.00,100.00,USD\n"}
     rows = {r["currency"]: Decimal(r["billed"]) for r in pay(files)}
     assert rows == {"MYR": Decimal("9200.00"), "USD": Decimal("100.00")}
+
+
+def test_it_says_which_invoices_to_hold_and_which_have_nothing_wrong() -> None:
+    """The clerk pays invoices, not suppliers."""
+    third = "HS-07,10/12/2026,PO-1,Hock Seng,BRK-2,Bracket,10,pcs,2.00,20.00,RM\n"
+    files = {**FILES, "orders.csv": ORDER.replace("Bracket,100", "Bracket,110"), "deliveries.csv": CAME_HALF.replace("BRK-2,100", "BRK-2,110"), "invoices.csv": BILLS + FIRST + SECOND + third}
+    got = check(files)
+    [row] = bills_make.to_pay(got["suppliers"], got["findings"], {})
+    assert (row["hold"], row["fine"]) == (["HS-0790"], ["HS-0771", "HS-07"]), "HS-07 is no part of HS-0771"
+    ticks = {f["id"]: {"state": "ignore"} for f in got["findings"] if f["money"]}
+    [row] = bills_make.to_pay(got["suppliers"], got["findings"], ticks)
+    assert row["hold"] == [] and "HS-0790" in row["fine"]
+
+
+def test_an_invoice_with_something_to_look_at_is_not_called_fine() -> None:
+    got = check({**FILES, "deliveries.csv": CAME + "DO-1,PO-9,BRK-2,1,pcs\n"})
+    looks = [f for f in got["findings"] if f["look"]]
+    [row] = bills_make.to_pay(got["suppliers"], got["findings"], {})
+    assert looks and not any(n in f["invoice"] for f in looks for n in row["fine"])
+
+
+FREIGHT = "PO-1,Hock Seng,TR-1,{name},1,trip,180.00,RM\n"
+BILLED = "HS-0771,2/12/2026,PO-1,Hock Seng,BRK-2,Bracket,100,pcs,2.00,200.00,RM\nHS-0771,2/12/2026,PO-1,Hock Seng,TR-1,{name},{n},trip,180.00,{sum},RM\n"
+
+
+def freight(name: str, n: int = 1, came: str = "DO-1,PO-1,BRK-2,100,pcs\n") -> dict[str, Any]:
+    return check({"orders.csv": ORDER + FREIGHT.format(name=name), "deliveries.csv": CAME + came, "invoices.csv": BILLS + BILLED.format(name=name, n=n, sum=f"{180 * n}.00")})
+
+
+def test_a_charge_that_was_ordered_needs_no_delivery_note() -> None:
+    for name in ("Transport charge (agreed)", "Delivery to factory", "Lorry transport", "Freight"):
+        assert freight(name)["findings"] == [], name
+
+
+def test_goods_with_such_a_word_and_a_charge_for_nothing_are_still_asked_about() -> None:
+    assert freight("Transport belt 3 m")["findings"], "a belt is goods"
+    assert freight("Transport charge", came="DO-9,PO-9,XX-1,1,pcs\n")["findings"], "nothing of this order came at all"
+    assert any(f["kind"] == "over_ordered" and f["money"] == "180.00" for f in freight("Transport charge", n=2)["findings"]), "two trips billed, one ordered"

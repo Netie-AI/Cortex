@@ -140,10 +140,12 @@
     if (can && D.open === 0 && D.totals.length) el.append(h("p", { class: "bi-done" }, "Everything that is wrong has an answer. ", link("Go to the messages", `#/bills/${D.id}/messages`)));
   }
   /* Their invoices, less credit notes and what is in dispute. No figure is shown where one of those is not known. */
+  const few = (list) => list.length > 12 ? `${list.slice(0, 12).join(", ")} and ${list.length - 12} more` : list.join(", ");
   function toPay(el) {
     if (!D.to_pay?.length) return;
     el.append(h("section", { class: "bi-pay", "aria-labelledby": "biPay" }, h("h2", { id: "biPay" }, "To pay, by supplier"), h("ul", {}, D.to_pay.map((r) => h("li", { "data-supplier": r.supplier }, h("div", { class: "bi-pay__n" }, h("b", {}, r.supplier || "Supplier not known"),
-      h("small", {}, `Invoiced ${cash(r.billed, r.currency)}`, Number(r.credits) !== 0 && `, credit notes ${cash(r.credits, r.currency)}`, Number(r.disputed) !== 0 && `, in dispute ${cash(r.disputed, r.currency)}`), r.notes.map((n) => h("small", { class: "is-ask" }, n))),
+      h("small", {}, `Invoiced ${cash(r.billed, r.currency)}`, Number(r.credits) !== 0 && `, credit notes ${cash(r.credits, r.currency)}`, Number(r.disputed) !== 0 && `, in dispute ${cash(r.disputed, r.currency)}`),
+      r.hold?.length > 0 && h("small", { "data-hold": "" }, h("b", {}, "Do not pay as they are: "), few(r.hold)), r.hold?.length > 0 && r.fine.length > 0 && h("small", { "data-fine": "" }, "Nothing found wrong on: ", few(r.fine)), r.notes.map((n) => h("small", { class: "is-ask" }, n))),
       r.pay === "" ? h("span", { class: "bi-pay__s is-ask" }, r.why) : h("span", { class: "bi-pay__s" }, h("b", {}, cash(r.pay, r.currency)))))), h("p", { class: "mute" }, D.pay_note)));
   }
   /* What is good to know and is no finding: papers that stand here twice, and rows that look the same. */
