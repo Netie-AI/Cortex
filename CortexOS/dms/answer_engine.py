@@ -19,6 +19,7 @@ UI can show provenance and disclose truncation honestly.
 from __future__ import annotations
 
 import re
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -91,7 +92,16 @@ class UngroundedSession(Exception):
 
 # ── normalization + certified index ──────────────────────────────────────────
 def _normalize(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
+    """Case, spacing and punctuation folded. Every other character counts.
+
+    An exact match on this key serves a certified or declared question, so a
+    word in another script, or a symbol such as ``≠``, stays in the key: dropped,
+    a question that negates the declared one would equal it (#412).
+    """
+    kept = (
+        " " if unicodedata.category(ch)[0] in "PZC" else ch for ch in (text or "").lower()
+    )
+    return " ".join("".join(kept).split())
 
 
 def _certified_index() -> dict[str, Any]:
