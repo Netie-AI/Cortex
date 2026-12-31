@@ -2,12 +2,17 @@
 
 distill: skill_distill/captures/2026-07-25_claude-code_all-lanes.md
   Workflow journal with content-addressed v2:<sha256> step keys enabling cached resume.
+
+A positive ``CORTEX_STEP_JOURNAL_MAX`` deletes the oldest rows in that database
+file after a successful insert until at most that many remain; the cap is
+global to the file, not per run_id.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -72,6 +77,41 @@ def get_cached(
         return None
 
 
+def _max_rows() -> int | None:
+    """Positive ``CORTEX_STEP_JOURNAL_MAX``, or None when the cap stays off."""
+    raw = os.environ.get("CORTEX_STEP_JOURNAL_MAX")
+    if raw is None:
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        value = int(text)
+    except ValueError:
+        return None
+    if value <= 0:
+        return None
+    return value
+
+
+def _prune_over_cap(conn: sqlite3.Connection, cap: int) -> None:
+    count = int(conn.execute("SELECT COUNT(*) FROM step_journal").fetchone()[0])
+    extra = count - cap
+    if extra <= 0:
+        return
+    conn.execute(
+        """
+        DELETE FROM step_journal
+        WHERE rowid IN (
+            SELECT rowid FROM step_journal
+            ORDER BY created_at ASC, rowid ASC
+            LIMIT ?
+        )
+        """,
+        (extra,),
+    )
+
+
 def put_cached(
     run_id: str,
     key: str,
@@ -89,3 +129,6 @@ def put_cached(
             """,
             (run_id, key, node_id, json.dumps(result, default=str), time.time()),
         )
+        cap = _max_rows()
+        if cap is not None:
+            _prune_over_cap(conn, cap)
