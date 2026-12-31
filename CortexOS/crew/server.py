@@ -38,6 +38,7 @@ from CortexOS.crew import (
     ui_bundle,
     vault_client,
     vault_routes,
+    vault_warm,
 )
 from CortexOS.crew.approvals import ApprovalBook, RuleError
 from CortexOS.crew.belt import TicketLeaseLedger
@@ -455,7 +456,7 @@ def build_router(crew: CrewApp) -> APIRouter:
             "chosen": choice["chosen"],
             "refused": choice["refused"],
             "engine": await crew.bridge.health(),
-            "openvault": healthz(),
+            "openvault": await asyncio.to_thread(healthz),
             "cortex_identity": identity,
             "computer_control": crew.settings.master_computer_control,
             "runtime": crew.shell.public(),
@@ -1369,7 +1370,8 @@ def build_router(crew: CrewApp) -> APIRouter:
 
         mcp = crew.mcp.status()
         uacc = next((row for row in mcp if row.get("name") == "uacc"), {})
-        return desk_snapshot(
+        return await asyncio.to_thread(  # it asks GitHub and the mail box
+            desk_snapshot,
             uacc_enabled=bool(uacc.get("enabled")),
             uacc_armed=bool(uacc.get("armed")),
             usage=crew.store.usage_totals(),
@@ -1451,6 +1453,7 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(vault_warm.Warm)  # inside the gates: only a request that is let in starts it
     app.add_middleware(care_faults.FaultCatcher)
     app.add_middleware(companies.Guard, store=crew.store)
     app.add_middleware(netie_routes.PrivateGuard, store=crew.store)
