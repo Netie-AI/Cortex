@@ -33,7 +33,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
-from CortexOS.crew import secret_mask
+from CortexOS.crew import secret_mask, vault_state
 from CortexOS.integrations import openvault_client
 
 PREFIX = "ov:"
@@ -174,6 +174,8 @@ def _call(
     code, data = openvault_client.request_json("POST", path, body=body or {}, headers=headers, timeout=timeout, base=base_url())
     data = data or {}
     if 200 <= code < 300:
+        if path.startswith("/api/consumer/items/") or path.endswith("/poll"):
+            vault_state.forget()  # a key came, went or changed: the next message must see it
         return data
     detail = data.get("detail")
     said = detail if isinstance(detail, dict) else {}

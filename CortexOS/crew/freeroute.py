@@ -27,6 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
+from CortexOS.crew import vault_state
 from CortexOS.crew.llm import LLMError
 from CortexOS.dms.sql_extract import extract_select
 from CortexOS.integrations import freeroute as core
@@ -130,6 +131,7 @@ def task_for(purpose: str) -> str:
 def reset_measurements() -> None:
     """Test hook: drop the core's in-process caches. The route store stays."""
     core.reset()
+    vault_state.forget()
 
 
 # -- arming ---------------------------------------------------------------------

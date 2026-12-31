@@ -26,6 +26,7 @@ from CortexOS.crew import (
     care_faults,
     check_routes,
     companies,
+    config,
     hosts,
     jobs,
     laptop_routes,
@@ -38,6 +39,7 @@ from CortexOS.crew import (
     ui_bundle,
     vault_client,
     vault_routes,
+    vault_state,
 )
 from CortexOS.crew.approvals import ApprovalBook, RuleError
 from CortexOS.crew.belt import TicketLeaseLedger
@@ -455,7 +457,7 @@ def build_router(crew: CrewApp) -> APIRouter:
             "chosen": choice["chosen"],
             "refused": choice["refused"],
             "engine": await crew.bridge.health(),
-            "openvault": healthz(),
+            "openvault": await asyncio.to_thread(healthz),
             "cortex_identity": identity,
             "computer_control": crew.settings.master_computer_control,
             "runtime": crew.shell.public(),
@@ -1369,7 +1371,8 @@ def build_router(crew: CrewApp) -> APIRouter:
 
         mcp = crew.mcp.status()
         uacc = next((row for row in mcp if row.get("name") == "uacc"), {})
-        return desk_snapshot(
+        return await asyncio.to_thread(  # it asks the vault and the mail box
+            desk_snapshot,
             uacc_enabled=bool(uacc.get("enabled")),
             uacc_armed=bool(uacc.get("armed")),
             usage=crew.store.usage_totals(),
@@ -1439,7 +1442,8 @@ def create_app(
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         await crew.startup()
         try:
-            yield
+            async with vault_state.keep(config.outside):
+                yield
         finally:
             await crew.shutdown()
 
