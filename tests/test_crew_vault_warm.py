@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -72,7 +73,8 @@ def test_no_page_and_no_message_makes_the_event_loop_wait_for_the_vault(
     env.setenv("CREW_OPENVAULT", "1")
     env.setenv("CREW_SIGNIN", "0")
     env.setenv("CREW_AUDIENCE", "")
-    env.delenv("CREW_MODEL")
+    for name in [n for n in os.environ if n.endswith("_API_KEY") or n in {"CREW_MODEL", "CREW_PROVIDER", "CREW_OPENAI_BASE_URL"}]:
+        env.delenv(name)  # an earlier test in the same process may have left a provider
     app = make(tmp_path)
     said: list[Any] = []
 
