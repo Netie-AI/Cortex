@@ -18,6 +18,7 @@ from CortexOS.integrations import freeroute as core
 from CortexOS.integrations import openvault_client
 from tests.test_crew_signin import env, make  # noqa: F401
 
+
 @pytest.fixture()
 def vault(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[tuple[str, int]]]:
     """A vault that answers. Gives each question it got, and the thread that waited for the answer."""
