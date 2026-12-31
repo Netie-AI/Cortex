@@ -19,7 +19,6 @@ import urllib.request
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from CortexOS.crew import vault_state
 from CortexOS.paths import data_path
 
 DEFAULT_PORT = 8020  # 8010 is the engine, 8765 is reserved for AirGPT.
@@ -189,10 +188,20 @@ def _wrap_freeroute(label: str, model: str, connector: str) -> str:
     return "openvault/" + model
 
 
-def outside() -> tuple[bool, str, str, dict[str, dict], str | None]:
-    """What only a network call can say: is the vault armed and why not, its address, its rows, and a local model."""
+def resolve_providers() -> list[Provider]:
+    """Build the provider chain.
+
+    Default: the first configured entry is active. When ``CREW_PROVIDER`` is
+    set, only that label may be active; a miss stays inactive (no fallback).
+    A host is configured if its env key is set *or* OpenVault lists an enabled
+    key for that label. Vault-armed hosts route through FreeRoute when the
+    vault is live; crew does not need a local copy of the secret.
+    """
     env = os.environ
-    ov_ok, ov_detail, ov_url = False, "CREW_OPENVAULT=0", env.get("CREW_OPENVAULT_URL", "http://127.0.0.1:5000")
+    chain: list[Provider] = []
+    ov_ok = False
+    ov_detail = "CREW_OPENVAULT=0"
+    ov_url = env.get("CREW_OPENVAULT_URL", "http://127.0.0.1:5000")
     vault: dict[str, dict] = {}
     if env.get("CREW_OPENVAULT", "1") != "0":
         from CortexOS.crew.freeroute import arming as freeroute_arming
@@ -205,24 +214,6 @@ def outside() -> tuple[bool, str, str, dict[str, dict], str | None]:
         ov_detail = str(arming.get("detail") or "FreeRoute unarmed")
         ov_url = base_url()
         vault = vault_sources()
-    ollama: str | None = None
-    if env.get("CREW_ALLOW_OLLAMA", "1") != "0":
-        ollama = _ollama_first_model(env.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/"))
-    return ov_ok, ov_detail, ov_url, vault, ollama
-
-
-def resolve_providers() -> list[Provider]:
-    """Build the provider chain.
-
-    Default: the first configured entry is active. When ``CREW_PROVIDER`` is
-    set, only that label may be active; a miss stays inactive (no fallback).
-    A host is configured if its env key is set *or* OpenVault lists an enabled
-    key for that label. Vault-armed hosts route through FreeRoute when the
-    vault is live; crew does not need a local copy of the secret.
-    """
-    env = os.environ
-    chain: list[Provider] = []
-    ov_ok, ov_detail, ov_url, vault, ollama_model = vault_state.read(outside)
 
     def add(
         label: str,
@@ -347,6 +338,11 @@ def resolve_providers() -> list[Provider]:
         "MISTRAL_API_KEY",
         bool(env.get("MISTRAL_API_KEY")),
     )
+    ollama_model: str | None = None
+    if env.get("CREW_ALLOW_OLLAMA", "1") != "0":
+        ollama_model = _ollama_first_model(
+            env.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
+        )
     add(
         "ollama",
         f"ollama/{ollama_model}" if ollama_model else "(no local ollama detected)",

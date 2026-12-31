@@ -21,7 +21,6 @@ from typing import Any
 
 import httpx
 
-from CortexOS.crew import vault_state
 from CortexOS.crew.llm import LLMError, LLMResult, ToolCall, _parse_args
 from CortexOS.integrations import freeroute as core
 from CortexOS.integrations import openvault_client
@@ -218,7 +217,6 @@ def reset_vault_cache() -> None:
     """Test hook. Arm/upsert also busts this so a new key is visible."""
     global _VAULT_CACHE
     _VAULT_CACHE = (0.0, ())
-    vault_state.forget()
 
 
 def _crew_label(raw: dict[str, Any]) -> str:
