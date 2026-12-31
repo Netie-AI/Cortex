@@ -1373,3 +1373,118 @@ def test_statement_timeout_is_set_before_the_drift_scan(
     assert not any(sql.startswith("SET statement_timeout") for sql in calls), calls
     scan_at = next(i for i, sql in enumerate(calls) if "FILTER (WHERE" in sql)
     assert timeout_at < scan_at, calls
+
+
+# ── #410: the table the statement reads, not the bare name ───────────────────
+#
+# The check scanned the bare ``transactions`` whatever the statement read. With
+# ``main.transactions`` mapped, a stale table in another schema, or any stale
+# table behind a view, was served ``revenue_myr = 0.0`` with HTTP 200.
+
+_CLEAN_COPY = "CREATE TABLE silver.transactions AS SELECT * FROM transactions"
+_STALE_COPY = (
+    "CREATE TABLE silver.transactions AS SELECT * REPLACE ("
+    "CASE txn_type WHEN 'outbound' THEN 'OUT' WHEN 'inbound' THEN 'IN' ELSE txn_type END "
+    "AS txn_type) FROM transactions"
+)
+_VIEWS = (
+    "CREATE VIEW v_tx AS SELECT * FROM silver.transactions",
+    "CREATE VIEW v_over_view AS WITH x AS (SELECT * FROM v_tx) SELECT * FROM x",
+    # A bare name in a view resolves in the view's own schema first.
+    "CREATE VIEW silver.v_home AS SELECT * FROM transactions",
+    # The filter is inside the view: the statement never names the column.
+    "CREATE VIEW v_revenue AS SELECT ROUND(COALESCE(SUM(quantity_kg * unit_cost_myr), 0), 2) "
+    "AS revenue_myr FROM silver.transactions WHERE txn_type = 'outbound'",
+    # The table name is only a string: the definition cannot be analysed.
+    "CREATE VIEW v_by_string AS SELECT * FROM query_table('silver.transactions')",
+)
+_REACHED: dict[str, str] = {
+    name: _revenue_form("quantity_kg * unit_cost_myr") + f"FROM {ref} WHERE txn_type = 'outbound'"
+    for name, ref in {
+        "schema_qualified": "silver.transactions",
+        "quoted_mixed_case": '"SILVER"."Transactions"',
+        "schema_in_derived_table": "(SELECT * FROM (SELECT * FROM silver.transactions) a) b",
+        "view": "v_tx",
+        "view_mixed_case": '"V_Tx"',
+        "view_over_view": "v_over_view",
+        "view_bare_name_in_its_schema": "silver.v_home",
+        "view_by_string": "v_by_string",
+    }.items()
+}
+_REACHED["view_holds_the_filter"] = "SELECT revenue_myr FROM v_revenue"
+_REACHED["view_in_scalar_subquery"] = (
+    "SELECT (SELECT revenue_myr FROM v_revenue) AS revenue_myr FROM inventory LIMIT 1"
+)
+_REACHED_GRANT = ("inventory", "silver.transactions", "silver.v_home", "transactions") + (
+    "v_by_string",
+    "v_over_view",
+    "v_revenue",
+    "v_tx",
+)
+
+
+def _submit_reached(client: TestClient, signing_key: Any, sql: str) -> Any:
+    from cortex_contract.execution import PoolSpec, SubmitRequest
+
+    req = SubmitRequest(
+        pool=PoolSpec(id="pool-a"),
+        plan={"kind": "sql"},
+        body={"sql": sql},
+        manifest=_signed(signing_key, predicates={t: "1=1" for t in _REACHED_GRANT}),
+    )
+    return client.post("/v1/contract/submit", json=req.model_dump(mode="json"))
+
+
+def _two_schemas(lake: Path, copy: str) -> None:
+    _edit(lake, *((sql, []) for sql in ("CREATE SCHEMA silver", copy, *_VIEWS)))
+
+
+@pytest.mark.parametrize("form", sorted(_REACHED))
+def test_http_submit_checks_the_table_the_statement_reaches(
+    serve: Any,
+    lake: Path,
+    verifier: Any,  # noqa: F811
+    issuer: Any,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    form: str,
+) -> None:
+    _two_schemas(lake, _STALE_COPY)
+    client = serve(lake)
+    # The mapped table in main is still served: only what is read is checked.
+    clean = _submit_reached(client, issuer, REVENUE_SQL)
+    assert clean.status_code == 200, clean.text
+    assert clean.json()["output"]["rows"][0]["revenue_myr"] == pytest.approx(
+        _revenue_oracle(), abs=0.011
+    )
+
+    refused = _submit_reached(client, issuer, _REACHED[form])
+    assert refused.status_code == 422, refused.text
+    detail = refused.json()["detail"]
+    assert detail["code"] == "sql_gate_abstain"
+    assert STALE in detail["message"] and NOT_MAPPED in detail["message"]
+    assert detail["message"].count(STALE) == 1
+    _assert_no_served_zero(refused.json())
+
+    # Must-fail: checking the bare name only is what served the zero.
+    monkeypatch.setattr(
+        vd, "_lake_reads", lambda con, sql, domains, schema: [(d, schema) for d in domains]
+    )
+    served = _submit_reached(client, issuer, _REACHED[form])
+    assert served.status_code == 200, served.text
+    assert served.json()["output"]["rows"] == [{"revenue_myr": 0.0}]
+
+
+@pytest.mark.parametrize("form", sorted(_REACHED))
+def test_http_submit_serves_the_same_form_on_a_mapped_lake(
+    serve: Any,
+    lake: Path,
+    verifier: Any,  # noqa: F811
+    issuer: Any,  # noqa: F811
+    form: str,
+) -> None:
+    """The refusal comes from the stored values, not from the shape."""
+    _two_schemas(lake, _CLEAN_COPY)
+    res = _submit_reached(serve(lake), issuer, _REACHED[form])
+    assert res.status_code == 200, res.text
+    (row,) = res.json()["output"]["rows"]
+    assert row["revenue_myr"] == pytest.approx(_revenue_oracle(), abs=0.011)

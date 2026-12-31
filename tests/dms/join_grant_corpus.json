@@ -560,6 +560,36 @@
       "schema": "pair_no_join",
       "expected": "refuse_unanalysable",
       "envelope_reason": "SQL carries U+FEFF, an invisible or control character the SQL gate and DuckDB may split differently; refused"
+    },
+    {
+      "name": "with_inside_a_cte_body",
+      "shape": "cte",
+      "sql": "WITH x AS (WITH y AS (SELECT ref_code, amt FROM beta_entry WHERE amt > 0) SELECT ref_code, amt FROM y) SELECT a.qty, x.amt FROM alpha_ledger a JOIN x ON a.id = x.ref_code WHERE a.qty > 1",
+      "why_it_might_slip": "The WITH list sits inside another CTE's body, not in a chain beside it.",
+      "schema": "pair_no_join",
+      "control_schema": "pair_joined",
+      "pair": "alpha_ledger+beta_entry",
+      "expected": "refuse_ungranted_join"
+    },
+    {
+      "name": "comma_join_two_derived_tables_down",
+      "shape": "derived_table",
+      "sql": "SELECT q FROM (SELECT q FROM (SELECT a.qty AS q FROM alpha_ledger a, beta_entry b WHERE a.id = b.ref_code) d1 WHERE q > 1) d2 WHERE q > 2",
+      "why_it_might_slip": "A comma join of two named tables, two derived tables below the statement DMS sees.",
+      "schema": "pair_no_join",
+      "control_schema": "pair_joined",
+      "pair": "alpha_ledger+beta_entry",
+      "expected": "refuse_ungranted_join"
+    },
+    {
+      "name": "prefix_alias_join",
+      "shape": "duckdb_form",
+      "sql": "SELECT a.qty FROM a: alpha_ledger JOIN b: beta_entry ON a.id = b.ref_code WHERE a.qty > 1",
+      "why_it_might_slip": "DuckDB prefix aliases: the name after FROM is the alias, not the table.",
+      "schema": "pair_no_join",
+      "control_schema": "pair_joined",
+      "pair": "alpha_ledger+beta_entry",
+      "expected": "refuse_ungranted_join"
     }
   ]
 }
