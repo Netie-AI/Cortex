@@ -228,7 +228,10 @@ def columns(body: Mapping[str, Any], world: World) -> dict[str, list[str] | None
             hit = _named(str(w.get("name") or ""), world.tables, "name")
             out[s["id"]] = list(world.tables[hit]["columns"]) if hit else None
         elif does == "keep_columns":
-            out[s["id"]] = [c for said in w.get("columns") or [] if (c := find_column(came, said))] if came else None
+            # A model may send a number, a string, or a list with a number in it. look() reads those the same way.
+            asked = w.get("columns")
+            names = asked if isinstance(asked, list) else str(asked).split(",") if asked not in (None, "") else []
+            out[s["id"]] = [c for said in names if (c := find_column(came, said))] if came else None
         elif does == "count_by":
             by = find_column(came, str(w.get("by") or "")) if came else None
             out[s["id"]] = [by, "how_many"] if by else None

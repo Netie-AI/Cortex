@@ -162,8 +162,10 @@ def clean(value: Any, limit: int = TEXT_CHARS) -> str:
     return text if len(text) <= limit else text[: limit - 3].rstrip() + "..."
 
 
-def plain_key(text: str) -> str:
-    return " ".join(re.sub(r"[\W_]+", " ", text).lower().split())[:160]
+def plain_key(text: Any) -> str:
+    """A name as it is compared: lower case, and punctuation as spaces. A model may send a number or nothing."""
+    said = "" if text is None else str(text)
+    return " ".join(re.sub(r"[\W_]+", " ", said).lower().split())[:160]
 
 
 def _stop_words() -> frozenset[str]:

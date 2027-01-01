@@ -336,7 +336,10 @@ def test_what_you_write_meanwhile_waits_and_can_be_changed_moved_and_taken_back(
     page.keyboard.type(" and the crates")
     page.keyboard.press("Enter")
     town.until(lambda: nexts(town, name) == ["Also the boxes and the crates", "Leave out Ipoh", "And the tape"])
-    page.focus(".say-next__i:nth-child(3) .say-next__g")
+    page.wait_for_selector(".say-next__i:nth-child(1) .say-next__t")  # the change is kept, and the field is gone
+    grip = page.locator(".say-next__i:nth-child(3) .say-next__g")
+    grip.focus()
+    holds(page, "document.activeElement?.dataset?.do === 'grip' && document.activeElement.closest('.say-next__i') === document.querySelector('.say-next__i:nth-child(3)')")
     page.keyboard.press("Alt+ArrowUp")
     town.until(lambda: nexts(town, name) == ["Also the boxes and the crates", "And the tape", "Leave out Ipoh"])
     holds(page, "document.querySelector('.say-next__i:nth-child(2)').innerText.includes('tape')")
