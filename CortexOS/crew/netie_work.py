@@ -357,7 +357,7 @@ def _tasks(ctx: Ctx, which: str) -> dict[str, Any]:
     return {"kind": "table", "figure": "", "title": {"late": "Late tasks", "today": "Due today"}.get(which, "Open tasks"), "columns": ["task", "what", "due_on", "owner", *(["customer"] if names else [])], "rows": rows, "currency": "", "as_of": ctx.today.isoformat(), "row_count": len(rows), "question": ""}
 
 
-def find_column(columns: Iterable[str], said: str) -> str | None:
+def find_column(columns: Iterable[str], said: Any) -> str | None:
     """The one column a few words mean, or nothing when it could be two."""
     said, columns = plain_key(said), list(columns)
     same = [c for c in columns if plain_key(c) == said]

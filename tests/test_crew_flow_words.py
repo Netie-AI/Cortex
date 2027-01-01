@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 
-from CortexOS.crew import flow_steps, flow_words, netie_work
+from CortexOS.crew import flow_steps, flow_words, machines, netie_work
 from CortexOS.crew.flow_words import NotDrawn
-from CortexOS.crew.netie_brain import BrainError
+from CortexOS.crew.netie_brain import BrainError, plain_key
 from tests.crew_flow_set import LAST, LATER, SET, WAYS, StandIn, run, sensible, world
 
 
@@ -76,8 +76,23 @@ def test_no_answer_and_nonsense_fall_back_to_the_rules() -> None:
         assert by == "rules" and [s["does"] for s in body["steps"]] == ["read_tasks", "show_rows"]
 
 
+def test_keep_columns_that_are_not_names_do_not_break_look() -> None:
+    """A fuzz body can set columns to a number, or put a number in the list. look() answers; it does not raise."""
+    w = world()
+    for asked in (5, -3, True, None, ["Plate", 2], "Plate, Driver"):
+        body = flow_words.tidy({"name": "Vans", "steps": [{"id": "s1", "does": "read_table", "with": {"name": "Vehicles"}}, {"id": "s2", "does": "keep_columns", "with": {"table": "s1", "columns": asked}}, {"id": "s3", "does": "show_rows", "with": {"table": "s2"}}]})
+        wrong = flow_words.look(body, w)
+        assert isinstance(wrong, list)
+        cols = flow_words.columns(body, w)
+        assert cols["s1"] == ["Vehicle", "Plate", "Driver", "State", "Permit runs out", "Costs this year"]
+    assert plain_key(5) == "5" and plain_key(None) == ""
+    assert netie_work.find_column(["Plate", "Driver"], 2) is None
+
+
 def test_a_thousand_strange_answers_never_break_it() -> None:
     """Whatever a model sends, it is a checked workflow or a plain refusal."""
+    flow_steps.register()
+    machines.register()  # later parts add steps; the fuzz list must not depend on which test ran first
     rng = random.Random(4)
     does = [*netie_work.ACTIONS, "send_email", "", None, 7, "READ TASKS", "read-tasks"]
     inputs = ["table", "figures", "talk", "from", "name", "by", "days", "is", "column", "columns", "with", "first", "second", "about", "which", "question"]
